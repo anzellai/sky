@@ -13,6 +13,25 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ## v0.32.2 — a Sky.Spa split copies every type its copied codecs name (2026-11-28)
 
+### ⚠ Breaking changes
+
+- **A type argument on a type that takes none is an error.**
+  `Server.Request Int`, a bare `Request Int` and `App.Response String`
+  type-checked, although `Request` and `Response` take no type parameters:
+  the extra argument was dropped. The same held for a type of your own
+  module (`Point Int` for `type alias Point = { x : Int }`), and a missing
+  argument (`Box` for `type Box a`) was not reported. Each is now `[E2007]`:
+  ``The type `Request` takes 0 type arguments, but `Server.Request Int` gives
+  it 1.`` Remove the extra argument, or add the missing one
+  (`docs/migration/v0.32.md`, #353).
+
+- **A type that an imported stdlib module does not export is `[E1001]`.**
+  v0.32.1 warned about `Ui.Html` under `import Std.Ui as Ui`. It is now the
+  same error as an unknown type of your own module, and the message still
+  names the module that exports it: ``The module `Std.Ui` does not export a
+  type `Html`: use `Html.Html` from `Std.Html`.`` (`docs/migration/v0.32.md`,
+  #349).
+
 ### Fixed
 
 - **`App.Request` is the request record again.** In v0.32.1 a kernel type
@@ -77,22 +96,11 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   client copy of each module use that name. A name that only one module
   declares keeps its plain name. No change in your code is needed (#352).
 
-- **A type argument on a type that takes none is an error.**
-  `Server.Request Int`, a bare `Request Int` and `App.Response String`
-  type-checked, although `Request` and `Response` take no type parameters:
-  the extra argument was dropped. The same held for a type of your own
-  module (`Point Int` for `type alias Point = { x : Int }`), and a missing
-  argument (`Box` for `type Box a`) was not reported. Each is now `[E2007]`:
-  ``The type `Request` takes 0 type arguments, but `Server.Request Int` gives
-  it 1.`` Remove the extra argument, or add the missing one
-  (`docs/migration/v0.32.md`, #353).
-
-- **A type that an imported stdlib module does not export is `[E1001]`.**
-  v0.32.1 warned about `Ui.Html` under `import Std.Ui as Ui`. It is now the
-  same error as an unknown type of your own module, and the message still
-  names the module that exports it: ``The module `Std.Ui` does not export a
-  type `Html`: use `Html.Html` from `Std.Html`.`` (`docs/migration/v0.32.md`,
-  #349).
+- **An empty answer from an on-device model is an error.** A `Std.Ai.Device`
+  call whose engine returned an empty body, no choice, or a first choice with
+  no text and no tool call reached the app as a success with empty text. It is
+  now `EngineFailed`, naming the engine, the finish reason and the token count,
+  for a chat call and for the last event of a stream (#348).
 
 ## v0.32.1 — the standard library uses bind lines (2026-11-28)
 
