@@ -129,6 +129,9 @@ pub struct SourceDb {
     /// memo memoises rather than asserting it. Not part of the db's value.
     resolve_hits: std::cell::Cell<u64>,
     resolve_misses: std::cell::Cell<u64>,
+    /// Calls of `module_exports`, which is not memoised: a test bounds how
+    /// often a resolve computes another module's exports.
+    exports_calls: std::cell::Cell<u64>,
     /// The pinned Go-FFI signature table (`SkyDb::ffi_fn`). Empty until the
     /// driver sets it — then a `Res::Foreign` reference stays a fresh flexible
     /// variable, exactly as for a package whose surface was never installed.
@@ -155,6 +158,7 @@ impl SourceDb {
             resolved: RefCell::new(HashMap::new()),
             resolve_hits: std::cell::Cell::new(0),
             resolve_misses: std::cell::Cell::new(0),
+            exports_calls: std::cell::Cell::new(0),
             ffi: crate::SharedFfiSurface::default(),
         }
     }
@@ -240,6 +244,11 @@ impl SourceDb {
         (self.resolve_hits.get(), self.resolve_misses.get())
     }
 
+    /// How many times `module_exports` ran (test/observability).
+    pub fn module_exports_calls(&self) -> u64 {
+        self.exports_calls.get()
+    }
+
     /// Number of live memoised resolutions (test/observability).
     pub fn resolve_memo_len(&self) -> usize {
         self.resolved.borrow().len()
@@ -277,6 +286,7 @@ impl SourceDb {
     /// recursion into other modules, so no cycles). Recomputed per call (the
     /// former `RefCell` memo is gone; the salsa build path memoises natively).
     pub fn module_exports(&self, m: ModuleId) -> Rc<ModuleExports> {
+        self.exports_calls.set(self.exports_calls.get() + 1);
         let tree = self.modules[m.index() as usize].parse.tree();
         let defs = &self.defs;
         let exports = compute_exports(m, &tree, &mut |mm, n, k| defs.borrow_mut().intern(mm, n, k));

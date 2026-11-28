@@ -186,3 +186,38 @@ fn a_type_with_its_own_number_of_arguments_checks() {
         assert!(errs.is_empty(), "`{anno}`: {errs:?}");
     }
 }
+
+/// The arity check reads a type's declared arity once per type, not once per
+/// mention. `module_exports` is not memoised, and an uncached lookup per bare
+/// kernel type name read the exports of every stdlib module for each mention:
+/// the type checker's tests ran about three times slower in CI.
+#[test]
+fn the_arity_check_reads_exports_once_per_type_not_once_per_mention() {
+    fn calls_for(mentions: usize) -> u64 {
+        let root = repo_root();
+        let mut db = SourceDb::new();
+        for (n, parse) in &load_stdlib(&root) {
+            db.add_module(n, parse.clone());
+        }
+        let mut src =
+            String::from("module Main exposing (main)\nimport Std.Log exposing (println)\n\n");
+        for i in 0..mentions {
+            src.push_str(&format!(
+                "f{i} : Request -> Response -> Int\nf{i} r s =\n    0\n\n"
+            ));
+        }
+        src.push_str("main =\n    println \"ok\"\n");
+        let main = db.add_module("Main", syntax::parse(&src, base::FileId(0)));
+        let before = db.module_exports_calls();
+        let _ = hir::SkyDb::resolve(&db, main);
+        db.module_exports_calls() - before
+    }
+    let few = calls_for(5);
+    let many = calls_for(200);
+    assert!(
+        many <= few + 20,
+        "resolving 400 more bare kernel type mentions computed module exports \
+         {} more times ({few} for 10 mentions, {many} for 400)",
+        many - few
+    );
+}

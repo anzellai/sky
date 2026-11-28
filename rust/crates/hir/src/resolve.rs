@@ -623,6 +623,13 @@ struct Resolver<'a> {
     /// The number of type parameters of each type this module declares, by
     /// its `DefId` (#353, [`Self::check_type_arity`]).
     local_type_arity: HashMap<DefId, u16>,
+    /// `unique_stdlib_alias` answers by name. Each answer reads the exports of
+    /// every stdlib module, and `module_exports` is not memoised, so the arity
+    /// check (one call per bare kernel type name) tripled type-check time.
+    stdlib_alias_cache: HashMap<String, Option<TypeRes>>,
+    /// `declared_arity` of a type of another module, by its `DefId`. The
+    /// answer reads that module's exports, which are not memoised.
+    imported_arity_cache: HashMap<DefId, Option<u16>>,
     /// Constructor names whose imported winner hides a DIFFERENT constructor
     /// from a lower layer (`[E1017]`, see [`ctor_shadow`]). Reported at the use
     /// site, like `[E1012]`; an import that is never read stays legal.
@@ -705,6 +712,8 @@ impl<'a> Resolver<'a> {
             shadowed_ctors: HashMap::new(),
             ambiguous_types: HashMap::new(),
             local_type_arity: HashMap::new(),
+            stdlib_alias_cache: HashMap::new(),
+            imported_arity_cache: HashMap::new(),
             cur_import: None,
             reported_ambiguous: HashSet::new(),
             scopes: Vec::new(),
@@ -3949,7 +3958,7 @@ impl<'a> Resolver<'a> {
     /// export of the module that declares it, or a builtin (`Maybe`,
     /// `Result`). `None` for an identity with no declaration (a kernel or Go
     /// type, whose binding carries a placeholder arity).
-    fn declared_arity(&self, con: DefId, name: &str) -> Option<u16> {
+    fn declared_arity(&mut self, con: DefId, name: &str) -> Option<u16> {
         if let Some(a) = self.local_type_arity.get(&con) {
             return Some(*a);
         }
@@ -3963,10 +3972,15 @@ impl<'a> Resolver<'a> {
         if loc.module == self.module {
             return None;
         }
-        match self.db.module_exports(loc.module).type_(loc.name.as_str()) {
+        if let Some(hit) = self.imported_arity_cache.get(&con) {
+            return *hit;
+        }
+        let answer = match self.db.module_exports(loc.module).type_(loc.name.as_str()) {
             Some((def, a)) if def == con => Some(a),
             _ => None,
-        }
+        };
+        self.imported_arity_cache.insert(con, answer);
+        answer
     }
 
     fn resolve_type_node(&mut self, t: &ast::Type) -> TypeId {
@@ -4131,6 +4145,15 @@ impl<'a> Resolver<'a> {
     /// The one stdlib type ALIAS named `name`, when exactly one stdlib module
     /// exports an alias of that name (`Request` → `Sky.Http.Server.Request`).
     fn unique_stdlib_alias(&mut self, name: &str) -> Option<TypeRes> {
+        if let Some(hit) = self.stdlib_alias_cache.get(name) {
+            return *hit;
+        }
+        let answer = self.unique_stdlib_alias_uncached(name);
+        self.stdlib_alias_cache.insert(name.to_string(), answer);
+        answer
+    }
+
+    fn unique_stdlib_alias_uncached(&self, name: &str) -> Option<TypeRes> {
         let mut found: Vec<TypeRes> = Vec::new();
         for m in self.db.module_ids() {
             if m == self.module || !is_reserved_sky_namespace(self.db.module_name(m)) {
