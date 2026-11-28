@@ -179,8 +179,14 @@ func AiDevice_streamNext(idArg any) any {
 		switch st.kind {
 		case "worker":
 			ev, err = aiDeviceAsk("streamNext", map[string]any{})
+			if err == nil {
+				err = aiDeviceCheckStreamEvent("worker", ev)
+			}
 		case "shell":
 			_, ev, err = aiDeviceShell(aiDeviceOpStreamNext, map[string]string{})
+			if err == nil {
+				err = aiDeviceCheckStreamEvent(aiDeviceNative, ev)
+			}
 		default:
 			ev, err = st.nextServerEvent()
 			if err == nil && strings.HasPrefix(ev, `{"failure":`) {

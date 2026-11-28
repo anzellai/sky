@@ -14,7 +14,7 @@
 //! is needed. Each test needs its engine installed (`sky ai provision
 //! --device ios|android`) and fails naming the command otherwise.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
@@ -206,6 +206,28 @@ impl Backend {
         false
     }
 
+    /// Whether any of `needles` shows within `secs`.
+    fn wait_for_any(&self, needles: &[&str], secs: u64) -> bool {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        let needles: Vec<String> = needles.iter().map(|n| n.to_lowercase()).collect();
+        while std::time::Instant::now() < deadline {
+            if self.lines.lock().unwrap().iter().any(|l| {
+                let l = l.to_lowercase();
+                needles.iter().any(|n| l.contains(n))
+            }) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        false
+    }
+
+    /// The backend's last `n` output lines, as a failure's evidence.
+    fn tail(&self, n: usize) -> String {
+        let lines = self.lines.lock().unwrap();
+        lines[lines.len().saturating_sub(n)..].join("\n")
+    }
+
     /// The probe's reports: `key -> value`, the first report of each key (a
     /// page the shell loads again reports again, from the state the first
     /// load left). Every report line is printed, as the run's evidence.
@@ -337,6 +359,147 @@ fn adb() -> PathBuf {
     sdk.join("platform-tools/adb")
 }
 
+/// One adb call, bounded: a transport that stops answering cannot hang the
+/// test. `(exited 0, stdout + stderr)`; a call past its bound is killed and
+/// reads as a failure. A plain child, not a `ChildGroup`: ending a group
+/// could end an adb server this call started. The output is collected with a
+/// bound too, so a process that inherited the pipes cannot hold the test.
+#[cfg(unix)]
+fn adb_run(args: &[&str], secs: u64) -> (bool, String) {
+    let mut child = match Command::new(adb())
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => return (false, format!("adb did not start: {e}")),
+    };
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    for stream in [
+        Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>,
+        Box::new(child.stderr.take().unwrap()),
+    ] {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = BufReader::new(stream).read_to_string(&mut s);
+            let _ = tx.send(s);
+        });
+    }
+    drop(tx);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    let mut status = None;
+    while std::time::Instant::now() < deadline {
+        if let Ok(Some(s)) = child.try_wait() {
+            status = Some(s);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let mut out = String::new();
+    for _ in 0..2 {
+        match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(s) => out.push_str(&s),
+            Err(_) => break,
+        }
+    }
+    match status {
+        Some(s) => (s.success(), out),
+        None => (
+            false,
+            format!("{out}[adb {args:?} did not finish within {secs} s]"),
+        ),
+    }
+}
+
+/// Wait, within one bound, until the emulator's system services answer: the
+/// same settle as `scripts/android-emulator-settle.sh` (#346), so the test's
+/// own adb calls do not race a device that is still starting (#348: two adb
+/// calls failed before this test ran). Panics naming the step that did not
+/// answer and its last output.
+#[cfg(unix)]
+fn android_settle(secs: u64) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    let steps: [(&str, &[&str], fn(&str) -> bool); 5] = [
+        ("the adb transport", &["get-state"], |o: &str| {
+            o.trim() == "device"
+        }),
+        (
+            "sys.boot_completed",
+            &["shell", "getprop", "sys.boot_completed"],
+            |o: &str| o.trim() == "1",
+        ),
+        (
+            "the activity service",
+            &["shell", "service", "check", "activity"],
+            |o: &str| o.contains(": found"),
+        ),
+        (
+            "the package service",
+            &["shell", "service", "check", "package"],
+            |o: &str| o.contains(": found"),
+        ),
+        (
+            "the package manager",
+            &["shell", "cmd", "package", "list", "packages"],
+            |o: &str| o.lines().any(|l| l.trim() == "package:android"),
+        ),
+    ];
+    for (what, args, ready) in steps {
+        loop {
+            let (ok, out) = adb_run(args, 30);
+            if ok && ready(&out) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the emulator did not settle within {secs} s: {what} did not answer \
+                 (adb {args:?}; last output: {out:?})"
+            );
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    }
+}
+
+/// What the device says about the probe when it gave no complete answer: the
+/// app's process, its activity, and the device log of this run (the engine,
+/// the web view and any crash), so a red run names its cause (#348).
+#[cfg(unix)]
+fn android_evidence(package: &str) -> String {
+    let (_, pid) = adb_run(&["shell", "pidof", package], 30);
+    let (_, activities) = adb_run(&["shell", "dumpsys", "activity", "activities"], 30);
+    let activity: Vec<&str> = activities
+        .lines()
+        .filter(|l| l.contains(package) || l.contains("ResumedActivity"))
+        .take(20)
+        .collect();
+    let (_, log) = adb_run(&["logcat", "-d", "-v", "threadtime"], 60);
+    let pid = pid.trim().to_string();
+    let wanted = |l: &str| {
+        (!pid.is_empty() && l.contains(&format!(" {pid} ")))
+            || l.contains(package)
+            || l.contains("SkyLlama")
+            || l.contains("AndroidRuntime")
+            || l.contains("chromium")
+            || l.contains(" F DEBUG")
+    };
+    let lines: Vec<&str> = log.lines().filter(|l| wanted(l)).collect();
+    let tail = &lines[lines.len().saturating_sub(300)..];
+    format!(
+        "app pid: {pid:?}\nactivity:\n{}\ndevice log (the app, the engine, the web view, crashes; last {} of {} lines):\n{}",
+        activity.join("\n"),
+        tail.len(),
+        lines.len(),
+        tail.join("\n")
+    )
+}
+
 #[cfg(unix)]
 #[test]
 #[ignore = "native: needs Go, the Android SDK, a running emulator and `sky ai provision --device android` (release gate-ai-device-android)"]
@@ -344,15 +507,10 @@ fn android_emulator_runs_the_slot_on_the_device() {
     if !required(Need::Go, have("go", "version")) {
         return;
     }
-    let devices = Command::new(adb()).arg("devices").output();
+    let (_, devices) = adb_run(&["devices"], 30);
     let running = devices
-        .as_ref()
-        .map(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .any(|l| l.starts_with("emulator-") && l.ends_with("device"))
-        })
-        .unwrap_or(false);
+        .lines()
+        .any(|l| l.starts_with("emulator-") && l.ends_with("device"));
     if !required(Need::AndroidEmulator, running) {
         return;
     }
@@ -375,37 +533,55 @@ fn android_emulator_runs_the_slot_on_the_device() {
         .expect("no .apk");
     let model = tiny_model();
     let backend = Backend::start(&split, port, &model);
+    // The build took minutes: the emulator must answer again before the
+    // first adb call of the run.
+    android_settle(600);
+    const PACKAGE: &str = "com.example.deviceprobe";
     // A fresh install: no model, no adapter and no progress of an earlier run.
-    let _ = Command::new(adb())
-        .args(["uninstall", "com.example.deviceprobe"])
-        .output();
-    let install = Command::new(adb())
-        .args(["install", "-r"])
-        .arg(&apk)
-        .output()
-        .unwrap();
-    let launch = Command::new(adb())
-        .args([
+    let _ = adb_run(&["uninstall", PACKAGE], 120);
+    let apk_path = apk.to_str().unwrap().to_string();
+    let install = adb_run(&["install", "-r", &apk_path], 300);
+    // This run's device log only.
+    let _ = adb_run(&["logcat", "-c"], 30);
+    // `-W` waits until the activity has launched and prints its status.
+    let launch = adb_run(
+        &[
             "shell",
             "am",
             "start",
+            "-W",
             "-n",
-            "com.example.deviceprobe/.MainActivity",
-        ])
-        .output()
-        .unwrap();
-    let answered = backend.wait_for("SKY-PROBE stream=", 900);
-    let _ = Command::new(adb())
-        .args(["uninstall", "com.example.deviceprobe"])
-        .output();
-    assert!(
-        install.status.success() && launch.status.success(),
-        "{}{}",
-        text(&install),
-        text(&launch)
+            &format!("{PACKAGE}/.MainActivity"),
+        ],
+        120,
     );
-    assert!(answered, "no answer: {:?}", backend.reports());
-    assert_on_device(&backend.reports(), "Android emulator");
+    let launched = launch.0 && !launch.1.contains("Error");
+    // The probe's last report is `stream=` (a streamed answer or its error),
+    // or `status=err:` when the slot's status failed; wait for one of them,
+    // so the reports are read when the engine has finished, never part way.
+    let finished = install.0
+        && launched
+        && backend.wait_for_any(&["SKY-PROBE stream=", "SKY-PROBE status=err:"], 900);
+    let reports = backend.reports();
+    let evidence = if finished && reports.contains_key("stream") {
+        String::new()
+    } else {
+        android_evidence(PACKAGE)
+    };
+    let _ = adb_run(&["uninstall", PACKAGE], 120);
+    assert!(
+        install.0 && launched,
+        "install: {}\nlaunch: {}\n{evidence}",
+        install.1,
+        launch.1
+    );
+    assert!(
+        finished && reports.contains_key("stream"),
+        "the probe did not finish within 900 s.\nreports: {reports:?}\n\
+         backend (last 80 lines):\n{}\n{evidence}",
+        backend.tail(80)
+    );
+    assert_on_device(&reports, "Android emulator");
 }
 
 #[cfg(target_os = "macos")]

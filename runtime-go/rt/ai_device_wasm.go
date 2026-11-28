@@ -382,6 +382,9 @@ func AiDevice_run(backendArg, slotArg, offerArg, pathArg, bodyArg any) any {
 			out, err = aiDeviceAsk("chat", map[string]any{
 				"slot": slot, "backend": backend, "offer": offer, "path": path, "body": body})
 		}
+		if err == nil {
+			err = aiDeviceCheckAnswer(backend, path, out)
+		}
 		if err != nil {
 			aiDeviceRemember(backend, err)
 			return aiTaskErr(err)
