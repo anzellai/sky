@@ -17,8 +17,8 @@
 //   basket an add holds for a server price and records a follow-up
 //          (`Tracked`) that a server chain also reaches; each add applies and
 //          is tracked (the old split dropped the add: "unknown follow-up Msg")
-//   pair   two independent server Msgs are in flight together: both answer in
-//          about one server delay (1.5 s), not two
+//   pair   two independent server Msgs are in flight together: by the server's
+//          own start and end stamps, both started before either ended
 //
 // Usage: node scripts/spa-rpc-order-verify.mjs <web:app-backend> <live-app> [--port N]
 //   SKY_E2E_BROWSERS  comma list of chromium,webkit (default chromium)
@@ -143,12 +143,33 @@ async function scenario(browserName, target, url) {
     check(`${tag} seal: after the RPC`, after === "STATUS=rpc done SEALS=1", after);
 
     // ---- pair --------------------------------------------------------------
+    // Overlap is proved from the server's own record, not from a wall-clock
+    // total a loaded machine can stretch (#347): each call answers
+    // "label@start-stop" with the server clock at its start and its end, and
+    // both must have started before either ended. Two serialised calls give
+    // the later start at or after the earlier end, and this check goes red.
     const t0 = Date.now();
     await page.click("#pairbtn");
-    const pair = await waitFor(page, "pair", (v) => v === "A=a B=b", 15000);
+    const PAIR = /^A=a@(\d+)-(\d+) B=b@(\d+)-(\d+)$/;
+    const pair = await waitFor(page, "pair", (v) => PAIR.test(v), 15000);
     const ms = Date.now() - t0;
-    check(`${tag} pair: both answered`, pair === "A=a B=b", pair);
-    check(`${tag} pair: in flight together (${ms} ms for two 1500 ms calls)`, ms < 2700, `${ms} ms`);
+    const m = PAIR.exec(pair);
+    check(`${tag} pair: both answered`, m !== null, pair);
+    if (m) {
+      const [aStart, aStop, bStart, bStop] = m.slice(1, 5).map(Number);
+      check(
+        `${tag} pair: each call ran its 1500 ms on the server`,
+        aStop - aStart >= 1500 && bStop - bStart >= 1500,
+        `A ${aStop - aStart} ms, B ${bStop - bStart} ms`,
+      );
+      const lastStart = Math.max(aStart, bStart);
+      const firstStop = Math.min(aStop, bStop);
+      check(
+        `${tag} pair: in flight together (both started before either ended)`,
+        lastStart < firstStop,
+        `last start ${lastStart - Math.min(aStart, bStart)} ms, first end ${firstStop - Math.min(aStart, bStart)} ms after the first start; ${ms} ms wall clock`,
+      );
+    }
 
     // ---- basket ------------------------------------------------------------
     // Each add holds for its server price and records a `Tracked` follow-up;

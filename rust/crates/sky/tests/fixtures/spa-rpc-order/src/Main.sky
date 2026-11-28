@@ -9,8 +9,10 @@ module Main exposing (main)
 --   timer  a tick that runs while the call is in flight sees busy = True and
 --          starts nothing; the result clears busy; the next tick starts the
 --          next call and its Cmd runs. The calls keep coming.
---   pair   two independent server Msgs are in flight together: both answer in
---          about one server delay, not two.
+--   pair   two independent server Msgs are in flight together. Each answers
+--          with the server clock at its start and its end (`stamped`), and
+--          the driver checks that both started before either ended: the
+--          server's own record, not a wall-clock total (#347).
 --   basket `AddToBasket` writes the basket with a server price and tracks the
 --          event (`Tracked`, a follow-up). `SignIn` -> `SignedIn` -> `Tracked`
 --          settles on the server, so a server chain also reaches `Tracked`.
@@ -86,6 +88,20 @@ init _ =
 nap : Int -> String -> Task Error String
 nap ms label =
     Time.sleep ms |> Task.map (\_ -> label)
+
+
+-- A server task that answers after `ms` milliseconds with the server clock at
+-- its start and at its end: "label@start-stop" (Unix milliseconds).
+stamped : Int -> String -> Task Error String
+stamped ms label =
+    Time.now ()
+        |> Task.andThen
+               (\start ->
+                   Time.sleep ms |> Task.andThen (\_ -> Time.now ())
+                       |> Task.map
+                              (\stop ->
+                                  label ++ "@" ++ String.fromInt start ++ "-"
+                                      ++ String.fromInt stop))
 
 
 -- A server-only value, read inline: an arm that writes it into the model needs
@@ -243,7 +259,7 @@ update msg model =
             case r of
 
                 Ok label ->
-                    ( model, Cmd.perform (nap 1500 label) GotA )
+                    ( model, Cmd.perform (stamped 1500 label) GotA )
 
                 Err _ ->
                     ( model, Cmd.none )
@@ -252,7 +268,7 @@ update msg model =
             case r of
 
                 Ok label ->
-                    ( model, Cmd.perform (nap 1500 label) GotB )
+                    ( model, Cmd.perform (stamped 1500 label) GotB )
 
                 Err _ ->
                     ( model, Cmd.none )
