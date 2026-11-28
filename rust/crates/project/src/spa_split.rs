@@ -1449,6 +1449,10 @@ struct Wire {
     /// request JSON (a whole-model request that also carries Msg args). Zero for
     /// every other request. See [`WireShapes`].
     req_embedded_model: usize,
+    /// How many leading `resp_fields` are the whole Model, carried as ONE
+    /// [`WHOLE_MODEL_FIELD`] record (see [`embeds_whole_model_response`]).
+    /// Zero for every other response.
+    resp_embedded_model: usize,
 }
 
 /// The request field that carries the whole Model on a whole-model request with
@@ -1464,6 +1468,36 @@ pub(crate) const WHOLE_MODEL_FIELD: &str = "spaWholeModel_";
 /// server reads back) all decide with this one predicate, so they agree.
 pub(crate) fn embeds_whole_model(io: &BranchIo, model_field_count: usize) -> bool {
     io.request_whole_model() && !io.msg_args.is_empty() && model_field_count > 0
+}
+
+/// Whether a branch's RESPONSE embeds the whole Model as [`WHOLE_MODEL_FIELD`]:
+/// it writes the whole model AND the answer carries fields beyond it (the
+/// returned-scroll `spaScroll_`, the follow-up `spaFollow_`), so the response
+/// is not the Model itself. Its codec is `Codec.inline`, so the JSON is
+/// unchanged: the Model fields, in order, then the extra fields.
+///
+/// Before v0.32.2 such a response was a flat record, and every handler built
+/// it with one `field = m2.field` per Model field, and every client arm folded
+/// it back with one `field = resp.field` per field. Generated source grew as
+/// branches x Model fields: a large production app with 330 Model fields and
+/// about 430 such branches generated 5 MB of these literals on each leg, and
+/// the wasm client's `update` became one 6.5 MB Go function (issue #350).
+///
+/// `gen_shared` (the `Resp` type), the backend handler (the value it encodes)
+/// and the client `Applied` arm (the fold) all decide with this predicate.
+/// A client-result branch answers its task result, not the model, and a boxed
+/// Model is already one field: neither embeds.
+pub(crate) fn embeds_whole_model_response(
+    io: &BranchIo,
+    model_field_names: &[String],
+    carries_extra_fields: bool,
+    client_result: bool,
+) -> bool {
+    io.writes_whole_model
+        && carries_extra_fields
+        && !client_result
+        && !model_field_names.is_empty()
+        && model_field_names != [spa_partition::BOXED_MODEL_FIELD]
 }
 
 /// Look a Model field's typed entry up by name.
@@ -2116,6 +2150,7 @@ fn build_follow_ctx(
             req_fields: fields,
             resp_fields: Vec::new(),
             req_embedded_model: 0,
+            resp_embedded_model: 0,
         });
     }
     let mut legacy_writes: HashMap<String, Vec<String>> = HashMap::new();
@@ -2782,7 +2817,7 @@ fn returned_scroll_response(io: &BranchIo, fields: &[String], model: &str) -> St
     let mut parts: Vec<String> = fields
         .iter()
         .map(|name| {
-            if name == spa_partition::BOXED_MODEL_FIELD {
+            if name == spa_partition::BOXED_MODEL_FIELD || name == WHOLE_MODEL_FIELD {
                 format!("{name} = {model}")
             } else {
                 format!("{name} = {model}.{name}")
@@ -3108,6 +3143,8 @@ fn build_wire(
         req_fields: req,
         resp_fields: resp,
         req_embedded_model,
+        // Decided once the response's extra fields are known (`generate_inner`).
+        resp_embedded_model: 0,
     })
 }
 
@@ -3515,6 +3552,9 @@ fn gen_shared(
         if w.req_embedded_model > 0 && w.req_embedded_model <= w.req_fields.len() {
             shapes.model_wire(&w.req_fields[..w.req_embedded_model]);
         }
+        if w.resp_embedded_model > 0 && w.resp_embedded_model <= w.resp_fields.len() {
+            shapes.model_wire(&w.resp_fields[..w.resp_embedded_model]);
+        }
     }
     for w in wires {
         let req_ty = format!("{}Req", w.name);
@@ -3531,7 +3571,12 @@ fn gen_shared(
         ));
         bodies.push_str(&shapes.render(&req_ty, &req_codec, &w.req_fields, w.req_embedded_model));
         bodies.push_str("\n\n");
-        bodies.push_str(&shapes.render(&resp_ty, &resp_codec, &w.resp_fields, 0));
+        bodies.push_str(&shapes.render(
+            &resp_ty,
+            &resp_codec,
+            &w.resp_fields,
+            w.resp_embedded_model,
+        ));
         bodies.push_str("\n\n");
     }
     // The embedded Model records go ahead of the branch records that use them.
@@ -4875,6 +4920,40 @@ The command runs server-side during SSR and the client hydrates from it; a read 
                 codec: Some("SpaCodec_.string".into()),
                 ty: None,
             });
+        }
+    }
+    // A whole-model answer with extra fields carries the Model as one embedded
+    // record (see `embeds_whole_model_response`), now that every extra field
+    // (`spaFollow_`, `spaScroll_`) is on the wire.
+    {
+        let model_names: Vec<String> = report.model_fields.iter().map(|f| f.name.clone()).collect();
+        for wire in wires.iter_mut() {
+            let Some((_, io)) = server.iter().find(|(name, _)| name == &wire.name) else {
+                continue;
+            };
+            let n = model_names.len();
+            let extra = wire.resp_fields.len() > n;
+            if embeds_whole_model_response(
+                io,
+                &model_names,
+                extra,
+                client_result_map.contains_key(&wire.name),
+            ) {
+                // `build_wire` puts the Model's fields first, in order.
+                if !wire
+                    .resp_fields
+                    .iter()
+                    .take(n)
+                    .map(|f| &f.name)
+                    .eq(model_names.iter())
+                {
+                    return Err(format!(
+                        "sky.spa: internal error: the response of `{}` does not start with the Model's fields. Please report this.",
+                        wire.name
+                    ));
+                }
+                wire.resp_embedded_model = n;
+            }
         }
     }
     // STATELESS SIGNED SESSION (security): the identity projection the backend
@@ -11162,6 +11241,23 @@ fn gen_backend(
         } else {
             "m2"
         };
+        // A whole-model answer with extra fields carries the Model as ONE
+        // embedded record (`spaWholeModel_ = m2`), not one `f = m2.f` per field
+        // (see `embeds_whole_model_response`; `generate_inner` decides the
+        // `Resp` type with the same predicate).
+        let model_names: Vec<String> = model_fields.iter().map(|f| f.name.clone()).collect();
+        let resp_field_names: Vec<String> = if embeds_whole_model_response(
+            io,
+            &model_names,
+            returned_scrolls || is_follow,
+            is_client_result,
+        ) {
+            std::iter::once(WHOLE_MODEL_FIELD.to_string())
+                .chain(resp_field_names.iter().skip(model_names.len()).cloned())
+                .collect()
+        } else {
+            resp_field_names
+        };
         // The response value.
         let resp_val = if is_client_result {
             if returned_scrolls {
@@ -11172,7 +11268,13 @@ fn gen_backend(
         } else if is_follow {
             let mut parts: Vec<String> = resp_field_names
                 .iter()
-                .map(|f| format!("{f} = {result_model}.{f}"))
+                .map(|f| {
+                    if f == WHOLE_MODEL_FIELD {
+                        format!("{f} = {result_model}")
+                    } else {
+                        format!("{f} = {result_model}.{f}")
+                    }
+                })
                 .collect();
             parts.push("spaFollow_ = follow_".to_string());
             if returned_scrolls {
@@ -13552,9 +13654,26 @@ fn gen_frontend_update(
         // made the arm's own write (an async constructor with a client model
         // half); the server's write-set otherwise.
         let client_made_write = arm_routes.client_model.contains(m);
+        // A whole-model answer with extra fields embeds the Model as ONE record
+        // (`resp.spaWholeModel_`, see `embeds_whole_model_response`): the arm
+        // takes it whole instead of folding back one field at a time.
+        let is_follow_branch = follow
+            .as_ref()
+            .map(|f| f.ctx.branches.contains_key(m))
+            .unwrap_or(false);
+        let embedded_resp = embeds_whole_model_response(
+            io,
+            model_field_names,
+            arm_routes.returned_scrolls || is_follow_branch,
+            client_result.contains_key(m),
+        );
         let apply_delta =
             if arm_routes.returned_scrolls && io.writes_whole_model && !client_made_write {
-                returned_scroll_model_apply(model_param, model_field_names)
+                if embedded_resp {
+                    format!("( resp.{WHOLE_MODEL_FIELD}, SpaCmd_.none )")
+                } else {
+                    returned_scroll_model_apply(model_param, model_field_names)
+                }
             } else if client_made_write {
                 format!("            ( {model_param}, SpaCmd_.none )")
             } else {
@@ -13576,11 +13695,7 @@ fn gen_frontend_update(
                  \x20                   ( {model_param}, SpaCmd_.none )",
                 cr.result_msg
             )
-        } else if follow
-            .as_ref()
-            .map(|f| f.ctx.branches.contains_key(m))
-            .unwrap_or(false)
-        {
+        } else if is_follow_branch {
             // SPA-3: apply the write-set, then dispatch the follow-up Msgs the
             // server branch's command produced, in order. A follow-up that cannot
             // be decoded is reported (App.withRpcError, else the console) — never
@@ -13593,7 +13708,9 @@ fn gen_frontend_update(
             // applied as one: fold its model fields back instead (M-1; the
             // plain whole-model answer IS the model, see `emit_apply_delta`).
             let inner = if io.writes_whole_model && !client_made_write {
-                if model_field_names == [spa_partition::BOXED_MODEL_FIELD] {
+                if embedded_resp {
+                    format!("( resp.{WHOLE_MODEL_FIELD}, SpaCmd_.none )")
+                } else if model_field_names == [spa_partition::BOXED_MODEL_FIELD] {
                     format!(
                         "( resp.{}, SpaCmd_.none )",
                         spa_partition::BOXED_MODEL_FIELD

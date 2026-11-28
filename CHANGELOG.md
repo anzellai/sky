@@ -34,6 +34,23 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### Fixed
 
+- **A large Sky.Spa app's release build needs much less memory (#350).** A
+  server branch that writes the whole Model, in an app that returns a scroll
+  (`Nav.scrollIntoView` and the others), answered a flat record: each
+  generated handler copied the Model one field at a time, and each client
+  `Applied` arm folded it back one field at a time. A large production app
+  with 330 Model fields and about 430 such branches generated 5 MB of these
+  copies on each leg, its wasm client's `update` was one 6.5 MB Go function,
+  and one `go tool compile` per leg peaked near 5 GB, which starved 7 GB CI
+  runners. Such an answer now carries the Model as one embedded record, and
+  the JSON on the wire is the same bytes. The generated program's own Go
+  package also compiles with two SSA backends and without DWARF (a build
+  without `-trimpath`, such as `sky run --profile`, keeps DWARF). On that
+  app the backend `main` compile went from 4.86 GB to 2.99 GB and the wasm
+  client's from 4.66 GB to 3.24 GB (`docs/perf/runs/build-peak-20261128/`).
+  A Sky.Spa page from an earlier deploy reloads once, as after any change to
+  the wire. No change in your code is needed.
+
 - **`App.Request` is the request record again.** In v0.32.1 a kernel type
   name written under a stdlib module that does not export it (`App.Request`
   under `import Std.App as App`) became an opaque kernel type, so a hook such

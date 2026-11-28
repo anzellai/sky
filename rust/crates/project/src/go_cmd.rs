@@ -126,6 +126,40 @@ pub fn goflags_readonly_from(existing: &str) -> String {
 /// would drop the user's own flags (`-N -l` for a debugger) for the runtime.
 pub const RT_BACKEND_GCFLAGS: &str = "-gcflags=sky-app/rt=-c=2";
 
+/// The generated program's own package (`sky-app`, `main.go`) compiles with
+/// two SSA backends and without DWARF.
+///
+/// `main` is the other large compile of a build, and of a large app the
+/// largest (issue #350). The compiler holds every compiled function's machine
+/// code, pc tables and DWARF until it writes the object, so its peak grows
+/// with the program; each extra backend adds one function's SSA on top. Go
+/// 1.27 gives a compile one backend per CPU (`-c=8` on an 8-core machine).
+/// Measured on a large production app's backend `main` (17.6 MB of Go,
+/// go1.27.3, darwin/arm64): 4.86 GB at `-c=8`, 4.27 GB at `-c=2`, 2.99 GB at
+/// `-c=2 -dwarf=false` (with the v0.32.2 wire change), for 21 s against 22 s.
+/// Neither flag changes the compiled code. Without DWARF the native binary
+/// has no debugger information for `main.go`; panic traces, `pprof` and
+/// `runtime.Caller` read the pc tables, which stay. A wasm client is linked
+/// with `-s -w`, which drops DWARF anyway.
+///
+/// A debugging build keeps DWARF: one without `-trimpath` (`sky run
+/// --profile`, `--no-trimpath`), which Delve and `pprof -list` source views
+/// are for. Left out with [`RT_BACKEND_GCFLAGS`] when the user's `GOFLAGS`
+/// carries a `-gcflags`.
+pub const MAIN_GCFLAGS: &str = "-gcflags=sky-app=-c=2 -dwarf=false";
+
+/// [`MAIN_GCFLAGS`] for a debugging build (no `-trimpath`): DWARF kept.
+pub const MAIN_GCFLAGS_DEBUG: &str = "-gcflags=sky-app=-c=2";
+
+/// The `main` package flags for a build with this `-trimpath` setting.
+pub fn main_gcflags(trimpath: bool) -> &'static str {
+    if trimpath {
+        MAIN_GCFLAGS
+    } else {
+        MAIN_GCFLAGS_DEBUG
+    }
+}
+
 /// The flags of a coverage build (`sky test --coverage`, `coverage.rs`),
 /// passed in [`GoBuild::extra`]. `-coverpkg=sky-app` instruments the
 /// program's own package (`main.go`, module `sky-app`) and never the runtime
@@ -158,6 +192,7 @@ impl GoBuild<'_> {
         }
         if rt_backend_cap_for(goflags) {
             a.push(RT_BACKEND_GCFLAGS.into());
+            a.push(main_gcflags(trimpath).into());
         }
         a.extend(self.extra.iter().map(OsString::from));
         if let Some(out) = self.output {
@@ -240,6 +275,7 @@ mod tests {
                 "-p=2",
                 "-trimpath",
                 RT_BACKEND_GCFLAGS,
+                MAIN_GCFLAGS,
                 "-o",
                 "app",
                 "."
@@ -247,7 +283,15 @@ mod tests {
         );
         assert_eq!(
             strs(&b.args(false)),
-            ["build", "-p=2", RT_BACKEND_GCFLAGS, "-o", "app", "."]
+            [
+                "build",
+                "-p=2",
+                RT_BACKEND_GCFLAGS,
+                MAIN_GCFLAGS_DEBUG,
+                "-o",
+                "app",
+                "."
+            ]
         );
         assert_eq!(
             b.env("-mod=mod -buildvcs=false"),
@@ -279,6 +323,7 @@ mod tests {
                 "build",
                 "-trimpath",
                 RT_BACKEND_GCFLAGS,
+                MAIN_GCFLAGS,
                 "-ldflags=-s -w",
                 "-o",
                 "main.wasm",
@@ -309,6 +354,7 @@ mod tests {
                 "build",
                 "-trimpath",
                 RT_BACKEND_GCFLAGS,
+                MAIN_GCFLAGS,
                 "-cover",
                 "-coverpkg=sky-app",
                 "-o",
@@ -331,7 +377,13 @@ mod tests {
             };
             assert_eq!(
                 strs(&b.args(true)),
-                ["build", "-trimpath", RT_BACKEND_GCFLAGS, "./rt/..."]
+                [
+                    "build",
+                    "-trimpath",
+                    RT_BACKEND_GCFLAGS,
+                    MAIN_GCFLAGS,
+                    "./rt/..."
+                ]
             );
         }
     }
@@ -350,9 +402,11 @@ mod tests {
             extra: &[],
         };
         assert_eq!(RT_BACKEND_GCFLAGS, "-gcflags=sky-app/rt=-c=2");
+        assert_eq!(MAIN_GCFLAGS, "-gcflags=sky-app=-c=2 -dwarf=false");
         for g in ["", "-mod=mod -buildvcs=false", "-tags=x -ldflags=-s"] {
             assert!(rt_backend_cap_for(g), "{g}");
             assert!(strs(&b.args_for(true, g)).contains(&RT_BACKEND_GCFLAGS.to_string()));
+            assert!(strs(&b.args_for(true, g)).contains(&MAIN_GCFLAGS.to_string()));
         }
         for g in ["-gcflags=all=-N -l", "-mod=mod -gcflags=-m", "--gcflags=x"] {
             assert!(!rt_backend_cap_for(g), "{g}");

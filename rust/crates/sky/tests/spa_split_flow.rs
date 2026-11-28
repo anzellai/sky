@@ -11298,15 +11298,17 @@ fn a_whole_model_write_with_a_follow_up_builds() {
     let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let (proj, out, log) = web_app_build("spa-whole-model-follow", &[]);
     let front = split_file(&proj, "frontend/src/Main.sky");
-    // `AskServer` writes a server value, so it holds and folds the server's
-    // whole-model response back field by field. `Ask`'s model write runs in the
-    // client (v0.28.0: an async arm through a helper), so its `Applied` arm
-    // applies no write-set.
+    // `AskServer` writes a server value, so it holds and takes the server's
+    // whole Model back from the response, where it rides as one embedded
+    // record beside `spaFollow_` (v0.32.2, #350: before, each field was folded
+    // back one at a time). `Ask`'s model write runs in the client (v0.28.0: an
+    // async arm through a helper), so its `Applied` arm applies no write-set.
     let held = frontend_arm(&front, "AppliedAskServer (Ok resp)");
     assert!(
-        held.contains("( { model | draft = resp.draft, notice = resp.notice }, SpaCmd_.none )")
+        held.contains("( resp.spaWholeModel_, SpaCmd_.none )")
+            && !held.contains("resp.draft")
             && !front.contains("( resp, SpaCmd_.none )"),
-        "the whole-model follow-up response is folded back field by field:\n{front}"
+        "the whole-model follow-up response is taken back as the embedded Model:\n{front}"
     );
     let asked = frontend_arm(&front, "AppliedAsk (Ok resp)");
     assert!(
