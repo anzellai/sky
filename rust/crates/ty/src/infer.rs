@@ -381,6 +381,18 @@ impl<'a> Infer<'a> {
         (out, sink.finish())
     }
 
+    /// Drain the recorded per-local table, reading each type back (last
+    /// write wins, as `infer_def_typed`).
+    pub fn recorded_local_types(&mut self) -> HashMap<LocalId, Ty> {
+        let recorded: Vec<(LocalId, TyVarId)> = std::mem::take(&mut self.local_vars);
+        let mut out = HashMap::new();
+        for (l, tv) in recorded {
+            let t = self.read_back(tv);
+            out.insert(l, t);
+        }
+        out
+    }
+
     /// Drain the recorded per-expression table, reading each type back.
     ///
     /// Read-back is memoised per union-find ROOT: a def's expressions share very

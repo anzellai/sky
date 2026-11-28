@@ -3859,6 +3859,27 @@ impl<'a> Ctx<'a> {
         self.errors.push(LowerDiag::new(message, span));
     }
 
+    /// The name of the builtin container constructor `e` builds (`Just x`,
+    /// `Nothing`, `Ok x`, `Err e`), applied to all its arguments.
+    fn builtin_container_ctor(&self, e: ExprId) -> Option<&'static str> {
+        let (cr, argc) = match &self.body.exprs[e] {
+            Expr::Var(Res::Ctor(cr)) => (cr, 0),
+            Expr::Call(callee, args) => match &self.body.exprs[*callee] {
+                Expr::Var(Res::Ctor(cr)) => (cr, args.len()),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let name = self.db.def_loc(cr.def)?.name;
+        match (name.as_str(), argc) {
+            ("Nothing", 0) => Some("Nothing"),
+            ("Just", 1) => Some("Just"),
+            ("Ok", 1) => Some("Ok"),
+            ("Err", 1) => Some("Err"),
+            _ => None,
+        }
+    }
+
     fn lower_expr_at(&mut self, e: ExprId, expected: &GoTy) -> GoExpr {
         let container_slot = std::mem::take(&mut self.container_record_slot);
         let mut record_at_slot = false;
@@ -3957,6 +3978,53 @@ impl<'a> Ctx<'a> {
                     if lit == dec {
                         actual = expected.clone();
                     }
+                }
+            }
+            // A builtin container constructor (`Just x`, `Nothing`, `Ok x`,
+            // `Err e`) has no identity beyond its payload, so an ERASED slot of
+            // the same container (`rt.SkyMaybe[any]`, the field of a
+            // polymorphic def's record argument, doc 14 R12) is built at the
+            // slot: `rt.Just[any](x)` widens the payload into `any` for free,
+            // where `rt.Just[Main_Msg](x)` had to be narrowed back with
+            // `rt.MaybeCoerce[any]` (R1, "primitive join"). Only when every type
+            // argument of the slot is the value's own or `any`, so a typed
+            // payload never loses a type the slot keeps (doc 14 §1, lever §5.2).
+            if self.builtin_container_ctor(e).is_some() {
+                if let (GoTy::Named(sn, sa), GoTy::Named(an, aa)) = (expected, &actual) {
+                    if sn == an
+                        && (sn == "rt.SkyMaybe" || sn == "rt.SkyResult")
+                        && sa.len() == aa.len()
+                        && sa.iter().zip(aa).all(|(s, a)| s == a || *s == GoTy::Any)
+                    {
+                        actual = expected.clone();
+                    }
+                }
+            }
+            // The same rule for an ANONYMOUS struct slot: the record argument
+            // of a polymorphic def, which erases its type variables (doc 14
+            // R12; `Ui.button [] { onPress = Just Clicked, label = … }` is the
+            // slot `struct{ Label Std_Ui_Element; OnPress rt.SkyMaybe[any] }`).
+            // A literal typed more precisely than that slot
+            // (`rt.SkyMaybe[Main_Msg]`) was built at its own struct and narrowed
+            // back through a struct adapter (R1, "primitive join"). Both
+            // shapes are known at emit time (doc 14 §1), so the literal is
+            // built AT the slot (lever §5.2), each field lowered at the slot's
+            // field type. Only when the two structs carry exactly the same
+            // field names, so it never re-targets the literal at another shape.
+            if let (Expr::Record(fields), GoTy::Struct(slot), GoTy::Struct(own)) =
+                (&self.body.exprs[e], expected, &actual)
+            {
+                let mut lit: Vec<String> =
+                    fields.iter().map(|(n, _)| capitalize(n.as_str())).collect();
+                let mut dec: Vec<String> =
+                    slot.iter().map(|(n, _)| n.as_str().to_string()).collect();
+                let mut mine: Vec<String> =
+                    own.iter().map(|(n, _)| n.as_str().to_string()).collect();
+                lit.sort_unstable();
+                dec.sort_unstable();
+                mine.sort_unstable();
+                if lit == dec && mine == dec {
+                    actual = expected.clone();
                 }
             }
         }
@@ -5313,6 +5381,24 @@ impl<'a> Ctx<'a> {
             }
             _ => return e,
         };
+        // A func LITERAL's discarded parameter (`\_ v acc -> …`, emitted `_`)
+        // is read by nothing, so it takes the erased slot's `any` as it is:
+        // narrowing it (`rt.AsString(_ps0[0])`) checks a value no code reads.
+        // The literal has no other use, so retyping its `_` changes no caller.
+        let mut e = e;
+        let mut ps = ps;
+        if let GoExprKind::FuncLit(params, _, _) = &mut e.kind {
+            if params.len() == ps.len() && params.iter().any(|p| p.name == "_" && p.ty != GoTy::Any)
+            {
+                for p in params.iter_mut() {
+                    if p.name == "_" {
+                        p.ty = GoTy::Any;
+                    }
+                }
+                ps = params.iter().map(|p| p.ty.clone()).collect();
+                e.ty = GoTy::Func(ps.clone(), Box::new(r.clone()));
+            }
+        }
         let capture = self.function_value_needs_capture(&e);
         if capture {
             return self.with_frozen_values(vec![e], |cx, mut values| {

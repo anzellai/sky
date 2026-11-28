@@ -102,6 +102,20 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   now `EngineFailed`, naming the engine, the finish reason and the token count,
   for a chat call and for the last event of a stream (#348).
 
+- **A chain through a parameter's function is typed at the annotation's
+  types.** In `steps.insert 1 2 |> Task.andThen next` (or the same chain as
+  bind lines), with `steps : Steps`, the error type of `insert` is named only
+  by the annotation. The lowering read the def from its body alone, so the
+  call, the continuation and the chain were emitted with an `any` error type.
+  A `Result.andThen` chain then took the erased `andThen` instead of the
+  typed `rt.Result_andThenT`, and a Task chain narrowed its result twice. A
+  parameter whose annotated type has no type variable now gives its types to
+  the expressions that use it: a record field, a nested field, a function
+  parameter and a partial application of a field. A field whose annotated
+  type keeps a variable, and an unannotated def, are unchanged. The program
+  behaved correctly before; the emitted Go has fewer run-time narrowings
+  (#344).
+
 ## v0.32.1 — the standard library uses bind lines (2026-11-28)
 
 ### Changed

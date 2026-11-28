@@ -537,6 +537,23 @@ Measured over the rows that reach these defs: narrow 00-standard-libs 106 ->
 1325 -> 1322, 77-demo-expenses 249 -> 248, apps/relay 115 -> 113, adapter 0,
 no measured row above its golden.
 
+**v0.32.2 (#344): a chain through a parameter's function.** In
+`steps.insert 1 2 |> Task.andThen k` with `steps : Steps`, only the
+annotation names the error type, and the lowering view infers from the body
+alone (doc 13 D3), so the call, the continuation and the chain lowered at
+`rt.SkyResult[any, int]` / `rt.SkyTask[any, int]`: the erased
+`Sky.Core.Result.andThen` (R12 surfacing as R1) and a second Task result
+narrowing. `ty::db::pin_param_types` gives an expression the annotated type
+where it only replaces a free variable with a ground type, when a parameter's
+annotated type is ground and the body left it open, so `and_then_plan` sees
+the field's Go type (§1: it is in the struct declaration). Two §5.2 rules
+keep the more precise values from paying at erased slots: a record literal
+for an anonymous struct slot with the same fields, and `Just` / `Nothing` /
+`Ok` / `Err` for a slot whose type arguments are the value's own or `any`, are
+built at the slot; and a func literal's `_` parameter boxed into the erased
+ABI is not narrowed. Measured over the 82 rows both runs covered: narrow
+14061 -> 13044, adapter 0, no row above its golden (13-skyshop not measured).
+
 **v0.29.0: Std.Xml accessors, and the union codec's variants.** A Std.Xml
 `Node` is an opaque handle (the stdlib ADT `Node__Internal` holding the Go
 tree, not a Sky ADT whose payload each read would narrow, R6 §4.5). Its
