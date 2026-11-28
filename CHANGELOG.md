@@ -34,6 +34,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### Fixed
 
+- **`Sky.Core.Bytes` exposes its type `Bytes`.** Its functions take and
+  return `Bytes`, but the module did not export the alias, so `Bytes.Bytes` in
+  an annotation would be `[E1001]` under the v0.32.2 export check. It is now
+  exported. Import it as
+  `import Sky.Core.Bytes as Bytes exposing (Bytes)`.
+
 - **A large Sky.Spa app's release build needs much less memory (#350).** A
   server branch that writes the whole Model, in an app that returns a scroll
   (`Nav.scrollIntoView` and the others), answered a flat record: each
