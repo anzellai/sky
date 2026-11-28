@@ -620,36 +620,39 @@ fn an_unknown_home_type_is_published_as_unresolved() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // A qualified type under an import of a STDLIB module that the module does not
-// export (`Ui.Html` under `import Std.Ui as Ui`) is still accepted in v0.32.x,
-// as a nominal type with no module, which the type checker unifies with ANY
-// type of that name. It is a warning now and `[E1001]` in the next minor.
+// export (`Ui.Html` under `import Std.Ui as Ui`) is `[E1001]` (#349), like an
+// unknown type of a user module. v0.32.1 accepted it with a warning. The
+// message names the stdlib module that exports the type.
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[test]
-fn an_unexported_stdlib_type_under_an_import_warns_with_its_home() {
+fn an_unexported_stdlib_type_under_an_import_is_e1001_with_its_home() {
     let r = resolve_with_import("import Std.Ui as Ui", "Ui.Html Int");
-    assert!(e1001(&r).is_empty(), "still accepted: {:?}", e1001(&r));
-    let msgs: Vec<&str> = r.type_warnings.iter().map(|(m, _)| m.as_str()).collect();
+    let msgs = e1001(&r);
     assert_eq!(msgs.len(), 1, "{msgs:?}");
     assert!(
-        msgs[0].contains("`Html` is not exported by `Std.Ui`: use `Html.Html` from `Std.Html`"),
+        msgs[0].contains(
+            "Undefined name: Ui.Html. The module `Std.Ui` does not export a type `Html`: \
+             use `Html.Html` from `Std.Html`."
+        ),
         "{msgs:?}"
     );
+    assert!(r.unresolved_type_refs.contains("Ui.Html"));
 }
 
 #[test]
-fn an_unexported_stdlib_type_with_no_home_warns_without_a_hint() {
+fn an_unexported_stdlib_type_with_no_home_is_e1001_without_a_hint() {
     let r = resolve_with_import("import Std.Ui as Ui", "Ui.NoSuchThing");
-    let msgs: Vec<&str> = r.type_warnings.iter().map(|(m, _)| m.as_str()).collect();
+    let msgs = e1001(&r);
     assert_eq!(msgs.len(), 1, "{msgs:?}");
     assert!(
-        msgs[0].contains("`NoSuchThing` is not exported by `Std.Ui`."),
+        msgs[0].ends_with("The module `Std.Ui` does not export a type `NoSuchThing`."),
         "{msgs:?}"
     );
 }
 
 #[test]
-fn an_exported_or_kernel_backed_stdlib_type_does_not_warn() {
+fn an_exported_or_kernel_backed_stdlib_type_is_not_refused() {
     for (import, ty) in [
         ("import Std.Ui as Ui", "Ui.Element Int"),
         ("import Std.Html as Html", "Html.Html Int"),
@@ -658,12 +661,13 @@ fn an_exported_or_kernel_backed_stdlib_type_does_not_warn() {
         ("import Sky.Core.Task as T", "T.Task Error Int"),
     ] {
         let r = resolve_with_import(import, ty);
-        assert!(r.type_warnings.is_empty(), "`{ty}`: {:?}", r.type_warnings);
+        assert!(e1001(&r).is_empty(), "`{ty}`: {:?}", e1001(&r));
     }
 }
 
-/// No Sky source in the tree uses an unexported stdlib type under an import:
-/// the stdlib, the examples, the apps, the tests, the templates and the corpus.
+/// No Sky source in the tree uses an unexported stdlib type under an import,
+/// or a type with the wrong number of type arguments: the stdlib, the
+/// examples, the apps, the tests, the templates and the corpus.
 #[test]
 fn the_tree_has_no_unexported_stdlib_type_reference() {
     let root = repo_root();
@@ -710,8 +714,17 @@ fn the_tree_has_no_unexported_stdlib_type_reference() {
                 db.add_module(&name, parse)
             };
             let r = hir::resolve(&db, id);
-            for (m, _) in &r.type_warnings {
-                failures.push(format!("{p}: {m}"));
+            for m in e1001(&r) {
+                // A stdlib module only: a project module of another project
+                // may not be in this db.
+                let stdlib = m.contains("module `Std.") || m.contains("module `Sky.");
+                if stdlib && m.contains("does not export a type") {
+                    failures.push(format!("{p}: {m}"));
+                }
+            }
+            // #353: no type applied to the wrong number of type arguments.
+            for d in r.diagnostics.iter().filter(|d| d.code.0 == "E2007") {
+                failures.push(format!("{p}: {}", d.message));
             }
         }
     }
@@ -805,30 +818,19 @@ fn kernel_implicit_types_a_stdlib_module_uses_stay_valid() {
     ] {
         let r = resolve_with_import(import, ty);
         assert!(e1001(&r).is_empty(), "`{ty}`: {:?}", e1001(&r));
-        assert!(r.type_warnings.is_empty(), "`{ty}`: {:?}", r.type_warnings);
     }
 }
 
-/// The accepted unexported stdlib type names the ONE stdlib type of that name,
-/// so the type checker never picks a type by its bare name.
+/// A refused unexported stdlib type is an error type: the type checker never
+/// reads a same-named type of another module in its place.
 #[test]
-fn an_unexported_stdlib_type_resolves_to_its_one_home() {
-    let (db, r) = {
-        let (mut db, next) = stdlib_db();
-        let main = "module Main exposing (f)\nimport Std.Ui as Ui\n\n\
-                    f : Ui.Html Int -> Int\nf x =\n    0\n";
-        db.add_module("Main", syntax::parse(main, FileId(next)));
-        let r = hir::resolve(&db, db.module_by_name("Main").unwrap());
-        (db, r)
-    };
-    let html = db
-        .module_exports(db.module_by_name("Std.Html").unwrap())
-        .type_("Html")
-        .unwrap()
-        .0;
-    assert_eq!(r.type_refs.get("Ui.Html").map(|t| t.con), Some(html));
-    let r = resolve_with_import("import Std.Ui as Ui", "Ui.NoSuchThing");
-    assert!(r.unresolved_type_refs.contains("Ui.NoSuchThing"));
+fn an_unexported_stdlib_type_is_published_as_unresolved() {
+    for ty in ["Ui.Html Int", "Ui.NoSuchThing"] {
+        let r = resolve_with_import("import Std.Ui as Ui", ty);
+        let key = ty.split(' ').next().unwrap();
+        assert!(r.unresolved_type_refs.contains(key), "`{ty}`");
+        assert!(!r.type_refs.contains_key(key), "`{ty}`");
+    }
 }
 
 /// A kernel-implicit name under an import of a stdlib module that does not
@@ -842,7 +844,6 @@ fn a_kernel_implicit_name_under_a_stdlib_import_does_not_warn() {
     ] {
         let r = resolve_with_import(import, ty);
         assert!(e1001(&r).is_empty(), "`{ty}`: {:?}", e1001(&r));
-        assert!(r.type_warnings.is_empty(), "`{ty}`: {:?}", r.type_warnings);
         assert!(r.kernel_type_refs.contains(key), "`{ty}`");
     }
 }

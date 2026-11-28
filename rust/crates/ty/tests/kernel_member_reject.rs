@@ -390,19 +390,21 @@ fn a_qualified_kernel_type_is_not_captured_by_a_local_type() {
     );
 }
 
-/// The accepted unexported stdlib type (`Ui.Html`, a warning) is `Std.Html`'s
-/// `Html`, not a same-named local type.
+/// An unexported stdlib type (`Ui.Html`) is one `[E1001]` (#349, a warning in
+/// v0.32.1). It is never a same-named local type, so no second error follows.
 #[test]
-fn an_unexported_stdlib_type_is_its_one_home_not_a_local_type() {
+fn an_unexported_stdlib_type_is_e1001_not_a_local_type() {
     let main = format!(
         "{NO_IMPORT_HEAD}import Std.Ui as Ui\n\ntype alias Html a =\n    {{ n : a }}\n\n\
          f : Ui.Html Int -> Int\nf h =\n    h.n\n\n\
          main =\n    println (String.fromInt 1)\n"
     );
     let errs = errors_with(&[], &main);
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert_eq!(errs[0].0, "E1001", "{errs:?}");
     assert!(
-        errs.iter().any(|(c, _)| c == "E2001"),
-        "`Ui.Html` must be Std.Html's Html: {errs:?}"
+        errs[0].1.contains("use `Html.Html` from `Std.Html`"),
+        "{errs:?}"
     );
 }
 

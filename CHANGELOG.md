@@ -67,6 +67,33 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   keeps `sessionCodec = Shared.sessionCodec`, so every use resolves as in your
   source, local names that hide it included.
 
+- **Two server modules may each declare a copied codec with the same name.**
+  When `Data.sessionCodec` and `Other.sessionCodec` (each in a module with a
+  server effect, both on the wire) were copied into `Shared`, the split
+  refused the app with ``cannot auto-split: `Shared` must declare
+  `sessionCodec` from both `Data` and `Other` ``, although `sky check` passed.
+  `Shared` now declares each one under a name of its module
+  (`sessionCodec_Data`, `sessionCodec_Other`), and the wire codecs and the
+  client copy of each module use that name. A name that only one module
+  declares keeps its plain name. No change in your code is needed (#352).
+
+- **A type argument on a type that takes none is an error.**
+  `Server.Request Int`, a bare `Request Int` and `App.Response String`
+  type-checked, although `Request` and `Response` take no type parameters:
+  the extra argument was dropped. The same held for a type of your own
+  module (`Point Int` for `type alias Point = { x : Int }`), and a missing
+  argument (`Box` for `type Box a`) was not reported. Each is now `[E2007]`:
+  ``The type `Request` takes 0 type arguments, but `Server.Request Int` gives
+  it 1.`` Remove the extra argument, or add the missing one
+  (`docs/migration/v0.32.md`, #353).
+
+- **A type that an imported stdlib module does not export is `[E1001]`.**
+  v0.32.1 warned about `Ui.Html` under `import Std.Ui as Ui`. It is now the
+  same error as an unknown type of your own module, and the message still
+  names the module that exports it: ``The module `Std.Ui` does not export a
+  type `Html`: use `Html.Html` from `Std.Html`.`` (`docs/migration/v0.32.md`,
+  #349).
+
 ## v0.32.1 — the standard library uses bind lines (2026-11-28)
 
 ### Changed
