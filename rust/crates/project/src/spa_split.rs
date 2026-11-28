@@ -5235,6 +5235,47 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         }
     }
 
+    // #352: a copied VALUE name that two modules declare (`Data.sessionCodec`
+    // and `Other.sessionCodec`, each copied) gets a name of its own origin in
+    // `Shared` (`sessionCodec_Data`), so both definitions live there. The
+    // entry's own value keeps the plain name (the entry strips it and reads it
+    // from `Shared` bare). Every rewrite that names the copy in `Shared` (the
+    // codec references of the wire, the copied declarations, the qualified
+    // client references and the forwarder in the client copy of its home)
+    // uses the shared name.
+    let shared_value_names: BTreeMap<(ModuleId, String), String> = {
+        let mut origins: BTreeMap<String, Vec<ModuleId>> = BTreeMap::new();
+        for (m, values) in &copied_values_by_mod {
+            for v in values {
+                if v.starts_with(|c: char| c.is_ascii_lowercase()) {
+                    origins.entry(v.clone()).or_default().push(*m);
+                }
+            }
+        }
+        let mut taken: HashSet<String> = HashSet::new();
+        for m in check_ids.iter().copied() {
+            for d in db.module_parse(m).tree().decls() {
+                if let Some(n) = decl_name(&d) {
+                    taken.insert(n);
+                }
+            }
+        }
+        let mut out: BTreeMap<(ModuleId, String), String> = BTreeMap::new();
+        for (v, ms) in &origins {
+            if ms.len() < 2 {
+                continue;
+            }
+            for m in ms.iter().copied().filter(|m| *m != entry) {
+                let mut n = format!("{v}_{}", db.module_name(m).to_string().replace('.', "_"));
+                while !taken.insert(n.clone()) {
+                    n.push('_');
+                }
+                out.insert((m, v.clone()), n);
+            }
+        }
+        out
+    };
+
     // Assemble the copied declarations + `exposing` list per source module, then
     // concatenate. Each module contributes its own value + type closure, rendered
     // verbatim from its own source. A type-name occurrence in a copied
@@ -5270,6 +5311,22 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         }
         let mimports = collect_imports(&mfile, &msrc);
         let mut rewrites: Vec<(usize, usize, String)> = Vec::new();
+        // #352: a value `Shared` names after its origin is declared (its
+        // annotation and its definition) under that name.
+        let renamed_here = |n: &str| shared_value_names.get(&(m, n.to_string()));
+        for d in mfile.decls() {
+            let tok = match &d {
+                syntax::ast::Decl::Value(v) => v.name(),
+                syntax::ast::Decl::TypeAnno(t) => t.name(),
+                _ => None,
+            };
+            if let Some(tok) = tok {
+                if let Some(new) = renamed_here(tok.text()) {
+                    let r = tok.text_range();
+                    rewrites.push((usize::from(r.start()), usize::from(r.end()), new.clone()));
+                }
+            }
+        }
         let copied_set: BTreeSet<String> = names.iter().cloned().collect();
         for (a, b, written, owner, tname) in
             type_occs_in(&db, m, &msrc, &decl_ranges(m, &copied_set))
@@ -5318,10 +5375,14 @@ The command runs server-side during SSR and the client hydrates from it; a read 
                 continue;
             };
             let owner = loc.module;
-            if owner == m || !(project_mods.contains(&owner) || dep_mods.contains(&owner)) {
+            if !(project_mods.contains(&owner) || dep_mods.contains(&owner)) {
                 continue;
             }
             let name = loc.name.as_str().to_string();
+            let shared_name = shared_value_names.get(&(owner, name.clone()));
+            if owner == m && shared_name.is_none() {
+                continue;
+            }
             // A reference span can start at the whitespace before the name
             // (`Codec.auto Helpers.blankSession`): the rewrite keeps it.
             let mut start = a;
@@ -5344,7 +5405,9 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             if !written.ends_with(name.as_str()) {
                 continue;
             }
-            let with = if copy_mods.contains(&owner) {
+            let with = if let Some(s) = shared_name {
+                s.clone()
+            } else if copy_mods.contains(&owner) {
                 name
             } else {
                 format!("{}.{name}", external_alias(db.module_name(owner)))
@@ -5364,12 +5427,25 @@ The command runs server-side during SSR and the client hydrates from it; a read 
                 t.replace_range(a..b, &n);
             }
             let rparse = syntax::parse(&t, base::FileId(0));
-            copied_decls.push_str(&render_copied_decls(&rparse.tree(), &t, &names));
+            // A value named after its origin is declared under that name now.
+            let shared_names: HashSet<String> = names
+                .iter()
+                .map(|n| renamed_here(n).cloned().unwrap_or_else(|| n.clone()))
+                .collect();
+            copied_decls.push_str(&render_copied_decls(&rparse.tree(), &t, &shared_names));
         }
-        for e in copied_exposing_list(&mtypes, &types, &values) {
+        let shared_values: BTreeSet<String> = values
+            .iter()
+            .map(|n| renamed_here(n).cloned().unwrap_or_else(|| n.clone()))
+            .collect();
+        for e in copied_exposing_list(&mtypes, &types, &shared_values) {
             copied_exposing.push(e);
         }
         let mname = db.module_name(m).to_string();
+        // A value named after its origin is not the plain name in `Shared`:
+        // no module imports it from there by its plain name, and the client
+        // copy of its home forwards it (`render_module_client_subset`).
+        names.retain(|n| renamed_here(n).is_none());
         for n in &names {
             if let Some(other) = copied_name_source.insert(n.clone(), mname.clone()) {
                 if other != mname {
@@ -5596,7 +5672,21 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         if let Some(own) = own_module {
             owned.push(external_alias(own));
         }
-        let out = strip_owned_qualifiers(content, &owned);
+        // #352: `SpaTy_Data_.sessionCodec` names the copy `Shared` declares
+        // as `sessionCodec_Data` (outside `Data` itself).
+        let mut content = content.to_string();
+        for ((om, v), to) in &shared_value_names {
+            let home = db.module_name(*om).to_string();
+            if own_module == Some(home.as_str()) {
+                continue;
+            }
+            content = rename_qualified_word(
+                &content,
+                &format!("{}.{v}", external_alias(&home)),
+                &format!("{}.{to}", external_alias(&home)),
+            );
+        }
+        let out = strip_owned_qualifiers(&content, &owned);
         let lines: Vec<String> = spaty_aliases_in(&out)
             .into_iter()
             .filter_map(|alias| {
@@ -6045,6 +6135,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
                 home: home.clone(),
                 expose: format!("{u}(..)"),
                 words: words.clone(),
+                shared_name: None,
             });
         }
     }
@@ -6055,10 +6146,14 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         }
         for v in values {
             if v.starts_with(|c: char| c.is_ascii_lowercase()) {
+                let shared_name = shared_value_names.get(&(*m, v.clone())).cloned();
                 shared_owned.push(SharedOwned {
                     home: home.clone(),
-                    expose: v.clone(),
+                    // A value with a name of its own origin is never exposed
+                    // by its plain name: no import is stripped for it.
+                    expose: shared_name.clone().unwrap_or_else(|| v.clone()),
                     words: vec![v.clone()],
+                    shared_name,
                 });
             }
         }
@@ -6280,16 +6375,25 @@ The command runs server-side during SSR and the client hydrates from it; a read 
                 &moved_unions,
                 true,
             );
-            let copied_here = CopiedNames {
+            let mut copied_here = CopiedNames {
                 names: &copied_names,
                 source: &copied_name_source,
             }
             .from_module(&mname);
+            // #352: a value `Shared` names after this module is stripped and
+            // forwarded to that name.
+            let forward_to: HashMap<String, String> = shared_value_names
+                .iter()
+                .filter(|((om, _), _)| om == m)
+                .map(|((_, v), s)| (v.clone(), s.clone()))
+                .collect();
+            copied_here.extend(forward_to.keys().cloned());
             let subset = render_module_client_subset(
                 &mparse.tree(),
                 &text,
                 tainted_here,
                 &copied_here,
+                &forward_to,
                 &server,
                 &server_ctors,
                 regen_here,
@@ -8426,6 +8530,26 @@ fn shared_import_lines(
 /// removed: `Shared` declares those types itself (it copies them from a module
 /// it cannot import), so it, and every module that reads them from `Shared`,
 /// names them bare.
+/// `text` with every `from` (a qualified name, `SpaTy_Data_.sessionCodec`)
+/// that ends at an identifier boundary replaced by `to`.
+fn rename_qualified_word(text: &str, from: &str, to: &str) -> String {
+    let bytes = text.as_bytes();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0usize;
+    while let Some(rel) = text[at..].find(from) {
+        let s = at + rel;
+        let e = s + from.len();
+        let starts = s == 0 || !(ident(bytes[s - 1]) || bytes[s - 1] == b'.');
+        let ends = e >= bytes.len() || !ident(bytes[e]);
+        out.push_str(&text[at..s]);
+        out.push_str(if starts && ends { to } else { from });
+        at = e;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
 fn strip_owned_qualifiers(text: &str, owned: &[String]) -> String {
     let mut out = text.to_string();
     for alias in owned {
@@ -8798,6 +8922,11 @@ struct SharedOwned {
     home: String,
     expose: String,
     words: Vec<String>,
+    /// The name `Shared` declares a copied value under when it is not the
+    /// plain name (#352: two homes declare it, `sessionCodec_Data`). Such a
+    /// value is never exposed from `Shared` by its plain name, so an import
+    /// that exposes it keeps it (the client copy of its home forwards it).
+    shared_name: Option<String>,
 }
 
 /// Point a generated module's references to a name `Shared` owns
@@ -8835,6 +8964,7 @@ fn retarget_shared_owned(
             home: o.home.clone(),
             expose: o.expose.clone(),
             words: o.words.clone(),
+            shared_name: o.shared_name.clone(),
         })
         .collect();
     let owned = owned.as_slice();
@@ -8940,7 +9070,8 @@ fn retarget_shared_owned(
                 if skip.iter().any(|(a, b)| s >= *a && s < *b) {
                     continue;
                 }
-                edits.push((s, e, format!("Shared.{w}")));
+                let to = owned[*i].shared_name.as_deref().unwrap_or(w);
+                edits.push((s, e, format!("Shared.{to}")));
                 qualified_any = true;
             }
         }
@@ -13625,6 +13756,9 @@ fn render_module_client_subset(
     // via `import Shared exposing (..)`; re-declaring them would be a duplicate /
     // an ambiguous double-import with `Shared`).
     copied_names: &HashSet<String>,
+    // A copied value `Shared` declares under a name of this module (#352:
+    // `sessionCodec` → `sessionCodec_Data`): its forwarder names that.
+    forward_to: &HashMap<String, String>,
     server: &[(String, BranchIo)],
     server_ctors: &[&str],
     // This module declares `update` (regenerate its partitioned copy here).
@@ -13691,7 +13825,8 @@ fn render_module_client_subset(
                     && decl_kind(&d) == DeclKind::Value
                     && forwarded.insert(n.to_string())
                 {
-                    body.push_str(&format!("{n} =\n    Shared.{n}\n\n\n"));
+                    let to = forward_to.get(n).map(|s| s.as_str()).unwrap_or(n);
+                    body.push_str(&format!("{n} =\n    Shared.{to}\n\n\n"));
                 }
                 continue;
             }

@@ -716,3 +716,148 @@ fn copied_values_resolve_by_scope_through_their_home_forwarder() {
         );
     }
 }
+
+const TWO_TYPES: &str = r#"module Types exposing (..)
+
+import Sky.Core.Prelude exposing (..)
+
+
+type alias Session =
+    { userId : String, email : String }
+
+
+type alias Profile =
+    { nick : String, age : Int }
+
+
+type alias Model =
+    { status : String
+    , session : Maybe Session
+    , profile : Maybe Profile
+    }
+
+
+type Msg
+    = Save
+    | Saved (Result Error ())
+    | Local String
+"#;
+
+const OTHER: &str = r#"module Other exposing (ping, sessionCodec)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Codec as Codec exposing (Codec)
+import Std.Log as Log
+import Types exposing (..)
+
+
+ping : String -> Task Error ()
+ping s =
+    Log.println s
+
+
+sessionCodec : Codec Profile
+sessionCodec =
+    Codec.auto { nick = "", age = 0 }
+"#;
+
+/// Split a fixture where `Data` and `Other` (both run a server effect) each
+/// declare `sessionCodec`, both on the wire, with a client `Helper` naming
+/// each. Returns `Shared.sky` and the frontend's `Helper.sky`.
+fn split_two_homes(tag: &str, other: &str, helper: &str) -> String {
+    let data = format!(
+        "{DATA_HEAD}{DATA_NOTE}\n\nsessionCodec : Codec Session\nsessionCodec =\n    Codec.auto {{ userId = \"\", email = \"\" }}\n"
+    );
+    let dir =
+        std::env::temp_dir().join(format!("sky-spa-copied-codec-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    write(
+        &dir,
+        "sky.toml",
+        "name = \"copied\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n\n[source]\nroot = \"src\"\n",
+    );
+    write(&dir, "src/Types.sky", TWO_TYPES);
+    write(&dir, "src/Data.sky", &data);
+    write(&dir, "src/Other.sky", other);
+    write(&dir, "src/Helper.sky", helper);
+    write(
+        &dir,
+        "src/Main.sky",
+        &SESSION_MAIN
+            .replace("import Data\n", "import Data\nimport Other\nimport Helper\n")
+            .replace(
+                "( { status = \"ready\", session = Nothing }, Cmd.none )",
+                "( { status = \"ready\", session = Nothing, profile = Nothing }, Cmd.none )",
+            )
+            .replace(
+                "{ model | session = Just { userId = \"u\", email = \"e\" } }",
+                "{ model | session = Just { userId = \"u\", email = \"e\" }, profile = Just { nick = \"n\", age = 1 } }",
+            )
+            .replace(
+                "Cmd.perform (Data.note model.status) Saved",
+                "Cmd.perform (Data.note model.status |> Task.andThen (\\_ -> Other.ping model.status)) Saved",
+            )
+            .replace(
+                "Ui.layout [] (Ui.text model.status)",
+                "Ui.layout [] (Ui.text (Helper.describe model.status))",
+            ),
+    );
+    let errors = front_half_errors(&root(), &dir, None);
+    assert!(errors.is_empty(), "the app itself must check: {errors:?}");
+    let out = dir.join("generated");
+    spa_split::generate(&root(), &dir, None, &out, None, None)
+        .unwrap_or_else(|e| panic!("the app must split: {e}"));
+    for half in ["backend", "frontend"] {
+        let errors = front_half_errors(&root(), &out.join(half), None);
+        assert!(
+            errors.is_empty(),
+            "the generated {half} must type-check: {errors:?}\n{}",
+            tree_text(&out.join(half).join("src"))
+        );
+    }
+    let shared = std::fs::read_to_string(out.join("shared/Shared.sky")).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    shared
+}
+
+/// #352: two server modules that each declare a copied codec with the same
+/// name split. `Shared` declares each under a name of its own origin, and a
+/// client module reaches each through its home.
+#[test]
+fn two_homes_of_one_copied_value_name_each_get_their_own_name_in_shared() {
+    let helper = "module Helper exposing (describe)\n\nimport Sky.Core.Prelude exposing (..)\nimport Std.Codec as Codec exposing (Codec)\nimport Types exposing (..)\nimport Data\nimport Other\n\n\ndescribe : String -> String\ndescribe r =\n    Codec.toJson Data.sessionCodec { userId = r, email = \"\" } ++ Codec.toJson Other.sessionCodec { nick = r, age = 1 }\n";
+    let shared = split_two_homes("two-homes", OTHER, helper);
+    for n in ["sessionCodec_Data", "sessionCodec_Other"] {
+        assert!(
+            shared.contains(&format!("(SpaCodec_.maybe {n})")),
+            "the wire names `{n}`:\n{shared}"
+        );
+    }
+    assert!(!shared.contains("\nsessionCodec :"), "{shared}");
+    // Bare through `import Data exposing (..)`: the client copy of `Data`
+    // forwards it.
+    let bare = helper
+        .replace("import Data\n", "import Data exposing (..)\n")
+        .replace(
+            "Codec.toJson Data.sessionCodec",
+            "Codec.toJson sessionCodec",
+        );
+    split_two_homes("two-homes-bare", OTHER, &bare);
+    for n in ["sessionCodec_Data", "sessionCodec_Other"] {
+        assert!(
+            shared.contains(&format!("\n{n} :")) || shared.contains(&format!("\n{n} =")),
+            "`Shared` declares `{n}`:\n{shared}"
+        );
+    }
+}
+
+/// The plain name stays when only one module declares it.
+#[test]
+fn a_copied_value_name_with_one_home_keeps_its_plain_name() {
+    let other = OTHER.replace("sessionCodec", "profileCodec");
+    let helper = "module Helper exposing (describe)\n\nimport Sky.Core.Prelude exposing (..)\nimport Std.Codec as Codec exposing (Codec)\nimport Types exposing (..)\nimport Data exposing (..)\nimport Other\n\n\ndescribe : String -> String\ndescribe r =\n    Codec.toJson sessionCodec { userId = r, email = \"\" } ++ Codec.toJson Other.profileCodec { nick = r, age = 1 }\n";
+    let shared = split_two_homes("one-home", &other, helper);
+    assert!(shared.contains("\nsessionCodec :"), "{shared}");
+    assert!(shared.contains("\nprofileCodec :"), "{shared}");
+    assert!(!shared.contains("sessionCodec_"), "{shared}");
+}
