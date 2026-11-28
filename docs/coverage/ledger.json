@@ -23304,8 +23304,8 @@
       "id": "e2e:scripts/spa-rpc-order-e2e.sh",
       "modules_imported": 20,
       "path": "scripts/spa-rpc-order-e2e.sh",
-      "refs_generous": 66,
-      "refs_qualified": 65,
+      "refs_generous": 67,
+      "refs_qualified": 66,
       "role": "FlowTest",
       "sky_files": 6,
       "sky_toml_sections": []
@@ -24971,8 +24971,8 @@
       "id": "flow:spa_split_flow",
       "modules_imported": 45,
       "path": "rust/crates/sky/tests/spa_split_flow.rs",
-      "refs_generous": 211,
-      "refs_qualified": 197,
+      "refs_generous": 212,
+      "refs_qualified": 198,
       "role": "FlowTest",
       "sky_files": 181,
       "sky_toml_sections": []

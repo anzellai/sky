@@ -861,3 +861,53 @@ fn a_copied_value_name_with_one_home_keeps_its_plain_name() {
     assert!(shared.contains("\nprofileCodec :"), "{shared}");
     assert!(!shared.contains("sessionCodec_"), "{shared}");
 }
+
+/// A model field whose type is a user record alias named like a stdlib type
+/// (`Notification`, which `Std.Native` also names) and that a server branch
+/// writes. v0.32.1 generated a response codec for the model that named the
+/// type bare in `Shared` without copying it, so the backend failed with
+/// `record vs Notification`.
+#[test]
+fn a_model_record_named_like_a_stdlib_type_written_by_a_server_branch_splits() {
+    let types = TYPES
+        .replace(
+            "type alias Model =",
+            "type alias Notification =\n    { id : String, read : Bool }\n\n\ntype alias Model =",
+        )
+        .replace(
+            "    , products : List Product\n",
+            "    , products : List Product\n    , notifications : List Notification\n",
+        );
+    let main = MAIN
+        .replace("products = [] }", "products = [], notifications = [] }")
+        .replace(
+            "products = { slug = \"s\", price = 1 } :: model.products }",
+            "products = { slug = \"s\", price = 1 } :: model.products, notifications = { id = \"n\", read = False } :: model.notifications }",
+        );
+    assert!(types.contains("notifications : List Notification"));
+    assert!(main.contains("notifications = { id"));
+    let dir = std::env::temp_dir().join(format!("sky-spa-stdlib-named-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    write(
+        &dir,
+        "sky.toml",
+        "name = \"copied\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n\n[source]\nroot = \"src\"\n",
+    );
+    write(&dir, "src/Types.sky", &types);
+    write(&dir, "src/Data.sky", DATA);
+    write(&dir, "src/Main.sky", &main);
+    let errors = front_half_errors(&root(), &dir, None);
+    assert!(errors.is_empty(), "the app itself must check: {errors:?}");
+    let out = dir.join("generated");
+    spa_split::generate(&root(), &dir, None, &out, None, None)
+        .unwrap_or_else(|e| panic!("the app must split: {e}"));
+    for half in ["backend", "frontend"] {
+        let errors = front_half_errors(&root(), &out.join(half), None);
+        assert!(
+            errors.is_empty(),
+            "the generated {half} must type-check: {errors:?}\n{}",
+            tree_text(&out.join(half).join("src"))
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
