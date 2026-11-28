@@ -1588,7 +1588,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           emulator-boot-timeout: 900
-          script: cd rust && cargo test -p sky --locked --test ai_device_native_flow -- --ignored --test-threads=1 android
+          # Wait for the emulator's services before the test's first adb call
+          # (#346, #348), then run the test.
+          script: |
+            ./scripts/android-emulator-settle.sh
+            cd rust && cargo test -p sky --locked --test ai_device_native_flow -- --ignored --test-threads=1 android
 
   # gate-race — the Go runtime under the race detector against a live
   # PostgreSQL, plus the `integration`-tagged Postgres session-store tests.
@@ -2200,17 +2204,16 @@ jobs:
           # state, the host load and memory, the guest uptime (a reboot resets
           # it) and system_server's pid (a soft restart changes it); and the
           # whole device log. The first CI run of this gate lost its emulator's
-          # transport for over 40 s and left nothing to say why. Then close a
-          # system dialog a cold boot left (an ANR over SystemUI) and wake the
-          # screen before the tests.
+          # transport for over 40 s and left nothing to say why. Then wait for
+          # the activity and package services (sys.boot_completed alone came
+          # 40 ms before the activity manager answered and the broadcast exited
+          # 255, #346), close a system dialog a cold boot left (an ANR over
+          # SystemUI) and wake the screen, each with a bounded retry.
           script: |
             mkdir -p "$SKYTEST_EVIDENCE_DIR"
             sh -c 'while true; do date -u +%T; adb devices | tail -n +2; uptime; free -m | sed -n 2p; echo "guest $(timeout 5 adb shell cat /proc/uptime) system_server $(timeout 5 adb shell pidof system_server)"; sleep 3; done' > "$SKYTEST_EVIDENCE_DIR/devices.log" 2>&1 &
             sh -c 'while true; do adb logcat -v threadtime; sleep 1; done' > "$SKYTEST_EVIDENCE_DIR/logcat-all.txt" 2>&1 &
-            adb wait-for-device
-            adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
-            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
-            adb shell input keyevent KEYCODE_WAKEUP
+            ./scripts/android-emulator-settle.sh
             cd rust && cargo test -p sky --locked --test native_shell_flow android_emulator -- --ignored --test-threads=1
       - name: Upload the emulator evidence
         if: failure()

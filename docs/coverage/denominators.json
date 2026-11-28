@@ -6,12 +6,12 @@
     "non_constructs": 44,
     "syntax_kinds": 124
   },
-  "removals_accounted": 94,
+  "removals_accounted": 95,
   "stdlib": {
     "_source": "api/symbols.json, via project::render_doc_site_export (the `sky doc --export` code path)",
-    "entries": 3369,
+    "entries": 3370,
     "explicit_exposing": {
-      "entries": 3191,
+      "entries": 3192,
       "modules": 137,
       "unfiltered_entries": 5165
     },
@@ -26,11 +26,11 @@
       "modules": 3
     },
     "modules": 140,
-    "types": 454,
+    "types": 455,
     "unfiltered": {
       "_note": "every top-level declaration, ignoring `exposing` lists. NEVER average these with the filtered counts — they answer a different question.",
       "entries": 5343,
-      "hidden_by_exposing": 1974,
+      "hidden_by_exposing": 1973,
       "types": 624,
       "values": 4719
     },

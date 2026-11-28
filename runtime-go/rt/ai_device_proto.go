@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 )
 
 // The device backends, as Std.Ai.Device.backendText writes them.
@@ -194,4 +195,72 @@ func aiDeviceValidBackend(b string) bool {
 		return true
 	}
 	return false
+}
+
+// aiDeviceCheckAnswer refuses an answer a device engine gave with nothing in
+// it, so an empty on-device answer is never passed on as a success (#348).
+// `where` names the engine for the message (a backend or a stream kind).
+//
+//   - An empty body is EngineFailed: every engine answers a JSON body.
+//   - A chat answer (`/chat/completions`) with no choice, or whose first
+//     choice has no text and no tool call, is EngineFailed, naming the
+//     finish reason and the completion tokens the engine reported.
+//
+// A body that is not JSON is left to the Provider's decoder, which fails it
+// as a typed decode error.
+func aiDeviceCheckAnswer(where, path, out string) error {
+	if strings.TrimSpace(out) == "" {
+		reason := "the device engine (" + where + ") answered with an empty body"
+		return aiFailf(aiEngineFailed, "%s", reason).with("reason", reason)
+	}
+	if path != "/chat/completions" {
+		return nil
+	}
+	var r struct {
+		Choices []struct {
+			Message struct {
+				Content   *string           `json:"content"`
+				ToolCalls []json.RawMessage `json:"tool_calls"`
+			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
+		} `json:"choices"`
+		Usage struct {
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal([]byte(out), &r) != nil {
+		return nil
+	}
+	if len(r.Choices) == 0 {
+		reason := "the device engine (" + where + ") answered with no choice"
+		return aiFailf(aiEngineFailed, "%s", reason).with("reason", reason)
+	}
+	c := r.Choices[0]
+	if len(c.Message.ToolCalls) > 0 || (c.Message.Content != nil && strings.TrimSpace(*c.Message.Content) != "") {
+		return nil
+	}
+	finish := c.FinishReason
+	if finish == "" {
+		finish = "none"
+	}
+	reason := "the device engine (" + where + ") returned an empty answer (finish reason " +
+		finish + ", " + strconv.Itoa(r.Usage.CompletionTokens) + " completion tokens)"
+	return aiFailf(aiEngineFailed, "%s", reason).with("reason", reason)
+}
+
+// aiDeviceCheckStreamEvent applies aiDeviceCheckAnswer to one event of a
+// device stream: an empty event, and the last event's body (`{"done":true,
+// "body":"…"}`) when it is an empty answer.
+func aiDeviceCheckStreamEvent(where, ev string) error {
+	if strings.TrimSpace(ev) == "" {
+		return aiDeviceCheckAnswer(where, "", ev)
+	}
+	var done struct {
+		Done bool    `json:"done"`
+		Body *string `json:"body"`
+	}
+	if json.Unmarshal([]byte(ev), &done) != nil || !done.Done || done.Body == nil {
+		return nil
+	}
+	return aiDeviceCheckAnswer(where, "/chat/completions", *done.Body)
 }

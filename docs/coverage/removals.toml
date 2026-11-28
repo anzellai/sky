@@ -883,6 +883,12 @@ reason = "v0.29.2: the seven FX cases drove the removed global table through nes
 owner  = "anzel"
 commit = "fix/v0.29.2"
 
+[[removal]]
+symbol = "stdlib.unfiltered.hidden_by_exposing: Sky.Core.Bytes.Bytes"
+reason = "v0.32.2: Sky.Core.Bytes now exposes its type alias Bytes, which its own exposed functions use. Since v0.32.2 a type a stdlib import does not export is [E1001], so the hidden alias could not be named. One declaration moves from hidden to exposed; the stdlib surface grows by one entry."
+owner  = "anzel"
+commit = "fix/split-shared-type-imports"
+
 [[config-surface-rise]]
 metric = "pre_binary_surfaces"
 from   = 17

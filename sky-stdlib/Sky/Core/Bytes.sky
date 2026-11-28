@@ -19,7 +19,8 @@
 -- ships and matches Go's stdlib (`[]byte(s)` / `string(b)` are
 -- both O(1) copies for the typical case).
 module Sky.Core.Bytes exposing
-    ( empty
+    ( Bytes
+    , empty
     , length
     , isEmpty
     , fromString

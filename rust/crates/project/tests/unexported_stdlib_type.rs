@@ -1,10 +1,11 @@
 //! A qualified type under an import of a stdlib module that the module does
-//! not export (`Ui.Html` under `import Std.Ui as Ui`) is accepted in v0.32.x,
-//! as a nominal type with no module that unifies with ANY type of that name,
-//! and `sky check` warns (`hir::ResolveResult::type_warnings`). It becomes
-//! `[E1001]` in the next minor (`docs/migration/v0.32.md`).
+//! not export (`Ui.Html` under `import Std.Ui as Ui`) is `[E1001]` (#349),
+//! like an unknown type of a user module. v0.32.1 accepted it with a warning,
+//! as a nominal type with no module that unified with ANY type of that name.
+//! The message names the stdlib module that exports the type
+//! (`docs/migration/v0.32.md`).
 
-use project::emit_example_warnings;
+use project::front_half_errors;
 use std::path::PathBuf;
 
 fn repo_root() -> PathBuf {
@@ -17,7 +18,7 @@ fn repo_root() -> PathBuf {
     }
 }
 
-fn warnings_for(tag: &str, import: &str, ty: &str) -> Vec<String> {
+fn errors_for(tag: &str, import: &str, ty: &str) -> Vec<(Option<String>, String)> {
     let uniq = format!(
         "sky-unexported-type-{tag}-{}-{}",
         std::process::id(),
@@ -44,27 +45,24 @@ fn warnings_for(tag: &str, import: &str, ty: &str) -> Vec<String> {
          main =\n    println \"ok\"\n"
     );
     std::fs::write(dir.join("src").join("Main.sky"), main).unwrap();
-    let out = emit_example_warnings(&repo_root(), &dir);
+    let out = front_half_errors(&repo_root(), &dir, None);
     let _ = std::fs::remove_dir_all(&dir);
-    out.unwrap_or_else(|e| panic!("`{ty}` must build: {e}"))
+    out.into_iter().map(|r| (r.code, r.message)).collect()
 }
 
 #[test]
-fn an_unexported_stdlib_type_warns_and_names_the_exporting_module() {
-    let ws = warnings_for("ui-html", "", "Ui.Html msg");
-    let want = "`Html` is not exported by `Std.Ui`: use `Html.Html` from `Std.Html`";
-    assert_eq!(
-        ws.iter().filter(|w| w.contains(want)).count(),
-        1,
-        "one warning naming {want:?}: {ws:?}"
-    );
-}
-
-#[test]
-fn the_exported_type_gives_no_warning() {
-    let ws = warnings_for("html-html", "import Std.Html as Html", "Html.Html msg");
+fn an_unexported_stdlib_type_is_e1001_and_names_the_exporting_module() {
+    let es = errors_for("ui-html", "", "Ui.Html msg");
+    let want = "The module `Std.Ui` does not export a type `Html`: use `Html.Html` from `Std.Html`";
     assert!(
-        ws.iter().all(|w| !w.contains("is not exported by")),
-        "{ws:?}"
+        es.iter()
+            .any(|(c, m)| c.as_deref() == Some("E1001") && m.contains(want)),
+        "an [E1001] naming {want:?}: {es:?}"
     );
+}
+
+#[test]
+fn the_exported_type_is_accepted() {
+    let es = errors_for("html-html", "import Std.Html as Html", "Html.Html msg");
+    assert!(es.is_empty(), "{es:?}");
 }

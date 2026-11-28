@@ -192,7 +192,175 @@ pub fn compute_body_types_elaborated(
     // `result`/`exprs`/`locals`. It is populated so a stray read stays consistent
     // with the tooling path, but codegen never consumes it (bug-b additivity).
     let bt = BodyTypes::from_tables(infer.infer_def_tables(body));
-    pin_witness_types(world, overlay, db, def, body, bt)
+    let bt = pin_witness_types(world, overlay, db, def, body, bt);
+    pin_param_types(world, overlay, db, def, body, bt)
+}
+
+/// The types a def's annotation gives a parameter the body never pins
+/// (#344, v0.32.2).
+///
+/// The lowering view infers a def from its body alone. A parameter whose
+/// type the body never fixes keeps a free variable there: in `steps.insert 1
+/// 2 |> Task.andThen k`, with `steps : Steps`, only the annotation names the
+/// error type of `insert`, so the call, the continuation and the chain were
+/// lowered at `rt.SkyTask[any, int]`. The chain then lost the typed twin
+/// (doc 14 R12 surfacing as R1, lever §5.3) though the field's Go type is in
+/// the struct declaration and the slot's in the signature (doc 14 §1).
+///
+/// Only when the annotation gives a top-level parameter a type with no
+/// variable, and the body left a free variable in that parameter's type:
+/// the def is inferred against its annotation, as the checker does, and an
+/// expression or local takes the annotated type only where that type
+/// REFINES the body's one (`refine`: a free, unbounded variable becomes a
+/// type with no variable, and nothing else changes, so a record keeps its
+/// own fields and its own row). Every other def keeps its tables.
+fn pin_param_types(
+    world: &World,
+    overlay: Option<&RecordOverlay>,
+    db: &dyn SkyDb,
+    def: DefId,
+    body: &hir::Body,
+    bt: BodyTypes,
+) -> BodyTypes {
+    let Some(scheme) = world.value_sigs.get(&def) else {
+        return bt;
+    };
+    let mut cur = scheme.ty.clone();
+    let mut open_param = false;
+    for &p in &body.params {
+        let Ok((a, rest)) = cur.into_fun() else {
+            break;
+        };
+        cur = rest;
+        let lid = match &body.pats[p] {
+            hir::Pattern::Var(l) | hir::Pattern::Alias(_, l) => *l,
+            _ => continue,
+        };
+        if is_ground(&a) && bt.local(lid).is_some_and(|t| has_free_var(&t)) {
+            open_param = true;
+        }
+    }
+    if !open_param {
+        return bt;
+    }
+    // The lowering's own signatures (`with_inferred`), as in the body-only
+    // run, so a pinned type is never more ground than the Go value the
+    // lowering emits for the same callee.
+    let mut infer = Infer::new(world, db)
+        .with_self_def(Some(def))
+        .with_inferred(true)
+        .with_overlay(overlay)
+        .with_record_exprs(true);
+    infer.infer_def_against(body, scheme);
+    if !infer.errors.is_empty() {
+        return bt;
+    }
+    let (recorded, table) = infer.recorded_expr_table();
+    let annotated_locals = infer.recorded_local_types();
+    let mut changed = false;
+    let mut exprs: std::collections::HashMap<hir::ExprId, crate::Ty> = bt.exprs().collect();
+    for (e, r) in recorded {
+        let ann = table.get(r);
+        if let Some(t) = exprs
+            .get(&e)
+            .and_then(|low| refine(low, &ann).filter(|t| t != low))
+        {
+            exprs.insert(e, t);
+            changed = true;
+        }
+    }
+    let mut locals: std::collections::HashMap<hir::LocalId, crate::Ty> = bt.locals().collect();
+    for (l, ann) in annotated_locals {
+        if let Some(t) = locals
+            .get(&l)
+            .and_then(|low| refine(low, &ann).filter(|t| t != low))
+        {
+            locals.insert(l, t);
+            changed = true;
+        }
+    }
+    if !changed {
+        return bt;
+    }
+    BodyTypes::new(bt.result.clone(), bt.signature.clone(), exprs, locals)
+}
+
+/// A type with no variable, no open row and no `any` wildcard.
+fn is_ground(t: &crate::Ty) -> bool {
+    use crate::Ty;
+    base::ensure_stack(|| match t {
+        Ty::Var(_) | Ty::Error => false,
+        Ty::Fun(a, b) => is_ground(a) && is_ground(b),
+        Ty::App(n, args) => n.as_str() != "any" && args.iter().all(is_ground),
+        Ty::Tuple(args) => args.iter().all(is_ground),
+        Ty::Record(fields, ext) => ext.is_none() && fields.iter().all(|(_, t)| is_ground(t)),
+        Ty::Unit => true,
+    })
+}
+
+/// A free, unbounded type variable outside a record row (a row variable is
+/// the record's openness, which `refine` never changes).
+fn has_free_var(t: &crate::Ty) -> bool {
+    use crate::Ty;
+    base::ensure_stack(|| match t {
+        Ty::Var(n) => crate::unify::SuperType::from_var_name(n.as_str()).is_none(),
+        Ty::Fun(a, b) => has_free_var(a) || has_free_var(b),
+        Ty::App(_, args) | Ty::Tuple(args) => args.iter().any(has_free_var),
+        Ty::Record(fields, _) => fields.iter().any(|(_, t)| has_free_var(t)),
+        Ty::Unit | Ty::Error => false,
+    })
+}
+
+/// `low` with each free, unbounded variable whose position `ann` fills with
+/// a ground type replaced by that type. `None` when the two disagree in a
+/// constructor, an arity, a record field or a row's presence. Every other
+/// part, every variable name and every row variable, stays `low`'s own: the
+/// two inferences name their variables independently.
+fn refine(low: &crate::Ty, ann: &crate::Ty) -> Option<crate::Ty> {
+    use crate::Ty;
+    base::ensure_stack(|| match (low, ann) {
+        (Ty::Var(n), t) => {
+            if crate::unify::SuperType::from_var_name(n.as_str()).is_none() && is_ground(t) {
+                Some(t.clone())
+            } else {
+                Some(low.clone())
+            }
+        }
+        (Ty::Fun(a, b), Ty::Fun(c, d)) => {
+            Some(Ty::Fun(Box::new(refine(a, c)?), Box::new(refine(b, d)?)))
+        }
+        (Ty::App(n, xs), Ty::App(m, ys)) if n == m && xs.len() == ys.len() => Some(Ty::App(
+            n.clone(),
+            xs.iter()
+                .zip(ys)
+                .map(|(x, y)| refine(x, y))
+                .collect::<Option<_>>()?,
+        )),
+        (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => Some(Ty::Tuple(
+            xs.iter()
+                .zip(ys)
+                .map(|(x, y)| refine(x, y))
+                .collect::<Option<_>>()?,
+        )),
+        (Ty::Record(fs, e1), Ty::Record(gs, e2))
+            if e1.is_some() == e2.is_some() && fs.len() == gs.len() =>
+        {
+            let fields = fs
+                .iter()
+                .zip(gs)
+                .map(|((n, x), (m, y))| {
+                    (n == m)
+                        .then(|| refine(x, y))
+                        .flatten()
+                        .map(|t| (n.clone(), t))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(Ty::Record(fields, e1.clone()))
+        }
+        (Ty::Unit, Ty::Unit) => Some(Ty::Unit),
+        (Ty::Error, _) => Some(Ty::Error),
+        _ => None,
+    })
 }
 
 /// The types of a `Codec.auto` witness, pinned by the def's annotation

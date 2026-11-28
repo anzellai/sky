@@ -5613,7 +5613,7 @@ func Overview_singleSeries(v_0 string, v_1 []float64, v_2 Std_Ui_Color) []Std_Ui
 }
 
 func Overview_pairIndex(v_0 int, v_1 float64) rt.T2[float64, float64] {
-	return /* primitive join */ rt.Coerce[rt.T2[float64, float64]](rt.T2[float64, any]{V0: Overview_intToFloat(v_0), V1: v_1})
+	return rt.T2[float64, float64]{V0: Overview_intToFloat(v_0), V1: v_1}
 }
 
 func Overview_intToFloat(v_0 int) float64 {
@@ -5632,7 +5632,7 @@ func Overview_intToFloat(v_0 int) float64 {
 }
 
 func Std_Ui_Chart_series(v_0 []rt.T2[float64, float64]) Std_Ui_Chart_Series_R {
-	return Std_Ui_Chart_Series_R{Points: v_0, Label: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Color: /* primitive join */ rt.MaybeCoerce[Std_Ui_Color](rt.Nothing[any]())}
+	return Std_Ui_Chart_Series_R{Points: v_0, Label: rt.Nothing[string](), Color: rt.Nothing[Std_Ui_Color]()}
 }
 
 func Std_Ui_Chart_withSeriesLabel(v_0 string, v_1 Std_Ui_Chart_Series_R) Std_Ui_Chart_Series_R {
@@ -7654,24 +7654,24 @@ func Std_Ui_toAttrAttribute(v_0 Std_Ui_Attribute) rt.SkyMaybe[any] {
 			v_2 := /* generic erase */ rt.AsString(_subj.Fields[1])
 			_ = v_1
 			_ = v_2
-			return /* primitive join */ rt.MaybeCoerce[any](rt.Just[Std_Html_Attributes_Attribute](Std_Ui_kernelAttr(v_1, v_2)))
+			return rt.Just[any](Std_Ui_kernelAttr(v_1, v_2))
 		}
 		if _subj.Tag == 10 {
 			v_3 := /* generic erase */ rt.AsString(_subj.Fields[0])
 			_ = v_3
-			return /* primitive join */ rt.MaybeCoerce[any](rt.Just[Std_Html_Attributes_Attribute](Std_Html_Attributes_class(v_3)))
+			return rt.Just[any](Std_Html_Attributes_class(v_3))
 		}
 		if _subj.Tag == 11 {
 			v_4 := /* generic erase */ rt.Coerce[Std_Html_Attributes_Attribute](_subj.Fields[0])
 			_ = v_4
-			return /* primitive join */ rt.MaybeCoerce[any](rt.Just[Std_Html_Attributes_Attribute](v_4))
+			return rt.Just[any](v_4)
 		}
 		if _subj.Tag == 9 {
 			v_5 := /* generic erase */ rt.Coerce[Std_Ui_Description](_subj.Fields[0])
 			_ = v_5
 			return Std_Ui_ariaForDescription(v_5)
 		}
-		return /* primitive join */ rt.MaybeCoerce[any](rt.Nothing[Std_Html_Attributes_Attribute]())
+		return rt.Nothing[any]()
 		panic(rt.Unreachable("case"))
 	}
 }
@@ -10278,7 +10278,7 @@ func Sky_Core_Error_unavailable(v_0 string) Sky_Core_Error_Error {
 }
 
 func Sky_Core_Error_mkInfo(v_0 string) Sky_Core_Error_ErrorInfo_R {
-	return Sky_Core_Error_ErrorInfo_R{Message: v_0, Details: /* primitive join */ rt.MaybeCoerce[Sky_Core_Error_ErrorDetails](rt.Nothing[any]())}
+	return Sky_Core_Error_ErrorInfo_R{Message: v_0, Details: rt.Nothing[Sky_Core_Error_ErrorDetails]()}
 }
 
 func Main_fetchAnalytics(v_0 string, v_1 State_Scope_R) rt.SkyTask[Sky_Core_Error_Error, State_Analytics_R] {
@@ -11809,7 +11809,7 @@ func Std_App_newerExclude_(v_0 Std_App_WebOpts_R, v_1 rt.SkyMaybe[[]string]) rt.
 		if _subj.Tag == 0 {
 			v_2 := _subj.JustValue
 			_ = v_2
-			return /* primitive join */ rt.MaybeCoerce[[]string](rt.Just[any](v_2))
+			return rt.Just[[]string](v_2)
 		}
 		if _subj.Tag == 1 {
 			return v_1
@@ -12216,9 +12216,7 @@ func Std_App_withAdmissionBoot_(v_0 rt.SkyMaybe[Std_Admission_Policy], v_1 rt.Sk
 		if _subj.Tag == 0 {
 			v_2 := _subj.JustValue
 			_ = v_2
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskAndThen(any(func(_w0 any) any {
-				return any(func(_ struct{}) rt.SkyTask[Sky_Core_Error_Error, any] { return v_1 }( /* FFI return */ rt.Coerce[struct{}](_w0)))
-			}), any(Std_Admission_install(v_2))))
+			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskAndThen(any(func(_w0 any) any { return any(func(_ any) rt.SkyTask[Sky_Core_Error_Error, any] { return v_1 }(_w0)) }), any(Std_Admission_install(v_2))))
 		}
 		if _subj.Tag == 1 {
 			return v_1
@@ -12294,7 +12292,7 @@ func Std_Admission_admitAll(_ Sky_Http_Server_Request_R, _ Std_Admission_Load_R)
 }
 
 func Std_Admission_hookAdapter(v_0 func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision], v_1 Sky_Http_Server_Request_R, v_2 string, v_3 string, v_4 string, v_5 int, v_6 int) rt.SkyTask[Sky_Core_Error_Error, int] {
-	return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, int]( /* FFI return */ rt.TaskCoerceT[any, int](rt.Task_map(any(func(_w0 any) any {
+	return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, int](rt.Task_map(any(func(_w0 any) any {
 		return any(Std_Admission_decisionCode( /* FFI return */ rt.Coerce[Std_Admission_Decision](_w0)))
 	}), any(v_0(v_1)(Std_Admission_Load_R{RouteClass: Std_Admission_classOf(v_3), Route: v_4, InFlight: v_5, Limit: v_6, Session: func() rt.SkyMaybe[string] {
 		if v_2 == "" {
@@ -12302,7 +12300,7 @@ func Std_Admission_hookAdapter(v_0 func(Sky_Http_Server_Request_R) func(Std_Admi
 		} else {
 			return rt.Just[string](v_2)
 		}
-	}()})))))
+	}()}))))
 }
 
 func Std_Admission_classOf(v_0 string) Std_Admission_RouteClass {
@@ -12345,7 +12343,7 @@ func Std_App_guardTerminalView_(v_0 Std_App_ViewImpl, v_1 rt.SkyTask[Sky_Core_Er
 	{
 		_subj := v_0
 		if _subj.Tag == 2 {
-			return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]( /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskFail(any(Sky_Core_Error_invalidInput("this app has a String view (App.cli / App.tui) — build it with --target terminal:cli or terminal:tui; use App.app for a cross-platform Std.Ui view that also renders on the web")))))
+			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskFail(any(Sky_Core_Error_invalidInput("this app has a String view (App.cli / App.tui) — build it with --target terminal:cli or terminal:tui; use App.app for a cross-platform Std.Ui view that also renders on the web"))))
 		}
 		return v_1
 		panic(rt.Unreachable("case"))
@@ -12354,9 +12352,9 @@ func Std_App_guardTerminalView_(v_0 Std_App_ViewImpl, v_1 rt.SkyTask[Sky_Core_Er
 
 func Std_App_applyWebBase_(v_0 Std_App_WebOpts_R, v_1 Std_App_BaseConfig_R, v_2 rt.SkyTask[Sky_Core_Error_Error, struct{}]) rt.SkyTask[Sky_Core_Error_Error, struct{}] {
 	return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]( /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskAndThen(any(func(_w0 any) any {
-		return any(func(_ struct{}) rt.SkyTask[Sky_Core_Error_Error, any] {
+		return any(func(_ any) rt.SkyTask[Sky_Core_Error_Error, any] {
 			return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, any](v_2)
-		}( /* FFI return */ rt.Coerce[struct{}](_w0)))
+		}(_w0))
 	}), rt.Config_apply(Std_App_webBaseToConfig_(v_0, v_1)))))
 }
 

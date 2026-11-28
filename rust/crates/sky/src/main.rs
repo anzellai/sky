@@ -37,7 +37,7 @@ mod pg_managed_conf;
 mod pg_wire;
 use std::time::{Duration, Instant};
 
-use fmt::{format_report, format_source};
+use fmt::format_report;
 use project::{
     assets_root_for, build_example, build_project, is_compiler_repo_root, project_dir_for,
     repo_root_for, run_app, BuildOptions,

@@ -223,12 +223,6 @@ pub struct ResolveResult {
     /// error type, so it never finds a same-named declaration of another
     /// module by its bare name and reports a second, wrong error.
     pub unresolved_type_refs: HashSet<String>,
-    /// Warnings (message, span) for a qualified type under an import of a
-    /// stdlib module that the module does not export (`Ui.Html` under `import
-    /// Std.Ui as Ui`). Accepted for compatibility in v0.32.x, `[E1001]` in the
-    /// next minor (`docs/migration/v0.32.md`). The build prints them for the
-    /// project's own modules.
-    pub type_warnings: Vec<(String, Span)>,
     /// Every QUALIFIED type reference (`"JsonEnc.Value"`, as written) this
     /// module resolved to a kernel type with no `.sky` declaration. The type
     /// checker never expands such a name through a same-named alias of
@@ -626,6 +620,16 @@ struct Resolver<'a> {
     ambiguous_vars: HashMap<String, Vec<Origin>>,
     ambiguous_ctors: HashMap<String, Vec<Origin>>,
     ambiguous_types: HashMap<String, Vec<TypeOrigin>>,
+    /// The number of type parameters of each type this module declares, by
+    /// its `DefId` (#353, [`Self::check_type_arity`]).
+    local_type_arity: HashMap<DefId, u16>,
+    /// `unique_stdlib_alias` answers by name. Each answer reads the exports of
+    /// every stdlib module, and `module_exports` is not memoised, so the arity
+    /// check (one call per bare kernel type name) tripled type-check time.
+    stdlib_alias_cache: HashMap<String, Option<TypeRes>>,
+    /// `declared_arity` of a type of another module, by its `DefId`. The
+    /// answer reads that module's exports, which are not memoised.
+    imported_arity_cache: HashMap<DefId, Option<u16>>,
     /// Constructor names whose imported winner hides a DIFFERENT constructor
     /// from a lower layer (`[E1017]`, see [`ctor_shadow`]). Reported at the use
     /// site, like `[E1012]`; an import that is never read stays legal.
@@ -707,6 +711,9 @@ impl<'a> Resolver<'a> {
             ambiguous_ctors: HashMap::new(),
             shadowed_ctors: HashMap::new(),
             ambiguous_types: HashMap::new(),
+            local_type_arity: HashMap::new(),
+            stdlib_alias_cache: HashMap::new(),
+            imported_arity_cache: HashMap::new(),
             cur_import: None,
             reported_ambiguous: HashSet::new(),
             scopes: Vec::new(),
@@ -1985,66 +1992,36 @@ impl<'a> Resolver<'a> {
             || self.home_kernel_types(dep).contains(name)
     }
 
-    /// The warning for a type `name` that the imported STDLIB module `dep`
-    /// neither exports nor uses as a kernel type (`Ui.Html` under `import
-    /// Std.Ui as Ui`). Such a name is still accepted in v0.32.x and becomes
-    /// `[E1001]` in the next minor. The message names the modules that export
-    /// a type `name`, from their real exports.
-    ///
-    /// Returns the type the name denotes when exactly ONE other stdlib module
-    /// exports a type `name` (`Std.Html`'s `Html`). The type checker then reads
-    /// that declaration, never a same-named type found by its bare name.
-    fn warn_unexported_stdlib_type(
-        &mut self,
-        dep: ModuleId,
-        name: &str,
-        span: Option<Span>,
-    ) -> Option<TypeRes> {
+    /// The detail of the `[E1001]` for a type `name` that the imported STDLIB
+    /// module `dep` neither exports nor uses as a kernel type (`Ui.Html` under
+    /// `import Std.Ui as Ui`). It names the stdlib modules that export a type
+    /// `name`, from their real exports. (v0.32.1 accepted such a name with a
+    /// warning; v0.32.2 refuses it, `docs/migration/v0.32.md`.)
+    fn unexported_stdlib_type_detail(&self, dep: ModuleId, name: &str) -> String {
         let module = self.db.module_name(dep).to_string();
-        let mut homes: Vec<(String, TypeRes)> = self
+        let mut homes: Vec<String> = self
             .db
             .module_ids()
             .into_iter()
             .filter(|m| *m != self.module && *m != dep)
             .filter(|m| is_reserved_sky_namespace(self.db.module_name(*m)))
-            .filter_map(|m| {
-                self.db.module_exports(m).type_(name).map(|(con, arity)| {
-                    (self.db.module_name(m).to_string(), TypeRes { con, arity })
-                })
-            })
+            .filter(|m| self.db.module_exports(*m).type_(name).is_some())
+            .map(|m| self.db.module_name(m).to_string())
             .collect();
-        homes.sort_by(|a, b| a.0.cmp(&b.0));
-        homes.dedup_by(|a, b| a.0 == b.0);
-        let only = match homes.as_slice() {
-            [(_, tr)] => Some(*tr),
-            _ => None,
-        };
-        if self.quiet > 0 {
-            return only;
-        }
-        let Some(span) = span else {
-            return only;
-        };
-        let hint = if homes.is_empty() {
-            String::new()
-        } else {
+        homes.sort();
+        homes.dedup();
+        let mut base = format!("module `{module}` does not export a type `{name}`");
+        if !homes.is_empty() {
             let uses: Vec<String> = homes
                 .iter()
-                .map(|(h, _)| {
+                .map(|h| {
                     let last = h.rsplit('.').next().unwrap_or(h);
                     format!("`{last}.{name}` from `{h}`")
                 })
                 .collect();
-            format!(": use {}", uses.join(" or "))
-        };
-        self.result.type_warnings.push((
-            format!(
-                "`{name}` is not exported by `{module}`{hint}. This is accepted in v0.32 \
-                 and is [E1001] in the next minor version."
-            ),
-            span,
-        ));
-        only
+            base.push_str(&format!(": use {}", uses.join(" or ")));
+        }
+        base
     }
 
     /// The detail of the `[E1001]` for a type `qual.name` that the imported
@@ -2520,6 +2497,7 @@ impl<'a> Resolver<'a> {
                     }
                     let arity = cst::decl_type_vars(u.syntax()).len() as u16;
                     let type_ = self.def(self.module, &tn, DefKind::TypeCon);
+                    self.local_type_arity.insert(type_, arity);
                     self.bind_type(
                         tn.clone(),
                         TypeRes { con: type_, arity },
@@ -2591,6 +2569,7 @@ impl<'a> Resolver<'a> {
                         .map(|t| matches!(t, ast::Type::Record(_)))
                         .unwrap_or(false);
                     let con = self.def(self.module, &an, DefKind::TypeAlias);
+                    self.local_type_arity.insert(con, arity);
                     self.bind_type(
                         an.clone(),
                         TypeRes { con, arity },
@@ -3885,6 +3864,126 @@ impl<'a> Resolver<'a> {
     // ---- type resolution ------------------------------------------------
 
     fn resolve_type(&mut self, t: &ast::Type) -> TypeId {
+        let id = self.resolve_type_node(t);
+        // #353: a type constructor applied to its own number of type
+        // arguments. The head of an application is checked here, once.
+        let head_bare = match t {
+            ast::Type::Con(_) => Some(true),
+            ast::Type::Qual(_) => Some(false),
+            ast::Type::App(app) => match cst::child_types(app.syntax()).first() {
+                Some(ast::Type::Con(_)) => Some(true),
+                Some(ast::Type::Qual(_)) => Some(false),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(bare) = head_bare {
+            self.check_type_arity(id, t.syntax(), bare);
+        }
+        id
+    }
+
+    /// `[E2007]` for a type constructor applied to more or fewer type
+    /// arguments than it takes (`Server.Request Int`, `Point Int`, a bare
+    /// `Box` of `type Box a`). Before v0.32.2 the extra argument was dropped
+    /// and a missing one was a fresh type. The type becomes an error type, so
+    /// the type checker reports nothing more about it.
+    ///
+    /// The arity is the declaration's: a type of this module or an import, a
+    /// stdlib type behind a qualifier, and a bare kernel-implicit name that
+    /// exactly one stdlib module declares as an alias (`Request`, `Response`
+    /// of `Sky.Http.Server`). A kernel type with no `.sky` declaration
+    /// (`Dict`, `Task`) is the type checker's.
+    fn check_type_arity(&mut self, id: TypeId, node: &syntax::SyntaxNode, bare: bool) {
+        let (tr, name, given) = match &self.body.types[id] {
+            Type::Con {
+                con: Some(tr),
+                name,
+                args,
+            } => (*tr, name.as_str().to_string(), args.len()),
+            Type::Con {
+                con: None,
+                name,
+                args,
+            } if bare && KERNEL_IMPLICIT_TYPES.contains(&name.as_str()) => {
+                let name = name.as_str().to_string();
+                let given = args.len();
+                match self.unique_stdlib_alias(&name) {
+                    Some(tr) => (tr, name, given),
+                    None => return,
+                }
+            }
+            _ => return,
+        };
+        let Some(takes) = self.declared_arity(tr.con, &name) else {
+            return;
+        };
+        let takes = takes as usize;
+        if given == takes {
+            return;
+        }
+        self.body.types[id] = Type::Error;
+        if self.quiet > 0 {
+            return;
+        }
+        let range = cst::trimmed_range(node);
+        let written = node
+            .text()
+            .to_string()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let plural = |n: usize| {
+            if n == 1 {
+                "type argument"
+            } else {
+                "type arguments"
+            }
+        };
+        let msg = format!(
+            "The type `{name}` takes {takes} {}, but `{written}` gives it {given}.",
+            plural(takes)
+        );
+        let label = if given > takes {
+            "too many type arguments"
+        } else {
+            "too few type arguments"
+        };
+        let diag = Diagnostic::error("E2007", msg).with_label(self.span_of(range), label);
+        self.result.diagnostics.push(diag);
+    }
+
+    /// The number of type parameters the declaration of the type `con`
+    /// (named `name`) takes, when one is known: a type of this module, an
+    /// export of the module that declares it, or a builtin (`Maybe`,
+    /// `Result`). `None` for an identity with no declaration (a kernel or Go
+    /// type, whose binding carries a placeholder arity).
+    fn declared_arity(&mut self, con: DefId, name: &str) -> Option<u16> {
+        if let Some(a) = self.local_type_arity.get(&con) {
+            return Some(*a);
+        }
+        let loc = self.db.def_loc(con)?;
+        if loc.module == BUILTIN_MOD {
+            return BUILTIN_TYPES
+                .iter()
+                .find(|(n, _)| *n == name && loc.name.as_str() == name)
+                .map(|(_, a)| *a);
+        }
+        if loc.module == self.module {
+            return None;
+        }
+        if let Some(hit) = self.imported_arity_cache.get(&con) {
+            return *hit;
+        }
+        let answer = match self.db.module_exports(loc.module).type_(loc.name.as_str()) {
+            Some((def, a)) if def == con => Some(a),
+            _ => None,
+        };
+        self.imported_arity_cache.insert(con, answer);
+        answer
+    }
+
+    fn resolve_type_node(&mut self, t: &ast::Type) -> TypeId {
         match t {
             ast::Type::Var(v) => {
                 let n = cst::first_lower(v.syntax()).unwrap_or_default();
@@ -4030,7 +4129,77 @@ impl<'a> Resolver<'a> {
     /// declaration (`JsonEnc.Value`, `Dict.Dict`, a kernel-implicit name). It
     /// is published (`ResolveResult::kernel_type_refs`), so the type checker
     /// never expands it through a same-named alias found by its bare name.
+    /// The module the qualifier `qual` names: its import, else its
+    /// import-free kernel home (`Task` → `Sky.Core.Task`).
+    fn qual_module(&self, qual: &str) -> Option<ModuleId> {
+        match self.import_aliases.get(qual) {
+            Some(ImportSource::Dep(d)) => Some(*d),
+            Some(ImportSource::Kernel(path)) => self.db.module_by_name(path),
+            Some(ImportSource::Foreign(_)) => None,
+            None => crate::kernel::implicit_qualifier_homes(qual)
+                .iter()
+                .find_map(|h| self.db.module_by_name(h)),
+        }
+    }
+
+    /// The one stdlib type ALIAS named `name`, when exactly one stdlib module
+    /// exports an alias of that name (`Request` → `Sky.Http.Server.Request`).
+    fn unique_stdlib_alias(&mut self, name: &str) -> Option<TypeRes> {
+        if let Some(hit) = self.stdlib_alias_cache.get(name) {
+            return *hit;
+        }
+        let answer = self.unique_stdlib_alias_uncached(name);
+        self.stdlib_alias_cache.insert(name.to_string(), answer);
+        answer
+    }
+
+    fn unique_stdlib_alias_uncached(&self, name: &str) -> Option<TypeRes> {
+        let mut found: Vec<TypeRes> = Vec::new();
+        for m in self.db.module_ids() {
+            if m == self.module || !is_reserved_sky_namespace(self.db.module_name(m)) {
+                continue;
+            }
+            let ex = self.db.module_exports(m);
+            if !ex.aliases.iter().any(|a| a.name.as_str() == name) {
+                continue;
+            }
+            if let Some((con, arity)) = ex.type_(name) {
+                if !found.iter().any(|f| f.con == con) {
+                    found.push(TypeRes { con, arity });
+                }
+            }
+        }
+        match found.as_slice() {
+            [tr] => Some(*tr),
+            _ => None,
+        }
+    }
+
     fn kernel_qual_type(&mut self, qual: &str, name: &str, args: Vec<TypeId>) -> TypeId {
+        // A kernel-implicit name that exactly one stdlib module declares as a
+        // type ALIAS (`Request`, `Response`: records of `Sky.Http.Server`) is
+        // that alias, the type the bare name expands to in the stdlib's own
+        // signatures (`App.withRequest : (Request -> …)`). As an opaque kernel
+        // type, `App.Request` in an app's annotation stopped matching the
+        // record `withRequest` passes in v0.32.1 (`record vs Request`).
+        // Only where the qualifier's module itself uses the bare name in its
+        // own source (`Std.App`'s signatures name `Request`): `Http.Request`
+        // under the HTTP client module, which never names it, is unchanged.
+        let uses_it = self
+            .qual_module(qual)
+            .is_some_and(|m| self.home_kernel_types(m).contains(name));
+        if KERNEL_IMPLICIT_TYPES.contains(&name) && uses_it {
+            if let Some(tr) = self.unique_stdlib_alias(name) {
+                if self.quiet == 0 {
+                    self.result.type_refs.insert(format!("{qual}.{name}"), tr);
+                }
+                return self.body.ty(Type::Con {
+                    con: Some(tr),
+                    name: Name::new(name),
+                    args,
+                });
+            }
+        }
         if self.quiet == 0 {
             self.result
                 .kernel_type_refs
@@ -4161,25 +4330,23 @@ impl<'a> Resolver<'a> {
                     }
                     // Any other type the imported STDLIB module neither exports
                     // nor uses as a kernel type (`Ui.Html` under `import Std.Ui
-                    // as Ui`) is accepted in v0.32.x with a warning. It names
-                    // the ONE stdlib type of that name when there is one. Any
-                    // other name is an error type (no bare-name guess).
-                    let home = self.warn_unexported_stdlib_type(dep, name, span);
-                    if let Some(tr) = home {
-                        if self.quiet == 0 {
-                            self.result.type_refs.insert(format!("{qual}.{name}"), tr);
-                        }
-                        return self.body.ty(Type::Con {
-                            con: Some(tr),
-                            name: Name::new(name),
-                            args,
-                        });
-                    }
+                    // as Ui`) is `[E1001]`, like an unknown type of a user
+                    // module. The message names the stdlib module that exports
+                    // it. (v0.32.1 accepted it with a warning.)
                     if self.quiet == 0 {
                         self.result
                             .unresolved_type_refs
                             .insert(format!("{qual}.{name}"));
                     }
+                    let detail = self.unexported_stdlib_type_detail(dep, name);
+                    self.track_class_a_detail(
+                        Some(qual.to_string()),
+                        name,
+                        RefKind::Type,
+                        "type not exported by module",
+                        span,
+                        Some(detail),
+                    );
                     return self.body.ty(Type::Error);
                 }
                 // A USER or package module: the type must be one it exports.

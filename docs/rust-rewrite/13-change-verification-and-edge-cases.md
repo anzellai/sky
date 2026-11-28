@@ -91,6 +91,17 @@ seeds annotated params from the signature; `ty::db::compute_body_types`
 can diverge. Unifying them is the principled fix — but naive seeding
 perturbs unrelated inference (skyvote). Any fix here MUST run §2 in full.
 
+Two narrow bridges exist, both in `ty/src/db.rs`, both applied after the
+body-only inference and never in place of it. `pin_witness_types` (v0.29.2)
+takes the annotated types for a `Codec.auto` witness. `pin_param_types`
+(#344, v0.32.2) runs only when the annotation gives a top-level parameter a
+type with no variable and the body left a free variable in that parameter's
+type (`steps.insert 1 2 |> Task.andThen k` with `steps : Steps`). An
+expression or local then takes the annotated type only where `refine` holds:
+a free, unbounded variable becomes a ground type, and every constructor,
+record field set, row and other variable name stays the body's own. A record
+that was open stays open, so the #166 shapes do not change.
+
 ### D4 — Module & dependency structure
 
 | Case | Bit us |

@@ -11,6 +11,134 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.32.2 — a Sky.Spa split copies every type its copied codecs name (2026-11-28)
+
+### ⚠ Breaking changes
+
+- **A type argument on a type that takes none is an error.**
+  `Server.Request Int`, a bare `Request Int` and `App.Response String`
+  type-checked, although `Request` and `Response` take no type parameters:
+  the extra argument was dropped. The same held for a type of your own
+  module (`Point Int` for `type alias Point = { x : Int }`), and a missing
+  argument (`Box` for `type Box a`) was not reported. Each is now `[E2007]`:
+  ``The type `Request` takes 0 type arguments, but `Server.Request Int` gives
+  it 1.`` Remove the extra argument, or add the missing one
+  (`docs/migration/v0.32.md`, #353).
+
+- **A type that an imported stdlib module does not export is `[E1001]`.**
+  v0.32.1 warned about `Ui.Html` under `import Std.Ui as Ui`. It is now the
+  same error as an unknown type of your own module, and the message still
+  names the module that exports it: ``The module `Std.Ui` does not export a
+  type `Html`: use `Html.Html` from `Std.Html`.`` (`docs/migration/v0.32.md`,
+  #349).
+
+### Fixed
+
+- **`Sky.Core.Bytes` exposes its type `Bytes`.** Its functions take and
+  return `Bytes`, but the module did not export the alias, so `Bytes.Bytes` in
+  an annotation would be `[E1001]` under the v0.32.2 export check. It is now
+  exported. Import it as
+  `import Sky.Core.Bytes as Bytes exposing (Bytes)`.
+
+- **A large Sky.Spa app's release build needs much less memory (#350).** A
+  server branch that writes the whole Model, in an app that returns a scroll
+  (`Nav.scrollIntoView` and the others), answered a flat record: each
+  generated handler copied the Model one field at a time, and each client
+  `Applied` arm folded it back one field at a time. A large production app
+  with 330 Model fields and about 430 such branches generated 5 MB of these
+  copies on each leg, its wasm client's `update` was one 6.5 MB Go function,
+  and one `go tool compile` per leg peaked near 5 GB, which starved 7 GB CI
+  runners. Such an answer now carries the Model as one embedded record, and
+  the JSON on the wire is the same bytes. The generated program's own Go
+  package also compiles with two SSA backends and without DWARF (a build
+  without `-trimpath`, such as `sky run --profile`, keeps DWARF). On that
+  app the backend `main` compile went from 4.86 GB to 2.99 GB and the wasm
+  client's from 4.66 GB to 3.24 GB (`docs/perf/runs/build-peak-20261128/`).
+  A Sky.Spa page from an earlier deploy reloads once, as after any change to
+  the wire. No change in your code is needed.
+
+- **`App.Request` is the request record again.** In v0.32.1 a kernel type
+  name written under a stdlib module that does not export it (`App.Request`
+  under `import Std.App as App`) became an opaque kernel type, so a hook such
+  as `admit : App.Request -> Model -> ( Model, Cmd Msg )` passed to
+  `App.withRequest` failed with `type mismatch: record vs Request`, and
+  `req.query` failed too. When the qualifier's module itself names the type
+  in its own signatures (`Std.App` names `Request`), such a name is now the
+  one stdlib type alias of that name (`Sky.Http.Server.Request`; the same
+  for `Response` and `Handler`), the type `withRequest` takes. Under a module
+  that never names it (`Http.Request` under `import Sky.Core.Http as Http`)
+  nothing changes.
+
+- **A Sky.Spa app whose codecs live in a sibling module builds again.** When
+  `Shared` copied a sibling's codec (`sessionCodec : Codec Session`, in a
+  module with a server effect) whose type comes from a third module that
+  `Shared` also copies from (the module that holds `Msg`), it wrote the type
+  name bare but did not copy the type. Up to v0.32.0 the bare name resolved
+  through the program-wide alias table. In v0.32.1 a bare kernel type name
+  (`Session`, `Request`, `Store`, `Route` and the others) is the kernel type
+  in every module, so `sky build --target web:app` failed in the generated
+  backend with `type mismatch: Session vs record`, while `sky check` passed.
+  `Shared` now copies each type that a copied codec names, so no generated
+  name depends on that fallback. No change in your code is needed.
+
+- **A copied codec that names a constructor copies its union.** A codec that
+  `Shared` copies and that names a constructor (`Admin`, of
+  `type Role = Admin | Guest`) of a module `Shared` copies from got the
+  constructor but not the union, and the generated code failed with
+  `Undefined name: Admin`.
+
+- **A copied codec that names a qualified value keeps its spacing.**
+  `Codec.auto Helpers.blankSession` became `Codec.autoSpaTy_Helpers_.blankSession`
+  in the generated `Shared`, because the rewrite replaced the space before the
+  name too. It now writes `Codec.auto SpaTy_Helpers_.blankSession`.
+
+- **A union that moves into `Shared` is found there by every module.** A
+  module that imported such a union from its own module by name
+  (`import Types exposing (Session, Role(..))`) or wrote it qualified
+  (`Types.Admin`) kept those references in its generated copy, and the
+  backend failed with `[E1011] module Types does not expose the type Role` or
+  `[E1001] Undefined name: Types.Admin`. Each generated module now takes the
+  union from `Shared`. Text in a string literal or a comment is never
+  changed.
+
+- **A client module that names a copied codec through its module finds it.**
+  `Codec.toJson Data.sessionCodec …` (or a bare `sessionCodec` through
+  `import Data exposing (..)`) in a pure module, where `Data` runs a server
+  effect, failed in the generated client with `[E1001] Undefined name`,
+  because the client copy of `Data` dropped the codec. The client copy now
+  keeps `sessionCodec = Shared.sessionCodec`, so every use resolves as in your
+  source, local names that hide it included.
+
+- **Two server modules may each declare a copied codec with the same name.**
+  When `Data.sessionCodec` and `Other.sessionCodec` (each in a module with a
+  server effect, both on the wire) were copied into `Shared`, the split
+  refused the app with ``cannot auto-split: `Shared` must declare
+  `sessionCodec` from both `Data` and `Other` ``, although `sky check` passed.
+  `Shared` now declares each one under a name of its module
+  (`sessionCodec_Data`, `sessionCodec_Other`), and the wire codecs and the
+  client copy of each module use that name. A name that only one module
+  declares keeps its plain name. No change in your code is needed (#352).
+
+- **An empty answer from an on-device model is an error.** A `Std.Ai.Device`
+  call whose engine returned an empty body, no choice, or a first choice with
+  no text and no tool call reached the app as a success with empty text. It is
+  now `EngineFailed`, naming the engine, the finish reason and the token count,
+  for a chat call and for the last event of a stream (#348).
+
+- **A chain through a parameter's function is typed at the annotation's
+  types.** In `steps.insert 1 2 |> Task.andThen next` (or the same chain as
+  bind lines), with `steps : Steps`, the error type of `insert` is named only
+  by the annotation. The lowering read the def from its body alone, so the
+  call, the continuation and the chain were emitted with an `any` error type.
+  A `Result.andThen` chain then took the erased `andThen` instead of the
+  typed `rt.Result_andThenT`, and a Task chain narrowed its result twice. A
+  parameter whose annotated type has no type variable now gives its types to
+  the expressions that use it: a record field, a nested field, a function
+  parameter and a partial application of a field. A field whose annotated
+  type keeps a variable, and an unannotated def, are unchanged. The program
+  behaved correctly before; the emitted Go has fewer run-time narrowings
+  (#344).
+
 ## v0.32.1 — the standard library uses bind lines (2026-11-28)
 
 ### Changed
