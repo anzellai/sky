@@ -243,8 +243,12 @@ fn pin_param_types(
     if !open_param {
         return bt;
     }
+    // The lowering's own signatures (`with_inferred`), as in the body-only
+    // run, so a pinned type is never more ground than the Go value the
+    // lowering emits for the same callee.
     let mut infer = Infer::new(world, db)
         .with_self_def(Some(def))
+        .with_inferred(true)
         .with_overlay(overlay)
         .with_record_exprs(true);
     infer.infer_def_against(body, scheme);
