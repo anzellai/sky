@@ -1367,6 +1367,20 @@ function __skyPostEventNow(body) {
       __skyOnPostSuccess();
       return;
     }
+    // A 4xx Sky.Live reply refuses this one event: an unknown Msg
+    // constructor, a direct-send the app does not declare
+    // (App.withDirectSend), a body over the size cap. Its body is an error
+    // text, not a view, so it is never patched in (that blanked the page).
+    // The server answered, so the banner clears; the event is not retried.
+    if (skyMark === "1" && r.status >= 400 && r.status < 500) {
+      return r.text().then(function(t) {
+        __skyLoaderEnd();
+        __skyOnPostSuccess();
+        if (window.console && console.warn) {
+          console.warn("[sky.live] event refused (" + r.status + "): " + t);
+        }
+      });
+    }
     if (isJson) {
       return r.json().then(function(data) {
         // Even JSON is rejected if it lacks the protocol shape (no

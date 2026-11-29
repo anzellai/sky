@@ -551,6 +551,27 @@ check). A full page reload starts a new session. `SKY_LIVE_SESSION_TRANSPORT`
 subscription endpoints with the session cookie. The security model is in
 `docs/skylive/architecture.md` ("Sessions without cookies").
 
+## Messages from your own JavaScript — `App.withDirectSend`
+
+A script on the page (a sign-in callback, a map widget) sends a `Msg` with
+`window.__sky_send("Name", [ arg ])`. On Sky.Live the server builds that `Msg`
+from the name and the JSON arguments. Name the constructors a script may send:
+
+```elm
+app =
+    App.app { init = init, update = update, view = view, subscriptions = subscriptions }
+        |> App.withNotFound NotFound
+        |> App.withDirectSend [ "AuthChanged", "MapClicked" ]
+```
+
+No other constructor is accepted: a refused event gets HTTP 403, and the log
+names the constructor once. With no `withDirectSend`, no constructor is
+accepted. Events your view binds carry a handler id and need no declaration.
+Still check in `update` that the session may do what the `Msg` asks. A
+`web:app` build reports the builder as not carried, because Sky.Spa has no
+direct-send path. The details are in `docs/skylive/architecture.md`
+("Direct-send from JavaScript").
+
 ## View adapter
 
 You write one `view : model -> Element msg`. `Std.App` adapts it per backend:
@@ -625,7 +646,8 @@ device: `docs/skyspa/client-crypto.md`), applied by the backend at boot
 and telemetry the code names, operator env > code > default, see
 `docs/skyspa/auto-split.md` §25), read by the build for the native shell
 (`withAppUrl`, see below), or listed in a build warning as not applying to a client
-(`withInput`, `withWindow`, `withOnKey`, `withDurable`, `withDurableId`). Anything else fails the build with an error
+(`withInput`, `withWindow`, `withOnKey`, `withDurable`, `withDurableId`,
+`withDirectSend`). Anything else fails the build with an error
 that names it: an unknown builder, a function from another module applied to the
 app, or a builder argument that uses a local of the code building the app (the
 client build places that argument at top level). A guard is never dropped

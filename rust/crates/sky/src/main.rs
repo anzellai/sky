@@ -2496,14 +2496,17 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
 /// `Std.App` builders that do not apply to a Sky.Spa client build: terminal /
 /// desktop input and window knobs, per-target config (its static dir is read
 /// separately, `declared_static_mount`), the shared base config and the
-/// durable-model hooks. Reported by name as a warning, never silent. Any
-/// `with…` builder in NEITHER list fails the build (fail closed).
+/// durable-model hooks, and the Sky.Live direct-send allowlist
+/// (`withDirectSend`: a client build has no `__sky_send` path, its Msgs reach
+/// the server only as `/_rpc/<Msg>`). Reported by name as a warning, never
+/// silent. Any `with…` builder in NEITHER list fails the build (fail closed).
 const SPA_IGNORED_BUILDERS: &[&str] = &[
     "withInput",
     "withWindow",
     "withOnKey",
     "withDurable",
     "withDurableId",
+    "withDirectSend",
 ];
 
 /// Read the `App` value passed to `App.run` and turn it into the fields the
@@ -3225,7 +3228,7 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
              `withGuard` + `withRpcError` + `withConsoleAuth` + `withConfig` + `withBase` cross \
              the App→Spa synthesis (guard/request/console auth and the code configuration \
              enforced server-side). The steps listed here (terminal / desktop input and window \
-             knobs, durable-model hooks) do not apply to a \
+             knobs, durable-model hooks, the Sky.Live direct-send list) do not apply to a \
              Sky.Spa client build; any other `App.with…` step fails the build.",
             n = fields.dropped_builders.len(),
             list = fields.dropped_builders.join(", "),
@@ -20579,6 +20582,28 @@ mod tests {
                 && e.contains("Sky.Live only")
                 && e.contains("session cookie"),
             "error must name the builder and the reason: {e}"
+        );
+    }
+
+    // `App.withDirectSend` is the Sky.Live direct-send allowlist. A client
+    // (Sky.Spa) build has no direct-send path, so the builder is reported as
+    // not carried, never a build failure: one source builds for both targets.
+    #[test]
+    fn std_app_direct_send_is_reported_not_carried_for_a_client_build() {
+        let src = sa_src(
+            "appDef =\n    App.app { init = init, update = update, view = view, subscriptions = subs }\n        |> App.withNotFound ()\n        |> App.withDirectSend [ \"AuthChanged\" ]\n\n\n\
+             main =\n    App.run appDef\n",
+        );
+        let fields = extract_app_fields(&src).expect("withDirectSend must not fail a client build");
+        assert_eq!(
+            fields.dropped_builders,
+            vec!["withDirectSend".to_string()],
+            "withDirectSend is listed as not carried"
+        );
+        let out = synth_ok(&src);
+        assert!(
+            !out.contains("withDirectSend"),
+            "the client entry must not carry withDirectSend:\n{out}"
         );
     }
 

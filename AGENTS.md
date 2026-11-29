@@ -709,6 +709,13 @@ never read in production. A link to a path with no client route (or a
 logged as an RPC failure; call `Spa.reportRpcFailure` for a real unhandled one.
 A `Dict k v` field crosses the wire through `Codec.dict`.
 
+**Sky.Live direct-send is closed by default.** An event with a `Msg` name and
+no handler id (the page's own JavaScript calling `window.__sky_send("Name", args)`) is accepted only for
+the constructors named in `App.withDirectSend [ "Name" ]`; any other gets
+403, and the default accepts none. Events the view binds carry a handler id
+and need no declaration (`docs/skylive/architecture.md`, "Direct-send from
+JavaScript").
+
 **Serving the wasm — precompressed.** A Go→wasm client is multi-MB raw (~2.5 MB
 brotli), so `sky build` precompresses the hashed `main.<hash>.wasm` + `wasm_exec.js`
 in `frontend/dist` to `.gz` (`gzip -9`) and `.br` (brotli quality 11, written by

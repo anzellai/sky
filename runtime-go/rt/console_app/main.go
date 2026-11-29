@@ -1568,12 +1568,13 @@ type Std_App_WebOpts_R struct {
 	SessionTransport Std_App_SessionTransport              `sky:"sessionTransport,Std_App_SessionTransport"`
 	Name             rt.SkyMaybe[string]                   `sky:"name,rt.SkyMaybe[string]"`
 	PersistExclude   rt.SkyMaybe[[]string]                 `sky:"persistExclude,rt.SkyMaybe[[]string]"`
+	DirectSend       rt.SkyMaybe[[]string]                 `sky:"directSend,rt.SkyMaybe[[]string]"`
 }
 
 func init() { rt.RegisterGobType(Std_App_WebOpts_R{}) }
 
-func Std_App_WebOpts(p0 int, p1 rt.SkyMaybe[string], p2 rt.SkyMaybe[string], p3 rt.SkyMaybe[string], p4 rt.SkyMaybe[string], p5 rt.SkyMaybe[string], p6 rt.SkyMaybe[int], p7 rt.SkyMaybe[string], p8 rt.SkyMaybe[struct{ PageViews bool }], p9 bool, p10 bool, p11 Std_App_SessionTransport, p12 rt.SkyMaybe[string], p13 rt.SkyMaybe[[]string]) Std_App_WebOpts_R {
-	return Std_App_WebOpts_R{Port: p0, Store: p1, Static: p2, StaticUrl: p3, Ttl: p4, IdleEvict: p5, MaxBodyBytes: p6, InputMode: p7, Analytics: p8, Csrf: p9, Embedded: p10, SessionTransport: p11, Name: p12, PersistExclude: p13}
+func Std_App_WebOpts(p0 int, p1 rt.SkyMaybe[string], p2 rt.SkyMaybe[string], p3 rt.SkyMaybe[string], p4 rt.SkyMaybe[string], p5 rt.SkyMaybe[string], p6 rt.SkyMaybe[int], p7 rt.SkyMaybe[string], p8 rt.SkyMaybe[struct{ PageViews bool }], p9 bool, p10 bool, p11 Std_App_SessionTransport, p12 rt.SkyMaybe[string], p13 rt.SkyMaybe[[]string], p14 rt.SkyMaybe[[]string]) Std_App_WebOpts_R {
+	return Std_App_WebOpts_R{Port: p0, Store: p1, Static: p2, StaticUrl: p3, Ttl: p4, IdleEvict: p5, MaxBodyBytes: p6, InputMode: p7, Analytics: p8, Csrf: p9, Embedded: p10, SessionTransport: p11, Name: p12, PersistExclude: p13, DirectSend: p14}
 }
 
 type Std_Html_Attributes_Attribute = rt.SkyADT
@@ -10931,7 +10932,7 @@ func Std_App_withNotFound(v_0 any, _t0 Std_App_App) Std_App_App {
 var Std_App_webDefaults__caf rt.LazyCaf[Std_App_WebOpts_R]
 
 func Std_App_webDefaults__cafInit() Std_App_WebOpts_R {
-	return Std_App_WebOpts_R{Port: (0 - 1), Store: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Static: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), StaticUrl: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Ttl: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), IdleEvict: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), MaxBodyBytes: /* primitive join */ rt.MaybeCoerce[int](rt.Nothing[any]()), InputMode: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Analytics: /* primitive join */ rt.MaybeCoerce[struct{ PageViews bool }](rt.Nothing[any]()), Csrf: true, Embedded: false, SessionTransport: Std_App_SessionTransport_CookieSession, Name: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), PersistExclude: /* primitive join */ rt.MaybeCoerce[[]string](rt.Nothing[any]())}
+	return Std_App_WebOpts_R{Port: (0 - 1), Store: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Static: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), StaticUrl: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Ttl: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), IdleEvict: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), MaxBodyBytes: /* primitive join */ rt.MaybeCoerce[int](rt.Nothing[any]()), InputMode: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Analytics: /* primitive join */ rt.MaybeCoerce[struct{ PageViews bool }](rt.Nothing[any]()), Csrf: true, Embedded: false, SessionTransport: Std_App_SessionTransport_CookieSession, Name: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), PersistExclude: /* primitive join */ rt.MaybeCoerce[[]string](rt.Nothing[any]()), DirectSend: /* primitive join */ rt.MaybeCoerce[[]string](rt.Nothing[any]())}
 }
 
 func Std_App_webDefaults() Std_App_WebOpts_R {
@@ -11380,7 +11381,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					Subscriptions any
 					Update        any
 					View          any
-				}{Init: func(v_24 struct {
+				}{Init: func(v_26 struct {
 					Cookies rt.SkyDict[string]
 					Headers rt.SkyDict[string]
 					Host    string
@@ -11392,36 +11393,36 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					{
 						_t1 := v_0.Init(struct{}{})
 						_ = _t1
-						v_25 := _t1.V0
-						v_26 := _t1.V1
-						_ = v_25
-						_ = v_26
+						v_27 := _t1.V0
+						v_28 := _t1.V1
+						_ = v_27
+						_ = v_28
 						{
 							_subj := v_0.OnRequest
 							if _subj.Tag == 0 {
-								v_27 := _subj.JustValue
-								_ = v_27
+								v_29 := _subj.JustValue
+								_ = v_29
 								{
-									_t2 := v_27(Std_App_requestFromSeed_(v_24))(v_25)
+									_t2 := v_29(Std_App_requestFromSeed_(v_26))(v_27)
 									_ = _t2
-									v_28 := _t2.V0
-									v_29 := _t2.V1
-									_ = v_28
-									_ = v_29
-									return rt.T2[any, any]{V0: v_28, V1: rt.Cmd_batch(any([]any{v_26, v_29}))}
+									v_30 := _t2.V0
+									v_31 := _t2.V1
+									_ = v_30
+									_ = v_31
+									return rt.T2[any, any]{V0: v_30, V1: rt.Cmd_batch(any([]any{v_28, v_31}))}
 								}
 							}
 							if _subj.Tag == 1 {
-								return rt.T2[any, any]{V0: v_25, V1: v_26}
+								return rt.T2[any, any]{V0: v_27, V1: v_28}
 							}
 							panic(rt.Unreachable("case"))
 						}
 					}
-				}, Update: v_0.Update, View: func(v_30 any) Std_Html_Html {
+				}, Update: v_0.Update, View: func(v_32 any) Std_Html_Html {
 					{
 						_subj := v_0.ViewImpl
 						if _subj.Tag == 0 {
-							v_31 := /* generic erase */ func() func(any) Std_Ui_Element {
+							v_33 := /* generic erase */ func() func(any) Std_Ui_Element {
 								_s := any(_subj.Fields[0])
 								if _f, _ok := _s.(func(any) Std_Ui_Element); _ok {
 									return _f
@@ -11431,11 +11432,11 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 								}
 								return rt.CoerceFuncSlot[func(any) Std_Ui_Element](_s)
 							}()
-							_ = v_31
-							return Std_App_renderUiRoot_(v_31(v_30))
+							_ = v_33
+							return Std_App_renderUiRoot_(v_33(v_32))
 						}
 						if _subj.Tag == 1 {
-							v_32 := /* generic erase */ func() func(any) Std_Html_Html {
+							v_34 := /* generic erase */ func() func(any) Std_Html_Html {
 								_s := any(_subj.Fields[0])
 								if _f, _ok := _s.(func(any) Std_Html_Html); _ok {
 									return _f
@@ -11445,11 +11446,11 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 								}
 								return rt.CoerceFuncSlot[func(any) Std_Html_Html](_s)
 							}()
-							_ = v_32
-							return Std_App_renderHtmlRoot_(v_32(v_30))
+							_ = v_34
+							return Std_App_renderHtmlRoot_(v_34(v_32))
 						}
 						if _subj.Tag == 2 {
-							v_33 := /* generic erase */ func() func(any) string {
+							v_35 := /* generic erase */ func() func(any) string {
 								_s := any(_subj.Fields[0])
 								if _f, _ok := _s.(func(any) string); _ok {
 									return _f
@@ -11459,8 +11460,8 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 								}
 								return rt.CoerceFuncSlot[func(any) string](_s)
 							}()
-							_ = v_33
-							return Std_Html_text(v_33(v_30))
+							_ = v_35
+							return Std_Html_text(v_35(v_32))
 						}
 						panic(rt.Unreachable("case"))
 					}
@@ -11469,9 +11470,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withStore__4 := func() any {
 					_subj := w_2.Store
 					if _subj.Tag == 0 {
-						v_34 := _subj.JustValue
-						_ = v_34
-						return rt.Live_withStore(any(v_34), base_3)
+						v_36 := _subj.JustValue
+						_ = v_36
+						return rt.Live_withStore(any(v_36), base_3)
 					}
 					if _subj.Tag == 1 {
 						return base_3
@@ -11482,9 +11483,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withStatic__5 := func() any {
 					_subj := w_2.Static
 					if _subj.Tag == 0 {
-						v_35 := _subj.JustValue
-						_ = v_35
-						return rt.Live_withStatic(any(v_35), withStore__4)
+						v_37 := _subj.JustValue
+						_ = v_37
+						return rt.Live_withStatic(any(v_37), withStore__4)
 					}
 					if _subj.Tag == 1 {
 						return withStore__4
@@ -11495,9 +11496,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withStaticUrl__6 := func() any {
 					_subj := w_2.StaticUrl
 					if _subj.Tag == 0 {
-						v_36 := _subj.JustValue
-						_ = v_36
-						return rt.Live_withStaticUrl(any(v_36), withStatic__5)
+						v_38 := _subj.JustValue
+						_ = v_38
+						return rt.Live_withStaticUrl(any(v_38), withStatic__5)
 					}
 					if _subj.Tag == 1 {
 						return withStatic__5
@@ -11508,9 +11509,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withTtl__7 := func() any {
 					_subj := w_2.Ttl
 					if _subj.Tag == 0 {
-						v_37 := _subj.JustValue
-						_ = v_37
-						return rt.Live_withTtl(any(v_37), withStaticUrl__6)
+						v_39 := _subj.JustValue
+						_ = v_39
+						return rt.Live_withTtl(any(v_39), withStaticUrl__6)
 					}
 					if _subj.Tag == 1 {
 						return withStaticUrl__6
@@ -11521,9 +11522,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withIdle__8 := func() any {
 					_subj := w_2.IdleEvict
 					if _subj.Tag == 0 {
-						v_38 := _subj.JustValue
-						_ = v_38
-						return rt.Live_withIdleEvict(any(v_38), withTtl__7)
+						v_40 := _subj.JustValue
+						_ = v_40
+						return rt.Live_withIdleEvict(any(v_40), withTtl__7)
 					}
 					if _subj.Tag == 1 {
 						return withTtl__7
@@ -11534,9 +11535,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withMaxBody__9 := func() any {
 					_subj := w_2.MaxBodyBytes
 					if _subj.Tag == 0 {
-						v_39 := _subj.JustValue
-						_ = v_39
-						return rt.Live_withMaxBodyBytes(any(v_39), withIdle__8)
+						v_41 := _subj.JustValue
+						_ = v_41
+						return rt.Live_withMaxBodyBytes(any(v_41), withIdle__8)
 					}
 					if _subj.Tag == 1 {
 						return withIdle__8
@@ -11547,9 +11548,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withInputMode__10 := func() any {
 					_subj := w_2.InputMode
 					if _subj.Tag == 0 {
-						v_40 := _subj.JustValue
-						_ = v_40
-						return rt.Live_withInput(any(v_40), withMaxBody__9)
+						v_42 := _subj.JustValue
+						_ = v_42
+						return rt.Live_withInput(any(v_42), withMaxBody__9)
 					}
 					if _subj.Tag == 1 {
 						return withMaxBody__9
@@ -11568,9 +11569,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withAnalytics__12 := func() any {
 					_subj := w_2.Analytics
 					if _subj.Tag == 0 {
-						v_41 := _subj.JustValue
-						_ = v_41
-						return rt.Live_withAnalytics(any(v_41), withPort__11)
+						v_43 := _subj.JustValue
+						_ = v_43
+						return rt.Live_withAnalytics(any(v_43), withPort__11)
 					}
 					if _subj.Tag == 1 {
 						return withPort__11
@@ -11581,9 +11582,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withHead__13 := func() any {
 					_subj := v_0.Head
 					if _subj.Tag == 0 {
-						v_42 := _subj.JustValue
-						_ = v_42
-						return rt.Live_withHead(any(func(_w4 any) any { return any(v_42(_w4)) }), withAnalytics__12)
+						v_44 := _subj.JustValue
+						_ = v_44
+						return rt.Live_withHead(any(func(_w4 any) any { return any(v_44(_w4)) }), withAnalytics__12)
 					}
 					if _subj.Tag == 1 {
 						return withAnalytics__12
@@ -11594,9 +11595,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withDocument__14 := func() any {
 					_subj := v_0.Document
 					if _subj.Tag == 0 {
-						v_43 := _subj.JustValue
-						_ = v_43
-						return rt.Live_withDocument(any(func(_w5 any) any { return any(v_43(_w5)) }), withHead__13)
+						v_45 := _subj.JustValue
+						_ = v_45
+						return rt.Live_withDocument(any(func(_w5 any) any { return any(v_45(_w5)) }), withHead__13)
 					}
 					if _subj.Tag == 1 {
 						return withHead__13
@@ -11607,12 +11608,12 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withGuard__15 := func() any {
 					_subj := v_0.Guard
 					if _subj.Tag == 0 {
-						v_44 := _subj.JustValue
-						_ = v_44
+						v_46 := _subj.JustValue
+						_ = v_46
 						return rt.Live_withGuard(any(func(_w6 any) any {
 							return any(func(_t7 func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]) func(any) any {
 								return func(_w8 any) any { return any(_t7(_w8)) }
-							}(v_44(_w6)))
+							}(v_46(_w6)))
 						}), withDocument__14)
 					}
 					if _subj.Tag == 1 {
@@ -11624,9 +11625,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withNav__16 := func() any {
 					_subj := v_0.OnNavigate
 					if _subj.Tag == 0 {
-						v_45 := _subj.JustValue
-						_ = v_45
-						return rt.Live_withOnNavigate(any(v_45), withGuard__15)
+						v_47 := _subj.JustValue
+						_ = v_47
+						return rt.Live_withOnNavigate(any(v_47), withGuard__15)
 					}
 					if _subj.Tag == 1 {
 						return withGuard__15
@@ -11684,12 +11685,12 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withConsole__18 := func() any {
 					_subj := v_0.ConsoleAuth
 					if _subj.Tag == 0 {
-						v_46 := _subj.JustValue
-						_ = v_46
+						v_48 := _subj.JustValue
+						_ = v_48
 						return rt.Live_withConsoleAuthModel(any(func(_w10 any) any {
 							return any(func(_t11 func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]) func(any) any {
 								return func(_w12 any) any { return any(_t11(_w12)) }
-							}(v_46( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w10))))
+							}(v_48( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w10))))
 						}), withDur__17)
 					}
 					if _subj.Tag == 1 {
@@ -11717,9 +11718,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withName__21 := func() any {
 					_subj := Std_App_nameIn_(v_0.Configs)
 					if _subj.Tag == 0 {
-						v_47 := _subj.JustValue
-						_ = v_47
-						return rt.Live_withName(any(v_47), withTransport__20)
+						v_49 := _subj.JustValue
+						_ = v_49
+						return rt.Live_withName(any(v_49), withTransport__20)
 					}
 					if _subj.Tag == 1 {
 						return withTransport__20
@@ -11737,11 +11738,65 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					}
 				}()
 				_ = withExclude__23
-				return rt.Just[any](withExclude__23)
+				directSend__24 := Std_App_directSendIn_(v_0.Configs)
+				_ = directSend__24
+				withDirectSend__25 := func() any {
+					if rt.List_isEmptyT[string](directSend__24) {
+						return withExclude__23
+					} else {
+						return rt.Live_withDirectSendAllowed(any(directSend__24), withExclude__23)
+					}
+				}()
+				_ = withDirectSend__25
+				return rt.Just[any](withDirectSend__25)
 			}
 		}
 		if _subj.Tag == 1 {
 			return rt.Nothing[any]()
+		}
+		panic(rt.Unreachable("case"))
+	}
+}
+
+func Std_App_directSendIn_(v_0 []Std_App_Config) []string {
+	{
+		_subj := v_0
+		if rt.SkyLenT(_subj) == 0 {
+			return []string{}
+		}
+		if (rt.SkyLenT(_subj) >= 1) && (rt.SkyElemT(_subj, 0).Tag == 0) {
+			v_1 := /* generic erase */ rt.Coerce[Std_App_WebOpts_R](rt.SkyElemT(_subj, 0).Fields[0])
+			v_2 := rt.SkyTailSliceT(_subj)
+			_ = v_1
+			_ = v_2
+			return rt.List_appendT[string](Std_App_directSendOf_(v_1), Std_App_directSendIn_(v_2))
+		}
+		if (rt.SkyLenT(_subj) >= 1) && (rt.SkyElemT(_subj, 0).Tag == 2) {
+			v_3 := /* generic erase */ rt.Coerce[Std_App_WebOpts_R](rt.SkyElemT(_subj, 0).Fields[0])
+			v_4 := rt.SkyTailSliceT(_subj)
+			_ = v_3
+			_ = v_4
+			return rt.List_appendT[string](Std_App_directSendOf_(v_3), Std_App_directSendIn_(v_4))
+		}
+		if rt.SkyLenT(_subj) >= 1 {
+			v_5 := rt.SkyTailSliceT(_subj)
+			_ = v_5
+			return Std_App_directSendIn_(v_5)
+		}
+		panic(rt.Unreachable("case"))
+	}
+}
+
+func Std_App_directSendOf_(v_0 Std_App_WebOpts_R) []string {
+	{
+		_subj := v_0.DirectSend
+		if _subj.Tag == 0 {
+			v_1 := _subj.JustValue
+			_ = v_1
+			return v_1
+		}
+		if _subj.Tag == 1 {
+			return []string{}
 		}
 		panic(rt.Unreachable("case"))
 	}
