@@ -61,7 +61,6 @@ pub fn sky_binary(root: &Path) -> Result<PathBuf, String> {
 // ---------------------------------------------------------------------------
 
 pub struct BuildReport {
-    pub project: String,
     pub ok: bool,
     pub elapsed_s: f64,
     pub binary: PathBuf,
@@ -120,7 +119,6 @@ fn build_wiping(root: &Path, project_rel: &str, wipe: &[&str]) -> Result<BuildRe
     log.push_str(&String::from_utf8_lossy(&out.stderr));
 
     Ok(BuildReport {
-        project: project_rel.to_string(),
         ok: out.status.success(),
         elapsed_s,
         binary: dir.join("sky-out/app"),
@@ -222,16 +220,8 @@ impl Server {
     /// contaminate every observation, and the contamination reads as a real
     /// difference in the value under test rather than as an artefact of whose
     /// machine it ran on.
-    pub fn spawn_isolated(
-        binary: &Path,
-        dir: &Path,
-        port: u16,
-        env: &[(&str, String)],
-    ) -> Result<Server, String> {
-        Server::spawn_inner(binary, dir, port, env, true)
-    }
-
-    /// As [`Server::spawn_isolated`], but with the port **unknown**.
+    ///
+    /// The port is **unknown**.
     ///
     /// For the caller whose measurement IS the port. Passing the port in and
     /// then waiting for the app to bind it makes readiness assert the expected

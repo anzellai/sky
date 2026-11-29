@@ -61,23 +61,6 @@ fn scratch(tag: &str) -> PathBuf {
     d
 }
 
-/// Lines of every `.sky` file under `dir`.
-fn sky_lines(dir: &Path) -> usize {
-    let mut n = 0;
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).unwrap().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().and_then(|x| x.to_str()) == Some("sky") {
-                n += std::fs::read_to_string(&p).unwrap().lines().count();
-            }
-        }
-    }
-    n
-}
-
 fn emitted_go_bytes(project: &Path) -> usize {
     project::emit_example_source(&repo_root(), project)
         .unwrap_or_else(|e| panic!("emit {}:\n{e}", project.display()))
@@ -87,7 +70,6 @@ fn emitted_go_bytes(project: &Path) -> usize {
 #[derive(Debug, Clone, Copy)]
 struct Size {
     user_lines: usize,
-    split_lines: usize,
     /// The files the split writes itself: `Shared.sky` and the two entries.
     generated_lines: usize,
     go_bytes: usize,
@@ -114,7 +96,6 @@ fn measure(n: usize) -> Size {
         String::from_utf8_lossy(&out.stderr)
     );
     let split = app.join(".split");
-    let split_lines = sky_lines(&split);
     let generated_lines = [
         "shared/Shared.sky",
         "backend/src/Main.sky",
@@ -147,7 +128,6 @@ fn measure(n: usize) -> Size {
     let _ = std::fs::remove_dir_all(&dir);
     Size {
         user_lines,
-        split_lines,
         generated_lines,
         go_bytes,
     }

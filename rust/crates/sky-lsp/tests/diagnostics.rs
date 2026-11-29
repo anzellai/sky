@@ -14,8 +14,10 @@
 //! and genuine errors still reported at the right span + severity.
 
 mod common;
+mod fixture_text;
 
 use common::*;
+use fixture_text::*;
 use sky_lsp::Analysis;
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, Position, Url};
 

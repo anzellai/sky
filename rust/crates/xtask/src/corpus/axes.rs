@@ -552,21 +552,10 @@ impl Assignment {
         })
     }
 
-    /// The axis-value pairs, for the covering-array coverage report.
-    pub fn pairs(&self) -> Vec<((&'static str, &'static str), (&'static str, &'static str))> {
-        let items: Vec<_> = self.0.iter().map(|(k, v)| (*k, *v)).collect();
-        let mut out = Vec::new();
-        for i in 0..items.len() {
-            for j in (i + 1)..items.len() {
-                out.push((items[i], items[j]));
-            }
-        }
-        out
-    }
-
     /// The **distance-1 neighbourhood**: every assignment differing from this one
     /// in exactly one axis. This is the mechanical definition of "the NEIGHBOURS
     /// of a past issue become cases too" — the mandate's rule, made computable.
+    #[cfg(test)]
     pub fn neighbourhood(&self, axes: &[Axis]) -> Vec<Assignment> {
         let mut out = Vec::new();
         for axis in axes {
@@ -807,7 +796,9 @@ pub fn admissible(stratum: &str, a: &Assignment) -> bool {
 }
 
 /// The pinned coordinate for each stratum — the axis assignment of the ORIGINAL
-/// defect. Distance-1 expansion runs from these points.
+/// defect. Distance-1 expansion runs from these points. The tests check that
+/// each pin sits inside its stratum's cross and that its neighbours do.
+#[cfg(test)]
 pub fn pinned_coordinate(stratum: &str) -> Option<Assignment> {
     match stratum {
         // #166: `{ r | a = 7 }` inside a TUPLE, on an ANNOTATED function, over a

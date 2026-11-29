@@ -80,6 +80,7 @@ module Std.App exposing
     , withSessionTransport
     , withSessionLifetime
     , withPersistExclude
+    , withDirectSend
     , withName
     , DurableWiring
     , baseDefaults
@@ -205,7 +206,8 @@ type Config
 -- `sessionTransport` (default `CookieSession`) is set by
 -- [`withSessionTransport`]; it maps to `Live.withSessionTransport`.
 -- `persistExclude` (default `Nothing`) is set by [`withPersistExclude`]; it
--- maps to `Live.withRefreshOnLoad`.
+-- maps to `Live.withRefreshOnLoad`. `directSend` (default `Nothing`) is set by
+-- [`withDirectSend`]; it maps to `Live.withDirectSendAllowed`.
 type alias WebOpts =
     { port : Int
     , store : Maybe String
@@ -221,6 +223,7 @@ type alias WebOpts =
     , sessionTransport : SessionTransport
     , name : Maybe String
     , persistExclude : Maybe (List String)
+    , directSend : Maybe (List String)
     }
 
 -- | How a Sky.Live session id travels between the browser and the server.
@@ -252,6 +255,7 @@ webDefaults =
     , sessionTransport = CookieSession
     , name = Nothing
     , persistExclude = Nothing
+    , directSend = Nothing
     }
 
 -- | Tablet-target config — same Live-backed shape as [`WebOpts`].
@@ -427,7 +431,28 @@ type App fallback seed page model msg key
 , admission : Maybe Admission.Policy
 , rpcError : Maybe (Error -> msg)
 , durable : DurableWiring model
+, liveMsgType : LiveMsgType
 }
+
+-- | The compiler's witness of an App's `msg` type, for Sky.Live. A direct-send
+-- (`window.__sky_send`) names a constructor with a client string, and the
+-- runtime resolves it only within the app's own Msg type. The update the
+-- runtime holds is an `any`-typed adapter, so its signature names no type. At
+-- a call of [`app`] / [`web`] whose `msg` is concrete, the compiler sets this
+-- field (`rt.AppWithLiveMsgType`), and [`liveConfig_`] hands it to the Live
+-- config, so the type is known at boot. Opaque, and set only by the compiler.
+type LiveMsgType
+    = LiveMsgType_OPAQUE
+
+
+noLiveMsgType_ : () -> LiveMsgType
+noLiveMsgType_ =
+    Ffi.kernel "Std_App_noLiveMsgType"
+
+
+liveWithMsgType_ : LiveMsgType -> Live.AppConfig model msg -> Live.AppConfig model msg
+liveWithMsgType_ =
+    Ffi.kernel "Std_App_liveWithMsgType"
 
 -- | The durability wiring carried to the backend loop by `withDurable`. The
 -- runtime calls `restore` at session/app start (swapping in the loaded model via
@@ -491,6 +516,7 @@ app cfg =
         , admission = Nothing
         , rpcError = Nothing
         , durable = noDurableWiring
+        , liveMsgType = noLiveMsgType_ ()
         }
 
 
@@ -528,6 +554,7 @@ web cfg =
         , admission = Nothing
         , rpcError = Nothing
         , durable = noDurableWiring
+        , liveMsgType = noLiveMsgType_ ()
         }
 
 
@@ -564,6 +591,7 @@ cli cfg =
         , admission = Nothing
         , rpcError = Nothing
         , durable = noDurableWiring
+        , liveMsgType = noLiveMsgType_ ()
         }
 
 
@@ -602,6 +630,7 @@ tui cfg =
         , admission = Nothing
         , rpcError = Nothing
         , durable = noDurableWiring
+        , liveMsgType = noLiveMsgType_ ()
         }
 
 
@@ -1200,6 +1229,66 @@ newerExclude_ o found =
             found
 
 
+-- | Name the `Msg` constructors that the page's own JavaScript may send with
+-- `window.__sky_send("Name", [ arg ])`: a sign-in callback, a map or chart
+-- widget, any script that is not a Sky view. On Sky.Live (`web`, `tablet`)
+-- such an event has no handler id, so the runtime builds the `Msg` from the
+-- name and the JSON arguments the browser sends.
+--
+--     appDef |> App.withDirectSend [ "AuthChanged", "MapClicked" ]
+--
+-- Only the names you list are accepted. With no list, no constructor is
+-- accepted: a script cannot send a `Msg` that only your server makes (the
+-- result of a `Task`, such as `Saved (Ok record)`), or an action with a
+-- payload your view did not render. A refused event gets HTTP 403, and the
+-- server log names the constructor once. Events your view binds
+-- (`Events.onClick`, `Ui.onInput` and the others) do not need this: they
+-- carry a handler id. Each name must be a constructor of your `Msg` type;
+-- the app warns at start about a name that is not. Several calls add up.
+-- Still check in `update` that the session may do what the `Msg` asks: the
+-- arguments come from the browser. The other targets do not use direct-send
+-- and ignore this builder.
+withDirectSend : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withDirectSend names (App a) =
+    -- Appended to the config list like withPersistExclude, and read by
+    -- directSendIn_ (every call adds its names).
+    App
+        { a
+            | configs =
+                a.configs
+                    ++ [ WebConfig { webDefaults | directSend = Just names } ]
+        }
+
+
+-- | Every name set by [`withDirectSend`] in the config list.
+directSendIn_ : List Config -> List String
+directSendIn_ configs =
+    case configs of
+
+        [] ->
+            []
+
+        (WebConfig o) :: rest ->
+            directSendOf_ o ++ directSendIn_ rest
+
+        (TabletConfig o) :: rest ->
+            directSendOf_ o ++ directSendIn_ rest
+
+        _ :: rest ->
+            directSendIn_ rest
+
+
+directSendOf_ : WebOpts -> List String
+directSendOf_ o =
+    case o.directSend of
+
+        Just names ->
+            names
+
+        Nothing ->
+            []
+
+
 -- | The client build's boot step for [`withSessionLifetime`]: the lifetime
 -- becomes the `SPA_SESSION_LIFETIME` server setting (operator env still
 -- wins). Called by the generated backend; app code does not need it.
@@ -1586,7 +1675,7 @@ liveConfig_ (App a) =
         Just fallback ->
             let
                 w = findWeb a.configs
-                base =
+                tea =
                     Live.config
                         { init =
                             \liveSeed ->
@@ -1625,6 +1714,8 @@ liveConfig_ (App a) =
                         , routes = List.map liveRoute_ a.routes
                         , notFound = fallback
                         }
+                -- The compiler's witness of the Msg type (see LiveMsgType).
+                base = liveWithMsgType_ a.liveMsgType tea
                 withStore_ =
                     case w.store of
 
@@ -1777,8 +1868,15 @@ liveConfig_ (App a) =
 
                     else
                         Live.withRefreshOnLoad exclude_ withName_
+                directSend_ = directSendIn_ a.configs
+                withDirectSend_ =
+                    if List.isEmpty directSend_ then
+                        withExclude_
+
+                    else
+                        Live.withDirectSendAllowed directSend_ withExclude_
             in
-                Just withExclude_
+                Just withDirectSend_
 
         Nothing ->
             Nothing

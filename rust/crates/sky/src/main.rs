@@ -77,7 +77,18 @@ fn main() -> ExitCode {
 }
 
 fn sky_main() -> ExitCode {
+    // Which binary this process is, taken before any work (project::go_phase):
+    // a fresh image compares it with the one that wrote its plan.
+    project::go_phase::capture_identity();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Internal: this process is the fresh image a `sky build` handed its `go
+    // build` to (project::go_phase, #350). The first image already printed
+    // the notices below, so the resumed one does not.
+    let (args, resume) = project::go_phase::take_resume_flag(&args);
+    if let Some(plan) = resume {
+        project::go_phase::set_resume(plan);
+    }
+    let resumed = project::go_phase::resumed();
 
     // Hidden worker: refresh the update-check cache, then exit. Spawned detached
     // by `maybe_notify_update`; never user-invoked (absent from help).
@@ -86,7 +97,9 @@ fn sky_main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     // Best-effort "newer version available" nudge — cached, non-blocking, TTY-only.
-    maybe_notify_update(args.first().map(String::as_str));
+    if !resumed {
+        maybe_notify_update(args.first().map(String::as_str));
+    }
     // The one-time "Sky upgraded X -> Y" notice: one `notice` record in a
     // `--format json` stream (json_out emits it there), else text on stderr
     // when stderr is a terminal. A run that would show it nowhere (a script,
@@ -94,7 +107,7 @@ fn sky_main() -> ExitCode {
     let json = args
         .get(1..)
         .is_some_and(|rest| matches!(json_out::take_format(rest), Ok((_, true))));
-    if json || std::io::stderr().is_terminal() {
+    if !resumed && (json || std::io::stderr().is_terminal()) {
         if let Some(n) = version_notice::check(
             args.first().map(String::as_str),
             &version_notice::this_version(),
@@ -110,7 +123,10 @@ fn sky_main() -> ExitCode {
     // `--timings` on build / check: the per-phase wall-clock report. It is
     // carried as `SKY_TIMINGS=1` so the child `sky build`s a Sky.Spa or Std.App
     // build spawns (its backend + frontend legs) report their own phases too.
-    let timed = matches!(args.first().map(String::as_str), Some("build" | "check"));
+    let timed = matches!(
+        args.first().map(String::as_str),
+        Some("build" | "check" | "__spa-legs")
+    );
     if timed && args.iter().any(|a| a == "--timings") {
         std::env::set_var("SKY_TIMINGS", "1");
     }
@@ -140,23 +156,48 @@ fn sky_main() -> ExitCode {
     // Internal: a Sky.Spa SSR backend leg's wasm-name handoff (passed by the
     // parent build only): the name arrives on stdin
     // (project::spa_wasm_handoff).
+    let mut await_wasm_name = false;
     let args = if args.first().map(String::as_str) == Some("build") {
         let (rest, wait) = take_spa_await_flag(&args);
         if wait {
-            project::spa_wasm_handoff::set(project::spa_wasm_handoff::listen(std::io::stdin()));
+            // Read from stdin only at the go build (project::spa_wasm_handoff).
+            project::spa_wasm_handoff::request();
+            await_wasm_name = true;
         }
         rest
     } else {
         args
     };
     let started = std::time::Instant::now();
+    // Only a command that ENDS when its build ends may hand the rest of the
+    // build to a fresh image of `sky` (project::go_phase, `sky __spa-legs`):
+    // `sky package` and `sky run` build in this process and then go on, so
+    // they never register a command and never hand over.
+    if matches!(
+        args.first().map(String::as_str),
+        Some("build" | "check" | "spa-split")
+    ) {
+        // The command line a `sky build` / `sky check` resumes in a fresh
+        // image for its `go build` (project::go_phase). The flags removed
+        // above travel in the environment, except the wasm-name handoff.
+        let mut argv = args.clone();
+        if await_wasm_name {
+            argv.push(project::spa_wasm_handoff::FLAG.to_string());
+        }
+        project::go_phase::set_command(argv, started, print_front_end_notes);
+    }
     let code = dispatch(&args);
     if timed {
         let here = std::env::current_dir()
             .ok()
             .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_default();
-        let verb = args.first().map(String::as_str).unwrap_or_default();
+        // A fresh image (`sky __spa-legs`, a resumed go build) reports under
+        // the name of the command that started the build.
+        let carried = project::timings::carried()
+            .map(|(_, v)| v)
+            .filter(|v| !v.is_empty());
+        let verb = carried.unwrap_or_else(|| args.first().cloned().unwrap_or_default());
         project::timings::report(&format!("sky {verb} in {here}/"), started.elapsed());
     }
     code
@@ -290,6 +331,7 @@ fn dispatch(args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("build") => cmd_build_verb(&args[1..], /*check_only=*/ false),
+        Some("__spa-legs") => cmd_spa_legs(&args[1..]),
         Some("check") => cmd_build_verb(&args[1..], /*check_only=*/ true),
         Some("package") => cmd_package(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
@@ -2454,14 +2496,17 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
 /// `Std.App` builders that do not apply to a Sky.Spa client build: terminal /
 /// desktop input and window knobs, per-target config (its static dir is read
 /// separately, `declared_static_mount`), the shared base config and the
-/// durable-model hooks. Reported by name as a warning, never silent. Any
-/// `with…` builder in NEITHER list fails the build (fail closed).
+/// durable-model hooks, and the Sky.Live direct-send allowlist
+/// (`withDirectSend`: a client build has no `__sky_send` path, its Msgs reach
+/// the server only as `/_rpc/<Msg>`). Reported by name as a warning, never
+/// silent. Any `with…` builder in NEITHER list fails the build (fail closed).
 const SPA_IGNORED_BUILDERS: &[&str] = &[
     "withInput",
     "withWindow",
     "withOnKey",
     "withDurable",
     "withDurableId",
+    "withDirectSend",
 ];
 
 /// Read the `App` value passed to `App.run` and turn it into the fields the
@@ -3183,7 +3228,7 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
              `withGuard` + `withRpcError` + `withConsoleAuth` + `withConfig` + `withBase` cross \
              the App→Spa synthesis (guard/request/console auth and the code configuration \
              enforced server-side). The steps listed here (terminal / desktop input and window \
-             knobs, durable-model hooks) do not apply to a \
+             knobs, durable-model hooks, the Sky.Live direct-send list) do not apply to a \
              Sky.Spa client build; any other `App.with…` step fails the build.",
             n = fields.dropped_builders.len(),
             list = fields.dropped_builders.join(", "),
@@ -3830,6 +3875,11 @@ fn build_std_app(
         // build-time `dist` snapshot cannot hold.
         let static_mount = project::spa_split::declared_static_mount(&entry_src, project_dir);
         t_stage.end();
+        let finish = SplitFinish::StdApp {
+            target: tgt.canonical().to_string(),
+            entry_src: entry_src.clone(),
+            project_dir: project_dir.to_path_buf(),
+        };
         return match spa_split_and_build(
             repo_root,
             &out_root,
@@ -3844,44 +3894,16 @@ fn build_std_app(
             builder_app_url.as_deref(),
             Some(project_dir),
             None,
+            // `sky build` ends with the legs; `sky run` goes on to run them.
+            run.is_none().then_some(&finish),
         ) {
             Ok(od) => {
-                let t_static = project::timings::phase("stage static assets (dist + backend)");
-                // FINDING C: copy the app's DECLARED static-file dir into the
-                // frontend `dist/` from the ORIGINAL project — the authority,
-                // since the synthesised Spa entry the split saw has dropped the
-                // `App.withConfig (WebConfig { static = … })` declaration. Runs
-                // AFTER the frontend build so `stage_web_bundle` (which only
-                // replaces the wasm + index.html) cannot clobber it; the
-                // generated backend then serves the same assets the Live build
-                // did. No-op when the app declares no static dir.
-                if let Err(e) = project::spa_split::stage_declared_static_into_dist(
-                    &entry_src,
-                    project_dir,
-                    &od,
-                ) {
-                    eprintln!("sky build --target {}: {e}", tgt.canonical());
-                    return ExitCode::FAILURE;
+                // The app's own static files, then where the app is
+                // (`finish_split`; the same step a fresh legs image runs).
+                if let Err(code) = finish_split(&finish, &od) {
+                    return code;
                 }
-                // Also seed the committed static assets into `backend/<dir>`, the
-                // LIVE dir the backend now serves and the cwd-relative dir the
-                // app's runtime writes land in — so seed assets and runtime
-                // uploads serve from one place. No-op when no static dir / prefix.
-                if let Err(e) = project::spa_split::stage_declared_static_into_backend(
-                    &entry_src,
-                    project_dir,
-                    &od,
-                ) {
-                    eprintln!("sky build --target {}: {e}", tgt.canonical());
-                    return ExitCode::FAILURE;
-                }
-                t_static.end();
                 let backend = od.join("backend").join("sky-out").join("app");
-                println!(
-                    "\nBuilt Std.App entry ({}) → {}  (wasm frontend + /_rpc).",
-                    tgt.canonical(),
-                    backend.display()
-                );
                 let Some(run) = run else {
                     return ExitCode::SUCCESS;
                 };
@@ -4275,8 +4297,12 @@ fn spa_split_and_build(
     // `project_dir` (`project::front_half_loaded`): the split analyses it
     // instead of loading and type-checking the app a second time.
     loaded: Option<project::LoadedProgram>,
+    // What the caller does once both legs are built, when that is all it
+    // does: this process then hands the legs and that last step to a fresh
+    // image of `sky` (`hand_split_legs_over`, #350). `None` for a caller that
+    // goes on (`sky run`, `sky watch`).
+    finish: Option<&SplitFinish>,
 ) -> Result<PathBuf, ExitCode> {
-    let user_root = user_project.unwrap_or(project_dir);
     let t_split = project::timings::phase("spa split (partition + generate)");
     let generated = match loaded {
         Some(loaded) => project::spa_split::generate_with(
@@ -4338,6 +4364,446 @@ fn spa_split_and_build(
     if !do_build {
         return Ok(od);
     }
+    // The split analysis is done: the legs and the caller's last step need
+    // none of its memory, so they run in a fresh image when they can.
+    if let Some(finish) = finish {
+        hand_split_legs_over(&SplitLegs {
+            project_dir: project_dir.to_path_buf(),
+            od: od.clone(),
+            target: target.to_string(),
+            embed,
+            compress_level,
+            builder_app_url: builder_app_url.map(str::to_string),
+            user_project: user_project.map(Path::to_path_buf),
+            finish: finish.clone(),
+            verb: std::env::args().nth(1).unwrap_or_default(),
+        });
+    }
+    build_split_legs(
+        project_dir,
+        &od,
+        target,
+        embed,
+        compress_level,
+        builder_app_url,
+        user_project,
+    )?;
+    Ok(od)
+}
+
+/// What a split build does once both legs are built, when that is the last
+/// thing it does. It is data, so the fresh image that builds the legs
+/// (`sky __spa-legs`) can do it too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SplitFinish {
+    /// `sky build` of a `Spa.app` entry: say where the app is.
+    Direct { entry: String },
+    /// `sky build --target <t>` of a `Std.App` entry: stage the app's own
+    /// static files (from its own entry source), then say where it is.
+    StdApp {
+        target: String,
+        entry_src: String,
+        project_dir: PathBuf,
+    },
+    /// `sky spa-split --build`: as `StdApp` for a `Std.App` entry, then say
+    /// what was built.
+    SpaSplit {
+        target: String,
+        std_app: Option<(String, PathBuf)>,
+    },
+}
+
+impl SplitFinish {
+    fn to_json(&self) -> serde_json::Value {
+        match self {
+            SplitFinish::Direct { entry } => {
+                serde_json::json!({ "kind": "direct", "entry": entry })
+            }
+            SplitFinish::StdApp {
+                target,
+                entry_src,
+                project_dir,
+            } => serde_json::json!({
+                "kind": "std_app",
+                "target": target,
+                "entry_src": entry_src,
+                "project_dir": project::go_phase::path_to_text(project_dir),
+            }),
+            SplitFinish::SpaSplit { target, std_app } => serde_json::json!({
+                "kind": "spa_split",
+                "target": target,
+                "entry_src": std_app.as_ref().map(|(s, _)| s.clone()),
+                "project_dir": std_app.as_ref().map(|(_, p)| project::go_phase::path_to_text(p)),
+            }),
+        }
+    }
+
+    fn from_json(v: &serde_json::Value) -> Option<SplitFinish> {
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+        match v.get("kind")?.as_str()? {
+            "direct" => Some(SplitFinish::Direct { entry: s("entry")? }),
+            "std_app" => Some(SplitFinish::StdApp {
+                target: s("target")?,
+                entry_src: s("entry_src")?,
+                project_dir: project::go_phase::path_from_text(&s("project_dir")?)?,
+            }),
+            "spa_split" => Some(SplitFinish::SpaSplit {
+                target: s("target")?,
+                std_app: match (s("entry_src"), s("project_dir")) {
+                    (Some(src), Some(dir)) => Some((src, project::go_phase::path_from_text(&dir)?)),
+                    _ => None,
+                },
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// Do `finish` for the split built in `od`.
+fn finish_split(finish: &SplitFinish, od: &Path) -> Result<(), ExitCode> {
+    let stage_static = |entry_src: &str, project_dir: &Path, what: &str| {
+        // The synthesised entry the split saw has dropped the app's static
+        // declaration (`App.withConfig (WebConfig { static })`), so its
+        // assets come from the user's own project: into the frontend
+        // `dist/` (after the frontend build, so `stage_web_bundle` cannot
+        // clobber them) and into `backend/<dir>`, the live dir the backend
+        // serves and its runtime uploads land in. No-op with no static dir.
+        let t_static = project::timings::phase("stage static assets (dist + backend)");
+        let staged =
+            project::spa_split::stage_declared_static_into_dist(entry_src, project_dir, od)
+                .and_then(|()| {
+                    project::spa_split::stage_declared_static_into_backend(
+                        entry_src,
+                        project_dir,
+                        od,
+                    )
+                });
+        t_static.end();
+        staged.map_err(|e| {
+            eprintln!("{what}: {e}");
+            ExitCode::FAILURE
+        })
+    };
+    match finish {
+        SplitFinish::Direct { entry } => {
+            println!(
+                "\nBuilt Sky.Spa app → {}/backend/sky-out/app  (serves the wasm frontend + /_rpc same-origin).",
+                od.display()
+            );
+            println!("  Run it:  sky run {entry}");
+        }
+        SplitFinish::StdApp {
+            target,
+            entry_src,
+            project_dir,
+        } => {
+            stage_static(
+                entry_src,
+                project_dir,
+                &format!("sky build --target {target}"),
+            )?;
+            let backend = od.join("backend").join("sky-out").join("app");
+            println!(
+                "\nBuilt Std.App entry ({target}) → {}  (wasm frontend + /_rpc).",
+                backend.display()
+            );
+        }
+        SplitFinish::SpaSplit { target, std_app } => {
+            if let Some((entry_src, project_dir)) = std_app {
+                stage_static(entry_src, project_dir, "sky spa-split")?;
+            }
+            println!(
+                "\nBuilt: backend/sky-out/app (native) + frontend for `{target}`.\n  \
+                 Run the backend (it serves the frontend + /_rpc + /_sky/sub); \
+                 for desktop/ios/android also launch the generated shell under frontend/sky-out/."
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Everything the leg phase of a split build reads, so a fresh image of
+/// `sky` can run it (`sky __spa-legs <plan>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SplitLegs {
+    project_dir: PathBuf,
+    od: PathBuf,
+    target: String,
+    embed: bool,
+    compress_level: precompress::Level,
+    builder_app_url: Option<String>,
+    user_project: Option<PathBuf>,
+    finish: SplitFinish,
+    /// The verb of the command that split (`build`, `spa-split`): the name
+    /// the `--timings` report gives at the end.
+    verb: String,
+}
+
+/// The plan file of `sky __spa-legs`, in the split's output directory:
+/// `.sky-spa-legs.<pid>.json`. `execve` keeps the pid, so the legs image
+/// knows its own plan's name, and two builds of one project at once never
+/// read or delete each other's plan.
+fn split_legs_plan_name(pid: u32) -> String {
+    format!(".sky-spa-legs.{pid}.json")
+}
+
+/// What `sky __spa-legs` read from its plan.
+struct LegsPlan {
+    legs: SplitLegs,
+    web_engine: Option<String>,
+    embed_slot: Option<String>,
+    timings: Option<serde_json::Value>,
+    /// The compiler that wrote the plan (`go_phase::compiler_identity`).
+    compiler: String,
+    /// The command that split, and where it ran: what a legs image that is
+    /// another compiler runs again, whole, in its own process.
+    argv: Vec<String>,
+    cwd: PathBuf,
+}
+
+impl SplitLegs {
+    fn to_json(&self) -> String {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        serde_json::json!({
+            "compiler": project::go_phase::compiler_identity(),
+            "argv": project::go_phase::command_argv().unwrap_or_default(),
+            "cwd": project::go_phase::path_to_text(&cwd),
+            "project_dir": project::go_phase::path_to_text(&self.project_dir),
+            "od": project::go_phase::path_to_text(&self.od),
+            "target": self.target,
+            "embed": self.embed,
+            "precompress": self.compress_level.flag(),
+            "builder_app_url": self.builder_app_url,
+            "user_project": self.user_project.as_ref().map(|p| project::go_phase::path_to_text(p)),
+            "ai_web_engine": ai_web_engine_arg(),
+            "ai_embed": AI_EMBED.get(),
+            "finish": self.finish.to_json(),
+            // The `--timings` record so far, so the report at the end is the
+            // whole build's, under the original command's name.
+            "timings": project::go_phase::command_started().map(|t| {
+                project::timings::export(t.elapsed(), &self.verb)
+            }),
+        })
+        .to_string()
+    }
+
+    /// The plan's legs and the values beside them.
+    fn from_json(text: &str) -> Result<LegsPlan, String> {
+        let v: serde_json::Value =
+            serde_json::from_str(text).map_err(|e| format!("the legs plan is not JSON: {e}"))?;
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+        let need = |k: &str| s(k).ok_or_else(|| format!("the legs plan has no `{k}`"));
+        let path = |k: &str| {
+            need(k).and_then(|t| {
+                project::go_phase::path_from_text(&t)
+                    .ok_or_else(|| format!("the legs plan's `{k}` is not a path"))
+            })
+        };
+        let compress_level = precompress::Level::from_args(&[need("precompress")?], None)?;
+        let legs = SplitLegs {
+            project_dir: path("project_dir")?,
+            od: path("od")?,
+            target: need("target")?,
+            embed: v
+                .get("embed")
+                .and_then(|x| x.as_bool())
+                .ok_or("the legs plan has no `embed`")?,
+            compress_level,
+            builder_app_url: s("builder_app_url"),
+            user_project: match s("user_project") {
+                Some(_) => Some(path("user_project")?),
+                None => None,
+            },
+            finish: v
+                .get("finish")
+                .and_then(SplitFinish::from_json)
+                .ok_or("the legs plan has no readable `finish`")?,
+            verb: String::new(),
+        };
+        let argv = v
+            .get("argv")
+            .and_then(|a| a.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .ok_or("the legs plan has no `argv`")?;
+        Ok(LegsPlan {
+            legs,
+            web_engine: s("ai_web_engine"),
+            embed_slot: s("ai_embed"),
+            timings: v.get("timings").filter(|t| !t.is_null()).cloned(),
+            compiler: need("compiler")?,
+            argv,
+            cwd: path("cwd")?,
+        })
+    }
+}
+
+/// Hand the leg phase of a split build, and its last step, to a fresh image
+/// of `sky` (#350). The split analysis checked, partitioned and generated the
+/// whole app in this process; its memory is free, but the allocator keeps
+/// the pages (1.5 to 1.8 GB on a large app), and this process would wait
+/// through both legs' `go build`s. `execve` keeps the pid, stdout, stderr and
+/// the exit status for the caller of `sky build`.
+///
+/// Returns only when no hand-over happened (no `execve` on this platform, a
+/// `--format json` run, or a failure to write the plan or to exec); the
+/// caller then builds the legs itself, as before.
+fn hand_split_legs_over(legs: &SplitLegs) {
+    // `command_started` is set only for a command that ends with its build
+    // (`sky build`, `sky check`, `sky spa-split`), never for `sky package`,
+    // which goes on after an in-process `sky build`.
+    if !project::go_phase::supported()
+        || json_out::active()
+        || project::go_phase::disabled()
+        || project::go_phase::command_started().is_none()
+    {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::process::CommandExt;
+        let plan = legs.od.join(split_legs_plan_name(std::process::id()));
+        if let Err(e) = std::fs::write(&plan, legs.to_json()) {
+            eprintln!(
+                "sky build: note: could not write {} ({e}); the legs build from this process",
+                plan.display()
+            );
+            return;
+        }
+        let Ok(sky) = std::env::current_exe() else {
+            let _ = std::fs::remove_file(&plan);
+            return;
+        };
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+        let err = Command::new(sky).arg("__spa-legs").arg(&plan).exec();
+        eprintln!("sky build: note: could not start the legs process ({err}); the legs build from this process");
+        let _ = std::fs::remove_file(&plan);
+    } // No `execve` here (Windows): the legs build in this process, as before.
+    #[cfg(not(unix))]
+    let _ = legs;
+}
+
+/// `sky __spa-legs <plan>` (internal): the fresh image a split build handed
+/// its legs to (`hand_split_legs_over`). Builds both legs, then does the
+/// build's last step.
+fn cmd_spa_legs(args: &[String]) -> ExitCode {
+    let Some(plan) = args.first() else {
+        eprintln!("sky __spa-legs: internal command, needs the plan file");
+        return ExitCode::from(2);
+    };
+    let plan = Path::new(plan);
+    // Only this process's own plan, by name: `.sky-spa-legs.<this pid>.json`
+    // in the split directory the plan names. Any other path is refused, and
+    // never read or deleted.
+    let name_ok = plan.file_name().and_then(|n| n.to_str())
+        == Some(split_legs_plan_name(std::process::id()).as_str());
+    if !name_ok {
+        eprintln!(
+            "sky __spa-legs: internal command: {} is not this process's legs plan",
+            plan.display()
+        );
+        return ExitCode::from(2);
+    }
+    let read = std::fs::read_to_string(plan)
+        .map_err(|e| format!("read {}: {e}", plan.display()))
+        .and_then(|t| SplitLegs::from_json(&t))
+        .and_then(|p| {
+            let dir = plan.parent().unwrap_or(Path::new(""));
+            if p.legs.od == dir {
+                Ok(p)
+            } else {
+                Err(format!(
+                    "the legs plan in {} is for {}",
+                    dir.display(),
+                    p.legs.od.display()
+                ))
+            }
+        });
+    let plan_read = match read {
+        Ok(x) => {
+            // This process's own plan, by name and place: read, then gone.
+            let _ = std::fs::remove_file(plan);
+            x
+        }
+        Err(e) => {
+            eprintln!("sky build: the legs plan: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if plan_read.compiler != project::go_phase::compiler_identity() {
+        // The sky binary at this path changed during the build (`sky
+        // upgrade`, `scripts/build.sh`): this image is another compiler. Run
+        // the whole command again here, with no hand-over, so one compiler
+        // builds everything.
+        eprintln!(
+            "sky build: note: the sky binary changed during the build; building the whole program again in this process"
+        );
+        project::go_phase::disable();
+        if let Err(e) = std::env::set_current_dir(&plan_read.cwd) {
+            eprintln!("sky build: {}: {e}", plan_read.cwd.display());
+            return ExitCode::FAILURE;
+        }
+        return dispatch(&plan_read.argv);
+    }
+    if let Some(t) = &plan_read.timings {
+        project::timings::import(t);
+    }
+    let LegsPlan {
+        legs,
+        web_engine,
+        embed_slot,
+        ..
+    } = plan_read;
+    if let Some(v) = web_engine {
+        let engine = if v == "none" {
+            None
+        } else {
+            match ai_device::WebEngine::parse(&v) {
+                Ok(e) => Some(e),
+                Err(msg) => {
+                    eprintln!("sky build: {msg}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        };
+        let _ = AI_WEB_ENGINE.set(engine);
+    }
+    if let Some(slot) = embed_slot {
+        let _ = AI_EMBED.set(slot);
+    }
+    let built = build_split_legs(
+        &legs.project_dir,
+        &legs.od,
+        &legs.target,
+        legs.embed,
+        legs.compress_level,
+        legs.builder_app_url.as_deref(),
+        legs.user_project.as_deref(),
+    )
+    .and_then(|()| finish_split(&legs.finish, &legs.od));
+    match built {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// Build both legs of a generated split in `od`: the backend natively and
+/// the frontend for `target`, beside each other when memory allows.
+fn build_split_legs(
+    project_dir: &Path,
+    od: &Path,
+    target: &str,
+    embed: bool,
+    compress_level: precompress::Level,
+    builder_app_url: Option<&str>,
+    user_project: Option<&Path>,
+) -> Result<(), ExitCode> {
+    let user_root = user_project.unwrap_or(project_dir);
     // --build / --target: build both projects with THIS compiler.
     let sky = match std::env::current_exe() {
         Ok(p) => p,
@@ -4701,7 +5167,7 @@ fn spa_split_and_build(
         eprintln!("{}", leg_failure_line("frontend", &leg_status.borrow()));
         return Err(ExitCode::FAILURE);
     }
-    Ok(od)
+    Ok(())
 }
 
 /// The last line for a Sky.Spa leg that failed. A leg a signal stopped (a
@@ -5332,6 +5798,12 @@ fn cmd_spa_split(args: &[String]) -> ExitCode {
         Ok(s) => s,
         Err(code) => return code,
     };
+    let finish = SplitFinish::SpaSplit {
+        target: target.to_string(),
+        std_app: std_app
+            .as_ref()
+            .map(|app| (app.entry_src.clone(), project_dir.clone())),
+    };
     let od = match &std_app {
         Some(app) => spa_split_and_build(
             &repo_root,
@@ -5347,6 +5819,7 @@ fn cmd_spa_split(args: &[String]) -> ExitCode {
             app.builder_app_url.as_deref(),
             Some(&project_dir),
             None,
+            Some(&finish),
         ),
         None => spa_split_and_build(
             &repo_root,
@@ -5364,41 +5837,23 @@ fn cmd_spa_split(args: &[String]) -> ExitCode {
             None,
             None,
             None,
+            Some(&finish),
         ),
     };
     let od = match od {
         Ok(od) => od,
         Err(code) => return code,
     };
-    if let (Some(app), true) = (&std_app, do_build) {
-        // As `sky build --target web:app` does: the synthesised entry dropped
-        // the app's static declaration, so its assets come from the user's
-        // own project.
-        let staged =
-            project::spa_split::stage_declared_static_into_dist(&app.entry_src, &project_dir, &od)
-                .and_then(|()| {
-                    project::spa_split::stage_declared_static_into_backend(
-                        &app.entry_src,
-                        &project_dir,
-                        &od,
-                    )
-                });
-        if let Err(e) = staged {
-            eprintln!("sky spa-split: {e}");
-            return ExitCode::FAILURE;
-        }
-    }
     if !do_build {
         println!("\nBuild: (cd {} && sky build --target web frontend/src/Main.sky) && (cd {} && sky build backend/src/Main.sky)", od.display(), od.display());
         println!("  or re-run with --build (native backend + web frontend) / --target <t> (frontend shell).");
         return ExitCode::SUCCESS;
     }
-    println!(
-        "\nBuilt: backend/sky-out/app (native) + frontend for `{target}`.\n  \
-         Run the backend (it serves the frontend + /_rpc + /_sky/sub); \
-         for desktop/ios/android also launch the generated shell under frontend/sky-out/."
-    );
-    ExitCode::SUCCESS
+    // A `Std.App` entry's own static files, then what was built.
+    match finish_split(&finish, &od) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
 }
 
 fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
@@ -5670,8 +6125,11 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
     // analysis too (C-10): the build splits the app, and a field the split has
     // no codec for fails the build. An error in the app's own source is left
     // to the ordinary check below, which reports it at the user's line.
+    // A resumed image (project::go_phase) skips it: the first image of this
+    // process ran it, and the resumed one starts at the go build.
     if check_only
         && !explicit_wasm
+        && !project::go_phase::resumed()
         && is_spa_app_entry(file)
         && !is_generated_split_project(&project_dir)
     {
@@ -5716,6 +6174,12 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
+        let finish = SplitFinish::Direct {
+            entry: positional
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "src/Main.sky".to_string()),
+        };
         return match spa_split_and_build(
             &repo_root,
             &project_dir,
@@ -5731,19 +6195,12 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
             builder_app_url.as_deref(),
             None,
             Some(loaded),
+            Some(&finish),
         ) {
-            Ok(od) => {
-                let entry = positional
-                    .first()
-                    .map(String::as_str)
-                    .unwrap_or("src/Main.sky");
-                println!(
-                    "\nBuilt Sky.Spa app → {}/backend/sky-out/app  (serves the wasm frontend + /_rpc same-origin).",
-                    od.display()
-                );
-                println!("  Run it:  sky run {entry}");
-                ExitCode::SUCCESS
-            }
+            Ok(od) => match finish_split(&finish, &od) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(code) => code,
+            },
             Err(code) => code,
         };
     }
@@ -5783,6 +6240,14 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
         embed_bundle,
         wasm,
     };
+    // The front end of this build may hand its `go build` to a fresh image
+    // of `sky` (project::go_phase, #350): nothing heavy ran before this
+    // point, so the resumed image redoes only the argument handling above.
+    // Not in `--format json` mode, whose stdout and stderr are redirected
+    // through this image's threads.
+    if !json_out::active() {
+        project::go_phase::arm();
+    }
     let report = build_example(&opts);
     // ONE list of diagnostics drives both output modes: `--format json` writes
     // each as a line, and the text mode below renders the same values, so the
@@ -5792,18 +6257,7 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
         json_out::diagnostic(d);
     }
     use project::diagnostics::{Origin, Severity};
-    for d in diags.iter().filter(|d| d.severity == Severity::Warning) {
-        eprintln!("warning: {}", d.rendered);
-    }
-    // The legacy→`withX` migration LIST (design §8.2), carried as the one
-    // `info` diagnostic: printed on the same stderr channel as the warnings
-    // above, self-extinguishing (silent once the keys are gone). Not
-    // `warning:`-prefixed — it is a distinct block a user reads to act, and the
-    // three classes inside it (moved / removed / changed) are already visually
-    // distinct.
-    for d in diags.iter().filter(|d| d.severity == Severity::Info) {
-        eprintln!("\n{}\n", d.rendered);
-    }
+    print_notes(&diags);
     if !report.emitted {
         let rendered: Vec<&str> = diags
             .iter()
@@ -5865,6 +6319,30 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+/// The text-mode warnings and notes of a build, on stderr.
+fn print_notes(diags: &[project::diagnostics::Reported]) {
+    use project::diagnostics::Severity;
+    for d in diags.iter().filter(|d| d.severity == Severity::Warning) {
+        eprintln!("warning: {}", d.rendered);
+    }
+    // The legacy→`withX` migration LIST (design §8.2), carried as the one
+    // `info` diagnostic: printed on the same stderr channel as the warnings
+    // above, self-extinguishing (silent once the keys are gone). Not
+    // `warning:`-prefixed — it is a distinct block a user reads to act, and the
+    // three classes inside it (moved / removed / changed) are already visually
+    // distinct.
+    for d in diags.iter().filter(|d| d.severity == Severity::Info) {
+        eprintln!("\n{}\n", d.rendered);
+    }
+}
+
+/// The front end's warnings and notes, printed by an image that hands its
+/// `go build` to a fresh one (project::go_phase): the resumed image's report
+/// does not carry them, so they print once, before the go build.
+fn print_front_end_notes(report: &project::BuildReport) {
+    print_notes(&report.diagnostics());
 }
 
 /// `sky build --target <t>`: take the freshly-built wasm client (`out_dir`) and
@@ -12279,6 +12757,8 @@ fn cmd_run(args: &[String]) -> ExitCode {
             None,
             None,
             None,
+            // `sky run` / `sky watch` go on after the legs: no hand-over.
+            None,
         ) {
             Ok(od) => od,
             Err(code) => return code,
@@ -17155,6 +17635,8 @@ fn watch_build_and_spawn_spa(
         None,
         None,
         None,
+        // `sky run` / `sky watch` go on after the legs: no hand-over.
+        None,
     ) {
         Ok(od) => od,
         Err(_) => {
@@ -20103,6 +20585,28 @@ mod tests {
         );
     }
 
+    // `App.withDirectSend` is the Sky.Live direct-send allowlist. A client
+    // (Sky.Spa) build has no direct-send path, so the builder is reported as
+    // not carried, never a build failure: one source builds for both targets.
+    #[test]
+    fn std_app_direct_send_is_reported_not_carried_for_a_client_build() {
+        let src = sa_src(
+            "appDef =\n    App.app { init = init, update = update, view = view, subscriptions = subs }\n        |> App.withNotFound ()\n        |> App.withDirectSend [ \"AuthChanged\" ]\n\n\n\
+             main =\n    App.run appDef\n",
+        );
+        let fields = extract_app_fields(&src).expect("withDirectSend must not fail a client build");
+        assert_eq!(
+            fields.dropped_builders,
+            vec!["withDirectSend".to_string()],
+            "withDirectSend is listed as not carried"
+        );
+        let out = synth_ok(&src);
+        assert!(
+            !out.contains("withDirectSend"),
+            "the client entry must not carry withDirectSend:\n{out}"
+        );
+    }
+
     // SA-2: a second `App.app` (a debug variant) must not replace the fields of
     // the app actually passed to `App.run`.
     #[test]
@@ -20376,6 +20880,35 @@ mod tests {
     /// only for a source build: its first version token is exactly
     /// CARGO_PKG_VERSION, the one version source, and a release build (no
     /// commit) prints nothing after it.
+    #[cfg(unix)]
+    #[test]
+    fn a_legs_plan_keeps_non_utf8_paths() {
+        use std::os::unix::ffi::OsStringExt;
+        let odd = |b: &[u8]| PathBuf::from(std::ffi::OsString::from_vec(b.to_vec()));
+        let legs = SplitLegs {
+            project_dir: odd(b"/tmp/a\xe9/app"),
+            od: odd(b"/tmp/a\xe9/app/.split"),
+            target: "web".into(),
+            embed: false,
+            compress_level: precompress::Level::Off,
+            builder_app_url: None,
+            user_project: Some(odd(b"/tmp/\xff")),
+            finish: SplitFinish::StdApp {
+                target: "web:app".into(),
+                entry_src: "module Main".into(),
+                project_dir: odd(b"/tmp/\xfe"),
+            },
+            verb: String::new(),
+        };
+        let back = SplitLegs::from_json(&legs.to_json()).unwrap().legs;
+        assert_eq!(back, legs);
+    }
+
+    #[test]
+    fn the_legs_plan_is_named_by_pid() {
+        assert_eq!(split_legs_plan_name(7), ".sky-spa-legs.7.json");
+    }
+
     #[test]
     fn version_string_is_the_workspace_version() {
         let v = version_string();

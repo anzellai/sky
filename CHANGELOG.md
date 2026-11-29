@@ -11,6 +11,122 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.32.3 — less build memory for a large Sky.Spa app, and Sky.Live direct-send accepts only declared constructors (2026-11-29)
+
+### ⚠ Breaking changes
+
+- **Security: Sky.Live direct-send accepts only the constructors the app
+  declares.** A POST to `/_sky/event` with a `Msg` name and no handler id
+  (the page's own JavaScript calling `window.__sky_send("Name", args)`) is a
+  direct-send: the server builds the `Msg` from the name and the JSON
+  arguments the browser sends. It accepted any constructor of the app's `Msg`
+  type. So a browser could send a `Msg` that the app only makes on the server
+  (the result of a `Task`, such as `Saved (Ok record)`), or an action whose
+  payload the app trusts because its own view rendered it. A downstream
+  production app found that a signed-out session could send an action `Msg`
+  with a forged record. Now direct-send accepts only the constructors named
+  with the new `App.withDirectSend [ "AuthChanged", "MapClicked" ]`
+  (`Live.withDirectSendAllowed` on `Std.Live`). With no declaration it accepts
+  none. Any other constructor gets HTTP 403 before the guard and `update` run,
+  and the server log names the constructor once (never the arguments). An
+  unknown name keeps its `400`. The unload beacon's batch takes the same list.
+  Events the view binds (they carry a handler id), the runtime's `__sky*`
+  events and the `Sub.onFragment` / `Sub.onBreakpoint` / `Sub.viewport`
+  subscriptions are not affected. The app warns at start about a declared
+  name that is not a constructor. A `web:app` (Sky.Spa) build has no
+  direct-send path: it lists `withDirectSend` as not carried and builds.
+
+### Migration
+
+- An app whose script calls `__sky_send` with no handler id adds the
+  constructors it sends:
+
+  ```elm
+  appDef
+      |> App.withDirectSend [ "FirebaseAuth" ]
+  ```
+
+  The browser console and the server log name the constructor and this fix.
+  `examples/13-skyshop` now declares its Firebase sign-in `Msg` this way.
+  Still check in `update` that the session may do what the `Msg` asks. See
+  `docs/migration/direct-send.md` and `docs/skylive/architecture.md`
+  ("Direct-send from JavaScript").
+
+### Fixed
+
+- **The type check no longer copies the whole declaration world.** The check
+  world is built on the declaration world and shares its declarations. A
+  later pass wrote the routed page carriers into the shared part, and that
+  write copied all of it (about 1 GB on a large app, kept until the build's
+  peak). The carriers now live beside the check world's own data, and only
+  the declaration passes can write the shared part (#350, cause 2).
+- **No `sky` process that ran the front end stays alive while `go build`
+  runs.** Each leg of a split build ran its front end and then waited
+  through its `go build`. The parent `sky build` waited through both legs.
+  Their freed memory stayed with each process (2.2 GB for each leg and 1.5
+  to 1.8 GB for the parent on a large app). Now `sky build`, `sky check` and
+  `sky spa-split --build` replace their process (`execve`) with a fresh
+  `sky` once the front end is done: a leg's new image runs the `go build`,
+  and the parent's new image (`sky __spa-legs`) builds the legs. The pid,
+  the output, the wasm-name handoff on stdin and the exit status do not
+  change. On Windows, under `--format json`, and in `sky run`, `sky watch`
+  and `sky package` the build stays in one process, as before (#350, cause
+  4).
+- **The Rust workspace builds with no compiler warnings.** About 30
+  dead-code warnings are fixed at their cause: a test-only item is now
+  `#[cfg(test)]`, a dead item is deleted, and an item a gate should read is
+  now read.
+
+- **A direct-send in a `Std.App` app finds its constructor.** The runtime
+  scopes a direct-send to the app's `Msg` type, which it read from
+  `update`'s Go signature. `Std.App` and `Live.config` hand the runtime an
+  `any`-typed adapter of `update`, so that name was empty, and a direct-send
+  of a constructor that no view event had dispatched before got `400 unknown
+  Msg constructor`. So a script that sent its `Msg` on page load (the
+  `13-skyshop` Firebase sign-in) never reached `update`. Now the compiler
+  gives the runtime the `Msg` type when the app is configured. At a call of
+  `App.app`, `App.web` or `Live.config` whose `msg` type is a concrete type
+  of your own, it emits the Go type of that `msg` (`rt.LiveMsgTypeOf`), and
+  `Std.App` hands it to its `Live.config`. So the type is known at start, also
+  for a page whose only control is a script (no Sky event in the view and no
+  `init` command). The type is the key the constructor registry uses, so a
+  client string still resolves only within the app's own `Msg` type. An app
+  built in a helper that is generic in `msg` keeps the earlier fallback: the
+  runtime reads the type from a `Msg` value of the app's own, one that reached
+  `update` or one in the session's rendered handlers, matched by its exact Go
+  type (`runtime-go/rt/std_app_live_msg.go`,
+  `runtime-go/rt/live_direct_send.go`).
+- **The start warning about a declared direct-send name works under
+  `Std.App`.** The warning about a name in `App.withDirectSend` that is not a
+  constructor needs the `Msg` type. Under `Std.App` the type was not known at
+  start, so the warning came only after the first event, or not at all. It now
+  comes at start in every app shape.
+- **A client can no longer fill the server log with `Msg` names.** An event
+  with an unknown `Msg` name wrote one log line with the full name on every
+  request. Now the log line cuts the name to 64 bytes, names each name once,
+  and after 64 different names writes one line that says it logs no more. The
+  reply stays `400 unknown Msg constructor`, and it cuts the name to 64 bytes
+  too.
+- **`window.__sky_send(name, args, options)` with options is a direct-send.**
+  The client sent the options object as the handler id, so the server saw a
+  handler it could not find and answered with a re-render, not the direct-send
+  answer. It now sends the options as options and no handler id, so a declared
+  constructor reaches `update` and an undeclared one gets the `403` and the
+  console hint. A string third argument is still a handler id, as before:
+  `window.__sky_send(name, args, handlerId)` (options, if any, are then the
+  fourth argument) sends that handler id and is not a direct-send.
+- **A refused Sky.Live event keeps the page.** A `4xx` reply to an event (an
+  unknown `Msg` constructor, a refused direct-send) carries an error text, and
+  the browser client patched that text in as the view, so the page went
+  blank. The client now keeps the page, writes a console warning and does not
+  retry the event. A body over the size cap (`413`) and a body that is not
+  JSON (`400`) now carry the `X-Sky-Live` marker too, so the client drops
+  them instead of retrying them as a proxy failure.
+
+Causes 1, 3, 5 and 6 of #350 (ground types in the union-find, expanded
+schemes, the lowerer's type tables, the parent's unsplit lowering) follow in
+a later patch.
+
 ## v0.32.2 — a Sky.Spa split copies every type its copied codecs name (2026-11-28)
 
 ### ⚠ Breaking changes

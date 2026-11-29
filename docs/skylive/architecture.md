@@ -518,6 +518,65 @@ not declare. A classified
 panic in `update` shows a small runtime banner on every tab of the session,
 whether or not the model has a `Notification` field.
 
+## Direct-send from JavaScript — `__sky_send` and `App.withDirectSend`
+
+The page's own JavaScript can send a `Msg` that no view element binds: a
+sign-in callback, a map or chart widget, any script that is not a Sky view.
+It calls the client's global function:
+
+```js
+window.__sky_send("AuthChanged", [ idToken ]);
+```
+
+Such an event has no handler id. The server builds the `Msg` from the
+constructor name and the JSON arguments the browser sends, scoped to the app's
+own `Msg` type ([wire dispatch is scoped to the app's Msg
+ADT](../rust-rewrite/09-runtime-and-ffi.md#wire-dispatch-is-scoped-to-the-apps-msg-adt)).
+
+**Direct-send accepts only the constructors the app declares.** Name them
+with `App.withDirectSend`:
+
+```elm
+appDef =
+    App.web { init = init, update = update, view = view, subscriptions = subscriptions }
+        |> App.withNotFound NotFound
+        |> App.withDirectSend [ "AuthChanged", "MapClicked" ]
+```
+
+With no declaration, no constructor is accepted. Without this rule a browser
+could send any constructor of the `Msg` type with any arguments: a `Msg` the
+app only makes on the server (the result of a `Task`, such as `Saved (Ok
+record)`), or an action whose payload the app trusts because its own view
+rendered it. Declare only the constructors that a script must send, and check
+in `update` that the session may do what the `Msg` asks: the arguments come
+from the browser.
+
+| Event | Needs `withDirectSend` |
+|---|---|
+| An event the view binds (`Events.onClick`, `Ui.onInput`, `Ui.onFile`, `Events.on "<name>"`, a widget island's event) | No. It carries a handler id. |
+| The runtime's own events (`__skySessionPing`, `__skyResync`, `__skyFragment`, `__skyViewport`) | No. They are not `Msg` constructors. |
+| `Sub.onFragment`, `Sub.onBreakpoint`, `Sub.viewport` | No. The server makes the `Msg` from the app's own subscription. |
+| `window.__sky_send("Name", args)` or `window.__sky_send("Name", args, options)` (an options object, no handler id) | Yes. |
+| `window.__sky_send("Name", args, handlerId)` (a string third argument is a handler id; options, if any, come fourth) | No. It carries a handler id. |
+| The same event in the unload beacon's batch | Yes. The same list applies. |
+
+**What a refused event does.** The server answers `403` with a text that names
+the fix (``Msg constructor "Saved" is not accepted by direct-send. Declare it
+with App.withDirectSend [ "Saved" ]``). The server log names the constructor
+once per app, and never the arguments, which can hold user data. `update` and
+the guard (`App.withGuard`) do not run. A name that is not a constructor of the
+`Msg` type keeps its earlier answer, `400 unknown Msg constructor`. Its log
+line is bounded: the name is cut to 64 bytes, each name is logged once, and
+after 64 names the log says it writes no more. At start,
+the app warns about a declared name that is not a constructor (a typo or a
+renamed constructor). The browser client keeps the page for any `4xx` event
+reply: it writes a console warning and does not retry the event.
+
+`withDirectSend` is for Sky.Live (`web`, `tablet`). A client build
+(`--target web:app` and the other Sky.Spa targets) has no direct-send path. It
+reports the builder as not carried and builds. `Live.withDirectSendAllowed` is
+the `Std.Live` builder that `App.withDirectSend` sets.
+
 ## Session store interface
 
 ```go
@@ -592,6 +651,10 @@ Commands (`Cmd.perform`) run their `Task` outside the session lock, then re-acqu
   `sky_sid` on the same response had it. To pin the attributes yourself, use
   the four-argument form — see
   [`docs/skyauth/overview.md`](../skyauth/overview.md#production-checklist).
+- **Direct-send is closed by default.** An event with a `Msg` name and no
+  handler id (`window.__sky_send`) is accepted only for the constructors the
+  app names with `App.withDirectSend`; any other gets `403`. See
+  [Direct-send from JavaScript](#direct-send-from-javascript--__sky_send-and-appwithdirectsend).
 - Event payload size cap: configurable via `[live] maxBodyBytes` / `SKY_LIVE_MAX_BODY_BYTES` (default `5242880` = 5 MiB; bump for `Event.onFile` / `Event.onImage` uploads). Larger payloads are rejected with HTTP 413.
 
 > **Two bullets were removed here because they were false, and a reader

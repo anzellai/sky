@@ -252,6 +252,9 @@ fn dotenv_value(text: &str, name: &str) -> Option<String> {
 /// The parameter is the APP POOL, not the core count: every runtime pool is a
 /// share of the app's, and the app's follows the operator's knob.
 pub struct AuxPoolConsumer {
+    /// The runtime's name for the pool. Only the tests read it: they match
+    /// the list against `dbAuxPoolConsumers` in the Go runtime.
+    #[cfg(test)]
     pub name: &'static str,
     pub max_open: fn(u32) -> u32,
 }
@@ -263,20 +266,24 @@ pub struct AuxPoolConsumer {
 /// with it. Mirrors `dbAuxPoolConsumers` in `runtime-go/rt/db_pool.go`.
 pub const AUX_POOL_CONSUMERS: [AuxPoolConsumer; 3] = [
     AuxPoolConsumer {
+        #[cfg(test)]
         name: "analytics", // runtime-go/rt/analytics_store.go
         max_open: shared_aux_pool_size,
     },
     AuxPoolConsumer {
+        #[cfg(test)]
         name: "live-sessions", // runtime-go/rt/live_store.go (pgx path)
         max_open: shared_aux_pool_size,
     },
     AuxPoolConsumer {
+        #[cfg(test)]
         name: "telemetry", // runtime-go/rt/telemetry/persist.go
         max_open: telemetry_pool_size,
     },
 ];
 
-/// The consumer names, for the diagnostics and the fixture.
+/// The consumer names, for the tests' diagnostics and the fixture.
+#[cfg(test)]
 pub fn aux_pool_consumer_names() -> Vec<&'static str> {
     AUX_POOL_CONSUMERS.iter().map(|c| c.name).collect()
 }

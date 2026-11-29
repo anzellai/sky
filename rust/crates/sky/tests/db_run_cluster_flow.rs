@@ -493,14 +493,6 @@ fn pid_alive(pid: i32) -> bool {
     pid > 0 && nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
 }
 
-fn wait_until(limit: Duration, cond: impl Fn() -> bool, msg: impl Fn() -> String) {
-    let deadline = Instant::now() + limit;
-    while !cond() {
-        assert!(Instant::now() < deadline, "{}", msg());
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
 /// One live cluster at a time.
 ///
 /// Every test below drives a REAL PostgreSQL and a REAL `go build`, and libtest

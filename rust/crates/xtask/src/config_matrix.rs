@@ -50,7 +50,7 @@
 //! runs, and each run reports EVERY covered setting at once. Cells are then
 //! read off: a setting with three layers has 8, one with two has 4.
 //!
-//! The child is spawned with a **cleared environment** (`spawn_isolated`).
+//! The child is spawned with a **cleared environment** (`spawn_isolated_unbound`).
 //! A developer with `SKY_LIVE_TTL` exported would otherwise contaminate every
 //! cell, and the contamination would look like a real difference.
 //!

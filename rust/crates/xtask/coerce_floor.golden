@@ -664,44 +664,74 @@
 #   R12, lever §5.3, `lower.rs` `and_then_plan` + `monad_callback_reaches_slot`
 #   + `provable_or_any`). The seven Std.Db.Store ladders are bind lines again
 #   and every Store project stays at its golden.
-00-standard-libs	adapter=0	dispatch=0	narrow=103
+#
+# ── Recorded transition, 2026-11-29 — ratchet DOWN after v0.32.2, and the
+#    v0.32.3 App.withDirectSend builder ──
+#   narrow 15412 -> 14395 (-1017); full run, 86 of 86 rows; adapter and
+#   dispatch 0. 59 rows FALL, 13-skyshop RISES 1132 -> 1136.
+#
+#   The fall is v0.32.2 (c2e185ec2), never re-blessed: its release run
+#   (46186768924) measured 14387 with 60 rows tightened, where the v0.32.1
+#   release run (46119810486) measured exactly 15412. Its typed-lowering
+#   levers (lower.rs `lower_expr_at` + the func-value retype): a `Just` /
+#   `Nothing` / `Ok` / `Err` built at an erased `rt.SkyMaybe[any]` /
+#   `rt.SkyResult` slot, and a record literal built at the anonymous struct
+#   slot of a polymorphic def, instead of being narrowed back (doc 14 R1/R12,
+#   lever §5.2); a func literal's `_` parameter no longer narrowed; and #344
+#   (`ty/src/db.rs`), an `andThen` chain on a function held in a parameter
+#   typed from the def's annotation (R12, lever §5.3). Largest falls:
+#   sky-bundled/ai-train 1144 -> 1018, 74-ai-cloud, 73-ai-train,
+#   sky-bundled/ai 599 -> 555, sky-bundled/ai-cloud 482 -> 441.
+#
+#   13-skyshop: v0.32.2 took it to 1128 (-4); this branch adds +8, case (2).
+#   The example now calls `App.withDirectSend [ "FirebaseAuth" ]` (#355), and
+#   the new `Std_App_withDirectSend` unwraps the `App a` record of the stdlib
+#   ADT like every other `withX` builder (`withConfig`, `withGuard`,
+#   `withName`, `withPersistExclude` each pay the same 8): +6 `rt.Coerce`
+#   (Base, Durable, ViewImpl, the Init and Update results, the record) and +2
+#   `rt.AsListT` (Configs, Routes). Measured with
+#   `coerce-floor --only=13-skyshop,<copy without the line>`: 1136 with the
+#   line, 1128 without. The Msg-type witness (`rt.LiveMsgTypeOf`,
+#   `rt.AppWithLiveMsgType`) adds no tracked token. No adapter or dispatch
+#   site.
+00-standard-libs	adapter=0	dispatch=0	narrow=102
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=5
 03-tea-external	adapter=0	dispatch=0	narrow=3
 04-local-pkg	adapter=0	dispatch=0	narrow=1
 05-mux-server	adapter=0	dispatch=0	narrow=3
 06-json	adapter=0	dispatch=0	narrow=47
-07-todo-cli	adapter=0	dispatch=0	narrow=77
-08-notes-app	adapter=0	dispatch=0	narrow=213
-09-live-counter	adapter=0	dispatch=0	narrow=93
-10-live-component	adapter=0	dispatch=0	narrow=96
-12-skyvote	adapter=0	dispatch=0	narrow=272
-13-skyshop	adapter=0	dispatch=0	narrow=1132
+07-todo-cli	adapter=0	dispatch=0	narrow=68
+08-notes-app	adapter=0	dispatch=0	narrow=209
+09-live-counter	adapter=0	dispatch=0	narrow=92
+10-live-component	adapter=0	dispatch=0	narrow=95
+12-skyvote	adapter=0	dispatch=0	narrow=267
+13-skyshop	adapter=0	dispatch=0	narrow=1136
 14-task-demo	adapter=0	dispatch=0	narrow=8
 15-http-server	adapter=0	dispatch=0	narrow=8
-16-skychess	adapter=0	dispatch=0	narrow=317
-17-skymon	adapter=0	dispatch=0	narrow=237
-18-job-queue	adapter=0	dispatch=0	narrow=145
-19-skyforum	adapter=0	dispatch=0	narrow=72
-20-cli-counter	adapter=0	dispatch=0	narrow=36
-21-tui-stopwatch	adapter=0	dispatch=0	narrow=41
-22-tui-stopwatch-ui	adapter=0	dispatch=0	narrow=45
-23-tui-todo	adapter=0	dispatch=0	narrow=55
-24-tui-kitchen-sink	adapter=0	dispatch=0	narrow=59
-25-sky-console	adapter=0	dispatch=0	narrow=58
-26-ui-showcase	adapter=0	dispatch=0	narrow=186
-27-multi-session-chat	adapter=0	dispatch=0	narrow=125
-28-streaming-chat	adapter=0	dispatch=0	narrow=65
-29-webview-threejs-spike	adapter=0	dispatch=0	narrow=45
-30-sse-server-demo	adapter=0	dispatch=0	narrow=14
-31-webview-stopwatch-ui	adapter=0	dispatch=0	narrow=52
-32-sse-relay	adapter=0	dispatch=0	narrow=18
+16-skychess	adapter=0	dispatch=0	narrow=305
+17-skymon	adapter=0	dispatch=0	narrow=231
+18-job-queue	adapter=0	dispatch=0	narrow=134
+19-skyforum	adapter=0	dispatch=0	narrow=59
+20-cli-counter	adapter=0	dispatch=0	narrow=35
+21-tui-stopwatch	adapter=0	dispatch=0	narrow=40
+22-tui-stopwatch-ui	adapter=0	dispatch=0	narrow=40
+23-tui-todo	adapter=0	dispatch=0	narrow=46
+24-tui-kitchen-sink	adapter=0	dispatch=0	narrow=56
+25-sky-console	adapter=0	dispatch=0	narrow=57
+26-ui-showcase	adapter=0	dispatch=0	narrow=181
+27-multi-session-chat	adapter=0	dispatch=0	narrow=120
+28-streaming-chat	adapter=0	dispatch=0	narrow=64
+29-webview-threejs-spike	adapter=0	dispatch=0	narrow=43
+30-sse-server-demo	adapter=0	dispatch=0	narrow=7
+31-webview-stopwatch-ui	adapter=0	dispatch=0	narrow=47
+32-sse-relay	adapter=0	dispatch=0	narrow=10
 33-websocket-echo	adapter=0	dispatch=0	narrow=4
-34-multi-tier-console	adapter=0	dispatch=0	narrow=53
-35-composite-generics	adapter=0	dispatch=0	narrow=103
-36-composite-server	adapter=0	dispatch=0	narrow=162
-37-composite-live-shop	adapter=0	dispatch=0	narrow=237
-38-composite-ui-multibackend	adapter=0	dispatch=0	narrow=197
+34-multi-tier-console	adapter=0	dispatch=0	narrow=52
+35-composite-generics	adapter=0	dispatch=0	narrow=100
+36-composite-server	adapter=0	dispatch=0	narrow=148
+37-composite-live-shop	adapter=0	dispatch=0	narrow=231
+38-composite-ui-multibackend	adapter=0	dispatch=0	narrow=191
 40-generic-adt-field	adapter=0	dispatch=0	narrow=2
 41-nested-curry	adapter=0	dispatch=0	narrow=1
 42-poly-record	adapter=0	dispatch=0	narrow=2
@@ -709,44 +739,44 @@
 44-record-update	adapter=0	dispatch=0	narrow=1
 45-record-update-anon	adapter=0	dispatch=0	narrow=1
 46-row-poly-result	adapter=0	dispatch=0	narrow=5
-47-func-field-record	adapter=0	dispatch=0	narrow=7
+47-func-field-record	adapter=0	dispatch=0	narrow=6
 48-tuple-unused-binding	adapter=0	dispatch=0	narrow=1
 49-xmodule-adt	adapter=0	dispatch=0	narrow=1
 50-open-row-closure	adapter=0	dispatch=0	narrow=11
 51-kernel-variadic-arity	adapter=0	dispatch=0	narrow=2
-52-blog-analytics	adapter=0	dispatch=0	narrow=268
+52-blog-analytics	adapter=0	dispatch=0	narrow=251
 53-record-update-map	adapter=0	dispatch=0	narrow=20
 54-record-fieldset-collision	adapter=0	dispatch=0	narrow=1
-55-store-partial-update	adapter=0	dispatch=0	narrow=78
-61-app-kanban	adapter=0	dispatch=0	narrow=160
-62-app-notes	adapter=0	dispatch=0	narrow=242
-63-app-chat	adapter=0	dispatch=0	narrow=250
-64-app-native	adapter=0	dispatch=0	narrow=176
-65-metadata-service	adapter=0	dispatch=0	narrow=15
-66-slack-agent	adapter=0	dispatch=0	narrow=121
-67-durable-counter	adapter=0	dispatch=0	narrow=62
-68-ai-dataset	adapter=0	dispatch=0	narrow=372
+55-store-partial-update	adapter=0	dispatch=0	narrow=65
+61-app-kanban	adapter=0	dispatch=0	narrow=154
+62-app-notes	adapter=0	dispatch=0	narrow=230
+63-app-chat	adapter=0	dispatch=0	narrow=242
+64-app-native	adapter=0	dispatch=0	narrow=175
+65-metadata-service	adapter=0	dispatch=0	narrow=11
+66-slack-agent	adapter=0	dispatch=0	narrow=97
+67-durable-counter	adapter=0	dispatch=0	narrow=54
+68-ai-dataset	adapter=0	dispatch=0	narrow=345
 69-ai-scrub	adapter=0	dispatch=0	narrow=48
-70-ai-synthetic	adapter=0	dispatch=0	narrow=368
-71-ai-registry	adapter=0	dispatch=0	narrow=794
-72-ai-support-desk	adapter=0	dispatch=0	narrow=593
-73-ai-train	adapter=0	dispatch=0	narrow=1226
-74-ai-cloud	adapter=0	dispatch=0	narrow=1317
-75-ai-everywhere	adapter=0	dispatch=0	narrow=793
-77-demo-expenses	adapter=0	dispatch=0	narrow=247
-78-i18n-booking	adapter=0	dispatch=0	narrow=87
-apps/dispatch	adapter=0	dispatch=0	narrow=166
-apps/fieldbook	adapter=0	dispatch=0	narrow=386
+70-ai-synthetic	adapter=0	dispatch=0	narrow=352
+71-ai-registry	adapter=0	dispatch=0	narrow=725
+72-ai-support-desk	adapter=0	dispatch=0	narrow=541
+73-ai-train	adapter=0	dispatch=0	narrow=1088
+74-ai-cloud	adapter=0	dispatch=0	narrow=1174
+75-ai-everywhere	adapter=0	dispatch=0	narrow=752
+77-demo-expenses	adapter=0	dispatch=0	narrow=234
+78-i18n-booking	adapter=0	dispatch=0	narrow=83
+apps/dispatch	adapter=0	dispatch=0	narrow=159
+apps/fieldbook	adapter=0	dispatch=0	narrow=356
 apps/fieldbook/probe	adapter=0	dispatch=0	narrow=2
-apps/ledger	adapter=0	dispatch=0	narrow=301
-apps/relay	adapter=0	dispatch=0	narrow=113
-examples/39-hub-demo/billing-app	adapter=0	dispatch=0	narrow=55
-examples/39-hub-demo/frontend-app	adapter=0	dispatch=0	narrow=55
+apps/ledger	adapter=0	dispatch=0	narrow=292
+apps/relay	adapter=0	dispatch=0	narrow=103
+examples/39-hub-demo/billing-app	adapter=0	dispatch=0	narrow=53
+examples/39-hub-demo/frontend-app	adapter=0	dispatch=0	narrow=53
 examples/60-spa-todos/client	adapter=0	dispatch=0	narrow=157
 examples/60-spa-todos/desktop	adapter=0	dispatch=0	narrow=1
-examples/60-spa-todos/server	adapter=0	dispatch=0	narrow=103
-sky-bundled/ai	adapter=0	dispatch=0	narrow=599
-sky-bundled/ai-cloud	adapter=0	dispatch=0	narrow=482
-sky-bundled/ai-train	adapter=0	dispatch=0	narrow=1144
-sky-bundled/console	adapter=0	dispatch=0	narrow=145
-sky-bundled/doc	adapter=0	dispatch=0	narrow=42
+examples/60-spa-todos/server	adapter=0	dispatch=0	narrow=99
+sky-bundled/ai	adapter=0	dispatch=0	narrow=555
+sky-bundled/ai-cloud	adapter=0	dispatch=0	narrow=441
+sky-bundled/ai-train	adapter=0	dispatch=0	narrow=1018
+sky-bundled/console	adapter=0	dispatch=0	narrow=143
+sky-bundled/doc	adapter=0	dispatch=0	narrow=41

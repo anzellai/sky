@@ -40,7 +40,9 @@ pub fn private_dir_in(parent: &Path, prefix: &str) -> Result<PathBuf, String> {
 }
 
 /// Write `bytes` to a NEW file at `path` that only its owner can read (0600 on
-/// unix). Fails if the path exists.
+/// unix). Fails if the path exists. A unix build links the API key
+/// instead (`store_upload`), so only the other platforms and the tests use it.
+#[cfg(any(test, not(unix)))]
 pub fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut opts = std::fs::OpenOptions::new();

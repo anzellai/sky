@@ -1367,6 +1367,20 @@ function __skyPostEventNow(body) {
       __skyOnPostSuccess();
       return;
     }
+    // A 4xx Sky.Live reply refuses this one event: an unknown Msg
+    // constructor, a direct-send the app does not declare
+    // (App.withDirectSend), a body over the size cap. Its body is an error
+    // text, not a view, so it is never patched in (that blanked the page).
+    // The server answered, so the banner clears; the event is not retried.
+    if (skyMark === "1" && r.status >= 400 && r.status < 500) {
+      return r.text().then(function(t) {
+        __skyLoaderEnd();
+        __skyOnPostSuccess();
+        if (window.console && console.warn) {
+          console.warn("[sky.live] event refused (" + r.status + "): " + t);
+        }
+      });
+    }
     if (isJson) {
       return r.json().then(function(data) {
         // Even JSON is rejected if it lacks the protocol shape (no
@@ -2161,8 +2175,18 @@ function __skyResizeImage(file, maxW, maxH, cb) {
 }
 
 // Expose programmatic dispatch for custom JS integrations (e.g. Firebase
-// auth callbacks that need to send a Msg after the SDK resolves).
-window.__sky_send = function(id, value, opts) { __skySend(id, value, opts); };
+// auth callbacks that need to send a Msg after the SDK resolves). Two forms:
+//   __sky_send(msgName, args)              a direct-send (App.withDirectSend)
+//   __sky_send(msgName, args, opts)        the same, with __skySend's options
+//   __sky_send(msgName, args, hid, opts?)  a string third argument is a
+//                                          handler id, as before; opts are
+//                                          the fourth argument
+// An options object never travels as the handler id (the server could not
+// resolve it, and answered a view desync instead of the direct-send hint).
+window.__sky_send = function(msgName, args, a3, a4) {
+  if (typeof a3 === "string") { __skySend(msgName, args, a3, a4); }
+  else { __skySend(msgName, args, "", a3); }
+};
 // __skyIsPage: a page fetch answer the client patches in. A 2xx, or the app's
 // NotFound page, which the server sends with 404 and its render id
 // (X-Sky-View). Any other answer (a plain 404 "session not found", a 5xx) is

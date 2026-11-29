@@ -1118,6 +1118,15 @@ type liveApp struct {
 	// persistExclude are the model fields a full page load of an existing
 	// session refreshes from init (App.withPersistExclude, v0.29.0).
 	persistExclude []string
+	// directSend is the set of Msg constructor names a direct-send event
+	// (no handler id, `__sky_send("Name", args)`) may name
+	// (App.withDirectSend). nil accepts none. live_direct_send.go.
+	directSend map[string]struct{}
+	// directSendRefused holds the names whose refusal was already logged.
+	directSendRefused sync.Map
+	// unknownMsgLog bounds the "unknown Msg constructor" log lines: the
+	// name is client input (live_direct_send.go, logUnknownMsg).
+	unknownMsgLog unknownMsgLogState
 	// head : Model -> List (Html msg) — optional. When set, the
 	// returned list is rendered to HTML and spliced into <head> on
 	// the initial full-page response, after the baseline meta tags
@@ -1207,6 +1216,17 @@ type liveApp struct {
 	// app's own Msg type. Derived once, lazily, by expectedMsgAdt().
 	msgAdt     string
 	msgAdtOnce sync.Once
+	// declaredMsgAdt is the Msg ADT the compiler named for this app at
+	// config time (cfg "MsgType", std_app_live_msg.go), "" when none. Used
+	// when update's signature names no type (Std.App, Live.config).
+	declaredMsgAdt string
+	// learnedMsgAdt is the Msg ADT read from a Msg value of the app's own
+	// (string, "" until known): the fallback when update's signature does
+	// not name it (live_direct_send.go, msgAdtFor).
+	learnedMsgAdt atomic.Value
+	// learnedCheckOnce runs the withDirectSend name check once the
+	// learned ADT is known.
+	learnedCheckOnce sync.Once
 
 	bannerCfg liveBannerConfig // resolved env-vars + cfg.status overrides
 	// basePath: URL prefix this app is mounted under when running as
@@ -2280,9 +2300,17 @@ func Live_app(cfg any) any {
 // whose own module is `State.sky` — examples 12/13/16 — collides on the
 // unqualified name. `reflect.Type.String()` is precisely that qualified
 // form, and codegen emits the matching `"main."` prefix.
+//
+// When the signature names no type (Std.App and Live.config hand the runtime
+// an `any`-typed adapter of update), the second source is declaredMsgAdt: the
+// compiler's witness of the `msg` type parameter, handed over at config time
+// (std_app_live_msg.go). It names the same registry key.
 func (a *liveApp) expectedMsgAdt() string {
 	a.msgAdtOnce.Do(func() {
 		a.msgAdt = msgAdtFromUpdate(a.update)
+		if a.msgAdt == "" {
+			a.msgAdt = a.declaredMsgAdt
+		}
 	})
 	return a.msgAdt
 }
@@ -3018,10 +3046,13 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		// X-Sky-Live: the client drops this event instead of retrying it.
+		w.Header().Set("X-Sky-Live", "1")
 		http.Error(w, "payload too large", 413)
 		return
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
+		w.Header().Set("X-Sky-Live", "1")
 		http.Error(w, err.Error(), 400)
 		return
 	}
@@ -3253,10 +3284,11 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok && req.Msg != "" && req.HandlerID == "" {
 		// Direct-send path: the frontend called __sky_send("MsgName", args)
-		// without a handler ID (e.g. Firebase auth callback, subscription
-		// timers, external JS integrations). Construct the ADT value
-		// directly from the constructor name and arguments instead of
-		// looking up a render-time handler closure.
+		// without a handler ID (e.g. an auth callback or an external JS
+		// widget). Construct the ADT value directly from the constructor
+		// name and arguments instead of looking up a render-time handler
+		// closure. Only the constructors the app declares with
+		// App.withDirectSend are accepted (live_direct_send.go).
 		//
 		// v0.17 sealed-iface dispatch: BuildAdtFromWire tries the
 		// variant factory registry first (typed payload via
@@ -3272,7 +3304,7 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 			localTag = t2
 		}
 		app.msgTagsMu.Unlock()
-		built, found := BuildAdtFromWire(app.expectedMsgAdt(), req.Msg, req.Args, localTag)
+		built, found := BuildAdtFromWire(app.msgAdtFor(sess), req.Msg, req.Args, localTag)
 		// Unknown Msg name: refuse to dispatch instead of building a
 		// SkyADT with Tag=-1 and letting the user's `case` fall
 		// through to the exhaustiveness `Unreachable`. Caller gets a
@@ -3288,8 +3320,20 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusNoContent) // a no-op: nothing to patch
 				return
 			}
-			fmt.Fprintf(os.Stderr, "[sky.live] unknown Msg constructor %q (direct-send); dropping event\n", req.Msg)
-			http.Error(w, "unknown Msg constructor: "+req.Msg, 400)
+			app.logUnknownMsg(req.Msg, "direct-send")
+			// The name is client input: cut it like the log line.
+			http.Error(w, "unknown Msg constructor: "+truncateLogName(req.Msg, unknownMsgNameMax), 400)
+			return
+		}
+		// A real constructor the app did not declare for direct-send
+		// (App.withDirectSend): refuse it before guard and update run.
+		// The client cannot make a server-only Msg (a Task result) or
+		// forge the payload of a view-bound action. live_direct_send.go.
+		if !app.directSendAllowed(req.Msg) {
+			sess.mu.Unlock()
+			app.logDirectSendRefused(req.Msg, "direct-send")
+			w.Header().Set("X-Sky-Live", "1")
+			http.Error(w, directSendRefusedBody(req.Msg), http.StatusForbidden)
 			return
 		}
 		msg = built
@@ -3600,7 +3644,7 @@ func (app *liveApp) dispatchBatched(sess *liveSession, ev batchedEvent) {
 			localTag = t2
 		}
 		app.msgTagsMu.Unlock()
-		built, found := BuildAdtFromWire(app.expectedMsgAdt(), ev.Msg, ev.Args, localTag)
+		built, found := BuildAdtFromWire(app.msgAdtFor(sess), ev.Msg, ev.Args, localTag)
 		// Unknown Msg name — same defence as the single-event path
 		// above. Silently drop (this is the batched/tab-unload path
 		// so there's no response channel to surface the error).
@@ -3608,8 +3652,14 @@ func (app *liveApp) dispatchBatched(sess *liveSession, ev batchedEvent) {
 		if !found {
 			sess.mu.Unlock()
 			if !strings.HasPrefix(ev.Msg, "__sky") {
-				fmt.Fprintf(os.Stderr, "[sky.live] unknown Msg constructor %q (batched); dropping event\n", ev.Msg)
+				app.logUnknownMsg(ev.Msg, "batched")
 			}
+			return
+		}
+		// Same allowlist as the single-event path (App.withDirectSend).
+		if !app.directSendAllowed(ev.Msg) {
+			sess.mu.Unlock()
+			app.logDirectSendRefused(ev.Msg, "batched")
 			return
 		}
 		msg = built
@@ -3864,6 +3914,9 @@ func (app *liveApp) dispatch(sess *liveSession, msg any) (body string) {
 		app.msgTags[name] = tag
 		app.msgTagsMu.Unlock()
 	}
+	// A Msg that reaches update names the app's Msg ADT (direct-send
+	// scoping when update's signature does not; live_direct_send.go).
+	app.learnMsgAdt(msg)
 	// Tier 1 auto-trace: wrap the TEA update in a Msg span. This is
 	// the causal middle layer — DB / Http / Auth child spans opened
 	// by the update body nest under "msg <Name>", so a trace shows

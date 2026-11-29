@@ -3172,6 +3172,7 @@ fn stale_weakening_violations(surfaces: &[Surface], weakenings: &BTreeSet<String
     )]
 }
 
+#[cfg(test)]
 fn ratchet(led: &Ledger, base: Option<&Value>, weakenings: &BTreeSet<String>) -> Vec<String> {
     ratchet_with_corrections(led, base, weakenings, &BTreeMap::new())
 }

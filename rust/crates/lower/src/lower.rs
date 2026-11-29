@@ -6109,7 +6109,16 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// Every saturated call goes through here: a direct `f x`, and both pipe
+    /// forms (`x |> f`, `f <| x`, via `lower_pipe`). So the `Std.App` Msg-type
+    /// witness (`tag_app_msg_type`) is added at this one point, whatever form
+    /// the source used for `App.app` / `App.web`.
     fn lower_call(&mut self, callee: ExprId, args: &[ExprId], actual: &GoTy) -> GoExpr {
+        let call = self.lower_call_untagged(callee, args, actual);
+        self.tag_app_msg_type(callee, args, call)
+    }
+
+    fn lower_call_untagged(&mut self, callee: ExprId, args: &[ExprId], actual: &GoTy) -> GoExpr {
         // A canonical `Codec.auto` / `Codec.autoCamel` call: its witness type is
         // a root of the generated typed codecs (lower/auto_codec.rs). Recording
         // it changes nothing this call emits.
@@ -6957,6 +6966,76 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The compiler's witness of a Sky.Live app's Msg type, built from the TEA
+    /// record `rec` handed to `App.app` / `App.web` / `Live.config`:
+    /// `rt.LiveMsgTypeOf[Main_Msg]()`, or `None` when the record's `update`
+    /// does not take a concrete sealed ADT (a type variable inside a
+    /// polymorphic helper or the stdlib, an iota enum, a non-sealed ADT).
+    ///
+    /// Why: a direct-send names a `Msg` constructor with a client string, and
+    /// the runtime resolves it only within the app's own Msg ADT
+    /// (`runtime-go/rt/live_direct_send.go`). The runtime read that ADT from
+    /// `update`'s Go signature, but `App.app` / `Live.config` store `update`
+    /// in a slot typed `msg -> model -> …`, so the runtime holds an
+    /// `any`-typed adapter and the ADT was unknown at boot. Here both shapes
+    /// are known statically: the `msg` parameter is the sealed ADT's Go type,
+    /// and `reflect` gives its package-qualified name (`main.Main_Msg`), the
+    /// exact key `rt.RegisterAdtVariant` registers the ADT under. A wrong or
+    /// missing witness leaves the runtime on its fallback; it never names an
+    /// ADT the app's `update` does not take.
+    fn live_msg_type_of_tea(&mut self, rec: ExprId) -> Option<GoExpr> {
+        let rec_ty = self.types.expr(rec)?;
+        let Ty::Record(fields, _) = &rec_ty else {
+            return None;
+        };
+        let (_, update) = fields.iter().find(|(n, _)| n.as_str() == "update")?;
+        let Ty::Fun(msg, _) = update else {
+            return None;
+        };
+        let msg = (**msg).clone();
+        let g = self.goty(&msg);
+        let GoTy::Named(name, targs) = &g else {
+            return None;
+        };
+        if !targs.is_empty() || !self.sealed_unions.contains(name) {
+            return None;
+        }
+        Some(GoExpr::new(
+            GoExprKind::GenericCall("rt.LiveMsgTypeOf".into(), vec![g.clone()], vec![]),
+            GoTy::Any,
+        ))
+    }
+
+    /// `App.app tea` / `App.web tea` with a concrete Msg type: set the App's
+    /// `liveMsgType` field to the witness (`rt.AppWithLiveMsgType`, which
+    /// keeps the App's Go type), so `Std.App`'s `Live.config` chain hands it
+    /// to the runtime. Every other call is returned as it is.
+    fn tag_app_msg_type(&mut self, callee: ExprId, args: &[ExprId], call: GoExpr) -> GoExpr {
+        let Expr::Var(Res::Def(d)) = &self.body.exprs[callee] else {
+            return call;
+        };
+        let is_ctor = self.defs.get(d).is_some_and(|e| {
+            e.module_name == "Std.App" && matches!(e.name.as_str(), "app" | "web")
+        });
+        if !is_ctor || args.len() != 1 {
+            return call;
+        }
+        let Some(witness) = self.live_msg_type_of_tea(args[0]) else {
+            return call;
+        };
+        let ty = call.ty.clone();
+        GoExpr::new(
+            GoExprKind::Call(
+                Box::new(GoExpr::new(
+                    GoExprKind::Ident("rt.AppWithLiveMsgType".into()),
+                    GoTy::Any,
+                )),
+                vec![call, witness],
+            ),
+            ty,
+        )
+    }
+
     fn kernel_call(&mut self, go: &str, args: &[ExprId], actual: &GoTy) -> GoExpr {
         // An editable generated-project marker is not an optimisation proof.
         // Only this resolved-HIR check can construct the runtime capsule. An
@@ -7017,6 +7096,21 @@ impl<'a> Ctx<'a> {
                 }
             }
             return self.kernel_call_lowered(go, lowered, actual);
+        }
+        // `Live.config { init, update, ... }` with a concrete Msg type: hand the
+        // runtime that type at config time (see `live_msg_type_of_tea`).
+        if go == "rt.Live_config" && args.len() == 1 {
+            if let Some(witness) = self.live_msg_type_of_tea(args[0]) {
+                let rec = self.lower_expr(args[0], &GoTy::Any);
+                let rec = Self::kernel_to_kernel(rec);
+                let rec = self.widen(rec);
+                let cfg = call_rt("rt.Live_config", vec![rec], GoTy::Any);
+                return self.kernel_call_lowered(
+                    "rt.Std_App_liveWithMsgType",
+                    vec![witness, cfg],
+                    actual,
+                );
+            }
         }
         // Sky.Spa client dispatch de-reflection (docs/skyspa/prod-web.md Path A).
         // `Spa.config { init, update, view, subscriptions }` normally lowers its

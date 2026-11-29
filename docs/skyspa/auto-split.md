@@ -1823,7 +1823,10 @@ it starts.
 - An end of file with no line (the parent exited or was killed) ends the
   backend's wait at once, with an error, on every platform.
 - The wait ends at most the `go build` time limit (600 s) after the backend
-  leg started, its first `go build` included.
+  leg's `go build` phase started, its first `go build` included. The leg
+  reads its stdin only from that phase on: a leg that hands its `go build`
+  to a fresh image of `sky` (v0.32.3) has read nothing, so the line reaches
+  the new image.
 - `failed` builds the backend without a name. Its page then finds the wasm by
   scanning `../frontend/dist` at run time.
 - A backend built on its own (`cd .split/backend && sky build`) keeps the

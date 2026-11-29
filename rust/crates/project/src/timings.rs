@@ -142,9 +142,30 @@ pub fn record(label: &str, d: Duration) {
     }
 }
 
-/// The process's peak resident set size so far, in bytes. `getrusage`'s
+/// The peak of an earlier image of this process (`go_phase`): a `sky build`
+/// that handed its `go build` to a fresh image keeps the front end's peak as
+/// its own, so a high-water mark never drops when the heap is dropped.
+static CARRIED_PEAK: AtomicU64 = AtomicU64::new(0);
+
+/// Count `bytes` (the earlier image's peak) in [`peak_rss_bytes`].
+pub fn carry_peak(bytes: u64) {
+    CARRIED_PEAK.fetch_max(bytes, Ordering::Relaxed);
+}
+
+/// The process's peak resident set size so far, in bytes, including the peak
+/// of an earlier image of this process ([`carry_peak`]). `getrusage`'s
 /// `ru_maxrss` is bytes on macOS and KiB on Linux; this normalises to bytes.
 pub fn peak_rss_bytes() -> Option<u64> {
+    let carried = CARRIED_PEAK.load(Ordering::Relaxed);
+    let own = own_peak_rss_bytes();
+    match own {
+        Some(b) => Some(b.max(carried)),
+        None if carried > 0 => Some(carried),
+        None => None,
+    }
+}
+
+fn own_peak_rss_bytes() -> Option<u64> {
     #[cfg(unix)]
     {
         let u = nix::sys::resource::getrusage(nix::sys::resource::UsageWho::RUSAGE_SELF).ok()?;
@@ -215,8 +236,99 @@ pub fn phase(label: &'static str) -> Phase {
     }
 }
 
+/// Wall-clock and the command's verb of an earlier image of this process
+/// ([`import`]): the resumed image's report is the whole command's report.
+static CARRIED_ELAPSED: Mutex<Option<(Duration, String)>> = Mutex::new(None);
+
+/// Everything recorded so far, for a fresh image of this process to go on
+/// from (`crate::go_phase`, `sky __spa-legs`): the phases, the notes, the
+/// front-end counters, the wall-clock so far (`elapsed`) and the verb of the
+/// command (`verb`, the name the report's header gives).
+pub fn export(elapsed: Duration, verb: &str) -> serde_json::Value {
+    let phases: Vec<serde_json::Value> = PHASES
+        .lock()
+        .map(|v| {
+            v.iter()
+                .map(|(l, d, r)| serde_json::json!([l, d.as_secs_f64(), r]))
+                .collect()
+        })
+        .unwrap_or_default();
+    let notes: Vec<String> = NOTES.lock().map(|v| v.clone()).unwrap_or_default();
+    let (loads, checks) = front_end_counts();
+    let (before, _) = carried().unwrap_or((Duration::ZERO, String::new()));
+    serde_json::json!({
+        "phases": phases,
+        "notes": notes,
+        "loads": loads,
+        "checks": checks,
+        "elapsed": (before + elapsed).as_secs_f64(),
+        "verb": verb,
+        "peak": peak_rss_bytes(),
+    })
+}
+
+/// Go on from an earlier image's [`export`]: its rows come first in this
+/// process's report, its counters and peak are added, and the report's total
+/// includes its wall-clock.
+pub fn import(v: &serde_json::Value) {
+    if let (Some(rows), Ok(mut mine)) = (v.get("phases").and_then(|x| x.as_array()), PHASES.lock())
+    {
+        let mut earlier: Vec<PhaseRow> = rows
+            .iter()
+            .filter_map(|r| {
+                Some((
+                    r.get(0)?.as_str()?.to_string(),
+                    Duration::from_secs_f64(r.get(1)?.as_f64()?.max(0.0)),
+                    r.get(2).and_then(|x| x.as_u64()),
+                ))
+            })
+            .collect();
+        earlier.append(&mut mine);
+        *mine = earlier;
+    }
+    if let (Some(ns), Ok(mut mine)) = (v.get("notes").and_then(|x| x.as_array()), NOTES.lock()) {
+        let mut earlier: Vec<String> = ns
+            .iter()
+            .filter_map(|n| n.as_str().map(str::to_string))
+            .collect();
+        earlier.append(&mut mine);
+        *mine = earlier;
+    }
+    SOURCE_LOADS.fetch_add(
+        v.get("loads").and_then(|x| x.as_u64()).unwrap_or(0),
+        Ordering::Relaxed,
+    );
+    TYPE_CHECKS.fetch_add(
+        v.get("checks").and_then(|x| x.as_u64()).unwrap_or(0),
+        Ordering::Relaxed,
+    );
+    if let Some(p) = v.get("peak").and_then(|x| x.as_u64()) {
+        carry_peak(p);
+    }
+    let elapsed = Duration::from_secs_f64(
+        v.get("elapsed")
+            .and_then(|x| x.as_f64())
+            .unwrap_or(0.0)
+            .max(0.0),
+    );
+    let verb = v
+        .get("verb")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    if let Ok(mut c) = CARRIED_ELAPSED.lock() {
+        *c = Some((elapsed, verb));
+    }
+}
+
+/// The wall-clock and the verb an earlier image of this process handed over.
+pub fn carried() -> Option<(Duration, String)> {
+    CARRIED_ELAPSED.lock().ok().and_then(|c| c.clone())
+}
+
 /// Render the recorded phases as a table (empty string when none were recorded).
 pub fn render(scope: &str, total: Duration) -> String {
+    let total = total + carried().map_or(Duration::ZERO, |(d, _)| d);
     let v = match PHASES.lock() {
         Ok(v) => v.clone(),
         Err(_) => return String::new(),

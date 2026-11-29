@@ -208,7 +208,7 @@ pub struct Blocked {
 /// `corpus/repro/`. Adding an entry is how a corpus find is landed without
 /// either silencing it or blocking the branch — never a way to make a case
 /// stop mattering.
-fn blocked_reason(stratum: &str, a: &Assignment) -> Option<Blocked> {
+fn blocked_reason(_stratum: &str, _a: &Assignment) -> Option<Blocked> {
     // `stdlib_import` / `ambiguous_exposing_all` was blocked here from
     // 2026-08-11 until it was FIXED. Two modules both `exposing (..)` the same
     // name at the same type, referenced unqualified, compiled clean and printed
@@ -246,17 +246,6 @@ fn blocked_reason(stratum: &str, a: &Assignment) -> Option<Blocked> {
     // adopts that slot — so the literal is built AS the declared struct instead of
     // anonymously and narrowed back. The case now runs as an ordinary PASS.
     None
-}
-
-impl GenCase {
-    pub fn entry_source(&self) -> &str {
-        &self
-            .modules
-            .iter()
-            .find(|(n, _)| *n == self.entry)
-            .expect("entry module is present")
-            .1
-    }
 }
 
 // ---------------------------------------------------------------------------

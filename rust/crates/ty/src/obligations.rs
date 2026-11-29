@@ -143,8 +143,8 @@ fn seed_routed_page(world: &mut World, db: &dyn SkyDb) {
             apis.insert(d, api);
         }
     }
-    world.routed_page_apis = apis;
-    world.routed_page_runners = SERVED_APP_RUNNERS
+    world.decls_mut().routed_page_apis = apis;
+    world.decls_mut().routed_page_runners = SERVED_APP_RUNNERS
         .iter()
         .filter_map(|name| routing_def(db, "Std.App", name))
         .filter(|d| world.value_sigs.contains_key(d))
@@ -936,6 +936,7 @@ pub(crate) fn seed_bound_overrides(world: &mut World, db: &dyn SkyDb) {
         let bounded = with_bounds(scheme, &[(Name::new(var), SuperType::Encodable)]);
         if let Some((_, pseudo)) = hir::KERNEL_MODULES.iter().find(|(p, _)| p == module) {
             world
+                .decls_mut()
                 .bound_kernel_sigs
                 .insert((pseudo.to_string(), name.to_string()), bounded.clone());
         }

@@ -219,8 +219,8 @@ error still names `./main.go:LINE:COL`. `--no-trimpath` (or
 its own, because `pprof -list` / `pprof -http` source views and Delve find the
 sources by the absolute paths in the binary.
 
-Serial or parallel legs. A leg needs its own `sky` process (which stays in
-memory while its `go build` runs) plus its largest Go compile. The backend and
+Serial or parallel legs. A leg needs its own `sky` process plus its largest Go
+compile. The backend and
 frontend legs of a client build run in parallel only when the machine's
 available memory holds both legs' `sky` and Go peaks plus a 1 GB reserve;
 otherwise they run one after the other. Available memory is
@@ -238,6 +238,24 @@ before v0.25.18 is ignored). When memory cannot be read, the legs run serially.
 The build prints its decision in the `== building … ==` line and in the
 `--timings` report.
 
+No `sky` process that ran the Sky front end stays alive while `go build`
+runs (v0.32.3). The front end of a large app peaks at several GB, and the
+allocator keeps that memory after it is free. So once the Go is written,
+`sky build` and `sky check` replace their process (`execve`) with a fresh
+`sky` that runs the `go build` and the steps after it
+(`--sky-resume-go-phase=<plan>` in `ps`). A split build's parent does the
+same once the split is generated: its fresh image, `sky __spa-legs <plan>`,
+builds the legs. The pid, stdout, stderr, the wasm-name pipe and the exit
+status stay the same, and the warnings print once, before the `go build`. Each
+plan is named by the process's pid (`.sky-go-phase.<pid>.json` in `sky-out/`,
+`.sky-spa-legs.<pid>.json` in the split directory), so two builds of one
+project never share one. A fresh image that finds no usable plan (missing,
+corrupt, or written by another `sky` binary, as after a `sky upgrade` during
+the build) builds the whole program in its own process instead. With
+`--timings` the front end's table prints before the hand-over and the rest
+after it. On Windows (no `execve`), under `--format json`, and in `sky run`,
+`sky watch` and `sky package`, the build stays in one process.
+
 An app whose backend renders the first page (SSR) names the frontend's
 `main.<hash>.wasm` in that page, and the hash exists only once the frontend
 leg has built. The backend gets the name through its generated
@@ -253,7 +271,8 @@ starts. If the frontend fails, or its thread in the parent ends early, the
 backend is still built, without a name: its page then finds the wasm by
 scanning `../frontend/dist` at run time, as before. If the parent `sky build`
 exits (Ctrl-C, a crash), the pipe closes and the backend stops waiting at once,
-with an error. The wait ends at most 600 s after the backend leg started. A
+with an error. The wait ends at most 600 s after the backend leg's `go build`
+phase started. A
 backend built on its own (`cd .split/backend && sky build`) keeps the name its
 last build linked.
 

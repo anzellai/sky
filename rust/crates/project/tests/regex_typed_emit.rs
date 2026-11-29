@@ -17,7 +17,7 @@
 //!    (`WebOpts.persistExclude`), which is narrowed once as a whole.
 
 use project::emit_example_source;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn repo_root() -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

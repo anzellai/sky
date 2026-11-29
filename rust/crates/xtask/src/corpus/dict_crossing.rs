@@ -691,6 +691,7 @@ pub fn case(a: &Assignment) -> (Body, String) {
 /// as many `|`-joined items as the battery has assertions — without it a case
 /// that silently lost an item would still pass, by comparing a shorter string to
 /// a shorter string.
+#[cfg(test)]
 pub fn battery_len(key: &str, access: &str) -> usize {
     battery(key, access).len()
 }

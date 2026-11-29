@@ -1252,6 +1252,10 @@ appDef =
                (App.WebConfig
                    { App.webDefaults | port = 8000, static = Just "static" })
         |> App.withGuard guard
+        -- The Firebase script (Lib.OAuth) sends `FirebaseAuth token` with
+        -- `__sky_send`. Direct-send accepts only the constructors named
+        -- here, and `update` verifies the token on the server.
+        |> App.withDirectSend [ "FirebaseAuth" ]
 
 
 main =
