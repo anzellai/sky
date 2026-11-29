@@ -48,6 +48,8 @@ pub mod go_get_memo;
 pub mod go_graph;
 /// `go build -p`: how many packages compile at once, from available memory.
 pub mod go_jobs;
+/// `sky build` runs its `go build` in a fresh process image (#350).
+pub mod go_phase;
 mod go_tool_metadata;
 #[cfg(test)]
 mod harvest_identity_tests;

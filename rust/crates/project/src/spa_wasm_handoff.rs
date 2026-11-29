@@ -28,9 +28,11 @@
 //!   the pipe without a delivery — ends the wait at once with an error, on
 //!   every platform. There is no file that another build of the same project
 //!   could delete, and no parent pid to poll.
-//! * The wait ends at most the `go build` time limit after the backend leg
-//!   STARTED, its first `go build` included, so the worst case is one time
-//!   limit, not two.
+//! * The wait ends at most the `go build` time limit after the backend leg's
+//!   `go build` phase STARTED, its first `go build` included, so the worst
+//!   case is one time limit, not two. The leg reads stdin only from that
+//!   phase on ([`request`]), so a leg that handed its `go build` to a fresh
+//!   image (`crate::go_phase`) loses no line.
 //! * `failed` (the frontend did not build) builds the backend without a name,
 //!   as before: its SSR page then finds the wasm by scanning the dist.
 
@@ -98,15 +100,35 @@ pub fn listen(reader: impl Read + Send + 'static) -> Await {
     }
 }
 
+static REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Set by the CLI when it sees [`FLAG`]: this process's native build waits
 /// for the name (read from stdin) before its final `go build`.
+///
+/// Nothing reads stdin until the build first asks [`get`], at its `go build`.
+/// A build that hands its `go build` to a fresh image (`crate::go_phase`)
+/// must not have read the line already: a line in this image's buffer would
+/// be lost at `execve`, and the new image would wait for a name that never
+/// comes. So the time limit of [`wait`] counts from the `go build` phase.
+pub fn request() {
+    REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Set the wait directly (tests).
 pub fn set(a: Await) {
     let _ = AWAIT.set(a);
 }
 
-/// The wait this process was asked for, if any.
+/// The wait this process was asked for, if any. The first call of a process
+/// that [`request`]ed one starts reading stdin.
 pub fn get() -> Option<&'static Await> {
-    AWAIT.get()
+    if let Some(a) = AWAIT.get() {
+        return Some(a);
+    }
+    if !REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    Some(AWAIT.get_or_init(|| listen(std::io::stdin())))
 }
 
 /// Whether `name` is a plain `main.<hex>.wasm` (or `main.wasm`) file name —

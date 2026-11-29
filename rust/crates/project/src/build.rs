@@ -1640,6 +1640,27 @@ fn build_inner(
     coverage: Option<crate::coverage::CoverageBuild>,
 ) -> BuildReport {
     let mut report = BuildReport::default();
+    let out_dir = opts
+        .out_dir_abs
+        .clone()
+        .unwrap_or_else(|| opts.example_dir.join(&opts.out_dir_name));
+
+    // A resumed image (`crate::go_phase`): the first image of this process
+    // emitted the Go, wrote every file beside it and printed its warnings,
+    // then handed the `go build` to this fresh image. Start there.
+    if let Some(plan) = crate::go_phase::take_plan(&out_dir) {
+        match plan {
+            Ok(c) => {
+                report.emitted = true;
+                report.go_dir = c.go_dir;
+                return go_build_phase(opts, &out_dir, report, c.force_cgo, &c.stamp);
+            }
+            Err(e) => {
+                report.note = e;
+                return report;
+            }
+        }
+    }
 
     let (source, registry, ffi_used, console_needed, coverage_map) = match assemble_and_emit_with(
         &opts.repo_root,
@@ -1671,11 +1692,8 @@ fn build_inner(
 
     // ---- write sky-out + materialise runtime ----
     // An explicit absolute output dir (scratch dir for synthesised-entry verbs
-    // like `sky test`) wins; otherwise the conventional `<project>/<name>`.
-    let out_dir = opts
-        .out_dir_abs
-        .clone()
-        .unwrap_or_else(|| opts.example_dir.join(&opts.out_dir_name));
+    // like `sky test`) wins; otherwise the conventional `<project>/<name>`
+    // (`out_dir`, above).
     report.go_dir = Some(
         out_dir
             .strip_prefix(&opts.example_dir)
@@ -1842,6 +1860,44 @@ fn build_inner(
     // the oracle (`app/Main.hs`) + CLAUDE.md §"Sky.Webview" cgo-detect note.
     // Output binary name honours the sky.toml `bin` key (default `app`).
     t_write.end();
+    // Sky.Webview: the stub (`webview_stub.go`, `!cgo || !darwin`) compiles fine
+    // under CGO=0, producing a binary that silently no-ops on `Webview.app`,
+    // so such a program builds with cgo first.
+    let force_cgo = source.contains("rt.Webview_app") || source.contains("rt.Webview_url");
+    // The front end is done. Its memory is free but still held by the
+    // allocator, so an armed `sky build` hands the `go build` to a fresh image
+    // of itself and this one ends here (`crate::go_phase`, #350).
+    drop((source, registry, ffi_used));
+    let printed = crate::go_phase::hand_over(
+        &out_dir,
+        &report,
+        crate::go_phase::Carried {
+            go_dir: report.go_dir.clone(),
+            force_cgo,
+            stamp: stamp.clone(),
+            front_peak: None,
+            timings: None,
+        },
+    );
+    if printed {
+        report.warnings.clear();
+        report.located_warnings.clear();
+        report.migration_hint = None;
+    }
+    go_build_phase(opts, &out_dir, report, force_cgo, &stamp)
+}
+
+/// The `go build` of a build whose Go is written, and the run after it when
+/// asked: the in-process tail of [`build_inner`], and the whole build of an
+/// image resumed by `crate::go_phase`.
+fn go_build_phase(
+    opts: &BuildOptions,
+    out_dir: &Path,
+    mut report: BuildReport,
+    force_cgo: bool,
+    stamp: &crate::build_stamp::AppBuildStamp,
+) -> BuildReport {
+    let out_dir = out_dir.to_path_buf();
     let bin_name = configured_bin_name(&opts.example_dir);
     // Maintain Sky's isolated Go build cache before `go build`: bound its size.
     // Best-effort + Sky-owned-only; a user GOCACHE and any failure are left
@@ -1877,9 +1933,9 @@ fn build_inner(
         // A Sky.Spa SSR backend leg built beside its frontend leg: build
         // first, then link the frontend's wasm name (spa_wasm_handoff.rs).
         Some(wait) => {
-            build_awaiting_wasm_name(&out_dir, &source, &bin_name, jobs_arg, &stamp, wait)
+            build_awaiting_wasm_name(&out_dir, force_cgo, &bin_name, jobs_arg, stamp, wait)
         }
-        None => run_go_build_detecting_cgo(&out_dir, &source, &bin_name, jobs_arg),
+        None => run_go_build_detecting_cgo(&out_dir, force_cgo, &bin_name, jobs_arg),
     };
     match go_result {
         Ok(outcome) => {
@@ -2015,7 +2071,7 @@ fn kept_spa_wasm_name(out_dir: &Path) -> Option<String> {
 /// the dist, as when the frontend failed before.
 fn build_awaiting_wasm_name(
     out_dir: &Path,
-    source: &str,
+    force_cgo: bool,
     bin_name: &str,
     jobs: Option<&str>,
     stamp: &crate::build_stamp::AppBuildStamp,
@@ -2024,7 +2080,7 @@ fn build_awaiting_wasm_name(
     use crate::spa_wasm_handoff::{self as handoff, Delivered};
     if handoff::ready(wait).is_none() {
         let t = crate::timings::phase("go build (native, before the frontend's wasm name)");
-        let first = run_go_build_detecting_cgo(out_dir, source, bin_name, jobs)?;
+        let first = run_go_build_detecting_cgo(out_dir, force_cgo, bin_name, jobs)?;
         t.end();
         if !first.ok {
             return Ok(first);
@@ -2044,22 +2100,23 @@ fn build_awaiting_wasm_name(
             crate::build_stamp::STAMP_PKG
         )
     })?;
-    run_go_build_detecting_cgo(out_dir, source, bin_name, jobs)
+    run_go_build_detecting_cgo(out_dir, force_cgo, bin_name, jobs)
 }
 
-/// Run `go build` with static-first cgo detection. `source` is the emitted
-/// `main.go` text; its containing `rt.Webview_app` reference is the signal that
-/// the project links the system webview and MUST build with cgo.
+/// Run `go build` with static-first cgo detection. `force_cgo` says the
+/// emitted `main.go` references `rt.Webview_app`: the project links the system
+/// webview and MUST build with cgo.
 fn run_go_build_detecting_cgo(
     out_dir: &Path,
-    source: &str,
+    force_cgo: bool,
     bin_name: &str,
     jobs: Option<&str>,
 ) -> Result<GoBuildOutcome, String> {
     // Sky.Webview: the stub (`webview_stub.go`, `!cgo || !darwin`) compiles fine
     // under CGO=0, producing a binary that silently no-ops on `Webview.app`.
-    // Force cgo up front so the real WKWebView-backed `webview.go` links.
-    if source.contains("rt.Webview_app") || source.contains("rt.Webview_url") {
+    // Force cgo up front so the real WKWebView-backed `webview.go` links
+    // (`force_cgo`, read from the emitted Go by `build_inner`).
+    if force_cgo {
         let attempt = run_go_build_once(out_dir, "1", bin_name, jobs)?;
         return Ok(GoBuildOutcome {
             ok: attempt.status_ok,
