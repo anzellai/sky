@@ -1655,10 +1655,10 @@ fn build_inner(
                 report.go_dir = c.go_dir;
                 return go_build_phase(opts, &out_dir, report, c.force_cgo, &c.stamp);
             }
-            Err(e) => {
-                report.note = e;
-                return report;
-            }
+            // No usable plan (a missing, corrupt or foreign one, or another
+            // compiler wrote it): build the whole program here instead. It
+            // costs this process's memory, never the build.
+            Err(e) => eprintln!("sky build: note: {e}; building the whole program in this process"),
         }
     }
 

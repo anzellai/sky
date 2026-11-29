@@ -91,8 +91,9 @@ exec '{real_go}' "$@"
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-#[test]
-fn no_front_end_sky_is_alive_while_go_build_runs() {
+/// Build `fixture` with `args` under a recording `go`; assert no front-end
+/// `sky` was an ancestor of any `go build`. `split` is the split directory.
+fn check_tree(fixture: &str, args: &[&str], split: &str) {
     if !required(Need::Go, have_go()) {
         return;
     }
@@ -109,7 +110,7 @@ fn no_front_end_sky_is_alive_while_go_build_runs() {
     let dir = scratch();
     let app = dir.join("app");
     copy_tree(
-        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/std-app-web-config"),
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(fixture),
         &app,
     );
     let bin = dir.join("bin");
@@ -122,18 +123,18 @@ fn no_front_end_sky_is_alive_while_go_build_runs() {
         std::env::var("PATH").unwrap_or_default()
     );
     let out = Command::new(SKY)
-        .args(["build", "--target", "web:app", "src/Main.sky"])
+        .args(args)
         .current_dir(&app)
         .env("PATH", path)
         .output()
         .expect("run sky build");
     assert!(
         out.status.success(),
-        "sky build --target web:app failed:\n{}\n{}",
+        "sky {args:?} failed:\n{}\n{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    let split = app.join(".skyapp/web-app/.split");
+    let split = app.join(split);
     assert!(
         split.join("backend/sky-out/app").is_file(),
         "no backend binary"
@@ -176,4 +177,23 @@ fn no_front_end_sky_is_alive_while_go_build_runs() {
         front_end.join("\n")
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn no_front_end_sky_is_alive_while_go_build_runs() {
+    check_tree(
+        "tests/fixtures/std-app-web-config",
+        &["build", "--target", "web:app", "src/Main.sky"],
+        ".skyapp/web-app/.split",
+    );
+}
+
+/// A direct `Spa.app` entry splits by itself (`sky build src/Main.sky`).
+#[test]
+fn a_direct_spa_entry_keeps_no_front_end_sky_alive_during_go_build() {
+    check_tree(
+        "tests/fixtures/spa-split",
+        &["build", "src/Main.sky"],
+        ".split",
+    );
 }

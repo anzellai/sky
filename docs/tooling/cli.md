@@ -246,7 +246,12 @@ allocator keeps that memory after it is free. So once the Go is written,
 (`--sky-resume-go-phase=<plan>` in `ps`). A split build's parent does the
 same once the split is generated: its fresh image, `sky __spa-legs <plan>`,
 builds the legs. The pid, stdout, stderr, the wasm-name pipe and the exit
-status stay the same, and the warnings print once, before the `go build`. With
+status stay the same, and the warnings print once, before the `go build`. Each
+plan is named by the process's pid (`.sky-go-phase.<pid>.json` in `sky-out/`,
+`.sky-spa-legs.<pid>.json` in the split directory), so two builds of one
+project never share one. A fresh image that finds no usable plan (missing,
+corrupt, or written by another `sky` binary, as after a `sky upgrade` during
+the build) builds the whole program in its own process instead. With
 `--timings` the front end's table prints before the hand-over and the rest
 after it. On Windows (no `execve`), under `--format json`, and in `sky run`,
 `sky watch` and `sky package`, the build stays in one process.

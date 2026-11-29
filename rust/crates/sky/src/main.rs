@@ -77,6 +77,9 @@ fn main() -> ExitCode {
 }
 
 fn sky_main() -> ExitCode {
+    // Which binary this process is, taken before any work (project::go_phase):
+    // a fresh image compares it with the one that wrote its plan.
+    project::go_phase::capture_identity();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Internal: this process is the fresh image a `sky build` handed its `go
     // build` to (project::go_phase, #350). The first image already printed
@@ -4421,13 +4424,13 @@ impl SplitFinish {
                 "kind": "std_app",
                 "target": target,
                 "entry_src": entry_src,
-                "project_dir": project_dir.to_string_lossy(),
+                "project_dir": project::go_phase::path_to_text(project_dir),
             }),
             SplitFinish::SpaSplit { target, std_app } => serde_json::json!({
                 "kind": "spa_split",
                 "target": target,
                 "entry_src": std_app.as_ref().map(|(s, _)| s.clone()),
-                "project_dir": std_app.as_ref().map(|(_, p)| p.to_string_lossy().into_owned()),
+                "project_dir": std_app.as_ref().map(|(_, p)| project::go_phase::path_to_text(p)),
             }),
         }
     }
@@ -4439,12 +4442,12 @@ impl SplitFinish {
             "std_app" => Some(SplitFinish::StdApp {
                 target: s("target")?,
                 entry_src: s("entry_src")?,
-                project_dir: PathBuf::from(s("project_dir")?),
+                project_dir: project::go_phase::path_from_text(&s("project_dir")?)?,
             }),
             "spa_split" => Some(SplitFinish::SpaSplit {
                 target: s("target")?,
                 std_app: match (s("entry_src"), s("project_dir")) {
-                    (Some(src), Some(dir)) => Some((src, PathBuf::from(dir))),
+                    (Some(src), Some(dir)) => Some((src, project::go_phase::path_from_text(&dir)?)),
                     _ => None,
                 },
             }),
@@ -4533,19 +4536,42 @@ struct SplitLegs {
     verb: String,
 }
 
-/// The plan file of `sky __spa-legs`, in the split's output directory.
-const SPLIT_LEGS_PLAN: &str = ".sky-spa-legs.json";
+/// The plan file of `sky __spa-legs`, in the split's output directory:
+/// `.sky-spa-legs.<pid>.json`. `execve` keeps the pid, so the legs image
+/// knows its own plan's name, and two builds of one project at once never
+/// read or delete each other's plan.
+fn split_legs_plan_name(pid: u32) -> String {
+    format!(".sky-spa-legs.{pid}.json")
+}
+
+/// What `sky __spa-legs` read from its plan.
+struct LegsPlan {
+    legs: SplitLegs,
+    web_engine: Option<String>,
+    embed_slot: Option<String>,
+    timings: Option<serde_json::Value>,
+    /// The compiler that wrote the plan (`go_phase::compiler_identity`).
+    compiler: String,
+    /// The command that split, and where it ran: what a legs image that is
+    /// another compiler runs again, whole, in its own process.
+    argv: Vec<String>,
+    cwd: PathBuf,
+}
 
 impl SplitLegs {
     fn to_json(&self) -> String {
+        let cwd = std::env::current_dir().unwrap_or_default();
         serde_json::json!({
-            "project_dir": self.project_dir.to_string_lossy(),
-            "od": self.od.to_string_lossy(),
+            "compiler": project::go_phase::compiler_identity(),
+            "argv": project::go_phase::command_argv().unwrap_or_default(),
+            "cwd": project::go_phase::path_to_text(&cwd),
+            "project_dir": project::go_phase::path_to_text(&self.project_dir),
+            "od": project::go_phase::path_to_text(&self.od),
             "target": self.target,
             "embed": self.embed,
             "precompress": self.compress_level.flag(),
             "builder_app_url": self.builder_app_url,
-            "user_project": self.user_project.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            "user_project": self.user_project.as_ref().map(|p| project::go_phase::path_to_text(p)),
             "ai_web_engine": ai_web_engine_arg(),
             "ai_embed": AI_EMBED.get(),
             "finish": self.finish.to_json(),
@@ -4558,17 +4584,22 @@ impl SplitLegs {
         .to_string()
     }
 
-    /// The legs, and the `(--ai-web-engine, --ai-embed)` values of the image
-    /// that wrote the plan.
-    fn from_json(text: &str) -> Result<(SplitLegs, Option<String>, Option<String>), String> {
+    /// The plan's legs and the values beside them.
+    fn from_json(text: &str) -> Result<LegsPlan, String> {
         let v: serde_json::Value =
             serde_json::from_str(text).map_err(|e| format!("the legs plan is not JSON: {e}"))?;
         let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
         let need = |k: &str| s(k).ok_or_else(|| format!("the legs plan has no `{k}`"));
+        let path = |k: &str| {
+            need(k).and_then(|t| {
+                project::go_phase::path_from_text(&t)
+                    .ok_or_else(|| format!("the legs plan's `{k}` is not a path"))
+            })
+        };
         let compress_level = precompress::Level::from_args(&[need("precompress")?], None)?;
         let legs = SplitLegs {
-            project_dir: PathBuf::from(need("project_dir")?),
-            od: PathBuf::from(need("od")?),
+            project_dir: path("project_dir")?,
+            od: path("od")?,
             target: need("target")?,
             embed: v
                 .get("embed")
@@ -4576,17 +4607,34 @@ impl SplitLegs {
                 .ok_or("the legs plan has no `embed`")?,
             compress_level,
             builder_app_url: s("builder_app_url"),
-            user_project: s("user_project").map(PathBuf::from),
+            user_project: match s("user_project") {
+                Some(_) => Some(path("user_project")?),
+                None => None,
+            },
             finish: v
                 .get("finish")
                 .and_then(SplitFinish::from_json)
                 .ok_or("the legs plan has no readable `finish`")?,
             verb: String::new(),
         };
-        if let Some(t) = v.get("timings").filter(|t| !t.is_null()) {
-            project::timings::import(t);
-        }
-        Ok((legs, s("ai_web_engine"), s("ai_embed")))
+        let argv = v
+            .get("argv")
+            .and_then(|a| a.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .ok_or("the legs plan has no `argv`")?;
+        Ok(LegsPlan {
+            legs,
+            web_engine: s("ai_web_engine"),
+            embed_slot: s("ai_embed"),
+            timings: v.get("timings").filter(|t| !t.is_null()).cloned(),
+            compiler: need("compiler")?,
+            argv,
+            cwd: path("cwd")?,
+        })
     }
 }
 
@@ -4606,6 +4654,7 @@ fn hand_split_legs_over(legs: &SplitLegs) {
     // which goes on after an in-process `sky build`.
     if !project::go_phase::supported()
         || json_out::active()
+        || project::go_phase::disabled()
         || project::go_phase::command_started().is_none()
     {
         return;
@@ -4614,7 +4663,7 @@ fn hand_split_legs_over(legs: &SplitLegs) {
     {
         use std::io::Write;
         use std::os::unix::process::CommandExt;
-        let plan = legs.od.join(SPLIT_LEGS_PLAN);
+        let plan = legs.od.join(split_legs_plan_name(std::process::id()));
         if let Err(e) = std::fs::write(&plan, legs.to_json()) {
             eprintln!(
                 "sky build: note: could not write {} ({e}); the legs build from this process",
@@ -4644,17 +4693,69 @@ fn cmd_spa_legs(args: &[String]) -> ExitCode {
         eprintln!("sky __spa-legs: internal command, needs the plan file");
         return ExitCode::from(2);
     };
+    let plan = Path::new(plan);
+    // Only this process's own plan, by name: `.sky-spa-legs.<this pid>.json`
+    // in the split directory the plan names. Any other path is refused, and
+    // never read or deleted.
+    let name_ok = plan.file_name().and_then(|n| n.to_str())
+        == Some(split_legs_plan_name(std::process::id()).as_str());
+    if !name_ok {
+        eprintln!(
+            "sky __spa-legs: internal command: {} is not this process's legs plan",
+            plan.display()
+        );
+        return ExitCode::from(2);
+    }
     let read = std::fs::read_to_string(plan)
-        .map_err(|e| format!("read {plan}: {e}"))
-        .and_then(|t| SplitLegs::from_json(&t));
-    let _ = std::fs::remove_file(plan);
-    let (legs, web_engine, embed_slot) = match read {
-        Ok(x) => x,
+        .map_err(|e| format!("read {}: {e}", plan.display()))
+        .and_then(|t| SplitLegs::from_json(&t))
+        .and_then(|p| {
+            let dir = plan.parent().unwrap_or(Path::new(""));
+            if p.legs.od == dir {
+                Ok(p)
+            } else {
+                Err(format!(
+                    "the legs plan in {} is for {}",
+                    dir.display(),
+                    p.legs.od.display()
+                ))
+            }
+        });
+    let plan_read = match read {
+        Ok(x) => {
+            // This process's own plan, by name and place: read, then gone.
+            let _ = std::fs::remove_file(plan);
+            x
+        }
         Err(e) => {
             eprintln!("sky build: the legs plan: {e}");
             return ExitCode::FAILURE;
         }
     };
+    if plan_read.compiler != project::go_phase::compiler_identity() {
+        // The sky binary at this path changed during the build (`sky
+        // upgrade`, `scripts/build.sh`): this image is another compiler. Run
+        // the whole command again here, with no hand-over, so one compiler
+        // builds everything.
+        eprintln!(
+            "sky build: note: the sky binary changed during the build; building the whole program again in this process"
+        );
+        project::go_phase::disable();
+        if let Err(e) = std::env::set_current_dir(&plan_read.cwd) {
+            eprintln!("sky build: {}: {e}", plan_read.cwd.display());
+            return ExitCode::FAILURE;
+        }
+        return dispatch(&plan_read.argv);
+    }
+    if let Some(t) = &plan_read.timings {
+        project::timings::import(t);
+    }
+    let LegsPlan {
+        legs,
+        web_engine,
+        embed_slot,
+        ..
+    } = plan_read;
     if let Some(v) = web_engine {
         let engine = if v == "none" {
             None
@@ -20754,6 +20855,35 @@ mod tests {
     /// only for a source build: its first version token is exactly
     /// CARGO_PKG_VERSION, the one version source, and a release build (no
     /// commit) prints nothing after it.
+    #[cfg(unix)]
+    #[test]
+    fn a_legs_plan_keeps_non_utf8_paths() {
+        use std::os::unix::ffi::OsStringExt;
+        let odd = |b: &[u8]| PathBuf::from(std::ffi::OsString::from_vec(b.to_vec()));
+        let legs = SplitLegs {
+            project_dir: odd(b"/tmp/a\xe9/app"),
+            od: odd(b"/tmp/a\xe9/app/.split"),
+            target: "web".into(),
+            embed: false,
+            compress_level: precompress::Level::Off,
+            builder_app_url: None,
+            user_project: Some(odd(b"/tmp/\xff")),
+            finish: SplitFinish::StdApp {
+                target: "web:app".into(),
+                entry_src: "module Main".into(),
+                project_dir: odd(b"/tmp/\xfe"),
+            },
+            verb: String::new(),
+        };
+        let back = SplitLegs::from_json(&legs.to_json()).unwrap().legs;
+        assert_eq!(back, legs);
+    }
+
+    #[test]
+    fn the_legs_plan_is_named_by_pid() {
+        assert_eq!(split_legs_plan_name(7), ".sky-spa-legs.7.json");
+    }
+
     #[test]
     fn version_string_is_the_workspace_version() {
         let v = version_string();
