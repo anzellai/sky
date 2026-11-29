@@ -113,3 +113,49 @@ started, the same as without it.
   `main` and links), and the largest Go tool process bounded at 1000 MB.
   Measured: 675 MB after the fix, 1243 MB with the flat answers back, 2565 MB
   with the `main` flags also gone.
+
+## v0.32.3 (2026-11-29): causes 2 and 4 of the deep dive
+
+Same app and machine, `SKY_TIMINGS=1 /usr/bin/time -l sky build --target
+web:app src/Main.sky`, the process tree sampled every 0.25 s. Before:
+v0.32.2. After: branch `fix/v0323-build-memory`. Go's default `-p` in both
+runs, and in both runs the legs ran in order (frontend, then backend), as the
+leg plan decided from the machine's free memory.
+
+| | v0.32.2 | v0.32.3 |
+|---|---|---|
+| Largest sum over the process tree | 6363 MB | 3566 MB |
+| Largest leg `sky` process | 5319 MB | 3556 MB |
+| Largest RSS of a leg `sky` while a Go tool ran | 3974 MB | 41 MB |
+| Parent `sky`, largest | 3598 MB | 3205 MB |
+| `check world` phase, backend leg | 2264 MB | 1282 MB |
+| `check world` phase, frontend leg | 2677 MB | 1532 MB |
+| `/usr/bin/time -l` maximum resident set size | 5585 MB | 3262 MB |
+| `/usr/bin/time -l` peak memory footprint | 4099 MB | 1860 MB |
+
+The wall times (264 s before, 349 s after) do not compare: the before run
+took the wasm `main` from the Go cache (its wasm `go build` took 0.34 s), the
+after run compiled it (22.6 s) and the backend twice (once before the wasm
+name, once after).
+
+What changed:
+
+1. `rust/crates/ty/src/sig.rs`: the routed page carriers moved from
+   `WorldDecls` to the `World` shell, and `World` has no `DerefMut`. The
+   check world's body passes used to write the carriers through
+   `Arc::make_mut`, which copied the whole declaration core that the
+   `type_world_query` memo still held. Gate:
+   `rust/crates/skydb/tests/check_world_shares_decls.rs`.
+2. `rust/crates/project/src/go_phase.rs` and `sky __spa-legs`
+   (`rust/crates/sky/src/main.rs`): once the Go is written, `sky build`
+   replaces its process with a fresh `sky` for the `go build`, and the
+   split's parent replaces its process with a fresh `sky` for the legs. In
+   the after run the parent stayed at 6 to 9 MB while the legs built; it rose
+   to about 1.8 GB only at the end, for the bundle's brotli compression,
+   after both legs had ended. Gate:
+   `rust/crates/sky/tests/split_build_process_tree.rs`.
+
+The largest process is now a leg's Sky front end (3.4 to 3.6 GB). Causes 1,
+3, 5 and 6 of the deep dive (ground types copied into the union-find,
+expanded schemes as owned trees, the lowerer's per-def type tables, the
+parent's unsplit lowering) are not in this patch.
