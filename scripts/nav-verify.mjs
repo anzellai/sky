@@ -249,13 +249,36 @@ async function leaveScenario(browserName, target, url) {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/about", async (r) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.continue(); });
-    // Hold the RPC answer too, so it is surely in flight when the navigation starts.
-    await page.route("**/_rpc/Open*", async (r) => { await new Promise((ok) => setTimeout(ok, 3000)); await r.continue().catch(() => {}); });
+    // Hold the request the click sends until the navigation has finished, so
+    // it is surely in flight when the navigation starts and the server never
+    // runs it for the old page. Sky.Spa sends it as an RPC (`/_rpc/Open`),
+    // Sky.Live as an event (`/_sky/event`). The old route held only the RPC.
+    // On Sky.Live the server ran `Open` and sent its `Nav.pushUrl` over SSE;
+    // when the event's answer was still in flight as the harness's `goto`
+    // started (a loaded runner), the client ran that navigation on the
+    // leaving page, its fetch of `/about?form=form-42` was cancelled, and it
+    // loaded that URL in full, which interrupted the harness's `goto`
+    // (release run 46294650941, gate-web-4, live/webkit). Only requests sent
+    // after the click are held, so the page boots as it does without it.
+    let clicked = false;
+    let navigated;
+    const done = new Promise((ok) => { navigated = ok; });
+    const hold = async (r) => {
+      if (clicked) await done;
+      await r.continue().catch(() => {});
+    };
+    await page.route("**/_rpc/Open*", hold);
+    await page.route("**/_sky/event*", hold);
     await page.goto(url, { waitUntil: "load" });
     await page.waitForTimeout(1500);
+    clicked = true;
     await page.evaluate(() => document.getElementById("open").click());
     await page.waitForTimeout(300);
-    await page.goto(url + "about", { waitUntil: "load" });
+    try {
+      await page.goto(url + "about", { waitUntil: "load" });
+    } finally {
+      navigated();
+    }
     await page.waitForTimeout(1500);
     check(`${tag} leave: a request in flight at a navigation raises no page error`, errors.length === 0, errors.join(" | ") || "none");
     await page.close();
