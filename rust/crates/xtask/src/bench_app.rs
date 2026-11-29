@@ -30,8 +30,17 @@
 //!   `View.Section2` <- … <- `Main`. Section `j` imports section `j - 1`.
 //!
 //! It must `sky check` and build for `--target web:app` and `--target web`.
-//! The output is a pure function of the four numbers: the same arguments
+//! The output is a pure function of the five inputs: the same arguments
 //! always write the same bytes.
+//!
+//! `spa` adds the shapes a large Sky.Spa app has on top, and pins the
+//! `web:app` target in `sky.toml` (#350, the build memory gate
+//! `rust/crates/sky/tests/spa_split_front_end_memory.rs`): a nested aliased
+//! record field (`Account` holds a `Profile` and a `Billing`, both hold an
+//! `Address`), a server arm that also returns a scroll (`Nav.scrollIntoView`),
+//! a whole-model server arm that folds the model over server data with
+//! `List.foldl`, a nested aliased record update, and a pure scroll arm. With
+//! `spa` off the output is byte for byte what it was before the option.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -49,10 +58,16 @@ pub struct Params {
     /// five fixed modules are view sections.
     pub modules: usize,
     pub seed: u64,
+    /// The large Sky.Spa app shapes (see the module docs).
+    pub spa: bool,
 }
 
 pub const MIN_FIELDS: usize = 7;
 pub const MIN_ARMS: usize = 12;
+/// With `spa`: one field of each of the eight kinds.
+pub const MIN_SPA_FIELDS: usize = 8;
+/// With `spa`: one arm of each of the fifteen kinds, `Refresh` counting two.
+pub const MIN_SPA_ARMS: usize = 16;
 /// `Domain`, `Persist`, `State`, `View.Common`, `Main`, and one section.
 pub const MIN_MODULES: usize = 6;
 const FIXED_MODULES: usize = 5;
@@ -64,6 +79,14 @@ impl Params {
         }
         if self.arms < MIN_ARMS {
             return Err(format!("--arms must be at least {MIN_ARMS}"));
+        }
+        if self.spa && self.fields < MIN_SPA_FIELDS {
+            return Err(format!(
+                "--fields must be at least {MIN_SPA_FIELDS} with --spa"
+            ));
+        }
+        if self.spa && self.arms < MIN_SPA_ARMS {
+            return Err(format!("--arms must be at least {MIN_SPA_ARMS} with --spa"));
         }
         if self.modules < MIN_MODULES {
             return Err(format!("--modules must be at least {MIN_MODULES}"));
@@ -107,6 +130,8 @@ enum FieldKind {
     Tags,
     Profile,
     Flag,
+    /// `spa` only: a record alias that nests two more aliased records.
+    Account,
 }
 
 const FIELD_KINDS: [FieldKind; 7] = [
@@ -119,6 +144,18 @@ const FIELD_KINDS: [FieldKind; 7] = [
     FieldKind::Flag,
 ];
 
+/// The field kinds of a `spa` app: every kind, `Account` last.
+const SPA_FIELD_KINDS: [FieldKind; 8] = [
+    FieldKind::Str,
+    FieldKind::Int,
+    FieldKind::MaybeStr,
+    FieldKind::Items,
+    FieldKind::Tags,
+    FieldKind::Profile,
+    FieldKind::Flag,
+    FieldKind::Account,
+];
+
 impl FieldKind {
     fn sky_type(self) -> &'static str {
         match self {
@@ -129,6 +166,7 @@ impl FieldKind {
             FieldKind::Tags => "Dict String Int",
             FieldKind::Profile => "Profile",
             FieldKind::Flag => "Bool",
+            FieldKind::Account => "Account",
         }
     }
     fn initial(self) -> &'static str {
@@ -140,6 +178,7 @@ impl FieldKind {
             FieldKind::Tags => "Dict.empty",
             FieldKind::Profile => "blankProfile",
             FieldKind::Flag => "False",
+            FieldKind::Account => "blankAccount",
         }
     }
 }
@@ -168,6 +207,15 @@ enum ArmKind {
     Rename,
     /// `Maybe` with an argument.
     Pick,
+    /// `spa` only: server read that also returns a scroll.
+    Jump,
+    /// `spa` only: whole-model server arm that folds the model over server
+    /// data with `List.foldl`.
+    Fold,
+    /// `spa` only: nested aliased record update with an argument.
+    Bill,
+    /// `spa` only: pure, returns a scroll.
+    Scroll,
 }
 
 /// The first eleven arms, one of each kind, `Load` first (`init` chains to
@@ -205,11 +253,41 @@ const LATER_ARMS: [ArmKind; 12] = [
     ArmKind::Pick,
 ];
 
+/// With `spa`, the arms after the first eleven start with one of each `spa`
+/// kind, then follow [`SPA_LATER_ARMS`].
+const SPA_FIRST_ARMS: [ArmKind; 4] = [ArmKind::Jump, ArmKind::Fold, ArmKind::Bill, ArmKind::Scroll];
+
+/// The `spa` cycle: [`LATER_ARMS`] and the four `spa` kinds.
+const SPA_LATER_ARMS: [ArmKind; 16] = [
+    ArmKind::Load,
+    ArmKind::Edit,
+    ArmKind::Save,
+    ArmKind::Jump,
+    ArmKind::Add,
+    ArmKind::Inc,
+    ArmKind::Post,
+    ArmKind::Fold,
+    ArmKind::Refresh,
+    ArmKind::Toggle,
+    ArmKind::Tag,
+    ArmKind::Bill,
+    ArmKind::Save,
+    ArmKind::Rename,
+    ArmKind::Pick,
+    ArmKind::Scroll,
+];
+
 impl ArmKind {
     fn field_kind(self) -> FieldKind {
         match self {
-            ArmKind::Load | ArmKind::Save | ArmKind::Post | ArmKind::Add => FieldKind::Items,
-            ArmKind::Edit => FieldKind::Str,
+            ArmKind::Load
+            | ArmKind::Save
+            | ArmKind::Post
+            | ArmKind::Add
+            | ArmKind::Jump
+            | ArmKind::Fold => FieldKind::Items,
+            ArmKind::Edit | ArmKind::Scroll => FieldKind::Str,
+            ArmKind::Bill => FieldKind::Account,
             ArmKind::Inc | ArmKind::Refresh => FieldKind::Int,
             ArmKind::Toggle => FieldKind::Flag,
             ArmKind::Tag => FieldKind::Tags,
@@ -230,6 +308,10 @@ impl ArmKind {
             ArmKind::Tag => "Tag",
             ArmKind::Rename => "Rename",
             ArmKind::Pick => "Pick",
+            ArmKind::Jump => "Jump",
+            ArmKind::Fold => "Fold",
+            ArmKind::Bill => "Bill",
+            ArmKind::Scroll => "Scroll",
         }
     }
 }
@@ -258,15 +340,20 @@ struct Plan {
 impl Plan {
     fn new(params: Params) -> Plan {
         let mut rng = Lcg::new(params.seed);
-        // The first seven fields: one of each kind, in a seeded order.
-        let mut first = FIELD_KINDS;
+        let pool: &[FieldKind] = if params.spa {
+            &SPA_FIELD_KINDS
+        } else {
+            &FIELD_KINDS
+        };
+        // The first fields: one of each kind, in a seeded order.
+        let mut first = pool.to_vec();
         for i in (1..first.len()).rev() {
             let j = rng.below(i + 1);
             first.swap(i, j);
         }
-        let mut kinds: Vec<FieldKind> = first.to_vec();
+        let mut kinds: Vec<FieldKind> = first;
         while kinds.len() < params.fields {
-            kinds.push(FIELD_KINDS[rng.below(FIELD_KINDS.len())]);
+            kinds.push(pool[rng.below(pool.len())]);
         }
         let mut arms = Vec::new();
         let mut ctors = 0;
@@ -275,6 +362,10 @@ impl Plan {
             index += 1;
             let mut kind = if index <= ARM_KINDS.len() {
                 ARM_KINDS[index - 1]
+            } else if params.spa && index <= ARM_KINDS.len() + SPA_FIRST_ARMS.len() {
+                SPA_FIRST_ARMS[index - ARM_KINDS.len() - 1]
+            } else if params.spa {
+                SPA_LATER_ARMS[(index + params.seed as usize) % SPA_LATER_ARMS.len()]
             } else {
                 // A fixed cycle, so each kind's share is the same at every
                 // size (a random draw let the whole-model count drift).
@@ -315,8 +406,16 @@ pub fn generate(params: Params) -> Result<BTreeMap<String, String>, String> {
     params.validate()?;
     let plan = Plan::new(params);
     let mut files = BTreeMap::new();
-    files.insert("sky.toml".to_string(), SKY_TOML.to_string());
-    files.insert("src/Domain.sky".to_string(), DOMAIN.to_string());
+    if params.spa {
+        files.insert(
+            "sky.toml".to_string(),
+            format!("{SKY_TOML}\n[app]\ntarget = \"web:app\"\n"),
+        );
+        files.insert("src/Domain.sky".to_string(), spa_domain());
+    } else {
+        files.insert("sky.toml".to_string(), SKY_TOML.to_string());
+        files.insert("src/Domain.sky".to_string(), DOMAIN.to_string());
+    }
     files.insert("src/Persist.sky".to_string(), PERSIST.to_string());
     files.insert("src/State.sky".to_string(), state(&plan));
     files.insert("src/View/Common.sky".to_string(), COMMON.to_string());
@@ -430,6 +529,51 @@ renameProfile name p =
     in
     { p | name = name, address = { a | city = name } }
 "#;
+
+/// [`DOMAIN`] with the nested aliased `Account` record of a `spa` app.
+fn spa_domain() -> String {
+    let mut s = DOMAIN.replacen(
+        "renameProfile)",
+        "renameProfile, Billing, Account, blankAccount, setPlan)",
+        1,
+    );
+    s.push_str(
+        r#"
+
+type alias Billing =
+    { plan : String
+    , seats : Int
+    , address : Address
+    }
+
+
+type alias Account =
+    { profile : Profile
+    , billing : Billing
+    }
+
+
+blankAccount : Account
+blankAccount =
+    { profile = blankProfile
+    , billing = { plan = "", seats = 0, address = { street = "", city = "" } }
+    }
+
+
+setPlan : String -> Account -> Account
+setPlan plan acc =
+    let
+        b =
+            acc.billing
+
+        a =
+            b.address
+    in
+    { acc | billing = { b | plan = plan, address = { a | city = plan } }, profile = renameProfile plan acc.profile }
+"#,
+    );
+    s
+}
 
 const PERSIST: &str = r#"module Persist exposing (loadItems, createItem, countItems, signIn)
 
@@ -572,7 +716,8 @@ fn state(plan: &Plan) -> String {
     let stamps: Vec<String> = saves.iter().map(|a| format!("stamp{}", a.index)).collect();
     let _ = writeln!(
         s,
-        "module State exposing (Model, Msg(..), init, snapshot{})",
+        "module State exposing (Model, Msg(..), init, snapshot{}{})",
+        if plan.params.spa { ", stampAll" } else { "" },
         stamps.iter().map(|n| format!(", {n}")).collect::<String>()
     );
     s.push_str(
@@ -599,7 +744,8 @@ fn state(plan: &Plan) -> String {
             | ArmKind::Add
             | ArmKind::Tag
             | ArmKind::Rename
-            | ArmKind::Pick => {
+            | ArmKind::Pick
+            | ArmKind::Bill => {
                 let _ = writeln!(s, "    | {ctor} String");
             }
             ArmKind::Inc => {
@@ -612,7 +758,12 @@ fn state(plan: &Plan) -> String {
                     a.index
                 );
             }
-            ArmKind::Load | ArmKind::Save | ArmKind::Toggle => {
+            ArmKind::Load
+            | ArmKind::Save
+            | ArmKind::Toggle
+            | ArmKind::Jump
+            | ArmKind::Fold
+            | ArmKind::Scroll => {
                 let _ = writeln!(s, "    | {ctor}");
             }
         }
@@ -636,6 +787,12 @@ fn state(plan: &Plan) -> String {
     // `snapshot` hands the whole model on, as a payload builder or an audit
     // log does, so an arm that calls a `stampK` reads the whole model.
     s.push_str("\n\nsnapshot : Model -> List Model\nsnapshot model =\n    [ model ]\n");
+    if plan.params.spa {
+        // A payload builder over the whole model, as `Fold` arms call it.
+        s.push_str(
+            "\n\nstampAll : Model -> String\nstampAll model =\n    String.fromInt (List.length (snapshot model)) ++ \"/\" ++ model.status\n",
+        );
+    }
     for a in &saves {
         let _ = write!(
             s,
@@ -691,10 +848,20 @@ fn section(plan: &Plan, j: usize) -> String {
                 format!("C.label (model.f{k}.name ++ \", \" ++ model.f{k}.address.city)")
             }
             FieldKind::Flag => format!("C.label (C.onOff model.f{k})"),
+            FieldKind::Account => format!(
+                "C.label (model.f{k}.billing.plan ++ \", \" ++ model.f{k}.profile.address.city ++ \", \" ++ model.f{k}.billing.address.city)"
+            ),
         };
-        rows.push(format!(
-            "Ui.row [ Ui.spacing 8 ] [ C.label \"f{k}\", {shown} ]"
-        ));
+        if plan.params.spa {
+            // An id per row, the target of the scroll arms.
+            rows.push(format!(
+                "Ui.row [ Ui.spacing 8, Ui.htmlAttribute \"id\" \"f{k}\" ] [ C.label \"f{k}\", {shown} ]"
+            ));
+        } else {
+            rows.push(format!(
+                "Ui.row [ Ui.spacing 8 ] [ C.label \"f{k}\", {shown} ]"
+            ));
+        }
     }
     for a in plan.arms.iter().filter(|a| plan.section_of(a.index) == j) {
         let (c, f) = (a.ctor(), a.field);
@@ -713,9 +880,12 @@ fn section(plan: &Plan, j: usize) -> String {
             ArmKind::Rename => {
                 format!("Ui.input [ Ui.htmlAttribute \"value\" model.f{f}.name, Ev.onInput {c} ]")
             }
-            ArmKind::Add | ArmKind::Tag | ArmKind::Pick => {
+            ArmKind::Add | ArmKind::Tag | ArmKind::Pick | ArmKind::Bill => {
                 format!("Ui.input [ Ui.htmlAttribute \"placeholder\" \"{c}\", Ev.onInput {c} ]")
             }
+            ArmKind::Jump => format!("C.actionButton \"jump {f}\" {c}"),
+            ArmKind::Fold => format!("C.actionButton \"fold {f}\" {c}"),
+            ArmKind::Scroll => format!("C.actionButton \"scroll {f}\" {c}"),
         });
     }
     if rows.is_empty() {
@@ -747,6 +917,9 @@ fn main_module(plan: &Plan) -> String {
          import Persist\n\
          import View.Common as C\n",
     );
+    if plan.params.spa {
+        s.push_str("import Sky.Core.List as List\nimport Std.Nav as Nav\n");
+    }
     for j in 1..=plan.params.sections() {
         let _ = writeln!(s, "import View.Section{j}");
     }
@@ -794,6 +967,18 @@ fn main_module(plan: &Plan) -> String {
             ),
             ArmKind::Pick => format!(
                 "        {c} s ->\n            ( {{ model | f{f} = Just s }}, Cmd.none )\n"
+            ),
+            ArmKind::Jump => format!(
+                "        {c} ->\n            ( {{ model | f{f} = Persist.loadItems (), status = \"jumped\" }}, Nav.scrollIntoView \"f{f}\" )\n"
+            ),
+            ArmKind::Fold => format!(
+                "        {c} ->\n            let\n                next =\n                    List.foldl (\\it m -> {{ m | f{f} = it :: m.f{f} }}) model (Persist.loadItems ())\n\n                newId =\n                    Persist.createItem (stampAll next)\n            in\n            ( {{ next | status = \"folded \" ++ String.fromInt newId }}, Cmd.none )\n"
+            ),
+            ArmKind::Bill => format!(
+                "        {c} s ->\n            ( {{ model | f{f} = setPlan s model.f{f} }}, Cmd.none )\n"
+            ),
+            ArmKind::Scroll => format!(
+                "        {c} ->\n            ( model, Nav.scrollIntoView \"f{f}\" )\n"
             ),
         };
         s.push('\n');

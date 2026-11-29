@@ -55,6 +55,11 @@ pub static DICTKEY_NODES: Counter = Counter::new();
 pub static INTERN_NODES: Counter = Counter::new();
 /// Sky type nodes mapped to a Go type by the lowerer (`goty`).
 pub static GOTY_NODES: Counter = Counter::new();
+/// Union-find slots stored (`Slots::push`): every type variable a unifier
+/// allocates storage for, in every inference run. A ground type copied into
+/// the union-find stores one slot per node, so this counts the cost of #350
+/// cause 1 (`rust/crates/sky/tests/spa_split_front_end_memory.rs`).
+pub static UF_STORED_SLOTS: Counter = Counter::new();
 
 /// A point-in-time copy of every counter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,11 +71,12 @@ pub struct Snapshot {
     pub dictkey_nodes: u64,
     pub intern_nodes: u64,
     pub goty_nodes: u64,
+    pub uf_stored_slots: u64,
 }
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 7] {
+    pub fn fields(&self) -> [(&'static str, u64); 8] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
@@ -79,6 +85,7 @@ impl Snapshot {
             ("dictkey", self.dictkey_nodes),
             ("intern", self.intern_nodes),
             ("goty", self.goty_nodes),
+            ("uf_slots", self.uf_stored_slots),
         ]
     }
 
@@ -92,6 +99,7 @@ impl Snapshot {
             dictkey_nodes: self.dictkey_nodes - earlier.dictkey_nodes,
             intern_nodes: self.intern_nodes - earlier.intern_nodes,
             goty_nodes: self.goty_nodes - earlier.goty_nodes,
+            uf_stored_slots: self.uf_stored_slots - earlier.uf_stored_slots,
         }
     }
 }
@@ -117,5 +125,6 @@ pub fn snapshot() -> Snapshot {
         dictkey_nodes: DICTKEY_NODES.get(),
         intern_nodes: INTERN_NODES.get(),
         goty_nodes: GOTY_NODES.get(),
+        uf_stored_slots: UF_STORED_SLOTS.get(),
     }
 }

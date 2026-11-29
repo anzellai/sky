@@ -958,7 +958,9 @@ jobs:
         # running emulator); skip it here by name. The `gcp_live_*` tests
         # rent cloud GPUs: they run only through scripts/ai/gcp-live.sh (the
         # ai-cloud-live workflow, with a spend confirmation), never here.
-        run: cargo test -p sky --locked -- --ignored --skip android_emulator --skip gcp_live_
+        # `spa_build_tree_peak` runs alone in gate-build-memory: it measures
+        # the memory of one large build and must not share this runner.
+        run: cargo test -p sky --locked -- --ignored --skip android_emulator --skip gcp_live_ --skip spa_build_tree_peak
 
       - name: Bound the Go caches before save
         if: always()
@@ -2360,6 +2362,31 @@ jobs:
           "$GITHUB_WORKSPACE/sky-out/sky" ai provision --train unsloth --format json | tee provision.json
           grep -q '"toolchain":"unsloth"' provision.json
 
+  # gate-build-memory: the whole process tree of a large Sky.Spa build (#350).
+  # `sky build --target web:app` of the synthetic large Sky.Spa app (`xtask
+  # bench-gen --spa`, 1000 Model fields and arms), sampling the RSS of every
+  # process under the `sky` it starts (the parent, both legs, every Go tool),
+  # must peak at most 4.5 GB. It runs alone on its runner, so nothing else
+  # shares the memory it measures; gate-app skips it by name.
+  gate-build-memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+          install-compiler: 'false'
+      - name: 'Gate — a large web:app build peaks at most 4.5 GB (whole process tree)'
+        working-directory: rust
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo test -p sky --locked --test spa_build_tree_peak -- --ignored --nocapture
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
   gate-build-perf:
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -2501,6 +2528,7 @@ jobs:
       - gate-nix
       - gate-coerce-floor
       - gate-build-perf
+      - gate-build-memory
       - gate-postgres-licence
       - gate-ai-unsloth
     runs-on: ubuntu-latest

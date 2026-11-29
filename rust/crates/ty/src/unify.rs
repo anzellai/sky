@@ -271,6 +271,7 @@ impl Slots {
             .logical_len
             .checked_add(1)
             .expect("type-variable ID limit exceeded");
+        crate::counters::UF_STORED_SLOTS.bump();
         self.dense.push(slot);
         self.logical_len = next;
     }

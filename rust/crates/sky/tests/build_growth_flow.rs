@@ -83,6 +83,7 @@ fn measure(n: usize) -> Size {
         arms: n,
         modules: 8,
         seed: 1,
+        spa: false,
     };
     let user_lines = bench_app::write(params, &app).unwrap();
     let out = Command::new(SKY)

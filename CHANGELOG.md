@@ -11,6 +11,24 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.32.4 — less build time and memory for a large Sky.Spa app (2026-11-29)
+
+### Fixed
+
+- **A memory gate for a large Sky.Spa build (#350).** Two new tests measure the
+  build of a synthetic large Sky.Spa app (`xtask bench-gen --spa`: a Model of
+  N fields, N `update` arms, nested aliased records, a returned scroll and
+  whole-model server arms that fold the model with `List.foldl`).
+  `spa_split_front_end_memory` runs the parent check, the split and both legs'
+  front ends in one process and records the peak heap of each phase at three
+  sizes against a checked-in baseline. It also records how the type layer's
+  work grows (a new `uf_slots` counter counts the union-find slots), so each
+  later fix can assert the growth it makes linear.
+  `spa_build_tree_peak` builds the app with 1000 fields for `--target web:app`
+  and bounds the resident memory of the whole process tree (`sky`, both legs
+  and every Go tool) at 4.5 GB. The release workflow runs it alone in the new
+  `gate-build-memory` job.
+
 ## v0.32.3 — less build memory for a large Sky.Spa app, and Sky.Live direct-send accepts only declared constructors (2026-11-29)
 
 ### ⚠ Breaking changes

@@ -1,8 +1,10 @@
 //! `xtask bench-gen` — write the build-speed benchmark app.
 //!
 //! ```text
-//! cargo run -p xtask -- bench-gen --fields N --arms M --modules K --seed S --out DIR
+//! cargo run -p xtask -- bench-gen --fields N --arms M --modules K --seed S [--spa] --out DIR
 //! ```
+//!
+//! `--spa` adds the shapes of a large Sky.Spa app (#350).
 //!
 //! The generator is `bench_app.rs`; see its docs for the app's shape.
 
@@ -15,8 +17,12 @@ pub fn run(args: &[String]) -> i32 {
         Ok((params, out)) => match write(params, Path::new(&out)) {
             Ok(lines) => {
                 println!(
-                    "bench-gen: wrote {out} (fields {}, arms {}, modules {}, seed {}): {lines} .sky lines",
-                    params.fields, params.arms, params.modules, params.seed
+                    "bench-gen: wrote {out} (fields {}, arms {}, modules {}, seed {}{}): {lines} .sky lines",
+                    params.fields,
+                    params.arms,
+                    params.modules,
+                    params.seed,
+                    if params.spa { ", spa" } else { "" }
                 );
                 0
             }
@@ -27,7 +33,9 @@ pub fn run(args: &[String]) -> i32 {
         },
         Err(e) => {
             eprintln!("bench-gen: {e}");
-            eprintln!("usage: xtask bench-gen --fields N --arms M --modules K --seed S --out DIR");
+            eprintln!(
+                "usage: xtask bench-gen --fields N --arms M --modules K --seed S [--spa] --out DIR"
+            );
             2
         }
     }
@@ -39,8 +47,13 @@ fn parse_args(args: &[String]) -> Result<(Params, String), String> {
     let mut modules = None;
     let mut seed = None;
     let mut out = None;
+    let mut spa = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if a == "--spa" {
+            spa = true;
+            continue;
+        }
         let (key, inline) = match a.split_once('=') {
             Some((k, v)) => (k, Some(v.to_string())),
             None => (a.as_str(), None),
@@ -69,6 +82,7 @@ fn parse_args(args: &[String]) -> Result<(Params, String), String> {
         arms: arms.ok_or("--arms is required")?,
         modules: modules.ok_or("--modules is required")?,
         seed: seed.unwrap_or(1),
+        spa,
     };
     params.validate()?;
     Ok((params, out.ok_or("--out is required")?))
@@ -84,6 +98,7 @@ mod tests {
             arms,
             modules,
             seed,
+            spa: false,
         }
     }
 
@@ -146,6 +161,43 @@ mod tests {
             assert!(files[&format!("src/View/Section{j}.sky")]
                 .contains(&format!("import View.Section{} as Prev", j - 1)));
         }
+    }
+
+    #[test]
+    fn the_spa_option_adds_the_large_sky_spa_shapes() {
+        let plain = generate(p(40, 40, 8, 1)).unwrap();
+        let files = generate(Params {
+            spa: true,
+            ..p(40, 40, 8, 1)
+        })
+        .unwrap();
+        assert!(files["sky.toml"].contains("target = \"web:app\""));
+        assert!(!plain["sky.toml"].contains("[app]"));
+        assert!(files["src/Domain.sky"].contains("type alias Account =\n    { profile : Profile"));
+        assert!(files["src/State.sky"].contains(" : Account\n"));
+        let main = &files["src/Main.sky"];
+        for needle in [
+            "Nav.scrollIntoView \"f",
+            "List.foldl (\\it m -> { m | f",
+            "Persist.createItem (stampAll next)",
+            "setPlan s model.f",
+        ] {
+            assert!(main.contains(needle), "no `{needle}` in the spa Main");
+            assert!(
+                !plain["src/Main.sky"].contains(needle),
+                "`{needle}` without spa"
+            );
+        }
+        assert!(generate(Params {
+            spa: true,
+            ..p(7, 40, 8, 1)
+        })
+        .is_err());
+        assert!(generate(Params {
+            spa: true,
+            ..p(40, 15, 8, 1)
+        })
+        .is_err());
     }
 
     #[test]
