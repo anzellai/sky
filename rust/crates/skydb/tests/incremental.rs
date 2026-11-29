@@ -448,9 +448,10 @@ fn declaration_core_shares_across_body_passes_and_detaches_on_declaration_mutati
     assert!(same_core(&declarations, &fork));
     assert!(!declarations.app_check_sigs.contains_key(&main));
     assert!(!declarations.bound_check_sigs.contains_key(&main));
-    fork.value_sigs.remove(&main);
+    // Only a declaration pass can write the core: `World` has no `DerefMut`
+    // (#350). Such a pass detaches the fork and leaves the memo's core alone.
+    fork.extend_decls(&fx.db, true);
     assert!(!same_core(&declarations, &fork));
-    assert!(!fork.value_sigs.contains_key(&main));
     assert!(declarations.value_sigs.get(&main) == Some(&original));
     assert!(checked.value_sigs.get(&main) == Some(&original));
 }

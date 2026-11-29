@@ -105,6 +105,26 @@ pub struct World {
     /// merge must not promote it back to `Some`. Whole-program builds populate
     /// it identically, so the two paths stay value-comparable.
     pub callsite_param_conflicts: HashSet<(DefId, usize)>,
+    // The routed page carriers live on the shell, not in `WorldDecls`: the
+    // check world re-runs their fixpoint over the app bodies
+    // (`World::extend_query_bodies`), and a write to a `WorldDecls` field
+    // there would deep-copy the whole declaration core that the
+    // `type_world_query` memo still shares (#350).
+    /// The defs whose uses tie a routed page type to the model's `page`
+    /// field (v0.30.0, [`crate::obligations`] `PageTie`): `Std.App.withRoutes`,
+    /// `Std.App.withOnNavigate` and every user def that reaches one of them. At each use on the check path, every
+    /// `App f s page model msg key` in the instance is tied, so a generic
+    /// helper is checked at each caller.
+    pub routed_page_carriers: HashSet<DefId>,
+    /// A user def is in [`World::routed_page_carriers`]: the program sets
+    /// routes or a navigation hook. The rule for a runner use with no def
+    /// under inference ([`crate::obligations::ties_served_app`]).
+    pub routed_page_user_carriers: bool,
+    /// The user defs whose runner uses are tied (the served tie,
+    /// [`crate::obligations::ties_served_app`]): every user carrier and
+    /// every user def that a carrier reaches. A runner use in any other def
+    /// serves an app with no routes and no navigation hook.
+    pub routed_page_served_defs: HashSet<DefId>,
 }
 
 /// Declaration-only channels completed by passes 1–4. Body-derived channels,
@@ -133,21 +153,6 @@ pub struct WorldDecls {
     /// The `Res::Kernel` face of [`World::bound_check_sigs`], keyed
     /// `(pseudo-module, func)`.
     pub bound_kernel_sigs: HashMap<(String, String), Scheme>,
-    /// The defs whose uses tie a routed page type to the model's `page`
-    /// field (v0.30.0, [`crate::obligations`] `PageTie`): `Std.App.withRoutes`,
-    /// `Std.App.withOnNavigate` and every user def that reaches one of them. At each use on the check path, every
-    /// `App f s page model msg key` in the instance is tied, so a generic
-    /// helper is checked at each caller.
-    pub routed_page_carriers: HashSet<DefId>,
-    /// A user def is in [`World::routed_page_carriers`]: the program sets
-    /// routes or a navigation hook. The rule for a runner use with no def
-    /// under inference ([`crate::obligations::ties_served_app`]).
-    pub routed_page_user_carriers: bool,
-    /// The user defs whose runner uses are tied (the served tie,
-    /// [`crate::obligations::ties_served_app`]): every user carrier and
-    /// every user def that a carrier reaches. A runner use in any other def
-    /// serves an app with no routes and no navigation hook.
-    pub routed_page_served_defs: HashSet<DefId>,
     /// The raw route APIs that tie a page type to the model's `page` field at
     /// their own use (`Live.config`, `Spa.withRoutes`, `Spa.withNotFound`,
     /// `Live.withOnNavigate`, `Spa.withOnNavigate`).
@@ -243,13 +248,24 @@ impl std::ops::Deref for World {
     }
 }
 
-impl std::ops::DerefMut for World {
-    fn deref_mut(&mut self) -> &mut Self::Target {
+impl World {
+    /// The declaration core, for WRITING. Only the declaration passes (1-4,
+    /// [`World::extend_decls`] and the helpers it calls) write it, on a world
+    /// that owns its core. There is no `DerefMut` on purpose (#350): a write
+    /// through one after `type_world_query` returned would `Arc::make_mut` the
+    /// core while the salsa memo shares it, and deep-copy every declaration.
+    /// A body-derived channel belongs on the `World` shell instead.
+    pub(crate) fn decls_mut(&mut self) -> &mut WorldDecls {
         std::sync::Arc::make_mut(&mut self.decls)
     }
-}
 
-impl World {
+    /// Does this world share its declaration core with `other` (the same
+    /// allocation, not an equal copy)? The check world is built on the
+    /// declaration world and must not copy its core (#350).
+    pub fn shares_decls_with(&self, other: &World) -> bool {
+        std::sync::Arc::ptr_eq(&self.decls, &other.decls)
+    }
+
     /// Exact resolved record-alias constructor declaration. Never consult the
     /// ambiguous bare alias table or grant by a printed/name-shape heuristic.
     pub(crate) fn is_record_constructor(&self, db: &dyn SkyDb, def: DefId) -> bool {
@@ -895,6 +911,7 @@ impl World {
                 if let ast::Decl::Union(u) = &decl {
                     if let Some(name) = u.name().map(|t| t.text().to_string()) {
                         world
+                            .decls_mut()
                             .union_keys
                             .insert(crate::nominal::qualify(&mname, &name));
                     }
@@ -931,13 +948,20 @@ impl World {
                         // so it never depends on the overwrite either.)
                         let body_bare = a.ty().map(|t| ast_type_to_ty(&t)).unwrap_or(Ty::Error);
                         if !world.aliases.contains_key(&name) {
-                            world.alias_definer.insert(name.clone(), m);
+                            world.decls_mut().alias_definer.insert(name.clone(), m);
                         }
-                        world.aliases.entry(name.clone()).or_insert(AliasDef {
-                            params: params.clone(),
-                            body: body_bare,
-                        });
-                        world.alias_keys.insert(format!("{mname}.{name}"));
+                        world
+                            .decls_mut()
+                            .aliases
+                            .entry(name.clone())
+                            .or_insert(AliasDef {
+                                params: params.clone(),
+                                body: body_bare,
+                            });
+                        world
+                            .decls_mut()
+                            .alias_keys
+                            .insert(format!("{mname}.{name}"));
                         if let Some(t) = a.ty() {
                             alias_stash.push((m, name, params, t));
                         }
@@ -945,7 +969,7 @@ impl World {
                 }
             }
         }
-        world.kernel_types = kernel_type_names(db);
+        world.decls_mut().kernel_types = kernel_type_names(db);
         // The import closure of each module that wrote a bare alias entry, for
         // `protect_set`: a module that imports `m` is downstream of `m`, and
         // its alias never answers a bare name in `m`'s signatures.
@@ -955,7 +979,7 @@ impl World {
                 && !world.alias_definer_imports.contains_key(&d)
             {
                 let closure = import_closure(db, d);
-                world.alias_definer_imports.insert(d, closure);
+                world.decls_mut().alias_definer_imports.insert(d, closure);
             }
         }
         // ---- pass 1b: resolve each alias body against its OWN module and the
@@ -965,7 +989,7 @@ impl World {
         for (m, name, params, t) in &alias_stash {
             let mname = db.module_name(*m).to_string();
             let body = resolve_type_names(db, *m, t, world.type_keys());
-            world.alias_by_mod.insert(
+            world.decls_mut().alias_by_mod.insert(
                 format!("{mname}.{name}"),
                 AliasDef {
                     params: params.clone(),
@@ -982,7 +1006,10 @@ impl World {
             // Passed to `expand` so the bare `aliases` fallback can't rewrite a
             // union `Model` into a foreign same-named alias (#164 follow-up).
             let protect = world.protect_set(db, m);
-            world.protect_by_mod.insert(mname.clone(), protect.clone());
+            world
+                .decls_mut()
+                .protect_by_mod
+                .insert(mname.clone(), protect.clone());
             let tree = db.module_parse(m).tree();
             for decl in tree.decls() {
                 match &decl {
@@ -995,9 +1022,10 @@ impl World {
                         let expanded = world.expand(&raw, 0, &protect, None);
                         let scheme = Scheme::generalize(expanded);
                         let def = intern_value(db, m, &name);
-                        world.value_sigs.insert(def, scheme.clone());
+                        world.decls_mut().value_sigs.insert(def, scheme.clone());
                         if let Some(p) = &pseudo {
                             world
+                                .decls_mut()
                                 .kernel_sigs
                                 .entry((p.clone(), name.clone()))
                                 .or_insert(scheme);
@@ -1018,9 +1046,13 @@ impl World {
                             let expanded = world.expand(&raw, 0, &protect, None);
                             let scheme = record_ctor_scheme(&expanded);
                             let def = intern_value(db, m, &name);
-                            world.value_sigs.entry(def).or_insert(scheme.clone());
+                            world
+                                .decls_mut()
+                                .value_sigs
+                                .entry(def)
+                                .or_insert(scheme.clone());
                             // record-alias ctor is also reachable as Res::Ctor
-                            world.ctors.entry(name).or_insert(scheme);
+                            world.decls_mut().ctors.entry(name).or_insert(scheme);
                         }
                     }
                     _ => {}
@@ -1693,7 +1725,8 @@ impl World {
                 // The `Res::Kernel` key (pseudo-module, func): a bare
                 // prelude-qualified `List.reverse` / `fst` / `Maybe.withDefault`
                 // resolves here.
-                self.check_kernel_sigs
+                self.decls_mut()
+                    .check_kernel_sigs
                     .entry((pseudo.to_string(), name.to_string()))
                     .or_insert_with(|| scheme.clone());
                 // The `Res::Def` key: mirror pass-2's `intern_value` interning so
@@ -1704,7 +1737,7 @@ impl World {
                 if let Some(m) = module {
                     let def = intern_value(db, m, name);
                     if !self.value_sigs.contains_key(&def) {
-                        self.check_sigs.entry(def).or_insert(scheme);
+                        self.decls_mut().check_sigs.entry(def).or_insert(scheme);
                     }
                 }
             }
@@ -1783,10 +1816,14 @@ impl World {
         // depending on how the name resolved. Deliberately NOT value_sigs — the
         // lowerer must not treat an inferred scheme as a user annotation.
         for (def, pseudo, name, scheme) in inferred {
-            self.inferred_sigs
+            self.decls_mut()
+                .inferred_sigs
                 .entry(def)
                 .or_insert_with(|| scheme.clone());
-            self.kernel_sigs.entry((pseudo, name)).or_insert(scheme);
+            self.decls_mut()
+                .kernel_sigs
+                .entry((pseudo, name))
+                .or_insert(scheme);
         }
     }
 
@@ -1838,14 +1875,18 @@ impl World {
                 .fold(result.clone(), |acc, a| Ty::Fun(Box::new(a), Box::new(acc)));
             let scheme = Scheme::generalize(ty);
             let cdef = db.intern_def(m, &Name::new(&cn), hir::DefKind::Ctor);
-            self.ctors_by_def.insert(cdef, scheme.clone());
-            self.ctors.insert(cn.clone(), scheme);
-            self.ctor_union.insert(cn.clone(), tname.clone());
+            self.decls_mut().ctors_by_def.insert(cdef, scheme.clone());
+            self.decls_mut().ctors.insert(cn.clone(), scheme);
+            self.decls_mut()
+                .ctor_union
+                .insert(cn.clone(), tname.clone());
             names.push(cn.clone());
         }
         let type_def = db.intern_def(m, &Name::new(&tname), hir::DefKind::TypeCon);
-        self.union_members_by_def.insert(type_def, names.clone());
-        self.union_ctors.insert(tname, names);
+        self.decls_mut()
+            .union_members_by_def
+            .insert(type_def, names.clone());
+        self.decls_mut().union_ctors.insert(tname, names);
     }
 
     fn seed_builtin_ctors(&mut self) {
@@ -1853,33 +1894,37 @@ impl World {
         let e = Ty::var("e");
         let maybe_a = Ty::app("Maybe", vec![a.clone()]);
         let result_ea = Ty::app("Result", vec![e.clone(), a.clone()]);
-        self.ctors.insert(
+        self.decls_mut().ctors.insert(
             "Just".into(),
             Scheme::generalize(Ty::Fun(Box::new(a.clone()), Box::new(maybe_a.clone()))),
         );
-        self.ctors
+        self.decls_mut()
+            .ctors
             .insert("Nothing".into(), Scheme::generalize(maybe_a));
-        self.ctors.insert(
+        self.decls_mut().ctors.insert(
             "Ok".into(),
             Scheme::generalize(Ty::Fun(Box::new(a.clone()), Box::new(result_ea.clone()))),
         );
-        self.ctors.insert(
+        self.decls_mut().ctors.insert(
             "Err".into(),
             Scheme::generalize(Ty::Fun(Box::new(e), Box::new(result_ea))),
         );
-        self.ctors
+        self.decls_mut()
+            .ctors
             .insert("True".into(), Scheme::mono(Ty::app("Bool", vec![])));
-        self.ctors
+        self.decls_mut()
+            .ctors
             .insert("False".into(), Scheme::mono(Ty::app("Bool", vec![])));
         for (u, cs) in [
             ("Bool", vec!["True", "False"]),
             ("Maybe", vec!["Just", "Nothing"]),
             ("Result", vec!["Ok", "Err"]),
         ] {
-            self.union_ctors
+            self.decls_mut()
+                .union_ctors
                 .insert(u.into(), cs.iter().map(|s| s.to_string()).collect());
             for c in cs {
-                self.ctor_union.insert(c.into(), u.into());
+                self.decls_mut().ctor_union.insert(c.into(), u.into());
             }
         }
     }
