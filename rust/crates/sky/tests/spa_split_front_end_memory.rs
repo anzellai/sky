@@ -279,7 +279,10 @@ fn run() {
         for (si, n) in sizes.iter().enumerate() {
             measured.push((name.to_string(), *n, peaks[si]));
         }
-        let fields: Vec<[(&str, u64); 8]> = runs.iter().map(|r| r[pi].counters.fields()).collect();
+        let fields: Vec<Vec<(&str, u64)>> = runs
+            .iter()
+            .map(|r| r[pi].counters.fields().to_vec())
+            .collect();
         for ci in 0..fields[0].len() {
             let cname = fields[0][ci].0;
             let v: Vec<f64> = fields.iter().map(|f| f[ci].1 as f64).collect();

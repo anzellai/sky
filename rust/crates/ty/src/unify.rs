@@ -243,15 +243,97 @@ struct SkippedIds {
     before: usize,
 }
 
+/// The stored slots, in chunks of [`CHUNK`] shared copy-on-write (#350). A
+/// snapshot of the union-find ([`UnionFind`]'s `Clone`) copies the chunk
+/// pointers, not the slots, and the first write to a chunk a snapshot still
+/// shares copies that one chunk. A store that is cloned and rolled back many
+/// times (a trial unification) so costs the chunks it writes, not its size.
+/// Every chunk but the last holds exactly [`CHUNK`] slots, so a dense index
+/// splits into a chunk and an offset with a shift and a mask.
+#[derive(Default, Clone, Debug)]
+struct Chunks {
+    chunks: Vec<Arc<Vec<Slot>>>,
+    len: usize,
+}
+
+const CHUNK_BITS: u32 = 14;
+/// Slots per chunk: 16Ki.
+const CHUNK: usize = 1 << CHUNK_BITS;
+
+impl Chunks {
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The chunk to write `chunk` into, copied first if a snapshot shares it.
+    /// Returns the slots copied (0 or the chunk's length).
+    fn writable(&mut self, chunk: usize) -> (&mut Vec<Slot>, u64) {
+        let arc = &mut self.chunks[chunk];
+        let copied = if Arc::get_mut(arc).is_none() {
+            arc.len() as u64
+        } else {
+            0
+        };
+        if copied > 0 {
+            crate::counters::UF_COPIED_SLOTS.add(copied);
+        }
+        (Arc::make_mut(arc), copied)
+    }
+
+    /// Append one slot. Returns the slots copied (see [`Chunks::writable`]).
+    fn push(&mut self, slot: Slot) -> u64 {
+        // A full (or no) last chunk starts a new one. A chunk grows like a
+        // `Vec`, so a small store holds no more than it uses.
+        if self.len & (CHUNK - 1) == 0 {
+            self.chunks.push(Arc::new(Vec::new()));
+        }
+        let last = self.chunks.len() - 1;
+        let (chunk, copied) = self.writable(last);
+        chunk.push(slot);
+        self.len += 1;
+        copied
+    }
+
+    fn get(&self, dense: usize) -> &Slot {
+        assert!(dense < self.len, "type-variable slot out of range");
+        &self.chunks[dense >> CHUNK_BITS][dense & (CHUNK - 1)]
+    }
+
+    fn get_mut(&mut self, dense: usize) -> (&mut Slot, u64) {
+        assert!(dense < self.len, "type-variable slot out of range");
+        let (chunk, copied) = self.writable(dense >> CHUNK_BITS);
+        (&mut chunk[dense & (CHUNK - 1)], copied)
+    }
+}
+
 /// Logical IDs retain the original allocation sequence; only live slots occupy
 /// storage. Indexing always translates a logical ID, never silently treating a
 /// reserved hole as a different live variable. Most inference runs have no holes.
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Debug)]
 struct Slots {
-    dense: Vec<Slot>,
+    dense: Chunks,
     skipped: Vec<SkippedIds>,
     logical_len: usize,
     skipped_len: usize,
+    /// Slots this store has deep-copied, its snapshot history included
+    /// (tests only; the process-wide figure is `UF_COPIED_SLOTS`).
+    #[cfg(test)]
+    copied: u64,
+}
+
+/// A snapshot shares every chunk (no slot is copied here, see [`Chunks`]).
+impl Clone for Slots {
+    fn clone(&self) -> Self {
+        crate::counters::UF_CLONES.bump();
+        Slots {
+            dense: self.dense.clone(),
+            skipped: self.skipped.clone(),
+            logical_len: self.logical_len,
+            skipped_len: self.skipped_len,
+            #[cfg(test)]
+            copied: self.copied,
+        }
+    }
 }
 
 impl Slots {
@@ -272,7 +354,11 @@ impl Slots {
             .checked_add(1)
             .expect("type-variable ID limit exceeded");
         crate::counters::UF_STORED_SLOTS.bump();
-        self.dense.push(slot);
+        let _copied = self.dense.push(slot);
+        #[cfg(test)]
+        {
+            self.copied += _copied;
+        }
         self.logical_len = next;
     }
 
@@ -343,23 +429,23 @@ impl Slots {
             id - previous.before - (previous.end - previous.start)
         }
     }
-
-    #[cfg(test)]
-    fn as_slice(&self) -> &[Slot] {
-        &self.dense
-    }
 }
 
 impl std::ops::Index<usize> for Slots {
     type Output = Slot;
     fn index(&self, logical: usize) -> &Slot {
-        &self.dense[self.dense_index(logical)]
+        self.dense.get(self.dense_index(logical))
     }
 }
 impl std::ops::IndexMut<usize> for Slots {
     fn index_mut(&mut self, logical: usize) -> &mut Slot {
         let dense = self.dense_index(logical);
-        &mut self.dense[dense]
+        let (slot, _copied) = self.dense.get_mut(dense);
+        #[cfg(test)]
+        {
+            self.copied += _copied;
+        }
+        slot
     }
 }
 
@@ -792,7 +878,11 @@ impl UnionFind {
             r
         };
         while let Slot::Link(p) = self.slots[v.0 as usize] {
-            self.slots[v.0 as usize] = Slot::Link(root);
+            // A slot that already points at the root is not written: a write
+            // copies a chunk a snapshot shares (see `Chunks`).
+            if p != root {
+                self.slots[v.0 as usize] = Slot::Link(root);
+            }
             v = p;
         }
         root
@@ -2927,7 +3017,7 @@ mod sparse_reservation_storage_tests {
             }
             assert_eq!(uf.var_count(), width * (reserved_per_update + 1));
             assert_eq!(
-                uf.slots.as_slice().len(),
+                uf.slots.stored_len(),
                 width,
                 "unreachable reservations consumed physical UF slots"
             );
@@ -3053,6 +3143,41 @@ mod sparse_reservation_equivalence_tests {
         assert_eq!(clone.occurs_scratch.mark.len(), 3);
     }
 
+    /// A snapshot is cheap (#350): cloning the store shares its slots, and a
+    /// write after the clone copies only the chunk it touches, in either
+    /// copy. The original and the clone stay independent.
+    #[test]
+    fn a_snapshot_copies_only_the_chunks_written_after_it() {
+        let mut uf = UnionFind::new();
+        let vars: Vec<TyVarId> = (0..100_000).map(|_| uf.fresh_flex()).collect();
+        let int = uf.fresh(Content::Structure(FlatTy::App(Name::new("Int"), vec![])));
+        let before = uf.slots.copied;
+        let mut snap = uf.clone();
+        // One write in the clone and one in the original, far apart.
+        snap.unify(vars[3], int).unwrap();
+        uf.unify(vars[90_000], int).unwrap();
+        let copied = (snap.slots.copied - before) + (uf.slots.copied - before);
+        assert!(
+            copied <= 4 * 16_384,
+            "a snapshot and two writes copied {copied} slots of {}",
+            uf.slots.stored_len()
+        );
+        // Each copy sees only its own write.
+        assert!(matches!(uf.content(vars[3]), Content::Flex));
+        assert!(matches!(snap.content(vars[90_000]), Content::Flex));
+        assert!(matches!(
+            snap.content(vars[3]),
+            Content::Structure(FlatTy::App(..))
+        ));
+        assert!(matches!(
+            uf.content(vars[90_000]),
+            Content::Structure(FlatTy::App(..))
+        ));
+        // Rolling back to the snapshot drops the original's write.
+        uf = snap;
+        assert!(matches!(uf.content(vars[90_000]), Content::Flex));
+    }
+
     #[test]
     fn logical_id_exhaustion_is_checked_before_storage_or_literal_publication() {
         let mut uf = UnionFind::new();
@@ -3061,17 +3186,17 @@ mod sparse_reservation_equivalence_tests {
             // The final representable ID is valid on hosts that can store its
             // one-past count. This allocates exactly one physical slot.
             assert_eq!(uf.fresh_flex(), TyVarId(u32::MAX));
-            assert_eq!(uf.slots.as_slice().len(), 1);
+            assert_eq!(uf.slots.stored_len(), 1);
         }
         let count = uf.var_count();
-        let stored = uf.slots.as_slice().len();
+        let stored = uf.slots.stored_len();
         let literals = uf.int_literals.len();
         let rejected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             uf.fresh(Content::FlexSuper(SuperType::IntLit));
         }));
         assert!(rejected.is_err());
         assert_eq!(uf.var_count(), count);
-        assert_eq!(uf.slots.as_slice().len(), stored);
+        assert_eq!(uf.slots.stored_len(), stored);
         assert_eq!(uf.int_literals.len(), literals);
     }
 
