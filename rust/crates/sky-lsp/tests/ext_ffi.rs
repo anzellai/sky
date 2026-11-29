@@ -7,8 +7,10 @@
 //! github.com/google/uuid surface) as Phase A.
 
 mod common;
+mod fixture_text;
 
 use common::*;
+use fixture_text::*;
 use sky_lsp::Analysis;
 use tower_lsp::lsp_types::HoverContents;
 

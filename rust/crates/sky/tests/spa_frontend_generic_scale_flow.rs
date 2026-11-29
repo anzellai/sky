@@ -21,7 +21,7 @@
 //! stay under [`MAX_INSTANCE_BYTES_PER_TYPE`]. It also reports the compiled
 //! function count and the largest function, and bounds their growth.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 #[path = "../src/live_gate.rs"]

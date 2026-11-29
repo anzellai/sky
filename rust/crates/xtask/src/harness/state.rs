@@ -93,9 +93,11 @@ impl GateState {
 
     /// Does this state let the gate count as covering its surfaces?
     ///
-    /// Consumed by the coverage ledger. `Blocked` answers **false**, which is
-    /// the whole reason the state is affordable: blocking a gate lowers a
-    /// coverage number instead of preserving it.
+    /// The rule the coverage ledger applies (`member_strength`, which reads
+    /// the registry's block). `Blocked` answers **false**, which is the whole
+    /// reason the state is affordable: blocking a gate lowers a coverage
+    /// number instead of preserving it. The tests pin the rule.
+    #[cfg(test)]
     pub fn counts_as_cover(self) -> bool {
         matches!(self, GateState::Pass)
     }

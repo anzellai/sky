@@ -1,6 +1,6 @@
 //! Private immutable reuse requires a closed frontend boundary. Ordinary split
 //! RPCs remain eligible; raw reachable Go FFI conservatively keeps exact Full.
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 fn root() -> PathBuf {
     let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     while !p.join("sky-stdlib").is_dir() {

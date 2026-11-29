@@ -600,14 +600,10 @@ pub fn check(case: &GenCase, go: &str) -> Vec<PropOutcome> {
         .collect()
 }
 
-/// The emitted Go function this case's properties are about — recomputed from
-/// the axes so the manifest does not have to carry it.
+/// The emitted Go function this case's properties are about: the probe's own
+/// name for it, rebuilt from the axes so the manifest does not have to carry it.
 fn func_name(case: &GenCase) -> &'static str {
-    match case.axes.get(ESHAPE) {
-        "record_update" => "Main_bump",
-        "nested_record" => "Main_wrap",
-        _ => "Main_pick",
-    }
+    probe(&case.axes).func
 }
 
 /// `type <name> struct { A t `…`; B t `…` }` → the field names, in emitted order.
@@ -730,7 +726,13 @@ pub fn run(root: &Path) -> i32 {
                     proven += 1;
                 }
                 (None, false) => {
-                    failures.push(format!("{} [{}] {}", case.id, o.property, o.detail));
+                    failures.push(format!(
+                        "{} [{}] {}\n      the property: {}",
+                        case.id,
+                        o.property,
+                        o.detail,
+                        property(o.property).what
+                    ));
                 }
                 (None, true) => proven += 1,
             }

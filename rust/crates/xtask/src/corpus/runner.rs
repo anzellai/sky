@@ -87,7 +87,6 @@ pub struct CaseResult {
     pub id: String,
     pub stratum: &'static str,
     pub verdict: Verdict,
-    pub elapsed: Duration,
 }
 
 /// Materialise a case as a Sky project under `dir` and build + run it.
@@ -491,7 +490,6 @@ pub fn run_cases(root: &Path, cases: &[GenCase], scratch: &Path) -> Vec<CaseResu
             id: cases[0].id.clone(),
             stratum: cases[0].stratum,
             verdict,
-            elapsed,
         });
         next.store(1, Ordering::SeqCst);
         done.store(1, Ordering::SeqCst);
@@ -512,9 +510,7 @@ pub fn run_cases(root: &Path, cases: &[GenCase], scratch: &Path) -> Vec<CaseResu
                     }
                     let case = &cases[i];
                     let dir = scratch.join(format!("case-{i:05}"));
-                    let t = Instant::now();
                     let verdict = run_case(sky, &dir, case);
-                    let elapsed = t.elapsed();
                     // Reclaim as we go: a few thousand Go build trees would
                     // otherwise breach the 5 GB disk-hygiene threshold.
                     let _ = std::fs::remove_dir_all(&dir);
@@ -528,7 +524,6 @@ pub fn run_cases(root: &Path, cases: &[GenCase], scratch: &Path) -> Vec<CaseResu
                         id: case.id.clone(),
                         stratum: case.stratum,
                         verdict,
-                        elapsed,
                     });
                 })
                 .expect("spawn worker");
@@ -677,7 +672,7 @@ fn account(all: &[GenCase], results: &[CaseResult], wall: Duration) -> i32 {
                 if today.as_str() > b.expires {
                     expired.push((r.id.clone(), b.issue, b.expires));
                 } else {
-                    blocked_red.push((r.id.clone(), b.issue, b.expires));
+                    blocked_red.push((r.id.clone(), b.issue, b.expires, b.reason));
                 }
             }
             (Some(b), false) => blocked_now_green.push((r.id.clone(), b.issue)),
@@ -692,10 +687,11 @@ fn account(all: &[GenCase], results: &[CaseResult], wall: Duration) -> i32 {
             "  ---- {} BLOCKED (known product defect, still red) ----",
             blocked_red.len()
         );
-        for (id, issue, expires) in &blocked_red {
+        for (id, issue, expires, reason) in &blocked_red {
             println!("  {id}");
             println!("      issue   {issue}");
             println!("      expires {expires}");
+            println!("      reason  {reason}");
         }
     }
     if !blocked_now_green.is_empty() {

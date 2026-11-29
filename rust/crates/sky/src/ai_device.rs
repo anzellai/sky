@@ -27,7 +27,10 @@ pub const LLAMA_BUILD: &str = "b11200";
 
 /// The SHA-256 of llama.cpp's `b11200` source archive
 /// (`https://github.com/ggml-org/llama.cpp/archive/refs/tags/b11200.tar.gz`),
-/// which the workflow checks before it builds.
+/// which the workflow checks before it builds. The workflow reads it from
+/// this file (`ai-device-bundles.yml`), and the tests check its shape: no
+/// build step reads it.
+#[cfg(test)]
 pub const LLAMA_SOURCE_SHA256: &str =
     "77d9d947e1dbdbe3eccc95ae10fa5d6abf48dc3395a84673f67d59b6364b6a94";
 

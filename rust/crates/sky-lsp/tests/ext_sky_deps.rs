@@ -6,8 +6,10 @@
 //! decoy-`Main` drop, and the unfetched-dependency hint.
 
 mod common;
+mod fixture_text;
 
 use common::*;
+use fixture_text::*;
 use sky_lsp::Analysis;
 use tower_lsp::lsp_types::HoverContents;
 

@@ -190,6 +190,7 @@ const TRACKED: &[&str] = &[
 /// describing the same surface — so `emit_shape`'s
 /// `narrowing_set_matches_coerce_floor` test reads this accessor instead of
 /// keeping a copy.
+#[cfg(test)]
 pub fn tracked_tokens() -> &'static [&'static str] {
     TRACKED
 }
@@ -386,6 +387,7 @@ struct Counts {
 }
 
 impl Counts {
+    #[cfg(test)]
     fn total(&self) -> usize {
         self.by_class.total()
     }

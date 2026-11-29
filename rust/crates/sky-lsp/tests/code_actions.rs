@@ -6,7 +6,7 @@
 use sky_lsp::Analysis;
 use std::path::{Path, PathBuf};
 use tower_lsp::lsp_types::{
-    CodeActionContext, CodeActionKind, CodeActionOrCommand, Position, Range, TextEdit, Url,
+    CodeActionContext, CodeActionOrCommand, Position, Range, TextEdit, Url,
 };
 
 fn repo_root() -> PathBuf {
