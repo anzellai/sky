@@ -118,7 +118,7 @@ scattered.
 
 The ADT registries codegen populates in `init()` are read by the Sky.Live
 direct-send path (`__sky_send("MsgName", args)`), and the `MsgName` it resolves
-is **supplied by the client**. Two rules keep that safe, and both are load-bearing.
+is **supplied by the client**. Three rules keep that safe, and all three are load-bearing.
 
 **1. A constructor is keyed by the ADT that owns it, never by its bare name —
 and the ADT is package-qualified.** `rt.RegisterAdtTag` and
@@ -160,6 +160,13 @@ literally the type the handler asked for. When it cannot be determined the
 registries are skipped entirely and only the per-app `msgTags` cache remains —
 unknown scope degrades to a narrower search, never a wider one.
 
+Under `Std.App` and `Live.config` the `update` the runtime holds is an
+`any`-typed adapter, so its signature names no ADT. `liveApp.msgAdtFor`
+(`runtime-go/rt/live_direct_send.go`) then reads the ADT from a server-made
+`Msg` value: one that reached `update`, else one in the session's rendered
+handler map. `adtOfVariant` matches the variant's exact Go type against the
+registered factories, never the bare constructor name.
+
 This matters because a sealed ADT's Go interface carries no per-ADT marker
 method (`SkyVariantTag`/`SkyVariantName` only), so **every** variant struct in the
 binary structurally satisfies **every** sealed interface: Go cannot reject a
@@ -172,6 +179,18 @@ foreign variant that either selects the wrong arm silently or reaches
 in front of it.
 
 Regression gate: `runtime-go/rt/adt_registry_namespace_test.go`.
+
+**3. Within that ADT, only the constructors the app declares.** Rules 1 and 2
+stop a wire string from reaching another ADT. They do not stop it from
+reaching a constructor of the app's own `Msg` that the app only makes on the
+server (a `Task` result) or whose payload the app trusts because its view
+rendered it. So `handleEvent` and `dispatchBatched` accept a built direct-send
+`Msg` only when its name is in the app's `App.withDirectSend` list
+(`liveApp.directSend`, `runtime-go/rt/live_direct_send.go`). The default list
+is empty. A refused one gets `403` before the guard and `update` run, and an
+unknown name keeps its `400`. Handler-id events and the `__sky*` sentinels do
+not pass through this check. Regression gate:
+`runtime-go/rt/live_direct_send_test.go`.
 
 ### A.3 Kernel dispatch is static, resolved at lowering — not a runtime table
 

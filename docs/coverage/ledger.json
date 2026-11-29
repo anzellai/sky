@@ -1021,7 +1021,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3370,
+    "stdlib_entries": 3372,
     "stdlib_modules": 140,
     "surfaces_covered": 199,
     "surfaces_covered_pct": 95.2,
@@ -20966,7 +20966,7 @@
           ]
         },
         "Std.Live": {
-          "count": 34,
+          "count": 35,
           "symbols": [
             "AppConfig",
             "Route",
@@ -20983,6 +20983,7 @@
             "withAuthSliding",
             "withConsoleAuth",
             "withConsoleAuthModel",
+            "withDirectSendAllowed",
             "withDocument",
             "withDurable",
             "withEmbedded",
@@ -21390,8 +21391,8 @@
           ]
         }
       },
-      "count": 898,
-      "pct_of_denominator": 26.6
+      "count": 899,
+      "pct_of_denominator": 26.7
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -22541,7 +22542,7 @@
           ]
         },
         "Std.Live": {
-          "count": 37,
+          "count": 38,
           "symbols": [
             "AppConfig",
             "Route",
@@ -22561,6 +22562,7 @@
             "withAuthSliding",
             "withConsoleAuth",
             "withConsoleAuthModel",
+            "withDirectSendAllowed",
             "withDocument",
             "withDurable",
             "withEmbedded",
@@ -22996,7 +22998,7 @@
           ]
         }
       },
-      "count": 1015,
+      "count": 1016,
       "pct_of_denominator": 30.1
     }
   },
@@ -23110,8 +23112,8 @@
       "id": "apps:storefront",
       "modules_imported": 17,
       "path": "examples/13-skyshop",
-      "refs_generous": 105,
-      "refs_qualified": 57,
+      "refs_generous": 106,
+      "refs_qualified": 58,
       "role": "Layer2",
       "sky_files": 19,
       "sky_toml_sections": [
@@ -23604,8 +23606,8 @@
       "id": "examples/13-skyshop",
       "modules_imported": 17,
       "path": "examples/13-skyshop",
-      "refs_generous": 105,
-      "refs_qualified": 57,
+      "refs_generous": 106,
+      "refs_qualified": 58,
       "role": "Example",
       "sky_files": 19,
       "sky_toml_sections": [

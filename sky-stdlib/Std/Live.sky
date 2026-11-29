@@ -44,6 +44,7 @@ module Std.Live exposing
     , withOnNavigate
     , withGuard
     , withRefreshOnLoad
+    , withDirectSendAllowed
     , withStatic
     , withStaticUrl
     , withPort
@@ -249,6 +250,16 @@ withGuard =
 withRefreshOnLoad : List String -> AppConfig model msg -> AppConfig model msg
 withRefreshOnLoad =
     Ffi.kernel "Live_withRefreshOnLoad"
+
+
+-- | The `Msg` constructor names a direct-send event (`__sky_send("Name",
+-- args)` from the page's JavaScript, no handler id) may name. With none, no
+-- constructor is accepted; a refused event gets HTTP 403. Events the view
+-- binds and the runtime's `__sky*` events are not affected.
+-- `App.withDirectSend` sets it.
+withDirectSendAllowed : List String -> AppConfig model msg -> AppConfig model msg
+withDirectSendAllowed =
+    Ffi.kernel "Live_withDirectSendAllowed"
 
 
 -- | Serve a static directory at `/static` (override the mount with

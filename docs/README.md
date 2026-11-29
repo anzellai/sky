@@ -15,6 +15,8 @@ plans, audits, the retired compilers) is in [`history/`](history/).
   workarounds.
 * [`migration/`](migration/): what changes between minors (`v0.27.md`,
   `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`), as loud, loud at run time and silent.
+  `direct-send.md` is the unreleased change to Sky.Live direct-send
+  (`App.withDirectSend`).
 * [`sky-toml.md`](sky-toml.md): every `sky.toml` key and environment variable.
 
 ## One entry point: `Std.App`
