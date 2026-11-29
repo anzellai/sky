@@ -3321,7 +3321,8 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			app.logUnknownMsg(req.Msg, "direct-send")
-			http.Error(w, "unknown Msg constructor: "+req.Msg, 400)
+			// The name is client input: cut it like the log line.
+			http.Error(w, "unknown Msg constructor: "+truncateLogName(req.Msg, unknownMsgNameMax), 400)
 			return
 		}
 		// A real constructor the app did not declare for direct-send

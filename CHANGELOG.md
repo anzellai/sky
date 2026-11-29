@@ -105,13 +105,16 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   with an unknown `Msg` name wrote one log line with the full name on every
   request. Now the log line cuts the name to 64 bytes, names each name once,
   and after 64 different names writes one line that says it logs no more. The
-  reply stays `400 unknown Msg constructor`.
+  reply stays `400 unknown Msg constructor`, and it cuts the name to 64 bytes
+  too.
 - **`window.__sky_send(name, args, options)` with options is a direct-send.**
   The client sent the options object as the handler id, so the server saw a
   handler it could not find and answered with a re-render, not the direct-send
   answer. It now sends the options as options and no handler id, so a declared
   constructor reaches `update` and an undeclared one gets the `403` and the
-  console hint.
+  console hint. A string third argument is still a handler id, as before:
+  `window.__sky_send(name, args, handlerId)` (options, if any, are then the
+  fourth argument) sends that handler id and is not a direct-send.
 - **A refused Sky.Live event keeps the page.** A `4xx` reply to an event (an
   unknown `Msg` constructor, a refused direct-send) carries an error text, and
   the browser client patched that text in as the view, so the page went

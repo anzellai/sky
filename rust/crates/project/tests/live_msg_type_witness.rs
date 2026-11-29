@@ -113,6 +113,68 @@ main =
     );
 }
 
+/// The pipe forms `{ … } |> App.app` and `App.app <| { … }` (and the same for
+/// `App.web`) lower through `lower_pipe`, not the `Expr::Call` arm. They must
+/// carry the witness too: the witness is added in `lower_call`, which every
+/// call form reaches.
+#[test]
+fn every_pipe_form_of_app_and_web_carries_its_witness() {
+    let tea = "{ init = init, update = update, view = view, subscriptions = \\_ -> Sub.none }";
+    for (ctor, view_import, view_ty, view_body) in [
+        (
+            "app",
+            "import Std.Ui as Ui exposing (Element)",
+            "Element Msg",
+            "Ui.text model.auth",
+        ),
+        (
+            "web",
+            "import Std.Html as Html exposing (Html)",
+            "Html Msg",
+            "Html.text model.auth",
+        ),
+    ] {
+        for (form, built) in [
+            ("forward", format!("({tea} |> App.{ctor})")),
+            ("backward", format!("(App.{ctor} <| {tea})")),
+        ] {
+            let src = format!(
+                r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+{view_import}
+
+{COMMON}
+
+view : Model -> {view_ty}
+view model =
+    {view_body}
+
+
+main : Task Error ()
+main =
+    App.runLive
+        ({built}
+            |> App.withNotFound ()
+            |> App.withDirectSend [ "AuthChanged" ]
+        )
+"#
+            );
+            let go = emit(&format!("pipe-{ctor}-{form}"), &src);
+            assert!(
+                go.contains(&format!("rt.AppWithLiveMsgType(Std_App_{ctor}("))
+                    && go.contains("rt.LiveMsgTypeOf[Main_Msg]()"),
+                "App.{ctor} in the {form} pipe form must carry the Msg type witness:\n{go}"
+            );
+            assert_eq!(go.matches("rt.LiveMsgTypeOf[").count(), 1, "{go}");
+        }
+    }
+}
+
 #[test]
 fn a_live_config_with_a_concrete_msg_type_carries_its_witness() {
     let src = format!(

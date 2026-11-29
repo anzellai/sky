@@ -2175,12 +2175,18 @@ function __skyResizeImage(file, maxW, maxH, cb) {
 }
 
 // Expose programmatic dispatch for custom JS integrations (e.g. Firebase
-// auth callbacks that need to send a Msg after the SDK resolves). It is a
-// direct-send: the Msg name and its arguments, never a handler id, so the
-// server applies App.withDirectSend. opts are __skySend's options (it used to
-// pass them as the handler id, which turned an options object into a handler
-// id the server could not resolve).
-window.__sky_send = function(msgName, args, opts) { __skySend(msgName, args, "", opts); };
+// auth callbacks that need to send a Msg after the SDK resolves). Two forms:
+//   __sky_send(msgName, args)              a direct-send (App.withDirectSend)
+//   __sky_send(msgName, args, opts)        the same, with __skySend's options
+//   __sky_send(msgName, args, hid, opts?)  a string third argument is a
+//                                          handler id, as before; opts are
+//                                          the fourth argument
+// An options object never travels as the handler id (the server could not
+// resolve it, and answered a view desync instead of the direct-send hint).
+window.__sky_send = function(msgName, args, a3, a4) {
+  if (typeof a3 === "string") { __skySend(msgName, args, a3, a4); }
+  else { __skySend(msgName, args, "", a3); }
+};
 // __skyIsPage: a page fetch answer the client patches in. A 2xx, or the app's
 // NotFound page, which the server sends with 404 and its render id
 // (X-Sky-View). Any other answer (a plain 404 "session not found", a 5xx) is

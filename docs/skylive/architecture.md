@@ -556,7 +556,8 @@ from the browser.
 | An event the view binds (`Events.onClick`, `Ui.onInput`, `Ui.onFile`, `Events.on "<name>"`, a widget island's event) | No. It carries a handler id. |
 | The runtime's own events (`__skySessionPing`, `__skyResync`, `__skyFragment`, `__skyViewport`) | No. They are not `Msg` constructors. |
 | `Sub.onFragment`, `Sub.onBreakpoint`, `Sub.viewport` | No. The server makes the `Msg` from the app's own subscription. |
-| `window.__sky_send("Name", args)` with no handler id | Yes. |
+| `window.__sky_send("Name", args)` or `window.__sky_send("Name", args, options)` (an options object, no handler id) | Yes. |
+| `window.__sky_send("Name", args, handlerId)` (a string third argument is a handler id; options, if any, come fourth) | No. It carries a handler id. |
 | The same event in the unload beacon's batch | Yes. The same list applies. |
 
 **What a refused event does.** The server answers `403` with a text that names

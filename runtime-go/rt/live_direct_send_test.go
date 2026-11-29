@@ -260,6 +260,27 @@ func TestDirectSend_UnknownConstructorStays400(t *testing.T) {
 	}
 }
 
+// The 400 reply names the client's string too, so it is cut like the log
+// line: a long name never comes back whole, and a cut keeps UTF-8 valid.
+func TestDirectSend_UnknownConstructorReplyIsCut(t *testing.T) {
+	f := newDsFixture(t, nil)
+	name := "N" + strings.Repeat("é", 2000)
+	rr := f.post(t, fmt.Sprintf(`{"sessionId":"sid-ds","seq":1,"msg":%q,"args":[]}`, name))
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
+	if !strings.HasPrefix(body, "unknown Msg constructor: ") {
+		t.Fatalf("body = %q, want the unknown-constructor error", body)
+	}
+	if len(body) > len("unknown Msg constructor: ")+unknownMsgNameMax+16 {
+		t.Fatalf("a reply of %d bytes: the name is not cut", len(body))
+	}
+	if !utf8.ValidString(body) {
+		t.Fatalf("a cut name split a UTF-8 sequence: %q", body)
+	}
+}
+
 // The unload beacon's batch takes the same allowlist: an undeclared entry is
 // dropped, a declared entry dispatches.
 func TestDirectSend_BatchUsesTheAllowlist(t *testing.T) {
@@ -582,6 +603,37 @@ func TestUnknownMsg_LogIsBounded(t *testing.T) {
 // the options must not travel as the handler id (an object handler id is a
 // view desync on the server, not the direct-send refusal and its hint).
 func TestLiveJS_SkySendWithOptionsIsADirectSend(t *testing.T) {
+	got := runSkySendHarness(t, []string{
+		`window.__sky_send("AuthChanged", ["tok"], { noLoader: true })`,
+		`window.__sky_send("MapClicked", [1, 2])`,
+	})
+	want := `[{"msg":"AuthChanged","hid":"","args":["tok"]},{"msg":"MapClicked","hid":"","args":[1,2]}]`
+	if got != want {
+		t.Fatalf("posted events:\n got %s\nwant %s", got, want)
+	}
+}
+
+// `window.__sky_send(name, args, handlerId)` with a string third argument
+// still sends that handler id, and a fourth argument is the options. App
+// scripts (`window.__sky_send("", [u], hid)`) and the resilience desync
+// scenario (`window.__sky_send('Increment', [], 'sky-999-9.click')`) depend
+// on it.
+func TestLiveJS_SkySendWithStringThirdArgIsTheHandlerId(t *testing.T) {
+	got := runSkySendHarness(t, []string{
+		`window.__sky_send("Increment", [], "sky-999-9.click")`,
+		`window.__sky_send("Picked", ["u"], "sky-1-2.change", { noLoader: true })`,
+	})
+	want := `[{"msg":"Increment","hid":"sky-999-9.click","args":[]},{"msg":"Picked","hid":"sky-1-2.change","args":["u"]}]`
+	if got != want {
+		t.Fatalf("posted events:\n got %s\nwant %s", got, want)
+	}
+}
+
+// runSkySendHarness loads the Sky.Live client in a node VM, runs each JS
+// call in order, and returns the posted events as [{msg, hid, args}, ...]
+// JSON.
+func runSkySendHarness(t *testing.T, calls []string) string {
+	t.Helper()
 	node := requireNode(t)
 	harness := `
 const vm = require("vm");
@@ -618,11 +670,11 @@ const g = (n) => vm.runInContext(n, sandbox);
 g('__skyPatch = function () {}; __skyHandleResponse = function (s, a, apply) { apply(); };');
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 (async () => {
-  g('window.__sky_send("AuthChanged", ["tok"], { noLoader: true })');
-  await settle();
-  g('window.__sky_send("MapClicked", [1, 2])');
-  await settle();
-  const ev = posted.filter((b) => b.msg === "AuthChanged" || b.msg === "MapClicked");
+  for (const c of JSON.parse(process.argv[3])) {
+    g(c);
+    await settle();
+  }
+  const ev = posted.filter((b) => b.seq !== undefined && b.msg !== "");
   process.stdout.write(JSON.stringify(ev.map((b) => ({ msg: b.msg, hid: b.handlerId, args: b.args }))));
 })().catch((e) => { process.stdout.write("HARNESS-ERROR " + e.stack); process.exit(1); });
 `
@@ -635,12 +687,13 @@ const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) =
 	if err := os.WriteFile(harnessPath, []byte(harness), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, harnessPath, jsPath).CombinedOutput()
+	callsJSON, err := json.Marshal(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, harnessPath, jsPath, string(callsJSON)).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node harness failed: %v\n%s", err, out)
 	}
-	want := `[{"msg":"AuthChanged","hid":"","args":["tok"]},{"msg":"MapClicked","hid":"","args":[1,2]}]`
-	if got := strings.TrimSpace(string(out)); got != want {
-		t.Fatalf("posted events:\n got %s\nwant %s", got, want)
-	}
+	return strings.TrimSpace(string(out))
 }

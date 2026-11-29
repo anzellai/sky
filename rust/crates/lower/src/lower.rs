@@ -4528,10 +4528,7 @@ impl<'a> Ctx<'a> {
                 self.lower_numeric_reference(e)
                     .unwrap_or_else(|| self.lower_var(res, actual, expected))
             }
-            Expr::Call(callee, args) => {
-                let call = self.lower_call(*callee, args, actual);
-                self.tag_app_msg_type(*callee, args, call)
-            }
+            Expr::Call(callee, args) => self.lower_call(*callee, args, actual),
             Expr::Binop { op, lhs, rhs, .. } => self.lower_binop(op.as_str(), *lhs, *rhs, actual),
             Expr::Negate(inner) => {
                 let x = self.lower_expr(*inner, actual);
@@ -6112,7 +6109,16 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// Every saturated call goes through here: a direct `f x`, and both pipe
+    /// forms (`x |> f`, `f <| x`, via `lower_pipe`). So the `Std.App` Msg-type
+    /// witness (`tag_app_msg_type`) is added at this one point, whatever form
+    /// the source used for `App.app` / `App.web`.
     fn lower_call(&mut self, callee: ExprId, args: &[ExprId], actual: &GoTy) -> GoExpr {
+        let call = self.lower_call_untagged(callee, args, actual);
+        self.tag_app_msg_type(callee, args, call)
+    }
+
+    fn lower_call_untagged(&mut self, callee: ExprId, args: &[ExprId], actual: &GoTy) -> GoExpr {
         // A canonical `Codec.auto` / `Codec.autoCamel` call: its witness type is
         // a root of the generated typed codecs (lower/auto_codec.rs). Recording
         // it changes nothing this call emits.
@@ -7091,18 +7097,6 @@ impl<'a> Ctx<'a> {
             }
             return self.kernel_call_lowered(go, lowered, actual);
         }
-        // Sky.Spa client dispatch de-reflection (docs/skyspa/prod-web.md Path A).
-        // `Spa.config { init, update, view, subscriptions }` normally lowers its
-        // record to an all-`any` anonymous struct the wasm driver
-        // reflect-dispatches (`sky_call`/`sky_call2` → `reflect.Value.Call`),
-        // which TinyGo cannot compile. For the Sky.Spa target emit an
-        // `rt.SpaFns{…}` of typed adapter CLOSURES that call the app's concrete
-        // `Main_update`/`Main_view`/… directly (type assertions, not reflect).
-        // The Sky.Live / Tui / Webview SERVER path lowers `Live.config` — a
-        // DIFFERENT kernel — so it is untouched and still emits the all-`any`
-        // reflect form. On any shape it cannot handle this returns to the normal
-        // path, which stays byte-identical (the runtime `Spa_config` keeps a
-        // reflect fallback for a non-literal config).
         // `Live.config { init, update, ... }` with a concrete Msg type: hand the
         // runtime that type at config time (see `live_msg_type_of_tea`).
         if go == "rt.Live_config" && args.len() == 1 {
@@ -7118,6 +7112,18 @@ impl<'a> Ctx<'a> {
                 );
             }
         }
+        // Sky.Spa client dispatch de-reflection (docs/skyspa/prod-web.md Path A).
+        // `Spa.config { init, update, view, subscriptions }` normally lowers its
+        // record to an all-`any` anonymous struct the wasm driver
+        // reflect-dispatches (`sky_call`/`sky_call2` → `reflect.Value.Call`),
+        // which TinyGo cannot compile. For the Sky.Spa target emit an
+        // `rt.SpaFns{…}` of typed adapter CLOSURES that call the app's concrete
+        // `Main_update`/`Main_view`/… directly (type assertions, not reflect).
+        // The Sky.Live / Tui / Webview SERVER path lowers `Live.config` — a
+        // DIFFERENT kernel — so it is untouched and still emits the all-`any`
+        // reflect form. On any shape it cannot handle this returns to the normal
+        // path, which stays byte-identical (the runtime `Spa_config` keeps a
+        // reflect fallback for a non-literal config).
         if go == "rt.Spa_config" && args.len() == 1 {
             let saved = self.local_counter;
             if let Some(fns) = self.try_lower_spa_fns(args[0]) {

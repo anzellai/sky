@@ -7,7 +7,10 @@ JavaScript sends a `Msg` with `window.__sky_send("Name", args)`.
   undeclared constructor then gets HTTP 403. The reply and the server log name
   the fix.
 - Who is affected: an app whose own script calls `__sky_send` with no handler
-  id. Events that the view binds (`Events.onClick`, `Ui.onInput`, `Ui.onFile`,
+  id: `window.__sky_send("Name", args)`, or `window.__sky_send("Name", args,
+  options)` with an options object as the third argument. A string third
+  argument is a handler id (`window.__sky_send("Name", args, handlerId)`,
+  options fourth), and such a call is not a direct-send. Events that the view binds (`Events.onClick`, `Ui.onInput`, `Ui.onFile`,
   `Events.on "<name>"`, widget islands) are not affected. The runtime's own
   events (`__skySessionPing`, `__skyResync`, `__skyFragment`,
   `__skyViewport`) and the `Sub.onFragment` / `Sub.onBreakpoint` /
