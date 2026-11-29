@@ -11,6 +11,37 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.32.3 — less build memory for a large Sky.Spa app (2026-11-29)
+
+### Fixed
+
+- **The type check no longer copies the whole declaration world.** The check
+  world is built on the declaration world and shares its declarations. A
+  later pass wrote the routed page carriers into the shared part, and that
+  write copied all of it (about 1 GB on a large app, kept until the build's
+  peak). The carriers now live beside the check world's own data, and only
+  the declaration passes can write the shared part (#350, cause 2).
+- **No `sky` process that ran the front end stays alive while `go build`
+  runs.** Each leg of a split build ran its front end and then waited
+  through its `go build`. The parent `sky build` waited through both legs.
+  Their freed memory stayed with each process (2.2 GB for each leg and 1.5
+  to 1.8 GB for the parent on a large app). Now `sky build`, `sky check` and
+  `sky spa-split --build` replace their process (`execve`) with a fresh
+  `sky` once the front end is done: a leg's new image runs the `go build`,
+  and the parent's new image (`sky __spa-legs`) builds the legs. The pid,
+  the output, the wasm-name handoff on stdin and the exit status do not
+  change. On Windows, under `--format json`, and in `sky run`, `sky watch`
+  and `sky package` the build stays in one process, as before (#350, cause
+  4).
+- **The Rust workspace builds with no compiler warnings.** About 30
+  dead-code warnings are fixed at their cause: a test-only item is now
+  `#[cfg(test)]`, a dead item is deleted, and an item a gate should read is
+  now read.
+
+Causes 1, 3, 5 and 6 of #350 (ground types in the union-find, expanded
+schemes, the lowerer's type tables, the parent's unsplit lowering) follow in
+a later patch.
+
 ## v0.32.2 — a Sky.Spa split copies every type its copied codecs name (2026-11-28)
 
 ### ⚠ Breaking changes
