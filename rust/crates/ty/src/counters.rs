@@ -67,6 +67,9 @@ pub static UF_CLONES: Counter = Counter::new();
 /// slot that a snapshot still shares. A snapshot that copied every slot made
 /// this the size of the store times the number of snapshots (#350).
 pub static UF_COPIED_SLOTS: Counter = Counter::new();
+/// Union-find slots stored frozen: a node of a ground sub-tree held as a
+/// shared descriptor, not as its own content (#350, cause 1).
+pub static UF_FROZEN_SLOTS: Counter = Counter::new();
 
 /// A point-in-time copy of every counter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,11 +84,12 @@ pub struct Snapshot {
     pub uf_stored_slots: u64,
     pub uf_clones: u64,
     pub uf_copied_slots: u64,
+    pub uf_frozen_slots: u64,
 }
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 10] {
+    pub fn fields(&self) -> [(&'static str, u64); 11] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
@@ -97,6 +101,7 @@ impl Snapshot {
             ("uf_slots", self.uf_stored_slots),
             ("uf_clones", self.uf_clones),
             ("uf_copied", self.uf_copied_slots),
+            ("uf_frozen", self.uf_frozen_slots),
         ]
     }
 
@@ -113,6 +118,7 @@ impl Snapshot {
             uf_stored_slots: self.uf_stored_slots - earlier.uf_stored_slots,
             uf_clones: self.uf_clones - earlier.uf_clones,
             uf_copied_slots: self.uf_copied_slots - earlier.uf_copied_slots,
+            uf_frozen_slots: self.uf_frozen_slots - earlier.uf_frozen_slots,
         }
     }
 }
@@ -141,5 +147,6 @@ pub fn snapshot() -> Snapshot {
         uf_stored_slots: UF_STORED_SLOTS.get(),
         uf_clones: UF_CLONES.get(),
         uf_copied_slots: UF_COPIED_SLOTS.get(),
+        uf_frozen_slots: UF_FROZEN_SLOTS.get(),
     }
 }

@@ -617,6 +617,7 @@ impl UnionFind {
         );
         let origin = TyVarId(start as u32);
         self.ground_created = true;
+        crate::counters::UF_FROZEN_SLOTS.add(shape.nodes.len() as u64);
         for node in 0..shape.nodes.len() {
             self.slots.push(Slot::Frozen {
                 frozen: FrozenRef {
@@ -733,6 +734,15 @@ impl UnionFind {
                 FlatTy::Unit => {}
             }
         }
+    }
+    /// Live slots still frozen (tests only).
+    #[cfg(test)]
+    pub(crate) fn frozen_slots_for_test(&self) -> usize {
+        (0..self.slots.len())
+            .map(|i| TyVarId(i as u32))
+            .filter(|id| self.slots.is_live_id(*id))
+            .filter(|id| matches!(&self.slots[id.0 as usize], Slot::Frozen { .. }))
+            .count()
     }
     #[cfg(test)]
     pub(crate) fn occurs_steps_for_test(&self) -> u64 {
@@ -4402,7 +4412,168 @@ mod ground_constructor_tests {
         ] {
             assert!(GroundShape::constructor(&fun(ty, Ty::Unit)).is_none());
         }
-        assert!(GroundShape::constructor(&Ty::Unit).is_none());
+        // A ground type of any shape has a descriptor (#350, P3).
+        assert_eq!(GroundShape::constructor(&Ty::Unit).unwrap().len(), 1);
+        assert_eq!(
+            GroundShape::constructor(&Ty::Tuple(vec![app("Int"), Ty::Unit]))
+                .unwrap()
+                .len(),
+            3
+        );
+    }
+    /// #350 P3: a maximal ground sub-tree of ANY shape is one frozen
+    /// instance. A random type (ground and open parts, error types, rigid,
+    /// int-literal and plain variables, bare and qualified names, records
+    /// with a field twice) is built node by node and with its maximal ground
+    /// sub-trees frozen, then the same random operations run on both: unify
+    /// any two ids (interior ids included), publish a fresh structure over
+    /// raw ids, read a content, take a snapshot, roll back to it. Every result
+    /// and the final state are equal.
+    #[test]
+    fn frozen_ground_subtrees_match_the_node_by_node_build_under_random_operations() {
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                self.0 = self
+                    .0
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                self.0 >> 33
+            }
+            fn below(&mut self, n: usize) -> usize {
+                (self.next() % n as u64) as usize
+            }
+        }
+        const NAMES: [&str; 5] = ["Int", "Basics.Int", "String", "Domain.Color", "Color"];
+        const VARS: [&str; 4] = ["a", "b", "lit", "r"];
+        fn gen(r: &mut Rng, depth: usize) -> Ty {
+            if depth == 0 || r.below(3) == 0 {
+                return match r.below(9) {
+                    0 => Ty::Var(Name::new(VARS[r.below(VARS.len())])),
+                    1 => Ty::Error,
+                    2 => Ty::Unit,
+                    _ => app(NAMES[r.below(NAMES.len())]),
+                };
+            }
+            match r.below(5) {
+                0 => fun(gen(r, depth - 1), gen(r, depth - 1)),
+                1 => Ty::App(
+                    Name::new(["List", "Maybe", "Dict", "Std.Db.Row"][r.below(4)]),
+                    (0..1 + r.below(2)).map(|_| gen(r, depth - 1)).collect(),
+                ),
+                2 => Ty::Tuple((0..2 + r.below(2)).map(|_| gen(r, depth - 1)).collect()),
+                _ => {
+                    let n = 1 + r.below(4);
+                    let twice = r.below(6) == 0;
+                    let fields = (0..n)
+                        .map(|i| {
+                            let i = if twice && i == n - 1 { 0 } else { i };
+                            (Name::new(&format!("f{i}")), gen(r, depth - 1))
+                        })
+                        .collect();
+                    let ext = (r.below(4) == 0).then(|| Name::new("row"));
+                    Ty::Record(fields, ext)
+                }
+            }
+        }
+        fn var(uf: &mut UnionFind, name: &str, vars: &mut BTreeMap<String, TyVarId>) -> TyVarId {
+            if let Some(v) = vars.get(name) {
+                return *v;
+            }
+            let v = uf.fresh(match name {
+                "lit" => Content::FlexSuper(SuperType::IntLit),
+                "r" => Content::Rigid(Name::new("r")),
+                _ => Content::Flex,
+            });
+            vars.insert(name.to_string(), v);
+            v
+        }
+        fn build(
+            uf: &mut UnionFind,
+            ty: &Ty,
+            frozen: bool,
+            vars: &mut BTreeMap<String, TyVarId>,
+        ) -> TyVarId {
+            if frozen {
+                if let Some(shape) = GroundShape::constructor(ty) {
+                    if shape.len() >= 2 {
+                        return uf.fresh_ground_constructor(shape);
+                    }
+                }
+            }
+            let flat = match ty {
+                Ty::Var(n) => return var(uf, n.as_str(), vars),
+                Ty::Error => return uf.fresh(Content::Error),
+                Ty::Unit => FlatTy::Unit,
+                Ty::App(name, args) => FlatTy::App(
+                    name.clone(),
+                    args.iter().map(|t| build(uf, t, frozen, vars)).collect(),
+                ),
+                Ty::Fun(a, b) => {
+                    let a = build(uf, a, frozen, vars);
+                    let b = build(uf, b, frozen, vars);
+                    FlatTy::Fun(a, b)
+                }
+                Ty::Tuple(xs) => {
+                    FlatTy::Tuple(xs.iter().map(|t| build(uf, t, frozen, vars)).collect())
+                }
+                Ty::Record(fields, ext) => {
+                    let mut map = BTreeMap::new();
+                    for (n, t) in fields {
+                        let v = build(uf, t, frozen, vars);
+                        map.insert(n.clone(), v);
+                    }
+                    let ext = ext.as_ref().map(|e| var(uf, e.as_str(), vars));
+                    FlatTy::Record(map, ext)
+                }
+            };
+            uf.fresh(Content::Structure(flat))
+        }
+        let mut froze = 0usize;
+        for seed in 0..400u64 {
+            let mut runs = Vec::new();
+            for frozen in [true, false] {
+                let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+                let mut uf = UnionFind::new();
+                let mut vars = BTreeMap::new();
+                let mut roots = Vec::new();
+                for _ in 0..1 + r.below(4) {
+                    let ty = gen(&mut r, 4);
+                    roots.push(build(&mut uf, &ty, frozen, &mut vars));
+                }
+                if frozen {
+                    froze += uf.frozen_slots_for_test();
+                }
+                let mut log = Vec::new();
+                let mut snap: Option<UnionFind> = None;
+                for _ in 0..30 {
+                    let n = uf.var_count();
+                    let (x, y) = (TyVarId(r.below(n) as u32), TyVarId(r.below(n) as u32));
+                    match r.below(10) {
+                        0..=4 => log.push(format!("unify {:?}", result(uf.unify(x, y)))),
+                        5 => snap = Some(uf.clone()),
+                        6 => {
+                            if let Some(s) = &snap {
+                                uf = s.clone();
+                                log.push("rollback".into());
+                            }
+                        }
+                        7 => log.push(format!("content {:?}", uf.content(x))),
+                        8 => {
+                            let t = uf.fresh(Content::Structure(FlatTy::Tuple(vec![x, y])));
+                            log.push(format!("tuple {t:?}"));
+                        }
+                        _ => {
+                            let f = uf.fresh(Content::Structure(FlatTy::Fun(x, y)));
+                            log.push(format!("fun {f:?} {:?}", result(uf.unify(f, x))));
+                        }
+                    }
+                }
+                runs.push((roots, log, snapshot(&uf, &ids(&uf))));
+            }
+            assert_eq!(runs[0], runs[1], "seed {seed}");
+        }
+        assert!(froze > 400, "the random types froze only {froze} slots");
     }
     #[test]
     fn one_level_tails_bound_actual_occurs_and_materialization_work() {

@@ -20,10 +20,15 @@ pub(crate) struct GroundShape {
     pub(super) parents: Vec<Option<usize>>,
 }
 impl GroundShape {
+    /// Nodes in the descriptor (the ids an instance takes).
+    pub(crate) fn len(&self) -> usize {
+        self.nodes.len()
+    }
+    /// The descriptor of a ground type of any shape (#350: a maximal ground
+    /// sub-tree, not only a constructor's function type), or `None` when the
+    /// type holds a variable, the error type, an open row or a record with a
+    /// field twice.
     pub(crate) fn constructor(ty: &Ty) -> Option<Arc<Self>> {
-        if !matches!(ty, Ty::Fun(..)) {
-            return None;
-        }
         let mut shape = Self {
             nodes: Vec::new(),
             parents: Vec::new(),

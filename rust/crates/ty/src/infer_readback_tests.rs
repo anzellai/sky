@@ -147,8 +147,22 @@ fn drive<'a>(
     mode: Mode,
     no_fast: bool,
 ) -> (Infer<'a>, String) {
+    drive_with(world, db, def, body, mode, no_fast, false)
+}
+
+/// [`drive`], also with the frozen ground sub-trees off (`no_ground`, #350).
+fn drive_with<'a>(
+    world: &'a World,
+    db: &'a SourceDb,
+    def: DefId,
+    body: &Body,
+    mode: Mode,
+    no_fast: bool,
+    no_ground: bool,
+) -> (Infer<'a>, String) {
     let mut inf = Infer::new(world, db).with_self_def(Some(def));
     inf.no_fast_paths = no_fast;
+    inf.no_ground_subtrees = no_ground;
     let result = match mode {
         Mode::Lower => {
             inf = inf.with_inferred(true);
@@ -221,6 +235,18 @@ fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize
                 let what = format!("{label} {}::{def:?} [{tag}]", db.module_name(m));
                 let (mut fast, fast_sum) = drive(&world, db, *def, body, mode, false);
                 let (_, slow_sum) = drive(&world, db, *def, body, mode, true);
+                // Only the frozen ground sub-trees off (#350): the same
+                // variable count, read-back, errors and obligations.
+                let (_, eager_sum) = drive_with(&world, db, *def, body, mode, false, true);
+                if fast_sum != eager_sum {
+                    let line = fast_sum
+                        .lines()
+                        .zip(eager_sum.lines())
+                        .find(|(a, b)| a != b)
+                        .map(|(a, b)| format!("frozen: {a}\n  eager: {b}"))
+                        .unwrap_or_else(|| "line counts differ".to_string());
+                    bad.push(format!("{what}: frozen ground sub-trees differ\n  {line}"));
+                }
                 if fast_sum != slow_sum {
                     let line = fast_sum
                         .lines()
@@ -612,6 +638,12 @@ fn world_is_the_same_with_and_without_fast_paths() {
             if fast != slow {
                 bad.push(label.clone());
             }
+            FORCE_NO_GROUND_SUBTREES.with(|f| f.set(true));
+            let eager = World::build(db);
+            FORCE_NO_GROUND_SUBTREES.with(|f| f.set(false));
+            if fast != eager {
+                bad.push(format!("{label} (frozen ground sub-trees)"));
+            }
             // The test is not vacuous: the world has signatures.
             assert!(!fast.value_sigs.is_empty(), "{label}: empty world");
         }
@@ -798,6 +830,9 @@ fn ground_constructor_tails_reduce_real_codec_occurs_without_changing_tables() {
                 .with_self_def(Some(*def))
                 .with_inferred(true);
             infer.no_ground_constructor = reference;
+            // The reference builds every node (#350: a ground sub-tree is
+            // frozen too, so it must be off as well).
+            infer.no_ground_subtrees = reference;
             assert_eq!(infer.no_ground_constructor, reference);
             let result = infer.infer_def_vars(body).unwrap();
             let occurs = infer.uf.occurs_steps_for_test();
@@ -844,6 +879,70 @@ fn ground_constructor_tails_reduce_real_codec_occurs_without_changing_tables() {
             runs[0].0,
             runs[1].0
         );
+    });
+}
+
+/// #350 cause 1 (P3) RED: a scheme's maximal ground sub-trees are frozen
+/// descriptor instances, whatever their shape (a record, an application, a
+/// tuple, a function), not only a record constructor's function type. The
+/// instance keeps the node-by-node ids and reads back to the same type.
+#[test]
+fn instantiated_ground_subtrees_of_any_shape_are_frozen() {
+    on_big_stack(|| {
+        let (db, _) = stdlib_db();
+        let world = World::build(&db);
+        let app = |n: &str, xs: Vec<Ty>| Ty::App(Name::new(n), xs);
+        let record = Ty::Record(
+            (0..60)
+                .map(|i| {
+                    let t = match i % 3 {
+                        0 => app("String", vec![]),
+                        1 => app("List", vec![app("Int", vec![])]),
+                        _ => Ty::Tuple(vec![app("Int", vec![]), Ty::Unit]),
+                    };
+                    (Name::new(&format!("f{i:02}")), t)
+                })
+                .collect(),
+            None,
+        );
+        // `a -> Model -> ( Model, List String )`: `Model -> ( … )` is
+        // ground, the whole type is not.
+        let ty = Ty::Fun(
+            Box::new(Ty::Var(Name::new("a"))),
+            Box::new(Ty::Fun(
+                Box::new(record.clone()),
+                Box::new(Ty::Tuple(vec![
+                    record.clone(),
+                    app("List", vec![app("String", vec![])]),
+                ])),
+            )),
+        );
+        let scheme = Scheme {
+            vars: vec![Name::new("a")],
+            ty: ty.clone(),
+        };
+        let mut inf = Infer::new(&world, &db);
+        let v = inf.instantiate(&scheme);
+        let vars = inf.uf.var_count();
+        let frozen = inf.uf.frozen_slots_for_test();
+        // One frozen instance of `Model -> ( Model, List String )`: two
+        // copies of the record (the record, 20 `String`, 20 `List Int` of 2
+        // nodes, 20 `( Int, () )` of 3: 121 nodes each), the `List String`
+        // (2), the tuple and the arrow. Only `a` and the outer arrow are not.
+        assert_eq!(frozen, 2 * 121 + 2 + 2, "frozen slots of {vars}");
+        assert_eq!(vars, frozen + 2);
+        let back = inf.read_back(v).render();
+        let mut want = ty;
+        if let Ty::Fun(a, _) = &mut want {
+            **a = Ty::Var(Name::new("t0"));
+        }
+        assert_eq!(back, want.render());
+        let mut eager = Infer::new(&world, &db);
+        eager.no_ground_subtrees = true;
+        let e = eager.instantiate(&scheme);
+        assert_eq!(eager.uf.frozen_slots_for_test(), 0);
+        assert_eq!(eager.uf.var_count(), vars, "the same ids");
+        assert_eq!(eager.read_back(e).render(), back);
     });
 }
 
