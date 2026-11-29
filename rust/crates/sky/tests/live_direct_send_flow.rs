@@ -250,6 +250,33 @@ fn post(port: u16, jar: &Path, csrf: &str, body: &str) -> (String, String) {
     (status.trim().to_string(), body.to_string())
 }
 
+/// Write `src` as `src/Main.sky` of a fresh project, `sky build` it, and return
+/// the project directory and the binary.
+fn build_app(tag: &str, src: &str) -> (PathBuf, PathBuf) {
+    let project = std::env::temp_dir().join(unique(tag));
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(
+        project.join("sky.toml"),
+        format!("name = \"{tag}\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n"),
+    )
+    .unwrap();
+    std::fs::write(project.join("src").join("Main.sky"), src).unwrap();
+    let build = run_bounded(
+        Command::new(SKY)
+            .args(["build", "src/Main.sky"])
+            .current_dir(&project),
+        "sky build src/Main.sky",
+    );
+    assert!(
+        build.status.success(),
+        "build of {tag} failed:\n{}{}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let app_bin = project.join("sky-out").join("app");
+    (project, app_bin)
+}
+
 #[test]
 // A real `go build` plus one server process. Heavy for the per-commit tier,
 // like the other compiled Sky.Live HTTP legs.
@@ -380,4 +407,188 @@ fn direct_send_accepts_only_the_constructors_the_app_declares() {
     server.stop();
     let _ = std::fs::remove_dir_all(&project);
     let _ = std::fs::remove_file(&jar);
+}
+
+/// A page whose only control is a script: the view binds no Sky event, and
+/// `init` returns `Cmd.none`. So nothing the server makes names the `Msg` type
+/// before the first direct-send, and the runtime must know it from the
+/// compiler. `Saved` is a real constructor the app does not declare.
+/// `AuthChangd` is a declared name that is not a constructor (a typo).
+const NO_HANDLER_APP_SRC: &str = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+
+type alias Model =
+    { auth : String, saved : String }
+
+
+type Msg
+    = AuthChanged String
+    | Saved String
+
+
+init : a -> ( Model, Cmd Msg )
+init _ =
+    ( { auth = "none", saved = "none" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        AuthChanged token ->
+            ( { model | auth = token }, Cmd.none )
+
+        Saved value ->
+            ( { model | saved = value }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.text ("AUTH=" ++ model.auth ++ ";SAVED=" ++ model.saved ++ ";")
+
+
+main : Task Error ()
+main =
+    App.run
+        (App.app { init = init, update = update, view = view, subscriptions = \_ -> Sub.none }
+            |> App.withNotFound ()
+            |> App.withDirectSend [ "AuthChanged", "AuthChangd" ]
+        )
+"#;
+
+/// The same page as a raw `Live.config` app.
+const NO_HANDLER_LIVE_SRC: &str = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Std.Cmd as Cmd
+import Std.Html as Html exposing (Html)
+import Std.Live as Live
+import Std.Sub as Sub
+
+
+type alias Model =
+    { auth : String, saved : String }
+
+
+type Msg
+    = AuthChanged String
+    | Saved String
+
+
+type Page
+    = Home
+
+
+init : a -> ( Model, Cmd Msg )
+init _ =
+    ( { auth = "none", saved = "none" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        AuthChanged token ->
+            ( { model | auth = token }, Cmd.none )
+
+        Saved value ->
+            ( { model | saved = value }, Cmd.none )
+
+
+view : Model -> Html Msg
+view model =
+    Html.text ("AUTH=" ++ model.auth ++ ";SAVED=" ++ model.saved ++ ";")
+
+
+main : Task Error ()
+main =
+    Live.app
+        (Live.config
+            { init = init
+            , update = update
+            , view = view
+            , subscriptions = \_ -> Sub.none
+            , routes = []
+            , notFound = Home
+            }
+            |> Live.withDirectSendAllowed [ "AuthChanged", "AuthChangd" ]
+        )
+"#;
+
+/// Drive one no-handler app: the first event after start is a direct-send.
+fn check_known_at_boot(tag: &str, src: &str, port: u16) {
+    let (project, app_bin) = build_app(tag, src);
+    let server = Server::launch(&project, &app_bin, port);
+    // Fix 2: the boot check names the declared name that is not a
+    // constructor, at start, before any request.
+    let boot = server.read_log();
+    assert!(
+        boot.contains(r#"App.withDirectSend names "AuthChangd""#),
+        "{tag}: no boot warning for the declared non-constructor:\n{boot}"
+    );
+    assert!(
+        !boot.contains(r#"names "AuthChanged""#),
+        "{tag}: a real constructor was warned about:\n{boot}"
+    );
+    let jar = std::env::temp_dir().join(unique("ds-jar"));
+    let page = get(server.port, &jar);
+    assert!(page.contains("AUTH=none;SAVED=none;"), "{tag}: {page}");
+    assert!(
+        !page.contains("data-sky-hid"),
+        "{tag}: the view must bind no Sky event: {page}"
+    );
+    let csrf = cookie_from_jar(&jar, "__sky_csrf").expect("no __sky_csrf cookie");
+
+    // The first event after start: a declared direct-send.
+    let (status, body) = post(
+        server.port,
+        &jar,
+        &csrf,
+        r#"{"sessionId":"","msg":"AuthChanged","args":["tok"]}"#,
+    );
+    assert_eq!(
+        status,
+        "200",
+        "{tag}: declared AuthChanged as the first event: {body}\nlog:\n{}",
+        server.read_log()
+    );
+    assert!(
+        get(server.port, &jar).contains("AUTH=tok;"),
+        "{tag}: update did not run"
+    );
+
+    // An undeclared real constructor.
+    let (status, body) = post(
+        server.port,
+        &jar,
+        &csrf,
+        r#"{"sessionId":"","msg":"Saved","args":["forged"]}"#,
+    );
+    assert_eq!(status, "403", "{tag}: undeclared Saved: {body}");
+    assert!(get(server.port, &jar).contains("SAVED=none;"));
+
+    server.stop();
+    let _ = std::fs::remove_dir_all(&project);
+    let _ = std::fs::remove_file(&jar);
+}
+
+#[test]
+#[ignore = "heavy go-build+run e2e leg; runs nightly and in the release suite (--ignored). Per-commit leg: runtime-go/rt/live_direct_send_test.go"]
+fn direct_send_msg_type_is_known_at_boot_in_every_app_shape() {
+    if !have("go", "version") {
+        required(Need::Go, false);
+        return;
+    }
+    assert!(
+        have("curl", "--version"),
+        "curl is required to drive the Sky.Live HTTP flow"
+    );
+    check_known_at_boot("dsboot-app", NO_HANDLER_APP_SRC, 8852);
+    check_known_at_boot("dsboot-live", NO_HANDLER_LIVE_SRC, 8853);
 }

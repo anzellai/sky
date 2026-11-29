@@ -155,6 +155,7 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 		guard:              fieldOrNil(cfg, "Guard"),
 		persistExclude:     spaStringList(fieldOrNil(cfg, "PersistExclude")),
 		directSend:         directSendSet(fieldOrNil(cfg, "DirectSend")),
+		declaredMsgAdt:     liveMsgTypeAdt(fieldOrNil(cfg, "MsgType")),
 		head:               fieldOrNil(cfg, "Head"),
 		document:           fieldOrNil(cfg, "Document"),
 		consoleAuth:        fieldOrNil(cfg, "ConsoleAuth"),
@@ -186,7 +187,9 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 	}()
 	app.routes, app.api = collectLiveRoutes(cfg)
 	// A name in App.withDirectSend that is not a constructor of the Msg type
-	// has no effect: say so once at boot.
+	// has no effect: say so once at boot. The Msg type is known here in every
+	// app shape: from update's signature, else from the compiler's witness
+	// (std_app_live_msg.go).
 	app.checkDirectSendNames()
 	// Static file serving. Sky-side: `static = "public"` → serve
 	// <cwd>/public/* at /static/*. Mount URL can be overridden with

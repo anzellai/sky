@@ -415,9 +415,18 @@ const MIXED_KERNELS: &[(&str, &[&str])] = &[
         "Table",
         &["codec", "enum", "index", "primaryKey", "table", "unique"],
     ),
-    // `Std.App` view conversions are pure; `Std_App_livePort` reads the
-    // server's environment and `sky.toml`.
-    ("Std", &["App_asElement", "App_htmlDocOrDefault"]),
+    // `Std.App` view conversions are pure, and so are the Msg-type witness
+    // kernels every `App.app` value carries (`std_app_live_msg.go`);
+    // `Std_App_livePort` reads the server's environment and `sky.toml`.
+    (
+        "Std",
+        &[
+            "App_asElement",
+            "App_htmlDocOrDefault",
+            "App_liveWithMsgType",
+            "App_noLiveMsgType",
+        ],
+    ),
 ];
 
 /// The client-safe members of a [`MIXED_KERNELS`] family, or `None` when

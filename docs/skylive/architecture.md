@@ -564,7 +564,9 @@ the fix (``Msg constructor "Saved" is not accepted by direct-send. Declare it
 with App.withDirectSend [ "Saved" ]``). The server log names the constructor
 once per app, and never the arguments, which can hold user data. `update` and
 the guard (`App.withGuard`) do not run. A name that is not a constructor of the
-`Msg` type keeps its earlier answer, `400 unknown Msg constructor`. At start,
+`Msg` type keeps its earlier answer, `400 unknown Msg constructor`. Its log
+line is bounded: the name is cut to 64 bytes, each name is logged once, and
+after 64 names the log says it writes no more. At start,
 the app warns about a declared name that is not a constructor (a typo or a
 renamed constructor). The browser client keeps the page for any `4xx` event
 reply: it writes a console warning and does not retry the event.

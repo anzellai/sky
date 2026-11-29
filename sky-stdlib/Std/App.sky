@@ -431,7 +431,28 @@ type App fallback seed page model msg key
 , admission : Maybe Admission.Policy
 , rpcError : Maybe (Error -> msg)
 , durable : DurableWiring model
+, liveMsgType : LiveMsgType
 }
+
+-- | The compiler's witness of an App's `msg` type, for Sky.Live. A direct-send
+-- (`window.__sky_send`) names a constructor with a client string, and the
+-- runtime resolves it only within the app's own Msg type. The update the
+-- runtime holds is an `any`-typed adapter, so its signature names no type. At
+-- a call of [`app`] / [`web`] whose `msg` is concrete, the compiler sets this
+-- field (`rt.AppWithLiveMsgType`), and [`liveConfig_`] hands it to the Live
+-- config, so the type is known at boot. Opaque, and set only by the compiler.
+type LiveMsgType
+    = LiveMsgType_OPAQUE
+
+
+noLiveMsgType_ : () -> LiveMsgType
+noLiveMsgType_ =
+    Ffi.kernel "Std_App_noLiveMsgType"
+
+
+liveWithMsgType_ : LiveMsgType -> Live.AppConfig model msg -> Live.AppConfig model msg
+liveWithMsgType_ =
+    Ffi.kernel "Std_App_liveWithMsgType"
 
 -- | The durability wiring carried to the backend loop by `withDurable`. The
 -- runtime calls `restore` at session/app start (swapping in the loaded model via
@@ -495,6 +516,7 @@ app cfg =
         , admission = Nothing
         , rpcError = Nothing
         , durable = noDurableWiring
+        , liveMsgType = noLiveMsgType_ ()
         }
 
 
@@ -532,6 +554,7 @@ web cfg =
         , admission = Nothing
         , rpcError = Nothing
         , durable = noDurableWiring
+        , liveMsgType = noLiveMsgType_ ()
         }
 
 
@@ -568,6 +591,7 @@ cli cfg =
         , admission = Nothing
         , rpcError = Nothing
         , durable = noDurableWiring
+        , liveMsgType = noLiveMsgType_ ()
         }
 
 
@@ -606,6 +630,7 @@ tui cfg =
         , admission = Nothing
         , rpcError = Nothing
         , durable = noDurableWiring
+        , liveMsgType = noLiveMsgType_ ()
         }
 
 
@@ -1650,7 +1675,7 @@ liveConfig_ (App a) =
         Just fallback ->
             let
                 w = findWeb a.configs
-                base =
+                tea =
                     Live.config
                         { init =
                             \liveSeed ->
@@ -1689,6 +1714,8 @@ liveConfig_ (App a) =
                         , routes = List.map liveRoute_ a.routes
                         , notFound = fallback
                         }
+                -- The compiler's witness of the Msg type (see LiveMsgType).
+                base = liveWithMsgType_ a.liveMsgType tea
                 withStore_ =
                     case w.store of
 

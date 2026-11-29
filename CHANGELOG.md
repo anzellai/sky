@@ -83,11 +83,35 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `any`-typed adapter of `update`, so that name was empty, and a direct-send
   of a constructor that no view event had dispatched before got `400 unknown
   Msg constructor`. So a script that sent its `Msg` on page load (the
-  `13-skyshop` Firebase sign-in) never reached `update`. The runtime now reads
-  the `Msg` type from a `Msg` value of the app's own: one that reached
-  `update`, else one in the session's rendered handlers. It matches the
-  variant's exact Go type, so a client string still resolves only within the
-  app's own `Msg` type (`runtime-go/rt/live_direct_send.go`).
+  `13-skyshop` Firebase sign-in) never reached `update`. Now the compiler
+  gives the runtime the `Msg` type when the app is configured. At a call of
+  `App.app`, `App.web` or `Live.config` whose `msg` type is a concrete type
+  of your own, it emits the Go type of that `msg` (`rt.LiveMsgTypeOf`), and
+  `Std.App` hands it to its `Live.config`. So the type is known at start, also
+  for a page whose only control is a script (no Sky event in the view and no
+  `init` command). The type is the key the constructor registry uses, so a
+  client string still resolves only within the app's own `Msg` type. An app
+  built in a helper that is generic in `msg` keeps the earlier fallback: the
+  runtime reads the type from a `Msg` value of the app's own, one that reached
+  `update` or one in the session's rendered handlers, matched by its exact Go
+  type (`runtime-go/rt/std_app_live_msg.go`,
+  `runtime-go/rt/live_direct_send.go`).
+- **The start warning about a declared direct-send name works under
+  `Std.App`.** The warning about a name in `App.withDirectSend` that is not a
+  constructor needs the `Msg` type. Under `Std.App` the type was not known at
+  start, so the warning came only after the first event, or not at all. It now
+  comes at start in every app shape.
+- **A client can no longer fill the server log with `Msg` names.** An event
+  with an unknown `Msg` name wrote one log line with the full name on every
+  request. Now the log line cuts the name to 64 bytes, names each name once,
+  and after 64 different names writes one line that says it logs no more. The
+  reply stays `400 unknown Msg constructor`.
+- **`window.__sky_send(name, args, options)` with options is a direct-send.**
+  The client sent the options object as the handler id, so the server saw a
+  handler it could not find and answered with a re-render, not the direct-send
+  answer. It now sends the options as options and no handler id, so a declared
+  constructor reaches `update` and an undeclared one gets the `403` and the
+  console hint.
 - **A refused Sky.Live event keeps the page.** A `4xx` reply to an event (an
   unknown `Msg` constructor, a refused direct-send) carries an error text, and
   the browser client patched that text in as the view, so the page went

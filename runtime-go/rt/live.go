@@ -1124,6 +1124,9 @@ type liveApp struct {
 	directSend map[string]struct{}
 	// directSendRefused holds the names whose refusal was already logged.
 	directSendRefused sync.Map
+	// unknownMsgLog bounds the "unknown Msg constructor" log lines: the
+	// name is client input (live_direct_send.go, logUnknownMsg).
+	unknownMsgLog unknownMsgLogState
 	// head : Model -> List (Html msg) — optional. When set, the
 	// returned list is rendered to HTML and spliced into <head> on
 	// the initial full-page response, after the baseline meta tags
@@ -1213,6 +1216,10 @@ type liveApp struct {
 	// app's own Msg type. Derived once, lazily, by expectedMsgAdt().
 	msgAdt     string
 	msgAdtOnce sync.Once
+	// declaredMsgAdt is the Msg ADT the compiler named for this app at
+	// config time (cfg "MsgType", std_app_live_msg.go), "" when none. Used
+	// when update's signature names no type (Std.App, Live.config).
+	declaredMsgAdt string
 	// learnedMsgAdt is the Msg ADT read from a Msg value of the app's own
 	// (string, "" until known): the fallback when update's signature does
 	// not name it (live_direct_send.go, msgAdtFor).
@@ -2293,9 +2300,17 @@ func Live_app(cfg any) any {
 // whose own module is `State.sky` — examples 12/13/16 — collides on the
 // unqualified name. `reflect.Type.String()` is precisely that qualified
 // form, and codegen emits the matching `"main."` prefix.
+//
+// When the signature names no type (Std.App and Live.config hand the runtime
+// an `any`-typed adapter of update), the second source is declaredMsgAdt: the
+// compiler's witness of the `msg` type parameter, handed over at config time
+// (std_app_live_msg.go). It names the same registry key.
 func (a *liveApp) expectedMsgAdt() string {
 	a.msgAdtOnce.Do(func() {
 		a.msgAdt = msgAdtFromUpdate(a.update)
+		if a.msgAdt == "" {
+			a.msgAdt = a.declaredMsgAdt
+		}
 	})
 	return a.msgAdt
 }
@@ -3305,7 +3320,7 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusNoContent) // a no-op: nothing to patch
 				return
 			}
-			fmt.Fprintf(os.Stderr, "[sky.live] unknown Msg constructor %q (direct-send); dropping event\n", req.Msg)
+			app.logUnknownMsg(req.Msg, "direct-send")
 			http.Error(w, "unknown Msg constructor: "+req.Msg, 400)
 			return
 		}
@@ -3636,7 +3651,7 @@ func (app *liveApp) dispatchBatched(sess *liveSession, ev batchedEvent) {
 		if !found {
 			sess.mu.Unlock()
 			if !strings.HasPrefix(ev.Msg, "__sky") {
-				fmt.Fprintf(os.Stderr, "[sky.live] unknown Msg constructor %q (batched); dropping event\n", ev.Msg)
+				app.logUnknownMsg(ev.Msg, "batched")
 			}
 			return
 		}

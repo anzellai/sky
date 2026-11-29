@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 	"sync"
+	"unicode/utf8"
 )
 
 // Direct-send allowlist (App.withDirectSend / Live.withDirectSendAllowed).
@@ -75,12 +76,74 @@ func (app *liveApp) logDirectSendRefused(name, path string) {
 	fmt.Fprint(os.Stderr, directSendRefusedLog(name, path))
 }
 
+// The "unknown Msg constructor" line names a string the client chose, so it is
+// bounded: each name is cut to unknownMsgNameMax bytes (at a UTF-8 boundary),
+// each distinct name is logged once, and after unknownMsgDistinctMax names one
+// last line says that more are not logged. So a client cannot flood the log,
+// and the app keeps at most unknownMsgDistinctMax short names in memory. The
+// HTTP reply (400) does not change.
+const (
+	unknownMsgNameMax     = 64
+	unknownMsgDistinctMax = 64
+)
+
+type unknownMsgLogState struct {
+	mu     sync.Mutex
+	seen   map[string]struct{}
+	capped bool
+}
+
+// truncateLogName cuts s to at most max bytes without splitting a UTF-8
+// sequence, and marks a cut with "…".
+func truncateLogName(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
+// unknownMsgLogLine is the line to write for an unknown constructor name, or ""
+// when the bound says to write nothing.
+func (st *unknownMsgLogState) line(name, path string) string {
+	short := truncateLogName(name, unknownMsgNameMax)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if _, ok := st.seen[short]; ok {
+		return ""
+	}
+	if len(st.seen) >= unknownMsgDistinctMax {
+		if st.capped {
+			return ""
+		}
+		st.capped = true
+		return fmt.Sprintf("[sky.live] more than %d different unknown Msg constructor names; further ones are not logged\n", unknownMsgDistinctMax)
+	}
+	if st.seen == nil {
+		st.seen = make(map[string]struct{})
+	}
+	st.seen[short] = struct{}{}
+	return fmt.Sprintf("[sky.live] unknown Msg constructor %q (%s); dropping event\n", short, path)
+}
+
+// logUnknownMsg logs an event whose Msg name is not a constructor of the app's
+// Msg type, within the bound above.
+func (app *liveApp) logUnknownMsg(name, path string) {
+	if l := app.unknownMsgLog.line(name, path); l != "" {
+		fmt.Fprint(os.Stderr, l)
+	}
+}
+
 // checkDirectSendNames warns about a declared name that is not a constructor
 // of the app's Msg type (a typo, or a constructor that was renamed). Such a
 // name has no effect: a direct-send of it is refused as an unknown Msg
-// constructor. It runs at boot when update's signature names the Msg type,
-// else once the type is learned (msgAdtFor). It returns the names it warned
-// about, sorted.
+// constructor. It runs at boot, where expectedMsgAdt knows the Msg type from
+// update's signature or from the compiler's witness (std_app_live_msg.go), and
+// otherwise once the type is learned (msgAdtFor). It returns the names it
+// warned about, sorted.
 func (app *liveApp) checkDirectSendNames() []string {
 	return app.checkDirectSendNamesIn(app.expectedMsgAdt())
 }
@@ -108,16 +171,18 @@ func (app *liveApp) checkDirectSendNamesIn(adt string) []string {
 
 // msgAdtFor is the app's Msg ADT for a direct-send in this session.
 //
-// expectedMsgAdt reads it from update's signature. Under Std.App (and
-// Live.config) the update the runtime holds is an `any`-typed adapter of the
-// user's typed update, so that name is "" and the direct-send of a
-// constructor that no render had dispatched was "unknown". The fallback reads
-// the ADT from a Msg value of the app's own: one that reached update, else one
-// in this session's current handler map (the server's own render of the view,
-// whose type is `Html msg` for the same `msg`). Both are server-made values,
-// never client input, and the ADT is found by the variant's exact Go type
-// (adtOfVariant), so a wire string still resolves only within the app's own
-// Msg type.
+// expectedMsgAdt reads it from update's signature, else from the witness the
+// compiler hands over at config time (`App.app` / `App.web` / `Live.config`
+// with a concrete sealed Msg type, std_app_live_msg.go). So it is known at boot
+// in every app shape the compiler can see.
+//
+// The fallback covers what the compiler cannot see: an App built inside a
+// helper that is polymorphic in `msg`. It reads the ADT from a Msg value of
+// the app's own: one that reached update, else one in this session's current
+// handler map (the server's own render of the view, whose type is `Html msg`
+// for the same `msg`). Both are server-made values, never client input, and
+// the ADT is found by the variant's exact Go type (adtOfVariant), so a wire
+// string still resolves only within the app's own Msg type.
 func (app *liveApp) msgAdtFor(sess *liveSession) string {
 	if adt := app.expectedMsgAdt(); adt != "" {
 		return adt

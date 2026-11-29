@@ -4,6 +4,7 @@ package rt
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // Direct-send allowlist (live_direct_send.go). A POST /_sky/event with a Msg
@@ -420,5 +422,225 @@ func TestDirectSend_AdtOfVariantMatchesTheGoType(t *testing.T) {
 	}
 	if got := adtOfVariant("not a variant"); got != "" {
 		t.Fatalf("adtOfVariant(string) = %q, want \"\"", got)
+	}
+}
+
+// The compiler hands the runtime the Msg type at config time
+// (std_app_live_msg.go). With an `any`-typed update and a view that binds no
+// Sky event, nothing the server makes names the type before the first
+// direct-send. The witness makes the declared constructor resolve on the first
+// event, keeps the undeclared one refused, and makes the boot check work.
+func TestDirectSend_CompilerWitnessNamesTheMsgTypeAtBoot(t *testing.T) {
+	dsRegister()
+	cfg := Live_withDirectSendAllowed([]any{"AuthChanged", "AuthChnged"}, map[string]any{})
+	cfg = Std_App_liveWithMsgType(LiveMsgTypeOf[dsTest_Msg](), cfg)
+	var seen []string
+	app := &liveApp{
+		update: func(msg, model any) any {
+			seen = append(seen, msg.(dsTest_Msg).SkyVariantName())
+			return SkyTuple2{V0: model, V1: cmdT{kind: "none"}}
+		},
+		view:           func(model any) any { return velement("div", nil, []any{vtext("widget")}) },
+		store:          newMemoryStore(30 * time.Minute),
+		locker:         newSessionLocker(),
+		msgTags:        map[string]int{},
+		directSend:     directSendSet(fieldOrNil(cfg, "DirectSend")),
+		declaredMsgAdt: liveMsgTypeAdt(fieldOrNil(cfg, "MsgType")),
+	}
+	if got := app.expectedMsgAdt(); got != dsMsgAdt {
+		t.Fatalf("expectedMsgAdt = %q, want %q", got, dsMsgAdt)
+	}
+	logged := captureStderr(t, func() {
+		if got := app.checkDirectSendNames(); len(got) != 1 || got[0] != "AuthChnged" {
+			t.Errorf("boot check = %v, want [AuthChnged]", got)
+		}
+	})
+	if !strings.Contains(logged, `App.withDirectSend names "AuthChnged"`) {
+		t.Fatalf("boot warning missing:\n%s", logged)
+	}
+	app.store.Set("sid-ds", &liveSession{
+		model:     "seed",
+		handlers:  map[string]any{},
+		sseCh:     make(chan sseFrame, 8),
+		cancelSub: make(chan struct{}),
+	})
+	post := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/_sky/event", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Cookie", "sky_sid=sid-ds")
+		rr := httptest.NewRecorder()
+		app.handleEvent(rr, req)
+		return rr.Code
+	}
+	if code := post(`{"sessionId":"sid-ds","seq":1,"msg":"AuthChanged","args":["tok"]}`); code != http.StatusOK {
+		t.Fatalf("first direct-send of a declared constructor: status = %d, want 200", code)
+	}
+	if code := post(`{"sessionId":"sid-ds","seq":2,"msg":"Saved","args":["x"]}`); code != http.StatusForbidden {
+		t.Fatalf("undeclared constructor: status = %d, want 403", code)
+	}
+	if len(seen) != 1 || seen[0] != "AuthChanged" {
+		t.Fatalf("update saw %v, want [AuthChanged]", seen)
+	}
+}
+
+// The witness can only come from LiveMsgTypeOf, names only a registered ADT,
+// and AppWithLiveMsgType changes only the App field it owns.
+func TestLiveMsgType_WitnessIsNarrow(t *testing.T) {
+	dsRegister()
+	if LiveMsgTypeOf[any]() != nil || LiveMsgTypeOf[SkyADT]() != nil {
+		t.Fatalf("an `any` or rt.SkyADT Msg type must give no witness")
+	}
+	if got := liveMsgTypeAdt("rt.dsTest_Msg"); got != "" {
+		t.Fatalf("a plain string must not be a witness, got %q", got)
+	}
+	type unregistered interface{ SkyVariantTag() int }
+	if got := liveMsgTypeAdt(LiveMsgTypeOf[unregistered]()); got != "" {
+		t.Fatalf("an ADT with no registered constructor must give no Msg type, got %q", got)
+	}
+	cfg := Std_App_liveWithMsgType("rt.dsTest_Msg", map[string]any{"A": 1})
+	if _, ok := cfg.(map[string]any)["MsgType"]; ok {
+		t.Fatalf("a non-witness must not reach the config")
+	}
+
+	type payload struct {
+		Update      any
+		LiveMsgType any
+	}
+	app := SkyADT{SkyName: "App", Fields: []any{payload{Update: "u"}}}
+	tagged := AppWithLiveMsgType(app, LiveMsgTypeOf[dsTest_Msg]())
+	p := tagged.Fields[0].(payload)
+	if p.Update != "u" || liveMsgTypeAdt(p.LiveMsgType) != dsMsgAdt {
+		t.Fatalf("tagged App payload = %+v", p)
+	}
+	if app.Fields[0].(payload).LiveMsgType != nil {
+		t.Fatalf("AppWithLiveMsgType changed its argument")
+	}
+	if got := AppWithLiveMsgType(app, "rt.dsTest_Msg"); got.Fields[0].(payload).LiveMsgType != nil {
+		t.Fatalf("a non-witness was stored")
+	}
+	if got := AppWithLiveMsgType[any](42, LiveMsgTypeOf[dsTest_Msg]()); got != 42 {
+		t.Fatalf("a non-App value must be returned unchanged, got %v", got)
+	}
+}
+
+// The "unknown Msg constructor" line names a client string. A client that
+// sends many long, different names must not be able to flood the log: each
+// name is cut, each is logged once, and the number of lines is bounded. The
+// reply stays 400.
+func TestUnknownMsg_LogIsBounded(t *testing.T) {
+	app := &liveApp{
+		store:   newMemoryStore(30 * time.Minute),
+		locker:  newSessionLocker(),
+		update:  func(msg, model any) any { return SkyTuple2{V0: model, V1: cmdT{kind: "none"}} },
+		view:    func(model any) any { return velement("div", nil, []any{vtext("hi")}) },
+		msgTags: map[string]int{},
+	}
+	app.store.Set("sid-flood", &liveSession{
+		model:     "m",
+		handlers:  map[string]any{},
+		sseCh:     make(chan sseFrame, 8),
+		cancelSub: make(chan struct{}),
+	})
+	post := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/_sky/event", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Cookie", "sky_sid=sid-flood")
+		rr := httptest.NewRecorder()
+		app.handleEvent(rr, req)
+		return rr.Code
+	}
+	long := strings.Repeat("é", 2000) // 4000 bytes, two bytes a rune
+	logged := captureStderr(t, func() {
+		for i := 0; i < 300; i++ {
+			name := fmt.Sprintf("N%03d%s", i, long)
+			if code := post(fmt.Sprintf(`{"sessionId":"sid-flood","seq":%d,"msg":%q,"args":[]}`, i+1, name)); code != http.StatusBadRequest {
+				t.Fatalf("unknown name %d: status = %d, want 400", i, code)
+			}
+			// The same name again, and through the beacon batch.
+			_ = post(fmt.Sprintf(`{"sessionId":"sid-flood","seq":%d,"msg":%q,"args":[]}`, i+1, name))
+			_ = post(fmt.Sprintf(`{"sessionId":"sid-flood","batch":[{"seq":%d,"msg":%q,"args":[]}]}`, i+1, name))
+		}
+	})
+	lines := strings.Split(strings.TrimSpace(logged), "\n")
+	if len(lines) > unknownMsgDistinctMax+1 {
+		t.Fatalf("%d log lines for 300 unknown names, want at most %d", len(lines), unknownMsgDistinctMax+1)
+	}
+	if !strings.Contains(logged, "further ones are not logged") {
+		t.Fatalf("the cap must say that later names are not logged:\n%s", lines[len(lines)-1])
+	}
+	for _, l := range lines {
+		if len(l) > 2*unknownMsgNameMax+128 {
+			t.Fatalf("a log line of %d bytes: the name is not cut", len(l))
+		}
+		if !utf8.ValidString(l) {
+			t.Fatalf("a cut name split a UTF-8 sequence: %q", l)
+		}
+	}
+}
+
+// `window.__sky_send(name, args, opts)` is a direct-send whatever opts are:
+// the options must not travel as the handler id (an object handler id is a
+// view desync on the server, not the direct-send refusal and its hint).
+func TestLiveJS_SkySendWithOptionsIsADirectSend(t *testing.T) {
+	node := requireNode(t)
+	harness := `
+const vm = require("vm");
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const posted = [];
+function Headers(h) { this.h = h || {}; }
+Headers.prototype.get = function (k) { return this.h[k] === undefined ? null : this.h[k]; };
+const sandbox = {
+  console: { warn() {}, log() {}, error() {} },
+  setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+  sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  location: { pathname: "/", href: "http://x/", reload() {} },
+  navigator: {},
+  document: {
+    readyState: "loading",
+    getElementById: (id) => id === "sky-live-cfg" ? { textContent: JSON.stringify({ sid: "S", tab: "tab-A", csrf: "tok" }) } : null,
+    addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
+    body: null, activeElement: null, visibilityState: "visible",
+  },
+  EventSource: function () { this.addEventListener = () => {}; this.close = () => {}; },
+  fetch: (url, init) => {
+    if (init && typeof init.body === "string") posted.push(JSON.parse(init.body));
+    return Promise.resolve({ ok: true, status: 200, headers: new Headers({ "X-Sky-Live": "1", "Content-Type": "text/html" }), text: async () => "<p>v</p>" });
+  },
+  Uint8Array, JSON, Math, Date, Promise, Object, Array, String, Number, parseInt, encodeURIComponent,
+};
+sandbox.window = sandbox;
+sandbox.window.addEventListener = () => {};
+sandbox.window.crypto = { getRandomValues: (b) => { for (let i = 0; i < b.length; i++) b[i] = i; return b; } };
+vm.createContext(sandbox);
+vm.runInContext(src, sandbox);
+const g = (n) => vm.runInContext(n, sandbox);
+g('__skyPatch = function () {}; __skyHandleResponse = function (s, a, apply) { apply(); };');
+const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+(async () => {
+  g('window.__sky_send("AuthChanged", ["tok"], { noLoader: true })');
+  await settle();
+  g('window.__sky_send("MapClicked", [1, 2])');
+  await settle();
+  const ev = posted.filter((b) => b.msg === "AuthChanged" || b.msg === "MapClicked");
+  process.stdout.write(JSON.stringify(ev.map((b) => ({ msg: b.msg, hid: b.handlerId, args: b.args }))));
+})().catch((e) => { process.stdout.write("HARNESS-ERROR " + e.stack); process.exit(1); });
+`
+	dir := t.TempDir()
+	jsPath := dir + "/client.js"
+	harnessPath := dir + "/harness.js"
+	if err := os.WriteFile(jsPath, []byte(liveClientJS), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(harnessPath, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, harnessPath, jsPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node harness failed: %v\n%s", err, out)
+	}
+	want := `[{"msg":"AuthChanged","hid":"","args":["tok"]},{"msg":"MapClicked","hid":"","args":[1,2]}]`
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Fatalf("posted events:\n got %s\nwant %s", got, want)
 	}
 }
