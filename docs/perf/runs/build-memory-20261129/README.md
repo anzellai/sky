@@ -72,3 +72,40 @@ compiles of `main` (about 1.05 GB each, one per leg, not at once) and the leg
 tree at 4.5 GB. The production app of #350 has about 330 Model fields but far
 more code per arm, and peaked at 3.6 GB: the synthetic app is lighter at the
 same field count, so the gate uses a larger N.
+
+## P1: the parent no longer lowers the unsplit app (#350, cause 6)
+
+The parent of a split build ran the whole front half of the app (lowering
+and Go emit included) before the split, only to report the app's own errors
+at `src/…`, and threw the Go away: each leg lowers the project it builds.
+The parent now stops at the checked program (`project::front_half_checked`).
+An error only the lowering finds fails a leg or the split; the build then
+runs the full front half of the app and reports that error as before.
+
+The in-process gate's `parent` phase (now `front_half_checked`):
+
+| Phase | N = 16 | N = 160 | N = 320 |
+|---|---|---|---|
+| parent, v0.32.3 (`front_half_loaded`) | 66.8 MB | 76.6 MB | 93.7 MB |
+| parent, P1 (`front_half_checked`) | 53.3 MB | 59.4 MB | 74.8 MB |
+
+The other phases did not move. The baseline file holds the new figures.
+
+A release build of each compiler at N = 1000, sampled with
+`memruns/sample.sh` (every 0.25 s, the whole process tree), one warm-up run
+first, then the two compilers in turn:
+
+| Compiler | Run | Tree peak | Wall |
+|---|---|---|---|
+| v0.32.3 | 1 | 1140 MB | 87.0 s |
+| P1 | 1 | 1138 MB | 54.0 s |
+| v0.32.3 | 2 | 1154 MB | 56.1 s |
+| P1 | 2 | 1231 MB | 50.4 s |
+
+From the parent's `SKY_TIMINGS` table (run 2): the `lower + emit Go` phase
+(3.71 s, RSS 252 MB to 408 MB) is gone, and the parent's peak RSS before
+the split fell from 408 MB to 251 MB (739 MB to 617 MB at the end of the
+split). The tree peak did not change: it is set by the legs and their Go
+compiles, which P1 does not touch. On the large production app of #350, a
+v0.32.3 build's phase log (`SKY_PHASE`, one sampled run) shows this phase
+raising the parent's peak RSS from 1.51 GB to 3.22 GB.

@@ -1,0 +1,59 @@
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Github.Com.Nothere.Pkg as P
+import Std.Spa as Spa
+import Std.Html as Html
+import Std.Html.Events as Events
+
+type alias Model =
+    { count : Int
+    , note : String
+    }
+
+type Msg
+    = Increment
+    | Fetch
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { count = 0, note = "" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Increment ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+        Fetch ->
+            ( { model | note = P.lookup model.count }, Cmd.none )
+
+
+view : Model -> Html.Html Msg
+view model =
+    Html.div
+        []
+        [ Html.text (String.fromInt model.count ++ " " ++ model.note)
+        , Html.button [ Events.onClick Increment ] [ Html.text "+" ]
+        , Html.button [ Events.onClick Fetch ] [ Html.text "fetch" ]
+        ]
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.none
+
+
+main : Task Error ()
+main =
+    Spa.app
+        (Spa.config
+            { init = init
+            , update = update
+            , view = view
+            , subscriptions = subscriptions
+            })

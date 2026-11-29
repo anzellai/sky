@@ -28,6 +28,17 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   and bounds the resident memory of the whole process tree (`sky`, both legs
   and every Go tool) at 4.5 GB. The release workflow runs it alone in the new
   `gate-build-memory` job.
+- **A Sky.Spa build no longer lowers the whole app before it splits it
+  (#350).** `sky build` of a `Spa.app` entry, and `sky build --target web:app`
+  (or another client target) of a `Std.App` entry, checked the app with the
+  whole front half, Go emit included, and then threw that Go away: each leg
+  lowers the project it builds. The build now stops at the checked program
+  before the split. On the large production app of #350 that lowering raised
+  the parent's peak memory from 1.5 GB to 3.2 GB. An error that only the lowering
+  finds (for example a call into a Go package with no generated FFI surface)
+  is still reported once, at your own source line, with the same text, by
+  `sky check` and `sky build` alike: when a leg or the split fails, the build
+  checks the whole app again and reports its error first.
 
 ## v0.32.3 — less build memory for a large Sky.Spa app, and Sky.Live direct-send accepts only declared constructors (2026-11-29)
 

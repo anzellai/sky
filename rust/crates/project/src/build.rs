@@ -358,13 +358,27 @@ fn assemble_and_emit_with(
         progress,
         scope,
         coverage,
+        Until::Emit,
     )
     .map(|(emitted, loaded)| {
         // Free the db here, before the caller uses the emitted program, as
         // this function did when it owned the db.
         drop(loaded);
-        emitted
+        emitted.expect("Until::Emit always emits")
     })
+}
+
+/// How far [`assemble_and_emit_loaded`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Until {
+    /// Lower and emit the Go program (every build of a program).
+    Emit,
+    /// Stop once the program is checked: after the name, type and
+    /// exhaustiveness gates and the device-slot errors, before the lowering.
+    /// A Sky.Spa build that splits does not build the program it checked,
+    /// only the two legs the split generates, which lower themselves; the
+    /// lowering of the unsplit app was work nothing used (#350, cause 6).
+    Checked,
 }
 
 /// A program the front half of a build loaded and checked: the source db, and
@@ -424,7 +438,8 @@ fn assemble_and_emit_loaded(
     progress: bool,
     scope: AppScope,
     coverage: Option<crate::coverage::CoverageBuild>,
-) -> Result<(Emitted, LoadedProgram), BuildFailure> {
+    until: Until,
+) -> Result<(Option<Emitted>, LoadedProgram), BuildFailure> {
     timing_role(example_dir);
     // ---- assemble the source db (stdlib + example src) ----
     // Stage A/B (doc 01, doc 12): a salsa db holds the source set as `SourceFile`
@@ -997,6 +1012,22 @@ fn assemble_and_emit_loaded(
                 .collect();
         }
     }
+    // The checked program, for a caller that does not build it (a Sky.Spa
+    // split). Every gate above has run; the lowering below has not.
+    if until == Until::Checked {
+        drop(cfg);
+        let loaded = LoadedProgram {
+            db,
+            split_entry,
+            split_check_ids,
+            checked,
+            checked_ids: check_ids,
+            reusable_for_split: !has_sky_dependencies
+                && extra_dirs.is_empty()
+                && matches!(scope, AppScope::All),
+        };
+        return Ok((None, loaded));
+    }
     let t_lower = crate::timings::phase("lower + emit Go");
     if is_spa_generated_project(example_dir)
         && canonical_stdlib_sources.iter().all(|(name, source)| {
@@ -1275,7 +1306,7 @@ fn assemble_and_emit_loaded(
             && extra_dirs.is_empty()
             && matches!(scope, AppScope::All),
     };
-    Ok((emitted, loaded))
+    Ok((Some(emitted), loaded))
 }
 
 /// Where a project module comes from, for a coverage report, by its display
@@ -1446,6 +1477,30 @@ pub fn front_half_loaded(
     example_dir: &Path,
     entry_module: Option<&str>,
 ) -> Result<LoadedProgram, Vec<diagnostics::Reported>> {
+    front_half_until(repo_root, example_dir, entry_module, Until::Emit)
+}
+
+/// [`front_half_loaded`] without the lowering: parse, resolve, type check,
+/// the exhaustiveness gate and the device-slot errors, then the checked
+/// program. A Sky.Spa build calls it before the split, which generates the
+/// two legs that each lower themselves (#350, cause 6). An error only the
+/// lowering finds is then found by a leg; the build reruns
+/// [`front_half_errors`] on the app before it reports a failed split or leg,
+/// so such an error is still reported at the user's own line, as before.
+pub fn front_half_checked(
+    repo_root: &Path,
+    example_dir: &Path,
+    entry_module: Option<&str>,
+) -> Result<LoadedProgram, Vec<diagnostics::Reported>> {
+    front_half_until(repo_root, example_dir, entry_module, Until::Checked)
+}
+
+fn front_half_until(
+    repo_root: &Path,
+    example_dir: &Path,
+    entry_module: Option<&str>,
+    until: Until,
+) -> Result<LoadedProgram, Vec<diagnostics::Reported>> {
     match assemble_and_emit_loaded(
         repo_root,
         example_dir,
@@ -1454,6 +1509,7 @@ pub fn front_half_loaded(
         false,
         AppScope::All,
         None,
+        until,
     ) {
         Ok((emitted, loaded)) => {
             drop(emitted);
@@ -6193,6 +6249,20 @@ mod checker_report_lifetime_tests {
         assert!(assembly.find("if !exhaustive_diags.is_empty()").unwrap() < release);
         assert!(release < assembly.find("let mut cfg = read_sky_toml_config").unwrap());
         assert!(release < assembly.find("single_use_go_program(").unwrap());
+        // A split build stops at the checked program (#350, cause 6): after
+        // every gate (the exhaustiveness gate, the report-type release and
+        // the device-slot errors), before the lowering phase begins.
+        let stop = assembly
+            .find("if until == Until::Checked {")
+            .expect("the checked stop point");
+        assert!(release < stop);
+        assert!(assembly.find("if !device_errors.is_empty()").unwrap() < stop);
+        assert!(
+            stop < assembly
+                .find("crate::timings::phase(\"lower + emit Go\")")
+                .unwrap()
+        );
+        assert!(stop < assembly.find("single_use_go_program(").unwrap());
     }
 
     #[test]

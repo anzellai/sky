@@ -2135,15 +2135,32 @@ fn std_app_user_errors(
     entry_file: &Path,
     verb: &str,
 ) -> bool {
+    std_app_user_errors_with(repo_root, project_dir, entry_file, verb, true)
+}
+
+/// [`std_app_user_errors`]; with `lower` false, only up to the checked
+/// program (`project::front_half_checked`): a split build, whose legs lower
+/// the code they build, and which reports an error only the lowering finds
+/// through its [`FrontCheck`] (#350, cause 6).
+fn std_app_user_errors_with(
+    repo_root: &Path,
+    project_dir: &Path,
+    entry_file: &Path,
+    verb: &str,
+    lower: bool,
+) -> bool {
     let entry_src = std::fs::read_to_string(entry_file).unwrap_or_default();
     if !uses_app_run(&entry_src) {
         return false;
     }
-    let front = project::front_half_errors(
-        repo_root,
-        project_dir,
-        entry_module_name(entry_file).as_deref(),
-    );
+    let entry_module = entry_module_name(entry_file);
+    let front = if lower {
+        project::front_half_errors(repo_root, project_dir, entry_module.as_deref())
+    } else {
+        project::front_half_checked(repo_root, project_dir, entry_module.as_deref())
+            .err()
+            .unwrap_or_default()
+    };
     if front.is_empty() {
         return false;
     }
@@ -3808,7 +3825,9 @@ fn build_std_app(
         // an error in it is reported at the user's line, never from the
         // synthesised entry or the generated split (a wrong `init` seed used
         // to build a backend, then fail in the generated `spaModelBlank_`).
-        if std_app_user_errors(repo_root, project_dir, entry_file, "build") {
+        // Checked, not lowered: the legs lower what they build, and an error
+        // only the lowering finds is reported through the `FrontCheck` below.
+        if std_app_user_errors_with(repo_root, project_dir, entry_file, "build", false) {
             return ExitCode::FAILURE;
         }
         let entry_src = std::fs::read_to_string(entry_file).unwrap_or_default();
@@ -3896,6 +3915,7 @@ fn build_std_app(
             None,
             // `sky build` ends with the legs; `sky run` goes on to run them.
             run.is_none().then_some(&finish),
+            Some(FrontCheck::new(repo_root, project_dir, entry_file, true)),
         ) {
             Ok(od) => {
                 // The app's own static files, then where the app is
@@ -4302,6 +4322,12 @@ fn spa_split_and_build(
     // image of `sky` (`hand_split_legs_over`, #350). `None` for a caller that
     // goes on (`sky run`, `sky watch`).
     finish: Option<&SplitFinish>,
+    // The app the caller checked without lowering it (`front_half_checked`,
+    // #350 cause 6): a failed split or leg first looks for an error only the
+    // lowering of the app finds, and reports it at the user's own line, as a
+    // build that lowered the app first did. `None` when the caller lowered
+    // the app itself, or checked nothing.
+    front_check: Option<FrontCheck>,
 ) -> Result<PathBuf, ExitCode> {
     let t_split = project::timings::phase("spa split (partition + generate)");
     let generated = match loaded {
@@ -4326,6 +4352,11 @@ fn spa_split_and_build(
     let report = match generated {
         Ok(r) => r,
         Err(e) => {
+            if let Some(fc) = &front_check {
+                if fc.report_lowering_errors() {
+                    return Err(ExitCode::FAILURE);
+                }
+            }
             report_split_failure(&e, project_dir, user_project);
             return Err(ExitCode::FAILURE);
         }
@@ -4377,6 +4408,7 @@ fn spa_split_and_build(
             user_project: user_project.map(Path::to_path_buf),
             finish: finish.clone(),
             verb: std::env::args().nth(1).unwrap_or_default(),
+            front_check: front_check.clone(),
         });
     }
     build_split_legs(
@@ -4387,8 +4419,95 @@ fn spa_split_and_build(
         compress_level,
         builder_app_url,
         user_project,
+        front_check.as_ref(),
     )?;
     Ok(od)
+}
+
+/// The app a split build checked without lowering it
+/// (`project::front_half_checked`, #350 cause 6), and how the build reported
+/// the app's own errors before the split when it lowered the app first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FrontCheck {
+    repo_root: PathBuf,
+    /// The user's project: the one the build checked.
+    project: PathBuf,
+    /// The user's entry file.
+    entry_file: PathBuf,
+    /// A `Std.App` entry (`std_app_user_errors`), else a direct `Spa.app`
+    /// entry.
+    std_app: bool,
+}
+
+impl FrontCheck {
+    fn new(repo_root: &Path, project: &Path, entry_file: &Path, std_app: bool) -> FrontCheck {
+        FrontCheck {
+            repo_root: repo_root.to_path_buf(),
+            project: project.to_path_buf(),
+            entry_file: std::fs::canonicalize(entry_file).unwrap_or_else(|_| entry_file.into()),
+            std_app,
+        }
+    }
+
+    /// The errors of the whole front half of the app, lowering included:
+    /// the errors a build that lowered the app before the split reported.
+    fn lowering_errors(&self) -> Vec<project::diagnostics::Reported> {
+        if self.std_app {
+            let src = std::fs::read_to_string(&self.entry_file).unwrap_or_default();
+            if !uses_app_run(&src) {
+                return Vec::new();
+            }
+        }
+        project::front_half_errors(
+            &self.repo_root,
+            &self.project,
+            entry_module_name(&self.entry_file).as_deref(),
+        )
+    }
+
+    /// Report the app's own errors as the build did before the split, if it
+    /// has any (`true`). A failed split or leg calls it first, so an error
+    /// only the lowering finds is reported once, at the user's line, never
+    /// from a generated project or as a defect in Sky.
+    fn report_lowering_errors(&self) -> bool {
+        let front = self.lowering_errors();
+        if front.is_empty() {
+            return false;
+        }
+        for d in &front {
+            json_out::diagnostic(d);
+        }
+        // The two callers printed the same text, the `Std.App` one only
+        // outside `--format json` (`std_app_user_errors`).
+        if !self.std_app || !json_out::active() {
+            let rendered: Vec<&str> = front.iter().map(|d| d.rendered.as_str()).collect();
+            eprintln!("sky build: {}", rendered.join("\n"));
+        }
+        true
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "repo_root": project::go_phase::path_to_text(&self.repo_root),
+            "project": project::go_phase::path_to_text(&self.project),
+            "entry_file": project::go_phase::path_to_text(&self.entry_file),
+            "std_app": self.std_app,
+        })
+    }
+
+    fn from_json(v: &serde_json::Value) -> Option<FrontCheck> {
+        let path = |k: &str| {
+            v.get(k)
+                .and_then(|x| x.as_str())
+                .and_then(project::go_phase::path_from_text)
+        };
+        Some(FrontCheck {
+            repo_root: path("repo_root")?,
+            project: path("project")?,
+            entry_file: path("entry_file")?,
+            std_app: v.get("std_app")?.as_bool()?,
+        })
+    }
 }
 
 /// What a split build does once both legs are built, when that is the last
@@ -4537,6 +4656,8 @@ struct SplitLegs {
     /// The verb of the command that split (`build`, `spa-split`): the name
     /// the `--timings` report gives at the end.
     verb: String,
+    /// See [`spa_split_and_build`]'s `front_check`.
+    front_check: Option<FrontCheck>,
 }
 
 /// The plan file of `sky __spa-legs`, in the split's output directory:
@@ -4578,6 +4699,7 @@ impl SplitLegs {
             "ai_web_engine": ai_web_engine_arg(),
             "ai_embed": AI_EMBED.get(),
             "finish": self.finish.to_json(),
+            "front_check": self.front_check.as_ref().map(FrontCheck::to_json),
             // The `--timings` record so far, so the report at the end is the
             // whole build's, under the original command's name.
             "timings": project::go_phase::command_started().map(|t| {
@@ -4619,6 +4741,13 @@ impl SplitLegs {
                 .and_then(SplitFinish::from_json)
                 .ok_or("the legs plan has no readable `finish`")?,
             verb: String::new(),
+            front_check: match v.get("front_check").filter(|x| !x.is_null()) {
+                Some(fc) => Some(
+                    FrontCheck::from_json(fc)
+                        .ok_or("the legs plan's `front_check` is not readable")?,
+                ),
+                None => None,
+            },
         };
         let argv = v
             .get("argv")
@@ -4784,6 +4913,7 @@ fn cmd_spa_legs(args: &[String]) -> ExitCode {
         legs.compress_level,
         legs.builder_app_url.as_deref(),
         legs.user_project.as_deref(),
+        legs.front_check.as_ref(),
     )
     .and_then(|()| finish_split(&legs.finish, &legs.od));
     match built {
@@ -4802,6 +4932,7 @@ fn build_split_legs(
     compress_level: precompress::Level,
     builder_app_url: Option<&str>,
     user_project: Option<&Path>,
+    front_check: Option<&FrontCheck>,
 ) -> Result<(), ExitCode> {
     let user_root = user_project.unwrap_or(project_dir);
     // --build / --target: build both projects with THIS compiler.
@@ -5138,6 +5269,16 @@ fn build_split_legs(
             }
         }
     };
+    // A leg that failed may have found an error in the app that only its
+    // lowering finds (the build checked the app without lowering it): it is
+    // reported at the user's own line, as before the split, and the legs'
+    // output, which shows it in generated code, is not.
+    let leg_failed = |res: &std::thread::Result<std::io::Result<std::process::Output>>| !matches!(res, Ok(Ok(out)) if out.status.success());
+    if (leg_failed(&backend_res) || leg_failed(&frontend_res))
+        && front_check.is_some_and(FrontCheck::report_lowering_errors)
+    {
+        return Err(ExitCode::FAILURE);
+    }
     // Report BOTH legs (so both outputs are shown even if both fail), then decide.
     let backend_ok = report_leg("backend (native)", "backend", &backend_dir, backend_res);
     let frontend_ok = report_leg(
@@ -5820,6 +5961,7 @@ fn cmd_spa_split(args: &[String]) -> ExitCode {
             Some(&project_dir),
             None,
             Some(&finish),
+            None,
         ),
         None => spa_split_and_build(
             &repo_root,
@@ -5838,6 +5980,7 @@ fn cmd_spa_split(args: &[String]) -> ExitCode {
             None,
             None,
             Some(&finish),
+            None,
         ),
     };
     let od = match od {
@@ -6155,11 +6298,14 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
     {
         let out_dir = project_dir.join(out_override.as_deref().unwrap_or(".split"));
         let fe_target = target.as_deref().unwrap_or("web");
-        // Check the app's OWN source first (the front half `sky check` runs:
-        // parse, types, lowering). An error there is reported against `src/…`,
-        // where the user can fix it, instead of surfacing later from a
-        // generated split project. Both output modes print these same values.
-        let loaded = match project::front_half_loaded(
+        // Check the app's OWN source first (parse, names, types,
+        // exhaustiveness). An error there is reported against `src/…`, where
+        // the user can fix it, instead of surfacing later from a generated
+        // split project. Both output modes print these same values. The app
+        // is not lowered here: the legs lower what they build, and an error
+        // only the lowering finds is reported through the `FrontCheck` below,
+        // with this same text (#350, cause 6).
+        let loaded = match project::front_half_checked(
             &repo_root,
             &project_dir,
             entry_module_name(file).as_deref(),
@@ -6196,6 +6342,7 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
             None,
             Some(loaded),
             Some(&finish),
+            Some(FrontCheck::new(&repo_root, &project_dir, file, false)),
         ) {
             Ok(od) => match finish_split(&finish, &od) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -12759,6 +12906,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
             None,
             // `sky run` / `sky watch` go on after the legs: no hand-over.
             None,
+            None,
         ) {
             Ok(od) => od,
             Err(code) => return code,
@@ -17637,6 +17785,7 @@ fn watch_build_and_spawn_spa(
         None,
         // `sky run` / `sky watch` go on after the legs: no hand-over.
         None,
+        None,
     ) {
         Ok(od) => od,
         Err(_) => {
@@ -20899,6 +21048,12 @@ mod tests {
                 project_dir: odd(b"/tmp/\xfe"),
             },
             verb: String::new(),
+            front_check: Some(FrontCheck {
+                repo_root: odd(b"/tmp/\xfd"),
+                project: odd(b"/tmp/\xfe"),
+                entry_file: odd(b"/tmp/\xfe/src/Main.sky"),
+                std_app: true,
+            }),
         };
         let back = SplitLegs::from_json(&legs.to_json()).unwrap().legs;
         assert_eq!(back, legs);

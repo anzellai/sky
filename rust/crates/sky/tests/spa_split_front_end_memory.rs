@@ -13,9 +13,10 @@
 //! Phases, in the order the build runs them, each on the same input the
 //! build gives it:
 //!
-//! * `parent`: [`project::front_half_loaded`] on the staged `Spa.app` entry
+//! * `parent`: [`project::front_half_checked`] on the staged `Spa.app` entry
 //!   (`.skyapp/spa-split`, written by `sky spa-split`, the same synthesis
-//!   `sky build --target web:app` stages);
+//!   `sky build --target web:app` stages). The parent checks the app and does
+//!   not lower it (#350, cause 6: v0.32.3 lowered and emitted it too);
 //! * `split`: [`project::spa_split::generate_with`] over the parent's program;
 //! * `backend`, `frontend`: [`project::front_half_errors`] on each generated
 //!   leg (check, lower, emit Go: the front end of the leg's `sky build`).
@@ -31,7 +32,8 @@
 //!   in every phase. A counter not yet listed is printed, not asserted:
 //!   each v0.32.4 phase that makes one linear adds it to the list (the grill's
 //!   rule: record at P0, assert when the phase makes it pass);
-//! * the peak bytes of each phase and size stay within [`TOLERANCE`] of the
+//! * the peak bytes of each phase and size stay within [`TOLERANCE`] (at
+//!   least [`SLACK_BYTES`]) of the
 //!   checked-in baseline (`spa_split_front_end_memory.baseline`), an absolute
 //!   ratchet. A change that lowers a figure by more than the tolerance must
 //!   lower the baseline in the same commit, so the gain is kept.
@@ -108,8 +110,12 @@ const BOUND: f64 = 2.3;
 /// The counters asserted linear in every phase. The others are printed.
 const ASSERTED: &[&str] = &["goty"];
 
-/// Allowed rise of a phase's peak bytes over the baseline.
+/// Allowed rise (or fall) of a phase's peak bytes against the baseline:
+/// the larger of this share and [`SLACK_BYTES`].
 const TOLERANCE: f64 = 0.05;
+/// The least allowed difference, so a phase of a few MB does not fail on
+/// noise.
+const SLACK_BYTES: f64 = (2 << 20) as f64;
 
 const PHASES: [&str; 4] = ["parent", "split", "backend", "frontend"];
 
@@ -192,7 +198,7 @@ fn measure(n: usize) -> [Phase; 4] {
     let (dir, staged) = stage(n);
     let out = dir.join("split");
     let (loaded, parent) = phase(|| {
-        project::front_half_loaded(&root, &staged, Some("Main"))
+        project::front_half_checked(&root, &staged, Some("Main"))
             .unwrap_or_else(|e| panic!("parent front end at N={n}: {e:?}"))
     });
     let (report, split) = phase(|| {
@@ -323,7 +329,8 @@ fn run() {
             continue;
         };
         let (b, base) = (*b as f64, *base as f64);
-        if b > base * (1.0 + TOLERANCE) {
+        let slack = (base * TOLERANCE).max(SLACK_BYTES);
+        if b > base + slack {
             failures.push(format!(
                 "{p} at N={n}: peak {} MB is over the baseline {} MB (+{:.1}%, tolerance {:.0}%)",
                 (b as usize) >> 20,
@@ -331,7 +338,7 @@ fn run() {
                 (b / base - 1.0) * 100.0,
                 TOLERANCE * 100.0
             ));
-        } else if b < base * (1.0 - TOLERANCE) {
+        } else if b < base - slack {
             failures.push(format!(
                 "{p} at N={n}: peak {} MB is {:.1}% under the baseline {} MB; lower the \
                  baseline ({}) in this commit so the gain is kept",
