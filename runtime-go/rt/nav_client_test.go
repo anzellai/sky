@@ -145,3 +145,127 @@ const tick = () => new Promise((r) => setImmediate(r));
 		t.Fatalf("Std.Nav client contract: %s", got)
 	}
 }
+
+// A page that is leaving keeps the navigation the user started (#350 flake
+// work, v0.32.4). WebKit cancels a fetch in flight when the page starts to
+// unload. The client used to answer that failure with a full page load of the
+// URL it was fetching, which replaced the navigation the user had started (a
+// plain link, a typed address, a form). In node, with a stub window whose
+// listeners and timers the harness drives:
+//
+//  1. Std.Nav (__skyNavApply): the page fetch fails after beforeunload, and
+//     the client does not navigate;
+//  2. the same for a refused (non-page) answer while leaving;
+//  3. the leaving window ends with the page still here (a download, a 204):
+//     the held fallback navigation then runs, as before;
+//  4. the page was hidden (it unloaded or went to the back/forward cache):
+//     the held fallback never runs;
+//  5. a sky-nav link click whose fetch fails while leaving does not navigate;
+//  6. a fetch failure while the page is not leaving still falls back to a
+//     real navigation (unchanged).
+func TestNavJS_LeavingPageKeepsTheUsersNavigation(t *testing.T) {
+	node := requireNode(t)
+	harness := `
+const vm = require("vm");
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+let cur = new URL("http://x.test/a");
+const assigned = [];
+const location = {
+  get href() { return cur.href; }, set href(u) { assigned.push(["href", String(u)]); },
+  get origin() { return cur.origin; },
+  get pathname() { return cur.pathname; }, get search() { return cur.search; },
+  get hash() { return cur.hash; },
+  reload() { assigned.push(["reload"]); }, assign(u) { assigned.push(["assign", u]); }, replace(u) { assigned.push(["replace", u]); },
+};
+const history = { state: null, pushState(s, _t, u) { cur = new URL(u, cur.href); }, replaceState(s, _t, u) { cur = new URL(u, cur.href); } };
+let mode = "reject";
+const winL = {}, docL = {};
+let timers = [];
+const sandbox = {
+  console: { warn() {}, log() {}, error() {} },
+  setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
+  setInterval: () => 0, clearInterval() {},
+  sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  location, history, URL, navigator: {},
+  document: {
+    readyState: "loading",
+    getElementById: (id) => id === "sky-live-cfg" ? { textContent: JSON.stringify({ sid: "S", tab: "T", csrf: "c" }) } : null,
+    addEventListener(ev, fn) { (docL[ev] = docL[ev] || []).push(fn); }, querySelector: () => null, querySelectorAll: () => [],
+    body: null, activeElement: null, visibilityState: "visible",
+  },
+  EventSource: function () { this.addEventListener = () => {}; this.close = () => {}; },
+  fetch: () => mode === "reject" ? Promise.reject(new TypeError("Load failed"))
+    : Promise.resolve({ ok: false, status: 503, headers: { get: () => null }, text: async () => "", json: async () => ({}) }),
+  Uint8Array, JSON, Math, Date, Promise, Object, Array, String, Number, parseInt, encodeURIComponent,
+};
+sandbox.window = sandbox;
+sandbox.window.addEventListener = (ev, fn) => { (winL[ev] = winL[ev] || []).push(fn); };
+sandbox.window.crypto = { getRandomValues: (b) => b };
+vm.createContext(sandbox);
+vm.runInContext(src, sandbox);
+const g = (n) => vm.runInContext(n, sandbox);
+const fire = (ev, e) => (winL[ev] || []).forEach((f) => f(e || {}));
+const fails = []; let ran = 0;
+function T(name, got, want) { ran++; const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) fails.push(name + ": got " + a + ", want " + b); }
+const tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
+const reset = () => { assigned.length = 0; timers = []; g("__skyLeavingUntil = 0"); };
+// Run the held timers as if their delay had passed.
+const runTimers = () => { const ts = timers; timers = []; g("__skyLeavingUntil = 0"); ts.forEach((t) => t.fn()); };
+const click = (href) => {
+  const a = { tagName: "A", hasAttribute: (n) => n === "sky-nav", getAttribute: () => href, parentElement: null };
+  (docL["click"] || []).forEach((f) => f({ defaultPrevented: false, button: 0, target: a, preventDefault() {} }));
+};
+(async () => {
+  // 1
+  reset(); mode = "reject";
+  fire("beforeunload");
+  g("__skyNavApply")("/b", false); await tick();
+  T("a cancelled Std.Nav fetch while leaving does not navigate", assigned, []);
+  // 2
+  reset(); mode = "refused";
+  fire("beforeunload");
+  g("__skyNavApply")("/b", false); await tick();
+  T("a refused Std.Nav answer while leaving does not navigate", assigned, []);
+  // 3
+  reset(); mode = "reject";
+  fire("beforeunload");
+  g("__skyNavApply")("/b", true); await tick();
+  runTimers();
+  T("the page stayed (a download): the held fallback runs", assigned, [["replace", "/b"]]);
+  // 4
+  reset(); mode = "reject";
+  fire("beforeunload");
+  g("__skyNavApply")("/b", false); await tick();
+  fire("pagehide", { persisted: true });
+  runTimers();
+  T("the page was hidden: the held fallback never runs", assigned, []);
+  // 5
+  reset(); mode = "reject";
+  fire("beforeunload");
+  click("/c"); await tick();
+  T("a cancelled sky-nav fetch while leaving does not navigate", assigned, []);
+  // 6
+  reset(); mode = "reject";
+  g("__skyNavApply")("/b", false); await tick();
+  click("/c"); await tick();
+  T("a failed fetch on a page that stays still navigates", assigned, [["assign", "/b"], ["href", "/c"]]);
+  process.stdout.write(JSON.stringify({ ran, fails }));
+})().catch((e) => { process.stdout.write(JSON.stringify({ ran, fails: fails.concat(["threw: " + e.stack]) })); });
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/client.js", []byte(liveClientJS), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/harness.js", []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, dir+"/harness.js", dir+"/client.js").CombinedOutput()
+	if err != nil {
+		t.Fatalf("node harness failed: %v\n%s", err, out)
+	}
+	got := string(out)
+	if !strings.Contains(got, `"fails":[]`) || strings.Contains(got, `"ran":0`) {
+		t.Fatalf("a leaving page's navigation: %s", got)
+	}
+}

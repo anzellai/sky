@@ -262,6 +262,13 @@ Fewer connections, no per-navigation reconnect/resync, and no exposure to the
 per-host limit at all. Reach for plain `<a href>` (full-page) only when you
 genuinely want a fresh document.
 
+When a `sky-nav` or `Nav.pushUrl` / `Nav.replaceUrl` page fetch fails, the
+client falls back to a full page load of that URL. A page that is leaving
+(the user followed a plain link, typed an address or submitted a form) does
+not: the browser cancels the fetch as the page unloads, and the user's own
+navigation wins (v0.32.4). If the page stays (a download, a 204 answer), the
+fallback runs when the leaving window ends.
+
 **In production, terminate over HTTP/2.** HTTP/2 multiplexes many streams over
 one TCP connection, so SSE no longer consumes a scarce per-host slot and the
 6-connection limit stops applying — the robust answer for high-navigation or

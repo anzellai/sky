@@ -2214,6 +2214,7 @@ document.addEventListener("click", function(ev) {
     if (u.origin !== window.location.origin) return;
   } catch (e) { return; }
   ev.preventDefault();
+  var go = function() { window.location.href = href; };
   fetch(href, { headers: __skyWithSession({ "X-Sky-Nav": "1", "X-Sky-Tab": __skyTabId }), credentials: "same-origin" })
     .then(function(r) {
       __skyAdoptToken(r);
@@ -2230,7 +2231,7 @@ document.addEventListener("click", function(ev) {
       // re-runs the app's init. Apps gate on session presence
       // (Maybe Session in Model) so the reload lands cleanly on
       // whatever surface their init is configured to render.
-      if (!__skyIsPage(r)) { window.location.href = href; return; }
+      if (!__skyIsPage(r)) { __skyUnlessLeaving(go); return; }
       return r.text().then(function(t) {
         // Push the URL BEFORE patching. __skyPatch runs the data-sky-path
         // sync handler, which pushes a new entry whenever location.pathname
@@ -2244,7 +2245,7 @@ document.addEventListener("click", function(ev) {
         });
       });
     })
-    .catch(function() { window.location.href = href; });
+    .catch(function() { __skyUnlessLeaving(go); });
 });
 window.addEventListener("popstate", function() {
   fetch(window.location.href, { headers: __skyWithSession({ "X-Sky-Nav": "1", "X-Sky-Tab": __skyTabId }), credentials: "same-origin" })
@@ -2298,14 +2299,14 @@ function __skyNavApply(url, replace) {
       __skyAdoptBreakpoints(r);
       var navSid = r.headers.get("X-Sky-Sid");
       if (navSid) __skySid = navSid;
-      if (!__skyIsPage(r)) { reload(); return; }
+      if (!__skyIsPage(r)) { __skyUnlessLeaving(reload); return; }
       return r.text().then(function(t) {
         __skyApplyFetchedPage(r, t, move, function() {
           if (String(window.location.hash || "") !== oldHash) __skySendFragment();
         });
       });
     })
-    .catch(reload);
+    .catch(function() { __skyUnlessLeaving(reload); });
 }
 // Sub.onFragment: a browser never sends the URL fragment in a request, so the
 // client reports it — once at load when the page has one, and on every
@@ -3093,6 +3094,24 @@ function __skyReloadWhenServerAnswers(tries) {
 // page (a download, a 204) ends the window and a held reload then runs.
 var __skyLeavingUntil = 0;
 window.addEventListener("beforeunload", function() { __skyLeavingUntil = Date.now() + 5000; });
+// __skyUnlessLeaving — the fallback of a page fetch that failed (a sky-nav
+// link, Std.Nav). A page that is leaving keeps the navigation the user
+// started: WebKit cancels a fetch in flight when the page starts to unload,
+// and a fallback page load then would replace the user's navigation with
+// this one. The fallback waits for the leaving window to end with the page
+// still here (a download, a 204) and runs only then. A page that was hidden
+// in the meantime (it unloaded, or went to the back/forward cache) never
+// runs it.
+var __skyHiddenCount = 0;
+window.addEventListener("pagehide", function() { __skyHiddenCount++; });
+function __skyUnlessLeaving(fallback) {
+  var wait = __skyLeavingUntil - Date.now();
+  if (wait <= 0) { fallback(); return; }
+  var hidden = __skyHiddenCount;
+  setTimeout(function() {
+    if (__skyHiddenCount === hidden) __skyUnlessLeaving(fallback);
+  }, wait);
+}
 
 // __skyWatchdog — runs every 5s. Two wedge detectors layered:
 //   1. Connection has been quiet for longer than __skyHeartbeatTtlMs
