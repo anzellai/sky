@@ -12,6 +12,12 @@
 //! reports that failure, so the error is printed exactly as before: once, at
 //! `src/Main.sky`, never at a generated `.split/…` path and never as a defect
 //! in Sky. `sky check` and `sky build` print the same error.
+//!
+//! `sky check` on a split target runs the same steps (#356): the checked front
+//! half, the split, then `sky check` in each leg. It used to lower and `go
+//! build` the unsplit app instead, so an error only that lowering found (in
+//! code the split rewrites or drops) failed the check and passed the build.
+//! The two now agree by construction, for every placement of the error.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -138,11 +144,11 @@ fn a_direct_spa_lowering_error_is_reported_at_the_users_line() {
     reported_as_before("spa-lowering-error/direct", &[], 33);
 }
 
-/// The `sky timings (sky build in <name>/)` table of the parent, the last one
-/// printed: the legs print their own tables under their own directories.
-fn parent_table(log: &str, dir: &Path) -> String {
+/// The `sky timings (sky <verb> in <name>/)` table of the parent, the last
+/// one printed: the legs print their own tables under their own directories.
+fn parent_table_of(log: &str, dir: &Path, verb: &str) -> String {
     let name = dir.file_name().unwrap().to_string_lossy().to_string();
-    let header = format!("sky timings (sky build in {name}/):");
+    let header = format!("sky timings (sky {verb} in {name}/):");
     let at = log
         .rfind(&header)
         .unwrap_or_else(|| panic!("no `{header}` table in:\n{log}"));
@@ -175,7 +181,7 @@ fn a_web_app_parent_does_not_lower_the_app_before_the_split() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(out.status.success(), "sky build failed:\n{log}");
-    let table = parent_table(&log, &dir);
+    let table = parent_table_of(&log, &dir, "build");
     let stage = table
         .find("synthesise + stage Spa entry (.skyapp)")
         .unwrap_or_else(|| panic!("no staging phase in the parent table:\n{table}"));
@@ -187,5 +193,176 @@ fn a_web_app_parent_does_not_lower_the_app_before_the_split() {
         table[..stage].contains("check world"),
         "the parent must still check the app before the split:\n{table}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The error lines a run printed at the user's own source (`sky <verb>:
+/// src/…`), without the verb, so two commands' lines compare.
+fn src_error_lines(log: &str, verb: &str) -> Vec<String> {
+    let prefix = format!("sky {verb}: src/");
+    log.lines()
+        .filter_map(|l| l.strip_prefix(&prefix))
+        .map(|l| format!("src/{l}"))
+        .collect()
+}
+
+/// The direct fixture with its `P.lookup` call moved from the `update` arm to
+/// `place`: the arm itself, `main` (which only the client keeps), the `init`
+/// model, `view`, `subscriptions`, or a helper nothing reaches. Each places
+/// the error in code the split handles differently.
+fn placed(dir: &Path, place: &str) {
+    let main = dir.join("src/Main.sky");
+    let src = std::fs::read_to_string(&main).unwrap();
+    let call = "( { model | note = P.lookup model.count }, Cmd.none )";
+    assert!(src.contains(call), "the fixture's `P.lookup` call moved");
+    let base = src.replace(call, "( model, Cmd.none )");
+    let edit = |from: &str, to: &str| {
+        assert!(base.contains(from), "the fixture has no `{from}`");
+        base.replace(from, to)
+    };
+    let out = match place {
+        "update" => src,
+        "main" => edit(
+            "main =\n    Spa.app",
+            "main =\n    let\n        _ = P.lookup 1\n    in\n    Spa.app",
+        ),
+        "init" => edit(
+            "( { count = 0, note = \"\" }, Cmd.none )",
+            "( { count = 0, note = P.lookup 0 }, Cmd.none )",
+        ),
+        "view" => edit(
+            "Html.text (String.fromInt model.count ++ \" \" ++ model.note)",
+            "Html.text (P.lookup model.count)",
+        ),
+        "subscriptions" => edit(
+            "subscriptions _ =\n    Sub.none",
+            "subscriptions m =\n    if P.lookup m.count == \"x\" then\n        Sub.none\n\n    else\n        Sub.none",
+        ),
+        "unreached" => format!("{base}\n\nhelper : Int -> String\nhelper n =\n    P.lookup n\n"),
+        other => panic!("no placement `{other}`"),
+    };
+    std::fs::write(&main, out).unwrap();
+}
+
+/// `sky check` and `sky build` give the same verdict, and the same error
+/// lines at `src/`, wherever the error sits (#356).
+#[test]
+fn check_and_build_agree_wherever_the_lowering_error_sits() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    for place in [
+        "update",
+        "main",
+        "init",
+        "view",
+        "subscriptions",
+        "unreached",
+    ] {
+        let mut seen = Vec::new();
+        for verb in ["check", "build"] {
+            let dir = scratch(&format!("{place}-{verb}"), "spa-lowering-error/direct");
+            placed(&dir, place);
+            let (ok, log) = sky(&dir, &[verb, "src/Main.sky"]);
+            assert!(
+                ok || (!log.contains(".split/") && !log.contains("defect in Sky")),
+                "sky {verb} ({place}) reported from a generated project:\n{log}"
+            );
+            seen.push((verb, ok, src_error_lines(&log, verb), log));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        let (check, build) = (&seen[0], &seen[1]);
+        assert_eq!(
+            (check.1, &check.2),
+            (build.1, &build.2),
+            "`sky check` and `sky build` disagree with the error in `{place}`:\n\
+             --- check ---\n{}\n--- build ---\n{}",
+            check.3,
+            build.3
+        );
+        if !check.1 {
+            assert_eq!(
+                check.2.len(),
+                1,
+                "the error in `{place}` is reported once, at src/Main.sky:\n{}",
+                check.3
+            );
+        }
+    }
+}
+
+/// `sky check` on a direct `Spa.app` entry does not lower the unsplit app:
+/// it stops at the checked front half, as `sky build` does, and checks the
+/// two legs the split generates (#356). It used to lower the unsplit app
+/// before the split and once more after it.
+#[test]
+fn a_spa_check_does_not_lower_the_unsplit_app() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = scratch("check-timings", "spa-lowering-error/direct");
+    placed(&dir, "unreached");
+    let out = Command::new(SKY)
+        .args(["check", "src/Main.sky"])
+        .current_dir(&dir)
+        .env("SKY_TIMINGS", "1")
+        .output()
+        .expect("run sky check");
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "sky check failed:\n{log}");
+    assert_eq!(
+        log.lines().filter(|l| *l == "No errors found.").count(),
+        1,
+        "the check prints its verdict once:\n{log}"
+    );
+    let table = parent_table_of(&log, &dir, "check");
+    // The first phase of the split (`spa split (partition + generate)`; the
+    // old check named its analysis `split typecheck`).
+    let split = table
+        .lines()
+        .skip(1)
+        .find(|l| l.contains("split"))
+        .and_then(|l| table.find(l))
+        .unwrap_or_else(|| panic!("the check did not run the split:\n{table}"));
+    assert!(
+        !table[..split].contains("lower + emit Go"),
+        "the check lowered the unsplit app before the split:\n{table}"
+    );
+    assert!(
+        table.contains("backend leg (child sky build, native)")
+            && table.contains("frontend leg (child sky build, wasm)"),
+        "the check must check both legs, as the build builds them:\n{table}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `sky check --target web:app` on a `Std.App` entry checks the two legs the
+/// build builds, and no longer builds the unsplit app through a runner in
+/// `.skyapp/check/` (#356).
+#[test]
+fn a_std_app_client_check_checks_the_legs_not_the_unsplit_app() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = scratch("std-app-check", "std-app-web-config");
+    let (ok, log) = sky(&dir, &["check", "--target", "web:app", "src/Main.sky"]);
+    assert!(ok, "sky check --target web:app failed:\n{log}");
+    assert!(
+        !dir.join(".skyapp/check/sky-out").exists(),
+        "the check built the unsplit app in .skyapp/check/:\n{log}"
+    );
+    for leg in ["backend", "frontend"] {
+        assert!(
+            dir.join(".skyapp/check-web-app/.split")
+                .join(leg)
+                .join("sky-out")
+                .is_dir(),
+            "the check did not check the {leg} leg:\n{log}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

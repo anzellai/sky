@@ -673,7 +673,9 @@ derives + builds the wasm frontend + native backend under `.split/` (no manual
 `spa-split`); `sky run src/Main.sky` then runs the backend, which serves the
 frontend + `/_rpc` same-origin. `--target desktop|ios|android` (frontend shell)
 and `--embed` (bundle PostgreSQL into the backend) COMPOSE with the split, they
-do not disable it. `sky check` type-checks the shared source directly; `sky
+do not disable it. `sky check` runs the same split in a private directory and
+checks both legs (`sky check` in each, no packaging), so it agrees with `sky
+build` (v0.32.4); `sky
 spa-split <entry> --out <dir>` is the explicit form when you want the artefacts
 kept at a chosen path. (Recursion is impossible: the generated projects carry a
 `[spa] generated = true` marker that `sky build`/`sky run` never re-split.)

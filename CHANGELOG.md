@@ -43,6 +43,16 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   is still reported once, at your own source line, with the same text, by
   `sky check` and `sky build` alike: when a leg or the split fails, the build
   checks the whole app again and reports its error first.
+- **`sky check` of a Sky.Spa app checks what `sky build` builds (#356).**
+  `sky check` of a `Spa.app` entry, or of a `Std.App` entry with a client
+  target (`web:app`, `mobile:ios`, …), lowered and `go build`-ed the app
+  unsplit, which the build no longer does. An error found only there failed
+  the check and passed the build, and an error in a leg failed the build and
+  passed the check. Now `sky check` runs the steps the build runs: the checked
+  front half, the split (in a private directory, or `.skyapp/check-<target>/`
+  for a `Std.App` entry), then `sky check` in each leg, with no packaging. It
+  gives the same verdict and the same error lines as `sky build`. It prints
+  the split's warnings and one `No errors found.`, not the split report.
 - **A trial unification no longer copies the whole type store (#350).** The
   type checker takes a snapshot of its store before a step it may undo. The
   snapshot now shares the store in chunks and copies only a chunk that is
