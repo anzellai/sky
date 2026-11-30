@@ -516,8 +516,8 @@ fn every_encodable_api_carries_the_bound() {
             .unwrap_or_else(|| panic!("{module} is loaded"));
         let def = db.intern_def(m, &base::Name::new(name), hir::DefKind::Value);
         let s = world
-            .bound_check_sigs
-            .get(&def)
+            .bound_check_sigs()
+            .get_scheme(&def)
             .unwrap_or_else(|| panic!("{module}.{name} has a bounded check-only scheme"));
         assert!(
             s.vars.iter().any(|v| v.as_str().starts_with("encodable")),

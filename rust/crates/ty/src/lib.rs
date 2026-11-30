@@ -18,6 +18,7 @@ mod check;
 pub mod codec_elem;
 pub mod counters;
 mod db;
+mod declstore;
 pub mod dictkey;
 pub mod encodable;
 mod exhaustive;
@@ -48,6 +49,7 @@ pub use check::{
     undefined_types, BodyTypes, CheckOutput, DefType, TypeErrorKind, Typer,
 };
 pub use db::{compute_body_types, compute_body_types_elaborated, compute_body_types_with, TyDb};
+pub use declstore::{SchemeView, SigView, Sigs};
 pub use infer::RecordOverlay;
 pub use sig::{
     body_updates_a_param, caller_param_records, callsite_param_records_for, declared_param_record,

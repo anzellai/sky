@@ -245,7 +245,7 @@ impl<'a> Typer<'a> {
         let mut infer = Infer::new(&self.world, self.db.as_sky_db())
             .with_self_def(Some(def))
             .with_inferred(true)
-            .with_expected(self.world.value_sigs.get(&def).cloned());
+            .with_expected(self.world.value_sigs().get_scheme(&def));
         BodyTypes::from_tables(infer.infer_def_tables(body))
     }
 
@@ -260,7 +260,7 @@ impl<'a> Typer<'a> {
         let mut infer = Infer::new(&self.world, self.db.as_sky_db())
             .with_self_def(Some(def))
             .with_inferred(true)
-            .with_expected(self.world.value_sigs.get(&def).cloned());
+            .with_expected(self.world.value_sigs().get_scheme(&def));
         infer.infer_def_task_heads(body, selected)
     }
 
@@ -272,41 +272,41 @@ impl<'a> Typer<'a> {
     }
 
     /// The declared/derived scheme for a top-level value def, if known.
-    pub fn value_sig(&self, def: DefId) -> Option<&Scheme> {
-        self.world.value_sigs.get(&def)
+    pub fn value_sig(&self, def: DefId) -> Option<Scheme> {
+        self.world.value_sigs().get_scheme(&def)
     }
 
     /// The scheme for a constructor by its own DefId (union member).
-    pub fn ctor_sig_by_def(&self, def: DefId) -> Option<&Scheme> {
-        self.world.ctors_by_def.get(&def)
+    pub fn ctor_sig_by_def(&self, def: DefId) -> Option<Scheme> {
+        self.world.ctors_by_def().get_scheme(&def)
     }
 
     /// A compiler-builtin constructor's scheme (`Just`, `Ok`, `True`, …). The
     /// builtins are seeded by bare name and carry no per-def entry, so
     /// `ctor_sig_by_def` misses them; the tooling layer asks by name.
-    pub fn builtin_ctor_sig(&self, name: &str) -> Option<&Scheme> {
-        self.world.ctors.get(name)
+    pub fn builtin_ctor_sig(&self, name: &str) -> Option<Scheme> {
+        self.world.ctors().get_scheme(name)
     }
 
     /// A kernel function's scheme, keyed as `Res::Kernel { module, func }` is
     /// (pseudo-module, func) — the tooling layer's hover on a stdlib call.
-    pub fn kernel_sig(&self, module: &str, func: &str) -> Option<&Scheme> {
+    pub fn kernel_sig(&self, module: &str, func: &str) -> Option<Scheme> {
         self.world
-            .kernel_sigs
-            .get(&(module.to_string(), func.to_string()))
+            .kernel_sigs()
+            .get_scheme(&(module.to_string(), func.to_string()))
     }
 
     /// The CHECK-ONLY precise scheme of a kernel function (`modBy`), when the
     /// lowering-facing `kernel_sig` has none — what the checker holds a call to.
-    pub fn check_kernel_sig(&self, module: &str, func: &str) -> Option<&Scheme> {
+    pub fn check_kernel_sig(&self, module: &str, func: &str) -> Option<Scheme> {
         self.world
-            .check_kernel_sigs
-            .get(&(module.to_string(), func.to_string()))
+            .check_kernel_sigs()
+            .get_scheme(&(module.to_string(), func.to_string()))
     }
 
     /// The pass-3 inferred scheme for an unannotated stdlib combinator, if any.
-    pub fn inferred_sig(&self, def: DefId) -> Option<&Scheme> {
-        self.world.inferred_sigs.get(&def)
+    pub fn inferred_sig(&self, def: DefId) -> Option<Scheme> {
+        self.world.inferred_sigs().get_scheme(&def)
     }
 
     /// The checker's scheme for an UNANNOTATED def, when it carries a
@@ -336,9 +336,8 @@ impl<'a> Typer<'a> {
     pub fn any_filled_sig(&self, def: DefId) -> Option<Scheme> {
         self.db
             .check_world()
-            .any_result_check_sigs
-            .get(&def)
-            .cloned()
+            .any_result_check_sigs()
+            .get_scheme(&def)
     }
 }
 
@@ -357,7 +356,7 @@ fn ffi_stdlib_only_text(world: &World, member: &str, symbol: Option<&str>) -> (S
             .and_then(|s| s.split_once('_'))
             .filter(|(m, f)| {
                 world
-                    .kernel_sigs
+                    .kernel_sigs()
                     .contains_key(&(m.to_string(), f.to_string()))
             })
             .map(|(m, f)| format!(" (for `{}`, that is `{m}.{f}`)", symbol.unwrap_or_default()))
@@ -1182,8 +1181,8 @@ fn check_modules_with_world_reporting(
                     if module.as_str() != "Ffi"
                         && hir::kernel_functions(module.as_str()).is_none()
                         && !STDLIB_ONLY_FFI.contains(&func.as_str())
-                        && !world.kernel_sigs.contains_key(&key)
-                        && !world.check_kernel_sigs.contains_key(&key)
+                        && !world.kernel_sigs().contains_key(&key)
+                        && !world.check_kernel_sigs().contains_key(&key)
                     {
                         out.name_errors += 1;
                         out.diagnostics.push(Diagnostic {
@@ -1349,7 +1348,7 @@ fn check_modules_with_world_reporting(
             // rejected. Unannotated defs keep the lenient body-only inference
             // that preserves accept-parity. Scoped to `to_check` (never the
             // trusted stdlib) so only app-code annotations are tightened.
-            let inferred = match world.value_sigs.get(def) {
+            let inferred = match world.value_sigs().get_scheme(def) {
                 Some(scheme) => {
                     let scheme = scheme.clone();
                     infer.infer_def_against(body, &scheme);
@@ -1413,7 +1412,7 @@ fn check_modules_with_world_reporting(
             // would miss). `dictkey::classify` is SILENT on anything not pinned
             // to a concrete type, so a key-polymorphic `Dict k v` — ordinary,
             // valid Sky — never fires. See `dictkey.rs` for that rule.
-            if let Some(scheme) = world.value_sigs.get(def) {
+            if let Some(scheme) = world.value_sigs().get_scheme(def) {
                 dict_keys.add(&scheme.ty, &dname, anno_spans.get(&dname).copied(), true);
             }
             // Read the solved per-expression types ONCE (the accessor `mem::take`s
@@ -1494,7 +1493,7 @@ fn check_modules_with_world_reporting(
                 if name.is_empty() {
                     continue;
                 }
-                let (ty, declared) = match world.value_sigs.get(def) {
+                let (ty, declared) = match world.value_sigs().get_scheme(def) {
                     Some(s) => (s.ty.clone(), true),
                     None => (inferred.unwrap_or(Ty::Error), false),
                 };

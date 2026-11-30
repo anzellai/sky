@@ -177,15 +177,14 @@ fn drive_with<'a>(
         Mode::Tooling => {
             inf = inf
                 .with_inferred(true)
-                .with_expected(world.value_sigs.get(&def).cloned());
+                .with_expected(world.value_sigs().get_scheme(&def));
             inf.infer_def_vars(body)
                 .map(|(v, _)| inf.read_back(v).render())
         }
         Mode::Check => {
             inf = inf.with_record_exprs(true);
-            match world.value_sigs.get(&def) {
+            match world.value_sigs().get_scheme(&def) {
                 Some(s) => {
-                    let s = s.clone();
                     inf.infer_def_against(body, &s);
                     None
                 }
@@ -645,7 +644,7 @@ fn world_is_the_same_with_and_without_fast_paths() {
                 bad.push(format!("{label} (frozen ground sub-trees)"));
             }
             // The test is not vacuous: the world has signatures.
-            assert!(!fast.value_sigs.is_empty(), "{label}: empty world");
+            assert!(!fast.value_sigs().is_empty(), "{label}: empty world");
         }
         assert!(programs.len() > 50);
         assert!(bad.is_empty(), "worlds differ: {bad:?}");

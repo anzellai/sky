@@ -161,3 +161,45 @@ fn same_revision_request_reuses_memo() {
         "a same-revision re-request MUST NOT rebuild the world; log={l:?}"
     );
 }
+
+/// Only worlds keep a world's scheme store alive (#350, cause 3). The store is
+/// owned by the declaration core of the world, and every reader borrows it, so
+/// after an annotation edit replaces the world, no LSP cache, hover or symbol
+/// answer keeps the old core (and its store) alive.
+#[test]
+fn an_annotation_edit_releases_the_old_scheme_store() {
+    const APP_ANNOTATED: &str = "module App exposing (main)\n\nimport Lib exposing (greeting)\n\nmain : String\nmain =\n    let msg = greeting\n    in msg\n";
+    const APP_EDITED: &str = "module App exposing (main)\n\nimport Lib exposing (greeting)\n\nmain : List String\nmain =\n    let msg = greeting\n    in [ msg ]\n";
+    const APP_EDITED_AGAIN: &str = "module App exposing (main)\n\nimport Lib exposing (greeting)\n\nmain : Maybe String\nmain =\n    let msg = greeting\n    in Just msg\n";
+    let (mut a, _log) = engine();
+    a.set_document(url("App"), APP_ANNOTATED.to_string());
+    let pos = Position {
+        line: 7,
+        character: 7,
+    };
+    let _ = a.hover(&url("App"), pos);
+    let _ = a.diagnostics(&url("App"));
+    let _ = a.document_symbols(&url("App"));
+    let old = a.type_world_for_test();
+    assert!(
+        !old.value_sigs().is_empty(),
+        "the world declares the annotated `main`"
+    );
+    let core = old.decls_weak();
+    drop(old);
+    assert!(core.upgrade().is_some(), "the salsa memo holds the world");
+
+    // An annotation edit changes the world's value: it is rebuilt.
+    a.set_document(url("App"), APP_EDITED.to_string());
+    let _ = a.hover(&url("App"), pos);
+    let _ = a.diagnostics(&url("App"));
+    let _ = a.document_symbols(&url("App"));
+    // One more revision, so the memo of the replaced world is freed.
+    a.set_document(url("App"), APP_EDITED_AGAIN.to_string());
+    let _ = a.hover(&url("App"), pos);
+    let _ = a.diagnostics(&url("App"));
+    assert!(
+        core.upgrade().is_none(),
+        "the old declaration core (and its scheme store) is still alive after the edit"
+    );
+}

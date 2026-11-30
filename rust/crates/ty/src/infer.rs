@@ -231,6 +231,13 @@ pub struct Infer<'a> {
     /// Per-def entries that take the place of the world's own in its two
     /// lowering-only record channels (see [`RecordOverlay`]).
     overlay: Option<&'a RecordOverlay>,
+    /// The world's record channels read once per run: a scheme is rebuilt
+    /// from the world's store (#350, cause 3), and a body with N record
+    /// updates of one base must not rebuild that record N times. Keyed by
+    /// def (record-result scheme) and by (def, param index) (declared
+    /// param record).
+    record_result_memo: HashMap<DefId, Option<std::sync::Arc<Scheme>>>,
+    param_record_memo: HashMap<(DefId, usize), Option<std::sync::Arc<Ty>>>,
     /// Test seam: run every record access / update through the general
     /// unify, so a test can compare the fast form against it.
     #[cfg(test)]
@@ -318,6 +325,8 @@ impl<'a> Infer<'a> {
             bind_stack: Vec::new(),
             fix_trial: false,
             overlay: None,
+            record_result_memo: HashMap::new(),
+            param_record_memo: HashMap::new(),
             #[cfg(test)]
             no_fast_paths: FORCE_GENERAL_PATHS.with(|f| f.get()),
             #[cfg(test)]
@@ -443,7 +452,7 @@ impl<'a> Infer<'a> {
     fn needs_shared_recursion(&self, body: &Body) -> bool {
         !self.use_inferred
             && self.self_def.is_some_and(|def| {
-                !self.world.value_sigs.contains_key(&def)
+                !self.world.value_sigs().contains_key(&def)
                     && body
                         .exprs
                         .iter()
@@ -1521,7 +1530,7 @@ impl<'a> Infer<'a> {
         if self.self_def == Some(*d) {
             return None;
         }
-        let filled = self.world.any_result_check_sigs.get(d)?;
+        let filled = self.world.any_result_check_sigs().get_scheme(d)?;
         let name = self.db.def_loc(*d)?.name.as_str().to_string();
         Some(format!(
             ". `{name}`'s signature uses `any`. Since v0.27.0 each `any` in a signature \
@@ -1747,13 +1756,26 @@ impl<'a> Infer<'a> {
                 if self.use_inferred {
                     match &body.exprs[*base] {
                         Expr::Var(Res::Def(d)) => {
-                            // Borrowed for the run's lifetime: the overlay and
-                            // the world are fixed while this `Infer` lives, so
-                            // no copy of the scheme is needed per update.
+                            // The overlay's entry is borrowed for the run's
+                            // lifetime; the world's is rebuilt from its store.
                             let (world, overlay) = (self.world, self.overlay);
-                            let sig = overlay
-                                .and_then(|o| o.record_result_sigs.get(d))
-                                .or_else(|| world.record_result_sigs.get(d));
+                            let from_overlay: Option<&Scheme> =
+                                overlay.and_then(|o| o.record_result_sigs.get(d));
+                            let from_world: Option<std::sync::Arc<Scheme>> =
+                                if from_overlay.is_some() {
+                                    None
+                                } else {
+                                    self.record_result_memo
+                                        .entry(*d)
+                                        .or_insert_with(|| {
+                                            world
+                                                .record_result_sigs()
+                                                .get_scheme(d)
+                                                .map(std::sync::Arc::new)
+                                        })
+                                        .clone()
+                                };
+                            let sig = from_overlay.or(from_world.as_deref());
                             if let Some(s) = sig {
                                 // A scheme with quantifiers allocates one
                                 // variable per quantifier first: never skipped.
@@ -1792,24 +1814,29 @@ impl<'a> Infer<'a> {
                                     // #166). Both give the full record so the
                                     // update's open row closes to it.
                                     let (world, overlay) = (self.world, self.overlay);
-                                    let param_record: Option<&Ty> =
-                                        crate::sig::declared_param_record(world, def, idx).or_else(
-                                            || {
-                                                overlay
-                                                    .and_then(|o| {
-                                                        o.callsite_param_records.get(&def)
-                                                    })
-                                                    .or_else(|| {
-                                                        world.callsite_param_records.get(&def)
-                                                    })
-                                                    .and_then(|v| v.get(idx))
-                                                    .and_then(|o| o.as_ref())
-                                            },
-                                        );
+                                    let declared = self
+                                        .param_record_memo
+                                        .entry((def, idx))
+                                        .or_insert_with(|| {
+                                            crate::sig::declared_param_record(world, def, idx)
+                                                .map(std::sync::Arc::new)
+                                        })
+                                        .clone();
+                                    let param_record: Option<std::borrow::Cow<'_, Ty>> = declared
+                                        .as_deref()
+                                        .map(std::borrow::Cow::Borrowed)
+                                        .or_else(|| {
+                                            overlay
+                                                .and_then(|o| o.callsite_param_records.get(&def))
+                                                .or_else(|| world.callsite_param_records.get(&def))
+                                                .and_then(|v| v.get(idx))
+                                                .and_then(|o| o.as_ref())
+                                                .map(std::borrow::Cow::Borrowed)
+                                        });
                                     if let Some(rec) = param_record {
-                                        if !self.skip_ground_close(tb, rec) {
+                                        if !self.skip_ground_close(tb, &rec) {
                                             let mut sub: HashMap<String, TyVarId> = HashMap::new();
-                                            let av = self.ty_to_var(rec, &mut sub);
+                                            let av = self.ty_to_var(&rec, &mut sub);
                                             self.unify(tb, av);
                                         }
                                     }
@@ -2930,8 +2957,7 @@ impl<'a> Infer<'a> {
                 // its callers with the bound. Never on the lowering path, never
                 // for the def's own body.
                 if !self.use_inferred && self.self_def != Some(def) {
-                    if let Some(s) = self.world.bound_check_sigs.get(&def) {
-                        let s = s.clone();
+                    if let Some(s) = self.world.bound_check_sigs().get_scheme(&def) {
                         return self.instantiate(&s);
                     }
                 }
@@ -2944,8 +2970,7 @@ impl<'a> Infer<'a> {
                 // `Int -> any` and Go emission is byte-identical. Skipped for the
                 // def's own body (`self_def`) to keep monomorphic-recursion parity.
                 if !self.use_inferred && self.self_def != Some(def) {
-                    if let Some(s) = self.world.any_result_check_sigs.get(&def) {
-                        let s = s.clone();
+                    if let Some(s) = self.world.any_result_check_sigs().get_scheme(&def) {
                         return self.instantiate(&s);
                     }
                 }
@@ -2957,16 +2982,14 @@ impl<'a> Infer<'a> {
                 // is skipped for self, so unannotated recursive helpers stay
                 // monomorphic (a polymorphic self-instantiation would split
                 // e.g. `SkyResult[any,any]` vs `SkyResult[any,[]any]`).
-                if let Some(s) = self.world.value_sigs.get(&def) {
-                    let s = s.clone();
+                if let Some(s) = self.world.value_sigs().get_scheme(&def) {
                     return self.instantiate_record_constructor(def, &s);
                 }
                 if self.self_def == Some(def) {
                     return self.recursive_type.unwrap_or_else(|| self.uf.fresh_flex());
                 }
-                if let Some(s) = self.world.inferred_sigs.get(&def) {
+                if let Some(s) = self.world.inferred_sigs().get_scheme(&def) {
                     if self.use_inferred {
-                        let s = s.clone();
                         return self.instantiate(&s);
                     }
                 }
@@ -2975,14 +2998,12 @@ impl<'a> Infer<'a> {
                 // lenient wildcard behaviour — and hence Go emission — is
                 // unchanged. Pins e.g. `List.map`'s result element from its arg.
                 if !self.use_inferred {
-                    if let Some(s) = self.world.check_sigs.get(&def) {
-                        let s = s.clone();
+                    if let Some(s) = self.world.check_sigs().get_scheme(&def) {
                         return self.instantiate(&s);
                     }
                     // Inferred app schemes are CHECK-only. Unit parameters and
                     // numeric quantifiers remain visible to every caller.
-                    if let Some(s) = self.world.app_check_sigs.get(&def) {
-                        let s = s.clone();
+                    if let Some(s) = self.world.app_check_sigs().get_scheme(&def) {
                         return self.instantiate(&s);
                     }
                 }
@@ -2992,26 +3013,26 @@ impl<'a> Infer<'a> {
                 let key = (module.as_str().to_string(), func.as_str().to_string());
                 // v0.27.0 qualified bounds, the kernel face (see `Res::Def`).
                 if !self.use_inferred {
-                    if let Some(s) = self.world.bound_kernel_sigs.get(&key) {
-                        let s = relax_unit_arg_spine(s);
+                    if let Some(s) = self.world.bound_kernel_sigs().get_scheme(&key) {
+                        let s = relax_unit_arg_spine(&s);
                         return self.instantiate(&s);
                     }
                 }
-                if let Some(s) = self.world.kernel_sigs.get(&key) {
+                if let Some(s) = self.world.kernel_sigs().get_scheme(&key) {
                     // Zero-arg kernel-shim class (Limitation #7 family:
                     // `loadEnv`/`uuidV4`/`timeNow`/`Pure.*`): a kernel
                     // `() -> X` accepts a call with or without the unit, so
                     // relax leading `Unit` params to flex. Narrow — only
                     // affects Unit-first-param kernel sigs.
-                    let s = relax_unit_arg_spine(s);
+                    let s = relax_unit_arg_spine(&s);
                     return self.instantiate(&s);
                 }
                 // CHECK-ONLY precise combinator sig for a bare prelude-qualified
                 // `List.map` that stayed `Res::Kernel` (audit #3). Same
                 // `!use_inferred` gate + `relax` symmetry as the kernel path.
                 if !self.use_inferred {
-                    if let Some(s) = self.world.check_kernel_sigs.get(&key) {
-                        let s = relax_unit_arg_spine(s);
+                    if let Some(s) = self.world.check_kernel_sigs().get_scheme(&key) {
+                        let s = relax_unit_arg_spine(&s);
                         return self.instantiate(&s);
                     }
                 }
@@ -3020,11 +3041,11 @@ impl<'a> Infer<'a> {
             Res::Ctor(cr) => {
                 // Disambiguate same-named ctors by DefId first, then by name
                 // (builtins Just/Ok/… live in the by-name table only).
-                if let Some(s) = self.world.ctors_by_def.get(&cr.def).cloned() {
+                if let Some(s) = self.world.ctors_by_def().get_scheme(&cr.def) {
                     return self.instantiate(&s);
                 }
                 let name = self.db.def_loc(cr.def).map(|l| l.name.as_str().to_string());
-                match name.and_then(|n| self.world.ctors.get(&n).cloned()) {
+                match name.and_then(|n| self.world.ctors().get_scheme(&n)) {
                     Some(s) => self.instantiate(&s),
                     None => self.uf.fresh_flex(),
                 }
@@ -3324,7 +3345,7 @@ impl<'a> Infer<'a> {
                 let cname = name.as_str().to_string();
                 let by_def = ctor
                     .as_ref()
-                    .and_then(|cr| self.world.ctors_by_def.get(&cr.def).cloned());
+                    .and_then(|cr| self.world.ctors_by_def().get_scheme(&cr.def));
                 // instantiate the ctor scheme: peel args, unify result w/ expected.
                 // A pattern that gives a constructor the wrong number of
                 // sub-patterns is an arity error AT THE PATTERN, naming the
@@ -3337,7 +3358,7 @@ impl<'a> Infer<'a> {
                     declared.filter(|&n| n != args.len()),
                     by_def
                         .clone()
-                        .or_else(|| self.world.ctors.get(&cname).cloned()),
+                        .or_else(|| self.world.ctors().get_scheme(&cname)),
                 ) {
                     let given = args.len();
                     let plural = |k: usize| if k == 1 { "argument" } else { "arguments" };
@@ -3365,7 +3386,7 @@ impl<'a> Infer<'a> {
                     }
                     return;
                 }
-                if let Some(scheme) = by_def.or_else(|| self.world.ctors.get(&cname).cloned()) {
+                if let Some(scheme) = by_def.or_else(|| self.world.ctors().get_scheme(&cname)) {
                     let mut cur = self.instantiate(&scheme);
                     let mut arg_vars = Vec::new();
                     for _ in &args {

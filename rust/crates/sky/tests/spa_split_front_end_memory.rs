@@ -114,7 +114,9 @@ const MODULES: usize = 16;
 const BOUND: f64 = 2.3;
 
 /// The counters asserted linear in every phase. The others are printed.
-const ASSERTED: &[&str] = &["goty"];
+/// `decl_nodes` since the world's schemes live in a hash-consed store (#350,
+/// cause 3, v0.32.5 P2b).
+const ASSERTED: &[&str] = &["goty", "decl_nodes"];
 
 /// Allowed rise (or fall) of a phase's peak bytes against the baseline:
 /// the larger of this share and [`SLACK_BYTES`].

@@ -7,6 +7,7 @@
 //! expanded transparently (record aliases → records so field access unifies;
 //! function aliases like `Handler` → `Fun`).
 
+use crate::declstore::{channel_eq, Channel, DeclStore, EqMemo, Sigs};
 use crate::{Scheme, Ty};
 use base::{DefId, ModuleId, Name};
 use hir::{DefKind, SkyDb, TypeRes, KERNEL_MODULES};
@@ -35,52 +36,16 @@ pub struct World {
     /// Declaration channels are immutable during body passes. Forks detach only
     /// when declaration construction explicitly mutates one of these fields.
     decls: std::sync::Arc<WorldDecls>,
-    /// CHECK-only inferred schemes for unannotated app-module definitions.
-    /// Includes polymorphic and Unit-parameter functions. Callers and numeric
-    /// elaboration must see the same scheme, including numeric quantifiers.
-    /// The ordinary lowering type world does not consume this channel.
-    pub app_check_sigs: HashMap<DefId, Scheme>,
+    /// The body-derived scheme channels ([`ShellSigs`]), in their own store.
+    shell: ShellSigs,
     pub(crate) app_group_errors: HashMap<DefId, Vec<crate::infer::TypeError>>,
     /// CHECK-only: the unannotated app defs whose inference for
     /// `app_check_sigs` reported an error. A bind line on a call of one
     /// whose head stays unknown gives no second `[E2015]` (`crate::bind`).
     pub(crate) app_failed_defs: std::collections::HashSet<DefId>,
-    /// CHECK-ONLY override of an ANNOTATED def's scheme, as callers see it
-    /// (v0.27.0). Two writers:
-    /// * pass 6 (D-ANY): the signature with every `any` filled from the body
-    ///   (`coerce : a -> any; coerce x = x` → `a -> a`), so `any` is no longer
-    ///   a cast;
-    /// * pass 6b (C-2): an annotated CAF whose variables the value restriction
-    ///   does not generalise, with those variables made weak.
-    ///
-    /// Same isolation as `check_sigs`/`app_check_sigs`: consulted only at
-    /// `!use_inferred`, never by the lowerer → Go emission byte-identical.
-    /// Empty on the lowerer path.
-    pub any_result_check_sigs: HashMap<DefId, Scheme>,
     /// Weak variables (C-2, pass 6b), keyed by their opaque type name
     /// (`variance::WEAK_PREFIX`): what the `[E2012]` message at a use names.
     pub weak_vars: HashMap<String, crate::variance::WeakVar>,
-    /// CHECK-ONLY schemes that carry a BOUND the def's own signature does not
-    /// spell (v0.27.0 qualified bounds, `crate::obligations`). Two writers:
-    /// * pass 4: the stdlib APIs that encode a free type by reflection
-    ///   (`Codec.auto : encodable -> Codec encodable`, `App.withDurable`,
-    ///   `Table.table`/`insert`, `Jobs.define`/`enqueue`, `Auth.signToken`),
-    ///   whose `.sky` signatures stay as they are;
-    /// * pass 6c: an annotated def whose body forces `Encodable` on one of its
-    ///   plain variables (`persist : a -> Codec a; persist b = Codec.auto b`).
-    ///
-    /// Consulted FIRST at a `Res::Def` on the check path; never by the
-    /// lowerer, so Go emission is unchanged.
-    pub bound_check_sigs: HashMap<DefId, Scheme>,
-    /// LOWERING-PATH ONLY: full closed-record result types for zero-param,
-    /// unannotated top-level defs (D2). Consulted ONLY in the `Expr::Update` arm
-    /// on the `use_inferred` (codegen region-type) path, to close the row var when
-    /// a record update's base is an unannotated sibling `Res::Def` (which
-    /// otherwise resolves to a fresh flex → the update reads back as the SUBSET of
-    /// updated fields, while the emitted value is the FULL record → `go build`
-    /// mismatch). Never consulted on the check path, so accept/reject + LSP are
-    /// byte-identical. Populated by the pass after `any_result_check_sigs`.
-    pub record_result_sigs: HashMap<DefId, Scheme>,
     /// The CONCRETE record type each call site passes at each param position of
     /// an UNANNOTATED def — harvested from every caller's inferred arg types
     /// (`harvest_callsite_param_records`). The checker resolves this at the call
@@ -127,32 +92,146 @@ pub struct World {
     pub routed_page_served_defs: HashSet<DefId>,
 }
 
-/// Declaration-only channels completed by passes 1–4. Body-derived channels,
-/// including the mixed static/body `bound_check_sigs`, stay on [`World`].
-#[derive(Default, Clone, PartialEq, Eq)]
-pub struct WorldDecls {
+/// Equality and canonicalisation of a set of scheme channels sharing one
+/// store. Equality is by value: two canonical stores compare their node arrays
+/// and maps directly (the numbering is a function of the values), anything
+/// else is compared entry by entry, structurally.
+macro_rules! sig_set_eq {
+    ($set:ident { $($ch:ident),* }) => {
+        impl $set {
+            /// Renumber the store canonically: the channels in this fixed
+            /// order, each by sorted key ([`DeclStore::canonicalize`]).
+            pub(crate) fn canonicalize(&mut self) {
+                let $set { store, $($ch,)* } = self;
+                store.canonicalize(|f| {
+                    $($ch.remap(f);)*
+                });
+            }
+        }
+
+        impl PartialEq for $set {
+            fn eq(&self, other: &Self) -> bool {
+                if self.store.is_canonical() && other.store.is_canonical() {
+                    self.store.same_nodes(&other.store)
+                        $(&& self.$ch.raw() == other.$ch.raw())*
+                } else {
+                    let mut memo = EqMemo::default();
+                    true $(&& channel_eq(&self.store, &self.$ch, &other.store, &other.$ch, &mut memo))*
+                }
+            }
+        }
+
+        impl Eq for $set {}
+    };
+}
+
+/// The body-derived scheme channels of a [`World`], in their own store (#350,
+/// Grill A B1). Written by pass 4 (`bound_check_sigs` seeds) and passes 5-7,
+/// canonicalised at the end of [`World::extend_decls`] and
+/// [`World::extend_query_bodies`]. Read through the accessors of the same
+/// names on [`World`].
+#[derive(Default, Clone)]
+pub(crate) struct ShellSigs {
+    pub(crate) store: DeclStore,
+    /// CHECK-only inferred schemes for unannotated app-module definitions.
+    /// Includes polymorphic and Unit-parameter functions. Callers and numeric
+    /// elaboration must see the same scheme, including numeric quantifiers.
+    /// The ordinary lowering type world does not consume this channel.
+    pub(crate) app_check_sigs: Channel<DefId>,
+    /// CHECK-ONLY override of an ANNOTATED def's scheme, as callers see it
+    /// (v0.27.0). Two writers:
+    /// * pass 6 (D-ANY): the signature with every `any` filled from the body
+    ///   (`coerce : a -> any; coerce x = x` → `a -> a`), so `any` is no longer
+    ///   a cast;
+    /// * pass 6b (C-2): an annotated CAF whose variables the value restriction
+    ///   does not generalise, with those variables made weak.
+    ///
+    /// Same isolation as `check_sigs`/`app_check_sigs`: consulted only at
+    /// `!use_inferred`, never by the lowerer → Go emission byte-identical.
+    /// Empty on the lowerer path.
+    pub(crate) any_result_check_sigs: Channel<DefId>,
+    /// CHECK-ONLY schemes that carry a BOUND the def's own signature does not
+    /// spell (v0.27.0 qualified bounds, `crate::obligations`). Two writers:
+    /// * pass 4: the stdlib APIs that encode a free type by reflection
+    ///   (`Codec.auto : encodable -> Codec encodable`, `App.withDurable`,
+    ///   `Table.table`/`insert`, `Jobs.define`/`enqueue`, `Auth.signToken`),
+    ///   whose `.sky` signatures stay as they are;
+    /// * pass 6c: an annotated def whose body forces `Encodable` on one of its
+    ///   plain variables (`persist : a -> Codec a; persist b = Codec.auto b`).
+    ///
+    /// Consulted FIRST at a `Res::Def` on the check path; never by the
+    /// lowerer, so Go emission is unchanged.
+    pub(crate) bound_check_sigs: Channel<DefId>,
+    /// LOWERING-PATH ONLY: full closed-record result types for zero-param,
+    /// unannotated top-level defs (D2). Consulted ONLY in the `Expr::Update` arm
+    /// on the `use_inferred` (codegen region-type) path, to close the row var when
+    /// a record update's base is an unannotated sibling `Res::Def` (which
+    /// otherwise resolves to a fresh flex → the update reads back as the SUBSET of
+    /// updated fields, while the emitted value is the FULL record → `go build`
+    /// mismatch). Never consulted on the check path, so accept/reject + LSP are
+    /// byte-identical. Populated by the pass after `any_result_check_sigs`.
+    pub(crate) record_result_sigs: Channel<DefId>,
+}
+
+sig_set_eq!(ShellSigs {
+    app_check_sigs,
+    any_result_check_sigs,
+    bound_check_sigs,
+    record_result_sigs
+});
+
+/// The declaration scheme channels of a [`WorldDecls`], in one store. Read
+/// through the accessors of the same names.
+#[derive(Default, Clone)]
+pub(crate) struct DeclSigs {
+    pub(crate) store: DeclStore,
     /// Top-level value schemes from EXPLICIT annotations, keyed by `DefId`
     /// (matches `Res::Def`). Only these are surfaced to the lowerer as a
     /// "declared signature" (`Typer::value_sig`).
-    pub value_sigs: HashMap<DefId, Scheme>,
+    pub(crate) value_sigs: Channel<DefId>,
     /// Schemes INFERRED for unannotated stdlib combinators (pass 3). Consulted
     /// by inference at a `Res::Def` call site (to pin results from arg types)
     /// but NOT exposed as declared signatures — the lowerer keeps its lenient
     /// body-inference path for these defs, so their own emission is unchanged.
-    pub inferred_sigs: HashMap<DefId, Scheme>,
+    pub(crate) inferred_sigs: Channel<DefId>,
     /// Kernel function schemes, keyed by `(pseudo-module, func)`
     /// (matches `Res::Kernel`).
-    pub kernel_sigs: HashMap<(String, String), Scheme>,
+    pub(crate) kernel_sigs: Channel<(String, String)>,
     /// Precise combinator schemes consulted by the accept/reject CHECKER ONLY
     /// (`use_inferred == false`). Deliberately invisible to the lowerer
     /// (`use_inferred == true`) and to pass-3 inference, so call-site element
     /// pinning cannot perturb Go emission (see the pass-3 `Result`-only
     /// exclusion rationale at sig.rs ~line 180-189). Closes audit #3.
-    pub check_sigs: HashMap<DefId, Scheme>,
-    pub check_kernel_sigs: HashMap<(String, String), Scheme>,
+    pub(crate) check_sigs: Channel<DefId>,
+    pub(crate) check_kernel_sigs: Channel<(String, String)>,
     /// The `Res::Kernel` face of [`World::bound_check_sigs`], keyed
     /// `(pseudo-module, func)`.
-    pub bound_kernel_sigs: HashMap<(String, String), Scheme>,
+    pub(crate) bound_kernel_sigs: Channel<(String, String)>,
+    /// Constructor schemes, keyed by constructor name (matches `Res::Ctor`).
+    pub(crate) ctors: Channel<String>,
+    /// Constructor schemes keyed by the ctor's own `DefId` — disambiguates
+    /// same-named constructors in different unions (e.g. `Center` in both
+    /// `HAlign` and `TextAlign`). `Res::Ctor(cr)` carries `cr.def`.
+    pub(crate) ctors_by_def: Channel<DefId>,
+}
+
+sig_set_eq!(DeclSigs {
+    value_sigs,
+    inferred_sigs,
+    kernel_sigs,
+    check_sigs,
+    check_kernel_sigs,
+    bound_kernel_sigs,
+    ctors,
+    ctors_by_def
+});
+
+/// Declaration-only channels completed by passes 1–4. Body-derived channels,
+/// including the mixed static/body `bound_check_sigs`, stay on [`World`].
+#[derive(Default, Clone, PartialEq, Eq)]
+pub struct WorldDecls {
+    /// The declaration scheme channels and their store ([`DeclSigs`]).
+    pub(crate) sigs: DeclSigs,
     /// The raw route APIs that tie a page type to the model's `page` field at
     /// their own use (`Live.config`, `Spa.withRoutes`, `Spa.withNotFound`,
     /// `Live.withOnNavigate`, `Spa.withOnNavigate`).
@@ -166,12 +245,6 @@ pub struct WorldDecls {
     /// runner use, and the model type there must be known, so a helper of
     /// any shape that sets the routes is covered.
     pub routed_page_runners: HashSet<DefId>,
-    /// Constructor schemes, keyed by constructor name (matches `Res::Ctor`).
-    pub ctors: HashMap<String, Scheme>,
-    /// Constructor schemes keyed by the ctor's own `DefId` — disambiguates
-    /// same-named constructors in different unions (e.g. `Center` in both
-    /// `HAlign` and `TextAlign`). `Res::Ctor(cr)` carries `cr.def`.
-    pub ctors_by_def: HashMap<DefId, Scheme>,
     /// Constructor name → the union type name it belongs to (exhaustiveness).
     pub ctor_union: HashMap<String, String>,
     /// Union type name → all its constructor names, in declaration order.
@@ -241,24 +314,50 @@ pub struct WorldDecls {
     union_keys: HashSet<String>,
 }
 
+/// Read accessors of scheme channels: `$name()` gives the channel read
+/// through its store.
+macro_rules! channel_readers {
+    ($field:ident: $($ch:ident: $k:ty),*) => {
+        $(
+            #[doc = concat!("The `", stringify!($ch), "` channel, read through its store.")]
+            pub fn $ch(&self) -> Sigs<'_, $k> {
+                self.$field.$ch.view(&self.$field.store)
+            }
+        )*
+    };
+}
+
 impl WorldDecls {
-    /// Payload units ([`crate::counters::payload_units`]) of every scheme tree
-    /// this core holds: the value, inferred, kernel, check, bound-kernel and
-    /// constructor channels. Aliases are not schemes and are not counted. The
-    /// census figure `decl_nodes` (#350, cause 3).
+    /// Payload units ([`crate::counters::payload_units`]) of the declaration
+    /// store: every scheme of the value, inferred, kernel, check, bound-kernel
+    /// and constructor channels, a sub-tree they share counted once. Aliases
+    /// are not schemes and are not counted. The census figure `decl_nodes`
+    /// (#350, cause 3).
     pub fn payload_units(&self) -> u64 {
-        use crate::counters::payload_units as pu;
-        let by_def = |m: &HashMap<DefId, Scheme>| m.values().map(|s| pu(&s.ty)).sum::<u64>();
-        let by_key =
-            |m: &HashMap<(String, String), Scheme>| m.values().map(|s| pu(&s.ty)).sum::<u64>();
-        by_def(&self.value_sigs)
-            + by_def(&self.inferred_sigs)
-            + by_key(&self.kernel_sigs)
-            + by_def(&self.check_sigs)
-            + by_key(&self.check_kernel_sigs)
-            + by_key(&self.bound_kernel_sigs)
-            + self.ctors.values().map(|s| pu(&s.ty)).sum::<u64>()
-            + by_def(&self.ctors_by_def)
+        self.sigs.store.payload_units()
+    }
+
+    channel_readers!(sigs:
+        value_sigs: DefId,
+        inferred_sigs: DefId,
+        kernel_sigs: (String, String),
+        check_sigs: DefId,
+        check_kernel_sigs: (String, String),
+        bound_kernel_sigs: (String, String),
+        ctors: String,
+        ctors_by_def: DefId
+    );
+
+    /// Do the two declaration stores hold the same nodes in the same order?
+    /// (Two canonical stores of equal channel values do.)
+    #[doc(hidden)]
+    pub fn sig_store_nodes_equal(&self, other: &WorldDecls) -> bool {
+        self.sigs.store.same_nodes(&other.sigs.store)
+    }
+
+    /// The declaration channels, for WRITING (with their store).
+    pub(crate) fn sigs_mut(&mut self) -> &mut DeclSigs {
+        &mut self.sigs
     }
 }
 
@@ -278,6 +377,54 @@ impl World {
     /// A body-derived channel belongs on the `World` shell instead.
     pub(crate) fn decls_mut(&mut self) -> &mut WorldDecls {
         std::sync::Arc::make_mut(&mut self.decls)
+    }
+
+    channel_readers!(shell:
+        app_check_sigs: DefId,
+        any_result_check_sigs: DefId,
+        bound_check_sigs: DefId,
+        record_result_sigs: DefId
+    );
+
+    /// The body-derived scheme channels, for WRITING (with their store).
+    pub(crate) fn shell_mut(&mut self) -> &mut ShellSigs {
+        &mut self.shell
+    }
+
+    /// Record the D2 record-result scheme of `def` (pass 7's channel) on this
+    /// world's shell.
+    pub fn insert_record_result_sig(&mut self, def: DefId, scheme: &Scheme) {
+        let s = &mut self.shell;
+        s.record_result_sigs.insert(&mut s.store, def, scheme);
+    }
+
+    /// Test support: set a CHECK-only channel entry on this world's shell
+    /// (`app_check_sigs` and `bound_check_sigs`), as passes 5 and 6c would.
+    #[doc(hidden)]
+    pub fn insert_check_sigs_for_test(&mut self, def: DefId, scheme: &Scheme) {
+        let s = &mut self.shell;
+        s.app_check_sigs.insert(&mut s.store, def, scheme);
+        s.bound_check_sigs.insert(&mut s.store, def, scheme);
+    }
+
+    /// Are both scheme stores of this world canonical (see
+    /// `DeclStore::canonicalize`)? A built world's are; a test proves a
+    /// reorder-only edit keeps the equal value AND the equal numbering.
+    #[doc(hidden)]
+    pub fn sig_stores_canonical(&self) -> bool {
+        self.decls.sigs.store.is_canonical() && self.shell.store.is_canonical()
+    }
+
+    /// A weak handle on the declaration core: lets a test prove that nothing
+    /// but worlds keeps a core (and its store) alive.
+    #[doc(hidden)]
+    pub fn decls_weak(&self) -> std::sync::Weak<WorldDecls> {
+        std::sync::Arc::downgrade(&self.decls)
+    }
+
+    /// The declaration core, read-only (value comparisons in tests).
+    pub fn as_decls(&self) -> &WorldDecls {
+        &self.decls
     }
 
     /// Does this world share its declaration core with `other` (the same
@@ -430,6 +577,9 @@ impl World {
 
         // ---- pass 7: full record result types (D2, lowering-path only) ----
         self.infer_record_result_sigs(db);
+
+        // Last step (#350): the body-derived channels' store, canonical.
+        self.shell_mut().canonicalize();
     }
 
     /// Is `name` a BARE alias name already declared in this world?
@@ -477,7 +627,7 @@ impl World {
             for body in resolved.bodies.values() {
                 // Only the argument types of calls to UNANNOTATED defs are read
                 // below, so only those are read back (see `infer_def_selected`).
-                let (want_e, want_l) = call_arg_ids(body, |f| !self.value_sigs.contains_key(&f));
+                let (want_e, want_l) = call_arg_ids(body, |f| !self.value_sigs().contains_key(&f));
                 if want_e.is_empty() {
                     continue;
                 }
@@ -496,7 +646,7 @@ impl World {
                         _ => continue,
                     };
                     // Annotated callees are pinned by their declared sig already.
-                    if self.value_sigs.contains_key(&f) {
+                    if self.value_sigs().contains_key(&f) {
                         continue;
                     }
                     for (i, arg) in args.iter().enumerate() {
@@ -839,17 +989,20 @@ pub fn body_updates_a_param(body: &hir::Body) -> Vec<usize> {
 /// param ([`wants_callsite_harvest`]). Only a closed record counts: an
 /// unannotated def has no `value_sigs` entry, and a declared open row or type
 /// variable adds nothing to the close.
-pub fn declared_param_record(world: &World, def: DefId, idx: usize) -> Option<&Ty> {
-    let scheme = world.value_sigs.get(&def)?;
-    let mut cur = &scheme.ty;
+pub fn declared_param_record(world: &World, def: DefId, idx: usize) -> Option<Ty> {
+    use crate::tytable::TyNode;
+    let scheme = world.value_sigs().get(&def)?;
+    let mut cur = scheme.ty();
     for _ in 0..idx {
-        match cur {
-            Ty::Fun(_, b) => cur = b,
+        match cur.node() {
+            TyNode::Fun(_, b) => cur = cur.at(*b),
             _ => return None,
         }
     }
-    match cur {
-        Ty::Fun(a, _) if matches!(a.as_ref(), Ty::Record(_, None)) => Some(&**a),
+    match cur.node() {
+        TyNode::Fun(a, _) if matches!(cur.at(*a).node(), TyNode::Record(_, None)) => {
+            Some(cur.at(*a).to_ty())
+        }
         _ => None,
     }
 }
@@ -1043,13 +1196,14 @@ impl World {
                         let expanded = world.expand(&raw, 0, &protect, None);
                         let scheme = Scheme::generalize(expanded);
                         let def = intern_value(db, m, &name);
-                        world.decls_mut().value_sigs.insert(def, scheme.clone());
+                        let d = world.decls_mut().sigs_mut();
+                        d.value_sigs.insert(&mut d.store, def, &scheme);
                         if let Some(p) = &pseudo {
-                            world
-                                .decls_mut()
-                                .kernel_sigs
-                                .entry((p.clone(), name.clone()))
-                                .or_insert(scheme);
+                            d.kernel_sigs.insert_if_absent(
+                                &mut d.store,
+                                (p.clone(), name.clone()),
+                                || scheme,
+                            );
                         }
                     }
                     ast::Decl::Union(u) => {
@@ -1067,13 +1221,11 @@ impl World {
                             let expanded = world.expand(&raw, 0, &protect, None);
                             let scheme = record_ctor_scheme(&expanded);
                             let def = intern_value(db, m, &name);
-                            world
-                                .decls_mut()
-                                .value_sigs
-                                .entry(def)
-                                .or_insert(scheme.clone());
+                            let d = world.decls_mut().sigs_mut();
+                            d.value_sigs
+                                .insert_if_absent(&mut d.store, def, || scheme.clone());
                             // record-alias ctor is also reachable as Res::Ctor
-                            world.decls_mut().ctors.entry(name).or_insert(scheme);
+                            d.ctors.insert_if_absent(&mut d.store, name, || scheme);
                         }
                     }
                     _ => {}
@@ -1100,6 +1252,12 @@ impl World {
         if seed_static {
             world.seed_check_sigs(db);
         }
+        // Last step (#350): renumber both stores canonically, so the world's
+        // equality (salsa backdating) compares node arrays, and drop the nodes
+        // an overwrite orphaned. A fork that extends a canonical world comes
+        // here too, and leaves canonical again.
+        world.decls_mut().sigs_mut().canonicalize();
+        world.shell_mut().canonicalize();
         // The census (#350): what this world's declaration core now holds.
         crate::counters::DECL_NODES.add(world.decls.payload_units());
     }
@@ -1161,7 +1319,7 @@ impl World {
                 .bodies
                 .keys()
                 .copied()
-                .filter(|d| names.contains_key(d) && !self.value_sigs.contains_key(d))
+                .filter(|d| names.contains_key(d) && !self.value_sigs().contains_key(d))
                 .collect();
             let indices: HashMap<_, _> = defs.iter().enumerate().map(|(i, d)| (*d, i)).collect();
             let edges: Vec<Vec<usize>> = defs
@@ -1201,7 +1359,8 @@ impl World {
                     let scheme = infer.infer_def_scheme(&resolved.bodies[&def], true);
                     let failed = !infer.errors.is_empty();
                     if let Some(scheme) = scheme {
-                        self.app_check_sigs.insert(def, scheme);
+                        let s = self.shell_mut();
+                        s.app_check_sigs.insert(&mut s.store, def, &scheme);
                     }
                     if failed {
                         self.app_failed_defs.insert(def);
@@ -1213,7 +1372,8 @@ impl World {
                         .collect();
                     let inferred = Infer::infer_definition_group(self, db, &members);
                     for (def, scheme, errors) in inferred {
-                        self.app_check_sigs.insert(def, scheme);
+                        let s = self.shell_mut();
+                        s.app_check_sigs.insert(&mut s.store, def, &scheme);
                         if !errors.is_empty() {
                             self.app_failed_defs.insert(def);
                             self.app_group_errors.insert(def, errors);
@@ -1252,7 +1412,7 @@ impl World {
             }
             let resolved = db.resolve(m);
             for (def, _) in &resolved.bodies {
-                let Some(anno) = self.value_sigs.get(def) else {
+                let Some(anno) = self.value_sigs().get_scheme(def) else {
                     continue;
                 };
                 if !crate::infer::ty_contains_any(&anno.ty) {
@@ -1260,7 +1420,7 @@ impl World {
                 }
                 targets.push((
                     *def,
-                    anno.clone(),
+                    anno,
                     crate::retained_body::RetainedBody::new(&resolved, *def)
                         .expect("iterated wildcard target belongs to its resolved owner"),
                 ));
@@ -1272,8 +1432,13 @@ impl World {
                 let mut infer = Infer::new(self, db).with_self_def(Some(*def));
                 let filled = infer.infer_any_fill(body, anno);
                 if let Some(scheme) = filled {
-                    if self.any_result_check_sigs.get(def) != Some(&scheme) {
-                        self.any_result_check_sigs.insert(*def, scheme);
+                    if !self
+                        .any_result_check_sigs()
+                        .get(def)
+                        .is_some_and(|s| s.eq_scheme(&scheme))
+                    {
+                        let s = self.shell_mut();
+                        s.any_result_check_sigs.insert(&mut s.store, *def, &scheme);
                         changed = true;
                     }
                 }
@@ -1320,7 +1485,7 @@ impl World {
                 if !body.params.is_empty() || crate::infer::is_syntactic_value(body, root) {
                     continue;
                 }
-                let annotated = self.value_sigs.get(def).cloned();
+                let annotated = self.value_sigs().get_scheme(def);
                 let verdict = {
                     let mut infer = Infer::new(self, db)
                         .with_self_def(Some(*def))
@@ -1339,10 +1504,11 @@ impl World {
                 let key = format!("{}_{}", mname.replace('.', "_"), name);
                 let (weak_ty, recs) = crate::variance::weaken(&ty, &key, name, &viols, &info);
                 let scheme = Scheme::generalize(weak_ty);
+                let s = self.shell_mut();
                 if annotated.is_some() {
-                    self.any_result_check_sigs.insert(*def, scheme);
+                    s.any_result_check_sigs.insert(&mut s.store, *def, &scheme);
                 } else {
-                    self.app_check_sigs.insert(*def, scheme);
+                    s.app_check_sigs.insert(&mut s.store, *def, &scheme);
                 }
                 for (k, w) in recs {
                     self.weak_vars.insert(k, w);
@@ -1364,7 +1530,8 @@ impl World {
             let resolved = db.resolve(m);
             for (def, body) in &resolved.bodies {
                 if let Some(scheme) = self.admit_record_result(db, *def, body) {
-                    self.record_result_sigs.insert(*def, scheme);
+                    let s = self.shell_mut();
+                    s.record_result_sigs.insert(&mut s.store, *def, &scheme);
                 }
             }
         }
@@ -1380,7 +1547,7 @@ impl World {
         use crate::infer::Infer;
         // Zero-param + unannotated (an annotated def already resolves to its full
         // record via `value_sigs`).
-        if !body.params.is_empty() || self.value_sigs.contains_key(&def) {
+        if !body.params.is_empty() || self.value_sigs().contains_key(&def) {
             return None;
         }
         let mut infer = Infer::new(self, db).with_self_def(Some(def));
@@ -1748,10 +1915,12 @@ impl World {
                 // The `Res::Kernel` key (pseudo-module, func): a bare
                 // prelude-qualified `List.reverse` / `fst` / `Maybe.withDefault`
                 // resolves here.
-                self.decls_mut()
-                    .check_kernel_sigs
-                    .entry((pseudo.to_string(), name.to_string()))
-                    .or_insert_with(|| scheme.clone());
+                let d = self.decls_mut().sigs_mut();
+                d.check_kernel_sigs.insert_if_absent(
+                    &mut d.store,
+                    (pseudo.to_string(), name.to_string()),
+                    || scheme.clone(),
+                );
                 // The `Res::Def` key: mirror pass-2's `intern_value` interning so
                 // an `import Sky.Core.List as List` call site (resolving to
                 // `Res::Def`) finds the same DefId. GUARD: respect an explicit
@@ -1759,8 +1928,9 @@ impl World {
                 // no Sky-source public def leaves an inert DefId key; harmless.
                 if let Some(m) = module {
                     let def = intern_value(db, m, name);
-                    if !self.value_sigs.contains_key(&def) {
-                        self.decls_mut().check_sigs.entry(def).or_insert(scheme);
+                    if !self.value_sigs().contains_key(&def) {
+                        let d = self.decls_mut().sigs_mut();
+                        d.check_sigs.insert_if_absent(&mut d.store, def, || scheme);
                     }
                 }
             }
@@ -1808,7 +1978,7 @@ impl World {
                 .map(|td| (td.def, td.name.as_str().to_string()))
                 .collect();
             for (def, body) in &resolved.bodies {
-                if self.value_sigs.contains_key(def) {
+                if self.value_sigs().contains_key(def) {
                     continue; // already annotated
                 }
                 let Some(name) = names.get(def).cloned() else {
@@ -1839,14 +2009,11 @@ impl World {
         // depending on how the name resolved. Deliberately NOT value_sigs — the
         // lowerer must not treat an inferred scheme as a user annotation.
         for (def, pseudo, name, scheme) in inferred {
-            self.decls_mut()
-                .inferred_sigs
-                .entry(def)
-                .or_insert_with(|| scheme.clone());
-            self.decls_mut()
-                .kernel_sigs
-                .entry((pseudo, name))
-                .or_insert(scheme);
+            let d = self.decls_mut().sigs_mut();
+            d.inferred_sigs
+                .insert_if_absent(&mut d.store, def, || scheme.clone());
+            d.kernel_sigs
+                .insert_if_absent(&mut d.store, (pseudo, name), || scheme);
         }
     }
 
@@ -1898,8 +2065,9 @@ impl World {
                 .fold(result.clone(), |acc, a| Ty::Fun(Box::new(a), Box::new(acc)));
             let scheme = Scheme::generalize(ty);
             let cdef = db.intern_def(m, &Name::new(&cn), hir::DefKind::Ctor);
-            self.decls_mut().ctors_by_def.insert(cdef, scheme.clone());
-            self.decls_mut().ctors.insert(cn.clone(), scheme);
+            let d = self.decls_mut().sigs_mut();
+            d.ctors_by_def.insert(&mut d.store, cdef, &scheme);
+            d.ctors.insert(&mut d.store, cn.clone(), &scheme);
             self.decls_mut()
                 .ctor_union
                 .insert(cn.clone(), tname.clone());
@@ -1917,27 +2085,27 @@ impl World {
         let e = Ty::var("e");
         let maybe_a = Ty::app("Maybe", vec![a.clone()]);
         let result_ea = Ty::app("Result", vec![e.clone(), a.clone()]);
-        self.decls_mut().ctors.insert(
-            "Just".into(),
-            Scheme::generalize(Ty::Fun(Box::new(a.clone()), Box::new(maybe_a.clone()))),
-        );
-        self.decls_mut()
-            .ctors
-            .insert("Nothing".into(), Scheme::generalize(maybe_a));
-        self.decls_mut().ctors.insert(
-            "Ok".into(),
-            Scheme::generalize(Ty::Fun(Box::new(a.clone()), Box::new(result_ea.clone()))),
-        );
-        self.decls_mut().ctors.insert(
-            "Err".into(),
-            Scheme::generalize(Ty::Fun(Box::new(e), Box::new(result_ea))),
-        );
-        self.decls_mut()
-            .ctors
-            .insert("True".into(), Scheme::mono(Ty::app("Bool", vec![])));
-        self.decls_mut()
-            .ctors
-            .insert("False".into(), Scheme::mono(Ty::app("Bool", vec![])));
+        let builtins = [
+            (
+                "Just",
+                Scheme::generalize(Ty::Fun(Box::new(a.clone()), Box::new(maybe_a.clone()))),
+            ),
+            ("Nothing", Scheme::generalize(maybe_a)),
+            (
+                "Ok",
+                Scheme::generalize(Ty::Fun(Box::new(a.clone()), Box::new(result_ea.clone()))),
+            ),
+            (
+                "Err",
+                Scheme::generalize(Ty::Fun(Box::new(e), Box::new(result_ea))),
+            ),
+            ("True", Scheme::mono(Ty::app("Bool", vec![]))),
+            ("False", Scheme::mono(Ty::app("Bool", vec![]))),
+        ];
+        let d = self.decls_mut().sigs_mut();
+        for (name, scheme) in builtins {
+            d.ctors.insert(&mut d.store, name.into(), &scheme);
+        }
         for (u, cs) in [
             ("Bool", vec!["True", "False"]),
             ("Maybe", vec!["Just", "Nothing"]),

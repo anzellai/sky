@@ -239,3 +239,26 @@ the emitted Go or the `.split` Sky sources. On this Mac, against the v0.32.4
 release binary: `01-hello-world`, `09-live-counter`, `20-cli-counter` and the
 app at N = 24 are identical; with the gate's falsifying mutation applied (a Go
 comment on a line every `main.go` carries), each differs at that line.
+
+## P2a + P2b: schemes in a hash-consed store (cause 3)
+
+A world's scheme channels now point into one hash-consed store per channel
+set (`ty::declstore`; the declaration channels in the core, the body-derived
+channels in the shell). The store is canonicalised as the last step of each
+build, so equal worlds have equal node arrays and backdating still holds. Same
+Mac, same sizes:
+
+| Counter | parent | split | backend | frontend |
+|---|---|---|---|---|
+| `decl_nodes` | 27487 / 28031 / 28671 (2.18) | 0 | 27814 / 29137 / 30723 (2.20) | 27736 / 29221 / 31011 (2.21) |
+| `sig_materialised_nodes` | 0 | 0 | 30373 / 420159 / 1272197 (3.19) | 17616 / 269694 / 743862 (2.88) |
+
+`decl_nodes` is linear and is now asserted by the in-process gate (bound 2.3).
+`sig_materialised_nodes` now counts every declared signature the lowerer
+rebuilds from the store (once per def); it stays superlinear until the
+lowerer reads a signature spine without rebuilding it (P2d). The peak heap
+fell in every phase except `split` (unchanged): parent 50 / 58 / 78 MB (was 54
+/ 72 / 109), backend 67 / 117 / 214 MB (was 72 / 125 / 223), frontend 60 / 100
+/ 185 MB (was 65 / 115 / 223). The gate's baseline was lowered to these
+figures. `emit-diff` on `01-hello-world`, `09-live-counter`, `20-cli-counter`
+and the app at N = 24 is identical against v0.32.4.

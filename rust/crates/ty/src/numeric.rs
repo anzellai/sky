@@ -113,14 +113,14 @@ pub(crate) fn numeric_name(name: &str) -> bool {
     SuperType::from_var_name(name).is_some_and(|b| b.has(SuperType::Number))
 }
 
-pub(crate) fn numeric_scheme(world: &World, def: DefId) -> Option<&Scheme> {
+pub(crate) fn numeric_scheme(world: &World, def: DefId) -> Option<Scheme> {
     world
-        .bound_check_sigs
-        .get(&def)
-        .or_else(|| world.any_result_check_sigs.get(&def))
-        .or_else(|| world.value_sigs.get(&def))
-        .or_else(|| world.check_sigs.get(&def))
-        .or_else(|| world.app_check_sigs.get(&def))
+        .bound_check_sigs()
+        .get_scheme(&def)
+        .or_else(|| world.any_result_check_sigs().get_scheme(&def))
+        .or_else(|| world.value_sigs().get_scheme(&def))
+        .or_else(|| world.check_sigs().get_scheme(&def))
+        .or_else(|| world.app_check_sigs().get_scheme(&def))
 }
 
 /// `body` is the def's [`crate::ElaboratedBody`]: a bind line reads the
@@ -134,9 +134,11 @@ pub fn compute_numeric_elaboration(
 ) -> NumericElaboration {
     let scheme = numeric_scheme(world, def);
     let has_number = |s: &Scheme| s.vars.iter().any(|n| numeric_name(n.as_str()));
-    let relevant = scheme.is_some_and(has_number)
+    let relevant = scheme.as_ref().is_some_and(has_number)
         || body.exprs.iter().any(|(_, expr)| match expr {
-            hir::Expr::Var(hir::Res::Def(d)) => numeric_scheme(world, *d).is_some_and(has_number),
+            hir::Expr::Var(hir::Res::Def(d)) => {
+                numeric_scheme(world, *d).is_some_and(|s| has_number(&s))
+            }
             hir::Expr::Let { defs, .. } => defs.iter().any(|d| {
                 d.anno
                     .as_ref()
@@ -152,7 +154,7 @@ pub fn compute_numeric_elaboration(
         .with_self_def(Some(def))
         .with_numeric_recording();
     if let Some(scheme) = scheme {
-        infer.infer_def_against(body, scheme)
+        infer.infer_def_against(body, &scheme)
     } else {
         infer.infer_def_scheme(body, false);
     }

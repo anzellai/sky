@@ -4,8 +4,10 @@
 //! payload units (1 + the number of children per node, so `Int -> Int` is
 //! `Fun` 3 + `Int` 1 + `Int` 1 = 5):
 //!
-//! * `decl_nodes`: one annotation `f : Int -> Int` adds exactly 5 to the
-//!   declaration core, and the counter adds what the core holds;
+//! * `decl_nodes`: one annotation `f : { censusA : Int } -> Int` adds exactly
+//!   5 to the declaration store (the record 2, the arrow 3; `Int` is already
+//!   stored), a second annotation of the same type adds nothing (the store
+//!   shares it, #350 cause 3), and the counter adds what the store holds;
 //! * `body_table_nodes`: the counter adds exactly the payload of the def's
 //!   body table, and `k = 1` stores the one node `Int` (1);
 //! * `sig_materialised_nodes`: lowering `twice : number -> number` used at
@@ -24,14 +26,20 @@ use ty::counters::{self, snapshot};
 use ty::TyDb;
 
 const ANNOTATED: &str = "module Main exposing (main)\n\n\
-f : Int -> Int\nf x =\n    x\n\n\n\
+f : { censusA : Int } -> Int\nf x =\n    x.censusA\n\n\n\
 k =\n    1\n\n\n\
-main =\n    f k\n";
+main =\n    f { censusA = k }\n";
+
+const TWICE_ANNOTATED: &str = "module Main exposing (main)\n\n\
+f : { censusA : Int } -> Int\nf x =\n    x.censusA\n\n\n\
+g : { censusA : Int } -> Int\ng x =\n    x.censusA\n\n\n\
+k =\n    1\n\n\n\
+main =\n    g { censusA = f { censusA = k } }\n";
 
 const UNANNOTATED: &str = "module Main exposing (main)\n\n\
-f x =\n    x\n\n\n\
+f x =\n    x.censusA\n\n\n\
 k =\n    1\n\n\n\
-main =\n    f k\n";
+main =\n    f { censusA = k }\n";
 
 const NUMERIC: &str = "module Main exposing (main)\n\n\
 twice : number -> number\ntwice x =\n    x + x\n\n\n\
@@ -70,7 +78,14 @@ fn census_counters_count_known_programs() {
     assert_eq!(
         wa.payload_units() - wb.payload_units(),
         5,
-        "the one annotation `f : Int -> Int` holds 5 payload units"
+        "the one annotation `f : {{ censusA : Int }} -> Int` adds 5 payload units"
+    );
+    let (c, _) = db_of(TWICE_ANNOTATED);
+    let wc = c.type_world();
+    assert_eq!(
+        wc.payload_units(),
+        wa.payload_units(),
+        "a second annotation of the same type shares every node"
     );
 
     // ---- body_table_nodes, infer_runs, infer_max_per_def, uf_peak_slots ----

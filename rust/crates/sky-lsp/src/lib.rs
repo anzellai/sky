@@ -165,6 +165,15 @@ impl Analysis {
         &self.db
     }
 
+    /// Test seam: the declaration world the engine's queries read now. A test
+    /// takes a weak handle on its core to prove that nothing but the salsa
+    /// memo keeps an old world alive across an edit (#350).
+    #[doc(hidden)]
+    pub fn type_world_for_test(&self) -> Arc<ty::World> {
+        use ty::TyDb;
+        self.db.type_world()
+    }
+
     // ---- loading -------------------------------------------------------
 
     /// Register (or update) one source under a url. Idempotent per module name:

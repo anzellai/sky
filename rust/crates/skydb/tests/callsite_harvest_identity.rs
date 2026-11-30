@@ -248,7 +248,7 @@ fn query_world_omits_only_aggregate_harvest_and_preserves_d2() {
     let base = def("base");
     let touch = def("touch");
     assert!(
-        query.record_result_sigs.contains_key(&base),
+        query.record_result_sigs().contains_key(&base),
         "D2 was removed with pass 8"
     );
     let harvested = skydb::callsite_param_records_query(&db, touch, m, db.source_file(m));
@@ -402,7 +402,7 @@ fn caf_update_harvest_matches_fresh_and_eager_across_body_revisions() {
                 .def
         };
         assert!(
-            query.record_result_sigs.contains_key(&def("base")),
+            query.record_result_sigs().contains_key(&def("base")),
             "D2 CAF result missing"
         );
         let touch = def("touch");

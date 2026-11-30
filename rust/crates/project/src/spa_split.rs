@@ -1529,8 +1529,9 @@ fn union_payloads(db: &SkyDatabase) -> UnionPayloads {
     use ty::TyDb;
     let world = db.type_world();
     let mut out: UnionPayloads = HashMap::new();
-    for scheme in world.ctors.values() {
-        let mut t = &scheme.ty;
+    for (_, scheme) in world.ctors().iter() {
+        let ty = scheme.to_ty();
+        let mut t = &ty;
         let mut args: Vec<ty::Ty> = Vec::new();
         while let ty::Ty::Fun(a, b) = t {
             args.push((**a).clone());

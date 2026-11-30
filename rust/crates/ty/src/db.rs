@@ -181,7 +181,7 @@ pub fn compute_body_types_elaborated(
     // lowered `x * 2` as Int arithmetic and `double 2.5` gave `4`. The
     // checker accepts such a body only since integer literals stand for a
     // `number` variable (v0.29.2), so no def that compiled before changes.
-    if let Some(scheme) = world.value_sigs.get(&def).filter(|s| {
+    if let Some(scheme) = world.value_sigs().get_scheme(&def).filter(|s| {
         s.vars.iter().any(|v| {
             crate::unify::SuperType::from_var_name(v.as_str())
                 .is_some_and(|b| b.has(crate::unify::SuperType::Number))
@@ -223,7 +223,7 @@ fn pin_param_types(
     body: &hir::Body,
     bt: BodyTypes,
 ) -> BodyTypes {
-    let Some(scheme) = world.value_sigs.get(&def) else {
+    let Some(scheme) = world.value_sigs().get_scheme(&def) else {
         return bt;
     };
     let mut cur = scheme.ty.clone();
@@ -252,7 +252,7 @@ fn pin_param_types(
         .with_inferred(true)
         .with_overlay(overlay)
         .with_record_exprs(true);
-    infer.infer_def_against(body, scheme);
+    infer.infer_def_against(body, &scheme);
     if !infer.errors.is_empty() {
         return bt;
     }
@@ -386,7 +386,7 @@ fn pin_witness_types(
     bt: BodyTypes,
 ) -> BodyTypes {
     use crate::codec_elem::{has_var_elem, witness_exprs};
-    let Some(scheme) = world.value_sigs.get(&def) else {
+    let Some(scheme) = world.value_sigs().get_scheme(&def) else {
         return bt;
     };
     let open: Vec<hir::ExprId> = witness_exprs(body, db)
@@ -400,7 +400,7 @@ fn pin_witness_types(
         .with_self_def(Some(def))
         .with_overlay(overlay)
         .with_record_exprs(true);
-    infer.infer_def_against(body, scheme);
+    infer.infer_def_against(body, &scheme);
     let (recorded, table) = infer.recorded_expr_table();
     let annotated: std::collections::HashMap<hir::ExprId, crate::Ty> = recorded
         .into_iter()

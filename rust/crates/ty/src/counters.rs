@@ -76,16 +76,18 @@ pub static UF_COPIED_SLOTS: Counter = Counter::new();
 pub static UF_FROZEN_SLOTS: Counter = Counter::new();
 
 /// Payload units (1 + the number of children, per node: a record of n fields
-/// is n + 1) of the scheme trees held by the declaration core of each world
-/// built ([`crate::sig::WorldDecls::payload_units`], added once at the end of
-/// every `World::extend_decls`). Grows about N² on the large Sky.Spa app
-/// today (#350, cause 3).
+/// is n + 1) of the hash-consed scheme store held by the declaration core of
+/// each world built ([`crate::sig::WorldDecls::payload_units`], added once at
+/// the end of every `World::extend_decls`; a sub-tree two schemes share counts
+/// once). It grew about N² on the large Sky.Spa app while every scheme was an
+/// owned tree; the store makes it linear (#350, cause 3).
 pub static DECL_NODES: Counter = Counter::new();
 /// Payload units of the hash-consed table of each def body table built
 /// ([`crate::BodyTypes`]).
 pub static BODY_TABLE_NODES: Counter = Counter::new();
 /// Payload units of the owned types the lowerer builds from a world
-/// signature (a declared signature with a numeric shape applied).
+/// signature: each declared signature it reads is rebuilt from the world's
+/// scheme store (with its numeric shape applied, if any).
 pub static SIG_MATERIALISED_NODES: Counter = Counter::new();
 /// Executions of the lowering-path body inference of one def
 /// (`compute_body_types`, the body of the salsa `infer` query).

@@ -3,16 +3,17 @@ use super::*;
 use std::ops::Deref;
 use std::sync::Arc;
 
+/// A def's declared signature as the lowerer reads it. The world holds its
+/// schemes in a hash-consed store (#350, cause 3), so a signature is rebuilt
+/// once per def here and shared by every reader of that def.
 #[derive(Clone)]
 pub(super) enum SignatureTy {
-    World { owner: Arc<ty::World>, def: DefId },
     Shared(Arc<Ty>),
 }
 impl Deref for SignatureTy {
     type Target = Ty;
     fn deref(&self) -> &Ty {
         match self {
-            Self::World { owner, def } => &owner.value_sigs[def].ty,
             Self::Shared(ty) => ty,
         }
     }
@@ -53,17 +54,14 @@ pub(super) fn signature(
     def: DefId,
     shape: &ty::numeric::NumericShape,
 ) -> Option<SignatureTy> {
-    owner.value_sigs.get(&def).map(|s| {
-        if matches!(shape, ty::numeric::NumericShape::None) {
-            SignatureTy::World {
-                owner: Arc::clone(owner),
-                def,
-            }
+    owner.value_sigs().get(&def).map(|s| {
+        let built = if matches!(shape, ty::numeric::NumericShape::None) {
+            s.to_ty()
         } else {
-            let built = shape.apply(&s.ty);
-            ty::counters::SIG_MATERIALISED_NODES.add(ty::counters::payload_units(&built));
-            SignatureTy::Shared(Arc::new(built))
-        }
+            shape.apply(&s.to_ty())
+        };
+        ty::counters::SIG_MATERIALISED_NODES.add(ty::counters::payload_units(&built));
+        SignatureTy::Shared(Arc::new(built))
     })
 }
 
@@ -466,14 +464,24 @@ pub(super) fn inspect(
             "result value {}",
             e.name
         );
-        let world = typer.value_sig(*d).map(|s| &s.ty);
-        let expected_signature = world.map(|t| e.numeric.signature.apply(t));
+        let world_scheme = typer.value_sig(*d);
+        let world_ty = world_scheme.as_ref().map(|s| &s.ty);
+        let expected_signature = world_ty.map(|t| e.numeric.signature.apply(t));
         assert_eq!(
             e.sig.as_deref(),
             expected_signature.as_ref(),
             "signature value {}",
             e.name
         );
+        // The world holds its schemes in a hash-consed store (#350, cause 3),
+        // so the authoritative allocation of an unshaped signature is the
+        // lowerer's one rebuild of it (`signature`), which every cache must
+        // share; a numeric shape compares against the world's value.
+        let world = if matches!(e.numeric.signature, ty::numeric::NumericShape::None) {
+            e.sig.as_deref()
+        } else {
+            world_ty
+        };
         let source_params = world.map(refs).unwrap_or_default();
         let sig_params = e.sig.as_deref().map(refs).unwrap_or_default();
         let sig_result = e.sig.as_deref().map(|s| after(s, e.body.params.len()));
