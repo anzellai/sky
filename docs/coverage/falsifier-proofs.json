@@ -298,7 +298,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796009068
+      "proven_at_unix": 1796012474
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -542,7 +542,7 @@
     },
     "leak-idle": {
       "inputs_files": 15,
-      "inputs_hash": "f2245a6900fcff6abbd25f7887626988e8bc32c2",
+      "inputs_hash": "540f700efa3a86a902daef9a29c9b05b519391d8",
       "mutation": "leak-idle.leak-a-goroutine-per-session",
       "mutations": [
         "leak-idle.leak-a-goroutine-per-session",
@@ -550,7 +550,7 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796009068
+      "proven_at_unix": 1796012474
     },
     "live-time-every-mutex-survives-a-panic": {
       "inputs_files": 1661,
