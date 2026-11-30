@@ -100,14 +100,19 @@ func TestQuietWritesDoNotKeepASQLiteSessionAlive(t *testing.T) {
 }
 
 func TestQuietWritesDoNotKeepAPostgresSessionAlive(t *testing.T) {
-	dsn := liveAnalyticsCluster(t, "quiet-session-write")
+	// The same database as the other PostgreSQL store tests
+	// (SKY_TEST_POSTGRES_DSN), so this test runs wherever they run.
+	dsn := requirePostgresDSN(t)
 	store, err := newPostgresStore(dsn, time.Hour, 0)
 	if err != nil {
 		t.Fatalf("newPostgresStore: %v", err)
 	}
 	defer store.Close()
+	const sid = "sky-test-pg-quiet-ticking"
+	store.Delete(sid)
+	defer store.Delete(sid)
 	const age = 2 * time.Hour
-	sess := quietTicked(t, store, "pg-ticking", age, 5)
+	sess := quietTicked(t, store, sid, age, 5)
 	assertReapedByLastSeen(t, store.db, `SELECT last_seen FROM sky_sessions WHERE sid = $1`,
 		sess, age,
 		func(now time.Time) error { return store.cleanupOnce(store.db, now) },
