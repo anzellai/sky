@@ -438,6 +438,10 @@ fn run_app(root: &Path, app: &App, profile: Profile) -> AppReport {
     let exited = srv.exited();
     let log = srv.log();
     let down = srv.shutdown();
+    // The run state of a non-Spa app went to a scratch directory of its own.
+    if cwd.starts_with(std::env::temp_dir()) && app.kind != Kind::Spa {
+        let _ = std::fs::remove_dir_all(&cwd);
+    }
 
     // ---- assertions -----------------------------------------------------
     let check = |r: &mut AppReport, ok: bool, msg: String| {
