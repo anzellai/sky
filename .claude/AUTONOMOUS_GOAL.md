@@ -1,30 +1,34 @@
-# Autonomous goal: Sky v0.32.0 (verbatim, set 2026-11-27)
+# Autonomous goal: Sky v0.32.3, v0.32.4 and the leak gate (verbatim, set 2026-11-29)
 
-Branch `feat/let-bind-lines`, from `main` at 9d7cb1958. The previous mandate (v0.30.0) is complete.
+Branch `fix/v0323-build-memory` (v0.32.3, merged as 6a3532d28), then `fix/v0324-build-memory` from that main. The previous mandate (v0.32.0) is complete.
 
-> ok excellent, now e2e cover everything we said + migrate examples + readme doc + agents + syntax everywhere mentioned, test as well to ensure these are great additions with great imrpovement in readability + maintainability etc.
+> please handle everything throuhg 0.32.3 + then work on the remaining tasks + this leak check/test completely e2e, in 100% unattended + autonmous + PIV loops.
+> and after 0.32.4 (or whichever the e2e completes with outstanding tasks) + verified, redeploy all my private apps -- you have my permissions to do pr merges + redeploy etc. including [one private app, see the private companion] qa deploy.
+> you could also make repo/code migrations if needed, nothing requires my actions... unless you're genuinely blocked.
 >
-> please handle full release cycle e2e, in fully unattended + autonomous + PIV mode
+> you have my full permissions, go
 
-## "Everything we said" (the agreed scope, issue #342, release v0.32.0, a minor)
+## The agreed scope
 
-- Bind line inside `let`: `p <- e`. The rest of the block and the `in` body become `andThen (\p -> rest) e`.
-- `andThen` is chosen from the type of `e` (its home module's `andThen`): Task, Result, Maybe, Decoder, user types.
-- Errors with fixes: `<-` outside `let`, a type with no `andThen`, an unknown type, mixed types in one block.
-- `sky fmt` keeps bind lines flat. LSP hover on `<-` and a keyword semantic token.
-- `Task.bestEffort`, `Task.unless` and `Task.toResult` in `Sky.Core.Task`.
-- No custom operators.
-- Not breaking for existing code, apart from new-name `[E1012]` notes in the migration guide.
-- Migrate the examples to bind lines where it improves readability.
-- Update README, docs, AGENTS.md, templates and every place that states the syntax (incl. "no do-notation" text), the docs site and sky-lang.org.
-- Tests that prove the additions work and improve readability and maintainability.
-- Full release cycle: release suite green, merge, tag v0.32.0, roll out to the apps (faceplan QA only).
+1. **v0.32.3** (issue #350, the faster release):
+   - The declaration world is no longer deep-copied (`Arc::make_mut` through `DerefMut for World`).
+   - No front-end `sky` process stays alive while `go build` runs.
+   - Every Rust compiler warning is removed.
+   - Release suite green, then tag, then roll out.
+2. **The remaining build-memory fixes** (#350):
+   - Cause 1: ground types are shared in the union-find, not copied at each instantiation.
+   - Cause 3: schemes are stored as shared sub-trees, not owned expanded trees.
+   - Cause 5: one type table for all defs in the lowerer.
+   - Cause 6: the parent does not lower and emit the unsplit app before the split.
+   - A build-memory regression gate.
+3. **A memory-leak gate for compiled Sky programs:**
+   - About six representative built apps: Sky.Live, a Sky.Spa backend, an HTTP API, WebSocket plus SSE, a Task worker, and `Std.Cache` plus pub/sub.
+   - Each is driven through many session open and close cycles, with traffic and reconnects.
+   - After a forced GC, goroutines and file descriptors return to baseline, and the live heap reaches a plateau (allowing for the documented fixed-size rings).
+   - A short form runs in the release suite, and a long soak runs in the nightly.
+   - Every leak the gate finds is fixed in the same release.
+4. **After the final release** (v0.32.4, or whichever release completes the scope) is verified:
+   - Bump all the private apps, migrate them where needed, merge, and redeploy them all. One private app (named in the private companion) gets a QA deploy only, never a `v*` tag.
+   - The private app list is in the gitignored companion file.
 
-## Follow-up mandate (verbatim, 2026-11-27, after the v0.32.0 tag)
-
-> change them. also remember to "migrate" in the same fashion for ALL the stdlib/modules we've in sky itself, and also ALL my private apps
-
-"Them" = the five-step `emitTick` chains in examples/30-sse-server-demo and examples/32-sse-relay.
-"In the same fashion" = bind lines where they improve readability; flat one-step pipelines may stay.
-Behaviour must not change (generated Go compared before and after). Private apps: the maintained list in
-the private companion; faceplan stays QA only (no v* tag).
+Done is decided only by an independent Judge against the words above.
