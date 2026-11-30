@@ -355,6 +355,7 @@ impl Slots {
             .expect("type-variable ID limit exceeded");
         crate::counters::UF_STORED_SLOTS.bump();
         let _copied = self.dense.push(slot);
+        crate::counters::UF_PEAK_SLOTS.note(self.dense.len() as u64);
         #[cfg(test)]
         {
             self.copied += _copied;

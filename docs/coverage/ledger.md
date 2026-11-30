@@ -338,6 +338,7 @@ None.
 | `corpus-reject` | T1 | PROVEN | `compiler.reject` · `compiler.resolve` · `lang.constructs` |
 | `corpus-witness` | T2 | PROVEN | `compiler.codegen-determinism` · `compiler.lower-emit-shape` |
 | `coverage-ledger` | T1 | PROVEN | `meta.coverage-accounting` |
+| `emit-diff` | T4 | not proven | — (none declared) |
 | `erasure-path-uses-an-index` | T1 | PROVEN | `observability.analytics-store` |
 | `fmt-clean` | T1 | PROVEN | `compiler.fmt` |
 | `jobs-complete-failure-is-reported` | T1 | PROVEN | `runtime.periodic-goroutines` |

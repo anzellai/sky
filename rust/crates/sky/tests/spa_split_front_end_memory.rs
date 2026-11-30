@@ -39,7 +39,10 @@
 //!   lower the baseline in the same commit, so the gain is kept.
 //!
 //! The byte growth ratio is printed and not asserted until a phase makes it
-//! linear. One `#[test]` in this binary: the counters and the allocator are
+//! linear. The v0.32.5 census counters (`decl_nodes`, `body_table_nodes`,
+//! `sig_materialised_nodes`, `infer_runs`, and the per-phase gauges
+//! `uf_peak_slots` and `infer_max_per_def`) are printed the same way; their
+//! baseline is in docs/perf/runs/build-memory-20261129. One `#[test]` in this binary: the counters and the allocator are
 //! process-wide.
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -157,6 +160,7 @@ fn stage(n: usize) -> (PathBuf, PathBuf) {
         modules: MODULES,
         seed: 1,
         spa: true,
+        distinct: false,
     };
     bench_app::write(params, &app).unwrap();
     let out = Command::new(SKY)
@@ -189,6 +193,8 @@ struct Phase {
 fn phase<T>(f: impl FnOnce() -> T) -> (T, Phase) {
     let base = LIVE.load(Ordering::Relaxed);
     PEAK.store(base, Ordering::Relaxed);
+    // The gauges (`uf_peak_slots`, `infer_max_per_def`) report this phase.
+    ty::counters::reset_peaks();
     let before = ty::counters::snapshot();
     let out = f();
     let peak = PEAK.load(Ordering::Relaxed).saturating_sub(base);
@@ -260,6 +266,8 @@ fn large_spa_split_front_end_memory() {
 }
 
 fn run() {
+    // Count body inference per def, so a phase reports `infer_max_per_def`.
+    ty::counters::track_infer_per_def(true);
     // Warm the process-wide caches (the runtime arity scan, the embedded
     // stdlib) so no measured size pays for them.
     let _ = measure(N0);

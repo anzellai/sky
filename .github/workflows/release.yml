@@ -2423,6 +2423,46 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
+  # gate-emit-diff: the tree's compiler emits byte for byte the Go of a base
+  # compiler (#350, v0.32.5; docs/tooling/gate-harness.md). Every example (with
+  # its sky.toml target) and the large Sky.Spa app at N = 24 and 160 for
+  # web:app, the .split Sky sources included, are built twice from one scratch
+  # path, with the build identity pinned. The base is the release asset of
+  # `emit_diff::BASE_TAG`, valid only while sky-stdlib/ and runtime-go/ are
+  # unchanged since that tag; otherwise pass a base built from main with
+  # SKY_EMIT_DIFF_BASE. The falsifier runs first: it re-proves the gate (its
+  # mutation adds a Go comment to every main.go) and writes the proof the
+  # verdict line then requires.
+  gate-emit-diff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          go-cache-family: go-sweep
+      - name: Generate the FFI surface of every example that declares a dependency (sky install)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- emit-diff --install
+      - name: Falsifier verification (emit-diff)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only emit-diff
+      - name: Gate harness (T4 - emit-diff, every project's emitted Go equals the base's) with proof requirement
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --tier t4 --require-proofs --only emit-diff
+      - name: Retain falsifier proof ledger
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
   gate-build-perf:
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -2566,6 +2606,7 @@ jobs:
       - gate-coerce-floor
       - gate-build-perf
       - gate-build-memory
+      - gate-emit-diff
       - gate-postgres-licence
       - gate-ai-unsloth
     runs-on: ubuntu-latest

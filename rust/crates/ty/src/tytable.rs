@@ -97,6 +97,22 @@ impl TyTable {
         TyRef(i as u32)
     }
 
+    /// Payload units of the stored nodes: 1 + the number of children per
+    /// node, summed (the census unit of #350; a shared sub-tree counts once).
+    pub fn payload_units(&self) -> u64 {
+        self.nodes
+            .iter()
+            .map(|n| {
+                1 + match n {
+                    TyNode::Var(_) | TyNode::Unit | TyNode::Error => 0,
+                    TyNode::Fun(..) => 2,
+                    TyNode::App(_, xs) | TyNode::Tuple(xs) => xs.len() as u64,
+                    TyNode::Record(fs, _) => fs.len() as u64,
+                }
+            })
+            .sum()
+    }
+
     /// Number of distinct nodes stored — the table's size measure.
     pub fn node_count(&self) -> usize {
         self.nodes.len()

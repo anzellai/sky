@@ -279,6 +279,41 @@ under the cache directory, because the key includes the project path.
 it wipes it only under disk pressure (over 5 GB with under 30 GB free), or past
 20 GB — the policy `example-sweep.sh` already used.
 
+## The emitted-Go identity gate (`emit-diff`)
+
+`xtask emit-diff` (harness gate `emit-diff`, T4, `rust/crates/xtask/src/emit_diff.rs`)
+proves that a compiler change emits the same Go. It builds each project twice
+from one scratch path, once with a BASE `sky` and once with the tree's `sky`
+(built fresh, as `config-matrix` does), and compares every text file the build
+leaves, byte for byte. The projects: every example (each with its `sky.toml`
+target, the hand-written split sub-projects included) and the large Sky.Spa app
+of the build memory gate (`bench-gen --spa`) at N = 24 and 160 for `web:app`,
+whose generated `.split` Sky sources are compared too. One assertion per
+project.
+
+- The build identity is pinned (`SKY_BUILD_COMMIT`, `SKY_BUILD_EPOCH`) and
+  precompression is off for both builds. Not compared: `skybuildinfo/` (it
+  names the compiler version), binary and precompressed assets, hidden files
+  and the caches. The hashed wasm name `main.<hash>.wasm` is normalised.
+- The base is `--base <sky>`, else `SKY_EMIT_DIFF_BASE`, else the release
+  binary of `emit_diff::BASE_TAG` for the host, fetched once and checked
+  against the release's `checksums.txt`. A release binary carries its own
+  stdlib and runtime, so it is a valid base only while `sky-stdlib/` and
+  `runtime-go/` are unchanged since that tag. When they changed, build a base
+  from `main` and pass it with `SKY_EMIT_DIFF_BASE` (a difference under `rt/`
+  says so in the failure).
+- An FFI example with no generated surface FAILS, naming `(cd <dir> && sky
+  install)`; `xtask emit-diff --install` installs every one.
+  `SKY_LIVE_TESTS=skip` reports such a project as UNMEASURED, and the gate then
+  misses its exact count, so a skip never passes.
+- A run stops after three projects differ.
+- Locally, run a subset: `xtask emit-diff --only
+  examples/01-hello-world,examples/09-live-counter,bench-spa-24`
+  (`scripts/gates-for-change.sh` plans it for a change to `ty`, `lower` or
+  `codegen`). The release job `gate-emit-diff` installs the FFI surfaces, runs
+  the falsifier (a Go comment added to a line every `main.go` carries) and then
+  the gate over every project.
+
 ## The canary
 
 One gate — `canary` — is deliberately vacuous and paired with a **no-op** patch.

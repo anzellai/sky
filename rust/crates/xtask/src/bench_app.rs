@@ -49,6 +49,14 @@
 //! arm that rewrites it at every level (`setTheme`), and whole-model server
 //! audit arms, each with its own `auditK : Model -> String` that reads
 //! fields of every kind.
+//!
+//! `distinct` (v0.32.5, #350) gives each whole-model payload builder
+//! (`stampK`, `auditK`) its own type: `Model -> { outK : String }`, read as
+//! `(stampK model).outK`. Without it every builder has the type `Model ->
+//! String`, so a store that shares equal types holds one copy of it, and a
+//! census of per-def type sizes cannot tell a shared signature from N copies.
+//! With `distinct` off the output is byte for byte what it was before the
+//! option.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -68,6 +76,8 @@ pub struct Params {
     pub seed: u64,
     /// The large Sky.Spa app shapes (see the module docs).
     pub spa: bool,
+    /// Each `stampK` / `auditK` has its own type (see the module docs).
+    pub distinct: bool,
 }
 
 pub const MIN_FIELDS: usize = 7;
@@ -798,6 +808,39 @@ onOff b =
         "off"
 "#;
 
+/// The result type of a payload builder `stampK` / `auditK`: `String`, or
+/// with `distinct` a record of its own, `{ outK : String }`.
+fn payload_type(distinct: bool, i: usize) -> String {
+    if distinct {
+        format!("{{ out{i} : String }}")
+    } else {
+        "String".to_string()
+    }
+}
+
+/// The body of a payload builder: `body` itself, or with `distinct` the
+/// record `{ outK = body }` (a multi-line body moves in one level).
+fn payload_value(distinct: bool, i: usize, body: &str) -> String {
+    if distinct {
+        format!(
+            "{{ out{i} =\n        {}\n    }}",
+            body.replace("\n", "\n    ")
+        )
+    } else {
+        body.to_string()
+    }
+}
+
+/// A call of payload builder `name` on `model`: `name model`, or with
+/// `distinct` the field read `(name model).outK`.
+fn payload_call(distinct: bool, name: &str, i: usize) -> String {
+    if distinct {
+        format!("({name}{i} model).out{i}")
+    } else {
+        format!("{name}{i} model")
+    }
+}
+
 fn state(plan: &Plan) -> String {
     let mut s = String::new();
     let saves: Vec<&Arm> = plan
@@ -893,12 +936,19 @@ fn state(plan: &Plan) -> String {
             "\n\nstampAll : Model -> String\nstampAll model =\n    String.fromInt (List.length (snapshot model)) ++ \"/\" ++ model.status\n",
         );
     }
+    let distinct = plan.params.distinct;
     for a in &saves {
-        let _ = write!(
-            s,
-            "\n\nstamp{i} : Model -> String\nstamp{i} model =\n    String.fromInt (List.length (snapshot model)) ++ \"/{i}/\" ++ String.fromInt (List.length model.f{f})\n",
+        let body = format!(
+            "String.fromInt (List.length (snapshot model)) ++ \"/{i}/\" ++ String.fromInt (List.length model.f{f})",
             i = a.index,
             f = a.field
+        );
+        let _ = write!(
+            s,
+            "\n\nstamp{i} : Model -> {}\nstamp{i} model =\n    {}\n",
+            payload_type(distinct, a.index),
+            payload_value(distinct, a.index, &body),
+            i = a.index,
         );
     }
     // An audit reads six fields spread over the Model, one of each kind it
@@ -923,10 +973,15 @@ fn state(plan: &Plan) -> String {
                 }
             })
             .collect();
+        let body = format!(
+            "String.join \"/\"\n        [ {}\n        ]",
+            parts.join("\n        , ")
+        );
         let _ = write!(
             s,
-            "\n\naudit{i} : Model -> String\naudit{i} model =\n    String.join \"/\"\n        [ {}\n        ]\n",
-            parts.join("\n        , "),
+            "\n\naudit{i} : Model -> {}\naudit{i} model =\n    {}\n",
+            payload_type(distinct, a.index),
+            payload_value(distinct, a.index, &body),
             i = a.index
         );
     }
@@ -1063,8 +1118,11 @@ fn main_module(plan: &Plan) -> String {
          \x20       SignOut ->\n\
          \x20           ( { model | session = Nothing }, Cmd.none )\n",
     );
+    let distinct = plan.params.distinct;
     for a in &plan.arms {
         let (c, f, i) = (a.ctor(), a.field, a.index);
+        let stamp = payload_call(distinct, "stamp", i);
+        let audit = payload_call(distinct, "audit", i);
         let arm = match a.kind {
             ArmKind::Load => format!(
                 "        {c} ->\n            ( {{ model | f{f} = Persist.loadItems () }}, Cmd.none )\n"
@@ -1073,10 +1131,10 @@ fn main_module(plan: &Plan) -> String {
                 "        {c} s ->\n            ( {{ model | f{f} = s }}, Cmd.none )\n"
             ),
             ArmKind::Save => format!(
-                "        {c} ->\n            let\n                newId =\n                    Persist.createItem (stamp{i} model)\n            in\n            ( {{ model | f{f} = Persist.loadItems (), status = \"saved \" ++ String.fromInt newId }}, Cmd.none )\n"
+                "        {c} ->\n            let\n                newId =\n                    Persist.createItem ({stamp})\n            in\n            ( {{ model | f{f} = Persist.loadItems (), status = \"saved \" ++ String.fromInt newId }}, Cmd.none )\n"
             ),
             ArmKind::Post => format!(
-                "        {c} s ->\n            let\n                newId =\n                    Persist.createItem (stamp{i} model ++ s)\n            in\n            ( {{ model | f{f} = Persist.loadItems (), status = \"posted \" ++ String.fromInt newId }}, Cmd.none )\n"
+                "        {c} s ->\n            let\n                newId =\n                    Persist.createItem ({stamp} ++ s)\n            in\n            ( {{ model | f{f} = Persist.loadItems (), status = \"posted \" ++ String.fromInt newId }}, Cmd.none )\n"
             ),
             ArmKind::Add => format!(
                 "        {c} s ->\n            let\n                newId =\n                    Persist.createItem s\n            in\n            ( {{ model | f{f} = Persist.loadItems (), status = \"added \" ++ String.fromInt newId }}, Cmd.none )\n"
@@ -1117,7 +1175,7 @@ fn main_module(plan: &Plan) -> String {
                 "        {c} s ->\n            let\n                org =\n                    setTheme s model.f{f}\n            in\n            ( {{ model | f{f} = org, status = org.settings.theme.primary ++ org.owner.billing.plan }}, Cmd.none )\n"
             ),
             ArmKind::Audit => format!(
-                "        {c} ->\n            let\n                payload =\n                    audit{i} model\n\n                newId =\n                    Persist.createItem payload\n            in\n            ( {{ model | f{f} = Persist.loadItems (), status = \"audited \" ++ String.fromInt newId ++ payload }}, Cmd.none )\n"
+                "        {c} ->\n            let\n                payload =\n                    {audit}\n\n                newId =\n                    Persist.createItem payload\n            in\n            ( {{ model | f{f} = Persist.loadItems (), status = \"audited \" ++ String.fromInt newId ++ payload }}, Cmd.none )\n"
             ),
         };
         s.push('\n');

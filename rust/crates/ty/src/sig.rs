@@ -241,6 +241,27 @@ pub struct WorldDecls {
     union_keys: HashSet<String>,
 }
 
+impl WorldDecls {
+    /// Payload units ([`crate::counters::payload_units`]) of every scheme tree
+    /// this core holds: the value, inferred, kernel, check, bound-kernel and
+    /// constructor channels. Aliases are not schemes and are not counted. The
+    /// census figure `decl_nodes` (#350, cause 3).
+    pub fn payload_units(&self) -> u64 {
+        use crate::counters::payload_units as pu;
+        let by_def = |m: &HashMap<DefId, Scheme>| m.values().map(|s| pu(&s.ty)).sum::<u64>();
+        let by_key =
+            |m: &HashMap<(String, String), Scheme>| m.values().map(|s| pu(&s.ty)).sum::<u64>();
+        by_def(&self.value_sigs)
+            + by_def(&self.inferred_sigs)
+            + by_key(&self.kernel_sigs)
+            + by_def(&self.check_sigs)
+            + by_key(&self.check_kernel_sigs)
+            + by_key(&self.bound_kernel_sigs)
+            + self.ctors.values().map(|s| pu(&s.ty)).sum::<u64>()
+            + by_def(&self.ctors_by_def)
+    }
+}
+
 impl std::ops::Deref for World {
     type Target = WorldDecls;
     fn deref(&self) -> &Self::Target {
@@ -1079,6 +1100,8 @@ impl World {
         if seed_static {
             world.seed_check_sigs(db);
         }
+        // The census (#350): what this world's declaration core now holds.
+        crate::counters::DECL_NODES.add(world.decls.payload_units());
     }
 
     /// Pass 5: infer CHECK schemes for unannotated app definitions in

@@ -4997,3 +4997,18 @@ pub fn leak_idle(ctx: &GateCtx) -> GateOutcome {
     detail.push_str(&rep.lines.join("\n"));
     GateOutcome::new(rep.failures.is_empty(), rep.assertions, detail)
 }
+
+/// `emit-diff` — the tree's compiler emits the Go of the base compiler, byte
+/// for byte (`crate::emit_diff`, docs/tooling/gate-harness.md). One assertion
+/// per project.
+pub const EMIT_DIFF_EXPECTED: u64 = crate::emit_diff::EXPECTED;
+
+pub fn emit_diff(ctx: &GateCtx) -> GateOutcome {
+    let rep = crate::emit_diff::run_gate(&ctx.repo_root, &crate::emit_diff::Options::default());
+    let mut detail = rep.failures.join("\n");
+    if !detail.is_empty() {
+        detail.push('\n');
+    }
+    detail.push_str(&rep.lines.join("\n"));
+    GateOutcome::new(rep.failures.is_empty(), rep.assertions, detail)
+}

@@ -103,13 +103,15 @@ impl BodyTypes {
         let mut ls: Vec<(LocalId, Ty)> = locals.into_iter().collect();
         ls.sort_by_key(|(k, _)| k.0);
         let locals = ls.iter().map(|(k, t)| (*k, b.intern(t))).collect();
+        let table = b.finish();
+        crate::counters::BODY_TABLE_NODES.add(table.payload_units());
         BodyTypes {
             result,
             signature,
             tables: Arc::new(BodyTables {
                 exprs,
                 locals,
-                table: b.finish(),
+                table,
             }),
         }
     }
@@ -117,6 +119,7 @@ impl BodyTypes {
     /// Build a table from a drain that read every type straight into one
     /// hash-consed [`TyTable`] (`Infer::infer_def_tables`).
     pub(crate) fn from_tables(t: crate::infer::TypedTables) -> Self {
+        crate::counters::BODY_TABLE_NODES.add(t.table.payload_units());
         BodyTypes {
             result: t.result,
             signature: t.signature,

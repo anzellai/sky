@@ -55,6 +55,10 @@ fn code_lines(text: &str) -> Vec<&str> {
 /// example.
 const RUST_ENUMERATORS: &[(&str, &str)] = &[
     (
+        "rust/crates/xtask/src/emit_diff.rs",
+        "ci_excluded::is_ci_excluded",
+    ),
+    (
         "rust/crates/xtask/src/main.rs",
         "ci_excluded::is_ci_excluded",
     ),

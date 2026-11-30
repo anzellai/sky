@@ -1148,6 +1148,32 @@ pub static GATES: &[Gate] = &[
         body: bodies::leak_idle,
     },
     Gate {
+        name: "emit-diff",
+        // Pre-release: it builds every example twice, so it runs in its own
+        // release job (gate-emit-diff), not in a per-push or nightly sweep.
+        tier: Tier::T4,
+        platforms: UNIX,
+        // Every example (76 projects) and the large Sky.Spa app at N = 24 and
+        // 160, each built twice (base and tree). The FFI examples' Go build
+        // (13-skyshop) dominates a cold runner; the release job gives it room.
+        budget_s: 5400,
+        expected: bodies::EMIT_DIFF_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "the tree's compiler emits byte for byte the Go (and the .split Sky) of the base compiler",
+        mutations: Mutations::new(&[Mutation {
+            id: "emit-diff.one-more-comment-in-main-go",
+            description: "add a Go comment to a line every main.go carries; the program \
+                          still builds and runs the same, and every project's main.go \
+                          must differ from the base",
+            kind: MutationKind::ReplaceOnce {
+                path: "rust/crates/codegen/src/lib.rs",
+                from: "out.line(\"var _ = rt.AsInt\");",
+                to: "out.line(\"var _ = rt.AsInt // emit-diff falsifier\");",
+            },
+        }]),
+        body: bodies::emit_diff,
+    },
+    Gate {
         name: "apps-fieldbook",
         tier: Tier::T2,
         platforms: UNIX,

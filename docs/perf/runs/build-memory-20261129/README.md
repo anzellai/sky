@@ -183,3 +183,59 @@ plus 15%, so a rise of 20% fails. The production app of #350 peaked at
 2.2 to 2.7 GB, where the old app at N = 1000 had 0.66 to 0.99 GB. The bound
 was measured on this Mac. The release job runs on ubuntu-latest, whose
 figures for the same build can differ.
+
+## v0.32.5 P0: the census counters and the emitted-Go identity gate
+
+v0.32.5 changes how the type layer stores types (#350 causes 1, 3 and 5).
+Before any of it, P0 adds the counters that measure those causes and a gate
+that proves the emitted Go does not change.
+
+The counters (`rust/crates/ty/src/counters.rs`) count in payload units: 1 plus
+the number of children, per node, so `Int -> Int` is 5 and a record of n
+fields is n + 1 at its own node.
+
+| Counter | What it counts |
+|---|---|
+| `decl_nodes` | payload of the scheme trees each built world's declaration core holds (cause 3) |
+| `body_table_nodes` | payload of each def body table built (cause 5) |
+| `sig_materialised_nodes` | payload of the owned types the lowerer builds from a world signature |
+| `infer_runs` | executions of a def's lowering-path body inference |
+| `uf_peak_slots` | the most slots one union-find store held (a gauge, per phase) |
+| `infer_max_per_def` | the most body inferences of one def (a gauge, per phase) |
+
+`rust/crates/skydb/tests/census_counters.rs` pins each on a tiny program with
+a known count. The in-process gate prints them per phase and asserts none of
+them yet: the phase that makes one linear asserts it. The baseline on this Mac
+(N = 24 / 160 / 320, fields = arms = N, 16 modules, P0 tree = v0.32.4 plus the
+counters):
+
+| Counter | parent | split | backend | frontend |
+|---|---|---|---|---|
+| `decl_nodes` | 185887 / 409873 / 859717 (3.01) | 0 | 196529 / 638157 / 1535641 (3.03) | 196945 / 710561 / 1771207 (3.07) |
+| `body_table_nodes` | 0 | 519 / 791 / 1111 (2.18) | 27244 / 79316 / 181739 (2.97) | 13280 / 36133 / 73258 (2.62) |
+| `sig_materialised_nodes` | 0 | 0 | 0 | 0 |
+| `infer_runs` | 0 | 25 / 25 / 25 | 790 / 1144 / 1562 (2.18) | 465 / 651 / 869 (2.17) |
+| `uf_peak_slots` | 2144 / 95761 / 332153 (3.53) | 1965 / 93860 / 328755 (3.56) | 2144 / 95761 / 332153 (3.53) | 4051 / 138002 / 462877 (3.43) |
+| `infer_max_per_def` | 0 | 1 | 1 | 1 |
+
+Linear work has the ratio 2.18. `decl_nodes` grows superlinearly (3.0, about
+N² once the constant stdlib part is taken off), as cause 3 predicts: every
+whole-model signature holds its own expanded `Model`. `uf_peak_slots` grows
+about N² too: one def's union-find holds a whole `Model` per whole-model use.
+`sig_materialised_nodes` is 0 because no def of this app has a numeric shape;
+the later lowerer change counts what it materialises in the same counter.
+Each def is inferred at most once per phase.
+
+`xtask bench-gen --distinct-types` gives each payload builder (`stampK`,
+`auditK`) its own type, `Model -> { outK : String }`, so a store that shares
+equal types cannot pass a growth bound just by sharing one signature. Without
+the flag the output is byte for byte as before (a digest test in
+`bench_gen.rs`).
+
+`xtask emit-diff` (the harness gate `emit-diff`, `docs/tooling/gate-harness.md`)
+builds every example and this app at N = 24 and 160 for `web:app` with a base
+compiler and with the tree's compiler, and fails on any byte of difference in
+the emitted Go or the `.split` Sky sources. On this Mac, against the v0.32.4
+release binary: `01-hello-world`, `09-live-counter`, `20-cli-counter` and the
+app at N = 24 are identical; with the gate's falsifying mutation applied (a Go
+comment on a line every `main.go` carries), each differs at that line.

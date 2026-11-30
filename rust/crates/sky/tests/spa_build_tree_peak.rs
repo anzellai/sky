@@ -127,6 +127,7 @@ fn spa_build_tree_peak_stays_under_budget() {
             modules: 16,
             seed: 1,
             spa: true,
+            distinct: false,
         },
         &app,
     )

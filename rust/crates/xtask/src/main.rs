@@ -23,6 +23,7 @@ mod corpus_bench;
 mod coverage_ledger;
 mod denominators_gate;
 mod divergences_gate;
+mod emit_diff;
 mod erasure_fuzz;
 mod fmt_gate;
 mod fuzz_gate;
@@ -96,6 +97,7 @@ const GATES: &[(&str, GateFn)] = &[
     }),
     ("perf-gate", |args| perf_gate::run(args, &repo_root())),
     ("leak-gate", |args| leak_gate::run(args, &repo_root())),
+    ("emit-diff", |args| emit_diff::run(args, &repo_root())),
     ("corpus-bench", |args| corpus_bench::run(args, &repo_root())),
     ("bench-gen", bench_gen::run),
     ("corpus", |args| corpus::run(args, &repo_root())),

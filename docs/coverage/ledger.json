@@ -651,6 +651,14 @@
       ],
       "tier": "T1"
     },
+    "emit-diff": {
+      "expected_assertions": 78,
+      "falsifier_mutation": "",
+      "falsifier_proven": false,
+      "summary": "the tree's compiler emits byte for byte the Go (and the .split Sky) of the base compiler",
+      "surfaces": [],
+      "tier": "T4"
+    },
     "erasure-path-uses-an-index": {
       "expected_assertions": 5,
       "falsifier_mutation": "erasure-index.drop-the-anonymous-id-index",

@@ -60,7 +60,9 @@ pub(super) fn signature(
                 def,
             }
         } else {
-            SignatureTy::Shared(Arc::new(shape.apply(&s.ty)))
+            let built = shape.apply(&s.ty);
+            ty::counters::SIG_MATERIALISED_NODES.add(ty::counters::payload_units(&built));
+            SignatureTy::Shared(Arc::new(built))
         }
     })
 }

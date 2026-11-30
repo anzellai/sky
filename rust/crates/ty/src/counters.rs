@@ -14,6 +14,10 @@
 //! note under the phase table.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+use base::DefId;
+use rustc_hash::FxHashMap;
 
 /// One monotonic work counter.
 pub struct Counter(AtomicU64);
@@ -71,6 +75,105 @@ pub static UF_COPIED_SLOTS: Counter = Counter::new();
 /// shared descriptor, not as its own content (#350, cause 1).
 pub static UF_FROZEN_SLOTS: Counter = Counter::new();
 
+/// Payload units (1 + the number of children, per node: a record of n fields
+/// is n + 1) of the scheme trees held by the declaration core of each world
+/// built ([`crate::sig::WorldDecls::payload_units`], added once at the end of
+/// every `World::extend_decls`). Grows about N² on the large Sky.Spa app
+/// today (#350, cause 3).
+pub static DECL_NODES: Counter = Counter::new();
+/// Payload units of the hash-consed table of each def body table built
+/// ([`crate::BodyTypes`]).
+pub static BODY_TABLE_NODES: Counter = Counter::new();
+/// Payload units of the owned types the lowerer builds from a world
+/// signature (a declared signature with a numeric shape applied).
+pub static SIG_MATERIALISED_NODES: Counter = Counter::new();
+/// Executions of the lowering-path body inference of one def
+/// (`compute_body_types`, the body of the salsa `infer` query).
+pub static INFER_RUNS: Counter = Counter::new();
+/// The most union-find slots one store has held: the peak per-def
+/// union-find size. A gauge, cleared by [`reset_peaks`].
+pub static UF_PEAK_SLOTS: Peak = Peak::new();
+
+/// A process-wide maximum, cleared by [`reset_peaks`].
+pub struct Peak(AtomicU64);
+
+impl Peak {
+    const fn new() -> Self {
+        Peak(AtomicU64::new(0))
+    }
+
+    /// Record a value; the peak keeps the largest.
+    #[inline]
+    pub fn note(&self, v: u64) {
+        self.0.fetch_max(v, Ordering::Relaxed);
+    }
+
+    fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn clear(&self) {
+        self.0.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Executions of the body inference per def, kept only while a test asks for
+/// it ([`track_infer_per_def`]): a long-lived process (the LSP) keeps no map.
+/// Keyed by `DefId`, which names a def within ONE database: a test resets it
+/// ([`reset_peaks`]) before it measures another database.
+static INFER_TALLY: Mutex<Option<FxHashMap<DefId, u32>>> = Mutex::new(None);
+
+/// Start (or stop) counting body inference executions per def.
+pub fn track_infer_per_def(on: bool) {
+    let mut t = INFER_TALLY.lock().unwrap_or_else(|e| e.into_inner());
+    *t = on.then(FxHashMap::default);
+}
+
+/// Note one body inference of `def` ([`INFER_RUNS`] and, when tracked, the
+/// per-def tally).
+pub fn note_infer(def: DefId) {
+    INFER_RUNS.bump();
+    let mut t = INFER_TALLY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(map) = t.as_mut() {
+        *map.entry(def).or_insert(0) += 1;
+    }
+}
+
+fn infer_max_per_def() -> u64 {
+    let t = INFER_TALLY.lock().unwrap_or_else(|e| e.into_inner());
+    t.as_ref()
+        .and_then(|m| m.values().max().copied())
+        .unwrap_or(0) as u64
+}
+
+/// Clear the gauges ([`UF_PEAK_SLOTS`] and the per-def inference tally),
+/// so the next [`snapshot`] reports the peaks of the work since.
+pub fn reset_peaks() {
+    UF_PEAK_SLOTS.clear();
+    let mut t = INFER_TALLY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(map) = t.as_mut() {
+        map.clear();
+    }
+}
+
+/// Payload units of a type tree: 1 + the number of children, summed over its
+/// nodes (the census unit of #350, defined in v0.32.5 P0).
+pub fn payload_units(t: &crate::Ty) -> u64 {
+    base::ensure_stack(|| {
+        use crate::Ty;
+        match t {
+            Ty::Var(_) | Ty::Unit | Ty::Error => 1,
+            Ty::Fun(a, b) => 3 + payload_units(a) + payload_units(b),
+            Ty::App(_, xs) | Ty::Tuple(xs) => {
+                1 + xs.len() as u64 + xs.iter().map(payload_units).sum::<u64>()
+            }
+            Ty::Record(fs, _) => {
+                1 + fs.len() as u64 + fs.iter().map(|(_, x)| payload_units(x)).sum::<u64>()
+            }
+        }
+    })
+}
+
 /// A point-in-time copy of every counter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
@@ -85,11 +188,20 @@ pub struct Snapshot {
     pub uf_clones: u64,
     pub uf_copied_slots: u64,
     pub uf_frozen_slots: u64,
+    pub decl_nodes: u64,
+    pub body_table_nodes: u64,
+    pub sig_materialised_nodes: u64,
+    pub infer_runs: u64,
+    /// A gauge: the peak since the last [`reset_peaks`].
+    pub uf_peak_slots: u64,
+    /// A gauge: the most executions of one def's body inference since the
+    /// last [`reset_peaks`] (0 unless [`track_infer_per_def`] is on).
+    pub infer_max_per_def: u64,
 }
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 11] {
+    pub fn fields(&self) -> [(&'static str, u64); 17] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
@@ -102,10 +214,18 @@ impl Snapshot {
             ("uf_clones", self.uf_clones),
             ("uf_copied", self.uf_copied_slots),
             ("uf_frozen", self.uf_frozen_slots),
+            ("decl_nodes", self.decl_nodes),
+            ("body_table_nodes", self.body_table_nodes),
+            ("sig_materialised_nodes", self.sig_materialised_nodes),
+            ("infer_runs", self.infer_runs),
+            ("uf_peak_slots", self.uf_peak_slots),
+            ("infer_max_per_def", self.infer_max_per_def),
         ]
     }
 
-    /// `self - earlier`, counter by counter.
+    /// `self - earlier`, counter by counter. A gauge (`uf_peak_slots`,
+    /// `infer_max_per_def`) keeps `self`'s value: clear it with
+    /// [`reset_peaks`] where the measured work starts.
     pub fn since(&self, earlier: &Snapshot) -> Snapshot {
         Snapshot {
             readback_nodes: self.readback_nodes - earlier.readback_nodes,
@@ -119,6 +239,12 @@ impl Snapshot {
             uf_clones: self.uf_clones - earlier.uf_clones,
             uf_copied_slots: self.uf_copied_slots - earlier.uf_copied_slots,
             uf_frozen_slots: self.uf_frozen_slots - earlier.uf_frozen_slots,
+            decl_nodes: self.decl_nodes - earlier.decl_nodes,
+            body_table_nodes: self.body_table_nodes - earlier.body_table_nodes,
+            sig_materialised_nodes: self.sig_materialised_nodes - earlier.sig_materialised_nodes,
+            infer_runs: self.infer_runs - earlier.infer_runs,
+            uf_peak_slots: self.uf_peak_slots,
+            infer_max_per_def: self.infer_max_per_def,
         }
     }
 }
@@ -148,5 +274,11 @@ pub fn snapshot() -> Snapshot {
         uf_clones: UF_CLONES.get(),
         uf_copied_slots: UF_COPIED_SLOTS.get(),
         uf_frozen_slots: UF_FROZEN_SLOTS.get(),
+        decl_nodes: DECL_NODES.get(),
+        body_table_nodes: BODY_TABLE_NODES.get(),
+        sig_materialised_nodes: SIG_MATERIALISED_NODES.get(),
+        infer_runs: INFER_RUNS.get(),
+        uf_peak_slots: UF_PEAK_SLOTS.get(),
+        infer_max_per_def: infer_max_per_def(),
     }
 }

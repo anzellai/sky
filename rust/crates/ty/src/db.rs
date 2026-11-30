@@ -167,6 +167,7 @@ pub fn compute_body_types_elaborated(
     let Some(raw) = resolved.bodies.get(&def) else {
         return BodyTypes::default();
     };
+    crate::counters::note_infer(def);
     let elaborated = elab.and_then(|e| crate::bind::elaborate_body(raw, e));
     let body = elaborated.as_ref().unwrap_or(raw);
     let mut infer = Infer::new(world, db)

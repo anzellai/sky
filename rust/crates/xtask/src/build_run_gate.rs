@@ -129,7 +129,7 @@ const NONDETERMINISTIC_OUTPUT: &[&str] = &[
 /// MUST produce)])`. The client's artifact is under `.split/`, which ONLY the
 /// auto-split path creates — asserting it proves the split actually ran, not that
 /// a bare native stub compiled.
-const MANUAL_SPLIT: &[(&str, &[(&str, &str)])] = &[
+pub(crate) const MANUAL_SPLIT: &[(&str, &[(&str, &str)])] = &[
     (
         "60-spa-todos",
         &[
@@ -1448,7 +1448,7 @@ fn ensure_ffi_surface(root: &Path, dir: &Path) {
 /// entry) under `["go.dependencies"]` / `[dependencies]`? Returns `(go, sky)`.
 /// Mirrors `project`'s section parser so a fresh-init project's COMMENTED
 /// section headers never count as declared deps.
-fn declares_real_deps(toml_text: &str) -> (bool, bool) {
+pub(crate) fn declares_real_deps(toml_text: &str) -> (bool, bool) {
     let (mut in_go, mut in_sky, mut go, mut sky) = (false, false, false, false);
     for raw in toml_text.lines() {
         let l = raw.trim();
