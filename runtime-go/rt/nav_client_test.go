@@ -162,7 +162,13 @@ const tick = () => new Promise((r) => setImmediate(r));
 //     the held fallback never runs;
 //  5. a sky-nav link click whose fetch fails while leaving does not navigate;
 //  6. a fetch failure while the page is not leaving still falls back to a
-//     real navigation (unchanged).
+//     real navigation (unchanged);
+//  7. that fallback navigation is the client's own location change, and may
+//     be a download, which leaves the page in place: the beforeunload it
+//     causes does not open the leaving window, so the next failed page fetch
+//     still falls back at once instead of 5 s later;
+//  8. a beforeunload the client did not cause (the user's own navigation)
+//     still opens the window.
 func TestNavJS_LeavingPageKeepsTheUsersNavigation(t *testing.T) {
 	node := requireNode(t)
 	harness := `
@@ -172,14 +178,16 @@ const src = fs.readFileSync(process.argv[2], "utf8");
 let cur = new URL("http://x.test/a");
 const assigned = [];
 const location = {
-  get href() { return cur.href; }, set href(u) { assigned.push(["href", String(u)]); },
+  // A browser fires beforeunload when a script sets the location (and then
+  // downloads, or loads the page); unloadOnAssign makes the stub do so too.
+  get href() { return cur.href; }, set href(u) { assigned.push(["href", String(u)]); if (unloadOnAssign) fire("beforeunload"); },
   get origin() { return cur.origin; },
   get pathname() { return cur.pathname; }, get search() { return cur.search; },
   get hash() { return cur.hash; },
   reload() { assigned.push(["reload"]); }, assign(u) { assigned.push(["assign", u]); }, replace(u) { assigned.push(["replace", u]); },
 };
 const history = { state: null, pushState(s, _t, u) { cur = new URL(u, cur.href); }, replaceState(s, _t, u) { cur = new URL(u, cur.href); } };
-let mode = "reject";
+let mode = "reject", unloadOnAssign = false;
 const winL = {}, docL = {};
 let timers = [];
 const sandbox = {
@@ -209,7 +217,7 @@ const fire = (ev, e) => (winL[ev] || []).forEach((f) => f(e || {}));
 const fails = []; let ran = 0;
 function T(name, got, want) { ran++; const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) fails.push(name + ": got " + a + ", want " + b); }
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
-const reset = () => { assigned.length = 0; timers = []; g("__skyLeavingUntil = 0"); };
+const reset = () => { assigned.length = 0; timers = []; g("__skyLeavingUntil = 0"); g("__skySelfNavAt = -Infinity"); };
 // Run the held timers as if their delay had passed.
 const runTimers = () => { const ts = timers; timers = []; g("__skyLeavingUntil = 0"); ts.forEach((t) => t.fn()); };
 const click = (href) => {
@@ -250,6 +258,19 @@ const click = (href) => {
   g("__skyNavApply")("/b", false); await tick();
   click("/c"); await tick();
   T("a failed fetch on a page that stays still navigates", assigned, [["assign", "/b"], ["href", "/c"]]);
+  // 7
+  reset(); mode = "reject"; unloadOnAssign = true;
+  click("/report.csv"); await tick();
+  T("the client's own location change does not open the leaving window", g("__skyLeavingUntil"), 0);
+  g("__skyNavApply")("/b", false); await tick();
+  T("after a download, a failed fetch falls back at once", assigned, [["href", "/report.csv"], ["assign", "/b"]]);
+  unloadOnAssign = false;
+  // 8
+  reset();
+  g("__skySelfNavigate")(() => {});
+  fire("beforeunload"); // the client's own: the mark is used up
+  fire("beforeunload"); // the user's
+  T("the user's own navigation opens the leaving window", g("__skyLeavingUntil") > Date.now(), true);
   process.stdout.write(JSON.stringify({ ran, fails }));
 })().catch((e) => { process.stdout.write(JSON.stringify({ ran, fails: fails.concat(["threw: " + e.stack]) })); });
 `

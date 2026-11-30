@@ -75,7 +75,10 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   an address or sent a form while a server navigation was in flight was taken
   to the server's URL instead. Now the client does not load the page while
   the page is leaving. If the page stays (a download, a 204 answer), it loads
-  it when the leaving window ends, as before.
+  it when the leaving window ends, as before. A page load the client starts
+  itself (the fallback of a failed `sky-nav` fetch, which may be a download)
+  does not count as leaving, so the next failed navigation still falls back
+  at once.
 - **A Sky.Live session with a `Sub.every` now expires.** Each tick saved the
   session through the store, and the save slid the session's TTL, so a
   session with a ticker never expired. Every closed tab kept its Model, its

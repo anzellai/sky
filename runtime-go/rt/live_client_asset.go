@@ -2215,7 +2215,7 @@ document.addEventListener("click", function(ev) {
     if (u.origin !== window.location.origin) return;
   } catch (e) { return; }
   ev.preventDefault();
-  var go = function() { window.location.href = href; };
+  var go = function() { __skySelfNavigate(function() { window.location.href = href; }); };
   fetch(href, { headers: __skyWithSession({ "X-Sky-Nav": "1", "X-Sky-Tab": __skyTabId }), credentials: "same-origin" })
     .then(function(r) {
       __skyAdoptToken(r);
@@ -2258,7 +2258,7 @@ window.addEventListener("popstate", function() {
       // Same r.ok gate as the sky-nav click path. Without it,
       // Back/Forward to a URL after the server lost our session
       // renders the 404 body as the whole page.
-      if (!__skyIsPage(r)) { window.location.href = window.location.href; return; }
+      if (!__skyIsPage(r)) { __skySelfNavigate(function() { window.location.href = window.location.href; }); return; }
       return r.text().then(function(t) {
         __skyApplyFetchedPage(r, t);
       });
@@ -2292,7 +2292,9 @@ function __skyNavApply(url, replace) {
     return;
   }
   var reload = function() {
-    if (replace) window.location.replace(target); else window.location.assign(target);
+    __skySelfNavigate(function() {
+      if (replace) window.location.replace(target); else window.location.assign(target);
+    });
   };
   return fetch(target, { headers: __skyWithSession({ "X-Sky-Nav": "1", "X-Sky-Tab": __skyTabId }), credentials: "same-origin" })
     .then(function(r) {
@@ -3094,7 +3096,26 @@ function __skyReloadWhenServerAnswers(tries) {
 // seconds the page counts as leaving; a navigation that does not replace the
 // page (a download, a 204) ends the window and a held reload then runs.
 var __skyLeavingUntil = 0;
-window.addEventListener("beforeunload", function() { __skyLeavingUntil = Date.now() + 5000; });
+window.addEventListener("beforeunload", function() {
+  // The client's own location change (__skySelfNavigate) is not a navigation
+  // the user started. It may be a download, which leaves the page in place,
+  // and a window opened by it would hold every failed page fetch's fallback
+  // for 5 s. A real navigation away ends in pagehide (__skyHiddenCount),
+  // which stops a held fallback on its own. The mark is used once.
+  var self = Date.now() - __skySelfNavAt < 1000;
+  __skySelfNavAt = -Infinity;
+  if (self) return;
+  __skyLeavingUntil = Date.now() + 5000;
+});
+// __skySelfNavigate — the client changes the location itself (the fallback
+// page load of a failed or refused page fetch). A browser fires beforeunload
+// for it, at once or a moment later, and that one (the first in the next
+// second) does not open the leaving window.
+var __skySelfNavAt = -Infinity;
+function __skySelfNavigate(change) {
+  __skySelfNavAt = Date.now();
+  change();
+}
 // __skyUnlessLeaving — the fallback of a page fetch that failed (a sky-nav
 // link, Std.Nav). A page that is leaving keeps the navigation the user
 // started: WebKit cancels a fetch in flight when the page starts to unload,
