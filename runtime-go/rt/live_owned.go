@@ -229,7 +229,7 @@ func (app *liveApp) deliverSubMsg(sess *liveSession, msg any) {
 	}
 	sess.mu.Unlock()
 	// L7: persist the model this delivery changed.
-	app.persistSession(sess)
+	app.persistSessionQuiet(sess)
 	if !haveFrame {
 		return
 	}

@@ -294,7 +294,17 @@ type liveSession struct {
 	// pattern present in sqliteStore / postgresStore / redisStore Set
 	// + decodeSession. atomic.Int64 fixes the lot uniformly.
 	lastSeen atomic.Int64
-	mu       sync.Mutex
+	// quietWrite is set while the runtime persists a model change the SERVER
+	// made on its own (a Sub.every tick, a topic or source message, the
+	// result of a Cmd.perform). The stores' Set then keeps lastSeen as it is:
+	// only a request from the client (and the SSE heartbeat of an open tab)
+	// slides the TTL. Before it, every tick touched lastSeen, so a session
+	// with a `Sub.every` never expired: each abandoned tab kept its Model, its
+	// ticker and its SSE relay goroutine for the life of the process, and the
+	// tickers kept the CPU busy. Set and cleared under storeMu by
+	// persistSessionQuiet (live_view_version.go).
+	quietWrite atomic.Bool
+	mu         sync.Mutex
 	// SSE outbound channel: any writer goroutine may push a frame.
 	// Frame contents are typed envelopes — `event` names the SSE event
 	// type ("patch" for the legacy full-body shape; "patches" for the
@@ -4496,7 +4506,7 @@ func (app *liveApp) runPerformBody(sess *liveSession, task any, toMsg any) {
 	}
 	sess.mu.Unlock()
 	// L7: a Cmd.perform completion mutates the model; persist it.
-	app.persistSession(sess)
+	app.persistSessionQuiet(sess)
 	if !haveFrame {
 		return
 	}
@@ -4728,7 +4738,7 @@ func (app *liveApp) timeEveryTick(sess *liveSession, toMsg any, t time.Time, sto
 		return
 	}
 	// L7: a tick mutates the model; a persistent store must see it.
-	app.persistSession(sess)
+	app.persistSessionQuiet(sess)
 	// Suppress SSE write when the tick didn't change the view — prevents
 	// Time.every from pushing an identical HTML frame every interval.
 	if !haveFrame {
@@ -5025,7 +5035,7 @@ func (app *liveApp) runSubscriberDispatch(sess *liveSession, toMsg any, ev Sessi
 	}
 	sess.mu.Unlock()
 	// L7: persist the model this delivery changed.
-	app.persistSession(sess)
+	app.persistSessionQuiet(sess)
 	if !haveFrame {
 		return
 	}
