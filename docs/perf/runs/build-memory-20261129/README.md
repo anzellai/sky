@@ -262,3 +262,29 @@ fell in every phase except `split` (unchanged): parent 50 / 58 / 78 MB (was 54
 / 185 MB (was 65 / 115 / 223). The gate's baseline was lowered to these
 figures. `emit-diff` on `01-hello-world`, `09-live-counter`, `20-cli-counter`
 and the app at N = 24 is identical against v0.32.4.
+
+## P2c: instantiation reads the store (cause 3)
+
+Inference instantiates a declared scheme straight from the store
+(`Infer::instantiate_sig`): the walk visits the nodes in the order the owned
+walk visits them, makes a fresh variable for each `any` occurrence, keeps a
+record's fields in declaration order, and freezes a ground sub-tree from the
+ground count the store keeps per node. The descriptor of a ground node is
+built once per inference run, keyed by the store node. No scheme is cloned
+on the instantiation path any more. A kernel scheme's `()` parameters are
+relaxed during the walk, not by a rewritten copy.
+
+Same Mac, same sizes: every counter of P2b is unchanged (`uf_peak_slots`
+parent and backend 2144 / 95761 / 332153, frontend 4051 / 138002 / 462877;
+`sig_materialised_nodes` backend 30373 / 420159 / 1272197, frontend 17616 /
+269694 / 743862), as a change that allocates the same variables must leave
+them. Peak heap: parent 50 / 58 / 78 MB, backend 67 / 122 / 229 MB, frontend
+60 / 103 / 194 MB.
+
+The P2b baseline was under what P2b measures on a fresh build: the same
+in-process run with the owned instantiation restored (a one-line A/B in
+`instantiate_sig`) gives backend 229 MB and frontend 196 MB at N = 320, over
+the P2b baseline of 214 and 185 MB. So the baseline is reset to the P2c
+figures above, which are the P2b figures or lower. `emit-diff` on
+`01-hello-world`, `09-live-counter`, `20-cli-counter` and the app at N = 24 is
+identical against v0.32.4.

@@ -36,6 +36,53 @@ impl GroundShape {
         shape.add(ty)?;
         Some(Arc::new(shape))
     }
+    /// [`GroundShape::constructor`] of the type a declaration store holds at
+    /// `v` (#350 P2c). The store shares sub-trees; the descriptor expands
+    /// them, node for node in the postorder `constructor` gives the owned
+    /// type, so an instance takes the same ids either way.
+    pub(crate) fn from_sig(v: crate::SigView<'_>) -> Option<Arc<Self>> {
+        let mut shape = Self {
+            nodes: Vec::new(),
+            parents: Vec::new(),
+        };
+        shape.add_sig(v)?;
+        Some(Arc::new(shape))
+    }
+    fn add_sig(&mut self, v: crate::SigView<'_>) -> Option<usize> {
+        use crate::tytable::TyNode;
+        base::ensure_stack(|| {
+            let node = match v.node() {
+                TyNode::Var(_) | TyNode::Error | TyNode::Record(_, Some(_)) => return None,
+                TyNode::App(name, args) => GroundNode::App(
+                    name.clone(),
+                    args.iter()
+                        .map(|t| self.add_sig(v.at(*t)))
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+                TyNode::Fun(a, b) => {
+                    GroundNode::Fun(self.add_sig(v.at(*a))?, self.add_sig(v.at(*b))?)
+                }
+                TyNode::Record(fields, None) => {
+                    let mut seen = HashSet::new();
+                    let mut result = Vec::with_capacity(fields.len());
+                    for (name, ty) in fields.iter() {
+                        if !seen.insert(name) {
+                            return None;
+                        }
+                        result.push((name.clone(), self.add_sig(v.at(*ty))?));
+                    }
+                    GroundNode::Record(result)
+                }
+                TyNode::Tuple(xs) => GroundNode::Tuple(
+                    xs.iter()
+                        .map(|t| self.add_sig(v.at(*t)))
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+                TyNode::Unit => GroundNode::Unit,
+            };
+            Some(self.push(node))
+        })
+    }
     fn add(&mut self, ty: &Ty) -> Option<usize> {
         base::ensure_stack(|| {
             let node = match ty {
@@ -63,28 +110,32 @@ impl GroundShape {
                 }
                 Ty::Unit => GroundNode::Unit,
             };
-            let id = self.nodes.len();
-            match &node {
-                GroundNode::App(_, xs) | GroundNode::Tuple(xs) => {
-                    for &x in xs {
-                        self.parents[x] = Some(id)
-                    }
-                }
-                GroundNode::Fun(a, b) => {
-                    self.parents[*a] = Some(id);
-                    self.parents[*b] = Some(id)
-                }
-                GroundNode::Record(xs) => {
-                    for (_, x) in xs {
-                        self.parents[*x] = Some(id)
-                    }
-                }
-                GroundNode::Unit => {}
-            }
-            self.nodes.push(node);
-            self.parents.push(None);
-            Some(id)
+            Some(self.push(node))
         })
+    }
+    /// Store `node` (its children already stored) and point them at it.
+    fn push(&mut self, node: GroundNode) -> usize {
+        let id = self.nodes.len();
+        match &node {
+            GroundNode::App(_, xs) | GroundNode::Tuple(xs) => {
+                for &x in xs {
+                    self.parents[x] = Some(id)
+                }
+            }
+            GroundNode::Fun(a, b) => {
+                self.parents[*a] = Some(id);
+                self.parents[*b] = Some(id)
+            }
+            GroundNode::Record(xs) => {
+                for (_, x) in xs {
+                    self.parents[*x] = Some(id)
+                }
+            }
+            GroundNode::Unit => {}
+        }
+        self.nodes.push(node);
+        self.parents.push(None);
+        id
     }
 }
 #[derive(Clone)]

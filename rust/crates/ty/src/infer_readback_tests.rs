@@ -147,10 +147,13 @@ fn drive<'a>(
     mode: Mode,
     no_fast: bool,
 ) -> (Infer<'a>, String) {
-    drive_with(world, db, def, body, mode, no_fast, false)
+    drive_with(world, db, def, body, mode, no_fast, false, false)
 }
 
-/// [`drive`], also with the frozen ground sub-trees off (`no_ground`, #350).
+/// [`drive`], also with the frozen ground sub-trees off (`no_ground`, #350),
+/// or with every declared scheme instantiated from an owned rebuild
+/// (`owned`, #350 P2c: the reference the store walk must equal).
+#[allow(clippy::too_many_arguments)]
 fn drive_with<'a>(
     world: &'a World,
     db: &'a SourceDb,
@@ -159,10 +162,12 @@ fn drive_with<'a>(
     mode: Mode,
     no_fast: bool,
     no_ground: bool,
+    owned: bool,
 ) -> (Infer<'a>, String) {
     let mut inf = Infer::new(world, db).with_self_def(Some(def));
     inf.no_fast_paths = no_fast;
     inf.no_ground_subtrees = no_ground;
+    inf.owned_schemes = owned;
     let result = match mode {
         Mode::Lower => {
             inf = inf.with_inferred(true);
@@ -236,7 +241,19 @@ fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize
                 let (_, slow_sum) = drive(&world, db, *def, body, mode, true);
                 // Only the frozen ground sub-trees off (#350): the same
                 // variable count, read-back, errors and obligations.
-                let (_, eager_sum) = drive_with(&world, db, *def, body, mode, false, true);
+                let (_, eager_sum) = drive_with(&world, db, *def, body, mode, false, true, false);
+                // Every declared scheme instantiated from an owned rebuild
+                // (#350 P2c): the store walk is the same run.
+                let (_, owned_sum) = drive_with(&world, db, *def, body, mode, false, false, true);
+                if fast_sum != owned_sum {
+                    let line = fast_sum
+                        .lines()
+                        .zip(owned_sum.lines())
+                        .find(|(a, b)| a != b)
+                        .map(|(a, b)| format!("store: {a}\n  owned: {b}"))
+                        .unwrap_or_else(|| "line counts differ".to_string());
+                    bad.push(format!("{what}: store instantiation differs\n  {line}"));
+                }
                 if fast_sum != eager_sum {
                     let line = fast_sum
                         .lines()
@@ -642,6 +659,12 @@ fn world_is_the_same_with_and_without_fast_paths() {
             FORCE_NO_GROUND_SUBTREES.with(|f| f.set(false));
             if fast != eager {
                 bad.push(format!("{label} (frozen ground sub-trees)"));
+            }
+            FORCE_OWNED_SCHEMES.with(|f| f.set(true));
+            let owned = World::build(db);
+            FORCE_OWNED_SCHEMES.with(|f| f.set(false));
+            if fast != owned {
+                bad.push(format!("{label} (schemes instantiated from the store)"));
             }
             // The test is not vacuous: the world has signatures.
             assert!(!fast.value_sigs().is_empty(), "{label}: empty world");

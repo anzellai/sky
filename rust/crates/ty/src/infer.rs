@@ -25,7 +25,7 @@
 use crate::sig::World;
 use crate::tytable::{TyNode, TyRef, TyTable, TyTableBuilder};
 use crate::unify::{Content, FlatTy, SuperType, UnionFind};
-use crate::{Scheme, Ty, TyVarId};
+use crate::{Scheme, SchemeView, SigView, Ty, TyVarId};
 use base::{DefId, Name, Span};
 use hir::{Body, Expr, ExprId, LocalId, PatId, Pattern, Res, SkyDb};
 use rustc_hash::FxHashMap;
@@ -88,6 +88,21 @@ fn relax_unit_arg_spine(s: &Scheme) -> Scheme {
     }
 }
 
+/// How many function-spine levels, from the top, [`relax_unit_arg_spine`]
+/// changes: down to and including the last level whose parameter is `()`.
+/// 0 when no spine parameter is `()` (the relaxed scheme is the scheme).
+fn relaxed_spine_levels(v: SigView<'_>) -> usize {
+    let (mut level, mut last, mut cur) = (0usize, 0usize, v);
+    while let TyNode::Fun(a, b) = cur.node() {
+        level += 1;
+        if matches!(cur.at(*a).node(), TyNode::Unit) {
+            last = level;
+        }
+        cur = cur.at(*b);
+    }
+    last
+}
+
 pub struct Infer<'a> {
     numeric: Option<numeric::RawNumeric>,
     recursive_type: Option<TyVarId>,
@@ -144,6 +159,17 @@ pub struct Infer<'a> {
     /// different type, whatever channel, definition or annotation it came
     /// from, so a hit is always the descriptor the type itself would build.
     ground_subtrees: HashMap<Ty, std::sync::Arc<crate::unify::GroundShape>>,
+    /// Ground sub-tree descriptors of declared schemes made in THIS run
+    /// (#350 P2c), keyed by the store node: one store node spells one type,
+    /// so a hit is the descriptor that node builds. Only ground nodes are
+    /// keys; a node with a variable is walked at each instantiation.
+    ground_sig_subtrees:
+        HashMap<crate::declstore::SigKey, std::sync::Arc<crate::unify::GroundShape>>,
+    /// Test seam: instantiate every declared scheme from an owned rebuild, as
+    /// before #350 P2c (the differential reference in
+    /// `infer_readback_tests.rs`).
+    #[cfg(test)]
+    pub(crate) owned_schemes: bool,
     /// Test seam: build every ground sub-tree node by node, as before #350
     /// (the differential reference in `infer_readback_tests.rs`).
     #[cfg(test)]
@@ -257,6 +283,10 @@ thread_local! {
     /// sub-trees node by node (`Infer::no_ground_subtrees`).
     pub(crate) static FORCE_NO_GROUND_SUBTREES: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
+    /// Test seam: every `Infer` created on this thread instantiates declared
+    /// schemes from an owned rebuild (`Infer::owned_schemes`).
+    pub(crate) static FORCE_OWNED_SCHEMES: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// An instance of a `let` define's annotation ([`Infer::let_anno_inst`]): the
@@ -304,6 +334,9 @@ impl<'a> Infer<'a> {
             #[cfg(test)]
             no_ground_constructor: false,
             ground_subtrees: HashMap::new(),
+            ground_sig_subtrees: HashMap::new(),
+            #[cfg(test)]
+            owned_schemes: FORCE_OWNED_SCHEMES.with(|f| f.get()),
             #[cfg(test)]
             no_ground_subtrees: FORCE_NO_GROUND_SUBTREES.with(|f| f.get()),
             poly_locals: HashMap::new(),
@@ -2957,8 +2990,8 @@ impl<'a> Infer<'a> {
                 // its callers with the bound. Never on the lowering path, never
                 // for the def's own body.
                 if !self.use_inferred && self.self_def != Some(def) {
-                    if let Some(s) = self.world.bound_check_sigs().get_scheme(&def) {
-                        return self.instantiate(&s);
+                    if let Some(s) = self.world.bound_check_sigs().get(&def) {
+                        return self.instantiate_sig(s, false);
                     }
                 }
                 // D1 (wildcard-`any` result pin) — CHECK-ONLY. When a def's
@@ -2970,8 +3003,8 @@ impl<'a> Infer<'a> {
                 // `Int -> any` and Go emission is byte-identical. Skipped for the
                 // def's own body (`self_def`) to keep monomorphic-recursion parity.
                 if !self.use_inferred && self.self_def != Some(def) {
-                    if let Some(s) = self.world.any_result_check_sigs().get_scheme(&def) {
-                        return self.instantiate(&s);
+                    if let Some(s) = self.world.any_result_check_sigs().get(&def) {
+                        return self.instantiate_sig(s, false);
                     }
                 }
                 // Monomorphic recursion: the def's own body never instantiates
@@ -2982,15 +3015,15 @@ impl<'a> Infer<'a> {
                 // is skipped for self, so unannotated recursive helpers stay
                 // monomorphic (a polymorphic self-instantiation would split
                 // e.g. `SkyResult[any,any]` vs `SkyResult[any,[]any]`).
-                if let Some(s) = self.world.value_sigs().get_scheme(&def) {
-                    return self.instantiate_record_constructor(def, &s);
+                if let Some(s) = self.world.value_sigs().get(&def) {
+                    return self.instantiate_record_constructor(def, s);
                 }
                 if self.self_def == Some(def) {
                     return self.recursive_type.unwrap_or_else(|| self.uf.fresh_flex());
                 }
-                if let Some(s) = self.world.inferred_sigs().get_scheme(&def) {
+                if let Some(s) = self.world.inferred_sigs().get(&def) {
                     if self.use_inferred {
-                        return self.instantiate(&s);
+                        return self.instantiate_sig(s, false);
                     }
                 }
                 // CHECK-ONLY precise combinator sig (audit #3). Consulted only on
@@ -2998,13 +3031,13 @@ impl<'a> Infer<'a> {
                 // lenient wildcard behaviour — and hence Go emission — is
                 // unchanged. Pins e.g. `List.map`'s result element from its arg.
                 if !self.use_inferred {
-                    if let Some(s) = self.world.check_sigs().get_scheme(&def) {
-                        return self.instantiate(&s);
+                    if let Some(s) = self.world.check_sigs().get(&def) {
+                        return self.instantiate_sig(s, false);
                     }
                     // Inferred app schemes are CHECK-only. Unit parameters and
                     // numeric quantifiers remain visible to every caller.
-                    if let Some(s) = self.world.app_check_sigs().get_scheme(&def) {
-                        return self.instantiate(&s);
+                    if let Some(s) = self.world.app_check_sigs().get(&def) {
+                        return self.instantiate_sig(s, false);
                     }
                 }
                 self.uf.fresh_flex()
@@ -3013,27 +3046,24 @@ impl<'a> Infer<'a> {
                 let key = (module.as_str().to_string(), func.as_str().to_string());
                 // v0.27.0 qualified bounds, the kernel face (see `Res::Def`).
                 if !self.use_inferred {
-                    if let Some(s) = self.world.bound_kernel_sigs().get_scheme(&key) {
-                        let s = relax_unit_arg_spine(&s);
-                        return self.instantiate(&s);
+                    if let Some(s) = self.world.bound_kernel_sigs().get(&key) {
+                        return self.instantiate_sig(s, true);
                     }
                 }
-                if let Some(s) = self.world.kernel_sigs().get_scheme(&key) {
+                if let Some(s) = self.world.kernel_sigs().get(&key) {
                     // Zero-arg kernel-shim class (Limitation #7 family:
                     // `loadEnv`/`uuidV4`/`timeNow`/`Pure.*`): a kernel
                     // `() -> X` accepts a call with or without the unit, so
                     // relax leading `Unit` params to flex. Narrow — only
                     // affects Unit-first-param kernel sigs.
-                    let s = relax_unit_arg_spine(&s);
-                    return self.instantiate(&s);
+                    return self.instantiate_sig(s, true);
                 }
                 // CHECK-ONLY precise combinator sig for a bare prelude-qualified
                 // `List.map` that stayed `Res::Kernel` (audit #3). Same
                 // `!use_inferred` gate + `relax` symmetry as the kernel path.
                 if !self.use_inferred {
-                    if let Some(s) = self.world.check_kernel_sigs().get_scheme(&key) {
-                        let s = relax_unit_arg_spine(&s);
-                        return self.instantiate(&s);
+                    if let Some(s) = self.world.check_kernel_sigs().get(&key) {
+                        return self.instantiate_sig(s, true);
                     }
                 }
                 self.uf.fresh_flex()
@@ -3041,12 +3071,12 @@ impl<'a> Infer<'a> {
             Res::Ctor(cr) => {
                 // Disambiguate same-named ctors by DefId first, then by name
                 // (builtins Just/Ok/… live in the by-name table only).
-                if let Some(s) = self.world.ctors_by_def().get_scheme(&cr.def) {
-                    return self.instantiate(&s);
+                if let Some(s) = self.world.ctors_by_def().get(&cr.def) {
+                    return self.instantiate_sig(s, false);
                 }
                 let name = self.db.def_loc(cr.def).map(|l| l.name.as_str().to_string());
-                match name.and_then(|n| self.world.ctors().get_scheme(&n)) {
-                    Some(s) => self.instantiate(&s),
+                match name.and_then(|n| self.world.ctors().get(&n)) {
+                    Some(s) => self.instantiate_sig(s, false),
                     None => self.uf.fresh_flex(),
                 }
             }
@@ -3345,7 +3375,7 @@ impl<'a> Infer<'a> {
                 let cname = name.as_str().to_string();
                 let by_def = ctor
                     .as_ref()
-                    .and_then(|cr| self.world.ctors_by_def().get_scheme(&cr.def));
+                    .and_then(|cr| self.world.ctors_by_def().get(&cr.def));
                 // instantiate the ctor scheme: peel args, unify result w/ expected.
                 // A pattern that gives a constructor the wrong number of
                 // sub-patterns is an arity error AT THE PATTERN, naming the
@@ -3356,9 +3386,7 @@ impl<'a> Infer<'a> {
                 let declared = ctor.as_ref().map(|cr| cr.arity as usize);
                 if let (Some(n), Some(scheme)) = (
                     declared.filter(|&n| n != args.len()),
-                    by_def
-                        .clone()
-                        .or_else(|| self.world.ctors().get_scheme(&cname)),
+                    by_def.or_else(|| self.world.ctors().get(&cname)),
                 ) {
                     let given = args.len();
                     let plural = |k: usize| if k == 1 { "argument" } else { "arguments" };
@@ -3372,7 +3400,7 @@ impl<'a> Infer<'a> {
                         span: body.pat_span(p).or(self.cur_span),
                         code: "E2007",
                     });
-                    let mut cur = self.instantiate(&scheme);
+                    let mut cur = self.instantiate_sig(scheme, false);
                     for _ in 0..n {
                         let a = self.uf.fresh_flex();
                         let r = self.uf.fresh_flex();
@@ -3386,8 +3414,8 @@ impl<'a> Infer<'a> {
                     }
                     return;
                 }
-                if let Some(scheme) = by_def.or_else(|| self.world.ctors().get_scheme(&cname)) {
-                    let mut cur = self.instantiate(&scheme);
+                if let Some(scheme) = by_def.or_else(|| self.world.ctors().get(&cname)) {
+                    let mut cur = self.instantiate_sig(scheme, false);
                     let mut arg_vars = Vec::new();
                     for _ in &args {
                         let a = self.uf.fresh_flex();
@@ -3425,31 +3453,67 @@ impl<'a> Infer<'a> {
 
     // ---- instantiation (doc 06 §"Generalisation & instantiation") -------
 
-    fn instantiate_record_constructor(&mut self, def: DefId, s: &Scheme) -> TyVarId {
+    fn instantiate_record_constructor(&mut self, def: DefId, s: SchemeView<'_>) -> TyVarId {
         #[cfg(test)]
         if self.no_fast_paths || self.no_ground_constructor {
-            return self.instantiate(s);
+            return self.instantiate_sig(s, false);
         }
-        if !s.vars.is_empty()
-            || !matches!(&s.ty, Ty::Fun(..))
+        if !s.vars().is_empty()
+            || !matches!(s.ty().node(), TyNode::Fun(..))
             || !self.world.is_record_constructor(self.db, def)
         {
-            return self.instantiate(s);
+            return self.instantiate_sig(s, false);
         }
+        #[cfg(test)]
+        let owned = self.owned_schemes;
+        #[cfg(not(test))]
+        let owned = false;
         let shape = self
             .ground_constructors
             .entry(def)
-            .or_insert_with(|| crate::unify::GroundShape::constructor(&s.ty))
+            .or_insert_with(|| {
+                if owned {
+                    crate::unify::GroundShape::constructor(&s.to_ty())
+                } else {
+                    crate::unify::GroundShape::from_sig(s.ty())
+                }
+            })
             .clone();
         match shape {
             Some(shape) => self.uf.fresh_ground_constructor(shape),
-            None => self.instantiate(s),
+            None => self.instantiate_sig(s, false),
         }
     }
 
-    pub(crate) fn instantiate(&mut self, s: &Scheme) -> TyVarId {
+    /// Instantiate a declared scheme read from the world's store (#350 P2c).
+    /// `relax` relaxes each `()` parameter of the function spine to a fresh
+    /// variable, as [`relax_unit_arg_spine`] does to an owned kernel scheme.
+    /// The variables are allocated in exactly the order [`Infer::instantiate`]
+    /// of the owned rebuild allocates them, so the run is the same run.
+    pub(crate) fn instantiate_sig(&mut self, s: SchemeView<'_>, relax: bool) -> TyVarId {
+        #[cfg(test)]
+        if self.owned_schemes {
+            let s = s.to_scheme();
+            let s = if relax { relax_unit_arg_spine(&s) } else { s };
+            return self.instantiate(&s);
+        }
+        let mut sub = self.instantiate_vars(s.vars());
+        // The spine levels, from the top, down to the last `()` parameter:
+        // relaxed, so none of them is ground.
+        let relaxed = if relax {
+            relaxed_spine_levels(s.ty())
+        } else {
+            0
+        };
+        self.sig_to_var(s.ty(), &mut sub, relaxed)
+    }
+
+    /// The fresh variable of each quantifier of a scheme, keyed by name
+    /// (`any` is fresh per occurrence, never here), and the numeric
+    /// quantifiers recorded for the reference being typed.
+    fn instantiate_vars(&mut self, vars: &[Name]) -> HashMap<String, TyVarId> {
         let mut sub: HashMap<String, TyVarId> = HashMap::new();
-        for v in &s.vars {
+        for v in vars {
             if v.as_str() == "any" {
                 continue; // per-occurrence: never shared (Instantiate.hs:43)
             }
@@ -3458,8 +3522,7 @@ impl<'a> Infer<'a> {
         }
         if let Some(raw) = &mut self.numeric {
             if let Some(e) = raw.reference {
-                let args = s
-                    .vars
+                let args = vars
                     .iter()
                     .filter(|n| crate::numeric::numeric_name(n.as_str()))
                     .filter_map(|n| sub.get(n.as_str()).copied())
@@ -3469,7 +3532,118 @@ impl<'a> Infer<'a> {
                 }
             }
         }
+        sub
+    }
+
+    pub(crate) fn instantiate(&mut self, s: &Scheme) -> TyVarId {
+        let mut sub = self.instantiate_vars(&s.vars);
         self.ty_to_var(&s.ty, &mut sub)
+    }
+
+    /// [`Infer::ty_to_var`] of the type a declaration store holds at `v`
+    /// (#350 P2c): the same walk, node for node, without an owned copy. A
+    /// shared sub-tree is walked once per occurrence (its variables and its
+    /// `any`s are fresh per occurrence); only a ground sub-tree is cached, as
+    /// one descriptor. `relaxed` counts the function-spine levels left whose
+    /// `()` parameter is relaxed to a fresh variable (`instantiate_sig`).
+    fn sig_to_var(
+        &mut self,
+        v: SigView<'_>,
+        sub: &mut HashMap<String, TyVarId>,
+        relaxed: usize,
+    ) -> TyVarId {
+        base::ensure_stack(|| {
+            // A relaxed spine level holds a variable, so it is not ground.
+            let ground = if relaxed > 0 { 0 } else { v.ground() as usize };
+            if ground >= 2 && self.freezes_ground_subtrees() {
+                return self.fresh_ground_sig_subtree(v, ground);
+            }
+            match v.node() {
+                TyNode::Var(n) => {
+                    if n.as_str() == "any" {
+                        // wildcard: a fresh var at EVERY occurrence (buildEnv).
+                        return self.uf.fresh_flex();
+                    }
+                    if let Some(&tv) = sub.get(n.as_str()) {
+                        tv
+                    } else {
+                        let tv = self.fresh_for_name(n.as_str());
+                        sub.insert(n.as_str().to_string(), tv);
+                        tv
+                    }
+                }
+                TyNode::Fun(a, b) => {
+                    let (a, b) = (v.at(*a), v.at(*b));
+                    let va = if relaxed > 0 && matches!(a.node(), TyNode::Unit) {
+                        // `relax_unit_arg_spine` names it `__unitrelax<n>`, a
+                        // name no bound spells: a plain fresh variable.
+                        self.uf.fresh_flex()
+                    } else {
+                        self.sig_to_var(a, sub, 0)
+                    };
+                    let vb = self.sig_to_var(b, sub, relaxed.saturating_sub(1));
+                    self.fun(va, vb)
+                }
+                TyNode::App(name, args) => {
+                    let vs: Vec<TyVarId> = args
+                        .iter()
+                        .map(|a| self.sig_to_var(v.at(*a), sub, 0))
+                        .collect();
+                    self.uf
+                        .fresh(Content::Structure(FlatTy::App(name.clone(), vs)))
+                }
+                TyNode::Tuple(xs) => {
+                    let vs: Vec<TyVarId> = xs
+                        .iter()
+                        .map(|x| self.sig_to_var(v.at(*x), sub, 0))
+                        .collect();
+                    self.uf.fresh(Content::Structure(FlatTy::Tuple(vs)))
+                }
+                TyNode::Record(fields, ext) => {
+                    // Fields in stored (declaration) order, as the owned walk.
+                    let mut map = std::collections::BTreeMap::new();
+                    for (n, t) in fields.iter() {
+                        let tv = self.sig_to_var(v.at(*t), sub, 0);
+                        map.insert(n.clone(), tv);
+                    }
+                    let ext_var = ext.as_ref().map(|e| {
+                        if e.as_str() == "any" {
+                            self.uf.fresh_flex()
+                        } else if let Some(&tv) = sub.get(e.as_str()) {
+                            tv
+                        } else {
+                            let tv = self.fresh_for_name(e.as_str());
+                            sub.insert(e.as_str().to_string(), tv);
+                            tv
+                        }
+                    });
+                    self.uf
+                        .fresh(Content::Structure(FlatTy::Record(map, ext_var)))
+                }
+                TyNode::Unit => self.uf.fresh(Content::Structure(FlatTy::Unit)),
+                TyNode::Error => self.uf.fresh(Content::Error),
+            }
+        })
+    }
+
+    /// [`Infer::fresh_ground_subtree`] of a store node: one frozen descriptor
+    /// instance, the descriptor built once per node per run.
+    fn fresh_ground_sig_subtree(&mut self, v: SigView<'_>, ground: usize) -> TyVarId {
+        let shape = match self.ground_sig_subtrees.get(&v.key()) {
+            Some(shape) => shape.clone(),
+            None => {
+                let shape = crate::unify::GroundShape::from_sig(v)
+                    .expect("the store marked a sub-tree ground that the descriptor refuses");
+                self.ground_sig_subtrees.insert(v.key(), shape.clone());
+                shape
+            }
+        };
+        debug_assert_eq!(
+            shape.len(),
+            ground,
+            "a ground descriptor has the tree node count of its node"
+        );
+        self.uf.fresh_ground_constructor(shape)
     }
 
     /// A fresh variable for a quantifier named `name`: bounded when the name

@@ -87,7 +87,6 @@ impl DeclStore {
     }
 
     /// The tree node count of `r` when it is ground, else 0.
-    #[allow(dead_code)] // read by scheme instantiation from the store (#350 P2c)
     pub(crate) fn ground(&self, r: SigRef) -> u32 {
         self.ground[r.index()]
     }
@@ -308,6 +307,12 @@ pub(crate) fn deep_eq(
     }
     eq
 }
+
+/// The identity of a stored node across the stores of one world
+/// ([`SigView::key`]). Private to the type layer, never stored in a query
+/// output.
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct SigKey(usize, SigRef);
 
 /// One stored scheme: its quantified variables and its type in the store.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -542,18 +547,29 @@ impl<'w> SigView<'w> {
     }
 
     /// The node at this type, with its children as references.
-    #[allow(dead_code)] // the view walks of #350 P2c and P2d read it
     pub(crate) fn node(&self) -> &'w TyNode<SigRef> {
         self.store.node(self.r)
     }
 
     /// A child reference of this node, as a view.
-    #[allow(dead_code)] // the view walks of #350 P2c and P2d read it
     pub(crate) fn at(&self, r: SigRef) -> SigView<'w> {
         SigView {
             store: self.store,
             r,
         }
+    }
+
+    /// The tree node count of this type when it is ground (the rule of
+    /// `infer::ground_mask`), else 0.
+    pub(crate) fn ground(&self) -> u32 {
+        self.store.ground(self.r)
+    }
+
+    /// The identity of this node: its store and its reference. Two views
+    /// with one key spell one type. A cache keyed by it must not outlive the
+    /// store (an `Infer` run borrows its world for its whole life).
+    pub(crate) fn key(&self) -> SigKey {
+        SigKey(self.store as *const DeclStore as usize, self.r)
     }
 }
 
@@ -599,8 +615,9 @@ mod tests {
     /// records with a field twice and open rows.
     fn gen(rng: &mut Lcg, depth: u32, pool: &[Ty]) -> Ty {
         if depth == 0 || rng.below(4) == 0 {
-            return match rng.below(7) {
+            return match rng.below(8) {
                 0 => Ty::var("a"),
+                7 => Ty::var("comparable"),
                 1 => Ty::var("any"),
                 2 => Ty::Unit,
                 3 => Ty::Error,
@@ -747,6 +764,110 @@ mod tests {
             one.canonicalize();
             assert_eq!(before, one.store.table);
         }
+    }
+
+    /// Everything an instantiation leaves in the union-find: the variable
+    /// count, the root, and the read-back of EVERY variable by id (so the ids
+    /// are allocated in the same order, not only the same root type).
+    fn instance_dump(inf: &mut crate::infer::Infer<'_>, root: crate::TyVarId) -> String {
+        let n = inf.uf.var_count();
+        let mut out = format!("vars={n} root={root:?} {}\n", inf.read_back(root).render());
+        for i in 0..n {
+            let t = inf.read_back(crate::TyVarId(i as u32));
+            out.push_str(&format!("{i}: {}\n", t.render()));
+        }
+        out
+    }
+
+    /// #350 P2c: instantiating a scheme from the store gives the run the
+    /// owned instantiation gives: the same variables, in the same id order,
+    /// with the same contents. Random schemes over a small alphabet, so
+    /// sub-trees repeat: a repeated `any` inside a shared sub-tree (fresh per
+    /// occurrence), shared sub-trees with quantified and bounded variables,
+    /// unquantified free variables, ground sub-trees shared between schemes
+    /// (the descriptor cache), quantifier orders shuffled, open rows, records
+    /// with a field twice, and kernel spines with `()` parameters (relaxed).
+    #[test]
+    fn view_instantiation_is_the_owned_instantiation() {
+        let mut db = hir::SourceDb::new();
+        db.add_module(
+            "Main",
+            syntax::parse("module Main exposing (x)\n\nx = 1\n", base::FileId(0)),
+        );
+        let world = crate::sig::World::build(&db);
+        let mut checked = 0usize;
+        for seed in 0..60u64 {
+            let mut rng = Lcg(seed * 104729 + 3);
+            let mut pool: Vec<Ty> = (0..4).map(|_| gen(&mut rng, 3, &[])).collect();
+            // Ground records and functions to share, and a spine with `()`.
+            pool.push(Ty::Record(
+                vec![
+                    (Name::new("x"), Ty::app("Int", vec![])),
+                    (
+                        Name::new("y"),
+                        Ty::app("List", vec![Ty::app("String", vec![])]),
+                    ),
+                ],
+                None,
+            ));
+            pool.push(Ty::app("Maybe", vec![Ty::var("number"), Ty::var("any")]));
+            let mut set = Set::default();
+            let mut types = Vec::new();
+            for k in 0..12u32 {
+                let mut t = gen(&mut rng, 5, &pool);
+                if rng.below(3) == 0 {
+                    t = Ty::Fun(
+                        Box::new(Ty::Unit),
+                        Box::new(Ty::Fun(
+                            Box::new(t.clone()),
+                            Box::new(Ty::Fun(Box::new(Ty::Unit), Box::new(t))),
+                        )),
+                    );
+                }
+                let mut sc = scheme(t);
+                // Shuffle the quantifiers, sometimes leave one free.
+                for i in (1..sc.vars.len()).rev() {
+                    sc.vars.swap(i, rng.below(i as u64 + 1) as usize);
+                }
+                if !sc.vars.is_empty() && rng.below(3) == 0 {
+                    sc.vars.pop();
+                }
+                set.a.insert(&mut set.store, k, &sc);
+                types.push((k, sc));
+            }
+            set.canonicalize();
+            for use_inferred in [false, true] {
+                for relax in [false, true] {
+                    // One run each, instantiating every scheme twice, so the
+                    // second instance of a ground sub-tree hits the cache.
+                    let mut by_view =
+                        crate::infer::Infer::new(&world, &db).with_inferred(use_inferred);
+                    let mut by_owned =
+                        crate::infer::Infer::new(&world, &db).with_inferred(use_inferred);
+                    by_owned.owned_schemes = true;
+                    for _ in 0..2 {
+                        for (k, sc) in &types {
+                            let v = set.a.view(&set.store).get(k).expect("stored");
+                            assert!(v.eq_scheme(sc));
+                            let a = by_view.instantiate_sig(v, relax);
+                            let b = by_owned.instantiate_sig(v, relax);
+                            assert_eq!(a, b, "seed {seed} key {k}");
+                            checked += 1;
+                        }
+                    }
+                    let (ra, rb) = (
+                        crate::TyVarId(by_view.uf.var_count() as u32 - 1),
+                        crate::TyVarId(by_owned.uf.var_count() as u32 - 1),
+                    );
+                    assert_eq!(
+                        instance_dump(&mut by_view, ra),
+                        instance_dump(&mut by_owned, rb),
+                        "seed {seed} relax {relax} inferred {use_inferred}"
+                    );
+                }
+            }
+        }
+        assert!(checked > 1000);
     }
 
     #[test]
