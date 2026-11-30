@@ -2726,15 +2726,6 @@ jobs:
             ${{ github.workspace }}/.sky-ai/bases
           key: ${{ steps.ai-home.outputs.cache-primary-key }}
 
-  # ONE check that is true iff every job above succeeded, plus the tier-budget
-  # assertion that per-job `timeout-minutes` structurally cannot make (§8.2).
-  #
-  # THIS IS AN *ADDITIONAL* CHECK. See the two-step rollout note in the file
-  # header: no job above was renamed or removed, because branch protection lives
-  # in repo settings outside this tree and a required check that stops reporting
-  # blocks every open PR forever. Promote this to required only AFTER it has
-  # reported green on real runs, and only then drop the others from the required
-  # list.
   # ── leak-gate: memory and CPU leaks in six built Sky apps (short form) ──────
   #
   # `xtask harness --only leak-idle` (docs/tooling/leak-gate.md) builds the six
@@ -2790,6 +2781,15 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
+  # ONE check that is true iff every job above succeeded, plus the tier-budget
+  # assertion that per-job `timeout-minutes` structurally cannot make (§8.2).
+  #
+  # THIS IS AN *ADDITIONAL* CHECK. See the two-step rollout note in the file
+  # header: no job above was renamed or removed, because branch protection lives
+  # in repo settings outside this tree and a required check that stops reporting
+  # blocks every open PR forever. Promote this to required only AFTER it has
+  # reported green on real runs, and only then drop the others from the required
+  # list.
   ci-green:
     needs:
       - setup

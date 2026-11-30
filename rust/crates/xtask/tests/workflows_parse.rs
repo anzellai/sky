@@ -222,6 +222,43 @@ fn ci_green_needs_every_other_job_in_its_workflow() {
 /// remembered. It deliberately checks BOTH workflows and scripts: a tier run
 /// only by `preflight-tag.sh` is weaker than one in CI, but it is not dead, and
 /// this test is about deadness.
+/// The comment that explains `ci-green` sits directly above the job: a job
+/// added between the two (the leak gate once was) reads as the subject of
+/// that comment, and `ci-green` is left with none.
+#[test]
+fn the_ci_green_comment_sits_directly_above_ci_green() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../.github/workflows/rust-ci.yml"
+    );
+    let text = std::fs::read_to_string(path).expect("read rust-ci.yml");
+    let lines: Vec<&str> = text.lines().collect();
+    let job = lines
+        .iter()
+        .position(|l| *l == "  ci-green:")
+        .expect("rust-ci.yml has a `ci-green` job");
+    // The comment block directly above the job: every line up to the job is a
+    // comment, back to the blank line before it.
+    let start = lines[..job]
+        .iter()
+        .rposition(|l| !l.trim_start().starts_with('#'))
+        .map_or(0, |i| i + 1);
+    let block = &lines[start..job];
+    assert!(
+        block.first().is_some_and(
+            |l| l.starts_with("  # ONE check that is true iff every job above succeeded")
+        ),
+        "the comment directly above `ci-green:` must be the one that explains it, \
+         starting `# ONE check that is true iff every job above succeeded`; found:\n{}",
+        block.join("\n")
+    );
+    assert!(
+        !block.iter().any(|l| l.contains("── ")),
+        "another job's heading comment sits inside the ci-green comment:\n{}",
+        block.join("\n")
+    );
+}
+
 #[test]
 fn every_harness_tier_with_gates_is_invoked_somewhere() {
     let repo = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
