@@ -38,7 +38,8 @@ fn compare_drains(infer: &mut Infer<'_>, what: &str) -> Option<String> {
         want_l.insert(*l, t);
     }
     for share in [false, true] {
-        let mut sink = ReadBackSink::new().with_subroot_sharing(share);
+        let mut target = ReadBackTarget::new();
+        let mut sink = ReadBackSink::into_target(&mut target).with_subroot_sharing(share);
         let mut got_e: HashMap<ExprId, TyRef> = HashMap::new();
         for (e, tv) in &exprs {
             let r = infer.read_back_ref(*tv, &mut sink);
@@ -575,7 +576,8 @@ fn cyclic_subroot_is_not_shared() {
         .set_content_for_test(n, Content::Structure(FlatTy::Fun(a, p)));
     for share in [false, true] {
         for order in [[n, p, a], [p, n, a], [a, p, n]] {
-            let mut sink = ReadBackSink::new().with_subroot_sharing(share);
+            let mut target = ReadBackTarget::new();
+            let mut sink = ReadBackSink::into_target(&mut target).with_subroot_sharing(share);
             for v in order {
                 let r = inf.read_back_ref(v, &mut sink);
                 let want = inf.read_back(v);
@@ -590,7 +592,8 @@ fn cyclic_subroot_is_not_shared() {
         }
     }
     // The two reads of `P` really differ, so the test can tell.
-    let mut sink = ReadBackSink::new().with_subroot_sharing(true);
+    let mut target = ReadBackTarget::new();
+    let mut sink = ReadBackSink::into_target(&mut target).with_subroot_sharing(true);
     let from_n = inf.read_back_ref(n, &mut sink);
     let Ok((_, p_inside_n)) = sink.get(from_n).into_fun() else {
         panic!("N reads back as a function");
@@ -625,7 +628,8 @@ fn shared_subroot_is_read_once() {
         cur = inf.uf.fresh(Content::Structure(FlatTy::Fun(rec, cur)));
         arrows.push(cur);
     }
-    let mut sink = ReadBackSink::new().with_subroot_sharing(true);
+    let mut target = ReadBackTarget::new();
+    let mut sink = ReadBackSink::into_target(&mut target).with_subroot_sharing(true);
     for &v in &arrows {
         inf.read_back_ref(v, &mut sink);
     }
@@ -685,6 +689,12 @@ fn world_is_the_same_with_and_without_fast_paths() {
             FORCE_OWNED_SCHEMES.with(|f| f.set(false));
             if fast != owned {
                 bad.push(format!("{label} (schemes instantiated from the store)"));
+            }
+            crate::sig::FORCE_OWNED_EXPANSION.with(|f| f.set(true));
+            let owned_expansion = World::build(db);
+            crate::sig::FORCE_OWNED_EXPANSION.with(|f| f.set(false));
+            if fast != owned_expansion {
+                bad.push(format!("{label} (aliases expanded into the store)"));
             }
             crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(true));
             let nodewise = World::build(db);
@@ -1230,5 +1240,134 @@ fn an_alias_doubling_chain_is_a_diagnostic_not_a_panic() {
         assert!(too_large < uses, "the early uses fit");
         let v = inf.uf.fresh_flex();
         assert!(v.0 > 0, "ordinary variables still get ids");
+    });
+}
+
+/// One-shot lowering reads every def straight into one table (#350 C3, F5b).
+/// The table it freezes is node for node the table that re-interning each
+/// def's own table gives ([`crate::BodyTableIntake::add`], the P3 form), in
+/// the same order of defs, and every def holds the same references: the
+/// memos of the direct form only skip nodes the table already holds. Checked
+/// in DefId order (the lowering's order) and in a shuffled order, on the
+/// stdlib, the generated programs and every example's own modules.
+#[test]
+fn one_shot_numbering_is_the_reintern_numbering() {
+    on_big_stack(|| {
+        let root = repo_root();
+        let mut programs: Vec<(String, SourceDb, Vec<base::ModuleId>)> = Vec::new();
+        let (db, ids) = stdlib_db();
+        programs.push(("stdlib".into(), db, ids));
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("src").is_dir())
+            // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is excluded
+            // from CI in general, so it is skipped here by name (this crate cannot read
+            // xtask's `ci_excluded` list; tests/ci_excluded_examples.rs checks this site).
+            .filter(|p| !p.ends_with("76-ai-shell-command"))
+            .collect();
+        dirs.sort();
+        for d in &dirs {
+            let (db, ids) = program(crate::reject_corpus::load_dir(&d.join("src"), "src"));
+            programs.push((
+                d.file_name().unwrap().to_string_lossy().to_string(),
+                db,
+                ids,
+            ));
+        }
+        for (label, src) in generated() {
+            let (db, ids) = program(vec![parse_named(&src)]);
+            programs.push((label, db, ids));
+        }
+        let mut checked = 0usize;
+        let mut bad = Vec::new();
+        for (label, db, ids) in &programs {
+            let world = World::build(db);
+            // Each def with a body, and whether it has a bind line.
+            let mut defs: Vec<(base::ModuleId, DefId, bool)> = Vec::new();
+            for &m in ids {
+                for (d, b) in db.resolve(m).bodies.iter() {
+                    defs.push((m, *d, crate::bind::body_has_bind(b)));
+                }
+            }
+            defs.sort_by_key(|(_, d, _)| *d);
+            let mut shuffled = defs.clone();
+            let mut seed = 0x9e37_79b9_7f4a_7c15u64 ^ defs.len() as u64;
+            for i in (1..shuffled.len()).rev() {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                shuffled.swap(i, (seed >> 33) as usize % (i + 1));
+            }
+            for (order, list) in [("DefId", &defs), ("shuffled", &shuffled)] {
+                let elab = |m: base::ModuleId, d: DefId, bind: bool| {
+                    bind.then(|| crate::compute_bind_elaboration(&world, db, m, d))
+                };
+                // The reference: each def's own table, re-interned.
+                let mut reintern = crate::BodyTableIntake::new();
+                {
+                    let _scope = crate::ground_shape_scope(&world);
+                    for &(m, d, bind) in list.iter() {
+                        let e = elab(m, d, bind);
+                        let own =
+                            crate::compute_body_types_transient(&world, None, e.as_ref(), db, m, d);
+                        reintern.add(own);
+                    }
+                }
+                // The one-shot form: read straight into one table.
+                let mut direct = crate::BodyTableIntake::new();
+                {
+                    let _scope = crate::ground_shape_scope(&world);
+                    for &(m, d, bind) in list.iter() {
+                        let e = elab(m, d, bind);
+                        crate::compute_body_types_into(
+                            &world,
+                            None,
+                            e.as_ref(),
+                            db,
+                            m,
+                            d,
+                            &mut direct,
+                        );
+                    }
+                }
+                let a = reintern.freeze();
+                let b = direct.freeze();
+                if a.len() != b.len() {
+                    bad.push(format!(
+                        "{label} ({order}): {} vs {} defs",
+                        a.len(),
+                        b.len()
+                    ));
+                    continue;
+                }
+                if let (Some(x), Some(y)) = (a.first(), b.first()) {
+                    if x.table() != y.table() {
+                        bad.push(format!(
+                            "{label} ({order}): tables differ ({} vs {} nodes)",
+                            x.table().node_count(),
+                            y.table().node_count()
+                        ));
+                        continue;
+                    }
+                }
+                for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                    if x.refs_for_test() != y.refs_for_test() {
+                        bad.push(format!(
+                            "{label} ({order}): def {:?} refs differ",
+                            list[i].1
+                        ));
+                    }
+                }
+                checked += list.len();
+            }
+        }
+        assert!(checked > 2000, "defs checked: {checked}");
+        assert!(
+            bad.is_empty(),
+            "{} differences:\n{}",
+            bad.len(),
+            bad.join("\n")
+        );
     });
 }

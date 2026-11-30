@@ -122,6 +122,19 @@ impl BodyTypes {
         }
     }
 
+    /// A def's references into a table of its own.
+    pub(crate) fn from_staged(s: crate::infer::StagedTables, table: TyTable) -> Self {
+        BodyTypes {
+            tables: Arc::new(BodyTables {
+                result: s.result,
+                signature: s.signature,
+                exprs: s.exprs,
+                locals: s.locals,
+                table: Arc::new(table),
+            }),
+        }
+    }
+
     /// Build a table from a drain that read every type straight into one
     /// hash-consed [`TyTable`] (`Infer::infer_def_tables`).
     pub(crate) fn from_tables(t: crate::infer::TypedTables) -> Self {
@@ -143,6 +156,26 @@ impl BodyTypes {
     pub(crate) fn count_retained(self) -> Self {
         crate::counters::BODY_TABLE_NODES.add(self.tables.table.payload_units());
         self
+    }
+
+    /// Every reference this value holds, keys sorted (tests that compare two
+    /// ways of building one table).
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn refs_for_test(
+        &self,
+    ) -> (
+        Option<TyRef>,
+        Option<TyRef>,
+        Vec<(ExprId, TyRef)>,
+        Vec<(LocalId, TyRef)>,
+    ) {
+        let t = &self.tables;
+        let mut es: Vec<(ExprId, TyRef)> = t.exprs.iter().map(|(k, r)| (*k, *r)).collect();
+        es.sort_by_key(|(k, _)| u32::from(k.into_raw()));
+        let mut ls: Vec<(LocalId, TyRef)> = t.locals.iter().map(|(k, r)| (*k, *r)).collect();
+        ls.sort_by_key(|(k, _)| k.0);
+        (t.result, t.signature, es, ls)
     }
 
     /// Whether `self` and `other` point into the same table, so a reference
@@ -260,25 +293,32 @@ impl BodyTypes {
 /// One type table for every def a lowering reads (#350 cause 5).
 ///
 /// A one-shot lowering (`lower::LowerConfig::one_shot`, the CLI build) infers
-/// each def once, re-interns the def's own table into this ONE builder and
-/// drops it, so the defs of a program hold each distinct type once between
-/// them instead of once per def: the `Model` every whole-model def mentions is
-/// one record node, not one per def. [`BodyTableIntake::freeze`] turns the
-/// builder into one shared [`TyTable`] and hands back, in intake order, a
-/// [`BodyTypes`] per def whose maps point into it. Every value read back is
-/// the value the def's own table held (`reintern_keeps_every_value`).
+/// each def once and reads its types straight into this ONE table
+/// ([`crate::compute_body_types_into`], #350 C3): no def has a table of its
+/// own, and nothing is interned twice. The defs of a program hold each
+/// distinct type once between them: the `Model` every whole-model def
+/// mentions is one record node, not one per def, and is read out of its
+/// ground descriptor once for the lowering. [`BodyTableIntake::freeze`] turns
+/// the builder into one shared [`TyTable`] and hands back, in intake order, a
+/// [`BodyTypes`] per def whose maps point into it.
+///
+/// The defs are read in DefId order, so the table is numbered as
+/// re-interning each def's own table in that order numbers it
+/// ([`BodyTableIntake::add`], the reference the property test
+/// `one_shot_numbering_is_the_reintern_numbering` compares with): a node is
+/// numbered at its first intern in either form, and the memos of the direct
+/// form only skip nodes the table already holds. A reference never changes
+/// after it is handed out: freezing moves the nodes, it never renumbers them.
 #[derive(Default)]
 pub struct BodyTableIntake {
-    builder: TyTableBuilder,
-    staged: Vec<StagedBody>,
+    target: crate::infer::ReadBackTarget,
+    staged: Vec<crate::infer::StagedTables>,
 }
 
-/// One def's references, into the intake's builder.
-struct StagedBody {
-    result: Option<TyRef>,
-    signature: Option<TyRef>,
-    exprs: HashMap<ExprId, TyRef>,
-    locals: HashMap<LocalId, TyRef>,
+impl Default for crate::infer::ReadBackTarget {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl BodyTableIntake {
@@ -286,8 +326,11 @@ impl BodyTableIntake {
         Self::default()
     }
 
-    /// Re-intern `types` into the shared builder and drop its own table.
-    /// Returns the def's position in the [`BodyTableIntake::freeze`] output.
+    /// Re-intern `types` (a def's own table) into the shared builder and drop
+    /// its own table. Returns the def's position in the
+    /// [`BodyTableIntake::freeze`] output. The reference form of the direct
+    /// intake ([`crate::compute_body_types_into`]), kept for the tests that
+    /// compare the two.
     pub fn add(&mut self, types: BodyTypes) -> usize {
         let t = &types.tables;
         // A table stores a node after its children (`TableBuilder::intern_node`
@@ -302,25 +345,35 @@ impl BodyTableIntake {
                 );
                 remap[c.index()]
             });
-            remap.push(self.builder.intern_node(node));
+            remap.push(self.target.intern_node(node));
         }
         let map = |r: &TyRef| remap[r.index()];
-        self.staged.push(StagedBody {
+        self.push(crate::infer::StagedTables {
             result: t.result.as_ref().map(map),
             signature: t.signature.as_ref().map(map),
             exprs: t.exprs.iter().map(|(k, r)| (*k, map(r))).collect(),
             locals: t.locals.iter().map(|(k, r)| (*k, map(r))).collect(),
-        });
+        })
+    }
+
+    /// The table the defs are read into.
+    pub(crate) fn target(&mut self) -> &mut crate::infer::ReadBackTarget {
+        &mut self.target
+    }
+
+    /// Take one def's references (into [`BodyTableIntake::target`]).
+    /// Returns its position in the [`BodyTableIntake::freeze`] output.
+    pub(crate) fn push(&mut self, staged: crate::infer::StagedTables) -> usize {
+        self.staged.push(staged);
         self.staged.len() - 1
     }
 
     /// Freeze the builder into the one shared table and return each def's
     /// [`BodyTypes`], in the order the defs were added. Every one shares the
     /// same table ([`BodyTypes::shares_table`]). Adds the shared table's
-    /// payload to `body_table_nodes` once: the tables the defs were built in
-    /// were dropped as they were added.
+    /// payload to `body_table_nodes` once: no def had a table of its own.
     pub fn freeze(self) -> Vec<BodyTypes> {
-        let table = Arc::new(self.builder.finish());
+        let table = Arc::new(self.target.finish());
         crate::counters::BODY_TABLE_NODES.add(table.payload_units());
         self.staged
             .into_iter()
@@ -1178,6 +1231,13 @@ fn check_modules_with_world_reporting(
     let _shapes = crate::ground_shape_scope(&world);
     let sky = db.as_sky_db();
     let mut out = CheckOutput::default();
+    // One table for the recorded expression types of every def this check
+    // scans (#350 C3), with the `[E2008]` key lists of its nodes: a type many
+    // defs share (the `Model` of every whole-model def) is read back and
+    // scanned once for the check, not once per def. Local to this call: no
+    // reference into it leaves the check (`CheckOutput` holds none).
+    let mut recorded_target = crate::infer::ReadBackTarget::new();
+    let mut key_memo = HashMap::new();
 
     // Elm-like import-cycle rejection. An app-module import cycle otherwise
     // leaves the cycle's unannotated defs at wildcard flex (the sig pass defers
@@ -1591,7 +1651,8 @@ fn check_modules_with_world_reporting(
             // which its first-seen dedup depends on; each distinct type's key
             // list is computed once. The scans below look types up by `ExprId`
             // (last recording wins) and rebuild only what they read.
-            let (recorded, table) = infer.recorded_expr_table();
+            let recorded = infer.recorded_expr_table_into(&mut recorded_target);
+            let table = recorded_target.table();
             // The scans after inference read the body with this run's bind-line
             // choices in place (the check path's choice, the one every later
             // pass reads through `TyDb::elaborated_body_of`;
@@ -1605,14 +1666,12 @@ fn check_modules_with_world_reporting(
             // The solved snapshot owns its data. No scan below needs the UF,
             // inference environments or local/generalisation scratch.
             drop(infer);
-            let mut key_memo = HashMap::new();
             for (e, r) in &recorded {
-                let keys = dictkey::unsupported_keys_ref(&table, *r, &mut key_memo);
+                let keys = dictkey::unsupported_keys_ref(table, *r, &mut key_memo);
                 if !keys.is_empty() {
                     dict_keys.add_keys(&keys, &dname, body.expr_span(*e), false);
                 }
             }
-            drop(key_memo);
 
             // ---- [E2009] un-derivable codec element ---------------------
             //
@@ -1624,7 +1683,7 @@ fn check_modules_with_world_reporting(
             // the witness's collection element is a genuinely-free inference var
             // (concrete / rigid-quantifier elements are silent — see
             // `codec_elem.rs`).
-            let expr_ty = crate::tytable::ExprTypes::new(&recorded, &table);
+            let expr_ty = crate::tytable::ExprTypes::new(&recorded, table);
             codec_elem::scan_body(post, &expr_ty, sky, &dname, &mut codec_elems);
 
             // ---- [E2010] form-submit handler ---------------------------

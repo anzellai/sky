@@ -434,24 +434,39 @@ impl<'a> Infer<'a> {
     /// first-seen dedup and the scans' last-wins lookup depend on. Every value
     /// equals the owned read-back (`recorded_expr_types`, kept as the oracle).
     /// Empty unless [`Infer::with_record_exprs`] was set.
+    #[cfg(test)]
     pub fn recorded_expr_table(&mut self) -> (Vec<(ExprId, TyRef)>, TyTable) {
-        let recorded: Vec<(ExprId, TyVarId)> = std::mem::take(&mut self.expr_vars);
-        let mut sink = ReadBackSink::new();
-        let out = recorded
-            .into_iter()
-            .map(|(e, tv)| (e, self.read_back_ref(tv, &mut sink)))
-            .collect();
-        (out, sink.finish())
+        let mut target = ReadBackTarget::new();
+        let out = self.recorded_expr_table_into(&mut target);
+        (out, target.finish())
     }
 
-    /// Drain the recorded per-local table, reading each type back (last
-    /// write wins, as `infer_def_typed`).
-    pub fn recorded_local_types(&mut self) -> HashMap<LocalId, Ty> {
+    /// [`Infer::recorded_expr_table`] written into `target`, which may hold
+    /// the types of other defs already (a check's one table, #350 C3).
+    pub(crate) fn recorded_expr_table_into(
+        &mut self,
+        target: &mut ReadBackTarget,
+    ) -> Vec<(ExprId, TyRef)> {
+        let recorded: Vec<(ExprId, TyVarId)> = std::mem::take(&mut self.expr_vars);
+        let mut sink = ReadBackSink::into_target(target);
+        recorded
+            .into_iter()
+            .map(|(e, tv)| (e, self.read_back_ref(tv, &mut sink)))
+            .collect()
+    }
+
+    /// [`Infer::recorded_local_types`] read into `target` by reference
+    /// (last write wins).
+    pub(crate) fn recorded_locals_into(
+        &mut self,
+        target: &mut ReadBackTarget,
+    ) -> HashMap<LocalId, TyRef> {
         let recorded: Vec<(LocalId, TyVarId)> = std::mem::take(&mut self.local_vars);
-        let mut out = HashMap::new();
+        let mut sink = ReadBackSink::into_target(target);
+        let mut out = HashMap::with_capacity(recorded.len());
         for (l, tv) in recorded {
-            let t = self.read_back(tv);
-            out.insert(l, t);
+            let r = self.read_back_ref(tv, &mut sink);
+            out.insert(l, r);
         }
         out
     }
@@ -570,21 +585,41 @@ impl<'a> Infer<'a> {
     /// function returned (`infer_def_typed`, kept as the test oracle); the
     /// differential test `table_readback_matches_owned_readback` holds them equal.
     pub(crate) fn infer_def_tables(&mut self, body: &Body) -> TypedTables {
+        let mut target = ReadBackTarget::new();
+        let staged = self.infer_def_into(body, &mut target);
+        TypedTables {
+            result: staged.result,
+            signature: staged.signature,
+            exprs: staged.exprs,
+            locals: staged.locals,
+            table: target.finish(),
+        }
+    }
+
+    /// [`Infer::infer_def_tables`] written into `target`, which may hold the
+    /// tables of other defs already (a one-shot lowering's one table, #350
+    /// C3): the references returned point into it. The values are the ones
+    /// a target of the def's own holds.
+    pub(crate) fn infer_def_into(
+        &mut self,
+        body: &Body,
+        target: &mut ReadBackTarget,
+    ) -> StagedTables {
         let Some((v, param_vars)) = self.infer_def_vars(body) else {
-            return TypedTables::default();
+            return StagedTables::default();
         };
-        let result = self.read_back(v);
-        // Full inferred signature (tooling-only, see `infer_def_typed`).
-        let signature = {
-            let mut sig = result.clone();
-            for &pv in param_vars.iter().rev() {
-                let pt = self.read_back(pv);
-                sig = Ty::Fun(Box::new(pt), Box::new(sig));
-            }
-            sig
-        };
-        // One drain: one builder and one memo, both dropped when it ends (B3).
-        let mut sink = ReadBackSink::new();
+        // One drain: one root memo, dropped when it ends (B3).
+        let mut sink = ReadBackSink::into_target(target);
+        // The result and the full inferred signature (tooling-only, see
+        // `infer_def_typed`) live in the same table (#350 cause 5a), read
+        // straight into it: `read_back_ref` stores exactly what `read_back`
+        // gives, without building an owned tree.
+        let result = self.read_back_ref(v, &mut sink);
+        let mut signature = result;
+        for &pv in param_vars.iter().rev() {
+            let pt = self.read_back_ref(pv, &mut sink);
+            signature = sink.target().intern_node(TyNode::Fun(pt, signature));
+        }
         let recorded: Vec<(ExprId, TyVarId)> = std::mem::take(&mut self.expr_vars);
         let mut exprs = HashMap::with_capacity(recorded.len());
         // Push order, last write wins for a repeated `ExprId` — as the owned
@@ -599,17 +634,11 @@ impl<'a> Infer<'a> {
             let r = self.read_back_ref(tv, &mut sink);
             locals.insert(lid, r);
         }
-        // The result and the signature live in the same table (#350 cause 5a),
-        // interned from the owned read-backs so the stored values are exactly
-        // what `read_back` gave.
-        let result = sink.builder.intern(&result);
-        let signature = sink.builder.intern(&signature);
-        TypedTables {
+        StagedTables {
             result: Some(result),
             signature: Some(signature),
             exprs,
             locals,
-            table: sink.finish(),
         }
     }
 
@@ -4026,7 +4055,7 @@ impl<'a> Infer<'a> {
         let r = self.uf.find(v);
         if seen.contains(&r) {
             // cycle guard (anyEquivSeen, Solve.hs:1449)
-            return (sink.builder.intern_node(TyNode::Error), true);
+            return (sink.target().intern_node(TyNode::Error), true);
         }
         if sink.share_subroots {
             if let Some(&t) = sink.memo.get(&r) {
@@ -4036,7 +4065,7 @@ impl<'a> Infer<'a> {
         // A frozen ground node reads straight from its descriptor (#350 1d):
         // no cycle, so never tainted.
         if let Some(shape) = self.uf.frozen_root(r) {
-            let t = shape.intern_into(&mut sink.builder);
+            let t = sink.target().intern_shape(shape);
             if sink.share_subroots {
                 sink.memo.insert(r, t);
             }
@@ -4108,12 +4137,22 @@ impl<'a> Infer<'a> {
             },
         };
         seen.remove(&r);
-        let t = sink.builder.intern_node(node);
+        let t = sink.target().intern_node(node);
         if sink.share_subroots && !tainted {
             sink.memo.insert(r, t);
         }
         (t, tainted)
     }
+}
+
+/// One def's recorded types as references into a [`ReadBackTarget`]
+/// ([`Infer::infer_def_into`]).
+#[derive(Default)]
+pub(crate) struct StagedTables {
+    pub(crate) result: Option<TyRef>,
+    pub(crate) signature: Option<TyRef>,
+    pub(crate) exprs: HashMap<ExprId, TyRef>,
+    pub(crate) locals: HashMap<LocalId, TyRef>,
 }
 
 /// One def's recorded types, read back into one hash-consed table: what
@@ -4127,14 +4166,72 @@ pub(crate) struct TypedTables {
     pub(crate) table: TyTable,
 }
 
-/// The state of ONE read-back drain: the table being built and the memo of
-/// roots already read into it. It is created at the start of a drain
-/// (`infer_def_tables`, `infer_def_selected`, the checker's recorded table) and
-/// dropped at its end, never stored on [`Infer`]: an earlier read-back (the
-/// arity gate, the value restriction, `collapse_let_poly`) runs before later
-/// unifications and must not be served from, or feed, a memo (B3).
-pub(crate) struct ReadBackSink {
+/// A table being built by read-back drains, and the ground descriptors
+/// already interned into it (#350 C3).
+///
+/// A drain of one def writes into the target it is given: a fresh one for a
+/// def whose table is kept on its own (the `infer` memo, a tooling table),
+/// the one target of a one-shot lowering ([`crate::BodyTableIntake`]), or the
+/// one target of a check's recorded tables. A frozen ground sub-tree (the
+/// `Model` of every whole-model def) is interned once per target, not once
+/// per read: its reference is kept by descriptor ([`InternedShapes`], which
+/// holds each descriptor so its address is never reused). A descriptor is
+/// immutable, so that reference is the one a fresh walk gives, and the
+/// numbering of the table is the one a walk without the memo gives.
+pub(crate) struct ReadBackTarget {
     builder: TyTableBuilder,
+    shapes: crate::unify::InternedShapes,
+}
+
+impl ReadBackTarget {
+    pub(crate) fn new() -> Self {
+        ReadBackTarget {
+            builder: TyTableBuilder::new(),
+            shapes: Default::default(),
+        }
+    }
+
+    /// Intern one node whose children are already in this target.
+    pub(crate) fn intern_node(&mut self, node: TyNode) -> TyRef {
+        self.builder.intern_node(node)
+    }
+
+    /// Intern an owned type (tests).
+    #[cfg(test)]
+    pub(crate) fn intern_owned_for_test(&mut self, t: &Ty) -> TyRef {
+        self.builder.intern(t)
+    }
+
+    /// The reference of a frozen ground sub-tree, interned once per target.
+    fn intern_shape(&mut self, shape: &std::sync::Arc<crate::unify::GroundShape>) -> TyRef {
+        shape.intern_memo(&mut self.builder, &mut self.shapes)
+    }
+
+    /// The nodes stored so far, readable while the target is still written.
+    pub(crate) fn table(&self) -> &TyTable {
+        self.builder.table()
+    }
+
+    /// Rebuild the owned type at `r`.
+    pub(crate) fn get(&self, r: TyRef) -> Ty {
+        self.builder.get(r)
+    }
+
+    pub(crate) fn finish(self) -> TyTable {
+        self.builder.finish()
+    }
+}
+
+/// The state of ONE read-back drain: the target it writes into and the memo
+/// of union-find roots already read into it. It is created at the start of a
+/// drain (`infer_def_tables`, the checker's recorded table) and dropped at its
+/// end, never stored on [`Infer`]: an earlier read-back (the arity gate, the
+/// value restriction, `collapse_let_poly`) runs before later unifications and
+/// must not be served from, or feed, a memo (B3). The root memo is keyed by
+/// a root of THIS def's union-find, so it never outlives the drain, even when
+/// the target is shared by many defs (#350 C3, F7).
+pub(crate) struct ReadBackSink<'t> {
+    target: &'t mut ReadBackTarget,
     memo: FxHashMap<TyVarId, TyRef>,
     /// Memoise every untainted sub-root, not only the roots a drain asks for.
     share_subroots: bool,
@@ -4143,14 +4240,19 @@ pub(crate) struct ReadBackSink {
     pub(crate) frames: u64,
 }
 
-impl ReadBackSink {
-    pub(crate) fn new() -> Self {
+impl<'t> ReadBackSink<'t> {
+    /// A drain into `target`, which outlives it.
+    pub(crate) fn into_target(target: &'t mut ReadBackTarget) -> Self {
         ReadBackSink {
-            builder: TyTableBuilder::new(),
+            target,
             memo: FxHashMap::default(),
             share_subroots: true,
             frames: 0,
         }
+    }
+
+    pub(crate) fn target(&mut self) -> &mut ReadBackTarget {
+        self.target
     }
 
     /// Memoise every untainted sub-root as well (see `share_subroots`).
@@ -4160,14 +4262,10 @@ impl ReadBackSink {
         self
     }
 
-    /// Rebuild the owned type at `r` (the builder keeps every node it stored).
+    /// Rebuild the owned type at `r` (the target keeps every node it stored).
     #[cfg(test)]
-    pub(crate) fn get(&self, r: TyRef) -> Ty {
-        self.builder.get(r)
-    }
-
-    pub(crate) fn finish(self) -> TyTable {
-        self.builder.finish()
+    pub(crate) fn get(&mut self, r: TyRef) -> Ty {
+        self.target().get(r)
     }
 }
 

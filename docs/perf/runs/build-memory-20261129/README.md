@@ -461,3 +461,78 @@ The other phases are unchanged within 2 MB. The baseline adds
 `distinct-parent` and `pointfree-parent`, and the plain parent at N = 320 is
 lowered to the new figure. The whole in-process gate ran in 74.8 s before and
 72.8 s after.
+
+## C3: one table per one-shot lowering and per check, read once (causes 1, 3 and 5)
+
+A frozen ground node is read back into a table once per table, not once per
+read: `GroundShape::intern_memo` walks a descriptor node once and keeps its
+reference with the descriptor (`ReadBackTarget`). A one-shot lowering reads
+every def straight into its one table (`TyDb::body_types_into`): no def has a
+table of its own and nothing is re-interned. The checker reads every def's
+recorded types into one table for the check. A def's result and signature are
+read by reference, not interned from owned trees. The annotation pins of the
+lowering view refine by reference. Pass 2 expands each alias application into
+the declaration store once per module (`World::expand_in_store`), so N
+signatures that name `Model` no longer intern N copies of it.
+
+`record_fields` is split into `record_clones` (field maps copied: a `content`
+clone, a row folded in by `normalize_record`, a frozen record thawed into a
+map) and `record_compares` (field pairs unified or linked). The interning of
+the lowerer's Go-type memo keys (`lower::goty`'s `GotyCache`) is counted apart
+as `goty_keys`: the lowerer's work, not the type layer's. Same Mac, same sizes:
+
+| Counter | parent | split | backend | frontend |
+|---|---|---|---|---|
+| `intern` before | 113314 / 381541 / 947747 (3.11) | 1024 / 10137 / 18136 (1.88) | 335248 / 4696575 / 14839332 (3.33) | 228082 / 2007450 / 5413629 (2.91) |
+| `intern` | 62414 / 74102 / 86672 (2.08) | 358 / 2571 / 4630 (1.93) | 79186 / 118883 / 162703 (2.10) | 72257 / 111285 / 153227 (2.07) |
+| `goty_keys` | 0 | 0 | 141247 / 2801103 / 8936437 (3.31) | 76434 / 960174 / 2473124 (2.71) |
+| `readback` before | 5848 / 30690 / 71056 (2.62) | 2322 / 9052 / 15327 (1.93) | 67380 / 251877 / 608788 (2.93) | 48875 / 154896 / 286203 (2.24) |
+| `readback` | 5848 / 30690 / 71056 (2.62) | 1997 / 5311 / 8656 (2.01) | 63667 / 238606 / 578415 (2.94) | 46923 / 147757 / 274163 (2.25) |
+| `record_clones` | 4608 / 50836 / 125011 (2.60) | 933 / 7223 / 18275 (2.76) | 29102 / 296048 / 913084 (3.31) | 28411 / 241674 / 445032 (1.95) |
+| `record_compares` | 1660 / 17271 / 33538 (2.04) | 243 / 2173 / 6797 (3.40) | 6457 / 24122 / 50530 (2.49) | 5639 / 26010 / 45334 (1.95) |
+| `occurs` | 5711 / 34908 / 81810 (2.61) | 2786 / 78179 / 271819 (3.57) | 66307 / 449195 / 1394522 (3.47) | 58344 / 566315 / 1767056 (3.36) |
+
+`intern` is now linear and asserted by the in-process gate (bound 2.3) on the
+plain, `--distinct-types` and `--point-free` apps (the same figures within
+0.5% on the other two shapes). Before C3 the type layer interned each def's
+`Model` once per def (the frozen sub-tree walked as a tree, the result and
+signature interned from owned trees, each def table re-interned into the
+lowering's table), and each annotation's expanded `Model` into the store.
+`goty_keys` is the lowerer interning an owned type per `go_ty` call (each
+record node rebuilt per def); it is the Go-type cache work of C4 and is
+printed, not asserted.
+
+`readback`, `record_clones`, `record_compares` and `occurs` are printed, not
+asserted. They are not linear, and C3 does not make them linear. The cause,
+measured with call-site probes at N = 320: a def that reads a field of the
+model or updates it (`stampK model = … model.f5`, a handler's
+`{ m | session = … }` passed to `update`) exposes an interior id of the frozen
+`Model`, and `expose_ground_id` (1d) thaws each frozen ancestor into a map of
+its field ids, so the def's `Model` class is no longer a frozen root. Its
+read-back then walks every field once per def (backend: 449 k of the 578 k
+frames are table read-back frames, the largest share in the generated
+handler defs `saveKHandlerInner_`, `auditKHandlerInner_`, `foldKHandlerInner_`;
+parent: the `stampK` / `auditK` defs, about 340 frames each), and the thaw and
+the read-back copy the field map (backend `record_clones` by call site: thaw
+on exposure 237 k, read-back `content` 319 k, the generic unify 81 k). With N such defs the
+work is N × |Model|. An attempt to read a field access through the descriptor
+without thawing changed nothing, because the exposure rule thaws the record
+on the next use of the field id; making these linear needs a frozen root to
+survive the exposure of its interior ids (or a record content shared between
+defs), a change to the 1d soundness rule that C3 does not make.
+`record_compares` in the split and the backend is the handlers' record
+unifications: a non-frozen `{ m | … }` record against a frozen `Model` is not
+a 1c link (its children are another instance's interior ids, not its own),
+so it is unified field by field; 1c does not cover that equal ground pair.
+
+`occurs` attribution at N = 320 (a one-off probe, not a counter): backend
+1394522 steps are 361656 frozen nodes (no children), 728967 ordinary stored
+roots and 303899 thawed interior ids; 767913 of the steps are fields pushed by
+record nodes. Frontend: 233741 frozen, 731278 ordinary, 802037 thawed;
+1119553 record fields. Split: 264403 of 271819 steps are thawed interior ids
+and 249120 are record fields. So the occurs walk is dominated by the record
+nodes the thaws above create.
+
+Peak heap is unchanged within 1 MB in every phase and shape (parent 50 / 53 /
+57 MB, split 1 / 12 / 38, backend 65 / 85 / 109, frontend 59 / 77 / 105). The
+whole in-process gate ran in 67.7 s (C2: 72.8 s).

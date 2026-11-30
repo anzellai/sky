@@ -121,10 +121,19 @@ pub struct TypeEnv {
 /// [`ty::tytable::TyTableBuilder`] so equal sub-trees share one key node. Two
 /// keys are equal exactly when the types are structurally equal (the same
 /// equality the owned-`Ty` key used), so hits and misses are unchanged.
-#[derive(Default)]
 pub struct GotyCache {
+    /// Counted in `goty_keys`, not in the type layer's `intern`.
     keys: ty::tytable::TyTableBuilder,
     map: HashMap<(ty::tytable::TyRef, Option<String>), GoTy>,
+}
+
+impl Default for GotyCache {
+    fn default() -> Self {
+        GotyCache {
+            keys: ty::tytable::TyTableBuilder::counted_by(&ty::counters::GOTY_KEY_NODES),
+            map: HashMap::new(),
+        }
+    }
 }
 
 impl GotyCache {

@@ -25,7 +25,9 @@ use std::sync::{
 
 #[path = "unify_ground.rs"]
 mod ground;
-pub(crate) use ground::{current_shape_cache, GroundShape, ShapeCache, MAX_GROUND_NODES};
+pub(crate) use ground::{
+    current_shape_cache, GroundShape, InternedShapes, ShapeCache, MAX_GROUND_NODES,
+};
 #[cfg(test)]
 pub(crate) use ground::{flat, SHAPE_NODES_PROBE};
 pub use ground::{ground_shape_scope, GroundShapeScope};
@@ -1308,6 +1310,10 @@ impl UnionFind {
             SlotView::Frozen(frozen, rank) => Some((frozen.content(), rank)),
             _ => None,
         };
+        if let Some((Content::Structure(FlatTy::Record(fs, _)), _)) = &replacement {
+            // A thawed record is a map of its field ids: a copy of the fields.
+            crate::counters::RECORD_CLONES.add(fs.len() as u64);
+        }
         if let Some((content, rank)) = replacement {
             *self.slots.get_mut(root.0 as usize) = Slot::Root { content, rank };
             #[cfg(test)]
@@ -1544,7 +1550,7 @@ impl UnionFind {
         match self.slots.view(r.0 as usize) {
             SlotView::Root(content, _) => {
                 if let Content::Structure(FlatTy::Record(fs, _)) = content {
-                    crate::counters::RECORD_FIELDS.add(fs.len() as u64);
+                    crate::counters::RECORD_CLONES.add(fs.len() as u64);
                     #[cfg(test)]
                     {
                         self.record_copies += fs.len() as u64;
@@ -1563,9 +1569,9 @@ impl UnionFind {
     /// which thaws its frozen ancestors first), so the descriptor is its
     /// type, and reading it so stores and thaws nothing.
     /// Returns the node's sub-descriptor.
-    pub(crate) fn frozen_root(&self, root: TyVarId) -> Option<&GroundShape> {
+    pub(crate) fn frozen_root(&self, root: TyVarId) -> Option<&std::sync::Arc<GroundShape>> {
         match self.slots.view(root.0 as usize) {
-            SlotView::Frozen(f, _) => Some(&**f.sub()),
+            SlotView::Frozen(f, _) => Some(f.sub()),
             _ => None,
         }
     }
@@ -2597,7 +2603,7 @@ impl UnionFind {
                             Content::Structure(FlatTy::Record(fs_inner, ext_inner)),
                             _,
                         ) => {
-                            crate::counters::RECORD_FIELDS.add(fs_inner.len() as u64);
+                            crate::counters::RECORD_CLONES.add(fs_inner.len() as u64);
                             for (k, v) in fs_inner {
                                 fields.entry(k.clone()).or_insert(*v);
                             }
@@ -2683,7 +2689,7 @@ impl UnionFind {
             }
             _ => return None,
         };
-        crate::counters::RECORD_FIELDS.add(fields.len() as u64);
+        crate::counters::RECORD_COMPARES.add(fields.len() as u64);
         self.link_fresh(ra, rb);
         for (fv, (_, val)) in field_vars.into_iter().zip(fields.iter()) {
             if fresh_values {
@@ -2751,7 +2757,7 @@ impl UnionFind {
         }
         self.set_moved_record_content(base, Content::Structure(FlatTy::Record(all, Some(rest))));
         self.link_fresh(base, rec);
-        crate::counters::RECORD_FIELDS.bump();
+        crate::counters::RECORD_COMPARES.bump();
         if let Some(existing) = existing {
             // The value is fresh, so it cannot occur in an existing field.
             self.link_fresh(existing, value);
@@ -2875,7 +2881,7 @@ impl UnionFind {
             all.entry(field.clone()).or_insert(value);
         }
         self.union(ra, rb, Content::Structure(FlatTy::Record(all, rest)));
-        crate::counters::RECORD_FIELDS.bump();
+        crate::counters::RECORD_COMPARES.bump();
         if let Some(other) = base_value {
             let pair = if accessor == ra {
                 (value, other)
@@ -3033,7 +3039,7 @@ impl UnionFind {
         // both ext vars are still flex (the common case at call time).
         let (fs1, e1) = self.normalize_record(fs1, e1);
         let (fs2, e2) = self.normalize_record(fs2, e2);
-        crate::counters::RECORD_FIELDS.add((fs1.len() + fs2.len()) as u64);
+        crate::counters::RECORD_COMPARES.add((fs1.len() + fs2.len()) as u64);
         // shared fields unify pairwise
         let shared: Vec<(TyVarId, TyVarId)> = fs1
             .iter()

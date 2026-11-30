@@ -266,10 +266,14 @@ impl<'t> ExprTypes<'t> {
 
 /// Builds a [`Table`], sharing every structurally equal sub-tree.
 pub struct TableBuilder<R> {
-    nodes: Vec<TyNode<R>>,
+    /// The nodes stored so far: a table a reader may already walk
+    /// ([`TableBuilder::table`]) while more nodes are added.
+    table: Table<R>,
     // Fx, not SipHash: keys are small compiler-internal nodes (no untrusted
     // input to defend against), and hashing is this builder's hot path.
     index: FxHashMap<TyNode<R>, R>,
+    /// The work counter each node offered is added to.
+    counter: &'static crate::counters::Counter,
 }
 
 /// Builds a [`TyTable`].
@@ -278,8 +282,9 @@ pub type TyTableBuilder = TableBuilder<TyRef>;
 impl<R> Default for TableBuilder<R> {
     fn default() -> Self {
         TableBuilder {
-            nodes: Vec::new(),
+            table: Table::default(),
             index: FxHashMap::default(),
+            counter: &crate::counters::INTERN_NODES,
         }
     }
 }
@@ -288,6 +293,16 @@ impl<R> Default for TableBuilder<R> {
 impl<R: NodeRef> TableBuilder<R> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A builder whose nodes are counted in `counter`, not in
+    /// `counters::INTERN_NODES` (the lowerer's Go-type memo keys,
+    /// `counters::GOTY_KEY_NODES`).
+    pub fn counted_by(counter: &'static crate::counters::Counter) -> Self {
+        TableBuilder {
+            counter,
+            ..Self::default()
+        }
     }
 
     /// Intern `t` (and every sub-tree of it) and return its reference.
@@ -324,28 +339,32 @@ impl<R: NodeRef> TableBuilder<R> {
     /// node (read straight out of the union-find, `Infer::read_back_into`) is
     /// stored exactly as [`TableBuilder::intern`] stores the equal owned `Ty`.
     pub(crate) fn intern_node(&mut self, node: TyNode<R>) -> R {
-        crate::counters::INTERN_NODES.bump();
+        self.counter.bump();
         if let Some(r) = self.index.get(&node) {
             return *r;
         }
-        let r =
-            R::from_index(u32::try_from(self.nodes.len()).expect("fewer than 2^32 distinct types"));
-        self.nodes.push(node.clone());
+        let r = self.table.push_node(node.clone());
         self.index.insert(node, r);
         r
     }
 
     /// Rebuild the owned type at `r` from the nodes stored so far.
-    #[cfg(test)]
     pub(crate) fn get(&self, r: R) -> Ty {
-        rebuild(&self.nodes, r)
+        self.table.get(r)
+    }
+
+    /// The nodes stored so far, as a table: every reference this builder
+    /// returned is valid in it, and stays valid (a node is never moved or
+    /// changed, only added).
+    pub(crate) fn table(&self) -> &Table<R> {
+        &self.table
     }
 
     /// Freeze the table. The dedup index is dropped; only the nodes are kept.
     pub fn finish(self) -> Table<R> {
-        let mut nodes = self.nodes;
-        nodes.shrink_to_fit();
-        Table { nodes }
+        let mut table = self.table;
+        table.shrink_to_fit();
+        table
     }
 }
 

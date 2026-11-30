@@ -525,6 +525,40 @@ pub fn infer_body(
         Keep::Memo => ty::compute_body_types_elaborated,
         Keep::OneShot => ty::compute_body_types_transient,
     };
+    infer_body_with(db, def, module, file, compute)
+}
+
+/// [`infer_body`] read straight into the one table of a one-shot lowering
+/// (`ty::compute_body_types_into`, #350 C3). Returns the def's position in
+/// `intake`. The same reads, so the same dependencies, as [`infer_body`].
+pub fn infer_body_into(
+    db: &dyn ResolveDb,
+    def: DefId,
+    module: ModuleId,
+    file: SourceFile,
+    intake: &mut ty::BodyTableIntake,
+) -> usize {
+    infer_body_with(db, def, module, file, |w, o, e, s, m, d| {
+        ty::compute_body_types_into(w, o, e, s, m, d, intake)
+    })
+}
+
+/// The reads [`infer_body`] makes (the world, the overlay a record update
+/// needs, the bind elaboration), handed to `compute`.
+fn infer_body_with<R>(
+    db: &dyn ResolveDb,
+    def: DefId,
+    module: ModuleId,
+    file: SourceFile,
+    compute: impl FnOnce(
+        &ty::World,
+        Option<&ty::RecordOverlay>,
+        Option<&ty::BindElaboration>,
+        &dyn hir::SkyDb,
+        ModuleId,
+        DefId,
+    ) -> R,
+) -> R {
     // DECLARATIONS world (passes 1-4) — backdates on unrelated app body edits.
     let world = type_world_query(db);
     let sky = db.sky_db();
@@ -956,6 +990,15 @@ impl ty::TyDb for SkyDatabase {
     fn body_types_one_shot(&self, module: ModuleId, def: DefId) -> ty::BodyTypes {
         // Never through the memo: the lowering keeps one shared table instead.
         infer_body(self, def, module, self.source_file(module), Keep::OneShot)
+    }
+    fn body_types_into(
+        &self,
+        module: ModuleId,
+        def: DefId,
+        intake: &mut ty::BodyTableIntake,
+    ) -> usize {
+        // Never through the memo: read into the lowering's one table.
+        infer_body_into(self, def, module, self.source_file(module), intake)
     }
     fn numeric_elaboration_of(
         &self,

@@ -20,10 +20,12 @@
 //! byte-identical by construction.
 
 use crate::check::BodyTypes;
-use crate::infer::{Infer, RecordOverlay};
+use crate::infer::{Infer, ReadBackTarget, RecordOverlay, StagedTables};
 use crate::sig::World;
+use crate::tytable::{TyRef, TyTable};
 use base::{DefId, ModuleId};
 use hir::SkyDb;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The type-layer database: [`SkyDb`] plus the memoisable typed artefacts.
@@ -68,6 +70,17 @@ pub trait TyDb: SkyDb {
     /// salsa backend still records every read it makes as a dependency of
     /// the enclosing query.
     fn body_types_one_shot(&self, module: ModuleId, def: DefId) -> BodyTypes;
+
+    /// The types [`TyDb::body_types_one_shot`] gives, read straight into the
+    /// one table of a one-shot lowering (#350 C3): no table of the def's own,
+    /// nothing re-interned. Returns the def's position in `intake`. A
+    /// reference it stores is valid only in the table `intake` freezes into.
+    fn body_types_into(
+        &self,
+        module: ModuleId,
+        def: DefId,
+        intake: &mut crate::BodyTableIntake,
+    ) -> usize;
 
     /// CHECK-derived immutable numeric dictionaries. The Salsa query and its
     /// consumers share the complete owner; no recursive metadata clone at the
@@ -177,7 +190,7 @@ pub fn compute_body_types_elaborated(
 
 /// [`compute_body_types_elaborated`] for a table no memo keeps: the same
 /// value, not counted in `body_table_nodes` (a one-shot lowering counts the
-/// one table it takes every def's table into, `crate::BodyTableIntake`).
+/// one table it reads every def into, `crate::BodyTableIntake`).
 pub fn compute_body_types_transient(
     world: &World,
     overlay: Option<&RecordOverlay>,
@@ -186,10 +199,45 @@ pub fn compute_body_types_transient(
     module: ModuleId,
     def: DefId,
 ) -> BodyTypes {
+    let mut target = ReadBackTarget::new();
+    match compute_body_staged(world, overlay, elab, db, module, def, &mut target) {
+        Some(staged) => BodyTypes::from_staged(staged, target.finish()),
+        None => BodyTypes::default(),
+    }
+}
+
+/// [`compute_body_types_transient`] read straight into the one table of a
+/// one-shot lowering (#350 C3): the def gets no table of its own and nothing
+/// is re-interned. Returns the def's position in the intake
+/// ([`crate::BodyTableIntake::freeze`]). The values are the ones
+/// [`compute_body_types_transient`] gives.
+pub fn compute_body_types_into(
+    world: &World,
+    overlay: Option<&RecordOverlay>,
+    elab: Option<&crate::BindElaboration>,
+    db: &dyn SkyDb,
+    module: ModuleId,
+    def: DefId,
+    intake: &mut crate::BodyTableIntake,
+) -> usize {
+    let staged = compute_body_staged(world, overlay, elab, db, module, def, intake.target())
+        .unwrap_or_default();
+    intake.push(staged)
+}
+
+/// The lowering-path types of `def`, read into `target`. `None` for a def
+/// with no body.
+fn compute_body_staged(
+    world: &World,
+    overlay: Option<&RecordOverlay>,
+    elab: Option<&crate::BindElaboration>,
+    db: &dyn SkyDb,
+    module: ModuleId,
+    def: DefId,
+    target: &mut ReadBackTarget,
+) -> Option<StagedTables> {
     let resolved = db.resolve(module);
-    let Some(raw) = resolved.bodies.get(&def) else {
-        return BodyTypes::default();
-    };
+    let raw = resolved.bodies.get(&def)?;
     crate::counters::note_infer(def);
     let elaborated = elab.and_then(|e| crate::bind::elaborate_body(raw, e));
     let body = elaborated.as_ref().unwrap_or(raw);
@@ -204,20 +252,21 @@ pub fn compute_body_types_transient(
     // lowered `x * 2` as Int arithmetic and `double 2.5` gave `4`. The
     // checker accepts such a body only since integer literals stand for a
     // `number` variable (v0.29.2), so no def that compiled before changes.
-    if let Some(scheme) = world.value_sigs().get_scheme(&def).filter(|s| {
-        s.vars.iter().any(|v| {
+    if let Some(scheme) = world.value_sigs().get(&def).filter(|s| {
+        s.vars().iter().any(|v| {
             crate::unify::SuperType::from_var_name(v.as_str())
                 .is_some_and(|b| b.has(crate::unify::SuperType::Number))
         })
     }) {
-        infer = infer.with_pinned_number_vars(scheme.clone());
+        infer = infer.with_pinned_number_vars(scheme.to_scheme());
     }
     // NB: `signature` is discarded here — the lowerer path only reads
     // `result`/`exprs`/`locals`. It is populated so a stray read stays consistent
     // with the tooling path, but codegen never consumes it (bug-b additivity).
-    let bt = BodyTypes::from_tables(infer.infer_def_tables(body));
-    let bt = pin_witness_types(world, overlay, db, def, body, bt);
-    pin_param_types(world, overlay, db, def, body, bt)
+    let staged = infer.infer_def_into(body, target);
+    let staged = pin_witness_types(world, overlay, db, def, body, target, staged);
+    let r = pin_param_types(world, overlay, db, def, body, target, staged);
+    Some(r)
 }
 
 /// The types a def's annotation gives a parameter the body never pins
@@ -238,19 +287,25 @@ pub fn compute_body_types_transient(
 /// REFINES the body's one (`refine`: a free, unbounded variable becomes a
 /// type with no variable, and nothing else changes, so a record keeps its
 /// own fields and its own row). Every other def keeps its tables.
+///
+/// Read and written by reference (#350 C3): the refined types are interned
+/// into `target` beside the body's own, so no table is rebuilt.
 fn pin_param_types(
     world: &World,
     overlay: Option<&RecordOverlay>,
     db: &dyn SkyDb,
     def: DefId,
     body: &hir::Body,
-    bt: BodyTypes,
-) -> BodyTypes {
-    let Some(scheme) = world.value_sigs().get_scheme(&def) else {
-        return bt;
+    target: &mut ReadBackTarget,
+    mut st: StagedTables,
+) -> StagedTables {
+    let Some(view) = world.value_sigs().get(&def) else {
+        return st;
     };
+    let scheme = view.to_scheme();
     let mut cur = scheme.ty.clone();
     let mut open_param = false;
+    let mut free_memo = HashMap::new();
     for &p in &body.params {
         let Ok((a, rest)) = cur.into_fun() else {
             break;
@@ -260,12 +315,17 @@ fn pin_param_types(
             hir::Pattern::Var(l) | hir::Pattern::Alias(_, l) => *l,
             _ => continue,
         };
-        if is_ground(&a) && bt.local(lid).is_some_and(|t| has_free_var(&t)) {
+        if is_ground(&a)
+            && st
+                .locals
+                .get(&lid)
+                .is_some_and(|r| has_free_var_ref(target.table(), *r, &mut free_memo))
+        {
             open_param = true;
         }
     }
     if !open_param {
-        return bt;
+        return st;
     }
     // The lowering's own signatures (`with_inferred`), as in the body-only
     // run, so a pinned type is never more ground than the Go value the
@@ -277,36 +337,184 @@ fn pin_param_types(
         .with_record_exprs(true);
     infer.infer_def_against(body, &scheme);
     if !infer.errors.is_empty() {
-        return bt;
+        return st;
     }
-    let (recorded, table) = infer.recorded_expr_table();
-    let annotated_locals = infer.recorded_local_types();
-    let mut changed = false;
-    let mut exprs: std::collections::HashMap<hir::ExprId, crate::Ty> = bt.exprs().collect();
+    let mut ann = ReadBackTarget::new();
+    let recorded = infer.recorded_expr_table_into(&mut ann);
+    let annotated_locals = infer.recorded_locals_into(&mut ann);
+    let mut refiner = Refiner::new(ann.table());
     for (e, r) in recorded {
-        let ann = table.get(r);
-        if let Some(t) = exprs
-            .get(&e)
-            .and_then(|low| refine(low, &ann).filter(|t| t != low))
-        {
-            exprs.insert(e, t);
-            changed = true;
+        if let Some(low) = st.exprs.get(&e).copied() {
+            if let Some(t) = refiner.refine(target, low, r).filter(|t| *t != low) {
+                st.exprs.insert(e, t);
+            }
         }
     }
-    let mut locals: std::collections::HashMap<hir::LocalId, crate::Ty> = bt.locals().collect();
-    for (l, ann) in annotated_locals {
-        if let Some(t) = locals
-            .get(&l)
-            .and_then(|low| refine(low, &ann).filter(|t| t != low))
-        {
-            locals.insert(l, t);
-            changed = true;
+    for (l, r) in annotated_locals {
+        if let Some(low) = st.locals.get(&l).copied() {
+            if let Some(t) = refiner.refine(target, low, r).filter(|t| *t != low) {
+                st.locals.insert(l, t);
+            }
         }
     }
-    if !changed {
-        return bt;
+    st
+}
+
+/// A free, unbounded type variable outside a record row in the type at `r`
+/// ([`has_free_var`] on a table, memoised per node).
+fn has_free_var_ref(table: &TyTable, r: TyRef, memo: &mut HashMap<TyRef, bool>) -> bool {
+    use crate::tytable::View;
+    if let Some(&b) = memo.get(&r) {
+        return b;
     }
-    BodyTypes::new(bt.result(), bt.signature(), exprs, locals)
+    let b = base::ensure_stack(|| match table.view(r) {
+        View::Var(n) => crate::unify::SuperType::from_var_name(n.as_str()).is_none(),
+        View::Fun(a, b) => has_free_var_ref(table, a, memo) || has_free_var_ref(table, b, memo),
+        View::App(_, xs) | View::Tuple(xs) => xs.iter().any(|x| has_free_var_ref(table, *x, memo)),
+        View::Record(fs, _) => fs.iter().any(|(_, x)| has_free_var_ref(table, *x, memo)),
+        View::Unit | View::Error => false,
+    });
+    memo.insert(r, b);
+    b
+}
+
+/// [`refine`] and copies from one annotated table into a target, each pair
+/// of nodes worked out once.
+struct Refiner<'a> {
+    ann: &'a TyTable,
+    ground: HashMap<TyRef, bool>,
+    copied: HashMap<TyRef, TyRef>,
+    refined: HashMap<(TyRef, TyRef), Option<TyRef>>,
+}
+
+impl<'a> Refiner<'a> {
+    fn new(ann: &'a TyTable) -> Self {
+        Refiner {
+            ann,
+            ground: HashMap::new(),
+            copied: HashMap::new(),
+            refined: HashMap::new(),
+        }
+    }
+
+    /// [`is_ground`] of the annotated type at `r`.
+    fn is_ground(&mut self, r: TyRef) -> bool {
+        use crate::tytable::View;
+        if let Some(&g) = self.ground.get(&r) {
+            return g;
+        }
+        let g = base::ensure_stack(|| match self.ann.view(r) {
+            View::Var(_) | View::Error => false,
+            View::Fun(a, b) => self.is_ground(a) && self.is_ground(b),
+            View::App(n, args) => n.as_str() != "any" && args.iter().all(|x| self.is_ground(*x)),
+            View::Tuple(args) => args.iter().all(|x| self.is_ground(*x)),
+            View::Record(fields, ext) => {
+                ext.is_none() && fields.iter().all(|(_, x)| self.is_ground(*x))
+            }
+            View::Unit => true,
+        });
+        self.ground.insert(r, g);
+        g
+    }
+
+    /// The annotated type at `r`, interned into `target`.
+    fn copy(&mut self, target: &mut ReadBackTarget, r: TyRef) -> TyRef {
+        if let Some(&t) = self.copied.get(&r) {
+            return t;
+        }
+        let ann = self.ann;
+        let t = base::ensure_stack(|| {
+            let node = ann.node(r).map_refs(|c| self.copy(target, c));
+            target.intern_node(node)
+        });
+        self.copied.insert(r, t);
+        t
+    }
+
+    /// [`refine`] of `low` (in `target`) by `ann` (in the annotated table),
+    /// as a reference into `target`: `low` itself when nothing changes.
+    fn refine(&mut self, target: &mut ReadBackTarget, low: TyRef, ann: TyRef) -> Option<TyRef> {
+        if let Some(r) = self.refined.get(&(low, ann)) {
+            return *r;
+        }
+        let r = base::ensure_stack(|| self.refine_guarded(target, low, ann));
+        self.refined.insert((low, ann), r);
+        r
+    }
+
+    fn refine_guarded(
+        &mut self,
+        target: &mut ReadBackTarget,
+        low: TyRef,
+        ann: TyRef,
+    ) -> Option<TyRef> {
+        use crate::tytable::{TyNode, View};
+        // The children of `low`, refined; `low` itself when none changed.
+        fn rebuilt(
+            target: &mut ReadBackTarget,
+            low: TyRef,
+            kids: &[TyRef],
+            refined: &[TyRef],
+        ) -> TyRef {
+            if kids == refined {
+                return low;
+            }
+            let mut it = refined.iter().copied();
+            let node = target
+                .table()
+                .node(low)
+                .map_refs(|_| it.next().expect("one per child"));
+            target.intern_node(node)
+        }
+        let low_node = target.table().node(low).clone();
+        let ann_view = self.ann.view(ann);
+        match (&low_node, ann_view) {
+            (TyNode::Var(n), _) => {
+                if crate::unify::SuperType::from_var_name(n.as_str()).is_none()
+                    && self.is_ground(ann)
+                {
+                    Some(self.copy(target, ann))
+                } else {
+                    Some(low)
+                }
+            }
+            (TyNode::Fun(a, b), View::Fun(c, d)) => {
+                let x = self.refine(target, *a, c)?;
+                let y = self.refine(target, *b, d)?;
+                Some(rebuilt(target, low, &[*a, *b], &[x, y]))
+            }
+            (TyNode::App(n, xs), View::App(m, ys)) if n == m && xs.len() == ys.len() => {
+                let refined = xs
+                    .iter()
+                    .zip(ys)
+                    .map(|(x, y)| self.refine(target, *x, *y))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(rebuilt(target, low, xs, &refined))
+            }
+            (TyNode::Tuple(xs), View::Tuple(ys)) if xs.len() == ys.len() => {
+                let refined = xs
+                    .iter()
+                    .zip(ys)
+                    .map(|(x, y)| self.refine(target, *x, *y))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(rebuilt(target, low, xs, &refined))
+            }
+            (TyNode::Record(fs, e1), View::Record(gs, e2))
+                if e1.is_some() == e2.is_some() && fs.len() == gs.len() =>
+            {
+                let kids: Vec<TyRef> = fs.iter().map(|(_, x)| *x).collect();
+                let refined = fs
+                    .iter()
+                    .zip(gs)
+                    .map(|((n, x), (m, y))| (n == m).then(|| self.refine(target, *x, *y)).flatten())
+                    .collect::<Option<Vec<_>>>()?;
+                Some(rebuilt(target, low, &kids, &refined))
+            }
+            (TyNode::Unit, View::Unit) => Some(low),
+            (TyNode::Error, _) => Some(low),
+            _ => None,
+        }
+    }
 }
 
 /// A type with no variable, no open row and no `any` wildcard.
@@ -323,7 +531,9 @@ fn is_ground(t: &crate::Ty) -> bool {
 }
 
 /// A free, unbounded type variable outside a record row (a row variable is
-/// the record's openness, which `refine` never changes).
+/// the record's openness, which `refine` never changes). The owned
+/// reference of [`has_free_var_ref`] (tests).
+#[cfg(test)]
 fn has_free_var(t: &crate::Ty) -> bool {
     use crate::Ty;
     base::ensure_stack(|| match t {
@@ -339,7 +549,9 @@ fn has_free_var(t: &crate::Ty) -> bool {
 /// a ground type replaced by that type. `None` when the two disagree in a
 /// constructor, an arity, a record field or a row's presence. Every other
 /// part, every variable name and every row variable, stays `low`'s own: the
-/// two inferences name their variables independently.
+/// two inferences name their variables independently. The owned reference
+/// of [`Refiner::refine`] (tests).
+#[cfg(test)]
 fn refine(low: &crate::Ty, ann: &crate::Ty) -> Option<crate::Ty> {
     use crate::Ty;
     base::ensure_stack(|| match (low, ann) {
@@ -406,33 +618,40 @@ fn pin_witness_types(
     db: &dyn SkyDb,
     def: DefId,
     body: &hir::Body,
-    bt: BodyTypes,
-) -> BodyTypes {
+    target: &mut ReadBackTarget,
+    mut st: StagedTables,
+) -> StagedTables {
     use crate::codec_elem::{has_var_elem, witness_exprs};
-    let Some(scheme) = world.value_sigs().get_scheme(&def) else {
-        return bt;
+    let Some(view) = world.value_sigs().get(&def) else {
+        return st;
     };
     let open: Vec<hir::ExprId> = witness_exprs(body, db)
         .into_iter()
-        .filter(|w| bt.expr(*w).is_some_and(|t| has_var_elem(&t)))
+        .filter(|w| {
+            st.exprs
+                .get(w)
+                .is_some_and(|r| has_var_elem(&target.get(*r)))
+        })
         .collect();
     if open.is_empty() {
-        return bt;
+        return st;
     }
+    let scheme = view.to_scheme();
     let mut infer = Infer::new(world, db)
         .with_self_def(Some(def))
         .with_overlay(overlay)
         .with_record_exprs(true);
     infer.infer_def_against(body, &scheme);
-    let (recorded, table) = infer.recorded_expr_table();
-    let annotated: std::collections::HashMap<hir::ExprId, crate::Ty> = recorded
-        .into_iter()
-        .map(|(e, r)| (e, table.get(r)))
-        .collect();
-    let mut exprs: std::collections::HashMap<hir::ExprId, crate::Ty> = bt.exprs().collect();
-    let mut changed = false;
+    let mut ann = ReadBackTarget::new();
+    let recorded = infer.recorded_expr_table_into(&mut ann);
+    // Last recording wins, as the owned map did.
+    let annotated: HashMap<hir::ExprId, TyRef> = recorded.into_iter().collect();
+    let mut refiner = Refiner::new(ann.table());
     for w in open {
-        if !annotated.get(&w).is_some_and(|t| !has_var_elem(t)) {
+        if !annotated
+            .get(&w)
+            .is_some_and(|r| !has_var_elem(&refiner.ann.get(*r)))
+        {
             continue;
         }
         let Some(ws) = body.expr_span(w) else {
@@ -445,19 +664,15 @@ fn pin_witness_types(
             if !inside {
                 continue;
             }
-            if let Some(t) = annotated.get(&e) {
-                if exprs.get(&e) != Some(t) {
-                    exprs.insert(e, t.clone());
-                    changed = true;
+            if let Some(r) = annotated.get(&e) {
+                let t = refiner.copy(target, *r);
+                if st.exprs.get(&e) != Some(&t) {
+                    st.exprs.insert(e, t);
                 }
             }
         }
     }
-    if !changed {
-        return bt;
-    }
-    let locals = bt.locals().collect();
-    BodyTypes::new(bt.result(), bt.signature(), exprs, locals)
+    st
 }
 
 /// Eager backend. `SourceDb` has no incremental store, so every call recomputes —
@@ -478,6 +693,16 @@ impl TyDb for hir::SourceDb {
     fn body_types_one_shot(&self, module: ModuleId, def: DefId) -> BodyTypes {
         source_body_types(self, module, def)
     }
+    fn body_types_into(
+        &self,
+        module: ModuleId,
+        def: DefId,
+        intake: &mut crate::BodyTableIntake,
+    ) -> usize {
+        source_body_with(self, module, def, |world, elab| {
+            compute_body_types_into(world, None, elab, self, module, def, intake)
+        })
+    }
     fn as_sky_db(&self) -> &dyn SkyDb {
         self
     }
@@ -486,6 +711,19 @@ impl TyDb for hir::SourceDb {
 /// The eager backend's body table of `def`, not yet counted (see
 /// [`compute_body_types_transient`]).
 fn source_body_types(db: &hir::SourceDb, module: ModuleId, def: DefId) -> BodyTypes {
+    source_body_with(db, module, def, |world, elab| {
+        compute_body_types_transient(world, None, elab, db, module, def)
+    })
+}
+
+/// The world and the bind elaboration the eager backend types `def` with,
+/// handed to `compute`.
+fn source_body_with<R>(
+    db: &hir::SourceDb,
+    module: ModuleId,
+    def: DefId,
+    compute: impl FnOnce(&World, Option<&crate::BindElaboration>) -> R,
+) -> R {
     // FULL world so the lowering path's `Expr::Update` arm sees pass-7
     // `record_result_sigs` (byte-identical to the pre-split eager behaviour;
     // passes 5-6 are `!use_inferred`-gated so they never perturb lowering).
@@ -497,5 +735,115 @@ fn source_body_types(db: &hir::SourceDb, module: ModuleId, def: DefId) -> BodyTy
         .get(&def)
         .is_some_and(crate::bind::body_has_bind);
     let elab = has_bind.then(|| crate::compute_bind_elaboration(&world, db, module, def));
-    compute_body_types_transient(&world, None, elab.as_ref(), db, module, def)
+    compute(&world, elab.as_ref())
+}
+
+#[cfg(test)]
+mod refine_tests {
+    //! The table form of the annotation pins ([`Refiner`], [`has_free_var_ref`],
+    //! #350 C3) gives the owned form's values ([`refine`], [`has_free_var`]).
+    use super::*;
+    use crate::Ty;
+    use base::Name;
+
+    struct Lcg(u64);
+    impl Lcg {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (self.0 >> 33) % n
+        }
+    }
+
+    /// A pair: the body's type and the annotated one, mostly the same
+    /// skeleton, the body's with variables where the annotation has types.
+    fn pair(r: &mut Lcg, depth: u32) -> (Ty, Ty) {
+        let leaf = depth == 0;
+        match if leaf { r.below(5) } else { r.below(11) } {
+            0 => (Ty::var("a"), Ty::app("Int", vec![])),
+            1 => (Ty::var("comparable"), Ty::app("String", vec![])),
+            2 => (Ty::app("Int", vec![]), Ty::app("Int", vec![])),
+            3 => (Ty::var("b"), Ty::var("c")),
+            4 => (Ty::Error, Ty::app("Int", vec![])),
+            5 => {
+                let (a, b) = pair(r, depth - 1);
+                let (c, d) = pair(r, depth - 1);
+                (
+                    Ty::Fun(Box::new(a), Box::new(c)),
+                    Ty::Fun(Box::new(b), Box::new(d)),
+                )
+            }
+            6 => {
+                let (a, b) = pair(r, depth - 1);
+                (Ty::app("List", vec![a]), Ty::app("List", vec![b]))
+            }
+            7 => {
+                let (a, b) = pair(r, depth - 1);
+                let (c, d) = pair(r, depth - 1);
+                (Ty::Tuple(vec![a, c]), Ty::Tuple(vec![b, d]))
+            }
+            8 => {
+                let (a, b) = pair(r, depth - 1);
+                let (c, d) = pair(r, depth - 1);
+                let row = r.below(2) == 0;
+                (
+                    Ty::Record(
+                        vec![(Name::new("x"), a), (Name::new("y"), c)],
+                        row.then(|| Name::new("r")),
+                    ),
+                    Ty::Record(
+                        vec![(Name::new("x"), b), (Name::new("y"), d)],
+                        row.then(|| Name::new("s")),
+                    ),
+                )
+            }
+            9 => {
+                // A shape that disagrees.
+                let (a, _) = pair(r, depth - 1);
+                (Ty::app("Maybe", vec![a]), Ty::Unit)
+            }
+            _ => {
+                let (a, b) = pair(r, depth - 1);
+                (Ty::app("Any", vec![a.clone()]), Ty::app("any", vec![b]))
+            }
+        }
+    }
+
+    #[test]
+    fn table_refine_matches_owned_refine() {
+        for seed in 0..400u64 {
+            let mut r = Lcg(seed);
+            let (low, ann) = pair(&mut r, 4);
+            let mut target = ReadBackTarget::new();
+            let low_ref = target.intern_owned_for_test(&low);
+            let mut ann_target = ReadBackTarget::new();
+            let ann_ref = ann_target.intern_owned_for_test(&ann);
+            let mut memo = HashMap::new();
+            assert_eq!(
+                has_free_var_ref(target.table(), low_ref, &mut memo),
+                has_free_var(&low),
+                "seed {seed}: free variable of {}",
+                low.render()
+            );
+            let want = refine(&low, &ann);
+            let mut refiner = Refiner::new(ann_target.table());
+            let got = refiner.refine(&mut target, low_ref, ann_ref);
+            assert_eq!(
+                got.map(|t| target.get(t)),
+                want,
+                "seed {seed}: refine {} by {}",
+                low.render(),
+                ann.render()
+            );
+            // Unchanged means the same reference.
+            if want.as_ref() == Some(&low) {
+                assert_eq!(got, Some(low_ref), "seed {seed}");
+            }
+            // A copy is the annotated type.
+            let copied = refiner.copy(&mut target, ann_ref);
+            assert_eq!(target.get(copied), ann, "seed {seed}: copy");
+        }
+    }
 }

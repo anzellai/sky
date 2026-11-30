@@ -49,9 +49,15 @@ impl Counter {
 pub static READBACK_NODES: Counter = Counter::new();
 /// `UnionFind::occurs_in` steps.
 pub static OCCURS_NODES: Counter = Counter::new();
-/// Record fields copied or compared by the unifier (`content` clones of a
-/// record, `normalize_record`, `unify_records`).
-pub static RECORD_FIELDS: Counter = Counter::new();
+/// Record fields copied into an owned field map by the unifier: a `content`
+/// clone of a record, the fields `normalize_record` folds in from a row, and
+/// a frozen record thawed into a map of its field ids (#350 C3: the copies,
+/// split from the compares).
+pub static RECORD_CLONES: Counter = Counter::new();
+/// Record fields compared or linked by the unifier: the field pairs of
+/// `unify_records`, the fields of a record access linked into a closed
+/// record, a field an open-row access merges.
+pub static RECORD_COMPARES: Counter = Counter::new();
 /// Owned `Ty` nodes rebuilt from a declaration scheme store
 /// (`DeclStore::get`, a `SigView::to_ty`): the scheme side of the owned
 /// rebuilds (#350, cause 3).
@@ -61,8 +67,13 @@ pub static SCHEME_REBUILD_NODES: Counter = Counter::new();
 pub static BODY_REBUILD_NODES: Counter = Counter::new();
 /// `dictkey::walk` steps (the `[E2008]` scan).
 pub static DICTKEY_NODES: Counter = Counter::new();
-/// Nodes offered to a `TyTableBuilder`.
+/// Nodes offered to a type table: a body or check table (`TyTableBuilder`)
+/// or a world's declaration store (`DeclStore`).
 pub static INTERN_NODES: Counter = Counter::new();
+/// Nodes offered to the lowerer's Go-type memo keys (`lower::goty`'s
+/// `GotyCache`, a `TyTableBuilder` counted here, not in [`INTERN_NODES`]):
+/// the lowerer's work, not the type layer's (#350 C3 splits it out).
+pub static GOTY_KEY_NODES: Counter = Counter::new();
 /// Sky type nodes mapped to a Go type by the lowerer (`goty`).
 pub static GOTY_NODES: Counter = Counter::new();
 /// Union-find slots stored (`Slots::push`): every type variable a unifier
@@ -203,11 +214,13 @@ pub fn payload_units(t: &crate::Ty) -> u64 {
 pub struct Snapshot {
     pub readback_nodes: u64,
     pub occurs_nodes: u64,
-    pub record_fields: u64,
+    pub record_clones: u64,
+    pub record_compares: u64,
     pub scheme_rebuild_nodes: u64,
     pub body_rebuild_nodes: u64,
     pub dictkey_nodes: u64,
     pub intern_nodes: u64,
+    pub goty_key_nodes: u64,
     pub goty_nodes: u64,
     pub uf_stored_slots: u64,
     pub uf_clones: u64,
@@ -229,15 +242,17 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 21] {
+    pub fn fields(&self) -> [(&'static str, u64); 23] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
-            ("record_fields", self.record_fields),
+            ("record_clones", self.record_clones),
+            ("record_compares", self.record_compares),
             ("scheme_rebuild", self.scheme_rebuild_nodes),
             ("body_rebuild", self.body_rebuild_nodes),
             ("dictkey", self.dictkey_nodes),
             ("intern", self.intern_nodes),
+            ("goty_keys", self.goty_key_nodes),
             ("goty", self.goty_nodes),
             ("uf_slots", self.uf_stored_slots),
             ("uf_clones", self.uf_clones),
@@ -262,11 +277,13 @@ impl Snapshot {
         Snapshot {
             readback_nodes: self.readback_nodes - earlier.readback_nodes,
             occurs_nodes: self.occurs_nodes - earlier.occurs_nodes,
-            record_fields: self.record_fields - earlier.record_fields,
+            record_clones: self.record_clones - earlier.record_clones,
+            record_compares: self.record_compares - earlier.record_compares,
             scheme_rebuild_nodes: self.scheme_rebuild_nodes - earlier.scheme_rebuild_nodes,
             body_rebuild_nodes: self.body_rebuild_nodes - earlier.body_rebuild_nodes,
             dictkey_nodes: self.dictkey_nodes - earlier.dictkey_nodes,
             intern_nodes: self.intern_nodes - earlier.intern_nodes,
+            goty_key_nodes: self.goty_key_nodes - earlier.goty_key_nodes,
             goty_nodes: self.goty_nodes - earlier.goty_nodes,
             uf_stored_slots: self.uf_stored_slots - earlier.uf_stored_slots,
             uf_clones: self.uf_clones - earlier.uf_clones,
@@ -301,11 +318,13 @@ pub fn snapshot() -> Snapshot {
     Snapshot {
         readback_nodes: READBACK_NODES.get(),
         occurs_nodes: OCCURS_NODES.get(),
-        record_fields: RECORD_FIELDS.get(),
+        record_clones: RECORD_CLONES.get(),
+        record_compares: RECORD_COMPARES.get(),
         scheme_rebuild_nodes: SCHEME_REBUILD_NODES.get(),
         body_rebuild_nodes: BODY_REBUILD_NODES.get(),
         dictkey_nodes: DICTKEY_NODES.get(),
         intern_nodes: INTERN_NODES.get(),
+        goty_key_nodes: GOTY_KEY_NODES.get(),
         goty_nodes: GOTY_NODES.get(),
         uf_stored_slots: UF_STORED_SLOTS.get(),
         uf_clones: UF_CLONES.get(),

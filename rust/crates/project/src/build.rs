@@ -6680,10 +6680,63 @@ main =\n    Tuple.second (pair (bump init))\n";
                         .any(|e| e.starts_with("WillExecute") && e.contains("infer_query")),
                     "a one-shot lowering filled the infer memo"
                 );
-                let config = skydb::BuildConfig::new(&db, cfg);
+                let config = skydb::BuildConfig::new(&db, cfg.clone());
                 same(skydb::go_program(&db, module, config), &expected);
+                // The defs read into the one table in another order number
+                // its nodes differently; the emitted Go is the same (#350 C3).
+                for seed in [1u64, 7, 0x5eed] {
+                    let (db, module, _) = fixture(source);
+                    let mut shuffled = cfg.clone();
+                    shuffled.intake_shuffle = Some(seed);
+                    same(&single_use_go_program(&db, module, shuffled), &expected);
+                }
             }
         }
+    }
+
+    /// Every example lowered one-shot with its defs read into the shared
+    /// table in DefId order and in a shuffled order emits the same Go
+    /// (#350 C3, F9: emission never observes the table's numbering).
+    #[test]
+    fn one_shot_lowering_ignores_intake_order_on_every_example() {
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !root.join("sky-stdlib").is_dir() {
+            assert!(root.pop(), "no sky-stdlib ancestor");
+        }
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("src").join("Main.sky").is_file())
+            .collect();
+        dirs.sort();
+        let mut compared = 0usize;
+        for dir in &dirs {
+            // An FFI example needs its generated surface; the projects that
+            // load are compared, and the count below proves most did.
+            let emit = |shuffle: Option<u64>| {
+                let Ok((db, entry, _)) = load_source_db(&root, dir, None) else {
+                    return None;
+                };
+                let cfg = lower::LowerConfig {
+                    one_shot: true,
+                    intake_shuffle: shuffle,
+                    ..Default::default()
+                };
+                let prog = single_use_go_program(&db, entry, cfg);
+                Some((prog.source, prog.errors.len()))
+            };
+            let Some(plain) = emit(None) else {
+                continue;
+            };
+            let shuffled = emit(Some(0x5eed)).expect("loaded once, loads again");
+            assert!(
+                plain == shuffled,
+                "{}: the emitted Go depends on the intake order",
+                dir.display()
+            );
+            compared += 1;
+        }
+        assert!(compared >= 40, "only {compared} examples compared");
     }
 }
 
@@ -6692,7 +6745,10 @@ mod one_shot_body_types_tests {
     //! Memo and one-shot body tables agree, def by def, on every example
     //! (#350 cause 5): `TyDb::body_types_one_shot` is the `infer` query's
     //! value computed without the memo, and a `BodyTableIntake` over those
-    //! tables reads every value back unchanged.
+    //! tables reads every value back unchanged. The lowering's direct form
+    //! (`TyDb::body_types_into`, #350 C3: each def read straight into the
+    //! one table) freezes to the same table, node for node, with the same
+    //! values.
     use super::*;
     use ty::TyDb;
 
@@ -6733,6 +6789,7 @@ mod one_shot_body_types_tests {
             };
             examples += 1;
             let mut intake = ty::BodyTableIntake::new();
+            let mut direct = ty::BodyTableIntake::new();
             let mut wants = Vec::new();
             for m in ids {
                 let resolved = hir::SkyDb::resolve(&db, m);
@@ -6751,19 +6808,36 @@ mod one_shot_body_types_tests {
                         td.name.as_str()
                     );
                     intake.add(one);
+                    db.body_types_into(m, td.def, &mut direct);
                     wants.push((td.name.as_str().to_string(), want));
                     defs_compared += 1;
                 }
             }
             let shared = intake.freeze();
-            for ((name, want), got) in wants.iter().zip(&shared) {
+            let direct = direct.freeze();
+            assert_eq!(direct.len(), shared.len());
+            if let (Some(a), Some(b)) = (shared.first(), direct.first()) {
+                assert!(
+                    a.table() == b.table(),
+                    "{}: the direct one-shot table differs from the re-interned one",
+                    dir.display()
+                );
+            }
+            for (((name, want), got), dir_got) in wants.iter().zip(&shared).zip(&direct) {
                 assert_eq!(
                     &projection(got),
                     want,
                     "{}: {name} changed in the shared table",
                     dir.display()
                 );
+                assert_eq!(
+                    &projection(dir_got),
+                    want,
+                    "{}: {name} differs read straight into the one table",
+                    dir.display()
+                );
                 assert!(got.shares_table(&shared[0]));
+                assert!(dir_got.shares_table(&direct[0]));
             }
         }
         assert!(examples >= 40, "only {examples} examples loaded");

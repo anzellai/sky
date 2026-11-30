@@ -51,8 +51,8 @@ pub use check::{
     Typer,
 };
 pub use db::{
-    compute_body_types, compute_body_types_elaborated, compute_body_types_transient,
-    compute_body_types_with, TyDb,
+    compute_body_types, compute_body_types_elaborated, compute_body_types_into,
+    compute_body_types_transient, compute_body_types_with, TyDb,
 };
 pub use declstore::{SchemeView, SigView, Sigs};
 pub use infer::RecordOverlay;

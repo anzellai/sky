@@ -166,7 +166,7 @@ impl DeclStore {
     }
 
     /// Intern one node whose children are already in this store.
-    fn intern_node(&mut self, node: TyNode<SigRef>) -> SigRef {
+    pub(crate) fn intern_node(&mut self, node: TyNode<SigRef>) -> SigRef {
         crate::counters::INTERN_NODES.bump();
         self.canonical = false;
         if let Some(r) = self.index_mut().get(&node) {
@@ -343,6 +343,58 @@ pub(crate) struct SchemeRef {
     ty: SigRef,
 }
 
+impl SchemeRef {
+    /// The scheme of the stored type `ty`, generalised as
+    /// [`Scheme::generalize`] generalises the owned type: every free variable
+    /// but the `any` wildcard, in first-seen order. Linear in the distinct
+    /// nodes under `ty`: a node already walked adds no variable.
+    pub(crate) fn generalize(store: &DeclStore, ty: SigRef) -> Self {
+        fn walk(store: &DeclStore, r: SigRef, seen: &mut FxHashSet<SigRef>, out: &mut Vec<Name>) {
+            if !seen.insert(r) {
+                return;
+            }
+            let push = |n: &Name, out: &mut Vec<Name>| {
+                if !out.contains(n) {
+                    out.push(n.clone());
+                }
+            };
+            base::ensure_stack(|| match store.node(r) {
+                TyNode::Var(n) => push(n, out),
+                TyNode::Fun(a, b) => {
+                    walk(store, *a, seen, out);
+                    walk(store, *b, seen, out);
+                }
+                TyNode::App(_, xs) | TyNode::Tuple(xs) => {
+                    for x in xs.iter() {
+                        walk(store, *x, seen, out);
+                    }
+                }
+                TyNode::Record(fs, ext) => {
+                    for (_, x) in fs.iter() {
+                        walk(store, *x, seen, out);
+                    }
+                    if let Some(e) = ext {
+                        push(e, out);
+                    }
+                }
+                TyNode::Unit | TyNode::Error => {}
+            })
+        }
+        let mut vars = Vec::new();
+        walk(store, ty, &mut FxHashSet::default(), &mut vars);
+        vars.retain(|v| v.as_str() != "any");
+        #[cfg(test)]
+        if crate::sig::FORCE_OWNED_EXPANSION.with(|f| f.get()) {
+            // The reference: the owned generalisation.
+            vars = Scheme::generalize(store.get(ty)).vars;
+        }
+        SchemeRef {
+            vars: vars.into_boxed_slice(),
+            ty,
+        }
+    }
+}
+
 /// One scheme channel of a world: a map from a key to a [`SchemeRef`] into the
 /// store of the set it belongs to. Read through [`Channel::view`].
 #[derive(Clone, Debug)]
@@ -370,6 +422,19 @@ impl<K: Eq + Hash + Clone + Ord> Channel<K> {
                 ty,
             },
         );
+    }
+
+    /// Store a scheme already in `store` at `k`, replacing what was there.
+    pub(crate) fn insert_ref(&mut self, store: &mut DeclStore, k: K, scheme: SchemeRef) {
+        store.touch();
+        self.map.insert(k, scheme);
+    }
+
+    /// [`Channel::insert_ref`] unless `k` already has a scheme.
+    pub(crate) fn insert_ref_if_absent(&mut self, store: &mut DeclStore, k: K, scheme: SchemeRef) {
+        if !self.map.contains_key(&k) {
+            self.insert_ref(store, k, scheme);
+        }
     }
 
     /// Store the scheme `make` gives at `k` unless `k` already has one.

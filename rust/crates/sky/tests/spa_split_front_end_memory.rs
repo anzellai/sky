@@ -121,7 +121,12 @@ const BOUND: f64 = 2.3;
 /// its defs (P3, cause 5); `uf_peak_slots` since a ground instance is one
 /// stored slot and equal ground types unify by linking their roots (1d / 1c,
 /// cause 1); `ground_shape_nodes` (cumulative) since a ground descriptor is a
-/// DAG hash-consed per check and per one-shot lowering (C2, cause 1).
+/// DAG hash-consed per check and per one-shot lowering (C2, cause 1);
+/// `intern` (the type layer's tables: body, check and declaration store)
+/// since a frozen sub-tree is interned once per table, a one-shot lowering
+/// and a check each read every def into one table, and pass 2 expands each
+/// alias application into the store once per module (C3). The lowerer's
+/// Go-type memo keys are counted apart (`goty_keys`) and printed.
 const ASSERTED: &[&str] = &[
     "goty",
     "decl_nodes",
@@ -129,6 +134,7 @@ const ASSERTED: &[&str] = &[
     "body_table_nodes",
     "uf_peak_slots",
     "ground_shape_nodes",
+    "intern",
 ];
 
 /// The counters also asserted linear on the app with `distinct` payload
@@ -149,6 +155,7 @@ const ASSERTED_DISTINCT: &[&str] = &[
     "body_table_nodes",
     "uf_peak_slots",
     "ground_shape_nodes",
+    "intern",
 ];
 
 /// The phases that must infer each def at most once (`infer_max_per_def`):

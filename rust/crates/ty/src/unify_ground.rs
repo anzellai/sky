@@ -174,7 +174,9 @@ impl GroundShape {
 
     /// [`GroundShape::to_ty`] interned node by node into `b`, in the order
     /// read-back interns a node-by-node type: children first, a record's
-    /// fields in name order.
+    /// fields in name order. The unmemoised reference of
+    /// [`GroundShape::intern_memo`] (tests).
+    #[cfg(test)]
     pub(crate) fn intern_into(
         &self,
         b: &mut crate::tytable::TyTableBuilder,
@@ -209,6 +211,67 @@ impl GroundShape {
             };
             b.intern_node(node)
         })
+    }
+}
+
+/// The table references of the descriptors already interned into one
+/// builder ([`GroundShape::intern_memo`]), keyed by descriptor address. Each
+/// entry holds the descriptor, so an address in a key is never reused while
+/// the memo lives (#350 C3).
+pub(crate) type InternedShapes =
+    HashMap<usize, (Arc<GroundShape>, crate::tytable::TyRef), rustc_hash::FxBuildHasher>;
+
+impl GroundShape {
+    /// [`GroundShape::intern_into`], each descriptor node interned once per
+    /// builder: a node `memo` already holds is not walked again. A
+    /// descriptor is immutable, so the reference stored for it is the one a
+    /// fresh walk would give; a node interned again is a hit in the builder,
+    /// so the builder's numbering is the one the unmemoised walk gives too.
+    /// Linear in the distinct descriptor nodes, not in the expanded tree
+    /// (#350 C3: a `Model` read back from N defs into one table is walked
+    /// once, not N times).
+    pub(crate) fn intern_memo(
+        self: &Arc<Self>,
+        b: &mut crate::tytable::TyTableBuilder,
+        memo: &mut InternedShapes,
+    ) -> crate::tytable::TyRef {
+        use crate::tytable::TyNode;
+        let key = Arc::as_ptr(self) as usize;
+        if let Some((_, r)) = memo.get(&key) {
+            return *r;
+        }
+        let r = base::ensure_stack(|| {
+            let node = match &self.head {
+                Head::App(name) => TyNode::App(
+                    name.clone(),
+                    self.kids.iter().map(|k| k.intern_memo(b, memo)).collect(),
+                ),
+                Head::Fun => {
+                    let x = self.kids[0].intern_memo(b, memo);
+                    let y = self.kids[1].intern_memo(b, memo);
+                    TyNode::Fun(x, y)
+                }
+                Head::Record(names) => {
+                    // The order `intern_into` interns the fields in.
+                    let mut by_name: Vec<(&Name, &Arc<GroundShape>)> =
+                        names.iter().zip(self.kids.iter()).collect();
+                    by_name.sort_by(|a, b| a.0.cmp(b.0));
+                    let mut fields: Vec<(Name, crate::tytable::TyRef)> = by_name
+                        .into_iter()
+                        .map(|(n, k)| (n.clone(), k.intern_memo(b, memo)))
+                        .collect();
+                    fields.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+                    TyNode::Record(fields.into_boxed_slice(), None)
+                }
+                Head::Tuple => {
+                    TyNode::Tuple(self.kids.iter().map(|k| k.intern_memo(b, memo)).collect())
+                }
+                Head::Unit => TyNode::Unit,
+            };
+            b.intern_node(node)
+        });
+        memo.insert(key, (self.clone(), r));
+        r
     }
 }
 

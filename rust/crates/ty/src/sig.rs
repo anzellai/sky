@@ -7,7 +7,8 @@
 //! expanded transparently (record aliases → records so field access unifies;
 //! function aliases like `Handler` → `Fun`).
 
-use crate::declstore::{channel_eq, Channel, DeclStore, EqMemo, Sigs};
+use crate::declstore::{channel_eq, Channel, DeclStore, EqMemo, SchemeRef, SigRef, Sigs};
+use crate::tytable::TyNode;
 use crate::{Scheme, Ty};
 use base::{DefId, ModuleId, Name};
 use hir::{DefKind, SkyDb, TypeRes, KERNEL_MODULES};
@@ -1191,6 +1192,9 @@ impl World {
                 .decls_mut()
                 .protect_by_mod
                 .insert(mname.clone(), protect.clone());
+            // Alias applications already expanded into the store for this
+            // module (#350 C3): `protect` is per module, so is the memo.
+            let mut expand_memo = ExpandMemo::default();
             let tree = db.module_parse(m).tree();
             for decl in tree.decls() {
                 match &decl {
@@ -1200,21 +1204,21 @@ impl World {
                         };
                         let Some(t) = a.ty() else { continue };
                         let raw = resolve_type_names(db, m, &t, world.type_keys());
-                        let expanded = world.expand(&raw, 0, &protect, None);
-                        let scheme = Scheme::generalize(expanded);
+                        let r = world.expand_in_store(&raw, &protect, &mut expand_memo);
+                        let scheme = SchemeRef::generalize(&world.sigs.store, r);
                         let def = intern_value(db, m, &name);
                         let d = world.decls_mut().sigs_mut();
-                        d.value_sigs.insert(&mut d.store, def, &scheme);
+                        d.value_sigs.insert_ref(&mut d.store, def, scheme.clone());
                         if let Some(p) = &pseudo {
-                            d.kernel_sigs.insert_if_absent(
+                            d.kernel_sigs.insert_ref_if_absent(
                                 &mut d.store,
                                 (p.clone(), name.clone()),
-                                || scheme,
+                                scheme,
                             );
                         }
                     }
                     ast::Decl::Union(u) => {
-                        world.record_union(db, m, u, &protect);
+                        world.record_union(db, m, u, &protect, &mut expand_memo);
                     }
                     ast::Decl::Alias(a) => {
                         // a record alias' name doubles as a positional ctor value.
@@ -1225,14 +1229,14 @@ impl World {
                                 .ty()
                                 .map(|t| resolve_type_names(db, m, &t, world.type_keys()))
                                 .unwrap_or(Ty::Error);
-                            let expanded = world.expand(&raw, 0, &protect, None);
-                            let scheme = record_ctor_scheme(&expanded);
+                            let r = world.expand_in_store(&raw, &protect, &mut expand_memo);
+                            let scheme = world.record_ctor_scheme_ref(r);
                             let def = intern_value(db, m, &name);
                             let d = world.decls_mut().sigs_mut();
                             d.value_sigs
-                                .insert_if_absent(&mut d.store, def, || scheme.clone());
+                                .insert_ref_if_absent(&mut d.store, def, scheme.clone());
                             // record-alias ctor is also reachable as Res::Ctor
-                            d.ctors.insert_if_absent(&mut d.store, name, || scheme);
+                            d.ctors.insert_ref_if_absent(&mut d.store, name, scheme);
                         }
                     }
                     _ => {}
@@ -2030,6 +2034,7 @@ impl World {
         m: ModuleId,
         u: &ast::UnionDecl,
         protect: &HashSet<String>,
+        expand_memo: &mut ExpandMemo,
     ) {
         let Some(tname) = u.name().map(|t| t.text().to_string()) else {
             return;
@@ -2055,26 +2060,24 @@ impl World {
             let Some(cn) = var.name().map(|t| t.text().to_string()) else {
                 continue;
             };
-            let arg_tys: Vec<Ty> = child_types(var.syntax())
+            let arg_tys: Vec<SigRef> = child_types(var.syntax())
                 .iter()
                 .map(|t| {
-                    self.expand(
-                        &resolve_type_names(db, m, t, self.type_keys()),
-                        0,
-                        protect,
-                        None,
-                    )
+                    let raw = resolve_type_names(db, m, t, self.type_keys());
+                    self.expand_in_store(&raw, protect, expand_memo)
                 })
                 .collect();
+            let d = self.decls_mut().sigs_mut();
+            let result = d.store.intern(&result);
             let ty = arg_tys
                 .into_iter()
                 .rev()
-                .fold(result.clone(), |acc, a| Ty::Fun(Box::new(a), Box::new(acc)));
-            let scheme = Scheme::generalize(ty);
+                .fold(result, |acc, a| d.store.intern_node(TyNode::Fun(a, acc)));
+            let scheme = SchemeRef::generalize(&d.store, ty);
             let cdef = db.intern_def(m, &Name::new(&cn), hir::DefKind::Ctor);
-            let d = self.decls_mut().sigs_mut();
-            d.ctors_by_def.insert(&mut d.store, cdef, &scheme);
-            d.ctors.insert(&mut d.store, cn.clone(), &scheme);
+            d.ctors_by_def
+                .insert_ref(&mut d.store, cdef, scheme.clone());
+            d.ctors.insert_ref(&mut d.store, cn.clone(), scheme);
             self.decls_mut()
                 .ctor_union
                 .insert(cn.clone(), tname.clone());
@@ -2218,6 +2221,58 @@ impl World {
     /// import and resolves only through this global table). A module-qualified
     /// `alias_by_mod` key (from `resolve_type_names`) is never affected. On the
     /// lowering path (`expand_ty`) `protect` is empty — behaviour is unchanged.
+    /// [`World::expand`] of a pass-2 declaration (`cur_mod` `None`), written
+    /// straight into the declaration store (#350 C3). Each alias application
+    /// (the alias and its expanded arguments) is expanded once per module
+    /// (`memo`), so a signature that names `Model` costs its own nodes, not
+    /// the size of `Model`, and N signatures over one record are linear. The
+    /// stored type is the one `expand` builds: arguments are expanded before
+    /// they are substituted (expanding them again changes nothing), a
+    /// record's row variable bound to a record takes that record's missing
+    /// fields, as `Ty::subst_vars` does, and nothing deeper than `expand`'s
+    /// depth limit is expanded.
+    fn expand_in_store(
+        &mut self,
+        ty: &Ty,
+        protect: &HashSet<String>,
+        memo: &mut ExpandMemo,
+    ) -> SigRef {
+        #[cfg(test)]
+        if FORCE_OWNED_EXPANSION.with(|f| f.get()) {
+            // The reference form: the owned expansion, interned.
+            let owned = self.expand(ty, 0, protect, None);
+            return self.decls_mut().sigs_mut().store.intern(&owned);
+        }
+        let mut store = std::mem::take(&mut self.decls_mut().sigs_mut().store);
+        let r = StoreExpander {
+            world: self,
+            protect,
+            memo,
+        }
+        .expand(&mut store, ty, &HashMap::new(), 0);
+        self.decls_mut().sigs_mut().store = store;
+        r
+    }
+
+    /// [`record_ctor_scheme`] of a record already in the store.
+    fn record_ctor_scheme_ref(&mut self, record: SigRef) -> SchemeRef {
+        let d = self.decls_mut().sigs_mut();
+        #[cfg(test)]
+        if FORCE_OWNED_EXPANSION.with(|f| f.get()) {
+            // The reference: the owned constructor scheme, interned.
+            let owned = record_ctor_scheme(&d.store.get(record));
+            let ty = d.store.intern(&owned.ty);
+            return SchemeRef::generalize(&d.store, ty);
+        }
+        let ty = match d.store.node(record).clone() {
+            TyNode::Record(fields, _) => fields.iter().rev().fold(record, |acc, (_, ft)| {
+                d.store.intern_node(TyNode::Fun(*ft, acc))
+            }),
+            _ => record,
+        };
+        SchemeRef::generalize(&d.store, ty)
+    }
+
     fn expand(&self, ty: &Ty, depth: u32, protect: &HashSet<String>, cur_mod: Option<&str>) -> Ty {
         // One level per level of the tree it walks: grow the stack on demand.
         base::ensure_stack(|| {
@@ -2312,6 +2367,171 @@ pub fn update_base_defs(body: &hir::Body) -> Vec<DefId> {
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test toggle: pass 2 expands through the owned [`World::expand`] and
+    /// interns the result, the reference [`World::expand_in_store`] is
+    /// compared with (`world_is_the_same_with_and_without_fast_paths`).
+    pub(crate) static FORCE_OWNED_EXPANSION: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+/// The alias applications pass 2 has expanded into the store for one
+/// module ([`World::expand_in_store`]): the alias name as written, its
+/// expanded arguments and the depth it was met at, to the expanded type.
+/// The depth is in the key because [`World::expand`] stops expanding below
+/// depth 40, so the same application can expand differently at another
+/// depth; the store form gives exactly what `expand` gives.
+#[derive(Default)]
+struct ExpandMemo {
+    done: HashMap<(String, Box<[SigRef]>, u32), SigRef>,
+}
+
+/// One expansion into the store ([`World::expand_in_store`]).
+struct StoreExpander<'a> {
+    world: &'a World,
+    protect: &'a HashSet<String>,
+    memo: &'a mut ExpandMemo,
+}
+
+impl StoreExpander<'_> {
+    /// [`World::expand`] of `ty` with its variables named in `env` replaced
+    /// by stored (already expanded) arguments, at `depth`.
+    fn expand(
+        &mut self,
+        store: &mut DeclStore,
+        ty: &Ty,
+        env: &HashMap<String, SigRef>,
+        depth: u32,
+    ) -> SigRef {
+        base::ensure_stack(|| {
+            if depth > 40 {
+                // `expand` returns the (substituted) type unexpanded here.
+                return subst_in_store(store, ty, env);
+            }
+            match ty {
+                Ty::App(name, args) => {
+                    let args: Box<[SigRef]> = args
+                        .iter()
+                        .map(|a| self.expand(store, a, env, depth + 1))
+                        .collect();
+                    let world = self.world;
+                    let hit = world.alias_by_mod.get(name.as_str()).or_else(|| {
+                        if self.protect.contains(name.as_str()) {
+                            None
+                        } else {
+                            world.aliases.get(name.as_str())
+                        }
+                    });
+                    let Some(def) = hit else {
+                        return store.intern_node(TyNode::App(name.clone(), args));
+                    };
+                    let key = (name.as_str().to_string(), args, depth);
+                    if let Some(r) = self.memo.done.get(&key) {
+                        return *r;
+                    }
+                    // The substituted body, expanded one level deeper (the
+                    // arguments are already expanded: expanding them again at
+                    // a deeper level changes nothing).
+                    let inner: HashMap<String, SigRef> = def
+                        .params
+                        .iter()
+                        .cloned()
+                        .zip(key.1.iter().copied())
+                        .collect();
+                    let r = self.expand(store, &def.body, &inner, depth + 1);
+                    self.memo.done.insert(key, r);
+                    r
+                }
+                Ty::Fun(a, b) => {
+                    let a = self.expand(store, a, env, depth + 1);
+                    let b = self.expand(store, b, env, depth + 1);
+                    store.intern_node(TyNode::Fun(a, b))
+                }
+                Ty::Tuple(xs) => {
+                    let xs = xs
+                        .iter()
+                        .map(|x| self.expand(store, x, env, depth + 1))
+                        .collect();
+                    store.intern_node(TyNode::Tuple(xs))
+                }
+                Ty::Record(fs, ext) => {
+                    let fields = fs
+                        .iter()
+                        .map(|(n, t)| (n.clone(), self.expand(store, t, env, depth + 1)))
+                        .collect();
+                    record_in_store(store, fields, ext.as_ref(), env)
+                }
+                Ty::Var(_) | Ty::Unit | Ty::Error => subst_in_store(store, ty, env),
+            }
+        })
+    }
+}
+
+/// `ty` with its variables named in `env` replaced, written into `store`
+/// with no alias expanded (`Ty::subst_vars` into the store).
+fn subst_in_store(store: &mut DeclStore, ty: &Ty, env: &HashMap<String, SigRef>) -> SigRef {
+    base::ensure_stack(|| match ty {
+        Ty::Var(n) => match env.get(n.as_str()) {
+            Some(r) => *r,
+            None => store.intern_node(TyNode::Var(n.clone())),
+        },
+        Ty::App(name, args) => {
+            let args = args.iter().map(|a| subst_in_store(store, a, env)).collect();
+            store.intern_node(TyNode::App(name.clone(), args))
+        }
+        Ty::Fun(a, b) => {
+            let a = subst_in_store(store, a, env);
+            let b = subst_in_store(store, b, env);
+            store.intern_node(TyNode::Fun(a, b))
+        }
+        Ty::Tuple(xs) => {
+            let xs = xs.iter().map(|x| subst_in_store(store, x, env)).collect();
+            store.intern_node(TyNode::Tuple(xs))
+        }
+        Ty::Record(fs, ext) => {
+            let fields = fs
+                .iter()
+                .map(|(n, t)| (n.clone(), subst_in_store(store, t, env)))
+                .collect();
+            record_in_store(store, fields, ext.as_ref(), env)
+        }
+        Ty::Unit => store.intern_node(TyNode::Unit),
+        Ty::Error => store.intern_node(TyNode::Error),
+    })
+}
+
+/// A record node whose row variable `ext` may be bound in `env`: to a
+/// variable (the row is renamed) or to a record (its missing fields are
+/// added and its row is taken), as `Ty::subst_vars` does.
+fn record_in_store(
+    store: &mut DeclStore,
+    mut fields: Vec<(Name, SigRef)>,
+    ext: Option<&Name>,
+    env: &HashMap<String, SigRef>,
+) -> SigRef {
+    let ext = match ext {
+        None => None,
+        Some(e) => match env.get(e.as_str()) {
+            None => Some(e.clone()),
+            Some(bound) => match store.node(*bound).clone() {
+                TyNode::Var(v) => Some(v),
+                TyNode::Record(more, more_ext) => {
+                    for (n, t) in more.iter() {
+                        if !fields.iter().any(|(m, _)| m == n) {
+                            fields.push((n.clone(), *t));
+                        }
+                    }
+                    more_ext
+                }
+                _ => Some(e.clone()),
+            },
+        },
+    };
+    store.intern_node(TyNode::Record(fields.into_boxed_slice(), ext))
+}
+
+#[cfg(test)]
 fn record_ctor_scheme(record: &Ty) -> Scheme {
     // A record alias `type alias R a = { f : ft, ... }` gets a positional ctor
     // `ft -> ... -> { f : ft, ... }` in _fieldIndex (declaration) order. The

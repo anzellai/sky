@@ -254,6 +254,12 @@ pub struct LowerConfig {
     /// when the config is made: the lowering reads it inside the tracked
     /// `go_program` through this config, never from the database.
     pub one_shot: bool,
+    /// Tests only (#350 C3, F9): a one-shot lowering reads its defs into the
+    /// shared table in an order shuffled by this seed instead of DefId
+    /// order, so a test can prove the emitted Go does not depend on how the
+    /// table numbers its nodes. Never set by a build.
+    #[doc(hidden)]
+    pub intake_shuffle: Option<u64>,
     /// Resolved Std.Codec (toJson, auto) definitions granted by the build
     /// driver only while the canonical stdlib source namespace is intact.
     /// No sky.toml key can grant this. Missing means reference-only encoders.
@@ -504,7 +510,16 @@ fn lower_program_impl(
         .one_shot
         .then(|| ty::ground_shape_scope(&signature_world));
     let mut intake_order: Vec<DefId> = Vec::new();
-    for (d, (m, _)) in &candidates {
+    let mut order: Vec<(&DefId, &ModuleId)> = candidates.iter().map(|(d, (m, _))| (d, m)).collect();
+    if let Some(mut seed) = cfg.intake_shuffle.filter(|_| cfg.one_shot) {
+        for i in (1..order.len()).rev() {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            order.swap(i, (seed >> 33) as usize % (i + 1));
+        }
+    }
+    for (d, m) in order {
         if !reachable.contains(d) {
             continue;
         }
@@ -518,12 +533,13 @@ fn lower_program_impl(
         crate::BODIES_TYPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (types, task_discards) = match intake.as_mut() {
             Some(intake) => {
-                let own = db.body_types_one_shot(*m, *d);
-                // Reads ExprIds only: no reference of `own` survives it.
-                let discards = task_discard::logical_task_discards(&typer, *d, body, &own);
-                intake.add(own);
+                // Read straight into the lowering's one table (#350 C3). The
+                // def's task discards read its types, so they are found after
+                // the table is frozen, below.
+                let pos = db.body_types_into(*m, *d, intake);
+                debug_assert_eq!(pos, intake_order.len(), "one position per def");
                 intake_order.push(*d);
-                (std::sync::Arc::new(BodyTypes::default()), discards)
+                (std::sync::Arc::new(BodyTypes::default()), BTreeSet::new())
             }
             None => {
                 let types = db.body_types_of(*m, *d);
@@ -556,8 +572,11 @@ fn lower_program_impl(
             "one table per def taken in"
         );
         for (d, types) in intake_order.iter().zip(shared) {
-            defs.get_mut(d).expect("a def taken in has an entry").types =
-                std::sync::Arc::new(types);
+            let body = elaborated.get(d).expect("a def taken in has a body");
+            let discards = task_discard::logical_task_discards(&typer, *d, body, &types);
+            let entry = defs.get_mut(d).expect("a def taken in has an entry");
+            entry.types = std::sync::Arc::new(types);
+            entry.task_discards = discards;
         }
         let mut all = defs.values();
         if let Some(first) = all.next() {

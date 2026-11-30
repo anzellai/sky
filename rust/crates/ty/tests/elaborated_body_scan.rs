@@ -58,7 +58,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "reads the root string literal of a zero-argument def, which a bind line never is",
     ),
     ("ty/src/infer.rs", 2, "test code"),
-    ("ty/src/infer_readback_tests.rs", 7, "test code"),
+    ("ty/src/infer_readback_tests.rs", 8, "test code"),
     (
         "skydb/src/lib.rs",
         7,

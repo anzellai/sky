@@ -285,6 +285,19 @@ ranges and links off (`FORCE_EAGER_GROUND`) and compares the run and the whole
 `World`, and a seeded property test runs random unifies, reads, snapshots and
 rollbacks over random ground shapes against the node-by-node store.
 
+**Pass 2 expands aliases into the store (#350 cause 3, v0.32.5 C3).** An
+annotation, a record alias constructor and a union constructor's arguments
+are expanded straight into the declaration store (`World::expand_in_store`,
+`StoreExpander`): each alias application (the alias as written, its expanded
+arguments and the depth it is met at) is expanded once per module, so N
+signatures that name `Model` intern their own nodes, not N copies of `Model`.
+The stored type is the one the owned `World::expand` builds, the depth limit
+included (the depth is part of the memo key); a record's row variable bound to
+a record takes its missing fields as `Ty::subst_vars` does, and
+`SchemeRef::generalize` names the variables in the owned first-seen order. The
+owned path stays as the `cfg(test)` reference (`FORCE_OWNED_EXPANSION`,
+compared by `world_is_the_same_with_and_without_fast_paths`).
+
 **A ground descriptor is a DAG shared by a whole check (#350 cause 1, v0.32.5
 C2).** A `GroundShape` is one node (its head and its children as shared
 `Arc` sub-descriptors), not a flat list of the expanded nodes: `ends[i]` holds
@@ -813,6 +826,37 @@ once (first-occurrence order, deduplicated by `render`, as `walk`), and the
 `[E2009]`/`[E2010]`/`[E2011]`/`[E2013]` scans read types through
 `tytable::ExprTypes`, a last-wins lookup that rebuilds only what a scan asks
 for.
+
+**One target for many drains (#350 cause 5 and cause 1, v0.32.5 C3).** A
+drain writes into a `ReadBackTarget`: the table builder and the references of
+the ground descriptors already interned into it (`InternedShapes`, keyed by
+descriptor address, each entry holding its `Arc` so an address is never
+reused). A frozen node reads back as `GroundShape::intern_memo`, which walks a
+descriptor node once per target, so a `Model` read from N defs into one
+target costs its descriptor once. The root memo stays in the `ReadBackSink`,
+per drain: it is keyed by a root of that def's union-find. The result and the
+full signature are read by reference too (`read_back_ref` and a `Fun` node per
+parameter), never as owned trees. Three callers share a target across defs. A
+one-shot lowering (`lower::LowerConfig::one_shot`, the CLI build and each
+Sky.Spa leg) reads every reachable def straight into the one table of its
+`BodyTableIntake` (`TyDb::body_types_into`, `compute_body_types_into`): no def
+has a table of its own and nothing is re-interned. The defs are read in DefId
+order, so the table is numbered node for node as re-interning each def's own
+table in that order numbers it (`one_shot_numbering_is_the_reintern_numbering`,
+also on a shuffled order, and the `build.rs` differential); the memos only skip
+nodes the table already holds. A def's task discards read its types after the
+table is frozen, and freezing never renumbers. The checker reads every def's
+recorded types into one target for the check, with one `[E2008]` key memo,
+both local to the check call (`CheckOutput` holds no reference). The `infer`
+query and every tooling table keep a target of their own, so two defs' memo
+values never share a table (`no_store_refs_in_query_outputs.rs`). The
+annotation pins of the lowering view (`pin_param_types`, `pin_witness_types`)
+work on references: `Refiner` refines and copies each pair of nodes once into
+the target, `has_free_var_ref` reads the body's table (the owned `refine` and
+`has_free_var` are the `cfg(test)` oracle). Emission never sees the numbering:
+`TyRef` has no order, and the lowerer never iterates a `TyRef`-keyed map or a
+table's nodes (`emission_ignores_table_numbering.rs`), and a one-shot lowering
+whose defs are read in a shuffled order emits the same Go on every example.
 
 The owned read-back stays as the test oracle (`infer_def_typed` and
 `recorded_expr_types`, `#[cfg(test)]`). The differential tests in
