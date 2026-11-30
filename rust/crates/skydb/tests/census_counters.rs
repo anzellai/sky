@@ -15,7 +15,12 @@
 //! * `infer_runs` / `infer_max_per_def`: one demand of a def's body types
 //!   infers it once, a second demand reads the memo;
 //! * `uf_peak_slots`: one def's inference stores every slot in one store, so
-//!   the peak equals the slots stored.
+//!   the peak equals the slots stored;
+//! * `scheme_rebuild` / `body_rebuild` (#350 C2, split from `owned_rebuild`):
+//!   reading `f`'s scheme `{ censusA : Int } -> Int` as an owned type
+//!   rebuilds its 4 tree nodes from the scheme store and none from a body
+//!   table, and reading `k`'s result `Int` rebuilds 1 node from its body
+//!   table and none from the scheme store.
 //!
 //! The counters are process-wide: everything runs in one `#[test]`.
 
@@ -64,7 +69,7 @@ fn def_named(db: &SkyDatabase, m: base::ModuleId, name: &str) -> base::DefId {
 #[test]
 fn census_counters_count_known_programs() {
     // ---- decl_nodes ----
-    let (a, _) = db_of(ANNOTATED);
+    let (a, a_main) = db_of(ANNOTATED);
     let s0 = snapshot();
     let wa = a.type_world();
     let added = snapshot().since(&s0).decl_nodes;
@@ -87,6 +92,18 @@ fn census_counters_count_known_programs() {
         wa.payload_units(),
         "a second annotation of the same type shares every node"
     );
+
+    // ---- scheme_rebuild ----
+    let f = def_named(&a, a_main, "f");
+    let s0 = snapshot();
+    let scheme = wa.value_sigs().get_scheme(&f).expect("f's scheme");
+    let d = snapshot().since(&s0);
+    assert_eq!(scheme.ty.render(), "{ censusA : Int } -> Int");
+    assert_eq!(
+        d.scheme_rebuild_nodes, 4,
+        "`{{ censusA : Int }} -> Int` is 4 tree nodes of the scheme store"
+    );
+    assert_eq!(d.body_rebuild_nodes, 0, "no body table read");
 
     // ---- body_table_nodes, infer_runs, infer_max_per_def, uf_peak_slots ----
     let (db, m) = db_of(ANNOTATED);
@@ -115,6 +132,18 @@ fn census_counters_count_known_programs() {
     let d = snapshot().since(&s1);
     assert_eq!(d.infer_runs, 0, "a second demand reads the memo");
     assert_eq!(d.infer_max_per_def, 1);
+    // ---- body_rebuild ----
+    let s2 = snapshot();
+    assert_eq!(
+        types.result().map(|t| format!("{t:?}")),
+        Some("App(Name(\"Int\"), [])".into())
+    );
+    let d = snapshot().since(&s2);
+    assert_eq!(
+        d.body_rebuild_nodes, 1,
+        "`k`'s result `Int` is 1 node of its table"
+    );
+    assert_eq!(d.scheme_rebuild_nodes, 0, "no scheme read");
     counters::reset_peaks();
     assert_eq!(snapshot().uf_peak_slots, 0, "reset_peaks clears the peak");
     assert_eq!(snapshot().infer_max_per_def, 0, "and the per-def tally");

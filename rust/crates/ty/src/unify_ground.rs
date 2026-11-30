@@ -1,95 +1,647 @@
-//! Private immutable ground constructor descriptors. Node indices are NOT UF
-//! IDs. Instance origin is separate layout/ownership metadata on FrozenRef.
+//! Private immutable ground descriptors (#350, cause 1).
+//!
+//! A descriptor is a DAG: each node owns its children as shared
+//! sub-descriptors, so a `Model` record inside N distinct signatures is one
+//! sub-descriptor, not N copies. The ids an instance takes are still the flat
+//! postorder offsets of the EXPANDED tree (node `i` of an instance is the
+//! logical id `origin + i`), exactly the ids the node-by-node build gives, so
+//! a node is found by its offset ([`GroundShape::locate`]): `ends[i]` is the
+//! number of flat nodes in the first `i + 1` children, and the node itself is
+//! the last offset. A node's parent is computed from the path `locate`
+//! walks, never stored on a sub-descriptor (a sub-descriptor sits at many
+//! offsets, under many parents).
+//!
+//! Sub-descriptors are hash-consed by their exact node ([`ShapeInterner`]):
+//! the head as written (a bare and a qualified name are two heads, record
+//! fields in their stored order, no normalisation) and the identity of each
+//! child. Offsets are NOT UF ids. Instance origin is separate layout and
+//! ownership metadata on [`FrozenRef`].
 use super::{Content, FlatTy};
 use crate::{Ty, TyVarId};
 use base::Name;
-use std::collections::{BTreeMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
-#[derive(Debug)]
-pub(super) enum GroundNode {
-    App(Name, Vec<usize>),
-    Fun(usize, usize),
-    Record(Vec<(Name, usize)>),
-    Tuple(Vec<usize>),
+/// The largest ground instance (expanded nodes) a union-find takes. A type
+/// whose expansion is larger (an alias chain that doubles at each step) is a
+/// diagnostic, never a panic and never an allocation of that size: reading
+/// it back would build the expanded tree.
+pub(crate) const MAX_GROUND_NODES: usize = 1 << 24;
+
+/// The head of one descriptor node: what a node is, without its children.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Head {
+    App(Name),
+    Fun,
+    /// Field names in their stored order; child `i` is field `i`.
+    Record(Box<[Name]>),
+    Tuple,
     Unit,
 }
+
+/// One descriptor node and, through its children, the whole ground type.
 #[derive(Debug)]
 pub(crate) struct GroundShape {
-    pub(super) nodes: Vec<GroundNode>,
-    pub(super) parents: Vec<Option<usize>>,
-    /// Nodes in each node's sub-tree, itself included. In postorder the
-    /// sub-tree of node `n` is the nodes `n + 1 - sizes[n] ..= n`.
-    pub(super) sizes: Vec<usize>,
+    head: Head,
+    kids: Box<[Arc<GroundShape>]>,
+    /// `ends[i]`: flat nodes in `kids[..=i]`, so child `i` takes the flat
+    /// offsets `ends[i - 1]..ends[i]` (from 0 for the first) and its root is
+    /// `ends[i] - 1`.
+    ends: Box<[usize]>,
+    /// Flat nodes in the expanded tree, this node included.
+    len: usize,
 }
-impl GroundShape {
-    /// Nodes in the descriptor (the ids an instance takes).
-    pub(crate) fn len(&self) -> usize {
-        self.nodes.len()
+
+/// A located node: the sub-descriptor rooted at it, and the flat offset of
+/// that sub-descriptor's first node in the instance's root descriptor.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct At<'a> {
+    pub(super) sub: &'a Arc<GroundShape>,
+    pub(super) base: usize,
+}
+
+impl<'a> At<'a> {
+    pub(super) fn head(&self) -> &'a Head {
+        &self.sub.head
     }
+    pub(super) fn arity(&self) -> usize {
+        self.sub.kids.len()
+    }
+    /// The flat offset of child `i`.
+    pub(super) fn child(&self, i: usize) -> usize {
+        self.base + self.sub.ends[i] - 1
+    }
+    /// Child `i`, located, in O(1).
+    pub(super) fn child_at(&self, i: usize) -> At<'a> {
+        At {
+            sub: &self.sub.kids[i],
+            base: self.base + if i == 0 { 0 } else { self.sub.ends[i - 1] },
+        }
+    }
+    /// The flat offset of this node (the last of its sub-tree).
+    pub(super) fn offset(&self) -> usize {
+        self.base + self.sub.len - 1
+    }
+    /// Flat nodes in this node's sub-tree, itself included.
+    pub(super) fn size(&self) -> usize {
+        self.sub.len
+    }
+}
+
+impl GroundShape {
+    /// Flat nodes in the descriptor (the ids an instance takes).
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The node at flat offset `flat`, and its parent's flat offset, found
+    /// by walking down from the root (O(depth × log arity)).
+    pub(super) fn locate(self: &Arc<Self>, flat: usize) -> (At<'_>, Option<usize>) {
+        assert!(flat < self.len, "ground node offset out of range");
+        let mut at = At { sub: self, base: 0 };
+        let mut parent = None;
+        loop {
+            let root = at.offset();
+            if flat == root {
+                return (at, parent);
+            }
+            let rel = flat - at.base;
+            let i = at.sub.ends.partition_point(|&e| e <= rel);
+            parent = Some(root);
+            at = at.child_at(i);
+        }
+    }
+
+    /// The node at flat offset `flat`.
+    pub(super) fn at(self: &Arc<Self>, flat: usize) -> At<'_> {
+        self.locate(flat).0
+    }
+
     /// The descriptor of a ground type of any shape (#350: a maximal ground
     /// sub-tree, not only a constructor's function type), or `None` when the
     /// type holds a variable, the error type, an open row or a record with a
-    /// field twice.
+    /// field twice. Built with a private interner: equal sub-trees of `ty`
+    /// are still one sub-descriptor (tests; inference builds through its
+    /// [`ShapeCache`]).
+    #[cfg(test)]
     pub(crate) fn constructor(ty: &Ty) -> Option<Arc<Self>> {
-        let mut shape = Self {
-            nodes: Vec::new(),
-            parents: Vec::new(),
-            sizes: Vec::new(),
-        };
-        shape.add(ty)?;
-        Some(Arc::new(shape))
+        ShapeInterner::default().from_ty(ty)
     }
-    /// [`GroundShape::constructor`] of the type a declaration store holds at
-    /// `v` (#350 P2c). The store shares sub-trees; the descriptor expands
-    /// them, node for node in the postorder `constructor` gives the owned
-    /// type, so an instance takes the same ids either way.
-    pub(crate) fn from_sig(v: crate::SigView<'_>) -> Option<Arc<Self>> {
-        let mut shape = Self {
-            nodes: Vec::new(),
-            parents: Vec::new(),
-            sizes: Vec::new(),
-        };
-        shape.add_sig(v)?;
-        Some(Arc::new(shape))
+
+    /// Do this sub-descriptor and `other` hold the same ground type, node for
+    /// node (#350 1c)? Names compare exactly (a bare and a qualified name are
+    /// not equal here) and record fields in their stored order: `false` only
+    /// means the caller unifies node by node, as before. One interner gives
+    /// equal sub-trees one descriptor, so the pointer test answers at once.
+    pub(super) fn same_tree(a: &Arc<GroundShape>, b: &Arc<GroundShape>) -> bool {
+        base::ensure_stack(|| {
+            Arc::ptr_eq(a, b)
+                || (a.len == b.len
+                    && a.head == b.head
+                    && a.kids.len() == b.kids.len()
+                    && a.kids
+                        .iter()
+                        .zip(b.kids.iter())
+                        .all(|(x, y)| Self::same_tree(x, y)))
+        })
     }
-    fn add_sig(&mut self, v: crate::SigView<'_>) -> Option<usize> {
+
+    /// The ground type of this sub-descriptor as read-back builds it (#350
+    /// 1d): record fields sorted by name. Read straight from the
+    /// descriptor, so a read of a frozen node stores and thaws nothing.
+    pub(crate) fn to_ty(&self) -> Ty {
+        base::ensure_stack(|| match &self.head {
+            Head::App(name) => Ty::App(name.clone(), self.kids.iter().map(|k| k.to_ty()).collect()),
+            Head::Fun => Ty::Fun(
+                Box::new(self.kids[0].to_ty()),
+                Box::new(self.kids[1].to_ty()),
+            ),
+            Head::Record(names) => {
+                let mut fields: Vec<(Name, Ty)> = names
+                    .iter()
+                    .zip(self.kids.iter())
+                    .map(|(n, k)| (n.clone(), k.to_ty()))
+                    .collect();
+                fields.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+                Ty::Record(fields, None)
+            }
+            Head::Tuple => Ty::Tuple(self.kids.iter().map(|k| k.to_ty()).collect()),
+            Head::Unit => Ty::Unit,
+        })
+    }
+
+    /// [`GroundShape::to_ty`] interned node by node into `b`, in the order
+    /// read-back interns a node-by-node type: children first, a record's
+    /// fields in name order.
+    pub(crate) fn intern_into(
+        &self,
+        b: &mut crate::tytable::TyTableBuilder,
+    ) -> crate::tytable::TyRef {
         use crate::tytable::TyNode;
         base::ensure_stack(|| {
-            let node = match v.node() {
-                TyNode::Var(_) | TyNode::Error | TyNode::Record(_, Some(_)) => return None,
-                TyNode::App(name, args) => GroundNode::App(
+            let node = match &self.head {
+                Head::App(name) => TyNode::App(
                     name.clone(),
+                    self.kids.iter().map(|k| k.intern_into(b)).collect(),
+                ),
+                Head::Fun => {
+                    let x = self.kids[0].intern_into(b);
+                    let y = self.kids[1].intern_into(b);
+                    TyNode::Fun(x, y)
+                }
+                Head::Record(names) => {
+                    // Read in the union-find's field order (a `BTreeMap` by
+                    // `Name`), then sorted by spelling, as read-back does.
+                    let mut by_name: Vec<(&Name, &Arc<GroundShape>)> =
+                        names.iter().zip(self.kids.iter()).collect();
+                    by_name.sort_by(|a, b| a.0.cmp(b.0));
+                    let mut fields: Vec<(Name, crate::tytable::TyRef)> = by_name
+                        .into_iter()
+                        .map(|(n, k)| (n.clone(), k.intern_into(b)))
+                        .collect();
+                    fields.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+                    TyNode::Record(fields.into_boxed_slice(), None)
+                }
+                Head::Tuple => TyNode::Tuple(self.kids.iter().map(|k| k.intern_into(b)).collect()),
+                Head::Unit => TyNode::Unit,
+            };
+            b.intern_node(node)
+        })
+    }
+}
+
+/// The hash-cons table of descriptor nodes: one node per exact
+/// `(head, children)`, the children by identity. It holds every node it
+/// made, so a child's address in a key is never reused while the table
+/// lives.
+#[derive(Default)]
+pub(crate) struct ShapeInterner {
+    nodes: HashMap<(Head, Box<[usize]>), Arc<GroundShape>, rustc_hash::FxBuildHasher>,
+}
+
+impl ShapeInterner {
+    /// The node `head` over `kids`: the stored one, or a new one.
+    fn node(&mut self, head: Head, kids: Vec<Arc<GroundShape>>) -> Option<Arc<GroundShape>> {
+        let key: Box<[usize]> = kids.iter().map(|k| Arc::as_ptr(k) as usize).collect();
+        let key = (head, key);
+        if let Some(s) = self.nodes.get(&key) {
+            return Some(s.clone());
+        }
+        let mut ends = Vec::with_capacity(kids.len());
+        let mut len: usize = 0;
+        for k in &kids {
+            len = len.checked_add(k.len)?;
+            ends.push(len);
+        }
+        let len = len.checked_add(1)?;
+        crate::counters::GROUND_SHAPE_NODES.add(1 + kids.len() as u64);
+        #[cfg(test)]
+        SHAPE_NODES_PROBE.with(|c| c.set(c.get() + 1 + kids.len() as u64));
+        let shape = Arc::new(GroundShape {
+            head: key.0.clone(),
+            kids: kids.into_boxed_slice(),
+            ends: ends.into_boxed_slice(),
+            len,
+        });
+        self.nodes.insert(key, shape.clone());
+        Some(shape)
+    }
+
+    /// Distinct nodes held (tests).
+    #[cfg(test)]
+    pub(crate) fn len_for_test(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// [`Self::node`] (tests).
+    #[cfg(test)]
+    pub(super) fn node_for_test(
+        &mut self,
+        head: Head,
+        kids: Vec<Arc<GroundShape>>,
+    ) -> Option<Arc<GroundShape>> {
+        self.node(head, kids)
+    }
+
+    /// The descriptor of the owned ground type `ty` ([`GroundShape::constructor`]).
+    pub(crate) fn from_ty(&mut self, ty: &Ty) -> Option<Arc<GroundShape>> {
+        base::ensure_stack(|| {
+            let (head, kids) = match ty {
+                Ty::Var(_) | Ty::Error | Ty::Record(_, Some(_)) => return None,
+                Ty::App(name, args) => (
+                    Head::App(name.clone()),
                     args.iter()
-                        .map(|t| self.add_sig(v.at(*t)))
+                        .map(|t| self.from_ty(t))
                         .collect::<Option<Vec<_>>>()?,
                 ),
-                TyNode::Fun(a, b) => {
-                    GroundNode::Fun(self.add_sig(v.at(*a))?, self.add_sig(v.at(*b))?)
+                Ty::Fun(a, b) => (Head::Fun, vec![self.from_ty(a)?, self.from_ty(b)?]),
+                Ty::Record(fields, None) => {
+                    let mut seen = HashSet::new();
+                    let mut names = Vec::with_capacity(fields.len());
+                    let mut kids = Vec::with_capacity(fields.len());
+                    for (name, ty) in fields {
+                        if !seen.insert(name) {
+                            return None;
+                        }
+                        names.push(name.clone());
+                        kids.push(self.from_ty(ty)?);
+                    }
+                    (Head::Record(names.into_boxed_slice()), kids)
                 }
+                Ty::Tuple(xs) => (
+                    Head::Tuple,
+                    xs.iter()
+                        .map(|t| self.from_ty(t))
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+                Ty::Unit => (Head::Unit, Vec::new()),
+            };
+            self.node(head, kids)
+        })
+    }
+}
+
+/// The descriptors of one check or one lowering ([`ground_shape_scope`]),
+/// or of one inference run when no scope is open: the hash-cons table, and
+/// the descriptor of each ground declaration-store node of a PINNED world.
+/// A [`crate::declstore::SigKey`] names a node by its store's address, so a
+/// key is only kept for a store this cache keeps alive ([`Self::pin`]): its
+/// address cannot be reused while the cache lives. Never stored in a query
+/// output; dropped with the scope.
+#[derive(Default)]
+pub(crate) struct ShapeCache {
+    interner: ShapeInterner,
+    by_sig: HashMap<crate::declstore::SigKey, Arc<GroundShape>>,
+    /// The declaration cores whose stores' keys `by_sig` may hold.
+    pins: Vec<Arc<crate::sig::WorldDecls>>,
+    pinned_stores: HashSet<usize>,
+}
+
+impl ShapeCache {
+    /// Keep `decls` (and so its store's address) alive for this cache's
+    /// life, so `by_sig` may key its nodes.
+    fn pin(&mut self, decls: &Arc<crate::sig::WorldDecls>) {
+        if self.pinned_stores.insert(decls.sigs.store.address()) {
+            self.pins.push(decls.clone());
+        }
+    }
+
+    pub(crate) fn interner(&mut self) -> &mut ShapeInterner {
+        &mut self.interner
+    }
+
+    /// The descriptor of the store node `v` ([`GroundShape::from_sig`]):
+    /// from `local` (this inference run's memo, which borrows the world for
+    /// its life), from `by_sig` for a pinned store, else built through the
+    /// interner. Every ground node visited is memoised, so a sub-tree shared
+    /// by many signatures is walked once per run (and once per scope for a
+    /// pinned store).
+    pub(crate) fn from_sig(
+        &mut self,
+        v: crate::SigView<'_>,
+        local: &mut HashMap<crate::declstore::SigKey, Arc<GroundShape>>,
+    ) -> Option<Arc<GroundShape>> {
+        use crate::tytable::TyNode;
+        base::ensure_stack(|| {
+            let key = v.key();
+            if let Some(s) = local.get(&key) {
+                return Some(s.clone());
+            }
+            let pinned = self.pinned_stores.contains(&key.store());
+            if pinned {
+                if let Some(s) = self.by_sig.get(&key) {
+                    local.insert(key, s.clone());
+                    return Some(s.clone());
+                }
+            }
+            let (head, kids) = match v.node() {
+                TyNode::Var(_) | TyNode::Error | TyNode::Record(_, Some(_)) => return None,
+                TyNode::App(name, args) => (
+                    Head::App(name.clone()),
+                    args.iter()
+                        .map(|t| self.from_sig(v.at(*t), local))
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+                TyNode::Fun(a, b) => (
+                    Head::Fun,
+                    vec![
+                        self.from_sig(v.at(*a), local)?,
+                        self.from_sig(v.at(*b), local)?,
+                    ],
+                ),
                 TyNode::Record(fields, None) => {
                     let mut seen = HashSet::new();
-                    let mut result = Vec::with_capacity(fields.len());
+                    let mut names = Vec::with_capacity(fields.len());
+                    let mut kids = Vec::with_capacity(fields.len());
                     for (name, ty) in fields.iter() {
                         if !seen.insert(name) {
                             return None;
                         }
-                        result.push((name.clone(), self.add_sig(v.at(*ty))?));
+                        names.push(name.clone());
+                        kids.push(self.from_sig(v.at(*ty), local)?);
                     }
-                    GroundNode::Record(result)
+                    (Head::Record(names.into_boxed_slice()), kids)
                 }
-                TyNode::Tuple(xs) => GroundNode::Tuple(
+                TyNode::Tuple(xs) => (
+                    Head::Tuple,
                     xs.iter()
-                        .map(|t| self.add_sig(v.at(*t)))
+                        .map(|t| self.from_sig(v.at(*t), local))
                         .collect::<Option<Vec<_>>>()?,
                 ),
-                TyNode::Unit => GroundNode::Unit,
+                TyNode::Unit => (Head::Unit, Vec::new()),
             };
-            Some(self.push(node))
+            let shape = self.interner.node(head, kids)?;
+            local.insert(key, shape.clone());
+            if pinned {
+                self.by_sig.insert(key, shape.clone());
+            }
+            Some(shape)
         })
     }
-    fn add(&mut self, ty: &Ty) -> Option<usize> {
-        base::ensure_stack(|| {
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test probe: [`crate::counters::GROUND_SHAPE_NODES`] of this thread
+    /// only (the process-wide counter sees every test thread).
+    pub(crate) static SHAPE_NODES_PROBE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+thread_local! {
+    /// The open [`ground_shape_scope`] of this thread, if any.
+    static SCOPE: RefCell<Option<Rc<RefCell<ShapeCache>>>> = const { RefCell::new(None) };
+}
+
+/// One descriptor cache for every inference run on this thread while it
+/// lives (#350 cause 1): a check or a one-shot lowering opens it, so a
+/// ground sub-tree shared by many defs' signatures is one descriptor for the
+/// whole check, built once. Caller-owned: dropping the guard drops the cache
+/// (an inner guard on the same thread joins the outer cache and only pins
+/// its world). The descriptors are private to the union-find of each run and
+/// never reach a query output, and an equal descriptor from any cache gives
+/// the same ids, types and errors, so a run's result does not depend on
+/// whether a scope is open.
+pub struct GroundShapeScope {
+    owner: bool,
+}
+
+/// Open a [`GroundShapeScope`] for inference against `world`.
+pub fn ground_shape_scope(world: &crate::sig::World) -> GroundShapeScope {
+    SCOPE.with(|s| {
+        let mut s = s.borrow_mut();
+        match s.as_ref() {
+            Some(cache) => {
+                cache.borrow_mut().pin(world.decls_arc());
+                GroundShapeScope { owner: false }
+            }
+            None => {
+                let mut cache = ShapeCache::default();
+                cache.pin(world.decls_arc());
+                *s = Some(Rc::new(RefCell::new(cache)));
+                GroundShapeScope { owner: true }
+            }
+        }
+    })
+}
+
+impl Drop for GroundShapeScope {
+    fn drop(&mut self) {
+        if self.owner {
+            SCOPE.with(|s| *s.borrow_mut() = None);
+        }
+    }
+}
+
+/// The cache an inference run uses: the open scope's, else its own.
+pub(crate) fn current_shape_cache() -> Rc<RefCell<ShapeCache>> {
+    SCOPE
+        .with(|s| s.borrow().clone())
+        .unwrap_or_else(|| Rc::new(RefCell::new(ShapeCache::default())))
+}
+
+#[derive(Clone)]
+pub(super) struct FrozenRef {
+    /// The instance's root descriptor.
+    pub(super) shape: Arc<GroundShape>,
+    pub(super) origin: TyVarId,
+    /// The flat offset of this node in `shape`.
+    pub(super) node: usize,
+    /// The node located ([`GroundShape::locate`]): its sub-descriptor and
+    /// the flat offset of that sub-descriptor's first node.
+    sub: Arc<GroundShape>,
+    base: usize,
+}
+impl std::fmt::Debug for FrozenRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FrozenRef")
+            .field("origin", &self.origin)
+            .field("node", &self.node)
+            .finish()
+    }
+}
+impl FrozenRef {
+    /// Node `node` (a flat offset) of the instance of `shape` at `origin`.
+    pub(super) fn new(shape: Arc<GroundShape>, origin: TyVarId, node: usize) -> Self {
+        let (sub, base) = {
+            let at = shape.at(node);
+            (at.sub.clone(), at.base)
+        };
+        FrozenRef {
+            shape,
+            origin,
+            node,
+            sub,
+            base,
+        }
+    }
+    /// The root node of the instance of `shape` at `origin`.
+    pub(super) fn root(shape: Arc<GroundShape>, origin: TyVarId) -> Self {
+        FrozenRef {
+            node: shape.len() - 1,
+            sub: shape.clone(),
+            base: 0,
+            shape,
+            origin,
+        }
+    }
+    pub(super) fn view(&self) -> FrozenView<'_> {
+        FrozenView {
+            shape: &self.shape,
+            origin: self.origin,
+            node: self.node,
+            at: At {
+                sub: &self.sub,
+                base: self.base,
+            },
+        }
+    }
+}
+
+/// A frozen node as a reader sees it: borrowed from a stored
+/// [`FrozenRef`] or from the frozen range a virtual ID belongs to (#350 1d).
+/// `node` is the flat offset in the instance's root descriptor `shape`;
+/// `at` is that node located.
+#[derive(Clone, Copy)]
+pub(super) struct FrozenView<'a> {
+    pub(super) shape: &'a Arc<GroundShape>,
+    pub(super) origin: TyVarId,
+    pub(super) node: usize,
+    at: At<'a>,
+}
+impl<'a> FrozenView<'a> {
+    /// Node `node` (a flat offset) of the instance of `shape` at `origin`.
+    pub(super) fn new(shape: &'a Arc<GroundShape>, origin: TyVarId, node: usize) -> Self {
+        FrozenView {
+            shape,
+            origin,
+            node,
+            at: shape.at(node),
+        }
+    }
+    /// The logical id of flat offset `node` of this instance.
+    pub(super) fn id(&self, node: usize) -> TyVarId {
+        // The instance's ids were reserved when it was made, so they fit.
+        TyVarId(self.origin.0 + node as u32)
+    }
+    /// The node, located.
+    pub(super) fn at(&self) -> At<'a> {
+        self.at
+    }
+    /// Child `i` of this node, as a view (O(1)).
+    pub(super) fn child_view(&self, i: usize) -> FrozenView<'a> {
+        let at = self.at.child_at(i);
+        FrozenView {
+            shape: self.shape,
+            origin: self.origin,
+            node: at.offset(),
+            at,
+        }
+    }
+    /// Flat nodes in this node's sub-tree, itself included.
+    pub(super) fn size(&self) -> usize {
+        self.at.size()
+    }
+    /// The flat offset of this node's parent in the instance, from the path
+    /// that locates it (#350 C2: a sub-descriptor has no parent of its own).
+    pub(super) fn parent(&self) -> Option<usize> {
+        self.shape.locate(self.node).1
+    }
+    /// Same ground sub-tree as `other`'s node (#350 1c).
+    pub(super) fn same_subtree(&self, other: &FrozenView<'_>) -> bool {
+        GroundShape::same_tree(self.at.sub, other.at.sub)
+    }
+    /// The located node's sub-descriptor.
+    pub(super) fn sub(&self) -> &'a Arc<GroundShape> {
+        self.at.sub
+    }
+    #[cfg(test)]
+    pub(super) fn to_ref(self) -> FrozenRef {
+        FrozenRef {
+            shape: self.shape.clone(),
+            origin: self.origin,
+            node: self.node,
+            sub: self.at.sub.clone(),
+            base: self.at.base,
+        }
+    }
+    pub(super) fn content(&self) -> Content {
+        let at = self.at;
+        let kids = || (0..at.arity()).map(|i| self.id(at.child(i)));
+        let flat = match at.head() {
+            Head::App(name) => FlatTy::App(name.clone(), kids().collect()),
+            Head::Fun => FlatTy::Fun(self.id(at.child(0)), self.id(at.child(1))),
+            Head::Record(names) => FlatTy::Record(
+                names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| (name.clone(), self.id(at.child(i))))
+                    .collect::<BTreeMap<_, _>>(),
+                None,
+            ),
+            Head::Tuple => FlatTy::Tuple(kids().collect()),
+            Head::Unit => FlatTy::Unit,
+        };
+        Content::Structure(flat)
+    }
+}
+
+/// The flat descriptor of before #350 C2: one node per expanded node, in
+/// postorder, with stored parents and sub-tree sizes. Kept as the oracle
+/// the DAG descriptor is tested against at every offset.
+#[cfg(test)]
+pub(crate) mod flat {
+    use super::*;
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub(crate) enum GroundNode {
+        App(Name, Vec<usize>),
+        Fun(usize, usize),
+        Record(Vec<(Name, usize)>),
+        Tuple(Vec<usize>),
+        Unit,
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub(crate) struct FlatShape {
+        pub(crate) nodes: Vec<GroundNode>,
+        pub(crate) parents: Vec<Option<usize>>,
+        pub(crate) sizes: Vec<usize>,
+    }
+
+    impl FlatShape {
+        /// The old `GroundShape::constructor`, from an owned type.
+        pub(crate) fn from_ty(ty: &Ty) -> Option<Self> {
+            let mut s = FlatShape {
+                nodes: Vec::new(),
+                parents: Vec::new(),
+                sizes: Vec::new(),
+            };
+            s.add(ty)?;
+            Some(s)
+        }
+        fn add(&mut self, ty: &Ty) -> Option<usize> {
             let node = match ty {
                 Ty::Var(_) | Ty::Error | Ty::Record(_, Some(_)) => return None,
                 Ty::App(name, args) => GroundNode::App(
@@ -101,7 +653,7 @@ impl GroundShape {
                 Ty::Fun(a, b) => GroundNode::Fun(self.add(a)?, self.add(b)?),
                 Ty::Record(fields, None) => {
                     let mut seen = HashSet::new();
-                    let mut result = Vec::with_capacity(fields.len());
+                    let mut result = Vec::new();
                     for (name, ty) in fields {
                         if !seen.insert(name) {
                             return None;
@@ -115,93 +667,84 @@ impl GroundShape {
                 }
                 Ty::Unit => GroundNode::Unit,
             };
-            Some(self.push(node))
-        })
-    }
-    /// Store `node` (its children already stored) and point them at it.
-    fn push(&mut self, node: GroundNode) -> usize {
-        let id = self.nodes.len();
-        let mut size = 1;
-        node.for_each_child(|x| {
-            self.parents[x] = Some(id);
-            size += self.sizes[x];
-        });
-        self.nodes.push(node);
-        self.parents.push(None);
-        self.sizes.push(size);
-        id
-    }
-
-    /// Do node `a` of `self` and node `b` of `other` hold the same ground
-    /// type, node for node (#350 1c)? Equal sub-trees have equal sizes and
-    /// the same postorder layout, so this compares the two runs of nodes
-    /// pairwise, with each child at the same offset from its run's start.
-    /// Names compare exactly (a bare and a qualified name are not equal
-    /// here) and record fields in their stored order: `false` only means
-    /// the caller unifies node by node, as before.
-    pub(super) fn same_subtree(&self, a: usize, other: &GroundShape, b: usize) -> bool {
-        let size = self.sizes[a];
-        if size != other.sizes[b] {
-            return false;
+            let id = self.nodes.len();
+            let mut size = 1;
+            let kids: Vec<usize> = match &node {
+                GroundNode::App(_, xs) | GroundNode::Tuple(xs) => xs.clone(),
+                GroundNode::Fun(a, b) => vec![*a, *b],
+                GroundNode::Record(fs) => fs.iter().map(|(_, x)| *x).collect(),
+                GroundNode::Unit => vec![],
+            };
+            for x in kids {
+                self.parents[x] = Some(id);
+                size += self.sizes[x];
+            }
+            self.nodes.push(node);
+            self.parents.push(None);
+            self.sizes.push(size);
+            Some(id)
         }
-        let (a0, b0) = (a + 1 - size, b + 1 - size);
-        let child = |x: usize, y: usize| x - a0 == y - b0;
-        (0..size).all(|j| match (&self.nodes[a0 + j], &other.nodes[b0 + j]) {
-            (GroundNode::App(n, xs), GroundNode::App(m, ys)) => {
-                n == m && xs.len() == ys.len() && xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
+
+        /// The old `GroundShape::same_subtree`: the two runs compared
+        /// pairwise, each child at the same offset from its run's start.
+        pub(crate) fn same_subtree(&self, a: usize, other: &FlatShape, b: usize) -> bool {
+            let size = self.sizes[a];
+            if size != other.sizes[b] {
+                return false;
             }
-            (GroundNode::Fun(x1, x2), GroundNode::Fun(y1, y2)) => {
-                child(*x1, *y1) && child(*x2, *y2)
-            }
-            (GroundNode::Record(xs), GroundNode::Record(ys)) => {
-                xs.len() == ys.len()
-                    && xs
+            let (a0, b0) = (a + 1 - size, b + 1 - size);
+            let child = |x: usize, y: usize| x - a0 == y - b0;
+            (0..size).all(|j| match (&self.nodes[a0 + j], &other.nodes[b0 + j]) {
+                (GroundNode::App(n, xs), GroundNode::App(m, ys)) => {
+                    n == m && xs.len() == ys.len() && xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
+                }
+                (GroundNode::Fun(x1, x2), GroundNode::Fun(y1, y2)) => {
+                    child(*x1, *y1) && child(*x2, *y2)
+                }
+                (GroundNode::Record(xs), GroundNode::Record(ys)) => {
+                    xs.len() == ys.len()
+                        && xs
+                            .iter()
+                            .zip(ys)
+                            .all(|((n, x), (m, y))| n == m && child(*x, *y))
+                }
+                (GroundNode::Tuple(xs), GroundNode::Tuple(ys)) => {
+                    xs.len() == ys.len() && xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
+                }
+                (GroundNode::Unit, GroundNode::Unit) => true,
+                _ => false,
+            })
+        }
+
+        /// The old `GroundShape::to_ty`.
+        pub(crate) fn to_ty(&self, n: usize) -> Ty {
+            match &self.nodes[n] {
+                GroundNode::App(name, xs) => {
+                    Ty::App(name.clone(), xs.iter().map(|&x| self.to_ty(x)).collect())
+                }
+                GroundNode::Fun(a, b) => {
+                    Ty::Fun(Box::new(self.to_ty(*a)), Box::new(self.to_ty(*b)))
+                }
+                GroundNode::Record(fs) => {
+                    let mut fields: Vec<(Name, Ty)> = fs
                         .iter()
-                        .zip(ys)
-                        .all(|((n, x), (m, y))| n == m && child(*x, *y))
+                        .map(|(n, x)| (n.clone(), self.to_ty(*x)))
+                        .collect();
+                    fields.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+                    Ty::Record(fields, None)
+                }
+                GroundNode::Tuple(xs) => Ty::Tuple(xs.iter().map(|&x| self.to_ty(x)).collect()),
+                GroundNode::Unit => Ty::Unit,
             }
-            (GroundNode::Tuple(xs), GroundNode::Tuple(ys)) => {
-                xs.len() == ys.len() && xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
-            }
-            (GroundNode::Unit, GroundNode::Unit) => true,
-            _ => false,
-        })
-    }
-}
+        }
 
-impl GroundShape {
-    /// The ground type at node `n` as read-back builds it (#350 1d): record
-    /// fields sorted by name. Read straight from the descriptor, so a read
-    /// of a frozen node stores and thaws nothing.
-    pub(crate) fn to_ty(&self, n: usize) -> Ty {
-        base::ensure_stack(|| match &self.nodes[n] {
-            GroundNode::App(name, xs) => {
-                Ty::App(name.clone(), xs.iter().map(|&x| self.to_ty(x)).collect())
-            }
-            GroundNode::Fun(a, b) => Ty::Fun(Box::new(self.to_ty(*a)), Box::new(self.to_ty(*b))),
-            GroundNode::Record(fs) => {
-                let mut fields: Vec<(Name, Ty)> = fs
-                    .iter()
-                    .map(|(n, x)| (n.clone(), self.to_ty(*x)))
-                    .collect();
-                fields.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-                Ty::Record(fields, None)
-            }
-            GroundNode::Tuple(xs) => Ty::Tuple(xs.iter().map(|&x| self.to_ty(x)).collect()),
-            GroundNode::Unit => Ty::Unit,
-        })
-    }
-
-    /// [`GroundShape::to_ty`] interned node by node into `b`, in the order
-    /// read-back interns a node-by-node type: children first, a record's
-    /// fields in name order.
-    pub(crate) fn intern_into(
-        &self,
-        n: usize,
-        b: &mut crate::tytable::TyTableBuilder,
-    ) -> crate::tytable::TyRef {
-        use crate::tytable::TyNode;
-        base::ensure_stack(|| {
+        /// The old `GroundShape::intern_into`.
+        pub(crate) fn intern_into(
+            &self,
+            n: usize,
+            b: &mut crate::tytable::TyTableBuilder,
+        ) -> crate::tytable::TyRef {
+            use crate::tytable::TyNode;
             let node = match &self.nodes[n] {
                 GroundNode::App(name, xs) => TyNode::App(
                     name.clone(),
@@ -213,8 +756,6 @@ impl GroundShape {
                     TyNode::Fun(x, y)
                 }
                 GroundNode::Record(fs) => {
-                    // Read in the union-find's field order (a `BTreeMap` by
-                    // `Name`), then sorted by spelling, as read-back does.
                     let mut by_name: Vec<&(Name, usize)> = fs.iter().collect();
                     by_name.sort_by(|a, b| a.0.cmp(&b.0));
                     let mut fields: Vec<(Name, crate::tytable::TyRef)> = by_name
@@ -230,96 +771,34 @@ impl GroundShape {
                 GroundNode::Unit => TyNode::Unit,
             };
             b.intern_node(node)
-        })
+        }
     }
-}
 
-impl GroundNode {
-    fn for_each_child(&self, mut f: impl FnMut(usize)) {
-        match self {
-            GroundNode::App(_, xs) | GroundNode::Tuple(xs) => xs.iter().for_each(|&x| f(x)),
-            GroundNode::Fun(a, b) => {
-                f(*a);
-                f(*b)
+    impl GroundShape {
+        /// This DAG descriptor expanded node by node (the oracle's form).
+        pub(crate) fn flat_for_test(self: &Arc<Self>) -> FlatShape {
+            let mut s = FlatShape {
+                nodes: Vec::new(),
+                parents: Vec::new(),
+                sizes: Vec::new(),
+            };
+            for i in 0..self.len() {
+                let (at, parent) = self.locate(i);
+                let kids: Vec<usize> = (0..at.arity()).map(|j| at.child(j)).collect();
+                let node = match at.head() {
+                    Head::App(n) => GroundNode::App(n.clone(), kids),
+                    Head::Fun => GroundNode::Fun(kids[0], kids[1]),
+                    Head::Record(names) => {
+                        GroundNode::Record(names.iter().cloned().zip(kids).collect())
+                    }
+                    Head::Tuple => GroundNode::Tuple(kids),
+                    Head::Unit => GroundNode::Unit,
+                };
+                s.nodes.push(node);
+                s.parents.push(parent);
+                s.sizes.push(at.size());
             }
-            GroundNode::Record(xs) => xs.iter().for_each(|(_, x)| f(*x)),
-            GroundNode::Unit => {}
+            s
         }
-    }
-}
-#[derive(Clone)]
-pub(super) struct FrozenRef {
-    pub(super) shape: Arc<GroundShape>,
-    pub(super) origin: TyVarId,
-    pub(super) node: usize,
-}
-impl std::fmt::Debug for FrozenRef {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FrozenRef")
-            .field("origin", &self.origin)
-            .field("node", &self.node)
-            .finish()
-    }
-}
-impl FrozenRef {
-    pub(super) fn view(&self) -> FrozenView<'_> {
-        FrozenView {
-            shape: &self.shape,
-            origin: self.origin,
-            node: self.node,
-        }
-    }
-}
-
-/// A frozen node as a reader sees it: borrowed from a stored
-/// [`FrozenRef`] or from the frozen range a virtual ID belongs to (#350 1d).
-#[derive(Clone, Copy)]
-pub(super) struct FrozenView<'a> {
-    pub(super) shape: &'a Arc<GroundShape>,
-    pub(super) origin: TyVarId,
-    pub(super) node: usize,
-}
-impl<'a> FrozenView<'a> {
-    pub(super) fn id(&self, node: usize) -> TyVarId {
-        TyVarId(
-            self.origin
-                .0
-                .checked_add(u32::try_from(node).expect("ground node limit"))
-                .expect("ground ID limit"),
-        )
-    }
-    /// Same ground sub-tree as `other`'s node (#350 1c).
-    pub(super) fn same_subtree(&self, other: &FrozenView<'_>) -> bool {
-        (Arc::ptr_eq(self.shape, other.shape) && self.node == other.node)
-            || self.shape.same_subtree(self.node, other.shape, other.node)
-    }
-    pub(super) fn ground(&self) -> &'a GroundNode {
-        &self.shape.nodes[self.node]
-    }
-    #[cfg(test)]
-    pub(super) fn to_ref(self) -> FrozenRef {
-        FrozenRef {
-            shape: self.shape.clone(),
-            origin: self.origin,
-            node: self.node,
-        }
-    }
-    pub(super) fn content(&self) -> Content {
-        let flat = match self.ground() {
-            GroundNode::App(name, args) => {
-                FlatTy::App(name.clone(), args.iter().map(|&n| self.id(n)).collect())
-            }
-            GroundNode::Fun(a, b) => FlatTy::Fun(self.id(*a), self.id(*b)),
-            GroundNode::Record(fields) => FlatTy::Record(
-                fields
-                    .iter()
-                    .map(|(name, node)| (name.clone(), self.id(*node)))
-                    .collect::<BTreeMap<_, _>>(),
-                None,
-            ),
-            GroundNode::Tuple(xs) => FlatTy::Tuple(xs.iter().map(|&n| self.id(n)).collect()),
-            GroundNode::Unit => FlatTy::Unit,
-        };
-        Content::Structure(flat)
     }
 }

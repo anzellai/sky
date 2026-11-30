@@ -422,6 +422,13 @@ impl World {
         std::sync::Arc::downgrade(&self.decls)
     }
 
+    /// The shared declaration core itself: a cache keyed by its store's
+    /// address keeps a clone, so the address is not reused while the cache
+    /// lives (`unify::ground_shape_scope`, #350 C2).
+    pub(crate) fn decls_arc(&self) -> &std::sync::Arc<WorldDecls> {
+        &self.decls
+    }
+
     /// The declaration core, read-only (value comparisons in tests).
     pub fn as_decls(&self) -> &WorldDecls {
         &self.decls

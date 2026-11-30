@@ -153,16 +153,20 @@ pub struct Infer<'a> {
     ground_constructors: HashMap<DefId, Option<std::sync::Arc<crate::unify::GroundShape>>>,
     #[cfg(test)]
     no_ground_constructor: bool,
-    /// Ground sub-tree descriptors made in THIS run (#350), keyed by the exact
-    /// type: structural equality of the whole `Ty`, names compared as written
-    /// (`Int` and `Basics.Int` are two keys). A key never stands for a
-    /// different type, whatever channel, definition or annotation it came
-    /// from, so a hit is always the descriptor the type itself would build.
-    ground_subtrees: HashMap<Ty, std::sync::Arc<crate::unify::GroundShape>>,
-    /// Ground sub-tree descriptors of declared schemes made in THIS run
+    /// The ground descriptor cache this run builds through (#350 C2): the
+    /// open `ground_shape_scope`'s (shared by every run of one check or one
+    /// lowering), else this run's own. Its hash-cons table keys a node by
+    /// its exact head (names as written: `Int` and `Basics.Int` are two
+    /// heads; record fields in stored order) and its children's identity,
+    /// so a hit is always the descriptor the type itself would build, and a
+    /// ground sub-tree shared by many signatures is one descriptor.
+    shapes: std::rc::Rc<std::cell::RefCell<crate::unify::ShapeCache>>,
+    /// Ground descriptors of declared-scheme store nodes visited in THIS run
     /// (#350 P2c), keyed by the store node: one store node spells one type,
-    /// so a hit is the descriptor that node builds. Only ground nodes are
-    /// keys; a node with a variable is walked at each instantiation.
+    /// so a hit is the descriptor that node builds. Every ground node a
+    /// descriptor build visits is a key, so a sub-tree shared by many
+    /// signatures is walked once per run. The run borrows its world for its
+    /// whole life, so no key outlives its store.
     ground_sig_subtrees:
         HashMap<crate::declstore::SigKey, std::sync::Arc<crate::unify::GroundShape>>,
     /// Test seam: instantiate every declared scheme from an owned rebuild, as
@@ -333,7 +337,7 @@ impl<'a> Infer<'a> {
             ground_constructors: HashMap::new(),
             #[cfg(test)]
             no_ground_constructor: false,
-            ground_subtrees: HashMap::new(),
+            shapes: crate::unify::current_shape_cache(),
             ground_sig_subtrees: HashMap::new(),
             #[cfg(test)]
             owned_schemes: FORCE_OWNED_SCHEMES.with(|f| f.get()),
@@ -3483,19 +3487,21 @@ impl<'a> Infer<'a> {
         let owned = self.owned_schemes;
         #[cfg(not(test))]
         let owned = false;
-        let shape = self
-            .ground_constructors
-            .entry(def)
-            .or_insert_with(|| {
-                if owned {
-                    crate::unify::GroundShape::constructor(&s.to_ty())
+        let shape = match self.ground_constructors.get(&def) {
+            Some(shape) => shape.clone(),
+            None => {
+                let shape = if owned {
+                    self.shapes.borrow_mut().interner().from_ty(&s.to_ty())
                 } else {
-                    crate::unify::GroundShape::from_sig(s.ty())
-                }
-            })
-            .clone();
+                    let mut cache = self.shapes.borrow_mut();
+                    cache.from_sig(s.ty(), &mut self.ground_sig_subtrees)
+                };
+                self.ground_constructors.insert(def, shape.clone());
+                shape
+            }
+        };
         match shape {
-            Some(shape) => self.uf.fresh_ground_constructor(shape),
+            Some(shape) => self.fresh_ground_instance(shape),
             None => self.instantiate_sig(s, false),
         }
     }
@@ -3644,21 +3650,58 @@ impl<'a> Infer<'a> {
     /// [`Infer::fresh_ground_subtree`] of a store node: one frozen descriptor
     /// instance, the descriptor built once per node per run.
     fn fresh_ground_sig_subtree(&mut self, v: SigView<'_>, ground: usize) -> TyVarId {
-        let shape = match self.ground_sig_subtrees.get(&v.key()) {
-            Some(shape) => shape.clone(),
-            None => {
-                let shape = crate::unify::GroundShape::from_sig(v)
-                    .expect("the store marked a sub-tree ground that the descriptor refuses");
-                self.ground_sig_subtrees.insert(v.key(), shape.clone());
-                shape
-            }
+        let shape = {
+            let mut cache = self.shapes.borrow_mut();
+            cache.from_sig(v, &mut self.ground_sig_subtrees)
         };
-        debug_assert_eq!(
-            shape.len(),
-            ground,
+        let Some(shape) = shape else {
+            // Only a node whose expansion passes `usize` (an alias chain
+            // doubling 64 times): too large, never a panic.
+            return self.ground_too_large(usize::MAX);
+        };
+        // The store saturates a count past `u32::MAX`.
+        debug_assert!(
+            ground == u32::MAX as usize || shape.len() == ground,
             "a ground descriptor has the tree node count of its node"
         );
-        self.uf.fresh_ground_constructor(shape)
+        self.fresh_ground_instance(shape)
+    }
+
+    /// One frozen instance of `shape`, or, when it is larger than the
+    /// union-find takes ([`crate::unify::MAX_GROUND_NODES`]), a diagnostic
+    /// and the error type (#350 C2: never a panic).
+    fn fresh_ground_instance(
+        &mut self,
+        shape: std::sync::Arc<crate::unify::GroundShape>,
+    ) -> TyVarId {
+        let nodes = shape.len();
+        match self.uf.try_fresh_ground(shape) {
+            Some(v) => v,
+            None => self.ground_too_large(nodes),
+        }
+    }
+
+    /// The diagnostic of a ground type too large to check, and the error
+    /// type in its place.
+    fn ground_too_large(&mut self, nodes: usize) -> TyVarId {
+        let size = if nodes == usize::MAX {
+            "more nodes than can be counted".to_string()
+        } else {
+            format!("{nodes} nodes")
+        };
+        self.errors.push(TypeError {
+            message: format!(
+                "This type is too large to check: written out, it has {size}, and the \
+                 limit is {} nodes. A chain of type aliases in which each alias uses the \
+                 one before it more than once doubles the type at each step. Shorten the \
+                 chain, or make a step a custom type (`type Pair = Pair T T`), which is \
+                 not expanded.",
+                crate::unify::MAX_GROUND_NODES
+            ),
+            span: self.cur_span,
+            code: "E2001",
+        });
+        self.uf.fresh(Content::Error)
     }
 
     /// A fresh variable for a quantifier named `name`: bounded when the name
@@ -3704,21 +3747,18 @@ impl<'a> Infer<'a> {
     /// one level at a time only when something reads or rewrites it
     /// (`UnionFind::materialize_ground`).
     fn fresh_ground_subtree(&mut self, ty: &Ty) -> TyVarId {
-        let shape = match self.ground_subtrees.get(ty) {
-            Some(shape) => shape.clone(),
-            None => {
-                let shape = crate::unify::GroundShape::constructor(ty)
-                    .expect("ground_mask marked a sub-tree the descriptor refuses");
-                self.ground_subtrees.insert(ty.clone(), shape.clone());
-                shape
-            }
+        // Hash-consed on (head, children's identity): no key clone of `ty`
+        // (#350 C2).
+        // `ground_mask` marked it ground, so only a size past `usize` refuses.
+        let Some(shape) = self.shapes.borrow_mut().interner().from_ty(ty) else {
+            return self.ground_too_large(usize::MAX);
         };
         debug_assert_eq!(
             shape.len(),
             count_nodes(ty),
-            "a cached ground descriptor has the shape of its key"
+            "a ground descriptor has the shape of its type"
         );
-        self.uf.fresh_ground_constructor(shape)
+        self.fresh_ground_instance(shape)
     }
 
     /// [`Infer::ty_to_var`] at the pre-order position `at` of `mask`
@@ -3850,8 +3890,8 @@ impl<'a> Infer<'a> {
         crate::counters::READBACK_NODES.bump();
         let r = self.uf.find(v);
         // A frozen ground node reads straight from its descriptor (#350 1d).
-        if let Some((shape, node)) = self.uf.frozen_root(r) {
-            return shape.to_ty(node);
+        if let Some(shape) = self.uf.frozen_root(r) {
+            return shape.to_ty();
         }
         if !seen.insert(r) {
             return Ty::Error; // cycle guard (anyEquivSeen, Solve.hs:1449)
@@ -3995,8 +4035,8 @@ impl<'a> Infer<'a> {
         }
         // A frozen ground node reads straight from its descriptor (#350 1d):
         // no cycle, so never tainted.
-        if let Some((shape, node)) = self.uf.frozen_root(r) {
-            let t = shape.intern_into(node, &mut sink.builder);
+        if let Some(shape) = self.uf.frozen_root(r) {
+            let t = shape.intern_into(&mut sink.builder);
             if sink.share_subroots {
                 sink.memo.insert(r, t);
             }

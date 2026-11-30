@@ -223,6 +223,11 @@ fn drive_with<'a>(
 /// (defs checked, mismatches).
 fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize, Vec<String>) {
     let world = World::build(db);
+    // Every run below shares one ground descriptor cache, as a check does
+    // (#350 C2): the descriptors one def's run built serve the next def's.
+    // The references (`no_ground`, node by node, `FORCE_EAGER_GROUND`) are
+    // unchanged by it.
+    let _shapes = crate::ground_shape_scope(&world);
     let mut n = 0usize;
     let mut bad = Vec::new();
     for &m in check {
@@ -1089,5 +1094,141 @@ main = ( goodForward, goodBackward, goodHigher )
             assert_eq!(fast, reference, "numeric {}", name.as_str());
         }
         assert_eq!((saw_good, saw_bad), (4, 2));
+    });
+}
+
+/// The program of the #350 C2 tests: a `Model` of `n` fields and `k`
+/// distinct signatures `outJ : Model -> { outJ : String }`, each inlining
+/// `Model`.
+fn distinct_sig_program(n: usize, k: usize) -> String {
+    let fields: Vec<String> = (0..n).map(|i| format!("f{i} : String")).collect();
+    let mut defs = String::new();
+    for j in 0..k {
+        defs.push_str(&format!(
+            "out{j} : Model -> {{ out{j} : String }}\nout{j} m =\n    {{ out{j} = m.f0 }}\n\n\n"
+        ));
+    }
+    format!(
+        "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+         import Std.Log exposing (println)\n\n\
+         type alias Model =\n    {{ {}\n    }}\n\n\n{defs}main =\n    println \"x\"\n",
+        fields.join("\n    , ")
+    )
+}
+
+/// #350 C2 RED then GREEN: one inference run instantiates K distinct
+/// `Model -> { outK : String }` signatures. The descriptors share one
+/// `Model`, so the descriptor nodes allocated are linear in N + K, not
+/// N × K (the flat descriptor of before expanded `Model` once per
+/// signature). Inside a `ground_shape_scope`, a second run allocates none.
+/// Every instance reads back as the node-by-node build.
+#[test]
+fn distinct_signatures_share_one_model_descriptor() {
+    on_big_stack(|| {
+        for (n, k) in [(30, 30), (60, 60)] {
+            let (db, ids) = program(vec![parse_named(&distinct_sig_program(n, k))]);
+            let world = World::build(&db);
+            let resolved = db.resolve(ids[0]);
+            let mut sigs: Vec<DefId> = resolved
+                .top_defs
+                .iter()
+                .filter(|td| td.name.as_str().starts_with("out"))
+                .map(|td| td.def)
+                .collect();
+            sigs.sort();
+            sigs.dedup();
+            assert_eq!(sigs.len(), k);
+            let probe = || crate::unify::SHAPE_NODES_PROBE.with(|c| c.get());
+            let mut inf = Infer::new(&world, &db);
+            let before = probe();
+            let vars: Vec<TyVarId> = sigs
+                .iter()
+                .map(|d| inf.instantiate_sig(world.value_sigs().get(d).unwrap(), false))
+                .collect();
+            let allocated = probe() - before;
+            assert!(
+                allocated <= 4 * (n + k) as u64,
+                "N={n} K={k}: {allocated} descriptor payload units (bound {})",
+                4 * (n + k)
+            );
+            // The reference: every node built one by one.
+            let mut eager = Infer::new(&world, &db);
+            eager.no_ground_subtrees = true;
+            for (d, v) in sigs.iter().zip(&vars) {
+                let e = eager.instantiate_sig(world.value_sigs().get(d).unwrap(), false);
+                assert_eq!(inf.read_back(*v).render(), eager.read_back(e).render());
+            }
+            assert_eq!(inf.uf.var_count(), eager.uf.var_count(), "the same ids");
+            // One scope: the second run builds nothing.
+            let _scope = crate::ground_shape_scope(&world);
+            for run in 0..2 {
+                let mut inf = Infer::new(&world, &db);
+                let before = probe();
+                for d in &sigs {
+                    inf.instantiate_sig(world.value_sigs().get(d).unwrap(), false);
+                }
+                let allocated = probe() - before;
+                if run == 1 {
+                    assert_eq!(allocated, 0, "a scope builds each descriptor once");
+                }
+            }
+        }
+    });
+}
+
+/// #350 C2: an alias chain that doubles at each step (`T1 = ( T0, T0 )`,
+/// …, `T40`) is checked with no panic and no allocation of its expanded
+/// size (a descriptor of 41 nodes for a type of about 2^22). Used so often
+/// that its frozen ids would pass the id limit, a use is a diagnostic, not
+/// the `type-variable ID limit exceeded` panic, and ordinary variables
+/// still have ids.
+#[test]
+fn an_alias_doubling_chain_is_a_diagnostic_not_a_panic() {
+    on_big_stack(|| {
+        let k = 40;
+        let mut src = String::from(
+            "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+             import Std.Log exposing (println)\n\ntype alias T0 =\n    Int\n\n\n",
+        );
+        for i in 1..=k {
+            src.push_str(&format!(
+                "type alias T{i} =\n    ( T{}, T{} )\n\n\n",
+                i - 1,
+                i - 1
+            ));
+        }
+        src.push_str(&format!(
+            "g : T{k} -> T{k}\ng x =\n    x\n\n\nh x =\n    case g x of\n        ( a, _ ) ->\n            a\n\n\nmain =\n    println \"x\"\n"
+        ));
+        let (db, ids) = program(vec![parse_named(&src)]);
+        // One use fits: the program checks, with no error.
+        let out = crate::check_modules(&db, &ids);
+        assert_eq!(out.type_errors, 0, "{:?}", out.diagnostics);
+        // Many uses in one run: refused at the id limit, as a diagnostic.
+        let world = World::build(&db);
+        let g = db
+            .resolve(ids[0])
+            .top_defs
+            .iter()
+            .find(|td| td.name.as_str() == "g")
+            .unwrap()
+            .def;
+        let sig = world.value_sigs().get(&g).unwrap();
+        let size = sig.ty().ground() as usize;
+        assert!(size > 1 << 21, "the chain expands: {size}");
+        let mut inf = Infer::new(&world, &db);
+        let uses = (u32::MAX as usize / size) + 2;
+        for _ in 0..uses {
+            inf.instantiate_sig(sig, false);
+        }
+        let too_large = inf
+            .errors
+            .iter()
+            .filter(|e| e.message.contains("too large to check"))
+            .count();
+        assert!(too_large > 0, "no size diagnostic after {uses} uses");
+        assert!(too_large < uses, "the early uses fit");
+        let v = inf.uf.fresh_flex();
+        assert!(v.0 > 0, "ordinary variables still get ids");
     });
 }

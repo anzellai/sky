@@ -497,6 +497,12 @@ fn lower_program_impl(
     // one table. Until then a def carries an empty placeholder, so nothing
     // can read a reference of a per-def table after it was taken in.
     let mut intake = cfg.one_shot.then(ty::BodyTableIntake::new);
+    // One ground descriptor cache for every def this one-shot lowering
+    // infers (#350 C2), dropped when the lowering returns. The memo mode's
+    // inference runs inside the `infer` query and keeps a cache per run.
+    let _shapes = cfg
+        .one_shot
+        .then(|| ty::ground_shape_scope(&signature_world));
     let mut intake_order: Vec<DefId> = Vec::new();
     for (d, (m, _)) in &candidates {
         if !reachable.contains(d) {

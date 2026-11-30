@@ -415,3 +415,49 @@ largest union-find of a leg is now the generated model codec def
 not slots) stays about N²: those nodes are no longer stored. Peak heap: parent
 50 / 53 / 59 MB (was 50 / 58 / 78), frontend 59 / 77 / 105 MB (was 59 / 77 /
 116), split and backend unchanged. The baseline is lowered to these figures.
+
+## C2: a ground descriptor is a DAG shared by the check (cause 1)
+
+On the app with `--distinct-types` (and `--point-free`), each of the N
+builders has a signature of its own that inlines `Model`. A ground descriptor
+was a flat list of the expanded nodes, one per signature, so the parent phase
+built N copies of `Model` and its peak grew 50 / 60 / 89 MB. A descriptor is
+now a DAG: one node with its children as shared sub-descriptors, hash-consed
+by the exact node (names as written, record fields in stored order). An
+instance keeps the flat postorder ids, found by offset (`locate`), so every
+id, frozen range and ground link is unchanged. A check and a one-shot
+lowering open one descriptor cache (`ty::ground_shape_scope`) for all their
+inference runs. It keys a declaration-store node by `SigKey` only for a store
+it keeps alive, and it is dropped at the end. A ground instance too large for
+the id space is now a diagnostic, not the id-limit panic.
+
+New counter `ground_shape_nodes`: cumulative payload units of the descriptor
+nodes allocated. `owned_rebuild` is split into `scheme_rebuild` (from the
+scheme store) and `body_rebuild` (from body tables). `uf_frozen` is a logical
+count (ids of frozen instances), not storage. Same Mac, same sizes:
+
+| Counter | parent | split | backend | frontend |
+|---|---|---|---|---|
+| `ground_shape_nodes` | 1084 / 1900 / 2860 (2.18) | 1763 / 2035 / 2355 (2.18) | 17981 / 22769 / 28469 (2.19) | 16790 / 22582 / 29490 (2.19) |
+| `ground_shape_nodes`, `--distinct-types` | 1104 / 2090 / 3250 (2.18) | 1783 / 2225 / 2745 (2.18) | 18021 / 23149 / 29249 (2.19) | 16798 / 22658 / 29646 (2.19) |
+| `ground_shape_nodes`, `--point-free` | 1104 / 2090 / 3250 (2.18) | 1783 / 2225 / 2745 (2.18) | 17896 / 21286 / 25444 (2.23) | 16685 / 20909 / 26075 (2.22) |
+| `scheme_rebuild` | 171816 / 937464 / 2603437 (3.18) | 5775 / 19478 / 31246 (1.86) | 360744 / 4366975 / 13671637 (3.32) | 292779 / 2416961 / 6629873 (2.98) |
+| `body_rebuild` | 37 / 71 / 111 (2.18) | 551 / 5688 / 10099 (1.86) | 90102 / 2157672 / 7180014 (3.43) | 42690 / 1275638 / 4031880 (3.24) |
+
+`ground_shape_nodes` is asserted linear (bound 2.3) in every phase on all
+three shapes. A unit test pins the cause: one inference run instantiating
+K distinct `Model -> { outK : String }` signatures allocated 2010 payload
+units at N = K = 30 with the flat descriptor (bound 4 × (N + K) = 240), and
+is within the bound now. `scheme_rebuild` and `body_rebuild` are printed, not
+asserted (C3 to C5). Peak heap, parent phase:
+
+| Shape | before (MB) | after (MB) |
+|---|---|---|
+| plain | 50 / 53 / 59 | 50 / 53 / 57 |
+| `--distinct-types` | 50 / 60 / 89 | 50 / 53 / 58 |
+| `--point-free` | 50 / 60 / 89 | 50 / 53 / 58 |
+
+The other phases are unchanged within 2 MB. The baseline adds
+`distinct-parent` and `pointfree-parent`, and the plain parent at N = 320 is
+lowered to the new figure. The whole in-process gate ran in 74.8 s before and
+72.8 s after.

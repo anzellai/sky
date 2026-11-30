@@ -285,6 +285,41 @@ ranges and links off (`FORCE_EAGER_GROUND`) and compares the run and the whole
 `World`, and a seeded property test runs random unifies, reads, snapshots and
 rollbacks over random ground shapes against the node-by-node store.
 
+**A ground descriptor is a DAG shared by a whole check (#350 cause 1, v0.32.5
+C2).** A `GroundShape` is one node (its head and its children as shared
+`Arc` sub-descriptors), not a flat list of the expanded nodes: `ends[i]` holds
+the flat nodes in the first `i + 1` children, so `GroundShape::locate(offset)`
+finds the node at a flat postorder offset by walking down from the root. The
+logical ids of an instance are still the flat offsets of the expanded tree, so
+every id, `t<id>` name, frozen range and `GroundMerges` run is what the flat
+descriptor gave (two equal sub-trees still have the same postorder layout, and
+the run of a node is `offset + 1 - size ..= offset`). A frozen node is read
+through `FrozenView`: the instance's root descriptor and the flat offset, plus
+the node located; its parent comes from the path `locate` walks, never from
+the sub-descriptor, which sits at many offsets under many parents. Descriptor
+nodes are hash-consed by their exact node (`ShapeInterner`: the head as
+written, so `Int` and `Basics.Int` differ, record fields in their stored
+order, and the identity of each child), so equal sub-trees are one
+sub-descriptor and `same_subtree` answers a shared pair by pointer. A check
+(`check_modules_with_world_reporting`) and a one-shot lowering open a
+`ground_shape_scope`: one `ShapeCache` (the hash-cons table, and the
+descriptor of each ground node of the world's declaration store, keyed by
+`SigKey` and kept only for a store whose `Arc<WorldDecls>` the cache holds, so
+an address is never reused) for every inference run on that thread, dropped
+when the check or lowering returns and never part of a query output. Without a
+scope a run keeps its own cache. A `Model` inlined in N distinct signatures is
+so one descriptor for the check (`ground_shape_nodes`, cumulative payload
+units of descriptor nodes allocated, is linear and asserted by the memory
+gate). An instance that does not fit (more than `MAX_GROUND_NODES` expanded
+nodes, or ids past `GROUND_ID_LIMIT`, the id space less 2^28 kept for ordinary
+variables) is an `[E2001]` "too large to check" diagnostic and the `Error`
+type, never the id-limit panic; the declaration store saturates a ground count
+past `u32::MAX`. The flat descriptor is kept in `cfg(test)` as the oracle: a
+property test compares content, read-back, interning, size and parent at every
+offset, `same_subtree` on random pairs, and the random-unify property test and
+the `infer_readback_tests` differential (with `FORCE_NO_GROUND_SUBTREES`, the
+node-by-node build with no descriptor) run with the shared cache.
+
 **The #166 call-site harvest is demanded only when it is read, and is linear.**
 When a param's declared type gives no closed record, the close of an update of
 that param reads the closed record its callers pass (`callsite_param_records_query`).

@@ -66,7 +66,7 @@ pub use sigspine::{SigSpine, SigSpines};
 // The one irrefutability check (v0.32.0): every binder position, including the
 // bind lines of a `let` block, calls it.
 pub use exhaustive::{check_binder, first_refutable, Binder};
-pub use unify::{SuperType, UnionFind};
+pub use unify::{ground_shape_scope, GroundShapeScope, SuperType, UnionFind};
 
 /// An arena-allocated type-variable id. Replaces `UF.Point` pointer identity
 /// with a plain integer compared by `==` (doc 06, L3).

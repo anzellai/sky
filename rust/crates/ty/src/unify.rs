@@ -25,8 +25,11 @@ use std::sync::{
 
 #[path = "unify_ground.rs"]
 mod ground;
-pub(crate) use ground::GroundShape;
-use ground::{FrozenRef, FrozenView, GroundNode};
+pub(crate) use ground::{current_shape_cache, GroundShape, ShapeCache, MAX_GROUND_NODES};
+#[cfg(test)]
+pub(crate) use ground::{flat, SHAPE_NODES_PROBE};
+pub use ground::{ground_shape_scope, GroundShapeScope};
+use ground::{FrozenRef, FrozenView, Head};
 
 /// The bounds a type variable can carry: Elm's four built-in super-vars
 /// (`Type.hs:62`) plus `Encodable` (v0.27.0, B-1). NOT typeclasses (doc 03
@@ -232,6 +235,26 @@ enum RootPayload {
 /// returned, or passed through parameter unification/callbacks.
 struct OwnedApplicationResult {
     result: TyVarId,
+}
+
+/// The logical ids frozen instances may take: all but the last 2^28. A
+/// frozen instance takes its ids without storing them (#350 1d), so a large
+/// ground type used many times can reach the end of the id space with
+/// little memory. It is refused there (a diagnostic, [`ground_fits`]), and
+/// the ids past this point stay for ordinary variables, each of which is a
+/// stored slot: 2^28 of them is more memory than a build has, so the
+/// ordinary id assert ([`Slots::push`]) is never reached.
+const GROUND_ID_LIMIT: usize = u32::MAX as usize - (1 << 28);
+
+/// May an instance of `nodes` nodes take the ids from `start`? Not when it
+/// is empty, larger than [`MAX_GROUND_NODES`] or would pass
+/// [`GROUND_ID_LIMIT`].
+fn ground_fits(start: usize, nodes: usize) -> bool {
+    nodes > 0
+        && nodes <= MAX_GROUND_NODES
+        && start
+            .checked_add(nodes)
+            .is_some_and(|end| end <= GROUND_ID_LIMIT)
 }
 
 /// One interval of logical IDs with no stored slot of their own.
@@ -482,21 +505,16 @@ impl Slots {
 
     /// One ground instance of `shape`: its interior nodes become a frozen
     /// range of virtual IDs and its root (the last node, postorder) the one
-    /// stored slot. Returns the root's ID.
-    fn push_frozen(&mut self, shape: Arc<GroundShape>) -> TyVarId {
+    /// stored slot. Returns the root's ID, or `None` (nothing allocated) when
+    /// the instance does not fit ([`ground_fits`]): the caller reports a
+    /// diagnostic.
+    fn push_frozen(&mut self, shape: Arc<GroundShape>) -> Option<TyVarId> {
         let nodes = shape.len();
         let start = self.logical_len;
-        let end = start
-            .checked_add(nodes)
-            .expect("type-variable ID limit exceeded");
-        assert!(
-            nodes > 0 && end - 1 <= u32::MAX as usize,
-            "type-variable ID limit exceeded"
-        );
-        debug_assert!(
-            shape.parents[nodes - 1].is_none(),
-            "the last node is the root"
-        );
+        if !ground_fits(start, nodes) {
+            return None;
+        }
+        let end = start + nodes;
         let origin = TyVarId(start as u32);
         let interior = nodes - 1;
         if interior > 0 {
@@ -510,15 +528,12 @@ impl Slots {
             self.skipped_len += interior;
             self.logical_len += interior;
         }
+        debug_assert_eq!(interior, shape.len() - 1, "the last node is the root");
         self.push(Slot::Frozen {
-            frozen: FrozenRef {
-                shape,
-                origin,
-                node: interior,
-            },
+            frozen: FrozenRef::root(shape, origin),
             rank: 0,
         });
-        TyVarId((end - 1) as u32)
+        Some(TyVarId((end - 1) as u32))
     }
 
     fn reserve_unreachable_ids(&mut self, count: usize) {
@@ -600,11 +615,11 @@ impl Slots {
             Loc::Dense(d) => SlotView::of(self.dense.get(d)),
             Loc::Thawed(t) => SlotView::of(self.thawed.slots.get(t)),
             Loc::Virtual(gap, node) => SlotView::Frozen(
-                FrozenView {
-                    shape: gap.frozen.as_ref().unwrap(),
-                    origin: TyVarId(gap.start as u32),
+                FrozenView::new(
+                    gap.frozen.as_ref().unwrap(),
+                    TyVarId(gap.start as u32),
                     node,
-                },
+                ),
                 0,
             ),
         }
@@ -627,11 +642,11 @@ impl Slots {
             }
             Loc::Thawed(t) => Err(t),
             Loc::Virtual(gap, node) => Ok(Slot::Frozen {
-                frozen: FrozenRef {
-                    shape: gap.frozen.clone().unwrap(),
-                    origin: TyVarId(gap.start as u32),
+                frozen: FrozenRef::new(
+                    gap.frozen.clone().unwrap(),
+                    TyVarId(gap.start as u32),
                     node,
-                },
+                ),
                 rank: 0,
             }),
         };
@@ -682,11 +697,11 @@ impl Slots {
             return None;
         }
         let gap = self.gap(id).ok()?;
-        Some(FrozenView {
-            shape: gap.frozen.as_ref()?,
-            origin: TyVarId(gap.start as u32),
-            node: id - gap.start,
-        })
+        Some(FrozenView::new(
+            gap.frozen.as_ref()?,
+            TyVarId(gap.start as u32),
+            id - gap.start,
+        ))
     }
 
     /// Where the occurs check marks `id` (a root) visited; `None` for an
@@ -976,14 +991,30 @@ impl UnionFind {
     /// only the root is returned at birth. Only the root is stored: the
     /// interior nodes are a frozen range of virtual IDs (#350 1d,
     /// [`SkippedIds`]), so an instance costs one slot whatever its size.
-    pub(crate) fn fresh_ground_constructor(&mut self, shape: Arc<GroundShape>) -> TyVarId {
+    ///
+    /// `None` (nothing allocated) when the instance does not fit
+    /// ([`ground_fits`]): the caller reports a diagnostic, never a panic.
+    pub(crate) fn try_fresh_ground(&mut self, shape: Arc<GroundShape>) -> Option<TyVarId> {
+        let nodes = shape.len();
+        if !ground_fits(self.slots.len(), nodes) {
+            return None;
+        }
         self.ground_created = true;
-        crate::counters::UF_FROZEN_SLOTS.add(shape.nodes.len() as u64);
+        // Logical: the ids the instance takes, not slots stored (a frozen
+        // range stores its root only).
+        crate::counters::UF_FROZEN_SLOTS.add(nodes as u64);
         #[cfg(test)]
         if FORCE_EAGER_GROUND.with(|f| f.get()) {
-            return self.fresh_ground_eager(shape);
+            return Some(self.fresh_ground_eager(shape));
         }
         self.slots.push_frozen(shape)
+    }
+
+    /// [`Self::try_fresh_ground`] of a shape that fits (tests).
+    #[cfg(test)]
+    pub(crate) fn fresh_ground_constructor(&mut self, shape: Arc<GroundShape>) -> TyVarId {
+        self.try_fresh_ground(shape)
+            .expect("a test ground instance fits")
     }
 
     /// The reference of the differential tests: one stored frozen slot per
@@ -992,20 +1023,16 @@ impl UnionFind {
     fn fresh_ground_eager(&mut self, shape: Arc<GroundShape>) -> TyVarId {
         let start = self.slots.len();
         let end = start
-            .checked_add(shape.nodes.len())
+            .checked_add(shape.len())
             .expect("type-variable ID limit exceeded");
         assert!(
             end > start && end - 1 <= u32::MAX as usize,
             "type-variable ID limit exceeded"
         );
         let origin = TyVarId(start as u32);
-        for node in 0..shape.nodes.len() {
+        for node in 0..shape.len() {
             self.slots.push(Slot::Frozen {
-                frozen: FrozenRef {
-                    shape: shape.clone(),
-                    origin,
-                    node,
-                },
+                frozen: FrozenRef::new(shape.clone(), origin, node),
                 rank: 0,
             });
         }
@@ -1027,16 +1054,12 @@ impl UnionFind {
         let mut cursor = self.root_raw(id);
         let mut ancestors = Vec::new();
         while let SlotView::Frozen(frozen, _) = self.slots.view(cursor.0 as usize) {
-            let Some(parent) = frozen.shape.parents[frozen.node] else {
+            // The parent from the path that locates the node (#350 C2).
+            let Some(parent) = frozen.parent() else {
                 break;
             };
             let origin = frozen.origin;
-            let parent_id = TyVarId(
-                origin
-                    .0
-                    .checked_add(u32::try_from(parent).expect("ground node limit"))
-                    .expect("ground ID limit"),
-            );
+            let parent_id = frozen.id(parent);
             let root = self.root_raw(parent_id);
             if !matches!(self.slots.view(root.0 as usize), SlotView::Frozen(frozen, _) if frozen.origin == origin && frozen.node == parent)
             {
@@ -1114,11 +1137,7 @@ impl UnionFind {
         let child = crate::unify::flat_children(flat)
             .into_iter()
             .find_map(|c| self.slots.frozen_home(c))?;
-        let node = FrozenView {
-            shape: child.shape,
-            origin: child.origin,
-            node: child.shape.parents[child.node]?,
-        };
+        let node = FrozenView::new(child.shape, child.origin, child.parent()?);
         Some((node, false))
     }
 
@@ -1163,33 +1182,31 @@ impl UnionFind {
             };
             // The child is in the class of the matching ID of `a`'s run:
             // node by node pairs the other side's node with that class.
-            let mut child = |c: TyVarId, n: usize| {
-                (c == a.id(n) || self.merged_root(c) == self.merged_root(a.id(n)))
-                    && self.has_layout(
-                        c,
-                        FrozenView {
-                            shape: a.shape,
-                            origin: a.origin,
-                            node: n,
-                        },
-                        misses,
-                    )
+            // Child `i` of `a`, located in O(1) from `a` (#350 C2).
+            let mut child = |c: TyVarId, i: usize| {
+                let k = a.child_view(i);
+                (c == a.id(k.node) || self.merged_root(c) == self.merged_root(a.id(k.node)))
+                    && self.has_layout(c, k, misses)
             };
-            match (flat, a.ground()) {
-                (FlatTy::App(n, xs), GroundNode::App(m, ys)) => {
-                    n == m && xs.len() == ys.len() && xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
+            let g = a.at();
+            match (flat, g.head()) {
+                (FlatTy::App(n, xs), Head::App(m)) => {
+                    n == m
+                        && xs.len() == g.arity()
+                        && xs.iter().enumerate().all(|(i, &x)| child(x, i))
                 }
-                (FlatTy::Fun(p, q), GroundNode::Fun(c, d)) => child(*p, *c) && child(*q, *d),
-                (FlatTy::Tuple(xs), GroundNode::Tuple(ys)) => {
-                    xs.len() == ys.len() && xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
+                (FlatTy::Fun(p, q), Head::Fun) => child(*p, 0) && child(*q, 1),
+                (FlatTy::Tuple(xs), Head::Tuple) => {
+                    xs.len() == g.arity() && xs.iter().enumerate().all(|(i, &x)| child(x, i))
                 }
-                (FlatTy::Record(fs, None), GroundNode::Record(gs)) => {
-                    fs.len() == gs.len()
-                        && gs
+                (FlatTy::Record(fs, None), Head::Record(names)) => {
+                    fs.len() == names.len()
+                        && names
                             .iter()
-                            .all(|(n, y)| fs.get(n).is_some_and(|&x| child(x, *y)))
+                            .enumerate()
+                            .all(|(i, n)| fs.get(n).is_some_and(|&x| child(x, i)))
                 }
-                (FlatTy::Unit, GroundNode::Unit) => true,
+                (FlatTy::Unit, Head::Unit) => true,
                 _ => false,
             }
         })
@@ -1224,7 +1241,7 @@ impl UnionFind {
         } else {
             (ra, fa, fb)
         };
-        let size = kept.shape.sizes[kept.node];
+        let size = kept.size();
         let start = dropped.id(dropped.node + 1 - size).0;
         let end = dropped.id(dropped.node).0;
         let target = kept.id(kept.node + 1 - size).0;
@@ -1545,9 +1562,10 @@ impl UnionFind {
     /// a node is frozen no id below it was written (a write exposes the id,
     /// which thaws its frozen ancestors first), so the descriptor is its
     /// type, and reading it so stores and thaws nothing.
-    pub(crate) fn frozen_root(&self, root: TyVarId) -> Option<(&GroundShape, usize)> {
+    /// Returns the node's sub-descriptor.
+    pub(crate) fn frozen_root(&self, root: TyVarId) -> Option<&GroundShape> {
         match self.slots.view(root.0 as usize) {
-            SlotView::Frozen(f, _) => Some((&**f.shape, f.node)),
+            SlotView::Frozen(f, _) => Some(&**f.sub()),
             _ => None,
         }
     }
@@ -1558,8 +1576,8 @@ impl UnionFind {
         let root = self.find(v);
         match self.slots.view(root.0 as usize) {
             SlotView::Root(Content::Structure(FlatTy::App(name, _)), _) => Some(name),
-            SlotView::Frozen(frozen, _) => match frozen.ground() {
-                GroundNode::App(name, _) => Some(name),
+            SlotView::Frozen(frozen, _) => match frozen.at().head() {
+                Head::App(name) => Some(name),
                 _ => None,
             },
             _ => None,
@@ -1813,7 +1831,7 @@ impl UnionFind {
         let is_fun = match self.slots.view(ra.0 as usize) {
             SlotView::Root(Content::Structure(FlatTy::Fun(..)), _) => true,
             SlotView::Frozen(frozen, _) => {
-                matches!(frozen.ground(), GroundNode::Fun(..))
+                matches!(frozen.at().head(), Head::Fun)
             }
             _ => false,
         };
@@ -4942,9 +4960,10 @@ mod ground_constructor_tests {
         let ty = sample();
         let shape = GroundShape::constructor(&ty).unwrap();
         let record = shape
+            .flat_for_test()
             .nodes
             .iter()
-            .position(|n| matches!(n, GroundNode::Record(_)))
+            .position(|n| matches!(n, flat::GroundNode::Record(_)))
             .unwrap();
         for raw_fields in [false, true] {
             let mut runs = Vec::new();
@@ -5197,7 +5216,7 @@ mod ground_constructor_tests {
         for _ in 0..width {
             ty = fun(app("String"), ty);
         }
-        let count = GroundShape::constructor(&ty).unwrap().nodes.len();
+        let count = GroundShape::constructor(&ty).unwrap().len();
         let mut runs = Vec::new();
         for fast in [true, false] {
             let mut uf = UnionFind::new();
@@ -5240,11 +5259,12 @@ mod ground_constructor_tests {
         let ty = fun(Ty::Unit, fun(app("Int"), app("Int")));
         let shape = GroundShape::constructor(&ty).unwrap();
         let nested = shape
+            .flat_for_test()
             .nodes
             .iter()
-            .position(|n| matches!(n, GroundNode::Fun(..)))
+            .position(|n| matches!(n, flat::GroundNode::Fun(..)))
             .unwrap();
-        assert_ne!(nested, shape.nodes.len() - 1);
+        assert_ne!(nested, shape.len() - 1);
         let mut runs = Vec::new();
         for fast in [true, false] {
             let mut uf = UnionFind::new();
@@ -6293,7 +6313,10 @@ mod frozen_range_tests {
             }
         }
         let mut links = 0usize;
-        for seed in 0..300u64 {
+        // `shared`: every instance's descriptor from ONE interner (#350 C2),
+        // so equal sub-trees are one sub-descriptor at many offsets of many
+        // instances; else a private interner per instance.
+        for (seed, shared) in (0..300u64).flat_map(|s| [(s, false), (s, true)]) {
             let mut r0 = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
             // A few types, some repeated so equal shapes meet.
             let types: Vec<Ty> = (0..1 + r0.below(3)).map(|_| gen(&mut r0, 4)).collect();
@@ -6303,9 +6326,14 @@ mod frozen_range_tests {
                     let mut r = Rng(seed | 1);
                     let mut uf = UnionFind::new();
                     let mut roots = Vec::new();
+                    let mut interner = ground::ShapeInterner::default();
                     for _ in 0..2 + r.below(4) {
                         let ty = &types[r.below(types.len())];
-                        let shape = GroundShape::constructor(ty).unwrap();
+                        let shape = if shared {
+                            interner.from_ty(ty).unwrap()
+                        } else {
+                            GroundShape::constructor(ty).unwrap()
+                        };
                         roots.push(uf.fresh_ground_constructor(shape));
                     }
                     let mut log = Vec::new();
@@ -6355,11 +6383,11 @@ mod frozen_range_tests {
             assert_eq!(
                 (&runs[0].0, &runs[0].1, runs[0].2),
                 (&runs[1].0, &runs[1].1, runs[1].2),
-                "seed {seed}"
+                "seed {seed} shared {shared}"
             );
         }
         assert!(
-            links > 50,
+            links > 100,
             "the random operations linked only {links} times"
         );
     }
@@ -6491,5 +6519,389 @@ mod frozen_range_tests {
         let mut m = GroundMerges::default();
         m.insert(10, 20, 100);
         m.insert(5, 25, 300);
+    }
+}
+
+/// #350 C2: a ground descriptor is a DAG of hash-consed sub-descriptors.
+/// Every offset reads, sizes, parents, compares and reads back as the flat
+/// descriptor of before (the oracle, `ground::flat`), and an instance
+/// unifies as the node-by-node build does.
+#[cfg(test)]
+mod ground_dag_tests {
+    use super::ground::{flat::FlatShape, ShapeInterner};
+    use super::*;
+    use crate::Ty;
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            self.0 >> 33
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+    fn app(name: &str) -> Ty {
+        Ty::App(Name::new(name), vec![])
+    }
+    fn fun(a: Ty, b: Ty) -> Ty {
+        Ty::Fun(Box::new(a), Box::new(b))
+    }
+    const NAMES: [&str; 4] = ["Int", "String", "Domain.Color", "Color"];
+    /// A random ground type that often reuses a type made before it, so
+    /// equal sub-trees sit at many offsets.
+    fn gen(r: &mut Rng, depth: usize, pool: &mut Vec<Ty>) -> Ty {
+        if !pool.is_empty() && r.below(3) == 0 {
+            return pool[r.below(pool.len())].clone();
+        }
+        let t = if depth == 0 || r.below(4) == 0 {
+            if r.below(6) == 0 {
+                Ty::Unit
+            } else {
+                app(NAMES[r.below(NAMES.len())])
+            }
+        } else {
+            match r.below(4) {
+                0 => fun(gen(r, depth - 1, pool), gen(r, depth - 1, pool)),
+                1 => Ty::App(
+                    Name::new(["List", "Maybe", "Dict"][r.below(3)]),
+                    (0..1 + r.below(2))
+                        .map(|_| gen(r, depth - 1, pool))
+                        .collect(),
+                ),
+                2 => Ty::Tuple(
+                    (0..2 + r.below(2))
+                        .map(|_| gen(r, depth - 1, pool))
+                        .collect(),
+                ),
+                _ => {
+                    // Field names in a random stored order.
+                    let n = 1 + r.below(3);
+                    let mut fields: Vec<(Name, Ty)> = (0..n)
+                        .map(|i| (Name::new(&format!("f{i}")), gen(r, depth - 1, pool)))
+                        .collect();
+                    if r.below(2) == 0 {
+                        fields.reverse();
+                    }
+                    Ty::Record(fields, None)
+                }
+            }
+        };
+        pool.push(t.clone());
+        t
+    }
+
+    fn flat_content(f: &FlatShape, origin: u32, i: usize) -> Content {
+        let id = |x: usize| TyVarId(origin + x as u32);
+        Content::Structure(match &f.nodes[i] {
+            flat::GroundNode::App(n, xs) => {
+                FlatTy::App(n.clone(), xs.iter().map(|&x| id(x)).collect())
+            }
+            flat::GroundNode::Fun(a, b) => FlatTy::Fun(id(*a), id(*b)),
+            flat::GroundNode::Record(fs) => {
+                FlatTy::Record(fs.iter().map(|(n, x)| (n.clone(), id(*x))).collect(), None)
+            }
+            flat::GroundNode::Tuple(xs) => FlatTy::Tuple(xs.iter().map(|&x| id(x)).collect()),
+            flat::GroundNode::Unit => FlatTy::Unit,
+        })
+    }
+
+    /// Content, read-back type, interned table, size and parent at every
+    /// offset: the DAG (one interner for all types, and a private one per
+    /// type) equals the flat oracle built straight from the type.
+    #[test]
+    fn dag_descriptors_match_the_flat_oracle_at_every_offset() {
+        let mut checked = 0usize;
+        let mut shared_nodes = 0usize;
+        for seed in 0..200u64 {
+            let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            let mut pool = Vec::new();
+            let types: Vec<Ty> = (0..4).map(|_| gen(&mut r, 4, &mut pool)).collect();
+            let mut interner = ShapeInterner::default();
+            for ty in &types {
+                let oracle = FlatShape::from_ty(ty).unwrap();
+                for dag in [
+                    interner.from_ty(ty).unwrap(),
+                    GroundShape::constructor(ty).unwrap(),
+                ] {
+                    assert_eq!(dag.len(), oracle.nodes.len(), "{ty:?}");
+                    assert_eq!(dag.flat_for_test(), oracle, "{ty:?}");
+                    let origin = 7u32;
+                    for i in 0..dag.len() {
+                        let view = FrozenView::new(&dag, TyVarId(origin), i);
+                        assert_eq!(
+                            format!("{:?}", view.content()),
+                            format!("{:?}", flat_content(&oracle, origin, i)),
+                            "content at {i} of {ty:?}"
+                        );
+                        assert_eq!(view.size(), oracle.sizes[i], "size at {i}");
+                        assert_eq!(view.parent(), oracle.parents[i], "parent at {i}");
+                        assert_eq!(view.sub().to_ty(), oracle.to_ty(i), "to_ty at {i}");
+                        let mut b1 = crate::tytable::TyTableBuilder::new();
+                        let mut b2 = crate::tytable::TyTableBuilder::new();
+                        let r1 = view.sub().intern_into(&mut b1);
+                        let r2 = oracle.intern_into(i, &mut b2);
+                        assert_eq!(r1, r2, "interned ref at {i}");
+                        assert_eq!(b1.get(r1), b2.get(r2), "interned type at {i}");
+                        assert_eq!(b1.finish().node_count(), b2.finish().node_count());
+                        checked += 1;
+                    }
+                }
+            }
+            // The one interner shares: fewer distinct nodes than offsets.
+            shared_nodes += interner.len_for_test();
+        }
+        assert!(checked > 5000, "offsets checked: {checked}");
+        assert!(
+            shared_nodes < checked / 2,
+            "{shared_nodes} nodes for {checked} offsets"
+        );
+    }
+
+    /// `same_subtree` on the DAG answers what the flat oracle answers, on
+    /// random pairs of offsets of random instances, a shared sub-descriptor
+    /// at different offsets included.
+    #[test]
+    fn same_subtree_matches_the_flat_oracle_on_random_pairs() {
+        let (mut equal, mut shared_at_two_offsets) = (0usize, 0usize);
+        for seed in 0..200u64 {
+            let mut r = Rng(seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1);
+            let mut pool = Vec::new();
+            let types: Vec<Ty> = (0..3).map(|_| gen(&mut r, 4, &mut pool)).collect();
+            let mut interner = ShapeInterner::default();
+            let dags: Vec<Arc<GroundShape>> = types
+                .iter()
+                .enumerate()
+                .map(|(k, t)| {
+                    if k == 2 {
+                        GroundShape::constructor(t).unwrap()
+                    } else {
+                        interner.from_ty(t).unwrap()
+                    }
+                })
+                .collect();
+            let flats: Vec<FlatShape> = types
+                .iter()
+                .map(|t| FlatShape::from_ty(t).unwrap())
+                .collect();
+            for _ in 0..200 {
+                let (x, y) = (r.below(3), r.below(3));
+                let (i, j) = (r.below(dags[x].len()), r.below(dags[y].len()));
+                let a = FrozenView::new(&dags[x], TyVarId(0), i);
+                let b = FrozenView::new(&dags[y], TyVarId(1000), j);
+                let want = flats[x].same_subtree(i, &flats[y], j);
+                assert_eq!(a.same_subtree(&b), want, "seed {seed}: {x}@{i} vs {y}@{j}");
+                equal += want as usize;
+                if want && Arc::ptr_eq(a.sub(), b.sub()) && (x, i) != (y, j) {
+                    shared_at_two_offsets += 1;
+                }
+            }
+        }
+        assert!(equal > 1000, "equal pairs: {equal}");
+        assert!(
+            shared_at_two_offsets > 100,
+            "shared pairs: {shared_at_two_offsets}"
+        );
+    }
+
+    /// The hash-cons key is the exact node: one record in two field orders,
+    /// and a bare and a qualified name, are not one descriptor and do not
+    /// compare equal (the flat oracle says the same).
+    #[test]
+    fn field_order_and_name_spelling_are_part_of_the_key() {
+        let ab = Ty::Record(
+            vec![
+                (Name::new("a"), app("Int")),
+                (Name::new("b"), app("String")),
+            ],
+            None,
+        );
+        let ba = Ty::Record(
+            vec![
+                (Name::new("b"), app("String")),
+                (Name::new("a"), app("Int")),
+            ],
+            None,
+        );
+        let mut interner = ShapeInterner::default();
+        let (x, y) = (
+            interner.from_ty(&ab).unwrap(),
+            interner.from_ty(&ba).unwrap(),
+        );
+        assert!(!Arc::ptr_eq(&x, &y));
+        assert!(!GroundShape::same_tree(&x, &y));
+        let (fx, fy) = (
+            FlatShape::from_ty(&ab).unwrap(),
+            FlatShape::from_ty(&ba).unwrap(),
+        );
+        assert!(!fx.same_subtree(2, &fy, 2));
+        // Read back, both are the record sorted by name.
+        assert_eq!(x.to_ty(), y.to_ty());
+        let bare = interner.from_ty(&app("Int")).unwrap();
+        let qual = interner.from_ty(&app("Basics.Int")).unwrap();
+        assert!(!Arc::ptr_eq(&bare, &qual) && !GroundShape::same_tree(&bare, &qual));
+        // The same record again is the same descriptor.
+        assert!(Arc::ptr_eq(&x, &interner.from_ty(&ab).unwrap()));
+        // And `ab` / `ba` in two instances do not link: they unify node by
+        // node (fields matched by name), as before.
+        for nodewise in [false, true] {
+            let run = || {
+                let mut uf = UnionFind::new();
+                let p = uf.fresh_ground_constructor(x.clone());
+                let q = uf.fresh_ground_constructor(y.clone());
+                let ok = uf.unify(p, q).is_ok();
+                (ok, uf.ground_merges.is_empty())
+            };
+            let (ok, no_links) = if nodewise {
+                FORCE_EAGER_GROUND.with(|g| g.set(true));
+                let o = run();
+                FORCE_EAGER_GROUND.with(|g| g.set(false));
+                o
+            } else {
+                run()
+            };
+            assert!(ok && no_links, "nodewise {nodewise}");
+        }
+    }
+
+    /// A sub-descriptor that sits at two offsets of one instance: a deep
+    /// interior id of its second copy is exposed (read, so its ancestors
+    /// thaw), then two equal parents link. Every class and type equals the
+    /// node-by-node build.
+    #[test]
+    fn an_exposed_deep_id_of_a_shared_sub_descriptor_then_a_link_matches_node_by_node() {
+        // S = { a : List (Maybe Int), b : ( Int, String ) }, T = ( S, S ).
+        let s = Ty::Record(
+            vec![
+                (
+                    Name::new("a"),
+                    Ty::App(
+                        Name::new("List"),
+                        vec![Ty::App(Name::new("Maybe"), vec![app("Int")])],
+                    ),
+                ),
+                (Name::new("b"), Ty::Tuple(vec![app("Int"), app("String")])),
+            ],
+            None,
+        );
+        let t = Ty::Tuple(vec![s.clone(), s]);
+        let mut interner = ShapeInterner::default();
+        let shape = interner.from_ty(&t).unwrap();
+        let (left, right) = {
+            let root = shape.at(shape.len() - 1);
+            (root.child_at(0), root.child_at(1))
+        };
+        assert!(
+            Arc::ptr_eq(left.sub, right.sub),
+            "one sub-descriptor at two offsets"
+        );
+        assert_ne!(left.base, right.base);
+        // The `Maybe Int` inside the second copy: offset base + 2.
+        let deep = right.base + 1;
+        for depth_pick in [deep, right.base, right.offset(), left.base + 1] {
+            let run = || {
+                let mut uf = UnionFind::new();
+                let a = uf.fresh_ground_constructor(shape.clone());
+                let origin = a.0 + 1 - shape.len() as u32;
+                let id = TyVarId(origin + depth_pick as u32);
+                // Expose it: a write through a fresh variable.
+                let v = uf.fresh_flex();
+                let bound = uf.unify(v, id).is_ok();
+                let b = uf.fresh_ground_constructor(shape.clone());
+                let linked = uf.unify(a, b).is_ok();
+                let c = uf.fresh_ground_constructor(shape.clone());
+                let later = uf.unify(c, b).is_ok();
+                ((bound, linked, later), classes(&uf), uf.var_count())
+            };
+            let l = run();
+            FORCE_EAGER_GROUND.with(|g| g.set(true));
+            let e = run();
+            FORCE_EAGER_GROUND.with(|g| g.set(false));
+            assert_eq!(l, e, "exposed offset {depth_pick}");
+        }
+    }
+
+    fn classes(uf: &UnionFind) -> Vec<(u32, String)> {
+        let mut uf = uf.clone();
+        let n = uf.var_count();
+        let roots: Vec<TyVarId> = (0..n).map(|i| uf.find(TyVarId(i as u32))).collect();
+        let mut least: HashMap<TyVarId, u32> = HashMap::new();
+        for (i, r) in roots.iter().enumerate() {
+            least.entry(*r).or_insert(i as u32);
+        }
+        (0..n)
+            .map(|i| (least[&roots[i]], read(&mut uf, TyVarId(i as u32), 8)))
+            .collect()
+    }
+    fn read(uf: &mut UnionFind, id: TyVarId, depth: usize) -> String {
+        if depth == 0 {
+            return "…".into();
+        }
+        match uf.content(id) {
+            Content::Structure(FlatTy::App(n, xs)) => format!(
+                "{}[{}]",
+                n.as_str(),
+                xs.iter()
+                    .map(|&x| read(uf, x, depth - 1))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            Content::Structure(FlatTy::Fun(a, b)) => {
+                format!("({}->{})", read(uf, a, depth - 1), read(uf, b, depth - 1))
+            }
+            Content::Structure(FlatTy::Record(fs, ext)) => format!(
+                "{{{}{}}}",
+                fs.iter()
+                    .map(|(n, &x)| format!("{}:{}", n.as_str(), read(uf, x, depth - 1)))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                if ext.is_some() { "|.." } else { "" }
+            ),
+            Content::Structure(FlatTy::Tuple(xs)) => format!(
+                "({})",
+                xs.iter()
+                    .map(|&x| read(uf, x, depth - 1))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            Content::Structure(FlatTy::Unit) => "()".into(),
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// An instance larger than [`MAX_GROUND_NODES`] is refused (the caller
+    /// reports a diagnostic), allocating nothing: never a panic.
+    #[test]
+    fn an_instance_past_the_ground_limit_is_refused_not_a_panic() {
+        // A doubling chain: T0 = Int, Tk = ( Tk-1, Tk-1 ). 2^(k+1) - 1 nodes,
+        // k + 1 descriptor nodes.
+        let mut interner = ShapeInterner::default();
+        let mut t = interner.from_ty(&app("Int")).unwrap();
+        let mut ty_small = app("Int");
+        for k in 1..=40 {
+            t = interner
+                .node_for_test(super::ground::Head::Tuple, vec![t.clone(), t])
+                .unwrap();
+            if k <= 3 {
+                ty_small = Ty::Tuple(vec![ty_small.clone(), ty_small]);
+            }
+        }
+        assert_eq!(t.len(), (1usize << 41) - 1);
+        assert_eq!(interner.len_for_test(), 41);
+        let mut uf = UnionFind::new();
+        let before = uf.var_count();
+        assert!(uf.try_fresh_ground(t).is_none());
+        assert_eq!(uf.var_count(), before, "nothing allocated");
+        // A small one still fits, and its descriptor is the flat oracle's.
+        let small = interner.from_ty(&ty_small).unwrap();
+        assert_eq!(
+            small.flat_for_test(),
+            FlatShape::from_ty(&ty_small).unwrap()
+        );
+        assert!(uf.try_fresh_ground(small).is_some());
     }
 }

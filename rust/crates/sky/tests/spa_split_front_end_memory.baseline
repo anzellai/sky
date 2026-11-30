@@ -1,8 +1,10 @@
 # Peak live heap bytes per phase and size (phase size bytes), measured by
 # spa_split_front_end_memory.rs. Lower a figure when a change lowers it.
+# `distinct-parent` and `pointfree-parent`: the parent phase of the app
+# built with `--distinct-types` (and `--point-free`), #350 C2.
 parent 24 52460847
 parent 160 55966210
-parent 320 62048404
+parent 320 60805725
 split 24 1557393
 split 160 12966049
 split 320 39945240
@@ -12,3 +14,9 @@ backend 320 115611793
 frontend 24 62087616
 frontend 160 81310476
 frontend 320 110810247
+distinct-parent 24 52476829
+distinct-parent 160 56083642
+distinct-parent 320 60967469
+pointfree-parent 24 52474041
+pointfree-parent 160 56100630
+pointfree-parent 320 61000617

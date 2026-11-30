@@ -1172,6 +1172,10 @@ fn check_modules_with_world_reporting(
     to_check: &[ModuleId],
     report_types: bool,
 ) -> CheckOutput {
+    // One ground descriptor cache for every inference run of this check
+    // (#350 C2): a ground sub-tree many signatures share is built once.
+    // Caller-owned, dropped when the check returns.
+    let _shapes = crate::ground_shape_scope(&world);
     let sky = db.as_sky_db();
     let mut out = CheckOutput::default();
 

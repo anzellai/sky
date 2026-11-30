@@ -120,13 +120,15 @@ const BOUND: f64 = 2.3;
 /// `body_table_nodes` since a one-shot lowering keeps one type table for all
 /// its defs (P3, cause 5); `uf_peak_slots` since a ground instance is one
 /// stored slot and equal ground types unify by linking their roots (1d / 1c,
-/// cause 1).
+/// cause 1); `ground_shape_nodes` (cumulative) since a ground descriptor is a
+/// DAG hash-consed per check and per one-shot lowering (C2, cause 1).
 const ASSERTED: &[&str] = &[
     "goty",
     "decl_nodes",
     "sig_materialised_nodes",
     "body_table_nodes",
     "uf_peak_slots",
+    "ground_shape_nodes",
 ];
 
 /// The counters also asserted linear on the app with `distinct` payload
@@ -138,11 +140,15 @@ const ASSERTED: &[&str] = &[
 /// (`--point-free`: `stampK = \model -> { outK = … }`): such a def has no
 /// value parameter, so the lowerer reads its whole signature as the type
 /// after its parameters, and the `Model` inside it must still be shared.
+///
+/// `ground_shape_nodes` is the one these shapes make quadratic without the
+/// DAG descriptor: N distinct signatures each inline `Model` (#350 C2).
 const ASSERTED_DISTINCT: &[&str] = &[
     "decl_nodes",
     "sig_materialised_nodes",
     "body_table_nodes",
     "uf_peak_slots",
+    "ground_shape_nodes",
 ];
 
 /// The phases that must infer each def at most once (`infer_max_per_def`):
@@ -383,11 +389,12 @@ fn run() {
     }
 
     // The same app with a distinct payload type per builder, then with those
-    // builders point-free: the counters only (the byte ratchet is the plain
-    // app's). Their peaks are printed.
-    for (shape, label) in [
-        (Shape::Distinct, "distinct"),
-        (Shape::PointFree, "point-free"),
+    // builders point-free: the counters, and the parent phase's peak bytes
+    // (`distinct-parent`, `pointfree-parent` in the baseline: the phase whose
+    // peak the DAG descriptor fixed, #350 C2). The other peaks are printed.
+    for (shape, label, ratchet) in [
+        (Shape::Distinct, "distinct", "distinct-parent"),
+        (Shape::PointFree, "point-free", "pointfree-parent"),
     ] {
         let distinct: Vec<[Phase; 4]> = sizes.iter().map(|&n| measure(n, shape)).collect();
         for (pi, name) in PHASES.iter().enumerate() {
@@ -397,6 +404,9 @@ fn run() {
                 distinct[1][pi].peak >> 20,
                 distinct[2][pi].peak >> 20
             );
+        }
+        for (si, n) in sizes.iter().enumerate() {
+            measured.push((ratchet.to_string(), *n, distinct[si][0].peak));
         }
         for (pi, name) in PHASES.iter().enumerate() {
             // Every counter is printed; the ones in ASSERTED_DISTINCT are

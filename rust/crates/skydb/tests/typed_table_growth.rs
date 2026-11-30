@@ -160,9 +160,17 @@ fn growth_failures(
     bad
 }
 
-/// The counters of the shared type table: read-back, owned rebuilds, the
+/// The counters of the shared type table: read-back, owned rebuilds (from
+/// the scheme store and from body tables, counted apart since #350 C2), the
 /// `[E2008]` key scan, interning and the lowerer's Go-type mapping.
-const TABLE_COUNTERS: &[&str] = &["readback", "owned_rebuild", "dictkey", "intern", "goty"];
+const TABLE_COUNTERS: &[&str] = &[
+    "readback",
+    "scheme_rebuild",
+    "body_rebuild",
+    "dictkey",
+    "intern",
+    "goty",
+];
 
 /// The unifier's original occurs/record-field growth contract. Ground
 /// constructor payloads, owned accessor complements and private pipeline

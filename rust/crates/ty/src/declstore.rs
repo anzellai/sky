@@ -44,6 +44,9 @@ impl NodeRef for SigRef {
     fn index(self) -> usize {
         self.0 as usize
     }
+    fn note_rebuild() {
+        crate::counters::SCHEME_REBUILD_NODES.bump();
+    }
 }
 
 /// A hash-consed store of declared types.
@@ -52,7 +55,8 @@ pub(crate) struct DeclStore {
     table: Table<SigRef>,
     /// Per node: the TREE node count of the sub-tree rooted there when it is
     /// ground (no variable, no error type, no open row, no record with a field
-    /// twice: the rule of `infer::ground_mask`), else 0. `Unit` is 1.
+    /// twice: the rule of `infer::ground_mask`), else 0. `Unit` is 1. A count
+    /// past `u32::MAX` is held as `u32::MAX`.
     /// Computed bottom-up when the node is stored.
     ground: Vec<u32>,
     /// The dedup index, present while the store is written. Dropped by
@@ -76,6 +80,12 @@ impl Clone for DeclStore {
 }
 
 impl DeclStore {
+    /// This store's address: with a node reference, the identity of a node
+    /// across the stores of one world ([`SigKey`]).
+    pub(crate) fn address(&self) -> usize {
+        self as *const DeclStore as usize
+    }
+
     /// Rebuild the owned type stored at `r`.
     pub(crate) fn get(&self, r: SigRef) -> Ty {
         self.table.get(r)
@@ -178,7 +188,11 @@ impl DeclStore {
                 if g == 0 {
                     return 0;
                 }
-                total = total.checked_add(g).expect("type node limit");
+                // A count past `u32::MAX` (an alias chain that doubles at
+                // each step) stays at `u32::MAX`: "ground, too large to
+                // count". An instance of it is a diagnostic
+                // (`unify_ground::MAX_GROUND_NODES`), never a panic.
+                total = total.saturating_add(g);
             }
             total
         };
@@ -313,6 +327,14 @@ pub(crate) fn deep_eq(
 /// output.
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct SigKey(usize, SigRef);
+
+impl SigKey {
+    /// The address of the store this key's node lives in
+    /// ([`DeclStore::address`]).
+    pub(crate) fn store(&self) -> usize {
+        self.0
+    }
+}
 
 /// One stored scheme: its quantified variables and its type in the store.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -569,7 +591,7 @@ impl<'w> SigView<'w> {
     /// with one key spell one type. A cache keyed by it must not outlive the
     /// store (an `Infer` run borrows its world for its whole life).
     pub(crate) fn key(&self) -> SigKey {
-        SigKey(self.store as *const DeclStore as usize, self.r)
+        SigKey(self.store.address(), self.r)
     }
 }
 

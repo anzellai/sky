@@ -35,6 +35,10 @@ mod sealed {
         fn from_index(i: u32) -> Self;
         #[doc(hidden)]
         fn index(self) -> usize;
+        /// Count one owned node rebuilt from a table of this reference kind
+        /// (`scheme_rebuild` or `body_rebuild`).
+        #[doc(hidden)]
+        fn note_rebuild();
     }
 }
 pub(crate) use sealed::NodeRef;
@@ -49,6 +53,9 @@ impl NodeRef for TyRef {
     }
     fn index(self) -> usize {
         self.0 as usize
+    }
+    fn note_rebuild() {
+        crate::counters::BODY_REBUILD_NODES.bump();
     }
 }
 
@@ -215,7 +222,7 @@ fn rebuild<R: NodeRef>(nodes: &[TyNode<R>], r: R) -> Ty {
 }
 
 fn rebuild_guarded<R: NodeRef>(nodes: &[TyNode<R>], r: R) -> Ty {
-    crate::counters::OWNED_REBUILD_NODES.bump();
+    R::note_rebuild();
     match &nodes[r.index()] {
         TyNode::Var(n) => Ty::Var(n.clone()),
         TyNode::Fun(a, b) => Ty::Fun(Box::new(rebuild(nodes, *a)), Box::new(rebuild(nodes, *b))),

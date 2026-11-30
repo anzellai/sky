@@ -2,7 +2,8 @@
 //!
 //! Each counter counts the nodes one loop visits: a read-back frame, an occurs
 //! check step, a record field copied or unified, an owned type node rebuilt
-//! from a [`crate::tytable::TyTable`], a `Dict`-key walk step, a node interned,
+//! from a scheme store or a [`crate::tytable::TyTable`], a ground descriptor
+//! node allocated, a `Dict`-key walk step, a node interned,
 //! and a node mapped to a Go type by the lowerer. They exist so a test can pin
 //! how the work GROWS with the size of a program: a loop that is linear in the
 //! program doubles when the program doubles, a quadratic one quadruples
@@ -51,8 +52,13 @@ pub static OCCURS_NODES: Counter = Counter::new();
 /// Record fields copied or compared by the unifier (`content` clones of a
 /// record, `normalize_record`, `unify_records`).
 pub static RECORD_FIELDS: Counter = Counter::new();
-/// Owned `Ty` nodes rebuilt from a hash-consed table (`TyTable::get`).
-pub static OWNED_REBUILD_NODES: Counter = Counter::new();
+/// Owned `Ty` nodes rebuilt from a declaration scheme store
+/// (`DeclStore::get`, a `SigView::to_ty`): the scheme side of the owned
+/// rebuilds (#350, cause 3).
+pub static SCHEME_REBUILD_NODES: Counter = Counter::new();
+/// Owned `Ty` nodes rebuilt from a body type table (`TyTable::get` of a
+/// [`crate::BodyTypes`] or any other `TyRef` table).
+pub static BODY_REBUILD_NODES: Counter = Counter::new();
 /// `dictkey::walk` steps (the `[E2008]` scan).
 pub static DICTKEY_NODES: Counter = Counter::new();
 /// Nodes offered to a `TyTableBuilder`.
@@ -71,9 +77,19 @@ pub static UF_CLONES: Counter = Counter::new();
 /// slot that a snapshot still shares. A snapshot that copied every slot made
 /// this the size of the store times the number of snapshots (#350).
 pub static UF_COPIED_SLOTS: Counter = Counter::new();
-/// Union-find slots stored frozen: a node of a ground sub-tree held as a
-/// shared descriptor, not as its own content (#350, cause 1).
+/// Logical ids of frozen ground instances: the expanded nodes of each
+/// ground instance a union-find takes (#350, cause 1). A LOGICAL count, not
+/// storage: since 1d an instance stores its root only (its interior ids are
+/// a frozen range of virtual ids), so this grows with the uses of ground
+/// types times their size while the slots stored (`uf_slots`,
+/// `uf_peak_slots`) do not.
 pub static UF_FROZEN_SLOTS: Counter = Counter::new();
+/// Payload units (1 + the number of children) of the ground descriptor
+/// nodes allocated, cumulative (#350 C2). A descriptor is a DAG hash-consed
+/// per check and per lowering, so a sub-tree shared by many signatures (a
+/// `Model` inside N distinct `ModelN -> { outK : String }`) is allocated
+/// once, not once per signature.
+pub static GROUND_SHAPE_NODES: Counter = Counter::new();
 /// Virtual IDs of a frozen range given their own slot by a write (#350 1d):
 /// what a ground instance stores beyond its one root slot.
 pub static UF_THAWED_SLOTS: Counter = Counter::new();
@@ -188,7 +204,8 @@ pub struct Snapshot {
     pub readback_nodes: u64,
     pub occurs_nodes: u64,
     pub record_fields: u64,
-    pub owned_rebuild_nodes: u64,
+    pub scheme_rebuild_nodes: u64,
+    pub body_rebuild_nodes: u64,
     pub dictkey_nodes: u64,
     pub intern_nodes: u64,
     pub goty_nodes: u64,
@@ -198,6 +215,7 @@ pub struct Snapshot {
     pub uf_frozen_slots: u64,
     pub uf_thawed_slots: u64,
     pub uf_ground_links: u64,
+    pub ground_shape_nodes: u64,
     pub decl_nodes: u64,
     pub body_table_nodes: u64,
     pub sig_materialised_nodes: u64,
@@ -211,12 +229,13 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 19] {
+    pub fn fields(&self) -> [(&'static str, u64); 21] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
             ("record_fields", self.record_fields),
-            ("owned_rebuild", self.owned_rebuild_nodes),
+            ("scheme_rebuild", self.scheme_rebuild_nodes),
+            ("body_rebuild", self.body_rebuild_nodes),
             ("dictkey", self.dictkey_nodes),
             ("intern", self.intern_nodes),
             ("goty", self.goty_nodes),
@@ -226,6 +245,7 @@ impl Snapshot {
             ("uf_frozen", self.uf_frozen_slots),
             ("uf_thawed", self.uf_thawed_slots),
             ("uf_ground_links", self.uf_ground_links),
+            ("ground_shape_nodes", self.ground_shape_nodes),
             ("decl_nodes", self.decl_nodes),
             ("body_table_nodes", self.body_table_nodes),
             ("sig_materialised_nodes", self.sig_materialised_nodes),
@@ -243,7 +263,8 @@ impl Snapshot {
             readback_nodes: self.readback_nodes - earlier.readback_nodes,
             occurs_nodes: self.occurs_nodes - earlier.occurs_nodes,
             record_fields: self.record_fields - earlier.record_fields,
-            owned_rebuild_nodes: self.owned_rebuild_nodes - earlier.owned_rebuild_nodes,
+            scheme_rebuild_nodes: self.scheme_rebuild_nodes - earlier.scheme_rebuild_nodes,
+            body_rebuild_nodes: self.body_rebuild_nodes - earlier.body_rebuild_nodes,
             dictkey_nodes: self.dictkey_nodes - earlier.dictkey_nodes,
             intern_nodes: self.intern_nodes - earlier.intern_nodes,
             goty_nodes: self.goty_nodes - earlier.goty_nodes,
@@ -253,6 +274,7 @@ impl Snapshot {
             uf_frozen_slots: self.uf_frozen_slots - earlier.uf_frozen_slots,
             uf_thawed_slots: self.uf_thawed_slots - earlier.uf_thawed_slots,
             uf_ground_links: self.uf_ground_links - earlier.uf_ground_links,
+            ground_shape_nodes: self.ground_shape_nodes - earlier.ground_shape_nodes,
             decl_nodes: self.decl_nodes - earlier.decl_nodes,
             body_table_nodes: self.body_table_nodes - earlier.body_table_nodes,
             sig_materialised_nodes: self.sig_materialised_nodes - earlier.sig_materialised_nodes,
@@ -280,7 +302,8 @@ pub fn snapshot() -> Snapshot {
         readback_nodes: READBACK_NODES.get(),
         occurs_nodes: OCCURS_NODES.get(),
         record_fields: RECORD_FIELDS.get(),
-        owned_rebuild_nodes: OWNED_REBUILD_NODES.get(),
+        scheme_rebuild_nodes: SCHEME_REBUILD_NODES.get(),
+        body_rebuild_nodes: BODY_REBUILD_NODES.get(),
         dictkey_nodes: DICTKEY_NODES.get(),
         intern_nodes: INTERN_NODES.get(),
         goty_nodes: GOTY_NODES.get(),
@@ -290,6 +313,7 @@ pub fn snapshot() -> Snapshot {
         uf_frozen_slots: UF_FROZEN_SLOTS.get(),
         uf_thawed_slots: UF_THAWED_SLOTS.get(),
         uf_ground_links: UF_GROUND_LINKS.get(),
+        ground_shape_nodes: GROUND_SHAPE_NODES.get(),
         decl_nodes: DECL_NODES.get(),
         body_table_nodes: BODY_TABLE_NODES.get(),
         sig_materialised_nodes: SIG_MATERIALISED_NODES.get(),
