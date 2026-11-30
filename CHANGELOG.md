@@ -87,6 +87,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   (a tick, a topic or source message, a `Cmd.perform` result) is saved
   without it, on every session store. On Redis such a save keeps what is
   left of the key's TTL.
+- **An open Sky.Live tab keeps its session under a short TTL.** The SSE
+  heartbeat, which slides the TTL of an open tab, ran every 15 s whatever the
+  TTL. Under a TTL shorter than that (`SKY_LIVE_TTL=10s`), the reap expired a
+  tab that was open and connected between two heartbeats, once a `Sub.every`
+  tick no longer slid the TTL. The heartbeat now runs every third of the TTL
+  when that is shorter than 15 s (never more often than every 100 ms).
 - **An expired Sky.Live session is reaped within about one TTL.** The
   session reap ran every 60 seconds whatever the TTL, so a session with a
   short TTL stayed in memory for up to a minute after it expired. The reap

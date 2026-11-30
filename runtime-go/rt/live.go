@@ -5501,8 +5501,10 @@ func (app *liveApp) handleSSE(w http.ResponseWriter, r *http.Request) {
 	// dropped frame doesn't trip the wedge detector. 15s is a
 	// pragmatic mid-point between battery / data cost on mobile and
 	// fast detection of a wedged connection. Test code can override
-	// via the package-level sseHeartbeatInterval var.
-	heartbeat := time.NewTicker(sseHeartbeatInterval)
+	// via the package-level sseHeartbeatInterval var. Under a short session
+	// TTL it beats at a third of the TTL (sseHeartbeatFor), so an open stream
+	// keeps its session alive whatever the TTL.
+	heartbeat := time.NewTicker(sseHeartbeatFor(app.sessionTTL))
 	defer heartbeat.Stop()
 
 	for {
@@ -5826,6 +5828,32 @@ type liveBannerConfig struct {
 // tests can dial it down to milliseconds; production code never
 // rewrites it.
 var sseHeartbeatInterval = 15 * time.Second
+
+// minSSEHeartbeat is the shortest heartbeat sseHeartbeatFor derives from a
+// TTL, so a tiny TTL cannot spin the stream.
+const minSSEHeartbeat = 100 * time.Millisecond
+
+// sseHeartbeatFor is the heartbeat of an SSE stream whose session lives ttl:
+// sseHeartbeatInterval, or a third of the TTL when that is shorter. Each
+// heartbeat slides the session's lastSeen, and the reap removes a session
+// whose lastSeen is older than the TTL. A heartbeat of 15 s under a TTL of
+// 10 s let the reap expire a tab that was open and connected between two
+// heartbeats; at a third of the TTL, the open stream's session is never
+// older than the TTL when the reap runs. A zero ttl (no store) keeps the
+// default.
+func sseHeartbeatFor(ttl time.Duration) time.Duration {
+	iv := sseHeartbeatInterval
+	if ttl > 0 {
+		d := ttl / 3
+		if d < minSSEHeartbeat {
+			d = minSSEHeartbeat
+		}
+		if d < iv {
+			iv = d
+		}
+	}
+	return iv
+}
 
 const (
 	defaultReconnectingMsg = "Reconnecting…"
