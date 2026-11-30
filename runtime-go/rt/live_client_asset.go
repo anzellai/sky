@@ -1142,6 +1142,7 @@ window.addEventListener("pagehide", __skyFlushPendingBeacon);
 // request (navigation, clicks, images) queues forever and the tab appears
 // frozen. Closing here frees the slot before the next page opens its own.
 window.addEventListener("pagehide", function() {
+  __skyHiddenCount++;  // a held page-load fallback never runs (__skyUnlessLeaving)
   try { if (__skySSE) __skySSE.close(); } catch (_) {}
   __skySSE = null;
   if (__skySseReopenTimer !== null) { clearTimeout(__skySseReopenTimer); __skySseReopenTimer = null; }
@@ -3102,8 +3103,8 @@ window.addEventListener("beforeunload", function() { __skyLeavingUntil = Date.no
 // still here (a download, a 204) and runs only then. A page that was hidden
 // in the meantime (it unloaded, or went to the back/forward cache) never
 // runs it.
+// The pagehide listener that closes the SSE counts it (__skyHiddenCount).
 var __skyHiddenCount = 0;
-window.addEventListener("pagehide", function() { __skyHiddenCount++; });
 function __skyUnlessLeaving(fallback) {
   var wait = __skyLeavingUntil - Date.now();
   if (wait <= 0) { fallback(); return; }
