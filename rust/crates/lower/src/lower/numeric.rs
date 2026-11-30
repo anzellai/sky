@@ -86,7 +86,7 @@ impl Ctx<'_> {
                     .def_result_tys
                     .get(&d)
                     .cloned()
-                    .map(|t| self.goty_in(&t, &module))
+                    .map(|t| self.goty_in(&t.ty(), &module))
                     .unwrap_or(GoTy::Any);
                 self.discovered.push(d);
                 Some(GoExpr::new(

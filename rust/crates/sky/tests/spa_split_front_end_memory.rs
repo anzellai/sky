@@ -133,6 +133,11 @@ const ASSERTED: &[&str] = &[
 /// types (`xtask bench-gen --distinct-types`: each `stampK` / `auditK` returns
 /// a record of its own), so a store cannot pass the bound only by sharing
 /// one signature among all the builders.
+///
+/// The same list holds on the app whose builders are also point-free
+/// (`--point-free`: `stampK = \model -> { outK = … }`): such a def has no
+/// value parameter, so the lowerer reads its whole signature as the type
+/// after its parameters, and the `Model` inside it must still be shared.
 const ASSERTED_DISTINCT: &[&str] = &[
     "decl_nodes",
     "sig_materialised_nodes",
@@ -173,10 +178,25 @@ fn baseline_path() -> PathBuf {
 /// Write the app at size `n` and stage its `Spa.app` entry with `sky
 /// spa-split`, the synthesis `sky build --target web:app` runs. Returns the
 /// scratch directory and the staged project.
-fn stage(n: usize, distinct: bool) -> (PathBuf, PathBuf) {
+/// The shape of the generated app's payload builders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    /// One shared type, `Model -> String`.
+    Plain,
+    /// A type of its own per builder (`--distinct-types`).
+    Distinct,
+    /// A type of its own, written point-free (`--point-free`).
+    PointFree,
+}
+
+fn stage(n: usize, shape: Shape) -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!(
         "sky-spa-front-mem-{n}-{}-{}-{}",
-        if distinct { "d" } else { "p" },
+        match shape {
+            Shape::Plain => "p",
+            Shape::Distinct => "d",
+            Shape::PointFree => "f",
+        },
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -190,7 +210,8 @@ fn stage(n: usize, distinct: bool) -> (PathBuf, PathBuf) {
         modules: MODULES,
         seed: 1,
         spa: true,
-        distinct,
+        distinct: shape != Shape::Plain,
+        point_free: shape == Shape::PointFree,
     };
     bench_app::write(params, &app).unwrap();
     let out = Command::new(SKY)
@@ -232,9 +253,9 @@ fn phase<T>(f: impl FnOnce() -> T) -> (T, Phase) {
     (out, Phase { peak, counters })
 }
 
-fn measure(n: usize, distinct: bool) -> [Phase; 4] {
+fn measure(n: usize, shape: Shape) -> [Phase; 4] {
     let root = repo_root();
-    let (dir, staged) = stage(n, distinct);
+    let (dir, staged) = stage(n, shape);
     let out = dir.join("split");
     let (loaded, parent) = phase(|| {
         project::front_half_checked(&root, &staged, Some("Main"))
@@ -300,9 +321,9 @@ fn run() {
     ty::counters::track_infer_per_def(true);
     // Warm the process-wide caches (the runtime arity scan, the embedded
     // stdlib) so no measured size pays for them.
-    let _ = measure(N0, false);
+    let _ = measure(N0, Shape::Plain);
     let sizes = [N0, N, N2];
-    let runs: Vec<[Phase; 4]> = sizes.iter().map(|&n| measure(n, false)).collect();
+    let runs: Vec<[Phase; 4]> = sizes.iter().map(|&n| measure(n, Shape::Plain)).collect();
 
     let linear = (N2 - N0) as f64 / (N - N0) as f64;
     let mut failures = Vec::new();
@@ -361,41 +382,65 @@ fn run() {
         }
     }
 
-    // The same app with a distinct payload type per builder: the counters
-    // only (the byte ratchet is the plain app's).
-    let distinct: Vec<[Phase; 4]> = sizes.iter().map(|&n| measure(n, true)).collect();
-    for (pi, name) in PHASES.iter().enumerate() {
-        for &cname in ASSERTED_DISTINCT {
-            let v: Vec<f64> = distinct
-                .iter()
-                .map(|r| {
-                    r[pi]
-                        .counters
-                        .fields()
-                        .iter()
-                        .find(|(c, _)| *c == cname)
-                        .map(|(_, x)| *x as f64)
-                        .unwrap_or_else(|| panic!("no counter {cname}"))
-                })
-                .collect();
-            let r = ratio(v[0], v[1], v[2]);
-            let ok = v[2] - v[0] <= 1000.0 || r <= BOUND;
+    // The same app with a distinct payload type per builder, then with those
+    // builders point-free: the counters only (the byte ratchet is the plain
+    // app's). Their peaks are printed.
+    for (shape, label) in [
+        (Shape::Distinct, "distinct"),
+        (Shape::PointFree, "point-free"),
+    ] {
+        let distinct: Vec<[Phase; 4]> = sizes.iter().map(|&n| measure(n, shape)).collect();
+        for (pi, name) in PHASES.iter().enumerate() {
             eprintln!(
-                "  distinct {name}/{cname}: {} -> {} -> {}, ratio {r:.2}{}",
-                v[0],
-                v[1],
-                v[2],
-                if ok {
-                    " (asserted, linear)"
-                } else {
-                    " (asserted, FAILS)"
-                }
+                "{label} {name}: peak MB {} -> {} -> {} (N {N0} / {N} / {N2})",
+                distinct[0][pi].peak >> 20,
+                distinct[1][pi].peak >> 20,
+                distinct[2][pi].peak >> 20
             );
-            if !ok {
-                failures.push(format!(
-                    "distinct types: {name}/{cname} grows {r:.2}x from N={N} to N={N2} above \
+        }
+        for (pi, name) in PHASES.iter().enumerate() {
+            // Every counter is printed; the ones in ASSERTED_DISTINCT are
+            // asserted.
+            let names: Vec<&str> = distinct[0][pi]
+                .counters
+                .fields()
+                .iter()
+                .map(|(c, _)| *c)
+                .collect();
+            for &cname in &names {
+                let asserted = ASSERTED_DISTINCT.contains(&cname);
+                let v: Vec<f64> = distinct
+                    .iter()
+                    .map(|r| {
+                        r[pi]
+                            .counters
+                            .fields()
+                            .iter()
+                            .find(|(c, _)| *c == cname)
+                            .map(|(_, x)| *x as f64)
+                            .unwrap_or_else(|| panic!("no counter {cname}"))
+                    })
+                    .collect();
+                let r = ratio(v[0], v[1], v[2]);
+                let ok = v[2] - v[0] <= 1000.0 || r <= BOUND;
+                eprintln!(
+                    "  {label} {name}/{cname}: {} -> {} -> {}, ratio {r:.2}{}",
+                    v[0],
+                    v[1],
+                    v[2],
+                    match (asserted, ok) {
+                        (true, true) => " (asserted, linear)",
+                        (true, false) => " (asserted, FAILS)",
+                        (false, true) => " (linear, not asserted)",
+                        (false, false) => " (superlinear, not asserted)",
+                    }
+                );
+                if asserted && !ok {
+                    failures.push(format!(
+                        "{label} types: {name}/{cname} grows {r:.2}x from N={N} to N={N2} above \
                      N={N0} (linear {linear:.2}, bound {BOUND})"
-                ));
+                    ));
+                }
             }
         }
     }

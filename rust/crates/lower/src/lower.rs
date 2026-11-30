@@ -900,12 +900,10 @@ fn lower_program_impl(
             return None;
         }
         // No value parameter, so the spine's result is the whole signature.
-        // Only the head name is read, so neither type is rebuilt.
+        // Only the head name is read, so neither type is rebuilt: a function
+        // signature has no head.
         let head = match &e.sig {
-            Some(s) => match &**s.result() {
-                Ty::App(n, _) => Some(n),
-                _ => None,
-            },
+            Some(s) => s.result_app_name(),
             None => e.types.result_app_name(),
         };
         // Recognise ONLY the stdlib `Sky.Config.Config`, by CONFIDENT nominal
@@ -1631,7 +1629,7 @@ fn def_reference_is_forced(
         return false;
     }
     // Zero-arity: forced, unless the memoised value is itself a function.
-    !matches!(def_result_tys.get(&d).map(|t| &**t), Some(Ty::Fun(_, _)))
+    !def_result_tys.get(&d).is_some_and(|t| t.is_fun())
 }
 
 /// Whole-program pre-pass: per def, the freeze-unsafe effect kernel (fresh-value
@@ -2998,7 +2996,7 @@ impl<'a> Ctx<'a> {
         }
         if let Expr::Call(callee, _) = &self.body.exprs[e] {
             if let Expr::Var(Res::Def(d)) = &self.body.exprs[*callee] {
-                if let Some(Ty::App(n, _)) = self.def_result_tys.get(d).map(|t| &**t) {
+                if let Some(Ty::App(n, _)) = self.def_result_tys.get(d).and_then(|t| t.plain()) {
                     return ty::nominal::base(n.as_str()) == "Task";
                 }
             }
@@ -3181,7 +3179,9 @@ impl<'a> Ctx<'a> {
         // (`f : A -> B -> C` with `f x = \y -> …`) still returns the right
         // (function) type. Only used when concrete (a bare type variable adds
         // nothing over the inferred type and erases to `any` anyway).
-        let sig_ret: Option<&Ty> = sig.map(|s| &**s.result());
+        // A function type is rebuilt from the spine's parts for this def
+        // only, and dropped with `sig_ret` (#350).
+        let sig_ret: Option<std::borrow::Cow<'_, Ty>> = sig.map(|s| s.result());
         // A CONCRETE declared/inferred return type — used both as the body's
         // expected slot and the emitted Go return type. `None` when neither the
         // sig nor per-def inference pinned it to something better than `any`.
@@ -3203,7 +3203,7 @@ impl<'a> Ctx<'a> {
             Some(gt)
         } else {
             match sig_ret {
-                Some(t) if !matches!(t, Ty::Var(_)) => Some(self.goty(t)),
+                Some(t) if !matches!(&*t, Ty::Var(_)) => Some(self.goty(&t)),
                 _ => match self.types.result() {
                     Some(t) => {
                         let ty = self
@@ -3315,7 +3315,7 @@ impl<'a> Ctx<'a> {
                         let is_data = self
                             .def_result_tys
                             .get(&self.cur_def)
-                            .is_some_and(|t| is_stale_data_result(t));
+                            .is_some_and(|t| t.plain().is_some_and(is_stale_data_result));
                         if is_data {
                             let what = match kind {
                                 EffectKind::Fresh => "a clock/entropy read",
@@ -4942,7 +4942,7 @@ impl<'a> Ctx<'a> {
                         // `rt.Field` because `def_ret == any → call_ty == any`.
                         let def_ret = self.def_result_tys.get(&d).cloned();
                         let call_ty = match def_ret {
-                            Some(t) => self.goty(&t),
+                            Some(t) => self.goty(&t.ty()),
                             None => actual.clone(),
                         };
                         let fn_ty = GoTy::Func(vec![], Box::new(call_ty.clone()));
@@ -4986,7 +4986,7 @@ impl<'a> Ctx<'a> {
                             .def_result_tys
                             .get(&d)
                             .cloned()
-                            .map(|t| self.goty_in(&t, &callee_mod));
+                            .map(|t| self.goty_in(&t.ty(), &callee_mod));
                         let ref_ty = match (real_params, real_ret) {
                             (Some(ps), Some(r)) => GoTy::Func(ps, Box::new(r)),
                             _ => actual.clone(),
@@ -6390,7 +6390,7 @@ impl<'a> Ctx<'a> {
                     .def_result_tys
                     .get(&d)
                     .cloned()
-                    .map(|t| self.goty_in(&t, &callee_mod))
+                    .map(|t| self.goty_in(&t.ty(), &callee_mod))
                     .unwrap_or_else(|| actual.clone());
                 // The emitted Go function's arity is the def's value-param count.
                 let arity = self.defs.get(&d).map(|e| e.body.params.len());

@@ -337,6 +337,17 @@ impl BodyTableIntake {
     }
 }
 
+/// The head of a value signature ([`Typer::value_sig_head`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SigHead {
+    /// A nominal application, by its folded name.
+    App(crate::Name),
+    /// A function, a record, a tuple or the unit type.
+    Structural,
+    /// A type variable, or an error.
+    Open,
+}
+
 /// A reusable typed view of a whole program (stdlib + deps + entry). The world
 /// comes from `db.type_world()` — a single memoised assembly on the salsa backend
 /// (so the build's several `Typer::new` sites share one world), or an eager build
@@ -414,6 +425,21 @@ impl<'a> Typer<'a> {
     /// The declared/derived scheme for a top-level value def, if known.
     pub fn value_sig(&self, def: DefId) -> Option<Scheme> {
         self.world.value_sigs().get_scheme(&def)
+    }
+
+    /// The head of `def`'s value signature (declared, else derived), read
+    /// from the store without building the type. `None` when the def has no
+    /// signature.
+    pub fn value_sig_head(&self, def: DefId) -> Option<SigHead> {
+        use crate::tytable::TyNode;
+        let s = self.world.value_sigs().get(&def)?;
+        Some(match s.ty().node() {
+            TyNode::App(n, _) => SigHead::App(n.clone()),
+            TyNode::Fun(..) | TyNode::Record(..) | TyNode::Tuple(_) | TyNode::Unit => {
+                SigHead::Structural
+            }
+            TyNode::Var(_) | TyNode::Error => SigHead::Open,
+        })
     }
 
     /// The scheme for a constructor by its own DefId (union member).

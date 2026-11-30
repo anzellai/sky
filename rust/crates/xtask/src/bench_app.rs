@@ -57,6 +57,12 @@
 //! census of per-def type sizes cannot tell a shared signature from N copies.
 //! With `distinct` off the output is byte for byte what it was before the
 //! option.
+//!
+//! `point_free` (v0.32.5, #350, needs `distinct`) writes each payload
+//! builder point-free, `stampK = \model -> { outK = … }`: the def has no
+//! value parameter, so the lowerer reads its whole signature, `Model -> {
+//! outK : String }`, as the type after its parameters. Without it the output
+//! is unchanged.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -78,6 +84,9 @@ pub struct Params {
     pub spa: bool,
     /// Each `stampK` / `auditK` has its own type (see the module docs).
     pub distinct: bool,
+    /// Each `stampK` / `auditK` is written point-free (see the module docs).
+    /// Needs `distinct`.
+    pub point_free: bool,
 }
 
 pub const MIN_FIELDS: usize = 7;
@@ -108,6 +117,9 @@ impl Params {
         }
         if self.modules < MIN_MODULES {
             return Err(format!("--modules must be at least {MIN_MODULES}"));
+        }
+        if self.point_free && !self.distinct {
+            return Err("--point-free needs --distinct-types".to_string());
         }
         Ok(())
     }
@@ -831,6 +843,21 @@ fn payload_value(distinct: bool, i: usize, body: &str) -> String {
     }
 }
 
+/// The definition of payload builder `name{i}`: `name{i} model =` and the
+/// value, or with `point_free` `name{i} =` and a lambda over `model`.
+fn payload_def(params: &Params, name: &str, i: usize, body: &str) -> String {
+    let value = payload_value(params.distinct, i, body);
+    let ty = payload_type(params.distinct, i);
+    if params.point_free {
+        format!(
+            "\n\n{name}{i} : Model -> {ty}\n{name}{i} =\n    \\model ->\n        {}\n",
+            value.replace("\n", "\n    ")
+        )
+    } else {
+        format!("\n\n{name}{i} : Model -> {ty}\n{name}{i} model =\n    {value}\n")
+    }
+}
+
 /// A call of payload builder `name` on `model`: `name model`, or with
 /// `distinct` the field read `(name model).outK`.
 fn payload_call(distinct: bool, name: &str, i: usize) -> String {
@@ -936,20 +963,13 @@ fn state(plan: &Plan) -> String {
             "\n\nstampAll : Model -> String\nstampAll model =\n    String.fromInt (List.length (snapshot model)) ++ \"/\" ++ model.status\n",
         );
     }
-    let distinct = plan.params.distinct;
     for a in &saves {
         let body = format!(
             "String.fromInt (List.length (snapshot model)) ++ \"/{i}/\" ++ String.fromInt (List.length model.f{f})",
             i = a.index,
             f = a.field
         );
-        let _ = write!(
-            s,
-            "\n\nstamp{i} : Model -> {}\nstamp{i} model =\n    {}\n",
-            payload_type(distinct, a.index),
-            payload_value(distinct, a.index, &body),
-            i = a.index,
-        );
+        s.push_str(&payload_def(&plan.params, "stamp", a.index, &body));
     }
     // An audit reads six fields spread over the Model, one of each kind it
     // meets, as a payload builder of a real app does.
@@ -977,13 +997,7 @@ fn state(plan: &Plan) -> String {
             "String.join \"/\"\n        [ {}\n        ]",
             parts.join("\n        , ")
         );
-        let _ = write!(
-            s,
-            "\n\naudit{i} : Model -> {}\naudit{i} model =\n    {}\n",
-            payload_type(distinct, a.index),
-            payload_value(distinct, a.index, &body),
-            i = a.index
-        );
+        s.push_str(&payload_def(&plan.params, "audit", a.index, &body));
     }
     s
 }

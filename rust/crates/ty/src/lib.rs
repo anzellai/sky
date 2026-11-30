@@ -47,7 +47,8 @@ pub use bind::{
 };
 pub use check::{
     check_modules, check_modules_with_world, check_modules_with_world_without_report_types,
-    undefined_types, BodyTableIntake, BodyTypes, CheckOutput, DefType, TypeErrorKind, Typer,
+    undefined_types, BodyTableIntake, BodyTypes, CheckOutput, DefType, SigHead, TypeErrorKind,
+    Typer,
 };
 pub use db::{
     compute_body_types, compute_body_types_elaborated, compute_body_types_transient,

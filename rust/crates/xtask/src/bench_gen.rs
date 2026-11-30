@@ -1,12 +1,13 @@
 //! `xtask bench-gen` — write the build-speed benchmark app.
 //!
 //! ```text
-//! cargo run -p xtask -- bench-gen --fields N --arms M --modules K --seed S [--spa] [--distinct-types] --out DIR
+//! cargo run -p xtask -- bench-gen --fields N --arms M --modules K --seed S [--spa] [--distinct-types [--point-free]] --out DIR
 //! ```
 //!
 //! `--spa` adds the shapes of a large Sky.Spa app (#350). `--distinct-types`
 //! gives each whole-model payload builder (`stampK`, `auditK`) a type of its
-//! own (#350, v0.32.5); without it the output is unchanged.
+//! own (#350, v0.32.5); without it the output is unchanged. `--point-free`
+//! (with `--distinct-types`) writes those builders point-free.
 //!
 //! The generator is `bench_app.rs`; see its docs for the app's shape.
 
@@ -19,13 +20,14 @@ pub fn run(args: &[String]) -> i32 {
         Ok((params, out)) => match write(params, Path::new(&out)) {
             Ok(lines) => {
                 println!(
-                    "bench-gen: wrote {out} (fields {}, arms {}, modules {}, seed {}{}{}): {lines} .sky lines",
+                    "bench-gen: wrote {out} (fields {}, arms {}, modules {}, seed {}{}{}{}): {lines} .sky lines",
                     params.fields,
                     params.arms,
                     params.modules,
                     params.seed,
                     if params.spa { ", spa" } else { "" },
-                    if params.distinct { ", distinct types" } else { "" }
+                    if params.distinct { ", distinct types" } else { "" },
+                    if params.point_free { ", point-free" } else { "" }
                 );
                 0
             }
@@ -38,7 +40,7 @@ pub fn run(args: &[String]) -> i32 {
             eprintln!("bench-gen: {e}");
             eprintln!(
                 "usage: xtask bench-gen --fields N --arms M --modules K --seed S [--spa] \
-                 [--distinct-types] --out DIR"
+                 [--distinct-types [--point-free]] --out DIR"
             );
             2
         }
@@ -53,6 +55,7 @@ fn parse_args(args: &[String]) -> Result<(Params, String), String> {
     let mut out = None;
     let mut spa = false;
     let mut distinct = false;
+    let mut point_free = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--spa" {
@@ -61,6 +64,10 @@ fn parse_args(args: &[String]) -> Result<(Params, String), String> {
         }
         if a == "--distinct-types" {
             distinct = true;
+            continue;
+        }
+        if a == "--point-free" {
+            point_free = true;
             continue;
         }
         let (key, inline) = match a.split_once('=') {
@@ -93,6 +100,7 @@ fn parse_args(args: &[String]) -> Result<(Params, String), String> {
         seed: seed.unwrap_or(1),
         spa,
         distinct,
+        point_free,
     };
     params.validate()?;
     Ok((params, out.ok_or("--out is required")?))
@@ -110,6 +118,7 @@ mod tests {
             seed,
             spa: false,
             distinct: false,
+            point_free: false,
         }
     }
 
@@ -258,6 +267,48 @@ mod tests {
             }
         }
         assert!(!plain["src/State.sky"].contains("out"));
+    }
+
+    #[test]
+    fn the_point_free_option_writes_each_payload_builder_without_a_parameter() {
+        let distinct = Params {
+            spa: true,
+            distinct: true,
+            ..p(40, 40, 8, 1)
+        };
+        let plain = generate(distinct).unwrap();
+        let files = generate(Params {
+            point_free: true,
+            ..distinct
+        })
+        .unwrap();
+        let state = &files["src/State.sky"];
+        let lines: Vec<&str> = state.lines().collect();
+        let mut builders = 0;
+        for (k, l) in lines.iter().enumerate() {
+            if !(l.starts_with("stamp") || l.starts_with("audit")) || !l.contains(" : ") {
+                continue;
+            }
+            if l.starts_with("stampAll") {
+                continue;
+            }
+            let name = l.split(' ').next().unwrap();
+            assert_eq!(lines[k + 1], format!("{name} ="), "{name} has a parameter");
+            assert_eq!(lines[k + 2], "    \\model ->", "{name} is not a lambda");
+            builders += 1;
+        }
+        assert!(builders >= 4, "{builders} builders");
+        // Only the builders' module changes.
+        for (path, text) in &plain {
+            if path != "src/State.sky" {
+                assert_eq!(text, &files[path], "{path} changed");
+            }
+        }
+        assert!(generate(Params {
+            point_free: true,
+            ..p(40, 40, 8, 1)
+        })
+        .is_err());
     }
 
     /// The options default off and leave the output as it was before them:

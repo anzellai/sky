@@ -8218,7 +8218,19 @@ fn build_codec_registry(db: &SkyDatabase, mods: &[ModuleId], entry: ModuleId) ->
             if !body.params.is_empty() {
                 continue;
             }
-            let result = ty::Typer::new(db).body_types(mid, td.def, body).result();
+            let typer = ty::Typer::new(db);
+            // A def whose signature is a function, a record, a tuple or the
+            // unit type is not a `Codec <T>` binding: its body's result has
+            // the signature's type. Skip it
+            // without typing its body (#350): the `infer` memo keeps every
+            // body it types for the whole split, and a point-free def
+            // (`stampK = \m -> …` over the app's `Model`) holds the `Model` in
+            // its own table, so typing every zero-arg def kept one copy of
+            // the `Model` per def.
+            if typer.value_sig_head(td.def) == Some(ty::SigHead::Structural) {
+                continue;
+            }
+            let result = typer.body_types(mid, td.def, body).result();
             if let Some(ty::Ty::App(name, args)) = &result {
                 if tail_seg(name.as_str()) == "Codec" && args.len() == 1 {
                     let bname = td.name.as_str().to_string();

@@ -128,6 +128,7 @@ fn spa_build_tree_peak_stays_under_budget() {
             seed: 1,
             spa: true,
             distinct: false,
+            point_free: false,
         },
         &app,
     )

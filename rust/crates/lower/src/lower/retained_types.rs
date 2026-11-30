@@ -31,11 +31,86 @@ impl PartialEq for RetainedTy<'_> {
     }
 }
 impl Eq for RetainedTy<'_> {}
+
+/// A def's result type as a caller sees it (`def_result_tys`): a retained
+/// type, or, when the def returns a function and its signature declares it,
+/// the parts of the def's signature spine (#350). No function type is built
+/// for the spine: a point-free def (`stampK = \m -> …`) would otherwise hold
+/// a copy of every parameter type, `Model` included, for the whole lowering.
+/// A reader peels arrows from the parts ([`RetainedResult::arrow_parts`]),
+/// asks for the shape ([`RetainedResult::is_fun`],
+/// [`RetainedResult::app_name`]), or rebuilds the type for one use
+/// ([`RetainedResult::ty`]) and drops it.
+#[derive(Clone)]
+pub(super) enum RetainedResult<'a> {
+    Ty(RetainedTy<'a>),
+    /// The arrows after the def's value parameters and the type after the
+    /// last arrow: [`ty::SigSpine::result_params`] and [`ty::SigSpine::last`].
+    /// Only for a spine whose result is a function.
+    Spine(&'a ty::SigSpine),
+}
+impl RetainedResult<'_> {
+    /// The type. Borrowed, except for a [`RetainedResult::Spine`], whose
+    /// function type is rebuilt from its parts: drop it after use.
+    pub(super) fn ty(&self) -> std::borrow::Cow<'_, Ty> {
+        match self {
+            Self::Ty(t) => std::borrow::Cow::Borrowed(&**t),
+            Self::Spine(s) => s.result(),
+        }
+    }
+
+    /// Whether the type is a function, without rebuilding it.
+    pub(super) fn is_fun(&self) -> bool {
+        match self {
+            Self::Ty(t) => matches!(&**t, Ty::Fun(..)),
+            Self::Spine(_) => true,
+        }
+    }
+
+    /// The type itself when it is not a spine (a spine is a function).
+    pub(super) fn plain(&self) -> Option<&Ty> {
+        match self {
+            Self::Ty(t) => Some(t),
+            Self::Spine(_) => None,
+        }
+    }
+
+    /// The type as its arrows' parameters and the type after the last
+    /// arrow, borrowed from the parts (no type is built).
+    pub(super) fn arrow_parts(&self) -> (Vec<&Ty>, &Ty) {
+        let (mut params, mut cur): (Vec<&Ty>, &Ty) = match self {
+            Self::Ty(t) => (Vec::new(), t),
+            Self::Spine(s) => (
+                s.result_params().iter().map(|p| &**p).collect(),
+                &**s.last(),
+            ),
+        };
+        while let Ty::Fun(a, b) = cur {
+            params.push(a);
+            cur = b;
+        }
+        (params, cur)
+    }
+}
+impl PartialEq for RetainedResult<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Ty(a), Self::Ty(b)) => a == b,
+            _ => self.arrow_parts() == other.arrow_parts(),
+        }
+    }
+}
+impl Eq for RetainedResult<'_> {}
+
 pub(super) type ParamTypes<'a> = HashMap<DefId, Vec<RetainedTy<'a>>>;
-pub(super) type ResultTypes<'a> = HashMap<DefId, RetainedTy<'a>>;
+pub(super) type ResultTypes<'a> = HashMap<DefId, RetainedResult<'a>>;
 
 fn owned(ty: Ty) -> RetainedTy<'static> {
     RetainedTy::Shared(Arc::new(ty))
+}
+
+fn owned_result(ty: Ty) -> RetainedResult<'static> {
+    RetainedResult::Ty(owned(ty))
 }
 
 fn apply_numeric<'a>(
@@ -127,27 +202,37 @@ pub(super) fn build_caches<'a>(
     let mut def_result_tys: ResultTypes<'_> = HashMap::new();
     for (d, e) in defs {
         // The spine's result is the signature after the def's value
-        // parameters.
-        let sig_ret = e.sig.as_ref().map(|s| &**s.result());
+        // parameters. A function type is kept as the spine's parts, never
+        // rebuilt.
+        let sig_ret: Option<RetainedResult<'_>> = e.sig.as_ref().map(|s| {
+            if s.result_is_fun() {
+                RetainedResult::Spine(s)
+            } else {
+                RetainedResult::Ty(RetainedTy::Borrowed(&**s.last()))
+            }
+        });
         let collides = |t: &Ty| match &sky_ty_to_go(t, &env) {
             GoTy::Named(n, _) => goty_names_non_model_record(n, &record_fields, &env),
             _ => false,
         };
         let (_rp_params, rp_result) = row_poly_flags(&e.body, &e.types, &collides);
         let t = match sig_ret {
-            Some(st) if !matches!(st, Ty::Var(_)) => Some(RetainedTy::Borrowed(st)),
+            Some(st) if !matches!(st.plain(), Some(Ty::Var(_))) => Some(st),
             // Row-poly result + no concrete annotation → `any` (matches the `any`
             // Go return `lower_def` emits + the reflective `rt.RecordUpdate` body).
-            _ if rp_result => Some(owned(Ty::Var(Name::new("any")))),
+            _ if rp_result => Some(owned_result(Ty::Var(Name::new("any")))),
             // A row-polymorphic lambda CAF presents its erased function type —
             // the same one `lower_def` emits (see `caf_lambda_row_poly_ty`).
             None => caf_lambda_row_poly_ty(&e.body, &e.types)
-                .map(owned)
-                .or_else(|| e.types.result().map(owned)),
-            _ => e.types.result().map(owned),
+                .map(owned_result)
+                .or_else(|| e.types.result().map(owned_result)),
+            _ => e.types.result().map(owned_result),
         };
         if let Some(t) = t {
-            let t = apply_numeric(e.numeric.signature.result_after(e.body.params.len()), t);
+            let t = match e.numeric.signature.result_after(e.body.params.len()) {
+                None | Some(ty::numeric::NumericShape::None) => t,
+                Some(shape) => owned_result(shape.apply(&t.ty())),
+            };
             def_result_tys.insert(*d, t);
         }
     }
@@ -168,16 +253,18 @@ pub(super) fn build_caches<'a>(
             let Expr::Var(Res::Def(target)) = &e.body.exprs[root] else {
                 continue;
             };
-            let own_unresolved = match def_result_tys.get(d).map(|t| &**t) {
+            let own_unresolved = match def_result_tys.get(d).map(|t| t.plain()) {
                 None => true,
-                Some(Ty::Var(_)) | Some(Ty::Error) => true,
+                Some(Some(Ty::Var(_))) | Some(Some(Ty::Error)) => true,
                 Some(_) => false,
             };
             if !own_unresolved || target == d {
                 continue;
             }
             if let Some(tt) = def_result_tys.get(target).cloned() {
-                if !matches!(&*tt, Ty::Var(_) | Ty::Error) && def_result_tys.get(d) != Some(&tt) {
+                if !matches!(tt.plain(), Some(Ty::Var(_) | Ty::Error))
+                    && def_result_tys.get(d) != Some(&tt)
+                {
                     def_result_tys.insert(*d, tt);
                     changed = true;
                 }
@@ -338,6 +425,11 @@ pub(super) struct Snapshot {
     /// addresses are one allocation, shared across defs.
     spine_param_ptrs: Vec<usize>,
     spine_result_ptr: Option<usize>,
+    /// The address of each parameter of the arrows after the def's value
+    /// parameters (a point-free def's whole signature).
+    spine_result_param_ptrs: Vec<usize>,
+    /// The cached result is the def's spine, not a built type.
+    result_is_spine: bool,
     cache_param_identity: Vec<bool>,
     cache_result_identity: bool,
     parameter_owned: Vec<bool>,
@@ -350,6 +442,15 @@ pub(super) struct Snapshot {
     initially_unresolved: bool,
     alias_target: Option<String>,
     alias_identity: bool,
+}
+
+/// The address a cached result points at: its type, or its spine.
+#[cfg(test)]
+fn result_address(r: &RetainedResult<'_>) -> usize {
+    match r {
+        RetainedResult::Ty(t) => &**t as *const Ty as usize,
+        RetainedResult::Spine(s) => *s as *const ty::SigSpine as usize,
+    }
 }
 
 #[cfg(test)]
@@ -413,11 +514,19 @@ pub(super) fn inspect(
             assert_eq!(&**actual, expected, "parameter value {}", e.name);
         }
         assert_eq!(
-            results.get(d).map(|t| &**t),
+            results.get(d).map(|t| t.ty().into_owned()).as_ref(),
             old_results.get(d),
             "result value {}",
             e.name
         );
+        // A result held as spine parts equals the same type held whole, in
+        // either order, and answers the shape questions without a rebuild.
+        if let Some(r) = results.get(d) {
+            let built = RetainedResult::Ty(RetainedTy::Shared(Arc::new(r.ty().into_owned())));
+            assert!(*r == built && built == *r, "result equality {}", e.name);
+            assert_eq!(r.is_fun(), matches!(&*r.ty(), Ty::Fun(..)), "{}", e.name);
+            assert_eq!(r.plain().is_none(), matches!(r, RetainedResult::Spine(_)));
+        }
         // The spine is the whole signature read in parts.
         let world_ty = whole.get(d);
         assert_eq!(e.sig.is_some(), world_ty.is_some(), "signature {}", e.name);
@@ -426,7 +535,13 @@ pub(super) fn inspect(
             let want: Vec<&Ty> = refs(w).into_iter().take(n).collect();
             let got: Vec<&Ty> = spine.params().iter().map(|p| &**p).collect();
             assert_eq!(got, want, "spine parameters {}", e.name);
-            assert_eq!(&**spine.result(), after(w, n), "spine result {}", e.name);
+            assert_eq!(&*spine.result(), after(w, n), "spine result {}", e.name);
+            assert_eq!(
+                spine.result_is_fun(),
+                matches!(after(w, n), Ty::Fun(..)),
+                "spine result shape {}",
+                e.name
+            );
             assert_eq!(spine.arrows(), refs(w).len(), "spine arrows {}", e.name);
         }
         let sig_params: Vec<&Ty> = e
@@ -434,7 +549,6 @@ pub(super) fn inspect(
             .as_ref()
             .map(|s| s.params().iter().map(|p| &**p).collect())
             .unwrap_or_default();
-        let sig_result = e.sig.as_ref().map(|s| &**s.result());
         let alias = match e.body.root.map(|r| &e.body.exprs[r]) {
             Some(Expr::Var(Res::Def(target))) => Some(*target),
             _ => None,
@@ -447,20 +561,37 @@ pub(super) fn inspect(
                 .as_ref()
                 .map(|s| s.params().iter().map(|p| Arc::as_ptr(p) as usize).collect())
                 .unwrap_or_default(),
-            spine_result_ptr: e.sig.as_ref().map(|s| Arc::as_ptr(s.result()) as usize),
+            spine_result_ptr: e.sig.as_ref().map(|s| Arc::as_ptr(s.last()) as usize),
+            spine_result_param_ptrs: e
+                .sig
+                .as_ref()
+                .map(|s| {
+                    s.result_params()
+                        .iter()
+                        .map(|p| Arc::as_ptr(p) as usize)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            result_is_spine: matches!(results.get(d), Some(RetainedResult::Spine(_))),
             cache_param_identity: actual_params
                 .iter()
                 .zip(&sig_params)
                 .map(|(a, b)| std::ptr::eq(&**a, *b))
                 .collect(),
-            cache_result_identity: matches!((results.get(d), sig_result), (Some(a), Some(b)) if std::ptr::eq(&**a, b)),
+            cache_result_identity: match (results.get(d), &e.sig) {
+                (Some(RetainedResult::Spine(a)), Some(b)) => std::ptr::eq(*a, b),
+                (Some(RetainedResult::Ty(a)), Some(b)) if !b.result_is_fun() => {
+                    std::ptr::eq(&**a, &**b.last())
+                }
+                _ => false,
+            },
             parameter_owned: actual_params
                 .iter()
                 .map(|t| matches!(t, RetainedTy::Shared(_)))
                 .collect(),
             result_owned: results
                 .get(d)
-                .is_some_and(|t| matches!(t, RetainedTy::Shared(_))),
+                .is_some_and(|t| matches!(t, RetainedResult::Ty(RetainedTy::Shared(_)))),
             numeric_rewrite: !matches!(e.numeric.signature, ty::numeric::NumericShape::None),
             signature_present: e.sig.is_some(),
             source_parameter_widths: source_params
@@ -471,7 +602,7 @@ pub(super) fn inspect(
                 })
                 .collect(),
             parameters: actual_params.iter().map(|t| (**t).clone()).collect(),
-            result: results.get(d).map(|t| (**t).clone()),
+            result: results.get(d).map(|t| t.ty().into_owned()),
             initially_unresolved: match e.types.result_ref() {
                 None => true,
                 Some(r) => matches!(
@@ -480,7 +611,7 @@ pub(super) fn inspect(
                 ),
             },
             alias_target: alias.and_then(|t| defs.get(&t).map(|e| e.name.clone())),
-            alias_identity: alias.is_some_and(|t| matches!((results.get(d), results.get(&t)), (Some(a), Some(b)) if std::ptr::eq(&**a, &**b))),
+            alias_identity: alias.is_some_and(|t| matches!((results.get(d), results.get(&t)), (Some(a), Some(b)) if result_address(a) == result_address(b))),
         });
     }
     snapshots
@@ -502,7 +633,7 @@ mod tests {
             .map(|i| format!("f{i} = {i}"))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("module Main exposing (..)\ntype alias Model = {{ {fields} }}\nretainModel : Model -> Model\nretainModel m = m\nblank : Model\nblank = {{ {values} }}\nunannotatedModel = {{ {values} }}\nmodelAlias = unannotatedModel\naliasAgain = modelAlias\nnumericKeep : number -> number\nnumericKeep x = x + 1\ninferredPlus x = x + 1\nrowModify r = {{ r | f0 = 1 }}\nrowAnnotated : {{ r | f0 : Int }} -> {{ r | f0 : Int }}\nrowAnnotated r = {{ r | f0 = 2 }}\nrowCaf = \\r -> {{ r | f0 = 3 }}\nmain = {{ model = retainModel aliasAgain, blank = blank, number = numericKeep 1, inferred = inferredPlus 2, rowFn = rowModify, taggedFn = rowAnnotated, cafFn = rowCaf }}\n")
+        format!("module Main exposing (..)\ntype alias Model = {{ {fields} }}\nretainModel : Model -> Model\nretainModel m = m\nblank : Model\nblank = {{ {values} }}\nunannotatedModel = {{ {values} }}\nmodelAlias = unannotatedModel\naliasAgain = modelAlias\nnumericKeep : number -> number\nnumericKeep x = x + 1\ninferredPlus x = x + 1\nrowModify r = {{ r | f0 = 1 }}\nrowAnnotated : {{ r | f0 : Int }} -> {{ r | f0 : Int }}\nrowAnnotated r = {{ r | f0 = 2 }}\nrowCaf = \\r -> {{ r | f0 = 3 }}\npointFree : Model -> {{ out : Int }}\npointFree = \\m -> {{ out = m.f0 }}\nmain = {{ pf = pointFree, model = retainModel aliasAgain, blank = blank, number = numericKeep 1, inferred = inferredPlus 2, rowFn = rowModify, taggedFn = rowAnnotated, cafFn = rowCaf }}\n")
     }
     fn capture() -> Vec<Snapshot> {
         let src = source();
@@ -576,6 +707,22 @@ mod tests {
         // A numeric shape rewrites its own signature: never the shared one.
         let numeric = named(&rows, "numericKeep");
         assert!(!numeric.spine_param_ptrs.contains(&model));
+        // A point-free def (no value parameter) returns its whole
+        // signature, `Model -> { out : Int }`. Its cached result is the
+        // spine's parts, whose `Model` is the same allocation: no copy of
+        // `Model` is built for it (#350).
+        let pf = named(&rows, "pointFree");
+        assert!(pf.signature_present && pf.parameters.is_empty());
+        assert!(pf.result_is_spine && !pf.result_owned);
+        assert!(pf.cache_result_identity);
+        assert_eq!(
+            pf.spine_result_param_ptrs,
+            [model],
+            "point-free Model shared"
+        );
+        assert!(
+            matches!(&pf.result, Some(Ty::Fun(a, b)) if matches!(&**a, Ty::Record(fs, None) if fs.len() == WIDTH) && matches!(&**b, Ty::Record(fs, None) if fs.len() == 1))
+        );
     }
     #[test]
     fn alias_fixpoint_shares_selected_result_without_borrowing_mutable_map_entries() {

@@ -311,7 +311,7 @@ impl Ctx<'_> {
         let ret = self.def_result_tys.get(&site.callback)?.clone();
         let module = callback.module_name.clone();
         let actual_params: Vec<_> = types.iter().map(|t| self.goty_in(t, &module)).collect();
-        let actual_ret = self.goty_in(&ret, &module);
+        let actual_ret = self.goty_in(&ret.ty(), &module);
         if actual_params.len() != site.bound_count + 2 || !matches!(xs.ty, GoTy::Slice(_)) {
             return None;
         }

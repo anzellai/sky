@@ -322,6 +322,7 @@ fn projects(root: &Path, scratch: &Path) -> (Vec<Project>, Vec<String>) {
             seed: 1,
             spa: true,
             distinct: false,
+            point_free: false,
         };
         match bench_app::write(params, &dir) {
             Ok(_) => out.push(Project {

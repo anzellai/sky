@@ -45,7 +45,7 @@ impl Ctx<'_> {
             _ => None,
         }?;
         let params = params.iter().map(|t| self.goty_in(t, &module)).collect();
-        let result = self.goty_in(&result, &module);
+        let result = self.goty_in(&result.ty(), &module);
         Some((params, result))
     }
 
