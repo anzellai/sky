@@ -8218,7 +8218,7 @@ fn build_codec_registry(db: &SkyDatabase, mods: &[ModuleId], entry: ModuleId) ->
             if !body.params.is_empty() {
                 continue;
             }
-            let result = ty::Typer::new(db).body_types(mid, td.def, body).result;
+            let result = ty::Typer::new(db).body_types(mid, td.def, body).result();
             if let Some(ty::Ty::App(name, args)) = &result {
                 if tail_seg(name.as_str()) == "Codec" && args.len() == 1 {
                     let bname = td.name.as_str().to_string();

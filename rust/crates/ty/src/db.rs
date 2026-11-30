@@ -283,7 +283,7 @@ fn pin_param_types(
     if !changed {
         return bt;
     }
-    BodyTypes::new(bt.result.clone(), bt.signature.clone(), exprs, locals)
+    BodyTypes::new(bt.result(), bt.signature(), exprs, locals)
 }
 
 /// A type with no variable, no open row and no `any` wildcard.
@@ -434,7 +434,7 @@ fn pin_witness_types(
         return bt;
     }
     let locals = bt.locals().collect();
-    BodyTypes::new(bt.result.clone(), bt.signature.clone(), exprs, locals)
+    BodyTypes::new(bt.result(), bt.signature(), exprs, locals)
 }
 
 /// Eager backend. `SourceDb` has no incremental store, so every call recomputes —

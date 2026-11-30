@@ -2354,8 +2354,9 @@ pub fn analyze_checked(
                 // Recover the Model field list + types from `update`'s result
                 // type — the raw material for the generator's wire records.
                 let types = ty::Typer::new(db).body_types(umod, update_def, body);
-                model_fields = model_fields_typed(&types.result);
-                let boxed = boxed_model_field(&types.result);
+                let result = types.result();
+                model_fields = model_fields_typed(&result);
+                let boxed = boxed_model_field(&result);
                 if let Some(f) = &boxed {
                     model_fields = vec![f.clone()];
                 }
@@ -3632,7 +3633,7 @@ fn classify_update_body(
     // inline-force reason be precise, and gives the Model field list (from the
     // `( Model, Cmd msg )` result type) for the whole-model I/O over-approx.
     let types = ty::Typer::new(db).body_types(module, def, body);
-    let model_fields = model_fields_from_result(&types.result);
+    let model_fields = model_fields_from_result(&types.result());
     let model_local = model_param_local(body);
     // Source text of the update module, for slicing Msg-arg binder names out of
     // their pattern spans (a `Pattern::Var` carries a `LocalId`, not a name).

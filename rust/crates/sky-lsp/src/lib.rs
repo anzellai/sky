@@ -711,7 +711,7 @@ impl Analysis {
 
     /// The rendered type of a top-level value `def`: its declared signature, then
     /// the pass-3 inferred scheme, then the body-inferred FULL signature (the arrow
-    /// spine — `bt.signature`), falling back to the body-root `result` only if the
+    /// spine — `bt.signature()`), falling back to the body-root `result` only if the
     /// signature is somehow absent. Using `signature` (not `result`) is what makes
     /// an unannotated function hover as `Int -> Int -> Int` rather than the
     /// body-result-only `Int` (bug (b)). Shared by `ref_type_string` (use sites) +
@@ -757,7 +757,9 @@ impl Analysis {
                     return Some(s.ty.render_pretty());
                 }
                 let bt = typer.body_types_annotated(d, body);
-                bt.signature.or(bt.result).map(|t| t.render_pretty())
+                bt.signature()
+                    .or_else(|| bt.result())
+                    .map(|t| t.render_pretty())
             })
     }
 
@@ -2141,7 +2143,7 @@ impl Analysis {
             };
             let body: &hir::Body = &body;
             let bt = typer.body_types_annotated(def, body);
-            let Some(ty) = bt.signature.or(bt.result) else {
+            let Some(ty) = bt.signature().or_else(|| bt.result()) else {
                 continue;
             };
             let name = td.name.as_str();

@@ -51,43 +51,47 @@ pub struct CheckOutput {
 }
 
 /// The per-body type table the lowerer (doc 07 §2) consumes: the def's result
-/// type, plus a per-expression and per-local type map keyed by arena id.
+/// type, its full signature, plus a per-expression and per-local type map keyed
+/// by arena id.
 ///
 /// This is the value of the `infer(DefId)` tracked query (Stage D-2 — doc 01's
 /// `infer(DefId) -> types, per-region type map`). It is deliberately `no_eq` as
 /// a salsa output (recompute-on-demand is fine; the lowerer is not yet a query),
-/// and the query and database accessor share it behind an `Arc`. It derives
-/// `Clone` for consumers that need an independently mutable result/signature,
-/// such as the tooling-facing `Typer::body_types` API.
+/// and the query and database accessor share it behind an `Arc`. A clone is
+/// cheap: it shares the tables.
 ///
-/// The per-expression and per-local types are stored hash-consed in a
-/// [`TyTable`] (see `tytable.rs` for the measurement that motivates it) behind
-/// an `Arc`, so a clone is cheap and a table costs O(distinct types), not
-/// O(sum of type sizes). [`BodyTypes::expr`] / [`BodyTypes::local`] rebuild the
-/// stored owned `Ty`, so every reader sees exactly the value inference produced.
+/// Every type (the result, the signature, each expression and each local) is
+/// stored hash-consed in ONE [`TyTable`] (see `tytable.rs` for the measurement
+/// that motivates it) behind an `Arc`, so a table costs O(distinct types), not
+/// O(sum of type sizes), and the result's sub-trees are the nodes the
+/// expressions already hold (#350 cause 5a). [`BodyTypes::result`],
+/// [`BodyTypes::signature`], [`BodyTypes::expr`] and [`BodyTypes::local`]
+/// rebuild the stored owned `Ty`, so every reader sees exactly the value
+/// inference produced.
 #[derive(Default, Clone)]
 pub struct BodyTypes {
-    pub result: Option<Ty>,
-    /// The def's FULL inferred type — the arrow spine of the (read-back) param
-    /// types folded over `result` (`p0 -> p1 -> … -> result`). For a nullary def
-    /// this equals `result`. Populated for the tooling layer (hover / inlay) so an
-    /// unannotated function presents `foo : Int -> Int -> Int`, not the body-root
-    /// `result` alone. STRICTLY ADDITIVE + tooling-only: the lowerer reads
-    /// `result`/`exprs`/`locals` and never this field, so codegen is unchanged.
-    pub signature: Option<Ty>,
     tables: Arc<BodyTables>,
 }
 
 #[derive(Default)]
 struct BodyTables {
+    /// The type of the body root.
+    result: Option<TyRef>,
+    /// The def's FULL inferred type: the arrow spine of the (read-back) param
+    /// types folded over `result` (`p0 -> p1 -> … -> result`). For a nullary
+    /// def this equals `result`. Read by the tooling layer (hover / inlay) so an
+    /// unannotated function presents `foo : Int -> Int -> Int`, not the
+    /// body-root `result` alone. The lowerer never reads it, so codegen does
+    /// not depend on it.
+    signature: Option<TyRef>,
     exprs: HashMap<ExprId, TyRef>,
     locals: HashMap<LocalId, TyRef>,
     table: TyTable,
 }
 
 impl BodyTypes {
-    /// Build a table from inference's owned per-expression / per-local maps,
-    /// interning every type into one shared [`TyTable`].
+    /// Build a table from inference's owned types, interning every type into
+    /// one shared [`TyTable`].
     pub fn new(
         result: Option<Ty>,
         signature: Option<Ty>,
@@ -103,12 +107,14 @@ impl BodyTypes {
         let mut ls: Vec<(LocalId, Ty)> = locals.into_iter().collect();
         ls.sort_by_key(|(k, _)| k.0);
         let locals = ls.iter().map(|(k, t)| (*k, b.intern(t))).collect();
+        let result = result.as_ref().map(|t| b.intern(t));
+        let signature = signature.as_ref().map(|t| b.intern(t));
         let table = b.finish();
         crate::counters::BODY_TABLE_NODES.add(table.payload_units());
         BodyTypes {
-            result,
-            signature,
             tables: Arc::new(BodyTables {
+                result,
+                signature,
                 exprs,
                 locals,
                 table,
@@ -121,14 +127,40 @@ impl BodyTypes {
     pub(crate) fn from_tables(t: crate::infer::TypedTables) -> Self {
         crate::counters::BODY_TABLE_NODES.add(t.table.payload_units());
         BodyTypes {
-            result: t.result,
-            signature: t.signature,
             tables: Arc::new(BodyTables {
+                result: t.result,
+                signature: t.signature,
                 exprs: t.exprs,
                 locals: t.locals,
                 table: t.table,
             }),
         }
+    }
+
+    /// The type of the body root, rebuilt. A nullary def's whole type; a
+    /// function's type after its value parameters.
+    pub fn result(&self) -> Option<Ty> {
+        let t = &self.tables;
+        t.result.map(|r| t.table.get(r))
+    }
+
+    /// The table reference of the body root's type.
+    pub fn result_ref(&self) -> Option<TyRef> {
+        self.tables.result
+    }
+
+    /// The head name of the result type when it is a nominal application
+    /// (`Ty::App(name, _)`), without rebuilding its arguments.
+    pub fn result_app_name(&self) -> Option<&base::Name> {
+        let t = &self.tables;
+        t.result.and_then(|r| t.table.app_name(r))
+    }
+
+    /// The def's full inferred type (`p0 -> … -> result`), rebuilt. For the
+    /// tooling layer: the lowerer reads [`BodyTypes::result`].
+    pub fn signature(&self) -> Option<Ty> {
+        let t = &self.tables;
+        t.signature.map(|r| t.table.get(r))
     }
 
     /// The inferred type of expression `e`, if one was recorded.
@@ -156,13 +188,16 @@ impl BodyTypes {
         self.tables.locals.get(&l).copied()
     }
 
-    /// Rebuild the owned type at `r` (a reference from [`BodyTypes::expr_ref`] /
-    /// [`BodyTypes::local_ref`] of THIS table).
+    /// Rebuild the owned type at `r` (a reference from [`BodyTypes::expr_ref`],
+    /// [`BodyTypes::local_ref`] or [`BodyTypes::result_ref`] of THIS value).
     pub fn get_ref(&self, r: TyRef) -> Ty {
         self.tables.table.get(r)
     }
 
-    /// The hash-consed table the references of this def point into.
+    /// The hash-consed table every reference of this value points into: the
+    /// result, the signature, the expressions and the locals of this def. A
+    /// reader that walks it node by node (the lowerer's `goty_ref`) must use
+    /// it only with references from this same value.
     pub fn table(&self) -> &TyTable {
         &self.tables.table
     }
@@ -191,7 +226,9 @@ impl BodyTypes {
         self.tables.exprs.len()
     }
 
-    /// Distinct type nodes held by this table — its memory measure.
+    /// Distinct type nodes of the table this value points into (the result,
+    /// the signature, the expressions and the locals together): its memory
+    /// measure.
     pub fn distinct_type_nodes(&self) -> usize {
         self.tables.table.node_count()
     }

@@ -143,8 +143,8 @@ pub(super) fn build_caches<'a>(
             // the same one `lower_def` emits (see `caf_lambda_row_poly_ty`).
             None => caf_lambda_row_poly_ty(&e.body, &e.types)
                 .map(owned)
-                .or_else(|| e.types.result.clone().map(owned)),
-            _ => e.types.result.clone().map(owned),
+                .or_else(|| e.types.result().map(owned)),
+            _ => e.types.result().map(owned),
         };
         if let Some(t) = t {
             let t = apply_numeric(e.numeric.signature.result_after(e.body.params.len()), t);
@@ -278,8 +278,8 @@ fn legacy_caches(
             _ if rp_result => Some(Ty::Var(Name::new("any"))),
             // A row-polymorphic lambda CAF presents its erased function type —
             // the same one `lower_def` emits (see `caf_lambda_row_poly_ty`).
-            None => caf_lambda_row_poly_ty(&e.body, &e.types).or_else(|| e.types.result.clone()),
-            _ => e.types.result.clone(),
+            None => caf_lambda_row_poly_ty(&e.body, &e.types).or_else(|| e.types.result()),
+            _ => e.types.result(),
         };
         if let Some(t) = t {
             let t = e
@@ -472,10 +472,13 @@ pub(super) fn inspect(
                 .collect(),
             parameters: actual_params.iter().map(|t| (**t).clone()).collect(),
             result: results.get(d).map(|t| (**t).clone()),
-            initially_unresolved: matches!(
-                &e.types.result,
-                None | Some(Ty::Var(_)) | Some(Ty::Error)
-            ),
+            initially_unresolved: match e.types.result_ref() {
+                None => true,
+                Some(r) => matches!(
+                    e.types.table().view(r),
+                    ty::tytable::View::Var(_) | ty::tytable::View::Error
+                ),
+            },
             alias_target: alias.and_then(|t| defs.get(&t).map(|e| e.name.clone())),
             alias_identity: alias.is_some_and(|t| matches!((results.get(d), results.get(&t)), (Some(a), Some(b)) if std::ptr::eq(&**a, &**b))),
         });

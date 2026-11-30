@@ -556,16 +556,21 @@ fn lower_program_impl(
                 .cmp(&(b.module_name.as_str(), b.name.as_str()))
         });
         candidates.into_iter().find_map(|e| {
-            let Ty::Tuple(xs) = e.types.result.as_ref()? else {
+            // Read the result node by node: only its shape and field names
+            // matter, so no def's result is rebuilt here.
+            use ty::tytable::View;
+            let table = e.types.table();
+            let View::Tuple(xs) = table.view(e.types.result_ref()?) else {
                 return None;
             };
             if xs.len() != 2 {
                 return None;
             }
-            let Ty::Record(fields, _) = &xs[0] else {
+            let View::Record(fields, _) = table.view(xs[0]) else {
                 return None;
             };
-            if !matches!(&xs[1], Ty::App(cn, _) if ty::nominal::base(cn.as_str()) == "Cmd") {
+            if !matches!(table.view(xs[1]), View::App(cn, _) if ty::nominal::base(cn.as_str()) == "Cmd")
+            {
                 return None;
             }
             let mut names: Vec<String> =
@@ -845,11 +850,14 @@ fn lower_program_impl(
             return None;
         }
         // No value parameter, so the spine's result is the whole signature.
-        let ty = e
-            .sig
-            .as_ref()
-            .map(|s| &**s.result())
-            .or(e.types.result.as_ref());
+        // Only the head name is read, so neither type is rebuilt.
+        let head = match &e.sig {
+            Some(s) => match &**s.result() {
+                Ty::App(n, _) => Some(n),
+                _ => None,
+            },
+            None => e.types.result_app_name(),
+        };
         // Recognise ONLY the stdlib `Sky.Config.Config`, by CONFIDENT nominal
         // identity — never by the bare base `"Config"`. `ty::nominal` qualifies a
         // user-declared type with its DECLARING module (`ty::sig`), so the genuine
@@ -865,7 +873,7 @@ fn lower_program_impl(
         // deliberately does NOT match: a resolution gap must yield a false
         // NEGATIVE (config silently not this app's), never a false hijack of an
         // unrelated binding.
-        let is_config = matches!(&ty, Some(Ty::App(n, _))
+        let is_config = matches!(head, Some(n)
             if ty::nominal::is_qualified(n.as_str())
                 && n.as_str() == ty::nominal::qualify("Sky.Config", "Config"));
         is_config.then_some(*d)
@@ -3042,7 +3050,7 @@ impl<'a> Ctx<'a> {
                     _ => None,
                 })
                 .collect();
-            if let Some(Ty::Tuple(xs)) = &types.result {
+            if let Some(Ty::Tuple(xs)) = &types.result() {
                 tys.extend(xs.iter().cloned());
             }
             tys.into_iter()
@@ -3134,13 +3142,13 @@ impl<'a> Ctx<'a> {
         } else {
             match sig_ret {
                 Some(t) if !matches!(t, Ty::Var(_)) => Some(self.goty(t)),
-                _ => match &self.types.result {
+                _ => match self.types.result() {
                     Some(t) => {
                         let ty = self
                             .numeric
                             .signature
                             .result_after(param_pats.len())
-                            .map_or_else(|| t.clone(), |shape| shape.apply(t));
+                            .map_or_else(|| t.clone(), |shape| shape.apply(&t));
                         let gt = self.goty(&ty);
                         (gt != GoTy::Any).then_some(gt)
                     }
@@ -11206,7 +11214,7 @@ fn caf_lambda_row_poly_ty(body: &Body, types: &BodyTypes) -> Option<Ty> {
     let Expr::Lambda { params, .. } = &body.exprs[root] else {
         return None;
     };
-    let fun = types.result.as_ref()?;
+    let fun = &types.result()?;
     let mut ps: Vec<Ty> = Vec::new();
     let mut cur = fun;
     while let Ty::Fun(a, b) = cur {
@@ -11299,7 +11307,7 @@ fn row_poly_flags(
             _ => None,
         })
         .collect();
-    row_poly_positions(&param_tys, types.result.as_ref(), collides)
+    row_poly_positions(&param_tys, types.result().as_ref(), collides)
 }
 
 /// The shared core of [`row_poly_flags`] / `local_fn_row_poly`: `(per-param,

@@ -595,6 +595,11 @@ impl<'a> Infer<'a> {
             let r = self.read_back_ref(tv, &mut sink);
             locals.insert(lid, r);
         }
+        // The result and the signature live in the same table (#350 cause 5a),
+        // interned from the owned read-backs so the stored values are exactly
+        // what `read_back` gave.
+        let result = sink.builder.intern(&result);
+        let signature = sink.builder.intern(&signature);
         TypedTables {
             result: Some(result),
             signature: Some(signature),
@@ -4052,8 +4057,8 @@ impl<'a> Infer<'a> {
 /// [`crate::BodyTypes`] is built from.
 #[derive(Default)]
 pub(crate) struct TypedTables {
-    pub(crate) result: Option<Ty>,
-    pub(crate) signature: Option<Ty>,
+    pub(crate) result: Option<TyRef>,
+    pub(crate) signature: Option<TyRef>,
     pub(crate) exprs: HashMap<ExprId, TyRef>,
     pub(crate) locals: HashMap<LocalId, TyRef>,
     pub(crate) table: TyTable,

@@ -285,7 +285,7 @@ fn query_world_omits_only_aggregate_harvest_and_preserves_d2() {
         );
         let actual = db.body_types_of(m, d);
         let expected = ty::compute_body_types(&eager, &db, m, d);
-        assert_eq!(actual.result, expected.result);
+        assert_eq!(actual.result(), expected.result());
         let mut ae: Vec<_> = actual.exprs().collect();
         ae.sort_by_key(|(id, _)| format!("{id:?}"));
         let mut ee: Vec<_> = expected.exprs().collect();
@@ -339,7 +339,8 @@ fn caf_update_harvest_matches_fresh_and_eager_across_body_revisions() {
         locals.sort();
         format!(
             "{:?}\n{:?}\n{expressions:?}\n{locals:?}",
-            types.result, types.signature
+            types.result(),
+            types.signature()
         )
     }
     type CheckObservation = (usize, usize, usize, String, Vec<String>);

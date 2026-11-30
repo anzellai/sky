@@ -320,3 +320,23 @@ is cause 1 (1d), not this phase. Peak heap: backend 67 / 109 / 186 MB (was
 split unchanged. The baseline is lowered to these figures. `emit-diff` on
 `01-hello-world`, `09-live-counter`, `20-cli-counter` and the app at N = 24 is
 identical against v0.32.4.
+
+## P1: a def's result and signature in its own table (cause 5a)
+
+A def's body table kept its result type and its full signature as owned trees
+beside the hash-consed table, so a whole-model def held its `Model` once in
+the table and again in the result. Both are now references into the def's
+own table. Same Mac, same sizes:
+
+| Counter | split | backend | frontend |
+|---|---|---|---|
+| `body_table_nodes` | 525 / 797 / 1117 (2.18) | 29346 / 81778 / 184606 (2.96) | 14160 / 37031 / 74156 (2.62) |
+| `infer_max_per_def` | 1 | 1 | 1 |
+
+`body_table_nodes` rises a little (the result and the signature are now in the
+table, which the counter measures) and stays superlinear: each def's table
+still holds its own `Model` (P3). Every other counter is unchanged. Peak heap:
+backend 66 / 87 / 114 MB (was 67 / 109 / 186), frontend 59 / 78 / 116 MB
+(was 60 / 95 / 171), parent and split unchanged. The baseline is lowered to
+these figures. `emit-diff` on `01-hello-world`, `09-live-counter`,
+`20-cli-counter` and the app at N = 24 is identical against v0.32.4.
