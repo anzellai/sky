@@ -47,7 +47,8 @@ Five assertions per app, 30 in all, whatever the profile:
 1. Every request of every round answered as expected.
 2. Goroutines after every round are at most the baseline plus 3.
 3. Open file descriptors after every round are at most the baseline plus 3.
-4. The live heap after the last round is at most the baseline plus 1 MiB.
+4. The live heap after the last round is at most the baseline plus 1 MiB, or
+   plus 3% of the baseline when that is larger (`heap_slack`).
 5. Idle CPU over the window is at most 2% of one core.
 
 Before the warm-up round the gate fills the two fixed-size telemetry rings
@@ -58,8 +59,8 @@ with the app's own kind of request, until the probe reports them full:
 
 The baseline is taken after the warm-up round, so the full rings are in it, and
 so is state that is made once and then reused: the HTTP client's idle
-connection pool, the cache's bounded map, the topic broker. What the 1 MiB heap
-slack still covers is named in `HEAP_SLACK_BYTES`
+connection pool, the cache's bounded map, the topic broker. What the heap slack
+still covers is named in `HEAP_SLACK_BYTES` and `heap_slack`
 (`rust/crates/xtask/src/leak_gate.rs`): the per-route metric series, the
 Std.Cache LRU of `cache-pubsub` (64 entries), the HTTP client pool of `spa`,
 and allocator noise. Without the ring fill the heap grew by about 0.2 MiB a

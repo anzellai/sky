@@ -26,7 +26,7 @@
 //! 1. every request of every round answered as expected;
 //! 2. goroutines after every round are at most the baseline + [`GOROUTINE_TOLERANCE`];
 //! 3. open fds after every round are at most the baseline + [`FD_TOLERANCE`];
-//! 4. the live heap after the last round is at most the baseline + [`HEAP_SLACK_BYTES`];
+//! 4. the live heap after the last round is at most the baseline + [`heap_slack`];
 //! 5. idle CPU over the window is at most [`IDLE_CPU_MAX_FRACTION`] of one core.
 //!
 //! Before the warm-up round the gate fills the telemetry log and span rings
@@ -34,7 +34,7 @@
 //! warm-up round, so the full rings and state that is created once and then
 //! reused (the HTTP client's idle connection pool, the cache's bounded map,
 //! the topic broker) are in it. What the heap slack still covers is named in
-//! [`HEAP_SLACK_BYTES`].
+//! [`HEAP_SLACK_BYTES`] and [`heap_slack`].
 //!
 //! Profiles: `short` (the harness gate `leak-idle`, per commit), `release`
 //! (the release workflow's `gate-leak`), `soak` (the nightly).
@@ -67,7 +67,27 @@ pub const FD_TOLERANCE: i64 = 3;
 /// A leak of one session's Model (a few KiB) per session exceeds it within
 /// the `release` profile, and a leak of a goroutine per session is caught by
 /// the goroutine assertion in the first round.
+///
+/// It is the floor of the slack. [`heap_slack`] scales it with the baseline.
 pub const HEAP_SLACK_BYTES: i64 = 1 << 20;
+/// The slack as a share of the baseline heap, in percent, for an app whose
+/// baseline is large enough that 1 MiB is within its allocator noise.
+pub const HEAP_SLACK_PERCENT: i64 = 3;
+
+/// The live heap the last round may add to `base`: [`HEAP_SLACK_BYTES`]
+/// (1 MiB) or [`HEAP_SLACK_PERCENT`] (3%) of the baseline, the larger.
+///
+/// The fixed 1 MiB was the measured noise of the small fixtures (0.00 to
+/// 0.06 MiB of growth on the dev host) with a wide margin. The noise of a
+/// GC'd heap is in proportion to the heap, so a larger baseline on a CI
+/// runner (more GOMAXPROCS, larger per-P caches) needs a larger absolute
+/// slack, and 3% gives it. It hides no leak the gate exists for: the six
+/// fixtures' baselines are under 33 MiB, where the floor still applies, and a
+/// per-session leak grows with every round's sessions, so the `release`
+/// profile's rounds take it past 3% of any baseline.
+pub fn heap_slack(base: i64) -> i64 {
+    HEAP_SLACK_BYTES.max(base.max(0) / 100 * HEAP_SLACK_PERCENT)
+}
 /// Idle CPU time over the window, as a fraction of one core.
 pub const IDLE_CPU_MAX_FRACTION: f64 = 0.02;
 /// Assertions per app.
@@ -509,13 +529,13 @@ fn run_app(root: &Path, app: &App, profile: Profile) -> AppReport {
     let last_heap = samples.last().map(|s| s.heap).unwrap_or(i64::MAX);
     check(
         &mut r,
-        last_heap <= base.heap + HEAP_SLACK_BYTES,
+        last_heap <= base.heap + heap_slack(base.heap),
         format!(
             "live heap kept growing: baseline {:.2} MiB, after the last round {:.2} MiB \
-             (slack {:.0} MiB); rounds: {}; heap profiles: {} and {}",
+             (slack {:.2} MiB); rounds: {}; heap profiles: {} and {}",
             mib(base.heap),
             mib(last_heap),
-            mib(HEAP_SLACK_BYTES),
+            mib(heap_slack(base.heap)),
             series.join(" | "),
             heap_base.display(),
             heap_last.display()
@@ -1297,6 +1317,25 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), APPS.len(), "app names are unique");
+    }
+
+    #[test]
+    fn the_heap_slack_scales_with_a_large_baseline_and_keeps_its_floor() {
+        const MIB: i64 = 1 << 20;
+        // The small fixtures: the 1 MiB floor, as before.
+        assert_eq!(heap_slack(0), MIB);
+        assert_eq!(heap_slack(12 * MIB), MIB);
+        assert_eq!(heap_slack(33 * MIB), MIB);
+        // A large baseline: 3%, so 1.5 MiB of allocator noise on a 64 MiB
+        // heap is not reported as a leak.
+        assert_eq!(heap_slack(100 * MIB), 3 * MIB);
+        let base = 64 * MIB;
+        assert!(base + 3 * MIB / 2 <= base + heap_slack(base));
+        // A leak still fails: 2 MiB on a 12 MiB heap, and 3 MiB on 64 MiB.
+        assert!(12 * MIB + 2 * MIB > 12 * MIB + heap_slack(12 * MIB));
+        assert!(base + 3 * MIB > base + heap_slack(base));
+        // A negative reading never lowers the floor.
+        assert_eq!(heap_slack(-5), MIB);
     }
 
     #[test]
