@@ -193,7 +193,10 @@ func (app *liveApp) persistSessionQuiet(sess *liveSession) {
 	if app == nil || app.store == nil || sess == nil {
 		return
 	}
-	if sess.evicted.Load() {
+	// A reaped or evicted session is over: a late tick must not write it
+	// back into the store (it would come back to life with its goroutines
+	// already told to stop).
+	if sess.evicted.Load() || sess.isDone() {
 		return
 	}
 	sess.storeMu.Lock()

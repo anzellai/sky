@@ -52,6 +52,40 @@ func TestServerTicksDoNotKeepASessionAlive(t *testing.T) {
 	t.Fatalf("a session whose only activity is server ticks was still alive 6 s after a 1.5 s TTL")
 }
 
+// The reaper deletes an expired session and then marks it done. A tick that
+// runs between the two must not write it back: before the fix the session
+// was in the map again at once, so a ticking session stayed alive.
+func TestAQuietWriteDoesNotBringBackAReapedSession(t *testing.T) {
+	store := newMemoryStore(time.Hour)
+	defer store.Close()
+	app := &liveApp{store: store}
+	sess := &liveSession{sid: "reaped", done: make(chan struct{})}
+	store.Set("reaped", sess)
+
+	// The reap's delete, before its markDone.
+	store.mu.Lock()
+	delete(store.sessions, "reaped")
+	store.mu.Unlock()
+	app.persistSessionQuiet(sess)
+	if _, ok := store.Get("reaped"); ok {
+		t.Fatalf("a quiet write put a reaped session back into the store")
+	}
+
+	// After markDone, too.
+	sess.markDone()
+	app.persistSessionQuiet(sess)
+	if _, ok := store.Get("reaped"); ok {
+		t.Fatalf("a quiet write put a done session back into the store")
+	}
+
+	// A client write still creates the session (a new sign-in, a reload).
+	fresh := &liveSession{sid: "fresh"}
+	app.persistSession(fresh)
+	if _, ok := store.Get("fresh"); !ok {
+		t.Fatalf("a client write must still store a new session")
+	}
+}
+
 func TestAClientWriteStillSlidesTheTTL(t *testing.T) {
 	store := newMemoryStore(time.Hour)
 	defer store.Close()

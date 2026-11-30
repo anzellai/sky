@@ -653,6 +653,15 @@ func (s *memoryStore) Set(sid string, sess *liveSession) {
 	if sess.evicted.Load() {
 		return // re-check under the lock — mutually exclusive with the evict
 	}
+	if sess.quietWrite.Load() {
+		// A quiet write (a server tick, a Cmd.perform result) updates a
+		// session the store holds and never creates one. Checked under the
+		// lock the reaper holds, so a tick that races the reap cannot put
+		// the expired session back.
+		if _, held := s.sessions[sid]; !held {
+			return
+		}
+	}
 	touchUnlessQuiet(sess)
 	s.sessions[sid] = sess
 }
