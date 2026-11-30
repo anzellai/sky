@@ -117,3 +117,11 @@ func (r *logRing) snapshotCount() int {
 	}
 	return r.head
 }
+
+// RingFill reports how many entries the log and span rings hold, and their
+// capacities. The leak gate (docs/tooling/leak-gate.md) fills both rings
+// before it takes its heap baseline, so the rings' fixed size is in the
+// baseline and later growth is a leak.
+func (s *Store) RingFill() (logs, logCap, spans, spanCap int) {
+	return s.logs.snapshotCount(), s.logs.cap, s.traces.snapshotCount(), s.traces.cap
+}

@@ -294,7 +294,17 @@ type liveSession struct {
 	// pattern present in sqliteStore / postgresStore / redisStore Set
 	// + decodeSession. atomic.Int64 fixes the lot uniformly.
 	lastSeen atomic.Int64
-	mu       sync.Mutex
+	// quietWrite is set while the runtime persists a model change the SERVER
+	// made on its own (a Sub.every tick, a topic or source message, the
+	// result of a Cmd.perform). The stores' Set then keeps lastSeen as it is:
+	// only a request from the client (and the SSE heartbeat of an open tab)
+	// slides the TTL. Before it, every tick touched lastSeen, so a session
+	// with a `Sub.every` never expired: each abandoned tab kept its Model, its
+	// ticker and its SSE relay goroutine for the life of the process, and the
+	// tickers kept the CPU busy. Set and cleared under storeMu by
+	// persistSessionQuiet (live_view_version.go).
+	quietWrite atomic.Bool
+	mu         sync.Mutex
 	// SSE outbound channel: any writer goroutine may push a frame.
 	// Frame contents are typed envelopes — `event` names the SSE event
 	// type ("patch" for the legacy full-body shape; "patches" for the
@@ -4496,7 +4506,7 @@ func (app *liveApp) runPerformBody(sess *liveSession, task any, toMsg any) {
 	}
 	sess.mu.Unlock()
 	// L7: a Cmd.perform completion mutates the model; persist it.
-	app.persistSession(sess)
+	app.persistSessionQuiet(sess)
 	if !haveFrame {
 		return
 	}
@@ -4728,7 +4738,7 @@ func (app *liveApp) timeEveryTick(sess *liveSession, toMsg any, t time.Time, sto
 		return
 	}
 	// L7: a tick mutates the model; a persistent store must see it.
-	app.persistSession(sess)
+	app.persistSessionQuiet(sess)
 	// Suppress SSE write when the tick didn't change the view — prevents
 	// Time.every from pushing an identical HTML frame every interval.
 	if !haveFrame {
@@ -5025,7 +5035,7 @@ func (app *liveApp) runSubscriberDispatch(sess *liveSession, toMsg any, ev Sessi
 	}
 	sess.mu.Unlock()
 	// L7: persist the model this delivery changed.
-	app.persistSession(sess)
+	app.persistSessionQuiet(sess)
 	if !haveFrame {
 		return
 	}
@@ -5491,8 +5501,10 @@ func (app *liveApp) handleSSE(w http.ResponseWriter, r *http.Request) {
 	// dropped frame doesn't trip the wedge detector. 15s is a
 	// pragmatic mid-point between battery / data cost on mobile and
 	// fast detection of a wedged connection. Test code can override
-	// via the package-level sseHeartbeatInterval var.
-	heartbeat := time.NewTicker(sseHeartbeatInterval)
+	// via the package-level sseHeartbeatInterval var. Under a short session
+	// TTL it beats at a third of the TTL (sseHeartbeatFor), so an open stream
+	// keeps its session alive whatever the TTL.
+	heartbeat := time.NewTicker(sseHeartbeatFor(app.sessionTTL))
 	defer heartbeat.Stop()
 
 	for {
@@ -5816,6 +5828,32 @@ type liveBannerConfig struct {
 // tests can dial it down to milliseconds; production code never
 // rewrites it.
 var sseHeartbeatInterval = 15 * time.Second
+
+// minSSEHeartbeat is the shortest heartbeat sseHeartbeatFor derives from a
+// TTL, so a tiny TTL cannot spin the stream.
+const minSSEHeartbeat = 100 * time.Millisecond
+
+// sseHeartbeatFor is the heartbeat of an SSE stream whose session lives ttl:
+// sseHeartbeatInterval, or a third of the TTL when that is shorter. Each
+// heartbeat slides the session's lastSeen, and the reap removes a session
+// whose lastSeen is older than the TTL. A heartbeat of 15 s under a TTL of
+// 10 s let the reap expire a tab that was open and connected between two
+// heartbeats; at a third of the TTL, the open stream's session is never
+// older than the TTL when the reap runs. A zero ttl (no store) keeps the
+// default.
+func sseHeartbeatFor(ttl time.Duration) time.Duration {
+	iv := sseHeartbeatInterval
+	if ttl > 0 {
+		d := ttl / 3
+		if d < minSSEHeartbeat {
+			d = minSSEHeartbeat
+		}
+		if d < iv {
+			iv = d
+		}
+	}
+	return iv
+}
 
 const (
 	defaultReconnectingMsg = "Reconnecting…"

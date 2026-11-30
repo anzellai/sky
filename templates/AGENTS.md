@@ -822,7 +822,8 @@ characters), and make the
 store build with `sky package
 --release` (it refuses a local or `http` backend address). Guide:
 `docs/skyapp/native.md`. `sky
-check` type-checks the shared source without splitting; `sky spa-split <entry>
+check` runs the same split and checks both legs, so it agrees with `sky build`;
+`sky spa-split <entry>
 --out <dir>` is the explicit form when you want the split trees kept at a path.
 Each `/_rpc/<Msg>` is a `Server.rpc` route: it takes only same-origin
 `application/json` POSTs (403 otherwise; behind a proxy that rewrites `Host`,

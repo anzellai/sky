@@ -25,7 +25,7 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | verdict `stronger` | 194 |
 | verdict `equal` | 15 |
 | verdict `weaker` | 0 |
-| corpus units | 162 |
+| corpus units | 163 |
 | stdlib modules (denominator) | 140 |
 | stdlib entries (denominator) | 3372 |
 
@@ -34,7 +34,7 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | metric | count | % of denominator |
 |---|---|---|
 | stdlib modules imported by nothing | 8 | 5.7% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1016 | 30.1% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1015 | 30.1% |
 | symbols unreferenced under the generous rule | 899 | 26.7% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 0 | — |
 
@@ -342,6 +342,7 @@ None.
 | `fmt-clean` | T1 | PROVEN | `compiler.fmt` |
 | `jobs-complete-failure-is-reported` | T1 | PROVEN | `runtime.periodic-goroutines` |
 | `kernel-members` | T1 | PROVEN | `meta.kernel-members` |
+| `leak-idle` | T1 | PROVEN | — (none declared) |
 | `live-time-every-mutex-survives-a-panic` | T1 | PROVEN | `runtime.periodic-goroutines` · `skylive.session-sse-csrf` |
 | `lsp` | T1 | PROVEN | `lsp` |
 | `periodic-loops-recover-per-cycle` | T1 | PROVEN | `runtime.periodic-goroutines` |

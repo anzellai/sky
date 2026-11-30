@@ -791,6 +791,42 @@ jobs:
         run: bash scripts/ci/bound-go-cache.sh
 
 
+  # gate-leak — the memory and CPU leak gate (docs/tooling/leak-gate.md) with
+  # more cycles than the per-commit form: the harness gate `leak-idle` (the
+  # short profile, T1, with its proof), the `release` profile (8 measured rounds
+  # of 30 sessions per app, a 20 s idle window), and the gate's falsifier proof.
+  # Six built Sky apps (tests/leak/): after load stops and a forced GC,
+  # goroutines, fds and the live heap return to baseline, and idle CPU is near
+  # zero. Measured on the dev host: release profile 397 s.
+  gate-leak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Gate harness (T1 — leak-idle, the short leak gate) with proof requirement
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only leak-idle
+      - name: 'Gate — leak gate, release profile (more sessions and cycles)'
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- leak-gate --profile release
+      - name: Falsifier verification (leak-idle)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only leak-idle
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
   # gate-buildrun — the codegen build+run sweep, SHARDED 2 ways. Each shard
   # emits + `go build`s a DISJOINT half of every example (`--shard=N/2`) and
   # RUNS the CLI subset against its committed golden. This is the proven rust-ci
@@ -958,7 +994,9 @@ jobs:
         # running emulator); skip it here by name. The `gcp_live_*` tests
         # rent cloud GPUs: they run only through scripts/ai/gcp-live.sh (the
         # ai-cloud-live workflow, with a spend confirmation), never here.
-        run: cargo test -p sky --locked -- --ignored --skip android_emulator --skip gcp_live_
+        # `spa_build_tree_peak` runs alone in gate-build-memory: it measures
+        # the memory of one large build and must not share this runner.
+        run: cargo test -p sky --locked -- --ignored --skip android_emulator --skip gcp_live_ --skip spa_build_tree_peak
 
       - name: Bound the Go caches before save
         if: always()
@@ -2360,6 +2398,31 @@ jobs:
           "$GITHUB_WORKSPACE/sky-out/sky" ai provision --train unsloth --format json | tee provision.json
           grep -q '"toolchain":"unsloth"' provision.json
 
+  # gate-build-memory: the whole process tree of a large Sky.Spa build (#350).
+  # `sky build --target web:app` of the synthetic large Sky.Spa app (`xtask
+  # bench-gen --spa`, 1400 Model fields and arms, 16 modules), sampling the
+  # RSS of every process under the `sky` it starts (the parent, both legs,
+  # every Go tool), must peak at most 3.3 GB (the measured peak plus 15%). It runs alone on its runner, so nothing else
+  # shares the memory it measures; gate-app skips it by name.
+  gate-build-memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+          install-compiler: 'false'
+      - name: 'Gate — a large web:app build peaks at most 3.3 GB (whole process tree)'
+        working-directory: rust
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo test -p sky --locked --test spa_build_tree_peak -- --ignored --nocapture
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
   gate-build-perf:
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -2467,6 +2530,7 @@ jobs:
       - gate-t1-1
       - gate-t1-2
       - gate-t1-3
+      - gate-leak
       - gate-buildrun
       - gate-t2-corpus
       - gate-t2-rest
@@ -2501,6 +2565,7 @@ jobs:
       - gate-nix
       - gate-coerce-floor
       - gate-build-perf
+      - gate-build-memory
       - gate-postgres-licence
       - gate-ai-unsloth
     runs-on: ubuntu-latest

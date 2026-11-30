@@ -12612,9 +12612,9 @@ fn split_sources(dir: &std::path::Path) -> std::collections::BTreeMap<String, St
 /// program again (twice, when a continuation stays on the server), so the
 /// parent ran the front end two or three times for one program. It now
 /// analyses the db the front half loaded: one load, one check. `sky check`
-/// runs the split analysis over that same db too, then its own build of the
-/// app (two of each). The split the build writes is byte-identical to the one
-/// a fresh `sky spa-split` writes.
+/// takes the same path as `sky build` (check == build), so it also loads and
+/// checks the parent once. The split the build writes is byte-identical to the
+/// one a fresh `sky spa-split` writes.
 #[test]
 fn a_direct_spa_build_runs_the_front_end_once() {
     if !required(Need::Go, have_go()) {
@@ -12635,9 +12635,9 @@ fn a_direct_spa_build_runs_the_front_end_once() {
     assert!(check.status.success(), "sky check failed:\n{check_err}");
     assert_eq!(
         parent_front_end_note(&check_err, "check", &proj),
-        "2 source load(s), 2 type check(s)",
-        "`sky check` on a Spa entry: the front half (reused by the split \
-         analysis) and the ordinary check"
+        "1 source load(s), 1 type check(s)",
+        "`sky check` on a Spa entry takes the build path: one front half, \
+         reused by the split analysis"
     );
 
     let build = Command::new(SKY)

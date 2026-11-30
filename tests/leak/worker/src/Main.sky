@@ -1,0 +1,106 @@
+module Main exposing (main)
+
+-- Leak gate fixture: a Task worker (docs/tooling/leak-gate.md).
+--
+-- `main` spawns a worker that pops jobs from a bounded Std.Sync Queue for
+-- ever, and serves a small HTTP front that enqueues jobs and reports how many
+-- are done. Each job runs a short `Task.parallelN` fan-out and a timeout. When
+-- the queue is empty the worker must block, not spin: idle CPU after load must
+-- be near zero, and no fan-out goroutine may stay behind.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Sky.Core.List as List
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Sky.Core.Task as Task
+import Sky.Core.Time as Time
+import Sky.Http.Server as Server exposing (Request, Response)
+import Std.Sync as Sync exposing (Queue, Ref)
+
+
+port_ : Int
+port_ =
+    Maybe.withDefault 8000 (String.toInt (System.getenvOr "PORT" "8000"))
+
+type alias World =
+    { jobs : Queue Int
+    , done : Ref Int
+    }
+
+
+world : Result Error World
+world =
+    Task.run
+        (let
+            jobs <- Sync.newQueue 256
+            done <- Sync.newRef 0
+        in
+            Task.succeed { jobs = jobs, done = done })
+
+
+runJob : Int -> Task Error Int
+runJob n =
+    List.range 1 8 |> List.map (\i -> Time.sleep 1 |> Task.map (\_ -> i * n))
+        |> Task.parallelN 4
+        |> Task.timeout 5000
+        |> Task.map (List.foldl (\x acc -> x + acc) 0)
+
+
+work : World -> Task Error ()
+work w =
+    let
+        next <- Sync.pop w.jobs
+    in
+        case next of
+
+            Just n ->
+                let
+                    _ <- runJob n
+                    _ <- Sync.update (\d -> d + 1) w.done
+                in
+                    Task.succeed ()
+
+            Nothing ->
+                Time.sleep 100
+
+
+withWorld : (World -> Task Error Response) -> Task Error Response
+withWorld f =
+    case world of
+
+        Ok w ->
+            f w
+
+        Err e ->
+            Task.fail e
+
+
+handleEnqueue : Request -> Task Error Response
+handleEnqueue _ =
+    withWorld
+        (\w -> Sync.push 3 w.jobs |> Task.map (\_ -> Server.text "queued"))
+
+
+handleDone : Request -> Task Error Response
+handleDone _ =
+    withWorld
+        (\w -> Sync.get w.done |> Task.map (\d -> Server.text (String.fromInt d)))
+
+
+main : Task Error ()
+main =
+    case world of
+
+        Ok w ->
+            let
+                _ <- Task.spawn (Task.forever (work w))
+            in
+                Server.listen
+                    port_
+                    [ Server.api "POST /enqueue" handleEnqueue
+                    , Server.get "/done" handleDone
+                    ]
+
+        Err e ->
+            Task.fail e

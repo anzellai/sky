@@ -138,6 +138,16 @@ pub struct Infer<'a> {
     ground_constructors: HashMap<DefId, Option<std::sync::Arc<crate::unify::GroundShape>>>,
     #[cfg(test)]
     no_ground_constructor: bool,
+    /// Ground sub-tree descriptors made in THIS run (#350), keyed by the exact
+    /// type: structural equality of the whole `Ty`, names compared as written
+    /// (`Int` and `Basics.Int` are two keys). A key never stands for a
+    /// different type, whatever channel, definition or annotation it came
+    /// from, so a hit is always the descriptor the type itself would build.
+    ground_subtrees: HashMap<Ty, std::sync::Arc<crate::unify::GroundShape>>,
+    /// Test seam: build every ground sub-tree node by node, as before #350
+    /// (the differential reference in `infer_readback_tests.rs`).
+    #[cfg(test)]
+    pub(crate) no_ground_subtrees: bool,
     /// Let-generalisation (doc 06 §"Let-generalisation"): a let binder that
     /// passes the value restriction (a function, or a syntactic value),
     /// generalised over the flex vars its type does not share with the
@@ -236,6 +246,10 @@ thread_local! {
     /// fast paths off, so a test can build a whole `World` both ways.
     pub(crate) static FORCE_GENERAL_PATHS: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
+    /// Test seam: every `Infer` created on this thread builds ground
+    /// sub-trees node by node (`Infer::no_ground_subtrees`).
+    pub(crate) static FORCE_NO_GROUND_SUBTREES: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// An instance of a `let` define's annotation ([`Infer::let_anno_inst`]): the
@@ -282,6 +296,9 @@ impl<'a> Infer<'a> {
             ground_constructors: HashMap::new(),
             #[cfg(test)]
             no_ground_constructor: false,
+            ground_subtrees: HashMap::new(),
+            #[cfg(test)]
+            no_ground_subtrees: FORCE_NO_GROUND_SUBTREES.with(|f| f.get()),
             poly_locals: HashMap::new(),
             poly_insts: Vec::new(),
             poly_local_ties: HashMap::new(),
@@ -1188,60 +1205,90 @@ impl<'a> Infer<'a> {
         sub: &mut HashMap<String, TyVarId>,
         holes: &mut Vec<TyVarId>,
     ) -> TyVarId {
+        let mask = ground_mask(ty);
+        let mut at = 0;
+        let v = self.ty_to_var_holes_at(ty, sub, holes, &mask, &mut at);
+        debug_assert_eq!(at, mask.len());
+        v
+    }
+
+    /// [`Infer::ty_to_var_holes`] at the pre-order position `at` of `mask`.
+    /// A ground sub-tree holds no `any`, so it has no hole.
+    fn ty_to_var_holes_at(
+        &mut self,
+        ty: &Ty,
+        sub: &mut HashMap<String, TyVarId>,
+        holes: &mut Vec<TyVarId>,
+        mask: &[u32],
+        at: &mut usize,
+    ) -> TyVarId {
         // One level per level of the tree it walks: grow the stack on demand.
-        base::ensure_stack(|| match ty {
-            Ty::Var(n) if n.as_str() == "any" => {
-                let v = self.uf.fresh_flex();
-                holes.push(v);
-                v
+        base::ensure_stack(|| {
+            let ground = mask[*at] as usize;
+            if ground >= 2 && self.freezes_ground_subtrees() {
+                *at += ground;
+                return self.fresh_ground_subtree(ty);
             }
-            Ty::Fun(a, b) => {
-                let va = self.ty_to_var_holes(a, sub, holes);
-                let vb = self.ty_to_var_holes(b, sub, holes);
-                self.fun(va, vb)
-            }
-            Ty::App(name, args) => {
-                let vs: Vec<TyVarId> = args
-                    .iter()
-                    .map(|a| self.ty_to_var_holes(a, sub, holes))
-                    .collect();
-                self.uf
-                    .fresh(Content::Structure(FlatTy::App(name.clone(), vs)))
-            }
-            Ty::Tuple(xs) => {
-                let vs: Vec<TyVarId> = xs
-                    .iter()
-                    .map(|x| self.ty_to_var_holes(x, sub, holes))
-                    .collect();
-                self.uf.fresh(Content::Structure(FlatTy::Tuple(vs)))
-            }
-            Ty::Record(fields, ext) => {
-                let mut map = std::collections::BTreeMap::new();
-                for (n, t) in fields {
-                    let v = self.ty_to_var_holes(t, sub, holes);
-                    map.insert(n.clone(), v);
+            match ty {
+                Ty::Var(n) if n.as_str() == "any" => {
+                    *at += 1;
+                    let v = self.uf.fresh_flex();
+                    holes.push(v);
+                    v
                 }
-                let any_row = ext.as_ref().is_some_and(|e| e.as_str() == "any");
-                let ext_var = ext.as_ref().map(|e| {
-                    if e.as_str() == "any" {
-                        self.uf.fresh_flex()
-                    } else if let Some(&v) = sub.get(e.as_str()) {
-                        v
-                    } else {
-                        let v = self.fresh_for_name(e.as_str());
-                        sub.insert(e.as_str().to_string(), v);
-                        v
+                Ty::Fun(a, b) => {
+                    *at += 1;
+                    let va = self.ty_to_var_holes_at(a, sub, holes, mask, at);
+                    let vb = self.ty_to_var_holes_at(b, sub, holes, mask, at);
+                    self.fun(va, vb)
+                }
+                Ty::App(name, args) => {
+                    *at += 1;
+                    let vs: Vec<TyVarId> = args
+                        .iter()
+                        .map(|a| self.ty_to_var_holes_at(a, sub, holes, mask, at))
+                        .collect();
+                    self.uf
+                        .fresh(Content::Structure(FlatTy::App(name.clone(), vs)))
+                }
+                Ty::Tuple(xs) => {
+                    *at += 1;
+                    let vs: Vec<TyVarId> = xs
+                        .iter()
+                        .map(|x| self.ty_to_var_holes_at(x, sub, holes, mask, at))
+                        .collect();
+                    self.uf.fresh(Content::Structure(FlatTy::Tuple(vs)))
+                }
+                Ty::Record(fields, ext) => {
+                    *at += 1;
+                    let mut map = std::collections::BTreeMap::new();
+                    for (n, t) in fields {
+                        let v = self.ty_to_var_holes_at(t, sub, holes, mask, at);
+                        map.insert(n.clone(), v);
                     }
-                });
-                let rv = self
-                    .uf
-                    .fresh(Content::Structure(FlatTy::Record(map, ext_var)));
-                if any_row {
-                    holes.push(rv);
+                    let any_row = ext.as_ref().is_some_and(|e| e.as_str() == "any");
+                    let ext_var = ext.as_ref().map(|e| {
+                        if e.as_str() == "any" {
+                            self.uf.fresh_flex()
+                        } else if let Some(&v) = sub.get(e.as_str()) {
+                            v
+                        } else {
+                            let v = self.fresh_for_name(e.as_str());
+                            sub.insert(e.as_str().to_string(), v);
+                            v
+                        }
+                    });
+                    let rv = self
+                        .uf
+                        .fresh(Content::Structure(FlatTy::Record(map, ext_var)));
+                    if any_row {
+                        holes.push(rv);
+                    }
+                    rv
                 }
-                rv
+                // A leaf (a named variable, `()`, the error type): one entry.
+                other => self.ty_to_var_at(other, sub, mask, at),
             }
-            other => self.ty_to_var(other, sub),
         })
     }
 
@@ -3423,8 +3470,65 @@ impl<'a> Infer<'a> {
     }
 
     fn ty_to_var(&mut self, ty: &Ty, sub: &mut HashMap<String, TyVarId>) -> TyVarId {
+        let mask = ground_mask(ty);
+        let mut at = 0;
+        let v = self.ty_to_var_at(ty, sub, &mask, &mut at);
+        debug_assert_eq!(at, mask.len());
+        v
+    }
+
+    /// Are maximal ground sub-trees frozen (#350)? Off only in the test
+    /// reference and with every fast path off.
+    fn freezes_ground_subtrees(&self) -> bool {
+        #[cfg(test)]
+        if self.no_ground_subtrees || self.no_fast_paths {
+            return false;
+        }
+        true
+    }
+
+    /// The ground sub-tree `ty` (a `ground_mask` entry of at least two nodes)
+    /// as ONE frozen descriptor instance (#350, cause 1). The union-find gives
+    /// its nodes the dense ids, in postorder, that the node-by-node build
+    /// gives them, and stores them without their content: a node is thawed
+    /// one level at a time only when something reads or rewrites it
+    /// (`UnionFind::materialize_ground`).
+    fn fresh_ground_subtree(&mut self, ty: &Ty) -> TyVarId {
+        let shape = match self.ground_subtrees.get(ty) {
+            Some(shape) => shape.clone(),
+            None => {
+                let shape = crate::unify::GroundShape::constructor(ty)
+                    .expect("ground_mask marked a sub-tree the descriptor refuses");
+                self.ground_subtrees.insert(ty.clone(), shape.clone());
+                shape
+            }
+        };
+        debug_assert_eq!(
+            shape.len(),
+            count_nodes(ty),
+            "a cached ground descriptor has the shape of its key"
+        );
+        self.uf.fresh_ground_constructor(shape)
+    }
+
+    /// [`Infer::ty_to_var`] at the pre-order position `at` of `mask`
+    /// ([`ground_mask`] of the top type). A maximal ground sub-tree of two or
+    /// more nodes is one frozen instance; every other node is built as before.
+    fn ty_to_var_at(
+        &mut self,
+        ty: &Ty,
+        sub: &mut HashMap<String, TyVarId>,
+        mask: &[u32],
+        at: &mut usize,
+    ) -> TyVarId {
         // One level per level of the tree it walks: grow the stack on demand.
         base::ensure_stack(|| {
+            let ground = mask[*at] as usize;
+            if ground >= 2 && self.freezes_ground_subtrees() {
+                *at += ground;
+                return self.fresh_ground_subtree(ty);
+            }
+            *at += 1;
             match ty {
                 Ty::Var(n) => {
                     if n.as_str() == "any" {
@@ -3440,23 +3544,29 @@ impl<'a> Infer<'a> {
                     }
                 }
                 Ty::Fun(a, b) => {
-                    let va = self.ty_to_var(a, sub);
-                    let vb = self.ty_to_var(b, sub);
+                    let va = self.ty_to_var_at(a, sub, mask, at);
+                    let vb = self.ty_to_var_at(b, sub, mask, at);
                     self.fun(va, vb)
                 }
                 Ty::App(name, args) => {
-                    let vs: Vec<TyVarId> = args.iter().map(|a| self.ty_to_var(a, sub)).collect();
+                    let vs: Vec<TyVarId> = args
+                        .iter()
+                        .map(|a| self.ty_to_var_at(a, sub, mask, at))
+                        .collect();
                     self.uf
                         .fresh(Content::Structure(FlatTy::App(name.clone(), vs)))
                 }
                 Ty::Tuple(xs) => {
-                    let vs: Vec<TyVarId> = xs.iter().map(|x| self.ty_to_var(x, sub)).collect();
+                    let vs: Vec<TyVarId> = xs
+                        .iter()
+                        .map(|x| self.ty_to_var_at(x, sub, mask, at))
+                        .collect();
                     self.uf.fresh(Content::Structure(FlatTy::Tuple(vs)))
                 }
                 Ty::Record(fields, ext) => {
                     let mut map = std::collections::BTreeMap::new();
                     for (n, t) in fields {
-                        let v = self.ty_to_var(t, sub);
+                        let v = self.ty_to_var_at(t, sub, mask, at);
                         map.insert(n.clone(), v);
                     }
                     let ext_var = ext.as_ref().map(|e| {
@@ -4246,5 +4356,64 @@ pub(crate) fn ty_contains_any(t: &Ty) -> bool {
                 || fs.iter().any(|(_, t)| ty_contains_any(t))
         }
         Ty::Unit | Ty::Error => false,
+    })
+}
+
+/// The pre-order ground mask of `ty` (#350): one entry per node of the tree,
+/// in pre-order. An entry is the node count of the sub-tree rooted there when
+/// that sub-tree is ground and a frozen descriptor can hold it
+/// (`GroundShape::constructor` accepts it: no variable, no error type, no
+/// open row, no record with a field twice), else 0. The node count is also
+/// the number of entries the sub-tree spans, so a walk that freezes it skips
+/// that many. One pass, linear in the size of `ty`.
+pub(crate) fn ground_mask(ty: &Ty) -> Vec<u32> {
+    let mut out = Vec::new();
+    ground_mask_into(ty, &mut out);
+    out
+}
+
+fn ground_mask_into(ty: &Ty, out: &mut Vec<u32>) -> bool {
+    base::ensure_stack(|| {
+        let at = out.len();
+        out.push(0);
+        let mut ground = true;
+        match ty {
+            Ty::Var(_) | Ty::Error => ground = false,
+            Ty::Unit => {}
+            Ty::Fun(a, b) => {
+                ground &= ground_mask_into(a, out);
+                ground &= ground_mask_into(b, out);
+            }
+            Ty::App(_, xs) | Ty::Tuple(xs) => {
+                for x in xs {
+                    ground &= ground_mask_into(x, out);
+                }
+            }
+            Ty::Record(fields, ext) => {
+                ground &= ext.is_none();
+                let mut seen = std::collections::HashSet::new();
+                for (name, t) in fields {
+                    ground &= seen.insert(name);
+                    ground &= ground_mask_into(t, out);
+                }
+            }
+        }
+        let size = out.len() - at;
+        if ground {
+            out[at] = u32::try_from(size).expect("type node limit");
+        }
+        ground
+    })
+}
+
+/// The nodes of `ty` (debug check of a cached descriptor).
+fn count_nodes(ty: &Ty) -> usize {
+    base::ensure_stack(|| {
+        1 + match ty {
+            Ty::Var(_) | Ty::Error | Ty::Unit => 0,
+            Ty::Fun(a, b) => count_nodes(a) + count_nodes(b),
+            Ty::App(_, xs) | Ty::Tuple(xs) => xs.iter().map(count_nodes).sum(),
+            Ty::Record(fields, _) => fields.iter().map(|(_, t)| count_nodes(t)).sum(),
+        }
     })
 }

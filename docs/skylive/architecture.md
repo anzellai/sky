@@ -45,7 +45,7 @@ Technical reference for how Sky.Live dispatches events, renders, and diffs. For 
 **Header session transport (no cookies).** An app that opts in (`App.withSessionTransport HeaderToken`, `Live.withSessionTransport "header"`, or `SKY_LIVE_SESSION_TRANSPORT=header`) carries the session in the `X-Sky-Session` header instead of a cookie. See [Sessions without cookies](#sessions-without-cookies-the-header-transport) below.
 
 4. **Cmd dispatch** — if `update` returned a non-none `cmd`, server spawns a goroutine per command. Each goroutine holds the session lock only to apply the resulting `Msg`, not while the task runs — so long-running HTTP requests don't block other events.
-5. **TTL expiry** — sessions expire after `[live] ttl` seconds of inactivity. The store sweeps expired rows periodically.
+5. **TTL expiry** — sessions expire after `[live] ttl` seconds of inactivity. The store sweeps expired rows periodically. A request from the client and the heartbeat of an open SSE stream are activity. A model change the server makes on its own (a `Sub.every` tick, a topic message, a `Cmd.perform` result) is not. The heartbeat runs every 15 s, or every third of the TTL when the TTL is shorter than 45 s, so an open tab keeps its session alive whatever the TTL.
 
 ## Runtime location
 
@@ -261,6 +261,13 @@ client-side patch, instead of tearing down + reopening an SSE on every page.
 Fewer connections, no per-navigation reconnect/resync, and no exposure to the
 per-host limit at all. Reach for plain `<a href>` (full-page) only when you
 genuinely want a fresh document.
+
+When a `sky-nav` or `Nav.pushUrl` / `Nav.replaceUrl` page fetch fails, the
+client falls back to a full page load of that URL. A page that is leaving
+(the user followed a plain link, typed an address or submitted a form) does
+not: the browser cancels the fetch as the page unloads, and the user's own
+navigation wins (v0.32.4). If the page stays (a download, a 204 answer), the
+fallback runs when the leaving window ends.
 
 **In production, terminate over HTTP/2.** HTTP/2 multiplexes many streams over
 one TCP connection, so SSE no longer consumes a scarce per-host slot and the

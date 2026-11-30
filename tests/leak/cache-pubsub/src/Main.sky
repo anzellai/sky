@@ -1,0 +1,114 @@
+module Main exposing (main)
+
+-- Leak gate fixture: Std.Cache plus in-process pub/sub
+-- (docs/tooling/leak-gate.md).
+--
+-- Every session subscribes to one topic. A click writes a fresh key into a
+-- bounded cache (so the cache evicts all the time), reads it back, and
+-- publishes to the topic, so each click fans out to every open session.
+-- After the sessions expire, their subscriptions must be gone from the
+-- broker, and the cache must hold no more than its bound.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Sky.Core.Error exposing (Error)
+import Std.App as App
+import Std.Cache as Cache exposing (Cache)
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+type alias Model =
+    { count : Int
+    , heard : Int
+    , cached : String
+    }
+
+type Msg
+    = Bump
+    | Cached (Result Error String)
+    | Heard String
+
+
+topic : String
+topic =
+    "leak-gate"
+
+
+-- One cache for the process (a top-level binding runs once).
+cache : Result Error (Cache String String)
+cache =
+    Task.run (Cache.new (Cache.defaultCfg |> Cache.withMaxEntries 64))
+
+
+churn : Int -> Task Error String
+churn n =
+    case cache of
+
+        Ok c ->
+            let
+                key = "k" ++ String.fromInt n
+                _ <- Cache.put c key ("value-" ++ String.fromInt n)
+                got <- Cache.get c key
+            in
+                Task.succeed (Maybe.withDefault "" got)
+
+        Err e ->
+            Task.fail e
+
+
+init : a -> ( Model, Cmd Msg )
+init _ =
+    ( { count = 0, heard = 0, cached = "" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Bump ->
+            ( { model | count = model.count + 1 }
+            , Cmd.batch
+                  [ Cmd.perform (churn (model.count + 1)) Cached
+                  , Cmd.publish topic (String.fromInt (model.count + 1))
+                  ]
+            )
+
+        Cached (Ok v) ->
+            ( { model | cached = v }, Cmd.none )
+
+        Cached (Err _) ->
+            ( model, Cmd.none )
+
+        Heard _ ->
+            ( { model | heard = model.heard + 1 }, Cmd.none )
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.subscribeTopic topic Heard
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.text
+              ("COUNT=" ++ String.fromInt model.count ++ ";HEARD="
+                  ++ String.fromInt model.heard
+                  ++ ";")
+        , Ui.button [] { onPress = Just Bump, label = Ui.text "bump" }
+        ]
+
+
+main : Task Error ()
+main =
+    App.run
+        (App.app
+            { init = init
+            , update = update
+            , view = view
+            , subscriptions = subscriptions
+            }
+            |> App.withNotFound ())

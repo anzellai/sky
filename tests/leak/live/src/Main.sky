@@ -1,0 +1,70 @@
+module Main exposing (main)
+
+-- Leak gate fixture: Sky.Live (docs/tooling/leak-gate.md).
+--
+-- Each session has a counter, a button and a `Sub.every` ticker. The gate
+-- opens many sessions, clicks, holds the SSE open, drops it and resumes it,
+-- then lets the session expire. After that the ticker and every goroutine the
+-- session owned must be gone. (Task and Time are imported for the gate's
+-- falsifying mutation, which starts a task that never ends in `init`.)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Sky.Core.Time as Time
+import Sky.Core.Error exposing (Error)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+type alias Model =
+    { count : Int
+    , ticks : Int
+    }
+
+type Msg
+    = Increment
+    | Tick
+
+
+init : a -> ( Model, Cmd Msg )
+init _ =
+    ( { count = 0, ticks = 0 }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Increment ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+        Tick ->
+            ( { model | ticks = model.ticks + 1 }, Cmd.none )
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.every 250 Tick
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.text ("COUNT=" ++ String.fromInt model.count ++ ";")
+        , Ui.button [] { onPress = Just Increment, label = Ui.text "inc" }
+        ]
+
+
+main : Task Error ()
+main =
+    App.run
+        (App.app
+            { init = init
+            , update = update
+            , view = view
+            , subscriptions = subscriptions
+            }
+            |> App.withNotFound ())

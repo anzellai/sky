@@ -653,8 +653,40 @@ func (s *memoryStore) Set(sid string, sess *liveSession) {
 	if sess.evicted.Load() {
 		return // re-check under the lock — mutually exclusive with the evict
 	}
-	sess.touchLastSeen()
+	if sess.quietWrite.Load() {
+		// A quiet write (a server tick, a Cmd.perform result) updates a
+		// session the store holds and never creates one. Checked under the
+		// lock the reaper holds, so a tick that races the reap cannot put
+		// the expired session back.
+		if _, held := s.sessions[sid]; !held {
+			return
+		}
+	}
+	touchUnlessQuiet(sess)
 	s.sessions[sid] = sess
+}
+
+// touchUnlessQuiet slides the session's TTL on a store write, unless the write
+// is a quiet one (liveSession.quietWrite): a model change the server made on
+// its own is not activity.
+func touchUnlessQuiet(sess *liveSession) {
+	if !sess.quietWrite.Load() {
+		sess.touchLastSeen()
+	}
+}
+
+// quietExpiry is the key expiry of a store with native per-key TTL (redis):
+// the full TTL for a write the client caused, what is left of it for a quiet
+// one, so a quiet write never extends the session.
+func quietExpiry(sess *liveSession, ttl time.Duration) time.Duration {
+	if !sess.quietWrite.Load() {
+		return ttl
+	}
+	left := ttl - time.Since(sess.lastSeenTime())
+	if left < time.Second {
+		return time.Second
+	}
+	return left
 }
 
 func (s *memoryStore) Delete(sid string) {
@@ -686,7 +718,7 @@ func (s *memoryStore) Close() error {
 func (s *memoryStore) cleanupLoop() {
 	periodic.Every(periodic.Config{
 		Name:     "live.session-cleanup.memory",
-		Interval: liveStoreCleanupInterval,
+		Interval: cleanupIntervalFor(s.ttl),
 		Stop:     s.stop,
 		Report:   periodicReport,
 		Work: func(now time.Time) error {
@@ -898,7 +930,7 @@ func (s *sqliteStore) Set(sid string, sess *liveSession) {
 	// Task #326: atomic.Int64 store — safe to write from any goroutine
 	// without holding s.memMu (sibling memCache readers under RLock no
 	// longer race on the field).
-	sess.touchLastSeen()
+	touchUnlessQuiet(sess)
 	// Always keep the live pointer in memory so intra-process requests
 	// find the session even when the value isn't gob-encodable.
 	s.memMu.Lock()
@@ -1082,6 +1114,24 @@ type liveStoreExecer interface {
 // only under the full suite — in isolation the gate passed.
 const liveStoreCleanupInterval = 60 * time.Second
 
+// cleanupIntervalFor is the reap period for a store whose sessions live ttl.
+//
+// It is liveStoreCleanupInterval, shortened to half the TTL for a TTL under two
+// minutes (never under one second). A session is reaped at most one period
+// after it expires, so with a fixed 60 s period a 2 s TTL kept every expired
+// session, its Model and its Sub tickers alive for up to 31 times its TTL. The
+// leak gate (docs/tooling/leak-gate.md) runs with a short TTL and asserts the
+// goroutines and the heap return to baseline after the sessions expire.
+func cleanupIntervalFor(ttl time.Duration) time.Duration {
+	if ttl <= 0 || ttl/2 >= liveStoreCleanupInterval {
+		return liveStoreCleanupInterval
+	}
+	if half := ttl / 2; half > time.Second {
+		return half
+	}
+	return time.Second
+}
+
 // The session-cleanup statements, named so the gates assert on the exact
 // string the loop executes rather than a copy that could drift.
 const (
@@ -1154,7 +1204,7 @@ func evictExpiredFromCache(memMu *sync.RWMutex, memCache map[string]*liveSession
 	}
 }
 
-func (s *sqliteStore) cleanupLoop() { s.runCleanupLoop(s.db, liveStoreCleanupInterval) }
+func (s *sqliteStore) cleanupLoop() { s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl)) }
 
 // runCleanupLoop is the session-cleanup ticker, taking its execer as a
 // parameter so the regression gate can drive the REAL loop with a database
@@ -1391,7 +1441,7 @@ func (s *postgresStore) Set(sid string, sess *liveSession) {
 	if sess.evicted.Load() {
 		return
 	}
-	sess.touchLastSeen()
+	touchUnlessQuiet(sess)
 	s.memMu.Lock()
 	if sess.evicted.Load() {
 		// Re-check under memMu (fix #2 TOCTOU): the idle-evict pass sets
@@ -1460,7 +1510,7 @@ func (s *postgresStore) Close() error {
 	return s.closeErr
 }
 
-func (s *postgresStore) cleanupLoop() { s.runCleanupLoop(s.db, liveStoreCleanupInterval) }
+func (s *postgresStore) cleanupLoop() { s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl)) }
 
 // runCleanupLoop — see sqliteStore.runCleanupLoop.
 func (s *postgresStore) runCleanupLoop(db liveStoreExecer, interval time.Duration) {
@@ -1655,7 +1705,7 @@ func (s *redisStore) Set(sid string, sess *liveSession) {
 	if sess.evicted.Load() {
 		return
 	}
-	sess.touchLastSeen()
+	touchUnlessQuiet(sess)
 	// Keep an in-process pointer so values that fail gob encoding
 	// (closures, channels) still work within this instance. They won't
 	// survive a restart or cross-instance routing, which is the same
@@ -1680,7 +1730,7 @@ func (s *redisStore) Set(sid string, sess *liveSession) {
 		})
 		return
 	}
-	if err := s.client.Set(s.ctx, redisKey(sid), blob, s.ttl).Err(); err != nil {
+	if err := s.client.Set(s.ctx, redisKey(sid), blob, quietExpiry(sess, s.ttl)).Err(); err != nil {
 		reportSessionSaveFailure("redis", sid, s.isClosed(), err)
 	}
 }

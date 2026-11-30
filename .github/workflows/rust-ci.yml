@@ -2726,6 +2726,61 @@ jobs:
             ${{ github.workspace }}/.sky-ai/bases
           key: ${{ steps.ai-home.outputs.cache-primary-key }}
 
+  # ── leak-gate: memory and CPU leaks in six built Sky apps (short form) ──────
+  #
+  # `xtask harness --only leak-idle` (docs/tooling/leak-gate.md) builds the six
+  # apps under tests/leak/ (Sky.Live, a Sky.Spa backend, an HTTP API, WebSocket
+  # plus SSE, a Task worker, Std.Cache plus pub/sub), drives each through a
+  # warm-up round and three measured rounds of 15 sessions, and asserts that
+  # goroutines, open fds and the live heap return to baseline after a forced GC
+  # and that idle CPU is near zero. The release workflow's `gate-leak` runs the
+  # same with more cycles and the nightly `leak-soak` runs the long soak;
+  # `tests/workflows_parse.rs` pins all three. No `needs: setup`: it builds the
+  # compiler itself (scripts/build.sh installs sky-out/sky, which the gate
+  # builds the apps with). 167 s of gate on the dev host plus the build.
+  leak-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Build and install the compiler (sky-out/sky)
+        working-directory: .
+        run: bash scripts/build.sh
+      - name: 'Gate — leak-idle (goroutines, fds, heap and idle CPU return to baseline in six built apps)'
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --only leak-idle
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
   # ONE check that is true iff every job above succeeded, plus the tier-budget
   # assertion that per-job `timeout-minutes` structurally cannot make (§8.2).
   #
@@ -2776,6 +2831,7 @@ jobs:
       - ai-local-live
       - ai-train-live
       - ai-train-mlx-live
+      - leak-gate
     # `always()` so a FAILED dependency still reaches the assertion below and is
     # reported as a failure here. Without it this job would be SKIPPED when an
     # upstream job failed, and a skipped required check is treated as neutral by
@@ -2833,7 +2889,7 @@ jobs:
           # REST-API name contains a space (a `matrix` leg reports as
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
-          SETUP_INDEPENDENT_JOBS: 'test-ty test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
+          SETUP_INDEPENDENT_JOBS: 'leak-gate test-ty test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
           MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-behaviour macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail

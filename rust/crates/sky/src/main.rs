@@ -2135,15 +2135,32 @@ fn std_app_user_errors(
     entry_file: &Path,
     verb: &str,
 ) -> bool {
+    std_app_user_errors_with(repo_root, project_dir, entry_file, verb, true)
+}
+
+/// [`std_app_user_errors`]; with `lower` false, only up to the checked
+/// program (`project::front_half_checked`): a split build, whose legs lower
+/// the code they build, and which reports an error only the lowering finds
+/// through its [`FrontCheck`] (#350, cause 6).
+fn std_app_user_errors_with(
+    repo_root: &Path,
+    project_dir: &Path,
+    entry_file: &Path,
+    verb: &str,
+    lower: bool,
+) -> bool {
     let entry_src = std::fs::read_to_string(entry_file).unwrap_or_default();
     if !uses_app_run(&entry_src) {
         return false;
     }
-    let front = project::front_half_errors(
-        repo_root,
-        project_dir,
-        entry_module_name(entry_file).as_deref(),
-    );
+    let entry_module = entry_module_name(entry_file);
+    let front = if lower {
+        project::front_half_errors(repo_root, project_dir, entry_module.as_deref())
+    } else {
+        project::front_half_checked(repo_root, project_dir, entry_module.as_deref())
+            .err()
+            .unwrap_or_default()
+    };
     if front.is_empty() {
         return false;
     }
@@ -2171,6 +2188,7 @@ fn check_std_app(
     project_dir: &Path,
     entry_file: &Path,
     tgt: target::Target,
+    embed: bool,
 ) -> ExitCode {
     let user_module = match entry_module_name(entry_file) {
         Some(m) => m,
@@ -2184,6 +2202,23 @@ fn check_std_app(
     };
     if refuse_serve_off_live(entry_file, tgt) {
         return ExitCode::FAILURE;
+    }
+    // A client target is built as a split: the check runs the build's own
+    // steps, with `sky check` in each leg and no packaging, so the two agree
+    // by construction (#356). Checking the unsplit app through a runner
+    // lowered code neither leg builds in that form.
+    if std_app_runner(tgt).1 == StdAppBuild::Spa {
+        CHECK_LEGS.store(true, std::sync::atomic::Ordering::Relaxed);
+        return build_std_app(
+            repo_root,
+            project_dir,
+            entry_file,
+            tgt,
+            embed,
+            None,
+            None,
+            precompress::Level::Off,
+        );
     }
     let out_root = project_dir.join(".skyapp").join("check");
     let src_to = match stage_std_app_derived(project_dir, &out_root) {
@@ -2274,25 +2309,6 @@ fn check_std_app(
             print!("{}", String::from_utf8_lossy(&out.stdout));
             eprint!("{}", String::from_utf8_lossy(&out.stderr));
         }
-        // `sky check` ≡ `sky build`: a client target reads `App.withAppUrl`
-        // statically, so a value the build cannot read fails the check too.
-        if std_app_runner(tgt).1 == StdAppBuild::Spa {
-            if let Err(e) = std_app_builder_url(&entry_src, tgt) {
-                eprintln!("sky check --target {}: {e}", tgt.canonical());
-                json_out::diagnostic(&project::diagnostics::Reported::plain(
-                    project::diagnostics::Severity::Error,
-                    project::diagnostics::Origin::Sky,
-                    e,
-                ));
-                return ExitCode::FAILURE;
-            }
-            // The build synthesises a `Spa.app` entry and splits it; a wire
-            // field the split has no codec for fails the build, so it fails
-            // the check too (C-10).
-            if let Err(code) = check_std_app_split(repo_root, project_dir, entry_file, tgt) {
-                return code;
-            }
-        }
         ExitCode::SUCCESS
     } else if json_out::active() {
         ExitCode::FAILURE
@@ -2308,41 +2324,6 @@ fn check_std_app(
         }
         ExitCode::FAILURE
     }
-}
-
-/// Run the split analysis `sky build --target <client>` runs on a Std.App
-/// entry: synthesise the `Spa.app` entry exactly as [`build_std_app`] does,
-/// stage it under `.skyapp/check-split/`, and hand it to [`check_spa_split`].
-fn check_std_app_split(
-    repo_root: &Path,
-    project_dir: &Path,
-    entry_file: &Path,
-    tgt: target::Target,
-) -> Result<(), ExitCode> {
-    let entry_src = std::fs::read_to_string(entry_file).unwrap_or_default();
-    let synthesized = synthesize_spa_source(&entry_src, false).map_err(|e| {
-        eprintln!(
-            "sky check --target {}: cannot derive the client build from your `App` value:\n  {e}",
-            tgt.canonical()
-        );
-        ExitCode::FAILURE
-    })?;
-    let out_root = project_dir.join(".skyapp").join("check-split");
-    let src_to = stage_std_app_derived(project_dir, &out_root)?;
-    let synth_entry = src_to.join(entry_file.file_name().unwrap_or_default());
-    std::fs::write(&synth_entry, synthesized).map_err(|e| {
-        eprintln!("sky check: write synthesised Spa entry: {e}");
-        ExitCode::FAILURE
-    })?;
-    let static_mount = project::spa_split::declared_static_mount(&entry_src, project_dir);
-    check_spa_split(
-        repo_root,
-        &out_root,
-        entry_module_name(&synth_entry).as_deref(),
-        static_mount,
-        Some(project_dir),
-        None,
-    )
 }
 
 /// `Std.App` builders the BUILD reads for the native shell around the client
@@ -3795,7 +3776,12 @@ fn build_std_app(
     }
 
     // Stage `.skyapp/<target>/` = a copy of the user's src + the derived entry.
-    let target_dir_name = tgt.canonical().replace(':', "-");
+    // `sky check` stages its own tree, beside the build's, so a check never
+    // overwrites what a build (or a running `sky run`) uses.
+    let target_dir_name = match split_verb() {
+        "check" => format!("check-{}", tgt.canonical().replace(':', "-")),
+        _ => tgt.canonical().replace(':', "-"),
+    };
     let out_root = project_dir
         .join(out_override.unwrap_or(".skyapp"))
         .join(&target_dir_name);
@@ -3808,7 +3794,9 @@ fn build_std_app(
         // an error in it is reported at the user's line, never from the
         // synthesised entry or the generated split (a wrong `init` seed used
         // to build a backend, then fail in the generated `spaModelBlank_`).
-        if std_app_user_errors(repo_root, project_dir, entry_file, "build") {
+        // Checked, not lowered: the legs lower what they build, and an error
+        // only the lowering finds is reported through the `FrontCheck` below.
+        if std_app_user_errors_with(repo_root, project_dir, entry_file, split_verb(), false) {
             return ExitCode::FAILURE;
         }
         let entry_src = std::fs::read_to_string(entry_file).unwrap_or_default();
@@ -3817,7 +3805,8 @@ fn build_std_app(
             Ok(s) => s,
             Err(e) => {
                 eprintln!(
-                    "sky build --target {}: cannot derive the client build from your `App` value:\n  {e}",
+                    "sky {} --target {}: cannot derive the client build from your `App` value:\n  {e}",
+                    split_verb(),
                     tgt.canonical()
                 );
                 return ExitCode::FAILURE;
@@ -3828,7 +3817,7 @@ fn build_std_app(
         let builder_app_url = match std_app_builder_url(&entry_src, tgt) {
             Ok(u) => u,
             Err(e) => {
-                eprintln!("sky build --target {}: {e}", tgt.canonical());
+                eprintln!("sky {} --target {}: {e}", split_verb(), tgt.canonical());
                 return ExitCode::FAILURE;
             }
         };
@@ -3842,7 +3831,7 @@ fn build_std_app(
             {
                 Some(Ok(u)) => Some(u),
                 Some(Err(e)) => {
-                    eprintln!("sky build --target {}: {e}", tgt.canonical());
+                    eprintln!("sky {} --target {}: {e}", split_verb(), tgt.canonical());
                     return ExitCode::FAILURE;
                 }
                 None => None,
@@ -3850,7 +3839,7 @@ fn build_std_app(
             if let Err(e) = native_preflight(project_dir, shell, url.as_ref()) {
                 eprintln!(
                     "sky {} --target {}: {e}",
-                    if run.is_some() { "run" } else { "build" },
+                    if run.is_some() { "run" } else { split_verb() },
                     tgt.canonical()
                 );
                 return ExitCode::FAILURE;
@@ -3895,8 +3884,14 @@ fn build_std_app(
             Some(project_dir),
             None,
             // `sky build` ends with the legs; `sky run` goes on to run them.
-            run.is_none().then_some(&finish),
+            // `sky check` ends with the legs' verdict: nothing to finish.
+            (run.is_none() && split_verb() == "build").then_some(&finish),
+            Some(FrontCheck::new(repo_root, project_dir, entry_file, true)),
         ) {
+            Ok(_) if split_verb() == "check" => {
+                println!("No errors found.");
+                ExitCode::SUCCESS
+            }
             Ok(od) => {
                 // The app's own static files, then where the app is
                 // (`finish_split`; the same step a fresh legs image runs).
@@ -4206,57 +4201,34 @@ fn report_split_failure(e: &str, analysed: &Path, user_project: Option<&Path>) {
     ));
 }
 
-/// `sky check` ≡ `sky build` for a split target (C-10): run the split's
-/// partition and wire-codec analysis (the generator itself) into a private
-/// throw-away directory, so a program the build refuses ("no codec for a
-/// field of type …") is refused by the check with the same diagnostic.
-/// Nothing is built, and nothing is written into the project.
-fn check_spa_split(
-    repo_root: &Path,
-    analysed: &Path,
-    entry_module: Option<&str>,
-    static_mount: Option<(String, String)>,
-    user_project: Option<&Path>,
-    // The program the caller's front half already loaded and checked from
-    // `analysed`, which the split analyses instead of loading it again.
-    loaded: Option<project::LoadedProgram>,
-) -> Result<(), ExitCode> {
-    let scratch =
-        private_fs::private_dir_in(&std::env::temp_dir(), "sky-check-split-").map_err(|e| {
-            eprintln!("sky check: {e}");
-            ExitCode::FAILURE
-        })?;
-    let result = match loaded {
-        Some(loaded) => project::spa_split::generate_with(
-            repo_root,
-            analysed,
-            entry_module,
-            loaded,
-            &scratch.join("split"),
-            None,
-            static_mount,
-        ),
-        None => project::spa_split::generate(
-            repo_root,
-            analysed,
-            entry_module,
-            &scratch.join("split"),
-            None,
-            static_mount,
-        ),
-    };
-    let _ = std::fs::remove_dir_all(&scratch);
-    match result {
-        Ok(_) => Ok(()),
-        Err(e) => {
-            let e = format!(
-                "{e}\n(`sky check` runs the Sky.Spa split analysis since v0.27.0, so it refuses \
-                 what `sky build` refuses. {})",
-                project::migration_see("sky-check-runs-the-spa-split")
-            );
-            report_split_failure(&e, analysed, user_project);
-            Err(ExitCode::FAILURE)
+/// The split's report of what it partitioned and wrote (`sky build`, `sky
+/// spa-split`; `sky check` prints only the warnings and the verdict).
+fn print_split_report(report: &project::spa_split::SpaSplitReport) {
+    println!("client/server split → {}", report.out_dir);
+    let joined = |v: &[String]| {
+        if v.is_empty() {
+            "(none)".to_string()
+        } else {
+            v.join(", ")
         }
+    };
+    println!(
+        "  server branches (→ RPC): {}",
+        joined(&report.server_branches)
+    );
+    println!(
+        "  client branches (local): {}",
+        joined(&report.client_branches)
+    );
+    println!(
+        "  excluded from frontend (server-tainted): {}",
+        joined(&report.excluded)
+    );
+    for f in &report.files {
+        println!("  wrote {f}");
+    }
+    for n in &report.notes {
+        println!("  note: {n}");
     }
 }
 
@@ -4302,6 +4274,12 @@ fn spa_split_and_build(
     // image of `sky` (`hand_split_legs_over`, #350). `None` for a caller that
     // goes on (`sky run`, `sky watch`).
     finish: Option<&SplitFinish>,
+    // The app the caller checked without lowering it (`front_half_checked`,
+    // #350 cause 6): a failed split or leg first looks for an error only the
+    // lowering of the app finds, and reports it at the user's own line, as a
+    // build that lowered the app first did. `None` when the caller lowered
+    // the app itself, or checked nothing.
+    front_check: Option<FrontCheck>,
 ) -> Result<PathBuf, ExitCode> {
     let t_split = project::timings::phase("spa split (partition + generate)");
     let generated = match loaded {
@@ -4326,36 +4304,29 @@ fn spa_split_and_build(
     let report = match generated {
         Ok(r) => r,
         Err(e) => {
-            report_split_failure(&e, project_dir, user_project);
+            if let Some(fc) = &front_check {
+                if fc.report_lowering_errors() {
+                    return Err(ExitCode::FAILURE);
+                }
+            }
+            if split_verb() == "check" {
+                let e = format!(
+                    "{e}\n(`sky check` runs the Sky.Spa split since v0.27.0, so it refuses \
+                     what `sky build` refuses. {})",
+                    project::migration_see("sky-check-runs-the-spa-split")
+                );
+                report_split_failure(&e, project_dir, user_project);
+            } else {
+                report_split_failure(&e, project_dir, user_project);
+            }
             return Err(ExitCode::FAILURE);
         }
     };
     t_split.end();
-    println!("client/server split → {}", report.out_dir);
-    let joined = |v: &[String]| {
-        if v.is_empty() {
-            "(none)".to_string()
-        } else {
-            v.join(", ")
-        }
-    };
-    println!(
-        "  server branches (→ RPC): {}",
-        joined(&report.server_branches)
-    );
-    println!(
-        "  client branches (local): {}",
-        joined(&report.client_branches)
-    );
-    println!(
-        "  excluded from frontend (server-tainted): {}",
-        joined(&report.excluded)
-    );
-    for f in &report.files {
-        println!("  wrote {f}");
-    }
-    for n in &report.notes {
-        println!("  note: {n}");
+    // `sky check` prints the split's warnings and its verdict, not the
+    // report of what it wrote into its private directory.
+    if split_verb() != "check" {
+        print_split_report(&report);
     }
     for w in &report.warnings {
         eprintln!("  warning [sky.spa]: {w}");
@@ -4377,6 +4348,7 @@ fn spa_split_and_build(
             user_project: user_project.map(Path::to_path_buf),
             finish: finish.clone(),
             verb: std::env::args().nth(1).unwrap_or_default(),
+            front_check: front_check.clone(),
         });
     }
     build_split_legs(
@@ -4387,8 +4359,95 @@ fn spa_split_and_build(
         compress_level,
         builder_app_url,
         user_project,
+        front_check.as_ref(),
     )?;
     Ok(od)
+}
+
+/// The app a split build checked without lowering it
+/// (`project::front_half_checked`, #350 cause 6), and how the build reported
+/// the app's own errors before the split when it lowered the app first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FrontCheck {
+    repo_root: PathBuf,
+    /// The user's project: the one the build checked.
+    project: PathBuf,
+    /// The user's entry file.
+    entry_file: PathBuf,
+    /// A `Std.App` entry (`std_app_user_errors`), else a direct `Spa.app`
+    /// entry.
+    std_app: bool,
+}
+
+impl FrontCheck {
+    fn new(repo_root: &Path, project: &Path, entry_file: &Path, std_app: bool) -> FrontCheck {
+        FrontCheck {
+            repo_root: repo_root.to_path_buf(),
+            project: project.to_path_buf(),
+            entry_file: std::fs::canonicalize(entry_file).unwrap_or_else(|_| entry_file.into()),
+            std_app,
+        }
+    }
+
+    /// The errors of the whole front half of the app, lowering included:
+    /// the errors a build that lowered the app before the split reported.
+    fn lowering_errors(&self) -> Vec<project::diagnostics::Reported> {
+        if self.std_app {
+            let src = std::fs::read_to_string(&self.entry_file).unwrap_or_default();
+            if !uses_app_run(&src) {
+                return Vec::new();
+            }
+        }
+        project::front_half_errors(
+            &self.repo_root,
+            &self.project,
+            entry_module_name(&self.entry_file).as_deref(),
+        )
+    }
+
+    /// Report the app's own errors as the build did before the split, if it
+    /// has any (`true`). A failed split or leg calls it first, so an error
+    /// only the lowering finds is reported once, at the user's line, never
+    /// from a generated project or as a defect in Sky.
+    fn report_lowering_errors(&self) -> bool {
+        let front = self.lowering_errors();
+        if front.is_empty() {
+            return false;
+        }
+        for d in &front {
+            json_out::diagnostic(d);
+        }
+        // The two callers printed the same text, the `Std.App` one only
+        // outside `--format json` (`std_app_user_errors`).
+        if !self.std_app || !json_out::active() {
+            let rendered: Vec<&str> = front.iter().map(|d| d.rendered.as_str()).collect();
+            eprintln!("sky {}: {}", split_verb(), rendered.join("\n"));
+        }
+        true
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "repo_root": project::go_phase::path_to_text(&self.repo_root),
+            "project": project::go_phase::path_to_text(&self.project),
+            "entry_file": project::go_phase::path_to_text(&self.entry_file),
+            "std_app": self.std_app,
+        })
+    }
+
+    fn from_json(v: &serde_json::Value) -> Option<FrontCheck> {
+        let path = |k: &str| {
+            v.get(k)
+                .and_then(|x| x.as_str())
+                .and_then(project::go_phase::path_from_text)
+        };
+        Some(FrontCheck {
+            repo_root: path("repo_root")?,
+            project: path("project")?,
+            entry_file: path("entry_file")?,
+            std_app: v.get("std_app")?.as_bool()?,
+        })
+    }
 }
 
 /// What a split build does once both legs are built, when that is the last
@@ -4537,6 +4596,8 @@ struct SplitLegs {
     /// The verb of the command that split (`build`, `spa-split`): the name
     /// the `--timings` report gives at the end.
     verb: String,
+    /// See [`spa_split_and_build`]'s `front_check`.
+    front_check: Option<FrontCheck>,
 }
 
 /// The plan file of `sky __spa-legs`, in the split's output directory:
@@ -4578,6 +4639,7 @@ impl SplitLegs {
             "ai_web_engine": ai_web_engine_arg(),
             "ai_embed": AI_EMBED.get(),
             "finish": self.finish.to_json(),
+            "front_check": self.front_check.as_ref().map(FrontCheck::to_json),
             // The `--timings` record so far, so the report at the end is the
             // whole build's, under the original command's name.
             "timings": project::go_phase::command_started().map(|t| {
@@ -4619,6 +4681,13 @@ impl SplitLegs {
                 .and_then(SplitFinish::from_json)
                 .ok_or("the legs plan has no readable `finish`")?,
             verb: String::new(),
+            front_check: match v.get("front_check").filter(|x| !x.is_null()) {
+                Some(fc) => Some(
+                    FrontCheck::from_json(fc)
+                        .ok_or("the legs plan's `front_check` is not readable")?,
+                ),
+                None => None,
+            },
         };
         let argv = v
             .get("argv")
@@ -4784,6 +4853,7 @@ fn cmd_spa_legs(args: &[String]) -> ExitCode {
         legs.compress_level,
         legs.builder_app_url.as_deref(),
         legs.user_project.as_deref(),
+        legs.front_check.as_ref(),
     )
     .and_then(|()| finish_split(&legs.finish, &legs.od));
     match built {
@@ -4802,8 +4872,12 @@ fn build_split_legs(
     compress_level: precompress::Level,
     builder_app_url: Option<&str>,
     user_project: Option<&Path>,
+    front_check: Option<&FrontCheck>,
 ) -> Result<(), ExitCode> {
     let user_root = user_project.unwrap_or(project_dir);
+    // `sky check` checks both legs (`sky check` in each), with no packaging:
+    // no compressed bundle, no wasm name handed to the backend, no AI export.
+    let check = split_verb() == "check";
     // --build / --target: build both projects with THIS compiler.
     let sky = match std::env::current_exe() {
         Ok(p) => p,
@@ -4859,11 +4933,13 @@ fn build_split_legs(
     // A web bundle (no native shell) is compressed here, in the parent, all
     // assets at once, and alongside the backend leg when that is still
     // building; a native shell's frontend child compresses its own bundle.
-    let parent_compresses = compress_level != precompress::Level::Off
+    let parent_compresses = !check
+        && compress_level != precompress::Level::Off
         && app_url::Shell::from_frontend_shell(target).is_none();
-    let bake_wasm_name = std::fs::read_to_string(&backend_main)
-        .map(|s| project::spa_split::needs_built_wasm_name(&s))
-        .unwrap_or(false);
+    let bake_wasm_name = !check
+        && std::fs::read_to_string(&backend_main)
+            .map(|s| project::spa_split::needs_built_wasm_name(&s))
+            .unwrap_or(false);
     let leg_go_jobs = plan
         .go_jobs
         .filter(|_| std::env::var_os(project::go_jobs::ENV_JOBS).is_none());
@@ -4888,11 +4964,13 @@ fn build_split_legs(
         (false, _) => plan.reason.to_string(),
     };
     project::timings::note(format!("legs: {leg_reason}"));
-    println!(
-        "\n== building backend (native{}) + frontend (--target {target}): {} ==",
-        if embed { ", --embed" } else { "" },
-        leg_reason
-    );
+    if !check {
+        println!(
+            "\n== building backend (native{}) + frontend (--target {target}): {} ==",
+            if embed { ", --embed" } else { "" },
+            leg_reason
+        );
+    }
     // The two Go builds are independent and write disjoint dirs (backend/ vs
     // frontend/), so when memory allows they run CONCURRENTLY: the SPA wall-clock
     // becomes max(backend, frontend) instead of their sum. Output is captured per leg and
@@ -4904,7 +4982,7 @@ fn build_split_legs(
     let json_leg = json_out::active();
     let run_backend = |tx: Option<&project::spa_wasm_handoff::Sender>| {
         let mut c = Command::new(sky_ref);
-        c.arg("build");
+        c.arg(split_verb());
         if embed {
             c.arg("--embed");
         }
@@ -4927,7 +5005,7 @@ fn build_split_legs(
     let build_frontend = || {
         let t = project::timings::phase("frontend leg (child sky build, wasm)");
         let mut c = Command::new(sky_ref);
-        c.args(["build", "--target", target, frontend_entry.as_str()]);
+        c.args([split_verb(), "--target", target, frontend_entry.as_str()]);
         if json_leg {
             c.args(["--format", "json"]);
         }
@@ -4988,7 +5066,7 @@ fn build_split_legs(
     // which the frontend leg's shell builder copies into the app.
     let embed_dir = frontend_dir.join(".sky-ai-embed");
     let _ = std::fs::remove_dir_all(&embed_dir);
-    let ai_embed_ready = match AI_EMBED.get() {
+    let ai_embed_ready = match AI_EMBED.get().filter(|_| !check) {
         None => None,
         Some(slot) => {
             // No wasm name to wait for: this build only exports the slot.
@@ -5109,7 +5187,9 @@ fn build_split_legs(
                       res: std::thread::Result<std::io::Result<std::process::Output>>|
      -> bool {
         use std::io::Write;
-        println!("\n== {label} ==");
+        if !check || !matches!(&res, Ok(Ok(out)) if out.status.success()) {
+            println!("\n== {label} ==");
+        }
         match res {
             Ok(Ok(out)) => {
                 if !out.status.success() {
@@ -5122,7 +5202,11 @@ fn build_split_legs(
                     let _ = std::io::stderr().write_all(&out.stderr);
                     relay_split_leg(&out.stdout, half, leg_dir, project_dir);
                 } else {
-                    let _ = std::io::stdout().write_all(&out.stdout);
+                    // A check that passed prints its verdict once, not each
+                    // leg's; a leg's warnings (stderr) are always shown.
+                    if !check || !out.status.success() {
+                        let _ = std::io::stdout().write_all(&out.stdout);
+                    }
                     let _ = std::io::stderr().write_all(&out.stderr);
                 }
                 leg_status.borrow_mut().push((half.to_string(), out.status));
@@ -5138,6 +5222,16 @@ fn build_split_legs(
             }
         }
     };
+    // A leg that failed may have found an error in the app that only its
+    // lowering finds (the build checked the app without lowering it): it is
+    // reported at the user's own line, as before the split, and the legs'
+    // output, which shows it in generated code, is not.
+    let leg_failed = |res: &std::thread::Result<std::io::Result<std::process::Output>>| !matches!(res, Ok(Ok(out)) if out.status.success());
+    if (leg_failed(&backend_res) || leg_failed(&frontend_res))
+        && front_check.is_some_and(FrontCheck::report_lowering_errors)
+    {
+        return Err(ExitCode::FAILURE);
+    }
     // Report BOTH legs (so both outputs are shown even if both fail), then decide.
     let backend_ok = report_leg("backend (native)", "backend", &backend_dir, backend_res);
     let frontend_ok = report_leg(
@@ -5820,6 +5914,7 @@ fn cmd_spa_split(args: &[String]) -> ExitCode {
             Some(&project_dir),
             None,
             Some(&finish),
+            None,
         ),
         None => spa_split_and_build(
             &repo_root,
@@ -5838,6 +5933,7 @@ fn cmd_spa_split(args: &[String]) -> ExitCode {
             None,
             None,
             Some(&finish),
+            None,
         ),
     };
     let od = match od {
@@ -6023,6 +6119,7 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
             &project_dir,
             file,
             parsed_target.unwrap_or(target::Target::Web),
+            embed,
         );
     }
     if !check_only && is_std_app_dispatched_entry(file) {
@@ -6121,45 +6218,39 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
     // `.split/frontend/src/Main.sky` directly. The backend is a `Sky.Http.Server`
     // (no `Std.Spa` import), so it is never a candidate here.
     let explicit_wasm = args.iter().any(|a| a == "--wasm");
-    // `sky check` on a direct `Spa.app` entry runs the split's wire-codec
-    // analysis too (C-10): the build splits the app, and a field the split has
-    // no codec for fails the build. An error in the app's own source is left
-    // to the ordinary check below, which reports it at the user's line.
-    // A resumed image (project::go_phase) skips it: the first image of this
-    // process ran it, and the resumed one starts at the go build.
-    if check_only
-        && !explicit_wasm
-        && !project::go_phase::resumed()
-        && is_spa_app_entry(file)
-        && !is_generated_split_project(&project_dir)
-    {
-        if let Ok(loaded) =
-            project::front_half_loaded(&repo_root, &project_dir, entry_module_name(file).as_deref())
-        {
-            if let Err(code) = check_spa_split(
-                &repo_root,
-                &project_dir,
-                entry_module_name(file).as_deref(),
-                None,
-                None,
-                Some(loaded),
-            ) {
-                return code;
+    // `sky check` on a direct `Spa.app` entry takes this same path (#356):
+    // the checked front half, the split, then `sky check` in each leg, in a
+    // private directory, with no packaging. Lowering the unsplit app instead
+    // made the two commands disagree: an error only that lowering found
+    // failed the check and passed the build, and a leg that failed failed the
+    // build and passed the check. A resumed image (project::go_phase) never
+    // reaches here: the split path hands no `go build` over.
+    if !explicit_wasm && is_spa_app_entry(file) && !is_generated_split_project(&project_dir) {
+        let check_dir = if check_only {
+            CHECK_LEGS.store(true, std::sync::atomic::Ordering::Relaxed);
+            match private_fs::private_dir_in(&std::env::temp_dir(), "sky-check-split-") {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    eprintln!("sky check: {e}");
+                    return ExitCode::FAILURE;
+                }
             }
-        }
-    }
-    if !check_only
-        && !explicit_wasm
-        && is_spa_app_entry(file)
-        && !is_generated_split_project(&project_dir)
-    {
-        let out_dir = project_dir.join(out_override.as_deref().unwrap_or(".split"));
+        } else {
+            None
+        };
+        let out_dir = match &check_dir {
+            Some(d) => d.join("split"),
+            None => project_dir.join(out_override.as_deref().unwrap_or(".split")),
+        };
         let fe_target = target.as_deref().unwrap_or("web");
-        // Check the app's OWN source first (the front half `sky check` runs:
-        // parse, types, lowering). An error there is reported against `src/…`,
-        // where the user can fix it, instead of surfacing later from a
-        // generated split project. Both output modes print these same values.
-        let loaded = match project::front_half_loaded(
+        // Check the app's OWN source first (parse, names, types,
+        // exhaustiveness). An error there is reported against `src/…`, where
+        // the user can fix it, instead of surfacing later from a generated
+        // split project. Both output modes print these same values. The app
+        // is not lowered here: the legs lower what they build, and an error
+        // only the lowering finds is reported through the `FrontCheck` below,
+        // with this same text (#350, cause 6).
+        let loaded = match project::front_half_checked(
             &repo_root,
             &project_dir,
             entry_module_name(file).as_deref(),
@@ -6170,7 +6261,10 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
                     json_out::diagnostic(d);
                 }
                 let rendered: Vec<&str> = front.iter().map(|d| d.rendered.as_str()).collect();
-                eprintln!("sky build: {}", rendered.join("\n"));
+                eprintln!("sky {}: {}", verb(check_only), rendered.join("\n"));
+                if let Some(d) = &check_dir {
+                    let _ = std::fs::remove_dir_all(d);
+                }
                 return ExitCode::FAILURE;
             }
         };
@@ -6180,7 +6274,7 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
                 .cloned()
                 .unwrap_or_else(|| "src/Main.sky".to_string()),
         };
-        return match spa_split_and_build(
+        let built = spa_split_and_build(
             &repo_root,
             &project_dir,
             entry_module_name(file).as_deref(),
@@ -6195,8 +6289,19 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
             builder_app_url.as_deref(),
             None,
             Some(loaded),
-            Some(&finish),
-        ) {
+            // `sky check` ends with the legs' verdict: no hand-over, nothing
+            // to finish.
+            (!check_only).then_some(&finish),
+            Some(FrontCheck::new(&repo_root, &project_dir, file, false)),
+        );
+        if let Some(d) = &check_dir {
+            let _ = std::fs::remove_dir_all(d);
+        }
+        return match built {
+            Ok(_) if check_only => {
+                println!("No errors found.");
+                ExitCode::SUCCESS
+            }
             Ok(od) => match finish_split(&finish, &od) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(code) => code,
@@ -12029,6 +12134,24 @@ static AI_WEB_ENGINE: std::sync::OnceLock<Option<ai_device::WebEngine>> =
 /// and adapter, so the app never downloads them.
 static AI_EMBED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+/// `sky check` on a split target (a direct `Spa.app` entry, or a `Std.App`
+/// entry with a client target): the check runs the steps `sky build` runs, the
+/// checked front half, the split and the two legs, and each leg runs `sky
+/// check`, which is `sky build` without the packaging. So the two commands
+/// agree by construction: neither lowers the unsplit app, and both lower and
+/// `go build` exactly the two legs (#356). Set once, by the check verb, before
+/// the split.
+static CHECK_LEGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The verb of a split: `check` once [`CHECK_LEGS`] is set, else `build`.
+fn split_verb() -> &'static str {
+    if CHECK_LEGS.load(std::sync::atomic::Ordering::Relaxed) {
+        "check"
+    } else {
+        "build"
+    }
+}
+
 /// The files `--ai-embed` exported for a frontend project: `(sha256, path)`
 /// of each, from `<project>/.sky-ai-embed/`. Empty without `--ai-embed`.
 fn ai_embedded_files(project_dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
@@ -12758,6 +12881,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
             None,
             None,
             // `sky run` / `sky watch` go on after the legs: no hand-over.
+            None,
             None,
         ) {
             Ok(od) => od,
@@ -17637,6 +17761,7 @@ fn watch_build_and_spawn_spa(
         None,
         // `sky run` / `sky watch` go on after the legs: no hand-over.
         None,
+        None,
     ) {
         Ok(od) => od,
         Err(_) => {
@@ -20899,6 +21024,12 @@ mod tests {
                 project_dir: odd(b"/tmp/\xfe"),
             },
             verb: String::new(),
+            front_check: Some(FrontCheck {
+                repo_root: odd(b"/tmp/\xfd"),
+                project: odd(b"/tmp/\xfe"),
+                entry_file: odd(b"/tmp/\xfe/src/Main.sky"),
+                std_app: true,
+            }),
         };
         let back = SplitLegs::from_json(&legs.to_json()).unwrap().legs;
         assert_eq!(back, legs);

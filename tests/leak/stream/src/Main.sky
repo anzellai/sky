@@ -1,0 +1,63 @@
+module Main exposing (main)
+
+-- Leak gate fixture: WebSocket plus SSE on Sky.Http.Server
+-- (docs/tooling/leak-gate.md).
+--
+-- `/ws` echoes every text frame. `/events` streams a tick every 100 ms until
+-- the client goes away. The gate opens and closes many sockets and streams,
+-- some closed cleanly and some dropped mid-stream. Every peer goroutine,
+-- every stream writer and every socket must be gone after.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Sky.Core.Task as Task
+import Sky.Core.Time as Time
+import Sky.Http.Server as Server exposing (Request, Response)
+import Sky.Http.Server.Stream as Stream
+import Sky.Http.Server.WebSocket as Ws
+
+
+port_ : Int
+port_ =
+    Maybe.withDefault 8000 (String.toInt (System.getenvOr "PORT" "8000"))
+
+
+handleWs : Request -> Task Error Response
+handleWs req =
+    Ws.upgrade
+        req
+        (Ws.defaultCfg
+            |> Ws.withOnMessage
+                   (\sock msg -> Ws.sendToClient sock ("echo: " ++ msg))
+            |> Ws.withOriginPatterns [ "*" ])
+
+
+-- Ticks until a write fails (the client went away), at most 600 of them.
+ticks : Stream.StreamWriter -> Int -> Task Error ()
+ticks writer n =
+    if n > 600 then
+        Stream.finish writer
+
+    else
+        let
+            _ <-
+                Stream.emit
+                    ("event: tick\ndata: " ++ String.fromInt n ++ "\n\n")
+                    writer
+            _ <- Time.sleep 100
+        in
+            ticks writer (n + 1)
+
+
+handleEvents : Request -> Task Error Response
+handleEvents _ =
+    Stream.stream "text/event-stream" (\writer -> ticks writer 1)
+
+
+main : Task Error ()
+main =
+    Server.listen
+        port_
+        [ Server.get "/ws" handleWs, Server.get "/events" handleEvents ]

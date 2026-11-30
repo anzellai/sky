@@ -184,6 +184,32 @@ func (app *liveApp) persistSession(sess *liveSession) {
 	app.store.Set(sid, sess)
 }
 
+// persistSessionQuiet is persistSession for a model change the server made on
+// its own: a Sub.every tick, a topic or source message, a Cmd.perform result.
+// The write keeps the session's lastSeen, so it does not slide the TTL
+// (liveSession.quietWrite). storeMu orders it against every other persist of
+// the session, so the flag covers this write only.
+func (app *liveApp) persistSessionQuiet(sess *liveSession) {
+	if app == nil || app.store == nil || sess == nil {
+		return
+	}
+	// A reaped or evicted session is over: a late tick must not write it
+	// back into the store (it would come back to life with its goroutines
+	// already told to stop).
+	if sess.evicted.Load() || sess.isDone() {
+		return
+	}
+	sess.storeMu.Lock()
+	defer sess.storeMu.Unlock()
+	sid := sess.currentSID()
+	if sid == "" {
+		return
+	}
+	sess.quietWrite.Store(true)
+	defer sess.quietWrite.Store(false)
+	app.store.Set(sid, sess)
+}
+
 // ── Classified dispatch panic feedback (L12) ──────────────────────
 
 // pushDispatchError tells the session's tabs that a Msg failed, so the

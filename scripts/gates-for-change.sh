@@ -162,6 +162,15 @@ while IFS= read -r f; do
             rust/crates/lower/src/lower.rs | rust/crates/lower/src/goty.rs | rust/crates/lower/src/kernel.rs)
             add 52 "collection perf gate (tests/perf: growth ratio + mallocs per element)" "$XTASK perf-gate" ;;
     esac
+    # The memory and CPU leak gate (docs/tooling/leak-gate.md): its apps, its
+    # driver, and the runtime surfaces whose goroutines, sockets and timers it
+    # measures. An addition, like the perf gate above.
+    case "$f" in
+        tests/leak/* | rust/crates/xtask/src/leak_gate.rs | runtime-go/rt/leak_probe*.go | \
+            runtime-go/rt/live*.go | runtime-go/rt/rt_server*.go | runtime-go/rt/periodic/* | \
+            runtime-go/rt/observability*.go | runtime-go/rt/telemetry/*)
+            add 53 "leak gate (six built apps: goroutines, fds, heap, idle CPU)" "$HARNESS --only leak-idle" ;;
+    esac
     case "$f" in
         rust/crates/syntax/* | rust/crates/hir/* | rust/crates/ty/* | rust/crates/lower/* | rust/crates/codegen/* | rust/crates/base/* | rust/crates/diagnostics/*)
             crate="${f#rust/crates/}"; crate="${crate%%/*}"
