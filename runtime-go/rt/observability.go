@@ -367,6 +367,9 @@ func MountObservabilityEndpoints(mux *http.ServeMux) {
 	safeMount(mux, "/_sky/readyz", HandleReadyz)
 	safeMount(mux, "/_sky/metrics", HandleMetrics)
 	safeMount(mux, "/_sky/buildinfo", HandleBuildInfo)
+	// Test-only: the leak gate's probe. Off unless SKY_LEAK_PROBE_TOKEN is
+	// set, never in production (leak_probe.go).
+	mountLeakProbe(mux)
 	// Universal observability ingest endpoint — accepts logs +
 	// metrics + spans pushed from sub-apps spawned via
 	// rt.MountSubApp. Auth via X-Sky-Ingest-Token (auto-generated

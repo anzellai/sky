@@ -237,6 +237,29 @@ impl Server {
         Server::spawn_inner(binary, dir, 0, env, true)
     }
 
+    /// As [`Server::spawn`], but with the ambient environment CLEARED (only
+    /// `PATH`, `HOME` and `TMPDIR` pass through, plus `env`) and the port
+    /// known. For a gate that measures the process: a developer's exported
+    /// `ENV=production` or `SKY_LIVE_TTL` must not change what it measures.
+    pub fn spawn_isolated(
+        binary: &Path,
+        dir: &Path,
+        port: u16,
+        env: &[(&str, String)],
+    ) -> Result<Server, String> {
+        Server::spawn_inner(binary, dir, port, env, true)
+    }
+
+    /// The process id of the app (the leader of its process group).
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Has the app exited? `Some(status)` when it has.
+    pub fn exited(&mut self) -> Option<std::process::ExitStatus> {
+        self.child.try_wait().ok().flatten()
+    }
+
     /// Record the port the app announced, so teardown asserts ITS release.
     ///
     /// Also the point at which the announcement stops being a claim: the

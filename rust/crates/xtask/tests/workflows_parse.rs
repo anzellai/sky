@@ -4106,6 +4106,12 @@ const NIGHTLY_ONLY_COMMANDS: &[(&str, &str)] = &[
          `the_release_workflow_is_the_full_suite` requires `--all` and that the \
          union of the lists is every registered gate",
     ),
+    (
+        "cargo run -p xtask -- leak-gate --profile soak",
+        "the leak gate's long soak (40 rounds of 50 sessions per app); the release \
+         runs the same gate as `leak-gate --profile release` in gate-leak, and \
+         `the_leak_gate_runs_per_commit_at_release_and_nightly` pins both",
+    ),
     ("go version", "toolchain version print"),
     (
         "node scripts/ci/playwright-cache-platform.mjs",
@@ -4473,4 +4479,98 @@ fn a_cancelling_concurrency_group_is_scoped_to_its_ref() {
         "a cancel-in-progress group not scoped to a ref lets a branch run cancel main's:\n  {}",
         global.join("\n  ")
     );
+}
+
+/// The memory and CPU leak gate (docs/tooling/leak-gate.md) runs in all three
+/// tiers, each in a job its fan-in waits on:
+///
+/// * per commit: a `rust-ci.yml` job in `ci-green.needs` runs the harness gate
+///   `leak-idle` (the short profile);
+/// * at release: a `release.yml` `gate-*` job in `release: needs:` runs
+///   `leak-gate --profile release`;
+/// * nightly: an enabled `nightly-sweep.yml` job runs `leak-gate --profile
+///   soak`, and a manual dispatch can name it.
+///
+/// A tier that drops out passes nothing: the leak it was there to catch ships.
+#[test]
+fn the_leak_gate_runs_per_commit_at_release_and_nightly() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let load = |name: &str| -> (String, serde_yaml::Value) {
+        let text = std::fs::read_to_string(root.join(".github/workflows").join(name))
+            .unwrap_or_else(|e| panic!("read {name}: {e}"));
+        let doc = serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("{name} parses: {e}"));
+        (text, doc)
+    };
+    // The enabled jobs of `doc` with a step whose command contains `needle`.
+    let jobs_running = |doc: &serde_yaml::Value, needle: &str| -> Vec<String> {
+        let jobs = doc
+            .get("jobs")
+            .and_then(|j| j.as_mapping())
+            .expect("`jobs` mapping");
+        jobs.iter()
+            .filter(|(_, job)| !job_is_disabled(job))
+            .filter(|(_, job)| {
+                job.get("steps")
+                    .and_then(|s| s.as_sequence())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|st| st.get("run").and_then(|r| r.as_str()))
+                    .any(|r| {
+                        r.lines()
+                            .any(|l| l.contains(needle) && !l.trim_start().starts_with('#'))
+                    })
+            })
+            .filter_map(|(k, _)| k.as_str().map(str::to_string))
+            .collect()
+    };
+    let needs_of = |doc: &serde_yaml::Value, fan_in: &str| -> Vec<String> {
+        doc.get("jobs")
+            .and_then(|j| j.get(fan_in))
+            .and_then(|j| j.get("needs"))
+            .and_then(|n| n.as_sequence())
+            .unwrap_or_else(|| panic!("`{fan_in}` declares a `needs` list"))
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect()
+    };
+
+    // Per commit.
+    let (_, ci) = load("rust-ci.yml");
+    let per_commit = jobs_running(&ci, "harness --only leak-idle");
+    let ci_needs = needs_of(&ci, "ci-green");
+    assert!(
+        per_commit.iter().any(|j| ci_needs.contains(j)),
+        "no rust-ci.yml job that `ci-green` needs runs `harness --only leak-idle` \
+         (found in: {per_commit:?}); the per-commit leak gate is gone"
+    );
+
+    // Release.
+    let (_, rel) = load("release.yml");
+    let release = jobs_running(&rel, "leak-gate --profile release");
+    let rel_needs = needs_of(&rel, "release");
+    assert!(
+        release
+            .iter()
+            .any(|j| j.starts_with("gate-") && rel_needs.contains(j)),
+        "no release.yml gate-* job in `release: needs:` runs `leak-gate --profile \
+         release` (found in: {release:?})"
+    );
+
+    // Nightly.
+    let (text, nightly) = load("nightly-sweep.yml");
+    let soak = jobs_running(&nightly, "leak-gate --profile soak");
+    assert!(
+        !soak.is_empty(),
+        "no enabled nightly-sweep.yml job runs `leak-gate --profile soak`"
+    );
+    for job in &soak {
+        assert!(
+            text.contains(&format!("\"{job}\"]'), inputs.only)"))
+                && text
+                    .lines()
+                    .any(|l| l.contains("options: [") && l.contains(job.as_str())),
+            "the nightly soak job `{job}` must gate on its own `inputs.only` value and be \
+             offered in the dispatch options"
+        );
+    }
 }

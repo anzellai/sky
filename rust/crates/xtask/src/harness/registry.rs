@@ -1111,6 +1111,43 @@ pub static GATES: &[Gate] = &[
         body: bodies::apps_relay,
     },
     Gate {
+        name: "leak-idle",
+        tier: Tier::T1,
+        platforms: UNIX,
+        // Measured: 167 s on the dev host for six clean builds plus four
+        // rounds each and a 10 s idle window; the ceiling is for a cold Go
+        // build cache on a CI runner.
+        budget_s: 900,
+        expected: bodies::LEAK_IDLE_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "six built Sky apps return to their goroutine, fd and heap baseline and idle CPU after load",
+        mutations: Mutations::new(&[
+            Mutation {
+                id: "leak-idle.leak-a-goroutine-per-session",
+                description: "start a task that never ends in every Sky.Live session's \
+                              init, so each session leaves a goroutine behind; the \
+                              goroutine assertion must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "tests/leak/live/src/Main.sky",
+                    from: "( { count = 0, ticks = 0 }, Cmd.none )",
+                    to: "( { count = 0, ticks = 0 }, Cmd.perform (Task.spawn (Task.forever (Time.sleep 60000))) (\\_ -> Tick) )",
+                },
+            },
+            Mutation {
+                id: "leak-idle.spin-when-idle",
+                description: "spawn a second worker loop that never blocks, so the \
+                              process spins after load stops; the idle CPU assertion \
+                              must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "tests/leak/worker/src/Main.sky",
+                    from: "_ <- Task.spawn (Task.forever (work w))",
+                    to: "_ <- Task.spawn (Task.forever (work w))\n                _ <- Task.spawn (Task.forever (Task.succeed ()))",
+                },
+            },
+        ]),
+        body: bodies::leak_idle,
+    },
+    Gate {
         name: "apps-fieldbook",
         tier: Tier::T2,
         platforms: UNIX,

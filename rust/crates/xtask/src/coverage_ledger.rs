@@ -768,6 +768,12 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
         "apps-fieldbook",
         &["ui.cross-backend", "ui.tui", "ui.webview"],
     ),
+    // The memory and CPU leak gate (docs/tooling/leak-gate.md). Like the perf
+    // gate it measures resources (goroutines, fds, heap, idle CPU), not
+    // behaviour, so it claims no product surface: the session, SSE, WebSocket,
+    // Spa and pub/sub surfaces its apps drive are owned by the gates that
+    // assert their behaviour.
+    ("leak-idle", &[]),
     ("apps-ffi-scale", &["ffi.scale", "ffi.cgo-host-target"]),
     // Deliberately ONE surface. The root `tests/` suites assert language
     // constructs at RUN time (pattern matching, ADTs, records, pipelines,
@@ -817,6 +823,8 @@ static CI_SURFACES: &[(&str, &[&str])] = &[
     // allocations per element of List / Dict / String programs. It measures
     // cost, not behaviour, so it claims no product surface.
     ("xtask:perf-gate", &[]),
+    // The leak gate's release and soak profiles; see `leak-idle` above.
+    ("xtask:leak-gate", &[]),
     ("xtask:fuzz", &["compiler.fuzz"]),
     ("xtask:welltyped", &["compiler.fuzz"]),
     // The erasure-boundary soundness fuzzer (type-check ⟹ go build ⟹ no panic

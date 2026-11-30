@@ -126,6 +126,8 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   and the compiler's own gates.
 * [`tooling/gate-harness.md`](tooling/gate-harness.md): `xtask harness`, gate
   states, falsifying mutations and budgets.
+* [`tooling/leak-gate.md`](tooling/leak-gate.md): the memory and CPU leak
+  gate (`xtask leak-gate`), its six apps, its profiles and how to run it.
 
 ## Operations
 

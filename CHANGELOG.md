@@ -66,6 +66,38 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   to the server's URL instead. Now the client does not load the page while
   the page is leaving. If the page stays (a download, a 204 answer), it loads
   it when the leaving window ends, as before.
+- **A Sky.Live session with a `Sub.every` now expires.** Each tick saved the
+  session through the store, and the save slid the session's TTL, so a
+  session with a ticker never expired. Every closed tab kept its Model, its
+  ticker and its SSE relay goroutine for the life of the process, and the
+  tickers of the closed tabs kept the CPU busy (the new leak gate measured
+  two goroutines per closed session and 10% of a core while idle, after 60
+  sessions). Now only a request from the client, and the heartbeat of an
+  open SSE stream, slide the TTL. A model change the server makes on its own
+  (a tick, a topic or source message, a `Cmd.perform` result) is saved
+  without it, on every session store. On Redis such a save keeps what is
+  left of the key's TTL.
+- **An expired Sky.Live session is reaped within about one TTL.** The
+  session reap ran every 60 seconds whatever the TTL, so a session with a
+  short TTL stayed in memory for up to a minute after it expired. The reap
+  now runs every half TTL when the TTL is under two minutes, and never more
+  often than once a second.
+
+### Added
+
+- **A memory and CPU leak gate in CI** (`xtask leak-gate`,
+  `docs/tooling/leak-gate.md`). Six small built Sky apps under `tests/leak/`
+  (Sky.Live with a ticker, a Sky.Spa backend, an HTTP API, WebSocket plus
+  SSE, a Task worker, and Std.Cache with pub/sub fan-out) go through many
+  session cycles with traffic and reconnects. After load stops and a forced
+  GC, goroutines and open files must return to the baseline, the live heap
+  must stop growing, and idle CPU must stay under 2% of one core (CPU time
+  and open files are read from the OS). A short form runs on every commit (a
+  need of `ci-green`), a longer form in the release suite (`gate-leak`) and
+  a long soak in the nightly. The gate reads the goroutines and the heap
+  from a test-only probe, `/_sky/leak-probe`: it is mounted only when
+  `SKY_LEAK_PROBE_TOKEN` holds a token of at least 32 bytes, never in
+  production, and it needs that token as a bearer token.
 
 ## v0.32.3 — less build memory for a large Sky.Spa app, and Sky.Live direct-send accepts only declared constructors (2026-11-29)
 

@@ -25,7 +25,7 @@ on:
         # Every job's `if:` names itself here. `behaviour-corpus` gated on a
         # value this list did not offer, so it could never be dispatched alone —
         # the dropdown had no way to say it, and any other value skipped it.
-        options: [both, example-sweep, web-runtime, behaviour-corpus, harness-t3, falsifier-verification, postgres-bundle-licence, nix, build-perf, ai-unsloth-toolchain]
+        options: [both, example-sweep, web-runtime, behaviour-corpus, harness-t3, falsifier-verification, postgres-bundle-licence, nix, build-perf, ai-unsloth-toolchain, leak-soak]
 
 # Don't stack nightly runs; a newer run supersedes an in-flight one ON THE
 # SAME REF. With one global group, a dispatch on a branch cancelled the
@@ -964,3 +964,34 @@ jobs:
       - name: Bound the Go caches before save
         if: always()
         run: GOCACHE="$HOME/.sky/go-build" GOMODCACHE="$HOME/go/pkg/mod" bash scripts/ci/bound-go-cache.sh
+
+  # The memory and CPU leak gate's long soak (docs/tooling/leak-gate.md): six
+  # built Sky apps (tests/leak/), each through 40 measured rounds of 50
+  # sessions with traffic and reconnects, then a 60 s idle window. Goroutines,
+  # open fds and the live heap must return to baseline after a forced GC, and
+  # idle CPU must be near zero. The per-commit `leak-gate` (rust-ci.yml) and
+  # the release `gate-leak` run the same gate with fewer cycles.
+  leak-soak:
+    if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["both", "leak-soak"]'), inputs.only) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Build and install the compiler (sky-out/sky)
+        run: bash scripts/build.sh
+      - name: 'Gate — leak gate, soak profile'
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- leak-gate --profile soak

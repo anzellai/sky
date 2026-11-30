@@ -4982,3 +4982,18 @@ mod go_runtime_diagnostic_tests {
         assert_eq!(result.detail, "SyntheticRuntimeTest: 3 assertions green");
     }
 }
+
+/// `leak-idle` — the memory and CPU leak gate, short profile
+/// (`crate::leak_gate`, docs/tooling/leak-gate.md). Six built Sky apps, five
+/// assertions each: traffic, goroutines, fds, heap plateau and idle CPU.
+pub const LEAK_IDLE_EXPECTED: u64 = crate::leak_gate::EXPECTED;
+
+pub fn leak_idle(ctx: &GateCtx) -> GateOutcome {
+    let rep = crate::leak_gate::run_gate(&ctx.repo_root, crate::leak_gate::Profile::Short, &[]);
+    let mut detail = rep.failures.join("\n");
+    if !detail.is_empty() {
+        detail.push('\n');
+    }
+    detail.push_str(&rep.lines.join("\n"));
+    GateOutcome::new(rep.failures.is_empty(), rep.assertions, detail)
+}
