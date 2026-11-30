@@ -98,12 +98,15 @@ unsafe impl GlobalAlloc for Counting {
 static GLOBAL: Counting = Counting;
 
 /// The three sizes (Model fields = `Msg` arms).
-const N0: usize = 16;
+const N0: usize = 24;
 const N: usize = 160;
 const N2: usize = 2 * N;
 
+/// Modules of the app (view sections beyond the five fixed modules).
+const MODULES: usize = 16;
+
 /// A counter passes when its growth ratio is at most `BOUND`. Linear work
-/// has the ratio `(2N - N0) / (N - N0)` = 2.11 at these sizes, quadratic work
+/// has the ratio `(2N - N0) / (N - N0)` = 2.18 at these sizes, quadratic work
 /// about 4.
 const BOUND: f64 = 2.3;
 
@@ -151,7 +154,7 @@ fn stage(n: usize) -> (PathBuf, PathBuf) {
     let params = bench_app::Params {
         fields: n,
         arms: n,
-        modules: 8,
+        modules: MODULES,
         seed: 1,
         spa: true,
     };

@@ -1,5 +1,5 @@
-//! The whole process tree of a large `sky build --target web:app` stays under
-//! 4.5 GB (#350).
+//! The whole process tree of a large `sky build --target web:app` stays within
+//! 15% of its measured peak (#350).
 //!
 //! A large production Sky.Spa app's release build peaked near 5 GB on a
 //! 7 GB CI runner and was killed. The peak is not one process: the parent
@@ -37,14 +37,18 @@ use live_gate::{required, Need};
 
 const SKY: &str = env!("CARGO_BIN_EXE_sky");
 
-/// Model fields and `Msg` arms of the synthetic app. The large production
-/// app of #350 has about 330 Model fields, but far more code per arm: the
-/// synthetic app at 330 peaked at 1.2 GB where that app peaked at 3.6 GB, so
-/// the gate builds it at 1000 (1.9 GB, `docs/perf/runs/build-memory-20261129`).
-const FIELDS: usize = 1000;
+/// Model fields and `Msg` arms of the synthetic app (16 modules). The large
+/// production app of #350 has about 330 Model fields, but far more code per
+/// arm, and peaked at 3.6 GB, its leg `sky` at 3.5 GB. The v0.32.4 generator
+/// is heavier per field (an `Org` field four records deep, audit arms over
+/// the whole model): at 1400 the tree peaked at 2876 MB and each leg `sky`
+/// at 2.2 to 2.7 GB (`docs/perf/runs/build-memory-20261129`).
+const FIELDS: usize = 1400;
 
-/// The bound on the sampled process-tree peak.
-const TREE_BUDGET_BYTES: u64 = 4608 << 20;
+/// The bound on the sampled process-tree peak: the measured 2876 MB plus
+/// 15%, so a regression of 20% fails. A change that lowers the peak lowers
+/// this bound in the same commit.
+const TREE_BUDGET_BYTES: u64 = 3300 << 20;
 
 fn have_go() -> bool {
     Command::new("go")
@@ -120,7 +124,7 @@ fn spa_build_tree_peak_stays_under_budget() {
         bench_app::Params {
             fields: FIELDS,
             arms: FIELDS,
-            modules: 8,
+            modules: 16,
             seed: 1,
             spa: true,
         },

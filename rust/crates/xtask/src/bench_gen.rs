@@ -175,12 +175,17 @@ mod tests {
         assert!(!plain["sky.toml"].contains("[app]"));
         assert!(files["src/Domain.sky"].contains("type alias Account =\n    { profile : Profile"));
         assert!(files["src/State.sky"].contains(" : Account\n"));
+        assert!(files["src/Domain.sky"].contains("type alias Org =\n    { owner : Account"));
+        assert!(files["src/State.sky"].contains(" : Org\n"));
+        assert!(files["src/State.sky"].contains(" : Model -> String\naudit"));
         let main = &files["src/Main.sky"];
         for needle in [
             "Nav.scrollIntoView \"f",
             "List.foldl (\\it m -> { m | f",
             "Persist.createItem (stampAll next)",
             "setPlan s model.f",
+            "setTheme s model.f",
+            "                    audit",
         ] {
             assert!(main.contains(needle), "no `{needle}` in the spa Main");
             assert!(
@@ -190,12 +195,12 @@ mod tests {
         }
         assert!(generate(Params {
             spa: true,
-            ..p(7, 40, 8, 1)
+            ..p(8, 40, 8, 1)
         })
         .is_err());
         assert!(generate(Params {
             spa: true,
-            ..p(40, 15, 8, 1)
+            ..p(40, 17, 8, 1)
         })
         .is_err());
     }

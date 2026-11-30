@@ -41,6 +41,14 @@
 //! a whole-model server arm that folds the model over server data with
 //! `List.foldl`, a nested aliased record update, and a pure scroll arm. With
 //! `spa` off the output is byte for byte what it was before the option.
+//!
+//! `spa` (v0.32.4) is also heavier per field and per arm, so a build of it
+//! costs nearer what the large production app of #350 costs at the same
+//! size: an `Org` field four aliased records deep (`Org` > `Account` >
+//! `Billing` > `Address`, `Org` > `Settings` > `Theme` / `Limits`), a pure
+//! arm that rewrites it at every level (`setTheme`), and whole-model server
+//! audit arms, each with its own `auditK : Model -> String` that reads
+//! fields of every kind.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -64,10 +72,10 @@ pub struct Params {
 
 pub const MIN_FIELDS: usize = 7;
 pub const MIN_ARMS: usize = 12;
-/// With `spa`: one field of each of the eight kinds.
-pub const MIN_SPA_FIELDS: usize = 8;
-/// With `spa`: one arm of each of the fifteen kinds, `Refresh` counting two.
-pub const MIN_SPA_ARMS: usize = 16;
+/// With `spa`: one field of each of the nine kinds.
+pub const MIN_SPA_FIELDS: usize = 9;
+/// With `spa`: one arm of each of the seventeen kinds, `Refresh` counting two.
+pub const MIN_SPA_ARMS: usize = 18;
 /// `Domain`, `Persist`, `State`, `View.Common`, `Main`, and one section.
 pub const MIN_MODULES: usize = 6;
 const FIXED_MODULES: usize = 5;
@@ -132,6 +140,8 @@ enum FieldKind {
     Flag,
     /// `spa` only: a record alias that nests two more aliased records.
     Account,
+    /// `spa` only: a record alias four aliased records deep.
+    Org,
 }
 
 const FIELD_KINDS: [FieldKind; 7] = [
@@ -144,8 +154,8 @@ const FIELD_KINDS: [FieldKind; 7] = [
     FieldKind::Flag,
 ];
 
-/// The field kinds of a `spa` app: every kind, `Account` last.
-const SPA_FIELD_KINDS: [FieldKind; 8] = [
+/// The field kinds of a `spa` app: every kind, `Account` and `Org` last.
+const SPA_FIELD_KINDS: [FieldKind; 9] = [
     FieldKind::Str,
     FieldKind::Int,
     FieldKind::MaybeStr,
@@ -154,6 +164,7 @@ const SPA_FIELD_KINDS: [FieldKind; 8] = [
     FieldKind::Profile,
     FieldKind::Flag,
     FieldKind::Account,
+    FieldKind::Org,
 ];
 
 impl FieldKind {
@@ -167,6 +178,7 @@ impl FieldKind {
             FieldKind::Profile => "Profile",
             FieldKind::Flag => "Bool",
             FieldKind::Account => "Account",
+            FieldKind::Org => "Org",
         }
     }
     fn initial(self) -> &'static str {
@@ -179,6 +191,7 @@ impl FieldKind {
             FieldKind::Profile => "blankProfile",
             FieldKind::Flag => "False",
             FieldKind::Account => "blankAccount",
+            FieldKind::Org => "blankOrg",
         }
     }
 }
@@ -216,6 +229,10 @@ enum ArmKind {
     Bill,
     /// `spa` only: pure, returns a scroll.
     Scroll,
+    /// `spa` only: pure, rewrites an `Org` field at every level.
+    Theme,
+    /// `spa` only: whole-model server arm through its own `auditK`.
+    Audit,
 }
 
 /// The first eleven arms, one of each kind, `Load` first (`init` chains to
@@ -255,10 +272,17 @@ const LATER_ARMS: [ArmKind; 12] = [
 
 /// With `spa`, the arms after the first eleven start with one of each `spa`
 /// kind, then follow [`SPA_LATER_ARMS`].
-const SPA_FIRST_ARMS: [ArmKind; 4] = [ArmKind::Jump, ArmKind::Fold, ArmKind::Bill, ArmKind::Scroll];
+const SPA_FIRST_ARMS: [ArmKind; 6] = [
+    ArmKind::Jump,
+    ArmKind::Fold,
+    ArmKind::Bill,
+    ArmKind::Scroll,
+    ArmKind::Theme,
+    ArmKind::Audit,
+];
 
-/// The `spa` cycle: [`LATER_ARMS`] and the four `spa` kinds.
-const SPA_LATER_ARMS: [ArmKind; 16] = [
+/// The `spa` cycle: [`LATER_ARMS`] and the six `spa` kinds, audits twice.
+const SPA_LATER_ARMS: [ArmKind; 19] = [
     ArmKind::Load,
     ArmKind::Edit,
     ArmKind::Save,
@@ -275,6 +299,9 @@ const SPA_LATER_ARMS: [ArmKind; 16] = [
     ArmKind::Rename,
     ArmKind::Pick,
     ArmKind::Scroll,
+    ArmKind::Theme,
+    ArmKind::Audit,
+    ArmKind::Audit,
 ];
 
 impl ArmKind {
@@ -285,7 +312,9 @@ impl ArmKind {
             | ArmKind::Post
             | ArmKind::Add
             | ArmKind::Jump
-            | ArmKind::Fold => FieldKind::Items,
+            | ArmKind::Fold
+            | ArmKind::Audit => FieldKind::Items,
+            ArmKind::Theme => FieldKind::Org,
             ArmKind::Edit | ArmKind::Scroll => FieldKind::Str,
             ArmKind::Bill => FieldKind::Account,
             ArmKind::Inc | ArmKind::Refresh => FieldKind::Int,
@@ -312,6 +341,8 @@ impl ArmKind {
             ArmKind::Fold => "Fold",
             ArmKind::Bill => "Bill",
             ArmKind::Scroll => "Scroll",
+            ArmKind::Theme => "Theme",
+            ArmKind::Audit => "Audit",
         }
     }
 }
@@ -534,7 +565,7 @@ renameProfile name p =
 fn spa_domain() -> String {
     let mut s = DOMAIN.replacen(
         "renameProfile)",
-        "renameProfile, Billing, Account, blankAccount, setPlan)",
+        "renameProfile, Billing, Account, blankAccount, setPlan, Theme, Limits, Settings, Org, blankOrg, setTheme)",
         1,
     );
     s.push_str(
@@ -570,6 +601,67 @@ setPlan plan acc =
             b.address
     in
     { acc | billing = { b | plan = plan, address = { a | city = plan } }, profile = renameProfile plan acc.profile }
+
+
+type alias Theme =
+    { primary : String
+    , accent : String
+    , dark : Bool
+    }
+
+
+type alias Limits =
+    { seats : Int
+    , storage : Int
+    , labels : List String
+    }
+
+
+type alias Settings =
+    { theme : Theme
+    , limits : Limits
+    , address : Address
+    }
+
+
+type alias Org =
+    { owner : Account
+    , admin : Account
+    , settings : Settings
+    , members : List Account
+    }
+
+
+blankOrg : Org
+blankOrg =
+    { owner = blankAccount
+    , admin = blankAccount
+    , settings =
+        { theme = { primary = "", accent = "", dark = False }
+        , limits = { seats = 0, storage = 0, labels = [] }
+        , address = { street = "", city = "" }
+        }
+    , members = []
+    }
+
+
+setTheme : String -> Org -> Org
+setTheme colour org =
+    let
+        s =
+            org.settings
+
+        t =
+            s.theme
+
+        l =
+            s.limits
+    in
+    { org
+        | settings = { s | theme = { t | primary = colour, accent = colour }, limits = { l | labels = colour :: l.labels, seats = l.seats + 1 } }
+        , owner = setPlan colour org.owner
+        , members = org.admin :: org.members
+    }
 "#,
     );
     s
@@ -713,7 +805,13 @@ fn state(plan: &Plan) -> String {
         .iter()
         .filter(|a| matches!(a.kind, ArmKind::Save | ArmKind::Post))
         .collect();
-    let stamps: Vec<String> = saves.iter().map(|a| format!("stamp{}", a.index)).collect();
+    let mut stamps: Vec<String> = saves.iter().map(|a| format!("stamp{}", a.index)).collect();
+    let audits: Vec<&Arm> = plan
+        .arms
+        .iter()
+        .filter(|a| a.kind == ArmKind::Audit)
+        .collect();
+    stamps.extend(audits.iter().map(|a| format!("audit{}", a.index)));
     let _ = writeln!(
         s,
         "module State exposing (Model, Msg(..), init, snapshot{}{})",
@@ -745,7 +843,8 @@ fn state(plan: &Plan) -> String {
             | ArmKind::Tag
             | ArmKind::Rename
             | ArmKind::Pick
-            | ArmKind::Bill => {
+            | ArmKind::Bill
+            | ArmKind::Theme => {
                 let _ = writeln!(s, "    | {ctor} String");
             }
             ArmKind::Inc => {
@@ -763,7 +862,8 @@ fn state(plan: &Plan) -> String {
             | ArmKind::Toggle
             | ArmKind::Jump
             | ArmKind::Fold
-            | ArmKind::Scroll => {
+            | ArmKind::Scroll
+            | ArmKind::Audit => {
                 let _ = writeln!(s, "    | {ctor}");
             }
         }
@@ -799,6 +899,35 @@ fn state(plan: &Plan) -> String {
             "\n\nstamp{i} : Model -> String\nstamp{i} model =\n    String.fromInt (List.length (snapshot model)) ++ \"/{i}/\" ++ String.fromInt (List.length model.f{f})\n",
             i = a.index,
             f = a.field
+        );
+    }
+    // An audit reads six fields spread over the Model, one of each kind it
+    // meets, as a payload builder of a real app does.
+    let n = plan.params.fields;
+    for a in &audits {
+        let parts: Vec<String> = (0..6)
+            .map(|j| {
+                let k = (a.index * 7 + j * 13) % n + 1;
+                match plan.kind(k) {
+                    FieldKind::Str => format!("model.f{k}"),
+                    FieldKind::Int => format!("String.fromInt model.f{k}"),
+                    FieldKind::MaybeStr => format!("Maybe.withDefault \"-\" model.f{k}"),
+                    FieldKind::Items => format!("String.fromInt (List.length model.f{k})"),
+                    FieldKind::Tags => format!("String.join \",\" (Dict.keys model.f{k})"),
+                    FieldKind::Profile => format!("model.f{k}.address.city"),
+                    FieldKind::Flag => format!("(if model.f{k} then \"y\" else \"n\")"),
+                    FieldKind::Account => format!("model.f{k}.billing.address.city"),
+                    FieldKind::Org => format!(
+                        "model.f{k}.settings.theme.primary ++ String.fromInt model.f{k}.settings.limits.seats ++ model.f{k}.owner.profile.name"
+                    ),
+                }
+            })
+            .collect();
+        let _ = write!(
+            s,
+            "\n\naudit{i} : Model -> String\naudit{i} model =\n    String.join \"/\"\n        [ {}\n        ]\n",
+            parts.join("\n        , "),
+            i = a.index
         );
     }
     s
@@ -851,6 +980,9 @@ fn section(plan: &Plan, j: usize) -> String {
             FieldKind::Account => format!(
                 "C.label (model.f{k}.billing.plan ++ \", \" ++ model.f{k}.profile.address.city ++ \", \" ++ model.f{k}.billing.address.city)"
             ),
+            FieldKind::Org => format!(
+                "C.label (model.f{k}.owner.billing.plan ++ \", \" ++ model.f{k}.settings.theme.primary ++ \", \" ++ String.fromInt (List.length model.f{k}.members))"
+            ),
         };
         if plan.params.spa {
             // An id per row, the target of the scroll arms.
@@ -880,12 +1012,13 @@ fn section(plan: &Plan, j: usize) -> String {
             ArmKind::Rename => {
                 format!("Ui.input [ Ui.htmlAttribute \"value\" model.f{f}.name, Ev.onInput {c} ]")
             }
-            ArmKind::Add | ArmKind::Tag | ArmKind::Pick | ArmKind::Bill => {
+            ArmKind::Add | ArmKind::Tag | ArmKind::Pick | ArmKind::Bill | ArmKind::Theme => {
                 format!("Ui.input [ Ui.htmlAttribute \"placeholder\" \"{c}\", Ev.onInput {c} ]")
             }
             ArmKind::Jump => format!("C.actionButton \"jump {f}\" {c}"),
             ArmKind::Fold => format!("C.actionButton \"fold {f}\" {c}"),
             ArmKind::Scroll => format!("C.actionButton \"scroll {f}\" {c}"),
+            ArmKind::Audit => format!("C.actionButton \"audit {f}\" {c}"),
         });
     }
     if rows.is_empty() {
@@ -979,6 +1112,12 @@ fn main_module(plan: &Plan) -> String {
             ),
             ArmKind::Scroll => format!(
                 "        {c} ->\n            ( model, Nav.scrollIntoView \"f{f}\" )\n"
+            ),
+            ArmKind::Theme => format!(
+                "        {c} s ->\n            let\n                org =\n                    setTheme s model.f{f}\n            in\n            ( {{ model | f{f} = org, status = org.settings.theme.primary ++ org.owner.billing.plan }}, Cmd.none )\n"
+            ),
+            ArmKind::Audit => format!(
+                "        {c} ->\n            let\n                payload =\n                    audit{i} model\n\n                newId =\n                    Persist.createItem payload\n            in\n            ( {{ model | f{f} = Persist.loadItems (), status = \"audited \" ++ String.fromInt newId ++ payload }}, Cmd.none )\n"
             ),
         };
         s.push('\n');

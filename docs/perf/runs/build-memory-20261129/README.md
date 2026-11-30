@@ -109,3 +109,77 @@ split). The tree peak did not change: it is set by the legs and their Go
 compiles, which P1 does not touch. On the large production app of #350, a
 v0.32.3 build's phase log (`SKY_PHASE`, one sampled run) shows this phase
 raising the parent's peak RSS from 1.51 GB to 3.22 GB.
+
+## P2: a union-find snapshot shares its slots (#350, cause 1b)
+
+The slots of the union-find now live in chunks of 16Ki behind an `Arc`. A
+snapshot (`UnionFind::clone`, taken before a trial the checker may undo)
+copies the chunk pointers, and the first write to a chunk that a snapshot
+still shares copies that chunk. Two new counters: `uf_clones` (snapshots
+taken) and `uf_copied` (slots deep-copied, by a snapshot before P2 and by a
+chunk copy after it). Same app, N = 16 / 160 / 320:
+
+| Phase | `uf_clones` | `uf_copied`, v0.32.3 + P1 | `uf_copied`, P2 |
+|---|---|---|---|
+| split | 57 | 33054 at every N | 13868 at every N |
+| backend | 520 | 241030 / 242246 / 243556 | 81114 / 82330 / 83640 |
+| frontend | 519 | 240684 at every N | 80768 at every N |
+
+The snapshots of this app are of small stores, a constant number at every
+size, so the peak heap of every phase did not move (within 1%).
+
+## P3: frozen ground sub-trees (#350, cause 1a)
+
+Every maximal ground sub-tree of two or more nodes in an instantiated type is
+one frozen descriptor instance, with the same postorder ids as the
+node-by-node build, so `uf_slots` does not change. A new counter, `uf_frozen`,
+counts the slots stored frozen:
+
+| Phase | `uf_slots` at N = 320 | `uf_frozen` at N = 320 |
+|---|---|---|
+| parent | 411215 | 371297 (90%) |
+| split | 123174 | 113824 (92%) |
+| backend | 2941913 | 2676955 (91%) |
+| frontend | 1527367 | 1232306 (81%) |
+
+The peak heap of every phase did not move (parent 78.4 MB to 78.2 MB at
+N = 320, the legs byte for byte the same). So the peak of each phase is not
+set by the per-definition union-find, which a definition drops when it is
+done. It is set by what the phase keeps (the world's signatures, the checked
+tables, and in a leg the lowered program and its Go). The `uf_slots` and
+`record_fields` growth ratios stay superlinear (3.1 to 3.7), so they are
+still printed and not asserted.
+
+## The heavier generator and the tighter process-tree bound
+
+The v0.32.4 `--spa` app is heavier per field and per arm: an `Org` field
+four aliased records deep (`Org` > `Account` > `Billing` > `Address`, and
+`Org` > `Settings` > `Theme` / `Limits`), a pure arm that rewrites it at every
+level, whole-model server audit arms (each with its own `auditK : Model ->
+String` over six fields of every kind), and the gates build it with 16
+modules. The in-process gate runs at N = 24 / 160 / 320 (the generator needs
+at least 18 arms), and its baseline holds these figures (P1 + P2 + P3):
+
+| Phase | N = 24 | N = 160 | N = 320 | growth ratio |
+|---|---|---|---|---|
+| parent | 54.0 MB | 72.3 MB | 109.5 MB | 3.03 |
+| split | 1.5 MB | 12.8 MB | 38.9 MB | 3.31 |
+| backend leg | 73.0 MB | 125.2 MB | 223.3 MB | 2.88 |
+| frontend leg | 66.0 MB | 115.6 MB | 223.4 MB | 3.17 |
+
+Linear work has the ratio 2.18 at these sizes. The byte ratchet allows 5%,
+so a rise of 20% in any phase fails.
+
+The process-tree gate, test profile `sky`, the heavier app:
+
+| N | Tree peak | Largest processes | Wall |
+|---|---|---|---|
+| 1000 | 2182 MB | Go compile 2048 MB, leg `sky` 1583 / 1582 / 1500 MB | 192 s |
+| 1400 | 2876 MB | Go compile 2831 MB, leg `sky` 2739 / 2238 / 1972 MB | 320 s |
+
+The gate builds N = 1400 and bounds the tree at 3300 MB, the measured peak
+plus 15%, so a rise of 20% fails. The production app of #350 peaked at
+3.6 GB with a leg `sky` at 3.5 GB: the synthetic leg `sky` processes are now
+2.2 to 2.7 GB, where the old app at N = 1000 had 0.66 to 0.99 GB. The bound
+was measured on this Mac. The release job runs on ubuntu-latest, whose
+figures for the same build can differ.
