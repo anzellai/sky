@@ -147,7 +147,7 @@ mod numeric;
 mod record_catalog;
 mod retained_types;
 use record_catalog::RecordFields;
-use retained_types::{ParamTypes, ResultTypes, SignatureTy};
+use retained_types::{ParamTypes, ResultTypes};
 mod spa_capability_domain;
 mod spa_model;
 mod task_discard;
@@ -208,8 +208,10 @@ struct DefEntry {
     types: std::sync::Arc<BodyTypes>,
     task_discards: BTreeSet<ExprId>,
     numeric: std::sync::Arc<ty::numeric::NumericElaboration>,
-    /// The declared/derived scheme type (peeled for param types), if any.
-    sig: Option<SignatureTy>,
+    /// The declared/derived signature as a spine (its parameters and the
+    /// type after them), if any. Shared sub-trees are one allocation for the
+    /// whole lowering (`ty::SigSpines`, #350 P2d).
+    sig: Option<ty::SigSpine>,
 }
 
 /// A collected type declaration (union or record alias) awaiting emission.
@@ -474,6 +476,10 @@ fn lower_program_impl(
     // every whole-program pass that reads `defs` (the parameter/result types,
     // the effect fixpoint) only ever looks a reachable def up.
     let reachable = def_reference_closure(&roots, &candidates);
+    // Declared signatures, each distinct stored type materialised once for
+    // the whole lowering (#350 P2d). Dropped after intake; the spines keep
+    // what they share.
+    let mut spines = ty::SigSpines::new(std::sync::Arc::clone(&signature_world));
     for (d, (m, _)) in &candidates {
         if !reachable.contains(d) {
             continue;
@@ -489,13 +495,14 @@ fn lower_program_impl(
         let types = db.body_types_of(*m, *d);
         let task_discards = task_discard::logical_task_discards(&typer, *d, body, &types);
         let numeric = db.numeric_elaboration_of(*m, *d);
-        let sig = retained_types::signature(&signature_world, *d, &numeric.signature);
+        let body = DefBody::from(body.clone());
+        let sig = spines.value_spine(*d, body.params.len(), &numeric.signature);
         defs.insert(
             *d,
             DefEntry {
                 module_name: db.module_name(*m).to_string(),
                 name: td.name.as_str().to_string(),
-                body: DefBody::from(body.clone()),
+                body,
                 types,
                 task_discards,
                 numeric,
@@ -775,7 +782,7 @@ fn lower_program_impl(
             let sym = sym.strip_prefix("rt.").unwrap_or(&sym);
             if cfg.variadic_kernels.contains(sym) {
                 if let Some(sig) = &e.sig {
-                    kernel_alias_arity.insert(*d, peel_params(sig).len());
+                    kernel_alias_arity.insert(*d, sig.arrows());
                 }
             }
         }
@@ -837,7 +844,12 @@ fn lower_program_impl(
         if !e.body.params.is_empty() {
             return None;
         }
-        let ty = e.sig.as_deref().or(e.types.result.as_ref());
+        // No value parameter, so the spine's result is the whole signature.
+        let ty = e
+            .sig
+            .as_ref()
+            .map(|s| &**s.result())
+            .or(e.types.result.as_ref());
         // Recognise ONLY the stdlib `Sky.Config.Config`, by CONFIDENT nominal
         // identity — never by the bare base `"Config"`. `ty::nominal` qualifies a
         // user-declared type with its DECLARING module (`ty::sig`), so the genuine
@@ -999,7 +1011,7 @@ fn lower_program_impl(
                 cov_base: coverage_points.len(),
             };
             let mut def_items =
-                cx.lower_def(&e.name, &e.module_name, e.sig.as_deref(), d == main_def);
+                cx.lower_def(&e.name, &e.module_name, e.sig.as_ref(), d == main_def);
             if cfg.coverage {
                 cx.mark_function(&mut def_items, &e.name, &e.module_name);
                 cov_lowered.insert(d);
@@ -2994,7 +3006,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         name: &str,
         module: &str,
-        sig: Option<&Ty>,
+        sig: Option<&ty::SigSpine>,
         is_main: bool,
     ) -> Vec<GoItem> {
         for error in &self.numeric.errors.clone() {
@@ -3005,7 +3017,12 @@ impl<'a> Ctx<'a> {
         let param_pats: Vec<PatId> = self.body.params.clone();
         let mut params = Vec::new();
         let mut param_destructure: Vec<GoStmt> = Vec::new();
-        let sig_params = sig.map(peel_params).unwrap_or_default();
+        // The spine holds one parameter per value parameter of the def (fewer
+        // when the signature has fewer arrows), and the type after them.
+        debug_assert!(sig.is_none_or(|s| s.params().len() <= self.body.params.len()));
+        let sig_params: Vec<&Ty> = sig
+            .map(|s| s.params().iter().map(|p| &**p).collect())
+            .unwrap_or_default();
 
         // Row-polymorphism detection (row-poly RESULT access class) — see
         // `row_poly_flags`. A row var shared between a param record and the
@@ -3094,7 +3111,7 @@ impl<'a> Ctx<'a> {
         // (`f : A -> B -> C` with `f x = \y -> …`) still returns the right
         // (function) type. Only used when concrete (a bare type variable adds
         // nothing over the inferred type and erases to `any` anyway).
-        let sig_ret = sig.map(|s| sig_result_after(s, param_pats.len()));
+        let sig_ret: Option<&Ty> = sig.map(|s| &**s.result());
         // A CONCRETE declared/inferred return type — used both as the body's
         // expected slot and the emitted Go return type. `None` when neither the
         // sig nor per-def inference pinned it to something better than `any`.
@@ -3116,7 +3133,7 @@ impl<'a> Ctx<'a> {
             Some(gt)
         } else {
             match sig_ret {
-                Some(t) if !matches!(t, Ty::Var(_)) => Some(self.goty(&t)),
+                Some(t) if !matches!(t, Ty::Var(_)) => Some(self.goty(t)),
                 _ => match &self.types.result {
                     Some(t) => {
                         let ty = self
@@ -11410,6 +11427,7 @@ fn tag_eq(subj: &GoExpr, tag: usize) -> GoExpr {
 
 // ---- free helpers -------------------------------------------------------
 
+#[cfg(test)]
 fn peel_params(sig: &Ty) -> Vec<&Ty> {
     let mut out = Vec::new();
     let mut cur = sig;
@@ -11422,7 +11440,9 @@ fn peel_params(sig: &Ty) -> Vec<&Ty> {
 
 /// The return type of a signature after peeling exactly `n` leading arrows
 /// (the def's value-param count). A sig with fewer arrows than params stops
-/// early and returns whatever remains (defensive).
+/// early and returns whatever remains (defensive). The test oracle of the
+/// signature spine (`retained_types::legacy_caches`).
+#[cfg(test)]
 fn sig_result_after(sig: &Ty, n: usize) -> Ty {
     let mut cur = sig;
     for _ in 0..n {

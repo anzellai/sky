@@ -1,14 +1,14 @@
 # Peak live heap bytes per phase and size (phase size bytes), measured by
 # spa_split_front_end_memory.rs. Lower a figure when a change lowers it.
-parent 24 52460843
-parent 160 60926717
-parent 320 82321720
-split 24 1624274
-split 160 13586639
-split 320 41035794
-backend 24 71176705
-backend 160 128703312
-backend 320 241020437
-frontend 24 63412348
-frontend 160 108482348
-frontend 320 204203476
+parent 24 52460847
+parent 160 60926721
+parent 320 82321724
+split 24 1624659
+split 160 13587995
+split 320 41036634
+backend 24 70485069
+backend 160 114698204
+backend 320 195391321
+frontend 24 63055424
+frontend 160 100170880
+frontend 320 179524328

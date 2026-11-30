@@ -288,3 +288,35 @@ the P2b baseline of 214 and 185 MB. So the baseline is reset to the P2c
 figures above, which are the P2b figures or lower. `emit-diff` on
 `01-hello-world`, `09-live-counter`, `20-cli-counter` and the app at N = 24 is
 identical against v0.32.4.
+
+## P2d: the lowerer reads a signature spine (cause 3)
+
+The lowerer no longer rebuilds each def's declared signature. `ty::SigSpines`
+reads it as a spine, the def's parameter types and the type after them, and
+materialises each distinct stored node it is asked for once per lowering, so
+`Model` is one allocation that every def taking or returning it shares. A
+spine asks for disjoint parts of its scheme (never the arrow nodes), so the
+lowering materialises no more than the owned schemes of the defs it reads,
+which is what v0.32.4's owned world held for them (`sigspine.rs` tests assert
+it). A def with a numeric shape rebuilds its own signature once and splits it
+without a copy. `lower_def` borrows the declared result instead of cloning it.
+
+Same Mac, same sizes:
+
+| Counter | backend | frontend |
+|---|---|---|
+| `sig_materialised_nodes` | 8518 / 57670 / 100298 (1.87) | 6681 / 55833 / 98461 (1.87) |
+| `sig_materialised_nodes`, `--distinct-types` | 8530 / 57784 / 100532 (1.87) | 6681 / 55833 / 98461 (1.87) |
+| `decl_nodes`, `--distinct-types` | 27834 / 29327 / 31113 (2.20) | 27756 / 29411 / 31401 (2.20) |
+| `uf_peak_slots` | 2144 / 95761 / 332153 (3.53) | 4051 / 138002 / 462877 (3.43) |
+
+Before P2d, `sig_materialised_nodes` was 30373 / 420159 / 1272197 (3.19) in
+the backend and 17616 / 269694 / 743862 (2.88) in the frontend. It is now
+linear and asserted by the in-process gate (bound 2.3), on the plain app and
+on the app with `distinct` payload types, where `decl_nodes` is asserted too
+(parent 2.18, backend 2.20, frontend 2.20). `uf_peak_slots` is unchanged: it
+is cause 1 (1d), not this phase. Peak heap: backend 67 / 109 / 186 MB (was
+67 / 122 / 229), frontend 60 / 95 / 171 MB (was 60 / 103 / 194), parent and
+split unchanged. The baseline is lowered to these figures. `emit-diff` on
+`01-hello-world`, `09-live-counter`, `20-cli-counter` and the app at N = 24 is
+identical against v0.32.4.

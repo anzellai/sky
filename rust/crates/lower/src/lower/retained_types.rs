@@ -3,21 +3,6 @@ use super::*;
 use std::ops::Deref;
 use std::sync::Arc;
 
-/// A def's declared signature as the lowerer reads it. The world holds its
-/// schemes in a hash-consed store (#350, cause 3), so a signature is rebuilt
-/// once per def here and shared by every reader of that def.
-#[derive(Clone)]
-pub(super) enum SignatureTy {
-    Shared(Arc<Ty>),
-}
-impl Deref for SignatureTy {
-    type Target = Ty;
-    fn deref(&self) -> &Ty {
-        match self {
-            Self::Shared(ty) => ty,
-        }
-    }
-}
 pub(super) enum RetainedTy<'a> {
     Borrowed(&'a Ty),
     Shared(Arc<Ty>),
@@ -49,22 +34,6 @@ impl Eq for RetainedTy<'_> {}
 pub(super) type ParamTypes<'a> = HashMap<DefId, Vec<RetainedTy<'a>>>;
 pub(super) type ResultTypes<'a> = HashMap<DefId, RetainedTy<'a>>;
 
-pub(super) fn signature(
-    owner: &Arc<ty::World>,
-    def: DefId,
-    shape: &ty::numeric::NumericShape,
-) -> Option<SignatureTy> {
-    owner.value_sigs().get(&def).map(|s| {
-        let built = if matches!(shape, ty::numeric::NumericShape::None) {
-            s.to_ty()
-        } else {
-            shape.apply(&s.to_ty())
-        };
-        ty::counters::SIG_MATERIALISED_NODES.add(ty::counters::payload_units(&built));
-        SignatureTy::Shared(Arc::new(built))
-    })
-}
-
 fn owned(ty: Ty) -> RetainedTy<'static> {
     RetainedTy::Shared(Arc::new(ty))
 }
@@ -77,27 +46,6 @@ fn apply_numeric<'a>(
         None | Some(ty::numeric::NumericShape::None) => ty,
         Some(shape) => owned(shape.apply(&ty)),
     }
-}
-
-fn signature_parameters(sig: &Ty) -> Vec<&Ty> {
-    let mut out = Vec::new();
-    let mut current = sig;
-    while let Ty::Fun(a, b) = current {
-        out.push(&**a);
-        current = b;
-    }
-    out
-}
-
-fn signature_result(sig: &Ty, count: usize) -> &Ty {
-    let mut current = sig;
-    for _ in 0..count {
-        match current {
-            Ty::Fun(_, b) => current = b,
-            _ => break,
-        }
-    }
-    current
 }
 
 #[cfg(test)]
@@ -129,7 +77,10 @@ pub(super) fn build_caches<'a>(
         // anonymous struct — which `go build` rejects. Using the annotated
         // param type keeps both sides on the nominal `_R` type, so `from == to`
         // and the coercion elides (doc 07 §3 subset-record case).
-        let sig_ptys = e.sig.as_deref().map(signature_parameters);
+        // The declared parameter types, one per value parameter: the
+        // signature spine, whose shared sub-trees are one allocation for the
+        // whole lowering (#350 P2d).
+        let sig_ptys = e.sig.as_ref().map(|s| s.params());
         // Row-polymorphic params (row var shared param↔result) must present to
         // callers as `any` — matching the `any` Go signature `lower_def` emits —
         // so the caller widens its argument instead of coercing it DOWN to a
@@ -149,7 +100,7 @@ pub(super) fn build_caches<'a>(
             // (not a bare type variable — a rigid `msg`/`a` gives no more than
             // the inferred type and would erase to `any` anyway).
             let t = match sig_ptys.as_ref().and_then(|ps| ps.get(i)) {
-                Some(st) if !matches!(st, Ty::Var(_)) => RetainedTy::Borrowed(*st),
+                Some(st) if !matches!(&**st, Ty::Var(_)) => RetainedTy::Borrowed(&**st),
                 // Row-poly + no concrete annotation → `any`.
                 _ if *rp_params.get(i).unwrap_or(&false) => owned(Ty::Var(Name::new("any"))),
                 _ => owned(inferred()),
@@ -175,10 +126,9 @@ pub(super) fn build_caches<'a>(
     // back to the body-inferred type, unchanged.
     let mut def_result_tys: ResultTypes<'_> = HashMap::new();
     for (d, e) in defs {
-        let sig_ret = e
-            .sig
-            .as_deref()
-            .map(|s| signature_result(s, e.body.params.len()));
+        // The spine's result is the signature after the def's value
+        // parameters.
+        let sig_ret = e.sig.as_ref().map(|s| &**s.result());
         let collides = |t: &Ty| match &sky_ty_to_go(t, &env) {
             GoTy::Named(n, _) => goty_names_non_model_record(n, &record_fields, &env),
             _ => false,
@@ -241,9 +191,13 @@ pub(super) fn build_caches<'a>(
     (def_param_tys, def_result_tys)
 }
 
+/// The pre-#350 caches, from each def's WHOLE owned signature (`whole`, the
+/// world's scheme with the def's numeric shape applied): the oracle the
+/// spine-based caches must equal.
 #[cfg(test)]
 fn legacy_caches(
     defs: &BTreeMap<DefId, DefEntry>,
+    whole: &HashMap<DefId, Ty>,
     env: &TypeEnv,
     record_fields: &RecordFields<'_>,
 ) -> (HashMap<DefId, Vec<Ty>>, HashMap<DefId, Ty>) {
@@ -260,7 +214,7 @@ fn legacy_caches(
         // anonymous struct — which `go build` rejects. Using the annotated
         // param type keeps both sides on the nominal `_R` type, so `from == to`
         // and the coercion elides (doc 07 §3 subset-record case).
-        let sig_ptys = e.sig.as_deref().map(owned_signature_parameters);
+        let sig_ptys = whole.get(d).map(owned_signature_parameters);
         // Row-polymorphic params (row var shared param↔result) must present to
         // callers as `any` — matching the `any` Go signature `lower_def` emits —
         // so the caller widens its argument instead of coercing it DOWN to a
@@ -309,9 +263,8 @@ fn legacy_caches(
     // back to the body-inferred type, unchanged.
     let mut def_result_tys: HashMap<DefId, Ty> = HashMap::new();
     for (d, e) in defs {
-        let sig_ret = e
-            .sig
-            .as_deref()
+        let sig_ret = whole
+            .get(d)
             .map(|s| sig_result_after(s, e.body.params.len()));
         let collides = |t: &Ty| match &sky_ty_to_go(t, &env) {
             GoTy::Named(n, _) => goty_names_non_model_record(n, &record_fields, &env),
@@ -381,11 +334,11 @@ fn legacy_caches(
 #[derive(Debug)]
 pub(super) struct Snapshot {
     name: String,
-    signature_identity: bool,
-    signature_param_identity: Vec<bool>,
-    signature_param_leaf_identity: Vec<bool>,
+    /// The address of each spine parameter and of the spine result: equal
+    /// addresses are one allocation, shared across defs.
+    spine_param_ptrs: Vec<usize>,
+    spine_result_ptr: Option<usize>,
     cache_param_identity: Vec<bool>,
-    cache_param_leaf_identity: Vec<bool>,
     cache_result_identity: bool,
     parameter_owned: Vec<bool>,
     result_owned: bool,
@@ -421,15 +374,6 @@ fn after(sig: &Ty, n: usize) -> &Ty {
     }
     current
 }
-#[cfg(test)]
-fn first_leaf(ty: &Ty) -> &Ty {
-    match ty {
-        Ty::Record(fields, _) if !fields.is_empty() => first_leaf(&fields[0].1),
-        Ty::Fun(a, _) => first_leaf(a),
-        Ty::Tuple(xs) | Ty::App(_, xs) if !xs.is_empty() => first_leaf(&xs[0]),
-        _ => ty,
-    }
-}
 
 /// Test-only, direct callback inspection of the ACTUAL production cache path.
 /// No TLS, pointer mutation, private app fixture or alternate lowerer is used.
@@ -442,7 +386,17 @@ pub(super) fn inspect(
     env: &TypeEnv,
     fields: &RecordFields<'_>,
 ) -> Vec<Snapshot> {
-    let (old_params, old_results) = legacy_caches(defs, env, fields);
+    // The whole owned signature of each def, as the lowerer held it before
+    // the spine (#350 P2d): the world's scheme with the numeric shape.
+    let whole: HashMap<DefId, Ty> = defs
+        .iter()
+        .filter_map(|(d, e)| {
+            typer
+                .value_sig(*d)
+                .map(|s| (*d, e.numeric.signature.apply(&s.ty)))
+        })
+        .collect();
+    let (old_params, old_results) = legacy_caches(defs, &whole, env, fields);
     assert_eq!(params.len(), old_params.len());
     assert_eq!(results.len(), old_results.len());
     let mut snapshots = Vec::new();
@@ -464,49 +418,66 @@ pub(super) fn inspect(
             "result value {}",
             e.name
         );
-        let world_scheme = typer.value_sig(*d);
-        let world_ty = world_scheme.as_ref().map(|s| &s.ty);
-        let expected_signature = world_ty.map(|t| e.numeric.signature.apply(t));
-        assert_eq!(
-            e.sig.as_deref(),
-            expected_signature.as_ref(),
-            "signature value {}",
-            e.name
-        );
-        // The world holds its schemes in a hash-consed store (#350, cause 3),
-        // so the authoritative allocation of an unshaped signature is the
-        // lowerer's one rebuild of it (`signature`), which every cache must
-        // share; a numeric shape compares against the world's value.
-        let world = if matches!(e.numeric.signature, ty::numeric::NumericShape::None) {
-            e.sig.as_deref()
-        } else {
-            world_ty
-        };
-        let source_params = world.map(refs).unwrap_or_default();
-        let sig_params = e.sig.as_deref().map(refs).unwrap_or_default();
-        let sig_result = e.sig.as_deref().map(|s| after(s, e.body.params.len()));
+        // The spine is the whole signature read in parts.
+        let world_ty = whole.get(d);
+        assert_eq!(e.sig.is_some(), world_ty.is_some(), "signature {}", e.name);
+        if let (Some(spine), Some(w)) = (&e.sig, world_ty) {
+            let n = e.body.params.len();
+            let want: Vec<&Ty> = refs(w).into_iter().take(n).collect();
+            let got: Vec<&Ty> = spine.params().iter().map(|p| &**p).collect();
+            assert_eq!(got, want, "spine parameters {}", e.name);
+            assert_eq!(&**spine.result(), after(w, n), "spine result {}", e.name);
+            assert_eq!(spine.arrows(), refs(w).len(), "spine arrows {}", e.name);
+        }
+        let sig_params: Vec<&Ty> = e
+            .sig
+            .as_ref()
+            .map(|s| s.params().iter().map(|p| &**p).collect())
+            .unwrap_or_default();
+        let sig_result = e.sig.as_ref().map(|s| &**s.result());
         let alias = match e.body.root.map(|r| &e.body.exprs[r]) {
             Some(Expr::Var(Res::Def(target))) => Some(*target),
             _ => None,
         };
+        let source_params = world_ty.map(refs).unwrap_or_default();
         snapshots.push(Snapshot {
-            name:e.name.clone(),
-            signature_identity:matches!((e.sig.as_deref(),world),(Some(a),Some(b)) if std::ptr::eq(a,b)),
-            signature_param_identity:sig_params.iter().zip(&source_params).map(|(a,b)|std::ptr::eq(*a,*b)).collect(),
-            signature_param_leaf_identity:sig_params.iter().zip(&source_params).map(|(a,b)|std::ptr::eq(first_leaf(a),first_leaf(b))).collect(),
-            cache_param_identity:actual_params.iter().zip(&sig_params).map(|(a,b)|std::ptr::eq(&**a,*b)).collect(),
-            cache_param_leaf_identity:actual_params.iter().zip(&sig_params).map(|(a,b)|std::ptr::eq(first_leaf(a),first_leaf(b))).collect(),
-            cache_result_identity:matches!((results.get(d),sig_result),(Some(a),Some(b)) if std::ptr::eq(&**a,b)),
-            parameter_owned:actual_params.iter().map(|t|matches!(t,RetainedTy::Shared(_))).collect(),
-            result_owned:results.get(d).is_some_and(|t|matches!(t,RetainedTy::Shared(_))),
-            numeric_rewrite:!matches!(e.numeric.signature,ty::numeric::NumericShape::None),
-            signature_present:e.sig.is_some(),
-            source_parameter_widths:source_params.iter().map(|t|match t {Ty::Record(xs,None)=>xs.len(),_=>0}).collect(),
-            parameters:actual_params.iter().map(|t|(**t).clone()).collect(),
-            result:results.get(d).map(|t|(**t).clone()),
-            initially_unresolved:matches!(&e.types.result,None|Some(Ty::Var(_))|Some(Ty::Error)),
-            alias_target:alias.and_then(|t|defs.get(&t).map(|e|e.name.clone())),
-            alias_identity:alias.is_some_and(|t|matches!((results.get(d),results.get(&t)),(Some(a),Some(b)) if std::ptr::eq(&**a,&**b))),
+            name: e.name.clone(),
+            spine_param_ptrs: e
+                .sig
+                .as_ref()
+                .map(|s| s.params().iter().map(|p| Arc::as_ptr(p) as usize).collect())
+                .unwrap_or_default(),
+            spine_result_ptr: e.sig.as_ref().map(|s| Arc::as_ptr(s.result()) as usize),
+            cache_param_identity: actual_params
+                .iter()
+                .zip(&sig_params)
+                .map(|(a, b)| std::ptr::eq(&**a, *b))
+                .collect(),
+            cache_result_identity: matches!((results.get(d), sig_result), (Some(a), Some(b)) if std::ptr::eq(&**a, b)),
+            parameter_owned: actual_params
+                .iter()
+                .map(|t| matches!(t, RetainedTy::Shared(_)))
+                .collect(),
+            result_owned: results
+                .get(d)
+                .is_some_and(|t| matches!(t, RetainedTy::Shared(_))),
+            numeric_rewrite: !matches!(e.numeric.signature, ty::numeric::NumericShape::None),
+            signature_present: e.sig.is_some(),
+            source_parameter_widths: source_params
+                .iter()
+                .map(|t| match t {
+                    Ty::Record(xs, None) => xs.len(),
+                    _ => 0,
+                })
+                .collect(),
+            parameters: actual_params.iter().map(|t| (**t).clone()).collect(),
+            result: results.get(d).map(|t| (**t).clone()),
+            initially_unresolved: matches!(
+                &e.types.result,
+                None | Some(Ty::Var(_)) | Some(Ty::Error)
+            ),
+            alias_target: alias.and_then(|t| defs.get(&t).map(|e| e.name.clone())),
+            alias_identity: alias.is_some_and(|t| matches!((results.get(d), results.get(&t)), (Some(a), Some(b)) if std::ptr::eq(&**a, &**b))),
         });
     }
     snapshots
@@ -579,15 +550,29 @@ mod tests {
         assert_eq!(keep.parameters.len(), 1);
         assert!(matches!(&keep.parameters[0],Ty::Record(fs,None) if fs.len()==WIDTH));
         assert!(matches!(&keep.result,Some(Ty::Record(fs,None)) if fs.len()==WIDTH));
-        assert!(
-            keep.signature_identity,
-            "None numeric shape copied authoritative signature"
-        );
-        assert_eq!(keep.signature_param_identity, [true]);
-        assert_eq!(keep.signature_param_leaf_identity, [true]);
+        // The caches borrow the spine: no copy per cache.
         assert_eq!(keep.cache_param_identity, [true]);
-        assert_eq!(keep.cache_param_leaf_identity, [true]);
         assert!(keep.cache_result_identity);
+        // Real sharing (#350 P2d): `Model -> Model` reads ONE materialised
+        // `Model` for its parameter and its result, and `blank : Model`, a
+        // different def, reads that same allocation. A lowerer that rebuilt
+        // each signature (or each part of it) would give three.
+        let model = keep.spine_param_ptrs[0];
+        assert_eq!(
+            keep.spine_result_ptr,
+            Some(model),
+            "param and result are one Model"
+        );
+        let blank = named(&rows, "blank");
+        assert!(blank.signature_present);
+        assert_eq!(
+            blank.spine_result_ptr,
+            Some(model),
+            "two defs share one Model"
+        );
+        // A numeric shape rewrites its own signature: never the shared one.
+        let numeric = named(&rows, "numericKeep");
+        assert!(!numeric.spine_param_ptrs.contains(&model));
     }
     #[test]
     fn alias_fixpoint_shares_selected_result_without_borrowing_mutable_map_entries() {
@@ -620,7 +605,6 @@ mod tests {
         let rows = capture();
         let numeric = named(&rows, "numericKeep");
         assert!(numeric.numeric_rewrite && numeric.signature_present);
-        assert!(!numeric.signature_identity);
         assert_eq!(numeric.parameter_owned, [true]);
         assert!(numeric.result_owned);
         assert!(matches!(&numeric.parameters[0],Ty::Var(n) if n.as_str()=="__sky_numeric"));
