@@ -773,8 +773,16 @@ impl AccessorRowGrants {
 /// ([`UnionFind::redirect_merged`]): the class it joined node by node.
 ///
 /// Each entry maps a dropped run `start..end` to the kept run starting at
-/// `target`. Runs never overlap: an enclosing run replaces the runs inside
-/// it. Shared copy-on-write, like the slots.
+/// `target`. Runs never overlap. The dropped side is a frozen node: its
+/// interior IDs were never handed out, so none of them was dropped before
+/// (a dropped interior ID is linked to its kept node at its first exposure,
+/// and a frozen node inside a dropped run is never a root again), and no
+/// dropped run lies inside it (a run inside it would be a frozen descendant
+/// that was handed out, which needs the node to be read, so it is not frozen
+/// any more). [`UnionFind::link_equal_ground`] still checks this before it
+/// links: an overlap fails a debug build, and in a release build the two
+/// sides unify node by node, which joins every class. Shared copy-on-write,
+/// like the slots.
 #[derive(Clone, Default)]
 struct GroundMerges(Option<Arc<BTreeMap<u32, (u32, u32)>>>);
 
@@ -790,23 +798,34 @@ impl GroundMerges {
         (id < end).then(|| TyVarId(target + (id - start)))
     }
 
+    /// Does `start..end` share an ID with a dropped run? Runs never
+    /// overlap, so their ends rise with their starts: the last run that
+    /// starts before `end` is the only one that can reach into the range.
+    fn overlaps(&self, start: u32, end: u32) -> bool {
+        let Some(map) = self.0.as_ref() else {
+            return false;
+        };
+        start < end
+            && map
+                .range(..end)
+                .next_back()
+                .is_some_and(|(_, &(e, _))| e > start)
+    }
+
+    /// Record the dropped run `start..end`, matched to the kept run at
+    /// `target`. The run must not overlap a recorded one
+    /// ([`Self::overlaps`], checked by the caller before it links): an ID
+    /// in two runs would join only one of the two kept classes, a class join
+    /// lost.
     fn insert(&mut self, start: u32, end: u32, target: u32) {
         if start >= end {
             return;
         }
-        if let Some(map) = &self.0 {
-            if let Some((_, &(e, _))) = map.range(..=start).next_back() {
-                if e >= end {
-                    // Already inside a dropped run (its IDs are redirected).
-                    return;
-                }
-            }
-        }
+        debug_assert!(
+            !self.overlaps(start, end),
+            "dropped run {start}..{end} overlaps a recorded run"
+        );
         let map = Arc::make_mut(self.0.get_or_insert_with(Default::default));
-        let inside: Vec<u32> = map.range(start..end).map(|(&k, _)| k).collect();
-        for k in inside {
-            map.remove(&k);
-        }
         map.insert(start, (end, target));
     }
 }
@@ -818,6 +837,14 @@ thread_local! {
     /// before #350 1d / 1c (the reference of the differential tests).
     pub(crate) static FORCE_EAGER_GROUND: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test probe: nodes the layout walk visited on this thread
+    /// ([`UnionFind::has_layout`]).
+    pub(crate) static LAYOUT_WALK_STEPS: std::cell::Cell<u64> =
+        const { std::cell::Cell::new(0) };
 }
 
 /// The union-find store. Local to ONE inference run; never global (L1).
@@ -862,6 +889,11 @@ pub struct UnionFind {
     /// Reused buffers of the occurs check (no type state: see
     /// [`OccursScratch`]).
     occurs_scratch: OccursScratch,
+    /// The layout walks that failed in the current outermost
+    /// [`UnionFind::unify`] (see [`LayoutMisses`]).
+    layout_misses: LayoutMisses,
+    /// Depth of nested [`UnionFind::unify`] calls.
+    unify_depth: u32,
     /// True while unifying a function's PARAMETER (contravariant position).
     /// The unifier reads its first side as the actual value and its second as
     /// the declared type. Under a function's parameter the roles swap:
@@ -878,6 +910,27 @@ pub struct UnionFind {
     occurs_steps: u64,
     #[cfg(test)]
     ground_materializations: u64,
+}
+
+/// The layout walks ([`UnionFind::has_layout`]) that failed during one
+/// outermost [`UnionFind::unify`], by the class root walked and the frozen
+/// node it was compared with. A failed link falls back to node by node,
+/// which tries a link again on each pair of children, and each try walked
+/// the child's whole class again: O(size x depth) for one unify. A child's
+/// walk is part of its parent's, so the miss is read back instead.
+///
+/// A miss is a cache, not a fact: unions made between the two walks could in
+/// principle make the second one pass. Reading it back can then only decline
+/// a link, and a declined link unifies node by node, the reference that a
+/// link must equal (the same classes and types). Cleared when an outermost
+/// unify starts, and empty in a clone (no type state).
+#[derive(Default)]
+struct LayoutMisses(HashSet<(u32, usize, u32, usize)>);
+
+impl Clone for LayoutMisses {
+    fn clone(&self) -> Self {
+        LayoutMisses::default()
+    }
 }
 
 /// The occurs check's visited marks and work stack, kept between calls so a
@@ -1038,16 +1091,21 @@ impl UnionFind {
         }
     }
 
-    /// The frozen node whose layout `x`'s class has (#350 1c): the class
+    /// The frozen node whose layout `x`'s class may have (#350 1c), without
+    /// walking the class. The class has the layout of a frozen node when it
     /// is that node, or it holds an equal frozen node, or its content is that
     /// node read one level (each child in the class of that node's child ID)
-    /// with each child's class again of that child's layout. Node by node, a unify with such a class
-    /// pairs each node of the other side with the class of the matching ID
-    /// of that node's run, so the run is the kept side of a link. Reads only.
-    fn frozen_layout(&self, x: TyVarId) -> Option<FrozenView<'_>> {
+    /// with each child's class again of that child's layout. Node by node, a
+    /// unify with such a class pairs each node of the other side with the
+    /// class of the matching ID of that node's run, so the run is the kept
+    /// side of a link. Returns the node itself when the class root is frozen
+    /// (`true`), else, for a node read one level, the node it was read from
+    /// (`false`), which the walk [`Self::has_layout`] must still confirm.
+    /// Reads only.
+    fn layout_candidate(&self, x: TyVarId) -> Option<(FrozenView<'_>, bool)> {
         let r = self.root_raw(x);
         let flat = match self.slots.view(r.0 as usize) {
-            SlotView::Frozen(f, _) => return Some(f),
+            SlotView::Frozen(f, _) => return Some((f, true)),
             SlotView::Root(Content::Structure(flat), _) => flat,
             _ => return None,
         };
@@ -1061,12 +1119,41 @@ impl UnionFind {
             origin: child.origin,
             node: child.shape.parents[child.node]?,
         };
-        self.has_layout(x, node).then_some(node)
+        Some((node, false))
     }
 
     /// Does `x`'s class have the layout of frozen node `a` (see
-    /// [`Self::frozen_layout`])? Reads only.
-    fn has_layout(&self, x: TyVarId, a: FrozenView<'_>) -> bool {
+    /// [`Self::layout_candidate`])? Reads only, apart from `misses`: with a
+    /// set, a walk found there is answered `false` at once, and every walk
+    /// that fails is added ([`LayoutMisses`]).
+    fn has_layout(
+        &self,
+        x: TyVarId,
+        a: FrozenView<'_>,
+        misses: &mut Option<&mut HashSet<(u32, usize, u32, usize)>>,
+    ) -> bool {
+        let r = self.root_raw(x);
+        let key = (r.0, Arc::as_ptr(a.shape) as usize, a.origin.0, a.node);
+        if misses.as_ref().is_some_and(|m| m.contains(&key)) {
+            return false;
+        }
+        let ok = self.has_layout_walk(x, a, misses);
+        if !ok {
+            if let Some(m) = misses.as_mut() {
+                m.insert(key);
+            }
+        }
+        ok
+    }
+
+    fn has_layout_walk(
+        &self,
+        x: TyVarId,
+        a: FrozenView<'_>,
+        misses: &mut Option<&mut HashSet<(u32, usize, u32, usize)>>,
+    ) -> bool {
+        #[cfg(test)]
+        LAYOUT_WALK_STEPS.with(|c| c.set(c.get() + 1));
         base::ensure_stack(|| {
             let r = self.root_raw(x);
             let flat = match self.slots.view(r.0 as usize) {
@@ -1076,7 +1163,7 @@ impl UnionFind {
             };
             // The child is in the class of the matching ID of `a`'s run:
             // node by node pairs the other side's node with that class.
-            let child = |c: TyVarId, n: usize| {
+            let mut child = |c: TyVarId, n: usize| {
                 (c == a.id(n) || self.merged_root(c) == self.merged_root(a.id(n)))
                     && self.has_layout(
                         c,
@@ -1085,6 +1172,7 @@ impl UnionFind {
                             origin: a.origin,
                             node: n,
                         },
+                        misses,
                     )
             };
             match (flat, a.ground()) {
@@ -1107,8 +1195,44 @@ impl UnionFind {
         })
     }
 
+    /// The link [`Self::link_equal_ground`] makes, if `ra` and `rb` hold
+    /// the same ground sub-tree: the root whose content the class keeps, and
+    /// the dropped run `start..end` with the kept run's first ID. At least
+    /// one root is frozen (`a_frozen`, `b_frozen`). Reads only,
+    /// apart from `misses` ([`Self::has_layout`]).
+    fn ground_link_plan(
+        &self,
+        ra: TyVarId,
+        rb: TyVarId,
+        (a_frozen, b_frozen): (bool, bool),
+        misses: &mut Option<&mut HashSet<(u32, usize, u32, usize)>>,
+    ) -> Option<(TyVarId, u32, u32, u32)> {
+        let (fa, a_root_frozen) = self.layout_candidate(ra)?;
+        let (fb, b_root_frozen) = self.layout_candidate(rb)?;
+        if !fa.same_subtree(&fb) {
+            return None;
+        }
+        if !(a_root_frozen || self.has_layout(ra, fa, misses))
+            || !(b_root_frozen || self.has_layout(rb, fb, misses))
+        {
+            return None;
+        }
+        // The side whose content the class keeps; the other side's interior
+        // is dropped.
+        let (keep, kept, dropped) = if a_frozen && !b_frozen {
+            (rb, fb, fa)
+        } else {
+            (ra, fa, fb)
+        };
+        let size = kept.shape.sizes[kept.node];
+        let start = dropped.id(dropped.node + 1 - size).0;
+        let end = dropped.id(dropped.node).0;
+        let target = kept.id(kept.node + 1 - size).0;
+        Some((keep, start, end, target))
+    }
+
     /// Two roots holding the same ground sub-tree, each a frozen node or a
-    /// frozen node read one level (#350 1c, [`Self::frozen_layout`]): link
+    /// frozen node read one level (#350 1c, [`Self::layout_candidate`]): link
     /// the roots instead of unifying node by node. Node by node would union
     /// every pair of nodes, each keeping its content (a ground type has no
     /// variable, so no bound, no obligation and no mismatch can arise),
@@ -1126,27 +1250,33 @@ impl UnionFind {
         if FORCE_EAGER_GROUND.with(|f| f.get()) {
             return false;
         }
-        let la = self.frozen_layout(ra);
-        let lb = self.frozen_layout(rb);
-        let (Some(fa), Some(fb)) = (la, lb) else {
-            return false;
-        };
-        if !fa.same_subtree(&fb) {
-            return false;
-        }
+        // The cheap checks first, the walk of a class read one level last
+        // (#350): each side's candidate node, at least one side frozen, the
+        // two candidates equal, and only then the walk, which confirms the
+        // candidate of the side read one level.
         let a_frozen = matches!(self.slots.view(ra.0 as usize), SlotView::Frozen(..));
         let b_frozen = matches!(self.slots.view(rb.0 as usize), SlotView::Frozen(..));
-        // The side whose content the class keeps; the other side's interior
-        // is dropped. Both read one level: neither can drop its children.
-        let (keep, kept, dropped) = match (a_frozen, b_frozen) {
-            (true, _) if !b_frozen => (rb, fb, fa),
-            (_, true) => (ra, fa, fb),
-            _ => return false,
+        if !a_frozen && !b_frozen {
+            // Both read one level: neither can drop its children.
+            return false;
+        }
+        // A failed walk is remembered for the rest of the outermost unify
+        // (see [`LayoutMisses`]).
+        let mut set = std::mem::take(&mut self.layout_misses.0);
+        let plan = {
+            let mut misses = (self.unify_depth > 0).then_some(&mut set);
+            self.ground_link_plan(ra, rb, (a_frozen, b_frozen), &mut misses)
         };
-        let size = kept.shape.sizes[kept.node];
-        let start = dropped.id(dropped.node + 1 - size).0;
-        let end = dropped.id(dropped.node).0;
-        let target = kept.id(kept.node + 1 - size).0;
+        self.layout_misses.0 = set;
+        let Some((keep, start, end, target)) = plan else {
+            return false;
+        };
+        if self.ground_merges.overlaps(start, end) {
+            // Unreachable (see [`GroundMerges`]). Never a link that would
+            // drop a class join: node by node joins every class.
+            debug_assert!(false, "dropped run {start}..{end} overlaps a recorded run");
+            return false;
+        }
         self.ground_merges.insert(start, end, target);
         let payload = self.take_payload(keep);
         self.union_moved_payload(ra, rb, payload);
@@ -1636,7 +1766,13 @@ impl UnionFind {
     /// with one argument per field), so the recursion through [`Self::unify_flat`]
     /// grows the stack on demand ([`base::ensure_stack`]).
     pub fn unify(&mut self, a: TyVarId, b: TyVarId) -> Result<(), Mismatch> {
-        base::ensure_stack(|| self.unify_vars(a, b))
+        if self.unify_depth == 0 && !self.layout_misses.0.is_empty() {
+            self.layout_misses.0.clear();
+        }
+        self.unify_depth += 1;
+        let out = base::ensure_stack(|| self.unify_vars(a, b));
+        self.unify_depth -= 1;
+        out
     }
 
     /// Original pipeline allocation order, completed before b can escape.
@@ -6114,9 +6250,9 @@ mod frozen_range_tests {
     }
 
     /// Random ground types, built as ranges and node by node, then random
-    /// unifies (roots, interior ids, fresh variables, other instances),
-    /// content reads, snapshots and rollbacks: every result and every id's
-    /// class and type are equal.
+    /// unifies (roots, interior ids, fresh variables, `Error` variables,
+    /// other instances), content reads, snapshots and rollbacks: every
+    /// result and every id's class and type are equal.
     #[test]
     fn ranges_and_links_match_the_node_by_node_store_on_random_ground_shapes() {
         struct Rng(u64);
@@ -6184,7 +6320,7 @@ mod frozen_range_tests {
                             }
                         };
                         let (x, y) = (pick(&mut r), pick(&mut r));
-                        match r.below(9) {
+                        match r.below(10) {
                             0..=3 => log.push(format!("unify {:?}", uf.unify(x, y).is_ok())),
                             4 => {
                                 let v = uf.fresh_flex();
@@ -6198,9 +6334,15 @@ mod frozen_range_tests {
                                 }
                             }
                             7 => log.push(format!("content {}", read(&mut uf.clone(), x))),
-                            _ => {
+                            8 => {
                                 let t = uf.fresh(Content::Structure(FlatTy::Tuple(vec![x, y])));
                                 log.push(format!("tuple {t:?}"));
+                            }
+                            _ => {
+                                // An `Error` meets a class: a linked root, a
+                                // dropped interior id, anything.
+                                let e = uf.fresh(Content::Error);
+                                log.push(format!("error {:?}", uf.unify(x, e).is_ok()));
                             }
                         }
                     }
@@ -6220,5 +6362,134 @@ mod frozen_range_tests {
             links > 50,
             "the random operations linked only {links} times"
         );
+    }
+    /// An `Error` that meets a class holding a linked ground type, or a
+    /// dropped interior id of one (held from a snapshot), gives what node by
+    /// node gives: the same results, classes and types, also for a later
+    /// unify with another instance.
+    #[test]
+    fn an_error_into_a_linked_class_or_a_dropped_interior_id_matches_node_by_node() {
+        for scenario in 0..4 {
+            let run = || {
+                let mut uf = UnionFind::new();
+                let a = uf.fresh_ground_constructor(shape());
+                let b = uf.fresh_ground_constructor(shape());
+                // A snapshot hands out `b`'s children.
+                let mut snap = uf.clone();
+                let Content::Structure(FlatTy::Fun(b_int, b_rec)) = snap.content(b) else {
+                    panic!("a function")
+                };
+                drop(snap);
+                let linked = uf.unify(a, b).is_ok();
+                let dropped = !uf.ground_merges.is_empty();
+                let e = uf.fresh(Content::Error);
+                let errored = match scenario {
+                    // Into the linked class, either side first.
+                    0 => uf.unify(a, e).is_ok(),
+                    1 => uf.unify(e, b).is_ok(),
+                    // Into a dropped interior id of `b`.
+                    2 => uf.unify(b_int, e).is_ok(),
+                    _ => uf.unify(e, b_rec).is_ok(),
+                };
+                let c = uf.fresh_ground_constructor(shape());
+                let later = uf.unify(c, a).is_ok();
+                let reads = (read(&mut uf, a), read(&mut uf, b_int), read(&mut uf, b_rec));
+                (
+                    (linked, errored, later),
+                    dropped,
+                    reads,
+                    classes(&uf),
+                    uf.var_count(),
+                )
+            };
+            let (l, e) = (run(), eager(run));
+            assert!(l.1, "scenario {scenario}: the roots must link");
+            assert!(!e.1, "scenario {scenario}: the reference links nothing");
+            assert_eq!(
+                (&l.0, &l.2, &l.3, l.4),
+                (&e.0, &e.2, &e.3, e.4),
+                "scenario {scenario}"
+            );
+        }
+    }
+
+    /// A link that fails deep in its walk (an `Error` at the bottom of a
+    /// long curried chain read all the way down) falls back to node by
+    /// node, which tries a link on each level again. Each try reads the
+    /// miss of the first walk instead of walking the rest of the chain once
+    /// more: the walk is linear in the chain, not quadratic, and the result
+    /// is what node by node gives.
+    #[test]
+    fn a_failed_deep_layout_walk_is_not_repeated_per_level() {
+        let n = 200;
+        let mut chain = app("Int");
+        for _ in 0..n {
+            chain = fun(app("Int"), chain);
+        }
+        let shape = GroundShape::constructor(&chain).unwrap();
+        let run = || {
+            let mut uf = UnionFind::new();
+            let a = uf.fresh_ground_constructor(shape.clone());
+            let mut cur = a;
+            for _ in 0..n {
+                let Content::Structure(FlatTy::Fun(_, r)) = uf.content(cur) else {
+                    panic!("a function")
+                };
+                cur = r;
+            }
+            let e = uf.fresh(Content::Error);
+            uf.unify(cur, e).unwrap();
+            let b = uf.fresh_ground_constructor(shape.clone());
+            LAYOUT_WALK_STEPS.with(|c| c.set(0));
+            let ok = uf.unify(a, b).is_ok();
+            let steps = LAYOUT_WALK_STEPS.with(|c| c.get());
+            (ok, classes(&uf), uf.var_count(), steps)
+        };
+        let (l, e) = (run(), eager(run));
+        assert_eq!((l.0, &l.1, l.2), (e.0, &e.1, e.2));
+        assert!(
+            l.3 >= n as u64,
+            "the first walk reaches the bottom: {}",
+            l.3
+        );
+        assert!(
+            l.3 <= 2 * n as u64 + 10,
+            "{} layout walk steps for a chain of {n}",
+            l.3
+        );
+    }
+
+    #[test]
+    fn ground_merges_find_every_overlap() {
+        let mut m = GroundMerges::default();
+        assert!(!m.overlaps(0, 100));
+        m.insert(10, 20, 100);
+        m.insert(30, 40, 200);
+        for (s, e, want) in [
+            (0, 10, false),
+            (0, 11, true),
+            (19, 25, true),
+            (20, 30, false),
+            (5, 50, true),
+            (12, 15, true),
+            (35, 36, true),
+            (40, 45, false),
+            (15, 15, false),
+        ] {
+            assert_eq!(m.overlaps(s, e), want, "{s}..{e}");
+        }
+        assert_eq!(m.lookup(15), Some(TyVarId(105)));
+        assert_eq!(m.lookup(20), None);
+    }
+
+    /// A dropped run that overlaps a recorded one would lose a class join:
+    /// it fails a debug build instead of being skipped.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "overlaps a recorded run")]
+    fn an_overlapping_dropped_run_fails_a_debug_build() {
+        let mut m = GroundMerges::default();
+        m.insert(10, 20, 100);
+        m.insert(5, 25, 300);
     }
 }
