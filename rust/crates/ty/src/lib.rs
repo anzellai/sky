@@ -47,9 +47,12 @@ pub use bind::{
 };
 pub use check::{
     check_modules, check_modules_with_world, check_modules_with_world_without_report_types,
-    undefined_types, BodyTypes, CheckOutput, DefType, TypeErrorKind, Typer,
+    undefined_types, BodyTableIntake, BodyTypes, CheckOutput, DefType, TypeErrorKind, Typer,
 };
-pub use db::{compute_body_types, compute_body_types_elaborated, compute_body_types_with, TyDb};
+pub use db::{
+    compute_body_types, compute_body_types_elaborated, compute_body_types_transient,
+    compute_body_types_with, TyDb,
+};
 pub use declstore::{SchemeView, SigView, Sigs};
 pub use infer::RecordOverlay;
 pub use sig::{

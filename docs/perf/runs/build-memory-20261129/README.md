@@ -340,3 +340,39 @@ backend 66 / 87 / 114 MB (was 67 / 109 / 186), frontend 59 / 78 / 116 MB
 (was 60 / 95 / 171), parent and split unchanged. The baseline is lowered to
 these figures. `emit-diff` on `01-hello-world`, `09-live-counter`,
 `20-cli-counter` and the app at N = 24 is identical against v0.32.4.
+
+## P3: one type table for every def of a lowering (cause 5)
+
+A build that drops its database after the lowering (the CLI build, each
+Sky.Spa leg) now lowers one-shot (`LowerConfig::one_shot`): each reachable
+def is inferred once without the `infer` memo (`TyDb::body_types_one_shot`),
+its table is re-interned into one lowering-wide builder in DefId order
+(`ty::BodyTableIntake`) and dropped, and the builder is frozen into one table
+that every def's `BodyTypes` points into. A def's expression and local maps
+are the same; only the table behind them is shared, so `Model` is one record
+node for the whole lowering. The LSP, the Sky.Spa split (which reads the
+parent's `infer` memo) and `front_half_loaded` keep the memo.
+`body_table_nodes` now counts the tables a build keeps: each memo table
+once (a def whose types were pinned used to count twice), or the one shared
+table of a one-shot lowering. Same Mac, same sizes:
+
+| Counter | split | backend | frontend |
+|---|---|---|---|
+| `body_table_nodes` | 525 / 797 / 1117 (2.18) | 9313 / 18057 / 28123 (2.15) | 6441 / 15121 / 25278 (2.17) |
+| `body_table_nodes`, `--distinct-types` | 545 / 987 / 1507 (2.18) | 9333 / 18247 / 28513 (2.15) | 6441 / 15121 / 25278 (2.17) |
+| `infer_max_per_def` | 1 | 1 | 1 |
+
+Before P3 (after P1), `body_table_nodes` was 29346 / 81778 / 184606 (2.96)
+in the backend and 14160 / 37031 / 74156 (2.62) in the frontend. It is now
+linear and asserted by the in-process gate (bound 2.3) on the plain app and
+on the app with `distinct` payload types, and the gate asserts that the
+split and both legs infer each def at most once. `goty` is unchanged (the
+lowerer maps the same types). `uf_peak_slots`, `readback`, `record_fields`
+and `owned_rebuild` are unchanged: they are the per-def inference (cause 1,
+1d), not the tables it leaves. Peak heap: backend 65 / 85 / 110 MB (was
+66 / 87 / 114), frontend 59 / 77 / 116 MB (was 59 / 78 / 116), parent and
+split unchanged. The heap peak of a leg is set by the inference of its
+largest def and the lowered program, not by the kept tables, so the drop is
+small. The baseline is lowered to these figures. `emit-diff` on
+`01-hello-world`, `09-live-counter`, `20-cli-counter` and the app at N = 24 is
+identical against v0.32.4.

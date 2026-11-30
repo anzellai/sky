@@ -1540,6 +1540,7 @@ dependencies = [
  "base",
  "diagnostics",
  "hir",
+ "la-arena",
  "rustc-hash 2.1.3",
  "serde_json",
  "syntax",

@@ -8,7 +8,7 @@ use crate::dictkey;
 use crate::exhaustive;
 use crate::infer::Infer;
 use crate::sig::World;
-use crate::tytable::{TyRef, TyTable, TyTableBuilder};
+use crate::tytable::{NodeRef, TyRef, TyTable, TyTableBuilder};
 use crate::{Scheme, Ty};
 use base::{DefId, ModuleId, Span};
 use diagnostics::{Code, Diagnostic, Severity};
@@ -86,7 +86,9 @@ struct BodyTables {
     signature: Option<TyRef>,
     exprs: HashMap<ExprId, TyRef>,
     locals: HashMap<LocalId, TyRef>,
-    table: TyTable,
+    /// The def's own table, or the one table a one-shot lowering shares
+    /// among all its defs ([`BodyTableIntake`]).
+    table: Arc<TyTable>,
 }
 
 impl BodyTypes {
@@ -109,15 +111,13 @@ impl BodyTypes {
         let locals = ls.iter().map(|(k, t)| (*k, b.intern(t))).collect();
         let result = result.as_ref().map(|t| b.intern(t));
         let signature = signature.as_ref().map(|t| b.intern(t));
-        let table = b.finish();
-        crate::counters::BODY_TABLE_NODES.add(table.payload_units());
         BodyTypes {
             tables: Arc::new(BodyTables {
                 result,
                 signature,
                 exprs,
                 locals,
-                table,
+                table: Arc::new(b.finish()),
             }),
         }
     }
@@ -125,16 +125,37 @@ impl BodyTypes {
     /// Build a table from a drain that read every type straight into one
     /// hash-consed [`TyTable`] (`Infer::infer_def_tables`).
     pub(crate) fn from_tables(t: crate::infer::TypedTables) -> Self {
-        crate::counters::BODY_TABLE_NODES.add(t.table.payload_units());
         BodyTypes {
             tables: Arc::new(BodyTables {
                 result: t.result,
                 signature: t.signature,
                 exprs: t.exprs,
                 locals: t.locals,
-                table: t.table,
+                table: Arc::new(t.table),
             }),
         }
+    }
+
+    /// Count this value's table as one a build keeps (`body_table_nodes`):
+    /// a def table the `infer` memo holds, or a tooling table. A one-shot
+    /// lowering's per-def tables are dropped as they are taken in, so they
+    /// are not counted; [`BodyTableIntake::freeze`] counts the shared one.
+    pub(crate) fn count_retained(self) -> Self {
+        crate::counters::BODY_TABLE_NODES.add(self.tables.table.payload_units());
+        self
+    }
+
+    /// Whether `self` and `other` point into the same table, so a reference
+    /// of one is valid in the other.
+    pub fn shares_table(&self, other: &BodyTypes) -> bool {
+        Arc::ptr_eq(&self.tables.table, &other.tables.table)
+    }
+
+    /// The identity of the table this value points into (its address), for
+    /// a reader that memoises by [`TyRef`] to check that every reference it
+    /// was given came from that one table.
+    pub fn table_id(&self) -> usize {
+        Arc::as_ptr(&self.tables.table) as usize
     }
 
     /// The type of the body root, rebuilt. A nullary def's whole type; a
@@ -195,9 +216,11 @@ impl BodyTypes {
     }
 
     /// The hash-consed table every reference of this value points into: the
-    /// result, the signature, the expressions and the locals of this def. A
-    /// reader that walks it node by node (the lowerer's `goty_ref`) must use
-    /// it only with references from this same value.
+    /// result, the signature, the expressions and the locals of this def, and,
+    /// after a one-shot lowering's [`BodyTableIntake`], those of every other
+    /// def of the lowering too. A reader that walks it node by node (the
+    /// lowerer's `goty_ref`) must use it only with references from a value
+    /// that [`BodyTypes::shares_table`] with this one.
     pub fn table(&self) -> &TyTable {
         &self.tables.table
     }
@@ -227,10 +250,90 @@ impl BodyTypes {
     }
 
     /// Distinct type nodes of the table this value points into (the result,
-    /// the signature, the expressions and the locals together): its memory
-    /// measure.
+    /// the signature, the expressions and the locals together, of this def
+    /// alone or of every def sharing the table): its memory measure.
     pub fn distinct_type_nodes(&self) -> usize {
         self.tables.table.node_count()
+    }
+}
+
+/// One type table for every def a lowering reads (#350 cause 5).
+///
+/// A one-shot lowering (`lower::LowerConfig::one_shot`, the CLI build) infers
+/// each def once, re-interns the def's own table into this ONE builder and
+/// drops it, so the defs of a program hold each distinct type once between
+/// them instead of once per def: the `Model` every whole-model def mentions is
+/// one record node, not one per def. [`BodyTableIntake::freeze`] turns the
+/// builder into one shared [`TyTable`] and hands back, in intake order, a
+/// [`BodyTypes`] per def whose maps point into it. Every value read back is
+/// the value the def's own table held (`reintern_keeps_every_value`).
+#[derive(Default)]
+pub struct BodyTableIntake {
+    builder: TyTableBuilder,
+    staged: Vec<StagedBody>,
+}
+
+/// One def's references, into the intake's builder.
+struct StagedBody {
+    result: Option<TyRef>,
+    signature: Option<TyRef>,
+    exprs: HashMap<ExprId, TyRef>,
+    locals: HashMap<LocalId, TyRef>,
+}
+
+impl BodyTableIntake {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Re-intern `types` into the shared builder and drop its own table.
+    /// Returns the def's position in the [`BodyTableIntake::freeze`] output.
+    pub fn add(&mut self, types: BodyTypes) -> usize {
+        let t = &types.tables;
+        // A table stores a node after its children (`TableBuilder::intern_node`
+        // is only ever given interned children), so one pass in storage order
+        // maps every node: a child's new reference is known before its parent.
+        let mut remap: Vec<TyRef> = Vec::with_capacity(t.table.node_count());
+        for (r, node) in t.table.iter_nodes() {
+            let node = node.map_refs(|c| {
+                assert!(
+                    c.index() < r.index(),
+                    "a body table stores a child after its parent"
+                );
+                remap[c.index()]
+            });
+            remap.push(self.builder.intern_node(node));
+        }
+        let map = |r: &TyRef| remap[r.index()];
+        self.staged.push(StagedBody {
+            result: t.result.as_ref().map(map),
+            signature: t.signature.as_ref().map(map),
+            exprs: t.exprs.iter().map(|(k, r)| (*k, map(r))).collect(),
+            locals: t.locals.iter().map(|(k, r)| (*k, map(r))).collect(),
+        });
+        self.staged.len() - 1
+    }
+
+    /// Freeze the builder into the one shared table and return each def's
+    /// [`BodyTypes`], in the order the defs were added. Every one shares the
+    /// same table ([`BodyTypes::shares_table`]). Adds the shared table's
+    /// payload to `body_table_nodes` once: the tables the defs were built in
+    /// were dropped as they were added.
+    pub fn freeze(self) -> Vec<BodyTypes> {
+        let table = Arc::new(self.builder.finish());
+        crate::counters::BODY_TABLE_NODES.add(table.payload_units());
+        self.staged
+            .into_iter()
+            .map(|s| BodyTypes {
+                tables: Arc::new(BodyTables {
+                    result: s.result,
+                    signature: s.signature,
+                    exprs: s.exprs,
+                    locals: s.locals,
+                    table: Arc::clone(&table),
+                }),
+            })
+            .collect()
     }
 }
 
@@ -283,7 +386,7 @@ impl<'a> Typer<'a> {
             .with_self_def(Some(def))
             .with_inferred(true)
             .with_expected(self.world.value_sigs().get_scheme(&def));
-        BodyTypes::from_tables(infer.infer_def_tables(body))
+        BodyTypes::from_tables(infer.infer_def_tables(body)).count_retained()
     }
 
     /// Logical Task heads at selected sites, with exactly the signature/self

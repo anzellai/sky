@@ -371,8 +371,14 @@ fn assemble_and_emit_with(
 /// How far [`assemble_and_emit_loaded`] goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Until {
-    /// Lower and emit the Go program (every build of a program).
+    /// Lower and emit the Go program (every build of a program), then drop
+    /// the database: the lowering is one-shot (`LowerConfig::one_shot`, one
+    /// type table for every def, #350 cause 5).
     Emit,
+    /// Lower and emit, and keep the database for a Sky.Spa split that reads
+    /// its `infer` memo afterwards ([`front_half_loaded`]): the lowering
+    /// fills that memo.
+    EmitKeep,
     /// Stop once the program is checked: after the name, type and
     /// exhaustiveness gates and the device-slot errors, before the lowering.
     /// A Sky.Spa build that splits does not build the program it checked,
@@ -1200,6 +1206,8 @@ fn assemble_and_emit_loaded(
     }
     cfg.coverage = coverage.is_some();
     cfg.coverage_hits = coverage.is_some_and(|c| c.hits);
+    // A build that drops the db after this lowering keeps no per-def memo.
+    cfg.one_shot = until == Until::Emit;
     let mut prog = single_use_go_program(&db, entry, cfg);
     if !prog.entry_ok {
         return Err("lowering found no entry `main`".into());
@@ -1477,7 +1485,7 @@ pub fn front_half_loaded(
     example_dir: &Path,
     entry_module: Option<&str>,
 ) -> Result<LoadedProgram, Vec<diagnostics::Reported>> {
-    front_half_until(repo_root, example_dir, entry_module, Until::Emit)
+    front_half_until(repo_root, example_dir, entry_module, Until::EmitKeep)
 }
 
 /// [`front_half_loaded`] without the lowering: parse, resolve, type check,
@@ -6626,6 +6634,140 @@ mod single_use_go_program_tests {
                 }
             }
         }
+    }
+
+    /// A one-shot lowering (one type table for every def, #350 cause 5)
+    /// emits what the memo lowering emits, and infers each def once without
+    /// filling the `infer` memo.
+    #[test]
+    fn one_shot_lowering_matches_memo_lowering() {
+        const WIDE: &str = "module Main exposing (main)\n\n\
+type alias Model =\n    { a : Int, b : String, c : List Int, d : Maybe String }\n\n\
+init : Model\ninit =\n    { a = 1, b = \"x\", c = [ 1 ], d = Nothing }\n\n\
+bump : Model -> Model\nbump m =\n    { m | a = m.a + 1 }\n\n\
+name m =\n    m.b ++ String.fromInt (List.length m.c)\n\n\
+pair m =\n    ( bump m, name m )\n\n\
+main =\n    Tuple.second (pair (bump init))\n";
+        for source in [
+            "module Main exposing (main)\nmain = \"owned program source\"\n",
+            "module Main exposing (main)\nmain = missing\n",
+            WIDE,
+        ] {
+            for port in [None, Some("8751".to_string())] {
+                let (memo_db, module, memo_logs) = fixture(source);
+                let mut cfg = lower::LowerConfig::default();
+                cfg.port = port;
+                memo_logs.lock().unwrap().clear();
+                let expected = tracked_reference(&memo_db, module, &cfg);
+                if source == WIDE {
+                    // The premise: the memo lowering does run the query the
+                    // one-shot lowering must not.
+                    assert!(memo_logs
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .any(|e| { e.starts_with("WillExecute") && e.contains("infer_query") }));
+                }
+                let (db, module, logs) = fixture(source);
+                cfg.one_shot = true;
+                logs.lock().unwrap().clear();
+                let actual = single_use_go_program(&db, module, cfg.clone());
+                same(&actual, &expected);
+                let events = std::mem::take(&mut *logs.lock().unwrap());
+                assert!(
+                    !events
+                        .iter()
+                        .any(|e| e.starts_with("WillExecute") && e.contains("infer_query")),
+                    "a one-shot lowering filled the infer memo"
+                );
+                let config = skydb::BuildConfig::new(&db, cfg);
+                same(skydb::go_program(&db, module, config), &expected);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod one_shot_body_types_tests {
+    //! Memo and one-shot body tables agree, def by def, on every example
+    //! (#350 cause 5): `TyDb::body_types_one_shot` is the `infer` query's
+    //! value computed without the memo, and a `BodyTableIntake` over those
+    //! tables reads every value back unchanged.
+    use super::*;
+    use ty::TyDb;
+
+    fn repo_root() -> PathBuf {
+        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !dir.join("sky-stdlib").is_dir() {
+            assert!(dir.pop(), "no sky-stdlib ancestor");
+        }
+        dir
+    }
+
+    fn projection(t: &ty::BodyTypes) -> (Option<ty::Ty>, Option<ty::Ty>, Vec<String>) {
+        let mut rows: Vec<String> = t
+            .exprs()
+            .map(|(k, v)| format!("e {:?} {v:?}", k))
+            .chain(t.locals().map(|(k, v)| format!("l {:?} {v:?}", k)))
+            .collect();
+        rows.sort();
+        (t.result(), t.signature(), rows)
+    }
+
+    #[test]
+    fn memo_and_one_shot_body_types_agree_on_every_example_def() {
+        let root = repo_root();
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("src").join("Main.sky").is_file())
+            .collect();
+        dirs.sort();
+        let mut defs_compared = 0usize;
+        let mut examples = 0usize;
+        for dir in &dirs {
+            // An FFI example needs its generated surface; the projects that
+            // load are compared, and the count below proves most did.
+            let Ok((db, _entry, ids)) = load_source_db(&root, dir, None) else {
+                continue;
+            };
+            examples += 1;
+            let mut intake = ty::BodyTableIntake::new();
+            let mut wants = Vec::new();
+            for m in ids {
+                let resolved = hir::SkyDb::resolve(&db, m);
+                for td in &resolved.top_defs {
+                    if db.elaborated_body_of(m, td.def).is_none() {
+                        continue;
+                    }
+                    let memo = db.body_types_of(m, td.def);
+                    let one = db.body_types_one_shot(m, td.def);
+                    let want = projection(&memo);
+                    assert_eq!(
+                        projection(&one),
+                        want,
+                        "{}: {} differs one-shot vs memo",
+                        dir.display(),
+                        td.name.as_str()
+                    );
+                    intake.add(one);
+                    wants.push((td.name.as_str().to_string(), want));
+                    defs_compared += 1;
+                }
+            }
+            let shared = intake.freeze();
+            for ((name, want), got) in wants.iter().zip(&shared) {
+                assert_eq!(
+                    &projection(got),
+                    want,
+                    "{}: {name} changed in the shared table",
+                    dir.display()
+                );
+                assert!(got.shares_table(&shared[0]));
+            }
+        }
+        assert!(examples >= 40, "only {examples} examples loaded");
+        assert!(defs_compared >= 500, "only {defs_compared} defs compared");
     }
 }
 

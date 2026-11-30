@@ -60,6 +60,15 @@ pub trait TyDb: SkyDb {
     /// those recursive trees at each bridge.
     fn body_types_of(&self, module: ModuleId, def: DefId) -> Arc<BodyTypes>;
 
+    /// The table [`TyDb::body_types_of`] gives, computed afresh and kept by
+    /// no memo (#350 cause 5): a one-shot lowering
+    /// (`lower::LowerConfig::one_shot`) takes each def's table into one shared
+    /// table and drops it, so nothing holds the per-def tables. Equal, value
+    /// for value, to `body_types_of` (the same inference, the same pins). The
+    /// salsa backend still records every read it makes as a dependency of
+    /// the enclosing query.
+    fn body_types_one_shot(&self, module: ModuleId, def: DefId) -> BodyTypes;
+
     /// CHECK-derived immutable numeric dictionaries. The Salsa query and its
     /// consumers share the complete owner; no recursive metadata clone at the
     /// bridge. Eager SourceDb still computes a fresh independent owner per call.
@@ -156,6 +165,20 @@ pub fn compute_body_types_with(
 /// lowering never chooses again (docs/design/let-bind-lines.md §4, §5).
 /// ExprIds are unchanged, so the table keys stay valid.
 pub fn compute_body_types_elaborated(
+    world: &World,
+    overlay: Option<&RecordOverlay>,
+    elab: Option<&crate::BindElaboration>,
+    db: &dyn SkyDb,
+    module: ModuleId,
+    def: DefId,
+) -> BodyTypes {
+    compute_body_types_transient(world, overlay, elab, db, module, def).count_retained()
+}
+
+/// [`compute_body_types_elaborated`] for a table no memo keeps: the same
+/// value, not counted in `body_table_nodes` (a one-shot lowering counts the
+/// one table it takes every def's table into, `crate::BodyTableIntake`).
+pub fn compute_body_types_transient(
     world: &World,
     overlay: Option<&RecordOverlay>,
     elab: Option<&crate::BindElaboration>,
@@ -450,27 +473,29 @@ impl TyDb for hir::SourceDb {
         Arc::new(World::build(self))
     }
     fn body_types_of(&self, module: ModuleId, def: DefId) -> Arc<BodyTypes> {
-        // FULL world so the lowering path's `Expr::Update` arm sees pass-7
-        // `record_result_sigs` (byte-identical to the pre-split eager behaviour;
-        // passes 5-6 are `!use_inferred`-gated so they never perturb lowering).
-        let world = World::build(self);
-        // A def with a bind line is typed with the check path's choices.
-        let has_bind = self
-            .resolve(module)
-            .bodies
-            .get(&def)
-            .is_some_and(crate::bind::body_has_bind);
-        let elab = has_bind.then(|| crate::compute_bind_elaboration(&world, self, module, def));
-        Arc::new(compute_body_types_elaborated(
-            &world,
-            None,
-            elab.as_ref(),
-            self,
-            module,
-            def,
-        ))
+        Arc::new(source_body_types(self, module, def).count_retained())
+    }
+    fn body_types_one_shot(&self, module: ModuleId, def: DefId) -> BodyTypes {
+        source_body_types(self, module, def)
     }
     fn as_sky_db(&self) -> &dyn SkyDb {
         self
     }
+}
+
+/// The eager backend's body table of `def`, not yet counted (see
+/// [`compute_body_types_transient`]).
+fn source_body_types(db: &hir::SourceDb, module: ModuleId, def: DefId) -> BodyTypes {
+    // FULL world so the lowering path's `Expr::Update` arm sees pass-7
+    // `record_result_sigs` (byte-identical to the pre-split eager behaviour;
+    // passes 5-6 are `!use_inferred`-gated so they never perturb lowering).
+    let world = World::build(db);
+    // A def with a bind line is typed with the check path's choices.
+    let has_bind = db
+        .resolve(module)
+        .bodies
+        .get(&def)
+        .is_some_and(crate::bind::body_has_bind);
+    let elab = has_bind.then(|| crate::compute_bind_elaboration(&world, db, module, def));
+    compute_body_types_transient(&world, None, elab.as_ref(), db, module, def)
 }

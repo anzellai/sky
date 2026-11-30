@@ -243,6 +243,17 @@ enum TypeDeclKind {
 /// defaults — the runtime reads these via `rt.SkyDefault` (`SKY_*` fallbacks).
 #[derive(Default, Clone)]
 pub struct LowerConfig {
+    /// One type table for every def of this lowering (#350 cause 5). Set
+    /// only by a build that drops its database when the lowering is done
+    /// (the CLI build, `project::build`); never by the LSP or by a caller
+    /// that reads the same database's `infer` memo afterwards (the Sky.Spa
+    /// split). Each reachable def is then inferred once without the memo
+    /// (`TyDb::body_types_one_shot`), its table taken into one shared table
+    /// (`ty::BodyTableIntake`) and dropped, so the defs hold each distinct
+    /// type once between them. The emitted Go is the same either way. Fixed
+    /// when the config is made: the lowering reads it inside the tracked
+    /// `go_program` through this config, never from the database.
+    pub one_shot: bool,
     /// Resolved Std.Codec (toJson, auto) definitions granted by the build
     /// driver only while the canonical stdlib source namespace is intact.
     /// No sky.toml key can grant this. Missing means reference-only encoders.
@@ -480,6 +491,13 @@ fn lower_program_impl(
     // the whole lowering (#350 P2d). Dropped after intake; the spines keep
     // what they share.
     let mut spines = ty::SigSpines::new(std::sync::Arc::clone(&signature_world));
+    // A one-shot lowering (`LowerConfig::one_shot`) takes each def's table
+    // into ONE builder, in `candidates` (DefId) order, and drops it; the
+    // builder is frozen after the loop and every def then points into that
+    // one table. Until then a def carries an empty placeholder, so nothing
+    // can read a reference of a per-def table after it was taken in.
+    let mut intake = cfg.one_shot.then(ty::BodyTableIntake::new);
+    let mut intake_order: Vec<DefId> = Vec::new();
     for (d, (m, _)) in &candidates {
         if !reachable.contains(d) {
             continue;
@@ -492,8 +510,21 @@ fn lower_program_impl(
             continue;
         };
         crate::BODIES_TYPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let types = db.body_types_of(*m, *d);
-        let task_discards = task_discard::logical_task_discards(&typer, *d, body, &types);
+        let (types, task_discards) = match intake.as_mut() {
+            Some(intake) => {
+                let own = db.body_types_one_shot(*m, *d);
+                // Reads ExprIds only: no reference of `own` survives it.
+                let discards = task_discard::logical_task_discards(&typer, *d, body, &own);
+                intake.add(own);
+                intake_order.push(*d);
+                (std::sync::Arc::new(BodyTypes::default()), discards)
+            }
+            None => {
+                let types = db.body_types_of(*m, *d);
+                let discards = task_discard::logical_task_discards(&typer, *d, body, &types);
+                (types, discards)
+            }
+        };
         let numeric = db.numeric_elaboration_of(*m, *d);
         let body = DefBody::from(body.clone());
         let sig = spines.value_spine(*d, body.params.len(), &numeric.signature);
@@ -511,6 +542,25 @@ fn lower_program_impl(
         );
     }
     drop(resolved_by_module);
+    if let Some(intake) = intake {
+        let shared = intake.freeze();
+        assert_eq!(
+            shared.len(),
+            intake_order.len(),
+            "one table per def taken in"
+        );
+        for (d, types) in intake_order.iter().zip(shared) {
+            defs.get_mut(d).expect("a def taken in has an entry").types =
+                std::sync::Arc::new(types);
+        }
+        let mut all = defs.values();
+        if let Some(first) = all.next() {
+            assert!(
+                all.all(|e| e.types.shares_table(&first.types)),
+                "a one-shot lowering's defs share one type table"
+            );
+        }
+    }
 
     // ---- collect type declarations + the nominal name map ----
     let (nominal, nominal_by_module, type_decls) = collect_types(db);
@@ -1008,6 +1058,7 @@ fn lower_program_impl(
                 cur_def: d,
                 goty_memo: HashMap::new(),
                 goty_ref_memo: HashMap::new(),
+                goty_table: e.types.table_id(),
                 def_span: def_spans.get(&d).copied(),
                 cur_span: None,
                 tco: None,
@@ -2694,6 +2745,12 @@ struct Ctx<'a> {
     /// The per-node memo `sky_ty_ref_to_go_in` fills while serving `goty_memo`
     /// misses (children of the types asked for, shared across them).
     goty_ref_memo: HashMap<ty::tytable::TyRef, GoTy>,
+    /// The table (`BodyTypes::table_id`) every reference in `goty_memo` and
+    /// `goty_ref_memo` came from. A reference is an index into one table
+    /// only: `goty_ref` refuses one from any other, so a reference read from
+    /// a per-def table before a one-shot lowering re-pointed it (#350 cause
+    /// 5) can never be served from, or fill, these memos.
+    goty_table: usize,
     /// Set while lowering a tail-recursive def body in the TCO statement path.
     /// `Some` iff the enclosing def qualified for TCO (see `is_tail_recursive`);
     /// a saturated self-call reached in tail position under this context becomes
@@ -2769,6 +2826,11 @@ impl<'a> Ctx<'a> {
     /// `goty` of the recorded type at `r` in `self.types`, memoised per
     /// reference (see `goty_memo`).
     fn goty_ref(&mut self, r: ty::tytable::TyRef) -> GoTy {
+        assert_eq!(
+            self.types.table_id(),
+            self.goty_table,
+            "a type reference from another table reached the goty memo"
+        );
         if let Some((gt, names)) = self.goty_memo.get(&r) {
             for n in names {
                 if !self.used_types.contains(n) {

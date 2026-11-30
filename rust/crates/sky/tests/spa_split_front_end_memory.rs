@@ -116,14 +116,26 @@ const BOUND: f64 = 2.3;
 /// The counters asserted linear in every phase. The others are printed.
 /// `decl_nodes` since the world's schemes live in a hash-consed store (#350,
 /// cause 3, v0.32.5 P2b); `sig_materialised_nodes` since the lowerer reads a
-/// signature as a spine whose shared parts are materialised once (P2d).
-const ASSERTED: &[&str] = &["goty", "decl_nodes", "sig_materialised_nodes"];
+/// signature as a spine whose shared parts are materialised once (P2d);
+/// `body_table_nodes` since a one-shot lowering keeps one type table for all
+/// its defs (P3, cause 5).
+const ASSERTED: &[&str] = &[
+    "goty",
+    "decl_nodes",
+    "sig_materialised_nodes",
+    "body_table_nodes",
+];
 
 /// The counters also asserted linear on the app with `distinct` payload
 /// types (`xtask bench-gen --distinct-types`: each `stampK` / `auditK` returns
 /// a record of its own), so a store cannot pass the bound only by sharing
 /// one signature among all the builders.
-const ASSERTED_DISTINCT: &[&str] = &["decl_nodes", "sig_materialised_nodes"];
+const ASSERTED_DISTINCT: &[&str] = &["decl_nodes", "sig_materialised_nodes", "body_table_nodes"];
+
+/// The phases that must infer each def at most once (`infer_max_per_def`):
+/// the split reads the parent's `infer` memo, and each leg's one-shot
+/// lowering infers a def once without it (#350 cause 5).
+const ONCE_PER_DEF: &[&str] = &["split", "backend", "frontend"];
 
 /// Allowed rise (or fall) of a phase's peak bytes against the baseline:
 /// the larger of this share and [`SLACK_BYTES`].
@@ -323,6 +335,15 @@ fn run() {
                     (false, false) => " (superlinear, not asserted yet)",
                 }
             );
+            if cname == "infer_max_per_def"
+                && ONCE_PER_DEF.contains(name)
+                && v[2].max(v[1]).max(v[0]) > 1.0
+            {
+                failures.push(format!(
+                    "{name} infers one def {} times (at most once)",
+                    v[2].max(v[1]).max(v[0])
+                ));
+            }
             if asserted && !ok {
                 failures.push(format!(
                     "{name}/{cname} grows {r:.2}x from N={N} to N={N2} above N={N0} \
