@@ -233,6 +233,10 @@ sig_set_eq!(DeclSigs {
 pub struct WorldDecls {
     /// The declaration scheme channels and their store ([`DeclSigs`]).
     pub(crate) sigs: DeclSigs,
+    /// The declarations whose type expands past [`MAX_EXPANDED_NODES`]
+    /// (stored as the error type), in declaration order: each is an
+    /// `[E2001]` diagnostic of the check.
+    pub(crate) oversized: Vec<OversizedType>,
     /// The raw route APIs that tie a page type to the model's `page` field at
     /// their own use (`Live.config`, `Spa.withRoutes`, `Spa.withNotFound`,
     /// `Live.withOnNavigate`, `Spa.withOnNavigate`).
@@ -1204,7 +1208,8 @@ impl World {
                         };
                         let Some(t) = a.ty() else { continue };
                         let raw = resolve_type_names(db, m, &t, world.type_keys());
-                        let r = world.expand_in_store(&raw, &protect, &mut expand_memo);
+                        let at = (m, t.syntax().text_range());
+                        let r = world.expand_in_store(&raw, &protect, &mut expand_memo, at);
                         let scheme = SchemeRef::generalize(&world.sigs.store, r);
                         let def = intern_value(db, m, &name);
                         let d = world.decls_mut().sigs_mut();
@@ -1229,7 +1234,12 @@ impl World {
                                 .ty()
                                 .map(|t| resolve_type_names(db, m, &t, world.type_keys()))
                                 .unwrap_or(Ty::Error);
-                            let r = world.expand_in_store(&raw, &protect, &mut expand_memo);
+                            let at = (
+                                m,
+                                a.ty()
+                                    .map_or(a.syntax().text_range(), |t| t.syntax().text_range()),
+                            );
+                            let r = world.expand_in_store(&raw, &protect, &mut expand_memo, at);
                             let scheme = world.record_ctor_scheme_ref(r);
                             let def = intern_value(db, m, &name);
                             let d = world.decls_mut().sigs_mut();
@@ -1576,7 +1586,7 @@ impl World {
         db: &dyn SkyDb,
         m: ModuleId,
         span: base::Span,
-    ) -> Option<Ty> {
+    ) -> Option<Result<Ty, TypeTooLarge>> {
         let tree = db.module_parse(m).tree();
         let range = syntax::TextRange::new(span.range.0.into(), span.range.1.into());
         let t = tree
@@ -1586,7 +1596,7 @@ impl World {
             .find_map(ast::Type::cast)?;
         let protect = self.protect_set(db, m);
         let raw = resolve_type_names(db, m, &t, self.type_keys());
-        Some(self.expand(&raw, 0, &protect, None))
+        Some(self.expand_bounded(&raw, &protect, None))
     }
 
     /// Per-def entry point for the D2 record-result scheme (pass 7), demanded
@@ -2064,7 +2074,7 @@ impl World {
                 .iter()
                 .map(|t| {
                     let raw = resolve_type_names(db, m, t, self.type_keys());
-                    self.expand_in_store(&raw, protect, expand_memo)
+                    self.expand_in_store(&raw, protect, expand_memo, (m, t.syntax().text_range()))
                 })
                 .collect();
             let d = self.decls_mut().sigs_mut();
@@ -2142,7 +2152,9 @@ impl World {
         // first-writer-wins `aliases` fallback IS needed to expand e.g. a bare
         // `Point` field to its tuple. A bare KERNEL type (`Set`) is never
         // expanded through it: no project alias of that name answers it.
-        self.expand(ty, 0, &self.kernel_types, None)
+        // A type too large to expand was refused by the check.
+        self.expand_bounded(ty, &self.kernel_types, None)
+            .unwrap_or(Ty::Error)
     }
 
     /// True when the bare type name `name` is a kernel type
@@ -2203,12 +2215,17 @@ impl World {
             .protect_by_mod
             .get(cur_mod)
             .unwrap_or(&self.kernel_types);
-        self.expand(ty, 0, protect, Some(cur_mod))
+        // A type too large to expand was refused by the check.
+        self.expand_bounded(ty, protect, Some(cur_mod))
+            .unwrap_or(Ty::Error)
     }
 
     /// Expand a type transparently through the alias table (record/function
     /// aliases). Guarded against runaway recursion (aliases are non-recursive in
-    /// Sky, but a malformed corpus must not hang — L7).
+    /// Sky, but a malformed corpus must not hang — L7): an alias met again
+    /// inside its own expansion is left unexpanded (`active`), and every
+    /// caller measures the expanded size first ([`World::expand_bounded`]),
+    /// so no expansion past [`MAX_EXPANDED_NODES`] nodes is built.
     /// `protect`: bare type names that must NOT be alias-expanded via the
     /// first-writer-wins bare `aliases` fallback, because in the CURRENT module's
     /// view they name a UNION (their `type_refs` entry resolves to a `TypeCon`).
@@ -2227,31 +2244,83 @@ impl World {
     /// (`memo`), so a signature that names `Model` costs its own nodes, not
     /// the size of `Model`, and N signatures over one record are linear. The
     /// stored type is the one `expand` builds: arguments are expanded before
-    /// they are substituted (expanding them again changes nothing), a
+    /// they are substituted (expanding them again changes nothing), and a
     /// record's row variable bound to a record takes that record's missing
-    /// fields, as `Ty::subst_vars` does, and nothing deeper than `expand`'s
-    /// depth limit is expanded.
+    /// fields, as `Ty::subst_vars` does.
+    ///
+    /// A type that expands to more than [`MAX_EXPANDED_NODES`] nodes (an
+    /// alias chain in which each alias uses the one before it more than
+    /// once) is the error type here, and an `[E2001]` diagnostic at `at`
+    /// ([`WorldDecls::oversized`], reported by the check): the store holds
+    /// such a type in a few nodes, but every owned rebuild of it would build
+    /// the whole tree.
     fn expand_in_store(
         &mut self,
         ty: &Ty,
         protect: &HashSet<String>,
         memo: &mut ExpandMemo,
+        at: (ModuleId, syntax::TextRange),
     ) -> SigRef {
         #[cfg(test)]
         if FORCE_OWNED_EXPANSION.with(|f| f.get()) {
             // The reference form: the owned expansion, interned.
-            let owned = self.expand(ty, 0, protect, None);
-            return self.decls_mut().sigs_mut().store.intern(&owned);
+            let owned = self.expand_bounded(ty, protect, None);
+            let d = self.decls_mut().sigs_mut();
+            return match owned {
+                Ok(owned) => d.store.intern(&owned),
+                Err(_) => d.store.intern_node(TyNode::Error),
+            };
         }
         let mut store = std::mem::take(&mut self.decls_mut().sigs_mut().store);
         let r = StoreExpander {
             world: self,
             protect,
             memo,
+            cur_mod: None,
+            active: Vec::new(),
         }
-        .expand(&mut store, ty, &HashMap::new(), 0);
+        .expand(&mut store, ty, &HashMap::new());
+        let nodes = tree_nodes(&store, r, &mut memo.sizes);
+        let r = if nodes > MAX_EXPANDED_NODES {
+            store.intern_node(TyNode::Error)
+        } else {
+            r
+        };
         self.decls_mut().sigs_mut().store = store;
+        if nodes > MAX_EXPANDED_NODES {
+            let (m, range) = at;
+            self.decls_mut().oversized.push(OversizedType {
+                module: m,
+                range: (u32::from(range.start()), u32::from(range.end())),
+            });
+        }
         r
+    }
+
+    /// [`World::expand`] of a whole type, or `Err` when the expanded type
+    /// has more than [`MAX_EXPANDED_NODES`] nodes. The size is measured
+    /// first, by expanding into a scratch store, where equal sub-trees are
+    /// one node, so the oversized tree is never built.
+    pub(crate) fn expand_bounded(
+        &self,
+        ty: &Ty,
+        protect: &HashSet<String>,
+        cur_mod: Option<&str>,
+    ) -> Result<Ty, TypeTooLarge> {
+        let mut scratch = DeclStore::default();
+        let mut memo = ExpandMemo::default();
+        let r = StoreExpander {
+            world: self,
+            protect,
+            memo: &mut memo,
+            cur_mod,
+            active: Vec::new(),
+        }
+        .expand(&mut scratch, ty, &HashMap::new());
+        if tree_nodes(&scratch, r, &mut memo.sizes) > MAX_EXPANDED_NODES {
+            return Err(TypeTooLarge);
+        }
+        Ok(self.expand(ty, &mut Vec::new(), protect, cur_mod))
     }
 
     /// [`record_ctor_scheme`] of a record already in the store.
@@ -2273,17 +2342,20 @@ impl World {
         SchemeRef::generalize(&d.store, ty)
     }
 
-    fn expand(&self, ty: &Ty, depth: u32, protect: &HashSet<String>, cur_mod: Option<&str>) -> Ty {
+    fn expand(
+        &self,
+        ty: &Ty,
+        active: &mut Vec<String>,
+        protect: &HashSet<String>,
+        cur_mod: Option<&str>,
+    ) -> Ty {
         // One level per level of the tree it walks: grow the stack on demand.
         base::ensure_stack(|| {
-            if depth > 40 {
-                return ty.clone();
-            }
             match ty {
                 Ty::App(name, args) => {
                     let args: Vec<Ty> = args
                         .iter()
-                        .map(|a| self.expand(a, depth + 1, protect, cur_mod))
+                        .map(|a| self.expand(a, active, protect, cur_mod))
                         .collect();
                     // When a declaring module is known (the lowering DECL path via
                     // `expand_ty_in_module`), a BARE name resolves against THAT
@@ -2312,7 +2384,9 @@ impl World {
                                 self.aliases.get(name.as_str())
                             }
                         });
-                    if let Some(def) = hit {
+                    // An alias met again inside its own expansion is a cycle
+                    // (`[E1016]`, reported by name resolution): left as is.
+                    if let Some(def) = hit.filter(|_| !active.iter().any(|a| a == name.as_str())) {
                         let mut sub: HashMap<String, Ty> = HashMap::new();
                         for (p, arg) in def.params.iter().zip(args.iter()) {
                             sub.insert(p.clone(), arg.clone());
@@ -2321,22 +2395,25 @@ impl World {
                         // The alias body was resolved through `resolve_type_names` at
                         // registration, so its inner names are already module-qualified
                         // (or intentionally bare) — do not re-apply `cur_mod` to it.
-                        return self.expand(&substituted, depth + 1, protect, None);
+                        active.push(name.as_str().to_string());
+                        let out = self.expand(&substituted, active, protect, None);
+                        active.pop();
+                        return out;
                     }
                     Ty::App(name.clone(), args)
                 }
                 Ty::Fun(a, b) => Ty::Fun(
-                    Box::new(self.expand(a, depth + 1, protect, cur_mod)),
-                    Box::new(self.expand(b, depth + 1, protect, cur_mod)),
+                    Box::new(self.expand(a, active, protect, cur_mod)),
+                    Box::new(self.expand(b, active, protect, cur_mod)),
                 ),
                 Ty::Tuple(xs) => Ty::Tuple(
                     xs.iter()
-                        .map(|x| self.expand(x, depth + 1, protect, cur_mod))
+                        .map(|x| self.expand(x, active, protect, cur_mod))
                         .collect(),
                 ),
                 Ty::Record(fs, ext) => Ty::Record(
                     fs.iter()
-                        .map(|(n, t)| (n.clone(), self.expand(t, depth + 1, protect, cur_mod)))
+                        .map(|(n, t)| (n.clone(), self.expand(t, active, protect, cur_mod)))
                         .collect(),
                     ext.clone(),
                 ),
@@ -2378,13 +2455,64 @@ thread_local! {
 
 /// The alias applications pass 2 has expanded into the store for one
 /// module ([`World::expand_in_store`]): the alias name as written, its
-/// expanded arguments and the depth it was met at, to the expanded type.
-/// The depth is in the key because [`World::expand`] stops expanding below
-/// depth 40, so the same application can expand differently at another
-/// depth; the store form gives exactly what `expand` gives.
+/// expanded arguments and the declaring module a bare name resolves in, to
+/// the expanded type.
 #[derive(Default)]
 struct ExpandMemo {
-    done: HashMap<(String, Box<[SigRef]>, u32), SigRef>,
+    done: HashMap<(String, Box<[SigRef]>, Option<String>), SigRef>,
+    /// The tree node count of each stored node measured ([`tree_nodes`]).
+    sizes: HashMap<SigRef, u64>,
+}
+
+/// The most nodes a type may have once its aliases are expanded. A legal
+/// program's largest signatures (a model of a few thousand fields, each a
+/// nested record) stay far below it; an alias chain in which each alias uses
+/// the one before it more than once passes it after a few steps (three uses
+/// per step pass it at the thirteenth step). Such a type is an `[E2001]`
+/// diagnostic, never an expansion that runs the machine out of memory.
+pub(crate) const MAX_EXPANDED_NODES: u64 = 1 << 20;
+
+/// A type whose expansion has more than [`MAX_EXPANDED_NODES`] nodes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TypeTooLarge;
+
+/// A declaration whose type expands past [`MAX_EXPANDED_NODES`]
+/// ([`World::expand_in_store`]): the module and the byte range of the type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OversizedType {
+    pub(crate) module: ModuleId,
+    pub(crate) range: (u32, u32),
+}
+
+/// The message of a type too large to expand (`[E2001]`).
+pub(crate) fn type_too_large_message() -> String {
+    format!(
+        "This type is too large to check: with its type aliases expanded, it has more than \
+         {MAX_EXPANDED_NODES} nodes. A chain of type aliases in which each alias uses the one \
+         before it more than once grows the type at each step. Shorten the chain, or make a \
+         step a custom type (`type Pair = Pair T T`), which is not expanded."
+    )
+}
+
+/// The tree node count of the stored type at `r`, saturating, each stored
+/// node measured once (`sizes`).
+fn tree_nodes(store: &DeclStore, r: SigRef, sizes: &mut HashMap<SigRef, u64>) -> u64 {
+    if let Some(&n) = sizes.get(&r) {
+        return n;
+    }
+    let n = base::ensure_stack(|| {
+        let kids: Vec<SigRef> = match store.node(r) {
+            TyNode::Var(_) | TyNode::Unit | TyNode::Error => Vec::new(),
+            TyNode::Fun(a, b) => vec![*a, *b],
+            TyNode::App(_, xs) | TyNode::Tuple(xs) => xs.to_vec(),
+            TyNode::Record(fs, _) => fs.iter().map(|(_, x)| *x).collect(),
+        };
+        kids.into_iter().fold(1u64, |acc, k| {
+            acc.saturating_add(tree_nodes(store, k, sizes))
+        })
+    });
+    sizes.insert(r, n);
+    n
 }
 
 /// One expansion into the store ([`World::expand_in_store`]).
@@ -2392,73 +2520,82 @@ struct StoreExpander<'a> {
     world: &'a World,
     protect: &'a HashSet<String>,
     memo: &'a mut ExpandMemo,
+    /// The declaring module, as [`World::expand`]'s `cur_mod`: a bare name
+    /// resolves against its own alias first. `None` inside an alias body.
+    cur_mod: Option<&'a str>,
+    /// The aliases being expanded on the current path (the cycle guard).
+    active: Vec<String>,
 }
 
 impl StoreExpander<'_> {
     /// [`World::expand`] of `ty` with its variables named in `env` replaced
-    /// by stored (already expanded) arguments, at `depth`.
-    fn expand(
-        &mut self,
-        store: &mut DeclStore,
-        ty: &Ty,
-        env: &HashMap<String, SigRef>,
-        depth: u32,
-    ) -> SigRef {
+    /// by stored (already expanded) arguments.
+    fn expand(&mut self, store: &mut DeclStore, ty: &Ty, env: &HashMap<String, SigRef>) -> SigRef {
         base::ensure_stack(|| {
-            if depth > 40 {
-                // `expand` returns the (substituted) type unexpanded here.
-                return subst_in_store(store, ty, env);
-            }
             match ty {
                 Ty::App(name, args) => {
-                    let args: Box<[SigRef]> = args
-                        .iter()
-                        .map(|a| self.expand(store, a, env, depth + 1))
-                        .collect();
+                    let args: Box<[SigRef]> =
+                        args.iter().map(|a| self.expand(store, a, env)).collect();
                     let world = self.world;
-                    let hit = world.alias_by_mod.get(name.as_str()).or_else(|| {
-                        if self.protect.contains(name.as_str()) {
-                            None
-                        } else {
-                            world.aliases.get(name.as_str())
+                    let own_module_hit = match self.cur_mod {
+                        Some(cm) if !name.as_str().contains('.') => {
+                            world.alias_by_mod.get(&format!("{cm}.{}", name.as_str()))
                         }
-                    });
-                    let Some(def) = hit else {
+                        _ => None,
+                    };
+                    let hit = own_module_hit
+                        .or_else(|| world.alias_by_mod.get(name.as_str()))
+                        .or_else(|| {
+                            if self.protect.contains(name.as_str()) {
+                                None
+                            } else {
+                                world.aliases.get(name.as_str())
+                            }
+                        });
+                    // An alias met again inside its own expansion is a cycle
+                    // (`[E1016]`, reported by name resolution): left as is.
+                    let Some(def) = hit.filter(|_| !self.active.iter().any(|a| a == name.as_str()))
+                    else {
                         return store.intern_node(TyNode::App(name.clone(), args));
                     };
-                    let key = (name.as_str().to_string(), args, depth);
+                    let key = (
+                        name.as_str().to_string(),
+                        args,
+                        self.cur_mod.map(str::to_string),
+                    );
                     if let Some(r) = self.memo.done.get(&key) {
                         return *r;
                     }
-                    // The substituted body, expanded one level deeper (the
-                    // arguments are already expanded: expanding them again at
-                    // a deeper level changes nothing).
+                    // The substituted body (the arguments are already
+                    // expanded: expanding them again changes nothing).
                     let inner: HashMap<String, SigRef> = def
                         .params
                         .iter()
                         .cloned()
                         .zip(key.1.iter().copied())
                         .collect();
-                    let r = self.expand(store, &def.body, &inner, depth + 1);
+                    // The body is resolved where the alias is declared.
+                    let outer = self.cur_mod.take();
+                    self.active.push(key.0.clone());
+                    let r = self.expand(store, &def.body, &inner);
+                    self.active.pop();
+                    self.cur_mod = outer;
                     self.memo.done.insert(key, r);
                     r
                 }
                 Ty::Fun(a, b) => {
-                    let a = self.expand(store, a, env, depth + 1);
-                    let b = self.expand(store, b, env, depth + 1);
+                    let a = self.expand(store, a, env);
+                    let b = self.expand(store, b, env);
                     store.intern_node(TyNode::Fun(a, b))
                 }
                 Ty::Tuple(xs) => {
-                    let xs = xs
-                        .iter()
-                        .map(|x| self.expand(store, x, env, depth + 1))
-                        .collect();
+                    let xs = xs.iter().map(|x| self.expand(store, x, env)).collect();
                     store.intern_node(TyNode::Tuple(xs))
                 }
                 Ty::Record(fs, ext) => {
                     let fields = fs
                         .iter()
-                        .map(|(n, t)| (n.clone(), self.expand(store, t, env, depth + 1)))
+                        .map(|(n, t)| (n.clone(), self.expand(store, t, env)))
                         .collect();
                     record_in_store(store, fields, ext.as_ref(), env)
                 }

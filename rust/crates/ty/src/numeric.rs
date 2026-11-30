@@ -143,6 +143,7 @@ pub fn compute_numeric_elaboration(
                 d.anno
                     .as_ref()
                     .and_then(|a| world.let_annotation_ty(db, module, a.span))
+                    .and_then(Result::ok)
                     .is_some_and(|ty| ty.free_vars().iter().any(|n| numeric_name(n.as_str())))
             }),
             _ => false,

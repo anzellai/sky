@@ -289,14 +289,27 @@ rollbacks over random ground shapes against the node-by-node store.
 annotation, a record alias constructor and a union constructor's arguments
 are expanded straight into the declaration store (`World::expand_in_store`,
 `StoreExpander`): each alias application (the alias as written, its expanded
-arguments and the depth it is met at) is expanded once per module, so N
+arguments and the declaring module) is expanded once per module, so N
 signatures that name `Model` intern their own nodes, not N copies of `Model`.
-The stored type is the one the owned `World::expand` builds, the depth limit
-included (the depth is part of the memo key); a record's row variable bound to
-a record takes its missing fields as `Ty::subst_vars` does, and
-`SchemeRef::generalize` names the variables in the owned first-seen order. The
-owned path stays as the `cfg(test)` reference (`FORCE_OWNED_EXPANSION`,
+The stored type is the one the owned `World::expand` builds; a record's row
+variable bound to a record takes its missing fields as `Ty::subst_vars` does,
+and `SchemeRef::generalize` names the variables in the owned first-seen order.
+The owned path stays as the `cfg(test)` reference (`FORCE_OWNED_EXPANSION`,
 compared by `world_is_the_same_with_and_without_fast_paths`).
+
+**A type too large to expand is a diagnostic (v0.32.5).** An alias chain in
+which each alias uses the one before it more than once (`T1 = ( T0, T0, T0 )`,
+`T2 = ( T1, T1, T1 )`, …) grows the expanded type at each step. The store holds
+it in a few nodes, but every owned rebuild of it would build the whole tree, so
+a declaration whose expanded type has more than `MAX_EXPANDED_NODES` (2^20)
+nodes is stored as the error type and reported by the check as `[E2001]` "too
+large to check" at the type (`WorldDecls::oversized`). The owned expansion
+(`World::expand_bounded`: a let annotation, the lowering's field types)
+measures the size first in a scratch store, where equal sub-trees are one node,
+and refuses the same way. The expanders no longer stop at depth 40: that cut-off
+left an alias deeper than 40 levels unexpanded (a false `record vs P` error).
+An alias met again inside its own expansion (a recursive alias, `[E1016]`) is
+left unexpanded instead.
 
 **A ground descriptor is a DAG shared by a whole check (#350 cause 1, v0.32.5
 C2).** A `GroundShape` is one node (its head and its children as shared

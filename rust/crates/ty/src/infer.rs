@@ -2492,7 +2492,17 @@ impl<'a> Infer<'a> {
             return None;
         }
         let module = self.db.def_loc(self.self_def?)?.module;
-        let ty = self.world.let_annotation_ty(self.db, module, anno.span)?;
+        let ty = match self.world.let_annotation_ty(self.db, module, anno.span)? {
+            Ok(ty) => ty,
+            Err(crate::sig::TypeTooLarge) => {
+                self.errors.push(TypeError {
+                    message: crate::sig::type_too_large_message(),
+                    span: Some(anno.span),
+                    code: "E2001",
+                });
+                return None;
+            }
+        };
         let mut sub: HashMap<String, TyVarId> = HashMap::new();
         let mut vars: Vec<Name> = Vec::new();
         for n in ty.free_vars() {

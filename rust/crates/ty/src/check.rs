@@ -1331,6 +1331,27 @@ fn check_modules_with_world_reporting(
         if recursive_alias_declared {
             continue;
         }
+        // A declaration whose type is too large to expand (an alias chain
+        // that grows at each step) was stored as the error type: report it
+        // here, once per declaration (`World::expand_in_store`).
+        let file = resolved.def_spans.first().map(|(_, s)| s.file);
+        for o in world.oversized.iter().filter(|o| o.module == mid) {
+            out.type_errors += 1;
+            out.diagnostics.push(Diagnostic {
+                severity: Severity::Error,
+                code: Code("E2001".to_string()),
+                message: crate::sig::type_too_large_message(),
+                labels: file
+                    .map(|f| {
+                        vec![diagnostics::Label {
+                            span: Span::new(f, o.range.0, o.range.1),
+                            message: "this type".into(),
+                        }]
+                    })
+                    .unwrap_or_default(),
+                suggestion: None,
+            });
+        }
         let names: HashMap<base::DefId, String> = resolved
             .top_defs
             .iter()

@@ -1187,15 +1187,16 @@ fn distinct_signatures_share_one_model_descriptor() {
 }
 
 /// #350 C2: an alias chain that doubles at each step (`T1 = ( T0, T0 )`,
-/// …, `T40`) is checked with no panic and no allocation of its expanded
-/// size (a descriptor of 41 nodes for a type of about 2^22). Used so often
+/// …, `T18`) is checked with no panic and no allocation of its expanded
+/// size (a descriptor of 19 nodes for a signature of about 2^20 nodes, just
+/// under the expansion limit, `sig::MAX_EXPANDED_NODES`). Used so often
 /// that its frozen ids would pass the id limit, a use is a diagnostic, not
 /// the `type-variable ID limit exceeded` panic, and ordinary variables
 /// still have ids.
 #[test]
 fn an_alias_doubling_chain_is_a_diagnostic_not_a_panic() {
     on_big_stack(|| {
-        let k = 40;
+        let k = 18;
         let mut src = String::from(
             "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
              import Std.Log exposing (println)\n\ntype alias T0 =\n    Int\n\n\n",
@@ -1225,7 +1226,7 @@ fn an_alias_doubling_chain_is_a_diagnostic_not_a_panic() {
             .def;
         let sig = world.value_sigs().get(&g).unwrap();
         let size = sig.ty().ground() as usize;
-        assert!(size > 1 << 21, "the chain expands: {size}");
+        assert!(size > 1 << 19, "the chain expands: {size}");
         let mut inf = Infer::new(&world, &db);
         let uses = (u32::MAX as usize / size) + 2;
         for _ in 0..uses {
@@ -1368,6 +1369,124 @@ fn one_shot_numbering_is_the_reintern_numbering() {
             "{} differences:\n{}",
             bad.len(),
             bad.join("\n")
+        );
+    });
+}
+
+/// An alias chain that triples at each step (`T1 = ( T0, T0, T0 )`, …) is
+/// a diagnostic wherever a type names it: an annotation, a let annotation,
+/// a union constructor's argument and a record alias's field. It must never
+/// build its expanded tree (here about 0.8 million nodes per `T12`, so each
+/// use, which names it twice, is over the limit; a longer chain would not
+/// fit in memory at all). Each use is an
+/// `[E2001]` "too large to check" error naming the limit, and checking
+/// stays within a small budget.
+#[test]
+fn an_alias_tripling_chain_is_a_diagnostic_wherever_it_is_named() {
+    on_big_stack(|| {
+        // 12 steps: about 0.8 million nodes per name; 30 steps: about 10^14,
+        // which no machine could build.
+        for k in [12, 30] {
+            let mut src = String::from(
+                "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+             import Std.Log exposing (println)\n\ntype alias T0 =\n    Int\n\n\n",
+            );
+            for i in 1..=k {
+                let p = i - 1;
+                src.push_str(&format!(
+                    "type alias T{i} =\n    ( T{p}, T{p}, T{p} )\n\n\n"
+                ));
+            }
+            src.push_str(&format!(
+            "type Wrap\n    = Wrap ( T{k}, T{k} )\n\n\n\
+             type alias Holder =\n    {{ held : T{k}, more : T{k} }}\n\n\n\
+             g : T{k} -> T{k}\ng x =\n    x\n\n\n\
+             h n =\n    let\n        y : ( T{k}, T{k} )\n        y =\n            n\n    in\n    y\n\n\n\
+             main =\n    println \"x\"\n"
+        ));
+            let started = std::time::Instant::now();
+            let (db, ids) = program(vec![parse_named(&src)]);
+            let out = crate::check_modules(&db, &ids);
+            let too_large: Vec<&diagnostics::Diagnostic> = out
+                .diagnostics
+                .iter()
+                .filter(|d| d.message.contains("too large to check"))
+                .collect();
+            assert!(
+                too_large.len() >= 4,
+                "each use of the chain is a diagnostic (annotation, let annotation, \
+             union constructor, record alias): {:?}",
+                out.diagnostics
+                    .iter()
+                    .map(|d| d.message.as_str())
+                    .collect::<Vec<_>>()
+            );
+            assert!(too_large.iter().all(|d| d.code.0 == "E2001"));
+            assert!(out.type_errors >= 4, "the program does not check");
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "checking took {:?}",
+                started.elapsed()
+            );
+        }
+    });
+}
+
+/// An alias deeper than 40 levels in a type is expanded like any other.
+/// The expander used to stop at depth 40 and leave the alias name in the
+/// type, so a record value at that depth was a false `record vs P` error
+/// (and a lowering that read the name as a nominal type). The node limit
+/// and the cycle guard now bound the expansion instead.
+#[test]
+fn an_alias_deeper_than_forty_levels_is_expanded() {
+    on_big_stack(|| {
+        let n = 45;
+        let mut ty = String::from("P");
+        let mut val = String::from("{ x = 1 }");
+        for _ in 0..n {
+            ty = format!("List ({ty})");
+            val = format!("[ {val} ]");
+        }
+        let src = format!(
+            "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\n\
+             type alias P =\n    {{ x : Int }}\n\n\n\
+             deep : {ty}\ndeep =\n    {val}\n\n\n\
+             main =\n    println \"ok\"\n"
+        );
+        let (db, ids) = program(vec![parse_named(&src)]);
+        let out = crate::check_modules(&db, &ids);
+        assert_eq!(
+            out.type_errors,
+            0,
+            "{:?}",
+            out.diagnostics
+                .iter()
+                .map(|d| d.message.as_str())
+                .collect::<Vec<_>>()
+        );
+    });
+}
+
+/// A recursive alias still ends: it is `[E1016]` from name resolution, and
+/// the expanders leave the alias that meets itself unexpanded.
+#[test]
+fn a_recursive_alias_does_not_hang_the_expansion() {
+    on_big_stack(|| {
+        let src = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\n\
+                   type alias Node =\n    { next : List Node }\n\n\n\
+                   f : Node -> Int\nf n =\n    1\n\n\n\
+                   main =\n    println \"ok\"\n";
+        let (db, ids) = program(vec![parse_named(src)]);
+        let world = World::build(&db);
+        assert!(!world.value_sigs().is_empty());
+        let out = crate::check_modules(&db, &ids);
+        assert!(
+            out.diagnostics.iter().any(|d| d.code.0 == "E1016"),
+            "{:?}",
+            out.diagnostics
+                .iter()
+                .map(|d| (d.code.0.as_str(), d.message.as_str()))
+                .collect::<Vec<_>>()
         );
     });
 }
