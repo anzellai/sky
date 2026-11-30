@@ -2046,13 +2046,38 @@ jobs:
       # integration-postgres-2 runs 2/2; both list the same tests and take
       # disjoint halves whose union is the unsharded run
       # (go_test_shards_are_disjoint_and_total.rs, workflows_parse.rs).
+      # The race run once died with a segfault during the embedded PostgreSQL
+      # cluster init and left no Go trace. Keep the evidence of the next one:
+      # cores, the kernel's fault lines, the full output and the test binary,
+      # uploaded only when the step fails. Capture only, no change to the run.
+      - name: Keep crash evidence (core dumps on)
+        run: bash scripts/ci/crash-evidence.sh setup "$RUNNER_TEMP/crash-evidence"
       - name: rt tests under the race detector, with a live PostgreSQL (shard 1/2)
         working-directory: runtime-go
         # The DSN-gated live tests fail, never skip, without it (G-8,
         # runtime-go/rt/live_gate_test.go); the job's postgres service is it.
         env:
           SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
+          # Crash evidence (scripts/ci/crash-evidence.sh): a fatal Go signal
+          # prints every goroutine and dumps core, and each package's full
+          # output is kept.
+          GOTRACEBACK: crash
+          GO_TEST_SHARD_LOG_DIR: ${{ runner.temp }}/crash-evidence
         run: CGO_ENABLED=1 bash ../scripts/ci/go-test-shard.sh 1/2 ./rt/... -- -race -timeout 20m -count=1
+      - name: Collect crash evidence
+        if: failure()
+        working-directory: runtime-go
+        env:
+          CGO_ENABLED: '1'
+        run: bash ../scripts/ci/crash-evidence.sh collect "$RUNNER_TEMP/crash-evidence" ./rt -race
+      - name: Upload crash evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: crash-evidence-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/crash-evidence
+          if-no-files-found: warn
+          retention-days: 14
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2149,13 +2174,38 @@ jobs:
       # integration-postgres-2 runs 2/2; both list the same tests and take
       # disjoint halves whose union is the unsharded run
       # (go_test_shards_are_disjoint_and_total.rs, workflows_parse.rs).
+      # The race run once died with a segfault during the embedded PostgreSQL
+      # cluster init and left no Go trace. Keep the evidence of the next one:
+      # cores, the kernel's fault lines, the full output and the test binary,
+      # uploaded only when the step fails. Capture only, no change to the run.
+      - name: Keep crash evidence (core dumps on)
+        run: bash scripts/ci/crash-evidence.sh setup "$RUNNER_TEMP/crash-evidence"
       - name: rt tests under the race detector, with a live PostgreSQL (shard 2/2)
         working-directory: runtime-go
         # The DSN-gated live tests fail, never skip, without it (G-8,
         # runtime-go/rt/live_gate_test.go); the job's postgres service is it.
         env:
           SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
+          # Crash evidence (scripts/ci/crash-evidence.sh): a fatal Go signal
+          # prints every goroutine and dumps core, and each package's full
+          # output is kept.
+          GOTRACEBACK: crash
+          GO_TEST_SHARD_LOG_DIR: ${{ runner.temp }}/crash-evidence
         run: CGO_ENABLED=1 bash ../scripts/ci/go-test-shard.sh 2/2 ./rt/... -- -race -timeout 20m -count=1
+      - name: Collect crash evidence
+        if: failure()
+        working-directory: runtime-go
+        env:
+          CGO_ENABLED: '1'
+        run: bash ../scripts/ci/crash-evidence.sh collect "$RUNNER_TEMP/crash-evidence" ./rt -race
+      - name: Upload crash evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: crash-evidence-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/crash-evidence
+          if-no-files-found: warn
+          retention-days: 14
 
   # ── macOS: platform-determinism subset only (the reason for a 2nd OS) ───────
   # Byte-stable codegen (repro) + coerce floor + runtime behaviour must hold on a
