@@ -342,6 +342,7 @@ None.
 | `fmt-clean` | T1 | PROVEN | `compiler.fmt` |
 | `jobs-complete-failure-is-reported` | T1 | PROVEN | `runtime.periodic-goroutines` |
 | `kernel-members` | T1 | PROVEN | `meta.kernel-members` |
+| `leak-idle` | T1 | PROVEN | — (none declared) |
 | `live-time-every-mutex-survives-a-panic` | T1 | PROVEN | `runtime.periodic-goroutines` · `skylive.session-sse-csrf` |
 | `lsp` | T1 | PROVEN | `lsp` |
 | `periodic-loops-recover-per-cycle` | T1 | PROVEN | `runtime.periodic-goroutines` |

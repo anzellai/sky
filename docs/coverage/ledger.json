@@ -691,6 +691,14 @@
       ],
       "tier": "T1"
     },
+    "leak-idle": {
+      "expected_assertions": 30,
+      "falsifier_mutation": "leak-idle.leak-a-goroutine-per-session",
+      "falsifier_proven": true,
+      "summary": "six built Sky apps return to their goroutine, fd and heap baseline and idle CPU after load",
+      "surfaces": [],
+      "tier": "T1"
+    },
     "live-time-every-mutex-survives-a-panic": {
       "expected_assertions": 2,
       "falsifier_mutation": "time-every.unlock-only-on-the-happy-path",
