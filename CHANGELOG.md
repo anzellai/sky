@@ -24,9 +24,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   sizes against a checked-in baseline. It also records how the type layer's
   work grows (a new `uf_slots` counter counts the union-find slots), so each
   later fix can assert the growth it makes linear.
-  `spa_build_tree_peak` builds the app with 1000 fields for `--target web:app`
+  `spa_build_tree_peak` builds the app with 1400 fields for `--target web:app`
   and bounds the resident memory of the whole process tree (`sky`, both legs
-  and every Go tool) at 4.5 GB. The release workflow runs it alone in the new
+  and every Go tool) at 3.3 GB, the measured peak plus 15%, so a rise of 20%
+  fails. The synthetic app is heavier per field than before (a field four
+  aliased records deep, audit arms that read the whole model, 16 modules), so
+  its leg `sky` processes now take 2.2 to 2.7 GB, nearer the 3.5 GB of the
+  production app. The release workflow runs it alone in the new
   `gate-build-memory` job.
 - **A Sky.Spa build no longer lowers the whole app before it splits it
   (#350).** `sky build` of a `Spa.app` entry, and `sky build --target web:app`
@@ -39,6 +43,29 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   is still reported once, at your own source line, with the same text, by
   `sky check` and `sky build` alike: when a leg or the split fails, the build
   checks the whole app again and reports its error first.
+- **A trial unification no longer copies the whole type store (#350).** The
+  type checker takes a snapshot of its store before a step it may undo. The
+  snapshot now shares the store in chunks and copies only a chunk that is
+  written after it. On the synthetic large Sky.Spa app the slots copied fall
+  by two thirds (241k to 81k in the backend leg). Two new counters,
+  `uf_clones` and `uf_copied`, show it in `SKY_TIMINGS=1`.
+- **A ground type is held once, not node by node (#350).** When the checker
+  uses a type with no type variable in it (a record of 300 fields, a
+  `List ( Int, String )`), it keeps the whole type as one shared descriptor
+  and gives a node its own storage only when it reads or changes that node.
+  Before, only a record constructor's type was held this way. Types, errors
+  and the generated Go are the same as before: a test runs every corpus both
+  ways and compares them, and a random test compares the two forms under
+  unification, snapshots and rollback. The counter `uf_frozen` shows how many
+  nodes are held this way (about 90% in the synthetic app's backend leg).
+- **A Sky.Live page that is leaving keeps the navigation you started.** When
+  a `sky-nav` link or a `Nav.pushUrl` / `Nav.replaceUrl` page fetch failed,
+  the client loaded that URL as a full page. Safari cancels a fetch in flight
+  when a page starts to unload, so a person who followed a plain link, typed
+  an address or sent a form while a server navigation was in flight was taken
+  to the server's URL instead. Now the client does not load the page while
+  the page is leaving. If the page stays (a download, a 204 answer), it loads
+  it when the leaving window ends, as before.
 
 ## v0.32.3 — less build memory for a large Sky.Spa app, and Sky.Live direct-send accepts only declared constructors (2026-11-29)
 
