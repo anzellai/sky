@@ -26,7 +26,7 @@ use std::sync::{
 #[path = "unify_ground.rs"]
 mod ground;
 pub(crate) use ground::GroundShape;
-use ground::{FrozenRef, GroundNode};
+use ground::{FrozenRef, FrozenView, GroundNode};
 
 /// The bounds a type variable can carry: Elm's four built-in super-vars
 /// (`Type.hs:62`) plus `Encodable` (v0.27.0, B-1). NOT typeclasses (doc 03
@@ -234,54 +234,73 @@ struct OwnedApplicationResult {
     result: TyVarId,
 }
 
-/// One interval of intentionally unreachable logical IDs. No live UF edge,
+/// One interval of logical IDs with no stored slot of their own.
+///
+/// `frozen: None`: intentionally unreachable IDs. No live UF edge,
 /// obligation or recorded expression refers to an ID inside this interval.
+///
+/// `frozen: Some(shape)`: the interior nodes of ONE ground instance (#350,
+/// cause 1, phase 1d): a frozen range. The instance's nodes `0..len` take the
+/// logical IDs `start..=end`; node `i` is ID `start + i`. Only its root (the
+/// last node, ID `end`) is stored. The interior IDs `start..end` are virtual:
+/// each reads as the frozen node it stands for ([`Slots::view`]) and is
+/// stored only when something writes it ([`Slots::get_mut`] thaws it into
+/// [`Thawed`]). So a use of a ground type costs one slot, not one per node,
+/// and the logical IDs (so every later ID and `t<id>` name) are unchanged.
 #[derive(Clone, Debug)]
 struct SkippedIds {
     start: usize,
     end: usize,
+    /// Logical IDs with no dense slot before `start` (both kinds).
     before: usize,
+    frozen: Option<Arc<GroundShape>>,
 }
 
-/// The stored slots, in chunks of [`CHUNK`] shared copy-on-write (#350). A
-/// snapshot of the union-find ([`UnionFind`]'s `Clone`) copies the chunk
-/// pointers, not the slots, and the first write to a chunk a snapshot still
-/// shares copies that one chunk. A store that is cloned and rolled back many
-/// times (a trial unification) so costs the chunks it writes, not its size.
-/// Every chunk but the last holds exactly [`CHUNK`] slots, so a dense index
-/// splits into a chunk and an offset with a shift and a mask.
-#[derive(Default, Clone, Debug)]
-struct Chunks {
-    chunks: Vec<Arc<Vec<Slot>>>,
+/// A vector in chunks of [`CHUNK`] shared copy-on-write (#350). A snapshot of
+/// the union-find ([`UnionFind`]'s `Clone`) copies the chunk pointers, not
+/// the elements, and the first write to a chunk a snapshot still shares
+/// copies that one chunk. A store that is cloned and rolled back many times
+/// (a trial unification) so costs the chunks it writes, not its size. Every
+/// chunk but the last holds exactly [`CHUNK`] elements, so an index splits
+/// into a chunk and an offset with a shift and a mask.
+#[derive(Clone, Debug)]
+struct CowVec<T> {
+    chunks: Vec<Arc<Vec<T>>>,
     len: usize,
 }
 
+impl<T> Default for CowVec<T> {
+    fn default() -> Self {
+        CowVec {
+            chunks: Vec::new(),
+            len: 0,
+        }
+    }
+}
+
 const CHUNK_BITS: u32 = 14;
-/// Slots per chunk: 16Ki.
+/// Elements per chunk: 16Ki.
 const CHUNK: usize = 1 << CHUNK_BITS;
 
-impl Chunks {
+impl<T: Clone> CowVec<T> {
     fn len(&self) -> usize {
         self.len
     }
 
     /// The chunk to write `chunk` into, copied first if a snapshot shares it.
-    /// Returns the slots copied (0 or the chunk's length).
-    fn writable(&mut self, chunk: usize) -> (&mut Vec<Slot>, u64) {
+    /// Returns the elements copied (0 or the chunk's length).
+    fn writable(&mut self, chunk: usize) -> (&mut Vec<T>, u64) {
         let arc = &mut self.chunks[chunk];
         let copied = if Arc::get_mut(arc).is_none() {
             arc.len() as u64
         } else {
             0
         };
-        if copied > 0 {
-            crate::counters::UF_COPIED_SLOTS.add(copied);
-        }
         (Arc::make_mut(arc), copied)
     }
 
-    /// Append one slot. Returns the slots copied (see [`Chunks::writable`]).
-    fn push(&mut self, slot: Slot) -> u64 {
+    /// Append one element. Returns the elements copied.
+    fn push(&mut self, value: T) -> u64 {
         // A full (or no) last chunk starts a new one. A chunk grows like a
         // `Vec`, so a small store holds no more than it uses.
         if self.len & (CHUNK - 1) == 0 {
@@ -289,21 +308,109 @@ impl Chunks {
         }
         let last = self.chunks.len() - 1;
         let (chunk, copied) = self.writable(last);
-        chunk.push(slot);
+        chunk.push(value);
         self.len += 1;
         copied
     }
 
-    fn get(&self, dense: usize) -> &Slot {
-        assert!(dense < self.len, "type-variable slot out of range");
-        &self.chunks[dense >> CHUNK_BITS][dense & (CHUNK - 1)]
+    fn get(&self, index: usize) -> &T {
+        assert!(index < self.len, "type-variable slot out of range");
+        &self.chunks[index >> CHUNK_BITS][index & (CHUNK - 1)]
     }
 
-    fn get_mut(&mut self, dense: usize) -> (&mut Slot, u64) {
-        assert!(dense < self.len, "type-variable slot out of range");
-        let (chunk, copied) = self.writable(dense >> CHUNK_BITS);
-        (&mut chunk[dense & (CHUNK - 1)], copied)
+    fn get_mut(&mut self, index: usize) -> (&mut T, u64) {
+        assert!(index < self.len, "type-variable slot out of range");
+        let (chunk, copied) = self.writable(index >> CHUNK_BITS);
+        (&mut chunk[index & (CHUNK - 1)], copied)
     }
+
+    fn first(&self) -> Option<&T> {
+        (self.len > 0).then(|| self.get(0))
+    }
+
+    fn last(&self) -> Option<&T> {
+        (self.len > 0).then(|| self.get(self.len - 1))
+    }
+
+    /// `slice::partition_point` over the whole vector: the elements are
+    /// partitioned by `pred` (every `true` before every `false`).
+    fn partition_point(&self, pred: impl Fn(&T) -> bool) -> usize {
+        let chunk = self.chunks.partition_point(|c| c.last().is_some_and(&pred));
+        if chunk == self.chunks.len() {
+            return self.len;
+        }
+        (chunk << CHUNK_BITS) + self.chunks[chunk].partition_point(&pred)
+    }
+}
+
+/// The virtual IDs of frozen ranges that have been written (#350 1d): each
+/// holds its own slot from its first write on. The ID-to-slot map is
+/// sharded by the ID's chunk and shared copy-on-write like the slots, so a
+/// snapshot copies only the shards it writes.
+#[derive(Clone, Debug, Default)]
+struct Thawed {
+    shards: Vec<Option<Arc<HashMap<u32, u32>>>>,
+    slots: CowVec<Slot>,
+}
+
+impl Thawed {
+    fn index(&self, id: usize) -> Option<usize> {
+        let shard = self.shards.get(id >> CHUNK_BITS)?.as_ref()?;
+        shard.get(&(id as u32)).map(|&t| t as usize)
+    }
+
+    /// Store `slot` for the virtual `id`. Returns its index and the elements
+    /// copied from shared chunks.
+    fn insert(&mut self, id: usize, slot: Slot) -> (usize, u64) {
+        let index = self.slots.len();
+        let mut copied = self.slots.push(slot);
+        let shard = id >> CHUNK_BITS;
+        if self.shards.len() <= shard {
+            self.shards.resize(shard + 1, None);
+        }
+        let map = self.shards[shard].get_or_insert_with(Default::default);
+        if Arc::get_mut(map).is_none() {
+            copied += map.len() as u64;
+        }
+        Arc::make_mut(map).insert(id as u32, u32::try_from(index).expect("UF slot limit"));
+        (index, copied)
+    }
+}
+
+/// Where a logical ID's slot lives.
+enum Loc<'a> {
+    Dense(usize),
+    Thawed(usize),
+    /// A virtual ID of a frozen range not written yet: node `node` of the
+    /// range's instance.
+    Virtual(&'a SkippedIds, usize),
+}
+
+/// A slot as a `&self` reader sees it (#350 1d). A virtual ID of a frozen
+/// range has no stored slot: it reads as the frozen node it stands for, rank
+/// 0 (an unwritten ID was never a union root).
+#[derive(Clone, Copy)]
+enum SlotView<'a> {
+    Root(&'a Content, u32),
+    Link(TyVarId),
+    Frozen(FrozenView<'a>, u32),
+}
+
+impl<'a> SlotView<'a> {
+    fn of(slot: &'a Slot) -> Self {
+        match slot {
+            Slot::Root { content, rank } => SlotView::Root(content, *rank),
+            Slot::Link(p) => SlotView::Link(*p),
+            Slot::Frozen { frozen, rank } => SlotView::Frozen(frozen.view(), *rank),
+        }
+    }
+}
+
+/// Where the occurs check marks a root as visited.
+#[derive(Clone, Copy)]
+enum MarkAt {
+    Dense(usize),
+    Thawed(usize),
 }
 
 /// Logical IDs retain the original allocation sequence; only live slots occupy
@@ -311,8 +418,9 @@ impl Chunks {
 /// reserved hole as a different live variable. Most inference runs have no holes.
 #[derive(Default, Debug)]
 struct Slots {
-    dense: Chunks,
-    skipped: Vec<SkippedIds>,
+    dense: CowVec<Slot>,
+    skipped: CowVec<SkippedIds>,
+    thawed: Thawed,
     logical_len: usize,
     skipped_len: usize,
     /// Slots this store has deep-copied, its snapshot history included
@@ -321,13 +429,14 @@ struct Slots {
     copied: u64,
 }
 
-/// A snapshot shares every chunk (no slot is copied here, see [`Chunks`]).
+/// A snapshot shares every chunk (no slot is copied here, see [`CowVec`]).
 impl Clone for Slots {
     fn clone(&self) -> Self {
         crate::counters::UF_CLONES.bump();
         Slots {
             dense: self.dense.clone(),
             skipped: self.skipped.clone(),
+            thawed: self.thawed.clone(),
             logical_len: self.logical_len,
             skipped_len: self.skipped_len,
             #[cfg(test)]
@@ -340,8 +449,19 @@ impl Slots {
     fn len(&self) -> usize {
         self.logical_len
     }
+    /// Slots held: dense ones and thawed virtual ones.
     fn stored_len(&self) -> usize {
-        self.dense.len()
+        self.dense.len() + self.thawed.slots.len()
+    }
+
+    fn note_copied(&mut self, copied: u64) {
+        if copied > 0 {
+            crate::counters::UF_COPIED_SLOTS.add(copied);
+        }
+        #[cfg(test)]
+        {
+            self.copied += copied;
+        }
     }
 
     fn push(&mut self, slot: Slot) {
@@ -354,13 +474,51 @@ impl Slots {
             .checked_add(1)
             .expect("type-variable ID limit exceeded");
         crate::counters::UF_STORED_SLOTS.bump();
-        let _copied = self.dense.push(slot);
-        crate::counters::UF_PEAK_SLOTS.note(self.dense.len() as u64);
-        #[cfg(test)]
-        {
-            self.copied += _copied;
-        }
+        let copied = self.dense.push(slot);
+        self.note_copied(copied);
+        crate::counters::UF_PEAK_SLOTS.note(self.stored_len() as u64);
         self.logical_len = next;
+    }
+
+    /// One ground instance of `shape`: its interior nodes become a frozen
+    /// range of virtual IDs and its root (the last node, postorder) the one
+    /// stored slot. Returns the root's ID.
+    fn push_frozen(&mut self, shape: Arc<GroundShape>) -> TyVarId {
+        let nodes = shape.len();
+        let start = self.logical_len;
+        let end = start
+            .checked_add(nodes)
+            .expect("type-variable ID limit exceeded");
+        assert!(
+            nodes > 0 && end - 1 <= u32::MAX as usize,
+            "type-variable ID limit exceeded"
+        );
+        debug_assert!(
+            shape.parents[nodes - 1].is_none(),
+            "the last node is the root"
+        );
+        let origin = TyVarId(start as u32);
+        let interior = nodes - 1;
+        if interior > 0 {
+            let copied = self.skipped.push(SkippedIds {
+                start,
+                end: start + interior,
+                before: self.skipped_len,
+                frozen: Some(shape.clone()),
+            });
+            let _ = copied;
+            self.skipped_len += interior;
+            self.logical_len += interior;
+        }
+        self.push(Slot::Frozen {
+            frozen: FrozenRef {
+                shape,
+                origin,
+                node: interior,
+            },
+            rank: 0,
+        });
+        TyVarId((end - 1) as u32)
     }
 
     fn reserve_unreachable_ids(&mut self, count: usize) {
@@ -375,78 +533,170 @@ impl Slots {
             (end as u64) <= u32::MAX as u64 + 1,
             "type-variable ID limit exceeded"
         );
-        match self.skipped.last_mut() {
-            Some(last) if last.end == self.logical_len => last.end = end,
-            _ => self.skipped.push(SkippedIds {
+        let extend = self
+            .skipped
+            .last()
+            .is_some_and(|last| last.end == self.logical_len && last.frozen.is_none());
+        if extend {
+            let at = self.skipped.len() - 1;
+            self.skipped.get_mut(at).0.end = end;
+        } else {
+            self.skipped.push(SkippedIds {
                 start: self.logical_len,
                 end,
                 before: self.skipped_len,
-            }),
+                frozen: None,
+            });
         }
         self.skipped_len += count;
         self.logical_len = end;
     }
 
-    fn is_live_id(&self, id: TyVarId) -> bool {
-        let id = id.0 as usize;
-        if id >= self.logical_len {
-            return false;
-        }
+    /// The gap holding `id`, or the number of non-dense IDs before `id`.
+    fn gap(&self, id: usize) -> Result<&SkippedIds, usize> {
         let Some(first) = self.skipped.first() else {
-            return true;
+            return Err(0);
         };
         if id < first.start {
-            return true;
+            return Err(0);
         }
         let last = self.skipped.last().unwrap();
         if id >= last.end {
-            return true;
-        }
-        let index = self.skipped.partition_point(|range| range.start <= id);
-        id >= self.skipped[index - 1].end
-    }
-
-    fn dense_index(&self, id: usize) -> usize {
-        assert!(id < self.logical_len, "type-variable ID out of range");
-        let Some(first) = self.skipped.first() else {
-            return id;
-        };
-        if id < first.start {
-            return id;
-        }
-        let last = self.skipped.last().unwrap();
-        if id >= last.end {
-            return id - self.skipped_len;
+            return Err(self.skipped_len);
         }
         let after = self.skipped.partition_point(|gap| gap.end <= id);
-        assert!(
-            id < self.skipped[after].start,
-            "reserved unreachable type-variable ID was accessed"
-        );
-        if after == 0 {
-            id
+        let gap = self.skipped.get(after);
+        if id < gap.start {
+            Err(gap.before)
         } else {
-            let previous = &self.skipped[after - 1];
-            id - previous.before - (previous.end - previous.start)
+            Ok(gap)
         }
     }
-}
 
-impl std::ops::Index<usize> for Slots {
-    type Output = Slot;
-    fn index(&self, logical: usize) -> &Slot {
-        self.dense.get(self.dense_index(logical))
+    fn is_live_id(&self, id: TyVarId) -> bool {
+        let id = id.0 as usize;
+        id < self.logical_len && !matches!(self.gap(id), Ok(gap) if gap.frozen.is_none())
     }
-}
-impl std::ops::IndexMut<usize> for Slots {
-    fn index_mut(&mut self, logical: usize) -> &mut Slot {
-        let dense = self.dense_index(logical);
-        let (slot, _copied) = self.dense.get_mut(dense);
+
+    fn locate(&self, id: usize) -> Loc<'_> {
+        assert!(id < self.logical_len, "type-variable ID out of range");
+        match self.gap(id) {
+            Err(before) => Loc::Dense(id - before),
+            Ok(gap) => {
+                assert!(
+                    gap.frozen.is_some(),
+                    "reserved unreachable type-variable ID was accessed"
+                );
+                match self.thawed.index(id) {
+                    Some(t) => Loc::Thawed(t),
+                    None => Loc::Virtual(gap, id - gap.start),
+                }
+            }
+        }
+    }
+
+    fn view(&self, id: usize) -> SlotView<'_> {
+        match self.locate(id) {
+            Loc::Dense(d) => SlotView::of(self.dense.get(d)),
+            Loc::Thawed(t) => SlotView::of(self.thawed.slots.get(t)),
+            Loc::Virtual(gap, node) => SlotView::Frozen(
+                FrozenView {
+                    shape: gap.frozen.as_ref().unwrap(),
+                    origin: TyVarId(gap.start as u32),
+                    node,
+                },
+                0,
+            ),
+        }
+    }
+
+    /// The slot of `id`, to write. A virtual ID is thawed first: it gets its
+    /// own slot, the frozen node it stood for.
+    fn get_mut(&mut self, id: usize) -> &mut Slot {
+        let thaw = match self.locate(id) {
+            Loc::Dense(d) => {
+                let (slot, copied) = self.dense.get_mut(d);
+                if copied > 0 {
+                    crate::counters::UF_COPIED_SLOTS.add(copied);
+                }
+                #[cfg(test)]
+                {
+                    self.copied += copied;
+                }
+                return slot;
+            }
+            Loc::Thawed(t) => Err(t),
+            Loc::Virtual(gap, node) => Ok(Slot::Frozen {
+                frozen: FrozenRef {
+                    shape: gap.frozen.clone().unwrap(),
+                    origin: TyVarId(gap.start as u32),
+                    node,
+                },
+                rank: 0,
+            }),
+        };
+        let t = match thaw {
+            Err(t) => t,
+            Ok(slot) => {
+                crate::counters::UF_STORED_SLOTS.bump();
+                crate::counters::UF_THAWED_SLOTS.bump();
+                let (t, copied) = self.thawed.insert(id, slot);
+                self.note_copied(copied);
+                crate::counters::UF_PEAK_SLOTS.note(self.stored_len() as u64);
+                t
+            }
+        };
+        let (slot, copied) = self.thawed.slots.get_mut(t);
+        if copied > 0 {
+            crate::counters::UF_COPIED_SLOTS.add(copied);
+        }
         #[cfg(test)]
         {
-            self.copied += _copied;
+            self.copied += copied;
         }
         slot
+    }
+
+    /// The slot of `id` as an owned value: a virtual ID reads as the frozen
+    /// node it stands for (tests only).
+    #[cfg(test)]
+    fn slot_for_test(&self, id: usize) -> Slot {
+        match self.view(id) {
+            SlotView::Root(content, rank) => Slot::Root {
+                content: content.clone(),
+                rank,
+            },
+            SlotView::Link(p) => Slot::Link(p),
+            SlotView::Frozen(frozen, rank) => Slot::Frozen {
+                frozen: frozen.to_ref(),
+                rank,
+            },
+        }
+    }
+
+    /// The frozen node an interior ID of a frozen range was born as, written
+    /// or not (#350 1c).
+    fn frozen_home(&self, id: TyVarId) -> Option<FrozenView<'_>> {
+        let id = id.0 as usize;
+        if id >= self.logical_len {
+            return None;
+        }
+        let gap = self.gap(id).ok()?;
+        Some(FrozenView {
+            shape: gap.frozen.as_ref()?,
+            origin: TyVarId(gap.start as u32),
+            node: id - gap.start,
+        })
+    }
+
+    /// Where the occurs check marks `id` (a root) visited; `None` for an
+    /// unwritten virtual ID, a frozen node with no children to walk.
+    fn mark_at(&self, id: usize) -> Option<MarkAt> {
+        match self.locate(id) {
+            Loc::Dense(d) => Some(MarkAt::Dense(d)),
+            Loc::Thawed(t) => Some(MarkAt::Thawed(t)),
+            Loc::Virtual(..) => None,
+        }
     }
 }
 
@@ -510,6 +760,66 @@ impl AccessorRowGrants {
     }
 }
 
+/// The interior IDs of frozen nodes unified with an equal frozen node by
+/// linking the two roots only (#350 1c, [`UnionFind::link_equal_ground`]).
+/// Node by node, each interior node of the dropped side would have joined
+/// the class of the matching node of the kept side, which is also a frozen
+/// node of one instance (or that node read one level, its children still
+/// frozen). Two equal sub-trees have the same postorder layout, so the
+/// matching node is at the same offset in the kept side's run. The link
+/// leaves the dropped interior out: nothing can reach it, because a frozen
+/// node hands out no child IDs. A snapshot-held interior ID could still come
+/// back, so the first exposure of one links it to its matching node
+/// ([`UnionFind::redirect_merged`]): the class it joined node by node.
+///
+/// Each entry maps a dropped run `start..end` to the kept run starting at
+/// `target`. Runs never overlap: an enclosing run replaces the runs inside
+/// it. Shared copy-on-write, like the slots.
+#[derive(Clone, Default)]
+struct GroundMerges(Option<Arc<BTreeMap<u32, (u32, u32)>>>);
+
+impl GroundMerges {
+    fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// The kept ID matching `id`, if `id` is inside a dropped run.
+    fn lookup(&self, id: u32) -> Option<TyVarId> {
+        let map = self.0.as_ref()?;
+        let (&start, &(end, target)) = map.range(..=id).next_back()?;
+        (id < end).then(|| TyVarId(target + (id - start)))
+    }
+
+    fn insert(&mut self, start: u32, end: u32, target: u32) {
+        if start >= end {
+            return;
+        }
+        if let Some(map) = &self.0 {
+            if let Some((_, &(e, _))) = map.range(..=start).next_back() {
+                if e >= end {
+                    // Already inside a dropped run (its IDs are redirected).
+                    return;
+                }
+            }
+        }
+        let map = Arc::make_mut(self.0.get_or_insert_with(Default::default));
+        let inside: Vec<u32> = map.range(start..end).map(|(&k, _)| k).collect();
+        for k in inside {
+            map.remove(&k);
+        }
+        map.insert(start, (end, target));
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test seam: every union-find on this thread stores a ground instance
+    /// node by node and unifies equal ground sub-trees node by node, as
+    /// before #350 1d / 1c (the reference of the differential tests).
+    pub(crate) static FORCE_EAGER_GROUND: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
 /// The union-find store. Local to ONE inference run; never global (L1).
 #[derive(Default, Clone)]
 pub struct UnionFind {
@@ -518,6 +828,8 @@ pub struct UnionFind {
     /// Presence guard only: false means this UF has NEVER allocated Frozen
     /// slots. Never reset on rewrite/thaw; this is not a per-root ground fact.
     ground_created: bool,
+    /// Interior runs of frozen nodes linked to an equal frozen node (#350 1c).
+    ground_merges: GroundMerges,
     /// Monotonic graph-ingress deny: public Content has contained a future,
     /// self-at-birth, or reserved-hole child. Clones carry this history even
     /// after that edge is removed. Never infer ownership from newest ID alone.
@@ -576,6 +888,8 @@ pub struct UnionFind {
 #[derive(Default)]
 struct OccursScratch {
     mark: Vec<u32>,
+    /// Marks of thawed virtual IDs (#350 1d), by their thawed slot.
+    mark_thawed: Vec<u32>,
     epoch: u32,
     stack: Vec<TyVarId>,
 }
@@ -605,9 +919,24 @@ impl UnionFind {
         self.slots.len()
     }
 
-    /// All descriptor nodes get the original dense LIVE IDs, in postorder.
-    /// No ID is a reservation/hole, and only the root is returned at birth.
+    /// All descriptor nodes get the original logical IDs, in postorder, and
+    /// only the root is returned at birth. Only the root is stored: the
+    /// interior nodes are a frozen range of virtual IDs (#350 1d,
+    /// [`SkippedIds`]), so an instance costs one slot whatever its size.
     pub(crate) fn fresh_ground_constructor(&mut self, shape: Arc<GroundShape>) -> TyVarId {
+        self.ground_created = true;
+        crate::counters::UF_FROZEN_SLOTS.add(shape.nodes.len() as u64);
+        #[cfg(test)]
+        if FORCE_EAGER_GROUND.with(|f| f.get()) {
+            return self.fresh_ground_eager(shape);
+        }
+        self.slots.push_frozen(shape)
+    }
+
+    /// The reference of the differential tests: one stored frozen slot per
+    /// node, as before #350 1d (tests only).
+    #[cfg(test)]
+    fn fresh_ground_eager(&mut self, shape: Arc<GroundShape>) -> TyVarId {
         let start = self.slots.len();
         let end = start
             .checked_add(shape.nodes.len())
@@ -617,8 +946,6 @@ impl UnionFind {
             "type-variable ID limit exceeded"
         );
         let origin = TyVarId(start as u32);
-        self.ground_created = true;
-        crate::counters::UF_FROZEN_SLOTS.add(shape.nodes.len() as u64);
         for node in 0..shape.nodes.len() {
             self.slots.push(Slot::Frozen {
                 frozen: FrozenRef {
@@ -641,16 +968,16 @@ impl UnionFind {
         if !self.ground_created || !self.slots.is_live_id(id) {
             return;
         }
+        if !self.ground_merges.is_empty() {
+            self.redirect_merged(id);
+        }
         let mut cursor = self.root_raw(id);
         let mut ancestors = Vec::new();
-        loop {
-            let (origin, parent) = match &self.slots[cursor.0 as usize] {
-                Slot::Frozen { frozen, .. } => match frozen.shape.parents[frozen.node] {
-                    Some(parent) => (frozen.origin, parent),
-                    None => break,
-                },
-                _ => break,
+        while let SlotView::Frozen(frozen, _) = self.slots.view(cursor.0 as usize) {
+            let Some(parent) = frozen.shape.parents[frozen.node] else {
+                break;
             };
+            let origin = frozen.origin;
             let parent_id = TyVarId(
                 origin
                     .0
@@ -658,7 +985,7 @@ impl UnionFind {
                     .expect("ground ID limit"),
             );
             let root = self.root_raw(parent_id);
-            if !matches!(&self.slots[root.0 as usize],Slot::Frozen { frozen,.. } if frozen.origin==origin && frozen.node==parent)
+            if !matches!(self.slots.view(root.0 as usize), SlotView::Frozen(frozen, _) if frozen.origin == origin && frozen.node == parent)
             {
                 break;
             }
@@ -670,15 +997,172 @@ impl UnionFind {
         }
     }
 
+    /// An interior ID of a frozen node that [`Self::link_equal_ground`]
+    /// dropped joins the class of the matching node of the kept side, as a
+    /// node-by-node unify would have made it, before anything reads it
+    /// (see [`GroundMerges`]). Only an ID still its own frozen root, the
+    /// node it was born as, is redirected; the kept node may itself be in a
+    /// dropped run, so this follows the chain.
+    fn redirect_merged(&mut self, id: TyVarId) {
+        let mut cur = self.root_raw(id);
+        loop {
+            let own = matches!(self.slots.view(cur.0 as usize),
+                SlotView::Frozen(f, _) if f.id(f.node) == cur);
+            if !own {
+                return;
+            }
+            let Some(target) = self.ground_merges.lookup(cur.0) else {
+                return;
+            };
+            *self.slots.get_mut(cur.0 as usize) = Slot::Link(target);
+            cur = self.root_raw(target);
+        }
+    }
+
+    /// The root of `id`'s class as node-by-node unification would have made
+    /// it: an interior ID of a dropped run is in its kept node's class
+    /// ([`GroundMerges`]), before its first exposure links it there. Reads
+    /// only.
+    fn merged_root(&self, id: TyVarId) -> TyVarId {
+        let mut cur = self.root_raw(id);
+        if self.ground_merges.is_empty() {
+            return cur;
+        }
+        loop {
+            let own = matches!(self.slots.view(cur.0 as usize),
+                SlotView::Frozen(f, _) if f.id(f.node) == cur);
+            match self.ground_merges.lookup(cur.0) {
+                Some(target) if own => cur = self.root_raw(target),
+                _ => return cur,
+            }
+        }
+    }
+
+    /// The frozen node whose layout `x`'s class has (#350 1c): the class
+    /// is that node, or it holds an equal frozen node, or its content is that
+    /// node read one level (each child in the class of that node's child ID)
+    /// with each child's class again of that child's layout. Node by node, a unify with such a class
+    /// pairs each node of the other side with the class of the matching ID
+    /// of that node's run, so the run is the kept side of a link. Reads only.
+    fn frozen_layout(&self, x: TyVarId) -> Option<FrozenView<'_>> {
+        let r = self.root_raw(x);
+        let flat = match self.slots.view(r.0 as usize) {
+            SlotView::Frozen(f, _) => return Some(f),
+            SlotView::Root(Content::Structure(flat), _) => flat,
+            _ => return None,
+        };
+        // The node it was read from: the parent of the home of a child born
+        // in a frozen range.
+        let child = crate::unify::flat_children(flat)
+            .into_iter()
+            .find_map(|c| self.slots.frozen_home(c))?;
+        let node = FrozenView {
+            shape: child.shape,
+            origin: child.origin,
+            node: child.shape.parents[child.node]?,
+        };
+        self.has_layout(x, node).then_some(node)
+    }
+
+    /// Does `x`'s class have the layout of frozen node `a` (see
+    /// [`Self::frozen_layout`])? Reads only.
+    fn has_layout(&self, x: TyVarId, a: FrozenView<'_>) -> bool {
+        base::ensure_stack(|| {
+            let r = self.root_raw(x);
+            let flat = match self.slots.view(r.0 as usize) {
+                SlotView::Frozen(f, _) => return f.same_subtree(&a),
+                SlotView::Root(Content::Structure(flat), _) => flat,
+                _ => return false,
+            };
+            // The child is in the class of the matching ID of `a`'s run:
+            // node by node pairs the other side's node with that class.
+            let child = |c: TyVarId, n: usize| {
+                (c == a.id(n) || self.merged_root(c) == self.merged_root(a.id(n)))
+                    && self.has_layout(
+                        c,
+                        FrozenView {
+                            shape: a.shape,
+                            origin: a.origin,
+                            node: n,
+                        },
+                    )
+            };
+            match (flat, a.ground()) {
+                (FlatTy::App(n, xs), GroundNode::App(m, ys)) => {
+                    n == m && xs.len() == ys.len() && xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
+                }
+                (FlatTy::Fun(p, q), GroundNode::Fun(c, d)) => child(*p, *c) && child(*q, *d),
+                (FlatTy::Tuple(xs), GroundNode::Tuple(ys)) => {
+                    xs.len() == ys.len() && xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
+                }
+                (FlatTy::Record(fs, None), GroundNode::Record(gs)) => {
+                    fs.len() == gs.len()
+                        && gs
+                            .iter()
+                            .all(|(n, y)| fs.get(n).is_some_and(|&x| child(x, *y)))
+                }
+                (FlatTy::Unit, GroundNode::Unit) => true,
+                _ => false,
+            }
+        })
+    }
+
+    /// Two roots holding the same ground sub-tree, each a frozen node or a
+    /// frozen node read one level (#350 1c, [`Self::frozen_layout`]): link
+    /// the roots instead of unifying node by node. Node by node would union
+    /// every pair of nodes, each keeping its content (a ground type has no
+    /// variable, so no bound, no obligation and no mismatch can arise),
+    /// allocate nothing, and leave one side's content at the root. Here the
+    /// class keeps `ra`'s content, or the content of the side read one level
+    /// (its child IDs may be held), and the other side's interior IDs are a
+    /// dropped run matched to the kept side's run (see [`GroundMerges`]).
+    /// So a use of a ground type thaws nothing. Off once a raw edge is
+    /// unproven (the interior IDs could then be held from outside).
+    fn link_equal_ground(&mut self, ra: TyVarId, rb: TyVarId) -> bool {
+        if self.unproven_raw_edge {
+            return false;
+        }
+        #[cfg(test)]
+        if FORCE_EAGER_GROUND.with(|f| f.get()) {
+            return false;
+        }
+        let la = self.frozen_layout(ra);
+        let lb = self.frozen_layout(rb);
+        let (Some(fa), Some(fb)) = (la, lb) else {
+            return false;
+        };
+        if !fa.same_subtree(&fb) {
+            return false;
+        }
+        let a_frozen = matches!(self.slots.view(ra.0 as usize), SlotView::Frozen(..));
+        let b_frozen = matches!(self.slots.view(rb.0 as usize), SlotView::Frozen(..));
+        // The side whose content the class keeps; the other side's interior
+        // is dropped. Both read one level: neither can drop its children.
+        let (keep, kept, dropped) = match (a_frozen, b_frozen) {
+            (true, _) if !b_frozen => (rb, fb, fa),
+            (_, true) => (ra, fa, fb),
+            _ => return false,
+        };
+        let size = kept.shape.sizes[kept.node];
+        let start = dropped.id(dropped.node + 1 - size).0;
+        let end = dropped.id(dropped.node).0;
+        let target = kept.id(kept.node + 1 - size).0;
+        self.ground_merges.insert(start, end, target);
+        let payload = self.take_payload(keep);
+        self.union_moved_payload(ra, rb, payload);
+        crate::counters::UF_GROUND_LINKS.bump();
+        true
+    }
+
     /// Thaw ONE level at the existing representative, preserving its rank
     /// and all original child IDs. Never allocate new logical UF variables.
     fn materialize_ground(&mut self, root: TyVarId) {
-        let replacement = match &self.slots[root.0 as usize] {
-            Slot::Frozen { frozen, rank } => Some((frozen.content(), *rank)),
+        let replacement = match self.slots.view(root.0 as usize) {
+            SlotView::Frozen(frozen, rank) => Some((frozen.content(), rank)),
             _ => None,
         };
         if let Some((content, rank)) = replacement {
-            self.slots[root.0 as usize] = Slot::Root { content, rank };
+            *self.slots.get_mut(root.0 as usize) = Slot::Root { content, rank };
             #[cfg(test)]
             {
                 self.ground_materializations += 1;
@@ -742,7 +1226,7 @@ impl UnionFind {
         (0..self.slots.len())
             .map(|i| TyVarId(i as u32))
             .filter(|id| self.slots.is_live_id(*id))
-            .filter(|id| matches!(&self.slots[id.0 as usize], Slot::Frozen { .. }))
+            .filter(|id| matches!(self.slots.view(id.0 as usize), SlotView::Frozen(..)))
             .count()
     }
     #[cfg(test)]
@@ -789,11 +1273,8 @@ impl UnionFind {
             return;
         }
         let root = self.find(id);
-        let row = match &self.slots[root.0 as usize] {
-            Slot::Root {
-                content: Content::Structure(FlatTy::Record(_, Some(row))),
-                ..
-            } => Some(*row),
+        let row = match self.slots.view(root.0 as usize) {
+            SlotView::Root(Content::Structure(FlatTy::Record(_, Some(row))), _) => Some(*row),
             _ => None,
         };
         if let Some(row) = row {
@@ -873,7 +1354,7 @@ impl UnionFind {
     /// Read-only ownership bookkeeping. Do not move path-compression earlier
     /// merely because a fresh Content publishes an already-ordinary child.
     fn root_raw(&self, mut v: TyVarId) -> TyVarId {
-        while let Slot::Link(parent) = self.slots[v.0 as usize] {
+        while let SlotView::Link(parent) = self.slots.view(v.0 as usize) {
             v = parent;
         }
         v
@@ -883,16 +1364,16 @@ impl UnionFind {
     fn find_raw(&mut self, mut v: TyVarId) -> TyVarId {
         let root = {
             let mut r = v;
-            while let Slot::Link(p) = self.slots[r.0 as usize] {
+            while let SlotView::Link(p) = self.slots.view(r.0 as usize) {
                 r = p;
             }
             r
         };
-        while let Slot::Link(p) = self.slots[v.0 as usize] {
+        while let SlotView::Link(p) = self.slots.view(v.0 as usize) {
             // A slot that already points at the root is not written: a write
             // copies a chunk a snapshot shares (see `Chunks`).
             if p != root {
-                self.slots[v.0 as usize] = Slot::Link(root);
+                *self.slots.get_mut(v.0 as usize) = Slot::Link(root);
             }
             v = p;
         }
@@ -900,9 +1381,9 @@ impl UnionFind {
     }
 
     fn rank(&self, root: TyVarId) -> u32 {
-        match &self.slots[root.0 as usize] {
-            Slot::Root { rank, .. } | Slot::Frozen { rank, .. } => *rank,
-            Slot::Link(_) => 0,
+        match self.slots.view(root.0 as usize) {
+            SlotView::Root(_, rank) | SlotView::Frozen(_, rank) => rank,
+            SlotView::Link(_) => 0,
         }
     }
 
@@ -913,8 +1394,8 @@ impl UnionFind {
         // Revoke BEFORE an owned Record/row copy can be held across later
         // unification, even when this reader is internal to the unifier.
         self.revoke_accessor_owner(r);
-        match &self.slots[r.0 as usize] {
-            Slot::Root { content, .. } => {
+        match self.slots.view(r.0 as usize) {
+            SlotView::Root(content, _) => {
                 if let Content::Structure(FlatTy::Record(fs, _)) = content {
                     crate::counters::RECORD_FIELDS.add(fs.len() as u64);
                     #[cfg(test)]
@@ -924,8 +1405,20 @@ impl UnionFind {
                 }
                 content.clone()
             }
-            Slot::Link(_) => Content::Flex,
-            Slot::Frozen { .. } => unreachable!("content materialized the root"),
+            SlotView::Link(_) => Content::Flex,
+            SlotView::Frozen(..) => unreachable!("content materialized the root"),
+        }
+    }
+
+    /// The ground descriptor node a ROOT holds while it is frozen (#350
+    /// 1d). Read-back reads such a root straight from its descriptor: while
+    /// a node is frozen no id below it was written (a write exposes the id,
+    /// which thaws its frozen ancestors first), so the descriptor is its
+    /// type, and reading it so stores and thaws nothing.
+    pub(crate) fn frozen_root(&self, root: TyVarId) -> Option<(&GroundShape, usize)> {
+        match self.slots.view(root.0 as usize) {
+            SlotView::Frozen(f, _) => Some((&**f.shape, f.node)),
+            _ => None,
         }
     }
 
@@ -933,12 +1426,9 @@ impl UnionFind {
     /// different shape's record fields. Finding the root may path-compress.
     pub(crate) fn app_name(&mut self, v: TyVarId) -> Option<&Name> {
         let root = self.find(v);
-        match &self.slots[root.0 as usize] {
-            Slot::Root {
-                content: Content::Structure(FlatTy::App(name, _)),
-                ..
-            } => Some(name),
-            Slot::Frozen { frozen, .. } => match &frozen.shape.nodes[frozen.node] {
+        match self.slots.view(root.0 as usize) {
+            SlotView::Root(Content::Structure(FlatTy::App(name, _)), _) => Some(name),
+            SlotView::Frozen(frozen, _) => match frozen.ground() {
                 GroundNode::App(name, _) => Some(name),
                 _ => None,
             },
@@ -957,17 +1447,10 @@ impl UnionFind {
     /// Which of the three cases [`Self::unify_vars`] splits on a ROOT's
     /// content falls in, read in place (no copy of the content).
     fn kind(&self, root: TyVarId) -> Kind {
-        match &self.slots[root.0 as usize] {
-            Slot::Root {
-                content: Content::Error,
-                ..
-            } => Kind::Error,
-            Slot::Root {
-                content: Content::Flex,
-                ..
-            }
-            | Slot::Link(_) => Kind::Flex,
-            Slot::Root { .. } | Slot::Frozen { .. } => Kind::Other,
+        match self.slots.view(root.0 as usize) {
+            SlotView::Root(Content::Error, _) => Kind::Error,
+            SlotView::Root(Content::Flex, _) | SlotView::Link(_) => Kind::Flex,
+            SlotView::Root(..) | SlotView::Frozen(..) => Kind::Other,
         }
     }
 
@@ -976,7 +1459,7 @@ impl UnionFind {
     fn take_content(&mut self, root: TyVarId) -> Content {
         self.revoke_accessor_root(root);
         self.materialize_ground(root);
-        match &mut self.slots[root.0 as usize] {
+        match self.slots.get_mut(root.0 as usize) {
             Slot::Root { content, .. } => std::mem::replace(content, Content::Flex),
             Slot::Link(_) => Content::Flex,
             Slot::Frozen { .. } => unreachable!("take_content materialized root"),
@@ -989,7 +1472,7 @@ impl UnionFind {
         self.revoke_accessor_root(root);
         let rank = self.rank(root);
         match std::mem::replace(
-            &mut self.slots[root.0 as usize],
+            self.slots.get_mut(root.0 as usize),
             Slot::Root {
                 content: Content::Flex,
                 rank,
@@ -1017,7 +1500,7 @@ impl UnionFind {
         self.revoke_accessor_root(v);
         let r = self.find(v);
         let rank = self.rank(r);
-        self.slots[r.0 as usize] = Slot::Root { content, rank };
+        *self.slots.get_mut(r.0 as usize) = Slot::Root { content, rank };
     }
 
     /// `union` by rank, carrying merged content (`UnionFind.hs:106`).
@@ -1042,7 +1525,7 @@ impl UnionFind {
             match payload {
                 RootPayload::Ordinary(content) => self.set_content(ra, content),
                 RootPayload::Frozen(frozen) => {
-                    self.slots[ra.0 as usize] = Slot::Frozen { frozen, rank }
+                    *self.slots.get_mut(ra.0 as usize) = Slot::Frozen { frozen, rank }
                 }
             }
             return;
@@ -1056,8 +1539,8 @@ impl UnionFind {
         if rank_a == rank_b {
             rank += 1;
         }
-        self.slots[child.0 as usize] = Slot::Link(root);
-        self.slots[root.0 as usize] = match payload {
+        *self.slots.get_mut(child.0 as usize) = Slot::Link(root);
+        *self.slots.get_mut(root.0 as usize) = match payload {
             RootPayload::Ordinary(content) => Slot::Root { content, rank },
             RootPayload::Frozen(frozen) => Slot::Frozen { frozen, rank },
         };
@@ -1083,11 +1566,14 @@ impl UnionFind {
         if sc.epoch == 0 {
             // The epoch wrapped: old marks could equal a new one.
             sc.mark.iter_mut().for_each(|m| *m = 0);
+            sc.mark_thawed.iter_mut().for_each(|m| *m = 0);
             sc.epoch = 1;
         }
-        // The walk allocates no variable, so marks sized now cover it.
-        if sc.mark.len() < self.slots.stored_len() {
-            sc.mark.resize(self.slots.stored_len(), 0);
+        // The walk allocates no variable. A `find` may still thaw a virtual
+        // ID of a frozen range (a new stored slot), so a mark past the end
+        // grows the marks.
+        if sc.mark.len() < self.slots.dense.len() {
+            sc.mark.resize(self.slots.dense.len(), 0);
         }
         sc.stack.clear();
         sc.stack.push(v);
@@ -1103,16 +1589,28 @@ impl UnionFind {
                 found = true;
                 break;
             }
-            let mark = &mut sc.mark[self.slots.dense_index(r.0 as usize)];
+            // An unwritten virtual ID is a frozen node: it has no children
+            // to walk, so it needs no mark.
+            let mark = match self.slots.mark_at(r.0 as usize) {
+                None => continue,
+                Some(MarkAt::Dense(d)) => {
+                    if sc.mark.len() <= d {
+                        sc.mark.resize(d + 1, 0);
+                    }
+                    &mut sc.mark[d]
+                }
+                Some(MarkAt::Thawed(t)) => {
+                    if sc.mark_thawed.len() <= t {
+                        sc.mark_thawed.resize(t + 1, 0);
+                    }
+                    &mut sc.mark_thawed[t]
+                }
+            };
             if *mark == sc.epoch {
                 continue;
             }
             *mark = sc.epoch;
-            if let Slot::Root {
-                content: Content::Structure(ft),
-                ..
-            } = &self.slots[r.0 as usize]
-            {
+            if let SlotView::Root(Content::Structure(ft), _) = self.slots.view(r.0 as usize) {
                 match ft {
                     FlatTy::App(_, args) => sc.stack.extend(args.iter().copied()),
                     FlatTy::Fun(a, b) => sc.stack.extend([*a, *b]),
@@ -1176,13 +1674,10 @@ impl UnionFind {
         if ra == rb {
             return self.unify(function, wrapper);
         }
-        let is_fun = match &self.slots[ra.0 as usize] {
-            Slot::Root {
-                content: Content::Structure(FlatTy::Fun(..)),
-                ..
-            } => true,
-            Slot::Frozen { frozen, .. } => {
-                matches!(&frozen.shape.nodes[frozen.node], GroundNode::Fun(..))
+        let is_fun = match self.slots.view(ra.0 as usize) {
+            SlotView::Root(Content::Structure(FlatTy::Fun(..)), _) => true,
+            SlotView::Frozen(frozen, _) => {
+                matches!(frozen.ground(), GroundNode::Fun(..))
             }
             _ => false,
         };
@@ -1200,11 +1695,8 @@ impl UnionFind {
         if r2 != result
             || rb != wrapper
             || !matches!(
-                &self.slots[result.0 as usize],
-                Slot::Root {
-                    content: Content::Flex,
-                    rank: 0
-                }
+                self.slots.view(result.0 as usize),
+                SlotView::Root(Content::Flex, 0)
             )
         {
             return self.unify(function, wrapper);
@@ -1224,11 +1716,8 @@ impl UnionFind {
         if permit.result != result
             || self.unproven_raw_edge
             || !matches!(
-                &self.slots[result.0 as usize],
-                Slot::Root {
-                    content: Content::Flex,
-                    rank: 0
-                }
+                self.slots.view(result.0 as usize),
+                SlotView::Root(Content::Flex, 0)
             )
         {
             return self.unify(value, result);
@@ -1240,11 +1729,8 @@ impl UnionFind {
         if ra != rb
             && rb == result
             && matches!(
-                &self.slots[rb.0 as usize],
-                Slot::Root {
-                    content: Content::Flex,
-                    rank: 0
-                }
+                self.slots.view(rb.0 as usize),
+                SlotView::Root(Content::Flex, 0)
             )
             && matches!(self.kind(ra), Kind::Other)
         {
@@ -1323,6 +1809,10 @@ impl UnionFind {
                 return Ok(());
             }
             (Kind::Other, Kind::Other) => {}
+        }
+        // Two equal ground sub-trees: link the roots (#350 1c).
+        if self.link_equal_ground(ra, rb) {
+            return Ok(());
         }
         // Consume before generic owned Record copies revoke the authority.
         if let Some(result) = self.unify_consumable_accessor_record(ra, rb) {
@@ -1594,8 +2084,8 @@ impl UnionFind {
     pub(crate) fn default_int_literal(&mut self, v: TyVarId) {
         let r = self.find(v);
         let is_lit = matches!(
-            &self.slots[r.0 as usize],
-            Slot::Root { content: Content::FlexSuper(s), .. } if s.has(SuperType::IntLit)
+            self.slots.view(r.0 as usize),
+            SlotView::Root(Content::FlexSuper(s), _) if s.has(SuperType::IntLit)
         );
         if is_lit {
             self.set_content(
@@ -1948,11 +2438,11 @@ impl UnionFind {
                     if !seen.insert(r) {
                         return (fields, Some(r));
                     }
-                    match &self.slots[r.0 as usize] {
-                        Slot::Root {
-                            content: Content::Structure(FlatTy::Record(fs_inner, ext_inner)),
-                            ..
-                        } => {
+                    match self.slots.view(r.0 as usize) {
+                        SlotView::Root(
+                            Content::Structure(FlatTy::Record(fs_inner, ext_inner)),
+                            _,
+                        ) => {
                             crate::counters::RECORD_FIELDS.add(fs_inner.len() as u64);
                             for (k, v) in fs_inner {
                                 fields.entry(k.clone()).or_insert(*v);
@@ -2029,11 +2519,8 @@ impl UnionFind {
                 return Some(result);
             }
         }
-        let (field_vars, has_rest) = match &self.slots[ra.0 as usize] {
-            Slot::Root {
-                content: Content::Structure(FlatTy::Record(fs, None)),
-                ..
-            } => {
+        let (field_vars, has_rest) = match self.slots.view(ra.0 as usize) {
+            SlotView::Root(Content::Structure(FlatTy::Record(fs, None)), _) => {
                 let mut vs = Vec::with_capacity(fields.len());
                 for n in fields.keys() {
                     vs.push(*fs.get(n)?);
@@ -2087,11 +2574,8 @@ impl UnionFind {
             return None;
         }
         let (field, &value) = fields.first_key_value()?;
-        let (old_ext, existing, has_rest) = match &self.slots[base.0 as usize] {
-            Slot::Root {
-                content: Content::Structure(FlatTy::Record(fs, Some(ext))),
-                ..
-            } => {
+        let (old_ext, existing, has_rest) = match self.slots.view(base.0 as usize) {
+            SlotView::Root(Content::Structure(FlatTy::Record(fs, Some(ext))), _) => {
                 let existing = fs.get(field).copied();
                 (*ext, existing, fs.len() > usize::from(existing.is_some()))
             }
@@ -2152,12 +2636,12 @@ impl UnionFind {
         debug_assert_ne!(root, child);
         debug_assert_eq!(self.rank(child), 0, "link_fresh: child must be rank 0");
         if self.rank(root) == 0 {
-            match &mut self.slots[root.0 as usize] {
+            match self.slots.get_mut(root.0 as usize) {
                 Slot::Root { rank, .. } | Slot::Frozen { rank, .. } => *rank = 1,
                 Slot::Link(_) => unreachable!("fresh link root"),
             }
         }
-        self.slots[child.0 as usize] = Slot::Link(root);
+        *self.slots.get_mut(child.0 as usize) = Slot::Link(root);
     }
 
     /// Consume only the sole incoming row edge of a compiler-created
@@ -2174,10 +2658,8 @@ impl UnionFind {
         self.materialize_ground(ra);
         self.materialize_ground(rb);
         let owned = |root: TyVarId| -> Option<(Name, TyVarId, TyVarId)> {
-            let Slot::Root {
-                content: Content::Structure(FlatTy::Record(fields, Some(row))),
-                ..
-            } = &self.slots[root.0 as usize]
+            let SlotView::Root(Content::Structure(FlatTy::Record(fields, Some(row))), _) =
+                self.slots.view(root.0 as usize)
             else {
                 return None;
             };
@@ -2185,11 +2667,8 @@ impl UnionFind {
                 return None;
             }
             if !matches!(
-                &self.slots[row.0 as usize],
-                Slot::Root {
-                    content: Content::Flex,
-                    rank: 0
-                }
+                self.slots.view(row.0 as usize),
+                SlotView::Root(Content::Flex, 0)
             ) {
                 return None;
             }
@@ -2203,22 +2682,16 @@ impl UnionFind {
         } else {
             return None;
         };
-        let (base_value, base_only, old_ext) = match &self.slots[base.0 as usize] {
-            Slot::Root {
-                content: Content::Structure(FlatTy::Record(fields, ext)),
-                ..
-            } => {
+        let (base_value, base_only, old_ext) = match self.slots.view(base.0 as usize) {
+            SlotView::Root(Content::Structure(FlatTy::Record(fields, ext)), _) => {
                 let shared = fields.get(&field).copied();
                 match ext {
                     None if shared.is_none() => return None,
                     Some(old)
                         if *old == row
                             || !matches!(
-                                &self.slots[old.0 as usize],
-                                Slot::Root {
-                                    content: Content::Flex,
-                                    ..
-                                }
+                                self.slots.view(old.0 as usize),
+                                SlotView::Root(Content::Flex, _)
                             ) =>
                     {
                         return None
@@ -2338,11 +2811,7 @@ impl UnionFind {
             nodes += 1;
             let r = self.find(x);
             self.materialize_ground(r);
-            let Slot::Root {
-                content: Content::Structure(ft),
-                ..
-            } = &self.slots[r.0 as usize]
-            else {
+            let SlotView::Root(Content::Structure(ft), _) = self.slots.view(r.0 as usize) else {
                 return None;
             };
             match (ft, t) {
@@ -2510,11 +2979,8 @@ impl UnionFind {
     /// The name of `v`'s root when it is a rigid (annotation) variable.
     fn rigid_name(&mut self, v: TyVarId) -> Option<Name> {
         let r = self.find(v);
-        match &self.slots[r.0 as usize] {
-            Slot::Root {
-                content: Content::Rigid(n),
-                ..
-            } => Some(n.clone()),
+        match self.slots.view(r.0 as usize) {
+            SlotView::Root(Content::Rigid(n), _) => Some(n.clone()),
             _ => None,
         }
     }
@@ -3615,7 +4081,7 @@ mod accessor_export_tests {
             out.push_str(&format!("|{id:?}:{root:?}:{}", uf.rank(root)));
             if all_content || roots.contains(&id) {
                 // Borrowed formatting exports no Content or row IDs.
-                out.push_str(&format!(":{:?}", uf.slots[root.0 as usize]));
+                out.push_str(&format!(":{:?}", uf.slots.slot_for_test(root.0 as usize)));
             }
         }
         out
@@ -3804,7 +4270,7 @@ mod accessor_export_tests {
             let (_, rec, _) = accessor(&mut uf, true);
             // Test-only borrowed inspection isolates individual revocation
             // boundaries. No production factory exposes this raw row.
-            let row = match &uf.slots[rec.0 as usize] {
+            let row = match &uf.slots.slot_for_test(rec.0 as usize) {
                 Slot::Root {
                     content: Content::Structure(FlatTy::Record(_, Some(row))),
                     ..
@@ -3884,7 +4350,7 @@ mod accessor_export_tests {
         )
     }
     fn born_row(uf: &UnionFind, rec: TyVarId) -> TyVarId {
-        match &uf.slots[rec.0 as usize] {
+        match &uf.slots.slot_for_test(rec.0 as usize) {
             Slot::Root {
                 content: Content::Structure(FlatTy::Record(_, Some(row))),
                 ..
@@ -4190,11 +4656,12 @@ mod ground_constructor_tests {
             assert_eq!(root.0 as usize, uf.var_count() - 1);
             let next = uf.fresh_flex();
             assert_eq!(next.0, root.0 + 1);
-            assert_eq!(
-                uf.slots.stored_len(),
-                uf.var_count(),
-                "children are LIVE, not reserved holes"
-            );
+            // Every node is a LIVE id, not a reserved hole, and only the
+            // root is stored: the interior is a frozen range (#350 1d).
+            assert!((0..uf.var_count()).all(|i| uf.slots.is_live_id(TyVarId(i as u32))));
+            if fast {
+                assert_eq!(uf.slots.stored_len(), 3, "prefix, root and next only");
+            }
             assert_eq!(uf.rank(prefix), 0);
             runs.push(snapshot(&uf, &ids(&uf)));
         }
@@ -4355,7 +4822,10 @@ mod ground_constructor_tests {
                 };
                 // BEFORE fresh can mask a missing normalizer publication
                 // barrier: the immutable owner ancestor must already be gone.
-                assert!(matches!(&uf.slots[root.0 as usize], Slot::Root { .. }));
+                assert!(matches!(
+                    &uf.slots.slot_for_test(root.0 as usize),
+                    Slot::Root { .. }
+                ));
                 assert!(ext.is_none());
                 let child = fields[&Name::new("a")];
                 let alias = uf.fresh(Content::Structure(FlatTy::Record(fields, ext)));
@@ -4381,7 +4851,10 @@ mod ground_constructor_tests {
             let mut live = vec![first];
             live.extend((start..uf.var_count()).map(|i| TyVarId(i as u32)));
             assert_eq!(after.0, root.0 + 1);
-            assert_eq!(uf.slots.stored_len(), shape.nodes.len() + 2);
+            if fast {
+                assert_eq!(uf.slots.stored_len(), 3, "first, the root and after only");
+            }
+            assert!(live.iter().all(|&id| uf.slots.is_live_id(id)));
             runs.push(snapshot(&uf, &live));
         }
         assert_eq!(runs[0], runs[1]);
@@ -5338,6 +5811,414 @@ mod owned_application_tests {
             runs[1].0 >= 2 * 129,
             "ordinary real record visits: {}",
             runs[1].0
+        );
+    }
+}
+
+/// #350 1d / 1c: a ground instance is one stored slot and a frozen range of
+/// virtual ids; two equal frozen nodes unify by linking their roots.
+#[cfg(test)]
+mod frozen_range_tests {
+    use super::*;
+    use crate::Ty;
+
+    fn app(name: &str) -> Ty {
+        Ty::App(Name::new(name), vec![])
+    }
+    fn fun(a: Ty, b: Ty) -> Ty {
+        Ty::Fun(Box::new(a), Box::new(b))
+    }
+    /// `Int -> { a : List String, b : ( Float, Color ) }`: 8 nodes.
+    fn sample() -> Ty {
+        fun(
+            app("Int"),
+            Ty::Record(
+                vec![
+                    (
+                        Name::new("a"),
+                        Ty::App(Name::new("List"), vec![app("String")]),
+                    ),
+                    (
+                        Name::new("b"),
+                        Ty::Tuple(vec![app("Float"), app("Domain.Color")]),
+                    ),
+                ],
+                None,
+            ),
+        )
+    }
+    fn shape() -> Arc<GroundShape> {
+        GroundShape::constructor(&sample()).unwrap()
+    }
+    /// The type at `id`, read through `content` (which thaws), to a depth
+    /// (random unifications can build cyclic graphs).
+    fn read(uf: &mut UnionFind, id: TyVarId) -> String {
+        read_to(uf, id, 8)
+    }
+    fn read_to(uf: &mut UnionFind, id: TyVarId, depth: usize) -> String {
+        if depth == 0 {
+            return "..".into();
+        }
+        let d = depth - 1;
+        match uf.content(id) {
+            Content::Structure(FlatTy::App(n, xs)) => {
+                let xs: Vec<String> = xs.into_iter().map(|x| read_to(uf, x, d)).collect();
+                format!("{}[{}]", n.as_str(), xs.join(","))
+            }
+            Content::Structure(FlatTy::Fun(a, b)) => {
+                format!("({} -> {})", read_to(uf, a, d), read_to(uf, b, d))
+            }
+            Content::Structure(FlatTy::Record(fs, ext)) => {
+                let fs: Vec<String> = fs
+                    .into_iter()
+                    .map(|(n, x)| format!("{}:{}", n.as_str(), read_to(uf, x, d)))
+                    .collect();
+                format!("{{{}|{:?}}}", fs.join(","), ext.is_some())
+            }
+            Content::Structure(FlatTy::Tuple(xs)) => {
+                let xs: Vec<String> = xs.into_iter().map(|x| read_to(uf, x, d)).collect();
+                format!("({})", xs.join(","))
+            }
+            other => format!("{other:?}"),
+        }
+    }
+    /// Per id: its class (the smallest id in it) and its type. Ranks and
+    /// representatives are left out: they choose a class's root only.
+    fn classes(uf: &UnionFind) -> Vec<(u32, String)> {
+        let mut uf = uf.clone();
+        let n = uf.var_count();
+        let roots: Vec<TyVarId> = (0..n).map(|i| uf.find(TyVarId(i as u32))).collect();
+        let mut least: HashMap<TyVarId, u32> = HashMap::new();
+        for (i, r) in roots.iter().enumerate() {
+            least.entry(*r).or_insert(i as u32);
+        }
+        (0..n)
+            .map(|i| (least[&roots[i]], read(&mut uf, TyVarId(i as u32))))
+            .collect()
+    }
+    fn eager<R>(f: impl FnOnce() -> R) -> R {
+        FORCE_EAGER_GROUND.with(|g| g.set(true));
+        let out = f();
+        FORCE_EAGER_GROUND.with(|g| g.set(false));
+        out
+    }
+
+    #[test]
+    fn an_instance_stores_its_root_only_and_reads_every_node() {
+        let mut uf = UnionFind::new();
+        let before = uf.fresh_flex();
+        let root = uf.fresh_ground_constructor(shape());
+        let after = uf.fresh_flex();
+        assert_eq!((before.0, root.0, after.0), (0, 8, 9));
+        // Logical ids are unchanged; storage is the root only.
+        assert_eq!(uf.var_count(), 10);
+        assert_eq!(uf.slots.stored_len(), 3);
+        for i in 1..8usize {
+            assert!(uf.slots.is_live_id(TyVarId(i as u32)));
+            match uf.slots.view(i) {
+                SlotView::Frozen(f, 0) => {
+                    assert_eq!(f.origin, TyVarId(1));
+                    assert_eq!(f.node, i - 1);
+                }
+                _ => panic!("id {i} is not a virtual frozen node"),
+            }
+        }
+        // Every node reads as the node-by-node build does.
+        let mut reference = eager(UnionFind::new);
+        let _ = reference.fresh_flex();
+        eager(|| reference.fresh_ground_constructor(shape()));
+        let _ = reference.fresh_flex();
+        assert_eq!(reference.slots.stored_len(), 10);
+        assert_eq!(classes(&uf), classes(&reference));
+    }
+
+    #[test]
+    fn a_write_thaws_only_the_virtual_id_it_writes() {
+        let mut uf = UnionFind::new();
+        let root = uf.fresh_ground_constructor(shape());
+        // Reading the root materialises the stored root, no virtual id.
+        let Content::Structure(FlatTy::Fun(int, _)) = uf.content(root) else {
+            panic!("a function")
+        };
+        assert_eq!(uf.slots.stored_len(), 1);
+        // Binding a variable to the `Int` child writes that child only.
+        let v = uf.fresh_flex();
+        uf.unify(v, int).unwrap();
+        assert_eq!(uf.slots.stored_len(), 3, "the root, v and the thawed child");
+        assert!(matches!(uf.slots.locate(int.0 as usize), Loc::Thawed(_)));
+        let virtual_ids = (0..7usize)
+            .filter(|&i| matches!(uf.slots.locate(i), Loc::Virtual(..)))
+            .count();
+        assert_eq!(virtual_ids, 6, "every other interior id stays virtual");
+        assert_eq!(read(&mut uf, v), "Int[]");
+    }
+
+    #[test]
+    fn a_snapshot_shares_the_range_and_a_rollback_drops_the_thaw() {
+        let mut uf = UnionFind::new();
+        let root = uf.fresh_ground_constructor(shape());
+        let snap = uf.clone();
+        let Content::Structure(FlatTy::Fun(int, _)) = uf.content(root) else {
+            panic!("a function")
+        };
+        let v = uf.fresh_flex();
+        uf.unify(int, v).unwrap();
+        assert!(matches!(uf.slots.locate(int.0 as usize), Loc::Thawed(_)));
+        // The snapshot never saw the write.
+        assert_eq!(snap.slots.stored_len(), 1);
+        assert!(matches!(
+            snap.slots.locate(int.0 as usize),
+            Loc::Virtual(..)
+        ));
+        assert!(matches!(
+            snap.slots.view(root.0 as usize),
+            SlotView::Frozen(..)
+        ));
+        // Rolled back, the store is the snapshot's.
+        uf = snap.clone();
+        assert_eq!(uf.var_count(), 8);
+        assert_eq!(uf.slots.stored_len(), 1);
+        assert_eq!(read(&mut uf, root), read(&mut snap.clone(), root));
+    }
+
+    #[test]
+    fn occurs_walks_thawed_ids_and_skips_unwritten_ones() {
+        for nodewise in [false, true] {
+            let run = || {
+                let mut uf = UnionFind::new();
+                let root = uf.fresh_ground_constructor(shape());
+                let f = uf.fresh_flex();
+                // Thaw the record child and point it at `f`: `root` now holds `f`.
+                let Content::Structure(FlatTy::Fun(_, rec)) = uf.content(root) else {
+                    panic!("a function")
+                };
+                uf.set_content_for_test(rec, Content::Structure(FlatTy::Tuple(vec![f])));
+                let cyclic = uf.unify(f, root).map_err(|m| m.message);
+                // A second instance holds no variable: no infinite type.
+                let other = uf.fresh_ground_constructor(shape());
+                let g = uf.fresh_flex();
+                let fine = uf.unify(g, other).map_err(|m| m.message);
+                (cyclic, fine, uf.occurs_steps_for_test())
+            };
+            let (cyclic, fine, steps) = if nodewise { eager(run) } else { run() };
+            assert!(
+                cyclic.is_err_and(|m| m.contains("infinite")),
+                "nodewise={nodewise}"
+            );
+            assert!(fine.is_ok(), "nodewise={nodewise}");
+            assert!(steps > 0);
+        }
+    }
+
+    #[test]
+    fn equal_ground_roots_link_without_thawing_and_keep_every_type() {
+        // The same descriptor twice, and an equal one built apart.
+        let runs: Vec<_> = [false, true]
+            .into_iter()
+            .map(|nodewise| {
+                let run = || {
+                    let mut uf = UnionFind::new();
+                    let a = uf.fresh_ground_constructor(shape());
+                    let b = uf.fresh_ground_constructor(shape());
+                    let c = uf.fresh_ground_constructor(shape());
+                    uf.unify(a, b).unwrap();
+                    uf.unify(c, a).unwrap();
+                    let stored = uf.slots.stored_len();
+                    (stored, classes(&uf))
+                };
+                if nodewise {
+                    eager(run)
+                } else {
+                    run()
+                }
+            })
+            .collect();
+        assert_eq!(runs[0].0, 3, "three roots, no thaw");
+        assert_eq!(runs[1].0, 24);
+        assert_eq!(runs[0].1, runs[1].1, "the same classes and types");
+    }
+
+    #[test]
+    fn an_equal_sub_tree_of_another_shape_links_and_a_different_one_unifies_nodewise() {
+        let record = Ty::Record(
+            vec![
+                (
+                    Name::new("a"),
+                    Ty::App(Name::new("List"), vec![app("String")]),
+                ),
+                (
+                    Name::new("b"),
+                    Ty::Tuple(vec![app("Float"), app("Domain.Color")]),
+                ),
+            ],
+            None,
+        );
+        let mut uf = UnionFind::new();
+        let whole = uf.fresh_ground_constructor(shape());
+        let part = uf.fresh_ground_constructor(GroundShape::constructor(&record).unwrap());
+        let Content::Structure(FlatTy::Fun(_, rec)) = uf.content(whole) else {
+            panic!("a function")
+        };
+        let before = uf.slots.stored_len();
+        uf.unify(rec, part).unwrap();
+        // `rec` was a virtual id: it is written (the union), nothing below it.
+        assert_eq!(uf.slots.stored_len(), before + 1);
+        assert_eq!(uf.find(rec), uf.find(part));
+        // A bare `Color` is not `Domain.Color` here: node by node, and the
+        // nominal rule still accepts it.
+        let bare = Ty::Tuple(vec![app("Float"), app("Color")]);
+        let tuple = uf.fresh_ground_constructor(GroundShape::constructor(&bare).unwrap());
+        let Content::Structure(FlatTy::Record(fs, _)) = uf.content(part) else {
+            panic!("a record")
+        };
+        assert!(uf.unify(fs[&Name::new("b")], tuple).is_ok());
+    }
+
+    #[test]
+    fn a_held_interior_id_of_the_dropped_side_joins_the_kept_node() {
+        let mut uf = UnionFind::new();
+        let a = uf.fresh_ground_constructor(shape());
+        let b = uf.fresh_ground_constructor(shape());
+        // A snapshot hands out `b`'s children (its root is read there).
+        let mut snap = uf.clone();
+        let Content::Structure(FlatTy::Fun(b_int, b_rec)) = snap.content(b) else {
+            panic!("a function")
+        };
+        drop(snap);
+        // Here `b` is still frozen: the roots link.
+        uf.unify(a, b).unwrap();
+        let Content::Structure(FlatTy::Fun(a_int, a_rec)) = uf.content(a) else {
+            panic!("a function")
+        };
+        // The held ids are the matching nodes of `a`'s class.
+        assert_eq!(uf.find(b_int), uf.find(a_int));
+        assert_eq!(uf.find(b_rec), uf.find(a_rec));
+        // A clash on one is a clash on the other, as node by node.
+        let s = uf.fresh(Content::Structure(FlatTy::App(Name::new("String"), vec![])));
+        assert!(uf.unify(b_int, s).is_err());
+        assert_eq!(read(&mut uf, a_int), "Int[]");
+    }
+
+    #[test]
+    fn no_link_once_a_raw_edge_is_unproven() {
+        let mut uf = UnionFind::new();
+        let a = uf.fresh_ground_constructor(shape());
+        // Publish content over a future id: the guessed-id deny.
+        let future = TyVarId(uf.var_count() as u32 + 5);
+        let _ = uf.fresh(Content::Structure(FlatTy::Tuple(vec![future])));
+        assert!(uf.unproven_raw_edge);
+        let b = uf.fresh_ground_constructor(shape());
+        uf.unify(a, b).unwrap();
+        // Node by node: no run of `b` was dropped.
+        assert!(uf.ground_merges.is_empty());
+    }
+
+    /// Random ground types, built as ranges and node by node, then random
+    /// unifies (roots, interior ids, fresh variables, other instances),
+    /// content reads, snapshots and rollbacks: every result and every id's
+    /// class and type are equal.
+    #[test]
+    fn ranges_and_links_match_the_node_by_node_store_on_random_ground_shapes() {
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                self.0 = self
+                    .0
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                self.0 >> 33
+            }
+            fn below(&mut self, n: usize) -> usize {
+                (self.next() % n as u64) as usize
+            }
+        }
+        const NAMES: [&str; 4] = ["Int", "String", "Domain.Color", "Color"];
+        fn gen(r: &mut Rng, depth: usize) -> Ty {
+            if depth == 0 || r.below(3) == 0 {
+                return if r.below(6) == 0 {
+                    Ty::Unit
+                } else {
+                    app(NAMES[r.below(NAMES.len())])
+                };
+            }
+            match r.below(4) {
+                0 => fun(gen(r, depth - 1), gen(r, depth - 1)),
+                1 => Ty::App(
+                    Name::new(["List", "Maybe"][r.below(2)]),
+                    vec![gen(r, depth - 1)],
+                ),
+                2 => Ty::Tuple((0..2).map(|_| gen(r, depth - 1)).collect()),
+                _ => Ty::Record(
+                    (0..1 + r.below(3))
+                        .map(|i| (Name::new(&format!("f{i}")), gen(r, depth - 1)))
+                        .collect(),
+                    None,
+                ),
+            }
+        }
+        let mut links = 0usize;
+        for seed in 0..300u64 {
+            let mut r0 = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            // A few types, some repeated so equal shapes meet.
+            let types: Vec<Ty> = (0..1 + r0.below(3)).map(|_| gen(&mut r0, 4)).collect();
+            let mut runs = Vec::new();
+            for nodewise in [false, true] {
+                let run = || {
+                    let mut r = Rng(seed | 1);
+                    let mut uf = UnionFind::new();
+                    let mut roots = Vec::new();
+                    for _ in 0..2 + r.below(4) {
+                        let ty = &types[r.below(types.len())];
+                        let shape = GroundShape::constructor(ty).unwrap();
+                        roots.push(uf.fresh_ground_constructor(shape));
+                    }
+                    let mut log = Vec::new();
+                    let mut snap: Option<UnionFind> = None;
+                    for _ in 0..25 {
+                        let n = uf.var_count();
+                        let pick = |r: &mut Rng| {
+                            if r.below(2) == 0 {
+                                roots[r.below(roots.len())]
+                            } else {
+                                TyVarId(r.below(n) as u32)
+                            }
+                        };
+                        let (x, y) = (pick(&mut r), pick(&mut r));
+                        match r.below(9) {
+                            0..=3 => log.push(format!("unify {:?}", uf.unify(x, y).is_ok())),
+                            4 => {
+                                let v = uf.fresh_flex();
+                                log.push(format!("bind {:?}", uf.unify(v, x).is_ok()));
+                            }
+                            5 => snap = Some(uf.clone()),
+                            6 => {
+                                if let Some(s) = &snap {
+                                    uf = s.clone();
+                                    log.push("rollback".into());
+                                }
+                            }
+                            7 => log.push(format!("content {}", read(&mut uf.clone(), x))),
+                            _ => {
+                                let t = uf.fresh(Content::Structure(FlatTy::Tuple(vec![x, y])));
+                                log.push(format!("tuple {t:?}"));
+                            }
+                        }
+                    }
+                    let links = uf.ground_merges.0.as_ref().map_or(0, |m| m.len());
+                    (log, classes(&uf), uf.var_count(), links)
+                };
+                runs.push(if nodewise { eager(run) } else { run() });
+            }
+            links += runs[0].3;
+            assert_eq!(
+                (&runs[0].0, &runs[0].1, runs[0].2),
+                (&runs[1].0, &runs[1].1, runs[1].2),
+                "seed {seed}"
+            );
+        }
+        assert!(
+            links > 50,
+            "the random operations linked only {links} times"
         );
     }
 }

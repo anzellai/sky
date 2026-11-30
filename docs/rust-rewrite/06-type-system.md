@@ -260,6 +260,31 @@ never becomes `Flex` again and only `Flex` / `FlexSuper` roots are printed. The
 `infer_readback_tests` differential runs every corpus def with the skip on and
 off (`ground_close_is_skipped_and_changes_nothing` pins that it fires).
 
+**A ground type costs one slot per use, and equal ground types unify by
+linking their roots (#350 cause 1, v0.32.5).** An instance of a ground type
+(no variable, no `Error`, no open row) keeps the logical ids a node-by-node
+build would take, in postorder, but stores only its root: the interior ids are
+a *frozen range* of virtual ids (`SkippedIds` with a `GroundShape`), each read
+as the frozen node it stands for through `SlotView`. A write to a virtual id
+(a link, a moved payload, a one-level read) *thaws* that one id into its own
+slot (`Slots::get_mut`); nothing else of the range is stored. The occurs check
+marks only stored ids (an unwritten virtual id has no children to walk), and a
+snapshot shares the range and the thawed slots copy-on-write like the dense
+slots. Read-back (`read_back_ref`, `read_back_scheme`) and the variable walks of
+generalisation read a frozen root straight from its descriptor, so they store
+nothing. Two roots whose classes have the layout of equal frozen sub-trees
+(`UnionFind::frozen_layout`: a frozen node, or one read one level whose
+children are, class by class, that node's own children) unify by linking the
+roots (`link_equal_ground`): the dropped frozen side's interior is recorded as a
+run matched by offset to the kept side's run (`GroundMerges`), and its first
+exposure, if ever, links it into the class it would have joined node by node.
+Node by node such a unify only unions equal nodes, allocates nothing and can
+not fail, so every class, content, error and obligation is the same. The
+`infer_readback_tests` differential runs every corpus and example def with the
+ranges and links off (`FORCE_EAGER_GROUND`) and compares the run and the whole
+`World`, and a seeded property test runs random unifies, reads, snapshots and
+rollbacks over random ground shapes against the node-by-node store.
+
 **The #166 call-site harvest is demanded only when it is read, and is linear.**
 When a param's declared type gives no closed record, the close of an update of
 that param reads the closed record its callers pass (`callsite_param_records_query`).

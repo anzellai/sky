@@ -1354,6 +1354,11 @@ impl<'a> Infer<'a> {
             if !seen.insert(r) {
                 return;
             }
+            // A frozen ground node holds no variable (#350 1d): nothing to
+            // collect, and reading it would thaw it.
+            if self.uf.frozen_root(r).is_some() {
+                return;
+            }
             match self.uf.content(r) {
                 Content::Flex => {
                     out.insert(format!("t{}", r.0));
@@ -2688,6 +2693,11 @@ impl<'a> Infer<'a> {
             if !seen.insert(r) {
                 return;
             }
+            // A frozen ground node holds no variable (#350 1d): nothing to
+            // collect, and reading it would thaw it.
+            if self.uf.frozen_root(r).is_some() {
+                return;
+            }
             match self.uf.content(r) {
                 Content::Flex | Content::FlexSuper(_) => out.push(r),
                 Content::Structure(ft) => {
@@ -3839,6 +3849,10 @@ impl<'a> Infer<'a> {
     ) -> Ty {
         crate::counters::READBACK_NODES.bump();
         let r = self.uf.find(v);
+        // A frozen ground node reads straight from its descriptor (#350 1d).
+        if let Some((shape, node)) = self.uf.frozen_root(r) {
+            return shape.to_ty(node);
+        }
         if !seen.insert(r) {
             return Ty::Error; // cycle guard (anyEquivSeen, Solve.hs:1449)
         }
@@ -3978,6 +3992,15 @@ impl<'a> Infer<'a> {
             if let Some(&t) = sink.memo.get(&r) {
                 return (t, false);
             }
+        }
+        // A frozen ground node reads straight from its descriptor (#350 1d):
+        // no cycle, so never tainted.
+        if let Some((shape, node)) = self.uf.frozen_root(r) {
+            let t = shape.intern_into(node, &mut sink.builder);
+            if sink.share_subroots {
+                sink.memo.insert(r, t);
+            }
+            return (t, false);
         }
         seen.insert(r);
         let mut tainted = false;

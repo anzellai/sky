@@ -245,6 +245,21 @@ fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize
                 // Every declared scheme instantiated from an owned rebuild
                 // (#350 P2c): the store walk is the same run.
                 let (_, owned_sum) = drive_with(&world, db, *def, body, mode, false, false, true);
+                // Ground instances stored node by node and equal ground
+                // sub-trees unified node by node (#350 1d / 1c off): every
+                // resolved type, error and obligation is the same.
+                crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(true));
+                let (_, nodewise_sum) = drive(&world, db, *def, body, mode, false);
+                crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(false));
+                if fast_sum != nodewise_sum {
+                    let line = fast_sum
+                        .lines()
+                        .zip(nodewise_sum.lines())
+                        .find(|(a, b)| a != b)
+                        .map(|(a, b)| format!("ranges: {a}\n  nodewise: {b}"))
+                        .unwrap_or_else(|| "line counts differ".to_string());
+                    bad.push(format!("{what}: frozen ranges differ\n  {line}"));
+                }
                 if fast_sum != owned_sum {
                     let line = fast_sum
                         .lines()
@@ -665,6 +680,12 @@ fn world_is_the_same_with_and_without_fast_paths() {
             FORCE_OWNED_SCHEMES.with(|f| f.set(false));
             if fast != owned {
                 bad.push(format!("{label} (schemes instantiated from the store)"));
+            }
+            crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(true));
+            let nodewise = World::build(db);
+            crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(false));
+            if fast != nodewise {
+                bad.push(format!("{label} (frozen ranges and ground links)"));
             }
             // The test is not vacuous: the world has signatures.
             assert!(!fast.value_sigs().is_empty(), "{label}: empty world");

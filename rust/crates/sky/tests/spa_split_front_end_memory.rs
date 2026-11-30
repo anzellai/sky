@@ -118,19 +118,27 @@ const BOUND: f64 = 2.3;
 /// cause 3, v0.32.5 P2b); `sig_materialised_nodes` since the lowerer reads a
 /// signature as a spine whose shared parts are materialised once (P2d);
 /// `body_table_nodes` since a one-shot lowering keeps one type table for all
-/// its defs (P3, cause 5).
+/// its defs (P3, cause 5); `uf_peak_slots` since a ground instance is one
+/// stored slot and equal ground types unify by linking their roots (1d / 1c,
+/// cause 1).
 const ASSERTED: &[&str] = &[
     "goty",
     "decl_nodes",
     "sig_materialised_nodes",
     "body_table_nodes",
+    "uf_peak_slots",
 ];
 
 /// The counters also asserted linear on the app with `distinct` payload
 /// types (`xtask bench-gen --distinct-types`: each `stampK` / `auditK` returns
 /// a record of its own), so a store cannot pass the bound only by sharing
 /// one signature among all the builders.
-const ASSERTED_DISTINCT: &[&str] = &["decl_nodes", "sig_materialised_nodes", "body_table_nodes"];
+const ASSERTED_DISTINCT: &[&str] = &[
+    "decl_nodes",
+    "sig_materialised_nodes",
+    "body_table_nodes",
+    "uf_peak_slots",
+];
 
 /// The phases that must infer each def at most once (`infer_max_per_def`):
 /// the split reads the parent's `infer` memo, and each leg's one-shot

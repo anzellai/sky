@@ -74,6 +74,12 @@ pub static UF_COPIED_SLOTS: Counter = Counter::new();
 /// Union-find slots stored frozen: a node of a ground sub-tree held as a
 /// shared descriptor, not as its own content (#350, cause 1).
 pub static UF_FROZEN_SLOTS: Counter = Counter::new();
+/// Virtual IDs of a frozen range given their own slot by a write (#350 1d):
+/// what a ground instance stores beyond its one root slot.
+pub static UF_THAWED_SLOTS: Counter = Counter::new();
+/// Two frozen nodes holding equal ground sub-trees, unified by linking their
+/// roots instead of node by node (#350 1c).
+pub static UF_GROUND_LINKS: Counter = Counter::new();
 
 /// Payload units (1 + the number of children, per node: a record of n fields
 /// is n + 1) of the hash-consed scheme store held by the declaration core of
@@ -190,6 +196,8 @@ pub struct Snapshot {
     pub uf_clones: u64,
     pub uf_copied_slots: u64,
     pub uf_frozen_slots: u64,
+    pub uf_thawed_slots: u64,
+    pub uf_ground_links: u64,
     pub decl_nodes: u64,
     pub body_table_nodes: u64,
     pub sig_materialised_nodes: u64,
@@ -203,7 +211,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 17] {
+    pub fn fields(&self) -> [(&'static str, u64); 19] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
@@ -216,6 +224,8 @@ impl Snapshot {
             ("uf_clones", self.uf_clones),
             ("uf_copied", self.uf_copied_slots),
             ("uf_frozen", self.uf_frozen_slots),
+            ("uf_thawed", self.uf_thawed_slots),
+            ("uf_ground_links", self.uf_ground_links),
             ("decl_nodes", self.decl_nodes),
             ("body_table_nodes", self.body_table_nodes),
             ("sig_materialised_nodes", self.sig_materialised_nodes),
@@ -241,6 +251,8 @@ impl Snapshot {
             uf_clones: self.uf_clones - earlier.uf_clones,
             uf_copied_slots: self.uf_copied_slots - earlier.uf_copied_slots,
             uf_frozen_slots: self.uf_frozen_slots - earlier.uf_frozen_slots,
+            uf_thawed_slots: self.uf_thawed_slots - earlier.uf_thawed_slots,
+            uf_ground_links: self.uf_ground_links - earlier.uf_ground_links,
             decl_nodes: self.decl_nodes - earlier.decl_nodes,
             body_table_nodes: self.body_table_nodes - earlier.body_table_nodes,
             sig_materialised_nodes: self.sig_materialised_nodes - earlier.sig_materialised_nodes,
@@ -276,6 +288,8 @@ pub fn snapshot() -> Snapshot {
         uf_clones: UF_CLONES.get(),
         uf_copied_slots: UF_COPIED_SLOTS.get(),
         uf_frozen_slots: UF_FROZEN_SLOTS.get(),
+        uf_thawed_slots: UF_THAWED_SLOTS.get(),
+        uf_ground_links: UF_GROUND_LINKS.get(),
         decl_nodes: DECL_NODES.get(),
         body_table_nodes: BODY_TABLE_NODES.get(),
         sig_materialised_nodes: SIG_MATERIALISED_NODES.get(),

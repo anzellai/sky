@@ -376,3 +376,42 @@ largest def and the lowered program, not by the kept tables, so the drop is
 small. The baseline is lowered to these figures. `emit-diff` on
 `01-hello-world`, `09-live-counter`, `20-cli-counter` and the app at N = 24 is
 identical against v0.32.4.
+
+## 1d / 1c: a ground type is one slot per use (cause 1)
+
+Each use of a ground type (a declared type with no variable) stored one
+union-find slot per node, so a def whose N uses each take an N-field `Model`
+held about N² slots (`uf_peak_slots`, ratio 3.53). An instance now keeps its
+logical ids but stores only its root: the interior ids are a frozen range of
+virtual ids, read as the frozen node each stands for, and stored only when
+something writes one (a thaw, counted in `uf_thawed`). Read-back and the
+variable walks of generalisation read a frozen node straight from its
+descriptor. Two classes holding equal frozen sub-trees (a frozen node, or one
+read one level whose children are, class by class, its own children) unify by
+linking their roots (`uf_ground_links`); the dropped side's interior is a run
+matched by offset to the kept side, linked into its class on first exposure,
+so every class, type, error and obligation is the one a node-by-node unify
+gives (the `infer_readback_tests` differential, ranges and links on and off,
+on every corpus and example def and the whole `World`, plus a seeded property
+test of random ground shapes). The earlier finding (P3 froze 81-92% of the
+slots and no phase peak moved) was the frozen slots still being stored one
+per node.
+
+Same Mac, same sizes:
+
+| Counter | parent | split | backend | frontend |
+|---|---|---|---|---|
+| `uf_peak_slots` | 734 / 5439 / 9851 (1.94) | 1101 / 6703 / 13010 (2.13) | 1715 / 26567 / 45822 (1.77) | 2094 / 26572 / 45827 (1.79) |
+| `uf_peak_slots`, `--distinct-types` | 750 / 5439 / 10163 (2.01) | 1101 / 6855 / 13322 (2.12) | 1715 / 26567 / 45822 (1.77) | 2094 / 26572 / 45827 (1.79) |
+| `uf_slots` | 9103 / 39942 / 71970 (2.04) | 4510 / 10343 / 16650 (2.08) | 102847 / 278812 / 461229 (2.04) | 83537 / 355736 / 625129 (1.99) |
+| `uf_thawed` | 1700 / 14066 / 25214 (1.90) | 1140 / 3645 / 6056 (1.96) | 17788 / 43588 / 70920 (2.06) | 12614 / 44712 / 75059 (1.95) |
+
+Before (P3), `uf_peak_slots` was 2144 / 95761 / 332153 (3.53) in the parent and
+the backend, 1965 / 93860 / 328755 (3.56) in the split and 4051 / 138002 /
+462877 (3.43) in the frontend. It is now asserted linear (bound 2.3) in every
+phase, on the plain app and on the app with `distinct` payload types. The
+largest union-find of a leg is now the generated model codec def
+(`spaSsrModelJson_`), not `update`. `uf_frozen` (nodes of the frozen instances,
+not slots) stays about N²: those nodes are no longer stored. Peak heap: parent
+50 / 53 / 59 MB (was 50 / 58 / 78), frontend 59 / 77 / 105 MB (was 59 / 77 /
+116), split and backend unchanged. The baseline is lowered to these figures.
