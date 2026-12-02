@@ -129,6 +129,7 @@ fn spa_build_tree_peak_stays_under_budget() {
             spa: true,
             distinct: false,
             point_free: false,
+            tuple_results: false,
         },
         &app,
     )

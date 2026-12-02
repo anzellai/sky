@@ -2,6 +2,7 @@
 # spa_split_front_end_memory.rs. Lower a figure when a change lowers it.
 # `distinct-parent` and `pointfree-parent`: the parent phase of the app
 # built with `--distinct-types` (and `--point-free`), #350 C2.
+# `tuple-parent`: the same with `--tuple-results`, #350 C4.
 parent 24 52460847
 parent 160 55966210
 parent 320 60805725
@@ -20,3 +21,6 @@ distinct-parent 320 60967469
 pointfree-parent 24 52474041
 pointfree-parent 160 56100630
 pointfree-parent 320 61000617
+tuple-parent 24 52480562
+tuple-parent 160 56149307
+tuple-parent 320 61319465

@@ -571,3 +571,65 @@ in 75.5 s (C3: 67.7 s). The red run of the same gate on the same tree just
 before the bounds took 73.3 s, so most of the difference is run to run
 noise on this Mac; the debug build also checks each pruned occurs answer
 against the whole walk.
+
+## C4: the lowerer keeps Go types, not Sky types (causes 3 and 5)
+
+Wall time first. C3b reported the in-process gate at 75.5 s against 67.7 s at
+C3. The same gate built at `ec4274094` (C3) and at `46d38a649` (C3b), run three
+times each, alternating, on one Mac: medians 81.5 s and 81.6 s (71.6 / 81.5 /
+83.7 s and 71.7 / 83.0 / 81.6 s). There is no slowdown. Another process used
+the CPU at times, so the absolute times move between runs.
+
+The lowerer mapped each def's types to Go one def at a time, and each def
+rebuilt the parts it shares with other defs: each record node of the one
+table once per def (`goty_ref`), the inferred parameter and result types of
+each def for the row-polymorphism flags, each callee's parameter and result
+types at every call site (`goty_in`, an owned `Model` interned as a memo key
+each time), and the type of each fold closure (`closure_elem_positions`).
+Now (doc 07 §3.1):
+
+* `GoMemo`, one per lowering, holds the Go type of each record node of a
+  body table per module, of each signature leaf per module, and of each
+  def's parameter and result slot per module. The other table nodes are still
+  mapped per def and dropped with it.
+* `def_param_tys` / `def_result_tys` hold sources (`TySrc`: a spine part, a
+  body table reference, a small built type), not owned types. The row
+  polymorphism flags and the fold closure positions read table references.
+* A signature part is split at a tuple and an application (`ty::SigPart`),
+  so a distinct result over `Model` shares its `Model` leaf.
+
+New counters: `body_rebuild_retained` (nodes of owned types rebuilt from a
+body table and kept for the lowering) and `body_rebuild_transient` (the rest of
+`body_rebuild`). New shape: `xtask bench-gen --tuple-results`
+(`stampK : Model -> ( Model, { outK : String } )`), in the gate with the
+`tuple-parent` ratchet. Same Mac, N = 24 / 160 / 320:
+
+| Counter | backend before | backend after | frontend before | frontend after |
+|---|---|---|---|---|
+| `goty_keys` | 141247 / 2801103 / 8936437 (3.31) | 50481 / 387004 / 726951 (2.01) | 76434 / 960174 / 2473124 (2.71) | 42760 / 356793 / 677887 (2.02) |
+| `body_rebuild` | 61278 / 1283492 / 4267689 (3.44) | 5366 / 27398 / 46324 (1.86) | 32478 / 649298 / 2003113 (3.19) | 4892 / 33032 / 57216 (1.86) |
+| `body_rebuild_retained` | 290 / 1998 / 3463 (1.86) | 0 / 0 / 0 | 197 / 1905 / 3370 (1.86) | 0 / 0 / 0 |
+| `sig_materialised_nodes` | 6047 / 45488 / 79568 (1.86) | 2486 / 15331 / 26461 (1.87) | 5015 / 44456 / 78536 (1.86) | 1846 / 14691 / 25821 (1.87) |
+| `goty_keys`, `--tuple-results` | 144030 / 3220478 / 10510479 (3.37) | 50055 / 375426 / 706296 (2.02) | 75653 / 1023182 / 2744735 (2.82) | 41932 / 343191 / 653765 (2.03) |
+| `sig_materialised_nodes`, `--tuple-results` | 7088 / 182834 / 591294 (3.32) | 2379 / 13168 / 22654 (1.88) | 4775 / 39867 / 70387 (1.87) | 1727 / 12414 / 21780 (1.88) |
+
+The "before" column is the red run of the new assertions on `46d38a649`.
+`goty_keys`, `body_rebuild`, `body_rebuild_retained` and
+`body_rebuild_transient` are now asserted linear (bound 2.3) in every phase on
+the plain, `--distinct-types`, `--point-free` and `--tuple-results` apps. On
+these apps the retained part was already linear before (the kept owned types
+were small inferred results); it is now zero. The gate also checks that each
+leg lowers once, one-shot (`lower::lowerings`).
+
+A first version kept every node memo for the whole lowering and raised the
+backend peak at N = 320 from 109 to 119 MB. Only the record nodes are now kept
+for the lowering. Peak heap (MB, N = 24 / 160 / 320): backend 65 / 85 / 108,
+frontend 59 / 76 / 102, split 1 / 12 / 38 (point-free and tuple results
+1 / 14 / 43), parent 50 / 53 / 57 to 58. All within the ratchet; the baseline
+adds `tuple-parent`. The whole gate (four shapes now) ran in 87.1 s; the three
+shapes of before took 65.6 s of it (21.0 + 20.6 + 20.6 s plus the warm-up),
+against the 81.5 s median above.
+
+Printed and not asserted, as before (C5 and C6): `scheme_rebuild` (checker
+readers rebuild owned schemes), `dictkey` (the `[E2008]` scan), `uf_frozen`
+(logical ids, not storage).

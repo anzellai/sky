@@ -1,10 +1,30 @@
-//! Retained immutable lowering types; numeric and row decisions stay explicit.
+//! The lowerer's per-def type caches and its Go-type memo for the whole
+//! lowering (#350 C4, cause 5).
+//!
+//! A def's parameter and result types as a caller sees them are kept as a
+//! SOURCE ([`TySrc`]): a part of the def's declared signature spine (one
+//! allocation per stored node for the whole lowering), a reference into the
+//! def's body type table, or a small type built here (a row-polymorphic
+//! `any`, a numeric shape applied, an erased lambda). No owned tree is
+//! rebuilt from a body table to be kept. A reader asks for the Go type
+//! ([`GoMemo`], against a module) or a shape bit ([`TySrc::is_fun`],
+//! [`TySrc::app_name`]), or rebuilds the type for one use ([`TySrc::ty`])
+//! and drops it.
+//!
+//! The Go types are derived from the one table and the spines: [`GoMemo`]
+//! memoises them per (table, reference, module), per (spine leaf, module)
+//! and per (def, slot, module) for the whole lowering, so a `Model` named by
+//! N defs is mapped to Go once per module, not once per def.
 use super::*;
-use std::ops::Deref;
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::sync::Arc;
 
+/// A type held for the whole lowering by the record field catalog
+/// (`record_catalog`): borrowed from a type declaration, or owned.
 pub(super) enum RetainedTy<'a> {
     Borrowed(&'a Ty),
+    #[cfg_attr(not(test), allow(dead_code))]
     Shared(Arc<Ty>),
 }
 // Cloning a selected cache value copies only its immutable owner/reference.
@@ -16,7 +36,7 @@ impl Clone for RetainedTy<'_> {
         }
     }
 }
-impl Deref for RetainedTy<'_> {
+impl std::ops::Deref for RetainedTy<'_> {
     type Target = Ty;
     fn deref(&self) -> &Ty {
         match self {
@@ -32,113 +52,364 @@ impl PartialEq for RetainedTy<'_> {
 }
 impl Eq for RetainedTy<'_> {}
 
-/// A def's result type as a caller sees it (`def_result_tys`): a retained
-/// type, or, when the def returns a function and its signature declares it,
-/// the parts of the def's signature spine (#350). No function type is built
-/// for the spine: a point-free def (`stampK = \m -> …`) would otherwise hold
-/// a copy of every parameter type, `Model` included, for the whole lowering.
-/// A reader peels arrows from the parts ([`RetainedResult::arrow_parts`]),
-/// asks for the shape ([`RetainedResult::is_fun`],
-/// [`RetainedResult::app_name`]), or rebuilds the type for one use
-/// ([`RetainedResult::ty`]) and drops it.
-#[derive(Clone)]
-pub(super) enum RetainedResult<'a> {
-    Ty(RetainedTy<'a>),
-    /// The arrows after the def's value parameters and the type after the
-    /// last arrow: [`ty::SigSpine::result_params`] and [`ty::SigSpine::last`].
-    /// Only for a spine whose result is a function.
+/// Where a def's parameter or result type comes from.
+pub(super) enum TySrc<'a> {
+    /// A part of the def's declared signature spine.
+    Part(&'a ty::SigPart),
+    /// The type after the def's value parameters when the declared
+    /// signature makes it a function: the spine's remaining arrows and its
+    /// last part. Never rebuilt to be lowered.
     Spine(&'a ty::SigSpine),
+    /// The def's own inferred type, by reference into its body table.
+    Body(&'a BodyTypes, ty::tytable::TyRef),
+    /// A type built by the lowerer (`any`, a numeric shape applied, an
+    /// erased row-polymorphic lambda).
+    Owned(Arc<Ty>),
 }
-impl RetainedResult<'_> {
-    /// The type. Borrowed, except for a [`RetainedResult::Spine`], whose
-    /// function type is rebuilt from its parts: drop it after use.
-    pub(super) fn ty(&self) -> std::borrow::Cow<'_, Ty> {
+
+impl Clone for TySrc<'_> {
+    fn clone(&self) -> Self {
         match self {
-            Self::Ty(t) => std::borrow::Cow::Borrowed(&**t),
+            Self::Part(p) => Self::Part(p),
+            Self::Spine(s) => Self::Spine(s),
+            Self::Body(t, r) => Self::Body(t, *r),
+            Self::Owned(t) => Self::Owned(Arc::clone(t)),
+        }
+    }
+}
+
+impl TySrc<'_> {
+    /// The type, rebuilt when it is not held whole: drop it after use.
+    pub(super) fn ty(&self) -> Cow<'_, Ty> {
+        match self {
+            Self::Part(p) => p.ty(),
             Self::Spine(s) => s.result(),
+            Self::Body(t, r) => Cow::Owned(t.get_ref(*r)),
+            Self::Owned(t) => Cow::Borrowed(&**t),
         }
     }
 
     /// Whether the type is a function, without rebuilding it.
     pub(super) fn is_fun(&self) -> bool {
         match self {
-            Self::Ty(t) => matches!(&**t, Ty::Fun(..)),
+            Self::Part(p) => matches!(p.shared().map(|t| &**t), Some(Ty::Fun(..))),
             Self::Spine(_) => true,
+            Self::Body(t, r) => matches!(t.table().view(*r), ty::tytable::View::Fun(..)),
+            Self::Owned(t) => matches!(&**t, Ty::Fun(..)),
         }
     }
 
-    /// The type itself when it is not a spine (a spine is a function).
-    pub(super) fn plain(&self) -> Option<&Ty> {
+    /// Whether the type is a bare variable (or, with `error`, the error
+    /// type), without rebuilding it.
+    pub(super) fn is_var(&self, error: bool) -> bool {
+        let leaf = |t: &Ty| matches!(t, Ty::Var(_)) || (error && matches!(t, Ty::Error));
         match self {
-            Self::Ty(t) => Some(t),
-            Self::Spine(_) => None,
+            Self::Part(p) => p.shared().is_some_and(|t| leaf(t)),
+            Self::Spine(_) => false,
+            Self::Body(t, r) => match t.table().view(*r) {
+                ty::tytable::View::Var(_) => true,
+                ty::tytable::View::Error => error,
+                _ => false,
+            },
+            Self::Owned(t) => leaf(t),
         }
     }
 
-    /// The type as its arrows' parameters and the type after the last
-    /// arrow, borrowed from the parts (no type is built).
-    pub(super) fn arrow_parts(&self) -> (Vec<&Ty>, &Ty) {
-        let (mut params, mut cur): (Vec<&Ty>, &Ty) = match self {
-            Self::Ty(t) => (Vec::new(), t),
-            Self::Spine(s) => (
-                s.result_params().iter().map(|p| &**p).collect(),
-                &**s.last(),
-            ),
-        };
-        while let Ty::Fun(a, b) = cur {
-            params.push(a);
-            cur = b;
+    /// The nominal name at the head of the type, without rebuilding it.
+    pub(super) fn app_name(&self) -> Option<&Name> {
+        match self {
+            Self::Part(p) => p.app_name(),
+            Self::Spine(_) => None,
+            Self::Body(t, r) => t.table().app_name(*r),
+            Self::Owned(t) => match &**t {
+                Ty::App(n, _) => Some(n),
+                _ => None,
+            },
         }
-        (params, cur)
     }
 }
-impl PartialEq for RetainedResult<'_> {
+
+/// Structural (#350 C4, F12): a body reference, a spine part and a built type
+/// are equal when their types are, whichever holds them.
+impl PartialEq for TySrc<'_> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Ty(a), Self::Ty(b)) => a == b,
-            _ => self.arrow_parts() == other.arrow_parts(),
+            (Self::Body(a, r), Self::Body(b, s)) if a.shares_table(b) && r == s => true,
+            (Self::Part(a), Self::Part(b)) if std::ptr::eq(*a, *b) => true,
+            (Self::Spine(a), Self::Spine(b)) if std::ptr::eq(*a, *b) => true,
+            (Self::Owned(a), Self::Owned(b)) if Arc::ptr_eq(a, b) => true,
+            _ => *self.ty() == *other.ty(),
         }
     }
 }
-impl Eq for RetainedResult<'_> {}
+impl Eq for TySrc<'_> {}
 
-pub(super) type ParamTypes<'a> = HashMap<DefId, Vec<RetainedTy<'a>>>;
-pub(super) type ResultTypes<'a> = HashMap<DefId, RetainedResult<'a>>;
+pub(super) type ParamTypes<'a> = HashMap<DefId, Vec<TySrc<'a>>>;
+pub(super) type ResultTypes<'a> = HashMap<DefId, TySrc<'a>>;
 
-fn owned(ty: Ty) -> RetainedTy<'static> {
-    RetainedTy::Shared(Arc::new(ty))
+fn owned<'a>(ty: Ty) -> TySrc<'a> {
+    TySrc::Owned(Arc::new(ty))
 }
 
-fn owned_result(ty: Ty) -> RetainedResult<'static> {
-    RetainedResult::Ty(owned(ty))
+/// A built type derived from a body table, kept for the lowering: counted
+/// in `body_rebuild_retained`.
+fn owned_from_body<'a>(ty: Ty) -> TySrc<'a> {
+    ty::counters::note_retained(&ty);
+    owned(ty)
 }
 
-fn apply_numeric<'a>(
-    shape: Option<&ty::numeric::NumericShape>,
-    ty: RetainedTy<'a>,
-) -> RetainedTy<'a> {
+fn apply_numeric<'a>(shape: Option<&ty::numeric::NumericShape>, src: TySrc<'a>) -> TySrc<'a> {
     match shape {
-        None | Some(ty::numeric::NumericShape::None) => ty,
-        Some(shape) => owned(shape.apply(&ty)),
+        None | Some(ty::numeric::NumericShape::None) => src,
+        Some(shape) => {
+            let from_body = matches!(src, TySrc::Body(..));
+            let t = shape.apply(&src.ty());
+            if from_body {
+                owned_from_body(t)
+            } else {
+                owned(t)
+            }
+        }
     }
 }
 
-#[cfg(test)]
-fn owned_signature_parameters(sig: &Ty) -> Vec<Ty> {
-    let mut out = Vec::new();
-    let mut current = sig;
-    while let Ty::Fun(a, b) = current {
-        out.push((**a).clone());
-        current = b;
+/// The Go types of the lowering, memoised for every def (#350 C4): one map
+/// per (body table, module) of the RECORD nodes (each rebuilt and resolved
+/// once there, not once per def; the other nodes are mapped from their
+/// children per def, as before, and dropped with the def), one per (spine
+/// leaf or built type, module), one per (def, slot, module). A def slot
+/// keeps the nominal names `collect_named` found in it, which a reader adds
+/// to its def's `used_types`.
+///
+/// A body table is keyed by its address. Every table a key names belongs to
+/// a def of the lowering, and the defs outlive the memo, so an address is
+/// never reused while the memo lives. A leaf is keyed by its address and the
+/// memo holds the `Arc`, so it cannot be reused either.
+///
+/// Every value is what `goty` computes for the type at the top level, where
+/// no record is mid-resolution and there are no type parameters: a pure
+/// function of the type, the env and the module, so a hit equals a fresh
+/// call (the same rule as `TypeEnv::goty_cache`).
+#[derive(Default)]
+pub(super) struct GoMemo {
+    modules: RefCell<HashMap<String, u32>>,
+    records: RefCell<HashMap<(usize, u32), HashMap<ty::tytable::TyRef, GoTy>>>,
+    leaves: RefCell<HashMap<(usize, u32), Leaf>>,
+    defs: RefCell<HashMap<(DefId, u32, u32), Named>>,
+}
+
+/// A Go type and the nominal names in it.
+pub(super) type Named = (GoTy, Arc<[String]>);
+
+/// A materialised leaf, held so its address is not reused, and its Go type.
+type Leaf = (Arc<Ty>, Named);
+
+fn named(g: GoTy) -> Named {
+    let mut names = Vec::new();
+    collect_named(&g, &mut names);
+    (g, names.into())
+}
+
+/// The slot of a def's result in [`GoMemo`]'s def map.
+const RESULT_SLOT: u32 = u32::MAX;
+
+impl GoMemo {
+    /// A small id per module (`None`, no module, is `"\0"`, never a
+    /// module name).
+    fn module(&self, m: Option<&str>) -> u32 {
+        let name = m.unwrap_or("\0");
+        let mut mods = self.modules.borrow_mut();
+        if let Some(i) = mods.get(name) {
+            return *i;
+        }
+        let i = mods.len() as u32;
+        mods.insert(name.to_string(), i);
+        i
     }
-    out
+
+    /// The Go type of the type at `r` in `types`' table, in `module`, with
+    /// the caller's memo of the other nodes (one table and module per memo).
+    pub(super) fn body_with(
+        &self,
+        env: &TypeEnv,
+        types: &BodyTypes,
+        r: ty::tytable::TyRef,
+        module: Option<&str>,
+        nodes: &mut HashMap<ty::tytable::TyRef, GoTy>,
+    ) -> GoTy {
+        let key = (types.table_id(), self.module(module));
+        let mut records = std::mem::take(self.records.borrow_mut().entry(key).or_default());
+        let g =
+            crate::goty::sky_ty_ref_to_go_with(types.table(), r, env, module, nodes, &mut records);
+        *self
+            .records
+            .borrow_mut()
+            .get_mut(&key)
+            .expect("entry made above") = records;
+        g
+    }
+
+    /// [`GoMemo::body_with`] with a memo of its own.
+    pub(super) fn body(
+        &self,
+        env: &TypeEnv,
+        types: &BodyTypes,
+        r: ty::tytable::TyRef,
+        module: Option<&str>,
+    ) -> Named {
+        named(self.body_with(env, types, r, module, &mut HashMap::new()))
+    }
+
+    /// The Go type of a materialised leaf (a spine leaf or a built type),
+    /// in `module`.
+    pub(super) fn leaf(&self, env: &TypeEnv, t: &Arc<Ty>, module: Option<&str>) -> Named {
+        let key = (Arc::as_ptr(t) as usize, self.module(module));
+        if let Some((_, hit)) = self.leaves.borrow().get(&key) {
+            return hit.clone();
+        }
+        let v = named(sky_ty_to_go_in(t, env, module));
+        self.leaves
+            .borrow_mut()
+            .insert(key, (Arc::clone(t), v.clone()));
+        v
+    }
+
+    /// The Go type of a spine part, in `module`: its leaves from the memo,
+    /// a split part composed from them.
+    pub(super) fn part(&self, env: &TypeEnv, p: &ty::SigPart, module: Option<&str>) -> Named {
+        match p {
+            ty::SigPart::Shared(t) => self.leaf(env, t, module),
+            _ => named(crate::goty::sig_part_to_go(p, env, module, &mut |t| {
+                self.leaf(env, t, module).0
+            })),
+        }
+    }
+
+    /// The Go type of `src`, in `module`.
+    pub(super) fn src(&self, env: &TypeEnv, src: &TySrc<'_>, module: Option<&str>) -> Named {
+        match src {
+            TySrc::Part(p) => self.part(env, p, module),
+            TySrc::Spine(s) => {
+                // `p0 -> … -> last` maps arrow by arrow, as `go_ty` does.
+                let mut g = self.part(env, s.last(), module).0;
+                for p in s.result_params().iter().rev() {
+                    ty::counters::GOTY_NODES.bump();
+                    g = GoTy::Func(vec![self.part(env, p, module).0], Box::new(g));
+                }
+                named(g)
+            }
+            TySrc::Body(t, r) => self.body(env, t, *r, module),
+            TySrc::Owned(t) => self.leaf(env, t, module),
+        }
+    }
+
+    /// The Go type of def `d`'s parameter `i` (or its result, `None`) from
+    /// `src`, in `module`, memoised per def.
+    pub(super) fn def_slot(
+        &self,
+        env: &TypeEnv,
+        d: DefId,
+        slot: Option<usize>,
+        src: &TySrc<'_>,
+        module: Option<&str>,
+    ) -> Named {
+        let key = (
+            d,
+            slot.map_or(RESULT_SLOT, |i| i as u32),
+            self.module(module),
+        );
+        if let Some(hit) = self.defs.borrow().get(&key) {
+            return hit.clone();
+        }
+        let v = self.src(env, src, module);
+        self.defs.borrow_mut().insert(key, v.clone());
+        v
+    }
+}
+
+/// Row-polymorphism flags of a def (`row_poly_flags`) read from its body
+/// table by reference: no parameter or result type is rebuilt. `collides`
+/// gets the reference of a position whose open row the TUPLE rule may flag.
+pub(super) fn row_poly_flags_ref(
+    body: &Body,
+    types: &BodyTypes,
+    collides: &mut dyn FnMut(ty::tytable::TyRef) -> bool,
+) -> (Vec<bool>, bool) {
+    let params: Vec<Option<ty::tytable::TyRef>> = body
+        .params
+        .iter()
+        .map(|p| match &body.pats[*p] {
+            Pattern::Var(id) => types.local_ref(*id),
+            _ => None,
+        })
+        .collect();
+    row_poly_positions_ref(types.table(), &params, types.result_ref(), collides)
+}
+
+/// [`row_poly_positions`] over table references (the same rules).
+pub(super) fn row_poly_positions_ref(
+    table: &ty::tytable::TyTable,
+    params: &[Option<ty::tytable::TyRef>],
+    result: Option<ty::tytable::TyRef>,
+    collides: &mut dyn FnMut(ty::tytable::TyRef) -> bool,
+) -> (Vec<bool>, bool) {
+    use ty::tytable::View;
+    let ext = |r: Option<ty::tytable::TyRef>| match r.map(|r| table.view(r)) {
+        Some(View::Record(_, Some(n))) => Some(n.clone()),
+        _ => None,
+    };
+    let result_exts: Vec<Name> = match result.map(|r| table.view(r)) {
+        Some(View::Record(_, Some(n))) => vec![n.clone()],
+        Some(View::Tuple(xs)) => xs.iter().filter_map(|x| ext(Some(*x))).collect(),
+        _ => Vec::new(),
+    };
+    let mut old_counts: HashMap<Name, u32> = HashMap::new();
+    for r in params.iter().copied().chain(std::iter::once(result)) {
+        if let Some(n) = ext(r) {
+            *old_counts.entry(n).or_insert(0) += 1;
+        }
+    }
+    let mut new_counts: HashMap<Name, u32> = HashMap::new();
+    for r in params.iter().copied() {
+        if let Some(n) = ext(r) {
+            *new_counts.entry(n).or_insert(0) += 1;
+        }
+    }
+    for n in result_exts {
+        *new_counts.entry(n).or_insert(0) += 1;
+    }
+    let old_shared = |n: &Name| old_counts.get(n).copied().unwrap_or(0) >= 2;
+    let new_shared = |n: &Name| new_counts.get(n).copied().unwrap_or(0) >= 2;
+    let pflags = params
+        .iter()
+        .map(|r| match (ext(*r), r) {
+            (Some(n), Some(r)) => old_shared(&n) || (new_shared(&n) && collides(*r)),
+            _ => false,
+        })
+        .collect();
+    let rflag = ext(result).is_some_and(|n| old_shared(&n))
+        || match result.map(|r| table.view(r)) {
+            Some(View::Tuple(xs)) => xs
+                .iter()
+                .any(|x| ext(Some(*x)).is_some_and(|n| new_shared(&n)) && collides(*x)),
+            _ => false,
+        };
+    (pflags, rflag)
 }
 
 pub(super) fn build_caches<'a>(
     defs: &'a BTreeMap<DefId, DefEntry>,
     env: &TypeEnv,
     record_fields: &RecordFields<'_>,
+    memo: &GoMemo,
 ) -> (ParamTypes<'a>, ResultTypes<'a>) {
+    // `collides` of the row-polymorphism rule: the Go type at the top level
+    // with no module (`sky_ty_to_go`), as before #350 C4.
+    let collides_in =
+        |e: &DefEntry, r: ty::tytable::TyRef| match &memo.body(env, &e.types, r, None).0 {
+            GoTy::Named(n, _) => goty_names_non_model_record(n, record_fields, env),
+            _ => false,
+        };
     let mut def_param_tys: ParamTypes<'_> = HashMap::new();
     for (d, e) in defs {
         // Prefer the DECLARED signature's param types (nominal, e.g.
@@ -160,25 +431,25 @@ pub(super) fn build_caches<'a>(
         // callers as `any` — matching the `any` Go signature `lower_def` emits —
         // so the caller widens its argument instead of coercing it DOWN to a
         // closed struct (which would drop the row-carried fields).
-        let collides = |t: &Ty| match &sky_ty_to_go(t, &env) {
-            GoTy::Named(n, _) => goty_names_non_model_record(n, &record_fields, &env),
-            _ => false,
-        };
-        let (rp_params, _rp_result) = row_poly_flags(&e.body, &e.types, &collides);
+        let (rp_params, _rp_result) =
+            row_poly_flags_ref(&e.body, &e.types, &mut |r| collides_in(e, r));
         let mut ptys = Vec::new();
         for (i, p) in e.body.params.iter().enumerate() {
-            let inferred = || match &e.body.pats[*p] {
-                Pattern::Var(lid) => e.types.local(*lid).unwrap_or(Ty::Var(Name::new("any"))),
-                _ => Ty::Var(Name::new("any")),
-            };
             // Take the sig param type when it is concrete enough to be useful
             // (not a bare type variable — a rigid `msg`/`a` gives no more than
             // the inferred type and would erase to `any` anyway).
             let t = match sig_ptys.as_ref().and_then(|ps| ps.get(i)) {
-                Some(st) if !matches!(&**st, Ty::Var(_)) => RetainedTy::Borrowed(&**st),
+                Some(st) if !st.is_var() => TySrc::Part(st),
                 // Row-poly + no concrete annotation → `any`.
                 _ if *rp_params.get(i).unwrap_or(&false) => owned(Ty::Var(Name::new("any"))),
-                _ => owned(inferred()),
+                // The inferred type, by reference: never rebuilt to be kept.
+                _ => match &e.body.pats[*p] {
+                    Pattern::Var(lid) => match e.types.local_ref(*lid) {
+                        Some(r) => TySrc::Body(&e.types, r),
+                        None => owned(Ty::Var(Name::new("any"))),
+                    },
+                    _ => owned(Ty::Var(Name::new("any"))),
+                },
             };
             // Keep the SECOND numeric application, including after a rewritten
             // signature; exact None is the only borrowed identity case.
@@ -204,35 +475,30 @@ pub(super) fn build_caches<'a>(
         // The spine's result is the signature after the def's value
         // parameters. A function type is kept as the spine's parts, never
         // rebuilt.
-        let sig_ret: Option<RetainedResult<'_>> = e.sig.as_ref().map(|s| {
+        let sig_ret: Option<TySrc<'_>> = e.sig.as_ref().map(|s| {
             if s.result_is_fun() {
-                RetainedResult::Spine(s)
+                TySrc::Spine(s)
             } else {
-                RetainedResult::Ty(RetainedTy::Borrowed(&**s.last()))
+                TySrc::Part(s.last())
             }
         });
-        let collides = |t: &Ty| match &sky_ty_to_go(t, &env) {
-            GoTy::Named(n, _) => goty_names_non_model_record(n, &record_fields, &env),
-            _ => false,
-        };
-        let (_rp_params, rp_result) = row_poly_flags(&e.body, &e.types, &collides);
+        let (_rp_params, rp_result) =
+            row_poly_flags_ref(&e.body, &e.types, &mut |r| collides_in(e, r));
+        let body_result = || e.types.result_ref().map(|r| TySrc::Body(&e.types, r));
         let t = match sig_ret {
-            Some(st) if !matches!(st.plain(), Some(Ty::Var(_))) => Some(st),
+            Some(st) if !st.is_var(false) => Some(st),
             // Row-poly result + no concrete annotation → `any` (matches the `any`
             // Go return `lower_def` emits + the reflective `rt.RecordUpdate` body).
-            _ if rp_result => Some(owned_result(Ty::Var(Name::new("any")))),
+            _ if rp_result => Some(owned(Ty::Var(Name::new("any")))),
             // A row-polymorphic lambda CAF presents its erased function type —
             // the same one `lower_def` emits (see `caf_lambda_row_poly_ty`).
             None => caf_lambda_row_poly_ty(&e.body, &e.types)
-                .map(owned_result)
-                .or_else(|| e.types.result().map(owned_result)),
-            _ => e.types.result().map(owned_result),
+                .map(owned_from_body)
+                .or_else(body_result),
+            _ => body_result(),
         };
         if let Some(t) = t {
-            let t = match e.numeric.signature.result_after(e.body.params.len()) {
-                None | Some(ty::numeric::NumericShape::None) => t,
-                Some(shape) => owned_result(shape.apply(&t.ty())),
-            };
+            let t = apply_numeric(e.numeric.signature.result_after(e.body.params.len()), t);
             def_result_tys.insert(*d, t);
         }
     }
@@ -253,18 +519,15 @@ pub(super) fn build_caches<'a>(
             let Expr::Var(Res::Def(target)) = &e.body.exprs[root] else {
                 continue;
             };
-            let own_unresolved = match def_result_tys.get(d).map(|t| t.plain()) {
+            let own_unresolved = match def_result_tys.get(d) {
                 None => true,
-                Some(Some(Ty::Var(_))) | Some(Some(Ty::Error)) => true,
-                Some(_) => false,
+                Some(t) => t.is_var(true),
             };
             if !own_unresolved || target == d {
                 continue;
             }
             if let Some(tt) = def_result_tys.get(target).cloned() {
-                if !matches!(tt.plain(), Some(Ty::Var(_) | Ty::Error))
-                    && def_result_tys.get(d) != Some(&tt)
-                {
+                if !tt.is_var(true) && def_result_tys.get(d) != Some(&tt) {
                     def_result_tys.insert(*d, tt);
                     changed = true;
                 }
@@ -276,6 +539,16 @@ pub(super) fn build_caches<'a>(
     }
 
     (def_param_tys, def_result_tys)
+}
+#[cfg(test)]
+fn owned_signature_parameters(sig: &Ty) -> Vec<Ty> {
+    let mut out = Vec::new();
+    let mut current = sig;
+    while let Ty::Fun(a, b) = current {
+        out.push((**a).clone());
+        current = b;
+    }
+    out
 }
 
 /// The pre-#350 caches, from each def's WHOLE owned signature (`whole`, the
@@ -430,10 +703,14 @@ pub(super) struct Snapshot {
     spine_result_param_ptrs: Vec<usize>,
     /// The cached result is the def's spine, not a built type.
     result_is_spine: bool,
+    /// The leaves of every part of the spine, in order.
+    spine_leaf_ptrs: Vec<usize>,
     cache_param_identity: Vec<bool>,
     cache_result_identity: bool,
     parameter_owned: Vec<bool>,
     result_owned: bool,
+    /// The cached result is a reference into the def's body table.
+    result_body: bool,
     numeric_rewrite: bool,
     signature_present: bool,
     source_parameter_widths: Vec<usize>,
@@ -444,13 +721,33 @@ pub(super) struct Snapshot {
     alias_identity: bool,
 }
 
-/// The address a cached result points at: its type, or its spine.
+/// The address a cached result points at: its part, its spine, its body
+/// reference's table, or its built type.
 #[cfg(test)]
-fn result_address(r: &RetainedResult<'_>) -> usize {
+fn result_address(r: &TySrc<'_>) -> (usize, Option<ty::tytable::TyRef>) {
     match r {
-        RetainedResult::Ty(t) => &**t as *const Ty as usize,
-        RetainedResult::Spine(s) => *s as *const ty::SigSpine as usize,
+        TySrc::Part(p) => (*p as *const ty::SigPart as usize, None),
+        TySrc::Spine(s) => (*s as *const ty::SigSpine as usize, None),
+        TySrc::Body(t, r) => (t.table_id(), Some(*r)),
+        TySrc::Owned(t) => (Arc::as_ptr(t) as usize, None),
     }
+}
+
+/// The addresses of every leaf of a spine part, in order.
+#[cfg(test)]
+fn leaf_ptrs(p: &ty::SigPart, out: &mut Vec<usize>) {
+    match p {
+        ty::SigPart::Shared(t) => out.push(Arc::as_ptr(t) as usize),
+        ty::SigPart::Tuple(xs) | ty::SigPart::App(_, xs) => {
+            xs.iter().for_each(|x| leaf_ptrs(x, out))
+        }
+    }
+}
+
+/// The address of a spine part's leaf (`0` for a split part).
+#[cfg(test)]
+fn part_ptr(p: &ty::SigPart) -> usize {
+    p.shared().map_or(0, |t| Arc::as_ptr(t) as usize)
 }
 
 #[cfg(test)]
@@ -511,7 +808,7 @@ pub(super) fn inspect(
             e.name
         );
         for (actual, expected) in actual_params.iter().zip(expected_params) {
-            assert_eq!(&**actual, expected, "parameter value {}", e.name);
+            assert_eq!(&*actual.ty(), expected, "parameter value {}", e.name);
         }
         assert_eq!(
             results.get(d).map(|t| t.ty().into_owned()).as_ref(),
@@ -519,13 +816,50 @@ pub(super) fn inspect(
             "result value {}",
             e.name
         );
-        // A result held as spine parts equals the same type held whole, in
-        // either order, and answers the shape questions without a rebuild.
+        // A result held as spine parts or as a body reference equals the
+        // same type held whole, in either order (F12), and answers the shape
+        // questions without a rebuild.
         if let Some(r) = results.get(d) {
-            let built = RetainedResult::Ty(RetainedTy::Shared(Arc::new(r.ty().into_owned())));
+            let built = TySrc::Owned(Arc::new(r.ty().into_owned()));
             assert!(*r == built && built == *r, "result equality {}", e.name);
             assert_eq!(r.is_fun(), matches!(&*r.ty(), Ty::Fun(..)), "{}", e.name);
-            assert_eq!(r.plain().is_none(), matches!(r, RetainedResult::Spine(_)));
+            assert_eq!(
+                r.is_var(true),
+                matches!(&*r.ty(), Ty::Var(_) | Ty::Error),
+                "{}",
+                e.name
+            );
+            assert_eq!(
+                r.app_name(),
+                match &*r.ty() {
+                    Ty::App(n, _) => Some(n),
+                    _ => None,
+                },
+                "{}",
+                e.name
+            );
+            // The Go type read from the source equals the Go type of the
+            // rebuilt type, in the def's module and in none.
+            let memo = GoMemo::default();
+            for m in [None, Some(e.module_name.as_str())] {
+                assert_eq!(
+                    memo.src(env, r, m).0,
+                    crate::goty::sky_ty_to_go_in(&r.ty(), env, m),
+                    "result Go type {}",
+                    e.name
+                );
+            }
+        }
+        for p in actual_params {
+            let memo = GoMemo::default();
+            for m in [None, Some(e.module_name.as_str())] {
+                assert_eq!(
+                    memo.src(env, p, m).0,
+                    crate::goty::sky_ty_to_go_in(&p.ty(), env, m),
+                    "parameter Go type {}",
+                    e.name
+                );
+            }
         }
         // The spine is the whole signature read in parts.
         let world_ty = whole.get(d);
@@ -533,8 +867,13 @@ pub(super) fn inspect(
         if let (Some(spine), Some(w)) = (&e.sig, world_ty) {
             let n = e.body.params.len();
             let want: Vec<&Ty> = refs(w).into_iter().take(n).collect();
-            let got: Vec<&Ty> = spine.params().iter().map(|p| &**p).collect();
-            assert_eq!(got, want, "spine parameters {}", e.name);
+            let got: Vec<Ty> = spine.params().iter().map(|p| p.ty().into_owned()).collect();
+            assert_eq!(
+                got.iter().collect::<Vec<_>>(),
+                want,
+                "spine parameters {}",
+                e.name
+            );
             assert_eq!(&*spine.result(), after(w, n), "spine result {}", e.name);
             assert_eq!(
                 spine.result_is_fun(),
@@ -544,10 +883,10 @@ pub(super) fn inspect(
             );
             assert_eq!(spine.arrows(), refs(w).len(), "spine arrows {}", e.name);
         }
-        let sig_params: Vec<&Ty> = e
+        let sig_params: Vec<&ty::SigPart> = e
             .sig
             .as_ref()
-            .map(|s| s.params().iter().map(|p| &**p).collect())
+            .map(|s| s.params().iter().collect())
             .unwrap_or_default();
         let alias = match e.body.root.map(|r| &e.body.exprs[r]) {
             Some(Expr::Var(Res::Def(target))) => Some(*target),
@@ -559,39 +898,52 @@ pub(super) fn inspect(
             spine_param_ptrs: e
                 .sig
                 .as_ref()
-                .map(|s| s.params().iter().map(|p| Arc::as_ptr(p) as usize).collect())
+                .map(|s| s.params().iter().map(part_ptr).collect())
                 .unwrap_or_default(),
-            spine_result_ptr: e.sig.as_ref().map(|s| Arc::as_ptr(s.last()) as usize),
+            spine_result_ptr: e.sig.as_ref().map(|s| part_ptr(s.last())),
             spine_result_param_ptrs: e
                 .sig
                 .as_ref()
                 .map(|s| {
-                    s.result_params()
-                        .iter()
-                        .map(|p| Arc::as_ptr(p) as usize)
-                        .collect()
+                    s.result_params().iter().map(part_ptr).collect()
                 })
                 .unwrap_or_default(),
-            result_is_spine: matches!(results.get(d), Some(RetainedResult::Spine(_))),
+            result_is_spine: matches!(results.get(d), Some(TySrc::Spine(_))),
+            spine_leaf_ptrs: e
+                .sig
+                .as_ref()
+                .map(|s| {
+                    let mut out = Vec::new();
+                    s.params()
+                        .iter()
+                        .chain(s.result_params())
+                        .chain(std::iter::once(s.last()))
+                        .for_each(|p| leaf_ptrs(p, &mut out));
+                    out
+                })
+                .unwrap_or_default(),
             cache_param_identity: actual_params
                 .iter()
                 .zip(&sig_params)
-                .map(|(a, b)| std::ptr::eq(&**a, *b))
+                .map(|(a, b)| matches!(a, TySrc::Part(p) if std::ptr::eq(*p, *b)))
                 .collect(),
             cache_result_identity: match (results.get(d), &e.sig) {
-                (Some(RetainedResult::Spine(a)), Some(b)) => std::ptr::eq(*a, b),
-                (Some(RetainedResult::Ty(a)), Some(b)) if !b.result_is_fun() => {
-                    std::ptr::eq(&**a, &**b.last())
+                (Some(TySrc::Spine(a)), Some(b)) => std::ptr::eq(*a, b),
+                (Some(TySrc::Part(a)), Some(b)) if !b.result_is_fun() => {
+                    std::ptr::eq(*a, b.last())
                 }
                 _ => false,
             },
             parameter_owned: actual_params
                 .iter()
-                .map(|t| matches!(t, RetainedTy::Shared(_)))
+                .map(|t| matches!(t, TySrc::Owned(_)))
                 .collect(),
             result_owned: results
                 .get(d)
-                .is_some_and(|t| matches!(t, RetainedResult::Ty(RetainedTy::Shared(_)))),
+                .is_some_and(|t| matches!(t, TySrc::Owned(_))),
+            result_body: results
+                .get(d)
+                .is_some_and(|t| matches!(t, TySrc::Body(..))),
             numeric_rewrite: !matches!(e.numeric.signature, ty::numeric::NumericShape::None),
             signature_present: e.sig.is_some(),
             source_parameter_widths: source_params
@@ -601,7 +953,7 @@ pub(super) fn inspect(
                     _ => 0,
                 })
                 .collect(),
-            parameters: actual_params.iter().map(|t| (**t).clone()).collect(),
+            parameters: actual_params.iter().map(|t| t.ty().into_owned()).collect(),
             result: results.get(d).map(|t| t.ty().into_owned()),
             initially_unresolved: match e.types.result_ref() {
                 None => true,
@@ -633,7 +985,7 @@ mod tests {
             .map(|i| format!("f{i} = {i}"))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("module Main exposing (..)\ntype alias Model = {{ {fields} }}\nretainModel : Model -> Model\nretainModel m = m\nblank : Model\nblank = {{ {values} }}\nunannotatedModel = {{ {values} }}\nmodelAlias = unannotatedModel\naliasAgain = modelAlias\nnumericKeep : number -> number\nnumericKeep x = x + 1\ninferredPlus x = x + 1\nrowModify r = {{ r | f0 = 1 }}\nrowAnnotated : {{ r | f0 : Int }} -> {{ r | f0 : Int }}\nrowAnnotated r = {{ r | f0 = 2 }}\nrowCaf = \\r -> {{ r | f0 = 3 }}\npointFree : Model -> {{ out : Int }}\npointFree = \\m -> {{ out = m.f0 }}\nmain = {{ pf = pointFree, model = retainModel aliasAgain, blank = blank, number = numericKeep 1, inferred = inferredPlus 2, rowFn = rowModify, taggedFn = rowAnnotated, cafFn = rowCaf }}\n")
+        format!("module Main exposing (..)\ntype alias Model = {{ {fields} }}\nretainModel : Model -> Model\nretainModel m = m\nblank : Model\nblank = {{ {values} }}\nunannotatedModel = {{ {values} }}\nmodelAlias = unannotatedModel\naliasAgain = modelAlias\nnumericKeep : number -> number\nnumericKeep x = x + 1\ninferredPlus x = x + 1\nrowModify r = {{ r | f0 = 1 }}\nrowAnnotated : {{ r | f0 : Int }} -> {{ r | f0 : Int }}\nrowAnnotated r = {{ r | f0 = 2 }}\nrowCaf = \\r -> {{ r | f0 = 3 }}\npointFree : Model -> {{ out : Int }}\npointFree = \\m -> {{ out = m.f0 }}\ntupleOut : Model -> ( Model, {{ out : Int }} )\ntupleOut m = ( m, {{ out = m.f0 }} )\nmaybePair : Maybe ( Model, Int ) -> Int\nmaybePair p = 0\nmain = {{ tup = tupleOut blank, mp = maybePair Nothing, pf = pointFree, model = retainModel aliasAgain, blank = blank, number = numericKeep 1, inferred = inferredPlus 2, rowFn = rowModify, taggedFn = rowAnnotated, cafFn = rowCaf }}\n")
     }
     fn capture() -> Vec<Snapshot> {
         let src = source();
@@ -724,13 +1076,40 @@ mod tests {
             matches!(&pf.result, Some(Ty::Fun(a, b)) if matches!(&**a, Ty::Record(fs, None) if fs.len() == WIDTH) && matches!(&**b, Ty::Record(fs, None) if fs.len() == 1))
         );
     }
+    /// A tuple result and an application parameter over `Model` are split
+    /// parts whose `Model` leaf is the one shared allocation (#350 C4); their
+    /// Go types, composed from the leaves, equal the Go types of the rebuilt
+    /// types (checked for every def by `inspect`).
+    #[test]
+    fn tuple_and_application_parts_share_model() {
+        let rows = capture();
+        let model = named(&rows, "retainModel").spine_param_ptrs[0];
+        let tuple = named(&rows, "tupleOut");
+        assert_eq!(tuple.spine_param_ptrs, [model]);
+        // A split part has no single leaf.
+        assert_eq!(tuple.spine_result_ptr, Some(0));
+        assert!(tuple.cache_result_identity && !tuple.result_owned);
+        assert!(
+            matches!(&tuple.result, Some(Ty::Tuple(xs)) if matches!(&xs[0], Ty::Record(fs, None) if fs.len() == WIDTH))
+        );
+        // `Model -> ( Model, { out : Int } )`: both `Model`s are the shared one.
+        assert_eq!(tuple.spine_leaf_ptrs.len(), 3);
+        assert_eq!(tuple.spine_leaf_ptrs[0], model);
+        assert_eq!(tuple.spine_leaf_ptrs[1], model);
+        let pair = named(&rows, "maybePair");
+        assert_eq!(pair.spine_param_ptrs, [0]);
+        // `Maybe ( Model, Int ) -> Int`: the `Model` leaf is shared too.
+        assert_eq!(pair.spine_leaf_ptrs[0], model);
+        assert_eq!(pair.cache_param_identity, [true]);
+    }
+
     #[test]
     fn alias_fixpoint_shares_selected_result_without_borrowing_mutable_map_entries() {
         let rows = capture();
         let origin = named(&rows, "unannotatedModel");
         assert!(
-            !origin.signature_present && origin.result_owned,
-            "alias source must be owned inferred storage"
+            !origin.signature_present && origin.result_body && !origin.result_owned,
+            "alias source is the inferred type by reference, not an owned copy"
         );
         for (name, target) in [
             ("modelAlias", "unannotatedModel"),
@@ -761,8 +1140,10 @@ mod tests {
         assert!(matches!(&numeric.result,Some(Ty::Var(n)) if n.as_str()=="__sky_numeric"));
         let inferred = named(&rows, "inferredPlus");
         assert!(!inferred.signature_present);
-        assert_eq!(inferred.parameter_owned, [true]);
-        assert!(inferred.result_owned);
+        // The inferred types are read by reference into the def's table:
+        // no owned copy is kept for the lowering (#350 C4).
+        assert_eq!(inferred.parameter_owned, [false]);
+        assert!(!inferred.result_owned && inferred.result_body);
         let row = named(&rows, "rowModify");
         assert!(!row.signature_present);
         assert!(matches!(&row.parameters[0],Ty::Var(n) if n.as_str()=="any"));
@@ -788,23 +1169,34 @@ mod tests {
             )],
             None,
         );
-        let borrowed = RetainedTy::Borrowed(&value);
-        let first = RetainedTy::Shared(Arc::new(value.clone()));
-        let second = RetainedTy::Shared(Arc::new(value.clone()));
-        assert!(!std::ptr::eq(&*borrowed, &*first));
-        assert!(!std::ptr::eq(&*first, &*second));
+        let leaf = ty::SigPart::Shared(Arc::new(value.clone()));
+        let part = TySrc::Part(&leaf);
+        let first = TySrc::Owned(Arc::new(value.clone()));
+        let second = TySrc::Owned(Arc::new(value.clone()));
         assert!(
-            borrowed == first && first == second && second == borrowed,
+            part == first && first == second && second == part,
             "alias progress must use structural Ty equality across owners"
         );
+        // A split part equals the same type held as one leaf (F12).
+        let pair = Ty::Tuple(vec![value.clone(), Ty::Unit]);
+        let split = ty::SigPart::Tuple(
+            vec![
+                ty::SigPart::Shared(Arc::new(value.clone())),
+                ty::SigPart::Shared(Arc::new(Ty::Unit)),
+            ]
+            .into(),
+        );
+        let whole = ty::SigPart::Shared(Arc::new(pair.clone()));
+        assert!(split == whole && whole == split);
+        assert!(TySrc::Part(&split) == TySrc::Owned(Arc::new(pair)));
         let mut selected = HashMap::new();
-        selected.insert(DefId(0), borrowed);
+        selected.insert(DefId(0), part);
         let target = second;
         assert!(
             selected.get(&DefId(0)) == Some(&target),
             "equal target must not appear to make fixpoint progress"
         );
-        let different = RetainedTy::Shared(Arc::new(Ty::var("different")));
+        let different = TySrc::Owned(Arc::new(Ty::var("different")));
         assert!(selected.get(&DefId(0)) != Some(&different));
     }
 }

@@ -321,15 +321,65 @@ record aliases", with the subset-record case falling out of ordinary
 **Per reference, not per expression.** The lowerer asks for an expression's or
 a local's type by its reference into the def's `TyTable` (`BodyTypes::expr_ref`)
 and maps it once per distinct reference (`Ctx::goty_ref`, memo per `Ctx`: one
-def, one table, one env, one module). `sky_ty_ref_to_go_in` walks the table node
-by node: a function, tuple or application node gets its Go type from its head
-and its children's Go types, as `go_ty_uncached` computes at the top level, where
-no record is mid-resolution; a record node is rebuilt and resolved by the owned
-path, so record resolution and its cycle guard are unchanged. `app_to_go` takes
-its arguments as a lazy callback shared by both paths. A def whose expressions
-have many distinct types sharing large tails (a `Codec` pipeline) therefore
-costs the size of its table, not the sum of its types. `lower/tests/goty_ref.rs`
-compares the two paths on every node of a table of D1/D2 shapes.
+def, one table, one env, one module). `sky_ty_ref_to_go_with` walks the table
+node by node: a function, tuple or application node gets its Go type from its
+head and its children's Go types, as `go_ty_uncached` computes at the top level,
+where no record is mid-resolution; a record node is rebuilt and resolved by the
+owned path, so record resolution and its cycle guard are unchanged. `app_to_go`
+takes its arguments as a lazy callback shared by both paths. A def whose
+expressions have many distinct types sharing large tails (a `Codec` pipeline)
+therefore costs the size of its table, not the sum of its types.
+`lower/tests/goty_ref.rs` compares the two paths on every node of a table of
+D1/D2 shapes.
+
+### 3.1 One type table, and Go types derived from it (#350 C4)
+
+A build lowers one-shot (`LowerConfig::one_shot`, set from `Until::Emit` only):
+every def's body types are read into ONE table, so a type that N defs share,
+the app's `Model` first, is one node of it (doc 06, cause 5). Every lowering a
+build runs takes that path: `sky build` and `sky check` of a project, of each
+Sky.Spa leg (a child `sky build` / `sky check`), of a desktop, iOS or Android
+shell (a child `sky build`) and of a `sky test` entry (`build_project`). The
+memo path (`Until::EmitKeep`, `front_half_loaded`) has no caller in the CLI or
+the test runner (`every_build_lowering_is_one_shot`), and the memory gate
+checks at run time that each leg lowers once, one-shot (`lower::lowerings`).
+
+The lowerer keeps Go types, never a second set of Sky types:
+
+* **`GoMemo`** (`lower/retained_types.rs`), one per lowering, memoises the Go
+  type of each record node of a body table per module
+  (`sky_ty_ref_to_go_with`'s `records` map), of each materialised signature
+  leaf per module, and of each def's parameter and result slot per module.
+  The other nodes of a body table are mapped per def, as before, and dropped
+  with the def. A record node of the one table is rebuilt and resolved once
+  per module, not once per def.
+* **Def type sources.** `def_param_tys` / `def_result_tys` hold a `TySrc` per
+  slot: a part of the def's signature spine, a reference into the def's body
+  table, or a small type the lowerer builds (a row-polymorphic `any`, a
+  numeric shape applied, an erased row-polymorphic lambda). No owned type is
+  rebuilt from a body table to be kept (`body_rebuild_retained` is zero on the
+  memory gate's apps). Shape questions (`is_fun`, the head name, a bare
+  variable) read the source without a rebuild; a reader that needs the type
+  rebuilds it for one use. Two sources compare by their types, whichever
+  holds them (F12).
+* **Spine parts.** A signature part is split at a tuple and an application
+  (`ty::SigPart`): `( Model, { outK : String } )` is a tuple of two leaves,
+  and the `Model` leaf is the one materialised node all signatures share.
+  `goty::sig_part_to_go` composes the part's Go type from its leaves'.
+* **Caller and callee module.** A slot's Go type is keyed by module: a call
+  types the callee's parameters and result in the CALLEE's module, and a
+  reference to a zero-parameter def is typed in the CALLER's module, as before
+  (F11, `two_modules_declaring_msg_lower_by_module`).
+
+These maps are not a second type table. Their keys are references into the one
+table (or spine leaves of the one declaration store) and their values are Go
+types, which the lowering produced from those references at the top level,
+where the Go type is a pure function of the Sky type, the env and the module.
+They hold no Sky type that another pass reads or that could disagree with the
+table: a hit is the value a fresh `goty` returns. The memo lowering (one table
+per def, the LSP and the tests) emits the same Go
+(`one_shot_lowering_ignores_intake_order_on_every_example`,
+`spa_split_legs_lower_the_same_in_memo_and_one_shot_mode`).
 
 Structs (data records), sealed-interface ADTs, and iota enums are all chosen
 here from the alias/union classification (the Rust port of `classifyAlias`,

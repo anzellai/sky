@@ -175,9 +175,25 @@ pub fn sky_ty_ref_to_go_in(
     cur_mod: Option<&str>,
     memo: &mut HashMap<ty::tytable::TyRef, GoTy>,
 ) -> GoTy {
+    sky_ty_ref_to_go_with(table, r, env, cur_mod, memo, &mut HashMap::new())
+}
+
+/// [`sky_ty_ref_to_go_in`] with a second memo for the record nodes only,
+/// which the caller may keep longer than `memo` (the lowerer keeps one per
+/// table and module for the whole lowering, #350 C4): a record node is
+/// rebuilt and resolved once there, not once per def. Same rules: one
+/// table, env and `cur_mod` per memo.
+pub fn sky_ty_ref_to_go_with(
+    table: &ty::tytable::TyTable,
+    r: ty::tytable::TyRef,
+    env: &TypeEnv,
+    cur_mod: Option<&str>,
+    memo: &mut HashMap<ty::tytable::TyRef, GoTy>,
+    records: &mut HashMap<ty::tytable::TyRef, GoTy>,
+) -> GoTy {
     // A type is as deep as a curried constructor's arity (one arrow per field of
     // a record constructor): grow the stack on demand rather than overflow it.
-    base::ensure_stack(|| sky_ty_ref_to_go_guarded(table, r, env, cur_mod, memo))
+    base::ensure_stack(|| sky_ty_ref_to_go_guarded(table, r, env, cur_mod, memo, records))
 }
 
 fn sky_ty_ref_to_go_guarded(
@@ -186,9 +202,13 @@ fn sky_ty_ref_to_go_guarded(
     env: &TypeEnv,
     cur_mod: Option<&str>,
     memo: &mut HashMap<ty::tytable::TyRef, GoTy>,
+    records: &mut HashMap<ty::tytable::TyRef, GoTy>,
 ) -> GoTy {
     use ty::tytable::TyView;
     if let Some(g) = memo.get(&r) {
+        return g.clone();
+    }
+    if let Some(g) = records.get(&r) {
         return g.clone();
     }
     ty::counters::GOTY_NODES.bump();
@@ -197,25 +217,65 @@ fn sky_ty_ref_to_go_guarded(
         TyView::App(name, args) => app_to_go_with(
             name.as_str(),
             args.len(),
-            &mut |i| sky_ty_ref_to_go_in(table, args[i], env, cur_mod, memo),
+            &mut |i| sky_ty_ref_to_go_with(table, args[i], env, cur_mod, memo, records),
             env,
             cur_mod,
         ),
         TyView::Fun(a, b) => GoTy::Func(
-            vec![sky_ty_ref_to_go_in(table, a, env, cur_mod, memo)],
-            Box::new(sky_ty_ref_to_go_in(table, b, env, cur_mod, memo)),
+            vec![sky_ty_ref_to_go_with(table, a, env, cur_mod, memo, records)],
+            Box::new(sky_ty_ref_to_go_with(table, b, env, cur_mod, memo, records)),
         ),
         TyView::Tuple(xs) => GoTy::Tuple(
             xs.iter()
-                .map(|x| sky_ty_ref_to_go_in(table, *x, env, cur_mod, memo))
+                .map(|x| sky_ty_ref_to_go_with(table, *x, env, cur_mod, memo, records))
                 .collect(),
         ),
         TyView::Unit => GoTy::Unit,
         TyView::Var(_) | TyView::Error => GoTy::Any,
-        TyView::Record(..) => go_ty(&table.get(r), env, cur_mod, &empty),
+        TyView::Record(..) => {
+            let g = go_ty(&table.get(r), env, cur_mod, &empty);
+            records.insert(r, g.clone());
+            return g;
+        }
     };
     memo.insert(r, g.clone());
     g
+}
+
+/// [`sky_ty_to_go_in`] of a declared signature part (`ty::SigPart`),
+/// composed from its leaves: a tuple or an application gets its Go type from
+/// its head and its parts' Go types, as `go_ty_uncached` computes it at the
+/// top level (no record mid-resolution, no type params), and each leaf is
+/// mapped by `leaf` (the lowerer memoises it per leaf and module). Equal by
+/// construction to `sky_ty_to_go_in(&part.ty(), env, cur_mod)`, without
+/// rebuilding a split part (#350 C4).
+pub fn sig_part_to_go(
+    part: &ty::SigPart,
+    env: &TypeEnv,
+    cur_mod: Option<&str>,
+    leaf: &mut dyn FnMut(&std::sync::Arc<Ty>) -> GoTy,
+) -> GoTy {
+    base::ensure_stack(|| match part {
+        ty::SigPart::Shared(t) => leaf(t),
+        ty::SigPart::Tuple(xs) => {
+            ty::counters::GOTY_NODES.bump();
+            GoTy::Tuple(
+                xs.iter()
+                    .map(|x| sig_part_to_go(x, env, cur_mod, leaf))
+                    .collect(),
+            )
+        }
+        ty::SigPart::App(name, args) => {
+            ty::counters::GOTY_NODES.bump();
+            app_to_go_with(
+                name.as_str(),
+                args.len(),
+                &mut |i| sig_part_to_go(&args[i], env, cur_mod, leaf),
+                env,
+                cur_mod,
+            )
+        }
+    })
 }
 
 /// Map a Sky type to Go, resolving the given type-param `Ty::Var`s to a

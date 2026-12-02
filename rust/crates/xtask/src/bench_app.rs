@@ -63,6 +63,13 @@
 //! value parameter, so the lowerer reads its whole signature, `Model -> {
 //! outK : String }`, as the type after its parameters. Without it the output
 //! is unchanged.
+//!
+//! `tuple_results` (v0.32.5, #350, needs `distinct`) gives each payload
+//! builder a tuple result over `Model`: `stampK : Model -> ( Model, { outK :
+//! String } )`, read as `(Tuple.second (stampK model)).outK`. The result is
+//! not a function, so the lowerer reads it as the type after the def's
+//! parameters, and the `Model` inside each of the N distinct results must
+//! still be shared. Without it the output is unchanged.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -87,6 +94,9 @@ pub struct Params {
     /// Each `stampK` / `auditK` is written point-free (see the module docs).
     /// Needs `distinct`.
     pub point_free: bool,
+    /// Each `stampK` / `auditK` returns a tuple over `Model` (see the module
+    /// docs). Needs `distinct`.
+    pub tuple_results: bool,
 }
 
 pub const MIN_FIELDS: usize = 7;
@@ -120,6 +130,9 @@ impl Params {
         }
         if self.point_free && !self.distinct {
             return Err("--point-free needs --distinct-types".to_string());
+        }
+        if self.tuple_results && !self.distinct {
+            return Err("--tuple-results needs --distinct-types".to_string());
         }
         Ok(())
     }
@@ -821,9 +834,12 @@ onOff b =
 "#;
 
 /// The result type of a payload builder `stampK` / `auditK`: `String`, or
-/// with `distinct` a record of its own, `{ outK : String }`.
-fn payload_type(distinct: bool, i: usize) -> String {
-    if distinct {
+/// with `distinct` a record of its own, `{ outK : String }`, and with
+/// `tuple_results` that record paired with `Model`.
+fn payload_type(params: &Params, i: usize) -> String {
+    if params.tuple_results {
+        format!("( Model, {{ out{i} : String }} )")
+    } else if params.distinct {
         format!("{{ out{i} : String }}")
     } else {
         "String".to_string()
@@ -832,8 +848,13 @@ fn payload_type(distinct: bool, i: usize) -> String {
 
 /// The body of a payload builder: `body` itself, or with `distinct` the
 /// record `{ outK = body }` (a multi-line body moves in one level).
-fn payload_value(distinct: bool, i: usize, body: &str) -> String {
-    if distinct {
+fn payload_value(params: &Params, i: usize, body: &str) -> String {
+    if params.tuple_results {
+        format!(
+            "( model\n    , {{ out{i} =\n        {}\n      }}\n    )",
+            body.replace("\n", "\n      ")
+        )
+    } else if params.distinct {
         format!(
             "{{ out{i} =\n        {}\n    }}",
             body.replace("\n", "\n    ")
@@ -846,8 +867,8 @@ fn payload_value(distinct: bool, i: usize, body: &str) -> String {
 /// The definition of payload builder `name{i}`: `name{i} model =` and the
 /// value, or with `point_free` `name{i} =` and a lambda over `model`.
 fn payload_def(params: &Params, name: &str, i: usize, body: &str) -> String {
-    let value = payload_value(params.distinct, i, body);
-    let ty = payload_type(params.distinct, i);
+    let value = payload_value(params, i, body);
+    let ty = payload_type(params, i);
     if params.point_free {
         format!(
             "\n\n{name}{i} : Model -> {ty}\n{name}{i} =\n    \\model ->\n        {}\n",
@@ -859,9 +880,12 @@ fn payload_def(params: &Params, name: &str, i: usize, body: &str) -> String {
 }
 
 /// A call of payload builder `name` on `model`: `name model`, or with
-/// `distinct` the field read `(name model).outK`.
-fn payload_call(distinct: bool, name: &str, i: usize) -> String {
-    if distinct {
+/// `distinct` the field read `(name model).outK`, and with `tuple_results`
+/// `(Tuple.second (name model)).outK`.
+fn payload_call(params: &Params, name: &str, i: usize) -> String {
+    if params.tuple_results {
+        format!("(Tuple.second ({name}{i} model)).out{i}")
+    } else if params.distinct {
         format!("({name}{i} model).out{i}")
     } else {
         format!("{name}{i} model")
@@ -1122,6 +1146,9 @@ fn main_module(plan: &Plan) -> String {
     if plan.params.spa {
         s.push_str("import Sky.Core.List as List\nimport Std.Nav as Nav\n");
     }
+    if plan.params.tuple_results {
+        s.push_str("import Sky.Core.Tuple as Tuple\n");
+    }
     for j in 1..=plan.params.sections() {
         let _ = writeln!(s, "import View.Section{j}");
     }
@@ -1132,11 +1159,10 @@ fn main_module(plan: &Plan) -> String {
          \x20       SignOut ->\n\
          \x20           ( { model | session = Nothing }, Cmd.none )\n",
     );
-    let distinct = plan.params.distinct;
     for a in &plan.arms {
         let (c, f, i) = (a.ctor(), a.field, a.index);
-        let stamp = payload_call(distinct, "stamp", i);
-        let audit = payload_call(distinct, "audit", i);
+        let stamp = payload_call(&plan.params, "stamp", i);
+        let audit = payload_call(&plan.params, "audit", i);
         let arm = match a.kind {
             ArmKind::Load => format!(
                 "        {c} ->\n            ( {{ model | f{f} = Persist.loadItems () }}, Cmd.none )\n"

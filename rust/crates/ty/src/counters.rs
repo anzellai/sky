@@ -78,6 +78,11 @@ pub static SCHEME_REBUILD_NODES: Counter = Counter::new();
 /// Owned `Ty` nodes rebuilt from a body type table (`TyTable::get` of a
 /// [`crate::BodyTypes`] or any other `TyRef` table).
 pub static BODY_REBUILD_NODES: Counter = Counter::new();
+/// Nodes of the owned types rebuilt from a body table (or derived from
+/// one: a numeric shape applied, a row-polymorphic lambda erased) that
+/// the lowerer keeps for the whole lowering in its per-def caches (#350 C4).
+/// The rest of `body_rebuild` is transient: rebuilt for one use and dropped.
+pub static BODY_REBUILD_RETAINED: Counter = Counter::new();
 /// `dictkey::walk` steps (the `[E2008]` scan).
 pub static DICTKEY_NODES: Counter = Counter::new();
 /// Nodes offered to a type table: a body or check table (`TyTableBuilder`)
@@ -212,6 +217,23 @@ pub fn reset_peaks() {
     }
 }
 
+/// Note an owned type the lowerer keeps for the whole lowering
+/// ([`BODY_REBUILD_RETAINED`], in nodes).
+pub fn note_retained(t: &crate::Ty) {
+    fn nodes(t: &crate::Ty) -> u64 {
+        base::ensure_stack(|| {
+            use crate::Ty;
+            1 + match t {
+                Ty::Var(_) | Ty::Unit | Ty::Error => 0,
+                Ty::Fun(a, b) => nodes(a) + nodes(b),
+                Ty::App(_, xs) | Ty::Tuple(xs) => xs.iter().map(nodes).sum(),
+                Ty::Record(fs, _) => fs.iter().map(|(_, x)| nodes(x)).sum(),
+            }
+        })
+    }
+    BODY_REBUILD_RETAINED.add(nodes(t));
+}
+
 /// Payload units of a type tree: 1 + the number of children, summed over its
 /// nodes (the census unit of #350, defined in v0.32.5 P0).
 pub fn payload_units(t: &crate::Ty) -> u64 {
@@ -240,6 +262,7 @@ pub struct Snapshot {
     pub record_compares: u64,
     pub scheme_rebuild_nodes: u64,
     pub body_rebuild_nodes: u64,
+    pub body_rebuild_retained: u64,
     pub dictkey_nodes: u64,
     pub intern_nodes: u64,
     pub goty_key_nodes: u64,
@@ -266,7 +289,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 27] {
+    pub fn fields(&self) -> [(&'static str, u64); 29] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
@@ -278,6 +301,14 @@ impl Snapshot {
             ("record_compares", self.record_compares),
             ("scheme_rebuild", self.scheme_rebuild_nodes),
             ("body_rebuild", self.body_rebuild_nodes),
+            // The owned types the lowerer keeps across defs (#350 C4), and
+            // the rest (derived: rebuilt for one use and dropped), in nodes.
+            ("body_rebuild_retained", self.body_rebuild_retained),
+            (
+                "body_rebuild_transient",
+                self.body_rebuild_nodes
+                    .saturating_sub(self.body_rebuild_retained),
+            ),
             ("dictkey", self.dictkey_nodes),
             ("intern", self.intern_nodes),
             ("goty_keys", self.goty_key_nodes),
@@ -312,6 +343,7 @@ impl Snapshot {
             record_compares: self.record_compares - earlier.record_compares,
             scheme_rebuild_nodes: self.scheme_rebuild_nodes - earlier.scheme_rebuild_nodes,
             body_rebuild_nodes: self.body_rebuild_nodes - earlier.body_rebuild_nodes,
+            body_rebuild_retained: self.body_rebuild_retained - earlier.body_rebuild_retained,
             dictkey_nodes: self.dictkey_nodes - earlier.dictkey_nodes,
             intern_nodes: self.intern_nodes - earlier.intern_nodes,
             goty_key_nodes: self.goty_key_nodes - earlier.goty_key_nodes,
@@ -356,6 +388,7 @@ pub fn snapshot() -> Snapshot {
         record_compares: RECORD_COMPARES.get(),
         scheme_rebuild_nodes: SCHEME_REBUILD_NODES.get(),
         body_rebuild_nodes: BODY_REBUILD_NODES.get(),
+        body_rebuild_retained: BODY_REBUILD_RETAINED.get(),
         dictkey_nodes: DICTKEY_NODES.get(),
         intern_nodes: INTERN_NODES.get(),
         goty_key_nodes: GOTY_KEY_NODES.get(),

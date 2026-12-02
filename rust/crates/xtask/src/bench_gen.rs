@@ -1,13 +1,15 @@
 //! `xtask bench-gen` — write the build-speed benchmark app.
 //!
 //! ```text
-//! cargo run -p xtask -- bench-gen --fields N --arms M --modules K --seed S [--spa] [--distinct-types [--point-free]] --out DIR
+//! cargo run -p xtask -- bench-gen --fields N --arms M --modules K --seed S [--spa] [--distinct-types [--point-free] [--tuple-results]] --out DIR
 //! ```
 //!
 //! `--spa` adds the shapes of a large Sky.Spa app (#350). `--distinct-types`
 //! gives each whole-model payload builder (`stampK`, `auditK`) a type of its
 //! own (#350, v0.32.5); without it the output is unchanged. `--point-free`
-//! (with `--distinct-types`) writes those builders point-free.
+//! (with `--distinct-types`) writes those builders point-free, and
+//! `--tuple-results` (with `--distinct-types`) gives each a tuple result over
+//! `Model`, `( Model, { outK : String } )`.
 //!
 //! The generator is `bench_app.rs`; see its docs for the app's shape.
 
@@ -20,14 +22,15 @@ pub fn run(args: &[String]) -> i32 {
         Ok((params, out)) => match write(params, Path::new(&out)) {
             Ok(lines) => {
                 println!(
-                    "bench-gen: wrote {out} (fields {}, arms {}, modules {}, seed {}{}{}{}): {lines} .sky lines",
+                    "bench-gen: wrote {out} (fields {}, arms {}, modules {}, seed {}{}{}{}{}): {lines} .sky lines",
                     params.fields,
                     params.arms,
                     params.modules,
                     params.seed,
                     if params.spa { ", spa" } else { "" },
                     if params.distinct { ", distinct types" } else { "" },
-                    if params.point_free { ", point-free" } else { "" }
+                    if params.point_free { ", point-free" } else { "" },
+                    if params.tuple_results { ", tuple results" } else { "" }
                 );
                 0
             }
@@ -40,7 +43,7 @@ pub fn run(args: &[String]) -> i32 {
             eprintln!("bench-gen: {e}");
             eprintln!(
                 "usage: xtask bench-gen --fields N --arms M --modules K --seed S [--spa] \
-                 [--distinct-types [--point-free]] --out DIR"
+                 [--distinct-types [--point-free] [--tuple-results]] --out DIR"
             );
             2
         }
@@ -56,6 +59,7 @@ fn parse_args(args: &[String]) -> Result<(Params, String), String> {
     let mut spa = false;
     let mut distinct = false;
     let mut point_free = false;
+    let mut tuple_results = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--spa" {
@@ -68,6 +72,10 @@ fn parse_args(args: &[String]) -> Result<(Params, String), String> {
         }
         if a == "--point-free" {
             point_free = true;
+            continue;
+        }
+        if a == "--tuple-results" {
+            tuple_results = true;
             continue;
         }
         let (key, inline) = match a.split_once('=') {
@@ -101,6 +109,7 @@ fn parse_args(args: &[String]) -> Result<(Params, String), String> {
         spa,
         distinct,
         point_free,
+        tuple_results,
     };
     params.validate()?;
     Ok((params, out.ok_or("--out is required")?))
@@ -119,6 +128,7 @@ mod tests {
             spa: false,
             distinct: false,
             point_free: false,
+            tuple_results: false,
         }
     }
 
@@ -306,6 +316,53 @@ mod tests {
         }
         assert!(generate(Params {
             point_free: true,
+            ..p(40, 40, 8, 1)
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn the_tuple_results_option_returns_a_tuple_over_model() {
+        let distinct = Params {
+            spa: true,
+            distinct: true,
+            ..p(40, 40, 8, 1)
+        };
+        let plain = generate(distinct).unwrap();
+        let files = generate(Params {
+            tuple_results: true,
+            ..distinct
+        })
+        .unwrap();
+        let state = &files["src/State.sky"];
+        let mut builders = 0;
+        for l in state.lines() {
+            if (l.starts_with("stamp") || l.starts_with("audit"))
+                && !l.starts_with("stampAll")
+                && l.contains(" : ")
+            {
+                let k = l
+                    .split(' ')
+                    .next()
+                    .unwrap()
+                    .trim_start_matches(char::is_alphabetic);
+                assert!(
+                    l.ends_with(&format!(": Model -> ( Model, {{ out{k} : String }} )")),
+                    "{l}"
+                );
+                builders += 1;
+            }
+        }
+        assert!(builders >= 4, "{builders} builders");
+        assert!(files["src/Main.sky"].contains("(Tuple.second (stamp"));
+        assert!(files["src/Main.sky"].contains("import Sky.Core.Tuple as Tuple"));
+        for (path, text) in &plain {
+            if path != "src/State.sky" && path != "src/Main.sky" {
+                assert_eq!(text, &files[path], "{path} changed");
+            }
+        }
+        assert!(generate(Params {
+            tuple_results: true,
             ..p(40, 40, 8, 1)
         })
         .is_err());

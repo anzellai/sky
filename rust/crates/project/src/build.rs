@@ -6734,9 +6734,216 @@ main =\n    Tuple.second (pair (bump init))\n";
                 "{}: the emitted Go depends on the intake order",
                 dir.display()
             );
+            // The memo lowering (one table per def, the def types read by
+            // reference into each def's own table) emits the same Go
+            // (#350 C4, F13): multi-module examples included.
+            assert!(
+                plain == memo_emit(&root, dir).expect("loaded once, loads again"),
+                "{}: the memo lowering emits other Go than the one-shot lowering",
+                dir.display()
+            );
             compared += 1;
         }
         assert!(compared >= 40, "only {compared} examples compared");
+    }
+
+    /// The emitted Go and lowering-error count of `dir` lowered in memo mode.
+    fn memo_emit(root: &Path, dir: &Path) -> Option<(Option<String>, usize)> {
+        let (db, entry, _) = load_source_db(root, dir, None).ok()?;
+        let prog = single_use_go_program(&db, entry, lower::LowerConfig::default());
+        Some((prog.source, prog.errors.len()))
+    }
+
+    /// One-shot, shuffled one-shot and memo lowerings of `dir` emit the same
+    /// Go; returns it.
+    fn emit_three_ways(root: &Path, dir: &Path) -> String {
+        let emit = |shuffle: Option<u64>| {
+            let (db, entry, _) = load_source_db(root, dir, None).expect("project loads");
+            let cfg = lower::LowerConfig {
+                one_shot: true,
+                intake_shuffle: shuffle,
+                ..Default::default()
+            };
+            let prog = single_use_go_program(&db, entry, cfg);
+            assert!(
+                prog.errors.is_empty(),
+                "{}: {:?}",
+                dir.display(),
+                prog.errors
+            );
+            (prog.source, prog.errors.len())
+        };
+        let one = emit(None);
+        assert!(one == emit(Some(7)), "{}: intake order", dir.display());
+        assert!(
+            Some(one.clone()) == memo_emit(root, dir),
+            "{}: memo and one-shot lowerings differ",
+            dir.display()
+        );
+        one.0.expect("emitted Go")
+    }
+
+    /// The two legs of a Sky.Spa split lower the same in memo and one-shot
+    /// mode (#350 C4, F13).
+    #[test]
+    fn spa_split_legs_lower_the_same_in_memo_and_one_shot_mode() {
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !root.join("sky-stdlib").is_dir() {
+            assert!(root.pop(), "no sky-stdlib ancestor");
+        }
+        let app = root.join("examples").join("60-spa-todos").join("client");
+        let out = std::env::temp_dir().join(format!(
+            "sky-c4-spa-legs-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        crate::spa_split::generate(&root, &app, None, &out, None, None).expect("the split runs");
+        for leg in ["backend", "frontend"] {
+            let go = emit_three_ways(&root, &out.join(leg));
+            assert!(go.contains("func main()"), "{leg} emitted a program");
+        }
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// Every lowering a build runs is one-shot (#350 cause 5, G5): one type
+    /// table for every def, no per-def `infer` memo. The flag is set from
+    /// `Until::Emit` and nowhere else; the one memo path (`Until::EmitKeep`,
+    /// [`front_half_loaded`]) has no caller in the CLI or the test runner. A
+    /// Sky.Spa leg, a desktop, iOS or Android shell and a `sky test` run each
+    /// lower through a child `sky build` / `sky check` or `build_project`,
+    /// so through `assemble_and_emit_with` (`Until::Emit`). The memory gate
+    /// checks the same at run time for both legs (`lower::lowerings`).
+    #[test]
+    fn every_build_lowering_is_one_shot() {
+        let build = include_str!("build.rs");
+        let prod = &build[..build.find("\n#[cfg(test)]\nmod ").expect("a test module")];
+        assert_eq!(prod.matches("one_shot =").count(), 1);
+        assert!(prod.contains("cfg.one_shot = until == Until::Emit;"));
+        assert!(!prod.contains("skydb::go_program("));
+        assert_eq!(prod.matches("Until::EmitKeep").count(), 1);
+        let keep = prod.split_once("pub fn front_half_loaded(").unwrap().1;
+        let keep = &keep[..keep.find("\n}\n").unwrap()];
+        assert!(
+            keep.contains("Until::EmitKeep"),
+            "only front_half_loaded keeps the memo"
+        );
+        let with = prod.split_once("fn assemble_and_emit_with(").unwrap().1;
+        let with = &with[..with.find("\n}\n").unwrap()];
+        assert!(with.contains("Until::Emit,"));
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        root.pop();
+        let mut scanned = 0;
+        for krate in ["sky", "testrunner"] {
+            let mut stack = vec![root.join(krate).join("src")];
+            while let Some(d) = stack.pop() {
+                for e in std::fs::read_dir(&d).unwrap().flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else if p.extension().is_some_and(|x| x == "rs") {
+                        let text = std::fs::read_to_string(&p).unwrap();
+                        let code: String = text
+                            .lines()
+                            .filter(|l| !l.trim_start().starts_with("//"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        for banned in ["front_half_loaded(", "go_program(", "one_shot"] {
+                            assert!(!code.contains(banned), "{} calls {banned}", p.display());
+                        }
+                        scanned += 1;
+                    }
+                }
+            }
+        }
+        assert!(scanned > 10, "scanned {scanned} files");
+        // The legs and the desktop shell are child `sky build` (or `sky
+        // check`) runs.
+        let main = std::fs::read_to_string(root.join("sky").join("src").join("main.rs")).unwrap();
+        let verb = main.split_once("fn split_verb()").unwrap().1;
+        assert!(verb[..200].contains("\"build\"") && verb[..200].contains("\"check\""));
+        let shell = main.split_once("fn build_desktop_shell(").unwrap().1;
+        assert!(shell[..shell.find("\n}\n").unwrap()].contains(".arg(\"build\")"));
+    }
+
+    /// Two modules that each declare `Msg`, with calls across them and a
+    /// zero-parameter value of the other module's `Msg` (#350 C4, F11). A
+    /// def's parameter and result Go types are memoised per (def, slot,
+    /// module): a caller in `Main` types a call of `Counter.step` with
+    /// `Counter`'s `Msg`, and the zero-parameter reference `Counter.start`
+    /// in the caller's module, as before (`lower_var`). Memo and one-shot
+    /// lowerings agree, in any intake order.
+    #[test]
+    fn two_modules_declaring_msg_lower_by_module() {
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !root.join("sky-stdlib").is_dir() {
+            assert!(root.pop(), "no sky-stdlib ancestor");
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "sky-c4-two-msg-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            dir.join("sky.toml"),
+            "name = \"two-msg\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("Counter.sky"),
+            "module Counter exposing (Msg(..), start, step, label)\n\n\
+             type Msg\n    = Inc\n    | Dec Int\n\n\
+             start : Msg\nstart =\n    Dec 2\n\n\
+             step : Msg -> Int -> Int\nstep msg n =\n    case msg of\n        Inc ->\n            n + 1\n\n        Dec k ->\n            n - k\n\n\
+             label : Msg -> String\nlabel msg =\n    case msg of\n        Inc ->\n            \"inc\"\n\n        Dec _ ->\n            \"dec\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("Main.sky"),
+            "module Main exposing (main)\n\n\
+             import Sky.Core.Prelude exposing (..)\n\
+             import Sky.Core.String as String\n\
+             import Sky.Core.List as List\n\
+             import Std.Log exposing (println)\n\
+             import Counter\n\n\
+             type Msg\n    = Tick\n    | Wrap Counter.Msg\n\n\
+             first : Msg\nfirst =\n    Wrap Counter.start\n\n\
+             run : Msg -> Int -> Int\nrun msg n =\n    case msg of\n        Tick ->\n            Counter.step Counter.Inc n\n\n        Wrap m ->\n            Counter.step m n\n\n\
+             main =\n    println (String.fromInt (run first 10) ++ \" \" ++ Counter.label Counter.start ++ \" \" ++ String.fromInt (List.length (List.map (\\m -> Counter.step m 1) [ Counter.start, Counter.Inc ])))\n",
+        )
+        .unwrap();
+        let go = emit_three_ways(&root, &dir);
+        // Each module's `Msg` is its own Go type, and the cross-module
+        // references are typed with `Counter`'s.
+        assert!(
+            go.contains("Counter_Msg"),
+            "Counter's Msg is emitted:\n{go}"
+        );
+        assert!(go.contains("Main_Msg"), "Main's Msg is emitted:\n{go}");
+        assert!(
+            go.contains("func Counter_start() Counter_Msg"),
+            "the zero-parameter value keeps Counter's Msg:\n{go}"
+        );
+        assert!(
+            go.contains("func Counter_step(v_0 Counter_Msg, v_1 int) int"),
+            "the callee's parameters are Counter's Msg:\n{go}"
+        );
+        assert!(
+            go.contains("return Counter_step(Counter_Msg_Inc(), v_1)"),
+            "a call from Main passes Counter's Msg:\n{go}"
+        );
+        assert!(
+            go.contains("return Main_Msg_Wrap(Counter_start())"),
+            "the zero-parameter value is called in Main:\n{go}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

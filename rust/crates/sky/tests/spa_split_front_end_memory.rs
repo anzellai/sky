@@ -131,7 +131,13 @@ const BOUND: f64 = 2.3;
 /// ground node is never thawed (C3b): a field read, an update, a row and an
 /// accessor read a frozen `Model` from its descriptor, a structure unified
 /// with it gives the class its frozen payload back, and read-back and the
-/// occurs check read it in one step. `occurs` is asserted in every phase:
+/// occurs check read it in one step.
+/// `goty_keys` and `body_rebuild` (with its split `body_rebuild_retained` and
+/// `body_rebuild_transient`) since the lowerer keeps a def's parameter and
+/// result types as sources (a spine part, a body table reference), maps them
+/// to Go once per def and module, and maps each record node of its one table
+/// once per module, not once per def (#350 C4). `body_rebuild_retained`, the
+/// owned types the lowerer keeps for the whole lowering, is zero on these apps. `occurs` is asserted in every phase:
 /// the check prunes a class whose occurs bound is below the bound variable's
 /// level, so the generated wire codec `spaModelWireFields_` (`SpaCodec_.object
 /// (\w0 … wN -> { … })` and N `|> SpaCodec_.field` steps, each binding a fresh
@@ -151,6 +157,10 @@ const ASSERTED: &[&str] = &[
     "record_compares",
     "occurs",
     "occurs_narrow",
+    "goty_keys",
+    "body_rebuild",
+    "body_rebuild_retained",
+    "body_rebuild_transient",
 ];
 
 /// The counters also asserted linear on the app with `distinct` payload
@@ -162,6 +172,13 @@ const ASSERTED: &[&str] = &[
 /// (`--point-free`: `stampK = \model -> { outK = … }`): such a def has no
 /// value parameter, so the lowerer reads its whole signature as the type
 /// after its parameters, and the `Model` inside it must still be shared.
+///
+/// The same list holds on the app whose builders return a tuple over `Model`
+/// (`--tuple-results`: `stampK : Model -> ( Model, { outK : String } )`): a
+/// distinct non-arrow result per def. The lowerer splits a signature part at
+/// a tuple and an application, so `Model` stays one shared leaf
+/// (`sig_materialised_nodes`) and the Go type is composed from the leaves
+/// (`goty_keys`, #350 C4).
 ///
 /// `ground_shape_nodes` is the one these shapes make quadratic without the
 /// DAG descriptor: N distinct signatures each inline `Model` (#350 C2).
@@ -177,6 +194,10 @@ const ASSERTED_DISTINCT: &[&str] = &[
     "record_compares",
     "occurs",
     "occurs_narrow",
+    "goty_keys",
+    "body_rebuild",
+    "body_rebuild_retained",
+    "body_rebuild_transient",
 ];
 
 /// The phases that must infer each def at most once (`infer_max_per_def`):
@@ -221,6 +242,8 @@ enum Shape {
     Distinct,
     /// A type of its own, written point-free (`--point-free`).
     PointFree,
+    /// A tuple result over `Model` of its own (`--tuple-results`).
+    TupleResults,
 }
 
 fn stage(n: usize, shape: Shape) -> (PathBuf, PathBuf) {
@@ -230,6 +253,7 @@ fn stage(n: usize, shape: Shape) -> (PathBuf, PathBuf) {
             Shape::Plain => "p",
             Shape::Distinct => "d",
             Shape::PointFree => "f",
+            Shape::TupleResults => "t",
         },
         std::process::id(),
         std::time::SystemTime::now()
@@ -246,6 +270,7 @@ fn stage(n: usize, shape: Shape) -> (PathBuf, PathBuf) {
         spa: true,
         distinct: shape != Shape::Plain,
         point_free: shape == Shape::PointFree,
+        tuple_results: shape == Shape::TupleResults,
     };
     bench_app::write(params, &app).unwrap();
     let out = Command::new(SKY)
@@ -301,10 +326,20 @@ fn measure(n: usize, shape: Shape) -> [Phase; 4] {
     report.unwrap_or_else(|e| panic!("split at N={n}: {e}"));
     let leg = |name: &str| {
         let leg_dir = out.join(name);
+        let before = lower::lowerings();
         let (errors, p) = phase(|| project::front_half_errors(&root, &leg_dir, None));
         assert!(
             errors.is_empty(),
             "the {name} leg's front end failed at N={n}: {errors:?}"
+        );
+        // A leg lowers once, one-shot: one type table for every def (#350
+        // cause 5). `sky build` of a leg reaches this same function
+        // (`assemble_and_emit_with`, `Until::Emit`).
+        let after = lower::lowerings();
+        assert_eq!(
+            (after.0 - before.0, after.1 - before.1),
+            (1, 0),
+            "the {name} leg at N={n} must lower once, one-shot"
         );
         p
     };
@@ -357,7 +392,12 @@ fn run() {
     // stdlib) so no measured size pays for them.
     let _ = measure(N0, Shape::Plain);
     let sizes = [N0, N, N2];
+    let started = std::time::Instant::now();
     let runs: Vec<[Phase; 4]> = sizes.iter().map(|&n| measure(n, Shape::Plain)).collect();
+    eprintln!(
+        "plain: three sizes in {:.1} s",
+        started.elapsed().as_secs_f64()
+    );
 
     let linear = (N2 - N0) as f64 / (N - N0) as f64;
     let mut failures = Vec::new();
@@ -417,14 +457,21 @@ fn run() {
     }
 
     // The same app with a distinct payload type per builder, then with those
-    // builders point-free: the counters, and the parent phase's peak bytes
-    // (`distinct-parent`, `pointfree-parent` in the baseline: the phase whose
-    // peak the DAG descriptor fixed, #350 C2). The other peaks are printed.
+    // builders point-free, then with a tuple result over `Model` per builder:
+    // the counters, and the parent phase's peak bytes (`distinct-parent`,
+    // `pointfree-parent`, `tuple-parent` in the baseline: the phase whose peak
+    // the DAG descriptor fixed, #350 C2). The other peaks are printed.
     for (shape, label, ratchet) in [
         (Shape::Distinct, "distinct", "distinct-parent"),
         (Shape::PointFree, "point-free", "pointfree-parent"),
+        (Shape::TupleResults, "tuple-results", "tuple-parent"),
     ] {
+        let started = std::time::Instant::now();
         let distinct: Vec<[Phase; 4]> = sizes.iter().map(|&n| measure(n, shape)).collect();
+        eprintln!(
+            "{label}: three sizes in {:.1} s",
+            started.elapsed().as_secs_f64()
+        );
         for (pi, name) in PHASES.iter().enumerate() {
             eprintln!(
                 "{label} {name}: peak MB {} -> {} -> {} (N {N0} / {N} / {N2})",

@@ -62,7 +62,7 @@ pub use sig::{
     variant_arg_types_qualified, wants_callsite_harvest, CallerParamRecords, ParamRecordSeen,
     World, WorldDecls,
 };
-pub use sigspine::{SigSpine, SigSpines};
+pub use sigspine::{SigPart, SigSpine, SigSpines};
 // The one irrefutability check (v0.32.0): every binder position, including the
 // bind lines of a `let` block, calls it.
 pub use exhaustive::{check_binder, first_refutable, Binder};

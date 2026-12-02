@@ -1248,6 +1248,7 @@ dependencies = [
  "base",
  "brotli",
  "fmt",
+ "lower",
  "nix",
  "notify",
  "project",
