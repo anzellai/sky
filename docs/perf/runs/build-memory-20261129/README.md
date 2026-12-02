@@ -752,3 +752,73 @@ end; the Sky client they show is the Sky.Spa frontend leg. Doc 07 is
 corrected, and `every_build_lowering_is_one_shot` checks that neither
 function runs `sky`, a front half or a lowering.
 
+
+## C7: the split's peak is linear
+
+A new probe (`c7` in the run's scratch: the gate's counting allocator with a
+header on each block, so the probe's own backtraces are not counted) named
+what the split holds at its peak, N = 160 / 320, after C6b:
+
+| Site | N = 160 | N = 320 |
+|---|---|---|
+| the parse of the frontend entry, whose `Spa.withHoldFree` list has one string per `(hold, input)` pair (2994 / 11626 pairs, 56 / 225 KB of the 139 / 386 KB file) | 2.8 MB | 7.2 MB |
+| nine copies of the frontend entry, one per text pass (each `let` shadowed the one before) | 1.2 MB | 3.3 MB |
+| the per-branch Model field lists (`build_wire`, the `spaScroll_` push that doubled each list, the codecs and surfaces) | 0.7 MB | 3.3 MB |
+| `hold_free_pairs` (a `Vec` of `String` pairs) | 0.23 MB | 0.90 MB |
+
+The generated files grow faster than N only in that list: holds × inputs.
+They must stay byte for byte as they are, so the list stays in the file. The
+split no longer holds or parses it more than once (doc 07 §3.2):
+
+* `build_wire` resolves the Model's fields once (`ModelWireCache`) and each
+  whole-model wire holds them as a shared prefix (`WireFields`). The passes
+  that collect a set from the wire fields read the prefix once.
+* `spa_partition::hold_free_table` holds the relation as one bit per hold and
+  input. `spa_hold_free_table.rs` compares it with `hold_free_pairs` on the
+  gate's app (four shapes, N = 24 and 160), the Sky.Spa examples and the
+  Sky.Spa fixtures.
+* `gen_frontend` writes the `Spa.withHoldFree` step with its first pair, and
+  the whole list goes in as the file is written, after the text passes and
+  the parse check (`expand_hold_free`). A list of one plain string literal
+  parses exactly when a list of many does.
+* Each text pass on a generated module drops the text before it.
+* `syntax::parse` lays the tokens out once on a clean parse (the second
+  layout, for `explain_errors`, runs only when there are error sites). Every
+  parse in the compiler holds one token list less while it builds the tree.
+
+Peak MB at N = 24 / 160 / 320 and growth ratio, red (the new assertion on
+`0bf88ae1a`) and green, same Mac:
+
+| Phase | Shape | red | green |
+|---|---|---|---|
+| split | plain | 1 / 6 / 18 (3.13) | 1 / 4 / 7 (2.22) |
+| split | `--distinct-types` | 1 / 6 / 18 (3.13) | 1 / 4 / 7 (2.22) |
+| split | `--point-free` | 1 / 6 / 16 (2.99) | 1 / 4 / 7 (2.23) |
+| split | `--tuple-results` | 1 / 6 / 16 (2.99) | 1 / 4 / 7 (2.23) |
+| backend | plain | 65 / 85 / 108 (2.23) | 65 / 85 / 108 (2.23) |
+| backend | `--distinct-types` | 65 / 85 / 109 (2.22) | 65 / 85 / 109 (2.22) |
+| backend | `--point-free` | 65 / 84 / 107 (2.23) | 65 / 84 / 107 (2.23) |
+| backend | `--tuple-results` | 65 / 84 / 107 (2.23) | 65 / 84 / 107 (2.23) |
+| parent | plain | 50 / 53 / 58 (2.38) | 50 / 53 / 58 (2.38) |
+| parent | other three | 50 / 53 / 58 (2.35) | 50 / 53 / 58 (2.35) |
+| frontend | plain | 59 / 76 / 102 (2.60) | 59 / 76 / 102 (2.60) |
+| frontend | `--distinct-types` | 59 / 76 / 103 (2.59) | 59 / 76 / 103 (2.59) |
+| frontend | `--point-free` | 59 / 74 / 99 (2.56) | 59 / 74 / 99 (2.56) |
+| frontend | `--tuple-results` | 59 / 75 / 99 (2.56) | 59 / 75 / 99 (2.56) |
+
+The split's peak in bytes: 1.48 / 7.22 / 19.45 MB before, 1.20 / 4.34 / 8.20
+MB after. `BYTES_ASSERTED` is now `split` and `backend`. The split's peak is
+now one parse of the largest generated module (the backend entry, 271 KB at
+N = 320), which grows with N.
+
+Not asserted, and not made linear by C7:
+
+* `frontend` (2.56 to 2.60). The frontend leg checks and lowers the
+  generated client, and the client's `Spa.withHoldFree` list grows with
+  holds × inputs. With the list cut to its first pair (a probe, not a build)
+  the leg's ratio is 2.44 (59.4 / 74.9 / 97.4 MB): the list is part of the
+  cause, and the rest is in the leg's front end (at N = 160 the largest live
+  sites are the parse trees the database keeps, 13.5 MB, and the resolver's
+  HIR body vectors, 10.3 MB). It is not located further: the probe at
+  N = 320 ran out of memory symbolising its backtraces.
+* `parent` (2.35 to 2.38). Not located by C7.

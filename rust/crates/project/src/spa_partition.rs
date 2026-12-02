@@ -3114,6 +3114,10 @@ fn head_sets(report: &SpaPartitionReport) -> Option<BTreeMap<String, Option<Head
 /// waits ahead of it, so it never overtakes a Msg this table did not check.
 /// Anything this analysis cannot read lists nothing, and that Msg waits as
 /// before.
+///
+/// The split writes the table from [`hold_free_table`], the same relation
+/// held as bits. This pair list is its reference (the differential test
+/// compares them) and the form the analysis tests read.
 pub fn hold_free_pairs(
     report: &SpaPartitionReport,
     guard: &GuardReads,
@@ -3183,6 +3187,156 @@ pub fn hold_free_pairs(
         }
     }
     out
+}
+
+/// The hold-free relation of [`hold_free_pairs`], held compactly (#350 C7):
+/// the constructor heads once, and for each hold one bit per head. The pair
+/// list grows with holds × inputs (about 11600 pairs, 0.9 MB of `String`
+/// pairs, for the build memory gate's app at N = 320), and the split only
+/// writes it out once, as the `Spa.withHoldFree` list.
+///
+/// [`HoldFreeTable::pairs`] gives the pairs in the order [`hold_free_pairs`]
+/// lists them: holds in head order, each hold's inputs in head order.
+/// `hold_free_table_matches_the_pair_list` (sky tests) checks the two agree.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HoldFreeTable {
+    /// The constructor heads of `update`, in order ([`head_sets`]).
+    heads: Vec<String>,
+    /// For each hold with at least one input: the hold's head index and a
+    /// bitset over the head indices of its inputs.
+    rows: Vec<(usize, Vec<u64>)>,
+}
+
+impl HoldFreeTable {
+    /// No pair: every Msg waits behind a hold.
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// How many `(hold, input)` pairs the table holds.
+    pub fn len(&self) -> usize {
+        self.rows
+            .iter()
+            .map(|(_, bits)| bits.iter().map(|w| w.count_ones() as usize).sum::<usize>())
+            .sum()
+    }
+
+    /// A table of the given heads and, per hold head index, its input head
+    /// indices (tests).
+    #[cfg(test)]
+    pub(crate) fn from_rows(heads: &[&str], rows: &[(usize, &[usize])]) -> Self {
+        let words = heads.len().div_ceil(64);
+        HoldFreeTable {
+            heads: heads.iter().map(|h| h.to_string()).collect(),
+            rows: rows
+                .iter()
+                .map(|(h, cs)| {
+                    let mut bits = vec![0u64; words];
+                    for c in *cs {
+                        bits[c / 64] |= 1u64 << (c % 64);
+                    }
+                    (*h, bits)
+                })
+                .collect(),
+        }
+    }
+
+    /// The `(hold, input)` pairs, in [`hold_free_pairs`] order.
+    pub fn pairs(&self) -> impl Iterator<Item = (&str, &str)> + '_ {
+        self.rows.iter().flat_map(move |(h, bits)| {
+            let hold = self.heads[*h].as_str();
+            bits.iter().enumerate().flat_map(move |(wi, word)| {
+                (0..64usize)
+                    .filter(move |b| word & (1u64 << b) != 0)
+                    .map(move |b| (hold, self.heads[wi * 64 + b].as_str()))
+            })
+        })
+    }
+}
+
+/// [`hold_free_pairs`] as a [`HoldFreeTable`]: the same pairs, the same
+/// order, one bit per pair. The split writes `Spa.withHoldFree` from this.
+pub fn hold_free_table(
+    report: &SpaPartitionReport,
+    guard: &GuardReads,
+    has_rpc_error: bool,
+) -> HoldFreeTable {
+    if !matches!(guard, GuardReads::NoGuard) || has_rpc_error {
+        return HoldFreeTable::default();
+    }
+    let Some(subs) = report.settle.subscriptions_reads.as_ref() else {
+        return HoldFreeTable::default();
+    };
+    let Some(heads) = head_sets(report) else {
+        return HoldFreeTable::default();
+    };
+    let internal: BTreeSet<&str> = report.server_internal.iter().map(|s| s.as_str()).collect();
+    let words = heads.len().div_ceil(64);
+    let mut rows: Vec<(usize, Vec<u64>)> = Vec::new();
+    for (hi, (h, hs)) in heads.iter().enumerate() {
+        let Some(hs) = hs.as_ref() else { continue };
+        if !hs.server {
+            continue;
+        }
+        let Some(Some(conts)) = report.settle.continuations.get(h) else {
+            continue;
+        };
+        let mut w_after: BTreeSet<&str> = hs.writes.iter().map(|s| s.as_str()).collect();
+        let mut r_after: BTreeSet<&str> = BTreeSet::new();
+        let mut ok = true;
+        for f in conts {
+            if internal.contains(f.as_str()) {
+                continue;
+            }
+            match heads.get(f) {
+                Some(Some(fs)) if !fs.server => {
+                    w_after.extend(fs.writes.iter().map(|s| s.as_str()));
+                    r_after.extend(fs.reads.iter().map(|s| s.as_str()));
+                }
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let subs_meet_after = subs.iter().any(|f| w_after.contains(f.as_str()));
+        let mut bits: Vec<u64> = Vec::new();
+        for (ci, (c, cs)) in heads.iter().enumerate() {
+            let Some(cs) = cs.as_ref() else { continue };
+            if cs.server
+                || c == h
+                || internal.contains(c.as_str())
+                || !report.settle.quiet.contains(c)
+            {
+                continue;
+            }
+            let writes_clash = cs
+                .writes
+                .iter()
+                .any(|f| w_after.contains(f.as_str()) || r_after.contains(f.as_str()));
+            let reads_clash = cs.reads.iter().any(|f| w_after.contains(f.as_str()));
+            let subs_clash = subs_meet_after && cs.writes.iter().any(|f| subs.contains(f));
+            if !writes_clash && !reads_clash && !subs_clash {
+                if bits.is_empty() {
+                    bits = vec![0u64; words];
+                }
+                bits[ci / 64] |= 1u64 << (ci % 64);
+            }
+        }
+        if !bits.is_empty() {
+            rows.push((hi, bits));
+        }
+    }
+    if rows.is_empty() {
+        return HoldFreeTable::default();
+    }
+    HoldFreeTable {
+        heads: heads.into_keys().collect(),
+        rows,
+    }
 }
 
 /// Search the app modules for the `Spa.config { … }` call and read its `update`

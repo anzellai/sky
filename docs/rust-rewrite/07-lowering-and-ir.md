@@ -390,6 +390,37 @@ here from the alias/union classification (the Rust port of `classifyAlias`,
 emission is designed in from day one** — see §6, it is the lever that deletes
 residual classes 1/3/6.
 
+### 3.2 The Sky.Spa split's wire model (#350 C7)
+
+The split (`project::spa_split::generate_with`) runs before either leg is
+lowered, on the parent's checked program. Its own data grows with the app, so
+it holds the parts that every branch shares once:
+
+* **One resolved Model field list.** A whole-model branch carries every Model
+  field. `build_wire` resolves the Model's fields (codec and surface per
+  field) once, at the first whole-model branch (`ModelWireCache`), and each
+  wire record holds them as a shared prefix (`WireFields`: the shared
+  `Arc<[ModelFieldTy]>`, then the branch's own fields). Before, each such
+  branch kept its own resolved copy: branches × fields. The passes that
+  collect a set from the wire fields read the shared prefix once
+  (`wire_fields_once`).
+* **The hold-free relation as bits.** `spa_partition::hold_free_table` keeps
+  the constructor heads once and, per hold, one bit per input
+  (`HoldFreeTable`), not a `Vec` of every `(hold, input)` pair. The pair list
+  (`hold_free_pairs`) stays as the reference; `spa_hold_free_table.rs`
+  compares the two.
+* **The `Spa.withHoldFree` list is written last.** The list in the client's
+  `main` has one string per pair (holds × inputs). `gen_frontend` writes its
+  first pair only, every text pass that follows (each parses the module)
+  reads that form, and the whole list goes in as the file is written, after
+  the parse check (`expand_hold_free`). The generated files are byte for byte
+  what they were.
+* A generated module is rewritten in place, so each text pass drops the text
+  before it, and `syntax::parse` lays the tokens out once on a clean parse.
+
+The memory gate asserts the split's peak grows linearly
+(`spa_split_front_end_memory`, `BYTES_ASSERTED`).
+
 ## 4. Auto-TCO
 
 Same *strategy* as the Haskell `Sky.Build.TailCallOpt`, but **not** the same

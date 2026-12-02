@@ -224,14 +224,20 @@ const SLACK_BYTES: f64 = (2 << 20) as f64;
 const PHASES: [&str; 4] = ["parent", "split", "backend", "frontend"];
 
 /// The phases whose peak-bytes growth ratio is asserted at most [`BOUND`],
-/// on every shape. None yet. The split's wire fields share each Model field's
-/// type since #350 C6b (N whole-model branches each held an owned copy of
-/// every field type: 38 -> 19 MB at N = 320, held by the byte ratchet), but
-/// its peak still grows about 3.1x: each whole-model branch keeps its own
-/// list of the Model's wire fields (names, codecs, surfaces), and the
-/// hold-free analysis keeps a set of Msg pairs
-/// (docs/perf/runs/build-memory-20261129, C6).
-const BYTES_ASSERTED: &[&str] = &[];
+/// on every shape.
+///
+/// * `split` since #350 C7: every whole-model wire shares one resolved Model
+///   field list, the hold-free relation is a bitset per hold, and the
+///   `Spa.withHoldFree` list (holds × inputs pairs) goes into the frontend
+///   entry only as the file is written, after the text passes that parse the
+///   module (docs/perf/runs/build-memory-20261129, C7).
+/// * `backend`: its ratio is at most 2.23 on every shape.
+///
+/// Not asserted (C7 reports them): `parent` (2.35 to 2.38) and `frontend`
+/// (2.56 to 2.60). The frontend leg checks and lowers the generated client,
+/// whose `Spa.withHoldFree` list grows with holds × inputs; the files must
+/// stay byte for byte as they are, so the list stays.
+const BYTES_ASSERTED: &[&str] = &["split", "backend"];
 
 fn repo_root() -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

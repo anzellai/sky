@@ -3,19 +3,22 @@
 # `distinct-parent` and `pointfree-parent`: the parent phase of the app
 # built with `--distinct-types` (and `--point-free`), #350 C2.
 # `tuple-parent`: the same with `--tuple-results`, #350 C4.
-# `split`: lowered by #350 C6b (wire fields share the Model field types).
+# `split`: lowered by #350 C6b (wire fields share the Model field types)
+# and by C7 (one resolved Model wire, the hold-free table as bits, the
+# `Spa.withHoldFree` list written last). `backend` and `frontend` at N = 160
+# and 320: lowered by C7 (a clean parse lays its tokens out once).
 parent 24 52460847
 parent 160 55966210
 parent 320 60805725
-split 24 1481185
-split 160 7224069
-split 320 19448017
+split 24 1196835
+split 160 4344909
+split 320 8201145
 backend 24 68827157
-backend 160 89941812
-backend 320 115611793
+backend 160 89250613
+backend 320 113955076
 frontend 24 62087616
-frontend 160 81310476
-frontend 320 110810247
+frontend 160 79829710
+frontend 320 107997071
 distinct-parent 24 52476829
 distinct-parent 160 56083642
 distinct-parent 320 60967469
