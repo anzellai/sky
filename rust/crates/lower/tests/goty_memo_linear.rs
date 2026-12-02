@@ -82,6 +82,7 @@ fn the_table_path_memo_holds_a_curried_constructor_once() {
 #[test]
 fn the_owned_path_cache_holds_a_curried_constructor_once() {
     let env = TypeEnv::default();
+    env.goty_cache.borrow_mut().count_values();
     let t = curried(N);
     let g = sky_ty_to_go_in(&t, &env, Some("Main"));
     let held = env.goty_cache.borrow().value_nodes();

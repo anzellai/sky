@@ -125,12 +125,44 @@ pub struct GotyCache {
     /// Counted in `goty_keys`, not in the type layer's `intern`.
     keys: ty::tytable::TyTableBuilder,
     map: HashMap<(ty::tytable::TyRef, Option<String>), GoTy>,
+    /// Go type nodes the cached values hold, kept on insert and remove once
+    /// [`Self::count_values`] turns it on (tests, #350 C8). Off, a build
+    /// counts nothing; the map is never walked to count (a `TyRef`-keyed
+    /// map is looked up only, `ty/tests/emission_ignores_table_numbering.rs`).
+    value_nodes: Option<usize>,
 }
 
 impl GotyCache {
+    /// Count the Go type nodes of the values from now on (tests, #350 C8).
+    /// Call it before the cache holds anything.
+    pub fn count_values(&mut self) {
+        assert!(self.map.is_empty(), "count_values on a filled cache");
+        self.value_nodes = Some(0);
+    }
+
     /// How many Go type nodes the cached values hold (tests, #350 C8).
     pub fn value_nodes(&self) -> usize {
-        self.map.values().map(GoTy::node_count).sum()
+        self.value_nodes
+            .expect("GotyCache::count_values was not called")
+    }
+
+    fn insert(&mut self, key: (ty::tytable::TyRef, Option<String>), value: GoTy) {
+        if let Some(n) = &mut self.value_nodes {
+            *n += value.node_count();
+        }
+        if let Some(old) = self.map.insert(key, value) {
+            if let Some(n) = &mut self.value_nodes {
+                *n -= old.node_count();
+            }
+        }
+    }
+
+    fn remove(&mut self, key: &(ty::tytable::TyRef, Option<String>)) {
+        if let Some(old) = self.map.remove(key) {
+            if let Some(n) = &mut self.value_nodes {
+                *n -= old.node_count();
+            }
+        }
     }
 }
 
@@ -139,6 +171,7 @@ impl Default for GotyCache {
         GotyCache {
             keys: ty::tytable::TyTableBuilder::counted_by(&ty::counters::GOTY_KEY_NODES),
             map: HashMap::new(),
+            value_nodes: None,
         }
     }
 }
@@ -425,11 +458,11 @@ fn go_ty_guarded(
             for child in ty_children(t) {
                 let ck = cache.key(child, cur_mod);
                 if cache.map.get(&ck).is_some_and(|g| !g.memo_small()) {
-                    cache.map.remove(&ck);
+                    cache.remove(&ck);
                 }
             }
         }
-        cache.map.insert(key, result.clone());
+        cache.insert(key, result.clone());
     }
     result
 }
