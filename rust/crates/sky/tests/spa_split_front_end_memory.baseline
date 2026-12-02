@@ -7,24 +7,27 @@
 # and by C7 (one resolved Model wire, the hold-free table as bits, the
 # `Spa.withHoldFree` list written last). `backend` and `frontend` at N = 160
 # and 320: lowered by C7 (a clean parse lays its tokens out once).
-parent 24 52460847
-parent 160 55966210
-parent 320 60805725
+# `parent`, `backend`, `frontend` and the shape parents: lowered by C8 (a
+# record alias's field declarations share one name list, a Go type memo keeps
+# one copy of a large Go type, the hold-free list is grouped by input set).
+parent 24 52124152
+parent 160 55015872
+parent 320 57990939
 split 24 1196835
 split 160 4344909
 split 320 8201145
-backend 24 68827157
-backend 160 89250613
-backend 320 113955076
-frontend 24 62087616
-frontend 160 79829710
-frontend 320 107997071
-distinct-parent 24 52476829
-distinct-parent 160 56083642
-distinct-parent 320 60967469
-pointfree-parent 24 52474041
-pointfree-parent 160 56100630
-pointfree-parent 320 61000617
-tuple-parent 24 52480562
-tuple-parent 160 56149307
-tuple-parent 320 61319465
+backend 24 68729990
+backend 160 87614723
+backend 320 108572242
+frontend 24 61749213
+frontend 160 76701434
+frontend 320 93501331
+distinct-parent 24 52140390
+distinct-parent 160 55133304
+distinct-parent 320 58152683
+pointfree-parent 24 52137602
+pointfree-parent 160 55150292
+pointfree-parent 320 58185831
+tuple-parent 24 52144163
+tuple-parent 160 55198945
+tuple-parent 320 58307924

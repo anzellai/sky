@@ -38,8 +38,8 @@
 //!   ratchet. A change that lowers a figure by more than the tolerance must
 //!   lower the baseline in the same commit, so the gain is kept.
 //!
-//! The byte growth ratio is printed and not asserted until a phase makes it
-//! linear. The v0.32.5 census counters (`decl_nodes`, `body_table_nodes`,
+//! The byte growth ratio of the phases in [`BYTES_ASSERTED`] is asserted at
+//! most [`BOUND`] (every phase since #350 C8). The v0.32.5 census counters (`decl_nodes`, `body_table_nodes`,
 //! `sig_materialised_nodes`, `infer_runs`, and the per-phase gauges
 //! `uf_peak_slots` and `infer_max_per_def`) are printed the same way; their
 //! baseline is in docs/perf/runs/build-memory-20261129. One `#[test]` in this binary: the counters and the allocator are
@@ -231,13 +231,15 @@ const PHASES: [&str; 4] = ["parent", "split", "backend", "frontend"];
 ///   `Spa.withHoldFree` list (holds × inputs pairs) goes into the frontend
 ///   entry only as the file is written, after the text passes that parse the
 ///   module (docs/perf/runs/build-memory-20261129, C7).
-/// * `backend`: its ratio is at most 2.23 on every shape.
-///
-/// Not asserted (C7 reports them): `parent` (2.35 to 2.38) and `frontend`
-/// (2.56 to 2.60). The frontend leg checks and lowers the generated client,
-/// whose `Spa.withHoldFree` list grows with holds × inputs; the files must
-/// stay byte for byte as they are, so the list stays.
-const BYTES_ASSERTED: &[&str] = &["split", "backend"];
+/// * `backend`: its ratio is at most 2.23 on every shape (2.11 since C8).
+/// * `parent` and `frontend` since #350 C8 (2.01 to 2.03 and 2.09 to 2.12):
+///   the field declarations of a record alias share one list of its field
+///   names (they held N × N names for the Model), a memo of Go types keeps one
+///   copy of a large Go type (it kept each of the N suffixes of the Model's
+///   curried constructor), and the `Spa.withHoldFree` list has one entry per
+///   group of holds with the same inputs, not one per `(hold, input)` pair
+///   (docs/perf/runs/build-memory-20261129, C8).
+const BYTES_ASSERTED: &[&str] = &["parent", "split", "backend", "frontend"];
 
 fn repo_root() -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

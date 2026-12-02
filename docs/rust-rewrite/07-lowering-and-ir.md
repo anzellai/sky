@@ -369,6 +369,15 @@ The lowerer keeps Go types, never a second set of Sky types:
   (`ty::SigPart`): `( Model, { outK : String } )` is a tuple of two leaves,
   and the `Model` leaf is the one materialised node all signatures share.
   `goty::sig_part_to_go` composes the part's Go type from its leaves'.
+* **One copy of a large Go type (#350 C8).** A memo value is an owned Go
+  type, and a curried constructor of a record of N fields is N nested
+  functions, each a node of the table, so a memo that kept every node's Go
+  type held N²/2 Go type nodes. When the per-def node memo or
+  `TypeEnv::goty_cache` keeps a Go type of more than
+  `GoTy::MEMO_MAX_NODES` (64) nodes, it drops the large Go types of that
+  node's direct children: the parent's copy holds them. A child reached again
+  by itself is mapped again, to the same value
+  (`lower/tests/goty_memo_linear.rs`).
 * **Caller and callee module.** A slot's Go type is keyed by module: a call
   types the callee's parameters and result in the CALLEE's module, and a
   reference to a zero-parameter def is typed in the CALLER's module, as before
@@ -390,7 +399,7 @@ here from the alias/union classification (the Rust port of `classifyAlias`,
 emission is designed in from day one** — see §6, it is the lever that deletes
 residual classes 1/3/6.
 
-### 3.2 The Sky.Spa split's wire model (#350 C7)
+### 3.2 The Sky.Spa split's wire model (#350 C7, C8)
 
 The split (`project::spa_split::generate_with`) runs before either leg is
 lowered, on the parent's checked program. Its own data grows with the app, so
@@ -409,12 +418,20 @@ it holds the parts that every branch shares once:
   (`HoldFreeTable`), not a `Vec` of every `(hold, input)` pair. The pair list
   (`hold_free_pairs`) stays as the reference; `spa_hold_free_table.rs`
   compares the two.
-* **The `Spa.withHoldFree` list is written last.** The list in the client's
-  `main` has one string per pair (holds × inputs). `gen_frontend` writes its
-  first pair only, every text pass that follows (each parses the module)
-  reads that form, and the whole list goes in as the file is written, after
-  the parse check (`expand_hold_free`). The generated files are byte for byte
-  what they were.
+* **The `Spa.withHoldFree` list is grouped and written last.** The list in
+  the client's `main` has one string per group of holds with the same inputs,
+  `"<Hold> … | <Input> …"` (`HoldFreeTable::entries`, #350 C8). It had one
+  string per pair (holds × inputs: 11626 strings, 225 KB, at N = 320 in the
+  memory gate's app), which the frontend leg parsed, resolved, checked and
+  lowered, so the leg grew faster than the app; the grouped list there is 9
+  strings, 9.5 KB. The client allows every listed input during every listed
+  hold (`spaSched.setHoldFree`), which is the same table:
+  `spa_hold_free_table.rs` reads the entries as the client does
+  (`spa_partition::hold_free_allowed`) and compares the pairs with
+  `hold_free_pairs`. `gen_frontend` writes the first entry only, every text
+  pass that follows (each parses the module) reads that form, and the whole
+  list goes in as the file is written, after the parse check
+  (`expand_hold_free`).
 * A generated module is rewritten in place, so each text pass drops the text
   before it, and `syntax::parse` lays the tokens out once on a clean parse.
 

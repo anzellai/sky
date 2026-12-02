@@ -822,3 +822,97 @@ Not asserted, and not made linear by C7:
   HIR body vectors, 10.3 MB). It is not located further: the probe at
   N = 320 ran out of memory symbolising its backtraces.
 * `parent` (2.35 to 2.38). Not located by C7.
+
+## C8: the parent and the frontend leg are linear
+
+A new probe (`c8` in the run's scratch) keeps the gate's counting allocator
+and its header per block, samples one block in eight (and every block of
+8 KB or more), and stores the raw return addresses of each sampled block
+(libc `backtrace`, up to 256 frames) instead of a `std::backtrace`. The
+symbols are resolved after the run, offline, with `atos` on a `dsymutil`
+copy of the test binary, so the probe holds no symbol table and does not run
+out of memory at N = 320. Each phase is probed at N = 24, 160 and 320, and
+each allocation site gets the excess over linear growth,
+`(x(320) - x(24)) - 2.18 (x(160) - x(24))`.
+
+**The parent is not noise.** The gate counts live bytes, not RSS, and three
+runs gave the same peaks to the byte (50.368 / 53.703 / 58.306 MB, ratio
+2.380 each time). The site with the largest excess was the resolver's record
+alias field declarations (`register_locals`, `FieldDecl::siblings`): each
+field of a record alias held its own copy of every field name of the alias,
+so the Model of N fields held N × N names. 0.36 / 0.98 / 2.48 MB at
+N = 24 / 160 / 320. The list is now one `Arc<[Name]>` per alias
+(`hir/tests/field_decl_siblings.rs`). The same Model is in every leg, so the
+frontend leg's ratio fell from 2.58 to 2.47 with it.
+
+**The frontend leg** had two more causes:
+
+* A memo of Go types copied each of the N suffixes of the Model's curried
+  constructor (`Int -> String -> … -> Model`, one `Func` per field). The
+  lowerer maps a table type to Go node by node and memoises each node
+  (`sky_ty_ref_to_go_with`, one memo per def), and the owned path does the
+  same (`TypeEnv::goty_cache`). A memo entry is an owned copy, so the memo
+  held N²/2 Go type nodes: the `GoTy` clones were 0.27 / 2.29 / 7.67 MB of
+  the leg's peak. Now, when a memo keeps a Go type of more than 64 nodes
+  (`GoTy::MEMO_MAX_NODES`), it drops the large copies of that node's direct
+  children, which the parent's copy holds already. A child asked for again by
+  itself is computed again, to the same value. `lower/tests/goty_memo_linear.rs`
+  checks both memos stay linear on a chain of 400 arrows (160803 nodes
+  before, at most 3204 now) and give the same Go types as the plain owned path.
+  The backend leg holds the same constructor, and its peak at N = 320 fell
+  from 108 to 103 MB.
+* The `Spa.withHoldFree` list had one string per `(hold, input)` pair:
+  11626 strings, 225 KB at N = 320, which the leg parses, resolves, checks
+  and lowers (`lower_list` alone held 0.08 / 0.74 / 2.21 MB). The relation
+  is dense, but most holds allow the same inputs: 97 holds have 9 distinct
+  input sets at N = 320. The split now writes one entry per group of holds
+  with the same inputs, `"<Hold> … | <Input> …"` (`HoldFreeTable::entries`),
+  and the client (`spaSched.setHoldFree`) allows every listed input during
+  every listed hold. The list at N = 24 / 160 / 320 is 4 / 6 / 9 entries,
+  0.4 / 3.3 / 9.6 KB.
+
+**The output change and why it is the same table.** The only generated text
+that changes is the frontend entry's `Spa.withHoldFree` line, and the string
+list in the frontend's `main.go` that it lowers to. `xtask emit-diff` against
+a base built from `54f5cdc53` with this change's runtime and stdlib (the
+v0.32.4 release binary embeds the old runtime, so every project differs from
+it in `sky-out/rt/spa_core.go` and `spa_rpcqueue.go`, the comments and the
+reader of the list): `01-hello-world`, `09-live-counter` and `20-cli-counter`
+are identical, and `bench-spa-24` and `bench-spa-160` differ in those two
+lines only. At N = 160 the base lists 2995 pairs and the tree 6 entries that
+allow the same 2995 pairs. Three checks hold the reading of the list:
+
+* `spa_hold_free_table.rs` reads the entries of every table as the client
+  does (`spa_partition::hold_free_allowed`) and compares the pairs with
+  `hold_free_pairs`, on the gate's app in its four shapes (N = 24 and 160),
+  every Sky.Spa example and every Sky.Spa fixture, for each guard and
+  `App.withRpcError` variant.
+* `TestSetHoldFreeEntries` (runtime-go/rt/spa_typing_test.go) and
+  `the_client_reads_grouped_and_pair_entries` (spa_split.rs) check the same
+  cases, grouped, one pair and malformed, in Go and in Rust, and that a
+  grouped entry gives the table of its pairs.
+* `spa_hold_free_table_reaches_the_client` (spa_split_flow.rs) builds the
+  `spa-typing-hold` fixture and finds the grouped line in the client.
+
+Peak MB at N = 24 / 160 / 320 and growth ratio, red (`parent` and `frontend`
+added to `BYTES_ASSERTED` on `54f5cdc53`) and green, same Mac:
+
+| Phase | Shape | red | green |
+|---|---|---|---|
+| parent | plain | 50 / 53 / 58 (2.38) | 49 / 52 / 55 (2.03) |
+| parent | `--distinct-types` | 50 / 53 / 58 (2.35) | 49 / 52 / 55 (2.01) |
+| parent | `--point-free` | 50 / 53 / 58 (2.35) | 49 / 52 / 55 (2.01) |
+| parent | `--tuple-results` | 50 / 53 / 58 (2.35) | 49 / 52 / 55 (2.02) |
+| frontend | plain | 59 / 76 / 102 (2.60) | 58 / 73 / 89 (2.12) |
+| frontend | `--distinct-types` | 59 / 76 / 103 (2.59) | 58 / 73 / 89 (2.12) |
+| frontend | `--point-free` | 59 / 74 / 99 (2.56) | 58 / 72 / 86 (2.09) |
+| frontend | `--tuple-results` | 59 / 75 / 99 (2.56) | 58 / 72 / 87 (2.09) |
+| backend | plain | 65 / 85 / 108 (2.23) | 65 / 83 / 103 (2.11) |
+| backend | other three | 65 / 84-85 / 107-109 (2.22-2.23) | 65 / 82-83 / 102-103 (2.11) |
+| split | all | 1 / 4 / 7 (2.22-2.23) | 1 / 4 / 7 (2.23) |
+
+The frontend leg's ratio after each fix (plain, a probe run): 2.58 before,
+2.47 with the shared field names, 2.30 with the Go type memo, 2.13 with the
+grouped list. `BYTES_ASSERTED` is now `parent`, `split`, `backend` and
+`frontend`, and the baseline is lowered to the green figures. The gate ran in
+92.8 s (74.8 s of test).
