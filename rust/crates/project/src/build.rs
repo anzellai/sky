@@ -6713,8 +6713,10 @@ main =\n    Tuple.second (pair (bump init))\n";
             .filter(|p| !p.ends_with("76-ai-shell-command"))
             .collect();
         dirs.sort();
-        let mut compared = 0usize;
-        for dir in &dirs {
+        // Each example is three whole lowerings, independent of the others:
+        // they run on a few threads, so this test is not the tail of the
+        // crate's run (it was 3 minutes of a CI runner alone).
+        let compare = |dir: &PathBuf| -> bool {
             // An FFI example needs its generated surface; the projects that
             // load are compared, and the count below proves most did.
             let emit = |shuffle: Option<u64>| {
@@ -6730,7 +6732,7 @@ main =\n    Tuple.second (pair (bump init))\n";
                 Some((prog.source, prog.errors.len()))
             };
             let Some(plain) = emit(None) else {
-                continue;
+                return false;
             };
             let shuffled = emit(Some(0x5eed)).expect("loaded once, loads again");
             assert!(
@@ -6746,8 +6748,33 @@ main =\n    Tuple.second (pair (bump init))\n";
                 "{}: the memo lowering emits other Go than the one-shot lowering",
                 dir.display()
             );
-            compared += 1;
-        }
+            true
+        };
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .clamp(1, 4);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let compared: usize = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    std::thread::Builder::new()
+                        .stack_size(64 << 20)
+                        .spawn_scoped(s, || {
+                            let mut n = 0usize;
+                            loop {
+                                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                let Some(dir) = dirs.get(i) else { break n };
+                                n += usize::from(compare(dir));
+                            }
+                        })
+                        .expect("spawn a comparison thread")
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|w| w.join().expect("a comparison thread panicked"))
+                .sum()
+        });
         assert!(compared >= 40, "only {compared} examples compared");
     }
 

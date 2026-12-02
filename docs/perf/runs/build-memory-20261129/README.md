@@ -960,6 +960,71 @@ the gate itself, test profile):
 | v0.32.4 (`86d99cedf`), sample | 3006 MB | leg `sky` 2991 / 2589, Go compile 2706, parent `sky` 2150 | 264.6 s |
 | v0.32.5, sample | 2659 MB | Go compile 2586 / 1549 / 1488, parent `sky` 2067 (brotli), leg `sky` under 0.4 GB | 130.1 s |
 | v0.32.5, the gate, cold `GOCACHE` | 2556 MB | Go compile 2473 / 1581 / 1466 | 140.5 s |
+| v0.32.5 with C10b, the gate, cold `GOCACHE` | 2695 MB | Go compile 2612 / 1523 / 1515 | 119.6 s |
 
-The serial peak is now the wasm `main` compile alone. The gate's bound is
-lowered to the measured 2556 MB plus 15%, 2940 MB.
+The serial peak is now the wasm `main` compile alone, and it moves by about
+140 MB between two cold runs of the same Go. The gate's bound is lowered to
+the first measured 2556 MB plus 15%, 2940 MB.
+
+### C10b: the time a deep ground type costs, and gate-core
+
+The same release run cancelled `gate-core` at its 25 min limit. Its log,
+against the v0.32.4 release run (46376949233), shows three test binaries
+that grew:
+
+| Test binary | v0.32.4 | `936c1a820` |
+|---|---|---|
+| `ty` unit tests | 60.9 s | over 298 s (cancelled) |
+| `project` unit tests | 21.1 s | 208.3 s |
+| `sky-lsp` `deep_expression` | 2.7 s | 143.5 s |
+
+`deep_expression`'s 12 000-field codec is a type-checker slowdown, not
+test weight. A sample of the test (macOS `sample`) put the time in two
+places, both added by 1d (a ground type is one slot per use):
+
+* `GroundShape::locate` walked from the root one level at a time. The
+  codec's curried constructor is an arrow chain 12 000 levels deep, so
+  reading each of its ids cost the depth: 144 million steps for one walk
+  down the chain. A node more than 32 levels high now keeps its heavy path
+  (the highest child, then its highest child, and so on), built once, and
+  `locate` jumps along it with one binary search, then descends into a
+  light child. The same node, first offset and parent at every offset
+  (`deep_descriptors_locate_as_the_level_by_level_descent`, chains, chains
+  of chains, shared and turning paths), and at most 4 steps per id on a
+  12 000-arrow chain, 144 036 001 before
+  (`a_deep_chain_is_located_in_few_steps_per_id`).
+* `Slots::gap` found the frozen range of an id with a binary search over
+  every gap of the run (tens of thousands here), and a record's occurs
+  bound (`content_hi`, `settle_hi`) looked each field up three times. The
+  codec binds a fresh variable to its 12 000-field record at each of its
+  12 000 steps. The slots now keep, per block of 256 ids, the first gap
+  that ends after the block (`gap_index`, copy-on-write like the slots),
+  so a lookup starts in its block, and `Slots::class_hi` looks each field
+  up once (`the_gap_index_finds_the_binary_searchs_gap` checks every id of
+  random stores and snapshots against the binary search).
+
+User CPU of the 12 000-field case alone, debug profile, this Mac: 115 s
+before, 19.1 s with the spine and the gap index, 10.1 s with `class_hi`.
+v0.32.4 ran all four cases in 2.2 s. The rest is the occurs bound itself:
+a bind of a variable to a record reads the bound of every field, which
+v0.32.4 did not keep.
+
+The `ty` unit tests are the #350 differentials, each a whole check of the
+stdlib, every corpus program and every example several ways (one test
+alone, this Mac, debug: `checker_diagnostics_match_owned_schemes` 161 s,
+`world_is_the_same_with_and_without_fast_paths` 89 s,
+`table_readback_matches_owned_readback_corpora_and_generated` 55 s,
+`caller_scheme_view_keeps_the_lookup_precedence` 49 s,
+`one_shot_numbering_is_the_reintern_numbering` 44 s,
+`table_readback_matches_owned_readback_examples` 34 s). They parse the
+stdlib once now (it was once per program, 44 ms each, hundreds of
+programs), and the diagnostics differential checks each program twice in
+one database (106 s). They keep every program and every mode. The `ty`
+crate now runs in its own release job, `gate-core-ty`, as `rust-ci.yml`
+runs it in `test-ty`: `cargo test -p ty` took 319 s here, all tests at
+once.
+
+The same run would have failed `emission_never_iterates_table_numbers`:
+C8's `GotyCache::value_nodes` summed the TyRef-keyed map's values. The
+probe now counts on insert and remove, only when a test turns it on
+(`count_values`), and the map is looked up only.

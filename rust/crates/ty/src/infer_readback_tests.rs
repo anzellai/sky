@@ -321,11 +321,19 @@ fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize
     (n, bad)
 }
 
+/// The stdlib parsed once for every test of this module: each program below
+/// is the stdlib plus its own modules, and there are hundreds of them. A
+/// parse is immutable and its clone shares the tree.
+fn stdlib_parses() -> &'static [(String, syntax::Parse)] {
+    static STDLIB: std::sync::OnceLock<Vec<(String, syntax::Parse)>> = std::sync::OnceLock::new();
+    STDLIB.get_or_init(|| crate::reject_corpus::load_stdlib(&repo_root()))
+}
+
 fn stdlib_db() -> (SourceDb, Vec<base::ModuleId>) {
     let mut db = SourceDb::new();
     let mut ids = Vec::new();
-    for (n, parse) in crate::reject_corpus::load_stdlib(&repo_root()) {
-        ids.push(db.add_module(&n, parse));
+    for (n, parse) in stdlib_parses() {
+        ids.push(db.add_module(n, parse.clone()));
     }
     (db, ids)
 }
@@ -638,9 +646,11 @@ fn checker_diagnostics_match_owned_schemes() {
         let mut bad = Vec::new();
         let mut codes: std::collections::BTreeSet<String> = Default::default();
         for (label, mods) in programs {
+            // One program db for both runs: resolution does not read the
+            // flag, and each check builds its own world.
+            let (db, ids) = program(mods);
             let run = |owned: bool| {
                 crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(owned));
-                let (db, ids) = program(mods.clone());
                 let out = crate::check_modules(&db, &ids);
                 crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(false));
                 out.diagnostics
