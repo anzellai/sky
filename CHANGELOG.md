@@ -11,6 +11,60 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.32.5 — build memory grows linearly with the program (2026-12-02)
+
+### Fixed
+
+- **Build memory grows linearly with the size of the app (#350).** The type
+  checker and the lowerer kept one copy of a large type (such as the `Model`
+  record) for each signature, each use and each def that named it, so the
+  memory of a build grew about as the square of the app. They now share one
+  copy: declared signatures live in one hash-consed store, a ground type is one
+  union-find slot per use, every def of a lowering shares one type table, the
+  lowerer keeps Go types (not Sky types) per def, and the Sky.Spa split shares
+  the `Model` field types between its wire records. The generated Go is the
+  same byte for byte (`xtask emit-diff` against v0.32.4), apart from the
+  hold-free list below. Peak heap of the synthetic large Sky.Spa app of the
+  memory gate at N = 320 fields and arms, v0.32.4 then v0.32.5 (growth ratio
+  over N = 24 / 160 / 320 in brackets, 2.18 is linear):
+
+  | Phase | v0.32.4 | v0.32.5 |
+  |---|---|---|
+  | parent check | 109.5 MB (3.03) | 55 MB (2.03) |
+  | split | 38.9 MB (3.31) | 7 MB (2.23) |
+  | backend leg front end | 223.3 MB (2.88) | 103 MB (2.11) |
+  | frontend leg front end | 223.4 MB (3.17) | 89 MB (2.12) |
+
+  The figures and their causes are in
+  `docs/perf/runs/build-memory-20261129/README.md`.
+- **The memory gate asserts linear growth in all four phases.**
+  `spa_split_front_end_memory` now fails when the peak heap of the parent
+  check, the split, the backend leg or the frontend leg grows faster than
+  linear, on four shapes of the generated app (`xtask bench-gen` with
+  `--distinct-types`, `--point-free` and `--tuple-results`). It also asserts
+  linear growth of the type layer's work counters. CI and the release workflow
+  run it.
+- **A type alias too large to expand is an `[E2001]` error, not an
+  out-of-memory build.** A chain of aliases where each uses the one before it
+  more than once (`type alias T2 = ( T1, T1, T1 )`) grows at each step, and
+  the checker built the whole expanded type before any check ran. A type that
+  expands to more than 2^20 (1 048 576) nodes is now `[E2001]` "too large to
+  check" at each place that names it. Make one step a custom type, or shorten
+  the chain (`docs/errors/E2001-type-too-large.md`).
+- **An alias more than 40 levels deep expands.** The expander stopped at a
+  depth of 40 and left the rest unexpanded, which gave a false `record vs T`
+  type mismatch. The depth limit is gone. Only the size is limited.
+- **A very large type is freed without deep recursion.** The new shared type
+  descriptors are freed with an explicit stack, so the record constructor of a
+  12 000-field codec (about 12 000 curried arguments) does not overflow a
+  2 MiB thread, as the language server's `deep_expression` tests check.
+- **The Sky.Spa hold-free list is grouped.** The split wrote one
+  `Spa.withHoldFree` string per `(hold, input)` pair (11 626 strings at
+  N = 320 in the gate's app). It now writes one `"<Hold> … | <Input> …"` entry
+  per group of holds that allow the same inputs (9 entries there), and the
+  client allows every listed input during every listed hold: the same table.
+  This changes generated code only. No change to your code is necessary.
+
 ## v0.32.4 — less build time and memory for a large Sky.Spa app (2026-11-29)
 
 ### Fixed
