@@ -79,6 +79,64 @@ impl Clone for GoTy {
     }
 }
 
+impl GoTy {
+    /// The size above which a memo of Go types keeps a copy of a node's Go
+    /// type only while no copy of its parent is kept (#350 C8).
+    ///
+    /// A memo entry is an owned copy. A curried constructor of a record of n
+    /// fields is n nested `Func`s, and each of its n suffixes is a node of the
+    /// Sky type, so a memo that kept every node's Go type would hold n²/2 Go
+    /// type nodes. When a large Go type is kept, the large Go types of its
+    /// direct children are dropped from the memo: the parent's copy holds them
+    /// already, so the memo holds each large node in one copy at most. A child
+    /// reached again by itself is computed again, to the same value.
+    pub const MEMO_MAX_NODES: usize = 64;
+
+    /// Whether this Go type has at most `cap` nodes. Reads at most `cap + 1`
+    /// nodes, iteratively (a Go type can be deeper than the stack).
+    pub fn nodes_at_most(&self, cap: usize) -> bool {
+        self.count_nodes(cap) <= cap
+    }
+
+    /// How many nodes this Go type has.
+    pub fn node_count(&self) -> usize {
+        self.count_nodes(usize::MAX)
+    }
+
+    /// The node count, or `cap + 1` once it passes `cap`.
+    fn count_nodes(&self, cap: usize) -> usize {
+        let mut seen = 0usize;
+        let mut todo: Vec<&GoTy> = vec![self];
+        while let Some(t) = todo.pop() {
+            seen += 1;
+            if seen > cap {
+                return seen;
+            }
+            match t {
+                GoTy::Bare(_) | GoTy::Unit | GoTy::Any | GoTy::TyVar(_) => {}
+                GoTy::Func(ins, out) => {
+                    todo.extend(ins.iter());
+                    todo.push(out);
+                }
+                GoTy::Named(_, args) | GoTy::Tuple(args) => todo.extend(args.iter()),
+                GoTy::Slice(t) => todo.push(t),
+                GoTy::Map(k, v) => {
+                    todo.push(k);
+                    todo.push(v);
+                }
+                GoTy::Struct(fs) => todo.extend(fs.iter().map(|(_, t)| t)),
+            }
+        }
+        seen
+    }
+
+    /// Whether this Go type is small enough that a memo keeps it beside its
+    /// parent ([`GoTy::MEMO_MAX_NODES`]).
+    pub fn memo_small(&self) -> bool {
+        self.nodes_at_most(Self::MEMO_MAX_NODES)
+    }
+}
+
 impl PartialEq for GoTy {
     fn eq(&self, other: &Self) -> bool {
         base::ensure_stack(|| match (self, other) {

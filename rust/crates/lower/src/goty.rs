@@ -127,6 +127,13 @@ pub struct GotyCache {
     map: HashMap<(ty::tytable::TyRef, Option<String>), GoTy>,
 }
 
+impl GotyCache {
+    /// How many Go type nodes the cached values hold (tests, #350 C8).
+    pub fn value_nodes(&self) -> usize {
+        self.map.values().map(GoTy::node_count).sum()
+    }
+}
+
 impl Default for GotyCache {
     fn default() -> Self {
         GotyCache {
@@ -238,8 +245,40 @@ fn sky_ty_ref_to_go_guarded(
             return g;
         }
     };
+    // A large Go type holds its children's: drop their large copies, so the
+    // n suffixes of a curried constructor are not each kept whole
+    // (`GoTy::MEMO_MAX_NODES`, #350 C8).
+    if !g.memo_small() {
+        for child in tyref_children(table, r) {
+            if memo.get(&child).is_some_and(|c| !c.memo_small()) {
+                memo.remove(&child);
+            }
+        }
+    }
     memo.insert(r, g.clone());
     g
+}
+
+/// [`ty_children`] of the node at `r`.
+fn tyref_children(table: &ty::tytable::TyTable, r: ty::tytable::TyRef) -> Vec<ty::tytable::TyRef> {
+    use ty::tytable::TyView;
+    match table.view(r) {
+        TyView::App(_, args) => args.to_vec(),
+        TyView::Fun(a, b) => vec![a, b],
+        TyView::Tuple(xs) => xs.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+/// The direct sub-trees of a type whose Go types `go_ty_uncached` builds into
+/// its Go type (a record's field types go through the record resolution).
+fn ty_children(t: &Ty) -> Vec<&Ty> {
+    match t {
+        Ty::App(_, args) => args.iter().collect(),
+        Ty::Fun(a, b) => vec![a.as_ref(), b.as_ref()],
+        Ty::Tuple(xs) => xs.iter().collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// [`sky_ty_to_go_in`] of a declared signature part (`ty::SigPart`),
@@ -378,7 +417,19 @@ fn go_ty_guarded(
     MIN_GUARD_HIT.with(|m| m.set(saved.min(subtree_min)));
     // Context-free ⇔ no guard hit against a fieldset that predated this call.
     if subtree_min >= depth {
-        env.goty_cache.borrow_mut().map.insert(key, result.clone());
+        let mut cache = env.goty_cache.borrow_mut();
+        // A large Go type holds its children's: drop their large copies, so
+        // the n suffixes of a curried constructor are not each kept whole
+        // (`GoTy::MEMO_MAX_NODES`, #350 C8).
+        if !result.memo_small() {
+            for child in ty_children(t) {
+                let ck = cache.key(child, cur_mod);
+                if cache.map.get(&ck).is_some_and(|g| !g.memo_small()) {
+                    cache.map.remove(&ck);
+                }
+            }
+        }
+        cache.map.insert(key, result.clone());
     }
     result
 }
