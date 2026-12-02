@@ -1433,15 +1433,16 @@ impl World {
             }
             let resolved = db.resolve(m);
             for (def, _) in &resolved.bodies {
-                let Some(anno) = self.value_sigs().get_scheme(def) else {
+                let Some(anno) = self.value_sigs().get(def) else {
                     continue;
                 };
-                if !crate::infer::ty_contains_any(&anno.ty) {
+                // Read in the store; rebuilt only when it holds `any` (#350 C5).
+                if !anno.ty().contains_any() {
                     continue;
                 }
                 targets.push((
                     *def,
-                    anno,
+                    anno.to_scheme(),
                     crate::retained_body::RetainedBody::new(&resolved, *def)
                         .expect("iterated wildcard target belongs to its resolved owner"),
                 ));
@@ -1506,13 +1507,14 @@ impl World {
                 if !body.params.is_empty() || crate::infer::is_syntactic_value(body, root) {
                     continue;
                 }
-                let annotated = self.value_sigs().get_scheme(def);
+                let annotated = self.value_sigs().get(def);
+                let is_annotated = annotated.is_some();
                 let verdict = {
                     let mut infer = Infer::new(self, db)
                         .with_self_def(Some(*def))
                         .with_record_exprs(true);
-                    match &annotated {
-                        Some(s) => infer.infer_def_against(body, s),
+                    match annotated {
+                        Some(s) => infer.infer_def_against_sig(body, s),
                         None => {
                             infer.infer_def(body);
                         }
@@ -1526,7 +1528,7 @@ impl World {
                 let (weak_ty, recs) = crate::variance::weaken(&ty, &key, name, &viols, &info);
                 let scheme = Scheme::generalize(weak_ty);
                 let s = self.shell_mut();
-                if annotated.is_some() {
+                if is_annotated {
                     s.any_result_check_sigs.insert(&mut s.store, *def, &scheme);
                 } else {
                     s.app_check_sigs.insert(&mut s.store, *def, &scheme);

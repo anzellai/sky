@@ -201,11 +201,8 @@ pub fn compute_bind_elaboration(
         return BindElaboration::default();
     }
     let mut infer = Infer::new(world, db).with_self_def(Some(def));
-    match world.value_sigs().get_scheme(&def) {
-        Some(scheme) => {
-            let scheme = scheme.clone();
-            infer.infer_def_against(body, &scheme);
-        }
+    match world.value_sigs().get(&def) {
+        Some(scheme) => infer.infer_def_against_sig(body, scheme),
         None => {
             infer.infer_def(body);
         }
@@ -815,11 +812,8 @@ impl<'a> Infer<'a> {
             let v = run.instantiate(scheme);
             run.locals.insert(*l, v);
         }
-        match self.world.value_sigs().get_scheme(&def) {
-            Some(scheme) => {
-                let scheme = scheme.clone();
-                run.infer_def_against(&fixed.body, &scheme);
-            }
+        match self.world.value_sigs().get(&def) {
+            Some(scheme) => run.infer_def_against_sig(&fixed.body, scheme),
             None => {
                 run.infer_def(&fixed.body);
             }

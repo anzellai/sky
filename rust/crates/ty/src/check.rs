@@ -449,7 +449,7 @@ impl<'a> Typer<'a> {
         let mut infer = Infer::new(&self.world, self.db.as_sky_db())
             .with_self_def(Some(def))
             .with_inferred(true)
-            .with_expected(self.world.value_sigs().get_scheme(&def));
+            .with_expected_sig(self.world.value_sigs().get(&def));
         BodyTypes::from_tables(infer.infer_def_tables(body)).count_retained()
     }
 
@@ -464,7 +464,7 @@ impl<'a> Typer<'a> {
         let mut infer = Infer::new(&self.world, self.db.as_sky_db())
             .with_self_def(Some(def))
             .with_inferred(true)
-            .with_expected(self.world.value_sigs().get_scheme(&def));
+            .with_expected_sig(self.world.value_sigs().get(&def));
         infer.infer_def_task_heads(body, selected)
     }
 
@@ -1051,19 +1051,9 @@ struct DictKeyScan {
 }
 
 impl DictKeyScan {
-    /// Fold one type — a declared signature, or one expression's inferred type —
-    /// into the scan.
-    fn add(&mut self, t: &Ty, def_name: &str, span: Option<Span>, from_annotation: bool) {
-        self.add_keys(
-            &dictkey::unsupported_keys(t),
-            def_name,
-            span,
-            from_annotation,
-        );
-    }
-
     /// Fold one type's offending keys (as [`dictkey::unsupported_keys`] lists
-    /// them) into the scan.
+    /// them) into the scan: a declared signature's or one expression's
+    /// inferred type's.
     fn add_keys(&mut self, keys: &[Ty], def_name: &str, span: Option<Span>, from_annotation: bool) {
         for key in keys.iter().cloned() {
             let rendered = key.render_pretty();
@@ -1238,6 +1228,11 @@ fn check_modules_with_world_reporting(
     // reference into it leaves the check (`CheckOutput` holds none).
     let mut recorded_target = crate::infer::ReadBackTarget::new();
     let mut key_memo = HashMap::new();
+    // The `[E2008]` key lists of the declared signatures, per stored node of
+    // the world (#350 C5): the `Model` every whole-model annotation names is
+    // scanned once for the check. The keys name the world's store, which
+    // outlives this call.
+    let mut sig_key_memo = HashMap::new();
 
     // Elm-like import-cycle rejection. An app-module import cycle otherwise
     // leaves the cycle's unannotated defs at wildcard flex (the sig pass defers
@@ -1599,10 +1594,10 @@ fn check_modules_with_world_reporting(
             // rejected. Unannotated defs keep the lenient body-only inference
             // that preserves accept-parity. Scoped to `to_check` (never the
             // trusted stdlib) so only app-code annotations are tightened.
-            let inferred = match world.value_sigs().get_scheme(def) {
+            // Read from the world's store, not rebuilt (#350 C5).
+            let inferred = match world.value_sigs().get(def) {
                 Some(scheme) => {
-                    let scheme = scheme.clone();
-                    infer.infer_def_against(body, &scheme);
+                    infer.infer_def_against_sig(body, scheme);
                     None
                 }
                 None => infer.infer_def(body),
@@ -1663,8 +1658,19 @@ fn check_modules_with_world_reporting(
             // would miss). `dictkey::classify` is SILENT on anything not pinned
             // to a concrete type, so a key-polymorphic `Dict k v` — ordinary,
             // valid Sky — never fires. See `dictkey.rs` for that rule.
-            if let Some(scheme) = world.value_sigs().get_scheme(def) {
-                dict_keys.add(&scheme.ty, &dname, anno_spans.get(&dname).copied(), true);
+            if let Some(scheme) = world.value_sigs().get(def) {
+                // The test reference scans the owned rebuild.
+                #[cfg(test)]
+                let keys = if crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.get()) {
+                    std::rc::Rc::new(dictkey::unsupported_keys(&scheme.to_ty()))
+                } else {
+                    dictkey::unsupported_keys_sig(scheme.ty(), &mut sig_key_memo)
+                };
+                #[cfg(not(test))]
+                let keys = dictkey::unsupported_keys_sig(scheme.ty(), &mut sig_key_memo);
+                if !keys.is_empty() {
+                    dict_keys.add_keys(&keys, &dname, anno_spans.get(&dname).copied(), true);
+                }
             }
             // Read the solved per-expression types ONCE (the accessor `mem::take`s
             // its buffer, so a second call returns empty) into one hash-consed

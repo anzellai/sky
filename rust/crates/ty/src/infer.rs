@@ -136,7 +136,7 @@ pub struct Infer<'a> {
     /// annotation, seeding param types from the signature (so a hover on a
     /// param reflects `f : Int -> Int`, not the body-inferred `number`). Not
     /// set on the M3 accept-parity path, whose behaviour is unchanged.
-    expected: Option<Scheme>,
+    expected: Option<Expected<'a>>,
     /// Lowering only: seed the `expected` annotation's `number` variables as
     /// `SuperType::NumVar` (see `db::pin_number_vars`).
     pin_number: bool,
@@ -380,15 +380,17 @@ impl<'a> Infer<'a> {
 
     /// Provide the def's declared scheme so `infer_def_typed` seeds param types
     /// from the annotation (tooling/hover path — see [`Infer::expected`]).
-    pub fn with_expected(mut self, scheme: Option<Scheme>) -> Self {
-        self.expected = scheme;
+    /// The declared scheme is read from the world's store, not rebuilt (#350
+    /// C5).
+    pub fn with_expected_sig(mut self, scheme: Option<SchemeView<'a>>) -> Self {
+        self.expected = scheme.map(Expected::Sig);
         self
     }
 
     /// Lowering only: infer against the `expected` annotation with its
     /// `number` variables kept generic (`SuperType::NumVar`).
-    pub(crate) fn with_pinned_number_vars(mut self, scheme: Scheme) -> Self {
-        self.expected = Some(scheme);
+    pub(crate) fn with_pinned_number_vars(mut self, scheme: SchemeView<'a>) -> Self {
+        self.expected = Some(Expected::Sig(scheme));
         self.pin_number = true;
         self
     }
@@ -789,9 +791,16 @@ impl<'a> Infer<'a> {
         // arg per top-level param; the tail is the expected result, unified with
         // the body's type afterwards. Clashes are non-fatal (tooling only).
         let mut expected_result: Option<TyVarId> = None;
-        if let Some(scheme) = self.expected.take() {
+        if let Some(exp) = self.expected.take() {
+            // The test reference reads a stored scheme as its owned rebuild.
+            #[cfg(test)]
+            let exp = match exp {
+                Expected::Sig(s) if self.owned_schemes => Expected::Owned(s.to_scheme()),
+                e => e,
+            };
+            let (vars, ty) = exp.parts();
             let mut sub: HashMap<String, TyVarId> = HashMap::new();
-            for name in &scheme.vars {
+            for name in vars {
                 if name.as_str() != "any" {
                     let number = SuperType::from_var_name(name.as_str())
                         .is_some_and(|b| b.has(SuperType::Number));
@@ -803,21 +812,18 @@ impl<'a> Infer<'a> {
                     sub.insert(name.as_str().to_string(), fresh);
                 }
             }
-            let mut cur = scheme.ty.clone();
+            let mut cur = ty;
             for &pv in &param_vars {
-                match cur.into_fun() {
-                    Ok((a, b)) => {
-                        let av = self.ty_to_var(&a, &mut sub);
+                match cur.split_fun() {
+                    Some((a, b)) => {
+                        let av = self.anno_to_var(a, &mut sub);
                         self.unify(pv, av);
                         cur = b;
                     }
-                    Err(c) => {
-                        cur = c;
-                        break;
-                    }
+                    None => break,
                 }
             }
-            expected_result = Some(self.ty_to_var(&cur, &mut sub));
+            expected_result = Some(self.anno_to_var(cur, &mut sub));
         }
         let recursive_result = self.seed_shared_recursion(body, &param_vars);
         let v = self.infer_expr(body, root);
@@ -847,7 +853,31 @@ impl<'a> Infer<'a> {
     /// reference in the body stays a fresh flex var — the enforcement adds
     /// constraints only where both the annotation AND the body are concrete,
     /// which is exactly the "unambiguous contradiction" the corpus targets.
-    pub fn infer_def_against(&mut self, body: &Body, scheme: &Scheme) {
+    ///
+    /// The owned form: the test reference of [`Infer::infer_def_against_sig`],
+    /// which every caller uses (#350 C5).
+    #[cfg(test)]
+    pub(crate) fn infer_def_against(&mut self, body: &Body, scheme: &Scheme) {
+        self.infer_def_against_anno(body, &scheme.vars, AnnoTy::Owned(&scheme.ty));
+    }
+
+    /// [`Infer::infer_def_against`] of a declared scheme read from the
+    /// world's store (#350 C5): the arrows are peeled in the store, each
+    /// parameter and the result are instantiated from their own node (the
+    /// ground sub-trees frozen as [`Infer::ty_to_var`] freezes them), and the
+    /// `any` check reads the store. Only a top-level value the relaxed value
+    /// restriction inspects rebuilds its type. The run is the run of the owned
+    /// scheme (the `infer_readback_tests` differential).
+    pub(crate) fn infer_def_against_sig(&mut self, body: &Body, scheme: SchemeView<'_>) {
+        #[cfg(test)]
+        if self.owned_schemes {
+            let owned = scheme.to_scheme();
+            return self.infer_def_against(body, &owned);
+        }
+        self.infer_def_against_anno(body, scheme.vars(), AnnoTy::Sig(scheme.ty()));
+    }
+
+    fn infer_def_against_anno(&mut self, body: &Body, vars: &[Name], ty: AnnoTy<'_>) {
         let Some(root) = body.root else { return };
         let param_pats: Vec<PatId> = body.params.clone();
         let param_vars: Vec<TyVarId> = param_pats
@@ -880,7 +910,7 @@ impl<'a> Infer<'a> {
         // each call site, so they are not affected.
         self.uf.rigid_missing.clear();
         let mut sub: HashMap<String, TyVarId> = HashMap::new();
-        for name in &scheme.vars {
+        for name in vars {
             if name.as_str() != "any" {
                 let fresh = self.uf.fresh(Content::Rigid(Name::new(name.as_str())));
                 sub.insert(name.as_str().to_string(), fresh);
@@ -888,8 +918,7 @@ impl<'a> Infer<'a> {
         }
         if let Some(raw) = &mut self.numeric {
             raw.params = param_vars.clone();
-            raw.top_roots = scheme
-                .vars
+            raw.top_roots = vars
                 .iter()
                 .filter(|n| crate::numeric::numeric_name(n.as_str()))
                 .filter_map(|n| sub.get(n.as_str()).copied())
@@ -906,20 +935,17 @@ impl<'a> Infer<'a> {
         // misuses the open seed silently accepted: an update / literal of a
         // NONEXISTENT field, a record passed where a wider closed record is
         // required, and the non-record-vs-record misuse.
-        let mut cur = scheme.ty.clone();
+        let mut cur = ty;
         let mut consumed = 0usize;
         for &pv in &param_vars {
-            match cur.into_fun() {
-                Ok((a, b)) => {
-                    let av = self.ty_to_var(&a, &mut sub);
+            match cur.split_fun() {
+                Some((a, b)) => {
+                    let av = self.anno_to_var(a, &mut sub);
                     self.unify(pv, av);
                     cur = b;
                     consumed += 1;
                 }
-                Err(c) => {
-                    cur = c;
-                    break;
-                }
+                None => break,
             }
         }
         // Arity gate (RC1 / audit #4): the body binds MORE top-level params than
@@ -936,11 +962,7 @@ impl<'a> Infer<'a> {
         // are already unfolded in `sig` (`getUser : Handler` → `Fun`), so a
         // function-typed alias result correctly presents as `Ty::Fun` and is
         // consumed by the loop, never reaching this gate.
-        let cur_is_concrete_non_fun = match &cur {
-            Ty::Var(_) | Ty::Error | Ty::Fun(..) => false,
-            Ty::App(name, _) if name.as_str() == "any" => false,
-            _ => true,
-        };
+        let cur_is_concrete_non_fun = cur.is_concrete_non_fun();
         if consumed < param_vars.len() && cur_is_concrete_non_fun {
             self.errors.push(TypeError {
                 message: format!(
@@ -959,7 +981,7 @@ impl<'a> Infer<'a> {
         // a closed annotation that omits or adds a field is rejected by the
         // general body-vs-annotation unify below — verified by the reject corpus
         // `record_literal_missing_field_direct` / `record_literal_extra_field`.)
-        let expected_result = self.ty_to_var(&cur, &mut sub);
+        let expected_result = self.anno_to_var(cur, &mut sub);
         // Body inference stays STRICT (record-presence clashes inside the body —
         // e.g. a call passing a record that lacks a required field — must still
         // reject; that is exactly `record_missing_field` at its call site).
@@ -1035,16 +1057,42 @@ impl<'a> Infer<'a> {
         // against the type callers see (the annotation, its `any` holes filled
         // by pass 6).
         if self.errors.len() == errs_before {
-            let annotated_any = ty_contains_any(&scheme.ty);
+            let annotated_any = ty.contains_any();
             // With `any` holes, read the type back from this run: the holes are
             // filled exactly as pass 6 fills them, and the names match the
             // sub-expression types the restriction inspects.
-            let exported = if annotated_any {
-                self.read_back_scheme(v, true)
+            if annotated_any {
+                let exported = self.read_back_scheme(v, true);
+                self.check_value_restriction(body, &exported, annotated_any);
+            } else if self.value_restriction_applies(body) {
+                // The annotation as written: rebuilt only for a top-level
+                // value the restriction inspects (#350 C5).
+                let exported = ty.to_ty();
+                self.check_value_restriction(body, &exported, false);
             } else {
-                scheme.ty.clone()
-            };
-            self.check_value_restriction(body, &exported, annotated_any);
+                // `check_value_restriction` returns at its first test here.
+                self.last_vr = None;
+            }
+        }
+    }
+
+    /// Does [`Infer::check_value_restriction`] inspect this def (a top-level
+    /// value with no parameter that is not a syntactic value)?
+    fn value_restriction_applies(&self, body: &Body) -> bool {
+        self.self_def.is_some()
+            && body.params.is_empty()
+            && body
+                .root
+                .is_some_and(|root| !is_syntactic_value(body, root))
+    }
+
+    /// [`Infer::ty_to_var`] of a declared type an annotation gate reads,
+    /// owned or stored ([`AnnoTy`]): each part gets its own ground mask, as
+    /// `ty_to_var` of the owned part did.
+    fn anno_to_var(&mut self, t: AnnoTy<'_>, sub: &mut HashMap<String, TyVarId>) -> TyVarId {
+        match t {
+            AnnoTy::Owned(t) => self.ty_to_var(t, sub),
+            AnnoTy::Sig(v) => self.sig_to_var(v, sub, 0),
         }
     }
 
@@ -1097,7 +1145,7 @@ impl<'a> Infer<'a> {
     /// constraints. Quantifiers are instantiated flexibly once across the
     /// parameters and result, so bounds may grow but sharing cannot loosen.
     pub(crate) fn refine_def_scheme(&mut self, body: &Body, previous: &Scheme) -> Option<Scheme> {
-        self.expected = Some(previous.clone());
+        self.expected = Some(Expected::Owned(previous.clone()));
         self.cur_span = body.root.and_then(|r| body.expr_span(r));
         let (result, params) = self.infer_def_vars(body)?;
         let full = params
@@ -2993,10 +3041,12 @@ impl<'a> Infer<'a> {
             // A carrier whose `App` page and model are concrete in its scheme
             // (`app = App.app … |> App.withRoutes …`) was checked in its own
             // body; only one generic in them is tied here.
-            let generic = self
-                .world
-                .caller_scheme(&d)
-                .is_none_or(|s| crate::obligations::app_page_or_model_is_generic(&s.ty));
+            // Read only for a carrier (#350 C5: never rebuilt per use).
+            let generic = || {
+                self.world
+                    .caller_scheme(&d)
+                    .is_none_or(|s| crate::obligations::app_page_or_model_is_generic(&s.ty))
+            };
             if self.world.routed_page_runners.contains(&d) {
                 // The served app (the guarantee): any helper shape that set
                 // its routes or its navigation hook is covered here. The
@@ -3007,7 +3057,7 @@ impl<'a> Infer<'a> {
                 if crate::obligations::ties_served_app(self.world, self.self_def) {
                     self.tie_app_nodes(t, true);
                 }
-            } else if self.world.routed_page_carriers.contains(&d) && generic {
+            } else if self.world.routed_page_carriers.contains(&d) && generic() {
                 self.tie_app_nodes(t, false);
             } else if let Some(&api) = self.world.routed_page_apis.get(&d) {
                 self.tie_routed_api(api, t);
@@ -4716,6 +4766,76 @@ mod tests {
 }
 
 /// Does `t` contain the wildcard `any` anywhere (a type or a record row)?
+/// The declared scheme of a tooling or lowering run ([`Infer::with_expected`]):
+/// owned, or read from the world's store (#350 C5).
+pub(crate) enum Expected<'a> {
+    Owned(Scheme),
+    Sig(SchemeView<'a>),
+}
+
+impl Expected<'_> {
+    /// The quantified variables and the type.
+    fn parts(&self) -> (&[Name], AnnoTy<'_>) {
+        match self {
+            Expected::Owned(s) => (&s.vars, AnnoTy::Owned(&s.ty)),
+            Expected::Sig(s) => (s.vars(), AnnoTy::Sig(s.ty())),
+        }
+    }
+}
+
+/// A declared type an annotation gate reads: an owned tree, or a node of the
+/// world's declaration store read in place (#350 C5).
+#[derive(Clone, Copy)]
+pub(crate) enum AnnoTy<'s> {
+    Owned(&'s Ty),
+    Sig(SigView<'s>),
+}
+
+impl<'s> AnnoTy<'s> {
+    /// The argument and result of a function type.
+    fn split_fun(self) -> Option<(AnnoTy<'s>, AnnoTy<'s>)> {
+        match self {
+            AnnoTy::Owned(Ty::Fun(a, b)) => Some((AnnoTy::Owned(a), AnnoTy::Owned(b))),
+            AnnoTy::Owned(_) => None,
+            AnnoTy::Sig(v) => v.split_fun().map(|(a, b)| (AnnoTy::Sig(a), AnnoTy::Sig(b))),
+        }
+    }
+
+    /// Is this a concrete type that is not a function (not a variable, the
+    /// error type, a function or an application named `any`)? The arity gate
+    /// of [`Infer::infer_def_against`].
+    fn is_concrete_non_fun(self) -> bool {
+        match self {
+            AnnoTy::Owned(t) => match t {
+                Ty::Var(_) | Ty::Error | Ty::Fun(..) => false,
+                Ty::App(name, _) if name.as_str() == "any" => false,
+                _ => true,
+            },
+            AnnoTy::Sig(v) => match v.node() {
+                TyNode::Var(_) | TyNode::Error | TyNode::Fun(..) => false,
+                TyNode::App(name, _) if name.as_str() == "any" => false,
+                _ => true,
+            },
+        }
+    }
+
+    /// [`ty_contains_any`].
+    fn contains_any(self) -> bool {
+        match self {
+            AnnoTy::Owned(t) => ty_contains_any(t),
+            AnnoTy::Sig(v) => v.contains_any(),
+        }
+    }
+
+    /// The type as an owned tree.
+    fn to_ty(self) -> Ty {
+        match self {
+            AnnoTy::Owned(t) => t.clone(),
+            AnnoTy::Sig(v) => v.to_ty(),
+        }
+    }
+}
+
 pub(crate) fn ty_contains_any(t: &Ty) -> bool {
     // One level per level of the tree it walks: grow the stack on demand.
     base::ensure_stack(|| match t {

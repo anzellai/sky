@@ -144,6 +144,11 @@ const BOUND: f64 = 2.3;
 /// variable to the rest of the N-arrow chain) costs one step per bind, not a
 /// walk of the rest of the chain (#350 C3b). `occurs_narrow` (walks of at
 /// most `ty::counters::OCCURS_WIDE_WALK` nodes) is asserted too.
+/// `scheme_rebuild` (cumulative: the total work, not a peak) and `dictkey`
+/// since the checker reads each declared scheme in the world's store (#350
+/// C5): the annotation gate peels and instantiates in the store, the
+/// `[E2008]` scan reads an annotation per stored node once per check, and a
+/// caller's scheme is read for its variables, not rebuilt per use.
 const ASSERTED: &[&str] = &[
     "goty",
     "decl_nodes",
@@ -161,6 +166,8 @@ const ASSERTED: &[&str] = &[
     "body_rebuild",
     "body_rebuild_retained",
     "body_rebuild_transient",
+    "scheme_rebuild",
+    "dictkey",
 ];
 
 /// The counters also asserted linear on the app with `distinct` payload
@@ -198,6 +205,8 @@ const ASSERTED_DISTINCT: &[&str] = &[
     "body_rebuild",
     "body_rebuild_retained",
     "body_rebuild_transient",
+    "scheme_rebuild",
+    "dictkey",
 ];
 
 /// The phases that must infer each def at most once (`infer_max_per_def`):

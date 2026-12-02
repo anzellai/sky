@@ -633,3 +633,59 @@ against the 81.5 s median above.
 Printed and not asserted, as before (C5 and C6): `scheme_rebuild` (checker
 readers rebuild owned schemes), `dictkey` (the `[E2008]` scan), `uf_frozen`
 (logical ids, not storage).
+
+## C5: the checker reads declared schemes in the store (cause 3)
+
+`scheme_rebuild` counts the owned type nodes rebuilt from a world's scheme
+store, cumulative over a phase. Call-site attribution at N = 160 / 320 (a
+one-off probe, `#[track_caller]` on the rebuild entry points) named the
+readers that rebuilt a whole-model scheme once per def or once per use:
+
+| Site | backend at N = 160 / 320 |
+|---|---|
+| `World::caller_scheme`, per `Res::Def` use (`Infer::infer_res`, the routed-page tie test) | 1939657 / 6121753 |
+| `numeric_scheme`, per `Res::Def` in a body (`compute_numeric_elaboration`) | 1091182 / 3588362 |
+| the check's annotation gate (`check.rs`, `infer_def_against`) | 212821 / 646710 |
+| the check's `[E2008]` scan of the annotation | 212821 / 646710 |
+| pass 6's `any` test of every annotation (`sig.rs`) | 212821 / 646710 |
+| the lowering's annotation pins (`db.rs`, `pin_param_types`) | 210647 / 636875 |
+
+Each now reads a `SchemeView` (doc 06, "The checker reads a declared scheme
+in the store"): the annotation gate peels and instantiates in the store
+(`Infer::infer_def_against_sig`), a caller's scheme is read for its variables
+(`World::caller_scheme_view`), the routed-page tie reads a callee's scheme only
+for a carrier, the `any` and bound-variable tests skip ground nodes, and the
+`[E2008]` scan reads an annotation per stored node with a memo for the check
+(`dictkey::unsupported_keys_sig`), which also makes `dictkey` linear. Same Mac,
+N = 24 / 160 / 320:
+
+| Counter | parent | split | backend | frontend |
+|---|---|---|---|---|
+| `scheme_rebuild` before | 171816 / 937464 / 2603437 (3.18) | 5109 / 11980 / 17888 (1.86) | 327726 / 3930498 / 12371204 (3.34) | 273057 / 2131656 / 5858682 (3.01) |
+| `scheme_rebuild` | 316 / 316 / 316 | 330 / 3785 / 6763 (1.86) | 4882 / 34541 / 60201 (1.87) | 4393 / 39176 / 69231 (1.86) |
+| `dictkey` before | 4978 / 113000 / 334340 (3.05) | 0 | 9802 / 215877 / 652394 (3.12) | 9213 / 220288 / 659906 (3.08) |
+| `dictkey` | 322 / 458 / 618 (2.18) | 0 | 1128 / 3705 / 6792 (2.20) | 930 / 3719 / 7062 (2.20) |
+
+The "before" rows are the red run of the new assertions on `407b5d088`.
+`scheme_rebuild` and `dictkey` are now asserted linear (bound 2.3) in every
+phase on the plain, `--distinct-types`, `--point-free` and `--tuple-results`
+apps (the largest ratio on any shape is 1.87 and 2.22). What `scheme_rebuild`
+still counts: the lowerer's signature spines (`sigspine.rs`), the declared
+closed record of an updated parameter (`declared_param_record`), a top-level
+value whose annotation the relaxed value restriction reads, and the split's
+codec reads; each is once per def at most.
+
+The owned path stays as the `cfg(test)` reference (`FORCE_OWNED_SCHEMES`).
+`checker_diagnostics_match_owned_schemes` compares the checker's diagnostics,
+text and order, on the reject and accept corpora, the generated programs and
+every example; the `infer_readback_tests` differential compares each run in
+the check, tooling and lowering modes; `caller_scheme_view_keeps_the_lookup_precedence`
+pins the caller precedence. With a mutation of the stored arity gate the
+checker differential fails.
+
+`uf_frozen` stays printed, not asserted: it counts the logical ids of frozen
+instances (the expanded nodes each ground use stands for), not storage. Each
+instance stores one root slot (`uf_slots`, `uf_peak_slots`, both linear).
+
+Peak heap is unchanged within 1 MB in every phase and shape (parent 50 / 53 /
+58 MB, split 1 / 12 / 38, backend 65 / 85 / 108, frontend 59 / 76 / 102).

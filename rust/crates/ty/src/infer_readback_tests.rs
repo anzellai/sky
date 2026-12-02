@@ -183,15 +183,16 @@ fn drive_with<'a>(
         Mode::Tooling => {
             inf = inf
                 .with_inferred(true)
-                .with_expected(world.value_sigs().get_scheme(&def));
+                .with_expected_sig(world.value_sigs().get(&def));
             inf.infer_def_vars(body)
                 .map(|(v, _)| inf.read_back(v).render())
         }
         Mode::Check => {
             inf = inf.with_record_exprs(true);
-            match world.value_sigs().get_scheme(&def) {
+            // The store view (#350 C5); with `owned`, its owned rebuild.
+            match world.value_sigs().get(&def) {
                 Some(s) => {
-                    inf.infer_def_against(body, &s);
+                    inf.infer_def_against_sig(body, s);
                     None
                 }
                 None => inf.infer_def(body).map(|t| t.render()),
@@ -464,7 +465,34 @@ fn generated() -> Vec<(String, String)> {
         aarms.join("\n"),
         afields.join(", ")
     );
+    // The annotation gate read from the store (#350 C5, F14): a fully ground
+    // annotation (whole model, every part frozen), the same with a body that
+    // contradicts it, an `any` inside an alias two parameters share (a fresh
+    // variable per occurrence), an `any` result filled by the body, a
+    // top-level value with and without `any` (the value restriction reads
+    // the annotation), the arity gate, a `number` annotation and a scheme
+    // whose quantifier sits inside a shared sub-tree.
+    let gate = "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+         import Sky.Core.List as List\nimport Sky.Core.Dict as Dict exposing (Dict)\n\
+         import Std.Log exposing (println)\n\n\
+         type alias Model =\n    { a : Int, b : String, c : List ( Int, String ), d : { e : Bool } }\n\n\
+         type alias Wild =\n    { v : any, w : List any }\n\n\
+         type alias Pair x =\n    { l : x, r : List x }\n\n\
+         ground : Model -> Model -> ( Model, Int )\nground m n =\n    ( { m | a = n.a + 1 }, m.a )\n\n\
+         groundBad : Model -> Model\ngroundBad m =\n    { m | b = 3 }\n\n\
+         groundWhole : Model -> Int\ngroundWhole m =\n    m\n\n\
+         wild : Wild -> Wild -> Int\nwild p q =\n    List.length p.w + List.length q.w\n\n\
+         wildFill : Int -> any\nwildFill n =\n    [ n ]\n\n\
+         cafAny : List any\ncafAny =\n    List.reverse []\n\n\
+         cafPlain : List Int\ncafPlain =\n    List.reverse []\n\n\
+         cafDict : Dict ( Int, Int ) String\ncafDict =\n    Dict.empty\n\n\
+         arity : Int -> Int\narity x y =\n    x\n\n\
+         num : number -> number\nnum x =\n    x * 2\n\n\
+         shared : Pair a -> Pair a -> a\nshared p q =\n    p.l\n\n\
+         sharedBad : Pair a -> Pair b -> a\nsharedBad p q =\n    q.l\n\n\
+         main =\n    println \"x\"\n";
     vec![
+        ("annotation_gate".into(), gate.to_string()),
         ("codec_chain".into(), codec),
         ("model_app".into(), model),
         ("record_closes".into(), closes),
@@ -565,6 +593,131 @@ fn table_readback_matches_owned_readback_corpora_and_generated() {
             bad.len(),
             bad.join("\n")
         );
+    });
+}
+
+/// The checker reads every declared scheme from the world's store (#350 C5:
+/// the annotation gate peels and instantiates in the store, the `[E2008]`
+/// scan reads it per node). With every scheme rebuilt as an owned tree
+/// (`FORCE_OWNED_SCHEMES`, the reference), each program of the reject and
+/// accept corpora, the generated programs and the examples gets the same
+/// diagnostics, text and order. F14 of the round 2 grill.
+#[test]
+fn checker_diagnostics_match_owned_schemes() {
+    on_big_stack(|| {
+        let root = repo_root();
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        crate::reject_corpus::collect_sky(&crate_dir.join("tests/reject/corpus"), &mut files);
+        crate::reject_corpus::collect_sky(&crate_dir.join("tests/accept"), &mut files);
+        let mut programs: Vec<(String, Vec<(String, syntax::Parse)>)> = Vec::new();
+        for f in &files {
+            let src = std::fs::read_to_string(f).unwrap();
+            programs.push((
+                f.file_name().unwrap().to_string_lossy().to_string(),
+                vec![parse_named(&src)],
+            ));
+        }
+        for (label, src) in generated() {
+            programs.push((label, vec![parse_named(&src)]));
+        }
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("src").is_dir())
+            // USER RULE (anzellai/sky#299): excluded from CI in general.
+            .filter(|p| !p.ends_with("76-ai-shell-command"))
+            .collect();
+        dirs.sort();
+        for d in &dirs {
+            programs.push((
+                d.file_name().unwrap().to_string_lossy().to_string(),
+                crate::reject_corpus::load_dir(&d.join("src"), "src"),
+            ));
+        }
+        let mut bad = Vec::new();
+        let mut codes: std::collections::BTreeSet<String> = Default::default();
+        for (label, mods) in programs {
+            let run = |owned: bool| {
+                crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(owned));
+                let (db, ids) = program(mods.clone());
+                let out = crate::check_modules(&db, &ids);
+                crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(false));
+                out.diagnostics
+                    .iter()
+                    .map(|d| format!("{d:?}"))
+                    .collect::<Vec<_>>()
+            };
+            let view = run(false);
+            let owned = run(true);
+            for d in &view {
+                if let Some(i) = d.find("code: Code(\"") {
+                    codes.insert(d[i + 12..i + 17].to_string());
+                }
+            }
+            if view != owned {
+                let line = view
+                    .iter()
+                    .zip(owned.iter())
+                    .find(|(a, b)| a != b)
+                    .map(|(a, b)| format!("view: {a}\n  owned: {b}"))
+                    .unwrap_or_else(|| format!("{} vs {} diagnostics", view.len(), owned.len()));
+                bad.push(format!("{label}: {line}"));
+            }
+        }
+        // Not vacuous: the corpora reach the annotation gate, the arity gate
+        // and the `Dict` key scan.
+        for c in ["E2001", "E2008"] {
+            assert!(codes.contains(c), "no {c} diagnostic: {codes:?}");
+        }
+        assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
+    });
+}
+
+/// The precedence a caller reads a def's scheme by (F15 of the round 2
+/// grill): bounded, `any`-filled, declared, checker-inferred, app-inferred.
+/// `World::caller_scheme_view` (and `numeric::numeric_scheme`, which reads it)
+/// gives, for every def of the corpora and the generated programs, the first
+/// channel of that list that holds the def.
+#[test]
+fn caller_scheme_view_keeps_the_lookup_precedence() {
+    on_big_stack(|| {
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        crate::reject_corpus::collect_sky(&crate_dir.join("tests/reject/corpus"), &mut files);
+        let mut srcs: Vec<String> = files
+            .iter()
+            .map(|f| std::fs::read_to_string(f).unwrap())
+            .collect();
+        srcs.extend(generated().into_iter().map(|(_, s)| s));
+        let mut seen = [0usize; 5];
+        for src in srcs {
+            let (db, ids) = program(vec![parse_named(&src)]);
+            let world = crate::TyDb::check_world(&db);
+            for m in ids {
+                for td in &db.resolve(m).top_defs {
+                    let def = &td.def;
+                    let chain = [
+                        world.bound_check_sigs().get_scheme(def),
+                        world.any_result_check_sigs().get_scheme(def),
+                        world.value_sigs().get_scheme(def),
+                        world.check_sigs().get_scheme(def),
+                        world.app_check_sigs().get_scheme(def),
+                    ];
+                    let first = chain.iter().position(Option::is_some);
+                    if let Some(i) = first {
+                        seen[i] += 1;
+                    }
+                    let want = first.and_then(|i| chain[i].clone());
+                    let got = world.caller_scheme_view(def).map(|s| s.to_scheme());
+                    assert_eq!(got, want, "caller scheme of {def:?}");
+                    let num = crate::numeric::numeric_scheme(&world, *def).map(|s| s.to_scheme());
+                    assert_eq!(num, want, "numeric scheme of {def:?}");
+                }
+            }
+        }
+        // Not vacuous: declared and inferred schemes both answer.
+        assert!(seen[2] > 0 && seen[4] > 0, "channels hit: {seen:?}");
     });
 }
 

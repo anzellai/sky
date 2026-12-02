@@ -59,6 +59,10 @@ pub(crate) struct DeclStore {
     /// past `u32::MAX` is held as `u32::MAX`.
     /// Computed bottom-up when the node is stored.
     ground: Vec<u32>,
+    /// Per node: an application named `any` is at or under it. Derived from
+    /// the nodes like `ground` (#350 C5), so a ground node read as a type
+    /// with no variable ([`SigView::is_ground_strict`]) needs no walk.
+    any_app: Vec<bool>,
     /// The dedup index, present while the store is written. Dropped by
     /// [`DeclStore::canonicalize`] and by a clone, rebuilt on the next write.
     index: Option<FxHashMap<TyNode<SigRef>, SigRef>>,
@@ -73,6 +77,7 @@ impl Clone for DeclStore {
         DeclStore {
             table: self.table.clone(),
             ground: self.ground.clone(),
+            any_app: self.any_app.clone(),
             index: None,
             canonical: self.canonical,
         }
@@ -173,10 +178,24 @@ impl DeclStore {
             return *r;
         }
         let g = self.ground_of(&node);
+        let a = self.any_app_of(&node);
         let r = self.table.push_node(node.clone());
         self.ground.push(g);
+        self.any_app.push(a);
         self.index_mut().insert(node, r);
         r
+    }
+
+    /// Is an application named `any` at `node` or under it?
+    fn any_app_of(&self, node: &TyNode<SigRef>) -> bool {
+        let kid = |x: &SigRef| self.any_app[x.index()];
+        match node {
+            TyNode::Var(_) | TyNode::Error | TyNode::Unit => false,
+            TyNode::Fun(a, b) => kid(a) || kid(b),
+            TyNode::App(n, xs) => n.as_str() == "any" || xs.iter().any(kid),
+            TyNode::Tuple(xs) => xs.iter().any(kid),
+            TyNode::Record(fs, _) => fs.iter().any(|(_, x)| kid(x)),
+        }
     }
 
     /// The ground count of a new node from its children's.
@@ -229,6 +248,7 @@ impl DeclStore {
         new.index = None;
         new.table.shrink_to_fit();
         new.ground.shrink_to_fit();
+        new.any_app.shrink_to_fit();
         new.canonical = true;
         *self = new;
     }
@@ -652,6 +672,77 @@ impl<'w> SigView<'w> {
         self.store.ground(self.r)
     }
 
+    /// Does the type hold the `any` wildcard (a variable named `any`, or a
+    /// record row named `any`)? [`crate::infer::ty_contains_any`] of
+    /// [`SigView::to_ty`], without the rebuild: a ground node holds no
+    /// variable, and a node shared within the type is walked once (#350 C5).
+    pub(crate) fn contains_any(&self) -> bool {
+        self.any_node(&mut FxHashSet::default(), &|n: &Name| n.as_str() == "any")
+    }
+
+    /// Does the type hold a variable (or record row) whose name passes `f`?
+    /// Walks each distinct node under this one once and skips ground nodes.
+    pub(crate) fn any_var(&self, f: &dyn Fn(&Name) -> bool) -> bool {
+        self.any_node(&mut FxHashSet::default(), f)
+    }
+
+    fn any_node(&self, seen: &mut FxHashSet<SigRef>, f: &dyn Fn(&Name) -> bool) -> bool {
+        if self.ground() > 0 || !seen.insert(self.r) {
+            return false;
+        }
+        base::ensure_stack(|| match self.node() {
+            TyNode::Var(n) => f(n),
+            TyNode::Fun(a, b) => self.at(*a).any_node(seen, f) || self.at(*b).any_node(seen, f),
+            TyNode::App(_, xs) | TyNode::Tuple(xs) => {
+                xs.iter().any(|x| self.at(*x).any_node(seen, f))
+            }
+            TyNode::Record(fs, ext) => {
+                ext.as_ref().is_some_and(f) || fs.iter().any(|(_, x)| self.at(*x).any_node(seen, f))
+            }
+            TyNode::Unit | TyNode::Error => false,
+        })
+    }
+
+    /// Is the type free of variables, error types, open rows and
+    /// applications named `any` (the `is_ground` rule of the lowering's
+    /// annotation pins, `db::pin_param_types`)? A node the store counts as
+    /// ground with no `any` application under it answers at once; the rest is
+    /// walked, each distinct node once (#350 C5).
+    pub(crate) fn is_ground_strict(&self) -> bool {
+        self.strict(&mut FxHashMap::default())
+    }
+
+    fn strict(&self, memo: &mut FxHashMap<SigRef, bool>) -> bool {
+        if self.ground() > 0 && !self.store.any_app[self.r.index()] {
+            return true;
+        }
+        if let Some(&g) = memo.get(&self.r) {
+            return g;
+        }
+        let g = base::ensure_stack(|| match self.node() {
+            TyNode::Var(_) | TyNode::Error => false,
+            TyNode::Fun(a, b) => self.at(*a).strict(memo) && self.at(*b).strict(memo),
+            TyNode::App(n, xs) => {
+                n.as_str() != "any" && xs.iter().all(|x| self.at(*x).strict(memo))
+            }
+            TyNode::Tuple(xs) => xs.iter().all(|x| self.at(*x).strict(memo)),
+            TyNode::Record(fs, ext) => {
+                ext.is_none() && fs.iter().all(|(_, x)| self.at(*x).strict(memo))
+            }
+            TyNode::Unit => true,
+        });
+        memo.insert(self.r, g);
+        g
+    }
+
+    /// The argument and result of a function type, as views.
+    pub(crate) fn split_fun(&self) -> Option<(SigView<'w>, SigView<'w>)> {
+        match self.node() {
+            TyNode::Fun(a, b) => Some((self.at(*a), self.at(*b))),
+            _ => None,
+        }
+    }
+
     /// The identity of this node: its store and its reference. Two views
     /// with one key spell one type. A cache keyed by it must not outlive the
     /// store (an `Infer` run borrows its world for its whole life).
@@ -765,6 +856,52 @@ mod tests {
 
     fn tree_ground(t: &Ty) -> u32 {
         crate::infer::ground_mask(t)[0]
+    }
+
+    /// The view readers of #350 C5 answer what the owned readers answer on
+    /// the rebuilt type: `contains_any` is `infer::ty_contains_any`,
+    /// `is_ground_strict` is the lowering pin's `db::is_ground` (an
+    /// application named `any` included), `any_var` sees every free variable
+    /// and row, and `split_fun` is `Ty::into_fun`.
+    #[test]
+    fn view_readers_match_the_owned_readers() {
+        for seed in 0..300u64 {
+            let mut rng = Lcg(seed * 104729 + 3);
+            let pool: Vec<Ty> = (0..4).map(|_| gen(&mut rng, 3, &[])).collect();
+            let mut t = gen(&mut rng, 5, &pool);
+            if rng.below(4) == 0 {
+                t = Ty::Fun(Box::new(Ty::app("any", vec![t.clone()])), Box::new(t));
+            }
+            let mut store = DeclStore::default();
+            let r = store.intern(&t);
+            let v = SigView { store: &store, r };
+            assert_eq!(
+                v.contains_any(),
+                crate::infer::ty_contains_any(&t),
+                "seed {seed}"
+            );
+            assert_eq!(
+                v.is_ground_strict(),
+                crate::db::is_ground(&t),
+                "seed {seed}"
+            );
+            let free = t.free_vars();
+            for name in ["a", "b", "r", "comparable", "any"] {
+                assert_eq!(
+                    v.any_var(&|n: &Name| n.as_str() == name),
+                    free.iter().any(|n| n.as_str() == name),
+                    "seed {seed} var {name}"
+                );
+            }
+            match (v.split_fun(), t.clone().into_fun()) {
+                (Some((a, b)), Ok((x, y))) => {
+                    assert_eq!(a.to_ty(), x);
+                    assert_eq!(b.to_ty(), y);
+                }
+                (None, Err(_)) => {}
+                _ => panic!("seed {seed}: split_fun differs"),
+            }
+        }
     }
 
     #[test]

@@ -249,6 +249,84 @@ fn unsupported_keys_ref_guarded(
     v
 }
 
+/// [`unsupported_keys`] of a declared type read from the world's store
+/// (#350 C5), memoised per stored node: the same list in the same order as
+/// [`unsupported_keys`] of [`crate::SigView::to_ty`] (see
+/// [`unsupported_keys_ref`] for why the per-node lists compose). A node many
+/// annotations share (the `Model` of every whole-model signature) is scanned
+/// once per memo, and only an offending key is rebuilt as an owned type. The
+/// memo keys carry the store, so one memo may serve every channel of one
+/// world; it must not outlive that world.
+pub(crate) fn unsupported_keys_sig(
+    v: crate::SigView<'_>,
+    memo: &mut std::collections::HashMap<crate::declstore::SigKey, std::rc::Rc<Vec<Ty>>>,
+) -> std::rc::Rc<Vec<Ty>> {
+    base::ensure_stack(|| unsupported_keys_sig_guarded(v, memo))
+}
+
+fn unsupported_keys_sig_guarded(
+    v: crate::SigView<'_>,
+    memo: &mut std::collections::HashMap<crate::declstore::SigKey, std::rc::Rc<Vec<Ty>>>,
+) -> std::rc::Rc<Vec<Ty>> {
+    use crate::tytable::TyNode;
+    if let Some(l) = memo.get(&v.key()) {
+        return l.clone();
+    }
+    crate::counters::DICTKEY_NODES.bump();
+    let mut out: Vec<Ty> = Vec::new();
+    let push = |out: &mut Vec<Ty>, key: &Ty| {
+        if !out.iter().any(|k| k.render() == key.render()) {
+            out.push(key.clone());
+        }
+    };
+    let kids: Vec<crate::SigView<'_>> = match v.node() {
+        TyNode::App(name, args) => {
+            if name.as_str() == DICT && args.len() == 2 {
+                let key = v.at(args[0]);
+                if classify_node(key.node()) == KeyVerdict::Unsupported {
+                    push(&mut out, &key.to_ty());
+                }
+            }
+            args.iter().map(|x| v.at(*x)).collect()
+        }
+        TyNode::Fun(a, b) => vec![v.at(*a), v.at(*b)],
+        TyNode::Tuple(xs) => xs.iter().map(|x| v.at(*x)).collect(),
+        TyNode::Record(fs, _) => fs.iter().map(|(_, t)| v.at(*t)).collect(),
+        TyNode::Var(_) | TyNode::Unit | TyNode::Error => Vec::new(),
+    };
+    for k in kids {
+        let sub = unsupported_keys_sig(k, memo);
+        for key in sub.iter() {
+            push(&mut out, key);
+        }
+    }
+    let l = std::rc::Rc::new(out);
+    memo.insert(v.key(), l.clone());
+    l
+}
+
+/// [`classify`] of a stored node, read from its head alone (the verdict
+/// never looks below the top node).
+fn classify_node<R>(node: &crate::tytable::TyNode<R>) -> KeyVerdict {
+    use crate::tytable::TyNode;
+    match node {
+        TyNode::Var(_) | TyNode::Error => KeyVerdict::Unknown,
+        TyNode::App(name, args) => {
+            let n = name.as_str();
+            if n.chars().next().is_some_and(|c| c.is_lowercase()) {
+                KeyVerdict::Unknown
+            } else if args.is_empty() && SUPPORTED_DICT_KEYS.contains(&n) {
+                KeyVerdict::Supported
+            } else {
+                KeyVerdict::Unsupported
+            }
+        }
+        TyNode::Tuple(_) | TyNode::Record(..) | TyNode::Unit | TyNode::Fun(..) => {
+            KeyVerdict::Unsupported
+        }
+    }
+}
+
 fn walk(t: &Ty, out: &mut Vec<Ty>) {
     // A type is as deep as a curried constructor's arity (one arrow per field of
     // a record constructor): grow the stack on demand rather than overflow it.

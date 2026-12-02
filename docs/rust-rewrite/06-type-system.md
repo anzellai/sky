@@ -441,6 +441,38 @@ offset, `same_subtree` on random pairs, and the random-unify property test and
 the `infer_readback_tests` differential (with `FORCE_NO_GROUND_SUBTREES`, the
 node-by-node build with no descriptor) run with the shared cache.
 
+**The checker reads a declared scheme in the store (#350 cause 3, v0.32.5
+C5).** Every reader that ran once per def or once per use rebuilt the def's
+scheme as an owned tree, so N whole-model defs rebuilt N copies of `Model`.
+They read a `SchemeView` now. The annotation gate
+(`Infer::infer_def_against_sig`, used by the check, pass 6 and 6c, the bind
+line choice, the numeric elaboration and the lowering's annotation pins) peels
+the arrows in the store and instantiates each parameter and the result from
+its own node with `sig_to_var`, which freezes a ground sub-tree from the
+store's ground count exactly as `ty_to_var` of the owned part freezes it from
+its own ground mask. The `any` check (`SigView::contains_any`) and the bound
+variable test of pass 6c (`SigView::any_var`) walk each distinct node once and
+do not enter a ground node. Only a top-level value that the relaxed value
+restriction inspects rebuilds its type. The tooling path takes the view too
+(`Infer::with_expected_sig`). `World::caller_scheme_view` is the one place
+the caller precedence is written (bounded, `any`-filled, declared,
+checker-inferred, app-inferred); `caller_scheme` and `numeric_scheme` read it,
+and the routed-page tie reads a callee's scheme only for a carrier. The
+`[E2008]` scan of an annotation reads the store per node with a memo for the
+check (`dictkey::unsupported_keys_sig`), so a `Model` shared by every
+annotation is scanned once. The lowering's annotation pin tests a parameter
+for "ground" in the store (`SigView::is_ground_strict`: the store's ground
+count, plus a per-node flag for an application named `any`). The owned path
+is the `cfg(test)` reference (`FORCE_OWNED_SCHEMES`): the
+`infer_readback_tests` differential compares every run (check, tooling and
+lowering modes), and `checker_diagnostics_match_owned_schemes` compares the
+checker's diagnostics on the reject and accept corpora, the generated
+programs (with an `annotation_gate` program: a fully ground annotation, a
+contradicted one, `any` in an alias two parameters share, an `any` result,
+top-level values with and without `any`, the arity gate, a `number`
+annotation) and every example. `scheme_rebuild` and `dictkey` are asserted
+linear by the memory gate in every phase.
+
 **The #166 call-site harvest is demanded only when it is read, and is linear.**
 When a param's declared type gives no closed record, the close of an update of
 that param reads the closed record its callers pass (`callsite_param_records_query`).

@@ -258,7 +258,7 @@ fn compute_body_staged(
                 .is_some_and(|b| b.has(crate::unify::SuperType::Number))
         })
     }) {
-        infer = infer.with_pinned_number_vars(scheme.to_scheme());
+        infer = infer.with_pinned_number_vars(scheme);
     }
     // NB: `signature` is discarded here — the lowerer path only reads
     // `result`/`exprs`/`locals`. It is populated so a stray read stays consistent
@@ -302,12 +302,12 @@ fn pin_param_types(
     let Some(view) = world.value_sigs().get(&def) else {
         return st;
     };
-    let scheme = view.to_scheme();
-    let mut cur = scheme.ty.clone();
+    // Peeled in the world's store, not rebuilt (#350 C5).
+    let mut cur = view.ty();
     let mut open_param = false;
     let mut free_memo = HashMap::new();
     for &p in &body.params {
-        let Ok((a, rest)) = cur.into_fun() else {
+        let Some((a, rest)) = cur.split_fun() else {
             break;
         };
         cur = rest;
@@ -315,7 +315,7 @@ fn pin_param_types(
             hir::Pattern::Var(l) | hir::Pattern::Alias(_, l) => *l,
             _ => continue,
         };
-        if is_ground(&a)
+        if a.is_ground_strict()
             && st
                 .locals
                 .get(&lid)
@@ -335,7 +335,7 @@ fn pin_param_types(
         .with_inferred(true)
         .with_overlay(overlay)
         .with_record_exprs(true);
-    infer.infer_def_against(body, &scheme);
+    infer.infer_def_against_sig(body, view);
     if !infer.errors.is_empty() {
         return st;
     }
@@ -517,8 +517,10 @@ impl<'a> Refiner<'a> {
     }
 }
 
-/// A type with no variable, no open row and no `any` wildcard.
-fn is_ground(t: &crate::Ty) -> bool {
+/// A type with no variable, no open row and no `any` wildcard. The owned
+/// reference of [`crate::SigView::is_ground_strict`] (tests).
+#[cfg(test)]
+pub(crate) fn is_ground(t: &crate::Ty) -> bool {
     use crate::Ty;
     base::ensure_stack(|| match t {
         Ty::Var(_) | Ty::Error => false,
@@ -636,12 +638,11 @@ fn pin_witness_types(
     if open.is_empty() {
         return st;
     }
-    let scheme = view.to_scheme();
     let mut infer = Infer::new(world, db)
         .with_self_def(Some(def))
         .with_overlay(overlay)
         .with_record_exprs(true);
-    infer.infer_def_against(body, &scheme);
+    infer.infer_def_against_sig(body, view);
     let mut ann = ReadBackTarget::new();
     let recorded = infer.recorded_expr_table_into(&mut ann);
     // Last recording wins, as the owned map did.

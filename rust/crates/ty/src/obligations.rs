@@ -951,16 +951,14 @@ pub(crate) fn seed_bound_overrides(world: &mut World, db: &dyn SkyDb) {
 /// Does a scheme type carry a variable whose bound a CALLER can pick up?
 /// `encodable_only` narrows to the bounds an ANNOTATED caller infers
 /// (`Encodable` without `Comparable`; a missing `Comparable` is an error).
-fn has_bound_var(t: &crate::Ty, encodable_only: bool) -> bool {
-    t.free_vars()
-        .iter()
-        .any(|v| match SuperType::from_var_name(v.as_str()) {
-            Some(b) if encodable_only => {
-                !b.has(SuperType::Comparable) && b.has(SuperType::Encodable)
-            }
-            Some(_) => true,
-            None => false,
-        })
+/// Read from the store (#350 C5): each distinct node once, ground nodes not
+/// entered.
+fn has_bound_var(t: crate::SigView<'_>, encodable_only: bool) -> bool {
+    t.any_var(&|v: &Name| match SuperType::from_var_name(v.as_str()) {
+        Some(b) if encodable_only => !b.has(SuperType::Comparable) && b.has(SuperType::Encodable),
+        Some(_) => true,
+        None => false,
+    })
 }
 
 /// Every `Res::Def` / `Res::Kernel` a body references.
@@ -999,12 +997,19 @@ impl World {
     /// The scheme a check-path caller of `d` instantiates (mirrors the order
     /// of `Infer::infer_res`).
     pub(crate) fn caller_scheme(&self, d: &base::DefId) -> Option<Scheme> {
+        self.caller_scheme_view(d).map(|s| s.to_scheme())
+    }
+
+    /// [`World::caller_scheme`] read from the store, not rebuilt (#350 C5).
+    /// The precedence is the one place both readers take it from: bounded,
+    /// then `any`-filled, declared, checker-inferred, app-inferred.
+    pub(crate) fn caller_scheme_view(&self, d: &base::DefId) -> Option<crate::SchemeView<'_>> {
         self.bound_check_sigs()
-            .get_scheme(d)
-            .or_else(|| self.any_result_check_sigs().get_scheme(d))
-            .or_else(|| self.value_sigs().get_scheme(d))
-            .or_else(|| self.check_sigs().get_scheme(d))
-            .or_else(|| self.app_check_sigs().get_scheme(d))
+            .get(d)
+            .or_else(|| self.any_result_check_sigs().get(d))
+            .or_else(|| self.value_sigs().get(d))
+            .or_else(|| self.check_sigs().get(d))
+            .or_else(|| self.app_check_sigs().get(d))
     }
 
     /// Pass 6c (v0.27.0, C-11/B-1): carry bounds through helpers, to a
@@ -1085,16 +1090,16 @@ impl World {
             }
             let due = if t.annotated {
                 t.defs.iter().any(|d| {
-                    self.caller_scheme(d)
-                        .is_some_and(|s| has_bound_var(&s.ty, true))
+                    self.caller_scheme_view(d)
+                        .is_some_and(|s| has_bound_var(s.ty(), true))
                 }) || t
                     .kernels
                     .iter()
                     .any(|k| self.bound_kernel_sigs().contains_key(k))
             } else {
                 t.later_siblings.iter().any(|d| {
-                    self.caller_scheme(d)
-                        .is_some_and(|s| has_bound_var(&s.ty, false))
+                    self.caller_scheme_view(d)
+                        .is_some_and(|s| has_bound_var(s.ty(), false))
                 })
             };
             if due {
@@ -1110,19 +1115,20 @@ impl World {
             }
             let mut changed = false;
             if t.annotated {
-                let Some(anno) = self.value_sigs().get_scheme(&t.def) else {
+                let Some(anno) = self.value_sigs().get(&t.def) else {
                     continue;
                 };
                 let mut infer = Infer::new(self, db).with_self_def(Some(t.def));
-                infer.infer_def_against(&t.body, &anno);
+                infer.infer_def_against_sig(&t.body, anno);
                 if !infer.errors.is_empty() || infer.inferred_bounds.is_empty() {
                     continue;
                 }
                 let bounds = infer.inferred_bounds.clone();
+                // Rebuilt only for a def whose body bounds a variable.
                 let base = self
                     .any_result_check_sigs()
                     .get_scheme(&t.def)
-                    .unwrap_or(anno);
+                    .unwrap_or_else(|| anno.to_scheme());
                 let bounded = with_bounds(&base, &bounds);
                 if !self
                     .bound_check_sigs()
