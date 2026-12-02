@@ -6707,6 +6707,10 @@ main =\n    Tuple.second (pair (bump init))\n";
             .unwrap()
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.join("src").join("Main.sky").is_file())
+            // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is excluded
+            // from CI in general, so it is skipped here by name (this crate cannot read
+            // xtask's `ci_excluded` list; tests/ci_excluded_examples.rs checks this site).
+            .filter(|p| !p.ends_with("76-ai-shell-command"))
             .collect();
         dirs.sort();
         let mut compared = 0usize;
@@ -7004,6 +7008,10 @@ mod one_shot_body_types_tests {
             .unwrap()
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.join("src").join("Main.sky").is_file())
+            // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is excluded
+            // from CI in general, so it is skipped here by name (this crate cannot read
+            // xtask's `ci_excluded` list; tests/ci_excluded_examples.rs checks this site).
+            .filter(|p| !p.ends_with("76-ai-shell-command"))
             .collect();
         dirs.sort();
         let mut defs_compared = 0usize;

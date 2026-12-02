@@ -22,9 +22,11 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   copy: declared signatures live in one hash-consed store, a ground type is one
   union-find slot per use, every def of a lowering shares one type table, the
   lowerer keeps Go types (not Sky types) per def, and the Sky.Spa split shares
-  the `Model` field types between its wire records. The generated Go is the
-  same byte for byte (`xtask emit-diff` against v0.32.4), apart from the
-  hold-free list below. Peak heap of the synthetic large Sky.Spa app of the
+  the `Model` field types between its wire records. The emitted Go is the
+  same byte for byte as that of a base made from v0.32.4's compiler with this
+  release's runtime and stdlib (`xtask emit-diff`), apart from the grouped
+  hold-free list below. The runtime's reader of that list changed with it.
+  Peak heap of the synthetic large Sky.Spa app of the
   memory gate at N = 320 fields and arms, v0.32.4 then v0.32.5 (growth ratio
   over N = 24 / 160 / 320 in brackets, 2.18 is linear):
 
@@ -63,7 +65,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   N = 320 in the gate's app). It now writes one `"<Hold> … | <Input> …"` entry
   per group of holds that allow the same inputs (9 entries there), and the
   client allows every listed input during every listed hold: the same table.
-  This changes generated code only. No change to your code is necessary.
+  The runtime's reader of the list (`runtime-go/rt/spa_rpcqueue.go`) reads
+  both forms. This changes generated code only. No change to your code is
+  necessary.
 
 ## v0.32.4 — less build time and memory for a large Sky.Spa app (2026-11-29)
 

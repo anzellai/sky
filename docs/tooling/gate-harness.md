@@ -295,13 +295,30 @@ project.
   precompression is off for both builds. Not compared: `skybuildinfo/` (it
   names the compiler version), binary and precompressed assets, hidden files
   and the caches. The hashed wasm name `main.<hash>.wasm` is normalised.
-- The base is `--base <sky>`, else `SKY_EMIT_DIFF_BASE`, else the release
-  binary of `emit_diff::BASE_TAG` for the host, fetched once and checked
-  against the release's `checksums.txt`. A release binary carries its own
-  stdlib and runtime, so it is a valid base only while `sky-stdlib/` and
-  `runtime-go/` are unchanged since that tag. When they changed, build a base
-  from `main` and pass it with `SKY_EMIT_DIFF_BASE` (a difference under `rt/`
-  says so in the failure).
+- The gate prints which base it uses and why. It never falls back silently:
+  a base it cannot get is a FAIL. The base is `--base <sky>`, else
+  `SKY_EMIT_DIFF_BASE` (either must embed this tree's runtime and stdlib).
+  Else, when `runtime-go/` and `sky-stdlib/` are unchanged between
+  `emit_diff::BASE_TAG` and `HEAD`, it is the release binary of that tag for
+  the host, fetched once and checked against the release's `checksums.txt`.
+  Else it is the `BASE_TAG` compiler built with `HEAD`'s `runtime-go/` and
+  `sky-stdlib/`: a `sky` binary embeds both (`rust/crates/ffi/build.rs`), so
+  an older release would differ in every `sky-out/rt/` for a reason that is
+  not the compiler. The gate adds a `git worktree` of the tag under
+  `~/.cache/sky/emit-diff/<tag>-overlay/`, puts `HEAD`'s committed trees in
+  it, builds `sky` there with its own target directory, keeps the binary
+  (keyed by the trees' git ids) and removes the worktree. Uncommitted changes
+  in those trees are refused, and a checkout without the tag fetches it.
+  `xtask emit-diff --prepare-base` does only this step: the release job runs
+  it in its own bounded step before the falsifier.
+- A difference made on purpose is accepted only by an exact entry of
+  `rust/crates/xtask/emit-diff-accepted.toml`: `[[accept]]` with `base_tag`,
+  `project`, `file`, the exact `old` and `new` line, and a `reason` naming the
+  test that proves the change. The two texts must have the same number of
+  lines, and every changed line pair must match an entry. An entry that no
+  compared project uses FAILS, an entry whose `base_tag` is not `BASE_TAG`
+  FAILS (so the ledger empties when `BASE_TAG` moves to a release that has the
+  change), and so does an entry for a project the gate does not build.
 - An FFI example with no generated surface FAILS, naming `(cd <dir> && sky
   install)`; `xtask emit-diff --install` installs every one.
   `SKY_LIVE_TESTS=skip` reports such a project as UNMEASURED, and the gate then

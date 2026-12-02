@@ -2428,14 +2428,20 @@ jobs:
   # its sky.toml target) and the large Sky.Spa app at N = 24 and 160 for
   # web:app, the .split Sky sources included, are built twice from one scratch
   # path, with the build identity pinned. The base is the release asset of
-  # `emit_diff::BASE_TAG`, valid only while sky-stdlib/ and runtime-go/ are
-  # unchanged since that tag; otherwise pass a base built from main with
-  # SKY_EMIT_DIFF_BASE. The falsifier runs first: it re-proves the gate (its
-  # mutation adds a Go comment to every main.go) and writes the proof the
-  # verdict line then requires.
+  # `emit_diff::BASE_TAG` while sky-stdlib/ and runtime-go/ are unchanged since
+  # that tag; otherwise it is that tag's compiler built with this tree's
+  # sky-stdlib/ and runtime-go/, so the gate measures only what the compiler
+  # emits. `emit-diff --prepare-base` chooses (and builds) it once, in its own
+  # bounded step, and says which base and why; the later steps reuse it from
+  # ~/.cache/sky/emit-diff (not saved between runs: a release saves no
+  # cache). A difference the compiler makes on purpose is accepted only by an
+  # exact entry of rust/crates/xtask/emit-diff-accepted.toml for this
+  # BASE_TAG. The falsifier runs first: it re-proves the gate (its mutation
+  # adds a Go comment to every main.go) and writes the proof the verdict line
+  # then requires.
   gate-emit-diff:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -2444,6 +2450,12 @@ jobs:
       - name: Generate the FFI surface of every example that declares a dependency (sky install)
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- emit-diff --install
+      # A cold `cargo build --release -p sky` of the base tag is ~15-20 min on
+      # this runner (the build job's own estimate); 45 min is room for that.
+      - name: Choose the emit-diff base (build the base tag with this tree's runtime and stdlib when they changed)
+        working-directory: rust
+        timeout-minutes: 45
+        run: cargo run --release --locked -q -p xtask -- emit-diff --prepare-base
       - name: Falsifier verification (emit-diff)
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only emit-diff

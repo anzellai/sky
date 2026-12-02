@@ -177,6 +177,10 @@ fn spa_examples(root: &Path) -> Vec<PathBuf> {
         .unwrap()
         .flatten()
         .map(|e| e.path())
+        // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is excluded
+        // from CI in general, so it is skipped here by name (this crate cannot read
+        // xtask's `ci_excluded` list; tests/ci_excluded_examples.rs checks this site).
+        .filter(|p| !p.ends_with("76-ai-shell-command"))
         .collect();
     entries.sort();
     for example in entries {
