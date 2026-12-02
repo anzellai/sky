@@ -967,10 +967,9 @@ impl<'a> Infer<'a> {
 
     /// The head and the last argument of the application `v`, when it is one.
     fn app_parts(&mut self, v: TyVarId) -> Option<(Name, TyVarId)> {
-        match self.uf.content(v) {
-            Content::Structure(FlatTy::App(n, args)) => args.last().map(|l| (n, *l)),
-            _ => None,
-        }
+        // Read in place: a frozen `Model` is not thawed into a field map
+        // (#350 C3b).
+        self.uf.app_last_arg(v)
     }
 
     /// The conversion of a value of head `from` into head `to`, as the

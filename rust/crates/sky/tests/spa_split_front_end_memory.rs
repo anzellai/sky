@@ -127,6 +127,17 @@ const BOUND: f64 = 2.3;
 /// and a check each read every def into one table, and pass 2 expands each
 /// alias application into the store once per module (C3). The lowerer's
 /// Go-type memo keys are counted apart (`goty_keys`) and printed.
+/// `readback`, `record_clones`, `record_compares` and `occurs` since a frozen
+/// ground node is never thawed (C3b): a field read, an update, a row and an
+/// accessor read a frozen `Model` from its descriptor, a structure unified
+/// with it gives the class its frozen payload back, and read-back and the
+/// occurs check read it in one step. `occurs` is asserted in every phase:
+/// the check prunes a class whose occurs bound is below the bound variable's
+/// level, so the generated wire codec `spaModelWireFields_` (`SpaCodec_.object
+/// (\w0 … wN -> { … })` and N `|> SpaCodec_.field` steps, each binding a fresh
+/// variable to the rest of the N-arrow chain) costs one step per bind, not a
+/// walk of the rest of the chain (#350 C3b). `occurs_narrow` (walks of at
+/// most `ty::counters::OCCURS_WIDE_WALK` nodes) is asserted too.
 const ASSERTED: &[&str] = &[
     "goty",
     "decl_nodes",
@@ -135,6 +146,11 @@ const ASSERTED: &[&str] = &[
     "uf_peak_slots",
     "ground_shape_nodes",
     "intern",
+    "readback",
+    "record_clones",
+    "record_compares",
+    "occurs",
+    "occurs_narrow",
 ];
 
 /// The counters also asserted linear on the app with `distinct` payload
@@ -156,6 +172,11 @@ const ASSERTED_DISTINCT: &[&str] = &[
     "uf_peak_slots",
     "ground_shape_nodes",
     "intern",
+    "readback",
+    "record_clones",
+    "record_compares",
+    "occurs",
+    "occurs_narrow",
 ];
 
 /// The phases that must infer each def at most once (`infer_max_per_def`):

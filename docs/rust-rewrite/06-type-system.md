@@ -223,6 +223,49 @@ visited set is not a fresh hash set per call: it is a mark per variable on the
 `UnionFind`, valid for one call through an epoch counter, and the stack is
 reused too, so a check allocates nothing.
 
+**Occurs bounds (#350 cause 1, v0.32.5 C3b).** Each root carries a bound
+`hi` (`Slot::Root`). A variable's bound is its level: its id when it is born,
+lowered when it joins an older class. A structure's bound is no less than the
+bound of each class it points to. So every class reachable from a class has a
+bound no higher than its own, and the walk does not enter a class whose bound
+is below the target variable's: that class cannot reach it. A fresh variable
+bound to an older structure (each `|> Codec.field` step binds `b`, born with
+the step's instance, to the rest of the constructor's arrow chain) so stops
+at the first node, where it walked the rest of the chain before: N steps of
+O(N) became N steps of O(1) on the generated Sky.Spa wire codec
+`spaModelWireFields_` (`SpaCodec_.object (\w0 … wN -> { … })`).
+
+`write_slot` keeps the invariant on every write, whatever the caller:
+
+* new content: the root's bound becomes the smaller of its old bound and the
+  content's children's (it never rises, so every class that points to it
+  stays valid), and each child above it is lowered to it, with its children
+  in turn (`lower_hi`, a walk that stops at a class already low enough). A
+  variable bound to a structure so lowers the structure to its level, as
+  OCaml's `update_level` does;
+* a link: the joined class takes the smaller of the two bounds and its
+  content is lowered to it;
+* a frozen payload: bound 0, a frozen node holds no variable in clean mode.
+
+One write waits: a union of two applications, two functions or two tuples
+(`union_lazy`) keeps the smaller bound but does not lower the kept content's
+children before they are unified pair by pair with the other side's. Each
+child class then has a bound no higher than either side's, and `settle_lazy`
+lowers any that is not. Without the wait the fresh `b` of the kept instance
+side would take the chain's bound first and the bind of `b` would walk the
+chain again. A failed unify turns the bounds off for the store
+(`hi_broken`, monotonic, carried by a clone), and so does a stale store or
+an id that is not live: the walk is then the whole class, as before. The
+bound fits in the padding of `Slot::Root` (the slot stays 64 bytes).
+
+Soundness checks: a debug build (every `cargo test`) checks each pruned
+answer against the whole walk (`reaches_unpruned`); the seeded random
+unify, snapshot and rollback test compares the store with the bounds against
+the node-by-node store with the whole walk (`FORCE_NO_OCCURS_PRUNE`); the
+codec tests compare every read-back and table with and without the bounds;
+`occurs_bound_tests` pins a fresh tail (linear) and three cycles through an
+older class (refused).
+
 **Binding a variable moves, it does not copy.** In `unify_vars` the `Error` and
 `Flex` cases read the two roots by kind only, and the bound side's content
 moves into the merged root (`union` overwrites both slots). Only the rigid,
@@ -266,8 +309,8 @@ linking their roots (#350 cause 1, v0.32.5).** An instance of a ground type
 build would take, in postorder, but stores only its root: the interior ids are
 a *frozen range* of virtual ids (`SkippedIds` with a `GroundShape`), each read
 as the frozen node it stands for through `SlotView`. A write to a virtual id
-(a link, a moved payload, a one-level read) *thaws* that one id into its own
-slot (`Slots::get_mut`); nothing else of the range is stored. The occurs check
+(a link, a moved payload, a rank) gives that one id its own slot
+(`Slots::get_mut`); nothing else of the range is stored. The occurs check
 marks only stored ids (an unwritten virtual id has no children to walk), and a
 snapshot shares the range and the thawed slots copy-on-write like the dense
 slots. Read-back (`read_back_ref`, `read_back_scheme`) and the variable walks of
@@ -284,6 +327,58 @@ not fail, so every class, content, error and obligation is the same. The
 ranges and links off (`FORCE_EAGER_GROUND`) and compares the run and the whole
 `World`, and a seeded property test runs random unifies, reads, snapshots and
 rollbacks over random ground shapes against the node-by-node store.
+
+**A frozen node is never thawed (#350 cause 1, v0.32.5 C3b).** Before C3b a
+use of an interior id (a field of the frozen `Model` read by `model.f`) thawed
+each frozen ancestor into an owned map of its child ids, so every def that read
+or updated the model copied `Model`'s fields once and read-back, unify and the
+occurs check walked them: N × |Model| work. Now a frozen node stays frozen, and
+the store keeps one flag, `UnionFind::ground_stale`. While it is off (clean
+mode) a frozen node's descriptor is its type whatever was done to the ids
+below it, because every write in clean mode keeps the type of each class it
+writes: a variable bound, a class joined, a node read one level. A write that
+could change the type of a class holding a frozen interior id turns the flag
+on first (`mark_ground_stale`): a failed unify (a class may be left half
+merged), an `Error` absorbed, a `number` variable absorbing an `Int`, a nominal
+name met spelt two ways. From then on no frozen node is read as a whole type:
+read-back (`frozen_root` is `None`), the occurs check (it walks the node's
+children) and the ground links (`link_equal_ground` declines) read it through
+its children, as node by node reads it. In clean mode:
+
+* `content` of a frozen root reads the descriptor and leaves the slot frozen;
+* a field access or a record update on a frozen record finds the fields by
+  name in the descriptor (`GroundShape::field`, a sorted index built once per
+  descriptor node) and stores nothing (`unify_closed_record_fresh_row`);
+* an accessor function (`.f`) and an open record `{ r | f : t }` unified with
+  a frozen closed record keep the frozen payload as the class content, unify
+  only their own fields, and bind the row `r` to a *partial view* of the
+  record (a `FrozenRef` with the left-out field positions, one new id, as the
+  general path's record of the remaining fields): no field of the record is
+  copied (`unify_consumable_accessor_record`,
+  `unify_frozen_with_open_record`). A partial view is never linked, never
+  read back as a descriptor and never its own root;
+* a structure, a bounded variable or an unlinkable frozen node that unifies
+  with a frozen node gives the class the frozen payload back (`refreeze`,
+  `uf_ground_refrozen`), so the next unify of the class is a link and its
+  read-back is one step;
+* `ground_instance_nodes` (the update close skip) and `app_parts` read frozen
+  nodes in place.
+
+On a failed unify a fast path that kept a frozen payload writes back the map
+the general path leaves (`unfreeze_merged`), so the stale reads see the same
+classes. A ground link (1c) drops a run only while every id in it is still its
+own frozen root (`GroundUnowned`: an id linked under another root, read one
+level or holding another node's payload is noted when written, by
+`write_slot`), so `redirect_merged` joins every dropped id; of two frozen roots
+the side whose run holds such an id is kept, and when both do there is no link.
+No frozen node that is not ground exists: a `GroundShape` is built only from a
+type with no variable, no `Error` and no open row, so there is no thaw path
+left to keep. The `infer_readback_tests` differential runs every corpus,
+example and generated def, and builds every `World`, with each store started
+stale (`FORCE_GROUND_STALE`: frozen ranges and links kept, every frozen node
+read through its children) and node by node (`FORCE_EAGER_GROUND`, now also
+stale from the start), and compares the variable count, every read-back type,
+every error text and the obligations.
 
 **Pass 2 expands aliases into the store (#350 cause 3, v0.32.5 C3).** An
 annotation, a record alias constructor and a union constructor's arguments
@@ -365,9 +460,7 @@ per-callee `ty::callsite_param_records_for`. The differentials
 `skydb/tests/typed_table_growth.rs` pins linear growth for annotated and
 unannotated helpers.
 
-**Still quadratic (known):** binding an instantiated scheme variable to a large
-structure walks the structure for the occurs check (a `Codec.field` step binds
-`r` to the record and `b` to the rest of the constructor arrow), and the
+**Still quadratic (known):** the
 skipped close still walks the declared record once per update (no allocation
 and no unify, but O(size)). The ignored test
 `unifier_work_is_linear_in_record_size` (`skydb/tests/typed_table_growth.rs`)

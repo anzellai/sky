@@ -257,6 +257,23 @@ fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize
                 crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(true));
                 let (_, nodewise_sum) = drive(&world, db, *def, body, mode, false);
                 crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(false));
+                // Frozen ranges and links kept, but every frozen node read
+                // through its children, as a thawed node reads (#350 C3b):
+                // the clean mode's whole-descriptor reads, the field reads
+                // from a descriptor and the partial record rows change no
+                // type, error, obligation or variable count.
+                crate::unify::FORCE_GROUND_STALE.with(|f| f.set(true));
+                let (_, stale_sum) = drive(&world, db, *def, body, mode, false);
+                crate::unify::FORCE_GROUND_STALE.with(|f| f.set(false));
+                if fast_sum != stale_sum {
+                    let line = fast_sum
+                        .lines()
+                        .zip(stale_sum.lines())
+                        .find(|(a, b)| a != b)
+                        .map(|(a, b)| format!("clean: {a}\n  stale: {b}"))
+                        .unwrap_or_else(|| "line counts differ".to_string());
+                    bad.push(format!("{what}: clean frozen reads differ\n  {line}"));
+                }
                 if fast_sum != nodewise_sum {
                     let line = fast_sum
                         .lines()
@@ -702,6 +719,12 @@ fn world_is_the_same_with_and_without_fast_paths() {
             if fast != nodewise {
                 bad.push(format!("{label} (frozen ranges and ground links)"));
             }
+            crate::unify::FORCE_GROUND_STALE.with(|f| f.set(true));
+            let stale = World::build(db);
+            crate::unify::FORCE_GROUND_STALE.with(|f| f.set(false));
+            if fast != stale {
+                bad.push(format!("{label} (frozen nodes read whole, #350 C3b)"));
+            }
             // The test is not vacuous: the world has signatures.
             assert!(!fast.value_sigs().is_empty(), "{label}: empty world");
         }
@@ -883,7 +906,13 @@ fn ground_constructor_tails_reduce_real_codec_occurs_without_changing_tables() {
             })
             .expect("bigCodec");
         let mut runs = Vec::new();
-        for reference in [false, true] {
+        // Run 0: ground constructor, bounds on. Run 1: node by node with the
+        // occurs check walking whole classes (the work before #350). Run 2:
+        // node by node with the occurs bounds (C3b): each fresh tail variable
+        // bound to the older arrow chain stops at its first node.
+        for run in 0..3 {
+            let reference = run > 0;
+            crate::unify::FORCE_NO_OCCURS_PRUNE.with(|f| f.set(run == 1));
             let mut infer = Infer::new(&world, &db)
                 .with_self_def(Some(*def))
                 .with_inferred(true);
@@ -918,11 +947,22 @@ fn ground_constructor_tails_reduce_real_codec_occurs_without_changing_tables() {
                 infer.inferred_bounds, infer.obligations
             ));
             assert_eq!(compare_drains(&mut infer, "ground constructor codec"), None);
+            crate::unify::FORCE_NO_OCCURS_PRUNE.with(|f| f.set(false));
             runs.push((occurs, out));
         }
         assert_eq!(
             runs[0].1, runs[1].1,
             "ground representation changed actual inference/table output"
+        );
+        assert_eq!(
+            runs[2].1, runs[1].1,
+            "occurs bounds changed actual inference/table output"
+        );
+        // The bounds make the node-by-node codec linear in its width.
+        assert!(
+            runs[2].0 <= 40 * width as u64,
+            "occurs bounds, node by node: {} steps for {width} fields",
+            runs[2].0
         );
         // Even ignoring the wide record result, repeated remaining function
         // tails alone visit at least the triangular number of arrow nodes.

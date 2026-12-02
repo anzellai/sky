@@ -536,3 +536,38 @@ nodes the thaws above create.
 Peak heap is unchanged within 1 MB in every phase and shape (parent 50 / 53 /
 57 MB, split 1 / 12 / 38, backend 65 / 85 / 109, frontend 59 / 77 / 105). The
 whole in-process gate ran in 67.7 s (C2: 72.8 s).
+
+## C3b: a frozen node is never thawed, and occurs bounds (cause 1)
+
+A frozen node stays frozen when an interior id is used (doc 06, "A frozen
+node is never thawed"), and the occurs check prunes by a bound per root
+(doc 06, "Occurs bounds"). `readback`, `record_clones`, `record_compares` and
+`occurs` are now asserted linear (bound 2.3) in every phase of the plain,
+`--distinct-types` and `--point-free` apps. Same Mac, N = 24 / 160 / 320:
+
+| Counter | parent | split | backend | frontend |
+|---|---|---|---|---|
+| `readback` | 4778 / 18041 / 33764 (2.19) | 1458 / 2748 / 4268 (2.18) | 50933 / 132169 / 227559 (2.17) | 40632 / 114685 / 201645 (2.17) |
+| `record_clones` | 1977 / 15659 / 27519 (1.87) | 26 / 60 / 96 (2.06) | 11685 / 65493 / 109113 (1.81) | 17245 / 168702 / 287020 (1.78) |
+| `record_compares` | 1633 / 15957 / 28350 (1.87) | 159 / 486 / 866 (2.16) | 5965 / 17907 / 30460 (2.05) | 5562 / 24177 / 41398 (1.93) |
+| `occurs` before the bounds | 4262 / 11242 / 19606 (2.20) | 1756 / 3111 / 4687 (2.16) | 61396 / 316603 / 934135 (3.42) | 49669 / 303803 / 920275 (3.43) |
+| `occurs` | 2774 / 7325 / 12744 (2.19) | 1782 / 2921 / 4249 (2.17) | 41478 / 83527 / 132404 (2.16) | 29429 / 64638 / 105707 (2.17) |
+
+The superlinear `occurs` before the bounds was the generated whole-model wire
+codec `spaModelWireFields_` in each leg: `SpaCodec_.object (\w0 … wN ->
+{ … })` and N `|> SpaCodec_.field` steps, each binding a fresh variable to
+the rest of the constructor's N-arrow chain (701871 of the 934135 backend
+steps at N = 320 were walks of more than 64 nodes). With the bounds the walk
+stops at the chain's first node, whose bound is below the fresh variable's
+level. `occurs` includes the steps that lower bounds (`lower_hi`).
+
+`scheme_rebuild`, `body_rebuild`, `dictkey`, `goty_keys` and `uf_frozen`
+stay printed, not asserted (`uf_frozen` counts logical ids, not storage).
+
+Peak heap is unchanged within 1 MB (parent 50 / 53 / 57 MB, split 1 / 12 /
+38, backend 65 / 85 / 109, frontend 59 / 77 / 105): the bound fits in the
+padding of `Slot::Root`, which stays 64 bytes. The whole in-process gate ran
+in 75.5 s (C3: 67.7 s). The red run of the same gate on the same tree just
+before the bounds took 73.3 s, so most of the difference is run to run
+noise on this Mac; the debug build also checks each pruned occurs answer
+against the whole walk.

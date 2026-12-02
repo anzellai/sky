@@ -52,6 +52,24 @@ pub(crate) struct GroundShape {
     ends: Box<[usize]>,
     /// Flat nodes in the expanded tree, this node included.
     len: usize,
+    /// A record's field positions sorted by name (#350 C3b), so a field
+    /// access finds a field of a frozen record without reading the record
+    /// into a map. Empty for any other head.
+    by_name: Box<[u32]>,
+}
+
+impl Drop for GroundShape {
+    /// Drop the descriptor DAG with an explicit stack. A refrozen arrow chain
+    /// (a 12 000-field codec constructor) is a descriptor as deep as the
+    /// chain, and the drop glue would recurse once per level.
+    fn drop(&mut self) {
+        let mut stack: Vec<Arc<GroundShape>> = std::mem::take(&mut self.kids).into_vec();
+        while let Some(kid) = stack.pop() {
+            if let Some(mut inner) = Arc::into_inner(kid) {
+                stack.extend(std::mem::take(&mut inner.kids).into_vec());
+            }
+        }
+    }
 }
 
 /// A located node: the sub-descriptor rooted at it, and the flat offset of
@@ -87,6 +105,19 @@ impl<'a> At<'a> {
     /// Flat nodes in this node's sub-tree, itself included.
     pub(super) fn size(&self) -> usize {
         self.sub.len
+    }
+    /// The position of field `name` of a record node, in O(log fields)
+    /// (#350 C3b). `None` for a missing field or another head.
+    pub(super) fn field(&self, name: &Name) -> Option<usize> {
+        let Head::Record(names) = &self.sub.head else {
+            return None;
+        };
+        let by_name = &self.sub.by_name;
+        let at = by_name
+            .binary_search_by(|&i| names[i as usize].as_str().cmp(name.as_str()))
+            .ok()?;
+        let i = by_name[at] as usize;
+        (names[i] == *name).then_some(i)
     }
 }
 
@@ -302,11 +333,20 @@ impl ShapeInterner {
         crate::counters::GROUND_SHAPE_NODES.add(1 + kids.len() as u64);
         #[cfg(test)]
         SHAPE_NODES_PROBE.with(|c| c.set(c.get() + 1 + kids.len() as u64));
+        let by_name = match &key.0 {
+            Head::Record(names) => {
+                let mut ix: Vec<u32> = (0..names.len() as u32).collect();
+                ix.sort_by(|&a, &b| names[a as usize].as_str().cmp(names[b as usize].as_str()));
+                ix.into_boxed_slice()
+            }
+            _ => Box::default(),
+        };
         let shape = Arc::new(GroundShape {
             head: key.0.clone(),
             kids: kids.into_boxed_slice(),
             ends: ends.into_boxed_slice(),
             len,
+            by_name,
         });
         self.nodes.insert(key, shape.clone());
         Some(shape)
@@ -535,6 +575,12 @@ pub(super) struct FrozenRef {
     /// the flat offset of that sub-descriptor's first node.
     sub: Arc<GroundShape>,
     base: usize,
+    /// A record node without some of its fields (#350 C3b): the sorted
+    /// field positions left out. The row of an open record unified with a
+    /// frozen closed record is the record without the open record's fields;
+    /// it is this view of the record's node, so binding the row copies no
+    /// field. `None` for the node itself.
+    minus: Option<Arc<[u32]>>,
 }
 impl std::fmt::Debug for FrozenRef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -557,6 +603,7 @@ impl FrozenRef {
             node,
             sub,
             base,
+            minus: None,
         }
     }
     /// The root node of the instance of `shape` at `origin`.
@@ -567,6 +614,7 @@ impl FrozenRef {
             base: 0,
             shape,
             origin,
+            minus: None,
         }
     }
     pub(super) fn view(&self) -> FrozenView<'_> {
@@ -578,6 +626,7 @@ impl FrozenRef {
                 sub: &self.sub,
                 base: self.base,
             },
+            minus: self.minus.as_deref(),
         }
     }
 }
@@ -592,6 +641,8 @@ pub(super) struct FrozenView<'a> {
     pub(super) origin: TyVarId,
     pub(super) node: usize,
     at: At<'a>,
+    /// See [`FrozenRef`]'s `minus`.
+    minus: Option<&'a [u32]>,
 }
 impl<'a> FrozenView<'a> {
     /// Node `node` (a flat offset) of the instance of `shape` at `origin`.
@@ -601,7 +652,42 @@ impl<'a> FrozenView<'a> {
             origin,
             node,
             at: shape.at(node),
+            minus: None,
         }
+    }
+    /// Is this a record node without some of its fields (#350 C3b)? Such a
+    /// view is not a descriptor node: it is never linked, never read as a
+    /// descriptor, and never its own root.
+    pub(super) fn is_partial(&self) -> bool {
+        self.minus.is_some()
+    }
+    fn left_out(&self, i: usize) -> bool {
+        self.minus
+            .is_some_and(|m| m.binary_search(&(i as u32)).is_ok())
+    }
+    /// The child IDs of this node (a partial record's remaining fields).
+    pub(super) fn child_ids(&self) -> impl Iterator<Item = TyVarId> + '_ {
+        let at = self.at;
+        (0..at.arity())
+            .filter(move |&i| !self.left_out(i))
+            .map(move |i| self.id(at.child(i)))
+    }
+    /// The fields of this record node (a partial record's remaining ones).
+    pub(super) fn record_width(&self) -> usize {
+        self.at.arity() - self.minus.map_or(0, |m| m.len())
+    }
+    /// This record node without the fields at the sorted `positions`
+    /// (#350 C3b).
+    pub(super) fn without(&self, positions: Vec<u32>) -> FrozenRef {
+        debug_assert!(matches!(self.at.head(), Head::Record(_)));
+        debug_assert!(
+            self.minus.is_none(),
+            "a partial record is not narrowed again"
+        );
+        debug_assert!(positions.windows(2).all(|w| w[0] < w[1]));
+        let mut r = self.to_ref();
+        r.minus = Some(positions.into());
+        r
     }
     /// The logical id of flat offset `node` of this instance.
     pub(super) fn id(&self, node: usize) -> TyVarId {
@@ -620,6 +706,7 @@ impl<'a> FrozenView<'a> {
             origin: self.origin,
             node: at.offset(),
             at,
+            minus: None,
         }
     }
     /// Flat nodes in this node's sub-tree, itself included.
@@ -633,13 +720,23 @@ impl<'a> FrozenView<'a> {
     }
     /// Same ground sub-tree as `other`'s node (#350 1c).
     pub(super) fn same_subtree(&self, other: &FrozenView<'_>) -> bool {
-        GroundShape::same_tree(self.at.sub, other.at.sub)
+        !self.is_partial()
+            && !other.is_partial()
+            && GroundShape::same_tree(self.at.sub, other.at.sub)
+    }
+    /// The ID of field `name` of this record node, and its position
+    /// (#350 C3b): read from the descriptor, nothing stored.
+    pub(super) fn record_field(&self, name: &Name) -> Option<(TyVarId, usize)> {
+        let i = self.at.field(name)?;
+        if self.left_out(i) {
+            return None;
+        }
+        Some((self.id(self.at.child(i)), i))
     }
     /// The located node's sub-descriptor.
     pub(super) fn sub(&self) -> &'a Arc<GroundShape> {
         self.at.sub
     }
-    #[cfg(test)]
     pub(super) fn to_ref(self) -> FrozenRef {
         FrozenRef {
             shape: self.shape.clone(),
@@ -647,6 +744,7 @@ impl<'a> FrozenView<'a> {
             node: self.node,
             sub: self.at.sub.clone(),
             base: self.at.base,
+            minus: self.minus.map(Arc::from),
         }
     }
     pub(super) fn content(&self) -> Content {
@@ -659,6 +757,7 @@ impl<'a> FrozenView<'a> {
                 names
                     .iter()
                     .enumerate()
+                    .filter(|(i, _)| !self.left_out(*i))
                     .map(|(i, name)| (name.clone(), self.id(at.child(i))))
                     .collect::<BTreeMap<_, _>>(),
                 None,

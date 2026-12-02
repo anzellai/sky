@@ -47,8 +47,21 @@ impl Counter {
 
 /// `Infer::read_back_*` frames (one per union-find node read back).
 pub static READBACK_NODES: Counter = Counter::new();
-/// `UnionFind::occurs_in` steps.
+/// `UnionFind::occurs` steps, and the classes whose occurs bound
+/// `UnionFind::lower_hi` lowers (#350 C3b).
 pub static OCCURS_NODES: Counter = Counter::new();
+/// The steps of the occurs checks that each walked more than
+/// [`OCCURS_WIDE_WALK`] nodes (#350 C3b): the walks whose size grows with the
+/// program. A frozen ground node is one step, and a class whose occurs bound
+/// is below the target's is not entered, so the curried constructor of the
+/// generated Sky.Spa whole-model wire codec (`SpaCodec_.object (\w0 … wN ->
+/// { … }) |> SpaCodec_.field …`, each step binding a fresh variable to the
+/// rest of an N-arrow chain) is one step per bind. Included in
+/// [`OCCURS_NODES`].
+pub static OCCURS_WIDE_NODES: Counter = Counter::new();
+/// The walk size past which an occurs check counts as wide
+/// ([`OCCURS_WIDE_NODES`]).
+pub const OCCURS_WIDE_WALK: u64 = 64;
 /// Record fields copied into an owned field map by the unifier: a `content`
 /// clone of a record, the fields `normalize_record` folds in from a row, and
 /// a frozen record thawed into a map of its field ids (#350 C3: the copies,
@@ -107,6 +120,14 @@ pub static UF_THAWED_SLOTS: Counter = Counter::new();
 /// Two frozen nodes holding equal ground sub-trees, unified by linking their
 /// roots instead of node by node (#350 1c).
 pub static UF_GROUND_LINKS: Counter = Counter::new();
+/// Union-finds that left clean mode (#350 C3b): a write that could change
+/// the type of a class holding a frozen interior ID (a failed unify, an
+/// `Error` absorbed, a `number` variable taking an `Int`, a nominal name
+/// spelt two ways), after which no frozen node is read as a whole type.
+pub static UF_GROUND_STALE: Counter = Counter::new();
+/// Classes given their frozen payload back after a structure unified with a
+/// frozen node (#350 C3b), so the next use of the class reads it whole.
+pub static UF_GROUND_REFROZEN: Counter = Counter::new();
 
 /// Payload units (1 + the number of children, per node: a record of n fields
 /// is n + 1) of the hash-consed scheme store held by the declaration core of
@@ -214,6 +235,7 @@ pub fn payload_units(t: &crate::Ty) -> u64 {
 pub struct Snapshot {
     pub readback_nodes: u64,
     pub occurs_nodes: u64,
+    pub occurs_wide_nodes: u64,
     pub record_clones: u64,
     pub record_compares: u64,
     pub scheme_rebuild_nodes: u64,
@@ -228,6 +250,8 @@ pub struct Snapshot {
     pub uf_frozen_slots: u64,
     pub uf_thawed_slots: u64,
     pub uf_ground_links: u64,
+    pub uf_ground_stale: u64,
+    pub uf_ground_refrozen: u64,
     pub ground_shape_nodes: u64,
     pub decl_nodes: u64,
     pub body_table_nodes: u64,
@@ -242,10 +266,14 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 23] {
+    pub fn fields(&self) -> [(&'static str, u64); 27] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
+            ("occurs_wide", self.occurs_wide_nodes),
+            // Derived: the occurs steps of the walks of at most
+            // `OCCURS_WIDE_WALK` nodes.
+            ("occurs_narrow", self.occurs_nodes - self.occurs_wide_nodes),
             ("record_clones", self.record_clones),
             ("record_compares", self.record_compares),
             ("scheme_rebuild", self.scheme_rebuild_nodes),
@@ -260,6 +288,8 @@ impl Snapshot {
             ("uf_frozen", self.uf_frozen_slots),
             ("uf_thawed", self.uf_thawed_slots),
             ("uf_ground_links", self.uf_ground_links),
+            ("uf_ground_stale", self.uf_ground_stale),
+            ("uf_ground_refrozen", self.uf_ground_refrozen),
             ("ground_shape_nodes", self.ground_shape_nodes),
             ("decl_nodes", self.decl_nodes),
             ("body_table_nodes", self.body_table_nodes),
@@ -277,6 +307,7 @@ impl Snapshot {
         Snapshot {
             readback_nodes: self.readback_nodes - earlier.readback_nodes,
             occurs_nodes: self.occurs_nodes - earlier.occurs_nodes,
+            occurs_wide_nodes: self.occurs_wide_nodes - earlier.occurs_wide_nodes,
             record_clones: self.record_clones - earlier.record_clones,
             record_compares: self.record_compares - earlier.record_compares,
             scheme_rebuild_nodes: self.scheme_rebuild_nodes - earlier.scheme_rebuild_nodes,
@@ -291,6 +322,8 @@ impl Snapshot {
             uf_frozen_slots: self.uf_frozen_slots - earlier.uf_frozen_slots,
             uf_thawed_slots: self.uf_thawed_slots - earlier.uf_thawed_slots,
             uf_ground_links: self.uf_ground_links - earlier.uf_ground_links,
+            uf_ground_stale: self.uf_ground_stale - earlier.uf_ground_stale,
+            uf_ground_refrozen: self.uf_ground_refrozen - earlier.uf_ground_refrozen,
             ground_shape_nodes: self.ground_shape_nodes - earlier.ground_shape_nodes,
             decl_nodes: self.decl_nodes - earlier.decl_nodes,
             body_table_nodes: self.body_table_nodes - earlier.body_table_nodes,
@@ -318,6 +351,7 @@ pub fn snapshot() -> Snapshot {
     Snapshot {
         readback_nodes: READBACK_NODES.get(),
         occurs_nodes: OCCURS_NODES.get(),
+        occurs_wide_nodes: OCCURS_WIDE_NODES.get(),
         record_clones: RECORD_CLONES.get(),
         record_compares: RECORD_COMPARES.get(),
         scheme_rebuild_nodes: SCHEME_REBUILD_NODES.get(),
@@ -332,6 +366,8 @@ pub fn snapshot() -> Snapshot {
         uf_frozen_slots: UF_FROZEN_SLOTS.get(),
         uf_thawed_slots: UF_THAWED_SLOTS.get(),
         uf_ground_links: UF_GROUND_LINKS.get(),
+        uf_ground_stale: UF_GROUND_STALE.get(),
+        uf_ground_refrozen: UF_GROUND_REFROZEN.get(),
         ground_shape_nodes: GROUND_SHAPE_NODES.get(),
         decl_nodes: DECL_NODES.get(),
         body_table_nodes: BODY_TABLE_NODES.get(),
