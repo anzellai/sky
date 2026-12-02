@@ -1,6 +1,9 @@
 package rt
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 // Typing while a hold RPC is in flight (v0.29.0). A hold holds every later Msg,
 // the person's keystrokes among them, so for the length of the hold the model
@@ -223,6 +226,52 @@ func TestSpaSched_HoldFreeInputRunsDuringItsHold(t *testing.T) {
 	b.key("z")
 	if b.model.Query != "" {
 		t.Fatalf("a Msg the table does not list for this hold ran during it: %q", b.model.Query)
+	}
+}
+
+// The split writes one entry per group of holds with the same inputs
+// (#350 C8): "<Hold> … | <Input> …" allows every input during every hold, the
+// same table as one "<Hold> <Input>" entry per pair. The cases are those of
+// the_client_reads_grouped_and_pair_entries (spa_split.rs), which checks
+// spa_partition::hold_free_allowed, the compiler's reading of the same list.
+func TestSetHoldFreeEntries(t *testing.T) {
+	read := func(entries ...string) map[string]map[string]bool {
+		s := newSpaSched("t")
+		s.setHoldFree(entries)
+		return s.holdFree
+	}
+	pairs := func(ps ...[2]string) map[string]map[string]bool {
+		if len(ps) == 0 {
+			return nil
+		}
+		m := map[string]map[string]bool{}
+		for _, p := range ps {
+			if m[p[0]] == nil {
+				m[p[0]] = map[string]bool{}
+			}
+			m[p[0]][p[1]] = true
+		}
+		return m
+	}
+	cases := []struct {
+		entries []string
+		want    map[string]map[string]bool
+	}{
+		{[]string{"A B | X Y"}, pairs([2]string{"A", "X"}, [2]string{"A", "Y"}, [2]string{"B", "X"}, [2]string{"B", "Y"})},
+		{[]string{"A X", "B | Y"}, pairs([2]string{"A", "X"}, [2]string{"B", "Y"})},
+		{[]string{"", "A", "A X Y", "| X", "A |", "A | X | Y", " | "}, pairs()},
+		{[]string{"A|X"}, pairs([2]string{"A", "X"})},
+	}
+	for _, c := range cases {
+		if got := read(c.entries...); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("setHoldFree(%q) = %v, want %v", c.entries, got, c.want)
+		}
+	}
+	// A grouped entry is the table of its pairs.
+	grouped := read("H1 H2 | C1 C2 C3", "H3 | C2")
+	perPair := read("H1 C1", "H1 C2", "H1 C3", "H2 C1", "H2 C2", "H2 C3", "H3 C2")
+	if !reflect.DeepEqual(grouped, perPair) {
+		t.Fatalf("grouped %v, per pair %v", grouped, perPair)
 	}
 }
 

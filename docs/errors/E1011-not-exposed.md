@@ -23,7 +23,8 @@ hand can run a Msg out of order.
 
 A hold RPC (a server branch that writes server data into the model) holds
 every later Msg until its answer has run, as Sky.Live does. `Spa.withHoldFree`
-lists `"<Hold> <Input>"` pairs whose input Msg may run at once instead. The
+lists hold and input Msgs (`"<Hold> … | <Input> …"`, each input may run during
+each hold) whose input Msg may run at once instead. The
 auto-split lists a pair only when it proves that running the input early gives
 the same model (`docs/skyspa/auto-split.md`, "hold"). A list written by hand
 has no such proof, so the checker refuses any reference to it in a project the

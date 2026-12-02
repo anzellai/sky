@@ -14116,6 +14116,7 @@ fn split_keeps_a_local_alias_that_shadows_an_exposing_all_name() {
 /// `query`, which `subscriptions` reads together with `searchedFor`, which
 /// `RunSearch` writes, so it waits behind `RunSearch` but not behind
 /// `SaveNote` (the analysis: rust/crates/project/tests/spa_typing_hold.rs).
+/// The two holds that allow only `SetNote` share one entry (#350 C8).
 #[test]
 #[cfg(unix)]
 fn spa_hold_free_table_reaches_the_client() {
@@ -14142,7 +14143,7 @@ fn spa_hold_free_table_reaches_the_client() {
         std::fs::read_to_string(proj.join(".skyapp/web-app/.split/frontend/src/Main.sky")).unwrap();
     assert!(
         frontend.contains(
-            "|> SpaLib_.withHoldFree [ \"RunLookup SetNote\", \"RunSearch SetNote\", \"SaveNote SetCode\", \"SaveNote SetNote\", \"SaveNote SetQuery\" ]"
+            "|> SpaLib_.withHoldFree [ \"RunLookup RunSearch | SetNote\", \"SaveNote | SetCode SetNote SetQuery\" ]"
         ),
         "the client config must carry the hold-free table:\n{frontend}"
     );

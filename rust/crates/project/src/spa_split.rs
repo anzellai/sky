@@ -2579,34 +2579,34 @@ fn generated_source_parses(rel: &str, content: &str) -> Result<(), String> {
 }
 
 /// The `|> SpaLib_.withHoldFree [ … ]` step of the client's `main`: every
-/// `(hold, input)` pair of `table` (`all`), or its first pair only.
+/// entry of `table` (`all`), or its first entry only.
 ///
-/// The table grows with holds × inputs (11626 pairs, 225 KB of source, for
-/// the build memory gate's app at N = 320). `gen_frontend` writes the first
-/// pair only, and the frontend entry is rewritten and parsed in that form by
-/// every text pass that follows (each parses the whole module). The split
-/// puts the whole table back as it writes the file ([`expand_hold_free`]),
-/// after the parse check (#350 C7). The parse check holds for the full line:
-/// each pair is one string literal of two constructor names, so a list of
-/// one such literal parses exactly when a list of many does.
+/// Each entry lists a group of holds and the inputs each of them allows
+/// ([`spa_partition::HoldFreeTable::entries`], #350 C8), so the list grows
+/// with holds plus inputs per distinct input set, not with holds × inputs.
+/// `gen_frontend` writes the first entry only, and the frontend entry is
+/// rewritten and parsed in that form by every text pass that follows (each
+/// parses the whole module). The split puts the whole list back as it writes
+/// the file ([`expand_hold_free`]), after the parse check (#350 C7). The parse
+/// check holds for the full line: each entry is one string literal of
+/// constructor names and a `|`, so a list of one such literal parses exactly
+/// when a list of many does.
 fn hold_free_line(table: &spa_partition::HoldFreeTable, all: bool) -> String {
     let mut line = String::from("            |> SpaLib_.withHoldFree [ ");
     let take = if all { usize::MAX } else { 1 };
-    for (i, (h, c)) in table.pairs().take(take).enumerate() {
+    for (i, entry) in table.entries().iter().take(take).enumerate() {
         if i > 0 {
             line.push_str(", ");
         }
         line.push('"');
-        line.push_str(h);
-        line.push(' ');
-        line.push_str(c);
+        line.push_str(entry);
         line.push('"');
     }
     line.push_str(" ]\n");
     line
 }
 
-/// `text` with its first-pair `Spa.withHoldFree` step ([`hold_free_line`])
+/// `text` with its first-entry `Spa.withHoldFree` step ([`hold_free_line`])
 /// replaced by the whole table: `Ok(None)` when `text` has no such step
 /// (`gen_frontend` found no `main` to add it to), `Err` when it has two.
 fn expand_hold_free(
@@ -15840,20 +15840,23 @@ mod follow_codec_parse_tests {
 mod hold_free_line_tests {
     use super::*;
 
-    /// #350 C7: the frontend entry carries the first pair until it is
-    /// written, then the whole table, in pair order (the bitset is read
-    /// across its 64-bit words).
+    /// #350 C7 and C8: the frontend entry carries the first entry until it
+    /// is written, then every entry: holds with the same inputs share one
+    /// (the bitset is read across its 64-bit words).
     #[test]
     fn the_whole_hold_free_table_goes_in_as_the_file_is_written() {
         let heads: Vec<String> = (0..70).map(|i| format!("M{i}")).collect();
         let heads: Vec<&str> = heads.iter().map(|h| h.as_str()).collect();
-        let table =
-            spa_partition::HoldFreeTable::from_rows(&heads, &[(3, &[1, 64, 69]), (65, &[2])]);
+        let table = spa_partition::HoldFreeTable::from_rows(
+            &heads,
+            &[(3, &[1, 64, 69]), (65, &[2]), (66, &[1, 64, 69])],
+        );
         assert_eq!(
             hold_free_line(&table, false),
-            "            |> SpaLib_.withHoldFree [ \"M3 M1\" ]\n"
+            "            |> SpaLib_.withHoldFree [ \"M3 M66 | M1 M64 M69\" ]\n"
         );
-        let full = "            |> SpaLib_.withHoldFree [ \"M3 M1\", \"M3 M64\", \"M3 M69\", \"M65 M2\" ]\n";
+        let full =
+            "            |> SpaLib_.withHoldFree [ \"M3 M66 | M1 M64 M69\", \"M65 | M2\" ]\n";
         assert_eq!(hold_free_line(&table, true), full);
         let src = format!(
             "main =\n    app\n{}\n\nx =\n    1\n",
@@ -15866,6 +15869,34 @@ mod hold_free_line_tests {
         assert_eq!(expand_hold_free("main =\n    app\n", &table), Ok(None));
         let twice = format!("{0}{0}", hold_free_line(&table, false));
         assert_eq!(expand_hold_free(&twice, &table), Err(()));
+        let pairs: std::collections::BTreeSet<(String, String)> = table
+            .pairs()
+            .map(|(h, c)| (h.to_string(), c.to_string()))
+            .collect();
+        assert_eq!(spa_partition::hold_free_allowed(&table.entries()), pairs);
+    }
+
+    /// The client's reading of a `Spa.withHoldFree` list
+    /// (`spa_partition::hold_free_allowed`, the rules of
+    /// `spaSched.setHoldFree`; `TestSetHoldFreeEntries` in
+    /// runtime-go/rt/spa_typing_test.go checks the same cases in Go).
+    #[test]
+    fn the_client_reads_grouped_and_pair_entries() {
+        let read = |entries: &[&str]| -> Vec<(String, String)> {
+            let e: Vec<String> = entries.iter().map(|s| s.to_string()).collect();
+            spa_partition::hold_free_allowed(&e).into_iter().collect()
+        };
+        let p = |h: &str, c: &str| (h.to_string(), c.to_string());
+        assert_eq!(
+            read(&["A B | X Y"]),
+            vec![p("A", "X"), p("A", "Y"), p("B", "X"), p("B", "Y")]
+        );
+        assert_eq!(read(&["A X", "B | Y"]), vec![p("A", "X"), p("B", "Y")]);
+        assert_eq!(
+            read(&["", "A", "A X Y", "| X", "A |", "A | X | Y", " | "]),
+            Vec::<(String, String)>::new()
+        );
+        assert_eq!(read(&["A|X"]), vec![p("A", "X")]);
     }
 }
 

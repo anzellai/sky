@@ -13,6 +13,12 @@
 //!
 //! For each it compares the guard and `App.withRpcError` variants too (both
 //! empty when the app has a guard or an RPC error handler).
+//!
+//! #350 C8: the split writes the table as grouped entries
+//! (`HoldFreeTable::entries`, `"<Hold> … | <Input> …"`). For each program the
+//! test also reads those entries as the client does
+//! (`spa_partition::hold_free_allowed`, the rules of `spaSched.setHoldFree`)
+//! and checks the client allows exactly the pairs of the pair list.
 
 use project::spa_partition::{self, GuardReads, SpaPartitionReport};
 use std::path::{Path, PathBuf};
@@ -86,6 +92,21 @@ fn compare(what: &str, report: &SpaPartitionReport) -> usize {
                  (guard {guard:?}, rpc error {rpc_error})"
             );
             assert_eq!(table.len(), pairs.len(), "{what}: table length");
+            // #350 C8: the client's reading of the grouped entries the split
+            // writes allows exactly these pairs.
+            let entries = table.entries();
+            let allowed = spa_partition::hold_free_allowed(&entries);
+            let want: std::collections::BTreeSet<(String, String)> =
+                pairs.iter().cloned().collect();
+            assert_eq!(
+                allowed, want,
+                "{what}: the client reads other pairs from the `Spa.withHoldFree` \
+                 entries {entries:?} (guard {guard:?}, rpc error {rpc_error})"
+            );
+            assert!(
+                entries.len() <= pairs.len(),
+                "{what}: more entries than pairs"
+            );
             assert_eq!(
                 table.is_empty(),
                 pairs.is_empty(),

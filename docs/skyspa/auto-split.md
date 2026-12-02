@@ -1105,8 +1105,13 @@ with its Cmds. The split gives each server constructor one of two kinds
   only until those Msgs run; then it equals the box and the render writes
   nothing. Writing the older value used to rewind the focused box and clamp
   its caret. **Hold-free pairs:** `spa_partition::hold_free_pairs` lists a
-  `(hold, input)` pair, emitted as `|> Spa.withHoldFree [ "<Hold> <Input>", … ]`,
-  when the input Msg commutes with the hold: every arm of the input is client
+  `(hold, input)` pair when the input Msg commutes with the hold. The split
+  emits the pairs as `|> Spa.withHoldFree [ "<Hold> … | <Input> …", … ]`: one
+  entry per group of holds with the same inputs (`HoldFreeTable::entries`),
+  which allows every listed input during every listed hold, so the list grows
+  with holds plus inputs, not holds × inputs (v0.32.5). The client
+  (`spaSched.setHoldFree`) also reads a `"<Hold> <Input>"` pair entry. A pair
+  is listed when every arm of the input is client
   code whose command is `Cmd.none` on every leaf (`SettleFacts::quiet`), with
   read and write sets that are not the whole model; the hold's write-set is
   not the whole model; the hold's follow-ups (`SettleFacts::continuations`,

@@ -3241,6 +3241,46 @@ impl HoldFreeTable {
         }
     }
 
+    /// The `Spa.withHoldFree` entries the split writes (#350 C8): one
+    /// `"<Hold> … | <Input> …"` string per set of holds whose inputs are the
+    /// same, listing those holds and those inputs. The client
+    /// (`spaSched.setHoldFree`) allows each listed input during each listed
+    /// hold, which is exactly [`HoldFreeTable::pairs`]: an entry stands for
+    /// holds × inputs pairs, and each hold is in one entry only.
+    ///
+    /// Groups are in the order of their first hold, holds and inputs in head
+    /// order. A list of pairs grows with holds × inputs (11626 pairs, 225 KB
+    /// of client source, for the build memory gate's app at N = 320); this
+    /// list grows with holds plus inputs per distinct input set (9 entries,
+    /// 9.5 KB there).
+    pub fn entries(&self) -> Vec<String> {
+        let mut groups: Vec<(&[u64], Vec<&str>)> = Vec::new();
+        let mut by_bits: HashMap<&[u64], usize> = HashMap::new();
+        for (h, bits) in &self.rows {
+            let at = *by_bits.entry(bits.as_slice()).or_insert_with(|| {
+                groups.push((bits.as_slice(), Vec::new()));
+                groups.len() - 1
+            });
+            groups[at].1.push(self.heads[*h].as_str());
+        }
+        groups
+            .into_iter()
+            .map(|(bits, holds)| {
+                let mut out = holds.join(" ");
+                out.push_str(" |");
+                for (wi, word) in bits.iter().enumerate() {
+                    for b in 0..64usize {
+                        if word & (1u64 << b) != 0 {
+                            out.push(' ');
+                            out.push_str(&self.heads[wi * 64 + b]);
+                        }
+                    }
+                }
+                out
+            })
+            .collect()
+    }
+
     /// The `(hold, input)` pairs, in [`hold_free_pairs`] order.
     pub fn pairs(&self) -> impl Iterator<Item = (&str, &str)> + '_ {
         self.rows.iter().flat_map(move |(h, bits)| {
@@ -3252,6 +3292,48 @@ impl HoldFreeTable {
             })
         })
     }
+}
+
+/// The `(hold, input)` pairs the Sky.Spa client allows for a
+/// `Spa.withHoldFree` list: the Rust form of `spaSched.setHoldFree`
+/// (runtime-go/rt/spa_rpcqueue.go), rule for rule, for the tests that check
+/// [`HoldFreeTable::entries`] against [`hold_free_pairs`].
+///
+/// An entry with a `|` lists holds before it and inputs after it, and allows
+/// every input during every hold; it is ignored when either side is empty or
+/// it has a second `|`. An entry without one is a `"<Hold> <Input>"` pair,
+/// ignored unless it has exactly two names.
+pub fn hold_free_allowed(entries: &[String]) -> BTreeSet<(String, String)> {
+    let mut out = BTreeSet::new();
+    for e in entries {
+        let (holds, inputs): (Vec<&str>, Vec<&str>) = match e.split_once('|') {
+            Some((h, c)) => {
+                if c.contains('|') {
+                    continue;
+                }
+                (
+                    h.split_whitespace().collect(),
+                    c.split_whitespace().collect(),
+                )
+            }
+            None => {
+                let f: Vec<&str> = e.split_whitespace().collect();
+                if f.len() != 2 {
+                    continue;
+                }
+                (vec![f[0]], vec![f[1]])
+            }
+        };
+        if holds.is_empty() || inputs.is_empty() {
+            continue;
+        }
+        for h in &holds {
+            for c in &inputs {
+                out.insert((h.to_string(), c.to_string()));
+            }
+        }
+    }
+    out
 }
 
 /// [`hold_free_pairs`] as a [`HoldFreeTable`]: the same pairs, the same
