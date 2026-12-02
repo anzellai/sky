@@ -223,6 +223,16 @@ const SLACK_BYTES: f64 = (2 << 20) as f64;
 
 const PHASES: [&str; 4] = ["parent", "split", "backend", "frontend"];
 
+/// The phases whose peak-bytes growth ratio is asserted at most [`BOUND`],
+/// on every shape. None yet. The split's wire fields share each Model field's
+/// type since #350 C6b (N whole-model branches each held an owned copy of
+/// every field type: 38 -> 19 MB at N = 320, held by the byte ratchet), but
+/// its peak still grows about 3.1x: each whole-model branch keeps its own
+/// list of the Model's wire fields (names, codecs, surfaces), and the
+/// hold-free analysis keeps a set of Msg pairs
+/// (docs/perf/runs/build-memory-20261129, C6).
+const BYTES_ASSERTED: &[&str] = &[];
+
 fn repo_root() -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     loop {
@@ -414,13 +424,25 @@ fn run() {
     for (pi, name) in PHASES.iter().enumerate() {
         let peaks: Vec<usize> = runs.iter().map(|r| r[pi].peak).collect();
         let byte_ratio = ratio(peaks[0] as f64, peaks[1] as f64, peaks[2] as f64);
+        let bytes_asserted = BYTES_ASSERTED.contains(name);
         eprintln!(
             "{name}: peak MB {} -> {} -> {} (N {N0} / {N} / {N2}), growth ratio {byte_ratio:.2} \
-             (linear {linear:.2}, not asserted yet)",
+             (linear {linear:.2}, {})",
             peaks[0] >> 20,
             peaks[1] >> 20,
-            peaks[2] >> 20
+            peaks[2] >> 20,
+            if bytes_asserted {
+                "asserted"
+            } else {
+                "not asserted yet"
+            }
         );
+        if bytes_asserted && byte_ratio > BOUND {
+            failures.push(format!(
+                "{name} peak bytes grow {byte_ratio:.2}x from N={N} to N={N2} above N={N0} \
+                 (linear {linear:.2}, bound {BOUND})"
+            ));
+        }
         for (si, n) in sizes.iter().enumerate() {
             measured.push((name.to_string(), *n, peaks[si]));
         }
@@ -482,12 +504,23 @@ fn run() {
             started.elapsed().as_secs_f64()
         );
         for (pi, name) in PHASES.iter().enumerate() {
+            let r = ratio(
+                distinct[0][pi].peak as f64,
+                distinct[1][pi].peak as f64,
+                distinct[2][pi].peak as f64,
+            );
             eprintln!(
-                "{label} {name}: peak MB {} -> {} -> {} (N {N0} / {N} / {N2})",
+                "{label} {name}: peak MB {} -> {} -> {} (N {N0} / {N} / {N2}), growth ratio {r:.2}",
                 distinct[0][pi].peak >> 20,
                 distinct[1][pi].peak >> 20,
                 distinct[2][pi].peak >> 20
             );
+            if BYTES_ASSERTED.contains(name) && r > BOUND {
+                failures.push(format!(
+                    "{label} types: {name} peak bytes grow {r:.2}x from N={N} to N={N2} above \
+                     N={N0} (linear {linear:.2}, bound {BOUND})"
+                ));
+            }
         }
         for (si, n) in sizes.iter().enumerate() {
             measured.push((ratchet.to_string(), *n, distinct[si][0].peak));

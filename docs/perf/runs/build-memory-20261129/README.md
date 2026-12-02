@@ -689,3 +689,66 @@ instance stores one root slot (`uf_slots`, `uf_peak_slots`, both linear).
 
 Peak heap is unchanged within 1 MB in every phase and shape (parent 50 / 53 /
 58 MB, split 1 / 12 / 38, backend 65 / 85 / 108, frontend 59 / 76 / 102).
+
+## C6: what holds the split's peak
+
+The split phase (`project::spa_split::generate_with` over the parent's
+program) peaked 1.5 / 13.0 / 39.9 MB at N = 24 / 160 / 320, growth ratio 3.36
+on the plain app (3.37 on `--point-free` and `--tuple-results`). Its type
+counters are linear (`scheme_rebuild` 1.86, `body_table_nodes` 2.18,
+`uf_peak_slots` 2.13), and the generated `.sky` sources are linear (660817
+bytes at N = 160, 1380998 at N = 320, 34 files), so neither the type layer
+nor the output holds it.
+
+A one-off heap probe (a copy of the gate's counting allocator that keeps a
+size histogram of the live blocks at the phase peak, and a backtrace of each
+sampled block) at N = 320:
+
+* 15.2 MB of the 38 MB were blocks of 128 to 255 bytes (4.7 MB at N = 160,
+  ratio 3.2). 95% of the sampled ones were `ty::Ty` nodes cloned by
+  `<ModelFieldTy as Clone>::clone` in `spa_split::build_wire`: every
+  whole-model branch (63 at N = 320) copies the Model's field list
+  (`model_fields.to_vec()`), and each `ModelFieldTy` held an owned copy of
+  its field's type, the nested `Org` record included. A ground type copied
+  per use: cause 1, in the split's wire model.
+* 3.1 MB were the 63 field-list buffers themselves (`build_wire`).
+
+C6b: `ModelFieldTy::ty` is an `Arc<ty::Ty>`, so a wire's field shares the
+type the analysis read once. Split peak, N = 24 / 160 / 320:
+
+| Shape | before (MB) | after (MB) | ratio before | ratio after |
+|---|---|---|---|---|
+| plain | 1.5 / 13.0 / 39.9 | 1.5 / 7.2 / 19.4 | 3.36 | 3.13 |
+| `--distinct-types` | 1 / 12 / 38 | 1 / 6 / 18 | 3.36 | 3.13 |
+| `--point-free` | 1 / 14 / 43 | 1 / 6 / 17 | 3.37 | 2.99 |
+| `--tuple-results` | 1 / 14 / 43 | 1 / 6 / 17 | 3.37 | 2.98 |
+
+The `split` lines of the byte ratchet are lowered to these figures. The
+growth ratio is still above 2.3, so it is printed, not asserted. A second
+probe after C6b, bytes by allocation site at N = 160 and 320 (sampled 1 in
+16, scaled):
+
+| Site | N = 160 | N = 320 | growth |
+|---|---|---|---|
+| `build_wire` (the per-branch field lists, names, codecs) | 0.46 MB | 2.21 MB | 4.8x |
+| `CodecResolver::resolve` and `ProjectShapes::type_ref` from `build_wire` (a codec and surface string per field per branch) | 0.17 MB | 0.76 MB | 4.5x |
+| `spa_partition::hold_free_pairs` (a `Vec` of Msg name pairs) | 0.23 MB | 0.90 MB | 3.9x |
+| `generate_inner` (the generated text and its edits) | 0.82 MB | 2.14 MB | 2.6x |
+| the parse of the generated sources (`generated_source_parses`) | 2.0 MB | 4.4 MB | 2.2x |
+
+What still grows faster than N is the split's own wire model, not a type:
+each whole-model branch keeps its own `Vec<ModelFieldTy>` of the N Model
+fields with a resolved codec and surface string per field, and the hold-free
+analysis keeps one pair per held and free Msg. These are causes of their own,
+outside causes 1, 3 and 5. Making them linear means one resolved Model field
+list shared by every whole-model wire (`Wire` would hold the Model prefix by
+reference, and `CodecResolver::resolve` would run once per Model field), and
+a pair set the generated code reads without listing every pair.
+
+The iOS and Android shells: doc 07 §3.1 said they build through a child `sky
+build`. They do not: `build_ios_app_in` runs `build-app.sh` (swiftc) and
+`build_android_apk_in` runs aapt2, javac and d8. Neither runs a Sky front
+end; the Sky client they show is the Sky.Spa frontend leg. Doc 07 is
+corrected, and `every_build_lowering_is_one_shot` checks that neither
+function runs `sky`, a front half or a lowering.
+

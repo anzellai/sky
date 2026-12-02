@@ -6866,6 +6866,26 @@ main =\n    Tuple.second (pair (bump init))\n";
         assert!(verb[..200].contains("\"build\"") && verb[..200].contains("\"check\""));
         let shell = main.split_once("fn build_desktop_shell(").unwrap().1;
         assert!(shell[..shell.find("\n}\n").unwrap()].contains(".arg(\"build\")"));
+        // The iOS and Android shells run no Sky front end (#350 C6): native
+        // tools only, no child `sky` and no lowering.
+        for f in ["fn build_ios_app_in(", "fn build_android_apk_in("] {
+            let body = main.split_once(f).unwrap().1;
+            let body = &body[..body.find("\n}\n").unwrap()];
+            for banned in [
+                "current_exe",
+                ".arg(\"build\")",
+                ".arg(\"check\")",
+                "project::front_half",
+                "assemble_and_emit",
+                "build_project",
+            ] {
+                assert!(!body.contains(banned), "{f} calls {banned}");
+            }
+            assert!(
+                body.contains(".command(\"bash\")"),
+                "{f} runs its native build"
+            );
+        }
     }
 
     /// Two modules that each declare `Msg`, with calls across them and a

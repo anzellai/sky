@@ -3,12 +3,13 @@
 # `distinct-parent` and `pointfree-parent`: the parent phase of the app
 # built with `--distinct-types` (and `--point-free`), #350 C2.
 # `tuple-parent`: the same with `--tuple-results`, #350 C4.
+# `split`: lowered by #350 C6b (wire fields share the Model field types).
 parent 24 52460847
 parent 160 55966210
 parent 320 60805725
-split 24 1557393
-split 160 12966049
-split 320 39945240
+split 24 1481185
+split 160 7224069
+split 320 19448017
 backend 24 68827157
 backend 160 89941812
 backend 320 115611793

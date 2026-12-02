@@ -1812,7 +1812,11 @@ pub struct ModelFieldTy {
     /// The field's fully-resolved type, when recoverable — the raw material the
     /// generator's codec resolver consumes (`List Todo`, a user record/union,
     /// …). `None` only when the type could not be read from the typed HIR.
-    pub ty: Option<ty::Ty>,
+    ///
+    /// Shared, not owned (#350 C6b): every whole-model wire of the split
+    /// carries each Model field, so an owned type here was a copy of every
+    /// field type per whole-model branch (N branches × N fields).
+    pub ty: Option<std::sync::Arc<ty::Ty>>,
 }
 
 /// Map a solved field type to its `(type name, codec combinator)` — the four
@@ -1833,7 +1837,7 @@ fn field_ty_codec(t: &ty::Ty) -> ModelFieldTy {
                 name: String::new(),
                 ty_name: tail.to_string(),
                 codec: codec.map(str::to_string),
-                ty: Some(t.clone()),
+                ty: Some(std::sync::Arc::new(t.clone())),
             };
         }
     }
@@ -1844,7 +1848,7 @@ fn field_ty_codec(t: &ty::Ty) -> ModelFieldTy {
         name: String::new(),
         ty_name: render_ty_name(t),
         codec: None,
-        ty: Some(t.clone()),
+        ty: Some(std::sync::Arc::new(t.clone())),
     }
 }
 

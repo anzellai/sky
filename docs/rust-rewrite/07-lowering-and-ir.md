@@ -338,8 +338,11 @@ A build lowers one-shot (`LowerConfig::one_shot`, set from `Until::Emit` only):
 every def's body types are read into ONE table, so a type that N defs share,
 the app's `Model` first, is one node of it (doc 06, cause 5). Every lowering a
 build runs takes that path: `sky build` and `sky check` of a project, of each
-Sky.Spa leg (a child `sky build` / `sky check`), of a desktop, iOS or Android
-shell (a child `sky build`) and of a `sky test` entry (`build_project`). The
+Sky.Spa leg (a child `sky build` / `sky check`), of a desktop shell (a child
+`sky build`) and of a `sky test` entry (`build_project`). An iOS or Android
+shell lowers nothing: it is a native project (Swift through `build-app.sh`,
+Java through `aapt2` / `javac` / `d8`) that loads the app's URL, and the Sky
+client it shows is the Sky.Spa frontend leg. The
 memo path (`Until::EmitKeep`, `front_half_loaded`) has no caller in the CLI or
 the test runner (`every_build_lowering_is_one_shot`), and the memory gate
 checks at run time that each leg lowers once, one-shot (`lower::lowerings`).

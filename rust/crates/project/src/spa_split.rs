@@ -1600,7 +1600,7 @@ fn device_only_fields(
 ) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for f in model_fields {
-        let Some(t) = &f.ty else {
+        let Some(t) = f.ty.as_deref() else {
             continue;
         };
         let Some(key) = device_key_in(t, unions) else {
@@ -1677,7 +1677,7 @@ fn with_declared_field_types(
             if inferred_key.is_none() {
                 if let Some((_, t)) = declared.iter().find(|(n, _)| *n == f.name) {
                     if device_key_in(t, unions).is_some() {
-                        f.ty = Some(t.clone());
+                        f.ty = Some(std::sync::Arc::new(t.clone()));
                         f.ty_name = render_ty(t);
                     }
                 }
@@ -1691,7 +1691,7 @@ fn with_declared_field_types(
                 name: n.clone(),
                 ty_name: render_ty(t),
                 codec: None,
-                ty: Some(t.clone()),
+                ty: Some(std::sync::Arc::new(t.clone())),
             });
         }
     }
@@ -2142,7 +2142,7 @@ fn build_follow_ctx(
                 name: format!("a{i}"),
                 ty_name: r.surface,
                 codec: Some(r.codec),
-                ty: Some(t.clone()),
+                ty: Some(std::sync::Arc::new(t.clone())),
             });
         }
         ctors.push((c.clone(), args.len()));
@@ -3080,7 +3080,10 @@ fn build_wire(
             name: "result".to_string(),
             ty_name: String::new(),
             codec: None,
-            ty: Some(ty::Ty::app("List", vec![cr.result_ty.clone()])),
+            ty: Some(std::sync::Arc::new(ty::Ty::app(
+                "List",
+                vec![cr.result_ty.clone()],
+            ))),
         }]
     } else if io.writes_whole_model {
         model_fields.to_vec()
@@ -4832,7 +4835,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             .unwrap_or_default();
         for f in &report.model_fields {
             let declared_ty = declared.iter().find(|(n, _)| *n == f.name).map(|(_, t)| t);
-            let held = [f.ty.as_ref(), declared_ty]
+            let held = [f.ty.as_deref(), declared_ty]
                 .into_iter()
                 .flatten()
                 .any(is_maybe_client_handle);
@@ -14768,7 +14771,7 @@ mod fix7_tests {
             name: name.to_string(),
             ty_name: ty_name.to_string(),
             codec: None,
-            ty,
+            ty: ty.map(std::sync::Arc::new),
         }
     }
 
@@ -15177,7 +15180,10 @@ mod type_identity_tests {
             name: "onSave".into(),
             ty_name: "Int -> Int".into(),
             codec: None,
-            ty: Some(ty::Ty::Fun(Box::new(int()), Box::new(int()))),
+            ty: Some(std::sync::Arc::new(ty::Ty::Fun(
+                Box::new(int()),
+                Box::new(int()),
+            ))),
         };
         let (_, why) = codec_auto_unencodable(&f, Some(&db)).expect("a function is unencodable");
         assert!(why.contains("encodable-bound"), "{why}");
@@ -15185,7 +15191,7 @@ mod type_identity_tests {
             name: "n".into(),
             ty_name: "Int".into(),
             codec: None,
-            ty: Some(int()),
+            ty: Some(std::sync::Arc::new(int())),
         };
         assert!(codec_auto_unencodable(&ok, Some(&db)).is_none());
     }
@@ -15198,7 +15204,7 @@ mod type_identity_tests {
             name: "k".into(),
             ty_name: tail_seg(t).into(),
             codec: None,
-            ty: Some(app(t)),
+            ty: Some(std::sync::Arc::new(app(t))),
         };
         for own in ["Main.SecretKey", "Main.Secret", "Main.Pending"] {
             assert!(codec_auto_unencodable(&field(own), None).is_none(), "{own}");
