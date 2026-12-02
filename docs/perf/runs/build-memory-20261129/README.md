@@ -916,3 +916,50 @@ The frontend leg's ratio after each fix (plain, a probe run): 2.58 before,
 grouped list. `BYTES_ASSERTED` is now `parent`, `split`, `backend` and
 `frontend`, and the baseline is lowered to the green figures. The gate ran in
 92.8 s (74.8 s of test).
+
+## C10: the tree gate measures the legs in order
+
+Release run 46975970320 (on `936c1a820`) failed `spa_build_tree_peak`: the
+tree peaked at 3904 MB against the 3300 MB bound, although every process was
+smaller than on v0.32.4. The two CI runs, `ubuntu-latest`, N = 1400:
+
+| Build | Tree peak | Largest processes | Wall |
+|---|---|---|---|
+| v0.32.4 (run 46376949233) | 2781 MB | leg `sky` 2772 / 2555, Go compile 2416 / 1632 / 1631, `sky` 1465 | 547.5 s |
+| `936c1a820` (run 46975970320) | 3904 MB | Go compile 2280 / 1661 / 1622, `sky` 1459, link 868 | 183.2 s |
+
+3904 MB is the wasm `main` compile (2280 MB) and the backend's `main`
+compile (1622 MB) at the same time. The legs ran beside each other. The leg
+plan (`sky/src/leg_plan.rs`) runs them in parallel when the available memory
+holds both legs' estimates plus a 1 GB reserve, and it estimates each leg
+from its generated source. C8's grouped hold-free list shrank the frontend
+leg's source at N = 1400 from 6.0 MB to 2.0 MB (the backend's stayed at
+2.2 MB), so the plan's estimate fell, as the build prints it on this Mac:
+
+| Build | Plan line (estimated from sources) |
+|---|---|
+| v0.32.4 | backend ~1.0 GB + 3.0 GB Go, frontend ~2.3 GB + 7.5 GB Go: needs 14.8 GB |
+| v0.32.5 | backend ~1.0 GB + 3.0 GB Go, frontend ~0.9 GB + 2.7 GB Go: needs 8.6 GB |
+
+On the 16 GB release runner the first does not fit and the second does, so
+the legs went from serial to parallel and the wall fell from 547 s to 183 s.
+The parallel choice is correct by the plan's own rule (the estimate, 8.6 GB,
+is above the 3.9 GB the tree used), and a machine with less memory still
+builds in order. But the gate then measured the runner's memory, not the
+compiler. It now builds with `SKY_BUILD_SERIAL=1` and asserts the plan line
+says serial, so it bounds the peak that a machine short of memory, the
+runner of #350, sees. The plan's decision keeps its own unit tests
+(`leg_plan::tests`).
+
+Legs in order, `sky build --target web:app`, N = 1400, this Mac (release
+binaries, sampled every 250 ms, `c10/sample.py` in the run's scratch, then
+the gate itself, test profile):
+
+| Build | Tree peak | Largest processes | Wall |
+|---|---|---|---|
+| v0.32.4 (`86d99cedf`), sample | 3006 MB | leg `sky` 2991 / 2589, Go compile 2706, parent `sky` 2150 | 264.6 s |
+| v0.32.5, sample | 2659 MB | Go compile 2586 / 1549 / 1488, parent `sky` 2067 (brotli), leg `sky` under 0.4 GB | 130.1 s |
+| v0.32.5, the gate, cold `GOCACHE` | 2556 MB | Go compile 2473 / 1581 / 1466 | 140.5 s |
+
+The serial peak is now the wasm `main` compile alone. The gate's bound is
+lowered to the measured 2556 MB plus 15%, 2940 MB.

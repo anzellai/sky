@@ -68,6 +68,16 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   The runtime's reader of the list (`runtime-go/rt/spa_rpcqueue.go`) reads
   both forms. This changes generated code only. No change to your code is
   necessary.
+- **The process-tree memory gate builds the legs in order.** The grouped
+  hold-free list made the frontend leg's generated source of the gate's
+  1400-field app three times smaller, so on a machine with 16 GB the build
+  now runs the two legs beside each other (183 s, not 547 s, on the release
+  runner), and the tree then holds both legs' Go `main` compiles at once
+  (3.9 GB there). A machine with less memory still builds them in order.
+  `spa_build_tree_peak` now builds with `SKY_BUILD_SERIAL=1`, checks that the
+  legs ran in order, and bounds the peak at 2940 MB (2556 MB measured, the
+  wasm `main` compile, plus 15%). v0.32.4's serial peak was 2876 MB, with
+  each leg `sky` at 2.2 to 2.7 GB. They are now under 0.6 GB.
 
 ## v0.32.4 — less build time and memory for a large Sky.Spa app (2026-11-29)
 

@@ -11,6 +11,20 @@
 //! (`ps`: pid, parent pid, RSS), and bounds the largest sum seen. It prints
 //! the largest processes too, so a failure names the one that grew.
 //!
+//! The build runs its legs in order (`SKY_BUILD_SERIAL=1`). Without it the
+//! leg plan (`sky/src/leg_plan.rs`) runs them beside each other when the
+//! available memory holds both legs' estimates, and the tree then holds both
+//! legs' `main` compiles at once: what this test bounds would depend on the
+//! runner's memory, not on the compiler. v0.32.5 shrank the frontend leg's
+//! generated source from 6.0 MB to 2.0 MB at N = 1400, its estimate fell from
+//! 9.8 GB to 3.6 GB, and on the 16 GB release runner the plan went from
+//! serial to parallel: the wasm `main` compile (2280 MB) and the backend's
+//! (1622 MB) overlapped, a tree peak of 3904 MB, while every process was
+//! smaller than in v0.32.4. The parallel choice is bounded by the plan's
+//! own estimate against the available memory (its unit tests); the serial
+//! peak is what a machine short of memory, the runner of #350, sees, so it
+//! is the one this test bounds. The test asserts the plan line says serial.
+//!
 //! Heavy (a cold build of a large app, minutes and several GB), so it is
 //! `#[ignore]`d and runs alone in the release workflow's `gate-build-memory`
 //! job on ubuntu-latest. The `--ignored` sweeps of the sky crate skip it by
@@ -42,13 +56,16 @@ const SKY: &str = env!("CARGO_BIN_EXE_sky");
 /// arm, and peaked at 3.6 GB, its leg `sky` at 3.5 GB. The v0.32.4 generator
 /// is heavier per field (an `Org` field four records deep, audit arms over
 /// the whole model): at 1400 the tree peaked at 2876 MB and each leg `sky`
-/// at 2.2 to 2.7 GB (`docs/perf/runs/build-memory-20261129`).
+/// at 2.2 to 2.7 GB (`docs/perf/runs/build-memory-20261129`). v0.32.5,
+/// legs in order, a cold Go cache: 2556 MB, set by the wasm `main` compile
+/// (2473 MB), each leg `sky` under 0.6 GB.
 const FIELDS: usize = 1400;
 
-/// The bound on the sampled process-tree peak: the measured 2876 MB plus
-/// 15%, so a regression of 20% fails. A change that lowers the peak lowers
-/// this bound in the same commit.
-const TREE_BUDGET_BYTES: u64 = 3300 << 20;
+/// The bound on the sampled process-tree peak: the measured 2556 MB (v0.32.5,
+/// legs in order, a cold Go cache, this Mac) plus 15%, so a regression of
+/// 20% fails. A change that lowers the peak lowers this bound in the same
+/// commit. v0.32.4 had 3300 MB (2876 MB plus 15%).
+const TREE_BUDGET_BYTES: u64 = 2940 << 20;
 
 fn have_go() -> bool {
     Command::new("go")
@@ -139,6 +156,9 @@ fn spa_build_tree_peak_stays_under_budget() {
     let child = Command::new(SKY)
         .args(["build", "--target", "web:app", "src/Main.sky"])
         .current_dir(&app)
+        // The legs in order, whatever this machine's memory (module docs).
+        .env("SKY_BUILD_SERIAL", "1")
+        .env_remove("SKY_BUILD_PARALLEL")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -182,6 +202,18 @@ fn spa_build_tree_peak_stays_under_budget() {
     assert!(
         out.status.success(),
         "sky build --target web:app of the {FIELDS}-field app failed:\n{log}"
+    );
+    // The leg plan the build printed: the legs ran in order.
+    let plan = log
+        .lines()
+        .find(|l| l.starts_with("== building backend"))
+        .unwrap_or("")
+        .to_string();
+    eprintln!("{plan}");
+    assert!(
+        plan.contains("serial (SKY_BUILD_SERIAL is set)"),
+        "the legs of the {FIELDS}-field build did not run in order, so the tree peak \
+         would measure the runner's memory, not the compiler. Plan line: {plan:?}"
     );
     let built = app.join(".skyapp/web-app/.split/backend/sky-out/app");
     assert!(built.is_file(), "no backend binary at {}", built.display());
