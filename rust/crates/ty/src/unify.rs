@@ -314,6 +314,10 @@ impl<T> Default for CowVec<T> {
     }
 }
 
+/// Logical IDs per block of [`Slots::gap_index`]: 256.
+const GAP_BLOCK_BITS: u32 = 8;
+const GAP_BLOCK: usize = 1 << GAP_BLOCK_BITS;
+
 const CHUNK_BITS: u32 = 14;
 /// Elements per chunk: 16Ki.
 const CHUNK: usize = 1 << CHUNK_BITS;
@@ -369,7 +373,9 @@ impl<T: Clone> CowVec<T> {
     }
 
     /// `slice::partition_point` over the whole vector: the elements are
-    /// partitioned by `pred` (every `true` before every `false`).
+    /// partitioned by `pred` (every `true` before every `false`). The
+    /// reference [`Slots::gap`]'s block index is checked against (tests).
+    #[cfg(test)]
     fn partition_point(&self, pred: impl Fn(&T) -> bool) -> usize {
         let chunk = self.chunks.partition_point(|c| c.last().is_some_and(&pred));
         if chunk == self.chunks.len() {
@@ -459,6 +465,14 @@ struct Slots {
     thawed: Thawed,
     logical_len: usize,
     skipped_len: usize,
+    /// For each block of [`GAP_BLOCK`] logical IDs, the index in `skipped`
+    /// of the first gap that ends after the block's first ID. [`Self::gap`]
+    /// starts there and steps over the few gaps that end inside the block,
+    /// so it costs O(1), not a binary search over every gap of the run
+    /// (#350: a 12 000-field codec reads the 12 000 fields of its record at
+    /// each of its 12 000 steps, a gap lookup or more per field, over tens
+    /// of thousands of gaps). Shared copy-on-write like the slots.
+    gap_index: CowVec<u32>,
     /// Slots this store has deep-copied, its snapshot history included
     /// (tests only; the process-wide figure is `UF_COPIED_SLOTS`).
     #[cfg(test)]
@@ -475,6 +489,7 @@ impl Clone for Slots {
             thawed: self.thawed.clone(),
             logical_len: self.logical_len,
             skipped_len: self.skipped_len,
+            gap_index: self.gap_index.clone(),
             #[cfg(test)]
             copied: self.copied,
         }
@@ -500,6 +515,16 @@ impl Slots {
         }
     }
 
+    /// The logical IDs grow to `new_len`: each block that starts in the new
+    /// IDs gets `first_gap`, the index of the first gap that ends after it
+    /// ([`Self::gap_index`]).
+    fn grow_gap_index(&mut self, new_len: usize, first_gap: usize) {
+        let blocks = |n: usize| n.div_ceil(GAP_BLOCK);
+        for _ in blocks(self.logical_len)..blocks(new_len) {
+            let _ = self.gap_index.push(first_gap as u32);
+        }
+    }
+
     fn push(&mut self, slot: Slot) {
         assert!(
             self.logical_len <= u32::MAX as usize,
@@ -513,6 +538,8 @@ impl Slots {
         let copied = self.dense.push(slot);
         self.note_copied(copied);
         crate::counters::UF_PEAK_SLOTS.note(self.stored_len() as u64);
+        // A dense ID: the first gap to end after it is the next one pushed.
+        self.grow_gap_index(next, self.skipped.len());
         self.logical_len = next;
     }
 
@@ -531,6 +558,7 @@ impl Slots {
         let origin = TyVarId(start as u32);
         let interior = nodes - 1;
         if interior > 0 {
+            self.grow_gap_index(start + interior, self.skipped.len());
             let copied = self.skipped.push(SkippedIds {
                 start,
                 end: start + interior,
@@ -567,8 +595,10 @@ impl Slots {
             .is_some_and(|last| last.end == self.logical_len && last.frozen.is_none());
         if extend {
             let at = self.skipped.len() - 1;
+            self.grow_gap_index(end, at);
             self.skipped.get_mut(at).0.end = end;
         } else {
+            self.grow_gap_index(end, self.skipped.len());
             self.skipped.push(SkippedIds {
                 start: self.logical_len,
                 end,
@@ -592,7 +622,13 @@ impl Slots {
         if id >= last.end {
             return Err(self.skipped_len);
         }
-        let after = self.skipped.partition_point(|gap| gap.end <= id);
+        // `id < last.end <= logical_len`, so its block has an entry. The
+        // first gap to end after `id` is at or after the block's entry and
+        // at or before the next block's (the first to end after a later ID).
+        let mut after = *self.gap_index.get(id >> GAP_BLOCK_BITS) as usize;
+        while self.skipped.get(after).end <= id {
+            after += 1;
+        }
         let gap = self.skipped.get(after);
         if id < gap.start {
             Err(gap.before)
@@ -651,6 +687,35 @@ impl Slots {
             Slot::Root { hi, .. } => *hi,
             Slot::Frozen { .. } => 0,
             Slot::Link(_) => u32::MAX,
+        }
+    }
+
+    /// The occurs bound of the class of `id` ([`Self::hi_at`] of its root),
+    /// or `None` when `id` is not a live ID. One gap lookup per ID on the
+    /// way to the root: the same answer as [`Self::is_live_id`], then
+    /// following the links, then [`Self::hi_at`], which look `id` up three
+    /// times (#350: a record's bound reads each of its fields).
+    fn class_hi(&self, mut id: usize) -> Option<u32> {
+        loop {
+            if id >= self.logical_len {
+                return None;
+            }
+            let slot = match self.gap(id) {
+                Err(before) => self.dense.get(id - before),
+                Ok(gap) => {
+                    gap.frozen.as_ref()?;
+                    match self.thawed.index(id) {
+                        Some(t) => self.thawed.slots.get(t),
+                        // An unwritten virtual ID is a frozen root.
+                        None => return Some(0),
+                    }
+                }
+            };
+            match slot {
+                Slot::Link(p) => id = p.0 as usize,
+                Slot::Root { hi, .. } => return Some(*hi),
+                Slot::Frozen { .. } => return Some(0),
+            }
         }
     }
 
@@ -1208,12 +1273,9 @@ impl UnionFind {
         };
         let mut hi = 0u32;
         let mut broken = false;
-        let mut each = |uf: &Self, x: TyVarId| {
-            if !uf.slots.is_live_id(x) {
-                broken = true;
-                return;
-            }
-            hi = hi.max(uf.slots.hi_at(uf.root_raw(x).0 as usize));
+        let mut each = |uf: &Self, x: TyVarId| match uf.slots.class_hi(x.0 as usize) {
+            Some(h) => hi = hi.max(h),
+            None => broken = true,
         };
         match ft {
             FlatTy::App(_, xs) | FlatTy::Tuple(xs) => xs.iter().for_each(|&x| each(self, x)),
@@ -1243,15 +1305,7 @@ impl UnionFind {
         let mut stack = Vec::new();
         if let SlotView::Root(Content::Structure(ft), _) = self.slots.view(root.0 as usize) {
             let slots = &self.slots;
-            let above = |x: &TyVarId| {
-                slots.is_live_id(*x) && {
-                    let mut r = *x;
-                    while let SlotView::Link(p) = slots.view(r.0 as usize) {
-                        r = p;
-                    }
-                    slots.hi_at(r.0 as usize) > level
-                }
-            };
+            let above = |x: &TyVarId| slots.class_hi(x.0 as usize).is_some_and(|h| h > level);
             match ft {
                 FlatTy::App(_, xs) | FlatTy::Tuple(xs) => {
                     stack.extend(xs.iter().copied().filter(|x| above(x)))
@@ -4394,6 +4448,83 @@ mod sparse_reservation_storage_tests {
 }
 
 #[cfg(test)]
+mod gap_index_tests {
+    use super::*;
+    use crate::Ty;
+
+    /// [`Slots::gap`] reads the block index (#350). Over a random mix of
+    /// dense IDs, frozen ranges of every size, unreachable reservations
+    /// (the extended last gap included) and snapshots, it gives for every
+    /// ID the gap, or the count before it, that a binary search over the
+    /// gaps gives.
+    #[test]
+    fn the_gap_index_finds_the_binary_searchs_gap() {
+        let mut seed = 0x51u64;
+        let mut next = |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 33) % n as u64) as usize
+        };
+        let mut interner = ground::ShapeInterner::default();
+        let mut shapes = Vec::new();
+        for n in [1usize, 2, 3, 40, 300, 700] {
+            let ty = (0..n).fold(Ty::App(Name::new("Int"), vec![]), |acc, _| {
+                Ty::Fun(
+                    Box::new(Ty::App(Name::new("String"), vec![])),
+                    Box::new(acc),
+                )
+            });
+            shapes.push(interner.from_ty(&ty).unwrap());
+        }
+        let mut uf = UnionFind::new();
+        let mut snapshots = Vec::new();
+        for _ in 0..3000 {
+            match next(6) {
+                0 | 1 => {
+                    uf.fresh_flex();
+                }
+                2 | 3 => {
+                    let shape = shapes[next(shapes.len())].clone();
+                    uf.try_fresh_ground(shape).unwrap();
+                }
+                4 => uf.reserve_unreachable(1 + next(600)),
+                _ => {
+                    if next(4) == 0 {
+                        snapshots.push(uf.clone());
+                    }
+                }
+            }
+        }
+        snapshots.push(uf);
+        let mut checked = 0usize;
+        for uf in &snapshots {
+            let slots = &uf.slots;
+            for id in 0..slots.len() + 3 {
+                let want: Result<usize, usize> = match slots.skipped.first() {
+                    None => Err(0),
+                    Some(first) if id < first.start => Err(0),
+                    Some(_) if id >= slots.skipped.last().unwrap().end => Err(slots.skipped_len),
+                    Some(_) => {
+                        let after = slots.skipped.partition_point(|g| g.end <= id);
+                        let g = slots.skipped.get(after);
+                        if id < g.start {
+                            Err(g.before)
+                        } else {
+                            Ok(g.start)
+                        }
+                    }
+                };
+                let got = slots.gap(id).map(|g| g.start);
+                assert_eq!(got, want, "gap of id {id}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 100_000, "ids checked: {checked}");
+    }
+}
+
+#[cfg(test)]
 mod sparse_reservation_equivalence_tests {
     use super::*;
 
@@ -7430,6 +7561,95 @@ mod ground_dag_tests {
             flat::GroundNode::Tuple(xs) => FlatTy::Tuple(xs.iter().map(|&x| id(x)).collect()),
             flat::GroundNode::Unit => FlatTy::Unit,
         })
+    }
+
+    /// A right-nested arrow chain of `n` arrows over `arg(i)`, ending in `last`.
+    fn chain(n: usize, arg: &dyn Fn(usize) -> Ty, last: Ty) -> Ty {
+        (0..n).rev().fold(last, |acc, i| fun(arg(i), acc))
+    }
+
+    /// Deep descriptors (#350): a node more than 32 levels high is located
+    /// along its heavy path. At every offset of deep chains, a deep light
+    /// child, chains shared in one DAG and wide nodes over deep children,
+    /// the jump gives the node, its first offset and its parent that the
+    /// level-by-level descent gives, and the flat oracle agrees.
+    #[test]
+    fn deep_descriptors_locate_as_the_level_by_level_descent() {
+        let mut r = Rng(0x5eed);
+        let mut pool = Vec::new();
+        let small: Vec<Ty> = (0..8).map(|_| gen(&mut r, 3, &mut pool)).collect();
+        let pick = |i: usize| small[i % small.len()].clone();
+        let deep = chain(200, &pick, app("Int"));
+        let record_last = Ty::Record(
+            (0..40)
+                .map(|i| (Name::new(&format!("f{i}")), pick(i + 3)))
+                .collect(),
+            None,
+        );
+        let types = vec![
+            // A plain chain, and one whose arguments are themselves chains
+            // (deep light children off the heavy path).
+            chain(300, &|_| app("String"), record_last.clone()),
+            chain(120, &|i| chain(40 + i % 7, &pick, app("Int")), app("Int")),
+            // The same deep chain twice, at two places of one DAG.
+            Ty::Tuple(vec![deep.clone(), app("Int"), deep.clone()]),
+            // A heavy path that turns: the deepest child is not the last.
+            fun(deep.clone(), app("Int")),
+            Ty::App(
+                Name::new("Dict"),
+                vec![deep.clone(), chain(60, &pick, Ty::Unit)],
+            ),
+            Ty::Record(
+                vec![
+                    (Name::new("b"), chain(50, &pick, Ty::Unit)),
+                    (Name::new("a"), deep.clone()),
+                ],
+                None,
+            ),
+        ];
+        let mut interner = ShapeInterner::default();
+        let mut checked = 0usize;
+        for ty in &types {
+            let oracle = FlatShape::from_ty(ty).unwrap();
+            for dag in [
+                interner.from_ty(ty).unwrap(),
+                GroundShape::constructor(ty).unwrap(),
+            ] {
+                assert!(dag.height() > 32, "deep: {}", dag.height());
+                for i in 0..dag.len() {
+                    let (a, pa) = dag.locate(i);
+                    let (b, pb) = dag.locate_by_levels(i);
+                    assert!(Arc::ptr_eq(a.sub, b.sub), "node at {i}");
+                    assert_eq!(a.base, b.base, "first offset at {i}");
+                    assert_eq!(pa, pb, "parent at {i}");
+                    assert_eq!(pa, oracle.parents[i], "oracle parent at {i}");
+                    assert_eq!(a.size(), oracle.sizes[i], "oracle size at {i}");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 20_000, "offsets checked: {checked}");
+    }
+
+    /// Locating every id of a 12 000-arrow chain (the curried constructor of
+    /// a 12 000-field codec, as `sky-lsp`'s `deep_expression` test checks)
+    /// takes O(log) steps per id, not one per level: level by level it took
+    /// about 72 million steps, which made that check run for minutes.
+    #[test]
+    fn a_deep_chain_is_located_in_few_steps_per_id() {
+        let n = 12_000usize;
+        let ty = chain(n, &|_| app("String"), app("Int"));
+        let dag = ShapeInterner::default().from_ty(&ty).unwrap();
+        ground::LOCATE_STEPS.with(|c| c.set(0));
+        for i in 0..dag.len() {
+            let _ = dag.locate(i);
+        }
+        let steps = ground::LOCATE_STEPS.with(|c| c.get());
+        assert!(
+            steps <= 4 * dag.len() as u64,
+            "{steps} steps for {} ids",
+            dag.len()
+        );
     }
 
     /// Content, read-back type, interned table, size and parent at every

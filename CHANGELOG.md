@@ -68,6 +68,15 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   The runtime's reader of the list (`runtime-go/rt/spa_rpcqueue.go`) reads
   both forms. This changes generated code only. No change to your code is
   necessary.
+- **A very deep or very wide type is checked without a quadratic walk.** A
+  ground type is one union-find slot per use (above), and finding one of its
+  nodes walked down from the root one level at a time, and found its frozen
+  range by a search over every range of the run. A 12 000-field record codec
+  (a constructor type 12 000 arrows deep) took minutes to check. A deep node
+  now jumps along its heaviest path, a range is found from a per-block index,
+  and a record's occurs bound reads each field once. That codec checks in
+  about 10 s in a debug build, against 2 s in v0.32.4: the occurs bound reads
+  each field of a record that a variable is bound to.
 - **The process-tree memory gate builds the legs in order.** The grouped
   hold-free list made the frontend leg's generated source of the gate's
   1400-field app three times smaller, so on a machine with 16 GB the build

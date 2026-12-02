@@ -22,7 +22,7 @@ use base::Name;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The largest ground instance (expanded nodes) a union-find takes. A type
 /// whose expansion is larger (an alias chain that doubles at each step) is a
@@ -56,6 +56,39 @@ pub(crate) struct GroundShape {
     /// access finds a field of a frozen record without reading the record
     /// into a map. Empty for any other head.
     by_name: Box<[u32]>,
+    /// Levels in the deepest path down from this node, this node included
+    /// (a leaf is 1).
+    height: u32,
+    /// The heavy path down from this node (see [`Hop`]), built on the first
+    /// [`GroundShape::locate`] that starts a descent here, and only when the
+    /// node is more than [`SPINE_MIN_HEIGHT`] levels high.
+    spine: OnceLock<Box<[Hop]>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Steps [`GroundShape::locate`] took on this thread (tests).
+    pub(crate) static LOCATE_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A descriptor this many levels high, or less, is located by plain
+/// descent; a higher one gets a [`Hop`] spine.
+const SPINE_MIN_HEIGHT: u32 = 32;
+
+/// One node of a descriptor node's heavy path: from the node, each step goes
+/// to the highest child (the first one of equal height). `base` is the flat
+/// offset of the node's first sub-tree node and `parent` the flat offset of
+/// its parent, both relative to the first node of the path's head. The
+/// sub-trees of a path are nested ranges, so [`GroundShape::locate`] finds
+/// the deepest one holding an offset with one binary search instead of one
+/// step per level. A refrozen arrow chain (the curried constructor of a
+/// 12 000-field codec) is a descriptor 12 000 levels deep: located level by
+/// level, a walk down its ids cost the square of the chain.
+#[derive(Debug)]
+struct Hop {
+    sub: Arc<GroundShape>,
+    base: usize,
+    parent: usize,
 }
 
 impl Drop for GroundShape {
@@ -64,9 +97,17 @@ impl Drop for GroundShape {
     /// chain, and the drop glue would recurse once per level.
     fn drop(&mut self) {
         let mut stack: Vec<Arc<GroundShape>> = std::mem::take(&mut self.kids).into_vec();
+        // A spine holds the nodes of its path too: they are released here,
+        // with the children, not by the drop glue one level at a time.
+        if let Some(spine) = self.spine.take() {
+            stack.extend(spine.into_vec().into_iter().map(|h| h.sub));
+        }
         while let Some(kid) = stack.pop() {
             if let Some(mut inner) = Arc::into_inner(kid) {
                 stack.extend(std::mem::take(&mut inner.kids).into_vec());
+                if let Some(spine) = inner.spine.take() {
+                    stack.extend(spine.into_vec().into_iter().map(|h| h.sub));
+                }
             }
         }
     }
@@ -128,8 +169,51 @@ impl GroundShape {
     }
 
     /// The node at flat offset `flat`, and its parent's flat offset, found
-    /// by walking down from the root (O(depth × log arity)).
+    /// by walking down from the root. A node more than
+    /// [`SPINE_MIN_HEIGHT`] levels high jumps along its heavy path
+    /// ([`Hop`]) with one binary search, so a lookup costs O(log² nodes)
+    /// on a deep descriptor, not one step per level.
     pub(super) fn locate(self: &Arc<Self>, flat: usize) -> (At<'_>, Option<usize>) {
+        assert!(flat < self.len, "ground node offset out of range");
+        let mut at = At { sub: self, base: 0 };
+        let mut parent = None;
+        // Whether `at` heads a heavy path here: it is the root or a light
+        // child. A node reached by a jump is on its head's path already, and
+        // the offset is in none of its path's deeper nodes.
+        let mut head = true;
+        loop {
+            #[cfg(test)]
+            LOCATE_STEPS.with(|c| c.set(c.get() + 1));
+            let root = at.offset();
+            if flat == root {
+                return (at, parent);
+            }
+            let rel = flat - at.base;
+            if head && at.sub.height > SPINE_MIN_HEIGHT {
+                let spine = at.sub.spine();
+                let k = spine.partition_point(|h| rel >= h.base && rel < h.base + h.sub.len);
+                if k > 0 {
+                    let h = &spine[k - 1];
+                    parent = Some(at.base + h.parent);
+                    at = At {
+                        sub: &h.sub,
+                        base: at.base + h.base,
+                    };
+                    head = false;
+                    continue;
+                }
+            }
+            let i = at.sub.ends.partition_point(|&e| e <= rel);
+            parent = Some(root);
+            at = at.child_at(i);
+            head = true;
+        }
+    }
+
+    /// The node at flat offset `flat` and its parent's, one level at a time
+    /// (the reference [`Self::locate`] must equal; tests).
+    #[cfg(test)]
+    pub(super) fn locate_by_levels(self: &Arc<Self>, flat: usize) -> (At<'_>, Option<usize>) {
         assert!(flat < self.len, "ground node offset out of range");
         let mut at = At { sub: self, base: 0 };
         let mut parent = None;
@@ -143,6 +227,38 @@ impl GroundShape {
             parent = Some(root);
             at = at.child_at(i);
         }
+    }
+
+    /// This node's heavy path ([`Hop`]), built once.
+    fn spine(&self) -> &[Hop] {
+        self.spine.get_or_init(|| {
+            let mut hops = Vec::with_capacity(self.height as usize);
+            let mut cur: &GroundShape = self;
+            let mut base = 0usize;
+            while !cur.kids.is_empty() {
+                let mut i = 0;
+                for (j, k) in cur.kids.iter().enumerate() {
+                    if k.height > cur.kids[i].height {
+                        i = j;
+                    }
+                }
+                let child_base = base + if i == 0 { 0 } else { cur.ends[i - 1] };
+                hops.push(Hop {
+                    sub: cur.kids[i].clone(),
+                    base: child_base,
+                    parent: base + cur.len - 1,
+                });
+                cur = &cur.kids[i];
+                base = child_base;
+            }
+            hops.into_boxed_slice()
+        })
+    }
+
+    /// Levels in the deepest path down from this node (tests).
+    #[cfg(test)]
+    pub(crate) fn height(&self) -> u32 {
+        self.height
     }
 
     /// The node at flat offset `flat`.
@@ -330,6 +446,7 @@ impl ShapeInterner {
             ends.push(len);
         }
         let len = len.checked_add(1)?;
+        let height = 1 + kids.iter().map(|k| k.height).max().unwrap_or(0);
         crate::counters::GROUND_SHAPE_NODES.add(1 + kids.len() as u64);
         #[cfg(test)]
         SHAPE_NODES_PROBE.with(|c| c.set(c.get() + 1 + kids.len() as u64));
@@ -347,6 +464,8 @@ impl ShapeInterner {
             ends: ends.into_boxed_slice(),
             len,
             by_name,
+            height,
+            spine: OnceLock::new(),
         });
         self.nodes.insert(key, shape.clone());
         Some(shape)
