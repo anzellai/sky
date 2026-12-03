@@ -15,6 +15,8 @@ module Sky.Http.Server exposing
     , Server
     , Cookie
     , Handler
+    , Upload
+    , Settings
     , get
     , post
     , put
@@ -45,10 +47,31 @@ module Sky.Http.Server exposing
     , static
     , staticNotFound
     , use
+    , withMaxBody
+    , withMaxUpload
+    , crossSitePost
+    , uploads
+    , clientIp
+    , headerValues
+    , redirectLocal
+    , clearLiveSession
+    , listenWith
+    , settings
+    , withDefaultMaxBody
+    , withDefaultMaxUpload
+    , withTrustedProxies
+    , withTrustedProxyHops
+    , withHsts
+    , withCsp
+    , withFrameAncestors
+    , withConsoleEmbedOrigin
     )
 
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
+import Sky.Core.String as String
+import Std.Csp as Csp
+import Std.Hsts as Hsts exposing (Hsts)
 
 -- ─── Types ────────────────────────────────────────────────────────
 -- | The shape of an inbound HTTP request handed to every Sky
@@ -377,3 +400,172 @@ static =
 staticNotFound : String -> String -> Handler -> Route
 staticNotFound =
     Ffi.kernel "Server_staticNotFound"
+
+-- ─── Request limits and security (v0.32.6) ────────────────────────────
+-- | One file of a multipart request: the form `field` it came in, the
+-- `filename` the client sent (untrusted: never use it as a path), the
+-- `contentType` the client sent, its `size` in bytes, and the `path` of the
+-- server's temporary copy.
+type alias Upload =
+    { field : String
+    , filename : String
+    , contentType : String
+    , size : Int
+    , path : String
+    }
+
+
+-- | `withMaxBody bytes route` — the largest request body this route reads.
+-- A larger one is refused with 413 before the handler runs. It overrides
+-- the server's limit ([`withDefaultMaxBody`]) for this route.
+--
+--     Server.post "/import" importHandler |> Server.withMaxBody (8 * 1024 * 1024)
+withMaxBody : Int -> Route -> Route
+withMaxBody =
+    Ffi.kernel "Server_withMaxBody"
+
+
+-- | `withMaxUpload bytes route` — the largest upload (a multipart request
+-- with files) this route takes. A larger one is refused with 413.
+withMaxUpload : Int -> Route -> Route
+withMaxUpload =
+    Ffi.kernel "Server_withMaxUpload"
+
+
+-- | `crossSitePost route` — let this route take a POST from another site
+-- (a payment provider's callback, a webhook a browser sends). Other POST
+-- routes accept only same-site requests. Check the request's own signature
+-- in the handler: the browser's cookies prove nothing here.
+crossSitePost : Route -> Route
+crossSitePost =
+    Ffi.kernel "Server_crossSitePost"
+
+
+-- | `uploads req` — the files of a multipart request ([`Upload`]), in the
+-- order they came. `[]` for any other request.
+uploads : Request -> List Upload
+uploads =
+    Ffi.kernel "Server_uploads"
+
+
+-- | `clientIp req` — the client's IP address. With no trusted proxy it is
+-- the address of the peer that connected; behind a trusted proxy
+-- (`App.withTrustedProxies`, [`withTrustedProxies`]) it is the address the
+-- proxy names. A client cannot set it with a header of its own.
+clientIp : Request -> String
+clientIp =
+    Ffi.kernel "Server_clientIp"
+
+
+-- | `headerValues name req` — every value of a header, name matched
+-- without case. `[]` when the request has none.
+headerValues : String -> Request -> List String
+headerValues =
+    Ffi.kernel "Server_headerValues"
+
+
+-- | `redirectLocal path` — a 302 to a path on this site. A target that is
+-- not a local path (`https://…`, `//host`, a backslash) redirects to `/`,
+-- so a `?next=` parameter cannot send a visitor to another site.
+--
+--     Server.redirectLocal (Maybe.withDefault "/" (Server.queryParam "next" req))
+redirectLocal : String -> Response
+redirectLocal =
+    Ffi.kernel "Server_redirectLocal"
+
+
+-- | `clearLiveSession resp` — expire the Sky.Live session cookies
+-- (`Live.sessionCookieNames`) on the response, for a sign-out served by an
+-- `App.api` or plain route.
+clearLiveSession : Response -> Response
+clearLiveSession =
+    Ffi.kernel "Server_clearLiveSession"
+
+-- | Server-wide security settings for [`listenWith`]. Start from
+-- [`settings`].
+type Settings
+    = Settings (List ( String, String ))
+
+
+-- | No settings: [`listenWith`]` settings` is [`listen`].
+settings : Settings
+settings =
+    Settings []
+
+
+-- | `listenWith settings port routes` — [`listen`], with server-wide
+-- security settings. A setting that is not valid is the Task's `Err`, and
+-- nothing listens.
+--
+--     Server.listenWith
+--         (Server.settings
+--             |> Server.withTrustedProxies [ "10.0.0.0/8" ]
+--             |> Server.withHsts (Hsts.on 31536000)
+--         )
+--         8000
+--         routes
+listenWith : Settings -> Int -> List Route -> Task Error ()
+listenWith (Settings pairs) port routes =
+    installSecurity_ pairs |> Task.andThen (\_ -> listen port routes)
+
+
+-- | The largest request body any route reads, in bytes ([`withMaxBody`]
+-- sets one route's).
+withDefaultMaxBody : Int -> Settings -> Settings
+withDefaultMaxBody n s =
+    setting_ "maxBody" (String.fromInt n) s
+
+
+-- | The largest upload any route takes, in bytes ([`withMaxUpload`] sets
+-- one route's).
+withDefaultMaxUpload : Int -> Settings -> Settings
+withDefaultMaxUpload n s =
+    setting_ "maxUpload" (String.fromInt n) s
+
+
+-- | The reverse proxies the server trusts, as IP addresses or CIDR ranges.
+-- Only these may say who the client is (`X-Forwarded-For`); see
+-- [`clientIp`].
+withTrustedProxies : List String -> Settings -> Settings
+withTrustedProxies addresses s =
+    setting_ "trustedProxies" (String.join "\n" addresses) s
+
+
+-- | How many trusted proxies stand in front of the server.
+withTrustedProxyHops : Int -> Settings -> Settings
+withTrustedProxyHops n s =
+    setting_ "trustedProxyHops" (String.fromInt n) s
+
+
+-- | The `Strict-Transport-Security` header (`Std.Hsts`).
+withHsts : Hsts -> Settings -> Settings
+withHsts h s =
+    setting_ "hsts" (Maybe.withDefault "off" (Hsts.header h)) s
+
+
+-- | The `Content-Security-Policy` of the server's pages (`Std.Csp`).
+withCsp : Csp.Policy -> Settings -> Settings
+withCsp p s =
+    setting_ "csp" (Maybe.withDefault "off" (Csp.header p)) s
+
+
+-- | The origins that may show the server's pages in a frame.
+withFrameAncestors : List String -> Settings -> Settings
+withFrameAncestors origins s =
+    setting_ "frameAncestors" (String.join "\n" origins) s
+
+
+-- | The one origin that may show the Sky Console in a frame.
+withConsoleEmbedOrigin : String -> Settings -> Settings
+withConsoleEmbedOrigin origin s =
+    setting_ "consoleEmbedOrigin" origin s
+
+
+setting_ : String -> String -> Settings -> Settings
+setting_ key value (Settings pairs) =
+    Settings (pairs ++ [ ( key, value ) ])
+
+
+installSecurity_ : List ( String, String ) -> Task Error ()
+installSecurity_ =
+    Ffi.kernel "Std_Server_installSecurity"

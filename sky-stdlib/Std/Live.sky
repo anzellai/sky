@@ -9,7 +9,7 @@
 -- `Live.app` takes a typed builder config: `Live.config { init, update,
 -- view, subscriptions, routes, notFound }` produces an opaque `AppConfig`,
 -- and optional fields (head / guard / static / analytics / …) are attached
--- with the `withX` builders. Every binding is an `Ffi.kernel` alias carrying
+-- with the `withX` builders. Nearly every binding is an `Ffi.kernel` alias carrying
 -- its real HM signature, so the type-checker, LSP hover, and `sky doc` all
 -- read this ONE file.
 --
@@ -65,10 +65,29 @@ module Std.Live exposing
     , bindSessionUser
     , sessionKey
     , endSession
+    , sessionCookieNames
+    , withMaxBody
+    , withMaxUpload
+    , withTrustedProxies
+    , withTrustedProxyHops
+    , withHsts
+    , withCsp
+    , withFrameAncestors
+    , withConsoleEmbedOrigin
+    , withSession
+    , withPublicRpc
+    , withClientInput
+    , withRpcErrorDetail
+    , withEventRate
+    , withMaxSessions
+    , withRecursionLimit
     )
 
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
+import Sky.Core.String as String
+import Std.Csp as Csp
+import Std.Hsts as Hsts exposing (Hsts)
 import Std.Html exposing (Html)
 import Std.Html.Document as Document
 
@@ -124,9 +143,11 @@ config =
 
 
 -- | Open the HTTP listener and run the TEA loop. Sits at the top of `main`.
+-- The security settings (`withMaxBody`, `withHsts`, …) are checked first: a
+-- value that is not valid is the Task's `Err`, and nothing listens.
 app : AppConfig model msg -> Task Error ()
 app =
-    Ffi.kernel "Live_app"
+    Ffi.kernel "Live_appSecured"
 
 
 -- | Start the app and return once its listener is bound, with a handle to
@@ -143,7 +164,7 @@ app =
 --             Live.stop running
 serve : AppConfig model msg -> Task Error Running
 serve =
-    Ffi.kernel "Live_serve"
+    Ffi.kernel "Live_serveSecured"
 
 
 -- | The address a [`serve`]d app is bound to, as `host:port`
@@ -536,3 +557,121 @@ sessionKey =
 endSession : () -> Task Error ()
 endSession =
     Ffi.kernel "Live_endSession"
+
+
+-- | The cookies a Sky.Live session id can travel in: `sky_sid` over HTTP and
+-- `__Host-sky_sid` over HTTPS. A served app named with `App.withName` adds
+-- `_<name>` to each. `Server.clearLiveSession` expires the two.
+sessionCookieNames : List String
+sessionCookieNames =
+    [ "sky_sid", "__Host-sky_sid" ]
+
+
+-- ─── Security settings (v0.32.6) ──────────────────────────────────────
+--
+-- The `Live.config` twins of the `Std.App` security builders. Each stores one
+-- setting in the config; [`app`] / [`serve`] check them before the server
+-- starts. See `App.withMaxBody` and the builders after it for what each one
+-- does; prefer `Std.App`.
+-- | The largest request body the server reads, in bytes (`App.withMaxBody`).
+withMaxBody : Int -> AppConfig model msg -> AppConfig model msg
+withMaxBody n cfg =
+    withSecuritySetting_ "maxBody" (String.fromInt n) cfg
+
+
+-- | The largest upload, in bytes (`App.withMaxUpload`).
+withMaxUpload : Int -> AppConfig model msg -> AppConfig model msg
+withMaxUpload n cfg =
+    withSecuritySetting_ "maxUpload" (String.fromInt n) cfg
+
+
+-- | The trusted reverse proxies, as addresses or CIDR ranges
+-- (`App.withTrustedProxies`).
+withTrustedProxies : List String -> AppConfig model msg -> AppConfig model msg
+withTrustedProxies addresses cfg =
+    withSecuritySetting_ "trustedProxies" (String.join "\n" addresses) cfg
+
+
+-- | How many trusted proxies stand in front of the app
+-- (`App.withTrustedProxyHops`).
+withTrustedProxyHops : Int -> AppConfig model msg -> AppConfig model msg
+withTrustedProxyHops n cfg =
+    withSecuritySetting_ "trustedProxyHops" (String.fromInt n) cfg
+
+
+-- | The `Strict-Transport-Security` header (`App.withHsts`).
+withHsts : Hsts -> AppConfig model msg -> AppConfig model msg
+withHsts h cfg =
+    withSecuritySetting_ "hsts" (Maybe.withDefault "off" (Hsts.header h)) cfg
+
+
+-- | The `Content-Security-Policy` of every page (`App.withCsp`).
+withCsp : Csp.Policy -> AppConfig model msg -> AppConfig model msg
+withCsp p cfg =
+    withSecuritySetting_ "csp" (Maybe.withDefault "off" (Csp.header p)) cfg
+
+
+-- | The origins that may frame the app (`App.withFrameAncestors`).
+withFrameAncestors : List String -> AppConfig model msg -> AppConfig model msg
+withFrameAncestors origins cfg =
+    withSecuritySetting_ "frameAncestors" (String.join "\n" origins) cfg
+
+
+-- | The one origin that may frame the Sky Console
+-- (`App.withConsoleEmbedOrigin`).
+withConsoleEmbedOrigin : String -> AppConfig model msg -> AppConfig model msg
+withConsoleEmbedOrigin origin cfg =
+    withSecuritySetting_ "consoleEmbedOrigin" origin cfg
+
+
+-- | The model field that holds the signed-in session (`App.withSession`).
+withSession : String -> AppConfig model msg -> AppConfig model msg
+withSession field cfg =
+    withSecuritySetting_ "session" field cfg
+
+
+-- | The `Msg` constructors a client may send with no session
+-- (`App.withPublicRpc`).
+withPublicRpc : List String -> AppConfig model msg -> AppConfig model msg
+withPublicRpc names cfg =
+    withSecuritySetting_ "publicRpc" (String.join "\n" names) cfg
+
+
+-- | The `Msg` constructors that carry client input (`App.withClientInput`).
+withClientInput : List String -> AppConfig model msg -> AppConfig model msg
+withClientInput names cfg =
+    withSecuritySetting_ "clientInput" (String.join "\n" names) cfg
+
+
+-- | Send the full text of a server error to the client
+-- (`App.withRpcErrorDetail`).
+withRpcErrorDetail : AppConfig model msg -> AppConfig model msg
+withRpcErrorDetail cfg =
+    withSecuritySetting_ "rpcErrorDetail" "on" cfg
+
+
+-- | The event rate one session may send (`App.withEventRate`).
+withEventRate : { perSecond : Int, burst : Int } -> AppConfig model msg -> AppConfig model msg
+withEventRate rate cfg =
+    withSecuritySetting_
+        "eventRate"
+        (String.fromInt rate.perSecond ++ " " ++ String.fromInt rate.burst)
+        cfg
+
+
+-- | The largest number of live sessions (`App.withMaxSessions`).
+withMaxSessions : Int -> AppConfig model msg -> AppConfig model msg
+withMaxSessions n cfg =
+    withSecuritySetting_ "maxSessions" (String.fromInt n) cfg
+
+
+-- | The deepest nesting accepted in a client value
+-- (`App.withRecursionLimit`).
+withRecursionLimit : Int -> AppConfig model msg -> AppConfig model msg
+withRecursionLimit n cfg =
+    withSecuritySetting_ "recursionLimit" (String.fromInt n) cfg
+
+
+withSecuritySetting_ : String -> String -> AppConfig model msg -> AppConfig model msg
+withSecuritySetting_ =
+    Ffi.kernel "Live_withSecuritySetting"

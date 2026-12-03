@@ -160,7 +160,43 @@ Found during P1a (fixed by what the new gates reported):
 
 ### PB: Builder surface
 
-<!-- PB: pending -->
+- **The security builder surface.** New `Std.App` builders, one setting
+  each: `withMaxBody`, `withMaxUpload`, `withTrustedProxies`,
+  `withTrustedProxyHops`, `withHsts`, `withCsp`, `withFrameAncestors`,
+  `withConsoleEmbedOrigin`, `withSession`, `withPublicRpc`,
+  `withClientInput`, `withRpcErrorDetail`, `withEventRate`,
+  `withMaxSessions` and `withRecursionLimit`. `Std.Live` has a twin of each
+  for `Live.config`, and `Live.sessionCookieNames` lists the session cookies.
+  Two new modules build the header values: `Std.Hsts` (`on`, `subdomains`,
+  `off`) and `Std.Csp` (`policy`, the strict policy, then `allowImages`,
+  `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`,
+  `allowFormAction`; `off`). `Sky.Http.Server` adds per-route
+  `withMaxBody`, `withMaxUpload` and `crossSitePost`, the request helpers
+  `uploads` (with the `Upload` record), `clientIp` and `headerValues`,
+  `redirectLocal` (a 302 that stays on the site) and `clearLiveSession`, and
+  `listenWith` with server-wide `Settings` (`settings`,
+  `withDefaultMaxBody`, `withDefaultMaxUpload`, `withTrustedProxies`,
+  `withTrustedProxyHops`, `withHsts`, `withCsp`, `withFrameAncestors`,
+  `withConsoleEmbedOrigin`). Configuration is code: each is a builder, and
+  no setting has a `sky.toml` key.
+- **Every value is checked at start.** A negative limit, an address that is
+  not an IP or CIDR range, a CSP source that is not a source expression or an
+  origin with a path stops the app with an `InvalidInput` error naming the
+  builder (`runtime-go/rt/app_security_config.go`), so a typing mistake
+  cannot weaken a setting in silence.
+- **The `web:app` backend gets the same settings.** The build carries every
+  security builder into the generated backend's boot (`App.applySecurity`),
+  as it carries `withAdmission`. Each generated `/_rpc/<Msg>` route carries
+  its body limit: the app's upload limit for a Msg a `Ui.onFile` /
+  `Ui.onImage` fills (25 MiB when the app sets none), 3,000,000 bytes for
+  the others. `rust/crates/sky/tests/app_builders_reach_web_app.rs` builds
+  an app with every builder for `web` and `web:app` and reads the settings
+  each server installed.
+- **Breaking: the new names can clash under `exposing (..)`.** `Std.App`,
+  `Std.Live` and `Sky.Http.Server` now share the `with…` security builder
+  names, so two of them exposed with `(..)` make a bare `withCsp` (and the
+  others) `[E1012]`: write `App.withCsp`. No example, app, template or test
+  in the repository needed a change. See `docs/migration/v0.32.md`.
 
 
 ### P3: Auth and crypto
