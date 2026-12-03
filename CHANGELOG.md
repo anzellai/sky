@@ -63,6 +63,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   too, as YAML 1.2 (`on` is a key, `yes` is text, a repeated key is an
   error). The scanner exception for the advisory is removed, and
   cargo-deny's licence list loses `BSL-1.0`, which no dependency uses now.
+- **cargo-deny refuses wildcard dependencies.** Every workspace crate is
+  now `publish = false` (one `[workspace.package]` setting), so cargo-deny's
+  `allow-wildcard-paths` accepts the version-less path dependencies between
+  them, and `wildcards = "deny"` refuses any other `*` requirement. A new
+  falsifier (`cargo-deny-wildcard` in `scripts/ci/supply-chain-falsify.sh`)
+  proves the ban goes red on a crate that depends on `url = "*"`.
 
 
 ### P1b: sky audit

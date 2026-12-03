@@ -64,12 +64,14 @@ clarify = [
 
 [bans]
 multiple-versions = "allow"
-# The only wildcard requirements are the workspace's own path dependencies
-# (`base = { path = "../base" }`). cargo-deny treats a crate without
-# `publish = false` as publishable, so `allow-wildcard-paths` does not cover
-# them. A registry dependency cannot be a wildcard here anyway: [sources]
-# allows crates.io only, and Cargo.lock pins every version (`--locked`).
-wildcards = "allow"
+# No wildcard version requirement. The workspace's own path dependencies
+# (`base = { path = "../base" }`) carry no version; every workspace crate is
+# `publish = false` (rust/Cargo.toml [workspace.package]), so
+# `allow-wildcard-paths` accepts them. A registry dependency written `*`, or
+# a path dependency of a publishable crate, fails (falsifier: `cargo-deny-
+# wildcard` in scripts/ci/supply-chain-falsify.sh).
+wildcards = "deny"
+allow-wildcard-paths = true
 
 [sources]
 # crates.io only: no git dependency, no other registry.

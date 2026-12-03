@@ -26,6 +26,11 @@ members = [
 # differs from either.
 [workspace.package]
 version = "0.32.6"
+# No workspace crate goes to crates.io. Every crate takes this
+# (`publish.workspace = true`), which lets cargo-deny's
+# `allow-wildcard-paths` accept the version-less path dependencies between
+# them while `wildcards = "deny"` refuses any other wildcard (rust/deny.toml).
+publish = false
 
 # Shared external dependency pins. Individual crates opt in via
 # `<dep>.workspace = true`. Versions chosen from crates.io HEAD at M0
