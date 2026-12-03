@@ -11,6 +11,11 @@ import (
 // model. Pre-fix, subManager.update stopped and respawned EVERY ticker on
 // each update, so the 150 ms ticker restarted its countdown every 20 ms
 // and never fired (T10 / SA-4).
+//
+// The test waits for the counts, not for a fixed window: a 700 ms window
+// failed on a loaded macOS runner with the slow ticker at 1 (main run
+// 47114093417). Pre-fix the slow count stays 0 for as long as the fast
+// updates go on, so the 5 s bound still fails that bug.
 func TestSubManager_SlowTimerSurvivesFrequentUpdates(t *testing.T) {
 	msgCh := make(chan any, 256)
 	m := newSubManager(msgCh)
@@ -19,9 +24,9 @@ func TestSubManager_SlowTimerSurvivesFrequentUpdates(t *testing.T) {
 		return Sub_batch([]any{Sub_every(20, "fast"), Sub_every(150, "slow")})
 	}
 	m.update(subs, nil)
-	deadline := time.After(700 * time.Millisecond)
+	deadline := time.After(5 * time.Second)
 	slow, fast := 0, 0
-	for {
+	for slow < 2 || fast < 5 {
 		select {
 		case raw := <-msgCh:
 			switch everyPayload(raw) {
@@ -33,14 +38,13 @@ func TestSubManager_SlowTimerSurvivesFrequentUpdates(t *testing.T) {
 			// Every delivered Msg is an update in a real loop — reconcile.
 			m.update(subs, nil)
 		case <-deadline:
-			if fast < 5 {
-				t.Fatalf("fast ticker fired %d times, want >= 5", fast)
-			}
-			if slow < 2 {
-				t.Fatalf("slow ticker fired %d times under frequent updates, want >= 2 (timer restarted on every update)", slow)
-			}
-			return
+			t.Fatalf("after 5 s: slow ticker fired %d times (want >= 2), fast %d (want >= 5); a slow count of 0 means the timer restarts on every update", slow, fast)
 		}
+	}
+	// The slow ticker fired while the fast one was still updating: the
+	// fast count must exceed what 2 slow periods alone allow without it.
+	if fast <= slow {
+		t.Fatalf("fast ticker fired %d times, slow %d; the fast updates did not run", fast, slow)
 	}
 }
 
