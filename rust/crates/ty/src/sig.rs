@@ -2492,7 +2492,8 @@ pub(crate) fn type_too_large_message() -> String {
         "This type is too large to check: with its type aliases expanded, it has more than \
          {MAX_EXPANDED_NODES} nodes. A chain of type aliases in which each alias uses the one \
          before it more than once grows the type at each step. Shorten the chain, or make a \
-         step a custom type (`type Pair = Pair T T`), which is not expanded."
+         step a custom type (`type Pair = Pair T T`), which is not expanded. See \
+         docs/errors/E2001-type-too-large.md"
     )
 }
 

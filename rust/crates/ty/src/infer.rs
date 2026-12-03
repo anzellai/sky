@@ -3784,7 +3784,7 @@ impl<'a> Infer<'a> {
                  limit is {} nodes. A chain of type aliases in which each alias uses the \
                  one before it more than once doubles the type at each step. Shorten the \
                  chain, or make a step a custom type (`type Pair = Pair T T`), which is \
-                 not expanded.",
+                 not expanded. See docs/errors/E2001-type-too-large.md",
                 crate::unify::MAX_GROUND_NODES
             ),
             span: self.cur_span,

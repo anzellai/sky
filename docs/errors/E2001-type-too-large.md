@@ -9,8 +9,13 @@ that has too many nodes once its type aliases are expanded.
 This type is too large to check: with its type aliases expanded, it has more
 than 1048576 nodes. A chain of type aliases in which each alias uses the one
 before it more than once grows the type at each step. Shorten the chain, or
-make a step a custom type (`type Pair = Pair T T`), which is not expanded.
+make a step a custom type (`type Pair = Pair T T`), which is not expanded. See
+docs/errors/E2001-type-too-large.md
 ```
+
+The checker gives this message for an alias in an annotation. For the type
+of an expression it says "written out, it has N nodes, and the limit is
+1048576 nodes" in place of the first sentence's ending.
 
 Added in v0.32.5.
 

@@ -1441,6 +1441,13 @@ fn an_alias_doubling_chain_is_a_diagnostic_not_a_panic() {
             .filter(|e| e.message.contains("too large to check"))
             .count();
         assert!(too_large > 0, "no size diagnostic after {uses} uses");
+        assert!(
+            inf.errors
+                .iter()
+                .filter(|e| e.message.contains("too large to check"))
+                .all(|e| e.message.contains("docs/errors/E2001-type-too-large.md")),
+            "the size diagnostic names its error page"
+        );
         assert!(too_large < uses, "the early uses fit");
         let v = inf.uf.fresh_flex();
         assert!(v.0 > 0, "ordinary variables still get ids");
@@ -1615,6 +1622,12 @@ fn an_alias_tripling_chain_is_a_diagnostic_wherever_it_is_named() {
                 .iter()
                 .filter(|d| d.message.contains("too large to check"))
                 .collect();
+            assert!(
+                too_large
+                    .iter()
+                    .all(|d| d.message.contains("docs/errors/E2001-type-too-large.md")),
+                "the size diagnostic names its error page"
+            );
             assert!(
                 too_large.len() >= 4,
                 "each use of the chain is a diagnostic (annotation, let annotation, \
