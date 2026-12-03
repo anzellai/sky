@@ -1,0 +1,22 @@
+-- gate: reject
+-- defect: a `case` on a list with a cons arm only
+-- rust: reject [E3001] missing: []
+--
+-- Before v0.32.6 list heads were not forced, so the empty list reached no
+-- branch.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+first : List String -> String
+first xs =
+    case xs of
+
+        x :: _ ->
+            x
+
+
+main =
+    println (first [])

@@ -914,24 +914,104 @@ constraint (`Type.hs:104` `CArityMismatch`), solved to a `Diagnostic` with code
 
 ## Exhaustiveness — keep it strong (L6)
 
-`Exhaustiveness.hs` is deliberately conservative-but-real: for an ADT `case` it
-requires every constructor of the subject's union to appear (or a
+`Exhaustiveness.hs` was deliberately conservative-but-real: for an ADT `case` it
+required every constructor of the subject's union to appear (or a
 wildcard/var/alias head), warning `E3001` (`Diagnostic.hs:211`) on any miss
-(`Exhaustiveness.hs:100-119`). Bool needs both `True`/`False`; unit is trivially
-covered; infinite-domain literals (Int/String/Float/Char) require a wildcard arm.
-This is **stronger than GHC-as-configured** and it is a keeper.
+(`Exhaustiveness.hs:100-119`), and it looked only at the arm heads. The first
+Rust port copied that (`classify` + a head set). **Since v0.32.6 the check is
+Maranget usefulness over the whole pattern matrix** (L. Maranget, "Warnings
+for pattern matching", JFP 2007), in `rust/crates/ty/src/usefulness.rs`. It is
+the upgrade this section always planned, and it never weakens the head check:
+every program the head check refused is still refused.
 
-Port `checkBranches` (`:100`) + `classify` (`:129`) verbatim into `ty` as a query
-`exhaustiveness(DefId) -> Vec<Diagnostic>` fed by resolved constructor sets from
-`hir`. Two upgrades the Rust setting affords:
+**One algorithm.** `exhaustive::check_case` gives the arms of a `case` to
+`usefulness::check_arms`. `exhaustive::check_binder` (function and lambda
+parameters, `let` destructures, bind lines) gives the single pattern to the
+same function: a binder is a one-row matrix. `first_refutable` asks the engine
+whether the pattern is total and only scans the pattern to place the label.
 
-- Run it over a **column matrix** (Maranget-style) so nested patterns and
-  literal ranges get the same rigor without false positives — the current checker
-  analyses only top-level arm heads (`Exhaustiveness.hs:8-13`); widening it is
-  additive and never *weakens* the guarantee.
-- **L6 turned inward:** the compiler's own IR/AST enums carry
-  `#![deny(non_exhaustive_omitted_patterns)]`; no `_ =>` catch-alls on our own
-  types. The self-host's `getDeclName` panic (33-gap audit) is unrepresentable.
+**The column signature.** HIR patterns are lowered to a small tree: a
+wildcard (`_`, a variable, a record pattern, `()`, a recovered error pattern)
+or a constructor with a kind and arguments. A `List` pattern becomes a cons
+chain ending in `[]`, and an alias pattern is its inner pattern. The kind of
+a column decides its complete constructor set:
+
+| Column | Complete set |
+|---|---|
+| a union | the members of the union the constructor's `CtorRef::type_` names, from `World::union_members_by_def` (doc 13 D1: identity from the resolver, never a bare name). Only a constructor with no resolved union (a builtin known by name) falls back to `ctor_union` / `union_ctors` |
+| `Bool` | `True`, `False` |
+| a list | `[]`, `::` (two arguments) |
+| a tuple of n | one constructor of n arguments (a product) |
+| Int, Float, String, Char literals | none: an infinite domain, complete only with a wildcard row |
+| a constructor whose union is unknown | none: infinite, like a literal |
+
+A column of wildcards alone needs no signature: it is dropped. A column with
+heads of two kinds is a type error that the type checker reports, and the
+column is not forced.
+
+**The search.** `missing(P, n)` returns value vectors of width `n` that no row
+of `P` matches. No rows: the all-wildcard vector. Width 0, or a row of
+wildcards only: none. Otherwise, when the heads of the first column name the
+complete set, the matrix is specialised by each constructor in turn (rows
+with that head give their arguments, wildcard rows give that many wildcards)
+and the witnesses are rebuilt. When the set is incomplete, only the wildcard
+rows can match a constructor no head names (the default matrix); a witness
+there takes a constructor that no head names (`Nothing`, `[]`, `Domain _`), or
+`_` for an infinite column. At most five witnesses are kept. The diagnostic
+prints them as Sky patterns (`Ok Nothing`, `( Save, Settings )`, `[]`,
+`_ :: _ :: _`) in the message and the label, anchored on the subject, so the
+rendered header names the file, a `.skydeps` package's file included.
+
+**The `ErrorDetails` hint stays.** When a witness takes `Domain` from a union
+whose members are `Sky.Core.Error.ErrorDetails`' (matched as a set, so a
+same-named user union is not taken for it), the suggestion is the v0.28.0
+open-union hint: a `_ ->` branch or the generic `Error.*` helpers.
+
+**The step budget.** The search can grow exponentially with the number of
+columns (each complete column multiplies the branches). Rows are grouped by
+head once per column, so a union of k members with one arm each costs O(k),
+not O(k²). One step is one call plus one per row of each specialised matrix,
+and a matrix may take `usefulness::STEP_BUDGET` = 2,000,000 steps. The
+calibration (v0.32.6): the largest `case` in `apps/ledger` takes 51 steps,
+`apps/fieldbook` 71, `apps/relay` 22, the largest in any example or
+`sky-bundled` app 303 (`64-app-native`), the largest in the 1400-arm Sky.Spa
+app of the build-memory gate (`xtask bench-gen --spa`) 18,211, and a
+synthetic `case ( msg, model.page )` that names all 100 x 30 pairs explicitly
+27,203 (the unit test `a_100_by_30_message_page_match_fits_the_budget`).
+Past the budget the check **fails closed**: `E3001` "too complex to prove
+exhaustive, add `_ ->`" (`tests/reject/corpus/case_budget.sky`: 10^6 search
+leaves). A row of wildcards ends the search at once, so a `_ ->` branch always
+settles it.
+
+**Redundant arms are not reported.** Usefulness can also find an arm that no
+value reaches (the arm is not useful against the rows above it). We do not
+report it, on purpose: (1) an unreachable arm is never unsound, it is dead
+code, while a missing arm is a run-time hole, and this check exists for the
+second; (2) Sky has no warning channel that stops nothing, `E3001` is a hard
+error in every build, so a redundancy report would refuse programs that
+compile and run correctly today, which the v0.32.6 security release does not
+intend; (3) the common redundant shape is a defensive `_ ->` after a complete
+match, which reads as intent and survives a new union member. A future lint
+may report it as advice.
+
+**Runtime narrowing is not involved.** The check reads patterns and the
+resolver's union identities; it changes no lowering and no Go shape, so doc 14
+(R1 to R11) is not touched.
+
+**Verification.** The reject corpus holds the six `case_*.sky` programs
+(a tuple pair, `[]`, `Ok Nothing`, a `( msg, page )` pair, a union inside a
+tuple with a record, the budget); the accept corpus holds four exhaustive
+`case_*.sky` programs (`Step`, a user `Order`, `Just _` and lists, literals
+with a default and a `case` in a lambda in a `let`);
+`ty/tests/exhaustive_usefulness.rs` asserts the witness text and two
+same-named unions in two modules; `project/tests/exhaustive_witness.rs`
+asserts the `.skydeps` file name. The reject gate's falsifier
+`reject.tuple-covers` lowers every tuple to a wildcard (the old head-only
+rule) and must turn the gate red.
+
+**L6 turned inward:** the compiler's own IR/AST enums carry no `_ =>`
+catch-alls on our own types where a new variant must be handled
+(`exhaustive::walk_guarded` lists every leaf `Expr` explicitly).
 
 ## The per-region type table (the output that drives lowering)
 

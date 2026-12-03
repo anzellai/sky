@@ -173,7 +173,11 @@ pub const CORPUS_REL_DIR: &str = "rust/crates/ty/tests/reject/corpus";
 /// **123 since v0.32.0**: a refutable pattern as a lambda parameter, a
 /// top-level parameter, a `let` function parameter and a `let` destructure
 /// (the four `refutable_*.sky` files).
-pub const EXPECTED_CORPUS_FILES: usize = 123;
+/// **129 since v0.32.6**: a `case` that misses a nested shape (a tuple pair,
+/// `[]`, `Ok Nothing`, a `( msg, page )` pair, a union inside a tuple with a
+/// record) and a match too complex for the step budget (the six `case_*.sky`
+/// files of Maranget usefulness, `ty::usefulness`).
+pub const EXPECTED_CORPUS_FILES: usize = 129;
 
 /// The EXACT number of corpus files tagged `-- gate: known-leniency` — programs
 /// the ORACLE rejects that the Rust checker deliberately accepts for a
@@ -212,7 +216,8 @@ pub const EXPECTED_HARD_GATE_FILES: usize = EXPECTED_CORPUS_FILES - EXPECTED_KNO
 /// **71 since v0.30.0** (the five `withOnNavigate` `routed_page_*.sky` files).
 /// **72 since v0.32.0** (`db_decoder_is_not_a_json_decoder.sky`).
 /// **76 since v0.32.0** (the four `refutable_*.sky` files).
-pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 76;
+/// **82 since v0.32.6** (the six nested-exhaustiveness `case_*.sky` files).
+pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 82;
 
 /// The EXACT number of corpus files whose expectation is DERIVED from the
 /// `-- oracle: reject [CODE…]` header, on the assumption that Rust and the

@@ -1,0 +1,39 @@
+-- gate: accept
+-- pairs: reject/corpus/case_tuple_missing.sky
+--
+-- A user `Order` union with payloads, matched in a tuple with a `Bool`:
+-- every member in the first column, both `Bool`s where the payload is
+-- matched, and wildcards elsewhere. Exhaustive with no `_ ->` branch.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+type Order
+    = Pending
+    | Paid Int
+    | Shipped String (Maybe String)
+
+
+status : Order -> Bool -> String
+status order urgent =
+    case ( order, urgent ) of
+
+        ( Pending, True ) ->
+            "chase"
+
+        ( Pending, False ) ->
+            "wait"
+
+        ( Paid n, _ ) ->
+            String.fromInt n
+
+        ( Shipped carrier (Just ref), _ ) ->
+            carrier ++ ref
+
+        ( Shipped carrier Nothing, _ ) ->
+            carrier
+
+
+main =
+    println (status Pending True)

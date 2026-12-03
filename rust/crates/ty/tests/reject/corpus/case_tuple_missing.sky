@@ -1,0 +1,25 @@
+-- gate: reject
+-- defect: a `case` on a tuple whose arms miss one pair
+-- rust: reject [E3001] missing: ( False, False )
+--
+-- Before v0.32.6 a tuple head counted as covering, so this compiled and the
+-- generated code had no branch for `( False, False )`.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+both : Bool -> Bool -> String
+both a b =
+    case ( a, b ) of
+
+        ( True, _ ) ->
+            "a"
+
+        ( _, True ) ->
+            "b"
+
+
+main =
+    println (both False False)

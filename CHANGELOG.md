@@ -25,7 +25,18 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### P2: Exhaustiveness by usefulness
 
-<!-- P2: pending -->
+- **A `case` must cover nested shapes** (`[E3001]`). Exhaustiveness is now
+  Maranget usefulness over the whole pattern matrix (`ty::usefulness`), not a
+  check of the arm heads. `Ok (Just v)` with `Err e`, a tuple whose arms miss
+  a pair, a list matched with `x :: xs` alone and a `case ( msg, model.page )`
+  that misses one pair are refused, and the error shows a missing value
+  (`missing: Ok Nothing`) and names its file, a `.skydeps` package's file
+  included. A column's constructors come from the constructor's resolved
+  union (`CtorRef::type_`), so two same-named unions in two modules stay two.
+  Literals need a default branch. Binder patterns use the same algorithm. A
+  match past the step budget fails closed with `[E3001]` and asks for a
+  `_ ->` branch. No example, app, template or stdlib module needed a change.
+  See `docs/migration/v0.32.md`.
 
 
 ### PB: Builder surface

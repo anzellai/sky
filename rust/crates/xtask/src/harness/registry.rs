@@ -346,6 +346,18 @@ pub static GATES: &[Gate] = &[
                 from: "add 1 2 3",
                 to: "add 1 2",
             },
+        }, Mutation {
+            // v0.32.6: the head-only check counted a tuple head as covering,
+            // so `( True, _ ) | ( _, True )` passed. Restore that in the
+            // usefulness engine; the `case_*.sky` tuple fixtures go unrejected.
+            id: "reject.tuple-covers",
+            description: "lower every tuple pattern to a wildcard in the usefulness \
+                          engine; the rejected-count assertion must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "rust/crates/ty/src/usefulness.rs",
+                from: "            Pattern::Tuple(xs) => Pat::Con {",
+                to: "            Pattern::Tuple(_) => Pat::Wild,\n            #[allow(unreachable_patterns)]\n            Pattern::Tuple(xs) => Pat::Con {",
+            },
         }]),
         body: bodies::reject,
     },
