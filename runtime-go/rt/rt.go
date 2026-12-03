@@ -5859,8 +5859,10 @@ func decodeDictKey(kind dictKeyKind, s string) any {
 		// POINT: 'a' is stored as "97", not as "a". Decode that first, and
 		// fall back to the first rune for a key that was stringified from a
 		// one-character string instead.
+		// A number that is not a code point is malformed: the zero value.
 		if n, err := strconv.Atoi(s); err == nil {
-			return rune(n)
+			r, _ := runeFromInt(n)
+			return r
 		}
 		for _, r := range s {
 			return r

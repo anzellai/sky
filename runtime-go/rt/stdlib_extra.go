@@ -961,7 +961,11 @@ func JsonDec_int() any {
 		if err != nil {
 			return Err[any, any](ErrDecode(err.Error()))
 		}
-		return Ok[any, any](int(i))
+		n, ok := intFromInt64(i)
+		if !ok {
+			return Err[any, any](ErrDecode(fmt.Sprintf("the integer %d is out of the Int range", i)))
+		}
+		return Ok[any, any](n)
 	}}
 }
 

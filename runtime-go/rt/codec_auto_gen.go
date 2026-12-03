@@ -451,7 +451,14 @@ func AutoDictBuildIntKeys[V any](keys []string, vals []V) SkyDict[V] {
 // AutoDecIntT reads an Int as the Go int a record field holds.
 func AutoDecIntT(raw any) (int, error) {
 	n, err := AutoDecInt(raw)
-	return int(n), err
+	if err != nil {
+		return 0, err
+	}
+	i, ok := intFromInt64(n)
+	if !ok {
+		return 0, fmt.Errorf("Codec.auto: the Int %d is out of range", n)
+	}
+	return i, nil
 }
 
 // AutoDecEnumT reads a declared enum as its Go type.

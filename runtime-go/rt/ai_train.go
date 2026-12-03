@@ -252,8 +252,8 @@ func Ai_trainHost(_ any) any {
 		return Ok[any, any](map[string]any{
 			"os":             runtime.GOOS,
 			"arch":           runtime.GOARCH,
-			"totalBytes":     int(detectRAMBytes()),
-			"availableBytes": int(aiHostAvailableBytes()),
+			"totalBytes":     intFromInt64Sat(int64FromUint64Sat(detectRAMBytes())),
+			"availableBytes": intFromInt64Sat(aiHostAvailableBytes()),
 			"accelerator":    accel,
 		})
 	}

@@ -569,6 +569,10 @@ func (m *Message) validate() error {
 	return nil
 }
 
+// maxDigitOption bounds minimumFractionDigits, maximumFractionDigits and
+// minimumIntegerDigits, literal or from a variable.
+const maxDigitOption = 20
+
 func (e *Expr) checkFunc() error {
 	if e.Func == "" {
 		return nil
@@ -601,8 +605,8 @@ func (e *Expr) checkFunc() error {
 		switch o.Name {
 		case "minimumFractionDigits", "maximumFractionDigits", "minimumIntegerDigits":
 			n, err := strconv.Atoi(o.Value)
-			if err != nil || n < 0 || n > 20 {
-				return &FunctionError{Msg: fmt.Sprintf("option %s must be a whole number from 0 to 20, not %q", o.Name, o.Value)}
+			if err != nil || n < 0 || n > maxDigitOption {
+				return &FunctionError{Msg: fmt.Sprintf("option %s must be a whole number from 0 to %d, not %q", o.Name, maxDigitOption, o.Value)}
 			}
 		case "useGrouping":
 			if o.Value != "auto" && o.Value != "always" && o.Value != "never" && o.Value != "min2" {

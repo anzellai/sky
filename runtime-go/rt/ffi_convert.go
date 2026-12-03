@@ -647,7 +647,11 @@ func ffiDecodeKey(s string, k reflect.Type) any {
 		if err != nil {
 			ffiFail("Dict key %q is not an Int", s)
 		}
-		return int(n)
+		i, ok := intFromInt64(n)
+		if !ok {
+			ffiFail("Dict key %q is out of the Int range", s)
+		}
+		return i
 	}
 }
 
