@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"reflect"
@@ -3107,7 +3108,26 @@ func Auth_login(db any, email any, password any) any {
 // mean "not set in code".
 func AuthK_loginWith(db any, email any, password any, clientIp any, attempts any, windowSeconds any) any {
 	ip, _ := clientIp.(string)
-	return authLoginTask(db, email, password, strings.TrimSpace(ip), AsInt(attempts), AsInt(windowSeconds))
+	return authLoginTask(db, email, password, authClientKey(ip), AsInt(attempts), AsInt(windowSeconds))
+}
+
+// authClientKey turns a client address into the key the limits count: the
+// port is dropped (it changes per connection), an IPv4-mapped IPv6 address
+// is its IPv4 address, and an IPv6 address counts by its /64 (one client
+// holds a whole /64). Anything that does not parse is used as given.
+func authClientKey(addr string) string {
+	a := strings.TrimSpace(addr)
+	if host, _, err := net.SplitHostPort(a); err == nil {
+		a = host
+	}
+	ip := net.ParseIP(a)
+	if ip == nil {
+		return a
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 func authLoginTask(db, email, password any, ip string, attempts, windowSeconds int) any {

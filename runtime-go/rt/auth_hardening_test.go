@@ -443,3 +443,31 @@ func TestArgon2HashesShareAMemoryBudget(t *testing.T) {
 }
 
 func timeSleep(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
+
+// A request's remoteAddr carries the port, which changes per connection; an
+// IPv6 client holds a whole /64. Either would let one guesser look like many.
+func TestLoginKeysTheClientAddressWithoutPortAndByIPv6Prefix(t *testing.T) {
+	for in, want := range map[string]string{
+		"203.0.113.9:51234":          "203.0.113.9",
+		"203.0.113.9":                "203.0.113.9",
+		"[2001:db8:1:2:aaaa::1]:443": "2001:db8:1:2::/64",
+		"2001:db8:1:2:bbbb::7":       "2001:db8:1:2::/64",
+		"::ffff:203.0.113.9":         "203.0.113.9",
+		" 198.51.100.4 ":             "198.51.100.4",
+		"not-an-address":             "not-an-address",
+	} {
+		if got := authClientKey(in); got != want {
+			t.Fatalf("authClientKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+	d := openFileAuthDbP3(t)
+	p3MustRegister(t, d, "v@example.com", "correct-horse-1")
+	p3SetHash(t, d, "v@example.com", "correct-horse-1")
+	fastVerify(t)
+	for port := 40000; port < 40003; port++ {
+		loginFrom(t, d, "v@example.com", "guess", fmt.Sprintf("203.0.113.9:%d", port), 3)
+	}
+	if r := loginFrom(t, d, "v@example.com", "guess", "203.0.113.9:40099", 3); !isTooMany(r) {
+		t.Fatal("a new source port escaped the pair limit")
+	}
+}
