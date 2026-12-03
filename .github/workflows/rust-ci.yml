@@ -59,6 +59,12 @@ concurrency:
   group: rust-ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege (v0.32.6, P1a; CodeQL actions/missing-workflow-permissions):
+# every job reads the repository and nothing else unless it says so itself
+# (ci-green and the ai-train jobs add `actions: read`).
+permissions:
+  contents: read
+
 env:
   # T1 (per-push / PR) ceiling from docs/ci-test-architecture-v2.md §8.1, in
   # seconds, plus the 10 % runner-variance grace §8.2 allows. Single source of

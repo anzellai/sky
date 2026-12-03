@@ -113,6 +113,7 @@ f_codeql() {
     --format=sarif-latest --output "$SCRATCH/codeql.sarif" --download >/dev/null
   local n
   n="$("$PY" -I -c 'import json,sys; print(sum(len(r.get("results",[])) for r in json.load(open(sys.argv[1]))["runs"]))' "$SCRATCH/codeql.sarif")"
+  echo "codeql: $n go/command-injection result(s) on the sink fixture"
   # Fold the count into a gate verdict: findings > 0 is the gate going red.
   expect_red codeql test "$n" -eq 0
 }

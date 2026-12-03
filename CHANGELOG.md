@@ -40,6 +40,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   1.26.
 - **Dependabot** now proposes updates for Go, Cargo, npm and both Docker base
   images, and a weekly workflow proposes a `nix flake update`.
+- **Least-privilege CI tokens.** `rust-ci.yml` and the nightly sweep default
+  to `contents: read`; a job that needs more states it.
 
 
 ### P1b: sky audit
