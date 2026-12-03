@@ -21,6 +21,10 @@ ty = { path = "../ty" }
 lower = { path = "../lower" }
 codegen = { path = "../codegen" }
 salsa.workspace = true
+# Not used by name: pins the macro crate to salsa's own version (see the
+# workspace Cargo.toml).
+salsa-macros.workspace = true
+salsa-macro-rules.workspace = true
 
 # Integration tests link only against this crate + dev-deps (not the crate's
 # regular deps), so the incremental-correctness harness (`tests/incremental.rs`)

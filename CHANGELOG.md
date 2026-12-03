@@ -45,6 +45,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   images, and a weekly workflow proposes a `nix flake update`.
 - **Least-privilege CI tokens.** `rust-ci.yml` and the nightly sweep default
   to `contents: read`; a job that needs more states it.
+- **salsa 0.28.5** (RUSTSEC-2026-0308, unsound: a use-after-free in interned
+  values). The query engine's `DefKey` is now
+  `#[salsa::interned(unsafe(no_lifetime), revisions = usize::MAX)]`, so salsa
+  never reclaims a definition's slot; the reasons it is sound are in a SAFETY
+  comment on the type. `salsa-macros` and `salsa-macro-rules` are pinned to
+  0.28.5 too, because `salsa-macro-rules` 0.28.7 does not accept the macros
+  0.28.5 emits. The scanner exception for the advisory is removed.
 
 
 ### P1b: sky audit

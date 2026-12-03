@@ -25,7 +25,6 @@ unsound = "all"
 # fails once it has passed (and fails an entry with no date).
 ignore = [
   { id = "RUSTSEC-2024-0449", reason = "expires 2027-01-31: unsafe-libyaml is unmaintained (no known vulnerability). It comes in through serde_yaml 0.9 (itself deprecated), a normal dependency of the project crate and a dev-dependency of xtask. Replacing serde_yaml needs a code change in rust/crates/project; tracked for the v0.32.6 Rust lane." },
-  { id = "RUSTSEC-2026-0308", reason = "expires 2026-12-10: salsa 0.28.0 use-after-free in interned values (unsound). The fixed salsa (>= 0.28.5) makes `no_lifetime` an unsafe attribute, so the bump needs the source change `#[salsa::interned(unsafe(no_lifetime))]` in rust/crates/skydb/src/lib.rs:94 (the Rust lane's file). Short date on purpose: the bump ships in v0.32.6." },
 ]
 
 [licenses]

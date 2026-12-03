@@ -41,7 +41,15 @@ annotate-snippets = "0.12"
 rowan = "0.16"
 logos = "0.16"
 # skydb — the salsa query engine (doc 01, L1/L2)
-salsa = "0.28"
+# Exact pins: 0.28.5 is the first release with the RUSTSEC-2026-0308 fix
+# (`unsafe(no_lifetime)`, see skydb's `DefKey`). salsa asks for
+# `salsa-macro-rules = "0.28.5"`, which would resolve to 0.28.7, and 0.28.7's
+# `setup_tracked_fn!` no longer accepts the `lru` arm salsa-macros 0.28.5 emits
+# (every `#[salsa::tracked]` fails with "no rules expected `lru`"). skydb names
+# salsa-macro-rules directly so the resolver keeps the matching 0.28.5.
+salsa = "=0.28.5"
+salsa-macros = "=0.28.5"
+salsa-macro-rules = "=0.28.5"
 # ffi — pinned .skyi surface (de)serialisation (doc 09)
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
