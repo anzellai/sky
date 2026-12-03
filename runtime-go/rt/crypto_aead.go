@@ -186,6 +186,7 @@ func Crypto_chacha20Decrypt(key any, encoded any) any {
 // wrapped in a Secret — it feeds straight into aesGcmEncrypt's Secret key.
 func Crypto_aesKeyFromPassword(password any, salt any) any {
 	s := readBytes(salt)
+	warnLegacyPbkdf()
 	warnShortSalt(s)
 	return Secret{v: string(pbkdf2.Key([]byte(secretReveal(password)), s, pbkdf2Iterations, aeadKeyBytes, sha256.New))}
 }
@@ -193,6 +194,7 @@ func Crypto_aesKeyFromPassword(password any, salt any) any {
 // Crypto.chachaKeyFromPassword : Secret -> String -> Secret
 func Crypto_chachaKeyFromPassword(password any, salt any) any {
 	s := readBytes(salt)
+	warnLegacyPbkdf()
 	warnShortSalt(s)
 	return Secret{v: string(pbkdf2.Key([]byte(secretReveal(password)), s, pbkdf2Iterations, aeadKeyBytes, sha256.New))}
 }
@@ -211,6 +213,19 @@ var shortSaltWarning sync.Once
 
 // warnShortSalt logs once when a password key is derived with a salt under
 // 16 bytes: the same password then gives the same key across records.
+// legacyPbkdfWarning warns once per process that the fixed-cost PBKDF2
+// functions (aesKeyFromPassword / chachaKeyFromPassword, 100 000 iterations)
+// are deprecated. They stay so data already encrypted with them can be read.
+var legacyPbkdfWarning sync.Once
+
+func warnLegacyPbkdf() {
+	legacyPbkdfWarning.Do(func() {
+		log.Printf("[sky.crypto] WARNING: Crypto.aesKeyFromPassword / chachaKeyFromPassword are deprecated " +
+			"(PBKDF2 at a fixed 100 000 iterations, below OWASP's 600 000). Keep them only to read old data; " +
+			"use Crypto.keyFromPasswordStrong for new data.")
+	})
+}
+
 func warnShortSalt(salt []byte) {
 	if len(salt) >= strongKdfMinSalt {
 		return

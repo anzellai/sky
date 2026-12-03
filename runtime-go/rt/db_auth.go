@@ -4,9 +4,16 @@ package rt
 
 import (
 	"context"
+	cryptorand "crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/url"
 	"os"
 	"reflect"
@@ -22,6 +29,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib" // Postgres driver registered as "pgx"
+	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
 )
@@ -2225,35 +2233,284 @@ func normaliseSqlValue(v any) any {
 // Std.Auth — bcrypt password hashing + JWT tokens
 // ═══════════════════════════════════════════════════════════
 
-// Auth.hashPassword : String -> Result String String
-// Uses bcrypt at cost 12 — higher than Go's DefaultCost (10). Takes ~200ms on
-// a typical server; calibrated to resist offline GPU brute force while staying
-// acceptable on a login path.
-// Callers can use hashPasswordCost for custom cost.
-func Auth_hashPassword(pw any) any {
-	return Auth_hashPasswordCost(pw, 12)
+// ─── Password hashing ──────────────────────────────────────
+//
+// New hashes are Argon2id (RFC 9106), the OWASP-recommended password KDF:
+// memory-hard, so a GPU or ASIC farm gains far less over a server than it does
+// against bcrypt. The stored form is the PHC string
+//
+//	$argon2id$v=19$m=19456,t=2,p=1$<salt>$<key>
+//
+// (unpadded standard base64, 16-byte random salt, 32-byte key). The defaults
+// are the OWASP minimum: 19 MiB, 2 passes, 1 lane. Auth.hashPasswordWith
+// raises them; nothing lowers them.
+//
+// Verification accepts Argon2id AND bcrypt by prefix, forever: every hash a
+// Sky app stored before v0.32.6 is bcrypt. Auth.login re-hashes a bcrypt hash
+// (or an Argon2id hash below the current defaults) with the current
+// parameters on the next successful sign-in (needsRehash).
+//
+// Memory: one Argon2id hash holds m KiB while it runs. argon2Gate caps the
+// memory all concurrent hashes may hold at argon2MemoryBudgetKiB (128 MiB,
+// six default hashes at once); a login burst waits rather than exhausting the
+// host. A hash bigger than the whole budget runs alone.
+
+const (
+	argon2DefaultMemoryKiB = 19 * 1024
+	argon2DefaultTime      = 2
+	argon2DefaultThreads   = 1
+	argon2SaltLen          = 16
+	argon2KeyLen           = 32
+	// Upper bounds, for a hash we make and for a stored hash we verify: a
+	// tampered `m=` must not make one verify allocate gigabytes.
+	argon2MaxMemoryKiB = 256 * 1024
+	argon2MaxTime      = 16
+	argon2MaxThreads   = 16
+	// argon2MemoryBudgetKiB caps the memory held by concurrent hashes.
+	argon2MemoryBudgetKiB = 128 * 1024
+	// passwordMaxBytes keeps the bcrypt-era 72-byte ceiling, so a password
+	// that registered on one algorithm also verifies on the other.
+	passwordMaxBytes = 72
+	// bcryptMinCost is the lowest cost hashPasswordCost accepts outside
+	// test mode.
+	bcryptMinCost = 10
+)
+
+type argon2Params struct {
+	memoryKiB uint32
+	time      uint32
+	threads   uint8
 }
 
-// Auth.hashPasswordCost : String -> Int -> Result String String
+var argon2Defaults = argon2Params{argon2DefaultMemoryKiB, argon2DefaultTime, argon2DefaultThreads}
+
+// argon2Key is the KDF seam (tests swap it to observe concurrency).
+var argon2Key = argon2.IDKey
+
+// argon2Gate is a weighted semaphore over KiB.
+var argon2Gate = &kibGate{capacity: argon2MemoryBudgetKiB}
+
+type kibGate struct {
+	mu       sync.Mutex
+	cond     *sync.Cond
+	used     int
+	capacity int
+}
+
+func (g *kibGate) acquire(kib int) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cond == nil {
+		g.cond = sync.NewCond(&g.mu)
+	}
+	if kib > g.capacity {
+		kib = g.capacity
+	}
+	for g.used+kib > g.capacity {
+		g.cond.Wait()
+	}
+	g.used += kib
+	return kib
+}
+
+func (g *kibGate) release(kib int) {
+	g.mu.Lock()
+	g.used -= kib
+	g.mu.Unlock()
+	g.cond.Broadcast()
+}
+
+func argon2Derive(pw, salt []byte, p argon2Params) []byte {
+	return argon2DeriveLen(pw, salt, p, argon2KeyLen)
+}
+
+func argon2Hash(pw string, p argon2Params) (string, error) {
+	salt := make([]byte, argon2SaltLen)
+	if _, err := io.ReadFull(cryptorand.Reader, salt); err != nil {
+		return "", err
+	}
+	key := argon2Derive([]byte(pw), salt, p)
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
+		argon2.Version, p.memoryKiB, p.time, p.threads,
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key)), nil
+}
+
+// parseArgon2PHC reads a stored Argon2id PHC string strictly: the exact
+// field layout, version 19, parameters inside the bounds, canonical base64.
+func parseArgon2PHC(h string) (argon2Params, []byte, []byte, bool) {
+	parts := strings.Split(h, "$")
+	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" || parts[2] != "v=19" {
+		return argon2Params{}, nil, nil, false
+	}
+	var m, t, p uint64
+	fields := strings.Split(parts[3], ",")
+	if len(fields) != 3 {
+		return argon2Params{}, nil, nil, false
+	}
+	for i, want := range []string{"m=", "t=", "p="} {
+		if !strings.HasPrefix(fields[i], want) {
+			return argon2Params{}, nil, nil, false
+		}
+		v := strings.TrimPrefix(fields[i], want)
+		n, err := strconv.ParseUint(v, 10, 32)
+		if err != nil || strconv.FormatUint(n, 10) != v {
+			return argon2Params{}, nil, nil, false
+		}
+		switch i {
+		case 0:
+			m = n
+		case 1:
+			t = n
+		case 2:
+			p = n
+		}
+	}
+	if t < 1 || t > argon2MaxTime || p < 1 || p > argon2MaxThreads ||
+		m < 8*p || m > argon2MaxMemoryKiB {
+		return argon2Params{}, nil, nil, false
+	}
+	salt, err1 := base64.RawStdEncoding.Strict().DecodeString(parts[4])
+	key, err2 := base64.RawStdEncoding.Strict().DecodeString(parts[5])
+	if err1 != nil || err2 != nil || len(salt) < 8 || len(key) < 16 || len(key) > 64 {
+		return argon2Params{}, nil, nil, false
+	}
+	return argon2Params{uint32(m), uint32(t), uint8(p)}, salt, key, true
+}
+
+func isBcryptHash(h string) bool {
+	return strings.HasPrefix(h, "$2a$") || strings.HasPrefix(h, "$2b$") || strings.HasPrefix(h, "$2y$")
+}
+
+// verifyPasswordHash checks pw against a stored Argon2id or bcrypt hash.
+// needsRehash is true when the hash matched but is not current-default
+// Argon2id.
+func verifyPasswordHash(pw, hash string) (ok bool, needsRehash bool) {
+	switch {
+	case strings.HasPrefix(hash, "$argon2id$"):
+		p, salt, key, valid := parseArgon2PHC(hash)
+		if !valid {
+			return false, false
+		}
+		got := argon2DeriveLen([]byte(pw), salt, p, uint32(len(key)))
+		if subtle.ConstantTimeCompare(got, key) != 1 {
+			return false, false
+		}
+		return true, p.memoryKiB < argon2Defaults.memoryKiB || p.time < argon2Defaults.time ||
+			len(key) < argon2KeyLen
+	case isBcryptHash(hash):
+		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) != nil {
+			return false, false
+		}
+		return true, true
+	default:
+		return false, false
+	}
+}
+
+func argon2DeriveLen(pw, salt []byte, p argon2Params, keyLen uint32) []byte {
+	held := argon2Gate.acquire(int(p.memoryKiB))
+	defer argon2Gate.release(held)
+	return argon2Key(pw, salt, p.time, p.memoryKiB, p.threads, keyLen)
+}
+
+// authPasswordVerify is the verify seam Auth.login calls (tests count it).
+var authPasswordVerify = verifyPasswordHash
+
+// authDummyHash is an Argon2id hash of a password nobody has, verified on the
+// unknown-email path so that path costs what a real verify costs.
+var authDummyHash = sync.OnceValue(func() string {
+	h, err := argon2Hash("sky-auth-dummy-password-never-valid", argon2Defaults)
+	if err != nil {
+		return "$argon2id$v=19$m=19456,t=2,p=1$c2t5LWR1bW15LXNhbHQ$c2t5LWR1bW15LWtleS1zMzItYnl0ZXMtbG9uZw"
+	}
+	return h
+})
+
+// authTestMode is the test-mode seam for the bcrypt cost floor.
+var authTestMode = testModeActive
+
+func checkPasswordLength(where, s string) any {
+	if len(s) < 8 {
+		return Err[any, any](ErrInvalidInput(where + ": password must be at least 8 characters"))
+	}
+	if len(s) > passwordMaxBytes {
+		return Err[any, any](ErrInvalidInput(where + ": password longer than 72 bytes"))
+	}
+	return nil
+}
+
+// Auth.hashPassword : String -> Result Error String
+// Argon2id with the default parameters (see above).
+func Auth_hashPassword(pw any) any {
+	s, errRes := mustStringTyped(pw, "hashPassword")
+	if errRes != nil {
+		return errRes
+	}
+	if e := checkPasswordLength("hashPassword", s); e != nil {
+		return e
+	}
+	h, err := argon2Hash(s, argon2Defaults)
+	if err != nil {
+		return Err[any, any](ErrFfi("hashPassword: " + err.Error()))
+	}
+	return Ok[any, any](h)
+}
+
+// AuthK_hashPasswordWith backs Auth.hashPasswordWith: Argon2id with the
+// hasher's parameters. Each must be at least the default and at most the cap.
+func AuthK_hashPasswordWith(memoryKiB any, iterations any, parallelism any, pw any) any {
+	s, errRes := mustStringTyped(pw, "hashPasswordWith")
+	if errRes != nil {
+		return errRes
+	}
+	m, t, p := AsInt(memoryKiB), AsInt(iterations), AsInt(parallelism)
+	switch {
+	case m < argon2DefaultMemoryKiB || m > argon2MaxMemoryKiB:
+		return Err[any, any](ErrInvalidInput(fmt.Sprintf(
+			"hashPasswordWith: memory must be %d to %d KiB, got %d (parameters may only go up from the defaults)",
+			argon2DefaultMemoryKiB, argon2MaxMemoryKiB, m)))
+	case t < argon2DefaultTime || t > argon2MaxTime:
+		return Err[any, any](ErrInvalidInput(fmt.Sprintf(
+			"hashPasswordWith: iterations must be %d to %d, got %d (parameters may only go up from the defaults)",
+			argon2DefaultTime, argon2MaxTime, t)))
+	case p < argon2DefaultThreads || p > argon2MaxThreads || m < 8*p:
+		return Err[any, any](ErrInvalidInput(fmt.Sprintf(
+			"hashPasswordWith: parallelism must be %d to %d, got %d",
+			argon2DefaultThreads, argon2MaxThreads, p)))
+	}
+	if e := checkPasswordLength("hashPasswordWith", s); e != nil {
+		return e
+	}
+	h, err := argon2Hash(s, argon2Params{uint32(m), uint32(t), uint8(p)})
+	if err != nil {
+		return Err[any, any](ErrFfi("hashPasswordWith: " + err.Error()))
+	}
+	return Ok[any, any](h)
+}
+
+// Auth.hashPasswordCost : String -> Int -> Result Error String
+// bcrypt at an explicit cost. A cost below 10 is refused outside test mode
+// (a test suite may use 4 for speed).
 func Auth_hashPasswordCost(pw any, cost any) any {
 	s, errRes := mustStringTyped(pw, "hashPassword")
 	if errRes != nil {
 		return errRes
 	}
 	c := AsInt(cost)
+	if c < bcryptMinCost && !authTestMode() {
+		return Err[any, any](ErrInvalidInput(fmt.Sprintf(
+			"hashPasswordCost: bcrypt cost %d is below the minimum %d (lower costs are allowed in test mode only)",
+			c, bcryptMinCost)))
+	}
 	if c < bcrypt.MinCost {
 		c = bcrypt.MinCost
 	}
 	if c > bcrypt.MaxCost {
 		c = bcrypt.MaxCost
 	}
-	if len(s) < 8 {
-		return Err[any, any](ErrInvalidInput("hashPassword: password must be at least 8 characters"))
-	}
-	// bcrypt truncates at 72 bytes — reject overlong passwords explicitly
-	// to avoid the silent-truncation footgun where pw[0:72] collides.
-	if len(s) > 72 {
-		return Err[any, any](ErrInvalidInput("hashPassword: password longer than 72 bytes (use a KDF like argon2 for long inputs)"))
+	if e := checkPasswordLength("hashPassword", s); e != nil {
+		return e
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(s), c)
 	if err != nil {
@@ -2322,17 +2579,18 @@ func Auth_passwordStrength(pw any) any {
 }
 
 // Auth.verifyPassword : String -> String -> Bool
-// (password, hash) — returns True on match
+// (password, hash) — True when the password matches a stored Argon2id or
+// bcrypt hash (constant time in the hash comparison).
 func Auth_verifyPassword(pw any, hashed any) any {
-	h, ok1 := pw.(string)
-	p, ok2 := hashed.(string)
+	p, ok1 := pw.(string)
+	h, ok2 := hashed.(string)
 	if !ok1 || !ok2 {
 		// Audit P3-4: non-string caller can't have signed this hash;
 		// deterministic False is safer than comparing "<nil>" bytes.
 		return false
 	}
-	err := bcrypt.CompareHashAndPassword([]byte(p), []byte(h))
-	return err == nil
+	ok, _ := verifyPasswordHash(p, h)
+	return ok
 }
 
 // Audit P1-4: Auth secret policy.
@@ -2538,7 +2796,32 @@ func Auth_signSlidingToken(secret any, claims any, opts any) any {
 }
 
 // Auth.verifyToken : String -> String -> Result Error (Dict String any)
+//
+// The strict HS256 parser (jwt_strict.go): alg HS256 only, exp required, iat
+// not in the future, 30 s leeway. Every refusal is the same PermissionDenied
+// text; the parser's reason goes to the server log only.
 func Auth_verifyToken(secret any, token any) any {
+	return authVerifyTokenChecked(secret, token, jwtStrictChecks{}, "verifyToken")
+}
+
+// AuthK_verifyTokenChecked backs Std.Auth.verifyTokenWith: verifyToken plus an
+// `aud` and an `iss` check (an empty string skips that check). It answers the
+// claims as a Json.Value, as Auth_verifyTokenT does.
+//
+// The `AuthK_` prefix keeps it off the `Auth` kernel pseudo-module's member
+// table: it is reached only through the Sky function in Std/Auth.sky.
+func AuthK_verifyTokenChecked(secret any, audience any, issuer any, token any) any {
+	aud, _ := audience.(string)
+	iss, _ := issuer.(string)
+	res := authVerifyTokenChecked(secret, token, jwtStrictChecks{audience: aud, issuer: iss}, "verifyTokenWith")
+	r, ok := res.(SkyResult[any, any])
+	if !ok || r.Tag != 0 {
+		return res
+	}
+	return Ok[any, any](JsonValue{raw: r.OkValue})
+}
+
+func authVerifyTokenChecked(secret any, token any, checks jwtStrictChecks, site string) any {
 	keyBytes, errRes := coerceAuthSecret(secret, "verifyToken")
 	if errRes != nil {
 		return errRes
@@ -2550,21 +2833,10 @@ func Auth_verifyToken(secret any, token any) any {
 		logAuthBoundaryLeak("verifyToken", token)
 		return Err[any, any](ErrInvalidInput("verifyToken: expected String"))
 	}
-	parsed, err := jwt.Parse(tokStr, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, errors.New("unexpected signing method")
-		}
-		return keyBytes, nil
-	})
+	claims, err := parseHS256Strict(tokStr, keyBytes, checks)
 	if err != nil {
-		return Err[any, any](ErrFfi("verifyToken: " + err.Error()))
-	}
-	if !parsed.Valid {
+		logTokenRefused(site, err)
 		return Err[any, any](ErrPermissionDenied("verifyToken: invalid token"))
-	}
-	claims, ok := parsed.Claims.(jwt.MapClaims)
-	if !ok {
-		return Err[any, any](ErrPermissionDenied("verifyToken: bad claims"))
 	}
 	out := map[string]any{}
 	for k, v := range claims {
@@ -2587,23 +2859,64 @@ func Auth_register(db any, email any, password any) any {
 	}
 }
 
-func authRegisterBody(capDb, capEmail, capPw any) any {
-	{
-		d, ok := capDb.(*SkyDb)
-		if !ok {
-			return Err[any, any](ErrInvalidInput("auth.register: not a Db"))
-		}
-		// Use portable schema — `SERIAL`/`AUTOINCREMENT` varies, so use lowest
-		// common denominator and let each DB handle sequence.
-		schema := `CREATE TABLE IF NOT EXISTS users (
+// authSchemaReady records the Db handles whose auth tables are in place, so
+// the DDL runs once per handle, not on every register and login.
+var (
+	authSchemaMu    sync.Mutex
+	authSchemaReady = map[*sql.DB]bool{}
+	// authSchemaRuns counts DDL runs (a test reads it).
+	authSchemaRuns atomic.Int64
+)
+
+// authEnsureSchema creates the users table, adds users.disabled_at to an
+// older table, and creates the sign-in attempts table, once per handle.
+func authEnsureSchema(d *SkyDb) error {
+	authSchemaMu.Lock()
+	defer authSchemaMu.Unlock()
+	if authSchemaReady[d.conn] {
+		return nil
+	}
+	authSchemaRuns.Add(1)
+	// Portable schema: `SERIAL` / `AUTOINCREMENT` varies by dialect.
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS users (
 			id ` + autoIdColumn(d.driver) + `,
 			email TEXT UNIQUE NOT NULL,
 			password_hash TEXT NOT NULL,
 			role TEXT DEFAULT 'user',
 			created_at BIGINT NOT NULL,
 			disabled_at BIGINT
-		)`
-		if _, err := d.conn.Exec(schema); err != nil {
+		)`,
+	}
+	for _, q := range stmts {
+		if _, err := d.conn.Exec(q); err != nil {
+			return err
+		}
+	}
+	// Migrate users.disabled_at in idempotently on a pre-feature table.
+	if err := ensureUsersDisabledColumn(d); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`CREATE TABLE IF NOT EXISTS sky_auth_attempts (k TEXT NOT NULL, at BIGINT NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS sky_auth_attempts_k_at ON sky_auth_attempts (k, at)`,
+		`CREATE INDEX IF NOT EXISTS sky_auth_attempts_at ON sky_auth_attempts (at)`,
+	} {
+		if _, err := d.conn.Exec(q); err != nil {
+			return err
+		}
+	}
+	authSchemaReady[d.conn] = true
+	return nil
+}
+
+func authRegisterBody(capDb, capEmail, capPw any) any {
+	{
+		d, ok := capDb.(*SkyDb)
+		if !ok {
+			return Err[any, any](ErrInvalidInput("auth.register: not a Db"))
+		}
+		if err := authEnsureSchema(d); err != nil {
 			return Err[any, any](ErrFfi("auth.register create: " + err.Error()))
 		}
 		hashResult := Auth_hashPassword(capPw)
@@ -2647,10 +2960,181 @@ func autoIdColumn(driver string) string {
 	return "INTEGER PRIMARY KEY AUTOINCREMENT"
 }
 
-// Auth.login : Db -> String -> String -> Task Error (Dict String any)
-// Returns user row on success. Task-shaped per the Task-everywhere
-// doctrine.
+// ─── Sign-in limits ────────────────────────────────────────
+//
+// Failed sign-ins are counted in the app's own database (sky_auth_attempts,
+// shared by every replica on that database), one row per failure per key,
+// under hashed keys so the table holds no address or email in clear:
+//
+//   - pair   (email, client IP): `attempts` failures per window. Set by
+//     Auth.withAttemptLimit; Auth.loginWith only (it needs Auth.fromClient).
+//   - ip     (client IP):        20 × attempts, so one address cannot walk
+//     through many accounts. Auth.loginWith only.
+//   - email  (email):            10 × attempts, a looser ceiling over every
+//     address, so a guesser spread over many addresses is slowed while the
+//     owner, on an address of their own, still signs in until it is reached.
+//
+// Plain Auth.login knows no client address, so it applies only the per-email
+// ceiling. A success clears the pair's count. Over a limit, login answers a
+// PermissionDenied with the domain failure auth/TooManyAttempts (retryable,
+// retryAfter = the window) and runs no password check.
+//
+// Precedence: Auth.withAttemptLimit in code > SKY_AUTH_LOGIN_MAX_ATTEMPTS
+// (which may only LOWER the default) > the default (5 per 15 minutes).
+
+const (
+	authDefaultAttempts      = 5
+	authDefaultWindowSeconds = 15 * 60
+	authMaxAttempts          = 1000
+	authMaxWindowSeconds     = 24 * 60 * 60
+	authIPFactor             = 20
+	authEmailFactor          = 10
+)
+
+type authLimits struct {
+	attempts int
+	window   time.Duration
+}
+
+// authResolveLimits applies the precedence: a builder value (> 0) wins, else
+// the env var may lower the default, else the default.
+func authResolveLimits(attempts, windowSeconds int) authLimits {
+	n := authDefaultAttempts
+	if attempts > 0 {
+		n = attempts
+		if n > authMaxAttempts {
+			n = authMaxAttempts
+		}
+	} else if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("SKY_AUTH_LOGIN_MAX_ATTEMPTS"))); err == nil && v > 0 && v < n {
+		n = v
+	}
+	w := authDefaultWindowSeconds
+	if windowSeconds > 0 {
+		w = windowSeconds
+		if w > authMaxWindowSeconds {
+			w = authMaxWindowSeconds
+		}
+	}
+	return authLimits{attempts: n, window: time.Duration(w) * time.Second}
+}
+
+type authAttemptKey struct {
+	key   string
+	limit int
+	pair  bool
+}
+
+func authKeyHash(parts ...string) string {
+	h := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(h[:])
+}
+
+func authAttemptKeys(email, ip string, lim authLimits) []authAttemptKey {
+	e := strings.ToLower(strings.TrimSpace(email))
+	keys := []authAttemptKey{{authKeyHash("email", e), lim.attempts * authEmailFactor, false}}
+	if ip != "" {
+		keys = append(keys,
+			authAttemptKey{authKeyHash("pair", e, ip), lim.attempts, true},
+			authAttemptKey{authKeyHash("ip", ip), lim.attempts * authIPFactor, false})
+	}
+	return keys
+}
+
+// authAttemptsExceeded reports whether any key is at or over its limit.
+func authAttemptsExceeded(d *SkyDb, keys []authAttemptKey, lim authLimits, now time.Time) (bool, error) {
+	since := now.Add(-lim.window).Unix()
+	q := fmt.Sprintf("SELECT COUNT(*) FROM sky_auth_attempts WHERE k = %s AND at > %s", d.placeholder(1), d.placeholder(2))
+	for _, k := range keys {
+		var n int
+		if err := d.conn.QueryRow(q, k.key, since).Scan(&n); err != nil {
+			return false, err
+		}
+		if n >= k.limit {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// authLastPrune spaces out the deletion of expired attempt rows.
+var authLastPrune atomic.Int64
+
+func authRecordFailure(d *SkyDb, keys []authAttemptKey, now time.Time) {
+	q := fmt.Sprintf("INSERT INTO sky_auth_attempts (k, at) VALUES (%s, %s)", d.placeholder(1), d.placeholder(2))
+	for _, k := range keys {
+		if _, err := d.conn.Exec(q, k.key, now.Unix()); err != nil {
+			logStructured("error", "auth.login.attempt-record-failed", "error", err.Error())
+		}
+	}
+	if last := authLastPrune.Load(); now.Unix()-last >= 60 && authLastPrune.CompareAndSwap(last, now.Unix()) {
+		cutoff := now.Add(-authMaxWindowSeconds * time.Second).Unix()
+		if _, err := d.conn.Exec(fmt.Sprintf("DELETE FROM sky_auth_attempts WHERE at < %s", d.placeholder(1)), cutoff); err != nil {
+			logStructured("error", "auth.login.attempt-prune-failed", "error", err.Error())
+		}
+	}
+}
+
+func authClearPair(d *SkyDb, keys []authAttemptKey) {
+	for _, k := range keys {
+		if k.pair {
+			if _, err := d.conn.Exec(fmt.Sprintf("DELETE FROM sky_auth_attempts WHERE k = %s", d.placeholder(1)), k.key); err != nil {
+				logStructured("error", "auth.login.attempt-clear-failed", "error", err.Error())
+			}
+		}
+	}
+}
+
+// authInvalidCredentials is the ONE refusal for an unknown email, a wrong
+// password and a disabled account, so the answer tells a guesser nothing.
+func authInvalidCredentials() any {
+	return Err[any, any](ErrPermissionDenied("auth.login: invalid email or password"))
+}
+
+func authTooManyAttempts(lim authLimits) any {
+	f := DomainFailure{
+		Domain:       "auth",
+		Code:         "TooManyAttempts",
+		Retryable:    true,
+		RetryAfterMs: int(lim.window / time.Millisecond),
+	}
+	return Err[any, any](ErrDomain(errKindPermissionDenied,
+		"auth.login: too many failed sign-in attempts; try again later", f))
+}
+
+// Auth.login : Db -> String -> String -> Task Error Int
+// Returns the user id on success. Applies the per-email ceiling only.
 func Auth_login(db any, email any, password any) any {
+	return authLoginTask(db, email, password, "", 0, 0)
+}
+
+// AuthK_loginWith backs Auth.loginWith (the LoginOptions builder): the
+// per-(email, IP), per-IP and per-email limits. attempts / windowSeconds of 0
+// mean "not set in code".
+func AuthK_loginWith(db any, email any, password any, clientIp any, attempts any, windowSeconds any) any {
+	ip, _ := clientIp.(string)
+	return authLoginTask(db, email, password, authClientKey(ip), AsInt(attempts), AsInt(windowSeconds))
+}
+
+// authClientKey turns a client address into the key the limits count: the
+// port is dropped (it changes per connection), an IPv4-mapped IPv6 address
+// is its IPv4 address, and an IPv6 address counts by its /64 (one client
+// holds a whole /64). Anything that does not parse is used as given.
+func authClientKey(addr string) string {
+	a := strings.TrimSpace(addr)
+	if host, _, err := net.SplitHostPort(a); err == nil {
+		a = host
+	}
+	ip := net.ParseIP(a)
+	if ip == nil {
+		return a
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
+func authLoginTask(db, email, password any, ip string, attempts, windowSeconds int) any {
 	capDb, capEmail, capPw := db, email, password
 	return func() any {
 		return WithAuthSpan("login", func() any {
@@ -2658,41 +3142,68 @@ func Auth_login(db any, email any, password any) any {
 			if !ok {
 				return Err[any, any](ErrInvalidInput("auth.login: not a Db"))
 			}
-			// Migrate users.disabled_at in idempotently so the SELECT below can
-			// read it on a pre-feature table (register now creates the column,
-			// but existing tables predate it). Dialect-safe; no-op when present.
-			if err := ensureUsersDisabledColumn(d); err != nil {
+			if err := authEnsureSchema(d); err != nil {
 				return Err[any, any](ErrFfi("auth.login migrate: " + err.Error()))
 			}
+			em := fmt.Sprintf("%v", capEmail)
+			pw, _ := capPw.(string)
+			lim := authResolveLimits(attempts, windowSeconds)
+			keys := authAttemptKeys(em, ip, lim)
+			now := time.Now()
+			if over, err := authAttemptsExceeded(d, keys, lim, now); err != nil {
+				return Err[any, any](ErrFfi("auth.login: " + err.Error()))
+			} else if over {
+				return authTooManyAttempts(lim)
+			}
 			row := d.conn.QueryRow(
-				fmt.Sprintf("SELECT id, email, password_hash, role, disabled_at FROM users WHERE email = %s", d.placeholder(1)),
-				fmt.Sprintf("%v", capEmail),
+				fmt.Sprintf("SELECT id, password_hash, disabled_at FROM users WHERE email = %s", d.placeholder(1)),
+				em,
 			)
 			var id int
-			var em, hash, role string
+			var hash string
 			var disabledAt sql.NullInt64
-			if err := row.Scan(&id, &em, &hash, &role, &disabledAt); err != nil {
-				return Err[any, any](ErrFfi("auth.login: " + err.Error()))
+			if err := row.Scan(&id, &hash, &disabledAt); err != nil {
+				if !errors.Is(err, sql.ErrNoRows) {
+					return Err[any, any](ErrFfi("auth.login: " + err.Error()))
+				}
+				// Unknown email: verify against a dummy hash, so this path
+				// costs what a wrong password costs.
+				authPasswordVerify(pw, authDummyHash())
+				authRecordFailure(d, keys, now)
+				return authInvalidCredentials()
 			}
-			// Lock-out (disableUser): a disabled user is rejected BEFORE the
-			// bcrypt verify — the re-login lock-out. verifyPassword is never
-			// reached, so a disabled user cannot re-authenticate even with the
-			// correct password.
+			matched, needsRehash := authPasswordVerify(pw, hash)
+			if !matched {
+				authRecordFailure(d, keys, now)
+				return authInvalidCredentials()
+			}
+			// Lock-out (disableUser), checked AFTER the verify so a disabled
+			// account answers exactly as a wrong password does, in the same
+			// time. A disabled user cannot sign in even with the right password.
 			if disabledAt.Valid && disabledAt.Int64 > 0 {
-				return Err[any, any](ErrPermissionDenied("auth.login: account disabled"))
+				return authInvalidCredentials()
 			}
-			ok2 := Auth_verifyPassword(capPw, hash)
-			if b, isB := ok2.(bool); !isB || !b {
-				return Err[any, any](ErrPermissionDenied("auth.login: invalid credentials"))
+			authClearPair(d, keys)
+			if needsRehash {
+				authRehash(d, id, pw)
 			}
-			// Contract: `login : Db -> String -> String -> Task Error Int` returns
-			// the user id (matching `register` + the doc comment). Previously this
-			// returned a `map{id,email,role}` — a record the typed contract never
-			// promised, so well-typed Sky code (expecting Int) mis-coerced it (#3).
-			_ = em
-			_ = role
+			// Contract: `login : Db -> String -> String -> Task Error Int`
+			// returns the user id (#3).
 			return Ok[any, any](id)
 		})
+	}
+}
+
+// authRehash replaces a matched bcrypt (or below-default Argon2id) hash with
+// a current Argon2id hash. A failure is logged; the sign-in still succeeds.
+func authRehash(d *SkyDb, id int, pw string) {
+	h, err := argon2Hash(pw, argon2Defaults)
+	if err == nil {
+		_, err = d.conn.Exec(fmt.Sprintf("UPDATE users SET password_hash = %s WHERE id = %s",
+			d.placeholder(1), d.placeholder(2)), h, id)
+	}
+	if err != nil {
+		logStructured("error", "auth.login.rehash-failed", "error", err.Error())
 	}
 }
 

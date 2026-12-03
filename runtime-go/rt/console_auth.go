@@ -170,7 +170,7 @@ func consoleTokenAuth(secret string, inner http.Handler) http.Handler {
 			consoleAuth401(w, r)
 			return
 		}
-		// Expiry already enforced by jwt.Parse, but read it back for
+		// Expiry already enforced by parseHS256Strict, but read it back for
 		// the JTI map's pruning window.
 		var expUnix int64
 		if expF, ok := claims["exp"].(float64); ok {
@@ -277,17 +277,9 @@ func expectedConsoleAud() string {
 // signature, wrong method, expired, malformed) as a uniform fail
 // — no specific error path leaks to the caller.
 func verifyConsoleJwt(tok string, key []byte) (jwt.MapClaims, bool) {
-	parsed, err := jwt.Parse(tok, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, errConsoleAuthBadMethod
-		}
-		return key, nil
-	})
-	if err != nil || !parsed.Valid {
-		return nil, false
-	}
-	claims, ok := parsed.Claims.(jwt.MapClaims)
-	if !ok {
+	claims, err := parseHS256Strict(tok, key, jwtStrictChecks{})
+	if err != nil {
+		logTokenRefused("console", err)
 		return nil, false
 	}
 	return claims, true
@@ -308,18 +300,6 @@ func mintConsoleSession(key []byte, claims jwt.MapClaims) (string, error) {
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, mc)
 	return tok.SignedString(key)
 }
-
-// errConsoleAuthBadMethod is the sentinel returned to jwt.Parse's
-// key callback when the signing method isn't HMAC. Surfaces as a
-// generic parse error to the caller — never reaches the client.
-var errConsoleAuthBadMethod = stringError("console-auth: unexpected signing method")
-
-// stringError lets us declare named errors without importing
-// "errors" (avoids the import-cycle / duplicate-import warnings
-// some of Sky's runtime files trip).
-type stringError string
-
-func (e stringError) Error() string { return string(e) }
 
 // consoleAuth401 writes a small landing page when the user hits
 // /_sky/console with no valid token or cookie. The page is

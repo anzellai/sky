@@ -3,22 +3,40 @@
 -- Two-tier API: pure crypto helpers (`hashPassword` /
 -- `verifyPassword` / `signToken` / `verifyToken` /
 -- `passwordStrength`) return `Result Error _`; the higher-level
--- DB-touching flows (`register` / `login` / `setRole`) return
--- `Task Error _` because they read + write to the user store.
+-- DB-touching flows (`register` / `login` / `loginWith` / `setRole`)
+-- return `Task Error _` because they read + write to the user store.
 --
--- Bcrypt cost defaults to 12 for `hashPassword`; use
--- `hashPasswordCost` to override (10 for tests, 14+ for high
--- security).
+-- Passwords are hashed with Argon2id (RFC 9106; 19 MiB, 2 passes, 1 lane,
+-- the OWASP minimum). `verifyPassword` and `login` also accept the bcrypt
+-- hashes earlier releases stored, and `login` replaces such a hash with an
+-- Argon2id one on the next successful sign-in. `hashPasswordWith` raises
+-- the parameters; nothing lowers them.
+--
+-- Tokens are HS256 JWTs: `verifyToken` accepts only HS256, requires `exp`,
+-- allows 30 seconds of clock skew, and answers every refusal with one
+-- `PermissionDenied` text (the reason goes to the server log).
 module Std.Auth exposing
     ( register
     , login
+    , loginWith
+    , LoginOptions
+    , loginOptions
+    , fromClient
+    , withAttemptLimit
     , setRole
     , hashPassword
     , hashPasswordCost
+    , PasswordHasher
+    , argon2id
+    , withMemoryKiB
+    , withIterations
+    , withParallelism
+    , hashPasswordWith
     , verifyPassword
     , passwordStrength
     , signToken
     , verifyToken
+    , verifyTokenWith
     , signTokenWithClaims
     , verifyTokenWithAlgorithm
     , signSlidingToken
@@ -36,6 +54,7 @@ import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
 import Sky.Core.Json.Encode exposing (Value)
 import Sky.Core.Jwt as Jwt
+import Sky.Core.Maybe as Maybe exposing (Maybe(..))
 import Sky.Core.Secret exposing (Secret)
 import Sky.Core.Task as Task
 
@@ -48,11 +67,86 @@ register =
     Ffi.kernel "Auth_register"
 
 
--- | `login db email password` — authenticate.  Returns the user
--- id on success.
+-- | `login db email password` — authenticate. Returns the user id on
+-- success.
+--
+-- An unknown email, a wrong password and a disabled account all fail with
+-- the same `PermissionDenied` ("invalid email or password"), in the same
+-- time (an unknown email still runs a password check). A bcrypt hash, or an
+-- Argon2id hash below the current parameters, is re-hashed on success.
+--
+-- Failed sign-ins are counted in the database (the `sky_auth_attempts`
+-- table, shared by every replica). `login` knows no client address, so it
+-- applies only a per-email ceiling: 50 failures per 15 minutes. Past it the
+-- answer is `PermissionDenied` with the domain failure `auth` /
+-- `TooManyAttempts` (retryable, `Error.retryAfter` gives the window). For
+-- the tighter per-address limits, use `loginWith`.
 login : Db -> String -> String -> Task Error Int
 login =
     Ffi.kernel "Auth_login"
+
+-- | Options for `loginWith`. Build them with `loginOptions`, `fromClient`
+-- and `withAttemptLimit`.
+type LoginOptions
+    = LoginOptions { clientIp : String, attempts : Int, windowSeconds : Int }
+
+
+-- | The default options: no client address, 5 failed attempts per 15
+-- minutes. `SKY_AUTH_LOGIN_MAX_ATTEMPTS` may LOWER the 5 when the code does
+-- not call `withAttemptLimit`.
+loginOptions : LoginOptions
+loginOptions =
+    LoginOptions { clientIp = "", attempts = 0, windowSeconds = 0 }
+
+
+-- | `fromClient address options` — the client's IP address, so the limits
+-- can tell one guesser from the account's owner. Pass the address the
+-- request came from (`req.remoteAddr` behind no proxy, else the address
+-- your trusted proxy reports). A port is dropped, and an IPv6 address
+-- counts by its /64. Without it, only the per-email ceiling applies.
+fromClient : String -> LoginOptions -> LoginOptions
+fromClient address options =
+    case options of
+
+        LoginOptions o ->
+            LoginOptions { o | clientIp = address }
+
+
+-- | `withAttemptLimit attempts windowSeconds options` — at most `attempts`
+-- failed sign-ins for one (email, address) pair per `windowSeconds`
+-- (1 to 1000 attempts, 1 second to 1 day). One address may fail 20 times
+-- that across all accounts, and one email 10 times that across all
+-- addresses. The code value wins over the environment.
+withAttemptLimit : Int -> Int -> LoginOptions -> LoginOptions
+withAttemptLimit attempts windowSeconds options =
+    case options of
+
+        LoginOptions o ->
+            LoginOptions
+                { o | attempts = attempts, windowSeconds = windowSeconds }
+
+
+-- | `loginWith options db email password` — `login` with per-address
+-- limits. With the defaults and `fromClient`, one address gets 5 failed
+-- attempts per email per 15 minutes and 100 across all emails; one email
+-- gets 50 across all addresses, so its owner, on an address of their own,
+-- still signs in while a guesser is held back.
+--
+--     Auth.loginOptions
+--         |> Auth.fromClient req.remoteAddr
+--         |> Auth.withAttemptLimit 5 900
+--         |> (\opts -> Auth.loginWith opts db email password)
+loginWith : LoginOptions -> Db -> String -> String -> Task Error Int
+loginWith options db email password =
+    case options of
+
+        LoginOptions o ->
+            loginChecked db email password o.clientIp o.attempts o.windowSeconds
+
+
+loginChecked : Db -> String -> String -> String -> Int -> Int -> Task Error Int
+loginChecked =
+    Ffi.kernel "AuthK_loginWith"
 
 
 -- | `setRole db userId role` — assign a role to the user.
@@ -62,20 +156,87 @@ setRole =
 
 
 -- ─── Pure crypto (Result) ──────────────────────────────────────────
--- | Bcrypt hash with default cost (12).
+-- | `hashPassword password` — an Argon2id hash (PHC string
+-- `$argon2id$v=19$m=19456,t=2,p=1$…`) with a fresh 16-byte salt. The
+-- password must be 8 to 72 bytes. At most 128 MiB of hashing memory is in
+-- use at once across the process; more concurrent hashes wait.
 hashPassword : String -> Result Error String
 hashPassword =
     Ffi.kernel "Auth_hashPassword"
 
 
--- | Bcrypt hash with explicit cost — `hashPasswordCost password
--- cost`.  Use 10 for tests, 14+ for high security.
+-- | `hashPasswordCost password cost` — a bcrypt hash at an explicit cost.
+-- A cost below 10 is refused with `InvalidInput`, except in test mode
+-- (`sky test`), where a low cost keeps a suite fast. New code should use
+-- `hashPassword` (Argon2id).
 hashPasswordCost : String -> Int -> Result Error String
 hashPasswordCost =
     Ffi.kernel "Auth_hashPasswordCost"
 
+-- | Argon2id parameters for `hashPasswordWith`. Start from `argon2id` (the
+-- defaults) and raise them with `withMemoryKiB`, `withIterations` and
+-- `withParallelism`.
+type PasswordHasher
+    = PasswordHasher { memoryKiB : Int, iterations : Int, parallelism : Int }
 
--- | `verifyPassword password hash` — constant-time bcrypt verify.
+
+-- | The default Argon2id parameters: 19456 KiB (19 MiB), 2 iterations,
+-- 1 lane (RFC 9106 / OWASP minimum).
+argon2id : PasswordHasher
+argon2id =
+    PasswordHasher { memoryKiB = 19456, iterations = 2, parallelism = 1 }
+
+
+-- | Memory per hash in KiB: 19456 to 262144 (256 MiB).
+withMemoryKiB : Int -> PasswordHasher -> PasswordHasher
+withMemoryKiB n hasher =
+    case hasher of
+
+        PasswordHasher h ->
+            PasswordHasher { h | memoryKiB = n }
+
+
+-- | Passes over the memory: 2 to 16.
+withIterations : Int -> PasswordHasher -> PasswordHasher
+withIterations n hasher =
+    case hasher of
+
+        PasswordHasher h ->
+            PasswordHasher { h | iterations = n }
+
+
+-- | Lanes: 1 to 16.
+withParallelism : Int -> PasswordHasher -> PasswordHasher
+withParallelism n hasher =
+    case hasher of
+
+        PasswordHasher h ->
+            PasswordHasher { h | parallelism = n }
+
+
+-- | `hashPasswordWith hasher password` — an Argon2id hash with the
+-- hasher's parameters. A parameter below the default or above its cap is
+-- `InvalidInput`: parameters may only go up.
+--
+--     Auth.argon2id
+--         |> Auth.withMemoryKiB 65536
+--         |> Auth.withIterations 3
+--         |> (\h -> Auth.hashPasswordWith h password)
+hashPasswordWith : PasswordHasher -> String -> Result Error String
+hashPasswordWith hasher password =
+    case hasher of
+
+        PasswordHasher h ->
+            hashArgon2id h.memoryKiB h.iterations h.parallelism password
+
+
+hashArgon2id : Int -> Int -> Int -> String -> Result Error String
+hashArgon2id =
+    Ffi.kernel "AuthK_hashPasswordWith"
+
+
+-- | `verifyPassword password hash` — does the password match a stored
+-- Argon2id or bcrypt hash? A malformed or tampered hash does not match.
 verifyPassword : String -> String -> Result Error Bool
 verifyPassword =
     Ffi.kernel "Auth_verifyPassword"
@@ -106,6 +267,33 @@ signToken =
 verifyToken : Secret -> String -> Result Error Value
 verifyToken =
     Ffi.kernel "Auth_verifyTokenT"
+
+
+-- | `verifyTokenWith { audience, issuer } secret token` — `verifyToken`,
+-- and also: `Just aud` requires the token's `aud` claim to name `aud`,
+-- `Just iss` requires its `iss` claim to be `iss`. `Nothing` skips that
+-- check. Sign such a token with `signTokenWithClaims` (`Jwt.audience`,
+-- `Jwt.issuer`).
+--
+--     Auth.verifyTokenWith { audience = Just "api", issuer = Just "auth.example" } secret token
+verifyTokenWith :
+    { audience : Maybe String
+    , issuer : Maybe String
+    }
+    -> Secret
+    -> String
+    -> Result Error Value
+verifyTokenWith checks secret token =
+    verifyTokenChecked
+        secret
+        (Maybe.withDefault "" checks.audience)
+        (Maybe.withDefault "" checks.issuer)
+        token
+
+
+verifyTokenChecked : Secret -> String -> String -> String -> Result Error Value
+verifyTokenChecked =
+    Ffi.kernel "AuthK_verifyTokenChecked"
 
 
 -- | `signSlidingToken secret claims { windowSeconds, maxLifetimeSeconds }` —
@@ -152,7 +340,8 @@ setSlidingCookie =
 -- | The access state of a user, as reported by `userAccessState`.
 --
 --   - `Disabled` — the user is BANNED (`disableUser`); checked FIRST, and
---     enforced in `login` before the password verify (the re-login lock-out).
+--     enforced in `login` (after the password check, with the same refusal
+--     as a wrong password, so a guesser cannot tell a banned account apart).
 --   - `Revoked` — the user's existing sessions/tokens were invalidated
 --     (`revokeUser`); a token/session whose issue time predates the revoke is
 --     revoked, but a FRESH login after the revoke is Active again (revoke != ban).
@@ -181,9 +370,9 @@ revokeUser =
 
 
 -- | `disableUser db userId` — BAN the user: sets `users.disabled_at`. The
--- built-in `login` rejects a disabled user BEFORE the bcrypt verify, so they
--- cannot re-authenticate, and a live session is evicted on its next
--- interaction. Reverse with `enableUser`.
+-- built-in `login` refuses a disabled user even with the right password
+-- (the same refusal as a wrong password), and a live session is evicted on
+-- its next interaction. Reverse with `enableUser`.
 disableUser : Db -> String -> Task Error ()
 disableUser =
     Ffi.kernel "Auth_disableUser"
@@ -264,7 +453,9 @@ signTokenWithClaims alg claims =
 
 
 -- | `verifyTokenWithAlgorithm alg now token` — typed-builder
--- mirror of `verifyToken` that delegates to `Sky.Core.Jwt.decode`.
+-- mirror of `verifyToken` that delegates to `Sky.Core.Jwt.decode`
+-- (header alg checked, `exp` required). For an Ed25519 token use
+-- `Jwt.eddsaVerify publicKey`.
 -- The `now : Int` argument is the current unix-SECONDS used for
 -- `exp` / `nbf` window checks (the same unit `Jwt.expiresAt` stamps).
 --

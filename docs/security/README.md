@@ -15,6 +15,15 @@ only a fallback, and it can only make a setting safer.
 | Setting | Builder | Environment fallback | Default |
 |---|---|---|---|
 <!-- one row per setting; each phase adds its own rows -->
+| Password hash (Argon2id) | `Auth.hashPasswordWith (Auth.argon2id \|> Auth.withMemoryKiB n \|> Auth.withIterations t \|> Auth.withParallelism p)` (may only raise) | none | m=19456 KiB, t=2, p=1, 16-byte salt, 32-byte key. bcrypt hashes verify and are re-hashed at sign-in |
+| Argon2id memory in use at once | none | none | 128 MiB across the process (more hashes wait) |
+| bcrypt cost (`Auth.hashPasswordCost`) | the cost argument | none | 10 or more (lower only in test mode) |
+| Sign-in limits | `Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit n windowSeconds)` | `SKY_AUTH_LOGIN_MAX_ATTEMPTS` (may only lower `n`) | `n` = 5 per (email, address), 20n per address, 10n per email, per 15 minutes. Plain `Auth.login`: 10n per email |
+| Token verification (`Auth.verifyToken`, Sky.Spa cookie, console) | `Auth.verifyTokenWith { audience, issuer }` adds checks | none | HS256 only, `exp` required, 30 s skew |
+| HS256 secret minimum | none | none | 32 bytes (`Auth.signToken`, `Jwt.hs256`) |
+| RSA key minimum (`Jwt.rs256`, `Crypto.rsaSha256*`) | none | none | 2048 bits to sign and verify (new keys: 3072 or Ed25519), odd exponent of 3 or more |
+| `Jwt.decode` | `Jwt.decodeWith { requireExpiry, audience, issuer, leeway }` | none | header `alg` must match, integer `exp` required, no leeway (`decodeWith` allows 0 to 300 s) |
+| Test seams in production | none | none (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN` are refused at start-up) | refused |
 
 ## Supply chain verification
 

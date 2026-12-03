@@ -419,3 +419,38 @@ func TestTheProvisionCacheIsSearchedNewestMajorFirst(t *testing.T) {
 		t.Fatalf("cache order = %v, want %v (9.6 must not sort above 14)", versions, want)
 	}
 }
+
+// A regular-file member whose path already holds a symlink replaces the link;
+// it is never written THROUGH it (GNU tar's unlink-and-retry). Two published
+// archives the runtime pins depend on it: the Linux python-build-standalone
+// tarballs carry `terminfo/N/NCR260VT300WPP -> ../n/ncr260vt300wpp` next to
+// the file itself, and on a case-insensitive file system (macOS) the link and
+// the file are the same path, so the link points at itself and opening it
+// fails with "too many levels of symbolic links".
+func TestExtractReplacesASymlinkWithALaterFileMember(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "runtime")
+	archive := makeTarGz(t, []tarEntry{
+		{name: "d/", mode: 0o755, typeflag: tar.TypeDir},
+		{name: "d/f", body: "original", mode: 0o644},
+		{name: "d/l", mode: 0o777, typeflag: tar.TypeSymlink, link: "f"},
+		{name: "d/l", body: "replacement", mode: 0o644},
+		{name: "d/self", mode: 0o777, typeflag: tar.TypeSymlink, link: "self"},
+		{name: "d/self", body: "file", mode: 0o644},
+	})
+	if err := extractTarGz(bytes.NewReader(archive), dest); err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "d", "f")); string(b) != "original" {
+		t.Fatalf("a file member was written through a symlink: d/f is %q", b)
+	}
+	for name, want := range map[string]string{"l": "replacement", "self": "file"} {
+		p := filepath.Join(dest, "d", name)
+		fi, err := os.Lstat(p)
+		if err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("d/%s should be a regular file now: %v %v", name, fi, err)
+		}
+		if b, _ := os.ReadFile(p); string(b) != want {
+			t.Fatalf("d/%s = %q, want %q", name, b, want)
+		}
+	}
+}

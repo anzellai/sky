@@ -151,6 +151,7 @@
   "runtime_read_literal_sky_names": [
     "SKY_ADMIN_TOKEN",
     "SKY_APP_URL",
+    "SKY_AUTH_LOGIN_MAX_ATTEMPTS",
     "SKY_CONSOLE_AUTH",
     "SKY_CONSOLE_DB_PATH",
     "SKY_CONSOLE_EMBED",
@@ -302,11 +303,11 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 190,
+    "documented_names": 191,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 20,
     "read_without_doc": 25,
-    "runtime_read_literal_sky_names": 49,
+    "runtime_read_literal_sky_names": 50,
     "runtime_read_suffixes": 76,
     "seeded_suffixes": 20,
     "seeded_without_reader": 0,

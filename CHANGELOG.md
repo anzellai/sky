@@ -156,7 +156,58 @@ Found during P1a (fixed by what the new gates reported):
 
 ### P3: Auth and crypto
 
-<!-- P3: pending -->
+- **One strict token parser.** `Auth.verifyToken`, `Auth.verifyTokenWith`,
+  the Sky.Spa session cookie, sliding auth and the Sky Console handshake
+  accept HS256 only (HS384, HS512 and `none` are refused), require `exp`,
+  check that `iat` is not in the future and allow 30 s of clock skew
+  (`runtime-go/rt/jwt_strict.go`). Every refusal is one `PermissionDenied`
+  text. The reason goes to the server log. A gate keeps JWT parsing in that
+  one file. New `Auth.verifyTokenWith { audience, issuer }`.
+- **`Sky.Core.Jwt` is strict.** `Jwt.decode` checks that the header `alg` is
+  the algorithm you pass, requires `exp`, and refuses an `exp` or `nbf` that
+  is not an integer. New `Jwt.decodeWith { requireExpiry, audience, issuer,
+  leeway }`. New `Jwt.eddsa` / `Jwt.eddsaVerify`: Ed25519 (`EdDSA`) tokens
+  signed with a `Std.Crypto.Sign` key.
+- **Key floors.** `Jwt.hs256` refuses a secret under 32 bytes, as
+  `Auth.signToken` already did. RS256 signing and verifying refuse an RSA key
+  under 2048 bits (GitHub App and service account keys are 2048 and still
+  work; make new keys 3072 bits, or use `Jwt.eddsa`). The public exponent must be odd and at least 3.
+- **Argon2id passwords.** `Auth.hashPassword`, `Auth.register` and every
+  re-hash use Argon2id (RFC 9106: 19 MiB, 2 passes, 1 lane, PHC string).
+  Verification still accepts bcrypt, and `Auth.login` replaces a bcrypt hash
+  (or an Argon2id hash below the defaults) on the next successful sign-in.
+  `Auth.hashPasswordWith (Auth.argon2id |> Auth.withMemoryKiB n …)` raises the
+  parameters and refuses lower ones. At most 128 MiB of hashing memory is in
+  use at once. A burst of sign-ins waits. `Auth.hashPasswordCost` below 10 is
+  refused outside test mode.
+- **Sign-in.** `Auth.login` gives one refusal ("invalid email or password")
+  for an unknown email, a wrong password and a disabled account, runs a dummy
+  password check for an unknown email and checks the disabled flag after the
+  password check. Failed sign-ins are counted in the app's database
+  (`sky_auth_attempts`, hashed keys). New `Auth.loginWith (Auth.loginOptions
+  |> Auth.fromClient ip |> Auth.withAttemptLimit n window)` limits each
+  (email, address) pair (default 5 per 15 minutes), each address (20 times
+  that) and each email (10 times that), so the owner on another address still
+  signs in. Plain `Auth.login` applies only the per-email ceiling. Over a
+  limit the answer is `PermissionDenied` with the domain failure `auth` /
+  `TooManyAttempts`. `SKY_AUTH_LOGIN_MAX_ATTEMPTS` may only lower the
+  default. The auth tables are created once per `Db` handle.
+- **`Sky.Core.Random` uses `crypto/rand`** (unbiased ranges. A failing source
+  is an `Err`). `math/rand` is gone from `rt.go`. A gate allows it only in
+  files that need predictable values (jitter, seeded fuzz, fixtures), each
+  with its reason.
+- **Production refuses test seams.** With `ENV` set to a production value, an
+  app refuses to start when `SKY_TEST_MODE`, `SKY_TEST_CLOCK_MS`,
+  `SKY_TEST_SEED`, `SKY_TEST_MOCKS_DIR`, `SKY_TEST_LOG_CAPTURE`,
+  `SKY_EMAIL_DRY_RUN` or `SKY_LEAK_PROBE_TOKEN` is set, and names them.
+- **Crypto names.** New `Crypto.legacySha1` / `Crypto.legacyMd5` (not for
+  security). `Crypto.sha1` / `Crypto.md5` stay as deprecated aliases. New
+  `Crypto.hmacSha256Verify` (constant time). `Crypto.aesKeyFromPassword` /
+  `chachaKeyFromPassword` are deprecated for new data and warn once.
+- **Gates.** TLS configurations keep `X25519MLKEM768` and TLS 1.2 or higher. Ed25519 refuses a non-canonical `S`. `Bytes` keeps invalid UTF-8 byte for
+  byte. The bundle extractor replaces a symlink with a later file member
+  instead of writing through it (the Linux CPython archives failed to unpack
+  on macOS). See `docs/migration/v0.32.md`.
 
 
 ### P4: Checker hardening

@@ -1,0 +1,386 @@
+module Jwt.JwtStrictTest exposing (tests)
+
+-- Sky.Core.Jwt strict verification (v0.32.6): the header alg must be the
+-- algorithm the caller passes, exp is required, exp / nbf must be integers,
+-- an HS256 secret must be at least 32 bytes, and EdDSA (Ed25519) tokens
+-- sign and verify. decodeWith adds aud / iss checks and a leeway.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.Encoding as Encoding
+import Sky.Core.Crypto as Crypto
+import Sky.Core.Jwt as Jwt
+import Sky.Core.Secret as Secret exposing (Secret)
+import Sky.Core.Error as Error exposing (ErrorKind(..))
+import Std.Crypto.Sign as Sign
+import Sky.Test as Test exposing (Test)
+
+
+secret : Secret
+secret =
+    Secret.unsafeFromString "0123456789abcdef0123456789abcdef"
+
+
+alg : Jwt.Algorithm
+alg =
+    Jwt.hs256 secret
+
+
+b64u : String -> String
+b64u s =
+    Encoding.base64Encode s |> String.replace "+" "-" |> String.replace "/" "_"
+        |> String.replace "=" ""
+
+
+-- A token with a header and a payload chosen by the test, HMAC-signed with
+-- the test secret.
+handMade : String -> String -> String
+handMade header payload =
+    let
+        input = b64u header ++ "." ++ b64u payload
+        sig =
+            Crypto.hmacSha256 (Secret.reveal secret) input |> Encoding.hexDecode
+                |> Result.map b64u
+                |> Result.withDefault "BAD"
+    in
+        input ++ "." ++ sig
+
+
+hs256Header : String
+hs256Header =
+    """{"alg":"HS256","typ":"JWT"}"""
+
+
+signed : Jwt.Claims -> String
+signed c =
+    Result.withDefault "ENCODE_FAILED" (Jwt.encode alg c)
+
+
+edKey : Result Error.Error Sign.SecretKey
+edKey =
+    Sign.secretKeyFromBytes
+        (Secret.unsafeFromString "abcdefghijklmnopqrstuvwxyz012345")
+
+
+edRoundTrip : Result Error.Error String
+edRoundTrip =
+    edKey
+        |> Result.andThen
+               (\k ->
+                   Jwt.encode
+                       (Jwt.eddsa k)
+                       (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt 2000)
+                       |> Result.andThen
+                              (Jwt.decode
+                                  (Jwt.eddsaVerify (Sign.publicKey k))
+                                  1000))
+
+
+opts : Jwt.DecodeOptions
+opts =
+    { requireExpiry = True, audience = Nothing, issuer = Nothing, leeway = 0 }
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Jwt strict decode"
+          [ Test.test
+                "a token with no exp is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decode
+                            alg
+                            1000
+                            (signed (Jwt.claims |> Jwt.subject "u1"))))
+          , Test.test
+                "a token with exp decodes"
+                (\_ ->
+                    Test.ok
+                        (Jwt.decode
+                            alg
+                            1000
+                            (signed (Jwt.claims |> Jwt.expiresAt 2000))))
+          , Test.test
+                "requireExpiry = False accepts a token with no exp"
+                (\_ ->
+                    Test.ok
+                        (Jwt.decodeWith
+                            { opts | requireExpiry = False }
+                            alg
+                            1000
+                            (signed (Jwt.claims |> Jwt.subject "u1"))))
+          , Test.test
+                "a float exp is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decode
+                            alg
+                            1000
+                            (handMade hs256Header """{"exp":2000.5}""")))
+          , Test.test
+                "a string exp is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decode
+                            alg
+                            1000
+                            (handMade hs256Header """{"exp":"2000"}""")))
+          , Test.test
+                "a float nbf is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decode
+                            alg
+                            1000
+                            (handMade hs256Header """{"exp":2000,"nbf":10.5}""")))
+          , Test.test
+                "an integer exp in a hand-made token decodes"
+                (\_ ->
+                    Test.ok
+                        (Jwt.decode
+                            alg
+                            1000
+                            (handMade hs256Header """{"exp":2000}""")))
+          , Test.test
+                "a header alg of HS512 is refused for hs256"
+                (\_ ->
+                    Test.err
+                        (Jwt.decode
+                            alg
+                            1000
+                            (handMade
+                                """{"alg":"HS512","typ":"JWT"}"""
+                                """{"exp":2000}""")))
+          , Test.test
+                "a header alg of none is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decode
+                            alg
+                            1000
+                            (handMade """{"alg":"none"}""" """{"exp":2000}""")))
+          , Test.test
+                "a header with no alg is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decode
+                            alg
+                            1000
+                            (handMade """{"typ":"JWT"}""" """{"exp":2000}""")))
+          , Test.test
+                "leeway accepts a token just past exp"
+                (\_ ->
+                    Test.ok
+                        (Jwt.decodeWith
+                            { opts | leeway = 30 }
+                            alg
+                            2010
+                            (signed (Jwt.claims |> Jwt.expiresAt 2000))))
+          , Test.test
+                "leeway does not stretch past its seconds"
+                (\_ ->
+                    Test.err
+                        (Jwt.decodeWith
+                            { opts | leeway = 30 }
+                            alg
+                            2031
+                            (signed (Jwt.claims |> Jwt.expiresAt 2000))))
+          , Test.test
+                "leeway is capped at 300 seconds"
+                (\_ ->
+                    Test.err
+                        (Jwt.decodeWith
+                            { opts | leeway = 100000 }
+                            alg
+                            2400
+                            (signed (Jwt.claims |> Jwt.expiresAt 2000))))
+          ]
+    , Test.suite
+          "Jwt audience and issuer"
+          [ Test.test
+                "matching aud and iss decode"
+                (\_ ->
+                    Test.ok
+                        (Jwt.decodeWith
+                            { opts
+                                | audience = Just "api"
+                                , issuer = Just "auth"
+                            }
+                            alg
+                            1000
+                            (signed
+                                (Jwt.claims |> Jwt.audience "api"
+                                    |> Jwt.issuer "auth"
+                                    |> Jwt.expiresAt 2000))))
+          , Test.test
+                "aud as a list decodes when it names the audience"
+                (\_ ->
+                    Test.ok
+                        (Jwt.decodeWith
+                            { opts | audience = Just "api" }
+                            alg
+                            1000
+                            (handMade
+                                hs256Header
+                                """{"exp":2000,"aud":["web","api"]}""")))
+          , Test.test
+                "a wrong audience is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decodeWith
+                            { opts | audience = Just "api" }
+                            alg
+                            1000
+                            (signed
+                                (Jwt.claims |> Jwt.audience "web"
+                                    |> Jwt.expiresAt 2000))))
+          , Test.test
+                "a missing audience is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decodeWith
+                            { opts | audience = Just "api" }
+                            alg
+                            1000
+                            (signed (Jwt.claims |> Jwt.expiresAt 2000))))
+          , Test.test
+                "a wrong issuer is refused"
+                (\_ ->
+                    Test.err
+                        (Jwt.decodeWith
+                            { opts | issuer = Just "auth" }
+                            alg
+                            1000
+                            (signed
+                                (Jwt.claims |> Jwt.issuer "evil"
+                                    |> Jwt.expiresAt 2000))))
+          ]
+    , Test.suite
+          "Jwt key floors"
+          [ Test.test
+                "hs256 encode refuses a 31-byte secret"
+                (\_ ->
+                    Test.expectErrorKind
+                        InvalidInput
+                        (Jwt.encode
+                            (Jwt.hs256
+                                (Secret.unsafeFromString
+                                    "0123456789abcdef0123456789abcde"))
+                            (Jwt.claims |> Jwt.expiresAt 2000)))
+          , Test.test
+                "hs256 decode refuses a 31-byte secret"
+                (\_ ->
+                    Test.err
+                        (Jwt.decode
+                            (Jwt.hs256
+                                (Secret.unsafeFromString
+                                    "0123456789abcdef0123456789abcde"))
+                            1000
+                            "a.b.c"))
+          , Test.test
+                "hs256 counts bytes, not characters"
+                (\_ ->
+                    Test.err
+                        (Jwt.encode
+                            (Jwt.hs256
+                                (Secret.unsafeFromString "ééééééééééééééé"))
+                            (Jwt.claims |> Jwt.expiresAt 2000)))
+          ]
+    , Test.suite
+          "Jwt EdDSA"
+          [ Test.test "an EdDSA token round-trips" (\_ -> Test.ok edRoundTrip)
+          , Test.test
+                "an EdDSA token's header says EdDSA"
+                (\_ ->
+                    case edKey
+                             |> Result.andThen
+                                    (\k ->
+                                        Jwt.encode
+                                            (Jwt.eddsa k)
+                                            (Jwt.claims |> Jwt.expiresAt 2000)) of
+
+                        Ok tok ->
+                            Test.isTrue
+                                (String.startsWith
+                                    (b64u """{"alg":"EdDSA","typ":"JWT"}""")
+                                    tok)
+
+                        Err e ->
+                            Test.fail "encode failed")
+          , Test.test
+                "an EdDSA token is refused by an HS256 verifier"
+                (\_ ->
+                    Test.err
+                        (edKey
+                            |> Result.andThen
+                                   (\k ->
+                                       Jwt.encode
+                                           (Jwt.eddsa k)
+                                           (Jwt.claims |> Jwt.expiresAt 2000))
+                            |> Result.andThen (Jwt.decode alg 1000)))
+          , Test.test
+                "an HS256 token is refused by an EdDSA verifier"
+                (\_ ->
+                    Test.err
+                        (edKey
+                            |> Result.andThen
+                                   (\k ->
+                                       Jwt.decode
+                                           (Jwt.eddsaVerify (Sign.publicKey k))
+                                           1000
+                                           (signed
+                                               (Jwt.claims |> Jwt.expiresAt 2000)))))
+          , Test.test
+                "a tampered EdDSA payload is refused"
+                (\_ ->
+                    Test.err
+                        (edKey
+                            |> Result.andThen
+                                   (\k ->
+                                       Jwt.encode
+                                           (Jwt.eddsa k)
+                                           (Jwt.claims |> Jwt.subject "u1"
+                                               |> Jwt.expiresAt 2000)
+                                           |> Result.andThen
+                                                  (\tok ->
+                                                      case String.split "." tok of
+
+                                                          [ h, _, s ] ->
+                                                              Jwt.decode
+                                                                  (Jwt.eddsaVerify
+                                                                      (Sign.publicKey
+                                                                          k))
+                                                                  1000
+                                                                  (h ++ "."
+                                                                      ++ b64u
+                                                                             """{"sub":"admin","exp":2000}"""
+                                                                      ++ "."
+                                                                      ++ s)
+
+                                                          _ ->
+                                                              Ok "bad shape"))))
+          , Test.test
+                "an expired EdDSA token is refused"
+                (\_ ->
+                    Test.err
+                        (edKey
+                            |> Result.andThen
+                                   (\k ->
+                                       Jwt.encode
+                                           (Jwt.eddsa k)
+                                           (Jwt.claims |> Jwt.expiresAt 500)
+                                           |> Result.andThen
+                                                  (Jwt.decode
+                                                      (Jwt.eddsaVerify
+                                                          (Sign.publicKey k))
+                                                      1000))))
+          , Test.test
+                "decode with an EdDSA signing key is refused"
+                (\_ ->
+                    Test.err
+                        (edKey
+                            |> Result.andThen
+                                   (\k -> Jwt.decode (Jwt.eddsa k) 1000 "a.b.c")))
+          ]
+    ]

@@ -30,12 +30,19 @@ import (
 	"time"
 )
 
+// emailDryRun reports SKY_EMAIL_DRY_RUN=1, never in production: a production
+// process refuses to start with it set (prod_refusals.go), and this check
+// keeps a send real even if that refusal were bypassed.
+func emailDryRun() bool {
+	return os.Getenv("SKY_EMAIL_DRY_RUN") == "1" && !productionFromEnv()
+}
+
 // Email_send implements:
 //
 //	Std.Email.send : EmailProvider -> EmailMessage -> Task Error String
 func Email_send(providerArg, msgArg any) any {
 	return func() any {
-		if os.Getenv("SKY_EMAIL_DRY_RUN") == "1" {
+		if emailDryRun() {
 			return Ok[any, any]("dry-run-" + emailGenID())
 		}
 		msg := readEmailMessage(msgArg)
