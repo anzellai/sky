@@ -29,7 +29,20 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-"${PYTHON:-python3}" -I - "$OSV" "$DENY" "$TODAY" <<'PY'
+# tomllib needs Python 3.11 or newer. Stock macOS python3 is 3.9, so pick the
+# first interpreter that has it, and fail naming the need if none does.
+PY_BIN=""
+for cand in "${PYTHON:-}" python3 python3.13 python3.12 python3.11 /opt/homebrew/bin/python3; do
+  [ -n "$cand" ] || continue
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -I -c 'import tomllib' >/dev/null 2>&1; then
+    PY_BIN="$cand"; break
+  fi
+done
+if [ -z "$PY_BIN" ]; then
+  echo "advisory-expiry-check.sh: needs Python 3.11 or newer (tomllib); set PYTHON to one" >&2
+  exit 1
+fi
+"$PY_BIN" -I - "$OSV" "$DENY" "$TODAY" <<'PY'
 import datetime, re, sys, tomllib
 osv_path, deny_path, today_s = sys.argv[1:4]
 today = datetime.date.fromisoformat(today_s)
