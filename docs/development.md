@@ -23,7 +23,7 @@ Verify:
 ```bash
 rustc --version           # matches rust/rust-toolchain.toml
 cargo --version
-go    version             # 1.25+
+go    version             # 1.26+
 ```
 
 ## Local build (one shot)
