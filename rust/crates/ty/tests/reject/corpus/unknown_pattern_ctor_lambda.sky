@@ -1,0 +1,28 @@
+-- gate: reject
+-- defect: a lambda parameter pattern whose head is a misspelt constructor
+-- rust: reject [E1001] the pattern head `Wrapp` is an undefined name
+--
+-- The same rule in a binder position: a lambda parameter, a function
+-- parameter, a `let` destructure and a bind line resolve their pattern heads
+-- like a `case` arm does. Before v0.32.6 `Wrapp` resolved to nothing and the
+-- program was refused only as a refutable pattern (`[E3001]`). The error now
+-- names the constructor it is close to (`did you mean Wrap`).
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.Error exposing (Error)
+import Std.Log exposing (println)
+
+type Wrap
+    = Wrap Int
+
+
+unwrap : Wrap -> Int
+unwrap =
+    \(Wrapp n) -> n
+
+
+main : Task Error ()
+main =
+    println (String.fromInt (unwrap (Wrap 3)))

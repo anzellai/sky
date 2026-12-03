@@ -90,6 +90,14 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   match past the step budget fails closed with `[E3001]` and asks for a
   `_ ->` branch. No example, app, template or stdlib module needed a change.
   See `docs/migration/v0.32.md`.
+- **A pattern head that names no constructor is `[E1001]`.** `LT -> …` (Sky
+  has no `Order` type; `compare` returns an `Int`) or a misspelt `Wrapp x`
+  resolved to nothing in silence, and only the exhaustiveness check refused
+  it, as `[E3001]` with a message about missing branches. The resolver now
+  says the name is undefined, at the name, in a `case` arm, a `let`
+  destructure, a lambda or function parameter and a bind line, with the
+  nearest constructor in scope (`did you mean Wrap`) or, for `LT` / `EQ` /
+  `GT`, how Sky orders. Two new reject-corpus files pin it.
 
 
 ### PB: Builder surface

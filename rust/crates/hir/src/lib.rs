@@ -170,6 +170,74 @@ mod tests {
         }
     }
 
+    /// v0.32.6: a pattern head that names no constructor is `[E1001]` in
+    /// every pattern position (a `case` arm, a `let` destructure, a lambda and
+    /// a function parameter, a bind line). It used to resolve to nothing in
+    /// silence, and only the exhaustiveness check (`[E3001]`) caught the
+    /// `case` arm. A near miss names the constructor it is close to, and
+    /// `LT` / `EQ` / `GT` say that Sky orders with an `Int`.
+    #[test]
+    fn unknown_pattern_constructor_is_a_name_error_in_every_position() {
+        let src = "module Main exposing (main)\n\n\
+                   type Wrap = Wrap Int\n\n\
+                   order n =\n    case n of\n        LT ->\n            1\n\n        _ ->\n            0\n\n\
+                   param (Wrapp x) =\n    x\n\n\
+                   lam =\n    \\(Wrop y) -> y\n\n\
+                   destructure w =\n    let\n        (Wrup z) =\n            w\n    in\n    z\n\n\
+                   bind m =\n    let\n        (Wrep v) <- m\n    in\n    Just v\n\n\
+                   main =\n    Wrap 1\n";
+        let db = db_with(&[("Main", src)]);
+        let m = db.module_by_name("Main").unwrap();
+        let r = resolve(&db, m);
+        let errs: Vec<&str> = r
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.0 == "E1001")
+            .map(|d| d.message.as_str())
+            .collect();
+        for name in ["LT", "Wrapp", "Wrop", "Wrup", "Wrep"] {
+            let d = errs
+                .iter()
+                .find(|m| m.contains(&format!("Undefined name: {name}.")))
+                .unwrap_or_else(|| panic!("no [E1001] for `{name}`: {:?}", r.diagnostics));
+            if name == "LT" {
+                assert!(d.contains("no `Order` type"), "{d}");
+            } else {
+                assert!(d.contains("did you mean `Wrap`?"), "{d}");
+            }
+        }
+        assert_eq!(errs.len(), 5, "{errs:?}");
+        // Every diagnostic points at the constructor name in the source.
+        for d in r.diagnostics.iter().filter(|d| d.code.0 == "E1001") {
+            let label = d.labels.first().expect("the error is located");
+            let (start, end) = (label.span.range.0 as usize, label.span.range.1 as usize);
+            assert!(d
+                .message
+                .contains(&format!("Undefined name: {}.", &src[start..end])));
+        }
+    }
+
+    /// The constructors a pattern may name without a declaration of its own
+    /// (`Just`, `Nothing`, `Ok`, `Err`, `True`, `False`) and a module's own
+    /// and imported ones are not reported.
+    #[test]
+    fn known_pattern_constructors_are_not_reported() {
+        let dep = "module Lib exposing (Color(..))\ntype Color = Red | Green\n";
+        let src = "module Main exposing (main)\n\
+                   import Lib exposing (Color(..))\n\n\
+                   type Shape = Dot | Box Int\n\n\
+                   f m r c s b =\n    case ( m, r ) of\n        ( Just _, Ok _ ) ->\n            1\n\n        ( Nothing, Err _ ) ->\n            2\n\n        _ ->\n            case ( c, s, b ) of\n                ( Red, Box _, True ) ->\n                    3\n\n                ( Green, Dot, False ) ->\n                    4\n\n                _ ->\n                    5\n\n\
+                   main =\n    f Nothing (Ok 1) Red Dot True\n";
+        let db = db_with(&[("Lib", dep), ("Main", src)]);
+        let m = db.module_by_name("Main").unwrap();
+        let r = resolve(&db, m);
+        assert!(
+            !r.diagnostics.iter().any(|d| d.code.0 == "E1001"),
+            "{:?}",
+            r.diagnostics
+        );
+    }
+
     #[test]
     fn unknown_bare_name_under_prelude_open_is_rejected() {
         // Regression for the `kernel_open` soundness hole: `import Sky.Core.Prelude
