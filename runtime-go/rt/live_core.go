@@ -120,9 +120,16 @@ func htmlShapeToVNode(name string, fields []any) VNode {
 		// since `vtext` was written, so the nil case is not a new one.
 		// The only nil-unsafe operation is a map ASSIGN, and every
 		// assign lives in applyHtmlAttr below.
+		tag := AsString(fields[0])
+		// A tag is written into markup and handed to createElement as it
+		// is, so a bad one is refused here, before any renderer sees it
+		// (html_names.go): the element and its children are dropped.
+		if !checkTagName(tag) {
+			return vtext("")
+		}
 		vn := VNode{
 			Kind: "element",
-			Tag:  AsString(fields[0]),
+			Tag:  tag,
 		}
 		appendHtmlAttrs(&vn, fields[1])
 		appendHtmlChildren(&vn, fields[2])
@@ -231,12 +238,17 @@ func applyHtmlAttrShape(vn *VNode, name string, fields []any) {
 	case "Attr":
 		if len(fields) >= 2 {
 			k := AsString(fields[0])
-			// A URL-bearing attribute whose scheme executes script is
-			// neutralised HERE, the one place every attribute enters a VNode —
-			// so `Std.Ui`, `Std.Html` and `Std.Markdown` are all covered by one
-			// guard, on the server-render path and the diff/patch path alike.
-			// See `SafeAttrURL`.
-			v := SafeAttrURL(k, AsString(fields[1]))
+			// The name is checked and the value made safe HERE, the one place
+			// every attribute enters a VNode — so `Std.Ui`, `Std.Html` and
+			// `Std.Markdown` are all covered by one guard, on the server-render
+			// path, the diff/patch path and the Sky.Spa wasm renderer alike.
+			// A bad name, an `on…` handler or `srcdoc` is dropped
+			// (html_names.go); a URL whose scheme executes script is
+			// neutralised (`SafeAttrURL`, `safeAttrValue`).
+			if !checkAttrName(k) {
+				return
+			}
+			v := safeAttrValue(vn.Tag, k, AsString(fields[1]))
 			// `class` and `style` are HTML's space- and
 			// semicolon-separated multi-valued attributes — multiple
 			// `class "foo bar"` + `class "baz"` calls on the same
@@ -266,6 +278,9 @@ func applyHtmlAttrShape(vn *VNode, name string, fields []any) {
 	case "BoolAttr":
 		if len(fields) >= 2 && AsBool(fields[1]) {
 			k := AsString(fields[0])
+			if !checkAttrName(k) {
+				return
+			}
 			vn.setAttr(k, k)
 		}
 	case "EventAttr":
@@ -277,6 +292,12 @@ func applyHtmlAttrShape(vn *VNode, name string, fields []any) {
 				// event's handler is wrapped so dispatch reads its Result
 				// (island_core.go).
 				evName := AsString(evFields[0])
+				// The name is written as the attribute `sky-<name>` (SSR)
+				// and passed to addEventListener (Sky.Spa), so it must be an
+				// attribute name too.
+				if !checkAttrName("sky-" + evName) {
+					return
+				}
 				vn.setEvent(evName, wrapIslandHandler(evName, evFields[1]))
 			}
 		}
@@ -351,28 +372,38 @@ func init() {
 		if len(args) < 1 {
 			return ""
 		}
-		a := unwrapAny(args[0])
-		name, _, fields, ok := unwrapADTShape(a)
-		if !ok {
-			return ""
-		}
-		switch name {
-		case "Attr":
-			if len(fields) >= 2 {
-				// `Html.attrToString` is a second, independent path from an
-				// `Attribute` to markup, so it needs the same guard — a check
-				// applied on only one of two renderers is not a check.
-				k := AsString(fields[0])
-				return k + "=\"" +
-					htmlEscapeAttr(SafeAttrURL(k, AsString(fields[1]))) + "\""
-			}
-		case "BoolAttr":
-			if len(fields) >= 2 && AsBool(fields[1]) {
-				return AsString(fields[0])
-			}
-		}
-		return ""
+		return htmlAttrToString(args[0])
 	})
+}
+
+// htmlAttrToString is `Html.attrToString`: one Attribute as markup.
+func htmlAttrToString(attr any) string {
+	a := unwrapAny(attr)
+	name, _, fields, ok := unwrapADTShape(a)
+	if !ok {
+		return ""
+	}
+	switch name {
+	case "Attr":
+		if len(fields) >= 2 {
+			// `Html.attrToString` is a second, independent path from an
+			// `Attribute` to markup, so it needs the same guard — a check
+			// applied on only one of two renderers is not a check.
+			k := AsString(fields[0])
+			if !checkAttrName(k) {
+				return ""
+			}
+			return k + "=\"" +
+				htmlEscapeAttr(safeAttrValue("", k, AsString(fields[1]))) + "\""
+		}
+	case "BoolAttr":
+		if len(fields) >= 2 && AsBool(fields[1]) {
+			if k := AsString(fields[0]); checkAttrName(k) {
+				return k
+			}
+		}
+	}
+	return ""
 }
 
 // renderVNode serialises a VNode subtree to HTML and, as it goes,
@@ -471,8 +502,14 @@ func renderChildInto(sb *strings.Builder, parent, c *VNode, handlers map[string]
 	// tags; sub-elements still render normally (rare but valid for
 	// <style> @import chains). Matches html/template's behaviour for
 	// JSStr / CSSText contexts.
-	if (parent.Tag == "script" || parent.Tag == "style") && c.Kind == "text" {
-		sb.WriteString(c.Text)
+	//
+	// Raw text cannot hold its own end tag: `</script` / `</style` in the
+	// body is written as `<\/script` / `<\/style` (rawTextFor), so a body
+	// built from data cannot end the element and start markup.
+	// A raw child (`Html.styleNode` writes its CSS as one) gets the same
+	// rule: its text can only end the element by mistake or by attack.
+	if (parent.Tag == "script" || parent.Tag == "style") && (c.Kind == "text" || c.Kind == "raw") {
+		sb.WriteString(rawTextFor(parent.Tag, c.Text))
 		return
 	}
 	// <select> uses child <option selected> to indicate the chosen
@@ -512,6 +549,11 @@ func renderVNodeInto(sb *strings.Builder, n VNode, handlers map[string]any) {
 		for _, c := range n.Children {
 			renderVNodeInto(sb, c, handlers)
 		}
+		return
+	}
+	// A VNode built in Go (not through htmlShapeToVNode) meets the same tag
+	// check before its name is written.
+	if !checkTagName(n.Tag) {
 		return
 	}
 	sb.WriteString("<")

@@ -63,8 +63,11 @@ func htmlEscapeText(s string) string {
 // before matching, because that is what a browser does to a URL before
 // resolving its scheme: ` javascript:`, `JaVaScRiPt:` and `java<TAB>script:`
 // all navigate, and a naive `strings.HasPrefix` catches none of them.
+//
+// The key is compared lower-cased: the HTML parser lowercases attribute
+// names, so `HREF` is `href` to the browser.
 func SafeAttrURL(key, value string) string {
-	if !urlBearingAttr(key) {
+	if !urlBearingAttr(strings.ToLower(key)) {
 		return value
 	}
 	if executableURLScheme(value) {
