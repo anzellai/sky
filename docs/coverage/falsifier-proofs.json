@@ -2,25 +2,25 @@
   "gates": {
     "ai-device-blob-allowlist": {
       "inputs_files": 1667,
-      "inputs_hash": "40b87eb15cb4db42e6eb008c82cdc5c382bc005c",
+      "inputs_hash": "645f41bcf10f309aa4202367fc8eb75be521c6a1",
       "mutation": "ai-device-blob-allowlist.serve-the-store",
       "mutations": [
         "ai-device-blob-allowlist.serve-the-store"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263286
+      "proven_at_unix": 1796288351
     },
     "ai-device-csp": {
       "inputs_files": 2388,
-      "inputs_hash": "618f8e89cb91619422f863f34441eee10a9d84cb",
+      "inputs_hash": "bfe7e18aef0a451bf9826b3bf8357474d76c07a0",
       "mutation": "ai-device-csp.evaluate-a-string",
       "mutations": [
         "ai-device-csp.evaluate-a-string"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263839
+      "proven_at_unix": 1796288166
     },
     "ai-device-decide": {
       "inputs_files": 4,
@@ -35,36 +35,36 @@
     },
     "ai-device-digest": {
       "inputs_files": 1667,
-      "inputs_hash": "c29108f5746bd4823723a1799382d0072df045d2",
+      "inputs_hash": "da800bbb07eb462f956a095d6b2c203f281375c4",
       "mutation": "ai-device-digest.skip-the-chunk-check",
       "mutations": [
         "ai-device-digest.skip-the-chunk-check"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263286
+      "proven_at_unix": 1796288351
     },
     "ai-device-ios-sim": {
       "inputs_files": 3,
-      "inputs_hash": "7e7baa651aa1723e3b5ed7ca59c1cb52fcf8926b",
+      "inputs_hash": "db3b53e037573cef5cce4d2d5e3b42c43223ba27",
       "mutation": "ai-device-ios-sim.shell-ignores-the-ai-ops",
       "mutations": [
         "ai-device-ios-sim.shell-ignores-the-ai-ops"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796022030
+      "proven_at_unix": 1796288071
     },
     "ai-device-no-silent-fallback": {
       "inputs_files": 1667,
-      "inputs_hash": "15b7576985bbf943fb527222dce556da29b69490",
+      "inputs_hash": "c00182bec0124964b71f7a3180f47997123ee578",
       "mutation": "ai-device-no-silent-fallback.run-without-a-gpu",
       "mutations": [
         "ai-device-no-silent-fallback.run-without-a-gpu"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263286
+      "proven_at_unix": 1796288351
     },
     "ai-device-partition": {
       "inputs_files": 3,
@@ -79,36 +79,36 @@
     },
     "ai-device-privacy": {
       "inputs_files": 2388,
-      "inputs_hash": "d0533b19d49dbccdee461ce0bf0984a8207a71ef",
+      "inputs_hash": "d98662fac8d7046a6fe8929e1b543e9f2948c973",
       "mutation": "ai-device-privacy.device-calls-the-server",
       "mutations": [
         "ai-device-privacy.device-calls-the-server"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263839
+      "proven_at_unix": 1796288166
     },
     "ai-serve-hot-load": {
       "inputs_files": 1667,
-      "inputs_hash": "2691a9f9872017e11f05877b53141d4762b0a184",
+      "inputs_hash": "4c24f3de23177f6de730fa2ef812cad43286f98b",
       "mutation": "ai-serve-hot-load.unload-while-in-use",
       "mutations": [
         "ai-serve-hot-load.unload-while-in-use"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263286
+      "proven_at_unix": 1796288351
     },
     "ai-stream-pieces": {
       "inputs_files": 1667,
-      "inputs_hash": "05107e9ba28cde2b05ae26872bb3194e490b0fad",
+      "inputs_hash": "5245b9e9192c05db81b12d79d4210924564e11f7",
       "mutation": "ai-stream-pieces.buffer-the-answer",
       "mutations": [
         "ai-stream-pieces.buffer-the-answer"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263286
+      "proven_at_unix": 1796288351
     },
     "ai-train-exactly-once": {
       "inputs_files": 8,
@@ -123,36 +123,36 @@
     },
     "ai-train-resume": {
       "inputs_files": 1667,
-      "inputs_hash": "b130000fe1f6b759c04ed267e2a22cfcdabbba4c",
+      "inputs_hash": "c9a938d92314a3c9a7a796e6a5cc130640beca7a",
       "mutation": "ai-train-resume.from-the-oldest-checkpoint",
       "mutations": [
         "ai-train-resume.from-the-oldest-checkpoint"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263286
+      "proven_at_unix": 1796288351
     },
     "analytics-prune-errors-are-reported": {
       "inputs_files": 1667,
-      "inputs_hash": "b4951b395a94ca6f8d9fa1ee87a7cfd296a8c096",
+      "inputs_hash": "1831c7e217cadb05842125904510fad19bdf537a",
       "mutation": "analytics-prune.discard-the-exec-error",
       "mutations": [
         "analytics-prune.discard-the-exec-error"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263697
+      "proven_at_unix": 1796287892
     },
     "analytics-retention-survives-a-panic": {
       "inputs_files": 1667,
-      "inputs_hash": "d1d556771ff6fea66c43232b210525fff9e61b5a",
+      "inputs_hash": "8ed9c6a139cd261aeb54be896a50e213c5bf384c",
       "mutation": "analytics-retention.no-recover-inside-the-cycle",
       "mutations": [
         "analytics-retention.no-recover-inside-the-cycle"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796262841
+      "proven_at_unix": 1796287035
     },
     "apps-bundled": {
       "inputs_files": 23,
@@ -267,25 +267,25 @@
     },
     "build-growth-linear": {
       "inputs_files": 671,
-      "inputs_hash": "04ebbfeb9a09dd250b8b3082157bacd10124a2c1",
+      "inputs_hash": "f77a46e63f9100d9ddf214cbf681fff69b4ebc35",
       "mutation": "build-growth.one-model-wire-per-arm",
       "mutations": [
         "build-growth.one-model-wire-per-arm"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796258720
+      "proven_at_unix": 1796287353
     },
     "build-new-dir-compiles-nothing": {
       "inputs_files": 671,
-      "inputs_hash": "24a0da625291a7860d2816b5ad7ff41f0b1adcf6",
+      "inputs_hash": "0a871d999e7f8b5e0676f7090ca39840427be548",
       "mutation": "build-new-dir.no-trimpath",
       "mutations": [
         "build-new-dir.no-trimpath"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796259522
+      "proven_at_unix": 1796287440
     },
     "canary": {
       "inputs_files": 2,
@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796282116
+      "proven_at_unix": 1796289582
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -311,14 +311,14 @@
     },
     "config-matrix": {
       "inputs_files": 2378,
-      "inputs_hash": "a817d617d55447247293e43c8b9be4046fdbc7ca",
+      "inputs_hash": "b267613a91da55f521671205c7e62d22ad856663",
       "mutation": "config-matrix.invert-operator-env-provenance",
       "mutations": [
         "config-matrix.invert-operator-env-provenance"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263040
+      "proven_at_unix": 1796287319
     },
     "config-migrate": {
       "inputs_files": 5,
@@ -344,14 +344,14 @@
     },
     "config-surface": {
       "inputs_files": 1674,
-      "inputs_hash": "6572f86c81f7e629247e88f8609b8b80bd6cbaf6",
+      "inputs_hash": "521d00f7708af73489189554bb2eb167e2d91195",
       "mutation": "config-surface.seed-a-suffix-nothing-reads",
       "mutations": [
         "config-surface.seed-a-suffix-nothing-reads"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796262841
+      "proven_at_unix": 1796287035
     },
     "conformance": {
       "inputs_files": 154,
@@ -366,14 +366,14 @@
     },
     "console-analytics-queries-are-bounded": {
       "inputs_files": 1667,
-      "inputs_hash": "4633bb8ffc130e282f8e77928f9a4fe3f67ce8a1",
+      "inputs_hash": "1632890efec734a3410690320bb5c952f8ef23a2",
       "mutation": "console-analytics.unbound-the-revenue-scan",
       "mutations": [
         "console-analytics.unbound-the-revenue-scan"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263697
+      "proven_at_unix": 1796287892
     },
     "corpus-1": {
       "inputs_files": 185,
@@ -484,58 +484,58 @@
     },
     "coverage-ledger": {
       "inputs_files": 5839,
-      "inputs_hash": "f0f76a06d7fd4a425062b4997ac058efaa46fc00",
+      "inputs_hash": "322f9a4b22da2721f4ccb3bf860d3dd6f2b9d2b5",
       "mutation": "coverage-ledger.drop-a-sole-owner-import",
       "mutations": [
         "coverage-ledger.drop-a-sole-owner-import"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796265888
+      "proven_at_unix": 1796288465
     },
     "emit-diff": {
       "inputs_files": 2344,
-      "inputs_hash": "563031da5c844b9386880e060ea08d7461ca3f6a",
+      "inputs_hash": "27d255fc7c4ac6efa42ab0cc806d8928c4451644",
       "mutation": "emit-diff.one-more-comment-in-main-go",
       "mutations": [
         "emit-diff.one-more-comment-in-main-go"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796264127
+      "proven_at_unix": 1796288543
     },
     "erasure-path-uses-an-index": {
       "inputs_files": 1667,
-      "inputs_hash": "1c027dbd1bdaef0e61aa917ec67081285ac9fd9e",
+      "inputs_hash": "19dcbaba85b248aaa9f820527cdeb0b7a95293de",
       "mutation": "erasure-index.drop-the-anonymous-id-index",
       "mutations": [
         "erasure-index.drop-the-anonymous-id-index"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263697
+      "proven_at_unix": 1796287892
     },
     "fmt-clean": {
       "inputs_files": 751,
-      "inputs_hash": "891ae7da763208b75fdb1d7868044283ed4c9f1e",
+      "inputs_hash": "aea1b5e3866ede452ca5206ecf42f9f3cbd805f1",
       "mutation": "fmt-clean.unformat-a-tracked-file",
       "mutations": [
         "fmt-clean.unformat-a-tracked-file"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263286
+      "proven_at_unix": 1796288351
     },
     "jobs-complete-failure-is-reported": {
       "inputs_files": 1667,
-      "inputs_hash": "b5f80152c9b403aa956fe14ea9e680abc30beda0",
+      "inputs_hash": "1db63a7130159cd756f482ef498e7318714a6a6d",
       "mutation": "jobs-complete.discard-the-store-error",
       "mutations": [
         "jobs-complete.discard-the-store-error"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263002
+      "proven_at_unix": 1796287353
     },
     "kernel-members": {
       "inputs_files": 144,
@@ -562,14 +562,14 @@
     },
     "live-time-every-mutex-survives-a-panic": {
       "inputs_files": 1667,
-      "inputs_hash": "777f4bce9cea7cbea7c8c93aebe94dda6043044f",
+      "inputs_hash": "4017b80ac3eb2d061a5f672dbf3c2404149d9701",
       "mutation": "time-every.unlock-only-on-the-happy-path",
       "mutations": [
         "time-every.unlock-only-on-the-happy-path"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263002
+      "proven_at_unix": 1796287353
     },
     "lsp": {
       "inputs_files": 70,
@@ -585,14 +585,14 @@
     },
     "periodic-loops-recover-per-cycle": {
       "inputs_files": 1667,
-      "inputs_hash": "ed7d3532956a452cdf8fb914c6859da829315ac9",
+      "inputs_hash": "435b4f5a327bbd21e57edc432b094584b666ceb6",
       "mutation": "periodic-loops.recover-at-the-goroutine-top-level",
       "mutations": [
         "periodic-loops.recover-at-the-goroutine-top-level"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263002
+      "proven_at_unix": 1796287353
     },
     "reject": {
       "inputs_files": 4,
@@ -677,14 +677,14 @@
     },
     "spa-wasm-server-only": {
       "inputs_files": 1667,
-      "inputs_hash": "f0817b8d1653a2be29e3327abbde7737b49bf6f3",
+      "inputs_hash": "e56d9df60559fec4a346c169d28f3deba1636643",
       "mutation": "spa-wasm-server-only.import-archive-zip-on-the-client",
       "mutations": [
         "spa-wasm-server-only.import-archive-zip-on-the-client"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796263286
+      "proven_at_unix": 1796288351
     },
     "stdlib-bodies": {
       "inputs_files": 4,
