@@ -140,7 +140,7 @@ constantTimeEqual =
 -- ─── RSA signatures (RSASSA-PKCS1-v1_5 over SHA-256 — "RS256") ──────
 -- `rsaSha256Sign pemPrivateKey message` → a standard-base64
 -- signature. The PEM may be PKCS#1 or PKCS#8. `Err` on an
--- unparseable key, and `InvalidInput` for a key under 3072 bits or with
+-- unparseable key, and `InvalidInput` for a key under 2048 bits or with
 -- a public exponent that is even or below 3 (v0.32.6).
 rsaSha256Sign : String -> String -> Result Error String
 rsaSha256Sign =

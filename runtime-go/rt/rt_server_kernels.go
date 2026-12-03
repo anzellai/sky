@@ -48,12 +48,14 @@ func Process_run(cmd any, args any) any {
 // Crypto — RSA/PKCS (PEM key parsing + RSASSA-PKCS1-v1_5, server only)
 // ═══════════════════════════════════════════════════════════
 
-// RSA key floor (v0.32.6). A signing key must be at least 3072 bits
-// (NIST SP 800-57: 128-bit security past 2030); a verifying key at least
-// 2048 bits, so tokens from existing issuers still verify. The public
-// exponent must be odd and at least 3 (65537 is the usual value).
+// RSA key floor (v0.32.6). Signing and verifying keys must be at least 2048
+// bits (NIST SP 800-57: acceptable to 2030). 2048 is the floor, not 3072,
+// because the keys RS256 exists for (GitHub App private keys, Google service
+// account keys) are 2048-bit and the caller cannot choose their size; new
+// keys should be 3072 bits or Ed25519 (Jwt.eddsa). The public exponent must
+// be odd and at least 3 (65537 is the usual value).
 const (
-	rsaMinSignBits   = 3072
+	rsaMinSignBits   = 2048
 	rsaMinVerifyBits = 2048
 )
 
@@ -74,7 +76,7 @@ func rsaKeyPolicy(pub *rsa.PublicKey, minBits int) error {
 // Crypto.rsaSha256Sign : String -> String -> Result Error String
 // (PEM private key, message) → standard-base64 RSASSA-PKCS1-v1_5
 // signature over the SHA-256 digest. Accepts PKCS#1 and PKCS#8 PEM
-// keys. The signing key never leaves this process. A key under 3072 bits or
+// keys. The signing key never leaves this process. A key under 2048 bits or
 // with a bad public exponent is InvalidInput (rsaKeyPolicy).
 func Crypto_rsaSha256Sign(pemKey any, msg any) any {
 	block, _ := pem.Decode([]byte(fmt.Sprintf("%v", pemKey)))

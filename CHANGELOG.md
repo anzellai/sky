@@ -134,9 +134,9 @@ Found during P1a (fixed by what the new gates reported):
   leeway }`. New `Jwt.eddsa` / `Jwt.eddsaVerify`: Ed25519 (`EdDSA`) tokens
   signed with a `Std.Crypto.Sign` key.
 - **Key floors.** `Jwt.hs256` refuses a secret under 32 bytes, as
-  `Auth.signToken` already did. RS256 signing (`Jwt.rs256`,
-  `Crypto.rsaSha256Sign`) refuses an RSA key under 3072 bits. Verifying
-  refuses one under 2048 bits. The public exponent must be odd and at least 3.
+  `Auth.signToken` already did. RS256 signing and verifying refuse an RSA key
+  under 2048 bits (GitHub App and service account keys are 2048 and still
+  work; make new keys 3072 bits, or use `Jwt.eddsa`). The public exponent must be odd and at least 3.
 - **Argon2id passwords.** `Auth.hashPassword`, `Auth.register` and every
   re-hash use Argon2id (RFC 9106: 19 MiB, 2 passes, 1 lane, PHC string).
   Verification still accepts bcrypt, and `Auth.login` replaces a bcrypt hash

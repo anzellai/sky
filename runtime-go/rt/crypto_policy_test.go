@@ -2,8 +2,8 @@
 
 package rt
 
-// Minimum key sizes (v0.32.6): RS256 signing needs an RSA key of at least
-// 3072 bits, verification at least 2048, and the public exponent must be odd
+// Minimum key sizes (v0.32.6): RS256 signing and verification need an RSA
+// key of at least 2048 bits (GitHub App and service account keys are 2048), and the public exponent must be odd
 // and at least 3. HS256 secrets shorter than 32 bytes are refused (the Std.Auth
 // side is auth_secret_test.go; the Sky.Core.Jwt side is tests/jwt).
 
@@ -52,18 +52,19 @@ func rawSign(t *testing.T, k *rsa.PrivateKey, msg string) string {
 	return base64.StdEncoding.EncodeToString(sig)
 }
 
-func TestRsaSigningNeedsA3072BitKey(t *testing.T) {
-	r := p3Result(t, Crypto_rsaSha256Sign(privPEM(rsaKeyOf(t, 2048)), "m"))
-	if r.Tag != 1 || p3ErrKindTag(r.ErrValue) != errKindInvalidInput || !strings.Contains(p3ErrMsg(r.ErrValue), "3072") {
-		t.Fatalf("a 2048-bit signing key must be refused naming the rule: %+v", r)
+func TestRsaSigningNeedsA2048BitKey(t *testing.T) {
+	r := p3Result(t, Crypto_rsaSha256Sign(privPEM(rsaKeyOf(t, 1024)), "m"))
+	if r.Tag != 1 || p3ErrKindTag(r.ErrValue) != errKindInvalidInput || !strings.Contains(p3ErrMsg(r.ErrValue), "2048") {
+		t.Fatalf("a 1024-bit signing key must be refused naming the rule: %+v", r)
 	}
-	k := rsaKeyOf(t, 3072)
+	// A GitHub App or service account key is 2048-bit: it must sign.
+	k := rsaKeyOf(t, 2048)
 	r = p3Result(t, Crypto_rsaSha256Sign(privPEM(k), "m"))
 	if r.Tag != 0 {
-		t.Fatalf("a 3072-bit key must sign: %s", p3ErrMsg(r.ErrValue))
+		t.Fatalf("a 2048-bit key must sign: %s", p3ErrMsg(r.ErrValue))
 	}
 	if Crypto_rsaSha256Verify(pubPEM(t, &k.PublicKey), "m", r.OkValue) != true {
-		t.Fatal("the 3072-bit signature did not verify")
+		t.Fatal("the 2048-bit signature did not verify")
 	}
 }
 
