@@ -27,7 +27,7 @@ done
 WORK="${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/sky-engine-core.XXXXXX")}"
 mkdir -p "$WORK"
 if [ -z "$MODEL" ]; then
-  require_tool go "install Go 1.25+"
+  require_tool go "install Go 1.26+"
   MODEL="$(cd "$ROOT/runtime-go" && go run ./cmd/sky-tiny-gguf "$WORK/model" | sed -n 's/.*"model":"\([^"]*\)".*/\1/p')"
 fi
 with_timeout 1800 cmake -S "$HERE" -B "$WORK/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \

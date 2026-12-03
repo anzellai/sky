@@ -15,7 +15,7 @@ or anyone who wants to run the compiler before a release lands.
 - **Rust toolchain** — installed via [rustup](https://rustup.rs/);
   the exact version is pinned by `rust/rust-toolchain.toml`, so
   `rustup` auto-selects it when you build inside the workspace.
-- **Go 1.25+** — required both to build `sky-ffi-inspect` and at
+- **Go 1.26+** — required both to build `sky-ffi-inspect` and at
   runtime (Sky compiles to Go and invokes `go build`).
 
 Verify:

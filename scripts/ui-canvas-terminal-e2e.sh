@@ -62,7 +62,7 @@ source "$ROOT/scripts/lib/with-timeout.sh"
 source "$ROOT/scripts/lib/require-tool.sh"
 # SKY_LIVE_TESTS=skip is the one opt-out; it skips the whole gate, loudly.
 require_tool node "install Node.js 20+ (and 'npm ci' for playwright)" || exit 0
-require_tool go "install Go 1.25+ (https://go.dev/dl/)" || exit 0
+require_tool go "install Go 1.26+ (https://go.dev/dl/)" || exit 0
 require_tool sh "the terminal runs /bin/sh" || exit 0
 HAVE_VIM=1
 require_tool vim "install vim (the terminal-race case runs it in the terminal; apt-get install vim)" || HAVE_VIM=0

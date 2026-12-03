@@ -1296,7 +1296,7 @@ fn ensure_go_mod(repo_root: &Path, sky_out: &Path) -> Result<(), String> {
             let _ = std::fs::copy(rt.join("go.sum"), sky_out.join("go.sum"));
         }
     } else {
-        std::fs::write(&go_mod, "module sky-app\n\ngo 1.25.0\n")
+        std::fs::write(&go_mod, "module sky-app\n\ngo 1.26.0\n")
             .map_err(|e| format!("write go.mod stub: {e}"))?;
     }
     Ok(())

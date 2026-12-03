@@ -235,7 +235,7 @@ fn toolchain_go_version() -> String {
 /// The shape a downstream project hit: a FRESH `sky init` project (no
 /// `sky-ffi/`, no other dependency) adding a local module that sits inside the
 /// project and declares the toolchain's own `go` line, newer than the
-/// generated go.mod's `go 1.25.0`. `require` + `replace` alone left Go
+/// generated go.mod's `go 1.26.0`. `require` + `replace` alone left Go
 /// refusing to load it ("updates to go.mod needed"), the inspector wrote
 /// `"functions": null`, and `sky add` reported a serde position instead of the
 /// cause while keeping the sky.toml entry. A second module carries a
@@ -670,7 +670,7 @@ fn write_split_go_mod(app: &Path, leg: &str, greet: &Path) -> PathBuf {
     write(
         &dir.join("go.mod"),
         &format!(
-            "module sky-app\n\ngo 1.25.0\n\nrequire example.com/greet v0.0.0\n\nreplace example.com/greet => {}\n",
+            "module sky-app\n\ngo 1.26.0\n\nrequire example.com/greet v0.0.0\n\nreplace example.com/greet => {}\n",
             greet.canonicalize().unwrap().display()
         ),
     );

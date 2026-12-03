@@ -10,7 +10,7 @@
 
 ## Install
 
-You need [Go 1.25 or later](https://go.dev/dl/) on your `PATH`, because Sky compiles to Go.
+You need [Go 1.26 or later](https://go.dev/dl/) on your `PATH`, because Sky compiles to Go.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/anzellai/sky/main/install.sh | sh

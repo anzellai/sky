@@ -102,10 +102,23 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   0.52.0, `golang.org/x/image` 0.23.0, `google.golang.org/grpc` 1.80.0,
   `github.com/golang-jwt/jwt/v5` 5.2.1, `github.com/klauspost/compress`
   1.17.11, `github.com/jackc/pgx/v5` 5.9.1 and the OpenTelemetry OTLP trace
-  exporters 1.43.0. The runtime now uses x/crypto 0.55.0, x/net 0.58.0,
-  x/image 0.41.0, grpc 1.83.1, jwt 5.2.2, compress 1.18.7, pgx 5.9.2 and
-  OpenTelemetry 1.46.0. The minimum Go version stays 1.25. Rebuild an app
-  with this release to take the fixes.
+  exporters and SDK 1.43.0 (the SDK let an attribute value pass its length
+  limit). The runtime now uses x/crypto 0.57.0, x/net 0.59.0, x/image
+  0.41.0, grpc 1.83.2, jwt 5.2.2, compress 1.18.7, pgx 5.9.2 and
+  OpenTelemetry 1.47.0. OpenTelemetry 1.47 needs Go 1.26, so Sky now needs
+  Go 1.26 or later (see Migration). Rebuild an app with this release to take
+  the fixes.
+
+### Migration
+
+- **Sky now needs Go 1.26 or later.** The runtime's `go.mod`, and so every
+  generated app's `go.mod`, says `go 1.26.0` (it said `go 1.25.0`), and `sky
+  doctor` reports a Go older than 1.26 as an error. Go 1.25 no longer gets
+  security fixes. Install Go 1.26 or later from https://go.dev/dl/, and
+  move a Dockerfile or CI image that builds a Sky app to it (for example
+  `golang:1.26`, or `go-version: '1.26'` in `actions/setup-go`). With
+  `GOTOOLCHAIN=local` an older Go refuses to build the app; with the default
+  `GOTOOLCHAIN=auto` it downloads Go 1.26 first. No Sky source changes.
 
 ## v0.32.4 — less build time and memory for a large Sky.Spa app (2026-11-29)
 

@@ -284,7 +284,7 @@ pub fn apply_go_path_deps(project_dir: &Path, go_dir: &Path) -> Result<(), Strin
     }
     // `require` + `replace` alone is not a loadable module graph. The local
     // module's own `go.mod` still has to be folded in: a `go` directive newer
-    // than the generated go.mod's (`go 1.26` against `go 1.25.0`) and any
+    // than the generated go.mod's (`go 1.27` against `go 1.26.0`) and any
     // `require` of its own each leave Go refusing to load the package with
     // "updates to go.mod needed" — before and after any Go file imports it.
     // `go get <module>@v0.0.0` resolves through the `replace`, raises the `go`

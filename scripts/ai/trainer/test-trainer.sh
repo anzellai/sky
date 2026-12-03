@@ -33,7 +33,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 source "$ROOT/scripts/lib/with-timeout.sh"
 source "$ROOT/scripts/lib/require-tool.sh"
-require_tool go "install Go 1.25+"
+require_tool go "install Go 1.26+"
 
 TRAINER="" MLX="" MLXC="" DEVICE="both" WORK=""
 while [ $# -gt 0 ]; do

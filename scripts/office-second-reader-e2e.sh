@@ -33,7 +33,7 @@ source "$ROOT/scripts/lib/fresh-compiler.sh"
 require_fresh_compiler "$SKY" "$ROOT"
 source "$ROOT/scripts/lib/with-timeout.sh"
 source "$ROOT/scripts/lib/require-tool.sh"
-require_tool go "install Go 1.25+"
+require_tool go "install Go 1.26+"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/office-e2e.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
