@@ -109,7 +109,8 @@ func boundMap(m map[string]string, sqlAware bool) map[string]string {
 		dropped = len(keys) - maxMapEntries
 		keys = keys[:maxMapEntries]
 	}
-	out := make(map[string]string, len(keys)+1)
+	// At most maxMapEntries keys, plus the dropped-count marker.
+	out := make(map[string]string, min(len(keys), maxMapEntries)+1)
 	for _, k := range keys {
 		out[truncateBytes(k, maxKeyBytes)] = truncateBytes(m[k], attrValueCap(sqlAware, k))
 	}

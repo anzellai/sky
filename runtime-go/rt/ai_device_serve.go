@@ -551,8 +551,18 @@ const aiDeviceCallMaxBody = 64 << 10
 // aiDeviceCallsPerMinute is the fallback calls one session may make a minute.
 const aiDeviceCallsPerMinute = 30
 
-// aiDeviceCallPaths are the requests a device provider sends.
-var aiDeviceCallPaths = map[string]bool{"/chat/completions": true, "/@root/tokenize": true}
+// aiDeviceCallPath is the server's own spelling of a request a device
+// provider sends, or "" for any other path. The caller forwards the returned
+// constant, never the client's string, to the slot's URL.
+func aiDeviceCallPath(p string) string {
+	switch p {
+	case "/chat/completions":
+		return "/chat/completions"
+	case "/@root/tokenize":
+		return "/@root/tokenize"
+	}
+	return ""
+}
 
 type aiDeviceRate struct {
 	mu   sync.Mutex
@@ -658,7 +668,11 @@ func aiDeviceCallGuard(w http.ResponseWriter, r *http.Request) (e *aiDeviceEntry
 			aiFailf(aiRemoteRejected, "the call body is larger than %d bytes", aiDeviceCallMaxBody).withInt("status", 413))
 		return nil, call, false
 	}
-	if json.Unmarshal(raw, &call) != nil || !aiDeviceCallPaths[call.Path] {
+	if json.Unmarshal(raw, &call) != nil {
+		aiDeviceWriteFailure(w, http.StatusBadRequest, aiFailf(aiRemoteRejected, "not a device call").withInt("status", 400))
+		return nil, call, false
+	}
+	if call.Path = aiDeviceCallPath(call.Path); call.Path == "" {
 		aiDeviceWriteFailure(w, http.StatusBadRequest, aiFailf(aiRemoteRejected, "not a device call").withInt("status", 400))
 		return nil, call, false
 	}

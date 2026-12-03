@@ -376,7 +376,7 @@ func aiDeskEngine(o *aiDeviceOffer) (*aiEngine, error) {
 }
 
 func aiDeskChat(o *aiDeviceOffer, path, body string) (string, error) {
-	if !aiDeviceCallPaths[path] {
+	if path = aiDeviceCallPath(path); path == "" {
 		return "", aiFailf(aiRemoteRejected, "a device answers chat requests only").withInt("status", 404)
 	}
 	e, err := aiDeskEngine(o)

@@ -43,6 +43,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -1249,18 +1250,12 @@ func renderConsoleLoginPage(mode consoleAuthMode, returnTo string) string {
 </html>`, hint, htmlEscape(returnTo))
 }
 
-// htmlEscape is the bare-minimum escaper for the deny page hint.
-// Five entities — enough to neutralise an attacker-controlled string
-// before injecting into HTML body context.
+// htmlEscape escapes a string for HTML text and quoted attribute values
+// (the deny page hint, the login form's return URL): & < > " and '. It is
+// the standard library's escaper, so the static analysis that checks the
+// console pages for reflected input knows it.
 func htmlEscape(s string) string {
-	r := strings.NewReplacer(
-		"&", "&amp;",
-		"<", "&lt;",
-		">", "&gt;",
-		`"`, "&quot;",
-		"'", "&#39;",
-	)
-	return r.Replace(s)
+	return html.EscapeString(s)
 }
 
 // ──── One-shot JTI + aud-claim hardening for URL handshake ───────
