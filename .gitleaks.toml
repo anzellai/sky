@@ -1,0 +1,130 @@
+# gitleaks configuration (v0.32.6, P1a). scripts/ci/supply-chain.sh runs
+# gitleaks with it: over the commit range per commit, over the whole history in
+# the release gate. The default rules apply (useDefault).
+#
+# Every allowlist entry below names ONE path and the commits in which gitleaks
+# found a test fixture or a false positive there, reviewed by hand on
+# 2026-12-03. A new finding in the same file in a later commit is still
+# reported. Add an entry only for a reviewed fixture; never for a real key
+# (rotate it, then rewrite or accept the history).
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "the planted fake key that scripts/ci/supply-chain-falsify.sh scans on purpose"
+paths = ['''(^|/)tests/security-fixtures/''']
+
+[[allowlists]]
+description = "a cache `shared-key:` / `restore-keys:` value, not a credential"
+condition = "AND"
+paths = ['''^\.github/workflows/rust-ci\.yml$''']
+commits = ["2f2a2ced4063fa847b8bb4db3b66f045fcf60539"]
+
+[[allowlists]]
+description = "a documented local test secret for the relay walkthrough"
+condition = "AND"
+paths = ['''^apps/relay/README\.md$''']
+commits = ["24cefb46acb73f2e60c2d380a5b00695253a11e1"]
+
+[[allowlists]]
+description = "SHA-256 source hashes in a perf record"
+condition = "AND"
+paths = ['''^docs/perf/runs/step-cost-20261104/cycle7-pinned/conditions\.json$''']
+commits = ["888821e6c5143da788e9954ca7396766338f01d4"]
+
+[[allowlists]]
+description = "SHA-256 source hashes in a perf record"
+condition = "AND"
+paths = ['''^docs/perf/runs/step-cost-20261104/cycle8-collections/source-hashes\.json$''']
+commits = ["a0c9e17fefeb1fc9b56d93369480c1917a8c5cc2"]
+
+[[allowlists]]
+description = "generated FFI bindings (identifier hashes)"
+condition = "AND"
+paths = ['''^examples/11-fyne-stopwatch/\.skycache/go/fyne_io_fyne_v2/bindings\.skyi$''']
+commits = ["2cbbb988a654e1696b881d4af81b45d946821c0e"]
+
+[[allowlists]]
+description = "a fake secret the Dataset.Scrub example redacts"
+condition = "AND"
+paths = ['''^examples/69-ai-scrub/src/Redact\.sky$''']
+commits = ["93d6c3adb6656cef06edee1b3155d5ab54334256"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret"
+condition = "AND"
+paths = ['''^runtime-go/rt/auth_secret_test\.go$''']
+commits = ["67fc860d7933bfe4f4c34274ef27a95a558159c2", "ebba5c5c80b6f000994cb12324be558274172c14"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret"
+condition = "AND"
+paths = ['''^runtime-go/rt/console_controls_test\.go$''']
+commits = ["9d8fb7939b18cfbbcd65d19f1dbb24047170f1cd"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret"
+condition = "AND"
+paths = ['''^runtime-go/rt/console_data_sql_test\.go$''']
+commits = ["4ed79307ad7f6d9cb06fa5b309e450127478bb86"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret"
+condition = "AND"
+paths = ['''^runtime-go/rt/console_data_test\.go$''']
+commits = ["c4d67e52e7cae741eeafe16370150b7bde0cf134"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret"
+condition = "AND"
+paths = ['''^runtime-go/rt/spa_step_detail_test\.go$''']
+commits = ["e6f26edf07bcda5776a3fe9324bab18fc39ce064"]
+
+[[allowlists]]
+description = "the PEM header string a .p8 key check looks for"
+condition = "AND"
+paths = ['''^rust/crates/sky/src/store_upload\.rs$''']
+commits = ["ec84324b2e6960560cebc56a1b527b296597260d"]
+
+[[allowlists]]
+description = "a fake .p8 key file (body FAKE) for the upload test"
+condition = "AND"
+paths = ['''^rust/crates/sky/tests/cli_verb_flow\.rs$''']
+commits = ["ec84324b2e6960560cebc56a1b527b296597260d"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret"
+condition = "AND"
+paths = ['''^rust/crates/sky/tests/spa_split_flow\.rs$''']
+commits = ["7adc0548270bd5df5688db375f716ed69739efa9"]
+
+[[allowlists]]
+description = "the RFC 6455 sample Sec-WebSocket-Key"
+condition = "AND"
+paths = ['''^rust/crates/xtask/src/leak_gate\.rs$''']
+commits = ["86d99cedf2b137c22a3bf81a25fd10a25fe096a3", "3970f615fc712e277c0fbf9b4e6392f6e87556c8"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret"
+condition = "AND"
+paths = ['''^scripts/console-controls-e2e\.mjs$''']
+commits = ["f8f4a6289ce1b47d36950c46a1d7a6a51b9ebfff"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret"
+condition = "AND"
+paths = ['''^scripts/verify-scenarios\.mjs$''']
+commits = ["953a246c39b14038afe65157785b5ab32b599572"]
+
+[[allowlists]]
+description = "fake secrets the Dataset.Scrub tests must redact"
+condition = "AND"
+paths = ['''^tests/Std/Ai/ScrubTest\.sky$''']
+commits = ["93d6c3adb6656cef06edee1b3155d5ab54334256"]
+
+[[allowlists]]
+description = "a throwaway RSA test key for the crypto conformance test"
+condition = "AND"
+paths = ['''^tests/conformance/tests/SkyCoreCryptoCoverageTest\.sky$''']
+commits = ["b83e94936b7af5fd5fc11ac3aa3be3438707c2ae"]

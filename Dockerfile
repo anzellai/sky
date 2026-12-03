@@ -9,7 +9,12 @@
 #   docker run --rm -v $(pwd)/my-app:/app -w /app sky sky build src/Main.sky
 #
 # Build args:
-#   SKY_VERSION  — version to install (default: latest)
+#   SKY_VERSION   version to install (default: latest)
+#   SKY_BASE_URL  where the release assets are (default: the GitHub release
+#                 of SKY_VERSION). The release gate (gate-image) serves the
+#                 assets the build job just made from a local address, so the
+#                 image is built and scanned BEFORE the release is published.
+#                 The checksum check below applies either way.
 # ─────────────────────────────────────────────────────────────
 
 # Debian Trixie (glibc 2.41), NOT Bookworm (glibc 2.36): the downloaded release
@@ -18,7 +23,12 @@
 # GLIBC_2.39 not found"). Trixie runs them. Since v0.18.2 the release binaries
 # need at most glibc 2.35 (release.yml SKY_GLIBC_FLOOR, checked per build),
 # which Trixie also runs.
-FROM golang:1.26-trixie
+#
+# The base is pinned by digest (the multi-arch index of golang:1.26.11-trixie,
+# 2026-12-03), so a rebuild cannot silently take a different image. Dependabot
+# (docker, /) proposes each new digest. gate-image in release.yml builds this
+# file and scans the result with Trivy before a release is published.
+FROM golang:1.26.11-trixie@sha256:9d04cecbc3a5e9781700b86e19d52cb120f13a4bd201f5efb35de29e4c25ba1d
 
 # Debian's default locale is POSIX/C (ASCII). Set a UTF-8 locale so the Go
 # toolchain and any locale-sensitive IO handle .sky source files containing
@@ -30,9 +40,13 @@ ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8
 
 ARG SKY_VERSION=""
+ARG SKY_BASE_URL=""
 ARG TARGETARCH
 
+# `upgrade` takes the Debian security fixes published since the base image was
+# built (a pinned digest otherwise keeps every package as it was that day).
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends curl ca-certificates git \
  && rm -rf /var/lib/apt/lists/*
 
@@ -44,7 +58,7 @@ RUN set -e; \
             | grep '"tag_name"' | sed 's/.*"v\(.*\)".*/\1/'); \
     fi; \
     echo "Installing sky v${SKY_VERSION} for linux-${ARCH}"; \
-    BASE="https://github.com/anzellai/sky/releases/download/v${SKY_VERSION}"; \
+    BASE="${SKY_BASE_URL:-https://github.com/anzellai/sky/releases/download/v${SKY_VERSION}}"; \
     ASSET="sky-linux-${ARCH}.tar.gz"; \
     # Retry with backoff: this image builds in the SAME release run that just
     # published the assets (docker `needs: release`), so a fresh tag's asset can

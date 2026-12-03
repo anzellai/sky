@@ -1,0 +1,6 @@
+# Falsifier fixture: a cargo-deny ignore entry whose date has passed.
+# scripts/ci/advisory-expiry-check.sh MUST fail on it.
+[advisories]
+ignore = [
+  { id = "RUSTSEC-2026-0592", reason = "expires 2026-01-01: fixture, expired on purpose" },
+]

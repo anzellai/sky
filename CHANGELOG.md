@@ -15,7 +15,31 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### P1a: Supply chain CI and dependency bumps
 
-<!-- P1a: pending -->
+- **Supply-chain gates in CI.** A new per-commit job `supply-chain` (part of
+  `ci-green`) runs gitleaks over the new commits, govulncheck over the Go
+  runtime, a ban on test-only Go modules in shipped code and an expiry check
+  on every scanner exception; a dependency change adds cargo-deny and
+  OSV-Scanner. The release now waits on three more gates: `gate-supply-chain`
+  (every scan over the whole tree and history, the bundle SBOMs, the
+  repository's security settings, and a falsifier for each check),
+  `gate-codeql` (Go, Rust, JavaScript including the runtime's embedded
+  browser client, Actions; fails on HIGH or CRITICAL) and `gate-image` (the
+  Docker image built from the release archive and scanned with Trivy). Every
+  scanner is pinned by version and SHA-256.
+- **SBOMs and attestations.** Each release publishes CycloneDX SBOMs of the
+  compiler (`sbom-sky-compiler.cdx.json`) and the Go runtime
+  (`sbom-sky-runtime.cdx.json`) and attests them against every archive. The
+  Docker image gets a provenance and an SBOM attestation for its pushed
+  digest, and its base image is pinned by digest.
+- **Dependency bumps.** Go runtime: `golang.org/x/net` v0.63.0, `x/image`
+  v0.48.0, `x/crypto` v0.59.0, `klauspost/compress` v1.20.5 (and `x/sys`,
+  `x/term`, `x/text`, `x/sync`), closing the HTTP/2, WebP and zstd advisories
+  govulncheck found in code Sky calls. Rust: `tokio` 1.54.1, `url` 2.5.9,
+  `rustix` 1.1.6, `pin-project-lite` 0.2.19 (yanked). `tools/sky-ffi-inspect`:
+  `x/tools` v0.52.0, `x/mod` v0.43.0. Every `tools/*` module now states Go
+  1.26.
+- **Dependabot** now proposes updates for Go, Cargo, npm and both Docker base
+  images, and a weekly workflow proposes a `nix flake update`.
 
 
 ### P1b: sky audit

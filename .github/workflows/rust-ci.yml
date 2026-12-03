@@ -2986,6 +2986,77 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
+  # ── Supply chain (v0.32.6, P1a): scripts/ci/supply-chain.sh per-commit ─────
+  # Fast path on every commit: gitleaks over the commits this push or PR adds,
+  # govulncheck over runtime-go (symbol level, against the latest Go 1.26
+  # patch), the test-module ban and the ignore-list expiry check. A change to a
+  # dependency file (Cargo.lock, a go.mod/go.sum, package-lock.json, the
+  # trainer lock, deny.toml, osv-scanner.toml) adds cargo-deny and
+  # OSV-Scanner. The release gate (gate-supply-chain) and the nightly sweep run
+  # every scan over the whole tree and the whole history.
+  #
+  # T1: no Rust build, no `needs`, so it runs beside every other job and
+  # cannot lengthen the critical path. Measured locally: fast path ~1 min,
+  # full path ~2 min (most of it the Go module download). 12 bounds a
+  # cache-cold full run with headroom, far under the T1 ceiling.
+  supply-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # gitleaks walks the commit range, so the history must be there.
+          fetch-depth: 0
+      # check-latest: the stdlib advisories govulncheck reports depend on the
+      # Go patch release, and a runner's cached 1.26.x can lag the newest.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+      - name: Which files does this change touch?
+        id: paths
+        working-directory: .
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=""
+          case "$EVENT" in
+            pull_request) base=$(git merge-base "origin/$BASE_REF" HEAD) ;;
+            push)
+              if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                base="$BEFORE"
+              fi ;;
+          esac
+          if [ -n "$base" ]; then
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+            {
+              echo 'changed<<__SKY_CHANGED__'
+              git diff --name-only "$base" HEAD
+              echo '__SKY_CHANGED__'
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "base=" >> "$GITHUB_OUTPUT"
+            echo "changed=" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - name: 'Gate — supply chain (gitleaks, govulncheck, module ban, expiry; cargo-deny + OSV on a dependency change)'
+        working-directory: .
+        env:
+          SC_BASE: ${{ steps.paths.outputs.base }}
+          CHANGED_FILES: ${{ steps.paths.outputs.changed }}
+        run: bash scripts/ci/supply-chain.sh per-commit
+
   # ONE check that is true iff every job above succeeded, plus the tier-budget
   # assertion that per-job `timeout-minutes` structurally cannot make (§8.2).
   #
@@ -3039,6 +3110,7 @@ jobs:
       - ai-train-live
       - ai-train-mlx-live
       - leak-gate
+      - supply-chain
     # `always()` so a FAILED dependency still reaches the assertion below and is
     # reported as a failure here. Without it this job would be SKIPPED when an
     # upstream job failed, and a skipped required check is treated as neutral by
@@ -3096,7 +3168,7 @@ jobs:
           # REST-API name contains a space (a `matrix` leg reports as
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
-          SETUP_INDEPENDENT_JOBS: 'leak-gate test-ty test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
+          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain test-ty test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
           MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-runtime macos-behaviour macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail

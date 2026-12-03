@@ -2134,6 +2134,22 @@ jobs:
             echo "13-skyshop is swept in another shard; the full harvest differential runs there"
           fi
 
+      # govulncheck over the Go modules the sweep's builds just wrote (the
+      # brief's "generated Go modules of a Live, a Spa and the skyshop build"):
+      # 19-skyforum (Sky.Live), 61-app-kanban (Sky.Spa: the split's backend
+      # and js/wasm frontend) and 13-skyshop (the Stripe FFI app). Each is
+      # scanned in the shard that built it, reusing that build.
+      - name: 'Gate — govulncheck over the generated Go modules (Live, Spa, skyshop)'
+        working-directory: .
+        run: |
+          set -euo pipefail
+          mine=$(scripts/example-sweep.sh --list --shard "${{ matrix.shard }}/3")
+          for ex in 19-skyforum 61-app-kanban 13-skyshop; do
+            if printf '%s\n' "$mine" | grep -qx "$ex"; then
+              bash scripts/ci/supply-chain.sh govulncheck-generated "examples/$ex"
+            fi
+          done
+
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2594,6 +2610,207 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
+  # ── Supply chain (v0.32.6, P1a) ──────────────────────────────────────────
+  # gate-supply-chain — every supply-chain scan over the whole tree and the
+  # whole history (scripts/ci/supply-chain.sh release): gitleaks over every
+  # commit, govulncheck over runtime-go and each tools/ module, the
+  # test-module ban, the ignore-list expiry check, cargo-deny, and
+  # OSV-Scanner over every lockfile plus the published PostgreSQL, sky-llama
+  # and sky-trainer bundle SBOMs and manifests. Then the repository's own
+  # security settings, the falsifiers (each gate must go red on a planted
+  # defect), and the CycloneDX SBOMs the `release` job publishes and attests.
+  # Measured locally: scans ~2 min (gitleaks history 38 s), falsifiers ~1 min
+  # (most of it the Trivy database), SBOMs ~20 s; plus tool and Go module
+  # downloads on a cold runner, ~8 min in all. 1.5x rounded up: 15. 20 for a
+  # slow mirror.
+  gate-supply-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # gitleaks scans the whole history.
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - name: 'Gate — supply chain, full (gitleaks history, govulncheck, module ban, expiry, cargo-deny, OSV + bundle SBOMs)'
+        env:
+          # Downloads the public bundle SBOMs and manifests (gh release download).
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/supply-chain.sh release
+      - name: 'Gate — repository security settings (secret scanning, push protection, Dependabot security updates)'
+        env:
+          # A fine-grained token for anzellai/sky with Administration: Read-only.
+          # The workflow's own token cannot read these settings. A missing
+          # secret FAILS this step (scripts/ci/repo-settings-check.sh).
+          REPO_SETTINGS_READ_TOKEN: ${{ secrets.REPO_SETTINGS_READ_TOKEN }}
+        run: bash scripts/ci/repo-settings-check.sh
+      - name: 'Falsifiers — every supply-chain gate goes red on its planted defect'
+        run: bash scripts/ci/supply-chain-falsify.sh
+      - name: CycloneDX SBOMs (compiler crates, Go runtime)
+        run: bash scripts/ci/sbom.sh "$RUNNER_TEMP/sbom"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom/*.cdx.json
+          if-no-files-found: error
+
+  # gate-codeql — CodeQL over the code Sky ships, one leg per language, with
+  # the default query suite. The gate fails on a HIGH or CRITICAL result
+  # (security-severity 7.0 or more); every result is listed in the log, and
+  # the per-commit .github/workflows/codeql.yml uploads them all to code
+  # scanning. Go: runtime-go and tools/ (a manual build; nothing else is
+  # compiled, so the falsifier fixture is never in the database). JavaScript:
+  # the repository's JS plus the browser client the Go runtime carries as
+  # string constants, written out by scripts/ci/extract-embedded-js.sh.
+  # Rust: build-mode none (GA in the pinned CodeQL bundle). Actions: every
+  # workflow. The go leg also runs the CodeQL falsifier (exec.Command on
+  # request input must be found).
+  # Timeouts are reasoned estimates (no run measured yet), about 1.5x each:
+  # actions ~5 min, javascript ~12, go ~25 (the rt package is large), rust
+  # ~45 (the whole compiler, no build).
+  gate-codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+      security-events: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: manual
+            timeout: 40
+          - language: rust
+            build-mode: none
+            timeout: 70
+          - language: javascript-typescript
+            build-mode: none
+            timeout: 20
+          - language: actions
+            build-mode: none
+            timeout: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: matrix.language == 'go' || matrix.language == 'javascript-typescript'
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Write the runtime's embedded browser JavaScript out for analysis
+        if: matrix.language == 'javascript-typescript'
+        run: bash scripts/ci/extract-embedded-js.sh codeql-embedded-js
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        id: init
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config: |
+            paths-ignore:
+              - tests/security-fixtures
+              - docs/history
+              - '**/node_modules'
+              - '**/sky-out'
+              - '**/.skycache'
+              - '**/.skydeps'
+      - name: Build the Go code CodeQL analyses (runtime-go, tools/)
+        if: matrix.language == 'go'
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          (cd runtime-go && go build ./...)
+          for t in cldr-gen gen-time-zones sky-ffi-inspect skyliveload; do
+            (cd "tools/$t" && go build ./...)
+          done
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          upload: never
+          output: codeql-sarif
+      - name: 'Gate — CodeQL ${{ matrix.language }}: no HIGH or CRITICAL result'
+        run: |
+          set -euo pipefail
+          python3 -I - codeql-sarif <<'PY'
+          import glob, json, os, sys
+          bad, total = [], 0
+          for f in glob.glob(os.path.join(sys.argv[1], "*.sarif")):
+              for run in json.load(open(f))["runs"]:
+                  sev = {}
+                  for r in run["tool"]["driver"].get("rules", []):
+                      sev[r["id"]] = float(r.get("properties", {}).get("security-severity", 0) or 0)
+                  for ext in run["tool"].get("extensions", []):
+                      for r in ext.get("rules", []):
+                          sev[r["id"]] = float(r.get("properties", {}).get("security-severity", 0) or 0)
+                  for res in run.get("results", []):
+                      total += 1
+                      loc = res["locations"][0]["physicalLocation"]
+                      where = "%s:%s" % (loc["artifactLocation"]["uri"], loc.get("region", {}).get("startLine", "?"))
+                      s = sev.get(res["ruleId"], 0.0)
+                      print("  %-4.1f %s %s" % (s, res["ruleId"], where))
+                      if s >= 7.0:
+                          bad.append("%s at %s (security-severity %.1f)" % (res["ruleId"], where, s))
+          print("CodeQL: %d result(s), %d HIGH or CRITICAL" % (total, len(bad)))
+          for b in bad:
+              print("::error::CodeQL: " + b)
+          sys.exit(1 if bad else 0)
+          PY
+      - name: 'Falsifier — CodeQL finds exec.Command on request input'
+        if: matrix.language == 'go'
+        env:
+          CODEQL: ${{ steps.init.outputs.codeql-path }}
+        run: bash scripts/ci/supply-chain-falsify.sh codeql
+
+  # gate-image — the Docker image, built and scanned BEFORE anything is
+  # published. The Dockerfile installs the release archive from a base URL;
+  # here that is a local server holding the archive the build job just made
+  # (with its checksum), so the image is exactly what `docker` would push,
+  # bar the platform (amd64 only: the scan is of the packages and binaries,
+  # which the arm64 image shares). Trivy (pinned) fails on any HIGH or
+  # CRITICAL vulnerability that has a fix. Estimate: image build ~3 min, scan
+  # ~1 min (Trivy database included); 15.
+  gate-image:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sky-linux-x64
+          path: image-assets
+      - name: Build the image from the release archive
+        run: |
+          set -euo pipefail
+          cd image-assets
+          sha256sum sky-linux-x64.tar.gz > checksums.txt
+          python3 -I -m http.server 8765 --bind 127.0.0.1 >"$RUNNER_TEMP/http.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/http.pid"
+          cd ..
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
+          docker build --network host \
+            --build-arg SKY_VERSION="$version" \
+            --build-arg SKY_BASE_URL=http://127.0.0.1:8765 \
+            -t sky-gate-image:local .
+          kill "$(cat "$RUNNER_TEMP/http.pid")"
+      - name: 'Gate — Trivy: no fixed HIGH or CRITICAL vulnerability in the image'
+        run: |
+          set -euo pipefail
+          tools=$(bash scripts/ci/supply-chain.sh tools trivy | tail -1)
+          "$tools/trivy" image --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 1 sky-gate-image:local
+
   release:
     # Only a tag publishes; a dispatched full-suite run stops before this job.
     if: startsWith(github.ref, 'refs/tags/v')
@@ -2662,6 +2879,9 @@ jobs:
       - gate-emit-diff
       - gate-postgres-licence
       - gate-ai-unsloth
+      - gate-supply-chain
+      - gate-codeql
+      - gate-image
     runs-on: ubuntu-latest
     # `id-token` + `attestations` let the job sign a build-provenance
     # attestation for every published asset (F-9): `gh attestation verify
@@ -2688,7 +2908,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' \) -exec cp -f {} release/ \;
+          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'sbom-sky-*.cdx.json' \) -exec cp -f {} release/ \;
           ls -la release/
 
       # ── The gate: the asset set is asserted, not assumed ──────────────────
@@ -2708,6 +2928,8 @@ jobs:
             sky-linux-arm64.tar.gz
             sky-darwin-arm64.tar.gz
             sky-windows-x64.zip
+            sbom-sky-compiler.cdx.json
+            sbom-sky-runtime.cdx.json
           )
           missing=()
           for f in "${EXPECTED[@]}"; do
@@ -2740,6 +2962,21 @@ jobs:
         with:
           subject-path: 'release/*'
 
+      # The SBOMs gate-supply-chain wrote, attested against every archive:
+      # `gh attestation verify <archive> -R anzellai/sky --predicate-type
+      # https://cyclonedx.org/bom` shows which SBOM belongs to a binary.
+      - name: Attest the compiler SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: 'release/sky-*'
+          sbom-path: release/sbom-sky-compiler.cdx.json
+
+      - name: Attest the Go runtime SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: 'release/sky-*'
+          sbom-path: release/sbom-sky-runtime.cdx.json
+
       - name: Extract release notes from CHANGELOG
         run: |
           # Hard gate: fails the release if the tag has no matching CHANGELOG
@@ -2760,6 +2997,10 @@ jobs:
   docker:
     needs: release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     continue-on-error: true
     # The Dockerfile compiles nothing — it apt-installs curl/git and downloads
     # the released binary. Cost is the arm64 leg under QEMU emulation (~5-8 min)
@@ -2784,8 +3025,13 @@ jobs:
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        id: push
         with:
           context: .
+          # BuildKit's own provenance (max) and SBOM attestations, in the
+          # image index beside each platform's manifest.
+          provenance: mode=max
+          sbom: true
           file: Dockerfile
           push: true
           platforms: linux/amd64,linux/arm64
@@ -2804,3 +3050,30 @@ jobs:
           # No `type=gha` layer cache: this runs on a tag (or a dispatch), and a
           # cache saved there serves that ref alone while it fills the 10 GB
           # repository budget that main's caches live in.
+
+      # Provenance and an SBOM for the pushed digest, as GitHub attestations
+      # stored beside the image (push-to-registry): `gh attestation verify
+      # oci://index.docker.io/anzel/sky@<digest> -R anzellai/sky`. The SBOM is
+      # CycloneDX from the pinned Trivy, read from the pushed image.
+      - name: Attest the image's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-name: index.docker.io/anzel/sky
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: CycloneDX SBOM of the pushed image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          tools=$(bash scripts/ci/supply-chain.sh tools trivy | tail -1)
+          "$tools/trivy" image --quiet --format cyclonedx --output image.cdx.json "anzel/sky@$DIGEST"
+
+      - name: Attest the image's SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: index.docker.io/anzel/sky
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: image.cdx.json
+          push-to-registry: true
