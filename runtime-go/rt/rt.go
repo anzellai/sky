@@ -37,7 +37,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	mrand "math/rand"
 	"net/textproto"
 	"net/url"
 	"os"
@@ -7485,6 +7484,73 @@ func Time_diffMillis(later any, earlier any) any {
 // Random
 // ═══════════════════════════════════════════════════════════
 
+// Every Random.* draw comes from the operating system's CSPRNG
+// (crypto/rand). Sky.Core.Random is what an app reaches for to pick a code,
+// a token suffix or a shuffle of something a user must not predict, so the
+// generator must not be math/rand (a 64-bit state an observer can recover
+// from a handful of outputs). The seeded variants (seededInt / seededFloat /
+// seededChoice) stay deterministic by design, and test mode keeps its own
+// seeded generator (test_mode.go). gate_math_rand_test.go keeps math/rand
+// out of this file.
+//
+// randomSource is the injected reader seam: tests swap it to prove every
+// kernel draws from it (random_crypto_test.go).
+var randomSource io.Reader = cryptorand.Reader
+
+// randomUint64 reads 8 bytes from randomSource.
+func randomUint64() (uint64, error) {
+	var b [8]byte
+	if _, err := io.ReadFull(randomSource, b[:]); err != nil {
+		return 0, err
+	}
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+		uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56, nil
+}
+
+// randomIntn returns a uniform int in [0, n) with no modulo bias (rejection
+// sampling). n <= 0 yields 0.
+func randomIntn(n int) (int, error) {
+	if n <= 0 {
+		return 0, nil
+	}
+	un := uint64(n)
+	limit := ^uint64(0) - (^uint64(0) % un) // largest multiple of n, exclusive
+	for {
+		v, err := randomUint64()
+		if err != nil {
+			return 0, err
+		}
+		if v < limit {
+			return int(v % un), nil
+		}
+	}
+}
+
+// randomFloat64 returns a uniform float in [0, 1) with 53 bits of precision.
+func randomFloat64() (float64, error) {
+	v, err := randomUint64()
+	if err != nil {
+		return 0, err
+	}
+	return float64(v>>11) / float64(uint64(1)<<53), nil
+}
+
+// randomShuffle is a Fisher-Yates shuffle over randomIntn.
+func randomShuffle(n int, swap func(i, j int)) error {
+	for i := n - 1; i > 0; i-- {
+		j, err := randomIntn(i + 1)
+		if err != nil {
+			return err
+		}
+		swap(i, j)
+	}
+	return nil
+}
+
+func randomSourceErr(err error) any {
+	return ErrFfi("Random: the system random source failed: " + err.Error())
+}
+
 func Random_int(lo any, hi any) any {
 	return func() any {
 		l, h := AsInt(lo), AsInt(hi)
@@ -7494,7 +7560,11 @@ func Random_int(lo any, hi any) any {
 		if testSeedActive() {
 			return Ok[any, any](l + testRandIntn(h-l+1))
 		}
-		return Ok[any, any](l + mrand.Intn(h-l+1))
+		n, err := randomIntn(h - l + 1)
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		return Ok[any, any](l + n)
 	}
 }
 
@@ -7505,7 +7575,11 @@ func Random_float(lo any, hi any) any {
 		if testSeedActive() {
 			return Ok[any, any](l + testRandFloat()*(h-l))
 		}
-		return Ok[any, any](l + mrand.Float64()*(h-l))
+		f, err := randomFloat64()
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		return Ok[any, any](l + f*(h-l))
 	}
 }
 
@@ -7515,7 +7589,11 @@ func Random_choice(list any) any {
 		if len(items) == 0 {
 			return Err[any, any](ErrInvalidInput("empty list"))
 		}
-		return Ok[any, any](items[mrand.Intn(len(items))])
+		i, err := randomIntn(len(items))
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		return Ok[any, any](items[i])
 	}
 }
 
@@ -7524,7 +7602,9 @@ func Random_shuffle(list any) any {
 		items := AsList(list)
 		result := make([]any, len(items))
 		copy(result, items)
-		mrand.Shuffle(len(result), func(i, j int) { result[i], result[j] = result[j], result[i] })
+		if err := randomShuffle(len(result), func(i, j int) { result[i], result[j] = result[j], result[i] }); err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
 		return Ok[any, any](result)
 	}
 }
@@ -7539,13 +7619,27 @@ func Random_intT(lo, hi int) SkyTask[any, int] {
 		if hi <= lo {
 			return Ok[any, int](lo)
 		}
-		return Ok[any, int](lo + mrand.Intn(hi-lo+1))
+		if testSeedActive() {
+			return Ok[any, int](lo + testRandIntn(hi-lo+1))
+		}
+		n, err := randomIntn(hi - lo + 1)
+		if err != nil {
+			return Err[any, int](randomSourceErr(err))
+		}
+		return Ok[any, int](lo + n)
 	})
 }
 
 func Random_floatT(lo, hi float64) SkyTask[any, float64] {
 	return typedLeaf(func() SkyResult[any, float64] {
-		return Ok[any, float64](lo + mrand.Float64()*(hi-lo))
+		if testSeedActive() {
+			return Ok[any, float64](lo + testRandFloat()*(hi-lo))
+		}
+		f, err := randomFloat64()
+		if err != nil {
+			return Err[any, float64](randomSourceErr(err))
+		}
+		return Ok[any, float64](lo + f*(hi-lo))
 	})
 }
 
@@ -7554,7 +7648,11 @@ func Random_choiceT[A any](xs []A) SkyTask[any, A] {
 		if len(xs) == 0 {
 			return Err[any, A](ErrInvalidInput("empty list"))
 		}
-		return Ok[any, A](xs[mrand.Intn(len(xs))])
+		i, err := randomIntn(len(xs))
+		if err != nil {
+			return Err[any, A](randomSourceErr(err))
+		}
+		return Ok[any, A](xs[i])
 	})
 }
 
@@ -7562,7 +7660,9 @@ func Random_shuffleT[A any](xs []A) SkyTask[any, []A] {
 	return typedLeaf(func() SkyResult[any, []A] {
 		out := make([]A, len(xs))
 		copy(out, xs)
-		mrand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+		if err := randomShuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] }); err != nil {
+			return Err[any, []A](randomSourceErr(err))
+		}
 		return Ok[any, []A](out)
 	})
 }
@@ -7581,7 +7681,11 @@ func Random_choiceMaybe(list any) any {
 		if len(items) == 0 {
 			return Ok[any, any](makeMaybeNothing())
 		}
-		return Ok[any, any](makeMaybeJust(items[mrand.Intn(len(items))]))
+		i, err := randomIntn(len(items))
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		return Ok[any, any](makeMaybeJust(items[i]))
 	}
 }
 
@@ -7609,7 +7713,11 @@ func Random_weighted(list any) any {
 		if total <= 0 {
 			return Ok[any, any](makeMaybeNothing())
 		}
-		r := mrand.Float64() * total
+		f, err := randomFloat64()
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		r := f * total
 		cum := 0.0
 		for i, w := range weights {
 			cum += w
@@ -8894,7 +9002,6 @@ func List_find(fn any, list any) any {
 var _ = bufio.NewReader
 var _ = io.EOF
 var _ = time.Now
-var _ = mrand.Intn
 var _ = sha256.Sum256
 var _ = md5.Sum
 var _ = base64.StdEncoding
