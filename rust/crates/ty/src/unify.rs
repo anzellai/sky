@@ -238,9 +238,17 @@ enum Slot {
     Link(TyVarId),
 }
 
+/// The children of a [`RootPayload::Settled`] content that may be above its
+/// bound (#350 C11).
+type Extra = [Option<TyVarId>; 2];
+
 /// Private movement only; never returned by public content().
 enum RootPayload {
     Ordinary(Content),
+    /// A structure moved out of a settled root (#350 C11): every child's
+    /// bound is at most the `u32`, the bound of the root it left, but for
+    /// the listed children (a field an accessor added, its new row).
+    Settled(Content, u32, Extra),
     Frozen(FrozenRef),
 }
 
@@ -353,6 +361,7 @@ impl<T: Clone> CowVec<T> {
         copied
     }
 
+    #[inline]
     fn get(&self, index: usize) -> &T {
         assert!(index < self.len, "type-variable slot out of range");
         &self.chunks[index >> CHUNK_BITS][index & (CHUNK - 1)]
@@ -391,7 +400,7 @@ impl<T: Clone> CowVec<T> {
 /// snapshot copies only the shards it writes.
 #[derive(Clone, Debug, Default)]
 struct Thawed {
-    shards: Vec<Option<Arc<HashMap<u32, u32>>>>,
+    shards: Vec<Option<Arc<rustc_hash::FxHashMap<u32, u32>>>>,
     slots: CowVec<Slot>,
 }
 
@@ -611,6 +620,7 @@ impl Slots {
     }
 
     /// The gap holding `id`, or the number of non-dense IDs before `id`.
+    #[inline]
     fn gap(&self, id: usize) -> Result<&SkippedIds, usize> {
         let Some(first) = self.skipped.first() else {
             return Err(0);
@@ -642,6 +652,7 @@ impl Slots {
         id < self.logical_len && !matches!(self.gap(id), Ok(gap) if gap.frozen.is_none())
     }
 
+    #[inline]
     fn locate(&self, id: usize) -> Loc<'_> {
         assert!(id < self.logical_len, "type-variable ID out of range");
         match self.gap(id) {
@@ -659,6 +670,7 @@ impl Slots {
         }
     }
 
+    #[inline]
     fn view(&self, id: usize) -> SlotView<'_> {
         match self.locate(id) {
             Loc::Dense(d) => SlotView::of(self.dense.get(d)),
@@ -1011,6 +1023,20 @@ thread_local! {
 
 #[cfg(test)]
 thread_local! {
+    /// Test probe (#350 C11): children whose occurs bound a write read on
+    /// this thread ([`UnionFind::content_hi`], [`UnionFind::settle_hi`], the
+    /// listed children of a settled move, [`UnionFind::lower_hi`]).
+    pub(crate) static HI_CHILD_READS: std::cell::Cell<u64> =
+        const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn count_hi_read() {
+    HI_CHILD_READS.with(|c| c.set(c.get() + 1));
+}
+
+#[cfg(test)]
+thread_local! {
     /// Test probe: nodes the layout walk visited on this thread
     /// ([`UnionFind::has_layout`]).
     pub(crate) static LAYOUT_WALK_STEPS: std::cell::Cell<u64> =
@@ -1047,6 +1073,12 @@ pub struct UnionFind {
     /// the caller unifies next (see [`UnionFind::union_lazy`]): the write
     /// does not lower the kept content's children. Never set between calls.
     settle_deferred: bool,
+    /// The roots an open [`UnionFind::union_lazy`] wrote (#350 C11): the
+    /// only roots whose children may be above their bound. Every other root
+    /// is settled, so its bound is no less than each child's, and binding a
+    /// variable to its content needs no read of the children
+    /// ([`UnionFind::take_payload`]).
+    lazy_roots: LazyRoots,
     /// Interior runs of frozen nodes linked to an equal frozen node (#350 1c).
     ground_merges: GroundMerges,
     /// Interior IDs that are no longer their own frozen root (#350 C3b).
@@ -1104,6 +1136,41 @@ pub struct UnionFind {
     occurs_steps: u64,
     #[cfg(test)]
     ground_materializations: u64,
+}
+
+/// The roots written by the open [`UnionFind::union_lazy`] calls, in call
+/// order, with a count per root (#350 C11). A [`UnionFind::settle_lazy`]
+/// closes its own call's entry and any entry above it that a failed child
+/// unify left open. An entry left open by a failure only makes a later bind
+/// read the children, as before: it never claims a root is settled.
+#[derive(Default, Clone)]
+struct LazyRoots {
+    stack: Vec<u32>,
+    open: rustc_hash::FxHashMap<u32, u32>,
+}
+
+impl LazyRoots {
+    fn push(&mut self, root: TyVarId) -> usize {
+        self.stack.push(root.0);
+        *self.open.entry(root.0).or_insert(0) += 1;
+        self.stack.len() - 1
+    }
+
+    fn close(&mut self, token: usize) {
+        while self.stack.len() > token {
+            let r = self.stack.pop().expect("an open entry");
+            if let Some(n) = self.open.get_mut(&r) {
+                *n -= 1;
+                if *n == 0 {
+                    self.open.remove(&r);
+                }
+            }
+        }
+    }
+
+    fn is_open(&self, root: TyVarId) -> bool {
+        !self.open.is_empty() && self.open.contains_key(&root.0)
+    }
 }
 
 /// The layout walks ([`UnionFind::has_layout`]) that failed during one
@@ -1228,6 +1295,20 @@ impl UnionFind {
     /// The kept content of a [`Self::union_lazy`] is lowered by its caller
     /// once the children are unified.
     fn write_slot(&mut self, id: TyVarId, slot: Slot) {
+        self.write_slot_known(id, slot, None)
+    }
+
+    /// [`Self::write_slot`], with `known` the bound of a structure moved
+    /// out of a settled root and the children that may be above it
+    /// ([`RootPayload::Settled`], #350 C11). No other child of the content
+    /// is above that bound, so the new bound is the smaller of the root's
+    /// and the largest of the bound and the listed children's. Only the
+    /// listed children are lowered, unless the root's bound is below the
+    /// known one (a variable older than the structure): then every child is
+    /// read, as for new content. Binding a fresh variable or an accessor to
+    /// a record of N fields so reads at most two children, where it read
+    /// each of the N twice.
+    fn write_slot_known(&mut self, id: TyVarId, slot: Slot, known: Option<(u32, Extra)>) {
         let own = matches!(&slot, Slot::Frozen { frozen, .. }
             if frozen.view().id(frozen.node) == id && !frozen.view().is_partial());
         if !own && self.ground_created {
@@ -1239,13 +1320,36 @@ impl UnionFind {
         }
         match slot {
             Slot::Root { content, rank, .. } => {
-                let hi = self
-                    .slots
-                    .hi_at(id.0 as usize)
-                    .min(self.content_hi(&content));
+                let old = self.slots.hi_at(id.0 as usize);
+                let (hi, every) = match known {
+                    Some((k, extra)) => {
+                        let mut top = k;
+                        for x in extra.into_iter().flatten() {
+                            #[cfg(test)]
+                            count_hi_read();
+                            match self.slots.class_hi(x.0 as usize) {
+                                Some(h) => top = top.max(h),
+                                None => {
+                                    self.hi_broken = true;
+                                    top = u32::MAX;
+                                }
+                            }
+                        }
+                        (old.min(top), old < k)
+                    }
+                    None => (old.min(self.content_hi(&content)), true),
+                };
                 *self.slots.get_mut(id.0 as usize) = Slot::Root { content, rank, hi };
                 if !self.settle_deferred {
-                    self.settle_hi(id);
+                    match known {
+                        Some((_, extra)) if !every => {
+                            let stack: Vec<TyVarId> = extra.into_iter().flatten().collect();
+                            if !stack.is_empty() {
+                                self.lower_hi(stack, hi);
+                            }
+                        }
+                        _ => self.settle_hi(id),
+                    }
                 }
             }
             Slot::Link(target) => {
@@ -1273,9 +1377,13 @@ impl UnionFind {
         };
         let mut hi = 0u32;
         let mut broken = false;
-        let mut each = |uf: &Self, x: TyVarId| match uf.slots.class_hi(x.0 as usize) {
-            Some(h) => hi = hi.max(h),
-            None => broken = true,
+        let mut each = |uf: &Self, x: TyVarId| {
+            #[cfg(test)]
+            count_hi_read();
+            match uf.slots.class_hi(x.0 as usize) {
+                Some(h) => hi = hi.max(h),
+                None => broken = true,
+            }
         };
         match ft {
             FlatTy::App(_, xs) | FlatTy::Tuple(xs) => xs.iter().for_each(|&x| each(self, x)),
@@ -1305,7 +1413,11 @@ impl UnionFind {
         let mut stack = Vec::new();
         if let SlotView::Root(Content::Structure(ft), _) = self.slots.view(root.0 as usize) {
             let slots = &self.slots;
-            let above = |x: &TyVarId| slots.class_hi(x.0 as usize).is_some_and(|h| h > level);
+            let above = |x: &TyVarId| {
+                #[cfg(test)]
+                count_hi_read();
+                slots.class_hi(x.0 as usize).is_some_and(|h| h > level)
+            };
             match ft {
                 FlatTy::App(_, xs) | FlatTy::Tuple(xs) => {
                     stack.extend(xs.iter().copied().filter(|x| above(x)))
@@ -1328,6 +1440,8 @@ impl UnionFind {
     /// a class whose bound falls. Counted with the occurs check.
     fn lower_hi(&mut self, mut stack: Vec<TyVarId>, level: u32) {
         while let Some(x) = stack.pop() {
+            #[cfg(test)]
+            count_hi_read();
             if !self.slots.is_live_id(x) {
                 continue;
             }
@@ -2043,6 +2157,12 @@ impl UnionFind {
                 hi,
             },
         ) {
+            // A settled structure's children are all at or below its bound
+            // (#350 C11): the bind takes the bound and reads no child.
+            Slot::Root {
+                content: content @ Content::Structure(_),
+                ..
+            } if !self.lazy_roots.is_open(root) => RootPayload::Settled(content, hi, [None; 2]),
             Slot::Root { content, .. } => RootPayload::Ordinary(content),
             Slot::Frozen { frozen, .. } => RootPayload::Frozen(frozen),
             Slot::Link(_) => unreachable!("take root payload"),
@@ -2095,7 +2215,9 @@ impl UnionFind {
         if ra == rb {
             let rank = self.rank(ra);
             match payload {
-                RootPayload::Ordinary(content) => self.set_content(ra, content),
+                RootPayload::Ordinary(content) | RootPayload::Settled(content, ..) => {
+                    self.set_content(ra, content)
+                }
                 RootPayload::Frozen(frozen) => self.write_slot(ra, Slot::Frozen { frozen, rank }),
             }
             return;
@@ -2113,15 +2235,26 @@ impl UnionFind {
         let lazy = std::mem::replace(&mut self.settle_deferred, true);
         self.write_slot(child, Slot::Link(root));
         self.settle_deferred = lazy;
-        let slot = match payload {
-            RootPayload::Ordinary(content) => Slot::Root {
-                content,
-                rank,
-                hi: 0,
-            },
-            RootPayload::Frozen(frozen) => Slot::Frozen { frozen, rank },
+        let (slot, known) = match payload {
+            RootPayload::Ordinary(content) => (
+                Slot::Root {
+                    content,
+                    rank,
+                    hi: 0,
+                },
+                None,
+            ),
+            RootPayload::Settled(content, k, extra) => (
+                Slot::Root {
+                    content,
+                    rank,
+                    hi: 0,
+                },
+                Some((k, extra)),
+            ),
+            RootPayload::Frozen(frozen) => (Slot::Frozen { frozen, rank }, None),
         };
-        self.write_slot(root, slot);
+        self.write_slot_known(root, slot, known);
     }
 
     /// [`Self::union`] of two structures whose children the caller unifies
@@ -2132,17 +2265,24 @@ impl UnionFind {
     /// is not. A failed child unify turns the bounds off. So a fresh
     /// variable of the kept side keeps its level while its partner is bound
     /// to it, and the occurs check of that bind stops at once.
-    fn union_lazy(&mut self, a: TyVarId, b: TyVarId, content: Content) {
+    ///
+    /// The merged root is open in [`Self::lazy_roots`] until the matching
+    /// [`Self::settle_lazy`] (the returned token): a bind that moves its
+    /// content reads the children, as it must while they may be above it.
+    fn union_lazy(&mut self, a: TyVarId, b: TyVarId, content: Content) -> usize {
         let lazy = std::mem::replace(&mut self.settle_deferred, true);
         self.union(a, b, content);
         self.settle_deferred = lazy;
+        let r = self.find(a);
+        self.lazy_roots.push(r)
     }
 
     /// The end of a [`Self::union_lazy`]: lower the kept content's children
-    /// to the class's bound.
-    fn settle_lazy(&mut self, a: TyVarId) {
+    /// to the class's bound, and close its entry in [`Self::lazy_roots`].
+    fn settle_lazy(&mut self, a: TyVarId, token: usize) {
         let r = self.find(a);
         self.settle_hi(r);
+        self.lazy_roots.close(token);
     }
 
     // ---- occurs check (Occurs.hs) ---------------------------------------
@@ -2291,7 +2431,7 @@ impl UnionFind {
     /// pruning walk, which runs only on a clean store.
     #[cfg(debug_assertions)]
     fn reaches_unpruned(&self, v: TyVarId, target: TyVarId) -> bool {
-        let mut seen: HashSet<u32> = HashSet::new();
+        let mut seen: rustc_hash::FxHashSet<u32> = Default::default();
         let mut stack = vec![v];
         while let Some(x) = stack.pop() {
             if !self.slots.is_live_id(x) {
@@ -2454,7 +2594,7 @@ impl UnionFind {
             unreachable!()
         };
         let (a1, r1, a2, r2) = (*a1, *r1, *a2, *r2);
-        self.union_lazy(ra, rb, Content::Structure(f1));
+        let token = self.union_lazy(ra, rb, Content::Structure(f1));
         self.contravariant = !self.contravariant;
         let params = self.unify(a1, a2);
         self.contravariant = !self.contravariant;
@@ -2463,7 +2603,7 @@ impl UnionFind {
             Some(permit) if permit.result == r2 => self.unify_owned_result(r1, r2, permit)?,
             _ => self.unify(r1, r2)?,
         }
-        self.settle_lazy(ra);
+        self.settle_lazy(ra, token);
         Ok(())
     }
 
@@ -3210,11 +3350,11 @@ impl UnionFind {
                 }
                 let pairs: Vec<(TyVarId, TyVarId)> =
                     xs.iter().copied().zip(ys.iter().copied()).collect();
-                self.union_lazy(ra, rb, Content::Structure(f1.clone()));
+                let token = self.union_lazy(ra, rb, Content::Structure(f1.clone()));
                 for (x, y) in pairs {
                     self.unify(x, y)?;
                 }
-                self.settle_lazy(ra);
+                self.settle_lazy(ra, token);
                 Ok(())
             }
             (FlatTy::App(n1, a1), FlatTy::App(n2, a2)) => {
@@ -3240,11 +3380,11 @@ impl UnionFind {
                         // One class takes the other's spelling (#350 C3b).
                         self.mark_ground_stale();
                     }
-                    self.union_lazy(ra, rb, Content::Structure(winner));
+                    let token = self.union_lazy(ra, rb, Content::Structure(winner));
                     for (x, y) in pairs {
                         self.unify(x, y)?;
                     }
-                    self.settle_lazy(ra);
+                    self.settle_lazy(ra, token);
                     Ok(())
                 } else {
                     // Render the FULL applications (args included) — a head-only
@@ -3639,15 +3779,34 @@ impl UnionFind {
             self.union_moved_payload(ra, rb, RootPayload::Frozen(frozen.clone()));
             Some(frozen)
         } else {
+            // A settled base's fields are all at or below its bound: only the
+            // accessor's value and the new row can be above it (#350 C11).
+            let base_hi =
+                (!self.lazy_roots.is_open(base)).then(|| self.slots.hi_at(base.0 as usize));
             let Content::Structure(FlatTy::Record(mut all, _)) = self.take_content(base) else {
                 unreachable!()
             };
+            // The accessor's value is a field of the merged record unless the
+            // base keeps its own (the accessor is the second side).
+            let added = (accessor == ra || base_value.is_none()).then_some(value);
             if accessor == ra {
                 all.insert(field.clone(), value);
             } else {
                 all.entry(field.clone()).or_insert(value);
             }
-            self.union(ra, rb, Content::Structure(FlatTy::Record(all, rest)));
+            let content = Content::Structure(FlatTy::Record(all, rest));
+            match base_hi {
+                Some(k) => {
+                    self.revoke_accessor_owner(ra);
+                    self.revoke_accessor_owner(rb);
+                    self.union_moved_payload(
+                        ra,
+                        rb,
+                        RootPayload::Settled(content, k, [added, rest]),
+                    );
+                }
+                None => self.union(ra, rb, content),
+            }
             None
         };
         crate::counters::RECORD_COMPARES.bump();
@@ -8005,6 +8164,62 @@ mod occurs_bound_tests {
             "whole walks: {whole}"
         );
         assert!(bounded <= 8 * width as u64, "bounded walks: {bounded}");
+    }
+
+    /// A record of `width` fields (one a variable `x` older than it), bound
+    /// `width` times to a fresh variable and read `width` times by a fresh
+    /// accessor `.fI` applied as `rec -> out`, as a record codec's steps do.
+    /// Returns the bound reads, the record's type, and whether binding `x`
+    /// to the record is still refused (a cycle through the record).
+    fn wide_record_binds(whole_walk: bool, width: usize) -> (u64, String, bool) {
+        FORCE_NO_OCCURS_PRUNE.with(|f| f.set(whole_walk));
+        let mut uf = UnionFind::new();
+        let x = uf.fresh_flex();
+        let mut fields: BTreeMap<Name, TyVarId> = (1..width)
+            .map(|i| {
+                let int = uf.fresh(Content::Structure(FlatTy::App(Name::new("Int"), vec![])));
+                (Name::new(&format!("f{i}")), int)
+            })
+            .collect();
+        fields.insert(Name::new("f0"), x);
+        let rec = uf.fresh(Content::Structure(FlatTy::Record(fields, None)));
+        HI_CHILD_READS.with(|c| c.set(0));
+        for i in 0..width {
+            let v = uf.fresh_flex();
+            if i % 2 == 0 {
+                uf.unify(v, rec).unwrap();
+            } else {
+                uf.unify(rec, v).unwrap();
+            }
+            let accessor = uf.fresh_accessor(Name::new(&format!("f{i}")));
+            let out = uf.fresh_flex();
+            let applied = uf.fresh(Content::Structure(FlatTy::Fun(rec, out)));
+            uf.unify(accessor, applied).unwrap();
+        }
+        let reads = HI_CHILD_READS.with(|c| c.get());
+        let shown = uf.describe(rec);
+        let cycle = uf.unify(x, rec).is_err();
+        FORCE_NO_OCCURS_PRUNE.with(|f| f.set(false));
+        (reads, shown, cycle)
+    }
+
+    /// #350 C11: binding a variable to a settled record, or unifying an
+    /// accessor with it, reads the bounds of at most the accessor's value
+    /// and row, never each field. Before, each of the `width` binds read
+    /// every field twice (`content_hi`, `settle_hi`): 2 * width^2 reads,
+    /// 8 000 000 at width 2000, and the 12 000-field codec of `sky-lsp`'s
+    /// `deep_expression` took 10 s. The answers equal the whole walk's.
+    #[test]
+    fn binding_a_wide_record_reads_no_field_per_bind() {
+        let width = 2000;
+        let (reads, a, cycle_a) = wide_record_binds(false, width);
+        let (_, b, cycle_b) = wide_record_binds(true, width);
+        assert_eq!(a, b);
+        assert!(cycle_a && cycle_b, "binding x to its own record is refused");
+        assert!(
+            reads <= 16 * width as u64,
+            "bound reads: {reads} for {width} binds of a {width}-field record"
+        );
     }
 
     #[test]

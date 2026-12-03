@@ -258,6 +258,27 @@ chain again. A failed unify turns the bounds off for the store
 an id that is not live: the walk is then the whole class, as before. The
 bound fits in the padding of `Slot::Root` (the slot stays 64 bytes).
 
+**A settled root's bound covers its children (v0.32.5 C11).** Outside a
+`union_lazy` window every root is *settled*: no child of its content has a
+bound above its own. The roots an open `union_lazy` wrote are listed
+(`UnionFind::lazy_roots`, closed by the matching `settle_lazy`, also for an
+entry a failed child unify left open). When a bind moves a structure out of a
+settled root (`take_payload`, `RootPayload::Settled`), the old root's bound
+stands for the content's children: the merged bound is the smaller of the
+variable's and that bound, and no child is read unless the variable is the
+older (then each child is read and lowered, as for new content). An accessor
+`.f` unified with a settled record (`unify_consumable_accessor_record`) moves
+the record the same way, and only the accessor's value and the new row can be
+above the record's bound, so only those two are lowered. Before, each such
+write read the bound of every field twice (`content_hi`, `settle_hi`): a
+12 000-field codec, which applies an accessor `.fI` to its record at each of
+its 12 000 steps, read 24 000 bounds per step, over 300 million in all. An open
+root's content is read child by child, as before. The answers are unchanged:
+the debug oracle checks each pruned answer, and
+`binding_a_wide_record_reads_no_field_per_bind` counts the bounds read
+(`HI_CHILD_READS`, at most 16 per bind at 2000 fields; 8 million without the
+settled move) and compares the answers with the whole walk.
+
 Soundness checks: a debug build (every `cargo test`) checks each pruned
 answer against the whole walk (`reaches_unpruned`); the seeded random
 unify, snapshot and rollback test compares the store with the bounds against
