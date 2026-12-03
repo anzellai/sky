@@ -82,6 +82,21 @@ module Std.App exposing
     , withPersistExclude
     , withDirectSend
     , withName
+    , withMaxBody
+    , withMaxUpload
+    , withTrustedProxies
+    , withTrustedProxyHops
+    , withHsts
+    , withCsp
+    , withFrameAncestors
+    , withConsoleEmbedOrigin
+    , withSession
+    , withPublicRpc
+    , withClientInput
+    , withRpcErrorDetail
+    , withEventRate
+    , withMaxSessions
+    , withRecursionLimit
     , DurableWiring
     , baseDefaults
     , webDefaults
@@ -99,6 +114,7 @@ module Std.App exposing
     , applyServerConfig
     , applySessionLifetime
     , applyAdmission
+    , applySecurity
     , runTui
     , runCli
     , runWebview
@@ -118,10 +134,12 @@ import Std.Admission as Admission
 import Std.Cli as Cli
 import Std.Cmd as Cmd
 import Std.Codec as Codec exposing (Codec)
+import Std.Csp as Csp
 import Std.Db as Db exposing (Db)
 import Std.Durable as Durable
 import Std.Html as Html exposing (Html)
 import Std.Html.Document as Document
+import Std.Hsts as Hsts exposing (Hsts)
 import Std.Live as Live
 import Std.Live.Console as Console
 import Std.Log as Log
@@ -207,7 +225,9 @@ type Config
 -- [`withSessionTransport`]; it maps to `Live.withSessionTransport`.
 -- `persistExclude` (default `Nothing`) is set by [`withPersistExclude`]; it
 -- maps to `Live.withRefreshOnLoad`. `directSend` (default `Nothing`) is set by
--- [`withDirectSend`]; it maps to `Live.withDirectSendAllowed`.
+-- [`withDirectSend`]; it maps to `Live.withDirectSendAllowed`. `security`
+-- (default `[]`) is written by the security builders ([`withMaxBody`],
+-- [`withHsts`], [`withCsp`] and the others); leave it `[]`.
 type alias WebOpts =
     { port : Int
     , store : Maybe String
@@ -224,6 +244,7 @@ type alias WebOpts =
     , name : Maybe String
     , persistExclude : Maybe (List String)
     , directSend : Maybe (List String)
+    , security : List ( String, String )
     }
 
 -- | How a Sky.Live session id travels between the browser and the server.
@@ -256,6 +277,7 @@ webDefaults =
     , name = Nothing
     , persistExclude = Nothing
     , directSend = Nothing
+    , security = []
     }
 
 -- | Tablet-target config — same Live-backed shape as [`WebOpts`].
@@ -1289,6 +1311,230 @@ directSendOf_ o =
             []
 
 
+-- ─── Security builders (v0.32.6) ──────────────────────────────────────
+--
+-- Each builder below sets one security setting of the server. They hold for
+-- every web target: Sky.Live (`web`, `tablet`, `desktop`) and the backend of
+-- a `web:app` split, where the build carries each one into the backend's
+-- boot. There the argument must be a value the backend can compute (a
+-- literal, or a top-level value). Terminal targets ignore them. A value that
+-- is not valid (a negative limit, a bad address, a CSP source that is not a
+-- source expression) stops the app at start with an `InvalidInput` error that
+-- names the builder. A later call of the same builder wins.
+-- | The largest request body, in bytes, the server reads for the app: a
+-- Sky.Spa `/_rpc/<Msg>` call, an `App.api` route, a form post. A larger body
+-- is refused with `413` before any of your code runs.
+--
+--     app |> App.withMaxBody (2 * 1024 * 1024)
+--
+-- A route that takes a file ([`withMaxUpload`]) has its own limit. The Sky.Live
+-- event limit stays `WebConfig`'s `maxBodyBytes`.
+withMaxBody : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withMaxBody n appVal =
+    withSecurity_ "maxBody" (String.fromInt n) appVal
+
+
+-- | The largest upload, in bytes: a request that carries a file (a Sky.Spa
+-- Msg filled by `Ui.onFile` / `Ui.onImage`, a multipart form). A larger one is
+-- refused with `413`.
+--
+--     app |> App.withMaxUpload (20 * 1024 * 1024)
+withMaxUpload : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withMaxUpload n appVal =
+    withSecurity_ "maxUpload" (String.fromInt n) appVal
+
+
+-- | The reverse proxies the app trusts, as IP addresses or CIDR ranges.
+-- Only a request from one of them may say who the client is
+-- (`X-Forwarded-For`, `X-Forwarded-Proto`); from any other peer those headers
+-- are ignored, so a client cannot choose its own address.
+--
+--     app |> App.withTrustedProxies [ "10.0.0.0/8", "127.0.0.1" ]
+withTrustedProxies : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withTrustedProxies addresses appVal =
+    withSecurity_ "trustedProxies" (String.join "\n" addresses) appVal
+
+
+-- | How many trusted proxies stand in front of the app, for a platform whose
+-- proxy addresses change (a load balancer that gives no fixed range). The
+-- client address is then the one that many entries from the right of
+-- `X-Forwarded-For`.
+--
+--     app |> App.withTrustedProxyHops 1
+withTrustedProxyHops : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withTrustedProxyHops n appVal =
+    withSecurity_ "trustedProxyHops" (String.fromInt n) appVal
+
+
+-- | The `Strict-Transport-Security` header (`Std.Hsts`):
+--
+--     app |> App.withHsts (Hsts.on 31536000 |> Hsts.subdomains)
+--
+-- `Hsts.off` sends none. It is sent only on a response over HTTPS.
+withHsts : Hsts -> App fallback seed page model msg key -> App fallback seed page model msg key
+withHsts h appVal =
+    withSecurity_ "hsts" (Maybe.withDefault "off" (Hsts.header h)) appVal
+
+
+-- | The `Content-Security-Policy` of every page (`Std.Csp`):
+--
+--     app |> App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])
+--
+-- `Csp.off` sends none (for a proxy that sends its own).
+withCsp : Csp.Policy -> App fallback seed page model msg key -> App fallback seed page model msg key
+withCsp p appVal =
+    withSecurity_ "csp" (Maybe.withDefault "off" (Csp.header p)) appVal
+
+
+-- | The origins that may show the app in a frame (`frame-ancestors`), as CSP
+-- source expressions. `[]` allows no frame at all.
+--
+--     app |> App.withFrameAncestors [ "'self'", "https://portal.example.com" ]
+withFrameAncestors : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withFrameAncestors origins appVal =
+    withSecurity_ "frameAncestors" (String.join "\n" origins) appVal
+
+
+-- | The one origin that may show the Sky Console in a frame
+-- (`scheme://host[:port]`). Without it the console may not be framed.
+--
+--     app |> App.withConsoleEmbedOrigin "https://ops.example.com"
+withConsoleEmbedOrigin : String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withConsoleEmbedOrigin origin appVal =
+    withSecurity_ "consoleEmbedOrigin" origin appVal
+
+
+-- | The model field that holds the signed-in session, named so the server
+-- can trust it and keep it out of what a client may write:
+--
+--     app |> App.withSession "session"
+withSession : String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withSession field appVal =
+    withSecurity_ "session" field appVal
+
+
+-- | The `Msg` constructors a `web:app` client may send to the server with no
+-- signed-in session (a sign-in form, a public search). Name each one.
+--
+--     app |> App.withPublicRpc [ "SignIn", "Search" ]
+withPublicRpc : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withPublicRpc names appVal =
+    withSecurity_ "publicRpc" (String.join "\n" names) appVal
+
+
+-- | The `Msg` constructors whose payload is client input the server reads
+-- (text a person typed), named so the server checks it as untrusted input.
+--
+--     app |> App.withClientInput [ "QueryChanged" ]
+withClientInput : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withClientInput names appVal =
+    withSecurity_ "clientInput" (String.join "\n" names) appVal
+
+
+-- | Send the full text of a server error to the client. Without it, a
+-- production server sends a short error and keeps the detail in its log.
+-- Use it only while you debug.
+withRpcErrorDetail : App fallback seed page model msg key -> App fallback seed page model msg key
+withRpcErrorDetail appVal =
+    withSecurity_ "rpcErrorDetail" "on" appVal
+
+
+-- | The rate of events one session may send: `perSecond` on average, with
+-- bursts up to `burst`. Events over it are refused with `429`.
+--
+--     app |> App.withEventRate { perSecond = 20, burst = 60 }
+withEventRate : { perSecond : Int, burst : Int } -> App fallback seed page model msg key -> App fallback seed page model msg key
+withEventRate rate appVal =
+    withSecurity_
+        "eventRate"
+        (String.fromInt rate.perSecond ++ " " ++ String.fromInt rate.burst)
+        appVal
+
+
+-- | The largest number of live sessions the server keeps. A new visitor over
+-- it is refused with `503` until a session ends.
+--
+--     app |> App.withMaxSessions 10000
+withMaxSessions : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withMaxSessions n appVal =
+    withSecurity_ "maxSessions" (String.fromInt n) appVal
+
+
+-- | The deepest nesting the server accepts in a value a client sends (JSON
+-- arrays and objects in a request). A deeper one is refused.
+--
+--     app |> App.withRecursionLimit 64
+withRecursionLimit : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withRecursionLimit n appVal =
+    withSecurity_ "recursionLimit" (String.fromInt n) appVal
+
+
+-- Append one encoded security setting. Like withPersistExclude it goes in the
+-- config list (a field of the App record costs a narrowing per builder in
+-- every app), read in order by securityIn_.
+withSecurity_ : String -> String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withSecurity_ key value (App a) =
+    App
+        { a
+            | configs =
+                a.configs
+                    ++ [ WebConfig
+                             { webDefaults | security = [ ( key, value ) ] }
+                       ]
+        }
+
+
+-- | Every security setting in the config list, in the order the builders ran.
+securityIn_ : List Config -> List ( String, String )
+securityIn_ configs =
+    case configs of
+
+        [] ->
+            []
+
+        (WebConfig o) :: rest ->
+            o.security ++ securityIn_ rest
+
+        (TabletConfig o) :: rest ->
+            o.security ++ securityIn_ rest
+
+        _ :: rest ->
+            securityIn_ rest
+
+
+-- | The client build's boot step for the security builders: the generated
+-- backend applies the app's builders to an empty app and installs what they
+-- set, before it listens. Called by the generated backend; app code does not
+-- need it.
+applySecurity : (App NoFallback () () () () () -> App NoFallback () () () () ()) -> Task Error ()
+applySecurity builders =
+    case builders securityBlank_ of
+
+        App a ->
+            installSecurity_ (securityIn_ a.configs)
+
+
+securityBlank_ : App NoFallback () () () () ()
+securityBlank_ =
+    cli
+        { init = \_ -> ( (), Cmd.none )
+        , update = \_ m -> ( m, Cmd.none )
+        , view = \_ -> ""
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+installSecurity_ : List ( String, String ) -> Task Error ()
+installSecurity_ =
+    Ffi.kernel "Std_App_installSecurity"
+
+
+-- Hand the app's security settings to the Live config it runs as.
+liveWithSecurity_ : List ( String, String ) -> Live.AppConfig model msg -> Live.AppConfig model msg
+liveWithSecurity_ =
+    Ffi.kernel "Std_App_liveWithSecurity"
+
+
 -- | The client build's boot step for [`withSessionLifetime`]: the lifetime
 -- becomes the `SPA_SESSION_LIFETIME` server setting (operator env still
 -- wins). Called by the generated backend; app code does not need it.
@@ -1875,8 +2121,15 @@ liveConfig_ (App a) =
 
                     else
                         Live.withDirectSendAllowed directSend_ withExclude_
+                security_ = securityIn_ a.configs
+                withSec_ =
+                    if List.isEmpty security_ then
+                        withDirectSend_
+
+                    else
+                        liveWithSecurity_ security_ withDirectSend_
             in
-                Just withDirectSend_
+                Just withSec_
 
         Nothing ->
             Nothing

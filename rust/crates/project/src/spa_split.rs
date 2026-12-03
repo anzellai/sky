@@ -6288,6 +6288,16 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     };
     let settle_plan = build_settle_plan(&db, &check_ids, entry, &report, &model_field_names);
     let wire_hash = wire_schema_hash(&shared_src, &server);
+    // v0.32.6: the server branches a `Ui.onFile` / `Ui.onImage` fills, so
+    // their `/_rpc` routes take the upload limit (see [`rpc_route_line`]).
+    let upload_msgs = {
+        let texts: Vec<String> = check_ids
+            .iter()
+            .map(|m| db.module_parse(*m).syntax().text().to_string())
+            .collect();
+        let names: HashSet<&str> = server.iter().map(|(n, _)| n.as_str()).collect();
+        upload_msg_ctors(&texts, &names)
+    };
     let mut backend_src = gen_backend(
         &file,
         &src,
@@ -6315,6 +6325,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         ssr_model_anno(&file, &src).as_deref(),
         &wire_hash,
         returned_scrolls,
+        &upload_msgs,
         &db,
     )?;
     // P2 client persistence: the SESSION projection field NAMES threaded into the
@@ -10738,6 +10749,79 @@ fn routeless_not_found_handler(emit_ssr: bool) -> String {
     )
 }
 
+/// The body limit of a generated `/_rpc/<Msg>` route that carries no file:
+/// max(1 MiB, the 3,000,000-byte saved-model ceiling), so a whole-model
+/// request always fits (v0.32.6).
+pub(crate) const SPA_RPC_MAX_BODY: u64 = 3_000_000;
+
+/// The upload limit of an upload Msg's route when the app sets no
+/// `App.withMaxUpload` (v0.32.6): 25 MiB.
+pub(crate) const SPA_DEFAULT_MAX_UPLOAD: u64 = 25 * 1024 * 1024;
+
+/// One generated `/_rpc/<Msg>` route of the backend's route list, with its
+/// request limit: `upload` (an Int expression) for a Msg a `Ui.onFile` /
+/// `Ui.onImage` fills, else [`SPA_RPC_MAX_BODY`]. Config only: the
+/// request-limit phase enforces it (`rt.RouteSecurityConfig`).
+fn rpc_route_line(name: &str, handler: &str, upload: Option<&str>) -> String {
+    let limit = match upload {
+        Some(n) => format!("SpaServer_.withMaxUpload ({n})"),
+        None => format!("SpaServer_.withMaxBody {SPA_RPC_MAX_BODY}"),
+    };
+    format!("        , SpaServer_.rpc \"POST /_rpc/{name}\" {handler} |> {limit}")
+}
+
+/// The server branches whose payload a `Ui.onFile` / `Ui.onImage` fills: each
+/// constructor in `server` named in the argument of an `onFile` / `onImage`
+/// (a constructor, a lambda that applies one, a qualified name) in `texts`.
+/// A Msg built through a helper the scan cannot see keeps the plain body
+/// limit; an app that uploads through one sets `App.withMaxBody`.
+pub(crate) fn upload_msg_ctors(texts: &[String], server: &HashSet<&str>) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for text in texts {
+        let b = text.as_bytes();
+        for kw in ["onFile", "onImage"] {
+            let mut from = 0;
+            while let Some(off) = text[from..].find(kw) {
+                let at = from + off;
+                from = at + kw.len();
+                let before_ok = at == 0 || {
+                    let c = b[at - 1];
+                    !(c.is_ascii_alphanumeric() || c == b'_')
+                };
+                let after_ok = b
+                    .get(from)
+                    .is_none_or(|c| !(c.is_ascii_alphanumeric() || *c == b'_'));
+                if !before_ok || !after_ok {
+                    continue;
+                }
+                // The argument: up to a top-level `,` `]` `)` or the line end.
+                let mut depth = 0i32;
+                let mut end = from;
+                while end < b.len() {
+                    match b[end] {
+                        b'(' | b'[' | b'{' => depth += 1,
+                        b')' | b']' | b'}' if depth == 0 => break,
+                        b')' | b']' | b'}' => depth -= 1,
+                        b',' if depth == 0 => break,
+                        b'\n' if depth == 0 => break,
+                        _ => {}
+                    }
+                    end += 1;
+                }
+                for word in text[from..end]
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+                {
+                    let last = word.rsplit('.').next().unwrap_or("");
+                    if server.contains(last) {
+                        out.insert(last.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 fn gen_backend(
     file: &SourceFile,
     src: &str,
@@ -10788,6 +10872,9 @@ fn gen_backend(
     // told to reload instead of sending a request the backend cannot read.
     wire_hash: &str,
     returned_scrolls: bool,
+    // v0.32.6: the server branches whose payload a `Ui.onFile` / `Ui.onImage`
+    // fills ([`upload_msg_ctors`]); their routes take the upload limit.
+    upload_msgs: &HashSet<String>,
     // The type world, for the shared `Encodable` check on the first-paint model.
     db: &dyn ty::TyDb,
 ) -> Result<String, String> {
@@ -11059,6 +11146,17 @@ fn gen_backend(
     // The generated handlers + serverPort + main.
     let mut handlers = String::new();
     let mut routes: Vec<String> = Vec::new();
+    // v0.32.6 per-Msg request limits (config only; the request-limit phase
+    // enforces them): an upload Msg's route takes `App.withMaxUpload`'s value
+    // (`spaMaxUpload_`, main.rs synthesize_spa_source), else the default.
+    let upload_limit = if file
+        .decls()
+        .any(|d| decl_name(&d).as_deref() == Some("spaMaxUpload_"))
+    {
+        "spaMaxUpload_".to_string()
+    } else {
+        SPA_DEFAULT_MAX_UPLOAD.to_string()
+    };
     handlers.push_str("badRequest : String -> SpaServer_.Response\nbadRequest msg =\n    SpaServer_.withStatus 400 (SpaServer_.text msg)\n\n\n");
     // Fix 5: the 403 the server-side guard returns when it DENIES a message. A
     // denied `/_rpc/<Msg>` never runs `update` (no effect fires); a denied SSR
@@ -11395,9 +11493,7 @@ fn gen_backend(
                  \x20   in\n\
                  \x20   {answer}\n\n\n"
             ));
-            routes.push(format!(
-                "        , SpaServer_.rpc \"POST /_rpc/{name}\" {route_handler}"
-            ));
+            routes.push(rpc_route_line(name, &route_handler, None));
             continue;
         }
         let req_codec = format!("{}ReqCodec", lower_first(name));
@@ -11683,8 +11779,12 @@ fn gen_backend(
              \x20       Err e ->\n\
              \x20           SpaTask_.succeed (badRequest (SpaError_.toString e))\n\n\n"
         ));
-        routes.push(format!(
-            "        , SpaServer_.rpc \"POST /_rpc/{name}\" {route_handler}"
+        routes.push(rpc_route_line(
+            name,
+            &route_handler,
+            upload_msgs
+                .contains(name.as_str())
+                .then_some(upload_limit.as_str()),
         ));
     }
     // STATELESS SIGNED SESSION: the framework sign-out endpoint clears `sky_sid`.
@@ -11692,9 +11792,7 @@ fn gen_backend(
     // under the same guard above), so an app with no server-trusted session gains
     // no extra route.
     if !session_proj.is_empty() {
-        routes.push(
-            "        , SpaServer_.rpc \"POST /_rpc/__spaSignOut\" spaSignOutHandler".to_string(),
-        );
+        routes.push(rpc_route_line("__spaSignOut", "spaSignOutHandler", None));
     }
     if push_mode {
         // The SSE push endpoint (topic from the query string, authorised against
