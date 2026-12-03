@@ -39,7 +39,7 @@ firebaseAuthScript _ =
                 (Task.run (System.getenv "GOOGLE_CLOUD_PROJECT"))
     in
         if apiKey == "" then
-            "<script>function skySignIn(){alert('Sign-in is disabled: set FIREBASE_API_KEY, AUTH_DOMAIN, GOOGLE_CLOUD_PROJECT.');} function skySignOut(){}</script>"
+            "<script>function skySignIn(){alert('Sign-in is disabled: set FIREBASE_API_KEY, AUTH_DOMAIN, GOOGLE_CLOUD_PROJECT.');} function skySignOut(){} document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-skyshop-signin]');if(b)skySignIn(b.getAttribute('data-skyshop-signin'));});</script>"
 
         else
             -- Load Firebase SDK dynamically into <head>
@@ -86,6 +86,7 @@ firebase.auth().signInWithPopup(p).catch(function(e){if(el){el.textContent=e.mes
 function skySignOut(){if(_fbReady){firebase.auth().signOut();}}
 function _skyWatchSignOut(){var el=document.querySelector('[data-skyshop-signout]');if(el&&!el.__skyshopDone){el.__skyshopDone=true;skySignOut();}}
 new MutationObserver(_skyWatchSignOut).observe(document.documentElement,{childList:true,subtree:true});
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-skyshop-signin]');if(b)skySignIn(b.getAttribute('data-skyshop-signin'));});
 </script>"""
 
 
