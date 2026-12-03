@@ -7,7 +7,7 @@
 > [`../history/compiler/journey.md`](../history/compiler/journey.md) for the changelog.
 
 
-**Authentication, in the box.** Sky ships with bcrypt password hashing, JWT signing/verification, and database-backed user registration / login as kernel modules. No `passport`, no `bcrypt-cost-finder`, no separate auth service — `import Std.Auth as Auth` and you have the surface every web app needs.
+**Authentication, in the box.** Sky ships with Argon2id password hashing, JWT signing/verification, and database-backed user registration / login with sign-in limits as kernel modules. No `passport`, no hash-cost tuning, no separate auth service — `import Std.Auth as Auth` and you have the surface every web app needs.
 
 ```elm
 module Main exposing (main)
@@ -53,12 +53,14 @@ If you already have a users table and just want to hash passwords + issue JWTs:
 
 | Function | Type | Notes |
 |---|---|---|
-| `Auth.hashPassword` | `String -> Result Error String` | bcrypt, default cost 12 |
-| `Auth.hashPasswordCost` | `String -> Int -> Result Error String` | explicit cost (10–14 typical) |
-| `Auth.verifyPassword` | `String -> String -> Result Error Bool` | constant-time compare |
+| `Auth.hashPassword` | `String -> Result Error String` | Argon2id (RFC 9106), 19 MiB, 2 passes, 1 lane, PHC string |
+| `Auth.hashPasswordWith` | `PasswordHasher -> String -> Result Error String` | Argon2id with raised parameters: `Auth.argon2id \|> Auth.withMemoryKiB n \|> Auth.withIterations t \|> Auth.withParallelism p`. Lower than the defaults is `InvalidInput`. |
+| `Auth.hashPasswordCost` | `String -> Int -> Result Error String` | bcrypt at an explicit cost, 10 or more (lower only in test mode) |
+| `Auth.verifyPassword` | `String -> String -> Result Error Bool` | Argon2id or bcrypt hash, constant-time compare |
 | `Auth.passwordStrength` | `String -> Result Error String` | `"weak" / "fair" / "strong"` category label |
 | `Auth.signToken` | `Secret -> a -> Int -> Result Error String` | HMAC-SHA256 JWT, expirySeconds from now; `a` is your claims record / dict. The signing key is an opaque `Sky.Core.Secret` — wrap at the boundary (`Secret.fromEnv "VAR"` / `Secret.fromString runtimeStr`). |
-| `Auth.verifyToken` | `Secret -> String -> Result Error Value` | the verified claims as a `Json.Value`; decode them with `Json.Decode` (`Decode.decodeValue (Decode.field "sub" Decode.string)`) |
+| `Auth.verifyToken` | `Secret -> String -> Result Error Value` | the verified claims as a `Json.Value`; decode them with `Json.Decode` (`Decode.decodeValue (Decode.field "sub" Decode.string)`). HS256 only, `exp` required, 30 s clock skew. |
+| `Auth.verifyTokenWith` | `{ audience : Maybe String, issuer : Maybe String } -> Secret -> String -> Result Error Value` | `verifyToken` plus an `aud` / `iss` check |
 
 These return `Result` (synchronous CPU work), so they compose naturally inside any handler:
 
@@ -78,6 +80,30 @@ issueToken user =
         86400  -- 24h
 ```
 
+### Passwords: Argon2id, and old bcrypt hashes
+
+New hashes are Argon2id at the OWASP minimum (`m=19456` KiB, `t=2`, `p=1`, a
+16-byte random salt, a 32-byte key), stored as
+`$argon2id$v=19$m=19456,t=2,p=1$<salt>$<key>`. `verifyPassword` and `login`
+also accept the bcrypt hashes that releases before v0.32.6 stored, and
+`login` replaces such a hash (or an Argon2id hash below the defaults) with a
+current one on the next successful sign-in. You change nothing.
+
+Argon2id uses memory on purpose. At most 128 MiB of hashing memory is in use
+across the process at once (six default hashes). Further sign-ins wait for a
+slot, so a burst cannot exhaust the host. A hasher above 128 MiB runs alone.
+
+### Tokens
+
+`verifyToken` (and `verifyTokenWith`, the Sky.Spa session cookie, sliding
+auth and the console handshake) accepts a token only when its header says
+HS256, it carries `exp`, and its `iat` is not in the future, with 30 s of
+clock skew. Every refusal is the same `PermissionDenied` ("verifyToken:
+invalid token"). The reason is in the server log (`auth.token-refused`), not
+in the answer. For a token another service verifies without the shared
+secret, sign it with Ed25519: `Auth.signTokenWithClaims (Jwt.eddsa key)
+claims`, verified with `Jwt.decode (Jwt.eddsaVerify publicKey) now token`.
+
 `signToken`'s claims arg is parametric (`a`): pass any record, dict or primitive that has a JSON form (a function, `Secret`, key or handle is refused at compile time). `verifyToken` returns the verified claims as a `Json.Value`; decode the fields you need with `Json.Decode` (since v0.27.0: it used to return any type the call site annotated, an unchecked cast).
 
 ### Layer 2 — built-in user table (zero schema work)
@@ -87,10 +113,47 @@ If you don't already have a users table, `Auth.register` / `Auth.login` create o
 | Function | Type | Notes |
 |---|---|---|
 | `Auth.register` | `Db -> String -> String -> Task Error Int` | Creates `users` table on first call. Returns user id. |
-| `Auth.login` | `Db -> String -> String -> Task Error Int` | Returns the authenticated user id on success. |
+| `Auth.login` | `Db -> String -> String -> Task Error Int` | Returns the authenticated user id on success. One refusal for an unknown email, a wrong password and a disabled account. Per-email ceiling only. |
+| `Auth.loginWith` | `LoginOptions -> Db -> String -> String -> Task Error Int` | `login` with per-address limits: `Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit n windowSeconds` |
 | `Auth.setRole` | `Db -> Int -> String -> Task Error ()` | Promote / demote. |
 
-Schema is portable across SQLite and Postgres — the `id` column uses `INTEGER PRIMARY KEY AUTOINCREMENT` on SQLite and `SERIAL PRIMARY KEY` on Postgres automatically.
+Schema is portable across SQLite and Postgres — the `id` column uses `INTEGER PRIMARY KEY AUTOINCREMENT` on SQLite and `SERIAL PRIMARY KEY` on Postgres automatically. The tables are created once per `Db` handle.
+
+### Sign-in limits
+
+`login` and `loginWith` count failed sign-ins in the app's database (the
+table `sky_auth_attempts`, one row per failure per key, keys stored as
+SHA-256 hashes, rows older than a day removed). Every replica on that
+database shares the counts.
+
+| Key | Limit per window | Applies to |
+|---|---|---|
+| email and client address | `n` (default 5) | `loginWith` with `fromClient` |
+| client address | 20 × `n` (100) | `loginWith` with `fromClient` |
+| email | 10 × `n` (50) | `login` and `loginWith` |
+
+The window is 15 minutes unless `withAttemptLimit` says otherwise. The
+email ceiling is looser on purpose: a guesser spread over many addresses is
+slowed, while the account's owner, on an address of their own, still signs
+in until the ceiling is reached. A success clears the pair's count. Over a
+limit, the answer is `PermissionDenied` with the domain failure `auth` /
+`TooManyAttempts` (`Error.domain`, `Error.retryAfter`), and no password is
+checked.
+
+```elm
+signIn : Db -> Request -> String -> String -> Task Error Int
+signIn db req email password =
+    Auth.loginWith
+        (Auth.loginOptions |> Auth.fromClient req.remoteAddr |> Auth.withAttemptLimit 5 900)
+        db
+        email
+        password
+```
+
+Precedence: `withAttemptLimit` in code, then `SKY_AUTH_LOGIN_MAX_ATTEMPTS`
+(it may only lower the default `n`), then the default. The address is
+counted without its port, and an IPv6 address by its /64. Behind a proxy,
+pass the client address your trusted proxy reports, not the proxy's own.
 
 ## Walkthrough — register / login / protected route
 
@@ -294,8 +357,9 @@ manager).
   > narrow: the decision moved to the point the response is written, so
   > the HTTPS signal applies as well. Line-number citations were dropped
   > in the same pass — they were stale within a day.
-- **Bcrypt cost**. Default is 12, which is ~250ms on a 2024 laptop. Raise to 13–14 in production if you can spare the latency budget; lower to 10 only for CI/test fixtures.
-- **Rate-limit `/login` and `/register`.** Use [`Sky.Http.Middleware.withRateLimit`](../stdlib.md) on those routes — credential stuffing is the #1 attack on any auth endpoint.
+- **Password hashing**. The Argon2id default is the OWASP minimum. Raise it with `Auth.hashPasswordWith` if you can spare the memory and latency. `hashPasswordCost` (bcrypt) refuses a cost below 10 outside test mode.
+- **Sign-in limits**. Use `Auth.loginWith` with `Auth.fromClient` so one address cannot try many passwords. Also rate-limit `/register` with [`Sky.Http.Middleware.withRateLimit`](../stdlib.md).
+- **No test variables in production**. With `ENV` set to a production value the app refuses to start while `SKY_TEST_*`, `SKY_EMAIL_DRY_RUN` or `SKY_LEAK_PROBE_TOKEN` is set.
 - **Validate password strength at registration**. `Auth.passwordStrength password` returns `Result Error String` where the body is `"weak" / "fair" / "strong"`; reject `"weak"` at registration as a baseline.
 
 ## Security-critical kernels require typed arguments
@@ -465,7 +529,7 @@ There are **two independent states**, and the distinction matters:
 | API | Meaning | Enforced by |
 |---|---|---|
 | `Auth.revokeUser db userId` | **Kill existing sessions/tokens.** Stamps `revoked_at = now`. Anything issued *before* now stops working; a **fresh login afterwards is fine**. Revoke ≠ ban. | The session gate + the sliding `revokedCheck` (wire it to `Auth.isRevoked`). |
-| `Auth.disableUser db userId` | **Ban the account.** Sets `users.disabled_at`. The user **cannot log in again** (checked *before* the password verify) and any live session is evicted. Reverse with `Auth.enableUser`. | `Auth.login` + the session gate. |
+| `Auth.disableUser db userId` | **Ban the account.** Sets `users.disabled_at`. The user **cannot log in again** (refused with the same answer as a wrong password, after the password check) and any live session is evicted. Reverse with `Auth.enableUser`. | `Auth.login` + the session gate. |
 
 Read the combined verdict with `Auth.userAccessState db userId issuedAt : Task Error AccessState` (`Active` / `Revoked` / `Disabled`, with `Disabled` taking precedence), or the booleans `Auth.isRevoked` / `Auth.isDisabled`.
 
