@@ -17,11 +17,17 @@ import (
 	"testing"
 )
 
+// clientAttrSelectorSources is the browser JS checked here. The desktop
+// shell's webviewSharedJS joins on darwin with cgo (live_js_css_attr_escape_webview_test.go).
+var clientAttrSelectorSources = func() map[string]string {
+	return map[string]string{"liveClientJS": liveClientJS}
+}
+
 // attrSelectorConcat matches `="' + <expr> + '"]` in the client source.
 var attrSelectorConcat = regexp.MustCompile(`="' \+ ([^\n]*?) \+ '"\]`)
 
 func TestClientCssAttrSelectorsEscapeBackslash(t *testing.T) {
-	for name, src := range map[string]string{"liveClientJS": liveClientJS, "webviewSharedJS": webviewSharedJS} {
+	for name, src := range clientAttrSelectorSources() {
 		if strings.Contains(src, `.replace(/"/g, '\\"')`) {
 			t.Errorf("%s: a CSS attribute value escapes `\"` only; route it through __skyCssStr", name)
 		}
@@ -96,7 +102,7 @@ func TestClientCssStrRoundTrips(t *testing.T) {
 	if err := os.WriteFile(h, []byte(cssStrHarness), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for name, src := range map[string]string{"liveClientJS": liveClientJS, "webviewSharedJS": webviewSharedJS} {
+	for name, src := range clientAttrSelectorSources() {
 		p := dir + "/" + name + ".js"
 		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
 			t.Fatal(err)
