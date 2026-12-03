@@ -94,6 +94,19 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   (the runner's 3904 MB parallel peak plus 15%), so a parallel build cannot
   use more memory than the plan counted on.
 
+### Security
+
+- **Runtime Go dependencies are on patched versions.** Every Sky app links
+  the runtime's Go modules, and the versions in v0.32.4 had published
+  advisories: `golang.org/x/crypto` 0.49.0 (seven critical), `golang.org/x/net`
+  0.52.0, `golang.org/x/image` 0.23.0, `google.golang.org/grpc` 1.80.0,
+  `github.com/golang-jwt/jwt/v5` 5.2.1, `github.com/klauspost/compress`
+  1.17.11, `github.com/jackc/pgx/v5` 5.9.1 and the OpenTelemetry OTLP trace
+  exporters 1.43.0. The runtime now uses x/crypto 0.55.0, x/net 0.58.0,
+  x/image 0.41.0, grpc 1.83.1, jwt 5.2.2, compress 1.18.7, pgx 5.9.2 and
+  OpenTelemetry 1.46.0. The minimum Go version stays 1.25. Rebuild an app
+  with this release to take the fixes.
+
 ## v0.32.4 — less build time and memory for a large Sky.Spa app (2026-11-29)
 
 ### Fixed
