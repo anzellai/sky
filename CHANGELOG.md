@@ -147,6 +147,15 @@ Found during P1a (fixed by what the new gates reported):
 - **Docs.** `docs/language/pattern-matching.md` and `syntax.md` state the
   nested coverage rule: a `case` must cover nested shapes, `[E3001]` shows a
   missing value, and a branch for it or a last `_ ->` fixes it.
+- **The exhaustiveness check no longer rebuilds constructor schemes.** It
+  read each union member's arity with `get_scheme`, which rebuilds the whole
+  stored type, once per `case` on the union. On the large Sky.Spa app (a
+  1,400-member `Msg` matched by many `case`s) this made the type layer's
+  scheme-rebuild work grow faster than the program, and the #350 memory gate
+  (`spa_split_front_end_memory`) failed: frontend ratio 2.38 against a bound
+  of 2.3. It now walks the stored scheme in place: the frontend count at
+  N = 320 falls from 125,728 to 69,231 nodes (ratio 1.86). A new test
+  (`ty/tests/usefulness_scheme_rebuild.rs`) pins it.
 
 
 ### PB: Builder surface
