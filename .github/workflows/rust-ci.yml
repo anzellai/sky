@@ -2236,12 +2236,13 @@ jobs:
     # Go cache its co-located gate reuses (job-boundary-is-a-cache-boundary).
     #
     # Projected: ~72s overhead + ~106s cargo build + ~510s repro/2 + ~90s coerce
-    # ≈ 780s, comfortably under 990. That projection left out the runtime
-    # `go test ./rt/...` step added later (~11 min here). Measured 2026-12-03
-    # over 15 runs: median 25.2, max 30.5 min, and a run was cancelled at the
-    # old bound of 30. 40 keeps ~1.3x the max; the go test step has its own
-    # 20 min bound, so a wedged test still cannot burn the job.
-    timeout-minutes: 40
+    # ≈ 780s, comfortably under 990. The runtime `go test ./rt/...` step that
+    # was added here later (~11 min) took this job to a median of 25.2 and a
+    # max of 30.5 min (15 runs to 2026-12-03), and one run (47084694079) to
+    # 2229 s, past the macOS tier ceiling. It now runs in its own job,
+    # `macos-runtime`, on its own runner, so this job is back to repro +
+    # coerce-floor. 30 keeps cold-cache headroom over the ~13 min that leaves.
+    timeout-minutes: 30
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
@@ -2288,22 +2289,6 @@ jobs:
         env:
           SKY_LIVE_TESTS: skip
         run: cargo run -q -p xtask -- coerce-floor
-      # The Go runtime's own tests on the 2nd platform. They moved here from
-      # macos-behaviour, which built the workspace, ran these (~300 s) and the
-      # project tests (~130 s), and was the longest rust-ci job (10-14 min,
-      # runs 38892647386, 38915868318); this job had the most room.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: '22'
-      # Node is installed, so the browser-client rt tests run on this platform
-      # too. SKY_LIVE_TESTS=skip covers only the embedded-PostgreSQL live
-      # tests, which `integration-postgres` runs on Linux with real binaries;
-      # a PostgreSQL install here would bill at 10x for no platform signal.
-      - name: Gate — runtime rt tests (go test, 2nd platform)
-        timeout-minutes: 20
-        env:
-          SKY_LIVE_TESTS: skip
-        run: cd ../runtime-go && CGO_ENABLED=0 go test -timeout 18m ./rt/...
       # NOTE: the `golden` gate (the other 2nd-platform emit/go-build parity
       # gate) runs on `macos-determinism-2`, not here — the two determinism
       # gates are balanced one-per-shard so neither job binds the tier.
@@ -2322,6 +2307,51 @@ jobs:
             ${{ github.workspace }}/.gocache
             ${{ github.workspace }}/.gomodcache
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # ── macOS runtime tests (the Go runtime on the 2nd platform) ────────────────
+  #
+  # `go test ./rt/...` on macOS. It ran inside `macos-behaviour` (the longest
+  # rust-ci job then), then inside `macos-determinism`, where it took that job
+  # to 2229 s against the 2160 s macOS tier ceiling (run 47084694079). It needs
+  # no Rust build, so it is its own job on its own runner: the tier budget is
+  # the max over the macOS jobs, so a sibling job lowers it.
+  # Measured ~6-11 min for the step. 25 keeps 2x headroom.
+  macos-runtime:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Cache Go build + module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-macos-
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+      # Node is installed, so the browser-client rt tests run on this platform
+      # too. SKY_LIVE_TESTS=skip covers only the embedded-PostgreSQL live
+      # tests, which `integration-postgres` runs on Linux with real binaries;
+      # a PostgreSQL install here would bill at 10x for no platform signal.
+      - name: Gate — runtime rt tests (go test, 2nd platform)
+        timeout-minutes: 20
+        working-directory: runtime-go
+        env:
+          SKY_LIVE_TESTS: skip
+        run: CGO_ENABLED=0 go test -timeout 18m ./rt/...
 
   # ── macOS determinism, second repro shard ──────────────────────────────────
   #
@@ -2887,6 +2917,7 @@ jobs:
       - macos-determinism
       - macos-determinism-2
       - macos-determinism-3
+      - macos-runtime
       - macos-behaviour
       - macos-conformance
       - ai-local-live
@@ -2951,7 +2982,7 @@ jobs:
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
           SETUP_INDEPENDENT_JOBS: 'leak-gate test-ty test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
-          MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-behaviour macos-conformance ai-train-mlx-live'
+          MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-runtime macos-behaviour macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail
           gh api \
