@@ -653,8 +653,8 @@
     },
     "emit-diff": {
       "expected_assertions": 78,
-      "falsifier_mutation": "",
-      "falsifier_proven": false,
+      "falsifier_mutation": "emit-diff.one-more-comment-in-main-go",
+      "falsifier_proven": true,
       "summary": "the tree's compiler emits byte for byte the Go (and the .split Sky) of the base compiler",
       "surfaces": [],
       "tier": "T4"
