@@ -3068,14 +3068,18 @@ func authRecordFailure(d *SkyDb, keys []authAttemptKey, now time.Time) {
 	}
 	if last := authLastPrune.Load(); now.Unix()-last >= 60 && authLastPrune.CompareAndSwap(last, now.Unix()) {
 		cutoff := now.Add(-authMaxWindowSeconds * time.Second).Unix()
-		_, _ = d.conn.Exec(fmt.Sprintf("DELETE FROM sky_auth_attempts WHERE at < %s", d.placeholder(1)), cutoff)
+		if _, err := d.conn.Exec(fmt.Sprintf("DELETE FROM sky_auth_attempts WHERE at < %s", d.placeholder(1)), cutoff); err != nil {
+			logStructured("error", "auth.login.attempt-prune-failed", "error", err.Error())
+		}
 	}
 }
 
 func authClearPair(d *SkyDb, keys []authAttemptKey) {
 	for _, k := range keys {
 		if k.pair {
-			_, _ = d.conn.Exec(fmt.Sprintf("DELETE FROM sky_auth_attempts WHERE k = %s", d.placeholder(1)), k.key)
+			if _, err := d.conn.Exec(fmt.Sprintf("DELETE FROM sky_auth_attempts WHERE k = %s", d.placeholder(1)), k.key); err != nil {
+				logStructured("error", "auth.login.attempt-clear-failed", "error", err.Error())
+			}
 		}
 	}
 }

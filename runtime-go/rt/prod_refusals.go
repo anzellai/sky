@@ -89,5 +89,5 @@ func init() {
 	if testing.Testing() {
 		return
 	}
-	refuseTestSeamsInProduction(os.Getenv, productionFromEnv(), os.Stderr, os.Exit)
+	refuseTestSeamsInProduction(os.Getenv, productionFromEnv(), os.Stderr, ExitProcess)
 }
