@@ -668,15 +668,19 @@ func aiDeviceCallGuard(w http.ResponseWriter, r *http.Request) (e *aiDeviceEntry
 			aiFailf(aiRemoteRejected, "the call body is larger than %d bytes", aiDeviceCallMaxBody).withInt("status", 413))
 		return nil, call, false
 	}
-	if json.Unmarshal(raw, &call) != nil {
+	var sent aiDeviceCallBody
+	if json.Unmarshal(raw, &sent) != nil {
 		aiDeviceWriteFailure(w, http.StatusBadRequest, aiFailf(aiRemoteRejected, "not a device call").withInt("status", 400))
 		return nil, call, false
 	}
-	if call.Path = aiDeviceCallPath(call.Path); call.Path == "" {
+	// The call carries the server's own path constant, never the client's
+	// string: the path is joined to the slot's URL.
+	path := aiDeviceCallPath(sent.Path)
+	if path == "" {
 		aiDeviceWriteFailure(w, http.StatusBadRequest, aiFailf(aiRemoteRejected, "not a device call").withInt("status", 400))
 		return nil, call, false
 	}
-	return e, call, true
+	return e, aiDeviceCallBody{Path: path, Body: sent.Body}, true
 }
 
 func aiDeviceCallHandler(w http.ResponseWriter, r *http.Request) {
