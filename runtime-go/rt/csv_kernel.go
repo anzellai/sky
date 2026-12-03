@@ -92,12 +92,50 @@ func Csv_encodeWithDelimiter(delim, csvArg any) any {
 	return csvEncodeImpl(csvArg, csvDelimiterRune(delim))
 }
 
+// Csv_encodeSafe implements:
+//
+//	Std.Csv.encodeSafe : Csv -> String
+//
+// encode with every cell (header included) that a spreadsheet would read as
+// a formula prefixed with a single quote (csvFormulaGuard).
+func Csv_encodeSafe(csvArg any) any {
+	return csvEncodeWith(csvArg, ',', true)
+}
+
+// csvFormulaGuard prefixes a cell that starts with = + - @, a tab or a
+// carriage return with ' so a spreadsheet shows it as text and never runs
+// it (OWASP, CSV injection).
+func csvFormulaGuard(cell string) string {
+	if cell == "" {
+		return cell
+	}
+	switch cell[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + cell
+	}
+	return cell
+}
+
 func csvEncodeImpl(csvArg any, delim rune) string {
+	return csvEncodeWith(csvArg, delim, false)
+}
+
+func csvEncodeWith(csvArg any, delim rune, guard bool) string {
 	header := csvExtractStringList(recordField(csvArg, "Header", "header"))
 	rowsRaw := AsList(recordField(csvArg, "Rows", "rows"))
 	rows := make([][]string, 0, len(rowsRaw))
 	for _, r := range rowsRaw {
 		rows = append(rows, csvExtractStringList(r))
+	}
+	if guard {
+		for i := range header {
+			header[i] = csvFormulaGuard(header[i])
+		}
+		for _, row := range rows {
+			for j := range row {
+				row[j] = csvFormulaGuard(row[j])
+			}
+		}
 	}
 	var buf strings.Builder
 	w := csv.NewWriter(&buf)

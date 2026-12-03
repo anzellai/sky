@@ -1075,6 +1075,7 @@ For any table with an `id` column, these save you from hand-writing SELECT/UPDAT
 | Function | Type | Notes |
 |---|---|---|
 | `Db.insertRow` | `Db -> String -> Dict String String -> Task Error Int` | Returns new row id |
+| `Db.insertRowOnly` | `List String -> Db -> String -> Dict String String -> Task Error Int` | `insertRow` of the listed columns only; drops every other key (request data cannot set `role`). v0.32.6 |
 | `Db.getById` | `Db -> String -> String -> Task Error (Maybe (Dict String String))` | Single row by primary key (id is a string at the wire boundary). `Nothing` when missing. |
 | `Db.updateById` | `Db -> String -> String -> Dict String String -> Task Error Int` | Returns affected rows |
 | `Db.deleteById` | `Db -> String -> String -> Task Error Int` | Returns affected rows |

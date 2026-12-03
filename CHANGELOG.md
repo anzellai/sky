@@ -335,7 +335,20 @@ Found during P1a (fixed by what the new gates reported):
 
 ### P12: XML source span, CSV formula guard
 
-<!-- P12: pending -->
+- **`Xml.parseWithSource` and `Xml.sourceOf`.** `parseWithSource` parses
+  like `parse` and keeps the input. `sourceOf node` gives the exact bytes of
+  that element, from the tokeniser's own offsets for the tokens the tree was
+  built from, never from a search of the document. Check a signature
+  (XML-DSig, SAML) over `sourceOf` the element you read: a comment or another
+  element that holds a different copy cannot be checked in its place
+  (signature wrapping). A document in another encoding than UTF-8 is refused
+  with the code `charset`.
+- **`Csv.encodeSafe`** writes a cell that starts with `=`, `+`, `-`, `@`, a
+  tab or a carriage return with a `'` in front, so a spreadsheet shows it as
+  text and never runs it (OWASP, CSV injection). The header is guarded too.
+- **`Db.insertRowOnly allowedColumns db table fields`** inserts only the
+  listed columns and drops every other key (case-sensitive), so request data
+  cannot set `role`.
 
 
 ### P13: Strict narrowing at the floor

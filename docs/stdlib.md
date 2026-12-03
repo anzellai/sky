@@ -2103,6 +2103,8 @@ Xml.namespace node                              -- namespace URI ("" when none)
 Xml.attributes node                             -- List ( String, String )
 Xml.children node                               -- List Node (text nodes included)
 Xml.text node                                   -- all descendant text
+Xml.parseWithSource doc                         -- parse and keep the input (v0.32.6)
+Xml.sourceOf node                               -- Maybe String: the element's exact bytes
 
 type alias Entry = { title : String, href : String, updated : Maybe String }
 
@@ -2135,6 +2137,11 @@ carry becomes U+FFFD, a bad name character `_`); `XE.encodeStrict` returns an
 `Err` instead. Runs on the server; under `--target web:app` the split sends it
 to the backend, and the wasm client does not carry the parser (a call that
 reached it would be `Err Unavailable` with the code `server_only`). Cost: `parse` is O(n) time, O(nodes) memory.
+
+`Xml.sourceOf` is for signed XML (XML-DSig, SAML): check the signature over
+the bytes of the element you read, which come from the parser's own offsets,
+never from a search of the document, so a copy in a comment cannot stand in
+for it. `parseWithSource` reads UTF-8 (and US-ASCII) only.
 
 ### `Codec.toXml` / `Codec.fromXml` — a codec's value as XML
 
@@ -2277,7 +2284,15 @@ case Csv.parse "name,age\nAlice,30\nBob,25\n" of
 
 -- Stream a large file row-by-row:
 Csv.parseStreamFromFile "users.csv"    -- Task Error (List (List String))
+
+-- An export a person opens in a spreadsheet (v0.32.6):
+Csv.encodeSafe csv                     -- "=1+1" is written as "'=1+1"
 ```
+
+`Csv.encodeSafe` puts a `'` in front of a cell that starts with `=`, `+`, `-`,
+`@`, a tab or a carriage return, so Excel, LibreOffice and Google Sheets show
+it as text and never run it as a formula (CSV injection). Use it for every
+export that holds text a user typed.
 
 ### `Sky.Core.Random` — `range`, `weighted`, `shuffle`, seeded\*
 
