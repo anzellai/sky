@@ -6,6 +6,8 @@
 #
 #   govulncheck  a module calling golang-jwt/jwt v5.2.1 (GO-2025-3553)
 #   cargo-deny   a Cargo.lock holding url 2.5.8 (RUSTSEC-2026-0592)
+#   cargo-deny-wildcard
+#                the same crate depending on `url = "*"` (wildcards = "deny")
 #   gitleaks     a fake private key (tests/security-fixtures/leak.txt), which
 #                the normal run allow-lists
 #   trivy        an old digest of the Dockerfile's base image
@@ -64,6 +66,17 @@ f_cargo_deny() {
   expect_red cargo-deny bash -c "cd '$SCRATCH/rustsec' && '$SC_TOOLS/cargo-deny' --locked check advisories"
 }
 
+f_cargo_deny_wildcard() {
+  # The same fixture crate with its dependency written `url = "*"`: the
+  # `wildcards = "deny"` ban must refuse it (bans only, so the advisory above
+  # cannot be what turns it red).
+  stage "$FX/rustsec-lock" "$SCRATCH/wildcard"
+  bash "$SC" tools cargo-deny >/dev/null
+  cp -f "$ROOT/rust/deny.toml" "$SCRATCH/wildcard/deny.toml"
+  "$PY" -I -c 'import sys; p=sys.argv[1]; s=open(p).read(); assert "url = \"=2.5.8\"" in s; open(p,"w").write(s.replace("url = \"=2.5.8\"", "url = \"*\""))' "$SCRATCH/wildcard/Cargo.toml"
+  expect_red cargo-deny-wildcard bash -c "cd '$SCRATCH/wildcard' && '$SC_TOOLS/cargo-deny' --locked check bans"
+}
+
 f_gitleaks() {
   bash "$SC" tools gitleaks >/dev/null
   # The default rules WITHOUT the repository allow-list: the planted key must
@@ -117,12 +130,13 @@ f_codeql() {
   expect_red codeql "$PY" -I "$ROOT/scripts/ci/codeql-gate.py" "$SCRATCH/codeql-sarif" none --root "$SCRATCH/codeql-src"
 }
 
-all=(govulncheck cargo-deny gitleaks trivy module-ban settings expiry)
+all=(govulncheck cargo-deny cargo-deny-wildcard gitleaks trivy module-ban settings expiry)
 [ "$#" -gt 0 ] && all=("$@")
 for f in "${all[@]}"; do
   case "$f" in
     govulncheck) f_govulncheck ;;
     cargo-deny) f_cargo_deny ;;
+    cargo-deny-wildcard) f_cargo_deny_wildcard ;;
     gitleaks) f_gitleaks ;;
     trivy) f_trivy ;;
     module-ban) f_module_ban ;;

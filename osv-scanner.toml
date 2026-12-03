@@ -12,16 +12,6 @@
 # effectiveUntil = 2027-01-31
 # reason = "why it does not reach Sky, and what removes it"
 
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0449"
-effectiveUntil = 2027-01-31
-reason = "unsafe-libyaml is unmaintained (no known vulnerability), through serde_yaml 0.9 in rust/crates/project. Same entry as rust/deny.toml; removed when serde_yaml is replaced."
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0308"
-effectiveUntil = 2026-12-10
-reason = "salsa 0.28.0 unsound (use-after-free in interned values). The bump to >= 0.28.5 needs `unsafe(no_lifetime)` in rust/crates/skydb/src/lib.rs:94; it ships in v0.32.6. Same entry as rust/deny.toml."
-
 # The Go standard library is scanned by govulncheck against the toolchain CI
 # really uses (setup-go with check-latest). OSV-Scanner can only read the
 # `go 1.26.0` line of a go.mod, which names the minimum version, not the

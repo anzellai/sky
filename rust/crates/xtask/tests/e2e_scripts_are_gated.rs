@@ -14,6 +14,9 @@
 //! - The release job signs a build-provenance attestation for every published
 //!   asset, and holds the permissions that needs (F-9).
 
+#[path = "support/yaml.rs"]
+mod yaml;
+
 use std::path::PathBuf;
 
 /// Scripts that are not run by a release gating job, each with the reason.
@@ -28,18 +31,18 @@ fn root() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."))
 }
 
-fn release() -> serde_yaml::Value {
+fn release() -> serde_json::Value {
     let text = std::fs::read_to_string(root().join(".github/workflows/release.yml"))
         .expect("read release.yml");
-    serde_yaml::from_str(&text).expect("release.yml parses")
+    yaml::parse(&text).expect("release.yml parses")
 }
 
 /// Every `run:` (and action `script:`) of the enabled `gate-*` jobs.
-fn gate_runs(doc: &serde_yaml::Value) -> Vec<(String, String)> {
-    let jobs = doc.get("jobs").and_then(|j| j.as_mapping()).expect("jobs");
+fn gate_runs(doc: &serde_json::Value) -> Vec<(String, String)> {
+    let jobs = doc.get("jobs").and_then(|j| j.as_object()).expect("jobs");
     let mut out = Vec::new();
     for (k, job) in jobs {
-        let Some(name) = k.as_str() else { continue };
+        let name = k.as_str();
         if !name.starts_with("gate-") {
             continue;
         }
@@ -48,7 +51,7 @@ fn gate_runs(doc: &serde_yaml::Value) -> Vec<(String, String)> {
         }
         for step in job
             .get("steps")
-            .and_then(|s| s.as_sequence())
+            .and_then(|s| s.as_array())
             .into_iter()
             .flatten()
         {
@@ -92,7 +95,7 @@ fn every_e2e_script_runs_in_a_release_gate_or_declares_an_exemption() {
         .get("jobs")
         .and_then(|j| j.get("release"))
         .and_then(|r| r.get("needs"))
-        .and_then(|n| n.as_sequence())
+        .and_then(|n| n.as_array())
         .expect("release: needs:")
         .iter()
         .filter_map(|v| v.as_str().map(str::to_string))
@@ -179,17 +182,17 @@ fn budgets() -> Vec<(String, u64)> {
 fn every_harness_shard_fits_inside_its_job_timeout() {
     let doc = release();
     let budgets = budgets();
-    let jobs = doc.get("jobs").and_then(|j| j.as_mapping()).expect("jobs");
+    let jobs = doc.get("jobs").and_then(|j| j.as_object()).expect("jobs");
     let mut over = Vec::new();
     for (k, job) in jobs {
-        let Some(name) = k.as_str() else { continue };
+        let name = k.as_str();
         let Some(timeout) = job.get("timeout-minutes").and_then(|t| t.as_u64()) else {
             continue;
         };
         let mut sum = 0u64;
         for step in job
             .get("steps")
-            .and_then(|s| s.as_sequence())
+            .and_then(|s| s.as_array())
             .into_iter()
             .flatten()
         {
@@ -252,11 +255,8 @@ fn the_release_job_attests_the_published_assets() {
             "release job needs `{k}: {v}`"
         );
     }
-    let steps = job
-        .get("steps")
-        .and_then(|s| s.as_sequence())
-        .expect("steps");
-    let pos = |pred: &dyn Fn(&serde_yaml::Value) -> bool| steps.iter().position(|s| pred(s));
+    let steps = job.get("steps").and_then(|s| s.as_array()).expect("steps");
+    let pos = |pred: &dyn Fn(&serde_json::Value) -> bool| steps.iter().position(|s| pred(s));
     let sums = pos(&|s| {
         s.get("run")
             .and_then(|r| r.as_str())
@@ -334,7 +334,7 @@ fn every_e2e_script_runs_in_exactly_one_release_gate_job() {
     );
     // Anti-vacuity: the browser tier really is split, and every part gates.
     let needs: Vec<String> = doc["jobs"]["release"]["needs"]
-        .as_sequence()
+        .as_array()
         .expect("release: needs:")
         .iter()
         .filter_map(|v| v.as_str().map(str::to_string))
@@ -342,7 +342,7 @@ fn every_e2e_script_runs_in_exactly_one_release_gate_job() {
     for n in 1..=4 {
         let job = format!("gate-web-{n}");
         assert!(
-            doc["jobs"][job.as_str()].is_mapping() && needs.contains(&job),
+            doc["jobs"][job.as_str()].is_object() && needs.contains(&job),
             "{job} must exist and be in `release: needs:`"
         );
     }

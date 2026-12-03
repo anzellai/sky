@@ -45,6 +45,30 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   images, and a weekly workflow proposes a `nix flake update`.
 - **Least-privilege CI tokens.** `rust-ci.yml` and the nightly sweep default
   to `contents: read`; a job that needs more states it.
+- **salsa 0.28.5** (RUSTSEC-2026-0308, unsound: a use-after-free in interned
+  values). The query engine's `DefKey` is now
+  `#[salsa::interned(unsafe(no_lifetime), revisions = usize::MAX)]`, so salsa
+  never reclaims a definition's slot; the reasons it is sound are in a SAFETY
+  comment on the type. `salsa-macros` and `salsa-macro-rules` are pinned to
+  0.28.5 too, because `salsa-macro-rules` 0.28.7 does not accept the macros
+  0.28.5 emits. The scanner exception for the advisory is removed.
+- **serde_yaml is gone** (deprecated; it runs on unsafe-libyaml, an
+  unmaintained machine translation of libyaml's C, RUSTSEC-2024-0449).
+  `sky doc --api openapi` writes YAML with serde-saphyr 2.2, a maintained
+  pure-Rust reader and writer that forbids `unsafe` (as does its parser,
+  granit-parser). The forks serde_yaml_ng and serde_norway were not taken:
+  both keep the C port. The YAML can quote and fold long text differently,
+  but it reads back as the same document, by serde-saphyr and by serde_yaml
+  (a new round-trip test pins this). xtask's workflow tests read YAML with it
+  too, as YAML 1.2 (`on` is a key, `yes` is text, a repeated key is an
+  error). The scanner exception for the advisory is removed, and
+  cargo-deny's licence list loses `BSL-1.0`, which no dependency uses now.
+- **cargo-deny refuses wildcard dependencies.** Every workspace crate is
+  now `publish = false` (one `[workspace.package]` setting), so cargo-deny's
+  `allow-wildcard-paths` accepts the version-less path dependencies between
+  them, and `wildcards = "deny"` refuses any other `*` requirement. A new
+  falsifier (`cargo-deny-wildcard` in `scripts/ci/supply-chain-falsify.sh`)
+  proves the ban goes red on a crate that depends on `url = "*"`.
 
 Found during P1a (fixed by what the new gates reported):
 
@@ -112,6 +136,17 @@ Found during P1a (fixed by what the new gates reported):
   match past the step budget fails closed with `[E3001]` and asks for a
   `_ ->` branch. No example, app, template or stdlib module needed a change.
   See `docs/migration/v0.32.md`.
+- **A pattern head that names no constructor is `[E1001]`.** `LT -> …` (Sky
+  has no `Order` type; `compare` returns an `Int`) or a misspelt `Wrapp x`
+  resolved to nothing in silence, and only the exhaustiveness check refused
+  it, as `[E3001]` with a message about missing branches. The resolver now
+  says the name is undefined, at the name, in a `case` arm, a `let`
+  destructure, a lambda or function parameter and a bind line, with the
+  nearest constructor in scope (`did you mean Wrap`) or, for `LT` / `EQ` /
+  `GT`, how Sky orders. Two new reject-corpus files pin it.
+- **Docs.** `docs/language/pattern-matching.md` and `syntax.md` state the
+  nested coverage rule: a `case` must cover nested shapes, `[E3001]` shows a
+  missing value, and a branch for it or a last `_ ->` fixes it.
 
 
 ### PB: Builder surface
