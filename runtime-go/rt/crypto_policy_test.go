@@ -1,0 +1,93 @@
+//go:build !js
+
+package rt
+
+// Minimum key sizes (v0.32.6): RS256 signing needs an RSA key of at least
+// 3072 bits, verification at least 2048, and the public exponent must be odd
+// and at least 3. HS256 secrets shorter than 32 bytes are refused (the Std.Auth
+// side is auth_secret_test.go; the Sky.Core.Jwt side is tests/jwt).
+
+import (
+	"crypto"
+	cryptorand "crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"math/big"
+	"strings"
+	"testing"
+)
+
+func rsaKeyOf(t *testing.T, bits int) *rsa.PrivateKey {
+	t.Helper()
+	k, err := rsa.GenerateKey(cryptorand.Reader, bits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func privPEM(k *rsa.PrivateKey) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
+}
+
+func pubPEM(t *testing.T, k *rsa.PublicKey) string {
+	t.Helper()
+	der, err := x509.MarshalPKIXPublicKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+}
+
+func rawSign(t *testing.T, k *rsa.PrivateKey, msg string) string {
+	t.Helper()
+	d := sha256.Sum256([]byte(msg))
+	sig, err := rsa.SignPKCS1v15(cryptorand.Reader, k, crypto.SHA256, d[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(sig)
+}
+
+func TestRsaSigningNeedsA3072BitKey(t *testing.T) {
+	r := p3Result(t, Crypto_rsaSha256Sign(privPEM(rsaKeyOf(t, 2048)), "m"))
+	if r.Tag != 1 || p3ErrKindTag(r.ErrValue) != errKindInvalidInput || !strings.Contains(p3ErrMsg(r.ErrValue), "3072") {
+		t.Fatalf("a 2048-bit signing key must be refused naming the rule: %+v", r)
+	}
+	k := rsaKeyOf(t, 3072)
+	r = p3Result(t, Crypto_rsaSha256Sign(privPEM(k), "m"))
+	if r.Tag != 0 {
+		t.Fatalf("a 3072-bit key must sign: %s", p3ErrMsg(r.ErrValue))
+	}
+	if Crypto_rsaSha256Verify(pubPEM(t, &k.PublicKey), "m", r.OkValue) != true {
+		t.Fatal("the 3072-bit signature did not verify")
+	}
+}
+
+func TestRsaVerificationNeedsA2048BitKey(t *testing.T) {
+	k2048 := rsaKeyOf(t, 2048)
+	if Crypto_rsaSha256Verify(pubPEM(t, &k2048.PublicKey), "m", rawSign(t, k2048, "m")) != true {
+		t.Fatal("a 2048-bit key must still verify (existing issuers)")
+	}
+	k1024 := rsaKeyOf(t, 1024)
+	if Crypto_rsaSha256Verify(pubPEM(t, &k1024.PublicKey), "m", rawSign(t, k1024, "m")) != false {
+		t.Fatal("a 1024-bit key must not verify")
+	}
+}
+
+func TestRsaPublicExponentPolicy(t *testing.T) {
+	n := rsaKeyOf(t, 2048).N
+	for e, ok := range map[int]bool{65537: true, 3: true, 17: true, 1: false, 2: false, 65536: false} {
+		err := rsaKeyPolicy(&rsa.PublicKey{N: n, E: e}, 2048)
+		if (err == nil) != ok {
+			t.Fatalf("exponent %d: accepted=%v, want %v (%v)", e, err == nil, ok, err)
+		}
+	}
+	small := new(big.Int).Lsh(big.NewInt(1), 2046)
+	if rsaKeyPolicy(&rsa.PublicKey{N: small, E: 65537}, 2048) == nil {
+		t.Fatal("a 2047-bit modulus passed a 2048-bit floor")
+	}
+}

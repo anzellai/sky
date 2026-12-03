@@ -48,10 +48,34 @@ func Process_run(cmd any, args any) any {
 // Crypto — RSA/PKCS (PEM key parsing + RSASSA-PKCS1-v1_5, server only)
 // ═══════════════════════════════════════════════════════════
 
+// RSA key floor (v0.32.6). A signing key must be at least 3072 bits
+// (NIST SP 800-57: 128-bit security past 2030); a verifying key at least
+// 2048 bits, so tokens from existing issuers still verify. The public
+// exponent must be odd and at least 3 (65537 is the usual value).
+const (
+	rsaMinSignBits   = 3072
+	rsaMinVerifyBits = 2048
+)
+
+// rsaKeyPolicy refuses a key under minBits or with a bad public exponent.
+func rsaKeyPolicy(pub *rsa.PublicKey, minBits int) error {
+	if pub == nil || pub.N == nil {
+		return fmt.Errorf("no RSA key")
+	}
+	if bits := pub.N.BitLen(); bits < minBits {
+		return fmt.Errorf("the RSA key is %d bits; at least %d bits are required", bits, minBits)
+	}
+	if pub.E < 3 || pub.E%2 == 0 {
+		return fmt.Errorf("the RSA public exponent %d is not allowed; it must be odd and at least 3 (65537 is usual)", pub.E)
+	}
+	return nil
+}
+
 // Crypto.rsaSha256Sign : String -> String -> Result Error String
 // (PEM private key, message) → standard-base64 RSASSA-PKCS1-v1_5
 // signature over the SHA-256 digest. Accepts PKCS#1 and PKCS#8 PEM
-// keys. The signing key never leaves this process.
+// keys. The signing key never leaves this process. A key under 3072 bits or
+// with a bad public exponent is InvalidInput (rsaKeyPolicy).
 func Crypto_rsaSha256Sign(pemKey any, msg any) any {
 	block, _ := pem.Decode([]byte(fmt.Sprintf("%v", pemKey)))
 	if block == nil {
@@ -69,6 +93,9 @@ func Crypto_rsaSha256Sign(pemKey any, msg any) any {
 	} else {
 		return Err[any, any](ErrFfi("Crypto.rsaSha256Sign: could not parse the private key"))
 	}
+	if err := rsaKeyPolicy(&priv.PublicKey, rsaMinSignBits); err != nil {
+		return Err[any, any](ErrInvalidInput("Crypto.rsaSha256Sign: " + err.Error() + " for signing"))
+	}
 	digest := sha256.Sum256([]byte(fmt.Sprintf("%v", msg)))
 	sig, err := rsa.SignPKCS1v15(cryptorand.Reader, priv, crypto.SHA256, digest[:])
 	if err != nil {
@@ -79,7 +106,8 @@ func Crypto_rsaSha256Sign(pemKey any, msg any) any {
 
 // Crypto.rsaSha256Verify : String -> String -> String -> Bool
 // (PEM public key, message, standard-base64 signature) → valid?
-// False on any parse or verification failure.
+// False on any parse or verification failure, and for a key under 2048 bits
+// or with a bad public exponent (rsaKeyPolicy).
 func Crypto_rsaSha256Verify(pemKey any, msg any, sigB64 any) any {
 	block, _ := pem.Decode([]byte(fmt.Sprintf("%v", pemKey)))
 	if block == nil {
@@ -95,6 +123,9 @@ func Crypto_rsaSha256Verify(pemKey any, msg any, sigB64 any) any {
 	} else if k, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
 		pub = k
 	} else {
+		return false
+	}
+	if rsaKeyPolicy(pub, rsaMinVerifyBits) != nil {
 		return false
 	}
 	sig, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", sigB64))
