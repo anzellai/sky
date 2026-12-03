@@ -83,7 +83,10 @@ Core syntax you must get right:
 
 - **Pipelines**: `x |> f |> g` (left-to-right), `f <| x` (right-to-left).
 - **Lambdas**: `\x -> x + 1`. **Cons**: `head :: tail`. **Lists**: `[ 1, 2, 3 ]`.
-- **`let … in`** for locals; **`case … of`** for pattern matching (must be exhaustive).
+- **`let … in`** for locals; **`case … of`** for pattern matching (must be exhaustive
+  at every depth: `Ok (Just v)` with `Err e` misses `Ok Nothing`, and a
+  `case ( msg, page )` must cover every pair; `[E3001]` shows a missing value,
+  add that branch or a `_ ->`).
   A let-bound function is polymorphic, like a top-level one (let-generalisation
   under the value restriction, `docs/language/types.md`). Local functions of one
   `let` may call each other (mutual recursion), in any source order.

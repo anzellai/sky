@@ -1,0 +1,25 @@
+-- gate: reject
+-- defect: a `case` that misses a nested constructor
+-- rust: reject [E3001] missing: Ok Nothing
+--
+-- `Ok (Just v)` and `Err e` name both heads of the `Result`, but not
+-- `Ok Nothing`. Before v0.32.6 only the heads were checked.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+describe : Result String (Maybe Int) -> String
+describe r =
+    case r of
+
+        Ok (Just v) ->
+            String.fromInt v
+
+        Err e ->
+            e
+
+
+main =
+    println (describe (Ok Nothing))

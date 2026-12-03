@@ -39,6 +39,7 @@ mod sigspine;
 pub mod stdlib_bodies;
 pub mod tytable;
 mod unify;
+mod usefulness;
 pub mod variance;
 
 pub use bind::{

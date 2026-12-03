@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796309511
+      "proven_at_unix": 1796327903
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -596,14 +596,15 @@
     },
     "reject": {
       "inputs_files": 4,
-      "inputs_hash": "67303d70b3a5abff03e1114cc9879b3a29ca9a4f",
+      "inputs_hash": "2849e5e7fc971b67455286eda5ec094288ea7135",
       "mutation": "reject.neutralise-axis",
       "mutations": [
-        "reject.neutralise-axis"
+        "reject.neutralise-axis",
+        "reject.tuple-covers"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796022933
+      "proven_at_unix": 1796327903
     },
     "roundtrip": {
       "inputs_files": 537,

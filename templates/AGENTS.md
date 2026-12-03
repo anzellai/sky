@@ -668,7 +668,8 @@ main = println (String.fromInt (update Increment 0))
 
 `|>` `<|` pipelines · `::` cons · `\x -> x + 1` lambdas · `let…in` ·
 `p <- e` bind lines in a `let` block (see above) ·
-`case…of` (exhaustiveness-checked) · `{ rec | field = value }` update ·
+`case…of` (exhaustive at every depth: `[E3001]` shows a missing value such
+as `Ok Nothing`; add that branch or a `_ ->`) · `{ rec | field = value }` update ·
 `import M as Alias exposing (name)`. Triple-quoted multiline strings support
 `{{expr}}` interpolation (escape as `\{{`). A let-bound helper function is
 polymorphic (`twice x = ( x, x )` works at two types in one body), and
