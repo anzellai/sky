@@ -451,7 +451,19 @@ func extractTarGz(r io.Reader, dest string) error {
 				return err
 			}
 		case tar.TypeReg:
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(h.Mode)&0o777)
+			// A file member never writes THROUGH whatever already sits at
+			// its path: an earlier symlink member (or, on a case-insensitive
+			// file system, a link whose name differs only in case) is
+			// removed first and the file is created fresh (O_EXCL), as GNU
+			// tar does. The Linux CPython archives carry
+			// `terminfo/N/X -> ../n/x` beside `n/x`; on macOS the two names
+			// are one path and the link points at itself.
+			if fi, lerr := os.Lstat(target); lerr == nil && !fi.IsDir() {
+				if err := os.Remove(target); err != nil {
+					return err
+				}
+			}
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode)&0o777)
 			if err != nil {
 				return err
 			}
