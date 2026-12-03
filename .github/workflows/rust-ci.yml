@@ -2051,7 +2051,7 @@ jobs:
       # cores, the kernel's fault lines, the full output and the test binary,
       # uploaded only when the step fails. Capture only, no change to the run.
       - name: Keep crash evidence (core dumps on)
-        run: bash scripts/ci/crash-evidence.sh setup "$RUNNER_TEMP/crash-evidence"
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/crash-evidence.sh" setup "$RUNNER_TEMP/crash-evidence"
       - name: rt tests under the race detector, with a live PostgreSQL (shard 1/2)
         working-directory: runtime-go
         # The DSN-gated live tests fail, never skip, without it (G-8,
@@ -2179,7 +2179,7 @@ jobs:
       # cores, the kernel's fault lines, the full output and the test binary,
       # uploaded only when the step fails. Capture only, no change to the run.
       - name: Keep crash evidence (core dumps on)
-        run: bash scripts/ci/crash-evidence.sh setup "$RUNNER_TEMP/crash-evidence"
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/crash-evidence.sh" setup "$RUNNER_TEMP/crash-evidence"
       - name: rt tests under the race detector, with a live PostgreSQL (shard 2/2)
         working-directory: runtime-go
         # The DSN-gated live tests fail, never skip, without it (G-8,
