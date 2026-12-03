@@ -25,7 +25,7 @@ require_fresh_compiler "$SKY" "$ROOT"
 source "$ROOT/scripts/lib/with-timeout.sh"
 source "$ROOT/scripts/lib/require-tool.sh"
 require_tool node "install Node.js 20+"
-require_tool go "install Go 1.25+"
+require_tool go "install Go 1.26+"
 
 source "$ROOT/scripts/lib/gate-build-cache.sh"
 _gc_compiler_hash "$SKY" >/dev/null

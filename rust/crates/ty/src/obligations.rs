@@ -138,7 +138,8 @@ fn seed_routed_page(world: &mut World, db: &dyn SkyDb) {
         ("Std.Live", "withOnNavigate", RoutedApi::OnNavigate),
         ("Std.Spa", "withOnNavigate", RoutedApi::OnNavigate),
     ] {
-        if let Some(d) = routing_def(db, module, name).filter(|d| world.value_sigs.contains_key(d))
+        if let Some(d) =
+            routing_def(db, module, name).filter(|d| world.value_sigs().contains_key(d))
         {
             apis.insert(d, api);
         }
@@ -147,7 +148,7 @@ fn seed_routed_page(world: &mut World, db: &dyn SkyDb) {
     world.decls_mut().routed_page_runners = SERVED_APP_RUNNERS
         .iter()
         .filter_map(|name| routing_def(db, "Std.App", name))
-        .filter(|d| world.value_sigs.contains_key(d))
+        .filter(|d| world.value_sigs().contains_key(d))
         .collect();
     world.routed_page_carriers = std::collections::HashSet::new();
     world.routed_page_served_defs = std::collections::HashSet::new();
@@ -230,7 +231,7 @@ pub(crate) fn extend_routed_page_carriers(world: &mut World, db: &dyn SkyDb) {
     let seeds: Vec<base::DefId> = PAGE_CARRIER_SEEDS
         .iter()
         .filter_map(|name| routing_def(db, "Std.App", name))
-        .filter(|d| world.value_sigs.contains_key(d))
+        .filter(|d| world.value_sigs().contains_key(d))
         .collect();
     if seeds.is_empty() {
         return;
@@ -420,8 +421,8 @@ fn union_ctors(world: &World, db: &dyn SkyDb, name: &str) -> Vec<(String, Scheme
             .filter_map(|c| {
                 let cdef = db.intern_def(m, &Name::new(c), hir::DefKind::Ctor);
                 world
-                    .ctors_by_def
-                    .get(&cdef)
+                    .ctors_by_def()
+                    .get_scheme(&cdef)
                     .map(|s| (c.clone(), s.clone()))
             })
             .collect()
@@ -431,7 +432,7 @@ fn union_ctors(world: &World, db: &dyn SkyDb, name: &str) -> Vec<(String, Scheme
         };
         members
             .iter()
-            .filter_map(|c| world.ctors.get(c).map(|s| (c.clone(), s.clone())))
+            .filter_map(|c| world.ctors().get_scheme(c).map(|s| (c.clone(), s.clone())))
             .collect()
     }
 }
@@ -930,33 +931,34 @@ pub(crate) fn seed_bound_overrides(world: &mut World, db: &dyn SkyDb) {
             continue;
         };
         let def = db.intern_def(m, &Name::new(name), hir::DefKind::Value);
-        let Some(scheme) = world.value_sigs.get(&def) else {
+        let Some(scheme) = world.value_sigs().get_scheme(&def) else {
             continue;
         };
-        let bounded = with_bounds(scheme, &[(Name::new(var), SuperType::Encodable)]);
+        let bounded = with_bounds(&scheme, &[(Name::new(var), SuperType::Encodable)]);
         if let Some((_, pseudo)) = hir::KERNEL_MODULES.iter().find(|(p, _)| p == module) {
-            world
-                .decls_mut()
-                .bound_kernel_sigs
-                .insert((pseudo.to_string(), name.to_string()), bounded.clone());
+            let d = world.decls_mut().sigs_mut();
+            d.bound_kernel_sigs.insert(
+                &mut d.store,
+                (pseudo.to_string(), name.to_string()),
+                &bounded,
+            );
         }
-        world.bound_check_sigs.insert(def, bounded);
+        let s = world.shell_mut();
+        s.bound_check_sigs.insert(&mut s.store, def, &bounded);
     }
 }
 
 /// Does a scheme type carry a variable whose bound a CALLER can pick up?
 /// `encodable_only` narrows to the bounds an ANNOTATED caller infers
 /// (`Encodable` without `Comparable`; a missing `Comparable` is an error).
-fn has_bound_var(t: &crate::Ty, encodable_only: bool) -> bool {
-    t.free_vars()
-        .iter()
-        .any(|v| match SuperType::from_var_name(v.as_str()) {
-            Some(b) if encodable_only => {
-                !b.has(SuperType::Comparable) && b.has(SuperType::Encodable)
-            }
-            Some(_) => true,
-            None => false,
-        })
+/// Read from the store (#350 C5): each distinct node once, ground nodes not
+/// entered.
+fn has_bound_var(t: crate::SigView<'_>, encodable_only: bool) -> bool {
+    t.any_var(&|v: &Name| match SuperType::from_var_name(v.as_str()) {
+        Some(b) if encodable_only => !b.has(SuperType::Comparable) && b.has(SuperType::Encodable),
+        Some(_) => true,
+        None => false,
+    })
 }
 
 /// Every `Res::Def` / `Res::Kernel` a body references.
@@ -994,13 +996,20 @@ fn callees(
 impl World {
     /// The scheme a check-path caller of `d` instantiates (mirrors the order
     /// of `Infer::infer_res`).
-    pub(crate) fn caller_scheme(&self, d: &base::DefId) -> Option<&Scheme> {
-        self.bound_check_sigs
+    pub(crate) fn caller_scheme(&self, d: &base::DefId) -> Option<Scheme> {
+        self.caller_scheme_view(d).map(|s| s.to_scheme())
+    }
+
+    /// [`World::caller_scheme`] read from the store, not rebuilt (#350 C5).
+    /// The precedence is the one place both readers take it from: bounded,
+    /// then `any`-filled, declared, checker-inferred, app-inferred.
+    pub(crate) fn caller_scheme_view(&self, d: &base::DefId) -> Option<crate::SchemeView<'_>> {
+        self.bound_check_sigs()
             .get(d)
-            .or_else(|| self.any_result_check_sigs.get(d))
-            .or_else(|| self.value_sigs.get(d))
-            .or_else(|| self.check_sigs.get(d))
-            .or_else(|| self.app_check_sigs.get(d))
+            .or_else(|| self.any_result_check_sigs().get(d))
+            .or_else(|| self.value_sigs().get(d))
+            .or_else(|| self.check_sigs().get(d))
+            .or_else(|| self.app_check_sigs().get(d))
     }
 
     /// Pass 6c (v0.27.0, C-11/B-1): carry bounds through helpers, to a
@@ -1039,7 +1048,7 @@ impl World {
                 let Some(&idx) = order.get(def) else {
                     continue;
                 };
-                let annotated = self.value_sigs.contains_key(def);
+                let annotated = self.value_sigs().contains_key(def);
                 if !annotated {
                     // Only defs pass 5 admitted; never a CAF (its scheme may
                     // carry weak variables, pass 6b).
@@ -1047,7 +1056,7 @@ impl World {
                         && body
                             .root
                             .is_some_and(|r| !crate::infer::is_syntactic_value(body, r));
-                    if !self.app_check_sigs.contains_key(def)
+                    if !self.app_check_sigs().contains_key(def)
                         || self.app_group_errors.contains_key(def)
                         || caf
                     {
@@ -1081,16 +1090,16 @@ impl World {
             }
             let due = if t.annotated {
                 t.defs.iter().any(|d| {
-                    self.caller_scheme(d)
-                        .is_some_and(|s| has_bound_var(&s.ty, true))
+                    self.caller_scheme_view(d)
+                        .is_some_and(|s| has_bound_var(s.ty(), true))
                 }) || t
                     .kernels
                     .iter()
-                    .any(|k| self.bound_kernel_sigs.contains_key(k))
+                    .any(|k| self.bound_kernel_sigs().contains_key(k))
             } else {
                 t.later_siblings.iter().any(|d| {
-                    self.caller_scheme(d)
-                        .is_some_and(|s| has_bound_var(&s.ty, false))
+                    self.caller_scheme_view(d)
+                        .is_some_and(|s| has_bound_var(s.ty(), false))
                 })
             };
             if due {
@@ -1106,27 +1115,32 @@ impl World {
             }
             let mut changed = false;
             if t.annotated {
-                let Some(anno) = self.value_sigs.get(&t.def).cloned() else {
+                let Some(anno) = self.value_sigs().get(&t.def) else {
                     continue;
                 };
                 let mut infer = Infer::new(self, db).with_self_def(Some(t.def));
-                infer.infer_def_against(&t.body, &anno);
+                infer.infer_def_against_sig(&t.body, anno);
                 if !infer.errors.is_empty() || infer.inferred_bounds.is_empty() {
                     continue;
                 }
                 let bounds = infer.inferred_bounds.clone();
+                // Rebuilt only for a def whose body bounds a variable.
                 let base = self
-                    .any_result_check_sigs
-                    .get(&t.def)
-                    .cloned()
-                    .unwrap_or(anno);
+                    .any_result_check_sigs()
+                    .get_scheme(&t.def)
+                    .unwrap_or_else(|| anno.to_scheme());
                 let bounded = with_bounds(&base, &bounds);
-                if self.bound_check_sigs.get(&t.def) != Some(&bounded) {
-                    self.bound_check_sigs.insert(t.def, bounded);
+                if !self
+                    .bound_check_sigs()
+                    .get(&t.def)
+                    .is_some_and(|s| s.eq_scheme(&bounded))
+                {
+                    let s = self.shell_mut();
+                    s.bound_check_sigs.insert(&mut s.store, t.def, &bounded);
                     changed = true;
                 }
             } else {
-                let Some(previous) = self.app_check_sigs.get(&t.def).cloned() else {
+                let Some(previous) = self.app_check_sigs().get_scheme(&t.def) else {
                     continue;
                 };
                 let mut infer = Infer::new(self, db).with_self_def(Some(t.def));
@@ -1142,8 +1156,13 @@ impl World {
                         .extend(errors);
                     continue;
                 }
-                if self.app_check_sigs.get(&t.def) != Some(&scheme) {
-                    self.app_check_sigs.insert(t.def, scheme);
+                if !self
+                    .app_check_sigs()
+                    .get(&t.def)
+                    .is_some_and(|s| s.eq_scheme(&scheme))
+                {
+                    let s = self.shell_mut();
+                    s.app_check_sigs.insert(&mut s.store, t.def, &scheme);
                     changed = true;
                 }
             }

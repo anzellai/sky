@@ -223,6 +223,70 @@ visited set is not a fresh hash set per call: it is a mark per variable on the
 `UnionFind`, valid for one call through an epoch counter, and the stack is
 reused too, so a check allocates nothing.
 
+**Occurs bounds (#350 cause 1, v0.32.5 C3b).** Each root carries a bound
+`hi` (`Slot::Root`). A variable's bound is its level: its id when it is born,
+lowered when it joins an older class. A structure's bound is no less than the
+bound of each class it points to. So every class reachable from a class has a
+bound no higher than its own, and the walk does not enter a class whose bound
+is below the target variable's: that class cannot reach it. A fresh variable
+bound to an older structure (each `|> Codec.field` step binds `b`, born with
+the step's instance, to the rest of the constructor's arrow chain) so stops
+at the first node, where it walked the rest of the chain before: N steps of
+O(N) became N steps of O(1) on the generated Sky.Spa wire codec
+`spaModelWireFields_` (`SpaCodec_.object (\w0 … wN -> { … })`).
+
+`write_slot` keeps the invariant on every write, whatever the caller:
+
+* new content: the root's bound becomes the smaller of its old bound and the
+  content's children's (it never rises, so every class that points to it
+  stays valid), and each child above it is lowered to it, with its children
+  in turn (`lower_hi`, a walk that stops at a class already low enough). A
+  variable bound to a structure so lowers the structure to its level, as
+  OCaml's `update_level` does;
+* a link: the joined class takes the smaller of the two bounds and its
+  content is lowered to it;
+* a frozen payload: bound 0, a frozen node holds no variable in clean mode.
+
+One write waits: a union of two applications, two functions or two tuples
+(`union_lazy`) keeps the smaller bound but does not lower the kept content's
+children before they are unified pair by pair with the other side's. Each
+child class then has a bound no higher than either side's, and `settle_lazy`
+lowers any that is not. Without the wait the fresh `b` of the kept instance
+side would take the chain's bound first and the bind of `b` would walk the
+chain again. A failed unify turns the bounds off for the store
+(`hi_broken`, monotonic, carried by a clone), and so does a stale store or
+an id that is not live: the walk is then the whole class, as before. The
+bound fits in the padding of `Slot::Root` (the slot stays 64 bytes).
+
+**A settled root's bound covers its children (v0.32.5 C11).** Outside a
+`union_lazy` window every root is *settled*: no child of its content has a
+bound above its own. The roots an open `union_lazy` wrote are listed
+(`UnionFind::lazy_roots`, closed by the matching `settle_lazy`, also for an
+entry a failed child unify left open). When a bind moves a structure out of a
+settled root (`take_payload`, `RootPayload::Settled`), the old root's bound
+stands for the content's children: the merged bound is the smaller of the
+variable's and that bound, and no child is read unless the variable is the
+older (then each child is read and lowered, as for new content). An accessor
+`.f` unified with a settled record (`unify_consumable_accessor_record`) moves
+the record the same way, and only the accessor's value and the new row can be
+above the record's bound, so only those two are lowered. Before, each such
+write read the bound of every field twice (`content_hi`, `settle_hi`): a
+12 000-field codec, which applies an accessor `.fI` to its record at each of
+its 12 000 steps, read 24 000 bounds per step, over 300 million in all. An open
+root's content is read child by child, as before. The answers are unchanged:
+the debug oracle checks each pruned answer, and
+`binding_a_wide_record_reads_no_field_per_bind` counts the bounds read
+(`HI_CHILD_READS`, at most 16 per bind at 2000 fields; 8 million without the
+settled move) and compares the answers with the whole walk.
+
+Soundness checks: a debug build (every `cargo test`) checks each pruned
+answer against the whole walk (`reaches_unpruned`); the seeded random
+unify, snapshot and rollback test compares the store with the bounds against
+the node-by-node store with the whole walk (`FORCE_NO_OCCURS_PRUNE`); the
+codec tests compare every read-back and table with and without the bounds;
+`occurs_bound_tests` pins a fresh tail (linear) and three cycles through an
+older class (refused).
+
 **Binding a variable moves, it does not copy.** In `unify_vars` the `Error` and
 `Flex` cases read the two roots by kind only, and the bound side's content
 moves into the merged root (`union` overwrites both slots). Only the rigid,
@@ -260,6 +324,176 @@ never becomes `Flex` again and only `Flex` / `FlexSuper` roots are printed. The
 `infer_readback_tests` differential runs every corpus def with the skip on and
 off (`ground_close_is_skipped_and_changes_nothing` pins that it fires).
 
+**A ground type costs one slot per use, and equal ground types unify by
+linking their roots (#350 cause 1, v0.32.5).** An instance of a ground type
+(no variable, no `Error`, no open row) keeps the logical ids a node-by-node
+build would take, in postorder, but stores only its root: the interior ids are
+a *frozen range* of virtual ids (`SkippedIds` with a `GroundShape`), each read
+as the frozen node it stands for through `SlotView`. A write to a virtual id
+(a link, a moved payload, a rank) gives that one id its own slot
+(`Slots::get_mut`); nothing else of the range is stored. The occurs check
+marks only stored ids (an unwritten virtual id has no children to walk), and a
+snapshot shares the range and the thawed slots copy-on-write like the dense
+slots. Read-back (`read_back_ref`, `read_back_scheme`) and the variable walks of
+generalisation read a frozen root straight from its descriptor, so they store
+nothing. Two roots whose classes have the layout of equal frozen sub-trees
+(`UnionFind::frozen_layout`: a frozen node, or one read one level whose
+children are, class by class, that node's own children) unify by linking the
+roots (`link_equal_ground`): the dropped frozen side's interior is recorded as a
+run matched by offset to the kept side's run (`GroundMerges`), and its first
+exposure, if ever, links it into the class it would have joined node by node.
+Node by node such a unify only unions equal nodes, allocates nothing and can
+not fail, so every class, content, error and obligation is the same. The
+`infer_readback_tests` differential runs every corpus and example def with the
+ranges and links off (`FORCE_EAGER_GROUND`) and compares the run and the whole
+`World`, and a seeded property test runs random unifies, reads, snapshots and
+rollbacks over random ground shapes against the node-by-node store.
+
+**A frozen node is never thawed (#350 cause 1, v0.32.5 C3b).** Before C3b a
+use of an interior id (a field of the frozen `Model` read by `model.f`) thawed
+each frozen ancestor into an owned map of its child ids, so every def that read
+or updated the model copied `Model`'s fields once and read-back, unify and the
+occurs check walked them: N × |Model| work. Now a frozen node stays frozen, and
+the store keeps one flag, `UnionFind::ground_stale`. While it is off (clean
+mode) a frozen node's descriptor is its type whatever was done to the ids
+below it, because every write in clean mode keeps the type of each class it
+writes: a variable bound, a class joined, a node read one level. A write that
+could change the type of a class holding a frozen interior id turns the flag
+on first (`mark_ground_stale`): a failed unify (a class may be left half
+merged), an `Error` absorbed, a `number` variable absorbing an `Int`, a nominal
+name met spelt two ways. From then on no frozen node is read as a whole type:
+read-back (`frozen_root` is `None`), the occurs check (it walks the node's
+children) and the ground links (`link_equal_ground` declines) read it through
+its children, as node by node reads it. In clean mode:
+
+* `content` of a frozen root reads the descriptor and leaves the slot frozen;
+* a field access or a record update on a frozen record finds the fields by
+  name in the descriptor (`GroundShape::field`, a sorted index built once per
+  descriptor node) and stores nothing (`unify_closed_record_fresh_row`);
+* an accessor function (`.f`) and an open record `{ r | f : t }` unified with
+  a frozen closed record keep the frozen payload as the class content, unify
+  only their own fields, and bind the row `r` to a *partial view* of the
+  record (a `FrozenRef` with the left-out field positions, one new id, as the
+  general path's record of the remaining fields): no field of the record is
+  copied (`unify_consumable_accessor_record`,
+  `unify_frozen_with_open_record`). A partial view is never linked, never
+  read back as a descriptor and never its own root;
+* a structure, a bounded variable or an unlinkable frozen node that unifies
+  with a frozen node gives the class the frozen payload back (`refreeze`,
+  `uf_ground_refrozen`), so the next unify of the class is a link and its
+  read-back is one step;
+* `ground_instance_nodes` (the update close skip) and `app_parts` read frozen
+  nodes in place.
+
+On a failed unify a fast path that kept a frozen payload writes back the map
+the general path leaves (`unfreeze_merged`), so the stale reads see the same
+classes. A ground link (1c) drops a run only while every id in it is still its
+own frozen root (`GroundUnowned`: an id linked under another root, read one
+level or holding another node's payload is noted when written, by
+`write_slot`), so `redirect_merged` joins every dropped id; of two frozen roots
+the side whose run holds such an id is kept, and when both do there is no link.
+No frozen node that is not ground exists: a `GroundShape` is built only from a
+type with no variable, no `Error` and no open row, so there is no thaw path
+left to keep. The `infer_readback_tests` differential runs every corpus,
+example and generated def, and builds every `World`, with each store started
+stale (`FORCE_GROUND_STALE`: frozen ranges and links kept, every frozen node
+read through its children) and node by node (`FORCE_EAGER_GROUND`, now also
+stale from the start), and compares the variable count, every read-back type,
+every error text and the obligations.
+
+**Pass 2 expands aliases into the store (#350 cause 3, v0.32.5 C3).** An
+annotation, a record alias constructor and a union constructor's arguments
+are expanded straight into the declaration store (`World::expand_in_store`,
+`StoreExpander`): each alias application (the alias as written, its expanded
+arguments and the declaring module) is expanded once per module, so N
+signatures that name `Model` intern their own nodes, not N copies of `Model`.
+The stored type is the one the owned `World::expand` builds; a record's row
+variable bound to a record takes its missing fields as `Ty::subst_vars` does,
+and `SchemeRef::generalize` names the variables in the owned first-seen order.
+The owned path stays as the `cfg(test)` reference (`FORCE_OWNED_EXPANSION`,
+compared by `world_is_the_same_with_and_without_fast_paths`).
+
+**A type too large to expand is a diagnostic (v0.32.5).** An alias chain in
+which each alias uses the one before it more than once (`T1 = ( T0, T0, T0 )`,
+`T2 = ( T1, T1, T1 )`, …) grows the expanded type at each step. The store holds
+it in a few nodes, but every owned rebuild of it would build the whole tree, so
+a declaration whose expanded type has more than `MAX_EXPANDED_NODES` (2^20)
+nodes is stored as the error type and reported by the check as `[E2001]` "too
+large to check" at the type (`WorldDecls::oversized`). The owned expansion
+(`World::expand_bounded`: a let annotation, the lowering's field types)
+measures the size first in a scratch store, where equal sub-trees are one node,
+and refuses the same way. The expanders no longer stop at depth 40: that cut-off
+left an alias deeper than 40 levels unexpanded (a false `record vs P` error).
+An alias met again inside its own expansion (a recursive alias, `[E1016]`) is
+left unexpanded instead.
+
+**A ground descriptor is a DAG shared by a whole check (#350 cause 1, v0.32.5
+C2).** A `GroundShape` is one node (its head and its children as shared
+`Arc` sub-descriptors), not a flat list of the expanded nodes: `ends[i]` holds
+the flat nodes in the first `i + 1` children, so `GroundShape::locate(offset)`
+finds the node at a flat postorder offset by walking down from the root. The
+logical ids of an instance are still the flat offsets of the expanded tree, so
+every id, `t<id>` name, frozen range and `GroundMerges` run is what the flat
+descriptor gave (two equal sub-trees still have the same postorder layout, and
+the run of a node is `offset + 1 - size ..= offset`). A frozen node is read
+through `FrozenView`: the instance's root descriptor and the flat offset, plus
+the node located; its parent comes from the path `locate` walks, never from
+the sub-descriptor, which sits at many offsets under many parents. Descriptor
+nodes are hash-consed by their exact node (`ShapeInterner`: the head as
+written, so `Int` and `Basics.Int` differ, record fields in their stored
+order, and the identity of each child), so equal sub-trees are one
+sub-descriptor and `same_subtree` answers a shared pair by pointer. A check
+(`check_modules_with_world_reporting`) and a one-shot lowering open a
+`ground_shape_scope`: one `ShapeCache` (the hash-cons table, and the
+descriptor of each ground node of the world's declaration store, keyed by
+`SigKey` and kept only for a store whose `Arc<WorldDecls>` the cache holds, so
+an address is never reused) for every inference run on that thread, dropped
+when the check or lowering returns and never part of a query output. Without a
+scope a run keeps its own cache. A `Model` inlined in N distinct signatures is
+so one descriptor for the check (`ground_shape_nodes`, cumulative payload
+units of descriptor nodes allocated, is linear and asserted by the memory
+gate). An instance that does not fit (more than `MAX_GROUND_NODES` expanded
+nodes, or ids past `GROUND_ID_LIMIT`, the id space less 2^28 kept for ordinary
+variables) is an `[E2001]` "too large to check" diagnostic and the `Error`
+type, never the id-limit panic; the declaration store saturates a ground count
+past `u32::MAX`. The flat descriptor is kept in `cfg(test)` as the oracle: a
+property test compares content, read-back, interning, size and parent at every
+offset, `same_subtree` on random pairs, and the random-unify property test and
+the `infer_readback_tests` differential (with `FORCE_NO_GROUND_SUBTREES`, the
+node-by-node build with no descriptor) run with the shared cache.
+
+**The checker reads a declared scheme in the store (#350 cause 3, v0.32.5
+C5).** Every reader that ran once per def or once per use rebuilt the def's
+scheme as an owned tree, so N whole-model defs rebuilt N copies of `Model`.
+They read a `SchemeView` now. The annotation gate
+(`Infer::infer_def_against_sig`, used by the check, pass 6 and 6c, the bind
+line choice, the numeric elaboration and the lowering's annotation pins) peels
+the arrows in the store and instantiates each parameter and the result from
+its own node with `sig_to_var`, which freezes a ground sub-tree from the
+store's ground count exactly as `ty_to_var` of the owned part freezes it from
+its own ground mask. The `any` check (`SigView::contains_any`) and the bound
+variable test of pass 6c (`SigView::any_var`) walk each distinct node once and
+do not enter a ground node. Only a top-level value that the relaxed value
+restriction inspects rebuilds its type. The tooling path takes the view too
+(`Infer::with_expected_sig`). `World::caller_scheme_view` is the one place
+the caller precedence is written (bounded, `any`-filled, declared,
+checker-inferred, app-inferred); `caller_scheme` and `numeric_scheme` read it,
+and the routed-page tie reads a callee's scheme only for a carrier. The
+`[E2008]` scan of an annotation reads the store per node with a memo for the
+check (`dictkey::unsupported_keys_sig`), so a `Model` shared by every
+annotation is scanned once. The lowering's annotation pin tests a parameter
+for "ground" in the store (`SigView::is_ground_strict`: the store's ground
+count, plus a per-node flag for an application named `any`). The owned path
+is the `cfg(test)` reference (`FORCE_OWNED_SCHEMES`): the
+`infer_readback_tests` differential compares every run (check, tooling and
+lowering modes), and `checker_diagnostics_match_owned_schemes` compares the
+checker's diagnostics on the reject and accept corpora, the generated
+programs (with an `annotation_gate` program: a fully ground annotation, a
+contradicted one, `any` in an alias two parameters share, an `any` result,
+top-level values with and without `any`, the arity gate, a `number`
+annotation) and every example. `scheme_rebuild` and `dictkey` are asserted
+linear by the memory gate in every phase.
+
 **The #166 call-site harvest is demanded only when it is read, and is linear.**
 When a param's declared type gives no closed record, the close of an update of
 that param reads the closed record its callers pass (`callsite_param_records_query`).
@@ -279,9 +513,7 @@ per-callee `ty::callsite_param_records_for`. The differentials
 `skydb/tests/typed_table_growth.rs` pins linear growth for annotated and
 unannotated helpers.
 
-**Still quadratic (known):** binding an instantiated scheme variable to a large
-structure walks the structure for the occurs check (a `Codec.field` step binds
-`r` to the record and `b` to the rest of the constructor arrow), and the
+**Still quadratic (known):** the
 skipped close still walks the declared record once per update (no allocation
 and no unify, but O(size)). The ignored test
 `unifier_work_is_linear_in_record_size` (`skydb/tests/typed_table_growth.rs`)
@@ -753,6 +985,37 @@ once (first-occurrence order, deduplicated by `render`, as `walk`), and the
 `[E2009]`/`[E2010]`/`[E2011]`/`[E2013]` scans read types through
 `tytable::ExprTypes`, a last-wins lookup that rebuilds only what a scan asks
 for.
+
+**One target for many drains (#350 cause 5 and cause 1, v0.32.5 C3).** A
+drain writes into a `ReadBackTarget`: the table builder and the references of
+the ground descriptors already interned into it (`InternedShapes`, keyed by
+descriptor address, each entry holding its `Arc` so an address is never
+reused). A frozen node reads back as `GroundShape::intern_memo`, which walks a
+descriptor node once per target, so a `Model` read from N defs into one
+target costs its descriptor once. The root memo stays in the `ReadBackSink`,
+per drain: it is keyed by a root of that def's union-find. The result and the
+full signature are read by reference too (`read_back_ref` and a `Fun` node per
+parameter), never as owned trees. Three callers share a target across defs. A
+one-shot lowering (`lower::LowerConfig::one_shot`, the CLI build and each
+Sky.Spa leg) reads every reachable def straight into the one table of its
+`BodyTableIntake` (`TyDb::body_types_into`, `compute_body_types_into`): no def
+has a table of its own and nothing is re-interned. The defs are read in DefId
+order, so the table is numbered node for node as re-interning each def's own
+table in that order numbers it (`one_shot_numbering_is_the_reintern_numbering`,
+also on a shuffled order, and the `build.rs` differential); the memos only skip
+nodes the table already holds. A def's task discards read its types after the
+table is frozen, and freezing never renumbers. The checker reads every def's
+recorded types into one target for the check, with one `[E2008]` key memo,
+both local to the check call (`CheckOutput` holds no reference). The `infer`
+query and every tooling table keep a target of their own, so two defs' memo
+values never share a table (`no_store_refs_in_query_outputs.rs`). The
+annotation pins of the lowering view (`pin_param_types`, `pin_witness_types`)
+work on references: `Refiner` refines and copies each pair of nodes once into
+the target, `has_free_var_ref` reads the body's table (the owned `refine` and
+`has_free_var` are the `cfg(test)` oracle). Emission never sees the numbering:
+`TyRef` has no order, and the lowerer never iterates a `TyRef`-keyed map or a
+table's nodes (`emission_ignores_table_numbering.rs`), and a one-shot lowering
+whose defs are read in a shuffled order emits the same Go on every example.
 
 The owned read-back stays as the test oracle (`infer_def_typed` and
 `recorded_expr_types`, `#[cfg(test)]`). The differential tests in

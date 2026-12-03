@@ -225,8 +225,9 @@ func Spa_withPersistExcludeFields(fields, cfg any) any {
 }
 
 // Spa_withHoldFree stores the auto-split's hold-free table under "HoldFree":
-// "<Hold> <Input>" constructor pairs whose input Msg may run while that hold
-// RPC is in flight, because the two commute (spa_partition::hold_free_pairs).
+// entries "<Hold> … | <Input> …" (or one "<Hold> <Input>" pair) whose input
+// Msgs may run while one of those hold RPCs is in flight, because they commute
+// (spa_partition::hold_free_pairs, grouped by HoldFreeTable::entries).
 // The client reads it once at boot (spaSched.setHoldFree). The server IGNORES
 // it.
 func Spa_withHoldFree(pairs, cfg any) any { return spaCfgSet(cfg, "HoldFree", pairs) }

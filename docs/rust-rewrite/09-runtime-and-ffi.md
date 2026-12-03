@@ -51,14 +51,14 @@ shape, which the Rust compiler reproduces byte-for-byte:
 sky-out/
   main.go        # the emitted Sky program (package main)
   rt/            # a pruned copy of runtime-go/rt/ (tests stripped) → package sky-app/rt
-  go.mod         # module sky-app; go 1.25.0; the fixed runtime dep set
+  go.mod         # module sky-app; go 1.26.0; the fixed runtime dep set
   go.sum         # committed alongside go.mod
   app            # the compiled binary after `go build`
 ```
 
 The emitted program imports the runtime as `import rt "sky-app/rt"`
 (`examples/01-hello-world/sky-out/main.go:3`); the module path of both the
-runtime and every generated app is `sky-app` (`runtime-go/go.mod:1`, `go 1.25.0`).
+runtime and every generated app is `sky-app` (`runtime-go/go.mod:1`, `go 1.26.0`).
 The runtime is **copied wholesale into each app**, not referenced as an external
 module — so there is no runtime-version-skew problem across apps, and offline
 builds work with zero network.
@@ -525,7 +525,7 @@ Deterministic pipeline (all in the `project` + `ffi` crates):
 
 ### D.3 go.mod / go.sum management
 
-The emitted app's `go.mod` (module `sky-app`, `go 1.25.0`) already carries the
+The emitted app's `go.mod` (module `sky-app`, `go 1.26.0`) already carries the
 full runtime dep set (`runtime-go/go.mod` — 25 direct + 30 indirect:
 `webview_go`, `coder/websocket`, `pgx/v5`, `go-redis/v9`, `modernc.org/sqlite`,
 `shopspring/decimal`, the OTel stack, …). FFI-added packages append to this same

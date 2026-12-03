@@ -28,6 +28,11 @@
 #
 # The flags after `--` are passed to both the listing and the run, so the list
 # is built under the same build tags and -race setting as the tests.
+#
+# GO_TEST_SHARD_LOG_DIR=<dir> keeps crash evidence (scripts/ci/crash-evidence.sh):
+# each package's full output goes to <dir>/go-test-<package>.log, and the core
+# size limit is raised (capped at 2 GiB: a -race binary maps a large shadow
+# heap) so a crashing test binary or child process leaves a core.
 set -euo pipefail
 
 usage() {
@@ -126,6 +131,11 @@ if [ "$total" -eq 0 ] || [ "$count" -eq 0 ]; then
   exit 1
 fi
 
+if [ -n "${GO_TEST_SHARD_LOG_DIR:-}" ]; then
+  mkdir -p "$GO_TEST_SHARD_LOG_DIR"
+  ulimit -c 2097152 2>/dev/null || echo "go-test-shard: could not raise the core size limit"
+fi
+
 status=0
 timings="$(mktemp "${TMPDIR:-/tmp}/go-test-shard.XXXXXX")"
 trap 'rm -f "$timings" "$timings.log"' EXIT
@@ -139,6 +149,9 @@ for pkg in $(printf '%s\n' "$mine" | cut -f1 | LC_ALL=C sort -u); do
   rc=0
   # pipefail (set above) makes the pipeline's status go test's own.
   go test ${flags[@]+"${flags[@]}"} -v -run "$regex" "$pkg" 2>&1 | tee "$timings.log" || rc=$?
+  if [ -n "${GO_TEST_SHARD_LOG_DIR:-}" ]; then
+    cp "$timings.log" "$GO_TEST_SHARD_LOG_DIR/go-test-$(printf '%s' "$pkg" | tr '/' '_').log" || true
+  fi
   awk -v p="$pkg" 'match($0, /^--- (PASS|FAIL): [A-Za-z0-9_]+ \([0-9.]+s\)$/) {
         printf "%s\t%s\t%s\n", p, $3, substr($4, 2, length($4) - 3)
       }' "$timings.log" >> "$timings"

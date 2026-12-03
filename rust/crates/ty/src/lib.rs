@@ -18,6 +18,7 @@ mod check;
 pub mod codec_elem;
 pub mod counters;
 mod db;
+mod declstore;
 pub mod dictkey;
 pub mod encodable;
 mod exhaustive;
@@ -34,6 +35,7 @@ pub mod reject_corpus;
 mod retained_body;
 pub mod shared;
 mod sig;
+mod sigspine;
 pub mod stdlib_bodies;
 pub mod tytable;
 mod unify;
@@ -45,9 +47,14 @@ pub use bind::{
 };
 pub use check::{
     check_modules, check_modules_with_world, check_modules_with_world_without_report_types,
-    undefined_types, BodyTypes, CheckOutput, DefType, TypeErrorKind, Typer,
+    undefined_types, BodyTableIntake, BodyTypes, CheckOutput, DefType, SigHead, TypeErrorKind,
+    Typer,
 };
-pub use db::{compute_body_types, compute_body_types_elaborated, compute_body_types_with, TyDb};
+pub use db::{
+    compute_body_types, compute_body_types_elaborated, compute_body_types_into,
+    compute_body_types_transient, compute_body_types_with, TyDb,
+};
+pub use declstore::{SchemeView, SigView, Sigs};
 pub use infer::RecordOverlay;
 pub use sig::{
     body_updates_a_param, caller_param_records, callsite_param_records_for, declared_param_record,
@@ -55,10 +62,11 @@ pub use sig::{
     variant_arg_types_qualified, wants_callsite_harvest, CallerParamRecords, ParamRecordSeen,
     World, WorldDecls,
 };
+pub use sigspine::{SigPart, SigSpine, SigSpines};
 // The one irrefutability check (v0.32.0): every binder position, including the
 // bind lines of a `let` block, calls it.
 pub use exhaustive::{check_binder, first_refutable, Binder};
-pub use unify::{SuperType, UnionFind};
+pub use unify::{ground_shape_scope, GroundShapeScope, SuperType, UnionFind};
 
 /// An arena-allocated type-variable id. Replaces `UF.Point` pointer identity
 /// with a plain integer compared by `==` (doc 06, L3).

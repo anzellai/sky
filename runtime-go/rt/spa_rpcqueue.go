@@ -180,22 +180,43 @@ func (s *spaSched) holdFreeNow(msg any) bool {
 	return name != "" && free[name]
 }
 
-// setHoldFree installs the hold-free table from the split's "Hold Input"
-// pairs (Spa.withHoldFree). A malformed entry is ignored, which only keeps
-// that Msg waiting.
-func (s *spaSched) setHoldFree(pairs []string) {
-	for _, p := range pairs {
-		f := strings.Fields(p)
-		if len(f) != 2 {
+// setHoldFree installs the hold-free table from the split's entries
+// (Spa.withHoldFree). An entry "<Hold> … | <Input> …" allows every listed
+// input during every listed hold: the split groups the holds whose inputs are
+// the same, so the list grows with holds plus inputs, not holds times inputs
+// (#350 C8). An entry without "|" is one "<Hold> <Input>" pair. A malformed
+// entry (an empty side, a second "|", a pair without exactly two names) is
+// ignored, which only keeps that Msg waiting. spa_partition::hold_free_allowed
+// is the same reading in the compiler's tests.
+func (s *spaSched) setHoldFree(entries []string) {
+	for _, e := range entries {
+		var holds, inputs []string
+		if h, c, grouped := strings.Cut(e, "|"); grouped {
+			if strings.Contains(c, "|") {
+				continue
+			}
+			holds, inputs = strings.Fields(h), strings.Fields(c)
+		} else {
+			f := strings.Fields(e)
+			if len(f) != 2 {
+				continue
+			}
+			holds, inputs = f[:1], f[1:]
+		}
+		if len(holds) == 0 || len(inputs) == 0 {
 			continue
 		}
 		if s.holdFree == nil {
 			s.holdFree = map[string]map[string]bool{}
 		}
-		if s.holdFree[f[0]] == nil {
-			s.holdFree[f[0]] = map[string]bool{}
+		for _, h := range holds {
+			if s.holdFree[h] == nil {
+				s.holdFree[h] = map[string]bool{}
+			}
+			for _, c := range inputs {
+				s.holdFree[h][c] = true
+			}
 		}
-		s.holdFree[f[0]][f[1]] = true
 	}
 }
 

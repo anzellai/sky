@@ -321,21 +321,122 @@ record aliases", with the subset-record case falling out of ordinary
 **Per reference, not per expression.** The lowerer asks for an expression's or
 a local's type by its reference into the def's `TyTable` (`BodyTypes::expr_ref`)
 and maps it once per distinct reference (`Ctx::goty_ref`, memo per `Ctx`: one
-def, one table, one env, one module). `sky_ty_ref_to_go_in` walks the table node
-by node: a function, tuple or application node gets its Go type from its head
-and its children's Go types, as `go_ty_uncached` computes at the top level, where
-no record is mid-resolution; a record node is rebuilt and resolved by the owned
-path, so record resolution and its cycle guard are unchanged. `app_to_go` takes
-its arguments as a lazy callback shared by both paths. A def whose expressions
-have many distinct types sharing large tails (a `Codec` pipeline) therefore
-costs the size of its table, not the sum of its types. `lower/tests/goty_ref.rs`
-compares the two paths on every node of a table of D1/D2 shapes.
+def, one table, one env, one module). `sky_ty_ref_to_go_with` walks the table
+node by node: a function, tuple or application node gets its Go type from its
+head and its children's Go types, as `go_ty_uncached` computes at the top level,
+where no record is mid-resolution; a record node is rebuilt and resolved by the
+owned path, so record resolution and its cycle guard are unchanged. `app_to_go`
+takes its arguments as a lazy callback shared by both paths. A def whose
+expressions have many distinct types sharing large tails (a `Codec` pipeline)
+therefore costs the size of its table, not the sum of its types.
+`lower/tests/goty_ref.rs` compares the two paths on every node of a table of
+D1/D2 shapes.
+
+### 3.1 One type table, and Go types derived from it (#350 C4)
+
+A build lowers one-shot (`LowerConfig::one_shot`, set from `Until::Emit` only):
+every def's body types are read into ONE table, so a type that N defs share,
+the app's `Model` first, is one node of it (doc 06, cause 5). Every lowering a
+build runs takes that path: `sky build` and `sky check` of a project, of each
+Sky.Spa leg (a child `sky build` / `sky check`), of a desktop shell (a child
+`sky build`) and of a `sky test` entry (`build_project`). An iOS or Android
+shell lowers nothing: it is a native project (Swift through `build-app.sh`,
+Java through `aapt2` / `javac` / `d8`) that loads the app's URL, and the Sky
+client it shows is the Sky.Spa frontend leg. The
+memo path (`Until::EmitKeep`, `front_half_loaded`) has no caller in the CLI or
+the test runner (`every_build_lowering_is_one_shot`), and the memory gate
+checks at run time that each leg lowers once, one-shot (`lower::lowerings`).
+
+The lowerer keeps Go types, never a second set of Sky types:
+
+* **`GoMemo`** (`lower/retained_types.rs`), one per lowering, memoises the Go
+  type of each record node of a body table per module
+  (`sky_ty_ref_to_go_with`'s `records` map), of each materialised signature
+  leaf per module, and of each def's parameter and result slot per module.
+  The other nodes of a body table are mapped per def, as before, and dropped
+  with the def. A record node of the one table is rebuilt and resolved once
+  per module, not once per def.
+* **Def type sources.** `def_param_tys` / `def_result_tys` hold a `TySrc` per
+  slot: a part of the def's signature spine, a reference into the def's body
+  table, or a small type the lowerer builds (a row-polymorphic `any`, a
+  numeric shape applied, an erased row-polymorphic lambda). No owned type is
+  rebuilt from a body table to be kept (`body_rebuild_retained` is zero on the
+  memory gate's apps). Shape questions (`is_fun`, the head name, a bare
+  variable) read the source without a rebuild; a reader that needs the type
+  rebuilds it for one use. Two sources compare by their types, whichever
+  holds them (F12).
+* **Spine parts.** A signature part is split at a tuple and an application
+  (`ty::SigPart`): `( Model, { outK : String } )` is a tuple of two leaves,
+  and the `Model` leaf is the one materialised node all signatures share.
+  `goty::sig_part_to_go` composes the part's Go type from its leaves'.
+* **One copy of a large Go type (#350 C8).** A memo value is an owned Go
+  type, and a curried constructor of a record of N fields is N nested
+  functions, each a node of the table, so a memo that kept every node's Go
+  type held N²/2 Go type nodes. When the per-def node memo or
+  `TypeEnv::goty_cache` keeps a Go type of more than
+  `GoTy::MEMO_MAX_NODES` (64) nodes, it drops the large Go types of that
+  node's direct children: the parent's copy holds them. A child reached again
+  by itself is mapped again, to the same value
+  (`lower/tests/goty_memo_linear.rs`).
+* **Caller and callee module.** A slot's Go type is keyed by module: a call
+  types the callee's parameters and result in the CALLEE's module, and a
+  reference to a zero-parameter def is typed in the CALLER's module, as before
+  (F11, `two_modules_declaring_msg_lower_by_module`).
+
+These maps are not a second type table. Their keys are references into the one
+table (or spine leaves of the one declaration store) and their values are Go
+types, which the lowering produced from those references at the top level,
+where the Go type is a pure function of the Sky type, the env and the module.
+They hold no Sky type that another pass reads or that could disagree with the
+table: a hit is the value a fresh `goty` returns. The memo lowering (one table
+per def, the LSP and the tests) emits the same Go
+(`one_shot_lowering_ignores_intake_order_on_every_example`,
+`spa_split_legs_lower_the_same_in_memo_and_one_shot_mode`).
 
 Structs (data records), sealed-interface ADTs, and iota enums are all chosen
 here from the alias/union classification (the Rust port of `classifyAlias`,
 `Go/Record.hs:458`, and `shouldEmitSealedIface`). **Sealed-interface ADT
 emission is designed in from day one** — see §6, it is the lever that deletes
 residual classes 1/3/6.
+
+### 3.2 The Sky.Spa split's wire model (#350 C7, C8)
+
+The split (`project::spa_split::generate_with`) runs before either leg is
+lowered, on the parent's checked program. Its own data grows with the app, so
+it holds the parts that every branch shares once:
+
+* **One resolved Model field list.** A whole-model branch carries every Model
+  field. `build_wire` resolves the Model's fields (codec and surface per
+  field) once, at the first whole-model branch (`ModelWireCache`), and each
+  wire record holds them as a shared prefix (`WireFields`: the shared
+  `Arc<[ModelFieldTy]>`, then the branch's own fields). Before, each such
+  branch kept its own resolved copy: branches × fields. The passes that
+  collect a set from the wire fields read the shared prefix once
+  (`wire_fields_once`).
+* **The hold-free relation as bits.** `spa_partition::hold_free_table` keeps
+  the constructor heads once and, per hold, one bit per input
+  (`HoldFreeTable`), not a `Vec` of every `(hold, input)` pair. The pair list
+  (`hold_free_pairs`) stays as the reference; `spa_hold_free_table.rs`
+  compares the two.
+* **The `Spa.withHoldFree` list is grouped and written last.** The list in
+  the client's `main` has one string per group of holds with the same inputs,
+  `"<Hold> … | <Input> …"` (`HoldFreeTable::entries`, #350 C8). It had one
+  string per pair (holds × inputs: 11626 strings, 225 KB, at N = 320 in the
+  memory gate's app), which the frontend leg parsed, resolved, checked and
+  lowered, so the leg grew faster than the app; the grouped list there is 9
+  strings, 9.5 KB. The client allows every listed input during every listed
+  hold (`spaSched.setHoldFree`), which is the same table:
+  `spa_hold_free_table.rs` reads the entries as the client does
+  (`spa_partition::hold_free_allowed`) and compares the pairs with
+  `hold_free_pairs`. `gen_frontend` writes the first entry only, every text
+  pass that follows (each parses the module) reads that form, and the whole
+  list goes in as the file is written, after the parse check
+  (`expand_hold_free`).
+* A generated module is rewritten in place, so each text pass drops the text
+  before it, and `syntax::parse` lays the tokens out once on a clean parse.
+
+The memory gate asserts the split's peak grows linearly
+(`spa_split_front_end_memory`, `BYTES_ASSERTED`).
 
 ## 4. Auto-TCO
 

@@ -774,6 +774,9 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     // Spa and pub/sub surfaces its apps drive are owned by the gates that
     // assert their behaviour.
     ("leak-idle", &[]),
+    // The emitted-Go identity gate (docs/tooling/gate-harness.md). It compares
+    // two compilers' output, not behaviour, so it claims no product surface.
+    ("emit-diff", &[]),
     ("apps-ffi-scale", &["ffi.scale", "ffi.cgo-host-target"]),
     // Deliberately ONE surface. The root `tests/` suites assert language
     // constructs at RUN time (pattern matching, ADTs, records, pipelines,
@@ -825,6 +828,8 @@ static CI_SURFACES: &[(&str, &[&str])] = &[
     ("xtask:perf-gate", &[]),
     // The leak gate's release and soak profiles; see `leak-idle` above.
     ("xtask:leak-gate", &[]),
+    // `emit-diff --install` (the FFI surfaces the gate needs); see `emit-diff`.
+    ("xtask:emit-diff", &[]),
     ("xtask:fuzz", &["compiler.fuzz"]),
     ("xtask:welltyped", &["compiler.fuzz"]),
     // The erasure-boundary soundness fuzzer (type-check ⟹ go build ⟹ no panic

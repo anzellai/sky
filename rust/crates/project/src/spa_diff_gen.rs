@@ -640,7 +640,7 @@ impl<'a> GenModule<'a> {
                 ));
                 return false;
             };
-            arg_ty_list.push(ty.clone());
+            arg_ty_list.push(ty::Ty::clone(ty));
         }
         // Build the ctor application via the top-depth children.
         let mut binds = Vec::new();
@@ -829,7 +829,7 @@ mod tests {
             name: name.to_string(),
             ty_name: String::new(),
             codec: None,
-            ty,
+            ty: ty.map(std::sync::Arc::new),
         }
     }
 

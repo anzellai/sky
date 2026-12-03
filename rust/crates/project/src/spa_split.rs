@@ -1442,8 +1442,8 @@ fn first_upper(node: &syntax::SyntaxNode) -> Option<String> {
 /// real, compilable `Std.Codec` combinator (never a placeholder).
 struct Wire {
     name: String,
-    req_fields: Vec<ModelFieldTy>,
-    resp_fields: Vec<ModelFieldTy>,
+    req_fields: WireFields,
+    resp_fields: WireFields,
     /// How many leading `req_fields` are the whole Model, carried as ONE
     /// [`WHOLE_MODEL_FIELD`] record that `Codec.inline` flattens into the
     /// request JSON (a whole-model request that also carries Msg args). Zero for
@@ -1453,6 +1453,111 @@ struct Wire {
     /// [`WHOLE_MODEL_FIELD`] record (see [`embeds_whole_model_response`]).
     /// Zero for every other response.
     resp_embedded_model: usize,
+}
+
+/// The fields of one wire record: the whole Model's fields, when the record
+/// carries them, then the branch's own fields (#350 C7).
+///
+/// Every whole-model branch carries each Model field. Before C7 each such
+/// branch kept its own resolved copy of the Model's field list (names,
+/// codecs, surfaces), so the split held whole-model branches × Model fields
+/// of them. The Model's resolved list is now built once per split
+/// ([`ModelWireCache`]) and shared.
+#[derive(Clone, Default)]
+struct WireFields {
+    /// The Model's resolved fields, first, when the record carries them.
+    model: Option<std::sync::Arc<[ModelFieldTy]>>,
+    /// The fields after them (the Msg args, `spaScroll_`, `spaFollow_`, or a
+    /// branch's read or write set).
+    own: Vec<ModelFieldTy>,
+}
+
+impl WireFields {
+    fn own(own: Vec<ModelFieldTy>) -> Self {
+        WireFields { model: None, own }
+    }
+
+    fn model_part(&self) -> &[ModelFieldTy] {
+        self.model.as_deref().unwrap_or(&[])
+    }
+
+    fn len(&self) -> usize {
+        self.model_part().len() + self.own.len()
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &ModelFieldTy> {
+        self.model_part().iter().chain(self.own.iter())
+    }
+
+    fn push(&mut self, f: ModelFieldTy) {
+        self.own.push(f);
+    }
+
+    /// The first `k` fields and the rest. Borrowed when `k` is the Model
+    /// prefix (every embedded-model record) or there is no Model prefix.
+    fn split_at(
+        &self,
+        k: usize,
+    ) -> (
+        std::borrow::Cow<'_, [ModelFieldTy]>,
+        std::borrow::Cow<'_, [ModelFieldTy]>,
+    ) {
+        use std::borrow::Cow;
+        let m = self.model_part();
+        if k == m.len() {
+            return (Cow::Borrowed(m), Cow::Borrowed(&self.own));
+        }
+        if k == 0 {
+            return (Cow::Borrowed(&[]), self.contiguous());
+        }
+        if m.is_empty() {
+            let k = k.min(self.own.len());
+            return (Cow::Borrowed(&self.own[..k]), Cow::Borrowed(&self.own[k..]));
+        }
+        let all: Vec<ModelFieldTy> = self.iter().cloned().collect();
+        let k = k.min(all.len());
+        (Cow::Owned(all[..k].to_vec()), Cow::Owned(all[k..].to_vec()))
+    }
+
+    /// All the fields as one slice: borrowed unless the record has both a
+    /// Model prefix and fields of its own.
+    fn contiguous(&self) -> std::borrow::Cow<'_, [ModelFieldTy]> {
+        use std::borrow::Cow;
+        match &self.model {
+            None => Cow::Borrowed(&self.own),
+            Some(m) if self.own.is_empty() => Cow::Borrowed(m),
+            Some(_) => Cow::Owned(self.iter().cloned().collect()),
+        }
+    }
+}
+
+/// Every field of `wires`, a shared Model prefix once (#350 C7). For the
+/// passes that only collect a set from the fields (type names, module
+/// aliases): a whole-model wire adds nothing to them that the first one did
+/// not, and walking the Model once per whole-model wire was wires × fields.
+fn wire_fields_once(wires: &[Wire]) -> Vec<&ModelFieldTy> {
+    let mut seen: Vec<*const ModelFieldTy> = Vec::new();
+    let mut out = Vec::new();
+    for w in wires {
+        for fields in [&w.req_fields, &w.resp_fields] {
+            if let Some(m) = &fields.model {
+                let p = m.as_ptr();
+                if !seen.contains(&p) {
+                    seen.push(p);
+                    out.extend(m.iter());
+                }
+            }
+            out.extend(fields.own.iter());
+        }
+    }
+    out
+}
+
+/// The Model's fields with their codecs resolved, built at the first branch
+/// that carries the whole Model and shared by every later one (#350 C7).
+#[derive(Default)]
+struct ModelWireCache {
+    resolved: Option<std::sync::Arc<[ModelFieldTy]>>,
 }
 
 /// The request field that carries the whole Model on a whole-model request with
@@ -1529,8 +1634,9 @@ fn union_payloads(db: &SkyDatabase) -> UnionPayloads {
     use ty::TyDb;
     let world = db.type_world();
     let mut out: UnionPayloads = HashMap::new();
-    for scheme in world.ctors.values() {
-        let mut t = &scheme.ty;
+    for (_, scheme) in world.ctors().iter() {
+        let ty = scheme.to_ty();
+        let mut t = &ty;
         let mut args: Vec<ty::Ty> = Vec::new();
         while let ty::Ty::Fun(a, b) = t {
             args.push((**a).clone());
@@ -1599,7 +1705,7 @@ fn device_only_fields(
 ) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for f in model_fields {
-        let Some(t) = &f.ty else {
+        let Some(t) = f.ty.as_deref() else {
             continue;
         };
         let Some(key) = device_key_in(t, unions) else {
@@ -1676,7 +1782,7 @@ fn with_declared_field_types(
             if inferred_key.is_none() {
                 if let Some((_, t)) = declared.iter().find(|(n, _)| *n == f.name) {
                     if device_key_in(t, unions).is_some() {
-                        f.ty = Some(t.clone());
+                        f.ty = Some(std::sync::Arc::new(t.clone()));
                         f.ty_name = render_ty(t);
                     }
                 }
@@ -1690,7 +1796,7 @@ fn with_declared_field_types(
                 name: n.clone(),
                 ty_name: render_ty(t),
                 codec: None,
-                ty: Some(t.clone()),
+                ty: Some(std::sync::Arc::new(t.clone())),
             });
         }
     }
@@ -2141,14 +2247,14 @@ fn build_follow_ctx(
                 name: format!("a{i}"),
                 ty_name: r.surface,
                 codec: Some(r.codec),
-                ty: Some(t.clone()),
+                ty: Some(std::sync::Arc::new(t.clone())),
             });
         }
         ctors.push((c.clone(), args.len()));
         wires.push(Wire {
             name: format!("SpaFollow{c}"),
-            req_fields: fields,
-            resp_fields: Vec::new(),
+            req_fields: WireFields::own(fields),
+            resp_fields: WireFields::default(),
             req_embedded_model: 0,
             resp_embedded_model: 0,
         });
@@ -2470,6 +2576,56 @@ fn generated_source_parses(rel: &str, content: &str) -> Result<(), String> {
         errors.len(),
         first.message
     ))
+}
+
+/// The `|> SpaLib_.withHoldFree [ … ]` step of the client's `main`: every
+/// entry of `table` (`all`), or its first entry only.
+///
+/// Each entry lists a group of holds and the inputs each of them allows
+/// ([`spa_partition::HoldFreeTable::entries`], #350 C8), so the list grows
+/// with holds plus inputs per distinct input set, not with holds × inputs.
+/// `gen_frontend` writes the first entry only, and the frontend entry is
+/// rewritten and parsed in that form by every text pass that follows (each
+/// parses the whole module). The split puts the whole list back as it writes
+/// the file ([`expand_hold_free`]), after the parse check (#350 C7). The parse
+/// check holds for the full line: each entry is one string literal of
+/// constructor names and a `|`, so a list of one such literal parses exactly
+/// when a list of many does.
+fn hold_free_line(table: &spa_partition::HoldFreeTable, all: bool) -> String {
+    let mut line = String::from("            |> SpaLib_.withHoldFree [ ");
+    let take = if all { usize::MAX } else { 1 };
+    for (i, entry) in table.entries().iter().take(take).enumerate() {
+        if i > 0 {
+            line.push_str(", ");
+        }
+        line.push('"');
+        line.push_str(entry);
+        line.push('"');
+    }
+    line.push_str(" ]\n");
+    line
+}
+
+/// `text` with its first-entry `Spa.withHoldFree` step ([`hold_free_line`])
+/// replaced by the whole table: `Ok(None)` when `text` has no such step
+/// (`gen_frontend` found no `main` to add it to), `Err` when it has two.
+fn expand_hold_free(
+    text: &str,
+    table: &spa_partition::HoldFreeTable,
+) -> Result<Option<String>, ()> {
+    let short = hold_free_line(table, false);
+    let Some(at) = text.find(&short) else {
+        return Ok(None);
+    };
+    if text[at + short.len()..].contains(&short) {
+        return Err(());
+    }
+    let full = hold_free_line(table, true);
+    let mut out = String::with_capacity(text.len() - short.len() + full.len());
+    out.push_str(&text[..at]);
+    out.push_str(&full);
+    out.push_str(&text[at + short.len()..]);
+    Ok(Some(out))
 }
 
 /// Add `line` after the last import unless that exact line is already present.
@@ -3022,6 +3178,8 @@ fn build_wire(
     // frontend dispatches into `update`). The request is unchanged (read-set + Msg
     // args — the task's own inputs).
     client_result: Option<&ClientResultInfo>,
+    // The Model's resolved fields, shared by every whole-model wire (#350 C7).
+    model_cache: &mut ModelWireCache,
 ) -> Result<Wire, String> {
     // Request = `read ∪ write` (or whole model) + Msg args — see
     // `BranchIo::request_fields`: a field the response returns but the executed
@@ -3029,8 +3187,9 @@ fn build_wire(
     // default (silent data loss). Must match `emit_build_req`/`emit_reconstruct`
     // exactly (they are inverses). Dedup by name (a Msg arg shadowing a model
     // field would otherwise emit a duplicate record field).
-    let mut req: Vec<ModelFieldTy> = if io.request_whole_model() {
-        model_fields.to_vec()
+    let req_whole = io.request_whole_model();
+    let mut req_own: Vec<ModelFieldTy> = if req_whole {
+        Vec::new()
     } else {
         io.request_fields()
             .iter()
@@ -3061,11 +3220,14 @@ fn build_wire(
         {
             arg_prefer.insert(a2.name.clone(), key.clone());
         }
-        if !req.iter().any(|f| f.name == a2.name) {
-            req.push(a2);
+        let taken = (req_whole && model_fields.iter().any(|f| f.name == a2.name))
+            || req_own.iter().any(|f| f.name == a2.name);
+        if !taken {
+            req_own.push(a2);
         }
     }
-    let mut resp: Vec<ModelFieldTy> = if let Some(cr) = client_result {
+    let resp_whole = client_result.is_none() && io.writes_whole_model;
+    let mut resp_own: Vec<ModelFieldTy> = if let Some(cr) = client_result {
         // PATTERN-2: the response is the task RESULT, carried as a single
         // `result : List (Result Error T)` field. The write-set is NOT the
         // response — the result Msg's client arm applies the model update in the
@@ -3079,56 +3241,57 @@ fn build_wire(
             name: "result".to_string(),
             ty_name: String::new(),
             codec: None,
-            ty: Some(ty::Ty::app("List", vec![cr.result_ty.clone()])),
+            ty: Some(std::sync::Arc::new(ty::Ty::app(
+                "List",
+                vec![cr.result_ty.clone()],
+            ))),
         }]
-    } else if io.writes_whole_model {
-        model_fields.to_vec()
+    } else if resp_whole {
+        Vec::new()
     } else {
         io.write_fields
             .iter()
             .map(|f| lookup_field(model_fields, f))
             .collect()
     };
-    for f in req.iter_mut().chain(resp.iter_mut()) {
-        if resolver.device_keys {
-            if let Some(key) =
-                f.ty.as_ref()
-                    .and_then(|t| device_key_in(t, &resolver.unions))
-            {
-                return Err(format!(
-                    "branch `{name}`, field `{}`: {}",
-                    f.name,
-                    device_key_wire_error(&key)
-                ));
+    // Resolve every field's codec, in the order the fields are written:
+    // the request (the Model first when it carries it), then the response.
+    // A Model field's codec reads no Msg arg's declared alias (an arg that
+    // shares a Model field's name is renamed), so the Model's resolved list
+    // is the same for every branch, built once.
+    let model_prefer_free = !model_fields
+        .iter()
+        .any(|f| arg_prefer.contains_key(&f.name));
+    let mut model_part =
+        |resolver: &mut CodecResolver| -> Result<std::sync::Arc<[ModelFieldTy]>, String> {
+            if let (true, Some(m)) = (model_prefer_free, &model_cache.resolved) {
+                return Ok(m.clone());
             }
-        }
-        if f.codec.is_none() {
-            let t = f.ty.clone().ok_or_else(|| {
-                format!(
-                    "branch `{name}` field `{}` has no recoverable type — cannot wire a codec",
-                    f.name
-                )
-            })?;
-            resolver.prefer = arg_prefer.get(&f.name).cloned();
-            let r = resolver
-                .resolve(&t)
-                .map_err(|e| format!("branch `{name}`, field `{}`: {e}", f.name));
-            resolver.prefer = None;
-            let r = r?;
-            f.codec = Some(r.codec);
-            f.ty_name = r.surface;
-        }
-        // Every generated field type must be closed. `Shared` declares each wire
-        // shape once, and every whole-model request shares the one annotated
-        // builder `spaModelWireFields_`: an `any` or a type variable there is one
-        // fixed type for all of them (the value restriction), so a resolver gap
-        // would surface as `[E2012]` in generated code. Refuse it here instead.
-        if let Some(open) = open_type_word(&f.ty_name) {
-            return Err(format!(
-                "branch `{name}`, field `{}`: internal error: the generated wire type `{}` leaves `{open}` open. Please report this; as a workaround, declare an annotated `Codec <T>` binding for the field's type.",
-                f.name, f.ty_name
-            ));
-        }
+            let mut fields: Vec<ModelFieldTy> = model_fields.to_vec();
+            for f in fields.iter_mut() {
+                resolve_wire_field(name, f, resolver, &arg_prefer)?;
+            }
+            let shared: std::sync::Arc<[ModelFieldTy]> = fields.into();
+            if model_prefer_free {
+                model_cache.resolved = Some(shared.clone());
+            }
+            Ok(shared)
+        };
+    let req_model = if req_whole {
+        Some(model_part(resolver)?)
+    } else {
+        None
+    };
+    for f in req_own.iter_mut() {
+        resolve_wire_field(name, f, resolver, &arg_prefer)?;
+    }
+    let resp_model = if resp_whole {
+        Some(model_part(resolver)?)
+    } else {
+        None
+    };
+    for f in resp_own.iter_mut() {
+        resolve_wire_field(name, f, resolver, &arg_prefer)?;
     }
     // A whole-model request that ALSO carries Msg args embeds the Model as one
     // field (see `WHOLE_MODEL_FIELD`) so its fields are declared once, not once
@@ -3140,12 +3303,69 @@ fn build_wire(
     };
     Ok(Wire {
         name: name.to_string(),
-        req_fields: req,
-        resp_fields: resp,
+        req_fields: WireFields {
+            model: req_model,
+            own: req_own,
+        },
+        resp_fields: WireFields {
+            model: resp_model,
+            own: resp_own,
+        },
         req_embedded_model,
         // Decided once the response's extra fields are known (`generate_inner`).
         resp_embedded_model: 0,
     })
+}
+
+/// Resolve one wire field of branch `name` in place: refuse a device key,
+/// resolve its codec and surface when it has none, and refuse a surface that
+/// leaves a type open.
+fn resolve_wire_field(
+    name: &str,
+    f: &mut ModelFieldTy,
+    resolver: &mut CodecResolver,
+    arg_prefer: &HashMap<String, String>,
+) -> Result<(), String> {
+    if resolver.device_keys {
+        if let Some(key) =
+            f.ty.as_ref()
+                .and_then(|t| device_key_in(t, &resolver.unions))
+        {
+            return Err(format!(
+                "branch `{name}`, field `{}`: {}",
+                f.name,
+                device_key_wire_error(&key)
+            ));
+        }
+    }
+    if f.codec.is_none() {
+        let t = f.ty.clone().ok_or_else(|| {
+            format!(
+                "branch `{name}` field `{}` has no recoverable type — cannot wire a codec",
+                f.name
+            )
+        })?;
+        resolver.prefer = arg_prefer.get(&f.name).cloned();
+        let r = resolver
+            .resolve(&t)
+            .map_err(|e| format!("branch `{name}`, field `{}`: {e}", f.name));
+        resolver.prefer = None;
+        let r = r?;
+        f.codec = Some(r.codec);
+        f.ty_name = r.surface;
+    }
+    // Every generated field type must be closed. `Shared` declares each wire
+    // shape once, and every whole-model request shares the one annotated
+    // builder `spaModelWireFields_`: an `any` or a type variable there is one
+    // fixed type for all of them (the value restriction), so a resolver gap
+    // would surface as `[E2012]` in generated code. Refuse it here instead.
+    if let Some(open) = open_type_word(&f.ty_name) {
+        return Err(format!(
+            "branch `{name}`, field `{}`: internal error: the generated wire type `{}` leaves `{open}` open. Please report this; as a workaround, declare an annotated `Codec <T>` binding for the field's type.",
+            f.name, f.ty_name
+        ));
+    }
+    Ok(())
 }
 
 /// The first word of a generated type surface that is not a closed type: the
@@ -3388,10 +3608,11 @@ impl WireShapes {
         &mut self,
         name: &str,
         codec_name: &str,
-        fields: &[ModelFieldTy],
+        fields: &WireFields,
         embedded_model: usize,
     ) -> String {
         let (model, rest) = fields.split_at(embedded_model.min(fields.len()));
+        let (model, rest) = (model.as_ref(), rest.as_ref());
         let mut key = Vec::new();
         let mut embed = None;
         if !model.is_empty() {
@@ -3423,7 +3644,7 @@ impl WireShapes {
             );
         }
         match embed {
-            None => render_wire_type(name, codec_name, fields, &self.orders),
+            None => render_wire_type(name, codec_name, &fields.contiguous(), &self.orders),
             Some((ty, builder)) => render_embedded_wire_type(name, codec_name, &ty, &builder, rest),
         }
     }
@@ -3550,10 +3771,10 @@ fn gen_shared(
     // without Msg args) shares its one field list.
     for w in wires {
         if w.req_embedded_model > 0 && w.req_embedded_model <= w.req_fields.len() {
-            shapes.model_wire(&w.req_fields[..w.req_embedded_model]);
+            shapes.model_wire(&w.req_fields.split_at(w.req_embedded_model).0);
         }
         if w.resp_embedded_model > 0 && w.resp_embedded_model <= w.resp_fields.len() {
-            shapes.model_wire(&w.resp_fields[..w.resp_embedded_model]);
+            shapes.model_wire(&w.resp_fields.split_at(w.resp_embedded_model).0);
         }
     }
     for w in wires {
@@ -4831,7 +5052,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             .unwrap_or_default();
         for f in &report.model_fields {
             let declared_ty = declared.iter().find(|(n, _)| *n == f.name).map(|(_, t)| t);
-            let held = [f.ty.as_ref(), declared_ty]
+            let held = [f.ty.as_deref(), declared_ty]
                 .into_iter()
                 .flatten()
                 .any(is_maybe_client_handle);
@@ -4859,6 +5080,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         }
     }
     let mut wires: Vec<Wire> = Vec::new();
+    let mut model_cache = ModelWireCache::default();
     for (name, io) in &server {
         // `init`'s RPC answers the follow-up JSON as a plain string: no wire.
         if name == INIT_RPC {
@@ -4872,6 +5094,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             &report.model_fields,
             &mut resolver,
             client_result_map.get(name),
+            &mut model_cache,
         )?);
     }
     // SPA-3: follow-up wires (built before the codec copy / seed passes read
@@ -5005,12 +5228,10 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // The same seed, module-qualified where the owner is known, so a bare seed
     // name only reaches the module that declares that type (seed_for_module).
     let mut seed_keys: BTreeSet<String> = BTreeSet::new();
-    for w in &wires {
-        for f in w.req_fields.iter().chain(w.resp_fields.iter()) {
-            if let Some(t) = &f.ty {
-                collect_ty_names(t, &shapes, &mut seed_ty);
-                collect_ty_keys(t, &shapes, &mut seed_keys);
-            }
+    for f in wire_fields_once(&wires) {
+        if let Some(t) = &f.ty {
+            collect_ty_names(t, &shapes, &mut seed_ty);
+            collect_ty_keys(t, &shapes, &mut seed_keys);
         }
     }
     // An auto-derived record is often a STRUCTURAL row in the wire field's solved
@@ -5641,14 +5862,12 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         let mut text = String::new();
         text.push_str(&auto_codec_defs);
         text.push_str(&copied_decls);
-        for w in &wires {
-            for f in w.req_fields.iter().chain(w.resp_fields.iter()) {
-                text.push_str(&f.ty_name);
+        for f in wire_fields_once(&wires) {
+            text.push_str(&f.ty_name);
+            text.push('\n');
+            if let Some(c) = &f.codec {
+                text.push_str(c);
                 text.push('\n');
-                if let Some(c) = &f.codec {
-                    text.push_str(c);
-                    text.push('\n');
-                }
             }
         }
         for p in &session_projection {
@@ -6069,7 +6288,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     };
     let settle_plan = build_settle_plan(&db, &check_ids, entry, &report, &model_field_names);
     let wire_hash = wire_schema_hash(&shared_src, &server);
-    let backend_src = gen_backend(
+    let mut backend_src = gen_backend(
         &file,
         &src,
         &imports,
@@ -6149,12 +6368,12 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         notes.extend(plan_notes);
     }
     // v0.29.0: which input Msgs may run while a given hold RPC is in flight.
-    let hold_free = spa_partition::hold_free_pairs(
+    let hold_free = spa_partition::hold_free_table(
         &report,
         &spa_partition::guard_readset(&db, entry),
         has_rpc_error,
     );
-    let frontend_src = gen_frontend(
+    let mut frontend_src = gen_frontend(
         &file,
         &src,
         &imports,
@@ -6200,7 +6419,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         .filter(|t| t.module == entry_name)
         .map(|t| (t.name.clone(), t.reason.clone()))
         .collect();
-    let frontend_src =
+    frontend_src =
         enforce_client_builder_invariant(&frontend_src, &entry_taint_reason, &mut notes)?;
 
     // The names `Shared` owns that a generated module may still name through
@@ -6238,10 +6457,13 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         }
     }
     let mut files: Vec<String> = Vec::new();
+    // The frontend entry: the file the whole hold-free table goes into.
+    let frontend_entry = format!("frontend/src/{}", module_relpath(&entry_name));
     let write = |rel: &str, content: &str, files: &mut Vec<String>| -> Result<(), String> {
         // Every Sky file the split writes imports exactly the reserved aliases
         // its code uses ([`RESERVED_ALIASES`]); a verbatim copy uses none.
         let reserved;
+        let expanded;
         let content = if rel.ends_with(".sky") {
             // The module the file declares (`backend/src/Geo/Shape.sky` is
             // `Geo.Shape`): a `SpaTy_` reference to its own types is bare.
@@ -6251,12 +6473,33 @@ The command runs server-side during SSR and the client hydrates from it; a read 
                 .unwrap_or(rel)
                 .trim_end_matches(".sky")
                 .replace('/', ".");
+            // Each step's input is dropped once the next exists, so a large
+            // generated module is held at most twice here (#350 C7).
             let finished = finish_type_refs(content, Some(&own));
             let finished =
                 retarget_shared_owned(&finished, &own, &shared_owned, rel.starts_with("frontend/"));
             reserved = ensure_reserved_imports(&finished);
+            drop(finished);
             generated_source_parses(rel, &reserved)?;
-            reserved.as_str()
+            // The whole hold-free table, now that the module has been
+            // rewritten and checked with its first pair (#350 C7).
+            let full = if rel == frontend_entry && !hold_free.is_empty() {
+                expand_hold_free(&reserved, &hold_free).map_err(|()| {
+                    format!(
+                        "sky.spa: internal error: the generated `{rel}` holds its \
+                         `Spa.withHoldFree` step twice. Please report this."
+                    )
+                })?
+            } else {
+                None
+            };
+            match full {
+                Some(full) => {
+                    expanded = full;
+                    expanded.as_str()
+                }
+                None => reserved.as_str(),
+            }
         } else {
             content
         };
@@ -6279,7 +6522,9 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         Ok(())
     };
 
-    let shared_src =
+    // The generated modules are rewritten in place below: each step drops the
+    // text before it, so a large module is not held once per step (#350 C7).
+    shared_src =
         drop_dangling_sibling_imports(&shared_src, &no_frontend_names, Some(&exposed_names));
     write("shared/Shared.sky", &shared_src, &mut files)?;
     write("backend/src/Shared.sky", &shared_src, &mut files)?;
@@ -6288,25 +6533,27 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // (`src/Main.sky`, or `src/Other.sky` for `module Other`), so a project
     // module named `Main` is an ordinary sibling, never replaced.
     let entry_rel = format!("src/{}", module_relpath(&entry_name));
-    let backend_src = rename_generated_entry(&backend_src, &entry_name);
+    backend_src = rename_generated_entry(&backend_src, &entry_name);
     write(&format!("backend/{entry_rel}"), &backend_src, &mut files)?;
+    drop(backend_src);
     // `init`'s server command: the client `init` sends the RPC instead.
-    let frontend_src = match &init_plan {
+    frontend_src = match &init_plan {
         Some(p) if init_in_entry => apply_init_rpc(&frontend_src, p, &no_frontend_names, None)?,
         _ => frontend_src,
     };
-    let frontend_src = strip_tainted_from_imports(&frontend_src, &tainted_by_module);
-    let frontend_src = with_helper_copies(
+    frontend_src = strip_tainted_from_imports(&frontend_src, &tainted_by_module);
+    frontend_src = with_helper_copies(
         &frontend_src,
         arm_routes.helper_copies.get(&entry_name),
         false,
     )?;
     // The server-only imports `gen_frontend` kept go unless the client source
     // still uses a name they bind.
-    let frontend_src =
+    frontend_src =
         drop_dangling_sibling_imports(&frontend_src, &no_frontend_names, Some(&exposed_names));
-    let frontend_src = rename_generated_entry(&frontend_src, &entry_name);
+    frontend_src = rename_generated_entry(&frontend_src, &entry_name);
     write(&format!("frontend/{entry_rel}"), &frontend_src, &mut files)?;
+    drop(frontend_src);
     // The generated projects must be able to REBUILD any third-party imports the
     // app uses: carry the `[dependencies]` (Sky packages) + `["go.dependencies"]`
     // (Go FFI) sections into each manifest, and copy the fetched `.skydeps/` /
@@ -8217,7 +8464,19 @@ fn build_codec_registry(db: &SkyDatabase, mods: &[ModuleId], entry: ModuleId) ->
             if !body.params.is_empty() {
                 continue;
             }
-            let result = ty::Typer::new(db).body_types(mid, td.def, body).result;
+            let typer = ty::Typer::new(db);
+            // A def whose signature is a function, a record, a tuple or the
+            // unit type is not a `Codec <T>` binding: its body's result has
+            // the signature's type. Skip it
+            // without typing its body (#350): the `infer` memo keeps every
+            // body it types for the whole split, and a point-free def
+            // (`stampK = \m -> …` over the app's `Model`) holds the `Model` in
+            // its own table, so typing every zero-arg def kept one copy of
+            // the `Model` per def.
+            if typer.value_sig_head(td.def) == Some(ty::SigHead::Structural) {
+                continue;
+            }
+            let result = typer.body_types(mid, td.def, body).result();
             if let Some(ty::Ty::App(name, args)) = &result {
                 if tail_seg(name.as_str()) == "Codec" && args.len() == 1 {
                     let bname = td.name.as_str().to_string();
@@ -12125,8 +12384,8 @@ fn gen_frontend(
     // Per-arm routing of `update`'s case (see [`ArmRoutes`]).
     arm_routes: &ArmRoutes,
     // v0.29.0: the `(hold, input)` pairs whose input Msg may run while that
-    // hold RPC is in flight (`spa_partition::hold_free_pairs`).
-    hold_free: &[(String, String)],
+    // hold RPC is in flight (`spa_partition::hold_free_table`).
+    hold_free: &spa_partition::HoldFreeTable,
 ) -> Result<String, String> {
     // Imports: drop any backend-only project module (the security spine — an
     // effectful module never reaches the client), add Error + Shared. A
@@ -12274,7 +12533,7 @@ fn gen_frontend(
                     main_text
                 };
                 // v0.29.0: the input Msgs that may run during a given hold
-                // (spa_partition::hold_free_pairs). Absent, every Msg waits.
+                // (spa_partition::hold_free_table). Absent, every Msg waits.
                 // The table is the split's alone: a `Spa.withHoldFree` already
                 // in the source is refused ([E1011] in the checker; refused
                 // here too, so a hand-written list is never kept or merged).
@@ -12289,17 +12548,13 @@ fn gen_frontend(
                 let main_text = if hold_free.is_empty() {
                     main_text
                 } else {
-                    let items: Vec<String> = hold_free
-                        .iter()
-                        .map(|(h, c)| format!("\"{h} {c}\""))
-                        .collect();
+                    // The first pair only: the whole table is written into
+                    // the file as the split writes it (`expand_hold_free`,
+                    // #350 C7).
                     inject_config_builder_into_main(
                         &main_text,
                         "Spa.withHoldFree",
-                        &format!(
-                            "            |> SpaLib_.withHoldFree [ {} ]\n",
-                            items.join(", ")
-                        ),
+                        &hold_free_line(hold_free, false),
                     )
                 };
                 body.push_str(main_text.trim_end());
@@ -14755,7 +15010,7 @@ mod fix7_tests {
             name: name.to_string(),
             ty_name: ty_name.to_string(),
             codec: None,
-            ty,
+            ty: ty.map(std::sync::Arc::new),
         }
     }
 
@@ -15164,7 +15419,10 @@ mod type_identity_tests {
             name: "onSave".into(),
             ty_name: "Int -> Int".into(),
             codec: None,
-            ty: Some(ty::Ty::Fun(Box::new(int()), Box::new(int()))),
+            ty: Some(std::sync::Arc::new(ty::Ty::Fun(
+                Box::new(int()),
+                Box::new(int()),
+            ))),
         };
         let (_, why) = codec_auto_unencodable(&f, Some(&db)).expect("a function is unencodable");
         assert!(why.contains("encodable-bound"), "{why}");
@@ -15172,7 +15430,7 @@ mod type_identity_tests {
             name: "n".into(),
             ty_name: "Int".into(),
             codec: None,
-            ty: Some(int()),
+            ty: Some(std::sync::Arc::new(int())),
         };
         assert!(codec_auto_unencodable(&ok, Some(&db)).is_none());
     }
@@ -15185,7 +15443,7 @@ mod type_identity_tests {
             name: "k".into(),
             ty_name: tail_seg(t).into(),
             codec: None,
-            ty: Some(app(t)),
+            ty: Some(std::sync::Arc::new(app(t))),
         };
         for own in ["Main.SecretKey", "Main.Secret", "Main.Pending"] {
             assert!(codec_auto_unencodable(&field(own), None).is_none(), "{own}");
@@ -15575,6 +15833,70 @@ mod follow_codec_parse_tests {
         assert!(
             generated_source_parses("ok.sky", "module Ok exposing (x)\n\n\nx =\n    1\n").is_ok()
         );
+    }
+}
+
+#[cfg(test)]
+mod hold_free_line_tests {
+    use super::*;
+
+    /// #350 C7 and C8: the frontend entry carries the first entry until it
+    /// is written, then every entry: holds with the same inputs share one
+    /// (the bitset is read across its 64-bit words).
+    #[test]
+    fn the_whole_hold_free_table_goes_in_as_the_file_is_written() {
+        let heads: Vec<String> = (0..70).map(|i| format!("M{i}")).collect();
+        let heads: Vec<&str> = heads.iter().map(|h| h.as_str()).collect();
+        let table = spa_partition::HoldFreeTable::from_rows(
+            &heads,
+            &[(3, &[1, 64, 69]), (65, &[2]), (66, &[1, 64, 69])],
+        );
+        assert_eq!(
+            hold_free_line(&table, false),
+            "            |> SpaLib_.withHoldFree [ \"M3 M66 | M1 M64 M69\" ]\n"
+        );
+        let full =
+            "            |> SpaLib_.withHoldFree [ \"M3 M66 | M1 M64 M69\", \"M65 | M2\" ]\n";
+        assert_eq!(hold_free_line(&table, true), full);
+        let src = format!(
+            "main =\n    app\n{}\n\nx =\n    1\n",
+            hold_free_line(&table, false)
+        );
+        assert_eq!(
+            expand_hold_free(&src, &table),
+            Ok(Some(format!("main =\n    app\n{full}\n\nx =\n    1\n")))
+        );
+        assert_eq!(expand_hold_free("main =\n    app\n", &table), Ok(None));
+        let twice = format!("{0}{0}", hold_free_line(&table, false));
+        assert_eq!(expand_hold_free(&twice, &table), Err(()));
+        let pairs: std::collections::BTreeSet<(String, String)> = table
+            .pairs()
+            .map(|(h, c)| (h.to_string(), c.to_string()))
+            .collect();
+        assert_eq!(spa_partition::hold_free_allowed(&table.entries()), pairs);
+    }
+
+    /// The client's reading of a `Spa.withHoldFree` list
+    /// (`spa_partition::hold_free_allowed`, the rules of
+    /// `spaSched.setHoldFree`; `TestSetHoldFreeEntries` in
+    /// runtime-go/rt/spa_typing_test.go checks the same cases in Go).
+    #[test]
+    fn the_client_reads_grouped_and_pair_entries() {
+        let read = |entries: &[&str]| -> Vec<(String, String)> {
+            let e: Vec<String> = entries.iter().map(|s| s.to_string()).collect();
+            spa_partition::hold_free_allowed(&e).into_iter().collect()
+        };
+        let p = |h: &str, c: &str| (h.to_string(), c.to_string());
+        assert_eq!(
+            read(&["A B | X Y"]),
+            vec![p("A", "X"), p("A", "Y"), p("B", "X"), p("B", "Y")]
+        );
+        assert_eq!(read(&["A X", "B | Y"]), vec![p("A", "X"), p("B", "Y")]);
+        assert_eq!(
+            read(&["", "A", "A X Y", "| X", "A |", "A | X | Y", " | "]),
+            Vec::<(String, String)>::new()
+        );
+        assert_eq!(read(&["A|X"]), vec![p("A", "X")]);
     }
 }
 

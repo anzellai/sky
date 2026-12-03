@@ -25,66 +25,145 @@ use crate::Ty;
 use base::Name;
 use rustc_hash::FxHashMap;
 
+mod sealed {
+    /// A node reference of one kind of hash-consed table: [`super::TyRef`]
+    /// for a def body table, `crate::declstore::SigRef` for the declaration
+    /// store of a world. Sealed: only this crate makes references, so a
+    /// reference can never be forged to point into another store.
+    pub trait NodeRef: Copy + Eq + std::hash::Hash + std::fmt::Debug {
+        #[doc(hidden)]
+        fn from_index(i: u32) -> Self;
+        #[doc(hidden)]
+        fn index(self) -> usize;
+        /// Count one owned node rebuilt from a table of this reference kind
+        /// (`scheme_rebuild` or `body_rebuild`).
+        #[doc(hidden)]
+        fn note_rebuild();
+    }
+}
+pub(crate) use sealed::NodeRef;
+
 /// An index into a [`TyTable`].
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct TyRef(u32);
 
-/// One interned node. Children are [`TyRef`]s into the same table, so a shared
-/// sub-tree is stored once.
+impl NodeRef for TyRef {
+    fn from_index(i: u32) -> Self {
+        TyRef(i)
+    }
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+    fn note_rebuild() {
+        crate::counters::BODY_REBUILD_NODES.bump();
+    }
+}
+
+/// One interned node. Children are references into the same table, so a
+/// shared sub-tree is stored once.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum TyNode {
+pub(crate) enum TyNode<R = TyRef> {
     Var(Name),
-    Fun(TyRef, TyRef),
-    App(Name, Box<[TyRef]>),
-    Record(Box<[(Name, TyRef)]>, Option<Name>),
-    Tuple(Box<[TyRef]>),
+    Fun(R, R),
+    App(Name, Box<[R]>),
+    Record(Box<[(Name, R)]>, Option<Name>),
+    Tuple(Box<[R]>),
     Unit,
     Error,
 }
 
-/// One node of a [`TyTable`], seen from outside: [`TyTable::view`].
+impl<R: NodeRef> TyNode<R> {
+    /// The node with every child reference mapped by `f`.
+    pub(crate) fn map_refs<S>(&self, mut f: impl FnMut(R) -> S) -> TyNode<S> {
+        match self {
+            TyNode::Var(n) => TyNode::Var(n.clone()),
+            TyNode::Fun(a, b) => {
+                let a = f(*a);
+                let b = f(*b);
+                TyNode::Fun(a, b)
+            }
+            TyNode::App(n, xs) => TyNode::App(n.clone(), xs.iter().map(|x| f(*x)).collect()),
+            TyNode::Record(fs, ext) => TyNode::Record(
+                fs.iter().map(|(n, x)| (n.clone(), f(*x))).collect(),
+                ext.clone(),
+            ),
+            TyNode::Tuple(xs) => TyNode::Tuple(xs.iter().map(|x| f(*x)).collect()),
+            TyNode::Unit => TyNode::Unit,
+            TyNode::Error => TyNode::Error,
+        }
+    }
+
+    /// Payload units of this node: 1 + the number of children.
+    fn payload_units(&self) -> u64 {
+        1 + match self {
+            TyNode::Var(_) | TyNode::Unit | TyNode::Error => 0,
+            TyNode::Fun(..) => 2,
+            TyNode::App(_, xs) | TyNode::Tuple(xs) => xs.len() as u64,
+            TyNode::Record(fs, _) => fs.len() as u64,
+        }
+    }
+}
+
+/// One node of a table, seen from outside: [`Table::view`].
 #[derive(Clone, Copy, Debug)]
-pub enum TyView<'a> {
+pub enum View<'a, R> {
     Var(&'a Name),
-    Fun(TyRef, TyRef),
-    App(&'a Name, &'a [TyRef]),
-    /// Fields sorted by name, and the row extension.
-    Record(&'a [(Name, TyRef)], Option<&'a Name>),
-    Tuple(&'a [TyRef]),
+    Fun(R, R),
+    App(&'a Name, &'a [R]),
+    /// The fields in the order the stored type has them, and the row
+    /// extension. A body table stores read-back types, whose records are
+    /// sorted by name; the declaration store of a world keeps a record in
+    /// DECLARATION order (an alias's fields as written). A reader must not
+    /// assume either order.
+    Record(&'a [(Name, R)], Option<&'a Name>),
+    Tuple(&'a [R]),
     Unit,
     Error,
 }
 
-/// A frozen, hash-consed set of types. Built with [`TyTableBuilder`].
-#[derive(Default, Clone, Debug)]
-pub struct TyTable {
-    nodes: Vec<TyNode>,
+/// A node of a [`TyTable`].
+pub type TyView<'a> = View<'a, TyRef>;
+
+/// A frozen, hash-consed set of types. Built with [`TableBuilder`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Table<R> {
+    nodes: Vec<TyNode<R>>,
 }
 
-impl TyTable {
+/// A def body table: [`Table`] over [`TyRef`].
+pub type TyTable = Table<TyRef>;
+
+impl<R> Default for Table<R> {
+    fn default() -> Self {
+        Table { nodes: Vec::new() }
+    }
+}
+
+#[allow(private_bounds)]
+impl<R: NodeRef> Table<R> {
     /// Rebuild the owned type stored at `r`.
-    pub fn get(&self, r: TyRef) -> Ty {
+    pub fn get(&self, r: R) -> Ty {
         rebuild(&self.nodes, r)
     }
 
     /// The shape of the node at `r`, with its children as references — read a
     /// type one level at a time without rebuilding it.
-    pub fn view(&self, r: TyRef) -> TyView<'_> {
-        match &self.nodes[r.0 as usize] {
-            TyNode::Var(n) => TyView::Var(n),
-            TyNode::Fun(a, b) => TyView::Fun(*a, *b),
-            TyNode::App(n, xs) => TyView::App(n, xs),
-            TyNode::Record(fs, ext) => TyView::Record(fs, ext.as_ref()),
-            TyNode::Tuple(xs) => TyView::Tuple(xs),
-            TyNode::Unit => TyView::Unit,
-            TyNode::Error => TyView::Error,
+    pub fn view(&self, r: R) -> View<'_, R> {
+        match &self.nodes[r.index()] {
+            TyNode::Var(n) => View::Var(n),
+            TyNode::Fun(a, b) => View::Fun(*a, *b),
+            TyNode::App(n, xs) => View::App(n, xs),
+            TyNode::Record(fs, ext) => View::Record(fs, ext.as_ref()),
+            TyNode::Tuple(xs) => View::Tuple(xs),
+            TyNode::Unit => View::Unit,
+            TyNode::Error => View::Error,
         }
     }
 
     /// The head constructor name when the type at `r` is a nominal
     /// application (`Ty::App(name, _)`), without rebuilding its arguments.
-    pub fn app_name(&self, r: TyRef) -> Option<&Name> {
-        match &self.nodes[r.0 as usize] {
+    pub fn app_name(&self, r: R) -> Option<&Name> {
+        match &self.nodes[r.index()] {
             TyNode::App(n, _) => Some(n),
             _ => None,
         }
@@ -92,27 +171,59 @@ impl TyTable {
 
     /// The reference of the `i`-th stored node (`i < node_count()`), to walk
     /// every node of a table.
-    pub fn nth_ref(&self, i: usize) -> TyRef {
+    pub fn nth_ref(&self, i: usize) -> R {
         assert!(i < self.nodes.len(), "node index out of range");
-        TyRef(i as u32)
+        R::from_index(i as u32)
+    }
+
+    /// Payload units of the stored nodes: 1 + the number of children per
+    /// node, summed (the census unit of #350; a shared sub-tree counts once).
+    pub fn payload_units(&self) -> u64 {
+        self.nodes.iter().map(TyNode::payload_units).sum()
     }
 
     /// Number of distinct nodes stored — the table's size measure.
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
+
+    /// The stored node at `r`.
+    pub(crate) fn node(&self, r: R) -> &TyNode<R> {
+        &self.nodes[r.index()]
+    }
+
+    /// Append `node` (no dedup: the caller keeps its own index) and return
+    /// its reference.
+    pub(crate) fn push_node(&mut self, node: TyNode<R>) -> R {
+        let r =
+            R::from_index(u32::try_from(self.nodes.len()).expect("fewer than 2^32 distinct types"));
+        self.nodes.push(node);
+        r
+    }
+
+    /// Every stored node with its reference, in storage order.
+    pub(crate) fn iter_nodes(&self) -> impl Iterator<Item = (R, &TyNode<R>)> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (R::from_index(i as u32), n))
+    }
+
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.nodes.shrink_to_fit();
+    }
 }
 
 /// Rebuild the owned type at `r` from a node arena.
-fn rebuild(nodes: &[TyNode], r: TyRef) -> Ty {
+fn rebuild<R: NodeRef>(nodes: &[TyNode<R>], r: R) -> Ty {
     // A type is as deep as a curried constructor's arity (one arrow per field of
     // a record constructor): grow the stack on demand rather than overflow it.
     base::ensure_stack(|| rebuild_guarded(nodes, r))
 }
 
-fn rebuild_guarded(nodes: &[TyNode], r: TyRef) -> Ty {
-    crate::counters::OWNED_REBUILD_NODES.bump();
-    match &nodes[r.0 as usize] {
+fn rebuild_guarded<R: NodeRef>(nodes: &[TyNode<R>], r: R) -> Ty {
+    R::note_rebuild();
+    match &nodes[r.index()] {
         TyNode::Var(n) => Ty::Var(n.clone()),
         TyNode::Fun(a, b) => Ty::Fun(Box::new(rebuild(nodes, *a)), Box::new(rebuild(nodes, *b))),
         TyNode::App(n, xs) => Ty::App(n.clone(), xs.iter().map(|x| rebuild(nodes, *x)).collect()),
@@ -153,28 +264,55 @@ impl<'t> ExprTypes<'t> {
     }
 }
 
-/// Builds a [`TyTable`], sharing every structurally equal sub-tree.
-#[derive(Default)]
-pub struct TyTableBuilder {
-    nodes: Vec<TyNode>,
+/// Builds a [`Table`], sharing every structurally equal sub-tree.
+pub struct TableBuilder<R> {
+    /// The nodes stored so far: a table a reader may already walk
+    /// ([`TableBuilder::table`]) while more nodes are added.
+    table: Table<R>,
     // Fx, not SipHash: keys are small compiler-internal nodes (no untrusted
     // input to defend against), and hashing is this builder's hot path.
-    index: FxHashMap<TyNode, TyRef>,
+    index: FxHashMap<TyNode<R>, R>,
+    /// The work counter each node offered is added to.
+    counter: &'static crate::counters::Counter,
 }
 
-impl TyTableBuilder {
+/// Builds a [`TyTable`].
+pub type TyTableBuilder = TableBuilder<TyRef>;
+
+impl<R> Default for TableBuilder<R> {
+    fn default() -> Self {
+        TableBuilder {
+            table: Table::default(),
+            index: FxHashMap::default(),
+            counter: &crate::counters::INTERN_NODES,
+        }
+    }
+}
+
+#[allow(private_bounds)]
+impl<R: NodeRef> TableBuilder<R> {
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// A builder whose nodes are counted in `counter`, not in
+    /// `counters::INTERN_NODES` (the lowerer's Go-type memo keys,
+    /// `counters::GOTY_KEY_NODES`).
+    pub fn counted_by(counter: &'static crate::counters::Counter) -> Self {
+        TableBuilder {
+            counter,
+            ..Self::default()
+        }
+    }
+
     /// Intern `t` (and every sub-tree of it) and return its reference.
-    pub fn intern(&mut self, t: &Ty) -> TyRef {
+    pub fn intern(&mut self, t: &Ty) -> R {
         // A type is as deep as a curried constructor's arity (one arrow per field of
         // a record constructor): grow the stack on demand rather than overflow it.
         base::ensure_stack(|| self.intern_guarded(t))
     }
 
-    fn intern_guarded(&mut self, t: &Ty) -> TyRef {
+    fn intern_guarded(&mut self, t: &Ty) -> R {
         let node = match t {
             Ty::Var(n) => TyNode::Var(n.clone()),
             Ty::Fun(a, b) => {
@@ -199,29 +337,34 @@ impl TyTableBuilder {
     /// Intern one node whose children are already interned in THIS builder.
     /// Structurally equal nodes get the same reference, so a type built node by
     /// node (read straight out of the union-find, `Infer::read_back_into`) is
-    /// stored exactly as [`TyTableBuilder::intern`] stores the equal owned `Ty`.
-    pub(crate) fn intern_node(&mut self, node: TyNode) -> TyRef {
-        crate::counters::INTERN_NODES.bump();
+    /// stored exactly as [`TableBuilder::intern`] stores the equal owned `Ty`.
+    pub(crate) fn intern_node(&mut self, node: TyNode<R>) -> R {
+        self.counter.bump();
         if let Some(r) = self.index.get(&node) {
             return *r;
         }
-        let r = TyRef(u32::try_from(self.nodes.len()).expect("fewer than 2^32 distinct types"));
-        self.nodes.push(node.clone());
+        let r = self.table.push_node(node.clone());
         self.index.insert(node, r);
         r
     }
 
     /// Rebuild the owned type at `r` from the nodes stored so far.
-    #[cfg(test)]
-    pub(crate) fn get(&self, r: TyRef) -> Ty {
-        rebuild(&self.nodes, r)
+    pub(crate) fn get(&self, r: R) -> Ty {
+        self.table.get(r)
+    }
+
+    /// The nodes stored so far, as a table: every reference this builder
+    /// returned is valid in it, and stays valid (a node is never moved or
+    /// changed, only added).
+    pub(crate) fn table(&self) -> &Table<R> {
+        &self.table
     }
 
     /// Freeze the table. The dedup index is dropped; only the nodes are kept.
-    pub fn finish(self) -> TyTable {
-        let mut nodes = self.nodes;
-        nodes.shrink_to_fit();
-        TyTable { nodes }
+    pub fn finish(self) -> Table<R> {
+        let mut table = self.table;
+        table.shrink_to_fit();
+        table
     }
 }
 

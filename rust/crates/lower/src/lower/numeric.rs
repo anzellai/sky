@@ -79,15 +79,8 @@ impl Ctx<'_> {
                 let module = entry.module_name.clone();
                 let count = entry.numeric.top_params;
                 let mut params = vec![number_ty(); count];
-                for ty in self.def_param_tys.get(&d).cloned().unwrap_or_default() {
-                    params.push(self.goty_in(&ty, &module));
-                }
-                let ret = self
-                    .def_result_tys
-                    .get(&d)
-                    .cloned()
-                    .map(|t| self.goty_in(&t, &module))
-                    .unwrap_or(GoTy::Any);
+                params.extend(self.def_param_gotys(d, &module).unwrap_or_default());
+                let ret = self.def_result_goty(d, &module).unwrap_or(GoTy::Any);
                 self.discovered.push(d);
                 Some(GoExpr::new(
                     GoExprKind::Ident(name),

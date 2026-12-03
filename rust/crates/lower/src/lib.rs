@@ -31,3 +31,20 @@ pub(crate) static BODIES_TYPED: std::sync::atomic::AtomicU64 = std::sync::atomic
 pub fn bodies_typed() -> u64 {
     BODIES_TYPED.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// Lowerings run, process-wide, by mode: `[one-shot, memo]`
+/// (`LowerConfig::one_shot`). A build lowers one-shot: one type table for
+/// every def, no per-def `infer` memo (#350 cause 5). The memory gate checks
+/// that each Sky.Spa leg lowers one-shot (`lowerings`).
+pub(crate) static LOWERINGS: [std::sync::atomic::AtomicU64; 2] = [
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+
+/// The lowerings run so far, `(one-shot, memo)` (see [`LOWERINGS`]).
+pub fn lowerings() -> (u64, u64) {
+    (
+        LOWERINGS[0].load(std::sync::atomic::Ordering::Relaxed),
+        LOWERINGS[1].load(std::sync::atomic::Ordering::Relaxed),
+    )
+}

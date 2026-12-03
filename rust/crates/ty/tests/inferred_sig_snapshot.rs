@@ -141,8 +141,8 @@ fn inferred_main_sigs(root: &Path, main_src: &str) -> Vec<(String, String)> {
         };
         let bt = typer.body_types_annotated(*def, body);
         let sig = bt
-            .signature
-            .or(bt.result)
+            .signature()
+            .or_else(|| bt.result())
             .map(|t| t.render_pretty())
             .unwrap_or_else(|| "?".to_string());
         sigs.push((name.clone(), sig));

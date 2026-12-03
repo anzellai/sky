@@ -535,7 +535,7 @@ fn an_unexported_stdlib_type_is_its_qualifiers_own_declaration() {
         .expect("routes is defined");
     let shown = format!(
         "{:?}",
-        world.value_sigs.get(&def).expect("routes has a scheme")
+        world.value_sigs().get(&def).expect("routes has a scheme")
     );
     assert!(
         shown.contains("Std.App.Route"),

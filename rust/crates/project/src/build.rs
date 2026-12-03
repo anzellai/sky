@@ -371,8 +371,14 @@ fn assemble_and_emit_with(
 /// How far [`assemble_and_emit_loaded`] goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Until {
-    /// Lower and emit the Go program (every build of a program).
+    /// Lower and emit the Go program (every build of a program), then drop
+    /// the database: the lowering is one-shot (`LowerConfig::one_shot`, one
+    /// type table for every def, #350 cause 5).
     Emit,
+    /// Lower and emit, and keep the database for a Sky.Spa split that reads
+    /// its `infer` memo afterwards ([`front_half_loaded`]): the lowering
+    /// fills that memo.
+    EmitKeep,
     /// Stop once the program is checked: after the name, type and
     /// exhaustiveness gates and the device-slot errors, before the lowering.
     /// A Sky.Spa build that splits does not build the program it checked,
@@ -1200,6 +1206,8 @@ fn assemble_and_emit_loaded(
     }
     cfg.coverage = coverage.is_some();
     cfg.coverage_hits = coverage.is_some_and(|c| c.hits);
+    // A build that drops the db after this lowering keeps no per-def memo.
+    cfg.one_shot = until == Until::Emit;
     let mut prog = single_use_go_program(&db, entry, cfg);
     if !prog.entry_ok {
         return Err("lowering found no entry `main`".into());
@@ -1477,7 +1485,7 @@ pub fn front_half_loaded(
     example_dir: &Path,
     entry_module: Option<&str>,
 ) -> Result<LoadedProgram, Vec<diagnostics::Reported>> {
-    front_half_until(repo_root, example_dir, entry_module, Until::Emit)
+    front_half_until(repo_root, example_dir, entry_module, Until::EmitKeep)
 }
 
 /// [`front_half_loaded`] without the lowering: parse, resolve, type check,
@@ -6626,6 +6634,476 @@ mod single_use_go_program_tests {
                 }
             }
         }
+    }
+
+    /// A one-shot lowering (one type table for every def, #350 cause 5)
+    /// emits what the memo lowering emits, and infers each def once without
+    /// filling the `infer` memo.
+    #[test]
+    fn one_shot_lowering_matches_memo_lowering() {
+        const WIDE: &str = "module Main exposing (main)\n\n\
+type alias Model =\n    { a : Int, b : String, c : List Int, d : Maybe String }\n\n\
+init : Model\ninit =\n    { a = 1, b = \"x\", c = [ 1 ], d = Nothing }\n\n\
+bump : Model -> Model\nbump m =\n    { m | a = m.a + 1 }\n\n\
+name m =\n    m.b ++ String.fromInt (List.length m.c)\n\n\
+pair m =\n    ( bump m, name m )\n\n\
+main =\n    Tuple.second (pair (bump init))\n";
+        for source in [
+            "module Main exposing (main)\nmain = \"owned program source\"\n",
+            "module Main exposing (main)\nmain = missing\n",
+            WIDE,
+        ] {
+            for port in [None, Some("8751".to_string())] {
+                let (memo_db, module, memo_logs) = fixture(source);
+                let mut cfg = lower::LowerConfig::default();
+                cfg.port = port;
+                memo_logs.lock().unwrap().clear();
+                let expected = tracked_reference(&memo_db, module, &cfg);
+                if source == WIDE {
+                    // The premise: the memo lowering does run the query the
+                    // one-shot lowering must not.
+                    assert!(memo_logs
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .any(|e| { e.starts_with("WillExecute") && e.contains("infer_query") }));
+                }
+                let (db, module, logs) = fixture(source);
+                cfg.one_shot = true;
+                logs.lock().unwrap().clear();
+                let actual = single_use_go_program(&db, module, cfg.clone());
+                same(&actual, &expected);
+                let events = std::mem::take(&mut *logs.lock().unwrap());
+                assert!(
+                    !events
+                        .iter()
+                        .any(|e| e.starts_with("WillExecute") && e.contains("infer_query")),
+                    "a one-shot lowering filled the infer memo"
+                );
+                let config = skydb::BuildConfig::new(&db, cfg.clone());
+                same(skydb::go_program(&db, module, config), &expected);
+                // The defs read into the one table in another order number
+                // its nodes differently; the emitted Go is the same (#350 C3).
+                for seed in [1u64, 7, 0x5eed] {
+                    let (db, module, _) = fixture(source);
+                    let mut shuffled = cfg.clone();
+                    shuffled.intake_shuffle = Some(seed);
+                    same(&single_use_go_program(&db, module, shuffled), &expected);
+                }
+            }
+        }
+    }
+
+    /// Every example lowered one-shot with its defs read into the shared
+    /// table in DefId order and in a shuffled order emits the same Go
+    /// (#350 C3, F9: emission never observes the table's numbering).
+    #[test]
+    fn one_shot_lowering_ignores_intake_order_on_every_example() {
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !root.join("sky-stdlib").is_dir() {
+            assert!(root.pop(), "no sky-stdlib ancestor");
+        }
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("src").join("Main.sky").is_file())
+            // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is excluded
+            // from CI in general, so it is skipped here by name (this crate cannot read
+            // xtask's `ci_excluded` list; tests/ci_excluded_examples.rs checks this site).
+            .filter(|p| !p.ends_with("76-ai-shell-command"))
+            .collect();
+        dirs.sort();
+        // Each example is three whole lowerings, independent of the others:
+        // they run on a few threads, so this test is not the tail of the
+        // crate's run (it was 3 minutes of a CI runner alone).
+        let compare = |dir: &PathBuf| -> bool {
+            // An FFI example needs its generated surface; the projects that
+            // load are compared, and the count below proves most did.
+            let emit = |shuffle: Option<u64>| {
+                let Ok((db, entry, _)) = load_source_db(&root, dir, None) else {
+                    return None;
+                };
+                let cfg = lower::LowerConfig {
+                    one_shot: true,
+                    intake_shuffle: shuffle,
+                    ..Default::default()
+                };
+                let prog = single_use_go_program(&db, entry, cfg);
+                Some((prog.source, prog.errors.len()))
+            };
+            let Some(plain) = emit(None) else {
+                return false;
+            };
+            let shuffled = emit(Some(0x5eed)).expect("loaded once, loads again");
+            assert!(
+                plain == shuffled,
+                "{}: the emitted Go depends on the intake order",
+                dir.display()
+            );
+            // The memo lowering (one table per def, the def types read by
+            // reference into each def's own table) emits the same Go
+            // (#350 C4, F13): multi-module examples included.
+            assert!(
+                plain == memo_emit(&root, dir).expect("loaded once, loads again"),
+                "{}: the memo lowering emits other Go than the one-shot lowering",
+                dir.display()
+            );
+            true
+        };
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .clamp(1, 4);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let compared: usize = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    std::thread::Builder::new()
+                        .stack_size(64 << 20)
+                        .spawn_scoped(s, || {
+                            let mut n = 0usize;
+                            loop {
+                                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                let Some(dir) = dirs.get(i) else { break n };
+                                n += usize::from(compare(dir));
+                            }
+                        })
+                        .expect("spawn a comparison thread")
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|w| w.join().expect("a comparison thread panicked"))
+                .sum()
+        });
+        assert!(compared >= 40, "only {compared} examples compared");
+    }
+
+    /// The emitted Go and lowering-error count of `dir` lowered in memo mode.
+    fn memo_emit(root: &Path, dir: &Path) -> Option<(Option<String>, usize)> {
+        let (db, entry, _) = load_source_db(root, dir, None).ok()?;
+        let prog = single_use_go_program(&db, entry, lower::LowerConfig::default());
+        Some((prog.source, prog.errors.len()))
+    }
+
+    /// One-shot, shuffled one-shot and memo lowerings of `dir` emit the same
+    /// Go; returns it.
+    fn emit_three_ways(root: &Path, dir: &Path) -> String {
+        let emit = |shuffle: Option<u64>| {
+            let (db, entry, _) = load_source_db(root, dir, None).expect("project loads");
+            let cfg = lower::LowerConfig {
+                one_shot: true,
+                intake_shuffle: shuffle,
+                ..Default::default()
+            };
+            let prog = single_use_go_program(&db, entry, cfg);
+            assert!(
+                prog.errors.is_empty(),
+                "{}: {:?}",
+                dir.display(),
+                prog.errors
+            );
+            (prog.source, prog.errors.len())
+        };
+        let one = emit(None);
+        assert!(one == emit(Some(7)), "{}: intake order", dir.display());
+        assert!(
+            Some(one.clone()) == memo_emit(root, dir),
+            "{}: memo and one-shot lowerings differ",
+            dir.display()
+        );
+        one.0.expect("emitted Go")
+    }
+
+    /// The two legs of a Sky.Spa split lower the same in memo and one-shot
+    /// mode (#350 C4, F13).
+    #[test]
+    fn spa_split_legs_lower_the_same_in_memo_and_one_shot_mode() {
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !root.join("sky-stdlib").is_dir() {
+            assert!(root.pop(), "no sky-stdlib ancestor");
+        }
+        let app = root.join("examples").join("60-spa-todos").join("client");
+        let out = std::env::temp_dir().join(format!(
+            "sky-c4-spa-legs-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        crate::spa_split::generate(&root, &app, None, &out, None, None).expect("the split runs");
+        for leg in ["backend", "frontend"] {
+            let go = emit_three_ways(&root, &out.join(leg));
+            assert!(go.contains("func main()"), "{leg} emitted a program");
+        }
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// Every lowering a build runs is one-shot (#350 cause 5, G5): one type
+    /// table for every def, no per-def `infer` memo. The flag is set from
+    /// `Until::Emit` and nowhere else; the one memo path (`Until::EmitKeep`,
+    /// [`front_half_loaded`]) has no caller in the CLI or the test runner. A
+    /// Sky.Spa leg, a desktop, iOS or Android shell and a `sky test` run each
+    /// lower through a child `sky build` / `sky check` or `build_project`,
+    /// so through `assemble_and_emit_with` (`Until::Emit`). The memory gate
+    /// checks the same at run time for both legs (`lower::lowerings`).
+    #[test]
+    fn every_build_lowering_is_one_shot() {
+        let build = include_str!("build.rs");
+        let prod = &build[..build.find("\n#[cfg(test)]\nmod ").expect("a test module")];
+        assert_eq!(prod.matches("one_shot =").count(), 1);
+        assert!(prod.contains("cfg.one_shot = until == Until::Emit;"));
+        assert!(!prod.contains("skydb::go_program("));
+        assert_eq!(prod.matches("Until::EmitKeep").count(), 1);
+        let keep = prod.split_once("pub fn front_half_loaded(").unwrap().1;
+        let keep = &keep[..keep.find("\n}\n").unwrap()];
+        assert!(
+            keep.contains("Until::EmitKeep"),
+            "only front_half_loaded keeps the memo"
+        );
+        let with = prod.split_once("fn assemble_and_emit_with(").unwrap().1;
+        let with = &with[..with.find("\n}\n").unwrap()];
+        assert!(with.contains("Until::Emit,"));
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        root.pop();
+        let mut scanned = 0;
+        for krate in ["sky", "testrunner"] {
+            let mut stack = vec![root.join(krate).join("src")];
+            while let Some(d) = stack.pop() {
+                for e in std::fs::read_dir(&d).unwrap().flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else if p.extension().is_some_and(|x| x == "rs") {
+                        let text = std::fs::read_to_string(&p).unwrap();
+                        let code: String = text
+                            .lines()
+                            .filter(|l| !l.trim_start().starts_with("//"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        for banned in ["front_half_loaded(", "go_program(", "one_shot"] {
+                            assert!(!code.contains(banned), "{} calls {banned}", p.display());
+                        }
+                        scanned += 1;
+                    }
+                }
+            }
+        }
+        assert!(scanned > 10, "scanned {scanned} files");
+        // The legs and the desktop shell are child `sky build` (or `sky
+        // check`) runs.
+        let main = std::fs::read_to_string(root.join("sky").join("src").join("main.rs")).unwrap();
+        let verb = main.split_once("fn split_verb()").unwrap().1;
+        assert!(verb[..200].contains("\"build\"") && verb[..200].contains("\"check\""));
+        let shell = main.split_once("fn build_desktop_shell(").unwrap().1;
+        assert!(shell[..shell.find("\n}\n").unwrap()].contains(".arg(\"build\")"));
+        // The iOS and Android shells run no Sky front end (#350 C6): native
+        // tools only, no child `sky` and no lowering.
+        for f in ["fn build_ios_app_in(", "fn build_android_apk_in("] {
+            let body = main.split_once(f).unwrap().1;
+            let body = &body[..body.find("\n}\n").unwrap()];
+            for banned in [
+                "current_exe",
+                ".arg(\"build\")",
+                ".arg(\"check\")",
+                "project::front_half",
+                "assemble_and_emit",
+                "build_project",
+            ] {
+                assert!(!body.contains(banned), "{f} calls {banned}");
+            }
+            assert!(
+                body.contains(".command(\"bash\")"),
+                "{f} runs its native build"
+            );
+        }
+    }
+
+    /// Two modules that each declare `Msg`, with calls across them and a
+    /// zero-parameter value of the other module's `Msg` (#350 C4, F11). A
+    /// def's parameter and result Go types are memoised per (def, slot,
+    /// module): a caller in `Main` types a call of `Counter.step` with
+    /// `Counter`'s `Msg`, and the zero-parameter reference `Counter.start`
+    /// in the caller's module, as before (`lower_var`). Memo and one-shot
+    /// lowerings agree, in any intake order.
+    #[test]
+    fn two_modules_declaring_msg_lower_by_module() {
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !root.join("sky-stdlib").is_dir() {
+            assert!(root.pop(), "no sky-stdlib ancestor");
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "sky-c4-two-msg-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            dir.join("sky.toml"),
+            "name = \"two-msg\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("Counter.sky"),
+            "module Counter exposing (Msg(..), start, step, label)\n\n\
+             type Msg\n    = Inc\n    | Dec Int\n\n\
+             start : Msg\nstart =\n    Dec 2\n\n\
+             step : Msg -> Int -> Int\nstep msg n =\n    case msg of\n        Inc ->\n            n + 1\n\n        Dec k ->\n            n - k\n\n\
+             label : Msg -> String\nlabel msg =\n    case msg of\n        Inc ->\n            \"inc\"\n\n        Dec _ ->\n            \"dec\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            src.join("Main.sky"),
+            "module Main exposing (main)\n\n\
+             import Sky.Core.Prelude exposing (..)\n\
+             import Sky.Core.String as String\n\
+             import Sky.Core.List as List\n\
+             import Std.Log exposing (println)\n\
+             import Counter\n\n\
+             type Msg\n    = Tick\n    | Wrap Counter.Msg\n\n\
+             first : Msg\nfirst =\n    Wrap Counter.start\n\n\
+             run : Msg -> Int -> Int\nrun msg n =\n    case msg of\n        Tick ->\n            Counter.step Counter.Inc n\n\n        Wrap m ->\n            Counter.step m n\n\n\
+             main =\n    println (String.fromInt (run first 10) ++ \" \" ++ Counter.label Counter.start ++ \" \" ++ String.fromInt (List.length (List.map (\\m -> Counter.step m 1) [ Counter.start, Counter.Inc ])))\n",
+        )
+        .unwrap();
+        let go = emit_three_ways(&root, &dir);
+        // Each module's `Msg` is its own Go type, and the cross-module
+        // references are typed with `Counter`'s.
+        assert!(
+            go.contains("Counter_Msg"),
+            "Counter's Msg is emitted:\n{go}"
+        );
+        assert!(go.contains("Main_Msg"), "Main's Msg is emitted:\n{go}");
+        assert!(
+            go.contains("func Counter_start() Counter_Msg"),
+            "the zero-parameter value keeps Counter's Msg:\n{go}"
+        );
+        assert!(
+            go.contains("func Counter_step(v_0 Counter_Msg, v_1 int) int"),
+            "the callee's parameters are Counter's Msg:\n{go}"
+        );
+        assert!(
+            go.contains("return Counter_step(Counter_Msg_Inc(), v_1)"),
+            "a call from Main passes Counter's Msg:\n{go}"
+        );
+        assert!(
+            go.contains("return Main_Msg_Wrap(Counter_start())"),
+            "the zero-parameter value is called in Main:\n{go}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod one_shot_body_types_tests {
+    //! Memo and one-shot body tables agree, def by def, on every example
+    //! (#350 cause 5): `TyDb::body_types_one_shot` is the `infer` query's
+    //! value computed without the memo, and a `BodyTableIntake` over those
+    //! tables reads every value back unchanged. The lowering's direct form
+    //! (`TyDb::body_types_into`, #350 C3: each def read straight into the
+    //! one table) freezes to the same table, node for node, with the same
+    //! values.
+    use super::*;
+    use ty::TyDb;
+
+    fn repo_root() -> PathBuf {
+        let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !dir.join("sky-stdlib").is_dir() {
+            assert!(dir.pop(), "no sky-stdlib ancestor");
+        }
+        dir
+    }
+
+    fn projection(t: &ty::BodyTypes) -> (Option<ty::Ty>, Option<ty::Ty>, Vec<String>) {
+        let mut rows: Vec<String> = t
+            .exprs()
+            .map(|(k, v)| format!("e {:?} {v:?}", k))
+            .chain(t.locals().map(|(k, v)| format!("l {:?} {v:?}", k)))
+            .collect();
+        rows.sort();
+        (t.result(), t.signature(), rows)
+    }
+
+    #[test]
+    fn memo_and_one_shot_body_types_agree_on_every_example_def() {
+        let root = repo_root();
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("src").join("Main.sky").is_file())
+            // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is excluded
+            // from CI in general, so it is skipped here by name (this crate cannot read
+            // xtask's `ci_excluded` list; tests/ci_excluded_examples.rs checks this site).
+            .filter(|p| !p.ends_with("76-ai-shell-command"))
+            .collect();
+        dirs.sort();
+        let mut defs_compared = 0usize;
+        let mut examples = 0usize;
+        for dir in &dirs {
+            // An FFI example needs its generated surface; the projects that
+            // load are compared, and the count below proves most did.
+            let Ok((db, _entry, ids)) = load_source_db(&root, dir, None) else {
+                continue;
+            };
+            examples += 1;
+            let mut intake = ty::BodyTableIntake::new();
+            let mut direct = ty::BodyTableIntake::new();
+            let mut wants = Vec::new();
+            for m in ids {
+                let resolved = hir::SkyDb::resolve(&db, m);
+                for td in &resolved.top_defs {
+                    if db.elaborated_body_of(m, td.def).is_none() {
+                        continue;
+                    }
+                    let memo = db.body_types_of(m, td.def);
+                    let one = db.body_types_one_shot(m, td.def);
+                    let want = projection(&memo);
+                    assert_eq!(
+                        projection(&one),
+                        want,
+                        "{}: {} differs one-shot vs memo",
+                        dir.display(),
+                        td.name.as_str()
+                    );
+                    intake.add(one);
+                    db.body_types_into(m, td.def, &mut direct);
+                    wants.push((td.name.as_str().to_string(), want));
+                    defs_compared += 1;
+                }
+            }
+            let shared = intake.freeze();
+            let direct = direct.freeze();
+            assert_eq!(direct.len(), shared.len());
+            if let (Some(a), Some(b)) = (shared.first(), direct.first()) {
+                assert!(
+                    a.table() == b.table(),
+                    "{}: the direct one-shot table differs from the re-interned one",
+                    dir.display()
+                );
+            }
+            for (((name, want), got), dir_got) in wants.iter().zip(&shared).zip(&direct) {
+                assert_eq!(
+                    &projection(got),
+                    want,
+                    "{}: {name} changed in the shared table",
+                    dir.display()
+                );
+                assert_eq!(
+                    &projection(dir_got),
+                    want,
+                    "{}: {name} differs read straight into the one table",
+                    dir.display()
+                );
+                assert!(got.shares_table(&shared[0]));
+                assert!(dir_got.shares_table(&direct[0]));
+            }
+        }
+        assert!(examples >= 40, "only {examples} examples loaded");
+        assert!(defs_compared >= 500, "only {defs_compared} defs compared");
     }
 }
 

@@ -740,7 +740,7 @@ pub fn emit_model_fuzz(
                 name: format!("a{i}"),
                 ty_name: String::new(),
                 codec: None,
-                ty: Some(t.clone()),
+                ty: Some(std::sync::Arc::new(t.clone())),
             })
             .collect();
         if gen.emit_msg(msg_type, ctor, &args) {
@@ -829,7 +829,7 @@ mod tests {
             name: name.to_string(),
             ty_name: t.to_string(),
             codec: None,
-            ty: Some(ty::Ty::app(t, vec![])),
+            ty: Some(std::sync::Arc::new(ty::Ty::app(t, vec![]))),
         }
     }
 
@@ -1088,13 +1088,13 @@ mod tests {
             name: "page".to_string(),
             ty_name: "Page".to_string(),
             codec: None,
-            ty: Some(ty::Ty::app("Page", vec![])),
+            ty: Some(std::sync::Arc::new(ty::Ty::app("Page", vec![]))),
         };
         let unit = ModelFieldTy {
             name: "nothing".to_string(),
             ty_name: "()".to_string(),
             codec: None,
-            ty: Some(ty::Ty::Unit),
+            ty: Some(std::sync::Arc::new(ty::Ty::Unit)),
         };
         let fields = vec![f("count", "Int"), page, unit];
         let one = Env(HashMap::from([(
@@ -1129,7 +1129,7 @@ mod tests {
             name: "opaque".to_string(),
             ty_name: "Widget".to_string(),
             codec: None,
-            ty: Some(ty::Ty::app("Widget", vec![])),
+            ty: Some(std::sync::Arc::new(ty::Ty::app("Widget", vec![]))),
         }];
         let e = env();
         let out = emit_harness("Model", "Msg", &model_fields, &[], &e, 10, 1);

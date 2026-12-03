@@ -11,7 +11,27 @@
 //! (`ps`: pid, parent pid, RSS), and bounds the largest sum seen. It prints
 //! the largest processes too, so a failure names the one that grew.
 //!
-//! Heavy (a cold build of a large app, minutes and several GB), so it is
+//! The app is built twice, each time freshly written and with its own cold Go
+//! cache, so neither build reuses the other's work:
+//!
+//! 1. The legs in order (`SKY_BUILD_SERIAL=1`): the peak a machine short of
+//!    memory, the runner of #350, sees. The test asserts the plan line says
+//!    serial and bounds the peak by [`TREE_BUDGET_BYTES`].
+//! 2. The default plan, the build users get. The leg plan
+//!    (`sky/src/leg_plan.rs`) runs the legs beside each other when the
+//!    available memory holds both legs' estimates plus a reserve, and the tree
+//!    then holds both legs' `main` compiles at once. v0.32.5 shrank the
+//!    frontend leg's generated source from 6.0 MB to 2.0 MB at N = 1400, its
+//!    estimate fell from 9.8 GB to 3.6 GB, and on the 16 GB release runner the
+//!    plan went from serial to parallel: the wasm `main` compile (2280 MB) and
+//!    the backend's (1622 MB) overlapped, a tree peak of 3904 MB. The test
+//!    asserts the peak is at most the plan's own estimate of both legs (the
+//!    figures its plan line prints, without the reserve), so a parallel build
+//!    cannot overrun the memory the plan believed it had, and at most
+//!    [`PARALLEL_TREE_BUDGET_BYTES`]. On a machine without the memory for both
+//!    legs the default plan is serial, and the same two bounds hold.
+//!
+//! Heavy (two cold builds of a large app, minutes and several GB), so it is
 //! `#[ignore]`d and runs alone in the release workflow's `gate-build-memory`
 //! job on ubuntu-latest. The `--ignored` sweeps of the sky crate skip it by
 //! name (`--skip spa_build_tree_peak`), so it never shares a runner with
@@ -42,13 +62,27 @@ const SKY: &str = env!("CARGO_BIN_EXE_sky");
 /// arm, and peaked at 3.6 GB, its leg `sky` at 3.5 GB. The v0.32.4 generator
 /// is heavier per field (an `Org` field four records deep, audit arms over
 /// the whole model): at 1400 the tree peaked at 2876 MB and each leg `sky`
-/// at 2.2 to 2.7 GB (`docs/perf/runs/build-memory-20261129`).
+/// at 2.2 to 2.7 GB (`docs/perf/runs/build-memory-20261129`). v0.32.5,
+/// legs in order, a cold Go cache: 2556 MB, set by the wasm `main` compile
+/// (2473 MB), each leg `sky` under 0.6 GB.
 const FIELDS: usize = 1400;
 
-/// The bound on the sampled process-tree peak: the measured 2876 MB plus
-/// 15%, so a regression of 20% fails. A change that lowers the peak lowers
-/// this bound in the same commit.
-const TREE_BUDGET_BYTES: u64 = 3300 << 20;
+/// The bound on the process-tree peak with the legs in order: the measured 2556 MB (v0.32.5,
+/// legs in order, a cold Go cache, this Mac) plus 15%, so a regression of
+/// 20% fails. A change that lowers the peak lowers this bound in the same
+/// commit. v0.32.4 had 3300 MB (2876 MB plus 15%).
+const TREE_BUDGET_BYTES: u64 = 2940 << 20;
+
+/// The bound on the process-tree peak of the default plan: the 3904 MB the
+/// release runner measured with the legs beside each other (ubuntu-latest,
+/// 16 GB, release run 46975970320: the wasm `main` compile, 2280 MB, beside
+/// the backend's, 1622 MB) plus 15%, the margin of [`TREE_BUDGET_BYTES`].
+/// It is the higher of the two parallel figures: the same build forced
+/// parallel on the 16 GB Mac peaked at 3075 MB (its two `main` compiles
+/// overlapped less). A machine that builds in order stays near
+/// [`TREE_BUDGET_BYTES`]. The plan's own estimate is the other bound, and
+/// it is far above both (7987 MB on the Mac).
+const PARALLEL_TREE_BUDGET_BYTES: u64 = 4490 << 20;
 
 fn have_go() -> bool {
     Command::new("go")
@@ -105,20 +139,25 @@ fn tree(procs: &BTreeMap<u32, Proc>, root: u32) -> Vec<(u32, u64, String)> {
         .collect()
 }
 
-#[test]
-#[ignore = "heavy: a cold large web:app build; runs alone in release.yml gate-build-memory"]
-fn spa_build_tree_peak_stays_under_budget() {
-    if !required(Need::Go, have_go()) {
-        return;
-    }
-    let dir: PathBuf = std::env::temp_dir().join(format!(
-        "sky-spa-tree-peak-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+/// One measured `sky build --target web:app` of a freshly written app.
+struct Measured {
+    peak: u64,
+    samples: usize,
+    /// The largest RSS each process reached, largest first: `(bytes, name)`.
+    top: Vec<(u64, String)>,
+    wall: Duration,
+    /// The `== building backend ... ==` line: the leg plan the build chose.
+    plan: String,
+}
+
+/// Write the synthetic app into `dir/app` and build it with its own cold Go
+/// cache (`dir/gocache`), sampling the RSS of the whole process tree every
+/// 250 ms. `serial`: `SKY_BUILD_SERIAL=1`, else the default plan (neither
+/// `SKY_BUILD_SERIAL` nor `SKY_BUILD_PARALLEL`, no `SKY_GO_BUILD_JOBS`).
+/// Each build gets its own app and Go cache, so the second build of the test
+/// compiles everything the first one did, and its plan reads no peak the
+/// first one recorded.
+fn build_and_sample(dir: &std::path::Path, serial: bool) -> Measured {
     let app = dir.join("app");
     bench_app::write(
         bench_app::Params {
@@ -127,19 +166,29 @@ fn spa_build_tree_peak_stays_under_budget() {
             modules: 16,
             seed: 1,
             spa: true,
+            distinct: false,
+            point_free: false,
+            tuple_results: false,
         },
         &app,
     )
     .unwrap();
 
     let started = Instant::now();
-    let child = Command::new(SKY)
-        .args(["build", "--target", "web:app", "src/Main.sky"])
+    let mut cmd = Command::new(SKY);
+    cmd.args(["build", "--target", "web:app", "src/Main.sky"])
         .current_dir(&app)
+        .env("GOCACHE", dir.join("gocache"))
+        .env_remove("SKY_BUILD_SERIAL")
+        .env_remove("SKY_BUILD_PARALLEL")
+        .env_remove("SKY_GO_BUILD_JOBS")
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("start sky build");
+        .stderr(std::process::Stdio::piped());
+    if serial {
+        // The legs in order, whatever this machine's memory (module docs).
+        cmd.env("SKY_BUILD_SERIAL", "1");
+    }
+    let child = cmd.spawn().expect("start sky build");
     let root = child.id();
     let done = Arc::new(AtomicBool::new(false));
     let sampler = {
@@ -176,27 +225,164 @@ fn spa_build_tree_peak_stays_under_budget() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+    let mode = if serial {
+        "legs in order"
+    } else {
+        "default plan"
+    };
     assert!(
         out.status.success(),
-        "sky build --target web:app of the {FIELDS}-field app failed:\n{log}"
+        "sky build --target web:app of the {FIELDS}-field app ({mode}) failed:\n{log}"
     );
     let built = app.join(".skyapp/web-app/.split/backend/sky-out/app");
     assert!(built.is_file(), "no backend binary at {}", built.display());
+    let plan = log
+        .lines()
+        .find(|l| l.starts_with("== building backend"))
+        .unwrap_or("")
+        .to_string();
+    let m = Measured {
+        peak,
+        samples,
+        top,
+        wall,
+        plan,
+    };
+    eprintln!("[{mode}] {}", m.plan);
     eprintln!(
-        "process-tree peak {} MB over {samples} samples, wall {:.1} s ({FIELDS} fields and arms)",
-        peak >> 20,
-        wall.as_secs_f64()
+        "[{mode}] process-tree peak {} MB over {} samples, wall {:.1} s ({FIELDS} fields and arms)",
+        m.peak >> 20,
+        m.samples,
+        m.wall.as_secs_f64()
     );
-    for (rss, name) in &top {
+    for (rss, name) in &m.top {
         eprintln!("  largest: {:>6} MB  {name}", rss >> 20);
     }
-    assert!(samples >= 4, "too few samples ({samples}) to see a peak");
     assert!(
-        peak <= TREE_BUDGET_BYTES,
-        "the process tree of `sky build --target web:app` peaked at {} MB (budget {} MB) on \
-         the {FIELDS}-field synthetic Sky.Spa app (#350)",
-        peak >> 20,
+        m.samples >= 4,
+        "too few samples ({}) to see a peak",
+        m.samples
+    );
+    m
+}
+
+/// The leg plan's own estimate of what the two legs hold at once: the sum of
+/// the four figures of its `backend ~F + G Go, frontend ~F + G Go` (each leg's
+/// `sky` process and its largest Go process, `leg_plan::LegNeed::total`),
+/// without the reserve it keeps for the rest of the machine. The plan prints
+/// each figure in GB to one decimal, so each is taken at the top of its
+/// rounding interval (+0.05 GB): the assertion never fails on rounding.
+/// `None` when the line carries no estimate (a forced plan).
+fn plan_estimate(plan: &str) -> Option<u64> {
+    fn gb(s: &str) -> Option<(f64, &str)> {
+        let s = s.trim_start();
+        let end = s.find(" GB")?;
+        Some((s[..end].parse().ok()?, &s[end + 3..]))
+    }
+    let rest = &plan[plan.find("backend ~")? + "backend ~".len()..];
+    let (bf, rest) = gb(rest)?;
+    let (bg, rest) = gb(rest.strip_prefix(" +")?)?;
+    let rest = &rest[rest.find("frontend ~")? + "frontend ~".len()..];
+    let (ff, rest) = gb(rest)?;
+    let (fg, _) = gb(rest.strip_prefix(" +")?)?;
+    let total = [bf, bg, ff, fg].iter().map(|x| x + 0.05).sum::<f64>();
+    Some((total * (1u64 << 30) as f64) as u64)
+}
+
+#[test]
+fn the_plan_estimate_reads_the_plan_line() {
+    let line = "== building backend (native) + frontend (--target web:app): parallel (12.3 GB \
+                available >= backend ~1.0 GB + 3.0 GB Go, frontend ~0.9 GB + 2.7 GB Go \
+                (estimated from sources) + 1.0 GB reserve) — the SSR backend links the \
+                frontend's wasm name when the frontend is built ==";
+    let got = plan_estimate(line).expect("an estimate");
+    let want = (7.8 * (1u64 << 30) as f64) as u64;
+    assert!(got.abs_diff(want) < 1 << 20, "{got} vs {want}");
+    assert_eq!(
+        plan_estimate(
+            "== building backend (native) + frontend: serial (SKY_BUILD_SERIAL is set) =="
+        ),
+        None
+    );
+}
+
+#[test]
+#[ignore = "heavy: two cold large web:app builds; runs alone in release.yml gate-build-memory"]
+fn spa_build_tree_peak_stays_under_budget() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "sky-spa-tree-peak-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+
+    // 1. The legs in order: the peak a machine short of memory sees.
+    let serial = build_and_sample(&dir.join("serial"), true);
+    assert!(
+        serial.plan.contains("serial (SKY_BUILD_SERIAL is set)"),
+        "the legs of the {FIELDS}-field build did not run in order, so the tree peak \
+         would measure the runner's memory, not the compiler. Plan line: {:?}",
+        serial.plan
+    );
+    assert!(
+        serial.peak <= TREE_BUDGET_BYTES,
+        "the process tree of `sky build --target web:app` (legs in order) peaked at {} MB \
+         (budget {} MB) on the {FIELDS}-field synthetic Sky.Spa app (#350)",
+        serial.peak >> 20,
         TREE_BUDGET_BYTES >> 20
+    );
+    let _ = std::fs::remove_dir_all(dir.join("serial"));
+
+    // 2. The default plan, the build users get: on a machine with the memory
+    // for both legs (the 16 GB runner) they run beside each other. The tree
+    // must stay within what the plan believed the legs need, so a parallel
+    // build cannot overrun the memory it decided it had, and within the
+    // fixed budget.
+    let default = build_and_sample(&dir.join("default"), false);
+    let estimate = plan_estimate(&default.plan).unwrap_or_else(|| {
+        panic!(
+            "the default plan line carries no estimate: {:?}",
+            default.plan
+        )
+    });
+    let parallel = default.plan.contains(": parallel (");
+    assert!(
+        parallel || default.plan.contains(" available < "),
+        "the default plan is neither parallel nor serial for lack of memory: {:?}",
+        default.plan
+    );
+    eprintln!(
+        "[default plan] {}: tree peak {} MB, the plan's estimate {} MB (both legs' sky and Go \
+         peaks, no reserve), budget {} MB",
+        if parallel {
+            "parallel"
+        } else {
+            "serial (this machine lacks the memory for both legs)"
+        },
+        default.peak >> 20,
+        estimate >> 20,
+        PARALLEL_TREE_BUDGET_BYTES >> 20
+    );
+    assert!(
+        default.peak <= estimate,
+        "the default plan ({}) estimated {} MB for both legs, but the process tree peaked at \
+         {} MB: the plan under-states what it runs (#350). Plan line: {:?}",
+        if parallel { "parallel" } else { "serial" },
+        estimate >> 20,
+        default.peak >> 20,
+        default.plan
+    );
+    assert!(
+        default.peak <= PARALLEL_TREE_BUDGET_BYTES,
+        "the process tree of `sky build --target web:app` (default plan) peaked at {} MB \
+         (budget {} MB) on the {FIELDS}-field synthetic Sky.Spa app (#350)",
+        default.peak >> 20,
+        PARALLEL_TREE_BUDGET_BYTES >> 20
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

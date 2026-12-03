@@ -1,0 +1,1572 @@
+//! `xtask emit-diff` — the emitted Go of this tree's compiler is byte for
+//! byte the emitted Go of a base compiler (#350, v0.32.5).
+//!
+//! ```text
+//! cargo run --release -p xtask -- emit-diff [--base <sky>] [--only <label,...>]
+//!                                          [--install | --prepare-base]
+//! ```
+//!
+//! The v0.32.5 memory work changes how the type layer stores types (shared
+//! scheme trees, one type table in the lowerer). None of it may change one
+//! byte of the Go a program compiles to. This gate builds every project twice
+//! from the same scratch path, once with a BASE `sky` and once with the tree's
+//! `sky`, and compares every text file the build leaves:
+//!
+//! * the examples: every `examples/*` project with a `src/` (the CI-excluded
+//!   ones aside), plus the sub-projects of the hand-written splits
+//!   (`build_run_gate::MANUAL_SPLIT`). `sky build src/Main.sky` reads each
+//!   project's `[app] target` from its `sky.toml`;
+//! * the large Sky.Spa app of the build memory gate (`xtask bench-gen --spa`,
+//!   fields = arms = N, 16 modules) at N = 24 and 160, target `web:app`. Its
+//!   build writes the generated `.split/` Sky sources of both legs, which are
+//!   compared too.
+//!
+//! What is compared: every UTF-8 file under the project after the build, the
+//! emitted runtime (`sky-out/rt`) included. Left out: the build identity
+//! package `skybuildinfo/` (it names the compiler's version), the
+//! precompressed and binary assets (`*.wasm`, `*.br`, `*.gz`, the app binary,
+//! `sky-precompress.json`), hidden files (the build's peak-memory notes), and
+//! the caches and fetched inputs (`.skycache`, `.skydeps`, `sky-ffi`). The
+//! hashed wasm file name (`main.<hash>.wasm`) is read as `main.<hash>.wasm`
+//! wherever it appears. The build identity is pinned (`SKY_BUILD_COMMIT`,
+//! `SKY_BUILD_EPOCH`) and the precompression is off, the same for both
+//! compilers. Both builds must also end with the same exit status, and the
+//! tree's build must have emitted Go.
+//!
+//! **The base.** The gate prints which base it uses and why, first. There is
+//! no silent fallback: a base it cannot get is a FAIL.
+//!
+//! * `--base <path>` or `SKY_EMIT_DIFF_BASE=<path>`: used as named. It must
+//!   embed this tree's `runtime-go/` and `sky-stdlib/`.
+//! * Else, when `runtime-go/` and `sky-stdlib/` are the same at [`BASE_TAG`]
+//!   and `HEAD`: the release asset of [`BASE_TAG`] for this platform, fetched
+//!   from GitHub, checked against the release's `checksums.txt` and kept
+//!   under `~/.cache/sky/emit-diff/<tag>/`.
+//! * Else: the [`BASE_TAG`] compiler built with `HEAD`'s `runtime-go/` and
+//!   `sky-stdlib/` ([`build_base`]). A `sky` binary embeds the runtime it
+//!   copies to `sky-out/rt` and the stdlib (`rust/crates/ffi/build.rs` stages
+//!   both from the checkout it builds in), so a release binary of an older tag
+//!   would differ in every project's `sky-out/rt/` for a reason that is not the
+//!   compiler. The gate adds a `git worktree` of the tag under
+//!   `~/.cache/sky/emit-diff/<tag>-overlay/src`, replaces its two trees with
+//!   `HEAD`'s committed ones, checks they are equal, runs `cargo build
+//!   --release --locked -p sky` there with its own target directory, keeps the
+//!   binary (named by the overlay's git tree ids, reused while they are the
+//!   same) and removes the worktree. Uncommitted changes in those trees are
+//!   refused. The tag is fetched from `origin` when the checkout has no tags
+//!   (CI). `--prepare-base` does only this step and exits, so CI builds the
+//!   base in its own bounded step.
+//!
+//! **Accepted differences.** A release that changes what the compiler emits
+//! on purpose names each changed line in [`LEDGER`]
+//! (`rust/crates/xtask/emit-diff-accepted.toml`): an `[[accept]]` entry with
+//! `base_tag`, `project` (the report's label), `file` (the path under the
+//! project), the exact `old` and `new` line, and a `reason` that names the
+//! test proving the change. A differing file passes only when the two texts
+//! have the same number of lines and every changed line pair matches an entry
+//! exactly. The gate FAILS on an entry no compared project used, an entry
+//! whose `base_tag` is not [`BASE_TAG`] (stale: when [`BASE_TAG`] moves to a
+//! release that has the change, the ledger empties), an entry for a project
+//! the gate does not build, and an entry two times.
+//!
+//! **The FFI examples.** Their generated surface (`sky-ffi/`, `.skydeps/`) is
+//! gitignored. A project that declares a dependency and has no surface FAILS,
+//! naming the `(cd <dir> && sky install)` that fixes it; `--install` runs that
+//! for every such project and exits. `SKY_LIVE_TESTS=skip` reports such a
+//! project as UNMEASURED instead (the harness gate then fails its exact
+//! assertion count, so a skip never passes the gate).
+//!
+//! Each project is one assertion: [`EXPECTED`] of them. A run stops after
+//! [`STOP_AFTER_FAILING`] projects differ.
+
+use crate::bench_app;
+use crate::build_run_gate::{declares_real_deps, MANUAL_SPLIT};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// The release whose `sky` is the default base.
+pub const BASE_TAG: &str = "v0.32.4";
+
+/// The example projects compared: every `examples/*` with a `src/` but the
+/// CI-excluded one (72), plus the four sub-projects of the two hand-written
+/// splits. A new example moves this count (the gate fails naming it).
+pub const EXAMPLE_PROJECTS: u64 = 76;
+
+/// The sizes of the large Sky.Spa app compared (fields = arms = N).
+pub const BENCH_SIZES: &[usize] = &[24, 160];
+
+/// Assertions of one full run: one per project.
+pub const EXPECTED: u64 = EXAMPLE_PROJECTS + BENCH_SIZES.len() as u64;
+
+/// The pinned build identity, the same for both compilers.
+const PIN_COMMIT: &str = "0000000000000000000000000000000000000000";
+const PIN_EPOCH: &str = "1700000000";
+
+/// A run stops after this many projects differ: a change that alters the
+/// emitted Go alters it in most projects (the falsifier's mutated run among
+/// them), and the first few name it.
+const STOP_AFTER_FAILING: usize = 3;
+
+/// The longest one `sky build` may take (13-skyshop on a cold cache).
+const BUILD_BOUND: Duration = Duration::from_secs(1800);
+
+/// One project to build twice.
+struct Project {
+    /// What the report calls it (`examples/09-live-counter`,
+    /// `examples/60-spa-todos/client`, `bench-spa-24`).
+    label: String,
+    /// The directory copied into the scratch area.
+    source: PathBuf,
+    /// The sub-directory of the copy that `sky build` runs in.
+    sub: Option<&'static str>,
+}
+
+/// The outcome of a run.
+pub struct Report {
+    pub assertions: u64,
+    pub failures: Vec<String>,
+    pub lines: Vec<String>,
+}
+
+/// Options of a run.
+#[derive(Default)]
+pub struct Options {
+    /// The base compiler; else `SKY_EMIT_DIFF_BASE`, else the release asset.
+    pub base: Option<PathBuf>,
+    /// Only the projects whose label contains one of these.
+    pub only: Vec<String>,
+}
+
+pub fn run(args: &[String], root: &Path) -> i32 {
+    let mut opts = Options::default();
+    let mut install = false;
+    let mut prepare = false;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--base" => match it.next() {
+                Some(v) => opts.base = Some(PathBuf::from(v)),
+                None => return usage("--base needs a path"),
+            },
+            "--only" => match it.next() {
+                Some(v) => opts.only = v.split(',').map(str::to_string).collect(),
+                None => return usage("--only needs a list"),
+            },
+            "--install" => install = true,
+            "--prepare-base" => prepare = true,
+            other => return usage(&format!("unknown argument `{other}`")),
+        }
+    }
+    if install {
+        return install_surfaces(root);
+    }
+    if prepare {
+        return match choose_base(root, opts.base.clone()) {
+            Ok(b) => {
+                println!(
+                    "emit-diff: base {} ({}): {}",
+                    b.path.display(),
+                    version_of(&b.path),
+                    b.why
+                );
+                0
+            }
+            Err(e) => {
+                eprintln!("emit-diff: FAIL, the base sky: {e}");
+                1
+            }
+        };
+    }
+    let rep = run_gate(root, &opts);
+    for l in &rep.lines {
+        println!("{l}");
+    }
+    for f in &rep.failures {
+        eprintln!("FAIL {f}");
+    }
+    if rep.failures.is_empty() && rep.assertions > 0 {
+        println!(
+            "emit-diff: PASS, {} project(s) emit the same Go as the base, apart from the \
+             accepted lines of {LEDGER}",
+            rep.assertions
+        );
+        0
+    } else {
+        eprintln!(
+            "emit-diff: FAIL, {} failure(s) over {} compared project(s)",
+            rep.failures.len(),
+            rep.assertions
+        );
+        1
+    }
+}
+
+fn usage(msg: &str) -> i32 {
+    eprintln!("emit-diff: {msg}");
+    eprintln!(
+        "usage: xtask emit-diff [--base <sky>] [--only <label,...>] [--install | --prepare-base]"
+    );
+    2
+}
+
+/// `SKY_LIVE_TESTS`: `skip` reports a project with no FFI surface as
+/// UNMEASURED; unset or `require` fails it; any other value is an error.
+fn skip_requested() -> Result<bool, String> {
+    match std::env::var("SKY_LIVE_TESTS").ok().as_deref() {
+        None | Some("") | Some("require") => Ok(false),
+        Some("skip") => Ok(true),
+        Some(other) => Err(format!(
+            "SKY_LIVE_TESTS={other:?} is not a mode: use `require` (the default) or `skip`"
+        )),
+    }
+}
+
+pub fn run_gate(root: &Path, opts: &Options) -> Report {
+    let mut rep = Report {
+        assertions: 0,
+        failures: Vec::new(),
+        lines: Vec::new(),
+    };
+    let skip = match skip_requested() {
+        Ok(s) => s,
+        Err(e) => {
+            rep.failures.push(e);
+            return rep;
+        }
+    };
+    let head = match crate::config_matrix::sky_binary(root) {
+        Ok(p) => p,
+        Err(e) => {
+            rep.failures.push(format!("the tree's sky: {e}"));
+            return rep;
+        }
+    };
+    let ledger = match std::fs::read_to_string(root.join(LEDGER))
+        .map_err(|e| format!("{LEDGER}: {e}"))
+        .and_then(|t| parse_ledger(&t))
+    {
+        Ok(l) => l,
+        Err(e) => {
+            rep.failures.push(e);
+            return rep;
+        }
+    };
+    let base = match choose_base(root, opts.base.clone()) {
+        Ok(b) => b,
+        Err(e) => {
+            rep.failures.push(format!("the base sky: {e}"));
+            return rep;
+        }
+    };
+    rep.lines.push(format!(
+        "emit-diff: base {} ({}): {}",
+        base.path.display(),
+        version_of(&base.path),
+        base.why
+    ));
+    rep.lines
+        .push(format!("emit-diff: tree {}", head.display()));
+    rep.lines.push(format!(
+        "emit-diff: {} accepted difference(s) in {LEDGER}",
+        ledger.len()
+    ));
+    let base = base.path;
+    let mut used = vec![false; ledger.len()];
+    let mut compared: Vec<String> = Vec::new();
+    let scratch = std::env::temp_dir().join(format!("sky-emit-diff-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    if let Err(e) = std::fs::create_dir_all(&scratch) {
+        rep.failures
+            .push(format!("scratch {}: {e}", scratch.display()));
+        return rep;
+    }
+
+    let (projects, mut problems) = projects(root, &scratch);
+    rep.failures.append(&mut problems);
+    let labels: Vec<String> = projects.iter().map(|p| p.label.clone()).collect();
+    rep.failures.extend(ledger_problems(&ledger, &labels));
+    let examples = projects
+        .iter()
+        .filter(|p| p.label.starts_with("examples/"))
+        .count() as u64;
+    if examples != EXAMPLE_PROJECTS {
+        rep.failures.push(format!(
+            "found {examples} example projects, EXAMPLE_PROJECTS says {EXAMPLE_PROJECTS}: \
+             move the constant in rust/crates/xtask/src/emit_diff.rs with the example"
+        ));
+    }
+    let mut failing = 0usize;
+    for p in projects {
+        if failing >= STOP_AFTER_FAILING {
+            rep.lines.push(format!(
+                "stopped after {STOP_AFTER_FAILING} projects that differ from the base"
+            ));
+            break;
+        }
+        if !opts.only.is_empty() && !opts.only.iter().any(|o| p.label.contains(o.as_str())) {
+            continue;
+        }
+        let build_dir = match p.sub {
+            Some(s) => p.source.join(s),
+            None => p.source.clone(),
+        };
+        if let Some(fix) = missing_surface(&build_dir, root) {
+            if skip {
+                rep.lines.push(format!(
+                    "UNMEASURED {}: no FFI surface, SKY_LIVE_TESTS=skip ({fix})",
+                    p.label
+                ));
+            } else {
+                rep.failures.push(format!(
+                    "{}: declares a dependency and has no generated FFI surface; run \
+                     {fix} (or `xtask emit-diff --install`). A project that cannot be \
+                     built is not a pass.",
+                    p.label
+                ));
+            }
+            continue;
+        }
+        let started = Instant::now();
+        match compare(&p, &base, &head, &scratch, &ledger, &mut used) {
+            Ok((files, accepted)) => {
+                rep.assertions += 1;
+                // Only a project that passed judges its entries: in a project
+                // that failed, a file can stop at an earlier line.
+                compared.push(p.label.clone());
+                let note = if accepted == 0 {
+                    String::new()
+                } else {
+                    format!(", {accepted} line(s) differ as {LEDGER} accepts")
+                };
+                rep.lines.push(format!(
+                    "ok {}: {files} file(s) identical{note} ({:.0} s)",
+                    p.label,
+                    started.elapsed().as_secs_f64()
+                ));
+            }
+            Err(e) => {
+                rep.assertions += 1;
+                failing += 1;
+                rep.failures.push(format!("{}: {e}", p.label));
+            }
+        }
+    }
+    rep.failures
+        .extend(unused_entries(&ledger, &used, &compared));
+    let _ = std::fs::remove_dir_all(&scratch);
+    rep
+}
+
+/// Every project, in a fixed order. The large app is generated into
+/// `scratch/gen`.
+fn projects(root: &Path, scratch: &Path) -> (Vec<Project>, Vec<String>) {
+    let mut out = Vec::new();
+    let mut problems = Vec::new();
+    let examples = root.join("examples");
+    let mut names: Vec<String> = std::fs::read_dir(&examples)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().join("src").is_dir())
+                .filter_map(|e| e.file_name().to_str().map(String::from))
+                // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is
+                // excluded from CI in general; skip it by name.
+                .filter(|n| !crate::ci_excluded::is_ci_excluded(n))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    for n in names {
+        out.push(Project {
+            label: format!("examples/{n}"),
+            source: examples.join(&n),
+            sub: None,
+        });
+    }
+    for (n, entries) in MANUAL_SPLIT {
+        for (sub, _) in *entries {
+            out.push(Project {
+                label: format!("examples/{n}/{sub}"),
+                source: examples.join(n),
+                sub: Some(sub),
+            });
+        }
+    }
+    for &n in BENCH_SIZES {
+        let dir = scratch.join("gen").join(format!("bench-spa-{n}"));
+        let params = bench_app::Params {
+            fields: n,
+            arms: n,
+            modules: 16,
+            seed: 1,
+            spa: true,
+            distinct: false,
+            point_free: false,
+            tuple_results: false,
+        };
+        match bench_app::write(params, &dir) {
+            Ok(_) => out.push(Project {
+                label: format!("bench-spa-{n}"),
+                source: dir,
+                sub: None,
+            }),
+            Err(e) => problems.push(format!("bench-spa-{n}: bench-gen: {e}")),
+        }
+    }
+    (out, problems)
+}
+
+/// The `sky install` a project needs before it can build, when it declares a
+/// dependency and has no generated surface.
+fn missing_surface(dir: &Path, root: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("sky.toml")).ok()?;
+    let (go, sky) = declares_real_deps(&text);
+    let ffi = std::fs::read_dir(dir.join("sky-ffi"))
+        .map(|rd| {
+            rd.filter_map(|e| e.ok()).any(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.ends_with(".kernel.json"))
+            })
+        })
+        .unwrap_or(false);
+    let deps = dir.join(".skydeps").is_dir();
+    if (go && !ffi) || (sky && !deps) {
+        let rel = dir.strip_prefix(root).unwrap_or(dir);
+        Some(format!("`(cd {} && sky install)`", rel.display()))
+    } else {
+        None
+    }
+}
+
+/// `--install`: `sky install` (the tree's compiler) in every example project
+/// that needs it.
+fn install_surfaces(root: &Path) -> i32 {
+    let sky = match crate::config_matrix::sky_binary(root) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("emit-diff: the tree's sky: {e}");
+            return 1;
+        }
+    };
+    let scratch =
+        std::env::temp_dir().join(format!("sky-emit-diff-install-{}", std::process::id()));
+    let (projects, _) = projects(root, &scratch);
+    let _ = std::fs::remove_dir_all(&scratch);
+    let mut failed = 0;
+    for p in projects.iter().filter(|p| p.label.starts_with("examples/")) {
+        let dir = match p.sub {
+            Some(s) => p.source.join(s),
+            None => p.source.clone(),
+        };
+        if missing_surface(&dir, root).is_none() {
+            continue;
+        }
+        println!("emit-diff: sky install in {}", p.label);
+        let ok = Command::new(&sky)
+            .arg("install")
+            .current_dir(&dir)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok || missing_surface(&dir, root).is_some() {
+            eprintln!("emit-diff: sky install failed in {}", p.label);
+            failed += 1;
+        }
+    }
+    i32::from(failed > 0)
+}
+
+/// Build `p` with `base`, then with `head`, from the same scratch path, and
+/// compare. `Ok((files compared, lines accepted))` when every file is
+/// identical but for line pairs the ledger accepts (marked in `used`).
+fn compare(
+    p: &Project,
+    base: &Path,
+    head: &Path,
+    scratch: &Path,
+    ledger: &[Accept],
+    used: &mut [bool],
+) -> Result<(usize, usize), String> {
+    let work = scratch.join("work").join(p.label.replace('/', "__"));
+    let run = |sky: &Path| -> Result<(Option<i32>, BTreeMap<String, Vec<u8>>, String), String> {
+        let _ = std::fs::remove_dir_all(&work);
+        copy_tree(&p.source, &work).map_err(|e| format!("copy: {e}"))?;
+        let dir = match p.sub {
+            Some(s) => work.join(s),
+            None => work.clone(),
+        };
+        let (code, log) = build(sky, &dir, &scratch.join("build.log"))?;
+        Ok((code, collect(&work)?, log))
+    };
+    let (base_code, base_files, base_log) = run(base)?;
+    let (head_code, head_files, head_log) = run(head)?;
+    let _ = std::fs::remove_dir_all(&work);
+    if base_code != head_code {
+        return Err(format!(
+            "the base build exited {base_code:?}, the tree's build {head_code:?}\n\
+             --- base log tail ---\n{}\n--- tree log tail ---\n{}",
+            tail(&base_log),
+            tail(&head_log)
+        ));
+    }
+    if !head_files.keys().any(|k| k.ends_with(".go")) {
+        return Err(format!(
+            "the build emitted no Go (exit {head_code:?})\n{}",
+            tail(&head_log)
+        ));
+    }
+    let mut diffs = Vec::new();
+    let mut accepted_lines = 0;
+    for (k, v) in &base_files {
+        match head_files.get(k) {
+            None => diffs.push(format!("only the base wrote {k}")),
+            Some(h) if h != v => {
+                let (b, t) = (String::from_utf8_lossy(v), String::from_utf8_lossy(h));
+                match accepted(&p.label, k, &b, &t, ledger, used) {
+                    Ok(n) => accepted_lines += n,
+                    Err(e) => diffs.push(format!("{k} differs{e}")),
+                }
+            }
+            _ => {}
+        }
+    }
+    for k in head_files.keys().filter(|k| !base_files.contains_key(*k)) {
+        diffs.push(format!("only the tree wrote {k}"));
+    }
+    if diffs.is_empty() {
+        return Ok((head_files.len(), accepted_lines));
+    }
+    let n = diffs.len();
+    let runtime = diffs.iter().any(|d| d.contains("/rt/"));
+    diffs.truncate(12);
+    let mut msg = format!(
+        "{n} file(s) differ from the base:\n  {}",
+        diffs.join("\n  ")
+    );
+    if runtime {
+        msg.push_str(
+            "\n  A file under rt/ differs. The base embeds this tree's runtime-go/ and \
+             sky-stdlib/ unless one was named with --base or SKY_EMIT_DIFF_BASE: a named \
+             base must embed them too.",
+        );
+    }
+    Err(msg)
+}
+
+/// The first differing line of two texts, for the report.
+fn first_difference(a: &[u8], b: &[u8]) -> String {
+    let (a, b) = (String::from_utf8_lossy(a), String::from_utf8_lossy(b));
+    for (i, (x, y)) in a.lines().zip(b.lines()).enumerate() {
+        if x != y {
+            let cut = |s: &str| s.chars().take(160).collect::<String>();
+            return format!(
+                " at line {}:\n      base: {}\n      tree: {}",
+                i + 1,
+                cut(x),
+                cut(y)
+            );
+        }
+    }
+    format!(
+        " in length ({} vs {} lines)",
+        a.lines().count(),
+        b.lines().count()
+    )
+}
+
+fn tail(log: &str) -> String {
+    let lines: Vec<&str> = log.lines().collect();
+    lines[lines.len().saturating_sub(20)..].join("\n")
+}
+
+/// `sky build src/Main.sky` in `dir`, bounded, its output in `log`. Returns
+/// the exit code (`None` for a signal) and the log text.
+fn build(sky: &Path, dir: &Path, log: &Path) -> Result<(Option<i32>, String), String> {
+    let out = std::fs::File::create(log).map_err(|e| format!("log {}: {e}", log.display()))?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(sky);
+    cmd.args(["build", "src/Main.sky"])
+        .current_dir(dir)
+        .env("SKY_BUILD_COMMIT", PIN_COMMIT)
+        .env("SKY_BUILD_EPOCH", PIN_EPOCH)
+        .env("SKY_PRECOMPRESS", "off")
+        .env_remove(project_pinned_env())
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(err);
+    let code = bounded(
+        cmd,
+        BUILD_BOUND,
+        &format!("`sky build` in {}", dir.display()),
+    )?;
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    Ok((code, text))
+}
+
+/// The variable through which a parent `sky` hands its stamp to its children
+/// (`project::build_stamp::PINNED_ENV`): never inherited from the caller.
+fn project_pinned_env() -> &'static str {
+    project::build_stamp::PINNED_ENV
+}
+
+/// Directories never copied into the scratch copy: the outputs of an earlier
+/// build in the source tree.
+const NOT_COPIED: &[&str] = &[
+    "sky-out",
+    ".skycache",
+    ".skyapp",
+    ".split",
+    ".sky",
+    ".skydata",
+    "node_modules",
+];
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let name = e.file_name();
+        let src = e.path();
+        let dst = to.join(&name);
+        let ty = e.file_type()?;
+        if ty.is_dir() {
+            if NOT_COPIED.iter().any(|n| name == *n) {
+                continue;
+            }
+            copy_tree(&src, &dst)?;
+        } else if ty.is_symlink() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(std::fs::read_link(&src)?, &dst)?;
+        } else {
+            let n = name.to_string_lossy();
+            if n.ends_with(".db") || n.ends_with(".db-wal") || n.ends_with(".db-shm") {
+                continue;
+            }
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// Directories never compared: caches, fetched or generated inputs, and the
+/// build identity.
+const NOT_COMPARED_DIRS: &[&str] = &[
+    ".skycache",
+    ".skydeps",
+    "sky-ffi",
+    ".sky",
+    ".skydata",
+    "node_modules",
+    "skybuildinfo",
+];
+
+/// Every compared file under `dir`, by its path relative to `dir`, with the
+/// hashed wasm name normalised.
+fn collect(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out).map_err(|e| format!("read {}: {e}", dir.display()))?;
+    Ok(out)
+}
+
+fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> std::io::Result<()> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let path = e.path();
+        let ty = e.file_type()?;
+        if ty.is_dir() {
+            if !NOT_COMPARED_DIRS.contains(&name.as_str()) {
+                walk(root, &path, out)?;
+            }
+            continue;
+        }
+        if !ty.is_file() || !compared_file(&name) {
+            continue;
+        }
+        let bytes = std::fs::read(&path)?;
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue; // a binary: the app, a font, an image
+        };
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .into_owned();
+        out.insert(
+            normalise_wasm_name(&rel),
+            normalise_wasm_name(&text).into_bytes(),
+        );
+    }
+    Ok(())
+}
+
+fn compared_file(name: &str) -> bool {
+    !(name.starts_with('.')
+        || name == "sky-precompress.json"
+        || [".wasm", ".br", ".gz", ".db", ".db-wal", ".db-shm"]
+            .iter()
+            .any(|x| name.ends_with(x)))
+}
+
+/// `main.<hex>.wasm` -> `main.<hash>.wasm`.
+fn normalise_wasm_name(s: &str) -> String {
+    const PRE: &str = "main.";
+    const POST: &str = ".wasm";
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(PRE) {
+        out.push_str(&rest[..i + PRE.len()]);
+        let after = &rest[i + PRE.len()..];
+        let hex = after.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
+        if hex >= 8 && after[hex..].starts_with(POST) {
+            out.push_str("<hash>");
+            rest = &after[hex..];
+        } else {
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn version_of(sky: &Path) -> String {
+    Command::new(sky)
+        .arg("--version")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "version unknown".to_string())
+}
+
+/// The release asset of [`BASE_TAG`] for this platform (fetched once,
+/// checked against the release's checksums).
+fn release_asset() -> Result<PathBuf, String> {
+    let asset = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "sky-darwin-arm64",
+        ("linux", "x86_64") => "sky-linux-x64",
+        ("linux", "aarch64") => "sky-linux-arm64",
+        (os, arch) => {
+            return Err(format!(
+                "{BASE_TAG} has no release binary for {os}/{arch}; build a base sky and pass \
+                 it with SKY_EMIT_DIFF_BASE"
+            ))
+        }
+    };
+    let cache = cache_root()?.join(BASE_TAG);
+    let bin = cache.join(asset);
+    if bin.is_file() {
+        return Ok(bin);
+    }
+    std::fs::create_dir_all(&cache).map_err(|e| format!("{}: {e}", cache.display()))?;
+    let url = format!("https://github.com/anzellai/sky/releases/download/{BASE_TAG}");
+    let tarball = format!("{asset}.tar.gz");
+    let fetch = |name: &str| -> Result<PathBuf, String> {
+        let to = cache.join(name);
+        let ok = Command::new("curl")
+            .args(["-fsSL", "--retry", "3", "-o"])
+            .arg(&to)
+            .arg(format!("{url}/{name}"))
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            Ok(to)
+        } else {
+            Err(format!(
+                "could not fetch {url}/{name} (curl); fetch it by hand or pass a base with \
+                 SKY_EMIT_DIFF_BASE"
+            ))
+        }
+    };
+    let sums = std::fs::read_to_string(fetch("checksums.txt")?).map_err(|e| e.to_string())?;
+    let want = sums
+        .lines()
+        .find_map(|l| {
+            let mut f = l.split_whitespace();
+            let (h, n) = (f.next()?, f.next()?);
+            (n == tarball).then(|| h.to_string())
+        })
+        .ok_or_else(|| format!("checksums.txt of {BASE_TAG} does not list {tarball}"))?;
+    let tgz = fetch(&tarball)?;
+    let got = sha256_of(&tgz)?;
+    if got != want {
+        let _ = std::fs::remove_file(&tgz);
+        return Err(format!(
+            "{tarball} has sha256 {got}, checksums.txt of {BASE_TAG} says {want}"
+        ));
+    }
+    let ok = Command::new("tar")
+        .arg("-xzf")
+        .arg(&tgz)
+        .arg("-C")
+        .arg(&cache)
+        .arg(asset)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ok || !bin.is_file() {
+        return Err(format!("{tarball} did not unpack {asset}"));
+    }
+    Ok(bin)
+}
+
+/// The trees a `sky` binary embeds that decide the files it writes beside
+/// `main.go`: the runtime (copied to `sky-out/rt`) and the stdlib.
+const EMBED_TREES: &[&str] = &["runtime-go", "sky-stdlib"];
+
+/// The longest the base compiler's `cargo build` may take (a cold target).
+const BASE_BUILD_BOUND: Duration = Duration::from_secs(3600);
+
+/// The base of a run, and the reason the gate chose it (printed first).
+pub struct Base {
+    pub path: PathBuf,
+    pub why: String,
+}
+
+fn cache_root() -> Result<PathBuf, String> {
+    Ok(std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .ok_or("neither XDG_CACHE_HOME nor HOME is set")?
+        .join("sky/emit-diff"))
+}
+
+/// The base compiler.
+///
+/// * `explicit`, else `SKY_EMIT_DIFF_BASE`: used as named;
+/// * else, when [`EMBED_TREES`] are the same at [`BASE_TAG`] and `HEAD`: the
+///   release asset of [`BASE_TAG`];
+/// * else: the [`BASE_TAG`] compiler built with `HEAD`'s [`EMBED_TREES`]
+///   ([`build_base`]), so the gate measures only what the compiler emits.
+///
+/// There is no fallback: a step that cannot be done is an `Err`.
+pub fn choose_base(root: &Path, explicit: Option<PathBuf>) -> Result<Base, String> {
+    let named = explicit.or_else(|| std::env::var_os("SKY_EMIT_DIFF_BASE").map(PathBuf::from));
+    if let Some(p) = named {
+        return if p.is_file() {
+            Ok(Base {
+                path: p,
+                why: "named by --base or SKY_EMIT_DIFF_BASE (it must embed this tree's \
+                      runtime-go/ and sky-stdlib/)"
+                    .to_string(),
+            })
+        } else {
+            Err(format!("{} is not a file", p.display()))
+        };
+    }
+    let mut notes = Vec::new();
+    ensure_tag(root, &mut notes)?;
+    let drift = git(
+        root,
+        &["diff", "--name-only", BASE_TAG, "HEAD", "--"],
+        EMBED_TREES,
+    )?;
+    let drift: Vec<&str> = drift.lines().filter(|l| !l.is_empty()).collect();
+    if drift.is_empty() {
+        let path = release_asset()?;
+        notes.push(format!(
+            "the release asset of {BASE_TAG}, because runtime-go/ and sky-stdlib/ are \
+             unchanged since {BASE_TAG}"
+        ));
+        return Ok(Base {
+            path,
+            why: notes.join("; "),
+        });
+    }
+    let shown: Vec<&str> = drift.iter().take(6).copied().collect();
+    let more = drift.len() - shown.len();
+    let (path, how) = build_base(root)?;
+    notes.push(format!(
+        "the {BASE_TAG} compiler built with this tree's runtime-go/ and sky-stdlib/ ({how}), \
+         because {} file(s) there changed since {BASE_TAG}: {}{}",
+        drift.len(),
+        shown.join(", "),
+        if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        }
+    ));
+    Ok(Base {
+        path,
+        why: notes.join("; "),
+    })
+}
+
+/// `git -C dir <args> <paths>`, its stdout, or an `Err` naming the command.
+fn git(dir: &Path, args: &[&str], paths: &[&str]) -> Result<String, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .args(paths)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("git {}: {e}", args.join(" ")))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(format!(
+            "`git {} {}` in {} failed: {}",
+            args.join(" "),
+            paths.join(" "),
+            dir.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
+}
+
+/// Make sure the tag [`BASE_TAG`] is in the repository. A CI checkout has no
+/// tags, so the gate fetches it (shallow in a shallow clone) and says so.
+fn ensure_tag(root: &Path, notes: &mut Vec<String>) -> Result<(), String> {
+    let spec = format!("refs/tags/{BASE_TAG}^{{commit}}");
+    if git(root, &["rev-parse", "-q", "--verify", &spec], &[]).is_ok() {
+        return Ok(());
+    }
+    let refspec = format!("+refs/tags/{BASE_TAG}:refs/tags/{BASE_TAG}");
+    let shallow = git(root, &["rev-parse", "--is-shallow-repository"], &[])?;
+    let mut args = vec!["fetch", "--no-tags"];
+    if shallow.trim() == "true" {
+        args.push("--depth=1");
+    }
+    args.extend(["origin", refspec.as_str()]);
+    git(root, &args, &[]).map_err(|e| format!("the tag {BASE_TAG} is not here: {e}"))?;
+    notes.push(format!("fetched the tag {BASE_TAG} from origin"));
+    Ok(())
+}
+
+/// The [`BASE_TAG`] compiler built with `HEAD`'s [`EMBED_TREES`] overlaid.
+///
+/// `rust/crates/ffi/build.rs` stages the embedded runtime and stdlib from the
+/// checkout it builds in (`<repo>/runtime-go`, `<repo>/sky-stdlib`), so the
+/// overlay is exactly what the base embeds. A `git worktree` of the tag gets
+/// the committed trees of `HEAD` (`git rm`, then `git checkout HEAD --`, so a
+/// file deleted since the tag is gone too), is checked to equal them, and is
+/// built with its own target directory. The binary is kept under
+/// `~/.cache/sky/emit-diff/<tag>-overlay/bin/`, named by the git tree ids of
+/// the overlay, and reused while they are the same. The worktree is removed
+/// after the build. Uncommitted changes in those trees are refused: the tree's
+/// compiler embeds the working copy, the overlay the commit.
+fn build_base(root: &Path) -> Result<(PathBuf, String), String> {
+    let dirty = git(
+        root,
+        &["status", "--porcelain", "--untracked-files=all", "--"],
+        EMBED_TREES,
+    )?;
+    if !dirty.trim().is_empty() {
+        return Err(format!(
+            "runtime-go/ or sky-stdlib/ has uncommitted changes, and the base overlays the \
+             committed trees; commit them first (or pass a base with SKY_EMIT_DIFF_BASE):\n{}",
+            dirty.trim_end()
+        ));
+    }
+    let head = git(root, &["rev-parse", "HEAD"], &[])?.trim().to_string();
+    let mut key = Vec::new();
+    for t in EMBED_TREES {
+        let id = git(root, &["rev-parse", &format!("HEAD:{t}")], &[])?;
+        key.push(id.trim().chars().take(12).collect::<String>());
+    }
+    let key = key.join("-");
+    let cache = cache_root()?.join(format!("{BASE_TAG}-overlay"));
+    let bin_dir = cache.join("bin");
+    let bin = bin_dir.join(format!("sky-{key}{}", std::env::consts::EXE_SUFFIX));
+    if bin.is_file() {
+        return Ok((bin, format!("cached build, overlay {key}")));
+    }
+    let src = cache.join("src");
+    let target = cache.join("target");
+    std::fs::create_dir_all(&bin_dir).map_err(|e| format!("{}: {e}", bin_dir.display()))?;
+    let src_s = src.to_string_lossy().into_owned();
+    if src.exists() {
+        // The worktree of an earlier build that did not finish.
+        let _ = git(root, &["worktree", "remove", "--force", &src_s], &[]);
+        let _ = git(root, &["worktree", "prune"], &[]);
+        if src.exists() {
+            std::fs::remove_dir_all(&src).map_err(|e| format!("{}: {e}", src.display()))?;
+        }
+    }
+    git(
+        root,
+        &["worktree", "add", "--detach", "--force", &src_s, BASE_TAG],
+        &[],
+    )?;
+    let result = (|| -> Result<(), String> {
+        git(&src, &["rm", "-r", "-q", "--"], EMBED_TREES)?;
+        git(&src, &["checkout", &head, "--"], EMBED_TREES)?;
+        let off = git(&src, &["diff", "--name-only", &head, "--"], EMBED_TREES)?;
+        let extra = git(
+            &src,
+            &["ls-files", "--others", "--exclude-standard", "--"],
+            EMBED_TREES,
+        )?;
+        if !off.trim().is_empty() || !extra.trim().is_empty() {
+            return Err(format!(
+                "the overlay in {} is not HEAD's runtime-go/ and sky-stdlib/:\n{}{}",
+                src.display(),
+                off,
+                extra
+            ));
+        }
+        let log = cache.join("build.log");
+        let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
+        let err = out.try_clone().map_err(|e| e.to_string())?;
+        let mut cmd = Command::new("cargo");
+        cmd.args(["build", "--release", "--locked", "-p", "sky"])
+            .current_dir(src.join("rust"))
+            .env("CARGO_TARGET_DIR", &target)
+            .stdin(Stdio::null())
+            .stdout(out)
+            .stderr(err);
+        let started = Instant::now();
+        let code = bounded(cmd, BASE_BUILD_BOUND, "the cargo build of the base")?;
+        if code != Some(0) {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            return Err(format!(
+                "`cargo build --release -p sky` of {BASE_TAG} with the overlay exited \
+                 {code:?} (log {})\n{}",
+                log.display(),
+                tail(&text)
+            ));
+        }
+        let built = target
+            .join("release")
+            .join(format!("sky{}", std::env::consts::EXE_SUFFIX));
+        let part = bin_dir.join(format!("sky-{key}.part"));
+        std::fs::copy(&built, &part).map_err(|e| format!("{}: {e}", built.display()))?;
+        std::fs::rename(&part, &bin).map_err(|e| format!("{}: {e}", bin.display()))?;
+        eprintln!(
+            "emit-diff: built the base compiler in {:.0} s",
+            started.elapsed().as_secs_f64()
+        );
+        Ok(())
+    })();
+    let removed = git(root, &["worktree", "remove", "--force", &src_s], &[]);
+    result?;
+    removed?;
+    Ok((bin, format!("built now, overlay {key}")))
+}
+
+/// Run `cmd` in its own process group, killed after `bound`. The exit code
+/// (`None` for a signal).
+fn bounded(mut cmd: Command, bound: Duration, what: &str) -> Result<Option<i32>, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("{what}: {e}"))?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => return Ok(s.code()),
+            Ok(None) if started.elapsed() > bound => {
+                #[cfg(unix)]
+                {
+                    let _ = nix::sys::signal::killpg(
+                        nix::unistd::Pid::from_raw(child.id() as i32),
+                        nix::sys::signal::Signal::SIGKILL,
+                    );
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{what} ran past {} s", bound.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => return Err(format!("{what}: wait: {e}")),
+        }
+    }
+}
+
+/// The checked-in ledger of accepted emission differences, from the root.
+pub const LEDGER: &str = "rust/crates/xtask/emit-diff-accepted.toml";
+
+/// One side of an accepted line pair: the exact line (`old` / `new`), or
+/// the SHA-256 of the exact line, in lower-case hex (`old_sha256` /
+/// `new_sha256`), for a line too long to keep in the ledger.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LineMatch {
+    Text(String),
+    Sha256(String),
+}
+
+impl LineMatch {
+    pub fn matches(&self, line: &str) -> bool {
+        match self {
+            LineMatch::Text(t) => t == line,
+            LineMatch::Sha256(h) => *h == sha256_text(line),
+        }
+    }
+}
+
+/// The SHA-256 of `text`, lower-case hex.
+pub fn sha256_text(text: &str) -> String {
+    let mut h = project::sha256::Sha256::new();
+    h.update(text.as_bytes());
+    h.finish().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// One `[[accept]]` entry of [`LEDGER`]: in `project`'s `file`, the base's
+/// line `old` may be the tree's line `new`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Accept {
+    /// The ledger line of its `[[accept]]` header, for the report.
+    pub line: usize,
+    pub base_tag: String,
+    pub project: String,
+    pub file: String,
+    pub old: LineMatch,
+    pub new: LineMatch,
+    pub reason: String,
+}
+
+/// The entries of the ledger text. A subset of TOML: `[[accept]]` tables of
+/// `key = "basic string"` or `key = 'literal string'` lines, `#` comments.
+/// Anything else is an `Err` naming its line.
+pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
+    const KEYS: &[&str] = &[
+        "base_tag",
+        "project",
+        "file",
+        "old",
+        "old_sha256",
+        "new",
+        "new_sha256",
+        "reason",
+    ];
+    const REQUIRED: &[&str] = &["base_tag", "project", "file", "reason"];
+    let mut out = Vec::new();
+    let mut cur: Option<(usize, BTreeMap<String, String>)> = None;
+    let finish = |cur: Option<(usize, BTreeMap<String, String>)>,
+                  out: &mut Vec<Accept>|
+     -> Result<(), String> {
+        let Some((line, mut m)) = cur else {
+            return Ok(());
+        };
+        for k in REQUIRED {
+            if !m.contains_key(*k) {
+                return Err(format!("{LEDGER}:{line}: the entry has no `{k}`"));
+            }
+        }
+        let mut side = |k: &str| -> Result<LineMatch, String> {
+            let hk = format!("{k}_sha256");
+            match (m.remove(k), m.remove(&hk)) {
+                (Some(t), None) => Ok(LineMatch::Text(t)),
+                (None, Some(h))
+                    if h.len() == 64
+                        && h.bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+                {
+                    Ok(LineMatch::Sha256(h))
+                }
+                (None, Some(_)) => Err(format!(
+                    "{LEDGER}:{line}: `{hk}` is not 64 lower-case hex digits"
+                )),
+                _ => Err(format!(
+                    "{LEDGER}:{line}: the entry needs exactly one of `{k}` and `{hk}`"
+                )),
+            }
+        };
+        let old = side("old")?;
+        let new = side("new")?;
+        let mut take = |k: &str| m.remove(k).unwrap_or_default();
+        let e = Accept {
+            line,
+            base_tag: take("base_tag"),
+            project: take("project"),
+            file: take("file"),
+            old,
+            new,
+            reason: take("reason"),
+        };
+        for (k, v) in [
+            ("base_tag", &e.base_tag),
+            ("project", &e.project),
+            ("file", &e.file),
+            ("reason", &e.reason),
+        ] {
+            if v.trim().is_empty() {
+                return Err(format!("{LEDGER}:{line}: `{k}` is empty"));
+            }
+        }
+        if e.old == e.new {
+            return Err(format!(
+                "{LEDGER}:{line}: `old` and `new` are the same line"
+            ));
+        }
+        out.push(e);
+        Ok(())
+    };
+    for (i, raw) in text.lines().enumerate() {
+        let n = i + 1;
+        let l = raw.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if l == "[[accept]]" {
+            finish(cur.take(), &mut out)?;
+            cur = Some((n, BTreeMap::new()));
+            continue;
+        }
+        let Some((k, v)) = l.split_once('=') else {
+            return Err(format!(
+                "{LEDGER}:{n}: not `[[accept]]` and not `key = value`"
+            ));
+        };
+        let k = k.trim();
+        let Some((_, m)) = cur.as_mut() else {
+            return Err(format!("{LEDGER}:{n}: `{k}` before the first `[[accept]]`"));
+        };
+        if !KEYS.contains(&k) {
+            return Err(format!(
+                "{LEDGER}:{n}: unknown key `{k}` (the keys: {})",
+                KEYS.join(", ")
+            ));
+        }
+        let v = toml_string(v.trim()).map_err(|e| format!("{LEDGER}:{n}: `{k}`: {e}"))?;
+        if m.insert(k.to_string(), v).is_some() {
+            return Err(format!("{LEDGER}:{n}: `{k}` twice in one entry"));
+        }
+    }
+    finish(cur, &mut out)?;
+    Ok(out)
+}
+
+/// One TOML basic (`"…"`, with `\\ \" \n \t \r \uXXXX`) or literal (`'…'`)
+/// string, then nothing but a comment.
+fn toml_string(v: &str) -> Result<String, String> {
+    let mut chars = v.char_indices();
+    let (quote, literal) = match chars.next() {
+        Some((_, '"')) => ('"', false),
+        Some((_, '\'')) => ('\'', true),
+        _ => return Err("a value is one quoted string".to_string()),
+    };
+    let mut s = String::new();
+    let mut end = None;
+    while let Some((i, c)) = chars.next() {
+        if c == quote {
+            end = Some(i + 1);
+            break;
+        }
+        if c == '\\' && !literal {
+            match chars.next().map(|(_, c)| c) {
+                Some('\\') => s.push('\\'),
+                Some('"') => s.push('"'),
+                Some('n') => s.push('\n'),
+                Some('t') => s.push('\t'),
+                Some('r') => s.push('\r'),
+                Some('u') => {
+                    let hex: String = (0..4)
+                        .filter_map(|_| chars.next().map(|(_, c)| c))
+                        .collect();
+                    let c = u32::from_str_radix(&hex, 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                        .ok_or(format!("bad escape \\u{hex}"))?;
+                    s.push(c);
+                }
+                other => return Err(format!("unknown escape \\{}", other.unwrap_or(' '))),
+            }
+        } else {
+            s.push(c);
+        }
+    }
+    let end = end.ok_or("the string is not closed (a value is one line)")?;
+    let rest = v[end..].trim();
+    if !(rest.is_empty() || rest.starts_with('#')) {
+        return Err(format!("text after the string: `{rest}`"));
+    }
+    Ok(s)
+}
+
+/// The ledger problems that fail every run, whatever it compares: a stale
+/// entry (its `base_tag` is not [`BASE_TAG`]: that release has the change
+/// now, so the entry goes), an entry two times, and an entry for a project
+/// the gate does not build.
+pub fn ledger_problems(ledger: &[Accept], labels: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, e) in ledger.iter().enumerate() {
+        if e.base_tag != BASE_TAG {
+            out.push(format!(
+                "{LEDGER}:{}: stale entry: its base_tag is {}, the gate's base is {BASE_TAG}; \
+                 the base has this change now, so remove the entry",
+                e.line, e.base_tag
+            ));
+        }
+        if !labels.iter().any(|l| *l == e.project) {
+            out.push(format!(
+                "{LEDGER}:{}: the gate builds no project `{}`",
+                e.line, e.project
+            ));
+        }
+        if ledger[..i]
+            .iter()
+            .any(|o| (&o.project, &o.file, &o.old, &o.new) == (&e.project, &e.file, &e.old, &e.new))
+        {
+            out.push(format!("{LEDGER}:{}: the same entry two times", e.line));
+        }
+    }
+    out
+}
+
+/// Is every difference between `base` and `head` (the texts of `file` in
+/// `project`) a line pair the ledger accepts? `Ok(lines accepted)`, and each
+/// matching entry is marked in `used`; else `Err` naming the first line no
+/// entry accepts. The two texts must have the same number of lines: an entry
+/// accepts a changed line, never an added or removed one.
+pub fn accepted(
+    project: &str,
+    file: &str,
+    base: &str,
+    head: &str,
+    ledger: &[Accept],
+    used: &mut [bool],
+) -> Result<usize, String> {
+    let (b, h): (Vec<&str>, Vec<&str>) = (base.lines().collect(), head.lines().collect());
+    if b.len() != h.len() {
+        return Err(first_difference(base.as_bytes(), head.as_bytes()));
+    }
+    let mut marks = Vec::new();
+    let mut n = 0;
+    for (i, (x, y)) in b.iter().zip(&h).enumerate() {
+        if x == y {
+            continue;
+        }
+        let hit = ledger.iter().position(|e| {
+            e.base_tag == BASE_TAG
+                && e.project == project
+                && e.file == file
+                && e.old.matches(x)
+                && e.new.matches(y)
+        });
+        match hit {
+            Some(j) => {
+                marks.push(j);
+                n += 1;
+            }
+            None => {
+                let cut = |s: &str| s.chars().take(160).collect::<String>();
+                return Err(format!(
+                    " at line {} (no {LEDGER} entry accepts it):\n      base: {}\n      tree: {}",
+                    i + 1,
+                    cut(x),
+                    cut(y)
+                ));
+            }
+        }
+    }
+    if n == 0 {
+        return Err(" in line endings only".to_string());
+    }
+    for j in marks {
+        used[j] = true;
+    }
+    Ok(n)
+}
+
+/// The entries of the `compared` (passed) projects that matched nothing: each
+/// one FAILS (an accepted difference that no longer happens is a stale
+/// claim).
+pub fn unused_entries(ledger: &[Accept], used: &[bool], compared: &[String]) -> Vec<String> {
+    ledger
+        .iter()
+        .zip(used)
+        .filter(|(e, u)| !**u && compared.iter().any(|c| *c == e.project))
+        .map(|(e, _)| {
+            format!(
+                "{LEDGER}:{}: unused entry: {} {} has no such difference from the base; \
+                 remove the entry",
+                e.line, e.project, e.file
+            )
+        })
+        .collect()
+}
+
+fn sha256_of(path: &Path) -> Result<String, String> {
+    for (tool, args) in [("shasum", &["-a", "256"][..]), ("sha256sum", &[][..])] {
+        if let Ok(o) = Command::new(tool).args(args).arg(path).output() {
+            if o.status.success() {
+                if let Some(h) = String::from_utf8_lossy(&o.stdout).split_whitespace().next() {
+                    return Ok(h.to_string());
+                }
+            }
+        }
+    }
+    Err("neither shasum nor sha256sum ran; install one of them".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hashed_wasm_name_is_normalised_and_nothing_else() {
+        assert_eq!(
+            normalise_wasm_name("<script src=\"/main.0123abcdef456789.wasm\"> main.go main.x.wasm"),
+            "<script src=\"/main.<hash>.wasm\"> main.go main.x.wasm"
+        );
+        assert_eq!(
+            normalise_wasm_name("dist/main.deadbeefcafe.wasm"),
+            "dist/main.<hash>.wasm"
+        );
+        assert_eq!(normalise_wasm_name("main.abc.wasm"), "main.abc.wasm");
+    }
+
+    #[test]
+    fn build_identity_assets_and_hidden_files_are_not_compared() {
+        assert!(compared_file("main.go"));
+        assert!(compared_file("go.mod"));
+        assert!(compared_file("Main.sky"));
+        for f in [
+            ".sky-go-peak-bytes",
+            "main.ab12cd34.wasm",
+            "wasm_exec.js.br",
+            "wasm_exec.js.gz",
+            "sky-precompress.json",
+            "app.db",
+        ] {
+            assert!(!compared_file(f), "{f}");
+        }
+        assert!(NOT_COMPARED_DIRS.contains(&"skybuildinfo"));
+    }
+
+    #[test]
+    fn the_expected_count_is_one_per_project() {
+        assert_eq!(EXPECTED, EXAMPLE_PROJECTS + 2);
+    }
+
+    #[test]
+    fn a_difference_names_its_first_line() {
+        let d = first_difference(b"a\nb\nc\n", b"a\nB\nc\n");
+        assert!(d.contains("line 2"), "{d}");
+        assert!(d.contains("base: b") && d.contains("tree: B"), "{d}");
+    }
+
+    fn entry(project: &str, file: &str, old: &str, new: &str) -> String {
+        format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"{project}\"\nfile = \"{file}\"\n\
+             old = '{old}'\nnew = '{new}'\nreason = \"proved by a test\"\n"
+        )
+    }
+
+    #[test]
+    fn the_ledger_parses_basic_and_literal_strings() {
+        let text = format!(
+            "# head\n{}\n[[accept]]\nbase_tag = \"v0.0.1\" # old\nproject = \"p\"\n\
+             file = \"f\"\nold = \"a \\\"q\\\" \\\\ \\u0041\"\nnew = \"b\"\nreason = \"r\"\n",
+            entry("p", "main.go", "x \"y\"", "z")
+        );
+        let l = parse_ledger(&text).unwrap();
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0].old, LineMatch::Text("x \"y\"".to_string()));
+        assert_eq!(l[0].line, 2);
+        assert_eq!(l[1].old, LineMatch::Text("a \"q\" \\ A".to_string()));
+        assert_eq!(l[1].base_tag, "v0.0.1");
+        for bad in [
+            "project = \"p\"\n",
+            "[[accept]]\nproject = \"p\"\n",
+            "[[accept]]\nnope = \"p\"\n",
+            "[[accept]]\nproject = p\n",
+            "[[accept]]\nproject = \"p\n",
+        ] {
+            assert!(parse_ledger(bad).is_err(), "{bad}");
+        }
+        let same = entry("p", "f", "a", "a");
+        assert!(parse_ledger(&same).is_err());
+    }
+
+    #[test]
+    fn a_hashed_side_matches_only_its_exact_line() {
+        // The NIST vector for "abc".
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(sha256_text("abc"), abc);
+        let text =
+            entry("p", "f", "x", "y").replace("old = 'x'", &format!("old_sha256 = \"{abc}\""));
+        let l = parse_ledger(&text).unwrap();
+        let mut used = vec![false];
+        assert_eq!(accepted("p", "f", "abc\n", "y\n", &l, &mut used), Ok(1));
+        assert!(accepted("p", "f", "abd\n", "y\n", &l, &mut [false]).is_err());
+        // Both forms of one side, neither, or a bad digest.
+        for bad in [
+            text.replace("new = 'y'", "new = 'y'\nnew_sha256 = \"x\""),
+            text.replace("new = 'y'\n", ""),
+            text.replace(abc, "ABC"),
+        ] {
+            assert!(parse_ledger(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_matched_entry_passes_and_is_used() {
+        let l = parse_ledger(&entry("p", "main.go", "old", "new")).unwrap();
+        let mut used = vec![false];
+        let got = accepted("p", "main.go", "a\nold\nc\n", "a\nnew\nc\n", &l, &mut used);
+        assert_eq!(got, Ok(1));
+        assert!(used[0]);
+        assert!(unused_entries(&l, &used, &["p".to_string()]).is_empty());
+        assert!(ledger_problems(&l, &["p".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn an_unmatched_difference_fails() {
+        let l = parse_ledger(&entry("p", "main.go", "old", "new")).unwrap();
+        let mut used = vec![false];
+        // Another line, another file, another project, an added line.
+        for (proj, file, base, head) in [
+            ("p", "main.go", "a\nold\n", "b\nnew\n"),
+            ("p", "other.go", "old\n", "new\n"),
+            ("q", "main.go", "old\n", "new\n"),
+            ("p", "main.go", "old\n", "new\nmore\n"),
+        ] {
+            let got = accepted(proj, file, base, head, &l, &mut used);
+            assert!(got.is_err(), "{proj} {file}: {got:?}");
+        }
+        assert!(!used[0], "a failed file marks no entry");
+    }
+
+    #[test]
+    fn an_unused_entry_fails_when_its_project_was_compared() {
+        let l = parse_ledger(&entry("p", "main.go", "old", "new")).unwrap();
+        let used = vec![false];
+        let un = unused_entries(&l, &used, &["p".to_string()]);
+        assert_eq!(un.len(), 1);
+        assert!(un[0].contains("unused entry"), "{}", un[0]);
+        // A subset run that did not build `p` does not judge its entries.
+        assert!(unused_entries(&l, &used, &["q".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn a_stale_base_tag_fails_and_is_never_matched() {
+        let text = entry("p", "main.go", "old", "new").replace(BASE_TAG, "v0.0.1");
+        let l = parse_ledger(&text).unwrap();
+        let probs = ledger_problems(&l, &["p".to_string()]);
+        assert!(probs.iter().any(|p| p.contains("stale entry")), "{probs:?}");
+        let mut used = vec![false];
+        assert!(accepted("p", "main.go", "old\n", "new\n", &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn an_entry_for_no_project_or_twice_fails() {
+        let text = format!(
+            "{}{}",
+            entry("p", "main.go", "old", "new"),
+            entry("p", "main.go", "old", "new")
+        );
+        let l = parse_ledger(&text).unwrap();
+        let probs = ledger_problems(&l, &["q".to_string()]);
+        assert!(
+            probs.iter().any(|p| p.contains("no project `p`")),
+            "{probs:?}"
+        );
+        assert!(probs.iter().any(|p| p.contains("two times")), "{probs:?}");
+    }
+
+    #[test]
+    fn the_checked_in_ledger_parses_and_names_the_base() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let text = std::fs::read_to_string(root.join(LEDGER)).unwrap();
+        let l = parse_ledger(&text).unwrap();
+        for e in &l {
+            assert_eq!(e.base_tag, BASE_TAG, "{LEDGER}:{}", e.line);
+        }
+    }
+}

@@ -43,7 +43,7 @@ require_fresh_compiler "$SKY" "$ROOT"
 source "$ROOT/scripts/lib/with-timeout.sh"
 source "$ROOT/scripts/lib/require-tool.sh"
 require_tool node "install Node.js 20+ (and 'npm ci' for playwright)" || exit 0
-require_tool go "install Go 1.25+ (https://go.dev/dl/)" || exit 0
+require_tool go "install Go 1.26+ (https://go.dev/dl/)" || exit 0
 
 # Projects build in STABLE per-worktree directories through the shared gate
 # build cache (scripts/lib/gate-build-cache.sh), which keys on the project path.

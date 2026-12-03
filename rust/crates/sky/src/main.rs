@@ -18483,9 +18483,9 @@ fn check_library_sources(root: &Path) -> Vec<Finding> {
 }
 
 /// The oldest Go the generated projects build with. `runtime-go/go.mod` and
-/// every generated `go.mod` say `go 1.25.0`; an older Go only builds them by
+/// every generated `go.mod` say `go 1.26.0`; an older Go only builds them by
 /// downloading a newer toolchain, which an offline machine cannot do.
-const GO_FLOOR: (u32, u32) = (1, 25);
+const GO_FLOOR: (u32, u32) = (1, 26);
 
 /// Does Go `maj.minor` meet [`GO_FLOOR`]?
 fn go_meets_floor(maj: u32, minor: u32) -> bool {
@@ -21938,8 +21938,9 @@ echo key > "$ks"
     fn go_floor_matches_the_runtime_go_mod() {
         assert!(!go_meets_floor(1, 22));
         assert!(!go_meets_floor(1, 24));
-        assert!(go_meets_floor(1, 25));
+        assert!(!go_meets_floor(1, 25));
         assert!(go_meets_floor(1, 26));
+        assert!(go_meets_floor(1, 27));
         assert!(go_meets_floor(2, 0));
         let go_mod = include_str!("../../../../runtime-go/go.mod");
         let declared = go_mod

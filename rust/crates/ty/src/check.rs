@@ -8,7 +8,7 @@ use crate::dictkey;
 use crate::exhaustive;
 use crate::infer::Infer;
 use crate::sig::World;
-use crate::tytable::{TyRef, TyTable, TyTableBuilder};
+use crate::tytable::{NodeRef, TyRef, TyTable, TyTableBuilder};
 use crate::{Scheme, Ty};
 use base::{DefId, ModuleId, Span};
 use diagnostics::{Code, Diagnostic, Severity};
@@ -51,43 +51,49 @@ pub struct CheckOutput {
 }
 
 /// The per-body type table the lowerer (doc 07 §2) consumes: the def's result
-/// type, plus a per-expression and per-local type map keyed by arena id.
+/// type, its full signature, plus a per-expression and per-local type map keyed
+/// by arena id.
 ///
 /// This is the value of the `infer(DefId)` tracked query (Stage D-2 — doc 01's
 /// `infer(DefId) -> types, per-region type map`). It is deliberately `no_eq` as
 /// a salsa output (recompute-on-demand is fine; the lowerer is not yet a query),
-/// and the query and database accessor share it behind an `Arc`. It derives
-/// `Clone` for consumers that need an independently mutable result/signature,
-/// such as the tooling-facing `Typer::body_types` API.
+/// and the query and database accessor share it behind an `Arc`. A clone is
+/// cheap: it shares the tables.
 ///
-/// The per-expression and per-local types are stored hash-consed in a
-/// [`TyTable`] (see `tytable.rs` for the measurement that motivates it) behind
-/// an `Arc`, so a clone is cheap and a table costs O(distinct types), not
-/// O(sum of type sizes). [`BodyTypes::expr`] / [`BodyTypes::local`] rebuild the
-/// stored owned `Ty`, so every reader sees exactly the value inference produced.
+/// Every type (the result, the signature, each expression and each local) is
+/// stored hash-consed in ONE [`TyTable`] (see `tytable.rs` for the measurement
+/// that motivates it) behind an `Arc`, so a table costs O(distinct types), not
+/// O(sum of type sizes), and the result's sub-trees are the nodes the
+/// expressions already hold (#350 cause 5a). [`BodyTypes::result`],
+/// [`BodyTypes::signature`], [`BodyTypes::expr`] and [`BodyTypes::local`]
+/// rebuild the stored owned `Ty`, so every reader sees exactly the value
+/// inference produced.
 #[derive(Default, Clone)]
 pub struct BodyTypes {
-    pub result: Option<Ty>,
-    /// The def's FULL inferred type — the arrow spine of the (read-back) param
-    /// types folded over `result` (`p0 -> p1 -> … -> result`). For a nullary def
-    /// this equals `result`. Populated for the tooling layer (hover / inlay) so an
-    /// unannotated function presents `foo : Int -> Int -> Int`, not the body-root
-    /// `result` alone. STRICTLY ADDITIVE + tooling-only: the lowerer reads
-    /// `result`/`exprs`/`locals` and never this field, so codegen is unchanged.
-    pub signature: Option<Ty>,
     tables: Arc<BodyTables>,
 }
 
 #[derive(Default)]
 struct BodyTables {
+    /// The type of the body root.
+    result: Option<TyRef>,
+    /// The def's FULL inferred type: the arrow spine of the (read-back) param
+    /// types folded over `result` (`p0 -> p1 -> … -> result`). For a nullary
+    /// def this equals `result`. Read by the tooling layer (hover / inlay) so an
+    /// unannotated function presents `foo : Int -> Int -> Int`, not the
+    /// body-root `result` alone. The lowerer never reads it, so codegen does
+    /// not depend on it.
+    signature: Option<TyRef>,
     exprs: HashMap<ExprId, TyRef>,
     locals: HashMap<LocalId, TyRef>,
-    table: TyTable,
+    /// The def's own table, or the one table a one-shot lowering shares
+    /// among all its defs ([`BodyTableIntake`]).
+    table: Arc<TyTable>,
 }
 
 impl BodyTypes {
-    /// Build a table from inference's owned per-expression / per-local maps,
-    /// interning every type into one shared [`TyTable`].
+    /// Build a table from inference's owned types, interning every type into
+    /// one shared [`TyTable`].
     pub fn new(
         result: Option<Ty>,
         signature: Option<Ty>,
@@ -103,13 +109,28 @@ impl BodyTypes {
         let mut ls: Vec<(LocalId, Ty)> = locals.into_iter().collect();
         ls.sort_by_key(|(k, _)| k.0);
         let locals = ls.iter().map(|(k, t)| (*k, b.intern(t))).collect();
+        let result = result.as_ref().map(|t| b.intern(t));
+        let signature = signature.as_ref().map(|t| b.intern(t));
         BodyTypes {
-            result,
-            signature,
             tables: Arc::new(BodyTables {
+                result,
+                signature,
                 exprs,
                 locals,
-                table: b.finish(),
+                table: Arc::new(b.finish()),
+            }),
+        }
+    }
+
+    /// A def's references into a table of its own.
+    pub(crate) fn from_staged(s: crate::infer::StagedTables, table: TyTable) -> Self {
+        BodyTypes {
+            tables: Arc::new(BodyTables {
+                result: s.result,
+                signature: s.signature,
+                exprs: s.exprs,
+                locals: s.locals,
+                table: Arc::new(table),
             }),
         }
     }
@@ -118,14 +139,82 @@ impl BodyTypes {
     /// hash-consed [`TyTable`] (`Infer::infer_def_tables`).
     pub(crate) fn from_tables(t: crate::infer::TypedTables) -> Self {
         BodyTypes {
-            result: t.result,
-            signature: t.signature,
             tables: Arc::new(BodyTables {
+                result: t.result,
+                signature: t.signature,
                 exprs: t.exprs,
                 locals: t.locals,
-                table: t.table,
+                table: Arc::new(t.table),
             }),
         }
+    }
+
+    /// Count this value's table as one a build keeps (`body_table_nodes`):
+    /// a def table the `infer` memo holds, or a tooling table. A one-shot
+    /// lowering's per-def tables are dropped as they are taken in, so they
+    /// are not counted; [`BodyTableIntake::freeze`] counts the shared one.
+    pub(crate) fn count_retained(self) -> Self {
+        crate::counters::BODY_TABLE_NODES.add(self.tables.table.payload_units());
+        self
+    }
+
+    /// Every reference this value holds, keys sorted (tests that compare two
+    /// ways of building one table).
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn refs_for_test(
+        &self,
+    ) -> (
+        Option<TyRef>,
+        Option<TyRef>,
+        Vec<(ExprId, TyRef)>,
+        Vec<(LocalId, TyRef)>,
+    ) {
+        let t = &self.tables;
+        let mut es: Vec<(ExprId, TyRef)> = t.exprs.iter().map(|(k, r)| (*k, *r)).collect();
+        es.sort_by_key(|(k, _)| u32::from(k.into_raw()));
+        let mut ls: Vec<(LocalId, TyRef)> = t.locals.iter().map(|(k, r)| (*k, *r)).collect();
+        ls.sort_by_key(|(k, _)| k.0);
+        (t.result, t.signature, es, ls)
+    }
+
+    /// Whether `self` and `other` point into the same table, so a reference
+    /// of one is valid in the other.
+    pub fn shares_table(&self, other: &BodyTypes) -> bool {
+        Arc::ptr_eq(&self.tables.table, &other.tables.table)
+    }
+
+    /// The identity of the table this value points into (its address), for
+    /// a reader that memoises by [`TyRef`] to check that every reference it
+    /// was given came from that one table.
+    pub fn table_id(&self) -> usize {
+        Arc::as_ptr(&self.tables.table) as usize
+    }
+
+    /// The type of the body root, rebuilt. A nullary def's whole type; a
+    /// function's type after its value parameters.
+    pub fn result(&self) -> Option<Ty> {
+        let t = &self.tables;
+        t.result.map(|r| t.table.get(r))
+    }
+
+    /// The table reference of the body root's type.
+    pub fn result_ref(&self) -> Option<TyRef> {
+        self.tables.result
+    }
+
+    /// The head name of the result type when it is a nominal application
+    /// (`Ty::App(name, _)`), without rebuilding its arguments.
+    pub fn result_app_name(&self) -> Option<&base::Name> {
+        let t = &self.tables;
+        t.result.and_then(|r| t.table.app_name(r))
+    }
+
+    /// The def's full inferred type (`p0 -> … -> result`), rebuilt. For the
+    /// tooling layer: the lowerer reads [`BodyTypes::result`].
+    pub fn signature(&self) -> Option<Ty> {
+        let t = &self.tables;
+        t.signature.map(|r| t.table.get(r))
     }
 
     /// The inferred type of expression `e`, if one was recorded.
@@ -153,13 +242,18 @@ impl BodyTypes {
         self.tables.locals.get(&l).copied()
     }
 
-    /// Rebuild the owned type at `r` (a reference from [`BodyTypes::expr_ref`] /
-    /// [`BodyTypes::local_ref`] of THIS table).
+    /// Rebuild the owned type at `r` (a reference from [`BodyTypes::expr_ref`],
+    /// [`BodyTypes::local_ref`] or [`BodyTypes::result_ref`] of THIS value).
     pub fn get_ref(&self, r: TyRef) -> Ty {
         self.tables.table.get(r)
     }
 
-    /// The hash-consed table the references of this def point into.
+    /// The hash-consed table every reference of this value points into: the
+    /// result, the signature, the expressions and the locals of this def, and,
+    /// after a one-shot lowering's [`BodyTableIntake`], those of every other
+    /// def of the lowering too. A reader that walks it node by node (the
+    /// lowerer's `goty_ref`) must use it only with references from a value
+    /// that [`BodyTypes::shares_table`] with this one.
     pub fn table(&self) -> &TyTable {
         &self.tables.table
     }
@@ -188,10 +282,123 @@ impl BodyTypes {
         self.tables.exprs.len()
     }
 
-    /// Distinct type nodes held by this table — its memory measure.
+    /// Distinct type nodes of the table this value points into (the result,
+    /// the signature, the expressions and the locals together, of this def
+    /// alone or of every def sharing the table): its memory measure.
     pub fn distinct_type_nodes(&self) -> usize {
         self.tables.table.node_count()
     }
+}
+
+/// One type table for every def a lowering reads (#350 cause 5).
+///
+/// A one-shot lowering (`lower::LowerConfig::one_shot`, the CLI build) infers
+/// each def once and reads its types straight into this ONE table
+/// ([`crate::compute_body_types_into`], #350 C3): no def has a table of its
+/// own, and nothing is interned twice. The defs of a program hold each
+/// distinct type once between them: the `Model` every whole-model def
+/// mentions is one record node, not one per def, and is read out of its
+/// ground descriptor once for the lowering. [`BodyTableIntake::freeze`] turns
+/// the builder into one shared [`TyTable`] and hands back, in intake order, a
+/// [`BodyTypes`] per def whose maps point into it.
+///
+/// The defs are read in DefId order, so the table is numbered as
+/// re-interning each def's own table in that order numbers it
+/// ([`BodyTableIntake::add`], the reference the property test
+/// `one_shot_numbering_is_the_reintern_numbering` compares with): a node is
+/// numbered at its first intern in either form, and the memos of the direct
+/// form only skip nodes the table already holds. A reference never changes
+/// after it is handed out: freezing moves the nodes, it never renumbers them.
+#[derive(Default)]
+pub struct BodyTableIntake {
+    target: crate::infer::ReadBackTarget,
+    staged: Vec<crate::infer::StagedTables>,
+}
+
+impl Default for crate::infer::ReadBackTarget {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BodyTableIntake {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Re-intern `types` (a def's own table) into the shared builder and drop
+    /// its own table. Returns the def's position in the
+    /// [`BodyTableIntake::freeze`] output. The reference form of the direct
+    /// intake ([`crate::compute_body_types_into`]), kept for the tests that
+    /// compare the two.
+    pub fn add(&mut self, types: BodyTypes) -> usize {
+        let t = &types.tables;
+        // A table stores a node after its children (`TableBuilder::intern_node`
+        // is only ever given interned children), so one pass in storage order
+        // maps every node: a child's new reference is known before its parent.
+        let mut remap: Vec<TyRef> = Vec::with_capacity(t.table.node_count());
+        for (r, node) in t.table.iter_nodes() {
+            let node = node.map_refs(|c| {
+                assert!(
+                    c.index() < r.index(),
+                    "a body table stores a child after its parent"
+                );
+                remap[c.index()]
+            });
+            remap.push(self.target.intern_node(node));
+        }
+        let map = |r: &TyRef| remap[r.index()];
+        self.push(crate::infer::StagedTables {
+            result: t.result.as_ref().map(map),
+            signature: t.signature.as_ref().map(map),
+            exprs: t.exprs.iter().map(|(k, r)| (*k, map(r))).collect(),
+            locals: t.locals.iter().map(|(k, r)| (*k, map(r))).collect(),
+        })
+    }
+
+    /// The table the defs are read into.
+    pub(crate) fn target(&mut self) -> &mut crate::infer::ReadBackTarget {
+        &mut self.target
+    }
+
+    /// Take one def's references (into [`BodyTableIntake::target`]).
+    /// Returns its position in the [`BodyTableIntake::freeze`] output.
+    pub(crate) fn push(&mut self, staged: crate::infer::StagedTables) -> usize {
+        self.staged.push(staged);
+        self.staged.len() - 1
+    }
+
+    /// Freeze the builder into the one shared table and return each def's
+    /// [`BodyTypes`], in the order the defs were added. Every one shares the
+    /// same table ([`BodyTypes::shares_table`]). Adds the shared table's
+    /// payload to `body_table_nodes` once: no def had a table of its own.
+    pub fn freeze(self) -> Vec<BodyTypes> {
+        let table = Arc::new(self.target.finish());
+        crate::counters::BODY_TABLE_NODES.add(table.payload_units());
+        self.staged
+            .into_iter()
+            .map(|s| BodyTypes {
+                tables: Arc::new(BodyTables {
+                    result: s.result,
+                    signature: s.signature,
+                    exprs: s.exprs,
+                    locals: s.locals,
+                    table: Arc::clone(&table),
+                }),
+            })
+            .collect()
+    }
+}
+
+/// The head of a value signature ([`Typer::value_sig_head`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SigHead {
+    /// A nominal application, by its folded name.
+    App(crate::Name),
+    /// A function, a record, a tuple or the unit type.
+    Structural,
+    /// A type variable, or an error.
+    Open,
 }
 
 /// A reusable typed view of a whole program (stdlib + deps + entry). The world
@@ -242,8 +449,8 @@ impl<'a> Typer<'a> {
         let mut infer = Infer::new(&self.world, self.db.as_sky_db())
             .with_self_def(Some(def))
             .with_inferred(true)
-            .with_expected(self.world.value_sigs.get(&def).cloned());
-        BodyTypes::from_tables(infer.infer_def_tables(body))
+            .with_expected_sig(self.world.value_sigs().get(&def));
+        BodyTypes::from_tables(infer.infer_def_tables(body)).count_retained()
     }
 
     /// Logical Task heads at selected sites, with exactly the signature/self
@@ -257,7 +464,7 @@ impl<'a> Typer<'a> {
         let mut infer = Infer::new(&self.world, self.db.as_sky_db())
             .with_self_def(Some(def))
             .with_inferred(true)
-            .with_expected(self.world.value_sigs.get(&def).cloned());
+            .with_expected_sig(self.world.value_sigs().get(&def));
         infer.infer_def_task_heads(body, selected)
     }
 
@@ -269,41 +476,56 @@ impl<'a> Typer<'a> {
     }
 
     /// The declared/derived scheme for a top-level value def, if known.
-    pub fn value_sig(&self, def: DefId) -> Option<&Scheme> {
-        self.world.value_sigs.get(&def)
+    pub fn value_sig(&self, def: DefId) -> Option<Scheme> {
+        self.world.value_sigs().get_scheme(&def)
+    }
+
+    /// The head of `def`'s value signature (declared, else derived), read
+    /// from the store without building the type. `None` when the def has no
+    /// signature.
+    pub fn value_sig_head(&self, def: DefId) -> Option<SigHead> {
+        use crate::tytable::TyNode;
+        let s = self.world.value_sigs().get(&def)?;
+        Some(match s.ty().node() {
+            TyNode::App(n, _) => SigHead::App(n.clone()),
+            TyNode::Fun(..) | TyNode::Record(..) | TyNode::Tuple(_) | TyNode::Unit => {
+                SigHead::Structural
+            }
+            TyNode::Var(_) | TyNode::Error => SigHead::Open,
+        })
     }
 
     /// The scheme for a constructor by its own DefId (union member).
-    pub fn ctor_sig_by_def(&self, def: DefId) -> Option<&Scheme> {
-        self.world.ctors_by_def.get(&def)
+    pub fn ctor_sig_by_def(&self, def: DefId) -> Option<Scheme> {
+        self.world.ctors_by_def().get_scheme(&def)
     }
 
     /// A compiler-builtin constructor's scheme (`Just`, `Ok`, `True`, …). The
     /// builtins are seeded by bare name and carry no per-def entry, so
     /// `ctor_sig_by_def` misses them; the tooling layer asks by name.
-    pub fn builtin_ctor_sig(&self, name: &str) -> Option<&Scheme> {
-        self.world.ctors.get(name)
+    pub fn builtin_ctor_sig(&self, name: &str) -> Option<Scheme> {
+        self.world.ctors().get_scheme(name)
     }
 
     /// A kernel function's scheme, keyed as `Res::Kernel { module, func }` is
     /// (pseudo-module, func) — the tooling layer's hover on a stdlib call.
-    pub fn kernel_sig(&self, module: &str, func: &str) -> Option<&Scheme> {
+    pub fn kernel_sig(&self, module: &str, func: &str) -> Option<Scheme> {
         self.world
-            .kernel_sigs
-            .get(&(module.to_string(), func.to_string()))
+            .kernel_sigs()
+            .get_scheme(&(module.to_string(), func.to_string()))
     }
 
     /// The CHECK-ONLY precise scheme of a kernel function (`modBy`), when the
     /// lowering-facing `kernel_sig` has none — what the checker holds a call to.
-    pub fn check_kernel_sig(&self, module: &str, func: &str) -> Option<&Scheme> {
+    pub fn check_kernel_sig(&self, module: &str, func: &str) -> Option<Scheme> {
         self.world
-            .check_kernel_sigs
-            .get(&(module.to_string(), func.to_string()))
+            .check_kernel_sigs()
+            .get_scheme(&(module.to_string(), func.to_string()))
     }
 
     /// The pass-3 inferred scheme for an unannotated stdlib combinator, if any.
-    pub fn inferred_sig(&self, def: DefId) -> Option<&Scheme> {
-        self.world.inferred_sigs.get(&def)
+    pub fn inferred_sig(&self, def: DefId) -> Option<Scheme> {
+        self.world.inferred_sigs().get_scheme(&def)
     }
 
     /// The checker's scheme for an UNANNOTATED def, when it carries a
@@ -333,9 +555,8 @@ impl<'a> Typer<'a> {
     pub fn any_filled_sig(&self, def: DefId) -> Option<Scheme> {
         self.db
             .check_world()
-            .any_result_check_sigs
-            .get(&def)
-            .cloned()
+            .any_result_check_sigs()
+            .get_scheme(&def)
     }
 }
 
@@ -354,7 +575,7 @@ fn ffi_stdlib_only_text(world: &World, member: &str, symbol: Option<&str>) -> (S
             .and_then(|s| s.split_once('_'))
             .filter(|(m, f)| {
                 world
-                    .kernel_sigs
+                    .kernel_sigs()
                     .contains_key(&(m.to_string(), f.to_string()))
             })
             .map(|(m, f)| format!(" (for `{}`, that is `{m}.{f}`)", symbol.unwrap_or_default()))
@@ -830,19 +1051,9 @@ struct DictKeyScan {
 }
 
 impl DictKeyScan {
-    /// Fold one type — a declared signature, or one expression's inferred type —
-    /// into the scan.
-    fn add(&mut self, t: &Ty, def_name: &str, span: Option<Span>, from_annotation: bool) {
-        self.add_keys(
-            &dictkey::unsupported_keys(t),
-            def_name,
-            span,
-            from_annotation,
-        );
-    }
-
     /// Fold one type's offending keys (as [`dictkey::unsupported_keys`] lists
-    /// them) into the scan.
+    /// them) into the scan: a declared signature's or one expression's
+    /// inferred type's.
     fn add_keys(&mut self, keys: &[Ty], def_name: &str, span: Option<Span>, from_annotation: bool) {
         for key in keys.iter().cloned() {
             let rendered = key.render_pretty();
@@ -1004,8 +1215,24 @@ fn check_modules_with_world_reporting(
     to_check: &[ModuleId],
     report_types: bool,
 ) -> CheckOutput {
+    // One ground descriptor cache for every inference run of this check
+    // (#350 C2): a ground sub-tree many signatures share is built once.
+    // Caller-owned, dropped when the check returns.
+    let _shapes = crate::ground_shape_scope(&world);
     let sky = db.as_sky_db();
     let mut out = CheckOutput::default();
+    // One table for the recorded expression types of every def this check
+    // scans (#350 C3), with the `[E2008]` key lists of its nodes: a type many
+    // defs share (the `Model` of every whole-model def) is read back and
+    // scanned once for the check, not once per def. Local to this call: no
+    // reference into it leaves the check (`CheckOutput` holds none).
+    let mut recorded_target = crate::infer::ReadBackTarget::new();
+    let mut key_memo = HashMap::new();
+    // The `[E2008]` key lists of the declared signatures, per stored node of
+    // the world (#350 C5): the `Model` every whole-model annotation names is
+    // scanned once for the check. The keys name the world's store, which
+    // outlives this call.
+    let mut sig_key_memo = HashMap::new();
 
     // Elm-like import-cycle rejection. An app-module import cycle otherwise
     // leaves the cycle's unannotated defs at wildcard flex (the sig pass defers
@@ -1099,6 +1326,27 @@ fn check_modules_with_world_reporting(
         if recursive_alias_declared {
             continue;
         }
+        // A declaration whose type is too large to expand (an alias chain
+        // that grows at each step) was stored as the error type: report it
+        // here, once per declaration (`World::expand_in_store`).
+        let file = resolved.def_spans.first().map(|(_, s)| s.file);
+        for o in world.oversized.iter().filter(|o| o.module == mid) {
+            out.type_errors += 1;
+            out.diagnostics.push(Diagnostic {
+                severity: Severity::Error,
+                code: Code("E2001".to_string()),
+                message: crate::sig::type_too_large_message(),
+                labels: file
+                    .map(|f| {
+                        vec![diagnostics::Label {
+                            span: Span::new(f, o.range.0, o.range.1),
+                            message: "this type".into(),
+                        }]
+                    })
+                    .unwrap_or_default(),
+                suggestion: None,
+            });
+        }
         let names: HashMap<base::DefId, String> = resolved
             .top_defs
             .iter()
@@ -1179,8 +1427,8 @@ fn check_modules_with_world_reporting(
                     if module.as_str() != "Ffi"
                         && hir::kernel_functions(module.as_str()).is_none()
                         && !STDLIB_ONLY_FFI.contains(&func.as_str())
-                        && !world.kernel_sigs.contains_key(&key)
-                        && !world.check_kernel_sigs.contains_key(&key)
+                        && !world.kernel_sigs().contains_key(&key)
+                        && !world.check_kernel_sigs().contains_key(&key)
                     {
                         out.name_errors += 1;
                         out.diagnostics.push(Diagnostic {
@@ -1346,10 +1594,10 @@ fn check_modules_with_world_reporting(
             // rejected. Unannotated defs keep the lenient body-only inference
             // that preserves accept-parity. Scoped to `to_check` (never the
             // trusted stdlib) so only app-code annotations are tightened.
-            let inferred = match world.value_sigs.get(def) {
+            // Read from the world's store, not rebuilt (#350 C5).
+            let inferred = match world.value_sigs().get(def) {
                 Some(scheme) => {
-                    let scheme = scheme.clone();
-                    infer.infer_def_against(body, &scheme);
+                    infer.infer_def_against_sig(body, scheme);
                     None
                 }
                 None => infer.infer_def(body),
@@ -1410,8 +1658,19 @@ fn check_modules_with_world_reporting(
             // would miss). `dictkey::classify` is SILENT on anything not pinned
             // to a concrete type, so a key-polymorphic `Dict k v` — ordinary,
             // valid Sky — never fires. See `dictkey.rs` for that rule.
-            if let Some(scheme) = world.value_sigs.get(def) {
-                dict_keys.add(&scheme.ty, &dname, anno_spans.get(&dname).copied(), true);
+            if let Some(scheme) = world.value_sigs().get(def) {
+                // The test reference scans the owned rebuild.
+                #[cfg(test)]
+                let keys = if crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.get()) {
+                    std::rc::Rc::new(dictkey::unsupported_keys(&scheme.to_ty()))
+                } else {
+                    dictkey::unsupported_keys_sig(scheme.ty(), &mut sig_key_memo)
+                };
+                #[cfg(not(test))]
+                let keys = dictkey::unsupported_keys_sig(scheme.ty(), &mut sig_key_memo);
+                if !keys.is_empty() {
+                    dict_keys.add_keys(&keys, &dname, anno_spans.get(&dname).copied(), true);
+                }
             }
             // Read the solved per-expression types ONCE (the accessor `mem::take`s
             // its buffer, so a second call returns empty) into one hash-consed
@@ -1419,7 +1678,8 @@ fn check_modules_with_world_reporting(
             // which its first-seen dedup depends on; each distinct type's key
             // list is computed once. The scans below look types up by `ExprId`
             // (last recording wins) and rebuild only what they read.
-            let (recorded, table) = infer.recorded_expr_table();
+            let recorded = infer.recorded_expr_table_into(&mut recorded_target);
+            let table = recorded_target.table();
             // The scans after inference read the body with this run's bind-line
             // choices in place (the check path's choice, the one every later
             // pass reads through `TyDb::elaborated_body_of`;
@@ -1433,14 +1693,12 @@ fn check_modules_with_world_reporting(
             // The solved snapshot owns its data. No scan below needs the UF,
             // inference environments or local/generalisation scratch.
             drop(infer);
-            let mut key_memo = HashMap::new();
             for (e, r) in &recorded {
-                let keys = dictkey::unsupported_keys_ref(&table, *r, &mut key_memo);
+                let keys = dictkey::unsupported_keys_ref(table, *r, &mut key_memo);
                 if !keys.is_empty() {
                     dict_keys.add_keys(&keys, &dname, body.expr_span(*e), false);
                 }
             }
-            drop(key_memo);
 
             // ---- [E2009] un-derivable codec element ---------------------
             //
@@ -1452,7 +1710,7 @@ fn check_modules_with_world_reporting(
             // the witness's collection element is a genuinely-free inference var
             // (concrete / rigid-quantifier elements are silent — see
             // `codec_elem.rs`).
-            let expr_ty = crate::tytable::ExprTypes::new(&recorded, &table);
+            let expr_ty = crate::tytable::ExprTypes::new(&recorded, table);
             codec_elem::scan_body(post, &expr_ty, sky, &dname, &mut codec_elems);
 
             // ---- [E2010] form-submit handler ---------------------------
@@ -1491,7 +1749,7 @@ fn check_modules_with_world_reporting(
                 if name.is_empty() {
                     continue;
                 }
-                let (ty, declared) = match world.value_sigs.get(def) {
+                let (ty, declared) = match world.value_sigs().get_scheme(def) {
                     Some(s) => (s.ty.clone(), true),
                     None => (inferred.unwrap_or(Ty::Error), false),
                 };

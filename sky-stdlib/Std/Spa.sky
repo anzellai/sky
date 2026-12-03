@@ -336,8 +336,10 @@ withPersistExcludeFields =
 
 
 -- | The input Msgs that may run while a given hold RPC is in flight
--- (v0.29.0). Each item is `"<Hold> <Input>"`: two `Msg` constructor names.
--- Without it, every Msg that arrives during a hold waits until the hold's
+-- (v0.29.0). Each item is `"<Hold> … | <Input> …"`: `Msg` constructor names,
+-- and each input may run during each hold (since v0.32.5 the split writes one
+-- item per group of holds with the same inputs). An item `"<Hold> <Input>"`
+-- is one pair. Without it, every Msg that arrives during a hold waits until the hold's
 -- result has run. The auto-split lists a pair only when the input arm is
 -- client code with no command whose model fields do not meet the hold's
 -- result, its follow-ups or `subscriptions`, so running it early gives the

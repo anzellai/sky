@@ -15,12 +15,15 @@ impl Ctx<'_> {
                 if params.len() != 1 {
                     return None;
                 }
-                Some((params[0].clone(), callee.module_name.clone()))
+                Some((*d, callee.module_name.clone()))
             }),
             _ => None,
         };
-        if let Some((param, module)) = real {
-            let ty = self.goty_in(&param, &module);
+        if let Some((d, module)) = real {
+            let ty = self
+                .def_param_gotys(d, &module)
+                .and_then(|ps| ps.into_iter().next())
+                .unwrap_or(super::GoTy::Any);
             super::GoExpr::new(
                 super::GoExprKind::GenericCall("rt.SpaModelInputType".into(), vec![ty], vec![]),
                 super::GoTy::Any,
@@ -34,18 +37,16 @@ impl Ctx<'_> {
     // Preserve the actual ABI shared by Full, Prepare and Finish. A matching
     // HIR expression alone does not certify the coercions at callback entry.
     fn spa_model_callback_abi(&mut self, expr: ExprId) -> Option<(Vec<super::GoTy>, super::GoTy)> {
-        let (params, result, module) = match &self.body.exprs[expr] {
+        let (d, module) = match &self.body.exprs[expr] {
             Expr::Var(Res::Def(d)) => self.defs.get(d).and_then(|callee| {
-                Some((
-                    self.def_param_tys.get(d)?.clone(),
-                    self.def_result_tys.get(d)?.clone(),
-                    callee.module_name.clone(),
-                ))
+                self.def_param_tys.get(d)?;
+                self.def_result_tys.get(d)?;
+                Some((*d, callee.module_name.clone()))
             }),
             _ => None,
         }?;
-        let params = params.iter().map(|t| self.goty_in(t, &module)).collect();
-        let result = self.goty_in(&result, &module);
+        let params = self.def_param_gotys(d, &module)?;
+        let result = self.def_result_goty(d, &module)?;
         Some((params, result))
     }
 

@@ -55,6 +55,10 @@ fn code_lines(text: &str) -> Vec<&str> {
 /// example.
 const RUST_ENUMERATORS: &[(&str, &str)] = &[
     (
+        "rust/crates/xtask/src/emit_diff.rs",
+        "ci_excluded::is_ci_excluded",
+    ),
+    (
         "rust/crates/xtask/src/main.rs",
         "ci_excluded::is_ci_excluded",
     ),
@@ -128,6 +132,11 @@ const RUST_ENUMERATORS: &[(&str, &str)] = &[
     ),
     (
         "rust/crates/project/src/harvest_identity_tests.rs",
+        "76-ai-shell-command",
+    ),
+    ("rust/crates/project/src/build.rs", "76-ai-shell-command"),
+    (
+        "rust/crates/sky/tests/spa_hold_free_table.rs",
         "76-ai-shell-command",
     ),
 ];

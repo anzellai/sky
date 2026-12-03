@@ -421,7 +421,8 @@ jobs:
   # ────────────────────────────────────────────────────────────────
   verify-ci-green:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # The wait below is 70 min; 75 leaves 5 for setup.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Offline CI-backed release preflight contracts
@@ -435,17 +436,23 @@ jobs:
           set -euo pipefail
           sha="${{ github.sha }}"
           echo "Requiring a green per-commit ci-green for $sha before releasing."
-          # Wait up to 45 min (90 x 30 s). ci-green takes 16-23 min and the tag
+          # Wait up to 70 min (140 x 30 s). ci-green took 16-23 min, and up to
+          # ~47 min once the macOS determinism job grew (2026-12-03: median
+          # 25, max 30.5 min, bound now 40). The tag
           # is often pushed while it still runs; the old 10 min window failed
           # on attempt 1 of every release. A failed, cancelled, timed out,
           # action_required or stale ci-green fails at once. With no check run,
           # a queued or running rust-ci.yml run keeps the wait going, and none
           # after 5 min fails with "ci-green absent".
-          python3 -I -B scripts/ci/wait-ci-green.py "${{ github.repository }}" "$sha" 90 30 300
+          python3 -I -B scripts/ci/wait-ci-green.py "${{ github.repository }}" "$sha" 140 30 300
 
   gate-core:
     runs-on: ubuntu-latest
-    # Workspace tests EXCEPT the `sky` crate, which runs in gate-core-sky-1..6.
+    # Workspace tests EXCEPT the `sky` crate, which runs in gate-core-sky-1..6,
+    # and the `ty` crate, which runs in gate-core-ty (v0.32.5: run 46975970320
+    # was cancelled at 25 min in the ty unit tests, whose differentials over
+    # the stdlib, the corpora and every example grew with #350; rust-ci.yml
+    # splits ty out the same way, as test-ty).
     # They took ~37 min on the runner at v0.25.18 (run 36122173135), so the
     # corpus gates + coerce-floor + doc examples that used to follow them here
     # moved to gate-corpus. At v0.27.0 the sky crate alone outgrew the job: run
@@ -465,17 +472,41 @@ jobs:
 
       # `--exclude sky`: the sky crate runs in gate-core-sky-1..6 below, sliced
       # by test with nextest. Doctests still run here (`cargo test` runs them;
-      # nextest does not, and sky is bin-only, so it has none).
-      - name: Workspace tests (every crate except sky)
+      # nextest does not, and sky is bin-only, so it has none). `--exclude ty`:
+      # gate-core-ty below.
+      - name: Workspace tests (every crate except sky and ty)
         working-directory: rust
         env:
           SKY_LIVE_TESTS: require
-        run: cargo test --workspace --exclude sky --locked
+        run: cargo test --workspace --exclude sky --exclude ty --locked
 
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
+
+  # gate-core-ty — the `ty` crate's tests (unit, corpus and doctests), split
+  # out of gate-core as rust-ci.yml's test-ty is. Measured on an M-series Mac
+  # at v0.32.5, debug profile: the heaviest unit tests are the #350
+  # differentials (checker_diagnostics_match_owned_schemes, world_is_the_same_
+  # with_and_without_fast_paths and their siblings), each a whole check of
+  # every corpus program and example several ways. Estimate ~8 min compile
+  # and ~8 min tests on the runner; timeout 1.5x, rounded up.
+  gate-core-ty:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # No compiler install: the ty tests drive no `sky-out/sky` (Go is set
+      # up for the RE2 differential).
+      - uses: ./.github/actions/gate-setup
+        with:
+          install-compiler: 'false'
+      - name: Tests — ty (unit, corpus accept/reject/infer, doctests)
+        working-directory: rust
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo test -p ty --locked
 
   # gate-core-sky-1..6 — the `sky` crate's tests, split out of gate-core.
   # `cargo nextest run -p sky --partition slice:k/6`: slice splits the whole
@@ -1122,7 +1153,8 @@ jobs:
 
   gate-falsifiers-5:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Measured 2026-12-03 over 6 release runs: max 37.8 min. 55 keeps ~1.45x.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -1638,7 +1670,8 @@ jobs:
   # cgo and why the embedded-supervisor tests need real binaries on the runner).
   gate-race-1:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Measured 2026-12-03 over 6 release runs: max 17.6 min. 26 keeps ~1.5x.
+    timeout-minutes: 26
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
@@ -2402,8 +2435,15 @@ jobs:
   # `sky build --target web:app` of the synthetic large Sky.Spa app (`xtask
   # bench-gen --spa`, 1400 Model fields and arms, 16 modules), sampling the
   # RSS of every process under the `sky` it starts (the parent, both legs,
-  # every Go tool), must peak at most 3.3 GB (the measured peak plus 15%). It runs alone on its runner, so nothing else
-  # shares the memory it measures; gate-app skips it by name.
+  # every Go tool). It builds the app twice, each with a cold Go cache: with
+  # the legs in order (SKY_BUILD_SERIAL=1) the tree must peak at most 2.9 GB
+  # (the measured peak plus 15%), and with the default leg plan (the legs
+  # beside each other on this 16 GB runner) at most the plan's own estimate
+  # of both legs and at most 4.4 GB (3904 MB measured here plus 15%). The
+  # two cold builds take 4 min on a 16 GB Mac and, from the one-build runs
+  # here (3 to 9 min), at most about 15 min with the test's own compile,
+  # inside the 45 min timeout, which is unchanged. It runs alone on its runner, so nothing else shares the memory
+  # it measures; gate-app skips it by name.
   gate-build-memory:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -2413,11 +2453,63 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
-      - name: 'Gate — a large web:app build peaks at most 3.3 GB (whole process tree)'
+      - name: 'Gate — a large web:app build peaks at most 2.9 GB in order, and within the leg plan and 4.4 GB by default (whole process tree)'
         working-directory: rust
         env:
           SKY_LIVE_TESTS: require
         run: cargo test -p sky --locked --test spa_build_tree_peak -- --ignored --nocapture
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # gate-emit-diff: the tree's compiler emits byte for byte the Go of a base
+  # compiler (#350, v0.32.5; docs/tooling/gate-harness.md). Every example (with
+  # its sky.toml target) and the large Sky.Spa app at N = 24 and 160 for
+  # web:app, the .split Sky sources included, are built twice from one scratch
+  # path, with the build identity pinned. The base is the release asset of
+  # `emit_diff::BASE_TAG` while sky-stdlib/ and runtime-go/ are unchanged since
+  # that tag; otherwise it is that tag's compiler built with this tree's
+  # sky-stdlib/ and runtime-go/, so the gate measures only what the compiler
+  # emits. `emit-diff --prepare-base` chooses (and builds) it once, in its own
+  # bounded step, and says which base and why; the later steps reuse it from
+  # ~/.cache/sky/emit-diff (not saved between runs: a release saves no
+  # cache). A difference the compiler makes on purpose is accepted only by an
+  # exact entry of rust/crates/xtask/emit-diff-accepted.toml for this
+  # BASE_TAG. The falsifier runs first: it re-proves the gate (its mutation
+  # adds a Go comment to every main.go) and writes the proof the verdict line
+  # then requires.
+  gate-emit-diff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          go-cache-family: go-sweep
+      - name: Generate the FFI surface of every example that declares a dependency (sky install)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- emit-diff --install
+      # A cold `cargo build --release -p sky` of the base tag is ~15-20 min on
+      # this runner (the build job's own estimate); 45 min is room for that.
+      - name: Choose the emit-diff base (build the base tag with this tree's runtime and stdlib when they changed)
+        working-directory: rust
+        timeout-minutes: 45
+        run: cargo run --release --locked -q -p xtask -- emit-diff --prepare-base
+      - name: Falsifier verification (emit-diff)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only emit-diff
+      - name: Gate harness (T4 - emit-diff, every project's emitted Go equals the base's) with proof requirement
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --tier t4 --require-proofs --only emit-diff
+      - name: Retain falsifier proof ledger
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2520,6 +2612,7 @@ jobs:
       - verify-ci-green
       - build
       - gate-core
+      - gate-core-ty
       - gate-core-sky-1
       - gate-core-sky-2
       - gate-core-sky-3
@@ -2566,6 +2659,7 @@ jobs:
       - gate-coerce-floor
       - gate-build-perf
       - gate-build-memory
+      - gate-emit-diff
       - gate-postgres-licence
       - gate-ai-unsloth
     runs-on: ubuntu-latest

@@ -38,7 +38,8 @@ fn compare_drains(infer: &mut Infer<'_>, what: &str) -> Option<String> {
         want_l.insert(*l, t);
     }
     for share in [false, true] {
-        let mut sink = ReadBackSink::new().with_subroot_sharing(share);
+        let mut target = ReadBackTarget::new();
+        let mut sink = ReadBackSink::into_target(&mut target).with_subroot_sharing(share);
         let mut got_e: HashMap<ExprId, TyRef> = HashMap::new();
         for (e, tv) in &exprs {
             let r = infer.read_back_ref(*tv, &mut sink);
@@ -147,10 +148,13 @@ fn drive<'a>(
     mode: Mode,
     no_fast: bool,
 ) -> (Infer<'a>, String) {
-    drive_with(world, db, def, body, mode, no_fast, false)
+    drive_with(world, db, def, body, mode, no_fast, false, false)
 }
 
-/// [`drive`], also with the frozen ground sub-trees off (`no_ground`, #350).
+/// [`drive`], also with the frozen ground sub-trees off (`no_ground`, #350),
+/// or with every declared scheme instantiated from an owned rebuild
+/// (`owned`, #350 P2c: the reference the store walk must equal).
+#[allow(clippy::too_many_arguments)]
 fn drive_with<'a>(
     world: &'a World,
     db: &'a SourceDb,
@@ -159,10 +163,12 @@ fn drive_with<'a>(
     mode: Mode,
     no_fast: bool,
     no_ground: bool,
+    owned: bool,
 ) -> (Infer<'a>, String) {
     let mut inf = Infer::new(world, db).with_self_def(Some(def));
     inf.no_fast_paths = no_fast;
     inf.no_ground_subtrees = no_ground;
+    inf.owned_schemes = owned;
     let result = match mode {
         Mode::Lower => {
             inf = inf.with_inferred(true);
@@ -177,16 +183,16 @@ fn drive_with<'a>(
         Mode::Tooling => {
             inf = inf
                 .with_inferred(true)
-                .with_expected(world.value_sigs.get(&def).cloned());
+                .with_expected_sig(world.value_sigs().get(&def));
             inf.infer_def_vars(body)
                 .map(|(v, _)| inf.read_back(v).render())
         }
         Mode::Check => {
             inf = inf.with_record_exprs(true);
-            match world.value_sigs.get(&def) {
+            // The store view (#350 C5); with `owned`, its owned rebuild.
+            match world.value_sigs().get(&def) {
                 Some(s) => {
-                    let s = s.clone();
-                    inf.infer_def_against(body, &s);
+                    inf.infer_def_against_sig(body, s);
                     None
                 }
                 None => inf.infer_def(body).map(|t| t.render()),
@@ -219,6 +225,11 @@ fn drive_with<'a>(
 /// (defs checked, mismatches).
 fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize, Vec<String>) {
     let world = World::build(db);
+    // Every run below shares one ground descriptor cache, as a check does
+    // (#350 C2): the descriptors one def's run built serve the next def's.
+    // The references (`no_ground`, node by node, `FORCE_EAGER_GROUND`) are
+    // unchanged by it.
+    let _shapes = crate::ground_shape_scope(&world);
     let mut n = 0usize;
     let mut bad = Vec::new();
     for &m in check {
@@ -237,7 +248,51 @@ fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize
                 let (_, slow_sum) = drive(&world, db, *def, body, mode, true);
                 // Only the frozen ground sub-trees off (#350): the same
                 // variable count, read-back, errors and obligations.
-                let (_, eager_sum) = drive_with(&world, db, *def, body, mode, false, true);
+                let (_, eager_sum) = drive_with(&world, db, *def, body, mode, false, true, false);
+                // Every declared scheme instantiated from an owned rebuild
+                // (#350 P2c): the store walk is the same run.
+                let (_, owned_sum) = drive_with(&world, db, *def, body, mode, false, false, true);
+                // Ground instances stored node by node and equal ground
+                // sub-trees unified node by node (#350 1d / 1c off): every
+                // resolved type, error and obligation is the same.
+                crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(true));
+                let (_, nodewise_sum) = drive(&world, db, *def, body, mode, false);
+                crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(false));
+                // Frozen ranges and links kept, but every frozen node read
+                // through its children, as a thawed node reads (#350 C3b):
+                // the clean mode's whole-descriptor reads, the field reads
+                // from a descriptor and the partial record rows change no
+                // type, error, obligation or variable count.
+                crate::unify::FORCE_GROUND_STALE.with(|f| f.set(true));
+                let (_, stale_sum) = drive(&world, db, *def, body, mode, false);
+                crate::unify::FORCE_GROUND_STALE.with(|f| f.set(false));
+                if fast_sum != stale_sum {
+                    let line = fast_sum
+                        .lines()
+                        .zip(stale_sum.lines())
+                        .find(|(a, b)| a != b)
+                        .map(|(a, b)| format!("clean: {a}\n  stale: {b}"))
+                        .unwrap_or_else(|| "line counts differ".to_string());
+                    bad.push(format!("{what}: clean frozen reads differ\n  {line}"));
+                }
+                if fast_sum != nodewise_sum {
+                    let line = fast_sum
+                        .lines()
+                        .zip(nodewise_sum.lines())
+                        .find(|(a, b)| a != b)
+                        .map(|(a, b)| format!("ranges: {a}\n  nodewise: {b}"))
+                        .unwrap_or_else(|| "line counts differ".to_string());
+                    bad.push(format!("{what}: frozen ranges differ\n  {line}"));
+                }
+                if fast_sum != owned_sum {
+                    let line = fast_sum
+                        .lines()
+                        .zip(owned_sum.lines())
+                        .find(|(a, b)| a != b)
+                        .map(|(a, b)| format!("store: {a}\n  owned: {b}"))
+                        .unwrap_or_else(|| "line counts differ".to_string());
+                    bad.push(format!("{what}: store instantiation differs\n  {line}"));
+                }
                 if fast_sum != eager_sum {
                     let line = fast_sum
                         .lines()
@@ -266,11 +321,19 @@ fn check_program(db: &SourceDb, check: &[base::ModuleId], label: &str) -> (usize
     (n, bad)
 }
 
+/// The stdlib parsed once for every test of this module: each program below
+/// is the stdlib plus its own modules, and there are hundreds of them. A
+/// parse is immutable and its clone shares the tree.
+fn stdlib_parses() -> &'static [(String, syntax::Parse)] {
+    static STDLIB: std::sync::OnceLock<Vec<(String, syntax::Parse)>> = std::sync::OnceLock::new();
+    STDLIB.get_or_init(|| crate::reject_corpus::load_stdlib(&repo_root()))
+}
+
 fn stdlib_db() -> (SourceDb, Vec<base::ModuleId>) {
     let mut db = SourceDb::new();
     let mut ids = Vec::new();
-    for (n, parse) in crate::reject_corpus::load_stdlib(&repo_root()) {
-        ids.push(db.add_module(&n, parse));
+    for (n, parse) in stdlib_parses() {
+        ids.push(db.add_module(n, parse.clone()));
     }
     (db, ids)
 }
@@ -410,7 +473,34 @@ fn generated() -> Vec<(String, String)> {
         aarms.join("\n"),
         afields.join(", ")
     );
+    // The annotation gate read from the store (#350 C5, F14): a fully ground
+    // annotation (whole model, every part frozen), the same with a body that
+    // contradicts it, an `any` inside an alias two parameters share (a fresh
+    // variable per occurrence), an `any` result filled by the body, a
+    // top-level value with and without `any` (the value restriction reads
+    // the annotation), the arity gate, a `number` annotation and a scheme
+    // whose quantifier sits inside a shared sub-tree.
+    let gate = "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+         import Sky.Core.List as List\nimport Sky.Core.Dict as Dict exposing (Dict)\n\
+         import Std.Log exposing (println)\n\n\
+         type alias Model =\n    { a : Int, b : String, c : List ( Int, String ), d : { e : Bool } }\n\n\
+         type alias Wild =\n    { v : any, w : List any }\n\n\
+         type alias Pair x =\n    { l : x, r : List x }\n\n\
+         ground : Model -> Model -> ( Model, Int )\nground m n =\n    ( { m | a = n.a + 1 }, m.a )\n\n\
+         groundBad : Model -> Model\ngroundBad m =\n    { m | b = 3 }\n\n\
+         groundWhole : Model -> Int\ngroundWhole m =\n    m\n\n\
+         wild : Wild -> Wild -> Int\nwild p q =\n    List.length p.w + List.length q.w\n\n\
+         wildFill : Int -> any\nwildFill n =\n    [ n ]\n\n\
+         cafAny : List any\ncafAny =\n    List.reverse []\n\n\
+         cafPlain : List Int\ncafPlain =\n    List.reverse []\n\n\
+         cafDict : Dict ( Int, Int ) String\ncafDict =\n    Dict.empty\n\n\
+         arity : Int -> Int\narity x y =\n    x\n\n\
+         num : number -> number\nnum x =\n    x * 2\n\n\
+         shared : Pair a -> Pair a -> a\nshared p q =\n    p.l\n\n\
+         sharedBad : Pair a -> Pair b -> a\nsharedBad p q =\n    q.l\n\n\
+         main =\n    println \"x\"\n";
     vec![
+        ("annotation_gate".into(), gate.to_string()),
         ("codec_chain".into(), codec),
         ("model_app".into(), model),
         ("record_closes".into(), closes),
@@ -514,6 +604,133 @@ fn table_readback_matches_owned_readback_corpora_and_generated() {
     });
 }
 
+/// The checker reads every declared scheme from the world's store (#350 C5:
+/// the annotation gate peels and instantiates in the store, the `[E2008]`
+/// scan reads it per node). With every scheme rebuilt as an owned tree
+/// (`FORCE_OWNED_SCHEMES`, the reference), each program of the reject and
+/// accept corpora, the generated programs and the examples gets the same
+/// diagnostics, text and order. F14 of the round 2 grill.
+#[test]
+fn checker_diagnostics_match_owned_schemes() {
+    on_big_stack(|| {
+        let root = repo_root();
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        crate::reject_corpus::collect_sky(&crate_dir.join("tests/reject/corpus"), &mut files);
+        crate::reject_corpus::collect_sky(&crate_dir.join("tests/accept"), &mut files);
+        let mut programs: Vec<(String, Vec<(String, syntax::Parse)>)> = Vec::new();
+        for f in &files {
+            let src = std::fs::read_to_string(f).unwrap();
+            programs.push((
+                f.file_name().unwrap().to_string_lossy().to_string(),
+                vec![parse_named(&src)],
+            ));
+        }
+        for (label, src) in generated() {
+            programs.push((label, vec![parse_named(&src)]));
+        }
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("src").is_dir())
+            // USER RULE (anzellai/sky#299): excluded from CI in general.
+            .filter(|p| !p.ends_with("76-ai-shell-command"))
+            .collect();
+        dirs.sort();
+        for d in &dirs {
+            programs.push((
+                d.file_name().unwrap().to_string_lossy().to_string(),
+                crate::reject_corpus::load_dir(&d.join("src"), "src"),
+            ));
+        }
+        let mut bad = Vec::new();
+        let mut codes: std::collections::BTreeSet<String> = Default::default();
+        for (label, mods) in programs {
+            // One program db for both runs: resolution does not read the
+            // flag, and each check builds its own world.
+            let (db, ids) = program(mods);
+            let run = |owned: bool| {
+                crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(owned));
+                let out = crate::check_modules(&db, &ids);
+                crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(false));
+                out.diagnostics
+                    .iter()
+                    .map(|d| format!("{d:?}"))
+                    .collect::<Vec<_>>()
+            };
+            let view = run(false);
+            let owned = run(true);
+            for d in &view {
+                if let Some(i) = d.find("code: Code(\"") {
+                    codes.insert(d[i + 12..i + 17].to_string());
+                }
+            }
+            if view != owned {
+                let line = view
+                    .iter()
+                    .zip(owned.iter())
+                    .find(|(a, b)| a != b)
+                    .map(|(a, b)| format!("view: {a}\n  owned: {b}"))
+                    .unwrap_or_else(|| format!("{} vs {} diagnostics", view.len(), owned.len()));
+                bad.push(format!("{label}: {line}"));
+            }
+        }
+        // Not vacuous: the corpora reach the annotation gate, the arity gate
+        // and the `Dict` key scan.
+        for c in ["E2001", "E2008"] {
+            assert!(codes.contains(c), "no {c} diagnostic: {codes:?}");
+        }
+        assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
+    });
+}
+
+/// The precedence a caller reads a def's scheme by (F15 of the round 2
+/// grill): bounded, `any`-filled, declared, checker-inferred, app-inferred.
+/// `World::caller_scheme_view` (and `numeric::numeric_scheme`, which reads it)
+/// gives, for every def of the corpora and the generated programs, the first
+/// channel of that list that holds the def.
+#[test]
+fn caller_scheme_view_keeps_the_lookup_precedence() {
+    on_big_stack(|| {
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        crate::reject_corpus::collect_sky(&crate_dir.join("tests/reject/corpus"), &mut files);
+        let mut srcs: Vec<String> = files
+            .iter()
+            .map(|f| std::fs::read_to_string(f).unwrap())
+            .collect();
+        srcs.extend(generated().into_iter().map(|(_, s)| s));
+        let mut seen = [0usize; 5];
+        for src in srcs {
+            let (db, ids) = program(vec![parse_named(&src)]);
+            let world = crate::TyDb::check_world(&db);
+            for m in ids {
+                for td in &db.resolve(m).top_defs {
+                    let def = &td.def;
+                    let chain = [
+                        world.bound_check_sigs().get_scheme(def),
+                        world.any_result_check_sigs().get_scheme(def),
+                        world.value_sigs().get_scheme(def),
+                        world.check_sigs().get_scheme(def),
+                        world.app_check_sigs().get_scheme(def),
+                    ];
+                    let first = chain.iter().position(Option::is_some);
+                    if let Some(i) = first {
+                        seen[i] += 1;
+                    }
+                    let want = first.and_then(|i| chain[i].clone());
+                    let got = world.caller_scheme_view(def).map(|s| s.to_scheme());
+                    assert_eq!(got, want, "caller scheme of {def:?}");
+                    let num = crate::numeric::numeric_scheme(&world, *def).map(|s| s.to_scheme());
+                    assert_eq!(num, want, "numeric scheme of {def:?}");
+                }
+            }
+        }
+        // Not vacuous: declared and inferred schemes both answer.
+        assert!(seen[2] > 0 && seen[4] > 0, "channels hit: {seen:?}");
+    });
+}
+
 /// B1: a cyclic union-find graph. `N = Fun(A, P)`, `A = List N`,
 /// `P = Maybe N`. Read from `N`, the cycle guard cuts `A` and `P` short
 /// (`List Error`, `Maybe Error`); read from `P` alone, `P` is the outer frame
@@ -539,7 +756,8 @@ fn cyclic_subroot_is_not_shared() {
         .set_content_for_test(n, Content::Structure(FlatTy::Fun(a, p)));
     for share in [false, true] {
         for order in [[n, p, a], [p, n, a], [a, p, n]] {
-            let mut sink = ReadBackSink::new().with_subroot_sharing(share);
+            let mut target = ReadBackTarget::new();
+            let mut sink = ReadBackSink::into_target(&mut target).with_subroot_sharing(share);
             for v in order {
                 let r = inf.read_back_ref(v, &mut sink);
                 let want = inf.read_back(v);
@@ -554,7 +772,8 @@ fn cyclic_subroot_is_not_shared() {
         }
     }
     // The two reads of `P` really differ, so the test can tell.
-    let mut sink = ReadBackSink::new().with_subroot_sharing(true);
+    let mut target = ReadBackTarget::new();
+    let mut sink = ReadBackSink::into_target(&mut target).with_subroot_sharing(true);
     let from_n = inf.read_back_ref(n, &mut sink);
     let Ok((_, p_inside_n)) = sink.get(from_n).into_fun() else {
         panic!("N reads back as a function");
@@ -589,7 +808,8 @@ fn shared_subroot_is_read_once() {
         cur = inf.uf.fresh(Content::Structure(FlatTy::Fun(rec, cur)));
         arrows.push(cur);
     }
-    let mut sink = ReadBackSink::new().with_subroot_sharing(true);
+    let mut target = ReadBackTarget::new();
+    let mut sink = ReadBackSink::into_target(&mut target).with_subroot_sharing(true);
     for &v in &arrows {
         inf.read_back_ref(v, &mut sink);
     }
@@ -644,8 +864,32 @@ fn world_is_the_same_with_and_without_fast_paths() {
             if fast != eager {
                 bad.push(format!("{label} (frozen ground sub-trees)"));
             }
+            FORCE_OWNED_SCHEMES.with(|f| f.set(true));
+            let owned = World::build(db);
+            FORCE_OWNED_SCHEMES.with(|f| f.set(false));
+            if fast != owned {
+                bad.push(format!("{label} (schemes instantiated from the store)"));
+            }
+            crate::sig::FORCE_OWNED_EXPANSION.with(|f| f.set(true));
+            let owned_expansion = World::build(db);
+            crate::sig::FORCE_OWNED_EXPANSION.with(|f| f.set(false));
+            if fast != owned_expansion {
+                bad.push(format!("{label} (aliases expanded into the store)"));
+            }
+            crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(true));
+            let nodewise = World::build(db);
+            crate::unify::FORCE_EAGER_GROUND.with(|f| f.set(false));
+            if fast != nodewise {
+                bad.push(format!("{label} (frozen ranges and ground links)"));
+            }
+            crate::unify::FORCE_GROUND_STALE.with(|f| f.set(true));
+            let stale = World::build(db);
+            crate::unify::FORCE_GROUND_STALE.with(|f| f.set(false));
+            if fast != stale {
+                bad.push(format!("{label} (frozen nodes read whole, #350 C3b)"));
+            }
             // The test is not vacuous: the world has signatures.
-            assert!(!fast.value_sigs.is_empty(), "{label}: empty world");
+            assert!(!fast.value_sigs().is_empty(), "{label}: empty world");
         }
         assert!(programs.len() > 50);
         assert!(bad.is_empty(), "worlds differ: {bad:?}");
@@ -825,7 +1069,13 @@ fn ground_constructor_tails_reduce_real_codec_occurs_without_changing_tables() {
             })
             .expect("bigCodec");
         let mut runs = Vec::new();
-        for reference in [false, true] {
+        // Run 0: ground constructor, bounds on. Run 1: node by node with the
+        // occurs check walking whole classes (the work before #350). Run 2:
+        // node by node with the occurs bounds (C3b): each fresh tail variable
+        // bound to the older arrow chain stops at its first node.
+        for run in 0..3 {
+            let reference = run > 0;
+            crate::unify::FORCE_NO_OCCURS_PRUNE.with(|f| f.set(run == 1));
             let mut infer = Infer::new(&world, &db)
                 .with_self_def(Some(*def))
                 .with_inferred(true);
@@ -860,11 +1110,22 @@ fn ground_constructor_tails_reduce_real_codec_occurs_without_changing_tables() {
                 infer.inferred_bounds, infer.obligations
             ));
             assert_eq!(compare_drains(&mut infer, "ground constructor codec"), None);
+            crate::unify::FORCE_NO_OCCURS_PRUNE.with(|f| f.set(false));
             runs.push((occurs, out));
         }
         assert_eq!(
             runs[0].1, runs[1].1,
             "ground representation changed actual inference/table output"
+        );
+        assert_eq!(
+            runs[2].1, runs[1].1,
+            "occurs bounds changed actual inference/table output"
+        );
+        // The bounds make the node-by-node codec linear in its width.
+        assert!(
+            runs[2].0 <= 40 * width as u64,
+            "occurs bounds, node by node: {} steps for {width} fields",
+            runs[2].0
         );
         // Even ignoring the wide record result, repeated remaining function
         // tails alone visit at least the triangular number of arrow nodes.
@@ -1046,5 +1307,402 @@ main = ( goodForward, goodBackward, goodHigher )
             assert_eq!(fast, reference, "numeric {}", name.as_str());
         }
         assert_eq!((saw_good, saw_bad), (4, 2));
+    });
+}
+
+/// The program of the #350 C2 tests: a `Model` of `n` fields and `k`
+/// distinct signatures `outJ : Model -> { outJ : String }`, each inlining
+/// `Model`.
+fn distinct_sig_program(n: usize, k: usize) -> String {
+    let fields: Vec<String> = (0..n).map(|i| format!("f{i} : String")).collect();
+    let mut defs = String::new();
+    for j in 0..k {
+        defs.push_str(&format!(
+            "out{j} : Model -> {{ out{j} : String }}\nout{j} m =\n    {{ out{j} = m.f0 }}\n\n\n"
+        ));
+    }
+    format!(
+        "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+         import Std.Log exposing (println)\n\n\
+         type alias Model =\n    {{ {}\n    }}\n\n\n{defs}main =\n    println \"x\"\n",
+        fields.join("\n    , ")
+    )
+}
+
+/// #350 C2 RED then GREEN: one inference run instantiates K distinct
+/// `Model -> { outK : String }` signatures. The descriptors share one
+/// `Model`, so the descriptor nodes allocated are linear in N + K, not
+/// N × K (the flat descriptor of before expanded `Model` once per
+/// signature). Inside a `ground_shape_scope`, a second run allocates none.
+/// Every instance reads back as the node-by-node build.
+#[test]
+fn distinct_signatures_share_one_model_descriptor() {
+    on_big_stack(|| {
+        for (n, k) in [(30, 30), (60, 60)] {
+            let (db, ids) = program(vec![parse_named(&distinct_sig_program(n, k))]);
+            let world = World::build(&db);
+            let resolved = db.resolve(ids[0]);
+            let mut sigs: Vec<DefId> = resolved
+                .top_defs
+                .iter()
+                .filter(|td| td.name.as_str().starts_with("out"))
+                .map(|td| td.def)
+                .collect();
+            sigs.sort();
+            sigs.dedup();
+            assert_eq!(sigs.len(), k);
+            let probe = || crate::unify::SHAPE_NODES_PROBE.with(|c| c.get());
+            let mut inf = Infer::new(&world, &db);
+            let before = probe();
+            let vars: Vec<TyVarId> = sigs
+                .iter()
+                .map(|d| inf.instantiate_sig(world.value_sigs().get(d).unwrap(), false))
+                .collect();
+            let allocated = probe() - before;
+            assert!(
+                allocated <= 4 * (n + k) as u64,
+                "N={n} K={k}: {allocated} descriptor payload units (bound {})",
+                4 * (n + k)
+            );
+            // The reference: every node built one by one.
+            let mut eager = Infer::new(&world, &db);
+            eager.no_ground_subtrees = true;
+            for (d, v) in sigs.iter().zip(&vars) {
+                let e = eager.instantiate_sig(world.value_sigs().get(d).unwrap(), false);
+                assert_eq!(inf.read_back(*v).render(), eager.read_back(e).render());
+            }
+            assert_eq!(inf.uf.var_count(), eager.uf.var_count(), "the same ids");
+            // One scope: the second run builds nothing.
+            let _scope = crate::ground_shape_scope(&world);
+            for run in 0..2 {
+                let mut inf = Infer::new(&world, &db);
+                let before = probe();
+                for d in &sigs {
+                    inf.instantiate_sig(world.value_sigs().get(d).unwrap(), false);
+                }
+                let allocated = probe() - before;
+                if run == 1 {
+                    assert_eq!(allocated, 0, "a scope builds each descriptor once");
+                }
+            }
+        }
+    });
+}
+
+/// #350 C2: an alias chain that doubles at each step (`T1 = ( T0, T0 )`,
+/// …, `T18`) is checked with no panic and no allocation of its expanded
+/// size (a descriptor of 19 nodes for a signature of about 2^20 nodes, just
+/// under the expansion limit, `sig::MAX_EXPANDED_NODES`). Used so often
+/// that its frozen ids would pass the id limit, a use is a diagnostic, not
+/// the `type-variable ID limit exceeded` panic, and ordinary variables
+/// still have ids.
+#[test]
+fn an_alias_doubling_chain_is_a_diagnostic_not_a_panic() {
+    on_big_stack(|| {
+        let k = 18;
+        let mut src = String::from(
+            "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+             import Std.Log exposing (println)\n\ntype alias T0 =\n    Int\n\n\n",
+        );
+        for i in 1..=k {
+            src.push_str(&format!(
+                "type alias T{i} =\n    ( T{}, T{} )\n\n\n",
+                i - 1,
+                i - 1
+            ));
+        }
+        src.push_str(&format!(
+            "g : T{k} -> T{k}\ng x =\n    x\n\n\nh x =\n    case g x of\n        ( a, _ ) ->\n            a\n\n\nmain =\n    println \"x\"\n"
+        ));
+        let (db, ids) = program(vec![parse_named(&src)]);
+        // One use fits: the program checks, with no error.
+        let out = crate::check_modules(&db, &ids);
+        assert_eq!(out.type_errors, 0, "{:?}", out.diagnostics);
+        // Many uses in one run: refused at the id limit, as a diagnostic.
+        let world = World::build(&db);
+        let g = db
+            .resolve(ids[0])
+            .top_defs
+            .iter()
+            .find(|td| td.name.as_str() == "g")
+            .unwrap()
+            .def;
+        let sig = world.value_sigs().get(&g).unwrap();
+        let size = sig.ty().ground() as usize;
+        assert!(size > 1 << 19, "the chain expands: {size}");
+        let mut inf = Infer::new(&world, &db);
+        let uses = (u32::MAX as usize / size) + 2;
+        for _ in 0..uses {
+            inf.instantiate_sig(sig, false);
+        }
+        let too_large = inf
+            .errors
+            .iter()
+            .filter(|e| e.message.contains("too large to check"))
+            .count();
+        assert!(too_large > 0, "no size diagnostic after {uses} uses");
+        assert!(
+            inf.errors
+                .iter()
+                .filter(|e| e.message.contains("too large to check"))
+                .all(|e| e.message.contains("docs/errors/E2001-type-too-large.md")),
+            "the size diagnostic names its error page"
+        );
+        assert!(too_large < uses, "the early uses fit");
+        let v = inf.uf.fresh_flex();
+        assert!(v.0 > 0, "ordinary variables still get ids");
+    });
+}
+
+/// One-shot lowering reads every def straight into one table (#350 C3, F5b).
+/// The table it freezes is node for node the table that re-interning each
+/// def's own table gives ([`crate::BodyTableIntake::add`], the P3 form), in
+/// the same order of defs, and every def holds the same references: the
+/// memos of the direct form only skip nodes the table already holds. Checked
+/// in DefId order (the lowering's order) and in a shuffled order, on the
+/// stdlib, the generated programs and every example's own modules.
+#[test]
+fn one_shot_numbering_is_the_reintern_numbering() {
+    on_big_stack(|| {
+        let root = repo_root();
+        let mut programs: Vec<(String, SourceDb, Vec<base::ModuleId>)> = Vec::new();
+        let (db, ids) = stdlib_db();
+        programs.push(("stdlib".into(), db, ids));
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("src").is_dir())
+            // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is excluded
+            // from CI in general, so it is skipped here by name (this crate cannot read
+            // xtask's `ci_excluded` list; tests/ci_excluded_examples.rs checks this site).
+            .filter(|p| !p.ends_with("76-ai-shell-command"))
+            .collect();
+        dirs.sort();
+        for d in &dirs {
+            let (db, ids) = program(crate::reject_corpus::load_dir(&d.join("src"), "src"));
+            programs.push((
+                d.file_name().unwrap().to_string_lossy().to_string(),
+                db,
+                ids,
+            ));
+        }
+        for (label, src) in generated() {
+            let (db, ids) = program(vec![parse_named(&src)]);
+            programs.push((label, db, ids));
+        }
+        let mut checked = 0usize;
+        let mut bad = Vec::new();
+        for (label, db, ids) in &programs {
+            let world = World::build(db);
+            // Each def with a body, and whether it has a bind line.
+            let mut defs: Vec<(base::ModuleId, DefId, bool)> = Vec::new();
+            for &m in ids {
+                for (d, b) in db.resolve(m).bodies.iter() {
+                    defs.push((m, *d, crate::bind::body_has_bind(b)));
+                }
+            }
+            defs.sort_by_key(|(_, d, _)| *d);
+            let mut shuffled = defs.clone();
+            let mut seed = 0x9e37_79b9_7f4a_7c15u64 ^ defs.len() as u64;
+            for i in (1..shuffled.len()).rev() {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                shuffled.swap(i, (seed >> 33) as usize % (i + 1));
+            }
+            for (order, list) in [("DefId", &defs), ("shuffled", &shuffled)] {
+                let elab = |m: base::ModuleId, d: DefId, bind: bool| {
+                    bind.then(|| crate::compute_bind_elaboration(&world, db, m, d))
+                };
+                // The reference: each def's own table, re-interned.
+                let mut reintern = crate::BodyTableIntake::new();
+                {
+                    let _scope = crate::ground_shape_scope(&world);
+                    for &(m, d, bind) in list.iter() {
+                        let e = elab(m, d, bind);
+                        let own =
+                            crate::compute_body_types_transient(&world, None, e.as_ref(), db, m, d);
+                        reintern.add(own);
+                    }
+                }
+                // The one-shot form: read straight into one table.
+                let mut direct = crate::BodyTableIntake::new();
+                {
+                    let _scope = crate::ground_shape_scope(&world);
+                    for &(m, d, bind) in list.iter() {
+                        let e = elab(m, d, bind);
+                        crate::compute_body_types_into(
+                            &world,
+                            None,
+                            e.as_ref(),
+                            db,
+                            m,
+                            d,
+                            &mut direct,
+                        );
+                    }
+                }
+                let a = reintern.freeze();
+                let b = direct.freeze();
+                if a.len() != b.len() {
+                    bad.push(format!(
+                        "{label} ({order}): {} vs {} defs",
+                        a.len(),
+                        b.len()
+                    ));
+                    continue;
+                }
+                if let (Some(x), Some(y)) = (a.first(), b.first()) {
+                    if x.table() != y.table() {
+                        bad.push(format!(
+                            "{label} ({order}): tables differ ({} vs {} nodes)",
+                            x.table().node_count(),
+                            y.table().node_count()
+                        ));
+                        continue;
+                    }
+                }
+                for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                    if x.refs_for_test() != y.refs_for_test() {
+                        bad.push(format!(
+                            "{label} ({order}): def {:?} refs differ",
+                            list[i].1
+                        ));
+                    }
+                }
+                checked += list.len();
+            }
+        }
+        assert!(checked > 2000, "defs checked: {checked}");
+        assert!(
+            bad.is_empty(),
+            "{} differences:\n{}",
+            bad.len(),
+            bad.join("\n")
+        );
+    });
+}
+
+/// An alias chain that triples at each step (`T1 = ( T0, T0, T0 )`, …) is
+/// a diagnostic wherever a type names it: an annotation, a let annotation,
+/// a union constructor's argument and a record alias's field. It must never
+/// build its expanded tree (here about 0.8 million nodes per `T12`, so each
+/// use, which names it twice, is over the limit; a longer chain would not
+/// fit in memory at all). Each use is an
+/// `[E2001]` "too large to check" error naming the limit, and checking
+/// stays within a small budget.
+#[test]
+fn an_alias_tripling_chain_is_a_diagnostic_wherever_it_is_named() {
+    on_big_stack(|| {
+        // 12 steps: about 0.8 million nodes per name; 30 steps: about 10^14,
+        // which no machine could build.
+        for k in [12, 30] {
+            let mut src = String::from(
+                "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+             import Std.Log exposing (println)\n\ntype alias T0 =\n    Int\n\n\n",
+            );
+            for i in 1..=k {
+                let p = i - 1;
+                src.push_str(&format!(
+                    "type alias T{i} =\n    ( T{p}, T{p}, T{p} )\n\n\n"
+                ));
+            }
+            src.push_str(&format!(
+            "type Wrap\n    = Wrap ( T{k}, T{k} )\n\n\n\
+             type alias Holder =\n    {{ held : T{k}, more : T{k} }}\n\n\n\
+             g : T{k} -> T{k}\ng x =\n    x\n\n\n\
+             h n =\n    let\n        y : ( T{k}, T{k} )\n        y =\n            n\n    in\n    y\n\n\n\
+             main =\n    println \"x\"\n"
+        ));
+            let started = std::time::Instant::now();
+            let (db, ids) = program(vec![parse_named(&src)]);
+            let out = crate::check_modules(&db, &ids);
+            let too_large: Vec<&diagnostics::Diagnostic> = out
+                .diagnostics
+                .iter()
+                .filter(|d| d.message.contains("too large to check"))
+                .collect();
+            assert!(
+                too_large
+                    .iter()
+                    .all(|d| d.message.contains("docs/errors/E2001-type-too-large.md")),
+                "the size diagnostic names its error page"
+            );
+            assert!(
+                too_large.len() >= 4,
+                "each use of the chain is a diagnostic (annotation, let annotation, \
+             union constructor, record alias): {:?}",
+                out.diagnostics
+                    .iter()
+                    .map(|d| d.message.as_str())
+                    .collect::<Vec<_>>()
+            );
+            assert!(too_large.iter().all(|d| d.code.0 == "E2001"));
+            assert!(out.type_errors >= 4, "the program does not check");
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "checking took {:?}",
+                started.elapsed()
+            );
+        }
+    });
+}
+
+/// An alias deeper than 40 levels in a type is expanded like any other.
+/// The expander used to stop at depth 40 and leave the alias name in the
+/// type, so a record value at that depth was a false `record vs P` error
+/// (and a lowering that read the name as a nominal type). The node limit
+/// and the cycle guard now bound the expansion instead.
+#[test]
+fn an_alias_deeper_than_forty_levels_is_expanded() {
+    on_big_stack(|| {
+        let n = 45;
+        let mut ty = String::from("P");
+        let mut val = String::from("{ x = 1 }");
+        for _ in 0..n {
+            ty = format!("List ({ty})");
+            val = format!("[ {val} ]");
+        }
+        let src = format!(
+            "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\n\
+             type alias P =\n    {{ x : Int }}\n\n\n\
+             deep : {ty}\ndeep =\n    {val}\n\n\n\
+             main =\n    println \"ok\"\n"
+        );
+        let (db, ids) = program(vec![parse_named(&src)]);
+        let out = crate::check_modules(&db, &ids);
+        assert_eq!(
+            out.type_errors,
+            0,
+            "{:?}",
+            out.diagnostics
+                .iter()
+                .map(|d| d.message.as_str())
+                .collect::<Vec<_>>()
+        );
+    });
+}
+
+/// A recursive alias still ends: it is `[E1016]` from name resolution, and
+/// the expanders leave the alias that meets itself unexpanded.
+#[test]
+fn a_recursive_alias_does_not_hang_the_expansion() {
+    on_big_stack(|| {
+        let src = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\n\
+                   type alias Node =\n    { next : List Node }\n\n\n\
+                   f : Node -> Int\nf n =\n    1\n\n\n\
+                   main =\n    println \"ok\"\n";
+        let (db, ids) = program(vec![parse_named(src)]);
+        let world = World::build(&db);
+        assert!(!world.value_sigs().is_empty());
+        let out = crate::check_modules(&db, &ids);
+        assert!(
+            out.diagnostics.iter().any(|d| d.code.0 == "E1016"),
+            "{:?}",
+            out.diagnostics
+                .iter()
+                .map(|d| (d.code.0.as_str(), d.message.as_str()))
+                .collect::<Vec<_>>()
+        );
     });
 }

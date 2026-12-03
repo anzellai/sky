@@ -131,6 +131,14 @@ fn growth_failures(
     counters: &[&str],
 ) -> Vec<String> {
     let mut bad = Vec::new();
+    // A listed counter that does not exist would be skipped silently: a
+    // renamed counter must fail here, not pass.
+    for want in counters {
+        assert!(
+            points[0].1.fields().iter().any(|(n, _)| n == want),
+            "no counter named `{want}`"
+        );
+    }
     for idx in 0..points[0].1.fields().len() {
         let name = points[0].1.fields()[idx].0;
         if !counters.contains(&name) {
@@ -160,15 +168,25 @@ fn growth_failures(
     bad
 }
 
-/// The counters of the shared type table: read-back, owned rebuilds, the
+/// The counters of the shared type table: read-back, owned rebuilds (from
+/// the scheme store and from body tables, counted apart since #350 C2), the
 /// `[E2008]` key scan, interning and the lowerer's Go-type mapping.
-const TABLE_COUNTERS: &[&str] = &["readback", "owned_rebuild", "dictkey", "intern", "goty"];
+const TABLE_COUNTERS: &[&str] = &[
+    "readback",
+    "scheme_rebuild",
+    "body_rebuild",
+    "dictkey",
+    "intern",
+    "goty",
+];
 
 /// The unifier's original occurs/record-field growth contract. Ground
 /// constructor payloads, owned accessor complements and private pipeline
 /// results retain exact typing while avoiding repeated whole-record scans.
 /// This gate is ACTIVE; its original source shapes and 2.3 bound are unchanged.
-const UNIFIER_COUNTERS: &[&str] = &["occurs", "record_fields"];
+/// `record_fields` was split into `record_clones` and `record_compares`
+/// (#350 C3); both keep the contract.
+const UNIFIER_COUNTERS: &[&str] = &["occurs", "record_clones", "record_compares"];
 
 /// The counters are process-wide: the two tests below must not overlap.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -229,7 +247,8 @@ fn growth_body(counters: &[&str]) {
 // helper that updates its param, the record each caller passes, by inferring
 // the caller. Done per helper, that re-infers the N-arm `update` N times: work
 // grows as N². The two tests below build the shape at N and 2N and require the
-// lowering phase's `record_fields` work to grow at most 2.3 times.
+// lowering phase's record work (`record_clones`, `record_compares`) to grow
+// at most 2.3 times.
 
 const HELPER_MODEL_FIELDS: usize = 30;
 
@@ -281,25 +300,33 @@ fn harvest_growth(annotated: bool) {
                 .into_iter()
                 .map(|(n, p)| (n, p.syntax().text().to_string()))
                 .collect();
-            let fields = |n: usize| {
+            // The record work, copies and compares (`record_fields` until
+            // #350 C3 split it).
+            let counts = |n: usize| {
                 let (_, lower) = run(&stdlib, &param_update_helpers(n, annotated));
-                lower
-                    .fields()
-                    .iter()
-                    .find(|(name, _)| *name == "record_fields")
-                    .map(|(_, v)| *v)
-                    .expect("record_fields counter")
+                let get = |c: &str| {
+                    lower
+                        .fields()
+                        .iter()
+                        .find(|(name, _)| *name == c)
+                        .map(|(_, v)| *v)
+                        .unwrap_or_else(|| panic!("{c} counter"))
+                };
+                [get("record_clones"), get("record_compares")]
             };
-            let (a, b) = (fields(60), fields(120));
-            let ratio = b as f64 / a as f64;
-            eprintln!(
-                "param_update_helpers(annotated={annotated})/lower/record_fields: N=60 {a}, N=120 {b}, ratio {ratio:.2}"
-            );
-            assert!(
-                ratio <= 2.3,
-                "lowering record_fields grows {ratio:.2}x from N=60 to N=120 \
-                 (annotated={annotated}); the call-site harvest is re-inferring callers"
-            );
+            let (a, b) = (counts(60), counts(120));
+            for (i, name) in ["record_clones", "record_compares"].iter().enumerate() {
+                let ratio = b[i] as f64 / a[i] as f64;
+                eprintln!(
+                    "param_update_helpers(annotated={annotated})/lower/{name}: N=60 {}, N=120 {}, ratio {ratio:.2}",
+                    a[i], b[i]
+                );
+                assert!(
+                    ratio <= 2.3,
+                    "lowering {name} grows {ratio:.2}x from N=60 to N=120 \
+                     (annotated={annotated}); the call-site harvest is re-inferring callers"
+                );
+            }
         })
         .expect("spawn")
         .join()

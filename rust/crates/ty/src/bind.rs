@@ -201,11 +201,8 @@ pub fn compute_bind_elaboration(
         return BindElaboration::default();
     }
     let mut infer = Infer::new(world, db).with_self_def(Some(def));
-    match world.value_sigs.get(&def) {
-        Some(scheme) => {
-            let scheme = scheme.clone();
-            infer.infer_def_against(body, &scheme);
-        }
+    match world.value_sigs().get(&def) {
+        Some(scheme) => infer.infer_def_against_sig(body, scheme),
         None => {
             infer.infer_def(body);
         }
@@ -815,11 +812,8 @@ impl<'a> Infer<'a> {
             let v = run.instantiate(scheme);
             run.locals.insert(*l, v);
         }
-        match self.world.value_sigs.get(&def) {
-            Some(scheme) => {
-                let scheme = scheme.clone();
-                run.infer_def_against(&fixed.body, &scheme);
-            }
+        match self.world.value_sigs().get(&def) {
+            Some(scheme) => run.infer_def_against_sig(&fixed.body, scheme),
             None => {
                 run.infer_def(&fixed.body);
             }
@@ -967,10 +961,9 @@ impl<'a> Infer<'a> {
 
     /// The head and the last argument of the application `v`, when it is one.
     fn app_parts(&mut self, v: TyVarId) -> Option<(Name, TyVarId)> {
-        match self.uf.content(v) {
-            Content::Structure(FlatTy::App(n, args)) => args.last().map(|l| (n, *l)),
-            _ => None,
-        }
+        // Read in place: a frozen `Model` is not thawed into a field map
+        // (#350 C3b).
+        self.uf.app_last_arg(v)
     }
 
     /// The conversion of a value of head `from` into head `to`, as the
@@ -1184,13 +1177,13 @@ impl<'a> Infer<'a> {
                 .map(|d| ("Task.succeed".to_string(), Wrap::Def(d))),
             "Result" => self
                 .world
-                .ctors
-                .get("Ok")
+                .ctors()
+                .get_scheme("Ok")
                 .map(|s| ("Ok".to_string(), Wrap::Ctor(s.clone()))),
             "Maybe" => self
                 .world
-                .ctors
-                .get("Just")
+                .ctors()
+                .get_scheme("Just")
                 .map(|s| ("Just".to_string(), Wrap::Ctor(s.clone()))),
             _ => self.home_exposes(block_head, "succeed").and_then(|mid| {
                 let def = self.db.module_exports(mid).value("succeed")?;
@@ -1602,7 +1595,7 @@ impl<'a> Infer<'a> {
     fn def_returning(&self, ty: &Ty) -> Option<String> {
         let def = self.self_def?;
         let loc = self.db.def_loc(def)?;
-        let scheme = self.world.value_sigs.get(&def)?;
+        let scheme = self.world.value_sigs().get_scheme(&def)?;
         let params = self.on_own_body(|b| b.params.len())?;
         let mut t = &scheme.ty;
         for _ in 0..params {
@@ -1662,7 +1655,7 @@ impl<'a> Infer<'a> {
                 .get(m)
                 .or_else(|| self.world.union_ctors.get(nominal::strip(m)))?;
             ctors.iter().find_map(|c| {
-                let s = self.world.ctors.get(c)?;
+                let s = self.world.ctors().get_scheme(c)?;
                 match &s.ty {
                     Ty::Fun(arg, res)
                         if matches!(arg.as_ref(), Ty::App(r, _) if nominal::strip(r.as_str()) == "Result")
@@ -1740,8 +1733,10 @@ impl<'a> Infer<'a> {
         let Some(def) = self.self_def else {
             return out;
         };
-        let (Some(loc), Some(scheme)) = (self.db.def_loc(def), self.world.value_sigs.get(&def))
-        else {
+        let (Some(loc), Some(scheme)) = (
+            self.db.def_loc(def),
+            self.world.value_sigs().get_scheme(&def),
+        ) else {
             return out;
         };
         // The annotation as written: alias names unexpanded.

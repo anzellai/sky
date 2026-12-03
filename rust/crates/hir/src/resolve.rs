@@ -142,7 +142,9 @@ pub struct BindOcc {
 #[derive(Clone, Debug)]
 pub struct FieldDecl {
     pub field: Name,
-    pub siblings: Vec<Name>,
+    /// Every field name of the alias, in order. One list per alias, shared by
+    /// its fields: a record of N fields holds N names, not N × N (#350 C8).
+    pub siblings: std::sync::Arc<[Name]>,
     /// The field NAME token only (never the whole `name : T` node — rename edits
     /// this span, and the node span would overwrite the field's type too).
     pub span: Span,
@@ -2585,7 +2587,7 @@ impl<'a> Resolver<'a> {
                     // field access can goto-def into the alias body.
                     if is_record {
                         if let Some(ast::Type::Record(r)) = a.ty() {
-                            let field_names: Vec<Name> = r
+                            let field_names: std::sync::Arc<[Name]> = r
                                 .syntax()
                                 .children()
                                 .filter(|c| c.kind() == SyntaxKind::TypeRecordField)

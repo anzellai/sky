@@ -171,6 +171,14 @@ while IFS= read -r f; do
             runtime-go/rt/observability*.go | runtime-go/rt/telemetry/*)
             add 53 "leak gate (six built apps: goroutines, fds, heap, idle CPU)" "$HARNESS --only leak-idle" ;;
     esac
+    # The emitted-Go identity gate (docs/tooling/gate-harness.md, emit-diff):
+    # a small local subset against the base compiler. The release job
+    # gate-emit-diff runs every example and the large Sky.Spa app at 24 and 160.
+    case "$f" in
+        rust/crates/xtask/src/emit_diff.rs | rust/crates/ty/* | rust/crates/lower/* | rust/crates/codegen/*)
+            add 54 "emit-diff subset (two examples + the large Sky.Spa app at 24; Go identical to the base)" \
+                "$XTASK emit-diff --only examples/01-hello-world,examples/09-live-counter,bench-spa-24" ;;
+    esac
     case "$f" in
         rust/crates/syntax/* | rust/crates/hir/* | rust/crates/ty/* | rust/crates/lower/* | rust/crates/codegen/* | rust/crates/base/* | rust/crates/diagnostics/*)
             crate="${f#rust/crates/}"; crate="${crate%%/*}"

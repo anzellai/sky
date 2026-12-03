@@ -119,10 +119,16 @@ impl Parse {
 /// nodes + diagnostics (L7, L8).
 pub fn parse(src: &str, file: FileId) -> Parse {
     let raw = lexer::lex(src);
-    let toks = layout::layout(src, &raw);
-    let done = run_grammar(src, toks.clone(), file);
+    // The grammar takes the laid-out tokens. They are laid out a second time
+    // only when an error needs explaining (`explain_errors` reads only the
+    // error sites), so a clean parse holds one copy, not two, while it builds
+    // the tree (#350 C7: the Sky.Spa split parses each generated module).
+    let done = run_grammar(src, layout::layout(src, &raw), file);
     let mut errors = done.diags;
-    explain_errors(src, &toks, file, &mut errors, &done.sites, &done.units);
+    if !done.sites.is_empty() {
+        let toks = layout::layout(src, &raw);
+        explain_errors(src, &toks, file, &mut errors, &done.sites, &done.units);
+    }
     let (green, depth) = event::build_tree(src, &raw, done.events);
     Parse {
         green,

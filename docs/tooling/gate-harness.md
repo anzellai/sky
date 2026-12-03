@@ -279,6 +279,58 @@ under the cache directory, because the key includes the project path.
 it wipes it only under disk pressure (over 5 GB with under 30 GB free), or past
 20 GB — the policy `example-sweep.sh` already used.
 
+## The emitted-Go identity gate (`emit-diff`)
+
+`xtask emit-diff` (harness gate `emit-diff`, T4, `rust/crates/xtask/src/emit_diff.rs`)
+proves that a compiler change emits the same Go. It builds each project twice
+from one scratch path, once with a BASE `sky` and once with the tree's `sky`
+(built fresh, as `config-matrix` does), and compares every text file the build
+leaves, byte for byte. The projects: every example (each with its `sky.toml`
+target, the hand-written split sub-projects included) and the large Sky.Spa app
+of the build memory gate (`bench-gen --spa`) at N = 24 and 160 for `web:app`,
+whose generated `.split` Sky sources are compared too. One assertion per
+project.
+
+- The build identity is pinned (`SKY_BUILD_COMMIT`, `SKY_BUILD_EPOCH`) and
+  precompression is off for both builds. Not compared: `skybuildinfo/` (it
+  names the compiler version), binary and precompressed assets, hidden files
+  and the caches. The hashed wasm name `main.<hash>.wasm` is normalised.
+- The gate prints which base it uses and why. It never falls back silently:
+  a base it cannot get is a FAIL. The base is `--base <sky>`, else
+  `SKY_EMIT_DIFF_BASE` (either must embed this tree's runtime and stdlib).
+  Else, when `runtime-go/` and `sky-stdlib/` are unchanged between
+  `emit_diff::BASE_TAG` and `HEAD`, it is the release binary of that tag for
+  the host, fetched once and checked against the release's `checksums.txt`.
+  Else it is the `BASE_TAG` compiler built with `HEAD`'s `runtime-go/` and
+  `sky-stdlib/`: a `sky` binary embeds both (`rust/crates/ffi/build.rs`), so
+  an older release would differ in every `sky-out/rt/` for a reason that is
+  not the compiler. The gate adds a `git worktree` of the tag under
+  `~/.cache/sky/emit-diff/<tag>-overlay/`, puts `HEAD`'s committed trees in
+  it, builds `sky` there with its own target directory, keeps the binary
+  (keyed by the trees' git ids) and removes the worktree. Uncommitted changes
+  in those trees are refused, and a checkout without the tag fetches it.
+  `xtask emit-diff --prepare-base` does only this step: the release job runs
+  it in its own bounded step before the falsifier.
+- A difference made on purpose is accepted only by an exact entry of
+  `rust/crates/xtask/emit-diff-accepted.toml`: `[[accept]]` with `base_tag`,
+  `project`, `file`, the exact `old` and `new` line, and a `reason` naming the
+  test that proves the change. The two texts must have the same number of
+  lines, and every changed line pair must match an entry. An entry that no
+  compared project uses FAILS, an entry whose `base_tag` is not `BASE_TAG`
+  FAILS (so the ledger empties when `BASE_TAG` moves to a release that has the
+  change), and so does an entry for a project the gate does not build.
+- An FFI example with no generated surface FAILS, naming `(cd <dir> && sky
+  install)`; `xtask emit-diff --install` installs every one.
+  `SKY_LIVE_TESTS=skip` reports such a project as UNMEASURED, and the gate then
+  misses its exact count, so a skip never passes.
+- A run stops after three projects differ.
+- Locally, run a subset: `xtask emit-diff --only
+  examples/01-hello-world,examples/09-live-counter,bench-spa-24`
+  (`scripts/gates-for-change.sh` plans it for a change to `ty`, `lower` or
+  `codegen`). The release job `gate-emit-diff` installs the FFI surfaces, runs
+  the falsifier (a Go comment added to a line every `main.go` carries) and then
+  the gate over every project.
+
 ## The canary
 
 One gate — `canary` — is deliberately vacuous and paired with a **no-op** patch.

@@ -182,7 +182,11 @@ impl VarianceTable {
             stdlib: bool,
         }
         let mut unions: HashMap<String, Union> = HashMap::new();
-        let mut ctor_defs: Vec<(&DefId, &crate::Scheme)> = world.ctors_by_def.iter().collect();
+        let mut ctor_defs: Vec<(&DefId, crate::Scheme)> = world
+            .ctors_by_def()
+            .iter()
+            .map(|(d, s)| (d, s.to_scheme()))
+            .collect();
         ctor_defs.sort_by_key(|(d, _)| **d);
         for (def, scheme) in ctor_defs {
             let mut args = Vec::new();

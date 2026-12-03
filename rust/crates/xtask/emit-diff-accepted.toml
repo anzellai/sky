@@ -1,0 +1,53 @@
+# Accepted emission differences of `xtask emit-diff`
+# (rust/crates/xtask/src/emit_diff.rs, docs/tooling/gate-harness.md).
+#
+# The gate compares the Go (and the .split Sky) of the tree's compiler with
+# that of a base compiler. A difference is accepted only when an entry here
+# names its project, its file and the exact changed line pair. A line too long
+# to keep here is named by the SHA-256 of the exact line (`old_sha256`,
+# `new_sha256`); the comment above the entry shows its first characters.
+#
+# Every entry names `base_tag`. An entry whose base_tag is not
+# emit_diff::BASE_TAG fails the gate (stale), and so does an entry no compared
+# project uses. When BASE_TAG moves to a release that has these changes,
+# remove every entry here.
+
+# 24: old _skyEntry := rt.AnyTaskRun(/* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]...
+#     new _skyEntry := rt.AnyTaskRun(/* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]...
+[[accept]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
+old_sha256 = "eca8ce1d2ecd95af569013760b581c2b165d3d69b7d2c2e407720db75224d42e"
+new_sha256 = "d0dc5ec7ee8d05f77fe6514c792542f6671924ab5783ebea2031d987f2ee55aa"
+reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
+
+# 24: old |> SpaLib_.withHoldFree [ "Add22 Bill14", "Add22 Edit19", "Add22 Edit2", "Add22 Inc23", "A...
+#     new |> SpaLib_.withHoldFree [ "Add22 Add5 Audit17 Jump12 Jump21 | Bill14 Edit19 Edit2 Inc23 In...
+[[accept]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/frontend/src/Main.sky"
+old_sha256 = "d91f97063878a4114a0fb2e24e9aa184d3d10b143579648565fa877dab8850b7"
+new_sha256 = "79620758bd1e973878094babc38f830ee8cf141b58e383085baa82ee77e1c80f"
+reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
+
+# 160: old _skyEntry := rt.AnyTaskRun(/* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]...
+#     new _skyEntry := rt.AnyTaskRun(/* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]...
+[[accept]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
+old_sha256 = "9162ea478f9e70a4bb559c8b126dd2ff61ebc53a9347e8135f76bc10d5aa3cba"
+new_sha256 = "4bbdfb201d67a512f39514db59b260220379c2baa23211902fdb3fc2f1526ea6"
+reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
+
+# 160: old |> SpaLib_.withHoldFree [ "Add117 Bill105", "Add117 Bill124", "Add117 Bill14", "Add117 Bil...
+#     new |> SpaLib_.withHoldFree [ "Add117 Add136 Add22 Add41 Add5 Add60 Add79 Add98 Audit111 Audit...
+[[accept]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/frontend/src/Main.sky"
+old_sha256 = "2a526b84a7c8be7c50e162ccd0668af6541ea49eddc7b97cb9cb8ec3a7d240b3"
+new_sha256 = "a1bb1a5ef5608088b22b593f2d95d2b687435e310a475654fd8f75fbaadbd814"
+reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"

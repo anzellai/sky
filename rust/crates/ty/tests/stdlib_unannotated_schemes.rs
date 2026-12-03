@@ -218,7 +218,8 @@ fn every_exported_stdlib_value_has_a_checked_scheme() {
             }
             // A body-inferred `app_check_sigs` scheme does not count: the
             // stdlib states its types, so a reader and `sky doc` see them.
-            if world.value_sigs.contains_key(&td.def) || world.check_sigs.contains_key(&td.def) {
+            if world.value_sigs().contains_key(&td.def) || world.check_sigs().contains_key(&td.def)
+            {
                 continue;
             }
             out.push(format!("{mname}.{n}"));

@@ -347,7 +347,7 @@ fn def_of(db: &SkyDatabase, m: ModuleId, name: &str) -> DefId {
 /// `ExprId`/`LocalId` keys carry no raw `DefId`, so no normalisation is needed:
 /// the projection is directly comparable incremental-vs-fresh.
 fn project_bt(bt: &ty::BodyTypes) -> String {
-    let mut s = format!("result {:?}\n", bt.result);
+    let mut s = format!("result {:?}\n", bt.result());
     let mut es: Vec<(String, String)> = bt
         .exprs()
         .map(|(k, v)| (format!("{k:?}"), format!("{v:?}")))
@@ -377,13 +377,16 @@ fn declared_value_schemes_share_between_worlds_and_remain_revision_isolated() {
     let other = def_of(&fx.db, fx.other_id, "x");
     let declarations = fx.db.type_world();
     let checked = fx.db.check_world();
-    let original = declarations.value_sigs.get(&main).unwrap().clone();
+    let original = declarations.value_sigs().get_scheme(&main).unwrap();
+    // The check world shares the declaration core (and its scheme store),
+    // and its value scheme is the same value.
     assert!(
-        std::ptr::eq(
-            declarations.value_sigs.get(&main).unwrap(),
-            checked.value_sigs.get(&main).unwrap()
-        ),
+        checked.shares_decls_with(&declarations),
         "declaration and check worlds must share their explicit value schemes"
+    );
+    assert_eq!(
+        declarations.value_sigs().get(&main),
+        checked.value_sigs().get(&main)
     );
     assert!(*checked == ty::World::build(&fx.db));
     let before = fx.db.body_types_of(fx.other_id, other);
@@ -402,21 +405,32 @@ fn declared_value_schemes_share_between_worlds_and_remain_revision_isolated() {
     assert_eq!(main, edited_main);
     let edited_declarations = fx.db.type_world();
     let edited_checked = fx.db.check_world();
-    assert!(edited_declarations.value_sigs.get(&edited_main) != Some(&original));
-    assert!(declarations.value_sigs.get(&main) == Some(&original));
-    assert!(checked.value_sigs.get(&main) == Some(&original));
-    assert!(std::ptr::eq(
-        edited_declarations.value_sigs.get(&edited_main).unwrap(),
-        edited_checked.value_sigs.get(&edited_main).unwrap()
-    ));
+    let is_original = |w: &ty::World, d| {
+        w.value_sigs()
+            .get(&d)
+            .is_some_and(|s| s.eq_scheme(&original))
+    };
+    assert!(!is_original(&edited_declarations, edited_main));
+    assert!(is_original(&declarations, main));
+    assert!(is_original(&checked, main));
+    assert!(edited_checked.shares_decls_with(&edited_declarations));
+    assert_eq!(
+        edited_declarations.value_sigs().get(&edited_main),
+        edited_checked.value_sigs().get(&edited_main)
+    );
     assert!(*edited_checked == ty::World::build(&fx.db));
 
     // The shared-world extension API must detach before changing an annotation.
     let mut fork = declarations.as_ref().clone();
     fork.extend_decls(&fx.db, true);
-    assert!(fork.value_sigs.get(&edited_main) == edited_declarations.value_sigs.get(&edited_main));
-    assert!(declarations.value_sigs.get(&main) == Some(&original));
-    assert!(checked.value_sigs.get(&main) == Some(&original));
+    assert!(
+        fork.value_sigs().get(&edited_main) == edited_declarations.value_sigs().get(&edited_main)
+    );
+    assert!(is_original(&declarations, main));
+    assert!(is_original(&checked, main));
+    // The fork re-ran the declaration passes over a canonical core: it is
+    // canonical again and equal, as a value, to the freshly built world.
+    assert!(*fork.as_decls() == *edited_declarations.as_decls());
 }
 
 #[test]
@@ -433,7 +447,7 @@ fn declaration_core_shares_across_body_passes_and_detaches_on_declaration_mutati
         std::ptr::eq(std::ops::Deref::deref(a), std::ops::Deref::deref(b))
     };
     assert!(same_core(&declarations, &checked));
-    let original = declarations.value_sigs.get(&main).unwrap().clone();
+    let original = declarations.value_sigs().get_scheme(&main).unwrap();
     let mut body = declarations.as_ref().clone();
     body.extend_bodies(&fx.db);
     assert!(
@@ -443,17 +457,21 @@ fn declaration_core_shares_across_body_passes_and_detaches_on_declaration_mutati
     assert!(body == *checked);
 
     let mut fork = declarations.as_ref().clone();
-    fork.app_check_sigs.insert(main, original.clone());
-    fork.bound_check_sigs.insert(main, original.clone());
+    fork.insert_check_sigs_for_test(main, &original);
     assert!(same_core(&declarations, &fork));
-    assert!(!declarations.app_check_sigs.contains_key(&main));
-    assert!(!declarations.bound_check_sigs.contains_key(&main));
+    assert!(!declarations.app_check_sigs().contains_key(&main));
+    assert!(!declarations.bound_check_sigs().contains_key(&main));
     // Only a declaration pass can write the core: `World` has no `DerefMut`
     // (#350). Such a pass detaches the fork and leaves the memo's core alone.
     fork.extend_decls(&fx.db, true);
     assert!(!same_core(&declarations, &fork));
-    assert!(declarations.value_sigs.get(&main) == Some(&original));
-    assert!(checked.value_sigs.get(&main) == Some(&original));
+    let is_original = |w: &ty::World| {
+        w.value_sigs()
+            .get(&main)
+            .is_some_and(|s| s.eq_scheme(&original))
+    };
+    assert!(is_original(&declarations));
+    assert!(is_original(&checked));
 }
 
 #[test]
@@ -467,37 +485,38 @@ fn infer_tables_share_memoized_owner_and_survive_revision() {
         "inference consumers must share the memo's table and owned signature"
     );
     let original = project_bt(&first);
-    let original_signature = first.signature.clone();
+    let original_signature = first.signature();
     assert!(original_signature.is_some());
     assert!(std::ptr::eq(
         first.as_ref(),
         skydb::infer_query(&fx.db, def, fx.other_id, fx.other).as_ref()
     ));
     let resolved = fx.db.resolve(fx.other_id);
-    let mut tooling_copy =
-        ty::Typer::new(&fx.db).body_types(fx.other_id, def, &resolved.bodies[&def]);
-    tooling_copy.result = None;
-    tooling_copy.signature = None;
-    assert_ne!(project_bt(&tooling_copy), original);
+    // The tooling copy shares the memo's table (a clone is an `Arc` bump)
+    // and reads the same values; nothing can change it in place.
+    let tooling_copy = ty::Typer::new(&fx.db).body_types(fx.other_id, def, &resolved.bodies[&def]);
+    assert!(std::ptr::eq(tooling_copy.table(), first.table()));
+    assert_eq!(project_bt(&tooling_copy), original);
+    drop(tooling_copy);
     assert_eq!(
         project_bt(&first),
         original,
-        "tooling copy changed the memo"
+        "dropping the copy changed the memo"
     );
-    assert_eq!(first.signature, original_signature);
+    assert_eq!(first.signature(), original_signature);
 
     fx.other.set_text(&mut fx.db).to(OTHER_BODY_EDIT.into());
     let edited_def = def_of(&fx.db, fx.other_id, "x");
     let edited = fx.db.body_types_of(fx.other_id, edited_def);
     assert_ne!(project_bt(&edited), original);
     assert_eq!(project_bt(&first), original, "retained old owner changed");
-    assert_eq!(first.signature, original_signature);
+    assert_eq!(first.signature(), original_signature);
     let fresh = Fixture::build(LIB_V1, APP, OTHER_BODY_EDIT);
     let fresh_types = fresh
         .db
         .body_types_of(fresh.other_id, def_of(&fresh.db, fresh.other_id, "x"));
     assert_eq!(project_bt(&edited), project_bt(&fresh_types));
-    assert_eq!(edited.signature, fresh_types.signature);
+    assert_eq!(edited.signature(), fresh_types.signature());
 }
 
 /// (D-2 a) The world is assembled **once and reused**: re-demanding `type_world`
@@ -623,6 +642,51 @@ fn body_edit_recomputes_only_that_defs_infer() {
         project_bt(&fresh.db.body_types_of(fresh.other_id, fresh_x)),
         "incremental infer(Other.x) diverged from a fresh build after body edit"
     );
+}
+
+// Two annotated decls over a record alias, and the same decls in another
+// order: the declarations are equal as values, only their order moved.
+const OTHER_DECLS: &str = "module Other exposing (x, y)\n\ntype alias R =\n    { a : Int, b : String }\n\nx : R -> Int\nx r =\n    r.a\n\ny : R -> String\ny r =\n    r.b\n";
+const OTHER_DECLS_REORDERED: &str = "module Other exposing (x, y)\n\ny : R -> String\ny r =\n    r.b\n\nx : R -> Int\nx r =\n    r.a\n\ntype alias R =\n    { a : Int, b : String }\n";
+
+/// (#350, cause 3) The world holds its schemes in a hash-consed store whose
+/// numbering would follow insertion order. An edit that only REORDERS
+/// declarations must still backdate `type_world`: the store is canonicalised
+/// as the last step of the build, so the reordered world is equal as a value
+/// AND has the same numbering, and an unrelated def's `infer` validates from
+/// memo.
+#[test]
+fn reorder_only_edit_backdates_type_world() {
+    let mut fx = Fixture::build(LIB_V1, APP, OTHER_DECLS);
+    let main_def = def_of(&fx.db, fx.app_id, "main");
+    let before = fx.db.type_world();
+    assert!(before.sig_stores_canonical());
+    let _ = fx.db.body_types_of(fx.app_id, main_def);
+
+    fx.other
+        .set_text(&mut fx.db)
+        .to(OTHER_DECLS_REORDERED.to_string());
+    fx.clear_log();
+    let _ = fx.db.body_types_of(fx.app_id, main_def);
+    let l = fx.take_log();
+    assert!(
+        executed(&l, "type_world_query"),
+        "type_world must re-execute (its parse dep changed); log={l:?}"
+    );
+    assert!(
+        !executed(&l, "infer_query"),
+        "a reorder-only edit must backdate type_world, so infer(App.main) does not re-run; log={l:?}"
+    );
+    assert!(
+        validated(&l, "infer_query"),
+        "infer(App.main) validates from memo; log={l:?}"
+    );
+    let after = fx.db.type_world();
+    assert!(after.sig_stores_canonical());
+    // Equal as values, and (both canonical) with the same numbering: the
+    // fast path of the world's equality is what backdated it.
+    assert!(*before == *after);
+    assert!(before.as_decls().sig_store_nodes_equal(after.as_decls()));
 }
 
 // A `Lib` carrying an ANNOTATED export — editing an annotation changes the

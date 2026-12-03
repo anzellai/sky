@@ -492,8 +492,73 @@ pub fn infer_query(
     db: &dyn ResolveDb,
     def: DefId,
     module: ModuleId,
-    _file: SourceFile,
+    file: SourceFile,
 ) -> std::sync::Arc<ty::BodyTypes> {
+    std::sync::Arc::new(infer_body(db, def, module, file, Keep::Memo))
+}
+
+/// Who keeps the table [`infer_body`] computes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Keep {
+    /// The `infer` memo ([`infer_query`]): counted in `body_table_nodes`.
+    Memo,
+    /// A one-shot lowering, which takes it into one shared table and drops
+    /// it (`ty::BodyTableIntake`, #350 cause 5): not counted here.
+    OneShot,
+}
+
+/// The body of [`infer_query`]: the def's typed table, computed afresh.
+/// Called outside the memo by a one-shot lowering
+/// (`ty::TyDb::body_types_one_shot`), so every def's table is not kept for
+/// the whole build; the reads it makes (`type_world`, `resolve`, the
+/// record-result and call-site queries, the bind elaboration) are recorded
+/// as dependencies of whichever query is executing, exactly as the memo
+/// path records them on `infer`.
+pub fn infer_body(
+    db: &dyn ResolveDb,
+    def: DefId,
+    module: ModuleId,
+    file: SourceFile,
+    keep: Keep,
+) -> ty::BodyTypes {
+    let compute = match keep {
+        Keep::Memo => ty::compute_body_types_elaborated,
+        Keep::OneShot => ty::compute_body_types_transient,
+    };
+    infer_body_with(db, def, module, file, compute)
+}
+
+/// [`infer_body`] read straight into the one table of a one-shot lowering
+/// (`ty::compute_body_types_into`, #350 C3). Returns the def's position in
+/// `intake`. The same reads, so the same dependencies, as [`infer_body`].
+pub fn infer_body_into(
+    db: &dyn ResolveDb,
+    def: DefId,
+    module: ModuleId,
+    file: SourceFile,
+    intake: &mut ty::BodyTableIntake,
+) -> usize {
+    infer_body_with(db, def, module, file, |w, o, e, s, m, d| {
+        ty::compute_body_types_into(w, o, e, s, m, d, intake)
+    })
+}
+
+/// The reads [`infer_body`] makes (the world, the overlay a record update
+/// needs, the bind elaboration), handed to `compute`.
+fn infer_body_with<R>(
+    db: &dyn ResolveDb,
+    def: DefId,
+    module: ModuleId,
+    file: SourceFile,
+    compute: impl FnOnce(
+        &ty::World,
+        Option<&ty::RecordOverlay>,
+        Option<&ty::BindElaboration>,
+        &dyn hir::SkyDb,
+        ModuleId,
+        DefId,
+    ) -> R,
+) -> R {
     // DECLARATIONS world (passes 1-4) — backdates on unrelated app body edits.
     let world = type_world_query(db);
     let sky = db.sky_db();
@@ -532,34 +597,20 @@ pub fn infer_query(
             // world would be, without cloning the world per def.
             let mut w = ty::RecordOverlay::default();
             for d in bases {
-                if let Some(scheme) = record_result_sig_query(db, d, module, _file) {
+                if let Some(scheme) = record_result_sig_query(db, d, module, file) {
                     w.record_result_sigs.insert(d, scheme.clone());
                 }
             }
             if updates_param {
-                let recs = callsite_param_records_query(db, def, module, _file);
+                let recs = callsite_param_records_query(db, def, module, file);
                 if recs.iter().any(|o| o.is_some()) {
                     w.callsite_param_records.insert(def, recs.clone());
                 }
             }
-            return std::sync::Arc::new(ty::compute_body_types_elaborated(
-                world,
-                Some(&w),
-                elab.as_deref(),
-                sky,
-                module,
-                def,
-            ));
+            return compute(world, Some(&w), elab.as_deref(), sky, module, def);
         }
     }
-    std::sync::Arc::new(ty::compute_body_types_elaborated(
-        world,
-        None,
-        elab.as_deref(),
-        sky,
-        module,
-        def,
-    ))
+    compute(world, None, elab.as_deref(), sky, module, def)
 }
 
 // ---- Stage E: lower + codegen as a tracked query (doc 01 bottom-of-DAG) ----
@@ -935,6 +986,19 @@ impl ty::TyDb for SkyDatabase {
         // `source_file` reads the append-only registry, also revision-safe.
         let file = self.source_file(module);
         infer_query(self, def, module, file).clone()
+    }
+    fn body_types_one_shot(&self, module: ModuleId, def: DefId) -> ty::BodyTypes {
+        // Never through the memo: the lowering keeps one shared table instead.
+        infer_body(self, def, module, self.source_file(module), Keep::OneShot)
+    }
+    fn body_types_into(
+        &self,
+        module: ModuleId,
+        def: DefId,
+        intake: &mut ty::BodyTableIntake,
+    ) -> usize {
+        // Never through the memo: read into the lowering's one table.
+        infer_body_into(self, def, module, self.source_file(module), intake)
     }
     fn numeric_elaboration_of(
         &self,

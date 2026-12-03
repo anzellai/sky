@@ -3,10 +3,9 @@
 //! dispatch, ADT/record type-decl emission. Scoped to the M4 CLI-family subset;
 //! server/TUI/webview backends are reported as out of scope.
 
-use crate::goty::{
-    sky_ty_ref_to_go_in, sky_ty_to_go, sky_ty_to_go_in, sky_ty_to_go_params, Nominal, NominalKind,
-    TypeEnv,
-};
+#[cfg(test)]
+use crate::goty::sky_ty_to_go;
+use crate::goty::{sky_ty_to_go_in, sky_ty_to_go_params, Nominal, NominalKind, TypeEnv};
 use crate::ir::*;
 use crate::kernel::{alias_go_name, kernel_go_name};
 use base::{DefId, ModuleId, Name};
@@ -147,7 +146,7 @@ mod numeric;
 mod record_catalog;
 mod retained_types;
 use record_catalog::RecordFields;
-use retained_types::{ParamTypes, ResultTypes, SignatureTy};
+use retained_types::{GoMemo, ParamTypes, ResultTypes, TySrc};
 mod spa_capability_domain;
 mod spa_model;
 mod task_discard;
@@ -208,8 +207,10 @@ struct DefEntry {
     types: std::sync::Arc<BodyTypes>,
     task_discards: BTreeSet<ExprId>,
     numeric: std::sync::Arc<ty::numeric::NumericElaboration>,
-    /// The declared/derived scheme type (peeled for param types), if any.
-    sig: Option<SignatureTy>,
+    /// The declared/derived signature as a spine (its parameters and the
+    /// type after them), if any. Shared sub-trees are one allocation for the
+    /// whole lowering (`ty::SigSpines`, #350 P2d).
+    sig: Option<ty::SigSpine>,
 }
 
 /// A collected type declaration (union or record alias) awaiting emission.
@@ -241,6 +242,23 @@ enum TypeDeclKind {
 /// defaults — the runtime reads these via `rt.SkyDefault` (`SKY_*` fallbacks).
 #[derive(Default, Clone)]
 pub struct LowerConfig {
+    /// One type table for every def of this lowering (#350 cause 5). Set
+    /// only by a build that drops its database when the lowering is done
+    /// (the CLI build, `project::build`); never by the LSP or by a caller
+    /// that reads the same database's `infer` memo afterwards (the Sky.Spa
+    /// split). Each reachable def is then inferred once without the memo
+    /// (`TyDb::body_types_one_shot`), its table taken into one shared table
+    /// (`ty::BodyTableIntake`) and dropped, so the defs hold each distinct
+    /// type once between them. The emitted Go is the same either way. Fixed
+    /// when the config is made: the lowering reads it inside the tracked
+    /// `go_program` through this config, never from the database.
+    pub one_shot: bool,
+    /// Tests only (#350 C3, F9): a one-shot lowering reads its defs into the
+    /// shared table in an order shuffled by this seed instead of DefId
+    /// order, so a test can prove the emitted Go does not depend on how the
+    /// table numbers its nodes. Never set by a build.
+    #[doc(hidden)]
+    pub intake_shuffle: Option<u64>,
     /// Resolved Std.Codec (toJson, auto) definitions granted by the build
     /// driver only while the canonical stdlib source namespace is intact.
     /// No sky.toml key can grant this. Missing means reference-only encoders.
@@ -375,6 +393,7 @@ fn lower_program_impl(
     #[cfg(test)] catalog_observer: Option<&mut dyn FnMut(record_catalog::Snapshot)>,
     #[cfg(test)] reference_catalog: bool,
 ) -> LowerOutput {
+    crate::LOWERINGS[usize::from(!cfg.one_shot)].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let typer = Typer::new(db);
     let signature_world = typer.declaration_world_owner();
     let mut warnings: Vec<LowerDiag> = Vec::new();
@@ -474,7 +493,33 @@ fn lower_program_impl(
     // every whole-program pass that reads `defs` (the parameter/result types,
     // the effect fixpoint) only ever looks a reachable def up.
     let reachable = def_reference_closure(&roots, &candidates);
-    for (d, (m, _)) in &candidates {
+    // Declared signatures, each distinct stored type materialised once for
+    // the whole lowering (#350 P2d). Dropped after intake; the spines keep
+    // what they share.
+    let mut spines = ty::SigSpines::new(std::sync::Arc::clone(&signature_world));
+    // A one-shot lowering (`LowerConfig::one_shot`) takes each def's table
+    // into ONE builder, in `candidates` (DefId) order, and drops it; the
+    // builder is frozen after the loop and every def then points into that
+    // one table. Until then a def carries an empty placeholder, so nothing
+    // can read a reference of a per-def table after it was taken in.
+    let mut intake = cfg.one_shot.then(ty::BodyTableIntake::new);
+    // One ground descriptor cache for every def this one-shot lowering
+    // infers (#350 C2), dropped when the lowering returns. The memo mode's
+    // inference runs inside the `infer` query and keeps a cache per run.
+    let _shapes = cfg
+        .one_shot
+        .then(|| ty::ground_shape_scope(&signature_world));
+    let mut intake_order: Vec<DefId> = Vec::new();
+    let mut order: Vec<(&DefId, &ModuleId)> = candidates.iter().map(|(d, (m, _))| (d, m)).collect();
+    if let Some(mut seed) = cfg.intake_shuffle.filter(|_| cfg.one_shot) {
+        for i in (1..order.len()).rev() {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            order.swap(i, (seed >> 33) as usize % (i + 1));
+        }
+    }
+    for (d, m) in order {
         if !reachable.contains(d) {
             continue;
         }
@@ -486,16 +531,31 @@ fn lower_program_impl(
             continue;
         };
         crate::BODIES_TYPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let types = db.body_types_of(*m, *d);
-        let task_discards = task_discard::logical_task_discards(&typer, *d, body, &types);
+        let (types, task_discards) = match intake.as_mut() {
+            Some(intake) => {
+                // Read straight into the lowering's one table (#350 C3). The
+                // def's task discards read its types, so they are found after
+                // the table is frozen, below.
+                let pos = db.body_types_into(*m, *d, intake);
+                debug_assert_eq!(pos, intake_order.len(), "one position per def");
+                intake_order.push(*d);
+                (std::sync::Arc::new(BodyTypes::default()), BTreeSet::new())
+            }
+            None => {
+                let types = db.body_types_of(*m, *d);
+                let discards = task_discard::logical_task_discards(&typer, *d, body, &types);
+                (types, discards)
+            }
+        };
         let numeric = db.numeric_elaboration_of(*m, *d);
-        let sig = retained_types::signature(&signature_world, *d, &numeric.signature);
+        let body = DefBody::from(body.clone());
+        let sig = spines.value_spine(*d, body.params.len(), &numeric.signature);
         defs.insert(
             *d,
             DefEntry {
                 module_name: db.module_name(*m).to_string(),
                 name: td.name.as_str().to_string(),
-                body: DefBody::from(body.clone()),
+                body,
                 types,
                 task_discards,
                 numeric,
@@ -504,6 +564,28 @@ fn lower_program_impl(
         );
     }
     drop(resolved_by_module);
+    if let Some(intake) = intake {
+        let shared = intake.freeze();
+        assert_eq!(
+            shared.len(),
+            intake_order.len(),
+            "one table per def taken in"
+        );
+        for (d, types) in intake_order.iter().zip(shared) {
+            let body = elaborated.get(d).expect("a def taken in has a body");
+            let discards = task_discard::logical_task_discards(&typer, *d, body, &types);
+            let entry = defs.get_mut(d).expect("a def taken in has an entry");
+            entry.types = std::sync::Arc::new(types);
+            entry.task_discards = discards;
+        }
+        let mut all = defs.values();
+        if let Some(first) = all.next() {
+            assert!(
+                all.all(|e| e.types.shares_table(&first.types)),
+                "a one-shot lowering's defs share one type table"
+            );
+        }
+    }
 
     // ---- collect type declarations + the nominal name map ----
     let (nominal, nominal_by_module, type_decls) = collect_types(db);
@@ -549,16 +631,21 @@ fn lower_program_impl(
                 .cmp(&(b.module_name.as_str(), b.name.as_str()))
         });
         candidates.into_iter().find_map(|e| {
-            let Ty::Tuple(xs) = e.types.result.as_ref()? else {
+            // Read the result node by node: only its shape and field names
+            // matter, so no def's result is rebuilt here.
+            use ty::tytable::View;
+            let table = e.types.table();
+            let View::Tuple(xs) = table.view(e.types.result_ref()?) else {
                 return None;
             };
             if xs.len() != 2 {
                 return None;
             }
-            let Ty::Record(fields, _) = &xs[0] else {
+            let View::Record(fields, _) = table.view(xs[0]) else {
                 return None;
             };
-            if !matches!(&xs[1], Ty::App(cn, _) if ty::nominal::base(cn.as_str()) == "Cmd") {
+            if !matches!(table.view(xs[1]), View::App(cn, _) if ty::nominal::base(cn.as_str()) == "Cmd")
+            {
                 return None;
             }
             let mut names: Vec<String> =
@@ -727,7 +814,10 @@ fn lower_program_impl(
     // (e.g. `Result Error String`) that a caller's argument (`Result any String`)
     // must be coerced to at the call site (the cross-def unification the global
     // solver would do — recovered here as an explicit boundary coercion).
-    let (def_param_tys, def_result_tys) = retained_types::build_caches(&defs, &env, &record_fields);
+    // The Go types of the lowering, memoised for every def (#350 C4).
+    let go_memo = GoMemo::default();
+    let (def_param_tys, def_result_tys) =
+        retained_types::build_caches(&defs, &env, &record_fields, &go_memo);
     #[cfg(test)]
     if let Some(observer) = observer {
         observer(retained_types::inspect(
@@ -775,7 +865,7 @@ fn lower_program_impl(
             let sym = sym.strip_prefix("rt.").unwrap_or(&sym);
             if cfg.variadic_kernels.contains(sym) {
                 if let Some(sig) = &e.sig {
-                    kernel_alias_arity.insert(*d, peel_params(sig).len());
+                    kernel_alias_arity.insert(*d, sig.arrows());
                 }
             }
         }
@@ -837,7 +927,13 @@ fn lower_program_impl(
         if !e.body.params.is_empty() {
             return None;
         }
-        let ty = e.sig.as_deref().or(e.types.result.as_ref());
+        // No value parameter, so the spine's result is the whole signature.
+        // Only the head name is read, so neither type is rebuilt: a function
+        // signature has no head.
+        let head = match &e.sig {
+            Some(s) => s.result_app_name(),
+            None => e.types.result_app_name(),
+        };
         // Recognise ONLY the stdlib `Sky.Config.Config`, by CONFIDENT nominal
         // identity — never by the bare base `"Config"`. `ty::nominal` qualifies a
         // user-declared type with its DECLARING module (`ty::sig`), so the genuine
@@ -853,7 +949,7 @@ fn lower_program_impl(
         // deliberately does NOT match: a resolution gap must yield a false
         // NEGATIVE (config silently not this app's), never a false hijack of an
         // unrelated binding.
-        let is_config = matches!(&ty, Some(Ty::App(n, _))
+        let is_config = matches!(head, Some(n)
             if ty::nominal::is_qualified(n.as_str())
                 && n.as_str() == ty::nominal::qualify("Sky.Config", "Config"));
         is_config.then_some(*d)
@@ -988,6 +1084,7 @@ fn lower_program_impl(
                 cur_def: d,
                 goty_memo: HashMap::new(),
                 goty_ref_memo: HashMap::new(),
+                go_memo: &go_memo,
                 def_span: def_spans.get(&d).copied(),
                 cur_span: None,
                 tco: None,
@@ -999,7 +1096,7 @@ fn lower_program_impl(
                 cov_base: coverage_points.len(),
             };
             let mut def_items =
-                cx.lower_def(&e.name, &e.module_name, e.sig.as_deref(), d == main_def);
+                cx.lower_def(&e.name, &e.module_name, e.sig.as_ref(), d == main_def);
             if cfg.coverage {
                 cx.mark_function(&mut def_items, &e.name, &e.module_name);
                 cov_lowered.insert(d);
@@ -1560,7 +1657,7 @@ fn def_reference_is_forced(
         return false;
     }
     // Zero-arity: forced, unless the memoised value is itself a function.
-    !matches!(def_result_tys.get(&d).map(|t| &**t), Some(Ty::Fun(_, _)))
+    !def_result_tys.get(&d).is_some_and(|t| t.is_fun())
 }
 
 /// Whole-program pre-pass: per def, the freeze-unsafe effect kernel (fresh-value
@@ -2671,9 +2768,16 @@ struct Ctx<'a> {
     /// expression" (an owned rebuild plus a walk of the whole type each time)
     /// into "goty per distinct type".
     goty_memo: HashMap<ty::tytable::TyRef, (GoTy, Vec<String>)>,
-    /// The per-node memo `sky_ty_ref_to_go_in` fills while serving `goty_memo`
-    /// misses (children of the types asked for, shared across them).
+    /// The per-node memo `sky_ty_ref_to_go_with` fills while serving
+    /// `goty_memo` misses (children of the types asked for, shared across
+    /// them). Record nodes are in `go_memo`, for the whole lowering.
     goty_ref_memo: HashMap<ty::tytable::TyRef, GoTy>,
+    /// The Go types of the lowering, memoised for every def: the record
+    /// nodes of a body table, the spine leaves, and each def slot, against a
+    /// module (#350 C4). A hit is exactly what a fresh `goty` returns: at the
+    /// top level no record is mid-resolution, so the Go type is a pure
+    /// function of the type, the env and the module.
+    go_memo: &'a GoMemo,
     /// Set while lowering a tail-recursive def body in the TCO statement path.
     /// `Some` iff the enclosing def qualified for TCO (see `is_tail_recursive`);
     /// a saturated self-call reached in tail position under this context becomes
@@ -2747,7 +2851,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// `goty` of the recorded type at `r` in `self.types`, memoised per
-    /// reference (see `goty_memo`).
+    /// reference (see `goty_memo`); a record node through the lowering's
+    /// memo (`go_memo`).
     fn goty_ref(&mut self, r: ty::tytable::TyRef) -> GoTy {
         if let Some((gt, names)) = self.goty_memo.get(&r) {
             for n in names {
@@ -2757,13 +2862,10 @@ impl<'a> Ctx<'a> {
             }
             return gt.clone();
         }
-        let gt = sky_ty_ref_to_go_in(
-            self.types.table(),
-            r,
-            self.env,
-            Some(&self.cur_module),
-            &mut self.goty_ref_memo,
-        );
+        let m = self.cur_module.clone();
+        let gt = self
+            .go_memo
+            .body_with(self.env, self.types, r, Some(&m), &mut self.goty_ref_memo);
         let mut names = Vec::new();
         collect_named(&gt, &mut names);
         for n in &names {
@@ -2771,6 +2873,44 @@ impl<'a> Ctx<'a> {
         }
         self.goty_memo.insert(r, (gt.clone(), names));
         gt
+    }
+
+    /// Add the nominal names of a memoised Go type to `used_types`.
+    fn use_named(&mut self, (g, names): retained_types::Named) -> GoTy {
+        for n in names.iter() {
+            if !self.used_types.contains(n) {
+                self.used_types.insert(n.clone());
+            }
+        }
+        g
+    }
+
+    /// `goty_in` of a declared signature part, from the memo.
+    fn part_goty_in(&mut self, p: &ty::SigPart, module: &str) -> GoTy {
+        let v = self.go_memo.part(self.env, p, Some(module));
+        self.use_named(v)
+    }
+
+    /// The Go types of def `d`'s parameters as a caller sees them
+    /// (`def_param_tys`), resolved in `module`.
+    fn def_param_gotys(&mut self, d: DefId, module: &str) -> Option<Vec<GoTy>> {
+        let srcs = self.def_param_tys.get(&d)?;
+        let mut out = Vec::with_capacity(srcs.len());
+        for (i, src) in srcs.iter().enumerate() {
+            let v = self
+                .go_memo
+                .def_slot(self.env, d, Some(i), src, Some(module));
+            out.push(self.use_named(v));
+        }
+        Some(out)
+    }
+
+    /// The Go type of def `d`'s result as a caller sees it
+    /// (`def_result_tys`), resolved in `module`.
+    fn def_result_goty(&mut self, d: DefId, module: &str) -> Option<GoTy> {
+        let src = self.def_result_tys.get(&d)?;
+        let v = self.go_memo.def_slot(self.env, d, None, src, Some(module));
+        Some(self.use_named(v))
     }
 
     /// The recorded Sky type of an expression node, resolving a `Var(Local)`
@@ -2791,6 +2931,18 @@ impl<'a> Ctx<'a> {
         None
     }
 
+    /// The reference of `sky_ty_of(e)` in the def's table, for an expression
+    /// with no numeric shape (a caller checks).
+    fn sky_ref_of(&self, e: ExprId) -> Option<ty::tytable::TyRef> {
+        if let Some(r) = self.types.expr_ref(e) {
+            return Some(r);
+        }
+        if let Expr::Var(Res::Local(l)) = &self.body.exprs[e] {
+            return self.types.local_ref(*l);
+        }
+        None
+    }
+
     /// For a combinator closure `lam` applied over the list `list`, which of
     /// the closure's params (along its flat arrow spine, the same order
     /// `lower_lambda` binds them in) have the list's ELEMENT type. These, and
@@ -2801,6 +2953,26 @@ impl<'a> Ctx<'a> {
     /// is not. `None` when either type is missing, or when no param matches (the
     /// types cannot tell; `lower_lambda` keeps the first-struct fallback).
     fn closure_elem_positions(&self, lam: ExprId, list: ExprId) -> Option<Vec<bool>> {
+        // By reference when neither type carries a numeric shape (#350 C4):
+        // equal types are one reference of the table, so `p == elem` reads
+        // the same as on the rebuilt types, and the closure's type (often
+        // over the whole `Model`, a fold's accumulator) is not rebuilt.
+        let numeric = |e: ExprId| self.numeric.expressions.contains_key(&e);
+        if !numeric(lam) && !numeric(list) {
+            use ty::tytable::View;
+            let table = self.types.table();
+            let elem = match table.view(self.sky_ref_of(list)?) {
+                View::App(n, a) if a.len() == 1 && ty::nominal::base(n.as_str()) == "List" => a[0],
+                _ => return None,
+            };
+            let mut fun = self.sky_ref_of(lam)?;
+            let mut at = Vec::new();
+            while let View::Fun(p, r) = table.view(fun) {
+                at.push(p == elem);
+                fun = r;
+            }
+            return at.iter().any(|b| *b).then_some(at);
+        }
         let elem = match &self.sky_ty_of(list)? {
             Ty::App(n, a) if a.len() == 1 && ty::nominal::base(n.as_str()) == "List" => {
                 a[0].clone()
@@ -2916,7 +3088,7 @@ impl<'a> Ctx<'a> {
         }
         if let Expr::Call(callee, _) = &self.body.exprs[e] {
             if let Expr::Var(Res::Def(d)) = &self.body.exprs[*callee] {
-                if let Some(Ty::App(n, _)) = self.def_result_tys.get(d).map(|t| &**t) {
+                if let Some(n) = self.def_result_tys.get(d).and_then(|t| t.app_name()) {
                     return ty::nominal::base(n.as_str()) == "Task";
                 }
             }
@@ -2994,7 +3166,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         name: &str,
         module: &str,
-        sig: Option<&Ty>,
+        sig: Option<&ty::SigSpine>,
         is_main: bool,
     ) -> Vec<GoItem> {
         for error in &self.numeric.errors.clone() {
@@ -3005,7 +3177,11 @@ impl<'a> Ctx<'a> {
         let param_pats: Vec<PatId> = self.body.params.clone();
         let mut params = Vec::new();
         let mut param_destructure: Vec<GoStmt> = Vec::new();
-        let sig_params = sig.map(peel_params).unwrap_or_default();
+        // The spine holds one parameter per value parameter of the def (fewer
+        // when the signature has fewer arrows), and the type after them.
+        debug_assert!(sig.is_none_or(|s| s.params().len() <= self.body.params.len()));
+        let sig_params: Vec<&ty::SigPart> =
+            sig.map(|s| s.params().iter().collect()).unwrap_or_default();
 
         // Row-polymorphism detection (row-poly RESULT access class) — see
         // `row_poly_flags`. A row var shared between a param record and the
@@ -3014,30 +3190,36 @@ impl<'a> Ctx<'a> {
         // body preserve every row-carried field. The SAME flags drive the
         // caller-facing `def_param_tys`/`def_result_tys` tables, so both sides of
         // every call agree.
-        let collide_cache: Vec<(Ty, bool)> = {
-            let body = self.body;
-            let types = self.types;
-            let mut tys: Vec<Ty> = body
-                .params
-                .iter()
-                .filter_map(|p| match &body.pats[*p] {
-                    Pattern::Var(id) => types.local(*id),
-                    _ => None,
-                })
-                .collect();
-            if let Some(Ty::Tuple(xs)) = &types.result {
-                tys.extend(xs.iter().cloned());
+        //
+        // Read by reference from the def's table (#350 C4): `collides` maps a
+        // position's type to Go in this def's module through the memo, and no
+        // parameter or result type is rebuilt. A position the rule asks about
+        // is one of the params or a direct element of a tuple result, the set
+        // the owned form mapped up front; an equal type is one reference of
+        // the table, so asking per reference gives the same answer.
+        let (rp_params, rp_result) = {
+            let (body, types) = (self.body, self.types);
+            // Every position the owned form mapped up front is mapped here
+            // too, so the nominal names it adds to `used_types` are the same.
+            for p in &body.params {
+                if let Pattern::Var(id) = &body.pats[*p] {
+                    if let Some(r) = types.local_ref(*id) {
+                        self.goty_ref(r);
+                    }
+                }
             }
-            tys.into_iter()
-                .map(|t| {
-                    let g = self.goty(&t);
-                    let c = self.goty_collides(&g);
-                    (t, c)
-                })
-                .collect()
+            if let Some(ty::tytable::View::Tuple(xs)) =
+                types.result_ref().map(|r| types.table().view(r))
+            {
+                for x in xs {
+                    self.goty_ref(*x);
+                }
+            }
+            retained_types::row_poly_flags_ref(body, types, &mut |r| {
+                let g = self.goty_ref(r);
+                self.goty_collides(&g)
+            })
         };
-        let collides = |t: &Ty| collide_cache.iter().any(|(x, c)| *c && x == t);
-        let (rp_params, rp_result) = row_poly_flags(&self.body, &self.types, &collides);
 
         for (i, p) in param_pats.iter().enumerate() {
             let (pname, mut pty, binds) = self.bind_param(*p, sig_params.get(i).copied());
@@ -3094,7 +3276,10 @@ impl<'a> Ctx<'a> {
         // (`f : A -> B -> C` with `f x = \y -> …`) still returns the right
         // (function) type. Only used when concrete (a bare type variable adds
         // nothing over the inferred type and erases to `any` anyway).
-        let sig_ret = sig.map(|s| sig_result_after(s, param_pats.len()));
+        // A function type is rebuilt from the spine's parts for this def
+        // only, and dropped with `sig_ret` (#350).
+        // Only its shape is read here; its Go type comes from the spine's
+        // parts through the memo, never from a rebuilt type (#350 C4).
         // A CONCRETE declared/inferred return type — used both as the body's
         // expected slot and the emitted Go return type. `None` when neither the
         // sig nor per-def inference pinned it to something better than `any`.
@@ -3115,16 +3300,28 @@ impl<'a> Ctx<'a> {
             self.caf_lambda_ty = Some(gt.clone());
             Some(gt)
         } else {
+            let sig_ret: Option<TySrc<'_>> = sig.map(|s| {
+                if s.result_is_fun() {
+                    TySrc::Spine(s)
+                } else {
+                    TySrc::Part(s.last())
+                }
+            });
             match sig_ret {
-                Some(t) if !matches!(t, Ty::Var(_)) => Some(self.goty(&t)),
-                _ => match &self.types.result {
-                    Some(t) => {
-                        let ty = self
-                            .numeric
-                            .signature
-                            .result_after(param_pats.len())
-                            .map_or_else(|| t.clone(), |shape| shape.apply(t));
-                        let gt = self.goty(&ty);
+                Some(t) if !t.is_var(false) => {
+                    let m = self.cur_module.clone();
+                    let v = self.go_memo.src(self.env, &t, Some(&m));
+                    Some(self.use_named(v))
+                }
+                _ => match self.types.result_ref() {
+                    Some(r) => {
+                        let gt = match self.numeric.signature.result_after(param_pats.len()) {
+                            None => self.goty_ref(r),
+                            Some(shape) => {
+                                let t = self.types.get_ref(r);
+                                self.goty(&shape.apply(&t))
+                            }
+                        };
                         (gt != GoTy::Any).then_some(gt)
                     }
                     None => Some(GoTy::Unit),
@@ -3225,10 +3422,9 @@ impl<'a> Ctx<'a> {
                         // stale-read footgun (its effectful lambdas, if any, are
                         // stored deferred config, not forced at memo time).
                         // Unknown result type → suppress (conservative).
-                        let is_data = self
-                            .def_result_tys
-                            .get(&self.cur_def)
-                            .is_some_and(|t| is_stale_data_result(t));
+                        let is_data = self.def_result_tys.get(&self.cur_def).is_some_and(|t| {
+                            !matches!(t, TySrc::Spine(_)) && is_stale_data_result(&t.ty())
+                        });
                         if is_data {
                             let what = match kind {
                                 EffectKind::Fresh => "a clock/entropy read",
@@ -3354,20 +3550,27 @@ impl<'a> Ctx<'a> {
     /// Bind a function parameter. Returns the Go param name, its Go type, and
     /// any destructuring statements to prepend to the body (for constructor /
     /// tuple / record patterns like `amount (Money d _) = d`).
-    fn bind_param(&mut self, p: PatId, sig_ty: Option<&Ty>) -> (String, GoTy, Vec<GoStmt>) {
+    fn bind_param(
+        &mut self,
+        p: PatId,
+        sig_ty: Option<&ty::SigPart>,
+    ) -> (String, GoTy, Vec<GoStmt>) {
+        let m = self.cur_module.clone();
         match &self.body.pats[p] {
             Pattern::Var(id) => {
                 let id = *id;
                 let name = self.fresh_local_named(id, None);
                 let ty = match sig_ty {
-                    Some(t) => self.goty(t),
+                    Some(t) => self.part_goty_in(t, &m),
                     None => self.local_ty(id),
                 };
                 self.local_tys.insert(id, ty.clone());
                 (name, ty, vec![])
             }
             Pattern::Anything | Pattern::Unit => {
-                let ty = sig_ty.map(|t| self.goty(t)).unwrap_or(GoTy::Any);
+                let ty = sig_ty
+                    .map(|t| self.part_goty_in(t, &m))
+                    .unwrap_or(GoTy::Any);
                 ("_".to_string(), ty, vec![])
             }
             _ => {
@@ -3395,7 +3598,7 @@ impl<'a> Ctx<'a> {
                 // nominal Go type (`rt.SkyADT`, `pattern_nominal_ty`) so the param
                 // carries it. Restricted to a *Named* (ADT) result: tuples keep
                 // `any` (the #170 reflective path), records stay as-is.
-                let ty = match sig_ty.map(|t| self.goty(t)) {
+                let ty = match sig_ty.map(|t| self.part_goty_in(t, &m)) {
                     Some(t) if t != GoTy::Any => t,
                     _ => match self.pattern_nominal_ty(&self.body.pats[p].clone()) {
                         Some(named @ GoTy::Named(..)) => named,
@@ -3790,31 +3993,31 @@ impl<'a> Ctx<'a> {
     /// param/result positions — the row var flows through, as in
     /// `\acc -> { acc | value = … }`.
     fn local_fn_row_poly(&mut self, params: &[PatId], body: ExprId) -> (Vec<bool>, bool) {
-        let param_tys: Vec<Option<Ty>> = params
+        // By reference into the def's table, as `lower_def` reads its own
+        // flags (#350 C4): nothing is rebuilt.
+        let types = self.types;
+        let param_refs: Vec<Option<ty::tytable::TyRef>> = params
             .iter()
             .map(|p| match &self.body.pats[*p] {
-                Pattern::Var(id) => self.types.local(*id),
+                Pattern::Var(id) => types.local_ref(*id),
                 _ => None,
             })
             .collect();
-        let result_ty = self.types.expr(body);
-        let tys: Vec<Ty> = param_tys
-            .iter()
-            .flatten()
-            .cloned()
-            .chain(match &result_ty {
-                Some(Ty::Tuple(xs)) => xs.clone(),
-                _ => Vec::new(),
-            })
-            .collect();
-        let mut collide_tys: Vec<(Ty, bool)> = Vec::new();
-        for t in tys {
-            let g = self.goty(&t);
-            let c = self.goty_collides(&g);
-            collide_tys.push((t, c));
+        let result_ref = types.expr_ref(body);
+        // The positions the owned form mapped up front, so `used_types` gets
+        // the same names.
+        for r in param_refs.iter().flatten() {
+            self.goty_ref(*r);
         }
-        let collides = |t: &Ty| collide_tys.iter().any(|(x, c)| *c && x == t);
-        row_poly_positions(&param_tys, result_ty.as_ref(), &collides)
+        if let Some(ty::tytable::View::Tuple(xs)) = result_ref.map(|r| types.table().view(r)) {
+            for x in xs {
+                self.goty_ref(*x);
+            }
+        }
+        retained_types::row_poly_positions_ref(types.table(), &param_refs, result_ref, &mut |r| {
+            let g = self.goty_ref(r);
+            self.goty_collides(&g)
+        })
     }
 
     /// Does a lowered Go type name a nominal record OTHER than the app's Model?
@@ -4853,9 +5056,10 @@ impl<'a> Ctx<'a> {
                         // `def_ret` and `actual` agree (the common case) this is
                         // byte-identical; `any` field reads still route through
                         // `rt.Field` because `def_ret == any → call_ty == any`.
-                        let def_ret = self.def_result_tys.get(&d).cloned();
-                        let call_ty = match def_ret {
-                            Some(t) => self.goty(&t),
+                        // In the CALLER's module, as before #350 C4 (F11).
+                        let m = self.cur_module.clone();
+                        let call_ty = match self.def_result_goty(d, &m) {
+                            Some(t) => t,
                             None => actual.clone(),
                         };
                         let fn_ty = GoTy::Func(vec![], Box::new(call_ty.clone()));
@@ -4891,15 +5095,8 @@ impl<'a> Ctx<'a> {
                         // already agrees with the emitted signature (a closed-record
                         // callback, the common case).
                         let callee_mod = e.module_name.clone();
-                        let real_params: Option<Vec<GoTy>> =
-                            self.def_param_tys.get(&d).cloned().map(|ptys| {
-                                ptys.iter().map(|t| self.goty_in(t, &callee_mod)).collect()
-                            });
-                        let real_ret = self
-                            .def_result_tys
-                            .get(&d)
-                            .cloned()
-                            .map(|t| self.goty_in(&t, &callee_mod));
+                        let real_params: Option<Vec<GoTy>> = self.def_param_gotys(d, &callee_mod);
+                        let real_ret = self.def_result_goty(d, &callee_mod);
                         let ref_ty = match (real_params, real_ret) {
                             (Some(ps), Some(r)) => GoTy::Func(ps, Box::new(r)),
                             _ => actual.clone(),
@@ -6294,16 +6491,9 @@ impl<'a> Ctx<'a> {
                     .get(&d)
                     .map(|e| e.module_name.clone())
                     .unwrap_or_else(|| self.cur_module.clone());
-                let ps = self.def_param_tys.get(&d).cloned().map(|ptys| {
-                    ptys.iter()
-                        .map(|t| self.goty_in(t, &callee_mod))
-                        .collect::<Vec<_>>()
-                });
+                let ps = self.def_param_gotys(d, &callee_mod);
                 let ret = self
-                    .def_result_tys
-                    .get(&d)
-                    .cloned()
-                    .map(|t| self.goty_in(&t, &callee_mod))
+                    .def_result_goty(d, &callee_mod)
                     .unwrap_or_else(|| actual.clone());
                 // The emitted Go function's arity is the def's value-param count.
                 let arity = self.defs.get(&d).map(|e| e.body.params.len());
@@ -10460,7 +10650,7 @@ impl<'a> Ctx<'a> {
                 // ctor access type-checks. Narrowing-only: guarded on the
                 // subject being `any`, so typed containers keep their exact
                 // element type (and the coercion elides via `from == to`).
-                let recorded = self.types.local(*id).map(|t| self.goty(&t));
+                let recorded = self.types.local_ref(*id).map(|r| self.goty_ref(r));
                 let bound = match recorded {
                     Some(rt) if subj.ty == GoTy::Any && rt != GoTy::Any => {
                         self.coerce_if_needed(subj.clone(), &rt)
@@ -11189,7 +11379,7 @@ fn caf_lambda_row_poly_ty(body: &Body, types: &BodyTypes) -> Option<Ty> {
     let Expr::Lambda { params, .. } = &body.exprs[root] else {
         return None;
     };
-    let fun = types.result.as_ref()?;
+    let fun = &types.result()?;
     let mut ps: Vec<Ty> = Vec::new();
     let mut cur = fun;
     while let Ty::Fun(a, b) = cur {
@@ -11269,6 +11459,8 @@ fn caf_lambda_row_poly_ty(body: &Body, types: &BodyTypes) -> Option<Ty> {
 /// coerced away (the row-poly result-access bug). Single-occurrence open rows
 /// (subset-of-nominal params, locally-consumed records) are NOT row-poly and
 /// keep their concrete struct — baseline-identical.
+/// The owned form, the test oracle of `retained_types::row_poly_flags_ref`.
+#[cfg(test)]
 fn row_poly_flags(
     body: &Body,
     types: &BodyTypes,
@@ -11282,7 +11474,7 @@ fn row_poly_flags(
             _ => None,
         })
         .collect();
-    row_poly_positions(&param_tys, types.result.as_ref(), collides)
+    row_poly_positions(&param_tys, types.result().as_ref(), collides)
 }
 
 /// The shared core of [`row_poly_flags`] / `local_fn_row_poly`: `(per-param,
@@ -11298,6 +11490,8 @@ fn row_poly_flags(
 ///   DOWN and silently reset its other fields. A position that resolves to the
 ///   app's Model, or already erases to `any`, keeps its Go type, so every
 ///   program that was already correct lowers byte-for-byte as before.
+/// The owned form, the test oracle of `retained_types::row_poly_flags_ref`.
+#[cfg(test)]
 fn row_poly_positions(
     param_tys: &[Option<Ty>],
     result: Option<&Ty>,
@@ -11410,6 +11604,7 @@ fn tag_eq(subj: &GoExpr, tag: usize) -> GoExpr {
 
 // ---- free helpers -------------------------------------------------------
 
+#[cfg(test)]
 fn peel_params(sig: &Ty) -> Vec<&Ty> {
     let mut out = Vec::new();
     let mut cur = sig;
@@ -11422,7 +11617,9 @@ fn peel_params(sig: &Ty) -> Vec<&Ty> {
 
 /// The return type of a signature after peeling exactly `n` leading arrows
 /// (the def's value-param count). A sig with fewer arrows than params stops
-/// early and returns whatever remains (defensive).
+/// early and returns whatever remains (defensive). The test oracle of the
+/// signature spine (`retained_types::legacy_caches`).
+#[cfg(test)]
 fn sig_result_after(sig: &Ty, n: usize) -> Ty {
     let mut cur = sig;
     for _ in 0..n {

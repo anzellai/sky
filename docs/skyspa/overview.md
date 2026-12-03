@@ -316,7 +316,8 @@ the split picks the kind from the arm (`runtime-go/rt/spa_rpcqueue.go`):
   **Hold-free input Msgs (v0.29.0).** An input Msg runs at once during a hold,
   instead of waiting, when the split proves that running it early gives the
   same model. The build lists each such `(hold, input)` pair in the client
-  config (`Spa.withHoldFree`). A pair is listed only when the input arm is
+  config (`Spa.withHoldFree`, one entry per group of holds that allow the same
+  inputs, `"<Hold> … | <Input> …"`). A pair is listed only when the input arm is
   client code that returns `Cmd.none`; it writes no field the hold's result
   or its follow-up arms read or write, and reads no field they write;
   `subscriptions` does not read both a field the input writes and a field the

@@ -4611,3 +4611,121 @@ fn the_leak_gate_runs_per_commit_at_release_and_nightly() {
         );
     }
 }
+
+/// A step's working directory: the step's own, else the job's
+/// `defaults.run`, else the workflow's `defaults.run`, else the checkout root.
+fn default_wd(v: &serde_yaml::Value) -> Option<String> {
+    v.get("defaults")?
+        .get("run")?
+        .get("working-directory")?
+        .as_str()
+        .map(str::to_string)
+}
+
+/// The relative script paths a `run:` text hands to `bash` / `sh` before any
+/// `cd`, e.g. `bash scripts/ci/x.sh setup` gives `scripts/ci/x.sh`. A path that
+/// starts with `$` or `/` is resolved by the shell, not by the working
+/// directory, and is not checked.
+fn relative_scripts(run: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let cleaned: String = run
+        .chars()
+        .map(|c| {
+            if matches!(c, ';' | '&' | '|' | '(' | ')') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let words: Vec<&str> = cleaned.split_whitespace().collect();
+    for (i, w) in words.iter().enumerate() {
+        if *w == "cd" || *w == "pushd" {
+            break;
+        }
+        if (*w == "bash" || *w == "sh") && i + 1 < words.len() {
+            let p = words[i + 1].trim_matches('"').trim_matches('\'');
+            if (p.ends_with(".sh") || p.ends_with(".bash"))
+                && !p.starts_with('$')
+                && !p.starts_with('/')
+                && !p.starts_with('-')
+            {
+                out.push(p.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Every `bash <script>` in a `run:` step names a file that exists from that
+/// step's working directory. rust-ci.yml sets `defaults.run.working-directory:
+/// rust`, so `bash scripts/ci/crash-evidence.sh` in a step with no
+/// `working-directory` looked for `rust/scripts/ci/crash-evidence.sh` and the
+/// postgres race jobs died with exit 127 before running a test.
+#[test]
+fn every_bash_script_path_resolves_from_its_working_directory() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let mut bad = Vec::new();
+    let mut checked = 0usize;
+    for path in workflows() {
+        let text = std::fs::read_to_string(&path).expect("read workflow");
+        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parse workflow");
+        let wf_wd = default_wd(&doc);
+        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) else {
+            continue;
+        };
+        for (jname, job) in jobs {
+            let job_wd = default_wd(job).or_else(|| wf_wd.clone());
+            let Some(steps) = job.get("steps").and_then(|s| s.as_sequence()) else {
+                continue;
+            };
+            for step in steps {
+                let Some(run) = step.get("run").and_then(|r| r.as_str()) else {
+                    continue;
+                };
+                let wd = step
+                    .get("working-directory")
+                    .and_then(|w| w.as_str())
+                    .map(str::to_string)
+                    .or_else(|| job_wd.clone())
+                    .unwrap_or_else(|| ".".to_string());
+                if wd.contains("${{") || wd.starts_with('$') {
+                    continue;
+                }
+                for script in relative_scripts(run) {
+                    checked += 1;
+                    if !root.join(&wd).join(&script).is_file() {
+                        bad.push(format!(
+                            "{} job `{}`: `bash {}` from `{}` does not exist",
+                            path.file_name().unwrap().to_string_lossy(),
+                            jname.as_str().unwrap_or("?"),
+                            script,
+                            wd
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        checked > 0,
+        "no `bash <script>` step found: the scan is wrong"
+    );
+    assert!(
+        bad.is_empty(),
+        "workflow step(s) run a script that does not exist from the step's working \
+         directory (the job dies with exit 127):\n  {}\nUse \
+         \"$GITHUB_WORKSPACE/<path>\" or set `working-directory`.",
+        bad.join("\n  ")
+    );
+}
+
+#[test]
+fn the_script_path_scan_sees_a_relative_bash_call() {
+    assert_eq!(
+        relative_scripts("bash scripts/ci/x.sh setup \"$T\""),
+        vec!["scripts/ci/x.sh".to_string()]
+    );
+    assert!(relative_scripts("bash \"$GITHUB_WORKSPACE/scripts/x.sh\"").is_empty());
+    assert!(relative_scripts("cd runtime-go && bash scripts/x.sh").is_empty());
+}
