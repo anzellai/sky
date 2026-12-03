@@ -413,6 +413,16 @@ func extractTarGz(r io.Reader, dest string) error {
 		return fmt.Errorf("not a gzip archive: %w", err)
 	}
 	defer gz.Close()
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
+	// The destination as the OS sees it (macOS /var is /private/var). Every
+	// member's parent must resolve inside it, so no member is written
+	// through a symlink that leaves it.
+	realDest, err := filepath.EvalSymlinks(dest)
+	if err != nil {
+		return err
+	}
 	tr := tar.NewReader(gz)
 	for {
 		h, err := tr.Next()
@@ -426,15 +436,21 @@ func extractTarGz(r io.Reader, dest string) error {
 		if err != nil {
 			return err
 		}
+		var realParent string
+		if h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeSymlink || h.Typeflag == tar.TypeLink {
+			if realParent, err = physicalParentWithin(realDest, target, h.Name); err != nil {
+				return err
+			}
+		}
 		switch h.Typeflag {
 		case tar.TypeDir:
+			if _, err := physicalParentWithin(realDest, target, h.Name); err != nil {
+				return err
+			}
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err
 			}
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
 			f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(h.Mode)&0o777)
 			if err != nil {
 				return err
@@ -447,9 +463,6 @@ func extractTarGz(r io.Reader, dest string) error {
 				return err
 			}
 		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
 			// A symlink whose target escapes the destination is the same
 			// traversal attack as a `../` member, one indirection later — and
 			// the link has to be resolved against its OWN directory, because
@@ -457,7 +470,15 @@ func extractTarGz(r io.Reader, dest string) error {
 			if filepath.IsAbs(h.Linkname) {
 				return fmt.Errorf("bundle contains an absolute symlink %q → %q", h.Name, h.Linkname)
 			}
-			if !withinDir(dest, filepath.Join(filepath.Dir(target), h.Linkname)) {
+			// The OS resolves a `..` after a symlink on disk, not in the
+			// text: with `d/up -> ..`, `up/../..` is two levels up, though
+			// it reads as `d/..`. So a `..` may only lead the link, and the
+			// leading ones are resolved from the parent's real path.
+			if linkClimbsAfterAName(h.Linkname) {
+				return fmt.Errorf("bundle symlink %q → %q escapes the destination directory (a `..` after a name)", h.Name, h.Linkname)
+			}
+			if !withinDir(dest, filepath.Join(filepath.Dir(target), h.Linkname)) ||
+				!withinDir(realDest, filepath.Join(realParent, h.Linkname)) {
 				return fmt.Errorf("bundle symlink %q → %q escapes the destination directory", h.Name, h.Linkname)
 			}
 			_ = os.Remove(target)
@@ -469,6 +490,9 @@ func extractTarGz(r io.Reader, dest string) error {
 			if err != nil {
 				return err
 			}
+			if _, err := physicalParentWithin(realDest, source, h.Linkname); err != nil {
+				return err
+			}
 			_ = os.Remove(target)
 			if err := os.Link(source, target); err != nil {
 				return err
@@ -478,6 +502,57 @@ func extractTarGz(r io.Reader, dest string) error {
 			// bundle; skipping them silently is safer than materialising them.
 		}
 	}
+}
+
+// physicalParentWithin creates the parent directory of target and returns its
+// real path, refusing a member whose parent resolves, through a symlink an
+// earlier member made, outside realDest.
+// The nearest existing ancestor is checked BEFORE anything is created, so no
+// directory is made outside either.
+func physicalParentWithin(realDest, target, name string) (string, error) {
+	inside := func(p string) (string, error) {
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return "", err
+		}
+		if !withinDir(realDest, real) {
+			return "", fmt.Errorf("bundle entry %q escapes the destination directory through a symlink", name)
+		}
+		return real, nil
+	}
+	parent := filepath.Dir(target)
+	existing := parent
+	for {
+		if _, err := os.Lstat(existing); err == nil || filepath.Dir(existing) == existing {
+			break
+		}
+		existing = filepath.Dir(existing)
+	}
+	if _, err := inside(existing); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	return inside(parent)
+}
+
+// linkClimbsAfterAName reports a symlink target with a `..` after a name
+// (`up/../..`), which the OS resolves through whatever `up` is on disk.
+func linkClimbsAfterAName(link string) bool {
+	named := false
+	for _, part := range strings.Split(filepath.ToSlash(link), "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if named {
+				return true
+			}
+		default:
+			named = true
+		}
+	}
+	return false
 }
 
 // safeJoin refuses any archive member that would land outside dest.
