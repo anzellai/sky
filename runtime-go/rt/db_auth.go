@@ -5,7 +5,6 @@ package rt
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -2538,7 +2537,32 @@ func Auth_signSlidingToken(secret any, claims any, opts any) any {
 }
 
 // Auth.verifyToken : String -> String -> Result Error (Dict String any)
+//
+// The strict HS256 parser (jwt_strict.go): alg HS256 only, exp required, iat
+// not in the future, 30 s leeway. Every refusal is the same PermissionDenied
+// text; the parser's reason goes to the server log only.
 func Auth_verifyToken(secret any, token any) any {
+	return authVerifyTokenChecked(secret, token, jwtStrictChecks{}, "verifyToken")
+}
+
+// AuthK_verifyTokenChecked backs Std.Auth.verifyTokenWith: verifyToken plus an
+// `aud` and an `iss` check (an empty string skips that check). It answers the
+// claims as a Json.Value, as Auth_verifyTokenT does.
+//
+// The `AuthK_` prefix keeps it off the `Auth` kernel pseudo-module's member
+// table: it is reached only through the Sky function in Std/Auth.sky.
+func AuthK_verifyTokenChecked(secret any, audience any, issuer any, token any) any {
+	aud, _ := audience.(string)
+	iss, _ := issuer.(string)
+	res := authVerifyTokenChecked(secret, token, jwtStrictChecks{audience: aud, issuer: iss}, "verifyTokenWith")
+	r, ok := res.(SkyResult[any, any])
+	if !ok || r.Tag != 0 {
+		return res
+	}
+	return Ok[any, any](JsonValue{raw: r.OkValue})
+}
+
+func authVerifyTokenChecked(secret any, token any, checks jwtStrictChecks, site string) any {
 	keyBytes, errRes := coerceAuthSecret(secret, "verifyToken")
 	if errRes != nil {
 		return errRes
@@ -2550,21 +2574,10 @@ func Auth_verifyToken(secret any, token any) any {
 		logAuthBoundaryLeak("verifyToken", token)
 		return Err[any, any](ErrInvalidInput("verifyToken: expected String"))
 	}
-	parsed, err := jwt.Parse(tokStr, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, errors.New("unexpected signing method")
-		}
-		return keyBytes, nil
-	})
+	claims, err := parseHS256Strict(tokStr, keyBytes, checks)
 	if err != nil {
-		return Err[any, any](ErrFfi("verifyToken: " + err.Error()))
-	}
-	if !parsed.Valid {
+		logTokenRefused(site, err)
 		return Err[any, any](ErrPermissionDenied("verifyToken: invalid token"))
-	}
-	claims, ok := parsed.Claims.(jwt.MapClaims)
-	if !ok {
-		return Err[any, any](ErrPermissionDenied("verifyToken: bad claims"))
 	}
 	out := map[string]any{}
 	for k, v := range claims {
