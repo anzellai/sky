@@ -27,6 +27,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -579,6 +580,12 @@ func emailDoJSON(method, url string, headers map[string]string, body any) (map[s
 	return emailDoJSONRaw(method, url, headers, payload)
 }
 
+// emailHTTPClient carries the HTTP email providers' API calls. The call's
+// own context bounds it.
+var emailHTTPClient = sync.OnceValue(func() *http.Client {
+	return newSkyClient(skyClientOptions{})
+})
+
 func emailDoJSONRaw(method, url string, headers map[string]string, payload []byte) (map[string]any, error) {
 	// 30 s, or less when a Task.timeout deadline is nearer.
 	ctx, cancel := skyCallContext(30 * time.Second)
@@ -590,7 +597,9 @@ func emailDoJSONRaw(method, url string, headers map[string]string, payload []byt
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// The provider API is reached through skyDialer (http_egress.go), as
+	// every outbound client: no metadata address, SKY_HTTP_EGRESS applies.
+	resp, err := emailHTTPClient().Do(req)
 	if err != nil {
 		return nil, err
 	}

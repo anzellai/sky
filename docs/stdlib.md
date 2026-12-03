@@ -1076,6 +1076,29 @@ deadline and `minRemaining` the same way for its open; the stream it returns
 is not bound by the deadline, and `Http.Stream.forEachChunk` stops at the
 deadline of the task that reads it.
 
+**Egress (v0.32.6).** Every outbound request (also `Http.Stream`,
+`WebSocket.connect` and `Std.Ai`) is checked on the address it really
+connects to, after DNS, at connect time and after each redirect. A cloud
+metadata or link-local address (169.254.0.0/16, fe80::/10, fd00:ec2::254,
+100.100.100.200) is refused unless the request has `Http.allowMetadata`.
+Private addresses are allowed, unless the request has `Http.publicOnly` or the
+operator set `SKY_HTTP_EGRESS=public`; `Http.allowPrivate` keeps them open
+under that variable. A refusal is `PermissionDenied` with the domain failure
+`"http"` / `"EgressRefused"`. A redirect to another origin drops
+`Authorization`, `Cookie`, `Proxy-Authorization` and the headers `withBearer`
+and `withApiKey` set. Use `publicOnly` for a URL a user gives you:
+
+```elm
+preview url =
+    Http.defaultRequest url
+        |> Http.publicOnly
+        |> Http.withTimeout 5000
+        |> Http.request
+```
+
+`HttpRequest` gained the `egress : HttpEgress` field in v0.32.6, so a full
+record literal adds `egress = Http.defaultEgress`.
+
 Pair with `Task.retryWith` for flaky upstreams:
 
 ```elm

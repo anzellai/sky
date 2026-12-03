@@ -1062,6 +1062,24 @@ app's public origin. `SKY_PUBLIC_URL` names that origin.
   an environment variable, not a `sky.toml` key, and it is prefix-affected
   (`FENCE_PUBLIC_URL` under `[env] prefix = "FENCE"`).
 
+### Outbound egress — `Http.publicOnly` / `SKY_HTTP_EGRESS` *(v0.32.6+)*
+
+Every outbound connection (`Sky.Core.Http`, `Http.Stream`, `WebSocket.connect`,
+`Std.Email`, `Std.Ai`) is checked on the address it really connects to, after
+DNS, at connect time. Cloud metadata and link-local addresses are always
+refused unless the request has `Http.allowMetadata`.
+
+| Setting | Builder (first) | Environment | Default |
+|---|---|---|---|
+| Refuse private, loopback and reserved addresses | `Http.publicOnly` per request | `SKY_HTTP_EGRESS=public` for every request (it can only turn the check on; any value other than `public` or `default` also turns it on) | off |
+| Keep private addresses open under `SKY_HTTP_EGRESS=public` | `Http.allowPrivate` per request | none (code only) | — |
+| Reach a metadata address | `Http.allowMetadata` per request | none (code only) | refused |
+
+The variable is not moved by `[env] prefix`. Operator-set targets (the console
+hub, the OTLP collector, a `Std.Ai.Store` endpoint, a serving engine) keep
+private addresses open, and the managed local AI engine client connects only to
+loopback.
+
 ### Bundle precompression — `SKY_PRECOMPRESS`
 
 `sky build` of a client target (`web:app`, `--target web`) writes `.br` and

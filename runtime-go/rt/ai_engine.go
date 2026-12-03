@@ -545,11 +545,15 @@ func aiFreePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-var aiEngineClient = &http.Client{Transport: &http.Transport{
-	DialContext:         (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-	MaxIdleConnsPerHost: 64,
-	IdleConnTimeout:     90 * time.Second,
-}}
+// aiEngineClient talks to the managed local engine, which always listens on
+// 127.0.0.1 (aiFreePort). Its dialer is pinned to loopback (egressRuleLoopback,
+// http_egress.go): it connects to nothing else, and SKY_HTTP_EGRESS=public
+// does not cut the app off from its own engine.
+var aiEngineClient = newSkyClient(skyClientOptions{Transport: newSkyFixedTransport(egressRuleLoopback, func(t *http.Transport) {
+	t.Proxy = nil // the engine is on this machine: never through a proxy
+	t.MaxIdleConnsPerHost = 64
+	t.IdleConnTimeout = 90 * time.Second
+})})
 
 // aiHealthy asks an engine's /health once.
 func aiHealthy(port int, key string) bool {

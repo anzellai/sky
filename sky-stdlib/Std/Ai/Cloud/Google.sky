@@ -342,6 +342,7 @@ metadataAccessToken scopes =
                            ++ Encoding.urlEncode (String.join "," scopes))
                        |> Http.withHeader "Metadata-Flavor" "Google"
                        |> Http.withTimeout 3000
+                       |> Http.allowMetadata
                        |> Http.request
                        |> Task.onError (\_ -> Task.fail notConfigured)
                        |> Task.andThen
@@ -390,6 +391,7 @@ metadataIdToken audience =
                            ++ Encoding.urlEncode audience)
                        |> Http.withHeader "Metadata-Flavor" "Google"
                        |> Http.withTimeout 3000
+                       |> Http.allowMetadata
                        |> Http.request
                        |> Task.onError (\_ -> Task.fail notConfigured)
                        |> Task.andThen
@@ -507,6 +509,9 @@ subjectToken e =
                    else
                        Http.withHeader "Authorization" e.sourceAuthorization r)
             |> Http.withTimeout 15000
+            -- The credential file names this URL; on AWS and Azure it is the
+            -- instance metadata service.
+            |> Http.allowMetadata
             |> Http.request
             |> Task.andThen
                    (\resp ->

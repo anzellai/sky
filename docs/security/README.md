@@ -23,6 +23,9 @@ only a fallback, and it can only make a setting safer.
 | HS256 secret minimum | none | none | 32 bytes (`Auth.signToken`, `Jwt.hs256`) |
 | RSA key minimum (`Jwt.rs256`, `Crypto.rsaSha256*`) | none | none | 2048 bits to sign and verify (new keys: 3072 or Ed25519), odd exponent of 3 or more |
 | `Jwt.decode` | `Jwt.decodeWith { requireExpiry, audience, issuer, leeway }` | none | header `alg` must match, integer `exp` required, no leeway (`decodeWith` allows 0 to 300 s) |
+| Outbound metadata and link-local addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254, 100.100.100.200) | `Http.allowMetadata` (per request, code only) | none | refused for every outbound client, at dial time on the resolved address |
+| Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `Http.publicOnly` refuses, `Http.allowPrivate` keeps them open (code only) | `SKY_HTTP_EGRESS=public` (may only turn the refusal on) | allowed |
+| Credentials on a cross-origin redirect | none | none | `Authorization`, `Cookie`, `Proxy-Authorization` and `withBearer` / `withApiKey` headers dropped |
 | Test seams in production | none | none (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN` are refused at start-up) | refused |
 
 ## Supply chain verification

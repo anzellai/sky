@@ -45,6 +45,9 @@ func Http_get(url any) any {
 				if r := httpDeadlinePassed("Http.get"); r != nil {
 					return r
 				}
+				if r := egressRefusalErr("Http.get", err); r != nil {
+					return r
+				}
 				return Err[any, any](ErrNetwork("http.get: " + redactURLError(err, u)))
 			}
 			body, err := readBoundedBody(resp.Body)
@@ -86,6 +89,9 @@ func Http_post(url any, body any) any {
 			resp, err := skyHTTPClient().Do(req)
 			if err != nil {
 				if r := httpDeadlinePassed("Http.post"); r != nil {
+					return r
+				}
+				if r := egressRefusalErr("Http.post", err); r != nil {
 					return r
 				}
 				return Err[any, any](ErrNetwork("http.post: " + redactURLError(err, u)))

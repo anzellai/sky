@@ -300,7 +300,37 @@ Found during P1a (fixed by what the new gates reported):
 
 ### P11: Outbound egress
 
-<!-- P11: pending -->
+- **One egress dialer for every outbound client.** Every `http.Client` and
+  WebSocket dial in the runtime gets its connections from `skyDialer` and its
+  redirect rule from `skyCheckRedirect` (`runtime-go/rt/http_egress.go`):
+  `Sky.Core.Http`, `Http.Stream`, `WebSocket.connect`, the `Std.Email` HTTP
+  providers, `Std.Ai` remote slots, artefact fetches and stores, and the
+  telemetry exporters. The check runs on the resolved address at dial time
+  (and again in the socket's Control hook), so DNS rebinding is caught. One
+  connection pool per policy.
+- **Cloud metadata and link-local addresses are refused** (169.254.0.0/16,
+  fe80::/10, fd00:ec2::254, 100.100.100.200, also IPv4-mapped and NAT64),
+  unless the request has the new `Http.allowMetadata`. `Std.Ai.Cloud.Google`
+  and `Std.Ai.Store` opt in for their metadata calls. The error is
+  `PermissionDenied` with the domain failure `http` / `EgressRefused`.
+- **`Http.publicOnly`** refuses loopback, RFC 1918, CGNAT, ULA and reserved
+  addresses for one request. `SKY_HTTP_EGRESS=public` turns it on for every
+  request (it can only turn the check on). `Http.allowPrivate` (code only)
+  keeps private addresses open under it. The managed local AI engine client
+  is pinned to loopback. Operator targets (telemetry hub, OTLP collector,
+  model store, serving engine) keep private addresses open.
+- **A cross-origin redirect drops credentials:** `Authorization`, `Cookie`,
+  `Proxy-Authorization` and every header set by `Http.withBearer` or
+  `Http.withApiKey`.
+- **`HttpRequest` has an `egress : HttpEgress` field.** A full record literal
+  adds `egress = Http.defaultEgress` (`[E2001]` otherwise).
+- **Gate.** `gate_egress_test.go` fails the build on `http.Client`,
+  `http.Transport` or `net.Dialer` literals, `http.DefaultClient` or
+  `http.DefaultTransport` outside `http_egress.go`, and on a
+  `websocket.DialOptions` with no `HTTPClient`. Planted fixtures prove it
+  fails. Proxies (`HTTP(S)_PROXY`) are honoured as before: the dial check
+  applies to the proxy, and the target is checked before it is handed to the
+  proxy. See `docs/migration/v0.32.md`.
 
 
 ### P12: XML source span, CSV formula guard

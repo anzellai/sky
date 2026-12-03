@@ -21,6 +21,11 @@ module Sky.Core.Http exposing
     , withFollowRedirects
     , withMaxRedirects
     , withMinRemaining
+    , HttpEgress
+    , defaultEgress
+    , allowMetadata
+    , publicOnly
+    , allowPrivate
     , parseQuery
     , header
     )
@@ -72,6 +77,8 @@ post =
 --         |> withBody "{\"hello\":\"world\"}"
 --         |> withTimeout 60000
 --         |> request
+--
+-- `egress` says where the request may connect: see `HttpEgress`.
 type alias HttpRequest =
     { method : String
     , url : String
@@ -81,6 +88,42 @@ type alias HttpRequest =
     , followRedirects : Bool
     , maxRedirects : Int
     , minRemaining : Int
+    , egress : HttpEgress
+    }
+
+-- | Where a request may connect, checked on the address the connection really
+-- goes to (after DNS, at connect time, also after a redirect). Set it with
+-- `allowMetadata`, `publicOnly` and `allowPrivate`; `secretHeaders` is kept
+-- by `withBearer` and `withApiKey`.
+--
+-- * A cloud metadata or link-local address (169.254.0.0/16, fe80::/10,
+--   fd00:ec2::254, 100.100.100.200) is always refused, unless
+--   `allowMetadata` is `True`.
+-- * Private addresses (loopback, 10/8, 172.16/12, 192.168/16, 100.64/10,
+--   fc00::/7) are allowed, unless `publicOnly` is `True` or the operator set
+--   `SKY_HTTP_EGRESS=public`. `allowPrivate` keeps them allowed under that
+--   variable.
+-- * A redirect to another origin drops `Authorization`, `Cookie`,
+--   `Proxy-Authorization` and every header in `secretHeaders`.
+--
+-- A refused request fails with a `PermissionDenied` error whose domain
+-- failure is `"http"` / `"EgressRefused"`.
+type alias HttpEgress =
+    { allowMetadata : Bool
+    , publicOnly : Bool
+    , allowPrivate : Bool
+    , secretHeaders : List String
+    }
+
+
+-- | The default egress policy: metadata refused, private addresses allowed
+-- (unless `SKY_HTTP_EGRESS=public`), no secret headers.
+defaultEgress : HttpEgress
+defaultEgress =
+    { allowMetadata = False
+    , publicOnly = False
+    , allowPrivate = False
+    , secretHeaders = []
     }
 
 
@@ -106,6 +149,7 @@ defaultRequest url =
     , followRedirects = True
     , maxRedirects = 10
     , minRemaining = 0
+    , egress = defaultEgress
     }
 
 
@@ -132,16 +176,76 @@ withHeader name value req =
 --     defaultRequest url |> withBearer apiKey |> request
 withBearer : Secret -> HttpRequest -> HttpRequest
 withBearer secret req =
-    withHeader "Authorization" ("Bearer " ++ Secret.reveal secret) req
+    withHeader
+        "Authorization"
+        ("Bearer " ++ Secret.reveal secret)
+        (markSecretHeader "Authorization" req)
 
 
 -- | `withApiKey headerName secret req` — set an arbitrary header (e.g.
 -- `"X-Api-Key"`) to a `Secret`'s value, revealing internally like
 -- `withBearer`.  Use when the API wants the raw key in a custom header
--- rather than a `Bearer` scheme.
+-- rather than a `Bearer` scheme. A redirect to another origin drops the
+-- header.
 withApiKey : String -> Secret -> HttpRequest -> HttpRequest
 withApiKey headerName secret req =
-    withHeader headerName (Secret.reveal secret) req
+    withHeader
+        headerName
+        (Secret.reveal secret)
+        (markSecretHeader headerName req)
+
+
+markSecretHeader : String -> HttpRequest -> HttpRequest
+markSecretHeader name req =
+    let
+        e = req.egress
+    in
+        { req | egress = { e | secretHeaders = name :: e.secretHeaders } }
+
+
+-- | `allowMetadata req` — let this request reach a cloud metadata or
+-- link-local address (169.254.169.254, `metadata.google.internal`,
+-- fd00:ec2::254, 100.100.100.200). These are refused by default, so a URL an
+-- attacker controls cannot read the instance's credentials. Use it only for
+-- a request whose URL your code fixes, such as a token from the metadata
+-- server. `Std.Ai.Cloud.Google` and `Std.Ai.Store` set it for their own
+-- metadata calls.
+--
+--     defaultRequest "http://metadata.google.internal/computeMetadata/v1/instance/id"
+--         |> withHeader "Metadata-Flavor" "Google"
+--         |> allowMetadata
+--         |> request
+allowMetadata : HttpRequest -> HttpRequest
+allowMetadata req =
+    let
+        e = req.egress
+    in
+        { req | egress = { e | allowMetadata = True } }
+
+
+-- | `publicOnly req` — refuse a private, loopback or reserved address for
+-- this request (10/8, 172.16/12, 192.168/16, 127/8, 100.64/10, fc00::/7, ::1
+-- and the reserved blocks), checked after DNS, at connect time. Use it for a
+-- URL that comes from a user (a webhook, a link preview, an import). The
+-- operator can turn it on for every request with `SKY_HTTP_EGRESS=public`.
+publicOnly : HttpRequest -> HttpRequest
+publicOnly req =
+    let
+        e = req.egress
+    in
+        { req | egress = { e | publicOnly = True } }
+
+
+-- | `allowPrivate req` — keep private addresses allowed for this request
+-- even when the operator set `SKY_HTTP_EGRESS=public` (a call to a service
+-- on your own network). It has no environment form. `publicOnly` wins when
+-- both are set. Metadata addresses stay refused.
+allowPrivate : HttpRequest -> HttpRequest
+allowPrivate req =
+    let
+        e = req.egress
+    in
+        { req | egress = { e | allowPrivate = True } }
 
 
 -- | `withTimeout ms req` — replace the per-request timeout

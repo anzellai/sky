@@ -26,7 +26,6 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -142,12 +141,15 @@ func aiShortHash(s string) string {
 // aiCallTransport carries model calls. It is wrapped in the test-mode
 // transport, so under SKY_TEST_MODE a call is answered by a fixture under
 // tests/mocks/ (or fails closed) and never reaches a network or an engine.
-var aiCallClient = &http.Client{Transport: &testHttpTransport{base: &http.Transport{
-	Proxy:               http.ProxyFromEnvironment,
-	DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-	MaxIdleConnsPerHost: 64,
-	IdleConnTimeout:     90 * time.Second,
-}}}
+//
+// Its connections come from skyDialer (http_egress.go): a remote slot URL on
+// a cloud metadata or link-local address is refused, and SKY_HTTP_EGRESS=public
+// applies to remote slots as to Http.
+var aiCallClient = newSkyClient(skyClientOptions{Transport: &testHttpTransport{base: newSkyEgressTransport(func(t *http.Transport) {
+	t.Proxy = http.ProxyFromEnvironment
+	t.MaxIdleConnsPerHost = 64
+	t.IdleConnTimeout = 90 * time.Second
+})}})
 
 // aiTestLocalBase is where a local slot's calls go under test mode: a URL
 // no network can answer, so only a fixture can (match it with
