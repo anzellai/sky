@@ -9,7 +9,7 @@ workspace = true
 [dependencies]
 pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
 serde_json.workspace = true
-serde_yaml = "0.9"
+serde-saphyr = { workspace = true, features = ["serialize"] }
 skydb = { path = "../skydb" }
 lower = { path = "../lower" }
 hir = { path = "../hir" }
@@ -18,6 +18,10 @@ diagnostics = { path = "../diagnostics" }
 syntax = { path = "../syntax" }
 base = { path = "../base" }
 ffi = { path = "../ffi" }
+
+# The OpenAPI YAML round-trip test reads the text back.
+[dev-dependencies]
+serde-saphyr = { workspace = true, features = ["deserialize"] }
 
 [target.'cfg(unix)'.dependencies]
 # `getrusage` for the peak-RSS column of the `--timings` report.

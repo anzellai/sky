@@ -21,6 +21,9 @@
 //! Parsing is the whole assertion. A workflow that parses can still be wrong;
 //! a workflow that does not parse cannot check anything at all.
 
+#[path = "support/yaml.rs"]
+mod yaml;
+
 use std::path::PathBuf;
 
 fn workflows() -> Vec<PathBuf> {
@@ -46,7 +49,7 @@ fn every_workflow_is_parseable_yaml() {
     let mut bad = Vec::new();
     for path in workflows() {
         let text = std::fs::read_to_string(&path).expect("read workflow");
-        if let Err(e) = serde_yaml::from_str::<serde_yaml::Value>(&text) {
+        if let Err(e) = yaml::parse(&text) {
             bad.push(format!("{}: {e}", path.display()));
         }
     }
@@ -59,26 +62,53 @@ fn every_workflow_is_parseable_yaml() {
     );
 }
 
+/// The reader the gate above relies on refuses what GitHub refuses and reads
+/// the rest as YAML 1.2 (serde_yaml's reading, which these tests were written
+/// against before v0.32.6 moved to serde-saphyr).
+#[test]
+fn the_yaml_reader_is_as_strict_as_github() {
+    // The step name that once made GitHub run nothing.
+    let bad = "jobs:\n  a:\n    steps:\n      - name: Gate — lsp (Neovim editor-parity: 17 cases)\n        run: x\n";
+    assert!(
+        yaml::parse(bad).is_err(),
+        "`: ` in a plain scalar must not parse"
+    );
+    // A key written twice in one mapping.
+    assert!(
+        yaml::parse("a: 1\na: 2\n").is_err(),
+        "a duplicate key must not parse"
+    );
+    // YAML 1.2: `on` is the key "on", `yes` / `off` are text, `1_000` is text.
+    let doc =
+        yaml::parse("on:\n  push: {}\nx: [yes, off, 1_000, 0755, true, 30]\n").expect("parses");
+    assert!(doc.get("on").is_some(), "`on:` is the key \"on\": {doc}");
+    assert_eq!(
+        doc["x"],
+        serde_json::json!(["yes", "off", "1_000", "0755", true, 30]),
+        "YAML 1.2 scalars"
+    );
+}
+
 /// A parseable workflow must still have the shape GitHub requires, or it parses
 /// and then does nothing useful.
 #[test]
 fn every_workflow_declares_jobs_with_steps() {
     for path in workflows() {
         let text = std::fs::read_to_string(&path).expect("read workflow");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parsed above");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parsed above");
         let jobs = doc
             .get("jobs")
             .unwrap_or_else(|| panic!("{}: no `jobs`", path.display()));
         let map = jobs
-            .as_mapping()
+            .as_object()
             .unwrap_or_else(|| panic!("{}: `jobs` is not a mapping", path.display()));
         assert!(!map.is_empty(), "{}: `jobs` is empty", path.display());
         for (name, job) in map {
-            let name = name.as_str().unwrap_or("<non-string>");
+            let name = name.as_str();
             // A job either runs steps or delegates to a reusable workflow.
             let has_steps = job
                 .get("steps")
-                .and_then(|s| s.as_sequence())
+                .and_then(|s| s.as_array())
                 .is_some_and(|s| !s.is_empty());
             let has_uses = job.get("uses").is_some();
             assert!(
@@ -135,15 +165,15 @@ fn ci_green_needs_every_other_job_in_its_workflow() {
         "/../../../.github/workflows/rust-ci.yml"
     ));
     let text = std::fs::read_to_string(&path).expect("read rust-ci.yml");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("rust-ci.yml parses");
+    let doc: serde_json::Value = yaml::parse(&text).expect("rust-ci.yml parses");
     let jobs = doc
         .get("jobs")
-        .and_then(|j| j.as_mapping())
+        .and_then(|j| j.as_object())
         .expect("`jobs` mapping");
 
     let all: Vec<String> = jobs
         .keys()
-        .filter_map(|k| k.as_str())
+        .map(|k| k.as_str())
         .filter(|n| *n != "ci-green")
         .map(str::to_string)
         .collect();
@@ -155,16 +185,16 @@ fn ci_green_needs_every_other_job_in_its_workflow() {
     );
 
     let needs = jobs
-        .get(serde_yaml::Value::from("ci-green"))
+        .get("ci-green")
         .and_then(|g| g.get("needs"))
         .expect("ci-green declares `needs`");
     let declared: Vec<String> = match needs {
-        serde_yaml::Value::Sequence(s) => s
+        serde_json::Value::Array(s) => s
             .iter()
             .filter_map(|v| v.as_str())
             .map(str::to_string)
             .collect(),
-        serde_yaml::Value::String(s) => vec![s.clone()],
+        serde_json::Value::String(s) => vec![s.clone()],
         other => panic!("ci-green `needs` is neither a list nor a string: {other:?}"),
     };
 
@@ -306,14 +336,14 @@ fn every_harness_tier_with_gates_is_invoked_somewhere() {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(&text) else {
+        let Ok(doc) = yaml::parse(&text) else {
             continue;
         };
-        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) else {
+        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) else {
             continue;
         };
         for (_, job) in jobs {
-            let Some(steps) = job.get("steps").and_then(|s| s.as_sequence()) else {
+            let Some(steps) = job.get("steps").and_then(|s| s.as_array()) else {
                 continue;
             };
             for step in steps {
@@ -429,14 +459,12 @@ fn every_per_commit_workflow_is_covered_by_the_required_check_or_declared() {
             .unwrap_or_default()
             .to_string();
         let text = std::fs::read_to_string(&path).expect("read workflow");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
 
         // `on:` — note YAML parses a bare `on` key as the BOOLEAN true, which is
         // why this looks up both spellings. Getting that wrong makes the test
         // silently inspect nothing.
-        let on = doc
-            .get("on")
-            .or_else(|| doc.get(serde_yaml::Value::Bool(true)));
+        let on = doc.get("on");
         let Some(on) = on else { continue };
 
         let gates_a_commit = ["push", "pull_request"].iter().any(|trigger| {
@@ -446,7 +474,7 @@ fn every_per_commit_workflow_is_covered_by_the_required_check_or_declared() {
             // A trigger gates a commit UNLESS it is restricted to tags only.
             //
             // The previous form was `has_branches || (!has_tags &&
-            // !t.is_mapping())`, and a Judge defeated it: `push: { paths: ['**'] }`
+            // !t.is_object())`, and a Judge defeated it: `push: { paths: ['**'] }`
             // is a mapping, has no `tags`, has no `branches` — so it was
             // classified as NOT gating a commit, while GitHub runs it on every
             // push to main. `branches-ignore:` defeated it the same way. The
@@ -458,7 +486,7 @@ fn every_per_commit_workflow_is_covered_by_the_required_check_or_declared() {
             // `branches-ignore:`, a shape not thought of yet — counts as
             // commit-gating and must be covered or declared. A new trigger form
             // now lands on the strict side by default.
-            let is_tag_only = t.is_mapping()
+            let is_tag_only = t.is_object()
                 && t.get("tags").is_some()
                 && t.get("branches").is_none()
                 && t.get("branches-ignore").is_none()
@@ -603,12 +631,12 @@ fn contexts_used(expr: &str) -> Vec<String> {
 }
 
 /// Every scalar string reachable from a YAML value, however nested.
-fn scalars(v: &serde_yaml::Value, out: &mut Vec<String>) {
+fn scalars(v: &serde_json::Value, out: &mut Vec<String>) {
     match v {
-        serde_yaml::Value::String(s) => out.push(s.clone()),
-        serde_yaml::Value::Sequence(xs) => xs.iter().for_each(|x| scalars(x, out)),
-        serde_yaml::Value::Mapping(m) => m.iter().for_each(|(k, x)| {
-            scalars(k, out);
+        serde_json::Value::String(s) => out.push(s.clone()),
+        serde_json::Value::Array(xs) => xs.iter().for_each(|x| scalars(x, out)),
+        serde_json::Value::Object(m) => m.iter().for_each(|(k, x)| {
+            out.push(k.clone());
             scalars(x, out);
         }),
         _ => {}
@@ -620,12 +648,12 @@ fn job_level_keys_name_only_contexts_that_exist_yet() {
     let mut bad = Vec::new();
     for path in workflows() {
         let text = std::fs::read_to_string(&path).expect("read workflow");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parsed above");
-        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) else {
+        let doc: serde_json::Value = yaml::parse(&text).expect("parsed above");
+        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) else {
             continue;
         };
         for (job_name, job) in jobs {
-            let job_name = job_name.as_str().unwrap_or("<non-string>");
+            let job_name = job_name.as_str();
             for key in JOB_LEVEL_KEYS {
                 let Some(value) = job.get(key) else { continue };
                 let mut strings = Vec::new();
@@ -661,7 +689,7 @@ fn job_level_keys_name_only_contexts_that_exist_yet() {
 /// proves nothing about what it would do with a dirty one.
 #[test]
 fn the_job_level_context_check_catches_the_shape_that_broke_nightly_sweep() {
-    let doc: serde_yaml::Value = serde_yaml::from_str(
+    let doc: serde_json::Value = yaml::parse(
         "jobs:\n  b:\n    runs-on: ubuntu-latest\n    env:\n      OUT: ${{ runner.temp }}/bundles\n    steps:\n      - run: true\n",
     )
     .expect("fixture parses");
@@ -751,18 +779,18 @@ fn the_census_and_ratchet_gates_run_on_a_pull_request() {
         "/../../../.github/workflows/rust-ci.yml"
     ));
     let text = std::fs::read_to_string(&path).expect("read rust-ci.yml");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("rust-ci.yml parses");
+    let doc: serde_json::Value = yaml::parse(&text).expect("rust-ci.yml parses");
     let jobs = doc
         .get("jobs")
-        .and_then(|j| j.as_mapping())
+        .and_then(|j| j.as_object())
         .expect("`jobs` mapping");
 
     // Only jobs the required check fans in count: a step in a job `ci-green`
     // does not need can go red while the merge proceeds.
     let fanned: Vec<String> = jobs
-        .get(serde_yaml::Value::from("ci-green"))
+        .get("ci-green")
         .and_then(|g| g.get("needs"))
-        .and_then(|n| n.as_sequence())
+        .and_then(|n| n.as_array())
         .map(|s| {
             s.iter()
                 .filter_map(|v| v.as_str())
@@ -778,11 +806,11 @@ fn the_census_and_ratchet_gates_run_on_a_pull_request() {
 
     let mut haystack = String::new();
     for (name, job) in jobs {
-        let Some(name) = name.as_str() else { continue };
+        let name = name.as_str();
         if !fanned.contains(&name.to_string()) {
             continue;
         }
-        let Some(steps) = job.get("steps").and_then(|s| s.as_sequence()) else {
+        let Some(steps) = job.get("steps").and_then(|s| s.as_array()) else {
             continue;
         };
         for step in steps {
@@ -856,18 +884,18 @@ fn the_release_gate_runs_the_full_tier_suite() {
         "/../../../.github/workflows/release.yml"
     ));
     let text = std::fs::read_to_string(&path).expect("read release.yml");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("release.yml parses");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
     let jobs = doc
         .get("jobs")
-        .and_then(|j| j.as_mapping())
+        .and_then(|j| j.as_object())
         .expect("`jobs` mapping");
 
     // Every job in the release gate family (`gate-*`). The old single `gate`
     // job was split into these; collecting all of them means an invocation
     // moving between sibling jobs is still counted.
-    let gate_jobs: Vec<(&str, &serde_yaml::Value)> = jobs
+    let gate_jobs: Vec<(&str, &serde_json::Value)> = jobs
         .iter()
-        .filter_map(|(k, v)| k.as_str().map(|n| (n, v)))
+        .map(|(k, v)| (k.as_str(), v))
         .filter(|(n, _)| n.starts_with("gate"))
         // A job switched off with `if: false` runs nothing. Its `run:` bodies must
         // not vouch for a tier — that is how the interim "lean release" kept this
@@ -885,7 +913,7 @@ fn the_release_gate_runs_the_full_tier_suite() {
     // names or comments.
     let mut haystack = String::new();
     for (_name, job) in &gate_jobs {
-        let Some(steps) = job.get("steps").and_then(|s| s.as_sequence()) else {
+        let Some(steps) = job.get("steps").and_then(|s| s.as_array()) else {
             continue;
         };
         for step in steps {
@@ -990,21 +1018,20 @@ fn release_gate_installs_the_compiler_before_build_run() {
         .find(|p| p.file_name().and_then(|n| n.to_str()) == Some("release.yml"))
         .expect("release.yml must exist");
     let text = std::fs::read_to_string(&path).expect("read release.yml");
-    let doc: serde_yaml::Value =
-        serde_yaml::from_str(&text).expect("release.yml is parseable YAML");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml is parseable YAML");
     let jobs = doc
         .get("jobs")
-        .and_then(|j| j.as_mapping())
+        .and_then(|j| j.as_object())
         .expect("release.yml has jobs");
 
     // Find the gate job that runs `build-run`, and the index of that step.
     let mut found = false;
     for (name, job) in jobs {
-        let Some(name) = name.as_str() else { continue };
+        let name = name.as_str();
         if !name.starts_with("gate") {
             continue;
         }
-        let Some(steps) = job.get("steps").and_then(|s| s.as_sequence()) else {
+        let Some(steps) = job.get("steps").and_then(|s| s.as_array()) else {
             continue;
         };
         let mut install_idx: Option<usize> = None;
@@ -1063,10 +1090,10 @@ fn release_gate_installs_the_compiler_before_build_run() {
 }
 
 /// Is a job switched off? `if: false` (a bool) or `if: 'false'` / `${{ false }}`.
-fn job_is_disabled(job: &serde_yaml::Value) -> bool {
+fn job_is_disabled(job: &serde_json::Value) -> bool {
     match job.get("if") {
-        Some(serde_yaml::Value::Bool(b)) => !b,
-        Some(serde_yaml::Value::String(s)) => {
+        Some(serde_json::Value::Bool(b)) => !b,
+        Some(serde_json::Value::String(s)) => {
             let t = s
                 .trim()
                 .trim_start_matches("${{")
@@ -1105,15 +1132,15 @@ fn the_release_workflow_is_the_full_suite() {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     let text = std::fs::read_to_string(root.join(".github/workflows/release.yml"))
         .expect("read release.yml");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("release.yml parses");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
     let jobs = doc
         .get("jobs")
-        .and_then(|j| j.as_mapping())
+        .and_then(|j| j.as_object())
         .expect("`jobs` mapping");
 
-    let gate_jobs: Vec<(&str, &serde_yaml::Value)> = jobs
+    let gate_jobs: Vec<(&str, &serde_json::Value)> = jobs
         .iter()
-        .filter_map(|(k, v)| k.as_str().map(|n| (n, v)))
+        .map(|(k, v)| (k.as_str(), v))
         .filter(|(n, _)| n.starts_with("gate-"))
         .collect();
     assert!(
@@ -1136,9 +1163,9 @@ fn the_release_workflow_is_the_full_suite() {
 
     // 2. all in release.needs
     let needs: Vec<String> = jobs
-        .get(serde_yaml::Value::from("release"))
+        .get("release")
         .and_then(|r| r.get("needs"))
-        .and_then(|n| n.as_sequence())
+        .and_then(|n| n.as_array())
         .expect("release: needs: is a list")
         .iter()
         .filter_map(|v| v.as_str().map(str::to_string))
@@ -1159,7 +1186,7 @@ fn the_release_workflow_is_the_full_suite() {
     for (_, job) in &gate_jobs {
         for step in job
             .get("steps")
-            .and_then(|s| s.as_sequence())
+            .and_then(|s| s.as_array())
             .into_iter()
             .flatten()
         {
@@ -1474,37 +1501,37 @@ fn registered_gates() -> Vec<(String, String)> {
 /// in would name no gate, and a gate named only by a matrix value would read as
 /// run nowhere.
 fn expanded_runs(
-    doc: &serde_yaml::Value,
-    keep: impl Fn(&str, &serde_yaml::Value) -> bool,
+    doc: &serde_json::Value,
+    keep: impl Fn(&str, &serde_json::Value) -> bool,
 ) -> Vec<String> {
     let jobs = doc
         .get("jobs")
-        .and_then(|j| j.as_mapping())
+        .and_then(|j| j.as_object())
         .expect("`jobs` mapping");
     let mut out = Vec::new();
     for (k, job) in jobs {
-        let Some(name) = k.as_str() else { continue };
+        let name = k.as_str();
         if !keep(name, job) {
             continue;
         }
         let matrix: Vec<(String, Vec<String>)> = job
             .get("strategy")
             .and_then(|s| s.get("matrix"))
-            .and_then(|m| m.as_mapping())
+            .and_then(|m| m.as_object())
             .into_iter()
             .flatten()
             .filter_map(|(k, v)| {
                 let vals: Vec<String> = v
-                    .as_sequence()?
+                    .as_array()?
                     .iter()
                     .filter_map(|x| x.as_str().map(str::to_string))
                     .collect();
-                Some((k.as_str()?.to_string(), vals))
+                Some((k.to_string(), vals))
             })
             .collect();
         for step in job
             .get("steps")
-            .and_then(|s| s.as_sequence())
+            .and_then(|s| s.as_array())
             .into_iter()
             .flatten()
         {
@@ -1565,17 +1592,17 @@ fn every_corpus_shard_and_every_t2_gate_runs_in_the_release_and_the_nightly() {
     // ---- release.yml ----------------------------------------------------
     let text = std::fs::read_to_string(root.join(".github/workflows/release.yml"))
         .expect("read release.yml");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("release.yml parses");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
     let needs: Vec<String> = doc
         .get("jobs")
         .and_then(|j| j.get("release"))
         .and_then(|r| r.get("needs"))
-        .and_then(|n| n.as_sequence())
+        .and_then(|n| n.as_array())
         .expect("release: needs: is a list")
         .iter()
         .filter_map(|v| v.as_str().map(str::to_string))
         .collect();
-    let gating = |name: &str, job: &serde_yaml::Value| {
+    let gating = |name: &str, job: &serde_json::Value| {
         name.starts_with("gate-") && !job_is_disabled(job) && needs.iter().any(|n| n == name)
     };
     let runs = expanded_runs(&doc, gating);
@@ -1603,7 +1630,7 @@ fn every_corpus_shard_and_every_t2_gate_runs_in_the_release_and_the_nightly() {
     // ---- nightly-sweep.yml ----------------------------------------------
     let text = std::fs::read_to_string(root.join(".github/workflows/nightly-sweep.yml"))
         .expect("read nightly-sweep.yml");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("nightly-sweep.yml parses");
+    let doc: serde_json::Value = yaml::parse(&text).expect("nightly-sweep.yml parses");
     let runs = expanded_runs(&doc, |_, job| !job_is_disabled(job));
     let uncovered = tier_gates_run_nowhere(&registered, &runs, "T2");
     assert!(
@@ -1623,7 +1650,7 @@ fn the_tier_coverage_helpers_see_only_real_invocations() {
         ("corpus-2".to_string(), "T2".to_string()),
         ("other".to_string(), "T2".to_string()),
     ];
-    let doc: serde_yaml::Value = serde_yaml::from_str(
+    let doc: serde_json::Value = yaml::parse(
         "jobs:\n  leg:\n    strategy:\n      matrix:\n        gates: [corpus-1, other]\n    steps:\n      - run: xtask -- harness --tier t2 --only ${{ matrix.gates }}\n      - run: xtask -- harness --verify-falsifiers --all --only corpus-2\n      - run: xtask -- harness --tier t20 --only corpus-2\n",
     )
     .unwrap();
@@ -1667,15 +1694,15 @@ fn the_console_drift_check_runs_on_a_pull_request() {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     let text = std::fs::read_to_string(root.join(".github/workflows/rust-ci.yml"))
         .expect("read rust-ci.yml");
-    let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("rust-ci.yml parses");
+    let doc: serde_json::Value = yaml::parse(&text).expect("rust-ci.yml parses");
     let jobs = doc
         .get("jobs")
-        .and_then(|j| j.as_mapping())
+        .and_then(|j| j.as_object())
         .expect("`jobs` mapping");
     let fanned: Vec<String> = jobs
-        .get(serde_yaml::Value::from("ci-green"))
+        .get("ci-green")
         .and_then(|g| g.get("needs"))
-        .and_then(|n| n.as_sequence())
+        .and_then(|n| n.as_array())
         .map(|s| {
             s.iter()
                 .filter_map(|v| v.as_str())
@@ -1684,10 +1711,10 @@ fn the_console_drift_check_runs_on_a_pull_request() {
         })
         .expect("ci-green declares a `needs` list");
 
-    let step_is_unconditional = |step: &serde_yaml::Value| {
+    let step_is_unconditional = |step: &serde_json::Value| {
         let soft = matches!(
             step.get("continue-on-error"),
-            Some(serde_yaml::Value::Bool(true))
+            Some(serde_json::Value::Bool(true))
         ) || step
             .get("continue-on-error")
             .and_then(|v| v.as_str())
@@ -1697,11 +1724,11 @@ fn the_console_drift_check_runs_on_a_pull_request() {
 
     let mut found_in: Option<String> = None;
     for (name, job) in jobs {
-        let Some(name) = name.as_str() else { continue };
+        let name = name.as_str();
         if !fanned.iter().any(|f| f == name) || job_is_disabled(job) {
             continue;
         }
-        let Some(steps) = job.get("steps").and_then(|s| s.as_sequence()) else {
+        let Some(steps) = job.get("steps").and_then(|s| s.as_array()) else {
             continue;
         };
         let mut regen_at: Option<usize> = None;
@@ -1777,12 +1804,12 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
     for (file, fan_in) in [("rust-ci.yml", "ci-green"), ("release.yml", "release")] {
         let text = std::fs::read_to_string(root.join(".github/workflows").join(file))
             .expect("read workflow");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
-        let jobs = doc.get("jobs").and_then(|j| j.as_mapping()).expect("jobs");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
+        let jobs = doc.get("jobs").and_then(|j| j.as_object()).expect("jobs");
         let gating: Vec<String> = jobs
-            .get(serde_yaml::Value::from(fan_in))
+            .get(fan_in)
             .and_then(|g| g.get("needs"))
-            .and_then(|n| n.as_sequence())
+            .and_then(|n| n.as_array())
             .map(|s| {
                 s.iter()
                     .filter_map(|v| v.as_str())
@@ -1792,13 +1819,13 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
             .unwrap_or_default();
         let mut slices: Vec<(u32, u32, String)> = Vec::new();
         for (name, job) in jobs {
-            let Some(name) = name.as_str() else { continue };
+            let name = name.as_str();
             if job_is_disabled(job) {
                 continue;
             }
             for step in job
                 .get("steps")
-                .and_then(|s| s.as_sequence())
+                .and_then(|s| s.as_array())
                 .into_iter()
                 .flatten()
             {
@@ -1888,13 +1915,13 @@ fn every_go_test_package_under_tools_runs_in_ci() {
     for wf in ["release.yml", "rust-ci.yml"] {
         let text = std::fs::read_to_string(root.join(".github/workflows").join(wf))
             .unwrap_or_else(|e| panic!("read {wf}: {e}"));
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
         let mut runs: Vec<String> = Vec::new();
-        for (_, job) in doc["jobs"].as_mapping().expect("jobs").iter() {
+        for (_, job) in doc["jobs"].as_object().expect("jobs").iter() {
             if job_is_disabled(job) {
                 continue;
             }
-            for step in job["steps"].as_sequence().into_iter().flatten() {
+            for step in job["steps"].as_array().into_iter().flatten() {
                 let run = step["run"].as_str().unwrap_or_default();
                 if run.contains("go test") {
                     let wd = step["working-directory"].as_str().unwrap_or_default();
@@ -1935,7 +1962,7 @@ fn runs_a_gate_script(run: &str) -> bool {
 }
 
 /// The `timeout-minutes` integer of a job or a step, if it has one.
-fn timeout_minutes(v: &serde_yaml::Value) -> Option<u64> {
+fn timeout_minutes(v: &serde_json::Value) -> Option<u64> {
     v.get("timeout-minutes").and_then(|t| t.as_u64())
 }
 
@@ -1959,7 +1986,7 @@ fn every_browser_tier_gate_step_has_its_own_bound() {
     for (file, job_id) in BROWSER_TIER_JOBS {
         let text = std::fs::read_to_string(dir.join(file))
             .unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
         let job = doc
             .get("jobs")
             .and_then(|j| j.get(job_id))
@@ -1968,7 +1995,7 @@ fn every_browser_tier_gate_step_has_its_own_bound() {
             .unwrap_or_else(|| panic!("{file}: job `{job_id}` has no timeout-minutes"));
         let steps = job
             .get("steps")
-            .and_then(|s| s.as_sequence())
+            .and_then(|s| s.as_array())
             .unwrap_or_else(|| panic!("{file}: job `{job_id}` has no steps"));
         let mut gate_steps = 0;
         for step in steps {
@@ -2108,20 +2135,20 @@ fn the_nix_entry_points_are_built_by_the_nightly_and_the_release_gate() {
     for (file, prefix) in [("nightly-sweep.yml", ""), ("release.yml", "gate-")] {
         let text = std::fs::read_to_string(root.join(".github/workflows").join(file))
             .unwrap_or_else(|e| panic!("read {file}: {e}"));
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
         let runners: Vec<&str> = doc["jobs"]
-            .as_mapping()
+            .as_object()
             .expect("jobs")
             .iter()
             .filter(|(_, job)| !job_is_disabled(job))
             .filter(|(_, job)| {
-                job["steps"].as_sequence().into_iter().flatten().any(|s| {
+                job["steps"].as_array().into_iter().flatten().any(|s| {
                     s["run"]
                         .as_str()
                         .is_some_and(|r| r.contains("scripts/ci/nix-build-check.sh"))
                 })
             })
-            .filter_map(|(name, _)| name.as_str())
+            .map(|(name, _)| name.as_str())
             .filter(|name| name.starts_with(prefix))
             .collect();
         assert!(
@@ -2241,14 +2268,14 @@ fn every_job_running_the_sky_tests_installs_brotli() {
     let mut bad = Vec::new();
     for path in workflows() {
         let text = std::fs::read_to_string(&path).expect("read workflow");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parsed above");
-        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) else {
+        let doc: serde_json::Value = yaml::parse(&text).expect("parsed above");
+        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) else {
             continue;
         };
         for (name, job) in jobs {
-            let steps: Vec<&serde_yaml::Value> = job
+            let steps: Vec<&serde_json::Value> = job
                 .get("steps")
-                .and_then(|s| s.as_sequence())
+                .and_then(|s| s.as_array())
                 .into_iter()
                 .flatten()
                 .collect();
@@ -2279,7 +2306,7 @@ fn every_job_running_the_sky_tests_installs_brotli() {
                 bad.push(format!(
                     "{}: {}",
                     path.file_name().unwrap().to_string_lossy(),
-                    name.as_str().unwrap_or("?")
+                    name.as_str()
                 ));
             }
         }
@@ -2320,17 +2347,17 @@ const RUST_CI_BENCH_IF: &str = "steps.paths.outputs.run == 'true'";
 /// The `build-perf` job of a parsed workflow, or why it is unusable.
 fn build_perf_job<'a>(
     file: &str,
-    doc: &'a serde_yaml::Value,
-) -> Result<&'a serde_yaml::Value, String> {
+    doc: &'a serde_json::Value,
+) -> Result<&'a serde_json::Value, String> {
     named_build_perf_job(file, doc, "build-perf")
 }
 
 /// The named build-speed job of a parsed workflow, or why it is unusable.
 fn named_build_perf_job<'a>(
     file: &str,
-    doc: &'a serde_yaml::Value,
+    doc: &'a serde_json::Value,
     name: &str,
-) -> Result<&'a serde_yaml::Value, String> {
+) -> Result<&'a serde_json::Value, String> {
     let job = &doc["jobs"][name];
     if job.is_null() || job_is_disabled(job) {
         return Err(format!("{file}: no enabled {name} job"));
@@ -2339,9 +2366,9 @@ fn named_build_perf_job<'a>(
 }
 
 /// The steps of a job that run scripts/bench-build.sh.
-fn bench_steps(job: &serde_yaml::Value) -> Vec<&serde_yaml::Value> {
+fn bench_steps(job: &serde_json::Value) -> Vec<&serde_json::Value> {
     job["steps"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .filter(|s| {
@@ -2354,7 +2381,7 @@ fn bench_steps(job: &serde_yaml::Value) -> Vec<&serde_yaml::Value> {
 
 /// What is wrong with the nightly's `build-perf` job: it must run exactly
 /// the full measure, in one step with no condition of its own.
-fn nightly_build_perf_problems(doc: &serde_yaml::Value) -> Vec<String> {
+fn nightly_build_perf_problems(doc: &serde_json::Value) -> Vec<String> {
     let file = "nightly-sweep.yml";
     let job = match build_perf_job(file, doc) {
         Ok(j) => j,
@@ -2388,7 +2415,7 @@ fn nightly_build_perf_problems(doc: &serde_yaml::Value) -> Vec<String> {
 /// What is wrong with rust-ci.yml's `build-perf` job: on every event it must
 /// run exactly the 50-field subset, gated only by the in-job path filter, and
 /// that filter must say `run=true` when a build-speed input changes.
-fn rust_ci_build_perf_problems(doc: &serde_yaml::Value) -> Vec<String> {
+fn rust_ci_build_perf_problems(doc: &serde_json::Value) -> Vec<String> {
     let file = "rust-ci.yml";
     let mut problems = Vec::new();
     for (name, target) in SUBSET_BENCH_JOBS {
@@ -2434,7 +2461,7 @@ fn rust_ci_build_perf_problems(doc: &serde_yaml::Value) -> Vec<String> {
         // runtime, stdlib, bench script and budget. A filter that never says
         // `run=true` is a skip in disguise.
         let paths = job["steps"]
-            .as_sequence()
+            .as_array()
             .into_iter()
             .flatten()
             .find(|s| s["id"].as_str() == Some("paths"));
@@ -2459,17 +2486,17 @@ fn rust_ci_build_perf_problems(doc: &serde_yaml::Value) -> Vec<String> {
     problems
 }
 
-fn read_workflow(file: &str) -> serde_yaml::Value {
+fn read_workflow(file: &str) -> serde_json::Value {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     let text = std::fs::read_to_string(root.join(".github/workflows").join(file))
         .unwrap_or_else(|e| panic!("read {file}: {e}"));
-    serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("{file} does not parse: {e}"))
+    yaml::parse(&text).unwrap_or_else(|e| panic!("{file} does not parse: {e}"))
 }
 
 /// The bench-build step of a job, for a mutation in the tests below.
-fn bench_step_mut<'a>(doc: &'a mut serde_yaml::Value) -> &'a mut serde_yaml::Value {
+fn bench_step_mut<'a>(doc: &'a mut serde_json::Value) -> &'a mut serde_json::Value {
     doc["jobs"]["build-perf"]["steps"]
-        .as_sequence_mut()
+        .as_array_mut()
         .expect("build-perf has steps")
         .iter_mut()
         .find(|s| {
@@ -2507,10 +2534,10 @@ fn the_full_build_speed_check_catches_a_shrunk_measure() {
         nightly_build_perf_problems(&nightly).is_empty(),
         "the nightly is not in its pinned shape"
     );
-    let set_run = |d: &mut serde_yaml::Value, run: &str| {
-        bench_step_mut(d)["run"] = serde_yaml::Value::String(run.into());
+    let set_run = |d: &mut serde_json::Value, run: &str| {
+        bench_step_mut(d)["run"] = serde_json::Value::String(run.into());
     };
-    let mut cases: Vec<(&str, serde_yaml::Value)> = Vec::new();
+    let mut cases: Vec<(&str, serde_json::Value)> = Vec::new();
     let mut d = nightly.clone();
     set_run(&mut d, &FULL_BENCH.replace("\"app skyshop\"", "app"));
     cases.push(("nightly: skyshop dropped", d));
@@ -2527,10 +2554,10 @@ fn the_full_build_speed_check_catches_a_shrunk_measure() {
     set_run(&mut d, &subset_bench("web"));
     cases.push(("nightly: the per-push subset", d));
     let mut d = nightly.clone();
-    bench_step_mut(&mut d)["if"] = serde_yaml::Value::String("false".into());
+    bench_step_mut(&mut d)["if"] = serde_json::Value::String("false".into());
     cases.push(("nightly: the step is skipped", d));
     let mut d = nightly.clone();
-    d["jobs"]["build-perf"]["if"] = serde_yaml::Value::Bool(false);
+    d["jobs"]["build-perf"]["if"] = serde_json::Value::Bool(false);
     cases.push(("nightly: the job is disabled", d));
     for (what, d) in &cases {
         assert!(
@@ -2544,7 +2571,7 @@ fn the_full_build_speed_check_catches_a_shrunk_measure() {
         rust_ci_build_perf_problems(&ci).is_empty(),
         "rust-ci.yml is not in its pinned shape"
     );
-    let mut cases: Vec<(&str, serde_yaml::Value)> = Vec::new();
+    let mut cases: Vec<(&str, serde_json::Value)> = Vec::new();
     let mut d = ci.clone();
     set_run(&mut d, FULL_BENCH);
     cases.push(("rust-ci: the full measure per push", d));
@@ -2558,18 +2585,18 @@ fn the_full_build_speed_check_catches_a_shrunk_measure() {
     );
     cases.push(("rust-ci: no --budget", d));
     let mut d = ci.clone();
-    bench_step_mut(&mut d)["if"] = serde_yaml::Value::String("false".into());
+    bench_step_mut(&mut d)["if"] = serde_json::Value::String("false".into());
     cases.push(("rust-ci: the step is skipped", d));
     let mut d = ci.clone();
     bench_step_mut(&mut d)["if"] =
-        serde_yaml::Value::String(format!("{RUST_CI_BENCH_IF} && github.event_name != 'push'"));
+        serde_json::Value::String(format!("{RUST_CI_BENCH_IF} && github.event_name != 'push'"));
     cases.push(("rust-ci: skipped on a push", d));
     let mut d = ci.clone();
-    d["jobs"]["build-perf"]["if"] = serde_yaml::Value::String("false".into());
+    d["jobs"]["build-perf"]["if"] = serde_json::Value::String("false".into());
     cases.push(("rust-ci: the job is disabled", d));
     let mut d = ci.clone();
     for s in d["jobs"]["build-perf"]["steps"]
-        .as_sequence_mut()
+        .as_array_mut()
         .expect("steps")
         .iter_mut()
     {
@@ -2578,19 +2605,19 @@ fn the_full_build_speed_check_catches_a_shrunk_measure() {
                 "echo \"run=true\" >> \"$GITHUB_OUTPUT\"",
                 "echo \"run=false\" >> \"$GITHUB_OUTPUT\"",
             );
-            s["run"] = serde_yaml::Value::String(run);
+            s["run"] = serde_json::Value::String(run);
         }
     }
     cases.push(("rust-ci: the path filter never says run=true", d));
     let mut d = ci.clone();
     d["jobs"]
-        .as_mapping_mut()
+        .as_object_mut()
         .expect("jobs")
-        .remove(serde_yaml::Value::from("build-perf-2"));
+        .remove("build-perf-2");
     cases.push(("rust-ci: the web:app half is gone", d));
     let mut d = ci.clone();
     for s in d["jobs"]["build-perf-2"]["steps"]
-        .as_sequence_mut()
+        .as_array_mut()
         .expect("steps")
         .iter_mut()
     {
@@ -2598,7 +2625,7 @@ fn the_full_build_speed_check_catches_a_shrunk_measure() {
             .as_str()
             .is_some_and(|r| r.contains("scripts/bench-build.sh"))
         {
-            s["run"] = serde_yaml::Value::String(subset_bench("web"));
+            s["run"] = serde_json::Value::String(subset_bench("web"));
         }
     }
     cases.push(("rust-ci: both halves measure web", d));
@@ -2672,7 +2699,7 @@ fn the_postgresql_major_detector_sees_every_spelling() {
 }
 
 /// Does this step resolve PostgreSQL for the steps after it?
-fn resolves_postgres(step: &serde_yaml::Value) -> bool {
+fn resolves_postgres(step: &serde_json::Value) -> bool {
     let run = step.get("run").and_then(|r| r.as_str()).unwrap_or("");
     if run.contains("scripts/ci/resolve-postgres.sh") {
         return true;
@@ -2733,21 +2760,21 @@ fn postgresql_comes_from_the_resolver_never_a_hardcoded_major() {
                 ));
             }
         }
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
-        let mut envs: Vec<(String, &serde_yaml::Value)> = Vec::new();
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
+        let mut envs: Vec<(String, &serde_json::Value)> = Vec::new();
         if let Some(e) = doc.get("env") {
             envs.push(("workflow".into(), e));
         }
-        let mut job_steps: Vec<(String, &serde_yaml::Value, Vec<&serde_yaml::Value>)> = Vec::new();
-        if let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) {
+        let mut job_steps: Vec<(String, &serde_json::Value, Vec<&serde_json::Value>)> = Vec::new();
+        if let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) {
             for (name, job) in jobs {
-                let name = name.as_str().unwrap_or("?").to_string();
+                let name = name.as_str().to_string();
                 if let Some(e) = job.get("env") {
                     envs.push((format!("job {name}"), e));
                 }
-                let steps: Vec<&serde_yaml::Value> = job
+                let steps: Vec<&serde_json::Value> = job
                     .get("steps")
-                    .and_then(|s| s.as_sequence())
+                    .and_then(|s| s.as_array())
                     .into_iter()
                     .flatten()
                     .collect();
@@ -2762,7 +2789,7 @@ fn postgresql_comes_from_the_resolver_never_a_hardcoded_major() {
         if let Some(steps) = doc
             .get("runs")
             .and_then(|r| r.get("steps"))
-            .and_then(|s| s.as_sequence())
+            .and_then(|s| s.as_array())
         {
             for s in steps {
                 if let Some(e) = s.get("env") {
@@ -2853,9 +2880,9 @@ fn linux_release_binaries_link_against_the_glibc_floor_and_prove_it() {
         "release.yml has no enabled build job"
     );
     let legs = build["strategy"]["matrix"]["include"]
-        .as_sequence()
+        .as_array()
         .expect("build.strategy.matrix.include");
-    let linux: Vec<&serde_yaml::Value> = legs
+    let linux: Vec<&serde_json::Value> = legs
         .iter()
         .filter(|l| {
             l["artifact"]
@@ -2884,9 +2911,9 @@ fn linux_release_binaries_link_against_the_glibc_floor_and_prove_it() {
         );
     }
 
-    let steps = build["steps"].as_sequence().expect("build steps");
-    let run_of = |s: &serde_yaml::Value| s["run"].as_str().unwrap_or("").to_string();
-    let idx = |pred: &dyn Fn(&serde_yaml::Value) -> bool, what: &str| {
+    let steps = build["steps"].as_array().expect("build steps");
+    let run_of = |s: &serde_json::Value| s["run"].as_str().unwrap_or("").to_string();
+    let idx = |pred: &dyn Fn(&serde_json::Value) -> bool, what: &str| {
         steps
             .iter()
             .position(|s| pred(s))
@@ -2947,24 +2974,24 @@ fn linux_release_binaries_link_against_the_glibc_floor_and_prove_it() {
 
 /// Every step of a parsed workflow (`jobs.*.steps`) or composite action
 /// (`runs.steps`), with the name of the job it sits in.
-fn all_steps(doc: &serde_yaml::Value) -> Vec<(String, &serde_yaml::Value)> {
+fn all_steps(doc: &serde_json::Value) -> Vec<(String, &serde_json::Value)> {
     let mut out = Vec::new();
-    if let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) {
+    if let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) {
         for (k, job) in jobs {
-            let name = k.as_str().unwrap_or("?").to_string();
-            for s in job["steps"].as_sequence().into_iter().flatten() {
+            let name = k.as_str().to_string();
+            for s in job["steps"].as_array().into_iter().flatten() {
                 out.push((name.clone(), s));
             }
         }
     }
-    for s in doc["runs"]["steps"].as_sequence().into_iter().flatten() {
+    for s in doc["runs"]["steps"].as_array().into_iter().flatten() {
         out.push(("(composite)".to_string(), s));
     }
     out
 }
 
 /// What breaks the "only main saves a cache" rule in one parsed file.
-fn cache_discipline_problems(file: &str, doc: &serde_yaml::Value) -> Vec<String> {
+fn cache_discipline_problems(file: &str, doc: &serde_json::Value) -> Vec<String> {
     let main_only = |cond: &str| cond.contains("github.ref == 'refs/heads/main'");
     let mut problems = Vec::new();
     for (job, s) in all_steps(doc) {
@@ -2984,8 +3011,8 @@ fn cache_discipline_problems(file: &str, doc: &serde_yaml::Value) -> Vec<String>
         }
         if uses.starts_with("Swatinem/rust-cache@") {
             let save = match &with["save-if"] {
-                serde_yaml::Value::String(v) => v.trim().to_string(),
-                serde_yaml::Value::Bool(b) => b.to_string(),
+                serde_json::Value::String(v) => v.trim().to_string(),
+                serde_json::Value::Bool(b) => b.to_string(),
                 _ => String::new(),
             };
             if save != "false" && !main_only(&save) {
@@ -2996,7 +3023,7 @@ fn cache_discipline_problems(file: &str, doc: &serde_yaml::Value) -> Vec<String>
             }
         }
         if uses.starts_with("actions/setup-go@") {
-            let cache_off = matches!(&with["cache"], serde_yaml::Value::Bool(false))
+            let cache_off = matches!(&with["cache"], serde_json::Value::Bool(false))
                 || with["cache"].as_str() == Some("false");
             if !cache_off {
                 problems.push(format!(
@@ -3036,7 +3063,7 @@ fn caches_are_saved_on_main_only() {
     let mut problems = Vec::new();
     for path in workflows_and_actions() {
         let text = std::fs::read_to_string(&path).expect("read");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
         let file = path.file_name().unwrap().to_string_lossy().to_string();
         let file = if file.starts_with("action.") {
             path.parent()
@@ -3064,14 +3091,14 @@ fn the_cache_discipline_check_catches_a_branch_save() {
         ("composite save", "runs:\n  using: composite\n  steps:\n    - uses: actions/cache@v6\n      with:\n        path: x\n        key: k\n"),
     ];
     for (what, yaml) in cases {
-        let doc: serde_yaml::Value = serde_yaml::from_str(yaml).expect(what);
+        let doc: serde_json::Value = yaml::parse(yaml).expect(what);
         assert!(
             !cache_discipline_problems("t.yml", &doc).is_empty(),
             "the check missed: {what}"
         );
     }
     let ok = "jobs:\n  a:\n    steps:\n      - uses: actions/cache/restore@v6\n        with:\n          path: x\n          key: k\n      - uses: actions/cache/save@v6\n        if: always() && github.ref == 'refs/heads/main'\n        with:\n          path: x\n          key: k\n      - uses: Swatinem/rust-cache@v2\n        with:\n          save-if: ${{ github.ref == 'refs/heads/main' }}\n      - uses: actions/setup-go@v7\n        with:\n          cache: false\n";
-    let doc: serde_yaml::Value = serde_yaml::from_str(ok).unwrap();
+    let doc: serde_json::Value = yaml::parse(ok).unwrap();
     assert_eq!(
         cache_discipline_problems("t.yml", &doc),
         Vec::<String>::new()
@@ -3096,10 +3123,10 @@ fn go_test_shards_run_every_shard_once_in_a_gating_job() {
     for (file, fan_in) in [("rust-ci.yml", "ci-green"), ("release.yml", "release")] {
         let text = std::fs::read_to_string(root.join(".github/workflows").join(file))
             .expect("read workflow");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
-        let jobs = doc.get("jobs").and_then(|j| j.as_mapping()).expect("jobs");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
+        let jobs = doc.get("jobs").and_then(|j| j.as_object()).expect("jobs");
         let gating: Vec<String> = doc["jobs"][fan_in]["needs"]
-            .as_sequence()
+            .as_array()
             .map(|s| {
                 s.iter()
                     .filter_map(|v| v.as_str())
@@ -3111,11 +3138,11 @@ fn go_test_shards_run_every_shard_once_in_a_gating_job() {
         let mut splits: std::collections::BTreeMap<String, Vec<(u32, u32, String)>> =
             Default::default();
         for (name, job) in jobs {
-            let Some(name) = name.as_str() else { continue };
+            let name = name.as_str();
             if job_is_disabled(job) {
                 continue;
             }
-            for step in job["steps"].as_sequence().into_iter().flatten() {
+            for step in job["steps"].as_array().into_iter().flatten() {
                 let run = step["run"].as_str().unwrap_or("");
                 for line in run.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
                     let toks: Vec<&str> = line.split_whitespace().collect();
@@ -3179,15 +3206,15 @@ fn every_matrix_shard_list_matches_the_total_its_commands_name() {
     let mut seen = 0;
     for file in ["release.yml", "rust-ci.yml", "nightly-sweep.yml"] {
         let doc = read_workflow(file);
-        let jobs = doc["jobs"].as_mapping().expect("jobs");
+        let jobs = doc["jobs"].as_object().expect("jobs");
         for (name, job) in jobs {
-            let name = name.as_str().unwrap_or("?");
-            let Some(list) = job["strategy"]["matrix"]["shard"].as_sequence() else {
+            let name = name.as_str();
+            let Some(list) = job["strategy"]["matrix"]["shard"].as_array() else {
                 continue;
             };
             seen += 1;
             let legs: Vec<u64> = list.iter().filter_map(|v| v.as_u64()).collect();
-            let text = serde_yaml::to_string(job).expect("re-serialise");
+            let text = serde_json::to_string(job).expect("re-serialise");
             let mut totals: Vec<u64> = Vec::new();
             for (i, _) in text.match_indices("${{ matrix.shard }}/") {
                 let rest = &text[i + "${{ matrix.shard }}/".len()..];
@@ -3197,7 +3224,7 @@ fn every_matrix_shard_list_matches_the_total_its_commands_name() {
                 }
             }
             if let Some(t) = job["steps"]
-                .as_sequence()
+                .as_array()
                 .into_iter()
                 .flatten()
                 .find_map(|s| s["env"]["SWEEP_SHARD_TOTAL"].as_str())
@@ -3228,10 +3255,10 @@ fn every_matrix_shard_list_matches_the_total_its_commands_name() {
 #[test]
 fn the_tier_budget_lists_match_the_job_graph() {
     let doc = read_workflow("rust-ci.yml");
-    let jobs = doc["jobs"].as_mapping().expect("jobs");
+    let jobs = doc["jobs"].as_object().expect("jobs");
     let env_list = |key: &str| -> std::collections::BTreeSet<String> {
         doc["jobs"]["ci-green"]["steps"]
-            .as_sequence()
+            .as_array()
             .into_iter()
             .flatten()
             .find_map(|s| s["env"][key].as_str())
@@ -3245,14 +3272,14 @@ fn the_tier_budget_lists_match_the_job_graph() {
     let mut want_independent = std::collections::BTreeSet::new();
     let mut want_macos = std::collections::BTreeSet::new();
     for (name, job) in jobs {
-        let name = name.as_str().unwrap_or("?").to_string();
+        let name = name.as_str().to_string();
         if name == "setup" || name == "ci-green" {
             continue;
         }
         let runs_on = job["runs-on"].as_str().unwrap_or("");
         let needs_setup = match &job["needs"] {
-            serde_yaml::Value::String(s) => s == "setup",
-            serde_yaml::Value::Sequence(v) => v.iter().any(|x| x.as_str() == Some("setup")),
+            serde_json::Value::String(s) => s == "setup",
+            serde_json::Value::Array(v) => v.iter().any(|x| x.as_str() == Some("setup")),
             _ => false,
         };
         if runs_on.starts_with("macos") {
@@ -3266,7 +3293,7 @@ fn the_tier_budget_lists_match_the_job_graph() {
 }
 
 /// What breaks the "pin every action to a commit" rule in one parsed file.
-fn unpinned_actions(file: &str, doc: &serde_yaml::Value) -> Vec<String> {
+fn unpinned_actions(file: &str, doc: &serde_json::Value) -> Vec<String> {
     let pinned = |uses: &str| {
         uses.starts_with("./")
             || uses.starts_with("docker://")
@@ -3284,10 +3311,10 @@ fn unpinned_actions(file: &str, doc: &serde_yaml::Value) -> Vec<String> {
             ));
         }
     };
-    if let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) {
+    if let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) {
         for (k, job) in jobs {
             if let Some(u) = job["uses"].as_str() {
-                check(format!("{file} `{}`", k.as_str().unwrap_or("?")), u);
+                check(format!("{file} `{}`", k.as_str()), u);
             }
         }
     }
@@ -3316,7 +3343,7 @@ fn every_action_is_pinned_to_a_commit_sha() {
     let mut problems = Vec::new();
     for path in workflows_and_actions() {
         let text = std::fs::read_to_string(&path).expect("read");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parses");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
         problems.extend(unpinned_actions(&path.display().to_string(), &doc));
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
@@ -3352,14 +3379,14 @@ fn the_pin_check_catches_a_tag_or_branch_ref() {
         ),
     ];
     for (what, yaml) in cases {
-        let doc: serde_yaml::Value = serde_yaml::from_str(yaml).expect(what);
+        let doc: serde_json::Value = yaml::parse(yaml).expect(what);
         assert!(
             !unpinned_actions("t.yml", &doc).is_empty(),
             "the check missed: {what}"
         );
     }
     let ok = "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - uses: ./.github/actions/gate-setup\n      - uses: docker://alpine:3\n";
-    let doc: serde_yaml::Value = serde_yaml::from_str(ok).unwrap();
+    let doc: serde_json::Value = yaml::parse(ok).unwrap();
     assert_eq!(unpinned_actions("t.yml", &doc), Vec::<String>::new());
 }
 
@@ -3379,7 +3406,7 @@ fn shell_pins(text: &str) -> Vec<(String, String)> {
 
 /// What is wrong with the trainer bundle workflow and the sources it pins.
 fn trainer_bundle_problems(
-    doc: &serde_yaml::Value,
+    doc: &serde_json::Value,
     script: &str,
     build_sh: &str,
     cmake: &str,
@@ -3390,7 +3417,7 @@ fn trainer_bundle_problems(
     // floor 2.35), darwin on an arm64 macOS runner.
     let build = &doc["jobs"]["build"];
     let legs: Vec<(String, String)> = build["strategy"]["matrix"]["include"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .map(|m| {
@@ -3416,10 +3443,9 @@ fn trainer_bundle_problems(
     // In each leg: the bundle is built, then the unpacked archive passes
     // test-trainer.sh, then it is uploaded. The test step has no `if`, so the
     // linux leg runs it.
-    let steps: Vec<&serde_yaml::Value> =
-        build["steps"].as_sequence().into_iter().flatten().collect();
-    let run = |s: &serde_yaml::Value| s["run"].as_str().unwrap_or("").to_string();
-    let at = |f: &dyn Fn(&serde_yaml::Value) -> bool| steps.iter().position(|s| f(s));
+    let steps: Vec<&serde_json::Value> = build["steps"].as_array().into_iter().flatten().collect();
+    let run = |s: &serde_json::Value| s["run"].as_str().unwrap_or("").to_string();
+    let at = |f: &dyn Fn(&serde_json::Value) -> bool| steps.iter().position(|s| f(s));
     let built = at(&|s| run(s).contains("build-trainer-bundle.sh"));
     let tested = at(&|s| run(s).contains("test-trainer.sh --trainer"));
     let uploaded = at(&|s| {
@@ -3473,9 +3499,9 @@ fn trainer_bundle_problems(
     // platforms only (never the JIT measurement), with SHA256SUMS.
     let publish = &doc["jobs"]["publish"];
     let needs: Vec<String> = match &publish["needs"] {
-        serde_yaml::Value::String(s) => vec![s.clone()],
+        serde_json::Value::String(s) => vec![s.clone()],
         v => v
-            .as_sequence()
+            .as_array()
             .into_iter()
             .flatten()
             .filter_map(|x| x.as_str().map(str::to_string))
@@ -3501,8 +3527,8 @@ fn trainer_bundle_problems(
             "publish: runs when `{cond}`; want `{want}`, so a branch push never publishes"
         ));
     }
-    let seq = |v: &serde_yaml::Value| -> Vec<String> {
-        v.as_sequence()
+    let seq = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array()
             .into_iter()
             .flatten()
             .filter_map(|x| x.as_str().map(str::to_string))
@@ -3531,7 +3557,7 @@ fn trainer_bundle_problems(
         p.push("on.push.branches has no paths filter".into());
     }
     let publish_runs: String = publish["steps"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .map(|s| run(s))
@@ -3615,7 +3641,7 @@ fn trainer_bundle_problems(
 
 struct TrainerBundleInputs {
     debs: String,
-    doc: serde_yaml::Value,
+    doc: serde_json::Value,
     script: String,
     build_sh: String,
     cmake: String,
@@ -3658,13 +3684,13 @@ fn the_trainer_bundles_are_pinned_tested_and_published_from_the_pin() {
 #[test]
 fn the_trainer_bundle_check_catches_each_broken_shape() {
     let i = trainer_bundle_inputs();
-    let check = |doc: &serde_yaml::Value, script: &str, build_sh: &str| {
+    let check = |doc: &serde_json::Value, script: &str, build_sh: &str| {
         trainer_bundle_problems(doc, script, build_sh, &i.cmake, &i.pins)
     };
     assert!(check(&i.doc, &i.script, &i.build_sh).is_empty());
-    let test_step = |doc: &serde_yaml::Value| {
+    let test_step = |doc: &serde_json::Value| {
         doc["jobs"]["build"]["steps"]
-            .as_sequence()
+            .as_array()
             .unwrap()
             .iter()
             .position(|s| {
@@ -3679,7 +3705,7 @@ fn the_trainer_bundle_check_catches_each_broken_shape() {
     let mut d = i.doc.clone();
     let t = test_step(&d);
     d["jobs"]["build"]["steps"]
-        .as_sequence_mut()
+        .as_array_mut()
         .unwrap()
         .remove(t);
     assert!(
@@ -3689,7 +3715,7 @@ fn the_trainer_bundle_check_catches_each_broken_shape() {
     // The test step runs after the upload.
     let mut d = i.doc.clone();
     let t = test_step(&d);
-    let steps = d["jobs"]["build"]["steps"].as_sequence_mut().unwrap();
+    let steps = d["jobs"]["build"]["steps"].as_array_mut().unwrap();
     let s = steps.remove(t);
     steps.push(s);
     assert!(
@@ -3707,7 +3733,7 @@ fn the_trainer_bundle_check_catches_each_broken_shape() {
     // The linux leg moves off ubuntu-22.04.
     let mut d = i.doc.clone();
     for m in d["jobs"]["build"]["strategy"]["matrix"]["include"]
-        .as_sequence_mut()
+        .as_array_mut()
         .unwrap()
     {
         if m["platform"] == "linux-x64" {
@@ -3721,7 +3747,7 @@ fn the_trainer_bundle_check_catches_each_broken_shape() {
     // Publishing waits on nothing, or also takes the JIT measurement.
     let mut d = i.doc.clone();
     d["jobs"]["publish"]["needs"] =
-        serde_yaml::Value::Sequence(vec!["build".into(), "measure-metal-jit".into()]);
+        serde_json::Value::Array(vec!["build".into(), "measure-metal-jit".into()]);
     assert!(
         !check(&d, &i.script, &i.build_sh).is_empty(),
         "missed: publish needs the JIT build"
@@ -3729,13 +3755,13 @@ fn the_trainer_bundle_check_catches_each_broken_shape() {
     // The reproducibility check is removed.
     let mut d = i.doc.clone();
     let r = d["jobs"]["build"]["steps"]
-        .as_sequence()
+        .as_array()
         .unwrap()
         .iter()
         .position(|s| s["run"].as_str().unwrap_or("").contains("pack-bundle.sh"))
         .expect("a repack step");
     d["jobs"]["build"]["steps"]
-        .as_sequence_mut()
+        .as_array_mut()
         .unwrap()
         .remove(r);
     assert!(
@@ -3765,7 +3791,7 @@ fn the_trainer_bundle_check_catches_each_broken_shape() {
     // The paths filter drops the trainer sources, or the pins.
     for gone in ["scripts/ai/trainer/**", "runtime-go/rt/ai_pins.go"] {
         let mut d = i.doc.clone();
-        let paths = d["on"]["push"]["paths"].as_sequence_mut().unwrap();
+        let paths = d["on"]["push"]["paths"].as_array_mut().unwrap();
         paths.retain(|x| x.as_str() != Some(gone));
         assert!(
             !check(&d, &i.script, &i.build_sh).is_empty(),
@@ -3820,9 +3846,7 @@ fn the_published_darwin_bundle_is_ahead_of_time_metal() {
                 .to_string(),
         );
     }
-    let steps = i.doc["jobs"]["build"]["steps"]
-        .as_sequence()
-        .expect("steps");
+    let steps = i.doc["jobs"]["build"]["steps"].as_array().expect("steps");
     for s in steps {
         if s["run"].as_str().unwrap_or("").contains("--metal-jit") {
             p.push("the build job (the published legs) passes --metal-jit".into());
@@ -3844,7 +3868,7 @@ fn the_published_darwin_bundle_is_ahead_of_time_metal() {
 /// What is wrong with the pinned linux toolchain: every package of
 /// gcc13-debs.txt at an exact version, the workflow installing exactly that
 /// list, and the bundle script refusing a toolchain that differs.
-fn gcc_pin_problems(debs: &str, doc: &serde_yaml::Value, script: &str) -> Vec<String> {
+fn gcc_pin_problems(debs: &str, doc: &serde_json::Value, script: &str) -> Vec<String> {
     let mut p = Vec::new();
     let pins: Vec<(&str, &str)> = debs
         .lines()
@@ -3874,7 +3898,7 @@ fn gcc_pin_problems(debs: &str, doc: &serde_yaml::Value, script: &str) -> Vec<St
         }
     }
     let runs: Vec<String> = doc["jobs"]["build"]["steps"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .filter_map(|s| s["run"].as_str().map(str::to_string))
@@ -3948,7 +3972,7 @@ fn the_linux_trainer_toolchain_is_pinned_and_checked() {
         "missed: no version check"
     );
     let mut d = i.doc.clone();
-    for s in d["jobs"]["build"]["steps"].as_sequence_mut().unwrap() {
+    for s in d["jobs"]["build"]["steps"].as_array_mut().unwrap() {
         if let Some(r) = s["run"].as_str() {
             if r.contains("gcc13-debs.txt") {
                 s["run"] = r.replace("grep -Ev '^(#|$)' scripts/ai/trainer/gcc13-debs.txt | xargs sudo apt-get install -y --allow-downgrades ninja-build", "sudo apt-get install -y ninja-build gcc-13 g++-13").into();
@@ -3964,7 +3988,7 @@ fn the_linux_trainer_toolchain_is_pinned_and_checked() {
 /// What is wrong with how a training job gets its trainer.
 fn training_job_problems(
     file: &str,
-    doc: &serde_yaml::Value,
+    doc: &serde_json::Value,
     job: &str,
     platform: &str,
     test: &str,
@@ -3979,7 +4003,7 @@ fn training_job_problems(
             "{file} `{job}`: no `permissions: actions: read` (the bundle artifact)"
         ));
     }
-    let steps: Vec<&serde_yaml::Value> = j["steps"].as_sequence().into_iter().flatten().collect();
+    let steps: Vec<&serde_json::Value> = j["steps"].as_array().into_iter().flatten().collect();
     let trainer = steps.iter().position(|s| {
         s["uses"].as_str() == Some("./.github/actions/sky-trainer")
             && s["with"]["platform"].as_str() == Some(platform)
@@ -4054,7 +4078,7 @@ fn the_training_jobs_get_their_trainer_from_the_bundle() {
         ("release.yml", &release, "gate-ai-train"),
     ] {
         let runs: String = doc["jobs"][job]["steps"]
-            .as_sequence()
+            .as_array()
             .into_iter()
             .flatten()
             .filter_map(|s| s["run"].as_str())
@@ -4209,10 +4233,10 @@ const NIGHTLY_ONLY_COMMANDS: &[(&str, &str)] = &[
 #[test]
 fn nightly_commands_are_gated_by_the_release() {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
-    let load = |f: &str| -> serde_yaml::Value {
+    let load = |f: &str| -> serde_json::Value {
         let t = std::fs::read_to_string(root.join(".github/workflows").join(f))
             .unwrap_or_else(|e| panic!("read {f}: {e}"));
-        serde_yaml::from_str(&t).unwrap_or_else(|e| panic!("{f} parses: {e}"))
+        yaml::parse(&t).unwrap_or_else(|e| panic!("{f} parses: {e}"))
     };
     let release = load("release.yml");
     let nightly = load("nightly-sweep.yml");
@@ -4224,13 +4248,13 @@ fn nightly_commands_are_gated_by_the_release() {
         release_cmds.extend(normalised_commands(&run));
     }
     // Emulator-runner steps carry their command in `with.script`.
-    for (k, job) in release.get("jobs").and_then(|j| j.as_mapping()).unwrap() {
-        if !k.as_str().is_some_and(|n| n.starts_with("gate-")) {
+    for (k, job) in release.get("jobs").and_then(|j| j.as_object()).unwrap() {
+        if !k.starts_with("gate-") {
             continue;
         }
         for step in job
             .get("steps")
-            .and_then(|s| s.as_sequence())
+            .and_then(|s| s.as_array())
             .into_iter()
             .flatten()
         {
@@ -4273,17 +4297,17 @@ fn nightly_commands_are_gated_by_the_release() {
 /// matrix is the product of its lists, minus `exclude`, and an `include` entry
 /// that sets no listed key adds a leg (an include-only matrix is one leg per
 /// entry).
-fn release_run_job_count(doc: &serde_yaml::Value) -> usize {
+fn release_run_job_count(doc: &serde_json::Value) -> usize {
     let jobs = doc
         .get("jobs")
-        .and_then(|j| j.as_mapping())
+        .and_then(|j| j.as_object())
         .expect("release.yml has jobs");
     let mut total = 0;
     for (_, job) in jobs {
         let Some(matrix) = job
             .get("strategy")
             .and_then(|s| s.get("matrix"))
-            .and_then(|m| m.as_mapping())
+            .and_then(|m| m.as_object())
         else {
             total += 1;
             continue;
@@ -4291,12 +4315,12 @@ fn release_run_job_count(doc: &serde_yaml::Value) -> usize {
         let mut keys: Vec<String> = Vec::new();
         let mut product = 1usize;
         for (k, v) in matrix {
-            let k = k.as_str().unwrap_or("");
+            let k = k.as_str();
             if k == "include" || k == "exclude" {
                 continue;
             }
             let n = v
-                .as_sequence()
+                .as_array()
                 .unwrap_or_else(|| panic!("matrix key `{k}` is not a literal list"))
                 .len();
             keys.push(k.to_string());
@@ -4304,8 +4328,8 @@ fn release_run_job_count(doc: &serde_yaml::Value) -> usize {
         }
         let list = |name: &str| {
             matrix
-                .get(serde_yaml::Value::from(name))
-                .and_then(|v| v.as_sequence())
+                .get(name)
+                .and_then(|v| v.as_array())
                 .cloned()
                 .unwrap_or_default()
         };
@@ -4314,11 +4338,7 @@ fn release_run_job_count(doc: &serde_yaml::Value) -> usize {
         } else {
             let added = list("include")
                 .iter()
-                .filter(|e| {
-                    !keys
-                        .iter()
-                        .any(|k| e.get(serde_yaml::Value::from(k.as_str())).is_some())
-                })
+                .filter(|e| !keys.iter().any(|k| e.get(k.as_str()).is_some()))
                 .count();
             product - list("exclude").len() + added
         };
@@ -4335,7 +4355,7 @@ fn release_run_job_count(doc: &serde_yaml::Value) -> usize {
 #[test]
 fn the_tag_preflight_expects_every_job_the_release_runs() {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
-    let doc: serde_yaml::Value = serde_yaml::from_str(
+    let doc: serde_json::Value = yaml::parse(
         &std::fs::read_to_string(root.join(".github/workflows/release.yml"))
             .expect("read release.yml"),
     )
@@ -4358,10 +4378,10 @@ fn the_tag_preflight_expects_every_job_the_release_runs() {
         .map(|s| s.trim().trim_matches('"').to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    let jobs = doc.get("jobs").and_then(|j| j.as_mapping()).unwrap();
+    let jobs = doc.get("jobs").and_then(|j| j.as_object()).unwrap();
     for p in &publishers {
         assert!(
-            jobs.contains_key(serde_yaml::Value::from(p.as_str())),
+            jobs.contains_key(p.as_str()),
             "preflight-ci.py PUBLISHERS names `{p}`, which release.yml does not have"
         );
     }
@@ -4419,28 +4439,28 @@ fn every_playwright_deps_caller_gives_the_mirror_fallback_its_time() {
     // browser download that follow in the same step.
     let budget = |secs: u64| (mirrors * (secs + 70)).div_ceil(60) + 3;
 
-    let env_secs = |v: &serde_yaml::Value| -> Option<u64> {
+    let env_secs = |v: &serde_json::Value| -> Option<u64> {
         v.get("env")?
             .get("SKY_APT_ATTEMPT_SECS")
             .and_then(|s| match s {
-                serde_yaml::Value::Number(n) => n.as_u64(),
-                serde_yaml::Value::String(s) => s.parse().ok(),
+                serde_json::Value::Number(n) => n.as_u64(),
+                serde_json::Value::String(s) => s.parse().ok(),
                 _ => None,
             })
     };
-    let minutes = |v: &serde_yaml::Value| v.get("timeout-minutes").and_then(|t| t.as_u64());
+    let minutes = |v: &serde_json::Value| v.get("timeout-minutes").and_then(|t| t.as_u64());
 
     let mut callers = 0;
     let mut short = Vec::new();
     for path in workflows() {
         let text = std::fs::read_to_string(&path).expect("readable");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parsed above");
-        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) else {
+        let doc: serde_json::Value = yaml::parse(&text).expect("parsed above");
+        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) else {
             continue;
         };
         for (name, job) in jobs {
-            let job_name = name.as_str().unwrap_or("?");
-            let Some(steps) = job.get("steps").and_then(|s| s.as_sequence()) else {
+            let job_name = name.as_str();
+            let Some(steps) = job.get("steps").and_then(|s| s.as_array()) else {
                 continue;
             };
             for step in steps {
@@ -4496,12 +4516,12 @@ fn a_cancelling_concurrency_group_is_scoped_to_its_ref() {
     let mut global = Vec::new();
     for path in workflows() {
         let text = std::fs::read_to_string(&path).expect("readable");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parsed above");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parsed above");
         let mut groups = vec![("workflow".to_string(), doc.get("concurrency").cloned())];
-        if let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) {
+        if let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) {
             for (name, job) in jobs {
                 groups.push((
-                    format!("job `{}`", name.as_str().unwrap_or("?")),
+                    format!("job `{}`", name.as_str()),
                     job.get("concurrency").cloned(),
                 ));
             }
@@ -4543,23 +4563,23 @@ fn a_cancelling_concurrency_group_is_scoped_to_its_ref() {
 #[test]
 fn the_leak_gate_runs_per_commit_at_release_and_nightly() {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
-    let load = |name: &str| -> (String, serde_yaml::Value) {
+    let load = |name: &str| -> (String, serde_json::Value) {
         let text = std::fs::read_to_string(root.join(".github/workflows").join(name))
             .unwrap_or_else(|e| panic!("read {name}: {e}"));
-        let doc = serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("{name} parses: {e}"));
+        let doc = yaml::parse(&text).unwrap_or_else(|e| panic!("{name} parses: {e}"));
         (text, doc)
     };
     // The enabled jobs of `doc` with a step whose command contains `needle`.
-    let jobs_running = |doc: &serde_yaml::Value, needle: &str| -> Vec<String> {
+    let jobs_running = |doc: &serde_json::Value, needle: &str| -> Vec<String> {
         let jobs = doc
             .get("jobs")
-            .and_then(|j| j.as_mapping())
+            .and_then(|j| j.as_object())
             .expect("`jobs` mapping");
         jobs.iter()
             .filter(|(_, job)| !job_is_disabled(job))
             .filter(|(_, job)| {
                 job.get("steps")
-                    .and_then(|s| s.as_sequence())
+                    .and_then(|s| s.as_array())
                     .into_iter()
                     .flatten()
                     .filter_map(|st| st.get("run").and_then(|r| r.as_str()))
@@ -4568,14 +4588,14 @@ fn the_leak_gate_runs_per_commit_at_release_and_nightly() {
                             .any(|l| l.contains(needle) && !l.trim_start().starts_with('#'))
                     })
             })
-            .filter_map(|(k, _)| k.as_str().map(str::to_string))
+            .map(|(k, _)| k.to_string())
             .collect()
     };
-    let needs_of = |doc: &serde_yaml::Value, fan_in: &str| -> Vec<String> {
+    let needs_of = |doc: &serde_json::Value, fan_in: &str| -> Vec<String> {
         doc.get("jobs")
             .and_then(|j| j.get(fan_in))
             .and_then(|j| j.get("needs"))
-            .and_then(|n| n.as_sequence())
+            .and_then(|n| n.as_array())
             .unwrap_or_else(|| panic!("`{fan_in}` declares a `needs` list"))
             .iter()
             .filter_map(|v| v.as_str().map(str::to_string))
@@ -4625,7 +4645,7 @@ fn the_leak_gate_runs_per_commit_at_release_and_nightly() {
 
 /// A step's working directory: the step's own, else the job's
 /// `defaults.run`, else the workflow's `defaults.run`, else the checkout root.
-fn default_wd(v: &serde_yaml::Value) -> Option<String> {
+fn default_wd(v: &serde_json::Value) -> Option<String> {
     v.get("defaults")?
         .get("run")?
         .get("working-directory")?
@@ -4680,14 +4700,14 @@ fn every_bash_script_path_resolves_from_its_working_directory() {
     let mut checked = 0usize;
     for path in workflows() {
         let text = std::fs::read_to_string(&path).expect("read workflow");
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text).expect("parse workflow");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parse workflow");
         let wf_wd = default_wd(&doc);
-        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_mapping()) else {
+        let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) else {
             continue;
         };
         for (jname, job) in jobs {
             let job_wd = default_wd(job).or_else(|| wf_wd.clone());
-            let Some(steps) = job.get("steps").and_then(|s| s.as_sequence()) else {
+            let Some(steps) = job.get("steps").and_then(|s| s.as_array()) else {
                 continue;
             };
             for step in steps {
@@ -4709,7 +4729,7 @@ fn every_bash_script_path_resolves_from_its_working_directory() {
                         bad.push(format!(
                             "{} job `{}`: `bash {}` from `{}` does not exist",
                             path.file_name().unwrap().to_string_lossy(),
-                            jname.as_str().unwrap_or("?"),
+                            jname.as_str(),
                             script,
                             wd
                         ));
@@ -4746,9 +4766,9 @@ fn the_script_path_scan_sees_a_relative_bash_call() {
 // ---------------------------------------------------------------------------
 
 /// Every `run:` body of a job, joined, so a test can ask what a job runs.
-fn job_runs(job: &serde_yaml::Value) -> String {
+fn job_runs(job: &serde_json::Value) -> String {
     job["steps"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .filter_map(|s| s["run"].as_str())
@@ -4757,19 +4777,19 @@ fn job_runs(job: &serde_yaml::Value) -> String {
 }
 
 /// Every `uses:` of a job's steps.
-fn job_uses(job: &serde_yaml::Value) -> Vec<String> {
+fn job_uses(job: &serde_json::Value) -> Vec<String> {
     job["steps"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .filter_map(|s| s["uses"].as_str().map(str::to_string))
         .collect()
 }
 
-fn continue_on_error_is_set(v: &serde_yaml::Value) -> bool {
+fn continue_on_error_is_set(v: &serde_json::Value) -> bool {
     match v.get("continue-on-error") {
         None => false,
-        Some(serde_yaml::Value::Bool(b)) => *b,
+        Some(serde_json::Value::Bool(b)) => *b,
         // An expression may evaluate true; treat anything but a literal false
         // as set.
         Some(_) => true,
@@ -4784,11 +4804,11 @@ const SUPPLY_CHAIN_RELEASE_GATES: [(&str, &str); 3] = [
     ("gate-image", "trivy"),
 ];
 
-fn supply_chain_release_problems(doc: &serde_yaml::Value) -> Vec<String> {
+fn supply_chain_release_problems(doc: &serde_json::Value) -> Vec<String> {
     let mut bad = Vec::new();
     let jobs = &doc["jobs"];
     let needs: Vec<String> = jobs["release"]["needs"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .filter_map(|n| n.as_str().map(str::to_string))
@@ -4822,7 +4842,7 @@ fn supply_chain_release_problems(doc: &serde_yaml::Value) -> Vec<String> {
     // gate-codeql analyses every language the brief names, and its go leg runs
     // the CodeQL falsifier.
     let langs: Vec<String> = jobs["gate-codeql"]["strategy"]["matrix"]["include"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .filter_map(|l| l["language"].as_str().map(str::to_string))
@@ -4893,7 +4913,7 @@ fn the_supply_chain_gates_are_in_release_needs() {
 #[test]
 fn the_supply_chain_release_check_catches_a_dropped_gate() {
     let mut doc = read_workflow("release.yml");
-    if let Some(needs) = doc["jobs"]["release"]["needs"].as_sequence_mut() {
+    if let Some(needs) = doc["jobs"]["release"]["needs"].as_array_mut() {
         needs.retain(|n| n.as_str() != Some("gate-image"));
     }
     assert!(
@@ -4905,7 +4925,7 @@ fn the_supply_chain_release_check_catches_a_dropped_gate() {
 }
 
 /// Is this job a security gate? It runs a supply-chain script or scanner.
-fn is_security_job(name: &str, job: &serde_yaml::Value) -> bool {
+fn is_security_job(name: &str, job: &serde_json::Value) -> bool {
     let runs = job_runs(job);
     let uses = job_uses(job);
     // `supply-chain.sh tools` only installs a pinned tool (the docker publisher
@@ -4929,17 +4949,17 @@ fn is_security_job(name: &str, job: &serde_yaml::Value) -> bool {
         || uses.iter().any(|u| u.starts_with("github/codeql-action/"))
 }
 
-fn security_continue_on_error(file: &str, doc: &serde_yaml::Value) -> Vec<String> {
+fn security_continue_on_error(file: &str, doc: &serde_json::Value) -> Vec<String> {
     let mut bad = Vec::new();
-    for (name, job) in doc["jobs"].as_mapping().into_iter().flatten() {
-        let name = name.as_str().unwrap_or("?");
+    for (name, job) in doc["jobs"].as_object().into_iter().flatten() {
+        let name = name.as_str();
         if !is_security_job(name, job) {
             continue;
         }
         if continue_on_error_is_set(job) {
             bad.push(format!("{file}: job `{name}` is continue-on-error"));
         }
-        for (i, step) in job["steps"].as_sequence().into_iter().flatten().enumerate() {
+        for (i, step) in job["steps"].as_array().into_iter().flatten().enumerate() {
             if continue_on_error_is_set(step) {
                 bad.push(format!(
                     "{file}: job `{name}` step {} (`{}`) is continue-on-error",
@@ -4963,13 +4983,12 @@ fn no_security_gate_is_continue_on_error() {
     let mut seen = 0;
     for path in workflows() {
         let file = path.file_name().unwrap().to_string_lossy().to_string();
-        let doc: serde_yaml::Value =
-            serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let doc: serde_json::Value = yaml::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
         seen += doc["jobs"]
-            .as_mapping()
+            .as_object()
             .into_iter()
             .flatten()
-            .filter(|(n, j)| is_security_job(n.as_str().unwrap_or(""), j))
+            .filter(|(n, j)| is_security_job(n.as_str(), j))
             .count();
         bad.extend(security_continue_on_error(&file, &doc));
     }
@@ -4988,7 +5007,7 @@ fn no_security_gate_is_continue_on_error() {
 #[test]
 fn the_continue_on_error_check_catches_a_soft_gate() {
     let mut doc = read_workflow("release.yml");
-    doc["jobs"]["gate-supply-chain"]["continue-on-error"] = serde_yaml::Value::Bool(true);
+    doc["jobs"]["gate-supply-chain"]["continue-on-error"] = serde_json::Value::Bool(true);
     assert!(!security_continue_on_error("release.yml", &doc).is_empty());
 }
 
@@ -5001,7 +5020,7 @@ fn supply_chain_job_is_in_ci_green() {
     let job = &doc["jobs"]["supply-chain"];
     assert!(!job.is_null(), "rust-ci.yml has no `supply-chain` job");
     let needs: Vec<&str> = doc["jobs"]["ci-green"]["needs"]
-        .as_sequence()
+        .as_array()
         .into_iter()
         .flatten()
         .filter_map(|n| n.as_str())

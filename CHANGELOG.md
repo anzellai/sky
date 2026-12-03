@@ -52,6 +52,17 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   comment on the type. `salsa-macros` and `salsa-macro-rules` are pinned to
   0.28.5 too, because `salsa-macro-rules` 0.28.7 does not accept the macros
   0.28.5 emits. The scanner exception for the advisory is removed.
+- **serde_yaml is gone** (deprecated; it runs on unsafe-libyaml, an
+  unmaintained machine translation of libyaml's C, RUSTSEC-2024-0449).
+  `sky doc --api openapi` writes YAML with serde-saphyr 2.2, a maintained
+  pure-Rust reader and writer that forbids `unsafe` (as does its parser,
+  granit-parser). The forks serde_yaml_ng and serde_norway were not taken:
+  both keep the C port. The YAML can quote and fold long text differently,
+  but it reads back as the same document, by serde-saphyr and by serde_yaml
+  (a new round-trip test pins this). xtask's workflow tests read YAML with it
+  too, as YAML 1.2 (`on` is a key, `yes` is text, a repeated key is an
+  error). The scanner exception for the advisory is removed, and
+  cargo-deny's licence list loses `BSL-1.0`, which no dependency uses now.
 
 
 ### P1b: sky audit

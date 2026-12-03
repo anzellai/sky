@@ -107,7 +107,7 @@ jobs:
   # (runs 36618730833 and 36615007321), so ~17 s of it was dependencies and the
   # rest compiled and linked the workspace's own test targets, which
   # rust-cache prunes before saving. The dev-dependencies are `insta` and
-  # `serde_yaml` (serde_json is already a normal dependency); test-ty and
+  # serde-saphyr's reader (serde_json is already a normal dependency); test-ty and
   # test-rest compile them in their own build. Dropping the step keeps the
   # cache-COLD setup inside §8.1's `setup <= 6 min`, which it was not (457 s in
   # run 36618730833).
