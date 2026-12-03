@@ -2430,9 +2430,15 @@ jobs:
   # `sky build --target web:app` of the synthetic large Sky.Spa app (`xtask
   # bench-gen --spa`, 1400 Model fields and arms, 16 modules), sampling the
   # RSS of every process under the `sky` it starts (the parent, both legs,
-  # every Go tool), with the legs in order (SKY_BUILD_SERIAL=1), must peak at
-  # most 2.9 GB (the measured peak plus 15%). It runs alone on its runner, so nothing else
-  # shares the memory it measures; gate-app skips it by name.
+  # every Go tool). It builds the app twice, each with a cold Go cache: with
+  # the legs in order (SKY_BUILD_SERIAL=1) the tree must peak at most 2.9 GB
+  # (the measured peak plus 15%), and with the default leg plan (the legs
+  # beside each other on this 16 GB runner) at most the plan's own estimate
+  # of both legs and at most 4.4 GB (3904 MB measured here plus 15%). The
+  # two cold builds take 4 min on a 16 GB Mac and, from the one-build runs
+  # here (3 to 9 min), at most about 15 min with the test's own compile,
+  # inside the 45 min timeout, which is unchanged. It runs alone on its runner, so nothing else shares the memory
+  # it measures; gate-app skips it by name.
   gate-build-memory:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -2442,7 +2448,7 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
-      - name: 'Gate — a large web:app build, legs in order, peaks at most 2.9 GB (whole process tree)'
+      - name: 'Gate — a large web:app build peaks at most 2.9 GB in order, and within the leg plan and 4.4 GB by default (whole process tree)'
         working-directory: rust
         env:
           SKY_LIVE_TESTS: require

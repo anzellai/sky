@@ -1028,3 +1028,70 @@ The same run would have failed `emission_never_iterates_table_numbers`:
 C8's `GotyCache::value_nodes` summed the TyRef-keyed map's values. The
 probe now counts on insert and remove, only when a test turns it on
 (`count_values`), and the map is looked up only.
+
+## C11: the occurs bound of a settled record, and the default leg plan gated
+
+### A bind to a settled record reads its bound, not each field
+
+C10b left the 12 000-field codec of `sky-lsp`'s `deep_expression` at
+10.1 s, against 1.05 s in v0.32.4. The remaining time was the occurs
+bounds of C3b: at each of the codec's 12 000 steps an accessor `.fI` is
+unified with the record (`unify_consumable_accessor_record`), and the write
+of the merged record read the bound of every field twice (`content_hi`,
+then `settle_hi`), 24 000 reads per step.
+
+A root outside an open `union_lazy` window is settled: no child has a bound
+above its own. The roots an open window wrote are listed
+(`UnionFind::lazy_roots`), so a structure moved out of any other root takes
+that root's bound for its children, and only the children that can be above
+it are lowered: none for a variable bound to the structure, the accessor's
+value and its new row for an accessor (doc 06, "A settled root's bound
+covers its children"). The answers are unchanged: the debug oracle
+(`reaches_unpruned`) checks every pruned answer, the
+`FORCE_NO_OCCURS_PRUNE` differentials of the `ty` tests pass, and
+`binding_a_wide_record_reads_no_field_per_bind` counts the bound reads
+(`HI_CHILD_READS`): at most 16 per bind of a 2000-field record, 8 024 000
+in all with the settled move turned off (its falsifier). The thawed-id
+shards and the window list use FxHash, and the slot lookups are inlined
+(the debug oracle costs about 0.1 s of the debug figures).
+
+User CPU of each case, the minimum of 5 runs, this Mac:
+
+| Case | v0.32.4 debug | before debug | C11 debug | v0.32.4 release | before release | C11 release |
+|---|---|---|---|---|---|---|
+| 4000-step pipeline | 0.22 s | 0.24 s | 0.24 s | 0.20 s | 0.22 s | 0.22 s |
+| 1500-field codec | 0.27 s | 0.43 s | 0.29 s | 0.24 s | 0.39 s | 0.25 s |
+| 3000-field codec | 0.34 s | 0.96 s | 0.37 s | 0.31 s | 0.89 s | 0.33 s |
+| 12 000-field codec | 1.05 s | 10.1 s | 0.92 s | 1.01 s | 9.70 s | 0.82 s |
+| all four | 1.88 s | 11.8 s | 1.82 s | 1.74 s | 11.2 s | 1.62 s |
+
+"before" is `d74bdd7b7`. The three smaller cases stay 0.01 to 0.03 s above
+v0.32.4: the frozen ranges of 1d add a gap lookup to each slot read. The
+memory gate is unchanged in shape: `occurs` stays linear in every phase
+(backend 42031 / 84824 / 134646, ratio 2.16; C3b: 41478 / 83527 /
+132404), and `cargo test -p ty` passes (6 min 7 s here).
+
+### The default leg plan is gated again
+
+C10 made `spa_build_tree_peak` build with `SKY_BUILD_SERIAL=1`, so the gate
+no longer measured the build users get. It now builds the app twice, each
+freshly written with its own cold Go cache: once with the legs in order
+(bounded by 2940 MB, as in C10), then with the default plan. The default
+build's peak must be at most the plan's own estimate of both legs (the four
+figures its plan line prints, each `sky` and Go peak, without the 1 GB
+reserve, each read at the top of its 0.1 GB rounding) and at most
+4490 MB, the release runner's 3904 MB parallel peak plus 15%. A parallel
+build therefore cannot use more memory than the plan believed it had. On a
+machine without the memory for both legs the default plan is serial, and
+the same bounds hold. This Mac, N = 1400, test profile:
+
+| Build | Plan | Tree peak | Plan's estimate | Wall |
+|---|---|---|---|---|
+| legs in order | serial (`SKY_BUILD_SERIAL`) | 2677 MB | | 117.9 s |
+| default | serial (6.8 GB available < 7.6 GB + 1 GB reserve) | 2696 MB | 7987 MB | 119.3 s |
+| forced parallel, once, by hand | parallel (`SKY_BUILD_PARALLEL`) | 3075 MB | (7987 MB) | 89.6 s |
+
+The release runner (16 GB) chooses parallel. Its peak there was 3904 MB,
+about half the plan's estimate. The estimate is conservative, so a machine
+that the plan sends to parallel has memory to spare.
+

@@ -74,9 +74,11 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   range by a search over every range of the run. A 12 000-field record codec
   (a constructor type 12 000 arrows deep) took minutes to check. A deep node
   now jumps along its heaviest path, a range is found from a per-block index,
-  and a record's occurs bound reads each field once. That codec checks in
-  about 10 s in a debug build, against 2 s in v0.32.4: the occurs bound reads
-  each field of a record that a variable is bound to.
+  and a record's occurs bound is read from the record, not from each of its
+  fields, when a variable or a field accessor is bound to it. That codec
+  checks in 0.9 s in a debug build (1.05 s in v0.32.4, 10.1 s before this
+  fix), and the four `deep_expression` cases take 1.82 s (1.88 s in
+  v0.32.4).
 - **The process-tree memory gate builds the legs in order.** The grouped
   hold-free list made the frontend leg's generated source of the gate's
   1400-field app three times smaller, so on a machine with 16 GB the build
@@ -86,7 +88,11 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `spa_build_tree_peak` now builds with `SKY_BUILD_SERIAL=1`, checks that the
   legs ran in order, and bounds the peak at 2940 MB (2556 MB measured, the
   wasm `main` compile, plus 15%). v0.32.4's serial peak was 2876 MB, with
-  each leg `sky` at 2.2 to 2.7 GB. They are now under 0.6 GB.
+  each leg `sky` at 2.2 to 2.7 GB. They are now under 0.6 GB. The gate then
+  builds the app again with the default leg plan and checks that the tree
+  peak stays within the plan's own estimate of both legs and within 4490 MB
+  (the runner's 3904 MB parallel peak plus 15%), so a parallel build cannot
+  use more memory than the plan counted on.
 
 ## v0.32.4 — less build time and memory for a large Sky.Spa app (2026-11-29)
 
