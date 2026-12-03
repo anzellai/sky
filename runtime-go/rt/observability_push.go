@@ -135,12 +135,14 @@ func StartPushExporter() *PushExporter {
 		token:     os.Getenv("SKY_INGEST_TOKEN"),
 		interval:  time.Duration(intervalMs) * time.Millisecond,
 		bufCap:    bufCap,
-		httpC: &http.Client{
-			// Short timeout — observability pushes are fire-and-
-			// forget. We never want a slow parent to slow down
-			// the sub-app's own work.
-			Timeout: 5 * time.Second,
-		},
+		// Short timeout — observability pushes are fire-and-forget. We
+		// never want a slow parent to slow down the sub-app's own work.
+		// The parent is operator-set, often private: skyDialer with private
+		// ranges open, metadata refused (http_egress.go).
+		httpC: newSkyClient(skyClientOptions{
+			Timeout:   5 * time.Second,
+			Transport: newSkyFixedTransport(egressRuleOperator, nil),
+		}),
 		stopCh: make(chan struct{}),
 	}
 	if !activeExporter.CompareAndSwap(nil, exp) {

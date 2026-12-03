@@ -589,6 +589,10 @@ send req body =
                else
                    Http.withBody body r)
         |> Http.withTimeout 60000
+        -- The store's endpoint is operator configuration (a bucket, MinIO on
+        -- a private network, an emulator): it stays reachable under
+        -- SKY_HTTP_EGRESS=public. Metadata addresses stay refused.
+        |> Http.allowPrivate
         |> Http.request
 
 
@@ -1280,6 +1284,7 @@ instanceRoleKeysNow _ =
                        "X-aws-ec2-metadata-token-ttl-seconds"
                        "21600"
                 |> Http.withTimeout 2000
+                |> Http.allowMetadata
                 |> Http.request
                 |> Task.andThen ok
         roles <-
@@ -1287,6 +1292,7 @@ instanceRoleKeysNow _ =
                 (base ++ "/latest/meta-data/iam/security-credentials/")
                 |> Http.withHeader "X-aws-ec2-metadata-token" token
                 |> Http.withTimeout 2000
+                |> Http.allowMetadata
                 |> Http.request
                 |> Task.andThen ok
         body <-
@@ -1295,6 +1301,7 @@ instanceRoleKeysNow _ =
                     ++ (String.lines roles |> List.head |> Maybe.withDefault ""))
                 |> Http.withHeader "X-aws-ec2-metadata-token" token
                 |> Http.withTimeout 2000
+                |> Http.allowMetadata
                 |> Http.request
                 |> Task.andThen ok
     in

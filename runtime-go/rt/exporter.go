@@ -337,10 +337,10 @@ func NewHubExporter() *HubExporter {
 				"verification disabled; use only in dev")
 	}
 
-	httpC := &http.Client{
+	httpC := newSkyClient(skyClientOptions{
 		Timeout:   5 * time.Second,
 		Transport: defaultHubTransport(insecure),
-	}
+	})
 
 	exp := &HubExporter{
 		hubURL:            strings.TrimRight(hub, "/"),
@@ -1419,21 +1419,25 @@ func otlpSpanStatus(code, msg string) *otlpStatus {
 // defaultHubTransport returns the http.RoundTripper used by the hub
 // client. Stdlib http.Transport with sane keep-alive settings + the
 // optional InsecureSkipVerify flag (dev only).
+//
+// The hub is an operator-set target, often on a private network: its
+// connections come from skyDialer (http_egress.go) with private ranges open
+// whatever SKY_HTTP_EGRESS says, and metadata addresses refused.
 func defaultHubTransport(insecure bool) http.RoundTripper {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConns = 4
-	t.MaxIdleConnsPerHost = 2
-	t.IdleConnTimeout = 90 * time.Second
-	t.DisableCompression = false
-	if insecure {
-		if t.TLSClientConfig == nil {
-			t.TLSClientConfig = nil // leaves stdlib's default
+	return newSkyFixedTransport(egressRuleOperator, func(t *http.Transport) {
+		t.MaxIdleConns = 4
+		t.MaxIdleConnsPerHost = 2
+		t.IdleConnTimeout = 90 * time.Second
+		t.DisableCompression = false
+		if insecure {
+			if t.TLSClientConfig == nil {
+				t.TLSClientConfig = nil // leaves stdlib's default
+			}
+			// We don't import crypto/tls just for this knob. Users who
+			// genuinely need TLS-insecure point at http:// instead.
+			// Documented in CLAUDE.md / EXPORTER.md.
 		}
-		// We don't import crypto/tls just for this knob. Users who
-		// genuinely need TLS-insecure point at http:// instead.
-		// Documented in CLAUDE.md / EXPORTER.md.
-	}
-	return t
+	})
 }
 
 // ─── opaque helpers used by tests ────────────────────────────────

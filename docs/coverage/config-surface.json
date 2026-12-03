@@ -61,7 +61,7 @@
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:18382 (sky_toml_flag)"
+      "rust/crates/sky/src/main.rs:18470 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
       "rust/crates/sky/src/db_pool_sizing.rs:151 (toml_value)"
@@ -84,7 +84,7 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:18257 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:18345 (sky_toml_section_key)"
     ],
     "go.dependencies": [
       "structural: rust/crates/project/src/ffi_ops.rs fn read_dependencies — same reader, same verbs; materialises the go.mod pins a build needs before it can start."
@@ -108,17 +108,17 @@
       "structural: rust/crates/sky/src/main.rs fn check_auth_secret — `sky doctor` tests for the `[live]` / `[auth]` section HEADERS inline, with no key read at all, to decide whether to check for an auth secret. Neither section is a key the scan can see."
     ],
     "name": [
-      "rust/crates/sky/src/main.rs:14304 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:14424 (sky_toml_project_key)"
+      "rust/crates/sky/src/main.rs:14392 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14512 (sky_toml_project_key)"
     ],
     "root": [
       "rust/crates/project/src/build.rs:3260 (sky_toml_project_key)"
     ],
     "spa.wire": [
-      "rust/crates/sky/src/main.rs:6680 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:6768 (sky_toml_section_key)"
     ],
     "version": [
-      "rust/crates/sky/src/main.rs:14311 (sky_toml_project_key)"
+      "rust/crates/sky/src/main.rs:14399 (sky_toml_project_key)"
     ]
   },
   "read_without_doc": [
@@ -171,6 +171,7 @@
     "SKY_FUZZ_COV_OUT",
     "SKY_GC_QUIET",
     "SKY_HOME",
+    "SKY_HTTP_EGRESS",
     "SKY_INGEST_TOKEN",
     "SKY_METRICS_TOKEN",
     "SKY_OBSERVABILITY_BUFFER",
@@ -303,11 +304,11 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 191,
+    "documented_names": 192,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 20,
     "read_without_doc": 25,
-    "runtime_read_literal_sky_names": 49,
+    "runtime_read_literal_sky_names": 50,
     "runtime_read_suffixes": 77,
     "seeded_suffixes": 20,
     "seeded_without_reader": 0,

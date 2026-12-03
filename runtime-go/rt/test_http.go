@@ -94,7 +94,7 @@ type testHttpTransport struct {
 func (t *testHttpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	base := t.base
 	if base == nil {
-		base = http.DefaultTransport
+		base = skyDefaultEgressTransport() // skyDialer (http_egress.go)
 	}
 	if !testModeActive() {
 		return base.RoundTrip(req)

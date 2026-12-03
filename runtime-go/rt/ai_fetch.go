@@ -79,11 +79,13 @@ func aiDevelopment() bool { return !productionFromEnv() }
 
 // aiHTTPClient fetches artefacts. No overall timeout: a model is hundreds of
 // megabytes. The transport's dial and header timeouts bound a dead server.
-var aiHTTPClient = &http.Client{Transport: &http.Transport{
-	Proxy:                 http.ProxyFromEnvironment,
-	ResponseHeaderTimeout: 60 * time.Second,
-	IdleConnTimeout:       30 * time.Second,
-}}
+// Connections come from skyDialer (http_egress.go), so a model or engine URL
+// on a metadata address is refused.
+var aiHTTPClient = newSkyClient(skyClientOptions{Transport: newSkyEgressTransport(func(t *http.Transport) {
+	t.Proxy = http.ProxyFromEnvironment
+	t.ResponseHeaderTimeout = 60 * time.Second
+	t.IdleConnTimeout = 30 * time.Second
+})})
 
 // aiValidSha256 reports whether s is 64 lower-case hex digits.
 func aiValidSha256(s string) bool {

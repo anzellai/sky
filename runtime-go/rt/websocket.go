@@ -475,6 +475,11 @@ func WebSocket_connectWith(cfgArg any) any {
 	}
 }
 
+// wsEgressClient is the shared WebSocket handshake client.
+var wsEgressClient = sync.OnceValue(func() *http.Client {
+	return newSkyClient(skyClientOptions{})
+})
+
 // doWebSocketConnect runs the actual dial + handle registration.
 // Shared by both connect and connectWith. Returns Ok[int64] / Err Error.
 //
@@ -488,17 +493,26 @@ func doWebSocketConnect(url string, headers http.Header, tlsCfg *tls.Config, dia
 	}
 	dialCtx, cancelDial := skyCallContext(dialTimeout)
 	defer cancelDial()
+	// The handshake dials through skyDialer and follows redirects through
+	// skyCheckRedirect (http_egress.go): a metadata address is refused, and
+	// SKY_HTTP_EGRESS=public applies, as for Http. coder/websocket needs a
+	// client with no whole-request timeout; the dial context bounds it.
+	client := wsEgressClient()
+	if tlsCfg != nil {
+		client = newSkyClient(skyClientOptions{Transport: newSkyEgressTransport(func(t *http.Transport) {
+			t.TLSClientConfig = tlsCfg
+		})})
+	}
 	opts := &websocket.DialOptions{
 		HTTPHeader: headers,
-	}
-	if tlsCfg != nil {
-		opts.HTTPClient = &http.Client{
-			Transport: &http.Transport{TLSClientConfig: tlsCfg},
-		}
+		HTTPClient: client,
 	}
 	conn, _, err := websocket.Dial(dialCtx, url, opts)
 	if err != nil {
 		if r := skyDeadlinePassed("WebSocket.connect"); r != nil {
+			return r
+		}
+		if r := egressRefusalErr("WebSocket.connect", err); r != nil {
 			return r
 		}
 		return Err[any, any](ErrNetwork("websocket.connect: " + err.Error()))

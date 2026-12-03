@@ -292,7 +292,7 @@ func Ai_serveRun(tierArg any) any {
 func newAiTier(cfg aiTierConfig) *aiTier {
 	return &aiTier{
 		cfg:       cfg,
-		client:    &http.Client{Timeout: 0},
+		client:    newSkyClient(skyClientOptions{Transport: aiServeEngineTransport()}),
 		resident:  map[string]*aiResident{},
 		aliases:   map[string]string{},
 		aliasErr:  map[string]string{},
@@ -944,7 +944,19 @@ func (t *aiTier) scrapeEngine() {
 // retries: the next scrape pushes fresh values.
 const aiOTelPushTimeout = 5 * time.Second
 
-var aiOTelClient = &http.Client{Timeout: aiOTelPushTimeout}
+// aiOTelClient pushes to the operator's OTLP collector through skyDialer
+// (http_egress.go); a collector on a private network stays reachable.
+var aiOTelClient = newSkyClient(skyClientOptions{
+	Timeout:   aiOTelPushTimeout,
+	Transport: newSkyFixedTransport(egressRuleOperator, nil),
+})
+
+// aiServeEngineTransport reaches the tier's vLLM engine (engineURL, set by the
+// operator, usually loopback in the same container) through skyDialer:
+// private ranges open, metadata refused.
+var aiServeEngineTransport = sync.OnceValue(func() http.RoundTripper {
+	return newSkyFixedTransport(egressRuleOperator, nil)
+})
 
 // pushOTel sends the tier's signals to the OTLP collector when an endpoint
 // is configured. It runs in the background so the scrape loop, drain and
@@ -1176,7 +1188,7 @@ func (t *aiTier) models(w http.ResponseWriter) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", t.cfg.engineURL+"/v1/models", nil)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := t.client.Do(req)
 	if err != nil {
 		aiServeError(w, 503, "engine_unavailable", "the engine does not answer: "+err.Error())
 		return

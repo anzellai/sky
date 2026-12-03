@@ -474,39 +474,34 @@ var streamHTTPClientOnce = sync.OnceValue(newStreamHttpClient)
 func streamHTTPClient() *http.Client { return streamHTTPClientOnce() }
 
 func newStreamHttpClient() *http.Client {
-	return &http.Client{
-		Timeout: 0, // NO whole-request timeout — body may stream for minutes
-		Transport: &http.Transport{
-			Proxy: http.ProxyFromEnvironment,
-			// SKY_HTTP_STREAM_HEADER_TIMEOUT overrides the time allowed for the
-			// initial transaction (connect + first response header). The 30s
-			// default is too short for a slow local LLM whose first token waits
-			// on a cold model load; raise it (e.g. "180s") for such backends.
-			// Matches the SKY_HTTP_CLIENT_TIMEOUT / SKY_HTTP_READ_HEADER_TIMEOUT
-			// env pattern.
-			ResponseHeaderTimeout: httpEnvTimeout("SKY_HTTP_STREAM_HEADER_TIMEOUT", streamHeaderTimeout),
-			// DisableKeepAlives: prevents the chunked-transfer EOF
-			// from being deferred to keep-alive idle timeout. Without
-			// this, Go's http.Transport may hold the body Reader
-			// open after the upstream closes the chunked stream
-			// because the underlying TCP conn is being recycled into
-			// the keep-alive pool — body.Read blocks for the conn's
-			// idle timeout (~30 s with default settings) instead of
-			// returning io.EOF immediately on server close.
-			//
-			// Streaming responses are one-shot by definition; reusing
-			// the conn buys us nothing and costs us EOF latency.
-			DisableKeepAlives: true,
-			// IdleConnTimeout, ExpectContinueTimeout etc. inherit
-			// from the http stdlib defaults.
-		},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return fmt.Errorf("stopped after 10 redirects")
-			}
-			return nil
-		},
-	}
+	// Connections from skyDialer, redirects through skyCheckRedirect
+	// (http_egress.go), as every outbound client.
+	tr := newSkyEgressTransport(func(t *http.Transport) {
+		t.Proxy = http.ProxyFromEnvironment
+		// SKY_HTTP_STREAM_HEADER_TIMEOUT overrides the time allowed for the
+		// initial transaction (connect + first response header). The 30s
+		// default is too short for a slow local LLM whose first token waits
+		// on a cold model load; raise it (e.g. "180s") for such backends.
+		// Matches the SKY_HTTP_CLIENT_TIMEOUT / SKY_HTTP_READ_HEADER_TIMEOUT
+		// env pattern.
+		t.ResponseHeaderTimeout = httpEnvTimeout("SKY_HTTP_STREAM_HEADER_TIMEOUT", streamHeaderTimeout)
+		// DisableKeepAlives: prevents the chunked-transfer EOF
+		// from being deferred to keep-alive idle timeout. Without
+		// this, Go's http.Transport may hold the body Reader
+		// open after the upstream closes the chunked stream
+		// because the underlying TCP conn is being recycled into
+		// the keep-alive pool — body.Read blocks for the conn's
+		// idle timeout (~30 s with default settings) instead of
+		// returning io.EOF immediately on server close.
+		//
+		// Streaming responses are one-shot by definition; reusing
+		// the conn buys us nothing and costs us EOF latency.
+		t.DisableKeepAlives = true
+	})
+	return newSkyClient(skyClientOptions{
+		Timeout:   0, // NO whole-request timeout — body may stream for minutes
+		Transport: tr,
+	})
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -540,6 +535,7 @@ func HttpStream_open(reqArg any) any {
 	if m := recordField(reqArg, "MinRemaining", "minRemaining"); m != nil {
 		minRemainingMs = AsInt(m)
 	}
+	egress := httpEgressFromRecord(reqArg) // Http.allowMetadata / publicOnly / allowPrivate
 
 	return func() any {
 		// A Task.timeout deadline refuses the open before it is sent, as
@@ -559,7 +555,7 @@ func HttpStream_open(reqArg any) any {
 		// bounds only the open (the wait for the response headers); each
 		// read stops at its reader's deadline (forEachChunk). Close cancels
 		// the request.
-		ctx, cancel := context.WithCancel(context.WithoutCancel(CurrentTraceContext()))
+		ctx, cancel := context.WithCancel(withEgressPolicy(context.WithoutCancel(CurrentTraceContext()), egress))
 		req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
 		if err != nil {
 			cancel()
@@ -574,6 +570,9 @@ func HttpStream_open(reqArg any) any {
 		if err != nil {
 			cancel()
 			if r := httpDeadlinePassed("Http.Stream.open"); r != nil {
+				return r
+			}
+			if r := egressRefusalErr("Http.Stream.open", err); r != nil {
 				return r
 			}
 			return Err[any, any](ErrNetwork("http.stream.open do: " + redactURLError(err, url)))

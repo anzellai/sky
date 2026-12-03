@@ -36,7 +36,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -47,12 +46,16 @@ import (
 // aiStoreClient carries artefact transfers. There is no overall timeout (an
 // adapter can be hundreds of megabytes); a request's own deadline bounds it,
 // and the dial and header timeouts bound a dead server.
-var aiStoreClient = &http.Client{Transport: &testHttpTransport{base: &http.Transport{
-	Proxy:                 http.ProxyFromEnvironment,
-	DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
-	ResponseHeaderTimeout: 120 * time.Second,
-	IdleConnTimeout:       60 * time.Second,
-}}}
+//
+// Connections come from skyDialer (http_egress.go). A store is operator
+// configuration (a bucket, MinIO on a private network, an emulator), so its
+// transfers keep private ranges open whatever SKY_HTTP_EGRESS says; metadata
+// addresses stay refused.
+var aiStoreClient = newSkyClient(skyClientOptions{Transport: &testHttpTransport{base: newSkyFixedTransport(egressRuleOperator, func(t *http.Transport) {
+	t.Proxy = http.ProxyFromEnvironment
+	t.ResponseHeaderTimeout = 120 * time.Second
+	t.IdleConnTimeout = 60 * time.Second
+})}})
 
 // aiStoreDefaultTimeout bounds one transfer when the request names none.
 const aiStoreDefaultTimeout = 30 * time.Minute

@@ -34,7 +34,12 @@ var (
 	aiDeskMu       sync.Mutex
 	aiDeskProgress = map[string]aiDeviceProgress{}
 	// aiDeskClient downloads the slot's files; a variable for the tests.
-	aiDeskClient = &http.Client{Timeout: 30 * time.Minute}
+	// It reaches the app's own server (often loopback in a desktop shell)
+	// through skyDialer (http_egress.go): private ranges open, metadata refused.
+	aiDeskClient = newSkyClient(skyClientOptions{
+		Timeout:   30 * time.Minute,
+		Transport: newSkyFixedTransport(egressRuleOperator, nil),
+	})
 )
 
 // aiDeskWireErr is an error as the protocol carries it: a typed AI failure as

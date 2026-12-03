@@ -96,6 +96,13 @@ const FIXED_NAME_READS: &[(&str, &str)] = &[
     ("SKY_FUZZ_COV_OUT", "coverage-guided fuzzing: the file the fuzz harness writes the reached arm ids to; set by `sky fuzz` on the program it runs, not the app"),
     ("SKY_GC_QUIET", "startup-report verbosity; set by the launcher"),
     (
+        "SKY_HTTP_EGRESS",
+        "outbound egress policy (`public` refuses private addresses); a host \
+         network property the operator sets for every app on the host, in the \
+         same unprefixed `SKY_HTTP_*` family as SKY_HTTP_CLIENT_TIMEOUT. It can \
+         only turn the check on: `Http.allowPrivate` (code) is the only way out",
+    ),
+    (
         "SKY_HOME",
         "location of the shared ~/.sky provision cache — one per USER, not one \
          per app, so a per-app prefix would defeat the sharing it exists for",
