@@ -243,16 +243,20 @@ cmd_deny() {
 }
 
 # ── OSV-Scanner ─────────────────────────────────────────────────────────────
-LOCKFILES=(
-  rust/Cargo.lock
-  runtime-go/go.mod
-  tools/cldr-gen/go.mod
-  tools/gen-time-zones/go.mod
-  tools/sky-ffi-inspect/go.mod
-  tools/skyliveload/go.mod
-  package-lock.json
-  runtime-go/rt/ai_train_assets/locks/unsloth-linux-x86_64-cuda13.txt
-)
+# Every lockfile the repository tracks, found, not listed: a Go module added
+# under examples/ (or anywhere) is scanned from its first commit. Before
+# v0.32.6 this was a fixed list, and examples/11-fyne-stopwatch/stopwatch
+# carried vulnerable golang.org/x modules that no gate read. The planted
+# fixtures under tests/security-fixtures/ are stored as *.fixture and are not
+# matched. These must always be present (a sanity floor for the discovery).
+LOCKFILE_PATTERNS=('*Cargo.lock' '*package-lock.json' '*go.mod' 'runtime-go/rt/ai_train_assets/locks/*.txt')
+LOCKFILES_REQUIRED=(rust/Cargo.lock runtime-go/go.mod package-lock.json
+  runtime-go/rt/ai_train_assets/locks/unsloth-linux-x86_64-cuda13.txt)
+
+lockfiles() {
+  (cd "$ROOT" && git ls-files -- "${LOCKFILE_PATTERNS[@]}" ':!:tests/security-fixtures/**') \
+    || die "git ls-files failed: the OSV scan finds its lockfiles with git"
+}
 
 # Builds one CycloneDX document from the published bundle SBOMs and
 # manifests (argv: the download dir). A component gets a purl only where an
@@ -305,14 +309,20 @@ fetch_bundle_manifests() {
 
 cmd_osv() {
   install_tool osv-scanner
-  local args=() f
-  for f in "${LOCKFILES[@]}"; do
-    [ -f "$ROOT/$f" ] || die "lockfile $f is missing (update LOCKFILES)"
+  local args=() f found
+  found="$(lockfiles)"
+  for f in "${LOCKFILES_REQUIRED[@]}"; do
+    printf '%s\n' "$found" | grep -qxF "$f" || die "lockfile $f is not tracked (update LOCKFILES_REQUIRED)"
+  done
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -f "$ROOT/$f" ] || die "lockfile $f is tracked but missing on disk"
     case "$f" in
       *.txt) args+=(-L "requirements.txt:$ROOT/$f") ;;
       *) args+=(-L "$ROOT/$f") ;;
     esac
-  done
+  done <<<"$found"
+  echo "osv-scanner: $(printf '%s\n' "$found" | grep -c .) lockfile(s)"
   if [ "${1:-}" = --bundles ]; then
     local bd="${SC_TOOLS}/bundles"
     rm -r "$bd" 2>/dev/null || true

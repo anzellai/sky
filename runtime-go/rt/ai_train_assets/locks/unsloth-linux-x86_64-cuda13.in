@@ -3,4 +3,4 @@
 # PyPI torch wheels for Linux x86_64 carry CUDA 13, which needs an NVIDIA
 # driver 580 or newer. scripts/ai/lock-toolchains.sh compiles this into the
 # hashed lock.
-unsloth==2026.9.11
+unsloth==2026.11.13
