@@ -2429,6 +2429,17 @@ struct AppFields {
     /// Carried into a `spaPersistExclude_` binding the client config chain
     /// passes to `Spa.withPersistExcludeFields`.
     persist_exclude: Option<String>,
+    /// The v0.32.6 security builders (`App.withMaxBody`, `withHsts`,
+    /// `withCsp`, `withSession`, … — [`SPA_SECURITY_BUILDERS`]), each as one
+    /// `App.<builder> <arg>` step in source order. Carried into the
+    /// `spaServerConfig_` boot task as `App.applySecurity (\a -> a |> …)`, so
+    /// the backend installs the same settings a Sky.Live build would, before
+    /// it listens. Server-only: the client never sees them.
+    security_steps: Vec<String>,
+    /// `App.withMaxUpload <bytes>`: also carried into a `spaMaxUpload_`
+    /// binding, the body limit of every `/_rpc/<Msg>` route whose Msg a
+    /// `Ui.onFile` / `Ui.onImage` fills (spa_split.rs).
+    max_upload: Option<String>,
     /// `App.withClientCrypto` — the typed opt-in that keeps end-to-end key
     /// material (Std.Crypto.Noise / Cpace / Kx / Sign / Kdf) in the wasm client.
     /// It takes no argument; the synthesis carries it as
@@ -2472,6 +2483,43 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withSessionLifetime",
     "withAdmission",
     "withPersistExclude",
+    // The v0.32.6 security builders (SPA_SECURITY_BUILDERS).
+    "withMaxBody",
+    "withMaxUpload",
+    "withTrustedProxies",
+    "withTrustedProxyHops",
+    "withHsts",
+    "withCsp",
+    "withFrameAncestors",
+    "withConsoleEmbedOrigin",
+    "withSession",
+    "withPublicRpc",
+    "withClientInput",
+    "withRpcErrorDetail",
+    "withEventRate",
+    "withMaxSessions",
+    "withRecursionLimit",
+];
+
+/// The `Std.App` security builders (v0.32.6). Each is carried verbatim into
+/// the backend's `App.applySecurity` boot step ([`AppFields::security_steps`]).
+/// `withRpcErrorDetail` takes no argument besides the app; the others take one.
+const SPA_SECURITY_BUILDERS: &[&str] = &[
+    "withMaxBody",
+    "withMaxUpload",
+    "withTrustedProxies",
+    "withTrustedProxyHops",
+    "withHsts",
+    "withCsp",
+    "withFrameAncestors",
+    "withConsoleEmbedOrigin",
+    "withSession",
+    "withPublicRpc",
+    "withClientInput",
+    "withRpcErrorDetail",
+    "withEventRate",
+    "withMaxSessions",
+    "withRecursionLimit",
 ];
 
 /// `Std.App` builders that do not apply to a Sky.Spa client build: terminal /
@@ -2555,6 +2603,8 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
     let mut session_lifetime: Option<String> = None;
     let mut admission: Option<String> = None;
     let mut persist_exclude: Option<String> = None;
+    let mut security_steps: Vec<String> = Vec::new();
+    let mut max_upload: Option<String> = None;
     let mut client_crypto = false;
     let mut dropped_builders: Vec<String> = Vec::new();
     for step in &value.steps {
@@ -2577,6 +2627,17 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
                 ));
             }
             client_crypto = true;
+            continue;
+        }
+        if name == "withRpcErrorDetail" {
+            // The security builder that takes no argument besides the app.
+            if step.arity != 0 {
+                return Err(format!(
+                    "`{q}.withRpcErrorDetail` takes no argument besides the app, but is applied to {}",
+                    step.arity
+                ));
+            }
+            security_steps.push(format!("{q}.withRpcErrorDetail"));
             continue;
         }
         if name == "withSessionTransport" {
@@ -2625,6 +2686,16 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
             "withSessionLifetime" => session_lifetime = Some(place("sessionLifetime", arg)),
             "withAdmission" => admission = Some(place("admission", arg)),
             "withPersistExclude" => persist_exclude = Some(place("persistExclude", arg)),
+            // Security builders: every call is kept, in order (a later call of
+            // the same builder wins at install, as at run time).
+            n if SPA_SECURITY_BUILDERS.contains(&n) => {
+                let slot = format!("security{}", security_steps.len());
+                let placed = place(&slot, arg);
+                if n == "withMaxUpload" {
+                    max_upload = Some(placed.clone());
+                }
+                security_steps.push(format!("{q}.{n} {placed}"));
+            }
             _ => unreachable!("carried builder list and match disagree: {name}"),
         }
     }
@@ -2647,6 +2718,8 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
         session_lifetime,
         admission,
         persist_exclude,
+        security_steps,
+        max_upload,
         client_crypto,
         dropped_builders,
         hoisted,
@@ -3531,6 +3604,14 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
     if let Some(p) = &fields.admission {
         boot_steps.push(format!("{aq}.applyAdmission {p}"));
     }
+    // The v0.32.6 security builders join it too: the backend applies them, in
+    // source order, to an empty app and installs what they set.
+    if !fields.security_steps.is_empty() {
+        boot_steps.push(format!(
+            "{aq}.applySecurity (\\spaSecurityApp_ -> spaSecurityApp_ |> {})",
+            fields.security_steps.join(" |> ")
+        ));
+    }
     let server_config_binding = if config_task.is_none() && boot_steps.is_empty() {
         String::new()
     } else {
@@ -3550,6 +3631,12 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
             "\n            |> Spa.withPersistExcludeFields spaPersistExclude_".to_string(),
         ),
         None => (String::new(), String::new()),
+    };
+    // `App.withMaxUpload`: the body limit of each upload Msg's `/_rpc` route
+    // (spa_split.rs reads the binding by name).
+    let max_upload_binding = match &fields.max_upload {
+        Some(n) => format!("spaMaxUpload_ : Int\nspaMaxUpload_ =\n    {n}\n\n\n"),
+        None => String::new(),
     };
     let rpc_error_binding = match &fields.rpc_error {
         Some(f) => format!("spaRpcError_ =\n    ({f})\n\n\n"),
@@ -3631,6 +3718,7 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
          {console_auth_binding}\
          {server_config_binding}\
          {persist_exclude_binding}\
+         {max_upload_binding}\
          spaSubscriptions_ model_ =\n    ({subscriptions}) model_\n\n\n\
          spaView_ model_ =\n    \
          {spa_view_body}\n\n\n\
