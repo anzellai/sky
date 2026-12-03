@@ -109,13 +109,12 @@ f_codeql() {
   stage "$FX/codeql-sink" "$SCRATCH/codeql-src"
   "$CODEQL" database create "$SCRATCH/codeql-db" --language=go \
     --source-root "$SCRATCH/codeql-src" --command 'go build ./...' --overwrite >/dev/null
+  mkdir -p "$SCRATCH/codeql-sarif"
   "$CODEQL" database analyze "$SCRATCH/codeql-db" codeql/go-queries:Security/CWE-078/CommandInjection.ql \
-    --format=sarif-latest --output "$SCRATCH/codeql.sarif" --download >/dev/null
-  local n
-  n="$("$PY" -I -c 'import json,sys; print(sum(len(r.get("results",[])) for r in json.load(open(sys.argv[1]))["runs"]))' "$SCRATCH/codeql.sarif")"
-  echo "codeql: $n go/command-injection result(s) on the sink fixture"
-  # Fold the count into a gate verdict: findings > 0 is the gate going red.
-  expect_red codeql test "$n" -eq 0
+    --format=sarif-latest --output "$SCRATCH/codeql-sarif/go.sarif" --download >/dev/null
+  # The release gate's own verdict script, with no false-positive file: the
+  # planted HIGH result must fail it.
+  expect_red codeql "$PY" -I "$ROOT/scripts/ci/codeql-gate.py" "$SCRATCH/codeql-sarif" none --root "$SCRATCH/codeql-src"
 }
 
 all=(govulncheck cargo-deny gitleaks trivy module-ban settings expiry)

@@ -2737,33 +2737,13 @@ jobs:
           category: /language:${{ matrix.language }}
           upload: never
           output: codeql-sarif
+      # The verdict: scripts/ci/codeql-gate.py lists every result and fails on
+      # any HIGH or CRITICAL one that no entry of
+      # .github/codeql/false-positives.toml names (rule, file, the flagged
+      # line's text, and a reason each). That file is the only way to
+      # silence a result, and an entry that matches nothing fails the gate.
       - name: 'Gate — CodeQL ${{ matrix.language }}: no HIGH or CRITICAL result'
-        run: |
-          set -euo pipefail
-          python3 -I - codeql-sarif <<'PY'
-          import glob, json, os, sys
-          bad, total = [], 0
-          for f in glob.glob(os.path.join(sys.argv[1], "*.sarif")):
-              for run in json.load(open(f))["runs"]:
-                  sev = {}
-                  for r in run["tool"]["driver"].get("rules", []):
-                      sev[r["id"]] = float(r.get("properties", {}).get("security-severity", 0) or 0)
-                  for ext in run["tool"].get("extensions", []):
-                      for r in ext.get("rules", []):
-                          sev[r["id"]] = float(r.get("properties", {}).get("security-severity", 0) or 0)
-                  for res in run.get("results", []):
-                      total += 1
-                      loc = res["locations"][0]["physicalLocation"]
-                      where = "%s:%s" % (loc["artifactLocation"]["uri"], loc.get("region", {}).get("startLine", "?"))
-                      s = sev.get(res["ruleId"], 0.0)
-                      print("  %-4.1f %s %s" % (s, res["ruleId"], where))
-                      if s >= 7.0:
-                          bad.append("%s at %s (security-severity %.1f)" % (res["ruleId"], where, s))
-          print("CodeQL: %d result(s), %d HIGH or CRITICAL" % (total, len(bad)))
-          for b in bad:
-              print("::error::CodeQL: " + b)
-          sys.exit(1 if bad else 0)
-          PY
+        run: python3 -I scripts/ci/codeql-gate.py codeql-sarif .github/codeql/false-positives.toml
       - name: 'Falsifier — CodeQL finds exec.Command on request input'
         if: matrix.language == 'go'
         env:
