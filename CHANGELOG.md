@@ -246,7 +246,41 @@ Found during P1a (fixed by what the new gates reported):
 
 ### P8: HTML sinks
 
-<!-- P8: pending -->
+- **An attribute or tag name can no longer put script into a page.** Values
+  were escaped, but names were written as they came, so
+  `Html.attribute "x onmouseover" "…"`, a `BoolAttr` name or
+  `Html.node "img src=x onerror=…"` wrote markup past the escaping, and the
+  Sky.Spa client threw on the same name. One check (`validAttrName`,
+  `validTagName` in `runtime-go/rt/html_names.go`) now runs where an attribute
+  or a tag enters the view tree, where a tag is written, in
+  `Html.attrToString` and in `App.withDocument`, so the server render, the
+  update patches, the Sky.Spa wasm client and Sky.Webview all apply it. A bad
+  attribute name is not written (warning `HtmlAttributeRejected`, once per
+  name). An element with a bad tag is not rendered, with its children (error
+  `InvalidHtmlTag`, once per tag). An event name that is not a valid name is
+  dropped the same way.
+- **`on…` attributes and `srcdoc` are refused.** An inline event handler
+  (`onclick`, `OnError`, any case) and an inline iframe document are not
+  written. Bind events with `Std.Html.Events` / `Ui.on…`.
+- **URL checks ignore case, and an SVG document is refused where it runs.**
+  `HREF="javascript:…"` passed the URL check, which compared the name as
+  written. The name is now lower-cased first. `data:image/svg+xml` is written
+  as `about:blank` in an `<object>`'s `data` and an `<embed>` / `<iframe>`
+  `src` (an `<img>` may still show one).
+- **A `<script>` or `<style>` body cannot end its element.** The body is raw
+  text, so `</script` or `</style` in it (from data, in a JSON-LD string, in
+  `Html.styleNode` CSS) ended the element and the rest became markup. It is
+  now written as `<\/script` / `<\/style`: the same value in JavaScript and
+  JSON strings, an escaped `/` in CSS.
+- `examples/13-skyshop`: the sign-in buttons use a `data-skyshop-signin`
+  marker instead of `onclick`.
+- A test pins that `__skyReviveScripts` admits no inline-only script and that
+  the strict policy (`SKY_CSP=strict`) has no `'unsafe-inline'`, nonce or
+  hash, so an inline script in a patch never runs under it.
+- Tests: `runtime-go/rt/html_sink_test.go` runs one attack table on the
+  server render, the diff patch, `Html.attrToString` and `App.withDocument`,
+  and (`rt/htmlsinkwasm`, js/wasm under Node.js) on the Sky.Spa client's DOM
+  renderer.
 
 
 ### P9: HTTP edge B: origin, CSP, headers, cookies, static
