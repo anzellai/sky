@@ -132,16 +132,22 @@ impl<'a> Lowerer<'a> {
             members
                 .iter()
                 .map(|m| {
+                    // Walk the stored scheme in place. `get_scheme` would
+                    // rebuild the whole owned type of every member, once per
+                    // `case` on the union: on the 1400-member `Msg` of the
+                    // large Sky.Spa app that made `scheme_rebuild` grow
+                    // faster than the program (#350 gate,
+                    // `spa_split_front_end_memory`).
                     let arity = self
                         .world
                         .ctors()
-                        .get_scheme(m.as_str())
+                        .get(m.as_str())
                         .map(|s| {
                             let mut n = 0;
-                            let mut t = &s.ty;
-                            while let crate::Ty::Fun(_, r) = t {
+                            let mut t = s.ty();
+                            while let crate::tytable::TyNode::Fun(_, r) = t.node() {
                                 n += 1;
-                                t = r;
+                                t = t.at(*r);
                             }
                             n
                         })
