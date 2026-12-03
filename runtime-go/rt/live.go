@@ -2038,7 +2038,11 @@ func coerceRouteParam(fn any, p string) (any, error) {
 		if err != nil {
 			return nil, fmt.Errorf("expected an integer, got %q", p)
 		}
-		return int(n), nil
+		i, ok := intFromInt64(n)
+		if !ok {
+			return nil, fmt.Errorf("the integer %q is out of range", p)
+		}
+		return i, nil
 	case reflect.Float64, reflect.Float32:
 		f, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
 		if err != nil {
@@ -6009,10 +6013,10 @@ func parseSseChanBuffer(v string) int {
 		return sseChanBufferDefault
 	}
 	if n < sseChanBufferMin {
-		n = sseChanBufferMin
+		return sseChanBufferMin
 	}
 	if n > sseChanBufferMax {
-		n = sseChanBufferMax
+		return sseChanBufferMax
 	}
 	return n
 }

@@ -4835,6 +4835,17 @@ fn supply_chain_release_problems(doc: &serde_yaml::Value) -> Vec<String> {
     if !job_runs(&jobs["gate-codeql"]).contains("supply-chain-falsify.sh codeql") {
         bad.push("`gate-codeql` does not run the CodeQL falsifier".to_string());
     }
+    // The verdict is the shared script, reading the one reasoned
+    // false-positive file: no inline filter, no other suppression path.
+    if !job_runs(&jobs["gate-codeql"])
+        .contains("scripts/ci/codeql-gate.py codeql-sarif .github/codeql/false-positives.toml")
+    {
+        bad.push(
+            "`gate-codeql` does not judge its SARIF with scripts/ci/codeql-gate.py and \
+             .github/codeql/false-positives.toml"
+                .to_string(),
+        );
+    }
     // The release attests its SBOMs; the docker job attests the pushed digest.
     if !job_uses(&jobs["release"])
         .iter()

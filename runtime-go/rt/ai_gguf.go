@@ -385,8 +385,8 @@ func aiAccelerator(variant string) (string, error) {
 // silicon the GPU shares memory with the system and Metal works within about
 // three quarters of it. On Linux it is what the kernel reports available now.
 func aiHostAvailableBytes() int64 {
-	total := int64(detectRAMBytes())
-	if limit := int64(cgroupMemoryLimitFrom(os.ReadFile)); limit > 0 {
+	total := int64FromUint64Sat(detectRAMBytes())
+	if limit := int64FromUint64Sat(cgroupMemoryLimitFrom(os.ReadFile)); limit > 0 {
 		return limit * 9 / 10
 	}
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {

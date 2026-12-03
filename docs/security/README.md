@@ -28,9 +28,9 @@ check stops the release before anything is published.
 |---|---|---|
 | Go vulnerabilities in code Sky calls | govulncheck v1.10.0 | a called vulnerability in `runtime-go`, `tools/*`, or the Go module a `sky build` of a Sky.Live, a Sky.Spa and the `13-skyshop` app writes |
 | Rust advisories, licences, sources | cargo-deny 0.22.1 (`rust/deny.toml`) | a RustSec vulnerability, a yanked, unmaintained or unsound crate, a licence that is not permissive, a source other than crates.io |
-| Every lockfile and the bundles | OSV-Scanner 2.7.1 (`osv-scanner.toml`) | a known vulnerability in `Cargo.lock`, a `go.mod`, `package-lock.json`, the trainer's Python lock, or the published PostgreSQL, sky-llama and sky-trainer bundle SBOMs (components with an OSV ecosystem; C and C++ components are listed, not matched) |
+| Every lockfile and the bundles | OSV-Scanner 2.7.1 (`osv-scanner.toml`) | a known vulnerability in any tracked `Cargo.lock`, `go.mod` (examples included) or `package-lock.json`, found with `git ls-files`, the trainer's Python lock, or the published PostgreSQL, sky-llama and sky-trainer bundle SBOMs (components with an OSV ecosystem; C and C++ components are listed, not matched) |
 | Secrets in the repository | gitleaks 8.30.1 (`.gitleaks.toml`) | a secret anywhere in the history (each commit's new changes are scanned per commit) |
-| Code | CodeQL (Go, Rust, JavaScript, Actions) | a HIGH or CRITICAL result |
+| Code | CodeQL (Go, Rust, JavaScript, Actions; `scripts/ci/codeql-gate.py`) | a HIGH or CRITICAL result not named in `.github/codeql/false-positives.toml` (one entry per result: rule, file, flagged line, reason), or an entry there that matches no result |
 | The Docker image | Trivy 0.76.2 | a HIGH or CRITICAL vulnerability that has a fix |
 | Test-only Go modules | `scripts/ci/go-test-module-ban.sh` | miniredis or gopher-lua (or webview_go outside its build-tagged file) reached by a non-test package |
 | Repository settings | `scripts/ci/repo-settings-check.sh`, run by the tag preflight with the maintainer's gh login | secret scanning, push protection or Dependabot security updates switched off |

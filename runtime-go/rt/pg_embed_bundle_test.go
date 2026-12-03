@@ -120,6 +120,46 @@ func TestExtractRefusesToEscapeTheDestination(t *testing.T) {
 	}
 }
 
+// A symlink is checked against the destination where it lands, but the OS
+// resolves a `..` AFTER the link before it: `d/up -> ..` is the destination
+// itself, so `d/esc -> up/../..` reads as inside (lexically `d/..`) and is two
+// levels above it on disk. A file member under `d/esc/` then lands outside.
+// Before v0.32.6 both links were accepted and the file was written outside.
+func TestExtractRefusesASymlinkThatEscapesThroughAnotherSymlink(t *testing.T) {
+	root := t.TempDir()
+	dest := filepath.Join(root, "a", "runtime")
+	archive := makeTarGz(t, []tarEntry{
+		{name: "d/", mode: 0o755, typeflag: tar.TypeDir},
+		{name: "d/up", mode: 0o777, typeflag: tar.TypeSymlink, link: ".."},
+		{name: "d/esc", mode: 0o777, typeflag: tar.TypeSymlink, link: "up/../.."},
+		{name: "d/esc/pwned", body: "x", mode: 0o644},
+	})
+	err := extractTarGz(bytes.NewReader(archive), dest)
+	if _, statErr := os.Lstat(filepath.Join(root, "pwned")); statErr == nil {
+		t.Fatal("a member was written outside the destination")
+	}
+	if err == nil || !strings.Contains(err.Error(), "escapes") {
+		t.Fatalf("want an escape refusal, got %v", err)
+	}
+}
+
+// A member written through a symlinked directory is refused when the link's
+// real target leaves the destination, and accepted when it stays inside.
+func TestExtractWritesThroughAnInsideSymlinkOnly(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "runtime")
+	archive := makeTarGz(t, []tarEntry{
+		{name: "lib/", mode: 0o755, typeflag: tar.TypeDir},
+		{name: "lib64", mode: 0o777, typeflag: tar.TypeSymlink, link: "./lib"},
+		{name: "lib64/libx.so", body: "x", mode: 0o644},
+	})
+	if err := extractTarGz(bytes.NewReader(archive), dest); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "lib", "libx.so")); err != nil || string(b) != "x" {
+		t.Fatalf("the member under the inside symlink was not written: %v", err)
+	}
+}
+
 func TestExtractRejectsSomethingThatIsNotAnArchive(t *testing.T) {
 	err := extractTarGz(strings.NewReader("this is not a gzip stream"), filepath.Join(t.TempDir(), "x"))
 	if err == nil || !strings.Contains(err.Error(), "gzip") {

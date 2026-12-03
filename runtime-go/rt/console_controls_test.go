@@ -314,3 +314,18 @@ func TestConsoleQuietTelemetry_RecordsNoSpans(t *testing.T) {
 		t.Fatalf("after the quiet section, %d spans, want 2", got)
 	}
 }
+
+// The return URL and the hint are request data placed in the login page; a
+// quote or a tag in them stays text (html.EscapeString since v0.32.6).
+func TestConsoleLogin_EscapesTheReturnURLAndHint(t *testing.T) {
+	page := renderConsoleLoginPage(consoleAuthModeToken, `/_sky/console/?q="><script>alert(1)</script>'`)
+	if strings.Contains(page, "<script>alert") || strings.Contains(page, `"><`) {
+		t.Fatalf("the return URL broke out of its attribute:\n%s", page)
+	}
+	if !strings.Contains(page, `&#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&#39;`) {
+		t.Fatalf("the return URL is not escaped as expected:\n%s", page)
+	}
+	if got := htmlEscape(`<a href="x">'&`); got != `&lt;a href=&#34;x&#34;&gt;&#39;&amp;` {
+		t.Errorf("htmlEscape = %q", got)
+	}
+}

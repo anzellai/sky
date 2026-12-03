@@ -50,6 +50,32 @@ func TestMessageSimpleForms(t *testing.T) {
 	}
 }
 
+// A digit option from a variable is checked at render time against the bound
+// a literal one is checked against at parse time (0 to 20); a value outside it
+// is ignored (the pattern's own digits), as a malformed one is. Before v0.32.6
+// a variable skipped the bound and was cut to 32 bits: 4294967297 meant 1, and
+// a large minimumIntegerDigits padded the number with that many zeros, an
+// allocation as large as the argument on every render.
+func TestMessageDigitOptionsFromAVariableAreBounded(t *testing.T) {
+	cases := []struct {
+		src  string
+		d    string
+		n    Arg
+		want string
+	}{
+		{"{$n :number maximumFractionDigits=$d}", "4294967297", Arg{ArgDecimal, "2.25"}, "2.25"},
+		{"{$n :number minimumFractionDigits=$d}", "4294967298", Arg{ArgInt, "5"}, "5"},
+		{"{$n :number minimumIntegerDigits=$d}", "21", Arg{ArgInt, "5"}, "5"},
+		{"{$n :number minimumIntegerDigits=$d}", "3", Arg{ArgInt, "5"}, "005"},
+		{"{$n :number maximumFractionDigits=$d}", "1", Arg{ArgDecimal, "2.25"}, "2.2"},
+	}
+	for _, c := range cases {
+		if got := render(t, "en", c.src, Args{"n": c.n, "d": {ArgInt, c.d}}); got != c.want {
+			t.Errorf("%q d=%s: got %q, want %q", c.src, c.d, got, c.want)
+		}
+	}
+}
+
 func TestMessageMatch(t *testing.T) {
 	src := ".input {$count :number}\n.match $count\n0 {{no visits}}\none {{{count} visit left}}\n* {{{$count} visits left}}"
 	for n, want := range map[string]string{"0": "no visits", "1": "1 visit left", "2": "2 visits left", "1000": "1,000 visits left"} {

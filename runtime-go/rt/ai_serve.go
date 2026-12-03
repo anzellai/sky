@@ -671,8 +671,12 @@ func (t *aiTier) authorised(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
+// aiServeJSON writes v as JSON. An error message can carry the model name
+// the request sent; json.Encoder escapes < > & in it, and nosniff keeps a
+// browser from reading the body as anything but JSON.
 func aiServeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }

@@ -1,0 +1,82 @@
+# CodeQL false positives (v0.32.6). The ONLY way to silence a CodeQL result:
+# the release gate (`gate-codeql`, scripts/ci/codeql-gate.py) fails on every
+# HIGH or CRITICAL result (security-severity 7.0 or more) that no entry here
+# names. There are no inline suppressions and no query exclusions.
+#
+# An entry matches a result with the same `rule` and `file` whose flagged
+# source line contains `contains`. `line` is where it was written for (a
+# moved line is a warning). `reason` says why the result is not a
+# vulnerability, citing the code or test that shows it. An entry that matches
+# nothing fails the gate, so a fixed finding cannot leave its entry behind.
+#
+# Add an entry only after the finding was read and the code shown safe; a
+# real finding is fixed, with a red-then-green test.
+
+# ── go/unsafe-quoting: JSON schema fragments (runtime-go/rt/codec_schema.go)
+# The query flags any `+` operand between two string literals that contain a
+# quote, when the operand flows from json.Marshal. Here every operand is a
+# whole JSON value (a schema built by this file; names go through
+# codecJSONString, which is json.Marshal of a string), placed in a JSON value
+# position, never between quotes. codec_schema_quoting_test.go builds a schema
+# for a field named a"b\c</x> nested in a record, a list and Codec_autoSchema,
+# and checks it is valid JSON that reads the name back exactly.
+
+[[result]]
+rule = "go/unsafe-quoting"
+file = "runtime-go/rt/codec_schema.go"
+line = 90
+contains = '`{"anyOf":[` + s.json + `,{"type":"null"}]}`'
+reason = "s.json is a complete schema (a JSON value) for the Maybe's inner type, placed as an array element; nothing is spliced into a quoted string. Pinned by TestCodecSchemaNamesWithQuotesStayInsideTheirStrings."
+
+[[result]]
+rule = "go/unsafe-quoting"
+file = "runtime-go/rt/codec_schema.go"
+line = 104
+contains = '"propertyNames":{"pattern":"` + codecIntKeyPattern'
+reason = "s.json is the Dict value schema (a JSON value) in the additionalProperties position. The quoted part holds codecIntKeyPattern, a constant (codec_dict_keys.go) with no quote or bare backslash, not JSON from input."
+
+[[result]]
+rule = "go/unsafe-quoting"
+file = "runtime-go/rt/codec_schema.go"
+line = 109
+contains = '"propertyNames":{"pattern":"` + codecFloatKeyPattern'
+reason = "As line 104: s.json is a whole JSON value; the quoted part holds codecFloatKeyPattern, a constant whose backslash is already written JSON-escaped (\\\\.)."
+
+[[result]]
+rule = "go/unsafe-quoting"
+file = "runtime-go/rt/codec_schema.go"
+line = 114
+contains = '"propertyNames":{"enum":["false","true"]}}`'
+reason = "s.json (the Dict value schema, a JSON value) sits in the additionalProperties position; the rest is constant text."
+
+[[result]]
+rule = "go/unsafe-quoting"
+file = "runtime-go/rt/codec_schema.go"
+line = 157
+contains = '`{"anyOf":[` + s.json + `,{"type":"null"}]}`'
+reason = "The untyped Maybe path of line 90: s.json is a complete schema placed as an array element. Pinned by TestCodecSchemaNamesWithQuotesStayInsideTheirStrings."
+
+[[result]]
+rule = "go/unsafe-quoting"
+file = "runtime-go/rt/codec_schema.go"
+line = 216
+contains = '`{"name":` + codecJSONString(skyColKey(f, snake)) + `,"schema":` + s.json'
+reason = "Both operands are whole JSON values: the field name as a JSON string from codecJSONString (json.Marshal) and the field schema. Neither is inside quotes. The test above checks Codec_autoSchema output is valid JSON for a name with a quote and a backslash."
+
+# ── go/zipslip: bundle unpacking (runtime-go/rt/pg_embed_bundle.go)
+
+[[result]]
+rule = "go/zipslip"
+file = "runtime-go/rt/pg_embed_bundle.go"
+line = 428
+contains = "h, err := tr.Next()"
+reason = "Every member name goes through safeJoin (absolute or lexically escaping names refused) and physicalParentWithin (the parent's real path, through any symlink an earlier member made, must stay inside the destination, checked before anything is created); a symlink may hold `..` only before its first name and its target is checked from the real parent. CodeQL does not model these checks. Tests: TestExtractRefusesToEscapeTheDestination, TestExtractRefusesASymlinkThatEscapesThroughAnotherSymlink (red before v0.32.6), TestExtractWritesThroughAnInsideSymlinkOnly."
+
+# ── go/reflected-xss: a cookie, not a body (runtime-go/rt/csrf_middleware.go)
+
+[[result]]
+rule = "go/reflected-xss"
+file = "runtime-go/rt/csrf_middleware.go"
+line = 479
+contains = "http.SetCookie(w.ResponseWriter, w.cookie)"
+reason = "The flagged sink is a Set-Cookie header holding the CSRF token the server generated, not a response body. The traced source is the AI tier's request body (ai_serve.go complete), which reaches only aiServeError: a JSON body (application/json, X-Content-Type-Options: nosniff, json.Encoder escapes < > &). TestAiServeErrorEchoesTheModelAsEscapedJSON pins that."

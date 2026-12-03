@@ -46,6 +46,52 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 - **Least-privilege CI tokens.** `rust-ci.yml` and the nightly sweep default
   to `contents: read`; a job that needs more states it.
 
+Found during P1a (fixed by what the new gates reported):
+
+- **Bundle unpacking could write outside its directory.** The tar reader for
+  the PostgreSQL, llama, trainer and Python toolchain bundles checked a
+  symlink's target as text only. With `d/up -> ..`, the link
+  `d/esc -> up/../..` read as inside but pointed two levels up, and a later
+  member under `d/esc/` was written there. A link may now hold `..` only
+  before its first name, its target is checked from the parent's real path,
+  and every member's parent must resolve inside the directory before
+  anything is created. The bundles are SHA-256 pinned, so this needed a
+  tampered bundle with a matching digest; it is closed all the same.
+- **An i18n digit option from a variable had no bound.**
+  `{$n :number minimumIntegerDigits=$d}` with a large `$d` padded the number
+  with that many zeros on every render, and a value past 32 bits wrapped
+  (`maximumFractionDigits=4294967297` meant 1). A variable now gets the 0 to
+  20 bound a literal already had, and a value outside it is ignored, like a
+  malformed one.
+- **A Char `Dict` key that is a number but not a code point** (for example
+  `"4294967393"` from an FFI map) decoded as a wrapped Char (`'a'`). It is now
+  malformed and decodes to the zero value, like other malformed keys.
+- **The live client and the desktop shell escaped `"` but not `\`** when
+  they built `[sky-id="…"]` and `[name="…"]` selectors, so a value ending in
+  a backslash selected the wrong element or dropped the patch. Both now use
+  `CSS.escape`, else escape both.
+- **Checked integer conversions.** Decoders, Store values, FFI `Dict` keys
+  and route parameters convert a 64-bit integer with a range check (they
+  refuse, never wrap, on a 32-bit Go target); host memory figures saturate.
+- **The OSV scan reads every tracked lockfile**, found with `git ls-files`, so
+  a Go module under `examples/` is scanned from its first commit.
+  `examples/11-fyne-stopwatch` moves to `golang.org/x/net` v0.63.0, `x/image`
+  v0.48.0 and `x/text` v0.44.0.
+- **The Unsloth training lock** moves to unsloth 2026.11.13 (torch 2.14.1,
+  transformers 5.17.0, pillow 13.0.0, aiohttp 3.14.5, setuptools 84.2.1).
+  `datasets` 4.8.5 and `fsspec` 2026.2.0 stay, because unsloth requires
+  `datasets < 5.0.0`; each has a dated, reasoned exception in
+  `osv-scanner.toml`. A host installs the new toolchain beside the old one on
+  its next `sky ai train --backend unsloth`. `scripts/ai/lock-toolchains.sh`
+  now passes `--upgrade`, so a moved cut-off changes the lock.
+- **The CodeQL gate has one reasoned exception list.** `gate-codeql` judges
+  its results with `scripts/ci/codeql-gate.py` against
+  `.github/codeql/false-positives.toml` (rule, file, the flagged line and a
+  reason per entry); an entry that matches nothing fails the gate. The
+  console login page uses the standard library's HTML escaper, a Sky.Ai.Device
+  fallback call forwards the server's own path constant, and the AI tier's
+  JSON errors send `X-Content-Type-Options: nosniff`.
+
 
 ### P1b: sky audit
 

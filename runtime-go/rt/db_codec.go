@@ -1661,30 +1661,38 @@ func Db_objectSqlValues(colspecArg, objArg any) any {
 		if err != nil {
 			return Err[any, any](ErrInvalidInput(err.Error()))
 		}
-		out = append(out, codecSqlValueOf(arg))
+		sv, err := codecSqlValueOf(arg)
+		if err != nil {
+			return Err[any, any](ErrInvalidInput(err.Error()))
+		}
+		out = append(out, sv)
 	}
 	return Ok[any, any](out)
 }
 
 // codecSqlValueOf wraps a driver value from rawToSqlArg as a Std.Db.SqlValue.
-func codecSqlValueOf(v any) any {
+func codecSqlValueOf(v any) (any, error) {
 	switch x := v.(type) {
 	case nil:
 		return SkyADT{Tag: 8, SkyName: "SqlNull", Fields: []any{
 			SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{""}},
-		}}
+		}}, nil
 	case string:
-		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{x}}
+		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{x}}, nil
 	case int64:
-		return SkyADT{Tag: 1, SkyName: "SqlInt", Fields: []any{int(x)}}
+		i, ok := intFromInt64(x)
+		if !ok {
+			return nil, fmt.Errorf("Store: the integer %d is out of the Int range", x)
+		}
+		return SkyADT{Tag: 1, SkyName: "SqlInt", Fields: []any{i}}, nil
 	case int:
-		return SkyADT{Tag: 1, SkyName: "SqlInt", Fields: []any{x}}
+		return SkyADT{Tag: 1, SkyName: "SqlInt", Fields: []any{x}}, nil
 	case float64:
-		return SkyADT{Tag: 2, SkyName: "SqlFloat", Fields: []any{x}}
+		return SkyADT{Tag: 2, SkyName: "SqlFloat", Fields: []any{x}}, nil
 	case bool:
-		return SkyADT{Tag: 3, SkyName: "SqlBool", Fields: []any{x}}
+		return SkyADT{Tag: 3, SkyName: "SqlBool", Fields: []any{x}}, nil
 	default:
-		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{fmt.Sprintf("%v", x)}}
+		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{fmt.Sprintf("%v", x)}}, nil
 	}
 }
 

@@ -810,6 +810,16 @@ const webviewSharedJS = `
   }
   var __skyWarn = logTo("warn");
 
+  // __skyCssStr — a value placed inside a quoted CSS attribute selector
+  // ([sky-id="…"]). CSS.escape where the browser has it; otherwise escape the
+  // backslash and the quote (a trailing \ must not escape the closing quote)
+  // and write line breaks as hex escapes.
+  function __skyCssStr(v) {
+    v = String(v);
+    if (typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function") return CSS.escape(v);
+    return v.replace(/["\\]/g, "\\$&").replace(/[\n\r\f]/g, function (c) { return "\\" + c.charCodeAt(0).toString(16) + " "; });
+  }
+
   function __skyEscapeHTML(s) {
     var d = document.createElement("div");
     d.textContent = s == null ? "" : String(s);
@@ -871,7 +881,7 @@ const webviewSharedJS = `
     }
     container.innerHTML = newHTML;
     if (saved && saved.skyId) {
-      var sel = '[sky-id="' + saved.skyId.replace(/"/g, '\\"') + '"]';
+      var sel = '[sky-id="' + __skyCssStr(saved.skyId) + '"]';
       var fresh = container.querySelector(sel);
       if (fresh && fresh.tagName === saved.tag) {
         try { fresh.focus(); } catch (_) {}
@@ -995,7 +1005,7 @@ const webviewSharedJS = `
     if (!acks) return;
     for (var sid in acks) {
       if (!Object.prototype.hasOwnProperty.call(acks, sid)) continue;
-      var el = document.querySelector('[sky-id="' + String(sid).replace(/"/g, '\\"') + '"]');
+      var el = document.querySelector('[sky-id="' + __skyCssStr(String(sid)) + '"]');
       if (el && acks[sid] > (el.__skyAckedSeq || 0)) el.__skyAckedSeq = acks[sid];
     }
   };
@@ -1018,7 +1028,7 @@ const webviewSharedJS = `
     for (var i = 0; i < patches.length; i++) {
       var p = patches[i];
       if (__skyHeld && __skyHeldTakes(p)) continue;
-      var el = document.querySelector('[sky-id="' + p.id.replace(/"/g, '\\"') + '"]');
+      var el = document.querySelector('[sky-id="' + __skyCssStr(p.id) + '"]');
       if (el && openSel && (el === openSel.el || el.contains(openSel.el) || openSel.el.contains(el))) {
         __skyHold(p, openSel.el);
         continue;
