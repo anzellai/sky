@@ -11,6 +11,123 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.32.6 — security release (2026-12-03)
+
+### P1a: Supply chain CI and dependency bumps
+
+<!-- P1a: pending -->
+
+
+### P1b: sky audit
+
+<!-- P1b: pending -->
+
+
+### P2: Exhaustiveness by usefulness
+
+<!-- P2: pending -->
+
+
+### PB: Builder surface
+
+<!-- PB: pending -->
+
+
+### P3: Auth and crypto
+
+<!-- P3: pending -->
+
+
+### P4: Checker hardening
+
+<!-- P4: pending -->
+
+
+### P5: HTTP edge A: client IP, rate limits, console gate, HSTS, logs
+
+<!-- P5: pending -->
+
+
+### P6: Checked Int and CAF
+
+<!-- P6: pending -->
+
+
+### P6b: Recursion depth limit
+
+<!-- P6b: pending -->
+
+
+### P7: DoS, uploads, admission
+
+<!-- P7: pending -->
+
+
+### P8: HTML sinks
+
+<!-- P8: pending -->
+
+
+### P9: HTTP edge B: origin, CSP, headers, cookies, static
+
+<!-- P9: pending -->
+
+
+### P10a: Sky.Spa session and Error redaction
+
+<!-- P10a: pending -->
+
+
+### P10b: Sky.Spa authorisation and taint gate
+
+<!-- P10b: pending -->
+
+
+### P11: Outbound egress
+
+<!-- P11: pending -->
+
+
+### P12: XML source span, CSV formula guard
+
+<!-- P12: pending -->
+
+
+### P13: Strict narrowing at the floor
+
+<!-- P13: pending -->
+
+
+### P14: Kernel shape gate
+
+<!-- P14: pending -->
+
+
+### P15a1: Fuzz targets
+
+<!-- P15a1: pending -->
+
+
+### P15a2: Route attack matrix, goroutine gate, production-defaults boot
+
+<!-- P15a2: pending -->
+
+
+### P15b: Ill-typed generator and Sky.Spa forged-RPC fuzz
+
+<!-- P15b: pending -->
+
+
+### P16: Partial core oracle
+
+<!-- P16: pending -->
+
+
+### P17: Docs and release
+
+<!-- P17: pending -->
+
+
 ## v0.32.5 — build memory grows linearly with the program (2026-12-02)
 
 ### Fixed
