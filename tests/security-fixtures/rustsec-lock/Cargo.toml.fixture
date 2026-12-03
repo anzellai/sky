@@ -1,0 +1,15 @@
+# Falsifier fixture for scripts/ci/supply-chain-falsify.sh: a crate locked to
+# url 2.5.8, which has a RustSec vulnerability (RUSTSEC-2026-0592, fixed in
+# 2.5.9). cargo-deny MUST fail on it. Stored as Cargo.toml.fixture and
+# Cargo.lock.fixture so no scanner reads it as part of the repository.
+[package]
+name = "sky-falsifier-rustsec"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+url = "=2.5.8"
+
+[workspace]

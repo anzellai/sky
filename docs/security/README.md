@@ -18,4 +18,48 @@ only a fallback, and it can only make a setting safer.
 
 ## Supply chain verification
 
-<!-- P1a -->
+Every Sky release from v0.32.6 is checked and signed as follows. A failed
+check stops the release before anything is published.
+
+**What the release gate scans** (`release.yml`, jobs `gate-supply-chain`,
+`gate-codeql`, `gate-image`, all in `release: needs:`):
+
+| Check | Tool (pinned by version and SHA-256) | Fails on |
+|---|---|---|
+| Go vulnerabilities in code Sky calls | govulncheck v1.10.0 | a called vulnerability in `runtime-go`, `tools/*`, or the Go module a `sky build` of a Sky.Live, a Sky.Spa and the `13-skyshop` app writes |
+| Rust advisories, licences, sources | cargo-deny 0.22.1 (`rust/deny.toml`) | a RustSec vulnerability, a yanked, unmaintained or unsound crate, a licence that is not permissive, a source other than crates.io |
+| Every lockfile and the bundles | OSV-Scanner 2.7.1 (`osv-scanner.toml`) | a known vulnerability in `Cargo.lock`, a `go.mod`, `package-lock.json`, the trainer's Python lock, or the published PostgreSQL, sky-llama and sky-trainer bundle SBOMs (components with an OSV ecosystem; C and C++ components are listed, not matched) |
+| Secrets in the repository | gitleaks 8.30.1 (`.gitleaks.toml`) | a secret anywhere in the history (each commit's new changes are scanned per commit) |
+| Code | CodeQL (Go, Rust, JavaScript, Actions) | a HIGH or CRITICAL result |
+| The Docker image | Trivy 0.76.2 | a HIGH or CRITICAL vulnerability that has a fix |
+| Test-only Go modules | `scripts/ci/go-test-module-ban.sh` | miniredis or gopher-lua (or webview_go outside its build-tagged file) reached by a non-test package |
+| Repository settings | `scripts/ci/repo-settings-check.sh` | secret scanning, push protection or Dependabot security updates switched off |
+| Exceptions | `scripts/ci/advisory-expiry-check.sh` | an ignore entry with no reason, no date, or a date that has passed |
+
+Each check has a falsifier (`scripts/ci/supply-chain-falsify.sh`) that plants
+a defect from `tests/security-fixtures/` and requires the check to fail. The
+release runs them every time.
+
+**Verify a release archive.** Each archive has a build provenance attestation
+and two CycloneDX SBOM attestations (the compiler's Rust crates and the Go
+runtime). Both SBOMs are also release assets.
+
+```bash
+gh attestation verify sky-linux-x64.tar.gz -R anzellai/sky
+gh attestation verify sky-linux-x64.tar.gz -R anzellai/sky \
+  --predicate-type https://cyclonedx.org/bom
+sha256sum -c checksums.txt --ignore-missing
+```
+
+**Verify the Docker image.** The image `anzel/sky` has a provenance and a
+CycloneDX SBOM attestation for its pushed digest. Its base image is pinned by
+digest.
+
+```bash
+gh attestation verify oci://index.docker.io/anzel/sky:<version> -R anzellai/sky
+```
+
+**Dependency updates.** Dependabot proposes weekly updates for the Go runtime
+and tools, the Rust lockfile, the npm lockfile, both Dockerfile base images
+and the GitHub Actions (each pinned to a commit SHA). Security updates are
+switched on. A weekly workflow proposes a `nix flake update`.

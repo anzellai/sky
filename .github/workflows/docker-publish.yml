@@ -18,6 +18,10 @@ on:
 jobs:
   docker:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     # Same body as release.yml's `docker` job: no compilation, cost is the arm64
     # leg under QEMU (~5-8 min) + the download retry loop ≈ 12 min. 1.5x ≈ 20.
     timeout-minutes: 20
@@ -36,8 +40,13 @@ jobs:
 
       - name: Build + push multi-arch image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        id: push
         with:
           context: .
+          # BuildKit's own provenance (max) and SBOM attestations, in the
+          # image index beside each platform's manifest.
+          provenance: mode=max
+          sbom: true
           file: Dockerfile
           push: true
           platforms: linux/amd64,linux/arm64
@@ -49,3 +58,30 @@ jobs:
           # No `type=gha` layer cache: this runs on a tag (or a dispatch), and a
           # cache saved there serves that ref alone while it fills the 10 GB
           # repository budget that main's caches live in.
+
+      # Provenance and an SBOM for the pushed digest, as GitHub attestations
+      # stored beside the image (push-to-registry): `gh attestation verify
+      # oci://index.docker.io/anzel/sky@<digest> -R anzellai/sky`. The SBOM is
+      # CycloneDX from the pinned Trivy, read from the pushed image.
+      - name: Attest the image's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-name: index.docker.io/anzel/sky
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: CycloneDX SBOM of the pushed image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          tools=$(bash scripts/ci/supply-chain.sh tools trivy | tail -1)
+          "$tools/trivy" image --quiet --format cyclonedx --output image.cdx.json "anzel/sky@$DIGEST"
+
+      - name: Attest the image's SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: index.docker.io/anzel/sky
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: image.cdx.json
+          push-to-registry: true

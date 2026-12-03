@@ -1,0 +1,33 @@
+# OSV-Scanner configuration (v0.32.6, P1a). scripts/ci/supply-chain.sh passes
+# it to osv-scanner, and govulncheck reads the same [[IgnoredVulns]] list (Go
+# advisories carry their GO- id in OSV), so one file holds every Go and OSV
+# exception.
+#
+# Each [[IgnoredVulns]] entry needs an `id`, a `reason` and an `effectiveUntil`
+# date. scripts/ci/advisory-expiry-check.sh fails an entry with no date or a
+# date that has passed, and the scanners stop honouring it on that date.
+#
+# [[IgnoredVulns]]
+# id = "GO-2026-0000"
+# effectiveUntil = 2027-01-31
+# reason = "why it does not reach Sky, and what removes it"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+effectiveUntil = 2027-01-31
+reason = "unsafe-libyaml is unmaintained (no known vulnerability), through serde_yaml 0.9 in rust/crates/project. Same entry as rust/deny.toml; removed when serde_yaml is replaced."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0308"
+effectiveUntil = 2026-12-10
+reason = "salsa 0.28.0 unsound (use-after-free in interned values). The bump to >= 0.28.5 needs `unsafe(no_lifetime)` in rust/crates/skydb/src/lib.rs:94; it ships in v0.32.6. Same entry as rust/deny.toml."
+
+# The Go standard library is scanned by govulncheck against the toolchain CI
+# really uses (setup-go with check-latest). OSV-Scanner can only read the
+# `go 1.26.0` line of a go.mod, which names the minimum version, not the
+# toolchain, so it would report every advisory fixed since 1.26.0.
+[[PackageOverrides]]
+name = "stdlib"
+ecosystem = "Go"
+ignore = true
+reason = "covered by govulncheck against the real toolchain; a go.mod `go` line is a minimum, not the toolchain"

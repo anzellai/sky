@@ -404,6 +404,17 @@ const NON_BLOCKING_PER_COMMIT_WORKFLOWS: &[(&str, &str)] = &[
          It never publishes from a branch push (the_trainer_bundles_are_pinned_\
          tested_and_published_from_the_pin), and a release gates on its own run.",
     ),
+    (
+        "codeql.yml",
+        "uploads CodeQL results (Go, Rust, JavaScript, Actions) to code \
+         scanning on every push and PR. A new query can flag unchanged code on \
+         any day, and a medium result needs a person's review, not a held \
+         merge; holding ci-green on it would also add a 40 to 70 minute Rust \
+         analysis to the T1 tier. The blocking CodeQL gate is gate-codeql in \
+         release.yml, which fails a release on a HIGH or CRITICAL result and \
+         proves itself with a falsifier. No codeql.yml job or step is \
+         continue-on-error.",
+    ),
 ];
 
 #[test]
@@ -4728,4 +4739,268 @@ fn the_script_path_scan_sees_a_relative_bash_call() {
     );
     assert!(relative_scripts("bash \"$GITHUB_WORKSPACE/scripts/x.sh\"").is_empty());
     assert!(relative_scripts("cd runtime-go && bash scripts/x.sh").is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Supply-chain gates (v0.32.6, P1a)
+// ---------------------------------------------------------------------------
+
+/// Every `run:` body of a job, joined, so a test can ask what a job runs.
+fn job_runs(job: &serde_yaml::Value) -> String {
+    job["steps"]
+        .as_sequence()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["run"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Every `uses:` of a job's steps.
+fn job_uses(job: &serde_yaml::Value) -> Vec<String> {
+    job["steps"]
+        .as_sequence()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["uses"].as_str().map(str::to_string))
+        .collect()
+}
+
+fn continue_on_error_is_set(v: &serde_yaml::Value) -> bool {
+    match v.get("continue-on-error") {
+        None => false,
+        Some(serde_yaml::Value::Bool(b)) => *b,
+        // An expression may evaluate true; treat anything but a literal false
+        // as set.
+        Some(_) => true,
+    }
+}
+
+/// The supply-chain gates a release waits on. Each is a release-workflow job,
+/// in `release: needs:`, enabled, and runs what it is named for.
+const SUPPLY_CHAIN_RELEASE_GATES: [(&str, &str); 3] = [
+    ("gate-supply-chain", "scripts/ci/supply-chain.sh release"),
+    ("gate-codeql", "github/codeql-action/analyze@"),
+    ("gate-image", "trivy"),
+];
+
+fn supply_chain_release_problems(doc: &serde_yaml::Value) -> Vec<String> {
+    let mut bad = Vec::new();
+    let jobs = &doc["jobs"];
+    let needs: Vec<String> = jobs["release"]["needs"]
+        .as_sequence()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n.as_str().map(str::to_string))
+        .collect();
+    for (name, marker) in SUPPLY_CHAIN_RELEASE_GATES {
+        let job = &jobs[name];
+        if job.is_null() {
+            bad.push(format!("release.yml has no `{name}` job"));
+            continue;
+        }
+        if !needs.iter().any(|n| n == name) {
+            bad.push(format!("`{name}` is not in `release: needs:`"));
+        }
+        if job_is_disabled(job) {
+            bad.push(format!("`{name}` is disabled"));
+        }
+        let text = format!("{}\n{}", job_runs(job), job_uses(job).join("\n"));
+        if !text.contains(marker) {
+            bad.push(format!("`{name}` does not run `{marker}`"));
+        }
+    }
+    // gate-supply-chain proves its gates can fail, and checks the repo settings.
+    let sc = job_runs(&jobs["gate-supply-chain"]);
+    for want in [
+        "scripts/ci/supply-chain-falsify.sh",
+        "scripts/ci/repo-settings-check.sh",
+        "scripts/ci/sbom.sh",
+    ] {
+        if !sc.contains(want) {
+            bad.push(format!("`gate-supply-chain` does not run {want}"));
+        }
+    }
+    // gate-codeql analyses every language the brief names, and its go leg runs
+    // the CodeQL falsifier.
+    let langs: Vec<String> = jobs["gate-codeql"]["strategy"]["matrix"]["include"]
+        .as_sequence()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l["language"].as_str().map(str::to_string))
+        .collect();
+    for want in ["go", "rust", "javascript-typescript", "actions"] {
+        if !langs.iter().any(|l| l == want) {
+            bad.push(format!("`gate-codeql` does not analyse {want}"));
+        }
+    }
+    if !job_runs(&jobs["gate-codeql"]).contains("supply-chain-falsify.sh codeql") {
+        bad.push("`gate-codeql` does not run the CodeQL falsifier".to_string());
+    }
+    // The release attests its SBOMs; the docker job attests the pushed digest.
+    if !job_uses(&jobs["release"])
+        .iter()
+        .any(|u| u.starts_with("actions/attest-sbom@"))
+    {
+        bad.push("the `release` job has no actions/attest-sbom step".to_string());
+    }
+    let docker = job_uses(&jobs["docker"]);
+    for want in ["actions/attest-build-provenance@", "actions/attest-sbom@"] {
+        if !docker.iter().any(|u| u.starts_with(want)) {
+            bad.push(format!("the `docker` job has no {want} step"));
+        }
+    }
+    bad
+}
+
+/// The supply-chain gates block a release: each is in `release: needs:`,
+/// enabled, and runs its scan.
+#[test]
+fn the_supply_chain_gates_are_in_release_needs() {
+    let doc = read_workflow("release.yml");
+    let bad = supply_chain_release_problems(&doc);
+    assert!(
+        bad.is_empty(),
+        "the supply-chain release gates are incomplete:\n  {}",
+        bad.join("\n  ")
+    );
+}
+
+#[test]
+fn the_supply_chain_release_check_catches_a_dropped_gate() {
+    let mut doc = read_workflow("release.yml");
+    if let Some(needs) = doc["jobs"]["release"]["needs"].as_sequence_mut() {
+        needs.retain(|n| n.as_str() != Some("gate-image"));
+    }
+    assert!(
+        supply_chain_release_problems(&doc)
+            .iter()
+            .any(|p| p.contains("gate-image") && p.contains("release: needs")),
+        "dropping gate-image from release: needs went unnoticed"
+    );
+}
+
+/// Is this job a security gate? It runs a supply-chain script or scanner.
+fn is_security_job(name: &str, job: &serde_yaml::Value) -> bool {
+    let runs = job_runs(job);
+    let uses = job_uses(job);
+    // `supply-chain.sh tools` only installs a pinned tool (the docker publisher
+    // uses it to write an SBOM); every other subcommand is a scan.
+    let scans = [
+        "supply-chain.sh per-commit",
+        "supply-chain.sh release",
+        "supply-chain.sh govulncheck",
+        "supply-chain.sh deny",
+        "supply-chain.sh osv",
+        "supply-chain.sh gitleaks",
+        "scripts/ci/supply-chain-falsify.sh",
+    ];
+    name.contains("supply-chain")
+        || name.contains("codeql")
+        || name == "gate-image"
+        || scans.iter().any(|s| runs.contains(s))
+        || runs.contains("scripts/ci/repo-settings-check.sh")
+        || runs.contains("scripts/ci/go-test-module-ban.sh")
+        || runs.contains("scripts/ci/advisory-expiry-check.sh")
+        || uses.iter().any(|u| u.starts_with("github/codeql-action/"))
+}
+
+fn security_continue_on_error(file: &str, doc: &serde_yaml::Value) -> Vec<String> {
+    let mut bad = Vec::new();
+    for (name, job) in doc["jobs"].as_mapping().into_iter().flatten() {
+        let name = name.as_str().unwrap_or("?");
+        if !is_security_job(name, job) {
+            continue;
+        }
+        if continue_on_error_is_set(job) {
+            bad.push(format!("{file}: job `{name}` is continue-on-error"));
+        }
+        for (i, step) in job["steps"].as_sequence().into_iter().flatten().enumerate() {
+            if continue_on_error_is_set(step) {
+                bad.push(format!(
+                    "{file}: job `{name}` step {} (`{}`) is continue-on-error",
+                    i + 1,
+                    step["name"].as_str().unwrap_or("?")
+                ));
+            }
+        }
+    }
+    bad
+}
+
+/// A security gate that cannot fail its job is no gate. No job that runs a
+/// supply-chain scan, the settings check or CodeQL may be (or hold a step
+/// that is) `continue-on-error`. The per-commit CodeQL workflow is
+/// non-blocking by declaration (NON_BLOCKING_PER_COMMIT_WORKFLOWS, with its
+/// reason), never by swallowing its failure.
+#[test]
+fn no_security_gate_is_continue_on_error() {
+    let mut bad = Vec::new();
+    let mut seen = 0;
+    for path in workflows() {
+        let file = path.file_name().unwrap().to_string_lossy().to_string();
+        let doc: serde_yaml::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        seen += doc["jobs"]
+            .as_mapping()
+            .into_iter()
+            .flatten()
+            .filter(|(n, j)| is_security_job(n.as_str().unwrap_or(""), j))
+            .count();
+        bad.extend(security_continue_on_error(&file, &doc));
+    }
+    assert!(
+        seen >= 5,
+        "only {seen} security job(s) found; the scan is wrong (want supply-chain, \
+         gate-supply-chain, gate-codeql, gate-image and the CodeQL workflow)"
+    );
+    assert!(
+        bad.is_empty(),
+        "security gate(s) cannot fail:\n  {}",
+        bad.join("\n  ")
+    );
+}
+
+#[test]
+fn the_continue_on_error_check_catches_a_soft_gate() {
+    let mut doc = read_workflow("release.yml");
+    doc["jobs"]["gate-supply-chain"]["continue-on-error"] = serde_yaml::Value::Bool(true);
+    assert!(!security_continue_on_error("release.yml", &doc).is_empty());
+}
+
+/// The per-commit `supply-chain` job runs on every commit, inside the
+/// `ci-green` fan-in, alongside setup (not after it), so it adds nothing to
+/// the T1 critical path.
+#[test]
+fn supply_chain_job_is_in_ci_green() {
+    let doc = read_workflow("rust-ci.yml");
+    let job = &doc["jobs"]["supply-chain"];
+    assert!(!job.is_null(), "rust-ci.yml has no `supply-chain` job");
+    let needs: Vec<&str> = doc["jobs"]["ci-green"]["needs"]
+        .as_sequence()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n.as_str())
+        .collect();
+    assert!(
+        needs.contains(&"supply-chain"),
+        "`supply-chain` is not in ci-green needs"
+    );
+    assert!(
+        job["needs"].is_null(),
+        "`supply-chain` must not wait on another job"
+    );
+    assert!(
+        job_runs(job).contains("scripts/ci/supply-chain.sh per-commit"),
+        "`supply-chain` does not run the per-commit tier"
+    );
+    let limit = timeout_minutes(job).expect("`supply-chain` has a timeout-minutes");
+    let ceiling: u64 = doc["env"]["T1_CEILING_SECONDS"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .expect("T1_CEILING_SECONDS");
+    assert!(
+        limit * 60 <= ceiling,
+        "`supply-chain` may run {limit} min, past the {ceiling} s T1 ceiling"
+    );
 }

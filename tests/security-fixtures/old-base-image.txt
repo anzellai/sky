@@ -1,0 +1,4 @@
+# Falsifier fixture for scripts/ci/supply-chain-falsify.sh: an OLD digest of
+# the Dockerfile's base image (golang:1.26.3-trixie, superseded). Trivy, with
+# the flags gate-image uses, MUST fail on it.
+golang:1.26.3-trixie@sha256:0f6b034c99663ea8957e7dae99124e37374cbe7fcb5b5646f19b185f8f976279

@@ -25,7 +25,7 @@ on:
         # Every job's `if:` names itself here. `behaviour-corpus` gated on a
         # value this list did not offer, so it could never be dispatched alone —
         # the dropdown had no way to say it, and any other value skipped it.
-        options: [both, example-sweep, web-runtime, behaviour-corpus, harness-t3, falsifier-verification, postgres-bundle-licence, nix, build-perf, ai-unsloth-toolchain, leak-soak]
+        options: [both, example-sweep, web-runtime, behaviour-corpus, harness-t3, falsifier-verification, postgres-bundle-licence, nix, build-perf, ai-unsloth-toolchain, leak-soak, supply-chain]
 
 # Don't stack nightly runs; a newer run supersedes an in-flight one ON THE
 # SAME REF. With one global group, a dispatch on a branch cancelled the
@@ -33,6 +33,12 @@ on:
 concurrency:
   group: nightly-sweep-${{ github.ref }}
   cancel-in-progress: true
+
+# Least privilege (v0.32.6, P1a; CodeQL actions/missing-workflow-permissions):
+# every job reads the repository and nothing else unless it says so itself
+# (ci-green and the ai-train jobs add `actions: read`).
+permissions:
+  contents: read
 
 jobs:
   # The two jobs are independent, and each is expensive in its own way (the
@@ -995,3 +1001,36 @@ jobs:
       - name: 'Gate — leak gate, soak profile'
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- leak-gate --profile soak
+
+  # Every supply-chain scan, every night, whatever changed (v0.32.6, P1a):
+  # an advisory published today against an unchanged Cargo.lock or go.mod is
+  # found the next morning, not at the next release. The same command as the
+  # release gate (gate-supply-chain), plus the repository settings check.
+  supply-chain:
+    if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["both", "supply-chain"]'), inputs.only) }}
+    runs-on: ubuntu-latest
+    # The release gate's measure without the falsifiers and SBOMs: ~6 min on
+    # a cold runner. 15.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - name: 'Gate — supply chain, full'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/supply-chain.sh release
+      - name: 'Gate — repository security settings'
+        env:
+          REPO_SETTINGS_READ_TOKEN: ${{ secrets.REPO_SETTINGS_READ_TOKEN }}
+        run: bash scripts/ci/repo-settings-check.sh
