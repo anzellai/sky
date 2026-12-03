@@ -421,7 +421,8 @@ jobs:
   # ────────────────────────────────────────────────────────────────
   verify-ci-green:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # The wait below is 70 min; 75 leaves 5 for setup.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Offline CI-backed release preflight contracts
@@ -435,13 +436,15 @@ jobs:
           set -euo pipefail
           sha="${{ github.sha }}"
           echo "Requiring a green per-commit ci-green for $sha before releasing."
-          # Wait up to 45 min (90 x 30 s). ci-green takes 16-23 min and the tag
+          # Wait up to 70 min (140 x 30 s). ci-green took 16-23 min, and up to
+          # ~47 min once the macOS determinism job grew (2026-12-03: median
+          # 25, max 30.5 min, bound now 40). The tag
           # is often pushed while it still runs; the old 10 min window failed
           # on attempt 1 of every release. A failed, cancelled, timed out,
           # action_required or stale ci-green fails at once. With no check run,
           # a queued or running rust-ci.yml run keeps the wait going, and none
           # after 5 min fails with "ci-green absent".
-          python3 -I -B scripts/ci/wait-ci-green.py "${{ github.repository }}" "$sha" 90 30 300
+          python3 -I -B scripts/ci/wait-ci-green.py "${{ github.repository }}" "$sha" 140 30 300
 
   gate-core:
     runs-on: ubuntu-latest
@@ -1150,7 +1153,8 @@ jobs:
 
   gate-falsifiers-5:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Measured 2026-12-03 over 6 release runs: max 37.8 min. 55 keeps ~1.45x.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -1666,7 +1670,8 @@ jobs:
   # cgo and why the embedded-supervisor tests need real binaries on the runner).
   gate-race-1:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Measured 2026-12-03 over 6 release runs: max 17.6 min. 26 keeps ~1.5x.
+    timeout-minutes: 26
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache

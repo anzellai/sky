@@ -1195,7 +1195,8 @@ jobs:
     runs-on: ubuntu-latest
     # 18, matching build-corpus: a shard is ~600-730s (the fixed costs do not
     # shard), and 12 killed a 729s run.
-    timeout-minutes: 18
+    # Measured 2026-12-03 over 15 runs: median 11.3, max 15.8 min. 22 keeps 1.4x the max.
+    timeout-minutes: 22
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
@@ -1980,7 +1981,8 @@ jobs:
     # package, so there is no test split to take; the job now also keeps a Go
     # build cache (it compiled the race build cold every run) and the timeout
     # follows §8.2: 1.5x the ~12 min measured ≈ 18.
-    timeout-minutes: 18
+    # Measured 2026-12-03 over 15 runs: median 13.3, max 16.2 min (18 left 10%). 22 keeps 1.4x the max.
+    timeout-minutes: 22
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
@@ -2102,7 +2104,8 @@ jobs:
   # smoke; shard 1 remains the only race-cache writer per family.
   integration-postgres-2:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    # Measured 2026-12-03 over 15 runs: median 13.0, max 15.8 min. 22 keeps 1.4x the max.
+    timeout-minutes: 22
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
@@ -2233,8 +2236,12 @@ jobs:
     # Go cache its co-located gate reuses (job-boundary-is-a-cache-boundary).
     #
     # Projected: ~72s overhead + ~106s cargo build + ~510s repro/2 + ~90s coerce
-    # ≈ 780s, comfortably under 990. 1.5x ≈ 20; 30 leaves cold-cache headroom.
-    timeout-minutes: 30
+    # ≈ 780s, comfortably under 990. That projection left out the runtime
+    # `go test ./rt/...` step added later (~11 min here). Measured 2026-12-03
+    # over 15 runs: median 25.2, max 30.5 min, and a run was cancelled at the
+    # old bound of 30. 40 keeps ~1.3x the max; the go test step has its own
+    # 20 min bound, so a wedged test still cannot burn the job.
+    timeout-minutes: 40
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
@@ -2293,9 +2300,10 @@ jobs:
       # tests, which `integration-postgres` runs on Linux with real binaries;
       # a PostgreSQL install here would bill at 10x for no platform signal.
       - name: Gate — runtime rt tests (go test, 2nd platform)
+        timeout-minutes: 20
         env:
           SKY_LIVE_TESTS: skip
-        run: cd ../runtime-go && CGO_ENABLED=0 go test ./rt/...
+        run: cd ../runtime-go && CGO_ENABLED=0 go test -timeout 18m ./rt/...
       # NOTE: the `golden` gate (the other 2nd-platform emit/go-build parity
       # gate) runs on `macos-determinism-2`, not here — the two determinism
       # gates are balanced one-per-shard so neither job binds the tier.
