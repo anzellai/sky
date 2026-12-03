@@ -3447,7 +3447,12 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// 1367 + 39 = 1406: `Std/I18nTest` (v0.31.0 `Std.I18n` / `Std.I18n.Format`:
 /// locales, plural rules, overrides, a `Text` through `Codec.auto`, CLDR
 /// formatting, and the LocaleNotCompiled refusal).
-pub const SKY_SUITES_EXPECTED: u64 = 1406;
+///
+/// 1406 + 50 = 1456: v0.32.6 auth and crypto suites, `tests/Jwt` (28: strict
+/// decode, `decodeWith`, EdDSA, HS256 secret floor), `tests/Crypto` (10:
+/// `hmacSha256Verify`, legacy hash names, Argon2id) and
+/// `tests/Auth/AuthHardeningTest` (12: one login refusal, limits, rehash).
+pub const SKY_SUITES_EXPECTED: u64 = 1456;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.
