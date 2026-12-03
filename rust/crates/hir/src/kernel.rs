@@ -751,6 +751,15 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "use",
             "csrfIssue",
             "csrfVerify",
+            // v0.32.6 request limits and security helpers.
+            "withMaxBody",
+            "withMaxUpload",
+            "crossSitePost",
+            "uploads",
+            "clientIp",
+            "headerValues",
+            "redirectLocal",
+            "clearLiveSession",
         ],
     ),
     (

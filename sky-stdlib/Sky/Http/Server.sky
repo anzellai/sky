@@ -568,4 +568,4 @@ setting_ key value (Settings pairs) =
 
 installSecurity_ : List ( String, String ) -> Task Error ()
 installSecurity_ =
-    Ffi.kernel "Server_installSecurity"
+    Ffi.kernel "Std_Server_installSecurity"

@@ -7,8 +7,10 @@ package rt
 // build sets. rust/crates/sky/tests/app_builders_reach_web_app.rs builds an
 // app with it to read the settings the app installed at boot.
 //
-// When SKY_SECURITY_DUMP names a file, the first install writes the settings
-// there as JSON and the process exits 0, before it serves anything.
+// When SKYTEST_SECURITY_DUMP names a file (a test variable: it has no SKY_
+// prefix, so it is not in the runtime's configuration census), the first
+// install writes the settings there as JSON and the process exits 0, before
+// it serves anything.
 
 import (
 	"encoding/json"
@@ -17,7 +19,7 @@ import (
 
 func init() {
 	appSecurityInstalled = func(s AppSecurity) {
-		path := os.Getenv("SKY_SECURITY_DUMP")
+		path := os.Getenv("SKYTEST_SECURITY_DUMP")
 		if path == "" {
 			return
 		}

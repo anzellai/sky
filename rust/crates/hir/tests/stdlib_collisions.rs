@@ -37,6 +37,26 @@ use std::path::{Path, PathBuf};
 /// A new entry here is a decision, not a formality: prefer a name that does not
 /// collide. The failure message lists the module pairs for each name.
 const EXPECTED_COLLISIONS: &[&str] = &[
+    // v0.32.6: the security builders. Std.App, its Std.Live twins and the
+    // Sky.Http.Server settings / routes share the builder names
+    // (`withMaxBody`, `withHsts`, `withCsp`, …). A program that exposes two
+    // of these modules with `(..)` and uses a bare name gets `[E1012]`:
+    // write `App.withCsp`. Breaking line in the v0.32.6 CHANGELOG (PB).
+    "value withClientInput",
+    "value withConsoleEmbedOrigin",
+    "value withCsp",
+    "value withEventRate",
+    "value withFrameAncestors",
+    "value withHsts",
+    "value withMaxBody",
+    "value withMaxSessions",
+    "value withMaxUpload",
+    "value withPublicRpc",
+    "value withRecursionLimit",
+    "value withRpcErrorDetail",
+    "value withSession",
+    "value withTrustedProxies",
+    "value withTrustedProxyHops",
     // v0.32.0: Sky.Core.Json.Decode and Std.Db.Decode declare their own
     // `Decoder` (a row decoder is not a JSON decoder), beside Std.Config's.
     // A program that exposes two of them with `(..)` and writes the bare
@@ -169,6 +189,15 @@ const EXPECTED_COLLISIONS: &[&str] = &[
 /// qualifies it. Listed so the set is reviewed, and so a rename that would
 /// avoid a clash is considered before the release rather than after.
 const EXPECTED_NEW_MODULE_OVERLAPS: &[&str] = &[
+    // v0.32.6: Std.Csp and Std.Hsts name their header value `header` (as
+    // Http and Server name theirs) and Hsts its switch `on` / `off`;
+    // Sky.Http.Server names its listen settings `Settings` / `settings`, as
+    // Std.Ai.Local and Std.Breaker do. New modules and new names: a program
+    // reads them qualified (`Hsts.on`, `Server.settings`).
+    "type Settings",
+    "value header",
+    "value on",
+    "value settings",
     // v0.31.0: Std.I18n and Std.I18n.Format. The argument builders are named
     // for the value they carry (`I18n.decimal`, `I18n.money`), as the codecs
     // and decoders are; `I18n.key` / `language` / `script` are the CLDR and

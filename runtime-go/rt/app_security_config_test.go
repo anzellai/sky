@@ -95,7 +95,7 @@ func TestInstallSecurityTask(t *testing.T) {
 	if _, isOk := ok.(SkyResult[any, any]); !isOk || AppSecurityConfig().MaxSessions != 3 {
 		t.Fatalf("install: %#v, config %+v", ok, AppSecurityConfig())
 	}
-	bad := Server_installSecurity(secPairs("maxSessions", "0")).(func() any)()
+	bad := Std_Server_installSecurity(secPairs("maxSessions", "0")).(func() any)()
 	if r, _ := bad.(SkyResult[any, any]); r.Tag == 0 || AppSecurityConfig().MaxSessions != 3 {
 		t.Fatalf("bad install: %#v, config %+v", bad, AppSecurityConfig())
 	}

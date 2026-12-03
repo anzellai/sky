@@ -10,7 +10,7 @@
 //! passed through `GOFLAGS`, which `sky build` keeps): once for `--target
 //! web` (Sky.Live) and once for `--target web:app` (the Sky.Spa split, whose
 //! backend is generated). Each server writes the settings it installed at
-//! boot to `SKY_SECURITY_DUMP` and exits before it listens; the test reads
+//! boot to `SKYTEST_SECURITY_DUMP` and exits before it listens; the test reads
 //! that JSON and checks every value.
 //!
 //! The `web:app` leg also checks the per-Msg request limits the split writes
@@ -220,7 +220,7 @@ fn installed_settings(dir: &Path, target: &str, binary: &Path) -> String {
     let run = run_bounded(
         Command::new(binary)
             .current_dir(dir)
-            .env("SKY_SECURITY_DUMP", &dump)
+            .env("SKYTEST_SECURITY_DUMP", &dump)
             .env("SKY_LIVE_PORT", "0")
             .env("PORT", "0")
             .env_remove("ENV")

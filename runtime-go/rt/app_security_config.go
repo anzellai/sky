@@ -412,10 +412,11 @@ func installSecurityTask(pairsArg any, who string) any {
 // app's settings at boot, before it listens.
 func Std_App_installSecurity(pairs any) any { return installSecurityTask(pairs, "App") }
 
-// Server_installSecurity : List ( String, String ) -> Task Error ()
+// Std_Server_installSecurity : List ( String, String ) -> Task Error ()
 //
-// The kernel behind `Server.listenWith`.
-func Server_installSecurity(pairs any) any { return installSecurityTask(pairs, "Server") }
+// The kernel behind `Server.listenWith`. Named under `Std_` (not `Server_`):
+// it is internal, not a `Sky.Http.Server` member.
+func Std_Server_installSecurity(pairs any) any { return installSecurityTask(pairs, "Server") }
 
 // ── Per route ─────────────────────────────────────────────────────────
 

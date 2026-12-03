@@ -183,6 +183,11 @@ Found during P1a (fixed by what the new gates reported):
   the others. `rust/crates/sky/tests/app_builders_reach_web_app.rs` builds
   an app with every builder for `web` and `web:app` and reads the settings
   each server installed.
+- **Breaking: the new names can clash under `exposing (..)`.** `Std.App`,
+  `Std.Live` and `Sky.Http.Server` now share the `with…` security builder
+  names, so two of them exposed with `(..)` make a bare `withCsp` (and the
+  others) `[E1012]`: write `App.withCsp`. No example, app, template or test
+  in the repository needed a change. See `docs/migration/v0.32.md`.
 
 
 ### P3: Auth and crypto
