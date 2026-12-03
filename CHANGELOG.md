@@ -98,6 +98,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   destructure, a lambda or function parameter and a bind line, with the
   nearest constructor in scope (`did you mean Wrap`) or, for `LT` / `EQ` /
   `GT`, how Sky orders. Two new reject-corpus files pin it.
+- **Docs.** `docs/language/pattern-matching.md` and `syntax.md` state the
+  nested coverage rule: a `case` must cover nested shapes, `[E3001]` shows a
+  missing value, and a branch for it or a last `_ ->` fixes it.
 
 
 ### PB: Builder surface
