@@ -48,8 +48,11 @@ func TestSignRefusesANonCanonicalS(t *testing.T) {
 	}
 	s := leBytesToInt(sig[32:])
 	sPlusL := new(big.Int).Add(s, ed25519L)
+	// A canonical S is below L (about 2^252), so S + L is below 2^254 and
+	// always fits 32 bytes. A wider value means the signature was not
+	// canonical to begin with.
 	if sPlusL.BitLen() > 256 {
-		t.Skip("S + L does not fit 32 bytes for this seed")
+		t.Fatalf("S + L has %d bits; a canonical S is below L", sPlusL.BitLen())
 	}
 	forged := append(append([]byte{}, sig[:32]...), intToLE32(sPlusL)...)
 	if Sign_verify(pk, msg, string(forged)) != false {

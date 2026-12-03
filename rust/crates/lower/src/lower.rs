@@ -480,6 +480,25 @@ fn lower_program_impl(
         }
         resolved_by_module.insert(m, resolved);
     }
+    // A name error is a cause: stop here. The build driver halts on the
+    // `[E1xxx]` of the app's own modules before lowering, but a module outside
+    // `check_ids` (the stdlib, a trusted package) reaches this point with its
+    // name errors. Lowering its bodies would meet each `Res::Error` again and
+    // add an "internal compiler error … unresolved name reached lowering" line
+    // under the `[E1001]` that already explains it. `entry_ok` stays true so
+    // the driver reports these errors, not a missing `main`; nothing is
+    // emitted while `errors` is non-empty (`skydb::compute_go_program`).
+    if !errors.is_empty() {
+        return LowerOutput {
+            items: Vec::new(),
+            warnings,
+            errors,
+            entry_ok: true,
+            ffi_used: BTreeSet::new(),
+            console_needed,
+            coverage_points: Vec::new(),
+        };
+    }
     // Only the defs the program can reach are typed and lowered. Every interned
     // module is resolved above (its name errors must still be reported), but the
     // per-def body inference (`Typer::body_types`, the dominant cost) runs only

@@ -401,6 +401,47 @@ ignore it. The operator variables `SKY_ADMISSION_RPC_LIMIT` /
 `SKY_ADMISSION_API_LIMIT` win over the code. The default is no limit, and an
 adaptive limit is not provided. See `sky doc Std.Admission`.
 
+## Security builders
+
+Each security setting is a builder in code (v0.32.6). No setting has a
+`sky.toml` key. `Std.Live` has a twin of each for `Live.config`, and
+`Sky.Http.Server` takes the server-wide ones in `Server.listenWith`
+(`Server.settings |> Server.withDefaultMaxBody n |> …`).
+
+| Builder | What it sets |
+|---|---|
+| `App.withMaxBody bytes` | The largest request body. A larger one gets `413`. |
+| `App.withMaxUpload bytes` | The largest upload (a file in a Msg or a multipart form). |
+| `App.withTrustedProxies [ "10.0.0.0/8" ]` | The proxies (IP or CIDR) whose `X-Forwarded-For` / `X-Forwarded-Proto` the app reads. Other peers' headers are ignored. |
+| `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range. |
+| `App.withHsts (Hsts.on 31536000)` | `Strict-Transport-Security`, over HTTPS only (`Std.Hsts`: `on`, `subdomains`, `off`). |
+| `App.withCsp Csp.policy` | `Content-Security-Policy` (`Std.Csp`: `policy` is strict; `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`, `allowFormAction` add sources; `off` sends none). |
+| `App.withFrameAncestors [ "'self'" ]` | Who may show the app in a frame. `[]` allows no frame. |
+| `App.withConsoleEmbedOrigin origin` | The one origin that may show the Sky Console in a frame. |
+| `App.withSession "session"` | The model field that holds the signed-in session (`web:app`). |
+| `App.withPublicRpc [ "SignIn" ]` | The Msgs a `web:app` client may send with no session. |
+| `App.withClientInput [ "QueryChanged" ]` | The Msgs whose payload is untrusted client input. |
+| `App.withRpcErrorDetail` | Send the full server error text to the client. Use it only while you debug. |
+| `App.withEventRate { perSecond = 20, burst = 60 }` | The events one session may send. More get `429`. |
+| `App.withMaxSessions n` | The most live sessions. A new visitor over it gets `503`. |
+| `App.withRecursionLimit n` | The deepest nesting accepted in a value a client sends. |
+
+```elm
+appDef
+    |> App.withTrustedProxies [ "10.0.0.0/8" ]
+    |> App.withHsts (Hsts.on 31536000)
+    |> App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])
+    |> App.withMaxBody (2 * 1024 * 1024)
+```
+
+The build carries each setting into the backend of a `web:app` split, so the
+argument must be a value the backend can compute (a literal or a top-level
+value). Terminal targets ignore them. A value that is not valid (a negative
+limit, an address that is not an IP or CIDR range, a CSP source that is not a
+source expression) stops the app at start with an `InvalidInput` error that
+names the builder. A later call of the same builder wins. See
+`sky doc Std.App`, `sky doc Std.Csp` and `sky doc Std.Hsts`.
+
 ## Surviving a restart — `App.withDurable`
 
 Add durability to any `App.app` app with **one line** and NO change to `model` /

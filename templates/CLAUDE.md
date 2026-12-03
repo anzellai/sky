@@ -115,6 +115,18 @@ When the user asks for a page language or a right-to-left layout, set it with
 root view element: assistive technology and browser translation do not read
 it as the document language. See AGENTS.md "Document language".
 
+### Security settings are builders in code
+
+When the user asks for a body limit, a trusted proxy, HSTS, a CSP or who may
+frame the app, add the `Std.App` builder: `withMaxBody`, `withMaxUpload`,
+`withTrustedProxies` / `withTrustedProxyHops`, `withHsts` (`Std.Hsts`),
+`withCsp` (`Std.Csp`), `withFrameAncestors`, `withEventRate`,
+`withMaxSessions`, `withRecursionLimit`, and for a `web:app` server
+`withSession`, `withPublicRpc` and `withClientInput`. Do not look for a
+`sky.toml` key: there is none. Do not add `withRpcErrorDetail` to a production
+build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
+Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".
+
 ### A slow build in CI is usually a cold cache
 
 When a CI build of this project is slow, check the cache first, not the code:

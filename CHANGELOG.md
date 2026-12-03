@@ -254,6 +254,19 @@ Found during P1a (fixed by what the new gates reported):
   instead of writing through it (the Linux CPython archives failed to unpack
   on macOS). See `docs/migration/v0.32.md`.
 
+Found while merging P3 and PB:
+
+- **`SKY_AUTH_LOGIN_MAX_ATTEMPTS` follows `[env] prefix`**, like the other
+  `SKY_*` settings the runtime reads (`MYAPP_AUTH_LOGIN_MAX_ATTEMPTS` with
+  the prefix `MYAPP`).
+- **An undefined name in a stdlib module stops the build at its `[E1001]`.**
+  It printed an "internal compiler error … unresolved name reached lowering"
+  line after the error as well.
+- The Sky.Spa split classifies the new `AuthK_` kernels (Argon2id, sign-in
+  limits) as server only, like `Auth`. `withIterations` (`Std.Auth` and
+  `Std.Ui.Animation`) is `[E1012]` under two `exposing (..)` imports: write
+  `Auth.withIterations`.
+
 
 ### P4: Checker hardening
 

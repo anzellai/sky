@@ -56,7 +56,6 @@ sky-stdlib/Sky/Core/Json/Decode.sky: map5
 sky-stdlib/Sky/Core/Json/Decode.sky: string
 sky-stdlib/Sky/Core/Jwt.sky: audience
 sky-stdlib/Sky/Core/Jwt.sky: claims
-sky-stdlib/Sky/Core/Jwt.sky: hs256
 sky-stdlib/Sky/Core/Jwt.sky: issuer
 sky-stdlib/Sky/Core/Jwt.sky: jwtId
 sky-stdlib/Sky/Core/Jwt.sky: subject

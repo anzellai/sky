@@ -64,7 +64,9 @@ database, and XML through `Codec.toXml` / `Codec.fromXml`); `Std.Csv`,
 lossless WebP, decode limits), `Std.Image.Canvas` (draw shapes, text and pasted
 images on the server, v0.29.0) and `Std.Qr`.
 
-**Security and money.** `Std.Auth`; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
+**Security and money.** `Std.Auth`; `Std.Csp` (the Content-Security-Policy
+for `App.withCsp`) and `Std.Hsts` (the Strict-Transport-Security header for
+`App.withHsts`), v0.32.6; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
 `Std.Crypto.Kdf`, `Std.Crypto.Noise` and `Std.Crypto.Cpace`; `Std.Decimal` and
 `Std.Money`.
 
