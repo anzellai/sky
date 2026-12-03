@@ -94,7 +94,7 @@ f_module_ban() {
 
 f_settings() {
   expect_red settings bash "$ROOT/scripts/ci/repo-settings-check.sh" "$FX/repo-settings-scanning-off.json"
-  expect_red settings-no-token env REPO_SETTINGS_READ_TOKEN= bash "$ROOT/scripts/ci/repo-settings-check.sh"
+  expect_red settings-no-admin bash "$ROOT/scripts/ci/repo-settings-check.sh" "$FX/repo-settings-no-admin.json"
 }
 
 f_expiry() {

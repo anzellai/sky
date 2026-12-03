@@ -30,7 +30,13 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # verifies its exact source tree and records CI provenance, never local tests.
 for arg in "$@"; do
     case "$arg" in
-        --ci-run|--ci-run=*) exec python3 -I -B "$REPO_ROOT/scripts/preflight-ci.py" "$@" ;;
+        --ci-run|--ci-run=*)
+            # The repository's security settings (secret scanning, push
+            # protection, Dependabot security updates) must be on before a
+            # tag. Read with the maintainer's own gh login; no stored token.
+            bash "$REPO_ROOT/scripts/ci/repo-settings-check.sh" \
+                || { echo "tag preflight refused: repository security settings" >&2; exit 1; }
+            exec python3 -I -B "$REPO_ROOT/scripts/preflight-ci.py" "$@" ;;
     esac
 done
 

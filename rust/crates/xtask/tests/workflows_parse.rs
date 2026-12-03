@@ -4810,13 +4810,11 @@ fn supply_chain_release_problems(doc: &serde_yaml::Value) -> Vec<String> {
             bad.push(format!("`{name}` does not run `{marker}`"));
         }
     }
-    // gate-supply-chain proves its gates can fail, and checks the repo settings.
+    // gate-supply-chain proves its gates can fail. The repository settings
+    // are checked by the tag preflight instead (see
+    // `the_tag_preflight_checks_the_repository_security_settings`).
     let sc = job_runs(&jobs["gate-supply-chain"]);
-    for want in [
-        "scripts/ci/supply-chain-falsify.sh",
-        "scripts/ci/repo-settings-check.sh",
-        "scripts/ci/sbom.sh",
-    ] {
+    for want in ["scripts/ci/supply-chain-falsify.sh", "scripts/ci/sbom.sh"] {
         if !sc.contains(want) {
             bad.push(format!("`gate-supply-chain` does not run {want}"));
         }
@@ -4851,6 +4849,32 @@ fn supply_chain_release_problems(doc: &serde_yaml::Value) -> Vec<String> {
         }
     }
     bad
+}
+
+/// The repository's security settings (secret scanning, push protection,
+/// Dependabot security updates) are outside the tree, and the workflow token
+/// cannot read them. The tag preflight checks them with the maintainer's own
+/// gh login, before it verifies the release run, so a tag cannot be cut while
+/// one is off and no admin token is stored as a secret.
+#[test]
+fn the_tag_preflight_checks_the_repository_security_settings() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let pre = std::fs::read_to_string(root.join("scripts/preflight-tag.sh"))
+        .expect("read scripts/preflight-tag.sh");
+    let ci_run = pre
+        .find("--ci-run|--ci-run=*)")
+        .expect("preflight-tag.sh has a --ci-run branch");
+    let branch = &pre[ci_run..];
+    let check = branch
+        .find("scripts/ci/repo-settings-check.sh")
+        .expect("the --ci-run branch of preflight-tag.sh runs scripts/ci/repo-settings-check.sh");
+    let verify = branch
+        .find("preflight-ci.py")
+        .expect("the --ci-run branch runs preflight-ci.py");
+    assert!(
+        check < verify,
+        "preflight-tag.sh must check the repository settings before it verifies the release run"
+    );
 }
 
 /// The supply-chain gates block a release: each is in `release: needs:`,

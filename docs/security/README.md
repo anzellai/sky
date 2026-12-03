@@ -33,7 +33,7 @@ check stops the release before anything is published.
 | Code | CodeQL (Go, Rust, JavaScript, Actions) | a HIGH or CRITICAL result |
 | The Docker image | Trivy 0.76.2 | a HIGH or CRITICAL vulnerability that has a fix |
 | Test-only Go modules | `scripts/ci/go-test-module-ban.sh` | miniredis or gopher-lua (or webview_go outside its build-tagged file) reached by a non-test package |
-| Repository settings | `scripts/ci/repo-settings-check.sh` | secret scanning, push protection or Dependabot security updates switched off |
+| Repository settings | `scripts/ci/repo-settings-check.sh`, run by the tag preflight with the maintainer's gh login | secret scanning, push protection or Dependabot security updates switched off |
 | Exceptions | `scripts/ci/advisory-expiry-check.sh` | an ignore entry with no reason, no date, or a date that has passed |
 
 Each check has a falsifier (`scripts/ci/supply-chain-falsify.sh`) that plants

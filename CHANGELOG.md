@@ -20,12 +20,15 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   runtime, a ban on test-only Go modules in shipped code and an expiry check
   on every scanner exception; a dependency change adds cargo-deny and
   OSV-Scanner. The release now waits on three more gates: `gate-supply-chain`
-  (every scan over the whole tree and history, the bundle SBOMs, the
-  repository's security settings, and a falsifier for each check),
+  (every scan over the whole tree and history, the bundle SBOMs, and a
+  falsifier for each check),
   `gate-codeql` (Go, Rust, JavaScript including the runtime's embedded
   browser client, Actions; fails on HIGH or CRITICAL) and `gate-image` (the
   Docker image built from the release archive and scanned with Trivy). Every
-  scanner is pinned by version and SHA-256.
+  scanner is pinned by version and SHA-256. The tag preflight refuses a tag
+  while secret scanning, push protection or Dependabot security updates is
+  off; it reads them with the maintainer's own gh login, so no admin token is
+  stored as a repository secret.
 - **SBOMs and attestations.** Each release publishes CycloneDX SBOMs of the
   compiler (`sbom-sky-compiler.cdx.json`) and the Go runtime
   (`sbom-sky-runtime.cdx.json`) and attests them against every archive. The

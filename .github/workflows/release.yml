@@ -2646,13 +2646,10 @@ jobs:
           # Downloads the public bundle SBOMs and manifests (gh release download).
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/supply-chain.sh release
-      - name: 'Gate — repository security settings (secret scanning, push protection, Dependabot security updates)'
-        env:
-          # A fine-grained token for anzellai/sky with Administration: Read-only.
-          # The workflow's own token cannot read these settings. A missing
-          # secret FAILS this step (scripts/ci/repo-settings-check.sh).
-          REPO_SETTINGS_READ_TOKEN: ${{ secrets.REPO_SETTINGS_READ_TOKEN }}
-        run: bash scripts/ci/repo-settings-check.sh
+      # The repository security settings are checked by the tag preflight
+      # (scripts/preflight-tag.sh runs scripts/ci/repo-settings-check.sh with
+      # the maintainer's own gh login), not here: the workflow token cannot
+      # read them, and a stored admin token is one more secret to guard.
       - name: 'Falsifiers — every supply-chain gate goes red on its planted defect'
         run: bash scripts/ci/supply-chain-falsify.sh
       - name: CycloneDX SBOMs (compiler crates, Go runtime)

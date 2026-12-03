@@ -1030,7 +1030,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/supply-chain.sh release
-      - name: 'Gate — repository security settings'
-        env:
-          REPO_SETTINGS_READ_TOKEN: ${{ secrets.REPO_SETTINGS_READ_TOKEN }}
-        run: bash scripts/ci/repo-settings-check.sh

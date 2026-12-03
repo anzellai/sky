@@ -9,29 +9,24 @@
 #
 # The `security_and_analysis` block is only returned to a caller with
 # administration read access, which the workflow's GITHUB_TOKEN does not have.
-# The token comes from the repository secret REPO_SETTINGS_READ_TOKEN: a
-# fine-grained personal access token for anzellai/sky only, with the
-# repository permission "Administration: Read-only" (and the implied
-# "Metadata: Read-only"), nothing else. A missing token FAILS the check; it is
-# never skipped.
+# So this runs in the tag preflight (scripts/preflight-tag.sh --ci-run), with
+# the maintainer's own `gh` login, and needs no stored token. A login without
+# that access gets no `security_and_analysis` block, and the check FAILS; it
+# is never skipped.
 #
 # Non-provider patterns and validity checks are not available on this
 # repository's plan, so they are not checked.
 #
 # Usage: repo-settings-check.sh [settings.json]
 #   With a file, checks that JSON (the falsifier's fixtures); without one,
-#   fetches the live settings with $REPO_SETTINGS_READ_TOKEN.
+#   fetches the live settings with the caller's gh login.
 set -euo pipefail
 REPO="${SKY_REPO:-anzellai/sky}"
 
 if [ "$#" -ge 1 ]; then
   json="$(cat "$1")"
 else
-  if [ -z "${REPO_SETTINGS_READ_TOKEN:-}" ]; then
-    echo "::error::repo-settings-check: REPO_SETTINGS_READ_TOKEN is not set. Add the repository secret (a fine-grained token for $REPO with Administration: Read-only) and pass it to this step." >&2
-    exit 1
-  fi
-  json="$(GH_TOKEN="$REPO_SETTINGS_READ_TOKEN" gh api "repos/$REPO")" \
+  json="$(gh api "repos/$REPO")" \
     || { echo "::error::repo-settings-check: gh api repos/$REPO failed" >&2; exit 1; }
 fi
 
@@ -40,7 +35,7 @@ import json, sys
 d = json.load(sys.stdin)
 sa = d.get("security_and_analysis")
 if not isinstance(sa, dict):
-    print("::error::repo-settings-check: the response has no security_and_analysis block; the token lacks Administration: Read-only")
+    print("::error::repo-settings-check: the response has no security_and_analysis block; the gh login lacks administration read access to the repository")
     sys.exit(1)
 want = {
     "secret_scanning": "secret scanning",
