@@ -1105,7 +1105,15 @@ pub const ASSERTED_MODULES: &[&str] = &[
 /// last-wins, escaping), `live_document_test.go`, `spa_ssr_document_test.go`,
 /// `webview_document_test.go`, `live_doc_client_test.go` and the browser
 /// gate `scripts/document-e2e.sh` (Sky.Live and web:app), not here.
-pub const DARK_MODULE_CEILING: usize = 76;
+///
+/// Raised 76 -> 78 (v0.32.6, measured 2026-12-03): the new `Std.Csp` and
+/// `Std.Hsts`. Each builds an opaque header value that only `App.withCsp` /
+/// `App.withHsts` (and the `Std.Live` / `Sky.Http.Server` twins) read, and
+/// the header is observable only on a served response. It is covered where
+/// it happens: `runtime-go/rt/app_security_config_test.go` (source checks,
+/// header text) and `rust/crates/sky/tests/app_builders_reach_web_app.rs`
+/// (the installed `Hsts` / `Csp` settings on `web` and `web:app`), not here.
+pub const DARK_MODULE_CEILING: usize = 78;
 
 /// The five modules item 3 named, with the EXACT number of their public symbols
 /// Family S asserts. **Exact, never `>=`** (registry.rs: *"`ty/tests/reject.rs`

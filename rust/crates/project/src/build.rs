@@ -6647,7 +6647,7 @@ init : Model\ninit =\n    { a = 1, b = \"x\", c = [ 1 ], d = Nothing }\n\n\
 bump : Model -> Model\nbump m =\n    { m | a = m.a + 1 }\n\n\
 name m =\n    m.b ++ String.fromInt (List.length m.c)\n\n\
 pair m =\n    ( bump m, name m )\n\n\
-main =\n    Tuple.second (pair (bump init))\n";
+main =\n    case pair (bump init) of\n        ( _, n ) ->\n            n\n";
         for source in [
             "module Main exposing (main)\nmain = \"owned program source\"\n",
             "module Main exposing (main)\nmain = missing\n",
@@ -6660,6 +6660,10 @@ main =\n    Tuple.second (pair (bump init))\n";
                 memo_logs.lock().unwrap().clear();
                 let expected = tracked_reference(&memo_db, module, &cfg);
                 if source == WIDE {
+                    // WIDE must lower clean: a name error stops lowering
+                    // before any body is inferred (v0.32.6). It used
+                    // `Tuple.second`, which the kernel-only fixture has not.
+                    assert!(expected.errors.is_empty(), "{:?}", expected.errors);
                     // The premise: the memo lowering does run the query the
                     // one-shot lowering must not.
                     assert!(memo_logs

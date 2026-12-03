@@ -3005,7 +3005,7 @@ func authResolveLimits(attempts, windowSeconds int) authLimits {
 		if n > authMaxAttempts {
 			n = authMaxAttempts
 		}
-	} else if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("SKY_AUTH_LOGIN_MAX_ATTEMPTS"))); err == nil && v > 0 && v < n {
+	} else if v, err := strconv.Atoi(strings.TrimSpace(skyGetenv("AUTH_LOGIN_MAX_ATTEMPTS"))); err == nil && v > 0 && v < n {
 		n = v
 	}
 	w := authDefaultWindowSeconds

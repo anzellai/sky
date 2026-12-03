@@ -196,6 +196,9 @@ const EFFECT_KERNELS: &[&str] = &[
     // v0.30.0 Std.Admission: the server's admission gate (a per-process
     // limit and hook in front of `/_rpc` and api routes). Server only.
     "Admission",
+    // v0.32.6 Std.Auth kernels (Argon2id hashing, `loginWith`, login limits,
+    // checked token verify), prefix `AuthK_`: server-only, like `Auth`.
+    "AuthK",
 ];
 
 /// **KNOWN-PURE** kernel pseudo-modules — pure computation / pure TEA plumbing

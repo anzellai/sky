@@ -20,22 +20,22 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 
 | metric | value |
 |---|---|
-| surfaces | 209 |
+| surfaces | 211 |
 | covered by the new corpus (>= Asserted) | 199 |
 | verdict `stronger` | 194 |
-| verdict `equal` | 15 |
+| verdict `equal` | 17 |
 | verdict `weaker` | 0 |
-| corpus units | 163 |
-| stdlib modules (denominator) | 140 |
-| stdlib entries (denominator) | 3372 |
+| corpus units | 165 |
+| stdlib modules (denominator) | 142 |
+| stdlib entries (denominator) | 3459 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 8 | 5.7% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1015 | 30.1% |
-| symbols unreferenced under the generous rule | 899 | 26.7% |
+| stdlib modules imported by nothing | 10 | 7.0% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1089 | 31.5% |
+| symbols unreferenced under the generous rule | 973 | 28.1% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 0 | — |
 
 ### Surfaces with zero new cover
@@ -46,7 +46,9 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 - `cli.upgrade-claude`
 - `stdlib.Sky.Core.Io`
 - `stdlib.Std.Cli`
+- `stdlib.Std.Csp`
 - `stdlib.Std.Db.Table`
+- `stdlib.Std.Hsts`
 - `stdlib.Std.Tui`
 - `stdlib.Std.Webview`
 
@@ -57,7 +59,7 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 | table | entries |
 |---|---|
 | stdlib modules owned by exactly one `examples/*` | 28 |
-| stdlib modules owned by exactly one unit of any role | 18 |
+| stdlib modules owned by exactly one unit of any role | 17 |
 | sky.toml sections owned by exactly one unit | 3 |
 | **lost if `examples/` retired** — modules | **0** |
 | **lost if `examples/` retired** — config sections | **2** |
@@ -226,6 +228,7 @@ None.
 | `stdlib.Std.Crypto.Kx` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Noise` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Sign` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Std.Csp` | stdlib | None | None | equal |
 | `stdlib.Std.Css` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Csv` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Db` | stdlib | Asserted | Falsified | stronger |
@@ -237,6 +240,7 @@ None.
 | `stdlib.Std.Decimal` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Durable` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Email` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Std.Hsts` | stdlib | None | None | equal |
 | `stdlib.Std.Html` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Html.Attributes` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Html.Document` | stdlib | None | Asserted | stronger |

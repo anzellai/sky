@@ -537,7 +537,7 @@ for UX/DX/security/scalability, not by accident.
 | **Sky.Live navigation** | Every internal link is `sky-nav` (one persistent SSE per session). Bare `<a href>` only to deliberately leave the app. The URL fragment (`#…`) never reaches the server: read it with `Sub.onFragment toMsg` (at load and on every change; Sky.Live, Sky.Spa and the `Std.App` web targets). The query string is `Sub.onQuery toMsg` (a `Dict String String`, at load and on every change, untrusted input). A view that switches between a table and cards uses `Sub.onBreakpoint [ 600, 900 ] toMsg`: the largest listed width the viewport is at least (0 below all), at load and only when a resize crosses one. `Sub.viewport toMsg` gives the width itself in CSS pixels, at load and after a resize settles (on Sky.Live one server request per settled resize). To move the address bar from `update`, return `Nav.pushUrl "/path"` / `Nav.replaceUrl "/path"` / `Nav.clearFragment` (`Std.Nav`, same-origin only): it routes like a `sky-nav` link, with no reload. For an update-driven scroll, return `Nav.scrollIntoView "target-id"` (or `scrollIntoViewIfNeeded` / `scrollToTop`). It runs after the corresponding DOM commit, including a server answer. Use `Ui.htmlAttribute "id" "target-id"` on the target. No app JavaScript is needed. |
 | **Document language** | Set `lang` and `dir` of the root `<html>` element from the model with `App.withDocument (\model -> [ Document.lang model.locale, Document.dir Document.Ltr ])` (`import Std.Html.Document as Document`; also `Document.class`, `Document.data`, `Document.translate`). Screen readers, browser translation, hyphenation and `:lang()` CSS read the language from `<html>`, not from an element in the view, so do not put `lang` on the root view element. Every web target writes the attributes on the first page and follows a change with no reload (Sky.Live sends the new set with the update that changed it, the Sky.Spa client sets it after the render). A `lang` that is not a well-formed BCP 47 tag, or a `data` name that starts with `sky-`, is not written and is logged once. The last value of a repeated attribute wins. A Sky.Spa page with no `lang` keeps `lang="en"`. Terminal targets ignore it. |
 | **Password forms** | `Ui.form [Ui.onSubmit DoSignIn]` with a typed record; never per-keystroke `onInput` on a password field. The record's fields must be `String`/`Int`/`Float`/`Bool`/`Maybe` of those (`[E2010]`); each is decoded strictly from the control with the same `Ui.name`. |
-| **No raw HTML/JS** | `Std.Ui` HTML-escapes everything. `data-sky-eval` is gone (no runtime path evaluates a string); use `data-sky-path` for URL sync. |
+| **No raw HTML/JS** | `Std.Ui` HTML-escapes everything. `data-sky-eval` is gone (no runtime path evaluates a string); use `data-sky-path` for URL sync. An attribute or tag name that is not a valid name, an inline `on…` handler and `srcdoc` are never written (v0.32.6): bind events with `Std.Html.Events` / `Ui.on…`. |
 | **Third-party JS widgets** | A widget island: `Ui.island { name, id, props } attrs` (or `Html.island`) is an element the widget owns; the server never patches inside it and the client keeps it across re-renders. The widget registers from a same-origin file loaded with `<script defer>` (`window.Sky.island name { mount, update, command, destroy }`; no inline script, strict CSP). Its events arrive as typed Msgs through `Ui.onIslandEvent type decoder toMsg` (a rejected payload is logged and dropped); `Cmd.toIsland id name payload` sends it commands. Its state lives in the browser, so report what matters and feed it back through `props`: a remount starts from `props`. See `docs/skyui/overview.md` (Widget islands). |
 
 The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
@@ -607,7 +607,24 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   and no `'unsafe-inline'`** — the scripts are same-origin files
   (`/_sky/live.<hash>.js`, `spa-boot.<hash>.js`). Send the policy from the
   proxy, or set `SKY_CSP=strict` to have the runtime send it (it never
-  overwrites a policy the app set). See `docs/sky-toml.md`.
+  overwrites a policy the app set). See `docs/sky-toml.md`. In code:
+  `App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])`
+  (`Std.Csp`: `policy` is the strict policy, `allowImages` / `allowFrames` /
+  `allowScripts` / `allowStyles` / `allowFonts` / `allowConnect` /
+  `allowFormAction` add sources, `off` sends none) and
+  `App.withFrameAncestors [ "'self'" ]` for who may frame the app.
+- Security builders (v0.32.6, `Std.App`; `Std.Live` has a twin of each, and
+  `Sky.Http.Server` has the server-wide ones in `listenWith settings`). Behind
+  a proxy: `App.withTrustedProxies [ "10.0.0.0/8" ]` (or
+  `withTrustedProxyHops 1`), else `X-Forwarded-For` is ignored. Over HTTPS:
+  `App.withHsts (Hsts.on 31536000)` (`Std.Hsts`: `on`, `subdomains`, `off`).
+  Limits: `withMaxBody`, `withMaxUpload`, `withEventRate { perSecond, burst }`,
+  `withMaxSessions`, `withRecursionLimit`. A `web:app` server: `withSession
+  "session"`, `withPublicRpc [ "SignIn" ]`, `withClientInput [ … ]`;
+  `withRpcErrorDetail` only while you debug. `withConsoleEmbedOrigin` names the
+  one origin that may frame the console. A bad value stops the app at start
+  with an `InvalidInput` error naming the builder. See
+  `docs/skyapp/overview.md`, "Security builders".
 
 > **`SKY_AUTH_TOKEN_SECRET` is not a runtime setting, and this gate used to say
 > it was.** Nothing in `runtime-go/` reads it: `sky_sid` is unsigned random hex,

@@ -670,7 +670,7 @@
       "tier": "T1"
     },
     "fmt-clean": {
-      "expected_assertions": 411,
+      "expected_assertions": 413,
       "falsifier_mutation": "fmt-clean.unformat-a-tracked-file",
       "falsifier_proven": true,
       "summary": "every tracked .sky file in sky-stdlib/, sky-bundled/, apps/, examples/ and templates/ is already `sky fmt`-clean",
@@ -739,7 +739,7 @@
       "tier": "T1"
     },
     "reject": {
-      "expected_assertions": 123,
+      "expected_assertions": 131,
       "falsifier_mutation": "reject.neutralise-axis",
       "falsifier_proven": true,
       "summary": "every file in the reject corpus is rejected by the type checker",
@@ -782,7 +782,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1406,
+      "expected_assertions": 1456,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -823,7 +823,7 @@
       "tier": "T1"
     },
     "stdlib-bodies": {
-      "expected_assertions": 140,
+      "expected_assertions": 142,
       "falsifier_mutation": "stdlib-bodies.record-missing-field",
       "falsifier_proven": true,
       "summary": "every sky-stdlib module body type-checks (a build trusts stdlib signatures)",
@@ -943,12 +943,6 @@
           "apps:relay"
         ]
       },
-      "Std.Crypto.Sign": {
-        "path": "tests/conformance",
-        "units": [
-          "tests/conformance"
-        ]
-      },
       "Std.Html.Document": {
         "path": "scripts/document-e2e.sh",
         "units": [
@@ -1037,13 +1031,13 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3372,
-    "stdlib_modules": 140,
+    "stdlib_entries": 3459,
+    "stdlib_modules": 142,
     "surfaces_covered": 199,
-    "surfaces_covered_pct": 95.2,
-    "surfaces_equal": 15,
+    "surfaces_covered_pct": 94.3,
+    "surfaces_equal": 17,
     "surfaces_stronger": 194,
-    "surfaces_total": 209,
+    "surfaces_total": 211,
     "surfaces_weaker": 0,
     "units_by_role": {
       "Conformance": 1,
@@ -1051,9 +1045,9 @@
       "FlowTest": 72,
       "Layer1": 1,
       "Layer2": 8,
-      "SkySuite": 9
+      "SkySuite": 11
     },
-    "units_total": 163
+    "units_total": 165
   },
   "surfaces": [
     {
@@ -3473,6 +3467,16 @@
             "strength": 3
           },
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "tests/Jwt (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Std (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -3537,6 +3541,16 @@
             "by": "examples/71-ai-registry (built + run by the example sweep; owns a tests/ suite with real assertions)",
             "class": "Asserted",
             "strength": 3
+          },
+          {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           },
           {
             "by": "tests/Std — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
@@ -3929,6 +3943,11 @@
             "strength": 3
           },
           {
+            "by": "tests/Jwt (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Std (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -3973,6 +3992,11 @@
             "by": "examples/72-ai-support-desk (built + run by the example sweep; owns a tests/ suite with real assertions)",
             "class": "Asserted",
             "strength": 3
+          },
+          {
+            "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           },
           {
             "by": "tests/Std — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
@@ -4407,6 +4431,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Jwt (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Sky (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -4624,6 +4653,11 @@
           },
           {
             "by": "tests/Db — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -5389,6 +5423,16 @@
             "strength": 3
           },
           {
+            "by": "tests/Auth (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "tests/Jwt (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/conformance (gate `conformance`)",
             "class": "Falsified",
             "strength": 4
@@ -5413,6 +5457,16 @@
             "by": "examples/36-composite-server (built + run by the example sweep; owns a tests/ suite with real assertions)",
             "class": "Asserted",
             "strength": 3
+          },
+          {
+            "by": "tests/Auth — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           },
           {
             "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
@@ -7123,6 +7177,16 @@
             "strength": 3
           },
           {
+            "by": "tests/Auth (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "tests/Jwt (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Std (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -7152,6 +7216,16 @@
             "by": "examples/66-slack-agent (built + run by scripts/example-sweep.sh + xtask build-run --run)",
             "class": "Runs",
             "strength": 2
+          },
+          {
+            "by": "tests/Auth — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           },
           {
             "by": "tests/Std — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
@@ -7794,7 +7868,17 @@
             "strength": 4
           },
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Db (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "tests/Jwt (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
           },
@@ -8120,7 +8204,17 @@
             "strength": 0
           },
           {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
             "by": "tests/Db — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -10118,12 +10212,22 @@
             "strength": 4
           },
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Db (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
           },
           {
             "by": "tests/Json (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "tests/Jwt (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
           },
@@ -10249,12 +10353,22 @@
             "strength": 0
           },
           {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
             "by": "tests/Db — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
           {
             "by": "tests/Json — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -12513,6 +12627,11 @@
             "strength": 2
           },
           {
+            "by": "tests/Auth (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/conformance (gate `conformance`)",
             "class": "Falsified",
             "strength": 4
@@ -12542,6 +12661,11 @@
             "by": "examples/52-blog-analytics (built + run by scripts/example-sweep.sh + xtask build-run --run)",
             "class": "Runs",
             "strength": 2
+          },
+          {
+            "by": "tests/Auth — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           },
           {
             "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
@@ -13759,6 +13883,11 @@
         "class": "Falsified",
         "evidence": [
           {
+            "by": "tests/Jwt (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/conformance (gate `conformance`)",
             "class": "Falsified",
             "strength": 4
@@ -13770,6 +13899,11 @@
         "class": "Asserted",
         "evidence": [
           {
+            "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
             "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
             "class": "Asserted",
             "strength": 3
@@ -13780,6 +13914,22 @@
       "description": "the Std.Crypto.Sign public API",
       "id": "stdlib.Std.Crypto.Sign",
       "verdict": "stronger"
+    },
+    {
+      "category": "stdlib",
+      "cover_new": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "cover_today": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "description": "the Std.Csp public API",
+      "id": "stdlib.Std.Csp",
+      "verdict": "equal"
     },
     {
       "category": "stdlib",
@@ -14885,6 +15035,22 @@
       "description": "the Std.Email public API",
       "id": "stdlib.Std.Email",
       "verdict": "stronger"
+    },
+    {
+      "category": "stdlib",
+      "cover_new": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "cover_today": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "description": "the Std.Hsts public API",
+      "id": "stdlib.Std.Hsts",
+      "verdict": "equal"
     },
     {
       "category": "stdlib",
@@ -19963,18 +20129,20 @@
   "surfaces_weaker": [],
   "uncovered": {
     "modules_imported_by_nothing": {
-      "count": 8,
+      "count": 10,
       "modules": [
         "Sky.Core.Basics",
         "Sky.Core.Io",
         "Sky.Core.Path",
         "Std.Cli",
+        "Std.Csp",
         "Std.Db.Migrate",
         "Std.Db.Table",
+        "Std.Hsts",
         "Std.Tui",
         "Std.Webview"
       ],
-      "pct_of_denominator": 5.7
+      "pct_of_denominator": 7.0
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
@@ -19982,7 +20150,7 @@
       "modules": []
     },
     "surfaces_with_zero_new_cover": {
-      "count": 9,
+      "count": 11,
       "surfaces": [
         "cli.console",
         "cli.console-serve",
@@ -19990,7 +20158,9 @@
         "cli.upgrade-claude",
         "stdlib.Sky.Core.Io",
         "stdlib.Std.Cli",
+        "stdlib.Std.Csp",
         "stdlib.Std.Db.Table",
+        "stdlib.Std.Hsts",
         "stdlib.Std.Tui",
         "stdlib.Std.Webview"
       ]
@@ -20217,18 +20387,38 @@
           ]
         },
         "Sky.Http.Server": {
-          "count": 10,
+          "count": 30,
           "symbols": [
             "Cookie",
             "Server",
+            "Settings",
+            "Upload",
             "bytes",
+            "clearLiveSession",
+            "clientIp",
+            "crossSitePost",
             "delete",
+            "headerValues",
+            "listenWith",
             "put",
+            "redirectLocal",
             "rpc",
             "setConsoleAuth",
+            "settings",
             "static",
             "staticNotFound",
-            "use"
+            "uploads",
+            "use",
+            "withConsoleEmbedOrigin",
+            "withCsp",
+            "withDefaultMaxBody",
+            "withDefaultMaxUpload",
+            "withFrameAncestors",
+            "withHsts",
+            "withMaxBody",
+            "withMaxUpload",
+            "withTrustedProxies",
+            "withTrustedProxyHops"
           ]
         },
         "Sky.Http.Server.WebSocket": {
@@ -20575,7 +20765,7 @@
           ]
         },
         "Std.App": {
-          "count": 22,
+          "count": 38,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
@@ -20586,6 +20776,7 @@
             "WebOpts",
             "apiServerRoute",
             "applyAdmission",
+            "applySecurity",
             "applyServerConfig",
             "applySessionLifetime",
             "baseDefaults",
@@ -20597,8 +20788,34 @@
             "terminalDefaults",
             "withAppUrl",
             "withBase",
+            "withClientInput",
+            "withConsoleEmbedOrigin",
+            "withCsp",
+            "withEventRate",
+            "withFrameAncestors",
+            "withHsts",
+            "withMaxBody",
+            "withMaxSessions",
+            "withMaxUpload",
             "withPersistExclude",
-            "withSessionLifetime"
+            "withPublicRpc",
+            "withRecursionLimit",
+            "withRpcErrorDetail",
+            "withSession",
+            "withSessionLifetime",
+            "withTrustedProxies",
+            "withTrustedProxyHops"
+          ]
+        },
+        "Std.Auth": {
+          "count": 6,
+          "symbols": [
+            "LoginOptions",
+            "PasswordHasher",
+            "fromClient",
+            "loginOptions",
+            "loginWith",
+            "withAttemptLimit"
           ]
         },
         "Std.Breaker": {
@@ -20682,6 +20899,22 @@
             "PublicKey",
             "publicKeyFromBytes",
             "secretKeyToBytes"
+          ]
+        },
+        "Std.Csp": {
+          "count": 11,
+          "symbols": [
+            "Policy",
+            "allowConnect",
+            "allowFonts",
+            "allowFormAction",
+            "allowFrames",
+            "allowImages",
+            "allowScripts",
+            "allowStyles",
+            "header",
+            "off",
+            "policy"
           ]
         },
         "Std.Css": {
@@ -20873,6 +21106,16 @@
             "stepValue"
           ]
         },
+        "Std.Hsts": {
+          "count": 5,
+          "symbols": [
+            "Hsts",
+            "header",
+            "off",
+            "on",
+            "subdomains"
+          ]
+        },
         "Std.Html": {
           "count": 37,
           "symbols": [
@@ -21027,7 +21270,7 @@
           ]
         },
         "Std.Live": {
-          "count": 35,
+          "count": 51,
           "symbols": [
             "AppConfig",
             "Route",
@@ -21038,31 +21281,47 @@
             "lifecycle",
             "routeParam",
             "serve",
+            "sessionCookieNames",
             "stop",
             "withAnalytics",
             "withAnalyticsIdentify",
             "withAuthSliding",
+            "withClientInput",
             "withConsoleAuth",
             "withConsoleAuthModel",
+            "withConsoleEmbedOrigin",
+            "withCsp",
             "withDirectSendAllowed",
             "withDocument",
             "withDurable",
             "withEmbedded",
+            "withEventRate",
+            "withFrameAncestors",
             "withGuard",
             "withHead",
+            "withHsts",
             "withIdleEvict",
             "withInput",
+            "withMaxBody",
             "withMaxBodyBytes",
+            "withMaxSessions",
+            "withMaxUpload",
             "withOnNavigate",
             "withPort",
+            "withPublicRpc",
+            "withRecursionLimit",
             "withRefreshOnLoad",
             "withRevocation",
+            "withRpcErrorDetail",
+            "withSession",
             "withSessionTransport",
             "withStatic",
             "withStaticUrl",
             "withStatus",
             "withStore",
             "withStorePath",
+            "withTrustedProxies",
+            "withTrustedProxyHops",
             "withTtl"
           ]
         },
@@ -21452,8 +21711,8 @@
           ]
         }
       },
-      "count": 899,
-      "pct_of_denominator": 26.7
+      "count": 973,
+      "pct_of_denominator": 28.1
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -21710,19 +21969,39 @@
           ]
         },
         "Sky.Http.Server": {
-          "count": 11,
+          "count": 31,
           "symbols": [
             "Cookie",
             "Handler",
             "Server",
+            "Settings",
+            "Upload",
             "bytes",
+            "clearLiveSession",
+            "clientIp",
+            "crossSitePost",
             "delete",
+            "headerValues",
+            "listenWith",
             "put",
+            "redirectLocal",
             "rpc",
             "setConsoleAuth",
+            "settings",
             "static",
             "staticNotFound",
-            "use"
+            "uploads",
+            "use",
+            "withConsoleEmbedOrigin",
+            "withCsp",
+            "withDefaultMaxBody",
+            "withDefaultMaxUpload",
+            "withFrameAncestors",
+            "withHsts",
+            "withMaxBody",
+            "withMaxUpload",
+            "withTrustedProxies",
+            "withTrustedProxyHops"
           ]
         },
         "Sky.Http.Server.WebSocket": {
@@ -22090,7 +22369,7 @@
           ]
         },
         "Std.App": {
-          "count": 25,
+          "count": 41,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -22104,6 +22383,7 @@
             "WebOpts",
             "apiServerRoute",
             "applyAdmission",
+            "applySecurity",
             "applyServerConfig",
             "applySessionLifetime",
             "baseDefaults",
@@ -22115,8 +22395,34 @@
             "terminalDefaults",
             "withAppUrl",
             "withBase",
+            "withClientInput",
+            "withConsoleEmbedOrigin",
+            "withCsp",
+            "withEventRate",
+            "withFrameAncestors",
+            "withHsts",
+            "withMaxBody",
+            "withMaxSessions",
+            "withMaxUpload",
             "withPersistExclude",
-            "withSessionLifetime"
+            "withPublicRpc",
+            "withRecursionLimit",
+            "withRpcErrorDetail",
+            "withSession",
+            "withSessionLifetime",
+            "withTrustedProxies",
+            "withTrustedProxyHops"
+          ]
+        },
+        "Std.Auth": {
+          "count": 6,
+          "symbols": [
+            "LoginOptions",
+            "PasswordHasher",
+            "fromClient",
+            "loginOptions",
+            "loginWith",
+            "withAttemptLimit"
           ]
         },
         "Std.Breaker": {
@@ -22203,6 +22509,22 @@
             "PublicKey",
             "publicKeyFromBytes",
             "secretKeyToBytes"
+          ]
+        },
+        "Std.Csp": {
+          "count": 11,
+          "symbols": [
+            "Policy",
+            "allowConnect",
+            "allowFonts",
+            "allowFormAction",
+            "allowFrames",
+            "allowImages",
+            "allowScripts",
+            "allowStyles",
+            "header",
+            "off",
+            "policy"
           ]
         },
         "Std.Css": {
@@ -22405,6 +22727,16 @@
             "stepValue"
           ]
         },
+        "Std.Hsts": {
+          "count": 5,
+          "symbols": [
+            "Hsts",
+            "header",
+            "off",
+            "on",
+            "subdomains"
+          ]
+        },
         "Std.Html": {
           "count": 62,
           "symbols": [
@@ -22602,7 +22934,7 @@
           ]
         },
         "Std.Live": {
-          "count": 38,
+          "count": 54,
           "symbols": [
             "AppConfig",
             "Route",
@@ -22616,31 +22948,47 @@
             "route",
             "routeParam",
             "serve",
+            "sessionCookieNames",
             "stop",
             "withAnalytics",
             "withAnalyticsIdentify",
             "withAuthSliding",
+            "withClientInput",
             "withConsoleAuth",
             "withConsoleAuthModel",
+            "withConsoleEmbedOrigin",
+            "withCsp",
             "withDirectSendAllowed",
             "withDocument",
             "withDurable",
             "withEmbedded",
+            "withEventRate",
+            "withFrameAncestors",
             "withGuard",
             "withHead",
+            "withHsts",
             "withIdleEvict",
             "withInput",
+            "withMaxBody",
             "withMaxBodyBytes",
+            "withMaxSessions",
+            "withMaxUpload",
             "withOnNavigate",
             "withPort",
+            "withPublicRpc",
+            "withRecursionLimit",
             "withRefreshOnLoad",
             "withRevocation",
+            "withRpcErrorDetail",
+            "withSession",
             "withSessionTransport",
             "withStatic",
             "withStaticUrl",
             "withStatus",
             "withStore",
             "withStorePath",
+            "withTrustedProxies",
+            "withTrustedProxyHops",
             "withTtl"
           ]
         },
@@ -23058,8 +23406,8 @@
           ]
         }
       },
-      "count": 1015,
-      "pct_of_denominator": 30.1
+      "count": 1089,
+      "pct_of_denominator": 31.5
     }
   },
   "units": [
@@ -25105,12 +25453,12 @@
       "db_drivers": [],
       "gate": "sky-suites",
       "id": "tests/Auth",
-      "modules_imported": 3,
+      "modules_imported": 6,
       "path": "tests/Auth",
-      "refs_generous": 15,
-      "refs_qualified": 12,
+      "refs_generous": 38,
+      "refs_qualified": 34,
       "role": "SkySuite",
-      "sky_files": 1,
+      "sky_files": 2,
       "sky_toml_sections": []
     },
     {
@@ -25123,6 +25471,18 @@
       "refs_qualified": 68,
       "role": "SkySuite",
       "sky_files": 6,
+      "sky_toml_sections": []
+    },
+    {
+      "db_drivers": [],
+      "gate": "sky-suites",
+      "id": "tests/Crypto",
+      "modules_imported": 3,
+      "path": "tests/Crypto",
+      "refs_generous": 14,
+      "refs_qualified": 13,
+      "role": "SkySuite",
+      "sky_files": 1,
       "sky_toml_sections": []
     },
     {
@@ -25145,6 +25505,18 @@
       "path": "tests/Json",
       "refs_generous": 13,
       "refs_qualified": 12,
+      "role": "SkySuite",
+      "sky_files": 1,
+      "sky_toml_sections": []
+    },
+    {
+      "db_drivers": [],
+      "gate": "sky-suites",
+      "id": "tests/Jwt",
+      "modules_imported": 8,
+      "path": "tests/Jwt",
+      "refs_generous": 36,
+      "refs_qualified": 33,
       "role": "SkySuite",
       "sky_files": 1,
       "sky_toml_sections": []
