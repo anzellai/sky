@@ -1,9 +1,11 @@
 -- | Sky.Core.Crypto — hash + MAC + signature + symmetric-cipher +
 -- entropy helpers (Layer 3 Sky source).
 --
--- Pure hash + MAC functions (`sha256` / `sha512` / `sha1` / `md5` /
--- `hmacSha256` / `hmacSha512`) return the hex-encoded digest as a
--- plain `String`. `rsaSha256Sign` / `rsaSha256Verify` cover
+-- Pure hash + MAC functions (`sha256` / `sha512` / `hmacSha256` /
+-- `hmacSha512`) return the hex-encoded digest as a plain `String`.
+-- `hmacSha256Verify` checks a MAC in constant time. `legacySha1` and
+-- `legacyMd5` exist for protocols that require them and are not for
+-- security. `rsaSha256Sign` / `rsaSha256Verify` cover
 -- RSASSA-PKCS1-v1_5 (the `RS256` of JWT and signed-request APIs).
 --
 -- Symmetric encryption (AEAD — authenticated, so a tampered ciphertext
@@ -27,7 +29,10 @@ module Sky.Core.Crypto exposing
     , sha512
     , sha1
     , md5
+    , legacySha1
+    , legacyMd5
     , hmacSha256
+    , hmacSha256Verify
     , hmacSha512
     , rsaSha256Sign
     , rsaSha256Verify
@@ -55,6 +60,7 @@ import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
 import Sky.Core.Result exposing (Result(..))
 import Sky.Core.Secret exposing (Secret)
+import Sky.Core.String as String
 
 
 -- ─── Hashes ────────────────────────────────────────────────────────
@@ -68,18 +74,36 @@ sha512 =
     Ffi.kernel "Crypto_sha512"
 
 
--- SHA-1 — for interop only (git object ids, legacy webhook
--- signatures). Not collision-resistant; never use for new security
--- hashing — reach for `sha256` / `sha512`.
-sha1 : String -> String
-sha1 =
+-- | `legacySha1 s` — SHA-1, NOT FOR SECURITY. SHA-1 collisions are
+-- practical (SHAttered, 2017), so never use it to check integrity or to
+-- derive anything secret. It exists for protocols that name it: git object
+-- ids, a legacy webhook signature, the WebSocket handshake. For a new hash
+-- use `sha256` or `sha512`.
+legacySha1 : String -> String
+legacySha1 =
     Ffi.kernel "Crypto_sha1"
 
 
--- MD5 — retained for legacy interoperability only. Not secure.
+-- | `legacyMd5 s` — MD5, NOT FOR SECURITY. MD5 collisions take seconds on
+-- a laptop. It exists for protocols and file formats that name it (a
+-- Content-MD5 header, an old checksum). For a new hash use `sha256`.
+legacyMd5 : String -> String
+legacyMd5 =
+    Ffi.kernel "Crypto_md5"
+
+
+-- | DEPRECATED (v0.32.6): the name hides that SHA-1 is not for security.
+-- Use `legacySha1`; this alias goes in a later release.
+sha1 : String -> String
+sha1 =
+    legacySha1
+
+
+-- | DEPRECATED (v0.32.6): the name hides that MD5 is not for security.
+-- Use `legacyMd5`; this alias goes in a later release.
 md5 : String -> String
 md5 =
-    Ffi.kernel "Crypto_md5"
+    legacyMd5
 
 
 -- ─── MAC ───────────────────────────────────────────────────────────
@@ -95,6 +119,17 @@ hmacSha512 =
     Ffi.kernel "Crypto_hmacSha512"
 
 
+-- | `hmacSha256Verify key message mac` — True when `mac` is the hex
+-- HMAC-SHA256 of `message` under `key`. The comparison runs in constant
+-- time, so a caller that checks a webhook signature this way leaks nothing
+-- about how many leading characters matched. Hex case is ignored.
+--
+--     if Crypto.hmacSha256Verify secret body (Server.header "X-Signature" req |> Maybe.withDefault "") then
+hmacSha256Verify : String -> String -> String -> Bool
+hmacSha256Verify key message mac =
+    constantTimeEqual (hmacSha256 key message) (String.toLower mac)
+
+
 -- Constant-time string compare — use when comparing secrets (tokens,
 -- MACs, password hashes) so an attacker can't leak bytes via timing.
 constantTimeEqual : String -> String -> Bool
@@ -105,14 +140,16 @@ constantTimeEqual =
 -- ─── RSA signatures (RSASSA-PKCS1-v1_5 over SHA-256 — "RS256") ──────
 -- `rsaSha256Sign pemPrivateKey message` → a standard-base64
 -- signature. The PEM may be PKCS#1 or PKCS#8. `Err` on an
--- unparseable key.
+-- unparseable key, and `InvalidInput` for a key under 3072 bits or with
+-- a public exponent that is even or below 3 (v0.32.6).
 rsaSha256Sign : String -> String -> Result Error String
 rsaSha256Sign =
     Ffi.kernel "Crypto_rsaSha256Sign"
 
 
 -- `rsaSha256Verify pemPublicKey message base64Signature` → is the
--- signature valid? `False` on any parse / verification failure.
+-- signature valid? `False` on any parse / verification failure, and for
+-- a key under 2048 bits or with a bad public exponent (v0.32.6).
 rsaSha256Verify : String -> String -> String -> Bool
 rsaSha256Verify =
     Ffi.kernel "Crypto_rsaSha256Verify"
@@ -255,7 +292,11 @@ chacha20Decrypt =
     Ffi.kernel "Crypto_chacha20Decrypt"
 
 
--- | `aesKeyFromPassword password salt` — derive a 32-byte
+-- | DEPRECATED for new data (v0.32.6; warns once per process): use
+-- `keyFromPasswordStrong`. Kept so data already encrypted with it stays
+-- readable.
+--
+-- `aesKeyFromPassword password salt` — derive a 32-byte
 -- AES-256 key from a password + salt via PBKDF2-HMAC-SHA256
 -- with 100 000 iterations. That is below OWASP's recommendation
 -- (600 000 for PBKDF2-HMAC-SHA256); the count is fixed so data
@@ -268,13 +309,16 @@ chacha20Decrypt =
 -- `salt` MUST be unique per user / record
 -- (the 32 hex characters of `randomBytes 16` is the standard
 -- shape).  NOT for password storage — use `Std.Auth.hashPassword`
--- (bcrypt) for that.
+-- (Argon2id) for that.
 aesKeyFromPassword : Secret -> String -> Secret
 aesKeyFromPassword =
     Ffi.kernel "Crypto_aesKeyFromPassword"
 
 
--- | `chachaKeyFromPassword password salt` — same as
+-- | DEPRECATED for new data (v0.32.6; warns once per process): use
+-- `keyFromPasswordStrong`.
+--
+-- `chachaKeyFromPassword password salt` — same as
 -- `aesKeyFromPassword` but the derived key is intended for use
 -- with `chacha20Encrypt`.  Both ciphers use 32-byte keys, so this
 -- is a thin alias for documentation; you can interchange the two

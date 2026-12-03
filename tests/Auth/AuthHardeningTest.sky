@@ -1,0 +1,156 @@
+module Auth.AuthHardeningTest exposing (tests)
+
+-- Std.Auth hardening (v0.32.6), the pure surface: Argon2id by default,
+-- bcrypt still verifies, hashPasswordWith only raises parameters, and
+-- verifyTokenWith checks aud / iss. The sign-in flows (login / loginWith)
+-- are covered by runtime-go/rt/auth_hardening_test.go.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.Jwt as Jwt
+import Sky.Core.Secret as Secret exposing (Secret)
+import Sky.Core.Error exposing (Error, ErrorKind(..))
+import Std.Auth as Auth
+import Sky.Test as Test exposing (Test)
+
+
+secret : Secret
+secret =
+    Secret.unsafeFromString "0123456789abcdef0123456789abcdef"
+
+
+password : String
+password =
+    "correct-horse-1"
+
+
+verifies : String -> Result Error String -> Bool
+verifies pw hash =
+    case hash of
+
+        Ok h ->
+            case Auth.verifyPassword pw h of
+
+                Ok b ->
+                    b
+
+                Err _ ->
+                    False
+
+        Err _ ->
+            False
+
+
+tokenFor : Jwt.Claims -> String
+tokenFor c =
+    Result.withDefault
+        "ENCODE_FAILED"
+        (Auth.signTokenWithClaims (Jwt.hs256 secret) c)
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Auth Argon2id"
+          [ Test.test
+                "hashPassword is Argon2id at the OWASP defaults"
+                (\_ ->
+                    Test.isTrue
+                        (Result.withDefault "" (Auth.hashPassword password)
+                            |> String.startsWith
+                                   "$argon2id$v=19$m=19456,t=2,p=1$"))
+          , Test.test
+                "an Argon2id hash verifies the right password"
+                (\_ ->
+                    Test.isTrue (verifies password (Auth.hashPassword password)))
+          , Test.test
+                "an Argon2id hash refuses a wrong password"
+                (\_ ->
+                    Test.isFalse
+                        (verifies "wrong-horse-1" (Auth.hashPassword password)))
+          , Test.test
+                "a bcrypt hash still verifies"
+                (\_ ->
+                    Test.isTrue
+                        (verifies password (Auth.hashPasswordCost password 10)))
+          , Test.test
+                "hashPasswordWith raises the parameters"
+                (\_ ->
+                    Test.isTrue
+                        (Auth.argon2id |> Auth.withMemoryKiB 32768
+                            |> Auth.withIterations 3
+                            |> (\h -> Auth.hashPasswordWith h password)
+                            |> Result.withDefault ""
+                            |> String.startsWith
+                                   "$argon2id$v=19$m=32768,t=3,p=1$"))
+          , Test.test
+                "hashPasswordWith refuses memory below the default"
+                (\_ ->
+                    Test.expectErrorKind
+                        InvalidInput
+                        (Auth.hashPasswordWith
+                            (Auth.argon2id |> Auth.withMemoryKiB 8192)
+                            password))
+          , Test.test
+                "hashPasswordWith refuses one iteration"
+                (\_ ->
+                    Test.expectErrorKind
+                        InvalidInput
+                        (Auth.hashPasswordWith
+                            (Auth.argon2id |> Auth.withIterations 1)
+                            password))
+          , Test.test
+                "a raised hash verifies"
+                (\_ ->
+                    Test.isTrue
+                        (verifies
+                            password
+                            (Auth.hashPasswordWith
+                                (Auth.argon2id |> Auth.withParallelism 2)
+                                password)))
+          ]
+    , Test.suite
+          "Auth verifyTokenWith"
+          [ Test.test
+                "matching aud and iss verify"
+                (\_ ->
+                    Test.ok
+                        (Auth.verifyTokenWith
+                            { audience = Just "api", issuer = Just "auth" }
+                            secret
+                            (tokenFor
+                                (Jwt.claims |> Jwt.audience "api"
+                                    |> Jwt.issuer "auth"
+                                    |> Jwt.expiresAt 9999999999))))
+          , Test.test
+                "a wrong audience is PermissionDenied"
+                (\_ ->
+                    Test.expectErrorKind
+                        PermissionDenied
+                        (Auth.verifyTokenWith
+                            { audience = Just "api", issuer = Nothing }
+                            secret
+                            (tokenFor
+                                (Jwt.claims |> Jwt.audience "web"
+                                    |> Jwt.expiresAt 9999999999))))
+          , Test.test
+                "a wrong issuer is PermissionDenied"
+                (\_ ->
+                    Test.expectErrorKind
+                        PermissionDenied
+                        (Auth.verifyTokenWith
+                            { audience = Nothing, issuer = Just "auth" }
+                            secret
+                            (tokenFor
+                                (Jwt.claims |> Jwt.issuer "evil"
+                                    |> Jwt.expiresAt 9999999999))))
+          , Test.test
+                "a token with no exp is PermissionDenied"
+                (\_ ->
+                    Test.expectErrorKind
+                        PermissionDenied
+                        (Auth.verifyToken
+                            secret
+                            (tokenFor (Jwt.claims |> Jwt.subject "u1"))))
+          ]
+    ]

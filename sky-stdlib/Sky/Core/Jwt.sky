@@ -2,22 +2,35 @@
 --
 -- A focused, composable JWT module: build a token with a `Claims`
 -- builder, sign it with an `Algorithm`, and verify + time-check on
--- the way back. `HS256` (HMAC) and `RS256` (RSA, the algorithm
--- GitHub Apps / service accounts use) are supported; a new
--- algorithm is just another `Algorithm` constructor — no API churn.
+-- the way back. Three algorithms:
+--
+--   - `EdDSA` (Ed25519, `eddsa` / `eddsaVerify`) — the recommended
+--     choice for a new token another service verifies: small keys, no
+--     shared secret, signatures that cannot be altered (a non-canonical
+--     signature is refused).
+--   - `HS256` (HMAC-SHA256, `hs256`) — one shared secret signs and
+--     verifies. The secret must be at least 32 bytes (RFC 7518 §3.2).
+--   - `RS256` (RSA, `rs256` / `rs256Verify`) — the algorithm GitHub Apps
+--     and service accounts use. Signing needs a key of at least 3072 bits,
+--     verifying at least 2048.
 --
 --   token  = Jwt.encode (Jwt.hs256 secret)
 --                (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt t)
 --   claims = Jwt.decode (Jwt.hs256 secret) now token
 --
--- `decode` verifies the signature AND the `exp` / `nbf` claims
--- against the `now` you pass (unix seconds), then hands back the
--- verified payload JSON — decode it with `Sky.Core.Json.Decode`.
+-- `decode` verifies the header `alg` (it must be the algorithm you pass),
+-- the signature, and the time claims against the `now` you pass (unix
+-- seconds): `exp` is REQUIRED, and `exp` / `nbf` must be integers. It
+-- hands back the verified payload JSON — decode it with
+-- `Sky.Core.Json.Decode`. `decodeWith` adds `aud` / `iss` checks and a
+-- clock-skew leeway.
 module Sky.Core.Jwt exposing
     ( Algorithm
     , hs256
     , rs256
     , rs256Verify
+    , eddsa
+    , eddsaVerify
     , Claims
     , claims
     , withClaim
@@ -30,6 +43,8 @@ module Sky.Core.Jwt exposing
     , jwtId
     , encode
     , decode
+    , DecodeOptions
+    , decodeWith
     )
 
 import Sky.Core.Crypto as Crypto
@@ -41,6 +56,9 @@ import Sky.Core.Result as Result
 import Sky.Core.Json.Encode as JsonEnc
 import Sky.Core.Json.Decode as JsonDec
 import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Maybe as Maybe exposing (Maybe(..))
+import Sky.Core.Bytes as Bytes
+import Std.Crypto.Sign as Sign
 
 -- ─── Algorithm ─────────────────────────────────────────────────────
 -- A signing/verifying algorithm with its key. The key's SECRECY differs by
@@ -57,8 +75,12 @@ type Algorithm
     = HS256 Secret
     | RS256 Secret
     | RS256Pub String
+    | EdDSA Sign.SecretKey
+    | EdDSAPub Sign.PublicKey
 
 
+-- | `hs256 secret` — HMAC-SHA256 with a shared secret. `encode` and
+-- `decode` refuse a secret shorter than 32 bytes with `InvalidInput`.
 hs256 : Secret -> Algorithm
 hs256 secret =
     HS256 secret
@@ -79,6 +101,21 @@ rs256Verify publicKey =
     RS256Pub publicKey
 
 
+-- | `eddsa secretKey` — the Ed25519 SIGNING algorithm (`EdDSA`), for
+-- `encode`. The key is a `Std.Crypto.Sign.SecretKey` (opaque, redacted in
+-- logs). To verify, build `eddsaVerify (Sign.publicKey secretKey)`.
+eddsa : Sign.SecretKey -> Algorithm
+eddsa key =
+    EdDSA key
+
+
+-- | `eddsaVerify publicKey` — the Ed25519 VERIFYING algorithm, for
+-- `decode`. The public key is not a secret.
+eddsaVerify : Sign.PublicKey -> Algorithm
+eddsaVerify key =
+    EdDSAPub key
+
+
 algName : Algorithm -> String
 algName alg =
     case alg of
@@ -91,6 +128,12 @@ algName alg =
 
         RS256Pub _ ->
             "RS256"
+
+        EdDSA _ ->
+            "EdDSA"
+
+        EdDSAPub _ ->
+            "EdDSA"
 
 -- ─── Claims ────────────────────────────────────────────────────────
 -- An ordered set of claims. Registered claims (iss/sub/aud/exp/
@@ -166,7 +209,36 @@ encode alg c =
         signingInput =
             b64uEncode headerJson ++ "." ++ b64uEncode payloadJson
     in
-        Result.map (\sig -> signingInput ++ "." ++ sig) (sign alg signingInput)
+        checkKey alg |> Result.andThen (\_ -> sign alg signingInput)
+            |> Result.map (\sig -> signingInput ++ "." ++ sig)
+
+
+-- The HS256 secret floor (RFC 7518 §3.2: at least the hash output, 256
+-- bits). The RSA floor is in the RSA kernels.
+hs256MinBytes : Int
+hs256MinBytes =
+    32
+
+
+checkKey : Algorithm -> Result Error ()
+checkKey alg =
+    case alg of
+
+        HS256 secret ->
+            let
+                n = Bytes.length (Secret.reveal secret)
+            in
+                if n < hs256MinBytes then
+                    Err
+                        (Error.invalidInput
+                            ("Jwt.hs256: the secret is " ++ String.fromInt n
+                                ++ " bytes; HS256 needs at least 32 (RFC 7518 section 3.2)"))
+
+                else
+                    Ok ()
+
+        _ ->
+            Ok ()
 
 
 claimList : Claims -> List ( String, JsonEnc.Value )
@@ -204,12 +276,58 @@ sign alg input =
                 (Error.unexpected
                     "Jwt.encode: cannot sign with a public verifying key — build the algorithm with `Jwt.rs256 <privateKeyPem>`, not `Jwt.rs256Verify`")
 
+        EdDSA key ->
+            -- Sign.sign hands back the raw 64-byte signature.
+            Ok (b64uEncode (Sign.sign key input))
+
+        EdDSAPub _ ->
+            Err
+                (Error.unexpected
+                    "Jwt.encode: cannot sign with a public verifying key — build the algorithm with `Jwt.eddsa <secretKey>`, not `Jwt.eddsaVerify`")
 
 -- ─── decode + verify ───────────────────────────────────────────────
--- Verify a token's signature and its `exp` / `nbf` against `now`
--- (unix seconds), returning the verified payload JSON.
+-- | Options for `decodeWith`.
+--
+--   - `requireExpiry` — refuse a token with no `exp` (`decode` uses True).
+--   - `audience` — `Just aud`: the `aud` claim (a string, or a list of
+--     strings) must contain `aud`.
+--   - `issuer` — `Just iss`: the `iss` claim must equal `iss`.
+--   - `leeway` — seconds of clock skew allowed on `exp` / `nbf` (0 to 300;
+--     `decode` uses 0).
+type alias DecodeOptions =
+    { requireExpiry : Bool
+    , audience : Maybe String
+    , issuer : Maybe String
+    , leeway : Int
+    }
+
+
+-- | `decode alg now token` — verify the header `alg`, the signature and
+-- the time claims against `now` (unix seconds), returning the verified
+-- payload JSON. `exp` is required; `exp` / `nbf` must be integers.
 decode : Algorithm -> Int -> String -> Result Error String
 decode alg now token =
+    decodeWith
+        { requireExpiry = True
+        , audience = Nothing
+        , issuer = Nothing
+        , leeway = 0
+        }
+        alg
+        now
+        token
+
+
+-- | `decodeWith options alg now token` — `decode` with `aud` / `iss`
+-- checks, an optional expiry and a clock-skew leeway.
+--
+--     Jwt.decodeWith
+--         { requireExpiry = True, audience = Just "api", issuer = Just "auth.example", leeway = 30 }
+--         (Jwt.eddsaVerify publicKey)
+--         now
+--         token
+decodeWith : DecodeOptions -> Algorithm -> Int -> String -> Result Error String
+decodeWith opts alg now token =
     case alg of
 
         RS256 _ ->
@@ -217,22 +335,62 @@ decode alg now token =
                 (Error.unexpected
                     "Jwt.decode: cannot verify with a private signing key — build the algorithm with `Jwt.rs256Verify <publicKeyPem>` for decode")
 
+        EdDSA _ ->
+            Err
+                (Error.unexpected
+                    "Jwt.decode: cannot verify with a private signing key — build the algorithm with `Jwt.eddsaVerify <publicKey>` for decode")
+
         _ ->
             case String.split "." token of
 
                 [ h, p, s ] ->
-                    if not (verify alg (h ++ "." ++ p) s) then
-                        Err
-                            (Error.unexpected
-                                "Jwt.decode: signature verification failed")
+                    checkKey alg |> Result.andThen (\_ -> checkHeader alg h)
+                        |> Result.andThen
+                               (\_ ->
+                                   if not (verify alg (h ++ "." ++ p) s) then
+                                       Err
+                                           (Error.unexpected
+                                               "Jwt.decode: signature verification failed")
 
-                    else
-                        Result.andThen (validateTime now) (b64uDecode p)
+                                   else
+                                       b64uDecode p)
+                        |> Result.andThen (validateClaims opts now)
 
                 _ ->
                     Err
                         (Error.unexpected
                             "Jwt.decode: malformed token — expected three dot-separated segments")
+
+
+-- The header must name exactly the algorithm the caller passed, so a token
+-- can never choose how it is verified (`none`, an HMAC token presented to an
+-- RSA verifier, HS512 for HS256).
+checkHeader : Algorithm -> String -> Result Error ()
+checkHeader alg h =
+    case b64uDecode h
+             |> Result.andThen
+                    (\json ->
+                        JsonDec.decodeString
+                            (JsonDec.field "alg" JsonDec.string)
+                            json
+                            |> Result.mapError
+                                   (\_ ->
+                                       Error.unexpected
+                                           "Jwt.decode: the header has no alg")) of
+
+        Ok name ->
+            if name == algName alg then
+                Ok ()
+
+            else
+                Err
+                    (Error.unexpected
+                        ("Jwt.decode: the header alg is " ++ name
+                            ++ ", expected "
+                            ++ algName alg))
+
+        Err _ ->
+            Err (Error.unexpected "Jwt.decode: malformed header")
 
 
 verify : Algorithm -> String -> String -> Bool
@@ -251,54 +409,167 @@ verify alg input sig =
         RS256Pub publicKey ->
             Crypto.rsaSha256Verify publicKey input (urlToStandard sig)
 
+        EdDSAPub publicKey ->
+            case b64uDecode sig of
+
+                Ok raw ->
+                    Sign.verify publicKey input raw
+
+                Err _ ->
+                    False
+
         RS256 _ ->
             -- A private SIGNING key was handed to the verify path; `decode`
             -- rejects this up front with a clear error, so this is unreachable
             -- from `decode`. Fail closed regardless.
             False
 
+        EdDSA _ ->
+            False
 
--- Reject an expired or not-yet-valid token; absent claims are fine.
-validateTime : Int -> String -> Result Error String
-validateTime now payloadJson =
+-- A registered time claim: absent, an integer, or (refused) another JSON
+-- value.
+type TimeClaim
+    = Absent
+    | At Int
+    | NotAnInteger
+
+
+timeClaim : String -> String -> TimeClaim
+timeClaim name payloadJson =
+    case JsonDec.decodeString (JsonDec.field name JsonDec.value) payloadJson of
+
+        Err _ ->
+            Absent
+
+        Ok _ ->
+            case JsonDec.decodeString
+                     (JsonDec.field name JsonDec.int)
+                     payloadJson of
+
+                Ok ts ->
+                    At ts
+
+                Err _ ->
+                    NotAnInteger
+
+
+-- Check exp / nbf (with the leeway), then aud / iss.
+validateClaims : DecodeOptions -> Int -> String -> Result Error String
+validateClaims opts now payloadJson =
     let
-        expR =
-            JsonDec.decodeString (JsonDec.field "exp" JsonDec.int) payloadJson
-        nbfR =
-            JsonDec.decodeString (JsonDec.field "nbf" JsonDec.int) payloadJson
+        leeway = clampLeeway opts.leeway
     in
-        if pastClaim now expR then
-            Err (Error.unexpected "Jwt.decode: token has expired")
+        case ( timeClaim "exp" payloadJson, timeClaim "nbf" payloadJson ) of
 
-        else if futureClaim now nbfR then
-            Err (Error.unexpected "Jwt.decode: token is not yet valid")
+            ( NotAnInteger, _ ) ->
+                Err
+                    (Error.unexpected
+                        "Jwt.decode: the exp claim is not an integer")
+
+            ( _, NotAnInteger ) ->
+                Err
+                    (Error.unexpected
+                        "Jwt.decode: the nbf claim is not an integer")
+
+            ( Absent, _ ) ->
+                if opts.requireExpiry then
+                    Err
+                        (Error.unexpected
+                            "Jwt.decode: the token has no exp claim")
+
+                else
+                    checkNbf leeway now payloadJson opts
+
+            ( At exp, _ ) ->
+                if now >= exp + leeway then
+                    Err (Error.unexpected "Jwt.decode: token has expired")
+
+                else
+                    checkNbf leeway now payloadJson opts
+
+
+clampLeeway : Int -> Int
+clampLeeway n =
+    if n < 0 then
+        0
+
+    else if n > 300 then
+        300
+
+    else
+        n
+
+
+checkNbf : Int -> Int -> String -> DecodeOptions -> Result Error String
+checkNbf leeway now payloadJson opts =
+    case timeClaim "nbf" payloadJson of
+
+        At nbf ->
+            if now + leeway < nbf then
+                Err (Error.unexpected "Jwt.decode: token is not yet valid")
+
+            else
+                checkAudIss opts payloadJson
+
+        _ ->
+            checkAudIss opts payloadJson
+
+
+checkAudIss : DecodeOptions -> String -> Result Error String
+checkAudIss opts payloadJson =
+    let
+        audOk =
+            case opts.audience of
+
+                Nothing ->
+                    True
+
+                Just want ->
+                    List.member want (audiences payloadJson)
+        issOk =
+            case opts.issuer of
+
+                Nothing ->
+                    True
+
+                Just want ->
+                    case JsonDec.decodeString
+                             (JsonDec.field "iss" JsonDec.string)
+                             payloadJson of
+
+                        Ok iss ->
+                            iss == want
+
+                        Err _ ->
+                            False
+    in
+        if not audOk then
+            Err
+                (Error.unexpected
+                    "Jwt.decode: the aud claim does not name this audience")
+
+        else if not issOk then
+            Err
+                (Error.unexpected
+                    "Jwt.decode: the iss claim is not the expected issuer")
 
         else
             Ok payloadJson
 
 
--- `now` is at or past the claimed time.
-pastClaim : Int -> Result e Int -> Bool
-pastClaim now r =
-    case r of
-
-        Ok ts ->
-            now >= ts
-
-        Err _ ->
-            False
-
-
--- `now` is before the claimed time.
-futureClaim : Int -> Result e Int -> Bool
-futureClaim now r =
-    case r of
-
-        Ok ts ->
-            now < ts
-
-        Err _ ->
-            False
+-- `aud` is a string or a list of strings (RFC 7519 §4.1.3).
+audiences : String -> List String
+audiences payloadJson =
+    JsonDec.decodeString
+        (JsonDec.field
+            "aud"
+            (JsonDec.oneOf
+                [ JsonDec.map (\a -> [ a ]) JsonDec.string
+                , JsonDec.list JsonDec.string
+                ]))
+        payloadJson
+        |> Result.withDefault []
 
 
 -- ─── base64url (RFC 7515 — no padding, URL-safe alphabet) ──────────
