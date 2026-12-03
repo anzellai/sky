@@ -1559,10 +1559,13 @@ jobs:
   # `coverage-ledger --check` step below.
   config-gates:
     runs-on: ubuntu-latest
-    # ~60s cache restore + ~90s release `sky` (cache-warm) + ~50s config-matrix
-    # + ~112s cli-verbs+analytics + three sub-second checks ≈ 6 min. 1.5x with
-    # runner variance ≈ 9; 12 leaves headroom for a cold `cargo test` compile.
-    timeout-minutes: 12
+    # Measured (run 47022223633, after a Go dependency bump): ~35s setup +
+    # ~150s release `sky` + ~105s config-surface + ~105s config-matrix + over
+    # 330s for cli-verbs, analytics, roundtrip, shared-world (~95s alone) and
+    # fmt-clean, with a partly cold Go build cache. Main measured 9-12 min with
+    # a 12 min bound, and this run was cancelled at 12. 20 gives ~1.5x the
+    # cold-cache time.
+    timeout-minutes: 20
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
