@@ -242,21 +242,35 @@ func Sky_Core_Error_TypeInfo(p0 string, p1 string) Sky_Core_Error_TypeInfo_R {
 	return Sky_Core_Error_TypeInfo_R{Expected: p0, Actual: p1}
 }
 
+type Sky_Core_Http_HttpEgress_R struct {
+	AllowMetadata bool     `sky:"allowMetadata,bool"`
+	PublicOnly    bool     `sky:"publicOnly,bool"`
+	AllowPrivate  bool     `sky:"allowPrivate,bool"`
+	SecretHeaders []string `sky:"secretHeaders,[]string"`
+}
+
+func init() { rt.RegisterGobType(Sky_Core_Http_HttpEgress_R{}) }
+
+func Sky_Core_Http_HttpEgress(p0 bool, p1 bool, p2 bool, p3 []string) Sky_Core_Http_HttpEgress_R {
+	return Sky_Core_Http_HttpEgress_R{AllowMetadata: p0, PublicOnly: p1, AllowPrivate: p2, SecretHeaders: p3}
+}
+
 type Sky_Core_Http_HttpRequest_R struct {
-	Method          string                  `sky:"method,string"`
-	Url             string                  `sky:"url,string"`
-	Body            string                  `sky:"body,string"`
-	Headers         []rt.T2[string, string] `sky:"headers,[]rt.T2[string, string]"`
-	Timeout         int                     `sky:"timeout,int"`
-	FollowRedirects bool                    `sky:"followRedirects,bool"`
-	MaxRedirects    int                     `sky:"maxRedirects,int"`
-	MinRemaining    int                     `sky:"minRemaining,int"`
+	Method          string                     `sky:"method,string"`
+	Url             string                     `sky:"url,string"`
+	Body            string                     `sky:"body,string"`
+	Headers         []rt.T2[string, string]    `sky:"headers,[]rt.T2[string, string]"`
+	Timeout         int                        `sky:"timeout,int"`
+	FollowRedirects bool                       `sky:"followRedirects,bool"`
+	MaxRedirects    int                        `sky:"maxRedirects,int"`
+	MinRemaining    int                        `sky:"minRemaining,int"`
+	Egress          Sky_Core_Http_HttpEgress_R `sky:"egress,Sky_Core_Http_HttpEgress_R"`
 }
 
 func init() { rt.RegisterGobType(Sky_Core_Http_HttpRequest_R{}) }
 
-func Sky_Core_Http_HttpRequest(p0 string, p1 string, p2 string, p3 []rt.T2[string, string], p4 int, p5 bool, p6 int, p7 int) Sky_Core_Http_HttpRequest_R {
-	return Sky_Core_Http_HttpRequest_R{Method: p0, Url: p1, Body: p2, Headers: p3, Timeout: p4, FollowRedirects: p5, MaxRedirects: p6, MinRemaining: p7}
+func Sky_Core_Http_HttpRequest(p0 string, p1 string, p2 string, p3 []rt.T2[string, string], p4 int, p5 bool, p6 int, p7 int, p8 Sky_Core_Http_HttpEgress_R) Sky_Core_Http_HttpRequest_R {
+	return Sky_Core_Http_HttpRequest_R{Method: p0, Url: p1, Body: p2, Headers: p3, Timeout: p4, FollowRedirects: p5, MaxRedirects: p6, MinRemaining: p7, Egress: p8}
 }
 
 type Sky_Core_Http_HttpResponse_R = rt.HttpResponse
@@ -1493,6 +1507,10 @@ func Std_App_Route_RouteApi(v0 any, v1 any) Std_App_Route {
 	return Std_App_Route{SkyOwner: "sky:Std.App.Route", Tag: 2, SkyName: "RouteApi", Fields: []any{v0, v1}}
 }
 
+func Std_App_Route_RouteApiCrossSite(v0 any, v1 any) Std_App_Route {
+	return Std_App_Route{SkyOwner: "sky:Std.App.Route", Tag: 3, SkyName: "RouteApiCrossSite", Fields: []any{v0, v1}}
+}
+
 func init() {
 	rt.RegisterAdtOwner("console_app.Std_App_Route", "Std_App_Route", "sky:Std.App.Route")
 	rt.RegisterAdtTag("console_app.Std_App_Route", "RouteStatic", 0)
@@ -1501,6 +1519,8 @@ func init() {
 	rt.RegisterMsgVariant("Std_App_Route", "RouteParam", 1, 2)
 	rt.RegisterAdtTag("console_app.Std_App_Route", "RouteApi", 2)
 	rt.RegisterMsgVariant("Std_App_Route", "RouteApi", 2, 2)
+	rt.RegisterAdtTag("console_app.Std_App_Route", "RouteApiCrossSite", 3)
+	rt.RegisterMsgVariant("Std_App_Route", "RouteApiCrossSite", 3, 2)
 }
 
 type Std_App_SessionTransport int
@@ -1569,12 +1589,13 @@ type Std_App_WebOpts_R struct {
 	Name             rt.SkyMaybe[string]                   `sky:"name,rt.SkyMaybe[string]"`
 	PersistExclude   rt.SkyMaybe[[]string]                 `sky:"persistExclude,rt.SkyMaybe[[]string]"`
 	DirectSend       rt.SkyMaybe[[]string]                 `sky:"directSend,rt.SkyMaybe[[]string]"`
+	Security         []rt.T2[string, string]               `sky:"security,[]rt.T2[string, string]"`
 }
 
 func init() { rt.RegisterGobType(Std_App_WebOpts_R{}) }
 
-func Std_App_WebOpts(p0 int, p1 rt.SkyMaybe[string], p2 rt.SkyMaybe[string], p3 rt.SkyMaybe[string], p4 rt.SkyMaybe[string], p5 rt.SkyMaybe[string], p6 rt.SkyMaybe[int], p7 rt.SkyMaybe[string], p8 rt.SkyMaybe[struct{ PageViews bool }], p9 bool, p10 bool, p11 Std_App_SessionTransport, p12 rt.SkyMaybe[string], p13 rt.SkyMaybe[[]string], p14 rt.SkyMaybe[[]string]) Std_App_WebOpts_R {
-	return Std_App_WebOpts_R{Port: p0, Store: p1, Static: p2, StaticUrl: p3, Ttl: p4, IdleEvict: p5, MaxBodyBytes: p6, InputMode: p7, Analytics: p8, Csrf: p9, Embedded: p10, SessionTransport: p11, Name: p12, PersistExclude: p13, DirectSend: p14}
+func Std_App_WebOpts(p0 int, p1 rt.SkyMaybe[string], p2 rt.SkyMaybe[string], p3 rt.SkyMaybe[string], p4 rt.SkyMaybe[string], p5 rt.SkyMaybe[string], p6 rt.SkyMaybe[int], p7 rt.SkyMaybe[string], p8 rt.SkyMaybe[struct{ PageViews bool }], p9 bool, p10 bool, p11 Std_App_SessionTransport, p12 rt.SkyMaybe[string], p13 rt.SkyMaybe[[]string], p14 rt.SkyMaybe[[]string], p15 []rt.T2[string, string]) Std_App_WebOpts_R {
+	return Std_App_WebOpts_R{Port: p0, Store: p1, Static: p2, StaticUrl: p3, Ttl: p4, IdleEvict: p5, MaxBodyBytes: p6, InputMode: p7, Analytics: p8, Csrf: p9, Embedded: p10, SessionTransport: p11, Name: p12, PersistExclude: p13, DirectSend: p14, Security: p15}
 }
 
 type Std_Html_Attributes_Attribute = rt.SkyADT
@@ -3165,7 +3186,7 @@ func Std_Ui_Chart_sparkline(v_0 Std_Ui_Chart_Cfg_R, v_1 []float64) Std_Ui_Elemen
 		_ = v_12
 		ySpan_7 := /* FFI return */ rt.AsFloat(rt.Sub(any(v_12), any(v_11)))
 		_ = ySpan_7
-		nF_8 := Std_Ui_Chart_intToFloat(rt.Math_maxT(1, (n_2 - 1)))
+		nF_8 := Std_Ui_Chart_intToFloat(rt.Math_maxT(1, rt.SubInt(n_2, 1)))
 		_ = nF_8
 		projected_9 := rt.List_indexedMapT[float64, rt.T2[float64, float64]](func(v_17 int, v_18 float64) rt.T2[float64, float64] {
 			{
@@ -4254,7 +4275,7 @@ func View_spanRowView(v_0 []State_TraceRow_R, v_1 State_TraceRow_R) Std_Ui_Eleme
 		_ = statusErr_2
 		depth_3 := View_spanDepth(v_0, 32, v_1.ParentId)
 		_ = depth_3
-		indent_4 := (depth_3 * 18)
+		indent_4 := rt.MulInt(depth_3, 18)
 		_ = indent_4
 		return Std_Ui_row([]Std_Ui_Attribute{Std_Ui_width(Std_Ui_fill()), Std_Ui_paddingEach(struct {
 			Bottom int
@@ -4350,7 +4371,7 @@ func View_spanDepth(v_0 []State_TraceRow_R, v_1 int, v_2 string) int {
 			if _subj.Tag == 0 {
 				v_4 := _subj.JustValue
 				_ = v_4
-				return (1 + View_spanDepth(v_0, (v_1-1) /* FFI return */, rt.AsString(rt.Field(v_4, "ParentId"))))
+				return rt.AddInt(1, View_spanDepth(v_0, rt.SubInt(v_1, 1) /* FFI return */, rt.AsString(rt.Field(v_4, "ParentId"))))
 			}
 			if _subj.Tag == 1 {
 				return 0
@@ -4543,7 +4564,7 @@ func TracesTab_spanRowView(v_0 []State_TraceRow_R, v_1 State_TraceRow_R) Std_Ui_
 		_ = statusErr_2
 		depth_3 := TracesTab_spanDepth(v_0, 32, v_1.ParentId)
 		_ = depth_3
-		indent_4 := (depth_3 * 18)
+		indent_4 := rt.MulInt(depth_3, 18)
 		_ = indent_4
 		return Std_Ui_row([]Std_Ui_Attribute{Std_Ui_width(Std_Ui_fill()), Std_Ui_paddingEach(struct {
 			Bottom int
@@ -4660,7 +4681,7 @@ func TracesTab_spanDepth(v_0 []State_TraceRow_R, v_1 int, v_2 string) int {
 			if _subj.Tag == 0 {
 				v_4 := _subj.JustValue
 				_ = v_4
-				return (1 + TracesTab_spanDepth(v_0, (v_1-1) /* FFI return */, rt.AsString(rt.Field(v_4, "ParentId"))))
+				return rt.AddInt(1, TracesTab_spanDepth(v_0, rt.SubInt(v_1, 1) /* FFI return */, rt.AsString(rt.Field(v_4, "ParentId"))))
 			}
 			if _subj.Tag == 1 {
 				return 0
@@ -5728,17 +5749,17 @@ func Std_Ui_Chart_maybeCons(v_0 rt.SkyMaybe[Std_Html_Html], v_1 []Std_Html_Html)
 
 func Std_Ui_Chart_axesNodes(v_0 Std_Ui_Chart_Cfg_R) []Std_Html_Html {
 	{
-		plotW_1 := ((v_0.Width - Std_Ui_Chart_plotInset().Left) - Std_Ui_Chart_plotInset().Right)
+		plotW_1 := rt.SubInt(rt.SubInt(v_0.Width, Std_Ui_Chart_plotInset().Left), Std_Ui_Chart_plotInset().Right)
 		_ = plotW_1
-		plotH_2 := ((v_0.Height - Std_Ui_Chart_plotInset().Top) - Std_Ui_Chart_plotInset().Bottom)
+		plotH_2 := rt.SubInt(rt.SubInt(v_0.Height, Std_Ui_Chart_plotInset().Top), Std_Ui_Chart_plotInset().Bottom)
 		_ = plotH_2
 		leftStr_3 := rt.String_fromIntT(Std_Ui_Chart_plotInset().Left)
 		_ = leftStr_3
-		rightStr_4 := rt.String_fromIntT((Std_Ui_Chart_plotInset().Left + plotW_1))
+		rightStr_4 := rt.String_fromIntT(rt.AddInt(Std_Ui_Chart_plotInset().Left, plotW_1))
 		_ = rightStr_4
 		topStr_5 := rt.String_fromIntT(Std_Ui_Chart_plotInset().Top)
 		_ = topStr_5
-		bottomStr_6 := rt.String_fromIntT((Std_Ui_Chart_plotInset().Top + plotH_2))
+		bottomStr_6 := rt.String_fromIntT(rt.AddInt(Std_Ui_Chart_plotInset().Top, plotH_2))
 		_ = bottomStr_6
 		return []Std_Html_Html{Std_Html_node("line", []Std_Html_Attributes_Attribute{Std_Html_Attributes_attribute("x1", leftStr_3), Std_Html_Attributes_attribute("y1", bottomStr_6), Std_Html_Attributes_attribute("x2", rightStr_4), Std_Html_Attributes_attribute("y2", bottomStr_6), Std_Html_Attributes_attribute("stroke", "#9ca3af"), Std_Html_Attributes_attribute("stroke-width", "1")}, []Std_Html_Html{}), Std_Html_node("line", []Std_Html_Attributes_Attribute{Std_Html_Attributes_attribute("x1", leftStr_3), Std_Html_Attributes_attribute("y1", topStr_5), Std_Html_Attributes_attribute("x2", leftStr_3), Std_Html_Attributes_attribute("y2", bottomStr_6), Std_Html_Attributes_attribute("stroke", "#9ca3af"), Std_Html_Attributes_attribute("stroke-width", "1")}, []Std_Html_Html{})}
 	}
@@ -5777,13 +5798,13 @@ func Std_Ui_Chart_plotInset() struct {
 func Std_Ui_Chart_gridLines(v_0 Std_Ui_Chart_Cfg_R) []Std_Html_Html {
 	if v_0.GridLines {
 		{
-			plotH_1 := ((v_0.Height - Std_Ui_Chart_plotInset().Top) - Std_Ui_Chart_plotInset().Bottom)
+			plotH_1 := rt.SubInt(rt.SubInt(v_0.Height, Std_Ui_Chart_plotInset().Top), Std_Ui_Chart_plotInset().Bottom)
 			_ = plotH_1
-			plotW_2 := ((v_0.Width - Std_Ui_Chart_plotInset().Left) - Std_Ui_Chart_plotInset().Right)
+			plotW_2 := rt.SubInt(rt.SubInt(v_0.Width, Std_Ui_Chart_plotInset().Left), Std_Ui_Chart_plotInset().Right)
 			_ = plotW_2
 			x1_3 := rt.String_fromIntT(Std_Ui_Chart_plotInset().Left)
 			_ = x1_3
-			x2_4 := rt.String_fromIntT((Std_Ui_Chart_plotInset().Left + plotW_2))
+			x2_4 := rt.String_fromIntT(rt.AddInt(Std_Ui_Chart_plotInset().Left, plotW_2))
 			_ = x2_4
 			ys_5 := []int{0, 1, 2, 3, 4}
 			_ = ys_5
@@ -5887,9 +5908,9 @@ func Std_Ui_Chart_projectPoint(v_0 int, v_1 int, v_2 rt.T2[float64, float64], v_
 		_ = xSpan_5
 		ySpan_6 := /* FFI return */ rt.AsFloat(rt.Sub(any(v_22), any(v_21)))
 		_ = ySpan_6
-		plotW_7 := ((v_0 - Std_Ui_Chart_plotInset().Left) - Std_Ui_Chart_plotInset().Right)
+		plotW_7 := rt.SubInt(rt.SubInt(v_0, Std_Ui_Chart_plotInset().Left), Std_Ui_Chart_plotInset().Right)
 		_ = plotW_7
-		plotH_8 := ((v_1 - Std_Ui_Chart_plotInset().Top) - Std_Ui_Chart_plotInset().Bottom)
+		plotH_8 := rt.SubInt(rt.SubInt(v_1, Std_Ui_Chart_plotInset().Top), Std_Ui_Chart_plotInset().Bottom)
 		_ = plotH_8
 		plotWf_9 := Std_Ui_Chart_intToFloat(plotW_7)
 		_ = plotWf_9
@@ -9672,7 +9693,7 @@ func Main_update(v_0 State_Msg, v_1 State_Model_R) rt.T2[State_Model_R, any] {
 
 func Main_refetch(v_0 State_Model_R) rt.T2[State_Model_R, any] {
 	{
-		next_1 := func() State_Model_R { _u := v_0; _u.Gen = (v_0.Gen + 1); return _u }()
+		next_1 := func() State_Model_R { _u := v_0; _u.Gen = rt.AddInt(v_0.Gen, 1); return _u }()
 		_ = next_1
 		return rt.T2[State_Model_R, any]{V0: next_1, V1: Main_fetchForTab(next_1, next_1.Tab)}
 	}
@@ -10235,11 +10256,37 @@ func Main_apiGet(v_0 string, v_1 string, v_2 any) rt.SkyTask[Sky_Core_Error_Erro
 }
 
 func Sky_Core_Http_defaultRequest(v_0 string) Sky_Core_Http_HttpRequest_R {
-	return Sky_Core_Http_HttpRequest_R{Method: "GET", Url: v_0, Body: "", Headers: []rt.T2[string, string]{}, Timeout: 30000, FollowRedirects: true, MaxRedirects: 10, MinRemaining: 0}
+	return Sky_Core_Http_HttpRequest_R{Method: "GET", Url: v_0, Body: "", Headers: []rt.T2[string, string]{}, Timeout: 30000, FollowRedirects: true, MaxRedirects: 10, MinRemaining: 0, Egress: Sky_Core_Http_defaultEgress()}
+}
+
+var Sky_Core_Http_defaultEgress__caf rt.LazyCaf[Sky_Core_Http_HttpEgress_R]
+
+func Sky_Core_Http_defaultEgress__cafInit() Sky_Core_Http_HttpEgress_R {
+	return Sky_Core_Http_HttpEgress_R{AllowMetadata: false, PublicOnly: false, AllowPrivate: false, SecretHeaders: []string{}}
+}
+
+func Sky_Core_Http_defaultEgress() Sky_Core_Http_HttpEgress_R {
+	return Sky_Core_Http_defaultEgress__caf.Get(Sky_Core_Http_defaultEgress__cafInit)
 }
 
 func Sky_Core_Http_withBearer(v_0 any, v_1 Sky_Core_Http_HttpRequest_R) Sky_Core_Http_HttpRequest_R {
-	return Sky_Core_Http_withHeader("Authorization", ("Bearer " + rt.Secret_revealT(v_0)), v_1)
+	return Sky_Core_Http_withHeader("Authorization", ("Bearer " + rt.Secret_revealT(v_0)), Sky_Core_Http_markSecretHeader("Authorization", v_1))
+}
+
+func Sky_Core_Http_markSecretHeader(v_0 string, v_1 Sky_Core_Http_HttpRequest_R) Sky_Core_Http_HttpRequest_R {
+	{
+		e_2 := v_1.Egress
+		_ = e_2
+		{
+			_u := v_1
+			_u.Egress = func() Sky_Core_Http_HttpEgress_R {
+				_u := e_2
+				_u.SecretHeaders = rt.List_consT[string](v_0, e_2.SecretHeaders)
+				return _u
+			}()
+			return _u
+		}
+	}
 }
 
 func Sky_Core_Http_withHeader(v_0 string, v_1 string, v_2 Sky_Core_Http_HttpRequest_R) Sky_Core_Http_HttpRequest_R {
@@ -10943,7 +10990,7 @@ func Std_App_withNotFound(v_0 any, _t0 Std_App_App) Std_App_App {
 var Std_App_webDefaults__caf rt.LazyCaf[Std_App_WebOpts_R]
 
 func Std_App_webDefaults__cafInit() Std_App_WebOpts_R {
-	return Std_App_WebOpts_R{Port: (0 - 1), Store: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Static: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), StaticUrl: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Ttl: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), IdleEvict: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), MaxBodyBytes: /* primitive join */ rt.MaybeCoerce[int](rt.Nothing[any]()), InputMode: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Analytics: /* primitive join */ rt.MaybeCoerce[struct{ PageViews bool }](rt.Nothing[any]()), Csrf: true, Embedded: false, SessionTransport: Std_App_SessionTransport_CookieSession, Name: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), PersistExclude: /* primitive join */ rt.MaybeCoerce[[]string](rt.Nothing[any]()), DirectSend: /* primitive join */ rt.MaybeCoerce[[]string](rt.Nothing[any]())}
+	return Std_App_WebOpts_R{Port: rt.NegInt(1), Store: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Static: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), StaticUrl: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Ttl: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), IdleEvict: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), MaxBodyBytes: /* primitive join */ rt.MaybeCoerce[int](rt.Nothing[any]()), InputMode: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), Analytics: /* primitive join */ rt.MaybeCoerce[struct{ PageViews bool }](rt.Nothing[any]()), Csrf: true, Embedded: false, SessionTransport: Std_App_SessionTransport_CookieSession, Name: /* primitive join */ rt.MaybeCoerce[string](rt.Nothing[any]()), PersistExclude: /* primitive join */ rt.MaybeCoerce[[]string](rt.Nothing[any]()), DirectSend: /* primitive join */ rt.MaybeCoerce[[]string](rt.Nothing[any]()), Security: []rt.T2[string, string]{}}
 }
 
 func Std_App_webDefaults() Std_App_WebOpts_R {
@@ -11247,7 +11294,7 @@ func Std_App_runLiveBoot_(v_0 Std_App_App) rt.SkyTask[Sky_Core_Error_Error, stru
 		if _subj.Tag == 0 {
 			v_1 := _subj.JustValue
 			_ = v_1
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Live_app(v_1))
+			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Live_appSecured(v_1))
 		}
 		if _subj.Tag == 1 {
 			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskFail(any(Sky_Core_Error_invalidInput("target 'web' requires a fallback page — add `|> App.withNotFound <page>`"))))
@@ -11405,7 +11452,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					Subscriptions any
 					Update        any
 					View          any
-				}{Init: func(v_27 struct {
+				}{Init: func(v_29 struct {
 					Cookies rt.SkyDict[string]
 					Headers rt.SkyDict[string]
 					Host    string
@@ -11417,36 +11464,36 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					{
 						_t1 := v_0.Init(struct{}{})
 						_ = _t1
-						v_28 := _t1.V0
-						v_29 := _t1.V1
-						_ = v_28
-						_ = v_29
+						v_30 := _t1.V0
+						v_31 := _t1.V1
+						_ = v_30
+						_ = v_31
 						{
 							_subj := v_0.OnRequest
 							if _subj.Tag == 0 {
-								v_30 := _subj.JustValue
-								_ = v_30
+								v_32 := _subj.JustValue
+								_ = v_32
 								{
-									_t2 := v_30(Std_App_requestFromSeed_(v_27))(v_28)
+									_t2 := v_32(Std_App_requestFromSeed_(v_29))(v_30)
 									_ = _t2
-									v_31 := _t2.V0
-									v_32 := _t2.V1
-									_ = v_31
-									_ = v_32
-									return rt.T2[any, any]{V0: v_31, V1: rt.Cmd_batch(any([]any{v_29, v_32}))}
+									v_33 := _t2.V0
+									v_34 := _t2.V1
+									_ = v_33
+									_ = v_34
+									return rt.T2[any, any]{V0: v_33, V1: rt.Cmd_batch(any([]any{v_31, v_34}))}
 								}
 							}
 							if _subj.Tag == 1 {
-								return rt.T2[any, any]{V0: v_28, V1: v_29}
+								return rt.T2[any, any]{V0: v_30, V1: v_31}
 							}
 							panic(rt.Unreachable("case"))
 						}
 					}
-				}, Update: v_0.Update, View: func(v_33 any) Std_Html_Html {
+				}, Update: v_0.Update, View: func(v_35 any) Std_Html_Html {
 					{
 						_subj := v_0.ViewImpl
 						if _subj.Tag == 0 {
-							v_34 := /* generic erase */ func() func(any) Std_Ui_Element {
+							v_36 := /* generic erase */ func() func(any) Std_Ui_Element {
 								_s := any(_subj.Fields[0])
 								if _f, _ok := _s.(func(any) Std_Ui_Element); _ok {
 									return _f
@@ -11456,11 +11503,11 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 								}
 								return rt.CoerceFuncSlot[func(any) Std_Ui_Element](_s)
 							}()
-							_ = v_34
-							return Std_App_renderUiRoot_(v_34(v_33))
+							_ = v_36
+							return Std_App_renderUiRoot_(v_36(v_35))
 						}
 						if _subj.Tag == 1 {
-							v_35 := /* generic erase */ func() func(any) Std_Html_Html {
+							v_37 := /* generic erase */ func() func(any) Std_Html_Html {
 								_s := any(_subj.Fields[0])
 								if _f, _ok := _s.(func(any) Std_Html_Html); _ok {
 									return _f
@@ -11470,11 +11517,11 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 								}
 								return rt.CoerceFuncSlot[func(any) Std_Html_Html](_s)
 							}()
-							_ = v_35
-							return Std_App_renderHtmlRoot_(v_35(v_33))
+							_ = v_37
+							return Std_App_renderHtmlRoot_(v_37(v_35))
 						}
 						if _subj.Tag == 2 {
-							v_36 := /* generic erase */ func() func(any) string {
+							v_38 := /* generic erase */ func() func(any) string {
 								_s := any(_subj.Fields[0])
 								if _f, _ok := _s.(func(any) string); _ok {
 									return _f
@@ -11484,8 +11531,8 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 								}
 								return rt.CoerceFuncSlot[func(any) string](_s)
 							}()
-							_ = v_36
-							return Std_Html_text(v_36(v_33))
+							_ = v_38
+							return Std_Html_text(v_38(v_35))
 						}
 						panic(rt.Unreachable("case"))
 					}
@@ -11496,9 +11543,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withStore__5 := func() any {
 					_subj := w_2.Store
 					if _subj.Tag == 0 {
-						v_37 := _subj.JustValue
-						_ = v_37
-						return rt.Live_withStore(any(v_37), base_4)
+						v_39 := _subj.JustValue
+						_ = v_39
+						return rt.Live_withStore(any(v_39), base_4)
 					}
 					if _subj.Tag == 1 {
 						return base_4
@@ -11509,9 +11556,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withStatic__6 := func() any {
 					_subj := w_2.Static
 					if _subj.Tag == 0 {
-						v_38 := _subj.JustValue
-						_ = v_38
-						return rt.Live_withStatic(any(v_38), withStore__5)
+						v_40 := _subj.JustValue
+						_ = v_40
+						return rt.Live_withStatic(any(v_40), withStore__5)
 					}
 					if _subj.Tag == 1 {
 						return withStore__5
@@ -11522,9 +11569,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withStaticUrl__7 := func() any {
 					_subj := w_2.StaticUrl
 					if _subj.Tag == 0 {
-						v_39 := _subj.JustValue
-						_ = v_39
-						return rt.Live_withStaticUrl(any(v_39), withStatic__6)
+						v_41 := _subj.JustValue
+						_ = v_41
+						return rt.Live_withStaticUrl(any(v_41), withStatic__6)
 					}
 					if _subj.Tag == 1 {
 						return withStatic__6
@@ -11535,9 +11582,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withTtl__8 := func() any {
 					_subj := w_2.Ttl
 					if _subj.Tag == 0 {
-						v_40 := _subj.JustValue
-						_ = v_40
-						return rt.Live_withTtl(any(v_40), withStaticUrl__7)
+						v_42 := _subj.JustValue
+						_ = v_42
+						return rt.Live_withTtl(any(v_42), withStaticUrl__7)
 					}
 					if _subj.Tag == 1 {
 						return withStaticUrl__7
@@ -11548,9 +11595,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withIdle__9 := func() any {
 					_subj := w_2.IdleEvict
 					if _subj.Tag == 0 {
-						v_41 := _subj.JustValue
-						_ = v_41
-						return rt.Live_withIdleEvict(any(v_41), withTtl__8)
+						v_43 := _subj.JustValue
+						_ = v_43
+						return rt.Live_withIdleEvict(any(v_43), withTtl__8)
 					}
 					if _subj.Tag == 1 {
 						return withTtl__8
@@ -11561,9 +11608,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withMaxBody__10 := func() any {
 					_subj := w_2.MaxBodyBytes
 					if _subj.Tag == 0 {
-						v_42 := _subj.JustValue
-						_ = v_42
-						return rt.Live_withMaxBodyBytes(any(v_42), withIdle__9)
+						v_44 := _subj.JustValue
+						_ = v_44
+						return rt.Live_withMaxBodyBytes(any(v_44), withIdle__9)
 					}
 					if _subj.Tag == 1 {
 						return withIdle__9
@@ -11574,9 +11621,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withInputMode__11 := func() any {
 					_subj := w_2.InputMode
 					if _subj.Tag == 0 {
-						v_43 := _subj.JustValue
-						_ = v_43
-						return rt.Live_withInput(any(v_43), withMaxBody__10)
+						v_45 := _subj.JustValue
+						_ = v_45
+						return rt.Live_withInput(any(v_45), withMaxBody__10)
 					}
 					if _subj.Tag == 1 {
 						return withMaxBody__10
@@ -11595,9 +11642,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withAnalytics__13 := func() any {
 					_subj := w_2.Analytics
 					if _subj.Tag == 0 {
-						v_44 := _subj.JustValue
-						_ = v_44
-						return rt.Live_withAnalytics(any(v_44), withPort__12)
+						v_46 := _subj.JustValue
+						_ = v_46
+						return rt.Live_withAnalytics(any(v_46), withPort__12)
 					}
 					if _subj.Tag == 1 {
 						return withPort__12
@@ -11608,9 +11655,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withHead__14 := func() any {
 					_subj := v_0.Head
 					if _subj.Tag == 0 {
-						v_45 := _subj.JustValue
-						_ = v_45
-						return rt.Live_withHead(any(func(_w4 any) any { return any(v_45(_w4)) }), withAnalytics__13)
+						v_47 := _subj.JustValue
+						_ = v_47
+						return rt.Live_withHead(any(func(_w4 any) any { return any(v_47(_w4)) }), withAnalytics__13)
 					}
 					if _subj.Tag == 1 {
 						return withAnalytics__13
@@ -11621,9 +11668,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withDocument__15 := func() any {
 					_subj := v_0.Document
 					if _subj.Tag == 0 {
-						v_46 := _subj.JustValue
-						_ = v_46
-						return rt.Live_withDocument(any(func(_w5 any) any { return any(v_46(_w5)) }), withHead__14)
+						v_48 := _subj.JustValue
+						_ = v_48
+						return rt.Live_withDocument(any(func(_w5 any) any { return any(v_48(_w5)) }), withHead__14)
 					}
 					if _subj.Tag == 1 {
 						return withHead__14
@@ -11634,12 +11681,12 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withGuard__16 := func() any {
 					_subj := v_0.Guard
 					if _subj.Tag == 0 {
-						v_47 := _subj.JustValue
-						_ = v_47
+						v_49 := _subj.JustValue
+						_ = v_49
 						return rt.Live_withGuard(any(func(_w6 any) any {
 							return any(func(_t7 func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]) func(any) any {
 								return func(_w8 any) any { return any(_t7(_w8)) }
-							}(v_47(_w6)))
+							}(v_49(_w6)))
 						}), withDocument__15)
 					}
 					if _subj.Tag == 1 {
@@ -11651,9 +11698,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withNav__17 := func() any {
 					_subj := v_0.OnNavigate
 					if _subj.Tag == 0 {
-						v_48 := _subj.JustValue
-						_ = v_48
-						return rt.Live_withOnNavigate(any(v_48), withGuard__16)
+						v_50 := _subj.JustValue
+						_ = v_50
+						return rt.Live_withOnNavigate(any(v_50), withGuard__16)
 					}
 					if _subj.Tag == 1 {
 						return withGuard__16
@@ -11711,12 +11758,12 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withConsole__19 := func() any {
 					_subj := v_0.ConsoleAuth
 					if _subj.Tag == 0 {
-						v_49 := _subj.JustValue
-						_ = v_49
+						v_51 := _subj.JustValue
+						_ = v_51
 						return rt.Live_withConsoleAuthModel(any(func(_w10 any) any {
 							return any(func(_t11 func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]) func(any) any {
 								return func(_w12 any) any { return any(_t11(_w12)) }
-							}(v_49( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w10))))
+							}(v_51( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w10))))
 						}), withDur__18)
 					}
 					if _subj.Tag == 1 {
@@ -11744,9 +11791,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				withName__22 := func() any {
 					_subj := Std_App_nameIn_(v_0.Configs)
 					if _subj.Tag == 0 {
-						v_50 := _subj.JustValue
-						_ = v_50
-						return rt.Live_withName(any(v_50), withTransport__21)
+						v_52 := _subj.JustValue
+						_ = v_52
+						return rt.Live_withName(any(v_52), withTransport__21)
 					}
 					if _subj.Tag == 1 {
 						return withTransport__21
@@ -11774,11 +11821,50 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					}
 				}()
 				_ = withDirectSend__26
-				return rt.Just[any](withDirectSend__26)
+				security__27 := Std_App_securityIn_(v_0.Configs)
+				_ = security__27
+				withSec__28 := func() any {
+					if rt.List_isEmptyT[rt.T2[string, string]](security__27) {
+						return withDirectSend__26
+					} else {
+						return rt.Std_App_liveWithSecurity(any(security__27), withDirectSend__26)
+					}
+				}()
+				_ = withSec__28
+				return rt.Just[any](withSec__28)
 			}
 		}
 		if _subj.Tag == 1 {
 			return rt.Nothing[any]()
+		}
+		panic(rt.Unreachable("case"))
+	}
+}
+
+func Std_App_securityIn_(v_0 []Std_App_Config) []rt.T2[string, string] {
+	{
+		_subj := v_0
+		if rt.SkyLenT(_subj) == 0 {
+			return []rt.T2[string, string]{}
+		}
+		if (rt.SkyLenT(_subj) >= 1) && (rt.SkyElemT(_subj, 0).Tag == 0) {
+			v_1 := /* generic erase */ rt.Coerce[Std_App_WebOpts_R](rt.SkyElemT(_subj, 0).Fields[0])
+			v_2 := rt.SkyTailSliceT(_subj)
+			_ = v_1
+			_ = v_2
+			return rt.List_appendT[rt.T2[string, string]](v_1.Security, Std_App_securityIn_(v_2))
+		}
+		if (rt.SkyLenT(_subj) >= 1) && (rt.SkyElemT(_subj, 0).Tag == 2) {
+			v_3 := /* generic erase */ rt.Coerce[Std_App_WebOpts_R](rt.SkyElemT(_subj, 0).Fields[0])
+			v_4 := rt.SkyTailSliceT(_subj)
+			_ = v_3
+			_ = v_4
+			return rt.List_appendT[rt.T2[string, string]](v_3.Security, Std_App_securityIn_(v_4))
+		}
+		if rt.SkyLenT(_subj) >= 1 {
+			v_5 := rt.SkyTailSliceT(_subj)
+			_ = v_5
+			return Std_App_securityIn_(v_5)
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -12252,6 +12338,24 @@ func Std_App_liveRoute_(v_0 Std_App_Route) any {
 			_ = v_6
 			return rt.Live_api(any(v_5), any(func(_w1 any) any { return any(v_6( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w1))) }))
 		}
+		if _subj.Tag == 3 {
+			v_7 := /* generic erase */ rt.AsString(_subj.Fields[0])
+			v_8 := /* generic erase */ func() func(Sky_Http_Server_Request_R) rt.SkyTask[Sky_Core_Error_Error, Sky_Http_Server_Response_R] {
+				_s := any(_subj.Fields[1])
+				if _f, _ok := _s.(func(Sky_Http_Server_Request_R) rt.SkyTask[Sky_Core_Error_Error, Sky_Http_Server_Response_R]); _ok {
+					return _f
+				}
+				if _g, _ok := _s.(func(any) any); _ok {
+					return func(_a0 Sky_Http_Server_Request_R) rt.SkyTask[Sky_Core_Error_Error, Sky_Http_Server_Response_R] {
+						return rt.TaskCoerceT[Sky_Core_Error_Error, Sky_Http_Server_Response_R](_g(any(_a0)))
+					}
+				}
+				return rt.CoerceFuncSlot[func(Sky_Http_Server_Request_R) rt.SkyTask[Sky_Core_Error_Error, Sky_Http_Server_Response_R]](_s)
+			}()
+			_ = v_7
+			_ = v_8
+			return rt.Std_App_liveCrossSitePost(rt.Live_api(any(v_7), any(func(_w2 any) any { return any(v_8( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w2))) })))
+		}
 		panic(rt.Unreachable("case"))
 	}
 }
@@ -12396,17 +12500,17 @@ func Std_Admission_decisionCode(v_0 Std_Admission_Decision) int {
 	{
 		_subj := v_0
 		if _subj.Tag == 0 {
-			return (0 - 1)
+			return rt.NegInt(1)
 		}
 		if _subj.Tag == 1 {
 			v_1 := /* generic erase */ rt.AsInt(_subj.Fields[0])
 			_ = v_1
-			return (2 * Std_Admission_nonNegative(v_1))
+			return rt.MulInt(2, Std_Admission_nonNegative(v_1))
 		}
 		if _subj.Tag == 2 {
 			v_2 := /* generic erase */ rt.AsInt(_subj.Fields[0])
 			_ = v_2
-			return ((2 * Std_Admission_nonNegative(v_2)) + 1)
+			return rt.AddInt(rt.MulInt(2, Std_Admission_nonNegative(v_2)), 1)
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -12580,5 +12684,5 @@ func Sky_Config_csrfValue(v_0 bool) string {
 }
 
 func init() {
-	rt.RegisterSkyGobTypes([]any{Sky_Config_Database_Postgres_V{}, Sky_Config_Database_Sqlite_V{}, Sky_Config_Telemetry_Otlp_V{}, Sky_Core_Error_ErrorInfo_R{}, Sky_Core_Error_PanicInfo_R{}, Sky_Core_Error_TypeInfo_R{}, Sky_Core_Http_HttpRequest_R{}, Sky_Http_Server_Request_R{}, Sky_Http_Server_Response_R{}, State_AiAliasEvent_R{}, State_AiAlias_R{}, State_AiCall_R{}, State_AiData_R{}, State_AiEngine_R{}, State_AiEvalCase_R{}, State_AiEval_R{}, State_AiFilter_R{}, State_AiModel_R{}, State_AiReportLink_R{}, State_AiSetting_R{}, State_AiSlot_R{}, State_AiTier_R{}, State_AiTrainingRun_R{}, State_AiVersion_R{}, State_AnalyticsEvent_R{}, State_Analytics_R{}, State_CurrencyTotal_R{}, State_ErrorRow_R{}, State_EventCount_R{}, State_Identity_R{}, State_LogEntry_R{}, State_LogFilter_R{}, State_MetricRow_R{}, State_Model_R{}, State_Msg_AiOpenEval_V{}, State_Msg_AiOpenModel_V{}, State_Msg_AiPickSlot_V{}, State_Msg_AiShowFailed_V{}, State_Msg_GlobalQuery_V{}, State_Msg_GotAi_V{}, State_Msg_GotAnalytics_V{}, State_Msg_GotErrors_V{}, State_Msg_GotIdentity_V{}, State_Msg_GotLogs_V{}, State_Msg_GotMetrics_V{}, State_Msg_GotOverview_V{}, State_Msg_GotServiceStats_V{}, State_Msg_GotTraces_V{}, State_Msg_LogFilterClear_V{}, State_Msg_LogFilterPickSession_V{}, State_Msg_LogFilterQuery_V{}, State_Msg_LogFilterToggleLevel_V{}, State_Msg_PivotToTrace_V{}, State_Msg_SelectRange_V{}, State_Msg_SelectService_V{}, State_Msg_SelectTab_V{}, State_Msg_Tick_V{}, State_Msg_TraceFilterQuery_V{}, State_Overview_R{}, State_Scope_R{}, State_ServiceStat_R{}, State_Store_R{}, State_TraceRow_R{}, Std_Admission_Load_R{}, Std_Ai_Endpoint_Setting_R{}, Std_App_BaseConfig_R{}, Std_App_DesktopOpts_R{}, Std_App_MobileOpts_R{}, Std_App_TerminalOpts_R{}, Std_App_WebOpts_R{}, Std_Live_Console_Identity_R{}, Std_Ui_Chart_Cfg_R{}, Std_Ui_Chart_Series_R{}, Std_Ui_MarkerFlags_R{}, Std_Ui_Nesting_R{}})
+	rt.RegisterSkyGobTypes([]any{Sky_Config_Database_Postgres_V{}, Sky_Config_Database_Sqlite_V{}, Sky_Config_Telemetry_Otlp_V{}, Sky_Core_Error_ErrorInfo_R{}, Sky_Core_Error_PanicInfo_R{}, Sky_Core_Error_TypeInfo_R{}, Sky_Core_Http_HttpEgress_R{}, Sky_Core_Http_HttpRequest_R{}, Sky_Http_Server_Request_R{}, Sky_Http_Server_Response_R{}, State_AiAliasEvent_R{}, State_AiAlias_R{}, State_AiCall_R{}, State_AiData_R{}, State_AiEngine_R{}, State_AiEvalCase_R{}, State_AiEval_R{}, State_AiFilter_R{}, State_AiModel_R{}, State_AiReportLink_R{}, State_AiSetting_R{}, State_AiSlot_R{}, State_AiTier_R{}, State_AiTrainingRun_R{}, State_AiVersion_R{}, State_AnalyticsEvent_R{}, State_Analytics_R{}, State_CurrencyTotal_R{}, State_ErrorRow_R{}, State_EventCount_R{}, State_Identity_R{}, State_LogEntry_R{}, State_LogFilter_R{}, State_MetricRow_R{}, State_Model_R{}, State_Msg_AiOpenEval_V{}, State_Msg_AiOpenModel_V{}, State_Msg_AiPickSlot_V{}, State_Msg_AiShowFailed_V{}, State_Msg_GlobalQuery_V{}, State_Msg_GotAi_V{}, State_Msg_GotAnalytics_V{}, State_Msg_GotErrors_V{}, State_Msg_GotIdentity_V{}, State_Msg_GotLogs_V{}, State_Msg_GotMetrics_V{}, State_Msg_GotOverview_V{}, State_Msg_GotServiceStats_V{}, State_Msg_GotTraces_V{}, State_Msg_LogFilterClear_V{}, State_Msg_LogFilterPickSession_V{}, State_Msg_LogFilterQuery_V{}, State_Msg_LogFilterToggleLevel_V{}, State_Msg_PivotToTrace_V{}, State_Msg_SelectRange_V{}, State_Msg_SelectService_V{}, State_Msg_SelectTab_V{}, State_Msg_Tick_V{}, State_Msg_TraceFilterQuery_V{}, State_Overview_R{}, State_Scope_R{}, State_ServiceStat_R{}, State_Store_R{}, State_TraceRow_R{}, Std_Admission_Load_R{}, Std_Ai_Endpoint_Setting_R{}, Std_App_BaseConfig_R{}, Std_App_DesktopOpts_R{}, Std_App_MobileOpts_R{}, Std_App_TerminalOpts_R{}, Std_App_WebOpts_R{}, Std_Live_Console_Identity_R{}, Std_Ui_Chart_Cfg_R{}, Std_Ui_Chart_Series_R{}, Std_Ui_MarkerFlags_R{}, Std_Ui_Nesting_R{}})
 }
