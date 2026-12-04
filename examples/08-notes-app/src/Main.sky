@@ -490,7 +490,7 @@ serverSettings : Server.Settings
 serverSettings =
     Server.settings
         |> Server.withCsp
-            (Csp.policy |> Csp.allowScripts [ "https://cdn.jsdelivr.net" ])
+               (Csp.policy |> Csp.allowScripts [ "https://cdn.jsdelivr.net" ])
 
 
 main =
