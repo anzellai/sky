@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796378656
+      "proven_at_unix": 1796379107
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -626,6 +626,28 @@
       "observed": "PROVEN",
       "outcome": "as-declared",
       "proven_at_unix": 1796259394
+    },
+    "oracle": {
+      "inputs_files": 179,
+      "inputs_hash": "5a7bd269c8a387796690f1ff4cec342ef5a67a83",
+      "mutation": "oracle.flip-add",
+      "mutations": [
+        "oracle.flip-add"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796379107
+    },
+    "oracle-deep": {
+      "inputs_files": 179,
+      "inputs_hash": "404dda118a7884c923fd7f6e14f9b91e96ec152e",
+      "mutation": "oracle-deep.flip-add",
+      "mutations": [
+        "oracle-deep.flip-add"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796379107
     },
     "periodic-loops-recover-per-cycle": {
       "inputs_files": 1667,

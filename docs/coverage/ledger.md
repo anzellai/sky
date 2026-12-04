@@ -33,10 +33,10 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 10 | 7.0% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1112 | 31.7% |
-| symbols unreferenced under the generous rule | 994 | 28.3% |
-| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 0 | — |
+| stdlib modules imported by nothing | 9 | 6.3% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1098 | 31.3% |
+| symbols unreferenced under the generous rule | 980 | 27.9% |
+| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 1 | — |
 
 ### Surfaces with zero new cover
 
@@ -58,7 +58,7 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 | table | entries |
 |---|---|
 | stdlib modules owned by exactly one `examples/*` | 28 |
-| stdlib modules owned by exactly one unit of any role | 18 |
+| stdlib modules owned by exactly one unit of any role | 19 |
 | sky.toml sections owned by exactly one unit | 3 |
 | **lost if `examples/` retired** — modules | **1** |
 | **lost if `examples/` retired** — config sections | **2** |
@@ -360,6 +360,8 @@ None.
 | `leak-idle` | T1 | PROVEN | — (none declared) |
 | `live-time-every-mutex-survives-a-panic` | T1 | PROVEN | `runtime.periodic-goroutines` · `skylive.session-sse-csrf` |
 | `lsp` | T1 | PROVEN | `lsp` |
+| `oracle` | T1 | PROVEN | `lang.constructs` · `runtime.panic-classes` |
+| `oracle-deep` | T3 | PROVEN | `lang.constructs` · `runtime.panic-classes` |
 | `periodic-loops-recover-per-cycle` | T1 | PROVEN | `runtime.periodic-goroutines` |
 | `reject` | T1 | PROVEN | `compiler.reject` · `compiler.infer` |
 | `roundtrip` | T1 | PROVEN | `compiler.parse` · `lang.constructs` |

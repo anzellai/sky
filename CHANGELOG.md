@@ -159,6 +159,22 @@ Found during P1a (fixed by what the new gates reported):
   version selection lifts a v5.2.1 pin to it.
 - Runtime narrowing: none. The audit reads generated modules; it emits no
   code.
+- **`--ignore <ID>=<YYYY-MM-DD>:<reason>` sets one finding aside until a
+  date** (`sky audit`, and `sky verify` for its audit step; repeatable). The
+  id, the date and the reason are all required, else exit 2. Any id of an OSV
+  group matches the group; a Go toolchain line is set aside only when each of
+  its advisories is. The ignore applies up to and including its UTC day, and
+  the finding prints as `ignored until <date>: <reason>: <finding>` (and is
+  listed under `ignored` in `sky-out/sky-audit.json`). Past the date the
+  ignore no longer applies: the finding fails again, and the expired ignore
+  is a failure that names it even when its finding is gone. It never sets
+  aside "NOT CHECKED". No environment variable, no `sky.toml` key. Tests (red
+  first): `audit::tests` (the value grammar and calendar dates, both flag
+  spellings, alias groups, the toolchain line, the expiry day, a note for an
+  ignore that matches nothing) and `audit_flow.rs` (malformed values exit 2
+  in `sky audit` and `sky verify`, an expired ignore fails offline, and on
+  the vulnerable fixture a live ignore of GO-2025-3553 sets both scanners'
+  findings aside while an expired one brings them back).
 
 
 ### P2: Exhaustiveness by usefulness
@@ -1138,7 +1154,41 @@ Found while checking the strict CSP in a desktop window:
 
 ### P16: Partial core oracle
 
-<!-- P16: pending -->
+- **`xtask oracle`, a partial reference oracle for the pure core.** A
+  small-step evaluator (a CEK machine) over the resolved HIR states the value
+  of `checkValue : String`, or the classified failure, of each program in its
+  subset. The gate builds the same module with the compiler, runs the Go and
+  compares: the same string, or the same failure (NumericOverflow,
+  DivisionByZero). Stdlib functions written in Sky run from their own HIR;
+  the kernels it models are written from the Go runtime's definitions
+  (checked Int, total `//` and `%`, `modBy` with the divisor's sign,
+  code-point strings, `String.toInt`), and bind lines over `Maybe` and
+  `Result` follow the value. Programs come from the welltyped generator
+  (`main` rendered by `checkValue`), the corpus's single-module behavioural
+  cases (taken round-robin over the strata; the oracle must also agree with
+  the corpus generator's constructed value) and 23 fixtures that pin the
+  classified failures and the total operations. What is outside the subset
+  (Float rendering, `Dict`, effects, FFI, the recursion limit, other kernels)
+  is listed in `docs/tooling/oracle.md` and never compared.
+- **Gates.** `oracle` (T1, release `gate-t1-2`: 293 programs, budget 900 s,
+  22 s on a laptop) and `oracle-deep` (T3, nightly `harness-t3` and release
+  `gate-app`: 3,473 programs, budget 2,400 s, 135 s on a laptop). The
+  assertion count is exact (one per program). Falsifier: `oracle.flip-add` /
+  `oracle-deep.flip-add` turn the first `rt.AddInt(` of fixture `add`'s
+  emitted Go into `rt.SubInt(` and rebuild it; the compiled program prints 38
+  where the oracle says 42.
+- **What it found.** No divergence between the oracle and the compiled Go in
+  3,473 programs. The corpus generator's expected values agree with the
+  oracle in every in-subset case. Building it found one oracle model error
+  (a `let` destructure's binders are its pattern's variables), fixed before
+  the first comparison.
+- Found on the way: `SKY_SPA_FORGE_EFFECTS` (P15b's forge counter) was an
+  unclassified env read, so `sky_env_reads_honour_the_prefix` was red on the
+  branch. It is now listed as a fixed-name read that weakens nothing (set by
+  `sky fuzz --forge`; it only appends effect counts to a file).
+- Runtime narrowing: none. The oracle reads the HIR and runs the built
+  programs; it emits no code.
+- Docs: `docs/tooling/oracle.md`, `docs/README.md`.
 
 
 ### P17: Docs and release

@@ -771,6 +771,28 @@
       ],
       "tier": "T1"
     },
+    "oracle": {
+      "expected_assertions": 293,
+      "falsifier_mutation": "oracle.flip-add",
+      "falsifier_proven": true,
+      "summary": "partial reference oracle: the HIR evaluator and the compiled Go agree on every in-subset program",
+      "surfaces": [
+        "lang.constructs",
+        "runtime.panic-classes"
+      ],
+      "tier": "T1"
+    },
+    "oracle-deep": {
+      "expected_assertions": 3473,
+      "falsifier_mutation": "oracle-deep.flip-add",
+      "falsifier_proven": true,
+      "summary": "partial reference oracle, 3000 generated programs and 450 corpus cases (nightly and release)",
+      "surfaces": [
+        "lang.constructs",
+        "runtime.panic-classes"
+      ],
+      "tier": "T3"
+    },
     "periodic-loops-recover-per-cycle": {
       "expected_assertions": 2,
       "falsifier_mutation": "periodic-loops.recover-at-the-goroutine-top-level",
@@ -1017,6 +1039,12 @@
         "path": "apps/relay",
         "units": [
           "apps:relay"
+        ]
+      },
+      "Std.Crypto.Kx.Hybrid": {
+        "path": "tests/Crypto",
+        "units": [
+          "tests/Crypto"
         ]
       },
       "Std.Csp": {
@@ -2695,6 +2723,16 @@
             "strength": 4
           },
           {
+            "by": "gate `oracle`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `oracle-deep`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "gate `sky-verify`",
             "class": "Falsified",
             "strength": 4
@@ -3083,6 +3121,16 @@
             "strength": 4
           },
           {
+            "by": "gate `oracle`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `oracle-deep`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "gate `apps-relay`",
             "class": "Falsified",
             "strength": 4
@@ -3448,6 +3496,11 @@
             "strength": 3
           },
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/conformance (gate `conformance`)",
             "class": "Falsified",
             "strength": 4
@@ -3463,6 +3516,11 @@
       "cover_today": {
         "class": "Asserted",
         "evidence": [
+          {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
           {
             "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
             "class": "Asserted",
@@ -4548,6 +4606,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Db (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -4775,6 +4838,11 @@
           },
           {
             "by": "tests/Auth — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -7379,6 +7447,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Jwt (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -7416,6 +7489,11 @@
           },
           {
             "by": "tests/Auth — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -9306,6 +9384,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Pubsub (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -9538,6 +9621,11 @@
           },
           {
             "by": "tests/Core — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -14076,6 +14164,11 @@
             "strength": 3
           },
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/conformance (gate `conformance`)",
             "class": "Falsified",
             "strength": 4
@@ -14086,6 +14179,11 @@
       "cover_today": {
         "class": "Asserted",
         "evidence": [
+          {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
           {
             "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
             "class": "Asserted",
@@ -14152,6 +14250,11 @@
         "class": "Falsified",
         "evidence": [
           {
+            "by": "tests/Crypto (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "gate `xwing-vectors`",
             "class": "Falsified",
             "strength": 4
@@ -14161,7 +14264,13 @@
       },
       "cover_today": {
         "class": "None",
-        "evidence": [],
+        "evidence": [
+          {
+            "by": "tests/Crypto — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          }
+        ],
         "strength": 0
       },
       "description": "the Std.Crypto.Kx.Hybrid public API",
@@ -20605,25 +20714,26 @@
   "surfaces_weaker": [],
   "uncovered": {
     "modules_imported_by_nothing": {
-      "count": 10,
+      "count": 9,
       "modules": [
         "Sky.Core.Basics",
         "Sky.Core.Io",
         "Sky.Core.Path",
         "Std.Cli",
-        "Std.Crypto.Kx.Hybrid",
         "Std.Db.Migrate",
         "Std.Db.Table",
         "Std.Hsts",
         "Std.Tui",
         "Std.Webview"
       ],
-      "pct_of_denominator": 7.0
+      "pct_of_denominator": 6.3
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
-      "count": 0,
-      "modules": []
+      "count": 1,
+      "modules": [
+        "Std.Crypto.Kx.Hybrid"
+      ]
     },
     "surfaces_with_zero_new_cover": {
       "count": 10,
@@ -21369,25 +21479,6 @@
             "publicKeyToBase64",
             "secretKeyFromBase64",
             "secretKeyToBase64",
-            "secretKeyToBytes"
-          ]
-        },
-        "Std.Crypto.Kx.Hybrid": {
-          "count": 14,
-          "symbols": [
-            "Encapsulated",
-            "KeyPair",
-            "PublicKey",
-            "SecretKey",
-            "decapsulate",
-            "encapsulate",
-            "keypair",
-            "publicKey",
-            "publicKeyFromBase64",
-            "publicKeyFromBytes",
-            "publicKeyToBase64",
-            "publicKeyToBytes",
-            "secretKeyFromBytes",
             "secretKeyToBytes"
           ]
         },
@@ -22227,8 +22318,8 @@
           ]
         }
       },
-      "count": 994,
-      "pct_of_denominator": 28.3
+      "count": 980,
+      "pct_of_denominator": 27.9
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23020,25 +23111,6 @@
             "publicKeyToBase64",
             "secretKeyFromBase64",
             "secretKeyToBase64",
-            "secretKeyToBytes"
-          ]
-        },
-        "Std.Crypto.Kx.Hybrid": {
-          "count": 14,
-          "symbols": [
-            "Encapsulated",
-            "KeyPair",
-            "PublicKey",
-            "SecretKey",
-            "decapsulate",
-            "encapsulate",
-            "keypair",
-            "publicKey",
-            "publicKeyFromBase64",
-            "publicKeyFromBytes",
-            "publicKeyToBase64",
-            "publicKeyToBytes",
-            "secretKeyFromBytes",
             "secretKeyToBytes"
           ]
         },
@@ -23965,8 +24037,8 @@
           ]
         }
       },
-      "count": 1112,
-      "pct_of_denominator": 31.7
+      "count": 1098,
+      "pct_of_denominator": 31.3
     }
   },
   "units": [
@@ -26084,12 +26156,12 @@
       "db_drivers": [],
       "gate": "sky-suites",
       "id": "tests/Crypto",
-      "modules_imported": 3,
+      "modules_imported": 9,
       "path": "tests/Crypto",
-      "refs_generous": 14,
-      "refs_qualified": 13,
+      "refs_generous": 46,
+      "refs_qualified": 42,
       "role": "SkySuite",
-      "sky_files": 1,
+      "sky_files": 2,
       "sky_toml_sections": []
     },
     {

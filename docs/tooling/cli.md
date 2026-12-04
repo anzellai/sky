@@ -499,7 +499,9 @@ pass its path) and it runs, in order, stopping non-zero on the first failure:
    advisory against the Go toolchain's standard library
    ([`audit.md`](audit.md)). It needs the network; an audit that could not
    check fails the step. `--offline` fails it as "not checked",
-   `--skip-audit` leaves it out and prints that it did.
+   `--skip-audit` leaves it out and prints that it did, and `--ignore
+   <ID>=<YYYY-MM-DD>:<reason>` sets a finding aside until a date, as in
+   `sky audit`.
 5. **test** — every `tests/*.sky` suite passes.
 
 ```sh
@@ -523,7 +525,7 @@ In the **compiler repo** (a dir with `examples/`), `sky verify` instead builds
 AND runs every example — the runtime smoke sweep. `sky verify --help` documents
 both modes.
 
-### `sky audit [project] [--offline] [--no-build]`
+### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]...`
 
 Builds the app, then checks each Go module the build generated (`sky-out/`,
 or `.skyapp/<target>/`, and a Sky.Spa app's backend and `js/wasm` frontend)
@@ -534,7 +536,10 @@ library of the Go toolchain on PATH, and each line names the fix (the Go
 release to install, `sky add <module>@<version>`, or `sky upgrade`). It never
 passes without checking: no network, a module that does not load or a host
 with no pinned scanner fails as "NOT CHECKED". `--offline` checks nothing and
-exits 1; `--no-build` audits the last build. The scanners are fetched once
+exits 1; `--no-build` audits the last build. `--ignore <ID>=<YYYY-MM-DD>:<reason>`
+sets one advisory aside up to and including that day, printed as "ignored
+until <date>: <reason>"; past the date it fails the audit, naming the ignore
+(`sky verify` takes the same flag). The scanners are fetched once
 into `~/.cache/sky/audit/`, verified against the release gate's pins. See
 [`audit.md`](audit.md).
 

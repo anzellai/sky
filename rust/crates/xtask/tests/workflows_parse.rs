@@ -5240,7 +5240,9 @@ fn the_production_defaults_gates_run_at_release() {
                     .and_then(|s| s.as_array())
                     .into_iter()
                     .flatten()
-                    .filter(|st| st.get("continue-on-error").and_then(|v| v.as_bool()) != Some(true))
+                    .filter(|st| {
+                        st.get("continue-on-error").and_then(|v| v.as_bool()) != Some(true)
+                    })
                     .filter_map(|st| st.get("run").and_then(|r| r.as_str()))
                     .any(|r| {
                         r.lines()

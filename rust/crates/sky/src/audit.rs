@@ -85,7 +85,8 @@ pub const RECORD: &str = "sky-out/sky-audit.json";
 const SCAN_TIMEOUT: Duration = Duration::from_secs(900);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(600);
 
-pub const USAGE: &str = "sky audit [project] [--offline] [--no-build]
+pub const USAGE: &str =
+    "sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]...
 
 Checks the Go a Sky app builds into for known vulnerabilities:
   govulncheck   (pinned v1.10.0) on each generated Go module: a vulnerability
@@ -101,6 +102,12 @@ module. `sky audit` builds the app first.
 
   --no-build    audit the modules of the last build, do not build
   --offline     check nothing: report every module as not checked, exit 1
+  --ignore <ID>=<YYYY-MM-DD>:<reason>
+                set aside the finding with this advisory id (or an alias of
+                it) up to and including that UTC day, for that reason. It is
+                printed as \"ignored until <date>: <reason>\". Past the date
+                the ignore no longer applies and the audit fails, naming it.
+                Repeat it for each advisory. `sky verify` takes it too.
 
 The scanners are fetched once into the Sky cache (~/.cache/sky/audit) and
 need network access, as does the vulnerability database. When either cannot
@@ -658,9 +665,30 @@ pub fn osv_verdict(json: &str) -> Result<Vec<OsvFinding>, String> {
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub lines: Vec<String>,
-    pub problems: Vec<String>,
+    pub problems: Vec<Problem>,
     pub unchecked: Vec<String>,
+    /// Findings an `--ignore` with a date not yet past set aside, each as
+    /// `ignored until <date>: <reason>: <finding>`.
+    pub ignored: Vec<String>,
     pub modules: usize,
+}
+
+/// A finding the audit fails on, and the advisories it is about.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Problem {
+    /// Each advisory, as its alias group (`GO-2025-3553`, `GHSA-…`). Empty
+    /// for a problem no `--ignore` can set aside (an expired ignore).
+    pub advisories: Vec<Vec<String>>,
+    pub text: String,
+}
+
+impl From<&str> for Problem {
+    fn from(text: &str) -> Problem {
+        Problem {
+            advisories: Vec::new(),
+            text: text.to_string(),
+        }
+    }
 }
 
 impl Report {
@@ -750,28 +778,34 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
                          or the module does not load): {}",
                         last_line(&o.stderr)
                     )),
-                    Ok(o) => {
-                        match govuln_verdict(&String::from_utf8_lossy(&o.stdout)) {
-                            Err(e) => r.unchecked.push(format!("{label}: {e}")),
-                            Ok(v) => {
-                                if !v.stdlib.is_empty() {
-                                    let ids: Vec<&str> =
-                                        v.stdlib.iter().map(|f| f.id.as_str()).collect();
-                                    let fix = match toolchain_fix(&v.stdlib) {
-                                    Some(g) => format!("install {g} or later (https://go.dev/dl/) and build again"),
+                    Ok(o) => match govuln_verdict(&String::from_utf8_lossy(&o.stdout)) {
+                        Err(e) => r.unchecked.push(format!("{label}: {e}")),
+                        Ok(v) => {
+                            if !v.stdlib.is_empty() {
+                                let ids: Vec<&str> =
+                                    v.stdlib.iter().map(|f| f.id.as_str()).collect();
+                                let fix = match toolchain_fix(&v.stdlib) {
+                                    Some(g) => format!(
+                                        "install {g} or later (https://go.dev/dl/) and build again"
+                                    ),
                                     None => "one of them has no fixed Go release yet".to_string(),
                                 };
-                                    r.problems.push(format!(
+                                r.problems.push(Problem {
+                                    advisories: ids.iter().map(|i| vec![i.to_string()]).collect(),
+                                    text: format!(
                                     "{label}: the Go toolchain {} has {} known standard-library \
                                      advisor{} ({}): {fix}",
                                     if v.go_version.is_empty() { "on PATH" } else { &v.go_version },
                                     ids.len(),
                                     if ids.len() == 1 { "y" } else { "ies" },
                                     ids.join(", ")
-                                ));
-                                }
-                                for f in &v.called {
-                                    r.problems.push(format!(
+                                ),
+                                });
+                            }
+                            for f in &v.called {
+                                r.problems.push(Problem {
+                                    advisories: vec![vec![f.id.clone()]],
+                                    text: format!(
                                         "{label}: {} {} {} is called ({}): {}; {}",
                                         f.module,
                                         f.version,
@@ -779,25 +813,25 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
                                         f.symbol.as_deref().unwrap_or("?"),
                                         f.summary,
                                         fix_hint(&f.module, f.fixed.as_deref(), &declared)
-                                    ));
-                                }
-                                for f in &v.present {
-                                    r.lines.push(format!(
-                                        "{label}: note: {} {} {} is present, not called",
-                                        f.module, f.version, f.id
-                                    ));
-                                }
+                                    ),
+                                });
+                            }
+                            for f in &v.present {
                                 r.lines.push(format!(
-                                    "{label}: govulncheck {GOVULNCHECK_VERSION} ran against {}",
-                                    if v.go_version.is_empty() {
-                                        "the Go on PATH".to_string()
-                                    } else {
-                                        v.go_version.clone()
-                                    }
+                                    "{label}: note: {} {} {} is present, not called",
+                                    f.module, f.version, f.id
                                 ));
                             }
+                            r.lines.push(format!(
+                                "{label}: govulncheck {GOVULNCHECK_VERSION} ran against {}",
+                                if v.go_version.is_empty() {
+                                    "the Go on PATH".to_string()
+                                } else {
+                                    v.go_version.clone()
+                                }
+                            ));
                         }
-                    }
+                    },
                 }
             }
         }
@@ -840,14 +874,18 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
                                 ));
                             }
                             for f in fs {
-                                r.problems.push(format!(
-                                    "{label}: {} {} has {} ({}): {}",
-                                    f.module,
-                                    f.version,
-                                    f.ids.join(" / "),
-                                    f.summary,
-                                    fix_hint(&f.module, f.fixed.as_deref(), &declared)
-                                ));
+                                r.problems.push(Problem {
+                                    text: format!(
+                                        "{label}: {} {} has {} ({}): {}",
+                                        f.module,
+                                        f.version,
+                                        f.ids.join(" / "),
+                                        f.summary,
+                                        fix_hint(&f.module, f.fixed.as_deref(), &declared)
+                                    ),
+                                    // One OSV group: the ids are aliases of one advisory.
+                                    advisories: vec![f.ids.clone()],
+                                });
                             }
                             r.lines
                                 .push(format!("{label}: osv-scanner {OSV_VERSION} checked go.mod"));
@@ -860,16 +898,191 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
     r
 }
 
+/// `" (N ignored until a date)"` when the report set findings aside.
+pub fn ignored_suffix(r: &Report) -> String {
+    if r.ignored.is_empty() {
+        String::new()
+    } else {
+        format!(" ({} ignored until a date, listed above)", r.ignored.len())
+    }
+}
+
 /// Print `r` (indented by `indent`).
 pub fn print_report(r: &Report, indent: &str) {
     for l in &r.lines {
         println!("{indent}{l}");
     }
+    for i in &r.ignored {
+        println!("{indent}{i}");
+    }
     for p in &r.problems {
-        println!("{indent}VULNERABLE: {p}");
+        println!("{indent}VULNERABLE: {}", p.text);
     }
     for u in &r.unchecked {
         println!("{indent}NOT CHECKED: {u}");
+    }
+}
+
+// ── Ignores ─────────────────────────────────────────────────────────────────
+
+/// One `--ignore <ID>=<YYYY-MM-DD>:<reason>`: the advisory `id` is set aside
+/// until the end of `until` (UTC), for `reason`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ignore {
+    pub id: String,
+    pub until: String,
+    pub reason: String,
+}
+
+/// `YYYY-MM-DD`, a real day of the Gregorian calendar.
+fn valid_date(d: &str) -> bool {
+    let b = d.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let num = |r: std::ops::Range<usize>| -> Option<u32> {
+        let s = &d[r];
+        if s.bytes().all(|c| c.is_ascii_digit()) {
+            s.parse().ok()
+        } else {
+            None
+        }
+    };
+    let (Some(y), Some(m), Some(day)) = (num(0..4), num(5..7), num(8..10)) else {
+        return false;
+    };
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+/// Read one `--ignore` value: `<ID>=<YYYY-MM-DD>:<reason>`. Every part is
+/// required: an ignore with no expiry or no reason is refused.
+pub fn parse_ignore(s: &str) -> Result<Ignore, String> {
+    const FORM: &str = "write it as --ignore <ID>=<YYYY-MM-DD>:<reason>, for example \
+                        --ignore GO-2025-3553=2027-01-31:\"not reachable from the app\"";
+    let Some((id, rest)) = s.split_once('=') else {
+        return Err(format!(
+            "`--ignore {s}` has no expiry date and no reason; {FORM}"
+        ));
+    };
+    let id = id.trim();
+    if id.is_empty() || id.chars().any(|c| c.is_whitespace()) {
+        return Err(format!(
+            "`--ignore {s}` does not start with an advisory id (GO-…, GHSA-…, CVE-…); {FORM}"
+        ));
+    }
+    let (date, reason) = match rest.split_once(':') {
+        Some((d, r)) => (d, r),
+        None if valid_date(rest) => return Err(format!("`--ignore {s}` has no reason; {FORM}")),
+        None => (rest, ""),
+    };
+    if !valid_date(date) {
+        return Err(format!(
+            "`--ignore {s}`: `{date}` is not a date of the form YYYY-MM-DD; {FORM}"
+        ));
+    }
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err(format!("`--ignore {s}` has no reason; {FORM}"));
+    }
+    Ok(Ignore {
+        id: id.to_string(),
+        until: date.to_string(),
+        reason: reason.to_string(),
+    })
+}
+
+/// Every `--ignore <value>` and `--ignore=<value>` in `args`, in order.
+pub fn ignore_args(args: &[String]) -> Result<Vec<Ignore>, String> {
+    let mut out = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let value = if a == "--ignore" {
+            match it.next() {
+                Some(v) if !v.starts_with('-') => v.as_str(),
+                _ => {
+                    return Err(
+                        "`--ignore` needs a value: --ignore <ID>=<YYYY-MM-DD>:<reason>".into(),
+                    )
+                }
+            }
+        } else if let Some(v) = a.strip_prefix("--ignore=") {
+            v
+        } else {
+            continue;
+        };
+        out.push(parse_ignore(value)?);
+    }
+    Ok(out)
+}
+
+/// Apply `ignores` to `r` on the UTC day `today` (`YYYY-MM-DD`).
+///
+/// * An ignore applies up to and including its date. A problem is set aside
+///   when each of its advisories has an id (or an alias) under a live ignore;
+///   it moves to `r.ignored` as `ignored until <date>: <reason>: <finding>`.
+/// * An ignore past its date no longer applies, and it is itself a problem
+///   that names it, whether or not its finding is still there: an expired
+///   ignore must be renewed with a new reason, or removed.
+/// * A live ignore that matches no finding is a note, not a failure.
+/// * Nothing sets aside a "not checked": an ignore is about a known finding.
+pub fn apply_ignores(r: &mut Report, ignores: &[Ignore], today: &str) {
+    let (live, expired): (Vec<&Ignore>, Vec<&Ignore>) =
+        ignores.iter().partition(|i| i.until.as_str() >= today);
+    let mut used: Vec<bool> = vec![false; live.len()];
+    let mut kept = Vec::new();
+    for p in std::mem::take(&mut r.problems) {
+        let mut hits: Vec<usize> = Vec::new();
+        let covered = !p.advisories.is_empty()
+            && p.advisories.iter().all(|group| {
+                match live.iter().position(|i| group.iter().any(|g| *g == i.id)) {
+                    Some(k) => {
+                        if !hits.contains(&k) {
+                            hits.push(k);
+                        }
+                        true
+                    }
+                    None => false,
+                }
+            });
+        if covered {
+            let why: Vec<String> = hits
+                .iter()
+                .map(|&k| {
+                    used[k] = true;
+                    format!("ignored until {}: {}", live[k].until, live[k].reason)
+                })
+                .collect();
+            r.ignored.push(format!("{}: {}", why.join("; "), p.text));
+        } else {
+            kept.push(p);
+        }
+    }
+    r.problems = kept;
+    for i in expired {
+        r.problems.push(Problem {
+            advisories: Vec::new(),
+            text: format!(
+                "the ignore of {} expired on {} (reason given: {}), so it no longer applies: \
+                 fix the finding, or renew the ignore with a new date and reason",
+                i.id, i.until, i.reason
+            ),
+        });
+    }
+    for (k, i) in live.iter().enumerate() {
+        if !used[k] {
+            r.lines.push(format!(
+                "note: --ignore {} (until {}) matched no finding; remove it when it is no longer needed",
+                i.id, i.until
+            ));
+        }
     }
 }
 
@@ -893,7 +1106,8 @@ pub fn write_record(root: &Path, modules: &[Module], r: &Report) {
             "dir": rel(root, &m.dir),
             "go_mod_sha256": go_mod_hash(&m.dir),
         })).collect::<Vec<_>>(),
-        "problems": r.problems,
+        "problems": r.problems.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
+        "ignored": r.ignored,
         "unchecked": r.unchecked,
     });
     let p = root.join(RECORD);
@@ -973,15 +1187,31 @@ pub fn cmd_audit(args: &[String]) -> ExitCode {
     }
     let offline = args.iter().any(|a| a == "--offline");
     let no_build = args.iter().any(|a| a == "--no-build");
-    if let Some(bad) = args
-        .iter()
-        .find(|a| a.starts_with('-') && !matches!(a.as_str(), "--offline" | "--no-build"))
-    {
-        eprintln!("sky audit: unknown flag `{bad}`\n\n{USAGE}");
-        return ExitCode::from(2);
+    let ignores = match ignore_args(args) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("sky audit: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut positional: Vec<&String> = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--offline" | "--no-build" => {}
+            "--ignore" => {
+                it.next();
+            }
+            s if s.starts_with("--ignore=") => {}
+            s if s.starts_with('-') => {
+                eprintln!("sky audit: unknown flag `{s}`\n\n{USAGE}");
+                return ExitCode::from(2);
+            }
+            _ => positional.push(a),
+        }
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let root = match args.iter().find(|a| !a.starts_with('-')) {
+    let root = match positional.first() {
         Some(p) => PathBuf::from(p),
         None => cwd.clone(),
     };
@@ -1014,14 +1244,16 @@ pub fn cmd_audit(args: &[String]) -> ExitCode {
         }
     }
     let modules = generated_modules(&root, &["sky-out"]);
-    let r = audit_modules(&root, &modules, offline);
+    let mut r = audit_modules(&root, &modules, offline);
+    apply_ignores(&mut r, &ignores, &project::diagram::today_utc());
     write_record(&root, &modules, &r);
     print_report(&r, "  ");
     println!();
     if r.passed() {
         println!(
-            "✓ audit passed: {} Go module(s), no known vulnerability",
-            r.modules
+            "✓ audit passed: {} Go module(s), no known vulnerability{}",
+            r.modules,
+            ignored_suffix(&r)
         );
         ExitCode::SUCCESS
     } else if r.problems.is_empty() {
@@ -1259,5 +1491,199 @@ mod tests {
         std::fs::write(d.join("sky-out/go.mod"), "module sky-app\n\nrequire x v2\n").unwrap();
         assert!(matches!(doctor_status(&d), Some(DoctorStatus::Stale(_))));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn ig(id: &str, until: &str, reason: &str) -> Ignore {
+        Ignore {
+            id: id.into(),
+            until: until.into(),
+            reason: reason.into(),
+        }
+    }
+
+    #[test]
+    fn an_ignore_needs_an_id_a_real_date_and_a_reason() {
+        assert_eq!(
+            parse_ignore("GO-2025-3553=2027-01-31:no fix upstream; not reachable").unwrap(),
+            ig(
+                "GO-2025-3553",
+                "2027-01-31",
+                "no fix upstream; not reachable"
+            )
+        );
+        // A reason may hold a colon or an equals sign.
+        assert_eq!(
+            parse_ignore("GHSA-x=2027-02-28:see a=b: c").unwrap().reason,
+            "see a=b: c"
+        );
+        for bad in [
+            "GO-1",                // no date, no reason
+            "GO-1=2027-01-31",     // no reason
+            "GO-1=2027-01-31:",    // empty reason
+            "GO-1=2027-01-31:   ", // blank reason
+            "=2027-01-31:why",     // no id
+            "GO-1=2027-1-31:why",  // not YYYY-MM-DD
+            "GO-1=2027-02-30:why", // not a day of the calendar
+            "GO-1=2026-13-01:why", // no month 13
+            "GO-1=31-01-2027:why", // wrong order
+            "GO-1=2027-01-31why",  // no colon
+            "GO 1=2027-01-31:why", // an id has no space
+        ] {
+            assert!(parse_ignore(bad).is_err(), "{bad} should be refused");
+        }
+        assert!(parse_ignore("GO-1=2028-02-29:leap day").is_ok());
+        assert!(parse_ignore("GO-1=2027-02-29:no leap day").is_err());
+    }
+
+    #[test]
+    fn ignore_flags_take_both_spellings_and_refuse_a_missing_value() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            ignore_args(&a(&[
+                "--ignore",
+                "GO-1=2027-01-31:a",
+                "proj",
+                "--ignore=GO-2=2027-02-01:b"
+            ]))
+            .unwrap(),
+            vec![ig("GO-1", "2027-01-31", "a"), ig("GO-2", "2027-02-01", "b")]
+        );
+        assert!(ignore_args(&a(&["--ignore"])).is_err());
+        assert!(ignore_args(&a(&["--ignore", "--offline"])).is_err());
+        assert!(ignore_args(&a(&["--ignore=GO-1"])).is_err());
+    }
+
+    fn problem(ids: &[&[&str]], text: &str) -> Problem {
+        Problem {
+            advisories: ids
+                .iter()
+                .map(|g| g.iter().map(|i| i.to_string()).collect())
+                .collect(),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_live_ignore_sets_a_finding_aside_and_says_until_when_and_why() {
+        let mut r = Report {
+            modules: 1,
+            problems: vec![
+                problem(
+                    &[&["GO-2025-3553", "GHSA-mh63"]],
+                    "sky-out: jwt v4.5.1 has GO-2025-3553",
+                ),
+                problem(&[&["GO-2026-1"]], "sky-out: other v1 has GO-2026-1"),
+            ],
+            ..Report::default()
+        };
+        // An alias of the group is enough; the last day of `until` still applies.
+        apply_ignores(
+            &mut r,
+            &[ig("GHSA-mh63", "2026-12-04", "not reachable")],
+            "2026-12-04",
+        );
+        assert_eq!(
+            r.problems,
+            vec![problem(
+                &[&["GO-2026-1"]],
+                "sky-out: other v1 has GO-2026-1"
+            )]
+        );
+        assert_eq!(
+            r.ignored,
+            vec!["ignored until 2026-12-04: not reachable: sky-out: jwt v4.5.1 has GO-2025-3553"]
+        );
+        assert!(!r.passed());
+        apply_ignores(
+            &mut r,
+            &[ig("GO-2026-1", "2027-01-01", "waiting for v2")],
+            "2026-12-04",
+        );
+        assert!(r.passed(), "{r:?}");
+        assert_eq!(r.ignored.len(), 2);
+    }
+
+    #[test]
+    fn a_toolchain_problem_is_set_aside_only_when_every_advisory_is_ignored() {
+        let toolchain = problem(&[&["GO-A"], &["GO-B"]], "sky-out: the Go toolchain has 2");
+        let mut r = Report {
+            modules: 1,
+            problems: vec![toolchain.clone()],
+            ..Report::default()
+        };
+        apply_ignores(&mut r, &[ig("GO-A", "2027-01-01", "a")], "2026-12-04");
+        assert_eq!(r.problems, vec![toolchain]);
+        apply_ignores(
+            &mut r,
+            &[ig("GO-A", "2027-01-01", "a"), ig("GO-B", "2027-02-01", "b")],
+            "2026-12-04",
+        );
+        assert!(r.problems.is_empty(), "{r:?}");
+        assert_eq!(
+            r.ignored,
+            vec!["ignored until 2027-01-01: a; ignored until 2027-02-01: b: sky-out: the Go toolchain has 2"]
+        );
+    }
+
+    #[test]
+    fn an_expired_ignore_no_longer_applies_and_fails_the_audit_naming_it() {
+        let mut r = Report {
+            modules: 1,
+            problems: vec![problem(&[&["GO-1"]], "sky-out: x v1 has GO-1")],
+            ..Report::default()
+        };
+        apply_ignores(
+            &mut r,
+            &[ig("GO-1", "2026-12-03", "old reason")],
+            "2026-12-04",
+        );
+        assert!(r.ignored.is_empty());
+        assert_eq!(r.problems.len(), 2, "{r:?}");
+        assert!(r
+            .problems
+            .iter()
+            .any(|p| p.text == "sky-out: x v1 has GO-1"));
+        let expired = &r
+            .problems
+            .iter()
+            .find(|p| p.text != "sky-out: x v1 has GO-1")
+            .unwrap()
+            .text;
+        assert!(
+            expired.contains("GO-1")
+                && expired.contains("expired on 2026-12-03")
+                && expired.contains("old reason"),
+            "{expired}"
+        );
+        // An expired ignore fails the audit even when its finding is gone.
+        let mut clean = Report {
+            modules: 1,
+            ..Report::default()
+        };
+        apply_ignores(
+            &mut clean,
+            &[ig("GO-9", "2026-01-01", "gone")],
+            "2026-12-04",
+        );
+        assert!(!clean.passed());
+        // An expired ignore cannot itself be ignored.
+        assert!(clean.problems[0].advisories.is_empty());
+    }
+
+    #[test]
+    fn an_ignore_that_matches_nothing_is_a_note_and_does_not_hide_not_checked() {
+        let mut r = Report {
+            modules: 1,
+            unchecked: vec!["sky-out: not checked (--offline)".into()],
+            ..Report::default()
+        };
+        apply_ignores(&mut r, &[ig("GO-1", "2027-01-01", "x")], "2026-12-04");
+        assert!(!r.passed());
+        assert!(
+            r.lines
+                .iter()
+                .any(|l| l.contains("GO-1") && l.contains("matched no finding")),
+            "{r:?}"
+        );
     }
 }

@@ -789,8 +789,10 @@ jobs:
     # ai-train-exactly-once 600 s, ai-serve-hot-load 300 s, five device and
     # streaming gates at 120 s) and fmt-clean (120 s): 7,320 s + 15 min = 137.
     # v0.32.6 P15b adds illtyped (900 s) and spa-forge (1,200 s): 9,420 s
-    # + 15 min = 172.
-    timeout-minutes: 175
+    # + 15 min = 172. v0.32.6 P16 adds oracle (900 s; 22 s measured on a
+    # laptop): 10,320 s + 15 min = 187. v0.32.6 P3c adds xwing-vectors
+    # (180 s): 10,500 s + 15 min = 193.
+    timeout-minutes: 195
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -799,7 +801,7 @@ jobs:
           neovim: 'true'
       - name: Gate harness (T1 shard 2/3 — sky-verify, sky-suites, lsp, Std.Ai, fmt-clean) with proof requirement
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean,illtyped,spa-forge
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean,illtyped,spa-forge,oracle,xwing-vectors
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -964,7 +966,9 @@ jobs:
     runs-on: ubuntu-latest
     # T3 + T4 (the 76k-symbol FFI benchmark) + the heavy `#[ignore]`d real-DB
     # leg the nightly runs with a 90-min ceiling. 75 keeps ~1.5x over the three.
-    timeout-minutes: 75
+    # v0.32.6 P16 adds the T3 gate oracle-deep (135 s on a laptop, budget
+    # 2,400 s): 85.
+    timeout-minutes: 85
     # T3 needs a REAL PostgreSQL. This service mirrors nightly-sweep.yml's
     # `harness-t3` job VERBATIM (same image, credentials, health-check) so the
     # DSN the gates read is the one that job already proves works. It is
@@ -1160,7 +1164,9 @@ jobs:
     # Measured 2026-12-03 over 6 release runs: max 37.8 min. 55 keeps ~1.45x.
     # v0.32.6 P15b adds illtyped (~7 min), spa-forge (~1 min) and
     # illtyped-deep (~15 min under its mutation, measured on a laptop).
-    timeout-minutes: 90
+    # v0.32.6 P16 adds oracle (~2 min) and oracle-deep (~5.5 min) under
+    # their mutation.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -1168,7 +1174,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 5)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only conformance,corpus-reject,sky-suites,shared-world,apps-relay,reject,coverage-ledger,illtyped,spa-forge,illtyped-deep
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only conformance,corpus-reject,sky-suites,shared-world,apps-relay,reject,coverage-ledger,illtyped,spa-forge,illtyped-deep,oracle,oracle-deep,xwing-vectors
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
