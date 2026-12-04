@@ -1854,7 +1854,7 @@ func AsTuple2(v any) SkyTuple2 {
 	if t, ok := v.(SkyTuple2); ok {
 		return t
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Tuple2"); ok {
 		return AsTuple2(u)
 	}
 	failOnValuelessContainer("a tuple", v)
@@ -1876,7 +1876,7 @@ func AsTuple3(v any) SkyTuple3 {
 	if t, ok := v.(SkyTuple3); ok {
 		return t
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Tuple3"); ok {
 		return AsTuple3(u)
 	}
 	failOnValuelessContainer("a tuple", v)
@@ -1920,7 +1920,7 @@ func AsTuple2T[A any, B any](v any) T2[A, B] {
 	if t, ok := v.(SkyTuple2); ok {
 		return T2[A, B]{V0: Coerce[A](t.V0), V1: Coerce[B](t.V1)}
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Tuple2"); ok {
 		return AsTuple2T[A, B](u)
 	}
 	failOnValuelessContainer("a tuple", v)
@@ -1948,7 +1948,7 @@ func AsTuple3T[A any, B any, C any](v any) T3[A, B, C] {
 	if t, ok := v.(SkyTuple3); ok {
 		return T3[A, B, C]{V0: Coerce[A](t.V0), V1: Coerce[B](t.V1), V2: Coerce[C](t.V2)}
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Tuple3"); ok {
 		return AsTuple3T[A, B, C](u)
 	}
 	failOnValuelessContainer("a tuple", v)
@@ -2402,7 +2402,9 @@ func AsString(v any) string {
 	if bs, ok := v.([]byte); ok {
 		return string(bs)
 	}
-	v = unwrapAny(v)
+	if u, ok := unwrapSkyContainer(v, "a String"); ok {
+		return AsString(u)
+	}
 	failOnValuelessContainer("a String", v)
 	v = derefPointer(v)
 	if s, ok := v.(string); ok {
@@ -2583,7 +2585,7 @@ func AsList(v any) []any {
 	// Sky-source modules that route list returns through
 	// Ffi.callPure (Money.allocate, …) where runWithRecover's
 	// auto-Ok-wrap parks the slice inside a SkyResult.
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a List"); ok {
 		return AsList(u)
 	}
 	failOnValuelessContainer("a List", v)
@@ -2606,7 +2608,7 @@ func AsListAny(v any) []any {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Slice {
 		// Result/Maybe unwrap, then retry.
-		if u, ok := unwrapSkyContainer(v); ok {
+		if u, ok := unwrapSkyContainer(v, "a List"); ok {
 			return AsListAny(u)
 		}
 		failOnValuelessContainer("a List", v)
@@ -2639,7 +2641,7 @@ func AsMapAny(v any) map[string]any {
 	if v == nil {
 		return nil
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Dict"); ok {
 		return AsMapAny(u)
 	}
 	failOnValuelessContainer("a Dict", v)
@@ -2739,7 +2741,7 @@ func AsListT[T any](v any) []T {
 	// `Ffi.callPure` (`Money.allocate`, …) where `runWithRecover`'s
 	// auto-`Ok`-wrap parks the slice inside a `SkyResult`. Without this,
 	// `AsListT[any](Ok([...]))` returned empty and the map produced `[]`.
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a List"); ok {
 		return AsListT[T](u)
 	}
 	failOnValuelessContainer("a List", v)
@@ -2843,7 +2845,7 @@ func AsInt(v any) int {
 	// Result/Maybe unwrap fallback (mirrors AsString). Only attempt
 	// on Sky container structs to avoid panicking on uncomparable
 	// types (e.g. slices, maps, funcs).
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "an Int"); ok {
 		return AsInt(u)
 	}
 	failOnValuelessContainer("an Int", v)
@@ -2906,7 +2908,7 @@ func AsFloat(v any) float64 {
 	case int32:
 		return float64(n)
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Float"); ok {
 		return AsFloat(u)
 	}
 	failOnValuelessContainer("a Float", v)
@@ -2961,7 +2963,7 @@ func AsRune(v any) rune {
 		}
 		return 0
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Char"); ok {
 		return AsRune(u)
 	}
 	failOnValuelessContainer("a Char", v)
@@ -2973,7 +2975,7 @@ func AsBool(v any) bool {
 	if b, ok := v.(bool); ok {
 		return b
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Bool"); ok {
 		return AsBool(u)
 	}
 	failOnValuelessContainer("a Bool", v)
@@ -3392,12 +3394,9 @@ func isNumeric(v any) bool {
 		float32, float64:
 		return true
 	}
-	// `AsInt` / `AsFloat` unwrap a Result/Maybe container before giving up, so
-	// this must too — otherwise `cmpSafe` would answer "cannot order" for a pair
-	// the old code ordered fine.
-	if u, ok := unwrapSkyContainer(v); ok {
-		return isNumeric(u)
-	}
+	// An Ok / Just is not a number: `AsInt` / `AsFloat` refuse it since
+	// v0.32.6 (doc 14 §9.9), and a Result or Maybe is not `comparable`, so
+	// `cmpSafe` answers "cannot order" for it.
 	return false
 }
 
@@ -6871,11 +6870,18 @@ func unwrapAny(v any) any {
 // `Ffi.callPure`). With this, a container that holds no value falls through to
 // the helper's own answer for a value of the wrong shape (a classified panic
 // for AsInt / AsFloat / AsBool).
-func unwrapSkyContainer(v any) (any, bool) {
+//
+// Since v0.32.6 the unwrap is refused (doc 14 §9.9): an `Ok` / `Just` that
+// reaches an As* helper is a value of the wrong shape, a classified
+// CoerceFailure naming the expected type. `Ffi.callPure` no longer wraps its
+// kernel's value in `Ok` (P13), which was the one producer the unwrap served.
+// In the test-mode count-only report the site is recorded and the payload is
+// still taken, so one run surveys every site.
+func unwrapSkyContainer(v any, target string) (any, bool) {
 	if !isUnwrappableSkyContainer(v) {
 		return nil, false
 	}
-	coerceLenient(coerceAsUnwrap, "an As* helper", "", v)
+	coerceRefuse(coerceAsUnwrap, target, "", v, "an Ok / Just is not its payload")
 	return unwrapAny(v), true
 }
 
@@ -10796,6 +10802,14 @@ func SkyCall(f any, args ...any) any {
 	if nin == len(args) && !rv.Type().IsVariadic() {
 		return skyCallDirect(rv, args)
 	}
+	// A variadic kernel with fixed parameters (`Http_request(req any, rest
+	// ...any)`) has the Sky arity of its fixed parameters: applied to that
+	// many arguments it is called. It used to be curried for one more
+	// argument, so a first-class use (`Task.andThen Http.request`) handed
+	// the Task interpreter a func(any) any instead of a Task.
+	if k := skyFixedArity(rv.Type()); k != nin && len(args) == k {
+		return skyCallDirect(rv, args)
+	}
 	if nin == 0 {
 		out := rv.Call(nil)
 		if len(out) == 0 {
@@ -11024,6 +11038,11 @@ func skyCallOne(f any, arg any) any {
 		}
 		return out[0].Interface()
 	}
+	if skyFixedArity(rv.Type()) == 1 && nin == 2 {
+		// A variadic kernel with one fixed parameter: one argument is the
+		// whole Sky application (see SkyCall).
+		return skyCallDirect(rv, []any{arg})
+	}
 	if nin > 1 {
 		// Multi-arg Go function called with a single arg — Sky semantics
 		// say all functions are curried, so this should partially apply
@@ -11076,8 +11095,19 @@ func skyCallOne(f any, arg any) any {
 // dispatch normally; the arg-conversion logic in skyCallDirect handles
 // the typed param coercion when we finally have enough args to call
 // the underlying reflect.Value.
+// skyFixedArity is the Sky arity of a Go function value: its parameter
+// count, or for a variadic function with fixed parameters, the fixed ones
+// (the trailing `...any` carries optional Go-side arguments no Sky call
+// passes). A variadic function with no fixed parameter keeps NumIn.
+func skyFixedArity(t reflect.Type) int {
+	if t.IsVariadic() && t.NumIn() >= 2 {
+		return t.NumIn() - 1
+	}
+	return t.NumIn()
+}
+
 func curryRemainingArgs(rv reflect.Value, captured []any) any {
-	nin := rv.Type().NumIn()
+	nin := skyFixedArity(rv.Type())
 	return func(next any) any {
 		all := append(append([]any{}, captured...), next)
 		if len(all) >= nin {

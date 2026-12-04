@@ -16,6 +16,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"sync/atomic"
 )
 
 // Image_trim implements Std.Image.trim:
@@ -64,9 +65,18 @@ func Image_toAlpha(rArg, gArg, bArg, inputArg any) any {
 }
 
 // imageGuard turns a panic inside a codec or a pixel loop into an `Err`.
+// imageGuardRecovered, when set, sees every panic imageGuard turns into an
+// Err. The guard keeps a decoder bug from ending a request; the fuzz targets
+// (fuzz_media_test.go) set it so such a bug still fails the target instead of
+// hiding behind the Err.
+var imageGuardRecovered atomic.Pointer[func(op string, r any)]
+
 func imageGuard(op string, f func() any) (res any) {
 	defer func() {
 		if r := recover(); r != nil {
+			if hook := imageGuardRecovered.Load(); hook != nil {
+				(*hook)(op, r)
+			}
 			res = Err[any, any](ErrInvalidInput(fmt.Sprintf("%s: could not process the image: %v", op, r)))
 		}
 	}()

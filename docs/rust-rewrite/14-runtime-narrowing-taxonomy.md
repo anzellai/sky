@@ -1092,6 +1092,7 @@ v0.32.6 several branches answered a value anyway, and that value was wrong:
 | a value that is not a string, for a `String` slot (`stringify`) | its `%v` print form | refused |
 | a non-`Maybe` value for `MaybeCoerce` (`narrow-failed`) | `Nothing` | refused |
 | a field name two or more map keys match case-insensitively, none exactly (`ambiguous-field`) | whichever key a scan met first | refused |
+| an `Ok` / `Just` that reaches an `As*` helper (`AsString`, `AsInt`, `AsList`, …) (`as-unwrap`) | the payload (v0.29.2, `unwrapSkyContainer`) | refused, naming the expected type |
 
 "Refused" is a classified `CoerceFailure` (the message starts `rt.Coerce:
 expected`, `classifyPanic` in `panic_recover.go`) that names the slot's type
@@ -1106,6 +1107,16 @@ used to wrap every value in `Ok`, and 74 bare-typed stdlib functions
 unwrap could not tell the `callPure` contract from a real wrong shape, so it
 went with the strict `ok-unwrap`.
 
+The `As*` helpers took the same `Ok` / `Just` off (`as-unwrap`), for the same
+producer. With `callPure` no longer wrapping, no runtime kernel, stdlib
+module or emitted call depends on it: the whole `go test ./rt/` suite was run
+with the unwrap recording its callers instead of refusing (a temporary survey
+hook, removed), and every caller was a test that built the `Ok` itself; the
+compiled example and conformance programs were run against the strict build.
+So the unwrap is refused too (`unwrapSkyContainer`, `rt.go`), and `isNumeric`
+no longer reads an `Ok` / `Just` as a number (a `Result` or `Maybe` is not
+`comparable`).
+
 The branches that stay lenient, with the reason, and counted:
 
 * **`case-fold`** — a field found by a case-insensitive key that is the ONLY
@@ -1117,10 +1128,6 @@ The branches that stay lenient, with the reason, and counted:
   interface, a function, a channel, a Go map or slice) or Unit. The runtime's
   empty List is a nil slice, so nil and `[]` are one value; an `any` slot
   cannot say more.
-* **`as-unwrap`** — the `As*` helpers (`AsString`, `AsInt`, `AsList`, …) take
-  the payload of an `Ok` / `Just` (v0.29.2, `unwrapSkyContainer`). They read
-  values the any-typed kernels pass among themselves, not a typed slot the
-  compiler chose; an `Err` / `Nothing` there already fails.
 * **`ok-wrap`** — `ResultCoerce` reads a value that is not a `Result` as
   `Ok`. A `Result`-typed stdlib function whose `Ffi.callPure` kernel returns
   a bare value relies on it.
@@ -1140,8 +1147,10 @@ The branches that stay lenient, with the reason, and counted:
 - **Verification:** `runtime-go/rt/coerce_strict_test.go` (`Maybe` missing =
   `Nothing`, a missing required field names the field, an ambiguous case is
   refused, `Ok` / `Just` is not its payload, nothing is dropped or printed,
-  the counters, the report mode); falsified by restoring the `continue` on a
-  missing `Maybe` field. `xtask coerce-floor` is unchanged (no emitted token
+  the counters, the report mode) and `as_err_value_test.go` (the `As*`
+  helpers refuse an `Ok` / `Just`), run together as the harness gate
+  `strict-runtime-narrowing` (`coerce_strict_gate_test.go`); falsified by
+  restoring the `continue` on a missing `Maybe` field. `xtask coerce-floor` is unchanged (no emitted token
   changed).
 
 ## 10. How to cite this document

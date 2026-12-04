@@ -125,8 +125,12 @@ func TestAsHelpersNeverRecurseOnErrOrNothing(t *testing.T) {
 			}
 		}
 	}
-	// An Ok / a Just still unwraps.
-	if AsInt(Ok[any, any](7)) != 7 || AsInt(Just[any](8)) != 8 {
-		t.Error("AsInt no longer unwraps Ok / Just")
+	// An Ok / a Just is refused since v0.32.6 (doc 14 §9.9), with a
+	// classified CoerceFailure, never by recursing.
+	for _, v := range []any{Ok[any, any](7), Just[any](8)} {
+		msg, panicked := recoverMsg(func() { _ = AsInt(v) })
+		if kind, _ := classifyPanic(msg); !panicked || kind != "CoerceFailure" {
+			t.Errorf("AsInt(%v) = no CoerceFailure (panic %q)", v, msg)
+		}
 	}
 }

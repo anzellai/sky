@@ -412,7 +412,7 @@
       "tier": "T1"
     },
     "conformance": {
-      "expected_assertions": 2391,
+      "expected_assertions": 2392,
       "falsifier_mutation": "conformance.break-expectation",
       "falsifier_proven": true,
       "summary": "stdlib behavioural conformance suites (Sky source, real runtime)",
@@ -679,6 +679,17 @@
       ],
       "tier": "T1"
     },
+    "fuzz-decoder-seeds": {
+      "expected_assertions": 22,
+      "falsifier_mutation": "fuzz-seeds.build-the-canary-decoder",
+      "falsifier_proven": true,
+      "summary": "every decoder of untrusted input answers (Ok or Err, never a panic) on its fuzz seeds and every crash input found before",
+      "surfaces": [
+        "runtime.go-rt",
+        "runtime.panic-classes"
+      ],
+      "tier": "T1"
+    },
     "jobs-complete-failure-is-reported": {
       "expected_assertions": 3,
       "falsifier_mutation": "jobs-complete.discard-the-store-error",
@@ -852,6 +863,17 @@
         "stdlib.Std.Db.Store"
       ],
       "tier": "T3"
+    },
+    "strict-runtime-narrowing": {
+      "expected_assertions": 10,
+      "falsifier_mutation": "strict-narrowing.missing-maybe-field-left-at-zero",
+      "falsifier_proven": true,
+      "summary": "the runtime narrowers refuse a value that does not fit its slot (a classified CoerceFailure naming the field), and a missing Maybe field is Nothing",
+      "surfaces": [
+        "runtime.go-rt",
+        "runtime.panic-classes"
+      ],
+      "tier": "T1"
     },
     "verify-cli": {
       "expected_assertions": 13,
@@ -1051,8 +1073,8 @@
     "stdlib_modules": 142,
     "surfaces_covered": 199,
     "surfaces_covered_pct": 94.3,
-    "surfaces_equal": 17,
-    "surfaces_stronger": 194,
+    "surfaces_equal": 16,
+    "surfaces_stronger": 195,
     "surfaces_total": 211,
     "surfaces_weaker": 0,
     "units_by_role": {
@@ -2946,15 +2968,25 @@
     {
       "category": "runtime",
       "cover_new": {
-        "class": "Asserted",
+        "class": "Falsified",
         "evidence": [
+          {
+            "by": "gate `fuzz-decoder-seeds`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `strict-runtime-narrowing`",
+            "class": "Falsified",
+            "strength": 4
+          },
           {
             "by": ".github/workflows: go test ./rt/... (`cmd:go test ./rt/...` is not harness-registered — no proven falsifier)",
             "class": "Asserted",
             "strength": 3
           }
         ],
-        "strength": 3
+        "strength": 4
       },
       "cover_today": {
         "class": "Asserted",
@@ -2969,13 +3001,23 @@
       },
       "description": "the embedded Go runtime's own unit tests",
       "id": "runtime.go-rt",
-      "verdict": "equal"
+      "verdict": "stronger"
     },
     {
       "category": "runtime",
       "cover_new": {
         "class": "Falsified",
         "evidence": [
+          {
+            "by": "gate `fuzz-decoder-seeds`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `strict-runtime-narrowing`",
+            "class": "Falsified",
+            "strength": 4
+          },
           {
             "by": "gate `apps-relay`",
             "class": "Falsified",
@@ -25967,8 +26009,8 @@
       "id": "tests/conformance",
       "modules_imported": 67,
       "path": "tests/conformance",
-      "refs_generous": 1071,
-      "refs_qualified": 1044,
+      "refs_generous": 1073,
+      "refs_qualified": 1046,
       "role": "Conformance",
       "sky_files": 69,
       "sky_toml_sections": []

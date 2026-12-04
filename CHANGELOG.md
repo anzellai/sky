@@ -838,6 +838,30 @@ Found while merging P3 and PB:
   `TestConsoleAnalyticsQueriesAreBounded` proves the bound from the query
   plan (a `ts` range SEARCH that stops at the LIMIT in the same select), not
   from wall time, which failed under load.
+- **The `As*` helpers refuse an `Ok` / `Just` too.** `AsString`, `AsInt`,
+  `AsFloat`, `AsBool`, `AsRune`, `AsList`, `AsListT`, `AsMapAny`, the tuple
+  and Dict readers took the payload of an `Ok` / `Just` (v0.29.2, for the
+  `Ok` that `Ffi.callPure` added). With that wrap gone nothing depends on it,
+  so it is a classified `CoerceFailure` naming the expected type, like the
+  other `ok-unwrap` branches. `isNumeric` no longer reads an `Ok` / `Just`
+  as a number.
+- **A harness gate.** `strict-runtime-narrowing` runs the strict tests
+  (`coerce_strict_gate_test.go`) and is falsified by restoring the old
+  `continue` on a missing `Maybe` field.
+- **Example and conformance fixes for the v0.32.6 rules.** The
+  `00-standard-libs` Jwt cases use a 32-byte HS256 secret (the new floor
+  refused the 9-byte one), and the CPace and crypto conformance suites check
+  a `Result` holding a key by its tag instead of `==` on a `Maybe Secret`
+  (`[E2018]`).
+- **A variadic kernel passed as a value runs.** `Task.andThen Http.request`
+  (and any first-class use of a Go kernel whose Go form ends in `...any`)
+  ended the program with `rt.Coerce: expected a Task, got a function ... that
+  is not a zero-argument thunk`: the runtime curried the kernel for one more
+  argument than its Sky arity. The runtime now applies such a kernel at its
+  fixed parameters (`skyFixedArity`, `rt.go`). Found by an application test
+  that calls an AI service through `authorised req |> Task.map … |>
+  Task.andThen Http.request`; the regression tests are
+  `skycall_variadic_test.go` and a `TaskHelpersConformanceTest` case.
 - See `docs/migration/v0.32.md` (Loud at run time).
 
 
@@ -869,7 +893,34 @@ Found while merging P3 and PB:
 
 ### P15a1: Fuzz targets
 
-<!-- P15a1: pending -->
+- **Every decoder of untrusted input has a fuzz target**
+  (`runtime-go/rt/fuzz_*_test.go`): JSON decode and the repeated-key check,
+  base64 / hex / URL escapes, Uuid, ISO 8601 time, Decimal and Money amounts,
+  CSV, the strict HS256 token parser, PEM keys, the HTML attribute sinks, XML
+  (`parse`, `parseWith` in HTML mode, `parseWithSource`), ZIP, xlsx, docx,
+  gunzip and zstd, images and GIF frames, fonts, the Sky.Live `/_sky/event`
+  payload, the Sky.Spa wire (the stored model a client sends back, the scroll
+  wire, the wire-hash header), cookies and the signed session cookie,
+  url-encoded and multipart form bodies with the typed record decode,
+  WebSocket frames after a real upgrade, and Noise and CPace messages. Each
+  target fails on any panic, on a run past 10 s (a hang), and on a panic an
+  `imageGuard` turned into an `Err`; several also check a round trip or a
+  refusal. `Std.Markdown` is Sky source, so `sky fuzz` drives it through
+  `tests/fuzz/markdown`.
+- **CI.** Every commit runs each target's seeds (`go test ./rt/...`). The
+  release runs each target for 60 s in three jobs (`gate-fuzz-1..3`, in
+  `release: needs:`) through `scripts/ci/fuzz-targets.sh`, and the nightly
+  for 10 min (`decoder-fuzz`); `gate-fuzz-3` also runs the Markdown
+  `sky fuzz`. A found crash is uploaded and its input committed under
+  `rt/testdata/fuzz/<Target>/` with the fix.
+- **Falsifier.** `rt/fuzz_canary_test.go` (build tag `skyfuzzcanary`) is a
+  decoder with a planted crash; the harness gate `fuzz-decoder-seeds` runs
+  every target's seeds and is proven red by building the canary in.
+- **What the search found.** No decoder of untrusted input crashed or hung in
+  30 s per target. Two target properties were wrong and were corrected (Go's
+  base64 skips a newline; the repeated-key scanner reads only text the parser
+  accepted). The archive targets spent their whole budget minimising one
+  input, so minimisation is bounded to 200 runs.
 
 
 ### P15a2: Route attack matrix, goroutine gate, production-defaults boot

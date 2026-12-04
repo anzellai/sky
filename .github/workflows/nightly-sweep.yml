@@ -25,7 +25,7 @@ on:
         # Every job's `if:` names itself here. `behaviour-corpus` gated on a
         # value this list did not offer, so it could never be dispatched alone —
         # the dropdown had no way to say it, and any other value skipped it.
-        options: [both, example-sweep, web-runtime, behaviour-corpus, harness-t3, falsifier-verification, postgres-bundle-licence, nix, build-perf, ai-unsloth-toolchain, leak-soak, supply-chain]
+        options: [both, example-sweep, web-runtime, behaviour-corpus, harness-t3, falsifier-verification, postgres-bundle-licence, nix, build-perf, ai-unsloth-toolchain, leak-soak, supply-chain, decoder-fuzz]
 
 # Don't stack nightly runs; a newer run supersedes an in-flight one ON THE
 # SAME REF. With one global group, a dispatch on a branch cancelled the
@@ -1030,3 +1030,57 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/supply-chain.sh release
+
+  # The untrusted-input decoder fuzz targets (v0.32.6 P15a1,
+  # runtime-go/rt/fuzz_*_test.go), 10 min per target: the release's command
+  # (gate-fuzz-1..3) with a longer SKY_FUZZ_TIME. A found crash is uploaded;
+  # its input goes into rt/testdata/fuzz/<Target>/ with the fix.
+  decoder-fuzz:
+    if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["both", "decoder-fuzz"]'), inputs.only) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # One-based parts of scripts/ci/fuzz-targets.sh (K/3), not the
+        # zero-based `shard` of the sweeps.
+        part: ['1', '2', '3']
+    runs-on: ubuntu-latest
+    # About 8 targets x 10 min, the compile, and on part 3 the compiler
+    # install and the markdown fuzz. 120 keeps ~1.5x.
+    timeout-minutes: 120
+    env:
+      SKY_FUZZ_TIME: 10m
+      SKY_MARKDOWN_FUZZ_ITERS: '200000'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Fuzz the decoders of untrusted input (part ${{ matrix.part }}/3)
+        run: bash scripts/ci/fuzz-targets.sh ${{ matrix.part }}/3
+      # Std.Markdown is Sky source: `sky fuzz` drives tests/fuzz/markdown, as
+      # the release's gate-fuzz-3 does, with ten times the Msgs.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: matrix.part == '3'
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: matrix.part == '3'
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Build and install the compiler (sky-out/sky)
+        if: matrix.part == '3'
+        run: bash scripts/build.sh
+      - name: Fuzz Std.Markdown (sky fuzz, coverage-guided)
+        if: matrix.part == '3'
+        working-directory: tests/fuzz/markdown
+        run: ../../../sky-out/sky fuzz src/Main.sky --iters "$SKY_MARKDOWN_FUZZ_ITERS" --seed 1
+      - name: Keep the crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-crashers-nightly-${{ matrix.part }}
+          path: runtime-go/rt/testdata/fuzz/
+          if-no-files-found: ignore

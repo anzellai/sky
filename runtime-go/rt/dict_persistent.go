@@ -686,7 +686,7 @@ func asSkyDict(v any) skyDictAny {
 	if rv.Kind() == reflect.Pointer && !rv.IsNil() {
 		return asSkyDict(rv.Elem().Interface())
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Dict"); ok {
 		if d, ok := u.(skyDictAny); ok {
 			return d
 		}
