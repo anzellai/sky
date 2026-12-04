@@ -1,4 +1,4 @@
-//go:build sky_security_dump
+//go:build sky_security_dump && !js
 
 package rt
 
