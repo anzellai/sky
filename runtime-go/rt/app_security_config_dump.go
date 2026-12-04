@@ -25,11 +25,11 @@ func init() {
 		}
 		b, err := json.MarshalIndent(s, "", "  ")
 		if err != nil {
-			os.Exit(3)
+			ExitProcess(3)
 		}
 		if err := os.WriteFile(path, b, 0o600); err != nil {
-			os.Exit(4)
+			ExitProcess(4)
 		}
-		os.Exit(0)
+		ExitProcess(0)
 	}
 }
