@@ -9859,16 +9859,26 @@ func rateLimitReset() {
 // an Authorization header, which the CSRF middleware exempts
 // (csrf_middleware.go); one without it gets the CSRF 403, which carries no
 // CORS headers because the handler never ran.
+//
+// v0.32.6: the explicit origins are also recorded for the API origin check
+// (rpc_guard.go registerCorsOrigins), so a page on a listed origin may make a
+// cookie-carrying POST to a `Server.api` route; "*" is not. Every answer that
+// depends on the request's Origin says `Vary: Origin`, so a shared cache
+// keeps one copy per origin.
 func Middleware_withCors(origins any, handler any) any {
 	allowed := map[string]bool{}
 	allowAll := false
+	explicit := []string{}
 	for _, o := range asList(origins) {
 		s := fmt.Sprintf("%v", o)
 		if s == "*" {
 			allowAll = true
+		} else {
+			explicit = append(explicit, s)
 		}
 		allowed[s] = true
 	}
+	registerCorsOrigins(explicit)
 	return func(req any) any {
 		return func() any {
 			r, _ := asSkyRequest(req)
@@ -9894,6 +9904,9 @@ func Middleware_withCors(origins any, handler any) any {
 					resp.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
 					resp.Headers["Access-Control-Max-Age"] = "3600"
 				}
+				if !allowAll {
+					resp.Headers["Vary"] = "Origin"
+				}
 				return Ok[any, any](resp)
 			}
 			// Delegate to inner handler, then add CORS headers to response.
@@ -9907,12 +9920,40 @@ func Middleware_withCors(origins any, handler any) any {
 					if allow != "" {
 						resp = withResponseHeader(resp, "Access-Control-Allow-Origin", allow)
 					}
+					if !allowAll {
+						resp = withResponseHeader(resp, "Vary", varyWithOrigin(responseHeaderValue(resp.Headers, "Vary")))
+					}
 					return Ok[any, any](resp)
 				}
 			}
 			return res
 		}
 	}
+}
+
+// responseHeaderValue is a header of a response's map, name matched without
+// case ("" when absent).
+func responseHeaderValue(h map[string]string, name string) string {
+	for k, v := range h {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
+}
+
+// varyWithOrigin adds Origin to a Vary header value (once).
+func varyWithOrigin(v string) string {
+	for _, part := range strings.Split(v, ",") {
+		p := strings.TrimSpace(part)
+		if strings.EqualFold(p, "Origin") || p == "*" {
+			return v
+		}
+	}
+	if strings.TrimSpace(v) == "" {
+		return "Origin"
+	}
+	return v + ", Origin"
 }
 
 // Middleware.withLogging : Handler -> Handler
@@ -9991,9 +10032,9 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 			if len(parts) != 2 {
 				return Ok[any, any](SkyResponse{Status: 401, Body: "invalid auth"})
 			}
-			// Constant-time compare to avoid timing side channels.
-			userOk := subtle.ConstantTimeCompare([]byte(parts[0]), []byte(eu)) == 1
-			passOk := subtle.ConstantTimeCompare([]byte(parts[1]), []byte(ep)) == 1
+			// Constant time, length included (basicAuthEqual).
+			userOk := basicAuthEqual(parts[0], eu)
+			passOk := basicAuthEqual(parts[1], ep)
 			if !(userOk && passOk) {
 				return Ok[any, any](SkyResponse{Status: 401, Body: "bad credentials"})
 			}
@@ -10004,6 +10045,19 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 			return any(anyTaskInvoke(task))
 		}
 	}
+}
+
+// basicAuthEqual compares a presented credential with the expected one in
+// constant time, the length included. subtle.ConstantTimeCompare returns at
+// once when the lengths differ, so comparing the raw strings told a client
+// how long the expected user name and password are. The SHA-256 digests are
+// always 32 bytes, so the compare takes the same time for every guess.
+// (rt.go is built for the wasm client too: crypto/sha256 and crypto/subtle
+// only.)
+func basicAuthEqual(got, want string) bool {
+	g := sha256.Sum256([]byte(got))
+	w := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(g[:], w[:]) == 1
 }
 
 // Middleware.withRateLimit : String -> Int -> Int -> Handler -> Handler

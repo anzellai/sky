@@ -1389,18 +1389,25 @@ withHsts h appVal =
     withSecurity_ "hsts" (Maybe.withDefault "off" (Hsts.header h)) appVal
 
 
--- | The `Content-Security-Policy` of every page (`Std.Csp`):
+-- | The `Content-Security-Policy` of every response (`Std.Csp`). Without it
+-- the app sends the strict `Csp.policy`, in every mode (v0.32.6). Add the
+-- hosts the app loads from:
 --
 --     app |> App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])
 --
--- `Csp.off` sends none (for a proxy that sends its own).
+-- `Csp.off` sends none (for a proxy that sends its own). It is code only:
+-- `SKY_CSP=off` is ignored. A policy the app sets on a response itself wins.
 withCsp : Csp.Policy -> App fallback seed page model msg key -> App fallback seed page model msg key
 withCsp p appVal =
     withSecurity_ "csp" (Maybe.withDefault "off" (Csp.header p)) appVal
 
 
 -- | The origins that may show the app in a frame (`frame-ancestors`), as CSP
--- source expressions. `[]` allows no frame at all.
+-- source expressions. `[]` allows no frame at all. Without it only the app's
+-- own origin may (`'self'`, and `X-Frame-Options: SAMEORIGIN`). Another
+-- origin also makes the session and CSRF cookies `SameSite=None; Secure`, so
+-- the framed app keeps its session. Code only: `SKY_LIVE_FRAME_ANCESTORS` is
+-- ignored.
 --
 --     app |> App.withFrameAncestors [ "'self'", "https://portal.example.com" ]
 withFrameAncestors : List String -> App fallback seed page model msg key -> App fallback seed page model msg key

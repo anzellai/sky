@@ -87,11 +87,7 @@ func verifiedSpaSessionOf(r *http.Request) string {
 	if !ok {
 		return ""
 	}
-	cookies := map[string]string{}
-	for _, c := range r.Cookies() {
-		cookies[c.Name] = c.Value
-	}
-	tok, _ := spaEffectiveToken(secret, cookies)
+	tok, _ := spaEffectiveToken(secret, requestCookieMap(r))
 	if tok == "" {
 		return ""
 	}

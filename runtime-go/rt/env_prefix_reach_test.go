@@ -1,7 +1,8 @@
 package rt
 
 // Defect 4 regression — a project with `[env] prefix` could not reach
-// `SKY_LIVE_FRAME_ANCESTORS` at all.
+// `SKY_LIVE_FRAME_ANCESTORS` at all. (v0.32.6: the setting is code only now,
+// App.withFrameAncestors; the env name is ignored under any prefix.)
 //
 // `crossOriginIframeMode()` read raw `os.Getenv("SKY_LIVE_FRAME_ANCESTORS")`.
 // That switch is what puts `SameSite=None; Secure` on BOTH the session and
@@ -33,26 +34,24 @@ func withPrefix(t *testing.T, prefix string) func() {
 	return func() { SetEnvPrefix(prev) }
 }
 
-func TestCrossOriginIframeMode_HonoursEnvPrefix(t *testing.T) {
+// v0.32.6: who may frame the app is code only (App.withFrameAncestors). The
+// env name is ignored under any prefix, and the builder turns iframe mode on.
+func TestCrossOriginIframeMode_EnvIgnoredUnderAnyPrefix(t *testing.T) {
 	restorePrefix := withPrefix(t, "FENCE")
 	defer restorePrefix()
-
-	// The default-namespaced name must NOT be what a prefixed project reads.
-	if err := os.Setenv("SKY_LIVE_FRAME_ANCESTORS", "https://plane.example"); err != nil {
-		t.Fatalf("setenv: %v", err)
+	withTestAppSecurity(t, AppSecurity{})
+	for _, name := range []string{"SKY_LIVE_FRAME_ANCESTORS", "FENCE_LIVE_FRAME_ANCESTORS"} {
+		if err := os.Setenv(name, "https://plane.example"); err != nil {
+			t.Fatalf("setenv: %v", err)
+		}
+		defer os.Unsetenv(name)
 	}
-	defer os.Unsetenv("SKY_LIVE_FRAME_ANCESTORS")
 	if crossOriginIframeMode() {
-		t.Fatal("under prefix FENCE the runtime must not read SKY_LIVE_FRAME_ANCESTORS")
+		t.Fatal("an env var turned cross-origin iframe mode on; it is code only (App.withFrameAncestors)")
 	}
-
-	if err := os.Setenv("FENCE_LIVE_FRAME_ANCESTORS", "https://plane.example"); err != nil {
-		t.Fatalf("setenv: %v", err)
-	}
-	defer os.Unsetenv("FENCE_LIVE_FRAME_ANCESTORS")
+	setAppSecurity(AppSecurity{FrameAncestors: []string{"https://plane.example"}, FrameAncestorsSet: true})
 	if !crossOriginIframeMode() {
-		t.Fatal("FENCE_LIVE_FRAME_ANCESTORS is unreachable: a project with " +
-			"`[env] prefix = \"FENCE\"` cannot enable cross-origin embedding at all")
+		t.Fatal("App.withFrameAncestors naming another origin must turn cross-origin iframe mode on")
 	}
 }
 

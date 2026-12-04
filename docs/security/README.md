@@ -54,6 +54,18 @@ only a fallback, and it can only make a setting safer.
 | Live sessions in the memory store | `App.withMaxSessions` / `Live.withMaxSessions` | none | 100,000; sessions idle for 60 s with no stream evicted first, then 503 |
 | Decompressed output (`gunzip`, `zstdDecompress`) | `Compression.gunzipWith { maxBytes }` | none | 64 MiB (`TooLarge`, domain `"compression"`) |
 | Request-time schema changes (Auth revocation, telemetry) | none | none | once per database handle; without DDL rights the existing schema is read |
+| Content-Security-Policy | `App.withCsp (Csp.policy \|> Csp.allow… [ … ])` (`Server.withCsp`, `Live.withCsp`); `Csp.off` code only | `SKY_CSP=strict` (the default; `off` logged and ignored) | strict policy (`script-src 'self' 'wasm-unsafe-eval'`, no inline script) on every response, every mode; never overwrites the app's header |
+| Who may frame the app | `App.withFrameAncestors [ … ]` (code only; `[]` is `'none'`) | none (`SKY_LIVE_FRAME_ANCESTORS` logged and ignored) | `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` |
+| `X-Content-Type-Options`, `Referrer-Policy` | the app's own header wins | none | `nosniff`, `strict-origin-when-cross-origin` on every response |
+| Cross-site cookie request to `Server.api` / `App.api` | `Server.crossSitePost` (per route, code only); `Middleware.withCors [ origin ]` lets a listed origin through | none | a mutating request with a cookie and no `Authorization` must come from the app's origin (`SKY_PUBLIC_URL`, else the request's own); else 403 before the body is read |
+| Global CSRF middleware | `Sky.Config.withCsrf False` (code only) | `SKY_CSRF` (may only turn it on; `off` logged and ignored) | on |
+| Sky.Spa session cookie | none | none | `__Host-sky_spa` over HTTPS (the plain `sky_spa` is refused there), `sky_spa` over HTTP |
+| Duplicate session cookies (`sky_sid`, `sky_spa`) | none | none | over HTTPS the `__Host-` cookie decides; over HTTP the first is used, logged once, and set again |
+| Cookie name and value (`Server.withCookie`, `addCookie`) | none | none | name an RFC 9110 token, value RFC 6265 cookie-octets; else the response is a 500, logged as `http.invalid-cookie` |
+| Static mounts (`Server.static`, Live static dir) | none | none | real path must stay inside the directory (symlinks followed); no dotfiles except `/.well-known/`; no directory listing |
+| `Server.redirectLocal` | the target | none | a path on this site only; anything else redirects to `/` |
+| Revocation read cache | none | `SKY_LIVE_REVOCATION_CACHE_TTL` (may only lower) | 0 s: every check reads the shared store |
+| `Middleware.withBasicAuth` compare | none | none | constant time over SHA-256 digests (the length does not leak) |
 
 ## Supply chain verification
 

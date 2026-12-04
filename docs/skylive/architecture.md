@@ -641,9 +641,12 @@ Commands (`Cmd.perform`) run their `Task` outside the session lock, then re-acqu
 - **The runtime's own cookies.** The session cookie is
   `Path=/; HttpOnly; SameSite=Lax`, named `__Host-sky_sid` when it is
   Secure and `sky_sid` otherwise (`writeSessionCookie` in
-  `runtime-go/rt/live.go`); `SKY_LIVE_FRAME_ANCESTORS` /
-  `<PREFIX>_LIVE_FRAME_ANCESTORS` switches it to `SameSite=None`, which
-  forces `Secure`. The built-in CSRF cookie (`__sky_csrf`) is
+  `runtime-go/rt/live.go`); `App.withFrameAncestors` naming another origin
+  switches it to `SameSite=None`, which forces `Secure` (code only since
+  v0.32.6; `SKY_LIVE_FRAME_ANCESTORS` is ignored). When the cookie is
+  Secure, `__Host-sky_sid` alone decides the session: a plain `sky_sid` is
+  not read. Over plain HTTP two `sky_sid` cookies use the first, and the
+  duplicate is logged. The built-in CSRF cookie (`__sky_csrf`) is
   `SameSite=Strict` (`runtime-go/rt/csrf_middleware.go`);
   `Sky.Http.Middleware.withCsrf`'s `__Host-sky_csrf` is
   `Path=/; Secure; SameSite=Lax` unconditionally — the `__Host-` prefix
@@ -902,19 +905,16 @@ shell (`/_sky/console-shell.<hash>.js`). Per-page data is in
 `style-src 'unsafe-inline'` stays because `Std.Ui` renders `style`
 attributes.
 
-There are two ways to get the policy:
-
-- **Behind a proxy.** Send the header from Caddy, nginx or a CDN. The
-  runtime never overwrites a `Content-Security-Policy` that the app or a
-  middleware already set.
-- **Directly.** Set `SKY_CSP=strict`. The runtime then sends this policy on
-  every page, API and static response that has no policy yet:
-  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'
-  'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:;
-  connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';
-  frame-ancestors 'self'` (or the `SKY_LIVE_FRAME_ANCESTORS` list). When
-  `SKY_CSP` is unset (the default), the headers do not change. See
-  `docs/sky-toml.md`.
+Since v0.32.6 the runtime sends this policy by default, in every mode, on
+every page, API and static response that has no policy yet:
+`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'
+'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:;
+connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';
+frame-ancestors 'self'`. `App.withCsp` adds sources (`Std.Csp`),
+`App.withFrameAncestors` sets `frame-ancestors`, and `App.withCsp Csp.off`
+(code only) leaves the policy to a proxy. `SKY_CSP=off` is ignored. The
+runtime never overwrites a `Content-Security-Policy` that the app or a
+middleware already set. See `docs/sky-toml.md`.
 
 `scripts/csp-e2e.sh` drives the Sky Console, a Sky.Live page, a `Std.Ui`
 form and both Sky.Spa boot paths under the policy (through a proxy, and with

@@ -412,7 +412,8 @@ func (app *liveApp) handleSSETicket(w http.ResponseWriter, r *http.Request) {
 // header mode. It issues no CSRF cookie. A state-changing request passes when
 // it carries the X-Sky-Session header (or an Authorization header, or matches
 // a CSRF exemption) AND passes sameOriginGuard; every other one is refused.
-// SKY_CSRF=off turns the check off, as it does in cookie mode.
+// Sky.Config.withCsrf False turns the check off, as it does in cookie mode
+// (code only: SKY_CSRF=off is ignored, csrf_middleware.go csrfOffInCode).
 func headerSessionCSRF(next http.Handler) http.Handler {
 	return headerSessionCSRFWithPages(next, nil)
 }

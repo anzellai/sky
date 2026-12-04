@@ -151,10 +151,11 @@ func spaRpcDedupeKey(r *http.Request) string {
 	if rid == "" || len(rid) > 128 {
 		return ""
 	}
-	// Both session cookies (spa_session_legacy.go): `sky_spa`, and the legacy
-	// `sky_sid` a pre-v0.27 browser still sends.
+	// Every session cookie (spa_session_legacy.go, request_cookies.go):
+	// `__Host-sky_spa` on HTTPS, `sky_spa`, and the legacy `sky_sid` a
+	// pre-v0.27 browser still sends.
 	sid := ""
-	for _, name := range []string{spaSessionCookieName, spaLegacySessionCookieName} {
+	for _, name := range []string{hostCookiePrefix + spaSessionCookieName, spaSessionCookieName, spaLegacySessionCookieName} {
 		if ck, err := r.Cookie(name); err == nil {
 			sid += ck.Value + "\x00"
 		}

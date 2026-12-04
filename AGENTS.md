@@ -609,14 +609,23 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 - Content-Security-Policy: every page Sky serves (Sky.Live, the Sky Console,
   Sky.Spa) works under `script-src 'self' 'wasm-unsafe-eval'` with **no hashes
   and no `'unsafe-inline'`** — the scripts are same-origin files
-  (`/_sky/live.<hash>.js`, `spa-boot.<hash>.js`). Send the policy from the
-  proxy, or set `SKY_CSP=strict` to have the runtime send it (it never
-  overwrites a policy the app set). See `docs/sky-toml.md`. In code:
+  (`/_sky/live.<hash>.js`, `spa-boot.<hash>.js`). Since v0.32.6 the runtime
+  sends that strict policy by default, in every mode, with `nosniff`,
+  `Referrer-Policy` and `frame-ancestors 'self'` (it never overwrites a header
+  the app set). An inline `<script>` or a third-party host is blocked: put
+  script in a same-origin file and add hosts in code,
   `App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])`
-  (`Std.Csp`: `policy` is the strict policy, `allowImages` / `allowFrames` /
-  `allowScripts` / `allowStyles` / `allowFonts` / `allowConnect` /
-  `allowFormAction` add sources, `off` sends none) and
-  `App.withFrameAncestors [ "'self'" ]` for who may frame the app.
+  (`Std.Csp`: `allowImages` / `allowFrames` / `allowScripts` / `allowStyles` /
+  `allowFonts` / `allowConnect` / `allowFormAction` add sources, `off` sends
+  none, code only) and `App.withFrameAncestors [ "'self'" ]` for who may frame
+  the app (code only; `SKY_CSP=off` and `SKY_LIVE_FRAME_ANCESTORS` are
+  ignored). See `docs/sky-toml.md`.
+- A POST, PUT, PATCH or DELETE to `Server.api` / `App.api` that carries a
+  cookie and no `Authorization` header must come from the app's own origin,
+  else 403. A browser origin the route serves is listed in
+  `Middleware.withCors`; a cross-site callback route is marked
+  `Server.crossSitePost`. CSRF is turned off only in code
+  (`Sky.Config.withCsrf False`); `SKY_CSRF=off` is ignored.
 - Security builders (v0.32.6, `Std.App`; `Std.Live` has a twin of each, and
   `Sky.Http.Server` has the server-wide ones in `listenWith settings`). Behind
   a proxy: `App.withTrustedProxies [ "10.0.0.0/8" ]` (or
@@ -708,8 +717,9 @@ Each `/_rpc/<Msg>` is a `Server.rpc` route: it takes only same-origin
 set `SKY_PUBLIC_URL`), and `GET /_sky/sub` streams a topic only when the app's
 own `subscriptions`, run on the verified session model, names it. A topic keyed
 on a non-session model field is refused: key per-user topics on the session.
-The split's session cookie is `sky_spa` (it was `sky_sid`; an old cookie moves
-over on the next request, and a pre-v0.27.0 token is converted once), a signed
+The split's session cookie is `sky_spa`, `__Host-sky_spa` over HTTPS (v0.32.6:
+the plain one is refused on HTTPS, so a visitor signs in again once; over HTTP
+an old `sky_sid` cookie moves over and a pre-v0.27.0 token is converted once), a signed
 token with a session id: sign-out (the client
 clearing its `Session` field, or a server branch that changes it) ends that id
 in the session store, so a copy of the cookie from before sign-out is refused.

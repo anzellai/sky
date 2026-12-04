@@ -57,9 +57,7 @@ var clientIPGateRules = []clientIPGateRule{
 // clientIPGateDated are temporary exceptions, each with the phase that removes
 // it. The gate fails when an entry no longer matches anything (the owner
 // moved the read and must drop the entry), so it cannot outlive its reason.
-var clientIPGateDated = map[string]string{
-	"rt/rpc_guard.go: PUBLIC_URL": "until P9 of v0.32.6 switches rpcPublicOrigins to publicOrigin()",
-}
+var clientIPGateDated = map[string]string{}
 
 // scanClientIPGate returns "file:line: what" for every violation under root,
 // and the dated entries it used. Test files and testdata are skipped unless

@@ -200,20 +200,29 @@ func TestRpcGuard_PublicURLHonoured(t *testing.T) {
 	}
 }
 
+// v0.32.6: the public origin is read through publicOrigin (one exact https
+// origin). A list is refused (logged), so no Origin passes on it; the default
+// port of the one origin is dropped.
 func TestRpcGuard_PublicURLListAndDefaultPort(t *testing.T) {
 	t.Setenv("SKY_PUBLIC_URL", "https://a.example:443, https://b.example")
-	h, hits := rpcTestServer(t, "POST /_rpc/Save")
+	h, _ := rpcTestServer(t, "POST /_rpc/Save")
 	for _, origin := range []string{"https://a.example", "https://b.example:443"} {
 		rec := rpcPost(h, "http://internal/_rpc/Save", map[string]string{
 			"Content-Type": "application/json",
 			"Origin":       origin,
 		})
-		if rec.Code != 200 {
-			t.Fatalf("Origin %s: status=%d, want 200", origin, rec.Code)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("Origin %s under a refused SKY_PUBLIC_URL list: status=%d, want 403", origin, rec.Code)
 		}
 	}
-	if *hits != 2 {
-		t.Fatalf("hits=%d, want 2", *hits)
+	t.Setenv("SKY_PUBLIC_URL", "https://a.example:443")
+	h, hits := rpcTestServer(t, "POST /_rpc/Save")
+	rec := rpcPost(h, "http://internal/_rpc/Save", map[string]string{
+		"Content-Type": "application/json",
+		"Origin":       "https://a.example",
+	})
+	if rec.Code != 200 || *hits != 1 {
+		t.Fatalf("Origin https://a.example with SKY_PUBLIC_URL https://a.example:443: status=%d hits=%d, want 200", rec.Code, *hits)
 	}
 }
 

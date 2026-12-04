@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"reflect"
 	"runtime"
 	"sort"
@@ -1594,6 +1593,11 @@ func collectLiveRoutes(cfg any) ([]liveRoute, []apiRoute) {
 func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter, r *http.Request) {
 	// The admission gate's Api class (admission_http.go): over the limit,
 	// 503 before the body is read; the slot is released when this returns.
+	// A mutating browser request with a cookie and no Authorization header
+	// must come from the app's own origin (rpc_guard.go).
+	if !apiCookieOriginGuard(w, r, ar.method, ar.pattern) {
+		return
+	}
 	ticket, admitted := admissionEnter(w, admissionApi, ar.pattern)
 	if !admitted {
 		return
@@ -1632,9 +1636,7 @@ func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter
 		Host:       r.Host,
 	}
 	skyReq.Headers = canonicalRequestHeaders(r.Header, r.Host)
-	for _, ck := range r.Cookies() {
-		skyReq.Cookies[ck.Name] = ck.Value
-	}
+	skyReq.Cookies = requestCookieMap(r)
 	for k, v := range r.URL.Query() {
 		if len(v) > 0 {
 			skyReq.Query[k] = v[0]
@@ -2274,7 +2276,7 @@ func liveListenerHandlerFor(app *liveApp, mux *http.ServeMux, bindHost string) h
 		}()
 		observed.ServeHTTP(w, r)
 	})
-	return hostGuardMiddleware(bindHost, wrapped)
+	return hostGuardMiddleware(bindHost, securityHeadersMiddleware(wrapped))
 }
 
 // Live.app — reads a record-shaped config and starts the HTTP server.
@@ -2431,35 +2433,10 @@ func reportPortInUse(port int, changeHint string) {
 		port, port, changeHint)
 }
 
-// setSecurityHeaders applies safe-by-default security headers.
-// Callers can still override via SkyResponse.Headers where applicable.
+// setSecurityHeaders applies safe-by-default security headers
+// (security_headers.go). A header already set is never overwritten.
 func setSecurityHeaders(h http.Header) {
-	if h.Get("X-Content-Type-Options") == "" {
-		h.Set("X-Content-Type-Options", "nosniff")
-	}
-	// Framing: SAMEORIGIN by default. SKY_LIVE_FRAME_ANCESTORS opts a
-	// deploy into being embedded by specific origins (e.g. a control
-	// plane's app-preview iframe) — emitted as a CSP `frame-ancestors`
-	// directive, the only header that can scope framing to a
-	// cross-origin allow-list (X-Frame-Options has no such value).
-	//
-	// SKY_CSP=strict (csp.go) adds the strict policy, frame-ancestors
-	// included, when the response has no policy yet; the framing default
-	// below still applies (an app-set policy is never overwritten).
-	appCSP := h.Get("Content-Security-Policy") != ""
-	strictSet := !appCSP && applyStrictCSP(h)
-	if h.Get("X-Frame-Options") == "" && !appCSP {
-		if fa := skyGetenv("LIVE_FRAME_ANCESTORS"); fa != "" {
-			if !strictSet {
-				h.Set("Content-Security-Policy", "frame-ancestors "+fa)
-			}
-		} else {
-			h.Set("X-Frame-Options", "SAMEORIGIN")
-		}
-	}
-	if h.Get("Referrer-Policy") == "" {
-		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-	}
+	securityHeaders(h)
 }
 
 // isBrowserNoisePath reports whether `p` is a path a browser or crawler
@@ -2504,13 +2481,11 @@ func (app *liveApp) handleInitial(w http.ResponseWriter, r *http.Request) {
 		// shortcut the user has no way to suppress the 404 short of adding
 		// a `<link rel="icon">` to every page's head AND ensuring the
 		// browser honours it instead of also probing the root.
-		if app.staticDir != "" {
-			candidate := filepath.Join(app.staticDir,
-				filepath.Clean("/"+strings.TrimPrefix(r.URL.Path, "/")))
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				http.ServeFile(w, r, candidate)
-				return
-			}
+		// The static mount's rules apply (static_precompressed.go): the file
+		// must be inside the directory once symlinks are followed, and a
+		// dotfile is not served.
+		if app.staticDir != "" && serveStaticFileSafe(w, r, app.staticDir, r.URL.Path) {
+			return
 		}
 		http.NotFound(w, r)
 		return
@@ -5829,15 +5804,15 @@ func writeSessionCookie(r *http.Request, w http.ResponseWriter, cookieName, sid 
 	}
 }
 
-// crossOriginIframeMode reports whether SKY_LIVE_FRAME_ANCESTORS is
-// set — i.e. this deploy expects to be embedded by a different origin
+// crossOriginIframeMode reports whether App.withFrameAncestors names
+// another origin — i.e. this deploy expects to be embedded by a different origin
 // (typically a control plane's app-preview iframe). When true, the
 // session + CSRF cookies must be SameSite=None; Secure to survive the
 // browser's cross-site cookie policy. The CSP `frame-ancestors`
 // directive set in setSecurityHeaders is the orthogonal gate that
 // scopes WHICH origins may embed.
 func crossOriginIframeMode() bool {
-	return skyGetenv("LIVE_FRAME_ANCESTORS") != ""
+	return frameAncestorsCrossOrigin()
 }
 
 // `requestIsHTTPS` lives in cookie_secure.go, next to the rest of the

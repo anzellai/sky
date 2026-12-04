@@ -38,6 +38,7 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -633,21 +634,42 @@ func invalidateAccessCache(uid string) {
 	})
 }
 
-// revocationCacheTTLFromEnv reads the optional per-replica cache window from
-// SKY_LIVE_REVOCATION_CACHE_TTL (whole seconds). Default 0 = a fresh shared-DB
-// read on every gate eval (instant cross-replica revocation, the safe default).
-// A positive value trades ≤TTL of revocation latency for fewer reads on the hot
-// path — document that latency to operators who set it.
+// revocationCacheTTLFromEnv is the per-replica cache window of the
+// revocation gate. The default is 0: a fresh shared-DB read on every gate
+// eval, so a revocation reaches every replica at once (the safe default). A
+// positive window would let a revoked session act for up to that long on
+// another replica, so the env may only LOWER it (v0.32.6): no code builder
+// sets a window today, the default is already the lowest, and
+// SKY_LIVE_REVOCATION_CACHE_TTL is logged once and ignored when it would
+// raise it (revocationCacheTTLLowerOnly).
 func revocationCacheTTLFromEnv() time.Duration {
 	// skyGetenv applies the project's `[env] prefix`, so an app with a custom
 	// prefix reaches this setting (SKY_LIVE_REVOCATION_CACHE_TTL by default).
-	raw := skyGetenv("LIVE_REVOCATION_CACHE_TTL")
+	return revocationCacheTTLLowerOnly(0, skyGetenv("LIVE_REVOCATION_CACHE_TTL"))
+}
+
+var revocationTTLEnvLogged sync.Once
+
+// revocationCacheTTLLowerOnly applies the env value raw (whole seconds) to
+// the code's window: the smaller wins, a value that would raise the window,
+// is not a number, or is negative is logged once and ignored.
+func revocationCacheTTLLowerOnly(code time.Duration, raw string) time.Duration {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return 0
+		return code
 	}
 	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return 0
+	if err == nil && n >= 0 {
+		if env := time.Duration(n) * time.Second; env <= code {
+			return env
+		}
 	}
-	return time.Duration(n) * time.Second
+	revocationTTLEnvLogged.Do(func() {
+		logEmit(logLevelWarn, "warn",
+			skyEnvName("LIVE_REVOCATION_CACHE_TTL")+"="+raw+" is ignored: the environment may only lower "+
+				"the revocation cache window, and the default is 0 (every check reads the shared store, "+
+				"so a revoked session ends on every replica at once)",
+			nil)
+	})
+	return code
 }

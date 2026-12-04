@@ -156,9 +156,7 @@ func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handle
 		RemoteAddr: requestPeerAddr(req),
 		Host:       req.Host,
 	}
-	for _, ck := range req.Cookies() {
-		skyReq.Cookies[ck.Name] = ck.Value
-	}
+	skyReq.Cookies = requestCookieMap(req)
 	skyReq.Headers = canonicalRequestHeaders(req.Header, req.Host)
 	// The upload-set header is the runtime's own (uploads.go): a client
 	// cannot name another request's files.
@@ -288,8 +286,8 @@ func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handle
 			w.Header().Set("Content-Type", skyResp.ContentType)
 		}
 		applySkyResponseHeaders(w.Header(), req, skyResp)
-		// Safe-by-default security headers (callers can override);
-		// honours SKY_LIVE_FRAME_ANCESTORS for embeddable deploys.
+		// Safe-by-default security headers (security_headers.go); a
+		// header the response set is kept.
 		setSecurityHeaders(w.Header())
 		// CSRF auto-injection: for HTML responses, walk every
 		// `<form method="POST">` (case-insensitive on both tag
@@ -608,6 +606,12 @@ func serverRouteMux(routeList []any) (mux *http.ServeMux, rootFiles http.Handler
 			apiRoute := route.Path
 			apiMethod := route.Method
 			mux.HandleFunc(muxPattern, func(w http.ResponseWriter, req *http.Request) {
+				// A mutating browser request with a cookie and no
+				// Authorization header must come from the app's own origin
+				// (rpc_guard.go apiCookieOriginGuard).
+				if !apiCookieOriginGuard(w, req, apiMethod, apiRoute) {
+					return
+				}
 				ticket, ok := admissionEnter(w, admissionApi, apiRoute)
 				if !ok {
 					return
@@ -1109,6 +1113,9 @@ func Server_withCookie(args ...any) any {
 		if !cok {
 			return resp
 		}
+		if rule := cookieRuleBroken(c.Name, c.Value); rule != "" {
+			return invalidCookieResponse(c.Name, rule)
+		}
 		return addSetCookie(r, fmt.Sprintf("%s=%s; %s", c.Name, c.Value,
 			securifyCookieAttrs("Path=/; HttpOnly; SameSite=Lax")))
 	case 3:
@@ -1126,6 +1133,14 @@ func setCookieHeader(resp any, name, value, attrs string) any {
 	r, ok := asSkyResponse(resp)
 	if !ok {
 		return resp
+	}
+	// The name and value rules (response_cookies.go). The attributes are the
+	// caller's own text and must not start a second line.
+	if rule := cookieRuleBroken(name, value); rule != "" {
+		return invalidCookieResponse(name, rule)
+	}
+	if strings.ContainsAny(attrs, "\r\n") {
+		return invalidCookieResponse(name, "the attributes hold a line break")
 	}
 	return addSetCookie(r, fmt.Sprintf("%s=%s; %s", name, value, securifyCookieAttrs(attrs)))
 }
@@ -1162,5 +1177,5 @@ func Server_csrfIssue(resp any) any {
 // included.
 func serverListenerHandler(mux *http.ServeMux, rootFiles http.Handler, bindHost string) http.Handler {
 	csrfed := csrfMiddlewareWithPages(spaRpcDedupeMiddleware(skyAssetGuard(mux, rootFiles)), spaPagesOf(mux))
-	return hostGuardMiddleware(bindHost, ObservabilityMiddleware(csrfed))
+	return hostGuardMiddleware(bindHost, securityHeadersMiddleware(ObservabilityMiddleware(csrfed)))
 }

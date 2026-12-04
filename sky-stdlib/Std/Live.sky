@@ -608,13 +608,15 @@ withHsts h cfg =
     withSecuritySetting_ "hsts" (Maybe.withDefault "off" (Hsts.header h)) cfg
 
 
--- | The `Content-Security-Policy` of every page (`App.withCsp`).
+-- | The `Content-Security-Policy` of every response (`App.withCsp`). Without
+-- it the strict `Csp.policy` is sent; `Csp.off` (code only) sends none.
 withCsp : Csp.Policy -> AppConfig model msg -> AppConfig model msg
 withCsp p cfg =
     withSecuritySetting_ "csp" (Maybe.withDefault "off" (Csp.header p)) cfg
 
 
--- | The origins that may frame the app (`App.withFrameAncestors`).
+-- | The origins that may frame the app (`App.withFrameAncestors`). Without it
+-- only the app's own origin may. Code only.
 withFrameAncestors : List String -> AppConfig model msg -> AppConfig model msg
 withFrameAncestors origins cfg =
     withSecuritySetting_ "frameAncestors" (String.join "\n" origins) cfg

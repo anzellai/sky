@@ -271,16 +271,22 @@ func TestBehaviouralOracle_Csrf(t *testing.T) {
 	if !csrfEnabled.Load() {
 		t.Fatalf("withCsrf True must keep csrfEnabled on")
 	}
-	// Legacy vs migrated: a seeded [security] csrf=off and withCsrf False reach
-	// IDENTICAL effective state (both disable the switch).
+	// v0.32.6: CSRF is turned off in code only. A seeded [security]
+	// csrf=off (sky.toml) and an operator SKY_CSRF=off are logged and
+	// ignored; withCsrf False still disables the switch.
 	resetEnvFor(t, suffix)
 	seedLegacy(suffix, "off")
-	legacyOff := csrfEnabled.Load()
+	legacyOn := csrfEnabled.Load()
+	resetEnvFor(t, suffix)
+	t.Setenv(skyEnvName(suffix), "off")
+	refreshCsrfEnabled()
+	operatorOn := csrfEnabled.Load()
 	resetEnvFor(t, suffix)
 	applyCfg(Config_withCsrf("off", Config_default()))
 	migratedOff := csrfEnabled.Load()
-	if legacyOff || migratedOff {
-		t.Fatalf("csrf=off must disable on both paths; legacy=%v migrated=%v", legacyOff, migratedOff)
+	if !legacyOn || !operatorOn || migratedOff {
+		t.Fatalf("csrf off is code only: seeded off keeps it on=%v, env off keeps it on=%v, withCsrf False turns it off=%v",
+			legacyOn, operatorOn, !migratedOff)
 	}
 }
 

@@ -608,16 +608,18 @@ func TestSessionCookie_HostPrefixOnlyWhenSecure(t *testing.T) {
 		}
 	}
 
-	// Both names are read: an existing sky_sid over HTTPS keeps its session
-	// and is upgraded to the __Host- name (the legacy cookie is expired).
+	// v0.32.6: over HTTPS the __Host- cookie alone decides. A plain sky_sid
+	// (which a sibling subdomain or a plain-HTTP page can plant) is not
+	// adopted: the visitor gets a fresh __Host- session, and the plain
+	// cookie is expired.
 	legacySid := cookieFromResponse(plain, "sky_sid")
 	up := httptest.NewRequest(http.MethodGet, "/", nil)
 	up.Header.Set("X-Forwarded-Proto", "https")
 	up.AddCookie(&http.Cookie{Name: "sky_sid", Value: legacySid})
 	upRR := httptest.NewRecorder()
 	app.handleInitial(upRR, up)
-	if got := cookieFromResponse(upRR, "__Host-sky_sid"); got != legacySid {
-		t.Fatalf("legacy sky_sid over HTTPS must keep its session under __Host-: got %q want %q", got, legacySid)
+	if got := cookieFromResponse(upRR, "__Host-sky_sid"); got == "" || got == legacySid {
+		t.Fatalf("a plain sky_sid over HTTPS must not be adopted: __Host-sky_sid=%q, plain=%q", got, legacySid)
 	}
 	expired := false
 	for _, c := range upRR.Result().Cookies() {

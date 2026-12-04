@@ -145,19 +145,31 @@ func sessionCookieNameFor(r *http.Request, base string) string {
 }
 
 // readSessionCookie is the ONE resolver for the session id a request
-// PRESENTS. It reads `__Host-<base>` first, then `<base>`, so a browser that
-// still holds the pre-v0.27 name keeps its session, and a legacy cookie
-// planted next to a real `__Host-` one never wins. Empty values are ignored.
+// PRESENTS. It reads `__Host-<base>` first. When the session cookie is
+// Secure (the name it is written under is `__Host-<base>`), that cookie alone
+// decides (v0.32.6): a plain `<base>` can be planted by a sibling subdomain
+// or a plain-HTTP page, so it is refused, and a browser that still holds only
+// the pre-v0.27 name starts a new session once. Over plain HTTP, `<base>` is
+// read; when the request carries two of it the first is used and the
+// duplicate is logged (request_cookies.go), never refused, so a planted
+// cookie cannot lock the visitor out. Empty values are ignored.
 func readSessionCookie(r *http.Request, base string) (value string, legacy bool) {
 	if r == nil {
 		return "", false
 	}
 	base = sessionCookieBase(base)
-	if c, err := r.Cookie(hostCookiePrefix + base); err == nil && c.Value != "" {
-		return c.Value, false
+	if v, _ := firstCookieValue(r, hostCookiePrefix+base); v != "" {
+		return v, false
 	}
-	if c, err := r.Cookie(base); err == nil && c.Value != "" {
-		return c.Value, true
+	if cookieSecureFor(r, base, sessionCookieSameSite()) {
+		return "", false
+	}
+	v, n := firstCookieValue(r, base)
+	if n > 1 {
+		logDuplicateCookieOnce(base)
+	}
+	if v != "" {
+		return v, true
 	}
 	return "", false
 }
@@ -398,6 +410,14 @@ func (app *liveApp) rotateSessionLocked(sess *liveSession, originTab string) str
 	if len(regs) > 0 && app.subscriptions != nil && sess.model != nil {
 		app.setupSubscriptions(sess)
 	}
+
+	// Purge the handler window (live_view_version.go). The renders sent
+	// before the rotation were seen by every tab of the old id, a planted
+	// one included; a click made on one of them must not act in the
+	// rotated session. The next render starts a new window; a click on an
+	// older render is a desync and the tab resyncs. The current map
+	// (sess.handlers) stays for a client that sends no view id.
+	sess.handlerGens = nil
 
 	payload, _ := json.Marshal(map[string]string{"ticket": ticket})
 	sess.rotateSSEConns(originTab, sseFrame{event: "rotate", data: string(payload)})

@@ -69,26 +69,124 @@ func staticMount(prefix, dir, fallbackRoot string) http.Handler {
 	return gzipStatic(precompressedStatic(files, roots))
 }
 
-// manifestHidingDir is http.Dir with the build's precompress manifest hidden:
-// the file is metadata for this server (precompressedStatic reads it), not an
-// asset, so a request for it is answered as for a file that does not exist
-// and a directory listing leaves it out. Only a manifest the server would use
-// is hidden (loadPrecompressManifest parses it); a file of that name that is
-// not one, such as a user's own file in their static directory, is served.
+// manifestHidingDir is the file system of a static mount: http.Dir with the
+// rules a static mount keeps (v0.32.6):
+//
+//   - containment: the mount's root is resolved (symlinks followed) and so is
+//     every requested file; a file whose real path is outside the root (a
+//     symlink that leads out, a `..` that survived cleaning) is answered as a
+//     file that does not exist;
+//   - no dotfiles: a path with a segment that starts with "." (`.env`,
+//     `.git/config`, `.sky/console-token`) does not exist, except under
+//     `/.well-known/` (RFC 8615: ACME challenges, security.txt, app links);
+//   - no directory listing: a directory is served only through its
+//     index.html; one without it does not exist;
+//   - the build's precompress manifest is hidden: the file is metadata for
+//     this server (precompressedStatic reads it), not an asset. Only a
+//     manifest the server would use is hidden (loadPrecompressManifest parses
+//     it); a file of that name that is not one is served.
 type manifestHidingDir string
 
 func (d manifestHidingDir) Open(name string) (http.File, error) {
-	dir := http.Dir(d)
 	clean := path.Clean("/" + name)
-	if strings.EqualFold(path.Base(clean), precompressManifestName) &&
-		loadPrecompressManifest(filepath.Join(string(d), filepath.FromSlash(path.Dir(clean)))) != nil {
+	if !staticPathAllowed(clean) {
 		return nil, os.ErrNotExist
 	}
-	f, err := dir.Open(name)
+	full, err := staticResolveWithin(string(d), clean)
 	if err != nil {
 		return nil, err
 	}
-	return manifestHidingFile{File: f, dir: filepath.Join(string(d), filepath.FromSlash(clean))}, nil
+	if strings.EqualFold(path.Base(clean), precompressManifestName) &&
+		loadPrecompressManifest(filepath.Dir(full)) != nil {
+		return nil, os.ErrNotExist
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		if os.IsNotExist(err) || os.IsPermission(err) {
+			return nil, os.ErrNotExist
+		}
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if info.IsDir() {
+		idx, ierr := staticResolveWithin(string(d), path.Join(clean, "index.html"))
+		if ierr != nil {
+			_ = f.Close()
+			return nil, os.ErrNotExist
+		}
+		if st, serr := os.Stat(idx); serr != nil || !st.Mode().IsRegular() {
+			_ = f.Close()
+			return nil, os.ErrNotExist
+		}
+	}
+	return manifestHidingFile{File: f, dir: full}, nil
+}
+
+// staticPathAllowed reports whether a cleaned request path may name a file
+// of a static mount: no segment starts with ".", except a first segment
+// `.well-known`.
+func staticPathAllowed(clean string) bool {
+	segs := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+	for i, seg := range segs {
+		if !strings.HasPrefix(seg, ".") {
+			continue
+		}
+		if i == 0 && seg == ".well-known" {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// staticResolveWithin returns the real path of the cleaned request path
+// under root, or os.ErrNotExist when it does not exist or its real path is
+// not inside the real root.
+func staticResolveWithin(root, clean string) (string, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", os.ErrNotExist
+	}
+	realRoot, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", os.ErrNotExist
+	}
+	target := filepath.Join(realRoot, filepath.FromSlash(clean))
+	real, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return "", os.ErrNotExist
+	}
+	rel, err := filepath.Rel(realRoot, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		staticEscapeLogged.Do(func() {
+			logStructured("warn", "static.outside-root",
+				"detail", "a static mount refused a file whose real path is outside its directory (a symlink that leads out); it is answered as not found")
+		})
+		return "", os.ErrNotExist
+	}
+	return real, nil
+}
+
+var staticEscapeLogged sync.Once
+
+// serveStaticFileSafe serves one file of dir by its request path, with the
+// rules of manifestHidingDir. It reports whether it answered.
+func serveStaticFileSafe(w http.ResponseWriter, r *http.Request, dir, name string) bool {
+	f, err := manifestHidingDir(dir).Open(name)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	return true
 }
 
 // manifestHidingFile leaves a used precompress manifest out of a directory
@@ -151,7 +249,7 @@ func precompressedStatic(next http.Handler, roots []staticRoot) http.Handler {
 				name = "/" + name
 			}
 			name = path.Clean(name)
-			fsys := http.Dir(root.dir)
+			fsys := manifestHidingDir(root.dir)
 			src, err := fsys.Open(name)
 			if err != nil {
 				if os.IsNotExist(err) {
@@ -173,7 +271,7 @@ func precompressedStatic(next http.Handler, roots []staticRoot) http.Handler {
 // serveListedSidecar answers the request from a sidecar of src (the raw file
 // name in fsys, whose directory is dir) when the manifest lists both and they
 // are unchanged. It reports whether it answered.
-func serveListedSidecar(w http.ResponseWriter, r *http.Request, fsys http.Dir, dir, name, accept string, src http.File) bool {
+func serveListedSidecar(w http.ResponseWriter, r *http.Request, fsys http.FileSystem, dir, name, accept string, src http.File) bool {
 	srcInfo, err := src.Stat()
 	if err != nil || !srcInfo.Mode().IsRegular() {
 		return false
@@ -207,7 +305,7 @@ func serveListedSidecar(w http.ResponseWriter, r *http.Request, fsys http.Dir, d
 
 // servePrecompressed sends name+ext as the body of name, when it is the
 // sidecar the manifest records. It reports whether it answered the request.
-func servePrecompressed(w http.ResponseWriter, r *http.Request, fsys http.Dir, dir, name, coding, ext, ctype string, src os.FileInfo, srcSum string, want precompressFile) bool {
+func servePrecompressed(w http.ResponseWriter, r *http.Request, fsys http.FileSystem, dir, name, coding, ext, ctype string, src os.FileInfo, srcSum string, want precompressFile) bool {
 	f, err := fsys.Open(name + ext)
 	if err != nil {
 		return false
