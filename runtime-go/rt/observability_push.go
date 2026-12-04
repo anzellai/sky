@@ -205,6 +205,7 @@ func StopPushExporterContext(ctx context.Context) {
 	})
 	drained := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("observability push drain")
 		exp.wg.Wait()
 		close(drained)
 	}()
@@ -233,6 +234,7 @@ func ActivePushExporter() *PushExporter {
 // run — background batcher. Drains the buffer every `interval`, and once more
 // on the way out.
 func (e *PushExporter) run() {
+	defer recoverGoroutine("observability push exporter")
 	defer e.wg.Done()
 	tick := time.NewTicker(e.interval)
 	defer tick.Stop()

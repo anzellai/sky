@@ -316,6 +316,7 @@ func (b *kqueueBackend) close() {
 }
 
 func (b *kqueueBackend) loop() {
+	defer recoverGoroutine("Std.Watch kqueue reader")
 	defer close(b.done)
 	events := make([]syscall.Kevent_t, 64)
 	for {

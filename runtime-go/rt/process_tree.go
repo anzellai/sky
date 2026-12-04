@@ -361,6 +361,7 @@ func procSweep(root procTreeRoot) {
 }
 
 func procSweepLoop() {
+	defer recoverGoroutine("process tree sweep")
 	// A short gather window, so the shutdowns one App.stop or one exit drain
 	// starts together land in the same sweep.
 	time.Sleep(5 * time.Millisecond)

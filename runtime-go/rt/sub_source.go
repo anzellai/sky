@@ -192,6 +192,7 @@ func (r *sourceRunner) ended() bool {
 var testHookSourceBeforeRelease atomic.Pointer[func(key string)]
 
 func (r *sourceRunner) run(predecessor <-chan struct{}, deliver func(msg any, stop <-chan struct{}) bool, onEnd func()) {
+	defer recoverGoroutine("subscription source")
 	defer close(r.done)
 	defer func() {
 		if onEnd != nil {

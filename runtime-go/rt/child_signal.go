@@ -163,6 +163,7 @@ func childSignalLoop(ch chan os.Signal) {
 		}
 		code := signalExitCode(sig)
 		go func() {
+			defer recoverGoroutineExit("second signal watcher", 2)
 			// A second signal during the cleanup: leave now.
 			s := <-ch
 			childSignalForceExit(signalExitCode(s))

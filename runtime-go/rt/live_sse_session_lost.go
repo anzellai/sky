@@ -188,6 +188,7 @@ func serveGatedStream(w http.ResponseWriter, r *http.Request, gate func(http.Res
 	var lost atomic.Bool
 	watcherDone := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("sub-app stream re-gate")
 		defer close(watcherDone)
 		t := time.NewTicker(subAppStreamRegateEvery)
 		defer t.Stop()

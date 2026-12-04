@@ -735,6 +735,7 @@ func (s *pgSupervisor) spawn() error {
 // one. Exiting hands the decision to whatever supervises the app, which is the
 // component that can actually escalate.
 func (s *pgSupervisor) watchChild() {
+	defer recoverGoroutine("embedded PostgreSQL watcher")
 	if s.cmd == nil {
 		return
 	}
@@ -928,6 +929,7 @@ func (s *pgSupervisor) installSignalHandler() {
 	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	s.sigCh = ch
 	go func() {
+		defer recoverGoroutineExit("embedded PostgreSQL signal handler", 2)
 		<-ch
 		s.shutdown(embeddedDrainBudget)
 		s.exit(0)

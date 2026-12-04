@@ -125,24 +125,30 @@ func goSkyWith(context string, fn func(), onPanic func(*skyPanic)) {
 // captured: Task.timeout passes the caller's context with its deadline
 // context in place of the trace context (task_deadline.go).
 func goSkyFrom(gc goCtx, context string, fn func(), onPanic func(*skyPanic)) {
-	go gc.run(func() {
-		defer func() {
-			r := recover()
-			if r == nil {
-				return
-			}
-			p := asSkyPanic(r)
-			if onPanic == nil {
-				logSkyPanic(context, p)
-				return
-			}
+	go func() {
+		// Outer net: a panic while gc.run stamps or clears the goroutine's
+		// context (before or after fn's own recover below) is logged, never
+		// the end of the process.
+		defer recoverGoroutine(context)
+		gc.run(func() {
 			defer func() {
-				if r2 := recover(); r2 != nil {
-					logSkyPanic(context, asSkyPanic(r2))
+				r := recover()
+				if r == nil {
+					return
 				}
+				p := asSkyPanic(r)
+				if onPanic == nil {
+					logSkyPanic(context, p)
+					return
+				}
+				defer func() {
+					if r2 := recover(); r2 != nil {
+						logSkyPanic(context, asSkyPanic(r2))
+					}
+				}()
+				onPanic(p)
 			}()
-			onPanic(p)
-		}()
-		fn()
-	})
+			fn()
+		})
+	}()
 }

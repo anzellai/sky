@@ -377,6 +377,7 @@ func (p *pendingSet) batch() []change {
 // coalesce runs until stop. It never blocks the backend (send is
 // non-blocking) and never blocks on a consumer (batches are queued, bounded).
 func (w *watcher) coalesce() {
+	defer recoverGoroutine("Std.Watch coalescer")
 	defer close(w.stopped)
 	pending := newPendingSet()
 	vanished := vanishedSet{}

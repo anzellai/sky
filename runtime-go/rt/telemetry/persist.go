@@ -668,6 +668,7 @@ func (s *Store) closePersistence(ctx context.Context) {
 	// queue nobody will drain again.
 	done := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("telemetry persistence close")
 		defer close(done)
 		p.onceClose.Do(func() {
 			close(p.stop)
@@ -731,6 +732,7 @@ func (s *Store) enqueuePersist(e persistEntry) {
 // synchronous flush request. The last is what gives callers read-your-writes
 // against an asynchronous writer — see FlushPersistence.
 func (p *persistence) flusher(s *Store) {
+	defer recoverGoroutine("telemetry flusher")
 	defer p.wg.Done()
 	tick := time.NewTicker(persistFlushInterval())
 	defer tick.Stop()
@@ -1069,6 +1071,7 @@ func encodeAttrs(m map[string]string) string {
 // maintenance task can reclaim space; an hourly VACUUM would lock the
 // file for too long under load.
 func (p *persistence) pruner(s *Store) {
+	defer recoverGoroutine("telemetry pruner")
 	defer p.wg.Done()
 	// STARTUP size report — an immediate baseline the moment persistence is up,
 	// so an already-large / already-near-full DB is visible at boot rather than

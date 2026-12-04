@@ -254,6 +254,7 @@ func (b *redisBroker) Close() error {
 // events into the local registry. Exits when pubsub.Close() closes the
 // channel (Close / process teardown).
 func (b *redisBroker) receiveLoop() {
+	defer recoverGoroutine("redis broker receive loop")
 	for msg := range b.pubsub.Channel() {
 		env, err := decodeEnvelope([]byte(msg.Payload))
 		if err != nil {

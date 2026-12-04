@@ -980,6 +980,7 @@ func invokeConsoleAuthCallback(cb any, r *http.Request) (ConsoleIdentity, bool) 
 	}
 	done := make(chan verdict, 1) // buffered: a late answer never blocks
 	go func() {
+		defer recoverGoroutine("console auth callback")
 		defer func() { <-consoleAuthInFlight }()
 		id, ok := runConsoleAuthCallback(cb, r, req)
 		done <- verdict{id, ok}

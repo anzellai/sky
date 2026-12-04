@@ -627,7 +627,10 @@ func Live_serve(cfg any) any {
 			return Err[any, any](liveStartError(err, true))
 		}
 		ls.announce()
-		go ls.run()
+		go func() {
+			defer recoverGoroutine("Sky.Live served app")
+			ls.run()
+		}()
 		return Ok[any, any](ls)
 	}
 }

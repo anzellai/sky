@@ -612,6 +612,7 @@ func wsExtractStringPair(v any) (string, string) {
 // ping still ends the loop — periodic.Every owns the loop now, so "return"
 // from the work has to be spelled as a stop signal rather than a `return`.
 func wsHeartbeat(sh *wsHandle, interval time.Duration) {
+	defer recoverGoroutine("WebSocket heartbeat")
 	stopped := make(chan struct{})
 	periodic.Every(periodic.Config{
 		Name:     "ws.client-heartbeat",
@@ -907,6 +908,7 @@ func (app *liveApp) applyWsSubsDiff(sess *liveSession, desired map[string]subT) 
 // currently-registered sub for that socket. Exits when (a) the socket
 // closes OR (b) no subs remain for the socket.
 func (app *liveApp) runWsSubscriberLoop(sess *liveSession, sh *wsHandle, parentCtx context.Context) {
+	defer recoverGoroutine("WebSocket subscriber")
 	sessDone := sess.done
 	RunWithTraceContext(parentCtx, func() {
 		runWithLiveSession(sess, func() {

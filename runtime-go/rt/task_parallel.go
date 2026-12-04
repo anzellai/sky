@@ -226,6 +226,14 @@ func Task_parallelN(limit any, tasks any) any {
 		// once the collector has returned (first error or panic), so a failed
 		// batch does not keep spawning work. It runs no Sky code itself.
 		go func() {
+			// The dispatcher runs no Sky code, but a panic here would end
+			// the process; hand it to the collector, which re-raises it on
+			// the caller like a branch panic.
+			defer func() {
+				if r := recover(); r != nil {
+					c.sendPanic(-1, asSkyPanic(r))
+				}
+			}()
 			for i, t := range xs {
 				select {
 				case <-stop:

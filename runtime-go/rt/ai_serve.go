@@ -350,6 +350,7 @@ func (t *aiTier) close() {
 // loops: wait for the engine, then keep the aliases and the engine's
 // signals current.
 func (t *aiTier) loops() {
+	defer recoverGoroutine("Std.Ai.Serve tier loops")
 	for !t.isEngineUp() {
 		select {
 		case <-t.stop:
@@ -540,7 +541,11 @@ func (t *aiTier) makeRoomLocked() error {
 	}
 	delete(t.resident, victim.served)
 	t.evictions++
-	go t.unload(victim.served)
+	served := victim.served
+	go func() {
+		defer recoverGoroutine("Std.Ai.Serve adapter unload")
+		t.unload(served)
+	}()
 	return nil
 }
 
@@ -968,10 +973,12 @@ func (t *aiTier) pushOTel() {
 		return
 	}
 	go func() {
+		defer recoverGoroutine("Std.Ai.Serve OTel push")
 		defer t.otelPushing.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), aiOTelPushTimeout)
 		defer cancel()
 		go func() {
+			defer recoverGoroutine("Std.Ai.Serve OTel push cancel")
 			select {
 			case <-t.stop:
 				cancel()

@@ -514,7 +514,10 @@ func (e *aiEngine) openStream(ctx context.Context, path, body string) (*aiStream
 			}
 			e.mu.Unlock()
 			if retire {
-				go e.stop()
+				go func() {
+					defer recoverGoroutine("Std.Ai.Local engine stop")
+					e.stop()
+				}()
 			}
 		})
 	}

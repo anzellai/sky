@@ -114,6 +114,7 @@ func aiFakeTrainerMain(args []string, out io.Writer) int {
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, syscall.SIGTERM, syscall.SIGINT)
 		go func() {
+			defer recoverGoroutine("fake trainer signal")
 			<-ch
 			term.Store(true)
 		}()

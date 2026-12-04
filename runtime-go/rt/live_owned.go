@@ -78,6 +78,7 @@ func (s *liveSession) releaseOwned() {
 	}
 	done := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("session-owned release wait")
 		wg.Wait()
 		close(done)
 	}()

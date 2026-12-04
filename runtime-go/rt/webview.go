@@ -174,6 +174,7 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	w.Init(desktopNativeInitJS)
 	if err := w.Bind("__skyNativeStart", func(op, payload, id string) {
 		go func() {
+			defer recoverGoroutine("desktop native call")
 			out, err := nativeShellDispatch(store, touchIDPrompt, op, payload)
 			ok, data := err == nil, out
 			if err != nil {

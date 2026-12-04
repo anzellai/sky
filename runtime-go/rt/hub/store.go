@@ -353,6 +353,7 @@ func (s *Store) Close() error {
 // `analyticsWriter.run` and `telemetry.persistence.flusher`, reused rather
 // than reinvented.
 func (s *Store) batcher() {
+	defer recoverGoroutine("hub store batcher")
 	defer s.wg.Done()
 	tick := time.NewTicker(flushInterval())
 	defer tick.Stop()
@@ -574,7 +575,10 @@ func periodicReport(r periodic.Report) {
 // modernc's SQLite panics on a closed or nil underlying handle; a driver that
 // panics once panics every interval, which is why the recover is scoped to the
 // cycle rather than to the loop.
-func (s *Store) pruner() { s.runPruner(s.db) }
+func (s *Store) pruner() {
+	defer recoverGoroutine("hub store pruner")
+	s.runPruner(s.db)
+}
 
 // runPruner is the prune loop, taking its execer as a parameter so the
 // regression gate can drive the REAL loop with a database that panics. See

@@ -341,6 +341,7 @@ func analyticsPruneOnce(db analyticsPruneExecer, window time.Duration) {
 // `stop` closes (nil for the process-lifetime pruner). It carries NO recover
 // of its own — see analyticsPruneOnce for why that is the point.
 func analyticsRetentionLoop(db analyticsPruneExecer, window time.Duration, stop <-chan struct{}) {
+	defer recoverGoroutine("analytics retention loop")
 	analyticsPruneOnce(db, window) // once at startup
 	t := time.NewTicker(analyticsRetentionInterval)
 	defer t.Stop()

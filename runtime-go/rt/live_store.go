@@ -719,6 +719,7 @@ func (s *memoryStore) Close() error {
 // goroutines, so one panic here strands both the sessions and their tickers for
 // the process lifetime.
 func (s *memoryStore) cleanupLoop() {
+	defer recoverGoroutine("memory session store cleanup")
 	periodic.Every(periodic.Config{
 		Name:     "live.session-cleanup.memory",
 		Interval: cleanupIntervalFor(s.ttl),
@@ -1207,7 +1208,10 @@ func evictExpiredFromCache(memMu *sync.RWMutex, memCache map[string]*liveSession
 	}
 }
 
-func (s *sqliteStore) cleanupLoop() { s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl)) }
+func (s *sqliteStore) cleanupLoop() {
+	defer recoverGoroutine("sqlite session store cleanup")
+	s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl))
+}
 
 // runCleanupLoop is the session-cleanup ticker, taking its execer as a
 // parameter so the regression gate can drive the REAL loop with a database
@@ -1513,7 +1517,10 @@ func (s *postgresStore) Close() error {
 	return s.closeErr
 }
 
-func (s *postgresStore) cleanupLoop() { s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl)) }
+func (s *postgresStore) cleanupLoop() {
+	defer recoverGoroutine("postgres session store cleanup")
+	s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl))
+}
 
 // runCleanupLoop — see sqliteStore.runCleanupLoop.
 func (s *postgresStore) runCleanupLoop(db liveStoreExecer, interval time.Duration) {
@@ -1784,6 +1791,7 @@ func (s *redisStore) Close() error {
 // resurrectable session's key isn't expired out from under it. Started only
 // when 0 < idleEvict < ttl (see newRedisStore).
 func (s *redisStore) idleEvictLoop() {
+	defer recoverGoroutine("redis session store idle eviction")
 	t := time.NewTicker(60 * time.Second)
 	defer t.Stop()
 	for {

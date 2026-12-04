@@ -31,6 +31,7 @@ func spaAppendRetry(queue []func(), retry func()) []func() {
 // until its perform settles, so the next one starts only after it — the order
 // the performs originally failed in is the order they are retried in.
 func spaRunRetries(rs []func()) {
+	defer recoverGoroutine("Sky.Spa request retries")
 	for _, r := range rs {
 		if r != nil {
 			r()
