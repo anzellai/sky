@@ -710,8 +710,11 @@ func (app *liveApp) handleRotate(w http.ResponseWriter, r *http.Request) {
 		Tab    string `json:"tab"`
 		Ticket string `json:"ticket"`
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
-	if err != nil || json.Unmarshal(body, &req) != nil {
+	body, ok := readRuntimeBody(w, r, 4096)
+	if !ok {
+		return
+	}
+	if json.Unmarshal(body, &req) != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

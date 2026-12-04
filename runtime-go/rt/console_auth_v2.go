@@ -36,6 +36,7 @@ package rt
 //     surface from the v0.16 design debate.
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -1175,6 +1176,15 @@ func logStructured(level, msg string, kvs ...any) {
 // constant-time against SKY_CONSOLE_TOKEN (or the dev auto-token),
 // sets the cookie, redirects to /_sky/console.
 func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthState) {
+	// The form is a token and a return path: 64 KiB, at the minimum
+	// throughput (readRuntimeBody: 413, 408). ParseForm alone took 10 MB
+	// at any rate.
+	raw, ok := readRuntimeBody(w, r, consoleLoginMaxBody)
+	if !ok {
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	r.ContentLength = int64(len(raw))
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
@@ -1202,6 +1212,9 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 	// redirector.
 	http.Redirect(w, r, consoleLoginDest(r.PostForm.Get("redirect")), http.StatusSeeOther)
 }
+
+// consoleLoginMaxBody is the largest console login form.
+const consoleLoginMaxBody = 64 << 10
 
 // renderConsoleLoginPage emits the token form. POST → /_sky/console/_login.
 //
