@@ -24,7 +24,7 @@ const LimitPanic = "rt.RecursionLimit: a recursion used more stack than its budg
 // rt.StackGuard) calls Guard.
 func Guard() {
 	var here byte
-	if used := Hi() - uintptr(unsafe.Pointer(&here)); used > Budget.Load() {
+	if used := Hi() - uintptr(unsafe.Pointer(&here)); used > Budget.Load() { // #nosec G103 -- the address of a local measures the stack in use, it is never dereferenced
 		Over(used)
 	}
 }
@@ -49,22 +49,31 @@ func Over(used uintptr) {
 	panic(LimitPanic)
 }
 
+// unwindScanFrames is how many frames below Over unwinding looks at for
+// runtime.gopanic. A deferred call of a panicking goroutine runs right on top
+// of gopanic, so while a handler unwinds, gopanic is among the newest frames:
+// the handler's own calls (a log line, a 500 answer, a cleanup) are tens of
+// frames deep, far fewer than this. Go's own traceback shows the newest 50
+// frames of a deep stack for the same reason.
+const unwindScanFrames = 4096
+
 // unwinding reports whether a panic is in progress below the caller: a
-// deferred call is running from runtime.gopanic. It walks the whole stack
-// when there is none, which happens once, just before Over panics.
+// deferred call is running from runtime.gopanic within the newest
+// unwindScanFrames frames. It looks at that bounded window in one
+// runtime.Callers call. It once walked the whole stack in 512-frame chunks,
+// and each chunk re-unwound every frame above it, so the one look before a
+// refusal was quadratic in the depth: minutes for a recursion of small
+// frames at a 128 MiB budget (stackhi_test.go
+// TestARefusalOfManySmallFramesIsQuickAndHandlersKeepHeadroom).
 func unwinding() bool {
-	var pcs [512]uintptr
-	for skip := 2; ; skip += len(pcs) {
-		n := runtime.Callers(skip, pcs[:])
-		for _, pc := range pcs[:n] {
-			if isPanicPC(pc) {
-				return true
-			}
-		}
-		if n < len(pcs) {
-			return false
+	pcs := make([]uintptr, unwindScanFrames)
+	n := runtime.Callers(2, pcs)
+	for _, pc := range pcs[:n] {
+		if isPanicPC(pc) {
+			return true
 		}
 	}
+	return false
 }
 
 // panicPCs caches, per return address, whether it is in runtime.gopanic.

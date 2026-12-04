@@ -2,6 +2,7 @@ package stackhi
 
 import (
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -127,4 +128,60 @@ func TestShallowEndsAtAMapOrSliceCycle(t *testing.T) {
 	s := []any{nil}
 	s[0] = s
 	Shallow(s)
+}
+
+//go:noinline
+func thinDepth(n int) int {
+	Guard()
+	if n == 0 {
+		return 0
+	}
+	return thinDepth(n-1) + 1
+}
+
+// The refusal of a deep recursion costs time linear in nothing but a bounded
+// window of frames. Over asks whether a panic is unwinding; that look used to
+// walk the WHOLE stack in 512-frame chunks, each chunk re-unwinding every
+// frame above it, so a refusal at a 128 MiB budget of small frames took
+// minutes (recursion_depth_guard_flow `let` / `record`: 300-400 s on CI).
+// A deferred handler running after the refusal still gets its headroom.
+func TestARefusalOfManySmallFramesIsQuickAndHandlersKeepHeadroom(t *testing.T) {
+	if !Supported {
+		t.Skip("no implementation on this target")
+	}
+	prev := Budget.Load()
+	Budget.Store(24 << 20)
+	defer Budget.Store(prev)
+	type outcome struct {
+		r       any
+		handler any
+	}
+	done := make(chan outcome, 1)
+	start := time.Now()
+	go func() {
+		var o outcome
+		defer func() { done <- o }()
+		defer func() {
+			o.r = recover()
+		}()
+		defer func() {
+			// A deferred handler of the panic in progress runs past the
+			// budget: it may use the headroom, so this small recursion is
+			// not refused.
+			defer func() { o.handler = recover() }()
+			thinDepth(100)
+		}()
+		thinDepth(100_000_000)
+	}()
+	o := <-done
+	elapsed := time.Since(start)
+	if o.r != LimitPanic {
+		t.Fatalf("a recursion past a 24 MiB budget: got %v", o.r)
+	}
+	if o.handler != nil {
+		t.Fatalf("a deferred handler of the refusal was refused itself: %v", o.handler)
+	}
+	if elapsed > 10*time.Second {
+		t.Fatalf("refusing a 24 MiB recursion of small frames took %s; the unwinding check must look at a bounded window, not re-walk the stack", elapsed)
+	}
 }
