@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796373746
+      "proven_at_unix": 1796378656
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -448,15 +448,15 @@
       "proven_at_unix": 1796259511
     },
     "corpus-manifest": {
-      "inputs_files": 185,
-      "inputs_hash": "d759f497adb8ec2fddd787b8511fc6135b1eca22",
+      "inputs_files": 187,
+      "inputs_hash": "cd96718d088402a0a21aac8c4528186b57b077f4",
       "mutation": "corpus-manifest.drift",
       "mutations": [
         "corpus-manifest.drift"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796259330
+      "proven_at_unix": 1796378656
     },
     "corpus-reject": {
       "inputs_files": 185,
@@ -785,6 +785,17 @@
       "observed": "PROVEN",
       "outcome": "as-declared",
       "proven_at_unix": 1796263002
+    },
+    "xwing-vectors": {
+      "inputs_files": 1760,
+      "inputs_hash": "a74c0202eb20d028951cb839b67ca0e793978726",
+      "mutation": "xwing-vectors.swap-the-combiner-inputs",
+      "mutations": [
+        "xwing-vectors.swap-the-combiner-inputs"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796378165
     }
   },
   "note": "Written by `xtask harness --verify-falsifiers`. A gate absent here, older than the declared window, or whose `inputs_hash` no longer matches its proof inputs (`harness --explain-inputs <gate>`), renders UNPROVEN under `--require-proofs` and is re-proven by the next incremental run.",

@@ -120,6 +120,7 @@ With the opt-in, these members run in the **wasm client**:
 | `Std.Crypto.Noise` | every function (`initiator`, `initiatorWith`, `responder`, `responderWith`, `writeMessage`, `readMessage`, `transport`, `encrypt`, `decrypt`, `rekeySend`, `rekeyReceive`, `peer`, `transportPeer`, `handshakeHash`, `isComplete`) |
 | `Std.Crypto.Cpace` | `start`, `respond`, `finish`, `messageData` |
 | `Std.Crypto.Kx` | `generate`, `publicKey`, `sharedSecret`, secret-key import and export |
+| `Std.Crypto.Kx.Hybrid` | `keypair`, `publicKey`, `encapsulate`, `decapsulate`, secret-key import and export (v0.32.6) |
 | `Std.Crypto.Sign` | `generate`, `sign`, `publicKey`, secret-key import and export |
 | `Std.Crypto.Kdf` | `extract`, `expand` |
 
@@ -152,7 +153,7 @@ key-holding kernel is not placed).
 ## What the build refuses
 
 With the opt-in, the build refuses every flow it can see that would move a
-device key to the server. A key type is `Kx.SecretKey`, `Sign.SecretKey`,
+device key to the server. A key type is `Kx.SecretKey`, `Hybrid.SecretKey`, `Sign.SecretKey`,
 `Noise.Handshake`, `Noise.Transport`, `Cpace.Pending` or `Secret`, anywhere in a
 type (inside a `Maybe`, a `List`, a record, a tuple). The build decides this on
 the type's module, never its bare name: an app type named `Pending` is not

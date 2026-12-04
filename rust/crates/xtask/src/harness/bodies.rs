@@ -952,7 +952,10 @@ fn sh(root: &Path, script: &str, args: &[String]) -> Result<Sh, String> {
 /// `bind_split_scope` `[E1001]`, `bind_needs_type` `[E2015]`,
 /// `bind_no_andthen` `[E2016]`, `bind_refutable_pattern` `[E3001]`,
 /// `bind_mixed_types` `[E2001]`, each x 3 `rposition` x 3 `rimport`).
-pub const CORPUS_EXPECTED: u64 = 1048;
+///
+/// **1050 since the v0.32.6 `hybrid` Family-S surface** (+2: the nominal
+/// and failure cases of `Std.Crypto.Kx.Hybrid`, the X-Wing KEM).
+pub const CORPUS_EXPECTED: u64 = 1050;
 /// The subset that is BUILT AND RUN. Split from [`CORPUS_EXPECTED`] when R and E
 /// landed: the `corpus` gate runs only the behavioural cases (an ill-typed
 /// family-R program has no binary to run, and a family-E verdict is a property of
@@ -1065,7 +1068,10 @@ pub const CORPUS_EXPECTED: u64 = 1048;
 ///
 /// **830 since the v0.32.0 `let_bind` stratum** (+96, every one built and
 /// run; the same +96 as `CORPUS_EXPECTED`).
-pub const CORPUS_BEHAVIOURAL_EXPECTED: u64 = 830;
+///
+/// **832 since the v0.32.6 `hybrid` Family-S surface** (+2, both built and
+/// run).
+pub const CORPUS_BEHAVIOURAL_EXPECTED: u64 = 832;
 /// Family R: 135 cases × 2 checks (the rejection carries its declared code; the
 /// twin compiles). Both are counted because both can fail independently — a
 /// rejection for the wrong reason and a broken twin are different defects.
@@ -3463,7 +3469,11 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// 1468 + 12 = 1480: `tests/Core/IntOverflowTest` (v0.32.6 checked Int: the
 /// edges of the range, the `Math.wrap*` functions, `String.toInt` past the
 /// range, Float-to-Int inside it, `List.range` up to the largest Int).
-pub const SKY_SUITES_EXPECTED: u64 = 1480;
+///
+/// 1480 + 15 = 1495: `tests/Crypto/HybridTest` (v0.32.6 `Std.Crypto.Kx.Hybrid`,
+/// X-Wing: a draft vector, the round trip, implicit rejection, refusals,
+/// redaction).
+pub const SKY_SUITES_EXPECTED: u64 = 1495;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.
@@ -4650,6 +4660,21 @@ pub fn ai_device_blob_allowlist(ctx: &GateCtx) -> GateOutcome {
         "./rt/",
         "TestDeviceBlobServesOnlyOfferedDigests",
         AI_DEVICE_BLOB_ALLOWLIST_EXPECTED,
+    )
+}
+
+/// `TestXWingDraftVectors` (crypto_xwing_test.go): the three vectors of
+/// draft-connolly-cfrg-xwing-kem-11 (testdata/xwing), 11 assertions each:
+/// sizes, seed = secret key, public key, ciphertext, encapsulated and
+/// decapsulated shared secret, and the same through the five kernels.
+pub const XWING_VECTORS_EXPECTED: u64 = 33;
+
+pub fn xwing_vectors(ctx: &GateCtx) -> GateOutcome {
+    go_runtime_gate(
+        ctx,
+        "./rt/",
+        "TestXWingDraftVectors",
+        XWING_VECTORS_EXPECTED,
     )
 }
 

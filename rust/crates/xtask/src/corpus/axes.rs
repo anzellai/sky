@@ -186,6 +186,7 @@ pub const SURFACE: Axis = Axis::new(
         "array",
         "sign",
         "kx",
+        "hybrid",
         "kdf",
         "noise",
         "cpace",

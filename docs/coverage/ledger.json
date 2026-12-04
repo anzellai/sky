@@ -14,7 +14,9 @@
       "console-serve",
       "migrate"
     ],
-    "documented_but_not_dispatched": [],
+    "documented_but_not_dispatched": [
+      "audit"
+    ],
     "verbs": [
       "add",
       "ai",
@@ -511,7 +513,7 @@
       "tier": "T2"
     },
     "corpus-3": {
-      "expected_assertions": 207,
+      "expected_assertions": 208,
       "falsifier_mutation": "corpus-3.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 2 of 4: each case built + run; values compared against the generator's own",
@@ -549,7 +551,7 @@
       "tier": "T2"
     },
     "corpus-4": {
-      "expected_assertions": 207,
+      "expected_assertions": 208,
       "falsifier_mutation": "corpus-4.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 3 of 4: each case built + run; values compared against the generator's own",
@@ -609,7 +611,7 @@
       "tier": "T2"
     },
     "corpus-manifest": {
-      "expected_assertions": 1048,
+      "expected_assertions": 1050,
       "falsifier_mutation": "corpus-manifest.drift",
       "falsifier_proven": true,
       "summary": "the generator and corpus/manifest.toml declare the same membership",
@@ -733,7 +735,7 @@
       "tier": "T1"
     },
     "kernel-shape": {
-      "expected_assertions": 362,
+      "expected_assertions": 364,
       "falsifier_mutation": "kernel-shape.flip-string-length",
       "falsifier_proven": true,
       "summary": "every stdlib kernel returns the shape its Sky annotation says, and each typed twin's Go result is the annotation's Go type",
@@ -823,7 +825,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1480,
+      "expected_assertions": 1495,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -915,6 +917,16 @@
       "surfaces": [
         "ui.tui",
         "config.sky-toml"
+      ],
+      "tier": "T1"
+    },
+    "xwing-vectors": {
+      "expected_assertions": 33,
+      "falsifier_mutation": "xwing-vectors.swap-the-combiner-inputs",
+      "falsifier_proven": true,
+      "summary": "Std.Crypto.Kx.Hybrid matches the X-Wing draft's vectors byte for byte",
+      "surfaces": [
+        "stdlib.Std.Crypto.Kx.Hybrid"
       ],
       "tier": "T1"
     }
@@ -1101,23 +1113,23 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3493,
-    "stdlib_modules": 142,
-    "surfaces_covered": 199,
+    "stdlib_entries": 3507,
+    "stdlib_modules": 143,
+    "surfaces_covered": 200,
     "surfaces_covered_pct": 94.3,
     "surfaces_equal": 16,
-    "surfaces_stronger": 195,
-    "surfaces_total": 211,
+    "surfaces_stronger": 196,
+    "surfaces_total": 212,
     "surfaces_weaker": 0,
     "units_by_role": {
       "Conformance": 1,
       "Example": 72,
-      "FlowTest": 75,
+      "FlowTest": 76,
       "Layer1": 1,
       "Layer2": 8,
       "SkySuite": 12
     },
-    "units_total": 169
+    "units_total": 170
   },
   "surfaces": [
     {
@@ -4839,6 +4851,11 @@
             "strength": 3
           },
           {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/session-revocation-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -6417,6 +6434,11 @@
             "strength": 4
           },
           {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/spa-restore-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -7523,6 +7545,11 @@
             "strength": 3
           },
           {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/session-revocation-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -8481,6 +8508,11 @@
             "strength": 3
           },
           {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/spa-client-crypto-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -8820,6 +8852,11 @@
           },
           {
             "by": "e2e:scripts/nav-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -10024,6 +10061,11 @@
           },
           {
             "by": "e2e:scripts/console-live-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -13115,6 +13157,11 @@
             "strength": 3
           },
           {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/session-revocation-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -14097,6 +14144,28 @@
       },
       "description": "the Std.Crypto.Kx public API",
       "id": "stdlib.Std.Crypto.Kx",
+      "verdict": "stronger"
+    },
+    {
+      "category": "stdlib",
+      "cover_new": {
+        "class": "Falsified",
+        "evidence": [
+          {
+            "by": "gate `xwing-vectors`",
+            "class": "Falsified",
+            "strength": 4
+          }
+        ],
+        "strength": 4
+      },
+      "cover_today": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "description": "the Std.Crypto.Kx.Hybrid public API",
+      "id": "stdlib.Std.Crypto.Kx.Hybrid",
       "verdict": "stronger"
     },
     {
@@ -15376,6 +15445,11 @@
           },
           {
             "by": "e2e:scripts/nav-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -17463,6 +17537,11 @@
         "class": "Falsified",
         "evidence": [
           {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/session-revocation-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -17611,6 +17690,11 @@
           },
           {
             "by": "e2e:scripts/nav-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -18358,6 +18442,11 @@
           },
           {
             "by": "e2e:scripts/nav-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/prod-defaults-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -20516,19 +20605,20 @@
   "surfaces_weaker": [],
   "uncovered": {
     "modules_imported_by_nothing": {
-      "count": 9,
+      "count": 10,
       "modules": [
         "Sky.Core.Basics",
         "Sky.Core.Io",
         "Sky.Core.Path",
         "Std.Cli",
+        "Std.Crypto.Kx.Hybrid",
         "Std.Db.Migrate",
         "Std.Db.Table",
         "Std.Hsts",
         "Std.Tui",
         "Std.Webview"
       ],
-      "pct_of_denominator": 6.3
+      "pct_of_denominator": 7.0
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
@@ -21279,6 +21369,25 @@
             "publicKeyToBase64",
             "secretKeyFromBase64",
             "secretKeyToBase64",
+            "secretKeyToBytes"
+          ]
+        },
+        "Std.Crypto.Kx.Hybrid": {
+          "count": 14,
+          "symbols": [
+            "Encapsulated",
+            "KeyPair",
+            "PublicKey",
+            "SecretKey",
+            "decapsulate",
+            "encapsulate",
+            "keypair",
+            "publicKey",
+            "publicKeyFromBase64",
+            "publicKeyFromBytes",
+            "publicKeyToBase64",
+            "publicKeyToBytes",
+            "secretKeyFromBytes",
             "secretKeyToBytes"
           ]
         },
@@ -22118,8 +22227,8 @@
           ]
         }
       },
-      "count": 980,
-      "pct_of_denominator": 28.1
+      "count": 994,
+      "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -22911,6 +23020,25 @@
             "publicKeyToBase64",
             "secretKeyFromBase64",
             "secretKeyToBase64",
+            "secretKeyToBytes"
+          ]
+        },
+        "Std.Crypto.Kx.Hybrid": {
+          "count": 14,
+          "symbols": [
+            "Encapsulated",
+            "KeyPair",
+            "PublicKey",
+            "SecretKey",
+            "decapsulate",
+            "encapsulate",
+            "keypair",
+            "publicKey",
+            "publicKeyFromBase64",
+            "publicKeyFromBytes",
+            "publicKeyToBase64",
+            "publicKeyToBytes",
+            "secretKeyFromBytes",
             "secretKeyToBytes"
           ]
         },
@@ -23837,8 +23965,8 @@
           ]
         }
       },
-      "count": 1098,
-      "pct_of_denominator": 31.4
+      "count": 1112,
+      "pct_of_denominator": 31.7
     }
   },
   "units": [
@@ -23967,8 +24095,8 @@
       "id": "corpus:layer1",
       "modules_imported": 11,
       "path": "corpus:layer1",
-      "refs_generous": 63,
-      "refs_qualified": 54,
+      "refs_generous": 64,
+      "refs_qualified": 55,
       "role": "Layer1",
       "sky_files": 12,
       "sky_toml_sections": []
@@ -24065,6 +24193,18 @@
       "path": "scripts/nav-e2e.sh",
       "refs_generous": 37,
       "refs_qualified": 37,
+      "role": "FlowTest",
+      "sky_files": 2,
+      "sky_toml_sections": []
+    },
+    {
+      "db_drivers": [],
+      "gate": null,
+      "id": "e2e:scripts/prod-defaults-e2e.sh",
+      "modules_imported": 11,
+      "path": "scripts/prod-defaults-e2e.sh",
+      "refs_generous": 27,
+      "refs_qualified": 24,
       "role": "FlowTest",
       "sky_files": 2,
       "sky_toml_sections": []

@@ -307,7 +307,15 @@ const MIXED_KERNELS: &[(&str, &[&str])] = &[
         "Sign",
         &["verify", "publicKeyFromBytes", "publicKeyToBytes"],
     ),
-    ("Kx", &["publicKeyFromBytes", "publicKeyToBytes"]),
+    (
+        "Kx",
+        &[
+            "publicKeyFromBytes",
+            "publicKeyToBytes",
+            "hybridPublicKeyFromBytes",
+            "hybridPublicKeyToBytes",
+        ],
+    ),
     // `Sky.Core.Secret`: wrapping a string the client already holds
     // (`fromString` / `unsafeFromString`, both `Secret_fromString`) and
     // revealing a Secret the client already holds are pure and work in wasm.
@@ -484,6 +492,13 @@ const CLIENT_CRYPTO_MEMBERS: &[(&str, &[&str])] = &[
             "secretKeyToBytes",
             "secretKeyFromBase64",
             "secretKeyToBase64",
+            // Std.Crypto.Kx.Hybrid (X-Wing, v0.32.6).
+            "hybridGenerate",
+            "hybridPublicKey",
+            "hybridEncapsulate",
+            "hybridDecapsulate",
+            "hybridSecretKeyFromBytes",
+            "hybridSecretKeyToBytes",
         ],
     ),
     (
@@ -8781,7 +8796,7 @@ mod tests {
         let root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../sky-stdlib/Std/Crypto");
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        for module in ["Noise", "Cpace", "Kx", "Sign", "Kdf"] {
+        for module in ["Noise", "Cpace", "Kx", "Sign", "Kdf", "Kx/Hybrid"] {
             let src = std::fs::read_to_string(root.join(format!("{module}.sky")))
                 .unwrap_or_else(|e| panic!("read {module}.sky: {e}"));
             for part in src.split("Ffi.kernel \"").skip(1) {

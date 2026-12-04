@@ -17,14 +17,14 @@
 #            (lower/src/lower.rs:246-266).
 
 [corpus]
-n_min = 1048
+n_min = 1050
 n_iso = 61
 n_iso_ceiling = 62
 n_iso_static = 218
 n_iso_static_ceiling = 300
-class_v = 1047
+class_v = 1049
 class_d = 1
-family_S = 222
+family_S = 224
 family_L = 609
 family_E = 10
 family_R = 207
@@ -3993,7 +3993,7 @@ witness    = "value"
 axes       = { edge = "boundary", surface = "compression" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "1000|1000"
+stdout     = "1000|1000|1000"
 
 [[case]]
 id         = "stdlib_edge/unicode-compression"
@@ -4019,7 +4019,7 @@ witness    = "value"
 axes       = { edge = "failure", surface = "compression" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "E|E|E|E"
+stdout     = "E|E|E|E|E|E"
 
 [[case]]
 id         = "stdlib_edge/nominal-secret"
@@ -4228,6 +4228,32 @@ axes       = { edge = "failure", surface = "kx" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
 stdout     = "E|E|E|E|E|E"
+
+[[case]]
+id         = "stdlib_edge/nominal-hybrid"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "nominal", surface = "hybrid" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "2e816deebcd76c5c80d0cd2d174478871658e8e2ff42bc9d4a6e486372e856bb|d2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384|7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26|2e816deebcd76c5c80d0cd2d174478871658e8e2ff42bc9d4a6e486372e856bb|T"
+
+[[case]]
+id         = "stdlib_edge/failure-hybrid"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "failure", surface = "hybrid" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "E|E|E|E|T|E"
 
 [[case]]
 id         = "stdlib_edge/nominal-kdf"

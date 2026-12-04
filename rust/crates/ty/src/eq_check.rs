@@ -58,6 +58,7 @@ fn secret_name(name: &str) -> Option<String> {
         "SecretKey" => match module {
             Some("Std.Crypto.Sign") | Some("Sign") => Some("Sign.SecretKey".into()),
             Some("Std.Crypto.Kx") | Some("Kx") => Some("Kx.SecretKey".into()),
+            Some("Std.Crypto.Kx.Hybrid") | Some("Hybrid") => Some("Hybrid.SecretKey".into()),
             None | Some("") => Some("SecretKey".into()),
             Some(_) => None,
         },
@@ -155,6 +156,10 @@ mod tests {
         assert_eq!(
             secret_name("Std.Crypto.Kx.SecretKey").as_deref(),
             Some("Kx.SecretKey")
+        );
+        assert_eq!(
+            secret_name("Std.Crypto.Kx.Hybrid.SecretKey").as_deref(),
+            Some("Hybrid.SecretKey")
         );
         assert_eq!(secret_name("Main.Secret"), None);
         assert_eq!(secret_name("Main.SecretKey"), None);

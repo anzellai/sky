@@ -334,6 +334,8 @@ const SECRETS: &[&str] = &[
     "Std.Crypto.Sign.PublicKey",
     "Std.Crypto.Kx.SecretKey",
     "Std.Crypto.Kx.PublicKey",
+    "Std.Crypto.Kx.Hybrid.SecretKey",
+    "Std.Crypto.Kx.Hybrid.PublicKey",
     "Std.Crypto.Noise.Handshake",
     "Std.Crypto.Noise.Transport",
     "Std.Crypto.Cpace.Pending",
