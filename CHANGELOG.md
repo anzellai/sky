@@ -715,6 +715,8 @@ Found while merging P3 and PB:
   `PermissionDenied` keeps its text; development and `withRpcErrorDetail`
   keep the full text), `runtime-go/rt/spa_error_redact_test.go`, and
   `emit_diff::tests::the_route_limit_rule_*`.
+- Found in P15b: the `spa-error-redact` rule of `xtask emit-diff` bound an
+  unused `line`, a compiler warning under the zero-warning policy. Removed.
 
 
 ### P10b: Sky.Spa authorisation and taint gate
@@ -742,13 +744,23 @@ Found while merging P3 and PB:
   and its answer, and every model field marked session, server-written or
   client only. Every model field still reaches the browser; fields that stay
   on the server are #374.
-- Runtime narrowing: none. The gates read the partition's facts and emit no
-  code; the `coerce-floor` golden does not move.
+- Runtime narrowing: the gates read the partition's facts and emit no code.
+  The examples that now call `App.withPublicRpc` / `App.withClientInput`
+  reach `Std.App.withSecurity_` for the first time, which unwraps the stdlib
+  `App` record like every `withX` builder (R6, doc 14 §4.5): +8 `narrow` each
+  in 62-app-notes, 63-app-chat, 72-ai-support-desk and 75-ai-everywhere, no
+  adapter. Found in P15b and blessed there with the source bisection in the
+  `coerce_floor.golden` header (the phase had said the golden did not move).
 - Tests: `rust/crates/sky/tests/spa_trust_flow.rs` (an unguarded `Http` arm
   fails, a guard builds, `withPublicRpc` builds, a forged `User` read back
   fails and passes as the session, a client-only field passes, a
   server-written echo fails without `withClientInput`, a misspelt Msg fails,
   the report content) and `spa_trust::tests` in `rust/crates/project`.
+- Found in P15b: `xtask bench-gen` writes the two new builder lines, and
+  `bench_gen::tests::the_default_output_is_unchanged` still held the old
+  digests. The two outputs differ by exactly those lines; the digests are
+  updated with a note. An unused `capitalise` in `spa_trust.rs` (a compiler
+  warning) is removed.
 
 
 ### P11: Outbound egress

@@ -722,6 +722,23 @@
 #   adapter or dispatch site. The P6 checked Int change (`rt.AddInt` and the
 #   other typed helpers, no narrowing) leaves every row as it was: the full
 #   census with it measured exactly these eleven rows moved.
+#
+#   v0.32.6 P10b Sky.Spa trust gate (38c351888), case (2), found while
+#   merging P6b/P14: 62-app-notes 230 -> 238, 63-app-chat 245 -> 253,
+#   72-ai-support-desk 543 -> 551, 75-ai-everywhere 754 -> 762. P10b added
+#   `App.withPublicRpc [ … ]` and `App.withClientInput [ … ]` to these four
+#   examples, and both builders go through `Std.App.withSecurity_`, which
+#   these apps did not reach before. `withSecurity_` unwraps the `App a`
+#   record of the stdlib ADT like every other `withX` builder (R6, doc 14
+#   §4.5, blocked for a stdlib ADT): +6 `rt.Coerce` (Base, Durable, ViewImpl,
+#   the Init and Update results, the record) and +2 `rt.AsListT` (Configs,
+#   Routes). Bisected by source: with the four `src/Main.sky` at their
+#   pre-P10b content and the compiler unchanged, `--only=62-app-notes,
+#   63-app-chat,72-ai-support-desk,75-ai-everywhere` measures 230 / 245 /
+#   543 / 754, the golden. In 62-app-notes every new token sits in
+#   `Std_App_withSecurity_` (per-function diff of the emitted Go). P10a's
+#   Error redaction is not the cause (61-app-kanban, also Sky.Spa, is
+#   unchanged at 154). No adapter or dispatch site.
 00-standard-libs	adapter=0	dispatch=0	narrow=109
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=5
@@ -777,8 +794,8 @@
 54-record-fieldset-collision	adapter=0	dispatch=0	narrow=1
 55-store-partial-update	adapter=0	dispatch=0	narrow=65
 61-app-kanban	adapter=0	dispatch=0	narrow=154
-62-app-notes	adapter=0	dispatch=0	narrow=230
-63-app-chat	adapter=0	dispatch=0	narrow=245
+62-app-notes	adapter=0	dispatch=0	narrow=238
+63-app-chat	adapter=0	dispatch=0	narrow=253
 64-app-native	adapter=0	dispatch=0	narrow=175
 65-metadata-service	adapter=0	dispatch=0	narrow=11
 66-slack-agent	adapter=0	dispatch=0	narrow=97
@@ -787,10 +804,10 @@
 69-ai-scrub	adapter=0	dispatch=0	narrow=48
 70-ai-synthetic	adapter=0	dispatch=0	narrow=354
 71-ai-registry	adapter=0	dispatch=0	narrow=727
-72-ai-support-desk	adapter=0	dispatch=0	narrow=543
+72-ai-support-desk	adapter=0	dispatch=0	narrow=551
 73-ai-train	adapter=0	dispatch=0	narrow=1090
 74-ai-cloud	adapter=0	dispatch=0	narrow=1176
-75-ai-everywhere	adapter=0	dispatch=0	narrow=754
+75-ai-everywhere	adapter=0	dispatch=0	narrow=762
 77-demo-expenses	adapter=0	dispatch=0	narrow=234
 78-i18n-booking	adapter=0	dispatch=0	narrow=83
 apps/dispatch	adapter=0	dispatch=0	narrow=159

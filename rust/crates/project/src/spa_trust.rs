@@ -338,14 +338,6 @@ pub fn check(input: &TrustInput) -> TrustOutcome {
     out
 }
 
-fn capitalise(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => String::new(),
-    }
-}
-
 fn render_report(input: &TrustInput, writers: &BTreeMap<&str, Vec<&str>>) -> String {
     let mut r = String::new();
     r.push_str("Sky.Spa trust report (written by the build; docs/skyspa/auto-split.md §7)\n\n");

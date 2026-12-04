@@ -394,8 +394,13 @@ mod tests {
         );
     }
 
-    const PLAIN_DIGEST: u64 = 0x69f8_3a8e_2354_f178;
-    const SPA_DIGEST: u64 = 0x5b33_cf2d_6b6b_844b;
+    // v0.32.6 P10b (38c351888): the generated `app` now ends with
+    // `App.withPublicRpc [ … ]` and `App.withClientInput [ … ]` (the trust
+    // gate, docs/skyspa/auto-split.md §7). Those two lines are the whole
+    // difference against the previous digests (0x69f8_3a8e_2354_f178 and
+    // 0x5b33_cf2d_6b6b_844b), checked by diffing both outputs (P15b).
+    const PLAIN_DIGEST: u64 = 0x83cd_3c49_29ec_60b9;
+    const SPA_DIGEST: u64 = 0xd39e_cb9e_cce1_52a7;
 
     #[test]
     fn small_inputs_are_refused() {
