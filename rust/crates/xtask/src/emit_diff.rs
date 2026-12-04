@@ -2458,6 +2458,24 @@ pub fn accepted(
                     by.push(j);
                 }
             }
+            // An exact entry written for this line before a rule rewrite was
+            // added on top of it (a line that both changed for its own
+            // recorded reason and gained the stack guard): the entry still
+            // pins the line exactly once the rule rewrites are undone.
+            if !by.is_empty() {
+                if let Some(j) = ledger.iter().position(|e| {
+                    e.base_tag == BASE_TAG
+                        && e.rule.is_none()
+                        && !e.added
+                        && e.project == project
+                        && e.file == file
+                        && e.old.matches(x)
+                        && e.new.matches(&line)
+                }) {
+                    by.push(j);
+                    return Some(by);
+                }
+            }
             // The Sky.Spa wire hash is compared once every rewrite is undone,
             // whatever the order of the entries.
             if line != *x && same_but_wire_hash(x, &line) {
@@ -2590,6 +2608,30 @@ mod tests {
             .as_deref(),
             Some("func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}, Std_App_WebOpts_RX{}}) }")
         );
+    }
+
+    #[test]
+    fn an_exact_entry_still_pins_its_line_under_a_rule_rewrite() {
+        // The line changed for its own recorded reason (the exact entry), and
+        // a later rule (the stack guard) rewrote it again.
+        let base = "x\nreturn f(a)\ny\n";
+        let pinned = "return g(func() any { return a })";
+        let tree = "x\nreturn g(func() any { rt.StackGuard(); return a })\ny\n";
+        let sha = sha256_text;
+        let ledger = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"p\"\nfile = \"f\"\nold_sha256 = \"{}\"\nnew_sha256 = \"{}\"\nreason = \"r\"\n\n\
+             [[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"stack-guard\"\nreason = \"r\"\n",
+            sha("return f(a)"),
+            sha(pinned)
+        );
+        let l = parse_ledger(&ledger).expect("parses");
+        let mut used = vec![false, false];
+        assert_eq!(accepted("p", "f", base, tree, &l, &mut used), Ok(1));
+        assert_eq!(used, vec![true, true]);
+        // Any other change on the line still fails.
+        let tree = "x\nreturn g(func() any { rt.StackGuard(); return b })\ny\n";
+        let mut used = vec![false, false];
+        assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
     }
 
     #[test]
