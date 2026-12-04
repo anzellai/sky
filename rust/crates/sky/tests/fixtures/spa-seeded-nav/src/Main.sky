@@ -84,6 +84,7 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withRoutes [ App.route "/" "home", App.route "/items" "items" ]
+        |> App.withPublicRpc [ "Navigated" ]
         |> App.withNotFound "home"
         |> App.withOnNavigate Navigated
 

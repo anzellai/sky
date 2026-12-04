@@ -51,6 +51,7 @@ app =
         , view = view
         , subscriptions = \_ -> Sub.none
         }
+        |> App.withPublicRpc [ "Load" ]
         |> App.withNotFound (\_ -> Ui.text "not found")
 
 

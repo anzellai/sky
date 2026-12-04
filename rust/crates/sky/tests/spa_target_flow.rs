@@ -210,6 +210,7 @@ app =
         }
         |> App.withNotFound ()
         |> App.withClientInput [ "Persist" ]
+        |> App.withPublicRpc [ "Persist" ]
 
 
 main : Task Error ()
@@ -322,6 +323,7 @@ app =
         }
         |> App.withNotFound ()
         |> App.withClientInput [ "Persist" ]
+        |> App.withPublicRpc [ "Persist" ]
 
 
 main : Task Error ()
@@ -405,6 +407,7 @@ app =
         }
         |> App.withNotFound ()
         |> App.withClientInput [ "Persist" ]
+        |> App.withPublicRpc [ "Persist" ]
         |> App.withRpcError (\e -> RpcFailed e)
 
 

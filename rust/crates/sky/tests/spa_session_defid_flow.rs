@@ -86,10 +86,14 @@ persist s =
 }
 
 /// An `App.app` whose session is `user : Maybe User`, named with
-/// `App.withSession "user"`.
-fn user_app(with_session: &str) -> String {
+/// `App.withSession "user"`. `builders` are the app's builder lines after
+/// `withNotFound`. Both arms write a server file, so since v0.32.6 each test
+/// names who may call them (`App.withGuard` or `App.withPublicRpc`,
+/// docs/migration/v0.32.md#spa-trust-gate).
+fn user_app(builders: &str) -> String {
     format!(
-        r#"{HEAD}import Std.App as App
+        r#"{HEAD}import Sky.Core.Error as Error exposing (Error)
+import Std.App as App
 import Std.Ui as Ui exposing (Element)
 
 
@@ -133,6 +137,21 @@ update msg model =
             ( {{ model | note = s }}, Cmd.none )
 
 
+-- The guard runs before every server arm: `LogIn` is open to anyone, every
+-- other Msg needs a signed-in session.
+guard : Msg -> Model -> Result Error ()
+guard msg model =
+    case ( msg, model.user ) of
+        ( LogIn, _ ) ->
+            Ok ()
+
+        ( _, Just _ ) ->
+            Ok ()
+
+        ( _, Nothing ) ->
+            Err Error.permissionDenied
+
+
 view : Model -> Element Msg
 view model =
     Ui.column [] [ Ui.text model.note ]
@@ -148,7 +167,7 @@ main =
             , subscriptions = \_ -> Sub.none
             }}
             |> App.withNotFound ()
-            {with_session}
+            {builders}
         )
 "#,
         persist = persist()
@@ -157,7 +176,10 @@ main =
 
 #[test]
 fn with_session_names_a_user_typed_identity() {
-    let dir = project("user", &user_app("|> App.withSession \"user\""));
+    let dir = project(
+        "user",
+        &user_app("|> App.withSession \"user\"\n            |> App.withGuard guard"),
+    );
     let (o, out) = split(&dir);
     assert!(o.status.success(), "spa-split failed:\n{}", text(&o));
     let back = std::fs::read_to_string(out.join("backend/src/Main.sky")).unwrap();
@@ -174,7 +196,11 @@ fn with_session_names_a_user_typed_identity() {
 
 #[test]
 fn without_with_session_a_user_typed_field_is_not_a_session() {
-    let dir = project("nouser", &user_app(""));
+    // No session here, so no guard can check one: both Msgs are public.
+    let dir = project(
+        "nouser",
+        &user_app("|> App.withPublicRpc [ \"LogIn\", \"Save\" ]"),
+    );
     let (o, out) = split(&dir);
     assert!(o.status.success(), "spa-split failed:\n{}", text(&o));
     let back = std::fs::read_to_string(out.join("backend/src/Main.sky")).unwrap();

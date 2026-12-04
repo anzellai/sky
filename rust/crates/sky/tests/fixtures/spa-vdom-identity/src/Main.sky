@@ -523,6 +523,7 @@ app =
                , App.route "/fsel" FSel
                , App.routeParam "/u/:name" UserPage
                ]
+        |> App.withPublicRpc [ "LoadRows", "Reload" ]
         |> App.withNotFound NotFoundPage
         |> App.withOnNavigate Navigated
 

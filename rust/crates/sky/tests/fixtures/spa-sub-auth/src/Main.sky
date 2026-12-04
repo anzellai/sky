@@ -17,7 +17,7 @@ module Main exposing (main)
 --     time (`[E2019]`, v0.32.6).
 
 import Sky.Core.Prelude exposing (..)
-import Sky.Core.Error exposing (Error)
+import Sky.Core.Error as Error exposing (Error)
 import Sky.Core.File as File
 import Sky.Core.List as List
 import Sky.Core.Task as Task
@@ -92,6 +92,22 @@ update msg model =
             ( model, Cmd.none )
 
 
+-- The guard runs before every server arm (v0.32.6): `LogIn` is the sign-in,
+-- open to anyone; `Post` needs a signed-in session.
+guard : Msg -> Model -> Result Error ()
+guard msg model =
+    case ( msg, model.session ) of
+
+        ( LogIn _, _ ) ->
+            Ok ()
+
+        ( _, Just _ ) ->
+            Ok ()
+
+        ( _, Nothing ) ->
+            Err Error.permissionDenied
+
+
 view : Model -> Element Msg
 view model =
     Ui.column [] (List.map Ui.text model.feed)
@@ -119,6 +135,7 @@ appDef =
         , subscriptions = subscriptions
         }
         |> App.withNotFound ()
+        |> App.withGuard guard
 
 
 main : Task Error ()

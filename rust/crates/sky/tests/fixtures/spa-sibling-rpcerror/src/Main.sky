@@ -36,6 +36,7 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withRpcError onRpcError
+        |> App.withPublicRpc [ "Save" ]
 
 
 main : Task Error ()

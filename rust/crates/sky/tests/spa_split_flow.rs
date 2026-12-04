@@ -2138,6 +2138,7 @@ main =
             }
             |> App.withNotFound ()
             |> App.withClientInput [ "Bump" ]
+            |> App.withPublicRpc [ "Bump" ]
         )
 "#;
 
@@ -8874,6 +8875,8 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
         let _ = std::fs::remove_dir_all(&proj);
         panic!("spa-sub-auth backend never reported listening on :{port}");
     }
+    // The app has a guard (v0.32.6), so every request carries the read-set the
+    // guard needs: `session`, which the backend replaces with the verified cookie.
     let host = format!("Origin: http://127.0.0.1:{port}");
 
     // (1) the live probe that found the defect: text/plain + foreign Origin.
@@ -8882,7 +8885,7 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
         "POST",
         "/_rpc/LogIn",
         &["Content-Type: text/plain", "Origin: https://evil.example"],
-        Some(r#"{"uid":"u1"}"#),
+        Some(r#"{"session":null,"uid":"u1"}"#),
         "5",
     );
     let last_after_forge =
@@ -8897,7 +8900,7 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
             "Origin: https://evil.example",
             "Sec-Fetch-Site: cross-site",
         ],
-        Some(r#"{"uid":"u1"}"#),
+        Some(r#"{"session":null,"uid":"u1"}"#),
         "5",
     );
     // (3) same-origin JSON: works and signs the cookie.
@@ -8910,7 +8913,7 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
             &host,
             "Sec-Fetch-Site: same-origin",
         ],
-        Some(r#"{"uid":"u1"}"#),
+        Some(r#"{"session":null,"uid":"u1"}"#),
         "5",
     );
     let cookie = login
@@ -12807,6 +12810,7 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withNotFound ()
+        |> App.withPublicRpc [ "Refresh" ]
 
 
 main =

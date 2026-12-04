@@ -133,5 +133,6 @@ main =
             }
             |> App.withRoutes
                    [ App.route "/" Home, App.api "GET /api/ping" ping ]
+            |> App.withPublicRpc [ "SignIn" ]
             |> App.withNotFound Home
             |> App.withAdmission admission)
