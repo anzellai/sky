@@ -2165,16 +2165,19 @@ jobs:
       # Both are closed below. The binaries also make the live supervisor tests
       # (socket permissions, drain-then-stop ordering, DSN handoff) actually run
       # rather than skip.
+      - name: PostgreSQL binaries for the embedded supervisor
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+      # Before the session-store tests: `-run Postgres` also selects the
+      # Std.Session store tests (session_state_store_test.go,
+      # session_state_p6_test.go), which boot a real embedded cluster and
+      # fail, never skip, without these binaries.
       - name: Postgres session-store integration tests
         working-directory: runtime-go
         env:
           SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
         run: CGO_ENABLED=0 go test -tags integration ./rt/ -run Postgres -v
-
-      - name: PostgreSQL binaries for the embedded supervisor
-        run: |
-          set -euo pipefail
-          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
 
       # The rt tests that run the embedded browser clients need node; a
       # missing one fails them (runtime-go/rt/live_gate_test.go).

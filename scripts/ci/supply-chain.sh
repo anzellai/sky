@@ -6,8 +6,9 @@
 #   supply-chain.sh govulncheck <dir>...   govulncheck each Go module (symbol level)
 #   supply-chain.sh govulncheck-generated <example>...
 #                                          govulncheck the Go modules a `sky build`
-#                                          of each example wrote (sky-out/, and
-#                                          .split/*/sky-out/ for a Sky.Spa app)
+#                                          of each example wrote (sky-out/,
+#                                          .split/*/sky-out/ for a Sky.Spa app,
+#                                          .skyapp/<target>/ for a Std.App entry)
 #   supply-chain.sh deny                   cargo-deny over rust/ (rust/deny.toml)
 #   supply-chain.sh audit [<dir>]          cargo-audit over rust/Cargo.lock (or
 #                                          <dir>/Cargo.lock), with the
@@ -250,7 +251,11 @@ cmd_govulncheck_generated() {
         */frontend/*|*/frontend) GOOS=js GOARCH=wasm govulncheck_dir "$dir" "${dir#"$ROOT"/} (js/wasm)" || rc=1 ;;
         *) govulncheck_dir "$dir" "${dir#"$ROOT"/}" || rc=1 ;;
       esac
-    done < <(find "$ex/sky-out" "$ex/.split" -name go.mod -path '*sky-out/go.mod' 2>/dev/null | sort)
+    # A Std.App entry builds under .skyapp/<target>/ (and its Sky.Spa split
+    # under .skyapp/<target>/.split/) and copies only the binary to sky-out/,
+    # so every generated module under the example is found, wherever the
+    # build put it.
+    done < <(find "$ex/sky-out" "$ex/.split" "$ex/.skyapp" -name go.mod -path '*sky-out/go.mod' 2>/dev/null | sort)
   done
   [ "$n" -gt 0 ] || die "no generated Go module under $* (was the example built?)"
   return "$rc"
