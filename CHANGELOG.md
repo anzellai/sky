@@ -1075,6 +1075,10 @@ Found while merging P3 and PB:
   oracle in every in-subset case. Building it found one oracle model error
   (a `let` destructure's binders are its pattern's variables), fixed before
   the first comparison.
+- Found on the way: `SKY_SPA_FORGE_EFFECTS` (P15b's forge counter) was an
+  unclassified env read, so `sky_env_reads_honour_the_prefix` was red on the
+  branch. It is now listed as a fixed-name read that weakens nothing (set by
+  `sky fuzz --forge`; it only appends effect counts to a file).
 - Runtime narrowing: none. The oracle reads the HIR and runs the built
   programs; it emits no code.
 - Docs: `docs/tooling/oracle.md`, `docs/README.md`.

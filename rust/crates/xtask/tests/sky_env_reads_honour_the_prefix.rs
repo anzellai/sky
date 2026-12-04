@@ -144,6 +144,7 @@ const PREFIXED_READS: &[(&str, Weakens, &str)] = &[
 /// deliberately does not include these.
 const FIXED_NAME_READS: &[(&str, Weakens, &str)] = &[
     ("SKY_RT_MEMSTATS_ON_EXIT", NO, "set by `xtask perf-gate` on the program it measures; a diagnostic switch from outside the app, never app config"),
+    ("SKY_SPA_FORGE_EFFECTS", NO, "set by `sky fuzz --forge` on the backend it starts: the file the runtime appends its per-request effect counts to; a diagnostic from outside the app, it turns nothing off"),
     ("SKY_APP_URL", NO, "the native-shell backend address; `sky build` and the desktop shell read it unprefixed, so the Host guard reads the same name"),
     ("SKY_ADMIN_TOKEN", NO, "operator-set bearer for /_sky/metrics; set by the deploy, not the app"),
     ("SKY_METRICS_TOKEN", NO, "back-compat alias for SKY_ADMIN_TOKEN"),
