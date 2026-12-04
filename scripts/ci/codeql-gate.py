@@ -94,9 +94,12 @@ def main(argv):
                     text = source_line(root, uri, line)
                     cands = [i for i, e in enumerate(entries)
                              if e["rule"] == res["ruleId"] and e["file"] == uri and e["contains"] in text]
-                    # Two sites with the same text: the entry written for this line.
-                    exact = [i for i in cands if entries[i]["line"] == line]
-                    hit = (exact or cands or [None])[0]
+                    # Two sites with the same text: the entry written for this
+                    # line, else the entry written for the nearest line, so a
+                    # shift of a few lines does not hand one site's result to
+                    # the other site's entry.
+                    cands.sort(key=lambda i: abs(entries[i]["line"] - line))
+                    hit = (cands or [None])[0]
                     if hit is None:
                         bad.append("%s at %s (security-severity %.1f)" % (res["ruleId"], where, s))
                     else:

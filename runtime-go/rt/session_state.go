@@ -54,6 +54,7 @@ package rt
 import (
 	"bytes"
 	"context"
+	"math"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -88,7 +89,7 @@ func sessionStateBackoffCeiling(attempt int) time.Duration {
 }
 
 func sessionStateBackoff(attempt int) time.Duration {
-	return time.Duration(rand.Int64N(int64(sessionStateBackoffCeiling(attempt))))
+	return time.Duration(rand.Int64N(int64(sessionStateBackoffCeiling(attempt)))) // #nosec G404 -- jitter for a retry wait, not a secret or a token
 }
 
 // Store call counters, for the perf gates: an arm without a Session call
@@ -132,13 +133,21 @@ func sessionStateErr(code string) any { return Err[any, any](sessionStateError(c
 // sessionStateLimit is the limit in force for a State whose code value is
 // maxBytes.
 func sessionStateLimit(maxBytes int) int {
-	return int(resolveLowerOnlyLimitFor(skyEnvName("SESSION_STATE_MAX_BYTES"),
-		strconv.Itoa(maxBytes), sessionStateDefaultMaxBytes, "Session.withMaxBytes"))
+	n := resolveLowerOnlyLimitFor(skyEnvName("SESSION_STATE_MAX_BYTES"),
+		strconv.Itoa(maxBytes), sessionStateDefaultMaxBytes, "Session.withMaxBytes")
+	// The limit is held in an int, which is 32 bits on some targets: a limit
+	// past math.MaxInt32 (a 2 GiB record, never meant) is lowered to it so
+	// the conversion is exact everywhere and never wraps to a negative limit.
+	if n > math.MaxInt32 {
+		n = math.MaxInt32
+	}
+	return int(n)
 }
 
 // sessionStateDecode runs the codec's decoder over a stored body. ok false:
 // the body does not decode (logged once, class only).
 func sessionStateDecode(decode any, body []byte) (any, bool) {
+	StackGuard()
 	// The codec's decoder is typed code: its Result is a SkyResult of the
 	// state's own Go type (SkyResult[any, Main_Basket]), not always
 	// SkyResult[any, any], so the fields are read by reflection when the
@@ -321,6 +330,7 @@ func (sc *spaStateScope) get(decode, fresh any) any {
 }
 
 func (sc *spaStateScope) update(decode, encode, fresh any, limit int, f any) any {
+	StackGuard()
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	ss, err := spaStateStore()
@@ -639,6 +649,7 @@ var sessionStateTurns = struct {
 // lockSessionState waits for the turn of sid. It returns the release
 // function, or false when the wait ran past sessionStateLockWait.
 func lockSessionState(sid string) (func(), bool) {
+	StackGuard()
 	sessionStateTurns.mu.Lock()
 	t := sessionStateTurns.m[sid]
 	if t == nil {
@@ -659,7 +670,7 @@ func lockSessionState(sid string) (func(), bool) {
 	defer timer.Stop()
 	select {
 	case t.slot <- struct{}{}:
-		return func() { <-t.slot; leave() }, true
+		return func() { StackGuard(); <-t.slot; leave() }, true
 	case <-timer.C:
 		leave()
 		return nil, false

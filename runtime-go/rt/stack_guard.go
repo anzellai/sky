@@ -98,7 +98,7 @@ func init() {
 // stackhi.Over (which lets a deferred handler of a panic in progress finish).
 func StackGuard() {
 	var here byte
-	if used := stackhi.Hi() - uintptr(unsafe.Pointer(&here)); used > stackhi.Budget.Load() {
+	if used := stackhi.Hi() - uintptr(unsafe.Pointer(&here)); used > stackhi.Budget.Load() { // #nosec G103 -- the address of a local measures the stack in use, it is never dereferenced
 		stackhi.Over(used)
 	}
 }
@@ -172,7 +172,7 @@ func stackRecursionLimitBuilder() int {
 //go:noinline
 func stackUsed() uintptr {
 	var here byte
-	return stackhi.Hi() - uintptr(unsafe.Pointer(&here))
+	return stackhi.Hi() - uintptr(unsafe.Pointer(&here)) // #nosec G103 -- the address of a local measures the stack in use, it is never dereferenced
 }
 
 // stackProbe holds an 8 KiB array in its frame and measures in a callee.
