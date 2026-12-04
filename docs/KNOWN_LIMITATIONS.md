@@ -38,7 +38,9 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
    (`rust/crates/ty/src/infer.rs`, `Infer::over_budget`). Past the
    budget the definition is `[E2017]` "too complex to type-check", naming
    it, and the run stops in bounded time and memory. The default is
-   250 000 steps, ten times the largest definition measured over the
+   250 000 steps and 64 more for each expression of the definition (so a
+   definition that is only large, such as a 12 000-field record codec, checks);
+   the base is ten times the largest definition measured over the
    examples, the Layer-2 apps, the bundled apps and the `sky init`
    templates (`examples/13-skyshop`, 24 178 steps);
    `sky check --check-budget <steps>` changes it for one run (no

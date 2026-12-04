@@ -58,7 +58,7 @@ pub use db::{
 };
 pub use declstore::{SchemeView, SigView, Sigs};
 pub use infer::RecordOverlay;
-pub use infer::{set_step_budget, step_budget, DEFAULT_STEP_BUDGET};
+pub use infer::{set_step_budget, step_budget, DEFAULT_STEP_BUDGET, STEPS_PER_EXPR};
 pub use sig::{
     body_updates_a_param, caller_param_records, callsite_param_records_for, declared_param_record,
     direct_callees, fold_param_records, record_alias_fields, update_base_defs, variant_arg_types,

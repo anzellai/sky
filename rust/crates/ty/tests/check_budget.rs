@@ -158,3 +158,49 @@ fn a_short_chain_checks_and_the_budget_is_settable() {
     assert!(ty::DEFAULT_STEP_BUDGET < u64::MAX, "the default is finite");
     assert_eq!(ty::step_budget(), ty::DEFAULT_STEP_BUDGET);
 }
+
+/// A record codec with one `Codec.field` step per field: `Codec.object Big`
+/// followed by `n` steps.
+fn wide_codec(n: usize) -> String {
+    let fields: Vec<String> = (0..n).map(|i| format!("f{i} : Int")).collect();
+    let steps: String = (0..n)
+        .map(|i| format!("        |> Codec.field \"f{i}\" .f{i} Codec.int\n"))
+        .collect();
+    format!(
+        "module Main exposing (main)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\
+         import Std.Codec as Codec exposing (Codec)\n\
+         import Std.Log exposing (println)\n\n\n\
+         type alias Big =\n    {{ {} }}\n\n\n\
+         bigCodec : Codec Big\n\
+         bigCodec =\n    Codec.object Big\n{steps}        |> Codec.buildObject\n\n\n\
+         main =\n    println \"ok\"\n",
+        fields.join(", ")
+    )
+}
+
+/// The budget bounds the work per source expression, not the size of the
+/// program. A 6,000-field record codec takes about 510 000 steps (85 a field,
+/// linear in the field count), past the 250 000 base: with a flat budget it
+/// was `[E2017]`. Each inferred expression now adds `ty::STEPS_PER_EXPR` to
+/// its run's budget, so the codec checks, while the exponential chain above
+/// (three or four expressions a definition) is still refused.
+///
+/// Falsifier: make `Infer::run_budget` return `step_budget()` alone; this
+/// codec is `[E2017]`.
+#[test]
+fn a_wide_record_codec_is_within_the_budget() {
+    let mut db = SourceDb::new();
+    for (name, parse) in rc::load_stdlib(&repo_root()) {
+        db.add_module(&name, parse);
+    }
+    let id = db.add_module("Main", syntax::parse(&wide_codec(6000), base::FileId(0)));
+    let out = ty::check_modules(&db, &[id]);
+    let errors: Vec<String> = out
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == diagnostics::Severity::Error)
+        .map(|d| format!("[{}] {}", d.code.0, d.message))
+        .collect();
+    assert!(errors.is_empty(), "a wide codec checks: {errors:?}");
+}

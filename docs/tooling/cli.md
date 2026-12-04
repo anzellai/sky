@@ -946,8 +946,8 @@ value is whole seconds (`900`) or a whole number with a unit (`900s`, `15m`,
 `1h`). A value that does not parse stops the build with an error, it never
 falls back to the default. *(v0.29.0+)*
 
-The type checker stops a definition whose check takes more than 250 000 steps
-with `[E2017]` "too complex to type-check" (a definition chain whose type
+The type checker stops a definition whose check takes more than 250 000 steps,
+and 64 more for each expression of the definition, with `[E2017]` "too complex to type-check" (a definition chain whose type
 doubles at each step, which used to run without limit). For a correct but very
 large program, raise it with `--check-budget <steps>` on `sky build`, `sky
 check` and `sky run`; `0` restores the default. There is no environment
