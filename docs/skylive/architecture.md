@@ -826,7 +826,8 @@ passes the same Origin / `Sec-Fetch-Site` check as `Server.rpc`:
 the app's public origin (`SKY_PUBLIC_URL`, else the request's scheme and
 `Host`); `Origin: null` is refused. A native shell that loads the app from a
 custom scheme and sends a cross-site `Origin` lists that origin in
-`SKY_PUBLIC_URL`. `SKY_CSRF=off` turns the check off, as in cookie mode.
+`SKY_PUBLIC_URL`. `Sky.Config.withCsrf False` turns the check off, as in
+cookie mode (code only since v0.32.6; `SKY_CSRF=off` is ignored).
 
 **What it does not cover.**
 

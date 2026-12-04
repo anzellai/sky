@@ -976,7 +976,8 @@ telemetry **storage** tuning — `withTelemetryAggregationWindow` /
 `withTelemetryDbCapacity` (the size-report "near full" flag), and
 `withTelemetryQueryKeys [ "page" ]` (query keys telemetry may keep: spans and
 logs record route templates, no query string and an anonymised client IP by
-default; `SKY_TELEMETRY_URL` / `SKY_TELEMETRY_CLIENT_IP` widen it). Run
+default; `withTelemetryUrl UrlPath` / `withTelemetryClientIp IpFull` widen it,
+in code only: the `SKY_TELEMETRY_*` env may only narrow these). Run
 `sky doc Sky.Config` for the full set; each builder names its `SKY_TELEMETRY_*`
 env override.
 
