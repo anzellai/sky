@@ -27,15 +27,15 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | verdict `weaker` | 0 |
 | corpus units | 166 |
 | stdlib modules (denominator) | 142 |
-| stdlib entries (denominator) | 3486 |
+| stdlib entries (denominator) | 3492 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 10 | 7.0% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1100 | 31.6% |
-| symbols unreferenced under the generous rule | 982 | 28.2% |
+| stdlib modules imported by nothing | 9 | 6.3% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1099 | 31.5% |
+| symbols unreferenced under the generous rule | 981 | 28.1% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 0 | — |
 
 ### Surfaces with zero new cover
@@ -46,7 +46,6 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 - `cli.upgrade-claude`
 - `stdlib.Sky.Core.Io`
 - `stdlib.Std.Cli`
-- `stdlib.Std.Csp`
 - `stdlib.Std.Db.Table`
 - `stdlib.Std.Hsts`
 - `stdlib.Std.Tui`
@@ -58,11 +57,17 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 
 | table | entries |
 |---|---|
-| stdlib modules owned by exactly one `examples/*` | 27 |
-| stdlib modules owned by exactly one unit of any role | 17 |
+| stdlib modules owned by exactly one `examples/*` | 28 |
+| stdlib modules owned by exactly one unit of any role | 18 |
 | sky.toml sections owned by exactly one unit | 3 |
-| **lost if `examples/` retired** — modules | **0** |
+| **lost if `examples/` retired** — modules | **1** |
 | **lost if `examples/` retired** — config sections | **2** |
+
+### Modules lost if `examples/` is retired
+
+| module | sole owner |
+|---|---|
+| `Std.Csp` | `examples/08-notes-app` |
 
 ### Config sections lost if `examples/` is retired
 
@@ -228,7 +233,7 @@ None.
 | `stdlib.Std.Crypto.Kx` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Noise` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Sign` | stdlib | Asserted | Falsified | stronger |
-| `stdlib.Std.Csp` | stdlib | None | None | equal |
+| `stdlib.Std.Csp` | stdlib | Runs | Runs | equal |
 | `stdlib.Std.Css` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Csv` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Db` | stdlib | Asserted | Falsified | stronger |

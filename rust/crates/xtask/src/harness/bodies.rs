@@ -4075,7 +4075,9 @@ pub fn coverage_ledger(ctx: &GateCtx) -> GateOutcome {
 /// should be read rather than absorbed: a new `sky.toml` key or a new seeded
 /// default is precisely the thing `docs/tooling/config-architecture.md` is
 /// trying to stop happening.
-pub const CONFIG_SURFACE_EXPECTED: u64 = 53;
+/// **52 since v0.32.6**: `[security] csrf` no longer seeds the `CSRF` suffix
+/// (turning CSRF off is code only), so one seeded suffix left the census.
+pub const CONFIG_SURFACE_EXPECTED: u64 = 52;
 
 /// `xtask config-surface --check`, run in-process.
 ///
@@ -4133,7 +4135,9 @@ pub fn kernel_members(ctx: &GateCtx) -> GateOutcome {
 /// It also moves when `config-surface`'s census moves, which is deliberate:
 /// this gate's coverage claim is stated *against* that census, so a new
 /// `sky.toml` key has to be bucketed here before either gate is green again.
-pub const CONFIG_MATRIX_EXPECTED: u64 = 92;
+/// **91 since v0.32.6**: the `CSRF` suffix left `config-surface`'s census
+/// (`[security] csrf` is ignored, not seeded), so its census entry is gone.
+pub const CONFIG_MATRIX_EXPECTED: u64 = 91;
 
 /// `xtask config-matrix --check`, run in-process.
 ///
@@ -4168,7 +4172,11 @@ pub fn config_matrix(ctx: &GateCtx) -> GateOutcome {
 /// `Sky.Config.withTelemetryQueryKeys` builder label). The gate measures +3:
 /// 10 suffixes + 6 literals covered, 10 builder
 /// labels matched, 18 legacy keys classified.
-pub const CONFIG_MIGRATION_EXPECTED: u64 = 54;
+/// **60 since v0.32.6**: `Sky.Config.withTelemetryUrl` and
+/// `withTelemetryClientIp` add two migration-covered suffixes
+/// (`TELEMETRY_URL`, `TELEMETRY_CLIENT_IP`), +3 each: 12 suffixes + 6
+/// literals covered, 12 builder labels matched, 18 legacy keys classified.
+pub const CONFIG_MIGRATION_EXPECTED: u64 = 60;
 
 /// `xtask config-migration`, run in-process. In-process for the same reason
 /// `config_surface` is: it recomputes the cross-language coverage from THIS

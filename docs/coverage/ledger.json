@@ -886,7 +886,9 @@
         "[analytics]": "examples/52-blog-analytics",
         "[i18n]": "examples/78-i18n-booking"
       },
-      "stdlib_modules": {}
+      "stdlib_modules": {
+        "Std.Csp": "examples/08-notes-app"
+      }
     },
     "stdlib_modules_examples_only": {
       "Sky.Core.Process": "examples/17-skymon",
@@ -903,6 +905,7 @@
       "Std.Ai.Serve": "examples/74-ai-cloud",
       "Std.Ai.Tool": "examples/72-ai-support-desk",
       "Std.Cache": "examples/36-composite-server",
+      "Std.Csp": "examples/08-notes-app",
       "Std.Csv": "examples/36-composite-server",
       "Std.I18n": "examples/78-i18n-booking",
       "Std.I18n.Format": "examples/78-i18n-booking",
@@ -940,6 +943,12 @@
         "path": "apps/relay",
         "units": [
           "apps:relay"
+        ]
+      },
+      "Std.Csp": {
+        "path": "examples/08-notes-app",
+        "units": [
+          "examples/08-notes-app"
         ]
       },
       "Std.Html.Document": {
@@ -1030,7 +1039,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3486,
+    "stdlib_entries": 3492,
     "stdlib_modules": 142,
     "surfaces_covered": 199,
     "surfaces_covered_pct": 94.3,
@@ -13997,14 +14006,26 @@
     {
       "category": "stdlib",
       "cover_new": {
-        "class": "None",
-        "evidence": [],
-        "strength": 0
+        "class": "Runs",
+        "evidence": [
+          {
+            "by": "examples/08-notes-app (retained; built + run by gate `build-run` + the sweep)",
+            "class": "Runs",
+            "strength": 2
+          }
+        ],
+        "strength": 2
       },
       "cover_today": {
-        "class": "None",
-        "evidence": [],
-        "strength": 0
+        "class": "Runs",
+        "evidence": [
+          {
+            "by": "examples/08-notes-app (built + run by scripts/example-sweep.sh + xtask build-run --run)",
+            "class": "Runs",
+            "strength": 2
+          }
+        ],
+        "strength": 2
       },
       "description": "the Std.Csp public API",
       "id": "stdlib.Std.Csp",
@@ -20253,20 +20274,19 @@
   "surfaces_weaker": [],
   "uncovered": {
     "modules_imported_by_nothing": {
-      "count": 10,
+      "count": 9,
       "modules": [
         "Sky.Core.Basics",
         "Sky.Core.Io",
         "Sky.Core.Path",
         "Std.Cli",
-        "Std.Csp",
         "Std.Db.Migrate",
         "Std.Db.Table",
         "Std.Hsts",
         "Std.Tui",
         "Std.Webview"
       ],
-      "pct_of_denominator": 7.0
+      "pct_of_denominator": 6.3
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
@@ -20274,7 +20294,7 @@
       "modules": []
     },
     "surfaces_with_zero_new_cover": {
-      "count": 11,
+      "count": 10,
       "surfaces": [
         "cli.console",
         "cli.console-serve",
@@ -20282,7 +20302,6 @@
         "cli.upgrade-claude",
         "stdlib.Sky.Core.Io",
         "stdlib.Std.Cli",
-        "stdlib.Std.Csp",
         "stdlib.Std.Db.Table",
         "stdlib.Std.Hsts",
         "stdlib.Std.Tui",
@@ -20292,23 +20311,27 @@
     "symbols_unreferenced_generous": {
       "by_module": {
         "Sky.Config": {
-          "count": 15,
+          "count": 19,
           "symbols": [
             "Capacity",
             "JobStore",
             "LogFormat",
             "LogLevel",
             "Telemetry",
+            "TelemetryClientIp",
+            "TelemetryUrl",
             "withCsrf",
             "withJobs",
             "withLiveBroker",
             "withLog",
             "withTelemetry",
             "withTelemetryAggregationWindow",
+            "withTelemetryClientIp",
             "withTelemetryDbCapacity",
             "withTelemetryHistogramWindow",
             "withTelemetryQueryKeys",
-            "withTelemetrySynchronousCommit"
+            "withTelemetrySynchronousCommit",
+            "withTelemetryUrl"
           ]
         },
         "Sky.Core.Basics": {
@@ -20516,11 +20539,10 @@
           ]
         },
         "Sky.Http.Server": {
-          "count": 30,
+          "count": 25,
           "symbols": [
             "Cookie",
             "Server",
-            "Settings",
             "Upload",
             "bytes",
             "clearLiveSession",
@@ -20528,18 +20550,14 @@
             "crossSitePost",
             "delete",
             "headerValues",
-            "listenWith",
             "put",
             "redirectLocal",
             "rpc",
             "setConsoleAuth",
-            "settings",
-            "static",
             "staticNotFound",
             "uploads",
             "use",
             "withConsoleEmbedOrigin",
-            "withCsp",
             "withDefaultMaxBody",
             "withDefaultMaxUpload",
             "withFrameAncestors",
@@ -20894,7 +20912,7 @@
           ]
         },
         "Std.App": {
-          "count": 38,
+          "count": 39,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
@@ -20909,6 +20927,7 @@
             "applyServerConfig",
             "applySessionLifetime",
             "baseDefaults",
+            "crossSitePost",
             "desktopDefaults",
             "mobileDefaults",
             "runLiveWindow",
@@ -21000,6 +21019,12 @@
             "Variant"
           ]
         },
+        "Std.Compression": {
+          "count": 1,
+          "symbols": [
+            "gunzipWith"
+          ]
+        },
         "Std.Crypto.Kdf": {
           "count": 1,
           "symbols": [
@@ -21031,7 +21056,7 @@
           ]
         },
         "Std.Csp": {
-          "count": 11,
+          "count": 9,
           "symbols": [
             "Policy",
             "allowConnect",
@@ -21039,11 +21064,9 @@
             "allowFormAction",
             "allowFrames",
             "allowImages",
-            "allowScripts",
             "allowStyles",
             "header",
-            "off",
-            "policy"
+            "off"
           ]
         },
         "Std.Css": {
@@ -21854,13 +21877,13 @@
           ]
         }
       },
-      "count": 982,
-      "pct_of_denominator": 28.2
+      "count": 981,
+      "pct_of_denominator": 28.1
     },
     "symbols_unreferenced_strict": {
       "by_module": {
         "Sky.Config": {
-          "count": 17,
+          "count": 21,
           "symbols": [
             "Capacity",
             "Database",
@@ -21869,16 +21892,20 @@
             "LogLevel",
             "Sessions",
             "Telemetry",
+            "TelemetryClientIp",
+            "TelemetryUrl",
             "withCsrf",
             "withJobs",
             "withLiveBroker",
             "withLog",
             "withTelemetry",
             "withTelemetryAggregationWindow",
+            "withTelemetryClientIp",
             "withTelemetryDbCapacity",
             "withTelemetryHistogramWindow",
             "withTelemetryQueryKeys",
-            "withTelemetrySynchronousCommit"
+            "withTelemetrySynchronousCommit",
+            "withTelemetryUrl"
           ]
         },
         "Sky.Core.Basics": {
@@ -22117,12 +22144,11 @@
           ]
         },
         "Sky.Http.Server": {
-          "count": 31,
+          "count": 26,
           "symbols": [
             "Cookie",
             "Handler",
             "Server",
-            "Settings",
             "Upload",
             "bytes",
             "clearLiveSession",
@@ -22130,18 +22156,14 @@
             "crossSitePost",
             "delete",
             "headerValues",
-            "listenWith",
             "put",
             "redirectLocal",
             "rpc",
             "setConsoleAuth",
-            "settings",
-            "static",
             "staticNotFound",
             "uploads",
             "use",
             "withConsoleEmbedOrigin",
-            "withCsp",
             "withDefaultMaxBody",
             "withDefaultMaxUpload",
             "withFrameAncestors",
@@ -22517,7 +22539,7 @@
           ]
         },
         "Std.App": {
-          "count": 41,
+          "count": 42,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -22535,6 +22557,7 @@
             "applyServerConfig",
             "applySessionLifetime",
             "baseDefaults",
+            "crossSitePost",
             "desktopDefaults",
             "mobileDefaults",
             "runLiveWindow",
@@ -22629,6 +22652,12 @@
             "Variant"
           ]
         },
+        "Std.Compression": {
+          "count": 1,
+          "symbols": [
+            "gunzipWith"
+          ]
+        },
         "Std.Crypto.Kdf": {
           "count": 1,
           "symbols": [
@@ -22660,7 +22689,7 @@
           ]
         },
         "Std.Csp": {
-          "count": 11,
+          "count": 9,
           "symbols": [
             "Policy",
             "allowConnect",
@@ -22668,11 +22697,9 @@
             "allowFormAction",
             "allowFrames",
             "allowImages",
-            "allowScripts",
             "allowStyles",
             "header",
-            "off",
-            "policy"
+            "off"
           ]
         },
         "Std.Css": {
@@ -23570,8 +23597,8 @@
           ]
         }
       },
-      "count": 1100,
-      "pct_of_denominator": 31.6
+      "count": 1099,
+      "pct_of_denominator": 31.5
     }
   },
   "units": [
@@ -24104,10 +24131,10 @@
       ],
       "gate": null,
       "id": "examples/08-notes-app",
-      "modules_imported": 17,
+      "modules_imported": 18,
       "path": "examples/08-notes-app",
-      "refs_generous": 176,
-      "refs_qualified": 142,
+      "refs_generous": 182,
+      "refs_qualified": 148,
       "role": "Example",
       "sky_files": 5,
       "sky_toml_sections": [
