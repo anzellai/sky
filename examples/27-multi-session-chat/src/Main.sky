@@ -3,9 +3,11 @@ module Main exposing (main, config)
 -- examples/27-multi-session-chat — pub/sub chatroom demo (Cycle 3 P49).
 --
 -- Two browser tabs in the same room see each other's messages in
--- real time WITHOUT polling. Each session subscribes to the room's
--- topic via `Std.Sub.subscribeTopic` and broadcasts new messages via
--- `Std.Cmd.publish`. The publisher's own subscription also receives
+-- real time WITHOUT polling. Each room is a member of one typed topic
+-- family (`PubSub.topicFamily`): each session subscribes with
+-- `Sub.subscribeTo` and broadcasts new messages with `Cmd.publishTo`, and
+-- the family's codec writes and reads every payload, so a publisher and a
+-- subscriber cannot disagree on its type. The publisher's own subscription also receives
 -- the broadcast (echo-by-default — matches Redis/NATS/MQTT
 -- semantics).
 --
@@ -34,6 +36,7 @@ import Std.Html.Events exposing (onSubmit)
 import Std.App as App
 import Std.Cmd as Cmd
 import Std.Sub as Sub
+import Std.PubSub as PubSub exposing (TopicFamily)
 import Std.Db as Db exposing (SqlValue(..))
 import Std.Codec as Codec
 import Std.Db.Store as Store exposing (Store)
@@ -80,7 +83,7 @@ type alias ChatForm =
 type Msg
     = JoinRoom JoinPayload
     | SendMessage ChatForm
-    | MessageReceived any
+    | MessageReceived (Result Error ChatMessage)
     | PersistResult (Result Error Int)
 
 
@@ -154,25 +157,15 @@ persistMessage room msg =
         }
 
 
--- ─── Topic naming ────────────────────────────────────────────────
-roomTopic : String -> String
-roomTopic room =
-    "chat:room-" ++ room
-
-
--- ─── Decoder for broadcast payloads ──────────────────────────────
--- The publisher passes `Cmd.publish topic payload` with payload typed
--- `any`. Subscribers receive it as `any` and decode it back to the
--- application shape via the toMsg callback. We carry the payload as
--- a `Dict String String` (see SendMessage in update) so the
--- subscriber side just reads fields back via Db.getString (which is
--- a Dict-shaped accessor in disguise).
-decodeChatMessage : any -> ChatMessage
-decodeChatMessage payload =
-    { author = Db.getString "author" payload
-    , text = Db.getString "text" payload
-    , at = Db.getString "at" payload
-    }
+-- ─── Topics ──────────────────────────────────────────────────────
+-- One topic per room, all carrying a `ChatMessage`: the topic of a room is
+-- `PubSub.member room roomTopics` (`chat:room:<room>` on the broker). The
+-- codec writes the payload on publish and reads it on delivery.
+roomTopics : TopicFamily ChatMessage
+roomTopics =
+    PubSub.topicFamily
+        "chat:room"
+        (Codec.auto { author = "", text = "", at = "" })
 
 
 -- ─── Init ────────────────────────────────────────────────────────
@@ -226,7 +219,7 @@ subscriptions model =
     case model.page of
 
         RoomPage room ->
-            Sub.subscribeTopic (roomTopic room) MessageReceived
+            Sub.subscribeTo (PubSub.member room roomTopics) MessageReceived
 
         _ ->
             Sub.none
@@ -297,30 +290,29 @@ update msg model =
                         timestamp = nowString ()
                         chatMsg =
                             { author = author, text = trimmed, at = timestamp }
-                        topic = roomTopic room
-                        payloadDict =
-                            Dict.fromList
-                                [ ( "author", chatMsg.author )
-                                , ( "text", chatMsg.text )
-                                , ( "at", chatMsg.at )
-                                ]
                     in
                         ( model
                         , Cmd.batch
                               [ Cmd.perform
                                     (persistMessage room chatMsg)
                                     PersistResult
-                              , Cmd.publish topic payloadDict
+                              , Cmd.publishTo
+                                    (PubSub.member room roomTopics)
+                                    chatMsg
                               ]
                         )
 
-        MessageReceived payload ->
-            let
-                chatMsg = decodeChatMessage payload
-            in
-                ( { model | history = List.append model.history [ chatMsg ] }
-                , Cmd.none
-                )
+        MessageReceived (Ok chatMsg) ->
+            ( { model | history = List.append model.history [ chatMsg ] }
+            , Cmd.none
+            )
+
+        MessageReceived (Err e) ->
+            ( { model
+                  | notice = "a message could not be read: " ++ Error.toString e
+              }
+            , Cmd.none
+            )
 
         PersistResult (Ok _) ->
             ( model, Cmd.none )

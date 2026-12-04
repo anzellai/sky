@@ -3452,7 +3452,10 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// decode, `decodeWith`, EdDSA, HS256 secret floor), `tests/Crypto` (10:
 /// `hmacSha256Verify`, legacy hash names, Argon2id) and
 /// `tests/Auth/AuthHardeningTest` (12: one login refusal, limits, rehash).
-pub const SKY_SUITES_EXPECTED: u64 = 1456;
+///
+/// 1456 + 9 = 1465: `tests/Pubsub/TopicTest` (v0.32.6 typed pub/sub topics:
+/// member names, the codec round trip, a payload in another shape refused).
+pub const SKY_SUITES_EXPECTED: u64 = 1465;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.

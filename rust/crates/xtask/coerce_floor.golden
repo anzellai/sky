@@ -694,6 +694,17 @@
 #   line, 1128 without. The Msg-type witness (`rt.LiveMsgTypeOf`,
 #   `rt.AppWithLiveMsgType`) adds no tracked token. No adapter or dispatch
 #   site.
+#
+#   v0.32.6 P4 typed pub/sub topics, case (2): 27-multi-session-chat
+#   120 -> 126, 63-app-chat 242 -> 245, apps/relay 103 -> 116. Each now
+#   publishes and subscribes through a typed topic (`PubSub.topicFamily` /
+#   `PubSub.topic`, `Cmd.publishTo` / `PubSub.publishTo`, `Sub.subscribeTo`),
+#   so `Std.PubSub` (`member`, `encodePayload`, `decodePayload`) and the
+#   `Codec.toJson` / `fromJson` path are reached where they were not. The new
+#   tokens sit in those functions and in the migrated call sites
+#   (`Handlers_broadcast`). Measured with `coerce-floor
+#   --only=27-multi-session-chat,63-app-chat,apps/relay,77-demo-expenses`
+#   (77 unchanged at 234). No adapter or dispatch site.
 00-standard-libs	adapter=0	dispatch=0	narrow=102
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=5
@@ -720,7 +731,7 @@
 24-tui-kitchen-sink	adapter=0	dispatch=0	narrow=56
 25-sky-console	adapter=0	dispatch=0	narrow=57
 26-ui-showcase	adapter=0	dispatch=0	narrow=181
-27-multi-session-chat	adapter=0	dispatch=0	narrow=120
+27-multi-session-chat	adapter=0	dispatch=0	narrow=126
 28-streaming-chat	adapter=0	dispatch=0	narrow=64
 29-webview-threejs-spike	adapter=0	dispatch=0	narrow=43
 30-sse-server-demo	adapter=0	dispatch=0	narrow=7
@@ -750,7 +761,7 @@
 55-store-partial-update	adapter=0	dispatch=0	narrow=65
 61-app-kanban	adapter=0	dispatch=0	narrow=154
 62-app-notes	adapter=0	dispatch=0	narrow=230
-63-app-chat	adapter=0	dispatch=0	narrow=242
+63-app-chat	adapter=0	dispatch=0	narrow=245
 64-app-native	adapter=0	dispatch=0	narrow=175
 65-metadata-service	adapter=0	dispatch=0	narrow=11
 66-slack-agent	adapter=0	dispatch=0	narrow=97
@@ -769,7 +780,7 @@ apps/dispatch	adapter=0	dispatch=0	narrow=159
 apps/fieldbook	adapter=0	dispatch=0	narrow=356
 apps/fieldbook/probe	adapter=0	dispatch=0	narrow=2
 apps/ledger	adapter=0	dispatch=0	narrow=292
-apps/relay	adapter=0	dispatch=0	narrow=103
+apps/relay	adapter=0	dispatch=0	narrow=116
 examples/39-hub-demo/billing-app	adapter=0	dispatch=0	narrow=53
 examples/39-hub-demo/frontend-app	adapter=0	dispatch=0	narrow=53
 examples/60-spa-todos/client	adapter=0	dispatch=0	narrow=157

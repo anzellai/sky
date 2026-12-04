@@ -10,6 +10,7 @@ module Std.Sub exposing
     , everyWithTime
     , batch
     , subscribeTopic
+    , subscribeTo
     , onFragment
     , onBreakpoint
     , viewport
@@ -20,6 +21,8 @@ module Std.Sub exposing
 
 import Sky.Ffi as Ffi
 import Sky.Core.Dict exposing (Dict)
+import Std.PubSub as PubSub exposing (Topic)
+import Sky.Core.Error exposing (Error)
 
 
 none : Sub msg
@@ -83,6 +86,20 @@ batch =
 subscribeTopic : String -> (any -> msg) -> Sub msg
 subscribeTopic =
     Ffi.kernel "Sub_subscribeTopic"
+
+
+-- | `subscribeTo topic toMsg` — receive the payloads of a typed topic
+-- (`Std.PubSub.topic`, `PubSub.member`), read with the topic's codec. A
+-- payload the codec cannot read (another version of the program wrote it)
+-- arrives as an `Err`, never as a wrong value.
+--
+--     subscriptions model =
+--         Sub.subscribeTo (PubSub.member model.room rooms) GotLine
+subscribeTo : Topic a -> (Result Error a -> msg) -> Sub msg
+subscribeTo t toMsg =
+    subscribeTopic
+        (PubSub.topicName t)
+        (\raw -> toMsg (PubSub.decodePayload t raw))
 
 
 -- | `onFragment toMsg` — receive the URL fragment (the text after `#`, as

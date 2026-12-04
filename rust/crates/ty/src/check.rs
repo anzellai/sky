@@ -1293,6 +1293,7 @@ fn check_modules_with_world_reporting(
     // `[E2011]` sites from every module under check, with the source text of
     // their module (for the label span trim).
     let mut topic_sites: Vec<crate::pubsub_topic::TopicSite> = Vec::new();
+    let mut computed_topics: Vec<crate::pubsub_topic::ComputedTopic> = Vec::new();
     let mut topic_src: HashMap<String, String> = HashMap::new();
     let recursive_alias_declared = to_check.iter().any(|m| {
         sky.resolve(*m)
@@ -1369,6 +1370,7 @@ fn check_modules_with_world_reporting(
         let mut form_submits = crate::form_submit::FormSubmitScan::default();
         // `[E2013]` state (per module, one diagnostic per offending argument).
         let mut ffi_ifaces = crate::ffi_iface::IfaceScan::default();
+        let mut eq_scan = crate::eq_check::EqScan::default();
 
         // `[E1011]` — `Sky.Ffi` is stdlib-only. `Ffi.call` / `Ffi.callPure` /
         // `Ffi.callTask` reach a registered Go binding by NAME and infer to a
@@ -1719,6 +1721,9 @@ fn check_modules_with_world_reporting(
             // ---- [E2013] a Sky value where a Go interface is required ---
             crate::ffi_iface::scan_body(post, &expr_ty, sky, &dname, &mut ffi_ifaces);
 
+            // ---- [E2018] `==` / `/=` on a function or a secret ----------
+            crate::eq_check::scan_body(post, &expr_ty, &dname, &mut eq_scan);
+
             // ---- [E2011] literal pub/sub topic (collected; compared below,
             // across every module under check) --------------------------
             crate::pubsub_topic::scan_body(
@@ -1729,6 +1734,7 @@ fn check_modules_with_world_reporting(
                 &module_src,
                 &dname,
                 &mut topic_sites,
+                &mut computed_topics,
             );
 
             // exhaustiveness (warnings, not type errors)
@@ -1824,6 +1830,26 @@ fn check_modules_with_world_reporting(
             });
         }
 
+        // One `[E2018]` per `==` / `/=` on a function or a secret.
+        for f in &eq_scan.found {
+            out.type_errors += 1;
+            out.diagnostics.push(Diagnostic {
+                severity: Severity::Error,
+                code: Code("E2018".to_string()),
+                message: format!("[{}] {}", f.def_name, crate::eq_check::message(f)),
+                labels: f
+                    .span
+                    .map(|s| {
+                        vec![diagnostics::Label {
+                            span: trim_leading_ws(&module_src, s),
+                            message: "this comparison".into(),
+                        }]
+                    })
+                    .unwrap_or_default(),
+                suggestion: Some(crate::eq_check::suggestion()),
+            });
+        }
+
         // One `[E2010]` per offending `onSubmit` call in this module.
         for f in &form_submits.found {
             out.type_errors += 1;
@@ -1848,6 +1874,30 @@ fn check_modules_with_world_reporting(
             });
         }
         topic_src.insert(mname.clone(), module_src.clone());
+
+        // One `[E2019]` per string-API pub/sub call with a computed topic.
+        for c in computed_topics.drain(..) {
+            out.type_errors += 1;
+            out.diagnostics.push(Diagnostic {
+                severity: Severity::Error,
+                code: Code("E2019".to_string()),
+                message: format!(
+                    "[{}] {}",
+                    c.def_name,
+                    crate::pubsub_topic::computed_message(&c)
+                ),
+                labels: c
+                    .span
+                    .map(|s| {
+                        vec![diagnostics::Label {
+                            span: trim_leading_ws(&module_src, s),
+                            message: "this topic is computed at run time".into(),
+                        }]
+                    })
+                    .unwrap_or_default(),
+                suggestion: Some(crate::pubsub_topic::computed_suggestion()),
+            });
+        }
 
         // One `[E2009]` per offending `Codec.auto`-family call in this module.
         for f in &codec_elems.found {

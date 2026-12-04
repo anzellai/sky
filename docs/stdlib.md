@@ -951,12 +951,14 @@ update msg model =
 | `Cmd.none` | `Cmd msg` | No-op |
 | `Cmd.perform` | `Task err a -> (Result err a -> msg) -> Cmd msg` | Run task, dispatch result as Msg |
 | `Cmd.batch` | `List (Cmd msg) -> Cmd msg` | Concurrent batch |
-| `Cmd.publish` | `String -> any -> Cmd msg` | Broadcast payload to every Sky.Live session subscribed to topic — see [skylive/pubsub.md](skylive/pubsub.md) |
+| `Cmd.publish` | `String -> any -> Cmd msg` | Broadcast payload to every Sky.Live session subscribed to topic (a literal or top-level constant topic; a computed one is `[E2019]`) — see [skylive/pubsub.md](skylive/pubsub.md) |
+| `Cmd.publishTo` | `Topic a -> a -> Cmd msg` | Publish to a typed topic (`Std.PubSub.topic` / `member`); the topic's codec writes the payload (v0.32.6) |
 | `Cmd.toIsland` | `String -> String -> Json.Encode.Value -> Cmd msg` | Send a command (island id, name, JSON payload) to a widget island's `command` handler, after the update — see [Widget islands](skyui/overview.md#widget-islands--third-party-js-widgets) |
 | `Sub.none` | `Sub msg` | No subscription |
 | `Sub.every` | `Int -> msg -> Sub msg` | Dispatch `msg` every N ms |
 | `Sub.everyWithTime` | `Int -> (Int -> msg) -> Sub msg` | `Sub.every` whose Msg carries the tick's time (epoch ms): a tick is a wake-up, not a clock |
 | `Sub.subscribeTopic` | `String -> (any -> msg) -> Sub msg` | Receive pub/sub broadcasts on topic; decoder turns payload into a Msg |
+| `Sub.subscribeTo` | `Topic a -> (Result Error a -> msg) -> Sub msg` | Receive a typed topic's payloads, read by its codec (v0.32.6) |
 | `Sub.onFragment` | `(String -> msg) -> Sub msg` | Receive the URL fragment (after `#`) at load and on every change, on Sky.Live, Sky.Spa and the `Std.App` web targets |
 | `Sub.onQuery` | `(Dict String String -> msg) -> Sub msg` | Receive the URL query string, parsed as `Http.parseQuery` does, at load (when not empty) and on every change (a `sky-nav` link, `Nav.pushUrl` / `replaceUrl`, Back / Forward); untrusted input |
 | `Sub.onBreakpoint` | `List Int -> (Int -> msg) -> Sub msg` | Receive the largest listed width the viewport is at least (0 below all), at load and only when a resize crosses one of the widths (never one Msg per pixel) |

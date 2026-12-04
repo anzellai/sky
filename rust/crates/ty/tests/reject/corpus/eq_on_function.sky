@@ -1,0 +1,29 @@
+-- gate: reject
+-- defect: `==` compares two functions, which has no meaningful answer
+-- rust: reject [E2018] equality on a function type
+--
+-- `==` is `a -> a -> Bool` with no bound, so HM accepts it at a function
+-- type. The answer would depend on how the program was compiled, not on what
+-- the functions do. v0.32.6 refuses it after solving (`ty/src/eq_check.rs`).
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+double : Int -> Int
+double n =
+    n * 2
+
+
+twice : Int -> Int
+twice n =
+    n + n
+
+
+main =
+    if double == twice then
+        println "same"
+
+    else
+        println "different"

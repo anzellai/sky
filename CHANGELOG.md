@@ -270,7 +270,41 @@ Found while merging P3 and PB:
 
 ### P4: Checker hardening
 
-<!-- P4: pending -->
+- **A checker step budget (`[E2017]`).** Each definition's check counts its
+  steps (type variables, unify calls, instantiation and read-back nodes).
+  Past the budget it is `[E2017]` "too complex to type-check", naming the
+  binding, in about a second. A chain whose type doubles at each step
+  (`p1 x = p0 (p0 x)`) ran without limit before and could use all the
+  host's memory. The default, 250 000 steps, is ten times the largest
+  definition measured over the examples, `apps/*`, `sky-bundled/*` and the
+  `sky init` templates (`examples/13-skyshop`, 24 178).
+  `sky check | build | run --check-budget <steps>` changes it (no environment variable). `SKY_TIMINGS=1` prints the
+  run's peak as `infer_peak_steps`. Closes `docs/KNOWN_LIMITATIONS.md` #5.
+- **`==` / `/=` on a function or a secret is `[E2018]`.** A function has no
+  equality, and an ordinary comparison of a `Secret`, `Sign.SecretKey` or
+  `Kx.SecretKey` leaks through its timing how much of a guess is right. The
+  message points at `Crypto.constantTimeEqual` and
+  `Crypto.hmacSha256Verify`. The check runs after solving and looks inside
+  tuples, records and type arguments. A type variable is accepted.
+- **Typed pub/sub topics.** `PubSub.topic name codec : Topic a`,
+  `PubSub.topicFamily prefix codec`, `PubSub.member key family`
+  (`prefix:key`), `Cmd.publishTo` / `Cmd.publishToNoEcho`,
+  `PubSub.publishTo` / `PubSub.publishToNoEcho` and `Sub.subscribeTo topic
+  (Result Error a -> msg)`. The codec writes and reads the payload in Sky
+  (JSON text), so the payload type is part of the topic's type. The runtime
+  is unchanged.
+- **The string pub/sub API with a computed topic is `[E2019]`.** A topic
+  must be a literal or a top-level `String` constant, as `[E2011]` needs to
+  link publishers and subscribers. The message shows the typed form.
+  `examples/27-multi-session-chat` (a topic family), `examples/63-app-chat`
+  (a typed topic, Sky.Spa), `apps/relay` (a family) and the `spa-sub-auth`
+  fixture are migrated.
+- **`sky check` warns about SQL text built at run time** given to
+  `Db.query`, `Db.exec` or `Db.unsafeFindWhere` (a literal, a top-level
+  constant, a `let` name bound to one, or `++` of those is accepted), and
+  about `Crypto.sha1` / `Crypto.md5` (deprecated: use `Crypto.sha256`, or
+  `Crypto.legacySha1` / `legacyMd5` for a protocol that needs them). Both are
+  warnings in function bodies.
 
 
 ### P5: HTTP edge A: client IP, rate limits, console gate, HSTS, logs

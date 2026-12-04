@@ -1,0 +1,129 @@
+module Pubsub.TopicTest exposing (tests)
+
+-- v0.32.6 typed pub/sub topics (`Std.PubSub.topic`, `topicFamily`, `member`,
+-- `Cmd.publishTo`, `PubSub.publishTo`, `Sub.subscribeTo`).
+--
+-- A typed topic carries its payload codec, so the payload type is part of the
+-- topic's type and a publisher and a subscriber cannot disagree on it. The
+-- payload travels as the codec's JSON text. These cases pin the names a
+-- family gives its members, the codec round trip, the refusal of a payload in
+-- another shape, and that the typed calls fit the `Cmd msg` / `Sub msg` /
+-- `Task` slots. The string API with a computed topic is refused at compile
+-- time (`[E2019]`, `rust/crates/ty/tests/reject/corpus/topic_computed_string.sky`).
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Sky.Core.Task as Task
+import Std.Codec as Codec exposing (Codec)
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.PubSub as PubSub exposing (Topic, TopicFamily)
+import Sky.Test as Test exposing (Test)
+
+type alias Line =
+    { author : String
+    , text : String
+    , seq : Int
+    }
+
+type Msg
+    = GotLine (Result Error Line)
+
+
+lineCodec : Codec Line
+lineCodec =
+    Codec.auto { author = "", text = "", seq = 0 }
+
+
+chat : Topic Line
+chat =
+    PubSub.topic "chat" lineCodec
+
+
+rooms : TopicFamily Line
+rooms =
+    PubSub.topicFamily "room" lineCodec
+
+
+sample : Line
+sample =
+    { author = "ada", text = "hello, \"world\"", seq = 7 }
+
+
+publishCmd : Cmd Msg
+publishCmd =
+    Cmd.batch
+        [ Cmd.publishTo chat sample
+        , Cmd.publishToNoEcho (PubSub.member "a" rooms) sample
+        ]
+
+
+publishTask : Task Error Int
+publishTask =
+    PubSub.publishTo (PubSub.member "a" rooms) sample
+
+
+subscription : Sub Msg
+subscription =
+    Sub.batch
+        [ Sub.subscribeTo chat GotLine
+        , Sub.subscribeTo (PubSub.member "a" rooms) GotLine
+        ]
+
+
+roundTrip : Topic Line -> Line -> Result Error Line
+roundTrip t line =
+    PubSub.decodePayload t (PubSub.encodePayload t line)
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Std.PubSub typed topics"
+          [ Test.test
+                "a topic keeps its name"
+                (\_ -> Test.equal "chat" (PubSub.topicName chat))
+          , Test.test
+                "a family member is prefix:key"
+                (\_ ->
+                    Test.equal
+                        "room:lobby"
+                        (PubSub.topicName (PubSub.member "lobby" rooms)))
+          , Test.test
+                "two keys are two topics"
+                (\_ ->
+                    Test.notEqual
+                        (PubSub.topicName (PubSub.member "a" rooms))
+                        (PubSub.topicName (PubSub.member "b" rooms)))
+          , Test.test
+                "the payload round-trips through the codec"
+                (\_ -> Test.equal (Ok sample) (roundTrip chat sample))
+          , Test.test
+                "a family member round-trips through the family codec"
+                (\_ ->
+                    Test.equal
+                        (Ok sample)
+                        (roundTrip (PubSub.member "x" rooms) sample))
+          , Test.test
+                "the payload is the codec's JSON text"
+                (\_ ->
+                    Test.equal
+                        (Codec.toJson lineCodec sample)
+                        (PubSub.encodePayload chat sample))
+          , Test.test
+                "a payload in another shape is an Err, never a wrong value"
+                (\_ -> Test.err (PubSub.decodePayload chat "{\"author\":5}"))
+          , Test.test
+                "a payload that is not JSON is an Err"
+                (\_ -> Test.err (PubSub.decodePayload chat "not json"))
+          , Test.test
+                "the typed calls fit the Cmd, Task and Sub slots"
+                (\_ ->
+                    let
+                        _ = publishCmd
+                        _ = subscription
+                        _ = publishTask
+                    in
+                        Test.pass)
+          ]
+    ]
