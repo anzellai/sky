@@ -14,7 +14,9 @@
       "console-serve",
       "migrate"
     ],
-    "documented_but_not_dispatched": [],
+    "documented_but_not_dispatched": [
+      "audit"
+    ],
     "verbs": [
       "add",
       "ai",
@@ -768,6 +770,28 @@
         "lsp"
       ],
       "tier": "T1"
+    },
+    "oracle": {
+      "expected_assertions": 293,
+      "falsifier_mutation": "oracle.flip-add",
+      "falsifier_proven": true,
+      "summary": "partial reference oracle: the HIR evaluator and the compiled Go agree on every in-subset program",
+      "surfaces": [
+        "lang.constructs",
+        "runtime.panic-classes"
+      ],
+      "tier": "T1"
+    },
+    "oracle-deep": {
+      "expected_assertions": 3473,
+      "falsifier_mutation": "oracle-deep.flip-add",
+      "falsifier_proven": true,
+      "summary": "partial reference oracle, 3000 generated programs and 450 corpus cases (nightly and release)",
+      "surfaces": [
+        "lang.constructs",
+        "runtime.panic-classes"
+      ],
+      "tier": "T3"
     },
     "periodic-loops-recover-per-cycle": {
       "expected_assertions": 2,
@@ -2683,6 +2707,16 @@
             "strength": 4
           },
           {
+            "by": "gate `oracle`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `oracle-deep`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "gate `sky-verify`",
             "class": "Falsified",
             "strength": 4
@@ -3067,6 +3101,16 @@
           },
           {
             "by": "gate `strict-runtime-narrowing`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `oracle`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `oracle-deep`",
             "class": "Falsified",
             "strength": 4
           },

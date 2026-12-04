@@ -359,6 +359,8 @@ None.
 | `leak-idle` | T1 | PROVEN | — (none declared) |
 | `live-time-every-mutex-survives-a-panic` | T1 | PROVEN | `runtime.periodic-goroutines` · `skylive.session-sse-csrf` |
 | `lsp` | T1 | PROVEN | `lsp` |
+| `oracle` | T1 | PROVEN | `lang.constructs` · `runtime.panic-classes` |
+| `oracle-deep` | T3 | PROVEN | `lang.constructs` · `runtime.panic-classes` |
 | `periodic-loops-recover-per-cycle` | T1 | PROVEN | `runtime.periodic-goroutines` |
 | `reject` | T1 | PROVEN | `compiler.reject` · `compiler.infer` |
 | `roundtrip` | T1 | PROVEN | `compiler.parse` · `lang.constructs` |
