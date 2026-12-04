@@ -486,12 +486,6 @@ func Server_crossSitePost(route any) any {
 
 // ── Request helpers ───────────────────────────────────────────────────
 
-// Server_uploads : Request -> List Upload
-//
-// The files of a multipart request. Today no request carries any: the
-// upload reader (P7) fills them.
-func Server_uploads(_ any) any { return []any{} }
-
 // Server_clientIp : Request -> String
 //
 // The client's address (client_ip.go): the peer, without its port, unless the

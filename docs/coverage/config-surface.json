@@ -61,7 +61,7 @@
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:18470 (sky_toml_flag)"
+      "rust/crates/sky/src/main.rs:18483 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
       "rust/crates/sky/src/db_pool_sizing.rs:151 (toml_value)"
@@ -84,7 +84,7 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:18345 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:18358 (sky_toml_section_key)"
     ],
     "go.dependencies": [
       "structural: rust/crates/project/src/ffi_ops.rs fn read_dependencies — same reader, same verbs; materialises the go.mod pins a build needs before it can start."
@@ -108,17 +108,17 @@
       "structural: rust/crates/sky/src/main.rs fn check_auth_secret — `sky doctor` tests for the `[live]` / `[auth]` section HEADERS inline, with no key read at all, to decide whether to check for an auth secret. Neither section is a key the scan can see."
     ],
     "name": [
-      "rust/crates/sky/src/main.rs:14392 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:14512 (sky_toml_project_key)"
+      "rust/crates/sky/src/main.rs:14405 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14525 (sky_toml_project_key)"
     ],
     "root": [
       "rust/crates/project/src/build.rs:3260 (sky_toml_project_key)"
     ],
     "spa.wire": [
-      "rust/crates/sky/src/main.rs:6768 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:6781 (sky_toml_section_key)"
     ],
     "version": [
-      "rust/crates/sky/src/main.rs:14399 (sky_toml_project_key)"
+      "rust/crates/sky/src/main.rs:14412 (sky_toml_project_key)"
     ]
   },
   "read_without_doc": [
@@ -270,6 +270,8 @@
     "LIVE_VIEW_DETERMINISM_CHECK",
     "LOG_FORMAT",
     "LOG_LEVEL",
+    "MAX_BODY_BYTES",
+    "MAX_UPLOAD_BYTES",
     "OBSERVABILITY_DISABLED",
     "PUBLIC_URL",
     "SPA_SESSION_LIFETIME",
@@ -305,12 +307,12 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 197,
+    "documented_names": 201,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 20,
     "read_without_doc": 24,
     "runtime_read_literal_sky_names": 49,
-    "runtime_read_suffixes": 80,
+    "runtime_read_suffixes": 82,
     "seeded_suffixes": 20,
     "seeded_without_reader": 0,
     "unclassified_keys": 0,

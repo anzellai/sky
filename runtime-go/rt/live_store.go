@@ -584,6 +584,9 @@ type memoryStore struct {
 	// Stored as the Broker interface so test fixtures + memory-store
 	// alternatives slot in via the SAME field.
 	broker Broker
+	// reserved — slots the session cap (conn_caps.go) holds for sessions
+	// being created. Under mu.
+	reserved int
 }
 
 func newMemoryStore(ttl time.Duration) *memoryStore {

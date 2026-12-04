@@ -405,7 +405,9 @@ staticNotFound =
 -- | One file of a multipart request: the form `field` it came in, the
 -- `filename` the client sent (untrusted: never use it as a path), the
 -- `contentType` the client sent, its `size` in bytes, and the `path` of the
--- server's temporary copy.
+-- server's temporary copy (mode 0600, named by the server). The copy is
+-- deleted when the handler's Task ends: a Task that outlives the handler
+-- (`Task.spawn`) must copy the file it keeps.
 type alias Upload =
     { field : String
     , filename : String
@@ -417,7 +419,8 @@ type alias Upload =
 
 -- | `withMaxBody bytes route` — the largest request body this route reads.
 -- A larger one is refused with 413 before the handler runs. It overrides
--- the server's limit ([`withDefaultMaxBody`]) for this route.
+-- the server's limit ([`withDefaultMaxBody`], default 1 MiB) for this route.
+-- The operator's `SKY_MAX_BODY_BYTES` may only lower it.
 --
 --     Server.post "/import" importHandler |> Server.withMaxBody (8 * 1024 * 1024)
 withMaxBody : Int -> Route -> Route
@@ -426,7 +429,12 @@ withMaxBody =
 
 
 -- | `withMaxUpload bytes route` — the largest upload (a multipart request
--- with files) this route takes. A larger one is refused with 413.
+-- with files) this route takes. A larger one is refused with 413. Only a
+-- route with this setting parses a multipart body into files
+-- ([`uploads`]) and fields ([`formValue`]); on any other route a multipart
+-- body is a plain body of at most 1 MiB. Files are streamed to disk under a
+-- server-wide quota (503 when it is full) and deleted when the handler's Task
+-- ends. The operator's `SKY_MAX_UPLOAD_BYTES` may only lower it.
 withMaxUpload : Int -> Route -> Route
 withMaxUpload =
     Ffi.kernel "Server_withMaxUpload"
@@ -441,8 +449,10 @@ crossSitePost =
     Ffi.kernel "Server_crossSitePost"
 
 
--- | `uploads req` — the files of a multipart request ([`Upload`]), in the
--- order they came. `[]` for any other request.
+-- | `uploads req` — the files of a multipart request to a
+-- [`withMaxUpload`] route ([`Upload`]), in the order they came. `[]` for any
+-- other request, and after the handler's Task has ended. `req.body` of such
+-- a request is `""`.
 uploads : Request -> List Upload
 uploads =
     Ffi.kernel "Server_uploads"
@@ -510,14 +520,14 @@ listenWith (Settings pairs) port routes =
 
 
 -- | The largest request body any route reads, in bytes ([`withMaxBody`]
--- sets one route's).
+-- sets one route's). Default 1 MiB.
 withDefaultMaxBody : Int -> Settings -> Settings
 withDefaultMaxBody n s =
     setting_ "maxBody" (String.fromInt n) s
 
 
--- | The largest upload any route takes, in bytes ([`withMaxUpload`] sets
--- one route's).
+-- | The largest upload any route takes, in bytes: it caps each route's
+-- [`withMaxUpload`].
 withDefaultMaxUpload : Int -> Settings -> Settings
 withDefaultMaxUpload n s =
     setting_ "maxUpload" (String.fromInt n) s

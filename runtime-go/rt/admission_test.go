@@ -220,18 +220,34 @@ func TestAdmission_DefaultIsUnlimited(t *testing.T) {
 	}
 }
 
-// The operator's variable wins over the code's limit; 0 turns it off.
-func TestAdmission_OperatorEnvWinsOverTheCode(t *testing.T) {
-	t.Setenv("SKY_ADMISSION_RPC_LIMIT", "7")
-	t.Setenv("SKY_ADMISSION_API_LIMIT", "0")
-	useAdmission(t, 2, 3, 1000, nil)
-	if admission.effectiveLimit(admissionRpc) != 7 || admission.effectiveLimit(admissionApi) != 0 {
-		t.Fatalf("limits = %d / %d, want 7 / 0", admission.effectiveLimit(admissionRpc), admission.effectiveLimit(admissionApi))
+// v0.32.6: the operator's variable may only LOWER the code's limit, or set
+// one where the code set none. A higher value, 0, "off" and a value that is
+// not a number leave the code's limit (before v0.32.6 the variable won
+// outright, so it could raise the limit or turn the gate off).
+func TestAdmission_OperatorEnvOnlyLowersTheCode(t *testing.T) {
+	cases := []struct {
+		env        string
+		code, want int64
+	}{
+		{"7", 2, 2},    // would raise: ignored
+		{"1", 2, 1},    // lowers
+		{"0", 2, 2},    // 0 does not turn the gate off
+		{"off", 2, 2},  // nor does "off"
+		{"-3", 2, 2},   // nor a negative number
+		{"oops", 2, 2}, // not a number
+		{"5", 0, 5},    // no code limit: the env turns one on
+		{"0", 0, 0},    // still none
 	}
-	t.Setenv("SKY_ADMISSION_RPC_LIMIT", "not-a-number")
-	admission.resolveLimits()
-	if admission.effectiveLimit(admissionRpc) != 2 {
-		t.Fatal("an unparsable variable leaves the code's limit")
+	for _, c := range cases {
+		t.Setenv("SKY_ADMISSION_RPC_LIMIT", c.env)
+		t.Setenv("SKY_ADMISSION_API_LIMIT", c.env)
+		useAdmission(t, int(c.code), int(c.code), 1000, nil)
+		if got := admission.effectiveLimit(admissionRpc); got != c.want {
+			t.Errorf("rpc: env=%q code=%d: limit %d, want %d", c.env, c.code, got, c.want)
+		}
+		if got := admission.effectiveLimit(admissionApi); got != c.want {
+			t.Errorf("api: env=%q code=%d: limit %d, want %d", c.env, c.code, got, c.want)
+		}
 	}
 }
 

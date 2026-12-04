@@ -1599,7 +1599,19 @@ func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter
 		return
 	}
 	defer ticket.release()
-	body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, serverMaxBodyBytes))
+	// The App.api body limit (body_limits.go): 1 MiB by default, raised by
+	// App.withMaxBody, lowered by <PREFIX>_MAX_BODY_BYTES. Refused before
+	// the body is read when the declared length passes it.
+	plan := planBody(routeRef{method: ar.method, pattern: ar.pattern, kind: kindApi}, isMultipartRequest(r))
+	reservation, admittedBody := admitBody(w, r, plan)
+	if !admittedBody {
+		return
+	}
+	defer reservation.release()
+	body, bodyOK := readWholeBody(w, r, plan)
+	if !bodyOK {
+		return
+	}
 	// Build the SAME canonical SkyRequest the Sky.Http.Server listener passes
 	// to handlers (rt.go), so every Server.* accessor works identically on the
 	// Live api path — `header`, `getCookie`, `queryParam`, `param` — plus form
@@ -2563,6 +2575,16 @@ func (app *liveApp) handleInitial(w http.ResponseWriter, r *http.Request) {
 		// on every full page load, never from the session's earlier copy.
 		model = app.refreshPersistExcluded(model, r, sess.stableKey())
 	} else {
+		// The session cap (App.withMaxSessions, conn_caps.go): a new
+		// session takes a slot first. At the cap an idle session is evicted;
+		// with none to evict the visitor gets 503 before init runs.
+		if !existing {
+			releaseSlot, admitted := app.reserveSessionSlot(w)
+			if !admitted {
+				return
+			}
+			defer releaseSlot()
+		}
 		// v0.16.7 #417 — extend init's `req` with `params : Dict
 		// String String`, keyed by the route pattern's `:name`
 		// segments.  No-arg page constructors can now read URL
@@ -3007,15 +3029,12 @@ func resolveInputMode(builderVal string) string {
 	return "debounce"
 }
 
-// resolveMaxBodyBytes resolves the TEA event-body cap across all precedence
-// layers (operator env > `Live.withMaxBodyBytes` builder > seeded
-// `[live] maxBodyBytes` > `def`). Each layer accepts a positive integer count
-// of bytes; a non-positive or unparseable value falls through to the next.
+// resolveMaxBodyBytes resolves the TEA event-body cap: the code's value
+// (`Live.withMaxBodyBytes` builder > seeded legacy `[live] maxBodyBytes` >
+// `def`), which the operator's <PREFIX>_LIVE_MAX_BODY_BYTES may only lower
+// (v0.32.6; live_event_limits.go).
 func resolveMaxBodyBytes(builderVal string, def int64) int64 {
-	if n := parsePortLayers(configLayers("LIVE_MAX_BODY_BYTES", builderVal)); n > 0 {
-		return int64(n)
-	}
-	return def
+	return resolveLowerOnlyLimit(skyEnvName("LIVE_MAX_BODY_BYTES"), builderVal, def)
 }
 
 func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
@@ -3057,14 +3076,23 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 	if maxBody <= 0 {
 		maxBody = 5 << 20
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		// X-Sky-Live: the client drops this event instead of retrying it.
-		w.Header().Set("X-Sky-Live", "1")
-		http.Error(w, "payload too large", 413)
+	// v0.32.6: a declared length over the limit, or a body the memory
+	// budget cannot hold, is refused before it is read; the body must
+	// arrive at the minimum throughput (body_limits.go). X-Sky-Live: the
+	// client drops a refused event instead of retrying it.
+	w.Header().Set("X-Sky-Live", "1")
+	plan := bodyPlan{route: routeRef{method: http.MethodPost, pattern: r.URL.Path, kind: kindEvent},
+		limit: maxBody, builder: "Live.withMaxBodyBytes (WebConfig maxBodyBytes)"}
+	reservation, admittedBody := admitBody(w, r, plan)
+	if !admittedBody {
 		return
 	}
+	defer reservation.release()
+	body, bodyOK := readWholeBody(w, r, plan)
+	if !bodyOK {
+		return
+	}
+	w.Header().Del("X-Sky-Live")
 	if err := json.Unmarshal(body, &req); err != nil {
 		w.Header().Set("X-Sky-Live", "1")
 		http.Error(w, err.Error(), 400)
@@ -3093,6 +3121,12 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := bs.sid
+	// The session's event rate (App.withEventRate; live_event_limits.go).
+	// A batch counts each event it carries.
+	if allowed, wait := allowEvents(sid, len(req.Batch), time.Now()); !allowed {
+		refuseEventRate(w, wait)
+		return
+	}
 	sess, ok := app.store.Get(sid)
 	if !ok {
 		// Mark this 404 as a real Sky.Live response so the client's
@@ -5262,6 +5296,13 @@ func (app *liveApp) runStreamSubscriberDispatch(sess *liveSession, toMsg any, ev
 //     (proxy holds socket open but no data flows) within 2× the
 //     interval.
 func (app *liveApp) handleSSE(w http.ResponseWriter, r *http.Request) {
+	// The stream cap (conn_caps.go): over the global or per-client cap the
+	// stream is refused 503 before any session work.
+	releaseStream, admitted := streamEnter(w, r, streamLiveSSE)
+	if !admitted {
+		return
+	}
+	defer releaseStream()
 	// Cookie-only session resolution — SSE has always required it. Routed
 	// through boundSessionID (claimed == "": there is no body on a GET) so
 	// this and handleEvent share ONE derivation of the cookie name; the

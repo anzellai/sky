@@ -159,6 +159,49 @@ func consoleDBSchemaStmts(driver string) []string {
 	}
 }
 
+// telemetrySchemaApplied records the handles the telemetry schema has been
+// applied to (v0.32.6). On PostgreSQL the pool is shared (dbshare), so a
+// second Store on the same handle does not run the CREATE statements again.
+var telemetrySchemaApplied sync.Map // *sql.DB -> struct{}
+
+// errTelemetryNoDDLRight is returned when the database role may not create the
+// telemetry tables. EnablePersistence then fails, and telemetry stays in the
+// Store's in-memory rings (bounded), which is what the callers log.
+type errTelemetryNoDDLRight struct{ err error }
+
+func (e errTelemetryNoDDLRight) Error() string {
+	return "the database role may not create the telemetry tables (" + e.err.Error() +
+		"); telemetry stays in memory (a bounded ring). Create them once as an owner role"
+}
+
+func (e errTelemetryNoDDLRight) Unwrap() error { return e.err }
+
+// applyTelemetrySchema runs the CREATE statements once per handle.
+func applyTelemetrySchema(db *sql.DB, driver string) error {
+	if _, done := telemetrySchemaApplied.Load(db); done {
+		return nil
+	}
+	for _, stmt := range consoleDBSchemaStmts(driver) {
+		if _, err := db.Exec(stmt); err != nil {
+			if isNoDDLRight(err) {
+				return errTelemetryNoDDLRight{err}
+			}
+			return err
+		}
+	}
+	telemetrySchemaApplied.Store(db, struct{}{})
+	return nil
+}
+
+// isNoDDLRight recognises "this role may not change the schema": PostgreSQL
+// 42501 insufficient_privilege / "must be owner", a read-only SQLite file.
+func isNoDDLRight(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "permission denied") || strings.Contains(m, "42501") ||
+		strings.Contains(m, "must be owner") || strings.Contains(m, "readonly database") ||
+		strings.Contains(m, "read-only database")
+}
+
 // openTelemetryPool opens the persistence handle.
 //
 // On PostgreSQL it goes through the shared registry (dbshare), so when the
@@ -536,11 +579,9 @@ func (s *Store) EnablePersistenceWithLocalDir(path, localDataDir string) error {
 			return err
 		}
 	}
-	for _, stmt := range consoleDBSchemaStmts(driver) {
-		if _, err := db.Exec(stmt); err != nil {
-			closeTelemetryPool(db, handle)
-			return err
-		}
+	if err := applyTelemetrySchema(db, driver); err != nil {
+		closeTelemetryPool(db, handle)
+		return err
 	}
 	// localDataDir applies only to a Postgres cluster this process owns; a
 	// stray value on SQLite would mis-drive statfs, so ignore it there.

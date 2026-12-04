@@ -83,8 +83,8 @@ const NO: Weakens = Weakens::No;
 /// `<PREFIX>_X`), each classified with the `weakens` column and a reason.
 const PREFIXED_READS: &[(&str, Weakens, &str)] = &[
     ("ADMIN_TOKEN", NO, "the metrics / console bearer secret; setting it only adds a credential check"),
-    ("ADMISSION_API_LIMIT", Weakens::Pending("P7 of v0.32.6 (admission): the env may raise the code's limit or set 0 = off"), "Std.Admission limit for App.api"),
-    ("ADMISSION_RPC_LIMIT", Weakens::Pending("P7 of v0.32.6 (admission): the env may raise the code's limit or set 0 = off"), "Std.Admission limit for /_rpc"),
+    ("ADMISSION_API_LIMIT", Weakens::Refused("rt/admission.go::admissionEnvLimit"), "Std.Admission limit for App.api; the env may only lower the code's limit or set one where none is; 0, off and a higher value are logged and ignored"),
+    ("ADMISSION_RPC_LIMIT", Weakens::Refused("rt/admission.go::admissionEnvLimit"), "Std.Admission limit for /_rpc; the env may only lower the code's limit or set one where none is; 0, off and a higher value are logged and ignored"),
     ("AI_HOME", NO, "Std.Ai provision cache location; Std.Ai endpoint env is env-first by design (docs/ai/local.md)"),
     ("AI_LLAMA_BIN", NO, "operator's llama-server binary override; a path, not a security default"),
     ("AI_TRAINER_BIN", NO, "operator's sky-trainer binary override; a path, not a security default"),
@@ -120,6 +120,8 @@ const PREFIXED_READS: &[(&str, Weakens, &str)] = &[
     ("LIVE_STATIC_DIR", NO, "static directory"),
     ("LIVE_VIEW_DETERMINISM_CHECK", NO, "dev diagnostic"),
     ("LOG_FORMAT", NO, "log format"),
+    ("MAX_BODY_BYTES", Weakens::Refused("rt/body_limits.go::envLowerLimit"), "lowers every request body limit (min(code, env)); 0, a negative or a non-number is logged and ignored, so it cannot turn a limit off or raise it"),
+    ("MAX_UPLOAD_BYTES", Weakens::Refused("rt/body_limits.go::envLowerLimit"), "lowers every upload limit (min(code, env)); 0, a negative or a non-number is logged and ignored"),
     ("LOG_LEVEL", NO, "log level"),
     ("OBSERVABILITY_DISABLED", NO, "turns the observability endpoints off"),
     ("PUBLIC_URL", Weakens::Refused("rt/host_guard.go::parsePublicOrigin"), "the public origin; one exact https origin only, a list, http or a wildcard is refused"),

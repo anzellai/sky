@@ -358,7 +358,7 @@ answers binary data byte for byte, and `File.writeBytes path bytes` writes it
 
 **A host that cannot keep cookies** (a native shell whose custom scheme drops
 `Set-Cookie`, some embedded web views) uses `App.withSessionTransport
-HeaderToken` (or `SKY_LIVE_SESSION_TRANSPORT=header`): the Sky.Live session id
+HeaderToken` (code only since v0.32.6): the Sky.Live session id
 travels in the `X-Sky-Session` header, the server stores only its hash, and the
 header is the CSRF defence. Sky.Live only (a `web:app` build refuses it), and a
 full page reload starts a new session (`docs/skylive/architecture.md`).
@@ -575,9 +575,13 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   inside the process. Bound them with `App.withAdmission (Admission.policy |>
   Admission.withLimit Admission.Rpc 64)` (`Std.Admission`; a hook can also
   answer 429 / 503 per request, keyed on the verified `load.session`, never
-  a raw cookie) or `SKY_ADMISSION_RPC_LIMIT` /
-  `SKY_ADMISSION_API_LIMIT`. A request over the limit gets 503 with
-  `Retry-After` at once, and the Sky.Spa client re-sends it by itself.
+  a raw cookie); `SKY_ADMISSION_RPC_LIMIT` /
+  `SKY_ADMISSION_API_LIMIT` may only lower the code's limit. A request over
+  the limit gets 503 with `Retry-After` at once, and the Sky.Spa client
+  re-sends it by itself. Request bodies have a limit per route kind (1 MiB
+  for `App.api`, `App.withMaxBody` / `withMaxUpload` raise it; 413 names
+  the builder), and a multipart body is parsed only on a
+  `Server.withMaxUpload` route.
 - Health checks: probe **`/_sky/healthz`** (liveness, always 200) or
   **`/_sky/readyz`** (503 until the store and database answer, and while
   draining). Never probe a path the app does not declare (`/healthz`,

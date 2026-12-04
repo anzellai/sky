@@ -417,17 +417,19 @@ func csrfMiddlewareWithPages(next http.Handler, isPage func(*http.Request) bool)
 		// `X-Sky-Csrf` header first (Sky.Live JS sets this on
 		// every fetch). Fall back to a `__sky_csrf` form field for
 		// traditional Sky.Http.Server HTML-form POSTs that don't
-		// run JS. The form-field path calls `ParseForm` which
-		// caches the parse on the request, so downstream
-		// `r.FormValue("…")` reads still work.
+		// run JS. The form-field read never consumes the body
+		// (uploads.go csrfFormToken): a url-encoded body is put
+		// back whole, and a multipart body starts the one parse the
+		// handler goes on with, bounded before the route is known.
+		// (It used to call r.FormValue, which parsed a multipart body
+		// whole into memory and temporary files, past the route's
+		// limit, and left the handler an empty body.)
 		submitted := r.Header.Get(SkyCsrfHeaderName)
 		if submitted == "" {
-			ct := r.Header.Get("Content-Type")
-			isFormEncoded := strings.HasPrefix(ct, "application/x-www-form-urlencoded") ||
-				strings.HasPrefix(ct, "multipart/form-data")
-			if isFormEncoded {
-				_ = r.ParseForm()
-				submitted = r.FormValue("__sky_csrf")
+			var ok bool
+			r, submitted, ok = csrfFormToken(w, r)
+			if !ok {
+				return
 			}
 		}
 		// sendBeacon path — see csrfTokenFromJSONBody. navigator.sendBeacon

@@ -1127,7 +1127,7 @@ pub const ITEM3_ASSERTED_COUNTS: &[(&str, usize)] = &[
     ("Sky.Core.Bytes", 11),
     ("Sky.Core.Jwt", 13),
     ("Std.Codec", 18),
-    ("Std.Compression", 4),
+    ("Std.Compression", 5),
     ("Std.Markdown", 2),
 ];
 
@@ -2273,6 +2273,11 @@ fn compression_battery(edge: &str) -> Vec<Check> {
                 &["Compression.zstdCompress", "Compression.zstdDecompress"],
                 "runOf (Task.andThen Compression.zstdDecompress (Compression.zstdCompress (String.repeat 500 \"ab\")))",
                 "1000",
+            ),            // v0.32.6: an output exactly at `maxBytes` passes.
+            s(
+                &["Compression.gzip", "Compression.gunzipWith"],
+                "runOf (Task.andThen (Compression.gunzipWith { maxBytes = 1000 }) (Compression.gzip (String.repeat 500 \"ab\")))",
+                "1000",
             ),
         ],
         "unicode" => vec![
@@ -2295,6 +2300,18 @@ fn compression_battery(edge: &str) -> Vec<Check> {
             s(&["Compression.gunzip"], "runOf (Compression.gunzip \"not gzip at all\")", "E"),
             s(&["Compression.zstdDecompress"], "runOf (Compression.zstdDecompress \"nope\")", "E"),
             s(&["Compression.gunzip"], "runOf (Compression.gunzip \"\")", "E"),
+            // v0.32.6: an output one byte over `maxBytes` fails (TooLarge), and
+            // a limit below 1 is refused.
+            s(
+                &["Compression.gzip", "Compression.gunzipWith"],
+                "runOf (Task.andThen (Compression.gunzipWith { maxBytes = 999 }) (Compression.gzip (String.repeat 500 \"ab\")))",
+                "E",
+            ),
+            s(
+                &["Compression.gzip", "Compression.gunzipWith"],
+                "runOf (Task.andThen (Compression.gunzipWith { maxBytes = 0 }) (Compression.gzip \"hi\"))",
+                "E",
+            ),
             // A TRUNCATED gzip stream — a real header, then nothing. The
             // docstring promises `gunzip` "fails on truncated" input, and a
             // decoder that stopped at the header would return "" instead.

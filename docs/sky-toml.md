@@ -251,7 +251,7 @@ maxBodyBytes = 5242880           # cap for /_sky/event POST body (5 MiB)
 | `storePath`    | `<PREFIX>_LIVE_STORE_PATH`    | (empty)     | sqlite file path, or `host:port` / `redis://…` / `postgres://…` URL |
 | `ttl`          | `<PREFIX>_LIVE_TTL`           | `1800`      | Session TTL in seconds                                     |
 | `static`       | `<PREFIX>_LIVE_STATIC_DIR`    | (empty)     | Static asset directory served at `/static`                 |
-| `maxBodyBytes` | `<PREFIX>_LIVE_MAX_BODY_BYTES`| `5242880`   | Max `/_sky/event` POST body (bump for `Event.onFile` uploads)|
+| `maxBodyBytes` | `<PREFIX>_LIVE_MAX_BODY_BYTES` (may only lower) | `5242880`   | Max `/_sky/event` POST body. Legacy key: prefer `Live.withMaxBodyBytes` |
 
 Postgres falls back to `DATABASE_URL` and Redis to `REDIS_URL`
 when `storePath` is unset (Redis defaults further to
@@ -263,14 +263,34 @@ Connection-status banner config is env-only (not in sky.toml):
 `<PREFIX>_LIVE_RETRY_MAX_ATTEMPTS` (default `10`),
 `<PREFIX>_LIVE_QUEUE_MAX` (default `50`).
 
-**Admission limits.** `<PREFIX>_ADMISSION_RPC_LIMIT` and
-`<PREFIX>_ADMISSION_API_LIMIT` (env only, a whole number) bound the requests
-that run at the same time: the Sky.Spa `/_rpc/<Msg>` calls (`Rpc`) and the
-`App.api` / `Server.api` routes (`Api`). A request over the limit gets `503`
-with `Retry-After` at once, before its body is read. `0` is no limit. Unset,
-the limit is the one the code installs with `App.withAdmission` /
-`Admission.install` (`Std.Admission`), else none: operator env > code >
-default. A value that is not a whole number of 0 or more is ignored.
+**Admission limits.** The code sets them with `App.withAdmission` /
+`Admission.install` (`Std.Admission`): the requests that run at the same
+time, for the Sky.Spa `/_rpc/<Msg>` calls (`Rpc`) and the `App.api` /
+`Server.api` routes (`Api`). A request over the limit gets `503` with
+`Retry-After` at once, before its body is read. The operator's
+`<PREFIX>_ADMISSION_RPC_LIMIT` and `<PREFIX>_ADMISSION_API_LIMIT` may only
+lower the code's limit, or set one where the code sets none (v0.32.6): `0`,
+`off`, a value above the code's limit and a value that is not a whole number
+are ignored and logged once.
+
+**Request body limits (v0.32.6).** Each route kind has its own limit, set in
+code: `App.withMaxBody` / `Server.withMaxBody` (1 MiB by default for
+`App.api` and `Server` routes, 3,000,000 bytes for a Sky.Spa RPC),
+`App.withMaxUpload` / `Server.withMaxUpload` (25 MiB for a Sky.Spa upload
+Msg), and `Live.withMaxBodyBytes` for `/_sky/event` (5 MiB). The operator's
+`<PREFIX>_MAX_BODY_BYTES`, `<PREFIX>_MAX_UPLOAD_BYTES` and
+`<PREFIX>_LIVE_MAX_BODY_BYTES` may only lower them. A larger body gets `413`
+naming the route and the builder. The `[live] maxBodyBytes` key above is a
+legacy key: it still seeds the event limit, but write `Live.withMaxBodyBytes`
+in code instead, and note that `<PREFIX>_LIVE_MAX_BODY_BYTES` can no longer
+raise it.
+
+**Server timeouts (v0.32.6).** `SKY_HTTP_READ_HEADER_TIMEOUT`,
+`SKY_HTTP_READ_TIMEOUT`, `SKY_HTTP_WRITE_TIMEOUT` and `SKY_HTTP_IDLE_TIMEOUT`
+(Go durations) set the `Server.listen` timeouts. `0`, a negative value and a
+value that does not parse are refused (logged, the default kept), and a value
+under 1 s is raised to 1 s. A request body must also arrive at 8 KiB/s on
+average after a 10 s grace, else `408`.
 
 **Cross-instance pub/sub broker.** `<PREFIX>_LIVE_BROKER_URL` (unset →
 in-process) points `Cmd.publish` at a shared **Redis** broker so a publish on
@@ -283,14 +303,14 @@ the Sky.Spa auto-split backend, bake it with `sky spa-split --broker <url>`
 (env still overrides). `<PREFIX>_LIVE_BROKER=inprocess` forces the local
 registry back for a single-instance Redis deploy.
 
-**Session transport.** `<PREFIX>_LIVE_SESSION_TRANSPORT` (env only, no
-`sky.toml` key) is `cookie` (the default: the `sky_sid` cookie) or `header`
-(the session token travels in the `X-Sky-Session` header, for hosts that
-cannot keep cookies; see
+**Session transport.** The session transport is `cookie` (the default: the
+`sky_sid` cookie) or `header` (the session token travels in the
+`X-Sky-Session` header, for hosts that cannot keep cookies; see
 [Sessions without cookies](skylive/architecture.md#sessions-without-cookies-the-header-transport)).
-The builders are `App.withSessionTransport HeaderToken` and
-`Live.withSessionTransport "header"`; the operator variable wins over them. An
-unknown value keeps cookies and prints a warning. A server with `Server.rpc`
+It is set in code only, with `App.withSessionTransport HeaderToken` or
+`Live.withSessionTransport "header"`. Since v0.32.6 the operator variable
+`<PREFIX>_LIVE_SESSION_TRANSPORT` is ignored, and a set value is logged once.
+An unknown value keeps cookies and prints a warning. A server with `Server.rpc`
 routes (a Sky.Spa backend) refuses to start with `header` set, because those
 routes authenticate with the session cookie.
 

@@ -365,7 +365,61 @@ Found while merging P3 and PB:
 
 ### P7: DoS, uploads, admission
 
-<!-- P7: pending -->
+- **Request bodies have a limit per route kind.** `App.api` and `Server`
+  routes take 1 MiB by default (`App.withMaxBody`, `Server.withMaxBody`,
+  `Server.withDefaultMaxBody`), a Sky.Spa `/_rpc/<Msg>` 3,000,000 bytes (an
+  upload Msg 25 MiB, `App.withMaxUpload`), `/_sky/event` keeps 5 MiB
+  (`Live.withMaxBodyBytes`). Before, every Server route and `App.api` read up
+  to 32 MiB. A larger body gets `413` naming the route and the builder,
+  before the body is read when the length is declared. `SKY_MAX_BODY_BYTES`,
+  `SKY_MAX_UPLOAD_BYTES` and `SKY_LIVE_MAX_BODY_BYTES` may only lower a limit
+  (the last could raise it before).
+- **Uploads.** A multipart body is parsed only on a `Server.withMaxUpload`
+  route; anywhere else it is a plain body of at most 1 MiB. Files stream to
+  `part-<n>` in a 0700 temporary directory (never the client's file name),
+  under a 2 GiB quota for uploads in flight (503 past it), and are deleted when
+  the handler's Task ends. `Server.uploads` works. Fields are bounded (1 MiB,
+  1,000 parts) and reach `Server.formValue`; `req.body` is `""`.
+- **Fixed: the CSRF check consumed form bodies.** A form post with the
+  `__sky_csrf` field (no JavaScript) reached its handler with an empty body
+  and no fields, and a multipart one was always refused with 403. The CSRF
+  read now puts a url-encoded body back, and starts the one multipart parse
+  the handler goes on with (at most 64 KiB before the route is known).
+- **Admission before the body.** The bytes of request bodies held in memory
+  are bounded by a quarter of the Go memory limit (503 with `Retry-After`).
+  A body must arrive at 8 KiB/s on average after a 10 s grace, else `408`.
+  `SKY_ADMISSION_RPC_LIMIT` / `SKY_ADMISSION_API_LIMIT` may only lower the
+  code's limit or add one: `0`, `off` and a higher value are logged and
+  ignored.
+- **Sky.Live event rate.** Each session may send 300 events per second with
+  bursts of 600 (`App.withEventRate`), above what the client sends at most (a
+  Canvas `pointermove` per animation frame, `onInput` every 150 ms). Over it:
+  `429` with `Retry-After`, and the client drops the event.
+- **Streams and sessions.** Sky.Live SSE, WebSockets and `text/event-stream`
+  responses (Sky.Spa `/_sky/sub`) are capped at 10,000 open streams per kind
+  and 64 per client address (global only behind an untrusted proxy): `503`
+  with `Retry-After` before any session work. `App.withMaxSessions` is
+  enforced, default 100,000 sessions in the memory store: sessions idle for
+  60 s with no stream go first, then a new visitor gets `503`.
+- **Decompression is bounded.** `Compression.gunzip` and `zstdDecompress`
+  stop at 64 MiB of output (zstd memory and window bounded too) with
+  `InvalidInput`, domain `"compression"`, code `"TooLarge"`. New
+  `Compression.gunzipWith { maxBytes }`.
+- **Timeouts cannot be turned off.** `SKY_HTTP_READ_HEADER_TIMEOUT`,
+  `_READ_`, `_WRITE_` and `_IDLE_TIMEOUT` refuse `0`, a negative value and a
+  value that does not parse (the default stays), and raise a value under 1 s
+  to 1 s.
+- **The session transport is code only.** `SKY_LIVE_SESSION_TRANSPORT` is
+  ignored and logged; use `App.withSessionTransport HeaderToken`.
+- **Schema changes run once per database handle.** The Std.Auth revocation
+  gate ran `CREATE TABLE` and `ALTER TABLE` on every session check (an
+  exclusive table lock per request on PostgreSQL). A role without DDL rights
+  reads the existing schema, logged once; telemetry then stays in its
+  in-memory ring.
+- **Docs.** `Task.parallelN` for a list a client controls. Gates:
+  `body_limits_test.go`, `conn_caps_test.go`, `live_session_cap_test.go`,
+  `compression_limits_test.go`, `server_timeouts_test.go`, the DDL-once and
+  one-connection transaction tests.
 
 
 ### P8: HTML sinks
