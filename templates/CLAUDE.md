@@ -127,6 +127,15 @@ frame the app, add the `Std.App` builder: `withMaxBody`, `withMaxUpload`,
 build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
 Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".
 
+A `web:app` build fails when a server arm reaches the database, a secret,
+`Std.Auth` or server-side `Http` with no `App.withGuard` and no
+`App.withPublicRpc` listing, or when a server arm reads a field a server arm
+wrote (or a field of the session's type) that is not the `App.withSession`
+field and the arm is not in `App.withClientInput`. Prefer a guard that checks
+the session. List a Msg as public only when anyone may send it (a sign-in
+form), and as client input only when the arm checks the value. Read
+`sky-out/spa-trust.txt` to see what each Msg trusts.
+
 ### A slow build in CI is usually a cold cache
 
 When a CI build of this project is slow, check the cache first, not the code:

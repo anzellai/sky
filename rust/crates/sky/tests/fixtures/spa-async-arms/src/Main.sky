@@ -150,4 +150,7 @@ main =
             , view = view
             , subscriptions = \_ -> Sub.none
             }
-            |> App.withNotFound (Ui.text "nf"))
+            |> App.withNotFound (Ui.text "nf")
+            -- v0.32.6 (auto-split §7): no sign-in here, so the server Msgs are
+            -- public and the arms that read server-written fields take client input.
+            |> App.withPublicRpc [ "Select", "HoldPick" ])

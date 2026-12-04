@@ -470,6 +470,12 @@ appDef =
         , subscriptions = subscriptions
         }
         |> App.withNotFound ()
+        -- A web:app build makes each server arm a route any client can call.
+        -- This demo has no sign-in, so its server Msgs are public, and the
+        -- arms that save what the person typed take it as client input
+        -- (docs/skyspa/auto-split.md §7).
+        |> App.withPublicRpc [ "Load", "Send" ]
+        |> App.withClientInput [ "Send" ]
 
 
 main =

@@ -209,6 +209,7 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withNotFound ()
+        |> App.withClientInput [ "Persist" ]
 
 
 main : Task Error ()
@@ -320,6 +321,7 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withNotFound ()
+        |> App.withClientInput [ "Persist" ]
 
 
 main : Task Error ()
@@ -402,6 +404,7 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withNotFound ()
+        |> App.withClientInput [ "Persist" ]
         |> App.withRpcError (\e -> RpcFailed e)
 
 

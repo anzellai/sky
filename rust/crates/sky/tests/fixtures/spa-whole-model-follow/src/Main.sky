@@ -98,4 +98,8 @@ main =
         }
         |> App.withRoutes [ App.route "/" HomePage ]
         |> App.withNotFound HomePage
+        -- v0.32.6 (auto-split §7): no sign-in here, so the server Msgs are
+        -- public and the arms that read server-written fields take client input.
+        |> App.withPublicRpc [ "Ask", "AskServer" ]
+        |> App.withClientInput [ "Ask", "AskServer" ]
         |> App.run
