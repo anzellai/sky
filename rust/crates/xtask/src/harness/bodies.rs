@@ -3459,7 +3459,11 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 ///
 /// 1459 + 9 = 1468: `tests/Pubsub/TopicTest` (v0.32.6 typed pub/sub topics:
 /// member names, the codec round trip, a payload in another shape refused).
-pub const SKY_SUITES_EXPECTED: u64 = 1468;
+///
+/// 1468 + 12 = 1480: `tests/Core/IntOverflowTest` (v0.32.6 checked Int: the
+/// edges of the range, the `Math.wrap*` functions, `String.toInt` past the
+/// range, Float-to-Int inside it, `List.range` up to the largest Int).
+pub const SKY_SUITES_EXPECTED: u64 = 1480;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.

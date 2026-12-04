@@ -681,6 +681,10 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "sqrt2",
             "tanh",
             "trunc",
+            "wrapAdd",
+            "wrapSub",
+            "wrapMul",
+            "wrapNegate",
         ],
     ),
     (

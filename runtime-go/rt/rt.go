@@ -1945,7 +1945,12 @@ func Basics_modByT(divisor, n int) int {
 		return 0
 	}
 	r := n % divisor
-	if r < 0 {
+	// The sign follows the divisor (Elm): move a remainder of the other sign
+	// by one divisor. Before v0.32.6 a negative remainder always took
+	// `+ divisor`, so a negative divisor gave the wrong sign (`modBy -3 1`
+	// was 1, not -2) and `modBy minInt -1` wrapped past minInt. The two
+	// operands of the add have opposite signs here, so it cannot overflow.
+	if (r < 0 && divisor > 0) || (r > 0 && divisor < 0) {
 		r += divisor
 	}
 	return r
@@ -2957,21 +2962,21 @@ func Add(a, b any) any {
 	if isFloatish(a) || isFloatish(b) {
 		return AsFloat(a) + AsFloat(b)
 	}
-	return AsInt(a) + AsInt(b)
+	return AddInt(AsInt(a), AsInt(b))
 }
 
 func Sub(a, b any) any {
 	if isFloatish(a) || isFloatish(b) {
 		return AsFloat(a) - AsFloat(b)
 	}
-	return AsInt(a) - AsInt(b)
+	return SubInt(AsInt(a), AsInt(b))
 }
 
 func Mul(a, b any) any {
 	if isFloatish(a) || isFloatish(b) {
 		return AsFloat(a) * AsFloat(b)
 	}
-	return AsInt(a) * AsInt(b)
+	return MulInt(AsInt(a), AsInt(b))
 }
 
 // Pow computes exponentiation `a ^ b`. Sky's `^` is power (Elm semantics), not
@@ -2981,11 +2986,8 @@ func Pow(a, b any) any {
 	if !isFloatish(a) && !isFloatish(b) {
 		base, exp := AsInt(a), AsInt(b)
 		if exp >= 0 {
-			result := 1
-			for i := 0; i < exp; i++ {
-				result *= base
-			}
-			return result
+			// Checked (NumericOverflow past the Int range), by squaring.
+			return powInt(base, exp)
 		}
 	}
 	return math.Pow(AsFloat(a), AsFloat(b))
@@ -3023,11 +3025,8 @@ func IntDiv(a, b any) any {
 	// runtime-go/rt/panic_recover_test.go::TestIntDivByZero_IsTotal. Float `/`
 	// (rt.Div) stays a loud error: its total answer is ±Infinity, which Sky has
 	// no shape for, so 0.0 would be a SILENT wrong value.
-	db := AsInt(b)
-	if db == 0 {
-		return 0
-	}
-	return AsInt(a) / db
+	// minInt // -1 has no Int answer: DivInt raises NumericOverflow.
+	return DivInt(AsInt(a), AsInt(b))
 }
 
 func Rem(a, b any) any {
@@ -3445,7 +3444,7 @@ func Negate(a any) any {
 	if isFloatish(a) {
 		return -AsFloat(a)
 	}
-	return -AsInt(a)
+	return NegInt(AsInt(a))
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -4023,9 +4022,12 @@ func List_range(lo any, hi any) any {
 	if h < l {
 		return []any{}
 	}
-	result := make([]any, 0, h-l+1)
-	for i := l; i <= h; i++ {
-		result = append(result, i)
+	// A span past the Int range is NumericOverflow (rangeLen). Count the
+	// elements rather than test `i <= h`, which never fails when h is maxInt.
+	n := rangeLen(l, h)
+	result := make([]any, n)
+	for i := range result {
+		result[i] = l + i
 	}
 	return result
 }
@@ -6221,11 +6223,8 @@ func Math_abs(n any) any {
 	if isFloatish(n) {
 		return math.Abs(AsFloat(n))
 	}
-	x := AsInt(n)
-	if x < 0 {
-		return -x
-	}
-	return x
+	// abs minInt has no Int: NumericOverflow (absInt).
+	return absInt(AsInt(n))
 }
 
 // Math.min / Math.max are polymorphic (`a -> a -> a`, "any comparable type" —
@@ -6246,12 +6245,7 @@ func Math_max(a any, b any) any {
 }
 
 // P8/Math typed companions — direct int arithmetic, no AsInt boxing.
-func Math_absT(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
-}
+func Math_absT(n int) int { return absInt(n) }
 func Math_minT(a, b int) int {
 	if a < b {
 		return a
@@ -8494,9 +8488,9 @@ func Char_fromCodeT(n int) rune {
 
 func Math_sqrt(n any) any            { return math.Sqrt(AsFloat(n)) }
 func Math_pow(base any, exp any) any { return math.Pow(AsFloat(base), AsFloat(exp)) }
-func Math_floor(n any) any           { return int(math.Floor(AsFloat(n))) }
-func Math_ceil(n any) any            { return int(math.Ceil(AsFloat(n))) }
-func Math_round(n any) any           { return int(math.Round(AsFloat(n))) }
+func Math_floor(n any) any           { return intFromFloat("floor", math.Floor(AsFloat(n))) }
+func Math_ceil(n any) any            { return intFromFloat("ceil", math.Ceil(AsFloat(n))) }
+func Math_round(n any) any           { return intFromFloat("round", math.Round(AsFloat(n))) }
 func Math_sin(n any) any             { return math.Sin(AsFloat(n)) }
 func Math_cos(n any) any             { return math.Cos(AsFloat(n)) }
 func Math_tan(n any) any             { return math.Tan(AsFloat(n)) }
@@ -8507,9 +8501,9 @@ func Math_log(n any) any             { return math.Log(AsFloat(n)) }
 // P8/Math typed float companions.
 func Math_sqrtT(n float64) float64        { return math.Sqrt(n) }
 func Math_powT(base, exp float64) float64 { return math.Pow(base, exp) }
-func Math_floorT(n float64) int           { return int(math.Floor(n)) }
-func Math_ceilT(n float64) int            { return int(math.Ceil(n)) }
-func Math_roundT(n float64) int           { return int(math.Round(n)) }
+func Math_floorT(n float64) int           { return intFromFloat("floor", math.Floor(n)) }
+func Math_ceilT(n float64) int            { return intFromFloat("ceil", math.Ceil(n)) }
+func Math_roundT(n float64) int           { return intFromFloat("round", math.Round(n)) }
 func Math_sinT(n float64) float64         { return math.Sin(n) }
 func Math_cosT(n float64) float64         { return math.Cos(n) }
 func Math_tanT(n float64) float64         { return math.Tan(n) }
@@ -8541,7 +8535,7 @@ func Math_log10(n any) any { return math.Log10(AsFloat(n)) }
 // Roots + utilities
 func Math_cbrt(n any) any         { return math.Cbrt(AsFloat(n)) }
 func Math_hypot(x, y any) any     { return math.Hypot(AsFloat(x), AsFloat(y)) }
-func Math_trunc(n any) any        { return int(math.Trunc(AsFloat(n))) }
+func Math_trunc(n any) any        { return intFromFloat("trunc", math.Trunc(AsFloat(n))) }
 func Math_mod(x, y any) any       { return math.Mod(AsFloat(x), AsFloat(y)) }
 func Math_remainder(x, y any) any { return math.Remainder(AsFloat(x), AsFloat(y)) }
 
@@ -8569,7 +8563,7 @@ func Math_log2T(n float64) float64         { return math.Log2(n) }
 func Math_log10T(n float64) float64        { return math.Log10(n) }
 func Math_cbrtT(n float64) float64         { return math.Cbrt(n) }
 func Math_hypotT(x, y float64) float64     { return math.Hypot(x, y) }
-func Math_truncT(n float64) int            { return int(math.Trunc(n)) }
+func Math_truncT(n float64) int            { return intFromFloat("trunc", math.Trunc(n)) }
 func Math_modT(x, y float64) float64       { return math.Mod(x, y) }
 func Math_remainderT(x, y float64) float64 { return math.Remainder(x, y) }
 func Math_phiT() float64                   { return math.Phi }

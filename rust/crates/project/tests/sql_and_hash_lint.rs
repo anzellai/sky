@@ -156,3 +156,48 @@ fn the_legacy_names_do_not_warn() {
     );
     assert!(w.is_empty(), "{w:#?}");
 }
+
+/// A zero-argument binding is linted too (v0.32.6 P4 follow-up): `main = …`
+/// is lowered on its own path, and the lints ran only from function
+/// lowering, so a deprecated hash or run-time SQL text written straight in
+/// `main` passed without a warning.
+#[test]
+fn a_deprecated_hash_in_main_warns() {
+    let main = "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+                import Sky.Core.Crypto as Crypto\nimport Std.Log exposing (println)\n\n\n\
+                main =\n    println (Crypto.sha1 \"x\")\n";
+    let w: Vec<String> = warnings("caf-main-hash", main)
+        .into_iter()
+        .filter(|w| w.contains("is deprecated"))
+        .collect();
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].contains("`Crypto.sha1`"), "{w:#?}");
+}
+
+/// The same for a zero-argument CAF other than `main`.
+#[test]
+fn a_deprecated_hash_in_a_caf_warns() {
+    let main = "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\n\
+                import Sky.Core.Crypto as Crypto\nimport Std.Log exposing (println)\n\n\n\
+                fingerprint : String\nfingerprint =\n    Crypto.md5 \"x\"\n\n\n\
+                main =\n    println fingerprint\n";
+    let w: Vec<String> = warnings("caf-value-hash", main)
+        .into_iter()
+        .filter(|w| w.contains("is deprecated"))
+        .collect();
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].contains("`Crypto.md5`"), "{w:#?}");
+}
+
+/// Run-time SQL text in `main` warns.
+#[test]
+fn sql_built_at_run_time_in_main_warns() {
+    let main = format!(
+        "{SQL_HEADER}main =\n    let\n        _ =\n            Db.connect ()\n                |> Task.andThen (\\db -> Db.exec db (\"DELETE FROM \" ++ String.fromInt 3) [])\n                |> Task.run\n    in\n    println \"ok\"\n"
+    );
+    let w: Vec<String> = warnings("caf-main-sql", &main)
+        .into_iter()
+        .filter(|w| w.contains("SQL text built at run time"))
+        .collect();
+    assert_eq!(w.len(), 1, "{w:#?}");
+}

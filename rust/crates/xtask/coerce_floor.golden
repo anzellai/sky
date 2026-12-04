@@ -705,7 +705,24 @@
 #   (`Handlers_broadcast`). Measured with `coerce-floor
 #   --only=27-multi-session-chat,63-app-chat,apps/relay,77-demo-expenses`
 #   (77 unchanged at 234). No adapter or dispatch site.
-00-standard-libs	adapter=0	dispatch=0	narrow=102
+#
+#   v0.32.6 P3 auth and crypto (merge 3c9e0237e), case (2), found by the P4
+#   follow-up: P4 measured only its own rows, so these eleven moved unseen.
+#   00-standard-libs 102 -> 109, 36-composite-server 148 -> 155, and +2 on
+#   each of 70 to 75 and sky-bundled/ai, ai-cloud, ai-train. The rewritten
+#   `Sky.Core.Jwt` (EdDSA through `Sign.sign`, the HS256 secret floor through
+#   `Bytes.length`, strict header and claim checks) calls more kernels, each
+#   with the usual FFI-return `rt.AsString` / `rt.AsInt`; and `Crypto.sha1` /
+#   `md5` are now zero-argument aliases of `legacySha1` / `legacyMd5`, so a
+#   project that uses them gets one memoised alias with one `rt.AsString`
+#   each. Bisected by source: with `Jwt.sky`, `Crypto.sky` and `Auth.sky` at
+#   their pre-P3 content, `--only=00-standard-libs,36-composite-server,
+#   70-ai-synthetic` measures 102 / 148 / 352, the golden. Every new token
+#   sits in a `Sky_Core_Jwt_*` or `Sky_Core_Crypto_*__cafInit` function. No
+#   adapter or dispatch site. The P6 checked Int change (`rt.AddInt` and the
+#   other typed helpers, no narrowing) leaves every row as it was: the full
+#   census with it measured exactly these eleven rows moved.
+00-standard-libs	adapter=0	dispatch=0	narrow=109
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=5
 03-tea-external	adapter=0	dispatch=0	narrow=3
@@ -740,7 +757,7 @@
 33-websocket-echo	adapter=0	dispatch=0	narrow=4
 34-multi-tier-console	adapter=0	dispatch=0	narrow=52
 35-composite-generics	adapter=0	dispatch=0	narrow=100
-36-composite-server	adapter=0	dispatch=0	narrow=148
+36-composite-server	adapter=0	dispatch=0	narrow=155
 37-composite-live-shop	adapter=0	dispatch=0	narrow=231
 38-composite-ui-multibackend	adapter=0	dispatch=0	narrow=191
 40-generic-adt-field	adapter=0	dispatch=0	narrow=2
@@ -768,12 +785,12 @@
 67-durable-counter	adapter=0	dispatch=0	narrow=54
 68-ai-dataset	adapter=0	dispatch=0	narrow=345
 69-ai-scrub	adapter=0	dispatch=0	narrow=48
-70-ai-synthetic	adapter=0	dispatch=0	narrow=352
-71-ai-registry	adapter=0	dispatch=0	narrow=725
-72-ai-support-desk	adapter=0	dispatch=0	narrow=541
-73-ai-train	adapter=0	dispatch=0	narrow=1088
-74-ai-cloud	adapter=0	dispatch=0	narrow=1174
-75-ai-everywhere	adapter=0	dispatch=0	narrow=752
+70-ai-synthetic	adapter=0	dispatch=0	narrow=354
+71-ai-registry	adapter=0	dispatch=0	narrow=727
+72-ai-support-desk	adapter=0	dispatch=0	narrow=543
+73-ai-train	adapter=0	dispatch=0	narrow=1090
+74-ai-cloud	adapter=0	dispatch=0	narrow=1176
+75-ai-everywhere	adapter=0	dispatch=0	narrow=754
 77-demo-expenses	adapter=0	dispatch=0	narrow=234
 78-i18n-booking	adapter=0	dispatch=0	narrow=83
 apps/dispatch	adapter=0	dispatch=0	narrow=159
@@ -786,8 +803,8 @@ examples/39-hub-demo/frontend-app	adapter=0	dispatch=0	narrow=53
 examples/60-spa-todos/client	adapter=0	dispatch=0	narrow=157
 examples/60-spa-todos/desktop	adapter=0	dispatch=0	narrow=1
 examples/60-spa-todos/server	adapter=0	dispatch=0	narrow=99
-sky-bundled/ai	adapter=0	dispatch=0	narrow=555
-sky-bundled/ai-cloud	adapter=0	dispatch=0	narrow=441
-sky-bundled/ai-train	adapter=0	dispatch=0	narrow=1018
+sky-bundled/ai	adapter=0	dispatch=0	narrow=557
+sky-bundled/ai-cloud	adapter=0	dispatch=0	narrow=443
+sky-bundled/ai-train	adapter=0	dispatch=0	narrow=1020
 sky-bundled/console	adapter=0	dispatch=0	narrow=143
 sky-bundled/doc	adapter=0	dispatch=0	narrow=41

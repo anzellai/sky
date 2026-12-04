@@ -5431,8 +5431,43 @@ fn math_battery(edge: &str) -> Vec<Check> {
             i(&["Math.atanh"], "Math.round (Math.atanh 0.0)", 0),
             i(&["Math.exp2"], "Math.round (Math.exp2 3.0)", 8),
             bo(&["Math.isNaN"], "Math.isNaN 1.0", false),
+            i(&["Math.wrapAdd"], "Math.wrapAdd 2 3", 5),
+            i(&["Math.wrapSub"], "Math.wrapSub 2 3", -1),
+            i(&["Math.wrapMul"], "Math.wrapMul -4 5", -20),
+            i(&["Math.wrapNegate"], "Math.wrapNegate 7", -7),
         ],
         "boundary" => vec![
+            // v0.32.6: Int arithmetic is checked, and the wrap* functions are
+            // the explicit two's-complement wrap-around. Expectations are the
+            // 64-bit two's-complement results, stated by the arithmetic.
+            i(
+                &["Math.wrapAdd"],
+                "Math.wrapAdd 9223372036854775807 1",
+                i64::MIN,
+            ),
+            i(
+                &["Math.wrapSub"],
+                "Math.wrapSub (-9223372036854775807 - 1) 1",
+                i64::MAX,
+            ),
+            i(&["Math.wrapMul"], "Math.wrapMul 9223372036854775807 2", -2),
+            i(
+                &["Math.wrapMul"],
+                "Math.wrapMul 1099511628211 -3750763034362895579",
+                1099511628211_i64.wrapping_mul(-3750763034362895579),
+            ),
+            i(
+                &["Math.wrapNegate"],
+                "Math.wrapNegate (-9223372036854775807 - 1)",
+                i64::MIN,
+            ),
+            // The checked operations just inside the range.
+            i(&["Math.abs"], "Math.abs -9223372036854775807", i64::MAX),
+            i(
+                &["Math.floor"],
+                "Math.floor -9223372036854775808.0",
+                i64::MIN,
+            ),
             i(&["Math.abs"], "Math.abs 0", 0),
             i(&["Math.abs"], "Math.abs -5", 5),
             // Rounding DIRECTION at the half and on negatives — Elm's `round`

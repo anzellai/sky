@@ -51,3 +51,59 @@ file = ".skyapp/web-app/.split/frontend/src/Main.sky"
 old_sha256 = "2a526b84a7c8be7c50e162ccd0668af6541ea49eddc7b97cb9cb8ec3a7d240b3"
 new_sha256 = "a1bb1a5ef5608088b22b593f2d95d2b687435e310a475654fd8f75fbaadbd814"
 reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
+
+# v0.32.6 P6: Int `+`, `-`, `*` and unary minus over Go ints emit the checked
+# helpers rt.AddInt / rt.SubInt / rt.MulInt / rt.NegInt where the base emitted
+# the native operator. The rule reads each helper call back as the base's
+# `(a + b)` / `(a - b)` / `(a * b)` / `(0 - a)`; any other change on the line
+# still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "checked-int-ops"
+reason = "v0.32.6 P6 checked Int arithmetic (classified NumericOverflow): runtime-go/rt/int_overflow_test.go, the int* cases of rust/crates/sky/tests/numeric_overflow_flow.rs, tests/Core/IntOverflowTest.sky; the rule itself: emit_diff::tests::a_rule_entry_accepts_only_its_rewrite_and_is_used"
+
+# v0.32.6 P6: lines where Std.Ai seed arithmetic calls Math.wrapAdd. The tree lowers it to its
+# typed twin rt.Math_wrapAddT; the base compiler has no twin for this new kernel and lowers the
+# erased rt.Math_wrapAdd with an rt.AsInt narrowing. Same lines also carry checked Int helpers.
+# 70-ai-synthetic: old request_5 := func(v_7 int) Std_Ai_Dataset_Synthetic_Call_R { { c_8 := rt.Basics_modByT(com...
+#     new request_5 := func(v_7 int) Std_Ai_Dataset_Synthetic_Call_R { { c_8 := rt.Basics_modByT(com...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/70-ai-synthetic"
+file = "sky-out/main.go"
+old_sha256 = "48398f84e6786097d0f74e5e158402fc057626fe8aeea2265e58fa4d9404cf73"
+new_sha256 = "c69658740deb66cc13f7250a30473fb469c93c0ff3b6dcdc47143f9f5b197c17"
+reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
+
+# 71-ai-registry: old opts_5 := Std_Ai_Provider_Options_R{Temperature: v_2.Options.Temperature, Seed: func() rt....
+#     new opts_5 := Std_Ai_Provider_Options_R{Temperature: v_2.Options.Temperature, Seed: func() rt....
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/71-ai-registry"
+file = "sky-out/main.go"
+old_sha256 = "f4b8065b80b384288790e72a4c8a4da4efe3ea4a94fc5dbcd6d76f7665beea4c"
+new_sha256 = "3a813bae08835c74d6c2d984368d55a98ce2c07b82351b726cfbc00214005151"
+reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
+
+# 75-ai-everywhere: old opts_5 := Std_Ai_Provider_Options_R{Temperature: v_2.Options.Temperature, Seed: func() rt....
+#     new opts_5 := Std_Ai_Provider_Options_R{Temperature: v_2.Options.Temperature, Seed: func() rt....
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/75-ai-everywhere"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "f4b8065b80b384288790e72a4c8a4da4efe3ea4a94fc5dbcd6d76f7665beea4c"
+new_sha256 = "3a813bae08835c74d6c2d984368d55a98ce2c07b82351b726cfbc00214005151"
+reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
+
+# 75-ai-everywhere: old return /* FFI return */ rt.AsListT[Std_Ai_Device_Prompt_R](rt.List_concatMap(any(func(_w1 ...
+#     new return /* FFI return */ rt.AsListT[Std_Ai_Device_Prompt_R](rt.List_concatMap(any(func(_w1 ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/75-ai-everywhere"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "36945618ddf01d008b6b72a4f6a789eb8cf513beb5571d5cd4499afcf21dc7ef"
+new_sha256 = "531c6cc8d332dafd5f163b87c762baac9ca579613a66d22daf83fba68744395a"
+reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
+
