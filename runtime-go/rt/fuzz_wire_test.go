@@ -286,7 +286,7 @@ func FuzzWebSocketFrames(f *testing.F) {
 		addr := fuzzWsServer()
 		conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
 		if err != nil {
-			t.Skipf("dial: %v", err)
+			t.Fatalf("dial the in-process fuzz server: %v", err)
 		}
 		defer conn.Close()
 		_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
