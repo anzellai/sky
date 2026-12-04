@@ -299,6 +299,13 @@ func Run(cfg HubConfig) error {
 
 	serveErr := make(chan error, 1)
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[sky.hub] serve goroutine panicked: %v", r)
+				serveErr <- fmt.Errorf("serve goroutine panicked: %v", r)
+				close(serveErr)
+			}
+		}()
 		var e error
 		if cfg.TLSCert != "" && cfg.TLSKey != "" {
 			e = srv.ServeTLS(listener, cfg.TLSCert, cfg.TLSKey)

@@ -242,6 +242,9 @@ func refuseTooLarge(w http.ResponseWriter, p bodyPlan) {
 	w.WriteHeader(http.StatusRequestEntityTooLarge)
 	reason := fmt.Sprintf("the request body of %s is larger than its limit of %d bytes", p.route, p.limit)
 	hint := "Raise the limit in code with " + p.builder + ". An operator variable may only lower it."
+	if p.builder == "" {
+		hint = "This is a fixed limit of a runtime endpoint."
+	}
 	fmt.Fprintf(w, `{"status":"too_large","reason":%q,"hint":%q}`, reason, hint)
 }
 
@@ -435,6 +438,37 @@ func readBodyErr(w http.ResponseWriter, p bodyPlan, err error) {
 	default:
 		refuseBody(w, http.StatusBadRequest, "bad_body", "the request body could not be read", 0)
 	}
+}
+
+// readRuntimeBodyRaw reads the body of one of the runtime's own endpoints
+// (/_sky/rotate, /_sky/sse-ticket, the observability ingest, the
+// Std.Ai.Device fallback call) under the rules of an app route (v0.32.6
+// P15a2): at most `limit` bytes (errBodyTooLarge past it) and the minimum
+// throughput (errBodySlow below it). These endpoints used to read through
+// http.MaxBytesReader only, so a body sent one byte at a time held the
+// connection with no bound: the Sky.Live listener has no ReadTimeout (its
+// SSE stream is open-ended).
+func readRuntimeBodyRaw(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil, nil
+	}
+	if r.ContentLength > limit {
+		return nil, errBodyTooLarge
+	}
+	lb := newLimitedBody(w, r.Body, limit)
+	defer lb.done()
+	return io.ReadAll(lb)
+}
+
+// readRuntimeBody is readRuntimeBodyRaw that writes the refusal (413, 408,
+// 400) itself. ok false: the answer is written.
+func readRuntimeBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
+	b, err := readRuntimeBodyRaw(w, r, limit)
+	if err != nil {
+		readBodyErr(w, bodyPlan{route: routeRef{method: r.Method, pattern: r.URL.Path, kind: kindServer}, limit: limit}, err)
+		return nil, false
+	}
+	return b, true
 }
 
 // readWholeBody reads a body under its plan. ok false: the answer is

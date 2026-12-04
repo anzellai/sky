@@ -207,6 +207,7 @@ const procReplyQueue = 16
 
 // replyWriter writes queued replies in order until the process exits.
 func (sc *procScreen) replyWriter() {
+	defer recoverGoroutine("process screen reply writer")
 	h := sc.h
 	for {
 		select {

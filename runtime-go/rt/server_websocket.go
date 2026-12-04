@@ -428,6 +428,7 @@ func serveWebSocketUpgrade(w http.ResponseWriter, r *http.Request, cfg webSocket
 	hbDone := make(chan struct{})
 	stopped := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("WebSocket server heartbeat")
 		defer close(hbDone)
 		periodic.Every(periodic.Config{
 			Name:     "ws.server-heartbeat",

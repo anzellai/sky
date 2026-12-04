@@ -707,6 +707,7 @@ func (e *HubExporter) activeSpool() spool {
 // silently did nothing on failure; they are now reported, so a spool that has
 // never once pruned stops looking like one with nothing to prune.
 func (e *HubExporter) spoolRetentionSweep(ctx context.Context, cfg spoolConfig) {
+	defer recoverGoroutine("hub exporter spool retention")
 	periodic.Every(periodic.Config{
 		Name:     "hub-exporter.spool-sweep",
 		Interval: cfg.sweepEvery,

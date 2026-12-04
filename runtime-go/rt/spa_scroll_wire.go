@@ -325,6 +325,7 @@ func spaReturnedHasNav(leaves []cmdT) bool {
 // navigation advances the authority by exactly one step, which the batch then
 // owns; a larger change means something else intervened, so the rest stop.
 func spaRunReturnedInOrder(leaves []cmdT, expected uint64, current func() uint64, run func(cmdT)) {
+	defer recoverGoroutine("Sky.Spa returned commands")
 	for _, c := range leaves {
 		if current() != expected {
 			return

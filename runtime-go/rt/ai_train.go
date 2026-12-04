@@ -728,7 +728,10 @@ func aiTrainSpawn(runDir, token string, cfg map[string]any) (int, error) {
 	pid := cmd.Process.Pid
 	// Reap the trainer if it ends while this program runs; if this program
 	// ends first, the trainer is re-parented and keeps training.
-	go func() { _ = cmd.Wait() }()
+	go func() {
+		defer recoverGoroutine("Std.Ai.Train trainer reaper")
+		_ = cmd.Wait()
+	}()
 	return pid, nil
 }
 

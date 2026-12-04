@@ -67,7 +67,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -383,7 +382,10 @@ func (app *liveApp) handleSSETicket(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Tab string `json:"tab"`
 	}
-	body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	body, ok := readRuntimeBody(w, r, 4096)
+	if !ok {
+		return
+	}
 	_ = json.Unmarshal(body, &req)
 	bs := app.resolveBoundSession(r, "", req.Tab)
 	switch bs.verdict {

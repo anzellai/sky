@@ -910,6 +910,7 @@ func serverListenRun(port any, routes any) any {
 	srvSigCh := make(chan os.Signal, 2)
 	signal.Notify(srvSigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
+		defer recoverGoroutineExit("Server.listen signal handler", 2)
 		if _, ok := <-srvSigCh; !ok {
 			return
 		}

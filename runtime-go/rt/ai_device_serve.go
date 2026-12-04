@@ -28,6 +28,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -646,7 +647,12 @@ func aiDeviceCallGuard(w http.ResponseWriter, r *http.Request) (e *aiDeviceEntry
 		aiDeviceWriteFailure(w, http.StatusTooManyRequests, f)
 		return nil, call, false
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, aiDeviceCallMaxBody))
+	raw, err := readRuntimeBodyRaw(w, r, aiDeviceCallMaxBody)
+	if errors.Is(err, errBodySlow) {
+		aiDeviceWriteFailure(w, http.StatusRequestTimeout,
+			aiFailf(aiRemoteRejected, "the call body arrived below the minimum throughput of %d bytes per second", bodyMinBytesPerSecond).withInt("status", 408))
+		return nil, call, false
+	}
 	if err != nil {
 		aiDeviceWriteFailure(w, http.StatusRequestEntityTooLarge,
 			aiFailf(aiRemoteRejected, "the call body is larger than %d bytes", aiDeviceCallMaxBody).withInt("status", 413))

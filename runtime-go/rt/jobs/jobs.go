@@ -416,6 +416,7 @@ func periodicReport(r periodic.Report) {
 // redelivered, which is at-least-once behaving as designed — and the worker
 // takes the next one.
 func (w *Worker) run() {
+	defer recoverGoroutine("jobs worker")
 	defer close(w.done)
 	defer w.stopped.Store(true)
 	for {

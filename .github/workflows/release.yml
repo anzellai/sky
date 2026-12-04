@@ -2129,8 +2129,9 @@ jobs:
   gate-example-e2e:
     runs-on: ubuntu-latest
     # 17 clean builds (13-skyshop's cold FFI install is the long pole) plus the
-    # contract steps. 60.
-    timeout-minutes: 60
+    # contract steps, the LibreOffice reader and the production-defaults boot
+    # (three clean builds). 75.
+    timeout-minutes: 75
     env:
       GO_CACHE_BUDGET_MB: '6144'
     steps:
@@ -2153,6 +2154,13 @@ jobs:
         # converted by LibreOffice (a second reader); the formula total is
         # computed on open.
         run: scripts/office-second-reader-e2e.sh
+      - name: Production defaults with nothing configured (0.0.0.0, ENV unset)
+        timeout-minutes: 15
+        # A Sky.Live app and an API server bound to all interfaces with ENV
+        # unset: the console and /_sky/metrics answer 401, a cross-site
+        # cookie POST to a Server.api route answers 403; a Sky.Spa backend
+        # with no SKY_SPA_SESSION_SECRET refuses to start (v0.32.6 P15a2).
+        run: scripts/prod-defaults-e2e.sh
       - name: Bound the Go caches before save
         if: always()
         working-directory: .

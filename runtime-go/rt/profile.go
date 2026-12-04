@@ -100,6 +100,7 @@ func init() {
 	// available outcome for a leak-detection tool — the graph simply stops
 	// where the leak was getting interesting.
 	go func() {
+		defer recoverGoroutine("profile memory sampler")
 		var ms runtime.MemStats
 		periodic.Every(periodic.Config{
 			Name:     "profile.mem-sampler",
@@ -136,6 +137,7 @@ func init() {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
 	go func() {
+		defer recoverGoroutineExit("profile signal handler", 2)
 		var timer <-chan time.Time
 		if timeout > 0 {
 			timer = time.After(timeout)

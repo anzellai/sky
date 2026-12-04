@@ -155,7 +155,10 @@ func aiRetireEngine(e *aiEngine) {
 	}
 	e.mu.Unlock()
 	if !busy {
-		go e.stop()
+		go func() {
+			defer recoverGoroutine("Std.Ai.Local engine stop")
+			e.stop()
+		}()
 	}
 }
 
@@ -411,6 +414,12 @@ func (e *aiEngine) start(ctx context.Context) error {
 	}
 	done := make(chan spawned, 1)
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logClassifiedPanic("sky.goroutine", "Std.Ai.Local engine spawn", r)
+				done <- spawned{nil, fmt.Errorf("the engine spawn panicked: %v", r)}
+			}
+		}()
 		h, perr := spawnProcess(spec)
 		done <- spawned{h, perr}
 	}()
@@ -690,6 +699,7 @@ func (h *procHandle) logTail(n int) string {
 
 // supervise waits for the child to exit and decides what an exit means.
 func (e *aiEngine) supervise(h *procHandle) {
+	defer recoverGoroutine("Std.Ai.Local engine supervisor")
 	<-h.exited
 	code, sig := h.exitInfo()
 	e.mu.Lock()
@@ -747,6 +757,7 @@ func (e *aiEngine) supervise(h *procHandle) {
 		return
 	}
 	go func() {
+		defer recoverGoroutine("Std.Ai.Local engine restart")
 		time.Sleep(k.restartBackoff << (n - 1))
 		e.mu.Lock()
 		if e.state != "down" || e.gaveUp {
@@ -775,6 +786,7 @@ func (e *aiEngine) startIdleLoop() {
 	e.idleOn = true
 	e.mu.Unlock()
 	go func() {
+		defer recoverGoroutine("Std.Ai.Local idle loop")
 		t := time.NewTicker(aiK().idleTick)
 		defer t.Stop()
 		for range t.C {
@@ -870,7 +882,10 @@ func (e *aiEngine) post(ctx context.Context, timeout time.Duration, path, body s
 		}
 		e.mu.Unlock()
 		if retire {
-			go e.stop()
+			go func() {
+				defer recoverGoroutine("Std.Ai.Local engine stop")
+				e.stop()
+			}()
 		}
 	}()
 	url := aiJoinPath(fmt.Sprintf("http://127.0.0.1:%d/v1", port), path)
@@ -970,6 +985,7 @@ func aiStopAllEngines() {
 	for _, e := range es {
 		wg.Add(1)
 		go func(e *aiEngine) {
+			defer recoverGoroutine("Std.Ai.Local engine stop")
 			defer wg.Done()
 			e.stop()
 		}(e)

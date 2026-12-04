@@ -1224,6 +1224,7 @@ func interpretCmd(cmd cmdT, dispatch func(any)) {
 		// fetch it makes counts as tick-origin network work (spa_tick.go).
 		tick := spaSch.curTick
 		go func() {
+			defer recoverGoroutine("Sky.Spa command task")
 			spaFetchTick = tick
 			performTask(cmd.task, cmd.toMsg, dispatch)
 		}()
@@ -1234,7 +1235,10 @@ func interpretCmd(cmd cmdT, dispatch func(any)) {
 		// answers (spa_rpcqueue.go).
 		hold, dom := spaRpcHoldFlags(cmd.payload)
 		j := spaSch.issueWithDOM(cmd.task, cmd.toMsg, hold, dom)
-		go spaRpcSend(j)
+		go func() {
+			defer recoverGoroutine("Sky.Spa RPC send")
+			spaRpcSend(j)
+		}()
 	case "followUps":
 		// The Msgs a server branch's command produced on the backend (SPA-3):
 		// the completions of its own Cmds. They run in order through the
@@ -1256,7 +1260,10 @@ func interpretCmd(cmd cmdT, dispatch func(any)) {
 		// returns (a goroutine yields to it), because a route change runs
 		// the TEA step again.
 		if nc, ok := navCmdOf(cmd); ok {
-			go spaNavApply(nc)
+			go func() {
+				defer recoverGoroutine("Std.Nav apply")
+				spaNavApply(nc)
+			}()
 		}
 	case "spaRpcFailed":
 		// Spa.reportRpcFailure: the generated no-handler Applied<Msg> (Err e)

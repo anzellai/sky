@@ -2367,6 +2367,7 @@ func msgAdtFromUpdate(update any) string {
 // process (every mode except embedded): the first SIGINT/SIGTERM/SIGHUP
 // drains and releases, a second one forces the exit.
 func liveSignalShutdown(sigCh chan os.Signal, srv *http.Server) {
+	defer recoverGoroutineExit("Sky.Live signal shutdown", 2)
 	<-sigCh
 	fmt.Println("\nSky.Live shutting down…")
 	// Flip readyz to 503 immediately so orchestrators (k8s /
@@ -2409,6 +2410,7 @@ func liveSignalShutdown(sigCh chan os.Signal, srv *http.Server) {
 	// a second Ctrl-C escapes via os.Exit. Without this watchdog,
 	// a wedged goroutine could leave the user stuck.
 	go func() {
+		defer recoverGoroutineExit("Sky.Live second-signal watchdog", 130)
 		<-sigCh
 		fmt.Fprintln(os.Stderr, "Sky.Live: forcing exit (second SIGINT)")
 		// ExitProcess, not os.Exit: this runs from a goroutine, so main's
@@ -3825,9 +3827,6 @@ func (app *liveApp) dispatch(sess *liveSession, msg any) (body string) {
 		// that is not sampled, so nothing of this dispatch is recorded.
 		defer app.quiet()()
 	}
-	// Step 6 — unwrap Std.Live.lifecycle so the user's update
-	// receives the inner Msg, not the wrapper.
-	msg = UnwrapLifecycle(msg)
 
 	var dispatchErr error
 	var finalCmd any
@@ -4712,6 +4711,7 @@ func (app *liveApp) runTimeEvery(sess *liveSession, toMsg any, interval time.Dur
 // runTimeEveryReg is runTimeEvery for a reconciled timer: each tick
 // reads the Msg constructor the LATEST `subscriptions` result supplied.
 func (app *liveApp) runTimeEveryReg(sess *liveSession, reg *everyReg, interval time.Duration, cancel, done <-chan struct{}) {
+	defer recoverGoroutine("Sub.every timer")
 	periodic.Every(periodic.Config{
 		Name:     "live.time-every",
 		Interval: interval,
@@ -4974,6 +4974,7 @@ func (app *liveApp) applyTopicSubsDiff(sess *liveSession, desired map[string]sub
 //     that close on backbone teardown; the in-process default
 //     never closes (design doc §3.1).
 func (app *liveApp) runSubscriberLoop(sess *liveSession, reg *subRegistration, gDone <-chan struct{}, parentCtx context.Context) {
+	defer recoverGoroutine("pub/sub subscriber")
 	sessDone := sess.done
 
 	RunWithTraceContext(parentCtx, func() {
@@ -5162,6 +5163,7 @@ func (app *liveApp) applyStreamSubsDiff(sess *liveSession, desired map[int64]sub
 //     events queued on sh.ch before exiting (consumer sees Done
 //     OR Errored as the last Msg, then the goroutine retires).
 func (app *liveApp) runStreamSubscriberLoop(sess *liveSession, reg *streamSubReg, sh *streamHandle, gDone <-chan struct{}, parentCtx context.Context) {
+	defer recoverGoroutine("Http.Stream subscriber")
 	sessDone := sess.done
 
 	// Stamp BOTH the trace context AND the session on this goroutine
@@ -6079,6 +6081,7 @@ func recordSseDrop(sid string) {
 func (s *liveSession) ensureSSERelay() {
 	s.sseRelay.Do(func() {
 		go func() {
+			defer recoverGoroutine("Sky.Live SSE relay")
 			for {
 				select {
 				case <-s.done:

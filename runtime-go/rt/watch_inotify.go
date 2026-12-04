@@ -306,6 +306,7 @@ func (b *inotifyBackend) close() {
 }
 
 func (b *inotifyBackend) loop() {
+	defer recoverGoroutine("Std.Watch inotify reader")
 	defer close(b.done)
 	buf := make([]byte, 64<<10)
 	for {

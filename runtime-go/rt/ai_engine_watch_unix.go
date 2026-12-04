@@ -51,6 +51,9 @@ func aiWatchEngine(pid int) *os.File {
 	}
 	r.Close()
 	// Reap the watcher when it exits, so it never stays a zombie.
-	go func() { _ = cmd.Wait() }()
+	go func() {
+		defer recoverGoroutine("Std.Ai.Local watcher reaper")
+		_ = cmd.Wait()
+	}()
 	return w
 }

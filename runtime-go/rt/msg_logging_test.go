@@ -30,13 +30,6 @@ func TestExtractMsgName_SkyADT(t *testing.T) {
 	}
 }
 
-func TestExtractMsgName_LifecycleUnwrap(t *testing.T) {
-	msg := lifecycleMsg{inner: SkyADT{SkyName: "Tick"}}
-	if got := ExtractMsgName(msg); got != "Tick" {
-		t.Errorf("expected unwrapped 'Tick', got %q", got)
-	}
-}
-
 func TestExtractMsgName_Nil(t *testing.T) {
 	if got := ExtractMsgName(nil); got != "<nil>" {
 		t.Errorf("expected '<nil>', got %q", got)
@@ -45,44 +38,28 @@ func TestExtractMsgName_Nil(t *testing.T) {
 
 // ─── Lifecycle marker ─────────────────────────────────────────
 
-func TestLifecycle_WrapsOnce(t *testing.T) {
-	msg := SkyADT{SkyName: "Tick"}
-	wrapped := Live_lifecycle(msg)
-	if _, ok := wrapped.(lifecycleMsg); !ok {
-		t.Fatalf("lifecycle should produce lifecycleMsg wrapper")
+// TestLifecycle_ReturnsTheMsgItself — `lifecycle : msg -> msg` returns its
+// argument, so a typed slot (a Sub.every toMsg, a Msg field, a case) gets a
+// value of the Msg type. It used to return a lifecycleMsg wrapper (v0.32.6
+// P14 listed it; P15a2 fixed it).
+func TestLifecycle_ReturnsTheMsgItself(t *testing.T) {
+	msg := SkyADT{Tag: 3, SkyName: "LifecycleTickFixture"}
+	got := Live_lifecycle(msg)
+	adt, ok := got.(SkyADT)
+	if !ok || adt.Tag != 3 || adt.SkyName != "LifecycleTickFixture" {
+		t.Fatalf("lifecycle must return its argument unchanged, got %T %+v", got, got)
 	}
-	// Wrapping a wrapped value is idempotent.
-	twice := Live_lifecycle(wrapped)
-	if a, b := twice.(lifecycleMsg), wrapped.(lifecycleMsg); !sameLifecycleInner(a, b) {
-		t.Errorf("double-wrap should be idempotent (no second wrapper layer)")
+	if !isLifecycleMsg(SkyADT{SkyName: "LifecycleTickFixture"}) {
+		t.Error("a Msg of a constructor marked with lifecycle must be recognised")
 	}
-}
-
-// sameLifecycleInner — true when both wrappers carry the same Msg
-// inside. Used because SkyADT is uncomparable directly.
-func sameLifecycleInner(a, b lifecycleMsg) bool {
-	if as, ok := a.inner.(SkyADT); ok {
-		if bs, ok := b.inner.(SkyADT); ok {
-			return as.Tag == bs.Tag && as.SkyName == bs.SkyName
-		}
+	if isLifecycleMsg(SkyADT{SkyName: "LifecycleUnmarkedFixture"}) {
+		t.Error("an unmarked constructor must not be recognised")
 	}
-	return false
-}
-
-func TestUnwrapLifecycle_PassthroughForUnwrapped(t *testing.T) {
-	msg := SkyADT{SkyName: "Tick"}
-	got := UnwrapLifecycle(msg)
-	if got.(SkyADT).SkyName != "Tick" {
-		t.Errorf("unwrap on bare Msg should be identity, got %+v", got)
-	}
-}
-
-func TestUnwrapLifecycle_StripsWrapper(t *testing.T) {
-	inner := SkyADT{SkyName: "Tick"}
-	wrapped := Live_lifecycle(inner)
-	got := UnwrapLifecycle(wrapped)
-	if got.(SkyADT).SkyName != "Tick" {
-		t.Errorf("unwrap should strip lifecycleMsg, got %+v", got)
+	// A function-valued Msg (a constructor waiting for its argument, as
+	// Sub.every takes) stays callable.
+	fn := func(x any) any { return x }
+	if f, ok := Live_lifecycle(fn).(func(any) any); !ok || f(7) != 7 {
+		t.Error("lifecycle of a function must return the same callable function")
 	}
 }
 
@@ -253,7 +230,9 @@ func TestObserveMsgLog_NoopUnmarked_DebugLevel(t *testing.T) {
 func TestObserveMsgLog_NoopLifecycle_NoLog(t *testing.T) {
 	// Same model + Cmd.none + lifecycle wrapper → no log AT ALL.
 	// Counter must still bump though.
-	inner := SkyADT{SkyName: "Tick"}
+	// A name of its own: the marker is per constructor name, process-wide,
+	// so marking "Tick" here would silence the unmarked-Tick test.
+	inner := SkyADT{SkyName: "LifecycleNoopTick"}
 	msg := Live_lifecycle(inner)
 	model := map[string]any{"count": 0}
 	_, hadLog := observeAndCaptureLog(t, msg, model, model, cmdT{kind: "none"}, nil)
@@ -264,7 +243,7 @@ func TestObserveMsgLog_NoopLifecycle_NoLog(t *testing.T) {
 	snap := telemetry.Default().Snapshot()
 	found := false
 	for _, s := range snap {
-		if s.Name == "sky_live_msg_total" && s.Labels["name"] == "Tick" {
+		if s.Name == "sky_live_msg_total" && s.Labels["name"] == "LifecycleNoopTick" {
 			found = true
 			if s.Labels["noop"] != "true" {
 				t.Errorf("expected noop=true label, got %q", s.Labels["noop"])

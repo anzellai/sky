@@ -436,18 +436,21 @@ func spawnProcess(s procSpec) (*procHandle, any) {
 		}
 		pumps.Add(1)
 		go func(src *os.File, ring *outRing, stdout bool) {
+			defer recoverGoroutine("process output pump")
 			defer pumps.Done()
 			h.pumpStream(src, ring, stdout)
 		}(src, ring, i == procStreamStdout)
 	}
 	pumpsDone := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("process output pumps wait")
 		pumps.Wait()
 		close(pumpsDone)
 	}()
 
 	// The reaper: Wait at once so the child never stays a zombie.
 	go func() {
+		defer recoverGoroutine("process reaper")
 		err := cmd.Wait()
 		code, sig, signaled := procExitInfo(cmd.ProcessState)
 		if cmd.ProcessState == nil && err != nil {
@@ -489,6 +492,7 @@ func spawnProcess(s procSpec) (*procHandle, any) {
 		// Feed the text and close the pipe off this goroutine: a child that
 		// reads slowly (or not at all) never blocks the spawn.
 		go func(data string) {
+			defer recoverGoroutine("process stdin feed")
 			h.stdinMu.Lock()
 			defer h.stdinMu.Unlock()
 			if h.stdinClosed.Load() {
@@ -631,12 +635,14 @@ func killAllChildProcesses() {
 	for _, h := range hs {
 		wg.Add(1)
 		go func(h *procHandle) {
+			defer recoverGoroutine("child process shutdown")
 			defer wg.Done()
 			h.shutdown()
 		}(h)
 	}
 	done := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("child process shutdown wait")
 		wg.Wait()
 		close(done)
 	}()

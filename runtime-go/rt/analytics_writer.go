@@ -313,6 +313,7 @@ func (w *analyticsWriter) enqueue(r analyticsRow) bool {
 // comes first, plus an explicit synchronous flush for readers and a final
 // drain on shutdown.
 func (w *analyticsWriter) run() {
+	defer recoverGoroutine("analytics writer")
 	defer w.wg.Done()
 	tick := time.NewTicker(analyticsFlushInterval)
 	defer tick.Stop()
@@ -533,6 +534,7 @@ func (w *analyticsWriter) shutdown(ctx context.Context) {
 	})
 	drained := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("analytics writer shutdown")
 		w.wg.Wait()
 		close(drained)
 	}()

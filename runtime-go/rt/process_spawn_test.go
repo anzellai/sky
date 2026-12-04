@@ -604,6 +604,12 @@ func TestProcessEventsOnTaskReadProcessIsRefused(t *testing.T) {
 
 // No goroutine outlives the processes and subscriptions that created it.
 func TestProcessNoGoroutineLeak(t *testing.T) {
+	// The first spawn in a process starts the process-lifetime child signal
+	// handler (child_signal.go: os/signal's loop and childSignalLoop). Start
+	// it before counting, so the test does not depend on an earlier test
+	// having done so (run alone it reported those two as a leak).
+	warm := shCmd("true")
+	procOk(t, procTask(t, Subprocess_close(procOk(t, procTask(t, Subprocess_spawn(warm.record()))).(int))))
 	runtime.GC()
 	time.Sleep(50 * time.Millisecond)
 	before := runtime.NumGoroutine()

@@ -5209,3 +5209,77 @@ fn the_decoder_fuzz_targets_run_at_release_and_nightly() {
         );
     }
 }
+
+/// v0.32.6 P15a2. The three gates that prove an app gets the security
+/// defaults with nothing configured run where a release waits for them:
+///
+/// * `scripts/prod-defaults-e2e.sh` (a Sky.Live app and an API server on
+///   0.0.0.0 with ENV unset: console and metrics 401; a Sky.Spa backend with
+///   no session secret refuses to start) in a release.yml `gate-*` job in
+///   `release: needs:`;
+/// * the route attack matrix and the goroutine recover gate, which are Go
+///   tests in `runtime-go/rt`: a rust-ci.yml job in `ci-green.needs` runs
+///   `go test ./rt/...`, and a release.yml `gate-*` job in `release: needs:`
+///   runs the rt tests under the race detector.
+#[test]
+fn the_production_defaults_gates_run_at_release() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let load = |name: &str| -> serde_json::Value {
+        let text = std::fs::read_to_string(root.join(".github/workflows").join(name))
+            .unwrap_or_else(|e| panic!("read {name}: {e}"));
+        yaml::parse(&text).unwrap_or_else(|e| panic!("{name} parses: {e}"))
+    };
+    let jobs_running = |doc: &serde_json::Value, needle: &str| -> Vec<String> {
+        doc.get("jobs")
+            .and_then(|j| j.as_object())
+            .expect("`jobs` mapping")
+            .iter()
+            .filter(|(_, job)| !job_is_disabled(job))
+            .filter(|(_, job)| {
+                job.get("steps")
+                    .and_then(|s| s.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter(|st| st.get("continue-on-error").and_then(|v| v.as_bool()) != Some(true))
+                    .filter_map(|st| st.get("run").and_then(|r| r.as_str()))
+                    .any(|r| {
+                        r.lines()
+                            .any(|l| l.contains(needle) && !l.trim_start().starts_with('#'))
+                    })
+            })
+            .map(|(k, _)| k.to_string())
+            .collect()
+    };
+    let needs_of = |doc: &serde_json::Value, fan_in: &str| -> Vec<String> {
+        doc.get("jobs")
+            .and_then(|j| j.get(fan_in))
+            .and_then(|j| j.get("needs"))
+            .and_then(|n| n.as_array())
+            .unwrap_or_else(|| panic!("`{fan_in}` declares a `needs` list"))
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect()
+    };
+
+    let rel = load("release.yml");
+    let rel_needs = needs_of(&rel, "release");
+    for needle in ["scripts/prod-defaults-e2e.sh", "go-test-shard.sh"] {
+        let found = jobs_running(&rel, needle);
+        assert!(
+            found
+                .iter()
+                .any(|j| j.starts_with("gate-") && rel_needs.contains(j)),
+            "no release.yml gate-* job in `release: needs:` runs `{needle}` \
+             (found in: {found:?})"
+        );
+    }
+    let ci = load("rust-ci.yml");
+    let ci_needs = needs_of(&ci, "ci-green");
+    let per_commit = jobs_running(&ci, "go test ./rt/...");
+    assert!(
+        per_commit.iter().any(|j| ci_needs.contains(j)),
+        "no rust-ci.yml job that `ci-green` needs runs `go test ./rt/...` \
+         (found in: {per_commit:?}); the route attack matrix and the goroutine \
+         gate would run nowhere per commit"
+    );
+}

@@ -174,6 +174,7 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	w.Init(desktopNativeInitJS)
 	if err := w.Bind("__skyNativeStart", func(op, payload, id string) {
 		go func() {
+			defer recoverGoroutine("desktop native call")
 			out, err := nativeShellDispatch(store, touchIDPrompt, op, payload)
 			ok, data := err == nil, out
 			if err != nil {
@@ -722,6 +723,12 @@ func startWebviewLoopback(staticDir string, state *webviewState) (*http.Server, 
 		}
 		body, _ := state.currentBody.Load().(string)
 		page := state.pageWrap(body)
+		// The same defaults as every other Sky response (v0.32.6): the
+		// strict CSP, nosniff and the framing rule. The page has no
+		// <script> of its own (the shim arrives through w.Init and
+		// w.Eval, which a page policy does not govern), so the strict
+		// policy changes nothing it runs.
+		securityHeaders(w.Header())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(page))
