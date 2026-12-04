@@ -442,3 +442,6 @@ that fit the files you expect.
 Decimal places and computed exponents range from -100000 to 100000. Values
 outside this range fail as `NumericOverflow`. `Money.allocate` takes 1 to
 10000000 parts. Fewer parts fail as `DivisionByZero`, more as `NumericOverflow`.
+A recursion that is not in tail position and goes deeper than 1,262,626
+levels fails as `RecursionLimit` (a 500 in a server, exit 1 in a CLI). Use an
+accumulator, a fold or `Task.loop` for deep data.

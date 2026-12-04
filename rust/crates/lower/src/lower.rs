@@ -143,6 +143,7 @@ mod auto_codec;
 pub use auto_codec::sample_generated_text as auto_codec_sample_text;
 mod closure;
 mod numeric;
+mod rec_depth;
 mod record_catalog;
 mod retained_types;
 use record_catalog::RecordFields;
@@ -1244,6 +1245,12 @@ fn lower_program_impl(
     for (_, group) in type_items {
         items.extend(group);
     }
+    // The recursion depth guard (`rec_depth.rs`): every function of a
+    // recursive call group gets a twin with a hidden depth argument, so a
+    // too-deep non-tail recursion is the classified RecursionLimit panic,
+    // not a fatal Go stack overflow. After the view-memo clones, so they are
+    // guarded like any other function.
+    rec_depth::guard_recursion(&mut funcs);
     items.extend(funcs);
     items.extend(auto_codec_item);
     // Last: a shape-only rewrite, after every pass that reads the IIFE

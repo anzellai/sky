@@ -1,0 +1,854 @@
+//! The recursion depth guard (v0.32.6 P6b).
+//!
+//! Go has no tail calls, and a goroutine's stack is capped (1 GB on 64-bit).
+//! Past the cap the Go runtime stops the whole process with `fatal error:
+//! stack overflow`, which no `recover` sees. The TCO pass (`is_tail_recursive`
+//! in `lower.rs`) turns a self-recursion whose every self-call is in tail
+//! position into a loop; every other recursion still uses one Go frame per
+//! level. This pass bounds that depth, so a too-deep recursion is the
+//! classified `RecursionLimit` panic (`runtime-go/rt/rec_depth.go`), recovered
+//! per request to a 500 in a server and to exit 1 with a structured log in a
+//! CLI, and the process lives.
+//!
+//! # The rewrite
+//!
+//! It runs on the Go IR of the whole program, after every function is lowered
+//! (and after the view-memo clones exist), so it sees the calls exactly as
+//! they are emitted. For each recursive group (a strongly connected component
+//! of the call graph, a single function with a call to itself included):
+//!
+//! ```go
+//! func F(a A) R { return F__skyrec(a, 0) }          // every outside caller
+//! func F__skyrec(a A, __skyDepth int) R {
+//!     rt.RecGuard(__skyDepth)
+//!     … G__skyrec(x, __skyDepth+1) …               // a call inside the group
+//! }
+//! ```
+//!
+//! The same rewrite applies to a group of recursive `let`-bound functions (the
+//! `var f T; f = func…` pairs `lower_let_def` emits), with closures in place of
+//! functions.
+//!
+//! # What is counted
+//!
+//! An edge of the call graph is a call `F(args)` with exactly F's parameter
+//! count, made in the caller's own frame: in its body, in an `if` / `case` /
+//! `let` IIFE, or in a closure that is called at once. A call inside a closure
+//! that is NOT called at once (a Sky lambda, a partial application, a
+//! callback) is not an edge and keeps calling `F`, which starts at depth 0.
+//! Such a closure may run later on a shallow stack (a `Task.andThen`
+//! continuation runs on the Task trampoline, which is stack-safe), and
+//! counting it would refuse a loop that cannot overflow. So recursion through a
+//! function value is not counted (docs/KNOWN_LIMITATIONS.md).
+//!
+//! The rewrite adds no narrowing (no `Coerce` node): the twin has the same
+//! parameter and result types, and the depth is a Go `int` (doc 14: no origin
+//! touched; `xtask coerce-floor` does not move).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use crate::ir::{GoBin, GoExpr, GoExprKind, GoFuncDecl, GoItem, GoParam, GoStmt, GoTy, Prim};
+
+/// The name of the hidden depth parameter.
+pub(crate) const DEPTH: &str = "__skyDepth";
+/// The suffix of a guarded function's twin.
+pub(crate) const REC_SUFFIX: &str = "__skyrec";
+/// The runtime check every twin calls first.
+pub(crate) const GUARD: &str = "rt.RecGuard";
+
+fn int() -> GoTy {
+    GoTy::Bare(Prim::Int)
+}
+
+fn ident(name: &str, ty: GoTy) -> GoExpr {
+    GoExpr::new(GoExprKind::Ident(name.to_string()), ty)
+}
+
+/// `__skyDepth + 1`.
+fn next_depth() -> GoExpr {
+    GoExpr::new(
+        GoExprKind::Binary(
+            GoBin::Add,
+            Box::new(ident(DEPTH, int())),
+            Box::new(GoExpr::new(GoExprKind::IntLit(1), int())),
+        ),
+        int(),
+    )
+}
+
+/// `rt.RecGuard(__skyDepth)` as a statement.
+fn guard_stmt() -> GoStmt {
+    GoStmt::Expr(GoExpr::new(
+        GoExprKind::Call(Box::new(ident(GUARD, GoTy::Any)), vec![ident(DEPTH, int())]),
+        GoTy::Unit,
+    ))
+}
+
+/// Guard every recursive group of the program (see the module docs).
+pub(crate) fn guard_recursion(funcs: &mut Vec<GoItem>) {
+    // Local groups first: they live inside function bodies, and the rewrite of
+    // a top-level group moves a body into its twin without looking inside
+    // closures.
+    for item in funcs.iter_mut() {
+        if let GoItem::Func(f) = item {
+            local_groups(&mut f.body);
+        }
+    }
+
+    // ---- the top-level call graph ----
+    let mut arity: HashMap<String, usize> = HashMap::new();
+    let mut occupied: HashSet<String> = HashSet::new();
+    for item in funcs.iter() {
+        match item {
+            GoItem::Func(f) => {
+                occupied.insert(f.name.clone());
+                if f.type_params.is_empty() && f.name != "main" {
+                    arity.insert(f.name.clone(), f.params.len());
+                }
+            }
+            GoItem::Var(n, ..) => {
+                occupied.insert(n.clone());
+            }
+            _ => {}
+        }
+    }
+    let mut graph: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for item in funcs.iter() {
+        let GoItem::Func(f) = item else { continue };
+        if !arity.contains_key(&f.name) {
+            continue;
+        }
+        let mut out = BTreeSet::new();
+        each_sync_call_stmts(&f.body, &mut |name, n| {
+            if arity.get(name) == Some(&n) {
+                out.insert(name.to_string());
+            }
+        });
+        graph.insert(f.name.clone(), out);
+    }
+    let groups = recursive_groups(&graph);
+    if groups.is_empty() {
+        return;
+    }
+    // name -> (group index, twin name)
+    let mut member: HashMap<String, (usize, String)> = HashMap::new();
+    for (gi, g) in groups.iter().enumerate() {
+        for name in g {
+            let twin = fresh_twin(name, &occupied);
+            occupied.insert(twin.clone());
+            member.insert(name.clone(), (gi, twin));
+        }
+    }
+
+    let old = std::mem::take(funcs);
+    for item in old {
+        let GoItem::Func(f) = item else {
+            funcs.push(item);
+            continue;
+        };
+        let Some((gi, twin)) = member.get(&f.name).cloned() else {
+            funcs.push(GoItem::Func(f));
+            continue;
+        };
+        let targets: HashMap<String, String> = groups[gi]
+            .iter()
+            .map(|n| (n.clone(), member[n].1.clone()))
+            .collect();
+        let (wrapper, rec) = split(f, &twin, &targets, &arity);
+        funcs.push(GoItem::Func(wrapper));
+        funcs.push(GoItem::Func(rec));
+    }
+}
+
+/// A twin name not used by any other item.
+fn fresh_twin(name: &str, occupied: &HashSet<String>) -> String {
+    let mut twin = format!("{name}{REC_SUFFIX}");
+    let mut i = 0;
+    while occupied.contains(&twin) {
+        i += 1;
+        twin = format!("{name}{REC_SUFFIX}{i}");
+    }
+    twin
+}
+
+/// Split a guarded function into its public wrapper and its depth twin.
+fn split(
+    f: GoFuncDecl,
+    twin: &str,
+    targets: &HashMap<String, String>,
+    arity: &HashMap<String, usize>,
+) -> (GoFuncDecl, GoFuncDecl) {
+    let wrapper_params: Vec<GoParam> = f
+        .params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| GoParam {
+            name: format!("__skyArg{i}"),
+            ty: p.ty.clone(),
+        })
+        .collect();
+    let mut forward: Vec<GoExpr> = wrapper_params
+        .iter()
+        .map(|p| ident(&p.name, p.ty.clone()))
+        .collect();
+    forward.push(GoExpr::new(GoExprKind::IntLit(0), int()));
+    let twin_ty = GoTy::Func(
+        f.params
+            .iter()
+            .map(|p| p.ty.clone())
+            .chain(std::iter::once(int()))
+            .collect(),
+        Box::new(f.ret.clone()),
+    );
+    let wrapper = GoFuncDecl {
+        name: f.name.clone(),
+        type_params: Vec::new(),
+        params: wrapper_params,
+        ret: f.ret.clone(),
+        body: vec![GoStmt::Return(Some(GoExpr::new(
+            GoExprKind::Call(Box::new(ident(twin, twin_ty)), forward),
+            f.ret.clone(),
+        )))],
+        doc: f.doc,
+    };
+    let mut body = f.body;
+    rewrite_stmts(&mut body, &|name, n| {
+        targets
+            .get(name)
+            .filter(|_| arity.get(name) == Some(&n))
+            .cloned()
+    });
+    let mut rec_body = vec![guard_stmt()];
+    rec_body.extend(body);
+    let mut params = f.params;
+    params.push(GoParam {
+        name: DEPTH.to_string(),
+        ty: int(),
+    });
+    let rec = GoFuncDecl {
+        name: twin.to_string(),
+        type_params: Vec::new(),
+        params,
+        ret: f.ret,
+        body: rec_body,
+        doc: None,
+    };
+    (wrapper, rec)
+}
+
+// ---- recursive let groups ------------------------------------------------
+
+/// Guard the recursive `let`-bound function groups in a statement list and in
+/// every list nested in it (closures included).
+fn local_groups(stmts: &mut Vec<GoStmt>) {
+    // Nested lists first, so a group inside a local function's own body is
+    // guarded before that body moves into a twin.
+    for s in stmts.iter_mut() {
+        each_child_list(s, &mut local_groups);
+    }
+    // The candidates: `var n func(…) R` with an `n = func(…) R {…}` in the
+    // same list.
+    let mut decl: HashMap<String, usize> = HashMap::new();
+    for s in stmts.iter() {
+        if let GoStmt::VarDecl(n, GoTy::Func(ps, _)) = s {
+            decl.insert(n.clone(), ps.len());
+        }
+    }
+    if decl.is_empty() {
+        return;
+    }
+    let mut graph: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for s in stmts.iter() {
+        if let GoStmt::Assign(n, e) = s {
+            if let (Some(&k), GoExprKind::FuncLit(params, _, body)) = (decl.get(n), &e.kind) {
+                if params.len() != k {
+                    continue;
+                }
+                let mut out = BTreeSet::new();
+                each_sync_call_stmts(body, &mut |name, args| {
+                    if decl.get(name) == Some(&args) {
+                        out.insert(name.to_string());
+                    }
+                });
+                graph.insert(n.clone(), out);
+            }
+        }
+    }
+    let groups = recursive_groups(&graph);
+    if groups.is_empty() {
+        return;
+    }
+    let mut member: HashMap<String, (usize, String)> = HashMap::new();
+    for (gi, g) in groups.iter().enumerate() {
+        for n in g {
+            member.insert(n.clone(), (gi, format!("{n}{REC_SUFFIX}")));
+        }
+    }
+    let old = std::mem::take(stmts);
+    for s in old {
+        match s {
+            GoStmt::VarDecl(n, ty) if member.contains_key(&n) => {
+                let twin = member[&n].1.clone();
+                let twin_ty = match &ty {
+                    GoTy::Func(ps, ret) => GoTy::Func(
+                        ps.iter().cloned().chain(std::iter::once(int())).collect(),
+                        ret.clone(),
+                    ),
+                    _ => unreachable!("a member of a local group is declared with a func type"),
+                };
+                stmts.push(GoStmt::VarDecl(n, ty));
+                stmts.push(GoStmt::VarDecl(twin, twin_ty));
+            }
+            GoStmt::Assign(n, e) if member.contains_key(&n) => {
+                let (gi, twin) = member[&n].clone();
+                let (kind, fn_ty) = e.into_parts();
+                let GoExprKind::FuncLit(params, ret, body) = kind else {
+                    unreachable!("a member of a local group is assigned a closure")
+                };
+                let targets: HashMap<String, String> = groups[gi]
+                    .iter()
+                    .map(|m| (m.clone(), member[m].1.clone()))
+                    .collect();
+                let mut body = body;
+                rewrite_stmts(&mut body, &|name, args| {
+                    targets
+                        .get(name)
+                        .filter(|_| decl.get(name) == Some(&args))
+                        .cloned()
+                });
+                let mut rec_body = vec![guard_stmt()];
+                rec_body.extend(body);
+                let wrapper_params: Vec<GoParam> = params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| GoParam {
+                        name: format!("__skyArg{i}"),
+                        ty: p.ty.clone(),
+                    })
+                    .collect();
+                let mut forward: Vec<GoExpr> = wrapper_params
+                    .iter()
+                    .map(|p| ident(&p.name, p.ty.clone()))
+                    .collect();
+                forward.push(GoExpr::new(GoExprKind::IntLit(0), int()));
+                let mut rec_params = params;
+                rec_params.push(GoParam {
+                    name: DEPTH.to_string(),
+                    ty: int(),
+                });
+                let twin_ty = GoTy::Func(
+                    rec_params.iter().map(|p| p.ty.clone()).collect(),
+                    Box::new(ret.clone()),
+                );
+                stmts.push(GoStmt::Assign(
+                    twin.clone(),
+                    GoExpr::new(
+                        GoExprKind::FuncLit(rec_params, ret.clone(), rec_body),
+                        twin_ty.clone(),
+                    ),
+                ));
+                let call = GoExpr::new(
+                    GoExprKind::Call(Box::new(ident(&twin, twin_ty)), forward),
+                    ret.clone(),
+                );
+                stmts.push(GoStmt::Assign(
+                    n,
+                    GoExpr::new(
+                        GoExprKind::FuncLit(wrapper_params, ret, vec![GoStmt::Return(Some(call))]),
+                        fn_ty,
+                    ),
+                ));
+            }
+            other => stmts.push(other),
+        }
+    }
+}
+
+/// Apply `f` to every statement list directly nested in `s`, including the
+/// bodies of the closures in its expressions.
+fn each_child_list(s: &mut GoStmt, f: &mut dyn FnMut(&mut Vec<GoStmt>)) {
+    match s {
+        GoStmt::Expr(e)
+        | GoStmt::Short(_, e)
+        | GoStmt::Discard(e)
+        | GoStmt::Assign(_, e)
+        | GoStmt::Return(Some(e)) => each_closure_list(e, f),
+        GoStmt::AssignField(b, _, v) => {
+            each_closure_list(b, f);
+            each_closure_list(v, f);
+        }
+        GoStmt::Loop(b) | GoStmt::Scope(b) => f(b),
+        GoStmt::If(c, t, e) => {
+            each_closure_list(c, f);
+            f(t);
+            f(e);
+        }
+        GoStmt::IfTypeAssert { subj, then, .. } => {
+            each_closure_list(subj, f);
+            f(then);
+        }
+        GoStmt::VarDecl(..) | GoStmt::Continue | GoStmt::Return(None) | GoStmt::Comment(_) => {}
+    }
+}
+
+/// Apply `f` to the body of every closure and IIFE in `e`.
+fn each_closure_list(e: &mut GoExpr, f: &mut dyn FnMut(&mut Vec<GoStmt>)) {
+    base::ensure_stack(|| match &mut e.kind {
+        GoExprKind::FuncLit(_, _, body) | GoExprKind::Block(body) => f(body),
+        GoExprKind::Call(c, args) => {
+            each_closure_list(c, f);
+            for a in args {
+                each_closure_list(a, f);
+            }
+        }
+        GoExprKind::GenericCall(_, _, args) | GoExprKind::SliceLit(_, args) => {
+            for a in args {
+                each_closure_list(a, f);
+            }
+        }
+        GoExprKind::StructLit(_, fields) => {
+            for (_, v) in fields {
+                each_closure_list(v, f);
+            }
+        }
+        GoExprKind::Selector(b, _) | GoExprKind::TypeAssert(b, _) | GoExprKind::Widen(b) => {
+            each_closure_list(b, f)
+        }
+        GoExprKind::Index(b, i) | GoExprKind::Binary(_, b, i) => {
+            each_closure_list(b, f);
+            each_closure_list(i, f);
+        }
+        GoExprKind::Coerce { inner, .. } => each_closure_list(inner, f),
+        GoExprKind::Ident(_)
+        | GoExprKind::IntLit(_)
+        | GoExprKind::FloatLit(_)
+        | GoExprKind::StrLit(_)
+        | GoExprKind::BoolLit(_)
+        | GoExprKind::Nil => {}
+    })
+}
+
+// ---- synchronous calls ---------------------------------------------------
+
+/// Every call `name(args)` made in the frame that runs `stmts`: `(name, arg
+/// count)`. A closure called at once (an IIFE) runs in that frame; any other
+/// closure is a function value and is not entered.
+fn each_sync_call_stmts(stmts: &[GoStmt], f: &mut dyn FnMut(&str, usize)) {
+    for s in stmts {
+        match s {
+            GoStmt::Expr(e)
+            | GoStmt::Short(_, e)
+            | GoStmt::Discard(e)
+            | GoStmt::Assign(_, e)
+            | GoStmt::Return(Some(e)) => each_sync_call(e, f),
+            GoStmt::AssignField(b, _, v) => {
+                each_sync_call(b, f);
+                each_sync_call(v, f);
+            }
+            GoStmt::Loop(b) | GoStmt::Scope(b) => each_sync_call_stmts(b, f),
+            GoStmt::If(c, t, e) => {
+                each_sync_call(c, f);
+                each_sync_call_stmts(t, f);
+                each_sync_call_stmts(e, f);
+            }
+            GoStmt::IfTypeAssert { subj, then, .. } => {
+                each_sync_call(subj, f);
+                each_sync_call_stmts(then, f);
+            }
+            GoStmt::VarDecl(..) | GoStmt::Continue | GoStmt::Return(None) | GoStmt::Comment(_) => {}
+        }
+    }
+}
+
+fn each_sync_call(e: &GoExpr, f: &mut dyn FnMut(&str, usize)) {
+    base::ensure_stack(|| match &e.kind {
+        GoExprKind::Call(c, args) => {
+            match &c.kind {
+                GoExprKind::Ident(name) => f(name, args.len()),
+                // An IIFE: its body runs here.
+                GoExprKind::FuncLit(_, _, body) => each_sync_call_stmts(body, f),
+                _ => each_sync_call(c, f),
+            }
+            for a in args {
+                each_sync_call(a, f);
+            }
+        }
+        GoExprKind::Block(body) => each_sync_call_stmts(body, f),
+        // A function value: not entered (see the module docs).
+        GoExprKind::FuncLit(..) => {}
+        GoExprKind::GenericCall(_, _, args) | GoExprKind::SliceLit(_, args) => {
+            for a in args {
+                each_sync_call(a, f);
+            }
+        }
+        GoExprKind::StructLit(_, fields) => {
+            for (_, v) in fields {
+                each_sync_call(v, f);
+            }
+        }
+        GoExprKind::Selector(b, _) | GoExprKind::TypeAssert(b, _) | GoExprKind::Widen(b) => {
+            each_sync_call(b, f)
+        }
+        GoExprKind::Index(b, i) | GoExprKind::Binary(_, b, i) => {
+            each_sync_call(b, f);
+            each_sync_call(i, f);
+        }
+        GoExprKind::Coerce { inner, .. } => each_sync_call(inner, f),
+        GoExprKind::Ident(_)
+        | GoExprKind::IntLit(_)
+        | GoExprKind::FloatLit(_)
+        | GoExprKind::StrLit(_)
+        | GoExprKind::BoolLit(_)
+        | GoExprKind::Nil => {}
+    })
+}
+
+/// Point every synchronous call that `target` maps (`name`, arg count) ->
+/// `Some(twin)` at the twin, with `__skyDepth + 1` appended. The walk is the
+/// one `each_sync_call` makes, so exactly the edges of the graph are rewritten.
+fn rewrite_stmts(stmts: &mut [GoStmt], target: &dyn Fn(&str, usize) -> Option<String>) {
+    for s in stmts {
+        match s {
+            GoStmt::Expr(e)
+            | GoStmt::Short(_, e)
+            | GoStmt::Discard(e)
+            | GoStmt::Assign(_, e)
+            | GoStmt::Return(Some(e)) => rewrite(e, target),
+            GoStmt::AssignField(b, _, v) => {
+                rewrite(b, target);
+                rewrite(v, target);
+            }
+            GoStmt::Loop(b) | GoStmt::Scope(b) => rewrite_stmts(b, target),
+            GoStmt::If(c, t, e) => {
+                rewrite(c, target);
+                rewrite_stmts(t, target);
+                rewrite_stmts(e, target);
+            }
+            GoStmt::IfTypeAssert { subj, then, .. } => {
+                rewrite(subj, target);
+                rewrite_stmts(then, target);
+            }
+            GoStmt::VarDecl(..) | GoStmt::Continue | GoStmt::Return(None) | GoStmt::Comment(_) => {}
+        }
+    }
+}
+
+fn rewrite(e: &mut GoExpr, target: &dyn Fn(&str, usize) -> Option<String>) {
+    base::ensure_stack(|| match &mut e.kind {
+        GoExprKind::Call(c, args) => {
+            for a in args.iter_mut() {
+                rewrite(a, target);
+            }
+            let twin = match &mut c.kind {
+                GoExprKind::Ident(name) => target(name, args.len()),
+                GoExprKind::FuncLit(_, _, body) => {
+                    rewrite_stmts(body, target);
+                    None
+                }
+                _ => {
+                    rewrite(c, target);
+                    None
+                }
+            };
+            if let Some(twin) = twin {
+                let mut ps: Vec<GoTy> = args.iter().map(|a| a.ty.clone()).collect();
+                ps.push(int());
+                let ret = match &c.ty {
+                    GoTy::Func(_, r) => r.clone(),
+                    _ => Box::new(e.ty.clone()),
+                };
+                **c = ident(&twin, GoTy::Func(ps, ret));
+                args.push(next_depth());
+            }
+        }
+        GoExprKind::Block(body) => rewrite_stmts(body, target),
+        GoExprKind::FuncLit(..) => {}
+        GoExprKind::GenericCall(_, _, args) | GoExprKind::SliceLit(_, args) => {
+            for a in args {
+                rewrite(a, target);
+            }
+        }
+        GoExprKind::StructLit(_, fields) => {
+            for (_, v) in fields {
+                rewrite(v, target);
+            }
+        }
+        GoExprKind::Selector(b, _) | GoExprKind::TypeAssert(b, _) | GoExprKind::Widen(b) => {
+            rewrite(b, target)
+        }
+        GoExprKind::Index(b, i) | GoExprKind::Binary(_, b, i) => {
+            rewrite(b, target);
+            rewrite(i, target);
+        }
+        GoExprKind::Coerce { inner, .. } => rewrite(inner, target),
+        GoExprKind::Ident(_)
+        | GoExprKind::IntLit(_)
+        | GoExprKind::FloatLit(_)
+        | GoExprKind::StrLit(_)
+        | GoExprKind::BoolLit(_)
+        | GoExprKind::Nil => {}
+    })
+}
+
+// ---- strongly connected components ---------------------------------------
+
+/// The recursive groups of `graph`: each strongly connected component with
+/// more than one member, or with one member that calls itself. Iterative
+/// Tarjan (a long call chain must not recurse the compiler's own stack).
+/// Deterministic: nodes and edges are visited in sorted order.
+fn recursive_groups(graph: &BTreeMap<String, BTreeSet<String>>) -> Vec<Vec<String>> {
+    let names: Vec<&String> = graph.keys().collect();
+    let index_of: HashMap<&String, usize> =
+        names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+    let succ: Vec<Vec<usize>> = names
+        .iter()
+        .map(|n| {
+            graph[*n]
+                .iter()
+                .filter_map(|m| index_of.get(m).copied())
+                .collect()
+        })
+        .collect();
+    let n = names.len();
+    let mut index = vec![usize::MAX; n];
+    let mut low = vec![0usize; n];
+    let mut on_stack = vec![false; n];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut next = 0usize;
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for root in 0..n {
+        if index[root] != usize::MAX {
+            continue;
+        }
+        // (node, next successor position)
+        let mut work: Vec<(usize, usize)> = vec![(root, 0)];
+        index[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on_stack[root] = true;
+        while let Some(&(v, pos)) = work.last() {
+            if pos < succ[v].len() {
+                let w = succ[v][pos];
+                if let Some(top) = work.last_mut() {
+                    top.1 += 1;
+                }
+                if index[w] == usize::MAX {
+                    index[w] = next;
+                    low[w] = next;
+                    next += 1;
+                    stack.push(w);
+                    on_stack[w] = true;
+                    work.push((w, 0));
+                } else if on_stack[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+                continue;
+            }
+            work.pop();
+            if let Some(&(parent, _)) = work.last() {
+                low[parent] = low[parent].min(low[v]);
+            }
+            if low[v] == index[v] {
+                let mut comp = Vec::new();
+                loop {
+                    let w = stack.pop().expect("Tarjan stack holds the component");
+                    on_stack[w] = false;
+                    comp.push(w);
+                    if w == v {
+                        break;
+                    }
+                }
+                let recursive = comp.len() > 1 || succ[v].contains(&v);
+                if recursive {
+                    let mut g: Vec<String> = comp.iter().map(|&i| names[i].clone()).collect();
+                    g.sort();
+                    out.push(g);
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn g(edges: &[(&str, &[&str])]) -> BTreeMap<String, BTreeSet<String>> {
+        edges
+            .iter()
+            .map(|(n, es)| (n.to_string(), es.iter().map(|e| e.to_string()).collect()))
+            .collect()
+    }
+
+    fn call(name: &str, args: Vec<GoExpr>) -> GoExpr {
+        GoExpr::new(
+            GoExprKind::Call(Box::new(ident(name, GoTy::Any)), args),
+            int(),
+        )
+    }
+
+    fn f(name: &str, body: Vec<GoStmt>) -> GoItem {
+        GoItem::Func(GoFuncDecl {
+            name: name.into(),
+            type_params: vec![],
+            params: vec![GoParam {
+                name: "x".into(),
+                ty: int(),
+            }],
+            ret: int(),
+            body,
+            doc: None,
+        })
+    }
+
+    fn calls_in(items: &[GoItem], func: &str) -> Vec<(String, usize)> {
+        let mut out = Vec::new();
+        for it in items {
+            if let GoItem::Func(g) = it {
+                if g.name == func {
+                    each_sync_call_stmts(&g.body, &mut |n, k| out.push((n.to_string(), k)));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_direct_or_iife_call_is_counted_and_a_closure_is_not() {
+        let x = || ident("x", int());
+        // F calls itself directly and inside an IIFE; G calls itself only
+        // inside a closure value (a lambda passed on).
+        let iife = GoExpr::new(
+            GoExprKind::Call(
+                Box::new(GoExpr::new(
+                    GoExprKind::FuncLit(
+                        vec![],
+                        int(),
+                        vec![GoStmt::Return(Some(call("F", vec![x()])))],
+                    ),
+                    GoTy::Any,
+                )),
+                vec![],
+            ),
+            int(),
+        );
+        let lambda = GoExpr::new(
+            GoExprKind::FuncLit(
+                vec![],
+                int(),
+                vec![GoStmt::Return(Some(call("G", vec![x()])))],
+            ),
+            GoTy::Any,
+        );
+        let mut items = vec![
+            f(
+                "F",
+                vec![
+                    GoStmt::Expr(call("F", vec![x()])),
+                    GoStmt::Return(Some(iife)),
+                ],
+            ),
+            f(
+                "G",
+                vec![GoStmt::Return(Some(call("rt.Lazy", vec![lambda])))],
+            ),
+        ];
+        guard_recursion(&mut items);
+        let names: Vec<String> = items
+            .iter()
+            .filter_map(|i| match i {
+                GoItem::Func(g) => Some(g.name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, vec!["F", "F__skyrec", "G"]);
+        assert_eq!(calls_in(&items, "F"), vec![("F__skyrec".to_string(), 2)]);
+        assert_eq!(
+            calls_in(&items, "F__skyrec"),
+            vec![
+                (GUARD.to_string(), 1),
+                ("F__skyrec".to_string(), 2),
+                ("F__skyrec".to_string(), 2)
+            ]
+        );
+        // G's self-call stays a call of the public G, inside the closure.
+        assert!(calls_in(&items, "G").iter().all(|(n, _)| n != "G__skyrec"));
+    }
+
+    #[test]
+    fn a_recursive_let_group_gets_a_closure_twin() {
+        let fty = GoTy::Func(vec![int()], Box::new(int()));
+        let body = vec![GoStmt::Return(Some(call("go_1", vec![ident("y", int())])))];
+        let mut stmts = vec![
+            GoStmt::VarDecl("go_1".into(), fty.clone()),
+            GoStmt::Assign(
+                "go_1".into(),
+                GoExpr::new(
+                    GoExprKind::FuncLit(
+                        vec![GoParam {
+                            name: "y".into(),
+                            ty: int(),
+                        }],
+                        int(),
+                        body,
+                    ),
+                    fty,
+                ),
+            ),
+        ];
+        local_groups(&mut stmts);
+        assert_eq!(stmts.len(), 4);
+        assert!(
+            matches!(&stmts[1], GoStmt::VarDecl(n, GoTy::Func(ps, _)) if n == "go_1__skyrec" && ps.len() == 2)
+        );
+        let GoStmt::Assign(n, e) = &stmts[2] else {
+            panic!("twin assign")
+        };
+        assert_eq!(n, "go_1__skyrec");
+        let GoExprKind::FuncLit(ps, _, b) = &e.kind else {
+            panic!("closure")
+        };
+        assert_eq!(ps.last().map(|p| p.name.as_str()), Some(DEPTH));
+        let mut seen = Vec::new();
+        each_sync_call_stmts(b, &mut |n, k| seen.push((n.to_string(), k)));
+        assert_eq!(
+            seen,
+            vec![(GUARD.to_string(), 1), ("go_1__skyrec".to_string(), 2)]
+        );
+        assert!(matches!(&stmts[3], GoStmt::Assign(n, _) if n == "go_1"));
+    }
+
+    #[test]
+    fn groups_are_self_loops_and_cycles_only() {
+        let graph = g(&[
+            ("a", &["a"]),
+            ("b", &["c"]),
+            ("c", &["b", "d"]),
+            ("d", &[]),
+            ("e", &["d"]),
+        ]);
+        assert_eq!(
+            recursive_groups(&graph),
+            vec![
+                vec!["a".to_string()],
+                vec!["b".to_string(), "c".to_string()]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_long_chain_does_not_recurse_the_compiler_stack() {
+        let mut graph = BTreeMap::new();
+        for i in 0..200_000usize {
+            let mut s = BTreeSet::new();
+            s.insert(format!("f{:06}", (i + 1) % 200_000));
+            graph.insert(format!("f{i:06}"), s);
+        }
+        let groups = recursive_groups(&graph);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].len(), 200_000);
+    }
+}

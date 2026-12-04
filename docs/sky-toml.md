@@ -285,6 +285,14 @@ legacy key: it still seeds the event limit, but write `Live.withMaxBodyBytes`
 in code instead, and note that `<PREFIX>_LIVE_MAX_BODY_BYTES` can no longer
 raise it.
 
+**Recursion limit (v0.32.6).** A recursion that is not in tail position may
+go 1,262,626 levels deep; past that it is the classified `RecursionLimit` (a
+500 in a server, exit 1 in a CLI), not a fatal Go stack overflow.
+`App.withRecursionLimit n` raises it in code. The operator's
+`<PREFIX>_RECURSION_LIMIT` may only lower it: a higher value, `0` and a value
+that is not a whole number are ignored and logged once
+(`docs/KNOWN_LIMITATIONS.md` #11).
+
 **Server timeouts (v0.32.6).** `SKY_HTTP_READ_HEADER_TIMEOUT`,
 `SKY_HTTP_READ_TIMEOUT`, `SKY_HTTP_WRITE_TIMEOUT` and `SKY_HTTP_IDLE_TIMEOUT`
 (Go durations) set the `Server.listen` timeouts. `0`, a negative value and a

@@ -91,6 +91,19 @@ file = "*"
 rule = "spa-error-redact"
 reason = "v0.32.6 P10a Error redaction for the Sky.Spa client: rust/crates/sky/tests/spa_error_redaction_flow.rs, runtime-go/rt/spa_error_redact_test.go; the rule itself: emit_diff::tests::the_error_redact_rule_reads_back_the_redaction_and_the_wire_hash, the_error_redact_rule_adds_only_its_declarations"
 
+# v0.32.6 P6b: every recursive call group gets a depth twin (`F__skyrec` with
+# a trailing `__skyDepth int` and `rt.RecGuard(__skyDepth)` first), a public
+# wrapper `F` that starts at depth 0, and `(__skyDepth + 1)` on each call inside
+# the group; a recursive `let` group the same with closures. The rule removes
+# the wrappers, the guard statements and the twin declarations, and reads the
+# twin and its calls back as the base's function; any other change still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "recursion-depth-guard"
+reason = "v0.32.6 P6b recursion depth guard (classified RecursionLimit): rust/crates/sky/tests/recursion_depth_guard_flow.rs, runtime-go/rt/rec_depth_test.go; the rule itself: emit_diff::tests::the_recursion_guard_rule_reads_back_only_the_guard"
+
 # v0.32.6 P6: lines where Std.Ai seed arithmetic calls Math.wrapAdd. The tree lowers it to its
 # typed twin rt.Math_wrapAddT; the base compiler has no twin for this new kernel and lowers the
 # erased rt.Math_wrapAdd with an rt.AsInt narrowing. Same lines also carry checked Int helpers.

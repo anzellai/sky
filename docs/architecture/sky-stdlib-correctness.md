@@ -685,7 +685,9 @@ exact runtime shape).
     panics classified `CoerceFailure`; it never returns the unforced value.
   * NOT covered, by design: a recursive call outside a continuation
     (`step (n - 1) |> Task.map f`) runs while the task is built — strict
-    recursion, as in Elm (`docs/KNOWN_LIMITATIONS.md` #9).
+    recursion, as in Elm (`docs/KNOWN_LIMITATIONS.md` #9). Past the
+    recursion limit it is the classified `RecursionLimit` (#11), not a fatal
+    stack overflow.
   * `Step` is decoded by constructor NAME (`SkyName`), never by numeric tag.
     A value that is not a `Step` is a classified `CoerceFailure` panic.
   * `forever t` = `loop (\_ -> t |> map (\_ -> Loop ())) ()`: it re-runs `t`
@@ -723,10 +725,20 @@ compile-growth checks must also measure the actual compiler work and time.
 **Synchronous panic gate (v0.15.43)**: every emitted `func main()`
 starts with `defer rt.LogPanicAndExit()`. A panic in synchronous
 Sky (Sky.Cli / batch / non-server `main`) is recovered, classified
-(DivisionByZero / TypeMismatch / CoerceFailure / etc.), logged with
+(DivisionByZero / NumericOverflow / RecursionLimit / TypeMismatch /
+CoerceFailure / etc., the twelve classes of `classifyPanic`), logged with
 a 4-byte errId, and the process exits 1. Server handlers have a
 per-request defer/recover. The Cmd.perform goroutine wraps
 `rt.SafeGo`.
+
+**Recursion depth gate (v0.32.6)**: Go stops the process on a stack
+overflow, which is not a panic. The compiler gives every recursive group a
+depth twin (`rust/crates/lower/src/lower/rec_depth.rs`) and `rt.RecGuard`
+(`runtime-go/rt/rec_depth.go`) raises the classified `RecursionLimit` past
+1,262,626 levels, so the panic net above sees it. Recursion through a
+function value is not counted (`docs/KNOWN_LIMITATIONS.md` #11). Tests:
+`rust/crates/sky/tests/recursion_depth_guard_flow.rs`,
+`runtime-go/rt/rec_depth_test.go`.
 
 **Verification**: runtime tests in `runtime-go/rt/task_test.go`,
 `retry_test.go`, `task_loop_test.go` (2,000,000 steps under a 1 MB stack cap,
