@@ -1137,8 +1137,8 @@ withEmbedded (App a) =
 -- request (and reads the live stream with `fetch`), no session cookie is set,
 -- and the server stores only a hash of the token. The header is also the CSRF
 -- defence. A full page reload starts a new session, because a navigation
--- cannot carry a header. The operator variable `SKY_LIVE_SESSION_TRANSPORT`
--- (`cookie` / `header`) overrides the builder.
+-- cannot carry a header. It is set in code only: since v0.32.6 the operator
+-- variable `SKY_LIVE_SESSION_TRANSPORT` is ignored (and logged).
 --
 -- Only the `web` / `tablet` targets (Sky.Live) read this. The `web:app`
 -- (Sky.Spa) build refuses it: its RPC and subscription endpoints authenticate
@@ -1321,22 +1321,28 @@ directSendOf_ o =
 -- is not valid (a negative limit, a bad address, a CSP source that is not a
 -- source expression) stops the app at start with an `InvalidInput` error that
 -- names the builder. A later call of the same builder wins.
--- | The largest request body, in bytes, the server reads for the app: a
--- Sky.Spa `/_rpc/<Msg>` call, an `App.api` route, a form post. A larger body
--- is refused with `413` before any of your code runs.
+-- | The largest request body, in bytes, the server reads for the app: an
+-- `App.api` route, a form post (default 1 MiB), and a Sky.Spa `/_rpc/<Msg>`
+-- call (default 3,000,000 bytes, which this can raise, never lower). A larger
+-- body is refused with `413` before any of your code runs; the answer names
+-- the route and this builder. The operator's `SKY_MAX_BODY_BYTES` may only
+-- lower it.
 --
 --     app |> App.withMaxBody (2 * 1024 * 1024)
 --
 -- A route that takes a file ([`withMaxUpload`]) has its own limit. The Sky.Live
--- event limit stays `WebConfig`'s `maxBodyBytes`.
+-- event limit stays `WebConfig`'s `maxBodyBytes` (5 MiB).
 withMaxBody : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
 withMaxBody n appVal =
     withSecurity_ "maxBody" (String.fromInt n) appVal
 
 
 -- | The largest upload, in bytes: a request that carries a file (a Sky.Spa
--- Msg filled by `Ui.onFile` / `Ui.onImage`, a multipart form). A larger one is
--- refused with `413`.
+-- Msg filled by `Ui.onFile` / `Ui.onImage`, a multipart form to a route with
+-- `Server.withMaxUpload`). Default 25 MiB for a Sky.Spa upload Msg. A larger
+-- one is refused with `413`. The operator's `SKY_MAX_UPLOAD_BYTES` may only
+-- lower it. A multipart body to any other route is read as a plain body of at
+-- most 1 MiB and no file is parsed.
 --
 --     app |> App.withMaxUpload (20 * 1024 * 1024)
 withMaxUpload : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
@@ -1448,7 +1454,10 @@ withRpcErrorDetail appVal =
 
 
 -- | The rate of events one session may send: `perSecond` on average, with
--- bursts up to `burst`. Events over it are refused with `429`.
+-- bursts up to `burst`. Events over it are refused with `429` and
+-- `Retry-After`, and the client drops them. The default, 300 per second with
+-- bursts of 600, sits above what the client sends at most (a Canvas
+-- `pointermove` once per animation frame, `onInput` every 150 ms).
 --
 --     app |> App.withEventRate { perSecond = 20, burst = 60 }
 withEventRate : { perSecond : Int, burst : Int } -> App fallback seed page model msg key -> App fallback seed page model msg key
@@ -1459,8 +1468,13 @@ withEventRate rate appVal =
         appVal
 
 
--- | The largest number of live sessions the server keeps. A new visitor over
--- it is refused with `503` until a session ends.
+-- | The largest number of live sessions the server keeps in memory
+-- (default 100000). At the limit a new visitor first takes the place of the
+-- session idle the longest (no open stream, no request for 60 seconds). When
+-- no session is idle, the new visitor is refused with `503` and a
+-- `Retry-After`. A visitor who has a session is never refused. The limit
+-- holds for the memory session store; a database store keeps its sessions in
+-- the database (`withIdleEvict` bounds its memory).
 --
 --     app |> App.withMaxSessions 10000
 withMaxSessions : Int -> App fallback seed page model msg key -> App fallback seed page model msg key

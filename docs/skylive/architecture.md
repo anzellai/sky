@@ -42,7 +42,7 @@ Technical reference for how Sky.Live dispatches events, renders, and diffs. For 
 3. **Event post** — client sends `POST /_sky/event`. The session is resolved from the **cookie only** — the body's `sessionId` is advisory and must match it, so a leaked session id cannot be used to drive someone else's session (see `docs/skylive/input-authority-protocol.md` §Request). Server decodes `msg`, locks the session, runs `update`, diffs, emits patch over SSE.
 
 **Session-id rotation.** When the session's bound user changes (`Live.bindSessionUser`, sliding-auth auto-bind, an account switch) the session is re-keyed to a fresh id (`runtime-go/rt/live_session_rotation.go`). The same session object stays attached to the signing-in tab's SSE connection; that tab gets the new cookie through a one-time ticket on its SSE stream (`POST /_sky/rotate`) or on its next event POST / SSE connect / sky-nav. Every other SSE connection of the session is closed. The old id is kept in the session store as an alias: for 60 s a request carrying only the old cookie is answered `X-Sky-Status: session-rotating` (the client retries), then `session-lost`. A body `sessionId` that is an alias of the cookie's session is accepted and answered with `X-Sky-Sid: <new id>`. The durable snapshot moves to the new id. See `docs/skylive/overview.md#session-ids-change-at-sign-in`.
-**Header session transport (no cookies).** An app that opts in (`App.withSessionTransport HeaderToken`, `Live.withSessionTransport "header"`, or `SKY_LIVE_SESSION_TRANSPORT=header`) carries the session in the `X-Sky-Session` header instead of a cookie. See [Sessions without cookies](#sessions-without-cookies-the-header-transport) below.
+**Header session transport (no cookies).** An app that opts in (`App.withSessionTransport HeaderToken` or `Live.withSessionTransport "header"`, code only since v0.32.6) carries the session in the `X-Sky-Session` header instead of a cookie. See [Sessions without cookies](#sessions-without-cookies-the-header-transport) below.
 
 4. **Cmd dispatch** — if `update` returned a non-none `cmd`, server spawns a goroutine per command. Each goroutine holds the session lock only to apply the resulting `Msg`, not while the task runs — so long-running HTTP requests don't block other events.
 5. **TTL expiry** — sessions expire after `[live] ttl` seconds of inactivity. The store sweeps expired rows periodically. A request from the client and the heartbeat of an open SSE stream are activity. A model change the server makes on its own (a `Sub.every` tick, a topic message, a `Cmd.perform` result) is not. The heartbeat runs every 15 s, or every third of the TTL when the TTL is shorter than 45 s, so an open tab keeps its session alive whatever the TTL.
@@ -700,8 +700,9 @@ app =
 ```
 
 `Live.withSessionTransport "header"` is the same for a `Std.Live` app. The
-operator variable `SKY_LIVE_SESSION_TRANSPORT` (`cookie` / `header`) wins over
-the builder. An unknown value keeps cookies and prints a warning. Nothing
+transport is set in code only: since v0.32.6 the operator variable
+`SKY_LIVE_SESSION_TRANSPORT` is ignored, and a set value is logged once. An
+unknown value keeps cookies and prints a warning. Nothing
 changes for an app that does not opt in.
 
 A complete program (`scripts/doc-examples.sh` checks it):
@@ -830,7 +831,7 @@ custom scheme and sends a cross-site `Origin` lists that origin in
   `/_sky/sub` with the `sky_sid` cookie (`verified<Field>_` helpers), so the
   header transport is Sky.Live only: `App.withSessionTransport` fails the
   `--target web:app` build with that reason, and a server with `Server.rpc`
-  routes refuses to start when `SKY_LIVE_SESSION_TRANSPORT=header` is set.
+  routes refuses to start when the header transport is set.
 - **The Sky Console** (`/_sky/console`) keeps its own cookie-based login.
 - **Your own auth cookies.** `Std.Auth` / `Live.withAuthSliding` set cookies
   of their own; in a cookie-less host, carry the user in the model after a

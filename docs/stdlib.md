@@ -1977,9 +1977,14 @@ compressed = Compression.gzip "large payload"
 
 Compression.zstdCompress payload    -- Task Error String
 Compression.zstdDecompress encoded  -- Task Error String
+Compression.gunzipWith { maxBytes = 256 * 1024 * 1024 } trusted  -- a larger limit
 ```
 
-`compress/gzip` (stdlib) + `klauspost/compress/zstd`.
+`compress/gzip` (stdlib) + `klauspost/compress/zstd`. `gunzip` and
+`zstdDecompress` stop at 64 MiB of output (v0.32.6), so a small compressed
+input cannot fill memory: past it the Task fails with `InvalidInput`, domain
+`"compression"`, code `"TooLarge"`. `gunzipWith { maxBytes }` sets another
+limit for one call.
 
 ### `Std.Image` — backend resize, thumbnail, trim, crop, colour to alpha and animated GIF
 
@@ -2612,7 +2617,7 @@ needs a name, because its port changes each run.
 | `Spa.reportRpcFailure` | `Error -> Cmd msg` | Log a real unhandled RPC failure; a handled client `Err` is never logged |
 
 **Sessions without cookies (v0.27).** `App.withSessionTransport HeaderToken`
-(`Live.withSessionTransport "header"`, or `SKY_LIVE_SESSION_TRANSPORT=header`)
+(`Live.withSessionTransport "header"`; code only since v0.32.6)
 carries the session in the `X-Sky-Session` header instead of the `sky_sid`
 cookie, for hosts that cannot keep cookies. Sky.Live only. See
 [the security model](skylive/architecture.md#sessions-without-cookies-the-header-transport).
@@ -3300,8 +3305,9 @@ sign-out check pass. It is `Nothing` for no session,
 for a cookie that does not verify, and in a `Sky.Http.Server` program. Key a
 per-session rule on `load.session`, never on a raw cookie: a client can
 change its cookie to get a new quota. The operator
-variables `SKY_ADMISSION_RPC_LIMIT` and `SKY_ADMISSION_API_LIMIT` (a whole
-number, `0` for no limit) win over the code. Each refusal is counted in the
+variables `SKY_ADMISSION_RPC_LIMIT` and `SKY_ADMISSION_API_LIMIT` may only
+lower the code's limit, or set one where the code sets none (v0.32.6); `0`
+and a higher value are ignored. Each refusal is counted in the
 `sky_admission_refused_total` metric (labels `class`, `route`, `status`). The
 Sky.Spa client re-sends a `429` / `503` by itself after the `Retry-After`.
 The limits are fixed: an adaptive limit that follows latency is not provided.

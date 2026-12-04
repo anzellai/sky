@@ -372,6 +372,14 @@ func serveWebSocketUpgrade(w http.ResponseWriter, r *http.Request, cfg webSocket
 	}
 	acceptOpts := &websocket.AcceptOptions{OriginPatterns: patterns}
 
+	// The stream cap (conn_caps.go): refused 503 before the upgrade, and the
+	// slot is held until the socket's loop returns.
+	releaseStream, admitted := streamEnter(w, r, streamWebSocket)
+	if !admitted {
+		return
+	}
+	defer releaseStream()
+
 	// The hijacked connection keeps the deadlines net/http armed for the
 	// upgrade request (Server.listen: 30 s). Lift them first, or an idle
 	// socket is cut at 30 s. See stream_deadline.go.

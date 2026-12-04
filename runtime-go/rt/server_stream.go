@@ -353,6 +353,18 @@ func serveStreamingResponse(w http.ResponseWriter, req *http.Request, resp SkyRe
 	applySkyResponseHeaders(w.Header(), req, resp)
 	setSecurityHeaders(w.Header())
 
+	// An event stream (the Sky.Spa `/_sky/sub` push endpoint among them)
+	// holds its connection open: it takes a slot of the stream cap
+	// (conn_caps.go) before the head is committed, so a refusal is still a
+	// 503. The slot is held until the handler returns.
+	if strings.HasPrefix(resp.ContentType, "text/event-stream") {
+		releaseStream, admitted := streamEnter(w, req, streamServerSSE)
+		if !admitted {
+			return
+		}
+		defer releaseStream()
+	}
+
 	status := resp.Status
 	if status == 0 {
 		status = http.StatusOK

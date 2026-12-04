@@ -37,6 +37,23 @@ only a fallback, and it can only make a setting safer.
 | Telemetry paths, query values, client IP | `Sky.Config.withTelemetryQueryKeys` | none (env values ignored) | redacted path, no query, anonymised IP |
 | Desktop web inspector | none | `SKY_WEBVIEW_DEBUG=1` (not in production) | off |
 | Text log lines | none | none | control characters escaped |
+| Request body, `App.api` / `Server` routes | `App.withMaxBody`, `Server.withMaxBody` (route), `Server.withDefaultMaxBody` | `SKY_MAX_BODY_BYTES` (may only lower) | 1 MiB; 413 names the route and the builder, refused before the body is read when the length is declared |
+| Request body, Sky.Spa `/_rpc/<Msg>` | `App.withMaxBody` (may only raise) | `SKY_MAX_BODY_BYTES` (may only lower) | 3,000,000 bytes (the saved-model ceiling) |
+| Upload (Sky.Spa upload Msg, multipart to a `Server.withMaxUpload` route) | `App.withMaxUpload`, `Server.withMaxUpload`, `Server.withDefaultMaxUpload` (a cap) | `SKY_MAX_UPLOAD_BYTES` (may only lower) | 25 MiB for a Sky.Spa upload Msg; multipart on any other route is a plain body of 1 MiB, no files |
+| Sky.Live `/_sky/event` body | `Live.withMaxBodyBytes` (legacy `[live] maxBodyBytes`) | `SKY_LIVE_MAX_BODY_BYTES` (may only lower) | 5 MiB |
+| Upload files on disk | none | none | streamed to `part-<n>` (0600, dir 0700), never the client's name; deleted when the handler's Task ends; 2 GiB across uploads in flight (503 past it) |
+| Multipart fields | none | none | 1 MiB of fields, 1,000 parts; the CSRF token read takes at most 64 KiB and never consumes the body |
+| Request bodies held in memory | none | none | a quarter of the Go memory limit (at least 64 MiB); 503 with `Retry-After` past it |
+| Body throughput | none | none | 8 KiB/s on average after a 10 s grace, else 408 |
+| Sky.Live event rate per session | `App.withEventRate { perSecond, burst }` | none | 300 per second, bursts of 600; 429 with `Retry-After` |
+| Admission limits (`Rpc`, `Api`) | `App.withAdmission` / `Admission.install` | `SKY_ADMISSION_RPC_LIMIT`, `SKY_ADMISSION_API_LIMIT` (may only lower or add one; `0` / `off` ignored) | none |
+| `Server.listen` timeouts | none | `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`, `_WRITE_`, `_IDLE_` (0 refused, 1 s floor) | 10 s, 30 s, 30 s, 120 s |
+| Session transport | `App.withSessionTransport`, `Live.withSessionTransport` (code only) | none (`SKY_LIVE_SESSION_TRANSPORT` ignored) | cookie |
+| Open streams per kind (Live SSE, WebSocket, `text/event-stream` incl. `/_sky/sub`) | none | none | 10,000 per kind |
+| Open streams per client address | none | none | 64 (global cap only behind an untrusted proxy) |
+| Live sessions in the memory store | `App.withMaxSessions` / `Live.withMaxSessions` | none | 100,000; sessions idle for 60 s with no stream evicted first, then 503 |
+| Decompressed output (`gunzip`, `zstdDecompress`) | `Compression.gunzipWith { maxBytes }` | none | 64 MiB (`TooLarge`, domain `"compression"`) |
+| Request-time schema changes (Auth revocation, telemetry) | none | none | once per database handle; without DDL rights the existing schema is read |
 
 ## Supply chain verification
 

@@ -363,9 +363,11 @@ withIdleEvict =
 -- | Maximum bytes accepted on a single TEA event request (the channel that
 -- also carries `Event.onFile` / `Event.onImage` base64 uploads). Default 5 MiB.
 --
--- Same precedence order as `withPort`: operator env `SKY_LIVE_MAX_BODY_BYTES`
--- (shell or `.env`) → this call → `[live] maxBodyBytes` in `sky.toml` → 5 MiB.
--- A non-positive or unparseable value at one layer falls through to the next.
+-- This call → the legacy `[live] maxBodyBytes` in `sky.toml` → 5 MiB. The
+-- operator's `SKY_LIVE_MAX_BODY_BYTES` (shell or `.env`) may only LOWER the
+-- result (v0.32.6). A larger body is refused with `413` before it is read, and
+-- the body must arrive at a minimum throughput (8 KiB/s after 10 s), else
+-- `408`.
 withMaxBodyBytes : Int -> AppConfig model msg -> AppConfig model msg
 withMaxBodyBytes =
     Ffi.kernel "Live_withMaxBodyBytes"
@@ -431,8 +433,9 @@ withEmbedded =
 -- page carries a session token; the client sends it in the `X-Sky-Session`
 -- header on every request and reads the SSE stream with `fetch`. No session
 -- cookie is set, the store keeps only a hash of the token, and the header is
--- the CSRF defence. A full page reload starts a new session. The operator
--- variable `SKY_LIVE_SESSION_TRANSPORT` overrides this. See
+-- the CSRF defence. A full page reload starts a new session. It is set in
+-- code only: the operator variable `SKY_LIVE_SESSION_TRANSPORT` is ignored
+-- since v0.32.6. See
 -- docs/skylive/architecture.md.
 withSessionTransport : String -> AppConfig model msg -> AppConfig model msg
 withSessionTransport =
@@ -650,7 +653,8 @@ withRpcErrorDetail cfg =
     withSecuritySetting_ "rpcErrorDetail" "on" cfg
 
 
--- | The event rate one session may send (`App.withEventRate`).
+-- | The event rate one session may send (`App.withEventRate`). Default 300
+-- per second, bursts of 600.
 withEventRate : { perSecond : Int, burst : Int } -> AppConfig model msg -> AppConfig model msg
 withEventRate rate cfg =
     withSecuritySetting_
@@ -659,7 +663,9 @@ withEventRate rate cfg =
         cfg
 
 
--- | The largest number of live sessions (`App.withMaxSessions`).
+-- | The largest number of live sessions in memory (`App.withMaxSessions`,
+-- default 100000). At the limit the session idle the longest is evicted for
+-- a new visitor; with none idle, the new visitor gets `503`.
 withMaxSessions : Int -> AppConfig model msg -> AppConfig model msg
 withMaxSessions n cfg =
     withSecuritySetting_ "maxSessions" (String.fromInt n) cfg

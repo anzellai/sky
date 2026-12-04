@@ -449,7 +449,7 @@ retry code and no network banner (v0.27.3, `runtime-go/rt/spa_retry.go`).
   client treats it as transient and re-sends it after the `Retry-After`. The
   build carries the policy into the backend's boot (the argument must be a
   value the backend can compute). `SKY_ADMISSION_RPC_LIMIT` /
-  `SKY_ADMISSION_API_LIMIT` override the limits. The limits are fixed: an
+  `SKY_ADMISSION_API_LIMIT` may only lower the limits (v0.32.6). The limits are fixed: an
   adaptive limit is not provided.
 - **Protecting a recovering server.** A retry token bucket per origin (10
   tokens; a failure costs 1, a success refunds 0.1; below 5 no automatic

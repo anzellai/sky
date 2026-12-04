@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -96,14 +95,16 @@ func firstHeaderValues(h http.Header) (names, values []string) {
 }
 
 func dispatchSkyHandler(w http.ResponseWriter, req *http.Request, handler any, paramNames []string) {
-	dispatchSkyHandlerAdmitted(w, req, handler, paramNames, nil)
+	dispatchSkyHandlerAdmitted(w, req, handler, paramNames, nil, routeRef{method: req.Method, pattern: req.URL.Path, kind: kindServer})
 }
 
 // dispatchSkyHandlerAdmitted is dispatchSkyHandler for a route behind the
 // admission gate (admission_http.go): the request is built once, then the
 // policy's hook decides with it, then the handler runs. A nil ticket is no
-// gate.
-func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handler any, paramNames []string, ticket *admissionTicket) {
+// gate. route names the route (its method and pattern as registered, the key
+// of its Server.withMaxBody / withMaxUpload settings) and its kind, which
+// pick the body limit (body_limits.go).
+func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handler any, paramNames []string, ticket *admissionTicket, route routeRef) {
 	// The mux set req.Pattern. Record it now, so a panic report and
 	// Middleware.withLogging inside the handler see the route template, not
 	// the raw path (telemetry_url.go).
@@ -135,8 +136,15 @@ func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handle
 	// Std.Analytics state is per visitor for every Sky handler (a Sky.Spa
 	// /_rpc call included), not one process-wide state (analytics_kernel.go).
 	defer analyticsEnterRequest(req)()
-	// Bound body read to prevent memory exhaustion.
-	req.Body = http.MaxBytesReader(w, req.Body, serverMaxBodyBytes)
+	// The body limit of the route kind (body_limits.go): a declared
+	// Content-Length over it, or a body the memory budget cannot hold, is
+	// refused here, before the body is read.
+	plan := planBody(route, isMultipartRequest(req))
+	reservation, admitted := admitBody(w, req, plan)
+	if !admitted {
+		return
+	}
+	defer reservation.release()
 
 	skyReq := SkyRequest{
 		Method:     req.Method,
@@ -152,11 +160,33 @@ func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handle
 		skyReq.Cookies[ck.Name] = ck.Value
 	}
 	skyReq.Headers = canonicalRequestHeaders(req.Header, req.Host)
-	if req.Body != nil {
-		bodyBytes, err := io.ReadAll(req.Body)
-		if err != nil {
-			w.WriteHeader(413) // Payload Too Large
-			fmt.Fprint(w, "request body too large")
+	// The upload-set header is the runtime's own (uploads.go): a client
+	// cannot name another request's files.
+	for k := range skyReq.Headers {
+		if strings.EqualFold(k, uploadHeaderName) {
+			delete(skyReq.Headers, k)
+		}
+	}
+	if req.Method == "POST" || req.Method == "PUT" || req.Method == "PATCH" {
+		skyReq.Form = make(map[string]string)
+	}
+	if plan.upload && plan.multipart {
+		// An upload route: the one multipart parse (begun by the CSRF
+		// middleware when it read the form token) goes on here. Fields go
+		// to Server.formValue, files to disk for Server.uploads, and the
+		// files are deleted when the handler's Task ends.
+		if skyReq.Form == nil {
+			skyReq.Form = make(map[string]string)
+		}
+		token, cleanup, ok := readMultipart(w, req, plan, skyReq.Form)
+		if !ok {
+			return
+		}
+		defer cleanup()
+		skyReq.Headers[uploadHeaderName] = token
+	} else if req.Body != nil {
+		bodyBytes, ok := readWholeBody(w, req, plan)
+		if !ok {
 			return
 		}
 		skyReq.Body = string(bodyBytes)
@@ -164,7 +194,6 @@ func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handle
 	// Parse form data (application/x-www-form-urlencoded)
 	// from the body so Server.formValue works.
 	if req.Method == "POST" || req.Method == "PUT" || req.Method == "PATCH" {
-		skyReq.Form = make(map[string]string)
 		ct := req.Header.Get("Content-Type")
 		if strings.HasPrefix(ct, "application/x-www-form-urlencoded") || ct == "" {
 			vals, err := url.ParseQuery(skyReq.Body)
@@ -570,25 +599,27 @@ func serverRouteMux(routeList []any) (mux *http.ServeMux, rootFiles http.Handler
 					return
 				}
 				defer ticket.release()
-				dispatchSkyHandlerAdmitted(w, req, handler, paramNames, ticket)
+				dispatchSkyHandlerAdmitted(w, req, handler, paramNames, ticket, routeRef{method: rpcMethod, pattern: rpcRoute, kind: kindRpc})
 			})
 			continue
 		}
 		if route.Api {
 			// Server.api / App.api: behind the admission gate's Api class.
 			apiRoute := route.Path
+			apiMethod := route.Method
 			mux.HandleFunc(muxPattern, func(w http.ResponseWriter, req *http.Request) {
 				ticket, ok := admissionEnter(w, admissionApi, apiRoute)
 				if !ok {
 					return
 				}
 				defer ticket.release()
-				dispatchSkyHandlerAdmitted(w, req, handler, paramNames, ticket)
+				dispatchSkyHandlerAdmitted(w, req, handler, paramNames, ticket, routeRef{method: apiMethod, pattern: apiRoute, kind: kindApi})
 			})
 			continue
 		}
+		plainRef := routeRef{method: route.Method, pattern: route.Path, kind: kindServer}
 		mux.HandleFunc(muxPattern, func(w http.ResponseWriter, req *http.Request) {
-			dispatchSkyHandler(w, req, handler, paramNames)
+			dispatchSkyHandlerAdmitted(w, req, handler, paramNames, nil, plainRef)
 		})
 	}
 	registerSharedPathPreflights(mux, routeList, pathRouteCount)
@@ -704,7 +735,7 @@ func registerSharedPathPreflights(mux *http.ServeMux, routeList []any, pathRoute
 							req.SetPathValue(name, req.PathValue(paramNames[i]))
 						}
 					}
-					dispatchSkyHandler(w, req, rt.Handler, own)
+					dispatchSkyHandlerAdmitted(w, req, rt.Handler, own, nil, routeRef{method: rt.Method, pattern: rt.Path, kind: kindServer})
 					return
 				}
 			}
@@ -715,17 +746,19 @@ func registerSharedPathPreflights(mux *http.ServeMux, routeList []any, pathRoute
 }
 
 // rpcRefusesHeaderSessions reports why a route set with a Server.rpc route
-// cannot run under SKY_LIVE_SESSION_TRANSPORT=header, or nil.
+// cannot run under the header session transport, or nil. Since v0.32.6 the
+// transport is set in code only (SKY_LIVE_SESSION_TRANSPORT is ignored), so
+// only a code-set value (a Sky.Config value, a seeded one) reaches here.
 func rpcRefusesHeaderSessions(routes []any) error {
 	if resolveSessionTransport("") != sessionTransportHeader {
 		return nil
 	}
 	for _, r := range routes {
 		if sr, ok := r.(SkyRoute); ok && sr.Rpc {
-			return fmt.Errorf("SKY_LIVE_SESSION_TRANSPORT=header is set, but this server has "+
+			return fmt.Errorf("the header session transport is set, but this server has "+
 				"Server.rpc routes (%s %s; a Sky.Spa backend has one per Msg). They authenticate "+
 				"with the sky_sid session cookie, and the header session transport is Sky.Live "+
-				"only. Unset SKY_LIVE_SESSION_TRANSPORT for this server, or build the app for "+
+				"only. Remove the header transport for this server, or build the app for "+
 				"--target web (Sky.Live)", sr.Method, sr.Path)
 		}
 	}
@@ -745,8 +778,8 @@ func serverListenRun(port any, routes any) any {
 	p := AsInt(port)
 	// The header session transport is Sky.Live's (live_session_header.go). A
 	// Server.rpc route (every Sky.Spa `/_rpc/<Msg>`, and `/_sky/sub`)
-	// authenticates with the session COOKIE, so an operator who set
-	// SKY_LIVE_SESSION_TRANSPORT=header for a Sky.Spa backend would get a
+	// authenticates with the session COOKIE, so the header transport set for
+	// a Sky.Spa backend would give a
 	// server whose every RPC is anonymous in a cookie-less host. Refuse to
 	// start, and say why, rather than serve that.
 	if err := rpcRefusesHeaderSessions(AsList(routes)); err != nil {
@@ -846,10 +879,10 @@ func serverListenRun(port any, routes any) any {
 		// listeners cannot drift. See resolveBindHost (live.go).
 		Addr:              joinBindAddr(bindHost, p),
 		Handler:           listenerHandler,
-		ReadHeaderTimeout: httpEnvTimeout("SKY_HTTP_READ_HEADER_TIMEOUT", serverReadHeaderTimeout),
-		ReadTimeout:       httpEnvTimeout("SKY_HTTP_READ_TIMEOUT", serverReadTimeout),
-		WriteTimeout:      httpEnvTimeout("SKY_HTTP_WRITE_TIMEOUT", serverWriteTimeout),
-		IdleTimeout:       httpEnvTimeout("SKY_HTTP_IDLE_TIMEOUT", serverIdleTimeout),
+		ReadHeaderTimeout: serverTimeout("SKY_HTTP_READ_HEADER_TIMEOUT", serverReadHeaderTimeout),
+		ReadTimeout:       serverTimeout("SKY_HTTP_READ_TIMEOUT", serverReadTimeout),
+		WriteTimeout:      serverTimeout("SKY_HTTP_WRITE_TIMEOUT", serverWriteTimeout),
+		IdleTimeout:       serverTimeout("SKY_HTTP_IDLE_TIMEOUT", serverIdleTimeout),
 		MaxHeaderBytes:    serverMaxHeaderBytes,
 	}
 	// Under `--embed` the supervisor in pg_embed.go owns the shutdown

@@ -33,6 +33,7 @@ package rt
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -91,17 +92,79 @@ func canonicalSub(v any) string {
 
 // ─── DDL: self-create + idempotent migrate ─────────────────────────
 
+// ddlOnce runs a schema statement at most once per database handle
+// (v0.32.6). The revocation gate reads on every request, and before this it
+// ran `CREATE TABLE IF NOT EXISTS` (and, on PostgreSQL, an `ALTER TABLE`
+// that takes an ACCESS EXCLUSIVE lock) on every read. A success is kept; a
+// refusal because the role has no DDL right is kept too and logged once, so
+// a read-only role does not retry the DDL on every request (the read then
+// runs against whatever schema exists). Any other failure is not kept: the
+// next call tries again.
+var ddlOnce = struct {
+	mu   sync.Mutex
+	done map[ddlOnceKey]error
+}{done: map[ddlOnceKey]error{}}
+
+type ddlOnceKey struct {
+	conn *sql.DB
+	name string
+}
+
+// ddlDenied is the kept outcome of a DDL the role may not run.
+type ddlDenied struct{ err error }
+
+func (d ddlDenied) Error() string { return d.err.Error() }
+
+// runDDLOnce runs fn once per (handle, name). It returns nil once fn has
+// succeeded, a ddlDenied when the role has no DDL right, else fn's error.
+func runDDLOnce(conn *sql.DB, name string, fn func() error) error {
+	k := ddlOnceKey{conn, name}
+	ddlOnce.mu.Lock()
+	defer ddlOnce.mu.Unlock()
+	if err, ok := ddlOnce.done[k]; ok {
+		return err
+	}
+	err := fn()
+	switch {
+	case err == nil:
+		ddlOnce.done[k] = nil
+	case isDDLPermissionErr(err):
+		denied := ddlDenied{err}
+		ddlOnce.done[k] = denied
+		fmt.Fprintf(os.Stderr, "[sky.auth] WARN the database role may not run the %s schema "+
+			"change (%v); the revocation gate reads the schema that exists. Run the "+
+			"change once as an owner role.\n", name, err)
+		return denied
+	}
+	return err
+}
+
+// isDDLPermissionErr recognises "this role may not change the schema":
+// PostgreSQL 42501 insufficient_privilege / "must be owner", SQLite's
+// read-only database.
+func isDDLPermissionErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return containsFold(msg, "permission denied") || containsFold(msg, "42501") ||
+		containsFold(msg, "must be owner") || containsFold(msg, "readonly database") ||
+		containsFold(msg, "read-only database") || containsFold(msg, "attempt to write a readonly")
+}
+
 // ensureRevocationsTable self-creates sky_revocations on first use, exactly as
 // Auth_register self-creates users. Dialect-safe (no dialect-specific column
 // types). No auto-prune — the row count is bounded by the number of revoked
 // users, and a TTL-parameterised prune is a footgun (a short app-side TTL would
-// resurrect a still-revoked user).
+// resurrect a still-revoked user). Once per handle (runDDLOnce).
 func ensureRevocationsTable(d *SkyDb) error {
-	_, err := d.conn.Exec(`CREATE TABLE IF NOT EXISTS sky_revocations (
+	return runDDLOnce(d.conn, "sky_revocations", func() error {
+		_, err := d.conn.Exec(`CREATE TABLE IF NOT EXISTS sky_revocations (
 		user_id TEXT PRIMARY KEY,
 		revoked_at BIGINT NOT NULL
 	)`)
-	return err
+		return err
+	})
 }
 
 // ensureUsersDisabledColumn adds users.disabled_at idempotently to a table that
@@ -111,17 +174,20 @@ func ensureRevocationsTable(d *SkyDb) error {
 //     "duplicate column" error a second call raises.
 //
 // A users table created AFTER this feature already carries the column (see
-// Auth_register), so this is a no-op there.
+// Auth_register), so this is a no-op there. Once per handle (runDDLOnce); a
+// missing users table is not kept, so a table created later is migrated.
 func ensureUsersDisabledColumn(d *SkyDb) error {
-	if d.driver == "pgx" {
-		_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at BIGINT`)
+	return runDDLOnce(d.conn, "users.disabled_at", func() error {
+		if d.driver == "pgx" {
+			_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at BIGINT`)
+			return err
+		}
+		_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN disabled_at BIGINT`)
+		if err != nil && isDuplicateColumnErr(err) {
+			return nil // already present — idempotent
+		}
 		return err
-	}
-	_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN disabled_at BIGINT`)
-	if err != nil && isDuplicateColumnErr(err) {
-		return nil // already present — idempotent
-	}
-	return err
+	})
 }
 
 // isDuplicateColumnErr recognises the SQLite "duplicate column name" error so a
@@ -169,13 +235,18 @@ func containsFold(haystack, needle string) bool {
 // shared table, or (0, false) when the user has no revocation row. FRESH read —
 // no session-blob copy.
 func authRevokedAt(d *SkyDb, uid string) (int64, bool, error) {
-	if err := ensureRevocationsTable(d); err != nil {
+	if err := ensureRevocationsTable(d); err != nil && !isDDLDenied(err) {
 		return 0, false, err
 	}
 	var revokedAt int64
 	q := fmt.Sprintf("SELECT revoked_at FROM sky_revocations WHERE user_id = %s", d.placeholder(1))
 	err := d.conn.QueryRow(q, uid).Scan(&revokedAt)
 	if err == sql.ErrNoRows {
+		return 0, false, nil
+	}
+	if err != nil && isMissingRevocationsErr(err) {
+		// The role could not create the table and nobody else did: no
+		// revocation was ever written through this database.
 		return 0, false, nil
 	}
 	if err != nil {
@@ -202,7 +273,7 @@ func authIsRevoked(d *SkyDb, uid string, iat int64) (bool, error) {
 // `users` table at all — that is "not banned via this mechanism", NOT an error,
 // so a missing table reads false.
 func authIsDisabled(d *SkyDb, uid string) (bool, error) {
-	if err := ensureUsersDisabledColumn(d); err != nil {
+	if err := ensureUsersDisabledColumn(d); err != nil && !isDDLDenied(err) {
 		if isMissingTableErr(err) {
 			return false, nil // no built-in users table → disable-ban not in play
 		}
@@ -218,12 +289,28 @@ func authIsDisabled(d *SkyDb, uid string) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		if isMissingTableErr(err) {
+		// A missing users table, or (for a role that may not add it) a
+		// missing disabled_at column: nobody was disabled through it.
+		if isMissingTableErr(err) || containsFold(err.Error(), "no such column") ||
+			(containsFold(err.Error(), "disabled_at") && containsFold(err.Error(), "does not exist")) {
 			return false, nil
 		}
 		return false, err
 	}
 	return disabledAt.Valid && disabledAt.Int64 > 0, nil
+}
+
+// isDDLDenied reports a kept "the role may not change the schema" outcome.
+func isDDLDenied(err error) bool {
+	var d ddlDenied
+	return errors.As(err, &d)
+}
+
+// isMissingRevocationsErr recognises "sky_revocations does not exist".
+func isMissingRevocationsErr(err error) bool {
+	msg := err.Error()
+	return containsFold(msg, "no such table") || containsFold(msg, "undefined table") ||
+		(containsFold(msg, "does not exist") && containsFold(msg, "sky_revocations"))
 }
 
 // isMissingTableErr recognises "no users table exists" across SQLite

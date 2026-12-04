@@ -190,6 +190,12 @@ sequence =
 -- the remaining tasks to complete naturally.  Successful results
 -- preserve input list order.  Useful for parallel I/O where one
 -- failure should abort the whole batch.
+--
+-- `parallel` starts every task at once. Use it for a short list whose length
+-- your own code fixes. When the length comes from a request (the items of a
+-- client's upload, the rows of a query, the ids in a JSON body), use
+-- [`parallelN`]: a client that sends 50,000 items would otherwise start
+-- 50,000 goroutines and as many database or HTTP connections at once.
 parallel : List (Task e a) -> Task e (List a)
 parallel =
     Ffi.kernel "Task_parallel"
@@ -203,6 +209,12 @@ parallel =
 -- count at 16.  Same result contract as `parallel` — input list order is
 -- preserved and the first `Err` short-circuits (the doomed batch's tail is
 -- never launched).  `limit` is clamped to at least 1.
+--
+-- Use it for every fan-out whose length a client controls, and pick the
+-- limit from what the work holds: the database pool size for queries, a few
+-- per remote host for HTTP calls, the core count for CPU work.
+--
+--     Task.parallelN 8 (List.map fetchItem ids)
 parallelN : Int -> List (Task e a) -> Task e (List a)
 parallelN =
     Ffi.kernel "Task_parallelN"
