@@ -1047,7 +1047,37 @@ Found while merging P3 and PB:
 
 ### P16: Partial core oracle
 
-<!-- P16: pending -->
+- **`xtask oracle`, a partial reference oracle for the pure core.** A
+  small-step evaluator (a CEK machine) over the resolved HIR states the value
+  of `checkValue : String`, or the classified failure, of each program in its
+  subset. The gate builds the same module with the compiler, runs the Go and
+  compares: the same string, or the same failure (NumericOverflow,
+  DivisionByZero). Stdlib functions written in Sky run from their own HIR;
+  the kernels it models are written from the Go runtime's definitions
+  (checked Int, total `//` and `%`, `modBy` with the divisor's sign,
+  code-point strings, `String.toInt`), and bind lines over `Maybe` and
+  `Result` follow the value. Programs come from the welltyped generator
+  (`main` rendered by `checkValue`), the corpus's single-module behavioural
+  cases (taken round-robin over the strata; the oracle must also agree with
+  the corpus generator's constructed value) and 23 fixtures that pin the
+  classified failures and the total operations. What is outside the subset
+  (Float rendering, `Dict`, effects, FFI, the recursion limit, other kernels)
+  is listed in `docs/tooling/oracle.md` and never compared.
+- **Gates.** `oracle` (T1, release `gate-t1-2`: 293 programs, budget 900 s,
+  22 s on a laptop) and `oracle-deep` (T3, nightly `harness-t3` and release
+  `gate-app`: 3,473 programs, budget 2,400 s, 135 s on a laptop). The
+  assertion count is exact (one per program). Falsifier: `oracle.flip-add` /
+  `oracle-deep.flip-add` turn the first `rt.AddInt(` of fixture `add`'s
+  emitted Go into `rt.SubInt(` and rebuild it; the compiled program prints 38
+  where the oracle says 42.
+- **What it found.** No divergence between the oracle and the compiled Go in
+  3,473 programs. The corpus generator's expected values agree with the
+  oracle in every in-subset case. Building it found one oracle model error
+  (a `let` destructure's binders are its pattern's variables), fixed before
+  the first comparison.
+- Runtime narrowing: none. The oracle reads the HIR and runs the built
+  programs; it emits no code.
+- Docs: `docs/tooling/oracle.md`, `docs/README.md`.
 
 
 ### P17: Docs and release

@@ -5186,6 +5186,64 @@ pub fn illtyped_deep(ctx: &GateCtx) -> GateOutcome {
     illtyped_n(ctx, ILLTYPED_DEEP_COUNT)
 }
 
+/// The `oracle` gate (`crate::oracle`, v0.32.6 P16): every fixture, and a
+/// fixed number of in-subset programs from the well-typed generator and from
+/// the corpus, each compared with the compiled Go. One assertion per program.
+pub const ORACLE_EXPECTED: u64 = (crate::oracle::fixtures::FIXTURES.len()
+    + crate::oracle::RELEASE_WELLTYPED
+    + crate::oracle::RELEASE_CORPUS) as u64;
+/// The nightly and release `oracle-deep` gate.
+pub const ORACLE_DEEP_EXPECTED: u64 = (crate::oracle::fixtures::FIXTURES.len()
+    + crate::oracle::DEEP_WELLTYPED
+    + crate::oracle::DEEP_CORPUS) as u64;
+
+fn oracle_n(ctx: &GateCtx, n_wt: usize, n_corpus: usize, tag: &str) -> GateOutcome {
+    let scratch = std::env::temp_dir().join(format!("sky-{tag}-{}", std::process::id()));
+    let r = crate::oracle::differential(&ctx.repo_root, n_wt, n_corpus, &scratch);
+    let _ = std::fs::remove_dir_all(&scratch);
+    match r {
+        Err(e) => GateOutcome::new(false, 0, e),
+        Ok(r) if r.divergences.is_empty() => GateOutcome::new(
+            true,
+            r.compared as u64,
+            format!(
+                "{} programs: the oracle and the compiled Go agree ({} build(s), {} left out of the subset)",
+                r.compared,
+                r.builds,
+                r.outside.len()
+            ),
+        ),
+        Ok(r) => {
+            let shown: Vec<&str> = r.divergences.iter().take(8).map(String::as_str).collect();
+            GateOutcome::new(
+                false,
+                r.compared as u64,
+                format!("{} divergence(s): {}", r.divergences.len(), shown.join("; ")),
+            )
+        }
+    }
+}
+
+/// The partial reference oracle against the compiled Go, per change and release.
+pub fn oracle(ctx: &GateCtx) -> GateOutcome {
+    oracle_n(
+        ctx,
+        crate::oracle::RELEASE_WELLTYPED,
+        crate::oracle::RELEASE_CORPUS,
+        "oracle",
+    )
+}
+
+/// The partial reference oracle, nightly and release (more programs).
+pub fn oracle_deep(ctx: &GateCtx) -> GateOutcome {
+    oracle_n(
+        ctx,
+        crate::oracle::DEEP_WELLTYPED,
+        crate::oracle::DEEP_CORPUS,
+        "oracle-deep",
+    )
+}
+
 /// The projects `spa-forge` sends forged RPCs to, with the (route, caller,
 /// round) checks each one makes: the fixture with a signed session and a
 /// guard (3 routes x 2 callers x 3 rounds), and two Sky.Spa examples with no

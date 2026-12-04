@@ -132,6 +132,8 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   states, falsifying mutations and budgets.
 * [`tooling/leak-gate.md`](tooling/leak-gate.md): the memory and CPU leak
   gate (`xtask leak-gate`), its six apps, its profiles and how to run it.
+* [`tooling/oracle.md`](tooling/oracle.md): the reference oracle for the pure
+  core (`xtask oracle`), its subset and what is outside it.
 
 ## Operations
 

@@ -569,6 +569,52 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::illtyped_deep,
     },
+    // v0.32.6 P16: the partial reference oracle for the pure core
+    // (`crate::oracle`, docs/tooling/oracle.md). A small-step HIR evaluator
+    // states each in-subset program's value or classified failure; the gate
+    // builds the same module with the compiler and runs the Go.
+    Gate {
+        name: "oracle",
+        tier: Tier::T1,
+        platforms: UNIX,
+        budget_s: 900,
+        expected: bodies::ORACLE_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "partial reference oracle: the HIR evaluator and the compiled Go agree on every in-subset program",
+        mutations: Mutations::new(&[Mutation {
+            id: "oracle.flip-add",
+            description: "turn the first checked Int + (rt.AddInt) of fixture add's emitted Go \
+                          into a - (rt.SubInt) and rebuild it; the compiled program prints 38 \
+                          where the oracle says 42, so the comparison must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "rust/crates/xtask/src/oracle/mod.rs",
+                from: "const FLIP_ADD_IN_EMITTED_GO: bool = false;",
+                to: "const FLIP_ADD_IN_EMITTED_GO: bool = true;",
+            },
+        }]),
+        body: bodies::oracle,
+    },
+    Gate {
+        name: "oracle-deep",
+        tier: Tier::T3,
+        platforms: UNIX,
+        budget_s: 2400,
+        expected: bodies::ORACLE_DEEP_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "partial reference oracle, 3000 generated programs and 450 corpus cases (nightly and release)",
+        mutations: Mutations::new(&[Mutation {
+            id: "oracle-deep.flip-add",
+            description: "turn the first checked Int + (rt.AddInt) of fixture add's emitted Go \
+                          into a - (rt.SubInt) and rebuild it; the compiled program prints 38 \
+                          where the oracle says 42, so the comparison must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "rust/crates/xtask/src/oracle/mod.rs",
+                from: "const FLIP_ADD_IN_EMITTED_GO: bool = false;",
+                to: "const FLIP_ADD_IN_EMITTED_GO: bool = true;",
+            },
+        }]),
+        body: bodies::oracle_deep,
+    },
     // v0.32.6 P15b: forged RPCs against the built Sky.Spa backend.
     Gate {
         name: "spa-forge",

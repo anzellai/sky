@@ -621,6 +621,10 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     // v0.32.6 P15b: generated ill-typed programs, one mutation each.
     ("illtyped", &["compiler.reject", "compiler.infer"]),
     ("illtyped-deep", &["compiler.reject", "compiler.infer"]),
+    // v0.32.6 P16: the reference oracle's value / classified-failure
+    // differential against the compiled Go.
+    ("oracle", &["lang.constructs", "runtime.panic-classes"]),
+    ("oracle-deep", &["lang.constructs", "runtime.panic-classes"]),
     (
         "conformance",
         &["db.sqlite", "db.codec-store", "auth.password-session"],
