@@ -415,8 +415,8 @@ Each security setting is a builder in code (v0.32.6). No setting has a
 | `App.withTrustedProxies [ "10.0.0.0/8" ]` | The proxies (IP or CIDR) whose `X-Forwarded-For` / `X-Forwarded-Proto` the app reads. Other peers' headers are ignored. |
 | `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range. |
 | `App.withHsts (Hsts.on 31536000)` | `Strict-Transport-Security`, over HTTPS only (`Std.Hsts`: `on`, `subdomains`, `off`). |
-| `App.withCsp Csp.policy` | `Content-Security-Policy` (`Std.Csp`: `policy` is strict; `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`, `allowFormAction` add sources; `off` sends none). |
-| `App.withFrameAncestors [ "'self'" ]` | Who may show the app in a frame. `[]` allows no frame. |
+| `App.withCsp Csp.policy` | `Content-Security-Policy` (`Std.Csp`: `policy` is strict and is sent by default; `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`, `allowFormAction` add sources; `off` sends none, code only). |
+| `App.withFrameAncestors [ "'self'" ]` | Who may show the app in a frame (default `'self'`). `[]` allows no frame. Another origin also makes the session cookies `SameSite=None`. Code only. |
 | `App.withConsoleEmbedOrigin origin` | The one origin that may show the Sky Console in a frame. |
 | `App.withSession "session"` | The model field that holds the signed-in session (`web:app`). |
 | `App.withPublicRpc [ "SignIn" ]` | The Msgs a `web:app` client may send with no session. |
@@ -439,7 +439,12 @@ argument must be a value the backend can compute (a literal or a top-level
 value). Terminal targets ignore them. A value that is not valid (a negative
 limit, an address that is not an IP or CIDR range, a CSP source that is not a
 source expression) stops the app at start with an `InvalidInput` error that
-names the builder. A later call of the same builder wins. See
+names the builder. A later call of the same builder wins. The environment
+may only make a setting safer: `SKY_CSP=off`, `SKY_LIVE_FRAME_ANCESTORS` and
+`SKY_CSRF=off` are logged and ignored. A `POST` to an `App.api` route that
+carries cookies and no `Authorization` header must come from the app's own
+origin (403 otherwise); `Server.crossSitePost` marks a route that takes a
+cross-site callback. See
 `sky doc Std.App`, `sky doc Std.Csp` and `sky doc Std.Hsts`.
 
 ## Surviving a restart — `App.withDurable`

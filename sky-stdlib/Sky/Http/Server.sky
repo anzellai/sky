@@ -366,6 +366,11 @@ cookie =
 -- Every cookie a response carries reaches the wire, one `Set-Cookie` line
 -- each. `resp.headers` shows them under "Set-Cookie", joined by a newline.
 --
+-- The name must be a token and the value printable ASCII with no space,
+-- `"`, `,`, `;` or `\` (v0.32.6). A cookie that breaks this rule turns the
+-- response into a 500, and the error is logged (`http.invalid-cookie`).
+-- Encode such a value first (`Encoding.urlEncode`).
+--
 -- Before v0.27.0 `withCookie` was typed `any` and took three shapes. It was
 -- an unchecked cast: any arguments type-checked, and a result used at any
 -- type failed at run time. The pre-built `Cookie` form is now `addCookie`;
@@ -441,9 +446,13 @@ withMaxUpload =
 
 
 -- | `crossSitePost route` — let this route take a POST from another site
--- (a payment provider's callback, a webhook a browser sends). Other POST
--- routes accept only same-site requests. Check the request's own signature
--- in the handler: the browser's cookies prove nothing here.
+-- (a payment provider's callback, an identity provider's `form_post`
+-- callback). An [`api`] route refuses a POST, PUT, PATCH or DELETE that
+-- carries cookies and no `Authorization` header unless it comes from the
+-- app's own origin (403, v0.32.6); this route takes it. Check the request's
+-- own signature in the handler: the browser's cookies prove nothing here.
+--
+--     Server.api "POST /auth/callback" handleCallback |> Server.crossSitePost
 crossSitePost : Route -> Route
 crossSitePost =
     Ffi.kernel "Server_crossSitePost"
@@ -485,8 +494,11 @@ redirectLocal =
 
 
 -- | `clearLiveSession resp` — expire the Sky.Live session cookies
--- (`Live.sessionCookieNames`) on the response, for a sign-out served by an
--- `App.api` or plain route.
+-- (`Live.sessionCookieNames`: `sky_sid`, and `__Host-sky_sid` with
+-- `Secure`) on the response, for a sign-out served by an `App.api` or plain
+-- route.
+--
+--     Server.redirectLocal "/" |> Server.clearLiveSession
 clearLiveSession : Response -> Response
 clearLiveSession =
     Ffi.kernel "Server_clearLiveSession"
@@ -553,13 +565,19 @@ withHsts h s =
     setting_ "hsts" (Maybe.withDefault "off" (Hsts.header h)) s
 
 
--- | The `Content-Security-Policy` of the server's pages (`Std.Csp`).
+-- | The `Content-Security-Policy` of the server's responses (`Std.Csp`).
+-- Without it the strict `Csp.policy` is sent (v0.32.6); `Csp.off` sends none
+-- (code only, `SKY_CSP=off` is ignored).
+--
+--     Server.settings |> Server.withCsp (Csp.policy |> Csp.allowScripts [ "https://cdn.jsdelivr.net" ])
 withCsp : Csp.Policy -> Settings -> Settings
 withCsp p s =
     setting_ "csp" (Maybe.withDefault "off" (Csp.header p)) s
 
 
--- | The origins that may show the server's pages in a frame.
+-- | The origins that may show the server's pages in a frame
+-- (`frame-ancestors`; `[]` allows none). Without it only the app's own
+-- origin may. Code only: `SKY_LIVE_FRAME_ANCESTORS` is ignored.
 withFrameAncestors : List String -> Settings -> Settings
 withFrameAncestors origins s =
     setting_ "frameAncestors" (String.join "\n" origins) s

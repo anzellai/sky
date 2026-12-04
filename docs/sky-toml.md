@@ -628,7 +628,7 @@ drop policy and its counter, the shutdown flush, and connection sharing — is i
 | `SKY_ANALYTICS_DB_PATH` | `.sky/analytics.db` | Where analytics persists. A `postgres://` value puts it in that database; anything else is a local SQLite file. Falls back to `SKY_CONSOLE_DB_PATH`, then `DATABASE_URL` when that is a PostgreSQL DSN. |
 | `SKY_READ_ONLY_DB` | (unset) | `1` (or `check` / `status`, the command that set it, which names it in a refusal) opens every app database read-only: a SQLite file with `mode=ro` and `query_only` (any `mode` in a `file:` DSN is replaced; a plain path keeps its own `?` parameters; a missing file is an `Err`, not created; a WAL database with no `-wal` file is read with `immutable=1`, so no `-wal` or `-shm` file is created and a read-only directory works; one with a `-wal` file but no `-shm` file is refused with the fix, since reading it would create the `-shm`), a PostgreSQL session with `default_transaction_read_only`, and no telemetry persisted. `sky db check` (`check`) and `sky db status` (`status`) set it for their helper. |
 | `SKY_ANALYTICS_RETENTION` | (unset — keep everything) | Delete events older than this. Go duration (`720h`) or a day form (`90d`). |
-| `SKY_LIVE_REVOCATION_CACHE_TTL` | `0` (fresh read every gate eval) | Per-replica cache window, in whole seconds, for the `Live.withRevocation` gate's `revoked_at` / `disabled_at` lookup. A positive value trades **≤TTL of revocation latency** for fewer shared-table reads on the interaction hot path; `0` reads fresh every time (instant cross-replica revocation). A same-replica `revokeUser` / `disableUser` invalidates that user's entry immediately. Prefix-affected. |
+| `SKY_LIVE_REVOCATION_CACHE_TTL` | `0` (fresh read every gate eval) | Per-replica cache window, in whole seconds, for the `Live.withRevocation` gate's `revoked_at` / `disabled_at` lookup. `0` reads fresh every time (instant cross-replica revocation). Since v0.32.6 the variable may only LOWER the window: a longer window would let a revoked session act on another replica, and the default is already the lowest, so a positive value is logged once and ignored. Prefix-affected. |
 
 ### Garbage collection
 
@@ -765,7 +765,8 @@ in a prefix-affected namespace that bypasses `skyGetenv`. Before that
 gate, `SKY_LIVE_FRAME_ANCESTORS` — the switch that puts
 `SameSite=None; Secure` on the session and CSRF cookies — was read raw,
 so a project with a custom prefix could not enable cross-origin
-embedding at all, and nothing said why.
+embedding at all, and nothing said why. (Since v0.32.6 that switch is code
+only, `App.withFrameAncestors`, and the variable is ignored.)
 
 What's NOT affected:
 
@@ -828,7 +829,10 @@ that header without a preflight, so the header itself is the CSRF
 defence. If any endpoint authenticates from a **cookie**, turning this
 off is a vulnerability.
 
-Equivalent at runtime: `SKY_CSRF=off` (or `false` / `0`).
+Turn it off in code: `Sky.Config.withCsrf False` (or `csrf = False` in a
+`Std.App` base config). Since v0.32.6 this is code only: `SKY_CSRF=off` (or
+`false` / `0`) from the environment, and this `sky.toml` key, are logged
+once and ignored. The environment may only turn CSRF on.
 
 ### There is no `[security] env`
 
@@ -1018,20 +1022,15 @@ A release also refuses the development backend address: `SKY_APP_URL` (or
 `App.withAppUrl`) must name a deployed `https://` host. See
 [`docs/skyapp/native.md`](skyapp/native.md).
 
-### Content-Security-Policy — `SKY_CSP` *(v0.25.19+)*
+### Content-Security-Policy — `App.withCsp` *(strict by default since v0.32.6)*
 
 Every page that Sky serves (Sky.Live, the Sky Console, Sky.Spa, `Std.Ui`
 forms) runs under `script-src 'self' 'wasm-unsafe-eval'` with no hashes, no
 nonces, no `'unsafe-inline'` and no `'unsafe-eval'`: the scripts are
 same-origin files and per-page data is in `<script type="application/json">`
-blocks. You can send that policy from a reverse proxy, or have the runtime
-send it:
-
-| Env var         | Default | Meaning |
-|-----------------|---------|---------|
-| `<PREFIX>_CSP`  | (unset) | `strict` sends a strict `Content-Security-Policy` on every Sky.Live page, `Sky.Http.Server` response and static file that has none |
-
-With `SKY_CSP=strict` the policy is:
+blocks. Since v0.32.6 the runtime sends this policy on every response (a
+Sky.Live page or event, a `Sky.Http.Server` route, `Server.api` /
+`Server.rpc`, a static file, a refusal), in every mode:
 
 ```
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
@@ -1039,22 +1038,26 @@ img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-sr
 base-uri 'self'; form-action 'self'; frame-ancestors 'self'
 ```
 
-`frame-ancestors` takes the `SKY_LIVE_FRAME_ANCESTORS` list when that is
-set, and `X-Frame-Options: SAMEORIGIN` stays when it is not. Rules:
+| Setting | Builder (code) | Env var | Default |
+|---|---|---|---|
+| The policy | `App.withCsp (Csp.policy \|> Csp.allowImages [ … ])` (`Std.Csp`; also `Server.withCsp` in `Server.listenWith`, `Live.withCsp`). `Csp.off` sends none, code only | `<PREFIX>_CSP=strict` is accepted (it is the default). `off`, `none`, `false`, `0` are logged once and ignored | the strict policy |
+| Who may frame the app | `App.withFrameAncestors [ "'self'", "https://portal.example.com" ]` (`[]` is `'none'`). Code only | none: `<PREFIX>_LIVE_FRAME_ANCESTORS` is logged once and ignored | `'self'` |
 
-- **Opt-in.** Unset (or `off`), the response headers do not change.
-- **Never overwrites.** A `Content-Security-Policy` that the app set (for
-  example with `Server.withHeader`) or that a proxy sets later wins. The
-  runtime adds its policy only to a response that has none.
-- **An unknown value is an error, not a silent no-op.** The runtime logs a
-  warning that names the accepted values and sends no policy.
-- It is an environment variable, not a `sky.toml` key, like `SKY_HOST`: the
-  same binary can run with and without it. It is prefix-affected
-  (`FENCE_CSP` under `[env] prefix = "FENCE"`).
+With the other security headers (`security_headers.go`), every response also
+carries `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+strict-origin-when-cross-origin`, and `X-Frame-Options: SAMEORIGIN` when the
+framing rule is `'self'`. Rules:
 
-The strict policy blocks third-party scripts, images, fonts and API hosts.
-If the app loads any, send your own policy (it wins) instead of
-`SKY_CSP=strict`.
+- **Never overwrites.** A header that the app set (for example with
+  `Server.withHeader`), or a proxied child set, wins. An app that sets its own
+  `X-Frame-Options` gets the policy without `frame-ancestors`, so its `DENY` is
+  not loosened.
+- **Sources are code.** A third-party script, image, font, frame or API host
+  is added with the `Csp.allow…` builders. An app behind a proxy that sends
+  its own policy uses `App.withCsp Csp.off`.
+- **Framing another origin.** A source other than `'self'` / `'none'` in
+  `App.withFrameAncestors` also makes the session and CSRF cookies
+  `SameSite=None; Secure`, so the framed app keeps its session.
 
 ### Public origin for RPC requests — `SKY_PUBLIC_URL` *(v0.27+)*
 

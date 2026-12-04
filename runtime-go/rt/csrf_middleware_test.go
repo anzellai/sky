@@ -101,7 +101,7 @@ func TestCSRF_RejectHintNamesTheSkyAPI(t *testing.T) {
 	if body.Status != "csrf_missing" {
 		t.Errorf("status = %q", body.Status)
 	}
-	for _, want := range []string{"Server.api \"POST /path\" handler", "Live.api", "App.api", "SKY_CSRF=off"} {
+	for _, want := range []string{"Server.api \"POST /path\" handler", "Live.api", "App.api", "Sky.Config.withCsrf False"} {
 		if !strings.Contains(body.Hint, want) {
 			t.Errorf("hint lacks %q: %s", want, body.Hint)
 		}

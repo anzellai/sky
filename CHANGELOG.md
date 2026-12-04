@@ -530,7 +530,68 @@ Found while merging P3 and PB:
 
 ### P9: HTTP edge B: origin, CSP, headers, cookies, static
 
-<!-- P9: pending -->
+- **Cross-site cookie requests to an API route are refused.** `Server.api`
+  and `App.api` routes are exempt from the CSRF token, but a browser still
+  attaches the visitor's cookies, so a page on another site could drive a
+  route that reads a session cookie. A POST, PUT, PATCH or DELETE that carries
+  a `Cookie` header and no `Authorization` header must now come from the app's
+  origin (`Sec-Fetch-Site: same-origin`, or an `Origin` equal to
+  `SKY_PUBLIC_URL` or the request's own origin), or from an origin a
+  `Middleware.withCors` list names. Otherwise it gets 403 (`api_origin`)
+  before the body is read. A request with neither `Origin` nor
+  `Sec-Fetch-Site` (not a browser) passes. `Server.crossSitePost` marks a
+  route that must take a cross-site POST (code only).
+- **`Server.rpc` reads the public origin through `publicOrigin()`.** One exact
+  https origin; a list in `SKY_PUBLIC_URL` is refused (logged).
+- **A strict Content-Security-Policy by default, in every mode.** The runtime
+  sends `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; …;
+  frame-ancestors 'self'` on every response that has none (before, only with
+  `SKY_CSP=strict`). `App.withCsp` (`Std.Csp`) adds sources, and `Csp.off`
+  (code only) sends none. `SKY_CSP=off` is logged and ignored.
+- **Who may frame the app is code only.** `App.withFrameAncestors` sets
+  `frame-ancestors` and, for another origin, the `SameSite=None` cookies.
+  `SKY_LIVE_FRAME_ANCESTORS` is logged and ignored.
+- **Security headers on every route kind** (`security_headers.go`):
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+  strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, filled in
+  when the response writes its headers, so a header the app set is never
+  overwritten (static files, runtime assets, `Server.api`, `Server.rpc` and
+  the runtime's own refusals included).
+- **Session cookies.** The Sky.Spa session cookie is `__Host-sky_spa` over
+  HTTPS; the plain `sky_spa` (and a pre-v0.27 Spa token in `sky_sid`) is
+  refused there, so a visitor signs in again once. Over HTTPS the `__Host-`
+  cookie alone decides a Sky.Live or Sky.Spa session. Over HTTP two cookies of
+  one session name use the first, are logged once, and the cookie is set
+  again (no lockout).
+- **Cookie names and values are checked.** `Server.withCookie` / `addCookie`
+  with a name that is not a token, or a value with a space, `"`, `,`, `;`,
+  `\` or a control character, gives a 500 and logs `http.invalid-cookie`
+  (InvalidInput). Before, `;` in a value added attributes of the caller's
+  choosing.
+- **`Live.sessionCookieNames` and `Server.clearLiveSession`** list and expire
+  `sky_sid` and `__Host-sky_sid`, for a sign-out served by an `App.api` route.
+- **Static mounts** resolve the directory and each file (symlinks followed)
+  and serve only a file inside it; they serve no dotfile except under
+  `/.well-known/`, and list no directory (a directory serves only its
+  `index.html`). The Sky.Live root-file shortcut (`/favicon.ico`) follows the
+  same rules. `Middleware.withCors` answers carry `Vary: Origin`.
+- **`Server.redirectLocal`** redirects to a path on this site only (anything
+  else goes to `/`).
+- **Session rotation purges the handler window.** A click made on a render
+  sent before a sign-in rotated the Sky.Live session no longer resolves after
+  it (a desync, and the tab resyncs).
+- **Env switches that weakened a default are code only** (found by P5):
+  `SKY_CSRF=off` (and `[security] csrf = false`) is logged and ignored, use
+  `Sky.Config.withCsrf False`; `SKY_LIVE_REVOCATION_CACHE_TTL` may only lower
+  the window (default 0, so a positive value is ignored);
+  `SKY_CSP=off` and `SKY_LIVE_FRAME_ANCESTORS` as above.
+- **`Middleware.withBasicAuth` no longer leaks the credential length**: it
+  compares SHA-256 digests in constant time.
+- `examples/08-notes-app` runs under the strict policy: its Markdown script is
+  the same-origin `static/notes.js`, and `Server.listenWith` allows the
+  `cdn.jsdelivr.net` script host with `Csp.allowScripts`.
+- Tests: `runtime-go/rt/security_p9_test.go`. The falsifier (the origin check
+  removed from `route.Api`) turns `TestApiOriginGuard_*` red.
 
 
 ### P10a: Sky.Spa session and Error redaction

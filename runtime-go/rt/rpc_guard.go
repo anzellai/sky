@@ -31,8 +31,8 @@
 //     modern browser. It passes (with the JSON body of rule 2): a non-browser
 //     client holds no victim's cookie, so it can only act as itself.
 //
-// The app's public origin is `SKY_PUBLIC_URL` when it is set (one URL, or a
-// comma-separated list, for a proxy that rewrites Host or a tunnel), else the
+// The app's public origin is `SKY_PUBLIC_URL` when it is set (one exact https
+// origin, read through publicOrigin in host_guard.go), else the
 // request's own `Host` with the scheme the request arrived on (TLS, or the
 // proxy's X-Forwarded-Proto — see requestIsHTTPS). `X-Forwarded-Host` is not
 // read: the runtime has no trusted-proxy setting, and SKY_PUBLIC_URL is the
@@ -48,7 +48,6 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -93,38 +92,91 @@ func rpcRequestGuard(w http.ResponseWriter, r *http.Request, method string) bool
 			"an RPC request body must be Content-Type: application/json")
 		return false
 	}
+	if code, reason, ok := requestOriginAllowed(r, false); !ok {
+		rpcRefuse(w, http.StatusForbidden, code, reason)
+		return false
+	}
+	return true
+}
+
+// requestOriginAllowed is the origin rule a cookie-carrying browser request
+// must pass (Server.rpc always, Server.api / App.api when it is mutating and
+// carries a cookie but no Authorization header):
+//
+//  1. `Sec-Fetch-Site: same-origin` or `none` (typed in the address bar)
+//     passes.
+//  2. A request with neither `Origin` nor `Sec-Fetch-Site` is not from a
+//     modern browser and passes: it holds no victim's cookie.
+//  3. `Origin: null`, a malformed Origin, or a fetch site with no Origin is
+//     refused.
+//  4. An Origin equal to the app's public origin (rpcPublicOrigins) passes;
+//     with corsOrigins, so does one a Middleware.withCors list names.
+//
+// It returns the refusal code and reason when ok is false.
+func requestOriginAllowed(r *http.Request, corsOrigins bool) (code, reason string, ok bool) {
 	site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 	if site == "same-origin" || site == "none" {
-		return true
+		return "", "", true
 	}
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
 		if site == "" {
 			// Not a browser: no ambient cookie to abuse.
-			return true
+			return "", "", true
 		}
-		rpcRefuse(w, http.StatusForbidden, "rpc_origin",
-			"a "+site+" request without an Origin header is refused")
-		return false
+		return "rpc_origin", "a " + site + " request without an Origin header is refused", false
 	}
 	if origin == "null" {
-		rpcRefuse(w, http.StatusForbidden, "rpc_origin",
-			"Origin: null is refused")
-		return false
+		return "rpc_origin", "Origin: null is refused", false
 	}
-	got, ok := normaliseOrigin(origin)
-	if !ok {
-		rpcRefuse(w, http.StatusForbidden, "rpc_origin",
-			"the Origin header is not a valid origin")
-		return false
+	got, valid := normaliseOrigin(origin)
+	if !valid {
+		return "rpc_origin", "the Origin header is not a valid origin", false
 	}
 	for _, want := range rpcPublicOrigins(r) {
 		if got == want {
-			return true
+			return "", "", true
 		}
 	}
-	rpcRefuse(w, http.StatusForbidden, "rpc_origin",
-		"Origin "+got+" is not this app's origin")
+	if corsOrigins && corsOriginAllowed(got) {
+		return "", "", true
+	}
+	return "rpc_origin", "Origin " + got + " is not this app's origin", false
+}
+
+// apiCookieOriginGuard is the origin check of a `Server.api` / `App.api`
+// route (v0.32.6). Such a route is exempt from the double-submit CSRF token,
+// which is right for a machine client that authenticates with a header. A
+// browser, though, attaches the visitor's cookies by itself, and an api route
+// that reads a session cookie could be driven from another site. So a request
+// that is mutating (POST, PUT, PATCH, DELETE), carries a Cookie header and no
+// Authorization header must pass requestOriginAllowed (a Middleware.withCors
+// origin included), unless the route is marked `Server.crossSitePost`. A
+// refusal is a 403 before the body is read. It returns false when it refused.
+func apiCookieOriginGuard(w http.ResponseWriter, r *http.Request, method, pattern string) bool {
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return true
+	}
+	if r.Header.Get("Cookie") == "" || r.Header.Get("Authorization") != "" {
+		return true
+	}
+	if RouteSecurityConfig(method, pattern).CrossSitePost {
+		return true
+	}
+	code, reason, ok := requestOriginAllowed(r, true)
+	if ok {
+		return true
+	}
+	if code == "rpc_origin" {
+		code = "api_origin"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	hint := "A cross-site request that carries cookies is refused on an API route. A client on another site authenticates with an Authorization header; a route that must take a cross-site POST with cookies is marked Server.crossSitePost; a browser origin the route serves is listed in Middleware.withCors."
+	fmt.Fprintf(w, `{"status":%q,"reason":%q,"hint":%q}`, code, reason, hint)
 	return false
 }
 
@@ -138,18 +190,15 @@ func rpcIsJSON(ct string) bool {
 	return err == nil && mt == "application/json"
 }
 
-// rpcPublicOrigins returns the origins an RPC request may come from:
-// SKY_PUBLIC_URL (comma-separated) when set, else the request's own
-// scheme + Host.
+// rpcPublicOrigins returns the origins an RPC request may come from: the
+// public origin (publicOrigin, host_guard.go: one exact https origin) when it
+// is set, else the request's own scheme + Host.
 func rpcPublicOrigins(r *http.Request) []string {
-	if raw := strings.TrimSpace(skyGetenv("PUBLIC_URL")); raw != "" {
-		var out []string
-		for _, part := range strings.Split(raw, ",") {
-			if o, ok := normaliseOrigin(strings.TrimSpace(part)); ok {
-				out = append(out, o)
-			}
+	if o, ok := publicOrigin(); ok {
+		if n, valid := normaliseOrigin(o); valid {
+			return []string{n}
 		}
-		return out
+		return nil
 	}
 	scheme := "http"
 	if requestIsHTTPS(r) {
@@ -159,33 +208,6 @@ func rpcPublicOrigins(r *http.Request) []string {
 		return []string{o}
 	}
 	return nil
-}
-
-// normaliseOrigin reduces a URL or an Origin header value to
-// `scheme://host[:port]`, lower-cased, with the scheme's default port
-// dropped. Any path is ignored, so SKY_PUBLIC_URL may be written with a
-// trailing slash.
-func normaliseOrigin(s string) (string, bool) {
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", false
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return "", false
-	}
-	host := strings.ToLower(u.Hostname())
-	port := u.Port()
-	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
-		port = ""
-	}
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]" // IPv6 literal
-	}
-	if port != "" {
-		host += ":" + port
-	}
-	return scheme + "://" + host, true
 }
 
 // rpcRefuse writes the guard's refusal as a small JSON envelope that names
