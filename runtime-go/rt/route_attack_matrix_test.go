@@ -345,6 +345,10 @@ func postRow(kind, desc string, valid func(*testing.T, *matrixEnv) *matrixReq, e
 	return r
 }
 
+// startMatrixDesktop starts the desktop window's loopback server and
+// returns its base URL; nil where the desktop window is not built.
+var startMatrixDesktop func(t *testing.T, dir string) string
+
 // matrixEnv holds the servers every row is sent to.
 type matrixEnv struct {
 	server  string // Sky.Http.Server listener (bound as 0.0.0.0)
@@ -804,8 +808,9 @@ func newMatrixEnv(t *testing.T) *matrixEnv {
 	t.Setenv("SKY_TRUSTED_PROXIES", "")
 	t.Setenv("SKY_CSP", "")
 	t.Setenv("SKY_MAX_BODY_BYTES", "")
-	e.ingestTok = "matrix-ingest-" + randHex(16)
-	t.Setenv("SKY_INGEST_TOKEN", e.ingestTok)
+	// The ingest token is fixed once per process (IngestTokenInit); use the
+	// one in force, whichever test set it first.
+	e.ingestTok = IngestTokenInit()
 	clearProductionMode()
 	t.Cleanup(clearProductionMode)
 	resetCsrf(t)
@@ -881,15 +886,11 @@ func newMatrixEnv(t *testing.T) *matrixEnv {
 	// one the console gate must see.
 	recordServingBind("0.0.0.0")
 
-	// The desktop window's loopback server.
-	st := &webviewState{}
-	st.currentBody.Store("<p>matrix</p>")
-	dsrv, dport, err := startWebviewLoopback(dir, st)
-	if err != nil {
-		t.Fatal(err)
+	// The desktop window's loopback server, where it is built (cgo on
+	// macOS: route_attack_matrix_desktop_test.go).
+	if startMatrixDesktop != nil {
+		e.desktop = startMatrixDesktop(t, dir)
 	}
-	t.Cleanup(func() { _ = dsrv.Close() })
-	e.desktop = fmt.Sprintf("http://127.0.0.1:%d", dport)
 	return e
 }
 
@@ -900,6 +901,10 @@ func TestRouteAttackMatrix(t *testing.T) {
 	var table strings.Builder
 	cells := 0
 	for _, row := range rows {
+		if strings.HasPrefix(row.kind, "desktop.") && e.desktop == "" {
+			t.Logf("%s: not run here; the desktop window is built with cgo on macOS only", row.kind)
+			continue
+		}
 		fmt.Fprintf(&table, "%-20s", row.kind)
 		baseline := 0
 		for c := atkCol(0); c < numAtkCols; c++ {

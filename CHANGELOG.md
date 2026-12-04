@@ -950,8 +950,9 @@ Found while merging P3 and PB:
   session, a tossed cookie over HTTPS, an oversize and a slow body, a spoofed
   `X-Forwarded-For`, an unconfigured TLS proxy on the same origin, the
   security headers) go to a `Server.listen` listener bound as 0.0.0.0 with
-  `ENV` unset, a Sky.Live app and the desktop window's loopback server: 26
-  kinds, 177 cells, each with the v0.32.6 default. Falsifiers: the origin
+  `ENV` unset, a Sky.Live app and the desktop window's loopback server (its
+  two rows run where the desktop window is built: cgo on macOS): 26 kinds,
+  177 cells, each with the v0.32.6 default. Falsifiers: the origin
   check removed from `Server.api` / `App.api`, a planted unlisted route, and
   `consoleMustGate` forced to false, each proven red.
 - **Fixed, found by the matrix: the runtime's own endpoints read a body with
