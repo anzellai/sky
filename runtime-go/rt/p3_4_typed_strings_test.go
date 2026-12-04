@@ -40,8 +40,8 @@ func TestHashPassword_rejectsInt(t *testing.T) {
 }
 
 func TestVerifyPassword_rejectsNonString(t *testing.T) {
-	if b, _ := Auth_verifyPassword(nil, "whatever").(bool); b {
-		t.Fatalf("verifyPassword(nil, _) must not succeed")
+	if r := Auth_verifyPassword(nil, "whatever"); r != Ok[any, any](false) {
+		t.Fatalf("verifyPassword(nil, _) must be Ok False, got %#v", r)
 	}
 }
 

@@ -772,7 +772,7 @@ jobs:
           neovim: 'true'
       - name: Gate harness (T1 shard 1/3 — conformance, verify-cli, corpus, runtime safety, census) with proof requirement
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only conformance,verify-cli,roundtrip,sky-fmt-check,reject,stdlib-bodies,shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,analytics-retention-survives-a-panic,analytics-prune-errors-are-reported,console-analytics-queries-are-bounded,erasure-path-uses-an-index,periodic-loops-recover-per-cycle,live-time-every-mutex-survives-a-panic,jobs-complete-failure-is-reported,coverage-ledger,config-surface,kernel-members,config-migration,config-migrate
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only conformance,verify-cli,roundtrip,sky-fmt-check,reject,stdlib-bodies,shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,analytics-retention-survives-a-panic,analytics-prune-errors-are-reported,console-analytics-queries-are-bounded,erasure-path-uses-an-index,periodic-loops-recover-per-cycle,live-time-every-mutex-survives-a-panic,jobs-complete-failure-is-reported,coverage-ledger,config-surface,kernel-members,kernel-shape,config-migration,config-migrate
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -1110,7 +1110,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 3)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only build-growth-linear,kernel-members,verify-cli,live-time-every-mutex-survives-a-panic,periodic-loops-recover-per-cycle,jobs-complete-failure-is-reported,config-migration
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only build-growth-linear,kernel-members,kernel-shape,verify-cli,live-time-every-mutex-survives-a-panic,periodic-loops-recover-per-cycle,jobs-complete-failure-is-reported,config-migration
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

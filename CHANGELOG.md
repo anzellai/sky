@@ -811,7 +811,28 @@ Found while merging P3 and PB:
 
 ### P14: Kernel shape gate
 
-<!-- P14: pending -->
+- **New gate `xtask kernel-shape`: every stdlib kernel returns what its Sky
+  annotation says.** A kernel (`length : String -> Int` over
+  `Ffi.kernel "String_length"`) is typed only by its annotation, which the
+  checker cannot compare with the Go function, and the lowering narrows the
+  kernel's result to the annotated type. The gate (a T1 harness gate) reads
+  all 994 annotated stdlib kernels. It compares the Go result of each typed
+  twin the lowering may call (64 compared) with the annotation's Go type,
+  and calls each pure first-order kernel (149, 298 cases) with generated
+  arguments in a test added to `runtime-go/rt` by `go test -overlay`,
+  forcing a Task only for the read-only effects, and checks the result with
+  `rt.conformsTo` (`runtime-go/rt/shape_conform.go`). The 845 kernels it
+  does not call are counted by reason in every report and in
+  `docs/rust-rewrite/06-type-system.md`. Falsifier: `String.length`
+  annotated `String -> String`, proven red.
+- **Fixed: `Auth.verifyPassword` returned a bare `Bool`** where its
+  annotation says `Result Error Bool`. The call site's `ResultCoerceOk`
+  wrapped it in `Ok` because that narrowing tolerates a bare value, so Sky
+  code saw the right answer; the runtime now returns `Ok` itself.
+- **Open, listed by the gate: `Live.lifecycle : msg -> msg`** returns the
+  runtime's `lifecycleMsg` wrapper. The Sky.Live dispatcher unwraps it and
+  every stdlib slot it passes through is an erased `msg`; a typed slot in app
+  code would not accept it.
 
 
 ### P15a1: Fuzz targets
