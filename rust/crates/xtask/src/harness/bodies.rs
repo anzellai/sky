@@ -4062,7 +4062,9 @@ pub fn lsp(ctx: &GateCtx) -> GateOutcome {
 /// 213 -> 216 in v0.32.6, measured by the `coverage-ledger` gate on
 /// 2026-12-04 (`surfaces_total` 209 -> 212): `stdlib.Std.Csp`,
 /// `stdlib.Std.Hsts` and `stdlib.Std.Crypto.Kx.Hybrid`.
-pub const COVERAGE_LEDGER_EXPECTED: u64 = 216;
+/// 216 -> 217 in v0.32.6, measured by the `coverage-ledger` gate on
+/// 2026-12-04 (`surfaces_total` 212 -> 213): `stdlib.Std.Session`.
+pub const COVERAGE_LEDGER_EXPECTED: u64 = 217;
 
 /// `xtask coverage-ledger --check`, run in-process.
 ///
@@ -4129,7 +4131,7 @@ pub const KERNEL_MEMBERS_EXPECTED: u64 = 116;
 /// `sky-stdlib/Std/Office/Xlsx.sky` and `Std/Office/Docx.sky`. 402 -> 403:
 /// `sky-stdlib/Std/Image/Canvas.sky`. 403 -> 401: `examples/simple` and
 /// `examples/test_pkg` removed in the v0.29.0 repo tidy.
-pub const FMT_CLEAN_EXPECTED: u64 = 414; // 413 -> 414 in v0.32.6 (measured 2026-12-04): sky-stdlib/Std/Crypto/Kx/Hybrid.sky; 411 -> 413 in v0.32.6 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
+pub const FMT_CLEAN_EXPECTED: u64 = 415; // 414 -> 415 in v0.32.6 (measured 2026-12-04): sky-stdlib/Std/Session.sky; 413 -> 414 in v0.32.6 (measured 2026-12-04): sky-stdlib/Std/Crypto/Kx/Hybrid.sky; 411 -> 413 in v0.32.6 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
 
 /// Every tracked `.sky` file in scope is already `sky fmt`-clean.
 pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {

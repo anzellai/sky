@@ -644,7 +644,7 @@
       "tier": "T2"
     },
     "coverage-ledger": {
-      "expected_assertions": 216,
+      "expected_assertions": 217,
       "falsifier_mutation": "coverage-ledger.drop-a-sole-owner-import",
       "falsifier_proven": true,
       "summary": "the coverage ledger is current, and no surface got weaker unaccounted",
@@ -672,7 +672,7 @@
       "tier": "T1"
     },
     "fmt-clean": {
-      "expected_assertions": 414,
+      "expected_assertions": 415,
       "falsifier_mutation": "fmt-clean.unformat-a-tracked-file",
       "falsifier_proven": true,
       "summary": "every tracked .sky file in sky-stdlib/, sky-bundled/, apps/, examples/ and templates/ is already `sky fmt`-clean",
@@ -909,7 +909,7 @@
       "tier": "T1"
     },
     "stdlib-bodies": {
-      "expected_assertions": 143,
+      "expected_assertions": 144,
       "falsifier_mutation": "stdlib-bodies.record-missing-field",
       "falsifier_proven": true,
       "summary": "every sky-stdlib module body type-checks (a build trusts stdlib signatures)",
