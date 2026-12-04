@@ -344,23 +344,9 @@ pub enum Plan {
 /// `Auth.hashPassword` (a fixed cost, called here) returns.
 const WORK_FACTOR: &[&str] = &["Auth_hashPasswordCost"];
 
-/// Kernels whose annotation is knowingly not their runtime shape, each with
-/// the open item that fixes it. The report lists them on every run.
-/// `Live.lifecycle : msg -> msg` returns the runtime's `lifecycleMsg`
-/// wrapper; the Sky.Live dispatcher unwraps it before `update`, and every
-/// stdlib slot it passes through is an erased `msg`, so no narrowing meets
-/// it in the stdlib. A typed slot in app code would (v0.32.6, reported to the
-/// release lead: the fix is in the runtime's coercion of a lifecycleMsg).
-pub const KNOWN_WRAPPERS: &[&str] = &["Live_lifecycle"];
-
 pub fn plan(k: &Kernel, erased: &BTreeMap<String, usize>) -> Plan {
     if WORK_FACTOR.contains(&k.sym.as_str()) {
         return Plan::Skip("a work-factor parameter (a generated value never finishes)");
-    }
-    if KNOWN_WRAPPERS.contains(&k.sym.as_str()) {
-        return Plan::Skip(
-            "KNOWN EXCEPTION: an identity-typed tag the runtime wraps (Live.lifecycle)",
-        );
     }
     let Some(t) = parse_ty(&k.sig) else {
         return Plan::Skip("annotation the gate cannot read");

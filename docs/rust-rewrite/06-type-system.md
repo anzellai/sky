@@ -586,20 +586,20 @@ divergence. It is closed as follows.
     for the read-only effects (Time, Random, Uuid, `System.getenv*`). The
     result must satisfy `rt.conformsTo` (`runtime-go/rt/shape_conform.go`)
     against the annotated result; a loud-by-design panic is accepted, any
-    other panic fails. 149 kernels are called (298 cases).
-  - **Not called**, 845, by reason: an effect the gate does not run 328, no
+    other panic fails. 150 kernels are called (300 cases).
+  - **Not called**, 844, by reason: an effect the gate does not run 328, no
     erased runtime function of that name 196 (a typed or specially lowered
     kernel), a result with no checkable shape (a variable or an opaque
     type) 146, a parameter the gate cannot build 91, higher-order 82, a
-    work-factor parameter 1 (`Auth.hashPasswordCost`), the known exception 1.
-    The gate prints these counts on every run; the assertion count (362) is
+    work-factor parameter 1 (`Auth.hashPasswordCost`).
+    The gate prints these counts on every run; the assertion count (364) is
     exact and moves with the kernel surface.
   The gate found `Auth.verifyPassword : String -> String -> Result Error
   Bool` returning a bare `Bool` (the call site's `ResultCoerceOk` wrapped it
   in `Ok` only because that narrowing tolerates a bare value); the runtime now
-  returns `Ok`. `Live.lifecycle : msg -> msg` returns the runtime's
-  `lifecycleMsg` wrapper; it is the one listed exception
-  (`KNOWN_WRAPPERS`), printed on every run. Its falsifier annotates
+  returns `Ok`. It also found `Live.lifecycle : msg -> msg` returning a
+  runtime wrapper; since P15a2 it returns its argument (the marker is the
+  constructor name, `msg_logging.go`) and the gate calls it. Its falsifier annotates
   `String.length` as `String -> String`, which both checks refuse.
 - **Lowering.** A partially applied FFI function eta-expands into a closure
   (`ffi_partial`), and a fully applied call whose type is neither `any` nor

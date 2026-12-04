@@ -4120,8 +4120,9 @@ pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
 /// against the runtime. One assertion per call case (two per pure first-order
 /// kernel the gate can call, one for a kernel with no parameter) and one per
 /// typed twin whose result is compared. EXACT: it moves when the kernel
-/// surface moves. Measured 2026-12-04 by running the gate.
-pub const KERNEL_SHAPE_EXPECTED: u64 = 362;
+/// surface moves. Measured 2026-12-04 by running the gate (364 since
+/// P15a2: `Live.lifecycle` returns its argument and is called).
+pub const KERNEL_SHAPE_EXPECTED: u64 = 364;
 
 /// Every stdlib kernel returns what its annotation says.
 pub fn kernel_shape(ctx: &GateCtx) -> GateOutcome {

@@ -3827,9 +3827,6 @@ func (app *liveApp) dispatch(sess *liveSession, msg any) (body string) {
 		// that is not sampled, so nothing of this dispatch is recorded.
 		defer app.quiet()()
 	}
-	// Step 6 — unwrap Std.Live.lifecycle so the user's update
-	// receives the inner Msg, not the wrapper.
-	msg = UnwrapLifecycle(msg)
 
 	var dispatchErr error
 	var finalCmd any
