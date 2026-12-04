@@ -220,3 +220,51 @@ func TestSpaRpcDedupe_CookielessRequestNeverReplaysSetCookie(t *testing.T) {
 		t.Fatalf("an empty session cookie was answered from the cache (runs=%d)", runs)
 	}
 }
+
+// v0.32.6: a cookieless RPC is still run at most once when its re-send comes
+// from the same page. A client with no session yet (a guest's first server
+// call) re-sends a request whose answer was lost, and the effect must not run
+// twice (scripts/spa-rpc-consistency e2e, "retried Hit ran its effect once").
+// The replay is bound to the page's request key (X-Sky-Rpc-Key, a random value
+// only that page holds and never in the URL), so a sender that knows only the
+// rid, or another page, never gets the first answer or its Set-Cookie.
+func TestSpaRpcDedupe_CookielessRetryFromTheSamePageRunsOnce(t *testing.T) {
+	var runs int32
+	h := spaRpcDedupeWith(newSpaRpcDedupeCache(16, time.Minute), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&runs, 1)
+		http.SetCookie(w, &http.Cookie{Name: spaSessionCookieName, Value: "minted-" + strconv.Itoa(int(n)), Path: "/", HttpOnly: true})
+		w.Write([]byte(`{"n":` + strconv.Itoa(int(n)) + `}`))
+	}))
+	const pageKey = "0123456789abcdef0123456789abcdef"
+	keyed := func(key string) *http.Request {
+		r := rpcReq("/_rpc/Hit", "p-1", "")
+		if key != "" {
+			r.Header.Set(spaRpcKeyHeader, key)
+		}
+		return r
+	}
+	first := httptest.NewRecorder()
+	h.ServeHTTP(first, keyed(pageKey))
+	retry := httptest.NewRecorder()
+	h.ServeHTTP(retry, keyed(pageKey))
+	if runs != 1 {
+		t.Fatalf("a cookieless re-send from the same page ran the handler %d times, want 1", runs)
+	}
+	if retry.Header().Get("X-Sky-Rpc-Replayed") != "1" || retry.Body.String() != first.Body.String() {
+		t.Fatalf("the re-send was not answered from the first run: replayed=%q body=%q", retry.Header().Get("X-Sky-Rpc-Replayed"), retry.Body.String())
+	}
+	// Another page (another key), no key, or a malformed key: never the
+	// first answer, never its cookie.
+	for _, key := range []string{"fedcba9876543210fedcba9876543210", "", "short", pageKey + "00"} {
+		other := httptest.NewRecorder()
+		h.ServeHTTP(other, keyed(key))
+		if other.Header().Get("X-Sky-Rpc-Replayed") != "" {
+			t.Fatalf("key %q was answered from another page's cache entry", key)
+		}
+		for _, c := range other.Header().Values("Set-Cookie") {
+			if strings.Contains(c, "minted-1") {
+				t.Fatalf("key %q got the first page's cookie: %q", key, c)
+			}
+		}
+	}
+}

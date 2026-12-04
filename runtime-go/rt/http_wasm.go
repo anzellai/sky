@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand"
 	"strings"
+	"sync"
 	"syscall/js"
 	"time"
 )
@@ -135,6 +136,12 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		if strings.HasPrefix(url, "/_rpc/") {
 			if h := spaPageWireHash(); h != "" {
 				hdr.Set(spaWireHeader, h)
+			}
+			// The page's RPC key binds a re-send of a cookieless RPC to
+			// this page (spa_rpc_dedupe.go): a retry of a guest's call is
+			// answered from its first run, and nobody else gets that answer.
+			if k := spaRpcPageKey(); k != "" {
+				hdr.Set(spaRpcKeyHeader, k)
 			}
 		}
 		opts.Set("headers", hdr)
@@ -346,4 +353,31 @@ func fetchResponseHeaders(hdrs js.Value) SkyDict[string] {
 	defer cb.Release()
 	hdrs.Call("forEach", cb)
 	return canonicalHeaderDict(names, values)
+}
+
+// spaRpcPageKeyOnce draws the page's RPC key once (spaRpcKeyHeader).
+var (
+	spaRpcPageKeyOnce sync.Once
+	spaRpcPageKeyVal  string
+)
+
+// spaRpcPageKey is the page's RPC key: 16 bytes from crypto.getRandomValues as
+// 32 lowercase hex characters, or "" when the browser has no
+// crypto.getRandomValues (the server then does not cache a cookieless RPC: a
+// guessable key would not bind anything).
+func spaRpcPageKey() string {
+	StackGuard()
+	spaRpcPageKeyOnce.Do(func() {
+		StackGuard()
+		c := js.Global().Get("crypto")
+		if !c.Truthy() || c.Get("getRandomValues").Type() != js.TypeFunction {
+			return
+		}
+		buf := js.Global().Get("Uint8Array").New(16)
+		c.Call("getRandomValues", buf)
+		b := make([]byte, 16)
+		js.CopyBytesToGo(b, buf)
+		spaRpcPageKeyVal = fmt.Sprintf("%x", b)
+	})
+	return spaRpcPageKeyVal
 }

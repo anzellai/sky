@@ -29,12 +29,16 @@ import (
 // The key includes the session cookies (`sky_spa`, and the legacy `sky_sid`),
 // so one client cannot read another's cached answer by replaying its id.
 //
-// A request with NO session cookie is never cached (v0.32.6). Its key was the
-// path and rid alone, so for ten minutes anyone who sent that rid got the first
-// client's answer, Set-Cookie included: a session minted for someone else. The
-// cookie value is the one thing only the original client holds, so without it
-// there is nothing to bind the answer to. Such a retry runs again, which is
-// safe: a request with no session has no session state to apply twice.
+// A request with NO session cookie is keyed on the page's RPC key (v0.32.6).
+// Its key was the path and rid alone, so for ten minutes anyone who sent that
+// rid (the rid is in the URL, which a proxy may log) got the first client's
+// answer, Set-Cookie included: a session minted for someone else. The page's
+// RPC key (spaRpcKeyHeader, 128 random bits drawn once per page load, sent in
+// a header and never in the URL) is the one thing only the original page
+// holds, so a cookieless answer is bound to it. A cookieless request without a
+// well-formed key is not cached. Running it again is not a safe default: a
+// guest's server call (a counter, an order, an email) has an effect whether or
+// not a session exists.
 
 const (
 	spaRpcDedupeCap = 4096
@@ -151,8 +155,8 @@ func (c *spaRpcDedupeCache) fill(e *spaRpcDedupeEntry, status int, header http.H
 }
 
 // spaRpcDedupeKey returns the cache key for a request, or "" when the request
-// is not a tagged auto-split RPC or carries no session cookie (it then
-// bypasses the cache entirely).
+// is not a tagged auto-split RPC, or carries neither a session cookie nor a
+// well-formed page RPC key (it then bypasses the cache entirely).
 func spaRpcDedupeKey(r *http.Request) string {
 	if r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, "/_rpc/") {
 		return ""
@@ -172,9 +176,14 @@ func spaRpcDedupeKey(r *http.Request) string {
 	}
 	if sid == "" {
 		// No session cookie: the answer may carry a freshly minted
-		// Set-Cookie, and nothing ties a replay to the client it was minted
-		// for. Run it again instead.
-		return ""
+		// Set-Cookie, so a replay is tied to the page that sent the request
+		// by its RPC key. With no well-formed key nothing ties it, and the
+		// request bypasses the cache.
+		k := r.Header.Get(spaRpcKeyHeader)
+		if !spaRpcKeyValid(k) {
+			return ""
+		}
+		sid = spaRpcKeyHeader + "=" + k + "\x00"
 	}
 	return sid + "\x00" + r.URL.Path + "\x00" + rid
 }

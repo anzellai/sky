@@ -466,7 +466,10 @@ one. `docs/security/README.md` lists every default.
   record of functions, a heavy frame, and `==`, `Json.encode` or a view render
   of a value a fold built deep are all bounded. A handler that recovers the
   panic may use 32 MiB more while the panic unwinds, so the panic net can log
-  and answer. A self-test at start checks the measurement; if it fails, the
+  and answer. To know whether a panic unwinds, the guard looks for it in the
+  newest 4,096 frames, in one pass: a look over the whole stack in chunks was
+  quadratic in the depth, and the refusal of a recursion of small frames took
+  minutes (`TestARefusalOfManySmallFramesIsQuickAndHandlersKeepHeadroom`). A self-test at start checks the measurement; if it fails, the
   process says so on stderr and keeps the depth counters (512 MiB / (528 ×
   3/2) = 677,867 levels; 32-bit and other targets with no stack measurement
   do the same). The release job `gate-recursion-cross-target` proves it on
@@ -708,11 +711,15 @@ one. `docs/security/README.md` lists every default.
   The retry cache (`spa_rpc_dedupe.go`) keyed a request with no session
   cookie by its path and `rid` alone. For 10 minutes anyone who sent that
   `rid` got the first client's answer, with its `Set-Cookie`: a session the
-  server had just minted for another client. Now only a request that carries
-  a session cookie is cached, keyed by that cookie's value, which only the
-  original client holds. A cookieless retry runs again. It has no session
-  state to apply twice. `TestSpaRpcDedupe_CookielessRequestNeverReplaysSetCookie`
-  is the regression test.
+  server had just minted for another client. Now a request is keyed by its
+  session cookie, or, with no session cookie, by the page's RPC key (the
+  `X-Sky-Rpc-Key` header, 128 random bits drawn once per page load and never
+  in the URL). Both are values only the original client holds, so a guest's
+  retried call still runs once and nobody else gets its answer. A cookieless
+  request without a well-formed key is not cached.
+  `TestSpaRpcDedupe_CookielessRequestNeverReplaysSetCookie` and
+  `TestSpaRpcDedupe_CookielessRetryFromTheSamePageRunsOnce` are the
+  regression tests.
 - **The `web:app` backend gets the same security settings.** The build carries
   every security builder into the generated backend's boot
   (`App.applySecurity`), as it carries `withAdmission`. Each generated

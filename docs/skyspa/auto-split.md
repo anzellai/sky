@@ -1223,9 +1223,11 @@ Sky.Live in Chromium and WebKit. The contract is documented for app authors in
 re-sends the same id. The backend answers a repeated id from the response it
 already produced (`spa_rpc_dedupe.go`: bounded cache, keyed by the session cookie + path
 + id), so a request whose response was lost is never run twice. A request with
-no session cookie is not cached: its answer can carry a newly minted
-`Set-Cookie`, and nothing ties a replay to the client it was minted for. Such a
-retry runs again, and it has no session state to apply twice. A network
+no session cookie (a guest's call) is keyed by the page's RPC key instead: the
+`X-Sky-Rpc-Key` header, 128 random bits the page draws once and never puts in
+the URL. Its answer can carry a newly minted `Set-Cookie`, and the key ties a
+replay to the page it was minted for. A cookieless request without a
+well-formed key is not cached. A network
 failure keeps the RPC in flight (a hold RPC keeps later Msgs waiting) and is
 reported to the app at once; the Retry overlay re-runs every failed perform in
 failure order (`spaRetryQueue`).
