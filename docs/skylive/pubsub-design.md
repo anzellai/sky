@@ -116,6 +116,31 @@ No new wire-types in the Sky type system; the runtime carries the
 payload as `any` and the decoder is responsible for shape-validation
 inside `update`.
 
+**v0.32.6: typed topics.** The string topic left one hole: a topic built
+at run time (`"chat-" ++ roomId`) could not be linked to its subscribers,
+so `[E2011]` (one payload type per literal topic) never saw it. Typed topics
+close it in Sky, with no runtime change:
+
+```elm
+-- Std.PubSub
+type Topic a          -- a name and the codec of its payload (opaque)
+type TopicFamily a    -- a prefix and a codec; one member per key
+topic       : String -> Codec a -> Topic a
+topicFamily : String -> Codec a -> TopicFamily a
+member      : String -> TopicFamily a -> Topic a      -- "prefix:key"
+publishTo   : Topic a -> a -> Task Error Int          -- also Cmd.publishTo
+-- Std.Sub
+subscribeTo : Topic a -> (Result Error a -> msg) -> Sub msg
+```
+
+`publishTo` writes the value with the codec (`Codec.toJson`) and calls the
+string `publish`; `subscribeTo` calls `subscribeTopic` with a `String`
+decoder that reads it back (`Codec.fromJson`). The broker, the Redis wire
+and the Sky.Spa push stream carry a string, as before; `live.go` is
+unchanged. The string API now refuses a topic it cannot read at compile time
+(`[E2019]`, `rust/crates/ty/src/pubsub_topic.rs`): a literal or a top-level
+`String` constant is still accepted, anything else must be a typed topic.
+
 ### 2.2 Concrete example — collaborative diagram editor
 
 `examples/24-skydiagram-collab` (hypothetical Cycle 3 P49 example).
@@ -137,8 +162,12 @@ update msg model =
 With pub/sub:
 
 ```elm
+diagrams : TopicFamily Diagram
+diagrams =
+    PubSub.topicFamily "diagram" diagramCodec
+
 subscriptions model =
-    Sub.subscribeTopic ("diagram-" ++ model.slug) RefreshLoaded
+    Sub.subscribeTo (PubSub.member model.slug diagrams) RefreshLoaded
 
 update msg model =
     case msg of
@@ -147,14 +176,14 @@ update msg model =
             ( { model | diagram = newDiagram }
             , Cmd.batch
                 [ Cmd.perform (saveDiagram newDiagram) Saved
-                , Cmd.publish ("diagram-" ++ model.slug) (encodeDiagram newDiagram)
+                , Cmd.publishTo (PubSub.member model.slug diagrams) newDiagram
                 ]
             )
-        RefreshLoaded payload ->
-            -- session B receives A's broadcast; decode + update
-            case JsonDec.decodeValue diagramDecoder payload of
-                Ok newDiagram -> ( { model | diagram = newDiagram }, Cmd.none )
-                Err _ -> ( model, Cmd.none )
+        RefreshLoaded (Ok newDiagram) ->
+            -- session B receives A's broadcast, read by the topic's codec
+            ( { model | diagram = newDiagram }, Cmd.none )
+        RefreshLoaded (Err _) ->
+            ( model, Cmd.none )
         Saved (Ok _) -> ( model, Cmd.none )
         Saved (Err _) -> ( { model | notification = Just "save failed" }, Cmd.none )
         ...
@@ -175,14 +204,24 @@ Trade-offs:
 ```elm
 type Msg
     = SendMessage String
-    | MessageReceived ChatMessage
+    | MessageReceived (Result Error ChatMessage)
     | TypingChanged Bool
-    | TypingReceived String  -- "alice is typing..."
+    | TypingReceived (Result Error TypingNotice)  -- "alice is typing..."
+
+-- Typed topic families (v0.32.6): one topic per room, the payload type in
+-- the family's type. The string API refuses a computed topic ([E2019]).
+chats : TopicFamily ChatMessage
+chats =
+    PubSub.topicFamily "chat" chatMessageCodec
+
+typing : TopicFamily TypingNotice
+typing =
+    PubSub.topicFamily "typing" typingNoticeCodec
 
 subscriptions model =
     Sub.batch
-        [ Sub.subscribeTopic ("chat-" ++ model.roomId) MessageReceived
-        , Sub.subscribeTopic ("typing-" ++ model.roomId) TypingReceived
+        [ Sub.subscribeTo (PubSub.member model.roomId chats) MessageReceived
+        , Sub.subscribeTo (PubSub.member model.roomId typing) TypingReceived
         ]
 
 update msg model =
@@ -193,17 +232,17 @@ update msg model =
             in
                 ( model
                 , Cmd.batch
-                    [ Cmd.publish ("chat-" ++ model.roomId) (encodeMessage m)
+                    [ Cmd.publishTo (PubSub.member model.roomId chats) m
                     , Cmd.perform (persistChatMessage m) MessageSaved
                     ]
                 )
-        MessageReceived payload ->
-            case JsonDec.decodeValue messageDecoder payload of
-                Ok m -> ( { model | history = m :: model.history }, Cmd.none )
-                Err _ -> ( model, Cmd.none )
+        MessageReceived (Ok m) ->
+            ( { model | history = m :: model.history }, Cmd.none )
+        MessageReceived (Err _) ->
+            ( model, Cmd.none )
         TypingChanged isTyping ->
             ( model
-            , Cmd.publish ("typing-" ++ model.roomId) (typingNotice model.user isTyping)
+            , Cmd.publishTo (PubSub.member model.roomId typing) (typingNotice model.user isTyping)
             )
         TypingReceived payload -> ...
         ...
@@ -924,7 +963,7 @@ subscriptions model =
 -- After:
 subscriptions model =
     if model.gameInProgress then
-        Sub.subscribeTopic ("game-" ++ model.gameId) MoveReceived
+        Sub.subscribeTo (PubSub.member model.gameId games) MoveReceived
     else
         Sub.none
 
@@ -933,7 +972,7 @@ SubmitMove move ->
     ( { model | board = applyMove move model.board }
     , Cmd.batch
         [ Cmd.perform (saveMove model.gameId move) MoveSaved
-        , Cmd.publish ("game-" ++ model.gameId) (encodeMove move)
+        , Cmd.publishTo (PubSub.member model.gameId games) move
         ]
     )
 ```

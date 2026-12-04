@@ -180,7 +180,7 @@ pub const CORPUS_REL_DIR: &str = "rust/crates/ty/tests/reject/corpus";
 /// **131 since v0.32.6**: a pattern head that names no constructor, in a
 /// `case` arm and in a lambda parameter (the two `unknown_pattern_ctor_*.sky`
 /// files, `[E1001]` from the resolver).
-pub const EXPECTED_CORPUS_FILES: usize = 131;
+pub const EXPECTED_CORPUS_FILES: usize = 134;
 
 /// The EXACT number of corpus files tagged `-- gate: known-leniency` — programs
 /// the ORACLE rejects that the Rust checker deliberately accepts for a
@@ -221,7 +221,7 @@ pub const EXPECTED_HARD_GATE_FILES: usize = EXPECTED_CORPUS_FILES - EXPECTED_KNO
 /// **76 since v0.32.0** (the four `refutable_*.sky` files).
 /// **82 since v0.32.6** (the six nested-exhaustiveness `case_*.sky` files).
 /// **84 since v0.32.6** (the two `unknown_pattern_ctor_*.sky` files).
-pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 84;
+pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 87;
 
 /// The EXACT number of corpus files whose expectation is DERIVED from the
 /// `-- oracle: reject [CODE…]` header, on the assumption that Rust and the

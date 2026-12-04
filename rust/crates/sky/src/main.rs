@@ -250,6 +250,19 @@ fn take_go_build_flags(
             env.push((project::ENV_GO_BUILD_TIMEOUT, t));
         } else if a == "--no-trimpath" {
             env.push((project::go_cmd::ENV_TRIMPATH, "0".to_string()));
+        } else if let Some(n) = (a == "--check-budget")
+            .then(|| it.next().cloned())
+            .flatten()
+            .or_else(|| a.strip_prefix("--check-budget=").map(str::to_string))
+        {
+            // `[E2017]`: the checker step budget for this process.
+            ty::set_step_budget(
+                n.parse::<u64>().map_err(|_| {
+                    format!("--check-budget needs a whole number of steps, not `{n}`")
+                })?,
+            );
+        } else if a == "--check-budget" {
+            return Err("--check-budget needs a value: a whole number of steps".into());
         } else {
             rest.push(a.clone());
         }

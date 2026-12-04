@@ -26,6 +26,16 @@
 //! A name resolves as the runtime resolves it (`Store.sky` `resolveCol`): the
 //! name itself, or its snake_case form (`camelToSnake`, codec_auto.go), is a
 //! column.
+//!
+//! Two more source lints share this walk (v0.32.6):
+//!
+//! * **SQL text built at run time.** The SQL argument of `Db.query`,
+//!   `Db.exec` and `Db.unsafeFindWhere` (its table and its `WHERE` text)
+//!   should be a string literal, a top-level `String` constant, a `let` name
+//!   bound to one, or `++` of those. Anything else may carry request data into the SQL text, which is
+//!   SQL injection; the values belong in the parameter list.
+//! * **`Crypto.sha1` / `Crypto.md5` are deprecated** (aliases of
+//!   `Crypto.legacySha1` / `legacyMd5` since v0.32.6): not for security.
 
 use base::DefId;
 use hir::{Body, Expr, ExprId, Res};
@@ -132,9 +142,115 @@ impl Cols {
     }
 }
 
+/// `(module, name)` of a stdlib function `e` names, through a definition or
+/// the kernel qualifier fallback (`Db.query` with no `import Std.Db`).
+fn stdlib_ref<'a>(
+    body: &'a Body,
+    e: ExprId,
+    defs: &'a dyn DefLookup,
+) -> Option<(&'a str, &'a str)> {
+    match &body.exprs[e] {
+        Expr::Var(Res::Def(d)) => defs.lookup(*d).map(|(m, n, _)| (m, n)),
+        Expr::Var(Res::Kernel { module, func }) => {
+            let m = match module.as_str() {
+                "Db" => "Std.Db",
+                "Crypto" => "Sky.Core.Crypto",
+                _ => return None,
+            };
+            Some((m, func.as_str()))
+        }
+        _ => None,
+    }
+}
+
+/// Is `e` SQL text fixed at compile time: a string literal, a top-level
+/// zero-parameter `String` definition whose body is such text, or `++` of
+/// such parts?
+fn fixed_text(body: &Body, e: ExprId, defs: &dyn DefLookup, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    match &body.exprs[e] {
+        Expr::Str(_) => true,
+        Expr::Binop { op, lhs, rhs, .. } if op.as_str() == "++" => {
+            fixed_text(body, *lhs, defs, depth + 1) && fixed_text(body, *rhs, defs, depth + 1)
+        }
+        Expr::Var(Res::Def(_)) => match follow(body, e, defs) {
+            Some((b, r)) => fixed_text(b, r, defs, depth + 1),
+            None => false,
+        },
+        // A `let` name with no parameters bound to fixed text (`sql = """…"""`).
+        Expr::Var(Res::Local(l)) => body.exprs.iter().any(|(_, x)| match x {
+            Expr::Let { defs: lets, .. } => lets.iter().any(|d| {
+                d.pat.is_none()
+                    && d.params.is_empty()
+                    && d.binders.iter().any(|(_, b)| b == l)
+                    && fixed_text(body, d.body, defs, depth + 1)
+            }),
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+/// The SQL warnings and the deprecated-hash warnings of `body`.
+fn lint_sql_and_hashes(body: &Body, defs: &dyn DefLookup, out: &mut Vec<Finding>) {
+    // A curried call is visited at each layer: one warning per argument.
+    let mut warned: Vec<ExprId> = Vec::new();
+    for (id, expr) in body.exprs.iter() {
+        if let Expr::Var(_) = expr {
+            if let Some(("Sky.Core.Crypto", name @ ("sha1" | "md5"))) = stdlib_ref(body, id, defs) {
+                let (legacy, algo) = if name == "sha1" {
+                    ("legacySha1", "SHA-1")
+                } else {
+                    ("legacyMd5", "MD5")
+                };
+                out.push(Finding {
+                    at: id,
+                    message: format!(
+                        "`Crypto.{name}` is deprecated: {algo} is not for security (collisions \
+                         are practical). Use `Crypto.sha256` (or `Crypto.hmacSha256` for a \
+                         keyed hash), or `Crypto.{legacy}` for a protocol that needs {algo}."
+                    ),
+                });
+            }
+            continue;
+        }
+        let (callee, args) = app(body, id);
+        let Some(("Std.Db", name)) = stdlib_ref(body, callee, defs) else {
+            continue;
+        };
+        // The arguments that are SQL text: `query db sql params`,
+        // `exec db sql params`, `unsafeFindWhere db table whereSql params`.
+        let sql_args: &[usize] = match name {
+            "query" | "exec" => &[1],
+            "unsafeFindWhere" => &[1, 2],
+            _ => continue,
+        };
+        for &i in sql_args {
+            let Some(&arg) = args.get(i) else { continue };
+            if warned.contains(&arg) || fixed_text(body, arg, defs, 0) {
+                continue;
+            }
+            warned.push(arg);
+            out.push(Finding {
+                at: arg,
+                message: format!(
+                    "`Db.{name}` is given SQL text built at run time. If any part of it comes \
+                     from a request, a file or another user, it can change the SQL (SQL \
+                     injection). Write the SQL as a string literal or a top-level constant, \
+                     and pass the values in the parameter list (`?` on SQLite, `$1` on \
+                     PostgreSQL), or use `Std.Db.Store`, which builds the SQL itself."
+                ),
+            });
+        }
+    }
+}
+
 /// Every warning for the literals of `body`.
 pub(crate) fn lint(body: &Body, defs: &dyn DefLookup) -> Vec<Finding> {
     let mut out: Vec<Finding> = Vec::new();
+    lint_sql_and_hashes(body, defs, &mut out);
     let mut seen: Vec<ExprId> = Vec::new();
     for (id, _) in body.exprs.iter() {
         let (callee, args) = app(body, id);

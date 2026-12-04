@@ -32,34 +32,26 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
 
 ## Compiler (defensive bounds)
 
-5. **HM type-checker heap budget on monolithic Std.Ui-heavy modules.**
-   For very large monolithic view files (~25+ polymorphic `Element Msg`
-   helpers + many nested calls) the constraint solver can grow O(N²) in
-   heap. **There is no cap.** This entry used to say the compiler
-   "defensively caps solver invocations at `SKY_SOLVER_BUDGET` steps
-   (default `max(5,000,000, constraint_count × 200)`)" and aborts with
-   `TYPE ERROR: constraint solver exceeded budget` rather than OOMing
-   the host. That fence was the retired Haskell solver's
-   (`Solve.hs:708-746`); it was **not carried into the Rust `ty`
-   crate** and the entry was never updated.
+5. **CLOSED in v0.32.6 — the checker has a step budget.** Each checker
+   run (one definition) counts its steps: type variables made, unify
+   calls, instantiation nodes and read-back frames
+   (`rust/crates/ty/src/infer.rs`, `Infer::over_budget`). Past the
+   budget the definition is `[E2017]` "too complex to type-check", naming
+   it, and the run stops in bounded time and memory. The default is
+   250 000 steps, ten times the largest definition measured over the
+   examples, the Layer-2 apps, the bundled apps and the `sky init`
+   templates (`examples/13-skyshop`, 24 178 steps);
+   `sky check --check-budget <steps>` changes it for one run (no
+   environment variable). Before v0.32.6 there was no budget: a
+   definition chain whose type doubles at each step (`p1 x = p0 (p0 x)`)
+   ran without limit and could exhaust the host's memory. The cargo test
+   `rust/crates/ty/tests/check_budget.rs` checks a 30-step chain under a
+   2 GiB memory watchdog. See `docs/errors/E2017-type-too-complex.md`.
 
-   ```bash
-   $ grep -rn 'bump_step\|SKY_SOLVER_BUDGET' rust/crates
-   $                                          # nothing
-   ```
-
-   The only surviving mention anywhere is a Go comment noting the knob
-   "is read by the Haskell compiler"
-   (`runtime-go/rt/env_prefix.go:24`). So: neither `SKY_SOLVER_BUDGET`
-   nor `SKY_SOLVER_BUDGET_FACTOR` is read, there is no `bump_step`, and
-   a constraint-explosion module **OOMs the host** — it does not abort
-   with a diagnostic. Treat the workaround below as the only mitigation
-   until a budget is reinstated.
-
-   **Workaround**: split heavy view modules across multiple files
-   (per `examples/19-skyforum`'s 8-module pattern — `State.sky` holds
-   types only, `Update.sky` / `View/Common.sky` / one View module per
-   page / `Main.sky` dispatcher).
+   A very large module still costs memory in proportion to its size (the
+   budget bounds one definition, not a module). Splitting a heavy view
+   module across files (`examples/19-skyforum`'s pattern) keeps each
+   check small.
 
 ## rt.Coerce residual surface (documented sound — not a soundness gap)
 

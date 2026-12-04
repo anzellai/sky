@@ -3456,7 +3456,10 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// 1456 + 3 = 1459: v0.32.6 `tests/Std/Db/InsertRowOnlyTest` (3:
 /// `Db.insertRowOnly` drops an unlisted column, a case variant of an allowed
 /// name, and plain `insertRow` writing every key).
-pub const SKY_SUITES_EXPECTED: u64 = 1459;
+///
+/// 1459 + 9 = 1468: `tests/Pubsub/TopicTest` (v0.32.6 typed pub/sub topics:
+/// member names, the codec round trip, a payload in another shape refused).
+pub const SKY_SUITES_EXPECTED: u64 = 1468;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.

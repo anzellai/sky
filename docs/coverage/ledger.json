@@ -739,7 +739,7 @@
       "tier": "T1"
     },
     "reject": {
-      "expected_assertions": 131,
+      "expected_assertions": 134,
       "falsifier_mutation": "reject.neutralise-axis",
       "falsifier_proven": true,
       "summary": "every file in the reject corpus is rejected by the type checker",
@@ -782,7 +782,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1456,
+      "expected_assertions": 1465,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -908,7 +908,6 @@
       "Std.I18n.Format": "examples/78-i18n-booking",
       "Std.Live": "examples/19-skyforum",
       "Std.Native": "examples/64-app-native",
-      "Std.PubSub": "examples/36-composite-server",
       "Std.Ui.Animation": "examples/26-ui-showcase",
       "Std.Ui.Events": "examples/62-app-notes",
       "Std.Ui.Grid": "examples/26-ui-showcase",
@@ -1031,7 +1030,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3459,
+    "stdlib_entries": 3472,
     "stdlib_modules": 142,
     "surfaces_covered": 199,
     "surfaces_covered_pct": 94.3,
@@ -13368,6 +13367,11 @@
             "strength": 4
           },
           {
+            "by": "apps:relay (gate `apps-relay`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "e2e:scripts/ai-device-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -17080,7 +17084,22 @@
             "strength": 4
           },
           {
+            "by": "examples/27-multi-session-chat (retained; built + run by gate `build-run` + the sweep)",
+            "class": "Runs",
+            "strength": 2
+          },
+          {
             "by": "examples/36-composite-server (retained; tests/ suite run by gate `sky-verify`)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "examples/63-app-chat (retained; built + run by gate `build-run` + the sweep)",
+            "class": "Runs",
+            "strength": 2
+          },
+          {
+            "by": "flow:spa_split_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           }
@@ -17091,9 +17110,19 @@
         "class": "Asserted",
         "evidence": [
           {
+            "by": "examples/27-multi-session-chat (built + run by scripts/example-sweep.sh + xtask build-run --run)",
+            "class": "Runs",
+            "strength": 2
+          },
+          {
             "by": "examples/36-composite-server (built + run by the example sweep; owns a tests/ suite with real assertions)",
             "class": "Asserted",
             "strength": 3
+          },
+          {
+            "by": "examples/63-app-chat (built + run by scripts/example-sweep.sh + xtask build-run --run)",
+            "class": "Runs",
+            "strength": 2
           }
         ],
         "strength": 3
@@ -20859,9 +20888,10 @@
           ]
         },
         "Std.Cmd": {
-          "count": 1,
+          "count": 2,
           "symbols": [
-            "publishNoEcho"
+            "publishNoEcho",
+            "publishToNoEcho"
           ]
         },
         "Std.Codec": {
@@ -21387,6 +21417,15 @@
             "wrap"
           ]
         },
+        "Std.PubSub": {
+          "count": 4,
+          "symbols": [
+            "decodePayload",
+            "encodePayload",
+            "publishNoEcho",
+            "topicName"
+          ]
+        },
         "Std.Qr": {
           "count": 1,
           "symbols": [
@@ -21711,8 +21750,8 @@
           ]
         }
       },
-      "count": 973,
-      "pct_of_denominator": 28.1
+      "count": 978,
+      "pct_of_denominator": 28.2
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -22469,9 +22508,10 @@
           ]
         },
         "Std.Cmd": {
-          "count": 1,
+          "count": 2,
           "symbols": [
-            "publishNoEcho"
+            "publishNoEcho",
+            "publishToNoEcho"
           ]
         },
         "Std.Codec": {
@@ -23061,6 +23101,17 @@
             "wrap"
           ]
         },
+        "Std.PubSub": {
+          "count": 6,
+          "symbols": [
+            "Topic",
+            "TopicFamily",
+            "decodePayload",
+            "encodePayload",
+            "publishNoEcho",
+            "topicName"
+          ]
+        },
         "Std.Qr": {
           "count": 1,
           "symbols": [
@@ -23406,8 +23457,8 @@
           ]
         }
       },
-      "count": 1089,
-      "pct_of_denominator": 31.5
+      "count": 1096,
+      "pct_of_denominator": 31.6
     }
   },
   "units": [
@@ -23504,10 +23555,10 @@
       "db_drivers": [],
       "gate": "apps-relay",
       "id": "apps:relay",
-      "modules_imported": 25,
+      "modules_imported": 26,
       "path": "apps/relay",
-      "refs_generous": 140,
-      "refs_qualified": 136,
+      "refs_generous": 144,
+      "refs_qualified": 139,
       "role": "Layer2",
       "sky_files": 4,
       "sky_toml_sections": [
@@ -24221,10 +24272,10 @@
       ],
       "gate": null,
       "id": "examples/27-multi-session-chat",
-      "modules_imported": 18,
+      "modules_imported": 19,
       "path": "examples/27-multi-session-chat",
-      "refs_generous": 74,
-      "refs_qualified": 43,
+      "refs_generous": 76,
+      "refs_qualified": 44,
       "role": "Example",
       "sky_files": 1,
       "sky_toml_sections": [
@@ -24643,10 +24694,10 @@
       ],
       "gate": null,
       "id": "examples/63-app-chat",
-      "modules_imported": 18,
+      "modules_imported": 19,
       "path": "examples/63-app-chat",
       "refs_generous": 85,
-      "refs_qualified": 80,
+      "refs_qualified": 79,
       "role": "Example",
       "sky_files": 3,
       "sky_toml_sections": [
@@ -25393,10 +25444,10 @@
       "db_drivers": [],
       "gate": null,
       "id": "flow:spa_split_flow",
-      "modules_imported": 45,
+      "modules_imported": 46,
       "path": "rust/crates/sky/tests/spa_split_flow.rs",
-      "refs_generous": 212,
-      "refs_qualified": 198,
+      "refs_generous": 217,
+      "refs_qualified": 202,
       "role": "FlowTest",
       "sky_files": 181,
       "sky_toml_sections": []
