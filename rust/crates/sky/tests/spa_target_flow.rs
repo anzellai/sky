@@ -221,10 +221,12 @@ main =
 /// Fix 7 — a model field whose type `Codec.auto` cannot round-trip through the
 /// SSR model embed (the opaque `Secret`) must be caught at BUILD time, naming
 /// the field + its type, not left to a runtime console.error + a silent
-/// fall-back to `init`. Build the Secret-model app `--target web:app` and assert
-/// the build-time warning names the field. RED before the fix: silent.
+/// fall-back to `init`. Since v0.32.6 it is a build ERROR, not a warning: the
+/// first paint would write the secret into the page. Build the Secret-model app
+/// `--target web:app` and assert the build fails, names the field, and points
+/// at `App.withSessionState`. RED before the fix: silent.
 #[test]
-fn web_app_warns_on_a_secret_model_field_the_ssr_embed_cannot_round_trip() {
+fn web_app_refuses_a_secret_model_field_the_ssr_embed_would_expose() {
     if !required(Need::Go, have_go()) {
         return;
     }
@@ -241,8 +243,15 @@ fn web_app_warns_on_a_secret_model_field_the_ssr_embed_cannot_round_trip() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        log.contains("warning [sky.spa]") && log.contains("`token`") && log.contains("Secret"),
-        "web:app build must warn about the Secret model field the SSR embed cannot round-trip:\n{log}"
+        !out.status.success(),
+        "web:app build must refuse a Secret model field, the first paint would expose it:\n{log}"
+    );
+    assert!(
+        !log.contains("warning [sky.spa]")
+            && log.contains("`token`")
+            && log.contains("Secret")
+            && log.contains("App.withSessionState"),
+        "the refusal must name the field, its type and the fix:\n{log}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

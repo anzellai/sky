@@ -854,7 +854,7 @@ fn a_server_answers_500_and_keeps_serving() {
         let _ = std::fs::File::open(&log_path).and_then(|mut f| f.read_to_string(&mut buf));
         buf
     };
-    let mut get = |path: &str, child: &mut ChildGroup| -> (String, String) {
+    let get = |path: &str, child: &mut ChildGroup| -> (String, String) {
         let url = format!("http://127.0.0.1:{port}{path}");
         for _ in 0..480 {
             if let Ok(Some(status)) = child.child().try_wait() {
