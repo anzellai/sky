@@ -49,7 +49,7 @@
 --     Sub.subscribeTo chat GotLine       -- GotLine : Result Error ChatLine -> Msg
 --
 -- A topic whose name is computed at run time (a room, a user) is a member of a
--- `TopicFamily`: `PubSub.member roomId rooms`. The payload travels as the
+-- `TopicFamily`: `PubSub.topicOf roomId rooms`. The payload travels as the
 -- codec's JSON text, so it crosses the Redis broker and the Sky.Spa push
 -- stream unchanged. The string API (`publish`, `Cmd.publish`,
 -- `Sub.subscribeTopic`) still takes a literal topic or a top-level `String`
@@ -61,7 +61,7 @@ module Std.PubSub exposing
     , TopicFamily
     , topic
     , topicFamily
-    , member
+    , topicOf
     , topicName
     , publishTo
     , publishToNoEcho
@@ -113,12 +113,12 @@ publishNoEcho =
     Ffi.kernel "PubSub_publishNoEcho"
 
 -- | A pub/sub topic whose payload is an `a`: its name and the codec of the
--- payload. Make one with `topic`, or with `member` of a `TopicFamily`.
+-- payload. Make one with `topic`, or with `topicOf` of a `TopicFamily`.
 type Topic a
     = Topic_ String (Codec a)
 
 -- | A family of topics that share a payload type, one per key (a room, a
--- user, a tenant). `member key family` is the topic of one key.
+-- user, a tenant). `topicOf key family` is the topic of one key.
 type TopicFamily a
     = TopicFamily_ String (Codec a)
 
@@ -145,11 +145,11 @@ topicFamily prefix codec =
     TopicFamily_ prefix codec
 
 
--- | `member key family` — the topic of one key: `prefix:key`.
+-- | `topicOf key family` — the topic of one key: `prefix:key`.
 --
---     Sub.subscribeTo (PubSub.member model.room rooms) GotLine
-member : String -> TopicFamily a -> Topic a
-member key family =
+--     Sub.subscribeTo (PubSub.topicOf model.room rooms) GotLine
+topicOf : String -> TopicFamily a -> Topic a
+topicOf key family =
     case family of
 
         TopicFamily_ prefix codec ->

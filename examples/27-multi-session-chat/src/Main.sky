@@ -159,7 +159,7 @@ persistMessage room msg =
 
 -- ─── Topics ──────────────────────────────────────────────────────
 -- One topic per room, all carrying a `ChatMessage`: the topic of a room is
--- `PubSub.member room roomTopics` (`chat:room:<room>` on the broker). The
+-- `PubSub.topicOf room roomTopics` (`chat:room:<room>` on the broker). The
 -- codec writes the payload on publish and reads it on delivery.
 roomTopics : TopicFamily ChatMessage
 roomTopics =
@@ -219,7 +219,7 @@ subscriptions model =
     case model.page of
 
         RoomPage room ->
-            Sub.subscribeTo (PubSub.member room roomTopics) MessageReceived
+            Sub.subscribeTo (PubSub.topicOf room roomTopics) MessageReceived
 
         _ ->
             Sub.none
@@ -297,7 +297,7 @@ update msg model =
                                     (persistMessage room chatMsg)
                                     PersistResult
                               , Cmd.publishTo
-                                    (PubSub.member room roomTopics)
+                                    (PubSub.topicOf room roomTopics)
                                     chatMsg
                               ]
                         )

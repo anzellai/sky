@@ -713,6 +713,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("System", "getArg", "rt.System_getArg"),
     ("System", "getenv", "rt.System_getenv"),
     ("System", "getenvOr", "rt.System_getenvOr"),
+    ("System", "isProduction", "rt.System_isProduction"),
     ("System", "getenvInt", "rt.System_getenvInt"),
     ("System", "getenvBool", "rt.System_getenvBool"),
     ("System", "cwd", "rt.System_cwd"),

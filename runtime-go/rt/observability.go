@@ -515,6 +515,13 @@ func productionFromEnv() bool {
 	return true
 }
 
+// System_isProduction : () -> Bool
+//
+// The production predicate as a Sky function (`System.isProduction ()`):
+// productionFromEnv, unchanged, so an app tests the same thing the runtime
+// does instead of writing its own `ENV == "production"`.
+func System_isProduction(_ any) any { return productionFromEnv() }
+
 // hasAdminAuth checks for a valid Std.Auth admin session on the
 // request. v1.0 implementation: looks for a session cookie holding
 // an admin-role token. Stub for v1.0 — full Std.Auth integration

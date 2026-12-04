@@ -32,7 +32,7 @@ rooms =
 
 roomOf : String -> Topic Line
 roomOf id =
-    PubSub.member id rooms
+    PubSub.topicOf id rooms
 
 
 send : String -> Line -> Cmd Msg

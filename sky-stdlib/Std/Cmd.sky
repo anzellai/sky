@@ -95,7 +95,7 @@ publishNoEcho =
 
 
 -- | `publishTo topic value` — `publish` of a typed topic (`Std.PubSub.topic`,
--- `PubSub.member`): the value is written with the topic's codec, and every
+-- `PubSub.topicOf`): the value is written with the topic's codec, and every
 -- `Sub.subscribeTo` of the same topic reads it with that codec, so a
 -- publisher and a subscriber cannot disagree on the payload type.
 publishTo : Topic a -> a -> Cmd msg

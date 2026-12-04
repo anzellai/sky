@@ -167,7 +167,7 @@ diagrams =
     PubSub.topicFamily "diagram" diagramCodec
 
 subscriptions model =
-    Sub.subscribeTo (PubSub.member model.slug diagrams) RefreshLoaded
+    Sub.subscribeTo (PubSub.topicOf model.slug diagrams) RefreshLoaded
 
 update msg model =
     case msg of
@@ -176,7 +176,7 @@ update msg model =
             ( { model | diagram = newDiagram }
             , Cmd.batch
                 [ Cmd.perform (saveDiagram newDiagram) Saved
-                , Cmd.publishTo (PubSub.member model.slug diagrams) newDiagram
+                , Cmd.publishTo (PubSub.topicOf model.slug diagrams) newDiagram
                 ]
             )
         RefreshLoaded (Ok newDiagram) ->
@@ -220,8 +220,8 @@ typing =
 
 subscriptions model =
     Sub.batch
-        [ Sub.subscribeTo (PubSub.member model.roomId chats) MessageReceived
-        , Sub.subscribeTo (PubSub.member model.roomId typing) TypingReceived
+        [ Sub.subscribeTo (PubSub.topicOf model.roomId chats) MessageReceived
+        , Sub.subscribeTo (PubSub.topicOf model.roomId typing) TypingReceived
         ]
 
 update msg model =
@@ -232,7 +232,7 @@ update msg model =
             in
                 ( model
                 , Cmd.batch
-                    [ Cmd.publishTo (PubSub.member model.roomId chats) m
+                    [ Cmd.publishTo (PubSub.topicOf model.roomId chats) m
                     , Cmd.perform (persistChatMessage m) MessageSaved
                     ]
                 )
@@ -242,7 +242,7 @@ update msg model =
             ( model, Cmd.none )
         TypingChanged isTyping ->
             ( model
-            , Cmd.publishTo (PubSub.member model.roomId typing) (typingNotice model.user isTyping)
+            , Cmd.publishTo (PubSub.topicOf model.roomId typing) (typingNotice model.user isTyping)
             )
         TypingReceived payload -> ...
         ...
@@ -963,7 +963,7 @@ subscriptions model =
 -- After:
 subscriptions model =
     if model.gameInProgress then
-        Sub.subscribeTo (PubSub.member model.gameId games) MoveReceived
+        Sub.subscribeTo (PubSub.topicOf model.gameId games) MoveReceived
     else
         Sub.none
 
@@ -972,7 +972,7 @@ SubmitMove move ->
     ( { model | board = applyMove move model.board }
     , Cmd.batch
         [ Cmd.perform (saveMove model.gameId move) MoveSaved
-        , Cmd.publishTo (PubSub.member model.gameId games) move
+        , Cmd.publishTo (PubSub.topicOf model.gameId games) move
         ]
     )
 ```

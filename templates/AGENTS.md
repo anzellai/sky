@@ -750,7 +750,7 @@ the submit with a logged `FormDecode` error (never a silent `0`). Name each form
 Prefer typed pub/sub topics: `orders = PubSub.topic "orders" orderCodec`, then
 `Cmd.publishTo orders x` (or `PubSub.publishTo`) and `Sub.subscribeTo orders
 GotOrder` (`GotOrder : Result Error Order -> Msg`); a per-room or per-user topic
-is `PubSub.member key (PubSub.topicFamily "room" codec)`. The string API takes a
+is `PubSub.topicOf key (PubSub.topicFamily "room" codec)`. The string API takes a
 literal or a top-level `String` constant only (a computed topic is `[E2019]`),
 and every `Cmd.publish "orders" x` and `Sub.subscribeTopic "orders" toMsg` must
 agree on the payload type, or the build fails naming both sites (`[E2011]`).

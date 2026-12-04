@@ -54,20 +54,20 @@ publishCmd : Cmd Msg
 publishCmd =
     Cmd.batch
         [ Cmd.publishTo chat sample
-        , Cmd.publishToNoEcho (PubSub.member "a" rooms) sample
+        , Cmd.publishToNoEcho (PubSub.topicOf "a" rooms) sample
         ]
 
 
 publishTask : Task Error Int
 publishTask =
-    PubSub.publishTo (PubSub.member "a" rooms) sample
+    PubSub.publishTo (PubSub.topicOf "a" rooms) sample
 
 
 subscription : Sub Msg
 subscription =
     Sub.batch
         [ Sub.subscribeTo chat GotLine
-        , Sub.subscribeTo (PubSub.member "a" rooms) GotLine
+        , Sub.subscribeTo (PubSub.topicOf "a" rooms) GotLine
         ]
 
 
@@ -88,13 +88,13 @@ tests =
                 (\_ ->
                     Test.equal
                         "room:lobby"
-                        (PubSub.topicName (PubSub.member "lobby" rooms)))
+                        (PubSub.topicName (PubSub.topicOf "lobby" rooms)))
           , Test.test
                 "two keys are two topics"
                 (\_ ->
                     Test.notEqual
-                        (PubSub.topicName (PubSub.member "a" rooms))
-                        (PubSub.topicName (PubSub.member "b" rooms)))
+                        (PubSub.topicName (PubSub.topicOf "a" rooms))
+                        (PubSub.topicName (PubSub.topicOf "b" rooms)))
           , Test.test
                 "the payload round-trips through the codec"
                 (\_ -> Test.equal (Ok sample) (roundTrip chat sample))
@@ -103,7 +103,7 @@ tests =
                 (\_ ->
                     Test.equal
                         (Ok sample)
-                        (roundTrip (PubSub.member "x" rooms) sample))
+                        (roundTrip (PubSub.topicOf "x" rooms) sample))
           , Test.test
                 "the payload is the codec's JSON text"
                 (\_ ->

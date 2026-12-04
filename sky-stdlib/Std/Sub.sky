@@ -89,12 +89,12 @@ subscribeTopic =
 
 
 -- | `subscribeTo topic toMsg` — receive the payloads of a typed topic
--- (`Std.PubSub.topic`, `PubSub.member`), read with the topic's codec. A
+-- (`Std.PubSub.topic`, `PubSub.topicOf`), read with the topic's codec. A
 -- payload the codec cannot read (another version of the program wrote it)
 -- arrives as an `Err`, never as a wrong value.
 --
 --     subscriptions model =
---         Sub.subscribeTo (PubSub.member model.room rooms) GotLine
+--         Sub.subscribeTo (PubSub.topicOf model.room rooms) GotLine
 subscribeTo : Topic a -> (Result Error a -> msg) -> Sub msg
 subscribeTo t toMsg =
     subscribeTopic

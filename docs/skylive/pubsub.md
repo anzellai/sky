@@ -81,11 +81,11 @@ rooms =
 
 -- update
 SendChat line ->
-    ( model, Cmd.publishTo (PubSub.member model.room rooms) line )
+    ( model, Cmd.publishTo (PubSub.topicOf model.room rooms) line )
 
 -- subscriptions
 subscriptions model =
-    Sub.subscribeTo (PubSub.member model.room rooms) MessageReceived
+    Sub.subscribeTo (PubSub.topicOf model.room rooms) MessageReceived
 
 -- MessageReceived : Result Error ChatLine -> Msg
 ```
@@ -176,7 +176,7 @@ subscriber by itself. Two checks close the gap:
 * **A computed topic is refused (`[E2019]`, v0.32.6).** A topic the checker
   cannot read (`"chat:room-" ++ room`, a parameter, a local) given to the
   string API is a compile error that shows the typed form: a
-  `PubSub.topicFamily` with `PubSub.member`, `Cmd.publishTo` /
+  `PubSub.topicFamily` with `PubSub.topicOf`, `Cmd.publishTo` /
   `PubSub.publishTo` and `Sub.subscribeTo`. See
   [`docs/errors/E2019-computed-topic.md`](../errors/E2019-computed-topic.md).
 * **Run time.** A payload the subscriber's decoder cannot take is a classified
@@ -212,7 +212,7 @@ update msg model =
 ```
 
 Topics are exact-match strings (no wildcards). A per-room or per-user topic
-is a member of a typed family (`PubSub.member room rooms`), not a string you
+is a member of a typed family (`PubSub.topicOf room rooms`), not a string you
 concatenate: the string API refuses a computed topic (`[E2019]`).
 
 **Sub.batch composes pub/sub with everything else** — mix
@@ -222,8 +222,8 @@ subscriptions in the same `subscriptions` evaluation:
 ```elm
 subscriptions model =
     Sub.batch
-        [ Sub.subscribeTo (PubSub.member model.room rooms) MessageReceived
-        , Sub.subscribeTo (PubSub.member model.room presence) PresenceChanged
+        [ Sub.subscribeTo (PubSub.topicOf model.room rooms) MessageReceived
+        , Sub.subscribeTo (PubSub.topicOf model.room presence) PresenceChanged
         , Sub.every 30000 KeepAliveTick
         ]
 ```
@@ -307,7 +307,7 @@ SendMessage text ->
                   (persistMessage model.room chatMsg)
                   PersistResult
             , Cmd.publishTo                                -- 2. broadcast
-                  (PubSub.member model.room rooms)
+                  (PubSub.topicOf model.room rooms)
                   chatMsg
             ]
         )
@@ -389,7 +389,7 @@ update msg model =
                     , -- 3) Broadcast to OTHER sessions only — broker suppresses
                       --    delivery back to this session.
                       Cmd.publishToNoEcho
-                        (PubSub.member model.room rooms)
+                        (PubSub.topicOf model.room rooms)
                         chatMsg
                     ]
                 )
@@ -507,7 +507,7 @@ games =
 
 subscriptions model =
     if model.gameInProgress then
-        Sub.subscribeTo (PubSub.member model.gameId games) MoveReceived
+        Sub.subscribeTo (PubSub.topicOf model.gameId games) MoveReceived
     else
         Sub.none
 
@@ -524,7 +524,7 @@ update msg model =
             ( { model | board = applyMove move model.board }
             , Cmd.batch
                 [ Cmd.perform (saveMove model.gameId move) MoveSaved
-                , Cmd.publishTo (PubSub.member model.gameId games) move
+                , Cmd.publishTo (PubSub.topicOf model.gameId games) move
                 ]
             )
 ```

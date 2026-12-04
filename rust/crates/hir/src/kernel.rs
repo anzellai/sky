@@ -937,6 +937,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "loadEnv",
             "setenv",
             "unsetenv",
+            "isProduction",
         ],
     ),
     (

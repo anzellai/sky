@@ -16,7 +16,7 @@ computed at run time.
 a publisher to its subscribers only through a topic it can read, so a computed
 topic could carry a payload its subscriber cannot decode. Declare the topics
 once with their payload codec, `rooms = PubSub.topicFamily "room" valueCodec`,
-and write `Cmd.publishTo (PubSub.member key rooms) value`. A string literal or
+and write `Cmd.publishTo (PubSub.topicOf key rooms) value`. A string literal or
 a top-level `String` constant is still accepted. See
 docs/errors/E2019-computed-topic.md
 ```
@@ -47,18 +47,18 @@ rooms =
     PubSub.topicFamily "room" chatLineCodec
 
 -- publish (update)
-Cmd.publishTo (PubSub.member roomId rooms) line
+Cmd.publishTo (PubSub.topicOf roomId rooms) line
 
 -- publish (a Task, outside update)
-PubSub.publishTo (PubSub.member roomId rooms) line
+PubSub.publishTo (PubSub.topicOf roomId rooms) line
 
 -- subscribe
-Sub.subscribeTo (PubSub.member roomId rooms) GotLine
+Sub.subscribeTo (PubSub.topicOf roomId rooms) GotLine
 
 -- GotLine : Result Error ChatLine -> Msg
 ```
 
-`PubSub.member key family` is the topic `prefix:key`. For one fixed topic,
+`PubSub.topicOf key family` is the topic `prefix:key`. For one fixed topic,
 `PubSub.topic "chat" chatLineCodec`. The codec writes the payload on publish
 and reads it on delivery; a payload it cannot read arrives as an `Err`.
 

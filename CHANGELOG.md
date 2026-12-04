@@ -270,6 +270,12 @@ Found while merging P3 and PB:
 
 ### P4: Checker hardening
 
+- **Breaking: `publishTo` under `exposing (..)`.** `Std.Cmd.publishTo` and
+  `Std.PubSub.publishTo` (and their `NoEcho` forms) share a name, like the
+  string API. A program that exposes both modules with `(..)` and uses the bare
+  name gets `[E1012]`: write `Cmd.publishTo` or `PubSub.publishTo`. The topic
+  of one key of a family is `PubSub.topicOf key family`, a name that does not
+  clash with `List.member`.
 - **A checker step budget (`[E2017]`).** Each definition's check counts its
   steps (type variables, unify calls, instantiation and read-back nodes).
   Past the budget it is `[E2017]` "too complex to type-check", naming the
@@ -287,7 +293,7 @@ Found while merging P3 and PB:
   `Crypto.hmacSha256Verify`. The check runs after solving and looks inside
   tuples, records and type arguments. A type variable is accepted.
 - **Typed pub/sub topics.** `PubSub.topic name codec : Topic a`,
-  `PubSub.topicFamily prefix codec`, `PubSub.member key family`
+  `PubSub.topicFamily prefix codec`, `PubSub.topicOf key family`
   (`prefix:key`), `Cmd.publishTo` / `Cmd.publishToNoEcho`,
   `PubSub.publishTo` / `PubSub.publishToNoEcho` and `Sub.subscribeTo topic
   (Result Error a -> msg)`. The codec writes and reads the payload in Sky

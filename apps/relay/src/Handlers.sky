@@ -537,7 +537,7 @@ broadcast req =
     let
         topic =
             Maybe.withDefault "relay.events" (Server.queryParam "topic" req)
-        typed = PubSub.member topic relayTopics
+        typed = PubSub.topicOf topic relayTopics
         payload = String.trim req.body
     in
         (let

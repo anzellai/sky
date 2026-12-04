@@ -62,6 +62,12 @@ const EXPECTED_COLLISIONS: &[&str] = &[
     // with `(..)` and uses the bare name gets `[E1012]`: write
     // `Auth.withIterations`. Breaking line in the v0.32.6 CHANGELOG.
     "value withIterations",
+    // v0.32.6: typed pub/sub (P4). Std.Cmd.publishTo / publishToNoEcho
+    // (a Cmd) beside Std.PubSub.publishTo / publishToNoEcho (a Task), the
+    // same pair the string API already has. Write `Cmd.publishTo` or
+    // `PubSub.publishTo`. Breaking line in the v0.32.6 CHANGELOG.
+    "value publishTo",
+    "value publishToNoEcho",
     // v0.32.0: Sky.Core.Json.Decode and Std.Db.Decode declare their own
     // `Decoder` (a row decoder is not a JSON decoder), beside Std.Config's.
     // A program that exposes two of them with `(..)` and writes the bare

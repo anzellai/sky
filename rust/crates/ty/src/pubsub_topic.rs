@@ -231,9 +231,9 @@ pub fn computed_message(c: &ComputedTopic) -> String {
             } else {
                 to
             };
-            format!("`{to} (PubSub.member key rooms) value`")
+            format!("`{to} (PubSub.topicOf key rooms) value`")
         }
-        Role::Subscribe => "`Sub.subscribeTo (PubSub.member key rooms) GotValue`".to_string(),
+        Role::Subscribe => "`Sub.subscribeTo (PubSub.topicOf key rooms) GotValue`".to_string(),
     };
     format!(
         "`{}` is given a topic computed at run time. The checker links a publisher to \
@@ -247,7 +247,7 @@ pub fn computed_message(c: &ComputedTopic) -> String {
 }
 
 pub fn computed_suggestion() -> String {
-    "use a typed topic: `PubSub.topic` / `PubSub.topicFamily` + `PubSub.member`, with \
+    "use a typed topic: `PubSub.topic` / `PubSub.topicFamily` + `PubSub.topicOf`, with \
      `Cmd.publishTo` / `PubSub.publishTo` and `Sub.subscribeTo`."
         .to_string()
 }

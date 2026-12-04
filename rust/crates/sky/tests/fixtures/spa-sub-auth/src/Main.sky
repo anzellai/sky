@@ -12,7 +12,7 @@ module Main exposing (main)
 --     streams "public" only, and u1's cookie streams "user:u1" but never
 --     "user:u2".
 --   * `Post text` publishes to the poster's own topic.
---   * The per-user topics are members of a typed family (`PubSub.member uid
+--   * The per-user topics are members of a typed family (`PubSub.topicOf uid
 --     users` is "user:<uid>"): the string API refuses a topic computed at run
 --     time (`[E2019]`, v0.32.6).
 
@@ -76,7 +76,7 @@ update msg model =
                         _ = Task.run (persist text)
                     in
                         ( model
-                        , Cmd.publishTo (PubSub.member s.userId users) text
+                        , Cmd.publishTo (PubSub.topicOf s.userId users) text
                         )
 
                 Nothing ->
@@ -104,7 +104,7 @@ subscriptions model =
         Just s ->
             Sub.batch
                 [ Sub.subscribeTopic "public" GotPush
-                , Sub.subscribeTo (PubSub.member s.userId users) GotUserPush
+                , Sub.subscribeTo (PubSub.topicOf s.userId users) GotUserPush
                 ]
 
         Nothing ->
