@@ -596,7 +596,58 @@ Found while merging P3 and PB:
 
 ### P10a: Sky.Spa session and Error redaction
 
-<!-- P10a: pending -->
+- **A Sky.Spa server no longer sends an internal error's text to the client
+  in production.** Every `Error` a split backend encodes into an RPC answer
+  (a `Result Error a` in a Msg, an `Error` field) and the text of a guard
+  refusal pass through the new `Error.redactForClient`. In production an
+  `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` or `Unexpected`
+  error reaches the client as `internal error (ref <id>)`, and the server log
+  gets one ERROR line with the same id and the full text. `NotFound`,
+  `PermissionDenied`, `InvalidInput` and `Conflict` keep their message.
+  `FfiPanic`, `TypeMismatch` and `JsonDecode` details lose their text. The
+  kind, the domain failure (domain, code, retryable flag, retry delay) and an
+  HTTP status are always kept. Development keeps the full text, and
+  `App.withRpcErrorDetail` (code only) sends it from production. Before, a
+  database or file error's message, a path or an address included, reached
+  every client.
+- **The Sky.Spa session is found by declaration, never by field set.**
+  `App.withSession "<field>"` names the model field that holds the session,
+  of any type (`user : Maybe User`); a name the model does not have fails the
+  build. Without it, a field whose declared type is `Session` / `Maybe
+  Session` (the type the resolver binds) is the session, and the build prints
+  a note. The split matched a record row back to an alias by its field names:
+  with two aliases of the same fields (`Session` and `Profile = { name :
+  String }`), a `profile` field could be signed as a second session, or the
+  real `session` field missed, by the aliases' alphabetical order. When the
+  model's declared type cannot be found and a field looks like a session, the
+  build fails and asks for an annotation or `App.withSession`.
+- **`xtask emit-diff` rule `spa-rpc-route-limit`.** PB's per-route request
+  limit on every generated `/_rpc/<Msg>` route is accepted by one rule, which
+  reads the route back without `|> SpaServer_.withMaxBody` / `withMaxUpload`
+  (Sky) or `rt.Server_withMaxBody(any(n), …)` (Go), instead of one entry per
+  line. Any other change on the line still fails.
+- `xtask emit-diff` rule `spa-error-redact`. It reads the redaction back
+  (`Codec.map … Error.redactForClient Codec.error` as `Codec.error`, the
+  guard's `(redactForClient ge)` as `ge`), compares the Sky.Spa wire hash as
+  one placeholder, and is the one rule that may add lines: the Go functions
+  of `redactForClient`, its helpers and `Codec.map`, and the `SpaError_`
+  import, each only where the base has none. On one changed line the rules
+  compose. `bench-spa-24` and `bench-spa-160` pass with it.
+- Runtime narrowing: none at an existing site, and the `coerce-floor` golden
+  does not move. An app that sends an `Error` over the Sky.Spa wire or has a
+  guard now emits `redactForClient`, whose reads of the `Error` payload are
+  the stdlib-ADT narrowing of doc 14 §4 (R6), as every `Sky.Core.Error`
+  helper written in Sky (`toString`, `withMessage`), plus the two erased
+  `Codec.map` arguments. The two kernels (`Error_clientDetail`,
+  `Error_logForRef`) return `Bool` and `String`.
+- Tests: `rust/crates/sky/tests/spa_session_defid_flow.rs` (a `User`-typed
+  session with `withSession`, a missing field, same-field aliases in both
+  sort orders), `spa_error_redaction_flow.rs` (generated code; a production
+  backend redacts an `Io` error and keeps kind, domain, retry flag and delay,
+  logs the full text under the reference; the guard refusal is redacted and
+  `PermissionDenied` keeps its text; development and `withRpcErrorDetail`
+  keep the full text), `runtime-go/rt/spa_error_redact_test.go`, and
+  `emit_diff::tests::the_route_limit_rule_*`.
 
 
 ### P10b: Sky.Spa authorisation and taint gate

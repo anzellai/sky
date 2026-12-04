@@ -1641,8 +1641,10 @@ Tests: the fixtures `spa-path-dep-record` (with its `lib/` package),
 ## 25. Sign-out ends the signed session (v0.27.0)
 
 The split backend keeps no session object. It signs the session projection
-(the model fields of type `Session` / `Maybe Session` that a server branch
-writes) into the httpOnly `sky_spa` cookie (named `sky_sid` before v0.27.0,
+(the model field `App.withSession` names, else the fields declared `Session`
+/ `Maybe Session`, that a server branch writes; v0.32.6 finds them by
+declaration, see [overview.md](overview.md), "Client persistence and
+identity") into the httpOnly `sky_spa` cookie (named `sky_sid` before v0.27.0,
 which it shared with Sky.Live; see "The cookie and old sessions" below), and
 verifies that cookie on every
 RPC, SSR render, console check and `/_sky/sub` request (§21). Before v0.27.0
@@ -1698,8 +1700,7 @@ still keep them; settings belong in code.
 **The boot log names the store, or says there is none.** A backend with a
 signed session opens the store at boot and logs
 `[sky.spa] session store (sign-out records): postgres (…)`. A backend with no
-signed session (no server branch writes a `Session` / `Maybe Session` model
-field) keeps no server-side session at all: the model lives in the browser. It
+signed session (no server branch writes a session field) keeps no server-side session at all: the model lives in the browser. It
 opens no store and logs `[sky.spa] session store: none.` When a store is
 configured, the line names it and says which of three places set it:
 

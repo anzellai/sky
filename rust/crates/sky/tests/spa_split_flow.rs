@@ -1631,7 +1631,7 @@ fn wires_a_result_error_payload_through_the_stdlib_error_codec() {
         "the RPC field keeps its `Result Error String` surface type:\n{shared}"
     );
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error SpaCodec_.string)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string)"),
         "the `Result Error String` field must wire to `Codec.result Codec.error Codec.string`:\n{shared}"
     );
     // --- No hand-written codec was needed / copied (the stdlib provides it). ---
@@ -1719,7 +1719,7 @@ fn a_typed_ai_failure_crosses_the_wire_and_is_read_on_the_client() {
     let front = std::fs::read_to_string(out.join("frontend/src/Main.sky")).unwrap();
     let front_shared = std::fs::read_to_string(out.join("frontend/src/Shared.sky")).unwrap();
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error SpaCodec_.string)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string)"),
         "the answer's `Result Error String` must wire through the stdlib Error codec:\n{shared}"
     );
     assert!(
@@ -1812,7 +1812,7 @@ fn auto_derives_a_record_codec_for_a_plain_record_wire_field() {
     );
     // --- The wire field wires through the derived codec (wrapped by Result). ---
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error autoReceiptCodec_)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) autoReceiptCodec_)"),
         "the `Result Error Receipt` field must wire `Codec.result Codec.error autoReceiptCodec_`:\n{shared}"
     );
     // --- The mixed field defaults are sound (String/Int/Maybe/List/nested). ---
@@ -7517,7 +7517,7 @@ fn client_result_perform_wires_task_result_to_client() {
     );
     assert!(
         shared.contains("result : List (Result Error String)")
-            && shared.contains("SpaCodec_.result SpaCodec_.error SpaCodec_.string"),
+            && shared.contains("SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string"),
         "the `Upload` response wire must carry the task RESULT as `result : List (Result Error String)` via `Codec.result`:\n{shared}"
     );
     // The backend RUNS the task and returns its result (never drops the perform).

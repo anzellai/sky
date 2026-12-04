@@ -191,8 +191,312 @@ fn verified_model_decl(
     )
 }
 
-/// True when a model field's resolved type is nominally `Session` or
-/// `Maybe Session` — the identity projection the signed session carries. Mirrors
+/// The `App.withSession "<field>"` of the synthesised entry (v0.32.6): the
+/// model field that holds the signed-in session. The App→Spa synthesis carries
+/// the builder into the `spaServerConfig_` boot task as written
+/// (`… |> App.withSession "session"`). `Ok(None)` when the app does not call
+/// it; an `Err` when its argument is not a string literal (the split must
+/// know the field when it generates the backend).
+fn declared_session_field(db: &SkyDatabase, entry: ModuleId) -> Result<Option<String>, String> {
+    let file = db.module_parse(entry).tree();
+    let Some(cfg) = file
+        .decls()
+        .find(|d| decl_name(d).as_deref() == Some("spaServerConfig_"))
+    else {
+        return Ok(None);
+    };
+    let text = cfg.syntax().text().to_string();
+    let mut found: Option<String> = None;
+    let mut from = 0;
+    while let Some(off) = text[from..].find(".withSession") {
+        let at = from + off + ".withSession".len();
+        from = at;
+        // `.withSessionLifetime` and the like are other builders.
+        if text[at..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        // The synthesis parenthesises a one-line argument (`("session")`).
+        let mut rest = text[at..].trim_start();
+        while let Some(r) = rest.strip_prefix('(') {
+            rest = r.trim_start();
+        }
+        let lit = rest
+            .strip_prefix('"')
+            .and_then(|r| r.split_once('"'))
+            .map(|(name, _)| name.to_string())
+            .filter(|n| {
+                n.starts_with(|c: char| c.is_ascii_lowercase())
+                    && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+        match lit {
+            // The last call wins, as at run time.
+            Some(n) => found = Some(n),
+            None => {
+                return Err(
+                    "`App.withSession` needs the model field's name as a string literal \
+                     (`App.withSession \"session\"`) in a client (Sky.Spa) build: the split \
+                     reads it when it generates the backend"
+                        .to_string(),
+                )
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The declared type of the model: the alias `update`'s annotation names for
+/// its model parameter (`update : Msg -> Model -> …`), else the first element
+/// of `init`'s result (`init : … -> ( Model, Cmd Msg )`), resolved by the HIR
+/// resolver to its declaration (`(module, alias name)`). `None` when neither is
+/// annotated or the type is not a declared alias.
+fn model_alias_decl(
+    db: &SkyDatabase,
+    update_module: ModuleId,
+    upd_name: &str,
+    entry: ModuleId,
+) -> Option<(ModuleId, String)> {
+    // The report may qualify the name (`Main.update`); the annotation is bare.
+    let upd_name = upd_name.rsplit('.').next().unwrap_or(upd_name);
+    // (module, annotated name, which `->` segment, from the end?)
+    let tries: [(ModuleId, &str, usize, bool); 3] = [
+        (update_module, upd_name, 1, false),
+        (update_module, "init", 0, true),
+        (entry, "init", 0, true),
+    ];
+    for (m, name, seg, from_end) in tries {
+        let src = db.module_parse(m).syntax().text().to_string();
+        let Some(anno) =
+            db.module_parse(m).tree().decls().find(|d| {
+                decl_kind(d) == DeclKind::TypeAnno && decl_name(d).as_deref() == Some(name)
+            })
+        else {
+            continue;
+        };
+        let r = anno.syntax().text_range();
+        let (a, b) = (usize::from(r.start()), usize::from(r.end()));
+        let Some(colon) = src[a..b].find(':') else {
+            continue;
+        };
+        let segs = top_level_arrow_segments(&src, a + colon + 1, b);
+        let pick = if from_end {
+            segs.len().checked_sub(1 + seg).and_then(|i| segs.get(i))
+        } else {
+            segs.get(seg)
+        };
+        let Some(&(sa, sb)) = pick else { continue };
+        if let Some(found) = first_type_def_in(db, m, sa, sb).and_then(|d| alias_decl_of(db, d, 0))
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// The byte ranges of the top-level `->`-separated parts of `src[from..to]`.
+fn top_level_arrow_segments(src: &str, from: usize, to: usize) -> Vec<(usize, usize)> {
+    let b = src.as_bytes();
+    let mut out = Vec::new();
+    let (mut depth, mut start, mut i) = (0i32, from, from);
+    while i < to {
+        match b[i] {
+            b'(' | b'{' | b'[' => depth += 1,
+            b')' | b'}' | b']' => depth -= 1,
+            b'-' if depth == 0 && b.get(i + 1) == Some(&b'>') => {
+                out.push((start, i));
+                start = i + 2;
+                i += 2;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push((start, to));
+    out
+}
+
+/// The declaration of the first type name written in `src[a..b]` of module
+/// `m`, by the resolver's type occurrences (never by bare name).
+fn first_type_def_in(db: &SkyDatabase, m: ModuleId, a: usize, b: usize) -> Option<DefId> {
+    db.resolve(m)
+        .type_occs
+        .iter()
+        .filter(|o| (o.span.range.0 as usize) >= a && (o.span.range.1 as usize) <= b)
+        .min_by_key(|o| o.span.range.0)
+        .map(|o| o.con)
+}
+
+/// The record alias `def` names, following an alias of an alias
+/// (`type alias Model = State.Model`).
+fn alias_decl_of(db: &SkyDatabase, def: DefId, depth: usize) -> Option<(ModuleId, String)> {
+    if depth > 8 {
+        return None;
+    }
+    let loc = db.def_loc(def)?;
+    if loc.module.index() == u32::MAX {
+        return None;
+    }
+    let name = loc.name.as_str().to_string();
+    let res = db.resolve(loc.module);
+    if res.field_decls.iter().any(|f| f.alias.as_str() == name) {
+        return Some((loc.module, name));
+    }
+    // An alias of another alias: the one type its body names.
+    let file = db.module_parse(loc.module).tree();
+    let d = file.decls().find(|d| {
+        decl_kind(d) == DeclKind::Alias && decl_name(d).as_deref() == Some(name.as_str())
+    })?;
+    let r = d.syntax().text_range();
+    let src = db.module_parse(loc.module).syntax().text().to_string();
+    let (a, b) = (usize::from(r.start()), usize::from(r.end()));
+    let eq = a + src[a..b].find('=')?;
+    let next = first_type_def_in(db, loc.module, eq, b)?;
+    alias_decl_of(db, next, depth + 1)
+}
+
+/// For each field of the record alias `(m, alias)`: its name and the
+/// declaration of its head type, `Maybe` unwrapped (`session : Maybe Session`
+/// gives the `Session` declaration), by the resolver's type occurrences. The
+/// head is `None` for a field whose type is not one plain type name (`List
+/// Session`, a record, a function, `Maybe (Dict …)`).
+fn declared_field_heads(
+    db: &SkyDatabase,
+    m: ModuleId,
+    alias: &str,
+) -> Vec<(String, Option<DefId>)> {
+    let src = db.module_parse(m).syntax().text().to_string();
+    let res = db.resolve(m);
+    let mut out = Vec::new();
+    for f in res.field_decls.iter().filter(|f| f.alias.as_str() == alias) {
+        let head = f.ty_span.and_then(|sp| {
+            let (a, b) = (sp.range.0 as usize, sp.range.1 as usize);
+            let text = src.get(a..b)?;
+            // Skip one leading `Maybe`, then any `(`.
+            let mut at = text.len() - text.trim_start().len();
+            let after_maybe = text[at..].strip_prefix("Maybe");
+            if let Some(rest) = after_maybe {
+                if rest.starts_with(|c: char| c.is_whitespace() || c == '(') {
+                    at = text.len() - rest.len();
+                }
+            }
+            while text[at..].starts_with(|c: char| c.is_whitespace() || c == '(') {
+                at += 1;
+            }
+            let start = a + at;
+            let occ = res
+                .type_occs
+                .iter()
+                .filter(|o| (o.span.range.0 as usize) >= start && (o.span.range.1 as usize) <= b)
+                .min_by_key(|o| o.span.range.0)?;
+            let (oa, ob) = (occ.span.range.0 as usize, occ.span.range.1 as usize);
+            // Only a qualifier may sit before the name, and only closing
+            // parentheses after it: one plain type name.
+            let before = src.get(start..oa)?;
+            let after = src.get(ob..b)?;
+            let plain = before
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+                && after.chars().all(|c| c.is_whitespace() || c == ')');
+            plain.then_some(occ.con)
+        });
+        out.push((f.field.as_str().to_string(), head));
+    }
+    out
+}
+
+/// The model fields that hold the signed-in session (v0.32.6), by declaration
+/// identity, never by field set:
+///
+/// * `App.withSession "<field>"` names the field. Its type may be any type
+///   (`user : Maybe User`). A field the model does not have fails the build.
+/// * Without it, every field of the model alias whose declared type is
+///   `Session` / `Maybe Session`, where `Session` is the declaration the
+///   resolver binds (a project or dependency type of that name). A note names
+///   the fields found and the builder that makes the choice explicit.
+///
+/// Before v0.32.6 the split matched a structural row back to an alias by its
+/// field set, so a model field of another alias with the same fields
+/// (`profile : Maybe Profile`, `type alias Profile = { name : String }` beside
+/// `type alias Session = { name : String }`) could be signed as the session,
+/// and the real session field could be missed.
+fn session_field_names(
+    db: &SkyDatabase,
+    entry: ModuleId,
+    update_module: ModuleId,
+    upd_name: &str,
+    report: &SpaPartitionReport,
+    shapes: &ProjectShapes,
+    notes: &mut Vec<String>,
+) -> Result<Vec<String>, String> {
+    let model_names: Vec<&str> = report
+        .model_fields
+        .iter()
+        .map(|f| f.name.as_str())
+        .collect();
+    if let Some(field) = declared_session_field(db, entry)? {
+        if !model_names.contains(&field.as_str()) {
+            return Err(format!(
+                "`App.withSession \"{field}\"` names a field the model does not have. \
+                 The model's fields: {}",
+                model_names.join(", ")
+            ));
+        }
+        return Ok(vec![field]);
+    }
+    let Some((m, alias)) = model_alias_decl(db, update_module, upd_name, entry) else {
+        let bare = upd_name.rsplit('.').next().unwrap_or(upd_name);
+        // Fail closed: a field that looks like a session must not lose its
+        // signature because the model's declaration cannot be found.
+        if let Some(f) = report.model_fields.iter().find(|f| {
+            f.ty.as_ref()
+                .is_some_and(|t| is_session_identity_ty(t, shapes))
+        }) {
+            return Err(format!(
+                "the model field `{}` looks like the signed-in session, but the split cannot \
+                 find the model's declared type. Annotate `{bare}` \
+                 (`{bare} : Msg -> Model -> ( Model, Cmd Msg )`), or name the field with \
+                 `App.withSession \"{}\"`",
+                f.name, f.name
+            ));
+        }
+        return Ok(Vec::new());
+    };
+    let found: Vec<String> = declared_field_heads(db, m, &alias)
+        .into_iter()
+        .filter(|(name, head)| {
+            model_names.contains(&name.as_str())
+                && head.and_then(|d| db.def_loc(d)).is_some_and(|loc| {
+                    loc.name.as_str() == "Session"
+                        && loc.module.index() != u32::MAX
+                        && !hir::is_reserved_sky_namespace(db.module_name(loc.module))
+                })
+        })
+        .map(|(name, _)| name)
+        .collect();
+    if !found.is_empty() {
+        notes.push(format!(
+            "session: the model field(s) {} hold the signed-in session (declared type \
+             `Session`). Name the field with `App.withSession \"{}\"` to make the choice explicit.",
+            found
+                .iter()
+                .map(|f| format!("`{f}`"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            found[0]
+        ));
+    }
+    Ok(found)
+}
+
+/// True when a model field's resolved type LOOKS like `Session` or
+/// `Maybe Session`. Since v0.32.6 it does not choose the session fields
+/// ([`session_field_names`] does, by declaration identity): it only makes the
+/// split fail closed when the model's declaration cannot be found and a field
+/// looks like a session. Mirrors
 /// [`field_ty_codec`]'s nominal-tail match; a structural record row (the solver
 /// expands a record alias to an un-named row) is recovered back to its nominal
 /// name via the project shapes, so `session : Maybe Session` matches whether the
@@ -693,12 +997,17 @@ impl<'a> CodecResolver<'a> {
                 });
             }
             // (b'') The stdlib `Error` type — the canonical `Std.Codec.error`
-            // codec. `Error` is a globally auto-imported kernel type, so the
-            // generated field type needs no import; `Codec.error` rides the same
-            // `import Std.Codec as Codec` the primitive codecs assume.
+            // codec, mapped so that every ENCODE passes the value through
+            // `Error.redactForClient` (v0.32.6): a production backend sends an
+            // internal error's kind and a reference id, never its text (the text
+            // goes to the server log). The decode side is unchanged, and the
+            // wasm client never redacts (it is never production). `Error` is a
+            // globally auto-imported kernel type, so the generated field type
+            // needs no import; the codec names `Std.Codec` and `Sky.Core.Error`
+            // through the reserved aliases.
             if tail == "Error" && args.is_empty() {
                 return Ok(ResolvedCodec {
-                    codec: "SpaCodec_.error".to_string(),
+                    codec: SPA_ERROR_WIRE_CODEC.to_string(),
                     surface: "Error".to_string(),
                 });
             }
@@ -5196,12 +5505,26 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             .flat_map(|(_, io)| io.write_fields.iter().cloned())
             .collect();
         let mut out: Vec<SessionProjField> = Vec::new();
+        let session_names = session_field_names(
+            &db,
+            entry,
+            update_module,
+            &upd_name,
+            &report,
+            &shapes,
+            &mut notes,
+        )?;
         for f in &report.model_fields {
             let Some(t) = &f.ty else { continue };
-            if !is_session_identity_ty(t, &shapes) {
+            if !session_names.contains(&f.name) {
                 continue;
             }
             if !(any_writes_whole || written.contains(&f.name)) {
+                warnings.push(format!(
+                    "session: the model field `{}` holds the session, but no server branch \
+                     writes it, so the build signs no session cookie for it",
+                    f.name
+                ));
                 continue;
             }
             let r = resolver.resolve(t).map_err(|e| {
@@ -10749,6 +11072,14 @@ fn routeless_not_found_handler(emit_ssr: bool) -> String {
     )
 }
 
+/// The wire codec of an `Error` in a Sky.Spa RPC answer: `Codec.error`, with
+/// `Error.redactForClient` on the encode side (v0.32.6). In production the
+/// client gets an internal error's kind and a reference id; the server log
+/// gets the full text under the same id. Dev, and `App.withRpcErrorDetail`,
+/// keep the full text (sky-stdlib/Sky/Core/Error.sky).
+pub(crate) const SPA_ERROR_WIRE_CODEC: &str =
+    "(SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error)";
+
 /// The body limit of a generated `/_rpc/<Msg>` route that carries no file:
 /// max(1 MiB, the 3,000,000-byte saved-model ceiling), so a whole-model
 /// request always fits (v0.32.6).
@@ -11731,7 +12062,7 @@ fn gen_backend(
             format!(
                 "\x20           case spaGuard_ {ctor_app} {guard_model} of\n\
                  \x20               Err ge ->\n\
-                 \x20                   SpaTask_.succeed (forbidden (SpaError_.toString ge))\n\n\
+                 \x20                   SpaTask_.succeed (forbidden (SpaError_.toString (SpaError_.redactForClient ge)))\n\n\
                  \x20               Ok _ ->\n\
                  \x20                   let\n\
                  \x20                       ( m2, {cmd_binder} ) =\n\
