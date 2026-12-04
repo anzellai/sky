@@ -422,7 +422,10 @@ func ResultCoerce[E any, A any](src any) SkyResult[E, A] {
 		}
 		return Err[E, A](coerceInner[E](errField.Interface()))
 	}
-	// Non-SkyResult source: treat as a bare Ok value.
+	// Non-SkyResult source: treat as a bare Ok value. Stays lenient and
+	// counted (doc 14 §9.9): an Ffi.callPure kernel behind a Result-typed
+	// stdlib function may return its bare value.
+	coerceLenient(coerceOkWrap, "a Result slot", "", src)
 	return Ok[E, A](coerceInner[A](src))
 }
 
@@ -490,6 +493,11 @@ func MaybeCoerce[A any](src any) SkyMaybe[A] {
 		}
 		return Nothing[A]()
 	}
+	// Strict (v0.32.6 P13): a value that is not a Maybe is not Nothing. It
+	// used to answer Nothing for any other value, so a wrong shape (an Ok,
+	// a bare value) read as absent. In the test-mode count-only report it
+	// still answers Nothing.
+	coerceRefuse(coerceNarrowFailed, "a Maybe", "", src, "the value is not a Maybe")
 	return Nothing[A]()
 }
 
@@ -523,6 +531,12 @@ func reflectMaybeFields(src any) (tag int64, justField reflect.Value, found bool
 func coerceInner[T any](v any) T {
 	if v == nil {
 		var zero T
+		// Strict (v0.32.6 P13): nil is the answer only where it IS T's
+		// zero (or Unit); for a Maybe it is Nothing (the zero SkyMaybe is
+		// `Just` of the zero value), and for any other T it is refused.
+		if r, ok := coerceInnerNil(reflect.TypeOf((*T)(nil)).Elem()); ok {
+			return r.(T)
+		}
 		return zero
 	}
 	if cast, ok := v.(T); ok {
@@ -593,25 +607,10 @@ func coerceInnerSlow(v any, z any) any {
 					if tagField.Int() == 0 {
 						innerField := out.FieldByName("JustValue")
 						if innerField.IsValid() {
-							innerVal := justField.Interface()
-							if innerField.Type().Kind() == reflect.Interface {
-								innerField.Set(reflect.ValueOf(innerVal))
-							} else if reflect.TypeOf(innerVal) != nil && reflect.TypeOf(innerVal).AssignableTo(innerField.Type()) {
-								innerField.Set(reflect.ValueOf(innerVal))
-							} else if innerVal != nil {
-								// v0.13 Stage 1 — recursive narrowing
-								// for nested containers + func types.
-								// Closes `Maybe (Maybe (Int -> Int))`
-								// + `Dict K (Int -> Int)` etc.
-								// where the inner generic instantiation
-								// doesn't directly assign across.
-								narrowed := narrowReflectValue(
-									reflect.ValueOf(innerVal),
-									innerField.Type())
-								if narrowed.IsValid() {
-									innerField.Set(narrowed)
-								}
-							}
+							// v0.13 Stage 1 recursive narrowing for nested
+							// containers + func types (`Maybe (Maybe (Int ->
+							// Int))`), strict since v0.32.6 P13.
+							setContainerPayload(innerField, justField.Interface(), zt.String(), "Just")
 						}
 					}
 					return out.Interface()
@@ -625,44 +624,14 @@ func coerceInnerSlow(v any, z any) any {
 					if tagField.Int() == 0 {
 						inner := out.FieldByName("OkValue")
 						if inner.IsValid() {
-							innerVal := okField.Interface()
-							if inner.Type().Kind() == reflect.Interface {
-								inner.Set(reflect.ValueOf(innerVal))
-							} else if reflect.TypeOf(innerVal) != nil && reflect.TypeOf(innerVal).AssignableTo(inner.Type()) {
-								inner.Set(reflect.ValueOf(innerVal))
-							} else if innerVal != nil {
-								// v0.16.17 — symmetrise with the SkyMaybe
-								// branch above.  Closes the
-								// `Result a (Result a Box)` soundness bug
-								// where the inner OkValue is a concrete
-								// `Box_R` struct (non-interface) inside a
-								// `SkyResult[any, any]` source — pre-fix
-								// the assignment was silently skipped and
-								// the output kept its zero-value Box_R.
-								narrowed := narrowReflectValue(
-									reflect.ValueOf(innerVal),
-									inner.Type())
-								if narrowed.IsValid() {
-									inner.Set(narrowed)
-								}
-							}
+							// v0.16.17 `Result a (Result a Box)`: a concrete
+							// payload narrows into the typed slot, strictly.
+							setContainerPayload(inner, okField.Interface(), zt.String(), "Ok")
 						}
 					} else {
 						inner := out.FieldByName("ErrValue")
 						if inner.IsValid() {
-							innerVal := errField.Interface()
-							if inner.Type().Kind() == reflect.Interface {
-								inner.Set(reflect.ValueOf(innerVal))
-							} else if reflect.TypeOf(innerVal) != nil && reflect.TypeOf(innerVal).AssignableTo(inner.Type()) {
-								inner.Set(reflect.ValueOf(innerVal))
-							} else if innerVal != nil {
-								narrowed := narrowReflectValue(
-									reflect.ValueOf(innerVal),
-									inner.Type())
-								if narrowed.IsValid() {
-									inner.Set(narrowed)
-								}
-							}
+							setContainerPayload(inner, errField.Interface(), zt.String(), "Err")
 						}
 					}
 					return out.Interface()
@@ -674,19 +643,10 @@ func coerceInnerSlow(v any, z any) any {
 	if rv.Kind() == reflect.Slice {
 		zt := reflect.TypeOf(z)
 		if zt != nil && zt.Kind() == reflect.Slice {
-			elemT := zt.Elem()
 			n := rv.Len()
 			out := reflect.MakeSlice(zt, n, n)
 			for i := 0; i < n; i++ {
-				src := rv.Index(i).Interface()
-				if src == nil {
-					continue
-				}
-				srcVal := reflect.ValueOf(src)
-				narrowed := narrowReflectValue(srcVal, elemT)
-				if narrowed.IsValid() {
-					out.Index(i).Set(narrowed)
-				}
+				setContainerPayload(out.Index(i), rv.Index(i).Interface(), zt.String(), fmt.Sprintf("[%d]", i))
 			}
 			return out.Interface()
 		}
@@ -762,9 +722,7 @@ func coerceInnerSlow(v any, z any) any {
 				strings.HasPrefix(ztStr, fmt.Sprintf("rt.T%d[", n)) {
 				out := reflect.New(zt).Elem()
 				for i := 0; i < n; i++ {
-					if narrowed := narrowReflectValue(reflect.ValueOf(rv.Field(i).Interface()), zt.Field(i).Type); narrowed.IsValid() {
-						out.Field(i).Set(narrowed)
-					}
+					narrowTupleField(out.Field(i), rv.Field(i), ztStr, i)
 				}
 				return out.Interface()
 			}
@@ -852,42 +810,126 @@ func narrowMapToStruct(src reflect.Value, targetTy reflect.Type) reflect.Value {
 	if src.IsValid() && src.Type() == formFieldsType {
 		return mustDecodeFormRecord(src.Interface().(FormFields), targetTy)
 	}
+	// Strict (v0.32.6 P13, doc 14 §9.9): a missing or null key is Nothing for
+	// a Maybe field and a classified CoerceFailure naming the field for any
+	// other field, and a value that does not narrow fails the same way. It
+	// used to leave the field at its Go zero, and the zero SkyMaybe is
+	// `Just` of the zero value, so an absent optional field read as present.
 	out := reflect.New(targetTy).Elem()
+	target := targetTy.String()
 	n := targetTy.NumField()
 	for i := 0; i < n; i++ {
 		fld := targetTy.Field(i)
 		if !fld.IsExported() {
 			continue
 		}
-		mv := src.MapIndex(reflect.ValueOf(fld.Name))
-		if !mv.IsValid() && len(fld.Name) > 0 {
-			lowered := string(fld.Name[0]|0x20) + fld.Name[1:]
-			mv = src.MapIndex(reflect.ValueOf(lowered))
-			if !mv.IsValid() {
-				buf := make([]byte, len(fld.Name))
-				for j := 0; j < len(fld.Name); j++ {
-					c := fld.Name[j]
-					if c >= 'A' && c <= 'Z' {
-						c |= 0x20
-					}
-					buf[j] = c
-				}
-				mv = src.MapIndex(reflect.ValueOf(string(buf)))
-			}
-		}
+		mv := lookupRecordKeyValue(src, fld, target)
 		if !mv.IsValid() {
+			if isSkyMaybeType(fld.Type) {
+				coerceLenient(coerceMaybeAbsent, target, skyTagName(fld), nil)
+				out.Field(i).Set(nothingValue(fld.Type))
+				continue
+			}
+			coerceRefuse(coerceMissingField, target, skyTagName(fld), src.Interface(), "the source has no such key")
 			continue
 		}
-		inner := mv.Interface()
-		if inner == nil {
-			continue
-		}
-		narrowed := narrowReflectValue(reflect.ValueOf(inner), fld.Type)
-		if narrowed.IsValid() && narrowed.Type().AssignableTo(fld.Type) {
-			out.Field(i).Set(narrowed)
-		}
+		setNarrowedField(out.Field(i), fld, mv.Interface(), target)
 	}
 	return out
+}
+
+// setNarrowedField narrows one source value into a record field, strictly:
+// a nil is Nothing for a Maybe field, the Go nil for a field whose zero is
+// nil, and refused for any other field; a value that does not narrow is
+// refused. Shared by narrowMapToStruct and narrowStructToStruct.
+func setNarrowedField(dst reflect.Value, fld reflect.StructField, inner any, target string) {
+	if inner == nil {
+		switch {
+		case isSkyMaybeType(fld.Type):
+			coerceLenient(coerceMaybeAbsent, target, skyTagName(fld), nil)
+			dst.Set(nothingValue(fld.Type))
+		case nilIsZeroOf(fld.Type):
+			coerceLenient(coerceNilNillable, target, skyTagName(fld), nil)
+		default:
+			coerceRefuse(coerceNilToZero, target, skyTagName(fld), nil, "the value is null")
+		}
+		return
+	}
+	// A present value for a Maybe field (a JSON object, a nullable SQL
+	// column, a runtime struct's `any` field) is `Just` of it. It used to
+	// find no narrowing rule and leave the zero SkyMaybe, `Just` of the Go
+	// zero: `{ "extra": 1.5 }` read as `Just 0`.
+	if isSkyMaybeType(fld.Type) && !isSkyMaybeType(reflect.TypeOf(inner)) {
+		just := reflect.New(fld.Type).Elem()
+		setContainerPayload(just.FieldByName("JustValue"), inner, target, skyTagName(fld))
+		dst.Set(just)
+		return
+	}
+	narrowed := narrowReflectValue(reflect.ValueOf(inner), fld.Type)
+	if narrowed.IsValid() && narrowed.Type().AssignableTo(fld.Type) {
+		dst.Set(narrowed)
+		return
+	}
+	coerceRefuse(coerceNarrowFailed, target, skyTagName(fld), inner, "the value does not narrow to the field's type")
+}
+
+// nothingValue is `Nothing` of a SkyMaybe[X] type.
+func nothingValue(t reflect.Type) reflect.Value {
+	v := reflect.New(t).Elem()
+	v.FieldByName("Tag").SetInt(1)
+	return v
+}
+
+// nilIsZeroOf reports whether a Go nil IS the zero value of t: a pointer, an
+// interface, a function, a channel, a Go map or slice, or Unit (`struct{}`).
+// For these a nil carries no wrong answer.
+func nilIsZeroOf(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Ptr, reflect.Interface, reflect.Func, reflect.Chan,
+		reflect.Map, reflect.Slice, reflect.UnsafePointer:
+		return true
+	case reflect.Struct:
+		return t.NumField() == 0
+	}
+	return false
+}
+
+// lookupRecordKeyValue finds the map entry for a record field: the Go field
+// name exactly, then the Sky field name (the `sky:` tag) exactly, then a
+// case-insensitive match when exactly one key matches. Two or more
+// case-insensitive matches and no exact one is refused: the source does not
+// say which value the field is. Returns an invalid Value when the key is
+// absent.
+func lookupRecordKeyValue(src reflect.Value, fld reflect.StructField, target string) reflect.Value {
+	if mv := src.MapIndex(reflect.ValueOf(fld.Name).Convert(src.Type().Key())); mv.IsValid() {
+		return mv
+	}
+	skyName := skyTagName(fld)
+	if skyName != fld.Name && skyName != "" {
+		if mv := src.MapIndex(reflect.ValueOf(skyName).Convert(src.Type().Key())); mv.IsValid() {
+			return mv
+		}
+	}
+	var found reflect.Value
+	matches := 0
+	iter := src.MapRange()
+	for iter.Next() {
+		if strings.EqualFold(iter.Key().String(), fld.Name) {
+			matches++
+			found = iter.Value()
+		}
+	}
+	switch matches {
+	case 0:
+		return reflect.Value{}
+	case 1:
+		coerceLenient(coerceCaseFold, target, skyName, nil)
+		return found
+	default:
+		coerceRefuse(coerceAmbiguousField, target, skyName, src.Interface(),
+			fmt.Sprintf("%d keys match it case-insensitively and none exactly", matches))
+		return found
+	}
 }
 
 func narrowReflectValue(src reflect.Value, target reflect.Type) reflect.Value {
@@ -1004,6 +1046,10 @@ func narrowReflectValue(src reflect.Value, target reflect.Type) reflect.Value {
 		}
 	}
 	if target.Kind() == reflect.String {
+		// Strict (v0.32.6 P13): a value that is not a string is not
+		// rendered with %v into a String slot (it used to be, so an Int,
+		// a record or a Maybe read as its Go print form).
+		coerceRefuse(coerceStringify, target.String(), "", src.Interface(), "the value is not a string")
 		return reflect.ValueOf(fmt.Sprintf("%v", src.Interface()))
 	}
 	return reflect.Value{}
@@ -1035,8 +1081,26 @@ func narrowStructToStruct(src reflect.Value, target reflect.Type) (reflect.Value
 		return reflect.Value{}, false
 	}
 	srcTy := src.Type()
-	out := reflect.New(target).Elem()
+	// Unrelated structs (no field name in common) are not narrowed at all:
+	// the caller then fails with its own CoerceFailure.
 	matched := 0
+	for i := 0; i < target.NumField(); i++ {
+		if fld := target.Field(i); fld.IsExported() {
+			if _, found := srcTy.FieldByName(fld.Name); found {
+				matched++
+			}
+		}
+	}
+	if matched == 0 {
+		return reflect.Value{}, false
+	}
+	// Strict (v0.32.6 P13, doc 14 §9.9): every target field must be in the
+	// source. A missing field, a nil for a field that is not a Maybe and
+	// whose zero is not nil, or a value that does not narrow is a classified
+	// CoerceFailure naming the field. They used to be left at the Go zero
+	// (and a nil Maybe field read as `Just` of the zero value).
+	out := reflect.New(target).Elem()
+	targetName := target.String()
 	for i := 0; i < target.NumField(); i++ {
 		fld := target.Field(i)
 		if !fld.IsExported() {
@@ -1044,36 +1108,19 @@ func narrowStructToStruct(src reflect.Value, target reflect.Type) (reflect.Value
 		}
 		srcF, found := srcTy.FieldByName(fld.Name)
 		if !found {
+			coerceRefuse(coerceMissingField, targetName, skyTagName(fld), src.Interface(), "the source record has no such field")
 			continue
 		}
 		srcVal := src.FieldByIndex(srcF.Index)
-		if !srcVal.IsValid() {
-			continue
-		}
-		// Take the interface and re-narrow against the target field
-		// type — covers the case where the source field is `any` and
-		// the target field is a concrete type (or vice versa).
-		var iv any
-		if srcVal.Kind() == reflect.Interface && srcVal.IsNil() {
-			matched++
-			continue
-		}
-		iv = srcVal.Interface()
-		if iv == nil {
-			matched++
-			continue
-		}
-		narrowed := narrowReflectValue(reflect.ValueOf(iv), fld.Type)
-		if narrowed.IsValid() && narrowed.Type().AssignableTo(fld.Type) {
-			out.Field(i).Set(narrowed)
-			matched++
-		} else if srcVal.Type().AssignableTo(fld.Type) {
+		if srcVal.Type().AssignableTo(fld.Type) {
 			out.Field(i).Set(srcVal)
-			matched++
+			continue
 		}
-	}
-	if matched == 0 {
-		return reflect.Value{}, false
+		var iv any
+		if !(srcVal.Kind() == reflect.Interface && srcVal.IsNil()) {
+			iv = srcVal.Interface()
+		}
+		setNarrowedField(out.Field(i), fld, iv, targetName)
 	}
 	return out, true
 }
@@ -1120,16 +1167,16 @@ func narrowTupleStruct(src reflect.Value, target reflect.Type) (reflect.Value, b
 			sub = srcF
 		}
 		if !sub.IsValid() {
-			continue // leave the destination at its zero value
+			// A nil element: Nothing for a Maybe slot, kept where nil is
+			// the zero, refused otherwise (v0.32.6 P13).
+			narrowTupleField(dstF, sub, target.String(), i)
+			continue
 		}
 		if sub.Type().AssignableTo(dstF.Type()) {
 			dstF.Set(sub)
 			continue
 		}
-		narrowed := narrowReflectValue(sub, dstF.Type())
-		if narrowed.IsValid() {
-			dstF.Set(narrowed)
-		}
+		narrowTupleField(dstF, sub, target.String(), i)
 	}
 	return out, true
 }
@@ -1178,6 +1225,23 @@ func narrowSkyContainer(src reflect.Value, target reflect.Type) (reflect.Value, 
 	// Propagate per-field values, narrowing each. We iterate over the
 	// TARGET's fields so extra source fields (e.g. SkyName) are copied
 	// only when the target has a matching slot.
+	// Strict (v0.32.6 P13): the payload of the variant the tag names (the
+	// JustValue of a Just, the OkValue of an Ok, the ErrValue of an Err)
+	// must narrow, and a nil payload is accepted only where nil is the
+	// slot's zero. The other variant's slot is left at its zero.
+	active := ""
+	switch {
+	case isSkyMaybeType(target):
+		if tagF.Int() == 0 {
+			active = "JustValue"
+		}
+	case isSkyResultType(target):
+		if tagF.Int() == 0 {
+			active = "OkValue"
+		} else {
+			active = "ErrValue"
+		}
+	}
 	for i := 0; i < target.NumField(); i++ {
 		fName := target.Field(i).Name
 		if fName == "Tag" {
@@ -1191,26 +1255,18 @@ func narrowSkyContainer(src reflect.Value, target reflect.Type) (reflect.Value, 
 		if !outF.CanSet() {
 			continue
 		}
-		// Source field is typed `any` for the polymorphic container;
-		// unwrap the interface then narrow to the target's concrete
-		// field type.
-		if srcF.Kind() == reflect.Interface {
-			if srcF.IsNil() {
-				// Leave the output field at its zero value.
-				continue
-			}
-			inner := srcF.Elem()
-			narrowed := narrowReflectValue(inner, outF.Type())
-			if narrowed.IsValid() {
-				outF.Set(narrowed)
-			}
+		var payload any
+		if !(srcF.Kind() == reflect.Interface && srcF.IsNil()) && srcF.CanInterface() {
+			payload = srcF.Interface()
+		}
+		if active != "" && fName != active {
 			continue
 		}
-		// Same kind on both sides (e.g. both concrete) — recurse.
-		narrowed := narrowReflectValue(srcF, outF.Type())
-		if narrowed.IsValid() {
-			outF.Set(narrowed)
+		if active == "" && payload == nil {
+			// A stdlib ADT's own fields (SkyName, Fields): nothing to narrow.
+			continue
 		}
+		setContainerPayload(outF, payload, target.String(), fName)
 	}
 	return out, true
 }
@@ -1230,19 +1286,14 @@ func coerceMapValue(src reflect.Value, target reflect.Type) reflect.Value {
 			if k.Type().ConvertibleTo(keyT) && safeReflectConvert(k.Kind(), keyT.Kind()) {
 				k = k.Convert(keyT)
 			} else {
+				// Strict (v0.32.6 P13): an entry is never dropped.
+				coerceRefuse(coerceNarrowFailed, target.String(), fmt.Sprintf("key %v", k.Interface()), k.Interface(), "the key does not narrow to the key type")
 				continue
 			}
 		}
-		v := iter.Value()
-		vi := v.Interface()
-		if vi == nil {
-			out.SetMapIndex(k, reflect.Zero(valT))
-			continue
-		}
-		narrowed := narrowReflectValue(reflect.ValueOf(vi), valT)
-		if narrowed.IsValid() {
-			out.SetMapIndex(k, narrowed)
-		}
+		slot := reflect.New(valT).Elem()
+		setContainerPayload(slot, iter.Value().Interface(), target.String(), fmt.Sprintf("[%v]", k.Interface()))
+		out.SetMapIndex(k, slot)
 	}
 	return out
 }
@@ -1250,19 +1301,10 @@ func coerceMapValue(src reflect.Value, target reflect.Type) reflect.Value {
 // coerceSliceValue rebuilds a []V → []V2 via reflect, using
 // narrowReflectValue per element.
 func coerceSliceValue(src reflect.Value, target reflect.Type) reflect.Value {
-	elemT := target.Elem()
 	n := src.Len()
 	out := reflect.MakeSlice(target, n, n)
 	for i := 0; i < n; i++ {
-		v := src.Index(i)
-		vi := v.Interface()
-		if vi == nil {
-			continue
-		}
-		narrowed := narrowReflectValue(reflect.ValueOf(vi), elemT)
-		if narrowed.IsValid() {
-			out.Index(i).Set(narrowed)
-		}
+		setContainerPayload(out.Index(i), src.Index(i).Interface(), target.String(), fmt.Sprintf("[%d]", i))
 	}
 	return out
 }
@@ -4428,6 +4470,9 @@ func invokeFfi(name string, args []any, pureOnly bool) any {
 	ffiRegistryMu.RLock()
 	if fn, ok := ffiPureRegistry[name]; ok {
 		ffiRegistryMu.RUnlock()
+		if pureOnly {
+			return runPureWithRecover(name, args, fn)
+		}
 		return runWithRecover(name, args, fn)
 	}
 	if fn, ok := ffiRegistry[name]; ok {
@@ -4473,7 +4518,36 @@ func runWithRecover(name string, args []any, fn func([]any) any) (result any) {
 	return Ok[any, any](raw)
 }
 
-// Ffi.callPure : String -> List any -> Result String a
+// runPureWithRecover is runWithRecover for Ffi.callPure: the kernel's value
+// is returned AS IT IS, never wrapped in an Ok (v0.32.6 P13).
+//
+// Ffi.callPure is stdlib-only and has no Sky type of its own: the stdlib
+// function around it gives the type. A Result-typed one (`Decimal.fromString
+// : String -> Result Error Decimal`) has a kernel that returns its own Result;
+// a bare-typed one (`Decimal.zero : Decimal`) has a kernel that returns the
+// bare value. The Ok-wrap made every bare-typed call reach its typed slot as
+// an `Ok`, and rt.Coerce took the payload out for any slot that was not a
+// container, which also hid every OTHER Ok or Just that reached a slot of the
+// payload's type (a wrong shape). With the value as it is, rt.Coerce refuses
+// that unwrap. A kernel panic is still an `Err` (a loud-by-design panic is
+// re-raised): in a bare-typed slot it fails as a classified CoerceFailure that
+// carries the panic text, as before. A Result-typed function whose kernel
+// returns a bare value reaches ResultCoerce, which reads a non-Result as `Ok`
+// (counted, doc 14 §9.9).
+func runPureWithRecover(name string, args []any, fn func([]any) any) (result any) {
+	defer func() {
+		if r := recover(); r != nil {
+			if isLoudByDesignPanic(r) {
+				panic(r)
+			}
+			result = Err[any, any](ErrFfi(fmt.Sprintf("Ffi %q panicked: %v", name, r)))
+		}
+	}()
+	return fn(args)
+}
+
+// Ffi.callPure : String -> List any -> a (the kernel's value as it is; a
+// kernel panic is an Err)
 // Works ONLY on RegisterPure'd bindings. For effect-unknown bindings
 // (the default for auto-generated Go FFI) this returns Err directing
 // the caller to use Ffi.callTask. This enforces Sky's pure-functional
@@ -6283,7 +6357,11 @@ func fieldOrNil(record any, field string) any {
 // fieldLookup finds a field of a struct (or pointer to one) or a
 // map[string]any, and reports whether it exists.
 func fieldLookup(record any, field string) (any, bool) {
-	record = unwrapAny(record)
+	// Strict (v0.32.6 P13): an Ok / Just is not the record it holds.
+	if isUnwrappableSkyContainer(record) {
+		coerceRefuse(coerceOkUnwrap, "a record", field, record, "a Result or Maybe is not the record it holds")
+		record = unwrapAny(record)
+	}
 	v := reflect.ValueOf(record)
 	if v.Kind() == reflect.Ptr {
 		v = v.Elem()
@@ -6296,41 +6374,33 @@ func fieldLookup(record any, field string) (any, bool) {
 		return nil, false
 	}
 	if m, ok := record.(map[string]any); ok {
-		// v0.16.9 — restore case-insensitive map lookup so typed
-		// codegen's `rt.Field(req, "Path")` finds runtime maps keyed
-		// lowercase ("path") AND so user code via `Dict.get "path"`
-		// keeps working on capitalized maps.  The Sky.Live runtime
-		// req-map keys are lowercase for historical compatibility
-		// with apps that read via lowercase string literals (e.g.
-		// `Dict.get "path" req`); v0.16.7 #417 + v0.16.8 #423
-		// briefly broke that by capitalizing the keys.  Capitalize-
-		// only would break SkyDeploy + every existing app reading
-		// req fields via Sky's Dict.get; lowercase-only breaks
-		// typed-codegen `req.path` access.  Case-insensitive
-		// fallback closes both.
+		// v0.16.9 made the map read case-insensitive so typed codegen's
+		// `rt.Field(req, "Path")` finds the runtime's lowercase keys
+		// ("path"). Since v0.32.6 P13 the exact key wins, and a
+		// case-insensitive match counts only when it is unique: a map with
+		// "path" and "PATH" and no "Path" does not say which one the field
+		// is, so the read is refused (a classified CoerceFailure), never
+		// answered by whichever key a scan met first.
 		if v, ok := m[field]; ok {
 			return v, true
 		}
-		// Fast-path: try the swapped-case first char (handles the
-		// dominant "Path" ↔ "path" pair without scanning).
-		if len(field) > 0 {
-			lc := byte(0)
-			uc := byte(0)
-			if field[0] >= 'A' && field[0] <= 'Z' {
-				lc = field[0] + ('a' - 'A')
-			} else if field[0] >= 'a' && field[0] <= 'z' {
-				uc = field[0] - ('a' - 'A')
+		var found any
+		matches := 0
+		for k, v := range m {
+			if strings.EqualFold(k, field) {
+				matches++
+				found = v
 			}
-			if lc != 0 {
-				if v, ok := m[string(lc)+field[1:]]; ok {
-					return v, true
-				}
-			}
-			if uc != 0 {
-				if v, ok := m[string(uc)+field[1:]]; ok {
-					return v, true
-				}
-			}
+		}
+		switch matches {
+		case 0:
+		case 1:
+			coerceLenient(coerceCaseFold, "map[string]any", field, nil)
+			return found, true
+		default:
+			coerceRefuse(coerceAmbiguousField, "map[string]any", field, record,
+				fmt.Sprintf("%d keys match it case-insensitively and none exactly", matches))
+			return found, true
 		}
 	}
 	return nil, false
@@ -6470,8 +6540,18 @@ func coerceHead(v any, z any) (any, coerceStep) {
 				targetTy := reflect.TypeOf(z)
 				isResultTarget := isSkyValueContainerType(targetTy)
 				if !isResultTarget {
-					// The shell returns `u` if it holds T, else continues
-					// with `v = u`.
+					// Strict (v0.32.6 P13, doc 14 §9.9): a Result or Maybe
+					// is not its payload. Taking the Ok / Just out for a
+					// slot of another type hid a wrong shape (and an
+					// Err / Nothing then failed somewhere else). In the
+					// test-mode count-only report the shell continues with
+					// the payload, as before.
+					// An Err / Nothing has no payload: it continues and fails
+					// in the tail with its own message (which keeps a loud
+					// class it carries).
+					if isUnwrappableSkyContainer(v) {
+						coerceRefuse(coerceOkUnwrap, typeName(z), "", v, "a Result or Maybe is not its payload")
+					}
 					return unwrapAny(v), coerceUnwrapped
 				}
 			}
@@ -6490,6 +6570,13 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 		case reflect.Ptr, reflect.Interface, reflect.Slice,
 			reflect.Map, reflect.Func, reflect.Chan:
 			return nil, coerceZero
+		}
+		// A null for a Maybe slot (a JSON null, a SQL NULL, an absent map
+		// key read through rt.Field) is Nothing (v0.32.6 P13). Any other
+		// non-nillable slot fails below.
+		if isSkyMaybeType(targetTy) {
+			coerceLenient(coerceMaybeAbsent, targetTy.String(), "", nil)
+			return nothingValue(targetTy).Interface(), coerceDone
 		}
 	}
 	rv := reflect.ValueOf(v)
@@ -6544,10 +6631,12 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 			elemTy := targetTy.Elem()
 			for i := 0; i < n; i++ {
 				elem := rv.Index(i).Interface()
-				// FFI boundary: Sky lists may contain Result-wrapped
-				// values (from typed T-suffix wrappers). Unwrap Ok
-				// values before coercing to the target element type.
-				elem = unwrapResultOk(elem)
+				// Strict (v0.32.6 P13): an element is narrowed as it
+				// is. The Ok / Just payload is no longer taken out
+				// for an element slot that is not a container, and a
+				// nil is the element only where nil IS the element's
+				// zero (doc 14 §9.9).
+				elem = strictContainerElem(elem, elemTy, targetTy.String(), fmt.Sprintf("[%d]", i))
 				if elem == nil {
 					continue
 				}
@@ -6583,7 +6672,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 			valTy := targetTy.Elem()
 			for _, k := range rv.MapKeys() {
 				elem := rv.MapIndex(k).Interface()
-				elem = unwrapResultOk(elem)
+				elem = strictContainerElem(elem, valTy, targetTy.String(), fmt.Sprintf("[%v]", k.Interface()))
 				if elem == nil {
 					out.SetMapIndex(k, reflect.Zero(valTy))
 					continue
@@ -6668,9 +6757,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 				strings.HasPrefix(tStr, fmt.Sprintf("rt.T%d[", n)) {
 				out := reflect.New(targetTy).Elem()
 				for i := 0; i < n; i++ {
-					if narrowed := narrowReflectValue(reflect.ValueOf(rv.Field(i).Interface()), targetTy.Field(i).Type); narrowed.IsValid() {
-						out.Field(i).Set(narrowed)
-					}
+					narrowTupleField(out.Field(i), rv.Field(i), tStr, i)
 				}
 				return out.Interface(), coerceDone
 			}
@@ -6788,6 +6875,7 @@ func unwrapSkyContainer(v any) (any, bool) {
 	if !isUnwrappableSkyContainer(v) {
 		return nil, false
 	}
+	coerceLenient(coerceAsUnwrap, "an As* helper", "", v)
 	return unwrapAny(v), true
 }
 

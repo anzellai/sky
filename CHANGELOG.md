@@ -737,7 +737,39 @@ Found while merging P3 and PB:
 
 ### P13: Strict narrowing at the floor
 
-<!-- P13: pending -->
+- **A missing or null key for a `Maybe` field is `Nothing`.** A record
+  rebuilt from a map (a JSON object, a runtime map, a `Db.query` row) or from
+  another struct left an absent `Maybe` field at the Go zero, which is `Just`
+  of the zero value, so an absent optional field read as present. A present
+  value is `Just` of it (it read as `Just 0`).
+- **Strict runtime narrowing.** Where a value does not fit its slot, the
+  runtime narrowers (`rt.Coerce`, `ResultCoerce`, `MaybeCoerce` and the
+  record, list, map and tuple rebuilds) fail with a classified
+  `CoerceFailure` that names the field. They used to answer a wrong value: the
+  Go zero for a missing field or a null, the payload of an `Ok` / `Just` for a
+  slot that is not a container, an element left at zero or dropped from a
+  map, the `%v` print form for a `String` slot, `Nothing` for a value that is
+  not a `Maybe`. There is no switch to turn this off.
+- **Field lookup is exact first.** A field read on a map (`rt.Field`) and a
+  record rebuilt from a map try the exact Go name, then the exact Sky name,
+  then a case-insensitive match only when exactly one key matches. Two or
+  more case-insensitive matches and no exact one is refused.
+- **`Ffi.callPure` returns its kernel's value as it is** (it wrapped every
+  value in `Ok`), so a stdlib function like `Decimal.zero` no longer needs the
+  `Ok` unwrap that hid wrong shapes.
+- **Counted.** `runtime-go/rt/coerce_metrics.go` counts every lenient or
+  refused branch. A count-only report for surveys is read only in test mode
+  (`SKY_TEST_MODE` with `SKY_COERCE_REPORT=<file>`). The branches that stay
+  lenient, and why, are in
+  `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §9.9 (doc 14 §4.1,
+  §4.2 and §4.6 floor, touched with the user's authorisation).
+- **Two test-isolation fixes.** `TestSqliteTimeColumnsReadAsStableText` runs
+  each time zone in a child process instead of writing `time.Local`, which
+  raced with any goroutine that calls `time.Now`.
+  `TestConsoleAnalyticsQueriesAreBounded` proves the bound from the query
+  plan (a `ts` range SEARCH that stops at the LIMIT in the same select), not
+  from wall time, which failed under load.
+- See `docs/migration/v0.32.md` (Loud at run time).
 
 
 ### P14: Kernel shape gate

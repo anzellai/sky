@@ -1073,6 +1073,77 @@ user `Game` row resolved to the stdlib `Std.Durable.ResultRow { result }`.
   `Std.Ai.Eval.ScorerScore { scorer, mean, count }` widened
   `09-live-counter`'s `{ count | r }` view row.
 
+### 9.9 The floor narrowers are strict (v0.32.6)
+
+The narrowing at the floor stays: a value whose shape exists only at run time
+(§1) is still narrowed by `rt.Coerce` / `coerceInner` / `ResultCoerce` /
+`MaybeCoerce` and the record rebuilds in `runtime-go/rt/rt.go`. What changed
+is what a narrowing does when the value does NOT fit the slot. Before
+v0.32.6 several branches answered a value anyway, and that value was wrong:
+
+| Branch (counter in `coerce_metrics.go`) | Before | Since v0.32.6 |
+|---|---|---|
+| a missing or null key for a `Maybe` field (`maybe-absent`) | the zero `SkyMaybe`, which is `Just` of the Go zero | `Nothing` |
+| a present value for a `Maybe` field of a map or `any` field | the zero `SkyMaybe` (`Just 0`), because no rule wrapped it | `Just` of the value |
+| a missing key / struct field for any other field (`missing-field`) | the Go zero | refused |
+| a null for a slot whose Go zero is not nil (`nil-to-zero`) | the Go zero | refused |
+| an `Ok` / `Just` for a slot that is not a container (`ok-unwrap`) | the payload | refused |
+| a value that does not narrow, in a record, list, map, tuple or container payload (`narrow-failed`) | left at the zero, or dropped from a map | refused |
+| a value that is not a string, for a `String` slot (`stringify`) | its `%v` print form | refused |
+| a non-`Maybe` value for `MaybeCoerce` (`narrow-failed`) | `Nothing` | refused |
+| a field name two or more map keys match case-insensitively, none exactly (`ambiguous-field`) | whichever key a scan met first | refused |
+
+"Refused" is a classified `CoerceFailure` (the message starts `rt.Coerce:
+expected`, `classifyPanic` in `panic_recover.go`) that names the slot's type
+and, for a record, the Sky field. No panic class was added: `CoerceFailure`
+is the class of a value that does not fit its narrowing. There is no off
+switch. The one extra mode is a count-only report for surveys, read only in
+test mode (`SKY_TEST_MODE` with `SKY_COERCE_REPORT=<file>`).
+
+`Ffi.callPure` returns its kernel's value as it is (`runPureWithRecover`). It
+used to wrap every value in `Ok`, and 74 bare-typed stdlib functions
+(`Decimal.zero : Decimal`, …) relied on `rt.Coerce` taking the `Ok` off. That
+unwrap could not tell the `callPure` contract from a real wrong shape, so it
+went with the strict `ok-unwrap`.
+
+The branches that stay lenient, with the reason, and counted:
+
+* **`case-fold`** — a field found by a case-insensitive key that is the ONLY
+  match. A Go field (`UserId`), its Sky name (`userId`) and a SQL column or a
+  runtime map key (`userid`, `path`) differ in case only; one match is one
+  answer. The exact Go name and the exact Sky name (the `sky:` tag) are tried
+  first. `rt.Field` on a map follows the same rule.
+* **`nil-nillable`** — a nil for a slot whose Go zero IS nil (a pointer, an
+  interface, a function, a channel, a Go map or slice) or Unit. The runtime's
+  empty List is a nil slice, so nil and `[]` are one value; an `any` slot
+  cannot say more.
+* **`as-unwrap`** — the `As*` helpers (`AsString`, `AsInt`, `AsList`, …) take
+  the payload of an `Ok` / `Just` (v0.29.2, `unwrapSkyContainer`). They read
+  values the any-typed kernels pass among themselves, not a typed slot the
+  compiler chose; an `Err` / `Nothing` there already fails.
+* **`ok-wrap`** — `ResultCoerce` reads a value that is not a `Result` as
+  `Ok`. A `Result`-typed stdlib function whose `Ffi.callPure` kernel returns
+  a bare value relies on it.
+
+- **Origin:** R4 / R3 (§4.1, Go FFI return and argument values narrowed by
+  `rt.Coerce`), the wire decoders (§4.2: `Db.query` rows, JSON objects,
+  session values rebuilt by `narrowMapToStruct`), and R10 / R11 (§4.6: the
+  open-row `rt.Field` read). All are floor; the user authorised touching them
+  for this change (2026-12-02, `CLAUDE.md` §0.3 rule 5).
+- **Lever:** none from §5. Like §9.8 this is a soundness fix: no emission
+  changes, and the narrowing that stays now fails loudly instead of answering
+  a wrong value.
+- **Floor check (§1):** the value's shape exists only at run time (an
+  `interface{}` from Go, the bytes of a row or a JSON object, an unresolved
+  row), so the narrowing stays floor. The slot's shape is known, which is what
+  lets the narrower name the field it refuses.
+- **Verification:** `runtime-go/rt/coerce_strict_test.go` (`Maybe` missing =
+  `Nothing`, a missing required field names the field, an ambiguous case is
+  refused, `Ok` / `Just` is not its payload, nothing is dropped or printed,
+  the counters, the report mode); falsified by restoring the `continue` on a
+  missing `Maybe` field. `xtask coerce-floor` is unchanged (no emitted token
+  changed).
+
 ## 10. How to cite this document
 
 A claim that a tactic closes a runtime-narrowing goal must name:
