@@ -622,9 +622,9 @@ drop policy and its counter, the shutdown flush, and connection sharing — is i
 | `SKY_TELEMETRY_AGGREGATION_WINDOW` | `0` (off) | A Go duration (`10s`). When `> 0`, **counter** metric rows are coalesced to one per `(name,labels)` per window — a busy app writes one row per counter per window instead of one per interaction. Lossless for rate/delta; only sub-window resolution is lost. Builder: `Sky.Config.withTelemetryAggregationWindow 10` (seconds). |
 | `SKY_TELEMETRY_HISTOGRAM_AGGREGATION_WINDOW` | `0` (off) | A Go duration. When `> 0`, a histogram is persisted once per window as cumulative OpenMetrics `_bucket`/`_sum`/`_count` rows instead of one raw row per observation. **Lossy (bucket-resolution) and breaking for a raw-row reader** — enable only with a bucket-aware reader. Builder: `Sky.Config.withTelemetryHistogramWindow 10`. |
 | `SKY_TELEMETRY_DB_CAPACITY` | (unset) | Operator-declared DB capacity in human units (`100GB`, `1.5TB`, `512MB`). The hourly size report warns when the whole database exceeds 90% of it — the only "near full" signal for a **remote** DB whose host disk the app cannot see. Unset → size + growth, no capacity flag. Builder: `Sky.Config.withTelemetryDbCapacity (Gigabytes 100)`. |
-| `SKY_TELEMETRY_URL` | `redacted` | Code only since v0.32.6: the operator env value is logged and ignored. How spans, the access log, panic reports and page views record a request path: the route template, else each data segment as `:redacted`, no query. See [observability](observability.md#request-paths-query-strings-and-client-addresses). |
-| `SKY_TELEMETRY_QUERY_KEYS` | (unset) | Code only since v0.32.6. Builder: `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` (query keys kept with their values). The env value is logged and ignored. |
-| `SKY_TELEMETRY_CLIENT_IP` | `anonymised` | Code only since v0.32.6: the env value is logged and ignored. The client IP in `net.peer.ip` / `client.address` has its last IPv4 octet and the last 80 bits of an IPv6 address zeroed. |
+| `SKY_TELEMETRY_URL` | `redacted` | Builder: `Sky.Config.withTelemetryUrl` (`UrlRedacted` / `UrlPath` / `UrlFull`). Code only since v0.32.6: the operator env value may narrow the code value and is logged and ignored when it asks for more. How spans, the access log, panic reports and page views record a request path: the route template, else each data segment as `:redacted`, no query. See [observability](observability.md#request-paths-query-strings-and-client-addresses). |
+| `SKY_TELEMETRY_QUERY_KEYS` | (unset) | Builder: `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` (query keys kept with their values). Code only since v0.32.6: the env value narrows the code list to the keys both name, and is logged and ignored when the code names none. |
+| `SKY_TELEMETRY_CLIENT_IP` | `anonymised` | Builder: `Sky.Config.withTelemetryClientIp` (`IpAnonymised` / `IpFull`). Code only since v0.32.6: `anonymised` narrows the code's `IpFull`, `full` is logged and ignored. The client IP in `net.peer.ip` / `client.address` has its last IPv4 octet and the last 80 bits of an IPv6 address zeroed. |
 | `SKY_ANALYTICS_DB_PATH` | `.sky/analytics.db` | Where analytics persists. A `postgres://` value puts it in that database; anything else is a local SQLite file. Falls back to `SKY_CONSOLE_DB_PATH`, then `DATABASE_URL` when that is a PostgreSQL DSN. |
 | `SKY_READ_ONLY_DB` | (unset) | `1` (or `check` / `status`, the command that set it, which names it in a refusal) opens every app database read-only: a SQLite file with `mode=ro` and `query_only` (any `mode` in a `file:` DSN is replaced; a plain path keeps its own `?` parameters; a missing file is an `Err`, not created; a WAL database with no `-wal` file is read with `immutable=1`, so no `-wal` or `-shm` file is created and a read-only directory works; one with a `-wal` file but no `-shm` file is refused with the fix, since reading it would create the `-shm`), a PostgreSQL session with `default_transaction_read_only`, and no telemetry persisted. `sky db check` (`check`) and `sky db status` (`status`) set it for their helper. |
 | `SKY_ANALYTICS_RETENTION` | (unset — keep everything) | Delete events older than this. Go duration (`720h`) or a day form (`90d`). |
@@ -812,16 +812,15 @@ mutates the process env without Go FFI.
 
 ## `[security]`
 
-```toml
-[security]
-csrf = false     # default: true — leave it on unless you are sure
-```
+Since v0.32.6 `[security]` has no key that Sky honours. `csrf = false` is
+ignored: the build does not seed it, and `sky check` / `sky build` warn and
+name the builder.
 
-| Key    | Env var         | Default | Meaning |
-|--------|-----------------|---------|---------|
-| `csrf` | `SKY_CSRF`      | `true`  | Global CSRF middleware on/off |
+| Key    | Builder | Env var | Default | Meaning |
+|--------|---------|---------|---------|---------|
+| `csrf` (ignored) | `Sky.Config.withCsrf False` | `SKY_CSRF` (may only turn it on) | on | Global CSRF middleware on/off |
 
-**`csrf`** turns off Sky's global CSRF middleware. Leave it on for
+**`Sky.Config.withCsrf False`** turns off Sky's global CSRF middleware. Leave it on for
 anything a browser talks to. The one case that justifies `false` is a
 purely-stateless API where every endpoint authenticates from a `Bearer`
 token in the `Authorization` header — a cross-origin page cannot add
@@ -831,8 +830,10 @@ off is a vulnerability.
 
 Turn it off in code: `Sky.Config.withCsrf False` (or `csrf = False` in a
 `Std.App` base config). Since v0.32.6 this is code only: `SKY_CSRF=off` (or
-`false` / `0`) from the environment, and this `sky.toml` key, are logged
-once and ignored. The environment may only turn CSRF on.
+`false` / `0`) from the environment, and this `sky.toml` key, are ignored.
+The code value counts even when the environment also says `off`. The
+environment may only turn CSRF on: `SKY_CSRF=on` wins over
+`withCsrf False`.
 
 ### There is no `[security] env`
 

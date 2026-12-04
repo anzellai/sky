@@ -360,8 +360,9 @@ make a test pass.
   its POST.
 - Telemetry records route templates, no query string and an anonymised client
   IP by default. Name the query keys it may keep with
-  `Config.withTelemetryQueryKeys [ "page" ]`. `SKY_TELEMETRY_URL` and
-  `SKY_TELEMETRY_CLIENT_IP` widen it.
+  `Config.withTelemetryQueryKeys [ "page" ]`; widen paths or client IPs with
+  `Config.withTelemetryUrl Config.UrlPath` / `Config.withTelemetryClientIp
+  Config.IpFull`. Code only: `SKY_TELEMETRY_*` may only narrow them.
 - `Store.defaultWith`, `defaultNow`, `touchOnUpdate`, `default*` and
   `generated` may name an external column (one the table has and the codec
   does not carry, such as `created_at`). The Store writes it and never

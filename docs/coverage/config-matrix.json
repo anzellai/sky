@@ -44,10 +44,12 @@
     "toml_builder/env": "memory (ttl=37m0s)",
     "toml_builder/noenv": "memory (ttl=30m0s)"
   },
-  "stray_census_ids": [],
+  "stray_census_ids": [
+    "CSRF"
+  ],
   "summary": {
     "cells": 30,
-    "census_entries": 47,
+    "census_entries": 46,
     "covered_settings": 4,
     "deferred_settings": 41,
     "deferred_stanzas": 8,

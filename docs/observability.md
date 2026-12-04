@@ -347,14 +347,23 @@ and Std.Analytics page views:
   IPv4 octet and the last 80 bits of an IPv6 address are zeroed
   (`net.peer.ip`, `client.address`).
 
-Recording more is code only (v0.32.6). The env may only narrow a privacy
-default, so an operator value for these settings is logged once and ignored:
+Recording more is code only (v0.32.6). The builder sets the value. The env
+may only narrow it: the narrower of the two wins, and an env value that asks
+for more is logged once and ignored:
 
 | Setting | Builder | Env | Default |
 |---|---|---|---|
-| Query keys kept with their values | `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` | `SKY_TELEMETRY_QUERY_KEYS` ignored | none |
-| Raw path (`path`) or path and query (`full`) | none yet | `SKY_TELEMETRY_URL` ignored | `redacted` |
-| Full client IP | none yet | `SKY_TELEMETRY_CLIENT_IP` ignored | anonymised |
+| Query keys kept with their values | `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` | `SKY_TELEMETRY_QUERY_KEYS` keeps only the keys both name; ignored with no code list | none |
+| Raw path (`UrlPath`) or path and query (`UrlFull`) | `Sky.Config.withTelemetryUrl Sky.Config.UrlPath` | `SKY_TELEMETRY_URL=redacted` or `path` narrows it; a wider value is ignored | `UrlRedacted` |
+| Full client IP | `Sky.Config.withTelemetryClientIp Sky.Config.IpFull` | `SKY_TELEMETRY_CLIENT_IP=anonymised` narrows it; `full` is ignored | `IpAnonymised` |
+
+```elm
+config : Config.Config
+config =
+    Config.default
+        |> Config.withTelemetryUrl Config.UrlPath
+        |> Config.withTelemetryQueryKeys [ "page", "sort" ]
+```
 
 The client IP is the address `Server.clientIp` returns: a forwarded address
 counts only from a proxy named with `App.withTrustedProxies`

@@ -195,8 +195,9 @@ Found during P1a (fixed by what the new gates reported):
 - **Breaking: the new names can clash under `exposing (..)`.** `Std.App`,
   `Std.Live` and `Sky.Http.Server` now share the `with…` security builder
   names, so two of them exposed with `(..)` make a bare `withCsp` (and the
-  others) `[E1012]`: write `App.withCsp`. No example, app, template or test
-  in the repository needed a change. See `docs/migration/v0.32.md`.
+  others) `[E1012]`: write `App.withCsp`. The same holds for
+  `crossSitePost` (`App.crossSitePost`, `Server.crossSitePost`). No example,
+  app, template or test in the repository needed a change. See `docs/migration/v0.32.md`.
 
 
 ### P3: Auth and crypto
@@ -372,6 +373,16 @@ Found while merging P3 and PB:
   until P9). `sky_env_reads_honour_the_prefix.rs` gains a `weakens` column for
   every env read; a weakening read with no refusal fails the build. See
   `docs/migration/v0.32.md`.
+- **Telemetry widening has a builder again, and the env narrows it.**
+  `Sky.Config.withTelemetryUrl` (`UrlRedacted` / `UrlPath` / `UrlFull`) and
+  `Sky.Config.withTelemetryClientIp` (`IpAnonymised` / `IpFull`) set what
+  telemetry records of a URL and a client address. The code value is
+  recorded even when the operator set the variable, so an operator value no
+  longer hides it: `SKY_TELEMETRY_URL` / `_CLIENT_IP` may only narrow the code
+  value, and `SKY_TELEMETRY_QUERY_KEYS` narrows the
+  `withTelemetryQueryKeys` list to the keys both name (with no code list it is
+  ignored). Before, an operator `SKY_TELEMETRY_QUERY_KEYS` made telemetry keep
+  no keys at all. Tests: `runtime-go/rt/config_code_first_test.go`.
 
 
 ### P6: Checked Int and CAF
@@ -568,8 +579,9 @@ Found while merging P3 and PB:
   `\` or a control character, gives a 500 and logs `http.invalid-cookie`
   (InvalidInput). Before, `;` in a value added attributes of the caller's
   choosing.
-- **`Live.sessionCookieNames` and `Server.clearLiveSession`** list and expire
-  `sky_sid` and `__Host-sky_sid`, for a sign-out served by an `App.api` route.
+- **`Live.sessionCookieNames ()` and `Server.clearLiveSession`** list and
+  expire `sky_sid` and `__Host-sky_sid` (and each named app's pair, below), for
+  a sign-out served by an `App.api` route.
 - **Static mounts** resolve the directory and each file (symlinks followed)
   and serve only a file inside it; they serve no dotfile except under
   `/.well-known/`, and list no directory (a directory serves only its
@@ -585,6 +597,21 @@ Found while merging P3 and PB:
   `Sky.Config.withCsrf False`; `SKY_LIVE_REVOCATION_CACHE_TTL` may only lower
   the window (default 0, so a positive value is ignored);
   `SKY_CSP=off` and `SKY_LIVE_FRAME_ANCESTORS` as above.
+- **`withCsrf False` counts when the env also says off.** An operator
+  `SKY_CSRF=off` hid the code value, so CSRF stayed on. The code value now
+  counts; an operator `SKY_CSRF=on` still turns CSRF back on. `sky check` and
+  `sky build` warn that `[security] csrf` is ignored and name
+  `Sky.Config.withCsrf False`, and the build no longer seeds it.
+- **`App.crossSitePost`** marks an `App.api` route that takes a cross-site
+  cookie POST (an identity provider's callback), on the Sky.Live targets and
+  the Sky.Spa backend (`Server.crossSitePost` there). Code only. Before, an
+  `App.api` route had no opt-out.
+- **`Server.clearLiveSession` and `Live.sessionCookieNames ()` cover named
+  apps.** They also expire and list `sky_sid_<name>` and
+  `__Host-sky_sid_<name>` of each served app (`App.withName`). Before, a named
+  app's sign-out left its session cookie. `Live.sessionCookieNames` is now a
+  function of `()`, read when called. Tests:
+  `runtime-go/rt/live_api_security_test.go`.
 - **`Middleware.withBasicAuth` no longer leaks the credential length**: it
   compares SHA-256 digests in constant time.
 - `examples/08-notes-app` runs under the strict policy: its Markdown script is

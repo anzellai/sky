@@ -234,6 +234,25 @@ var configKeyToEnvSuffix = map[string]string{
 	// read through skyGetenv (telemetry_url.go): the query keys telemetry may
 	// keep with their values.
 	"TelemetryQueryKeys": "TELEMETRY_QUERY_KEYS",
+	// TELEMETRY_URL / TELEMETRY_CLIENT_IP widen what telemetry records; like
+	// the query keys they have no sky.toml key and are code only
+	// (configCodeFirst).
+	"TelemetryUrl":      "TELEMETRY_URL",
+	"TelemetryClientIp": "TELEMETRY_CLIENT_IP",
+}
+
+// configCodeFirst names the settings whose weakening value is code only
+// (v0.32.6): CSRF off and what telemetry records. ApplyConfig records the code
+// value even when the operator set the variable, and the reader
+// (csrfOffInCode, telemetryCodeSetting) combines the two: the env may narrow
+// the code value or turn security on, never weaken it. Without this an
+// operator `SKY_CSRF=off` hid `withCsrf False` (CSRF stayed on) and an
+// operator `SKY_TELEMETRY_QUERY_KEYS` hid `withTelemetryQueryKeys`.
+var configCodeFirst = map[string]bool{
+	"Csrf":               true,
+	"TelemetryQueryKeys": true,
+	"TelemetryUrl":       true,
+	"TelemetryClientIp":  true,
 }
 
 // configKeyToLiteralEnv maps a Sky.Config map key to a LITERAL env var name
@@ -273,6 +292,8 @@ var configKeyToBuilder = map[string]string{
 	"Csrf":               "Sky.Config.withCsrf",
 	"LiveBroker":         "Sky.Config.withLiveBroker",
 	"TelemetryQueryKeys": "Sky.Config.withTelemetryQueryKeys",
+	"TelemetryUrl":       "Sky.Config.withTelemetryUrl",
+	"TelemetryClientIp":  "Sky.Config.withTelemetryClientIp",
 }
 
 // legacyMigrationNotices lists the legacy `sky.toml` runtime settings that
@@ -396,6 +417,12 @@ func ApplyConfig(cfg any) {
 	// already a seeded default, so applyConfigValue clears-and-overrides the seed
 	// while deferring to an operator override.
 	for key, suffix := range configKeyToEnvSuffix {
+		if configCodeFirst[key] {
+			if applyCodeFirstKey(m, key, skyEnvName(suffix)) {
+				changed = true
+			}
+			continue
+		}
 		if applyConfigKey(m, key, skyEnvName(suffix)) {
 			changed = true
 		}
@@ -429,6 +456,22 @@ func applyConfigKey(m map[string]any, key, name string) bool {
 	return applyConfigValue(name, s)
 }
 
+// applyCodeFirstKey records a code-first setting (configCodeFirst) as the
+// builder's value even when the operator set the same variable: the reader
+// decides how the two combine, so the operator value can no longer hide it.
+func applyCodeFirstKey(m map[string]any, key, name string) bool {
+	v, present := m[key]
+	if !present {
+		return false
+	}
+	s, ok := v.(string)
+	if !ok || s == "" {
+		return false
+	}
+	procenv.Set(name, s, procenv.Applied)
+	return true
+}
+
 // applyConfigValue records a single `withX` value under the shared precedence,
 // returning true when it actually wrote.
 //
@@ -450,4 +493,20 @@ func applyConfigValue(name, value string) bool {
 	}
 	procenv.Set(name, value, procenv.Applied)
 	return true
+}
+
+// Config_withTelemetryUrl sets what telemetry records of a URL (the
+// `<PREFIX>_TELEMETRY_URL` suffix): "redacted" (the default), "path" or
+// "full". Backs `Sky.Config.withTelemetryUrl`. Code only: an operator env
+// value may narrow it, never widen it (telemetry_url.go).
+func Config_withTelemetryUrl(mode, cfg any) any {
+	return configSetStr(cfg, "TelemetryUrl", mode)
+}
+
+// Config_withTelemetryClientIp sets what telemetry records of a client
+// address (the `<PREFIX>_TELEMETRY_CLIENT_IP` suffix): "anonymised" (the
+// default) or "full". Backs `Sky.Config.withTelemetryClientIp`. Code only, as
+// above.
+func Config_withTelemetryClientIp(mode, cfg any) any {
+	return configSetStr(cfg, "TelemetryClientIp", mode)
 }

@@ -453,6 +453,8 @@ withMaxUpload =
 -- own signature in the handler: the browser's cookies prove nothing here.
 --
 --     Server.api "POST /auth/callback" handleCallback |> Server.crossSitePost
+--
+-- An `App.api` route takes `App.crossSitePost` instead.
 crossSitePost : Route -> Route
 crossSitePost =
     Ffi.kernel "Server_crossSitePost"
@@ -494,9 +496,10 @@ redirectLocal =
 
 
 -- | `clearLiveSession resp` — expire the Sky.Live session cookies
--- (`Live.sessionCookieNames`: `sky_sid`, and `__Host-sky_sid` with
--- `Secure`) on the response, for a sign-out served by an `App.api` or plain
--- route.
+-- (`Live.sessionCookieNames ()`: `sky_sid`, `__Host-sky_sid` with `Secure`,
+-- and the `sky_sid_<name>` pair of each served app named with
+-- `App.withName`) on the response, for a sign-out served by an `App.api` or
+-- plain route.
 --
 --     Server.redirectLocal "/" |> Server.clearLiveSession
 clearLiveSession : Response -> Response

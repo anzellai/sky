@@ -34,7 +34,7 @@ only a fallback, and it can only make a setting safer.
 | HSTS | `App.withHsts` (`Hsts.off` code only) | `SKY_HSTS=subdomains` (may only add `includeSubDomains`) | `max-age=31536000` on production HTTPS responses |
 | Loopback Host guard | none | `SKY_ALLOWED_HOSTS` (names only; `*` refused) | on outside production on a loopback bind |
 | Public origin | none | `SKY_PUBLIC_URL` (one exact https origin) | the request's own origin |
-| Telemetry paths, query values, client IP | `Sky.Config.withTelemetryQueryKeys` | none (env values ignored) | redacted path, no query, anonymised IP |
+| Telemetry paths, query values, client IP | `Sky.Config.withTelemetryUrl`, `withTelemetryQueryKeys`, `withTelemetryClientIp` | narrows only | redacted path, no query, anonymised IP |
 | Desktop web inspector | none | `SKY_WEBVIEW_DEBUG=1` (not in production) | off |
 | Text log lines | none | none | control characters escaped |
 | Request body, `App.api` / `Server` routes | `App.withMaxBody`, `Server.withMaxBody` (route), `Server.withDefaultMaxBody` | `SKY_MAX_BODY_BYTES` (may only lower) | 1 MiB; 413 names the route and the builder, refused before the body is read when the length is declared |
@@ -57,8 +57,8 @@ only a fallback, and it can only make a setting safer.
 | Content-Security-Policy | `App.withCsp (Csp.policy \|> Csp.allow… [ … ])` (`Server.withCsp`, `Live.withCsp`); `Csp.off` code only | `SKY_CSP=strict` (the default; `off` logged and ignored) | strict policy (`script-src 'self' 'wasm-unsafe-eval'`, no inline script) on every response, every mode; never overwrites the app's header |
 | Who may frame the app | `App.withFrameAncestors [ … ]` (code only; `[]` is `'none'`) | none (`SKY_LIVE_FRAME_ANCESTORS` logged and ignored) | `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` |
 | `X-Content-Type-Options`, `Referrer-Policy` | the app's own header wins | none | `nosniff`, `strict-origin-when-cross-origin` on every response |
-| Cross-site cookie request to `Server.api` / `App.api` | `Server.crossSitePost` (per route, code only); `Middleware.withCors [ origin ]` lets a listed origin through | none | a mutating request with a cookie and no `Authorization` must come from the app's origin (`SKY_PUBLIC_URL`, else the request's own); else 403 before the body is read |
-| Global CSRF middleware | `Sky.Config.withCsrf False` (code only) | `SKY_CSRF` (may only turn it on; `off` logged and ignored) | on |
+| Cross-site cookie request to `Server.api` / `App.api` | `Server.crossSitePost`, `App.crossSitePost` (per route, code only); `Middleware.withCors [ origin ]` lets a listed origin through | none | a mutating request with a cookie and no `Authorization` must come from the app's origin (`SKY_PUBLIC_URL`, else the request's own); else 403 before the body is read |
+| Global CSRF middleware | `Sky.Config.withCsrf False` (code only; `[security] csrf` ignored, `sky check` warns) | `SKY_CSRF` (may only turn it on; `off` logged and ignored) | on |
 | Sky.Spa session cookie | none | none | `__Host-sky_spa` over HTTPS (the plain `sky_spa` is refused there), `sky_spa` over HTTP |
 | Duplicate session cookies (`sky_sid`, `sky_spa`) | none | none | over HTTPS the `__Host-` cookie decides; over HTTP the first is used, logged once, and set again |
 | Cookie name and value (`Server.withCookie`, `addCookie`) | none | none | name an RFC 9110 token, value RFC 6265 cookie-octets; else the response is a 500, logged as `http.invalid-cookie` |

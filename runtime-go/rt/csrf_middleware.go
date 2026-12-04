@@ -190,26 +190,48 @@ func refreshCsrfEnabled() {
 var csrfEnvIgnoredLogged sync.Once
 
 // csrfOffInCode reports whether CSRF is turned off, and only a code builder
-// can turn it off: the value counts when Sky.Config.withCsrf wrote it
-// (procenv Applied). An off value from the operator's env or a sky.toml seed
-// is logged once and ignored. name is skyEnvName("CSRF") and value
-// skyGetenv("CSRF"), passed by the caller so the config-surface census sees
-// the read.
+// can turn it off: Sky.Config.withCsrf False records "off" as the builder's
+// value (procenv Applied, kept even when the operator set the variable:
+// sky_config.go configCodeFirst). The environment may only turn CSRF ON: an
+// operator value that is not off wins over the code's off, and an off value
+// from the operator's env (with no code off) is logged once and ignored. name
+// is skyEnvName("CSRF") and value skyGetenv("CSRF"), passed by the caller so
+// the config-surface census sees the read.
 func csrfOffInCode(name, value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "off", "false", "0":
-	default:
-		return false
+	codeOff := false
+	if code, ok := procenv.AppliedValue(name); ok {
+		codeOff = csrfValueOff(code)
 	}
-	if src, ok := procenv.SourceOf(name); ok && src == procenv.Applied {
+	src, ownValue := procenv.SourceOf(name)
+	operator := strings.TrimSpace(value)
+	if ownValue && src != procenv.Seeded {
+		// The builder's own value, not the operator's. A seeded value (an
+		// older sky.toml seed) is treated like the operator's: it may not
+		// turn CSRF off either.
+		operator = ""
+	}
+	if codeOff {
+		// The environment may turn security on: an operator value that is
+		// not an off spelling keeps CSRF on.
+		return operator == "" || csrfValueOff(operator)
+	}
+	if operator != "" && csrfValueOff(operator) {
+		csrfEnvIgnoredLogged.Do(func() {
+			logEmit(logLevelWarn, "warn",
+				name+"="+operator+" is ignored: CSRF protection is turned off only in code "+
+					"(Sky.Config.withCsrf False, or Std.App's csrf = False); the environment may only turn it on",
+				nil)
+		})
+	}
+	return false
+}
+
+// csrfValueOff reports an off spelling of the CSRF switch.
+func csrfValueOff(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "off", "false", "0":
 		return true
 	}
-	csrfEnvIgnoredLogged.Do(func() {
-		logEmit(logLevelWarn, "warn",
-			name+"="+value+" is ignored: CSRF protection is turned off only in code "+
-				"(Sky.Config.withCsrf False, or Std.App's csrf = False); the environment and sky.toml may only turn it on",
-			nil)
-	})
 	return false
 }
 

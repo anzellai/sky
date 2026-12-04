@@ -443,8 +443,10 @@ names the builder. A later call of the same builder wins. The environment
 may only make a setting safer: `SKY_CSP=off`, `SKY_LIVE_FRAME_ANCESTORS` and
 `SKY_CSRF=off` are logged and ignored. A `POST` to an `App.api` route that
 carries cookies and no `Authorization` header must come from the app's own
-origin (403 otherwise); `Server.crossSitePost` marks a route that takes a
-cross-site callback. See
+origin (403 otherwise); `App.api "POST /auth/callback" handler |>
+App.crossSitePost` marks a route that takes a cross-site callback (on the
+Sky.Live targets and the Sky.Spa backend; `Server.crossSitePost` for a
+`Server.api` route). See
 `sky doc Std.App`, `sky doc Std.Csp` and `sky doc Std.Hsts`.
 
 ## Surviving a restart — `App.withDurable`

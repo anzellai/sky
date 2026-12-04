@@ -42,6 +42,9 @@ const EXPECTED_COLLISIONS: &[&str] = &[
     // (`withMaxBody`, `withHsts`, `withCsp`, …). A program that exposes two
     // of these modules with `(..)` and uses a bare name gets `[E1012]`:
     // write `App.withCsp`. Breaking line in the v0.32.6 CHANGELOG (PB).
+    // `crossSitePost` (P9 follow-up): `App.crossSitePost` beside
+    // `Server.crossSitePost`, the same opt-out for an `App.api` route.
+    "value crossSitePost",
     "value withClientInput",
     "value withConsoleEmbedOrigin",
     "value withCsp",
