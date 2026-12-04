@@ -63,19 +63,19 @@ pub fn fail<T>(f: Failure, what: impl Into<String>) -> Result<T, Stop> {
     Err(Stop::Fail(f, what.into()))
 }
 
-/// A body: the resolved module it lives in and its top-level def.
+/// A body: a top-level def and its body as the passes after type inference
+/// read it (`ty::TyDb::elaborated_body_of`, docs/design/let-bind-lines.md
+/// §5): a bind line's placeholder is replaced by the `andThen` the checker
+/// chose, so the oracle runs the same call the compiled program runs.
 #[derive(Clone)]
 pub struct Code {
-    pub rr: Arc<ResolveResult>,
+    pub body: Arc<ty::ElaboratedBody>,
     pub def: DefId,
 }
 
 impl Code {
     pub fn body(&self) -> &hir::Body {
-        self.rr
-            .bodies
-            .get(&self.def)
-            .expect("a Code always names a resolved body")
+        &self.body
     }
     fn expr(&self, e: ExprId) -> &Expr {
         &self.body().exprs[e]
@@ -322,6 +322,9 @@ pub struct Machine<'a> {
     stack: Vec<Frame>,
     globals: HashMap<DefId, Global>,
     resolved: HashMap<base::ModuleId, Arc<ResolveResult>>,
+    /// Each def's elaborated body, built once (the eager database rebuilds
+    /// the check world for a body with a bind line on every call).
+    elaborated: HashMap<DefId, Arc<ty::ElaboratedBody>>,
     pub steps: u64,
     pub max_depth: usize,
 }
@@ -333,6 +336,7 @@ impl<'a> Machine<'a> {
             stack: Vec::new(),
             globals: HashMap::new(),
             resolved: HashMap::new(),
+            elaborated: HashMap::new(),
             steps: 0,
             max_depth: 0,
         }
@@ -374,15 +378,22 @@ impl<'a> Machine<'a> {
         let Some(loc) = self.db.def_loc(def) else {
             return outside("a reference to an unknown definition");
         };
-        let rr = self.resolve(loc.module);
-        if !rr.bodies.contains_key(&def) {
+        if let Some(body) = self.elaborated.get(&def) {
+            return Ok(Code {
+                body: body.clone(),
+                def,
+            });
+        }
+        let Some(body) = ty::TyDb::elaborated_body_of(self.db, loc.module, def) else {
             return outside(format!(
                 "{}.{} has no body",
                 self.db.module_name(loc.module),
                 loc.name.as_str()
             ));
-        }
-        Ok(Code { rr, def })
+        };
+        let body = Arc::new(body);
+        self.elaborated.insert(def, body.clone());
+        Ok(Code { body, def })
     }
 
     fn run(&mut self, start: Ctl, global: Option<DefId>) -> Result<Value, Stop> {
@@ -699,12 +710,11 @@ impl<'a> Machine<'a> {
             Res::Foreign { package, name } => {
                 outside(format!("Go FFI {}.{}", package.as_str(), name.as_str()))
             }
-            // `p <- e` in a let block: `Call(BindAndThen, [\p -> rest, e])`.
-            // The checker picks the `andThen` from the type of `e`; the
-            // oracle picks it from the value, for Maybe and Result only.
-            Res::BindAndThen => Ok(Ctl::Ret(Value::Fun(Rc::new(Fun::Prim(
-                prims::lookup("BindAndThen").expect("modelled"),
-            ))))),
+            // `p <- e` in a let block. The oracle reads the elaborated body
+            // (`Code`), where the checker's chosen `andThen` replaces every
+            // placeholder, so one left here is a body the checker did not
+            // elaborate: outside the subset, never a guess.
+            Res::BindAndThen => outside("a bind line the checker did not elaborate"),
             Res::Error => outside("an unresolved name"),
         }
     }

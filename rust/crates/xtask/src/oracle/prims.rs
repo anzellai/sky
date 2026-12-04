@@ -904,19 +904,6 @@ fn to_int(_: &mut Machine, a: Vec<Value>) -> Result<Ctl, Stop> {
     })
 }
 
-/// A bind line's `andThen` over a Maybe or a Result value.
-fn bind_and_then(m: &mut Machine, a: Vec<Value>) -> Result<Ctl, Stop> {
-    let (f, v) = (a[0].clone(), &a[1]);
-    let Value::Ctor(c) = v else {
-        return outside(format!("a bind line over a {}", v.kind()));
-    };
-    match (&*c.name, c.args.len()) {
-        ("Just", 1) | ("Ok", 1) => m.apply(f, vec![c.args[0].clone()]),
-        ("Nothing", 0) | ("Err", 1) => ret(v.clone()),
-        _ => outside(format!("a bind line over constructor {}", c.name)),
-    }
-}
-
 macro_rules! prims {
     ($($key:literal => $arity:literal, $f:path;)*) => {
         pub static PRIMS: &[Prim] = &[$(Prim { key: $key, arity: $arity, run: $f },)*];
@@ -984,7 +971,6 @@ prims! {
     "String_dropRight" => 2, drop_right;
     "String_fromChar" => 1, from_char;
     "String_toInt" => 1, to_int;
-    "BindAndThen" => 2, bind_and_then;
 }
 
 pub fn lookup(key: &str) -> Option<&'static Prim> {
