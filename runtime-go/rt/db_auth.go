@@ -2578,19 +2578,23 @@ func Auth_passwordStrength(pw any) any {
 	return Ok[any, any](category)
 }
 
-// Auth.verifyPassword : String -> String -> Bool
+// Auth.verifyPassword : String -> String -> Result Error Bool
 // (password, hash) — True when the password matches a stored Argon2id or
 // bcrypt hash (constant time in the hash comparison).
+//
+// It returns `Result Error Bool`, as its Sky annotation says (v0.32.6 P14:
+// it returned a bare bool, which the call site's ResultCoerceOk wrapped in
+// Ok only because that narrowing tolerates a bare value).
 func Auth_verifyPassword(pw any, hashed any) any {
 	p, ok1 := pw.(string)
 	h, ok2 := hashed.(string)
 	if !ok1 || !ok2 {
 		// Audit P3-4: non-string caller can't have signed this hash;
 		// deterministic False is safer than comparing "<nil>" bytes.
-		return false
+		return Ok[any, any](false)
 	}
 	ok, _ := verifyPasswordHash(p, h)
-	return ok
+	return Ok[any, any](ok)
 }
 
 // Audit P1-4: Auth secret policy.

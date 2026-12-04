@@ -435,7 +435,47 @@ Found while merging P3 and PB:
 
 ### P6b: Recursion depth limit
 
-<!-- P6b: pending -->
+- **A too-deep non-tail recursion is the classified `RecursionLimit`, and the
+  process lives.** Go has no tail calls and caps a goroutine stack at 1 GB.
+  A function that recursed in a non-tail position (`x + sum rest`, a view
+  that renders its children first) past the cap stopped the whole process
+  with `fatal error: stack overflow`, which no handler sees: a server lost
+  every request and every session. The compiler now gives each recursive
+  group (a top-level function, a cycle of top-level functions, a recursive
+  `let` function) a twin with a hidden depth argument; a call inside the
+  group passes depth + 1, a call from outside starts at 0, and the twin calls
+  `rt.RecGuard` first. Past the limit the program fails with the classified
+  `RecursionLimit` (a 500 for the request in a server, exit 1 with a
+  structured log in a CLI). A self-recursion whose every call is in tail
+  position is still a loop and is not counted.
+- **The limit is 1,262,626 levels.** It is Go's stack cap divided by the
+  largest measured stack cost of one level (528 bytes: a function that
+  rebuilds a six-field record per level) times a safety factor of 3/2. A
+  1,000,000-deep non-tail list sum still answers. `App.withRecursionLimit n`
+  (also `Live.withRecursionLimit`) raises it in code; `SKY_RECURSION_LIMIT`
+  may only lower it (a higher value, 0 or text is logged and ignored).
+- **Not counted: recursion through a function value.** A call inside a
+  lambda, a partial application or a callback (`List.map render children`)
+  starts a new count, because such a call can run later on a shallow stack
+  (a `Task.andThen` continuation runs on the Task trampoline, which is
+  stack-safe, and counting it would refuse a 2,000,000-step Task loop). A
+  function whose own frame is larger than about 790 bytes per level can
+  still reach Go's cap before the limit. Both are in
+  `docs/KNOWN_LIMITATIONS.md`.
+- **Cost.** One inlined atomic load, compare and add per guarded call, and
+  one more integer argument. On 10,000-deep recursions (`go test -bench`,
+  darwin/arm64, median of three interleaved rounds, guard off / on, µs per
+  call): list sum 117 / 103, mutual recursion 91 / 94, `let` recursion
+  122 / 129, inside the noise of the host. No runtime narrowing is added:
+  the `coerce-floor` golden does not move.
+- Tests: `rust/crates/sky/tests/recursion_depth_guard_flow.rs` (a 1M-deep
+  sum answers; a 5M-deep render and a 5M-deep `let` recursion exit 1 with
+  the class; a server answers 500 twice and keeps serving; the env may only
+  lower; the frame measurement of seven shapes against the constant),
+  `runtime-go/rt/rec_depth_test.go` (class, loud, env and builder rules),
+  and the `lower` unit tests of the call-graph pass. `xtask emit-diff` gains
+  the rule `recursion-depth-guard`, which accepts exactly the wrapper and
+  twin the pass writes.
 
 
 ### P7: DoS, uploads, admission
@@ -803,7 +843,28 @@ Found while merging P3 and PB:
 
 ### P14: Kernel shape gate
 
-<!-- P14: pending -->
+- **New gate `xtask kernel-shape`: every stdlib kernel returns what its Sky
+  annotation says.** A kernel (`length : String -> Int` over
+  `Ffi.kernel "String_length"`) is typed only by its annotation, which the
+  checker cannot compare with the Go function, and the lowering narrows the
+  kernel's result to the annotated type. The gate (a T1 harness gate) reads
+  all 994 annotated stdlib kernels. It compares the Go result of each typed
+  twin the lowering may call (64 compared) with the annotation's Go type,
+  and calls each pure first-order kernel (149, 298 cases) with generated
+  arguments in a test added to `runtime-go/rt` by `go test -overlay`,
+  forcing a Task only for the read-only effects, and checks the result with
+  `rt.conformsTo` (`runtime-go/rt/shape_conform.go`). The 845 kernels it
+  does not call are counted by reason in every report and in
+  `docs/rust-rewrite/06-type-system.md`. Falsifier: `String.length`
+  annotated `String -> String`, proven red.
+- **Fixed: `Auth.verifyPassword` returned a bare `Bool`** where its
+  annotation says `Result Error Bool`. The call site's `ResultCoerceOk`
+  wrapped it in `Ok` because that narrowing tolerates a bare value, so Sky
+  code saw the right answer; the runtime now returns `Ok` itself.
+- **Open, listed by the gate: `Live.lifecycle : msg -> msg`** returns the
+  runtime's `lifecycleMsg` wrapper. The Sky.Live dispatcher unwraps it and
+  every stdlib slot it passes through is an erased `msg`; a typed slot in app
+  code would not accept it.
 
 
 ### P15a1: Fuzz targets

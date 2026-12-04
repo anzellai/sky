@@ -8,8 +8,8 @@ import (
 
 // loudPanicClass is the class and hint of a panic the runtime raises on
 // purpose as one of the classified LOUD failures of well-typed code
-// (AGENTS.md, "the one honest carve-out"): DivisionByZero, NumericOverflow
-// and JsonEncodeFailure. It returns "" for any other panic. classifyPanic
+// (AGENTS.md, "the one honest carve-out"): DivisionByZero, NumericOverflow,
+// RecursionLimit and JsonEncodeFailure. It returns "" for any other panic. classifyPanic
 // asks it first, so the markers live in one place, and it is built for every
 // target (an Ffi boundary in a wasm client re-raises these too).
 func loudPanicClass(msg string) (kind, hint string) {
@@ -30,6 +30,9 @@ func loudPanicClass(msg string) (kind, hint string) {
 	case strings.Contains(msg, "rt.Int: "):
 		return "NumericOverflow",
 			"Int arithmetic left the 64-bit Int range (-9223372036854775808 to 9223372036854775807): `+`, `-`, `*`, `^`, unary minus, `//` of minInt by -1, `abs` of minInt, a List.range span, or a Float with no Int (NaN, Infinity or out of range) given to round, floor, ceil or trunc. There is no Int answer. Check the operands first, or use Math.wrapAdd / wrapSub / wrapMul / wrapNegate where wrap-around is intended (a hash, a seed)."
+	case strings.Contains(msg, "rt.RecursionLimit: "):
+		return "RecursionLimit",
+			"A recursive function went deeper than the recursion limit, where Go would otherwise stop the whole process with a stack overflow. The call is not in tail position (`x + sum rest`), so each level keeps a stack frame. Make it tail-recursive with an accumulator (`go (acc + x) rest`), use a List / Dict fold, or loop with Task.loop. App.withRecursionLimit raises the limit in code; SKY_RECURSION_LIMIT can only lower it."
 	case strings.Contains(msg, "Codec.auto: cannot encode"):
 		return "JsonEncodeFailure",
 			"Codec.auto was given a value with no JSON form: a function, a Secret, a key, a crypto state or a runtime handle (Process, WebSocket, Cache, ...). Keep it out of records you save or send, or write the field's codec by hand."

@@ -1954,6 +1954,32 @@ pub static GATES: &[Gate] = &[
         body: bodies::kernel_members,
     },
     Gate {
+        name: "kernel-shape",
+        tier: Tier::T1,
+        // Runs `go test` on the runtime package with a generated test.
+        platforms: UNIX,
+        budget_s: 900,
+        expected: bodies::KERNEL_SHAPE_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "every stdlib kernel returns the shape its Sky annotation says, and each \
+                  typed twin's Go result is the annotation's Go type",
+        // The defect the gate exists to catch: an annotation that disagrees
+        // with the runtime. `String.length` annotated `String -> String`
+        // returns a Go int, and its typed twin `rt.String_lengthT` returns
+        // `int`, so both halves of the gate must go red.
+        mutations: Mutations::new(&[Mutation {
+            id: "kernel-shape.flip-string-length",
+            description: "annotate `String.length` as `String -> String`; the runtime \
+                          returns an Int, so the call check and the twin check must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "sky-stdlib/Sky/Core/String.sky",
+                from: "length : String -> Int\n",
+                to: "length : String -> String\n",
+            },
+        }]),
+        body: bodies::kernel_shape,
+    },
+    Gate {
         name: "config-matrix",
         tier: Tier::T1,
         // Builds and runs five real Sky.Live apps and binds real ports;

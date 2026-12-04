@@ -85,10 +85,10 @@ func TestArgon2idIsTheDefaultHash(t *testing.T) {
 
 func TestArgon2idRoundTrip(t *testing.T) {
 	h := p3Result(t, Auth_hashPassword("correct-horse-1")).OkValue.(string)
-	if Auth_verifyPassword("correct-horse-1", h) != true {
+	if Auth_verifyPassword("correct-horse-1", h) != Ok[any, any](true) {
 		t.Fatal("the right password did not verify")
 	}
-	if Auth_verifyPassword("correct-horse-2", h) != false {
+	if Auth_verifyPassword("correct-horse-2", h) != Ok[any, any](false) {
 		t.Fatal("a wrong password verified")
 	}
 	if h2 := p3Result(t, Auth_hashPassword("correct-horse-1")).OkValue.(string); h2 == h {
@@ -124,7 +124,7 @@ func TestTamperedArgon2PHCIsRefused(t *testing.T) {
 		"parameter order": strings.Replace(h, "m=19456,t=2,p=1", "t=2,m=19456,p=1", 1),
 	}
 	for name, bad := range tampered {
-		if Auth_verifyPassword("correct-horse-1", bad) != false {
+		if Auth_verifyPassword("correct-horse-1", bad) != Ok[any, any](false) {
 			t.Fatalf("tampered PHC (%s) verified: %q", name, bad)
 		}
 	}

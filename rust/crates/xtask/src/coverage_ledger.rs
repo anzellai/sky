@@ -777,6 +777,10 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     // The emitted-Go identity gate (docs/tooling/gate-harness.md). It compares
     // two compilers' output, not behaviour, so it claims no product surface.
     ("emit-diff", &[]),
+    // The kernel shape gate (v0.32.6 P14): stdlib kernel annotations against
+    // the runtime. It checks the type layer's trust in a kernel annotation,
+    // not a product surface.
+    ("kernel-shape", &[]),
     ("apps-ffi-scale", &["ffi.scale", "ffi.cgo-host-target"]),
     // Deliberately ONE surface. The root `tests/` suites assert language
     // constructs at RUN time (pattern matching, ADTs, records, pipelines,

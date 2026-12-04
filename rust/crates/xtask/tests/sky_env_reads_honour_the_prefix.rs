@@ -124,6 +124,7 @@ const PREFIXED_READS: &[(&str, Weakens, &str)] = &[
     ("MAX_UPLOAD_BYTES", Weakens::Refused("rt/body_limits.go::envLowerLimit"), "lowers every upload limit (min(code, env)); 0, a negative or a non-number is logged and ignored"),
     ("LOG_LEVEL", NO, "log level"),
     ("OBSERVABILITY_DISABLED", NO, "turns the observability endpoints off"),
+    ("RECURSION_LIMIT", Weakens::Refused("rt/rec_depth.go::recursionEnvLimit"), "the recursion depth limit; the env may only lower the default or the code's App.withRecursionLimit; a higher value, 0 or a non-number is logged and ignored"),
     ("PUBLIC_URL", Weakens::Refused("rt/host_guard.go::parsePublicOrigin"), "the public origin; one exact https origin only, a list, http or a wildcard is refused"),
     ("STATIC_DIR", NO, "static directory"),
     ("TELEMETRY_CLIENT_IP", Weakens::Refused("rt/telemetry_url.go::telemetryCodeSetting"), "full client IPs in telemetry; code only (Sky.Config.withTelemetryClientIp), the env value may only narrow it"),

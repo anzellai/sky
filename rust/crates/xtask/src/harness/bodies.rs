@@ -4116,6 +4116,19 @@ pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
     GateOutcome::new(passed, assertions, detail)
 }
 
+/// `xtask kernel-shape` (v0.32.6 P14): each stdlib kernel's Sky annotation
+/// against the runtime. One assertion per call case (two per pure first-order
+/// kernel the gate can call, one for a kernel with no parameter) and one per
+/// typed twin whose result is compared. EXACT: it moves when the kernel
+/// surface moves. Measured 2026-12-04 by running the gate.
+pub const KERNEL_SHAPE_EXPECTED: u64 = 362;
+
+/// Every stdlib kernel returns what its annotation says.
+pub fn kernel_shape(ctx: &GateCtx) -> GateOutcome {
+    let (passed, assertions, detail) = crate::kernel_shape::check_body(&ctx.repo_root);
+    GateOutcome::new(passed, assertions, detail)
+}
+
 pub fn kernel_members(ctx: &GateCtx) -> GateOutcome {
     let (passed, assertions, detail) = crate::kernel_members::check_body(&ctx.repo_root);
     GateOutcome::new(passed, assertions, detail)

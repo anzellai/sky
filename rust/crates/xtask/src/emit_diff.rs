@@ -92,7 +92,13 @@
 //! may also ADD lines: the declarations [`rule_additions`] names (the Go
 //! functions of `Error.redactForClient` and `Codec.map`, and the generated
 //! `import Sky.Core.Error as SpaError_`), each only where the base has no such
-//! declaration. On one changed line the rules compose. A rule entry no
+//! declaration. The fourth, `recursion-depth-guard` (v0.32.6), reads the
+//! recursion depth guard back: it removes the public wrapper of each guarded
+//! function, each `rt.RecGuard(__skyDepth)` statement and a recursive `let`
+//! group's twin declaration and wrapper ([`strip_rec_guard_lines`]), and reads
+//! the twin `F__skyrec(…, __skyDepth int)` and each `(__skyDepth + 1)` call
+//! back as the base's `F` ([`undo_rec_guard`]). On one changed line the rules
+//! compose. A rule entry no
 //! compared file used fails as unused.
 //!
 //! **The FFI examples.** Their generated surface (`sky-ffi/`, `.skydeps/`) is
@@ -1149,13 +1155,19 @@ pub struct Accept {
 }
 
 /// The rules an `[[accept]]` entry may name.
-pub const RULES: &[&str] = &["checked-int-ops", "spa-rpc-route-limit", "spa-error-redact"];
+pub const RULES: &[&str] = &[
+    "checked-int-ops",
+    "spa-rpc-route-limit",
+    "spa-error-redact",
+    "recursion-depth-guard",
+];
 
 /// Does `rule` accept the base line `old` becoming the tree line `new`?
 pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
     match rule {
         "checked-int-ops" => undo_checked_int(new).is_some_and(|u| u == old),
         "spa-rpc-route-limit" => undo_rpc_route_limit(new).is_some_and(|u| u == old),
+        "recursion-depth-guard" => undo_rec_guard(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
             let line = undone.as_deref().unwrap_or(new);
@@ -1178,6 +1190,7 @@ fn rule_undo(rule: &str, line: &str) -> Option<String> {
         "checked-int-ops" => undo_checked_int(line),
         "spa-rpc-route-limit" => undo_rpc_route_limit(line),
         "spa-error-redact" => undo_spa_error_redact(line),
+        "recursion-depth-guard" => undo_rec_guard(line),
         _ => None,
     }
 }
@@ -1363,7 +1376,7 @@ pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (Strin
             continue;
         };
         let (funcs, exact) = rule_additions(rule);
-        let mut removed = false;
+        let mut removed = rule == "recursion-depth-guard" && strip_rec_guard_lines(&mut lines);
         for f in funcs {
             let start = format!("func {f}(");
             if base.lines().any(|l| l.starts_with(&start)) {
@@ -1398,6 +1411,149 @@ pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (Strin
         out.push('\n');
     }
     (out, used)
+}
+
+/// The whole lines the v0.32.6 recursion depth guard adds
+/// (`lower/src/lower/rec_depth.rs`), removed from `lines`: each top-level
+/// wrapper `func F(__skyArg0 A) R {` / `return F__skyrec(__skyArg0, 0)` / `}`
+/// (and the empty line after it), each `rt.RecGuard(__skyDepth)` statement,
+/// and a recursive `let` group's `var f__skyrec func(…)` declaration and
+/// `f = func(__skyArg0 A) R { return f__skyrec(__skyArg0, 0) }` wrapper.
+/// True when it removed any. The renamed twin and its calls are changed lines,
+/// read back by [`undo_rec_guard`].
+pub fn strip_rec_guard_lines(lines: &mut Vec<&str>) -> bool {
+    let before = lines.len();
+    let mut i = 0;
+    while i < lines.len() {
+        let l = lines[i];
+        if let Some(name) = l
+            .strip_prefix("func ")
+            .and_then(|r| r.split_once('('))
+            .map(|(n, _)| n)
+        {
+            let ret = lines.get(i + 1).map(|x| x.trim_start());
+            let is_wrapper = ret.is_some_and(|r| {
+                r.starts_with(&format!("return {name}__skyrec(")) && r.ends_with("0)")
+            }) && lines.get(i + 2) == Some(&"}");
+            if is_wrapper {
+                let mut end = i + 3;
+                if lines.get(end).is_some_and(|x| x.is_empty()) {
+                    end += 1;
+                }
+                lines.drain(i..end);
+                continue;
+            }
+        }
+        let t = l.trim();
+        let local_decl = t.starts_with("var ") && t.contains("__skyrec func(");
+        let local_wrapper = is_local_rec_wrapper(t);
+        if t == "rt.RecGuard(__skyDepth)" || local_decl || local_wrapper {
+            lines.remove(i);
+            continue;
+        }
+        i += 1;
+    }
+    lines.len() != before
+}
+
+/// `f = func(__skyArg0 A) R { return f__skyrec(__skyArg0, 0) }`.
+fn is_local_rec_wrapper(t: &str) -> bool {
+    let Some((name, rest)) = t.split_once(" = func(__skyArg0 ") else {
+        return false;
+    };
+    !name.contains(' ')
+        && rest.contains(&format!("{{ return {name}__skyrec(__skyArg0"))
+        && rest.ends_with(", 0) }")
+}
+
+/// The end (exclusive) of the statement starting at `from` in an inline
+/// closure body: the next `; ` or ` }` at bracket depth 0.
+fn inline_stmt_end(s: &str, from: usize) -> usize {
+    let b = s.as_bytes();
+    let mut depth = 0i32;
+    let mut i = from;
+    let mut in_str = false;
+    while i < b.len() {
+        let c = b[i];
+        if in_str {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            if c == b'"' {
+                in_str = false;
+            }
+        } else {
+            match c {
+                b'"' => in_str = true,
+                b'(' | b'{' | b'[' => depth += 1,
+                b')' | b'}' | b']' => {
+                    if depth == 0 {
+                        return i;
+                    }
+                    depth -= 1;
+                }
+                b';' if depth == 0 => return i,
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    b.len()
+}
+
+/// `line` with the v0.32.6 recursion depth guard read back, as the base
+/// emitted it; `None` when the line has none. A twin `F__skyrec` is `F`, its
+/// `__skyDepth int` parameter and the `(__skyDepth + 1)` argument of each call
+/// inside the group go, an inline `rt.RecGuard(__skyDepth); ` goes, and, in
+/// a closure written on one line, the `let` group's `var f__skyrec …; ` and
+/// `f = func(__skyArg0 …) R { return f__skyrec(…, 0) }; ` statements go.
+pub fn undo_rec_guard(line: &str) -> Option<String> {
+    if !line.contains("__sky") {
+        return None;
+    }
+    let mut out = line.to_string();
+    // Inline statements of a one-line closure body.
+    loop {
+        let found = out.match_indices("var ").map(|(at, _)| at).find(|&at| {
+            let end = inline_stmt_end(&out, at);
+            out[at..end].contains("__skyrec func(")
+        });
+        let found = found.or_else(|| {
+            let mut from = 0;
+            while let Some(off) = out[from..].find(" = func(__skyArg0 ") {
+                let eq = from + off;
+                let start = out[..eq]
+                    .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .map_or(0, |p| p + 1);
+                let end = inline_stmt_end(&out, start);
+                if is_local_rec_wrapper(&out[start..end]) {
+                    return Some(start);
+                }
+                from = eq + 1;
+            }
+            None
+        });
+        let Some(at) = found else { break };
+        let end = inline_stmt_end(&out, at);
+        let end = if out[end..].starts_with("; ") {
+            end + 2
+        } else {
+            end
+        };
+        out.replace_range(at..end, "");
+    }
+    out = out.replace("rt.RecGuard(__skyDepth); ", "");
+    out = out.replace(", (__skyDepth + 1))", ")");
+    out = out.replace("((__skyDepth + 1))", "()");
+    out = out.replace(", __skyDepth int)", ")");
+    out = out.replace("(__skyDepth int)", "()");
+    out = out.replace("__skyrec(", "(");
+    out = out.replace("__skyrec = ", " = ");
+    if out.contains("__skyrec") || out.contains("__skyDepth") || out.contains("__skyArg") {
+        return None;
+    }
+    (out != line).then_some(out)
 }
 
 /// `line` with the v0.32.6 per-route request limit of every generated Sky.Spa
@@ -2249,6 +2405,73 @@ mod tests {
             &mut used
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_recursion_guard_rule_reads_back_only_the_guard() {
+        let base = "\
+func Main_render(v_0 Main_Tree) string {
+\t{
+\t\treturn (\"(\" + (Main_render(v_1) + \")\"))
+\t}
+}
+
+func Main_countDown(v_0 int) int {
+\t{
+\t\tvar go__1 func(int) int
+\t\tgo__1 = func(v_2 int) int { if (v_2 <= 0) { return 0 } else { return rt.AddInt(1, go__1(rt.SubInt(v_2, 1))) } }
+\t\t_ = go__1
+\t\treturn go__1(v_0)
+\t}
+}
+
+func Main_f(v_0 int) int { return func() int { var g__2 func(int) int; g__2 = func(v_3 int) int { return g__2(v_3) }; _ = g__2; return g__2(v_0) }() }
+";
+        let tree = "\
+func Main_render(__skyArg0 Main_Tree) string {
+\treturn Main_render__skyrec(__skyArg0, 0)
+}
+
+func Main_render__skyrec(v_0 Main_Tree, __skyDepth int) string {
+\trt.RecGuard(__skyDepth)
+\t{
+\t\treturn (\"(\" + (Main_render__skyrec(v_1, (__skyDepth + 1)) + \")\"))
+\t}
+}
+
+func Main_countDown(v_0 int) int {
+\t{
+\t\tvar go__1 func(int) int
+\t\tvar go__1__skyrec func(int, int) int
+\t\tgo__1__skyrec = func(v_2 int, __skyDepth int) int { rt.RecGuard(__skyDepth); if (v_2 <= 0) { return 0 } else { return rt.AddInt(1, go__1__skyrec(rt.SubInt(v_2, 1), (__skyDepth + 1))) } }
+\t\tgo__1 = func(__skyArg0 int) int { return go__1__skyrec(__skyArg0, 0) }
+\t\t_ = go__1
+\t\treturn go__1(v_0)
+\t}
+}
+
+func Main_f(v_0 int) int { return func() int { var g__2 func(int) int; var g__2__skyrec func(int, int) int; g__2__skyrec = func(v_3 int, __skyDepth int) int { rt.RecGuard(__skyDepth); return g__2__skyrec(v_3, (__skyDepth + 1)) }; g__2 = func(__skyArg0 int) int { return g__2__skyrec(__skyArg0, 0) }; _ = g__2; return g__2(v_0) }() }
+";
+        let l = parse_ledger(&rule_entry("recursion-depth-guard")).unwrap();
+        let mut used = vec![false];
+        assert!(
+            accepted("p", "sky-out/main.go", base, tree, &l, &mut used).is_ok(),
+            "{:?}",
+            accepted("p", "sky-out/main.go", base, tree, &l, &mut vec![false])
+        );
+        assert!(used[0]);
+        // Any other change next to the guard still fails.
+        let other = tree.replace("(__skyDepth + 1)) + \")\"", "(__skyDepth + 1)) + \"]\"");
+        let mut used = vec![false];
+        assert!(accepted("p", "sky-out/main.go", base, &other, &l, &mut used).is_err());
+        // A depth of 2 per call is not the guard's rewrite.
+        let other = tree.replace("(__skyDepth + 1))", "(__skyDepth + 2))");
+        let mut used = vec![false];
+        assert!(accepted("p", "sky-out/main.go", base, &other, &l, &mut used).is_err());
+        // The other rules do not accept the guard.
+        let ci = parse_ledger(&rule_entry("checked-int-ops")).unwrap();
+        let mut used = vec![false];
+        assert!(accepted("p", "sky-out/main.go", base, tree, &ci, &mut used).is_err());
     }
 
     #[test]
