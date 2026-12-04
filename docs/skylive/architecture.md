@@ -666,27 +666,28 @@ Commands (`Cmd.perform`) run their `Task` outside the session lock, then re-acqu
   app names with `App.withDirectSend`; any other gets `403`. See
   [Direct-send from JavaScript](#direct-send-from-javascript--__sky_send-and-appwithdirectsend).
 - Event payload size cap: configurable via `[live] maxBodyBytes` / `SKY_LIVE_MAX_BODY_BYTES` (default `5242880` = 5 MiB; bump for `Event.onFile` / `Event.onImage` uploads). Larger payloads are rejected with HTTP 413.
+- **Event rate: per session.** Each session may send events at
+  `App.withEventRate { perSecond, burst }` (default 300 a second on average,
+  bursts of 600). Events over the rate get `429` with `Retry-After`, and the
+  client drops them (`runtime-go/rt/live_event_limits.go`). There is no
+  `[live]` key for it.
+- **Per-client rate limit: a middleware you add.**
+  `Sky.Http.Middleware.withRateLimit key capacity refillPerSecond` is a token
+  bucket per client address, on a route you wrap yourself. The address is
+  `Server.clientIp`: the peer that connected, or, behind a trusted proxy
+  (`App.withTrustedProxies` / `SKY_TRUSTED_PROXIES`), the rightmost
+  `X-Forwarded-For` hop the proxy did not add. A client cannot choose it with
+  a header of its own. Bursts of `/_rpc` and `App.api` requests are bounded
+  with `App.withAdmission` (`Std.Admission`).
 
-> **Two bullets were removed here because they were false, and a reader
-> planning a deployment would have relied on them.**
+> **There is no CORS configuration.** No allowed-origins key exists in
+> `[live]` and nothing in `live.go` reads one. An earlier version of this page
+> said "CORS: off by default. Turn on by configuring allowed origins
+> explicitly." That was false: nothing implements it, and there is no
+> supported way to turn it on.
 >
-> - ~~"Rate limit: per-IP + per-session token bucket; configurable via
->   `[live]`."~~ **Sky.Live has no rate limiter.** There is no token bucket
->   in `runtime-go/rt/live.go`, and `[live]` accepts exactly
->   `port, static, store, storePath, ttl, maxBodyBytes, input`
->   (`rust/crates/project/src/build.rs:1084-1092`) — a `[live] rateLimit`
->   key would raise an unknown-config-key build warning.
->   `Sky.Http.Middleware.withRateLimit` is real, but it is a per-route
->   middleware you call yourself, not a Sky.Live default.
-> - ~~"CORS: off by default. Turn on by configuring allowed origins
->   explicitly."~~ **There is no CORS configuration.** No allowed-origins
->   key exists in `[live]` and nothing in `live.go` reads one. "Off by
->   default" is accurate only in the sense that nothing implements it;
->   there is no supported way to turn it on.
->
-> Rate limiting and origin control are the deployer's to add in front of
-> the app (reverse proxy / ingress), or per-route with
-> `Sky.Http.Middleware`.
+> Origin control is the deployer's to add in front of the app (reverse
+> proxy / ingress), or per route with `Sky.Http.Middleware.withCors`.
 
 ## Sessions without cookies: the header transport
 
