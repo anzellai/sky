@@ -22,10 +22,10 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 |---|---|
 | surfaces | 211 |
 | covered by the new corpus (>= Asserted) | 199 |
-| verdict `stronger` | 194 |
-| verdict `equal` | 17 |
+| verdict `stronger` | 195 |
+| verdict `equal` | 16 |
 | verdict `weaker` | 0 |
-| corpus units | 168 |
+| corpus units | 169 |
 | stdlib modules (denominator) | 142 |
 | stdlib entries (denominator) | 3493 |
 
@@ -34,8 +34,8 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | metric | count | % of denominator |
 |---|---|---|
 | stdlib modules imported by nothing | 9 | 6.3% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1100 | 31.5% |
-| symbols unreferenced under the generous rule | 982 | 28.1% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1098 | 31.4% |
+| symbols unreferenced under the generous rule | 980 | 28.1% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 0 | — |
 
 ### Surfaces with zero new cover
@@ -149,7 +149,7 @@ None.
 | `meta.kernel-members` | meta | None | Falsified | stronger |
 | `observability.analytics-store` | observability | None | Falsified | stronger |
 | `observability.console` | observability | Asserted | Falsified | stronger |
-| `runtime.go-rt` | runtime | Asserted | Asserted | equal |
+| `runtime.go-rt` | runtime | Asserted | Falsified | stronger |
 | `runtime.panic-classes` | runtime | Asserted | Falsified | stronger |
 | `runtime.periodic-goroutines` | runtime | None | Falsified | stronger |
 | `skylive.multi-replica` | skylive | Asserted | Falsified | stronger |
@@ -350,6 +350,7 @@ None.
 | `emit-diff` | T4 | PROVEN | — (none declared) |
 | `erasure-path-uses-an-index` | T1 | PROVEN | `observability.analytics-store` |
 | `fmt-clean` | T1 | PROVEN | `compiler.fmt` |
+| `fuzz-decoder-seeds` | T1 | PROVEN | `runtime.go-rt` · `runtime.panic-classes` |
 | `jobs-complete-failure-is-reported` | T1 | PROVEN | `runtime.periodic-goroutines` |
 | `kernel-members` | T1 | PROVEN | `meta.kernel-members` |
 | `leak-idle` | T1 | PROVEN | — (none declared) |
@@ -366,4 +367,5 @@ None.
 | `spa-wasm-server-only` | T1 | PROVEN | `stdlib.Std.Spa` |
 | `stdlib-bodies` | T1 | PROVEN | `compiler.infer` · `compiler.reject` |
 | `store-query-postgres` | T3 | PROVEN | `db.postgres` · `db.codec-store` · `stdlib.Std.Db.Store` |
+| `strict-runtime-narrowing` | T1 | PROVEN | `runtime.go-rt` · `runtime.panic-classes` |
 | `verify-cli` | T1 | PROVEN | `ui.tui` · `config.sky-toml` |

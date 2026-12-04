@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796327903
+      "proven_at_unix": 1796369454
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -526,6 +526,17 @@
       "outcome": "as-declared",
       "proven_at_unix": 1796288351
     },
+    "fuzz-decoder-seeds": {
+      "inputs_files": 1740,
+      "inputs_hash": "5ba8eb18cb81f7fcfe4bdfda4524949fb02b237d",
+      "mutation": "fuzz-seeds.build-the-canary-decoder",
+      "mutations": [
+        "fuzz-seeds.build-the-canary-decoder"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796369454
+    },
     "jobs-complete-failure-is-reported": {
       "inputs_files": 1667,
       "inputs_hash": "02cfd2def2ac3c0f526b5e0048d83606774953e0",
@@ -708,6 +719,17 @@
       "observed": "PROVEN",
       "outcome": "as-declared",
       "proven_at_unix": 1796021060
+    },
+    "strict-runtime-narrowing": {
+      "inputs_files": 1740,
+      "inputs_hash": "eb22262bae4fee8b4fbf45613e0d3e8d49f362a0",
+      "mutation": "strict-narrowing.missing-maybe-field-left-at-zero",
+      "mutations": [
+        "strict-narrowing.missing-maybe-field-left-at-zero"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796369454
     },
     "verify-cli": {
       "inputs_files": 539,

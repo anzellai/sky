@@ -5058,3 +5058,154 @@ fn supply_chain_job_is_in_ci_green() {
         "`supply-chain` may run {limit} min, past the {ceiling} s T1 ceiling"
     );
 }
+
+/// The untrusted-input decoder fuzz targets (v0.32.6 P15a1,
+/// `runtime-go/rt/fuzz_*_test.go`) run as a coverage-guided search at the
+/// release and the nightly, through `scripts/ci/fuzz-targets.sh`:
+///
+/// * three release jobs `gate-fuzz-1..3`, one shard each of `K/3`, with
+///   `SKY_FUZZ_TIME` 60 s, every one in `release: needs:` and none allowed to
+///   fail (`continue-on-error`);
+/// * one nightly matrix job over the same three parts with `SKY_FUZZ_TIME`
+///   10 min, so the nightly runs the release's command, only longer;
+/// * at least one `Fuzz*` function in the fuzz files for each decoder family
+///   the release promises, so a deleted target is not a quietly smaller gate;
+/// * `sky fuzz` over `tests/fuzz/markdown` (Std.Markdown is Sky source) in
+///   gate-fuzz-3 and in the nightly.
+#[test]
+fn the_decoder_fuzz_targets_run_at_release_and_nightly() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let load = |f: &str| -> serde_json::Value {
+        let t = std::fs::read_to_string(root.join(".github/workflows").join(f))
+            .unwrap_or_else(|e| panic!("read {f}: {e}"));
+        yaml::parse(&t).unwrap_or_else(|e| panic!("{f} parses: {e}"))
+    };
+    let release = load("release.yml");
+    let needs: Vec<String> = release["jobs"]["release"]["needs"]
+        .as_array()
+        .expect("release: needs: is a list")
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    for k in 1..=3 {
+        let name = format!("gate-fuzz-{k}");
+        let job = &release["jobs"][name.as_str()];
+        assert!(job.is_object(), "release.yml has no `{name}` job");
+        assert!(
+            needs.contains(&name),
+            "`{name}` is not in `release: needs:`; a crash it finds would not stop the tag"
+        );
+        assert!(
+            !job_is_disabled(job),
+            "`{name}` is switched off with `if: false`"
+        );
+        assert!(
+            job["continue-on-error"].is_null()
+                && job["steps"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .all(|s| s["continue-on-error"].is_null()),
+            "`{name}` may not continue on error: a fuzz crash must fail the release"
+        );
+        assert_eq!(
+            job["env"]["SKY_FUZZ_TIME"].as_str(),
+            Some("60s"),
+            "`{name}` must fuzz each target for 60 s"
+        );
+        assert!(
+            job_runs(job).contains(&format!("bash scripts/ci/fuzz-targets.sh {k}/3")),
+            "`{name}` does not run shard {k}/3 of scripts/ci/fuzz-targets.sh"
+        );
+        assert!(
+            timeout_minutes(job).is_some(),
+            "`{name}` has no timeout-minutes"
+        );
+    }
+
+    let nightly = load("nightly-sweep.yml");
+    let job = &nightly["jobs"]["decoder-fuzz"];
+    assert!(
+        job.is_object(),
+        "nightly-sweep.yml has no `decoder-fuzz` job"
+    );
+    assert_eq!(
+        job["env"]["SKY_FUZZ_TIME"].as_str(),
+        Some("10m"),
+        "the nightly fuzzes each target for 10 min"
+    );
+    let parts: Vec<&str> = job["strategy"]["matrix"]["part"]
+        .as_array()
+        .expect("`decoder-fuzz` has a `part` matrix")
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert_eq!(parts, ["1", "2", "3"], "the nightly runs the three parts");
+    assert!(
+        job_runs(job).contains("bash scripts/ci/fuzz-targets.sh ${{ matrix.part }}/3"),
+        "`decoder-fuzz` does not run scripts/ci/fuzz-targets.sh over its shards"
+    );
+
+    // Std.Markdown is Sky source: `sky fuzz` drives tests/fuzz/markdown in
+    // gate-fuzz-3 and in the nightly's third shard.
+    let md = "sky fuzz src/Main.sky --iters \"$SKY_MARKDOWN_FUZZ_ITERS\"";
+    let fuzz3 = &release["jobs"]["gate-fuzz-3"];
+    assert!(
+        job_runs(fuzz3).contains(md),
+        "gate-fuzz-3 does not run `sky fuzz` over tests/fuzz/markdown"
+    );
+    assert!(
+        job_runs(job).contains(md),
+        "the nightly `decoder-fuzz` does not run `sky fuzz` over tests/fuzz/markdown"
+    );
+    assert!(
+        root.join("tests/fuzz/markdown/src/Main.sky").is_file(),
+        "tests/fuzz/markdown/src/Main.sky is missing"
+    );
+
+    // The decoder families the gate promises each have a target.
+    let rt = root.join("runtime-go/rt");
+    let mut fuzz_src = String::new();
+    for entry in std::fs::read_dir(&rt).expect("read runtime-go/rt") {
+        let p = entry.expect("dir entry").path();
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.starts_with("fuzz_") && name.ends_with("_test.go") && name != "fuzz_canary_test.go"
+        {
+            fuzz_src.push_str(&std::fs::read_to_string(&p).expect("read a fuzz file"));
+        }
+    }
+    let targets: Vec<&str> = fuzz_src
+        .lines()
+        .filter_map(|l| l.strip_prefix("func Fuzz"))
+        .filter_map(|l| l.split('(').next())
+        .collect();
+    for family in [
+        "JsonDecode",
+        "Encodings",
+        "UuidAndTime",
+        "DecimalMoney",
+        "Csv",
+        "StrictJwt",
+        "PemKeys",
+        "HtmlAttr",
+        "Xml",
+        "Zip",
+        "Office",
+        "Compression",
+        "Image",
+        "Gif",
+        "Font",
+        "LiveEvent",
+        "SpaWire",
+        "Cookies",
+        "Forms",
+        "WebSocketFrames",
+        "NoiseCpace",
+    ] {
+        assert!(
+            targets.contains(&family),
+            "runtime-go/rt/fuzz_*_test.go has no `Fuzz{family}` target; the release \
+             promises one (v0.32.6 P15a1). Found: {targets:?}"
+        );
+    }
+}

@@ -1,0 +1,11 @@
+name = "fuzz-markdown"
+version = "0.1.0"
+entry = "src/Main.sky"
+
+[source]
+root = "src"
+
+[app]
+# The fuzz harness folds Msgs through update; the CLI shape keeps the build
+# small (no web assets).
+target = "terminal:cli"

@@ -19,7 +19,7 @@ import time
 
 WORKFLOW = ".github/workflows/release.yml"
 PUBLISHERS = {"release", "docker"}
-EXPECTED_SUCCESS = 66
+EXPECTED_SUCCESS = 69
 MAX_ATTEMPTS = 20
 
 

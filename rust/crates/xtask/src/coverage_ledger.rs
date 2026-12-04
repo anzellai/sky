@@ -564,6 +564,16 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
         "periodic-loops-recover-per-cycle",
         &["runtime.periodic-goroutines"],
     ),
+    // v0.32.6 P15a1: the untrusted-input decoder fuzz seeds.
+    (
+        "fuzz-decoder-seeds",
+        &["runtime.go-rt", "runtime.panic-classes"],
+    ),
+    // v0.32.6 P13: the runtime narrowers are strict (doc 14 §9.9).
+    (
+        "strict-runtime-narrowing",
+        &["runtime.go-rt", "runtime.panic-classes"],
+    ),
     // v0.28.0 phase 3: a relaunched Std.Ai.Train trainer resumes from the
     // newest verified checkpoint (runtime-go/rt/ai_train.go).
     ("ai-train-resume", &["stdlib.Std.Ai.Train"]),

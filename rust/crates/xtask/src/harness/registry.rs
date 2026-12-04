@@ -1409,6 +1409,56 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::periodic_loops_recover_per_cycle,
     },
+    // ---- v0.32.6 P15a1: the untrusted-input decoder fuzz targets ----------
+    Gate {
+        name: "fuzz-decoder-seeds",
+        tier: Tier::T1,
+        platforms: ALL_PLATFORMS,
+        // The seeds run in under a minute; the ceiling is for a cold `go test`
+        // compile of `rt`.
+        budget_s: 900,
+        expected: bodies::FUZZ_DECODER_SEEDS_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "every decoder of untrusted input answers (Ok or Err, never a panic) on its fuzz seeds and every crash input found before",
+        mutations: Mutations::new(&[Mutation {
+            id: "fuzz-seeds.build-the-canary-decoder",
+            description: "build the canary decoder (rt/fuzz_canary_test.go) into the \
+                          ordinary test run by inverting its build tag: its seed `SKY!` \
+                          indexes past a slice, and a gate that stays green with it is \
+                          not running the fuzz targets",
+            kind: MutationKind::ReplaceOnce {
+                path: "runtime-go/rt/fuzz_canary_test.go",
+                from: "//go:build skyfuzzcanary\n",
+                to: "//go:build !skyfuzzcanary\n",
+            },
+        }]),
+        body: bodies::fuzz_decoder_seeds,
+    },
+    // ---- v0.32.6 P13: strict runtime narrowing at the floor (doc 14 §9.9) ----
+    Gate {
+        name: "strict-runtime-narrowing",
+        tier: Tier::T1,
+        platforms: ALL_PLATFORMS,
+        // The subtests run in well under a second; the ceiling is for a cold
+        // `go test` compile of `rt`.
+        budget_s: 600,
+        expected: bodies::STRICT_NARROWING_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "the runtime narrowers refuse a value that does not fit its slot (a classified CoerceFailure naming the field), and a missing Maybe field is Nothing",
+        mutations: Mutations::new(&[Mutation {
+            id: "strict-narrowing.missing-maybe-field-left-at-zero",
+            description: "restore the old `continue` on a missing Maybe field in the \
+                          record rebuild, so the field stays the zero SkyMaybe (`Just` of \
+                          the zero value) and an absent optional field reads as present; \
+                          the Maybe-is-Nothing subtest must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "runtime-go/rt/rt.go",
+                from: "\t\t\t\tout.Field(i).Set(nothingValue(fld.Type))\n\t\t\t\tcontinue",
+                to: "\t\t\t\tcontinue",
+            },
+        }]),
+        body: bodies::strict_runtime_narrowing,
+    },
     // ---- Std.Ai.Train: a relaunched trainer resumes from the newest
     // verified checkpoint ---------------------------------------------------
     Gate {
