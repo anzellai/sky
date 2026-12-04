@@ -4277,18 +4277,31 @@ fn cmd_def_kind(db: &dyn TyDb, d: DefId) -> CmdDefKind {
         CmdDefKind::NoneCmd
     } else if def_is_kernel_alias_to(db, d, &["Cmd_publish", "Cmd_publishNoEcho"]) {
         CmdDefKind::Publish
-    } else if db.def_loc(d).is_some_and(|loc| {
-        db.module_name(loc.module) == "Std.Nav"
-            && matches!(
-                loc.name.as_str(),
-                "pushUrl" | "replaceUrl" | "clearFragment"
-            )
-    }) {
-        // URL operations only (`clearFragment` is `replaceUrl "#"`, not a
-        // kernel alias). Scroll constructors were classified above.
-        CmdDefKind::Nav
+    } else if let Some(kind) = db
+        .def_loc(d)
+        .and_then(|loc| cmd_named_def_kind(db.module_name(loc.module), loc.name.as_str()))
+    {
+        kind
     } else {
         CmdDefKind::Other
+    }
+}
+
+/// The `Cmd` kind of a stdlib definition that is not a kernel alias, by its
+/// module and name:
+///
+/// * `Cmd.publishTo` / `publishToNoEcho` (v0.32.6 typed topics) publish, like
+///   `Cmd.publish`: a server→client push leaf. They are Sky definitions over
+///   `publish`, so they used to read as `Other` and were resolved through
+///   their body, spending resolution depth on every typed publish.
+/// * `Nav.pushUrl` / `replaceUrl` / `clearFragment`: URL operations only
+///   (`clearFragment` is `replaceUrl "#"`, not a kernel alias). Scroll
+///   constructors are classified before this.
+fn cmd_named_def_kind(module: &str, name: &str) -> Option<CmdDefKind> {
+    match (module, name) {
+        ("Std.Cmd", "publishTo" | "publishToNoEcho") => Some(CmdDefKind::Publish),
+        ("Std.Nav", "pushUrl" | "replaceUrl" | "clearFragment") => Some(CmdDefKind::Nav),
+        _ => None,
     }
 }
 
@@ -8941,6 +8954,26 @@ mod tests {
                 "mixed kernel `{m}` is also classified as a whole family"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod typed_publish_classification_tests {
+    use super::*;
+    #[test]
+    fn typed_topic_publishes_are_publish_leaves() {
+        for name in ["publishTo", "publishToNoEcho"] {
+            assert!(matches!(
+                cmd_named_def_kind("Std.Cmd", name),
+                Some(CmdDefKind::Publish)
+            ));
+        }
+        assert!(matches!(
+            cmd_named_def_kind("Std.Nav", "pushUrl"),
+            Some(CmdDefKind::Nav)
+        ));
+        assert!(cmd_named_def_kind("Std.Cmd", "toIsland").is_none());
+        assert!(cmd_named_def_kind("Main", "publishTo").is_none());
     }
 }
 

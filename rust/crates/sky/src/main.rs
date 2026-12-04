@@ -270,6 +270,19 @@ fn take_go_build_flags(
     Ok((rest, env))
 }
 
+/// The `--check-budget` a Sky.Spa child leg gets: the parent's budget when the
+/// user set one (`sky build --check-budget N`), else nothing, so the leg uses
+/// the default as the parent does. Without it a leg re-checked the split
+/// source with the default budget, so a raised budget the parent accepted
+/// still failed `[E2017]` in a leg (v0.32.6 P4 follow-up).
+fn check_budget_leg_args(budget: u64) -> Vec<String> {
+    if budget == ty::DEFAULT_STEP_BUDGET {
+        Vec::new()
+    } else {
+        vec!["--check-budget".to_string(), budget.to_string()]
+    }
+}
+
 /// Remove the internal wasm-name handoff flag a Sky.Spa parent passes its
 /// SSR backend leg (`--spa-await-wasm-name-on-stdin`); `true` when it was
 /// there. Pure, so it is unit-tested.
@@ -5093,6 +5106,7 @@ fn build_split_legs(
         if let Some(n) = leg_go_jobs {
             c.env(project::go_jobs::ENV_JOBS, n.to_string());
         }
+        c.args(check_budget_leg_args(ty::step_budget()));
         let t = project::timings::phase("backend leg (child sky build, native)");
         c.arg(&backend_entry).current_dir(&backend_dir);
         let out = match tx {
@@ -5130,6 +5144,7 @@ fn build_split_legs(
         if let Some(n) = leg_go_jobs {
             c.env(project::go_jobs::ENV_JOBS, n.to_string());
         }
+        c.args(check_budget_leg_args(ty::step_budget()));
         let out = leg_output(c.current_dir(&frontend_dir));
         t.end();
         out
@@ -21865,6 +21880,25 @@ echo key > "$ks"
         assert_eq!(build(&u2), 2, "a missing executable rebuilds");
         assert_eq!(build(&u2), 0);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A budget the user set reaches both Sky.Spa child legs; the default
+    /// adds no flag (v0.32.6 P4 follow-up).
+    #[test]
+    fn the_check_budget_reaches_the_spa_legs() {
+        assert!(check_budget_leg_args(ty::DEFAULT_STEP_BUDGET).is_empty());
+        assert_eq!(check_budget_leg_args(600_000), ["--check-budget", "600000"]);
+        // Both legs (backend and frontend) of `build_split_legs` pass it.
+        let src = include_str!("main.rs");
+        let start = src.find("fn build_split_legs(").expect("build_split_legs");
+        let end = start + src[start..].find("\nfn ").expect("next fn");
+        let calls = src[start..end]
+            .matches("c.args(check_budget_leg_args(ty::step_budget()))")
+            .count();
+        assert_eq!(
+            calls, 2,
+            "both child legs carry the parent's --check-budget"
+        );
     }
 
     #[test]

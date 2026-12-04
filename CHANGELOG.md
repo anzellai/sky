@@ -304,7 +304,22 @@ Found while merging P3 and PB:
   constant, a `let` name bound to one, or `++` of those is accepted), and
   about `Crypto.sha1` / `Crypto.md5` (deprecated: use `Crypto.sha256`, or
   `Crypto.legacySha1` / `legacyMd5` for a protocol that needs them). Both are
-  warnings in function bodies.
+  warnings in function bodies and in zero-argument bindings, `main` included.
+- Follow-ups found while merging P4, shipped in this release:
+  - The SQL and deprecated-hash warnings missed code written straight in
+    `main`, which is lowered on its own path. `main` now gets the same lints
+    as every other binding.
+  - `--check-budget` reached only the process it was given to. A Sky.Spa
+    build re-checks the split source in two child builds, and they used the
+    default budget, so a raised budget still failed `[E2017]` there. Both
+    child builds now get the parent's budget.
+  - `Cmd.publishTo` / `publishToNoEcho` are classified as publish commands by
+    the Sky.Spa split, like `Cmd.publish`, and are no longer resolved through
+    their bodies.
+  - The `coerce-floor` golden: eleven rows had moved with P3 (the rewritten
+    `Sky.Core.Jwt` calls more kernels, and `Crypto.sha1` / `md5` became
+    aliases of the `legacy*` names). Bisected by source to P3 and re-blessed
+    with a header note. No adapter or dispatch site.
 
 
 ### P5: HTTP edge A: client IP, rate limits, console gate, HSTS, logs

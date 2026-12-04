@@ -3263,6 +3263,11 @@ impl<'a> Ctx<'a> {
         let result_row_poly = sig.is_none() && rp_result;
 
         if is_main {
+            // `main` is lowered on its own path; it gets the same source lints
+            // as every other definition (v0.32.6: a deprecated hash or SQL text
+            // built at run time written straight in `main` passed unwarned).
+            self.lint_header_dict_lookups();
+            self.lint_store_builder_columns();
             let mut item = self.lower_main(name, module);
             if !hidden.is_empty() {
                 if let GoItem::Func(function) = &mut item {
