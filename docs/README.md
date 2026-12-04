@@ -122,6 +122,8 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
 ## Toolchain
 
 * [`tooling/cli.md`](tooling/cli.md): every `sky <command>`.
+* [`tooling/audit.md`](tooling/audit.md): `sky audit`, known vulnerabilities
+  in an app's generated Go (govulncheck and OSV).
 * [`tooling/lsp.md`](tooling/lsp.md): the language server.
 * [`tooling/testing.md`](tooling/testing.md): `sky test`, test mode and
   mocks, coverage (`sky test --coverage`, `sky coverage report`), `sky fuzz`,

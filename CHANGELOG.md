@@ -119,7 +119,46 @@ Found during P1a (fixed by what the new gates reported):
 
 ### P1b: sky audit
 
-<!-- P1b: pending -->
+- **`sky audit` checks an app's Go for known vulnerabilities.** It builds the
+  app and runs two scanners over each Go module the build generated
+  (`sky-out/`, and a Sky.Spa app's backend and `js/wasm` frontend): pinned
+  govulncheck v1.10.0 at symbol level, and pinned OSV-Scanner 2.7.1 over the
+  module list. A vulnerability the app calls fails, a known vulnerability in
+  any required module fails (the runtime's own dependencies and every `sky
+  add` module), and an advisory against the standard library of the Go
+  toolchain on PATH fails and names the Go release to install. Each finding
+  names the fix (`sky add <module>@<version>` for your own dependency, `sky
+  upgrade` for one the runtime brings in). The scanners are the release
+  gate's pins (`scripts/ci/supply-chain.sh`; a unit test fails when the two
+  differ): govulncheck is installed with `go install` after its module hash is
+  checked, osv-scanner is downloaded and refused unless its SHA-256 is the
+  pinned one, once, into `~/.cache/sky/audit/`. Pins cover linux and macOS on
+  x64 and arm64, and Windows.
+- **The audit never passes without checking.** No network for the first
+  fetch or for a vulnerability database, a module that does not load, or a
+  host with no pinned scanner is "NOT CHECKED" and exit 1, naming what is
+  missing. `--offline` checks nothing, reports every module as not checked
+  and exits 1. `--no-build` audits the last build.
+- **`sky verify` runs it as step 4**, after the build: a vulnerable app fails
+  verify. `sky verify --offline` fails the step as not checked; `sky verify
+  --skip-audit` leaves it out and prints "audit NOT CHECKED (--skip-audit)".
+- **`sky doctor` reports the last audit** from `sky-out/sky-audit.json`
+  (written by every audit, with the hash of each `go.mod` it checked), read
+  offline: an error for a failed audit with its lines, a warning when the
+  current build has no audit. `sky init --production` names the audit in its
+  next steps.
+- Docs: `docs/tooling/audit.md`, `docs/tooling/cli.md`.
+- Tests: `rust/crates/sky/tests/audit_flow.rs` (offline and unbuilt apps are
+  not checked and fail, the verify step, `sky init --production`, and the
+  falsifier: `tests/security-fixtures/vulnerable-app` pins
+  github.com/golang-jwt/jwt/v4 v4.5.1 with `sky add` and calls its parser,
+  and the audit fails naming GO-2025-3553 from both scanners and the `sky add`
+  fix; `sky doctor` then reports it) and `audit::tests` (verdict parsing,
+  the toolchain fix, the pins against the release gate, the record). The
+  fixture is jwt/v4: the runtime requires jwt/v5 v5.2.2, and Go's minimum
+  version selection lifts a v5.2.1 pin to it.
+- Runtime narrowing: none. The audit reads generated modules; it emits no
+  code.
 
 
 ### P2: Exhaustiveness by usefulness
@@ -756,6 +795,17 @@ Found while merging P3 and PB:
   fails and passes as the session, a client-only field passes, a
   server-written echo fails without `withClientInput`, a misspelt Msg fails,
   the report content) and `spa_trust::tests` in `rust/crates/project`.
+- **Server files are a guarded effect (P1b).** A Sky.Spa server arm that
+  reads, writes or deletes a server file (`Std.File`, the split's `File`
+  kernel family) needs `App.withGuard` or its Msg in `App.withPublicRpc`, like
+  the database. Before, an unguarded arm that wrote a file built, and any
+  client could call it. `app_builders_reach_web_app.rs` had such an arm
+  (`Picked` writes `photo.txt`) and now lists it in `withPublicRpc`; no
+  example or app moves.
+- **The trust report no longer suggests a public RPC skips the guard (P1b).**
+  An `App.withPublicRpc` Msg in an app with a guard reads "allowed by: anyone
+  (App.withPublicRpc, the guard still runs)": the backend runs the guard
+  before every arm.
 - Found in P15b: `xtask bench-gen` writes the two new builder lines, and
   `bench_gen::tests::the_default_output_is_unchanged` still held the old
   digests. The two outputs differ by exactly those lines; the digests are

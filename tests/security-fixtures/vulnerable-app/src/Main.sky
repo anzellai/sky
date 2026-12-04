@@ -1,0 +1,26 @@
+module Main exposing (main)
+
+{-| A planted defect for `sky audit` (v0.32.6 P1b). Do not copy this app.
+
+It pins github.com/golang-jwt/jwt/v4 v4.5.1 with `sky add`, a version with a
+known vulnerability (GO-2025-3553, GHSA-mh63-6h87-95cp, fixed in v4.5.2),
+and calls the vulnerable parser. `sky audit` and `sky verify` must fail on
+it (rust/crates/sky/tests/audit_flow.rs). It is jwt/v4, not jwt/v5: the Sky
+runtime requires jwt/v5 v5.2.2, and Go's minimum version selection lifts a
+v5.2.1 pin to that version, so a v5 pin cannot reach the generated go.mod.
+
+-}
+
+import Github.Com.GolangJwt.Jwt.V4 as Jwt
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+main =
+    case Jwt.parse "a.b.c" (\_ -> Ok "key") [] of
+
+        Ok _ ->
+            println "parsed"
+
+        Err _ ->
+            println "refused"
