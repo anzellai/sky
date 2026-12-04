@@ -1170,7 +1170,6 @@ pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
         "recursion-depth-guard" => undo_rec_guard(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
-            let line = undone.as_deref().unwrap_or(new);
             match undone {
                 // The two lambdas the redaction adds take two generated
                 // binder numbers, so the binders after them on the line move.

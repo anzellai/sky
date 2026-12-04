@@ -24,6 +24,7 @@ mod db_shared;
 #[cfg(not(unix))]
 #[path = "db_shared_windows.rs"]
 mod db_shared;
+mod forge;
 /// Test-only: the one place a live test is allowed to not run. Also `#[path]`-
 /// included by the integration tests under `tests/`, which cannot import from a
 /// binary crate.
@@ -5605,7 +5606,7 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
     if wants_help(args) {
         println!(
             "usage: sky fuzz <file.sky> [--target family[:variant]] [--iters N] [--seed S] \
-             [--unguided] [--coverage[=dir]]  (or run inside a Sky app project)"
+             [--unguided] [--coverage[=dir]] [--forge [--forge-budget S]]  (or run inside a Sky app project)"
         );
         return ExitCode::SUCCESS;
     }
@@ -5628,7 +5629,7 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--target" | "--iters" | "--seed" => {
+            "--target" | "--iters" | "--seed" | "--forge-budget" => {
                 it.next();
             }
             // `--coverage` takes its directory only as `--coverage=<dir>`.
@@ -5638,7 +5639,7 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
     }
     let file = match resolve_entry_arg(
         &positional,
-        "usage: sky fuzz <file.sky> [--target family[:variant]] [--iters N] [--seed S] [--unguided] [--coverage[=dir]]  (or run inside a Sky app project)",
+        "usage: sky fuzz <file.sky> [--target family[:variant]] [--iters N] [--seed S] [--unguided] [--coverage[=dir]] [--forge [--forge-budget S]]  (or run inside a Sky app project)",
     ) {
         Ok(f) => f,
         Err(code) => return code,
@@ -5651,6 +5652,11 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
     // decides ONLY whether the differential split oracle also runs — the model
     // net is target-independent (`update` is `update` on every shape).
     let target = flag_value(args, "--target").or_else(|| sky_toml_app_target(&project_dir));
+
+    // --- `--forge`: forged RPCs against the built Sky.Spa backend (P15b) ---
+    if args.iter().any(|a| a == "--forge") {
+        return cmd_fuzz_forge(file, &project_dir, target.as_deref(), iters);
+    }
 
     // --- 1. Model no-panic net (always) ---
     // Guided by default: the harness counts each `case` arm it reaches in
@@ -5850,6 +5856,71 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
                  diverged the split leg from the direct update. Re-run reproduces it with --seed {seed}."
             );
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// `sky fuzz --target web:app --forge` (`forge.rs`): build the app for the
+/// client target and send forged requests to every `/_rpc/<Msg>` route of
+/// its backend. Bounded by `--iters` rounds per route (default 3 here) and
+/// `--forge-budget <seconds>` (default 300).
+fn cmd_fuzz_forge(file: &Path, project_dir: &Path, target: Option<&str>, iters: usize) -> ExitCode {
+    let spa = target
+        .map(project::diagram::target_is_spa_client)
+        .unwrap_or(false);
+    if !spa {
+        eprintln!(
+            "sky fuzz --forge: needs a Sky.Spa client target (`--target web:app`); the forged \
+             requests go to the routes the split makes"
+        );
+        return ExitCode::FAILURE;
+    }
+    let args: Vec<String> = std::env::args().collect();
+    let budget = flag_value(&args, "--forge-budget")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(300);
+    let iters = if args.iter().any(|a| a == "--iters") {
+        iters
+    } else {
+        3
+    };
+    let sky = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("sky fuzz --forge: cannot find this compiler: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let opts = forge::ForgeOpts {
+        iters,
+        budget: std::time::Duration::from_secs(budget),
+    };
+    match forge::run(&sky, project_dir, file, &opts) {
+        Err(e) => {
+            eprintln!("sky fuzz --forge: {e}");
+            ExitCode::FAILURE
+        }
+        Ok(rep) => {
+            println!(
+                "sky fuzz --forge: {} route(s), {} check(s), {} request(s), {} server effect(s) counted",
+                rep.routes, rep.checks, rep.requests, rep.effects
+            );
+            for n in &rep.notes {
+                println!("  note: {n}");
+            }
+            if rep.failures.is_empty() {
+                println!(
+                    "sky fuzz --forge: PASS (no forged request made an effect the honest one did \
+                     not, no signed-out effect on a guarded route, no canary in another reply)"
+                );
+                ExitCode::SUCCESS
+            } else {
+                for f in &rep.failures {
+                    eprintln!("  FAIL {f}");
+                }
+                eprintln!("sky fuzz --forge: FAIL ({} finding(s))", rep.failures.len());
+                ExitCode::FAILURE
+            }
         }
     }
 }
@@ -20148,7 +20219,7 @@ fn print_help() {
          \x20 verify [target]      build + run each example / the project\n\
          \x20 spa-partition <file>  infer Sky.Spa client/server update split (read-only)\n\
          \x20 spa-split <file> --out <dir> [--build|--target <t>] [--broker <url>]  auto-split: generate (+build) the wasm frontend + native backend\n\
-         \x20 fuzz  <file> [--target <t>] [--unguided] [--coverage[=dir]]  coverage-guided no-panic model fuzz of update; --target web:app etc. adds the differential split oracle\n\
+         \x20 fuzz  <file> [--target <t>] [--unguided] [--coverage[=dir]] [--forge]  coverage-guided no-panic model fuzz of update; --target web:app etc. adds the differential split oracle; --forge sends forged RPCs to the built backend\n\
          \x20 doc   --diagram <kind> [--format puml|md|svg] [--out <path>]  architecture diagram (journey|components|wire|telemetry|audit)\n\
          \x20 doc   --api <format> [--format yaml|json] [--out <path>]  machine-readable API contract (openapi; proto/grpc/asyncapi planned)\n\
          \x20 version          print the version\n\n\

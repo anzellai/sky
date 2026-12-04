@@ -28,6 +28,7 @@ mod erasure_fuzz;
 mod fmt_gate;
 mod fuzz_gate;
 mod harness;
+mod illtyped;
 mod infer_gate;
 mod kernel_members;
 mod kernel_shape;
@@ -91,6 +92,7 @@ const GATES: &[(&str, GateFn)] = &[
     ("fuzz", |args| fuzz_gate::run(args, &repo_root())),
     ("erasure-fuzz", |args| erasure_fuzz::run(args, &repo_root())),
     ("welltyped", |args| welltyped_gate::run(args, &repo_root())),
+    ("illtyped", |args| illtyped::run(args, &repo_root())),
     ("repro", |args| repro_gate::run(args, &repo_root())),
     ("s8", |args| s8_gate::run(args, &repo_root())),
     ("lsp", |args| lsp_gate::run(args, &repo_root())),

@@ -690,6 +690,28 @@
       ],
       "tier": "T1"
     },
+    "illtyped": {
+      "expected_assertions": 280,
+      "falsifier_mutation": "illtyped.int-is-string",
+      "falsifier_proven": true,
+      "summary": "ill-typed generator: each generated program accepted, its mutant rejected with the expected code",
+      "surfaces": [
+        "compiler.reject",
+        "compiler.infer"
+      ],
+      "tier": "T1"
+    },
+    "illtyped-deep": {
+      "expected_assertions": 2800,
+      "falsifier_mutation": "illtyped-deep.int-is-string",
+      "falsifier_proven": true,
+      "summary": "ill-typed generator, 1400 programs (nightly and release)",
+      "surfaces": [
+        "compiler.reject",
+        "compiler.infer"
+      ],
+      "tier": "T3"
+    },
     "jobs-complete-failure-is-reported": {
       "expected_assertions": 3,
       "falsifier_mutation": "jobs-complete.discard-the-store-error",
@@ -830,6 +852,16 @@
         "stdlib.Std.Spa"
       ],
       "tier": "T2"
+    },
+    "spa-forge": {
+      "expected_assertions": 30,
+      "falsifier_mutation": "spa-forge.guard-removed",
+      "falsifier_proven": true,
+      "summary": "sky fuzz --forge: forged read-sets from signed-out and low-privilege sessions on every /_rpc route",
+      "surfaces": [
+        "stdlib.Std.Spa"
+      ],
+      "tier": "T1"
     },
     "spa-wasm-server-only": {
       "expected_assertions": 54,
@@ -1985,6 +2017,16 @@
             "strength": 4
           },
           {
+            "by": "gate `illtyped`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `illtyped-deep`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "gate `corpus`",
             "class": "Falsified",
             "strength": 4
@@ -2148,6 +2190,16 @@
           },
           {
             "by": "gate `reject`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `illtyped`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `illtyped-deep`",
             "class": "Falsified",
             "strength": 4
           },
@@ -17467,6 +17519,11 @@
           },
           {
             "by": "gate `spa-diff-fuzz`",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
+            "by": "gate `spa-forge`",
             "class": "Falsified",
             "strength": 4
           },

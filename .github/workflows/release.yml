@@ -763,7 +763,9 @@ jobs:
     # The harness runs this job's gates one after another: their summed budget
     # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
     # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    timeout-minutes: 235
+    # v0.32.6: kernel-shape, strict-runtime-narrowing and fuzz-decoder-seeds take
+    # the summed budget to 260 min; with 15 min of setup the job needs 275.
+    timeout-minutes: 275
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -786,7 +788,9 @@ jobs:
     # v0.28.0 adds the Std.Ai T1 gates (ai-train-resume 600 s,
     # ai-train-exactly-once 600 s, ai-serve-hot-load 300 s, five device and
     # streaming gates at 120 s) and fmt-clean (120 s): 7,320 s + 15 min = 137.
-    timeout-minutes: 140
+    # v0.32.6 P15b adds illtyped (900 s) and spa-forge (1,200 s): 9,420 s
+    # + 15 min = 172.
+    timeout-minutes: 175
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -795,7 +799,7 @@ jobs:
           neovim: 'true'
       - name: Gate harness (T1 shard 2/3 — sky-verify, sky-suites, lsp, Std.Ai, fmt-clean) with proof requirement
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean,illtyped,spa-forge
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -1154,7 +1158,9 @@ jobs:
   gate-falsifiers-5:
     runs-on: ubuntu-latest
     # Measured 2026-12-03 over 6 release runs: max 37.8 min. 55 keeps ~1.45x.
-    timeout-minutes: 55
+    # v0.32.6 P15b adds illtyped (~7 min), spa-forge (~1 min) and
+    # illtyped-deep (~15 min under its mutation, measured on a laptop).
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -1162,7 +1168,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 5)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only conformance,corpus-reject,sky-suites,shared-world,apps-relay,reject,coverage-ledger
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only conformance,corpus-reject,sky-suites,shared-world,apps-relay,reject,coverage-ledger,illtyped,spa-forge,illtyped-deep
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

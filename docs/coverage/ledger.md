@@ -351,6 +351,8 @@ None.
 | `erasure-path-uses-an-index` | T1 | PROVEN | `observability.analytics-store` |
 | `fmt-clean` | T1 | PROVEN | `compiler.fmt` |
 | `fuzz-decoder-seeds` | T1 | PROVEN | `runtime.go-rt` · `runtime.panic-classes` |
+| `illtyped` | T1 | PROVEN | `compiler.reject` · `compiler.infer` |
+| `illtyped-deep` | T3 | PROVEN | `compiler.reject` · `compiler.infer` |
 | `jobs-complete-failure-is-reported` | T1 | PROVEN | `runtime.periodic-goroutines` |
 | `kernel-members` | T1 | PROVEN | `meta.kernel-members` |
 | `kernel-shape` | T1 | PROVEN | — (none declared) |
@@ -365,6 +367,7 @@ None.
 | `sky-suites` | T1 | PROVEN | `lang.constructs` |
 | `sky-verify` | T1 | PROVEN | `compiler.fmt` · `lang.constructs` |
 | `spa-diff-fuzz` | T2 | PROVEN | `stdlib.Std.Spa` |
+| `spa-forge` | T1 | PROVEN | `stdlib.Std.Spa` |
 | `spa-wasm-server-only` | T1 | PROVEN | `stdlib.Std.Spa` |
 | `stdlib-bodies` | T1 | PROVEN | `compiler.infer` · `compiler.reject` |
 | `store-query-postgres` | T3 | PROVEN | `db.postgres` · `db.codec-store` · `stdlib.Std.Db.Store` |

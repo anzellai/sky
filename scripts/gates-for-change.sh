@@ -107,6 +107,7 @@ spa_e2e() {
     add 60 "e2e: Std.Ui forms" "scripts/ui-forms-e2e.sh"
     add 60 "e2e: strict Content-Security-Policy" "scripts/csp-e2e.sh"
     add 50 "harness: spa-diff-fuzz" "$HARNESS --only spa-diff-fuzz"
+    add 50 "harness: spa-forge (forged RPCs)" "$HARNESS --only spa-forge"
 }
 
 web_e2e() {
@@ -123,8 +124,8 @@ compiler_core() {
     add 40 "corpus gates: roundtrip / resolve / infer / reject / repro / stdlib-bodies" \
         "for g in roundtrip resolve infer reject repro stdlib-bodies; do $XTASK \$g || exit 1; done"
     add 45 "coerce-floor (runtime-narrowing floor)" "$XTASK coerce-floor"
-    add 50 "harness T1: shared-world + corpus gates" \
-        "$HARNESS --only shared-world,corpus-manifest,corpus-reject,corpus-emit-shape"
+    add 50 "harness T1: shared-world + corpus gates + ill-typed generator" \
+        "$HARNESS --only shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,illtyped"
     add 50 "harness T2: behavioural corpus (all four shard gates)" \
         "$HARNESS --tier t2 --only corpus-1,corpus-2,corpus-3,corpus-4"
     add 55 "codegen build + run of every example (build-run)" "$XTASK build-run --all --run"

@@ -189,6 +189,15 @@ narrowing.
   own reads are checked too: a guard that decides on a forgeable field is an
   error, whose only fix is the session. The error names the arm and each
   field with the server arms that write it.
+- **The session is trusted only when it is signed.** The split signs the
+  `App.withSession` field into the `sky_spa` cookie only when a server arm
+  writes it (a sign-in that reaches the database or `Std.Auth`). A session
+  field that only client arms write rides every request like any other field,
+  so the gates treat it as forgeable, and a declared session the server reads
+  without a server arm that writes it is a build error (found by `sky fuzz
+  --forge` in v0.32.6: the report said "signed cookie" while the backend read
+  `user` from the request). `sky fuzz --target web:app --forge`
+  (`docs/tooling/testing.md`) checks the built backend against the report.
 
 Both lists name Msg constructors as string literals (or a top-level name
 bound to such a list); a name that is not a constructor of the Msg type is an

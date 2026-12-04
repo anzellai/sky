@@ -461,3 +461,25 @@ fn a_field_of_the_session_type_is_an_identity_and_another_record_is_not() {
     let dir = passes("other-record", &identity_app("skuOf model.pick"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A session that only a client arm writes is not signed into the cookie: the
+/// backend reads it from the request. Before v0.32.6 P15b the report said
+/// "read from the signed cookie" and the guard trusted a forged `user`
+/// (found by `sky fuzz --forge`). The split now refuses the declaration.
+#[test]
+fn a_declared_session_no_server_arm_writes_fails() {
+    let src = app(
+        &["Delete"],
+        "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
+    )
+    .replacen(
+        "        _ ->\n            ( model, Cmd.none )",
+        "        Noop ->\n            ( { model | user = Just { id = \"me\" } }, Cmd.none )\n\n        _ ->\n            ( model, Cmd.none )",
+        1,
+    );
+    let t = fails("unsigned-session", &src);
+    assert!(
+        t.contains("`App.withSession \"user\"` names the session, but no server arm writes `user`"),
+        "{t}"
+    );
+}

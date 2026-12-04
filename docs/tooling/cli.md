@@ -1022,6 +1022,7 @@ sky fuzz src/Main.sky --iters 500 --seed 42          # model no-panic net
 sky fuzz src/Main.sky --target web:app --iters 500   # + the differential split oracle
 sky fuzz src/Main.sky --unguided                     # fresh random sequences only
 sky fuzz src/Main.sky --coverage[=dir]               # + a run for `sky coverage report`
+sky fuzz src/Main.sky --target web:app --forge       # forged RPCs against the built backend
 ```
 
 The model net is coverage-guided by default: it counts the `case` arms each
@@ -1043,6 +1044,14 @@ the two agree — a free oracle that catches dropped read/write-set fields and
 This replaces the former `sky spa-diff-fuzz` verb. Exit `0` on PASS, non-zero on
 the first divergence or panic (reproducible with the same `--seed`). See
 [`testing.md`](testing.md#property-based-fuzzing--sky-fuzz---target-t).
+
+`--forge` (with a Sky.Spa client target) builds the app, runs its backend with
+a throwaway database and sends forged requests to every `/_rpc/<Msg>` route
+from a signed-out and a second signed-in session. It fails on an effect the
+honest request did not make, on any effect of a non-public route for a
+signed-out caller, and on another session's canary in a reply. `--iters` is
+the rounds per route (default 3), `--forge-budget <s>` the time budget (300).
+See [`testing.md`](testing.md#forged-requests--sky-fuzz---target-webapp---forge-v0326).
 
 ## Configuration
 

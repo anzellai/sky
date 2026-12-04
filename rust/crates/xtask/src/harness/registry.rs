@@ -524,6 +524,73 @@ pub static GATES: &[Gate] = &[
         ]),
         body: bodies::spa_diff_fuzz,
     },
+    // v0.32.6 P15b: the ill-typed generator. Each welltyped program and one
+    // by-construction ill-typed mutation of it; the program must be accepted
+    // and the mutant rejected with the class's code (`crate::illtyped`).
+    Gate {
+        name: "illtyped",
+        tier: Tier::T1,
+        platforms: ALL_PLATFORMS,
+        budget_s: 900,
+        expected: bodies::ILLTYPED_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "ill-typed generator: each generated program accepted, its mutant rejected with the expected code",
+        mutations: Mutations::new(&[Mutation {
+            id: "illtyped.int-is-string",
+            description: "make the checker unify the nominal types Int and String; the \
+                          wrong-literal and wrong-ctor-arg mutants are then accepted, so \
+                          the rejection assertion must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "rust/crates/ty/src/unify.rs",
+                    from: "if crate::nominal::same(n1.as_str(), n2.as_str()) && a1.len() == a2.len() {",
+                    to: "if (crate::nominal::same(n1.as_str(), n2.as_str()) || [n1.as_str(), n2.as_str()].iter().all(|n| [\"Int\", \"String\"].iter().any(|t| n == t || n.ends_with(&format!(\".{t}\"))))) && a1.len() == a2.len() {",
+                },
+        }]),
+        body: bodies::illtyped,
+    },
+    Gate {
+        name: "illtyped-deep",
+        tier: Tier::T3,
+        platforms: ALL_PLATFORMS,
+        budget_s: 3600,
+        expected: bodies::ILLTYPED_DEEP_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "ill-typed generator, 1400 programs (nightly and release)",
+        mutations: Mutations::new(&[Mutation {
+            id: "illtyped-deep.int-is-string",
+            description: "make the checker unify the nominal types Int and String; the \
+                          wrong-literal and wrong-ctor-arg mutants are then accepted, so \
+                          the rejection assertion must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "rust/crates/ty/src/unify.rs",
+                    from: "if crate::nominal::same(n1.as_str(), n2.as_str()) && a1.len() == a2.len() {",
+                    to: "if (crate::nominal::same(n1.as_str(), n2.as_str()) || [n1.as_str(), n2.as_str()].iter().all(|n| [\"Int\", \"String\"].iter().any(|t| n == t || n.ends_with(&format!(\".{t}\"))))) && a1.len() == a2.len() {",
+                },
+        }]),
+        body: bodies::illtyped_deep,
+    },
+    // v0.32.6 P15b: forged RPCs against the built Sky.Spa backend.
+    Gate {
+        name: "spa-forge",
+        tier: Tier::T1,
+        platforms: UNIX,
+        budget_s: 1200,
+        expected: bodies::SPA_FORGE_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "sky fuzz --forge: forged read-sets from signed-out and low-privilege sessions on every /_rpc route",
+        mutations: Mutations::new(&[Mutation {
+            id: "spa-forge.guard-removed",
+            description: "make the spa-forge fixture's guard let a signed-out session through; \
+                          AddNote and LoadMine then reach the database for a signed-out caller, \
+                          so the forge must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "rust/crates/sky/tests/fixtures/spa-forge/src/Main.sky",
+                from: "        Nothing ->\n            Err Error.permissionDenied",
+                to: "        Nothing ->\n            Ok ()",
+            },
+        }]),
+        body: bodies::spa_forge,
+    },
     // ---- Layer 1: the combinatorial corpus (v2 §3) -------------------------
     Gate {
         name: "shared-world",
