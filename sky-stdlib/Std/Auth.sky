@@ -100,9 +100,9 @@ loginOptions =
 
 
 -- | `fromClient address options` — the client's IP address, so the limits
--- can tell one guesser from the account's owner. Pass the address the
--- request came from (`req.remoteAddr` behind no proxy, else the address
--- your trusted proxy reports). A port is dropped, and an IPv6 address
+-- can tell one guesser from the account's owner. Pass `Server.clientIp req`
+-- (the peer, or the rightmost untrusted `X-Forwarded-For` hop from a proxy
+-- named with `App.withTrustedProxies`). A port is dropped, and an IPv6 address
 -- counts by its /64. Without it, only the per-email ceiling applies.
 fromClient : String -> LoginOptions -> LoginOptions
 fromClient address options =
@@ -133,7 +133,7 @@ withAttemptLimit attempts windowSeconds options =
 -- still signs in while a guesser is held back.
 --
 --     Auth.loginOptions
---         |> Auth.fromClient req.remoteAddr
+--         |> Auth.fromClient (Server.clientIp req)
 --         |> Auth.withAttemptLimit 5 900
 --         |> (\opts -> Auth.loginWith opts db email password)
 loginWith : LoginOptions -> Db -> String -> String -> Task Error Int

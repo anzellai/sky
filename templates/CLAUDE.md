@@ -127,14 +127,29 @@ frame the app, add the `Std.App` builder: `withMaxBody`, `withMaxUpload`,
 build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
 Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".
 
+The rule is code first: a `withX` builder sets a security value, and an
+environment variable is a fallback that may only lower a limit or turn a check
+on. A weaker setting (`Csp.off`, `Hsts.off`, `Sky.Config.withCsrf False`,
+`Http.allowPrivate`, `crossSitePost`, a higher limit) is code only. Do not
+tell the user to set an env var to switch a check off: it is ignored.
+
 A `web:app` build fails when a server arm reaches the database, a secret,
-`Std.Auth` or server-side `Http` with no `App.withGuard` and no
+`Std.Auth`, server-side `Http` or a server file with no `App.withGuard` and no
 `App.withPublicRpc` listing, or when a server arm reads a field a server arm
 wrote (or a field of the session's type) that is not the `App.withSession`
 field and the arm is not in `App.withClientInput`. Prefer a guard that checks
 the session. List a Msg as public only when anyone may send it (a sign-in
-form), and as client input only when the arm checks the value. Read
-`sky-out/spa-trust.txt` to see what each Msg trusts.
+form), and as client input only when the arm checks the value. Write the
+session in a server arm (a sign-in checked on the server): a session set only
+in the browser is refused. Read `sky-out/spa-trust.txt` to see what each Msg
+trusts.
+
+For data from outside, use the safe path: `Http.publicOnly` for a URL a user
+gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
+signature covers, `Csv.encodeSafe` for a spreadsheet export,
+`Db.insertRowOnly` for request data, and `Crypto.constantTimeEqual` for two
+secrets (`==` on a `Secret` is `[E2018]`). Run `sky audit` before a release.
+A `case` must cover nested shapes: `[E3001]` shows the missing value.
 
 ### A slow build in CI is usually a cold cache
 
@@ -439,6 +454,9 @@ cells and use `ListFromRange`. A `Docx` link must be http, https, mailto or an
 internal `#anchor`. Bound a read of an upload with `readWith` and `Limits`
 that fit the files you expect.
 
+Int arithmetic is checked: `+`, `-`, `*`, `^` or negation past the 64-bit
+range fails as `NumericOverflow`. Use `Math.wrapAdd` / `wrapSub` / `wrapMul` /
+`wrapNegate` for a hash or a seed.
 Decimal places and computed exponents range from -100000 to 100000. Values
 outside this range fail as `NumericOverflow`. `Money.allocate` takes 1 to
 10000000 parts. Fewer parts fail as `DivisionByZero`, more as `NumericOverflow`.

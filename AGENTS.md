@@ -35,7 +35,12 @@ and return 0, matching Elm). `Json.Encode.encode` of a NaN or infinite `Float`
 fails the same way, as a classified `JsonEncodeFailure`, never an empty
 string, and `Decimal.toInt` / `toMinor` / `Money.toMinor` past the 64-bit Int
 range (or `Decimal.toFloat` past the Float range) fails as a classified
-`NumericOverflow`, never a wrapped number. A non-tail recursion deeper than
+`NumericOverflow`, never a wrapped number. Int arithmetic is checked the same
+way (v0.32.6): `+`, `-`, `*`, `^`, negation, `minInt // -1` and `abs minInt`
+past the 64-bit range, and `round` / `floor` / `ceil` / `trunc` of NaN, an
+infinity or an out-of-range Float, fail as `NumericOverflow`; code that wants
+wrap-around (a hash, a seed) says so with `Math.wrapAdd` / `wrapSub` /
+`wrapMul` / `wrapNegate`. A non-tail recursion deeper than
 the recursion limit (1,262,626 levels; `App.withRecursionLimit` raises it,
 `SKY_RECURSION_LIMIT` lowers it) fails as a classified `RecursionLimit`,
 never a fatal Go stack overflow that ends the process
@@ -556,7 +561,9 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 
 - `ENV` set to anything that is **not** `dev` / `development` / `local` (the
   runtime tests for the dev spellings, not for the literal `production`). Locks
-  the dev console + banner + metrics.
+  the dev console + banner + metrics. A bind off loopback locks the console and
+  `/_sky/metrics` whatever `ENV` says (v0.32.6), and a production app refuses
+  to start with a test seam set (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, …).
 - `SKY_CONSOLE_AUTH` = `token` \| `app` \| `off`. With `token`, also set
   **`SKY_CONSOLE_TOKEN`** — without it the console falls back to an
   auto-generated `.sky/console-token`, which a container regenerates every boot
@@ -608,8 +615,8 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   `Host` is not `localhost` / `*.localhost` / a loopback IP / `10.0.2.2` / the
   `SKY_APP_URL` host / a `SKY_PUBLIC_URL` host (anti DNS rebinding). A dev
   proxy name, a Codespaces URL or a LAN name needs `SKY_ALLOWED_HOSTS` (comma
-  list, `*.app.github.dev` wildcards, `*` turns the check off) or
-  `SKY_PUBLIC_URL`.
+  list, `*.app.github.dev` wildcards; `*` is refused since v0.32.6) or
+  `SKY_PUBLIC_URL` (one exact https origin).
 - Content-Security-Policy: every page Sky serves (Sky.Live, the Sky Console,
   Sky.Spa) works under `script-src 'self' 'wasm-unsafe-eval'` with **no hashes
   and no `'unsafe-inline'`** — the scripts are same-origin files
@@ -633,8 +640,10 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 - Security builders (v0.32.6, `Std.App`; `Std.Live` has a twin of each, and
   `Sky.Http.Server` has the server-wide ones in `listenWith settings`). Behind
   a proxy: `App.withTrustedProxies [ "10.0.0.0/8" ]` (or
-  `withTrustedProxyHops 1`), else `X-Forwarded-For` is ignored. Over HTTPS:
-  `App.withHsts (Hsts.on 31536000)` (`Std.Hsts`: `on`, `subdomains`, `off`).
+  `withTrustedProxyHops 1` on Cloud Run), else `X-Forwarded-For` is ignored
+  and every client has the proxy's address. HSTS (`max-age=31536000`) is on
+  for production responses over HTTPS; `App.withHsts` changes it (`Std.Hsts`:
+  `on`, `subdomains`, `off`, the last code only).
   Limits: `withMaxBody`, `withMaxUpload`, `withEventRate { perSecond, burst }`,
   `withMaxSessions`, `withRecursionLimit`. A `web:app` server: `withSession
   "session"`, `withPublicRpc [ "SignIn" ]`, `withClientInput [ … ]`;
@@ -652,6 +661,40 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 > nothing.
 
 Env var reference: `docs/sky-toml.md` + `docs/skylive/architecture.md`.
+
+### Security rules (v0.32.6)
+
+Every default and the threat model are in **`docs/security/README.md`**. The
+rules an agent must follow:
+
+- **Configuration is code first.** In the maintainer's words: "remember we use
+  withX pattern by default with fallback + env var at last or not at all. so
+  code discovery is explicit rather than implicit". A setting is a `withX`
+  builder. An env var is a fallback that only lowers a limit or turns
+  security on. Weakening (`Csp.off`, `Hsts.off`, `withCsrf False`,
+  `withFrameAncestors`, `withRpcErrorDetail`, `Http.allowPrivate`,
+  `crossSitePost`, a higher limit) is code only. No `sky.toml` key. The
+  exception: the telemetry exporter env (`OTEL_*`) and the `Std.Ai` endpoint
+  env (`<PREFIX>_AI_<SLOT>_<KEY>`).
+- **Sky.Spa trust gate.** Every `web:app` server arm is a `POST /_rpc/<Msg>`
+  route any client can call. An arm that reaches the database, a secret,
+  `Std.Auth`, server-side `Http` or a server file needs `App.withGuard guard`
+  (a check of the session) or its Msg in `App.withPublicRpc [ "SignIn" ]`. Name
+  the signed session with `App.withSession "user"` (a server arm must write
+  it). A server arm that reads a field a server arm wrote needs that field to
+  be the session or the arm in `App.withClientInput [ … ]`, and must then
+  check the value. The build writes `sky-out/spa-trust.txt`. Never put a
+  secret in the model: every field reaches the browser.
+- **Untrusted data.** Fetch a URL a user gives with `Http.publicOnly`
+  (metadata addresses are refused for every request; `Http.allowMetadata`
+  opts in). Check an XML signature over `Xml.sourceOf` the element you read
+  (`Xml.parseWithSource`). Export user text to a spreadsheet with
+  `Csv.encodeSafe`. Insert request data with `Db.insertRowOnly [ columns ]`.
+  Compare secrets with `Crypto.constantTimeEqual` / `hmacSha256Verify` (`==`
+  on a `Secret` is `[E2018]`).
+- **Dependencies.** `sky audit` (and `sky verify`) checks the app's Go for
+  known vulnerabilities. Fix what it names. Do not `--ignore` a finding
+  without a reason and a near date.
 
 ## Build & test
 

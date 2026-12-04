@@ -260,7 +260,7 @@ network it reports "NOT CHECKED" and exits 1. `sky verify` runs it as a step.
 
 ```bash
 sky audit                 # build, then scan; exit 1 on a finding or when not checked
-sky verify                # fmt, check, build, audit, stores, tests
+sky verify                # fmt, check (with the build), stores, audit, tests
 ```
 
 **Verify a release archive.** Each archive has a build provenance attestation
