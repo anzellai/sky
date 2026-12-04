@@ -64,6 +64,19 @@ file = "*"
 rule = "checked-int-ops"
 reason = "v0.32.6 P6 checked Int arithmetic (classified NumericOverflow): runtime-go/rt/int_overflow_test.go, the int* cases of rust/crates/sky/tests/numeric_overflow_flow.rs, tests/Core/IntOverflowTest.sky; the rule itself: emit_diff::tests::a_rule_entry_accepts_only_its_rewrite_and_is_used"
 
+# v0.32.6 PB: the Sky.Spa split gives every generated `/_rpc/<Msg>` route its
+# request limit (`|> SpaServer_.withMaxBody 3000000`, or `withMaxUpload` for a
+# Msg an upload fills). The rule reads each such route, in the generated Sky
+# and in the emitted Go (`rt.Server_withMaxBody(any(n), rt.Server_rpc(...))`),
+# back as the bare route the base emitted; any other change on the line still
+# fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "spa-rpc-route-limit"
+reason = "v0.32.6 PB per-route request limits on Sky.Spa RPC routes (eda6959b9): rust/crates/sky/tests/app_builders_reach_web_app.rs and the spa_split route-limit tests; the rule itself: emit_diff::tests::the_route_limit_rule_reads_back_only_the_added_limit_on_an_rpc_route, the_route_limit_rule_entry_accepts_only_its_rewrite"
+
 # v0.32.6 P6: lines where Std.Ai seed arithmetic calls Math.wrapAdd. The tree lowers it to its
 # typed twin rt.Math_wrapAddT; the base compiler has no twin for this new kernel and lowers the
 # erased rt.Math_wrapAdd with an rt.AsInt narrowing. Same lines also carry checked Int helpers.

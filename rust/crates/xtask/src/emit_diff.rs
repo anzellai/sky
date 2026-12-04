@@ -78,8 +78,14 @@
 //! one rule, `checked-int-ops` (v0.32.6), reads `rt.AddInt(a, b)`,
 //! `rt.SubInt(a, b)`, `rt.MulInt(a, b)` and `rt.NegInt(a)` back as the native
 //! `(a + b)`, `(a - b)`, `(a * b)` and `(0 - a)` the base emitted for Int
-//! arithmetic ([`undo_checked_int`]). A rule entry no compared file used
-//! fails as unused.
+//! arithmetic ([`undo_checked_int`]). The second, `spa-rpc-route-limit`
+//! (v0.32.6), reads a generated Sky.Spa `/_rpc/<Msg>` route back without the
+//! request limit the split now pipes into it: the Sky line
+//! `SpaServer_.rpc "POST /_rpc/<Msg>" h |> SpaServer_.withMaxBody <n>` (or
+//! `|> SpaServer_.withMaxUpload (<n>)`) and the Go call
+//! `rt.Server_withMaxBody(any(<n>), rt.Server_rpc(any("POST /_rpc/<Msg>"), …))`
+//! (or `rt.Server_withMaxUpload`) ([`undo_rpc_route_limit`]). A rule entry no
+//! compared file used fails as unused.
 //!
 //! **The FFI examples.** Their generated surface (`sky-ffi/`, `.skydeps/`) is
 //! gitignored. A project that declares a dependency and has no surface FAILS,
@@ -1135,14 +1141,113 @@ pub struct Accept {
 }
 
 /// The rules an `[[accept]]` entry may name.
-pub const RULES: &[&str] = &["checked-int-ops"];
+pub const RULES: &[&str] = &["checked-int-ops", "spa-rpc-route-limit"];
 
 /// Does `rule` accept the base line `old` becoming the tree line `new`?
 pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
     match rule {
         "checked-int-ops" => undo_checked_int(new).is_some_and(|u| u == old),
+        "spa-rpc-route-limit" => undo_rpc_route_limit(new).is_some_and(|u| u == old),
         _ => false,
     }
+}
+
+/// `line` with the v0.32.6 per-route request limit of every generated Sky.Spa
+/// `/_rpc/<Msg>` route removed, as the base emitted it; `None` when the line
+/// has no such limit, or has one on anything that is not a `/_rpc/` route.
+///
+/// * A generated Sky line (`spa_split::rpc_route_line`) that registers one
+///   route and ends in ` |> SpaServer_.withMaxBody <digits>` or
+///   ` |> SpaServer_.withMaxUpload (<digits or name>)`: the suffix goes.
+/// * Emitted Go: each `rt.Server_withMaxBody(any(<arg>), R)` or
+///   `rt.Server_withMaxUpload(any(<arg>), R)` whose `R` is an
+///   `rt.Server_rpc(any("POST /_rpc/…"), …)` call becomes `R`. `<arg>` is
+///   digits or a generated binding call (`Main_spaMaxUpload_()`).
+pub fn undo_rpc_route_limit(line: &str) -> Option<String> {
+    const SKY_ROUTE: &str = "SpaServer_.rpc \"POST /_rpc/";
+    if line.contains(SKY_ROUTE) {
+        let sky = undo_sky_route_limit(line);
+        if sky.is_some() {
+            return sky;
+        }
+    }
+    let mut changed = false;
+    let out = undo_go_route_limit_in(line, &mut changed)?;
+    changed.then_some(out)
+}
+
+fn undo_sky_route_limit(line: &str) -> Option<String> {
+    // One route per line, so exactly one registration and one limit.
+    if line.matches("SpaServer_.rpc ").count() != 1 {
+        return None;
+    }
+    if let Some((head, n)) = line.rsplit_once(" |> SpaServer_.withMaxBody ") {
+        return (!n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) && !head.contains("|>"))
+            .then(|| head.to_string());
+    }
+    if let Some((head, arg)) = line.rsplit_once(" |> SpaServer_.withMaxUpload (") {
+        let n = arg.strip_suffix(')')?;
+        return (is_limit_arg(n) && !head.contains("|>")).then(|| head.to_string());
+    }
+    None
+}
+
+/// Digits, or one generated binding name (`spaMaxUpload_`).
+fn is_limit_arg(n: &str) -> bool {
+    !n.is_empty()
+        && (n.bytes().all(|c| c.is_ascii_digit())
+            || (n.starts_with(|c: char| c.is_ascii_lowercase())
+                && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')))
+}
+
+fn undo_go_route_limit_in(text: &str, changed: &mut bool) -> Option<String> {
+    const WRAPS: &[&str] = &["rt.Server_withMaxBody(", "rt.Server_withMaxUpload("];
+    const ROUTE: &str = "rt.Server_rpc(any(\"POST /_rpc/";
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let at_boundary = i == 0 || {
+            let c = bytes[i - 1];
+            !(c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
+        };
+        let hit = at_boundary
+            .then(|| WRAPS.iter().find(|w| text[i..].starts_with(*w)))
+            .flatten();
+        if let Some(w) = hit {
+            let open = i + w.len();
+            let (args, close) = split_call_args(text, open)?;
+            if args.len() != 2 {
+                return None;
+            }
+            let arg = args[0].trim().strip_prefix("any(")?.strip_suffix(')')?;
+            let go_binding = arg.strip_suffix("()").is_some_and(|f| {
+                !f.is_empty() && f.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            });
+            if !(arg.bytes().all(|c| c.is_ascii_digit()) && !arg.is_empty() || go_binding) {
+                return None;
+            }
+            let route = args[1].trim();
+            if !route.starts_with(ROUTE) {
+                return None;
+            }
+            *changed = true;
+            out.push_str(&undo_go_route_limit_in(route, changed)?);
+            i = close + 1;
+            continue;
+        }
+        let c = bytes[i];
+        if c == b'"' || c == b'\'' || c == b'`' {
+            let end = literal_end(text, i)?;
+            out.push_str(&text[i..=end]);
+            i = end + 1;
+            continue;
+        }
+        let ch = text[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    Some(out)
 }
 
 /// `line` with every v0.32.6 checked Int helper call read back as the native
@@ -1792,6 +1897,85 @@ mod tests {
         ] {
             assert!(parse_ledger(&bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_route_limit_rule_reads_back_only_the_added_limit_on_an_rpc_route() {
+        let u = |s: &str| undo_rpc_route_limit(s);
+        // The generated Sky route lines.
+        assert_eq!(
+            u(r#"        , SpaServer_.rpc "POST /_rpc/Load1" (g_ load1Handler) |> SpaServer_.withMaxBody 3000000"#)
+                .as_deref(),
+            Some(r#"        , SpaServer_.rpc "POST /_rpc/Load1" (g_ load1Handler)"#)
+        );
+        assert_eq!(
+            u(r#"        [ SpaServer_.rpc "POST /_rpc/Up" upHandler |> SpaServer_.withMaxUpload (spaMaxUpload_)"#)
+                .as_deref(),
+            Some(r#"        [ SpaServer_.rpc "POST /_rpc/Up" upHandler"#)
+        );
+        assert_eq!(
+            u(r#"        , SpaServer_.rpc "POST /_rpc/Up" upHandler |> SpaServer_.withMaxUpload (26214400)"#)
+                .as_deref(),
+            Some(r#"        , SpaServer_.rpc "POST /_rpc/Up" upHandler"#)
+        );
+        // The emitted Go: every wrapped `/_rpc/` route, nested routes too.
+        assert_eq!(
+            u(r#"x := []any{rt.Server_withMaxBody(any(3000000), rt.Server_rpc(any("POST /_rpc/A"), any(h(a, b)))), rt.Server_withMaxUpload(any(Main_spaMaxUpload_()), rt.Server_rpc(any("POST /_rpc/B"), any(g)))}"#)
+                .as_deref(),
+            Some(r#"x := []any{rt.Server_rpc(any("POST /_rpc/A"), any(h(a, b))), rt.Server_rpc(any("POST /_rpc/B"), any(g))}"#)
+        );
+        // Anything else is not this rule: no limit, a limit on a non-RPC
+        // route, a limit that is not a number or a generated binding, a second
+        // pipe, an argument count that is wrong, a prefix that is another name.
+        for bad in [
+            r#"        , SpaServer_.rpc "POST /_rpc/Load1" h"#,
+            r#"        , SpaServer_.api "GET /x" h |> SpaServer_.withMaxBody 3000000"#,
+            r#"        , SpaServer_.rpc "POST /_rpc/A" h |> SpaServer_.withMaxBody (n + 1)"#,
+            r#"        , SpaServer_.rpc "POST /_rpc/A" h |> SpaServer_.withMaxBody 300 |> SpaServer_.withMaxBody 3000000"#,
+            r#"        , SpaServer_.rpc "POST /_rpc/A" h |> SpaServer_.withMaxUpload (f x)"#,
+            r#"rt.Server_withMaxBody(any(3000000), rt.Server_api(any("GET /x"), any(h)))"#,
+            r#"rt.Server_withMaxBody(any(n + 1), rt.Server_rpc(any("POST /_rpc/A"), any(h)))"#,
+            r#"rt.Server_withMaxBody(any(3000000))"#,
+            r#"myrt.Server_withMaxBody(any(3000000), rt.Server_rpc(any("POST /_rpc/A"), any(h)))"#,
+            r#"rt.Server_withMaxBody(any(3000000), rt.Server_rpc(any("POST /_rpc/A"), any(h))"#,
+        ] {
+            assert_eq!(u(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_route_limit_rule_entry_accepts_only_its_rewrite() {
+        let l = parse_ledger(&rule_entry("spa-rpc-route-limit")).unwrap();
+        assert!(ledger_problems(&l, &["p".to_string()]).is_empty());
+        let base = "a\n        , SpaServer_.rpc \"POST /_rpc/A\" h\n";
+        let tree =
+            "a\n        , SpaServer_.rpc \"POST /_rpc/A\" h |> SpaServer_.withMaxBody 3000000\n";
+        let mut used = vec![false];
+        assert_eq!(
+            accepted("p", "src/Main.sky", base, tree, &l, &mut used),
+            Ok(1)
+        );
+        assert!(used[0]);
+        // The same limit with any other change on the line fails.
+        let other =
+            "a\n        , SpaServer_.rpc \"POST /_rpc/B\" h |> SpaServer_.withMaxBody 3000000\n";
+        let mut used = vec![false];
+        assert!(accepted("p", "src/Main.sky", base, other, &l, &mut used).is_err());
+        // The checked-int rule does not accept a route limit, nor this rule a
+        // checked-int rewrite.
+        let ci = parse_ledger(&rule_entry("checked-int-ops")).unwrap();
+        let mut used = vec![false];
+        assert!(accepted("p", "src/Main.sky", base, tree, &ci, &mut used).is_err());
+        let mut used = vec![false];
+        assert!(accepted(
+            "p",
+            "main.go",
+            "return (x + y)\n",
+            "return rt.AddInt(x, y)\n",
+            &l,
+            &mut used
+        )
+        .is_err());
     }
 
     #[test]
