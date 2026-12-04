@@ -15,8 +15,7 @@ import Sky.Http.Server as Server exposing (Request, Response)
 
 listenPort : Int
 listenPort =
-    System.getenvOr "PROD_DEFAULTS_PORT" "9590"
-        |> String.toInt
+    System.getenvOr "PROD_DEFAULTS_PORT" "9590" |> String.toInt
         |> Maybe.withDefault 9590
 
 
@@ -33,6 +32,4 @@ save _ =
 main =
     Server.listen
         listenPort
-        [ Server.get "/" home
-        , Server.api "POST /api/save" save
-        ]
+        [ Server.get "/" home, Server.api "POST /api/save" save ]
