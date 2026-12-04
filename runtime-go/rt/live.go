@@ -1438,6 +1438,9 @@ type apiRoute struct {
 	method  string // "GET", "POST", ...  or "" for any
 	pattern string // /path with :param placeholders
 	handler any    // Sky function Request -> Task String Response
+	// crossSitePost: App.crossSitePost (Std_App_liveCrossSitePost) lets
+	// this route take a cross-site cookie POST (apiCookieOriginGuard).
+	crossSitePost bool
 }
 
 type liveRoute struct {
@@ -1595,7 +1598,7 @@ func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter
 	// 503 before the body is read; the slot is released when this returns.
 	// A mutating browser request with a cookie and no Authorization header
 	// must come from the app's own origin (rpc_guard.go).
-	if !apiCookieOriginGuard(w, r, ar.method, ar.pattern) {
+	if !ar.crossSitePost && !apiCookieOriginGuard(w, r, ar.method, ar.pattern) {
 		return
 	}
 	ticket, admitted := admissionEnter(w, admissionApi, ar.pattern)

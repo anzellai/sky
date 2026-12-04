@@ -563,11 +563,13 @@ endSession =
 
 
 -- | The cookies a Sky.Live session id can travel in: `sky_sid` over HTTP and
--- `__Host-sky_sid` over HTTPS. A served app named with `App.withName` adds
--- `_<name>` to each. `Server.clearLiveSession` expires the two.
-sessionCookieNames : List String
+-- `__Host-sky_sid` over HTTPS, plus `sky_sid_<name>` and
+-- `__Host-sky_sid_<name>` for each served app this process runs (named with
+-- `App.withName`, else `port-<N>`). Read when called, so a served app's names
+-- appear once it listens. `Server.clearLiveSession` expires all of them.
+sessionCookieNames : () -> List String
 sessionCookieNames =
-    [ "sky_sid", "__Host-sky_sid" ]
+    Ffi.kernel "Live_sessionCookieNames"
 
 
 -- ─── Security settings (v0.32.6) ──────────────────────────────────────

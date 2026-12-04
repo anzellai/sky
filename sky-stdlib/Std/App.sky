@@ -55,6 +55,7 @@ module Std.App exposing
     , route
     , routeParam
     , api
+    , crossSitePost
     , spaRoute
     , apiServerRoute
     , withRoutes
@@ -213,10 +214,10 @@ type Config
 -- port ([`serve`] + [`address`]). The field stays an `Int` (a sentinel, not a
 -- `Maybe Int`) so every existing `{ webDefaults | port = 9000 }` keeps its type.
 --
--- `csrf` is `True` in [`webDefaults`], which leaves the CSRF switch to
--- `<PREFIX>_CSRF` / `sky.toml` (on by default). `csrf = False` turns the
--- global CSRF middleware off, as `Sky.Config.withCsrf False` does; the
--- operator's env var still wins. `store` is the session store
+-- `csrf` is `True` in [`webDefaults`]: CSRF protection is on. `csrf = False`
+-- turns the global CSRF middleware off, as `Sky.Config.withCsrf False` does.
+-- That is code only: an operator `<PREFIX>_CSRF=off` is ignored, and an
+-- operator `<PREFIX>_CSRF=on` turns it back on. `store` is the session store
 -- (`"memory"` / `"sqlite:path"` / `"redis:url"` / `"postgres"`). Maps to
 -- `Live.withPort` / `withStore` / `withStatic` / `withStaticUrl` / `withTtl` /
 -- `withIdleEvict` / `withMaxBodyBytes` / `withInput` (`inputMode`). `embedded`
@@ -338,6 +339,7 @@ type Route page
     = RouteStatic String page
     | RouteParam String (String -> page)
     | RouteApi String (Request -> Task Error Response)
+    | RouteApiCrossSite String (Request -> Task Error Response)
 
 
 -- | A static route: `route "/about" AboutPage`.
@@ -364,6 +366,29 @@ routeParam path make =
 api : String -> (Request -> Task Error Response) -> Route page
 api path handler =
     RouteApi path handler
+
+
+-- | `crossSitePost route` — let an [`api`] route take a POST from another
+-- site that carries the visitor's cookies, such as an identity provider's
+-- `form_post` callback. An `api` route refuses a POST, PUT, PATCH or DELETE
+-- that carries a cookie, no `Authorization` header, and comes from another
+-- origin (403, `api_origin`). Mark only a route that checks its own proof
+-- (a signed `state`, an HMAC):
+--
+--     App.api "POST /auth/callback" handleCallback |> App.crossSitePost
+--
+-- Code only; no environment variable turns the check off. A page route is
+-- returned as it is. The Sky.Live targets and the Sky.Spa backend
+-- (`Server.crossSitePost`) both honour it.
+crossSitePost : Route page -> Route page
+crossSitePost r =
+    case r of
+
+        RouteApi path handler ->
+            RouteApiCrossSite path handler
+
+        _ ->
+            r
 
 -- | The app's view, held as one of two shapes so both a `Std.Ui` view and a
 -- `Std.Html` view can flow through the same `App`. [`app`] wraps a
@@ -1558,6 +1583,12 @@ installSecurity_ =
     Ffi.kernel "Std_App_installSecurity"
 
 
+-- Mark a Live api route as taking a cross-site cookie POST (`crossSitePost`).
+liveCrossSitePost_ : Live.Route page -> Live.Route page
+liveCrossSitePost_ =
+    Ffi.kernel "Std_App_liveCrossSitePost"
+
+
 -- Hand the app's security settings to the Live config it runs as.
 liveWithSecurity_ : List ( String, String ) -> Live.AppConfig model msg -> Live.AppConfig model msg
 liveWithSecurity_ =
@@ -1744,6 +1775,9 @@ liveRoute_ r =
         RouteApi path handler ->
             Live.api path handler
 
+        RouteApiCrossSite path handler ->
+            liveCrossSitePost_ (Live.api path handler)
+
 
 -- | Lower an [`App`] [`Route`] to a `Sky.Spa` route (same erasure as Live).
 -- Exposed because the `--target <spa>` build synthesises a `Sky.Spa` entry that
@@ -1761,6 +1795,9 @@ spaRoute r =
             [ Spa.routeParam path make ]
 
         RouteApi path _ ->
+            [ Spa.serverRoute path ]
+
+        RouteApiCrossSite path _ ->
             [ Spa.serverRoute path ]
 
 
@@ -1785,6 +1822,9 @@ apiServerRoute r =
 
         RouteApi path handler ->
             [ Server.api path handler ]
+
+        RouteApiCrossSite path handler ->
+            [ Server.api path handler |> Server.crossSitePost ]
 
 
 -- Build a `Sky.Http.Server.Request` from the request-shaped seed record the
@@ -1833,8 +1873,7 @@ applyBase_ base boot =
 
 -- | [`applyBase_`] for the Sky.Live runners: also folds the web config's
 -- process-wide switches into the applied config. Only a NON-default value is
--- applied (`csrf = False`), so the default leaves `sky.toml` and the env to
--- decide, the same rule as `port`. Private.
+-- applied (`csrf = False`), so the default leaves CSRF on. Private.
 applyWebBase_ : WebOpts -> BaseConfig -> Task Error () -> Task Error ()
 applyWebBase_ w base boot =
     Task.andThen (\_ -> boot) (Config.apply (webBaseToConfig_ w base))

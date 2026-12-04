@@ -11,7 +11,10 @@ package rt
 // becomes the process-wide setting (AppSecurityConfig), so the later phases
 // read one place. LiveSecurityConfig reads one app's own settings.
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // liveSecurityPairs returns the pairs stored in a Live config map.
 func liveSecurityPairs(cfg any) []securityPair {
@@ -97,22 +100,56 @@ func Live_serveSecured(cfg any) any {
 	}
 }
 
-// liveSessionCookieNames are the cookies a Sky.Live session can travel in:
-// `sky_sid` over HTTP, `__Host-sky_sid` over HTTPS. Std/Live.sky's
-// `sessionCookieNames` lists the same two.
+// liveSessionCookieNames are the cookies the process-owning Sky.Live session
+// can travel in: `sky_sid` over HTTP, `__Host-sky_sid` over HTTPS.
 var liveSessionCookieNames = []string{"sky_sid", "__Host-sky_sid"}
+
+// liveSessionCookieNamesNow are those two plus the cookies of every served
+// app this process runs (`App.withName` / `Live.withName`, else `port-<N>`):
+// `sky_sid_<ns>` and `__Host-sky_sid_<ns>` (live_namespace.go), in a fixed
+// order.
+func liveSessionCookieNamesNow() []string {
+	var nss []string
+	liveNamespaces.Range(func(k, _ any) bool {
+		if ns, ok := k.(string); ok {
+			nss = append(nss, ns)
+		}
+		return true
+	})
+	sort.Strings(nss)
+	out := append([]string(nil), liveSessionCookieNames...)
+	for _, ns := range nss {
+		out = append(out, "sky_sid_"+ns, "__Host-sky_sid_"+ns)
+	}
+	return out
+}
+
+// Live_sessionCookieNames : () -> List String
+//
+// `Live.sessionCookieNames ()`: the session cookie names of the Sky.Live apps
+// this process runs, read when called (a served app adds its names once it
+// listens).
+func Live_sessionCookieNames(_ any) any {
+	names := liveSessionCookieNamesNow()
+	out := make([]any, len(names))
+	for i, n := range names {
+		out[i] = n
+	}
+	return out
+}
 
 // Server_clearLiveSession : Response -> Response
 //
-// Expire every Sky.Live session cookie on the response, so a page served by
-// a plain handler can end the browser's Live session (sign-out from an
+// Expire every Sky.Live session cookie on the response (liveSessionCookieNamesNow:
+// the process-owning app's and each served app's), so a page served by a
+// plain handler can end the browser's Live session (sign-out from an
 // `App.api` route).
 func Server_clearLiveSession(resp any) any {
 	r, ok := asSkyResponse(resp)
 	if !ok {
 		return resp
 	}
-	for _, n := range liveSessionCookieNames {
+	for _, n := range liveSessionCookieNamesNow() {
 		attrs := "Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
 		if strings.HasPrefix(n, "__Host-") {
 			attrs += "; Secure"
@@ -120,4 +157,18 @@ func Server_clearLiveSession(resp any) any {
 		r = addSetCookie(r, n+"=; "+attrs)
 	}
 	return r
+}
+
+// Std_App_liveCrossSitePost : Live.Route page -> Live.Route page
+//
+// `App.crossSitePost` on the Sky.Live targets: the App.api route may take a
+// mutating cross-site request that carries cookies (an identity provider's
+// POST callback). Code only; serveAPI skips apiCookieOriginGuard for it. A
+// page route is returned as it is.
+func Std_App_liveCrossSitePost(route any) any {
+	if ar, ok := route.(apiRoute); ok {
+		ar.crossSitePost = true
+		return ar
+	}
+	return route
 }

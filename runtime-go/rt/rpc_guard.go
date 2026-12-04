@@ -151,7 +151,9 @@ func requestOriginAllowed(r *http.Request, corsOrigins bool) (code, reason strin
 // that reads a session cookie could be driven from another site. So a request
 // that is mutating (POST, PUT, PATCH, DELETE), carries a Cookie header and no
 // Authorization header must pass requestOriginAllowed (a Middleware.withCors
-// origin included), unless the route is marked `Server.crossSitePost`. A
+// origin included), unless the route is marked `Server.crossSitePost` (an
+// App.api route on a Sky.Live target: `App.crossSitePost`, which serveAPI
+// checks before it calls this guard). A
 // refusal is a 403 before the body is read. It returns false when it refused.
 func apiCookieOriginGuard(w http.ResponseWriter, r *http.Request, method, pattern string) bool {
 	switch r.Method {
@@ -175,7 +177,7 @@ func apiCookieOriginGuard(w http.ResponseWriter, r *http.Request, method, patter
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusForbidden)
-	hint := "A cross-site request that carries cookies is refused on an API route. A client on another site authenticates with an Authorization header; a route that must take a cross-site POST with cookies is marked Server.crossSitePost; a browser origin the route serves is listed in Middleware.withCors."
+	hint := "A cross-site request that carries cookies is refused on an API route. A client on another site authenticates with an Authorization header; a route that must take a cross-site POST with cookies is marked Server.crossSitePost (App.crossSitePost for an App.api route); a browser origin the route serves is listed in Middleware.withCors."
 	fmt.Fprintf(w, `{"status":%q,"reason":%q,"hint":%q}`, code, reason, hint)
 	return false
 }
