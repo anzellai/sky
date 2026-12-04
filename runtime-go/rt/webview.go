@@ -162,6 +162,11 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 		return Err[any, any](ErrIo(msg))
 	}
 	defer w.Destroy()
+	// A desktop app's Live server closes this window when it stops
+	// (std_app_desktop.go), so a signal ends the whole process. Terminate
+	// must run on the UI thread, hence Dispatch.
+	setDesktopWindowClose(func() { w.Dispatch(w.Terminate) })
+	defer setDesktopWindowClose(nil)
 
 	w.SetTitle(title)
 	w.SetSize(width, height, webview.HintNone)
