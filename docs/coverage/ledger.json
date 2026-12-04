@@ -782,7 +782,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1465,
+      "expected_assertions": 1480,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -1030,7 +1030,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3472,
+    "stdlib_entries": 3485,
     "stdlib_modules": 142,
     "surfaces_covered": 199,
     "surfaces_covered_pct": 94.3,
@@ -1044,9 +1044,9 @@
       "FlowTest": 72,
       "Layer1": 1,
       "Layer2": 8,
-      "SkySuite": 11
+      "SkySuite": 12
     },
-    "units_total": 165
+    "units_total": 166
   },
   "surfaces": [
     {
@@ -4435,6 +4435,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Pubsub (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Sky (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -4657,6 +4662,11 @@
           },
           {
             "by": "tests/Jwt — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Pubsub — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -5860,6 +5870,11 @@
             "strength": 3
           },
           {
+            "by": "flow:numeric_overflow_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "flow:numeric_polymorphism_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -6173,6 +6188,16 @@
             "strength": 3
           },
           {
+            "by": "flow:numeric_overflow_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "tests/Core (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/conformance (gate `conformance`)",
             "class": "Falsified",
             "strength": 4
@@ -6217,6 +6242,11 @@
             "by": "examples/75-ai-everywhere (built + run by the example sweep; owns a tests/ suite with real assertions)",
             "class": "Asserted",
             "strength": 3
+          },
+          {
+            "by": "tests/Core — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           },
           {
             "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
@@ -6392,6 +6422,11 @@
           },
           {
             "by": "flow:fuzz_verb_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "flow:numeric_overflow_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -9063,6 +9098,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Pubsub (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Sky (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -9290,6 +9330,11 @@
           },
           {
             "by": "tests/Core — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Pubsub — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -10241,6 +10286,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Pubsub (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Server (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -10378,6 +10428,11 @@
           },
           {
             "by": "tests/Live — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Pubsub — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -13167,6 +13222,11 @@
             "by": "tests/Live (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
+          },
+          {
+            "by": "tests/Pubsub (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
           }
         ],
         "strength": 4
@@ -13336,6 +13396,11 @@
           },
           {
             "by": "tests/Live — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Pubsub — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           }
@@ -13547,6 +13612,11 @@
             "strength": 3
           },
           {
+            "by": "tests/Pubsub (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Std (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -13651,6 +13721,11 @@
             "by": "examples/77-demo-expenses (built + run by the example sweep; owns a tests/ suite with real assertions)",
             "class": "Asserted",
             "strength": 3
+          },
+          {
+            "by": "tests/Pubsub — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           },
           {
             "by": "tests/Std — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
@@ -17102,6 +17177,11 @@
             "by": "flow:spa_split_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
+          },
+          {
+            "by": "tests/Pubsub (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
           }
         ],
         "strength": 4
@@ -17123,6 +17203,11 @@
             "by": "examples/63-app-chat (built + run by scripts/example-sweep.sh + xtask build-run --run)",
             "class": "Runs",
             "strength": 2
+          },
+          {
+            "by": "tests/Pubsub — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           }
         ],
         "strength": 3
@@ -17575,6 +17660,11 @@
             "by": "tests/Live (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
+          },
+          {
+            "by": "tests/Pubsub (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
           }
         ],
         "strength": 4
@@ -17749,6 +17839,11 @@
           },
           {
             "by": "tests/Live — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Pubsub — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           }
@@ -20268,8 +20363,12 @@
           ]
         },
         "Sky.Core.Http": {
-          "count": 3,
+          "count": 7,
           "symbols": [
+            "HttpEgress",
+            "allowMetadata",
+            "allowPrivate",
+            "publicOnly",
             "withMaxRedirects",
             "withMinRemaining",
             "withUrl"
@@ -20888,10 +20987,9 @@
           ]
         },
         "Std.Cmd": {
-          "count": 2,
+          "count": 1,
           "symbols": [
-            "publishNoEcho",
-            "publishToNoEcho"
+            "publishNoEcho"
           ]
         },
         "Std.Codec": {
@@ -21041,6 +21139,12 @@
             "vw",
             "whiteSpace",
             "wordBreak"
+          ]
+        },
+        "Std.Csv": {
+          "count": 1,
+          "symbols": [
+            "encodeSafe"
           ]
         },
         "Std.Db.Decode": {
@@ -21418,12 +21522,9 @@
           ]
         },
         "Std.PubSub": {
-          "count": 4,
+          "count": 1,
           "symbols": [
-            "decodePayload",
-            "encodePayload",
-            "publishNoEcho",
-            "topicName"
+            "publishNoEcho"
           ]
         },
         "Std.Qr": {
@@ -21712,13 +21813,15 @@
           ]
         },
         "Std.Xml": {
-          "count": 5,
+          "count": 7,
           "symbols": [
             "Limits",
             "Mode",
             "Node",
             "attribute",
-            "elements"
+            "elements",
+            "parseWithSource",
+            "sourceOf"
           ]
         },
         "Std.Xml.Decode": {
@@ -21750,8 +21853,8 @@
           ]
         }
       },
-      "count": 978,
-      "pct_of_denominator": 28.2
+      "count": 981,
+      "pct_of_denominator": 28.1
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -21832,8 +21935,12 @@
           ]
         },
         "Sky.Core.Http": {
-          "count": 3,
+          "count": 7,
           "symbols": [
+            "HttpEgress",
+            "allowMetadata",
+            "allowPrivate",
+            "publicOnly",
             "withMaxRedirects",
             "withMinRemaining",
             "withUrl"
@@ -22508,10 +22615,9 @@
           ]
         },
         "Std.Cmd": {
-          "count": 2,
+          "count": 1,
           "symbols": [
-            "publishNoEcho",
-            "publishToNoEcho"
+            "publishNoEcho"
           ]
         },
         "Std.Codec": {
@@ -22671,6 +22777,12 @@
             "whiteSpace",
             "wordBreak",
             "zIndex"
+          ]
+        },
+        "Std.Csv": {
+          "count": 1,
+          "symbols": [
+            "encodeSafe"
           ]
         },
         "Std.Db.Decode": {
@@ -23102,14 +23214,11 @@
           ]
         },
         "Std.PubSub": {
-          "count": 6,
+          "count": 3,
           "symbols": [
             "Topic",
             "TopicFamily",
-            "decodePayload",
-            "encodePayload",
-            "publishNoEcho",
-            "topicName"
+            "publishNoEcho"
           ]
         },
         "Std.Qr": {
@@ -23419,13 +23528,15 @@
           ]
         },
         "Std.Xml": {
-          "count": 5,
+          "count": 7,
           "symbols": [
             "Limits",
             "Mode",
             "Node",
             "attribute",
-            "elements"
+            "elements",
+            "parseWithSource",
+            "sourceOf"
           ]
         },
         "Std.Xml.Decode": {
@@ -23457,8 +23568,8 @@
           ]
         }
       },
-      "count": 1096,
-      "pct_of_denominator": 31.6
+      "count": 1099,
+      "pct_of_denominator": 31.5
     }
   },
   "units": [
@@ -24289,8 +24400,8 @@
       "id": "examples/28-streaming-chat",
       "modules_imported": 13,
       "path": "examples/28-streaming-chat",
-      "refs_generous": 46,
-      "refs_qualified": 19,
+      "refs_generous": 47,
+      "refs_qualified": 20,
       "role": "Example",
       "sky_files": 1,
       "sky_toml_sections": []
@@ -24344,7 +24455,7 @@
       "id": "examples/32-sse-relay",
       "modules_imported": 8,
       "path": "examples/32-sse-relay",
-      "refs_generous": 17,
+      "refs_generous": 18,
       "refs_qualified": 13,
       "role": "Example",
       "sky_files": 1,
@@ -25360,10 +25471,10 @@
       "db_drivers": [],
       "gate": null,
       "id": "flow:numeric_overflow_flow",
-      "modules_imported": 8,
+      "modules_imported": 11,
       "path": "rust/crates/sky/tests/numeric_overflow_flow.rs",
-      "refs_generous": 27,
-      "refs_qualified": 24,
+      "refs_generous": 36,
+      "refs_qualified": 33,
       "role": "FlowTest",
       "sky_files": 1,
       "sky_toml_sections": []
@@ -25516,12 +25627,12 @@
       "db_drivers": [],
       "gate": "sky-suites",
       "id": "tests/Core",
-      "modules_imported": 11,
+      "modules_imported": 12,
       "path": "tests/Core",
-      "refs_generous": 70,
-      "refs_qualified": 68,
+      "refs_generous": 81,
+      "refs_qualified": 79,
       "role": "SkySuite",
-      "sky_files": 6,
+      "sky_files": 7,
       "sky_toml_sections": []
     },
     {
@@ -25599,6 +25710,18 @@
     {
       "db_drivers": [],
       "gate": "sky-suites",
+      "id": "tests/Pubsub",
+      "modules_imported": 7,
+      "path": "tests/Pubsub",
+      "refs_generous": 25,
+      "refs_qualified": 20,
+      "role": "SkySuite",
+      "sky_files": 1,
+      "sky_toml_sections": []
+    },
+    {
+      "db_drivers": [],
+      "gate": "sky-suites",
       "id": "tests/Server",
       "modules_imported": 3,
       "path": "tests/Server",
@@ -25626,10 +25749,10 @@
       "id": "tests/Std",
       "modules_imported": 57,
       "path": "tests/Std",
-      "refs_generous": 786,
-      "refs_qualified": 755,
+      "refs_generous": 790,
+      "refs_qualified": 759,
       "role": "SkySuite",
-      "sky_files": 31,
+      "sky_files": 32,
       "sky_toml_sections": []
     },
     {
