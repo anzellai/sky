@@ -973,6 +973,8 @@ fn assemble_and_emit_loaded(
     // Captured for the same reason as `db_driver_diag`: `cfg` is moved into the
     // lowering config below, and these are reported after the emit.
     let unknown_keys = cfg.unknown_config_keys.clone();
+    // A recognised key the build no longer honours (`[security] csrf`).
+    let ignored_keys = ignored_config_key_warnings(&cfg.present_runtime_config_keys);
     // The legacy→`withX` migration LIST for this project (design §8.2): computed
     // from the runtime keys the parser actually saw, mapped through the ONE
     // migration table. Captured before `cfg` is moved. Self-extinguishing —
@@ -1271,6 +1273,7 @@ fn assemble_and_emit_loaded(
     // Same principle, applied to every runtime config section: a key that is
     // honoured by nothing is reported, not dropped.
     warnings.extend(unknown_config_keys(&unknown_keys));
+    warnings.extend(ignored_keys);
     // A path dependency that moved under us (module path changed, sources newer
     // than the generated FFI surface) is reported, not silently built stale.
     warnings.extend(crate::path_deps::drift_warnings(example_dir));
@@ -2833,7 +2836,15 @@ pub(crate) fn read_sky_toml_config(path: &Path) -> lower::LowerConfig {
             // (`ENV`, or `<PREFIX>_ENV`), which is what productionFromEnv
             // reads and what docs/skylive/overview.md documents. The key warns,
             // with a hint naming the variable that works.
-            ("security", "csrf") => cfg.extra_defaults.push(("CSRF".into(), val)),
+            //
+            // `[security] csrf` is IGNORED since v0.32.6. Turning CSRF off is
+            // code only (`Sky.Config.withCsrf False`): the runtime ignores an
+            // off value from the environment or a seed (csrf_middleware.go
+            // csrfOffInCode), so seeding it would only make a key look honoured
+            // that is not. It stays an accepted key (its migration row moves
+            // it into code, and `sky config migrate` writes `withCsrf False`),
+            // and `ignored_config_key_warnings` warns on every build and check.
+            ("security", "csrf") => {}
             // Everything else falls through and is RECORDED, not dropped — see
             // `unknown_config_keys`. The only silence is for sections consumed
             // by other tooling, where an unrecognised key is not evidence of a
@@ -2969,6 +2980,29 @@ fn inert_key_hint(section: &str, key: &str) -> Option<&'static str> {
         ),
         _ => None,
     }
+}
+
+/// A build warning per recognised sky.toml key that the build no longer
+/// honours, naming the code that replaces it. `present` is the parser's
+/// `present_runtime_config_keys`.
+///
+/// `[security] csrf` is the one member (v0.32.6): CSRF is turned off only in
+/// code, so a `csrf = false` here leaves CSRF on. Silence would let a project
+/// believe its sky.toml still turns it off.
+pub fn ignored_config_key_warnings(present: &[(String, String, String)]) -> Vec<String> {
+    present
+        .iter()
+        .filter(|(section, key, _)| section == "security" && key == "csrf")
+        .map(|(_, _, value)| {
+            format!(
+                "sky.toml: `[security] csrf = {value}` is ignored since v0.32.6: CSRF protection \
+                 is turned off only in code. To turn it off, write \
+                 `config = Sky.Config.default |> Sky.Config.withCsrf False` in the entry module \
+                 (or `csrf = False` in Std.App's `webDefaults`), then delete the key. \
+                 (See https://github.com/anzellai/sky/blob/main/docs/sky-toml.md#security.)"
+            )
+        })
+        .collect()
 }
 
 /// The runtime sections Sky reads, for the near-miss hint.
@@ -4866,8 +4900,8 @@ mod embed_bundle_tests {
 mod sky_toml_tests {
     use super::{
         accepted_config_keys, configured_bin_name, configured_source_root, db_driver_conflict,
-        driver_for_dsn, read_sky_toml_config, sky_toml_flag, sky_toml_section_key,
-        unknown_config_keys,
+        driver_for_dsn, ignored_config_key_warnings, read_sky_toml_config, sky_toml_flag,
+        sky_toml_section_key, unknown_config_keys,
     };
 
     #[test]
@@ -5306,22 +5340,25 @@ mod sky_toml_tests {
              variable that DOES work: {warnings:?}"
         );
 
-        // `[security] csrf` IS wired: the runtime half already exists
-        // (rt.SetCsrfEnabled / SKY_CSRF), only the compiler half was missing.
+        // `[security] csrf` is IGNORED since v0.32.6: turning CSRF off is code
+        // only (`Sky.Config.withCsrf False`), and the runtime ignores a seeded
+        // off. So the build no longer seeds it, and warns naming the builder.
         std::fs::write(&path, "[security]\ncsrf = false\n").unwrap();
         let cfg = read_sky_toml_config(&path);
         assert!(
-            cfg.extra_defaults
-                .iter()
-                .any(|(k, v)| k == "CSRF" && v == "false"),
-            "`[security] csrf = false` must seed the CSRF runtime default, \
+            !cfg.extra_defaults.iter().any(|(k, _)| k == "CSRF"),
+            "`[security] csrf` must not seed the CSRF runtime default any more, \
              got extra_defaults {:?}",
             cfg.extra_defaults
         );
+        let ignored = ignored_config_key_warnings(&cfg.present_runtime_config_keys);
         assert!(
-            cfg.unknown_config_keys.is_empty(),
-            "`[security] csrf` is wired and must not warn: {:?}",
-            cfg.unknown_config_keys
+            ignored.len() == 1
+                && ignored[0].contains("[security] csrf")
+                && ignored[0].contains("ignored")
+                && ignored[0].contains("Sky.Config.withCsrf False"),
+            "`[security] csrf` must warn that it is ignored and name \
+             `Sky.Config.withCsrf False`: {ignored:?}"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
