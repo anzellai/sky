@@ -336,6 +336,12 @@ pub fn migration_hint(present: &[(String, String, String)]) -> Option<String> {
     let mut removed: Vec<(&str, &str, &str, &'static MigrationEntry)> = Vec::new();
 
     for (section, key, value) in present {
+        // `[security] csrf` is ignored since v0.32.6 (build.rs
+        // `ignored_config_key_warnings` names `withCsrf False`), so it is not
+        // "applied as a default" as this list says of every moved key.
+        if section == "security" && key == "csrf" {
+            continue;
+        }
         let Some(entry) = lookup(section, key) else {
             continue;
         };
@@ -579,7 +585,6 @@ mod tests {
             ("live", "port", "9100"),
             ("live", "static", "assets"),
             ("live", "input", "blur"),
-            ("security", "csrf", "off"),
         ]))
         .expect("moved keys");
         for want in [
@@ -587,10 +592,16 @@ mod tests {
             "|> Live.withPort 9100",
             "|> Live.withStatic \"assets\"",
             "|> Live.withInput \"blur\"",
-            "|> Sky.Config.withCsrf False",
         ] {
             assert!(hint.contains(want), "missing {want:?}:\n{hint}");
         }
+        // `[security] csrf` is ignored since v0.32.6: the build's own warning
+        // names `withCsrf False`, and this list (which says a moved key "still
+        // runs as a default") leaves it out.
+        assert!(
+            migration_hint(&present(&[("security", "csrf", "off")])).is_none(),
+            "an ignored `[security] csrf` must not be listed as applied"
+        );
         for fixed in ["1048576", "withPort 8000", "\"public\"", "Debounce"] {
             assert!(
                 !hint.contains(fixed),
