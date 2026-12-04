@@ -288,7 +288,7 @@ func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handle
 		applySkyResponseHeaders(w.Header(), req, skyResp)
 		// Safe-by-default security headers (security_headers.go); a
 		// header the response set is kept.
-		setSecurityHeaders(w.Header())
+		securityHeadersFor(w.Header(), req.URL.Path)
 		// CSRF auto-injection: for HTML responses, walk every
 		// `<form method="POST">` (case-insensitive on both tag
 		// and attribute) and inject a hidden `__sky_csrf` input

@@ -2826,7 +2826,8 @@ func (app *liveApp) handleInitial(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Sky-Viewport", "1")
 	}
 
-	setSecurityHeaders(w.Header())
+	// The Sky Console's pages may be framed by App.withConsoleEmbedOrigin.
+	securityHeadersFor(w.Header(), r.URL.Path)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// No third-party font is loaded and no font-family is forced.
 	// Apps choose their own typography via their own stylesheet (e.g.
