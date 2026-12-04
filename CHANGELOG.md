@@ -925,7 +925,70 @@ Found while merging P3 and PB:
 
 ### P15a2: Route attack matrix, goroutine gate, production-defaults boot
 
-<!-- P15a2: pending -->
+- **Every goroutine the runtime starts recovers a panic.** A panic at the top
+  of a goroutine ends the whole process, whatever started it. 73 `go`
+  statements in `rt`, `rt/hub`, `rt/jobs` and `rt/telemetry` (store cleanup
+  and pruning loops, the analytics writer, pub/sub, stream and WebSocket
+  subscribers, the process reaper and pumps, the file watcher, the AI engine
+  supervisor, the Sky.Spa client's RPC, retry and navigation goroutines, the
+  `Task.parallelN` dispatcher and more) started one with no recover. Each now
+  opens with `defer recoverGoroutine("…")` (`rt/go_recovered.go`), which logs
+  the panic classified under `sky.goroutine`; a signal handler's goroutine
+  logs it and still exits (`recoverGoroutineExit`). Where a caller waits for
+  an answer, the recover gives one: the AI engine spawn returns an error, the
+  `Task.parallelN` dispatcher hands the panic to the caller like a branch
+  panic, the hub's serve loop reports it. New gate
+  `rt/gate_goroutine_test.go` parses every non-test file under `runtime-go`
+  (the js/wasm files included) and fails on a `go` statement whose goroutine
+  does not open with a recovering defer (a recover counts only where Go
+  honours it: called by the deferred function itself). Falsifier: a planted
+  `go func() { … }()`, proven red.
+- **Route attack matrix** (`rt/route_attack_matrix_test.go`). Every mux
+  registration in `rt` is mapped to a route kind; a registration the matrix
+  does not list fails the test. Each kind's valid request and eleven attacks
+  (cross-origin POST, `text/plain`, `Origin: null`, no cookie, a forged
+  session, a tossed cookie over HTTPS, an oversize and a slow body, a spoofed
+  `X-Forwarded-For`, an unconfigured TLS proxy on the same origin, the
+  security headers) go to a `Server.listen` listener bound as 0.0.0.0 with
+  `ENV` unset, a Sky.Live app and the desktop window's loopback server: 26
+  kinds, 177 cells, each with the v0.32.6 default. Falsifiers: the origin
+  check removed from `Server.api` / `App.api`, a planted unlisted route, and
+  `consoleMustGate` forced to false, each proven red.
+- **Fixed, found by the matrix: the runtime's own endpoints read a body with
+  no throughput bound.** `/_sky/rotate`, `/_sky/sse-ticket`, the console
+  login, the observability ingest and the `Std.Ai.Device` fallback call read
+  through `http.MaxBytesReader` only. The Sky.Live listener has no read
+  timeout (its SSE stream is open-ended), so a body sent one byte at a time
+  held a connection with no bound, and the console login took a 10 MB form.
+  They now read through `readRuntimeBody` (`rt/body_limits.go`): 413 past the
+  limit (`/_sky/rotate` answered 400), 408 below the minimum throughput, and
+  64 KiB for the console login.
+- **Fixed, found by the matrix: the desktop window's page sent no security
+  headers.** The loopback page of a `--target desktop` app now sends the
+  strict CSP, `nosniff` and the framing rule, like every other Sky response.
+- **Production defaults boot e2e** (`scripts/prod-defaults-e2e.sh`, release
+  job `gate-example-e2e`). A Sky.Live app and an HTTP API server bound to
+  0.0.0.0 with `ENV` unset and nothing configured: `/_sky/healthz` answers
+  200, the console and `/_sky/metrics` answer 401, a cross-site POST with a
+  cookie to a `Server.api` route answers 403. A Sky.Spa backend with no
+  `SKY_SPA_SESSION_SECRET` refuses to start and names the variable.
+  Falsifiers: `consoleMustGate` forced to false and `spaDevKeyRefusal`
+  returning nil, each proven red. Also fixed: the release job `gate-t1-1`
+  had 235 minutes for gates that budget 260 (P15a1 and P14 added
+  `fuzz-decoder-seeds` and `kernel-shape`); it has 275, and
+  `e2e_scripts_are_gated` is green again.
+- **Fixed: `Live.lifecycle : msg -> msg` returned a runtime wrapper.** A
+  typed slot in app code (a `Sub.every` toMsg, a Msg field) got a value of
+  another type, and a lifecycle-marked function was no longer callable. It
+  now returns its argument; the marker is the constructor name. The
+  kernel-shape gate calls it (364 assertions, was 362) and no longer lists an
+  exception.
+- **Server examples under the strict readers (P13 follow-up).** Examples 09,
+  12, 15, 17, 19, 26, 52 and 62 built with this compiler answer `/` and
+  `/_sky/healthz`, with no `CoerceFailure` in their logs.
+- `TestProcessNoGoroutineLeak` no longer counts the process-lifetime signal
+  handler its own first spawn starts (it failed when run alone).
+- See `docs/migration/v0.32.md` (Loud at run time).
 
 
 ### P15b: Ill-typed generator and Sky.Spa forged-RPC fuzz

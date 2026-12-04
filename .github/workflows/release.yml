@@ -763,7 +763,9 @@ jobs:
     # The harness runs this job's gates one after another: their summed budget
     # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
     # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    timeout-minutes: 235
+    # v0.32.6: fuzz-decoder-seeds and kernel-shape raised the summed budget to
+    # 260 min: 260 + 15 = 275.
+    timeout-minutes: 275
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -2123,8 +2125,9 @@ jobs:
   gate-example-e2e:
     runs-on: ubuntu-latest
     # 17 clean builds (13-skyshop's cold FFI install is the long pole) plus the
-    # contract steps. 60.
-    timeout-minutes: 60
+    # contract steps, the LibreOffice reader and the production-defaults boot
+    # (three clean builds). 75.
+    timeout-minutes: 75
     env:
       GO_CACHE_BUDGET_MB: '6144'
     steps:
@@ -2147,6 +2150,13 @@ jobs:
         # converted by LibreOffice (a second reader); the formula total is
         # computed on open.
         run: scripts/office-second-reader-e2e.sh
+      - name: Production defaults with nothing configured (0.0.0.0, ENV unset)
+        timeout-minutes: 15
+        # A Sky.Live app and an API server bound to all interfaces with ENV
+        # unset: the console and /_sky/metrics answer 401, a cross-site
+        # cookie POST to a Server.api route answers 403; a Sky.Spa backend
+        # with no SKY_SPA_SESSION_SECRET refuses to start (v0.32.6 P15a2).
+        run: scripts/prod-defaults-e2e.sh
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
