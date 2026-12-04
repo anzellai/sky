@@ -652,7 +652,36 @@ Found while merging P3 and PB:
 
 ### P10b: Sky.Spa authorisation and taint gate
 
-<!-- P10b: pending -->
+- **A Sky.Spa server arm that reaches the database, a secret, `Std.Auth` or
+  server-side `Http` needs `App.withGuard`, or its Msg in
+  `App.withPublicRpc`.** Every server arm is a `POST /_rpc/<Msg>` route that
+  any client can call. Before, an app with no guard built, and the arm ran for
+  anyone. The build error names the Msg, what it reaches and both fixes. The
+  init RPC (`SpaInit_`) and the sign-out route are exempt.
+- **A model field a server arm reads from the request must not be one a
+  client can forge.** When a server arm writes the field, or the field has the
+  session's identity type, it must be the session (`App.withSession`, read
+  from the signed cookie) or the reading arm must be in `App.withClientInput`.
+  A field only client arms write passes. The guard's own reads are checked
+  too. Before, a value the server wrote (a loaded owner id, a role) came back
+  in the next request and the server trusted it. The error names the arm and
+  each field with the arms that write it, and ends with the builder lines that
+  accept every listed arm. A name in either list that is not a Msg
+  constructor is an error. A hand-written `Spa.app` entry gets one warning
+  (its backend runs no guard).
+- **`sky-out/spa-trust.txt`.** Every split writes the trust report: the
+  guard and its reads, the session, the two lists, each callable Msg with who
+  may call it, what it reaches, the client fields it reads, its Msg arguments
+  and its answer, and every model field marked session, server-written or
+  client only. Every model field still reaches the browser; fields that stay
+  on the server are #374.
+- Runtime narrowing: none. The gates read the partition's facts and emit no
+  code; the `coerce-floor` golden does not move.
+- Tests: `rust/crates/sky/tests/spa_trust_flow.rs` (an unguarded `Http` arm
+  fails, a guard builds, `withPublicRpc` builds, a forged `User` read back
+  fails and passes as the session, a client-only field passes, a
+  server-written echo fails without `withClientInput`, a misspelt Msg fails,
+  the report content) and `spa_trust::tests` in `rust/crates/project`.
 
 
 ### P11: Outbound egress

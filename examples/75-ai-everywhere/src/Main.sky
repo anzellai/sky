@@ -601,6 +601,10 @@ appDef =
                ]
         |> App.withNotFound "notes"
         |> App.withOnNavigate Navigated
+        -- A web:app build makes each server arm a route any client can call.
+        -- This demo has no sign-in, so its server Msgs are public
+        -- (docs/skyspa/auto-split.md §7).
+        |> App.withPublicRpc [ "Save", "Delete", "AskHelp", "Score" ]
         |> App.withConfig (App.WebConfig { App.webDefaults | port = 8075 })
 
 

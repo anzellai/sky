@@ -385,6 +385,9 @@ app =
                , App.route "/plain" "plain"
                ]
         |> App.withNotFound "home"
+        -- v0.32.6 (auto-split §7): no sign-in here, so the server Msgs are
+        -- public and the arms that read server-written fields take client input.
+        |> App.withClientInput [ "ServerPart" ]
         |> App.withOnNavigate Navigated
 
 

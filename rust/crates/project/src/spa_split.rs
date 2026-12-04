@@ -5542,6 +5542,20 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         out
     };
 
+    // v0.32.6 §7: the authorisation and taint gates, and the trust report.
+    spa_trust_gate(
+        &db,
+        entry,
+        &check_ids,
+        update_module,
+        &upd_name,
+        project_dir,
+        &report,
+        &routes,
+        &shapes,
+        &mut warnings,
+    )?;
+
     // The synthesised blank + `Codec.auto` bodies for every auto-derived record,
     // rendered once here and emitted into `Shared` after the copied types.
     let auto_codec_defs = render_auto_codec_defs(&resolver.auto_records);
@@ -16575,4 +16589,206 @@ mod let_binder_tests {
         names.sort();
         assert_eq!(names, ["first", "row", "same", "second", "step", "x"]);
     }
+}
+
+/// The v0.32.6 trust gates (`crate::spa_trust`, docs/skyspa/auto-split.md §7):
+/// collect the facts the split derived, run the authorisation and taint
+/// gates, and write `sky-out/spa-trust.txt` beside the app's own project. An
+/// error lists every violation.
+#[allow(clippy::too_many_arguments)]
+fn spa_trust_gate(
+    db: &SkyDatabase,
+    entry: ModuleId,
+    check_ids: &[ModuleId],
+    update_module: ModuleId,
+    upd_name: &str,
+    project_dir: &Path,
+    report: &SpaPartitionReport,
+    routes: &[spa_partition::ServerRoute],
+    shapes: &ProjectShapes,
+    warnings: &mut Vec<String>,
+) -> Result<(), String> {
+    use crate::spa_trust::{self, ListArg, TrustArm, TrustGuard, TrustInput, TrustWriter};
+    let file = db.module_parse(entry).tree();
+    let synthesised = file
+        .decls()
+        .any(|d| decl_name(&d).as_deref() == Some("spaView_"));
+    // The `App.withPublicRpc` / `App.withClientInput` lists, carried by the
+    // synthesis into the `spaServerConfig_` boot task as written. The last
+    // call wins, as at run time.
+    let list_of = |builder: &str| -> Result<Vec<String>, String> {
+        let Some(cfg) = file
+            .decls()
+            .find(|d| decl_name(d).as_deref() == Some("spaServerConfig_"))
+        else {
+            return Ok(Vec::new());
+        };
+        let text = cfg.syntax().text().to_string();
+        let needle = format!(".{builder}");
+        let refuse = || {
+            format!(
+                "`App.{builder}` needs a list of Msg constructor names as string literals \
+                 (`App.{builder} [ \"SignIn\" ]`), or a top-level name bound to one, in a \
+                 client (Sky.Spa) build: the split reads it when it checks the server arms"
+            )
+        };
+        let mut found: Option<Vec<String>> = None;
+        let mut from = 0;
+        while let Some(off) = text[from..].find(&needle) {
+            let at = from + off + needle.len();
+            from = at;
+            if text[at..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                continue;
+            }
+            let names = match spa_trust::string_list_at(&text, at).map_err(|_| refuse())? {
+                ListArg::Literal(v) => v,
+                ListArg::Name(n) => {
+                    // A hoisted multi-line argument or a constant of the app:
+                    // a top-level binding in the entry whose body is the list.
+                    let bare = n.rsplit('.').next().unwrap_or(&n).to_string();
+                    let src = db.module_parse(entry).syntax().text().to_string();
+                    let d = file
+                        .decls()
+                        .find(|d| {
+                            decl_kind(d) == DeclKind::Value
+                                && decl_name(d).as_deref() == Some(bare.as_str())
+                        })
+                        .ok_or_else(refuse)?;
+                    let r = d.syntax().text_range();
+                    let body = &src[usize::from(r.start())..usize::from(r.end())];
+                    let eq = body.find('=').ok_or_else(refuse)?;
+                    match spa_trust::string_list_at(body, eq + 1).map_err(|_| refuse())? {
+                        ListArg::Literal(v) => v,
+                        ListArg::Name(_) => return Err(refuse()),
+                    }
+                }
+            };
+            found = Some(names);
+        }
+        Ok(found.unwrap_or_default())
+    };
+    let public_rpc = list_of("withPublicRpc")?;
+    let client_input = list_of("withClientInput")?;
+
+    let mut scratch_notes = Vec::new();
+    let session = session_field_names(
+        db,
+        entry,
+        update_module,
+        upd_name,
+        report,
+        shapes,
+        &mut scratch_notes,
+    )?;
+    let session_ty: Vec<&str> = report
+        .model_fields
+        .iter()
+        .filter(|f| session.contains(&f.name) && !f.ty_name.is_empty())
+        .map(|f| f.ty_name.as_str())
+        .collect();
+    let identity_fields: BTreeSet<String> = report
+        .model_fields
+        .iter()
+        .filter(|f| {
+            f.ty.as_ref()
+                .is_some_and(|t| is_session_identity_ty(t, shapes))
+                || session_ty.contains(&f.ty_name.as_str())
+        })
+        .map(|f| f.name.clone())
+        .collect();
+    let guard = match spa_partition::guard_readset(db, entry) {
+        spa_partition::GuardReads::NoGuard => TrustGuard::None,
+        spa_partition::GuardReads::Whole => TrustGuard::Whole,
+        spa_partition::GuardReads::Fields(f) => TrustGuard::Fields(f),
+    };
+    let arms: Vec<TrustArm> = routes
+        .iter()
+        .filter(|r| r.ctor != INIT_RPC)
+        .map(|r| TrustArm {
+            ctor: r.ctor.clone(),
+            reads_whole: r.io.reads_whole_model,
+            reads: r.io.read_fields.clone(),
+            msg_args: r.io.msg_args.clone(),
+            writes_whole: r.io.writes_whole_model,
+            writes: r.io.write_fields.clone(),
+            effects: r.effect_families.clone(),
+        })
+        .collect();
+    let writers: Vec<TrustWriter> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .filter_map(|b| {
+            b.io.as_ref().map(|io| TrustWriter {
+                ctor: ctor_name(&b.msg).to_string(),
+                writes_whole: io.writes_whole_model,
+                writes: io.write_fields.clone(),
+            })
+        })
+        .collect();
+    let heads: HashSet<String> = report
+        .branches
+        .iter()
+        .map(|b| ctor_name(&b.msg).to_string())
+        .collect();
+    let msg_ctors: BTreeSet<String> = check_ids
+        .iter()
+        .flat_map(|m| {
+            db.module_parse(*m)
+                .tree()
+                .decls()
+                .filter(|d| matches!(decl_kind(d), DeclKind::Union))
+                .map(|d| union_variant_names(&d))
+                .filter(|vs| vs.iter().any(|v| heads.contains(v)))
+                .collect::<Vec<_>>()
+        })
+        .flatten()
+        .collect();
+    let outcome = spa_trust::check(&TrustInput {
+        synthesised,
+        arms,
+        writers,
+        model_fields: report.model_fields.iter().map(|f| f.name.clone()).collect(),
+        session,
+        identity_fields,
+        guard,
+        public_rpc,
+        client_input,
+        msg_ctors,
+    });
+    // The report goes to the app's own `sky-out/`: a synthesised entry is
+    // staged under `<app>/.skyapp/<target>/`.
+    let comps: Vec<_> = project_dir.components().collect();
+    let app_root = match comps
+        .iter()
+        .rposition(|c| c.as_os_str() == std::ffi::OsStr::new(".skyapp"))
+    {
+        Some(i) => comps[..i].iter().collect::<std::path::PathBuf>(),
+        None => project_dir.to_path_buf(),
+    };
+    let sky_out = app_root.join("sky-out");
+    if std::fs::create_dir_all(&sky_out).is_ok() {
+        let _ = std::fs::write(sky_out.join("spa-trust.txt"), &outcome.report);
+    }
+    warnings.extend(outcome.warnings);
+    if outcome.errors.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "cannot auto-split: {} server path(s) trust the client (docs/skyspa/auto-split.md §7; \
+         the trust report is sky-out/spa-trust.txt):\n{}\n{}{}",
+        outcome.errors.len(),
+        outcome
+            .errors
+            .iter()
+            .map(|e| format!("  - {e}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        outcome.fix.map(|f| format!("{f}\n")).unwrap_or_default(),
+        "see https://github.com/anzellai/sky/blob/main/docs/migration/v0.32.md#spa-trust-gate"
+    ))
 }
