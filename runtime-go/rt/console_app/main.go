@@ -2505,7 +2505,12 @@ func View_encodeFilters(v_0 State_Model_R) string {
 	}
 }
 
-func View_joinQueryParts(v_0 []string) string {
+func View_joinQueryParts(__skyArg0 []string) string {
+	return View_joinQueryParts__skyrec(__skyArg0, 0)
+}
+
+func View_joinQueryParts__skyrec(v_0 []string, __skyDepth int) string {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_0
 		if rt.SkyLenT(_subj) == 0 {
@@ -2521,7 +2526,7 @@ func View_joinQueryParts(v_0 []string) string {
 			v_3 := rt.SkyTailSliceT(_subj)
 			_ = v_2
 			_ = v_3
-			return (v_2 + ("&" + View_joinQueryParts(v_3)))
+			return (v_2 + ("&" + View_joinQueryParts__skyrec(v_3, (__skyDepth+1))))
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -4362,7 +4367,12 @@ func Std_Ui_paddingEach(v_0 struct {
 	return Std_Ui_Attribute_AttrPadding(v_0.Top, v_0.Right, v_0.Bottom, v_0.Left)
 }
 
-func View_spanDepth(v_0 []State_TraceRow_R, v_1 int, v_2 string) int {
+func View_spanDepth(__skyArg0 []State_TraceRow_R, __skyArg1 int, __skyArg2 string) int {
+	return View_spanDepth__skyrec(__skyArg0, __skyArg1, __skyArg2, 0)
+}
+
+func View_spanDepth__skyrec(v_0 []State_TraceRow_R, v_1 int, v_2 string, __skyDepth int) int {
+	rt.RecGuard(__skyDepth)
 	if (v_1 <= 0) || (v_2 == "") {
 		return 0
 	} else {
@@ -4371,7 +4381,7 @@ func View_spanDepth(v_0 []State_TraceRow_R, v_1 int, v_2 string) int {
 			if _subj.Tag == 0 {
 				v_4 := _subj.JustValue
 				_ = v_4
-				return rt.AddInt(1, View_spanDepth(v_0, rt.SubInt(v_1, 1) /* FFI return */, rt.AsString(rt.Field(v_4, "ParentId"))))
+				return rt.AddInt(1, View_spanDepth__skyrec(v_0, rt.SubInt(v_1, 1) /* FFI return */, rt.AsString(rt.Field(v_4, "ParentId")), (__skyDepth+1)))
 			}
 			if _subj.Tag == 1 {
 				return 0
@@ -4672,7 +4682,12 @@ func TracesTab_compactTime(v_0 string) string {
 	}
 }
 
-func TracesTab_spanDepth(v_0 []State_TraceRow_R, v_1 int, v_2 string) int {
+func TracesTab_spanDepth(__skyArg0 []State_TraceRow_R, __skyArg1 int, __skyArg2 string) int {
+	return TracesTab_spanDepth__skyrec(__skyArg0, __skyArg1, __skyArg2, 0)
+}
+
+func TracesTab_spanDepth__skyrec(v_0 []State_TraceRow_R, v_1 int, v_2 string, __skyDepth int) int {
+	rt.RecGuard(__skyDepth)
 	if (v_1 <= 0) || (v_2 == "") {
 		return 0
 	} else {
@@ -4681,7 +4696,7 @@ func TracesTab_spanDepth(v_0 []State_TraceRow_R, v_1 int, v_2 string) int {
 			if _subj.Tag == 0 {
 				v_4 := _subj.JustValue
 				_ = v_4
-				return rt.AddInt(1, TracesTab_spanDepth(v_0, rt.SubInt(v_1, 1) /* FFI return */, rt.AsString(rt.Field(v_4, "ParentId"))))
+				return rt.AddInt(1, TracesTab_spanDepth__skyrec(v_0, rt.SubInt(v_1, 1) /* FFI return */, rt.AsString(rt.Field(v_4, "ParentId")), (__skyDepth+1)))
 			}
 			if _subj.Tag == 1 {
 				return 0
@@ -8423,7 +8438,12 @@ func Std_Ui_isFillLength(v_0 Std_Ui_Length) bool {
 	}
 }
 
-func Std_Ui_heightCssIn(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string {
+func Std_Ui_heightCssIn(__skyArg0 Std_Ui_LayoutContext, __skyArg1 Std_Ui_Length) string {
+	return Std_Ui_heightCssIn__skyrec(__skyArg0, __skyArg1, 0)
+}
+
+func Std_Ui_heightCssIn__skyrec(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length, __skyDepth int) string {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_1
 		if _subj.Tag == 0 {
@@ -8444,14 +8464,14 @@ func Std_Ui_heightCssIn(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string {
 			v_5 := /* generic erase */ rt.Coerce[Std_Ui_Length](_subj.Fields[1])
 			_ = v_4
 			_ = v_5
-			return (Std_Ui_heightCssNoFloor(v_0, v_5) + (" min-height: " + (rt.String_fromIntT(v_4) + "px;")))
+			return (Std_Ui_heightCssNoFloor__skyrec(v_0, v_5, (__skyDepth+1)) + (" min-height: " + (rt.String_fromIntT(v_4) + "px;")))
 		}
 		if _subj.Tag == 4 {
 			v_6 := /* generic erase */ rt.AsInt(_subj.Fields[0])
 			v_7 := /* generic erase */ rt.Coerce[Std_Ui_Length](_subj.Fields[1])
 			_ = v_6
 			_ = v_7
-			return (Std_Ui_heightCssIn(v_0, v_7) + (" max-height: " + (rt.String_fromIntT(v_6) + "px;")))
+			return (Std_Ui_heightCssIn__skyrec(v_0, v_7, (__skyDepth+1)) + (" max-height: " + (rt.String_fromIntT(v_6) + "px;")))
 		}
 		if _subj.Tag == 5 {
 			v_8 := /* generic erase */ rt.AsInt(_subj.Fields[0])
@@ -8467,7 +8487,12 @@ func Std_Ui_heightCssIn(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string {
 	}
 }
 
-func Std_Ui_heightCssNoFloor(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string {
+func Std_Ui_heightCssNoFloor(__skyArg0 Std_Ui_LayoutContext, __skyArg1 Std_Ui_Length) string {
+	return Std_Ui_heightCssNoFloor__skyrec(__skyArg0, __skyArg1, 0)
+}
+
+func Std_Ui_heightCssNoFloor__skyrec(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length, __skyDepth int) string {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_1
 		if _subj.Tag == 2 {
@@ -8488,7 +8513,7 @@ func Std_Ui_heightCssNoFloor(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string
 				panic(rt.Unreachable("case"))
 			}
 		}
-		return Std_Ui_heightCssIn(v_0, v_1)
+		return Std_Ui_heightCssIn__skyrec(v_0, v_1, (__skyDepth + 1))
 		panic(rt.Unreachable("case"))
 	}
 }
@@ -8553,7 +8578,12 @@ func Std_Ui_widthStretchFor(v_0 Std_Ui_MarkerFlags_R, v_1 Std_Ui_LayoutContext, 
 	}
 }
 
-func Std_Ui_widthCssIn(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string {
+func Std_Ui_widthCssIn(__skyArg0 Std_Ui_LayoutContext, __skyArg1 Std_Ui_Length) string {
+	return Std_Ui_widthCssIn__skyrec(__skyArg0, __skyArg1, 0)
+}
+
+func Std_Ui_widthCssIn__skyrec(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length, __skyDepth int) string {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_1
 		if _subj.Tag == 0 {
@@ -8574,14 +8604,14 @@ func Std_Ui_widthCssIn(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string {
 			v_5 := /* generic erase */ rt.Coerce[Std_Ui_Length](_subj.Fields[1])
 			_ = v_4
 			_ = v_5
-			return (Std_Ui_widthCssNoFloor(v_0, v_5) + (" min-width: " + (rt.String_fromIntT(v_4) + "px;")))
+			return (Std_Ui_widthCssNoFloor__skyrec(v_0, v_5, (__skyDepth+1)) + (" min-width: " + (rt.String_fromIntT(v_4) + "px;")))
 		}
 		if _subj.Tag == 4 {
 			v_6 := /* generic erase */ rt.AsInt(_subj.Fields[0])
 			v_7 := /* generic erase */ rt.Coerce[Std_Ui_Length](_subj.Fields[1])
 			_ = v_6
 			_ = v_7
-			return (Std_Ui_widthCssIn(v_0, v_7) + (" max-width: " + (rt.String_fromIntT(v_6) + "px;")))
+			return (Std_Ui_widthCssIn__skyrec(v_0, v_7, (__skyDepth+1)) + (" max-width: " + (rt.String_fromIntT(v_6) + "px;")))
 		}
 		if _subj.Tag == 5 {
 			v_8 := /* generic erase */ rt.AsInt(_subj.Fields[0])
@@ -8597,7 +8627,12 @@ func Std_Ui_widthCssIn(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string {
 	}
 }
 
-func Std_Ui_widthCssNoFloor(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string {
+func Std_Ui_widthCssNoFloor(__skyArg0 Std_Ui_LayoutContext, __skyArg1 Std_Ui_Length) string {
+	return Std_Ui_widthCssNoFloor__skyrec(__skyArg0, __skyArg1, 0)
+}
+
+func Std_Ui_widthCssNoFloor__skyrec(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length, __skyDepth int) string {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_1
 		if _subj.Tag == 2 {
@@ -8612,7 +8647,7 @@ func Std_Ui_widthCssNoFloor(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Length) string 
 				panic(rt.Unreachable("case"))
 			}
 		}
-		return Std_Ui_widthCssIn(v_0, v_1)
+		return Std_Ui_widthCssIn__skyrec(v_0, v_1, (__skyDepth + 1))
 		panic(rt.Unreachable("case"))
 	}
 }
@@ -8748,7 +8783,12 @@ func Std_Ui_takeAfterPipe(v_0 string) string {
 	}
 }
 
-func Std_Ui_joinWithPipe(v_0 []string) string {
+func Std_Ui_joinWithPipe(__skyArg0 []string) string {
+	return Std_Ui_joinWithPipe__skyrec(__skyArg0, 0)
+}
+
+func Std_Ui_joinWithPipe__skyrec(v_0 []string, __skyDepth int) string {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_0
 		if rt.SkyLenT(_subj) == 0 {
@@ -8764,7 +8804,7 @@ func Std_Ui_joinWithPipe(v_0 []string) string {
 			v_3 := rt.SkyTailSliceT(_subj)
 			_ = v_2
 			_ = v_3
-			return (v_2 + ("|" + Std_Ui_joinWithPipe(v_3)))
+			return (v_2 + ("|" + Std_Ui_joinWithPipe__skyrec(v_3, (__skyDepth+1))))
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -11841,7 +11881,12 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 	}
 }
 
-func Std_App_securityIn_(v_0 []Std_App_Config) []rt.T2[string, string] {
+func Std_App_securityIn_(__skyArg0 []Std_App_Config) []rt.T2[string, string] {
+	return Std_App_securityIn___skyrec(__skyArg0, 0)
+}
+
+func Std_App_securityIn___skyrec(v_0 []Std_App_Config, __skyDepth int) []rt.T2[string, string] {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_0
 		if rt.SkyLenT(_subj) == 0 {
@@ -11852,25 +11897,30 @@ func Std_App_securityIn_(v_0 []Std_App_Config) []rt.T2[string, string] {
 			v_2 := rt.SkyTailSliceT(_subj)
 			_ = v_1
 			_ = v_2
-			return rt.List_appendT[rt.T2[string, string]](v_1.Security, Std_App_securityIn_(v_2))
+			return rt.List_appendT[rt.T2[string, string]](v_1.Security, Std_App_securityIn___skyrec(v_2, (__skyDepth+1)))
 		}
 		if (rt.SkyLenT(_subj) >= 1) && (rt.SkyElemT(_subj, 0).Tag == 2) {
 			v_3 := /* generic erase */ rt.Coerce[Std_App_WebOpts_R](rt.SkyElemT(_subj, 0).Fields[0])
 			v_4 := rt.SkyTailSliceT(_subj)
 			_ = v_3
 			_ = v_4
-			return rt.List_appendT[rt.T2[string, string]](v_3.Security, Std_App_securityIn_(v_4))
+			return rt.List_appendT[rt.T2[string, string]](v_3.Security, Std_App_securityIn___skyrec(v_4, (__skyDepth+1)))
 		}
 		if rt.SkyLenT(_subj) >= 1 {
 			v_5 := rt.SkyTailSliceT(_subj)
 			_ = v_5
-			return Std_App_securityIn_(v_5)
+			return Std_App_securityIn___skyrec(v_5, (__skyDepth + 1))
 		}
 		panic(rt.Unreachable("case"))
 	}
 }
 
-func Std_App_directSendIn_(v_0 []Std_App_Config) []string {
+func Std_App_directSendIn_(__skyArg0 []Std_App_Config) []string {
+	return Std_App_directSendIn___skyrec(__skyArg0, 0)
+}
+
+func Std_App_directSendIn___skyrec(v_0 []Std_App_Config, __skyDepth int) []string {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_0
 		if rt.SkyLenT(_subj) == 0 {
@@ -11881,19 +11931,19 @@ func Std_App_directSendIn_(v_0 []Std_App_Config) []string {
 			v_2 := rt.SkyTailSliceT(_subj)
 			_ = v_1
 			_ = v_2
-			return rt.List_appendT[string](Std_App_directSendOf_(v_1), Std_App_directSendIn_(v_2))
+			return rt.List_appendT[string](Std_App_directSendOf_(v_1), Std_App_directSendIn___skyrec(v_2, (__skyDepth+1)))
 		}
 		if (rt.SkyLenT(_subj) >= 1) && (rt.SkyElemT(_subj, 0).Tag == 2) {
 			v_3 := /* generic erase */ rt.Coerce[Std_App_WebOpts_R](rt.SkyElemT(_subj, 0).Fields[0])
 			v_4 := rt.SkyTailSliceT(_subj)
 			_ = v_3
 			_ = v_4
-			return rt.List_appendT[string](Std_App_directSendOf_(v_3), Std_App_directSendIn_(v_4))
+			return rt.List_appendT[string](Std_App_directSendOf_(v_3), Std_App_directSendIn___skyrec(v_4, (__skyDepth+1)))
 		}
 		if rt.SkyLenT(_subj) >= 1 {
 			v_5 := rt.SkyTailSliceT(_subj)
 			_ = v_5
-			return Std_App_directSendIn_(v_5)
+			return Std_App_directSendIn___skyrec(v_5, (__skyDepth + 1))
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -12038,7 +12088,12 @@ func Std_App_nameIn_(v_0 []Std_App_Config) rt.SkyMaybe[string] {
 	}
 }
 
-func Std_App_headerSessionIn_(v_0 []Std_App_Config) bool {
+func Std_App_headerSessionIn_(__skyArg0 []Std_App_Config) bool {
+	return Std_App_headerSessionIn___skyrec(__skyArg0, 0)
+}
+
+func Std_App_headerSessionIn___skyrec(v_0 []Std_App_Config, __skyDepth int) bool {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_0
 		if rt.SkyLenT(_subj) == 0 {
@@ -12049,25 +12104,30 @@ func Std_App_headerSessionIn_(v_0 []Std_App_Config) bool {
 			v_2 := rt.SkyTailSliceT(_subj)
 			_ = v_1
 			_ = v_2
-			return ( /* FFI return */ rt.AsBool(rt.Eq(any(v_1.SessionTransport), any(Std_App_SessionTransport_HeaderToken))) || Std_App_headerSessionIn_(v_2))
+			return ( /* FFI return */ rt.AsBool(rt.Eq(any(v_1.SessionTransport), any(Std_App_SessionTransport_HeaderToken))) || Std_App_headerSessionIn___skyrec(v_2, (__skyDepth+1)))
 		}
 		if (rt.SkyLenT(_subj) >= 1) && (rt.SkyElemT(_subj, 0).Tag == 2) {
 			v_3 := /* generic erase */ rt.Coerce[Std_App_WebOpts_R](rt.SkyElemT(_subj, 0).Fields[0])
 			v_4 := rt.SkyTailSliceT(_subj)
 			_ = v_3
 			_ = v_4
-			return ( /* FFI return */ rt.AsBool(rt.Eq(any(v_3.SessionTransport), any(Std_App_SessionTransport_HeaderToken))) || Std_App_headerSessionIn_(v_4))
+			return ( /* FFI return */ rt.AsBool(rt.Eq(any(v_3.SessionTransport), any(Std_App_SessionTransport_HeaderToken))) || Std_App_headerSessionIn___skyrec(v_4, (__skyDepth+1)))
 		}
 		if rt.SkyLenT(_subj) >= 1 {
 			v_5 := rt.SkyTailSliceT(_subj)
 			_ = v_5
-			return Std_App_headerSessionIn_(v_5)
+			return Std_App_headerSessionIn___skyrec(v_5, (__skyDepth + 1))
 		}
 		panic(rt.Unreachable("case"))
 	}
 }
 
-func Std_App_embeddedIn_(v_0 []Std_App_Config) bool {
+func Std_App_embeddedIn_(__skyArg0 []Std_App_Config) bool {
+	return Std_App_embeddedIn___skyrec(__skyArg0, 0)
+}
+
+func Std_App_embeddedIn___skyrec(v_0 []Std_App_Config, __skyDepth int) bool {
+	rt.RecGuard(__skyDepth)
 	{
 		_subj := v_0
 		if rt.SkyLenT(_subj) == 0 {
@@ -12078,19 +12138,19 @@ func Std_App_embeddedIn_(v_0 []Std_App_Config) bool {
 			v_2 := rt.SkyTailSliceT(_subj)
 			_ = v_1
 			_ = v_2
-			return (v_1.Embedded || Std_App_embeddedIn_(v_2))
+			return (v_1.Embedded || Std_App_embeddedIn___skyrec(v_2, (__skyDepth+1)))
 		}
 		if (rt.SkyLenT(_subj) >= 1) && (rt.SkyElemT(_subj, 0).Tag == 2) {
 			v_3 := /* generic erase */ rt.Coerce[Std_App_WebOpts_R](rt.SkyElemT(_subj, 0).Fields[0])
 			v_4 := rt.SkyTailSliceT(_subj)
 			_ = v_3
 			_ = v_4
-			return (v_3.Embedded || Std_App_embeddedIn_(v_4))
+			return (v_3.Embedded || Std_App_embeddedIn___skyrec(v_4, (__skyDepth+1)))
 		}
 		if rt.SkyLenT(_subj) >= 1 {
 			v_5 := rt.SkyTailSliceT(_subj)
 			_ = v_5
-			return Std_App_embeddedIn_(v_5)
+			return Std_App_embeddedIn___skyrec(v_5, (__skyDepth + 1))
 		}
 		panic(rt.Unreachable("case"))
 	}
