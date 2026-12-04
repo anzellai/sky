@@ -675,8 +675,7 @@ withMaxSessions n cfg =
     withSecuritySetting_ "maxSessions" (String.fromInt n) cfg
 
 
--- | The deepest nesting accepted in a client value
--- (`App.withRecursionLimit`).
+-- | Raise the recursion limit (`App.withRecursionLimit`).
 withRecursionLimit : Int -> AppConfig model msg -> AppConfig model msg
 withRecursionLimit n cfg =
     withSecuritySetting_ "recursionLimit" (String.fromInt n) cfg

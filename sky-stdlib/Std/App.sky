@@ -1514,10 +1514,14 @@ withMaxSessions n appVal =
     withSecurity_ "maxSessions" (String.fromInt n) appVal
 
 
--- | The deepest nesting the server accepts in a value a client sends (JSON
--- arrays and objects in a request). A deeper one is refused.
+-- | Raise the recursion limit: the depth a recursion that is not in tail
+-- position may reach before it fails as the classified `RecursionLimit`
+-- (a 500 for the request, never a fatal stack overflow). The default is
+-- 1,262,626 levels; a value below it changes nothing, and
+-- `SKY_RECURSION_LIMIT` may only lower it. A raise past the Go stack the
+-- process has can still overflow (docs/KNOWN_LIMITATIONS.md #11).
 --
---     app |> App.withRecursionLimit 64
+--     app |> App.withRecursionLimit 2000000
 withRecursionLimit : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
 withRecursionLimit n appVal =
     withSecurity_ "recursionLimit" (String.fromInt n) appVal

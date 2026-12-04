@@ -424,7 +424,7 @@ Each security setting is a builder in code (v0.32.6). No setting has a
 | `App.withRpcErrorDetail` | Send the full server error text to the client. Use it only while you debug. |
 | `App.withEventRate { perSecond = 20, burst = 60 }` | The events one session may send. More get `429`. |
 | `App.withMaxSessions n` | The most live sessions. A new visitor over it gets `503`. |
-| `App.withRecursionLimit n` | The deepest nesting accepted in a value a client sends. |
+| `App.withRecursionLimit n` | Raises the recursion limit (default 1,262,626 levels) past which a non-tail recursion is `RecursionLimit`. |
 
 ```elm
 appDef
