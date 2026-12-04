@@ -79,7 +79,7 @@ func intOverflow(op string, a, b int) {
 //
 //go:noinline
 func intOverflowUnary(op string, a any) {
-	panic(fmt.Sprintf("rt.Int: %s %v%s", op, a, intOverflowHint))
+	panic(fmt.Sprintf("rt.Int: %s %v%s", op, stackShallow(a), intOverflowHint))
 }
 
 // AddInt is the checked Int `a + b`.

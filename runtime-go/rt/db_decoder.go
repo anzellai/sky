@@ -96,7 +96,7 @@ func dbColString(row map[string]any, name string) (string, bool) {
 	}
 	// Numeric/bool round-trip via fmt — the SQL driver may have
 	// already widened the cell.
-	return fmt.Sprintf("%v", v), true
+	return fmt.Sprintf("%v", stackShallow(v)), true
 }
 
 // ── Primitive decoders ─────────────────────────────────────────────
@@ -139,7 +139,7 @@ func DbDec_int(colName any) any {
 		case nil:
 			return Err[any, any](ErrDecode("column " + col + ": expected Int, got NULL"))
 		}
-		return Err[any, any](ErrDecode(fmt.Sprintf("column %s: expected Int, got %T", col, v)))
+		return Err[any, any](ErrDecode(fmt.Sprintf("column %s: expected Int, got %T", col, stackShallow(v))))
 	}}
 }
 
@@ -167,7 +167,7 @@ func DbDec_float(colName any) any {
 		case nil:
 			return Err[any, any](ErrDecode("column " + col + ": expected Float, got NULL"))
 		}
-		return Err[any, any](ErrDecode(fmt.Sprintf("column %s: expected Float, got %T", col, v)))
+		return Err[any, any](ErrDecode(fmt.Sprintf("column %s: expected Float, got %T", col, stackShallow(v))))
 	}}
 }
 
@@ -199,7 +199,7 @@ func DbDec_bool(colName any) any {
 		case nil:
 			return Err[any, any](ErrDecode("column " + col + ": expected Bool, got NULL"))
 		}
-		return Err[any, any](ErrDecode(fmt.Sprintf("column %s: expected Bool, got %T", col, v)))
+		return Err[any, any](ErrDecode(fmt.Sprintf("column %s: expected Bool, got %T", col, stackShallow(v))))
 	}}
 }
 
@@ -246,6 +246,7 @@ func DbDec_nullable(inner any) any {
 		return Err[any, any](ErrInvalidInput("nullable: inner is not a Decoder"))
 	}
 	return DbDecoder{cols: d.cols, run: func(row map[string]any) any {
+		StackGuard()
 		// Nothing-gate: any read column being NULL or absent → Nothing.
 		// Inner with no `cols` (e.g. succeed-only) always delegates —
 		// nothing for the row to NULL it against.
@@ -275,7 +276,7 @@ func DbDec_nullable(inner any) any {
 		innerRes := d.run(row)
 		r, ok := innerRes.(SkyResult[any, any])
 		if !ok {
-			return Err[any, any](ErrDecode(fmt.Sprintf("nullable: inner returned non-Result %T", innerRes)))
+			return Err[any, any](ErrDecode(fmt.Sprintf("nullable: inner returned non-Result %T", stackShallow(innerRes))))
 		}
 		if r.Tag != 0 {
 			return innerRes
@@ -310,6 +311,7 @@ func DbDec_map(fn any, dec any) any {
 		return Err[any, any](ErrInvalidInput("map: arg is not a Decoder"))
 	}
 	return DbDecoder{cols: d.cols, run: func(row map[string]any) any {
+		StackGuard()
 		inner := d.run(row)
 		r, ok := inner.(SkyResult[any, any])
 		if !ok || r.Tag != 0 {
@@ -331,6 +333,7 @@ func DbDec_andThen(fn any, dec any) any {
 		return Err[any, any](ErrInvalidInput("andThen: arg is not a Decoder"))
 	}
 	return DbDecoder{cols: d.cols, run: func(row map[string]any) any {
+		StackGuard()
 		inner := d.run(row)
 		r, ok := inner.(SkyResult[any, any])
 		if !ok || r.Tag != 0 {
@@ -368,6 +371,7 @@ func DbDec_andMap(decA any, decFn any) any {
 		return Err[any, any](ErrInvalidInput("andMap: second arg is not a Decoder"))
 	}
 	return DbDecoder{cols: dbUnionCols(df.cols, da.cols), run: func(row map[string]any) any {
+		StackGuard()
 		fnResult := df.run(row)
 		fr, ok := fnResult.(SkyResult[any, any])
 		if !ok || fr.Tag != 0 {
@@ -391,6 +395,7 @@ func DbDec_map2(fn, d1, d2 any) any {
 		return Err[any, any](ErrInvalidInput("map2: arg is not a Decoder"))
 	}
 	return DbDecoder{cols: dbUnionCols(da.cols, db.cols), run: func(row map[string]any) any {
+		StackGuard()
 		r1 := da.run(row)
 		s1, ok := r1.(SkyResult[any, any])
 		if !ok || s1.Tag != 0 {
@@ -416,6 +421,7 @@ func DbDec_map3(fn, d1, d2, d3 any) any {
 		return Err[any, any](ErrInvalidInput("map3: arg is not a Decoder"))
 	}
 	return DbDecoder{cols: dbUnionCols(dbUnionCols(da.cols, db.cols), dc.cols), run: func(row map[string]any) any {
+		StackGuard()
 		r1 := da.run(row)
 		s1, ok := r1.(SkyResult[any, any])
 		if !ok || s1.Tag != 0 {
@@ -452,6 +458,7 @@ func DbDec_map4(fn, d1, d2, d3, d4 any) any {
 		allCols = dbUnionCols(allCols, dec.cols)
 	}
 	return DbDecoder{cols: allCols, run: func(row map[string]any) any {
+		StackGuard()
 		vals := make([]any, 4)
 		for i, dec := range dbs {
 			r := dec.run(row)
@@ -483,6 +490,7 @@ func DbDec_map5(fn, d1, d2, d3, d4, d5 any) any {
 		allCols = dbUnionCols(allCols, dec.cols)
 	}
 	return DbDecoder{cols: allCols, run: func(row map[string]any) any {
+		StackGuard()
 		vals := make([]any, 5)
 		for i, dec := range dbs {
 			r := dec.run(row)
@@ -521,6 +529,7 @@ func DbDec_optional(colName any, fieldDec any, fallback any, ctorDec any) any {
 		return Err[any, any](ErrInvalidInput("optional: field arg is not a Decoder"))
 	}
 	withFallback := DbDecoder{run: func(row map[string]any) any {
+		StackGuard()
 		inner := fd.run(row)
 		r, ok := inner.(SkyResult[any, any])
 		if !ok || r.Tag != 0 {
@@ -536,6 +545,7 @@ func DbDec_optional(colName any, fieldDec any, fallback any, ctorDec any) any {
 // DbDec_run : Decoder a -> row -> Result Error a — used internally
 // by Db.queryDecode and Db.getByIdDecode. Exposed for testing.
 func DbDec_run(decoder any, row any) any {
+	StackGuard()
 	d, ok := decoder.(DbDecoder)
 	if !ok {
 		return Err[any, any](ErrInvalidInput("run: arg is not a Decoder"))
@@ -559,6 +569,7 @@ func DbDec_run(decoder any, row any) any {
 func Db_queryDecodeRows(db any, query any, args any, decoder any) any {
 	capDb, capQ, capArgs, capDec := db, query, args, decoder
 	return func() any {
+		StackGuard()
 		resp := AnyTaskRun(dbQueryRows(capDb, capQ, capArgs))
 		r, ok := resp.(SkyResult[any, any])
 		if !ok || r.Tag != 0 {
@@ -594,6 +605,7 @@ func Db_queryDecodeRows(db any, query any, args any, decoder any) any {
 // path, else surface rows raw. Kept so callers that passed a JsonDecoder
 // (or no decoder at all) keep working.
 func legacyJsonDecodeQuery(rows []any, decoder any) any {
+	StackGuard()
 	d, isDec := decoder.(JsonDecoder)
 	if !isDec {
 		return Ok[any, any](rows)
@@ -619,6 +631,7 @@ func legacyJsonDecodeQuery(rows []any, decoder any) any {
 func Db_getByIdDecode(db any, table any, id any, decoder any) any {
 	capDb, capTable, capId, capDec := db, table, id, decoder
 	return func() any {
+		StackGuard()
 		resp := AnyTaskRun(Db_getById(capDb, capTable, capId))
 		r, ok := resp.(SkyResult[any, any])
 		if !ok || r.Tag != 0 {

@@ -29,6 +29,7 @@ var (
 // spaShowRetryOverlay displays the connection banner and appends `retry` to the
 // actions the Retry button runs.
 func spaShowRetryOverlay(retry func()) {
+	StackGuard()
 	spaRetryQueue = spaAppendRetry(spaRetryQueue, retry)
 	defer spaConnNotify()
 	doc := js.Global().Get("document")
@@ -182,6 +183,7 @@ func spaRecoverNow() {
 // (spaCoord.setHidden): no request is given up while the user cannot see the
 // page, and the return gives each a fresh budget and re-sends the head now.
 func spaInstallRecovery() {
+	StackGuard()
 	win := js.Global()
 	doc := win.Get("document")
 	if !doc.Truthy() {
@@ -195,7 +197,9 @@ func spaInstallRecovery() {
 		}
 	}
 	on := func(target js.Value, name string, f func()) {
+		StackGuard()
 		target.Call("addEventListener", name, js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			f()
 			return nil
 		}))
@@ -213,6 +217,7 @@ func spaInstallRecovery() {
 	on(doc, "freeze", hidden)
 	on(win, "pagehide", hidden)
 	on(doc, "visibilitychange", func() {
+		StackGuard()
 		if doc.Get("hidden").Truthy() {
 			hidden()
 			return

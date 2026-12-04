@@ -124,6 +124,7 @@ type spaMixedInvocationField struct {
 // Every logical invocation owns its own recovery boundary. Failure produces no
 // cache; the caller can still invoke the previous encoder after publication.
 func spaEncodeMixed(e SpaPreparedModelEncoder, previous *spaMixedModelCache, model any, options spaMixedEncodeOptions) (out spaMixedEncoded) {
+	StackGuard()
 	var encodeStart, buildStart time.Time
 	var closedBudget *spaClosedEncodingBudget
 	if options.Profile {
@@ -372,7 +373,7 @@ func spaEncodeMixed(e SpaPreparedModelEncoder, previous *spaMixedModelCache, mod
 			}
 		}
 	}
-	nullJSON, _ := json.Marshal(nulls)
+	nullJSON, _ := json.Marshal(stackShallow(nulls))
 	out.NullProjection = string(nullJSON)
 	if options.PreviousOnly {
 		out.Valid = true
@@ -453,6 +454,7 @@ func spaEncodeMixed(e SpaPreparedModelEncoder, previous *spaMixedModelCache, mod
 // This proof is evaluated only AFTER unknown A/B FX. Recursive SameJSON is
 // tied to the prior owner's matching node/epoch and its exact canonical schema.
 func spaMixedRecursivePayloadSame(previous *spaMixedModelCache, fields []spaMixedInvocationField, indices []int) bool {
+	StackGuard()
 	if previous == nil || previous.payload == "" || len(previous.fields) != len(fields) || len(previous.selected) != len(indices) {
 		return false
 	}
@@ -464,7 +466,7 @@ func spaMixedRecursivePayloadSame(previous *spaMixedModelCache, fields []spaMixe
 			continue
 		}
 		a, b := fields[index].encoded, previous.fields[index].raw
-		if len(a) != len(b) || a == "" || !(unsafe.StringData(a) == unsafe.StringData(b) || (len(a) <= 256 && a == b)) {
+		if len(a) != len(b) || a == "" || !(unsafe.StringData(a) == unsafe.StringData(b) || (len(a) <= 256 && a == b)) { // #nosec G103 -- pointer identity of two strings as a fast equality path; nothing is written
 			return false
 		}
 	}

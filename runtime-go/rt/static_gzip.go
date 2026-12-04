@@ -58,6 +58,7 @@ type gzipStaticWriter struct {
 }
 
 func (w *gzipStaticWriter) WriteHeader(code int) {
+	StackGuard()
 	w.status = code
 	w.decide()
 	w.ResponseWriter.WriteHeader(code)
@@ -89,6 +90,7 @@ func (w *gzipStaticWriter) decide() {
 }
 
 func (w *gzipStaticWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	if !w.decided {
 		// A handler that writes a 200 body without an explicit WriteHeader.
 		if w.status == 0 {

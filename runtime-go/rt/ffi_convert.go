@@ -57,7 +57,7 @@ type FfiConvError struct{ Msg string }
 func (e *FfiConvError) Error() string { return e.Msg }
 
 func ffiFail(format string, args ...any) {
-	panic(&FfiConvError{Msg: "Go FFI: " + fmt.Sprintf(format, args...)})
+	panic(&FfiConvError{Msg: "Go FFI: " + fmt.Sprintf(format, stackShallowAll(args)...)})
 }
 
 // ffiPanicMessage renders a recovered panic for the Err a guard returns.
@@ -66,7 +66,7 @@ func ffiPanicMessage(r any) string {
 	if e, ok := r.(error); ok && errors.As(e, &ce) {
 		return ce.Msg
 	}
-	return fmt.Sprintf("panic: %v", r)
+	return fmt.Sprintf("panic: %v", stackShallow(r))
 }
 
 // SkyFfiGuardT is the recover a format-3 typed wrapper defers. A conversion
@@ -113,6 +113,7 @@ var ffiOpaqueCache, ffiSameRepCache sync.Map
 
 // ffiOpaque: a type Sky holds as an opaque Go value (no conversion).
 func ffiOpaque(t reflect.Type) bool {
+	StackGuard()
 	if v, ok := ffiOpaqueCache.Load(t); ok {
 		return v.(bool)
 	}
@@ -122,6 +123,7 @@ func ffiOpaque(t reflect.Type) bool {
 }
 
 func ffiOpaqueUncached(t reflect.Type) bool {
+	StackGuard()
 	if ffiDefined(t) && !ffiBasicKind(t.Kind()) {
 		return true
 	}
@@ -143,6 +145,7 @@ func ffiOpaqueUncached(t reflect.Type) bool {
 // bool, and slices / String-keyed maps of those). Shape equality does not
 // imply ownership: Go-to-Sky returns detach the mutable container tree.
 func ffiSameRep(t reflect.Type) bool {
+	StackGuard()
 	if v, ok := ffiSameRepCache.Load(t); ok {
 		return v.(bool)
 	}
@@ -152,6 +155,7 @@ func ffiSameRep(t reflect.Type) bool {
 }
 
 func ffiSameRepUncached(t reflect.Type) bool {
+	StackGuard()
 	if ffiDefined(t) {
 		return false
 	}
@@ -181,7 +185,7 @@ func (ffiGoFuncHandle) String() string { return "<function>" }
 // Do not let the private struct representation turn an unencodable Go func
 // into an apparently valid empty JSON object.
 func (h ffiGoFuncHandle) MarshalJSON() ([]byte, error) {
-	return json.Marshal(h.function.Interface())
+	return json.Marshal(stackShallow(h.function.Interface()))
 }
 func ffiUnwrapGoFunc(v any) any {
 	if handle, ok := v.(ffiGoFuncHandle); ok {
@@ -303,6 +307,7 @@ func ffiNeedsDeepCheck(t reflect.Type) bool {
 
 // ffiToSky: the Sky value for a Go value, by the value's STATIC type.
 func ffiToSky(v reflect.Value) any {
+	StackGuard()
 	t := v.Type()
 	if ffiSameRep(t) {
 		return ffiSnapshotSameRep(v).Interface()
@@ -390,6 +395,7 @@ func ffiToSky(v reflect.Value) any {
 // ffiSameRep admits only unnamed primitive/slice/string-keyed-map trees, so
 // this walk cannot encounter private fields, handles, pointers or cycles.
 func ffiSnapshotSameRep(v reflect.Value) reflect.Value {
+	StackGuard()
 	switch v.Kind() {
 	case reflect.Slice:
 		if v.IsNil() {
@@ -440,6 +446,7 @@ func ffiTypeName(v any) string {
 
 // ffiToGo: the Go value of type t for a Sky value v.
 func ffiToGo(v any, t reflect.Type) reflect.Value {
+	StackGuard()
 	if handle, ok := v.(ffiGoFuncHandle); ok {
 		return ffiOpaqueToGoMode(handle.function, t, false)
 	}
@@ -744,6 +751,7 @@ func ffiOpaqueToGoMode(rv reflect.Value, t reflect.Type, callback bool) reflect.
 //	T                → Sky T
 //	(A, B) / (A,B,C) → a Sky tuple
 func ffiCallback(sky reflect.Value, t reflect.Type) reflect.Value {
+	StackGuard()
 	if sky.Type() == t && (sky.IsNil() || !ffiCallbackNeedsOwnership(t)) {
 		return sky
 	}
@@ -759,6 +767,7 @@ func ffiCallback(sky reflect.Value, t reflect.Type) reflect.Value {
 	}
 	callable := adaptFuncValue(sky, reflect.FuncOf(ins, []reflect.Type{ffiAnyType}, false))
 	return reflect.MakeFunc(t, func(in []reflect.Value) (outs []reflect.Value) {
+		StackGuard()
 		// Go may run the callback later, on its own goroutine (a server
 		// handler, time.AfterFunc), outside every wrapper guard. A conversion
 		// failure then comes back through the callback's `error` result when
@@ -884,6 +893,8 @@ func ffiToGoParam(v any, t reflect.Type) reflect.Value {
 // to its Sky value. Format-3 counterpart of SkyFfiFieldGet.
 func SkyFfiFieldGet3(recv any, field string) (out any) {
 	defer SkyFfiGuard(&out)()
+	StackGuard()
+
 	v := reflect.ValueOf(recv)
 	for v.IsValid() && (v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface) {
 		if v.IsNil() {
@@ -911,6 +922,8 @@ func SkyFfiFieldGet3(recv any, field string) (out any) {
 // the Sky value to the field's Go type, and returns the receiver.
 func SkyFfiFieldSet3(value any, recv any, field string) (out any) {
 	defer SkyFfiGuard(&out)()
+	StackGuard()
+
 	if recv == nil {
 		return Err[any, any](ErrFfi(field + ": nil receiver"))
 	}
@@ -963,6 +976,8 @@ func SkyFfiPtrOf(v any) any {
 // shapes a typed wrapper returns.
 func SkyFfiReflectCall3(fn reflect.Value, hasError bool, args []any) (out any) {
 	defer SkyFfiGuard(&out)()
+	StackGuard()
+
 	if !fn.IsValid() || fn.Kind() != reflect.Func {
 		return Err[any, any](ErrFfi("not a function value"))
 	}

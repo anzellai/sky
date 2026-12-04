@@ -36,7 +36,7 @@ import (
 // server's copy is in ai_endpoint.go; ai_failure.go names the type on both.
 type aiSkyError struct{ v any }
 
-func (e *aiSkyError) Error() string { return fmt.Sprintf("%v", e.v) }
+func (e *aiSkyError) Error() string { return fmt.Sprintf("%v", stackShallow(e.v)) }
 
 const (
 	aiDeviceOpCaps    = "sky:aiCaps"
@@ -49,6 +49,7 @@ const (
 // aiJsAwait blocks the perform goroutine on a Promise and returns its value
 // or its rejection text.
 func aiJsAwait(p js.Value) (js.Value, error) {
+	StackGuard()
 	type res struct {
 		v   js.Value
 		err error
@@ -85,7 +86,7 @@ func aiJsAwait(p js.Value) (js.Value, error) {
 func aiJsFetch(method, url string, headers map[string]string, body string) (status int, text, etag string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("%v", r)
+			err = fmt.Errorf("%v", stackShallow(r))
 		}
 	}()
 	opts := js.Global().Get("Object").New()
@@ -227,13 +228,14 @@ func aiDeviceEngines() js.Value {
 func aiJsParse(s string) (v js.Value, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("%v", r)
+			err = fmt.Errorf("%v", stackShallow(r))
 		}
 	}()
 	return js.Global().Get("JSON").Call("parse", s), nil
 }
 
 func aiDeviceWorker() (js.Value, error) {
+	StackGuard()
 	aiDeviceWorkerMu.Lock()
 	defer aiDeviceWorkerMu.Unlock()
 	if aiDeviceWorkerVal.Truthy() {

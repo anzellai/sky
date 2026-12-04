@@ -31,7 +31,7 @@ func Config_string() any {
 		if s, ok := node.(string); ok {
 			return Ok[any, any](s)
 		}
-		return Err[any, any](ErrDecode(fmt.Sprintf("config.string: expected string, got %T", node)))
+		return Err[any, any](ErrDecode(fmt.Sprintf("config.string: expected string, got %T", stackShallow(node))))
 	})
 }
 
@@ -50,7 +50,7 @@ func Config_int() any {
 			}
 			return Err[any, any](ErrDecode("config.int: non-integer float"))
 		default:
-			return Err[any, any](ErrDecode(fmt.Sprintf("config.int: expected int, got %T", node)))
+			return Err[any, any](ErrDecode(fmt.Sprintf("config.int: expected int, got %T", stackShallow(node))))
 		}
 	})
 }
@@ -66,7 +66,7 @@ func Config_float() any {
 		case int64:
 			return Ok[any, any](float64(n))
 		default:
-			return Err[any, any](ErrDecode(fmt.Sprintf("config.float: expected float, got %T", node)))
+			return Err[any, any](ErrDecode(fmt.Sprintf("config.float: expected float, got %T", stackShallow(node))))
 		}
 	})
 }
@@ -77,7 +77,7 @@ func Config_bool() any {
 		if b, ok := node.(bool); ok {
 			return Ok[any, any](b)
 		}
-		return Err[any, any](ErrDecode(fmt.Sprintf("config.bool: expected bool, got %T", node)))
+		return Err[any, any](ErrDecode(fmt.Sprintf("config.bool: expected bool, got %T", stackShallow(node))))
 	})
 }
 
@@ -85,6 +85,7 @@ func Config_bool() any {
 func Config_nullable(inner any) any {
 	d := castConfigDecoder(inner)
 	return configDecoder(func(node any) any {
+		StackGuard()
 		if node == nil {
 			return Ok[any, any](makeMaybeNothing())
 		}
@@ -99,9 +100,10 @@ func Config_nullable(inner any) any {
 
 // Config_field: String -> Decoder a -> Decoder a.
 func Config_field(nameArg, inner any) any {
-	name := fmt.Sprintf("%v", nameArg)
+	name := fmt.Sprintf("%v", stackShallow(nameArg))
 	d := castConfigDecoder(inner)
 	return configDecoder(func(node any) any {
+		StackGuard()
 		m, ok := nodeAsMap(node)
 		if !ok {
 			return Err[any, any](ErrDecode("config.field: expected object at " + name))
@@ -119,10 +121,11 @@ func Config_at(pathArg, inner any) any {
 	pathItems := AsList(pathArg)
 	pathStrs := make([]string, len(pathItems))
 	for i, it := range pathItems {
-		pathStrs[i] = fmt.Sprintf("%v", it)
+		pathStrs[i] = fmt.Sprintf("%v", stackShallow(it))
 	}
 	d := castConfigDecoder(inner)
 	return configDecoder(func(node any) any {
+		StackGuard()
 		cur := node
 		for _, k := range pathStrs {
 			m, ok := nodeAsMap(cur)
@@ -143,6 +146,7 @@ func Config_at(pathArg, inner any) any {
 func Config_list(inner any) any {
 	d := castConfigDecoder(inner)
 	return configDecoder(func(node any) any {
+		StackGuard()
 		items, ok := nodeAsSlice(node)
 		if !ok {
 			return Err[any, any](ErrDecode("config.list: expected array"))
@@ -168,7 +172,7 @@ func Config_succeed(v any) any {
 
 // Config_fail: String -> Decoder a.
 func Config_fail(msgArg any) any {
-	msg := fmt.Sprintf("%v", msgArg)
+	msg := fmt.Sprintf("%v", stackShallow(msgArg))
 	return configDecoder(func(_ any) any {
 		return Err[any, any](ErrDecode(msg))
 	})
@@ -178,6 +182,7 @@ func Config_fail(msgArg any) any {
 func Config_map(fn, inner any) any {
 	d := castConfigDecoder(inner)
 	return configDecoder(func(node any) any {
+		StackGuard()
 		r := d(node)
 		if cfgIsErr(r) {
 			return r
@@ -192,6 +197,7 @@ func Config_map(fn, inner any) any {
 func Config_andThen(fn, inner any) any {
 	d := castConfigDecoder(inner)
 	return configDecoder(func(node any) any {
+		StackGuard()
 		r := d(node)
 		if cfgIsErr(r) {
 			return r
@@ -207,7 +213,8 @@ func Config_andThen(fn, inner any) any {
 
 // Config_decodeToml: String -> Decoder a -> Result Error a.
 func Config_decodeToml(srcArg, decArg any) any {
-	src := fmt.Sprintf("%v", srcArg)
+	StackGuard()
+	src := fmt.Sprintf("%v", stackShallow(srcArg))
 	var node any
 	if _, err := toml.Decode(src, &node); err != nil {
 		return Err[any, any](ErrDecode("config.decodeToml: " + err.Error()))
@@ -219,7 +226,8 @@ func Config_decodeToml(srcArg, decArg any) any {
 
 // Config_decodeYaml: String -> Decoder a -> Result Error a.
 func Config_decodeYaml(srcArg, decArg any) any {
-	src := fmt.Sprintf("%v", srcArg)
+	StackGuard()
+	src := fmt.Sprintf("%v", stackShallow(srcArg))
 	var node any
 	if err := yaml.Unmarshal([]byte(src), &node); err != nil {
 		return Err[any, any](ErrDecode("config.decodeYaml: " + err.Error()))
@@ -231,7 +239,8 @@ func Config_decodeYaml(srcArg, decArg any) any {
 
 // Config_decodeJson: String -> Decoder a -> Result Error a.
 func Config_decodeJson(srcArg, decArg any) any {
-	src := fmt.Sprintf("%v", srcArg)
+	StackGuard()
+	src := fmt.Sprintf("%v", stackShallow(srcArg))
 	var node any
 	if err := json.Unmarshal([]byte(src), &node); err != nil {
 		return Err[any, any](ErrDecode("config.decodeJson: " + err.Error()))
@@ -245,9 +254,9 @@ func Config_decodeJson(srcArg, decArg any) any {
 //
 // Dispatches by extension: .toml / .yaml / .yml / .json.
 func Config_loadFromFile(pathArg, decArg any) any {
-	path := fmt.Sprintf("%v", pathArg)
+	path := fmt.Sprintf("%v", stackShallow(pathArg))
 	return func() any {
-		raw, err := os.ReadFile(path)
+		raw, err := os.ReadFile(path) // #nosec G304 -- a path the Sky program or the project named on purpose
 		if err != nil {
 			return Err[any, any](ErrInvalidInput("config.loadFromFile: " + err.Error()))
 		}
@@ -287,7 +296,7 @@ func castConfigDecoder(v any) configDecoder {
 		return configDecoder(func(arg any) any { return sky_call(v, arg) })
 	}
 	return configDecoder(func(_ any) any {
-		return Err[any, any](ErrDecode(fmt.Sprintf("config: not a decoder (%T)", v)))
+		return Err[any, any](ErrDecode(fmt.Sprintf("config: not a decoder (%T)", stackShallow(v))))
 	})
 }
 
@@ -298,7 +307,7 @@ func nodeAsMap(v any) (map[string]any, bool) {
 	case map[any]any:
 		out := make(map[string]any, len(m))
 		for k, vv := range m {
-			out[fmt.Sprintf("%v", k)] = vv
+			out[fmt.Sprintf("%v", stackShallow(k))] = vv
 		}
 		return out, true
 	}
@@ -316,11 +325,12 @@ func nodeAsSlice(v any) ([]any, bool) {
 // map[any]any → map[string]any (yaml.v3 returns the former for
 // unstructured docs) so the decoder's `nodeAsMap` fast-path hits.
 func normaliseConfigNode(v any) any {
+	StackGuard()
 	switch n := v.(type) {
 	case map[any]any:
 		out := make(map[string]any, len(n))
 		for k, vv := range n {
-			out[fmt.Sprintf("%v", k)] = normaliseConfigNode(vv)
+			out[fmt.Sprintf("%v", stackShallow(k))] = normaliseConfigNode(vv)
 		}
 		return out
 	case map[string]any:
@@ -356,7 +366,7 @@ func cfgUnwrapOk(r any) any {
 
 func errMsg(r any) string {
 	if rr, ok := r.(SkyResult[any, any]); ok {
-		return fmt.Sprintf("%v", rr.ErrValue)
+		return fmt.Sprintf("%v", stackShallow(rr.ErrValue))
 	}
 	return ""
 }

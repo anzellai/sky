@@ -101,6 +101,7 @@ var sessionlessReaperOnce sync.Once
 // time a sessionless handle is registered. A process that never opens a
 // sessionless stream or socket never spawns the goroutine.
 func ensureSessionlessReaper() {
+	StackGuard()
 	sessionlessReaperOnce.Do(func() {
 		go periodic.Every(periodic.Config{
 			Name:     "http.sessionless-reaper",
@@ -125,6 +126,7 @@ func sweepSessionless(now time.Time) {
 // sweepSessionlessMap walks one map, deleting entries that are closed or
 // idle-expired, closing the open ones it evicts.
 func sweepSessionlessMap(m *sync.Map, now time.Time) {
+	StackGuard()
 	cutoff := now.Add(-sessionlessIdleTTL).UnixNano()
 	m.Range(func(key, val any) bool {
 		h, ok := val.(reapableHandle)

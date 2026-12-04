@@ -763,7 +763,7 @@ no class is logged as `Unexpected`, with the raw message.
 |---|---|
 | `DivisionByZero` | Float `/` by zero, `Decimal.fromFloat` of NaN or infinity, `Money.allocate` into fewer than one part. Integer `//` and `%` by zero return 0 and do not panic. |
 | `NumericOverflow` | Checked Int arithmetic leaves the 64-bit range: `+`, `-`, `*`, `^`, negate, `minInt // -1`, `abs minInt`, a `List.range` span. `round` / `floor` / `ceil` / `trunc` of NaN, infinity or a Float out of the Int range. `Decimal.toInt` / `toMinor` / `toFloat` and `Money.toMinor` past their range, and a Decimal place or exponent outside -100000 to 100000. `Math.wrapAdd` / `wrapSub` / `wrapMul` / `wrapNegate` wrap on purpose. |
-| `RecursionLimit` | A non-tail recursion goes deeper than 1,262,626 levels (`runtime-go/rt/rec_depth.go`). `App.withRecursionLimit` raises the limit in code. `SKY_RECURSION_LIMIT` can only lower it. |
+| `RecursionLimit` | A recursion uses more stack than its budget, min(448 MiB, GOMEMLIMIT / 4) (`runtime-go/rt/stack_guard.go`): a non-tail call, a recursion through a callback, or a runtime walk of a deep value (`==`, `Json.encode`, a view render). A value nested more than 10,000 levels handed to a Go standard-library walk (fmt, JSON, gob, `reflect.DeepEqual`) fails the same way. `App.withRecursionLimit` raises the budget in code. `SKY_RECURSION_LIMIT` can only lower the depth limit. |
 | `JsonEncodeFailure` | `Json.Encode.encode` of a NaN or infinite Float, or `Codec.auto` of a value with no JSON form. |
 | `TypeMismatch` | A value of the wrong runtime type reaches a numeric or boolean position. |
 | `UnsupportedDictKey` | A `Dict` key that cannot decode back from its string form is iterated. |
@@ -787,14 +787,25 @@ the exact field name first. A name that two or more keys match only without
 case is refused. There is no off switch. See
 `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §9.9.
 
-**Recursion depth gate (v0.32.6)**: Go stops the process on a stack
-overflow, which is not a panic. The compiler gives every recursive group a
-depth twin (`rust/crates/lower/src/lower/rec_depth.rs`) and `rt.RecGuard`
-(`runtime-go/rt/rec_depth.go`) raises the classified `RecursionLimit` past
-1,262,626 levels, so the panic net above sees it. Recursion through a
-function value is not counted (`docs/KNOWN_LIMITATIONS.md` #11). Tests:
+**Recursion stack gate (v0.32.6)**: Go stops the process on a stack
+overflow, which is not a panic. The guard measures the stack in bytes
+(`runtime-go/rt/stackhi`, assembly on amd64, arm64 and wasm) and
+`rt.StackGuard` (`runtime-go/rt/stack_guard.go`) raises the classified
+`RecursionLimit` past min(448 MiB, GOMEMLIMIT / 4), so the panic net above
+sees it. The compiler gives every recursive group a depth twin whose
+`rt.RecGuard` measures every 64 levels, and guards every function and closure
+that calls a function value or hands one to Go code
+(`rust/crates/lower/src/lower/rec_depth.rs`). Every runtime function in a
+recursive group or making an indirect call is guarded, every unbounded
+standard-library walk checks its value's depth, and no frame passes 64 KiB
+(gate `runtime-stack-guards`, `tools/stackguard-lint`). Residuals: FFI Go code
+that recurses on its own data, and targets with no stack measurement, which
+keep depth counters (`docs/KNOWN_LIMITATIONS.md` #11). Tests:
 `rust/crates/sky/tests/recursion_depth_guard_flow.rs`,
-`runtime-go/rt/rec_depth_test.go`.
+`runtime-go/rt/stack_guard_test.go`, `stack_guard_walk_test.go`,
+`rec_depth_test.go`, `runtime-go/rt/stackhi`, and the release job
+`gate-recursion-cross-target` (linux amd64 and arm64, darwin arm64, windows
+amd64, js/wasm).
 
 **Verification**: runtime tests in `runtime-go/rt/task_test.go`,
 `retry_test.go`, `task_loop_test.go` (2,000,000 steps under a 1 MB stack cap,
@@ -1774,7 +1785,7 @@ Sky.Live).
 | `Sky.Core.Crypto`     | AEAD + constant-time-equal | n/a | rt/crypto_aead_test.go + crypto_sign_kx_test.go | SOLID |
 | `Std.Crypto.Sign`/`Kx`/`Kdf` | RFC 8032 / 7748 / 5869 vectors + low-order refusal | Redacting key types | rt/crypto_sign_kx_test.go + conformance | SOLID |
 | `Std.Crypto.Kx.Hybrid` | X-Wing draft-11 vectors + low-order refusal + implicit rejection | Redacting key type | rt/crypto_xwing_test.go + tests/Crypto/HybridTest.sky | SOLID |
-| `Std.Crypto.Noise`    | Cacophony IK vectors | Single-use state values | rt/noise_test.go + conformance | SOLID |
+| `Std.Crypto.Noise`    | Cacophony IK vectors; IKhfs + X-Wing hybrid: pinned own vectors, tamper, mode and suite mismatch, wasm interop | Single-use state values | rt/noise_test.go + rt/noise_hybrid_test.go + tests/Crypto/NoiseHybridTest.sky + conformance | SOLID |
 | `Std.Crypto.Cpace`    | Draft B.1 vectors | Single-use `Pending` | rt/cpace_test.go + conformance | Experimental: awaiting external review |
 | `Std.Qr`              | Module-exact vs an independent encoder | Pure, TinyGo-clean | rt/qr_test.go + conformance | SOLID |
 | `Sky.Core.Jwt`        | Header alg pinned + signature-then-claims + exp required | Key floors (HS256 32 bytes, RSA 2048 bits) | tests/Jwt/JwtStrictTest.sky + rt/jwt_strict_test.go | SOLID |

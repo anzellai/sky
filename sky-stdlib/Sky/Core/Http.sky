@@ -23,7 +23,6 @@ module Sky.Core.Http exposing
     , withMinRemaining
     , HttpEgress
     , defaultEgress
-    , allowMetadata
     , publicOnly
     , allowPrivate
     , parseQuery
@@ -93,12 +92,15 @@ type alias HttpRequest =
 
 -- | Where a request may connect, checked on the address the connection really
 -- goes to (after DNS, at connect time, also after a redirect). Set it with
--- `allowMetadata`, `publicOnly` and `allowPrivate`; `secretHeaders` is kept
--- by `withBearer` and `withApiKey`.
+-- `publicOnly` and `allowPrivate`; `secretHeaders` is kept by `withBearer`
+-- and `withApiKey`.
 --
 -- * A cloud metadata or link-local address (169.254.0.0/16, fe80::/10,
---   fd00:ec2::254, 100.100.100.200) is always refused, unless
---   `allowMetadata` is `True`.
+--   fd00:ec2::254, 100.100.100.200, `metadata.google.internal`) is always
+--   refused. There is no opt-out: a URL an attacker controls can never read
+--   the instance's credentials. (The stdlib's own Google Cloud and storage
+--   credential lookups reach the metadata server through a path a program
+--   cannot call.)
 -- * Private addresses (loopback, 10/8, 172.16/12, 192.168/16, 100.64/10,
 --   fc00::/7) are allowed, unless `publicOnly` is `True` or the operator set
 --   `SKY_HTTP_EGRESS=public`. `allowPrivate` keeps them allowed under that
@@ -109,8 +111,7 @@ type alias HttpRequest =
 -- A refused request fails with a `PermissionDenied` error whose domain
 -- failure is `"http"` / `"EgressRefused"`.
 type alias HttpEgress =
-    { allowMetadata : Bool
-    , publicOnly : Bool
+    { publicOnly : Bool
     , allowPrivate : Bool
     , secretHeaders : List String
     }
@@ -120,11 +121,7 @@ type alias HttpEgress =
 -- (unless `SKY_HTTP_EGRESS=public`), no secret headers.
 defaultEgress : HttpEgress
 defaultEgress =
-    { allowMetadata = False
-    , publicOnly = False
-    , allowPrivate = False
-    , secretHeaders = []
-    }
+    { publicOnly = False, allowPrivate = False, secretHeaders = [] }
 
 
 -- | `request req` — issue an HTTP request with full control over
@@ -201,26 +198,6 @@ markSecretHeader name req =
         e = req.egress
     in
         { req | egress = { e | secretHeaders = name :: e.secretHeaders } }
-
-
--- | `allowMetadata req` — let this request reach a cloud metadata or
--- link-local address (169.254.169.254, `metadata.google.internal`,
--- fd00:ec2::254, 100.100.100.200). These are refused by default, so a URL an
--- attacker controls cannot read the instance's credentials. Use it only for
--- a request whose URL your code fixes, such as a token from the metadata
--- server. `Std.Ai.Cloud.Google` and `Std.Ai.Store` set it for their own
--- metadata calls.
---
---     defaultRequest "http://metadata.google.internal/computeMetadata/v1/instance/id"
---         |> withHeader "Metadata-Flavor" "Google"
---         |> allowMetadata
---         |> request
-allowMetadata : HttpRequest -> HttpRequest
-allowMetadata req =
-    let
-        e = req.egress
-    in
-        { req | egress = { e | allowMetadata = True } }
 
 
 -- | `publicOnly req` — refuse a private, loopback or reserved address for

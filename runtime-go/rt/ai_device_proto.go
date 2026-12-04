@@ -141,7 +141,7 @@ func aiDeviceFailureJSON(err error) []byte {
 	if w.Attrs == nil {
 		w.Attrs = [][2]string{}
 	}
-	b, _ := json.Marshal(map[string]any{"failure": w})
+	b, _ := json.Marshal(stackShallow(map[string]any{"failure": w}))
 	return b
 }
 

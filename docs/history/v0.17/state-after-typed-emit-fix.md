@@ -119,4 +119,4 @@ All addressable limitations CLOSED. Fundamental design constraints carry explici
 - Fuzzer scaffolding
 - CLAUDE.md updates
 - Tag / release readiness work
-- SkyDeploy redeploy after this Sky compiler fix (per §5 should be paired)
+- a private deploy platform redeploy after this Sky compiler fix (per §5 should be paired)

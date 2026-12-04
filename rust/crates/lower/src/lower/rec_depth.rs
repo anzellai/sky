@@ -39,7 +39,11 @@
 //! Such a closure may run later on a shallow stack (a `Task.andThen`
 //! continuation runs on the Task trampoline, which is stack-safe), and
 //! counting it would refuse a loop that cannot overflow. So recursion through a
-//! function value is not counted (docs/KNOWN_LIMITATIONS.md).
+//! function value is not counted; it is bounded in bytes instead: the twin's
+//! `rt.RecGuard` measures the stack every 64 levels and at depth 0, and
+//! [`guard_stack`] puts `rt.StackGuard` in every frame that calls a function
+//! value or hands one to Go code (v0.32.6 C4, `runtime-go/rt/stack_guard.go`,
+//! docs/KNOWN_LIMITATIONS.md #11).
 //!
 //! The rewrite adds no narrowing (no `Coerce` node): the twin has the same
 //! parameter and result types, and the depth is a Go `int` (doc 14: no origin
@@ -590,6 +594,453 @@ fn rewrite(e: &mut GoExpr, target: &dyn Fn(&str, usize) -> Option<String>) {
     })
 }
 
+// ---- the stack byte guard (v0.32.6 C4) -------------------------------------
+
+/// The runtime's stack byte check (`runtime-go/rt/stack_guard.go`).
+pub(crate) const STACK_GUARD: &str = "rt.StackGuard";
+
+/// `rt.StackGuard()` as a statement.
+fn stack_guard_stmt() -> GoStmt {
+    GoStmt::Expr(GoExpr::new(
+        GoExprKind::Call(Box::new(ident(STACK_GUARD, GoTy::Any)), vec![]),
+        GoTy::Unit,
+    ))
+}
+
+/// Put `rt.StackGuard()` at the entry of every emitted function and closure
+/// that may take part in a recursion the depth twins cannot count. Runs after
+/// [`guard_recursion`]. The local rule, per function body and per closure
+/// body (a closure called at once, an IIFE, belongs to its enclosing frame):
+///
+/// * a top-level function in a recursive group of the full call graph (calls
+///   of generic functions included) that has no depth twin;
+/// * a frame that calls a function value: a parameter, a local, a field, a
+///   method value, the result of a call;
+/// * a frame that calls into the runtime, an FFI binding or any other Go
+///   package with a function argument.
+///
+/// Every cycle of calls passes one of these. A cycle made only of direct
+/// calls is a recursive group (twinned, or guarded by the first rule). Any
+/// other cycle has an edge through a function value, and the frame that makes
+/// that call is guarded: in emitted code by the second rule, in the runtime by
+/// the gate `TestEveryRuntimeRecursionIsStackGuarded`, which also covers a
+/// runtime function the third rule hands a callback to. A closure that only
+/// computes (`\x -> x * 2`) is not guarded, so a hot `List.map` lambda pays
+/// nothing. A depth twin needs no StackGuard: `rt.RecGuard` measures the stack
+/// every 64 levels and at depth 0, where every entry from outside starts.
+///
+/// The guard adds no narrowing (doc 14: no origin touched; `xtask
+/// coerce-floor` does not move).
+pub(crate) fn guard_stack(items: &mut [GoItem]) {
+    let mut top: HashSet<String> = HashSet::new();
+    let mut func_vars: HashSet<String> = HashSet::new();
+    for item in items.iter() {
+        match item {
+            GoItem::Func(f) => {
+                top.insert(f.name.clone());
+            }
+            GoItem::Var(n, GoTy::Func(..), _) => {
+                func_vars.insert(n.clone());
+            }
+            _ => {}
+        }
+    }
+    // The full call graph: direct and generic calls between top-level
+    // functions, made in the function's own frame.
+    let mut graph: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for item in items.iter() {
+        let GoItem::Func(f) = item else { continue };
+        let mut out = BTreeSet::new();
+        frame_calls(&f.body, &mut |name| {
+            if top.contains(name) {
+                out.insert(name.to_string());
+            }
+        });
+        graph.insert(f.name.clone(), out);
+    }
+    let in_group: HashSet<String> = recursive_groups(&graph).into_iter().flatten().collect();
+    for item in items.iter_mut() {
+        match item {
+            GoItem::Func(f) => {
+                let locals = local_names(&f.params, &f.body);
+                let need = !starts_with_guard(&f.body)
+                    && (in_group.contains(&f.name)
+                        || frame_needs_guard(&f.body, &locals, &func_vars));
+                guard_closures_stmts(&mut f.body, &locals, &func_vars);
+                if need {
+                    f.body.insert(0, stack_guard_stmt());
+                }
+            }
+            GoItem::Var(_, _, Some(e)) => {
+                let locals = local_names(&[], &[GoStmt::Expr(e.clone())]);
+                guard_closures(e, &locals, &func_vars);
+            }
+            GoItem::Init(stmts) => {
+                let locals = local_names(&[], stmts);
+                guard_closures_stmts(stmts, &locals, &func_vars);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The body already opens with a guard: a depth twin's `rt.RecGuard` or a
+/// `rt.StackGuard`.
+fn starts_with_guard(body: &[GoStmt]) -> bool {
+    matches!(body.first(), Some(GoStmt::Expr(GoExpr { kind, .. }))
+        if matches!(kind, GoExprKind::Call(c, _)
+            if matches!(&c.kind, GoExprKind::Ident(n) if n == GUARD || n == STACK_GUARD)))
+}
+
+/// Every named callee (`name(args)`, `name[T](args)`) of the frame that runs
+/// `stmts` (IIFEs included, closures not entered).
+fn frame_calls(stmts: &[GoStmt], f: &mut dyn FnMut(&str)) {
+    each_frame_stmts(stmts, &mut |e| match &e.kind {
+        GoExprKind::Call(c, _) => {
+            if let GoExprKind::Ident(n) = &c.kind {
+                f(n);
+            }
+        }
+        GoExprKind::GenericCall(n, _, _) => f(n),
+        _ => {}
+    });
+}
+
+/// Visit every expression evaluated in the frame that runs `stmts`: the
+/// bodies of IIFEs (`Block`, a called `FuncLit`) are entered, a closure value
+/// is not.
+fn each_frame_stmts(stmts: &[GoStmt], f: &mut dyn FnMut(&GoExpr)) {
+    for s in stmts {
+        match s {
+            GoStmt::Expr(e)
+            | GoStmt::Short(_, e)
+            | GoStmt::Discard(e)
+            | GoStmt::Assign(_, e)
+            | GoStmt::Return(Some(e)) => each_frame_expr(e, f),
+            GoStmt::AssignField(b, _, v) => {
+                each_frame_expr(b, f);
+                each_frame_expr(v, f);
+            }
+            GoStmt::Loop(b) | GoStmt::Scope(b) => each_frame_stmts(b, f),
+            GoStmt::If(c, t, e) => {
+                each_frame_expr(c, f);
+                each_frame_stmts(t, f);
+                each_frame_stmts(e, f);
+            }
+            GoStmt::IfTypeAssert { subj, then, .. } => {
+                each_frame_expr(subj, f);
+                each_frame_stmts(then, f);
+            }
+            GoStmt::VarDecl(..) | GoStmt::Continue | GoStmt::Return(None) | GoStmt::Comment(_) => {}
+        }
+    }
+}
+
+fn each_frame_expr(e: &GoExpr, f: &mut dyn FnMut(&GoExpr)) {
+    base::ensure_stack(|| {
+        f(e);
+        match &e.kind {
+            GoExprKind::Call(c, args) => {
+                match &c.kind {
+                    GoExprKind::FuncLit(_, _, body) => each_frame_stmts(body, f),
+                    _ => each_frame_expr(c, f),
+                }
+                for a in args {
+                    each_frame_expr(a, f);
+                }
+            }
+            GoExprKind::Block(body) => each_frame_stmts(body, f),
+            GoExprKind::FuncLit(..) => {}
+            GoExprKind::GenericCall(_, _, args) | GoExprKind::SliceLit(_, args) => {
+                for a in args {
+                    each_frame_expr(a, f);
+                }
+            }
+            GoExprKind::StructLit(_, fields) => {
+                for (_, v) in fields {
+                    each_frame_expr(v, f);
+                }
+            }
+            GoExprKind::Selector(b, _) | GoExprKind::TypeAssert(b, _) | GoExprKind::Widen(b) => {
+                each_frame_expr(b, f)
+            }
+            GoExprKind::Index(b, i) | GoExprKind::Binary(_, b, i) => {
+                each_frame_expr(b, f);
+                each_frame_expr(i, f);
+            }
+            GoExprKind::Coerce { inner, .. } => each_frame_expr(inner, f),
+            GoExprKind::Ident(_)
+            | GoExprKind::IntLit(_)
+            | GoExprKind::FloatLit(_)
+            | GoExprKind::StrLit(_)
+            | GoExprKind::BoolLit(_)
+            | GoExprKind::Nil => {}
+        }
+    })
+}
+
+/// Names bound inside a function: its parameters, and every parameter and
+/// local of the statements and closures in its body. A local bound to a
+/// closure literal with `:=` (a non-recursive `let` function) is a known
+/// function, not a value: it is in `closures`.
+struct Locals {
+    values: HashSet<String>,
+    closures: HashSet<String>,
+}
+
+fn local_names(params: &[GoParam], body: &[GoStmt]) -> Locals {
+    let mut l = Locals {
+        values: params.iter().map(|p| p.name.clone()).collect(),
+        closures: HashSet::new(),
+    };
+    collect_locals(body, &mut l);
+    // A name bound twice (a closure and a value) is a value.
+    let both: Vec<String> = l.closures.intersection(&l.values).cloned().collect();
+    for n in both {
+        l.closures.remove(&n);
+    }
+    l
+}
+
+fn collect_locals(stmts: &[GoStmt], l: &mut Locals) {
+    for s in stmts {
+        match s {
+            GoStmt::Short(n, e) => {
+                if matches!(e.kind, GoExprKind::FuncLit(..)) && !l.closures.contains(n) {
+                    l.closures.insert(n.clone());
+                } else {
+                    l.values.insert(n.clone());
+                }
+                collect_locals_expr(e, l);
+            }
+            GoStmt::VarDecl(n, _) => {
+                l.values.insert(n.clone());
+            }
+            GoStmt::Expr(e) | GoStmt::Discard(e) | GoStmt::Return(Some(e)) => {
+                collect_locals_expr(e, l)
+            }
+            GoStmt::Assign(n, e) => {
+                l.values.insert(n.clone());
+                collect_locals_expr(e, l);
+            }
+            GoStmt::AssignField(b, _, v) => {
+                collect_locals_expr(b, l);
+                collect_locals_expr(v, l);
+            }
+            GoStmt::Loop(b) | GoStmt::Scope(b) => collect_locals(b, l),
+            GoStmt::If(c, t, e) => {
+                collect_locals_expr(c, l);
+                collect_locals(t, l);
+                collect_locals(e, l);
+            }
+            GoStmt::IfTypeAssert {
+                binder,
+                ok,
+                subj,
+                then,
+                ..
+            } => {
+                l.values.insert(binder.clone());
+                l.values.insert(ok.clone());
+                collect_locals_expr(subj, l);
+                collect_locals(then, l);
+            }
+            GoStmt::Continue | GoStmt::Return(None) | GoStmt::Comment(_) => {}
+        }
+    }
+}
+
+fn collect_locals_expr(e: &GoExpr, l: &mut Locals) {
+    base::ensure_stack(|| match &e.kind {
+        GoExprKind::FuncLit(params, _, body) => {
+            for p in params {
+                l.values.insert(p.name.clone());
+            }
+            collect_locals(body, l);
+        }
+        GoExprKind::Block(body) => collect_locals(body, l),
+        GoExprKind::Call(c, args) => {
+            collect_locals_expr(c, l);
+            for a in args {
+                collect_locals_expr(a, l);
+            }
+        }
+        GoExprKind::GenericCall(_, _, args) | GoExprKind::SliceLit(_, args) => {
+            for a in args {
+                collect_locals_expr(a, l);
+            }
+        }
+        GoExprKind::StructLit(_, fields) => {
+            for (_, v) in fields {
+                collect_locals_expr(v, l);
+            }
+        }
+        GoExprKind::Selector(b, _) | GoExprKind::TypeAssert(b, _) | GoExprKind::Widen(b) => {
+            collect_locals_expr(b, l)
+        }
+        GoExprKind::Index(b, i) | GoExprKind::Binary(_, b, i) => {
+            collect_locals_expr(b, l);
+            collect_locals_expr(i, l);
+        }
+        GoExprKind::Coerce { inner, .. } => collect_locals_expr(inner, l),
+        GoExprKind::Ident(_)
+        | GoExprKind::IntLit(_)
+        | GoExprKind::FloatLit(_)
+        | GoExprKind::StrLit(_)
+        | GoExprKind::BoolLit(_)
+        | GoExprKind::Nil => {}
+    })
+}
+
+/// A function argument: a closure literal, or a value of a Go func type.
+fn is_func_arg(a: &GoExpr) -> bool {
+    match &a.kind {
+        GoExprKind::FuncLit(..) => true,
+        GoExprKind::Widen(inner) | GoExprKind::Coerce { inner, .. } => is_func_arg(inner),
+        _ => matches!(a.ty, GoTy::Func(..)),
+    }
+}
+
+/// A package-qualified name (`rt.List_map`, `pkg.Func`): a call into Go code
+/// the compiler did not emit.
+fn is_qualified(name: &str) -> bool {
+    name.contains('.')
+}
+
+/// Whether the frame that runs `stmts` calls a function value, or calls into
+/// Go code (runtime, FFI) with a function argument (see [`guard_stack`]).
+fn frame_needs_guard(stmts: &[GoStmt], locals: &Locals, func_vars: &HashSet<String>) -> bool {
+    let mut need = false;
+    each_frame_stmts(stmts, &mut |e| {
+        if need {
+            return;
+        }
+        match &e.kind {
+            GoExprKind::Call(c, args) => match &c.kind {
+                GoExprKind::Ident(n) => {
+                    if is_qualified(n) {
+                        need = args.iter().any(is_func_arg);
+                    } else if n.contains(REC_SUFFIX) {
+                        // A depth twin: RecGuard measures the stack in it.
+                    } else if locals.closures.contains(n) {
+                        // A non-recursive `let` function: a known callee.
+                    } else if locals.values.contains(n) || func_vars.contains(n) {
+                        need = true;
+                    }
+                }
+                // An IIFE runs in this frame (its body is visited).
+                GoExprKind::FuncLit(..) => {}
+                GoExprKind::Selector(b, _) => {
+                    // `pkg.F(…)` written as a selector is a qualified call;
+                    // anything else is a method value or a func-typed field.
+                    need = match &b.kind {
+                        GoExprKind::Ident(p)
+                            if !locals.values.contains(p) && !locals.closures.contains(p) =>
+                        {
+                            args.iter().any(is_func_arg)
+                        }
+                        _ => true,
+                    };
+                }
+                _ => need = true,
+            },
+            GoExprKind::GenericCall(n, _, args) if is_qualified(n) => {
+                need = args.iter().any(is_func_arg);
+            }
+            _ => {}
+        }
+    });
+    need
+}
+
+/// Guard every closure in `stmts` (not an IIFE) whose own frame needs it.
+fn guard_closures_stmts(stmts: &mut [GoStmt], locals: &Locals, func_vars: &HashSet<String>) {
+    for s in stmts.iter_mut() {
+        each_child_list_mut_exprs(s, &mut |e| guard_closures(e, locals, func_vars));
+    }
+}
+
+/// Apply `f` to each expression of `s`, and to each statement list nested in
+/// it through `guard_closures_stmts`.
+fn each_child_list_mut_exprs(s: &mut GoStmt, f: &mut dyn FnMut(&mut GoExpr)) {
+    match s {
+        GoStmt::Expr(e)
+        | GoStmt::Short(_, e)
+        | GoStmt::Discard(e)
+        | GoStmt::Assign(_, e)
+        | GoStmt::Return(Some(e)) => f(e),
+        GoStmt::AssignField(b, _, v) => {
+            f(b);
+            f(v);
+        }
+        GoStmt::Loop(b) | GoStmt::Scope(b) => {
+            for s in b.iter_mut() {
+                each_child_list_mut_exprs(s, f);
+            }
+        }
+        GoStmt::If(c, t, e) => {
+            f(c);
+            for s in t.iter_mut().chain(e.iter_mut()) {
+                each_child_list_mut_exprs(s, f);
+            }
+        }
+        GoStmt::IfTypeAssert { subj, then, .. } => {
+            f(subj);
+            for s in then.iter_mut() {
+                each_child_list_mut_exprs(s, f);
+            }
+        }
+        GoStmt::VarDecl(..) | GoStmt::Continue | GoStmt::Return(None) | GoStmt::Comment(_) => {}
+    }
+}
+
+fn guard_closures(e: &mut GoExpr, locals: &Locals, func_vars: &HashSet<String>) {
+    base::ensure_stack(|| match &mut e.kind {
+        GoExprKind::Call(c, args) => {
+            match &mut c.kind {
+                // An IIFE: its closures are guarded, it is not.
+                GoExprKind::FuncLit(_, _, body) => guard_closures_stmts(body, locals, func_vars),
+                _ => guard_closures(c, locals, func_vars),
+            }
+            for a in args {
+                guard_closures(a, locals, func_vars);
+            }
+        }
+        GoExprKind::FuncLit(_, _, body) => {
+            let need = !starts_with_guard(body) && frame_needs_guard(body, locals, func_vars);
+            guard_closures_stmts(body, locals, func_vars);
+            if need {
+                body.insert(0, stack_guard_stmt());
+            }
+        }
+        GoExprKind::Block(body) => guard_closures_stmts(body, locals, func_vars),
+        GoExprKind::GenericCall(_, _, args) | GoExprKind::SliceLit(_, args) => {
+            for a in args {
+                guard_closures(a, locals, func_vars);
+            }
+        }
+        GoExprKind::StructLit(_, fields) => {
+            for (_, v) in fields {
+                guard_closures(v, locals, func_vars);
+            }
+        }
+        GoExprKind::Selector(b, _) | GoExprKind::TypeAssert(b, _) | GoExprKind::Widen(b) => {
+            guard_closures(b, locals, func_vars)
+        }
+        GoExprKind::Index(b, i) | GoExprKind::Binary(_, b, i) => {
+            guard_closures(b, locals, func_vars);
+            guard_closures(i, locals, func_vars);
+        }
+        GoExprKind::Coerce { inner, .. } => guard_closures(inner, locals, func_vars),
+        GoExprKind::Ident(_)
+        | GoExprKind::IntLit(_)
+        | GoExprKind::FloatLit(_)
+        | GoExprKind::StrLit(_)
+        | GoExprKind::BoolLit(_)
+        | GoExprKind::Nil => {}
+    })
+}
+
 // ---- strongly connected components ---------------------------------------
 
 /// The recursive groups of `graph`: each strongly connected component with
@@ -819,6 +1270,185 @@ mod tests {
             vec![(GUARD.to_string(), 1), ("go_1__skyrec".to_string(), 2)]
         );
         assert!(matches!(&stmts[3], GoStmt::Assign(n, _) if n == "go_1"));
+    }
+
+    fn fty() -> GoTy {
+        GoTy::Func(vec![int()], Box::new(int()))
+    }
+
+    fn func_with(name: &str, params: Vec<GoParam>, body: Vec<GoStmt>) -> GoItem {
+        GoItem::Func(GoFuncDecl {
+            name: name.into(),
+            type_params: vec![],
+            params,
+            ret: int(),
+            body,
+            doc: None,
+        })
+    }
+
+    fn opens_with_stack_guard(body: &[GoStmt]) -> bool {
+        matches!(body.first(), Some(GoStmt::Expr(GoExpr { kind: GoExprKind::Call(c, _), .. }))
+            if matches!(&c.kind, GoExprKind::Ident(n) if n == STACK_GUARD))
+    }
+
+    fn body_of<'a>(items: &'a [GoItem], name: &str) -> &'a [GoStmt] {
+        items
+            .iter()
+            .find_map(|i| match i {
+                GoItem::Func(f) if f.name == name => Some(f.body.as_slice()),
+                _ => None,
+            })
+            .expect("function")
+    }
+
+    fn lam(body: Vec<GoStmt>) -> GoExpr {
+        GoExpr::new(
+            GoExprKind::FuncLit(
+                vec![GoParam {
+                    name: "y".into(),
+                    ty: int(),
+                }],
+                int(),
+                body,
+            ),
+            fty(),
+        )
+    }
+
+    #[test]
+    fn a_call_through_a_function_value_is_guarded_and_a_plain_lambda_is_not() {
+        let fparam = || GoParam {
+            name: "f".into(),
+            ty: fty(),
+        };
+        let plain = lam(vec![GoStmt::Return(Some(ident("y", int())))]);
+        let calls_param = lam(vec![GoStmt::Return(Some(call(
+            "f",
+            vec![ident("y", int())],
+        )))]);
+        let mut items = vec![
+            // Calls its function parameter.
+            func_with(
+                "Apply",
+                vec![fparam()],
+                vec![GoStmt::Return(Some(call("f", vec![ident("x", int())])))],
+            ),
+            // Hands a closure to the runtime.
+            func_with(
+                "Mapper",
+                vec![fparam()],
+                vec![GoStmt::Return(Some(call(
+                    "rt.List_map",
+                    vec![plain.clone()],
+                )))],
+            ),
+            // Calls the runtime with plain data only.
+            func_with(
+                "Plain",
+                vec![],
+                vec![GoStmt::Return(Some(call(
+                    "rt.AddInt",
+                    vec![ident("x", int())],
+                )))],
+            ),
+            // A closure that calls a function value is guarded inside.
+            func_with(
+                "Holder",
+                vec![fparam()],
+                vec![GoStmt::Return(Some(call("Keep", vec![calls_param])))],
+            ),
+            // A `:=` let function is a known callee.
+            func_with(
+                "LetFn",
+                vec![],
+                vec![
+                    GoStmt::Short("step_1".into(), plain),
+                    GoStmt::Return(Some(call("step_1", vec![ident("x", int())]))),
+                ],
+            ),
+        ];
+        guard_stack(&mut items);
+        assert!(opens_with_stack_guard(body_of(&items, "Apply")));
+        assert!(opens_with_stack_guard(body_of(&items, "Mapper")));
+        assert!(!opens_with_stack_guard(body_of(&items, "Plain")));
+        assert!(!opens_with_stack_guard(body_of(&items, "LetFn")));
+        // The plain lambda handed to the runtime is not guarded.
+        let GoStmt::Return(Some(e)) = &body_of(&items, "Mapper")[1] else {
+            panic!("return")
+        };
+        let GoExprKind::Call(_, args) = &e.kind else {
+            panic!("call")
+        };
+        let GoExprKind::FuncLit(_, _, b) = &args[0].kind else {
+            panic!("closure")
+        };
+        assert!(
+            !opens_with_stack_guard(b),
+            "a lambda that only computes pays nothing"
+        );
+        // Holder itself makes no indirect call; its closure does.
+        assert!(!opens_with_stack_guard(body_of(&items, "Holder")));
+        let GoStmt::Return(Some(e)) = &body_of(&items, "Holder")[0] else {
+            panic!("return")
+        };
+        let GoExprKind::Call(_, args) = &e.kind else {
+            panic!("call")
+        };
+        let GoExprKind::FuncLit(_, _, b) = &args[0].kind else {
+            panic!("closure")
+        };
+        assert!(
+            opens_with_stack_guard(b),
+            "a closure that calls a function value is guarded"
+        );
+    }
+
+    #[test]
+    fn a_recursive_generic_group_is_guarded_and_a_twin_is_not_guarded_twice() {
+        let gcall = |n: &str| {
+            GoExpr::new(
+                GoExprKind::GenericCall(n.into(), vec![int()], vec![ident("x", int())]),
+                int(),
+            )
+        };
+        let mut items = vec![
+            GoItem::Func(GoFuncDecl {
+                name: "G".into(),
+                type_params: vec![("T".into(), GoTy::Any)],
+                params: vec![GoParam {
+                    name: "x".into(),
+                    ty: int(),
+                }],
+                ret: int(),
+                body: vec![GoStmt::Return(Some(gcall("H")))],
+                doc: None,
+            }),
+            GoItem::Func(GoFuncDecl {
+                name: "H".into(),
+                type_params: vec![("T".into(), GoTy::Any)],
+                params: vec![GoParam {
+                    name: "x".into(),
+                    ty: int(),
+                }],
+                ret: int(),
+                body: vec![GoStmt::Return(Some(gcall("G")))],
+                doc: None,
+            }),
+            f(
+                "F",
+                vec![GoStmt::Return(Some(call("F", vec![ident("x", int())])))],
+            ),
+        ];
+        guard_recursion(&mut items);
+        guard_stack(&mut items);
+        assert!(opens_with_stack_guard(body_of(&items, "G")));
+        assert!(opens_with_stack_guard(body_of(&items, "H")));
+        // F is a counted recursion: its twin opens with RecGuard only, the
+        // wrapper with nothing.
+        assert!(!opens_with_stack_guard(body_of(&items, "F")));
+        assert!(!opens_with_stack_guard(body_of(&items, "F__skyrec")));
+        assert_eq!(calls_in(&items, "F__skyrec")[0].0, GUARD);
     }
 
     #[test]

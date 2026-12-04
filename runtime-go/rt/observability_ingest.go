@@ -262,12 +262,12 @@ func HandleObservabilityIngest(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = json.NewEncoder(w).Encode(stackShallow(map[string]any{
 		"status":  "accepted",
 		"logs":    stats.logs,
 		"metrics": stats.metrics,
 		"spans":   stats.spans,
-	})
+	}))
 }
 
 type ingestStats struct {

@@ -36,7 +36,7 @@ func httpResponseHeaders(h http.Header) SkyDict[string] {
 	return canonicalHeaderDict(firstHeaderValues(h))
 }
 
-func skyHTTPClient() *http.Client { return skyHTTPClientOnce() }
+func skyHTTPClient() *http.Client { StackGuard(); return skyHTTPClientOnce() }
 
 // skyHTTPClientTimeout — the whole-request deadline for outbound HTTP,
 // resolved from the environment at the moment it is asked for.
@@ -48,6 +48,7 @@ func skyHTTPClientTimeout() time.Duration {
 }
 
 func newSkyHttpClient() *http.Client {
+	StackGuard()
 	// Every connection comes from skyDialer and every redirect goes through
 	// skyCheckRedirect (http_egress.go): metadata addresses refused, the
 	// request's Http.publicOnly / allowPrivate / allowMetadata applied at dial
@@ -80,6 +81,7 @@ func readBoundedBody(body io.ReadCloser) (string, error) {
 // P8/Http typed companion — Task-shaped string in, HttpResponse out.
 func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 	return func() SkyResult[string, HttpResponse] {
+		StackGuard()
 		// Bounded by a Task.timeout deadline, as Http.get is.
 		if left, ok := skyRemaining(); ok && left <= 0 {
 			return Err[string, HttpResponse]("http.get: the deadline passed before the request was sent")
@@ -118,6 +120,22 @@ func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 //     — single Sky record argument. This is the documented form in
 //     templates/CLAUDE.md and matches Elm's `Http.request` API.
 func Http_request(firstArg any, rest ...any) any {
+	return httpRequestWith(false, firstArg, rest...)
+}
+
+// Egress_requestMetadata is Http.request for the stdlib's own calls to a cloud
+// metadata server (Std.Ai.Cloud.Google, Std.Ai.Store). It is the ONLY path
+// that may reach a metadata or link-local address (http_egress.go). It has no
+// Sky name a program can call: the stdlib binds it with `Ffi.kernel`, and
+// `Sky.Ffi` is stdlib-only ([E1011]). There is no `Http.allowMetadata` and no
+// request field that opens these addresses (v0.32.6).
+func Egress_requestMetadata(req any) any {
+	return httpRequestWith(true, req)
+}
+
+// httpRequestWith is Http.request; allowMetadata is set only by
+// Egress_requestMetadata, never from the request record.
+func httpRequestWith(allowMetadata bool, firstArg any, rest ...any) any {
 	var method, url, body string
 	var headers any
 	// v0.15.44: per-request timeout / redirect overrides.
@@ -125,12 +143,12 @@ func Http_request(firstArg any, rest ...any) any {
 	followRedirects := true
 	maxRedirects := 10
 	minRemainingMs := 0     // Http.withMinRemaining; 0 = refuse only past the deadline
-	var egress egressPolicy // Http.allowMetadata / publicOnly / allowPrivate (http_egress.go)
+	var egress egressPolicy // Http.publicOnly / allowPrivate (http_egress.go)
 	if isRecordArg(firstArg) {
 		egress = httpEgressFromRecord(firstArg)
-		method = fmt.Sprintf("%v", recordField(firstArg, "Method", "method"))
-		url = fmt.Sprintf("%v", recordField(firstArg, "Url", "url"))
-		body = fmt.Sprintf("%v", recordField(firstArg, "Body", "body"))
+		method = fmt.Sprintf("%v", stackShallow(recordField(firstArg, "Method", "method")))
+		url = fmt.Sprintf("%v", stackShallow(recordField(firstArg, "Url", "url")))
+		body = fmt.Sprintf("%v", stackShallow(recordField(firstArg, "Body", "body")))
 		headers = recordField(firstArg, "Headers", "headers")
 		if t := recordField(firstArg, "Timeout", "timeout"); t != nil {
 			timeoutMs = AsInt(t)
@@ -150,12 +168,12 @@ func Http_request(firstArg any, rest ...any) any {
 			minRemainingMs = AsInt(m)
 		}
 	} else {
-		method = fmt.Sprintf("%v", firstArg)
+		method = fmt.Sprintf("%v", stackShallow(firstArg))
 		if len(rest) >= 1 {
-			url = fmt.Sprintf("%v", rest[0])
+			url = fmt.Sprintf("%v", stackShallow(rest[0]))
 		}
 		if len(rest) >= 2 {
-			body = fmt.Sprintf("%v", rest[1])
+			body = fmt.Sprintf("%v", stackShallow(rest[1]))
 		}
 		if len(rest) >= 3 {
 			headers = rest[2]
@@ -164,6 +182,7 @@ func Http_request(firstArg any, rest ...any) any {
 	if method == "" {
 		method = "GET"
 	}
+	egress.allowMetadata = allowMetadata
 	return func() any {
 		// A Task.timeout deadline refuses the call before it is sent when
 		// the deadline has passed, or when less than `minRemaining` ms is
@@ -189,6 +208,7 @@ func Http_request(firstArg any, rest ...any) any {
 // stops the call. Before v0.30.0 it was sent with context.Background(), so a
 // deadline-bound Http.request ran on until the client timeout.
 func httpRequestDo(method, url, body string, headers any, timeoutMs int, followRedirects bool, maxRedirects int, egress egressPolicy) any {
+	StackGuard()
 	ctx, cancel := httpOutboundContext()
 	defer cancel()
 	ctx = withEgressPolicy(ctx, egress)
@@ -309,7 +329,7 @@ func applyHttpHeaders(req *http.Request, headers any) {
 	}
 	if hm, ok := headers.(map[string]any); ok {
 		for k, v := range hm {
-			req.Header.Set(k, fmt.Sprintf("%v", v))
+			req.Header.Set(k, fmt.Sprintf("%v", stackShallow(v)))
 		}
 		return
 	}
@@ -325,8 +345,8 @@ func applyHttpHeaders(req *http.Request, headers any) {
 			v1 := iv.FieldByName("V1")
 			if v0.IsValid() && v1.IsValid() {
 				req.Header.Set(
-					fmt.Sprintf("%v", v0.Interface()),
-					fmt.Sprintf("%v", v1.Interface()),
+					fmt.Sprintf("%v", stackShallow(v0.Interface())),
+					fmt.Sprintf("%v", stackShallow(v1.Interface())),
 				)
 			}
 		}

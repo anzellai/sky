@@ -436,9 +436,8 @@ draft does not check for a low-order X25519 part; Sky refuses it, as
 and an honest X-Wing peer never sends one. `Hybrid.SecretKey` redacts itself
 like `Kx.SecretKey`. The primitives are Go's `crypto/mlkem`, `crypto/ecdh` and
 `crypto/sha3`, tested against the draft's vectors byte for byte. It runs in
-the Sky.Spa client under `App.withClientCrypto`. There is no hybrid Noise
-handshake yet: no published hybrid Noise pattern has interoperable test
-vectors.
+the Sky.Spa client under `App.withClientCrypto`. For a session, not a single
+key, use the hybrid Noise handshake below (`Noise.initiatorHybrid`).
 
 ### `Std.Crypto.Noise` — authenticated encrypted sessions
 
@@ -457,6 +456,35 @@ nonce. Tested against the cacophony IK vectors. See `sky doc Std.Crypto.Noise`.
 `Blake2s`) and speak `Noise_IK_25519_ChaChaPoly_BLAKE2s` with `Blake2s` (the
 hash WireGuard-family peers use). `Noise.protocolName` gives the protocol name
 of a suite. Both sides must use the same suite.
+
+**Hybrid post-quantum mode (v0.32.6).** `Noise.initiatorHybrid suite key
+serverPub prologue` / `Noise.responderHybrid suite key prologue` speak
+`Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256` (or `_BLAKE2s`): the IK pattern
+with the `hfs` modifier of the Noise extension "KEM-based Hybrid Forward
+Secrecy for Noise" (revision 1), and X-Wing (`Std.Crypto.Kx.Hybrid`,
+ML-KEM-768 + X25519) as the KEM:
+
+```
+<- s
+...
+-> e, es, e1, s, ss
+<- e, ee, ekem1, se
+```
+
+The initiator sends a fresh X-Wing public key in message 1 (encrypted), the
+responder encapsulates to it in message 2 (encrypted), and the X-Wing secret
+is mixed into the session keys. A recorded session stays secret while X25519
+or ML-KEM-768 holds ("harvest now, decrypt later"). Authentication is still
+the X25519 static keys, so the keys, `peer` and every later step are the same
+as the classical mode. Both sides must choose hybrid mode and the same suite:
+a hybrid side and a classical side never complete a handshake (the first
+`readMessage` is an `Err`). Message 1 is 1232 bytes longer, message 2 1136
+bytes longer. `Noise.hybridProtocolName` gives the name. It runs in the
+Sky.Spa client under `App.withClientCrypto`. The classical `initiator` /
+`responder` are unchanged byte for byte. No published hybrid vector set uses
+X-Wing, so the transcript is pinned by Sky's own vectors
+(`runtime-go/rt/testdata/noise/`), and the classical parts by the cacophony
+vectors.
 
 ### `Std.Crypto.Cpace` — password-authenticated key exchange (EXPERIMENTAL, awaiting external review)
 
@@ -1149,7 +1177,7 @@ deadline of the task that reads it.
 `WebSocket.connect` and `Std.Ai`) is checked on the address it really
 connects to, after DNS, at connect time and after each redirect. A cloud
 metadata or link-local address (169.254.0.0/16, fe80::/10, fd00:ec2::254,
-100.100.100.200) is refused unless the request has `Http.allowMetadata`.
+100.100.100.200) is always refused, with no opt-out.
 Private addresses are allowed, unless the request has `Http.publicOnly` or the
 operator set `SKY_HTTP_EGRESS=public`; `Http.allowPrivate` keeps them open
 under that variable. A refusal is `PermissionDenied` with the domain failure
@@ -3465,6 +3493,19 @@ a restart, is not shared between replicas, and cannot be stored in a
 Sky.Live model (the session store cannot save it). Two values are equal only
 when they are the same `Ref` / `Mutex` / `Queue`. `withLock` is not
 re-entrant. In a Sky.Spa app these calls run on the server.
+
+### `Std.Session` — server-only data for each session (v0.32.6)
+
+One typed record per web session, kept on the server and never sent to the
+browser. Declare it once with `App.withSessionState (Session.state codec
+fresh)` (or `Live.withSessionState`), then read it with `Session.get st` and
+change it with `Session.update f st` in a server arm. `get` gives the fresh
+value until the first write; `update` is atomic and returns the new value. A
+record is at most 16 KiB of JSON (`Session.withMaxBytes`), lives in the
+session store and ends with the session. Errors are in the domain `"session"`:
+`StoreUnavailable`, `TooLarge`, `Contended`, `NoSession`. The state type in
+the model, a `Msg` or a topic is `[E2020]`. See
+[skyspa/session-state.md](skyspa/session-state.md) and `sky doc Std.Session`.
 
 ### `Std.Breaker` — a circuit breaker for calls to another service (v0.30.0)
 

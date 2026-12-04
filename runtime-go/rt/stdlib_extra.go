@@ -110,6 +110,7 @@ func toSkySet(v any) SkySet {
 // when the source isn't a SkySet OR the target isn't a map-with-
 // interface-key shape. Caller can fall through to other narrowers.
 func skySetToMap(v any, targetTy reflect.Type) (reflect.Value, bool) {
+	StackGuard()
 	if v == nil || targetTy == nil {
 		return reflect.Value{}, false
 	}
@@ -168,6 +169,7 @@ func Set_member(v any, set any) any {
 }
 
 func Set_toList(set any) any {
+	StackGuard()
 	s := toSkySet(set)
 	out := make([]any, 0, s.items.Len())
 	s.items.Range(func(_ string, v any) bool {
@@ -201,6 +203,7 @@ func Set_size(set any) any {
 
 // Set_union inserts the smaller Set into the larger: O(m log n).
 func Set_union(a any, b any) any {
+	StackGuard()
 	sa, sb := toSkySet(a), toSkySet(b)
 	if sa.items.Len() < sb.items.Len() {
 		sa, sb = sb, sa
@@ -216,6 +219,7 @@ func Set_union(a any, b any) any {
 }
 
 func Set_intersect(a any, b any) any {
+	StackGuard()
 	bi := toSkySet(b).items
 	var keys []string
 	var vals []any
@@ -230,6 +234,7 @@ func Set_intersect(a any, b any) any {
 }
 
 func Set_diff(a any, b any) any {
+	StackGuard()
 	bi := toSkySet(b).items
 	var keys []string
 	var vals []any
@@ -326,7 +331,7 @@ type JsonValue struct {
 	raw any // string | int | float64 | bool | nil | []any | map[string]any
 }
 
-func JsonEnc_string(s any) any { return JsonValue{raw: fmt.Sprintf("%v", s)} }
+func JsonEnc_string(s any) any { return JsonValue{raw: fmt.Sprintf("%v", stackShallow(s))} }
 func JsonEnc_int(n any) any    { return JsonValue{raw: AsInt(n)} }
 func JsonEnc_float(n any) any  { return JsonValue{raw: AsFloat(n)} }
 func JsonEnc_bool(b any) any   { return JsonValue{raw: b} }
@@ -432,7 +437,7 @@ func JsonEnc_object(pairs any) any {
 		if t.V0 == nil {
 			continue
 		}
-		key := fmt.Sprintf("%v", t.V0)
+		key := fmt.Sprintf("%v", stackShallow(t.V0))
 		val := t.V1
 		obj.keys = append(obj.keys, key)
 		if jv, ok := val.(JsonValue); ok {
@@ -453,6 +458,7 @@ func JsonEnc_object(pairs any) any {
 // twice, and every Sky decoder refuses that object (a repeated key), so the
 // collision is an error at the reader, never a silent loss.
 func JsonEnc_dict(keyFn any, valFn any, d any) any {
+	StackGuard()
 	entries := asList(Dict_toList(d))
 	type member struct {
 		k string
@@ -557,7 +563,7 @@ func jsonValueKind(v any) string {
 	case map[string]any:
 		return "Object"
 	default:
-		return fmt.Sprintf("%T", v)
+		return fmt.Sprintf("%T", stackShallow(v))
 	}
 }
 
@@ -671,7 +677,7 @@ func extractErrMsg(result any) string {
 			}
 		}
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // messageFieldOf reads a string `Message` field out of any struct, however it
@@ -696,7 +702,8 @@ func messageFieldOf(v any) (string, bool) {
 }
 
 func JsonDec_decodeString(decoder any, input any) any {
-	s := fmt.Sprintf("%v", input)
+	StackGuard()
+	s := fmt.Sprintf("%v", stackShallow(input))
 	// UseNumber keeps JSON numbers as json.Number (their exact source text)
 	// instead of coercing every number to float64 at parse time. That coercion
 	// silently corrupts any integer beyond 2^53 (float64's exact-integer limit)
@@ -754,6 +761,7 @@ func jsonParseDocument(s string) (any, error) {
 // `encode` can write. A NaN or infinite Float, which `encode` cannot write,
 // reaches `float` as it is instead of failing.
 func JsonDec_decodeValue(decoder any, value any) any {
+	StackGuard()
 	tree, err := jsonDecodeTreeOf(value)
 	if err != nil {
 		return Err[any, any](ErrDecode("Json.Decode.decodeValue: " + err.Error()))
@@ -791,6 +799,7 @@ func jsonDupUnder(err error, segment string) error {
 }
 
 func jsonDecodeTreeAt(v any, depth int) (any, error) {
+	StackGuard()
 	switch x := v.(type) {
 	case JsonValue:
 		return jsonDecodeTreeAt(x.raw, depth)
@@ -856,9 +865,9 @@ func jsonDecodeTreeAt(v any, depth int) (any, error) {
 	}
 	// Any other leaf (a value a Codec or FFI put in the tree): read it as the
 	// JSON text it encodes to.
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(stackShallow(v))
 	if err != nil {
-		return nil, fmt.Errorf("a %T in the Value has no JSON form: %v", v, err)
+		return nil, fmt.Errorf("a %T in the Value has no JSON form: %v", stackShallow(v), err)
 	}
 	return jsonParseDocument(string(b))
 }
@@ -988,8 +997,9 @@ func JsonDec_bool() any {
 }
 
 func JsonDec_field(name any, inner any) any {
-	fieldName := fmt.Sprintf("%v", name)
+	fieldName := fmt.Sprintf("%v", stackShallow(name))
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		m, ok := v.(map[string]any)
 		if !ok {
 			return Err[any, any](ErrDecode(
@@ -1016,6 +1026,7 @@ func JsonDec_field(name any, inner any) any {
 func JsonDec_index(idx any, inner any) any {
 	i := AsInt(idx)
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		arr, ok := v.([]any)
 		if !ok {
 			return Err[any, any](ErrDecode(
@@ -1036,6 +1047,7 @@ func JsonDec_index(idx any, inner any) any {
 
 func JsonDec_list(inner any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		arr, ok := v.([]any)
 		if !ok {
 			return Err[any, any](ErrDecode("expected Array, got " + jsonValueKind(v)))
@@ -1125,6 +1137,7 @@ func JsonDec_dict(inner any) any {
 // (jsonMaxDepth), so it cannot grow the Go stack past that.
 func JsonDec_lazy(thunk any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		d := SkyCall(thunk, struct{}{})
 		dd, ok := d.(JsonDecoder)
 		if !ok {
@@ -1136,6 +1149,7 @@ func JsonDec_lazy(thunk any) any {
 
 func JsonDec_map(fn any, inner any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		if d, ok := inner.(JsonDecoder); ok {
 			r := d.run(v)
 			if sr, ok := r.(SkyResult[any, any]); ok {
@@ -1160,6 +1174,7 @@ func JsonDec_map(fn any, inner any) any {
 
 func JsonDec_andThen(fn any, inner any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		if d, ok := inner.(JsonDecoder); ok {
 			r := d.run(v)
 			if sr, ok := r.(SkyResult[any, any]); ok {
@@ -1184,6 +1199,7 @@ func JsonDec_andThen(fn any, inner any) any {
 // Tries each decoder in order, returns first Ok or composite Err.
 func JsonDec_oneOf(decoders any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		for _, d := range asList(decoders) {
 			if dd, ok := d.(JsonDecoder); ok {
 				r := dd.run(v)
@@ -1246,7 +1262,7 @@ func JsonDec_succeed(v any) any {
 }
 
 func JsonDec_fail(msg any) any {
-	m := fmt.Sprintf("%v", msg)
+	m := fmt.Sprintf("%v", stackShallow(msg))
 	return JsonDecoder{run: func(_ any) any {
 		// The Err payload MUST be a proper Error ADT (like every other
 		// decoder's failure — ErrDecode), NOT a bare string. `fromJson`
@@ -1268,10 +1284,11 @@ func JsonDec_fail(msg any) any {
 // ..." rather than "missing field c" with no context.
 func JsonDec_at(path any, inner any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		cur := v
 		traversed := ""
 		for _, seg := range asList(path) {
-			segStr := fmt.Sprintf("%v", seg)
+			segStr := fmt.Sprintf("%v", stackShallow(seg))
 			traversed += "." + segStr
 			m, ok := cur.(map[string]any)
 			if !ok {
@@ -1376,6 +1393,7 @@ func JsonDec_map5(fn, d1, d2, d3, d4, d5 any) any {
 
 // Helpers for decoder mapN.
 func runDec(d, v any) any {
+	StackGuard()
 	dd, ok := d.(JsonDecoder)
 	if !ok {
 		return Err[any, any](ErrDecode("expected decoder"))
@@ -1410,6 +1428,7 @@ func apply5(f, a, b, c, d, e any) any {
 // Applies (decoder for field name) to a function decoder.
 func JsonDecP_required(name any, inner any, fnDec any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		// Run fnDec to get a function
 		fd, ok := fnDec.(JsonDecoder)
 		if !ok {
@@ -1425,9 +1444,9 @@ func JsonDecP_required(name any, inner any, fnDec any) any {
 		if !ok {
 			return Err[any, any](ErrDecode("pipeline.required: expected object"))
 		}
-		fv, exists := m[fmt.Sprintf("%v", name)]
+		fv, exists := m[fmt.Sprintf("%v", stackShallow(name))]
 		if !exists {
-			return Err[any, any](ErrDecode("pipeline.required: missing field " + fmt.Sprintf("%v", name)))
+			return Err[any, any](ErrDecode("pipeline.required: missing field " + fmt.Sprintf("%v", stackShallow(name))))
 		}
 		innerDec, ok := inner.(JsonDecoder)
 		if !ok {
@@ -1446,6 +1465,7 @@ func JsonDecP_required(name any, inner any, fnDec any) any {
 // Pipeline.optional : String -> JsonDecoder a -> a -> JsonDecoder (a -> b) -> JsonDecoder b
 func JsonDecP_optional(name any, inner any, def any, fnDec any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		fd, ok := fnDec.(JsonDecoder)
 		if !ok {
 			return Err[any, any](ErrDecode("pipeline: fn decoder required"))
@@ -1463,7 +1483,7 @@ func JsonDecP_optional(name any, inner any, def any, fnDec any) any {
 		// is a schema change the caller must see.
 		var val any = def
 		if m, ok := v.(map[string]any); ok {
-			fieldName := fmt.Sprintf("%v", name)
+			fieldName := fmt.Sprintf("%v", stackShallow(name))
 			if fv, exists := m[fieldName]; exists {
 				innerR := runDec(inner, fv)
 				if !isErr(innerR) {
@@ -1480,6 +1500,7 @@ func JsonDecP_optional(name any, inner any, def any, fnDec any) any {
 // Pipeline.custom : JsonDecoder a -> JsonDecoder (a -> b) -> JsonDecoder b
 func JsonDecP_custom(inner any, fnDec any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		fd, ok := fnDec.(JsonDecoder)
 		if !ok {
 			return Err[any, any](ErrDecode("pipeline: fn decoder required"))
@@ -1505,6 +1526,7 @@ func JsonDecP_custom(inner any, fnDec any) any {
 // Pipeline.requiredAt : List String -> JsonDecoder a -> JsonDecoder (a -> b) -> JsonDecoder b
 func JsonDecP_requiredAt(path any, inner any, fnDec any) any {
 	return JsonDecoder{run: func(v any) any {
+		StackGuard()
 		fd, ok := fnDec.(JsonDecoder)
 		if !ok {
 			return Err[any, any](ErrDecode("pipeline: fn decoder required"))
@@ -1518,11 +1540,11 @@ func JsonDecP_requiredAt(path any, inner any, fnDec any) any {
 		for _, seg := range asList(path) {
 			m, ok := cur.(map[string]any)
 			if !ok {
-				return Err[any, any](ErrDecode("pipeline.requiredAt: expected object at " + fmt.Sprintf("%v", seg)))
+				return Err[any, any](ErrDecode("pipeline.requiredAt: expected object at " + fmt.Sprintf("%v", stackShallow(seg))))
 			}
-			fv, exists := m[fmt.Sprintf("%v", seg)]
+			fv, exists := m[fmt.Sprintf("%v", stackShallow(seg))]
 			if !exists {
-				return Err[any, any](ErrDecode("pipeline.requiredAt: missing " + fmt.Sprintf("%v", seg)))
+				return Err[any, any](ErrDecode("pipeline.requiredAt: missing " + fmt.Sprintf("%v", stackShallow(seg))))
 			}
 			cur = fv
 		}
@@ -1571,6 +1593,7 @@ func pipelineCallArg(a any, wantTy reflect.Type) reflect.Value {
 // func(any) any or func(any, any, ...) any — we dispatch via reflect.
 // Returns either the next partially-applied function or the final value.
 func pipelineApply(acc any, arg any) any {
+	StackGuard()
 	if acc == nil {
 		return nil
 	}
@@ -1585,7 +1608,7 @@ func pipelineApply(acc any, arg any) any {
 	// path below. Server behaviour is identical to the reflect partial.
 	if f2, ok := acc.(func(func(any) any, any) any); ok {
 		if fa, ok2 := arg.(func(any) any); ok2 {
-			return func(b any) any { return f2(fa, b) }
+			return func(b any) any { StackGuard(); return f2(fa, b) }
 		}
 	}
 	// Multi-arg Go function via reflect: take arg and produce a partial
@@ -1610,6 +1633,7 @@ func pipelineApply(acc any, arg any) any {
 	applied := []any{arg}
 	var build func([]any) any
 	build = func(collected []any) any {
+		StackGuard()
 		if len(collected) == n {
 			vs := make([]reflect.Value, n)
 			for i, a := range collected {
@@ -1622,6 +1646,7 @@ func pipelineApply(acc any, arg any) any {
 			return nil
 		}
 		return func(next any) any {
+			StackGuard()
 			return build(append(collected, next))
 		}
 	}
@@ -1636,16 +1661,16 @@ func Path_join(parts any) any {
 	ps := asList(parts)
 	segs := make([]string, len(ps))
 	for i, p := range ps {
-		segs[i] = fmt.Sprintf("%v", p)
+		segs[i] = fmt.Sprintf("%v", stackShallow(p))
 	}
 	return filepath.Join(segs...)
 }
 
-func Path_dir(p any) any  { return filepath.Dir(fmt.Sprintf("%v", p)) }
-func Path_base(p any) any { return filepath.Base(fmt.Sprintf("%v", p)) }
-func Path_ext(p any) any  { return filepath.Ext(fmt.Sprintf("%v", p)) }
+func Path_dir(p any) any  { return filepath.Dir(fmt.Sprintf("%v", stackShallow(p))) }
+func Path_base(p any) any { return filepath.Base(fmt.Sprintf("%v", stackShallow(p))) }
+func Path_ext(p any) any  { return filepath.Ext(fmt.Sprintf("%v", stackShallow(p))) }
 func Path_isAbsolute(p any) any {
-	return filepath.IsAbs(fmt.Sprintf("%v", p))
+	return filepath.IsAbs(fmt.Sprintf("%v", stackShallow(p)))
 }
 
 // P8/Path typed companions — direct string in, string/bool out.
@@ -1661,8 +1686,8 @@ func Path_joinT(parts []string) string { return filepath.Join(parts...) }
 // Use when constructing filesystem paths from user-supplied input to prevent
 // directory-traversal attacks.
 func Path_safeJoin(root any, rel any) any {
-	rootStr := fmt.Sprintf("%v", root)
-	relStr := fmt.Sprintf("%v", rel)
+	rootStr := fmt.Sprintf("%v", stackShallow(root))
+	relStr := fmt.Sprintf("%v", stackShallow(rel))
 
 	// Resolve the root to its absolute canonical form (does not follow
 	// symlinks — that would require os.Stat which may fail for non-existent
@@ -1718,7 +1743,7 @@ type HttpResponse struct {
 // splitting. Repeated keys keep the first value; malformed input
 // yields a best-effort partial result rather than an error.
 func Http_parseQuery(raw any) any {
-	values, _ := url.ParseQuery(fmt.Sprintf("%v", raw))
+	values, _ := url.ParseQuery(fmt.Sprintf("%v", stackShallow(raw)))
 	out := make(map[string]any, len(values))
 	for k, vs := range values {
 		if len(vs) > 0 {
@@ -1788,7 +1813,7 @@ var _ = json.Marshal
 // untrusted source (bytes off the wire, file contents, etc.) to other
 // Unicode-aware functions.
 func String_isValid(s any) any {
-	return utf8.ValidString(fmt.Sprintf("%v", s))
+	return utf8.ValidString(fmt.Sprintf("%v", stackShallow(s)))
 }
 
 // String.normalize : String -> String
@@ -1797,12 +1822,12 @@ func String_isValid(s any) any {
 // byte-wise, e.g. "café" composed (U+00E9) vs decomposed (e + U+0301) both
 // normalize to the composed form.
 func String_normalize(s any) any {
-	return norm.NFC.String(fmt.Sprintf("%v", s))
+	return norm.NFC.String(fmt.Sprintf("%v", stackShallow(s)))
 }
 
 // String.normalizeNFD : String -> String (decomposed form — useful for diacritic-insensitive search)
 func String_normalizeNFD(s any) any {
-	return norm.NFD.String(fmt.Sprintf("%v", s))
+	return norm.NFD.String(fmt.Sprintf("%v", stackShallow(s)))
 }
 
 // String.casefold : String -> String
@@ -1815,13 +1840,13 @@ func String_normalizeNFD(s any) any {
 func String_casefold(s any) any {
 	// strings.ToLower performs Unicode-aware lowercasing which is the closest
 	// stdlib approximation to simple case folding for comparison purposes.
-	return strings.ToLower(fmt.Sprintf("%v", s))
+	return strings.ToLower(fmt.Sprintf("%v", stackShallow(s)))
 }
 
 // String.equalFold : String -> String -> Bool
 // Case-insensitive Unicode-aware string equality.
 func String_equalFold(a any, b any) any {
-	return strings.EqualFold(fmt.Sprintf("%v", a), fmt.Sprintf("%v", b))
+	return strings.EqualFold(fmt.Sprintf("%v", stackShallow(a)), fmt.Sprintf("%v", stackShallow(b)))
 }
 
 // String.graphemes : String -> Int
@@ -1834,17 +1859,19 @@ func String_equalFold(a any, b any) any {
 //	"é" decomposed (e + ◌́) = 2 runes = 1 grapheme.
 //	"🇬🇧" (UK flag) = 2 regional-indicator code points = 1 grapheme.
 func String_graphemes(s any) any {
-	return uniseg.GraphemeClusterCount(fmt.Sprintf("%v", s))
+	return uniseg.GraphemeClusterCount(fmt.Sprintf("%v", stackShallow(s)))
 }
 
 // String.trimStart : String -> String (Unicode whitespace)
 func String_trimStart(s any) any {
-	return strings.TrimLeftFunc(fmt.Sprintf("%v", s), unicodeIsSpace)
+	StackGuard()
+	return strings.TrimLeftFunc(fmt.Sprintf("%v", stackShallow(s)), unicodeIsSpace)
 }
 
 // String.trimEnd : String -> String
 func String_trimEnd(s any) any {
-	return strings.TrimRightFunc(fmt.Sprintf("%v", s), unicodeIsSpace)
+	StackGuard()
+	return strings.TrimRightFunc(fmt.Sprintf("%v", stackShallow(s)), unicodeIsSpace)
 }
 
 // unicodeIsSpace wraps unicode.IsSpace for use with strings.TrimXxxFunc.

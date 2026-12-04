@@ -53,6 +53,7 @@ func testModeValueOn(v string) bool {
 }
 
 func initTestMode() {
+	StackGuard()
 	testModeOnce.Do(func() {
 		if !testModeValueOn(os.Getenv("SKY_TEST_MODE")) {
 			return
@@ -83,7 +84,7 @@ func initTestMode() {
 				testSeedSet = true
 			}
 		}
-		testRng = mrand.New(mrand.NewSource(seed))
+		testRng = mrand.New(mrand.NewSource(seed)) // #nosec G404 -- a seeded generator for a reproducible fixture, not a secret
 
 		testLogCapturePath = os.Getenv("SKY_TEST_LOG_CAPTURE")
 	})
@@ -142,7 +143,7 @@ func testCaptureLog(line string) {
 	if !testModeActive() || testLogCapturePath == "" {
 		return
 	}
-	if f, err := os.OpenFile(testLogCapturePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+	if f, err := os.OpenFile(testLogCapturePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil { // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 		_, _ = f.WriteString(line + "\n")
 		_ = f.Close()
 	}

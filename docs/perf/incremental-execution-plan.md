@@ -171,7 +171,7 @@ after the sweep fetched and mirrored the dependencies.
 
 ## Broader codec domain: review findings
 
-The isolated FacePlan `web:app` build passes with the cycle 3 compiler. The
+The isolated private-app `web:app` build passes with the cycle 3 compiler. The
 generated encoder receives no proof capsule: its blank is an alias to the
 application's initial-model binding. Following that alias is admissible only
 when resolved definitions prove a terminating literal-data graph. Do not infer
@@ -285,7 +285,7 @@ This is a partial scaling improvement. Changed snapshots below the cap still
 join and write all persisted bytes. Changed large fields still require their
 full encoding. Large protected identity projections use reference fallback.
 Models containing ADTs, erased/foreign values or unsupported containers still
-use reference execution. FacePlan's broader model is not yet covered, and view
+use reference execution. The private app's broader model is not yet covered, and view
 execution is unchanged. General incremental storage, broader compiler-owned
 metadata and automatic view/collection work remain required.
 
@@ -361,12 +361,12 @@ The next concrete granularity gap is a changed nested form inside a large closed
 Editor record. Root-only summaries reencode that entire Editor, including
 unchanged sibling product lists. The next PIV decomposes closed records and
 nominal Maybe while keeping lists atomic and unknown root effects ordered.
-Source inspection of the isolated FacePlan copy suggests Page and one tuple
+Source inspection of the isolated private-app copy suggests Page and one tuple
 counts list are its nonclosed root fields; generated runtime evidence is still
 required before asserting application activation.
 
 
-A private synthetic wasm probe passed against the existing generated FacePlan Go
+A private synthetic wasm probe passed against the existing generated private-app Go
 model and current production runtime. Its exact canonical Full body was checked
 before a test-only Prepare/Finish factorization was supplied. The Full parameter
 and model representations match. At both 1K and 10K synthetic patient rows, 274

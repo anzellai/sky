@@ -1122,7 +1122,7 @@ pub const CORPUS_WITNESS_EXPECTED: u64 = 16;
 /// still identical (137 shared, one full-rebuild fallback). This is a tier-only
 /// exact-count ratchet — it drifted undetected because only the release/T1
 /// harness checks the count; see the per-PR-ratchet work (v1 release hardening).
-pub const SHARED_WORLD_EXPECTED: u64 = 197; // 197 in v0.32.0, measured by the `shared-world` gate (release run 45943970807): +5 reject files db_decoder_is_not_a_json_decoder.sky ([E2001], Std.Db.Decode has its own Decoder), refutable_function_param.sky, refutable_lambda_param.sky, refutable_let_destructure.sky, refutable_let_function_param.sky ([E3001], a binder pattern must match every value); 192 in v0.31.0, measured by the `shared-world` gate: +1 dir examples/78-i18n-booking; 191 in v0.30.0, measured by the `shared-world` gate: +5 reject files routed_page_routeless_on_navigate_record.sky, routed_page_routeless_on_navigate_int.sky, routed_page_routeless_on_navigate_string.sky, routed_page_raw_live_on_navigate.sky, routed_page_raw_spa_on_navigate.sky ([E2001], the `withOnNavigate` page has the model's page type); 186 in v0.30.0, measured by the `shared-world` gate: +4 reject files routed_page_custom_type_helper.sky, routed_page_custom_type_helper_unannotated.sky, routed_page_custom_type_record_field.sky, routed_page_served_by_generic_helper.sky ([E2001], the check at the served app); 182 in v0.30.0, measured by the `shared-world` gate: +5 reject files routed_page_let_local_helper.sky, routed_page_let_lambda_helper.sky, routed_page_let_alias_of_helper.sky, routed_page_let_record_helper.sky, routed_page_nested_let_helper.sky ([E2001], a routing helper bound in a let); 177 in v0.30.0, measured by the `shared-world` gate: +6 reject files routed_page_not_model_page_type.sky, routed_page_through_generic_helper.sky, routed_page_raw_generic_helper.sky, routed_page_raw_live.sky, routed_page_raw_spa_routes.sky, routed_page_raw_spa_not_found.sky ([E2001], a routed page has the model's page type); 171 in v0.30.0, measured by the `shared-world` gate: +1 reject file undefined_type_in_record_alias.sky; 170: +1 reject file ui_html_takes_html.sky ([E2001], `Ui.html` takes an `Html msg`, v0.29.11); 169: +1 dir examples/77-demo-expenses; 168 in v0.29.0 repo tidy: -2 dirs examples/simple and examples/test_pkg (removed);  170 in v0.29.0 batch C: +4 reject files value_cycle_top_level.sky, value_cycle_in_let.sky ([E1018]), regex_invalid_literal.sky ([E2014]), regex_pattern_string_form.sky ([E2001]); 166 at the merge of v0.27.18 into the v0.28.0 branch: 164 + 2 reject files constructor_clash_expression.sky + constructor_clash_pattern.sky ([E1017]); measured 164 by the `shared-world` gate at the merge of v0.28.0 phases 4 and 5: +1 dir examples/74-ai-cloud; measured 163 by the `shared-world` gate in v0.28.0 phase 5: +1 dir examples/75-ai-everywhere; measured 162 by the `shared-world` gate at the merge of v0.28.0 phase 3: +1 dir examples/73-ai-train; measured 161 by the `shared-world` gate in v0.28.0 phase 2 part C: +1 dir examples/72-ai-support-desk, +1 reject file ai_eval_passed_is_opaque.sky; measured 159 by the `shared-world` gate at the merge of the two v0.28.0 phase 2 parts (156 + the 3 dataset examples); +3 dirs: examples/68-ai-dataset, 69-ai-scrub, 70-ai-synthetic (v0.28.0 phase 2 part A); +1 dir: examples/71-ai-registry (Std.Ai.Registry, v0.28.0 phase 2 part B, renumbered from 68 at the merge); +5 reject files: value_restriction_*.sky (S3a), bounds_*.sky (S3b), pattern_ctor_too_many_args.sky (S3d) — v0.27.0 final batch; +1 reject file: ffi_kernel_through_another_qualifier.sky (`Webview.kernel` is [E1011], v0.27.0 judge round 2); +1 reject file: ffi_go_type_is_not_an_app_type.sky (a Go FFI type keeps its identity, v0.27.0 round 5); +1 reject file: let_application_not_generalised.sky (the let-generalisation value restriction, v0.27.0 round 3); +1 dir: examples/65-metadata-service (v1 B5); +1 dir: examples/66-slack-agent (Std.Ai capstone); +1 dir: examples/67-durable-counter (App.withDurable demo); +1 reject file: unknown_operator_bang_equals.sky ([E1014], v0.25.17); +1 reject file: dangling_export_value.sky ([E1015], v0.25.19); +4 reject files: ffi_result_*.sky + ffi_sky_ffi_call_is_stdlib_only.sky (v0.27.0 FFI Result enforcement)
+pub const SHARED_WORLD_EXPECTED: u64 = 208; // 208 in v0.32.6, measured by the `shared-world` gate on 2026-12-04: +11 reject files under ty/tests/reject/corpus (case_budget, case_cons_only, case_msg_page_pair, case_nested_ctor, case_record_nested, case_tuple_missing, eq_on_function, eq_on_secret, topic_computed_string, unknown_pattern_ctor_case_arm, unknown_pattern_ctor_lambda); 197 in v0.32.0, measured by the `shared-world` gate (release run 45943970807): +5 reject files db_decoder_is_not_a_json_decoder.sky ([E2001], Std.Db.Decode has its own Decoder), refutable_function_param.sky, refutable_lambda_param.sky, refutable_let_destructure.sky, refutable_let_function_param.sky ([E3001], a binder pattern must match every value); 192 in v0.31.0, measured by the `shared-world` gate: +1 dir examples/78-i18n-booking; 191 in v0.30.0, measured by the `shared-world` gate: +5 reject files routed_page_routeless_on_navigate_record.sky, routed_page_routeless_on_navigate_int.sky, routed_page_routeless_on_navigate_string.sky, routed_page_raw_live_on_navigate.sky, routed_page_raw_spa_on_navigate.sky ([E2001], the `withOnNavigate` page has the model's page type); 186 in v0.30.0, measured by the `shared-world` gate: +4 reject files routed_page_custom_type_helper.sky, routed_page_custom_type_helper_unannotated.sky, routed_page_custom_type_record_field.sky, routed_page_served_by_generic_helper.sky ([E2001], the check at the served app); 182 in v0.30.0, measured by the `shared-world` gate: +5 reject files routed_page_let_local_helper.sky, routed_page_let_lambda_helper.sky, routed_page_let_alias_of_helper.sky, routed_page_let_record_helper.sky, routed_page_nested_let_helper.sky ([E2001], a routing helper bound in a let); 177 in v0.30.0, measured by the `shared-world` gate: +6 reject files routed_page_not_model_page_type.sky, routed_page_through_generic_helper.sky, routed_page_raw_generic_helper.sky, routed_page_raw_live.sky, routed_page_raw_spa_routes.sky, routed_page_raw_spa_not_found.sky ([E2001], a routed page has the model's page type); 171 in v0.30.0, measured by the `shared-world` gate: +1 reject file undefined_type_in_record_alias.sky; 170: +1 reject file ui_html_takes_html.sky ([E2001], `Ui.html` takes an `Html msg`, v0.29.11); 169: +1 dir examples/77-demo-expenses; 168 in v0.29.0 repo tidy: -2 dirs examples/simple and examples/test_pkg (removed);  170 in v0.29.0 batch C: +4 reject files value_cycle_top_level.sky, value_cycle_in_let.sky ([E1018]), regex_invalid_literal.sky ([E2014]), regex_pattern_string_form.sky ([E2001]); 166 at the merge of v0.27.18 into the v0.28.0 branch: 164 + 2 reject files constructor_clash_expression.sky + constructor_clash_pattern.sky ([E1017]); measured 164 by the `shared-world` gate at the merge of v0.28.0 phases 4 and 5: +1 dir examples/74-ai-cloud; measured 163 by the `shared-world` gate in v0.28.0 phase 5: +1 dir examples/75-ai-everywhere; measured 162 by the `shared-world` gate at the merge of v0.28.0 phase 3: +1 dir examples/73-ai-train; measured 161 by the `shared-world` gate in v0.28.0 phase 2 part C: +1 dir examples/72-ai-support-desk, +1 reject file ai_eval_passed_is_opaque.sky; measured 159 by the `shared-world` gate at the merge of the two v0.28.0 phase 2 parts (156 + the 3 dataset examples); +3 dirs: examples/68-ai-dataset, 69-ai-scrub, 70-ai-synthetic (v0.28.0 phase 2 part A); +1 dir: examples/71-ai-registry (Std.Ai.Registry, v0.28.0 phase 2 part B, renumbered from 68 at the merge); +5 reject files: value_restriction_*.sky (S3a), bounds_*.sky (S3b), pattern_ctor_too_many_args.sky (S3d) — v0.27.0 final batch; +1 reject file: ffi_kernel_through_another_qualifier.sky (`Webview.kernel` is [E1011], v0.27.0 judge round 2); +1 reject file: ffi_go_type_is_not_an_app_type.sky (a Go FFI type keeps its identity, v0.27.0 round 5); +1 reject file: let_application_not_generalised.sky (the let-generalisation value restriction, v0.27.0 round 3); +1 dir: examples/65-metadata-service (v1 B5); +1 dir: examples/66-slack-agent (Std.Ai capstone); +1 dir: examples/67-durable-counter (App.withDurable demo); +1 reject file: unknown_operator_bang_equals.sky ([E1014], v0.25.17); +1 reject file: dangling_export_value.sky ([E1015], v0.25.19); +4 reject files: ffi_result_*.sky + ffi_sky_ffi_call_is_stdlib_only.sky (v0.27.0 FFI Result enforcement)
 
 /// The corpus manifest is the ONLY membership authority (v2 §3.1). This gate
 /// fails when the generator and the checked-in manifest disagree, so a generator
@@ -3473,7 +3473,15 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// 1480 + 15 = 1495: `tests/Crypto/HybridTest` (v0.32.6 `Std.Crypto.Kx.Hybrid`,
 /// X-Wing: a draft vector, the round trip, implicit rejection, refusals,
 /// redaction).
-pub const SKY_SUITES_EXPECTED: u64 = 1495;
+///
+/// 1495 + 10 = 1505: `tests/Crypto/NoiseHybridTest` (v0.32.6 hybrid Noise,
+/// IKhfs with X-Wing: round trips on both suites, sizes, names, refusal of a
+/// classical peer both ways, of another suite and of a changed message).
+///
+/// 1505 + 3 = 1508: `tests/Std/SessionTest` (#374 `Std.Session`: `get`,
+/// `update` and a `withMaxBytes` state outside a web request are the typed
+/// `session` / `NoSession` error).
+pub const SKY_SUITES_EXPECTED: u64 = 1508;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.
@@ -4051,7 +4059,10 @@ pub fn lsp(ctx: &GateCtx) -> GateOutcome {
 /// (`surfaces_total` 206 -> 209): `stdlib.Std.I18n`, `stdlib.Std.I18n.Format`
 /// and `stdlib.Std.Html.Document`, covered by the I18n tests and conformance,
 /// the Go document tests and the `i18n-e2e` / `document-e2e` browser gates.
-pub const COVERAGE_LEDGER_EXPECTED: u64 = 213;
+/// 213 -> 216 in v0.32.6, measured by the `coverage-ledger` gate on
+/// 2026-12-04 (`surfaces_total` 209 -> 212): `stdlib.Std.Csp`,
+/// `stdlib.Std.Hsts` and `stdlib.Std.Crypto.Kx.Hybrid`.
+pub const COVERAGE_LEDGER_EXPECTED: u64 = 216;
 
 /// `xtask coverage-ledger --check`, run in-process.
 ///
@@ -4118,7 +4129,7 @@ pub const KERNEL_MEMBERS_EXPECTED: u64 = 116;
 /// `sky-stdlib/Std/Office/Xlsx.sky` and `Std/Office/Docx.sky`. 402 -> 403:
 /// `sky-stdlib/Std/Image/Canvas.sky`. 403 -> 401: `examples/simple` and
 /// `examples/test_pkg` removed in the v0.29.0 repo tidy.
-pub const FMT_CLEAN_EXPECTED: u64 = 413; // 411 -> 413 in v0.32.6 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
+pub const FMT_CLEAN_EXPECTED: u64 = 414; // 413 -> 414 in v0.32.6 (measured 2026-12-04): sky-stdlib/Std/Crypto/Kx/Hybrid.sky; 411 -> 413 in v0.32.6 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
 
 /// Every tracked `.sky` file in scope is already `sky fmt`-clean.
 pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
@@ -4439,6 +4450,81 @@ pub fn erasure_path_uses_an_index(ctx: &GateCtx) -> GateOutcome {
 /// with every loop added to the runtime, and the exact-count rule exists to
 /// catch a body that stopped asserting, not to track the tree's size.
 pub const PERIODIC_LOOP_AUDIT_EXPECTED: u64 = 2;
+
+/// The four counts `tools/stackguard-lint` prints, each of which must be 0.
+pub const STACK_GUARD_LINT_EXPECTED: u64 = 4;
+
+/// v0.32.6 C4: every runtime function that can take part in a recursion (in a
+/// recursive group of its package's call graph, calling a function value, or
+/// handing a function to another package) opens with a stack guard, and every
+/// argument of a recursive standard-library walk (fmt, encoding/json, gob,
+/// xml, reflect.DeepEqual, templates) that can nest without a bound goes
+/// through the depth check. Checked for linux/amd64, darwin/arm64 (cgo),
+/// windows/amd64 and js/wasm by `tools/stackguard-lint`, which also caps every
+/// runtime stack frame at 64 KiB (the slack the guard leaves under the cap).
+pub fn stack_guard_lint(ctx: &GateCtx) -> GateOutcome {
+    let tool = ctx.repo_root.join("tools/stackguard-lint");
+    let rt = ctx.repo_root.join("runtime-go");
+    let out = Command::new("go")
+        .arg("run")
+        .arg(".")
+        .arg(&rt)
+        .current_dir(&tool)
+        .env_remove("GOFLAGS")
+        .stdin(std::process::Stdio::null())
+        .output();
+    let o = match out {
+        Ok(o) => o,
+        Err(e) => {
+            return GateOutcome::new(
+                false,
+                0,
+                format!(
+                    "could not run tools/stackguard-lint: {e}. Install the Go toolchain \
+                     (https://go.dev/dl/): this gate type-checks the Go runtime."
+                ),
+            )
+        }
+    };
+    let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
+    let Some(line) = stdout
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("STACKGUARD-LINT "))
+    else {
+        return GateOutcome::new(
+            false,
+            0,
+            format!(
+                "tools/stackguard-lint printed no verdict line (exit {:?}):\nstdout:\n{}\nstderr:\n{}",
+                o.status.code(),
+                super::layer2::tail(&stdout, 40),
+                super::layer2::tail(&stderr, 40)
+            ),
+        );
+    };
+    let mut counted = 0u64;
+    let mut ok = o.status.success();
+    for part in line.split_whitespace() {
+        if let Some((_, n)) = part.split_once('=') {
+            counted += 1;
+            if n != "0" {
+                ok = false;
+            }
+        }
+    }
+    let detail = if ok {
+        format!("runtime stack guards complete: {line}")
+    } else {
+        format!(
+            "runtime code that can recurse without a stack guard: {line}\n{}\n\
+             Run `go run ./tools/stackguard-lint -fix runtime-go` to insert the guards, \
+             or mark a bounded unit `// sky:depth-bound <reason>`.",
+            super::layer2::tail(&stdout, 60)
+        )
+    };
+    GateOutcome::new(ok, counted, detail)
+}
 
 pub fn periodic_loops_recover_per_cycle(ctx: &GateCtx) -> GateOutcome {
     go_runtime_gate(

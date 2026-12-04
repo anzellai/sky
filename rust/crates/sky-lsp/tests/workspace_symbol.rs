@@ -1,5 +1,5 @@
 //! In-process coverage for `workspace/symbol` (multi-file navigation — the
-//! symbol picker the SkyDeploy dashboard relies on). Driven directly against the
+//! symbol picker the private deploy platform dashboard relies on). Driven directly against the
 //! `sky_lsp::Analysis` engine (the same path `main.rs`'s `symbol` handler calls),
 //! across a TWO-module workspace so the cross-file enumeration is exercised.
 

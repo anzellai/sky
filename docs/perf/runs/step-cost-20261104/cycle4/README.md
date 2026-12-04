@@ -26,5 +26,5 @@ reference path exceeded the default single-action timeout when sending all ten
 oversized-model characters together. Ten single-character actions preserve the
 same messages and assertions under unchanged browser/memory deadlines.
 
-The wider FacePlan model still needs ADT/container certification and storage/view
+The wider private-app model still needs ADT/container certification and storage/view
 work. No private-app performance improvement is claimed by this synthetic gate.

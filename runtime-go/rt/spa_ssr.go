@@ -26,7 +26,7 @@ import (
 // boot path knows the HTML was server-rendered and takes the hydrate branch
 // (rather than today's wipe-and-rebuild spaMount). Its presence ALSO means an
 // embedded model blob (#sky-model) is available to prime spaModel.
-const spaSSRMarker = "data-sky-ssr"
+const spaSSRMarker = "data-sky-ssr" // #nosec G101 -- a name or a fixture value, not a credential
 
 // spaDecodeModelBlob turns the SSR-embedded `#sky-model` JSON blob back into the
 // TYPED initial model by applying the app's model DECODER (design §4.5). The
@@ -111,6 +111,7 @@ const spaSSRNoScriptCSS = `<noscript><style>html[data-sky-hydrating]{cursor:auto
 // spaSSRHtmlOpen is the <html> start tag of an SSR page. lang="en" is the
 // default for an app with no Spa.withDocument; Spa_ssrWithDocument replaces
 // the whole tag with the app's attributes (document_attrs.go).
+// #nosec G101 -- a name or a fixture value, not a credential
 const spaSSRHtmlOpen = `<html lang="en" data-sky-hydrating="1">`
 
 // spaSSRHtmlOpenWith is the <html> start tag with the app's attributes. The
@@ -200,6 +201,7 @@ const spaSeedFieldsMarker = "data-sky-seed-fields"
 // field name is a Sky identifier, so it never needs HTML escaping; anything
 // else is dropped rather than written into the attribute.
 func spaSeedFieldsAttr(fields []string) string {
+	StackGuard()
 	seen := map[string]bool{}
 	var out []string
 	for _, f := range fields {

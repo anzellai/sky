@@ -203,6 +203,7 @@ func stampLiveOriginTab(tab string) func() {
 
 // withLiveOriginTab runs fn with tab stamped as the origin tab.
 func withLiveOriginTab(tab string, fn func()) {
+	StackGuard()
 	restore := stampLiveOriginTab(tab)
 	defer restore()
 	fn()
@@ -318,6 +319,7 @@ func (s *liveSession) sseConnKicked(id uint64) <-chan struct{} {
 // other connection of the session. Closed connections are removed from the
 // fan-out set at once, so no later frame reaches them.
 func (s *liveSession) rotateSSEConns(keepTab string, fr sseFrame) {
+	StackGuard()
 	s.sseConnMu.Lock()
 	var keep, drop []*sseConn
 	for id, c := range s.sseConns {
@@ -352,6 +354,7 @@ func (s *liveSession) rotateSSEConns(keepTab string, fr sseFrame) {
 // rotateSessionLocked moves sess to a fresh id. PRECONDITION: the caller
 // holds sess.mu. Returns the new id.
 func (app *liveApp) rotateSessionLocked(sess *liveSession, originTab string) string {
+	StackGuard()
 	old := sess.currentSID()
 	if app == nil || app.store == nil || old == "" {
 		return old
@@ -380,6 +383,9 @@ func (app *liveApp) rotateSessionLocked(sess *liveSession, originTab string) str
 	// store write of the session (persistSession, the idle-evict persist),
 	// so none of them can write the session back under the old id.
 	sess.storeMu.Lock()
+	// A change of user starts a fresh Std.Session state (#374): the state
+	// of the old identity never follows the session to the new one.
+	sess.stateSlot.clear()
 	app.store.rekeySession(old, newSid, sess)
 	sess.setSID(newSid)
 	sess.storeMu.Unlock()
@@ -411,13 +417,14 @@ func (app *liveApp) rotateSessionLocked(sess *liveSession, originTab string) str
 		app.setupSubscriptions(sess)
 	}
 
-	// Purge the handler window (live_view_version.go). The renders sent
-	// before the rotation were seen by every tab of the old id, a planted
-	// one included; a click made on one of them must not act in the
-	// rotated session. The next render starts a new window; a click on an
-	// older render is a desync and the tab resyncs. The current map
+	// Close the handler window to the old id (live_view_version.go). The
+	// renders sent before the rotation were seen by every tab of the old id,
+	// a planted one included; a click on one of them acts only for a request
+	// bound by the new cookie (resolveHandlerFor), which only the victim's
+	// browser holds. Another tab of that browser keeps its render; a request
+	// with the old cookie gets a desync and resyncs. The current map
 	// (sess.handlers) stays for a client that sends no view id.
-	sess.handlerGens = nil
+	sess.rotEpoch++
 
 	payload, _ := json.Marshal(map[string]string{"ticket": ticket})
 	sess.rotateSSEConns(originTab, sseFrame{event: "rotate", data: string(payload)})
@@ -545,6 +552,7 @@ type boundSession struct {
 // requesting tab, which may exchange an old cookie only when it is the tab
 // that rotated.
 func (app *liveApp) resolveBoundSession(r *http.Request, claimed, tab string) boundSession {
+	StackGuard()
 	if app == nil || r == nil || app.store == nil {
 		return boundSession{verdict: sessionLost}
 	}
@@ -701,6 +709,7 @@ func (app *liveApp) pageSessionFromToken(w http.ResponseWriter, r *http.Request)
 // alias record. A request that already carries a live cookie gets its own id
 // back, so a retried exchange is harmless.
 func (app *liveApp) handleRotate(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -819,6 +828,7 @@ func Live_endSession(_ any) any {
 		// so the teardown can run here, before the Task returns: the next
 		// request with the old cookie already finds nothing.
 		sid := sess.currentSID()
+		sess.stateSlot.clear()
 		sess.markDone()
 		if app != nil && app.store != nil && sid != "" {
 			app.store.Delete(sid)

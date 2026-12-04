@@ -580,7 +580,9 @@ holds to the trust report (`sky-out/spa-trust.txt`, `docs/skyspa/auto-split.md`
 §7). It builds the app for `web:app`, runs the backend on a free port with a
 throwaway SQLite database (`DATABASE_URL`), and counts each server effect a
 request makes: every database statement, `Std.Auth` operation, outbound HTTP
-call and file operation (the runtime writes them to the file
+call, file operation and `Std.Session` store read or write
+(`session.state-read` / `session.state-write`, v0.32.6) (the runtime writes
+them to the file
 `SKY_SPA_FORGE_EFFECTS` names, which `sky fuzz` sets; an internal handoff, not
 a setting). Then:
 

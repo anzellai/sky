@@ -487,7 +487,7 @@ func TestRedirectLocal_RefusesAnAbsoluteURL(t *testing.T) {
 	}
 }
 
-// ── Session rotation purges the handler window ────────────────────────
+// ── Session rotation closes the handler window to the old id ──────────
 
 func TestRotation_PurgesTheHandlerWindow(t *testing.T) {
 	restore := withEnvVars(t, "dev", "")
@@ -505,10 +505,14 @@ func TestRotation_PurgesTheHandlerWindow(t *testing.T) {
 		t.Fatal("fixture: the render is not held")
 	}
 	app.rotateSessionLocked(sess, "")
-	_, stillHeld := sess.resolveHandler("view-before-sign-in", "h-old")
+	_, oldCookieResolves := sess.resolveHandlerFor("view-before-sign-in", "h-old", false)
+	_, newCookieResolves := sess.resolveHandlerFor("view-before-sign-in", "h-old", true)
 	sess.mu.Unlock()
-	if stillHeld {
-		t.Fatal("a handler of a render made before the rotation still resolves after it")
+	if oldCookieResolves {
+		t.Fatal("a handler of a render made before the rotation resolves for a request without the new cookie")
+	}
+	if !newCookieResolves {
+		t.Fatal("a handler of a render made before the rotation does not resolve for the victim's other tab (new cookie)")
 	}
 }
 

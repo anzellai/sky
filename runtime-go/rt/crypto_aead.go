@@ -67,7 +67,7 @@ func readBytes(v any) []byte {
 	case []byte:
 		return s
 	default:
-		return []byte(fmt.Sprintf("%v", v))
+		return []byte(fmt.Sprintf("%v", stackShallow(v)))
 	}
 }
 
@@ -105,7 +105,7 @@ func Crypto_aesGcmDecrypt(key any, encoded any) any {
 	if err != nil {
 		return Err[any, any](ErrInvalidInput(err.Error()))
 	}
-	buf, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", encoded))
+	buf, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", stackShallow(encoded)))
 	if err != nil {
 		return Err[any, any](ErrInvalidInput("Crypto.aesGcmDecrypt: invalid base64: " + err.Error()))
 	}
@@ -158,7 +158,7 @@ func Crypto_chacha20Decrypt(key any, encoded any) any {
 	if err != nil {
 		return Err[any, any](ErrInvalidInput(err.Error()))
 	}
-	buf, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", encoded))
+	buf, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", stackShallow(encoded)))
 	if err != nil {
 		return Err[any, any](ErrInvalidInput("Crypto.chacha20Decrypt: invalid base64: " + err.Error()))
 	}
@@ -185,6 +185,7 @@ func Crypto_chacha20Decrypt(key any, encoded any) any {
 // at this one boundary); the derived key IS a secret, so it is returned
 // wrapped in a Secret — it feeds straight into aesGcmEncrypt's Secret key.
 func Crypto_aesKeyFromPassword(password any, salt any) any {
+	StackGuard()
 	s := readBytes(salt)
 	warnLegacyPbkdf()
 	warnShortSalt(s)
@@ -193,6 +194,7 @@ func Crypto_aesKeyFromPassword(password any, salt any) any {
 
 // Crypto.chachaKeyFromPassword : Secret -> String -> Secret
 func Crypto_chachaKeyFromPassword(password any, salt any) any {
+	StackGuard()
 	s := readBytes(salt)
 	warnLegacyPbkdf()
 	warnShortSalt(s)
@@ -219,6 +221,7 @@ var shortSaltWarning sync.Once
 var legacyPbkdfWarning sync.Once
 
 func warnLegacyPbkdf() {
+	StackGuard()
 	legacyPbkdfWarning.Do(func() {
 		log.Printf("[sky.crypto] WARNING: Crypto.aesKeyFromPassword / chachaKeyFromPassword are deprecated " +
 			"(PBKDF2 at a fixed 100 000 iterations, below OWASP's 600 000). Keep them only to read old data; " +
@@ -227,6 +230,7 @@ func warnLegacyPbkdf() {
 }
 
 func warnShortSalt(salt []byte) {
+	StackGuard()
 	if len(salt) >= strongKdfMinSalt {
 		return
 	}
@@ -247,6 +251,7 @@ var strongKdfSlots = make(chan struct{}, runtime.NumCPU())
 // CPU time: it runs behind a process-wide limit of one derivation per CPU.
 func Crypto_keyFromPasswordStrong(opts any, password any) any {
 	return func() any {
+		StackGuard()
 		iters := AsInt(Field(opts, "Iterations"))
 		salt := readBytes(Field(opts, "Salt"))
 		if iters < strongKdfMinIterations || iters > strongKdfMaxIterations {
@@ -310,7 +315,7 @@ func Bytes_slice(start any, end any, b any) any {
 // Bytes.toString : Bytes -> Maybe String
 // Returns Nothing if the bytes are not valid UTF-8.
 func Bytes_toString(b any) any {
-	s := fmt.Sprintf("%v", b)
+	s := fmt.Sprintf("%v", stackShallow(b))
 	if !utf8.ValidString(s) {
 		return Nothing[any]()
 	}
@@ -320,7 +325,7 @@ func Bytes_toString(b any) any {
 // Bytes.fromHex : String -> Maybe Bytes
 // Case-insensitive; odd-length input returns Nothing.
 func Bytes_fromHex(s any) any {
-	raw := fmt.Sprintf("%v", s)
+	raw := fmt.Sprintf("%v", stackShallow(s))
 	if len(raw)%2 != 0 {
 		return Nothing[any]()
 	}
@@ -339,7 +344,7 @@ func Bytes_toHex(b any) any {
 
 // Bytes.fromBase64 : String -> Maybe Bytes
 func Bytes_fromBase64(s any) any {
-	dec, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", s))
+	dec, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", stackShallow(s)))
 	if err != nil {
 		return Nothing[any]()
 	}

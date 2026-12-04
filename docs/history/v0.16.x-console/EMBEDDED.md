@@ -119,7 +119,7 @@ Explicit opt-out. Mount no console surface at all. Telemetry buffers + exporter 
 
 ## URL handshake — one-shot, for iframe embedding
 
-For SkyDeploy-style scenarios (control-plane embeds the console iframe with a short-lived URL token), v0.16.0 preserves the JWT-in-URL pattern from v0.15.x's `console_auth.go` but hardens it:
+For a private deploy platform-style scenarios (control-plane embeds the console iframe with a short-lived URL token), v0.16.0 preserves the JWT-in-URL pattern from v0.15.x's `console_auth.go` but hardens it:
 
 - One-shot enforced via server-side `sync.Map` of seen `jti` claims. Replays denied.
 - `aud` claim must match the runtime's build ID — not just any HS256-signed blob with the right secret.
@@ -167,7 +167,7 @@ This is its own v0.16.0 deliverable; doesn't block on console-specific work.
 
 **Apps that set `SKY_CONSOLE_EMBED=on` in v0.15.x:** still works. v0.16.0 adds `SKY_CONSOLE_AUTH` requirement in production; default `token`, set `SKY_CONSOLE_TOKEN` to enable.
 
-**Apps that use SkyDeploy's Pro+ JWT pattern:** still works. The JWT-in-URL handshake is preserved with the new one-shot hardening.
+**Apps that use a private deploy platform's Pro+ JWT pattern:** still works. The JWT-in-URL handshake is preserved with the new one-shot hardening.
 
 **New in v0.16.0**: apps can set `consoleAuth` field on `Live.app` to gate the console behind their existing session middleware. sky-lang.org's `src/Auth/Console.sky` (the 100-line JWT-mint pattern from tonight) can be deleted post-v0.16.0 deploy.
 

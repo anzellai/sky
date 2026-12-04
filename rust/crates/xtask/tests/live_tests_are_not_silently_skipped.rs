@@ -721,6 +721,20 @@ fn go_runtime_live_probes_go_through_the_go_live_gate() {
 /// file is the test's file and its text occurs on the skip's line.
 const GO_SKIPS_ALLOWED: &[(&str, &str, &str)] = &[
     (
+        "stack_guard_test.go",
+        "no stackhi implementation on this target",
+        "a platform fact, not an environment: the stack bound is read in assembly \
+         on amd64, arm64 and wasm only; any other target keeps the depth counters, \
+         which the same test asserts before it skips",
+    ),
+    (
+        "stack_guard_test.go",
+        "the stack is not measured on this target",
+        "a platform fact, not an environment: the byte budget exists only where \
+         the stack is measured (amd64, arm64, wasm); TestStackSelfTestPassesWhereImplemented \
+         fails the run on such a target whose measurement does not hold",
+    ),
+    (
         "ai_train_test.go",
         "process group handling is Unix",
         "a platform fact, not an environment: the trainer runs in a session of its \

@@ -8,7 +8,7 @@ import "testing"
 // A string error survives until the result flows into a concrete
 // TaskCoerceT[Error, _] — then ResultCoerce's Err branch runs
 // coerceInner[Error](string) and panics ("source string cannot be
-// cast to target rt.SkyADT"). This is exactly how the `skydeploy`
+// cast to target rt.SkyADT"). This is exactly how a private deploy platform
 // CLI crashed at the `gcloud builds submit` step: Process_run
 // returned Err[any,any](string).
 func TestKernelErrorsAreErrorAdt(t *testing.T) {

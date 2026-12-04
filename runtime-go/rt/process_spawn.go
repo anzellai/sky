@@ -202,6 +202,7 @@ func registerBeforeChildKill(name string, fn func()) {
 // runBeforeChildKill runs the registered owners, LIFO. A panicking one is
 // contained: the process is exiting, and the children must still end.
 func runBeforeChildKill() {
+	StackGuard()
 	procBeforeExitKillMu.Lock()
 	list := append([]namedStopper(nil), procBeforeExitKill...)
 	procBeforeExitKillMu.Unlock()
@@ -209,7 +210,7 @@ func runBeforeChildKill() {
 		func(s namedStopper) {
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Fprintf(os.Stderr, "[sky.shutdown] child owner %q panicked: %v\n", s.name, r)
+					fmt.Fprintf(os.Stderr, "[sky.shutdown] child owner %q panicked: %v\n", s.name, stackShallow(r))
 				}
 			}()
 			s.fn()
@@ -313,6 +314,7 @@ func procStartErrorFor(fn, program string, err error) any {
 
 // spawnProcess starts the child and its pump + reaper goroutines.
 func spawnProcess(s procSpec) (*procHandle, any) {
+	StackGuard()
 	if s.program == "" {
 		return nil, ErrInvalidInput("Process.spawn: the program name is empty")
 	}
@@ -324,7 +326,7 @@ func spawnProcess(s procSpec) (*procHandle, any) {
 	if s.pty && s.stdinSet {
 		return nil, ErrInvalidInput("Process.spawn: withStdin needs plain pipes, not a PTY: write to a PTY child with Process.write")
 	}
-	cmd := exec.Command(s.program, s.args...)
+	cmd := exec.Command(s.program, s.args...) // #nosec G204 -- Process.run / spawn: the program and arguments the Sky program chose, no shell
 	cmd.Dir = s.cwd
 	cmd.Env = procEnviron(s)
 	// The tree cookie (process_tree.go) lets close find a descendant that
@@ -520,6 +522,7 @@ func spawnProcess(s procSpec) (*procHandle, any) {
 // wait for). The deferred close runs on every path, so the slave is never
 // leaked and the master always reaches EOF.
 func (h *procHandle) releasePtySlave() {
+	StackGuard()
 	if h.ptySlave == nil {
 		return
 	}
@@ -532,6 +535,7 @@ func (h *procHandle) releasePtySlave() {
 	for time.Now().Before(deadline) {
 		queued := 0
 		periodic.Guard("process.pty-drain", periodicReport, func() error {
+			StackGuard()
 			queued = probe(h.ptySlave)
 			return nil
 		})
@@ -548,6 +552,7 @@ func (h *procHandle) releasePtySlave() {
 
 // closePtySlave closes the parent's PTY slave once. Idempotent.
 func (h *procHandle) closePtySlave() {
+	StackGuard()
 	if h.ptySlave == nil {
 		return
 	}
@@ -579,6 +584,7 @@ func (h *procHandle) isClosed() bool {
 // Idempotent. Bounded: a child that ignores SIGKILL cannot exist, but the
 // wait is still capped so a stuck kernel cannot hang the caller.
 func (h *procHandle) shutdown() {
+	StackGuard()
 	h.closeOnce.Do(func() {
 		h.mu.Lock()
 		h.closed = true
@@ -625,6 +631,7 @@ func (h *procHandle) shutdown() {
 // every runtime exit path (ExitProcess, LogPanicAndExit, the shutdown drain).
 // The owners registered with registerBeforeChildKill end theirs first.
 func killAllChildProcesses() {
+	StackGuard()
 	runBeforeChildKill()
 	var hs []*procHandle
 	procRegistry.Range(func(_, v any) bool {
@@ -948,7 +955,7 @@ func (h *procHandle) releaseSub() {
 // pump emits Output events in order, then Exited once the child exited and
 // its output is drained. Resumes from the cursor a previous Sub left.
 func (h *procHandle) pump(stop <-chan struct{}, emit func(ev any) bool) {
-	runSourceCycles("process.events", stop, func() bool { return h.pumpCycle(stop, emit) })
+	runSourceCycles("process.events", stop, func() bool { StackGuard(); return h.pumpCycle(stop, emit) })
 }
 
 // pumpCycle emits what is available, or waits for a change. It reports true
@@ -1027,6 +1034,7 @@ func (deadSource) pump(stop <-chan struct{}, emit func(ev any) bool) {}
 
 // procLiveHandles lists live handle ids, for tests.
 func procLiveHandles() []int64 {
+	StackGuard()
 	var ids []int64
 	procRegistry.Range(func(k, _ any) bool {
 		ids = append(ids, k.(int64))

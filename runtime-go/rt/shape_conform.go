@@ -44,6 +44,7 @@ type shapeNode struct {
 }
 
 func parseShape(s string) (shapeNode, string, string) {
+	StackGuard()
 	i := 0
 	for i < len(s) && (s[i] >= 'A' && s[i] <= 'Z' || s[i] >= 'a' && s[i] <= 'z') {
 		i++
@@ -75,8 +76,9 @@ func parseShape(s string) (shapeNode, string, string) {
 }
 
 func conformsShape(v any, s shapeNode, at string) string {
+	StackGuard()
 	bad := func(want string) string {
-		return fmt.Sprintf("%s: want %s, got %T (%v)", orRoot(at), want, v, short(v))
+		return fmt.Sprintf("%s: want %s, got %T (%v)", orRoot(at), want, stackShallow(v), short(v))
 	}
 	rv := reflect.ValueOf(v)
 	switch s.con {
@@ -206,7 +208,7 @@ func orRoot(at string) string {
 }
 
 func short(v any) string {
-	s := fmt.Sprintf("%v", v)
+	s := fmt.Sprintf("%v", stackShallow(v))
 	if len(s) > 80 {
 		s = s[:80] + "…"
 	}

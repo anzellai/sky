@@ -153,6 +153,10 @@ struct Project {
     source: PathBuf,
     /// The sub-directory of the copy that `sky build` runs in.
     sub: Option<&'static str>,
+    /// The source the base compiler builds, when it differs from `source`:
+    /// a generated app without the builders the base does not know
+    /// ([`base_variant`]).
+    base_source: Option<PathBuf>,
 }
 
 /// The outcome of a run.
@@ -414,6 +418,7 @@ fn projects(root: &Path, scratch: &Path) -> (Vec<Project>, Vec<String>) {
             label: format!("examples/{n}"),
             source: examples.join(&n),
             sub: None,
+            base_source: None,
         });
     }
     for (n, entries) in MANUAL_SPLIT {
@@ -422,6 +427,7 @@ fn projects(root: &Path, scratch: &Path) -> (Vec<Project>, Vec<String>) {
                 label: format!("examples/{n}/{sub}"),
                 source: examples.join(n),
                 sub: Some(sub),
+                base_source: None,
             });
         }
     }
@@ -437,11 +443,13 @@ fn projects(root: &Path, scratch: &Path) -> (Vec<Project>, Vec<String>) {
             point_free: false,
             tuple_results: false,
         };
-        match bench_app::write(params, &dir) {
-            Ok(_) => out.push(Project {
+        let base_dir = scratch.join("gen").join(format!("bench-spa-{n}-base"));
+        match bench_app::write(params, &dir).and_then(|_| base_variant(&dir, &base_dir)) {
+            Ok(()) => out.push(Project {
                 label: format!("bench-spa-{n}"),
                 source: dir,
                 sub: None,
+                base_source: Some(base_dir),
             }),
             Err(e) => problems.push(format!("bench-spa-{n}: bench-gen: {e}")),
         }
@@ -521,9 +529,11 @@ fn compare(
     used: &mut [bool],
 ) -> Result<(usize, usize), String> {
     let work = scratch.join("work").join(p.label.replace('/', "__"));
-    let run = |sky: &Path| -> Result<(Option<i32>, BTreeMap<String, Vec<u8>>, String), String> {
+    let run = |sky: &Path,
+               source: &Path|
+     -> Result<(Option<i32>, BTreeMap<String, Vec<u8>>, String), String> {
         let _ = std::fs::remove_dir_all(&work);
-        copy_tree(&p.source, &work).map_err(|e| format!("copy: {e}"))?;
+        copy_tree(source, &work).map_err(|e| format!("copy: {e}"))?;
         let dir = match p.sub {
             Some(s) => work.join(s),
             None => work.clone(),
@@ -531,8 +541,9 @@ fn compare(
         let (code, log) = build(sky, &dir, &scratch.join("build.log"))?;
         Ok((code, collect(&work)?, log))
     };
-    let (base_code, base_files, base_log) = run(base)?;
-    let (head_code, head_files, head_log) = run(head)?;
+    let (base_code, base_files, base_log) =
+        run(base, p.base_source.as_deref().unwrap_or(&p.source))?;
+    let (head_code, head_files, head_log) = run(head, &p.source)?;
     let _ = std::fs::remove_dir_all(&work);
     if base_code != head_code {
         return Err(format!(
@@ -564,7 +575,10 @@ fn compare(
         }
     }
     for k in head_files.keys().filter(|k| !base_files.contains_key(*k)) {
-        diffs.push(format!("only the tree wrote {k}"));
+        match added_file(&p.label, k, ledger) {
+            Some(j) => used[j] = true,
+            None => diffs.push(format!("only the tree wrote {k}")),
+        }
     }
     if diffs.is_empty() {
         return Ok((head_files.len(), accepted_lines));
@@ -653,6 +667,54 @@ const NOT_COPIED: &[&str] = &[
     ".skydata",
     "node_modules",
 ];
+
+/// The `Std.App` builders new since [`BASE_TAG`] that the generated Sky.Spa
+/// bench app declares. The base compiler's client build refuses a builder it
+/// does not know, and it needs none of these declarations (v0.32.6 made a
+/// guard or `withPublicRpc` mandatory for a server arm, P10b). So the base
+/// builds the same app without these lines, and the tree's extra emission
+/// for them must still pass the ledger.
+pub const BASE_UNKNOWN_BUILDERS: &[&str] = &["App.withPublicRpc", "App.withClientInput"];
+
+/// Write `base_dir`: a copy of the generated app `dir` whose `src/Main.sky`
+/// has no `|> <builder> [...]` line for a [`BASE_UNKNOWN_BUILDERS`] builder.
+/// Fails when such a line is missing, so the variant cannot silently equal
+/// the source.
+fn base_variant(dir: &Path, base_dir: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_dir_all(base_dir);
+    copy_tree(dir, base_dir).map_err(|e| format!("copy: {e}"))?;
+    let main = base_dir.join("src").join("Main.sky");
+    let text = std::fs::read_to_string(&main).map_err(|e| format!("{}: {e}", main.display()))?;
+    let (kept, dropped) = drop_builder_lines(&text, BASE_UNKNOWN_BUILDERS);
+    if dropped != BASE_UNKNOWN_BUILDERS.len() {
+        return Err(format!(
+            "{}: expected one line for each of {} to drop, dropped {dropped}",
+            main.display(),
+            BASE_UNKNOWN_BUILDERS.join(", ")
+        ));
+    }
+    std::fs::write(&main, kept).map_err(|e| format!("{}: {e}", main.display()))
+}
+
+/// `text` without its `|> <builder> ...` lines, and how many it dropped.
+pub fn drop_builder_lines(text: &str, builders: &[&str]) -> (String, usize) {
+    let mut out = String::with_capacity(text.len());
+    let mut dropped = 0;
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        let named = t.strip_prefix("|> ").is_some_and(|rest| {
+            builders
+                .iter()
+                .any(|b| rest.strip_prefix(b).is_some_and(|r| r.starts_with(' ')))
+        });
+        if named {
+            dropped += 1;
+        } else {
+            out.push_str(line);
+        }
+    }
+    (out, dropped)
+}
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
@@ -967,6 +1029,37 @@ fn ensure_tag(root: &Path, notes: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// Patches to the [`BASE_TAG`] compiler's source that let it carry `HEAD`'s
+/// runtime at all. Each is `(file, old, new, reason)`; `old` must occur
+/// exactly once in the base, or the build fails naming it. None may change
+/// what the base emits: they change only which runtime files it copies.
+pub const BASE_PATCHES: &[(&str, &str, &str, &str)] = &[(
+    "rust/crates/project/src/build.rs",
+    "} else if name_s.ends_with(\".go\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
+    "} else if name_s.ends_with(\".go\") || name_s.ends_with(\".s\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
+    "v0.32.6 C4: rt/stackhi reads the stack bound in Go assembly (stackhi_<arch>.s). \
+     The base copies only .go runtime files, so every app it built failed with \
+     `missing function body`. The tree copies both (project::build::is_rt_source).",
+)];
+
+/// Apply [`BASE_PATCHES`] to the base worktree at `src`.
+fn apply_base_patches(src: &Path) -> Result<(), String> {
+    for (file, old, new, _) in BASE_PATCHES {
+        let p = src.join(file);
+        let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let n = text.matches(old).count();
+        if n != 1 {
+            return Err(format!(
+                "base patch for {file}: the text to replace occurs {n} time(s) in {BASE_TAG}, \
+                 expected exactly 1"
+            ));
+        }
+        std::fs::write(&p, text.replacen(old, new, 1))
+            .map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    Ok(())
+}
+
 /// The [`BASE_TAG`] compiler built with `HEAD`'s [`EMBED_TREES`] overlaid.
 ///
 /// `rust/crates/ffi/build.rs` stages the embedded runtime and stdlib from the
@@ -998,6 +1091,9 @@ fn build_base(root: &Path) -> Result<(PathBuf, String), String> {
         let id = git(root, &["rev-parse", &format!("HEAD:{t}")], &[])?;
         key.push(id.trim().chars().take(12).collect::<String>());
     }
+    // The patch level of [`BASE_PATCHES`] is part of the key, so a base built
+    // before a patch was added is never reused.
+    key.push(format!("p{}", BASE_PATCHES.len()));
     let key = key.join("-");
     let cache = cache_root()?.join(format!("{BASE_TAG}-overlay"));
     let bin_dir = cache.join("bin");
@@ -1039,6 +1135,7 @@ fn build_base(root: &Path) -> Result<(PathBuf, String), String> {
                 extra
             ));
         }
+        apply_base_patches(&src)?;
         let log = cache.join("build.log");
         let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
@@ -1152,6 +1249,10 @@ pub struct Accept {
     /// A rule entry ([`RULES`]): `project` and `file` are `*`, and `old` /
     /// `new` are unused.
     pub rule: Option<String>,
+    /// `added = "true"`: the tree writes `file` and the base does not (a new
+    /// output of the tree's compiler). `old` / `new` are unused, `project`
+    /// names one project.
+    pub added: bool,
 }
 
 /// The rules an `[[accept]]` entry may name.
@@ -1160,7 +1261,286 @@ pub const RULES: &[&str] = &[
     "spa-rpc-route-limit",
     "spa-error-redact",
     "recursion-depth-guard",
+    "stack-guard",
+    "spa-security-boot",
 ];
+
+/// The Go declarations the v0.32.6 Sky.Spa security boot step brings into a
+/// split backend: `spaServerConfig_` (P10b, 38c351888) runs
+/// `App.applySecurity` with the app's `App.withPublicRpc` /
+/// `App.withClientInput` (PB, eda6959b9), and that reaches these `Std.App`,
+/// `Sky.Config`, `Std.Admission`, `Std.Html.Document` and
+/// `Std.Live.Console` declarations, which the base never emits. Measured on
+/// the generated bench Sky.Spa app. Each name is stripped only where the base
+/// does not declare it.
+pub const SPA_SECURITY_BOOT_DECLS: &[&str] = &[
+    "Sky_Config_Database",
+    "Sky_Config_Database_Sqlite_V",
+    "Sky_Config_Database_Postgres_V",
+    "Sky_Config_Database_Sqlite",
+    "Sky_Config_Database_Postgres",
+    "Sky_Config_LogFormat",
+    "Sky_Config_LogLevel",
+    "Sky_Config_Telemetry",
+    "Sky_Config_Telemetry_Otlp_V",
+    "Sky_Config_Telemetry_Otlp",
+    "Std_Admission_Decision",
+    "Std_Admission_Decision_Admit",
+    "Std_Admission_Decision_Throttle",
+    "Std_Admission_Decision_Shed",
+    "Std_Admission_Load_R",
+    "Std_Admission_Load",
+    "Std_Admission_Policy",
+    "Std_Admission_Policy_Policy",
+    "Std_Admission_RouteClass",
+    "Std_App_App",
+    "Std_App_App_App",
+    "Std_App_BaseConfig_R",
+    "Std_App_BaseConfig",
+    "Std_App_Config",
+    "Std_App_Config_WebConfig",
+    "Std_App_Config_DesktopConfig",
+    "Std_App_Config_TabletConfig",
+    "Std_App_Config_MobileConfig",
+    "Std_App_Config_TerminalConfig",
+    "Std_App_DesktopOpts_R",
+    "Std_App_DesktopOpts",
+    "Std_App_DurableWiring_R",
+    "Std_App_DurableWiring",
+    "Std_App_MobileOpts_R",
+    "Std_App_MobileOpts",
+    "Std_App_SessionTransport",
+    "Std_App_TerminalOpts_R",
+    "Std_App_TerminalOpts",
+    "Std_App_ViewImpl",
+    "Std_App_ViewImpl_ViewUi",
+    "Std_App_ViewImpl_ViewHtml",
+    "Std_App_ViewImpl_ViewString",
+    "Std_App_WebOpts_R",
+    "Std_App_WebOpts",
+    "Std_Html_Document_Attribute",
+    "Std_Html_Document_Attribute_Attribute",
+    "Std_Live_Console_Identity_R",
+    "Std_Live_Console_Identity",
+    "Main_spaServerConfig___caf",
+    "Main_spaServerConfig___cafInit",
+    "Main_spaServerConfig_",
+    "Std_App_withPublicRpc",
+    "Std_App_withSecurity_",
+    "Std_App_webDefaults__caf",
+    "Std_App_webDefaults__cafInit",
+    "Std_App_webDefaults",
+    "Std_App_withClientInput",
+    "Std_App_applySecurity",
+    "Std_App_securityIn_",
+    // Its depth twin, stripped only where the base has no securityIn_ at
+    // all (recursion-depth-guard removes the wrapper and reads the twin back
+    // where the base has the function).
+    "Std_App_securityIn___skyrec",
+    "Std_App_securityBlank___caf",
+    "Std_App_securityBlank___cafInit",
+    "Std_App_securityBlank_",
+    "Std_App_cli",
+    "Std_App_noDurableWiring__caf",
+    "Std_App_noDurableWiring__cafInit",
+    "Std_App_noDurableWiring",
+    "Std_App_baseDefaults__caf",
+    "Std_App_baseDefaults__cafInit",
+    "Std_App_baseDefaults",
+];
+
+/// The Sky lines of the security boot step: the generated declaration (in
+/// the synthesised app and the split backend) and the two builders the app
+/// itself declares (the bench app's `src/Main.sky`).
+const SPA_SECURITY_BOOT_SKY_DECL: &str = "spaServerConfig_ =";
+const SPA_SECURITY_BOOT_SKY_BUILDERS: &[&str] =
+    &["|> App.withPublicRpc [", "|> App.withClientInput ["];
+
+/// The top-level Go name a line declares or registers, when it is one of
+/// [`SPA_SECURITY_BOOT_DECLS`]: `func N(`, `func N[`, `func (N) …`,
+/// `func (v N) …`, `type N …`, `var N …`, and a one-line `func init()` that
+/// registers N (`"main.N"`, `RegisterEnum("N"`, `RegisterGobType(N{}` or
+/// `N[any]{}`).
+fn security_boot_decl(line: &str) -> Option<&'static str> {
+    let ident = |r: &str| -> String {
+        r.chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect()
+    };
+    let named = if let Some(r) = line.strip_prefix("func init() { ") {
+        if let Some(i) = r.find("\"main.") {
+            ident(&r[i + 6..])
+        } else if let Some(i) = r.find("RegisterEnum(\"") {
+            ident(&r[i + 14..])
+        } else if let Some(i) = r.find("RegisterGobType(") {
+            ident(&r[i + 16..])
+        } else {
+            return None;
+        }
+    } else if let Some(r) = line.strip_prefix("func (") {
+        let inner = r.split(')').next().unwrap_or("");
+        ident(inner.rsplit(' ').next().unwrap_or(""))
+    } else if let Some(r) = line
+        .strip_prefix("func ")
+        .or_else(|| line.strip_prefix("type "))
+        .or_else(|| line.strip_prefix("var "))
+    {
+        ident(r)
+    } else {
+        return None;
+    };
+    SPA_SECURITY_BOOT_DECLS
+        .iter()
+        .copied()
+        .find(|n| *n == named)
+}
+
+/// The enum type a `const (` block at `lines[i]` declares (its first member
+/// line is `\t<T>_<Ctor> <T> = iota`), when it is one of
+/// [`SPA_SECURITY_BOOT_DECLS`].
+fn security_boot_const(lines: &[&str], i: usize) -> Option<&'static str> {
+    if lines[i] != "const (" {
+        return None;
+    }
+    let first = lines.get(i + 1)?.trim();
+    let ty = first.split(' ').nth(1)?;
+    first
+        .ends_with(" = iota")
+        .then(|| SPA_SECURITY_BOOT_DECLS.iter().copied().find(|n| *n == ty))
+        .flatten()
+}
+
+/// Remove the security boot step's additions from a tree file (Go or Sky):
+/// each declaration of [`SPA_SECURITY_BOOT_DECLS`] that `base` does not
+/// declare (a whole block up to its closing `}` / `)` at column 0), the Sky
+/// `spaServerConfig_ =` declaration and the app's `withPublicRpc` /
+/// `withClientInput` builder lines, where `base` has none of them. A run of
+/// removed lines takes the blank lines that follow it, so the blank lines
+/// before it separate the kept neighbours as in the base. True when it removed
+/// any.
+pub fn strip_security_boot(base: &str, lines: &mut Vec<&str>) -> bool {
+    let base_lines: Vec<&str> = base.lines().collect();
+    let base_names: std::collections::BTreeSet<&str> = (0..base_lines.len())
+        .filter_map(|i| {
+            security_boot_const(&base_lines, i).or_else(|| security_boot_decl(base_lines[i]))
+        })
+        .collect();
+    let base_declares = |n: &str| base_names.contains(n);
+    let sky_decl_in_base = base.lines().any(|l| l == SPA_SECURITY_BOOT_SKY_DECL);
+    let builders_in_base = base.lines().any(|l| {
+        SPA_SECURITY_BOOT_SKY_BUILDERS
+            .iter()
+            .any(|b| l.trim_start().starts_with(b))
+    });
+    // The length of the block a strippable line starts, else 0.
+    let block = |ls: &[&str], i: usize| -> usize {
+        let l = ls[i];
+        if let Some(n) = security_boot_const(ls, i).or_else(|| security_boot_decl(l)) {
+            // A depth twin goes only with its function: where the base has the
+            // function, the twin is read back by recursion-depth-guard.
+            if base_declares(n) || base_declares(n.trim_end_matches("__skyrec")) {
+                return 0;
+            }
+            if l.ends_with('{') || l.ends_with('(') {
+                return ls[i..]
+                    .iter()
+                    .position(|x| *x == "}" || *x == ")")
+                    .map_or(0, |e| e + 1);
+            }
+            return 1;
+        }
+        if l == SPA_SECURITY_BOOT_SKY_DECL && !sky_decl_in_base {
+            return 1 + ls[i + 1..]
+                .iter()
+                .take_while(|x| x.starts_with(' ') && !x.trim().is_empty())
+                .count();
+        }
+        if !builders_in_base
+            && SPA_SECURITY_BOOT_SKY_BUILDERS
+                .iter()
+                .any(|b| l.trim_start().starts_with(b))
+        {
+            return 1;
+        }
+        0
+    };
+    let before = lines.len();
+    let mut out: Vec<&str> = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let n = block(lines, i);
+        if n == 0 {
+            out.push(lines[i]);
+            i += 1;
+            continue;
+        }
+        // A builder line sits inside the app's pipeline: it takes no blank
+        // line with it.
+        if SPA_SECURITY_BOOT_SKY_BUILDERS
+            .iter()
+            .any(|b| lines[i].trim_start().starts_with(b))
+        {
+            i += 1;
+            continue;
+        }
+        // A run: removable blocks and the blank lines between and after them.
+        let mut j = i + n;
+        loop {
+            let mut k = j;
+            while k < lines.len() && lines[k].is_empty() {
+                k += 1;
+            }
+            let m = if k < lines.len() { block(lines, k) } else { 0 };
+            if m == 0 {
+                j = k;
+                break;
+            }
+            j = k + m;
+        }
+        i = j;
+    }
+    *lines = out;
+    lines.len() != before
+}
+
+/// `line` without the security boot step's call in the boot sequence
+/// (`spaServerConfig_, ` in Sky, `Main_spaServerConfig_(), ` in Go) and, on
+/// the `rt.RegisterSkyGobTypes` line, without the `<T>{}` entries of the
+/// [`SPA_SECURITY_BOOT_DECLS`] types, as the base emitted it; `None` when it
+/// has none.
+pub fn undo_security_boot(line: &str) -> Option<String> {
+    let mut out = line.to_string();
+    for x in ["Main_spaServerConfig_(), ", "spaServerConfig_, "] {
+        out = out.replace(x, "");
+    }
+    if out.starts_with("func init() { rt.RegisterSkyGobTypes([]any{") {
+        for n in SPA_SECURITY_BOOT_DECLS {
+            out = out.replace(&format!(", {n}{{}}"), "");
+            out = out.replace(&format!("{{{n}{{}}, "), "{");
+        }
+    }
+    (out != line).then_some(out)
+}
+
+/// The statement the v0.32.6 C4 stack byte guard puts at the entry of a
+/// function or closure (`lower/src/lower/rec_depth.rs`, `guard_stack`).
+const STACK_GUARD_STMT: &str = "rt.StackGuard()";
+
+/// `line` without the inline stack guard of a one-line closure
+/// (`{ rt.StackGuard(); return … }`), as the base emitted it; `None` when it
+/// has none.
+pub fn undo_stack_guard(line: &str) -> Option<String> {
+    let inline = format!("{STACK_GUARD_STMT}; ");
+    line.contains(&inline).then(|| line.replace(&inline, ""))
+}
+
+/// Remove every whole line that is only the stack guard statement (the entry
+/// of a multi-line function or closure). True when it removed any.
+pub fn strip_stack_guard_lines(lines: &mut Vec<&str>) -> bool {
+    let before = lines.len();
+    lines.retain(|l| l.trim() != STACK_GUARD_STMT);
+    lines.len() != before
+}
 
 /// Does `rule` accept the base line `old` becoming the tree line `new`?
 pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
@@ -1168,6 +1548,8 @@ pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
         "checked-int-ops" => undo_checked_int(new).is_some_and(|u| u == old),
         "spa-rpc-route-limit" => undo_rpc_route_limit(new).is_some_and(|u| u == old),
         "recursion-depth-guard" => undo_rec_guard(new).is_some_and(|u| u == old),
+        "stack-guard" => undo_stack_guard(new).is_some_and(|u| u == old),
+        "spa-security-boot" => undo_security_boot(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
             match undone {
@@ -1190,6 +1572,8 @@ fn rule_undo(rule: &str, line: &str) -> Option<String> {
         "spa-rpc-route-limit" => undo_rpc_route_limit(line),
         "spa-error-redact" => undo_spa_error_redact(line),
         "recursion-depth-guard" => undo_rec_guard(line),
+        "stack-guard" => undo_stack_guard(line),
+        "spa-security-boot" => undo_security_boot(line),
         _ => None,
     }
 }
@@ -1375,7 +1759,11 @@ pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (Strin
             continue;
         };
         let (funcs, exact) = rule_additions(rule);
-        let mut removed = rule == "recursion-depth-guard" && strip_rec_guard_lines(&mut lines);
+        let mut removed = (rule == "recursion-depth-guard" && strip_rec_guard_lines(&mut lines))
+            || (rule == "stack-guard"
+                && !base.lines().any(|l| l.contains(STACK_GUARD_STMT))
+                && strip_stack_guard_lines(&mut lines))
+            || (rule == "spa-security-boot" && strip_security_boot(base, &mut lines));
         for f in funcs {
             let start = format!("func {f}(");
             if base.lines().any(|l| l.starts_with(&start)) {
@@ -1781,6 +2169,7 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
         "new_sha256",
         "reason",
         "rule",
+        "added",
     ];
     const REQUIRED: &[&str] = &["base_tag", "project", "file", "reason"];
     let mut out = Vec::new();
@@ -1797,7 +2186,33 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
             }
         }
         let rule = m.remove("rule");
+        let added = match m.remove("added").as_deref() {
+            None => false,
+            Some("true") => true,
+            Some(v) => {
+                return Err(format!(
+                    "{LEDGER}:{line}: `added` is \"true\" or absent, not `{v}`"
+                ))
+            }
+        };
+        if added
+            && (rule.is_some()
+                || ["old", "old_sha256", "new", "new_sha256"]
+                    .iter()
+                    .any(|k| m.contains_key(*k))
+                || m.get("project").map(String::as_str) == Some("*")
+                || m.get("file").map(String::as_str) == Some("*"))
+        {
+            return Err(format!(
+                "{LEDGER}:{line}: an `added` entry names one project and one file \
+                 and has no `rule`, `old` or `new`"
+            ));
+        }
         let (old, new) = match &rule {
+            _ if added => (
+                LineMatch::Text(String::new()),
+                LineMatch::Text("added file".to_string()),
+            ),
             Some(r) => {
                 if !RULES.contains(&r.as_str()) {
                     return Err(format!(
@@ -1854,6 +2269,7 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
             new,
             reason: take("reason"),
             rule,
+            added,
         };
         for (k, v) in [
             ("base_tag", &e.base_tag),
@@ -2013,6 +2429,7 @@ pub fn accepted(
         let hit = ledger.iter().position(|e| {
             e.base_tag == BASE_TAG
                 && e.rule.is_none()
+                && !e.added
                 && e.project == project
                 && e.file == file
                 && e.old.matches(x)
@@ -2040,7 +2457,13 @@ pub fn accepted(
                     line = u;
                     by.push(j);
                 }
-                if r == "spa-error-redact" && line != *x && same_but_wire_hash(x, &line) {
+            }
+            // The Sky.Spa wire hash is compared once every rewrite is undone,
+            // whatever the order of the entries.
+            if line != *x && same_but_wire_hash(x, &line) {
+                if let Some(j) = ledger.iter().position(|e| {
+                    e.base_tag == BASE_TAG && e.rule.as_deref() == Some("spa-error-redact")
+                }) {
                     by.push(j);
                     line = x.to_string();
                 }
@@ -2070,6 +2493,13 @@ pub fn accepted(
         used[j] = true;
     }
     Ok(n)
+}
+
+/// The `added` entry that accepts the tree writing `file` in `project`.
+pub fn added_file(project: &str, file: &str, ledger: &[Accept]) -> Option<usize> {
+    ledger
+        .iter()
+        .position(|e| e.added && e.base_tag == BASE_TAG && e.project == project && e.file == file)
 }
 
 /// The entries of the `compared` (passed) projects that matched nothing: each
@@ -2109,6 +2539,122 @@ fn sha256_of(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_security_boot_rule_strips_only_its_declarations() {
+        let base = "package main\n\nfunc A() {\n\treturn\n}\n\nfunc B() {}\n";
+        let tree = "package main\n\nfunc A() {\n\treturn\n}\n\ntype Std_App_App = rt.SkyADT\n\
+                    func init() { rt.RegisterGobType(Std_App_WebOpts_R{}) }\n\n\
+                    const (\n\tSky_Config_LogFormat_Json Sky_Config_LogFormat = iota\n)\n\n\
+                    func Std_App_applySecurity(f any) any {\n\treturn f\n}\n\nfunc B() {}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(strip_security_boot(base, &mut lines));
+        assert_eq!(lines.join("\n") + "\n", base);
+        // A name outside the list stays, so it still fails the gate.
+        let tree =
+            "package main\n\nfunc A() {\n\treturn\n}\n\nfunc Std_App_other() {}\n\nfunc B() {}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(!strip_security_boot(base, &mut lines));
+        // A depth twin stays where the base has its function.
+        let base = "func Std_App_securityIn_(v_0 any) any {\n\treturn v_0\n}\n";
+        let tree =
+            "func Std_App_securityIn___skyrec(v_0 any, __skyDepth int) any {\n\treturn v_0\n}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(!strip_security_boot(base, &mut lines));
+        // A declaration the base has is never stripped.
+        let both = "func Std_App_cli() {}\n";
+        let mut lines: Vec<&str> = both.lines().collect();
+        assert!(!strip_security_boot(both, &mut lines));
+        // Sky: the boot declaration takes the blank lines after it.
+        let base = "a =\n    1\n\n\nb =\n    2\n";
+        let tree = "a =\n    1\n\n\nspaServerConfig_ =\n    Task.succeed ()\n\n\nb =\n    2\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(strip_security_boot(base, &mut lines));
+        assert_eq!(lines.join("\n") + "\n", base);
+        assert_eq!(
+            undo_security_boot("SpaTask_.sequence [ spaServerConfig_, spaSessionBoot_ True ]")
+                .as_deref(),
+            Some("SpaTask_.sequence [ spaSessionBoot_ True ]")
+        );
+        // The app's builder lines go, the blank lines after them stay.
+        let base = "app =\n    App.app {}\n\n\nmain =\n    1\n";
+        let tree = "app =\n    App.app {}\n        |> App.withPublicRpc [ \"A\" ]\n        |> App.withClientInput [ \"A\" ]\n\n\nmain =\n    1\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(strip_security_boot(base, &mut lines));
+        assert_eq!(lines.join("\n") + "\n", base);
+        assert_eq!(undo_security_boot("x"), None);
+        assert_eq!(
+            undo_security_boot(
+                "func init() { rt.RegisterSkyGobTypes([]any{A_R{}, Std_App_WebOpts_R{}, B_R{}, Std_App_WebOpts_RX{}}) }"
+            )
+            .as_deref(),
+            Some("func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}, Std_App_WebOpts_RX{}}) }")
+        );
+    }
+
+    #[test]
+    fn the_stack_guard_rule_reads_back_only_the_guard() {
+        assert_eq!(
+            undo_stack_guard("f := func(x any) any { rt.StackGuard(); return g(x) }").as_deref(),
+            Some("f := func(x any) any { return g(x) }")
+        );
+        assert_eq!(undo_stack_guard("return g(x)"), None);
+        assert!(rule_accepts(
+            "stack-guard",
+            "f := func(x any) any { return g(x) }",
+            "f := func(x any) any { rt.StackGuard(); return g(x) }"
+        ));
+        assert!(!rule_accepts(
+            "stack-guard",
+            "f := func(x any) any { return g(x) }",
+            "f := func(x any) any { rt.StackGuard(); return h(x) }"
+        ));
+        let entry = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"stack-guard\"\nreason = \"r\"\n"
+        );
+        let l = parse_ledger(&entry).expect("parses");
+        let base = "func F() {\n\treturn g()\n}\n";
+        let tree = "func F() {\n\trt.StackGuard()\n\treturn g()\n}\n";
+        let mut used = vec![false];
+        let (stripped, by) = strip_rule_additions(base, tree, &l);
+        assert_eq!(stripped, base);
+        assert_eq!(by, vec![0]);
+        // A changed line beside the guard still fails.
+        let tree = "func F() {\n\trt.StackGuard()\n\treturn h()\n}\n";
+        assert!(accepted("p", "sky-out/main.go", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_base_variant_drops_only_the_named_builder_lines() {
+        let src = "app =\n    App.app {}\n        |> App.withNotFound Home\n        |> App.withPublicRpc [ \"A\" ]\n        |> App.withClientInput [ \"B\" ]\n        |> App.withPublicRpcX [ ]\n";
+        let (kept, n) = drop_builder_lines(src, BASE_UNKNOWN_BUILDERS);
+        assert_eq!(n, 2);
+        assert_eq!(
+            kept,
+            "app =\n    App.app {}\n        |> App.withNotFound Home\n        |> App.withPublicRpcX [ ]\n"
+        );
+    }
+
+    #[test]
+    fn an_added_entry_accepts_only_its_project_and_file() {
+        let text = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"p\"\nfile = \"sky-out/x.txt\"\nadded = \"true\"\nreason = \"r\"\n"
+        );
+        let l = parse_ledger(&text).expect("parses");
+        assert_eq!(added_file("p", "sky-out/x.txt", &l), Some(0));
+        assert_eq!(added_file("q", "sky-out/x.txt", &l), None);
+        assert_eq!(added_file("p", "sky-out/y.txt", &l), None);
+        // An added entry never accepts a changed line.
+        assert!(accepted("p", "sky-out/x.txt", "a\n", "b\n", &l, &mut [false]).is_err());
+        for bad in [
+            "project = \"*\"\nfile = \"f\"\nadded = \"true\"",
+            "project = \"p\"\nfile = \"f\"\nadded = \"yes\"",
+            "project = \"p\"\nfile = \"f\"\nadded = \"true\"\nold = \"a\"\nnew = \"b\"",
+        ] {
+            let t = format!("[[accept]]\nbase_tag = \"{BASE_TAG}\"\n{bad}\nreason = \"r\"\n");
+            assert!(parse_ledger(&t).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn the_hashed_wasm_name_is_normalised_and_nothing_else() {

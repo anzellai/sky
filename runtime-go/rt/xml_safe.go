@@ -244,6 +244,7 @@ func xmlTextOf(n *xmlNode) string {
 }
 
 func xmlWriteText(b *strings.Builder, n *xmlNode) {
+	StackGuard()
 	for _, c := range n.children {
 		if c.isText {
 			b.WriteString(c.text)

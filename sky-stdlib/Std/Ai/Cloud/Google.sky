@@ -342,8 +342,7 @@ metadataAccessToken scopes =
                            ++ Encoding.urlEncode (String.join "," scopes))
                        |> Http.withHeader "Metadata-Flavor" "Google"
                        |> Http.withTimeout 3000
-                       |> Http.allowMetadata
-                       |> Http.request
+                       |> requestMetadata_
                        |> Task.onError (\_ -> Task.fail notConfigured)
                        |> Task.andThen
                               (tokenField "the metadata server" "access_token"))
@@ -391,8 +390,7 @@ metadataIdToken audience =
                            ++ Encoding.urlEncode audience)
                        |> Http.withHeader "Metadata-Flavor" "Google"
                        |> Http.withTimeout 3000
-                       |> Http.allowMetadata
-                       |> Http.request
+                       |> requestMetadata_
                        |> Task.onError (\_ -> Task.fail notConfigured)
                        |> Task.andThen
                               (\resp ->
@@ -511,8 +509,7 @@ subjectToken e =
             |> Http.withTimeout 15000
             -- The credential file names this URL; on AWS and Azure it is the
             -- instance metadata service.
-            |> Http.allowMetadata
-            |> Http.request
+            |> requestMetadata_
             |> Task.andThen
                    (\resp ->
                        if resp.status == 200 then
@@ -2265,3 +2262,11 @@ unitPrice =
 labelRe_ : Regex
 labelRe_ =
     Regex.fromString "^[a-z0-9_-]*$" |> Result.withDefault Regex.never
+
+
+-- The stdlib-only path to a cloud metadata server (`Http.request` with the
+-- metadata and link-local addresses open). A program cannot reach it: there
+-- is no `Http` function for it and `Sky.Ffi` is stdlib-only. Private.
+requestMetadata_ : Http.HttpRequest -> Task Error Http.HttpResponse
+requestMetadata_ =
+    Ffi.kernel "Egress_requestMetadata"

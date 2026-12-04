@@ -131,6 +131,7 @@ func aiDeviceReset() {
 }
 
 func aiDeviceEntryFor(slot string) (*aiDeviceEntry, error) {
+	StackGuard()
 	aiDeviceMu.Lock()
 	e := aiDeviceEntries[slot]
 	aiDeviceMu.Unlock()
@@ -140,6 +141,7 @@ func aiDeviceEntryFor(slot string) (*aiDeviceEntry, error) {
 			with("setting", "Endpoint.withDevice for slot "+slot)
 	}
 	e.loadOnce.Do(func() {
+		StackGuard()
 		v := e.thunk()
 		cfg := v
 		if adt, ok := unwrapAny(derefPointer(v)).(SkyADT); ok && len(adt.Fields) == 1 {
@@ -361,6 +363,7 @@ func aiDeviceRoutesRegistered() bool {
 // registerAiDeviceRoutes adds the device routes to a server's mux when the
 // program has a device slot.
 func registerAiDeviceRoutes(mux *http.ServeMux) {
+	StackGuard()
 	if !aiDeviceRoutesRegistered() {
 		return
 	}
@@ -449,7 +452,7 @@ func aiDeviceBlobHandler(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(body)
 		return
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -502,10 +505,10 @@ func aiDeviceChunkList(path, sum string) ([]byte, error) {
 	aiDeviceChunkMu.Lock()
 	defer aiDeviceChunkMu.Unlock()
 	cache := filepath.Join(aiHome(), "device", "chunks", sum+".json")
-	if b, err := os.ReadFile(cache); err == nil {
+	if b, err := os.ReadFile(cache); err == nil { // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 		return b, nil
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 	if err != nil {
 		return nil, err
 	}
@@ -578,6 +581,7 @@ func (l *aiDeviceRate) reset() { l.hits.reset() }
 
 // allow records one call for key and reports whether it is within the limit.
 func (l *aiDeviceRate) allow(key string, now time.Time) bool {
+	StackGuard()
 	cut := now.Add(-time.Minute)
 	return l.hits.with(key, now, func(hs *[]time.Time, _ bool) bool {
 		kept := (*hs)[:0]
@@ -698,6 +702,7 @@ const aiDeviceStreamIdle = 2 * time.Minute
 // server-sent events, each `data: <event>` with the event as
 // `Ai_streamNext` gives it, or `data: {"failure":<the typed failure>}`.
 func aiDeviceStreamHandler(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	e, call, ok := aiDeviceCallGuard(w, r)
 	if !ok {
 		return
@@ -763,7 +768,7 @@ func aiDeviceServerCall(e *aiDeviceEntry, path, body string) (string, error) {
 // ─── kernels (server side) ──────────────────────────────────────────────
 
 func aiDeviceJSON(v any) any {
-	b, _ := json.Marshal(v)
+	b, _ := json.Marshal(stackShallow(v))
 	return Ok[any, any](string(b))
 }
 
@@ -929,7 +934,7 @@ func aiDeviceExport(slot, dir string) error {
 }
 
 func aiCopyFile(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 	if err != nil {
 		return err
 	}
@@ -939,7 +944,7 @@ func aiCopyFile(src, dst string) error {
 		return err
 	}
 	tmp := dst + ".tmp-" + rnd
-	out, err := os.Create(tmp)
+	out, err := os.Create(tmp) // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 	if err != nil {
 		return err
 	}

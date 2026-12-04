@@ -39,6 +39,7 @@ var hstsEnvWarnOnce sync.Once
 // hstsValue is the header value for a production response over HTTPS, or
 // "" for none. s is the app's security settings, env the raw <PREFIX>_HSTS.
 func hstsValue(s AppSecurity, env string) string {
+	StackGuard()
 	v := hstsDefaultValue
 	if s.HstsSet {
 		v = s.Hsts

@@ -312,7 +312,7 @@ pillar addresses soundness:
   language with **~zero AI training corpus** (Sky is the user's own language) and
   **defers Sky's own LSP** — regressing the exact axis the user cited to buy an
   axis they never raised (self-referential credibility). Opportunity cost is
-  severe: SkyDeploy (commercial) rides on a stage-0 that keeps moving.
+  severe: a private deploy platform (commercial) rides on a stage-0 that keeps moving.
 
 ## 8. FINAL VERDICT & RECOMMENDATION
 

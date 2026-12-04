@@ -80,6 +80,7 @@ func installLiveSecurity(cfg any) error {
 func Live_appSecured(cfg any) any {
 	run := Live_app(cfg)
 	return func() any {
+		StackGuard()
 		if err := installLiveSecurity(cfg); err != nil {
 			return Err[any, any](ErrInvalidInput("Live." + err.Error()))
 		}
@@ -93,6 +94,7 @@ func Live_appSecured(cfg any) any {
 func Live_serveSecured(cfg any) any {
 	run := Live_serve(cfg)
 	return func() any {
+		StackGuard()
 		if err := installLiveSecurity(cfg); err != nil {
 			return Err[any, any](ErrInvalidInput("Live." + err.Error()))
 		}
@@ -109,6 +111,7 @@ var liveSessionCookieNames = []string{"sky_sid", "__Host-sky_sid"}
 // `sky_sid_<ns>` and `__Host-sky_sid_<ns>` (live_namespace.go), in a fixed
 // order.
 func liveSessionCookieNamesNow() []string {
+	StackGuard()
 	var nss []string
 	liveNamespaces.Range(func(k, _ any) bool {
 		if ns, ok := k.(string); ok {

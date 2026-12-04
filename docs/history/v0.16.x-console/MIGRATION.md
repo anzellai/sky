@@ -1,6 +1,6 @@
 # Sky Console v0.16.x — Migration guide
 
-> How sky-lang.org, skydeploy, and partner-app (the three real test apps)
+> How sky-lang.org, a private deploy platform, and partner-app (the three real test apps)
 > adopt v0.16.x. Plus general guidance for any Sky app upgrading from
 > v0.15.x.
 
@@ -81,36 +81,36 @@ Recommend Option C for sky-lang.org (the operator runs multiple apps; the hub pa
 - Or keep it if Option C
 - IAM roles `roles/logging.logWriter` + `roles/monitoring.metricWriter` + `roles/cloudtrace.agent` can be revoked if pure Option B
 
-## skydeploy migration
+## a private deploy platform migration
 
-Currently: each per-tenant Cloud Run service has its own `/data/console.db` with Litestream replication to GCS. Console served per-tenant via JWT-in-URL → cookie pattern from the SkyDeploy control plane.
+Currently: each per-tenant Cloud Run service has its own `/data/console.db` with Litestream replication to GCS. Console served per-tenant via JWT-in-URL → cookie pattern from a private control plane.
 
 **v0.16.0 deliverable**: per-tenant Cloud Run services continue to work as today. JWT-in-URL gets hardened (one-shot, `aud` claim check) but the contract is preserved.
 
-**v0.16.1 (exporter)**: per-tenant services start pushing to a SkyDeploy-hosted hub. Each tenant gets a unique `SKY_CONSOLE_HUB_TOKEN`. The Litestream pattern can be deprecated:
+**v0.16.1 (exporter)**: per-tenant services start pushing to a private deploy platform-hosted hub. Each tenant gets a unique `SKY_CONSOLE_HUB_TOKEN`. The Litestream pattern can be deprecated:
 
 Old:
 ```
 Tenant Cloud Run → /data/console.db → Litestream → GCS (per-tenant bucket)
                 ↓
-                JWT-in-URL → SkyDeploy control plane renders iframe
+                JWT-in-URL → a private control plane renders iframe
 ```
 
 New:
 ```
-Tenant Cloud Run → in-process exporter → hub.skydeploy.app:4317
+Tenant Cloud Run → in-process exporter → hub.deploy.example.test:4317
                                               ↓
                                           DuckDB store (multi-tenant, ACL by service.name)
                                               ↓
-                                          SkyDeploy control plane renders dashboard for tenant
+                                          a private control plane renders dashboard for tenant
 ```
 
 Migration timeline:
 - v0.16.1 lands → tenants opt into hub push (add env vars), Litestream stays as fallback
-- v0.16.5 lands → SkyDeploy control plane uses hub-backed dashboard by default
+- v0.16.5 lands → a private control plane uses hub-backed dashboard by default
 - v0.17 → deprecate per-tenant Litestream entirely, tenants get a fresh per-tenant view from the hub
 
-**Wins for SkyDeploy operator:**
+**Wins for a private deploy platform operator:**
 - No per-tenant GCS bucket
 - No per-tenant Litestream config
 - One unified hub to operate, easier to scale
@@ -118,17 +118,17 @@ Migration timeline:
 
 **Wins for tenants:**
 - Faster console (hub queries DuckDB columnar store, vs SQLite query on cold-cache restore)
-- Multi-app view if a tenant operates multiple SkyDeploy apps
+- Multi-app view if a tenant operates multiple a private deploy platform apps
 - Lower per-instance RAM (no in-process SQLite write-through)
 
 ## partner-app migration
 
-Currently: separate productionised app on settleby GCP (saw `partner-app-cloud` firewall tag during sky-lang.org provisioning).
+Currently: separate productionised app on a private GCP project (saw `partner-app-cloud` firewall tag during sky-lang.org provisioning).
 
 partner-app joining the unified hub is straightforward:
 1. Set `SKY_CONSOLE_HUB` + `SKY_CONSOLE_HUB_TOKEN` in partner-app's env
 2. Rebuild + redeploy
-3. partner-app telemetry appears in the same hub UI alongside sky-lang.org + skydeploy
+3. partner-app telemetry appears in the same hub UI alongside sky-lang.org + a private deploy platform
 
 No code changes in partner-app.
 

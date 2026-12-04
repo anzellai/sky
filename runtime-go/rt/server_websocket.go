@@ -83,7 +83,9 @@ type serverSocketHandle struct {
 }
 
 func (h *serverSocketHandle) Close() {
+	StackGuard()
 	h.closeOnce.Do(func() {
+		StackGuard()
 		h.closed.Store(true)
 		if h.conn != nil {
 			_ = h.conn.Close(websocket.StatusNormalClosure, "server closed")
@@ -183,7 +185,7 @@ func ServerWebSocket_upgrade(_ any, cfgArg any) any {
 	if patternsV != nil {
 		items := AsList(patternsV)
 		for _, it := range items {
-			cfg.originPatterns = append(cfg.originPatterns, fmt.Sprintf("%v", it))
+			cfg.originPatterns = append(cfg.originPatterns, fmt.Sprintf("%v", stackShallow(it)))
 		}
 	}
 	// registerPendingWebSocketCfg MUST run INSIDE the returned closure, not
@@ -210,8 +212,9 @@ func ServerWebSocket_upgrade(_ any, cfgArg any) any {
 //	    : WebSocketServer -> String -> Task Error ()
 func ServerWebSocket_sendToClient(sidArg any, msgArg any) any {
 	id := asInt64(sidArg)
-	msg := fmt.Sprintf("%v", msgArg)
+	msg := fmt.Sprintf("%v", stackShallow(msgArg))
 	return func() any {
+		StackGuard()
 		h := lookupServerSocket(id)
 		if h == nil || h.IsClosed() {
 			return Err[any, any](ErrUnavailable("server.websocket.sendToClient: socket closed"))
@@ -233,8 +236,9 @@ func ServerWebSocket_sendToClient(sidArg any, msgArg any) any {
 //	    : WebSocketServer -> String -> Task Error ()
 func ServerWebSocket_sendBinaryToClient(sidArg any, msgArg any) any {
 	id := asInt64(sidArg)
-	msg := fmt.Sprintf("%v", msgArg)
+	msg := fmt.Sprintf("%v", stackShallow(msgArg))
 	return func() any {
+		StackGuard()
 		h := lookupServerSocket(id)
 		if h == nil || h.IsClosed() {
 			return Err[any, any](ErrUnavailable("server.websocket.sendBinaryToClient: socket closed"))
@@ -261,8 +265,9 @@ func ServerWebSocket_sendBinaryToClient(sidArg any, msgArg any) any {
 // the failure is logged + the broken connection is closed.
 func ServerWebSocket_broadcast(socksArg any, msgArg any) any {
 	items := AsList(socksArg)
-	msg := fmt.Sprintf("%v", msgArg)
+	msg := fmt.Sprintf("%v", stackShallow(msgArg))
 	return func() any {
+		StackGuard()
 		if len(items) == 0 {
 			return Ok[any, any](skyUnit())
 		}
@@ -338,6 +343,7 @@ func ServerWebSocket_closeClient(sidArg any) any {
 //
 //   - Read error (network) → onError(sock, ErrNetwork msg) then close.
 func serveWebSocketUpgrade(w http.ResponseWriter, r *http.Request, cfg webSocketUpgradeCfg) {
+	StackGuard()
 	// Origin policy. coder/websocket accepts a client that sends no Origin
 	// (a native client cannot be driven by a web page) and a page whose
 	// Origin host equals the request Host; OriginPatterns adds more.
@@ -437,6 +443,7 @@ func serveWebSocketUpgrade(w http.ResponseWriter, r *http.Request, cfg webSocket
 			AlsoStop: stopped,
 			Report:   periodicReport,
 			Work: func(time.Time) error {
+				StackGuard()
 				pingCtx, pcancel := context.WithTimeout(h.ctx, 10*time.Second)
 				err := h.conn.Ping(pingCtx)
 				pcancel()
@@ -522,13 +529,13 @@ func serveWebSocketUpgrade(w http.ResponseWriter, r *http.Request, cfg webSocket
 func runWsServerCallback(cb any, arg any, name string) {
 	defer func() {
 		if r := recover(); r != nil {
-			fmt.Printf("[sky.websocket.server] %s panic: %v\n", name, r)
+			fmt.Printf("[sky.websocket.server] %s panic: %v\n", name, stackShallow(r))
 		}
 	}()
 	taskVal := SkyCall(cb, arg)
 	res := anyTaskInvoke(taskVal)
 	if res.Tag != 0 {
-		fmt.Printf("[sky.websocket.server] %s task errored: %v\n", name, res.ErrValue)
+		fmt.Printf("[sky.websocket.server] %s task errored: %v\n", name, stackShallow(res.ErrValue))
 	}
 }
 
@@ -536,7 +543,7 @@ func runWsServerCallback(cb any, arg any, name string) {
 func runWsServerCallback2(cb any, arg1, arg2 any, name string) {
 	defer func() {
 		if r := recover(); r != nil {
-			fmt.Printf("[sky.websocket.server] %s panic: %v\n", name, r)
+			fmt.Printf("[sky.websocket.server] %s panic: %v\n", name, stackShallow(r))
 		}
 	}()
 	// First apply arg1 (curried Sky callback shape), then arg2.
@@ -544,6 +551,6 @@ func runWsServerCallback2(cb any, arg1, arg2 any, name string) {
 	taskVal := SkyCall(partial, arg2)
 	res := anyTaskInvoke(taskVal)
 	if res.Tag != 0 {
-		fmt.Printf("[sky.websocket.server] %s task errored: %v\n", name, res.ErrValue)
+		fmt.Printf("[sky.websocket.server] %s task errored: %v\n", name, stackShallow(res.ErrValue))
 	}
 }

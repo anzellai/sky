@@ -868,6 +868,10 @@ struct CodecResolver<'a> {
     /// The app opted in to client-held crypto: a device key type is refused on
     /// every wire this resolver builds a codec for.
     device_keys: bool,
+    /// The app's `Std.Session` state type (`App.withSessionState`, #374): it
+    /// never gets a wire codec either. One never-on-wire set with the device
+    /// keys ([`never_on_wire_in`]).
+    session_state: Option<ty::Ty>,
     /// Each user union's constructor payloads, so a key held inside a union
     /// (`type KeyBox = KeyBox Noise.Handshake`) is found (B-2).
     unions: UnionPayloads,
@@ -903,6 +907,7 @@ impl<'a> CodecResolver<'a> {
             synth_stack: Vec::new(),
             external_modules: BTreeSet::new(),
             device_keys: false,
+            session_state: None,
             unions: UnionPayloads::new(),
             named_types: BTreeSet::new(),
             prefer: None,
@@ -910,12 +915,16 @@ impl<'a> CodecResolver<'a> {
     }
 
     fn resolve(&mut self, t: &ty::Ty) -> Result<ResolvedCodec, String> {
-        // `withClientCrypto`: a device-held key never gets a wire codec, whatever
-        // codec binding the project declares for it.
-        if self.device_keys {
-            if let Some(key) = device_key_in(t, &self.unions) {
-                return Err(device_key_wire_error(&key));
-            }
+        // The never-on-wire set: a device-held key (`withClientCrypto`) and the
+        // session state (`withSessionState`) never get a wire codec, whatever
+        // codec binding the project declares for them.
+        if let Some(r) = never_on_wire_in(
+            t,
+            &self.unions,
+            self.device_keys,
+            self.session_state.as_ref(),
+        ) {
+            return Err(r.wire_error());
         }
         // (a) A project-defined `Codec <T>` binding for exactly this type. Use
         // the binding's DECLARED surface for the field type (aliases un-expanded).
@@ -1967,31 +1976,124 @@ fn union_payloads(db: &SkyDatabase) -> UnionPayloads {
 /// payload types; a union already on the walk is not entered again, so a
 /// recursive type terminates.
 fn device_key_in(t: &ty::Ty, unions: &UnionPayloads) -> Option<String> {
-    fn walk(t: &ty::Ty, unions: &UnionPayloads, seen: &mut Vec<String>) -> Option<String> {
-        // One level per level of the tree it walks: grow the stack on demand.
+    match never_on_wire_in(t, unions, true, None)? {
+        WireRefusal::DeviceKey(k) => Some(k),
+        WireRefusal::SessionState(_) => None,
+    }
+}
+
+/// A type in the never-on-wire set: what it is, and its name.
+enum WireRefusal {
+    /// A device-held key type (`withClientCrypto`).
+    DeviceKey(String),
+    /// The app's session state (`withSessionState`, #374).
+    SessionState(String),
+}
+
+impl WireRefusal {
+    fn wire_error(&self) -> String {
+        match self {
+            WireRefusal::DeviceKey(k) => device_key_wire_error(k),
+            WireRefusal::SessionState(s) => format!(
+                "`{s}` is the app's session state (`App.withSessionState`), and it never \
+                 crosses between client and server. Read it in a server branch with \
+                 `Session.get` and send only what the page needs"
+            ),
+        }
+    }
+}
+
+/// The ONE never-on-wire set of the split: the first part of `t` that may
+/// never cross between client and server, or `None`. `device_keys`: the
+/// app's device key types (`withClientCrypto`); `session_state`: the app's
+/// `Std.Session` state type (`withSessionState`). The walk goes through
+/// records, tuples, functions, type arguments and the payloads of the
+/// program's own unions (a key or the state inside `type Box = Box K` is
+/// found too).
+fn never_on_wire_in(
+    t: &ty::Ty,
+    unions: &UnionPayloads,
+    device_keys: bool,
+    session_state: Option<&ty::Ty>,
+) -> Option<WireRefusal> {
+    struct Walk<'a> {
+        unions: &'a UnionPayloads,
+        device_keys: bool,
+        session_state: Option<&'a ty::Ty>,
+    }
+    impl Walk<'_> {
+        fn go(&self, t: &ty::Ty, seen: &mut Vec<String>) -> Option<WireRefusal> {
+            // One level per level of the tree it walks: grow the stack on demand.
+            base::ensure_stack(|| {
+                if let Some(s) = self.session_state {
+                    if ty::session_state::is_state_type(t, s) {
+                        return Some(WireRefusal::SessionState(t.render_pretty()));
+                    }
+                }
+                match t {
+                    ty::Ty::App(name, args) => {
+                        let n = name.as_str();
+                        if self.device_keys && DEVICE_KEY_TYPES.contains(&n) {
+                            return Some(WireRefusal::DeviceKey(n.to_string()));
+                        }
+                        if let Some(k) = args.iter().find_map(|a| self.go(a, seen)) {
+                            return Some(k);
+                        }
+                        if seen.iter().any(|s| s == n) {
+                            return None;
+                        }
+                        let payloads = self.unions.get(n)?;
+                        seen.push(n.to_string());
+                        payloads.iter().find_map(|p| self.go(p, seen))
+                    }
+                    ty::Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| self.go(t, seen)),
+                    ty::Ty::Tuple(items) => items.iter().find_map(|t| self.go(t, seen)),
+                    ty::Ty::Fun(a, b) => self.go(a, seen).or_else(|| self.go(b, seen)),
+                    _ => None,
+                }
+            })
+        }
+    }
+    if !device_keys && session_state.is_none() {
+        return None;
+    }
+    Walk {
+        unions,
+        device_keys,
+        session_state,
+    }
+    .go(t, &mut Vec::new())
+}
+
+/// Does a model field hold a `Secret` or a `Std.Crypto` secret key or
+/// protocol state anywhere in its type (resolved type, else the surface
+/// name)? Such a field is refused from the model of a client app (#374).
+fn field_holds_secret(f: &ModelFieldTy) -> bool {
+    fn secret_name(n: &str) -> bool {
+        let tail = n.rsplit('.').next().unwrap_or(n);
+        n == "Sky.Core.Secret.Secret"
+            || (n == "Secret")
+            || DEVICE_KEY_TYPES.contains(&n)
+            || tail == "SecretKey"
+            || ["Noise.Handshake", "Noise.Transport", "Cpace.Pending"]
+                .iter()
+                .any(|q| n == *q || n.ends_with(&format!(".{q}")))
+    }
+    fn walk(t: &ty::Ty) -> bool {
         base::ensure_stack(|| match t {
-            ty::Ty::App(name, args) => {
-                let n = name.as_str();
-                if DEVICE_KEY_TYPES.contains(&n) {
-                    return Some(n.to_string());
-                }
-                if let Some(k) = args.iter().find_map(|a| walk(a, unions, seen)) {
-                    return Some(k);
-                }
-                if seen.iter().any(|s| s == n) {
-                    return None;
-                }
-                let payloads = unions.get(n)?;
-                seen.push(n.to_string());
-                payloads.iter().find_map(|p| walk(p, unions, seen))
-            }
-            ty::Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| walk(t, unions, seen)),
-            ty::Ty::Tuple(items) => items.iter().find_map(|t| walk(t, unions, seen)),
-            ty::Ty::Fun(a, b) => walk(a, unions, seen).or_else(|| walk(b, unions, seen)),
-            _ => None,
+            ty::Ty::App(n, args) => secret_name(n.as_str()) || args.iter().any(walk),
+            ty::Ty::Record(fs, _) => fs.iter().any(|(_, x)| walk(x)),
+            ty::Ty::Tuple(xs) => xs.iter().any(walk),
+            _ => false,
         })
     }
-    walk(t, unions, &mut Vec::new())
+    match &f.ty {
+        Some(t) => walk(t),
+        None => f
+            .ty_name
+            .split(|c: char| !c.is_alphanumeric() && c != '.' && c != '_')
+            .any(secret_name),
+    }
 }
 
 /// The refusal for a device-held key on the client/server wire.
@@ -3636,17 +3738,19 @@ fn resolve_wire_field(
     resolver: &mut CodecResolver,
     arg_prefer: &HashMap<String, String>,
 ) -> Result<(), String> {
-    if resolver.device_keys {
-        if let Some(key) =
-            f.ty.as_ref()
-                .and_then(|t| device_key_in(t, &resolver.unions))
-        {
-            return Err(format!(
-                "branch `{name}`, field `{}`: {}",
-                f.name,
-                device_key_wire_error(&key)
-            ));
-        }
+    if let Some(r) = f.ty.as_ref().and_then(|t| {
+        never_on_wire_in(
+            t,
+            &resolver.unions,
+            resolver.device_keys,
+            resolver.session_state.as_ref(),
+        )
+    }) {
+        return Err(format!(
+            "branch `{name}`, field `{}`: {}",
+            f.name,
+            r.wire_error()
+        ));
     }
     if f.codec.is_none() {
         let t = f.ty.clone().ok_or_else(|| {
@@ -5336,7 +5440,8 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     let client_result_map = build_client_result_map(&db, &check_ids, &report.client_result);
     let mut resolver = CodecResolver::new(&registry, &shapes);
     resolver.device_keys = report.client_crypto;
-    if report.client_crypto {
+    resolver.session_state = report.session_state.as_ref().map(|d| d.ty.clone());
+    if report.client_crypto || report.session_state.is_some() {
         resolver.unions = union_payloads(&db);
     }
     // `withClientCrypto`: the model fields the first paint and the saved model
@@ -6669,6 +6774,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         returned_scrolls,
         &upload_msgs,
         &db,
+        report.session_state.is_some(),
     )?;
     // P2 client persistence: the SESSION projection field NAMES threaded into the
     // frontend so the client keeps them from the server-verified SSR seed on
@@ -11099,6 +11205,34 @@ fn routeless_not_found_handler(emit_ssr: bool) -> String {
 pub(crate) const SPA_ERROR_WIRE_CODEC: &str =
     "(SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error)";
 
+/// The session state machinery of a backend whose app declares
+/// `App.withSessionState` (#374, runtime-go/rt/session_state.go). Emitted only
+/// then: an app without it gets none of it.
+const SESSION_STATE_SCOPE_DECLS: &str = "\
+-- SESSION STATE (#374, App.withSessionState). Each handler runs in the\n\
+-- request's session state scope: `Session.get` / `Session.update` find the\n\
+-- session of the signed `sky_spa` cookie (verified on the first Session call\n\
+-- only), and a request with no valid cookie gets an anonymous one when it\n\
+-- writes (a page response mints it up front). The handler's task is built\n\
+-- inside the scope (`Task.lazy`).\n\
+spaSessionStateScopeK_ : Bool -> SpaSecret_.Secret -> SpaServer_.Request -> Task Error SpaServer_.Response -> Task Error SpaServer_.Response\n\
+spaSessionStateScopeK_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionStateScope\"\n\n\n\
+spaStateSecretK_ : () -> SpaSecret_.Secret\n\
+spaStateSecretK_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionSecret\"\n\n\n\
+spaStateSecret_ : SpaSecret_.Secret\n\
+spaStateSecret_ =\n\
+\x20   spaStateSecretK_ ()\n\n\n\
+spaStateScope_ : Bool -> SpaServer_.Handler -> SpaServer_.Request -> Task Error SpaServer_.Response\n\
+spaStateScope_ page handler req =\n\
+\x20   spaSessionStateScopeK_ page spaStateSecret_ req (SpaTask_.lazy (\\_ -> handler req) |> SpaTask_.andThen (\\spaInner_ -> spaInner_))\n\n\n\
+-- Boot: opens the session store and turns the state on. In production it\n\
+-- refuses a `memory` store shared by several replicas.\n\
+spaSessionStateBoot_ : () -> Task Error ()\n\
+spaSessionStateBoot_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionStateBoot\"\n\n\n";
+
 /// The body limit of a generated `/_rpc/<Msg>` route that carries no file:
 /// max(1 MiB, the 3,000,000-byte saved-model ceiling), so a whole-model
 /// request always fits (v0.32.6).
@@ -11227,6 +11361,11 @@ fn gen_backend(
     upload_msgs: &HashSet<String>,
     // The type world, for the shared `Encodable` check on the first-paint model.
     db: &dyn ty::TyDb,
+    // #374: the app declares `App.withSessionState`. Each RPC, SSR page, init
+    // RPC, sign-out and `App.api` handler then runs in the request's session
+    // state scope, and `main` boots the state. `false`: the backend is
+    // byte-identical to one built before Std.Session existed.
+    session_state: bool,
 ) -> Result<String, String> {
     // Imports: keep every input import EXCEPT Std.Spa (framework, main-only),
     // then add the server-side machinery.
@@ -11432,6 +11571,18 @@ fn gen_backend(
                 continue;
             }
             if let Some((ty_label, why)) = codec_auto_unencodable(f, Some(db)) {
+                // A secret in the model is an error (#374): the first paint
+                // would put it in the page. It belongs in the session state.
+                if field_holds_secret(f) {
+                    return Err(format!(
+                        "sky.spa: model field `{}` has type `{}`, which holds a secret. The \
+                         model goes to the browser: the first paint writes it into the page. \
+                         Keep it in `App.withSessionState` (server-only state for each \
+                         session, read with `Session.get` in a server branch), never in the \
+                         model. {}",
+                        f.name, ty_label, why
+                    ));
+                }
                 warnings.push(format!(
                     "model field `{}` has type `{}`, which `Codec.auto` cannot round-trip through the Sky.Spa SSR model embed. {}",
                     f.name, ty_label, why
@@ -11496,6 +11647,22 @@ fn gen_backend(
     // The generated handlers + serverPort + main.
     let mut handlers = String::new();
     let mut routes: Vec<String> = Vec::new();
+    // #374: a handler in the request's session state scope (`page`: a page
+    // response, which mints the anonymous `sky_spa` id up front). Without
+    // `App.withSessionState` the handler is written as before.
+    let scoped = |handler: &str, page: bool| -> String {
+        if session_state {
+            format!(
+                "(spaStateScope_ {} {handler})",
+                if page { "True" } else { "False" }
+            )
+        } else {
+            handler.to_string()
+        }
+    };
+    if session_state {
+        handlers.push_str(SESSION_STATE_SCOPE_DECLS);
+    }
     // v0.32.6 per-Msg request limits (config only; the request-limit phase
     // enforces them): an upload Msg's route takes `App.withMaxUpload`'s value
     // (`spaMaxUpload_`, main.rs synthesize_spa_source), else the default.
@@ -11801,7 +11968,7 @@ fn gen_backend(
     }
     for (name, io) in server {
         let handler = format!("{}Handler", lower_first(name));
-        let route_handler = returned_scroll_route(&handler, returned_scrolls);
+        let route_handler = scoped(&returned_scroll_route(&handler, returned_scrolls), false);
         if name == INIT_RPC {
             // `init`'s command, run on the server (see `plan_init_rpc`): the
             // client `init` asks once, the backend runs `init ()`'s command
@@ -12142,7 +12309,11 @@ fn gen_backend(
     // under the same guard above), so an app with no server-trusted session gains
     // no extra route.
     if !session_proj.is_empty() {
-        routes.push(rpc_route_line("__spaSignOut", "spaSignOutHandler", None));
+        routes.push(rpc_route_line(
+            "__spaSignOut",
+            &scoped("spaSignOutHandler", false),
+            None,
+        ));
     }
     if push_mode {
         // The SSE push endpoint (topic from the query string, authorised against
@@ -12553,7 +12724,10 @@ fn gen_backend(
         // form submitted before hydration ended on a 403 JSON page (v0.29.1).
         // The runtime also answers a native POST to the page with 303, and
         // leaves the POST to any app route on the same path (serverRouteMux).
-        routes.push("        , spaPageRoute_ \"/{$}\" ssrHandler".to_string());
+        routes.push(format!(
+            "        , spaPageRoute_ \"/{{$}}\" {}",
+            scoped("ssrHandler", true)
+        ));
         if has_synth_routes {
             // Per-route SSR registration. The patterns are collected by the
             // caller across EVERY project module (spa_split::generate), so a
@@ -12565,7 +12739,10 @@ fn gen_backend(
             // segment is translated to Go's `{param}` by the runtime's
             // `colonToMuxPattern`, so a `routeParam "/blog/:slug"` resolves.
             for pat in ssr_route_patterns {
-                routes.push(format!("        , spaPageRoute_ \"{pat}\" ssrHandler"));
+                routes.push(format!(
+                    "        , spaPageRoute_ \"{pat}\" {}",
+                    scoped("ssrHandler", true)
+                ));
             }
         }
     }
@@ -12608,9 +12785,10 @@ fn gen_backend(
         }
     }
     if emit_ssr && has_synth_routes {
-        routes.push(
-            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" ssrHandler".to_string(),
-        );
+        routes.push(format!(
+            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" {}",
+            scoped("ssrHandler", true)
+        ));
     } else if !has_synth_routes && has_synth_view && has_synth_head {
         // F8 (v0.30.0): a route-less Std.App app shows its view for every
         // path, as Sky.Live does, so an unknown path is the page `/` serves
@@ -12618,10 +12796,10 @@ fn gen_backend(
         // server's plain 404. A missing asset stays a plain 404: Sky-owned
         // names never reach this fallback (runtime_assets.go skyAssetGuard).
         handlers.push_str(&routeless_not_found_handler(emit_ssr));
-        routes.push(
-            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" spaRoutelessNotFound_"
-                .to_string(),
-        );
+        routes.push(format!(
+            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" {}",
+            scoped("spaRoutelessNotFound_", true)
+        ));
     } else {
         routes.push("        , SpaServer_.static \"/\" \"../frontend/dist\"".to_string());
     }
@@ -12653,7 +12831,13 @@ fn gen_backend(
     let listen_arg = if has_synth_api_routes {
         // Inside the grouping parens, layout is free, so the list literal keeps its
         // own indentation and the `++` appends the api mounts.
-        format!("        (\n{route_block}\n        ]\n            ++ SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_\n        )")
+        let api = if session_state {
+            // #374: every `App.api` handler runs in the session state scope.
+            "SpaServer_.use (spaStateScope_ False) (SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_)"
+        } else {
+            "SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_"
+        };
+        format!("        (\n{route_block}\n        ]\n            ++ {api}\n        )")
     } else {
         format!("{route_block}\n        ]")
     };
@@ -12717,14 +12901,21 @@ fn gen_backend(
         boot.push("spaServerConfig_".to_string());
     }
     boot.push(format!("spaSetWireHash_ \"{wire_hash}\""));
+    // #374: with session state the store is needed even without a signed
+    // session projection, so the boot opens it (`True`) and then turns the
+    // state on (`Spa_sessionStateBoot`: refuses a per-replica memory store in
+    // production).
     boot.push(format!(
         "spaSessionBoot_ {}",
-        if session_proj.is_empty() {
+        if session_proj.is_empty() && !session_state {
             "False"
         } else {
             "True"
         }
     ));
+    if session_state {
+        boot.push("spaSessionStateBoot_ ()".to_string());
+    }
     handlers.push_str(
         "-- A-6: `True` (the app has a signed session) opens the sign-out store at\n\
          -- boot; an Err (production, no store, an unwritable data dir) stops start-up\n\
@@ -14937,6 +15128,7 @@ fn unwireable_continuations(
     );
     let mut resolver = CodecResolver::new(&registry, &shapes);
     resolver.device_keys = report.client_crypto;
+    resolver.session_state = report.session_state.as_ref().map(|d| d.ty.clone());
     let arg_tys = |name: &str| -> Option<Vec<ty::Ty>> {
         for m in check_ids {
             for d in db.module_parse(*m).tree().decls() {
@@ -15278,6 +15470,56 @@ fn nth_arrow_segment(anno: &str, n: usize) -> Option<String> {
 #[cfg(test)]
 mod fix7_tests {
     use super::*;
+
+    /// #374: the session state type is in the one never-on-wire set with the
+    /// device keys: refused at the top, inside a container, a record and a
+    /// union of the program's own; a plain state type refuses only the handle.
+    #[test]
+    fn the_session_state_is_never_on_the_wire() {
+        let s = |n: &str| ty::Ty::App(base::Name::new(n), vec![]);
+        let basket = ty::Ty::Record(
+            vec![
+                (
+                    base::Name::new("items"),
+                    ty::Ty::App(base::Name::new("List"), vec![s("String")]),
+                ),
+                (base::Name::new("coupon"), s("String")),
+            ],
+            None,
+        );
+        let mut unions: UnionPayloads = HashMap::new();
+        unions.insert("Main.Wrapped".into(), vec![basket.clone()]);
+        let maybe = ty::Ty::App(base::Name::new("Maybe"), vec![basket.clone()]);
+        let wrapped = s("Main.Wrapped");
+        let handle = ty::Ty::App(base::Name::new("Std.Session.State"), vec![basket.clone()]);
+        for t in [&basket, &maybe, &wrapped, &handle] {
+            let r = never_on_wire_in(t, &unions, false, Some(&basket))
+                .expect("the state must be refused");
+            assert!(matches!(r, WireRefusal::SessionState(_)));
+            assert!(
+                r.wire_error().contains("App.withSessionState"),
+                "{}",
+                r.wire_error()
+            );
+        }
+        // Without the builder nothing is refused.
+        assert!(never_on_wire_in(&basket, &unions, false, None).is_none());
+        // A plain `Int` state: an `Int` field is fine, the handle is not.
+        let int = s("Int");
+        assert!(never_on_wire_in(&int, &unions, false, Some(&int)).is_none());
+        let int_handle = ty::Ty::App(base::Name::new("Std.Session.State"), vec![int.clone()]);
+        assert!(never_on_wire_in(&int_handle, &unions, false, Some(&int)).is_some());
+        // The device keys are still in the set.
+        let key = s(DEVICE_KEY_TYPES[0]);
+        assert!(matches!(
+            never_on_wire_in(&key, &unions, true, Some(&basket)),
+            Some(WireRefusal::DeviceKey(_))
+        ));
+        assert_eq!(
+            device_key_in(&key, &unions).as_deref(),
+            Some(DEVICE_KEY_TYPES[0])
+        );
+    }
 
     /// C-10: the no-codec hint suggests a binding that parses. An applied type
     /// is parenthesised (`Codec (Set String)`); a bare name is not.
@@ -16596,6 +16838,34 @@ mod let_binder_tests {
     }
 }
 
+/// The session store the app names in code (`Sky.Config.withSessions`), as
+/// far as the build can read it: `memory`, `sqlite`, `postgres` or `redis`.
+/// Otherwise the run time chooses it (`SKY_LIVE_STORE`; unset, the Sky.Spa
+/// backend opens `spa-sessions.db` in its data dir, spa_session_revocation.go).
+fn session_store_kind(db: &SkyDatabase, check_ids: &[ModuleId]) -> String {
+    for m in check_ids {
+        let src = db.module_parse(*m).syntax().text().to_string();
+        let Some(at) = src.find("withSessions") else {
+            continue;
+        };
+        let rest = src[at + "withSessions".len()..].trim_start();
+        let rest = rest.trim_start_matches('(').trim_start();
+        let word: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+            .collect();
+        let kind = match word.rsplit('.').next().unwrap_or("") {
+            "Memory" => "memory",
+            "SessionsSqlite" => "sqlite",
+            "SharedWithDatabase" => "postgres",
+            "Redis" => "redis",
+            _ => continue,
+        };
+        return kind.to_string();
+    }
+    "set at run time (SKY_LIVE_STORE; a SQLite file in the data dir when unset)".to_string()
+}
+
 /// The v0.32.6 trust gates (`crate::spa_trust`, docs/skyspa/auto-split.md §7):
 /// collect the facts the split derived, run the authorisation and taint
 /// gates, and write `sky-out/spa-trust.txt` beside the app's own project. An
@@ -16739,6 +17009,7 @@ fn spa_trust_gate(
             writes_whole: r.io.writes_whole_model,
             writes: r.io.write_fields.clone(),
             effects: r.effect_families.clone(),
+            session_state: r.session_state,
         })
         .collect();
     let writers: Vec<TrustWriter> = report
@@ -16796,6 +17067,15 @@ fn spa_trust_gate(
         public_rpc,
         client_input,
         msg_ctors,
+        session_state: report
+            .session_state
+            .as_ref()
+            .map(|d| spa_trust::TrustSessionState {
+                type_name: d.type_name.clone(),
+                store: session_store_kind(db, check_ids),
+            }),
+        client_reads: report.client_model_use.as_ref().map(|u| u.reads.clone()),
+        client_writes: report.client_model_use.as_ref().map(|u| u.writes.clone()),
     });
     // The report goes to the app's own `sky-out/`: a synthesised entry is
     // staged under `<app>/.skyapp/<target>/`.

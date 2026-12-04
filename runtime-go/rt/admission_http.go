@@ -164,6 +164,7 @@ var admissionSpaSecret = func() any { return Spa_sessionSecret(nil) }
 // Spa token in the legacy `sky_sid` cookie, a pre-v0.27.0 one converted once.
 // The cookie itself is never handed to the hook: a client can change it.
 func admissionSpaSession(cookies map[string]string) string {
+	StackGuard()
 	if !admissionSpaSessions.Load() {
 		return ""
 	}

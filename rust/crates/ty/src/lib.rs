@@ -34,6 +34,7 @@ pub mod pubsub_topic;
 pub mod re2_syntax;
 pub mod reject_corpus;
 mod retained_body;
+pub mod session_state;
 pub mod shared;
 mod sig;
 mod sigspine;

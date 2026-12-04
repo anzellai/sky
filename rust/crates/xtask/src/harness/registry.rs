@@ -1523,6 +1523,33 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::periodic_loops_recover_per_cycle,
     },
+    // ---- v0.32.6 C4: the runtime's stack guards are complete --------------
+    Gate {
+        name: "runtime-stack-guards",
+        tier: Tier::T1,
+        platforms: ALL_PLATFORMS,
+        // About 30 s warm (four targets type-checked in parallel, one -S
+        // compile for the frame sizes); the ceiling is for a cold `go list
+        // -export` of the runtime's dependencies.
+        budget_s: 900,
+        expected: bodies::STACK_GUARD_LINT_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "every runtime function that can take part in a recursion opens with a stack guard, every unbounded stdlib walk checks its value's depth, and no runtime frame passes 64 KiB",
+        // Removing the guard of the view renderer is the shipped defect's
+        // shape: a deep view stopped the process with a Go stack overflow.
+        mutations: Mutations::new(&[Mutation {
+            id: "runtime-stack-guards.unguarded-view-render",
+            description: "remove the stack guard of renderVNodeInto, the recursive \
+                          view renderer: a 10M-deep view then overflows the Go stack, \
+                          and the lint must name the function",
+            kind: MutationKind::ReplaceOnce {
+                path: "runtime-go/rt/live_core.go",
+                from: "func renderVNodeInto(sb *strings.Builder, n VNode, handlers map[string]any) {\n\tStackGuard()\n",
+                to: "func renderVNodeInto(sb *strings.Builder, n VNode, handlers map[string]any) {\n",
+            },
+        }]),
+        body: bodies::stack_guard_lint,
+    },
     // ---- v0.32.6 P15a1: the untrusted-input decoder fuzz targets ----------
     Gate {
         name: "fuzz-decoder-seeds",

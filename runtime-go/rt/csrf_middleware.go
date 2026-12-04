@@ -198,6 +198,7 @@ var csrfEnvIgnoredLogged sync.Once
 // is skyEnvName("CSRF") and value skyGetenv("CSRF"), passed by the caller so
 // the config-surface census sees the read.
 func csrfOffInCode(name, value string) bool {
+	StackGuard()
 	codeOff := false
 	if code, ok := procenv.AppliedValue(name); ok {
 		codeOff = csrfValueOff(code)
@@ -299,6 +300,7 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 // A nil isPage keeps the 403 for every failure.
 func csrfMiddlewareWithPages(next http.Handler, isPage func(*http.Request) bool) http.Handler {
 	reject := func(w http.ResponseWriter, r *http.Request, status, reason string) {
+		StackGuard()
 		if isPage != nil && isNativeFormPost(r) && isPage(r) {
 			pagePostRedirect(w, r)
 			return
@@ -306,6 +308,7 @@ func csrfMiddlewareWithPages(next http.Handler, isPage func(*http.Request) bool)
 		csrfReject(w, status, reason)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		StackGuard()
 		if !csrfEnabled.Load() {
 			next.ServeHTTP(w, r)
 			return
@@ -528,16 +531,19 @@ func (w *csrfCookieWriter) decide(sniff []byte) {
 }
 
 func (w *csrfCookieWriter) WriteHeader(code int) {
+	StackGuard()
 	w.decide(nil)
 	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *csrfCookieWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	w.decide(b)
 	return w.ResponseWriter.Write(b)
 }
 
 func (w *csrfCookieWriter) Flush() {
+	StackGuard()
 	w.decide(nil)
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
@@ -550,6 +556,7 @@ func (w *csrfCookieWriter) Unwrap() http.ResponseWriter { return w.ResponseWrite
 // Hijack hands the connection over (a WebSocket upgrade). No response
 // headers follow, so no cookie is set.
 func (w *csrfCookieWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	StackGuard()
 	w.decided = true
 	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
 		return h.Hijack()
@@ -1151,17 +1158,20 @@ func (c *csrfPrivateWriter) mark() {
 }
 
 func (c *csrfPrivateWriter) WriteHeader(code int) {
+	StackGuard()
 	c.mark()
 	c.ResponseWriter.WriteHeader(code)
 }
 
 func (c *csrfPrivateWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	c.mark()
 	return c.ResponseWriter.Write(b)
 }
 
 // Flush keeps http.Flusher for the SSE handlers behind the middleware.
 func (c *csrfPrivateWriter) Flush() {
+	StackGuard()
 	c.mark()
 	if f, ok := c.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
@@ -1170,6 +1180,7 @@ func (c *csrfPrivateWriter) Flush() {
 
 // Hijack keeps http.Hijacker for a WebSocket upgrade behind the middleware.
 func (c *csrfPrivateWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	StackGuard()
 	c.marked = true
 	if h, ok := c.ResponseWriter.(http.Hijacker); ok {
 		return h.Hijack()

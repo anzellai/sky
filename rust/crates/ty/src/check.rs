@@ -1295,6 +1295,8 @@ fn check_modules_with_world_reporting(
     let mut topic_sites: Vec<crate::pubsub_topic::TopicSite> = Vec::new();
     let mut computed_topics: Vec<crate::pubsub_topic::ComputedTopic> = Vec::new();
     let mut topic_src: HashMap<String, String> = HashMap::new();
+    // `[E2020]` session state sites, across every module under check.
+    let mut session_scan = crate::session_state::SessionScan::default();
     let recursive_alias_declared = to_check.iter().any(|m| {
         sky.resolve(*m)
             .diagnostics
@@ -1737,6 +1739,9 @@ fn check_modules_with_world_reporting(
                 &mut computed_topics,
             );
 
+            // ---- [E2020] session state (collected; decided below) --------
+            crate::session_state::scan_body(post, &expr_ty, sky, &mname, &dname, &mut session_scan);
+
             // exhaustiveness (warnings, not type errors)
             let mut warns = exhaustive::check_body(body, &world, &module_src);
             // A pattern span starts at the trivia before it: point at the
@@ -1948,6 +1953,27 @@ fn check_modules_with_world_reporting(
                 })
                 .unwrap_or_default(),
             suggestion: Some(crate::pubsub_topic::suggestion()),
+        });
+    }
+    // `[E2020]`: the session state is declared once, used through its own
+    // handle, and never in the model, a Msg payload or a topic payload.
+    for f in crate::session_state::findings(&session_scan, &topic_sites, &world, sky) {
+        let src = topic_src.get(&f.module).map(String::as_str).unwrap_or("");
+        out.type_errors += 1;
+        out.diagnostics.push(Diagnostic {
+            severity: Severity::Error,
+            code: Code("E2020".to_string()),
+            message: f.message,
+            labels: f
+                .span
+                .map(|s| {
+                    vec![diagnostics::Label {
+                        span: trim_leading_ws(src, s),
+                        message: f.label.into(),
+                    }]
+                })
+                .unwrap_or_default(),
+            suggestion: None,
         });
     }
     // A served routed page mismatch that follows from a per-use one is not

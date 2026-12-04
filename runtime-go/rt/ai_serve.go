@@ -199,6 +199,7 @@ func Ai_serveResolve(rawArg any) any {
 }
 
 func aiServeSettings(b aiTierConfig, codeToken string) ([]aiSetting, aiTierConfig, error) {
+	StackGuard()
 	var out []aiSetting
 	c := b
 	var firstErr error
@@ -290,6 +291,7 @@ func Ai_serveRun(tierArg any) any {
 }
 
 func newAiTier(cfg aiTierConfig) *aiTier {
+	StackGuard()
 	return &aiTier{
 		cfg:       cfg,
 		client:    newSkyClient(skyClientOptions{Transport: aiServeEngineTransport()}),
@@ -351,6 +353,8 @@ func (t *aiTier) close() {
 // signals current.
 func (t *aiTier) loops() {
 	defer recoverGoroutine("Std.Ai.Serve tier loops")
+	StackGuard()
+
 	for !t.isEngineUp() {
 		select {
 		case <-t.stop:
@@ -390,6 +394,7 @@ func (t *aiTier) isEngineUp() bool {
 }
 
 func (t *aiTier) engineHealthy() bool {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", t.cfg.engineURL+"/health", nil)
@@ -475,7 +480,7 @@ func (t *aiTier) load(a aiTierAdapter) error {
 		return aiFailf(aiEngineFailed, "cannot write %s: %v", dir, err)
 	}
 	for src, name := range map[string]string{a.peft: "adapter_model.safetensors", a.config: "adapter_config.json"} {
-		data, err := os.ReadFile(src)
+		data, err := os.ReadFile(src) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			return aiFailf(aiEngineFailed, "cannot read %s's %s: %v", a.label, name, err)
 		}
@@ -498,6 +503,7 @@ func (t *aiTier) load(a aiTierAdapter) error {
 }
 
 func (t *aiTier) enginePost(path string, body []byte) (int, string, error) {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", t.cfg.engineURL+path, bytes.NewReader(body))
@@ -683,7 +689,7 @@ func aiServeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	json.NewEncoder(w).Encode(stackShallow(v))
 }
 
 func aiServeError(w http.ResponseWriter, status int, typ, msg string) {
@@ -877,6 +883,7 @@ var aiEngineQueueRaw = map[string]int{
 }
 
 func (t *aiTier) scrapeEngine() {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", t.cfg.engineURL+"/metrics", nil)
@@ -968,6 +975,7 @@ var aiServeEngineTransport = sync.OnceValue(func() http.RoundTripper {
 // shutdown never wait for a slow collector, and it skips a tick while the
 // previous push is still in flight.
 func (t *aiTier) pushOTel() {
+	StackGuard()
 	target, ok := telemetry.OTLPMetricsTargetFromEnv()
 	if !ok || !t.otelPushing.CompareAndSwap(false, true) {
 		return
@@ -1188,6 +1196,7 @@ func aiServeSuffix(key string) string { return "AI_SERVE_" + key }
 // loaded at run time (seen on Cloud Run, 2026-10-14), and a client finds the
 // adapter names it may ask for here.
 func (t *aiTier) models(w http.ResponseWriter) {
+	StackGuard()
 	var list struct {
 		Object string           `json:"object"`
 		Data   []map[string]any `json:"data"`

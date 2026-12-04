@@ -70,6 +70,7 @@ var allowedHostsStarOnce sync.Once
 
 // allowedHostsStarRefusedOnce logs the refused `*` once.
 func allowedHostsStarRefusedOnce() {
+	StackGuard()
 	allowedHostsStarOnce.Do(func() {
 		logEmit(logLevelWarn, "warn", skyEnvName("ALLOWED_HOSTS")+"=* is refused since v0.32.6 "+
 			"(an env var may not turn the loopback Host guard off): list the host names instead; "+

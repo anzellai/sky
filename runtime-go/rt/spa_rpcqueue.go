@@ -267,6 +267,7 @@ func (s *spaSched) dispatchFirst(msgs []any, run func(any)) {
 // a render fires, a follow-up) is queued and run by the outer loop, after the
 // current step.
 func (s *spaSched) drain(run func(any)) {
+	StackGuard()
 	if s.running {
 		return
 	}
@@ -342,6 +343,7 @@ func (s *spaSched) issue(mk, toMsg any, hold bool) *spaRpcJob {
 // so they cannot mint new authority after a residual navigation. Restore even
 // on panic; no Task/toMsg/request is evaluated merely by entering the scope.
 func (s *spaSched) withScrollAuthority(run func()) {
+	StackGuard()
 	if s.scopeAuthorityKnown {
 		run()
 		return
@@ -362,6 +364,7 @@ func (s *spaSched) allowReturnedScrolls() bool { return !s.suppressReturnedScrol
 // issueWithDOM preserves the legacy issue API. Only a private compiler marker
 // opts a job into the actual-commit barrier; it also requires a network hold.
 func (s *spaSched) issueWithDOM(mk, toMsg any, hold, dom bool) *spaRpcJob {
+	StackGuard()
 	j := s.issue(mk, toMsg, hold || dom)
 	j.domHold = dom
 	if dom {
@@ -486,6 +489,7 @@ func (s *spaSched) dispatchUrgent(msg any, run func(any)) {
 // tickNetBegin / tickNetEnd bracket one piece of tick-origin network work of
 // interval ms (an RPC from issue to settle, or a client fetch).
 func (s *spaSched) tickNetBegin(ms int) {
+	StackGuard()
 	s.tickNet[ms]++
 	if s.onTickNet != nil {
 		s.onTickNet(ms)

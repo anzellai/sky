@@ -116,6 +116,7 @@ func registerShutdownHookScoped(name string, fn ShutdownHook) (unregister func()
 // the registry is shared, so the second caller's invocation is a
 // no-op after the first ran.
 func RunShutdownHooks(deadline time.Duration) {
+	StackGuard()
 	shutdownMu.Lock()
 	if shutdownRan {
 		shutdownMu.Unlock()
@@ -150,7 +151,7 @@ func RunShutdownHooks(deadline time.Duration) {
 			defer func() {
 				if r := recover(); r != nil {
 					fmt.Fprintf(os.Stderr,
-						"[sky.shutdown] hook %q panicked: %v\n", entry.name, r)
+						"[sky.shutdown] hook %q panicked: %v\n", entry.name, stackShallow(r))
 				}
 				close(done)
 			}()
@@ -272,6 +273,7 @@ func removeStopper(list []namedStopper, id uint64) []namedStopper {
 // closer is contained: the process is exiting, and one broken teardown must not
 // skip the rest.
 func runResourceClosers() {
+	StackGuard()
 	releaseMu.Lock()
 	list := append([]namedStopper(nil), resourceClosers...)
 	resourceClosers = nil
@@ -280,7 +282,7 @@ func runResourceClosers() {
 		func(s namedStopper) {
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Fprintf(os.Stderr, "[sky.shutdown] resource closer %q panicked: %v\n", s.name, r)
+					fmt.Fprintf(os.Stderr, "[sky.shutdown] resource closer %q panicked: %v\n", s.name, stackShallow(r))
 				}
 			}()
 			s.fn()

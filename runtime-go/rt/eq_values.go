@@ -24,6 +24,7 @@ import (
 // eqValueType compares a and b when either is a Decimal or a Json.Value;
 // handled is false for every other type.
 func eqValueType(a, b any) (eq, handled bool) {
+	StackGuard()
 	switch x := a.(type) {
 	case decimal.Decimal:
 		if y, ok := b.(decimal.Decimal); ok {
@@ -73,6 +74,7 @@ func decimalReduced(d decimal.Decimal) (*big.Int, int64) {
 // 5 are one number), objects by their keys and values in any order, arrays
 // element by element.
 func jsonRawEqual(a, b any) bool {
+	StackGuard()
 	if ja, ok := a.(JsonValue); ok {
 		a = ja.raw
 	}

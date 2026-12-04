@@ -182,7 +182,9 @@ func (b *redisBroker) SubscribeWithOwner(topic, ownerSid string) (<-chan Session
 	b.redisSubscribe(topic)
 	var once sync.Once
 	cancel := func() {
+		StackGuard()
 		once.Do(func() {
+			StackGuard()
 			localCancel()
 			b.redisUnsubscribe(topic)
 		})
@@ -196,6 +198,7 @@ func (b *redisBroker) SubscribeWithOwner(topic, ownerSid string) (<-chan Session
 // count (the cross-instance count is unknowable synchronously and only
 // used for tracing).
 func (b *redisBroker) Publish(topic string, event SessionEvent) int {
+	StackGuard()
 	event.Topic = topic
 	event.GlobalSeq = b.seq.Add(1)
 	delivered := b.local.Publish(topic, event)
@@ -238,6 +241,7 @@ func (b *redisBroker) Publish(topic string, event SessionEvent) int {
 // registry. The shared session-store client is closed ONLY when this
 // broker owns it.
 func (b *redisBroker) Close() error {
+	StackGuard()
 	if !b.closed.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -255,6 +259,8 @@ func (b *redisBroker) Close() error {
 // channel (Close / process teardown).
 func (b *redisBroker) receiveLoop() {
 	defer recoverGoroutine("redis broker receive loop")
+	StackGuard()
+
 	for msg := range b.pubsub.Channel() {
 		env, err := decodeEnvelope([]byte(msg.Payload))
 		if err != nil {
@@ -291,6 +297,7 @@ func (b *redisBroker) receiveLoop() {
 // and, on the 0→1 transition, subscribes the Redis channel so remote
 // publishes for this topic start arriving.
 func (b *redisBroker) redisSubscribe(topic string) {
+	StackGuard()
 	b.redisSubMu.Lock()
 	defer b.redisSubMu.Unlock()
 	b.subCount[topic]++
@@ -308,6 +315,7 @@ func (b *redisBroker) redisSubscribe(topic string) {
 // topic's traffic — the bound that keeps per-instance Redis fan-in
 // proportional to topics actually subscribed, not all app topics.
 func (b *redisBroker) redisUnsubscribe(topic string) {
+	StackGuard()
 	b.redisSubMu.Lock()
 	defer b.redisSubMu.Unlock()
 	if b.subCount[topic] == 0 {
@@ -367,7 +375,7 @@ func encodePubSubPayload(v any) ([]byte, error) {
 	registerWirePayloadTypes(v)
 	var buf bytes.Buffer
 	// Encode a POINTER to the interface so gob records the dynamic type.
-	if err := gob.NewEncoder(&buf).Encode(&v); err != nil {
+	if err := gob.NewEncoder(&buf).Encode(stackShallow(&v)); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -389,6 +397,7 @@ func registerWirePayloadTypes(v any) {
 }
 
 func registerWireVal(rv reflect.Value, seenRefs map[uintptr]bool, depth int) {
+	StackGuard()
 	if !rv.IsValid() || depth > 64 {
 		return
 	}
@@ -554,6 +563,7 @@ func brokerForcedInProcess() bool {
 // misconfiguration surfaces immediately instead of silently degrading on
 // first publish. Mirrors newRedisStore's dial so the two stay consistent.
 func dialRedis(addr string) (*redis.Client, error) {
+	StackGuard()
 	var opt *redis.Options
 	if strings.Contains(addr, "://") {
 		parsed, err := redis.ParseURL(addr)

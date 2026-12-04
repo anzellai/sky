@@ -67,6 +67,7 @@ func productionTestSeams(getenv func(string) string, production bool) []string {
 // refuseTestSeamsInProduction writes the refusal and exits when a test seam
 // is set in production.
 func refuseTestSeamsInProduction(getenv func(string) string, production bool, w io.Writer, exit func(int)) {
+	StackGuard()
 	set := productionTestSeams(getenv, production)
 	if len(set) == 0 {
 		return
@@ -87,6 +88,7 @@ func envForMessage(getenv func(string) string) string {
 }
 
 func init() {
+	StackGuard()
 	if testing.Testing() {
 		return
 	}

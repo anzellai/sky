@@ -213,6 +213,10 @@ type liveSession struct {
 	// by the app's identify/setConsent calls); nil until the first analytics
 	// call. See analytics_kernel.go.
 	analytics *analyticsSessionState
+	// stateSlot — Std.Session state of this session (session_state.go). It
+	// has its own lock: a Session call runs inside a dispatch that already
+	// holds mu. Lock order: mu, then stateSlot.mu.
+	stateSlot liveStateSlot
 	model     any
 	handlers  map[string]any
 	prevTree  *VNode // Last rendered tree; used by the diff protocol.
@@ -222,8 +226,12 @@ type liveSession struct {
 	// render the user clicked on (live_view_version.go). dispatchBase —
 	// viewID at the start of the current dispatch: the `base` a delta
 	// frame of this dispatch was diffed against. All under sess.mu.
-	viewID          string
-	handlerGens     []handlerGen
+	viewID      string
+	handlerGens []handlerGen
+	// rotEpoch counts the session's id rotations. Each handlerGen carries the
+	// epoch of its render; one made before the last rotation resolves only for
+	// a request bound by the current cookie (resolveHandlerFor).
+	rotEpoch        uint64
 	dispatchBase    string
 	dispatchScrolls []liveScrollDelivery // transient, current dispatch only; under mu
 	// docAttrs — the <html> attributes of the last render (Live.withDocument,
@@ -570,7 +578,9 @@ func (s *liveSession) lastSeenTime() time.Time {
 // blocks forever, which is the desired semantics (Time.every keeps
 // running until the test cancels its own context).
 func (s *liveSession) markDone() {
+	StackGuard()
 	s.doneOnce.Do(func() {
+		StackGuard()
 		if s.done == nil {
 			// Lazily provision the channel so a session that was
 			// constructed without one (test fixtures, decoded-from-blob
@@ -789,6 +799,7 @@ func ackInputsForPrevTree(s *liveSession) map[string]int64 {
 // reports true once it has found all of them so the callers above it can
 // unwind without visiting the rest of the tree.
 func findAckInputs(n *VNode, want map[string]int64, out map[string]int64) bool {
+	StackGuard()
 	if n.Kind == "element" && n.SkyID != "" {
 		if seq, ok := want[n.SkyID]; ok {
 			out[n.SkyID] = seq
@@ -930,7 +941,7 @@ func encodeSSEFrameFromSnapshot(snap frameSnapshot) string {
 	if snap.docKnown {
 		frame["doc"] = docWire(snap.doc)
 	}
-	b, err := json.Marshal(frame)
+	b, err := json.Marshal(stackShallow(frame))
 	if err != nil {
 		// Marshalling a map of primitives can't fail in practice, but
 		// fall back to a bare seq+body frame just in case so the
@@ -1450,7 +1461,7 @@ type liveRoute struct {
 
 // Route constructor
 func Live_route(path any, page any) any {
-	return liveRoute{path: fmt.Sprintf("%v", path), page: page}
+	return liveRoute{path: fmt.Sprintf("%v", stackShallow(path)), page: page}
 }
 
 // Live_api registers a custom HTTP handler outside the TEA cycle. Used
@@ -1464,7 +1475,7 @@ func Live_route(path any, page any) any {
 // `spec` is a pattern string like "GET /webhook/stripe" or
 // "POST /api/upload". No method prefix = match any method.
 func Live_api(spec any, handler any) any {
-	s := fmt.Sprintf("%v", spec)
+	s := fmt.Sprintf("%v", stackShallow(spec))
 	method, pattern := "", s
 	if idx := strings.Index(s, " "); idx > 0 {
 		method = s[:idx]
@@ -1594,6 +1605,7 @@ func collectLiveRoutes(cfg any) ([]liveRoute, []apiRoute) {
 // serveAPI calls the Sky handler with a Request-like map and renders
 // the returned Response.
 func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	// The admission gate's Api class (admission_http.go): over the limit,
 	// 503 before the body is read; the slot is released when this returns.
 	// A mutating browser request with a cookie and no Authorization header
@@ -1733,6 +1745,7 @@ func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter
 }
 
 func unpackResponse(v any) (int, map[string]string, string) {
+	StackGuard()
 	// Sky.Http.Server Response shape:
 	//   record { status : Int, headers : Dict String String, body : String }
 	rv := reflect.ValueOf(v)
@@ -1744,7 +1757,7 @@ func unpackResponse(v any) (int, map[string]string, string) {
 			status = AsInt(f.Interface())
 		}
 		if f := rv.FieldByName("Body"); f.IsValid() {
-			body = fmt.Sprintf("%v", f.Interface())
+			body = fmt.Sprintf("%v", stackShallow(f.Interface()))
 		}
 		if f := rv.FieldByName("Headers"); f.IsValid() {
 			switch m := f.Interface().(type) {
@@ -1754,18 +1767,18 @@ func unpackResponse(v any) (int, map[string]string, string) {
 				}
 			case map[string]any:
 				for k, val := range m {
-					headers[k] = fmt.Sprintf("%v", val)
+					headers[k] = fmt.Sprintf("%v", stackShallow(val))
 				}
 			case skyDictAny:
 				m.dictRangeAny(func(k string, val any) bool {
-					headers[k] = fmt.Sprintf("%v", val)
+					headers[k] = fmt.Sprintf("%v", stackShallow(val))
 					return true
 				})
 			default:
 				// Reflect fallback for other map types
 				if f.Kind() == reflect.Map {
 					for _, key := range f.MapKeys() {
-						headers[fmt.Sprintf("%v", key.Interface())] = fmt.Sprintf("%v", f.MapIndex(key).Interface())
+						headers[fmt.Sprintf("%v", stackShallow(key.Interface()))] = fmt.Sprintf("%v", stackShallow(f.MapIndex(key).Interface()))
 					}
 				}
 			}
@@ -1789,7 +1802,7 @@ func unpackResponse(v any) (int, map[string]string, string) {
 		return status, headers, body
 	}
 	// Fallback: treat as raw body.
-	return 200, nil, fmt.Sprintf("%v", v)
+	return 200, nil, fmt.Sprintf("%v", stackShallow(v))
 }
 
 // applyRoute matches `urlPath` against app.routes and returns a new
@@ -2015,7 +2028,7 @@ func fillRoutePage(page any, params []string) (result any) {
 		if r := recover(); r != nil {
 			logEmit(logLevelWarn, "warn",
 				"Sky.Live route page fill failed; check the route's Page constructor param types",
-				map[string]any{"panic": fmt.Sprintf("%v", r), "params": strings.Join(params, ",")})
+				map[string]any{"panic": fmt.Sprintf("%v", stackShallow(r)), "params": strings.Join(params, ",")})
 			result = page
 		}
 	}()
@@ -2337,6 +2350,7 @@ func Live_app(cfg any) any {
 // compiler's witness of the `msg` type parameter, handed over at config time
 // (std_app_live_msg.go). It names the same registry key.
 func (a *liveApp) expectedMsgAdt() string {
+	StackGuard()
 	a.msgAdtOnce.Do(func() {
 		a.msgAdt = msgAdtFromUpdate(a.update)
 		if a.msgAdt == "" {
@@ -2368,6 +2382,8 @@ func msgAdtFromUpdate(update any) string {
 // drains and releases, a second one forces the exit.
 func liveSignalShutdown(sigCh chan os.Signal, srv *http.Server) {
 	defer recoverGoroutineExit("Sky.Live signal shutdown", 2)
+	StackGuard()
+
 	<-sigCh
 	fmt.Println("\nSky.Live shutting down…")
 	// Flip readyz to 503 immediately so orchestrators (k8s /
@@ -2472,6 +2488,7 @@ func isBrowserNoisePath(p string) bool {
 }
 
 func (app *liveApp) handleInitial(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	// Browser-noise paths (favicons, devtools prefetch, static asset
 	// probes, .well-known) 404 BEFORE session creation. Without this
 	// guard, a cold page load races the real GET / against /favicon.ico:
@@ -2977,10 +2994,10 @@ func renderAppHead(head any, model any) string {
 // /_sky/config.
 func (app *liveApp) handleConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
+	json.NewEncoder(w).Encode(stackShallow(map[string]any{
 		"inputMode":    app.inputMode,
 		"pollInterval": 0, // 0 = SSE only
-	})
+	}))
 }
 
 // resolveInputMode resolves the input-report mode across all precedence layers
@@ -3019,6 +3036,7 @@ func resolveMaxBodyBytes(builderVal string, def int64) int64 {
 }
 
 func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	// TEA wire format — see docs/skylive/input-authority-protocol.md
 	// §Wire format. Fields added in the v0.9.3+ protocol upgrade are
 	// all optional: old clients keep working, new clients opt into
@@ -3183,6 +3201,7 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 		sess.ingestInputState(req.InputState)
 		sess.mu.Unlock()
 		for _, ev := range req.Batch {
+			ev.currentCookie = !bs.setCookie
 			app.dispatchBatched(sess, ev)
 		}
 		// L7: the beacon batch mutates the model like any event; persist
@@ -3238,7 +3257,7 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 		writeEventHTML(w, respSeq, respAck, body, view)
 		return
 	}
-	msg, ok := sess.resolveHandler(req.View, req.HandlerID)
+	msg, ok := sess.resolveHandlerFor(req.View, req.HandlerID, !bs.setCookie)
 	// Sub.onFragment (sub_fragment.go): the browser reports the URL fragment
 	// at load and on every hashchange. It reaches `update` only through the
 	// app's own `Sub.onFragment toMsg` leaf; without one it is a no-op.
@@ -3618,7 +3637,7 @@ func writeEventJSONDoc(w http.ResponseWriter, seq, respondingTo int64, ackInputs
 	if doc != nil {
 		payload["doc"] = *doc
 	}
-	_ = json.NewEncoder(w).Encode(payload)
+	_ = json.NewEncoder(w).Encode(stackShallow(payload))
 }
 
 // writeEventHTML emits the full-body fallback. Protocol metadata rides
@@ -3664,7 +3683,7 @@ func (app *liveApp) dispatchBatched(sess *liveSession, ev batchedEvent) {
 		// handleEvent rebuild above.
 		sess.commitRender(&vn, body)
 	}
-	msg, ok := sess.resolveHandler(ev.View, ev.HandlerID)
+	msg, ok := sess.resolveHandlerFor(ev.View, ev.HandlerID, ev.currentCookie)
 	if !ok && ev.Msg != "" && ev.HandlerID == "" {
 		// v0.17 sealed-iface dispatch (mirrors handleEvent above).
 		localTag := -1
@@ -3790,6 +3809,7 @@ func patchesAreFullReplace(patches []Patch) bool {
 // so one malformed handler can't crash the session; the view simply
 // falls back to its last rendered body.
 func (app *liveApp) dispatch(sess *liveSession, msg any) (body string) {
+	StackGuard()
 	sess.dispatchScrolls = nil
 	if _, bad := msg.(msgDecodeError); bad {
 		// applyMsgArgs already logged the specific mismatch. Return "" so
@@ -3866,7 +3886,7 @@ func (app *liveApp) dispatch(sess *liveSession, msg any) (body string) {
 			// the console + metrics) with a correlation errId, and surface a
 			// user-visible notification so the click isn't silently swallowed.
 			errId := newErrId()
-			rawMsg := fmt.Sprintf("%v", r)
+			rawMsg := fmt.Sprintf("%v", stackShallow(r))
 			kind, hint := classifyPanic(rawMsg)
 			logEmit(logLevelError, "error",
 				"Sky.Live dispatch panic: "+kind+" (ref "+errId+") — "+hint,
@@ -3896,7 +3916,7 @@ func (app *liveApp) dispatch(sess *liveSession, msg any) (body string) {
 			// user always sees that the action failed.
 			sess.pushDispatchError(errId)
 			body = ""
-			dispatchErr = fmt.Errorf("dispatch panic (ref %s): %v", errId, r)
+			dispatchErr = fmt.Errorf("dispatch panic (ref %s): %v", errId, stackShallow(r))
 			// Roll back the view invariants. The current dispatch has
 			// failed; the prior valid prevTree / lastComputedBody must
 			// remain the source of truth for the next dispatch's
@@ -3924,7 +3944,7 @@ func (app *liveApp) dispatch(sess *liveSession, msg any) (body string) {
 			// Mark as error outcome for the Msg log so guard
 			// rejections surface as warnings (caller-visible
 			// auth/permission failures).
-			dispatchErr = fmt.Errorf("guard rejected: %v", reason)
+			dispatchErr = fmt.Errorf("guard rejected: %v", stackShallow(reason))
 			return app.renderView(sess)
 		}
 	}
@@ -4055,13 +4075,14 @@ func (app *liveApp) renderView(sess *liveSession) string {
 // root cause (Sky's reflect-based Coerce sites grow per-render +
 // any one panicking takes down the whole session).
 func (app *liveApp) safeViewCall(model any) (VNode, bool) {
+	StackGuard()
 	var vn VNode
 	var panicked bool
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
 				panicked = true
-				reason := fmt.Sprintf("%v", r)
+				reason := fmt.Sprintf("%v", stackShallow(r))
 				// Structured log for ops dashboards (Sky Console, OTel).
 				// In dev the stack is included so the panic site is
 				// grep-able from the journalctl / Cloud Logging stream;
@@ -4134,6 +4155,7 @@ func viewDeterminismCheckEnabled() bool {
 // false-positive), recursively. SkyID is intentionally excluded (not yet
 // assigned at view-call time).
 func vnodeShapeSig(vn VNode, b *strings.Builder) {
+	StackGuard()
 	b.WriteString(vn.Kind)
 	b.WriteByte('|')
 	b.WriteString(vn.Tag)
@@ -4242,6 +4264,7 @@ func firstLines(s string, n int) string {
 // runCmd processes a Cmd value, spawning goroutines for Cmd.perform.
 // Goroutines dispatch their result back through dispatch via SSE.
 func (app *liveApp) runCmd(sess *liveSession, cmd any) {
+	StackGuard()
 	c, ok := cmd.(cmdT)
 	if !ok {
 		return
@@ -4362,6 +4385,7 @@ var performSemGlobal = make(chan struct{}, clampInt(runtime.GOMAXPROCS(0)*8, 64,
 // regardless of whether it came from the init() constructor or a
 // resume-from-store decode — no construction-site has to remember to wire it.
 func (sess *liveSession) perfSem() chan struct{} {
+	StackGuard()
 	sess.performSemOnce.Do(func() {
 		sess.performSem = make(chan struct{}, clampInt(runtime.GOMAXPROCS(0), 4, 16))
 	})
@@ -4369,6 +4393,7 @@ func (sess *liveSession) perfSem() chan struct{} {
 }
 
 func (app *liveApp) runPerform(sess *liveSession, task any, toMsg any, parentCtx context.Context) {
+	StackGuard()
 	// Concurrency bound (goroutine-audit B5 follow-up). Acquire a
 	// per-session permit, then a global one, BEFORE stamping any
 	// goroutine-local trace/session state below — so a perform that parks
@@ -4422,6 +4447,7 @@ func (app *liveApp) runPerform(sess *liveSession, task any, toMsg any, parentCtx
 	// session. Without this stamp the stream becomes orphaned and
 	// markDone can't sweep it.
 	RunWithTraceContext(parentCtx, func() {
+		StackGuard()
 		runWithLiveSession(sess, func() {
 			app.runPerformBody(sess, task, toMsg)
 		})
@@ -4443,7 +4469,7 @@ func (app *liveApp) performMsg(sess *liveSession, task any, toMsg any) (msg any,
 			return
 		}
 		errId := newErrId()
-		rawMsg := fmt.Sprintf("%v", r)
+		rawMsg := fmt.Sprintf("%v", stackShallow(r))
 		kind, hint := classifyPanic(rawMsg)
 		logEmit(logLevelError, "error",
 			"Sky.Live Cmd.perform panic: "+kind+" (ref "+errId+") — "+hint,
@@ -4460,6 +4486,8 @@ func (app *liveApp) performMsg(sess *liveSession, task any, toMsg any) (msg any,
 		sess.mu.Unlock()
 		msg, ok = nil, false
 	}()
+	StackGuard()
+
 	// task is a Sky Task — a zero-arg func() any returning SkyResult.
 	// Wrap its execution in a cmd.perform span (Tier 1 auto-trace).
 	if app.quietTelemetry {
@@ -4579,6 +4607,7 @@ func (sess *liveSession) rotateCancelSub() {
 // live_store_delete_test.go continues to work because a bare
 // Sub.every (the existing common case) lands in flatSubs verbatim.
 func flattenSubs(s any, out []subT) []subT {
+	StackGuard()
 	sub, ok := s.(subT)
 	if !ok {
 		return out
@@ -4859,6 +4888,7 @@ func (app *liveApp) timeEveryDispatch(sess *liveSession, toMsg any, t time.Time,
 //
 // Cycle 3 P48 / docs/skylive/pubsub-design.md §4.1.
 func (app *liveApp) applyTopicSubsDiff(sess *liveSession, desired map[string]subT) {
+	StackGuard()
 	// Snapshot old + compute the diff under the lock; release before
 	// invoking cancel funcs OR Subscribe / spawning goroutines so a
 	// slow Subscribe path doesn't stall every other dispatcher on
@@ -4915,6 +4945,7 @@ func (app *liveApp) applyTopicSubsDiff(sess *liveSession, desired map[string]sub
 			gDone := make(chan struct{})
 			var gDoneOnce sync.Once
 			wrappedCancel := func() {
+				StackGuard()
 				brokerCancel()
 				gDoneOnce.Do(func() { close(gDone) })
 			}
@@ -4975,6 +5006,8 @@ func (app *liveApp) applyTopicSubsDiff(sess *liveSession, desired map[string]sub
 //     never closes (design doc §3.1).
 func (app *liveApp) runSubscriberLoop(sess *liveSession, reg *subRegistration, gDone <-chan struct{}, parentCtx context.Context) {
 	defer recoverGoroutine("pub/sub subscriber")
+	StackGuard()
+
 	sessDone := sess.done
 
 	RunWithTraceContext(parentCtx, func() {
@@ -5079,6 +5112,7 @@ func (app *liveApp) runSubscriberDispatch(sess *liveSession, toMsg any, ev Sessi
 // dedicated mutex (activeStreamSubsMu, NOT sess.mu) so the drain
 // goroutine's dispatch path can take sess.mu without recursing.
 func (app *liveApp) applyStreamSubsDiff(sess *liveSession, desired map[int64]subT) {
+	StackGuard()
 	sess.activeStreamSubsMu.Lock()
 	desiredAny := make(map[int64]any, len(desired))
 	for k := range desired {
@@ -5120,6 +5154,7 @@ func (app *liveApp) applyStreamSubsDiff(sess *liveSession, desired map[int64]sub
 		gDone := make(chan struct{})
 		var gDoneOnce sync.Once
 		wrappedCancel := func() {
+			StackGuard()
 			gDoneOnce.Do(func() { close(gDone) })
 		}
 		reg := &streamSubReg{
@@ -5164,6 +5199,8 @@ func (app *liveApp) applyStreamSubsDiff(sess *liveSession, desired map[int64]sub
 //     OR Errored as the last Msg, then the goroutine retires).
 func (app *liveApp) runStreamSubscriberLoop(sess *liveSession, reg *streamSubReg, sh *streamHandle, gDone <-chan struct{}, parentCtx context.Context) {
 	defer recoverGoroutine("Http.Stream subscriber")
+	StackGuard()
+
 	sessDone := sess.done
 
 	// Stamp BOTH the trace context AND the session on this goroutine
@@ -5172,6 +5209,7 @@ func (app *liveApp) runStreamSubscriberLoop(sess *liveSession, reg *streamSubReg
 	// and register / unregister on the owning session. Mirrors the
 	// runPerform stamping pattern.
 	RunWithTraceContext(parentCtx, func() {
+		StackGuard()
 		runWithLiveSession(sess, func() {
 			for {
 				// Locked default #3: drain up to streamDrainBatchMax
@@ -5277,6 +5315,7 @@ func (app *liveApp) runStreamSubscriberDispatch(sess *liveSession, toMsg any, ev
 //     (proxy holds socket open but no data flows) within 2× the
 //     interval.
 func (app *liveApp) handleSSE(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	// The stream cap (conn_caps.go): over the global or per-client cap the
 	// stream is refused 503 before any session work.
 	releaseStream, admitted := streamEnter(w, r, streamLiveSSE)
@@ -5382,7 +5421,7 @@ func (app *liveApp) handleSSE(w http.ResponseWriter, r *http.Request) {
 	// handshake (e.g. require an ack from the client) without
 	// breaking older browsers. The sid echoes back the cookie so the
 	// client can sanity-check it landed on the right session.
-	helloPayload, _ := json.Marshal(map[string]any{
+	helloPayload, _ := json.Marshal(stackShallow(map[string]any{
 		"v":   1,
 		"sid": sid,
 		"ts":  time.Now().UnixMilli(),
@@ -5391,7 +5430,7 @@ func (app *liveApp) handleSSE(w http.ResponseWriter, r *http.Request) {
 		// broadcast came from an EARLIER process resets its guard when
 		// pe changes, instead of dropping every new broadcast (L7).
 		"pe": liveProcessEpoch,
-	})
+	}))
 	if _, err := fmt.Fprintf(w, "event: hello\ndata: %s\n\n", helloPayload); err != nil {
 		return
 	}
@@ -6079,7 +6118,9 @@ func recordSseDrop(sid string) {
 // with no error anywhere — the same failure the Time.every ticker had, on the
 // path that carries every frame rather than one subscription's.
 func (s *liveSession) ensureSSERelay() {
+	StackGuard()
 	s.sseRelay.Do(func() {
+		StackGuard()
 		go func() {
 			defer recoverGoroutine("Sky.Live SSE relay")
 			for {

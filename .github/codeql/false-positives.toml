@@ -77,6 +77,122 @@ reason = "Every member name goes through safeJoin (absolute or lexically escapin
 [[result]]
 rule = "go/reflected-xss"
 file = "runtime-go/rt/csrf_middleware.go"
-line = 479
+line = 524
 contains = "http.SetCookie(w.ResponseWriter, w.cookie)"
 reason = "The flagged sink is a Set-Cookie header holding the CSRF token the server generated, not a response body. The traced source is the AI tier's request body (ai_serve.go complete), which reaches only aiServeError: a JSON body (application/json, X-Content-Type-Options: nosniff, json.Encoder escapes < > &). TestAiServeErrorEchoesTheModelAsEscapedJSON pins that."
+
+# ── go/path-injection: a static mount (runtime-go/rt/static_precompressed.go)
+# The request path reaches the file system only through staticResolveWithin:
+# path.Clean of "/"+name, staticPathAllowed (no dot segment), then the real
+# path of root+name (filepath.EvalSymlinks) must be inside the real root
+# (filepath.Rel, no ".." and not absolute), else os.ErrNotExist. CodeQL does
+# not model that check as a sanitiser. TestStaticMount_Rules
+# (security_p9_test.go) requests a symlink to a file outside the root, a
+# symlink to a directory outside it, "..", "sub/../..", ".env" and ".git/config"
+# and requires every one refused; Test_ServerStatic_RefusesPathTraversal does
+# the same through the server.
+
+[[result]]
+rule = "go/path-injection"
+file = "runtime-go/rt/static_precompressed.go"
+line = 103
+contains = "f, err := os.Open(full)"
+reason = "full is the result of staticResolveWithin(root, clean): a real path that filepath.Rel shows inside the real static root, symlinks followed. Pinned by TestStaticMount_Rules."
+
+[[result]]
+rule = "go/path-injection"
+file = "runtime-go/rt/static_precompressed.go"
+line = 121
+contains = "os.Stat(idx)"
+reason = "idx is staticResolveWithin(root, clean/index.html), checked inside the real static root as for line 103. Pinned by TestStaticMount_Rules (the /s/withindex/ and /s/sub/ cases)."
+
+[[result]]
+rule = "go/path-injection"
+file = "runtime-go/rt/static_precompressed.go"
+line = 387
+contains = "info, err := os.Stat(p)"
+reason = "p is dir joined with the constant manifest name. dir is the configured mount directory (precompressedStatic) or the directory of a path staticResolveWithin already placed inside the real root (manifestHidingDir.Open, manifestHidingFile.Readdir). No request text reaches it unchecked."
+
+[[result]]
+rule = "go/path-injection"
+file = "runtime-go/rt/static_precompressed.go"
+line = 397
+contains = "b, err := os.ReadFile(p)"
+reason = "The same p as line 387: the constant manifest name inside a directory that is the mount root or already resolved inside it by staticResolveWithin. Pinned by TestStaticMount_Rules and TestPrecompressManifestIsNotServed."
+
+# ── Rust. Test-only files (rust/crates/*/tests, *live_tests.rs,
+# db_shared/tests.rs, the xtask corpus) are outside the analysis through
+# `paths-ignore` in the gate-codeql config of release.yml, not through entries
+# here. The entries below are the results in shipped source files: an inline
+# #[cfg(test)] module (paths-ignore cannot cut part of a file) or a reviewed
+# site in shipped code.
+
+[[result]]
+rule = "rust/hard-coded-cryptographic-value"
+file = "rust/crates/sky/src/pg_wire.rs"
+line = 761
+contains = 'const GUESS: &str = "a-password-the-impostor-guessed";'
+reason = "Inside #[cfg(test)] mod tests (pg_wire.rs:627): the wrong password an impostor test server signs with, so the SCRAM check is shown to refuse it. Not compiled into sky."
+
+[[result]]
+rule = "rust/hard-coded-cryptographic-value"
+file = "rust/crates/sky/src/pg_wire.rs"
+line = 788
+contains = 'let salt = *b"0123456789abcdef";'
+reason = "Inside #[cfg(test)] mod tests: a fixed salt for the impostor-server test fixture. The shipped SCRAM client takes the salt from the server's message."
+
+[[result]]
+rule = "rust/hard-coded-cryptographic-value"
+file = "rust/crates/sky/src/pg_wire.rs"
+line = 919
+contains = 'pbkdf2_sha256(b"password", b"salt", 1)'
+reason = "Inside #[cfg(test)] mod tests: the published PBKDF2-HMAC-SHA256 test vector (RFC 6070 inputs). A known-answer test must use the published inputs."
+
+[[result]]
+rule = "rust/hard-coded-cryptographic-value"
+file = "rust/crates/sky/src/pg_wire.rs"
+line = 924
+contains = 'pbkdf2_sha256(b"password", b"salt", 4096)'
+reason = "Inside #[cfg(test)] mod tests: the published PBKDF2-HMAC-SHA256 test vector at 4096 iterations."
+
+[[result]]
+rule = "rust/hard-coded-cryptographic-value"
+file = "rust/crates/sky/src/pg_wire.rs"
+line = 941
+contains = 'pbkdf2_sha256(b"pencil", &salt, 4096)'
+reason = "Inside #[cfg(test)] mod tests: the RFC 7677 SCRAM-SHA-256 example (user, password pencil, its salt), a known-answer test of the client proof."
+
+[[result]]
+rule = "rust/cleartext-logging"
+file = "rust/crates/ty/src/check.rs"
+line = 1973
+contains = '"hint names the fix: {h}"'
+reason = "Inside #[cfg(test)] mod (check.rs:1963): an assert message holding a type-checker hint text that names Secret.fromEnv. No secret value exists here; CodeQL reads the word Secret as one."
+
+[[result]]
+rule = "rust/cleartext-logging"
+file = "rust/crates/ty/src/check.rs"
+line = 1976
+contains = '"hint names the escape hatch: {h}"'
+reason = "As line 1973: an assert message in a test, holding hint text, not a secret."
+
+[[result]]
+rule = "rust/cleartext-logging"
+file = "rust/crates/sky/src/db_shared.rs"
+line = 1349
+contains = 'println!("{msg}");'
+reason = "`sky db provision --shared --app <name>` issues the new app's DSN once, on the operator's own stdout, by design: the password is stored only as a SCRAM verifier and sky writes it nowhere else (no log, no file); the message says to put it in a secret store. A dry run prints the placeholder <generated>."
+
+[[result]]
+rule = "rust/hard-coded-cryptographic-value"
+file = "rust/crates/sky/src/db_shared.rs"
+line = 2133
+contains = 'app_cluster_sql(&app, "<generated>")'
+reason = "The --dry-run path prints the SQL it would run with the literal placeholder <generated> where the password goes. No role is created and nothing connects with it; the real path uses generate_password() (db_shared.rs:511, OS randomness)."
+
+[[result]]
+rule = "rust/hard-coded-cryptographic-value"
+file = "rust/crates/sky/src/db_shared.rs"
+line = 2142
+contains = 'app_dsn(&app, "<generated>", &layout.socket_dir, &listen)'
+reason = "As line 2133: the dry-run DSN shows the placeholder <generated>, never a usable password."

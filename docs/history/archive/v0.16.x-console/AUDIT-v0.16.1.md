@@ -383,7 +383,7 @@ regardless of exporter health.
 lock so multi-instance writes (Cloud Run replicas with persistent
 volume) don't corrupt. Lock-skip fallback to memory mode on EBUSY.
 
-### PR 6 — `docs(v0.16.1): env vars, OPS guide, SkyDeploy adoption recipe`
+### PR 6 — `docs(v0.16.1): env vars, OPS guide, a private deploy platform adoption recipe`
 **Scope**:
 - Update `docs/v0.16.x-console/EXPORTER.md` with final implementation
   notes (which deltas vs design).
@@ -393,7 +393,7 @@ volume) don't corrupt. Lock-skip fallback to memory mode on EBUSY.
   `SKY_TELEMETRY_RING_BYTES`, `SKY_TELEMETRY_EXPORTER`,
   `SKY_CONSOLE_HUB_TLS_INSECURE`.
 - Update `templates/CLAUDE.md` mirror (mandatory per CLAUDE.md).
-- New SkyDeploy migration recipe in
+- New a private deploy platform migration recipe in
   `docs/v0.16.x-console/MIGRATION.md` referencing the SKY_VERSION bump
   + the env-var injection step on tenant Cloud Run.
 - Release notes draft for v0.16.1.
@@ -457,9 +457,9 @@ Adapted from CLAUDE.md "Release checklist". Order matters.
     local OTLP collector via Cloud Run egress, verify memory-mode
     exporter pushes within 200ms cadence.
 
-## 6. SkyDeploy migration considerations
+## 6. a private deploy platform migration considerations
 
-The v0.16.1 surface touches SkyDeploy in three ways:
+The v0.16.1 surface touches a private deploy platform in three ways:
 
 - **Cookie Path=/ fix** (already shipped) — tenants on v0.16.0 had a
   cookie-scoped-to-`/_sky/console` issue; v0.16.1 carries the v0.15.x
@@ -467,15 +467,15 @@ The v0.16.1 surface touches SkyDeploy in three ways:
 - **Isolated SSE channel** — tenants who use the Pro+ Sky Console JWT-
   in-URL handshake should be unaffected (handshake still hits
   `/_sky/console` GET, which the inline mount serves). Need a smoke
-  test against an existing tenant on dev.skydeploy.app.
+  test against an existing tenant on dashboard.example.test.
 - **HubExporter** — opt-in via env. Tenants that don't set
-  `SKY_CONSOLE_HUB` get zero behaviour change. SkyDeploy can offer a
+  `SKY_CONSOLE_HUB` get zero behaviour change. a private deploy platform can offer a
   per-tenant flag to inject `SKY_CONSOLE_HUB` pointing at the future
   v0.16.2 hub (deferred — v0.16.1 ships the exporter, v0.16.2 ships
   the hub receiver).
 
-**SkyDeploy v0.16.1 bump checklist** (5 files in
-`~/works/playground/skydeploy`):
+**a private deploy platform v0.16.1 bump checklist** (5 files in
+`~/works/playground/a private deploy platform`):
 1. `sky-tools/Dockerfile` — `SKY_VERSION=0.16.1`
 2. `deploy/Dockerfile` — same
 3. `agent-service/Dockerfile` — same

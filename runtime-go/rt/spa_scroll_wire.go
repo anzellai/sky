@@ -103,9 +103,11 @@ func spaScrollWireKey(key string) bool {
 	return false
 }
 func spaScrollJSON(data string, target any) error {
+	StackGuard()
 	d := json.NewDecoder(bytes.NewBufferString(data))
 	var walk func(int) error
 	walk = func(depth int) error {
+		StackGuard()
 		if depth > 16 {
 			return errors.New(spaScrollWireProblem)
 		}

@@ -36,15 +36,15 @@ import (
 
 // Http.get : String -> Task Error HttpResponse
 func Http_get(url any) any {
-	u := fmt.Sprintf("%v", url)
+	u := fmt.Sprintf("%v", stackShallow(url))
 	return func() any { return fetchBlocking("GET", u, "") }
 }
 
 // Http.post : String -> String -> Task Error HttpResponse
 // (url, body) — JSON content type, matching the host build.
 func Http_post(url any, body any) any {
-	u := fmt.Sprintf("%v", url)
-	b := fmt.Sprintf("%v", body)
+	u := fmt.Sprintf("%v", stackShallow(url))
+	b := fmt.Sprintf("%v", stackShallow(body))
 	return func() any { return fetchBlocking("POST", u, b) }
 }
 
@@ -61,6 +61,7 @@ var spaFetchTick int
 // connection state (spaConnNotify, spa_neterror_wasm.go).
 var spaCoord = func() *spaRetryCoord {
 	c := newSpaRetryCoord(time.Now, rand.Float64, func(d time.Duration, f func()) func() {
+		StackGuard()
 		t := time.AfterFunc(d, f)
 		return func() { t.Stop() }
 	})
@@ -111,6 +112,7 @@ func fetchBlocking(method, url, body string) SkyResult[any, any] {
 // attempt outlived its timeout, takes that as a resume and re-sends it at once
 // with a fresh budget (spaRetryCoord.done).
 func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaOutcome) {
+	StackGuard()
 	lower := strings.ToLower(method)
 	// A page that is leaving starts no attempt (spa_leave.go): the request is
 	// held until the page goes away (nothing sent) or stays (it proceeds).
@@ -166,6 +168,7 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 	respHeaders := SkyDict[string]{}
 
 	onText = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		b := ""
 		if len(a) > 0 && a[0].Type() == js.TypeString {
 			b = a[0].String()
@@ -178,6 +181,7 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		return nil
 	})
 	failed := func(what string, a []js.Value) {
+		StackGuard()
 		if timedOut {
 			finish(Err[any, any](ErrTimeout()), spaNetworkOutcome())
 			return
@@ -185,6 +189,7 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		finish(Err[any, any](ErrNetwork("http."+lower+": "+what+rejectReason(a))), spaNetworkOutcome())
 	}
 	onTextErr = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		failed("read failed: ", a)
 		return nil
 	})
@@ -212,10 +217,12 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		return nil
 	})
 	onErr = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		failed("", a)
 		return nil
 	})
 	onTimeout = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		if done {
 			return nil
 		}
@@ -321,6 +328,7 @@ func rejectReason(a []js.Value) (reason string) {
 // A repeated header arrives as one value joined with ", " (the Fetch rule).
 // Before v0.29.1 the client Dict was always empty.
 func fetchResponseHeaders(hdrs js.Value) SkyDict[string] {
+	StackGuard()
 	if hdrs.Type() != js.TypeObject {
 		return SkyDict[string]{}
 	}

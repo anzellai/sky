@@ -317,6 +317,7 @@ func (q *qrGrid) drawFunctionPatterns(ver int) {
 }
 
 func (q *qrGrid) drawFormatBits(lvl, mask int) {
+	StackGuard()
 	data := qrFormatBits[lvl]<<3 | mask
 	rem := data
 	for i := 0; i < 10; i++ {
@@ -397,6 +398,7 @@ func (q *qrGrid) applyMask(mask int) {
 
 // penalty scores a masked symbol by the four rules of ISO/IEC 18004 §7.8.3.
 func (q *qrGrid) penalty() int {
+	StackGuard()
 	s := q.size
 	at := func(x, y int) bool { return q.mods[y*s+x] }
 	p := 0

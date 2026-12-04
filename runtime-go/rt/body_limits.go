@@ -104,6 +104,7 @@ type bodyPlan struct {
 // value. A value that is not a whole number of 1 or more is ignored and
 // logged once.
 func envLowerLimit(name string, v string, set bool) (int64, bool) {
+	StackGuard()
 	if !set || strings.TrimSpace(v) == "" {
 		return 0, false
 	}
@@ -380,6 +381,7 @@ func newLimitedBody(w http.ResponseWriter, src io.Reader, limit int64) *limitedB
 func (l *limitedBody) setLimit(n int64) { l.limit = n }
 
 func (l *limitedBody) Read(p []byte) (int, error) {
+	StackGuard()
 	if l.err != nil {
 		return 0, l.err
 	}

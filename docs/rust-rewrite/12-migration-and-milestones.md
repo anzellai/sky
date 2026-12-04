@@ -15,7 +15,7 @@ Two facts framed every decision:
   bootstrapped the Rust compiler and was available for parity checks until
   v0.28.x (in git history at tag `v0.28.1` since v0.29.0); the release
   artifact is the Rust `sky` binary ([`11`](11-testing-and-verification.md) §10).
-  SkyDeploy (commercial, [MEMORY: `project_skydeploy_business`]) tracks the
+  a private deploy platform (commercial, [MEMORY: `project_private-deploy-platform_business`]) tracks the
   primary compiler; the migration must not perturb it.
 - **The oracle is only as good as its rejection half.** The single most important
   lesson from the self-host analysis (§7 R1-D1): an accept-only oracle is blind
@@ -82,7 +82,7 @@ Rationale:
 | Differential harness (`xtask` runs BOTH compilers) | trivial — both in one tree | needs cross-repo CI orchestration |
 | Runtime + stdlib (L10 — kept, shared) | consumed in place | duplicated or submoduled |
 | Oracle stays honest | Haskell + Rust build from identical inputs | divergent snapshots of stdlib/runtime |
-| SkyDeploy impact | none — it consumes the released binary, path-agnostic | none |
+| a private deploy platform impact | none — it consumes the released binary, path-agnostic | none |
 | Atomic "stdlib change touches both compilers" PR | possible | impossible |
 
 Layout:
@@ -102,7 +102,7 @@ sky/
 ```
 
 The `rust/` tree is inert to the release pipeline until M8: `scripts/build.sh`,
-the SKY_VERSION bumps, and the SkyDeploy redeploy all continue to build and ship
+the SKY_VERSION bumps, and the private deploy platform redeploy all continue to build and ship
 **stage-0 Haskell**. Rust CI runs in parallel jobs that cannot fail the release.
 
 ---
@@ -118,7 +118,7 @@ flowchart LR
     V --> GATE{"parity?"}
     GATE -->|no| BLOCK["milestone blocked; triage which query diverged"]
     GATE -->|yes| ADVANCE["milestone exit met"]
-    H --> SHIP["release artifact + SkyDeploy (unchanged)"]
+    H --> SHIP["release artifact + a private deploy platform (unchanged)"]
 ```
 
 - **Stage-0 never regresses during bring-up.** The Haskell tree is touched only
@@ -235,9 +235,9 @@ stop, re-classify against the architecture docs, escalate — do not attempt a 4
 |---|---|
 | **Goal** | The `sky` binary is the Rust build; stage-0 Haskell is retained as the oracle + rollback path. |
 | **Entry** | M1–M7 all green **simultaneously** on the CI matrix; verification bar [`11`](11-testing-and-verification.md) §10 met with no documented-divergence that breaks compat. |
-| **Exit** | `scripts/build.sh` produces the Rust binary; release pipeline + SKY_VERSION bump + SkyDeploy redeploy (CLAUDE §5) cut over; a full release-checklist run (steps 1–9) green on the Rust binary; stage-0 kept buildable + oracle CI job stays on. |
+| **Exit** | `scripts/build.sh` produces the Rust binary; release pipeline + SKY_VERSION bump + a private deploy platform redeploy (CLAUDE §5) cut over; a full release-checklist run (steps 1–9) green on the Rust binary; stage-0 kept buildable + oracle CI job stays on. |
 | **Proves** | Both hard goals, end to end. |
-| **Rollback** | Documented + rehearsed: revert the `build.sh` binary selection to stage-0 (one flag); the Haskell tree never left, so rollback is a build-config change, not a resurrection. SkyDeploy pins a known-good SKY_VERSION and is unaffected by a compiler-tree flag. |
+| **Rollback** | Documented + rehearsed: revert the `build.sh` binary selection to stage-0 (one flag); the Haskell tree never left, so rollback is a build-config change, not a resurrection. a private deploy platform pins a known-good SKY_VERSION and is unaffected by a compiler-tree flag. |
 
 **Milestone dependency graph:**
 
@@ -256,15 +256,15 @@ flowchart LR
 
 ---
 
-## 3. How stage-0 + SkyDeploy keep shipping during bring-up
+## 3. How stage-0 + a private deploy platform keep shipping during bring-up
 
 - **Release artifact is stage-0 until M8.** Every `vX.Y.Z` tag through the
   bring-up builds the Haskell binary. The Rust CI jobs are *additive* and cannot
   fail a stage-0 release (separate required-check set).
-- **SkyDeploy consumes the released binary by version, not by tree.** The five
+- **a private deploy platform consumes the released binary by version, not by tree.** The five
   `SKY_VERSION` refs (CLAUDE §5) keep pointing at stage-0 tags; the redeploy flow
   is untouched. When M8 lands, the *content* of the binary changes but the
-  version-bump + redeploy mechanics are identical — SkyDeploy does not know or
+  version-bump + redeploy mechanics are identical — a private deploy platform does not know or
   care which compiler produced the binary.
 - **Bug fixes land in stage-0 as normal** (CLAUDE §4 no-deferral). A compiler bug
   found during Rust bring-up that also affects stage-0 is fixed in stage-0 in the

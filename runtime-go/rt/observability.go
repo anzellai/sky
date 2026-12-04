@@ -131,6 +131,7 @@ func RegisterReadinessProbe(name string, probe func() error) {
 		old := readinessProbes.Load()
 		new_ := append([]func() error{}, *old...)
 		new_ = append(new_, func() error {
+			StackGuard()
 			if err := probe(); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
@@ -160,6 +161,7 @@ func registerReadinessProbeScoped(name string, probe func() error) (unregister f
 	id := registryIDs.Add(1)
 	scopedProbesMu.Lock()
 	scopedProbes[id] = func() error {
+		StackGuard()
 		if err := probe(); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
@@ -175,6 +177,7 @@ func registerReadinessProbeScoped(name string, probe func() error) (unregister f
 
 // scopedProbeList snapshots the scoped probes in registration order.
 func scopedProbeList() []func() error {
+	StackGuard()
 	scopedProbesMu.Lock()
 	defer scopedProbesMu.Unlock()
 	ids := make([]uint64, 0, len(scopedProbes))
@@ -273,6 +276,7 @@ func HandleHealthz(w http.ResponseWriter, r *http.Request) {
 // JSON body explaining the state. In-flight requests continue
 // being served until the server shuts down naturally.
 func HandleReadyz(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	w.Header().Set("Content-Type", "application/json")
 	if !readinessReady.Load() {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -395,6 +399,8 @@ func safeMount(mux *http.ServeMux, pattern string, handler http.HandlerFunc) {
 			})
 		}
 	}()
+	StackGuard()
+
 	mux.HandleFunc(pattern, handler)
 }
 

@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796379107
+      "proven_at_unix": 1796399585
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -682,6 +682,17 @@
       "observed": "PROVEN",
       "outcome": "as-declared",
       "proven_at_unix": 1796263697
+    },
+    "runtime-stack-guards": {
+      "inputs_files": 1785,
+      "inputs_hash": "65ab7b0dc2da05582f61687c8ac84fcc0b060f55",
+      "mutation": "runtime-stack-guards.unguarded-view-render",
+      "mutations": [
+        "runtime-stack-guards.unguarded-view-render"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796399585
     },
     "shared-world": {
       "inputs_files": 800,

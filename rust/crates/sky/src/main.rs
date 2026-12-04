@@ -1741,6 +1741,46 @@ fn rewrite_app_run(src: &str, runner: &str) -> String {
 /// answers the AI ops, so a device slot could never run on the device there.
 /// An app that uses `Std.Ai.Device` (`uses_device`) is refused with the
 /// reason; every other desktop app builds exactly as before.
+/// Why a terminal target (`terminal:cli`, `terminal:tui`) cannot build an app
+/// that uses `Std.Session` (#374), or `None`. The session state belongs to a
+/// web request (a Sky.Spa or Sky.Live session); a terminal app has none, so
+/// every `Session.get` / `Session.update` would fail with `NoSession`.
+fn terminal_target_session_refused(tgt: target::Target, uses_session: bool) -> Option<String> {
+    if !uses_session || !matches!(tgt, target::Target::Terminal(_)) {
+        return None;
+    }
+    Some(format!(
+        "`--target {}` cannot build an app that uses `Std.Session`: session state belongs \
+         to a web session (Sky.Live or Sky.Spa), and a terminal app has none, so every \
+         `Session.get` / `Session.update` would fail with `NoSession`. Build it for a web \
+         target (`web`, `web:app`), or keep the terminal app's state in its model",
+        tgt.canonical()
+    ))
+}
+
+/// Whether a project's sources import `Std.Session` (#374).
+fn project_uses_session_state(project: &Path) -> bool {
+    fn walk(d: &Path) -> bool {
+        let Ok(rd) = std::fs::read_dir(d) else {
+            return false;
+        };
+        rd.flatten().any(|e| {
+            let p = e.path();
+            if p.is_dir() {
+                return !e.file_name().to_string_lossy().starts_with('.') && walk(&p);
+            }
+            p.extension().is_some_and(|x| x == "sky")
+                && std::fs::read_to_string(&p)
+                    .map(|s| {
+                        s.lines()
+                            .any(|l| l.trim_start().starts_with("import Std.Session"))
+                    })
+                    .unwrap_or(false)
+        })
+    }
+    walk(&project.join("src"))
+}
+
 fn desktop_target_refused(tgt: target::Target, uses_device: bool) -> Option<String> {
     use target::{DesktopOs, Target};
     if !uses_device {
@@ -2529,6 +2569,9 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withEventRate",
     "withMaxSessions",
     "withRecursionLimit",
+    // #374: Std.Session state. The backend boot step and the request scope
+    // come from the split (gen_backend); the builder itself sets the switch.
+    "withSessionState",
 ];
 
 /// The `Std.App` security builders (v0.32.6). Each is carried verbatim into
@@ -2550,6 +2593,7 @@ const SPA_SECURITY_BUILDERS: &[&str] = &[
     "withEventRate",
     "withMaxSessions",
     "withRecursionLimit",
+    "withSessionState",
 ];
 
 /// `Std.App` builders that do not apply to a Sky.Spa client build: terminal /
@@ -6276,6 +6320,12 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
     };
     if let Some(msg) =
         parsed_target.and_then(|t| desktop_target_refused(t, project_uses_ai_device(&project_dir)))
+    {
+        eprintln!("sky {}: {msg}", verb(check_only));
+        return ExitCode::FAILURE;
+    }
+    if let Some(msg) = parsed_target
+        .and_then(|t| terminal_target_session_refused(t, project_uses_session_state(&project_dir)))
     {
         eprintln!("sky {}: {msg}", verb(check_only));
         return ExitCode::FAILURE;
@@ -20751,6 +20801,33 @@ mod tests {
                 "{t} must build"
             );
         }
+    }
+
+    /// #374: an app that uses `Std.Session` is refused on a terminal target
+    /// (no web session there), and builds on every web target.
+    #[test]
+    fn a_session_state_app_is_refused_on_a_terminal_target() {
+        for t in ["terminal:cli", "terminal:tui", "terminal"] {
+            let msg = terminal_target_session_refused(target::Target::parse(t).unwrap(), true)
+                .unwrap_or_else(|| panic!("{t} must refuse Std.Session"));
+            assert!(
+                msg.contains("NoSession") && msg.contains("web:app"),
+                "{msg}"
+            );
+            assert!(
+                terminal_target_session_refused(target::Target::parse(t).unwrap(), false).is_none()
+            );
+        }
+        for t in ["web", "web:app", "tablet", "desktop", "mobile:ios"] {
+            assert!(
+                terminal_target_session_refused(target::Target::parse(t).unwrap(), true).is_none(),
+                "{t} must build"
+            );
+        }
+        // The Sky.Spa synthesis carries the builder to the backend's
+        // `App.applySecurity` step.
+        assert!(SPA_CARRIED_BUILDERS.contains(&"withSessionState"));
+        assert!(SPA_SECURITY_BUILDERS.contains(&"withSessionState"));
     }
 
     /// A desktop app with no `Std.Ai.Device` slot builds on every desktop

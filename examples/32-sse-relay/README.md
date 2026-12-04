@@ -53,7 +53,7 @@ read.
 
 ## Driving use case
 
-SkyDeploy's `agent-service` `/generate/stream` endpoint relays
+a private deploy platform's `agent-service` `/generate/stream` endpoint relays
 Anthropic SSE tokens to control-plane. Before `forEachChunk`,
 agent-service shipped one downstream SSE per agent-loop *phase*
 (workaround); after, it ships one SSE per *token*.

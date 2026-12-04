@@ -321,7 +321,7 @@ func TestHandleSSE_EmitsEventPatchForPatchFrame(t *testing.T) {
 // (most painfully: <iframe src="…"> reloads on ANY assignment, even
 // to the same string).
 //
-// Production regression: dev.skydeploy.app/_sky/console rendered
+// Production regression: dashboard.example.test/_sky/console rendered
 // inside the dashboard via <iframe src=…>. The dashboard Tick (4s)
 // re-rendered, sent SSE attribute patches that touched iframe.src
 // with the unchanged value, the iframe reloaded every 4s, every

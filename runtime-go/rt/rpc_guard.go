@@ -59,7 +59,7 @@ import (
 // JSON body). The route is exempt from the double-submit CSRF token for its
 // method only, and serverRouteMux runs rpcRequestGuard before the handler.
 func Server_rpc(spec any, handler any) any {
-	s := fmt.Sprintf("%v", spec)
+	s := fmt.Sprintf("%v", stackShallow(spec))
 	method, pattern := "POST", strings.TrimSpace(s)
 	if idx := strings.Index(s, " "); idx > 0 {
 		method = strings.ToUpper(strings.TrimSpace(s[:idx]))

@@ -56,6 +56,7 @@ func Cache_new(cfgArg any) any {
 		maxEntries = 1024
 	}
 	return func() any {
+		StackGuard()
 		h := &cacheHandle{
 			id:  newHandleID(), // random 62-bit: process_handle_id.go
 			ttl: time.Duration(ttlMs) * time.Millisecond,

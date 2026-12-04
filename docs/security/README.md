@@ -54,8 +54,10 @@ default configuration of a web app is the safe one.
 **What Sky does not do for you.** Authorisation rules of your domain (who may
 read which record), validation of business input, and the safety of raw SQL
 text you build at run time (`sky check` warns about it). Every model field of
-a Sky.Spa app still reaches the browser: keep a secret out of the model
-(fields that stay on the server are roadmap issue #374).
+a Sky.Spa app still reaches the browser: keep a secret out of the model and
+put server-only data in session state (`App.withSessionState`,
+[skyspa/session-state.md](../skyspa/session-state.md)). A `Secret` or a key
+in a server-rendered model is a build error.
 
 ## The configuration rule
 
@@ -74,7 +76,7 @@ The plain rules:
    ignored.
 3. **Weakening is code only.** `Csp.off`, `Hsts.off`, `Sky.Config.withCsrf
    False`, `App.withFrameAncestors`, `App.withRpcErrorDetail`,
-   `Http.allowPrivate`, `Http.allowMetadata`, `Server.crossSitePost` and the
+   `Http.allowPrivate`, `Server.crossSitePost` and the
    higher limits have no environment form.
 4. **No `sky.toml` keys** for security settings. A key that used to weaken a
    setting (`[security] csrf = false`) is ignored, and `sky check` warns.
@@ -111,7 +113,7 @@ is ignored and logged).
 | WebSocket origins | `Ws.withOriginPatterns [ … ]` | none | production: refused without a list. Elsewhere: same host, loopback and `SKY_ALLOWED_HOSTS` |
 | Static mounts (`Server.static`, the Live static dir) | none | none | the real path stays inside the directory (symlinks followed), no dotfile except `/.well-known/`, no listing |
 | `Server.redirectLocal` | the target | none | a path on this site only, anything else goes to `/` |
-| Outbound metadata and link-local addresses | `Http.allowMetadata` (per request, code only) | none | refused for every outbound client, at dial time on the resolved address |
+| Outbound metadata and link-local addresses | none (no opt-out) | none | always refused for every outbound client, at dial time on the resolved address |
 | Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `Http.publicOnly` refuses. `Http.allowPrivate` keeps them open (code only) | strengthen-only: `SKY_HTTP_EGRESS=public` | allowed |
 | Credentials on a cross-origin redirect | none | none | `Authorization`, `Cookie`, `Proxy-Authorization` and `withBearer` / `withApiKey` headers dropped |
 
@@ -160,6 +162,7 @@ is ignored and logged).
 | Which model field is the signed session | `App.withSession "field"` | none | the field of type `Session` / `Maybe Session`. A session that no server arm writes is refused |
 | Server-written fields a client sends back | `App.withClientInput [ "Msg" ]` | none | the build fails until each reading arm is declared |
 | Error text sent to the client | `App.withRpcErrorDetail` (code only) | none | production sends `internal error (ref <id>)` for `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` and `Unexpected` |
+| Server-only data for a session | `App.withSessionState (Session.state codec fresh)`, `Session.withMaxBytes` | lower-only: `SKY_SESSION_STATE_MAX_BYTES` | none declared. With it: one record per session in the session store, never on the wire (`[E2020]`), 16 KiB, deleted at sign-out, fails closed when the store is down |
 
 ### Authentication
 
@@ -180,7 +183,7 @@ is ignored and logged).
 | Setting | Builder | Env fallback | Default |
 |---|---|---|---|
 | Int overflow | `Math.wrapAdd`, `wrapSub`, `wrapMul`, `wrapNegate` for explicit wrap-around | none | `NumericOverflow`, a classified failure |
-| Non-tail recursion depth | `App.withRecursionLimit n`, `Live.withRecursionLimit n` | lower-only: `SKY_RECURSION_LIMIT` | 1,262,626 levels, then the classified `RecursionLimit` |
+| Recursion stack | `App.withRecursionLimit n`, `Live.withRecursionLimit n` | lower-only: `SKY_RECURSION_LIMIT` (depth) | min(448 MiB, GOMEMLIMIT / 4) of stack, then the classified `RecursionLimit` |
 | Checker step budget | `sky check \| build \| run --check-budget <steps>` | none | 250 000 steps per definition and 64 for each of its expressions, then `[E2017]` |
 | Equality on a function or a secret | none | none | `[E2018]`: use `Crypto.constantTimeEqual` or `Crypto.hmacSha256Verify` |
 | Runtime narrowing | none | none | strict: a value that does not fit its slot is a classified `CoerceFailure` naming the field |
@@ -215,7 +218,7 @@ primitive itself. Each construction is tested against the published vectors.
 | Agree a key that must stay secret for years | `Std.Crypto.Kx.Hybrid` | The X-Wing KEM: ML-KEM-768 + X25519, combined with SHA3-256. Secure while either part holds, so a recording made today stays safe against a future quantum computer ("harvest now, decrypt later"). Public key 1216 bytes, ciphertext 1120 bytes. ML-KEM is never offered alone |
 | Signatures | `Std.Crypto.Sign`, `Jwt.eddsa` | Ed25519, a non-canonical `S` is refused |
 | Tokens | `Auth.signToken` / `verifyToken`, `Jwt.hs256`, `Jwt.eddsa`, `Jwt.rs256` | HS256 with a 32-byte secret, Ed25519, or RSA of 2048 bits or more |
-| An encrypted session with a pinned key | `Std.Crypto.Noise` | Noise IK over X25519. Not post-quantum yet: no published hybrid Noise pattern has interoperable test vectors (roadmap issue #375) |
+| An encrypted session with a pinned key | `Std.Crypto.Noise` | Noise IK over X25519. `Noise.initiatorHybrid` / `responderHybrid` add the X-Wing KEM (ML-KEM-768 + X25519) with the Noise `hfs` modifier (`Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256`), so a recorded session stays secret while either part holds |
 | Random values | `Sky.Core.Random`, `Crypto.randomToken` | `crypto/rand` |
 | Hashes for old protocols | `Crypto.legacySha1`, `Crypto.legacyMd5` | not for security. `Crypto.sha1` / `md5` are deprecated aliases, and `sky check` warns |
 
@@ -235,6 +238,8 @@ check stops the release before anything is published.
 |---|---|---|
 | Go vulnerabilities in code Sky calls | govulncheck v1.10.0 | a called vulnerability in `runtime-go`, `tools/*`, or the Go module a `sky build` of a Sky.Live, a Sky.Spa and the `13-skyshop` app writes |
 | Rust advisories, licences, sources | cargo-deny 0.22.1 (`rust/deny.toml`) | a RustSec vulnerability, a yanked, unmaintained or unsound crate, a licence that is not permissive, a source other than crates.io, a wildcard dependency |
+| Rust advisories, second reader | cargo-audit 0.23.0 | a RustSec vulnerability, or an unmaintained, unsound or yanked crate (`--deny warnings`), in `rust/Cargo.lock`. It reads the ignore list of `rust/deny.toml`, so the Rust lockfile has one list of exceptions |
+| Go source of the runtime | gosec 2.30.0 (`scripts/ci/gosec.json`) | a new finding in `runtime-go` (weak crypto, SQL built from strings, shell commands, file paths, unsafe, integer conversions and the other gosec rules). Each existing finding is fixed or carries `// #nosec G<id> -- <reason>` at its line, and an annotation with no rule id or reason fails. G104 (an unchecked error) is a code-quality rule and is not run. The `rt` package is too large for one go/packages load, so gosec's type-checked SSA analyzers skip it; the AST rules run |
 | Every lockfile and the bundles | OSV-Scanner 2.7.1 (`osv-scanner.toml`) | a known vulnerability in any tracked `Cargo.lock`, `go.mod` (examples included) or `package-lock.json`, found with `git ls-files`, the trainer's Python lock, or the published PostgreSQL, sky-llama and sky-trainer bundle SBOMs (components with an OSV ecosystem. C and C++ components are listed, not matched) |
 | Secrets in the repository | gitleaks 8.30.1 (`.gitleaks.toml`) | a secret anywhere in the history (each commit's new changes are scanned per commit) |
 | Code | CodeQL (Go, Rust, JavaScript, Actions. `scripts/ci/codeql-gate.py`) | a HIGH or CRITICAL result not named in `.github/codeql/false-positives.toml` (one entry per result: rule, file, flagged line, reason), or an entry there that matches no result |

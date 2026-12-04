@@ -164,6 +164,7 @@ func reduceFramesBytes(in string, n int) any {
 // to find one box that holds every frame).
 func imageApply(op, in, outFormat string, quality int, keepAnimation, forceBackground bool,
 	prepass func(image.Image), fn func(image.Image) (image.Image, any)) any {
+	StackGuard()
 	_, srcFormat, bad := imageConfig(op, in)
 	if bad != nil {
 		return bad
@@ -178,6 +179,7 @@ func imageApply(op, in, outFormat string, quality int, keepAnimation, forceBackg
 			(keepAnimation && len(s.frames) > 1) {
 			if prepass != nil {
 				if bad := gifEachFrame(op, data, s, func(_ int, img *image.NRGBA) any {
+					StackGuard()
 					prepass(img)
 					return nil
 				}); bad != nil {
@@ -204,6 +206,7 @@ func imageApply(op, in, outFormat string, quality int, keepAnimation, forceBackg
 // resizeBytes decodes, scales-to-fit (no upscale), and re-encodes in the chosen
 // output format.
 func resizeBytes(in, outFormat string, quality, maxW, maxH int) any {
+	StackGuard()
 	const op = "image.resize"
 	if maxW <= 0 || maxH <= 0 {
 		return Err[any, any](ErrInvalidInput("image.resize: max width and height must be positive"))

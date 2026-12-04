@@ -91,7 +91,7 @@ map + struct).
   (`Std/Tui.sky`) + `Webview` (extend Webview.sky). Runtime `Live_config` etc.
   Commit.
 - **P3 — migrate all call-sites:** every `examples/*` Live/Tui/Webview app +
-  `sky-bundled/console` + `sky-lang.org`/`skydeploy` (downstream, separate) to
+  `sky-bundled/console` + `sky-lang.org`/`a private deploy platform` (downstream, separate) to
   the builder form. Full example sweep green. Commit.
 - **P4 — delete `kernel_api.rs` + flip the gate:** gate = "every kernel-only
   module has a `.sky` file exposing its bindings; no kernel fn lacks a `.sky`
@@ -167,7 +167,7 @@ Grill verdict: `readyToImplement=true`, no blockers, floorTouch=false. Decisions
 
 - **Also in scope (grill completeness):** `Std.Cli.program`, `Std.Tui.program`
   also lack `.sky` — fold into the migration. Vendored `sky-tailwind`
-  (ex13/.skydeps) migrates upstream separately. Downstream skydeploy +
+  (ex13/.skydeps) migrates upstream separately. Downstream a private deploy platform +
   sky-lang.org migrate post-release (P8, separate PRs, then SKY_VERSION bump).
 
 ## P-Tui/Cli DONE 2026-07-28
@@ -249,7 +249,7 @@ precise sig already, so it's OUT of Path A by design.
   + docs/skytui + README + `docs/history/v0.19/migration-builder-cfg.md`. Commit.
 - **P7 — milestone verify + Judge**: cargo test --workspace + all xtask gates +
   full sweep + verify-cli + verify-all-web; fresh-context adversarial Judge.
-- **P8 — downstream (separate)**: skydeploy + sky-lang.org + sky-tailwind.
+- **P8 — downstream (separate)**: a private deploy platform + sky-lang.org + sky-tailwind.
 
 ## Original open questions (answered above by grill)
 
@@ -304,5 +304,5 @@ blind-rebless, as that could hide a real `:hover` bug. Not a v0.19 blocker.
 
 - **Independent adversarial Judge** — could not run (subagent budget 200/200
   exhausted). Multi-gate verification stands in; a fresh session can run the Judge.
-- **Downstream (P8)** — skydeploy + sky-lang.org need the same mechanical builder
+- **Downstream (P8)** — a private deploy platform + sky-lang.org need the same mechanical builder
   migration (separate PRs, post Sky-release + SKY_VERSION bump).

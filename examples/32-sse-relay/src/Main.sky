@@ -94,7 +94,7 @@ emitTick writer n =
 -- | The relay handler — synchronously drains an upstream stream and
 -- re-emits every chunk to its own client.
 --
--- This is the shape SkyDeploy's agent-service uses to forward
+-- This is the shape a private deploy platform's agent-service uses to forward
 -- Anthropic SSE tokens to control-plane: per-token, not per-turn.
 handleRelay : Request -> Task Error Response
 handleRelay _ =

@@ -197,7 +197,7 @@ func extractPendingStreamToken(body string) (string, bool) {
 // ALSO set on the returned SkyResponse so the legacy any-typed
 // path (FFI direct return, pre-v0.15.44 codegen) still works.
 func ServerStream_stream(contentType any, handler any) any {
-	ct := fmt.Sprintf("%v", contentType)
+	ct := fmt.Sprintf("%v", stackShallow(contentType))
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
@@ -224,7 +224,7 @@ func ServerStream_stream(contentType any, handler any) any {
 // dispatcher's sweep.
 func ServerStream_emit(chunkArg any, sidArg any) any {
 	id := asInt64(sidArg)
-	chunk := fmt.Sprintf("%v", chunkArg)
+	chunk := fmt.Sprintf("%v", stackShallow(chunkArg))
 	return func() any {
 		sh := lookupServerStream(id)
 		if sh == nil || sh.closed.Load() {
@@ -280,7 +280,7 @@ func ServerStream_finish(sidArg any) any {
 // value.
 func ServerStream_withContentType(ctArg any, sidArg any) any {
 	id := asInt64(sidArg)
-	ct := fmt.Sprintf("%v", ctArg)
+	ct := fmt.Sprintf("%v", stackShallow(ctArg))
 	return func() any {
 		sh := lookupServerStream(id)
 		if sh == nil || sh.closed.Load() || sh.headerSent.Load() {
@@ -324,6 +324,7 @@ func ServerStream_withContentType(ctArg any, sidArg any) any {
 // the wire the 500 would be a no-op on the response side — the
 // recover still neutralises the panic so the server stays up.
 func serveStreamingResponse(w http.ResponseWriter, req *http.Request, resp SkyResponse) {
+	StackGuard()
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		// Reverse-proxy / middleware wrapping that doesn't

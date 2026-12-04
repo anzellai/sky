@@ -32,7 +32,7 @@ func AiTrainConvertFile(runDir, gguf string) (map[string]any, error) {
 // attempt with, from the attempt's driver.json (the launch token is
 // "sky-train-tool").
 func AiTrainNativeArgv(runDir, driverFile string) ([]string, error) {
-	b, err := os.ReadFile(driverFile)
+	b, err := os.ReadFile(driverFile) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, aiTrainFail("cannot read %s: %v", driverFile, err)
 	}
@@ -89,7 +89,7 @@ func AiTokenizeFile(baseDir, textFile string) ([]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(textFile)
+	b, err := os.ReadFile(textFile) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, aiTrainFail("cannot read %s: %v", textFile, err)
 	}

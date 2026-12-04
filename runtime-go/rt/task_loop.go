@@ -44,7 +44,7 @@ func Task_loop(step any, initial any) any {
 			case "Done":
 				return Ok[any, any](payload)
 			default:
-				panic(fmt.Sprintf("rt.Coerce: expected a Task.Step value (Loop or Done) from the Task.loop step function, got %T", r.OkValue))
+				panic(fmt.Sprintf("rt.Coerce: expected a Task.Step value (Loop or Done) from the Task.loop step function, got %T", stackShallow(r.OkValue)))
 			}
 		}
 	}, nil, nil)

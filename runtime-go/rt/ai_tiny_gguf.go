@@ -75,9 +75,10 @@ type tinyTensor struct {
 }
 
 func tinyGGUF(kvs []tinyKV, tensors []tinyTensor) []byte {
+	StackGuard()
 	var b bytes.Buffer
 	le := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) }
-	str := func(s string) { le(uint64(len(s))); b.WriteString(s) }
+	str := func(s string) { StackGuard(); le(uint64(len(s))); b.WriteString(s) }
 	b.WriteString("GGUF")
 	le(uint32(3))
 	le(uint64(len(tensors)))
@@ -134,7 +135,7 @@ func tinyGGUF(kvs []tinyKV, tensors []tinyTensor) []byte {
 // AiTinyQwen writes the synthetic model and adapter into dir and returns
 // their paths and SHA-256 digests.
 func AiTinyQwen(dir string) (model, modelSum, adapter, adapterSum string, err error) {
-	rng := rand.New(rand.NewSource(7))
+	rng := rand.New(rand.NewSource(7)) // #nosec G404 -- a seeded generator for a reproducible fixture, not a secret
 	kvs, ts := tinyQwenModel(rng, tinyLayers, 0)
 	lora := tinyQwenLora(rng, tinyLayers)
 	if err = os.MkdirAll(dir, 0o755); err != nil {
@@ -156,6 +157,7 @@ func AiTinyQwen(dir string) (model, modelSum, adapter, adapterSum string, err er
 //   - "otherVocab": a model whose vocabulary is 300 tokens larger, an
 //     invalid draft for the tiny model (and for any real Qwen model).
 func AiTinyQwenExtras(dir string) (map[string][2]string, error) {
+	StackGuard()
 	out := map[string][2]string{}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -167,15 +169,15 @@ func AiTinyQwenExtras(dir string) (map[string][2]string, error) {
 		}
 		return err
 	}
-	dk, dt := tinyQwenModel(rand.New(rand.NewSource(9)), 1, 0)
+	dk, dt := tinyQwenModel(rand.New(rand.NewSource(9)), 1, 0) // #nosec G404 -- a seeded generator for a reproducible fixture, not a secret
 	if err := put("draft", "tiny-qwen2-draft.gguf", tinyGGUF(dk, dt)); err != nil {
 		return nil, err
 	}
-	lb := tinyQwenLora(rand.New(rand.NewSource(11)), tinyLayers)
+	lb := tinyQwenLora(rand.New(rand.NewSource(11)), tinyLayers) // #nosec G404 -- a seeded generator for a reproducible fixture, not a secret
 	if err := put("adapterB", "tiny-qwen2-lora-b.gguf", tinyGGUF(tinyLoraKVs("sky-tiny-qwen2-lora-b"), lb)); err != nil {
 		return nil, err
 	}
-	ok, ot := tinyQwenModel(rand.New(rand.NewSource(13)), 1, 300)
+	ok, ot := tinyQwenModel(rand.New(rand.NewSource(13)), 1, 300) // #nosec G404 -- a seeded generator for a reproducible fixture, not a secret
 	if err := put("otherVocab", "tiny-other-vocab.gguf", tinyGGUF(ok, ot)); err != nil {
 		return nil, err
 	}
@@ -201,6 +203,7 @@ func tinyLoraKVs(name string) []tinyKV {
 // tinyQwenModel is the model's metadata and tensors. extra adds that many
 // ordinary tokens to the vocabulary (a different vocabulary).
 func tinyQwenModel(rng *rand.Rand, layers, extra int) ([]tinyKV, []tinyTensor) {
+	StackGuard()
 	normal := func(n int, scale float64) []float32 {
 		out := make([]float32, n)
 		for i := range out {
@@ -346,7 +349,7 @@ func tinyHFName(gguf string) (string, bool) {
 // trainer trains on the twin, and its adapter converts to a GGUF LoRA that
 // the GGUF model loads. It returns the directory.
 func AiTinyQwenHF(dir string) (string, error) {
-	kvs, ts := tinyQwenModel(rand.New(rand.NewSource(7)), tinyLayers, 0)
+	kvs, ts := tinyQwenModel(rand.New(rand.NewSource(7)), tinyLayers, 0) // #nosec G404 -- a seeded generator for a reproducible fixture, not a secret
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -413,7 +416,7 @@ func AiTinyQwenHF(dir string) (string, error) {
 		"torch_dtype":             "float32",
 		"eos_token_id":            len(tokens) - 1,
 	}
-	tokConfig := map[string]any{
+	tokConfig := map[string]any{ // #nosec G101 -- a name or a fixture value, not a credential
 		"chat_template":    tmpl,
 		"eos_token":        "<|im_end|>",
 		"pad_token":        "<|endoftext|>",
@@ -422,7 +425,7 @@ func AiTinyQwenHF(dir string) (string, error) {
 	}
 	files := map[string][]byte{"model.safetensors": aiSafetensorsBytes(tensors, map[string]string{"format": "pt"})}
 	for name, v := range map[string]any{"config.json": config, "tokenizer.json": tokenizer, "tokenizer_config.json": tokConfig} {
-		b, err := json.MarshalIndent(v, "", "  ")
+		b, err := json.MarshalIndent(stackShallow(v), "", "  ")
 		if err != nil {
 			return "", err
 		}

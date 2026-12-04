@@ -65,6 +65,7 @@ var (
 
 // aiStreamRegister keeps a stream under a new id and arms its deadline.
 func aiStreamRegister(st *aiStream, life time.Duration) string {
+	StackGuard()
 	aiStreamsMu.Lock()
 	aiStreamSeq++
 	id := "s" + strconv.FormatInt(aiStreamSeq, 10)
@@ -100,6 +101,7 @@ func aiStreamDrop(id string, err error) {
 }
 
 func (st *aiStream) close(err error) {
+	StackGuard()
 	st.mu.Lock()
 	if st.closed {
 		st.mu.Unlock()
@@ -272,7 +274,7 @@ func (st *aiStream) next() (event string, done bool, err error) {
 				return aiDeltaEvent(whole.Choices[0].Message.Content), false, nil
 			}
 		}
-		b, _ := json.Marshal(map[string]any{"done": true, "body": st.whole})
+		b, _ := json.Marshal(stackShallow(map[string]any{"done": true, "body": st.whole}))
 		if !json.Valid([]byte(st.whole)) {
 			return "", false, aiFailf(aiRemoteRejected, "%s answered a body that is not JSON: %s", st.target, aiTail(st.whole, 300))
 		}
@@ -351,13 +353,13 @@ func (st *aiStream) final() string {
 			"total_tokens":      st.prompt + st.complete,
 		},
 	}
-	bb, _ := json.Marshal(body)
+	bb, _ := json.Marshal(stackShallow(body))
 	return aiDoneEvent(string(bb))
 }
 
 // aiDoneEvent is the last event of a stream: the whole answer's body.
 func aiDoneEvent(body string) string {
-	b, _ := json.Marshal(map[string]any{"done": true, "body": body})
+	b, _ := json.Marshal(stackShallow(map[string]any{"done": true, "body": body}))
 	return string(b)
 }
 
@@ -372,6 +374,7 @@ func (s *aiSlot) openStream(path, body string) (string, error) {
 // measured stream (nil: not measured). The console record's latency stays the
 // whole wall time from the queue place.
 func (s *aiSlot) openStreamWith(path, body string, f *aiCallFacts) (string, error) {
+	StackGuard()
 	t0 := time.Now()
 	release, waited, err := s.q.acquire()
 	if f != nil {
@@ -453,6 +456,7 @@ func (s *aiSlot) openStreamWith(path, body string, f *aiCallFacts) (string, erro
 	held = false
 	slot, mode, model := s.cfg.slot, s.cfg.mode, aiConsoleModel(s.cfg)
 	st.onClose = append(st.onClose, func(err error) {
+		StackGuard()
 		cancel()
 		release()
 		if engineDone != nil {
@@ -504,6 +508,7 @@ func (e *aiEngine) openStream(ctx context.Context, path, body string) (*aiStream
 	e.mu.Unlock()
 	var once sync.Once
 	done := func() {
+		StackGuard()
 		once.Do(func() {
 			e.mu.Lock()
 			e.inflight--
@@ -565,6 +570,7 @@ func aiLocalStreamOpen(idArg, pathArg, bodyArg any, token string) any {
 	id := int64(AsInt(idArg))
 	path, body := AsString(pathArg), AsString(bodyArg)
 	return func() any {
+		StackGuard()
 		if r := skyDeadlineRefusal("Ai.stream"); r != nil {
 			return r
 		}
@@ -627,6 +633,7 @@ func aiLocalStreamOpen(idArg, pathArg, bodyArg any, token string) any {
 		start := placed
 		slot, model := orDefault(e.slot, "local"), e.spec.model.String()
 		st.onClose = append(st.onClose, func(err error) {
+			StackGuard()
 			cancel()
 			if done != nil {
 				done()
@@ -644,6 +651,7 @@ func aiLocalStreamOpen(idArg, pathArg, bodyArg any, token string) any {
 func Ai_streamNext(idArg any) any {
 	id := AsString(idArg)
 	return func() any {
+		StackGuard()
 		st, err := aiStreamGet(id)
 		if err != nil {
 			return aiTaskErr(err)
@@ -688,6 +696,7 @@ func Ai_streamOpenUrl(urlArg, keyArg, bodyArg any) any {
 	url, body := AsString(urlArg), AsString(bodyArg)
 	key := secretReveal(keyArg)
 	return func() any {
+		StackGuard()
 		if r := skyDeadlineRefusal("Ai.stream"); r != nil {
 			return r
 		}
@@ -704,7 +713,7 @@ func Ai_streamOpenUrl(urlArg, keyArg, bodyArg any) any {
 			cancel()
 			return aiDeadlineTaskErr("Ai.stream", err)
 		}
-		st.onClose = append(st.onClose, func(error) { cancel() })
+		st.onClose = append(st.onClose, func(error) { StackGuard(); cancel() })
 		return Ok[any, any](aiStreamRegister(st, c.timeout))
 	}
 }

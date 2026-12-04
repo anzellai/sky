@@ -60,6 +60,7 @@ func aiRegistryRead() aiRegistryFile {
 // aiRegistryUpdate applies fn under the registry lock and writes the result
 // atomically (temp file + rename). Stale entries are dropped on every write.
 func aiRegistryUpdate(fn func(*aiRegistryFile)) {
+	StackGuard()
 	if err := os.MkdirAll(aiHome(), 0o755); err != nil {
 		return
 	}
@@ -255,6 +256,7 @@ func aiKillEngineGroup(pid int) {
 }
 
 func aiWaitGone(pid int, d time.Duration) bool {
+	StackGuard()
 	deadline := time.Now().Add(d)
 	gone := false
 	for time.Now().Before(deadline) {

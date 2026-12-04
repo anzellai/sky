@@ -83,6 +83,7 @@ func dictHash(k string) uint64 {
 // hash gives 18.6 on average and above 60 with chance below 1e-12. The mix
 // costs one 64x64->128 multiply, small beside the maphash call.
 func dictHashWith(seed maphash.Seed, seedA, seedB uint64, k string) uint64 {
+	StackGuard()
 	n := len(k)
 	if n > 16 {
 		hi, lo := bits.Mul64(maphash.String(seed, k)^seedA, seedB^0x9E3779B97F4A7C15)
@@ -92,7 +93,7 @@ func dictHashWith(seed maphash.Seed, seedA, seedB uint64, k string) uint64 {
 	if n > 0 {
 		// A byte view of the string (no copy); the little-endian loads
 		// compile to single loads where the target allows unaligned ones.
-		p := unsafe.Slice(unsafe.StringData(k), n)
+		p := unsafe.Slice(unsafe.StringData(k), n) // #nosec G103 -- HAMT node arrays and read-only string views the runtime built
 		switch {
 		case n >= 8:
 			a = binary.LittleEndian.Uint64(p)
@@ -121,13 +122,14 @@ type dslot[V any] struct {
 }
 
 func (s *dslot[V]) children() []dslot[V] {
+	StackGuard()
 	if s.kids == nil {
 		return nil
 	}
 	if s.coll {
-		return unsafe.Slice(s.kids, int(s.bm))
+		return unsafe.Slice(s.kids, int(s.bm)) // #nosec G103 -- HAMT node arrays and read-only string views the runtime built
 	}
-	return unsafe.Slice(s.kids, bits.OnesCount32(s.bm))
+	return unsafe.Slice(s.kids, bits.OnesCount32(s.bm)) // #nosec G103 -- HAMT node arrays and read-only string views the runtime built
 }
 
 func dslotsPtr[V any](xs []dslot[V]) *dslot[V] {
@@ -151,10 +153,11 @@ type SkyDict[V any] struct {
 func (d SkyDict[V]) Len() int { return d.n }
 
 func (d SkyDict[V]) flat() []dslot[V] {
+	StackGuard()
 	if d.kids == nil {
 		return nil
 	}
-	return unsafe.Slice(d.kids, d.n)
+	return unsafe.Slice(d.kids, d.n) // #nosec G103 -- HAMT node arrays and read-only string views the runtime built
 }
 
 func (d SkyDict[V]) root() dslot[V] { return dslot[V]{bm: d.bm, kids: d.kids} }
@@ -198,6 +201,7 @@ func (d SkyDict[V]) Lookup(k string) (V, bool) {
 // lookupH is the trie walk for a key whose hash is h (a parameter so a test
 // can force full 64-bit collisions).
 func (d SkyDict[V]) lookupH(k string, h uint64) (V, bool) {
+	StackGuard()
 	var zero V
 	if !d.trie {
 		es := d.flat()
@@ -212,7 +216,7 @@ func (d SkyDict[V]) lookupH(k string, h uint64) (V, bool) {
 		if bm&bit == 0 {
 			return zero, false
 		}
-		s := (*dslot[V])(unsafe.Add(unsafe.Pointer(kids),
+		s := (*dslot[V])(unsafe.Add(unsafe.Pointer(kids), // #nosec G103 -- HAMT node arrays and read-only string views the runtime built
 			uintptr(bits.OnesCount32(bm&(bit-1)))*unsafe.Sizeof(*kids)))
 		if s.kids == nil {
 			if s.key == k {
@@ -221,7 +225,7 @@ func (d SkyDict[V]) lookupH(k string, h uint64) (V, bool) {
 			return zero, false
 		}
 		if s.coll {
-			for _, e := range unsafe.Slice(s.kids, int(s.bm)) {
+			for _, e := range unsafe.Slice(s.kids, int(s.bm)) { // #nosec G103 -- HAMT node arrays and read-only string views the runtime built
 				if e.key == k {
 					return e.val, true
 				}
@@ -278,6 +282,7 @@ func (d SkyDict[V]) insertH(k string, v V, h uint64) SkyDict[V] {
 }
 
 func dictInsertSlot[V any](nd *dslot[V], shift uint, h uint64, k string, v V) (dslot[V], bool) {
+	StackGuard()
 	kids := nd.children()
 	if nd.coll {
 		for i := range kids {
@@ -320,6 +325,7 @@ func dictInsertSlot[V any](nd *dslot[V], shift uint, h uint64, k string, v V) (d
 }
 
 func dictMerge[V any](shift uint, k1 string, v1 V, h1 uint64, k2 string, v2 V, h2 uint64) dslot[V] {
+	StackGuard()
 	if shift >= 64 {
 		ns := []dslot[V]{{key: k1, val: v1}, {key: k2, val: v2}}
 		return dslot[V]{coll: true, bm: 2, kids: &ns[0]}
@@ -382,6 +388,7 @@ func (d SkyDict[V]) removeH(k string, h uint64) SkyDict[V] {
 // left with one leaf collapses into that leaf, so a trie never keeps a chain
 // of single-child branches above a lone entry.
 func dictRemoveSlot[V any](nd *dslot[V], shift uint, h uint64, k string, isRoot bool) (dslot[V], dictRemoved) {
+	StackGuard()
 	kids := nd.children()
 	if nd.coll {
 		for i := range kids {
@@ -456,6 +463,7 @@ func (d SkyDict[V]) Range(fn func(k string, v V) bool) {
 }
 
 func dictRangeSlot[V any](s *dslot[V], fn func(string, V) bool) bool {
+	StackGuard()
 	kids := s.children()
 	for i := range kids {
 		c := &kids[i]
@@ -498,6 +506,7 @@ func dictBuild[V any](keys []string, vals []V, foreign bool) SkyDict[V] {
 }
 
 func dictBuildNode[V any](keys []string, vals []V, hs []uint64, idx []int32, shift uint) dslot[V] {
+	StackGuard()
 	if shift >= 64 {
 		ns := make([]dslot[V], len(idx))
 		for i, j := range idx {
@@ -602,7 +611,8 @@ func (d SkyDict[V]) dictInsertAny(k string, v any) skyDictAny {
 func (d SkyDict[V]) dictRemoveAny(k string) skyDictAny { return d.Remove(k) }
 
 func (d SkyDict[V]) dictRangeAny(fn func(k string, v any) bool) {
-	d.Range(func(k string, v V) bool { return fn(k, any(v)) })
+	StackGuard()
+	d.Range(func(k string, v V) bool { StackGuard(); return fn(k, any(v)) })
 }
 
 func (d SkyDict[V]) dictForeign() bool { return d.foreign }
@@ -615,13 +625,14 @@ func (d SkyDict[V]) dictMarkForeign() skyDictAny {
 func (d SkyDict[V]) dictValueType() reflect.Type { return reflect.TypeOf((*V)(nil)).Elem() }
 
 func (d SkyDict[V]) dictFromEntries(keys []string, vals []any, foreign bool) (skyDictAny, error) {
+	StackGuard()
 	out := make([]V, len(vals))
 	for i, x := range vals {
 		tv, ok := dictValueAs[V](x)
 		if !ok {
 			var zero V
 			return nil, fmt.Errorf("rt.Coerce: expected a string-keyed Dict of %T (value of key %s), got %T",
-				zero, strconv.Quote(keys[i]), x)
+				stackShallow(zero), strconv.Quote(keys[i]), stackShallow(x))
 		}
 		out[i] = tv
 	}
@@ -631,6 +642,7 @@ func (d SkyDict[V]) dictFromEntries(keys []string, vals []any, foreign bool) (sk
 // dictValueAs narrows an erased value to V: a direct assertion first, then
 // the same reflect narrowing AsMapT applied to a map's values.
 func dictValueAs[V any](v any) (V, bool) {
+	StackGuard()
 	if tv, ok := v.(V); ok {
 		return tv, true
 	}
@@ -642,7 +654,7 @@ func dictValueAs[V any](v any) (V, bool) {
 	if vt.Kind() == reflect.String {
 		// Mixed-type SQL / Firestore rows into a `Dict String String`
 		// (AsMapT's historical widening).
-		return reflect.ValueOf(fmt.Sprintf("%v", v)).Convert(vt).Interface().(V), true
+		return reflect.ValueOf(fmt.Sprintf("%v", stackShallow(v))).Convert(vt).Interface().(V), true
 	}
 	narrowed := narrowReflectValue(reflect.ValueOf(v), vt)
 	if narrowed.IsValid() {
@@ -654,6 +666,7 @@ func dictValueAs[V any](v any) (V, bool) {
 }
 
 func dictWiden[V any](d SkyDict[V]) SkyDict[any] {
+	StackGuard()
 	keys := make([]string, 0, d.n)
 	vals := make([]any, 0, d.n)
 	d.Range(func(k string, v V) bool {
@@ -670,6 +683,7 @@ func dictWiden[V any](d SkyDict[V]) SkyDict[any] {
 // wrapping one (the historical AsDict unwrap). Anything else is the empty
 // Dict, as AsDict made it.
 func asSkyDict(v any) skyDictAny {
+	StackGuard()
 	if d, ok := v.(skyDictAny); ok {
 		return d
 	}
@@ -748,6 +762,7 @@ func dictFromTypedMap[V any](m map[string]V) SkyDict[V] {
 // encoded keys: the shape every kernel that hands a Dict to Go (Std.Db rows,
 // HTTP headers, JSON objects, FFI parameters) already consumes.
 func dictToMapAny(d skyDictAny) map[string]any {
+	StackGuard()
 	out := make(map[string]any, d.dictLen())
 	d.dictRangeAny(func(k string, v any) bool {
 		out[k] = v
@@ -781,7 +796,7 @@ func dictProbe(d skyDictAny, key any) string {
 	if _, ok := d.dictLookupAny(enc); ok {
 		return enc
 	}
-	plain := fmt.Sprintf("%v", derefPointer(unwrapAny(key)))
+	plain := fmt.Sprintf("%v", stackShallow(derefPointer(unwrapAny(key))))
 	if _, ok := d.dictLookupAny(plain); ok {
 		return plain
 	}
@@ -796,7 +811,7 @@ func dictProbeT[V any](d SkyDict[V], key any) string {
 	if d.Has(enc) {
 		return enc
 	}
-	plain := fmt.Sprintf("%v", derefPointer(unwrapAny(key)))
+	plain := fmt.Sprintf("%v", stackShallow(derefPointer(unwrapAny(key))))
 	if d.Has(plain) {
 		return plain
 	}
@@ -807,6 +822,7 @@ func dictProbeT[V any](d SkyDict[V], key any) string {
 // `target` (a reflect-driven slot: a record field, a list element, a Maybe
 // payload). Invalid when src is not Dict-shaped or a value cannot narrow.
 func narrowToSkyDict(src reflect.Value, target reflect.Type) reflect.Value {
+	StackGuard()
 	if !src.IsValid() || !src.CanInterface() {
 		return reflect.Value{}
 	}
@@ -854,6 +870,7 @@ type dictWire[V any] struct {
 // older binary held a Go map here and fails to decode, which the session
 // store treats as an expired session (docs/migration/v0.29.md).
 func (d SkyDict[V]) GobEncode() ([]byte, error) {
+	StackGuard()
 	w := dictWire[V]{K: make([]string, 0, d.n), V: make([]V, 0, d.n), F: d.foreign}
 	d.Range(func(k string, v V) bool {
 		w.K = append(w.K, k)
@@ -861,7 +878,7 @@ func (d SkyDict[V]) GobEncode() ([]byte, error) {
 		return true
 	})
 	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(&w); err != nil {
+	if err := gob.NewEncoder(&buf).Encode(stackShallow(&w)); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -908,12 +925,13 @@ func dictDedupe[V any](keys []string, vals []V) ([]string, []V, bool) {
 // MarshalJSON writes a Dict as the JSON object a Go map of the same keys
 // wrote, so a Dict crossing a JSON wire keeps its exact prior bytes.
 func (d SkyDict[V]) MarshalJSON() ([]byte, error) {
+	StackGuard()
 	m := make(map[string]V, d.n)
 	d.Range(func(k string, v V) bool {
 		m[k] = v
 		return true
 	})
-	return json.Marshal(m)
+	return json.Marshal(stackShallow(m))
 }
 
 func (d *SkyDict[V]) UnmarshalJSON(b []byte) error {
@@ -938,6 +956,7 @@ func init() {
 
 // dictsEqual compares two Dicts by content (Sky `==`).
 func dictsEqual(a, b skyDictAny) bool {
+	StackGuard()
 	if a.dictLen() != b.dictLen() {
 		return false
 	}
@@ -969,7 +988,7 @@ func reflectDictOf(v reflect.Value) (skyDictAny, bool) {
 		return v.Interface().(skyDictAny), true
 	}
 	if v.CanAddr() {
-		return reflect.NewAt(t, unsafe.Pointer(v.UnsafeAddr())).Elem().Interface().(skyDictAny), true
+		return reflect.NewAt(t, unsafe.Pointer(v.UnsafeAddr())).Elem().Interface().(skyDictAny), true // #nosec G103 -- HAMT node arrays and read-only string views the runtime built
 	}
 	return SkyDict[any]{}, true
 }
@@ -985,9 +1004,10 @@ func reflectDictOf(v reflect.Value) (skyDictAny, bool) {
 // dictIntKeyBuf encodes an Int key ("\x01i" + decimal) into buf and returns
 // a string that ALIASES buf: valid only while buf is, and never stored.
 func dictIntKeyBuf(buf *[24]byte, n int) string {
+	StackGuard()
 	b := append(buf[:0], dictKeyTagByte, 'i')
 	b = strconv.AppendInt(b, int64(n), 10)
-	return unsafe.String(&b[0], len(b))
+	return unsafe.String(&b[0], len(b)) // #nosec G103 -- HAMT node arrays and read-only string views the runtime built
 }
 
 // dictIntProbe is dictProbeT for an Int key held in buf. A foreign Dict may

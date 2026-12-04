@@ -137,7 +137,8 @@ func webviewInspectorOnFor(v string, production bool) bool {
 }
 
 func webviewURLRun(urlArg any, windowCfg any) any {
-	url := strings.TrimSpace(fmt.Sprintf("%v", urlArg))
+	StackGuard()
+	url := strings.TrimSpace(fmt.Sprintf("%v", stackShallow(urlArg)))
 	if url == "" {
 		return Err[any, any](ErrInvalidInput("Webview.url: url must be non-empty"))
 	}
@@ -165,7 +166,7 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	// A desktop app's Live server closes this window when it stops
 	// (std_app_desktop.go), so a signal ends the whole process. Terminate
 	// must run on the UI thread, hence Dispatch.
-	setDesktopWindowClose(func() { w.Dispatch(w.Terminate) })
+	setDesktopWindowClose(func() { StackGuard(); w.Dispatch(w.Terminate) })
 	defer setDesktopWindowClose(nil)
 
 	w.SetTitle(title)
@@ -178,6 +179,7 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	store := newKeychainStore()
 	w.Init(desktopNativeInitJS)
 	if err := w.Bind("__skyNativeStart", func(op, payload, id string) {
+		StackGuard()
 		go func() {
 			defer recoverGoroutine("desktop native call")
 			out, err := nativeShellDispatch(store, touchIDPrompt, op, payload)
@@ -189,7 +191,7 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 			dataJSON, _ := json.Marshal(data)
 			js := fmt.Sprintf("window.__skyNativeCb && window.__skyNativeCb[%s] && window.__skyNativeCb[%s](%t, %s)",
 				idJSON, idJSON, ok, dataJSON)
-			w.Dispatch(func() { w.Eval(js) })
+			w.Dispatch(func() { StackGuard(); w.Eval(js) })
 		}()
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "[sky.webview] Bind __skyNativeStart failed: %v\n", err)
@@ -293,6 +295,7 @@ func (s *webviewState) lookupHandler(hid string) any {
 // webviewAppRun implements the v0.1 MVP loop. Returns Ok(()) when the
 // user closes the window cleanly; Err(...) on init failure.
 func webviewAppRun(cfg any, docFn any) any {
+	StackGuard()
 	initFn := fieldOrNil(cfg, "Init")
 	updateFn := fieldOrNil(cfg, "Update")
 	viewFn := fieldOrNil(cfg, "View")
@@ -344,10 +347,12 @@ func webviewAppRun(cfg any, docFn any) any {
 	// is unacked (webviewInputMsg). A Msg that cannot be queued is acked at
 	// once, so the control does not stay "typing" for good.
 	send := func(handlerId string, args []any, sid string, seq int) error {
+		StackGuard()
 		ack := func() {
+			StackGuard()
 			if seq > 0 {
 				js := fmt.Sprintf("__skyAckInputs(%s);", webviewAckJSON(sid, seq))
-				w.Dispatch(func() { w.Eval(js) })
+				w.Dispatch(func() { StackGuard(); w.Eval(js) })
 			}
 		}
 		ctor := state.lookupHandler(handlerId)
@@ -359,7 +364,7 @@ func webviewAppRun(cfg any, docFn any) any {
 		}
 		rawArgs := make([]json.RawMessage, len(args))
 		for i, a := range args {
-			b, err := json.Marshal(a)
+			b, err := json.Marshal(stackShallow(a))
 			if err != nil {
 				ack()
 				return err
@@ -387,12 +392,14 @@ func webviewAppRun(cfg any, docFn any) any {
 		return nil
 	}
 	if err := w.Bind("__skyDispatchInput", func(handlerId string, args []any, sid string, seq float64) error {
+		StackGuard()
 		return send(handlerId, args, sid, int(seq))
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "[sky.webview] Bind __skyDispatchInput failed: %v\n", err)
 		return Err[any, any](ErrIo("Webview.app: bind __skyDispatchInput: " + err.Error()))
 	}
 	if err := w.Bind("__skyDispatch", func(handlerId string, args []any) error {
+		StackGuard()
 		return send(handlerId, args, "", 0)
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "[sky.webview] Bind __skyDispatch failed: %v\n", err)
@@ -416,6 +423,7 @@ func webviewAppRun(cfg any, docFn any) any {
 	// set once the first page is shown).
 	var resyncPage atomic.Value // func()
 	if err := w.Bind("__skyResync", func() error {
+		StackGuard()
 		if f, ok := resyncPage.Load().(func()); ok {
 			w.Dispatch(f)
 		}
@@ -465,6 +473,7 @@ func webviewAppRun(cfg any, docFn any) any {
 	// SetHtml path — no behaviour change for Sky.Ui-only apps
 	// (examples/31-webview-stopwatch-ui etc).
 	resyncPage.Store(func() {
+		StackGuard()
 		b, _ := state.currentBody.Load().(string)
 		w.SetHtml(state.pageWrap(b))
 	})
@@ -484,7 +493,7 @@ func webviewAppRun(cfg any, docFn any) any {
 				"[sky.webview] loopback server on %s (static=%q)\n",
 				url, staticDir)
 			w.Navigate(url)
-			resyncPage.Store(func() { w.Navigate(url) })
+			resyncPage.Store(func() { StackGuard(); w.Navigate(url) })
 		}
 	} else {
 		w.SetHtml(state.pageWrap(body))
@@ -501,6 +510,7 @@ func webviewAppRun(cfg any, docFn any) any {
 	// and Dispatches the resulting patch payload back to the main
 	// thread for Eval. safeGo wraps panic recovery.
 	safeGo("Webview.app update loop", func() {
+		StackGuard()
 		for {
 			select {
 			case msg, ok := <-msgCh:
@@ -515,9 +525,10 @@ func webviewAppRun(cfg any, docFn any) any {
 					ack = webviewAckJSON(im.sid, im.seq)
 				}
 				ackOnly := func() {
+					StackGuard()
 					if ack != "" {
 						js := fmt.Sprintf("__skyAckInputs(%s);", ack)
-						w.Dispatch(func() { w.Eval(js) })
+						w.Dispatch(func() { StackGuard(); w.Eval(js) })
 					}
 				}
 				appMsg, ok := loop.resolve(msg)
@@ -534,7 +545,7 @@ func webviewAppRun(cfg any, docFn any) any {
 						js := webviewDocJS(docLast, next)
 						docLast = next
 						state.docAttrs.Store(renderDocAttrs(next))
-						w.Dispatch(func() { w.Eval(js) })
+						w.Dispatch(func() { StackGuard(); w.Eval(js) })
 					}
 				}
 
@@ -557,7 +568,7 @@ func webviewAppRun(cfg any, docFn any) any {
 				// Run started. Belt-and-braces guard kept anyway.
 				if prev == nil {
 					html := state.pageWrap(newBody)
-					w.Dispatch(func() { w.SetHtml(html) })
+					w.Dispatch(func() { StackGuard(); w.SetHtml(html) })
 					continue
 				}
 
@@ -578,7 +589,7 @@ func webviewAppRun(cfg any, docFn any) any {
 					ackArg = ack
 				}
 				js := fmt.Sprintf("__skyApplyPatches(%s, %s);", string(payload), ackArg)
-				w.Dispatch(func() { w.Eval(js) })
+				w.Dispatch(func() { StackGuard(); w.Eval(js) })
 			case <-doneCh:
 				return
 			}
@@ -698,6 +709,7 @@ func webviewStaticDir() string {
 // LAN; no authentication is wired because the only client is the
 // embedded webview in this process.
 func startWebviewLoopback(staticDir string, state *webviewState) (*http.Server, int, error) {
+	StackGuard()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, 0, err

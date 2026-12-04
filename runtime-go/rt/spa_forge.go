@@ -50,14 +50,16 @@ func (c forgeConnector) Driver() driver.Driver { return c.inner }
 type forgeConn struct{ inner driver.Conn }
 
 func (c forgeConn) Prepare(query string) (driver.Stmt, error) {
+	StackGuard()
 	spaForgeEffect("db.statement")
 	return c.inner.Prepare(query)
 }
 
-func (c forgeConn) Close() error { return c.inner.Close() }
+func (c forgeConn) Close() error { StackGuard(); return c.inner.Close() }
 
 //nolint:staticcheck // database/sql calls Begin when the conn has no BeginTx.
 func (c forgeConn) Begin() (driver.Tx, error) {
+	StackGuard()
 	if b, ok := c.inner.(driver.ConnBeginTx); ok {
 		return b.BeginTx(context.Background(), driver.TxOptions{})
 	}

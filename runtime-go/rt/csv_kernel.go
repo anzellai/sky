@@ -15,7 +15,7 @@ import (
 // csvDelimiterRune extracts the single-rune delimiter from a Sky string.
 // Empty string OR non-ASCII multi-rune input → ','.
 func csvDelimiterRune(delim any) rune {
-	s := fmt.Sprintf("%v", delim)
+	s := fmt.Sprintf("%v", stackShallow(delim))
 	if s == "" {
 		return ','
 	}
@@ -160,7 +160,7 @@ func csvExtractStringList(v any) []string {
 		if s, ok := it.(string); ok {
 			out[i] = s
 		} else {
-			out[i] = fmt.Sprintf("%v", it)
+			out[i] = fmt.Sprintf("%v", stackShallow(it))
 		}
 	}
 	return out
@@ -173,9 +173,9 @@ func csvExtractStringList(v any) []string {
 // Returns every row (including header) as `List (List String)`.
 // Buffered reader; doesn't materialise the whole file in memory.
 func Csv_parseStreamFromFile(pathArg any) any {
-	path := fmt.Sprintf("%v", pathArg)
+	path := fmt.Sprintf("%v", stackShallow(pathArg))
 	return func() any {
-		f, err := os.Open(path)
+		f, err := os.Open(path) // #nosec G304 -- a path the Sky program or the project named on purpose
 		if err != nil {
 			return Err[any, any](ErrInvalidInput("csv.parseStream: " + err.Error()))
 		}

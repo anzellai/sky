@@ -64,7 +64,7 @@ func aiFakeTrainerCommand(runDir, token string) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, aiTrainFail("cannot find this program to start the fake trainer: %v", err)
 	}
-	return exec.Command(exe, aiFakeTrainerFlag, "--run", runDir, "--launch", token), nil
+	return exec.Command(exe, aiFakeTrainerFlag, "--run", runDir, "--launch", token), nil // #nosec G204 -- a pinned, hash-checked tool or the program itself, with arguments the runtime built
 }
 
 // aiFakeHooks is what differs between the trainer process and test mode.
@@ -81,6 +81,7 @@ type aiFakeHooks struct {
 
 // aiFakeTrainerMain is the trainer process. It returns the exit code.
 func aiFakeTrainerMain(args []string, out io.Writer) int {
+	StackGuard()
 	run := ""
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == "--run" {
@@ -120,6 +121,7 @@ func aiFakeTrainerMain(args []string, out io.Writer) int {
 		}()
 	}
 	hello := func() {
+		StackGuard()
 		emit("hello", map[string]any{"backend": "fake", "toolchain": aiJStr(cfg, "toolchain"),
 			"versions": map[string]any{"sky-fake-trainer": aiFakeTrainerVersion},
 			"attempt":  aiJNum(cfg, "attempt", 0), "resumeFrom": aiJNum(cfg, "resumeFrom", 0),
@@ -171,7 +173,7 @@ func aiFakeEmitter(out io.Writer) func(string, map[string]any) {
 	return func(typ string, fields map[string]any) {
 		fields["v"] = 1
 		fields["type"] = typ
-		b, _ := json.Marshal(fields)
+		b, _ := json.Marshal(stackShallow(fields))
 		out.Write(append(b, '\n'))
 	}
 }
@@ -181,6 +183,7 @@ func aiFakeEmitter(out io.Writer) func(string, map[string]any) {
 // finishes) the adapter. An error line ends a failed attempt; the returned
 // error is for a run directory it cannot write.
 func aiFakeTrain(runDir string, cfg map[string]any, out io.Writer, h aiFakeHooks) error {
+	StackGuard()
 	emit := aiFakeEmitter(out)
 	nTrain, nValid := aiCountLines(filepath.Join(runDir, "data", "train.jsonl")), aiCountLines(filepath.Join(runDir, "data", "valid.jsonl"))
 	attempt := aiJNum(cfg, "attempt", 0)
@@ -197,7 +200,7 @@ func aiFakeTrain(runDir string, cfg map[string]any, out io.Writer, h aiFakeHooks
 	total := aiJNum(cfg, "maxSteps", 0)
 	if total <= 0 {
 		epochs := 1.0
-		if f, err := strconv.ParseFloat(fmt.Sprint(cfg["epochs"]), 64); err == nil {
+		if f, err := strconv.ParseFloat(fmt.Sprint(stackShallow(cfg["epochs"])), 64); err == nil {
 			epochs = f
 		}
 		total = int(math.Ceil(epochs * float64(nTrain) / float64(eff)))
@@ -226,6 +229,7 @@ func aiFakeTrain(runDir string, cfg map[string]any, out io.Writer, h aiFakeHooks
 	lastCk := start
 	epochLen := (nTrain + eff - 1) / eff
 	checkpoint := func(step int) error {
+		StackGuard()
 		if err := aiTrainSimCheckpoint(runDir, step); err != nil {
 			return err
 		}

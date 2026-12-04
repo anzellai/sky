@@ -12,7 +12,7 @@ type alias Form =
     }
 
 -- A Cfg with mixed callback shapes — one `Form -> msg`, two bare
--- `msg`, plus inert fields.  Mirrors skydeploy/control-plane/Editor.sky.
+-- `msg`, plus inert fields.  Mirrors a private control plane/Editor.sky.
 type alias Cfg msg =
     { filename : String
     , content : String

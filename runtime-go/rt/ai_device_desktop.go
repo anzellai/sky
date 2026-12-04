@@ -191,6 +191,7 @@ func aiDeskHasGpu() bool {
 }
 
 func aiDeskCaps() aiDeviceCaps {
+	StackGuard()
 	c := aiDeviceCaps{Platform: "mac"}
 	mem := aiK().availableBytes()
 	c.Backends = []aiDeviceBackendInfo{{Backend: aiDeviceNative, MaxModelBytes: mem / 2, Gpu: aiDeskHasGpu()}}
@@ -227,6 +228,7 @@ func aiDeskSetProgress(k string, p aiDeviceProgress) {
 // aiDeskPrepare downloads what is missing (checked by SHA-256) and starts the
 // engine.
 func aiDeskPrepare(o *aiDeviceOffer, origin string) error {
+	StackGuard()
 	k := aiDeskKey(o)
 	var total, done int64
 	for _, f := range aiDeskFiles(o) {
@@ -265,6 +267,7 @@ func aiDeskPrepare(o *aiDeviceOffer, origin string) error {
 }
 
 func aiDeskDownload(u string, f aiDeviceFile, progress func(int64)) error {
+	StackGuard()
 	dest := aiDeskStorePath(f.Sha256)
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
@@ -274,7 +277,7 @@ func aiDeskDownload(u string, f aiDeviceFile, progress func(int64)) error {
 		return err
 	}
 	tmp := dest + ".part-" + rnd
-	out, err := os.Create(tmp)
+	out, err := os.Create(tmp) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return err
 	}
@@ -353,6 +356,7 @@ func aiDeskGpu(layers int) string {
 
 // aiDeskEngine is the managed engine for an offer's model and adapter.
 func aiDeskEngine(o *aiDeviceOffer) (*aiEngine, error) {
+	StackGuard()
 	model := aiDeskReady(o.Model.Sha256)
 	if model == "" {
 		return nil, aiFailf(aiNotProvisioned, "the on-device model of slot %s is not downloaded", o.Slot).
@@ -381,6 +385,7 @@ func aiDeskEngine(o *aiDeviceOffer) (*aiEngine, error) {
 }
 
 func aiDeskChat(o *aiDeviceOffer, path, body string) (string, error) {
+	StackGuard()
 	if path = aiDeviceCallPath(path); path == "" {
 		return "", aiFailf(aiRemoteRejected, "a device answers chat requests only").withInt("status", 404)
 	}
@@ -398,6 +403,7 @@ func aiDeskChat(o *aiDeviceOffer, path, body string) (string, error) {
 var aiDeskStream string
 
 func aiDeskStreamBegin(o *aiDeviceOffer, path, body string) error {
+	StackGuard()
 	if path != "/chat/completions" {
 		return aiFailf(aiRemoteRejected, "a device answers chat requests only").withInt("status", 404)
 	}
@@ -415,6 +421,7 @@ func aiDeskStreamBegin(o *aiDeviceOffer, path, body string) error {
 		return err
 	}
 	st.onClose = append(st.onClose, func(error) {
+		StackGuard()
 		cancel()
 		done()
 	})

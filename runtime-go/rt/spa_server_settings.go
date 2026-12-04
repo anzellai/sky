@@ -56,6 +56,7 @@ func serverSettingSource(name string) string {
 func Spa_applyServerSettings(pairsArg any) any {
 	items := AsList(pairsArg)
 	return func() any {
+		StackGuard()
 		changed := false
 		for _, it := range items {
 			t := AsTuple2(it)

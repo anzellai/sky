@@ -82,6 +82,11 @@ type AppSecurity struct {
 
 	RecursionLimit    int // App.withRecursionLimit
 	RecursionLimitSet bool
+
+	// SessionState: App.withSessionState / Live.withSessionState is present
+	// (Std.Session, session_state.go). Without it no Session call has a
+	// session in scope.
+	SessionState bool
 }
 
 // clone copies the slices so a caller cannot change a stored value.
@@ -112,10 +117,14 @@ func AppSecurityConfig() AppSecurity {
 
 // setAppSecurity replaces the process-wide settings.
 func setAppSecurity(s AppSecurity) {
+	StackGuard()
 	appSecurityMu.Lock()
 	appSecurity = s.clone()
+	sessionStateOn.Store(s.SessionState)
 	hook := appSecurityInstalled
 	appSecurityMu.Unlock()
+	// App.withRecursionLimit raises the stack byte budget (stack_guard.go).
+	refreshStackBudget()
 	if hook != nil {
 		hook(s.clone())
 	}
@@ -152,11 +161,13 @@ var securityBuilder = map[string]string{
 	"eventRate":          "withEventRate",
 	"maxSessions":        "withMaxSessions",
 	"recursionLimit":     "withRecursionLimit",
+	"sessionState":       "withSessionState",
 }
 
 // parseAppSecurity folds the pairs, in order, onto the zero value: a later
 // pair for the same key wins, as a later builder call does.
 func parseAppSecurity(pairs []securityPair) (AppSecurity, error) {
+	StackGuard()
 	var s AppSecurity
 	for _, p := range pairs {
 		b, ok := securityBuilder[p.key]
@@ -241,6 +252,11 @@ func parseAppSecurity(pairs []securityPair) (AppSecurity, error) {
 			}
 		case "rpcErrorDetail":
 			s.RpcErrorDetail = p.value == "on"
+		case "sessionState":
+			if p.value != "on" {
+				return AppSecurity{}, fail("not a session state setting: " + strconv.Quote(p.value))
+			}
+			s.SessionState = true
 		case "eventRate":
 			parts := strings.Fields(p.value)
 			if len(parts) != 2 {
@@ -469,18 +485,21 @@ func updateRouteSecurity(route any, f func(*RouteSecurity)) any {
 
 // Server_withMaxBody : Int -> Route -> Route
 func Server_withMaxBody(n, route any) any {
+	StackGuard()
 	v := int64(AsInt(n))
 	return updateRouteSecurity(route, func(s *RouteSecurity) { s.MaxBody, s.MaxBodySet = v, true })
 }
 
 // Server_withMaxUpload : Int -> Route -> Route
 func Server_withMaxUpload(n, route any) any {
+	StackGuard()
 	v := int64(AsInt(n))
 	return updateRouteSecurity(route, func(s *RouteSecurity) { s.MaxUpload, s.MaxUploadSet = v, true })
 }
 
 // Server_crossSitePost : Route -> Route
 func Server_crossSitePost(route any) any {
+	StackGuard()
 	return updateRouteSecurity(route, func(s *RouteSecurity) { s.CrossSitePost = true })
 }
 

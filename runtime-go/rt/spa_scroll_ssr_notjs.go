@@ -12,6 +12,7 @@ import (
 // frames avoid introducing a new recursion limit; non-scroll leaves are exact
 // original values. The collected order is the original settle visitation order.
 func spaStripScrolls(value any) (any, []spaBrowserCommand, bool) {
+	StackGuard()
 	type frame struct {
 		value   any
 		cmd     cmdT

@@ -91,6 +91,7 @@ const (
 // An unrecognised value keeps the cookie transport and says so: a typo must
 // not change how sessions authenticate.
 func resolveSessionTransport(builderVal string) string {
+	StackGuard()
 	if v, ok := operatorLimit(skyEnvName("LIVE_SESSION_TRANSPORT")); ok {
 		logOnce("session-transport-env", func() {
 			fmt.Printf("[sky.live] WARNING: %s=%q is ignored: the session transport is set in code "+
@@ -130,6 +131,7 @@ func sessionTokenSID(token string) string {
 
 // deriveRotatedToken is the token a rotation moves the holder of token to.
 func deriveRotatedToken(token, salt string) string {
+	StackGuard()
 	m := hmac.New(sha256.New, []byte(token))
 	m.Write([]byte("sky.live.rotate:" + salt))
 	return hex.EncodeToString(m.Sum(nil)[:16])
@@ -290,6 +292,7 @@ type sseTicketBook struct {
 }
 
 func (app *liveApp) ticketBook() *sseTicketBook {
+	StackGuard()
 	app.sseTicketsOnce.Do(func() {
 		if app.sseTickets == nil {
 			app.sseTickets = &sseTicketBook{tickets: map[string]sseTicket{}}
@@ -404,7 +407,7 @@ func (app *liveApp) handleSSETicket(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Sky-Live", "1")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	out, _ := json.Marshal(map[string]any{"ticket": ticket, "ttlMs": sseTicketTTL.Milliseconds()})
+	out, _ := json.Marshal(stackShallow(map[string]any{"ticket": ticket, "ttlMs": sseTicketTTL.Milliseconds()}))
 	_, _ = w.Write(out)
 }
 
@@ -426,6 +429,7 @@ func headerSessionCSRF(next http.Handler) http.Handler {
 // (csrfMiddlewareWithPages): a form submitted before the client script runs.
 func headerSessionCSRFWithPages(next http.Handler, isPage func(*http.Request) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		StackGuard()
 		if !csrfEnabled.Load() || isBuiltinCsrfExempt(r.Method, r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return

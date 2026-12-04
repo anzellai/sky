@@ -21,11 +21,13 @@ import (
 //
 // The typed codegen usually wraps the constructor as `func(any) any` that
 // narrows its argument to the record (`rt.Coerce[Rec](arg)`), so the
-// parameter type does not name the record. Handing it a map of strings
-// would let that narrowing zero-fill an Int field from "42". The record
-// type is therefore read from the Msg the handler builds for an empty
-// probe, and the fields are decoded strictly into that type first.
+// parameter type does not name the record. Such a handler gets the fields as
+// FormFields, exactly as on Sky.Live (live_core.go decodeMsgArg): its
+// narrowing decodes FormFields with the shared strict form decoder
+// (rt.go narrowMapToStruct -> mustDecodeFormRecord), and a field that does not
+// decode is returned as the form error.
 func tuiDecodeFormSubmit(handler any, fields map[string]string) (any, error) {
+	StackGuard()
 	if handler == nil {
 		return nil, nil
 	}
@@ -66,54 +68,28 @@ func tuiDecodeFormSubmit(handler any, fields map[string]string) (any, error) {
 		}
 		return rv.Call([]reflect.Value{m})[0].Interface(), nil
 	case reflect.Interface:
-		if recT, ok := tuiProbeFormRecordType(handler); ok {
-			rec, err := tuiBuildFormRecord(recT, fields)
-			if err != nil {
-				return nil, err
-			}
-			return sky_call(handler, rec.Interface()), nil
-		}
-		// No record behind the handler (a Dict String String / untyped
-		// handler): hand it the field map, the shape the web clients send.
-		m := make(map[string]any, len(fields))
+		ff := make(map[string]any, len(fields))
 		for k, v := range fields {
-			m[k] = v
+			ff[k] = v
 		}
-		return sky_call(handler, m), nil
+		return tuiCallFormHandler(handler, NewFormFields(ff))
 	}
 	return nil, fmt.Errorf("the onSubmit handler takes %s; a form submits a record of String / Int / Float / Bool fields", pt)
 }
 
-// tuiProbeFormRecordType calls the handler with an empty probe and reads the
-// record type out of the Msg it builds: the first struct-typed payload field
-// (V0, V1, …) whose fields carry Sky record tags.
-func tuiProbeFormRecordType(handler any) (t reflect.Type, ok bool) {
+// tuiCallFormHandler calls an erased form handler with FormFields and
+// returns a field its narrowing cannot decode as the form error.
+func tuiCallFormHandler(handler any, arg FormFields) (msg any, err error) {
 	defer func() {
-		if recover() != nil {
-			t, ok = nil, false
+		if r := recover(); r != nil {
+			if fe, ok := asFormDecodeError(r); ok {
+				msg, err = nil, fe
+				return
+			}
+			panic(r)
 		}
 	}()
-	msg := sky_call(handler, map[string]any{})
-	mv := reflect.ValueOf(msg)
-	if !mv.IsValid() || mv.Kind() != reflect.Struct {
-		return nil, false
-	}
-	for i := 0; i < mv.NumField(); i++ {
-		ft := mv.Type().Field(i).Type
-		if ft.Kind() == reflect.Struct && tuiIsSkyRecord(ft) {
-			return ft, true
-		}
-	}
-	return nil, false
-}
-
-func tuiIsSkyRecord(t reflect.Type) bool {
-	for i := 0; i < t.NumField(); i++ {
-		if _, ok := t.Field(i).Tag.Lookup("sky"); ok {
-			return true
-		}
-	}
-	return false
+	return sky_call(handler, arg), nil
 }
 
 // tuiFormFieldName is the Sky field name of a record field: the `sky` tag's

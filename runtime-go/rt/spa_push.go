@@ -117,6 +117,7 @@ func Spa_interpretPublish(brokerArg, cmdArg any) any {
 // each publish through the broker. Handles `Cmd.batch` by recursing. Fields of
 // `cmdT` are unexported, which is why this interpreter lives in package rt.
 func spaInterpretCmd(broker Broker, cmdArg any) {
+	StackGuard()
 	cmd, ok := cmdArg.(cmdT)
 	if !ok {
 		return
@@ -155,6 +156,7 @@ func spaInterpretCmd(broker Broker, cmdArg any) {
 func Spa_streamTopic(brokerArg, topicArg any) any {
 	return func(writerArg any) any {
 		return func() any {
+			StackGuard()
 			broker, ok := brokerArg.(Broker)
 			if !ok {
 				return Err[any, any](ErrUnavailable("Sky.Spa topic stream: no pub/sub broker is configured for the SSE endpoint"))
@@ -182,7 +184,7 @@ func Spa_streamTopic(brokerArg, topicArg any) any {
 					if !open {
 						return Ok[any, any](skyUnit())
 					}
-					data, err := json.Marshal(ev.Payload)
+					data, err := json.Marshal(stackShallow(ev.Payload))
 					if err != nil {
 						// A payload that will not marshal is skipped rather than
 						// killing the stream — the next publish supersedes it.
@@ -259,6 +261,7 @@ func Spa_subAllowsTopic(subArg, topicArg any) bool {
 }
 
 func subNamesTopic(s subT, topic string) bool {
+	StackGuard()
 	switch s.kind {
 	case "subscribeTopic":
 		return s.topic == topic

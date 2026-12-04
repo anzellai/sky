@@ -183,6 +183,7 @@ func darwinCharRdev(pid, fd int) (uint64, bool) {
 // procFdMarksOf records the descriptors only the child's tree holds: the
 // child-side end (the peer) of each of our read pipes, and the PTY slave.
 func procFdMarksOf(readEnds []*os.File, ptySlave *os.File) procFdMarks {
+	StackGuard()
 	var m procFdMarks
 	self := os.Getpid()
 	for _, f := range readEnds {

@@ -54,6 +54,7 @@ func RegisterInlineConsoleCfgProvider(fn func() any) {
 // bundled console, or nil when console_app is not linked. Callers in
 // rt (MountEmbeddedConsole) pass the result to MountLiveSubAppInProcess.
 func InlineConsoleCfg() any {
+	StackGuard()
 	inlineConsoleCfgMu.RLock()
 	fn := inlineConsoleCfgProvider
 	inlineConsoleCfgMu.RUnlock()

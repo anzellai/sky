@@ -85,6 +85,7 @@ func (c *parallelCollector) finish() {
 // when the branch ends, whether it returned or panicked.
 func (c *parallelCollector) branch(i int, t any, release func()) {
 	goSkyWith(c.context, func() {
+		StackGuard()
 		if release != nil {
 			defer release()
 		}
@@ -180,14 +181,17 @@ func Task_spawn(t any) any {
 func taskSpawnWith(t any, finished func()) any {
 	return func() any {
 		done := func() {
+			StackGuard()
 			if finished != nil {
 				finished()
 			}
 		}
 		goSkyWith("Task.spawn", func() {
+			StackGuard()
 			_ = forceTask(t)
 			done()
 		}, func(p *skyPanic) {
+			StackGuard()
 			logSkyPanic("Task.spawn", p)
 			done()
 		})

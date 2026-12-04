@@ -109,14 +109,39 @@ func TestEgressMetadataRefusedThroughAiCompatibleURL(t *testing.T) {
 	}
 }
 
-func TestEgressAllowMetadataOptIn(t *testing.T) {
-	p := httpEgressFromRecord(egressRecord("x", map[string]any{"allowMetadata": true}))
-	if !p.allowMetadata {
-		t.Fatal("the egress record's allowMetadata was not read")
+// v0.32.6: metadata refusal has no opt-out a program can reach. A request
+// record that carries an allowMetadata field (as the pre-release
+// Http.allowMetadata wrote it) is still refused at the dial.
+func TestEgressRecordCannotOpenMetadata(t *testing.T) {
+	rec := egressRecord("http://169.254.169.254/latest/meta-data/", map[string]any{"allowMetadata": true, "AllowMetadata": true})
+	if p := httpEgressFromRecord(rec); p.allowMetadata {
+		t.Fatal("a request record opened the metadata address")
 	}
+	r := anyTaskInvoke(Http_request(rec))
+	egressRefusal(t, "Http.request", r)
+}
+
+// The stdlib-only kernel is the one path that reaches a metadata address. It
+// opens metadata only: under publicOnly a private address stays refused.
+func TestEgressRequestMetadataKernelOptIn(t *testing.T) {
+	p := egressPolicy{allowMetadata: true}
 	if err := p.rule().check(netip.MustParseAddr("169.254.169.254")); err != nil {
 		t.Fatalf("allowMetadata did not open the metadata address: %v", err)
 	}
+	// The kernel sets the policy itself; the dial reaches the network layer
+	// (no egress refusal), whatever the record says.
+	t.Setenv("SKY_TEST_MODE", "")
+	rec := egressRecord("http://169.254.169.254:1/", nil)
+	rec["timeout"] = 300
+	r := anyTaskInvoke(Egress_requestMetadata(rec))
+	if tag, _, _ := anyResultView(r); tag == 0 {
+		t.Fatal("expected a network error from the unroutable port")
+	}
+	if msg := extractErrMsg(r); strings.Contains(msg, "refused: a cloud metadata") {
+		t.Fatalf("Egress_requestMetadata was refused by the egress policy: %s", msg)
+	}
+	// The same record through the public kernel is refused at the dial.
+	egressRefusal(t, "Http.request", anyTaskInvoke(Http_request(rec)))
 	// It opens metadata only: under publicOnly a private address stays refused.
 	p.mode = egressModePublic
 	if err := p.rule().check(netip.MustParseAddr("10.0.0.1")); err == nil {

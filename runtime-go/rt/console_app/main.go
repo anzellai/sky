@@ -243,7 +243,6 @@ func Sky_Core_Error_TypeInfo(p0 string, p1 string) Sky_Core_Error_TypeInfo_R {
 }
 
 type Sky_Core_Http_HttpEgress_R struct {
-	AllowMetadata bool     `sky:"allowMetadata,bool"`
 	PublicOnly    bool     `sky:"publicOnly,bool"`
 	AllowPrivate  bool     `sky:"allowPrivate,bool"`
 	SecretHeaders []string `sky:"secretHeaders,[]string"`
@@ -251,8 +250,8 @@ type Sky_Core_Http_HttpEgress_R struct {
 
 func init() { rt.RegisterGobType(Sky_Core_Http_HttpEgress_R{}) }
 
-func Sky_Core_Http_HttpEgress(p0 bool, p1 bool, p2 bool, p3 []string) Sky_Core_Http_HttpEgress_R {
-	return Sky_Core_Http_HttpEgress_R{AllowMetadata: p0, PublicOnly: p1, AllowPrivate: p2, SecretHeaders: p3}
+func Sky_Core_Http_HttpEgress(p0 bool, p1 bool, p2 []string) Sky_Core_Http_HttpEgress_R {
+	return Sky_Core_Http_HttpEgress_R{PublicOnly: p0, AllowPrivate: p1, SecretHeaders: p2}
 }
 
 type Sky_Core_Http_HttpRequest_R struct {
@@ -2372,6 +2371,7 @@ func Main_appDef__cafInit() Std_App_App {
 }
 
 func Main_appDef() Std_App_App {
+	rt.StackGuard()
 	return Main_appDef__caf.Get(Main_appDef__cafInit)
 }
 
@@ -2420,6 +2420,7 @@ func Std_Ui_none__cafInit() Std_Ui_Element {
 }
 
 func Std_Ui_none() Std_Ui_Element {
+	rt.StackGuard()
 	return Std_Ui_none__caf.Get(Std_Ui_none__cafInit)
 }
 
@@ -2436,6 +2437,7 @@ func Std_Ui_width(v_0 Std_Ui_Length) Std_Ui_Attribute {
 }
 
 func View_encodeFilters(v_0 State_Model_R) string {
+	rt.StackGuard()
 	{
 		tabPart_1 := func() string {
 			if /* FFI return */ rt.AsBool(rt.Eq(any(v_0.Tab), any(State_Tab_OverviewTab))) {
@@ -2643,18 +2645,20 @@ func AiTab_aiView(v_0 State_AiFilter_R, v_1 State_AiData_R) []Std_Ui_Element {
 }
 
 func AiTab_registryPanel(v_0 State_AiFilter_R, v_1 []State_AiModel_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AiTab_panel("Model registry", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_AiModel_R](v_1) {
 			return []Std_Ui_Element{AiTab_emptyState("No Std.Ai.Registry model has been read or changed by this process yet.")}
 		} else {
 			return rt.List_mapT[State_AiModel_R, Std_Ui_Element](func(_t0 func(State_AiFilter_R, State_AiModel_R) Std_Ui_Element, _t1 State_AiFilter_R) func(State_AiModel_R) Std_Ui_Element {
-				return func(_p2 State_AiModel_R) Std_Ui_Element { return _t0(_t1, _p2) }
+				return func(_p2 State_AiModel_R) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 			}(AiTab_modelRow, v_0), v_1)
 		}
 	}())
 }
 
 func AiTab_modelRow(v_0 State_AiFilter_R, v_1 State_AiModel_R) Std_Ui_Element {
+	rt.StackGuard()
 	{
 		open_2 := (v_0.OpenModel == v_1.Name)
 		_ = open_2
@@ -2704,6 +2708,7 @@ func AiTab_textMuted__cafInit() Std_Ui_Color {
 }
 
 func AiTab_textMuted() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_textMuted__caf.Get(AiTab_textMuted__cafInit)
 }
 
@@ -2734,6 +2739,7 @@ func AiTab_err__cafInit() Std_Ui_Color {
 }
 
 func AiTab_err() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_err__caf.Get(AiTab_err__cafInit)
 }
 
@@ -2744,6 +2750,7 @@ func AiTab_ok__cafInit() Std_Ui_Color {
 }
 
 func AiTab_ok() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_ok__caf.Get(AiTab_ok__cafInit)
 }
 
@@ -2754,6 +2761,7 @@ func Std_Ui_Font_bold__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_Font_bold() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_Font_bold__caf.Get(Std_Ui_Font_bold__cafInit)
 }
 
@@ -2784,6 +2792,7 @@ func Std_Ui_rowMarker__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_rowMarker() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_rowMarker__caf.Get(Std_Ui_rowMarker__cafInit)
 }
 
@@ -2824,6 +2833,7 @@ func AiTab_textSecondary__cafInit() Std_Ui_Color {
 }
 
 func AiTab_textSecondary() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_textSecondary__caf.Get(AiTab_textSecondary__cafInit)
 }
 
@@ -2848,6 +2858,7 @@ func AiTab_textPrimary__cafInit() Std_Ui_Color {
 }
 
 func AiTab_textPrimary() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_textPrimary__caf.Get(AiTab_textPrimary__cafInit)
 }
 
@@ -2874,6 +2885,7 @@ func AiTab_bgCode__cafInit() Std_Ui_Color {
 }
 
 func AiTab_bgCode() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_bgCode__caf.Get(AiTab_bgCode__cafInit)
 }
 
@@ -2892,6 +2904,7 @@ func Std_Ui_fill__cafInit() Std_Ui_Length {
 }
 
 func Std_Ui_fill() Std_Ui_Length {
+	rt.StackGuard()
 	return Std_Ui_fill__caf.Get(Std_Ui_fill__cafInit)
 }
 
@@ -2906,6 +2919,7 @@ func AiTab_accent__cafInit() Std_Ui_Color {
 }
 
 func AiTab_accent() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_accent__caf.Get(AiTab_accent__cafInit)
 }
 
@@ -2940,6 +2954,7 @@ func Std_Ui_pointer__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_pointer() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_pointer__caf.Get(Std_Ui_pointer__cafInit)
 }
 
@@ -2950,6 +2965,7 @@ func AiTab_borderSoft__cafInit() Std_Ui_Color {
 }
 
 func AiTab_borderSoft() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_borderSoft__caf.Get(AiTab_borderSoft__cafInit)
 }
 
@@ -2977,6 +2993,7 @@ func Std_Ui_colMarker__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_colMarker() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_colMarker__caf.Get(Std_Ui_colMarker__cafInit)
 }
 
@@ -2991,6 +3008,7 @@ func Std_Ui_Font_italic__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_Font_italic() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_Font_italic__caf.Get(Std_Ui_Font_italic__cafInit)
 }
 
@@ -3001,6 +3019,7 @@ func Std_Ui_fontItalic__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_fontItalic() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_fontItalic__caf.Get(Std_Ui_fontItalic__cafInit)
 }
 
@@ -3011,6 +3030,7 @@ func Std_Ui_centerX__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_centerX() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_centerX__caf.Get(Std_Ui_centerX__cafInit)
 }
 
@@ -3037,6 +3057,7 @@ func AiTab_border___cafInit() Std_Ui_Color {
 }
 
 func AiTab_border_() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_border___caf.Get(AiTab_border___cafInit)
 }
 
@@ -3047,10 +3068,12 @@ func AiTab_bgRaised__cafInit() Std_Ui_Color {
 }
 
 func AiTab_bgRaised() Std_Ui_Color {
+	rt.StackGuard()
 	return AiTab_bgRaised__caf.Get(AiTab_bgRaised__cafInit)
 }
 
 func AiTab_tiersPanel(v_0 []State_AiTier_R) Std_Ui_Element {
+	rt.StackGuard()
 	if rt.List_isEmptyT[State_AiTier_R](v_0) {
 		return Std_Ui_none()
 	} else {
@@ -3080,6 +3103,7 @@ func AiTab_tierRow(v_0 State_AiTier_R) Std_Ui_Element {
 }
 
 func AiTab_trainingPanel(v_0 []State_AiTrainingRun_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AiTab_panel("Training", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_AiTrainingRun_R](v_0) {
 			return []Std_Ui_Element{AiTab_emptyState("No Std.Ai.Train run in this process or in .sky/ai/runs yet.")}
@@ -3147,6 +3171,7 @@ func AiTab_lossCurve(v_0 []float64) Std_Ui_Element {
 }
 
 func Std_Ui_Chart_sparkline(v_0 Std_Ui_Chart_Cfg_R, v_1 []float64) Std_Ui_Element {
+	rt.StackGuard()
 	{
 		n_2 := rt.List_lengthT[float64](v_1)
 		_ = n_2
@@ -3236,6 +3261,7 @@ func Std_Ui_html(v_0 Std_Html_Html) Std_Ui_Element {
 }
 
 func Std_Ui_Chart_buildPathD(v_0 []rt.T2[float64, float64]) string {
+	rt.StackGuard()
 	{
 		_subj := v_0
 		if rt.SkyLenT(_subj) == 0 {
@@ -3267,6 +3293,7 @@ func Std_Ui_Chart_appendLineSeg(v_0 rt.T2[float64, float64], v_1 string) string 
 }
 
 func Sky_Core_List_foldl(v_0 func(any) func(any) any, v_1 any, v_2 []any) any {
+	rt.StackGuard()
 	for {
 		_subj0 := v_2
 		if rt.SkyLenT(_subj0) == 0 {
@@ -3369,6 +3396,7 @@ func Std_Ui_Chart_defaultCfg__cafInit() Std_Ui_Chart_Cfg_R {
 }
 
 func Std_Ui_Chart_defaultCfg() Std_Ui_Chart_Cfg_R {
+	rt.StackGuard()
 	return Std_Ui_Chart_defaultCfg__caf.Get(Std_Ui_Chart_defaultCfg__cafInit)
 }
 
@@ -3415,6 +3443,7 @@ func Std_Ui_paragraphMarker__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_paragraphMarker() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_paragraphMarker__caf.Get(Std_Ui_paragraphMarker__cafInit)
 }
 
@@ -3508,18 +3537,20 @@ func AiTab_statusColour(v_0 string) Std_Ui_Color {
 }
 
 func AiTab_evalsPanel(v_0 State_AiFilter_R, v_1 []State_AiEval_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AiTab_panel("Eval runs", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_AiEval_R](v_1) {
 			return []Std_Ui_Element{AiTab_emptyState("No Std.Ai.Eval run in this process or in the app's database yet.")}
 		} else {
 			return rt.List_mapT[State_AiEval_R, Std_Ui_Element](func(_t0 func(State_AiFilter_R, State_AiEval_R) Std_Ui_Element, _t1 State_AiFilter_R) func(State_AiEval_R) Std_Ui_Element {
-				return func(_p2 State_AiEval_R) Std_Ui_Element { return _t0(_t1, _p2) }
+				return func(_p2 State_AiEval_R) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 			}(AiTab_evalRow, v_0), v_1)
 		}
 	}())
 }
 
 func AiTab_evalRow(v_0 State_AiFilter_R, v_1 State_AiEval_R) Std_Ui_Element {
+	rt.StackGuard()
 	{
 		open_2 := (v_0.OpenEval == v_1.Id)
 		_ = open_2
@@ -3581,6 +3612,7 @@ func AiTab_evalSource(v_0 string) Std_Ui_Element {
 }
 
 func AiTab_callsPanel(v_0 State_AiFilter_R, v_1 []State_AiCall_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AiTab_panel("Recent model calls", rt.List_consT[Std_Ui_Element](Std_Ui_row([]Std_Ui_Attribute{Std_Ui_spacing(8)}, []Std_Ui_Element{AiTab_chip(rt.Basics_notT(v_0.FailedOnly), "All", State_Msg_AiShowFailed(false)), AiTab_chip(v_0.FailedOnly, "Failed", State_Msg_AiShowFailed(true)), func() Std_Ui_Element {
 		if v_0.Slot == "" {
 			return Std_Ui_none()
@@ -3638,6 +3670,7 @@ func AiTab_chip(v_0 bool, v_1 string, v_2 State_Msg) Std_Ui_Element {
 }
 
 func AiTab_enginesPanel(v_0 []State_AiEngine_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AiTab_panel("Local engines", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_AiEngine_R](v_0) {
 			return []Std_Ui_Element{AiTab_emptyState("No local engine is running in this process.")}
@@ -3669,18 +3702,20 @@ func AiTab_engineRow(v_0 State_AiEngine_R) Std_Ui_Element {
 }
 
 func AiTab_slotsPanel(v_0 State_AiFilter_R, v_1 []State_AiSlot_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AiTab_panel("Model slots", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_AiSlot_R](v_1) {
 			return []Std_Ui_Element{AiTab_emptyState("No Std.Ai slot has been used by this process yet.")}
 		} else {
 			return rt.List_mapT[State_AiSlot_R, Std_Ui_Element](func(_t0 func(State_AiFilter_R, State_AiSlot_R) Std_Ui_Element, _t1 State_AiFilter_R) func(State_AiSlot_R) Std_Ui_Element {
-				return func(_p2 State_AiSlot_R) Std_Ui_Element { return _t0(_t1, _p2) }
+				return func(_p2 State_AiSlot_R) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 			}(AiTab_slotRow, v_0), v_1)
 		}
 	}())
 }
 
 func AiTab_slotRow(v_0 State_AiFilter_R, v_1 State_AiSlot_R) Std_Ui_Element {
+	rt.StackGuard()
 	return Std_Ui_column([]Std_Ui_Attribute{Std_Ui_width(Std_Ui_fill()), Std_Ui_paddingXY(0, 8), Std_Ui_spacing(4), Std_Ui_Border_widthEach(struct {
 		Bottom int
 		Left   int
@@ -3698,6 +3733,7 @@ func AnalyticsTab_analyticsView(v_0 State_Analytics_R) []Std_Ui_Element {
 }
 
 func AnalyticsTab_recentPanel(v_0 State_Analytics_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AnalyticsTab_panel(("Recent events · last " + AnalyticsTab_windowLabel(v_0)), func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_AnalyticsEvent_R](v_0.Recent) {
 			return []Std_Ui_Element{AnalyticsTab_emptyState("Nothing recent to show.")}
@@ -3739,6 +3775,7 @@ func AnalyticsTab_mono__cafInit() string {
 }
 
 func AnalyticsTab_mono() string {
+	rt.StackGuard()
 	return AnalyticsTab_mono__caf.Get(AnalyticsTab_mono__cafInit)
 }
 
@@ -3749,6 +3786,7 @@ func AnalyticsTab_textMuted__cafInit() Std_Ui_Color {
 }
 
 func AnalyticsTab_textMuted() Std_Ui_Color {
+	rt.StackGuard()
 	return AnalyticsTab_textMuted__caf.Get(AnalyticsTab_textMuted__cafInit)
 }
 
@@ -3759,6 +3797,7 @@ func AnalyticsTab_textSecondary__cafInit() Std_Ui_Color {
 }
 
 func AnalyticsTab_textSecondary() Std_Ui_Color {
+	rt.StackGuard()
 	return AnalyticsTab_textSecondary__caf.Get(AnalyticsTab_textSecondary__cafInit)
 }
 
@@ -3769,6 +3808,7 @@ func AnalyticsTab_borderSoft__cafInit() Std_Ui_Color {
 }
 
 func AnalyticsTab_borderSoft() Std_Ui_Color {
+	rt.StackGuard()
 	return AnalyticsTab_borderSoft__caf.Get(AnalyticsTab_borderSoft__cafInit)
 }
 
@@ -3799,6 +3839,7 @@ func AnalyticsTab_border___cafInit() Std_Ui_Color {
 }
 
 func AnalyticsTab_border_() Std_Ui_Color {
+	rt.StackGuard()
 	return AnalyticsTab_border___caf.Get(AnalyticsTab_border___cafInit)
 }
 
@@ -3809,10 +3850,12 @@ func AnalyticsTab_bgRaised__cafInit() Std_Ui_Color {
 }
 
 func AnalyticsTab_bgRaised() Std_Ui_Color {
+	rt.StackGuard()
 	return AnalyticsTab_bgRaised__caf.Get(AnalyticsTab_bgRaised__cafInit)
 }
 
 func AnalyticsTab_eventsPanel(v_0 State_Analytics_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AnalyticsTab_panel(("Events by name · last " + AnalyticsTab_windowLabel(v_0)), func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_EventCount_R](v_0.Counts) {
 			return []Std_Ui_Element{AnalyticsTab_emptyState("No events captured yet.")}
@@ -3838,6 +3881,7 @@ func AnalyticsTab_accent__cafInit() Std_Ui_Color {
 }
 
 func AnalyticsTab_accent() Std_Ui_Color {
+	rt.StackGuard()
 	return AnalyticsTab_accent__caf.Get(AnalyticsTab_accent__cafInit)
 }
 
@@ -3848,16 +3892,18 @@ func AnalyticsTab_textPrimary__cafInit() Std_Ui_Color {
 }
 
 func AnalyticsTab_textPrimary() Std_Ui_Color {
+	rt.StackGuard()
 	return AnalyticsTab_textPrimary__caf.Get(AnalyticsTab_textPrimary__cafInit)
 }
 
 func AnalyticsTab_revenuePanel(v_0 State_Analytics_R) Std_Ui_Element {
+	rt.StackGuard()
 	return AnalyticsTab_panel(("Revenue by currency · last " + AnalyticsTab_windowLabel(v_0)), func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_CurrencyTotal_R](v_0.Revenue) {
 			return []Std_Ui_Element{AnalyticsTab_emptyState("No revenue captured — track a Money prop to see totals.")}
 		} else {
 			return rt.List_mapT[State_CurrencyTotal_R, Std_Ui_Element](func(_t0 func(bool, State_CurrencyTotal_R) Std_Ui_Element, _t1 bool) func(State_CurrencyTotal_R) Std_Ui_Element {
-				return func(_p2 State_CurrencyTotal_R) Std_Ui_Element { return _t0(_t1, _p2) }
+				return func(_p2 State_CurrencyTotal_R) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 			}(AnalyticsTab_currencyRowView, v_0.RowCapHit), v_0.Revenue)
 		}
 	}())
@@ -3903,6 +3949,7 @@ func AnalyticsTab_scopeText(v_0 State_Analytics_R) string {
 }
 
 func View_errorsView(v_0 []State_ErrorRow_R) []Std_Ui_Element {
+	rt.StackGuard()
 	return []Std_Ui_Element{View_panel("Top errors by frequency", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_ErrorRow_R](v_0) {
 			return []Std_Ui_Element{View_emptyState("No errors recorded — nice work.")}
@@ -3928,6 +3975,7 @@ func View_textPrimary__cafInit() Std_Ui_Color {
 }
 
 func View_textPrimary() Std_Ui_Color {
+	rt.StackGuard()
 	return View_textPrimary__caf.Get(View_textPrimary__cafInit)
 }
 
@@ -3938,6 +3986,7 @@ func View_err__cafInit() Std_Ui_Color {
 }
 
 func View_err() Std_Ui_Color {
+	rt.StackGuard()
 	return View_err__caf.Get(View_err__cafInit)
 }
 
@@ -3948,6 +3997,7 @@ func View_borderSoft__cafInit() Std_Ui_Color {
 }
 
 func View_borderSoft() Std_Ui_Color {
+	rt.StackGuard()
 	return View_borderSoft__caf.Get(View_borderSoft__cafInit)
 }
 
@@ -3962,6 +4012,7 @@ func View_textMuted__cafInit() Std_Ui_Color {
 }
 
 func View_textMuted() Std_Ui_Color {
+	rt.StackGuard()
 	return View_textMuted__caf.Get(View_textMuted__cafInit)
 }
 
@@ -3976,6 +4027,7 @@ func View_border___cafInit() Std_Ui_Color {
 }
 
 func View_border_() Std_Ui_Color {
+	rt.StackGuard()
 	return View_border___caf.Get(View_border___cafInit)
 }
 
@@ -3986,6 +4038,7 @@ func View_bgRaised__cafInit() Std_Ui_Color {
 }
 
 func View_bgRaised() Std_Ui_Color {
+	rt.StackGuard()
 	return View_bgRaised__caf.Get(View_bgRaised__cafInit)
 }
 
@@ -3994,6 +4047,7 @@ func ErrorsTab_viewErrorsTab(v_0 State_Model_R) []Std_Ui_Element {
 }
 
 func ErrorsTab_errorsPanel(v_0 []State_ErrorRow_R) Std_Ui_Element {
+	rt.StackGuard()
 	return ErrorsTab_panel("Top errors by frequency", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_ErrorRow_R](v_0) {
 			return []Std_Ui_Element{ErrorsTab_emptyState("No errors for this service — nice work.")}
@@ -4019,6 +4073,7 @@ func ErrorsTab_textPrimary__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_textPrimary() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_textPrimary__caf.Get(ErrorsTab_textPrimary__cafInit)
 }
 
@@ -4029,6 +4084,7 @@ func ErrorsTab_err__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_err() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_err__caf.Get(ErrorsTab_err__cafInit)
 }
 
@@ -4039,6 +4095,7 @@ func ErrorsTab_borderSoft__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_borderSoft() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_borderSoft__caf.Get(ErrorsTab_borderSoft__cafInit)
 }
 
@@ -4053,6 +4110,7 @@ func ErrorsTab_textMuted__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_textMuted() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_textMuted__caf.Get(ErrorsTab_textMuted__cafInit)
 }
 
@@ -4067,6 +4125,7 @@ func ErrorsTab_border___cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_border_() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_border___caf.Get(ErrorsTab_border___cafInit)
 }
 
@@ -4077,6 +4136,7 @@ func ErrorsTab_bgRaised__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_bgRaised() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_bgRaised__caf.Get(ErrorsTab_bgRaised__cafInit)
 }
 
@@ -4123,6 +4183,7 @@ func ErrorsTab_textSecondary__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_textSecondary() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_textSecondary__caf.Get(ErrorsTab_textSecondary__cafInit)
 }
 
@@ -4133,6 +4194,7 @@ func ErrorsTab_bgPage__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_bgPage() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_bgPage__caf.Get(ErrorsTab_bgPage__cafInit)
 }
 
@@ -4143,6 +4205,7 @@ func ErrorsTab_bgCode__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_bgCode() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_bgCode__caf.Get(ErrorsTab_bgCode__cafInit)
 }
 
@@ -4153,10 +4216,12 @@ func ErrorsTab_accent__cafInit() Std_Ui_Color {
 }
 
 func ErrorsTab_accent() Std_Ui_Color {
+	rt.StackGuard()
 	return ErrorsTab_accent__caf.Get(ErrorsTab_accent__cafInit)
 }
 
 func View_tracesView(v_0 string, v_1 bool, v_2 []State_TraceRow_R) []Std_Ui_Element {
+	rt.StackGuard()
 	return []Std_Ui_Element{View_tracesFilterPanel(v_0), View_panel("Recent traces", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_TraceRow_R](v_2) && v_1 {
 			return []Std_Ui_Element{View_emptyState("No traces match the filter.")}
@@ -4165,7 +4230,7 @@ func View_tracesView(v_0 string, v_1 bool, v_2 []State_TraceRow_R) []Std_Ui_Elem
 				return []Std_Ui_Element{View_emptyState("No traces in this range.")}
 			} else {
 				return rt.List_mapT[string, Std_Ui_Element](func(_t0 func([]State_TraceRow_R, string) Std_Ui_Element, _t1 []State_TraceRow_R) func(string) Std_Ui_Element {
-					return func(_p2 string) Std_Ui_Element { return _t0(_t1, _p2) }
+					return func(_p2 string) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 				}(View_traceGroupView, v_2), View_distinctTraceIds(v_2))
 			}
 		}
@@ -4228,6 +4293,7 @@ func Sky_Core_List_member(v_0 any, v_1 []any) bool {
 }
 
 func View_traceGroupView(v_0 []State_TraceRow_R, v_1 string) Std_Ui_Element {
+	rt.StackGuard()
 	{
 		spans_2 := rt.List_filterT[State_TraceRow_R](func(v_5 State_TraceRow_R) bool { return (v_5.TraceId == v_1) }, v_0)
 		_ = spans_2
@@ -4269,7 +4335,7 @@ func View_traceGroupView(v_0 []State_TraceRow_R, v_1 string) Std_Ui_Element {
 			Right  int
 			Top    int
 		}{Top: 0, Right: 0, Bottom: 1, Left: 0}), Std_Ui_Border_color(View_borderSoft())}, rt.List_consT[Std_Ui_Element](Std_Ui_row([]Std_Ui_Attribute{Std_Ui_spacing(8), Std_Ui_paddingXY(0, 2)}, []Std_Ui_Element{Std_Ui_el([]Std_Ui_Attribute{Std_Ui_Font_family("ui-monospace, Menlo, monospace"), Std_Ui_Font_size(11), Std_Ui_Font_color(View_accent()), Std_Ui_Background_color(View_bgCode()), Std_Ui_paddingXY(6, 2), Std_Ui_Border_rounded(3)}, Std_Ui_text(("trace " + shortId_3))), Std_Ui_el([]Std_Ui_Attribute{Std_Ui_Font_size(12), Std_Ui_Font_color(View_textSecondary())}, Std_Ui_text((rootName_4 + (" · " + (rt.String_fromIntT(rt.List_lengthT[State_TraceRow_R](spans_2)) + " spans")))))}), rt.List_mapT[State_TraceRow_R, Std_Ui_Element](func(_t0 func([]State_TraceRow_R, State_TraceRow_R) Std_Ui_Element, _t1 []State_TraceRow_R) func(State_TraceRow_R) Std_Ui_Element {
-			return func(_p2 State_TraceRow_R) Std_Ui_Element { return _t0(_t1, _p2) }
+			return func(_p2 State_TraceRow_R) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 		}(View_spanRowView, v_0), spans_2)))
 	}
 }
@@ -4340,6 +4406,7 @@ func View_textSecondary__cafInit() Std_Ui_Color {
 }
 
 func View_textSecondary() Std_Ui_Color {
+	rt.StackGuard()
 	return View_textSecondary__caf.Get(View_textSecondary__cafInit)
 }
 
@@ -4392,6 +4459,7 @@ func View_spanDepth__skyrec(v_0 []State_TraceRow_R, v_1 int, v_2 string, __skyDe
 }
 
 func Sky_Core_List_find(v_0 func(any) bool, v_1 []any) rt.SkyMaybe[any] {
+	rt.StackGuard()
 	for {
 		_subj0 := v_1
 		if rt.SkyLenT(_subj0) == 0 {
@@ -4423,6 +4491,7 @@ func View_bgCode__cafInit() Std_Ui_Color {
 }
 
 func View_bgCode() Std_Ui_Color {
+	rt.StackGuard()
 	return View_bgCode__caf.Get(View_bgCode__cafInit)
 }
 
@@ -4433,6 +4502,7 @@ func View_accent__cafInit() Std_Ui_Color {
 }
 
 func View_accent() Std_Ui_Color {
+	rt.StackGuard()
 	return View_accent__caf.Get(View_accent__cafInit)
 }
 
@@ -4476,6 +4546,7 @@ func TracesTab_viewTracesTab(v_0 State_Model_R, v_1 []State_TraceRow_R) []Std_Ui
 }
 
 func TracesTab_tracesPanel(v_0 string, v_1 []State_TraceRow_R) Std_Ui_Element {
+	rt.StackGuard()
 	return TracesTab_panel("Recent traces", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_TraceRow_R](v_1) && (rt.String_trimT(v_0) != "") {
 			return []Std_Ui_Element{TracesTab_emptyState("No traces match the filter.")}
@@ -4484,7 +4555,7 @@ func TracesTab_tracesPanel(v_0 string, v_1 []State_TraceRow_R) Std_Ui_Element {
 				return []Std_Ui_Element{TracesTab_emptyState("No traces for this service in this range.")}
 			} else {
 				return rt.List_mapT[string, Std_Ui_Element](func(_t0 func([]State_TraceRow_R, string) Std_Ui_Element, _t1 []State_TraceRow_R) func(string) Std_Ui_Element {
-					return func(_p2 string) Std_Ui_Element { return _t0(_t1, _p2) }
+					return func(_p2 string) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 				}(TracesTab_traceGroupView, v_1), TracesTab_distinctTraceIds(v_1))
 			}
 		}
@@ -4522,6 +4593,7 @@ func TracesTab_distinctTraceIds(v_0 []State_TraceRow_R) []string {
 }
 
 func TracesTab_traceGroupView(v_0 []State_TraceRow_R, v_1 string) Std_Ui_Element {
+	rt.StackGuard()
 	{
 		spans_2 := rt.List_filterT[State_TraceRow_R](func(v_5 State_TraceRow_R) bool { return (v_5.TraceId == v_1) }, v_0)
 		_ = spans_2
@@ -4563,7 +4635,7 @@ func TracesTab_traceGroupView(v_0 []State_TraceRow_R, v_1 string) Std_Ui_Element
 			Right  int
 			Top    int
 		}{Top: 0, Right: 0, Bottom: 1, Left: 0}), Std_Ui_Border_color(TracesTab_borderSoft())}, rt.List_consT[Std_Ui_Element](Std_Ui_row([]Std_Ui_Attribute{Std_Ui_spacing(8), Std_Ui_paddingXY(0, 2)}, []Std_Ui_Element{Std_Ui_el([]Std_Ui_Attribute{Std_Ui_Font_family("ui-monospace, Menlo, monospace"), Std_Ui_Font_size(11), Std_Ui_Font_color(TracesTab_accent()), Std_Ui_Background_color(TracesTab_bgCode()), Std_Ui_paddingXY(6, 2), Std_Ui_Border_rounded(3)}, Std_Ui_text(("trace " + shortId_3))), Std_Ui_el([]Std_Ui_Attribute{Std_Ui_Font_size(12), Std_Ui_Font_color(TracesTab_textSecondary())}, Std_Ui_text((rootName_4 + (" · " + (rt.String_fromIntT(rt.List_lengthT[State_TraceRow_R](spans_2)) + " spans")))))}), rt.List_mapT[State_TraceRow_R, Std_Ui_Element](func(_t0 func([]State_TraceRow_R, State_TraceRow_R) Std_Ui_Element, _t1 []State_TraceRow_R) func(State_TraceRow_R) Std_Ui_Element {
-			return func(_p2 State_TraceRow_R) Std_Ui_Element { return _t0(_t1, _p2) }
+			return func(_p2 State_TraceRow_R) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 		}(TracesTab_spanRowView, v_0), spans_2)))
 	}
 }
@@ -4634,6 +4706,7 @@ func TracesTab_textSecondary__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_textSecondary() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_textSecondary__caf.Get(TracesTab_textSecondary__cafInit)
 }
 
@@ -4644,6 +4717,7 @@ func TracesTab_textPrimary__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_textPrimary() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_textPrimary__caf.Get(TracesTab_textPrimary__cafInit)
 }
 
@@ -4654,6 +4728,7 @@ func TracesTab_textMuted__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_textMuted() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_textMuted__caf.Get(TracesTab_textMuted__cafInit)
 }
 
@@ -4664,6 +4739,7 @@ func TracesTab_err__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_err() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_err__caf.Get(TracesTab_err__cafInit)
 }
 
@@ -4713,6 +4789,7 @@ func TracesTab_bgCode__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_bgCode() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_bgCode__caf.Get(TracesTab_bgCode__cafInit)
 }
 
@@ -4723,6 +4800,7 @@ func TracesTab_accent__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_accent() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_accent__caf.Get(TracesTab_accent__cafInit)
 }
 
@@ -4733,6 +4811,7 @@ func TracesTab_borderSoft__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_borderSoft() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_borderSoft__caf.Get(TracesTab_borderSoft__cafInit)
 }
 
@@ -4751,6 +4830,7 @@ func TracesTab_border___cafInit() Std_Ui_Color {
 }
 
 func TracesTab_border_() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_border___caf.Get(TracesTab_border___cafInit)
 }
 
@@ -4761,6 +4841,7 @@ func TracesTab_bgRaised__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_bgRaised() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_bgRaised__caf.Get(TracesTab_bgRaised__cafInit)
 }
 
@@ -4815,10 +4896,12 @@ func TracesTab_bgPage__cafInit() Std_Ui_Color {
 }
 
 func TracesTab_bgPage() Std_Ui_Color {
+	rt.StackGuard()
 	return TracesTab_bgPage__caf.Get(TracesTab_bgPage__cafInit)
 }
 
 func View_logsView(v_0 State_Model_R, v_1 []State_LogEntry_R) []Std_Ui_Element {
+	rt.StackGuard()
 	return []Std_Ui_Element{View_logsFilterPanel(v_0.LogFilter), View_panel("Recent log entries", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_LogEntry_R](v_1) {
 			return []Std_Ui_Element{View_emptyState("No log entries match the current filter.")}
@@ -4858,6 +4941,7 @@ func View_warn__cafInit() Std_Ui_Color {
 }
 
 func View_warn() Std_Ui_Color {
+	rt.StackGuard()
 	return View_warn__caf.Get(View_warn__cafInit)
 }
 
@@ -4942,6 +5026,7 @@ func View_bgSurface__cafInit() Std_Ui_Color {
 }
 
 func View_bgSurface() Std_Ui_Color {
+	rt.StackGuard()
 	return View_bgSurface__caf.Get(View_bgSurface__cafInit)
 }
 
@@ -4950,6 +5035,7 @@ func LogsTab_viewLogsTab(v_0 State_Model_R, v_1 []State_LogEntry_R) []Std_Ui_Ele
 }
 
 func LogsTab_logsPanel(v_0 []State_LogEntry_R) Std_Ui_Element {
+	rt.StackGuard()
 	return LogsTab_panel("Recent log entries", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_LogEntry_R](v_0) {
 			return []Std_Ui_Element{LogsTab_emptyState("No log entries for this service yet — the SSE tail will fill this in.")}
@@ -4989,6 +5075,7 @@ func LogsTab_textPrimary__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_textPrimary() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_textPrimary__caf.Get(LogsTab_textPrimary__cafInit)
 }
 
@@ -4999,6 +5086,7 @@ func LogsTab_err__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_err() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_err__caf.Get(LogsTab_err__cafInit)
 }
 
@@ -5009,6 +5097,7 @@ func LogsTab_warn__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_warn() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_warn__caf.Get(LogsTab_warn__cafInit)
 }
 
@@ -5027,6 +5116,7 @@ func LogsTab_textSecondary__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_textSecondary() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_textSecondary__caf.Get(LogsTab_textSecondary__cafInit)
 }
 
@@ -5037,6 +5127,7 @@ func LogsTab_bgCode__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_bgCode() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_bgCode__caf.Get(LogsTab_bgCode__cafInit)
 }
 
@@ -5055,6 +5146,7 @@ func LogsTab_accent__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_accent() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_accent__caf.Get(LogsTab_accent__cafInit)
 }
 
@@ -5087,6 +5179,7 @@ func LogsTab_textMuted__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_textMuted() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_textMuted__caf.Get(LogsTab_textMuted__cafInit)
 }
 
@@ -5112,6 +5205,7 @@ func LogsTab_borderSoft__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_borderSoft() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_borderSoft__caf.Get(LogsTab_borderSoft__cafInit)
 }
 
@@ -5130,6 +5224,7 @@ func LogsTab_border___cafInit() Std_Ui_Color {
 }
 
 func LogsTab_border_() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_border___caf.Get(LogsTab_border___cafInit)
 }
 
@@ -5140,6 +5235,7 @@ func LogsTab_bgRaised__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_bgRaised() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_bgRaised__caf.Get(LogsTab_bgRaised__cafInit)
 }
 
@@ -5186,6 +5282,7 @@ func LogsTab_bgSurface__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_bgSurface() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_bgSurface__caf.Get(LogsTab_bgSurface__cafInit)
 }
 
@@ -5232,10 +5329,12 @@ func LogsTab_bgPage__cafInit() Std_Ui_Color {
 }
 
 func LogsTab_bgPage() Std_Ui_Color {
+	rt.StackGuard()
 	return LogsTab_bgPage__caf.Get(LogsTab_bgPage__cafInit)
 }
 
 func View_metricsView(v_0 []State_MetricRow_R) []Std_Ui_Element {
+	rt.StackGuard()
 	return []Std_Ui_Element{View_panel("Metrics snapshot", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_MetricRow_R](v_0) {
 			return []Std_Ui_Element{View_emptyState("No metrics collected yet.")}
@@ -5282,6 +5381,7 @@ func MetricsTab_viewMetricsTab(v_0 State_Model_R) []Std_Ui_Element {
 }
 
 func MetricsTab_metricsPanel(v_0 []State_MetricRow_R) Std_Ui_Element {
+	rt.StackGuard()
 	return MetricsTab_panel("Metrics snapshot", func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_MetricRow_R](v_0) {
 			return []Std_Ui_Element{MetricsTab_emptyState("No metrics for this service yet — exporters typically push every 2 s.")}
@@ -5322,6 +5422,7 @@ func MetricsTab_textPrimary__cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_textPrimary() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_textPrimary__caf.Get(MetricsTab_textPrimary__cafInit)
 }
 
@@ -5332,6 +5433,7 @@ func MetricsTab_bgCode__cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_bgCode() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_bgCode__caf.Get(MetricsTab_bgCode__cafInit)
 }
 
@@ -5342,6 +5444,7 @@ func MetricsTab_textMuted__cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_textMuted() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_textMuted__caf.Get(MetricsTab_textMuted__cafInit)
 }
 
@@ -5352,6 +5455,7 @@ func MetricsTab_borderSoft__cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_borderSoft() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_borderSoft__caf.Get(MetricsTab_borderSoft__cafInit)
 }
 
@@ -5402,6 +5506,7 @@ func MetricsTab_border___cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_border_() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_border___caf.Get(MetricsTab_border___cafInit)
 }
 
@@ -5412,6 +5517,7 @@ func MetricsTab_bgRaised__cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_bgRaised() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_bgRaised__caf.Get(MetricsTab_bgRaised__cafInit)
 }
 
@@ -5458,6 +5564,7 @@ func MetricsTab_textSecondary__cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_textSecondary() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_textSecondary__caf.Get(MetricsTab_textSecondary__cafInit)
 }
 
@@ -5468,6 +5575,7 @@ func MetricsTab_bgPage__cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_bgPage() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_bgPage__caf.Get(MetricsTab_bgPage__cafInit)
 }
 
@@ -5478,6 +5586,7 @@ func MetricsTab_accent__cafInit() Std_Ui_Color {
 }
 
 func MetricsTab_accent() Std_Ui_Color {
+	rt.StackGuard()
 	return MetricsTab_accent__caf.Get(MetricsTab_accent__cafInit)
 }
 
@@ -5559,6 +5668,7 @@ func Std_Ui_gridMarker__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_gridMarker() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_gridMarker__caf.Get(Std_Ui_gridMarker__cafInit)
 }
 
@@ -5604,6 +5714,7 @@ func Overview_focusedHint__cafInit() Std_Ui_Element {
 }
 
 func Overview_focusedHint() Std_Ui_Element {
+	rt.StackGuard()
 	return Overview_focusedHint__caf.Get(Overview_focusedHint__cafInit)
 }
 
@@ -5614,6 +5725,7 @@ func Overview_textSecondary__cafInit() Std_Ui_Color {
 }
 
 func Overview_textSecondary() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_textSecondary__caf.Get(Overview_textSecondary__cafInit)
 }
 
@@ -5624,6 +5736,7 @@ func Overview_bgCode__cafInit() Std_Ui_Color {
 }
 
 func Overview_bgCode() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_bgCode__caf.Get(Overview_bgCode__cafInit)
 }
 
@@ -5638,10 +5751,12 @@ func Overview_pillWarn__cafInit() Std_Ui_Color {
 }
 
 func Overview_pillWarn() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_pillWarn__caf.Get(Overview_pillWarn__cafInit)
 }
 
 func Overview_singleSeries(v_0 string, v_1 []float64, v_2 Std_Ui_Color) []Std_Ui_Chart_Series_R {
+	rt.StackGuard()
 	if rt.List_isEmptyT[float64](v_1) {
 		return []Std_Ui_Chart_Series_R{}
 	} else {
@@ -5705,15 +5820,19 @@ func Overview_chartOrEmpty(v_0 []Std_Ui_Chart_Series_R) Std_Ui_Element {
 }
 
 func Std_Ui_Chart_line(v_0 Std_Ui_Chart_Cfg_R, v_1 []Std_Ui_Chart_Series_R) Std_Ui_Element {
+	rt.StackGuard()
 	{
 		xR_2 := Std_Ui_Chart_xRangeAll(v_1)
 		_ = xR_2
 		yR_3 := Std_Ui_Chart_effectiveYRange(v_0, v_1)
 		_ = yR_3
 		seriesPaths_4 := /* FFI return */ rt.AsListT[Std_Html_Html](rt.List_concatMap(any(func(_t5 func(Std_Ui_Chart_Series_R) []Std_Html_Html) func(any) any {
-			return func(_w6 any) any { return any(_t5( /* FFI return */ rt.Coerce[Std_Ui_Chart_Series_R](_w6))) }
+			return func(_w6 any) any {
+				rt.StackGuard()
+				return any(_t5( /* FFI return */ rt.Coerce[Std_Ui_Chart_Series_R](_w6)))
+			}
 		}(func(_t0 func(Std_Ui_Chart_Cfg_R, rt.T2[float64, float64], rt.T2[float64, float64], Std_Ui_Chart_Series_R) []Std_Html_Html, _t1 Std_Ui_Chart_Cfg_R, _t2 rt.T2[float64, float64], _t3 rt.T2[float64, float64]) func(Std_Ui_Chart_Series_R) []Std_Html_Html {
-			return func(_p4 Std_Ui_Chart_Series_R) []Std_Html_Html { return _t0(_t1, _t2, _t3, _p4) }
+			return func(_p4 Std_Ui_Chart_Series_R) []Std_Html_Html { rt.StackGuard(); return _t0(_t1, _t2, _t3, _p4) }
 		}(Std_Ui_Chart_lineOne, v_0, xR_2, yR_3))), any(v_1)))
 		_ = seriesPaths_4
 		baseChildren_5 := rt.List_appendT[Std_Html_Html](Std_Ui_Chart_gridLines(v_0), rt.List_appendT[Std_Html_Html](Std_Ui_Chart_axesNodes(v_0), seriesPaths_4))
@@ -5807,10 +5926,12 @@ func Std_Ui_Chart_plotInset() struct {
 	Right  int
 	Top    int
 } {
+	rt.StackGuard()
 	return Std_Ui_Chart_plotInset__caf.Get(Std_Ui_Chart_plotInset__cafInit)
 }
 
 func Std_Ui_Chart_gridLines(v_0 Std_Ui_Chart_Cfg_R) []Std_Html_Html {
+	rt.StackGuard()
 	if v_0.GridLines {
 		{
 			plotH_1 := rt.SubInt(rt.SubInt(v_0.Height, Std_Ui_Chart_plotInset().Top), Std_Ui_Chart_plotInset().Bottom)
@@ -5845,11 +5966,15 @@ func Std_Ui_Chart_gridLine(v_0 string, v_1 string, _ int, v_2 int, v_3 int) Std_
 }
 
 func Std_Ui_Chart_lineOne(v_0 Std_Ui_Chart_Cfg_R, v_1 rt.T2[float64, float64], v_2 rt.T2[float64, float64], v_3 Std_Ui_Chart_Series_R) []Std_Html_Html {
+	rt.StackGuard()
 	{
 		col_4 := Std_Ui_colorCss(Std_Ui_Chart_seriesColor(v_0, v_3))
 		_ = col_4
 		projected_5 := rt.List_mapT[rt.T2[float64, float64], rt.T2[float64, float64]](func(_t0 func(int, int, rt.T2[float64, float64], rt.T2[float64, float64], rt.T2[float64, float64]) rt.T2[float64, float64], _t1 int, _t2 int, _t3 rt.T2[float64, float64], _t4 rt.T2[float64, float64]) func(rt.T2[float64, float64]) rt.T2[float64, float64] {
-			return func(_p5 rt.T2[float64, float64]) rt.T2[float64, float64] { return _t0(_t1, _t2, _t3, _t4, _p5) }
+			return func(_p5 rt.T2[float64, float64]) rt.T2[float64, float64] {
+				rt.StackGuard()
+				return _t0(_t1, _t2, _t3, _t4, _p5)
+			}
 		}(Std_Ui_Chart_projectPoint, v_0.Width, v_0.Height, v_1, v_2), v_3.Points)
 		_ = projected_5
 		pathD_6 := Std_Ui_Chart_buildPathD(projected_5)
@@ -6194,6 +6319,7 @@ func Overview_accent__cafInit() Std_Ui_Color {
 }
 
 func Overview_accent() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_accent__caf.Get(Overview_accent__cafInit)
 }
 
@@ -6204,6 +6330,7 @@ func Overview_textMuted__cafInit() Std_Ui_Color {
 }
 
 func Overview_textMuted() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_textMuted__caf.Get(Overview_textMuted__cafInit)
 }
 
@@ -6214,6 +6341,7 @@ func Overview_border___cafInit() Std_Ui_Color {
 }
 
 func Overview_border_() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_border___caf.Get(Overview_border___cafInit)
 }
 
@@ -6224,6 +6352,7 @@ func Overview_bgRaised__cafInit() Std_Ui_Color {
 }
 
 func Overview_bgRaised() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_bgRaised__caf.Get(Overview_bgRaised__cafInit)
 }
 
@@ -6262,6 +6391,7 @@ func Overview_textPrimary__cafInit() Std_Ui_Color {
 }
 
 func Overview_textPrimary() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_textPrimary__caf.Get(Overview_textPrimary__cafInit)
 }
 
@@ -6306,6 +6436,7 @@ func Overview_bgPage__cafInit() Std_Ui_Color {
 }
 
 func Overview_bgPage() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_bgPage__caf.Get(Overview_bgPage__cafInit)
 }
 
@@ -6333,6 +6464,7 @@ func Overview_pillErr__cafInit() Std_Ui_Color {
 }
 
 func Overview_pillErr() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_pillErr__caf.Get(Overview_pillErr__cafInit)
 }
 
@@ -6343,6 +6475,7 @@ func Overview_pillOk__cafInit() Std_Ui_Color {
 }
 
 func Overview_pillOk() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_pillOk__caf.Get(Overview_pillOk__cafInit)
 }
 
@@ -6355,6 +6488,7 @@ func Overview_aggregatePane(v_0 []State_ServiceStat_R) Std_Ui_Element {
 }
 
 func Overview_errorRatePanel(v_0 []State_ServiceStat_R) Std_Ui_Element {
+	rt.StackGuard()
 	return Std_Ui_column([]Std_Ui_Attribute{Std_Ui_Background_color(Overview_bgRaised()), Std_Ui_Border_width(1), Std_Ui_Border_color(Overview_border_()), Std_Ui_Border_rounded(6), Std_Ui_padding(14), Std_Ui_spacing(8), Std_Ui_width(Std_Ui_fill())}, []Std_Ui_Element{Std_Ui_el([]Std_Ui_Attribute{Std_Ui_Font_size(11), Std_Ui_Font_color(Overview_textMuted()), Std_Ui_Font_bold(), Std_Ui_Font_letterSpacing(0.05)}, Std_Ui_text("ERROR RATE (5xx) BY SERVICE")), func() Std_Ui_Element {
 		if rt.List_isEmptyT[State_ServiceStat_R](v_0) {
 			return Std_Ui_el([]Std_Ui_Attribute{Std_Ui_padding(16), Std_Ui_centerX(), Std_Ui_Font_color(Overview_textMuted()), Std_Ui_Font_italic(), Std_Ui_Font_size(12)}, Std_Ui_text("Waiting for samples…"))
@@ -6380,10 +6514,12 @@ func Overview_borderSoft__cafInit() Std_Ui_Color {
 }
 
 func Overview_borderSoft() Std_Ui_Color {
+	rt.StackGuard()
 	return Overview_borderSoft__caf.Get(Overview_borderSoft__cafInit)
 }
 
 func Overview_aggregateP95Series(v_0 []State_ServiceStat_R) []Std_Ui_Chart_Series_R {
+	rt.StackGuard()
 	return rt.List_filterT[Std_Ui_Chart_Series_R](func(v_1 Std_Ui_Chart_Series_R) bool {
 		return rt.Basics_notT(rt.List_isEmptyT[rt.T2[float64, float64]](v_1.Points))
 	}, rt.List_mapT[State_ServiceStat_R, Std_Ui_Chart_Series_R](func(_e0 State_ServiceStat_R) Std_Ui_Chart_Series_R {
@@ -6394,6 +6530,7 @@ func Overview_aggregateP95Series(v_0 []State_ServiceStat_R) []Std_Ui_Chart_Serie
 }
 
 func Overview_seriesFromValues(v_0 string, v_1 []float64) Std_Ui_Chart_Series_R {
+	rt.StackGuard()
 	{
 		points_2 := rt.List_indexedMapT[float64, rt.T2[float64, float64]](Overview_pairIndex, v_1)
 		_ = points_2
@@ -6402,6 +6539,7 @@ func Overview_seriesFromValues(v_0 string, v_1 []float64) Std_Ui_Chart_Series_R 
 }
 
 func Overview_aggregateRpsSeries(v_0 []State_ServiceStat_R) []Std_Ui_Chart_Series_R {
+	rt.StackGuard()
 	return rt.List_filterT[Std_Ui_Chart_Series_R](func(v_1 Std_Ui_Chart_Series_R) bool {
 		return rt.Basics_notT(rt.List_isEmptyT[rt.T2[float64, float64]](v_1.Points))
 	}, rt.List_mapT[State_ServiceStat_R, Std_Ui_Chart_Series_R](func(_e0 State_ServiceStat_R) Std_Ui_Chart_Series_R {
@@ -6412,12 +6550,13 @@ func Overview_aggregateRpsSeries(v_0 []State_ServiceStat_R) []Std_Ui_Chart_Serie
 }
 
 func Overview_serviceCardScroller(v_0 State_Model_R) Std_Ui_Element {
+	rt.StackGuard()
 	return Std_Ui_column([]Std_Ui_Attribute{Std_Ui_width(Std_Ui_px(320)), Std_Ui_spacing(8), Std_Ui_alignTop()}, func() []Std_Ui_Element {
 		if rt.List_isEmptyT[State_ServiceStat_R](v_0.ServiceStats) {
 			return []Std_Ui_Element{Overview_emptyCard()}
 		} else {
 			return rt.List_mapT[State_ServiceStat_R, Std_Ui_Element](func(_t0 func(string, State_ServiceStat_R) Std_Ui_Element, _t1 string) func(State_ServiceStat_R) Std_Ui_Element {
-				return func(_p2 State_ServiceStat_R) Std_Ui_Element { return _t0(_t1, _p2) }
+				return func(_p2 State_ServiceStat_R) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 			}(Overview_serviceCard, v_0.SelectedService), v_0.ServiceStats)
 		}
 	}())
@@ -6470,6 +6609,7 @@ func Overview_emptyCard__cafInit() Std_Ui_Element {
 }
 
 func Overview_emptyCard() Std_Ui_Element {
+	rt.StackGuard()
 	return Overview_emptyCard__caf.Get(Overview_emptyCard__cafInit)
 }
 
@@ -6480,6 +6620,7 @@ func Std_Ui_alignTop__cafInit() Std_Ui_Attribute {
 }
 
 func Std_Ui_alignTop() Std_Ui_Attribute {
+	rt.StackGuard()
 	return Std_Ui_alignTop__caf.Get(Std_Ui_alignTop__cafInit)
 }
 
@@ -6573,6 +6714,7 @@ func View_bgPage__cafInit() Std_Ui_Color {
 }
 
 func View_bgPage() Std_Ui_Color {
+	rt.StackGuard()
 	return View_bgPage__caf.Get(View_bgPage__cafInit)
 }
 
@@ -6591,6 +6733,7 @@ func View_searchPlaceholder(v_0 State_Tab) string {
 }
 
 func View_serviceRow(v_0 string, v_1 []State_ServiceStat_R) Std_Ui_Element {
+	rt.StackGuard()
 	return Std_Ui_row([]Std_Ui_Attribute{Std_Ui_spacing(6)}, rt.List_consT[Std_Ui_Element](Std_Ui_el([]Std_Ui_Attribute{Std_Ui_Font_color(View_textSecondary()), Std_Ui_Font_size(11), Std_Ui_paddingXY(0, 4), Std_Ui_width(Std_Ui_px(60))}, Std_Ui_text("Service")), rt.List_consT[Std_Ui_Element](View_serviceChip(v_0, ""), rt.List_mapT[State_ServiceStat_R, Std_Ui_Element](func(_e0 State_ServiceStat_R) Std_Ui_Element {
 		v_2 := _e0
 		_ = v_2
@@ -6718,13 +6861,14 @@ func State_rangeApplies(v_0 State_Tab) bool {
 }
 
 func View_tabStrip(v_0 State_Tab) Std_Ui_Element {
+	rt.StackGuard()
 	return Std_Ui_row([]Std_Ui_Attribute{Std_Ui_width(Std_Ui_fill()), Std_Ui_paddingXY(20, 0), Std_Ui_Background_color(View_bgSurface()), Std_Ui_Border_widthEach(struct {
 		Bottom int
 		Left   int
 		Right  int
 		Top    int
 	}{Top: 0, Right: 0, Bottom: 1, Left: 0}), Std_Ui_Border_color(View_border_())}, rt.List_mapT[State_Tab, Std_Ui_Element](func(_t0 func(State_Tab, State_Tab) Std_Ui_Element, _t1 State_Tab) func(State_Tab) Std_Ui_Element {
-		return func(_p2 State_Tab) Std_Ui_Element { return _t0(_t1, _p2) }
+		return func(_p2 State_Tab) Std_Ui_Element { rt.StackGuard(); return _t0(_t1, _p2) }
 	}(View_tabButton, v_0), []State_Tab{State_Tab_OverviewTab, State_Tab_MetricsTab, State_Tab_LogsTab, State_Tab_TracesTab, State_Tab_ErrorsTab, State_Tab_AnalyticsTab, State_Tab_AiTab}))
 }
 
@@ -6881,6 +7025,7 @@ func Std_Ui_topNesting__cafInit() Std_Ui_Nesting_R {
 }
 
 func Std_Ui_topNesting() Std_Ui_Nesting_R {
+	rt.StackGuard()
 	return Std_Ui_topNesting__caf.Get(Std_Ui_topNesting__cafInit)
 }
 
@@ -6929,6 +7074,7 @@ func Std_Ui_renderElementIn(v_0 Std_Ui_Nesting_R, v_1 Std_Ui_LayoutContext, v_2 
 }
 
 func Std_Ui_renderNodeAs(v_0 string, v_1 Std_Ui_Nesting_R, v_2 Std_Ui_LayoutContext, v_3 []Std_Ui_Attribute, v_4 []Std_Ui_Attribute, v_5 []Std_Ui_Element) Std_Html_Html {
+	rt.StackGuard()
 	{
 		tag_6 := Std_Ui_parserSafeTag(v_1, Std_Ui_renderableTag(v_0))
 		_ = tag_6
@@ -7010,11 +7156,11 @@ func Std_Ui_renderNodeAs(v_0 string, v_1 Std_Ui_Nesting_R, v_2 Std_Ui_LayoutCont
 		}()
 		_ = animationAttrs_24
 		renderedMain_25 := rt.List_mapT[Std_Ui_Element, Std_Html_Html](func(_t0 func(Std_Ui_Nesting_R, Std_Ui_LayoutContext, []Std_Ui_Attribute, Std_Ui_Element) Std_Html_Html, _t1 Std_Ui_Nesting_R, _t2 Std_Ui_LayoutContext, _t3 []Std_Ui_Attribute) func(Std_Ui_Element) Std_Html_Html {
-			return func(_p4 Std_Ui_Element) Std_Html_Html { return _t0(_t1, _t2, _t3, _p4) }
+			return func(_p4 Std_Ui_Element) Std_Html_Html { rt.StackGuard(); return _t0(_t1, _t2, _t3, _p4) }
 		}(Std_Ui_renderElementIn, childNest_7, renderCtx_11, []Std_Ui_Attribute{}), v_5)
 		_ = renderedMain_25
 		renderedNearby_26 := rt.List_mapT[rt.T2[Std_Ui_Location, Std_Ui_Element], Std_Html_Html](func(_t5 func(Std_Ui_Nesting_R, rt.T2[Std_Ui_Location, Std_Ui_Element]) Std_Html_Html, _t6 Std_Ui_Nesting_R) func(rt.T2[Std_Ui_Location, Std_Ui_Element]) Std_Html_Html {
-			return func(_p7 rt.T2[Std_Ui_Location, Std_Ui_Element]) Std_Html_Html { return _t5(_t6, _p7) }
+			return func(_p7 rt.T2[Std_Ui_Location, Std_Ui_Element]) Std_Html_Html { rt.StackGuard(); return _t5(_t6, _p7) }
 		}(Std_Ui_renderNearby, childNest_7), nearbyChildren_14)
 		_ = renderedNearby_26
 		renderedChildren_27 := func() []Std_Html_Html {
@@ -7198,6 +7344,7 @@ func Std_Ui_refusedTags__cafInit() []string {
 }
 
 func Std_Ui_refusedTags() []string {
+	rt.StackGuard()
 	return Std_Ui_refusedTags__caf.Get(Std_Ui_refusedTags__cafInit)
 }
 
@@ -7465,6 +7612,7 @@ func Std_Ui_flowOnlyTags__cafInit() []string {
 }
 
 func Std_Ui_flowOnlyTags() []string {
+	rt.StackGuard()
 	return Std_Ui_flowOnlyTags__caf.Get(Std_Ui_flowOnlyTags__cafInit)
 }
 
@@ -7494,6 +7642,7 @@ func Std_Ui_locationCss(v_0 Std_Ui_Location) string {
 }
 
 func Std_Ui_encodeAnimations(v_0 []Std_Ui_AnimationEntry) string {
+	rt.StackGuard()
 	return rt.String_joinT("@@", rt.List_mapT[Std_Ui_AnimationEntry, string](Std_Ui_encodeAnimationEntry, v_0))
 }
 
@@ -7522,6 +7671,7 @@ func Std_Ui_encodeAnimationEntry(v_0 Std_Ui_AnimationEntry) string {
 }
 
 func Std_Ui_collectAnimations(v_0 []Std_Ui_Attribute) []Std_Ui_AnimationEntry {
+	rt.StackGuard()
 	return rt.List_filterMapT[Std_Ui_Attribute, Std_Ui_AnimationEntry](Std_Ui_pickAnimation, v_0)
 }
 
@@ -7549,6 +7699,7 @@ func Std_Ui_pickAnimation(v_0 Std_Ui_Attribute) rt.SkyMaybe[Std_Ui_AnimationEntr
 }
 
 func Std_Ui_collectTransitions(v_0 []Std_Ui_Attribute) rt.T2[string, bool] {
+	rt.StackGuard()
 	{
 		rules_1 := rt.List_filterMapT[Std_Ui_Attribute, string](Std_Ui_pickTransitionShorthand, v_0)
 		_ = rules_1
@@ -7577,6 +7728,7 @@ func Std_Ui_isTransitionOptOut(v_0 Std_Ui_Attribute) bool {
 }
 
 func Sky_Core_List_any_(v_0 func(any) bool, v_1 []any) bool {
+	rt.StackGuard()
 	for {
 		_subj0 := v_1
 		if rt.SkyLenT(_subj0) == 0 {
@@ -7619,6 +7771,7 @@ func Std_Ui_pickTransitionShorthand(v_0 Std_Ui_Attribute) rt.SkyMaybe[string] {
 }
 
 func Std_Ui_encodePseudoRules(v_0 []rt.T2[string, string]) string {
+	rt.StackGuard()
 	return rt.String_joinT("||", rt.List_mapT[rt.T2[string, string], string](Std_Ui_encodeOneEntry, v_0))
 }
 
@@ -7635,6 +7788,7 @@ func Std_Ui_encodeOneEntry(v_0 rt.T2[string, string]) string {
 }
 
 func Std_Ui_collectPseudoRules(v_0 []Std_Ui_Attribute) []rt.T2[string, string] {
+	rt.StackGuard()
 	return rt.List_filterMapT[Std_Ui_Attribute, rt.T2[string, string]](Std_Ui_pseudoRuleEntry, v_0)
 }
 
@@ -7680,6 +7834,7 @@ func Std_Ui_pseudoClassTag(v_0 Std_Ui_PseudoClass) string {
 }
 
 func Std_Ui_collectHtmlAttrs(v_0 []Std_Ui_Attribute) []any {
+	rt.StackGuard()
 	return rt.List_filterMapT[Std_Ui_Attribute, any](Std_Ui_toAttrAttribute, v_0)
 }
 
@@ -7853,6 +8008,7 @@ func Std_Html_Attributes_class(v_0 string) Std_Html_Attributes_Attribute {
 }
 
 func Std_Ui_buildStyleStringWith(v_0 Std_Ui_MarkerFlags_R, v_1 bool, v_2 Std_Ui_LayoutContext, v_3 Std_Ui_LayoutContext, v_4 []Std_Ui_Attribute) string {
+	rt.StackGuard()
 	{
 		gridOn_5 := v_0.Grid
 		_ = gridOn_5
@@ -7877,7 +8033,7 @@ func Std_Ui_buildStyleStringWith(v_0 Std_Ui_MarkerFlags_R, v_1 bool, v_2 Std_Ui_
 		}()
 		_ = wrapPart_7
 		attrParts_8 := (rt.List_foldlElemFirstT[Std_Ui_Attribute, string](func(_t0 func(Std_Ui_MarkerFlags_R, Std_Ui_LayoutContext, Std_Ui_LayoutContext, Std_Ui_Attribute, string) string, _t1 Std_Ui_MarkerFlags_R, _t2 Std_Ui_LayoutContext, _t3 Std_Ui_LayoutContext) func(Std_Ui_Attribute, string) string {
-			return func(_p4 Std_Ui_Attribute, _p5 string) string { return _t0(_t1, _t2, _t3, _p4, _p5) }
+			return func(_p4 Std_Ui_Attribute, _p5 string) string { rt.StackGuard(); return _t0(_t1, _t2, _t3, _p4, _p5) }
 		}(Std_Ui_collectStyle, v_0, v_2, v_3), "", v_4) + func() string {
 			if v_0.Shadow {
 				return Std_Ui_shadowCss(v_4)
@@ -7899,6 +8055,7 @@ func Std_Ui_buildStyleStringWith(v_0 Std_Ui_MarkerFlags_R, v_1 bool, v_2 Std_Ui_
 }
 
 func Std_Ui_shadowCss(v_0 []Std_Ui_Attribute) string {
+	rt.StackGuard()
 	{
 		_subj := rt.List_foldlElemFirstT[Std_Ui_Attribute, []string](Std_Ui_shadowLayerStep, []string{}, v_0)
 		if rt.SkyLenT(_subj) == 0 {
@@ -8905,6 +9062,7 @@ func Std_Ui_gridDisplayIn(v_0 Std_Ui_LayoutContext) string {
 }
 
 func Std_Ui_collectNearby(v_0 []Std_Ui_Attribute) []rt.T2[Std_Ui_Location, Std_Ui_Element] {
+	rt.StackGuard()
 	return rt.List_filterMapT[Std_Ui_Attribute, rt.T2[Std_Ui_Location, Std_Ui_Element]](Std_Ui_toNearbyPair, v_0)
 }
 
@@ -8924,6 +9082,7 @@ func Std_Ui_toNearbyPair(v_0 Std_Ui_Attribute) rt.SkyMaybe[rt.T2[Std_Ui_Location
 }
 
 func Std_Ui_markerFlags(v_0 []Std_Ui_Attribute) Std_Ui_MarkerFlags_R {
+	rt.StackGuard()
 	return rt.List_foldlElemFirstT[Std_Ui_Attribute, Std_Ui_MarkerFlags_R](Std_Ui_markerFlagStep, Std_Ui_noMarkerFlags(), v_0)
 }
 
@@ -8934,6 +9093,7 @@ func Std_Ui_noMarkerFlags__cafInit() Std_Ui_MarkerFlags_R {
 }
 
 func Std_Ui_noMarkerFlags() Std_Ui_MarkerFlags_R {
+	rt.StackGuard()
 	return Std_Ui_noMarkerFlags__caf.Get(Std_Ui_noMarkerFlags__cafInit)
 }
 
@@ -9068,6 +9228,7 @@ func Std_Ui_propagateFillToContainer(v_0 Std_Ui_LayoutContext, v_1 []Std_Ui_Attr
 }
 
 func Std_Ui_hasExplicitHeight(v_0 []Std_Ui_Attribute) bool {
+	rt.StackGuard()
 	return rt.List_anyT[Std_Ui_Attribute](Std_Ui_isHeightAttr, v_0)
 }
 
@@ -9083,8 +9244,9 @@ func Std_Ui_isHeightAttr(v_0 Std_Ui_Attribute) bool {
 }
 
 func Std_Ui_anyChildMainAxisFill(v_0 Std_Ui_LayoutContext, v_1 []Std_Ui_Element) bool {
+	rt.StackGuard()
 	return rt.List_anyT[Std_Ui_Element](func(_t0 func(Std_Ui_LayoutContext, Std_Ui_Element) bool, _t1 Std_Ui_LayoutContext) func(Std_Ui_Element) bool {
-		return func(_p2 Std_Ui_Element) bool { return _t0(_t1, _p2) }
+		return func(_p2 Std_Ui_Element) bool { rt.StackGuard(); return _t0(_t1, _p2) }
 	}(Std_Ui_elementHasMainAxisFill, v_0), v_1)
 }
 
@@ -9115,6 +9277,7 @@ func Std_Ui_elementHasMainAxisFill(v_0 Std_Ui_LayoutContext, v_1 Std_Ui_Element)
 }
 
 func Std_Ui_attrsHaveMainAxisFill(v_0 Std_Ui_LayoutContext, v_1 []Std_Ui_Attribute) bool {
+	rt.StackGuard()
 	{
 		_subj := v_0
 		if _subj == Std_Ui_LayoutContext_AsRow {
@@ -9166,6 +9329,7 @@ func Std_Ui_isWidthFillAttr(v_0 Std_Ui_Attribute) bool {
 }
 
 func Std_Ui_hasExplicitWidth(v_0 []Std_Ui_Attribute) bool {
+	rt.StackGuard()
 	return rt.List_anyT[Std_Ui_Attribute](Std_Ui_isWidthAttr, v_0)
 }
 
@@ -9740,6 +9904,7 @@ func Main_refetch(v_0 State_Model_R) rt.T2[State_Model_R, any] {
 }
 
 func Main_fetchForTab(v_0 State_Model_R, v_1 State_Tab) any {
+	rt.StackGuard()
 	if Main_hasStoreSource(v_0) {
 		return rt.Cmd_batch(any(rt.List_consT[any](rt.Cmd_perform(any(v_0.Store.ReadOverview(struct{}{})), any(func(_p0 any) any {
 			return any(State_Msg_GotOverview( /* FFI return */ rt.ResultCoerceOk[Sky_Core_Error_Error, State_Overview_R](_p0, func(_v any) State_Overview_R { return rt.Coerce[State_Overview_R](_v) })))
@@ -9750,6 +9915,7 @@ func Main_fetchForTab(v_0 State_Model_R, v_1 State_Tab) any {
 }
 
 func Main_tabFetches(v_0 State_Model_R, v_1 State_Tab) []any {
+	rt.StackGuard()
 	{
 		scope_2 := Main_scopeOf(v_0)
 		_ = scope_2
@@ -9765,6 +9931,7 @@ func Main_tabFetches(v_0 State_Model_R, v_1 State_Tab) []any {
 			if _subj == State_Tab_LogsTab {
 				return []any{rt.Cmd_perform(any(v_0.Store.ReadLogs(scope_2)(v_0.LogFilter)), any(func(_t3 func(rt.SkyResult[Sky_Core_Error_Error, []State_LogEntry_R]) State_Msg) func(any) any {
 					return func(_w4 any) any {
+						rt.StackGuard()
 						return any(_t3( /* FFI return */ rt.ResultCoerceOk[Sky_Core_Error_Error, []State_LogEntry_R](_w4, func(_v any) []State_LogEntry_R { return rt.AsListT[State_LogEntry_R](_v) })))
 					}
 				}(func(_t1 int) func(rt.SkyResult[Sky_Core_Error_Error, []State_LogEntry_R]) State_Msg {
@@ -9776,6 +9943,7 @@ func Main_tabFetches(v_0 State_Model_R, v_1 State_Tab) []any {
 			if _subj == State_Tab_MetricsTab {
 				return []any{rt.Cmd_perform(any(v_0.Store.ReadMetrics(scope_2)), any(func(_t7 func(rt.SkyResult[Sky_Core_Error_Error, []State_MetricRow_R]) State_Msg) func(any) any {
 					return func(_w8 any) any {
+						rt.StackGuard()
 						return any(_t7( /* FFI return */ rt.ResultCoerceOk[Sky_Core_Error_Error, []State_MetricRow_R](_w8, func(_v any) []State_MetricRow_R { return rt.AsListT[State_MetricRow_R](_v) })))
 					}
 				}(func(_t5 int) func(rt.SkyResult[Sky_Core_Error_Error, []State_MetricRow_R]) State_Msg {
@@ -9787,6 +9955,7 @@ func Main_tabFetches(v_0 State_Model_R, v_1 State_Tab) []any {
 			if _subj == State_Tab_TracesTab {
 				return []any{rt.Cmd_perform(any(v_0.Store.ReadTraces(scope_2)(v_0.TraceQuery)), any(func(_t11 func(rt.SkyResult[Sky_Core_Error_Error, []State_TraceRow_R]) State_Msg) func(any) any {
 					return func(_w12 any) any {
+						rt.StackGuard()
 						return any(_t11( /* FFI return */ rt.ResultCoerceOk[Sky_Core_Error_Error, []State_TraceRow_R](_w12, func(_v any) []State_TraceRow_R { return rt.AsListT[State_TraceRow_R](_v) })))
 					}
 				}(func(_t9 int) func(rt.SkyResult[Sky_Core_Error_Error, []State_TraceRow_R]) State_Msg {
@@ -9798,6 +9967,7 @@ func Main_tabFetches(v_0 State_Model_R, v_1 State_Tab) []any {
 			if _subj == State_Tab_ErrorsTab {
 				return []any{rt.Cmd_perform(any(v_0.Store.ReadErrors(scope_2)), any(func(_t15 func(rt.SkyResult[Sky_Core_Error_Error, []State_ErrorRow_R]) State_Msg) func(any) any {
 					return func(_w16 any) any {
+						rt.StackGuard()
 						return any(_t15( /* FFI return */ rt.ResultCoerceOk[Sky_Core_Error_Error, []State_ErrorRow_R](_w16, func(_v any) []State_ErrorRow_R { return rt.AsListT[State_ErrorRow_R](_v) })))
 					}
 				}(func(_t13 int) func(rt.SkyResult[Sky_Core_Error_Error, []State_ErrorRow_R]) State_Msg {
@@ -9809,6 +9979,7 @@ func Main_tabFetches(v_0 State_Model_R, v_1 State_Tab) []any {
 			if _subj == State_Tab_AnalyticsTab {
 				return []any{rt.Cmd_perform(any(v_0.Store.ReadAnalytics(scope_2)), any(func(_t19 func(rt.SkyResult[Sky_Core_Error_Error, State_Analytics_R]) State_Msg) func(any) any {
 					return func(_w20 any) any {
+						rt.StackGuard()
 						return any(_t19( /* FFI return */ rt.ResultCoerceOk[Sky_Core_Error_Error, State_Analytics_R](_w20, func(_v any) State_Analytics_R { return rt.Coerce[State_Analytics_R](_v) })))
 					}
 				}(func(_t17 int) func(rt.SkyResult[Sky_Core_Error_Error, State_Analytics_R]) State_Msg {
@@ -9820,6 +9991,7 @@ func Main_tabFetches(v_0 State_Model_R, v_1 State_Tab) []any {
 			if _subj == State_Tab_AiTab {
 				return []any{rt.Cmd_perform(any(v_0.Store.ReadAi(v_0.AiFilter)), any(func(_t23 func(rt.SkyResult[Sky_Core_Error_Error, State_AiData_R]) State_Msg) func(any) any {
 					return func(_w24 any) any {
+						rt.StackGuard()
 						return any(_t23( /* FFI return */ rt.ResultCoerceOk[Sky_Core_Error_Error, State_AiData_R](_w24, func(_v any) State_AiData_R { return rt.Coerce[State_AiData_R](_v) })))
 					}
 				}(func(_t21 int) func(rt.SkyResult[Sky_Core_Error_Error, State_AiData_R]) State_Msg {
@@ -9881,6 +10053,7 @@ func State_emptyLogFilter__cafInit() State_LogFilter_R {
 }
 
 func State_emptyLogFilter() State_LogFilter_R {
+	rt.StackGuard()
 	return State_emptyLogFilter__caf.Get(State_emptyLogFilter__cafInit)
 }
 
@@ -9889,6 +10062,7 @@ func Main_init_(_ any) rt.T2[State_Model_R, any] {
 }
 
 func Main_initWith(v_0 string) rt.T2[State_Model_R, any] {
+	rt.StackGuard()
 	{
 		parent_1 := rt.System_getenvOrT(any("SKY_PARENT_URL"), any(""))
 		_ = parent_1
@@ -9947,6 +10121,7 @@ func State_emptyAiData__cafInit() State_AiData_R {
 }
 
 func State_emptyAiData() State_AiData_R {
+	rt.StackGuard()
 	return State_emptyAiData__caf.Get(State_emptyAiData__cafInit)
 }
 
@@ -9957,6 +10132,7 @@ func State_emptyAnalytics__cafInit() State_Analytics_R {
 }
 
 func State_emptyAnalytics() State_Analytics_R {
+	rt.StackGuard()
 	return State_emptyAnalytics__caf.Get(State_emptyAnalytics__cafInit)
 }
 
@@ -9990,6 +10166,7 @@ func State_mockLogs__cafInit() []State_LogEntry_R {
 }
 
 func State_mockLogs() []State_LogEntry_R {
+	rt.StackGuard()
 	return State_mockLogs__caf.Get(State_mockLogs__cafInit)
 }
 
@@ -10000,6 +10177,7 @@ func State_emptyOverview__cafInit() State_Overview_R {
 }
 
 func State_emptyOverview() State_Overview_R {
+	rt.StackGuard()
 	return State_emptyOverview__caf.Get(State_emptyOverview__cafInit)
 }
 
@@ -10010,6 +10188,7 @@ func State_mockOverview__cafInit() State_Overview_R {
 }
 
 func State_mockOverview() State_Overview_R {
+	rt.StackGuard()
 	return State_mockOverview__caf.Get(State_mockOverview__cafInit)
 }
 
@@ -10100,168 +10279,196 @@ func Main_fetchAi(v_0 string, v_1 State_AiFilter_R) rt.SkyTask[Sky_Core_Error_Er
 var Main_aiDecoder__caf rt.LazyCaf[any]
 
 func Main_aiDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("tiers"), rt.JsonDec_list(Main_aiTierDecoder()), any([]State_AiTier_R{}), rt.JsonDecP_optional(any("training"), rt.JsonDec_list(Main_aiTrainingDecoder()), any([]State_AiTrainingRun_R{}), rt.JsonDecP_optional(any("registry"), rt.JsonDec_list(Main_aiModelDecoder()), any([]State_AiModel_R{}), rt.JsonDecP_optional(any("evals"), rt.JsonDec_list(Main_aiEvalDecoder()), any([]State_AiEval_R{}), rt.JsonDecP_optional(any("calls"), rt.JsonDec_list(Main_aiCallDecoder()), any([]State_AiCall_R{}), rt.JsonDecP_optional(any("engines"), rt.JsonDec_list(Main_aiEngineDecoder()), any([]State_AiEngine_R{}), rt.JsonDecP_optional(any("slots"), rt.JsonDec_list(Main_aiSlotDecoder()), any([]State_AiSlot_R{}), rt.JsonDec_succeed(any(rt.CurryN(7, func(_ps0 []any) any {
 		return any(State_AiData( /* FFI return */ rt.AsListT[State_AiSlot_R](_ps0[0]) /* FFI return */, rt.AsListT[State_AiEngine_R](_ps0[1]) /* FFI return */, rt.AsListT[State_AiCall_R](_ps0[2]) /* FFI return */, rt.AsListT[State_AiEval_R](_ps0[3]) /* FFI return */, rt.AsListT[State_AiModel_R](_ps0[4]) /* FFI return */, rt.AsListT[State_AiTrainingRun_R](_ps0[5]) /* FFI return */, rt.AsListT[State_AiTier_R](_ps0[6])))
 	}))))))))))
 }
 
 func Main_aiDecoder() any {
+	rt.StackGuard()
 	return Main_aiDecoder__caf.Get(Main_aiDecoder__cafInit)
 }
 
 var Main_aiSlotDecoder__caf rt.LazyCaf[any]
 
 func Main_aiSlotDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("p95Ms"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("p50Ms"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("overloaded"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("failures"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("calls"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("settings"), rt.JsonDec_list(Main_aiSettingDecoder()), any([]Std_Ai_Endpoint_Setting_R{}), rt.JsonDecP_optional(any("waiting"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("inFlight"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("queue"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("maxInFlight"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("target"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("mode"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("slot"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(13, func(_ps0 []any) any {
 		return any(State_AiSlot( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsInt(_ps0[3]) /* FFI return */, rt.AsInt(_ps0[4]) /* FFI return */, rt.AsInt(_ps0[5]) /* FFI return */, rt.AsInt(_ps0[6]) /* FFI return */, rt.AsListT[Std_Ai_Endpoint_Setting_R](_ps0[7]) /* FFI return */, rt.AsInt(_ps0[8]) /* FFI return */, rt.AsInt(_ps0[9]) /* FFI return */, rt.AsInt(_ps0[10]) /* FFI return */, rt.AsInt(_ps0[11]) /* FFI return */, rt.AsInt(_ps0[12])))
 	}))))))))))))))))
 }
 
 func Main_aiSlotDecoder() any {
+	rt.StackGuard()
 	return Main_aiSlotDecoder__caf.Get(Main_aiSlotDecoder__cafInit)
 }
 
 var Main_intFromFloat__caf rt.LazyCaf[any]
 
 func Main_intFromFloat__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDec_map(any(func(_w0 any) any {
 		return any(func(v_0 float64) int { return rt.Math_roundT(v_0) }( /* FFI return */ rt.AsFloat(_w0)))
 	}), rt.JsonDec_float())
 }
 
 func Main_intFromFloat() any {
+	rt.StackGuard()
 	return Main_intFromFloat__caf.Get(Main_intFromFloat__cafInit)
 }
 
 var Main_aiSettingDecoder__caf rt.LazyCaf[any]
 
 func Main_aiSettingDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("source"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("value"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("name"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("key"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(4, func(_ps0 []any) any {
 		return any(State_AiSetting( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3])))
 	})))))))
 }
 
 func Main_aiSettingDecoder() any {
+	rt.StackGuard()
 	return Main_aiSettingDecoder__caf.Get(Main_aiSettingDecoder__cafInit)
 }
 
 var Main_aiEngineDecoder__caf rt.LazyCaf[any]
 
 func Main_aiEngineDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("lastCrash"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("idleSeconds"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("restarts"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("gpuLayers"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("contextTokens"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("accelerator"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("model"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("state"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("slot"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(9, func(_ps0 []any) any {
 		return any(State_AiEngine( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3]) /* FFI return */, rt.AsInt(_ps0[4]) /* FFI return */, rt.AsInt(_ps0[5]) /* FFI return */, rt.AsInt(_ps0[6]) /* FFI return */, rt.AsInt(_ps0[7]) /* FFI return */, rt.AsString(_ps0[8])))
 	}))))))))))))
 }
 
 func Main_aiEngineDecoder() any {
+	rt.StackGuard()
 	return Main_aiEngineDecoder__caf.Get(Main_aiEngineDecoder__cafInit)
 }
 
 var Main_aiCallDecoder__caf rt.LazyCaf[any]
 
 func Main_aiCallDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("completionTokens"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("promptTokens"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("latencyMs"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("outcome"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("model"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("kind"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("mode"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("slot"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("ts"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(9, func(_ps0 []any) any {
 		return any(State_AiCall( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3]) /* FFI return */, rt.AsString(_ps0[4]) /* FFI return */, rt.AsString(_ps0[5]) /* FFI return */, rt.AsInt(_ps0[6]) /* FFI return */, rt.AsInt(_ps0[7]) /* FFI return */, rt.AsInt(_ps0[8])))
 	}))))))))))))
 }
 
 func Main_aiCallDecoder() any {
+	rt.StackGuard()
 	return Main_aiCallDecoder__caf.Get(Main_aiCallDecoder__cafInit)
 }
 
 var Main_aiEvalDecoder__caf rt.LazyCaf[any]
 
 func Main_aiEvalDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("source"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("caseResults"), rt.JsonDec_list(Main_aiEvalCaseDecoder()), any([]State_AiEvalCase_R{}), rt.JsonDecP_optional(any("failures"), rt.JsonDec_list(rt.JsonDec_string()), any([]string{}), rt.JsonDecP_optional(any("verdict"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("p95LatencyMs"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("passRate"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("errors"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("failed"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("passed"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("cases"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("model"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("suite"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("ts"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("id"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(14, func(_ps0 []any) any {
 		return any(State_AiEval( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3]) /* FFI return */, rt.AsInt(_ps0[4]) /* FFI return */, rt.AsInt(_ps0[5]) /* FFI return */, rt.AsInt(_ps0[6]) /* FFI return */, rt.AsInt(_ps0[7]) /* FFI return */, rt.AsFloat(_ps0[8]) /* FFI return */, rt.AsInt(_ps0[9]) /* FFI return */, rt.AsString(_ps0[10]) /* FFI return */, rt.AsListT[string](_ps0[11]) /* FFI return */, rt.AsListT[State_AiEvalCase_R](_ps0[12]) /* FFI return */, rt.AsString(_ps0[13])))
 	})))))))))))))))))
 }
 
 func Main_aiEvalDecoder() any {
+	rt.StackGuard()
 	return Main_aiEvalDecoder__caf.Get(Main_aiEvalDecoder__cafInit)
 }
 
 var Main_aiEvalCaseDecoder__caf rt.LazyCaf[any]
 
 func Main_aiEvalCaseDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("reason"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("latencyMs"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("score"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("passed"), rt.JsonDec_bool(), any(false), rt.JsonDecP_optional(any("id"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(5, func(_ps0 []any) any {
 		return any(State_AiEvalCase( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsBool(_ps0[1]) /* FFI return */, rt.AsFloat(_ps0[2]) /* FFI return */, rt.AsInt(_ps0[3]) /* FFI return */, rt.AsString(_ps0[4])))
 	}))))))))
 }
 
 func Main_aiEvalCaseDecoder() any {
+	rt.StackGuard()
 	return Main_aiEvalCaseDecoder__caf.Get(Main_aiEvalCaseDecoder__cafInit)
 }
 
 var Main_aiModelDecoder__caf rt.LazyCaf[any]
 
 func Main_aiModelDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("reports"), rt.JsonDec_list(Main_aiReportLinkDecoder()), any([]State_AiReportLink_R{}), rt.JsonDecP_optional(any("events"), rt.JsonDec_list(Main_aiAliasEventDecoder()), any([]State_AiAliasEvent_R{}), rt.JsonDecP_optional(any("versions"), rt.JsonDec_list(Main_aiVersionDecoder()), any([]State_AiVersion_R{}), rt.JsonDecP_optional(any("aliases"), rt.JsonDec_list(Main_aiAliasDecoder()), any([]State_AiAlias_R{}), rt.JsonDecP_optional(any("store"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("name"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(6, func(_ps0 []any) any {
 		return any(State_AiModel( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsListT[State_AiAlias_R](_ps0[2]) /* FFI return */, rt.AsListT[State_AiVersion_R](_ps0[3]) /* FFI return */, rt.AsListT[State_AiAliasEvent_R](_ps0[4]) /* FFI return */, rt.AsListT[State_AiReportLink_R](_ps0[5])))
 	})))))))))
 }
 
 func Main_aiModelDecoder() any {
+	rt.StackGuard()
 	return Main_aiModelDecoder__caf.Get(Main_aiModelDecoder__cafInit)
 }
 
 var Main_aiAliasDecoder__caf rt.LazyCaf[any]
 
 func Main_aiAliasDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("generation"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("number"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("alias"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(3, func(_ps0 []any) any {
 		return any(State_AiAlias( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsInt(_ps0[1]) /* FFI return */, rt.AsInt(_ps0[2])))
 	}))))))
 }
 
 func Main_aiAliasDecoder() any {
+	rt.StackGuard()
 	return Main_aiAliasDecoder__caf.Get(Main_aiAliasDecoder__cafInit)
 }
 
 var Main_aiVersionDecoder__caf rt.LazyCaf[any]
 
 func Main_aiVersionDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("blocked"), rt.JsonDec_oneOf(any([]any{rt.JsonDec_string(), rt.JsonDec_succeed(any(""))})), any(""), rt.JsonDecP_optional(any("format"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("method"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("dataset"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("baseDigest"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("digest"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("number"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("label"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(8, func(_ps0 []any) any {
 		return any(State_AiVersion( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsInt(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3]) /* FFI return */, rt.AsString(_ps0[4]) /* FFI return */, rt.AsString(_ps0[5]) /* FFI return */, rt.AsString(_ps0[6]) /* FFI return */, rt.AsString(_ps0[7])))
 	})))))))))))
 }
 
 func Main_aiVersionDecoder() any {
+	rt.StackGuard()
 	return Main_aiVersionDecoder__caf.Get(Main_aiVersionDecoder__cafInit)
 }
 
 var Main_aiAliasEventDecoder__caf rt.LazyCaf[any]
 
 func Main_aiAliasEventDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("reason"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("report"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("to"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("from"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("action"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("seq"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("alias"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(7, func(_ps0 []any) any {
 		return any(State_AiAliasEvent( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsInt(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsInt(_ps0[3]) /* FFI return */, rt.AsInt(_ps0[4]) /* FFI return */, rt.AsString(_ps0[5]) /* FFI return */, rt.AsString(_ps0[6])))
 	}))))))))))
 }
 
 func Main_aiAliasEventDecoder() any {
+	rt.StackGuard()
 	return Main_aiAliasEventDecoder__caf.Get(Main_aiAliasEventDecoder__cafInit)
 }
 
 var Main_aiReportLinkDecoder__caf rt.LazyCaf[any]
 
 func Main_aiReportLinkDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("verdict"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("passRate"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("digest"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("number"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("suite"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(5, func(_ps0 []any) any {
 		return any(State_AiReportLink( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsInt(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsFloat(_ps0[3]) /* FFI return */, rt.AsString(_ps0[4])))
 	}))))))))
 }
 
 func Main_aiReportLinkDecoder() any {
+	rt.StackGuard()
 	return Main_aiReportLinkDecoder__caf.Get(Main_aiReportLinkDecoder__cafInit)
 }
 
 var Main_aiTrainingDecoder__caf rt.LazyCaf[any]
 
 func Main_aiTrainingDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("budget"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("spent"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("cloudState"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("cloud"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("valLosses"), rt.JsonDec_list(Main_curvePoint()), any([]float64{}), rt.JsonDecP_optional(any("losses"), rt.JsonDec_list(Main_curvePoint()), any([]float64{}), rt.JsonDecP_optional(any("registered"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("message"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("peakBytes"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("lastCheckpoint"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("resumedFrom"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("relaunches"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("valLoss"), rt.JsonDec_map(any(func(_p0 any) any { return any(rt.Just[float64]( /* FFI return */ rt.AsFloat(_p0))) }), rt.JsonDec_float()), any(rt.Nothing[float64]()), rt.JsonDecP_optional(any("loss"), rt.JsonDec_map(any(func(_p1 any) any { return any(rt.Just[float64]( /* FFI return */ rt.AsFloat(_p1))) }), rt.JsonDec_float()), any(rt.Nothing[float64]()), rt.JsonDecP_optional(any("totalSteps"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("step"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("backend"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("status"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("run"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(19, func(_ps2 []any) any {
 		return any(State_AiTrainingRun( /* FFI return */ rt.AsString(_ps2[0]) /* FFI return */, rt.AsString(_ps2[1]) /* FFI return */, rt.AsString(_ps2[2]) /* FFI return */, rt.AsInt(_ps2[3]) /* FFI return */, rt.AsInt(_ps2[4]) /* FFI return */, rt.MaybeCoerce[float64](_ps2[5]) /* FFI return */, rt.MaybeCoerce[float64](_ps2[6]) /* FFI return */, rt.AsInt(_ps2[7]) /* FFI return */, rt.AsInt(_ps2[8]) /* FFI return */, rt.AsInt(_ps2[9]) /* FFI return */, rt.AsInt(_ps2[10]) /* FFI return */, rt.AsString(_ps2[11]) /* FFI return */, rt.AsString(_ps2[12]) /* FFI return */, rt.AsListT[float64](_ps2[13]) /* FFI return */, rt.AsListT[float64](_ps2[14]) /* FFI return */, rt.AsString(_ps2[15]) /* FFI return */, rt.AsString(_ps2[16]) /* FFI return */, rt.AsString(_ps2[17]) /* FFI return */, rt.AsString(_ps2[18])))
 	}))))))))))))))))))))))
 }
 
 func Main_aiTrainingDecoder() any {
+	rt.StackGuard()
 	return Main_aiTrainingDecoder__caf.Get(Main_aiTrainingDecoder__cafInit)
 }
 
@@ -10272,22 +10479,26 @@ func Main_curvePoint__cafInit() any {
 }
 
 func Main_curvePoint() any {
+	rt.StackGuard()
 	return Main_curvePoint__caf.Get(Main_curvePoint__cafInit)
 }
 
 var Main_aiTierDecoder__caf rt.LazyCaf[any]
 
 func Main_aiTierDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("signals"), rt.JsonDec_oneOf(any([]any{rt.JsonDec_field(any("kvCache"), rt.JsonDec_float()), rt.JsonDec_succeed(any(0.0))})), any(0.0), rt.JsonDecP_optional(any("signals"), rt.JsonDec_oneOf(any([]any{rt.JsonDec_field(any("waiting"), rt.JsonDec_float()), rt.JsonDec_succeed(any(0.0))})), any(0.0), rt.JsonDecP_optional(any("signals"), rt.JsonDec_oneOf(any([]any{rt.JsonDec_field(any("running"), rt.JsonDec_float()), rt.JsonDec_succeed(any(0.0))})), any(0.0), rt.JsonDecP_optional(any("unloads"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("loads"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("inFlight"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("resident"), rt.JsonDec_list(rt.JsonDec_string()), any([]string{}), rt.JsonDecP_optional(any("reason"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("ready"), rt.JsonDec_bool(), any(false), rt.JsonDecP_optional(any("base"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("bind"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(11, func(_ps0 []any) any {
 		return any(State_AiTier( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsBool(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3]) /* FFI return */, rt.AsListT[string](_ps0[4]) /* FFI return */, rt.AsInt(_ps0[5]) /* FFI return */, rt.AsInt(_ps0[6]) /* FFI return */, rt.AsInt(_ps0[7]) /* FFI return */, rt.AsFloat(_ps0[8]) /* FFI return */, rt.AsFloat(_ps0[9]) /* FFI return */, rt.AsFloat(_ps0[10])))
 	}))))))))))))))
 }
 
 func Main_aiTierDecoder() any {
+	rt.StackGuard()
 	return Main_aiTierDecoder__caf.Get(Main_aiTierDecoder__cafInit)
 }
 
 func Main_apiGet(v_0 string, v_1 string, v_2 any) rt.SkyTask[Sky_Core_Error_Error, any] {
+	rt.StackGuard()
 	return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.Task_andThenResult(any(func(_w0 any) any {
 		return any(func(v_3 Sky_Core_Http_HttpResponse_R) rt.SkyResult[Sky_Core_Error_Error, any] {
 			return Main_decodeApiResponse(v_1, v_2, v_3)
@@ -10302,10 +10513,11 @@ func Sky_Core_Http_defaultRequest(v_0 string) Sky_Core_Http_HttpRequest_R {
 var Sky_Core_Http_defaultEgress__caf rt.LazyCaf[Sky_Core_Http_HttpEgress_R]
 
 func Sky_Core_Http_defaultEgress__cafInit() Sky_Core_Http_HttpEgress_R {
-	return Sky_Core_Http_HttpEgress_R{AllowMetadata: false, PublicOnly: false, AllowPrivate: false, SecretHeaders: []string{}}
+	return Sky_Core_Http_HttpEgress_R{PublicOnly: false, AllowPrivate: false, SecretHeaders: []string{}}
 }
 
 func Sky_Core_Http_defaultEgress() Sky_Core_Http_HttpEgress_R {
+	rt.StackGuard()
 	return Sky_Core_Http_defaultEgress__caf.Get(Sky_Core_Http_defaultEgress__cafInit)
 }
 
@@ -10376,18 +10588,21 @@ func Main_fetchAnalytics(v_0 string, v_1 State_Scope_R) rt.SkyTask[Sky_Core_Erro
 var Main_analyticsDecoder__caf rt.LazyCaf[any]
 
 func Main_analyticsDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("rowCap"), rt.JsonDec_int(), any(0), rt.JsonDecP_optional(any("rowCapHit"), rt.JsonDec_bool(), any(false), rt.JsonDecP_optional(any("windowLabel"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("windowDays"), rt.JsonDec_int(), any(0), rt.JsonDecP_optional(any("revenue"), rt.JsonDec_list(Main_currencyTotalDecoder()), any([]State_CurrencyTotal_R{}), rt.JsonDecP_optional(any("recent"), rt.JsonDec_list(Main_analyticsEventDecoder()), any([]State_AnalyticsEvent_R{}), rt.JsonDecP_optional(any("counts"), rt.JsonDec_list(Main_eventCountDecoder()), any([]State_EventCount_R{}), rt.JsonDecP_optional(any("uniqueUsers"), rt.JsonDec_int(), any(0), rt.JsonDecP_optional(any("total"), rt.JsonDec_int(), any(0), rt.JsonDec_succeed(any(rt.CurryN(9, func(_ps0 []any) any {
 		return any(State_Analytics( /* FFI return */ rt.AsInt(_ps0[0]) /* FFI return */, rt.AsInt(_ps0[1]) /* FFI return */, rt.AsListT[State_EventCount_R](_ps0[2]) /* FFI return */, rt.AsListT[State_AnalyticsEvent_R](_ps0[3]) /* FFI return */, rt.AsListT[State_CurrencyTotal_R](_ps0[4]) /* FFI return */, rt.AsInt(_ps0[5]) /* FFI return */, rt.AsString(_ps0[6]) /* FFI return */, rt.AsBool(_ps0[7]) /* FFI return */, rt.AsInt(_ps0[8])))
 	}))))))))))))
 }
 
 func Main_analyticsDecoder() any {
+	rt.StackGuard()
 	return Main_analyticsDecoder__caf.Get(Main_analyticsDecoder__cafInit)
 }
 
 var Main_eventCountDecoder__caf rt.LazyCaf[any]
 
 func Main_eventCountDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("count"), rt.JsonDec_int(), any(0), rt.JsonDecP_optional(any("event"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(func(_p0 any) any {
 		return any(func(_p1 any) any {
 			return any(State_EventCount( /* FFI return */ rt.AsString(_p0) /* FFI return */, rt.AsInt(_p1)))
@@ -10396,30 +10611,35 @@ func Main_eventCountDecoder__cafInit() any {
 }
 
 func Main_eventCountDecoder() any {
+	rt.StackGuard()
 	return Main_eventCountDecoder__caf.Get(Main_eventCountDecoder__cafInit)
 }
 
 var Main_analyticsEventDecoder__caf rt.LazyCaf[any]
 
 func Main_analyticsEventDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("path"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("userId"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("event"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("ts"), rt.JsonDec_int(), any(0), rt.JsonDec_succeed(any(rt.CurryN(4, func(_ps0 []any) any {
 		return any(State_AnalyticsEvent( /* FFI return */ rt.AsInt(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3])))
 	})))))))
 }
 
 func Main_analyticsEventDecoder() any {
+	rt.StackGuard()
 	return Main_analyticsEventDecoder__caf.Get(Main_analyticsEventDecoder__cafInit)
 }
 
 var Main_currencyTotalDecoder__caf rt.LazyCaf[any]
 
 func Main_currencyTotalDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("count"), rt.JsonDec_int(), any(0), rt.JsonDecP_optional(any("amount"), rt.JsonDec_string(), any("0"), rt.JsonDecP_optional(any("currency"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(3, func(_ps0 []any) any {
 		return any(State_CurrencyTotal( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsInt(_ps0[2])))
 	}))))))
 }
 
 func Main_currencyTotalDecoder() any {
+	rt.StackGuard()
 	return Main_currencyTotalDecoder__caf.Get(Main_currencyTotalDecoder__cafInit)
 }
 
@@ -10434,12 +10654,14 @@ func Main_errorsDecoder__cafInit() any {
 }
 
 func Main_errorsDecoder() any {
+	rt.StackGuard()
 	return Main_errorsDecoder__caf.Get(Main_errorsDecoder__cafInit)
 }
 
 var Main_errorRowDecoder__caf rt.LazyCaf[any]
 
 func Main_errorRowDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("message"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("count"), rt.JsonDec_int(), any(0), rt.JsonDec_succeed(any(func(_p0 any) any {
 		return any(func(_p1 any) any {
 			return any(State_ErrorRow( /* FFI return */ rt.AsInt(_p0) /* FFI return */, rt.AsString(_p1)))
@@ -10448,6 +10670,7 @@ func Main_errorRowDecoder__cafInit() any {
 }
 
 func Main_errorRowDecoder() any {
+	rt.StackGuard()
 	return Main_errorRowDecoder__caf.Get(Main_errorRowDecoder__cafInit)
 }
 
@@ -10474,18 +10697,21 @@ func Main_tracesDecoder__cafInit() any {
 }
 
 func Main_tracesDecoder() any {
+	rt.StackGuard()
 	return Main_tracesDecoder__caf.Get(Main_tracesDecoder__cafInit)
 }
 
 var Main_traceRowDecoder__caf rt.LazyCaf[any]
 
 func Main_traceRowDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("status"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("durationMs"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("startTime"), rt.JsonDec_string(), any("—"), rt.JsonDecP_optional(any("kind"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("name"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("parentId"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("spanId"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("traceId"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(8, func(_ps0 []any) any {
 		return any(State_TraceRow( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3]) /* FFI return */, rt.AsString(_ps0[4]) /* FFI return */, rt.AsString(_ps0[5]) /* FFI return */, rt.AsFloat(_ps0[6]) /* FFI return */, rt.AsString(_ps0[7])))
 	})))))))))))
 }
 
 func Main_traceRowDecoder() any {
+	rt.StackGuard()
 	return Main_traceRowDecoder__caf.Get(Main_traceRowDecoder__cafInit)
 }
 
@@ -10500,18 +10726,21 @@ func Main_metricsDecoder__cafInit() any {
 }
 
 func Main_metricsDecoder() any {
+	rt.StackGuard()
 	return Main_metricsDecoder__caf.Get(Main_metricsDecoder__cafInit)
 }
 
 var Main_metricRowDecoder__caf rt.LazyCaf[any]
 
 func Main_metricRowDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("count"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("sum"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("value"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("labels"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("type"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("name"), rt.JsonDec_string(), any(""), rt.JsonDec_succeed(any(rt.CurryN(6, func(_ps0 []any) any {
 		return any(State_MetricRow( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsFloat(_ps0[3]) /* FFI return */, rt.AsFloat(_ps0[4]) /* FFI return */, rt.AsFloat(_ps0[5])))
 	})))))))))
 }
 
 func Main_metricRowDecoder() any {
+	rt.StackGuard()
 	return Main_metricRowDecoder__caf.Get(Main_metricRowDecoder__cafInit)
 }
 
@@ -10526,18 +10755,21 @@ func Main_logsDecoder__cafInit() any {
 }
 
 func Main_logsDecoder() any {
+	rt.StackGuard()
 	return Main_logsDecoder__caf.Get(Main_logsDecoder__cafInit)
 }
 
 var Main_logEntryDecoder__caf rt.LazyCaf[any]
 
 func Main_logEntryDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("LatencyMS"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("Status"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("Route"), rt.JsonDec_string(), any(""), rt.JsonDecP_custom(Main_fieldFromFields("user_label"), rt.JsonDecP_custom(Main_fieldFromFields("session_id"), rt.JsonDecP_optional(any("ReqID"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("Subapp"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("Message"), rt.JsonDec_string(), any(""), rt.JsonDecP_optional(any("Level"), rt.JsonDec_string(), any("info"), rt.JsonDecP_optional(any("TS"), rt.JsonDec_string(), any("—"), rt.JsonDec_succeed(any(rt.CurryN(10, func(_ps0 []any) any {
 		return any(State_LogEntry( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsString(_ps0[3]) /* FFI return */, rt.AsString(_ps0[4]) /* FFI return */, rt.AsString(_ps0[5]) /* FFI return */, rt.AsString(_ps0[6]) /* FFI return */, rt.AsString(_ps0[7]) /* FFI return */, rt.AsFloat(_ps0[8]) /* FFI return */, rt.AsFloat(_ps0[9])))
 	})))))))))))))
 }
 
 func Main_logEntryDecoder() any {
+	rt.StackGuard()
 	return Main_logEntryDecoder__caf.Get(Main_logEntryDecoder__cafInit)
 }
 
@@ -10604,12 +10836,14 @@ func Main_fetchOverview(v_0 string) rt.SkyTask[Sky_Core_Error_Error, State_Overv
 var Main_overviewDecoder__caf rt.LazyCaf[any]
 
 func Main_overviewDecoder__cafInit() any {
+	rt.StackGuard()
 	return rt.JsonDecP_optional(any("productionMode"), rt.JsonDec_bool(), any(false), rt.JsonDecP_optional(any("bufferTraceUsed"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("bufferLogUsed"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("errorRate5xx"), rt.JsonDec_float(), any(0.0), rt.JsonDecP_optional(any("requestsTotal"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("uptimeSeconds"), Main_intFromFloat(), any(0), rt.JsonDecP_optional(any("builtAt"), rt.JsonDec_string(), any("—"), rt.JsonDecP_optional(any("commit"), rt.JsonDec_string(), any("—"), rt.JsonDecP_optional(any("skyVersion"), rt.JsonDec_string(), any("—"), rt.JsonDec_succeed(any(rt.CurryN(9, func(_ps0 []any) any {
 		return any(State_Overview( /* FFI return */ rt.AsString(_ps0[0]) /* FFI return */, rt.AsString(_ps0[1]) /* FFI return */, rt.AsString(_ps0[2]) /* FFI return */, rt.AsInt(_ps0[3]) /* FFI return */, rt.AsInt(_ps0[4]) /* FFI return */, rt.AsFloat(_ps0[5]) /* FFI return */, rt.AsInt(_ps0[6]) /* FFI return */, rt.AsInt(_ps0[7]) /* FFI return */, rt.AsBool(_ps0[8])))
 	}))))))))))))
 }
 
 func Main_overviewDecoder() any {
+	rt.StackGuard()
 	return Main_overviewDecoder__caf.Get(Main_overviewDecoder__cafInit)
 }
 
@@ -10694,6 +10928,7 @@ func Std_App_noDurableWiring__cafInit() Std_App_DurableWiring_R[any] {
 }
 
 func Std_App_noDurableWiring() Std_App_DurableWiring_R[any] {
+	rt.StackGuard()
 	return Std_App_noDurableWiring__caf.Get(Std_App_noDurableWiring__cafInit)
 }
 
@@ -10704,6 +10939,7 @@ func Std_App_baseDefaults__cafInit() Std_App_BaseConfig_R {
 }
 
 func Std_App_baseDefaults() Std_App_BaseConfig_R {
+	rt.StackGuard()
 	return Std_App_baseDefaults__caf.Get(Std_App_baseDefaults__cafInit)
 }
 
@@ -11034,6 +11270,7 @@ func Std_App_webDefaults__cafInit() Std_App_WebOpts_R {
 }
 
 func Std_App_webDefaults() Std_App_WebOpts_R {
+	rt.StackGuard()
 	return Std_App_webDefaults__caf.Get(Std_App_webDefaults__cafInit)
 }
 
@@ -11348,6 +11585,7 @@ func Sky_Core_Error_invalidInput(v_0 string) Sky_Core_Error_Error {
 }
 
 func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
+	rt.StackGuard()
 	v_0 := /* generic erase */ func(_s any) struct {
 		Admission     rt.SkyMaybe[Std_Admission_Policy]
 		Base          Std_App_BaseConfig_R
@@ -11501,6 +11739,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					Path    string
 					Query   string
 				}) rt.T2[any, any] {
+					rt.StackGuard()
 					{
 						_t1 := v_0.Init(struct{}{})
 						_ = _t1
@@ -11530,6 +11769,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 						}
 					}
 				}, Update: v_0.Update, View: func(v_35 any) Std_Html_Html {
+					rt.StackGuard()
 					{
 						_subj := v_0.ViewImpl
 						if _subj.Tag == 0 {
@@ -11697,7 +11937,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					if _subj.Tag == 0 {
 						v_47 := _subj.JustValue
 						_ = v_47
-						return rt.Live_withHead(any(func(_w4 any) any { return any(v_47(_w4)) }), withAnalytics__13)
+						return rt.Live_withHead(any(func(_w4 any) any { rt.StackGuard(); return any(v_47(_w4)) }), withAnalytics__13)
 					}
 					if _subj.Tag == 1 {
 						return withAnalytics__13
@@ -11710,7 +11950,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					if _subj.Tag == 0 {
 						v_48 := _subj.JustValue
 						_ = v_48
-						return rt.Live_withDocument(any(func(_w5 any) any { return any(v_48(_w5)) }), withHead__14)
+						return rt.Live_withDocument(any(func(_w5 any) any { rt.StackGuard(); return any(v_48(_w5)) }), withHead__14)
 					}
 					if _subj.Tag == 1 {
 						return withHead__14
@@ -11724,8 +11964,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 						v_49 := _subj.JustValue
 						_ = v_49
 						return rt.Live_withGuard(any(func(_w6 any) any {
+							rt.StackGuard()
 							return any(func(_t7 func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]) func(any) any {
-								return func(_w8 any) any { return any(_t7(_w8)) }
+								return func(_w8 any) any { rt.StackGuard(); return any(_t7(_w8)) }
 							}(v_49(_w6)))
 						}), withDocument__15)
 					}
@@ -11801,8 +12042,9 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 						v_51 := _subj.JustValue
 						_ = v_51
 						return rt.Live_withConsoleAuthModel(any(func(_w10 any) any {
+							rt.StackGuard()
 							return any(func(_t11 func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]) func(any) any {
-								return func(_w12 any) any { return any(_t11(_w12)) }
+								return func(_w12 any) any { rt.StackGuard(); return any(_t11(_w12)) }
 							}(v_51( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w10))))
 						}), withDur__18)
 					}
@@ -12324,6 +12566,7 @@ func Std_App_liveDurable_(v_0 func(any) Sky_Http_Server_Request_R, v_1 rt.SkyMay
 		RunId               any
 		Setup               any
 	}{Enabled: v_2.Enabled, Setup: v_2.Setup, Restore: v_2.Restore, Persist: v_2.Persist, Discard: v_2.Discard, ApplyRestore: v_2.ApplyRestore, RunId: v_2.RunId, ApplyRestoreRequest: func(v_3 any, v_4 rt.SkyResult[any, rt.SkyMaybe[any]], v_5 any) any {
+		rt.StackGuard()
 		{
 			_subj := v_1
 			if _subj.Tag == 0 {
@@ -12355,6 +12598,7 @@ func Std_App_liveDurable_(v_0 func(any) Sky_Http_Server_Request_R, v_1 rt.SkyMay
 }
 
 func Std_App_liveRoute_(v_0 Std_App_Route) any {
+	rt.StackGuard()
 	{
 		_subj := v_0
 		if _subj.Tag == 0 {
@@ -12378,7 +12622,7 @@ func Std_App_liveRoute_(v_0 Std_App_Route) any {
 			}()
 			_ = v_3
 			_ = v_4
-			return rt.Live_route(any(v_3), any(func(_w0 any) any { return v_4( /* FFI return */ rt.AsString(_w0)) }))
+			return rt.Live_route(any(v_3), any(func(_w0 any) any { rt.StackGuard(); return v_4( /* FFI return */ rt.AsString(_w0)) }))
 		}
 		if _subj.Tag == 2 {
 			v_5 := /* generic erase */ rt.AsString(_subj.Fields[0])
@@ -12396,7 +12640,10 @@ func Std_App_liveRoute_(v_0 Std_App_Route) any {
 			}()
 			_ = v_5
 			_ = v_6
-			return rt.Live_api(any(v_5), any(func(_w1 any) any { return any(v_6( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w1))) }))
+			return rt.Live_api(any(v_5), any(func(_w1 any) any {
+				rt.StackGuard()
+				return any(v_6( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w1)))
+			}))
 		}
 		if _subj.Tag == 3 {
 			v_7 := /* generic erase */ rt.AsString(_subj.Fields[0])
@@ -12414,7 +12661,10 @@ func Std_App_liveRoute_(v_0 Std_App_Route) any {
 			}()
 			_ = v_7
 			_ = v_8
-			return rt.Std_App_liveCrossSitePost(rt.Live_api(any(v_7), any(func(_w2 any) any { return any(v_8( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w2))) })))
+			return rt.Std_App_liveCrossSitePost(rt.Live_api(any(v_7), any(func(_w2 any) any {
+				rt.StackGuard()
+				return any(v_8( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_w2)))
+			})))
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -12456,6 +12706,7 @@ func Std_App_findWeb(v_0 []Std_App_Config) Std_App_WebOpts_R {
 }
 
 func Std_App_withAdmissionBoot_(v_0 rt.SkyMaybe[Std_Admission_Policy], v_1 rt.SkyTask[Sky_Core_Error_Error, any]) rt.SkyTask[Sky_Core_Error_Error, any] {
+	rt.StackGuard()
 	{
 		_subj := v_0
 		if _subj.Tag == 0 {
@@ -12471,6 +12722,7 @@ func Std_App_withAdmissionBoot_(v_0 rt.SkyMaybe[Std_Admission_Policy], v_1 rt.Sk
 }
 
 func Std_Admission_install(_t0 Std_Admission_Policy) rt.SkyTask[Sky_Core_Error_Error, struct{}] {
+	rt.StackGuard()
 	v_0 := /* generic erase */ func(_s any) struct {
 		ApiLimit     int
 		Hook         rt.SkyMaybe[func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision]]
@@ -12505,10 +12757,12 @@ func Std_Admission_install(_t0 Std_Admission_Policy) rt.SkyTask[Sky_Core_Error_E
 			_ = v_1
 			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Admission_install(any(v_0.RpcLimit), any(v_0.ApiLimit), any(v_0.RetryAfterMs), any(true), any(func(_t9 func(Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int]) func(any) any {
 				return rt.CurryN(6, func(_ps10 []any) any {
+					rt.StackGuard()
 					return any(_t9( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_ps10[0]) /* FFI return */, rt.AsString(_ps10[1]) /* FFI return */, rt.AsString(_ps10[2]) /* FFI return */, rt.AsString(_ps10[3]) /* FFI return */, rt.AsInt(_ps10[4]) /* FFI return */, rt.AsInt(_ps10[5])))
 				})
 			}(func(_t1 func(func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision], Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int], _t2 func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision]) func(Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int] {
 				return func(_p3 Sky_Http_Server_Request_R, _p4 string, _p5 string, _p6 string, _p7 int, _p8 int) rt.SkyTask[Sky_Core_Error_Error, int] {
+					rt.StackGuard()
 					return _t1(_t2, _p3, _p4, _p5, _p6, _p7, _p8)
 				}
 			}(Std_Admission_hookAdapter, v_1)))))
@@ -12516,10 +12770,12 @@ func Std_Admission_install(_t0 Std_Admission_Policy) rt.SkyTask[Sky_Core_Error_E
 		if _subj.Tag == 1 {
 			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Admission_install(any(v_0.RpcLimit), any(v_0.ApiLimit), any(v_0.RetryAfterMs), any(false), any(func(_t21 func(Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int]) func(any) any {
 				return rt.CurryN(6, func(_ps22 []any) any {
+					rt.StackGuard()
 					return any(_t21( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_ps22[0]) /* FFI return */, rt.AsString(_ps22[1]) /* FFI return */, rt.AsString(_ps22[2]) /* FFI return */, rt.AsString(_ps22[3]) /* FFI return */, rt.AsInt(_ps22[4]) /* FFI return */, rt.AsInt(_ps22[5])))
 				})
 			}(func(_t13 func(func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision], Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int], _t14 func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision]) func(Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int] {
 				return func(_p15 Sky_Http_Server_Request_R, _p16 string, _p17 string, _p18 string, _p19 int, _p20 int) rt.SkyTask[Sky_Core_Error_Error, int] {
+					rt.StackGuard()
 					return _t13(_t14, _p15, _p16, _p17, _p18, _p19, _p20)
 				}
 			}(Std_Admission_hookAdapter, func(_e11 Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision] {
@@ -12537,6 +12793,7 @@ func Std_Admission_admitAll(_ Sky_Http_Server_Request_R, _ Std_Admission_Load_R)
 }
 
 func Std_Admission_hookAdapter(v_0 func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision], v_1 Sky_Http_Server_Request_R, v_2 string, v_3 string, v_4 string, v_5 int, v_6 int) rt.SkyTask[Sky_Core_Error_Error, int] {
+	rt.StackGuard()
 	return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, int](rt.Task_map(any(func(_w0 any) any {
 		return any(Std_Admission_decisionCode( /* FFI return */ rt.Coerce[Std_Admission_Decision](_w0)))
 	}), any(v_0(v_1)(Std_Admission_Load_R{RouteClass: Std_Admission_classOf(v_3), Route: v_4, InFlight: v_5, Limit: v_6, Session: func() rt.SkyMaybe[string] {
@@ -12596,6 +12853,7 @@ func Std_App_guardTerminalView_(v_0 Std_App_ViewImpl, v_1 rt.SkyTask[Sky_Core_Er
 }
 
 func Std_App_applyWebBase_(v_0 Std_App_WebOpts_R, v_1 Std_App_BaseConfig_R, v_2 rt.SkyTask[Sky_Core_Error_Error, struct{}]) rt.SkyTask[Sky_Core_Error_Error, struct{}] {
+	rt.StackGuard()
 	return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]( /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskAndThen(any(func(_w0 any) any {
 		return any(func(_ any) rt.SkyTask[Sky_Core_Error_Error, any] {
 			return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, any](v_2)

@@ -77,9 +77,11 @@ func imageGuard(op string, f func() any) (res any) {
 			if hook := imageGuardRecovered.Load(); hook != nil {
 				(*hook)(op, r)
 			}
-			res = Err[any, any](ErrInvalidInput(fmt.Sprintf("%s: could not process the image: %v", op, r)))
+			res = Err[any, any](ErrInvalidInput(fmt.Sprintf("%s: could not process the image: %v", op, stackShallow(r))))
 		}
 	}()
+	StackGuard()
+
 	return f()
 }
 
@@ -129,6 +131,7 @@ func (tb *trimBox) add(src image.Image) {
 // trimBytes cuts the margin. Every frame of an animated GIF is cut to one
 // box: the one that holds what is left of every frame.
 func trimBytes(in, outFormat string, quality, threshold, padding int) any {
+	StackGuard()
 	if threshold < 0 || threshold > 255 {
 		return Err[any, any](ErrInvalidInput("image.trim: threshold must be 0..255"))
 	}
@@ -148,6 +151,7 @@ func trimBytes(in, outFormat string, quality, threshold, padding int) any {
 }
 
 func cropBytes(in, outFormat string, quality, x, y, w, h int) any {
+	StackGuard()
 	if w < 0 || h < 0 {
 		return Err[any, any](ErrInvalidInput("image.crop: width and height must not be negative"))
 	}
@@ -168,6 +172,7 @@ func cropBytes(in, outFormat string, quality, x, y, w, h int) any {
 // "background", because keying makes pixels transparent that an earlier
 // frame covered.
 func toAlphaBytes(in string, kr, kg, kb int) any {
+	StackGuard()
 	for _, k := range []int{kr, kg, kb} {
 		if k < 0 || k > 255 {
 			return Err[any, any](ErrInvalidInput("image.toAlpha: each colour channel must be 0..255"))

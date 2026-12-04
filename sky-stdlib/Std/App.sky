@@ -92,6 +92,7 @@ module Std.App exposing
     , withFrameAncestors
     , withConsoleEmbedOrigin
     , withSession
+    , withSessionState
     , withPublicRpc
     , withClientInput
     , withRpcErrorDetail
@@ -144,6 +145,7 @@ import Std.Hsts as Hsts exposing (Hsts)
 import Std.Live as Live
 import Std.Live.Console as Console
 import Std.Log as Log
+import Std.Session as Session
 import Std.Spa as Spa
 import Std.Tui as Tui
 import Std.Ui as Ui exposing (Element(..))
@@ -1460,6 +1462,32 @@ withSession field appVal =
     withSecurity_ "session" field appVal
 
 
+-- | Keep a typed record for each session on the server, never in the model
+-- (`Std.Session`):
+--
+--     basket : Session.State Basket
+--     basket =
+--         Session.state basketCodec { items = [], coupon = Nothing }
+--
+--
+--     app |> App.withSessionState basket
+--
+-- Server code reads it with `Session.get basket` and changes it with
+-- `Session.update f basket`. The record never goes to the browser. It lives
+-- in the session store (`[live] store`), ends with the session, and is at
+-- most 16 KiB of JSON unless `Session.withMaxBytes` sets another limit. On a
+-- client target (`web:app` and the other Sky.Spa targets) the state is keyed
+-- by the signed `sky_spa` cookie; on Sky.Live (`web`, `tablet`) it is kept
+-- with the server-side session. Declare it once. Without it, `Session.get`
+-- and `Session.update` fail with `NoSession`.
+withSessionState : Session.State s -> App fallback seed page model msg key -> App fallback seed page model msg key
+withSessionState _ appVal =
+    -- The record's codec, fresh value and limit travel with each Session
+    -- call (Session.get / Session.update take the State), so the runtime
+    -- needs only the switch. The build reads the argument.
+    withSecurity_ "sessionState" "on" appVal
+
+
 -- | The `Msg` constructors a `web:app` client may send to the server with no
 -- signed-in session (a sign-in form, a public search). Name each one.
 --
@@ -1515,12 +1543,12 @@ withMaxSessions n appVal =
     withSecurity_ "maxSessions" (String.fromInt n) appVal
 
 
--- | Raise the recursion limit: the depth a recursion that is not in tail
--- position may reach before it fails as the classified `RecursionLimit`
--- (a 500 for the request, never a fatal stack overflow). The default is
--- 1,262,626 levels; a value below it changes nothing, and
--- `SKY_RECURSION_LIMIT` may only lower it. A raise past the Go stack the
--- process has can still overflow (docs/KNOWN_LIMITATIONS.md #11).
+-- | Raise the recursion limit: the stack a recursion may use before it fails
+-- as the classified `RecursionLimit` (a 500 for the request, never a fatal
+-- stack overflow). The default budget is min(448 MiB, GOMEMLIMIT / 4); `n`
+-- raises it to n levels of 792 bytes, up to 448 MiB. A value below the
+-- default changes nothing, and `SKY_RECURSION_LIMIT` may only lower the depth
+-- limit (docs/KNOWN_LIMITATIONS.md #11).
 --
 --     app |> App.withRecursionLimit 2000000
 withRecursionLimit : Int -> App fallback seed page model msg key -> App fallback seed page model msg key

@@ -19,7 +19,7 @@ import Sky.Core.Error exposing (Error)
 -- chunks should appear progressively, not all at once.
 --
 -- Port resolution: reads `PORT` env var (Cloud Run / Heroku /
--- Fly.io / SkyDeploy convention), falls back to 8000 for local
+-- Fly.io / a private deploy platform convention), falls back to 8000 for local
 -- dev.  Non-Live HTTP servers don't consume sky.toml's
 -- `[live] port` — that's Sky.Live-specific.  This is the idiomatic
 -- pattern for `Sky.Http.Server.listen` apps; copy it into any

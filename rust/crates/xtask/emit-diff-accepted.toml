@@ -147,3 +147,55 @@ old_sha256 = "36945618ddf01d008b6b72a4f6a789eb8cf513beb5571d5cd4499afcf21dc7ef"
 new_sha256 = "531c6cc8d332dafd5f163b87c762baac9ca579613a66d22daf83fba68744395a"
 reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
 
+
+# v0.32.6 C4: the stack byte guard. `rt.StackGuard()` is the first statement
+# of every emitted function or closure that may take part in a recursion the
+# depth twins cannot count (lower/src/lower/rec_depth.rs, guard_stack): a
+# whole line in a multi-line body, `{ rt.StackGuard(); ...` in a one-line
+# closure. The rule removes the whole lines and reads the inline form back as
+# the base's line; any other change on the line still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "stack-guard"
+reason = "v0.32.6 C4 stack byte guard (classified StackLimit): runtime-go/rt/stack_guard_test.go, the runtime-stack-guards gate; the rule itself: emit_diff::tests::the_stack_guard_rule_reads_back_only_the_guard"
+
+# v0.32.6 P10b: every Sky.Spa build writes its trust report
+# (`sky-out/spa-trust.txt`, rust/crates/project/src/spa_trust.rs): which server
+# arms are guarded, public or take client input. The base has no such report.
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/60-spa-todos/client"
+file = "client/sky-out/spa-trust.txt"
+added = "true"
+reason = "v0.32.6 P10b Sky.Spa trust report: rust/crates/project/src/spa_trust.rs and its tests, docs/skyspa/auto-split.md section 7"
+
+[[accept]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = "sky-out/spa-trust.txt"
+added = "true"
+reason = "v0.32.6 P10b Sky.Spa trust report: rust/crates/project/src/spa_trust.rs and its tests, docs/skyspa/auto-split.md section 7"
+
+[[accept]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = "sky-out/spa-trust.txt"
+added = "true"
+reason = "v0.32.6 P10b Sky.Spa trust report: rust/crates/project/src/spa_trust.rs and its tests, docs/skyspa/auto-split.md section 7"
+
+# v0.32.6 P10b (38c351888) and PB (eda6959b9): a Sky.Spa app declares its
+# public and client-input Msgs (`App.withPublicRpc`, `App.withClientInput`),
+# and the split carries them into the backend as the boot step
+# `spaServerConfig_` (`App.applySecurity`). The rule removes, only where the
+# base has none: the app's two builder lines, the `spaServerConfig_`
+# declaration, the Go declarations it brings in (each named in
+# emit_diff::SPA_SECURITY_BOOT_DECLS), and reads the boot sequence's
+# `spaServerConfig_` call back as the base's line; any other change fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "spa-security-boot"
+reason = "v0.32.6 P10b Sky.Spa trust gate and PB security builders: rust/crates/sky/tests/app_builders_reach_web_app.rs, the spa_trust flow (flow:spa_trust_flow); the rule itself: emit_diff::tests::the_security_boot_rule_strips_only_its_declarations"

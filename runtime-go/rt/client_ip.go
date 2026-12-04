@@ -557,6 +557,7 @@ func joinRequestHeaderLines(name string, lines []string) string {
 // elements of a comma-list header (quoted strings kept whole), else the one
 // value.
 func headerValuesOf(name, joined string) []string {
+	StackGuard()
 	if joined == "" {
 		return nil
 	}

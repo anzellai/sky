@@ -64,6 +64,7 @@ func mocksDir() string {
 }
 
 func loadHttpMocks() {
+	StackGuard()
 	httpMocksOnce.Do(func() {
 		entries, err := os.ReadDir(mocksDir())
 		if err != nil {
@@ -92,6 +93,7 @@ type testHttpTransport struct {
 }
 
 func (t *testHttpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	StackGuard()
 	base := t.base
 	if base == nil {
 		base = skyDefaultEgressTransport() // skyDialer (http_egress.go)

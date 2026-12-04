@@ -41,7 +41,7 @@ func aiWatchEngine(pid int) *os.File {
 	if err != nil {
 		return nil
 	}
-	cmd := exec.Command("/bin/sh", "-c", aiEngineWatchScript, "sky-ai-engine-watch", strconv.Itoa(pid))
+	cmd := exec.Command("/bin/sh", "-c", aiEngineWatchScript, "sky-ai-engine-watch", strconv.Itoa(pid)) // #nosec G204 -- a pinned, hash-checked tool or the program itself, with arguments the runtime built
 	cmd.Stdin = r
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: pid}
 	if err := cmd.Start(); err != nil {

@@ -297,6 +297,7 @@ func (u *uploadSet) release(token string) {
 // deletes the files (call it when the handler's Task has ended) and the
 // token Server.uploads reads; ok false: the answer is written.
 func readMultipart(w http.ResponseWriter, r *http.Request, p bodyPlan, form map[string]string) (token string, cleanup func(), ok bool) {
+	StackGuard()
 	st, _ := r.Context().Value(multipartCtxKey{}).(*multipartState)
 	if st == nil {
 		var made bool
@@ -315,6 +316,7 @@ func readMultipart(w http.ResponseWriter, r *http.Request, p bodyPlan, form map[
 	token = newUploadToken()
 	cleanup = func() { set.release(token) }
 	fail := func(err error) (string, func(), bool) {
+		StackGuard()
 		cleanup()
 		switch {
 		case errors.Is(err, errUploadQuota):
@@ -381,7 +383,7 @@ func (u *uploadSet) saveFile(part *multipart.Part) error {
 		u.dir = dir
 	}
 	name := filepath.Join(u.dir, fmt.Sprintf("part-%d", len(u.files)+1))
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- a temp file name the runtime created
 	if err != nil {
 		return err
 	}

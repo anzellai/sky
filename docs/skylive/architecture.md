@@ -350,7 +350,7 @@ not a limitation to engineer around.
 - Without affinity, two instances would each load + mutate the same
   session's Model independently → lost updates on the store and split
   in-process fan-out. Cross-instance frame fan-out would NOT fix this (the
-  Model is still split); single ownership is the only sound fix. SkyDeploy
+  Model is still split); single ownership is the only sound fix. a private deploy platform
   sets affinity automatically; on your own LB, enable sticky sessions
   keyed on the session cookie.
 
@@ -619,6 +619,18 @@ basis for the cross-replica session MOVE described above. The model itself is
 `any`-boxed Sky data structures, so every concrete type reachable behind an
 `any` field is registered for gob (`gobRegisterAll` at first render) before it
 can round-trip through a durable store.
+
+**Session state (`Std.Session`, v0.32.6).** A Sky.Live app that declares
+`App.withSessionState` (or `Live.withSessionState`) keeps its session state in
+a slot of the live session (`liveSession.stateSlot`: the codec's JSON and a
+version, with its own mutex; lock order: the session mutex, then the slot).
+The slot is saved in `storableSession` with the model, so it follows the
+session across a restart and a cross-replica move. A sign-in rotation
+(`rotateSessionLocked`) and `Live.endSession` clear it: the state of one
+identity never follows the session to the next. On Sky.Live the model is not
+sent to the browser either, so the slot matters for an app that also builds
+for a client target, and it keeps one source for both. See
+`docs/skyspa/session-state.md`.
 
 ## Concurrency
 

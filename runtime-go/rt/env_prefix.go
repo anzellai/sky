@@ -49,6 +49,7 @@ var envPrefix = "SKY"
 // — pick up the new prefix even though those were initialised
 // before main.init() ran.
 func SetEnvPrefix(prefix string) {
+	StackGuard()
 	p := strings.TrimRight(prefix, "_")
 	if p == "" {
 		p = "SKY"
@@ -109,6 +110,7 @@ func skyGetenv(suffix string) string {
 // take precedence — same precedence rule as the older
 // SetEnvDefault.
 func SetSkyDefault(suffix, value string) {
+	StackGuard()
 	SetEnvDefault(skyEnvName(suffix), value)
 	// Re-read any env-derived state captured at package-init (`logJSON`,
 	// `logThreshold`, …). These package-level vars are evaluated when `rt` first

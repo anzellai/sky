@@ -195,14 +195,14 @@ func asSignSecret(v any) SignSecretKey {
 	if k, ok := v.(SignSecretKey); ok {
 		return k
 	}
-	panic(fmt.Sprintf("rt: expected an Ed25519 SecretKey, got %T", v))
+	panic(fmt.Sprintf("rt: expected an Ed25519 SecretKey, got %T", stackShallow(v)))
 }
 
 func asSignPublic(v any) SignPublicKey {
 	if k, ok := v.(SignPublicKey); ok {
 		return k
 	}
-	panic(fmt.Sprintf("rt: expected an Ed25519 PublicKey, got %T", v))
+	panic(fmt.Sprintf("rt: expected an Ed25519 PublicKey, got %T", stackShallow(v)))
 }
 
 // Sign.secretKeyToBytes : SecretKey -> Secret (the 32-byte seed).
@@ -396,14 +396,14 @@ func asKxSecret(v any) KxSecretKey {
 	if k, ok := v.(KxSecretKey); ok {
 		return k
 	}
-	panic(fmt.Sprintf("rt: expected an X25519 SecretKey, got %T", v))
+	panic(fmt.Sprintf("rt: expected an X25519 SecretKey, got %T", stackShallow(v)))
 }
 
 func asKxPublic(v any) KxPublicKey {
 	if k, ok := v.(KxPublicKey); ok {
 		return k
 	}
-	panic(fmt.Sprintf("rt: expected an X25519 PublicKey, got %T", v))
+	panic(fmt.Sprintf("rt: expected an X25519 PublicKey, got %T", stackShallow(v)))
 }
 
 // Kx.secretKeyToBytes : SecretKey -> Secret.
@@ -445,6 +445,7 @@ func Kx_sharedSecret(sk any, pk any) any {
 // Kdf.extract : Bytes -> Secret -> Secret — (salt, input keying material) →
 // a 32-byte pseudorandom key.
 func Kdf_extract(salt any, ikm any) any {
+	StackGuard()
 	prk, err := hkdf.Extract(sha256.New, []byte(secretReveal(ikm)), []byte(AsString(salt)))
 	if err != nil {
 		panic("rt: HKDF-Extract failed: " + err.Error())
@@ -456,6 +457,7 @@ func Kdf_extract(salt any, ikm any) any {
 // key, info, length) → output keying material. The length must be 1..8160
 // (255 × 32, RFC 5869 §2.3).
 func Kdf_expand(prk any, info any, length any) any {
+	StackGuard()
 	n := AsInt(length)
 	if n < 1 || n > hkdfMaxLen {
 		return Err[any, any](ErrInvalidInput(fmt.Sprintf("Kdf.expand: length must be 1..%d bytes (255 × 32), got %d", hkdfMaxLen, n)))

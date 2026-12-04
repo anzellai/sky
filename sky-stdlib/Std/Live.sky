@@ -75,6 +75,7 @@ module Std.Live exposing
     , withFrameAncestors
     , withConsoleEmbedOrigin
     , withSession
+    , withSessionState
     , withPublicRpc
     , withClientInput
     , withRpcErrorDetail
@@ -90,6 +91,7 @@ import Std.Csp as Csp
 import Std.Hsts as Hsts exposing (Hsts)
 import Std.Html exposing (Html)
 import Std.Html.Document as Document
+import Std.Session as Session
 
 -- | The built Sky.Live app configuration. Opaque — produced by `config`,
 -- refined by the `withX` builders, consumed by `app`. Phantom `model` /
@@ -635,6 +637,13 @@ withConsoleEmbedOrigin origin cfg =
 withSession : String -> AppConfig model msg -> AppConfig model msg
 withSession field cfg =
     withSecuritySetting_ "session" field cfg
+
+
+-- | Keep a typed record for each session on the server (`Std.Session`,
+-- `App.withSessionState`). The record is saved with the session.
+withSessionState : Session.State s -> AppConfig model msg -> AppConfig model msg
+withSessionState _ cfg =
+    withSecuritySetting_ "sessionState" "on" cfg
 
 
 -- | The `Msg` constructors a client may send with no session

@@ -65,7 +65,7 @@ GOCACHE now reclaimed at end-of-run instead of orphaned.
   per run (visible in the disk-Δ baseline above).
 - **#460** — `copyRuntime` writes a `.sky-runtime-fingerprint`
   sentinel under `sky-out/rt/` and wipes stale `*.go` on
-  drift. Closes the SkyDeploy 0.15.59 → 0.16.1 bump regression
+  drift. Closes the private deploy platform 0.15.59 → 0.16.1 bump regression
   where PR10-G's deleted `console_loop.go` lingered in
   downstream apps. Regression test at
   `test/Sky/Build/RuntimeFingerprintSpec.hs`.

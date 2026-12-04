@@ -57,8 +57,10 @@ func spaPersistStepReference(prev, next any, encode func(any) string, ref *spaRe
 }
 
 func spaPersistStepCore(prev, next any, encode func(any) string, write func(string), sessionCleared func(prevJSON, nextJSON string, protected []string) bool, protected []string, generated bool, cache *spaModelEncoding, observe func(spaPersistMetrics)) bool {
+	StackGuard()
 	metrics := spaPersistMetrics{}
 	encodeModel := func(model any, isNext bool) string {
+		StackGuard()
 		var start time.Time
 		if observe != nil {
 			start = time.Now()

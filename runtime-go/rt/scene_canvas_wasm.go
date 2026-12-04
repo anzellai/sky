@@ -77,6 +77,7 @@ func spaBuildSceneCanvas(el VNode) js.Value {
 // calls with (scene sky-id, record index, event type, x, y) when a pointer
 // event hits a shape that listens for it.
 func spaSceneHookDispatch() {
+	StackGuard()
 	if spaSceneDispatchSet {
 		return
 	}
@@ -212,6 +213,7 @@ func (sp *spaScenePass) take(p *Patch) bool {
 // its update: the changed shapes alone, or the whole list when the structure
 // changed or most shapes did.
 func (sp *spaScenePass) finish(newRoot *VNode) {
+	StackGuard()
 	for sid := range sp.replace {
 		if el := spaQueryID(sid); el.Truthy() {
 			spaReplaceNode(el, sid, newRoot)

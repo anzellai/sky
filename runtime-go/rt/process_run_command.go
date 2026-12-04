@@ -33,7 +33,7 @@ func Subprocess_runCommand(cfg any) any {
 		if spec.pty {
 			return Err[any, any](ErrInvalidInput("Process.runCommand: a PTY child is interactive; use Process.spawn"))
 		}
-		cmd := exec.Command(spec.program, spec.args...)
+		cmd := exec.Command(spec.program, spec.args...) // #nosec G204 -- Process.run / spawn: the program and arguments the Sky program chose, no shell
 		cmd.Dir = spec.cwd
 		cmd.Env = procEnviron(spec)
 		cmd.Stdin = strings.NewReader(spec.stdin)

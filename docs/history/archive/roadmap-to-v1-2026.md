@@ -8,7 +8,7 @@
 > `legacy-haskell-compiler/` as a differential oracle. This roadmap describes
 > what "v1.0" means and the work between here and there. It covers the
 > compiler (correctness + performance), the developer experience, the standard
-> library, production app usage, and **SkyDeploy** — the companion platform for
+> library, production app usage, and **a private deploy platform** — the companion platform for
 > shipping and operating Sky apps.
 
 ---
@@ -34,7 +34,7 @@ The thesis is narrow and opinionated:
 4. **One language, every app shape.** Web UI, JSON API, CLI, cron worker,
    terminal UI, desktop — the same `init/update/view` model and the same stdlib,
    all compiling to a single static Go binary.
-5. **Deploy is part of the language story.** SkyDeploy turns "I wrote an app"
+5. **Deploy is part of the language story.** a private deploy platform turns "I wrote an app"
    into "it's running, observable, and scalable" in minutes — no YAML
    archaeology, no per-project infra bikeshedding.
 
@@ -66,7 +66,7 @@ DSL) with Sky.Live / Sky.Tui / Sky.Webview backends, `Sky.Http.Server`,
 observability (`Std.Log`/`Std.Trace` + `/_sky/console`), plus `Std.Cache`,
 `Std.Email`, `Std.Compression`, `Std.Csv`, `Std.Config`, WebSocket, and more.
 
-**SkyDeploy (WIP / MVP):** a control plane with SSO, one-target deploy, an
+**a private deploy platform (WIP / MVP):** a control plane with SSO, one-target deploy, an
 in-dashboard editor with `sky fmt`/`check`/LSP, and console/telemetry
 federation. Enough to deploy and watch an app; not yet the full "operate at
 scale" surface.
@@ -87,7 +87,7 @@ v1.0 ships when all of the following hold, each backed by an automated gate:
 | **Fast enough to disappear** | Warm incremental rebuild < 1 s on a large project; emitted-Go runtime within a small constant of hand-written Go on the hot paths. |
 | **The stdlib covers the pain points** | A production SaaS can be built end-to-end from the stdlib with no user-written FFI and no "roll your own auth/db/jobs/secrets." |
 | **Great errors, everywhere** | Every diagnostic is Elm-quality (source span + caret + fix-it) and machine-readable for agents. |
-| **Deploy is trivial** | `sky` app → running, observable, scalable on SkyDeploy in one flow, with rollbacks + secrets + a DB. |
+| **Deploy is trivial** | `sky` app → running, observable, scalable on a private deploy platform in one flow, with rollbacks + secrets + a DB. |
 
 ---
 
@@ -160,7 +160,7 @@ discovery artefact.*
   - A tight "generate → `sky check` → fix" loop where the type checker is the
     verifier — the property that makes AI-written Sky *trustworthy*, not just
     fast.
-  - MCP / agent hooks for building and operating apps on SkyDeploy.
+  - MCP / agent hooks for building and operating apps on a private deploy platform.
 
 ### Pillar 4 — The stdlib as the moat: pain points → built-in
 
@@ -213,7 +213,7 @@ cross-tenant reads, and emit traceable logs — all from the stdlib defaults.*
   verification, so "the click is a no-op" and "the deploy paints a permanent
   error banner" regressions are caught, not shipped.
 
-### Pillar 6 — SkyDeploy (MVP → GA)
+### Pillar 6 — a private deploy platform (MVP → GA)
 
 *The companion platform. Sky's promise is incomplete until shipping is as easy
 as writing.*
@@ -237,7 +237,7 @@ console/telemetry federation for a deployed app.
   and remediate through the same MCP surface a developer uses.
 
 The version pairing is a release rule: every tagged Sky compiler release is
-matched by a SkyDeploy redeploy of the same version, so the platform never lags
+matched by a private deploy platform redeploy of the same version, so the platform never lags
 the language.
 
 ---
@@ -255,10 +255,10 @@ Rough ordering; each phase is gated and shippable in isolation.
    blob storage. Each with reviewed security + scalability + docs + templates.
 3. **v0.20 — Stdlib wave 2 + DX.** Multi-tenancy API, payments, search, i18n,
    feature flags; JSON diagnostics + agent hooks; reference-app suite lands.
-4. **v0.21 — SkyDeploy MVP → beta.** One-flow deploy, managed DB + secrets,
+4. **v0.21 — a private deploy platform MVP → beta.** One-flow deploy, managed DB + secrets,
    rollback, custom domains, built-in observability for deployed apps.
 5. **v1.0 — Hardening + the promise.** All six acceptance criteria green under
-   automated gates; reference apps run in production on SkyDeploy; docs +
+   automated gates; reference apps run in production on a private deploy platform; docs +
    templates complete; the differential oracle is retired once parity is total.
 
 ---

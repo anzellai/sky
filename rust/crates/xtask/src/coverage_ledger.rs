@@ -567,6 +567,11 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
         "periodic-loops-recover-per-cycle",
         &["runtime.periodic-goroutines"],
     ),
+    // v0.32.6 C4: the runtime's stack guards (tools/stackguard-lint).
+    (
+        "runtime-stack-guards",
+        &["runtime.go-rt", "runtime.panic-classes"],
+    ),
     // v0.32.6 P15a1: the untrusted-input decoder fuzz seeds.
     (
         "fuzz-decoder-seeds",

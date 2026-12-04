@@ -1,4 +1,4 @@
-Teardown verification, 2026-08-15, project settleby.
+Teardown verification, 2026-08-15, project <gcp-project>.
 
 Both instances additionally carried maxRunDuration=14400s with
 instanceTerminationAction=DELETE as a backstop, verified at creation:
@@ -9,28 +9,28 @@ instanceTerminationAction=DELETE as a backstop, verified at creation:
 
 They were deleted explicitly rather than left to the TTL.
 
-$ scripts/skylive-bench-gcp.sh down --project settleby --zone us-central1-a
+$ scripts/skylive-bench-gcp.sh down --project <gcp-project> --zone us-central1-a
 ==> deleting sky-bench-micro
-Deleted [https://www.googleapis.com/compute/v1/projects/settleby/zones/us-central1-a/instances/sky-bench-micro].
+Deleted [https://www.googleapis.com/compute/v1/projects/<gcp-project>/zones/us-central1-a/instances/sky-bench-micro].
 ==> deleting sky-bench-small
-Deleted [https://www.googleapis.com/compute/v1/projects/settleby/zones/us-central1-a/instances/sky-bench-small].
+Deleted [https://www.googleapis.com/compute/v1/projects/<gcp-project>/zones/us-central1-a/instances/sky-bench-small].
 
 The one piece of project state this run created beyond the instances was
 a firewall rule, scoped to a single source address, deleted with them:
 
-$ gcloud compute firewall-rules delete sky-bench-load-8000 --project settleby --quiet
-Deleted [https://www.googleapis.com/compute/v1/projects/settleby/global/firewalls/sky-bench-load-8000].
+$ gcloud compute firewall-rules delete sky-bench-load-8000 --project <gcp-project> --quiet
+Deleted [https://www.googleapis.com/compute/v1/projects/<gcp-project>/global/firewalls/sky-bench-load-8000].
 
-$ gcloud compute instances list --project settleby --filter="name~sky-bench"
+$ gcloud compute instances list --project <gcp-project> --filter="name~sky-bench"
 Listed 0 items.
 
-$ gcloud compute disks list --project settleby --filter="name~sky-bench"
+$ gcloud compute disks list --project <gcp-project> --filter="name~sky-bench"
 Listed 0 items.
 
-$ scripts/skylive-bench-gcp.sh verify --project settleby
-==> instances matching sky-bench-* in settleby (all zones)
+$ scripts/skylive-bench-gcp.sh verify --project <gcp-project>
+==> instances matching sky-bench-* in <gcp-project> (all zones)
     (none)
-==> disks matching sky-bench-* in settleby (all zones)
+==> disks matching sky-bench-* in <gcp-project> (all zones)
     (none)
 
 VERIFIED CLEAN: no sky-bench-* instances and no sky-bench-* disks remain.
@@ -45,7 +45,7 @@ was pointed only at the two bench IPs):
   NAME               ZONE            MACHINE_TYPE  STATUS
   sky-lang-org       us-central1-a   e2-micro      RUNNING
   partner-app-vm-1  europe-west1-b  e2-small      RUNNING
-  settleby-caddy     europe-west2-c  e2-micro      RUNNING
+  <other-instance>     europe-west2-c  e2-micro      RUNNING
 
 LIFECYCLE STATUS. skylive-remote-validation.md previously recorded the
 bench-instance lifecycle as unproven code, since neither `up` nor `down`

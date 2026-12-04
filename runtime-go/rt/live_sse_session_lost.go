@@ -144,6 +144,7 @@ func gateSSE(gate func(http.ResponseWriter, *http.Request) bool, h http.HandlerF
 		return h
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
+		StackGuard()
 		understands := sseClientUnderstandsSessionLost(r)
 		if !understands {
 			if !gate(w, r) {
@@ -176,6 +177,7 @@ var subAppStreamRegateEvery = time.Second
 // serveGatedStream runs an admitted stream and ends it when its gate stops
 // admitting the request.
 func serveGatedStream(w http.ResponseWriter, r *http.Request, gate func(http.ResponseWriter, *http.Request) bool, h http.HandlerFunc, understands bool) {
+	StackGuard()
 	// Re-run the gate with the request the browser would send now: the
 	// opening request plus any cookie the gate just issued (an app-mode
 	// console mints its cookie on the first admitted request).
@@ -203,6 +205,7 @@ func serveGatedStream(w http.ResponseWriter, r *http.Request, gate func(http.Res
 			// panics admits nothing: the stream ends (fail closed).
 			admitted := false
 			periodic.Guard("live.sse-gate-recheck", periodicReport, func() error {
+				StackGuard()
 				admitted = !revoked() && gate(&gateProbeWriter{h: http.Header{}}, recheck)
 				return nil
 			})

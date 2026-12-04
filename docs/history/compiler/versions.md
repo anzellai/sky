@@ -60,7 +60,7 @@ bug class (Surfaces 1, 2, 3 all shipped).
 - 306/306 cabal tests (0 failures, 1 pending)
 - `scripts/verify-all-web.sh` 10/10 Playwright runs + console-e2e
 - `scripts/verify-cli.sh` 13/13 (Fyne X11 skipped)
-- Skydeploy clean rebuild + runtime probe
+- a private deploy platform clean rebuild + runtime probe
 
 ## v0.14 — Layer 3 stdlib + observability + Std.Jobs + Std.Decimal/Money
 

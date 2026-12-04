@@ -134,6 +134,7 @@ func xwingEncapsulateWith(pk []byte, ekX *ecdh.PrivateKey,
 // xwingEncapsulate draws fresh randomness from crypto/rand (in the wasm
 // client, crypto.getRandomValues).
 func xwingEncapsulate(pk []byte) (ss, ct []byte, err error) {
+	StackGuard()
 	ekX, err := ecdh.X25519().GenerateKey(cryptorand.Reader)
 	if err != nil {
 		return nil, nil, err
@@ -211,14 +212,14 @@ func asKxHybridSecret(v any) KxHybridSecretKey {
 	if k, ok := v.(KxHybridSecretKey); ok {
 		return k
 	}
-	panic(fmt.Sprintf("rt: expected an X-Wing SecretKey, got %T", v))
+	panic(fmt.Sprintf("rt: expected an X-Wing SecretKey, got %T", stackShallow(v)))
 }
 
 func asKxHybridPublic(v any) KxHybridPublicKey {
 	if k, ok := v.(KxHybridPublicKey); ok {
 		return k
 	}
-	panic(fmt.Sprintf("rt: expected an X-Wing PublicKey, got %T", v))
+	panic(fmt.Sprintf("rt: expected an X-Wing PublicKey, got %T", stackShallow(v)))
 }
 
 // hybridErr is an InvalidInput error in the "crypto" domain.

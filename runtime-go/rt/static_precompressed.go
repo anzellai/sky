@@ -100,7 +100,7 @@ func (d manifestHidingDir) Open(name string) (http.File, error) {
 		loadPrecompressManifest(filepath.Dir(full)) != nil {
 		return nil, os.ErrNotExist
 	}
-	f, err := os.Open(full)
+	f, err := os.Open(full) // #nosec G304 -- resolved inside the static root by staticResolveWithin
 	if err != nil {
 		if os.IsNotExist(err) || os.IsPermission(err) {
 			return nil, os.ErrNotExist
@@ -147,6 +147,7 @@ func staticPathAllowed(clean string) bool {
 // under root, or os.ErrNotExist when it does not exist or its real path is
 // not inside the real root.
 func staticResolveWithin(root, clean string) (string, error) {
+	StackGuard()
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return "", os.ErrNotExist
@@ -198,6 +199,7 @@ type manifestHidingFile struct {
 }
 
 func (f manifestHidingFile) Readdir(count int) ([]os.FileInfo, error) {
+	StackGuard()
 	infos, err := f.File.Readdir(count)
 	if loadPrecompressManifest(f.dir) == nil {
 		return infos, err
@@ -392,7 +394,7 @@ func loadPrecompressManifest(dir string) *precompressManifest {
 	if ok && c.size == info.Size() && c.mtime.Equal(info.ModTime()) {
 		return c.m
 	}
-	b, err := os.ReadFile(p)
+	b, err := os.ReadFile(p) // #nosec G304 -- resolved inside the static root by staticResolveWithin
 	var m *precompressManifest
 	if err == nil {
 		var parsed precompressManifest
@@ -429,6 +431,7 @@ var fileHashes = struct {
 // per (path, size, mtime). Concurrent first requests wait for one hash. A
 // read error yields "", which matches nothing.
 func fileSha256(p string, info os.FileInfo, f io.Reader) string {
+	StackGuard()
 	k := fileHashKey{path: p, size: info.Size(), mtime: info.ModTime().UnixNano()}
 	fileHashes.Lock()
 	e, ok := fileHashes.byKey[k]
@@ -457,6 +460,7 @@ type sidecarLengthWriter struct {
 }
 
 func (w *sidecarLengthWriter) WriteHeader(code int) {
+	StackGuard()
 	if !w.wroteHeader {
 		w.wroteHeader = true
 		if code == http.StatusOK {
@@ -467,6 +471,7 @@ func (w *sidecarLengthWriter) WriteHeader(code int) {
 }
 
 func (w *sidecarLengthWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
 	}

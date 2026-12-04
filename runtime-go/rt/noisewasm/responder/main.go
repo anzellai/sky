@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sky-app/rt/stackhi"
 	"strings"
 	"sync"
 
@@ -33,10 +34,10 @@ import (
 func ok(v any) (any, error) {
 	r, isRes := v.(rt.SkyResult[any, any])
 	if !isRes {
-		return nil, fmt.Errorf("not a Result: %T", v)
+		return nil, fmt.Errorf("not a Result: %T", stackhi.Shallow(v))
 	}
 	if r.Tag != 0 {
-		return nil, fmt.Errorf("Err: %v", r.ErrValue)
+		return nil, fmt.Errorf("Err: %v", stackhi.Shallow(r.ErrValue))
 	}
 	return r.OkValue, nil
 }
@@ -46,6 +47,7 @@ func task(v any) (any, error) {
 }
 
 func main() {
+	stackhi.Guard()
 	addr := "127.0.0.1:0"
 	if len(os.Args) > 1 {
 		addr = os.Args[1]
@@ -84,6 +86,7 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/handshake", func(w http.ResponseWriter, r *http.Request) {
+		stackhi.Guard()
 		m1, err := body(r)
 		if err != nil {
 			reply(w, "read", err)
@@ -116,6 +119,7 @@ func main() {
 		_, _ = io.WriteString(w, hex.EncodeToString([]byte(tp.V1.(string))))
 	})
 	mux.HandleFunc("/echo", func(w http.ResponseWriter, r *http.Request) {
+		stackhi.Guard()
 		c, err := body(r)
 		if err != nil {
 			reply(w, "read", err)

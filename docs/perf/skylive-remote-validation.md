@@ -556,7 +556,7 @@ afterwards, and it settles the question the passive run could not.
 
 | | |
 |---|---|
-| Targets | `sky-bench-micro` (**e2-micro**) and `sky-bench-small` (**e2-small**), `us-central1-a`, project `settleby` |
+| Targets | `sky-bench-micro` (**e2-micro**) and `sky-bench-small` (**e2-small**), `us-central1-a`, project `<gcp-project>` |
 | Both | Debian 12, `Linux 6.1.0-52-cloud-amd64` **x86_64**, 2 shared-core vCPU, 20 GB pd-standard |
 | MemTotal | micro **993,232 kB (970 MB)** · small **2,023,888 kB (1.98 GB)** |
 | Application | **`examples/26-ui-showcase`**, cross-compiled `CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, Go 1.26.1 |

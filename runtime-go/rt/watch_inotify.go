@@ -55,6 +55,7 @@ type inotifyBackend struct {
 // inotifyAddWatch is syscall.InotifyAddWatch, with a hook a test sets to make
 // the kernel run out of watches (ENOSPC) without root.
 func inotifyAddWatch(fd int, path string, mask uint32) (int, error) {
+	StackGuard()
 	if h := inotifyAddWatchHook.Load(); h != nil {
 		return (*h)(fd, path, mask)
 	}
@@ -125,6 +126,7 @@ func (b *inotifyBackend) addDir(dir string) error {
 // not ignored. With report, every entry found is reported as Created: a
 // directory that appeared may have been filled before its watch existed.
 func (b *inotifyBackend) addTree(dir string, report bool) error {
+	StackGuard()
 	if err := b.addDir(dir); err != nil {
 		return err
 	}
@@ -305,10 +307,15 @@ func (b *inotifyBackend) close() {
 	<-b.done
 }
 
+// inotifyReadBytes is a variable, not a constant, so the read buffer is on
+// the heap: a 64 KiB constant-size make is put in the frame, past the 64 KiB
+// frame cap the stack guard relies on (tools/stackguard-lint, frames).
+var inotifyReadBytes = 64 << 10
+
 func (b *inotifyBackend) loop() {
 	defer recoverGoroutine("Std.Watch inotify reader")
 	defer close(b.done)
-	buf := make([]byte, 64<<10)
+	buf := make([]byte, inotifyReadBytes)
 	for {
 		n, err := b.f.Read(buf)
 		if err != nil {
@@ -316,7 +323,7 @@ func (b *inotifyBackend) loop() {
 		}
 		off := 0
 		for off+syscall.SizeofInotifyEvent <= n {
-			ev := (*syscall.InotifyEvent)(unsafe.Pointer(&buf[off]))
+			ev := (*syscall.InotifyEvent)(unsafe.Pointer(&buf[off])) // #nosec G103 -- decodes a kernel inotify record from a buffer the runtime owns
 			nameLen := int(ev.Len)
 			name := ""
 			if nameLen > 0 {

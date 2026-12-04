@@ -296,7 +296,7 @@ shipped.
 - 3 Judge verdicts: all PASS
 - User manual verification: clean
 - Tag `v0.17.0` shipped
-- SkyDeploy redeploy per CLAUDE.md §5
+- a private deploy platform redeploy per CLAUDE.md §5
 
 **Estimate**: 1 session (mostly verification + waiting).
 

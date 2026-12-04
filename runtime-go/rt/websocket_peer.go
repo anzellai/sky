@@ -59,6 +59,7 @@ func (p *wsPeer) signal() {
 // Sub at once (dispatch runs the Msg through the client's update); any other
 // socket queues it for its reader.
 func (p *wsPeer) push(ev wsEvent, dispatch func(any)) {
+	StackGuard()
 	p.mu.Lock()
 	if p.owner == wsOwnerSub {
 		subs := p.subs
@@ -96,6 +97,7 @@ func (p *wsPeer) claim(want int32) bool {
 // were queued before, in order. It reports false when a Task reads the socket
 // (the Subs are refused).
 func (p *wsPeer) setSubs(subs map[string]any, dispatch func(any)) bool {
+	StackGuard()
 	p.mu.Lock()
 	if len(subs) == 0 {
 		if p.owner == wsOwnerSub {
@@ -166,7 +168,7 @@ func wsDispatchToSubs(subs map[string]any, ev wsEvent, dispatch func(any)) {
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				fmt.Printf("[sky.websocket] a Sub decoder panicked; the event (kind=%d) is dropped: %v\n", ev.kind, r)
+				fmt.Printf("[sky.websocket] a Sub decoder panicked; the event (kind=%d) is dropped: %v\n", ev.kind, stackShallow(r))
 				msg = nil
 			}
 		}()
@@ -194,6 +196,7 @@ func wsDispatchToSubs(subs map[string]any, ev wsEvent, dispatch func(any)) {
 // collectWebSocketSubs gathers the WebSocket Sub leaves of a Sub tree: socket
 // id → kind → toMsg (last one wins for a repeated kind, as on the server).
 func collectWebSocketSubs(s subT, out map[int64]map[string]any) {
+	StackGuard()
 	switch s.kind {
 	case "subscribeWebSocket":
 		m := out[s.socketID]

@@ -126,6 +126,7 @@ func unionPayloadValues(rv reflect.Value, shape unionShape, tag int) []reflect.V
 // value (the caller goes on to records and tuples). When exactly one side is a
 // union the values are not equal.
 func unionEq(ra, rb reflect.Value) (eq bool, isUnion bool) {
+	StackGuard()
 	sa, sb := unionShapeOf(ra.Type()), unionShapeOf(rb.Type())
 	if sa == unionNone && sb == unionNone {
 		return false, false
@@ -145,7 +146,7 @@ func unionEq(ra, rb reflect.Value) (eq bool, isUnion bool) {
 	}
 	for i := range pa {
 		if !pa[i].CanInterface() || !pb[i].CanInterface() {
-			return reflect.DeepEqual(ra.Interface(), rb.Interface()), true
+			return reflect.DeepEqual(stackShallow(ra.Interface()), stackShallow(rb.Interface())), true
 		}
 		if !deepEq(pa[i].Interface(), pb[i].Interface()) {
 			return false, true

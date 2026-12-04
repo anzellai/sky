@@ -52,7 +52,7 @@ const (
 // aiReadVocab reads the tokenizer of the GGUF file at path. It reads the
 // header only, bounded like readGGUFMeta.
 func aiReadVocab(path string) (aiVocab, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return aiVocab{}, err
 	}
@@ -61,6 +61,7 @@ func aiReadVocab(path string) (aiVocab, error) {
 }
 
 func aiParseVocab(r io.Reader) (aiVocab, error) {
+	StackGuard()
 	v := aiVocab{bos: -1, eos: -1, addBos: -1, addEos: -1}
 	var hdr struct {
 		Magic   [4]byte

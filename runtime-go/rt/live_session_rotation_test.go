@@ -902,3 +902,64 @@ func TestTellSIDNamesTheIDOnlyInHeaderMode(t *testing.T) {
 		t.Fatal("claimsSID must accept the id and its tag, and nothing else")
 	}
 }
+
+func postEventView(app *liveApp, cookie, sid, hid, view, tab string) *httptest.ResponseRecorder {
+	body := `{"sessionId":"` + sid + `","seq":1,"msg":"","args":[],"handlerId":"` + hid +
+		`","view":"` + view + `","tab":"` + tab + `"}`
+	return postEvent(app, cookie, body)
+}
+
+// The real client sends the view id of the render it clicked on. Tab B of the
+// victim's browser rendered before tab A signed in, so its click names a
+// render made before the rotation. The jar already holds the new cookie, which
+// proves the click comes from the victim's browser: it dispatches. Before this
+// fix the rotation dropped every earlier render, the click was a desync and
+// the client dropped it (scripts/live-client-verify.mjs, two-tab rotation).
+func TestSessionRotation_OtherTabClickOnAPreRotationRenderDispatches(t *testing.T) {
+	app := newRotationTestApp(t)
+	oldSid, _ := mintSession(t, app, "sky_sid")
+	hid := clickHandlerID(t, app, oldSid)
+	sess := mustGet(t, app, oldSid)
+	sess.mu.Lock()
+	viewB := sess.viewID
+	sess.mu.Unlock()
+	if viewB == "" {
+		t.Fatal("fixture: the first render has no view id")
+	}
+	bindFromTab(app, sess, "user-1", "tab-a")
+	newSid := sess.currentSID()
+
+	rr := postEventView(app, "sky_sid="+newSid, oldSid, hid, viewB, "tab-b")
+	if rr.Code != http.StatusOK || rr.Header().Get("X-Sky-Status") == "desync" {
+		t.Fatalf("tab B's click on its pre-rotation render was not dispatched: %d %q %s",
+			rr.Code, rr.Header().Get("X-Sky-Status"), rr.Body.String())
+	}
+	if got := modelOf(t, app, newSid); got != "seed!" {
+		t.Fatalf("the click did not reach the rotated session: model %q", got)
+	}
+}
+
+// A request that holds only the OLD cookie never acts on a render made before
+// the rotation: not the rotating tab exchanging its old cookie, and not a
+// planted tab that saw those renders.
+func TestSessionRotation_OldCookieNeverActsOnAPreRotationRender(t *testing.T) {
+	app := newRotationTestApp(t)
+	oldSid, oldCookie := mintSession(t, app, "sky_sid")
+	hid := clickHandlerID(t, app, oldSid)
+	sess := mustGet(t, app, oldSid)
+	sess.mu.Lock()
+	view := sess.viewID
+	sess.mu.Unlock()
+	bindFromTab(app, sess, "user-1", "tab-a")
+	newSid := sess.currentSID()
+
+	for _, tab := range []string{"tab-a", "tab-planted"} {
+		rr := postEventView(app, oldCookie, oldSid, hid, view, tab)
+		if rr.Code == http.StatusOK && rr.Header().Get("X-Sky-Status") != "desync" {
+			t.Fatalf("tab %s: an old-cookie click on a pre-rotation render was accepted: %s", tab, rr.Body.String())
+		}
+		if got := modelOf(t, app, newSid); got == "seed!" {
+			t.Fatalf("tab %s: an old-cookie click on a pre-rotation render dispatched", tab)
+		}
+	}
+}

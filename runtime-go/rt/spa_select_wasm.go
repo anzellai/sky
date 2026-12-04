@@ -22,6 +22,7 @@ var (
 // in the CAPTURE phase, so they see an event before the select's own Sky
 // listener dispatches its Msg and renders.
 func spaInstallSelectTracker() {
+	StackGuard()
 	if spaSelectTrackerOn {
 		return
 	}
@@ -39,6 +40,7 @@ func spaInstallSelectTracker() {
 	}
 	// input / change fire after the choice is made: the picker is closed.
 	settle := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		if t, ok := isSelect(args); ok {
 			spaSettledSelect = t
 			spaCatchUpHeld(t)
@@ -48,6 +50,7 @@ func spaInstallSelectTracker() {
 	// A press or a key on the select can open the picker again; focus
 	// arriving on a select starts it unsettled.
 	unsettle := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		if t, ok := isSelect(args); ok && (t.Equal(spaSettledSelect) || args[0].Get("type").String() == "focusin") {
 			spaSettledSelect = js.Value{}
 		}
@@ -55,6 +58,7 @@ func spaInstallSelectTracker() {
 	})
 	// Focus leaving the select closes the picker: re-send what was held.
 	leave := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		if t, ok := isSelect(args); ok {
 			if t.Equal(spaSettledSelect) {
 				spaSettledSelect = js.Value{}
@@ -114,12 +118,14 @@ func spaNoteHeld(plan spaRenderPlan) {
 // It runs on the next task, after the event's own listeners (a pick
 // dispatches and renders first, and a blur has moved activeElement).
 func spaCatchUpHeld(sel js.Value) {
+	StackGuard()
 	if !spaHeldSelect.Truthy() || !spaHeldSelect.Equal(sel) {
 		return
 	}
 	spaHeldSelect = js.Value{}
 	var f js.Func
 	f = js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		f.Release()
 		if spaPrev != nil {
 			spaRenderGuard(spaModel, func() { renderCurrentWithScroll(true) }, nil, func(_ string, r any) { spaReportPanic("render", r) })

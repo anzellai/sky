@@ -29,13 +29,13 @@ import (
 
 func Process_run(cmd any, args any) any {
 	return func() any {
-		cmdStr := fmt.Sprintf("%v", cmd)
+		cmdStr := fmt.Sprintf("%v", stackShallow(cmd))
 		argList := AsList(args)
 		strArgs := make([]string, len(argList))
 		for i, a := range argList {
-			strArgs[i] = fmt.Sprintf("%v", a)
+			strArgs[i] = fmt.Sprintf("%v", stackShallow(a))
 		}
-		c := exec.Command(cmdStr, strArgs...)
+		c := exec.Command(cmdStr, strArgs...) // #nosec G204 -- Process.run / spawn: the program and arguments the Sky program chose, no shell
 		out, err := c.CombinedOutput()
 		if err != nil {
 			return Err[any, any](ErrIo(fmt.Sprintf("%s: %v", string(out), err)))
@@ -79,7 +79,7 @@ func rsaKeyPolicy(pub *rsa.PublicKey, minBits int) error {
 // keys. The signing key never leaves this process. A key under 2048 bits or
 // with a bad public exponent is InvalidInput (rsaKeyPolicy).
 func Crypto_rsaSha256Sign(pemKey any, msg any) any {
-	block, _ := pem.Decode([]byte(fmt.Sprintf("%v", pemKey)))
+	block, _ := pem.Decode([]byte(fmt.Sprintf("%v", stackShallow(pemKey))))
 	if block == nil {
 		return Err[any, any](ErrFfi("Crypto.rsaSha256Sign: not a PEM-encoded key"))
 	}
@@ -98,7 +98,7 @@ func Crypto_rsaSha256Sign(pemKey any, msg any) any {
 	if err := rsaKeyPolicy(&priv.PublicKey, rsaMinSignBits); err != nil {
 		return Err[any, any](ErrInvalidInput("Crypto.rsaSha256Sign: " + err.Error() + " for signing"))
 	}
-	digest := sha256.Sum256([]byte(fmt.Sprintf("%v", msg)))
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%v", stackShallow(msg))))
 	sig, err := rsa.SignPKCS1v15(cryptorand.Reader, priv, crypto.SHA256, digest[:])
 	if err != nil {
 		return Err[any, any](ErrFfi("Crypto.rsaSha256Sign: " + err.Error()))
@@ -111,7 +111,7 @@ func Crypto_rsaSha256Sign(pemKey any, msg any) any {
 // False on any parse or verification failure, and for a key under 2048 bits
 // or with a bad public exponent (rsaKeyPolicy).
 func Crypto_rsaSha256Verify(pemKey any, msg any, sigB64 any) any {
-	block, _ := pem.Decode([]byte(fmt.Sprintf("%v", pemKey)))
+	block, _ := pem.Decode([]byte(fmt.Sprintf("%v", stackShallow(pemKey))))
 	if block == nil {
 		return false
 	}
@@ -130,10 +130,10 @@ func Crypto_rsaSha256Verify(pemKey any, msg any, sigB64 any) any {
 	if rsaKeyPolicy(pub, rsaMinVerifyBits) != nil {
 		return false
 	}
-	sig, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", sigB64))
+	sig, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", stackShallow(sigB64)))
 	if err != nil {
 		return false
 	}
-	digest := sha256.Sum256([]byte(fmt.Sprintf("%v", msg)))
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%v", stackShallow(msg))))
 	return rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], sig) == nil
 }

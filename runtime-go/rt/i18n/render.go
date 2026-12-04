@@ -3,6 +3,7 @@ package i18n
 import (
 	"encoding/json"
 	"fmt"
+	"sky-app/rt/stackhi"
 	"strconv"
 	"strings"
 	"sync"
@@ -412,6 +413,7 @@ func SetLogger(f func(string)) { logf.Store(&f) }
 func SetProduction(p bool) { production.Store(p) }
 
 func logOnce(key, msg string) {
+	stackhi.Guard()
 	loggedMu.Lock()
 	seen := logged[key]
 	if !seen {

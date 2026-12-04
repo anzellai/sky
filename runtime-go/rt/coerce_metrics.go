@@ -126,10 +126,12 @@ var (
 )
 
 func coerceReportActive() bool {
+	StackGuard()
 	if coerceReportForTest.Load() {
 		return true
 	}
 	coerceReportOnce.Do(func() {
+		StackGuard()
 		if !coerceTestModeProbe() {
 			return
 		}
@@ -163,6 +165,7 @@ type coerceSite struct {
 }
 
 func recordCoerceSite(s coerceSite) {
+	StackGuard()
 	if coerceReportPath == "" {
 		return
 	}
@@ -182,7 +185,7 @@ func recordCoerceSite(s coerceSite) {
 
 // appendCoerceReportLine appends one report line to the report file.
 func appendCoerceReportLine(path string, line []byte) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 	if err != nil {
 		return
 	}
@@ -218,7 +221,7 @@ func typeName(v any) string {
 	if v == nil {
 		return "nil"
 	}
-	return fmt.Sprintf("%T", v)
+	return fmt.Sprintf("%T", stackShallow(v))
 }
 
 // coerceReportSummary renders the counters as sorted "name=count" pairs.
@@ -267,6 +270,7 @@ func strictContainerElem(elem any, elemTy reflect.Type, target, where string) an
 // strictly: a nil is Nothing for a Maybe slot, kept for a slot whose zero is
 // nil, refused otherwise; a value that does not narrow is refused.
 func narrowTupleField(dst, srcF reflect.Value, target string, i int) {
+	StackGuard()
 	var iv any
 	if srcF.IsValid() && !(srcF.Kind() == reflect.Interface && srcF.IsNil()) {
 		iv = srcF.Interface()
@@ -297,6 +301,7 @@ func narrowTupleField(dst, srcF reflect.Value, target string, i int) {
 // other slot; a value that does not narrow is refused, never left at the
 // slot's zero. `where` names the payload in the failure.
 func setContainerPayload(dst reflect.Value, payload any, target, where string) {
+	StackGuard()
 	if payload == nil {
 		switch {
 		case isSkyMaybeType(dst.Type()):

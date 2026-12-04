@@ -894,7 +894,7 @@ What tempers confidence:
 - 23k LOC of Compile.hs is enough surface that some untested
   call path may fire only under a rare example combination —
   the 13-example sweep is the broadest gate, but it doesn't
-  cover user-provided 4th-party code in skydeploy tenants etc.
+  cover user-provided 4th-party code in a private deploy platform tenants etc.
   Phase A's gate is "Sky compiler is internally consistent";
   Phase B/C/D/E gates expand the surface.
 - The wall-clock budget is 3-4 weeks @ 8-12 iters. The 4 prior

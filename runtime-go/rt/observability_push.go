@@ -196,6 +196,7 @@ func StopPushExporter() {
 // silence, because "we lost this deploy's tail" is exactly the fact an
 // operator needs and cannot recover afterwards.
 func StopPushExporterContext(ctx context.Context) {
+	StackGuard()
 	exp := activeExporter.Load()
 	if exp == nil {
 		return

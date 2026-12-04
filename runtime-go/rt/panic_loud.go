@@ -32,7 +32,7 @@ func loudPanicClass(msg string) (kind, hint string) {
 			"Int arithmetic left the 64-bit Int range (-9223372036854775808 to 9223372036854775807): `+`, `-`, `*`, `^`, unary minus, `//` of minInt by -1, `abs` of minInt, a List.range span, or a Float with no Int (NaN, Infinity or out of range) given to round, floor, ceil or trunc. There is no Int answer. Check the operands first, or use Math.wrapAdd / wrapSub / wrapMul / wrapNegate where wrap-around is intended (a hash, a seed)."
 	case strings.Contains(msg, "rt.RecursionLimit: "):
 		return "RecursionLimit",
-			"A recursive function went deeper than the recursion limit, where Go would otherwise stop the whole process with a stack overflow. The call is not in tail position (`x + sum rest`), so each level keeps a stack frame. Make it tail-recursive with an accumulator (`go (acc + x) rest`), use a List / Dict fold, or loop with Task.loop. App.withRecursionLimit raises the limit in code; SKY_RECURSION_LIMIT can only lower it."
+			"A recursion used more stack than its budget (min(448 MiB, GOMEMLIMIT / 4)), where Go would otherwise stop the whole process with a stack overflow. A recursive call not in tail position (`x + sum rest`), a recursion through a callback (`List.map render children`), or a value nested too deep for ==, Json.encode or a view render keeps one stack frame per level. Make the recursion tail-recursive with an accumulator (`go (acc + x) rest`), use a List / Dict fold, or loop with Task.loop. App.withRecursionLimit raises the budget in code; SKY_RECURSION_LIMIT can only lower the depth limit."
 	case strings.Contains(msg, "Codec.auto: cannot encode"):
 		return "JsonEncodeFailure",
 			"Codec.auto was given a value with no JSON form: a function, a Secret, a key, a crypto state or a runtime handle (Process, WebSocket, Cache, ...). Keep it out of records you save or send, or write the field's codec by hand."
@@ -48,7 +48,7 @@ func loudPanicClass(msg string) (kind, hint string) {
 // and is never turned into an `Err` by an Ffi call boundary (runWithRecover)
 // or a transaction body (Db.withTransaction rolls back, then re-raises it).
 func isLoudByDesignPanic(r any) bool {
-	kind, _ := loudPanicClass(fmt.Sprintf("%v", r))
+	kind, _ := loudPanicClass(fmt.Sprintf("%v", stackShallow(r)))
 	return kind != ""
 }
 
@@ -65,7 +65,7 @@ func skyErrorMessage(v any) string {
 			}
 		}
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // failOnValuelessContainer panics when v is an `Err` or a `Nothing`: a Sky

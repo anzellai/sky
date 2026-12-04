@@ -26,7 +26,7 @@ func logMsgDecodeError(fn any, arg any, raw json.RawMessage) {
 			"raw=%s. Likely fix: check the view binding — e.g. onInput on a "+
 			"radio sends [checked:bool], not the value. Use onClick with a "+
 			"fully-applied Msg per radio instead.\n",
-		fnName, expected, arg, arg, string(raw))
+		fnName, expected, stackShallow(arg), stackShallow(arg), string(raw))
 }
 
 // logFormDecodeError reports a form submit the handler's record cannot take

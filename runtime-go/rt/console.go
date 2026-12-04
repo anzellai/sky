@@ -494,6 +494,7 @@ func HandleConsole(w http.ResponseWriter, r *http.Request) {
 // a public constant with a content-hashed name, so it is not gated and is cached
 // as immutable.
 func HandleConsoleShellJS(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	serveStaticJS(consoleShellJS)(w, r)
 }
 
@@ -683,6 +684,7 @@ func flattenMetricLabels(labels map[string]string) string {
 // console under Sub.every 3000 was returning 67 KB JSON per tick
 // at 2.5k buffer occupancy, pegging 1-CPU VMs at >180% CPU.
 func HandleConsoleLogs(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	if !consoleAccessAllowed(w, r) {
 		return
 	}
@@ -762,6 +764,7 @@ func pageOf[T any](items []T, limit, offset int) []T {
 // The search runs over the whole ring, so a log row's trace badge finds its
 // trace however many spans came after it.
 func HandleConsoleTraces(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	if !consoleAccessAllowed(w, r) {
 		return
 	}
@@ -834,6 +837,7 @@ func HandleConsoleTraces(w http.ResponseWriter, r *http.Request) {
 // don't fragment the summary. Most-recent occurrence + count surfaces.
 // ?range= and ?q= narrow the log lines counted, as on /logs.
 func HandleConsoleErrors(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	if !consoleAccessAllowed(w, r) {
 		return
 	}
@@ -910,7 +914,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	// We use Encode (not Marshal+Write) to stream; for the small
 	// payloads here the difference is rounding error, but it lets
 	// us skip allocating the full byte slice up front.
-	_ = json.NewEncoder(w).Encode(v)
+	_ = json.NewEncoder(w).Encode(stackShallow(v))
 }
 
 // parseSetParam splits "warn,error" → {"warn": true, "error": true}.

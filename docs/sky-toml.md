@@ -291,11 +291,12 @@ legacy key: it still seeds the event limit, but write `Live.withMaxBodyBytes`
 in code instead, and note that `<PREFIX>_LIVE_MAX_BODY_BYTES` can no longer
 raise it.
 
-**Recursion limit (v0.32.6).** A recursion that is not in tail position may
-go 1,262,626 levels deep; past that it is the classified `RecursionLimit` (a
-500 in a server, exit 1 in a CLI), not a fatal Go stack overflow.
-`App.withRecursionLimit n` raises it in code. The operator's
-`<PREFIX>_RECURSION_LIMIT` may only lower it: a higher value, `0` and a value
+**Recursion limit (v0.32.6).** A recursion may use min(448 MiB, GOMEMLIMIT /
+4) of stack; past that it is the classified `RecursionLimit` (a 500 in a
+server, exit 1 in a CLI), not a fatal Go stack overflow.
+`App.withRecursionLimit n` raises the budget in code (n levels of 792 bytes,
+up to 448 MiB). The operator's `<PREFIX>_RECURSION_LIMIT` may only lower the
+depth limit: a higher value, `0` and a value
 that is not a whole number are ignored and logged once
 (`docs/KNOWN_LIMITATIONS.md` #11).
 
@@ -1183,13 +1184,13 @@ session key: set `SKY_SPA_SESSION_SECRET` and `ENV`.
 Every outbound connection (`Sky.Core.Http`, `Http.Stream`, `WebSocket.connect`,
 `Std.Email`, `Std.Ai`) is checked on the address it really connects to, after
 DNS, at connect time. Cloud metadata and link-local addresses are always
-refused unless the request has `Http.allowMetadata`.
+refused. There is no builder and no variable that opens them.
 
 | Setting | Builder (first) | Environment | Default |
 |---|---|---|---|
 | Refuse private, loopback and reserved addresses | `Http.publicOnly` per request | `SKY_HTTP_EGRESS=public` for every request (it can only turn the check on; any value other than `public` or `default` also turns it on) | off |
 | Keep private addresses open under `SKY_HTTP_EGRESS=public` | `Http.allowPrivate` per request | none (code only) | — |
-| Reach a metadata address | `Http.allowMetadata` per request | none (code only) | refused |
+| Reach a metadata address | none | none | always refused |
 
 The variable is not moved by `[env] prefix`. Operator-set targets (the console
 hub, the OTLP collector, a `Std.Ai.Store` endpoint, a serving engine) keep
@@ -1364,11 +1365,12 @@ There are no `sky.toml` keys for these settings.
 | `<PREFIX>_MAX_BODY_BYTES`, `<PREFIX>_MAX_UPLOAD_BYTES`, `<PREFIX>_LIVE_MAX_BODY_BYTES` | May only lower the limit. |
 | `<PREFIX>_ADMISSION_RPC_LIMIT`, `<PREFIX>_ADMISSION_API_LIMIT` | May only lower the code limit, or set one where the code sets none. |
 | `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_TIMEOUT`, `_WRITE_TIMEOUT`, `_IDLE_TIMEOUT` | `0` and a negative value are refused. A value under 1 s is raised to 1 s. |
-| `<PREFIX>_RECURSION_LIMIT` | May only lower the limit. `App.withRecursionLimit` raises it. |
+| `<PREFIX>_RECURSION_LIMIT` | May only lower the depth limit. `App.withRecursionLimit` raises the stack budget. |
 | `SKY_HTTP_EGRESS` | `public` turns the outbound address check on. Nothing turns it off. |
 | `<PREFIX>_TELEMETRY_URL`, `<PREFIX>_TELEMETRY_CLIENT_IP`, `<PREFIX>_TELEMETRY_QUERY_KEYS` | May only narrow the code value. |
 | `<PREFIX>_LIVE_REVOCATION_CACHE_TTL` | May only lower the window. |
 | `<PREFIX>_AUTH_LOGIN_MAX_ATTEMPTS` | May only lower the default sign-in limit. |
+| `<PREFIX>_SESSION_STATE_MAX_BYTES` | May only lower the size limit of one `Std.Session` record (`Session.withMaxBytes`, default 16384 bytes of JSON). A larger value is logged once and ignored. See `docs/skyspa/session-state.md`. |
 | `SKY_WEBVIEW_DEBUG` | `1` opens the web inspector only outside production. |
 | `SKY_TEST_MODE`, `SKY_TEST_CLOCK_MS`, `SKY_TEST_SEED`, `SKY_TEST_MOCKS_DIR`, `SKY_TEST_LOG_CAPTURE`, `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN`, `SKY_SPA_FORGE_EFFECTS` | Test seams. A production process with one of them set refuses to start (exit 1) and names it. |
 

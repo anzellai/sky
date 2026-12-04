@@ -1,0 +1,227 @@
+module Crypto.NoiseHybridTest exposing (tests)
+
+-- Std.Crypto.Noise hybrid mode (v0.32.6, #375): the IKhfs handshake with
+-- the X-Wing KEM, through the compiled Sky surface. A round trip on both
+-- suites, the message sizes, the protocol names, a hybrid side refused by a
+-- classical side in both directions, a different suite refused, and a
+-- changed message refused. The byte-exact transcript vectors are in the Go
+-- runtime (runtime-go/rt/noise_hybrid_test.go), where the randomness can be
+-- fixed.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.Bytes as Bytes
+import Sky.Core.Error exposing (Error)
+import Sky.Core.Task as Task
+import Std.Crypto.Kx as Kx
+import Std.Crypto.Noise as Noise exposing (Suite(..))
+import Sky.Test as Test exposing (Test)
+
+type alias Mode =
+    { hybrid : Bool
+    , suite : Noise.Suite
+    }
+
+
+start : Mode -> Mode -> Task Error ( Noise.Handshake, Noise.Handshake )
+start mi mr =
+    let
+        iKey <- Kx.generate
+        rKey <- Kx.generate
+        i <- initiatorFor mi iKey (Kx.publicKey rKey)
+        r <- responderFor mr rKey
+    in
+        Task.succeed ( i, r )
+
+
+initiatorFor : Mode -> Kx.SecretKey -> Kx.PublicKey -> Task Error Noise.Handshake
+initiatorFor m key pub =
+    if m.hybrid then
+        Noise.initiatorHybrid m.suite key pub "app v1"
+
+    else
+        Noise.initiatorWith m.suite key pub "app v1"
+
+
+responderFor : Mode -> Kx.SecretKey -> Task Error Noise.Handshake
+responderFor m key =
+    if m.hybrid then
+        Noise.responderHybrid m.suite key "app v1"
+
+    else
+        Noise.responderWith m.suite key "app v1"
+
+type alias Outcome =
+    { payload0 : String
+    , payload1 : String
+    , size0 : Int
+    , size1 : Int
+    , sameHash : Bool
+    , echoed : String
+    }
+
+
+-- Both handshake messages, both transports, one transport message.
+run : ( Noise.Handshake, Noise.Handshake ) -> Result Error Outcome
+run ( i0, r0 ) =
+    let
+        ( i1, m0 ) <- Noise.writeMessage "hello" i0
+        ( r1, p0 ) <- Noise.readMessage m0 r0
+        ( r2, m1 ) <- Noise.writeMessage "welcome" r1
+        ( i2, p1 ) <- Noise.readMessage m1 i1
+        it <- Noise.transport i2
+        rt <- Noise.transport r2
+        ( _, c ) <- Noise.encrypt "ping" it
+        ( _, pt ) <- Noise.decrypt c rt
+    in
+        Ok
+            { payload0 = p0
+            , payload1 = p1
+            , size0 = Bytes.length m0
+            , size1 = Bytes.length m1
+            , sameHash = Noise.handshakeHash it == Noise.handshakeHash rt
+            , echoed = pt
+            }
+
+
+session : Mode -> Mode -> Result Error Outcome
+session mi mr =
+    Task.run (start mi mr) |> Result.andThen run
+
+
+-- Message 1 from the initiator, read by the responder (with one byte of
+-- message 1 changed when `tamper` is True).
+firstRead : Bool -> Mode -> Mode -> Result Error String
+firstRead tamper mi mr =
+    let
+        pair <- Task.run (start mi mr)
+        ( i0, r0 ) = pair
+        ( _, m0 ) <- Noise.writeMessage "hello" i0
+        sent =
+            if tamper then
+                flipLast m0
+
+            else
+                m0
+        ( _, p0 ) <- Noise.readMessage sent r0
+    in
+        Ok p0
+
+
+flipLast : String -> String
+flipLast msg =
+    let
+        h = Bytes.toHex msg
+        last =
+            if String.right 1 h == "0" then
+                "1"
+
+            else
+                "0"
+    in
+        Bytes.fromHex (String.dropRight 1 h ++ last) |> Maybe.withDefault ""
+
+
+isErr : Result e a -> Bool
+isErr r =
+    case r of
+
+        Err _ ->
+            True
+
+        Ok _ ->
+            False
+
+
+hybridSha : Mode
+hybridSha =
+    { hybrid = True, suite = Sha256 }
+
+
+hybridBlake : Mode
+hybridBlake =
+    { hybrid = True, suite = Blake2s }
+
+
+classicSha : Mode
+classicSha =
+    { hybrid = False, suite = Sha256 }
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Noise hybrid handshake"
+          [ Test.test
+                "a hybrid SHA256 session completes and carries data"
+                (\_ ->
+                    session hybridSha hybridSha
+                        |> Result.map
+                               (\o ->
+                                   ( o.payload0 ++ "/" ++ o.payload1
+                                   , o.sameHash
+                                   , o.echoed
+                                   ))
+                        |> Test.equal (Ok ( "hello/welcome", True, "ping" )))
+          , Test.test
+                "a hybrid BLAKE2s session completes and carries data"
+                (\_ ->
+                    session hybridBlake hybridBlake
+                        |> Result.map (\o -> ( o.sameHash, o.echoed ))
+                        |> Test.equal (Ok ( True, "ping" )))
+          , Test.test
+                "message 1 carries the X-Wing key, message 2 the X-Wing ciphertext"
+                (\_ ->
+                    session hybridSha hybridSha
+                        |> Result.map (\o -> ( o.size0, o.size1 ))
+                        |> Test.equal
+                               (Ok
+                                   ( 32 + 1232 + 48 + 5 + 16
+                                   , 32 + 1136 + 7 + 16
+                                   )))
+          , Test.test
+                "the classical handshake keeps its sizes"
+                (\_ ->
+                    session classicSha classicSha
+                        |> Result.map (\o -> ( o.size0, o.size1 ))
+                        |> Test.equal (Ok ( 32 + 48 + 5 + 16, 32 + 7 + 16 )))
+          , Test.test
+                "the hybrid protocol names"
+                (\_ ->
+                    [ Noise.hybridProtocolName Sha256
+                    , Noise.hybridProtocolName Blake2s
+                    ]
+                        |> Test.equal
+                               [ "Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256"
+                               , "Noise_IKhfs_25519+XWing_ChaChaPoly_BLAKE2s"
+                               ])
+          ]
+    , Test.suite
+          "Noise hybrid refusals"
+          [ Test.test
+                "a classical responder refuses a hybrid initiator"
+                (\_ ->
+                    isErr (firstRead False hybridSha classicSha)
+                        |> Test.equal True)
+          , Test.test
+                "a hybrid responder refuses a classical initiator"
+                (\_ ->
+                    isErr (firstRead False classicSha hybridSha)
+                        |> Test.equal True)
+          , Test.test
+                "a hybrid responder refuses a hybrid initiator on another suite"
+                (\_ ->
+                    isErr (firstRead False hybridSha hybridBlake)
+                        |> Test.equal True)
+          , Test.test
+                "a changed message 1 is refused"
+                (\_ ->
+                    isErr (firstRead True hybridSha hybridSha)
+                        |> Test.equal True)
+          , Test.test
+                "the unchanged message 1 is read"
+                (\_ ->
+                    firstRead False hybridSha hybridSha
+                        |> Test.equal (Ok "hello"))
+          ]
+    ]

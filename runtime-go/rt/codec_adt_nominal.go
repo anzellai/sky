@@ -33,6 +33,7 @@ func codecAutoEncodeNominalADTAt(rv reflect.Value, declared string, snapshot *co
 }
 
 func codecAutoEncodeNominalADTExpected(rv reflect.Value, expected string) (any, bool, error) {
+	StackGuard()
 	for rv.IsValid() && (rv.Kind() == reflect.Interface || rv.Kind() == reflect.Pointer) {
 		if rv.IsNil() {
 			return nil, false, nil
@@ -65,7 +66,7 @@ func codecAutoEncodeNominalADTExpected(rv reflect.Value, expected string) (any, 
 		// tolerant arithmetic unboxer here: it returns zero on a malformed box.
 		d, ok := adt.Fields[0].(decimal.Decimal)
 		if !ok {
-			return nil, true, fmt.Errorf("Codec.auto: invalid nominal Decimal storage %T", adt.Fields[0])
+			return nil, true, fmt.Errorf("Codec.auto: invalid nominal Decimal storage %T", stackShallow(adt.Fields[0]))
 		}
 		return d.String(), true, nil
 	case skyMoneyOwner:
@@ -118,7 +119,7 @@ func codecAutoCurrencyCodeExpected(rv reflect.Value) (string, error) {
 		}
 		code, ok := currency.Fields[0].(string)
 		if !ok {
-			return "", fmt.Errorf("Codec.auto: invalid nominal CurrencyRaw storage %T", currency.Fields[0])
+			return "", fmt.Errorf("Codec.auto: invalid nominal CurrencyRaw storage %T", stackShallow(currency.Fields[0]))
 		}
 		// Rendering is deliberately as permissive as the existing writer. The
 		// strict reader and derived write check remain responsible for grammar;

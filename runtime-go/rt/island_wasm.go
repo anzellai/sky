@@ -17,6 +17,7 @@ import (
 // spaIslandPool collects the island elements under scope (and scope itself
 // when it is one), by identity, before a rebuild discards them.
 func spaIslandPool(scope js.Value) map[string]js.Value {
+	StackGuard()
 	if scope.Type() != js.TypeObject || scope.Get("nodeType").Int() != 1 {
 		return nil
 	}
@@ -206,6 +207,7 @@ var (
 // command for an island this update created finds it mounted. Sky.Live
 // delivers commands after the update too (the SSE event "island").
 func spaIslandCommand(ic islandCmd) {
+	StackGuard()
 	spaIslandPending = append(spaIslandPending, ic)
 	if spaIslandFlushOn {
 		return

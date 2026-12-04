@@ -61,7 +61,7 @@
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:18604 (sky_toml_flag)"
+      "rust/crates/sky/src/main.rs:18654 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
       "rust/crates/sky/src/db_pool_sizing.rs:151 (toml_value)"
@@ -84,7 +84,7 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:18479 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:18529 (sky_toml_section_key)"
     ],
     "go.dependencies": [
       "structural: rust/crates/project/src/ffi_ops.rs fn read_dependencies — same reader, same verbs; materialises the go.mod pins a build needs before it can start."
@@ -108,17 +108,17 @@
       "structural: rust/crates/sky/src/main.rs fn check_auth_secret — `sky doctor` tests for the `[live]` / `[auth]` section HEADERS inline, with no key read at all, to decide whether to check for an auth secret. Neither section is a key the scan can see."
     ],
     "name": [
-      "rust/crates/sky/src/main.rs:14497 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:14617 (sky_toml_project_key)"
+      "rust/crates/sky/src/main.rs:14547 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14667 (sky_toml_project_key)"
     ],
     "root": [
       "rust/crates/project/src/build.rs:3294 (sky_toml_project_key)"
     ],
     "spa.wire": [
-      "rust/crates/sky/src/main.rs:6870 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:6920 (sky_toml_section_key)"
     ],
     "version": [
-      "rust/crates/sky/src/main.rs:14504 (sky_toml_project_key)"
+      "rust/crates/sky/src/main.rs:14554 (sky_toml_project_key)"
     ]
   },
   "read_without_doc": [
@@ -276,6 +276,7 @@
     "OBSERVABILITY_DISABLED",
     "PUBLIC_URL",
     "RECURSION_LIMIT",
+    "SESSION_STATE_MAX_BYTES",
     "SPA_SESSION_LIFETIME",
     "STATIC_DIR",
     "TELEMETRY_CLIENT_IP",
@@ -308,12 +309,12 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 204,
+    "documented_names": 205,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 20,
     "read_without_doc": 24,
     "runtime_read_literal_sky_names": 50,
-    "runtime_read_suffixes": 83,
+    "runtime_read_suffixes": 84,
     "seeded_suffixes": 19,
     "seeded_without_reader": 0,
     "unclassified_keys": 0,

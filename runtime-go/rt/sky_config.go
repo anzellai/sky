@@ -326,6 +326,7 @@ var configKeyToBuilder = map[string]string{
 // Returns nil when nothing legacy is seeded — the common, fully-configured
 // case, and the reason a clean app's startup output is unchanged.
 func legacyMigrationNotices() []string {
+	StackGuard()
 	type notice struct{ env, builder string }
 	var found []notice
 	for key, suffix := range configKeyToEnvSuffix {
@@ -404,6 +405,7 @@ func Config_apply(cfg any) any {
 }
 
 func ApplyConfig(cfg any) {
+	StackGuard()
 	m, ok := cfg.(map[string]any)
 	if !ok || m == nil {
 		// A missing/empty config applies nothing — every setting keeps its

@@ -818,7 +818,7 @@ const MEASURED_SOURCE_ROOTS: &[(&str, &[&str])] = &[
     // runtime-go/rt/ai_train_assets, which `rt` embeds (go:embed).
     (
         "runtime-go",
-        &["go", "mod", "sum", "py", "in", "txt", "dockerfile"],
+        &["go", "s", "mod", "sum", "py", "in", "txt", "dockerfile"],
     ),
     ("sky-stdlib", &["sky", "skyi"]),
     ("templates", &["md"]),

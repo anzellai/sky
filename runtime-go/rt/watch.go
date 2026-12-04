@@ -379,6 +379,8 @@ func (p *pendingSet) batch() []change {
 func (w *watcher) coalesce() {
 	defer recoverGoroutine("Std.Watch coalescer")
 	defer close(w.stopped)
+	StackGuard()
+
 	pending := newPendingSet()
 	vanished := vanishedSet{}
 	var quiet, cap *time.Timer
@@ -395,6 +397,7 @@ func (w *watcher) coalesce() {
 	defer flushTimersOff()
 	maxLatency := 10 * w.opts.debounce
 	flush := func() {
+		StackGuard()
 		flushTimersOff()
 		if pending.empty() {
 			return
@@ -503,6 +506,7 @@ func parseWatchOptions(opts any) watchOptions {
 }
 
 func startWatcher(paths []string, opts watchOptions) (*watcher, any) {
+	StackGuard()
 	if len(paths) == 0 {
 		return nil, ErrInvalidInput("Watch.watch: no paths given")
 	}
@@ -552,6 +556,7 @@ var errWatchUnsupported = errors.New("file watching is supported on Linux and ma
 // shutdown stops the backend and the coalescer, wakes every waiter and
 // forgets the watcher. Idempotent.
 func (w *watcher) shutdown() {
+	StackGuard()
 	w.closeOnce.Do(func() {
 		w.backend.close()
 		close(w.stop)
@@ -681,7 +686,7 @@ func (w *watcher) releaseSub() {
 
 // pump delivers each batch as one List Change until the watcher closes.
 func (w *watcher) pump(stop <-chan struct{}, emit func(ev any) bool) {
-	runSourceCycles("watch.changes", stop, func() bool { return w.pumpCycle(stop, emit) })
+	runSourceCycles("watch.changes", stop, func() bool { StackGuard(); return w.pumpCycle(stop, emit) })
 }
 
 // pumpCycle delivers one batch, or waits for one. True: the pump is done.

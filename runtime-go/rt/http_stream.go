@@ -302,7 +302,9 @@ func closeAllStreams(sess *liveSession) int {
 // is a Go runtime panic, NOT a recoverable). Leaving ch alive +
 // signalling teardown via `done` mirrors the pub/sub Broker pattern.
 func (sh *streamHandle) Close() {
+	StackGuard()
 	sh.closeOnce.Do(func() {
+		StackGuard()
 		sh.closed.Store(true)
 		if sh.body != nil {
 			_ = sh.body.Close()
@@ -369,7 +371,7 @@ func (sh *streamHandle) runSpool() {
 		// goes to stderr (mirrors the pub/sub decoder-panic path)
 		// and the stream is marked closed.
 		if r := recover(); r != nil {
-			fmt.Printf("[sky.stream] spool panic on stream %d: %v\n", sh.id, r)
+			fmt.Printf("[sky.stream] spool panic on stream %d: %v\n", sh.id, stackShallow(r))
 			sh.Close()
 		}
 	}()
@@ -471,7 +473,7 @@ func (sh *streamHandle) deliver(ev streamEvent) bool {
 // audit stays satisfied.
 var streamHTTPClientOnce = sync.OnceValue(newStreamHttpClient)
 
-func streamHTTPClient() *http.Client { return streamHTTPClientOnce() }
+func streamHTTPClient() *http.Client { StackGuard(); return streamHTTPClientOnce() }
 
 func newStreamHttpClient() *http.Client {
 	// Connections from skyDialer, redirects through skyCheckRedirect
@@ -524,12 +526,12 @@ func newStreamHttpClient() *http.Client {
 // shape; on success returns Ok[any, any](int64), on failure
 // Err[any, any](ErrNetwork(...)).
 func HttpStream_open(reqArg any) any {
-	method := strings.ToUpper(fmt.Sprintf("%v", recordField(reqArg, "Method", "method")))
+	method := strings.ToUpper(fmt.Sprintf("%v", stackShallow(recordField(reqArg, "Method", "method"))))
 	if method == "" {
 		method = "GET"
 	}
-	url := fmt.Sprintf("%v", recordField(reqArg, "Url", "url"))
-	body := fmt.Sprintf("%v", recordField(reqArg, "Body", "body"))
+	url := fmt.Sprintf("%v", stackShallow(recordField(reqArg, "Url", "url")))
+	body := fmt.Sprintf("%v", stackShallow(recordField(reqArg, "Body", "body")))
 	headers := recordField(reqArg, "Headers", "headers")
 	minRemainingMs := 0 // Http.withMinRemaining
 	if m := recordField(reqArg, "MinRemaining", "minRemaining"); m != nil {
@@ -538,6 +540,7 @@ func HttpStream_open(reqArg any) any {
 	egress := httpEgressFromRecord(reqArg) // Http.allowMetadata / publicOnly / allowPrivate
 
 	return func() any {
+		StackGuard()
 		// A Task.timeout deadline refuses the open before it is sent, as
 		// Http.request does (task_deadline_outbound.go).
 		if r := httpDeadlineRefusal("Http.Stream.open", minRemainingMs); r != nil {
@@ -636,6 +639,7 @@ func HttpStream_open(reqArg any) any {
 func HttpStream_forEachChunk(sidArg any, bodyArg any) any {
 	id := asInt64(sidArg)
 	return func() any {
+		StackGuard()
 		sess := currentLiveSession()
 		sh := lookupStream(sess, id)
 		if sh == nil {

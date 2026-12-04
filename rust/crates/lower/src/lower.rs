@@ -1251,6 +1251,11 @@ fn lower_program_impl(
     // not a fatal Go stack overflow. After the view-memo clones, so they are
     // guarded like any other function.
     rec_depth::guard_recursion(&mut funcs);
+    // The stack byte guard (`rec_depth::guard_stack`): `rt.StackGuard()` at
+    // the entry of every function and closure that may take part in a
+    // recursion the depth twins cannot count (a call through a function
+    // value, a callback into the runtime, a recursive group of generics).
+    rec_depth::guard_stack(&mut funcs);
     items.extend(funcs);
     items.extend(auto_codec_item);
     // Last: a shape-only rewrite, after every pass that reads the IIFE

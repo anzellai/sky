@@ -41,6 +41,7 @@ var frameAncestorsEnvOnce sync.Once
 // frameAncestorsEnvIgnored logs, once, a SKY_LIVE_FRAME_ANCESTORS value: the
 // env may not widen who frames the app (code only, App.withFrameAncestors).
 func frameAncestorsEnvIgnored() {
+	StackGuard()
 	v := strings.TrimSpace(skyGetenv("LIVE_FRAME_ANCESTORS"))
 	if v == "" {
 		return
@@ -177,6 +178,7 @@ func (w *securityHeaderWriter) fill() {
 }
 
 func (w *securityHeaderWriter) WriteHeader(code int) {
+	StackGuard()
 	if code >= 200 || code == http.StatusSwitchingProtocols {
 		w.fill()
 	}
@@ -184,11 +186,13 @@ func (w *securityHeaderWriter) WriteHeader(code int) {
 }
 
 func (w *securityHeaderWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	w.fill()
 	return w.ResponseWriter.Write(b)
 }
 
 func (w *securityHeaderWriter) Flush() {
+	StackGuard()
 	w.fill()
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
@@ -198,6 +202,7 @@ func (w *securityHeaderWriter) Flush() {
 func (w *securityHeaderWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *securityHeaderWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	StackGuard()
 	w.done = true
 	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
 		return h.Hijack()

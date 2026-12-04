@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -165,8 +166,8 @@ func tracesFromResource(rs []*tracepb.ResourceSpans) []pendingItem {
 		svc := serviceNameOf(r.GetResource())
 		for _, ss := range r.GetScopeSpans() {
 			for _, sp := range ss.GetSpans() {
-				start := time.Unix(0, int64(sp.GetStartTimeUnixNano())).UTC()
-				end := time.Unix(0, int64(sp.GetEndTimeUnixNano())).UTC()
+				start := otlpTime(sp.GetStartTimeUnixNano())
+				end := otlpTime(sp.GetEndTimeUnixNano())
 				out = append(out, pendingItem{
 					kind:        signalSpan,
 					serviceName: svc,
@@ -242,9 +243,9 @@ func logsFromResource(rl []*logspb.ResourceLogs) []pendingItem {
 		svc := serviceNameOf(r.GetResource())
 		for _, sl := range r.GetScopeLogs() {
 			for _, rec := range sl.GetLogRecords() {
-				ts := time.Unix(0, int64(rec.GetTimeUnixNano())).UTC()
+				ts := otlpTime(rec.GetTimeUnixNano())
 				if ts.IsZero() || rec.GetTimeUnixNano() == 0 {
-					ts = time.Unix(0, int64(rec.GetObservedTimeUnixNano())).UTC()
+					ts = otlpTime(rec.GetObservedTimeUnixNano())
 				}
 				if ts.IsZero() {
 					ts = time.Now().UTC()
@@ -349,7 +350,7 @@ func metricsFromResource(rm []*metricspb.ResourceMetrics) []pendingItem {
 					}
 				case *metricspb.Metric_Histogram:
 					for _, dp := range d.Histogram.GetDataPoints() {
-						ts := time.Unix(0, int64(dp.GetTimeUnixNano())).UTC()
+						ts := otlpTime(dp.GetTimeUnixNano())
 						out = append(out, pendingItem{
 							kind:        signalMetric,
 							serviceName: svc,
@@ -368,7 +369,7 @@ func metricsFromResource(rm []*metricspb.ResourceMetrics) []pendingItem {
 }
 
 func numberPointToItem(svc, name, mtype string, dp *metricspb.NumberDataPoint) pendingItem {
-	ts := time.Unix(0, int64(dp.GetTimeUnixNano())).UTC()
+	ts := otlpTime(dp.GetTimeUnixNano())
 	val := dp.GetAsDouble()
 	if v, ok := dp.GetValue().(*metricspb.NumberDataPoint_AsInt); ok {
 		val = float64(v.AsInt)
@@ -628,4 +629,13 @@ func parseNanosString(s string) time.Time {
 		return time.Now().UTC()
 	}
 	return time.Unix(0, n).UTC()
+}
+
+// otlpTime turns an OTLP uint64 nanosecond timestamp into a UTC time. A value
+// past math.MaxInt64 is clamped instead of wrapping to a negative int64.
+func otlpTime(ns uint64) time.Time {
+	if ns > math.MaxInt64 {
+		ns = math.MaxInt64
+	}
+	return time.Unix(0, int64(ns)).UTC()
 }

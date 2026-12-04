@@ -28,6 +28,13 @@ import (
 // split (auto-split.md §16), which keeps a client's retry on the same replica.
 // The key includes the session cookies (`sky_spa`, and the legacy `sky_sid`),
 // so one client cannot read another's cached answer by replaying its id.
+//
+// A request with NO session cookie is never cached (v0.32.6). Its key was the
+// path and rid alone, so for ten minutes anyone who sent that rid got the first
+// client's answer, Set-Cookie included: a session minted for someone else. The
+// cookie value is the one thing only the original client holds, so without it
+// there is nothing to bind the answer to. Such a retry runs again, which is
+// safe: a request with no session has no session state to apply twice.
 
 const (
 	spaRpcDedupeCap = 4096
@@ -68,6 +75,7 @@ func newSpaRpcDedupeCache(capacity int, ttl time.Duration) *spaRpcDedupeCache {
 // claim returns the entry for key and whether the caller is the FIRST request
 // with it (and so must run the handler and fill the entry).
 func (c *spaRpcDedupeCache) claim(key string) (*spaRpcDedupeEntry, bool) {
+	StackGuard()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
@@ -96,6 +104,7 @@ type spaRpcDedupeSlot struct {
 // below the entry cap, so every answer stayed in memory until 4096 newer ones
 // pushed it out (H-7).
 func (c *spaRpcDedupeCache) evict() {
+	StackGuard()
 	now := c.now()
 	kept := c.order[:0]
 	over := len(c.order) - c.cap
@@ -142,7 +151,8 @@ func (c *spaRpcDedupeCache) fill(e *spaRpcDedupeEntry, status int, header http.H
 }
 
 // spaRpcDedupeKey returns the cache key for a request, or "" when the request
-// is not a tagged auto-split RPC (it then bypasses the cache entirely).
+// is not a tagged auto-split RPC or carries no session cookie (it then
+// bypasses the cache entirely).
 func spaRpcDedupeKey(r *http.Request) string {
 	if r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, "/_rpc/") {
 		return ""
@@ -156,9 +166,15 @@ func spaRpcDedupeKey(r *http.Request) string {
 	// pre-v0.27 browser still sends.
 	sid := ""
 	for _, name := range []string{hostCookiePrefix + spaSessionCookieName, spaSessionCookieName, spaLegacySessionCookieName} {
-		if ck, err := r.Cookie(name); err == nil {
-			sid += ck.Value + "\x00"
+		if ck, err := r.Cookie(name); err == nil && ck.Value != "" {
+			sid += name + "=" + ck.Value + "\x00"
 		}
+	}
+	if sid == "" {
+		// No session cookie: the answer may carry a freshly minted
+		// Set-Cookie, and nothing ties a replay to the client it was minted
+		// for. Run it again instead.
+		return ""
 	}
 	return sid + "\x00" + r.URL.Path + "\x00" + rid
 }
@@ -171,6 +187,7 @@ type spaRpcRecorder struct {
 }
 
 func (w *spaRpcRecorder) WriteHeader(code int) {
+	StackGuard()
 	if w.status == 0 {
 		w.status = code
 	}
@@ -178,6 +195,7 @@ func (w *spaRpcRecorder) WriteHeader(code int) {
 }
 
 func (w *spaRpcRecorder) Write(p []byte) (int, error) {
+	StackGuard()
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}

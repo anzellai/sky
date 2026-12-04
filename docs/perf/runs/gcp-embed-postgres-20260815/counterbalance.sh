@@ -4,7 +4,7 @@
 set -u
 SD=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/pgbench
 IP=34.59.219.179
-GC="--project settleby --zone us-central1-a"
+GC="--project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a"
 HOLD=60; RAMP=20; WARM=5
 OUT="$SD/counterbalance.tsv"
 mkdir -p "$SD/json" "$SD/samples"

@@ -3772,7 +3772,7 @@ witness    = "value"
 axes       = { edge = "nominal", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSJ9._EcUsalm3HB8fiInqvnvLgcAJUDMbPwG8idbTrQ9n_0|{"sub":"u1"}|{"iss":"iss1","aud":"aud1","iat":5,"jti":"id1","role":"admin"}"
+stdout     = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSJ9.odr_wZgScGcF25GOXiKo5y6EYJmmAztIkVSUqmlSrpY|{"sub":"u1","exp":2000000000}|{"iss":"iss1","aud":"aud1","iat":5,"jti":"id1","role":"admin","exp":2000000000}"
 
 [[case]]
 id         = "stdlib_edge/empty-jwt"
@@ -3785,7 +3785,7 @@ witness    = "value"
 axes       = { edge = "empty", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "{}|{}"
+stdout     = "{"exp":2000000000}|encoded"
 
 [[case]]
 id         = "stdlib_edge/boundary-jwt"
@@ -3798,7 +3798,7 @@ witness    = "value"
 axes       = { edge = "boundary", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "{"exp":100}|E|{"nbf":100}|E"
+stdout     = "{"exp":100}|E|{"nbf":100,"exp":2000000000}|E|E"
 
 [[case]]
 id         = "stdlib_edge/unicode-jwt"
@@ -3811,7 +3811,7 @@ witness    = "value"
 axes       = { edge = "unicode", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "{"sub":"世界"}"
+stdout     = "{"sub":"世界","exp":2000000000}"
 
 [[case]]
 id         = "stdlib_edge/failure-jwt"
@@ -3824,7 +3824,7 @@ witness    = "value"
 axes       = { edge = "failure", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "E|E|E|E|E"
+stdout     = "E|E|E|E|E|E|E"
 
 [[case]]
 id         = "stdlib_edge/nominal-codec"

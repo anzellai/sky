@@ -109,7 +109,8 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
 * [`skylive/`](skylive/): Sky.Live (TEA, SSE, sessions, routing). Start with
   [`skylive/overview.md`](skylive/overview.md).
 * [`skyspa/`](skyspa/): Sky.Spa, client-side TEA in wasm. Start with
-  [`skyspa/overview.md`](skyspa/overview.md).
+  [`skyspa/overview.md`](skyspa/overview.md). Server-only data for each
+  session (`Std.Session`): [`skyspa/session-state.md`](skyspa/session-state.md).
 * [`skyui/`](skyui/): `Std.Ui`, the typed layout DSL with no CSS.
 * [`skytui/`](skytui/): the terminal backend for `Std.Ui`.
 * [`skywebview/`](skywebview/): the native desktop window.

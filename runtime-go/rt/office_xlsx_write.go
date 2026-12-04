@@ -395,6 +395,7 @@ func xlsxSheetsIn(sheets any) []xlsxSheetIn {
 
 // xlsxCheckName applies Excel's sheet name rules.
 func xlsxCheckName(name string, seen map[string]bool) any {
+	StackGuard()
 	bad := func(why string) any {
 		return officeError(officeCodeSheetName, "Xlsx.write: the sheet name "+strconv.Quote(name)+" "+why,
 			[2]string{"name", name})
@@ -539,6 +540,7 @@ func xlsxWriteAll(sheets []xlsxSheetIn) (string, any) {
 
 // xlsxSheetXml writes one worksheet part.
 func xlsxSheetXml(s xlsxSheetIn, selected bool, styles *xlsxStyles, strs *[]string, strIx map[string]int) (string, any) {
+	StackGuard()
 	q := strconv.Quote(s.name)
 	if len(s.rows) > xlsxMaxRows {
 		return "", officeError(officeCodeTooManyRows,
@@ -710,6 +712,7 @@ func xlsxSheetXml(s xlsxSheetIn, selected bool, styles *xlsxStyles, strs *[]stri
 
 // xlsxCellXml writes one <c>.
 func xlsxCellXml(o *officeXml, sheet string, ri, ci int, c xlsxCell, styles *xlsxStyles, strs *[]string, strIx map[string]int) any {
+	StackGuard()
 	ref := xlsxCellName(ri, ci)
 	st := c.style
 	if c.kind == xlsxKindDate && st.format == "" {

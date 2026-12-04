@@ -5,7 +5,7 @@ Analysis and every stated condition live in
 "Embedded PostgreSQL, measured". These are the files it was derived from.
 
 The target was `sky-bench-embed` (**e2-small**), `us-central1-a`, project
-`settleby`, running `examples/26-ui-showcase` built from `8e166eaf`
+`<gcp-project>`, running `examples/26-ui-showcase` built from `8e166eaf`
 (`feat/embedded-postgres`). The instance was deleted; see `teardown.txt`.
 
 ## The three configurations

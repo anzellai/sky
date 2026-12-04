@@ -347,7 +347,7 @@ RFC §5.1's `lower :: LowerCtx → ExpectedType → Can.Expr → TypedGoExpr`. R
 - [ ] `scripts/verify-cli.sh` green
 - [ ] `examples/13-skyshop` build time within ±3% of baseline
 - [ ] `examples/13-skyshop` emitted main.go size within ±3% of baseline
-- [ ] skydeploy clean build
+- [ ] a private deploy platform clean build
 
 ### Documentation
 

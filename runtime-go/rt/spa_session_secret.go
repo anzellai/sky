@@ -34,7 +34,7 @@ import (
 // replicas. A horizontally-scaled deployment MUST set it (every replica must
 // verify with the same key). When unset, a single node mints and persists a
 // secret, so a lone VM works with no configuration.
-const spaSessionSecretEnv = "SKY_SPA_SESSION_SECRET"
+const spaSessionSecretEnv = "SKY_SPA_SESSION_SECRET" // #nosec G101 -- a name or a fixture value, not a credential
 
 // The minimum key length Std.Auth enforces (db_auth.go coerceAuthSecret). A
 // shorter operator-supplied secret is refused rather than silently accepted.
@@ -64,6 +64,7 @@ var (
 // generated backend hands it straight to Auth.signToken / verifyToken and never
 // reveals it.
 func Spa_sessionSecret(_ any) any {
+	StackGuard()
 	spaSessionSecretOnce.Do(func() {
 		spaSessionSecretVal = resolveSpaSessionSecret()
 		spaSessionSecretResolved.Store(true)
@@ -80,6 +81,7 @@ var spaSessionSecretResolved atomic.Bool
 // the process is not a Sky.Spa backend or the token does not verify. It never
 // resolves the key itself: a request to another kind of app must not mint one.
 func verifiedSpaSessionOf(r *http.Request) string {
+	StackGuard()
 	if r == nil {
 		return ""
 	}
@@ -186,7 +188,7 @@ func resolveSpaSessionSecret() string {
 			}
 		}
 	}
-	if b, err := os.ReadFile(path); err == nil && len(b) >= spaSessionSecretMinBytes {
+	if b, err := os.ReadFile(path); err == nil && len(b) >= spaSessionSecretMinBytes { // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 		return string(b)
 	}
 	raw := make([]byte, 32)

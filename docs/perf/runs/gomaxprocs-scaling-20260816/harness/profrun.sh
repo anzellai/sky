@@ -15,7 +15,7 @@ S=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-9
 # xtask's `every_lib_source_line_names_a_file_that_exists`.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
 source "$REPO_ROOT/scripts/lib/with-timeout.sh"
-GP=(--project settleby --zone us-central1-a)
+GP=(--project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a)
 APPIP=10.128.0.11
 GMP="$1"; N="$2"; SUF="$3"
 DUR=60; RAMP=15; WARM=8

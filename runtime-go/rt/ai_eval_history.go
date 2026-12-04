@@ -85,15 +85,16 @@ func aiStoredEvals(limit int) []aiEvalRecord {
 }
 
 func aiReadEvalRuns(conn *sql.DB, limit int) []aiEvalRecord {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	rows, err := conn.QueryContext(ctx,
-		"SELECT digest, suite, candidate, passed, failed, errors, pass_rate, p95_latency_ms, created_at, console "+
+		"SELECT digest, suite, candidate, passed, failed, errors, pass_rate, p95_latency_ms, created_at, console "+ // #nosec G202 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 			"FROM _sky_ai_eval_runs ORDER BY created_at DESC LIMIT "+strconv.Itoa(limit))
 	if err != nil {
 		// An older table without the console column still lists its runs.
 		rows, err = conn.QueryContext(ctx,
-			"SELECT digest, suite, candidate, passed, failed, errors, pass_rate, p95_latency_ms, created_at, '' "+
+			"SELECT digest, suite, candidate, passed, failed, errors, pass_rate, p95_latency_ms, created_at, '' "+ // #nosec G202 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 				"FROM _sky_ai_eval_runs ORDER BY created_at DESC LIMIT "+strconv.Itoa(limit))
 		if err != nil {
 			return nil
@@ -126,6 +127,7 @@ func aiReadEvalRuns(conn *sql.DB, limit int) []aiEvalRecord {
 // aiMergeEvals joins the ring (this process's runs) with the stored runs,
 // one row per run digest (the ring's copy wins), newest first, at most max.
 func aiMergeEvals(ring, stored []aiEvalRecord, max int) []aiEvalRecord {
+	StackGuard()
 	seen := map[string]bool{}
 	var out []aiEvalRecord
 	for _, r := range ring {

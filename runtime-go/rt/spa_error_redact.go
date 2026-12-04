@@ -39,7 +39,7 @@ func errorClientDetail() bool {
 func Error_logForRef(full any) any {
 	text, _ := full.(string)
 	if text == "" && full != nil {
-		text = fmt.Sprint(full)
+		text = fmt.Sprint(stackShallow(full))
 	}
 	ref := newErrorRef()
 	logEmit(logLevelError, "error", "sky.spa: error redacted for the client", map[string]any{

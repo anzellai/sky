@@ -1,0 +1,80 @@
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Task as Task
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Codec as Codec exposing (Codec)
+import Sky.Core.Time as Time
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+type alias Basket =
+    { items : List String
+    , coupon : String
+    }
+
+
+basketCodec : Codec Basket
+basketCodec =
+    Codec.auto { items = [], coupon = "" }
+
+type alias Model =
+    { count : Int
+    , note : String
+    }
+
+type Msg
+    = Add String
+    | Show
+    | Counted (Result Error Int)
+    | Bump
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { count = 0, note = "" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Add sku ->
+            ( { model | note = "adding" }
+            , Cmd.perform
+                  (Time.now () |> Task.map (\t -> t + String.length sku))
+                  Counted
+            )
+
+        Show ->
+            ( model, Cmd.perform (Time.now ()) Counted )
+
+        Counted (Ok n) ->
+            ( { model | count = n }, Cmd.none )
+
+        Counted (Err _) ->
+            ( model, Cmd.none )
+
+        Bump ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column [] [ Ui.text (String.fromInt model.count), Ui.text model.note ]
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound "missing"
+
+
+main =
+    App.run app

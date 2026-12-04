@@ -171,7 +171,7 @@ func streamEnter(w http.ResponseWriter, r *http.Request, k streamKind) (release 
 		return func() {}, false
 	}
 	var once sync.Once
-	return func() { once.Do(func() { p.leave(client) }) }, true
+	return func() { StackGuard(); once.Do(func() { p.leave(client) }) }, true
 }
 
 // streamRefuse answers a refused stream: 503, Retry-After, and a JSON body
@@ -291,6 +291,7 @@ func (s *memoryStore) reserveSession(max int, minIdle time.Duration, now time.Ti
 	}
 	var once sync.Once
 	return func() {
+		StackGuard()
 		once.Do(func() {
 			s.mu.Lock()
 			s.reserved--

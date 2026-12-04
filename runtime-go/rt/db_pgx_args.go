@@ -89,6 +89,7 @@ func (e pgArgExecutor) after(query string, marked bool, err error) {
 }
 
 func (e pgArgExecutor) Exec(query string, args ...any) (sql.Result, error) {
+	StackGuard()
 	q, a, marked := e.prepare(query, args)
 	res, err := e.inner.Exec(q, a...)
 	e.after(query, marked, err)
@@ -96,6 +97,7 @@ func (e pgArgExecutor) Exec(query string, args ...any) (sql.Result, error) {
 }
 
 func (e pgArgExecutor) Query(query string, args ...any) (*sql.Rows, error) {
+	StackGuard()
 	q, a, marked := e.prepare(query, args)
 	rows, err := e.inner.Query(q, a...)
 	e.after(query, marked, err)
@@ -103,6 +105,7 @@ func (e pgArgExecutor) Query(query string, args ...any) (*sql.Rows, error) {
 }
 
 func (e pgArgExecutor) QueryRow(query string, args ...any) *sql.Row {
+	StackGuard()
 	q, a, marked := e.prepare(query, args)
 	row := e.inner.QueryRow(q, a...)
 	if marked {

@@ -88,6 +88,7 @@ var termScreenMadeHook func(h *procHandle)
 // read and its resize, which run at once, could leave the screen at the
 // spawn size while the program drew for the widget's size.)
 func (h *procHandle) screen() *procScreen {
+	StackGuard()
 	if sc := h.scr.Load(); sc != nil {
 		return sc
 	}
@@ -186,6 +187,7 @@ func (sc *procScreen) catchUpLocked() []byte {
 // screen lock, and not on the pump: a process that does not read its input
 // must not stall its own output.
 func (sc *procScreen) reply(b []byte) {
+	StackGuard()
 	if len(b) == 0 {
 		return
 	}

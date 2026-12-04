@@ -116,7 +116,7 @@ func (f FormFields) lookup(name string) (string, bool, error) {
 	case nil:
 		return "", false, nil
 	default:
-		return "", true, fmt.Errorf("has a %T value, not text", v)
+		return "", true, fmt.Errorf("has a %T value, not text", stackShallow(v))
 	}
 }
 
@@ -156,6 +156,7 @@ func decodeFormScalar(raw string, t reflect.Type) (reflect.Value, string) {
 
 // decodeFormRecord builds a `target` record from a submitted form, strictly.
 func decodeFormRecord(fields FormFields, target reflect.Type) (reflect.Value, error) {
+	StackGuard()
 	rec := reflect.New(target).Elem()
 	for i := 0; i < target.NumField(); i++ {
 		sf := target.Field(i)

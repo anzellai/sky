@@ -29,13 +29,14 @@ import (
 // mathRandAllowlist: runtime file (relative to runtime-go) → why a
 // predictable generator is acceptable there.
 var mathRandAllowlist = map[string]string{
-	"rt/task_retry.go":   "jitter: spreads Task.retry backoff; predicting it gains nothing",
-	"rt/ai_endpoint.go":  "jitter: spreads the local engine's restart backoff",
-	"rt/http_wasm.go":    "jitter: full-jitter backoff of the Sky.Spa client's re-sends",
-	"rt/jobs/jobs.go":    "jitter: spreads Std.Jobs retry backoff",
-	"rt/spa_fuzz.go":     "seeded fuzz: `sky fuzz` must replay a run from its seed",
-	"rt/test_mode.go":    "seeded fixtures: test mode's SKY_TEST_SEED makes Random repeatable",
-	"rt/ai_tiny_gguf.go": "seeded fixtures: fixed weights of the tiny test model",
+	"rt/task_retry.go":    "jitter: spreads Task.retry backoff; predicting it gains nothing",
+	"rt/ai_endpoint.go":   "jitter: spreads the local engine's restart backoff",
+	"rt/http_wasm.go":     "jitter: full-jitter backoff of the Sky.Spa client's re-sends",
+	"rt/jobs/jobs.go":     "jitter: spreads Std.Jobs retry backoff",
+	"rt/session_state.go": "jitter: full-jitter wait between Std.Session compare and swap retries",
+	"rt/spa_fuzz.go":      "seeded fuzz: `sky fuzz` must replay a run from its seed",
+	"rt/test_mode.go":     "seeded fixtures: test mode's SKY_TEST_SEED makes Random repeatable",
+	"rt/ai_tiny_gguf.go":  "seeded fixtures: fixed weights of the tiny test model",
 }
 
 // mathRandImporters returns every non-test Go file under root that imports

@@ -20,21 +20,21 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 
 | metric | value |
 |---|---|
-| surfaces | 212 |
-| covered by the new corpus (>= Asserted) | 200 |
-| verdict `stronger` | 196 |
+| surfaces | 213 |
+| covered by the new corpus (>= Asserted) | 201 |
+| verdict `stronger` | 197 |
 | verdict `equal` | 16 |
 | verdict `weaker` | 0 |
-| corpus units | 170 |
-| stdlib modules (denominator) | 143 |
-| stdlib entries (denominator) | 3507 |
+| corpus units | 173 |
+| stdlib modules (denominator) | 144 |
+| stdlib entries (denominator) | 3516 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
 | stdlib modules imported by nothing | 9 | 6.3% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1098 | 31.3% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1098 | 31.2% |
 | symbols unreferenced under the generous rule | 980 | 27.9% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 1 | — |
 
@@ -268,6 +268,7 @@ None.
 | `stdlib.Std.Office.Xlsx` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.PubSub` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Qr` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Std.Session` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Spa` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Sub` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Sync` | stdlib | Asserted | Falsified | stronger |
@@ -365,6 +366,7 @@ None.
 | `periodic-loops-recover-per-cycle` | T1 | PROVEN | `runtime.periodic-goroutines` |
 | `reject` | T1 | PROVEN | `compiler.reject` · `compiler.infer` |
 | `roundtrip` | T1 | PROVEN | `compiler.parse` · `lang.constructs` |
+| `runtime-stack-guards` | T1 | PROVEN | `runtime.go-rt` · `runtime.panic-classes` |
 | `shared-world` | T1 | PROVEN | `compiler.shared-world` · `compiler.resolve` |
 | `sky-fmt-check` | T1 | PROVEN | `compiler.fmt` |
 | `sky-suites` | T1 | PROVEN | `lang.constructs` |

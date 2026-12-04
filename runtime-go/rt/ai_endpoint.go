@@ -98,7 +98,7 @@ type aiResolvedAdapter struct {
 // Go code unchanged, so the caller sees exactly what the registry said.
 type aiSkyError struct{ v any }
 
-func (e *aiSkyError) Error() string { return fmt.Sprintf("%v", e.v) }
+func (e *aiSkyError) Error() string { return fmt.Sprintf("%v", stackShallow(e.v)) }
 
 var (
 	aiSlotsMu sync.Mutex
@@ -330,6 +330,7 @@ func (s *aiSlot) post(path, body string) (string, error) {
 
 // postWith is post with the call's facts recorded in f (ai_call_facts.go).
 func (s *aiSlot) postWith(path, body string, f *aiCallFacts) (string, error) {
+	StackGuard()
 	release, waited, err := s.q.acquire()
 	f.setQueueWait(waited)
 	if err != nil {
@@ -477,7 +478,7 @@ func aiBackoff(attempt int, retryAfter time.Duration) time.Duration {
 	if base > 10*time.Second {
 		base = 10 * time.Second
 	}
-	return base/2 + time.Duration(rand.Int63n(int64(base)))
+	return base/2 + time.Duration(rand.Int63n(int64(base))) // #nosec G404 -- retry jitter, not a secret
 }
 
 // aiPostOnce makes one POST and classifies the outcome.
@@ -698,6 +699,7 @@ func Ai_endpointInspect(cfgArg any) any {
 func Ai_endpointWarm(cfgArg any) any {
 	b := parseAiEndpointBuilder(cfgArg)
 	return func() any {
+		StackGuard()
 		s, err := aiSlotFor(b)
 		if err != nil {
 			return aiTaskErr(err)

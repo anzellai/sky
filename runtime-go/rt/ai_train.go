@@ -110,12 +110,12 @@ var aiTrainLauncher = func(cfg map[string]any, runDir, token string) (*exec.Cmd,
 		if err != nil {
 			return nil, err
 		}
-		return exec.Command(bin, args...), nil
+		return exec.Command(bin, args...), nil // #nosec G204 -- a pinned, hash-checked tool or the program itself, with arguments the runtime built
 	}
 	if aiJStr(cfg, "backend") == "fake" {
 		return aiFakeTrainerCommand(runDir, token)
 	}
-	return exec.Command(aiJStr(cfg, "python"), "-I", "-B", filepath.Join(aiJStr(cfg, "driverDir"), "sky_train.py"),
+	return exec.Command(aiJStr(cfg, "python"), "-I", "-B", filepath.Join(aiJStr(cfg, "driverDir"), "sky_train.py"), // #nosec G204 -- a pinned, hash-checked tool or the program itself, with arguments the runtime built
 		"--run", runDir, "--launch", token), nil
 }
 
@@ -147,7 +147,7 @@ func aiWriteFileAtomic(path string, data []byte) error {
 		return err
 	}
 	tmp := path + ".tmp-" + rnd
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return err
 	}
@@ -264,6 +264,7 @@ func Ai_trainHost(_ any) any {
 // silicon, Unsloth on Linux with an NVIDIA GPU). A backend this host cannot
 // run is NoAccelerator, never a silent fallback to another one.
 func aiTrainResolveBackend(code string) (backend, source string, err error) {
+	StackGuard()
 	name := skyEnvName("AI_TRAIN_BACKEND")
 	valid := func(s string) bool {
 		switch strings.ToLower(strings.TrimSpace(s)) {
@@ -349,6 +350,7 @@ type aiTrainShape struct {
 var aiDevShape = aiTrainShape{arch: "qwen2", layers: 24, hidden: 896, intermediate: 4864, qDim: 896, kv: 128, heads: 14, vocab: 151936, params: 494032768}
 
 func aiTrainShapeOf(path string) (aiTrainShape, error) {
+	StackGuard()
 	kv, tensors, err := readGGUFHeader(path)
 	if err != nil {
 		return aiTrainShape{}, err
@@ -436,6 +438,7 @@ func aiTrainServingShape(ctx context.Context, ref string) (aiTrainShape, string,
 func Ai_trainShapes(refArg any) any {
 	ref := AsString(refArg)
 	return func() any {
+		StackGuard()
 		ctx, cancel := context.WithTimeout(context.Background(), aiStartTimeout())
 		defer cancel()
 		s, _, err := aiTrainServingShape(ctx, ref)
@@ -472,7 +475,7 @@ func aiTrainStage(runDir, blob, digest, job string) (map[string]any, error) {
 		return nil, aiTrainFail("cannot create %s: %v", runDir, err)
 	}
 	aiTrainNoteRun(runDir)
-	if b, err := os.ReadFile(filepath.Join(runDir, aiTrainStageFile)); err == nil {
+	if b, err := os.ReadFile(filepath.Join(runDir, aiTrainStageFile)); err == nil { // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		var st struct {
 			Digest      string `json:"digest"`
 			Train, Eval int
@@ -489,7 +492,7 @@ func aiTrainStage(runDir, blob, digest, job string) (map[string]any, error) {
 		return nil, aiFailf(aiChecksumMismatch, "the dataset file %s is sha256 %s, and its version says %s; it changed after it was frozen", blob, got, digest).
 			with("expected", digest).with("actual", got)
 	}
-	in, err := os.Open(blob)
+	in, err := os.Open(blob) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, aiFailf(aiDatasetInvalid, "cannot read %s: %v", blob, err).with("dataset", blob).with("reasons", err.Error())
 	}
@@ -535,7 +538,7 @@ func aiTrainStage(runDir, blob, digest, job string) (map[string]any, error) {
 			return nil, aiTrainFail("cannot write %s: %v", name, err)
 		}
 	}
-	st, _ := json.Marshal(map[string]any{"digest": digest, "train": nTrain, "eval": nEval})
+	st, _ := json.Marshal(stackShallow(map[string]any{"digest": digest, "train": nTrain, "eval": nEval}))
 	if err := aiWriteFileAtomic(filepath.Join(runDir, aiTrainStageFile), st); err != nil {
 		return nil, aiTrainFail("cannot write %s: %v", aiTrainStageFile, err)
 	}
@@ -555,7 +558,7 @@ type aiTrainer struct {
 }
 
 func aiReadTrainer(runDir string) (aiTrainer, bool) {
-	b, err := os.ReadFile(filepath.Join(runDir, aiTrainTrainerFile))
+	b, err := os.ReadFile(filepath.Join(runDir, aiTrainTrainerFile)) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return aiTrainer{}, false
 	}
@@ -608,6 +611,7 @@ func aiTrainerValue(t aiTrainer, attached bool) map[string]any {
 }
 
 func aiTrainLaunch(runDir, driver string) (map[string]any, error) {
+	StackGuard()
 	cfg, err := aiTrainJSON(driver)
 	if err != nil {
 		return nil, aiTrainFail("the driver configuration is not JSON: %v", err)
@@ -630,7 +634,7 @@ func aiTrainLaunch(runDir, driver string) (map[string]any, error) {
 	if accel == "cpu" {
 		cfg["device"] = "cpu"
 	}
-	if b, err := json.Marshal(cfg); err == nil {
+	if b, err := json.Marshal(stackShallow(cfg)); err == nil {
 		driver = string(b)
 	}
 	if err := aiWriteFileAtomic(filepath.Join(runDir, aiTrainDriverFile), []byte(driver)); err != nil {
@@ -698,16 +702,17 @@ func aiTrainEnv(cfg map[string]any) []string {
 }
 
 func aiTrainSpawn(runDir, token string, cfg map[string]any) (int, error) {
+	StackGuard()
 	abs, err := filepath.Abs(runDir)
 	if err != nil {
 		return 0, aiTrainFail("cannot resolve %s: %v", runDir, err)
 	}
-	events, err := os.OpenFile(filepath.Join(abs, aiTrainEventsFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	events, err := os.OpenFile(filepath.Join(abs, aiTrainEventsFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return 0, aiTrainFail("cannot open %s: %v", aiTrainEventsFile, err)
 	}
 	defer events.Close()
-	stderr, err := os.OpenFile(filepath.Join(abs, aiTrainStderrFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	stderr, err := os.OpenFile(filepath.Join(abs, aiTrainStderrFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return 0, aiTrainFail("cannot open %s: %v", aiTrainStderrFile, err)
 	}
@@ -741,7 +746,7 @@ func aiTrainSpawn(runDir, token string, cfg map[string]any) (int, error) {
 // at most limit bytes of them. A line still being written (no newline yet) is
 // left for the next read.
 func aiTrainReadLines(runDir string, offset int64, limit int) ([]string, int64, error) {
-	f, err := os.Open(filepath.Join(runDir, aiTrainEventsFile))
+	f, err := os.Open(filepath.Join(runDir, aiTrainEventsFile)) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, offset, nil
 	}
@@ -806,6 +811,7 @@ func Ai_trainWatch(runArg, offsetArg, waitArg any) any {
 const aiTrainWatchLimit = 4 << 20
 
 func aiTrainWatch(runDir string, offset int64, wait time.Duration) (map[string]any, error) {
+	StackGuard()
 	if wait <= 0 || wait > aiTrainMaxWatch {
 		wait = aiTrainMaxWatch
 	}
@@ -878,7 +884,7 @@ func aiTrainGuardEnd(runDir string, lines []string, offset int64) ([]string, int
 			return lines, offset
 		}
 	}
-	b, err := os.ReadFile(filepath.Join(runDir, aiTrainGuardFile))
+	b, err := os.ReadFile(filepath.Join(runDir, aiTrainGuardFile)) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return lines, offset
 	}
@@ -904,15 +910,15 @@ func aiTrainGuardEnd(runDir string, lines []string, offset int64) ([]string, int
 	if json.Unmarshal(b, &g) != nil || g.Code == "" {
 		g.Code = "ModelTooLarge"
 	}
-	line, _ := json.Marshal(map[string]any{
+	line, _ := json.Marshal(stackShallow(map[string]any{
 		"type": "error", "v": 1, "code": g.Code, "capBytes": g.CapBytes, "peakBytes": g.PeakBytes,
 		"message": fmt.Sprintf("the trainer used %d bytes, over its memory cap of %d bytes; give the job a smaller sequence length, batch or rank, a quantised base, or a larger cap", g.PeakBytes, g.CapBytes),
-	})
+	}))
 	return append(lines, string(line)), offset
 }
 
 func aiTrainStderrTail(runDir string) string {
-	f, err := os.Open(filepath.Join(runDir, aiTrainStderrFile))
+	f, err := os.Open(filepath.Join(runDir, aiTrainStderrFile)) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return ""
 	}
@@ -940,6 +946,7 @@ type aiCheckpoint struct {
 // newest first. A checkpoint that does not match (a torn write, a disk
 // error) is skipped, so a resume falls back to the one before it.
 func aiTrainCheckpoints(runDir string) []aiCheckpoint {
+	StackGuard()
 	root := filepath.Join(runDir, "checkpoints")
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -964,7 +971,7 @@ func aiTrainCheckpoints(runDir string) []aiCheckpoint {
 }
 
 func aiCheckpointVerified(dir string) bool {
-	b, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	b, err := os.ReadFile(filepath.Join(dir, "manifest.json")) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return false
 	}
@@ -1027,6 +1034,7 @@ func Ai_trainCancel(runArg any) any {
 var aiTrainCancelWritten = func(runDir string) {}
 
 func aiTrainCancel(runDir string) (bool, error) {
+	StackGuard()
 	if !fileExists(filepath.Join(runDir, aiTrainJobFile)) {
 		return false, aiFailf(aiNotRegistered, "there is no training run at %s", runDir).with("ref", runDir)
 	}
@@ -1096,7 +1104,7 @@ func aiTrainReadState(runDir string) map[string]any {
 	for i, l := range lines {
 		out[i] = l
 	}
-	result, _ := os.ReadFile(filepath.Join(runDir, aiTrainResultFile))
+	result, _ := os.ReadFile(filepath.Join(runDir, aiTrainResultFile)) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	_, launched := aiReadTrainer(runDir)
 	alive := aiTrainerAlive(t)
 	attempt := t.Attempt
@@ -1130,7 +1138,7 @@ func aiTrainReadState(runDir string) map[string]any {
 // aiTrainAttemptOffset is where the latest attempt's lines start in the
 // events file: the offset of its last `hello` line (0 when there is none).
 func aiTrainAttemptOffset(runDir string) int64 {
-	b, err := os.ReadFile(filepath.Join(runDir, aiTrainEventsFile))
+	b, err := os.ReadFile(filepath.Join(runDir, aiTrainEventsFile)) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return 0
 	}
@@ -1153,7 +1161,7 @@ const aiTrainGenerationFile = "generation"
 // generation is its own durable run, so a failed or cancelled run can start
 // again from its newest checkpoint.
 func aiTrainGeneration(runDir string) int {
-	b, err := os.ReadFile(filepath.Join(runDir, aiTrainGenerationFile))
+	b, err := os.ReadFile(filepath.Join(runDir, aiTrainGenerationFile)) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return 0
 	}
@@ -1213,6 +1221,7 @@ type aiTrainRunEntry struct {
 }
 
 func aiTrainRunsIn(work string) []aiTrainRunEntry {
+	StackGuard()
 	entries, err := os.ReadDir(work)
 	if err != nil {
 		return nil
@@ -1258,7 +1267,7 @@ func Ai_trainFinish(runArg, resultArg any) any {
 // (ai_fake_trainer.go), run synchronously in this process with no step delay.
 // A fakeCrashAt crash leaves no terminal line, as a killed trainer does.
 func aiTrainSimulate(runDir string, cfg map[string]any) error {
-	ev, err := os.OpenFile(filepath.Join(runDir, aiTrainEventsFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	ev, err := os.OpenFile(filepath.Join(runDir, aiTrainEventsFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return aiTrainFail("cannot open %s: %v", aiTrainEventsFile, err)
 	}
@@ -1272,7 +1281,7 @@ func aiTrainSimulate(runDir string, cfg map[string]any) error {
 }
 
 func aiCountLines(path string) int {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return 0
 	}
@@ -1323,7 +1332,7 @@ func aiTrainSimCheckpointFiles(step int) map[string][]byte {
 	for name, data := range files {
 		sums[name] = aiSha256Hex(data)
 	}
-	m, _ := json.Marshal(map[string]any{"step": step, "files": sums})
+	m, _ := json.Marshal(stackShallow(map[string]any{"step": step, "files": sums}))
 	files["manifest.json"] = m
 	return files
 }
@@ -1386,8 +1395,8 @@ func aiTrainSimAdapterFiles(cfg map[string]any) ([]byte, []byte) {
 			tensors[base+".lora_B.weight"] = aiTensor{shape: []int{outDim, rank}, data: make([]float32, outDim*rank)}
 		}
 	}
-	conf, _ := json.Marshal(map[string]any{"peft_type": "LORA", "r": rank, "lora_alpha": aiJNum(cfg, "alpha", 2*rank),
-		"target_modules": targets, "base_model_name_or_path": aiJStr(aiJMap(cfg, "base"), "id"), "task_type": "CAUSAL_LM", "bias": "none"})
+	conf, _ := json.Marshal(stackShallow(map[string]any{"peft_type": "LORA", "r": rank, "lora_alpha": aiJNum(cfg, "alpha", 2*rank),
+		"target_modules": targets, "base_model_name_or_path": aiJStr(aiJMap(cfg, "base"), "id"), "task_type": "CAUSAL_LM", "bias": "none"}))
 	return aiSafetensorsBytes(tensors, map[string]string{"format": "pt"}), conf
 }
 
@@ -1441,8 +1450,12 @@ type aiTrainCloud struct {
 
 func aiTrainReadCloud(runDir string) aiTrainCloud {
 	var c aiTrainCloud
-	if b, err := os.ReadFile(filepath.Join(runDir, aiTrainCloudFile)); err == nil {
-		json.Unmarshal(b, &c)
+	if b, err := os.ReadFile(filepath.Join(runDir, aiTrainCloudFile)); err == nil { // #nosec G304 -- a file under the AI home or a run directory the runtime owns
+		// Unmarshal fills the fields it read before a bad one; a damaged
+		// file is no cloud record, never a partial one.
+		if json.Unmarshal(b, &c) != nil {
+			return aiTrainCloud{}
+		}
 	}
 	return c
 }

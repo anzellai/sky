@@ -125,6 +125,7 @@ func deadlineExceededError(op string, timeoutMs int) any {
 // fails at once without starting the task.
 func Task_timeout(msArg any, task any) any {
 	return func() any {
+		StackGuard()
 		ms := AsInt(msArg)
 		if ms < 0 {
 			ms = 0

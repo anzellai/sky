@@ -1777,11 +1777,17 @@ fn bytes_battery(edge: &str) -> Vec<Check> {
 //
 //   header  = {"alg":"HS256","typ":"JWT"}      (the shape `Jwt.encode` builds)
 //   payload = {"sub":"u1"}                     (the shape `Jwt.subject` builds)
-//   token   = b64url(header) "." b64url(payload) "." b64url(HMAC-SHA256(k, …))
+//   token   = b64url(header) "." b64url(payload) "." b64url(HMAC-SHA256(key, …))
 //
-// computed with `openssl dgst -sha256 -hmac k`. That makes it a genuine
-// third-party oracle for `encode` — RFC 7515's algorithm, not the compiler's
-// answer — which is the strongest form of expectation this corpus admits.
+// computed with `openssl dgst -sha256 -hmac sky-corpus-hs256-key-32-bytes-ok`.
+// That makes it a genuine third-party oracle for `encode` — RFC 7515's
+// algorithm, not the compiler's answer — which is the strongest form of
+// expectation this corpus admits.
+//
+// The key is 32 bytes: since v0.32.6 `Jwt.hs256` refuses a shorter secret
+// (RFC 7518 §3.2), and `Jwt.decode` refuses a token with no `exp`. So every
+// token a decode item verifies carries `exp = 2000000000` (far past the `now`
+// the items pass), and the short-key and no-`exp` cases are failure items.
 //
 // `decode`'s time checks are asserted AT their boundaries, because the module's
 // own source fixes which side of each is inclusive: `exp` fails when
@@ -1790,21 +1796,21 @@ fn bytes_battery(edge: &str) -> Vec<Check> {
 /// The token the generator predicts, computed from RFC 7515 + RFC 4648 outside
 /// this repository. See the battery's note.
 const JWT_HS256_TOKEN: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSJ9.\
-                               _EcUsalm3HB8fiInqvnvLgcAJUDMbPwG8idbTrQ9n_0";
+                               odr_wZgScGcF25GOXiKo5y6EYJmmAztIkVSUqmlSrpY";
 
 fn jwt_battery(edge: &str) -> Vec<Check> {
     match edge {
         "nominal" => vec![
             rs(
                 &["Jwt.encode", "Jwt.hs256", "Jwt.claims", "Jwt.subject"],
-                "Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"k\")) (Jwt.subject \"u1\" Jwt.claims)",
+                "Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) (Jwt.subject \"u1\" Jwt.claims)",
                 Some(JWT_HS256_TOKEN),
             ),
             // `decode` hands back the VERIFIED payload JSON.
             rs(
                 &["Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 tok",
-                Some("{\"sub\":\"u1\"}"),
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 tok",
+                Some("{\"sub\":\"u1\",\"exp\":2000000000}"),
             ),
             // The registered-claim builders, in the order `withClaim` appends.
             rs(
@@ -1815,25 +1821,24 @@ fn jwt_battery(edge: &str) -> Vec<Check> {
                     "Jwt.jwtId",
                     "Jwt.withClaim",
                 ],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 (signed (Jwt.claims |> Jwt.issuer \"iss1\" \
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (signed (Jwt.claims |> Jwt.issuer \"iss1\" \
                  |> Jwt.audience \"aud1\" |> Jwt.issuedAt 5 |> Jwt.jwtId \"id1\" \
-                 |> Jwt.withClaim \"role\" (Encode.string \"admin\")))",
-                Some("{\"iss\":\"iss1\",\"aud\":\"aud1\",\"iat\":5,\"jti\":\"id1\",\"role\":\"admin\"}"),
+                 |> Jwt.withClaim \"role\" (Encode.string \"admin\") |> Jwt.expiresAt 2000000000))",
+                Some("{\"iss\":\"iss1\",\"aud\":\"aud1\",\"iat\":5,\"jti\":\"id1\",\"role\":\"admin\",\"exp\":2000000000}"),
             ),
         ],
         "empty" => vec![
-            // No claims at all is a valid token with an empty JSON object
-            // payload — not an error, and not `null`.
+            // The smallest token `decode` accepts: `exp` and nothing else.
+            rs(
+                &["Jwt.encode", "Jwt.claims", "Jwt.expiresAt"],
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (signed (Jwt.expiresAt 2000000000 Jwt.claims))",
+                Some("{\"exp\":2000000000}"),
+            ),
+            // No claims at all still encodes: `encode` does not require `exp`.
             rs(
                 &["Jwt.encode", "Jwt.claims"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 (signed Jwt.claims)",
-                Some("{}"),
-            ),
-            // An empty secret is a legal HMAC key.
-            rs(
-                &["Jwt.hs256"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"\")) 0 (rok (Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"\")) Jwt.claims))",
-                Some("{}"),
+                "Result.map (\\_ -> \"encoded\") (Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) Jwt.claims)",
+                Some("encoded"),
             ),
         ],
         "boundary" => vec![
@@ -1842,23 +1847,29 @@ fn jwt_battery(edge: &str) -> Vec<Check> {
             // the first.
             rs(
                 &["Jwt.expiresAt", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 99 (signed (Jwt.expiresAt 100 Jwt.claims))",
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 99 (signed (Jwt.expiresAt 100 Jwt.claims))",
                 Some("{\"exp\":100}"),
             ),
             rs(
                 &["Jwt.expiresAt", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 100 (signed (Jwt.expiresAt 100 Jwt.claims))",
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 100 (signed (Jwt.expiresAt 100 Jwt.claims))",
                 None,
             ),
             // `nbf`: `now < nbf` is NOT-YET-VALID, so equality PASSES.
             rs(
                 &["Jwt.notBefore", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 100 (signed (Jwt.notBefore 100 Jwt.claims))",
-                Some("{\"nbf\":100}"),
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 100 (signed (Jwt.notBefore 100 Jwt.claims |> Jwt.expiresAt 2000000000))",
+                Some("{\"nbf\":100,\"exp\":2000000000}"),
             ),
             rs(
                 &["Jwt.notBefore", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 99 (signed (Jwt.notBefore 100 Jwt.claims))",
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 99 (signed (Jwt.notBefore 100 Jwt.claims |> Jwt.expiresAt 2000000000))",
+                None,
+            ),
+            // The key length boundary: 31 bytes is refused, 32 signs (nominal).
+            rs(
+                &["Jwt.hs256", "Jwt.encode"],
+                "Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-31-bytes-n\")) Jwt.claims",
                 None,
             ),
         ],
@@ -1867,18 +1878,22 @@ fn jwt_battery(edge: &str) -> Vec<Check> {
             // survive the round trip exactly.
             rs(
                 &["Jwt.subject", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 (signed (Jwt.subject \"世界\" Jwt.claims))",
-                Some("{\"sub\":\"世界\"}"),
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (signed (Jwt.subject \"世界\" Jwt.claims |> Jwt.expiresAt 2000000000))",
+                Some("{\"sub\":\"世界\",\"exp\":2000000000}"),
             ),
         ],
         "failure" => vec![
             // The security-relevant branches. Each must be `Err`, and a token
             // verifier that returned `Ok` on any of them is a vulnerability
             // rather than a bug.
-            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"wrong\")) 0 tok", None),
-            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 (tok ++ \"x\")", None),
-            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 \"abc\"", None),
-            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 \"\"", None),
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"another-32-byte-key-for-corpus!!\")) 0 tok", None),
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (tok ++ \"x\")", None),
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 \"abc\"", None),
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 \"\"", None),
+            // A correctly signed token with no `exp` is refused by `decode`.
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (signed Jwt.claims)", None),
+            // An empty secret cannot sign (RFC 7518 §3.2: at least 32 bytes).
+            rs(&["Jwt.hs256", "Jwt.encode"], "Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"\")) Jwt.claims", None),
             // RS256 with a key that is not a PEM cannot sign.
             rs(&["Jwt.encode", "Jwt.rs256"], "Jwt.encode (Jwt.rs256 (Secret.unsafeFromString \"not-a-pem\")) Jwt.claims", None),
         ],
@@ -6652,8 +6667,8 @@ fn fixtures(slug: &str) -> &'static str {
         // decode assertions are about DECODE, so an encode failure must not be
         // laundered into a decode `Err` that would pass a `None` expectation.
         "jwt" => {
-            "tok : String\ntok =\n    signed (Jwt.subject \"u1\" Jwt.claims)\n\n\n\
-             signed : Jwt.Claims -> String\nsigned c =\n    rok (Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"k\")) c)\n\n\n\
+            "tok : String\ntok =\n    signed (Jwt.subject \"u1\" Jwt.claims |> Jwt.expiresAt 2000000000)\n\n\n\
+             signed : Jwt.Claims -> String\nsigned c =\n    rok (Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) c)\n\n\n\
              rok : Result Error String -> String\nrok r =\n    case r of\n\
              \x20       Ok v ->\n            v\n\n        Err _ ->\n            \"ENCODE-FAILED\"\n"
         }

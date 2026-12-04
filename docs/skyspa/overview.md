@@ -129,6 +129,14 @@ wrapper.
 > auto-split ([auto-split.md](auto-split.md)). v1 apps follow the discipline by
 > hand, which keeps them forward-compatible with the v2 mechanism.
 
+**Data the browser must not see goes in session state, not the model.** Every
+model field reaches the browser (the seed, the saved model, the RPC answers).
+A value that only server code uses (a server-side price, a fraud score, a
+token of another service) goes into one typed record per session:
+`App.withSessionState (Session.state codec fresh)`, read with `Session.get`
+and changed with `Session.update` in server arms (v0.32.6). See
+[session-state.md](session-state.md).
+
 ## The server boundary — generated, with an explicit low-level form
 
 Under a client `--target` the auto-split derives the boundary for you: an
@@ -661,6 +669,10 @@ on the user's machine → **untrusted**. Therefore, unavoidably:
   the cookie taken before sign-out is refused afterwards. Give the replicas a
   shared store (`[live] store` / `SKY_LIVE_STORE` = `postgres` or `redis`). See
   [Sign-out ends the signed session](auto-split.md#25-sign-out-ends-the-signed-session-v0270).
+- Server-only data lives in session state (`App.withSessionState`,
+  [session-state.md](session-state.md)), never in the model: the build refuses
+  the state type in the model, a `Msg` or a topic (`[E2020]`) and refuses a
+  `Secret` or a crypto key in a server-rendered model.
 - `GET /_sky/sub?topic=…` streams a topic only when the app's own
   `subscriptions`, run on the visitor's verified session model, names it.
   Every other topic gets 403.
@@ -890,6 +902,8 @@ These are real, current scope boundaries — not roadmap optimism:
   computability), the staged plan, and the measured evidence.
 - [auto-split.md](auto-split.md) — the v2 compiler-derived split (`Task`-body
   tracing + the effects-via-`Cmd` dialect).
+- [session-state.md](session-state.md) — server-only data for each session
+  (`Std.Session`).
 - [`examples/60-spa-todos`](../../examples/60-spa-todos) — the worked full-stack
   example.
 - `sky doc Std.App` — the live front-door API (the low-level transport is

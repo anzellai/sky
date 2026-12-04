@@ -120,7 +120,7 @@ func docLoadCatalog(path string) (*docCatalog, error) {
 		return cached.(*docCatalog), nil
 	}
 
-	bytes, err := os.ReadFile(path)
+	bytes, err := os.ReadFile(path) // #nosec G304 -- a path the Sky program or the project named on purpose
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}

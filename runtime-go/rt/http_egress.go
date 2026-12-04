@@ -16,10 +16,13 @@ package rt
 // The policy, checked on the address the socket really connects to:
 //
 //   - Cloud metadata and link-local addresses (169.254.0.0/16, fe80::/10,
-//     fd00:ec2::254, 100.100.100.200) are ALWAYS refused, unless the request
-//     carries Http.allowMetadata (Std.Ai.Cloud.Google and Std.Ai.Store set it
-//     for their metadata-server calls). IPv4-mapped and NAT64 (64:ff9b::/96)
-//     forms of those addresses are refused the same way.
+//     fd00:ec2::254, 100.100.100.200) are ALWAYS refused. A program has no
+//     way to open them: no Http builder, no request field, no environment
+//     variable. The one exception is the stdlib's own metadata-server calls
+//     (Std.Ai.Cloud.Google, Std.Ai.Store), through the Egress_requestMetadata
+//     kernel, which only stdlib code can bind (Sky.Ffi is stdlib-only,
+//     [E1011]). IPv4-mapped and NAT64 (64:ff9b::/96) forms of those
+//     addresses are refused the same way.
 //   - Private ranges are allowed by default. Http.publicOnly (code) or
 //     SKY_HTTP_EGRESS=public (environment; it can only turn the check ON)
 //     refuses loopback, RFC 1918, CGNAT (100.64.0.0/10), ULA (fc00::/7),
@@ -41,8 +44,8 @@ package rt
 // against DNS rebinding through a proxy the proxy itself must refuse metadata
 // addresses. Cloud images usually list 169.254.169.254 in NO_PROXY.
 //
-// One connection pool per policy: a connection opened under Http.allowMetadata
-// is never reused by a request without it.
+// One connection pool per policy: a connection opened by Egress_requestMetadata
+// is never reused by any other request.
 
 import (
 	"context"
@@ -113,6 +116,7 @@ const egressEnvName = "SKY_HTTP_EGRESS"
 var egressEnvWarnOnce sync.Once
 
 func egressEnvPublic() bool {
+	StackGuard()
 	v := strings.ToLower(strings.TrimSpace(procenv.Getenv("SKY_HTTP_EGRESS")))
 	switch v {
 	case "", "default":
@@ -218,7 +222,7 @@ type EgressRefusedError struct {
 func (e *EgressRefusedError) Error() string {
 	switch e.Reason {
 	case "metadata":
-		return "outbound connection to " + e.Addr + " refused: a cloud metadata or link-local address (opt in with Http.allowMetadata)"
+		return "outbound connection to " + e.Addr + " refused: a cloud metadata or link-local address (always refused for application requests)"
 	case "private":
 		return "outbound connection to " + e.Addr + " refused: a private, loopback or reserved address under the public-only policy (Http.publicOnly or SKY_HTTP_EGRESS=public; Http.allowPrivate opens it)"
 	default:
@@ -288,6 +292,7 @@ func skyDialer(rule egressDialRule) *egressDialer {
 // resolve returns the addresses of host that the rule allows. When none is
 // allowed it returns the first refusal.
 func (d *egressDialer) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
+	StackGuard()
 	var addrs []netip.Addr
 	if ip, err := netip.ParseAddr(host); err == nil {
 		addrs = []netip.Addr{ip}
@@ -379,6 +384,7 @@ var egressRuleOperator = egressDialRule{}
 var egressRuleLoopback = egressDialRule{loopbackOnly: true}
 
 func (t *skyEgressTransport) pool(rule egressDialRule) *http.Transport {
+	StackGuard()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if p, ok := t.pools[rule]; ok {
@@ -406,6 +412,7 @@ func (t *skyEgressTransport) pool(rule egressDialRule) *http.Transport {
 
 // RoundTrip sends req through the pool of its rule.
 func (t *skyEgressTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	StackGuard()
 	var rule egressDialRule
 	if t.fixed != nil {
 		rule = *t.fixed
@@ -521,6 +528,7 @@ type skyClientOptions struct {
 
 // newSkyClient is the only http.Client constructor in rt.
 func newSkyClient(o skyClientOptions) *http.Client {
+	StackGuard()
 	tr := o.Transport
 	if tr == nil {
 		tr = skyDefaultEgressTransport()
@@ -559,17 +567,15 @@ func egressRefusalErr(op string, err error) any {
 }
 
 // httpEgressFromRecord reads the `egress` field of a Sky HttpRequest record
-// (Http.allowMetadata / publicOnly / allowPrivate, and the header names
-// withBearer / withApiKey recorded). A record without the field (a build from
-// before v0.32.6) gets the default policy.
+// (Http.publicOnly / allowPrivate, and the header names withBearer /
+// withApiKey recorded). A record without the field (a build from before
+// v0.32.6) gets the default policy. Nothing in the record opens a metadata
+// address: only Egress_requestMetadata sets allowMetadata.
 func httpEgressFromRecord(rec any) egressPolicy {
 	var p egressPolicy
 	e := recordField(rec, "Egress", "egress")
 	if e == nil {
 		return p
-	}
-	if b, ok := recordField(e, "AllowMetadata", "allowMetadata").(bool); ok {
-		p.allowMetadata = b
 	}
 	pub, _ := recordField(e, "PublicOnly", "publicOnly").(bool)
 	priv, _ := recordField(e, "AllowPrivate", "allowPrivate").(bool)

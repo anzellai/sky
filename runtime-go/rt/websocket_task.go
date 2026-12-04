@@ -49,6 +49,7 @@ import (
 // also ends the wait (wsTaskDeadline), consuming no frame and leaving the
 // socket open, as Sync.pop does; once it has passed no frame is taken.
 func wsTaskNext(sh *wsHandle, hasLimit bool, limit time.Duration) (wsTaskOutcome, any) {
+	StackGuard()
 	if left, ok := skyRemaining(); ok && left <= 0 {
 		return wsTaskDeadline, nil
 	}

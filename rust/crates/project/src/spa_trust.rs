@@ -62,6 +62,8 @@ pub struct TrustArm {
     pub writes_whole: bool,
     pub writes: Vec<String>,
     pub effects: Vec<String>,
+    /// What the arm does with the `Std.Session` state (#374).
+    pub session_state: crate::spa_partition::SessionUse,
 }
 
 /// What a server arm (callable or server-internal) writes.
@@ -104,6 +106,23 @@ pub struct TrustInput {
     /// Every constructor of the Msg union the `update` arms name (to check
     /// the names in the two lists).
     pub msg_ctors: BTreeSet<String>,
+    /// The app's `Std.Session` state (`App.withSessionState`, #374), when it
+    /// declares one.
+    pub session_state: Option<TrustSessionState>,
+    /// The model fields client code reads and writes (`view`, `head`,
+    /// `subscriptions`, the client arms); `None` when unknown. Feeds the
+    /// server-only field warning.
+    pub client_reads: Option<BTreeSet<String>>,
+    pub client_writes: Option<BTreeSet<String>>,
+}
+
+/// The session state line of the report.
+#[derive(Clone, Debug)]
+pub struct TrustSessionState {
+    /// The state type as the program names it (`Basket`).
+    pub type_name: String,
+    /// The session store, as far as the build can tell.
+    pub store: String,
 }
 
 /// The gates' verdict.
@@ -338,8 +357,67 @@ pub fn check(input: &TrustInput) -> TrustOutcome {
         out.warnings.push(w);
     }
 
+    session_state_warnings(input, &writers, &mut out.warnings);
     out.report = render_report(input, &writers);
     out
+}
+
+/// The `Std.Session` advice (#374), as warnings:
+///
+/// * a model field that only server arms write and no client code reads
+///   looks like server-only data: it still goes to the browser with the
+///   model, and the session state would keep it on the server;
+/// * an arm that signs in (writes the session field) and writes the session
+///   state loses the write: the change of identity starts a fresh state.
+fn session_state_warnings(
+    input: &TrustInput,
+    writers: &BTreeMap<&str, Vec<&str>>,
+    warnings: &mut Vec<String>,
+) {
+    if let (Some(reads), Some(writes)) = (&input.client_reads, &input.client_writes) {
+        let mut fields: Vec<String> = Vec::new();
+        for f in &input.model_fields {
+            // `page` is the routed page: the client's router reads and writes
+            // it (Std.App ties it to the routes), not code the scan sees.
+            if f == "spaModel_" || f == "page" || input.session.contains(f) {
+                continue;
+            }
+            if writers.contains_key(f.as_str()) && !reads.contains(f) && !writes.contains(f) {
+                fields.push(f.clone());
+            }
+        }
+        if !fields.is_empty() {
+            let state = match &input.session_state {
+                Some(s) => format!("the session state (`{}`)", s.type_name),
+                None => "session state (`|> App.withSessionState st`)".to_string(),
+            };
+            warnings.push(format!(
+                "model field(s) {} are written only by server arms and read by no client \
+                 code, yet they go to the browser with the model. If they are server-only \
+                 data, keep them in {state} and read them in a server branch with \
+                 `Session.get` (docs/skyspa/session-state.md)",
+                ticked(&fields)
+            ));
+        }
+    }
+    if input.session_state.is_none() || input.session.is_empty() {
+        return;
+    }
+    for arm in &input.arms {
+        if !arm.session_state.writes {
+            continue;
+        }
+        let signs_in = arm.writes_whole || arm.writes.iter().any(|w| input.session.contains(w));
+        if signs_in {
+            warnings.push(format!(
+                "the server arm `{}` signs in (it writes the session field `{}`) and writes \
+                 the session state. A change of the signed-in user starts a fresh session \
+                 state, so this write is dropped. Write the state in a later arm, after the \
+                 sign-in answer",
+                arm.ctor, input.session[0]
+            ));
+        }
+    }
 }
 
 fn render_report(input: &TrustInput, writers: &BTreeMap<&str, Vec<&str>>) -> String {
@@ -378,6 +456,12 @@ fn render_report(input: &TrustInput, writers: &BTreeMap<&str, Vec<&str>>) -> Str
             join(input.public_rpc.iter())
         }
     ));
+    if let Some(st) = &input.session_state {
+        r.push_str(&format!(
+            "session state (server only, never sent to the browser): {}, store {}\n",
+            st.type_name, st.store
+        ));
+    }
     r.push_str(&format!(
         "client input (App.withClientInput): {}\n\n",
         if input.client_input.is_empty() {
@@ -448,6 +532,12 @@ fn render_report(input: &TrustInput, writers: &BTreeMap<&str, Vec<&str>>) -> Str
                 join(arm.msg_args.iter())
             }
         ));
+        if input.session_state.is_some() {
+            r.push_str(&format!(
+                "    session state: {}\n",
+                arm.session_state.words()
+            ));
+        }
         r.push_str(&format!(
             "    answers with: {}\n",
             if arm.writes_whole {
@@ -570,6 +660,9 @@ mod tests {
             guard: TrustGuard::None,
             public_rpc: vec![],
             client_input: vec![],
+            session_state: None,
+            client_reads: None,
+            client_writes: None,
         }
     }
 
@@ -640,5 +733,105 @@ mod tests {
             Ok(ListArg::Name("publicMsgs".into()))
         );
         assert!(string_list_at(" [ x ]", 0).is_err());
+    }
+
+    fn with_state(mut i: TrustInput) -> TrustInput {
+        i.session_state = Some(TrustSessionState {
+            type_name: "Basket".into(),
+            store: "postgres".into(),
+        });
+        i
+    }
+
+    #[test]
+    fn session_state_is_not_a_guarded_effect() {
+        // #374: the state is the caller's own session, so an arm that only
+        // reaches it needs no guard and no public listing.
+        assert!(!GUARDED_EFFECTS.iter().any(|(f, _)| *f == "Session"));
+        let i = with_state(input(vec![arm("Add", &[], &[], &["Session"])]));
+        assert!(check(&i).errors.is_empty(), "{:?}", check(&i).errors);
+    }
+
+    #[test]
+    fn the_report_names_the_session_state_and_each_arms_use() {
+        let mut add = arm("Add", &[], &[], &["Session"]);
+        add.session_state = crate::spa_partition::SessionUse {
+            reads: false,
+            writes: true,
+        };
+        let mut show = arm("Show", &[], &[], &["Session"]);
+        show.session_state = crate::spa_partition::SessionUse {
+            reads: true,
+            writes: false,
+        };
+        let plain = arm("Ping", &[], &[], &[]);
+        let o = check(&with_state(input(vec![add, show, plain])));
+        assert!(
+            o.report.contains(
+                "session state (server only, never sent to the browser): Basket, store postgres\n"
+            ),
+            "{}",
+            o.report
+        );
+        for (ctor, words) in [("Add", "writes"), ("Show", "reads"), ("Ping", "none")] {
+            let at = o.report.find(&format!("  {ctor}\n")).expect(ctor);
+            let block = &o.report[at..];
+            let line = block
+                .lines()
+                .find(|l| l.contains("session state:"))
+                .unwrap();
+            assert_eq!(line.trim(), format!("session state: {words}"), "{ctor}");
+        }
+        // No builder: the report is as before (no session state lines).
+        let o = check(&input(vec![arm("Ping", &[], &[], &[])]));
+        assert!(!o.report.contains("session state"), "{}", o.report);
+    }
+
+    #[test]
+    fn an_arm_that_signs_in_and_writes_the_state_is_warned() {
+        let mut sign_in = arm("SignIn", &[], &["session"], &["Session"]);
+        sign_in.session_state = crate::spa_partition::SessionUse {
+            reads: false,
+            writes: true,
+        };
+        let mut i = with_state(input(vec![sign_in]));
+        i.public_rpc = vec!["SignIn".into()];
+        let o = check(&i);
+        assert!(
+            o.warnings.iter().any(|w| w.contains("`SignIn` signs in")),
+            "{:?}",
+            o.warnings
+        );
+    }
+
+    #[test]
+    fn a_field_only_server_arms_write_and_no_client_reads_is_warned() {
+        let mut i = input(vec![arm("Load", &[], &["owner"], &[])]);
+        i.client_reads = Some(BTreeSet::from(["draft".to_string()]));
+        i.client_writes = Some(BTreeSet::from(["draft".to_string()]));
+        let o = check(&i);
+        let w: Vec<&String> = o
+            .warnings
+            .iter()
+            .filter(|w| w.contains("server-only"))
+            .collect();
+        assert_eq!(w.len(), 1, "{:?}", o.warnings);
+        assert!(
+            w[0].contains("`owner`") && w[0].contains("App.withSessionState"),
+            "{}",
+            w[0]
+        );
+        // Read by the view: not server-only, no warning.
+        i.client_reads = Some(BTreeSet::from(["owner".to_string()]));
+        assert!(!check(&i).warnings.iter().any(|w| w.contains("server-only")));
+        // The routed `page` field belongs to the client's router.
+        let mut p = input(vec![arm("Load", &[], &["page"], &[])]);
+        p.model_fields.push("page".into());
+        p.client_reads = Some(BTreeSet::new());
+        p.client_writes = Some(BTreeSet::new());
+        assert!(!check(&p).warnings.iter().any(|w| w.contains("server-only")));
+        // Unknown client reads: no warning.
+        i.client_reads = None;
+        assert!(!check(&i).warnings.iter().any(|w| w.contains("server-only")));
     }
 }

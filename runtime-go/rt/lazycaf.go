@@ -74,13 +74,14 @@ func (c *LazyCaf[T]) Get(compute func() T) T {
 // force is Get's slow path: compute under the lock, unless another goroutine
 // finished while this one waited.
 func (c *LazyCaf[T]) force(compute func() T) T {
+	StackGuard()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.done.Load() {
 		return c.val
 	}
 	var v T
-	runOutsideRequestScope(func() { v = compute() })
+	runOutsideRequestScope(func() { StackGuard(); v = compute() })
 	c.val = v
 	c.done.Store(true)
 	return c.val

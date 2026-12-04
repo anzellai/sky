@@ -1,7 +1,7 @@
 # Parametric-Cfg unannotated `view` repro scratch
 
 Filed as task #521. Real-world panic site:
-`skydeploy/control-plane/src/Editor.sky` pre-2026-06-06.
+`a private control plane/src/Editor.sky` pre-2026-06-06.
 
 ## Symptom
 
@@ -43,7 +43,7 @@ end-to-end.
   callback shapes).
 - `Main.sky` consumes from a separate module via `Std.Live.app` with
   the same `view = Widget.view {...}` pattern that triggers it in
-  skydeploy.
+  a private deploy platform.
 - Build succeeds, but runtime click-event dispatch (via curl POST to
   `/_sky/event`) returned `session not found` — I couldn't get the
   POST body shape right outside the browser. Worth trying with a
@@ -64,7 +64,7 @@ end-to-end.
 
 1. Either extend this repro to trigger the panic in a 2-3 module
    form, OR
-2. Use the pre-fix skydeploy commit as the test fixture (run
+2. Use the pre-fix a private deploy platform commit as the test fixture (run
    the panic case under Playwright, then revert Editor.view's
    annotation and watch it fail).
 3. Trace through `Sky.Build.Compile` + `Sky.Type.Monomorphise` —

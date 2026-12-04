@@ -214,9 +214,25 @@ under `.skyapp/`): the guard and what it reads, the session field, the two
 lists, and per callable Msg who may call it, what it reaches, the client model
 fields it reads, its Msg arguments and the fields it answers with; then every
 model field, marked session, server-written or client only. Every model field
-reaches the browser today (the server-rendered seed, the saved model and the
-RPC answers); a field that never leaves the server is roadmap issue
-[#374](https://github.com/anzellai/sky/issues/374).
+reaches the browser (the server-rendered seed, the saved model and the RPC
+answers). Data that must never leave the server goes into session state
+(`App.withSessionState`, [session-state.md](session-state.md), v0.32.6): the
+report names the state type and its store, and says for each callable Msg
+whether it reads or writes the state.
+
+**Session state (v0.32.6).** `Session.get` / `Session.update` are server
+effects, so an arm that calls them is a server arm. The state type never
+crosses the wire: the checker refuses it in the model, in a `Msg` payload and in
+a topic (`[E2020]`), and the split's codec resolver refuses it on every wire
+type (one never-on-wire set with the device keys of
+`App.withClientCrypto`). Client code (`view`, `subscriptions`, a client arm)
+that reaches `Session` is a build error naming the definition. A `Secret` or a
+crypto key in the model of a server-rendered client app (other than a device
+key) is a build error whose fix is session state. Session state is not an authorisation effect (it is not in the guarded
+set): a caller reaches only its own session's record. The report warns about a
+model field only server arms write and no client code reads (a candidate for
+session state), and about an arm that changes the signed session and writes
+the state in the same step.
 
 Sky's typed secrets (`Auth.signToken` takes `String`, never `any`), `Std.Auth`,
 and the prod gate carry over unchanged.
@@ -1206,7 +1222,10 @@ Sky.Live in Chromium and WebKit. The contract is documented for app authors in
 **Retry without a second effect.** Each request carries `?rid=<id>`; a retry
 re-sends the same id. The backend answers a repeated id from the response it
 already produced (`spa_rpc_dedupe.go`: bounded cache, keyed by the session cookie + path
-+ id), so a request whose response was lost is never run twice. A network
++ id), so a request whose response was lost is never run twice. A request with
+no session cookie is not cached: its answer can carry a newly minted
+`Set-Cookie`, and nothing ties a replay to the client it was minted for. Such a
+retry runs again, and it has no session state to apply twice. A network
 failure keeps the RPC in flight (a hold RPC keeps later Msgs waiting) and is
 reported to the app at once; the Retry overlay re-runs every failed perform in
 failure order (`spaRetryQueue`).
@@ -1347,6 +1366,19 @@ command that reaches server-only bindings runs through the init RPC (§20).
 **`update` without `case msg of`.** A wholly pure `update` with no `case` runs in
 the client as written. One that reaches a server effect fails with a message
 naming the change (write `update msg model = case msg of …`).
+
+**Session state in RPCs (v0.32.6).** With `App.withSessionState` the backend
+runs every RPC, the init RPC, the sign-out route, every server-rendered page
+and every `App.api` handler inside the request's session state scope
+(`Spa_sessionStateScope`). Without the builder the backend is byte for byte
+what it was. An arm that uses session state follows the rules above unchanged:
+no new hold rule, and its model write needs the answer like any server arm. A
+retried request id that carries the session cookie is answered from the dedupe
+cache, so `Session.update` runs once. During the SSR settle `Session.get` runs and `Session.update` is
+suppressed (a GET never writes), so that command runs once on the client. The
+scope verifies the cookie only at the first `Session` call, reads the store at
+most once per request and writes once per `update`. See
+[session-state.md](session-state.md).
 
 ## 21. RPC and push security
 
@@ -1836,6 +1868,20 @@ in-memory fallback with a warning.
 **Cost.** One store read per verified request (a primary-key lookup on sqlite
 or postgres, a `GET` on redis). A request with no session cookie reads
 nothing.
+
+**Session state ends with the session (v0.32.6).** An app with
+`App.withSessionState` keeps one state record per session id in the same store
+(table `sky_session_state` on sqlite and postgres, hash `sky:state:<sid>` on
+redis). Sign-out writes the ended alias first, then deletes the record. The
+store's read and first write both refuse an ended id, so a copy of the cookie
+taken before sign-out cannot read or recreate it (that request starts a new
+anonymous session). A change of signed identity deletes the old id's record.
+A visitor with no cookie gets an anonymous `sky_spa` (an id, no claims) at the
+first `Session.update` or on the first page, sent with `Cache-Control: private,
+no-store`. In production, an explicit `memory` store together with a shared
+`SKY_SPA_SESSION_SECRET` (several replicas) refuses to start, because each
+replica would keep its own state. A single `sqlite` instance is accepted. See
+[session-state.md](session-state.md).
 
 Tests: the Go unit tests in `runtime-go/rt/spa_session_revocation_test.go`
 (sign-out refuses the copied cookie, the id is kept for the same projection and

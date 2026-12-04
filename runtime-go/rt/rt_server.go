@@ -105,6 +105,7 @@ func dispatchSkyHandler(w http.ResponseWriter, req *http.Request, handler any, p
 // of its Server.withMaxBody / withMaxUpload settings) and its kind, which
 // pick the body limit (body_limits.go).
 func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handler any, paramNames []string, ticket *admissionTicket, route routeRef) {
+	StackGuard()
 	// The mux set req.Pattern. Record it now, so a panic report and
 	// Middleware.withLogging inside the handler see the route template, not
 	// the raw path (telemetry_url.go).
@@ -388,6 +389,7 @@ type spaNotFoundInterceptWriter struct {
 }
 
 func (w *spaNotFoundInterceptWriter) WriteHeader(code int) {
+	StackGuard()
 	if code == http.StatusNotFound {
 		w.swallowed404 = true
 		return
@@ -396,6 +398,7 @@ func (w *spaNotFoundInterceptWriter) WriteHeader(code int) {
 }
 
 func (w *spaNotFoundInterceptWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	if w.swallowed404 {
 		// Discard the file server's 404 body; the fallback writes the real one.
 		return len(b), nil
@@ -440,6 +443,7 @@ func spaStaticFallbackHandler(fileHandler http.Handler, notFound any) http.Handl
 // adds the console and the observability endpoints to it. rootFiles is the
 // file server of the `/` static mount (nil without one), for skyAssetGuard.
 func serverRouteMux(routeList []any) (mux *http.ServeMux, rootFiles http.Handler) {
+	StackGuard()
 	mux = http.NewServeMux()
 	pages := newSpaPageSet(mux)
 	spaPageSets.Store(mux, pages)
@@ -659,7 +663,7 @@ func muxPathKey(path string) string {
 func muxHandleOrSkip(mux *http.ServeMux, pattern string, h http.Handler) (ok bool) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			fmt.Fprintf(os.Stderr, "[sky.http] %s: not registered, another route conflicts: %v\n", pattern, rec)
+			fmt.Fprintf(os.Stderr, "[sky.http] %s: not registered, another route conflicts: %v\n", pattern, stackShallow(rec))
 			ok = false
 		}
 	}()
@@ -683,6 +687,7 @@ func muxHandleOrSkip(mux *http.ServeMux, pattern string, h http.Handler) (ok boo
 // "*" route, or an explicit OPTIONS route), and for Server.rpc routes, which
 // are same-origin by design (rpc_guard.go).
 func registerSharedPathPreflights(mux *http.ServeMux, routeList []any, pathRouteCount map[string]int) {
+	StackGuard()
 	byPath := map[string][]SkyRoute{}
 	var order []string
 	for _, r := range routeList {
@@ -779,6 +784,7 @@ func Server_listen(port any, routes any) any {
 }
 
 func serverListenRun(port any, routes any) any {
+	StackGuard()
 	p := AsInt(port)
 	// The header session transport is Sky.Live's (live_session_header.go). A
 	// Server.rpc route (every Sky.Spa `/_rpc/<Msg>`, and `/_sky/sub`)
@@ -971,7 +977,7 @@ var serverListenStartedHook func(srv *http.Server)
 // an API route: use `Server.rpc` (rpc_guard.go), which keeps the CSRF
 // exemption but checks the request's origin and content type instead.
 func Server_api(spec any, handler any) any {
-	s := fmt.Sprintf("%v", spec)
+	s := fmt.Sprintf("%v", stackShallow(spec))
 	method, pattern := "", s
 	if idx := strings.Index(s, " "); idx > 0 {
 		method = strings.ToUpper(strings.TrimSpace(s[:idx]))
@@ -1121,10 +1127,10 @@ func Server_withCookie(args ...any) any {
 			securifyCookieAttrs("Path=/; HttpOnly; SameSite=Lax")))
 	case 3:
 		name, value, resp := args[0], args[1], args[2]
-		return setCookieHeader(resp, fmt.Sprintf("%v", name), fmt.Sprintf("%v", value), "Path=/; HttpOnly; SameSite=Lax")
+		return setCookieHeader(resp, fmt.Sprintf("%v", stackShallow(name)), fmt.Sprintf("%v", stackShallow(value)), "Path=/; HttpOnly; SameSite=Lax")
 	case 4:
 		name, value, attrs, resp := args[0], args[1], args[2], args[3]
-		return setCookieHeader(resp, fmt.Sprintf("%v", name), fmt.Sprintf("%v", value), fmt.Sprintf("%v", attrs))
+		return setCookieHeader(resp, fmt.Sprintf("%v", stackShallow(name)), fmt.Sprintf("%v", stackShallow(value)), fmt.Sprintf("%v", stackShallow(attrs)))
 	default:
 		return nil
 	}

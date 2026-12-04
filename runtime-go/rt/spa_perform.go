@@ -44,10 +44,12 @@ func spaPerform(task, toMsg any, dispatch func(any)) {
 		if r := recover(); r != nil {
 			logEmit(logLevelError, "error",
 				"Sky.Spa Cmd.perform: task panicked; effect dropped", map[string]any{
-					"panic": fmt.Sprintf("%v", r),
+					"panic": fmt.Sprintf("%v", stackShallow(r)),
 				})
 		}
 	}()
+	StackGuard()
+
 	result := spaRunTask(task)
 	if spaIsNetworkErr(result) {
 		t, tm := task, toMsg
@@ -67,6 +69,7 @@ func spaPerform(task, toMsg any, dispatch func(any)) {
 // re-sends it with the same request id) and reports the Err to the app once.
 // Any other result settles the RPC.
 func spaRpcDeliver(s *spaSched, j *spaRpcJob, result SkyResult[SkyADT, any], run func(any), retry func()) {
+	StackGuard()
 	if spaIsNetworkErr(result) {
 		spaRetryHook(retry)
 		s.report(j, spaApplyToMsg(j.toMsg, result), run)
@@ -88,7 +91,7 @@ func spaRpcDeliver(s *spaSched, j *spaRpcJob, result SkyResult[SkyADT, any], run
 func spaRunRpcTask(j *spaRpcJob) (result SkyResult[SkyADT, any]) {
 	defer func() {
 		if r := recover(); r != nil {
-			ev, _ := ErrUnexpected(fmt.Sprintf("Sky.Spa RPC panicked: %v", r)).(SkyADT)
+			ev, _ := ErrUnexpected(fmt.Sprintf("Sky.Spa RPC panicked: %v", stackShallow(r))).(SkyADT)
 			result = SkyResult[SkyADT, any]{Tag: 1, ErrValue: ev}
 		}
 	}()
@@ -98,6 +101,7 @@ func spaRunRpcTask(j *spaRpcJob) (result SkyResult[SkyADT, any]) {
 // spaApplyToMsg maps a perform/RPC Result to its Msg (typed assertion first,
 // reflect fallback for a non-standard shape).
 func spaApplyToMsg(toMsg any, result SkyResult[SkyADT, any]) any {
+	StackGuard()
 	if tm, ok := toMsg.(func(SkyResult[SkyADT, any]) any); ok {
 		return tm(result)
 	}
@@ -109,6 +113,7 @@ func spaApplyToMsg(toMsg any, result SkyResult[SkyADT, any]) any {
 // Cmd.perform boundary is uniformly `SkyTask[SkyADT, any]`, so the task is
 // invoked by typed assertion; the fallback erases E to any.
 func spaRunTask(task any) SkyResult[SkyADT, any] {
+	StackGuard()
 	switch t := task.(type) {
 	case func() SkyResult[SkyADT, any]:
 		return t()
@@ -126,6 +131,7 @@ func spaRunTask(task any) SkyResult[SkyADT, any] {
 // model was kept, no handler exists). A network Err is not logged: the retry
 // overlay is its signal, and each failed retry reaches this arm again.
 func spaReportRpcFailure(err any) {
+	StackGuard()
 	if k := AdtField(err, 0); EnumTagIs(k, 1) || EnumTagIs(k, 4) { // ErrorKind 1 = Network, 4 = Timeout
 		return
 	}

@@ -228,7 +228,7 @@ func mustStringDisplay(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 var (
@@ -405,6 +405,7 @@ func Db_connect(path any) any {
 		// window above) instead of lying with 200. One probe per unique DB path
 		// — the registry dedup above guarantees single registration.
 		RegisterReadinessProbe("db", func() error {
+			StackGuard()
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			return conn.PingContext(ctx)
@@ -567,7 +568,7 @@ func dbSqliteWalWithoutShm(file string) string {
 // bytes 18 and 19 of its header (the file format read and write versions) are
 // 2 for WAL and 1 for a rollback journal (sqlite.org/fileformat.html, 1.3.3).
 func dbSqliteIsWAL(file string) bool {
-	f, err := os.Open(file)
+	f, err := os.Open(file) // #nosec G304 -- a migration file under the project migrations directory
 	if err != nil {
 		return false
 	}
@@ -688,6 +689,7 @@ func Db_close(db any) any {
 // arise from nested decoders, and stops at the first non-Maybe
 // value so non-nullable args pass through unchanged.
 func dbBindArg(a any) any {
+	StackGuard()
 	if a == nil {
 		return nil
 	}
@@ -815,7 +817,7 @@ func sqlMoneyToString(v any) string {
 	if !ok || adt.SkyName != "Money" || len(adt.Fields) < 2 {
 		// Defensive fallback — render whatever it is via %v rather
 		// than panic, but this shouldn't trigger in practice.
-		return fmt.Sprintf("%v", v)
+		return fmt.Sprintf("%v", stackShallow(v))
 	}
 	amount := sqlDecimalToString(adt.Fields[0])
 	currency := sqlCurrencyToCode(adt.Fields[1])
@@ -829,7 +831,7 @@ func sqlMoneyToString(v any) string {
 func sqlCurrencyToCode(v any) string {
 	adt, ok := v.(SkyADT)
 	if !ok {
-		return fmt.Sprintf("%v", v)
+		return fmt.Sprintf("%v", stackShallow(v))
 	}
 	if adt.SkyName == "CurrencyRaw" && len(adt.Fields) >= 1 {
 		return AsString(adt.Fields[0])
@@ -1066,6 +1068,7 @@ func Db_insertFieldsReturning(db any, table any, setFields any, projection any, 
 			return r
 		}
 		return WithDbSpan(dbSystemOf(db), "insertFieldsReturning", stmtAttr(table), func() any {
+			StackGuard()
 			d, ok := db.(*SkyDb)
 			if !ok {
 				return Err[any, any](ErrInvalidInput("db.insertFieldsReturning: not a Db"))
@@ -1310,6 +1313,7 @@ func dbQueryRows(db any, query any, args any) any {
 func Db_queryDecode(db any, query any, args any, decoder any) any {
 	capDb, capQ, capArgs, capDec := db, query, args, decoder
 	return func() any {
+		StackGuard()
 		resp := AnyTaskRun(dbQueryRows(capDb, capQ, capArgs))
 		r, ok := resp.(SkyResult[any, any])
 		if !ok || r.Tag != 0 {
@@ -1589,7 +1593,7 @@ func Db_unsafeFindWhere(db any, table any, whereClause any, args any) any {
 	if qTable == "" {
 		return Err[any, any](ErrInvalidInput("db.unsafeFindWhere: invalid table name"))
 	}
-	q := fmt.Sprintf("SELECT * FROM %s WHERE %v", qTable, whereClause)
+	q := fmt.Sprintf("SELECT * FROM %s WHERE %v", qTable, stackShallow(whereClause))
 	return Db_query(db, q, args)
 }
 
@@ -1610,7 +1614,7 @@ func Db_findOneByField(db any, table any, field any, value any) any {
 		if qTable == "" {
 			return Err[any, any](ErrInvalidInput("db.findOneByField: invalid table name"))
 		}
-		qField := quoteIdent(fmt.Sprintf("%v", capField))
+		qField := quoteIdent(fmt.Sprintf("%v", stackShallow(capField)))
 		if qField == "" {
 			return Err[any, any](ErrInvalidInput("db.findOneByField: invalid column name"))
 		}
@@ -1643,7 +1647,7 @@ func Db_findManyByField(db any, table any, field any, value any) any {
 	if qTable == "" {
 		return Err[any, any](ErrInvalidInput("db.findManyByField: invalid table name"))
 	}
-	qField := quoteIdent(fmt.Sprintf("%v", field))
+	qField := quoteIdent(fmt.Sprintf("%v", stackShallow(field)))
 	if qField == "" {
 		return Err[any, any](ErrInvalidInput("db.findManyByField: invalid column name"))
 	}
@@ -1761,7 +1765,7 @@ func dbTransactionAttempt(d *SkyDb, capBody any) (any, bool) {
 				if isLoudByDesignPanic(r) {
 					loud = r
 				}
-				result = Err[any, any](ErrUnexpected(fmt.Sprintf("withTransaction: body panicked: %v", r)))
+				result = Err[any, any](ErrUnexpected(fmt.Sprintf("withTransaction: body panicked: %v", stackShallow(r))))
 			}
 		}()
 		result = AnyTaskRun(sky_call(capBody, txDb))
@@ -1856,6 +1860,7 @@ func Db_migrateApply(dbA, pairsA any) any {
 func dbMigrateTask(dbA any, build func(*SkyDb) ([]migEntry, error)) any {
 	return func() any {
 		return WithDbSpan(dbSystemOf(dbA), "migrate", "schema migration", func() any {
+			StackGuard()
 			op := strings.ToLower(strings.TrimSpace(skyGetenv("DB_OP")))
 
 			// fail routes an error value: in `migrate` ops mode it
@@ -1940,6 +1945,7 @@ func migLedgerCheck(e migEntry, prev appliedMigration, seen bool) migLedgerVerdi
 // `kind` column to a ledger that v0.28 or earlier created. Both steps are
 // idempotent, so two processes that migrate at the same time both succeed.
 func migEnsureLedger(d *SkyDb) error {
+	StackGuard()
 	if _, err := d.conn.Exec(
 		`CREATE TABLE IF NOT EXISTS _sky_migrations (` +
 			`name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL, kind TEXT)`,
@@ -2047,7 +2053,7 @@ func dbMigrateCore(d *SkyDb, entries []migEntry, op string, fail func(msg string
 						"' changed after it was applied — checksum mismatch")))
 		case migRestamp:
 			if _, err := d.conn.Exec(
-				"UPDATE _sky_migrations SET checksum = "+d.placeholder(1)+", kind = 'ops' WHERE name = "+
+				"UPDATE _sky_migrations SET checksum = "+d.placeholder(1)+", kind = 'ops' WHERE name = "+ // #nosec G202 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 					d.placeholder(2)+" AND kind IS NULL",
 				e.opsSum, name,
 			); err != nil {
@@ -2110,7 +2116,7 @@ func dbMigrateCore(d *SkyDb, entries []migEntry, op string, fail func(msg string
 			}
 		}
 		if _, err := tx.Exec(
-			"INSERT INTO _sky_migrations (name, checksum, applied_at, kind) VALUES ("+
+			"INSERT INTO _sky_migrations (name, checksum, applied_at, kind) VALUES ("+ // #nosec G202 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 				d.placeholder(1)+", "+d.placeholder(2)+", "+d.placeholder(3)+", "+d.placeholder(4)+")",
 			name, sum, time.Now().UTC().Format(time.RFC3339), kind,
 		); err != nil {
@@ -2194,6 +2200,7 @@ func dbPrintMigrationStatus(applied map[string]appliedMigration, entries []migEn
 // sqlValueAsRowString renders one column of a `Dict String String` row.
 // A SQL NULL (nil, or the Nothing normaliseSqlValue makes of it) is "".
 func sqlValueAsRowString(v any) string {
+	StackGuard()
 	switch x := v.(type) {
 	case nil:
 		return ""
@@ -2211,7 +2218,7 @@ func sqlValueAsRowString(v any) string {
 		// keeps any other time value off the host-zone time.String().
 		return dbTimeText(x, "")
 	default:
-		return fmt.Sprintf("%v", v)
+		return fmt.Sprintf("%v", stackShallow(v))
 	}
 }
 
@@ -2409,6 +2416,7 @@ func verifyPasswordHash(pw, hash string) (ok bool, needsRehash bool) {
 }
 
 func argon2DeriveLen(pw, salt []byte, p argon2Params, keyLen uint32) []byte {
+	StackGuard()
 	held := argon2Gate.acquire(int(p.memoryKiB))
 	defer argon2Gate.release(held)
 	return argon2Key(pw, salt, p.time, p.memoryKiB, p.threads, keyLen)
@@ -2493,6 +2501,7 @@ func AuthK_hashPasswordWith(memoryKiB any, iterations any, parallelism any, pw a
 // bcrypt at an explicit cost. A cost below 10 is refused outside test mode
 // (a test suite may use 4 for speed).
 func Auth_hashPasswordCost(pw any, cost any) any {
+	StackGuard()
 	s, errRes := mustStringTyped(pw, "hashPassword")
 	if errRes != nil {
 		return errRes
@@ -2668,7 +2677,7 @@ func coerceAuthSecret(v any, callerTag string) ([]byte, any) {
 func logAuthBoundaryLeak(callerTag string, v any) {
 	fmt.Fprintf(os.Stderr,
 		"[WARN] auth.boundary kernel=%s goType=%T reason=non-string-arg\n",
-		callerTag, v)
+		callerTag, stackShallow(v))
 }
 
 // authClaimsToMap normalises the `claims` argument of the Auth sign kernels
@@ -2726,7 +2735,7 @@ func Auth_signToken(secret any, claims any, expirySeconds any) any {
 	// Pre-2026-06-10 fix: a bare `claims.(map[string]any)` silently
 	// dropped every claim when the caller passed a typed Dict —
 	// the JWT shipped with only `exp` / `iat` and downstream
-	// claim-based gates (e.g. SkyDeploy's #552 console handshake's
+	// claim-based gates (e.g. a private deploy platform's #552 console handshake's
 	// `slug` claim) saw empty strings, breaking signature-valid
 	// tokens at the application layer.
 	m := authClaimsToMap(claims)
@@ -2928,7 +2937,7 @@ func authRegisterBody(capDb, capEmail, capPw any) any {
 		if !ok || hr.Tag != 0 {
 			return hashResult
 		}
-		q := fmt.Sprintf(
+		q := fmt.Sprintf( // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 			"INSERT INTO users (email, password_hash, created_at) VALUES (%s, %s, %s)",
 			d.placeholder(1), d.placeholder(2), d.placeholder(3),
 		)
@@ -2936,7 +2945,7 @@ func authRegisterBody(capDb, capEmail, capPw any) any {
 			q += " RETURNING id"
 			var id int64
 			if err := d.conn.QueryRow(q,
-				fmt.Sprintf("%v", capEmail),
+				fmt.Sprintf("%v", stackShallow(capEmail)),
 				hr.OkValue,
 				time.Now().Unix(),
 			).Scan(&id); err != nil {
@@ -2945,7 +2954,7 @@ func authRegisterBody(capDb, capEmail, capPw any) any {
 			return Ok[any, any](int(id))
 		}
 		res, err := d.conn.Exec(q,
-			fmt.Sprintf("%v", capEmail),
+			fmt.Sprintf("%v", stackShallow(capEmail)),
 			hr.OkValue,
 			time.Now().Unix(),
 		)
@@ -3047,7 +3056,7 @@ func authAttemptKeys(email, ip string, lim authLimits) []authAttemptKey {
 // authAttemptsExceeded reports whether any key is at or over its limit.
 func authAttemptsExceeded(d *SkyDb, keys []authAttemptKey, lim authLimits, now time.Time) (bool, error) {
 	since := now.Add(-lim.window).Unix()
-	q := fmt.Sprintf("SELECT COUNT(*) FROM sky_auth_attempts WHERE k = %s AND at > %s", d.placeholder(1), d.placeholder(2))
+	q := fmt.Sprintf("SELECT COUNT(*) FROM sky_auth_attempts WHERE k = %s AND at > %s", d.placeholder(1), d.placeholder(2)) // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 	for _, k := range keys {
 		var n int
 		if err := d.conn.QueryRow(q, k.key, since).Scan(&n); err != nil {
@@ -3064,7 +3073,7 @@ func authAttemptsExceeded(d *SkyDb, keys []authAttemptKey, lim authLimits, now t
 var authLastPrune atomic.Int64
 
 func authRecordFailure(d *SkyDb, keys []authAttemptKey, now time.Time) {
-	q := fmt.Sprintf("INSERT INTO sky_auth_attempts (k, at) VALUES (%s, %s)", d.placeholder(1), d.placeholder(2))
+	q := fmt.Sprintf("INSERT INTO sky_auth_attempts (k, at) VALUES (%s, %s)", d.placeholder(1), d.placeholder(2)) // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 	for _, k := range keys {
 		if _, err := d.conn.Exec(q, k.key, now.Unix()); err != nil {
 			logStructured("error", "auth.login.attempt-record-failed", "error", err.Error())
@@ -3142,6 +3151,7 @@ func authLoginTask(db, email, password any, ip string, attempts, windowSeconds i
 	capDb, capEmail, capPw := db, email, password
 	return func() any {
 		return WithAuthSpan("login", func() any {
+			StackGuard()
 			d, ok := capDb.(*SkyDb)
 			if !ok {
 				return Err[any, any](ErrInvalidInput("auth.login: not a Db"))
@@ -3149,7 +3159,7 @@ func authLoginTask(db, email, password any, ip string, attempts, windowSeconds i
 			if err := authEnsureSchema(d); err != nil {
 				return Err[any, any](ErrFfi("auth.login migrate: " + err.Error()))
 			}
-			em := fmt.Sprintf("%v", capEmail)
+			em := fmt.Sprintf("%v", stackShallow(capEmail))
 			pw, _ := capPw.(string)
 			lim := authResolveLimits(attempts, windowSeconds)
 			keys := authAttemptKeys(em, ip, lim)
@@ -3219,7 +3229,7 @@ func authRehash(d *SkyDb, id int, pw string) {
 func Auth_setRole(db any, userId any, role any) any {
 	capDb, capUid, capRole := db, userId, role
 	return func() any {
-		res := AnyTaskRun(Db_updateById(capDb, "users", capUid, map[string]any{"role": fmt.Sprintf("%v", capRole)}))
+		res := AnyTaskRun(Db_updateById(capDb, "users", capUid, map[string]any{"role": fmt.Sprintf("%v", stackShallow(capRole))}))
 		r, ok := res.(SkyResult[any, any])
 		if !ok || r.Tag != 0 {
 			return res
@@ -3241,7 +3251,7 @@ func Auth_setRole(db any, userId any, role any) any {
 // getString/getInt/getBool helpers (which still return Result).
 func Db_getField(fname any, row any) string {
 	row = dbRowOfDict(row)
-	key := fmt.Sprintf("%v", fname)
+	key := fmt.Sprintf("%v", stackShallow(fname))
 	// Typed codegen passes map[string]string when the Sky-side row
 	// type is Dict String String (the Db.query kernel sig). Runtime
 	// still produces map[string]any inside Db_query before coercion,
@@ -3265,7 +3275,7 @@ func Db_getField(fname any, row any) string {
 func Db_getFieldOr(defaultVal any, row any, fname any) any {
 	row = dbRowOfDict(row)
 	if m, ok := row.(map[string]any); ok {
-		if v, exists := m[fmt.Sprintf("%v", fname)]; exists {
+		if v, exists := m[fmt.Sprintf("%v", stackShallow(fname))]; exists {
 			return v
 		}
 	}
@@ -3277,7 +3287,7 @@ func Db_getFieldOr(defaultVal any, row any, fname any) any {
 // so the Sky-side type signature (String, not Result) holds.
 func Db_getString(fname any, row any) string {
 	row = dbRowOfDict(row)
-	key := fmt.Sprintf("%v", fname)
+	key := fmt.Sprintf("%v", stackShallow(fname))
 	if m, ok := row.(map[string]string); ok {
 		if v, exists := m[key]; exists {
 			return v
@@ -3297,7 +3307,7 @@ func Db_getString(fname any, row any) string {
 // go through strconv; any-map values through AsIntOrZero.
 func Db_getInt(fname any, row any) int {
 	row = dbRowOfDict(row)
-	key := fmt.Sprintf("%v", fname)
+	key := fmt.Sprintf("%v", stackShallow(fname))
 	if m, ok := row.(map[string]string); ok {
 		if v, exists := m[key]; exists {
 			n, err := strconv.Atoi(v)
@@ -3329,7 +3339,7 @@ func Db_getInt(fname any, row any) int {
 // on any-map values.
 func Db_getFloat(fname any, row any) float64 {
 	row = dbRowOfDict(row)
-	key := fmt.Sprintf("%v", fname)
+	key := fmt.Sprintf("%v", stackShallow(fname))
 	if m, ok := row.(map[string]string); ok {
 		if v, exists := m[key]; exists {
 			f, err := strconv.ParseFloat(v, 64)
@@ -3369,7 +3379,7 @@ func dbTruthy(s string) bool {
 
 func Db_getBool(fname any, row any) bool {
 	row = dbRowOfDict(row)
-	key := fmt.Sprintf("%v", fname)
+	key := fmt.Sprintf("%v", stackShallow(fname))
 	if m, ok := row.(map[string]string); ok {
 		if v, exists := m[key]; exists {
 			return dbTruthy(v)

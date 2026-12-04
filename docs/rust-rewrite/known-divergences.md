@@ -105,7 +105,7 @@ type-check identically, but whose emitted Go differs such that one compiler's
 output fails `go build` and the other's compiles. These cannot be encoded in the
 check-level gate (both checkers accept), so they are recorded here in prose and
 witnessed by the `build-run` gate (Rust-only build) plus the real-world
-skydeploy control-plane build.
+a private control plane build.
 
 - **C001 — generic kernel used as a first-class value (v0.18.1).** `JsonEnc.list
   identity xs` / any bare reference to a polymorphic kernel (`identity`,
@@ -113,8 +113,8 @@ skydeploy control-plane build.
   (`any(rt.Basics_identity)`), which `go build` rejects — *"cannot use generic
   function without instantiation"*. Rust instantiates the reference
   (`rt.Basics_identity[any]`), so it compiles. Rust is strictly **more capable**
-  here; the oracle never built this shape. Surfaced by the skydeploy control-plane
-  (`Mcp/Prompts.sky`, `Mcp/Resources.sky`). Witnessed by the skydeploy
+  here; the oracle never built this shape. Surfaced by a private control plane
+  (`Mcp/Prompts.sky`, `Mcp/Resources.sky`). Witnessed by the private deploy platform
   control-plane build; it cannot live in the oracle-matched example corpus
   because the oracle rejects it.
 

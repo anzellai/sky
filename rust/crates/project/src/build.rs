@@ -4042,7 +4042,7 @@ fn materialise_rt(src: &Path, dst: &Path, console_needed: bool) -> std::io::Resu
             produced.insert(name_s);
         } else if name_s.ends_with("_test.go") {
             continue;
-        } else if name_s.ends_with(".go") {
+        } else if is_rt_source(&name_s) {
             std::fs::copy(&path, dst.join(&name_s))?;
             produced.insert(name_s);
         }
@@ -4107,14 +4107,22 @@ fn prune_stale_rt(
         let path = entry.path();
         if path.is_dir() {
             std::fs::remove_dir_all(&path)?;
-        } else if name_s.ends_with(".go") {
-            // Only Go sources are ours to remove. A non-`.go` file in here was
-            // not put there by the compiler, so leave it rather than deleting
-            // something whose owner we cannot identify.
+        } else if is_rt_source(&name_s) {
+            // Only Go and assembly sources are ours to remove. Any other file
+            // in here was not put there by the compiler, so leave it rather
+            // than deleting something whose owner we cannot identify.
             std::fs::remove_file(&path)?;
         }
     }
     Ok(())
+}
+
+/// A runtime source file the build compiles: Go, or Go assembly (`rt/stackhi`
+/// reads the goroutine's stack bound in `stackhi_<arch>.s`, the stack byte
+/// guard of `rt/stack_guard.go`). A `.s` file left out is a link error on
+/// every app (`missing function body`), so both kinds are copied and pruned.
+pub(crate) fn is_rt_source(name: &str) -> bool {
+    name.ends_with(".go") || name.ends_with(".s")
 }
 
 // ---- module loading (mirrors xtask/infer_gate) ---------------------------
@@ -5647,6 +5655,41 @@ mod materialise_rt_tests {
         assert!(
             !dst.join("sub").join("b.go").exists(),
             "the prune must recurse; a subpackage is where console_app lives"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// `rt/stackhi` is assembly: its `stackhi_<arch>.s` files must reach the
+    /// materialised tree (else every app fails to link: `missing function
+    /// body`), and one the runtime drops must be pruned like a `.go` file.
+    #[test]
+    fn an_assembly_file_is_copied_and_pruned() {
+        let root = scratch("asm");
+        let src = root.join("src");
+        let dst = root.join("dst");
+
+        write(&src.join("stackhi"), "stackhi.go", "package stackhi\n");
+        write(
+            &src.join("stackhi"),
+            "stackhi_arm64.s",
+            "TEXT ·Hi(SB),4,$0-8\n",
+        );
+        write(
+            &src.join("stackhi"),
+            "stackhi_amd64.s",
+            "TEXT ·Hi(SB),4,$0-8\n",
+        );
+        materialise_rt(&src, &dst, false).unwrap();
+        assert!(dst.join("stackhi").join("stackhi_arm64.s").exists());
+        assert!(dst.join("stackhi").join("stackhi_amd64.s").exists());
+
+        fs::remove_file(src.join("stackhi").join("stackhi_amd64.s")).unwrap();
+        materialise_rt(&src, &dst, false).unwrap();
+        assert!(dst.join("stackhi").join("stackhi_arm64.s").exists());
+        assert!(
+            !dst.join("stackhi").join("stackhi_amd64.s").exists(),
+            "a stale assembly file must be pruned like a .go file"
         );
 
         let _ = fs::remove_dir_all(&root);

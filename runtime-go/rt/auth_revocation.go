@@ -61,6 +61,7 @@ import (
 // A "" return is the "cannot identify the subject" signal; callers treat it as
 // a no-op (never a silent match).
 func canonicalSub(v any) string {
+	StackGuard()
 	switch s := v.(type) {
 	case nil:
 		return ""
@@ -114,7 +115,7 @@ type ddlOnceKey struct {
 // ddlDenied is the kept outcome of a DDL the role may not run.
 type ddlDenied struct{ err error }
 
-func (d ddlDenied) Error() string { return d.err.Error() }
+func (d ddlDenied) Error() string { StackGuard(); return d.err.Error() }
 
 // runDDLOnce runs fn once per (handle, name). It returns nil once fn has
 // succeeded, a ddlDenied when the role has no DDL right, else fn's error.
@@ -159,6 +160,7 @@ func isDDLPermissionErr(err error) bool {
 // users, and a TTL-parameterised prune is a footgun (a short app-side TTL would
 // resurrect a still-revoked user). Once per handle (runDDLOnce).
 func ensureRevocationsTable(d *SkyDb) error {
+	StackGuard()
 	return runDDLOnce(d.conn, "sky_revocations", func() error {
 		_, err := d.conn.Exec(`CREATE TABLE IF NOT EXISTS sky_revocations (
 		user_id TEXT PRIMARY KEY,
@@ -178,6 +180,7 @@ func ensureRevocationsTable(d *SkyDb) error {
 // Auth_register), so this is a no-op there. Once per handle (runDDLOnce); a
 // missing users table is not kept, so a table created later is migrated.
 func ensureUsersDisabledColumn(d *SkyDb) error {
+	StackGuard()
 	return runDDLOnce(d.conn, "users.disabled_at", func() error {
 		if d.driver == "pgx" {
 			_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at BIGINT`)
@@ -204,6 +207,7 @@ func isDuplicateColumnErr(err error) bool {
 // containsFold is a tiny case-insensitive substring test (avoids importing
 // strings.Contains + strings.ToLower churn at every call).
 func containsFold(haystack, needle string) bool {
+	StackGuard()
 	h := []byte(haystack)
 	n := []byte(needle)
 	if len(n) == 0 {
@@ -240,7 +244,7 @@ func authRevokedAt(d *SkyDb, uid string) (int64, bool, error) {
 		return 0, false, err
 	}
 	var revokedAt int64
-	q := fmt.Sprintf("SELECT revoked_at FROM sky_revocations WHERE user_id = %s", d.placeholder(1))
+	q := fmt.Sprintf("SELECT revoked_at FROM sky_revocations WHERE user_id = %s", d.placeholder(1)) // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 	err := d.conn.QueryRow(q, uid).Scan(&revokedAt)
 	if err == sql.ErrNoRows {
 		return 0, false, nil
@@ -284,7 +288,7 @@ func authIsDisabled(d *SkyDb, uid string) (bool, error) {
 	// CAST(id AS TEXT) makes the integer built-in users.id comparable to the
 	// canonical STRING uid on BOTH dialects (Postgres would reject
 	// `integer = text` directly; SQLite is loose but we stay explicit).
-	q := fmt.Sprintf("SELECT disabled_at FROM users WHERE CAST(id AS TEXT) = %s", d.placeholder(1))
+	q := fmt.Sprintf("SELECT disabled_at FROM users WHERE CAST(id AS TEXT) = %s", d.placeholder(1)) // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 	err := d.conn.QueryRow(q, uid).Scan(&disabledAt)
 	if err == sql.ErrNoRows {
 		return false, nil
@@ -348,7 +352,7 @@ func Auth_revokeUser(db any, userId any) any {
 				return Err[any, any](ErrFfi("auth.revokeUser create: " + err.Error()))
 			}
 			now := time.Now().Unix()
-			q := fmt.Sprintf(
+			q := fmt.Sprintf( // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 				"INSERT INTO sky_revocations (user_id, revoked_at) VALUES (%s, %s) "+
 					"ON CONFLICT (user_id) DO UPDATE SET revoked_at = excluded.revoked_at",
 				d.placeholder(1), d.placeholder(2))
@@ -382,7 +386,7 @@ func Auth_disableUser(db any, userId any) any {
 				return Err[any, any](ErrFfi("auth.disableUser migrate: " + err.Error()))
 			}
 			now := time.Now().Unix()
-			q := fmt.Sprintf(
+			q := fmt.Sprintf( // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 				"UPDATE users SET disabled_at = %s WHERE CAST(id AS TEXT) = %s",
 				d.placeholder(1), d.placeholder(2))
 			if _, err := d.conn.Exec(q, now, uid); err != nil {
@@ -414,7 +418,7 @@ func Auth_enableUser(db any, userId any) any {
 			if err := ensureUsersDisabledColumn(d); err != nil {
 				return Err[any, any](ErrFfi("auth.enableUser migrate: " + err.Error()))
 			}
-			q := fmt.Sprintf(
+			q := fmt.Sprintf( // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 				"UPDATE users SET disabled_at = NULL WHERE CAST(id AS TEXT) = %s",
 				d.placeholder(1))
 			if _, err := d.conn.Exec(q, uid); err != nil {
@@ -533,6 +537,7 @@ func setRevocationGate(db *SkyDb, ttl time.Duration) {
 
 // ResetRevocationGate clears the gate. Test-only.
 func ResetRevocationGate() {
+	StackGuard()
 	revocationGateCfg.Store(nil)
 	accessCache.Range(func(k, _ any) bool { accessCache.Delete(k); return true })
 	revocationUsed.Store(false)
@@ -626,6 +631,7 @@ func (g *revocationGateConfig) accessStateCached(uid string, boundAt int64) (int
 // invalidateAccessCache drops a user's cached verdict so a same-replica
 // revoke/disable takes effect immediately even under a positive TTL.
 func invalidateAccessCache(uid string) {
+	StackGuard()
 	accessCache.Range(func(k, _ any) bool {
 		if key, ok := k.(accessCacheKey); ok && key.uid == uid {
 			accessCache.Delete(k)
@@ -654,6 +660,7 @@ var revocationTTLEnvLogged sync.Once
 // the code's window: the smaller wins, a value that would raise the window,
 // is not a number, or is negative is logged once and ignored.
 func revocationCacheTTLLowerOnly(code time.Duration, raw string) time.Duration {
+	StackGuard()
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return code

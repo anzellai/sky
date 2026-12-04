@@ -722,6 +722,7 @@ func (e *HubExporter) spoolRetentionSweep(ctx context.Context, cfg spoolConfig) 
 // one failed — the size cap and the retention window bound the spool for
 // different reasons, and a failure in one must not silently cancel the other.
 func (e *HubExporter) spoolSweepOnce(ctx context.Context, cfg spoolConfig) error {
+	StackGuard()
 	sp := e.activeSpool()
 	if sp == nil {
 		return nil
@@ -801,6 +802,7 @@ func (e *HubExporter) replaySpoolOnBoot(ctx context.Context) {
 // counts a spool_write_failures_total but does NOT abort the push.
 // Returns the token (0 if nothing was spooled, e.g. backend nil).
 func (e *HubExporter) spoolPersistAttempt(ctx context.Context, batch []telemetryItem) int64 {
+	StackGuard()
 	sp := e.activeSpool()
 	if sp == nil || len(batch) == 0 {
 		return 0
@@ -831,6 +833,7 @@ func (e *HubExporter) spoolPersistAttempt(ctx context.Context, batch []telemetry
 // the row is still left for the next boot, which is the policy that was always
 // intended.
 func (e *HubExporter) spoolAckAttempt(ctx context.Context, token int64) {
+	StackGuard()
 	if token == 0 {
 		return
 	}

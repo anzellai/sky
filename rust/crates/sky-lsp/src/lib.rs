@@ -1798,7 +1798,7 @@ impl Analysis {
     // ---- workspace/symbol ----------------------------------------------
 
     /// Every top-level symbol across ALL loaded modules whose name fuzzy-matches
-    /// `query` — the multi-file navigation the SkyDeploy dashboard needs. Reuses
+    /// `query` — the multi-file navigation the private deploy platform dashboard needs. Reuses
     /// the same per-module `def_spans` + `def_loc` enumeration `document_symbols`
     /// runs (here flattened workspace-wide, and — unlike the nested document
     /// outline — constructors are surfaced too, since `workspace/symbol` is a flat

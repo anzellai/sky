@@ -38,6 +38,7 @@ import (
 	"fmt"
 	"os"
 	"sky-app/rt/procenv"
+	"sky-app/rt/stackhi"
 	"strings"
 	"sync"
 	"time"
@@ -160,6 +161,7 @@ func RegisterSpanProcessor(p sdktrace.SpanProcessor) {
 // non-fatal — observability degrading to noop is better than
 // refusing to boot.
 func InitTracer(cfg TracerConfig) error {
+	stackhi.Guard()
 	tracerMu.Lock()
 	defer tracerMu.Unlock()
 
@@ -321,6 +323,7 @@ func InitTracer(cfg TracerConfig) error {
 // collector before the process exits. Bounded by `timeout` —
 // orchestrator grace periods are tight.
 func ShutdownTracer(timeout time.Duration) error {
+	stackhi.Guard()
 	tracerMu.Lock()
 	tp := tracerProvider
 	tracerMu.Unlock()

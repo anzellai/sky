@@ -6,6 +6,10 @@
 #
 #   govulncheck  a module calling golang-jwt/jwt v5.2.1 (GO-2025-3553)
 #   cargo-deny   a Cargo.lock holding url 2.5.8 (RUSTSEC-2026-0592)
+#   cargo-audit  the same Cargo.lock (cargo-audit with the rust/deny.toml
+#                ignore list)
+#   gosec        a Go module that hashes with crypto/md5 (G401 / G501), and
+#                a #nosec annotation with no reason
 #   cargo-deny-wildcard
 #                the same crate depending on `url = "*"` (wildcards = "deny")
 #   gitleaks     a fake private key (tests/security-fixtures/leak.txt), which
@@ -64,6 +68,22 @@ f_cargo_deny() {
   # The repository's deny.toml, so the same policy is what goes red.
   cp -f "$ROOT/rust/deny.toml" "$SCRATCH/rustsec/deny.toml"
   expect_red cargo-deny bash -c "cd '$SCRATCH/rustsec' && '$SC_TOOLS/cargo-deny' --locked check advisories"
+}
+
+f_cargo_audit() {
+  stage "$FX/rustsec-lock" "$SCRATCH/audit"
+  expect_red cargo-audit bash "$SC" audit "$SCRATCH/audit"
+}
+
+f_gosec() {
+  mkdir -p "$SCRATCH/gosec-md5" "$SCRATCH/gosec-reasonless"
+  printf 'module falsify\n\ngo 1.26\n' > "$SCRATCH/gosec-md5/go.mod"
+  printf 'package falsify\n\nimport "crypto/md5"\n\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' \
+    > "$SCRATCH/gosec-md5/weak.go"
+  expect_red gosec bash "$SC" gosec "$SCRATCH/gosec-md5"
+  printf 'module falsify\n\ngo 1.26\n' > "$SCRATCH/gosec-reasonless/go.mod"
+  printf 'package falsify\n\nvar Token = "x" // #nosec G101\n' > "$SCRATCH/gosec-reasonless/token.go"
+  expect_red gosec-nosec-reason bash "$SC" gosec "$SCRATCH/gosec-reasonless"
 }
 
 f_cargo_deny_wildcard() {
@@ -130,12 +150,14 @@ f_codeql() {
   expect_red codeql "$PY" -I "$ROOT/scripts/ci/codeql-gate.py" "$SCRATCH/codeql-sarif" none --root "$SCRATCH/codeql-src"
 }
 
-all=(govulncheck cargo-deny cargo-deny-wildcard gitleaks trivy module-ban settings expiry)
+all=(govulncheck cargo-deny cargo-audit gosec cargo-deny-wildcard gitleaks trivy module-ban settings expiry)
 [ "$#" -gt 0 ] && all=("$@")
 for f in "${all[@]}"; do
   case "$f" in
     govulncheck) f_govulncheck ;;
     cargo-deny) f_cargo_deny ;;
+    cargo-audit) f_cargo_audit ;;
+    gosec) f_gosec ;;
     cargo-deny-wildcard) f_cargo_deny_wildcard ;;
     gitleaks) f_gitleaks ;;
     trivy) f_trivy ;;

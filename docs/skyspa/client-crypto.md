@@ -214,6 +214,14 @@ them.
 
 - **The server never holds the device's key.** The build enforces this for
   every typed value it can see.
+- **The other direction: server-only data.** A key or a `Secret` the SERVER
+  holds for a session belongs in session state (`App.withSessionState`,
+  [session-state.md](session-state.md)), never in the model. The split keeps
+  one never-on-wire set for both: the device keys of `App.withClientCrypto`
+  never reach the server, and the session state type never reaches the
+  browser. Since v0.32.6 a `Secret` or a crypto key in the model of a
+  server-rendered client app (other than a device key) is a build error
+  whose fix is session state.
 - **Any script in the page can read the key.** It lives in the wasm module's
   memory, which JavaScript in the page can read. An XSS, a compromised
   dependency or a browser extension can therefore take it. Serve the page with

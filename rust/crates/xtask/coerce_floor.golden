@@ -739,6 +739,20 @@
 #   `Std_App_withSecurity_` (per-function diff of the emitted Go). P10a's
 #   Error redaction is not the cause (61-app-kanban, also Sky.Spa, is
 #   unchanged at 154). No adapter or dispatch site.
+#
+# ── Recorded transition, 2026-12-04 — v0.32.6 P9 strict CSP in 08-notes-app ──
+#   08-notes-app 209 -> 214 (+5 narrow, adapter 0 and dispatch 0 unchanged).
+#   P9 (3c7fd6b8a) made the example run under the strict Content-Security-
+#   Policy: its src/Main.sky now builds `Server.withCsp (Csp.policy |>
+#   Csp.allowScripts [ … ])`, which reaches Std.Csp (Csp_policy, Csp_header,
+#   Csp_directive_, the Csp_Policy record). Bisected by source: the same
+#   compiler built the example with src/Main.sky and src/Lib/View.sky at their
+#   pre-P9 content and at HEAD: the HEAD source alone adds the narrowing
+#   tokens (rt.Coerce +2, rt.AsListT +2, rt.AsString +1, rt.TaskCoerceT +2 by
+#   token count), and the emitted Go gains the Std.Csp code it calls. A
+#   source change, not a lowering regression. sky-bundled/ai-cloud
+#   443 -> 442 tightened in the same run (ratchet down). Measured with all 86
+#   golden rows (FFI surfaces installed).
 00-standard-libs	adapter=0	dispatch=0	narrow=109
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=5
@@ -747,7 +761,7 @@
 05-mux-server	adapter=0	dispatch=0	narrow=3
 06-json	adapter=0	dispatch=0	narrow=47
 07-todo-cli	adapter=0	dispatch=0	narrow=68
-08-notes-app	adapter=0	dispatch=0	narrow=209
+08-notes-app	adapter=0	dispatch=0	narrow=214
 09-live-counter	adapter=0	dispatch=0	narrow=92
 10-live-component	adapter=0	dispatch=0	narrow=95
 12-skyvote	adapter=0	dispatch=0	narrow=267
@@ -821,7 +835,7 @@ examples/60-spa-todos/client	adapter=0	dispatch=0	narrow=157
 examples/60-spa-todos/desktop	adapter=0	dispatch=0	narrow=1
 examples/60-spa-todos/server	adapter=0	dispatch=0	narrow=99
 sky-bundled/ai	adapter=0	dispatch=0	narrow=557
-sky-bundled/ai-cloud	adapter=0	dispatch=0	narrow=443
+sky-bundled/ai-cloud	adapter=0	dispatch=0	narrow=442
 sky-bundled/ai-train	adapter=0	dispatch=0	narrow=1020
 sky-bundled/console	adapter=0	dispatch=0	narrow=143
 sky-bundled/doc	adapter=0	dispatch=0	narrow=41

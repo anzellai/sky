@@ -85,7 +85,8 @@ func aiTokenizerInvalid(dir, reason string) *aiFailure {
 
 // aiLoadTokenizer reads <dir>/tokenizer.json.
 func aiLoadTokenizer(dir string) (*aiTokenizer, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "tokenizer.json"))
+	StackGuard()
+	b, err := os.ReadFile(filepath.Join(dir, "tokenizer.json")) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, aiTokenizerInvalid(dir, "it has no readable tokenizer.json")
 	}
@@ -281,13 +282,14 @@ func (t *aiTokenizer) bpe(chunk string) ([]int, error) {
 //
 // The alternatives are tried in order at each position, as the regex does.
 func aiQwenPretokenize(s string) []string {
+	StackGuard()
 	rs := []rune(s)
 	n := len(rs)
 	isL := unicode.IsLetter
 	isN := unicode.IsNumber
 	isS := func(r rune) bool { return unicode.Is(unicode.White_Space, r) }
 	isNL := func(r rune) bool { return r == '\r' || r == '\n' }
-	isP := func(r rune) bool { return !isS(r) && !isL(r) && !isN(r) }
+	isP := func(r rune) bool { StackGuard(); return !isS(r) && !isL(r) && !isN(r) }
 	var out []string
 	for i := 0; i < n; {
 		end := -1
@@ -390,7 +392,7 @@ type aiChatMessage struct {
 // chat_template.jinja) and accepts only the ChatML templates this renderer
 // reproduces.
 func aiLoadChatFormat(dir string) (aiChatFormat, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "tokenizer_config.json"))
+	b, err := os.ReadFile(filepath.Join(dir, "tokenizer_config.json")) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return aiChatFormat{}, aiTokenizerInvalid(dir, "it has no readable tokenizer_config.json")
 	}
@@ -412,7 +414,7 @@ func aiLoadChatFormat(dir string) (aiChatFormat, error) {
 		}
 	}
 	if tmpl == "" {
-		if j, err := os.ReadFile(filepath.Join(dir, "chat_template.jinja")); err == nil {
+		if j, err := os.ReadFile(filepath.Join(dir, "chat_template.jinja")); err == nil { // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 			tmpl = string(j)
 		}
 	}
@@ -525,6 +527,7 @@ type aiTokRows struct {
 //	rows x (u32 length, u32 prompt)
 //	tokens x u32 id
 func (r aiTokRows) encode() []byte {
+	StackGuard()
 	var b bytes.Buffer
 	le := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) }
 	total := 0
@@ -643,6 +646,7 @@ func aiOrderSchedule(rows, rowsPerStep, steps int, seed int64) []int {
 //	"SKYORD01" u32 rows  u32 rowsPerStep  u32 steps  u32 0  i64 seed
 //	steps x rowsPerStep x u32 row
 func aiEncodeOrder(rows, rowsPerStep, steps int, seed int64) []byte {
+	StackGuard()
 	var b bytes.Buffer
 	le := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) }
 	b.WriteString(aiOrderMagic)
@@ -659,7 +663,7 @@ func aiEncodeOrder(rows, rowsPerStep, steps int, seed int64) []byte {
 
 // ─── the step ───────────────────────────────────────────────────────────
 
-const aiTrainTokenizeFile = "tokenize.json"
+const aiTrainTokenizeFile = "tokenize.json" // #nosec G101 -- a name or a fixture value, not a credential
 
 // Ai_trainTokenize : String -> String -> Task Error Tokenized
 //
@@ -680,7 +684,8 @@ func Ai_trainTokenize(runArg, baseArg any) any {
 }
 
 func aiTrainTokenize(runDir, base string) (map[string]any, error) {
-	job, err := os.ReadFile(filepath.Join(runDir, aiTrainJobFile))
+	StackGuard()
+	job, err := os.ReadFile(filepath.Join(runDir, aiTrainJobFile)) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, aiTrainFail("the run %s is not staged: %v", runDir, err)
 	}
@@ -702,7 +707,7 @@ func aiTrainTokenize(runDir, base string) (map[string]any, error) {
 	}
 	key = aiSha256Hex([]byte(key))
 	stamp := filepath.Join(runDir, aiTrainTokenizeFile)
-	if b, err := os.ReadFile(stamp); err == nil {
+	if b, err := os.ReadFile(stamp); err == nil { // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		var st struct {
 			Key                string
 			Train, Eval, Steps int
@@ -723,7 +728,7 @@ func aiTrainTokenize(runDir, base string) (map[string]any, error) {
 	format := aiJStr(cfg, "format")
 	split := func(path string) (aiTokRows, error) {
 		rows := aiTokRows{vocab: tok.VocabSize()}
-		f, err := os.Open(path)
+		f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			return rows, aiTrainFail("cannot read %s: %v", path, err)
 		}
@@ -779,7 +784,7 @@ func aiTrainTokenize(runDir, base string) (map[string]any, error) {
 			return nil, aiTrainFail("cannot write %s: %v", name, err)
 		}
 	}
-	st, _ := json.Marshal(map[string]any{"key": key, "train": len(train.ids), "eval": len(valid.ids), "steps": steps})
+	st, _ := json.Marshal(stackShallow(map[string]any{"key": key, "train": len(train.ids), "eval": len(valid.ids), "steps": steps}))
 	if err := aiWriteFileAtomic(stamp, st); err != nil {
 		return nil, aiTrainFail("cannot write %s: %v", aiTrainTokenizeFile, err)
 	}

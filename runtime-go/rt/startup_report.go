@@ -174,6 +174,7 @@ func printStartupReport(port int) {
 // the caller: a Sky.Live app that does not own the process's one console
 // (live_serve.go) must not print a console URL on its own port.
 func printStartupReportConsole(port int, consoleHere bool) {
+	StackGuard()
 	bindHost, bindSrc := resolveBindHost()
 	consoleURL := ""
 	if consoleHere {

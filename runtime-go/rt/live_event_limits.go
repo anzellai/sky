@@ -58,6 +58,13 @@ func codeLimitValue(name, builderVal string) string {
 // whole number of 1 or more, is ignored and logged once.
 // name is the full variable name (skyEnvName of a literal).
 func resolveLowerOnlyLimit(name, builderVal string, def int64) int64 {
+	return resolveLowerOnlyLimitFor(name, builderVal, def, "Live.withMaxBodyBytes")
+}
+
+// resolveLowerOnlyLimitFor is resolveLowerOnlyLimit whose raise warning names
+// the code builder that sets the limit.
+func resolveLowerOnlyLimitFor(name, builderVal string, def int64, builder string) int64 {
+	StackGuard()
 	code := def
 	if n, err := strconv.ParseInt(strings.TrimSpace(codeLimitValue(name, builderVal)), 10, 64); err == nil && n > 0 {
 		code = n
@@ -76,8 +83,8 @@ func resolveLowerOnlyLimit(name, builderVal string, def int64) int64 {
 	if n > code {
 		logOnce("env-raise-"+name, func() {
 			fmt.Printf("[sky.live] WARNING: %s=%d would raise the app's limit of %d bytes; an operator "+
-				"variable may only lower it, so %d stays. Raise it in code with Live.withMaxBodyBytes.\n",
-				name, n, code, code)
+				"variable may only lower it, so %d stays. Raise it in code with %s.\n",
+				name, n, code, code, builder)
 		})
 		return code
 	}
@@ -117,6 +124,7 @@ func eventRate() (perSecond, burst int) {
 // allowEvents takes n tokens from the session's bucket. When it cannot, it
 // returns the wait until it could.
 func allowEvents(sid string, n int, now time.Time) (bool, time.Duration) {
+	StackGuard()
 	per, burst := eventRate()
 	if n < 1 {
 		n = 1

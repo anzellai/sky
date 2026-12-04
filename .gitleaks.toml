@@ -128,3 +128,27 @@ description = "a throwaway RSA test key for the crypto conformance test"
 condition = "AND"
 paths = ['''^tests/conformance/tests/SkyCoreCryptoCoverageTest\.sky$''']
 commits = ["b83e94936b7af5fd5fc11ac3aa3be3438707c2ae"]
+
+[[allowlists]]
+description = "the RFC 6455 sample Sec-WebSocket-Key, a public nonce, and a truncated PEM fuzz seed"
+condition = "AND"
+paths = ['''^runtime-go/rt/fuzz_(wire|text)_test\.go$''']
+commits = ["1dafaecc3c5d51843e37521342a12eb00f7776b5"]
+
+[[allowlists]]
+description = "the RFC 6455 sample Sec-WebSocket-Key, a public nonce"
+condition = "AND"
+paths = ['''^runtime-go/rt/conn_caps_test\.go$''']
+commits = ["c8ef892628baff3cf42983871339e03c48956d90"]
+
+[[allowlists]]
+description = "an unsigned alg-none JWT the strict verifier must refuse"
+condition = "AND"
+paths = ['''^runtime-go/rt/jwt_strict_test\.go$''']
+commits = ["202928a5d82187b0d7f9d402c72930446b64cada"]
+
+[[allowlists]]
+description = "`var argon2Key = argon2.IDKey`, a function seam named argon2Key, not a key"
+condition = "AND"
+paths = ['''^runtime-go/rt/db_auth\.go$''']
+commits = ["9353baccf34f31d7c7b797b4e004cb2eb3980806"]

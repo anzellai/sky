@@ -51,9 +51,26 @@ one. `docs/security/README.md` lists every default.
   `Sky.Core.Crypto`, `Sky.Core.Math` (`wrapAdd` …), `Std.Compression`
   (`gunzipWith`), `Std.PubSub` / `Std.Cmd` (`publishTo` …), `Sky.Core.Http`
   (`publicOnly` …), `Std.Xml` (`sourceOf`), `Std.Csv` (`encodeSafe`),
-  `Std.Db` (`insertRowOnly`) and `Std.Crypto.Kx.Hybrid` names, and the modules
+  `Std.Db` (`insertRowOnly`), `Std.Crypto.Kx.Hybrid` and `Std.Crypto.Noise`
+  (`initiatorHybrid` …) names, and the modules
   `Std.Csp` and `Std.Hsts`. Qualify the name (`App.withCsp`,
-  `Auth.withIterations`, `Cmd.publishTo`).
+  `Auth.withIterations`, `Cmd.publishTo`). The new module `Std.Session`
+  exports `State`, `state`, `withMaxBytes`, `get` and `update` (`update` is
+  also a `Std.Sync` name, `withMaxBytes` a `Std.Cache` name), and `Std.App`
+  and `Std.Live` both export `withSessionState`: import it as
+  `Std.Session as Session` and write `App.withSessionState`.
+- **A `Secret` or a crypto key in a client app's model is an error.** A
+  server-rendered `web:app` model field that holds a `Secret` or a crypto key
+  (other than a device key of `App.withClientCrypto`) was a warning: the first
+  paint wrote it into the page. It is now a build error whose fix is
+  `App.withSessionState` (`docs/skyspa/session-state.md`).
+- **`[E2020]` is new: the session state never goes to the browser.** With
+  `Std.Session`, the state type (aliases expanded) or `Session.State` in the
+  model, in a `Msg` payload or in a pub/sub topic is refused on every target,
+  as are a second `withSessionState` and a `Session` call on another handle
+  or with none declared. Map the task to what the page needs
+  (`Session.get st |> Task.map summary`).
+  `docs/errors/E2020-session-state.md`.
 - **A Sky.Spa server arm needs a guard or a public listing.** An arm that
   reaches the database, a secret, `Std.Auth`, server-side `Http` or a server
   file needs `App.withGuard`, or its Msg in `App.withPublicRpc`.
@@ -101,8 +118,12 @@ one. `docs/security/README.md` lists every default.
   its siblings for a hash or a seed. `round` / `floor` / `ceil` / `trunc` of
   NaN, an infinity or an out-of-range Float fail the same way. `modBy` with a
   negative divisor has the divisor's sign.
-- **A non-tail recursion deeper than 1,262,626 levels is the classified
-  `RecursionLimit`**, not a fatal stack overflow that ends the process.
+- **A recursion that uses more stack than its budget is the classified
+  `RecursionLimit`**, not a fatal stack overflow that ends the process. The
+  budget is min(448 MiB, GOMEMLIMIT / 4), so on a host with a small memory
+  limit a deep recursion ends earlier than before. This also holds for a
+  recursion through a callback (`List.map render children`) and for `==`,
+  `Json.encode` or a view render of a value built deep by a fold.
 - **Strict runtime narrowing.** A record rebuilt at run time with a missing
   field, a null for a non-`Maybe` field or a value of the wrong type fails with
   a `CoerceFailure` naming the field (it was the zero value). A missing or null
@@ -122,9 +143,8 @@ one. `docs/security/README.md` lists every default.
 - **Sky.Spa.** In production an internal error reaches the client as
   `internal error (ref <id>)`. Over HTTPS the session cookie is
   `__Host-sky_spa`, so a visitor signs in again once.
-- **Outbound HTTP refuses cloud metadata and link-local addresses** unless the
-  request has `Http.allowMetadata`. A redirect to another origin drops
-  credentials.
+- **Outbound HTTP refuses cloud metadata and link-local addresses, always.**
+  There is no opt-out. A redirect to another origin drops credentials.
 - **Caps.** Decompression stops at 64 MiB, a Sky.Live session sends at most
   300 events per second, the memory store keeps 100,000 sessions, and a client
   address holds 64 open streams.
@@ -253,9 +273,11 @@ one. `docs/security/README.md` lists every default.
   same rules. `Middleware.withCors` answers carry `Vary: Origin`.
 - **`Server.redirectLocal`** redirects to a path on this site only (anything
   else goes to `/`).
-- **Session rotation purges the handler window.** A click made on a render
-  sent before a sign-in rotated the Sky.Live session no longer resolves after
-  it (a desync, and the tab resyncs).
+- **Session rotation closes the handler window to the old id.** A click made
+  on a render sent before a sign-in rotated the Sky.Live session resolves
+  only for a request that holds the new session cookie (another tab of the
+  same browser). A request with the old cookie gets a desync, and the tab
+  resyncs.
 - **Request bodies have a limit per route kind.** `App.api` and `Server`
   routes take 1 MiB by default (`App.withMaxBody`, `Server.withMaxBody`,
   `Server.withDefaultMaxBody`), a Sky.Spa `/_rpc/<Msg>` 3,000,000 bytes (an
@@ -413,37 +435,50 @@ one. `docs/security/README.md` lists every default.
 - **`modBy` with a negative divisor has the divisor's sign**, as in Elm:
   `modBy -3 1` is -2 (it was 1) and `modBy -3 -1` is -1 (it was -4). A
   positive divisor is unchanged.
-- **A too-deep non-tail recursion is the classified `RecursionLimit`, and the
-  process lives.** Go has no tail calls and caps a goroutine stack at 1 GB. A
-  function that recursed in a non-tail position (`x + sum rest`, a view that
-  renders its children first) past the cap stopped the whole process with
-  `fatal error: stack overflow`, which no handler sees: a server lost every
-  request and every session. The compiler now gives each recursive group (a
-  top-level function, a cycle of top-level functions, a recursive `let`
-  function) a twin with a hidden depth argument. A call inside the group
-  passes depth + 1, a call from outside starts at 0, and the twin calls
-  `rt.RecGuard` first. Past the limit the program fails with the classified
-  `RecursionLimit` (a 500 for the request in a server, exit 1 with a
-  structured log in a CLI). A self-recursion whose every call is in tail
-  position is still a loop and is not counted.
-- **The recursion limit is 1,262,626 levels.** It is Go's stack cap divided by
-  the largest measured stack cost of one level (528 bytes: a function that
-  rebuilds a six-field record per level) times a safety factor of 3/2. A
-  1,000,000-deep non-tail list sum still answers. `App.withRecursionLimit n`
-  (also `Live.withRecursionLimit`) raises it in code. `SKY_RECURSION_LIMIT`
-  may only lower it (a higher value, 0 or text is logged and ignored).
-  Recursion through a function value is not counted: a call inside a lambda, a
-  partial application or a callback (`List.map render children`) starts a new
-  count, because such a call can run later on a shallow stack (a
-  `Task.andThen` continuation runs on the stack-safe Task trampoline, and
-  counting it would refuse a 2,000,000-step Task loop). A function whose own
-  frame is larger than about 790 bytes per level can still reach Go's cap
-  before the limit. Both are in `docs/KNOWN_LIMITATIONS.md`. The cost is one
-  inlined atomic load, compare and add per guarded call, and one more integer
-  argument. On 10,000-deep recursions (`go test -bench`, darwin/arm64, median
-  of three interleaved rounds, guard off / on, µs per call): list sum
-  117 / 103, mutual recursion 91 / 94, `let` recursion 122 / 129, inside the
-  noise of the host.
+- **A too-deep recursion is the classified `RecursionLimit`, and the process
+  lives.** Go has no tail calls, and past a goroutine's stack cap it stops the
+  whole process with `fatal error: stack overflow`, which no handler sees: a
+  server lost every request and every session. The guard now measures the
+  stack in BYTES. `runtime-go/rt/stackhi` reads the goroutine's stack bound
+  (assembly on amd64, arm64 and wasm, no cgo), and `rt.StackGuard` raises the
+  classified `RecursionLimit` when the stack in use passes the budget: a 500
+  for the request in a server, exit 1 with a structured log in a CLI. The
+  budget is min(448 MiB, GOMEMLIMIT / 4): 7/8 of the 512 MiB stack cap the
+  runtime now sets, or a quarter of the memory limit, so the stack cannot get
+  a small host's process killed for memory. `App.withRecursionLimit n` (also
+  `Live.withRecursionLimit`) raises it in code to n levels of 792 bytes, up to
+  448 MiB. No variable raises it; `SKY_RECURSION_LIMIT` may only lower the
+  depth limit.
+
+  Where the guard runs: the compiler gives each recursive group a twin with a
+  hidden depth argument whose `rt.RecGuard` measures the stack every 64
+  levels, and puts `rt.StackGuard` at the entry of every function and closure
+  that calls a function value or hands a function to the runtime or a Go
+  package (`rust/crates/lower/src/lower/rec_depth.rs`). Every runtime
+  function in a recursive group of its call graph or making an indirect call
+  opens with one too, every value handed to a recursive Go standard-library
+  walk (fmt, JSON, gob, xml, `reflect.DeepEqual`, templates) is first checked
+  to nest at most 10,000 levels, and no emitted or runtime frame passes 64 KiB
+  (new gate `runtime-stack-guards`, `tools/stackguard-lint`; two runtime
+  frames were over it and moved to the heap: the GIF palette histogram, 1.3
+  MB, and the inotify read buffer). Every cycle of calls passes a guard, so
+  a recursion through `List.map`, `Maybe.map`, a function parameter or a
+  record of functions, a heavy frame, and `==`, `Json.encode` or a view render
+  of a value a fold built deep are all bounded. A handler that recovers the
+  panic may use 32 MiB more while the panic unwinds, so the panic net can log
+  and answer. A self-test at start checks the measurement; if it fails, the
+  process says so on stderr and keeps the depth counters (512 MiB / (528 ×
+  3/2) = 677,867 levels; 32-bit and other targets with no stack measurement
+  do the same). The release job `gate-recursion-cross-target` proves it on
+  linux amd64 and arm64, darwin arm64, windows amd64 and js/wasm under Node.
+  Residuals: FFI Go code that recurses on its own data, and the targets that
+  keep the depth counters (`docs/KNOWN_LIMITATIONS.md` #11). Cost (go test -bench, darwin/arm64,
+  go1.27, five runs each, before / after): `rt.RecGuard` 0.57 / 0.75 ns, one
+  `rt.StackGuard` 2.0 ns; a `List.map` / `List.filter` / `List.foldl`
+  pipeline over 100,000 Ints 305 / 305 µs (the list kernels stay inlinable:
+  the guard is in their caller); a 20,000-insert binary tree 9.35 / 9.25 ms; a
+  user function that calls its function argument once per element of 100,000
+  (`step f x = f (f x)`) 165 / 311 µs, one guard per call.
 - **A top-level value whose computation panics is computed again on its next
   use.** The memo cell used `sync.Once`, which marks the value done even when
   its computation panics, so every later use returned the zero value (an empty
@@ -540,9 +575,15 @@ one. `docs/security/README.md` lists every default.
   before it is handed to the proxy.
 - **Cloud metadata and link-local addresses are refused** (169.254.0.0/16,
   fe80::/10, fd00:ec2::254, 100.100.100.200, also IPv4-mapped and NAT64),
-  unless the request has the new `Http.allowMetadata`. `Std.Ai.Cloud.Google`
-  and `Std.Ai.Store` opt in for their metadata calls. The error is
-  `PermissionDenied` with the domain failure `http` / `EgressRefused`.
+  always, with no opt-out: no `Http` builder, no `HttpEgress` field and no
+  environment variable opens them. `Std.Ai.Cloud.Google` and `Std.Ai.Store`
+  reach the metadata server for their own credential lookups through a
+  stdlib-only kernel (`Egress_requestMetadata`), which a program cannot bind:
+  it has no `Http` name, and `Sky.Ffi` is stdlib-only (`[E1011]`). The
+  pre-release `Http.allowMetadata` is gone: a use is `[E1001]` naming the
+  migration entry (`rust/crates/project/tests/metadata_egress_not_reachable.rs`).
+  The error is `PermissionDenied` with the domain failure `http` /
+  `EgressRefused`.
 - **`Http.publicOnly`** refuses loopback, RFC 1918, CGNAT, ULA and reserved
   addresses for one request. `SKY_HTTP_EGRESS=public` turns it on for every
   request (it can only turn the check on). `Http.allowPrivate` (code only)
@@ -636,6 +677,42 @@ one. `docs/security/README.md` lists every default.
 
 ### Sky.Spa
 
+- **Server-only data for each session: `Std.Session` (#374).** Every model
+  field of a client app reaches the browser. Data that must stay on the server
+  now goes into one typed record per session: `App.withSessionState
+  (Session.state codec fresh)`, read with `Session.get` and changed with
+  `Session.update` in server arms. The record lives in the session store
+  (sqlite, postgres, redis or memory; one table `sky_session_state`, or a
+  redis hash), keyed by the signed `sky_spa` cookie (an anonymous id is minted
+  at the first write or page, sent `Cache-Control: private, no-store`), and on
+  Sky.Live in the server-side session. No record exists before a server write.
+  `update` is atomic: one backend's updates of a session take turns, and
+  replicas decide with a versioned compare and swap (8 attempts, full-jitter
+  wait). A record is at most 16 KiB of JSON unless `Session.withMaxBytes` says
+  otherwise; `SKY_SESSION_STATE_MAX_BYTES` may only lower it. Errors are
+  `StoreUnavailable` (fails closed), `TooLarge` (nothing written), `Contended`
+  and `NoSession`, with fixed texts. Sign-out deletes the record and a copy of
+  the old cookie cannot recreate it; a change of signed identity, a Sky.Live
+  rotation and `Live.endSession` start fresh. An arm with no `Session` call
+  does no extra I/O, and a backend without the builder is byte for byte
+  unchanged. Production refuses an explicit `memory` store when the signing
+  secret is shared. The trust report names the state and what each arm does
+  with it, and warns about a model field only server arms write. Gates: a
+  canary searched for on every wire path of a real backend (RPC and error
+  answers, the page and seed, `/_sky/sub`, the cookie), replicas on sqlite,
+  postgres and redis, 200 concurrent updates, the same trace on Sky.Live, and
+  a Chromium and WebKit check of browser storage
+  (`scripts/session-state-browser-e2e.sh`). See
+  `docs/skyspa/session-state.md`.
+- **A retried RPC with no session cookie is not answered from the cache.**
+  The retry cache (`spa_rpc_dedupe.go`) keyed a request with no session
+  cookie by its path and `rid` alone. For 10 minutes anyone who sent that
+  `rid` got the first client's answer, with its `Set-Cookie`: a session the
+  server had just minted for another client. Now only a request that carries
+  a session cookie is cached, keyed by that cookie's value, which only the
+  original client holds. A cookieless retry runs again. It has no session
+  state to apply twice. `TestSpaRpcDedupe_CookielessRequestNeverReplaysSetCookie`
+  is the regression test.
 - **The `web:app` backend gets the same security settings.** The build carries
   every security builder into the generated backend's boot
   (`App.applySecurity`), as it carries `withAdmission`. Each generated
@@ -788,9 +865,22 @@ one. `docs/security/README.md` lists every default.
   `App.withClientCrypto` (the kernels are in the `Kx` family of the split and
   build for `js/wasm`). Without the opt-in, only public-key import and export
   run in the client.
-- **Noise stays classical for now.** No published hybrid Noise pattern has
-  interoperable test vectors, so Sky does not invent one. Roadmap issue #375
-  holds the design (X-Wing as the KEM in an IK-style handshake).
+- **Hybrid post-quantum Noise (#375).** `Noise.initiatorHybrid suite key
+  serverPub prologue` and `Noise.responderHybrid suite key prologue` speak
+  `Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256` (or `_BLAKE2s`): the IK pattern
+  with the `hfs` modifier of the Noise extension "KEM-based Hybrid Forward
+  Secrecy for Noise" (Trevor Perrin, revision 1), and X-Wing as the KEM
+  (`-> e, es, e1, s, ss` / `<- e, ee, ekem1, se`). The initiator's X-Wing
+  public key and the responder's ciphertext travel encrypted, and the X-Wing
+  secret is mixed into the session keys, so a recorded session stays secret
+  while X25519 or ML-KEM-768 holds. A hybrid side and a classical side never
+  complete a handshake. `Noise.hybridProtocolName` names it. It runs in the
+  Sky.Spa client under `App.withClientCrypto` (a wasm initiator completes a
+  hybrid handshake with a native responder in `noise_wasm_interop_test.go`).
+  The classical mode is unchanged byte for byte (the cacophony vectors). No
+  published hybrid vector set uses X-Wing, so Sky's own vectors pin the
+  transcript (`runtime-go/rt/testdata/noise/`), and the tests cover tampering
+  in every field, mismatched modes and suites, and the X-Wing refusals.
 - **Gates.** TLS configurations keep `X25519MLKEM768` and TLS 1.2 or higher.
   Ed25519 refuses a non-canonical `S`. `Bytes` keeps invalid UTF-8 byte for
   byte.
@@ -843,10 +933,10 @@ one. `docs/security/README.md` lists every default.
   The fixture is jwt/v4 because the runtime requires jwt/v5 v5.2.2, and Go's
   minimum version selection lifts a v5.2.1 pin to it.
 - **Supply-chain gates in CI.** A new per-commit job `supply-chain` (part of
-  `ci-green`) runs gitleaks over the new commits, govulncheck over the Go
-  runtime, a ban on test-only Go modules in shipped code and an expiry check
-  on every scanner exception. A dependency change adds cargo-deny and
-  OSV-Scanner. The release now waits on three more gates:
+  `ci-green`) runs gitleaks over the new commits, govulncheck and gosec over
+  the Go runtime, a ban on test-only Go modules in shipped code and an expiry
+  check on every scanner exception. A dependency change adds cargo-deny,
+  cargo-audit and OSV-Scanner. The release now waits on three more gates:
   `gate-supply-chain` (every scan over the whole tree and history, the bundle
   SBOMs, and a falsifier for each check), `gate-codeql` (Go, Rust, JavaScript
   including the runtime's embedded browser client, Actions; fails on HIGH or
@@ -862,6 +952,21 @@ one. `docs/security/README.md` lists every default.
   login page uses the standard library's HTML escaper, a Sky.Ai.Device
   fallback call forwards the server's own path constant, and the AI tier's
   JSON errors send `X-Content-Type-Options: nosniff`.
+- **cargo-audit and gosec join the supply-chain gate.** cargo-audit 0.23.0
+  reads `rust/Cargo.lock` with `--deny warnings` and takes its exceptions from
+  `rust/deny.toml` (the list cargo-deny reads, with its expiry dates), so the
+  Rust lockfile has one exception list. gosec 2.30.0 scans `runtime-go` with
+  the checked-in `scripts/ci/gosec.json` and fails on any new finding. Every
+  existing finding was triaged at its line: 179 lines carry `// #nosec
+  G<id> -- <reason>` (file paths the runtime owns, the `Process.run` command,
+  dialect placeholders in SQL, reviewed `unsafe`, the legacy hashes, seeded
+  fixtures), and an annotation with no rule id or reason fails the gate. Two
+  were real and are fixed: an OTLP timestamp past 2^63 ns wrapped to a
+  negative time in the console hub (now clamped), and a damaged `cloud.json`
+  of a `Std.Ai.Train` run read as a partial Vertex record (now no record).
+  Both tools are pinned by version and SHA-256 and each has a falsifier in
+  `scripts/ci/supply-chain-falsify.sh`. G104 (an unchecked error) is not run:
+  it is a code-quality rule, not a security rule.
 - **The OSV scan reads every tracked lockfile**, found with `git ls-files`, so
   a Go module under `examples/` is scanned from its first commit.
   `examples/11-fyne-stopwatch` moves to `golang.org/x/net` v0.63.0, `x/image`
@@ -993,9 +1098,11 @@ one. `docs/security/README.md` lists every default.
   a cookie to a `Server.api` route answers 403. A Sky.Spa backend with no
   `SKY_SPA_SESSION_SECRET` refuses to start and names the variable.
   Falsifiers: `consoleMustGate` forced to false and `spaDevKeyRefusal`
-  returning nil, each proven red. The release job `gate-t1-1` has 275 minutes
-  (it had 235 for gates that budget 260), and `e2e_scripts_are_gated` is green
-  again.
+  returning nil, each proven red. The runtime-safety gates of the release
+  job `gate-t1-1` moved to a new job `gate-t1-4`: with `runtime-stack-guards`
+  their summed budget had taken `gate-t1-1` past its job timeout. `gate-t1-1`
+  now budgets 145 minutes (timeout 160) and `gate-t1-4` 130 (timeout 145).
+  No gate was dropped, and `e2e_scripts_are_gated` is green again.
 - **`xtask illtyped`.** For each program of the welltyped generator, one
   by-construction ill-typed mutation (a wrong literal in a monomorphic slot,
   wrong arity, a missing record field, a rigid variable that escapes, a wrong
@@ -12834,7 +12941,7 @@ full current-state catalog. Items closed since v0.16.x:
   call site, plus `Cfg_R[T1]` arg → `Cfg_R[any]` sibling call
   inside the generic body itself).
   - **Symptom in production:** clicking the Source tab in the
-    skydeploy file editor panicked at every render with
+    a private deploy platform file editor panicked at every render with
     `Cfg_R[State_Msg] vs Cfg_R[any]`.
   - **Fix mechanism (4 surgical changes, all in `Sky.Build.Compile`):**
     1. `letBindingType` — types the RHS of a zero-param let-
@@ -12898,13 +13005,13 @@ full current-state catalog. Items closed since v0.16.x:
 - `examples/00-standard-libs` stdlib smoke test: 120/120 assertions pass.
 - `sky check` clean on `examples/{12-skyvote, 13-skyshop,
   19-skyforum, 26-ui-showcase, 00-standard-libs}` + synthetic
-  stress test + skydeploy control plane.
+  stress test + a private control plane.
 - `scripts/verify-cli.sh`: 13 pass / 0 fail / 1 skip.
 - `scripts/verify-all-web.sh`: 10 pass / 0 fail + console-e2e green.
 - `scripts/lsp-test-nvim.sh`: 17/17 LSP requests pass (hover,
   completion, goto-def across kernel calls, field access, let-
   bindings, lambda params, case patterns).
-- Skydeploy control plane: generated Go for `Editor_view` /
+- a private control plane: generated Go for `Editor_view` /
   `Editor_view__Msg_...` no longer emits the panic-causing
   `any(cfg).(Editor_Cfg_R[any])` cast at sibling helper calls.
 
@@ -12916,7 +13023,7 @@ full current-state catalog. Items closed since v0.16.x:
 - **Closed `interface conversion: Cfg_R[any] vs Cfg_R[Msg]` runtime
   panic** at every place a `Can.Record` literal sits in a typed
   call-arg slot whose Go target is a parametric record alias
-  instantiation. Surfaced by skydeploy's Editor (`Editor.view
+  instantiation. Surfaced by a private deploy platform's Editor (`Editor.view
   editorCfg` at AppDetail.sky:Source tab) on every mount — Go
   generic types are nominal, so `any(Cfg_R[any]{...}).(Cfg_R[Msg])`
   fails at runtime even though Go's type checker accepts it.
@@ -13031,7 +13138,7 @@ full current-state catalog. Items closed since v0.16.x:
 - `scripts/verify-all-web.sh` — 10/10 Sky.Live + Sky.Http.Server
   Playwright runs + console-e2e
 - `scripts/verify-cli.sh` — 13/13 CLI / Tui / Cli (Fyne X11 skipped)
-- Skydeploy clean rebuild + runtime probe (`/`, `/_sky/healthz`,
+- a private deploy platform clean rebuild + runtime probe (`/`, `/_sky/healthz`,
   `/_sky/buildinfo`, console mounted)
 
 ## Unreleased

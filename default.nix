@@ -122,7 +122,7 @@ let
             in
             !(isExcludedName base) && base != "sky-ffi-inspect";
         };
-        vendorHash = "sha256-yFLJf4uEsWapuHLhXOpFqhS/MKf4cKblvSoV24tve1A=";
+        vendorHash = "sha256-cKRo4Xf3KKfqs/EZdQXWGJArocwUIVZzNJeq/NvILrw=";
         env.CGO_ENABLED = "0";
         ldflags = [
           "-s"

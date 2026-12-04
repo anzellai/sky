@@ -84,7 +84,7 @@ func aiStoreLocalErr(format string, args ...any) *aiFailure {
 
 // aiHashFile hashes a file and returns its digest and size.
 func aiHashFile(path string) (string, int64, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return "", 0, err
 	}
@@ -162,7 +162,7 @@ func Ai_storeLocalPut(rootArg, srcArg any) any {
 		if aiVerifiedBlob(dest, sum) {
 			return Ok[any, any](aiDigestValue(sum, size))
 		}
-		f, err := os.Open(src)
+		f, err := os.Open(src) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			return aiTaskErr(aiStoreLocalErr("cannot read %s: %v", src, err))
 		}
@@ -284,7 +284,8 @@ func aiStoreTransportErr(r aiStoreRequest, ctx context.Context, err error) error
 func Ai_storeHttpPut(reqArg, srcArg any) any {
 	r, src := parseAiStoreRequest(reqArg), AsString(srcArg)
 	return func() any {
-		f, err := os.Open(src)
+		StackGuard()
+		f, err := os.Open(src) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			return aiTaskErr(aiStoreLocalErr("cannot read %s: %v", src, err))
 		}
@@ -322,6 +323,7 @@ func Ai_storeHttpPut(reqArg, srcArg any) any {
 func Ai_storeHttpGet(reqArg, digestArg any) any {
 	r, sum := parseAiStoreRequest(reqArg), AsString(digestArg)
 	return func() any {
+		StackGuard()
 		if !aiValidSha256(sum) {
 			return aiTaskErr(aiFailf(aiInvalidSetting, "%q is not a sha256 digest (64 lower-case hex digits)", sum).with("setting", "digest"))
 		}
@@ -396,7 +398,7 @@ func Ai_registryLocation(codeArg any) any {
 // header parses. A full model, a pickle checkpoint or a damaged file is
 // refused before it is stored, so the registry holds adapters only.
 func aiAdapterInfo(path string) (format, kind, arch string, err error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return "", "", "", aiStoreLocalErr("cannot read %s: %v", path, err)
 	}

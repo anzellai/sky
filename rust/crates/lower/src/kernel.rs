@@ -377,6 +377,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Sync", "popWithin", "rt.Sync_popWithin"),
     ("Sync", "close", "rt.Sync_close"),
     ("Sync", "size", "rt.Sync_size"),
+    // #374 Std.Session (runtime-go/rt/session_state.go).
+    ("Session", "get", "rt.Session_get"),
+    ("Session", "update", "rt.Session_update"),
     ("Ai", "endpointPost", "rt.Ai_endpointPost"),
     ("Ai", "endpointWarm", "rt.Ai_endpointWarm"),
     ("Ai", "endpointDescribe", "rt.Ai_endpointDescribe"),
@@ -561,6 +564,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Noise", "responder", "rt.Noise_responder"),
     ("Noise", "initiatorSuite", "rt.Noise_initiatorSuite"),
     ("Noise", "responderSuite", "rt.Noise_responderSuite"),
+    // v0.32.6: the hybrid IKhfs handshake (X-Wing KEM), #375.
+    ("Noise", "initiatorHybrid", "rt.Noise_initiatorHybrid"),
+    ("Noise", "responderHybrid", "rt.Noise_responderHybrid"),
     ("Noise", "writeMessage", "rt.Noise_writeMessage"),
     ("Noise", "readMessage", "rt.Noise_readMessage"),
     ("Noise", "isComplete", "rt.Noise_isComplete"),
@@ -692,6 +698,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Http", "get", "rt.Http_get"),
     ("Http", "post", "rt.Http_post"),
     ("Http", "request", "rt.Http_request"),
+    // v0.32.6: the stdlib-only metadata path (Std.Ai.Cloud.Google,
+    // Std.Ai.Store). No `Sky.Core.Http` name exposes it.
+    ("Egress", "requestMetadata", "rt.Egress_requestMetadata"),
     ("Http", "parseQuery", "rt.Http_parseQuery"),
     ("Path", "join", "rt.Path_join"),
     ("Path", "dir", "rt.Path_dir"),

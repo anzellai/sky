@@ -58,6 +58,9 @@ const EXPECTED_COLLISIONS: &[&str] = &[
     "value withRecursionLimit",
     "value withRpcErrorDetail",
     "value withSession",
+    // #374: App.withSessionState beside its Std.Live twin, like the
+    // builders above. Write `App.withSessionState`.
+    "value withSessionState",
     "value withTrustedProxies",
     "value withTrustedProxyHops",
     // v0.32.6: Std.Auth.withIterations (the Argon2id time cost, P3), beside
@@ -203,6 +206,12 @@ const EXPECTED_COLLISIONS: &[&str] = &[
 /// qualifies it. Listed so the set is reviewed, and so a rename that would
 /// avoid a clash is considered before the release rather than after.
 const EXPECTED_NEW_MODULE_OVERLAPS: &[&str] = &[
+    // #374: Std.Session. `Session.update f st` is named like `Sync.update`
+    // and the Store / Table updates (it changes the value it holds), and
+    // `Session.withMaxBytes` like `Cache.withMaxBytes`. A new module: a
+    // program reads it qualified (`import Std.Session as Session`).
+    "value update",
+    "value withMaxBytes",
     // v0.32.6: Std.Csp and Std.Hsts name their header value `header` (as
     // Http and Server name theirs) and Hsts its switch `on` / `off`;
     // Sky.Http.Server names its listen settings `Settings` / `settings`, as

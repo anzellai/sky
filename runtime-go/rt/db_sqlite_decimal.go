@@ -82,7 +82,7 @@ func sqliteDecimalArg(v driver.Value) (decimal.Decimal, bool, error) {
 		}
 		return decimal.Zero, false, fmt.Errorf("sky_decimal_sum: %q is not a decimal", strictShortText(string(x)))
 	}
-	return decimal.Zero, false, fmt.Errorf("sky_decimal_sum: a %T is not a decimal", v)
+	return decimal.Zero, false, fmt.Errorf("sky_decimal_sum: a %T is not a decimal", stackShallow(v))
 }
 
 // sqliteDecimalSum is one evaluation of sky_decimal_sum: exact, NULL for no
@@ -132,6 +132,7 @@ func (a *sqliteDecimalSum) WindowValue(_ *sqlite.FunctionContext) (driver.Value,
 func (a *sqliteDecimalSum) Final(_ *sqlite.FunctionContext) {}
 
 func init() {
+	StackGuard()
 	sqlite.MustRegisterCollationUtf8("sky_decimal", sqliteDecimalCollate)
 	sqlite.MustRegisterFunction("sky_decimal_sum", &sqlite.FunctionImpl{
 		NArgs:         1,

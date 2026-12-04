@@ -10,9 +10,9 @@ package rt
 // traces, request rate, and live metrics that you don't want
 // publicly accessible.
 //
-// For Pro+ tier in skydeploy, we want the console available IN
+// For Pro+ tier in a private deploy platform, we want the console available IN
 // production but gated so only the app owner (authenticated via
-// dev.skydeploy.app) can reach it. The control-plane mints a
+// dashboard.example.test) can reach it. The control-plane mints a
 // short-lived HS256 JWT containing `{appId, userEmail, exp}`,
 // signed with a SKY_CONSOLE_TOKEN_SECRET shared between the
 // control-plane and the tenant Cloud Run service. The tenant
@@ -29,7 +29,7 @@ package rt
 //     console-internal navigation, browser history, referer
 //     headers.
 //   * SameSite=None;Secure cookie is needed because the iframe
-//     is cross-origin (dev.skydeploy.app embedding <slug>.skydeploy.app).
+//     is cross-origin (dashboard.example.test embedding <slug>.apps.example.test).
 //     We already shipped the same SameSite policy in v0.14.16 for
 //     the Sky.Live session cookies — same recipe.
 //
@@ -116,7 +116,7 @@ const consoleAuthSessionTTL = 4 * time.Hour
 //     redirect to same path with token stripped (keep history /
 //     Referer clean).
 //  3. Else → 401 with a small landing page suggesting the user
-//     open the console from their skydeploy.app dashboard.
+//     open the console from their deploy.example.test dashboard.
 //
 // v0.16.0 PR 3 hardening:
 //   - URL-handshake disabled by default. Set
@@ -182,7 +182,7 @@ func consoleTokenAuth(secret string, inner http.Handler) http.Handler {
 			return
 		}
 		startJTIJanitor()
-		// `aud` claim must match the build's commit. SkyDeploy mints
+		// `aud` claim must match the build's commit. a private deploy platform mints
 		// these on the control-plane with the tenant's published
 		// build ID; if the tenant is rolling out a new build the URL
 		// minted before the rollout shouldn't authenticate against
@@ -293,7 +293,7 @@ func mintConsoleSession(key []byte, claims jwt.MapClaims) (string, error) {
 	mc := jwt.MapClaims{
 		"sub": claims["sub"],
 		"aud": claims["aud"],
-		"iss": "skydeploy-tenant",
+		"iss": "sky-console-session",
 		"iat": time.Now().Unix(),
 		"exp": time.Now().Add(consoleAuthSessionTTL).Unix(),
 	}
@@ -326,7 +326,7 @@ const consoleAuth401Page = `<!DOCTYPE html>
   a:hover{color:#4ADE80}
 </style></head><body><main><div class="card">
   <h1>Sky Console</h1>
-  <p>Open this console from the <a href="https://skydeploy.app">Sky Deploy dashboard</a>
+  <p>Open this console from the <a href="https://deploy.example.test">deploy platform's dashboard</a>
      — your app-owner session there generates the access token.</p>
   <p style="color:#5e5e6b;font-size:12px;margin-top:16px;font-family:ui-monospace,monospace">
      401 — no valid console token / session.</p>
@@ -334,7 +334,7 @@ const consoleAuth401Page = `<!DOCTYPE html>
 
 // ─── Helpers for the control-plane side ─────────────────────────────
 //
-// Skydeploy's control-plane uses Sky.Core.Jwt directly (via Std.Auth.signToken)
+// a private deploy platform's control-plane uses Sky.Core.Jwt directly (via Std.Auth.signToken)
 // — no Go-side helper needed here. These helpers exist so OTHER tooling
 // (e.g. CLI tools that mint a token for local console access) can produce
 // tokens with the same shape, and so the token format is documented in
@@ -353,7 +353,7 @@ const consoleAuth401Page = `<!DOCTYPE html>
 // the strict aud-claim check, which only fires when buildCommit is
 // injected — see expectedConsoleAud).
 //
-// Usage: ConsoleURL = "https://<app>.skydeploy.app/_sky/console?token=" + MintConsoleUrlToken(...)
+// Usage: ConsoleURL = "https://<app>.apps.example.test/_sky/console?token=" + MintConsoleUrlToken(...)
 func MintConsoleUrlToken(secret, userEmail, appID string, ttl time.Duration) (string, error) {
 	jtiBytes := make([]byte, 16)
 	_, _ = rand.Read(jtiBytes)
@@ -361,7 +361,7 @@ func MintConsoleUrlToken(secret, userEmail, appID string, ttl time.Duration) (st
 		"sub": userEmail,
 		"aud": appID,
 		"jti": hex.EncodeToString(jtiBytes),
-		"iss": "skydeploy-control-plane",
+		"iss": "sky-console-url",
 		"iat": time.Now().Unix(),
 		"exp": time.Now().Add(ttl).Unix(),
 	}

@@ -26,7 +26,7 @@ import (
 
 // Http.get : String -> Task Error HttpResponse
 func Http_get(url any) any {
-	u := fmt.Sprintf("%v", url)
+	u := fmt.Sprintf("%v", stackShallow(url))
 	return func() any {
 		if r := httpDeadlineRefusal("Http.get", 0); r != nil {
 			return r
@@ -69,8 +69,8 @@ func Http_get(url any) any {
 // Http.post : String -> String -> Task Error HttpResponse
 // (url, body)
 func Http_post(url any, body any) any {
-	u := fmt.Sprintf("%v", url)
-	b := fmt.Sprintf("%v", body)
+	u := fmt.Sprintf("%v", stackShallow(url))
+	b := fmt.Sprintf("%v", stackShallow(body))
 	return func() any {
 		if r := ssrSuppressedWrite("http.post"); r != nil {
 			return r

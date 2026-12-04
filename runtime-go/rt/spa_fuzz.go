@@ -148,7 +148,7 @@ func fuzzPair(pair any) (any, any) {
 			return a.Interface(), b.Interface()
 		}
 	}
-	panic(fmt.Sprintf("sky fuzz: expected a pair, got %T", pair))
+	panic(fmt.Sprintf("sky fuzz: expected a pair, got %T", stackShallow(pair)))
 }
 
 // The longest fresh sequence, and the longest a mutation may grow one to.
@@ -188,9 +188,10 @@ type fuzzEntry struct {
 // program's panic net reports and classifies it as before. Returns the
 // summary line.
 func Spa_fuzzGreybox(budget, seed, model0, gen, update, guided any) any {
+	StackGuard()
 	steps := AsInt(budget)
 	g := AsBool(guided)
-	rng := rand.New(rand.NewSource(int64(AsInt(seed))))
+	rng := rand.New(rand.NewSource(int64(AsInt(seed)))) // #nosec G404 -- a seeded generator for a reproducible fixture, not a secret
 	s := seed
 	fresh := func(n int) []any {
 		out := make([]any, 0, n)
@@ -248,6 +249,7 @@ func Spa_fuzzGreybox(budget, seed, model0, gen, update, guided any) any {
 		return pool[len(pool)-1].seq
 	}
 	mutate := func() []any {
+		StackGuard()
 		seq := append([]any(nil), pick()...)
 		switch op := rng.Intn(6); {
 		case op <= 2:
@@ -282,7 +284,7 @@ func Spa_fuzzGreybox(budget, seed, model0, gen, update, guided any) any {
 		seqs++
 		if at >= 0 {
 			covTake(true)
-			fuzzReportPanic(seq[:at+1], func(c []any) int { a, _, _ := run(c); return a })
+			fuzzReportPanic(seq[:at+1], func(c []any) int { StackGuard(); a, _, _ := run(c); return a })
 			covTake(true)
 			covWriteSeen()
 			panic(r)
@@ -335,7 +337,9 @@ func fuzzReportPanic(seq []any, run func([]any) int) {
 // `db.statement` (spa_forge.go records it in the driver, which sees every
 // statement; only some database kernels open a span). A Std.Auth operation
 // (`auth.*`), an outbound HTTP call (`http <METHOD>`) and a file operation
-// (`file.*`) append their span name. The split classifies those families as
+// (`file.*`) append their span name, and a Std.Session store read or write
+// appends `session.state-read` / `session.state-write` (session_state.go).
+// The split classifies those families as
 // server effects (spa_partition's server kernels). Unset, as in every
 // deployment, the cost is one atomic load per span.
 var (
@@ -349,7 +353,7 @@ func init() {
 	if path == "" {
 		return
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sky fuzz --forge: cannot open the effect log: %v\n", err)
 		return
@@ -364,7 +368,8 @@ func forgeEffectFamily(name string) bool {
 	return name == "db.statement" ||
 		strings.HasPrefix(name, "auth.") ||
 		strings.HasPrefix(name, "http ") ||
-		strings.HasPrefix(name, "file.")
+		strings.HasPrefix(name, "file.") ||
+		strings.HasPrefix(name, "session.state-")
 }
 
 // spaForgeEffect records span `name` when the forge counter is on.

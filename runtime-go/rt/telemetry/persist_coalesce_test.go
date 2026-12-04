@@ -7,7 +7,7 @@ package telemetry
 //
 //   1. a burst of N counter increments persists ONE row (the last value), and
 //      that FlushPersistence still force-drains it (read-your-writes holds);
-//   2. histograms are NOT coalesced (all N rows survive) — the SkyDeploy
+//   2. histograms are NOT coalesced (all N rows survive) — the private deploy platform
 //      reader rebuilds distributions from per-observation rows;
 //   3. with the window at 0 (the default) every counter row persists, so the
 //      feature is strictly opt-in.

@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"fmt"
+	"sky-app/rt/stackhi"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -88,6 +89,7 @@ func isBodyRune(r rune) bool {
 
 // splitAffixes separates the prefix, the number body and the suffix.
 func splitAffixes(p string) ([]affix, string, []affix, error) {
+	stackhi.Guard()
 	var pre, suf []affix
 	var body strings.Builder
 	state := 0 // 0 prefix, 1 body, 2 suffix
@@ -206,9 +208,9 @@ func (f numberFormatter) body(v decimal.Decimal, np numPattern, opt numOptions) 
 	if opt.minInt >= 0 {
 		minInt = opt.minInt
 	}
-	r := v.RoundBank(int32(maxFrac))
+	r := v.RoundBank(int32(maxFrac)) // #nosec G115 -- maxFrac is bounded to 0..20 before this call
 	neg := r.Sign() < 0
-	s := r.Abs().StringFixed(int32(maxFrac))
+	s := r.Abs().StringFixed(int32(maxFrac)) // #nosec G115 -- maxFrac is bounded to 0..20 before this call
 	ip, fp, _ := strings.Cut(s, ".")
 	for len(fp) > minFrac && strings.HasSuffix(fp, "0") {
 		fp = fp[:len(fp)-1]

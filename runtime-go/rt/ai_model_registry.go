@@ -37,6 +37,7 @@ var aiMigrateMu sync.Mutex
 func Ai_migrate(dbArg, jsonArg any) any {
 	raw := AsString(jsonArg)
 	return func() any {
+		StackGuard()
 		d, ok := dbArg.(*SkyDb)
 		if !ok {
 			return Err[any, any](ErrInvalidInput("Std.Ai.Registry: not a Db handle"))

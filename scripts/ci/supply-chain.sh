@@ -9,6 +9,11 @@
 #                                          of each example wrote (sky-out/, and
 #                                          .split/*/sky-out/ for a Sky.Spa app)
 #   supply-chain.sh deny                   cargo-deny over rust/ (rust/deny.toml)
+#   supply-chain.sh audit [<dir>]          cargo-audit over rust/Cargo.lock (or
+#                                          <dir>/Cargo.lock), with the
+#                                          rust/deny.toml ignore list
+#   supply-chain.sh gosec [<dir>]          gosec over runtime-go (or the Go
+#                                          module <dir>), scripts/ci/gosec.json
 #   supply-chain.sh osv [--bundles]        OSV-Scanner over every lockfile; with
 #                                          --bundles also the published
 #                                          PostgreSQL, sky-llama and sky-trainer
@@ -19,8 +24,9 @@
 #   supply-chain.sh release                every scan, full history
 #
 # PER-COMMIT TIER. The fast path runs on every commit: gitleaks over the
-# commit range, govulncheck over runtime-go, the Go test-module ban and the
-# ignore-list expiry check. The full path adds cargo-deny and OSV-Scanner, and
+# commit range, govulncheck and gosec over runtime-go, the Go test-module ban
+# and the ignore-list expiry check. The full path adds cargo-deny, cargo-audit
+# and OSV-Scanner, and
 # runs when a dependency file changed (CHANGED_FILES names them; empty or
 # unset means "unknown", which takes the full path). A new advisory against an
 # unchanged lockfile is caught by the release gate and the nightly sweep,
@@ -35,8 +41,19 @@
 # IGNORE LISTS. govulncheck and OSV-Scanner share osv-scanner.toml
 # ([[IgnoredVulns]], each with `reason` and `effectiveUntil`); cargo-deny reads
 # rust/deny.toml ([advisories] ignore, each reason starts `expires
-# YYYY-MM-DD:`). advisory-expiry-check.sh fails once a date has passed, and an
+# YYYY-MM-DD:`), and cargo-audit reads the SAME list (one list for the Rust
+# lockfile). advisory-expiry-check.sh fails once a date has passed, and an
 # entry past its date is not honoured here either.
+#
+# GOSEC. scripts/ci/gosec.json is the checked-in config. Every finding is
+# triaged at its line: a real one is fixed, a false positive carries
+# `// #nosec G<id> -- <reason>` (an annotation with no rule id or no reason
+# fails this script). G104 (an unchecked error) is not run: it is a
+# code-quality rule, not a security rule, and its 227 sites were reviewed
+# once in v0.32.6 (the real ones fixed). testdata/ and rt/noisewasm/ are test
+# fixtures and are not scanned. The rt package is larger than go/packages
+# loads as one unit (it splits the file list), so gosec's type-checked SSA
+# analyzers (G7xx) skip it; every AST rule runs.
 #
 # Tools install into $SKY_SC_TOOLS (default: $RUNNER_TEMP or $TMPDIR, outside
 # the checkout). Nothing is installed system-wide.
@@ -63,6 +80,10 @@ cargo-deny 0.22.1 darwin-arm64 https://github.com/EmbarkStudios/cargo-deny/relea
 cargo-cyclonedx 0.5.10 linux-x64 https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-0.5.10/cargo-cyclonedx-x86_64-unknown-linux-gnu.tar.xz 2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f cargo-cyclonedx-x86_64-unknown-linux-gnu/cargo-cyclonedx
 cargo-cyclonedx 0.5.10 darwin-arm64 https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-0.5.10/cargo-cyclonedx-aarch64-apple-darwin.tar.xz 4c39e13494d51c9d7f63e2923e7afdb5648a7a806a9ed7684dbe3786d2e2d1da cargo-cyclonedx-aarch64-apple-darwin/cargo-cyclonedx
 cyclonedx-gomod 1.12.0 linux-x64 https://github.com/CycloneDX/cyclonedx-gomod/releases/download/v1.12.0/cyclonedx-gomod_1.12.0_linux_amd64.tar.gz 004b9f5cc595b797fb5423e2ae4c97bcf0f18c712ed2faee1640b09e5efd6d15 cyclonedx-gomod
+cargo-audit 0.23.0 linux-x64 https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811 cargo-audit-x86_64-unknown-linux-musl-v0.23.0/cargo-audit
+cargo-audit 0.23.0 darwin-arm64 https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/cargo-audit-aarch64-apple-darwin-v0.23.0.tgz 84101204e5b8013c9a8d7251766aebdef3e7fa1a3ef040cde44d65b48b8c4056 cargo-audit-aarch64-apple-darwin-v0.23.0/cargo-audit
+gosec 2.30.0 linux-x64 https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_amd64.tar.gz 3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb gosec
+gosec 2.30.0 darwin-arm64 https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_darwin_arm64.tar.gz cac8c480673fc179798402b6d86efc12b6bcf11c18bcf377fda02cc55846dd97 gosec
 cyclonedx-gomod 1.12.0 darwin-arm64 https://github.com/CycloneDX/cyclonedx-gomod/releases/download/v1.12.0/cyclonedx-gomod_1.12.0_darwin_arm64.tar.gz 43dcd58b7a7ef9d84a2d21df9c6eeeb907d5b4ee2b1fe6c1330e5bc9b478281e cyclonedx-gomod
 EOF
 )
@@ -118,6 +139,7 @@ install_tool() {
 
 install_govulncheck() {
   [ -x "$SC_TOOLS/govulncheck" ] && [ -e "$SC_TOOLS/.govulncheck-$GOVULNCHECK_VERSION" ] && return 0
+  mkdir -p "$SC_TOOLS"
   local got
   got="$(cd "$SC_TOOLS" && GOFLAGS=-mod=mod go mod download -json "golang.org/x/vuln@$GOVULNCHECK_VERSION" \
     | "$PY" -I -c 'import json,sys; print(json.load(sys.stdin)["Sum"])')"
@@ -242,6 +264,54 @@ cmd_deny() {
      check --hide-inclusion-graph advisories bans licenses sources)
 }
 
+# ── cargo-audit ─────────────────────────────────────────────────────────────
+# The ignore list is rust/deny.toml's [advisories] ignore (the one cargo-deny
+# reads). Only entries whose `expires YYYY-MM-DD:` date is today or later
+# count. `--deny warnings` fails on an unmaintained, unsound or yanked crate
+# too, as rust/deny.toml does.
+DENY_ACTIVE_IGNORES_PY='
+import sys, tomllib, datetime, re
+with open(sys.argv[1], "rb") as f:
+    doc = tomllib.load(f)
+today = datetime.date.today()
+for e in doc.get("advisories", {}).get("ignore", []):
+    if not isinstance(e, dict):
+        continue
+    m = re.match(r"\s*expires\s+(\d{4}-\d{2}-\d{2})\s*:", str(e.get("reason", "")))
+    if m and datetime.date.fromisoformat(m.group(1)) >= today:
+        print(e["id"])
+'
+
+cmd_audit() {
+  local dir="${1:-$ROOT/rust}"
+  install_tool cargo-audit
+  local ids=() id
+  while IFS= read -r id; do
+    [ -n "$id" ] && ids+=(--ignore "$id")
+  done < <("$PY" -I -c "$DENY_ACTIVE_IGNORES_PY" "$ROOT/rust/deny.toml")
+  echo "── cargo-audit over ${dir#"$ROOT"/}/Cargo.lock (${#ids[@]} ignore argument(s) from rust/deny.toml)"
+  (cd "$dir" && with_timeout 900 "$SC_TOOLS/cargo-audit" audit \
+     --db "$SC_TOOLS/advisory-db" --file Cargo.lock --deny warnings ${ids[@]+"${ids[@]}"})
+}
+
+# ── gosec ───────────────────────────────────────────────────────────────────
+cmd_gosec() {
+  local dir="${1:-$ROOT/runtime-go}"
+  install_tool gosec
+  local bad
+  # Every suppression names its rule and its reason.
+  bad="$(cd "$dir" && grep -rn --include='*.go' --exclude-dir=testdata '#nosec' . \
+    | grep -Ev '#nosec G[0-9]+( G[0-9]+)* -- [^ ]' || true)"
+  if [ -n "$bad" ]; then
+    printf '%s\n' "$bad" >&2
+    die "a #nosec annotation without a rule id and a reason (write: // #nosec G<id> -- <reason>)"
+  fi
+  echo "── gosec over ${dir#"$ROOT"/} (scripts/ci/gosec.json)"
+  (cd "$dir" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 with_timeout 900 "$SC_TOOLS/gosec" \
+     -quiet -conf "$ROOT/scripts/ci/gosec.json" -exclude=G104 \
+     -exclude-dir=testdata -exclude-dir=noisewasm -fmt text ./...)
+}
+
 # ── OSV-Scanner ─────────────────────────────────────────────────────────────
 # Every lockfile the repository tracks, found, not listed: a Go module added
 # under examples/ (or anywhere) is scanned from its first commit. Before
@@ -340,14 +410,14 @@ cmd_gitleaks_diff() {
   local base="${1:?gitleaks-diff needs a base commit}"
   install_tool gitleaks
   echo "── gitleaks over $base..HEAD"
-  (cd "$ROOT" && with_timeout 600 "$SC_TOOLS/gitleaks" git --no-banner --redact \
+  (cd "$ROOT" && with_timeout 600 "$SC_TOOLS/gitleaks" git --no-banner --redact -v \
      --config "$ROOT/.gitleaks.toml" --log-opts="$base..HEAD" .)
 }
 
 cmd_gitleaks_history() {
   install_tool gitleaks
   echo "── gitleaks over the full history"
-  (cd "$ROOT" && with_timeout 1800 "$SC_TOOLS/gitleaks" git --no-banner --redact \
+  (cd "$ROOT" && with_timeout 1800 "$SC_TOOLS/gitleaks" git --no-banner --redact -v \
      --config "$ROOT/.gitleaks.toml" .)
 }
 
@@ -369,10 +439,12 @@ cmd_per_commit() {
   if [ -n "$base" ]; then cmd_gitleaks_diff "$base" || rc=1
   else echo "no base commit: gitleaks over the last commit"; cmd_gitleaks_diff HEAD~1 || rc=1; fi
   cmd_govulncheck "$ROOT/runtime-go" || rc=1
+  cmd_gosec || rc=1
   bash "$ROOT/scripts/ci/go-test-module-ban.sh" || rc=1
   bash "$ROOT/scripts/ci/advisory-expiry-check.sh" || rc=1
   if [ "$full" = 1 ]; then
     cmd_deny || rc=1
+    cmd_audit || rc=1
     cmd_osv || rc=1
   fi
   return "$rc"
@@ -382,10 +454,12 @@ cmd_release() {
   local rc=0
   cmd_gitleaks_history || rc=1
   cmd_govulncheck "$ROOT/runtime-go" "$ROOT/tools/cldr-gen" "$ROOT/tools/gen-time-zones" \
-    "$ROOT/tools/sky-ffi-inspect" "$ROOT/tools/skyliveload" || rc=1
+    "$ROOT/tools/sky-ffi-inspect" "$ROOT/tools/skyliveload" "$ROOT/tools/stackguard-lint" || rc=1
   bash "$ROOT/scripts/ci/go-test-module-ban.sh" || rc=1
   bash "$ROOT/scripts/ci/advisory-expiry-check.sh" || rc=1
+  cmd_gosec || rc=1
   cmd_deny || rc=1
+  cmd_audit || rc=1
   cmd_osv --bundles || rc=1
   return "$rc"
 }
@@ -399,6 +473,8 @@ main() {
     govulncheck) cmd_govulncheck "$@" ;;
     govulncheck-generated) cmd_govulncheck_generated "$@" ;;
     deny) cmd_deny ;;
+    audit) cmd_audit "$@" ;;
+    gosec) cmd_gosec "$@" ;;
     osv) cmd_osv "$@" ;;
     gitleaks-diff) cmd_gitleaks_diff "$@" ;;
     gitleaks-history) cmd_gitleaks_history ;;

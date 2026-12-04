@@ -7,7 +7,7 @@ package rt
 // Every runtime path that accepts an HS256 token goes through
 // parseHS256Strict: Std.Auth.verifyToken / verifyTokenWith (and through them
 // the sliding-auth middleware and the Sky.Spa session cookie) and the Sky
-// Console's SkyDeploy handshake (verifyConsoleJwt). gate_jwt_parse_test.go
+// Console's deploy-platform handshake (verifyConsoleJwt). gate_jwt_parse_test.go
 // fails the build when a `jwt.Parse` / `jwt.ParseWithClaims` / `jwt.NewParser`
 // appears in any other runtime file, so a new verify site cannot quietly
 // accept a weaker token.
@@ -46,6 +46,7 @@ type jwtStrictChecks struct {
 
 // parseHS256Strict verifies an HS256 token with key and returns its claims.
 func parseHS256Strict(tok string, key []byte, checks jwtStrictChecks) (jwt.MapClaims, error) {
+	StackGuard()
 	opts := []jwt.ParserOption{
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithExpirationRequired(),

@@ -24,5 +24,5 @@ func freeBytesForPath(path string) (free, total int64, ok bool) {
 	}
 	// Bavail = blocks available to a non-root process; Blocks = total; Bsize =
 	// block size. int64 casts are safe for any real filesystem size.
-	return int64(st.Bavail) * int64(st.Bsize), int64(st.Blocks) * int64(st.Bsize), true
+	return int64(st.Bavail) * int64(st.Bsize), int64(st.Blocks) * int64(st.Bsize), true // #nosec G115 -- filesystem block counts and sizes are far below 2^63
 }

@@ -63,6 +63,7 @@ func setDesktopWindowClose(f func()) {
 // closeDesktopWindow closes the registered window once. No window (a plain
 // Sky.Live server, or one already closed) is a no-op.
 func closeDesktopWindow() {
+	StackGuard()
 	if p := desktopWindowClose.Swap(nil); p != nil {
 		(*p)()
 	}

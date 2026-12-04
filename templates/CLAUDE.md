@@ -144,6 +144,15 @@ session in a server arm (a sign-in checked on the server): a session set only
 in the browser is refused. Read `sky-out/spa-trust.txt` to see what each Msg
 trusts.
 
+Every model field of a `web:app` app reaches the browser. When the user has
+data that must stay on the server (a server-side price, a token of another
+service, a score), do not put it in the model: declare one record with
+`App.withSessionState (Session.state codec fresh)` and use `Session.get` /
+`Session.update` in server arms, mapping the result to what the page shows
+(`Task.map summary`). The state type in the model, a `Msg` or a topic is
+`[E2020]`, and a `Secret` or a key in a server-rendered model stops the build.
+See `docs/skyspa/session-state.md`.
+
 For data from outside, use the safe path: `Http.publicOnly` for a URL a user
 gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
 signature covers, `Csv.encodeSafe` for a spreadsheet export,
@@ -460,6 +469,8 @@ range fails as `NumericOverflow`. Use `Math.wrapAdd` / `wrapSub` / `wrapMul` /
 Decimal places and computed exponents range from -100000 to 100000. Values
 outside this range fail as `NumericOverflow`. `Money.allocate` takes 1 to
 10000000 parts. Fewer parts fail as `DivisionByZero`, more as `NumericOverflow`.
-A recursion that is not in tail position and goes deeper than 1,262,626
-levels fails as `RecursionLimit` (a 500 in a server, exit 1 in a CLI). Use an
-accumulator, a fold or `Task.loop` for deep data.
+A recursion that uses more stack than its budget (min(448 MiB, GOMEMLIMIT /
+4)) fails as `RecursionLimit` (a 500 in a server, exit 1 in a CLI). This holds
+for a non-tail call, a recursion through a callback (`List.map render
+children`) and a walk of a deep value (`==`, `Json.encode`, a view render). Use
+an accumulator, a fold or `Task.loop` for deep data.

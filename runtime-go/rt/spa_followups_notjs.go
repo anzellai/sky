@@ -28,9 +28,11 @@ import "strings"
 // `none` / `publish` leaves produce nothing (a publish is delivered by the push
 // broker in push mode).
 func Spa_collectFollowUps(cmd any) any {
+	StackGuard()
 	out := []any{}
 	var walk func(c any)
 	walk = func(c any) {
+		StackGuard()
 		ct, ok := c.(cmdT)
 		if !ok {
 			return
@@ -119,6 +121,7 @@ var spaLogFollowUpOutsideWire = func(ctor string) {
 // response and the drop is logged as a classified error, never silently (R1).
 // It returns the empty item, which the generated encoder skips.
 func Spa_followUpOutsideWire(ctor any) any {
+	StackGuard()
 	spaLogFollowUpOutsideWire(AsString(ctor))
 	return []any{}
 }

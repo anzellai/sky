@@ -2995,15 +2995,17 @@ jobs:
   # ── Supply chain (v0.32.6, P1a): scripts/ci/supply-chain.sh per-commit ─────
   # Fast path on every commit: gitleaks over the commits this push or PR adds,
   # govulncheck over runtime-go (symbol level, against the latest Go 1.26
-  # patch), the test-module ban and the ignore-list expiry check. A change to a
-  # dependency file (Cargo.lock, a go.mod/go.sum, package-lock.json, the
-  # trainer lock, deny.toml, osv-scanner.toml) adds cargo-deny and
+  # patch), gosec over runtime-go (scripts/ci/gosec.json), the test-module ban
+  # and the ignore-list expiry check. A change to a dependency file
+  # (Cargo.lock, a go.mod/go.sum, package-lock.json, the trainer lock,
+  # deny.toml, osv-scanner.toml) adds cargo-deny, cargo-audit and
   # OSV-Scanner. The release gate (gate-supply-chain) and the nightly sweep run
   # every scan over the whole tree and the whole history.
   #
   # T1: no Rust build, no `needs`, so it runs beside every other job and
   # cannot lengthen the critical path. Measured locally: fast path ~1 min,
-  # full path ~2 min (most of it the Go module download). 12 bounds a
+  # full path ~2 min (most of it the Go module download); gosec adds ~5 s and
+  # cargo-audit ~10 s (its advisory database clone). 12 bounds a
   # cache-cold full run with headroom, far under the T1 ceiling.
   supply-chain:
     runs-on: ubuntu-latest

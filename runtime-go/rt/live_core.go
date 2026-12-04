@@ -67,6 +67,7 @@ func asList(v any) []any {
 // actual VNode is passed through unchanged (Std.Ui's `Raw` escape
 // hatch, and any value already in VNode form).
 func HtmlToVNode(node any) VNode {
+	StackGuard()
 	node = unwrapAny(node)
 	if vn, ok := node.(VNode); ok {
 		return vn
@@ -82,7 +83,7 @@ func HtmlToVNode(node any) VNode {
 	if !ok {
 		// Defensive: a non-Html value reached the converter — render
 		// it as text rather than panicking.
-		return vtext(fmt.Sprintf("%v", node))
+		return vtext(fmt.Sprintf("%v", stackShallow(node)))
 	}
 	return htmlShapeToVNode(name, fields)
 }
@@ -91,6 +92,7 @@ func HtmlToVNode(node any) VNode {
 // name + fields) into a VNode. Shared by HtmlToVNode's fast and reflect
 // paths so both produce byte-identical output.
 func htmlShapeToVNode(name string, fields []any) VNode {
+	StackGuard()
 	switch name {
 	case "HText":
 		if len(fields) > 0 {
@@ -170,6 +172,7 @@ func appendHtmlAttrs(vn *VNode, attrsField any) {
 // boxing, and pre-sizes Children (each child yields exactly one VNode) so
 // the slice does not grow through repeated reallocation.
 func appendHtmlChildren(vn *VNode, kidsField any) {
+	StackGuard()
 	switch kids := kidsField.(type) {
 	case []SkyADT:
 		if len(kids) == 0 {
@@ -495,6 +498,7 @@ func renderChildHTMLOf(parent, c *VNode) string {
 
 // renderChildInto renders one child of parent with its parent context.
 func renderChildInto(sb *strings.Builder, parent, c *VNode, handlers map[string]any) {
+	StackGuard()
 	// <script> and <style> bodies are raw text in HTML (CDATA-like):
 	// escaping `'` to `&#39;` breaks the JS at parse time. Sky users
 	// pass the body as a plain string (`script [] "code here"`), which
@@ -534,6 +538,7 @@ func renderChildInto(sb *strings.Builder, parent, c *VNode, handlers map[string]
 }
 
 func renderVNodeInto(sb *strings.Builder, n VNode, handlers map[string]any) {
+	StackGuard()
 	if n.Kind == "text" {
 		sb.WriteString(html.EscapeString(n.Text))
 		return
@@ -861,6 +866,7 @@ func isDOMEventName(ev string) bool {
 // key shared by several siblings (a radio group's common `name`) cannot
 // identify one of them, so those keep the index: `.<index>#<tag>:<key>`.
 func assignSkyIDs(n *VNode, path string) {
+	StackGuard()
 	if n.Kind != "element" {
 		return
 	}
@@ -1141,6 +1147,7 @@ func canHoldInjectedStyle(tag string) bool {
 // injectStyleMarkerEscaping runs the pass over n and returns the styles n
 // could not hold, in document order, for the parent to place after n.
 func injectStyleMarkerEscaping(n *VNode, spec styleMarkerSpec) []VNode {
+	StackGuard()
 	if n.Kind != "element" {
 		return nil
 	}
@@ -1162,6 +1169,7 @@ func injectStyleMarkerEscaping(n *VNode, spec styleMarkerSpec) []VNode {
 // marker, or a marker that builds no CSS. The markers are stripped in every
 // case, so an empty marker does not leak as an inert data-* attribute.
 func buildMarkerStyle(n *VNode, spec styleMarkerSpec) *VNode {
+	StackGuard()
 	hasAny := false
 	for _, ma := range spec.markerAttrs {
 		if v, ok := n.Attrs[ma]; ok && v != "" {
@@ -1216,6 +1224,7 @@ func injectedStyleID(owner string, spec styleMarkerSpec) string {
 // its style. The recursive call mutates through the pointer either way, so
 // when nothing is placed the input slice already holds the result.
 func placeChildStyles(children []VNode, spec styleMarkerSpec, hosts bool, escaped []VNode) ([]VNode, []VNode) {
+	StackGuard()
 	var out []VNode // nil until the first placement forces a rebuild
 	for i := range children {
 		child := &children[i]
@@ -1469,6 +1478,7 @@ const liveBaseResetID = "sky-base-reset"
 const liveBaseStyleTag = `<style id="` + liveBaseResetID + `">` + liveBaseCSS + `</style>`
 
 func applyStyleInjections(n *VNode) {
+	StackGuard()
 	applyRadioGroupNames(n, "")
 	present := scanStyleMarkers(n)
 	if present == 0 {
@@ -1543,6 +1553,7 @@ func scanStyleMarkers(n *VNode) int {
 }
 
 func scanStyleMarkersInto(n *VNode, found *int) {
+	StackGuard()
 	if n.Kind == "element" {
 		for k := range n.Attrs {
 			// Every marker starts with this prefix and almost no ordinary
@@ -1932,6 +1943,9 @@ type batchedEvent struct {
 	// View — content id of the render the entry's handler id belongs to
 	// (captured when the keystroke happened). See live_view_version.go.
 	View string `json:"view,omitempty"`
+	// currentCookie — set by handleEvent, never from JSON: the request was
+	// bound by the session's current cookie (resolveHandlerFor).
+	currentCookie bool
 }
 
 // diffTrees: produce patches to transform `old` into `new_`. If either
@@ -1954,6 +1968,7 @@ func diffTrees(old, new_ *VNode, clientState map[string]string) []Patch {
 }
 
 func diffNodes(old, new_ *VNode, clientState map[string]string, out *[]Patch) {
+	StackGuard()
 	if old == nil || new_ == nil {
 		return
 	}
@@ -2158,6 +2173,7 @@ func handlerIdentity(h any) string {
 // (a raw string may parse to any number of nodes), and <style>/<script>/
 // <textarea> children are text, so those parents still get one HTML patch.
 func diffChildren(old, new_ *VNode, clientState map[string]string, out *[]Patch) {
+	StackGuard()
 	if childrenSameSlots(old.Children, new_.Children) {
 		for i := range old.Children {
 			if old.Children[i].Kind == "element" {
@@ -2302,6 +2318,7 @@ const alignChildrenLCSLimit = 1 << 18
 // keeps, or -1. Only elements are ever matched, only to elements of the same
 // tag, and each old child at most once.
 func alignChildren(old, new_ *VNode) []int {
+	StackGuard()
 	oc, nc := old.Children, new_.Children
 	match := make([]int, len(nc))
 	for i := range match {
@@ -2463,6 +2480,7 @@ func alignChildren(old, new_ *VNode) []int {
 // from, or starting with from+".", starts with to instead — the diff-side
 // twin of the applier's rename of a kept node (see KidOp).
 func renameSubtreeIDs(n VNode, from, to string) VNode {
+	StackGuard()
 	out := n
 	if n.SkyID == from {
 		out.SkyID = to
@@ -2669,7 +2687,7 @@ func Time_every(ms any, to any) SkySub { return Sub_every(ms, to) }
 func Cmd_publish(topic, payload any) SkyCmd {
 	return cmdT{
 		kind:    "publish",
-		topic:   fmt.Sprintf("%v", topic),
+		topic:   fmt.Sprintf("%v", stackShallow(topic)),
 		payload: payload,
 	}
 }
@@ -2690,7 +2708,7 @@ func Cmd_publish(topic, payload any) SkyCmd {
 func Cmd_publishNoEcho(topic, payload any) SkyCmd {
 	return cmdT{
 		kind:    "publishNoEcho",
-		topic:   fmt.Sprintf("%v", topic),
+		topic:   fmt.Sprintf("%v", stackShallow(topic)),
 		payload: payload,
 	}
 }
@@ -2706,7 +2724,7 @@ func Sub_subscribeTopic(topic, toMsg any) SkySub {
 	fn, kind := topicDecoderParts(toMsg)
 	return subT{
 		kind:        "subscribeTopic",
-		topic:       fmt.Sprintf("%v", topic),
+		topic:       fmt.Sprintf("%v", stackShallow(topic)),
 		toMsg:       fn,
 		payloadKind: kind,
 	}
@@ -3094,7 +3112,7 @@ func safeSkyCall(fn any, arg any) (result any) {
 			fmt.Fprintf(os.Stderr,
 				"[sky.live] Msg dispatch recovered from panic: %v "+
 					"(fn kind=%s, arg=%T %v)\n",
-				r, reflect.ValueOf(fn).Kind(), arg, arg)
+				stackShallow(r), reflect.ValueOf(fn).Kind(), stackShallow(arg), stackShallow(arg))
 			result = msgDecodeError{}
 		}
 	}()
@@ -3168,6 +3186,7 @@ func isFunc(v any) bool {
 // by name so Tag, OkValue, ErrValue, JustValue, Fields, SkyName all
 // transfer regardless of the generic parameters.
 func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
+	StackGuard()
 	if !av.IsValid() {
 		return reflect.Zero(want)
 	}
@@ -3298,6 +3317,7 @@ func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
 }
 
 func sky_call(f any, arg any) any {
+	StackGuard()
 	if f == nil {
 		return nil
 	}
@@ -3343,6 +3363,7 @@ func sky_call(f any, arg any) any {
 }
 
 func sky_call2(f any, a, b any) any {
+	StackGuard()
 	// v0.17 Phase 4 Stage 6 — typed-arm CONSUMPTION at sky_call2.
 	//
 	// Stage 5 shipped a pure probe (lookup + counters; always fell
@@ -3436,6 +3457,7 @@ func sky_call2(f any, a, b any) any {
 // a `name` is left alone. It runs after assignSkyIDs, from
 // applyStyleInjections, on every render path (Sky.Live, Sky.Spa, webview).
 func applyRadioGroupNames(n *VNode, group string) {
+	StackGuard()
 	if n == nil || n.Kind != "element" {
 		return
 	}

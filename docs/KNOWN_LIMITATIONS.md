@@ -55,49 +55,62 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
    module across files (`examples/19-skyforum`'s pattern) keeps each
    check small.
 
-11. **v0.32.6 — non-tail recursion has a depth limit; two gaps remain.** Go
-    has no tail calls and caps a goroutine stack at 1 GB; past the cap it
-    stops the whole process with `fatal error: stack overflow`, which no
-    handler sees. A self-recursion whose every self-call is in tail position
-    is a loop (no stack growth). Every other recursive group (a top-level
-    function, a cycle of top-level functions, a recursive `let` function)
-    now carries a hidden depth argument (`rust/crates/lower/src/lower/rec_depth.rs`),
-    and a call past the limit is the classified `RecursionLimit`
-    (`runtime-go/rt/rec_depth.go`): a 500 for the request in a server, exit 1
-    with a structured log in a CLI. The process lives.
+11. **v0.32.6 — deep recursion is bounded by a stack byte budget; two
+    residuals remain.** Go has no tail calls, and past a goroutine's stack
+    cap it stops the whole process with `fatal error: stack overflow`, which
+    no handler sees. A self-recursion whose every self-call is in tail
+    position is a loop (no stack growth). Every other recursion is now
+    bounded by the stack it USES, in bytes: `runtime-go/rt/stackhi` reads the
+    goroutine's stack bound (assembly on amd64, arm64 and wasm), and
+    `rt.StackGuard` raises the classified `RecursionLimit` when the stack in
+    use passes the budget (`runtime-go/rt/stack_guard.go`): a 500 for the
+    request in a server, exit 1 with a structured log in a CLI. The process
+    lives.
 
-    The limit is 1,262,626 levels: 1 GB / (528 bytes × 3/2), where 528 bytes
-    is the largest stack cost of one level that the frame measurement found
-    (`rust/crates/sky/tests/recursion_depth_guard_flow.rs`, go1.26
-    darwin/arm64: list sum, numeric sum, mutual recursion, `let` recursion
-    and a `Task.map` chain 64 bytes, a record-building tree render 320
-    bytes, a six-field record rebuilt per level 528 bytes; darwin/amd64 the
-    same or smaller). `App.withRecursionLimit n` raises it in code;
-    `SKY_RECURSION_LIMIT` may only lower it.
+    The budget is min(448 MiB, GOMEMLIMIT / 4): 7/8 of the 512 MiB stack cap
+    the runtime sets, or a quarter of the memory limit the runtime derives
+    (or the operator sets), so a deep recursion is a classified error before
+    its stack can get the process killed for memory on a small host.
+    `App.withRecursionLimit n` raises it in code to what n levels of a
+    792-byte level need, up to 448 MiB. No variable raises it;
+    `SKY_RECURSION_LIMIT` may only lower the depth limit.
+
+    Where the guard is: every recursive group of emitted functions has a
+    depth twin whose `rt.RecGuard` measures the stack every 64 levels; every
+    emitted function or closure that calls a function value, or hands a
+    function to the runtime or a Go package, opens with `rt.StackGuard`
+    (`rust/crates/lower/src/lower/rec_depth.rs`); and every runtime function
+    in a recursive group of its call graph or making an indirect call opens
+    with one too (the gate `runtime-stack-guards`, `tools/stackguard-lint`).
+    Every cycle of calls passes one of them, so a recursion through
+    `List.map`, `Maybe.map`, a function parameter or a record of functions,
+    and a runtime walk of a deep value built by a fold (`==`, `Json.encode`,
+    a view render, a session's encoding) are bounded the same way. A value
+    handed to a recursive Go standard-library walk (`fmt`, `encoding/json`,
+    gob, xml, `reflect.DeepEqual`, templates) is first checked to nest at most
+    10,000 levels (`stackhi.Shallow`): deeper is `RecursionLimit` too. No
+    stack frame, emitted or runtime, passes 64 KiB (the same gate, and
+    `every_emitted_frame_is_at_most_64_kib`), so the 64 MiB left under the
+    cap holds every frame between two checks. `Debug.toString` prints a deep
+    value cut off at 64 levels, as before.
 
     What it does not cover:
-    - **Recursion through a function value is not counted.** A call inside a
-      lambda, a partial application or a callback (`List.map render
-      children`, `\_ -> loop (n + 1)`) starts a new count at 0. Such a call
-      can run later on a shallow stack (a `Task.andThen` continuation runs on
-      the stack-safe Task trampoline), and counting it would refuse a loop
-      that cannot overflow. A deep recursion that goes only through function
-      values can still reach Go's cap. Write the recursive call directly
-      (`renderChildren cs = case cs of … c :: rest -> render c :: renderChildren rest`)
-      to have it counted.
-    - **A function with a very large frame.** The limit leaves room for 792
-      bytes of stack per level. A function whose own frame is larger (many
-      large records alive across the recursive call) can reach Go's cap
-      before the limit. Make it tail-recursive or move the work after the
-      call into a helper.
+    - **Go code reached through FFI that recurses on its own data.** A `sky
+      add` binding's own Go recursion has no guard. The Sky side of a
+      callback into Sky code is guarded.
+    - **Targets with no stack measurement.** 32-bit targets, riscv64,
+      ppc64, s390x, loong64 and mips (and a host whose start-up self-test
+      fails, which says so loudly on stderr) keep the depth counters only:
+      a limit of 677,867 levels on a 64-bit target (512 MiB / (528 bytes ×
+      3/2)), 169,466 on a 32-bit one. There a recursion through a function
+      value, a runtime walk of a deep value, or a frame larger than about
+      790 bytes per level can still reach Go's cap.
 
-    Cost: one inlined load and compare per guarded call and one more integer
-    argument (`go test -bench`, darwin/arm64, 10,000-deep recursions,
-    median of three interleaved rounds of nine runs, guard off then on, µs
-    per call: list sum 117 / 103, mutual recursion 91 / 94, `let`
-    recursion 122 / 129). The difference is inside the noise of the host
-    (load average 9 on 8 cores at the time); the inlined check is one
-    atomic load, one compare and one add per level.
+    Cost: one `rt.StackGuard` (about 2 ns) per call of a function or closure
+    that calls a function value, so a function that calls its function
+    argument once per element pays it per element (`CHANGELOG.md` v0.32.6 has
+    the measurements). The runtime's list kernels carry no guard: their
+    callers do, so they stay inlinable.
 
 ## rt.Coerce residual surface (documented sound — not a soundness gap)
 

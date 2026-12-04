@@ -37,6 +37,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sky-app/rt/procenv"
+	"sky-app/rt/stackhi"
 	"strconv"
 	"syscall"
 	"time"
@@ -189,6 +190,7 @@ func (c *HubConfig) Validate() error {
 // nil — skip the mount + redirect with a stderr breadcrumb so the
 // OTLP ingest side still works headlessly.
 func buildMux(cfg HubConfig, store *Store) *http.ServeMux {
+	stackhi.Guard()
 	recv := newReceiver(cfg, store)
 	mux := http.NewServeMux()
 	recv.attach(mux)
@@ -197,7 +199,7 @@ func buildMux(cfg HubConfig, store *Store) *http.ServeMux {
 		switch cfg.AuthMode {
 		case "app":
 			// v0.16.4 B8: console gated by registered Go-side callback.
-			// Operators (SkyDeploy hub-host, etc.) wire the callback via
+			// Operators (a private deploy platform hub-host, etc.) wire the callback via
 			// RegisterAppAuthCallback before Run(). consoleGateApp
 			// returns 503 if no callback is registered (fail closed).
 			rt.MountLiveSubAppInProcessWithGate(mux, "/console", consoleCfg, consoleGateApp)
@@ -236,6 +238,7 @@ func buildMux(cfg HubConfig, store *Store) *http.ServeMux {
 //  7. Graceful shutdown: close listener (Server.Shutdown), close
 //     store (which drains its batcher).
 func Run(cfg HubConfig) error {
+	stackhi.Guard()
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
@@ -302,7 +305,7 @@ func Run(cfg HubConfig) error {
 		defer func() {
 			if r := recover(); r != nil {
 				log.Printf("[sky.hub] serve goroutine panicked: %v", r)
-				serveErr <- fmt.Errorf("serve goroutine panicked: %v", r)
+				serveErr <- fmt.Errorf("serve goroutine panicked: %v", stackhi.Shallow(r))
 				close(serveErr)
 			}
 		}()

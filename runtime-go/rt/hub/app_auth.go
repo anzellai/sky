@@ -5,7 +5,7 @@
 // When `sky console serve --auth app` is run, the hub gates every
 // /console/* request through a Go-side callback that returns an
 // rt.ConsoleIdentity (subject + email + claims). Operators (e.g.,
-// SkyDeploy's hub-host harness) wire a `func(*http.Request)
+// a private deploy platform's hub-host harness) wire a `func(*http.Request)
 // (rt.ConsoleIdentity, bool)` at boot via `RegisterAppAuthCallback`.
 //
 // Why a Go-side registry, not a Sky-side `consoleAuth` field on
@@ -15,7 +15,7 @@
 //     specific auth field there would force every consumer to fork
 //     console_app or accept the bundle's default.
 //   - A registry-based hook lets the hub binary's main package
-//     (sky-hub) OR an operator-built host (SkyDeploy) inject the
+//     (sky-hub) OR an operator-built host (a private deploy platform) inject the
 //     auth callback at init() time without modifying console_app.
 //   - Token-mode (the default) needs no Sky-side knowledge at all
 //     and stays in authMiddleware.
@@ -37,6 +37,7 @@ package hub
 import (
 	"context"
 	"net/http"
+	"sky-app/rt/stackhi"
 	"sync"
 
 	rt "sky-app/rt"
@@ -106,6 +107,7 @@ func appAuthCallback() AppAuthCallback {
 //   - Callback panics → recover, log via stderr, 401. The
 //     ConsoleAuth equivalent in `rt` does the same.
 func consoleGateApp(w http.ResponseWriter, r *http.Request) bool {
+	stackhi.Guard()
 	cb := appAuthCallback()
 	if cb == nil {
 		w.Header().Set("WWW-Authenticate", `SkyHubApp realm="sky-hub", reason="auth-app-unregistered"`)

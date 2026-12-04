@@ -49,6 +49,7 @@ func xmlCharsetReader(bad *string) func(string, io.Reader) (io.Reader, error) {
 // the same as the tree's: an element is one node, and a run of text in one
 // parent is one node however many tokens (or comments) split it.
 func xmlStreamSafe(src string, htmlEntities bool, lim xmlLimits, ev xmlEvents) *xmlFailure {
+	StackGuard()
 	if len(src) > lim.maxBytes {
 		return xmlFail(xmlCodeTooLarge,
 			"Xml.parse: the document is "+strconv.Itoa(len(src))+" bytes, more than the limit of "+strconv.Itoa(lim.maxBytes),
@@ -64,6 +65,7 @@ func xmlStreamSafe(src string, htmlEntities bool, lim xmlLimits, ev xmlEvents) *
 	transcoded := false // a CharsetReader replaced the byte stream
 	charset := xmlCharsetReader(&badCharset)
 	d.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		StackGuard()
 		r, err := charset(label, input)
 		if err == nil && r != input {
 			transcoded = true

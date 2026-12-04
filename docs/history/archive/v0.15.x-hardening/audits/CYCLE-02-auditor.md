@@ -380,7 +380,7 @@ Run each heavy spec in isolation with `time -l` (macOS) or `/usr/bin/time -v` (L
 ## Save/Create silent-failure audit
 **Gap identified but deferred to P27 (new planning item).**
 
-The user flagged: "Save/Create/Rename file handlers in skydeploy use `let _ = SourceStore.writePath …` (a `Result Error ()` that's silently discarded). The PATTERN is: any Sky function returning `Result Error ()` whose only purpose is the side effect, when discarded with `_`, loses error visibility."
+The user flagged: "Save/Create/Rename file handlers in a private deploy platform use `let _ = SourceStore.writePath …` (a `Result Error ()` that's silently discarded). The PATTERN is: any Sky function returning `Result Error ()` whose only purpose is the side effect, when discarded with `_`, loses error visibility."
 
 Current stdlib functions returning `Result Error ()`:
 - `File.writeFile : String -> String -> Task Error ()`

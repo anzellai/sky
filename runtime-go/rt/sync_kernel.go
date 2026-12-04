@@ -72,7 +72,7 @@ func syncUnbox[T any](v any, name string) (*T, any) {
 			return p, nil
 		}
 	}
-	return nil, ErrInvalidInput(fmt.Sprintf("Std.Sync: expected a %s, got %T", name, v))
+	return nil, ErrInvalidInput(fmt.Sprintf("Std.Sync: expected a %s, got %T", name, stackShallow(v)))
 }
 
 // ── Ref ─────────────────────────────────────────────────────────────

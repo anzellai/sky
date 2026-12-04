@@ -544,6 +544,7 @@ func severityFromLevel(level string) Severity {
 // exits — see shutdown.go for the registry, live.go/rt.go for the
 // signal-handler call sites.
 func (e *HubExporter) Start(ctx context.Context) {
+	StackGuard()
 	if e == nil {
 		return
 	}
@@ -570,7 +571,7 @@ func (e *HubExporter) Start(ctx context.Context) {
 			defer func() {
 				if r := recover(); r != nil {
 					fmt.Fprintf(os.Stderr,
-						"[sky.hub-exporter] drainer exit path panicked: %v\n", r)
+						"[sky.hub-exporter] drainer exit path panicked: %v\n", stackShallow(r))
 				}
 				// Before doneCh, so a Stop that returns on doneCh cannot
 				// observe a queue that still looks live. Ordered after the
@@ -626,6 +627,7 @@ const defaultStopWait = 5 * time.Second
 // Stop signals the drainer to exit and WAITS for its final drain, bounded by
 // defaultStopWait.
 func (e *HubExporter) Stop() {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), defaultStopWait)
 	defer cancel()
 	e.StopContext(ctx)
@@ -648,6 +650,7 @@ func (e *HubExporter) Stop() {
 // shutdown path could drop the very batches the durability layer exists to
 // preserve.
 func (e *HubExporter) StopContext(ctx context.Context) {
+	StackGuard()
 	if e == nil {
 		return
 	}
@@ -804,6 +807,7 @@ func (e *HubExporter) Metrics() map[string]int64 {
 // drain — pulls batches off the channel, OTLP-encodes, pushes. Runs
 // until stopCh closes.
 func (e *HubExporter) drain(ctx context.Context) {
+	StackGuard()
 	// One-time replay of any batches the previous process left
 	// unacked in the spool. Idempotent at the hub: replays carry
 	// the same payload as the original attempt; the hub
@@ -865,6 +869,7 @@ func (e *HubExporter) drain(ctx context.Context) {
 	// the body shared by the shutdown drain and the synchronous Flush, so the
 	// two cannot drift apart.
 	drainAll := func() {
+		StackGuard()
 		for {
 			coalesce()
 			flushBatch()
@@ -886,7 +891,7 @@ func (e *HubExporter) drain(ctx context.Context) {
 			// not skip the exit bookkeeping that closes doneCh, or Stop blocks
 			// for its whole budget and reports a lost tail it did not lose.
 			periodic.Guard("hub-exporter.drain-final", exporterPeriodicReport,
-				func() error { drainAll(); return nil })
+				func() error { StackGuard(); drainAll(); return nil })
 			return
 
 		case done := <-e.flushReq:
@@ -901,20 +906,22 @@ func (e *HubExporter) drain(ctx context.Context) {
 			// release whoever is waiting on this cycle.
 			periodic.Guard("hub-exporter.drain-flush", exporterPeriodicReport, func() error {
 				defer close(done)
+				StackGuard()
+
 				drainAll()
 				return nil
 			})
 
 		case <-tick.C:
 			periodic.Guard("hub-exporter.drain-tick", exporterPeriodicReport,
-				func() error { flushBatch(); return nil })
+				func() error { StackGuard(); flushBatch(); return nil })
 
 		case it := <-e.queue:
 			batch = append(batch, it)
 			batchBytes += len(it.payload)
 			if len(batch) >= e.batchMax || batchBytes >= e.batchBytes {
 				periodic.Guard("hub-exporter.drain-full-batch", exporterPeriodicReport,
-					func() error { flushBatch(); return nil })
+					func() error { StackGuard(); flushBatch(); return nil })
 			}
 		}
 	}
@@ -933,7 +940,7 @@ func exporterPeriodicReport(r periodic.Report) {
 		// than putting internal frames in a production log.
 		LogRecoveredPanic("sky.hub-exporter", r.Loop, r.Recovered)
 		fmt.Fprintf(os.Stderr, "[sky.hub-exporter] %s: cycle panicked: %v — "+
-			"this cycle is lost, the exporter continues\n", r.Loop, r.Recovered)
+			"this cycle is lost, the exporter continues\n", r.Loop, stackShallow(r.Recovered))
 	case r.Err != nil:
 		fmt.Fprintf(os.Stderr, "[sky.hub-exporter] %s: %v\n", r.Loop, r.Err)
 	}
@@ -1014,6 +1021,7 @@ func (e *HubExporter) transitionCircuit(to CircuitState) {
 // ResourceMetrics / ResourceSpans envelope and POSTs. Returns true
 // on 2xx; updates the appropriate failure counter otherwise.
 func (e *HubExporter) pushOneKind(ctx context.Context, kind TelemetryKind, payloads [][]byte) bool {
+	StackGuard()
 	body, err := encodeOtlpEnvelope(kind, payloads)
 	if err != nil {
 		e.pushFailNet.Add(1) // classify as network bucket; rare path

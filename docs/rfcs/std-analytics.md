@@ -69,7 +69,7 @@ analytics is a **separate typed channel**.
   next to `Std.Auth` / `Std.Db` / `Std.Email` / `Std.Money`.
 - Most of the plumbing already exists: the console app + SQLite hot-store + OTLP
   hub + provider-ADT pattern (`Std.Email`).
-- **Strategic:** a SkyDeploy tenant gets typed product analytics + a live view
+- **Strategic:** a private deploy platform tenant gets typed product analytics + a live view
   **for free**, data staying in their own tenant (privacy) — no Segment/Amplitude
   bill. Same GTM wedge as the console strategy.
 

@@ -29,6 +29,7 @@ const serverTimeoutFloor = time.Second
 // shorter, and the default (logged once) when it is 0, negative or not a
 // duration.
 func serverTimeout(key string, def time.Duration) time.Duration {
+	StackGuard()
 	v := procenv.Getenv(key)
 	if v == "" {
 		return def

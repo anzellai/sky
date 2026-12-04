@@ -121,17 +121,18 @@ var (
 var weakHandleReadable = probeWeakHandle()
 
 func weakHandleOf(wp *weak.Pointer[byte]) *atomic.Uintptr {
-	return (*atomic.Uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(wp)))
+	return (*atomic.Uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(wp))) // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 }
 
 func probeWeakHandle() bool {
-	if unsafe.Sizeof(weak.Pointer[byte]{}) != unsafe.Sizeof(unsafe.Pointer(nil)) {
+	StackGuard()
+	if unsafe.Sizeof(weak.Pointer[byte]{}) != unsafe.Sizeof(unsafe.Pointer(nil)) { // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 		return false
 	}
 	obj := new([64]byte)
 	wp := weak.Make(&obj[0])
 	h := weakHandleOf(&wp)
-	ok := h != nil && h.Load() == uintptr(unsafe.Pointer(&obj[0])) && wp.Value() == &obj[0]
+	ok := h != nil && h.Load() == uintptr(unsafe.Pointer(&obj[0])) && wp.Value() == &obj[0] // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 	runtime.KeepAlive(obj)
 	return ok
 }
@@ -170,7 +171,7 @@ func lookupBlock(end uintptr, size uintptr) *blockState {
 			base = st.handle.Load()
 		} else {
 			blockWeakValueCalls.Add(1)
-			base = uintptr(unsafe.Pointer(st.slot0.Value()))
+			base = uintptr(unsafe.Pointer(st.slot0.Value())) // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 		}
 		if base == 0 || base+uintptr(st.cap-1)*size != end {
 			continue
@@ -201,6 +202,7 @@ func registerBlock(st *blockState) {
 // List_consT is `x :: xs` on a typed slice: amortised O(1) (see the file
 // comment), never visible to any other holder of xs.
 func List_consT[T any](x T, xs []T) []T {
+	StackGuard()
 	var zero T
 	size := unsafe.Sizeof(zero)
 	n := len(xs)
@@ -215,14 +217,14 @@ func List_consT[T any](x T, xs []T) []T {
 		return out
 	}
 	if n == cap(xs) {
-		base := unsafe.Pointer(unsafe.SliceData(xs))
+		base := unsafe.Pointer(unsafe.SliceData(xs)) // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 		end := uintptr(base) + uintptr(n-1)*size
 		if st := lookupBlock(end, size); st != nil {
 			off := st.cap - n
 			if off > 0 && st.frontier.CompareAndSwap(int64(off), int64(off-1)) {
 				// slot off-1 is inside the same allocation (off > 0), so
 				// this is pointer arithmetic within one object.
-				s := unsafe.Slice((*T)(unsafe.Add(base, -int(size))), n+1)
+				s := unsafe.Slice((*T)(unsafe.Add(base, -int(size))), n+1) // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 				s[0] = x
 				return s
 			}
@@ -247,7 +249,7 @@ func consCopy[T any](x T, xs []T, size uintptr) []T {
 	block[h] = x
 	copy(block[h+1:], xs)
 	blockCopies.Add(1)
-	registerBlock(newBlockState((*byte)(unsafe.Pointer(&block[0])), uintptr(unsafe.Pointer(&block[c-1])), c, h, size))
+	registerBlock(newBlockState((*byte)(unsafe.Pointer(&block[0])), uintptr(unsafe.Pointer(&block[c-1])), c, h, size)) // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 	return block[h:]
 }
 
@@ -257,6 +259,7 @@ func consCopy[T any](x T, xs []T, size uintptr) []T {
 // both into a fresh slice: O(|xs| + |ys|). The result never aliases a slot
 // another list can see.
 func listAppendBlock[T any](xs, ys []T) []T {
+	StackGuard()
 	if len(xs) == 0 {
 		if ys == nil {
 			return []T{}
@@ -268,12 +271,12 @@ func listAppendBlock[T any](xs, ys []T) []T {
 	size := unsafe.Sizeof(zero)
 	m, n := len(xs), len(ys)
 	if size != 0 && n >= blockMinCap-1 && n == cap(ys) {
-		base := unsafe.Pointer(unsafe.SliceData(ys))
+		base := unsafe.Pointer(unsafe.SliceData(ys)) // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 		end := uintptr(base) + uintptr(n-1)*size
 		if st := lookupBlock(end, size); st != nil {
 			off := st.cap - n
 			if off >= m && st.frontier.CompareAndSwap(int64(off), int64(off-m)) {
-				s := unsafe.Slice((*T)(unsafe.Add(base, -m*int(size))), n+m)
+				s := unsafe.Slice((*T)(unsafe.Add(base, -m*int(size))), n+m) // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 				copy(s, xs)
 				return s
 			}
@@ -296,6 +299,6 @@ func listAppendBlock[T any](xs, ys []T) []T {
 	copy(block[h:], xs)
 	copy(block[h+m:], ys)
 	blockCopies.Add(1)
-	registerBlock(newBlockState((*byte)(unsafe.Pointer(&block[0])), uintptr(unsafe.Pointer(&block[c-1])), c, h, size))
+	registerBlock(newBlockState((*byte)(unsafe.Pointer(&block[0])), uintptr(unsafe.Pointer(&block[c-1])), c, h, size)) // #nosec G103 -- weak-pointer block registry, bounds proven in the file header
 	return block[h:]
 }

@@ -379,6 +379,7 @@ func xlsxRangeOf(ref string) (map[string]any, bool) {
 // left alone, absolute ($) parts do not move, and a reference moved off the
 // sheet becomes #REF!.
 func xlsxShiftFormula(f string, dr, dc int) string {
+	StackGuard()
 	if dr == 0 && dc == 0 {
 		return f
 	}
@@ -876,6 +877,7 @@ func (r *xlsxSheetReader) value() (SkyADT, any) {
 
 // xlsxReadAll is Std.Office.Xlsx.readWith.
 func xlsxReadAll(data string, zl zipLimits, lim xlsxLimits) (map[string]any, any) {
+	StackGuard()
 	p, err := officeOpen(data, zl, xlsxDepth)
 	if err != nil {
 		return nil, err

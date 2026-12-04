@@ -8,7 +8,7 @@ running; the other three (5h) expired on schedule at 07:58:45Z.
 
 $ date -u
 2026-08-16T07:59:11Z
-$ gcloud compute instances list --project settleby --filter='name~skyperf'
+$ gcloud compute instances list --project <gcp-project> --filter='name~skyperf'
 NAME            STATUS    ZONE
 skyperf-gen     STOPPING  us-central1-a
 skyperf-medium  STOPPING  us-central1-a
@@ -17,12 +17,12 @@ skyperf-small   STOPPING  us-central1-a
 
 $ date -u
 2026-08-16T07:59:49Z
-$ gcloud compute instances list --project settleby --filter='name~skyperf'
+$ gcloud compute instances list --project <gcp-project> --filter='name~skyperf'
 (empty)
 
-$ gcloud compute disks list --project settleby --filter='name~skyperf'
+$ gcloud compute disks list --project <gcp-project> --filter='name~skyperf'
 
-$ gcloud compute firewall-rules list --project settleby --filter='name~skyperf'
+$ gcloud compute firewall-rules list --project <gcp-project> --filter='name~skyperf'
 
 No firewall rule was ever created: all instances sat on the default
 network, whose pre-existing default-allow-internal rule already permits
@@ -30,8 +30,8 @@ tcp from 10.128.0.0/9. Verified empirically before the run by serving
 port 8000 on each target and curling it from the generator (HTTP 200),
 not by reading the rule table.
 
-$ gcloud compute instances list --project settleby   # remaining, all pre-existing
+$ gcloud compute instances list --project <gcp-project>   # remaining, all pre-existing
 NAME               ZONE            STATUS
 sky-lang-org       us-central1-a   RUNNING
 partner-app-vm-1  europe-west1-b  RUNNING
-settleby-caddy     europe-west2-c  RUNNING
+<other-instance>     europe-west2-c  RUNNING

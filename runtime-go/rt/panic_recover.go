@@ -81,7 +81,7 @@ func logClassifiedPanic(tag, context string, r any) {
 // logClassifiedPanic.
 func emitClassifiedPanicLog(tag, context, prefix string, r any, stack []byte) {
 	errId := newErrId()
-	rawMsg := fmt.Sprintf("%v", r)
+	rawMsg := fmt.Sprintf("%v", stackShallow(r))
 	kind, hint := classifyPanic(rawMsg)
 	// Production keeps the frame in .skylog/panic.log rather than in the
 	// aggregated log stream — same policy as every other recovery site

@@ -17,7 +17,7 @@ does **not** exercise every real-world pattern. Concretely, this session:
 
 | Change | Passed | Regressed (corpus was GREEN) |
 |---|---|---|
-| #164 alias fix v1 (last-segment qualifier heuristic) | 40/40 oracle + its own test | skydeploy control-plane — `import Github.Api as Github` (alias ≠ last segment) |
+| #164 alias fix v1 (last-segment qualifier heuristic) | 40/40 oracle + its own test | a private control plane — `import Github.Api as Github` (alias ≠ last segment) |
 | #164 follow-up (global `union_names` block) | synthetic repro | roovo's app — `type alias Event` collided with the stdlib `type Event` union in `Std.Html.Attributes` |
 | #166 fix A (seed annotated params on the lowering path) | infer/roundtrip/reject/repro all PASS | `12-skyvote` + `16-skychess` — a `List (Dict String String)` field collapsed to `any` |
 | #166 fix B (erase row-poly records to `any`) | both repros | same two Std.Db examples — over-erased a concrete `Model` sharing an instantiation row var |
@@ -136,7 +136,7 @@ Run in order; do not claim "verified" until all pass.
    fail this sweep immediately). Running the corpus gates without this
    sweep is the exact hole that let #166's fixes look "verified".
 4. **Real-app builds** — the reporter's repro app (clone the branch they
-   give) + at least one of `skydeploy/control-plane`, `sky-lang.org`.
+   give) + at least one of `a private control plane`, `sky-lang.org`.
    These exercise import aliases + large module graphs the corpus lacks.
 5. If the change touches resolution or record types, walk the **D1/D2**
    rows above and add a case to the sweep app (below) for any not covered.

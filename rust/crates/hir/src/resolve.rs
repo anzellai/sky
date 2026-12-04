@@ -5013,7 +5013,16 @@ impl<'a> Resolver<'a> {
             return None;
         }
         if self.quiet == 0 {
-            let hint = self.unknown_member_hint(qual, name, Self::closest_member(name, funcs));
+            // A member a release removed names its replacement and guide
+            // (`Http.allowMetadata`, v0.32.6), as a `.sky` module's does.
+            let removed = crate::kernel::KERNEL_MODULES
+                .iter()
+                .filter(|(_, k)| *k == pseudo)
+                .find_map(|(m, _)| crate::stdlib_history::removed_name_hint(m, name));
+            let hint = match removed {
+                Some(h) => format!(": the name was removed: {h}"),
+                None => self.unknown_member_hint(qual, name, Self::closest_member(name, funcs)),
+            };
             let mut diag =
                 Diagnostic::error("E1001", format!("`{qual}` has no member `{name}`{hint}"));
             if let Some(sp) = span {

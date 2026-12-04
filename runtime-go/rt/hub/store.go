@@ -35,6 +35,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sky-app/rt/stackhi"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -328,6 +329,7 @@ func (s *Store) warnSaturated(total uint64) {
 // false for the other — the same defect as the old FlushSync, one layer up,
 // and the version of it that costs real data rather than a red test.
 func (s *Store) Close() error {
+	stackhi.Guard()
 	s.closeOnce.Do(func() {
 		s.ready.Store(false)
 		close(s.stop)
@@ -355,6 +357,8 @@ func (s *Store) Close() error {
 func (s *Store) batcher() {
 	defer recoverGoroutine("hub store batcher")
 	defer s.wg.Done()
+	stackhi.Guard()
+
 	tick := time.NewTicker(flushInterval())
 	defer tick.Stop()
 	batch := make([]pendingItem, 0, flushBatchSize)
@@ -382,6 +386,7 @@ func (s *Store) batcher() {
 	}
 	// drainAll commits everything currently queued, not merely one batch.
 	drainAll := func() {
+		stackhi.Guard()
 		for {
 			coalesce()
 			flush()
@@ -585,6 +590,8 @@ func (s *Store) pruner() {
 // hubPruneExecer.
 func (s *Store) runPruner(db hubPruneExecer) {
 	defer s.wg.Done()
+	stackhi.Guard()
+
 	// Stagger the first sweep so a busy boot doesn't immediately
 	// hammer the DB with a giant DELETE. 60 s for normal config;
 	// tests that set very-low intervals get the first tick promptly.
@@ -604,7 +611,7 @@ func (s *Store) runPruner(db hubPruneExecer) {
 		Interval: s.opts.pruneInterval,
 		Stop:     s.stop,
 		Report:   periodicReport,
-		Work:     func(time.Time) error { return prune() },
+		Work:     func(time.Time) error { stackhi.Guard(); return prune() },
 	})
 }
 
@@ -934,6 +941,7 @@ func (s *Store) Services() ([]string, error) {
 
 // Counts returns the row count per table (test introspection helper).
 func (s *Store) Counts() (logs, metrics, spans int, err error) {
+	stackhi.Guard()
 	scan := func(q string, dst *int) error {
 		row := s.db.QueryRow(q)
 		return row.Scan(dst)

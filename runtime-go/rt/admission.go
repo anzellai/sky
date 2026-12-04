@@ -138,12 +138,14 @@ func admissionWarnOnce(key, msg string) {
 
 // effectiveLimit is the class's limit, 0 when there is none.
 func (g *admissionGate) effectiveLimit(c admissionClass) int64 {
+	StackGuard()
 	g.envOnce.Do(g.resolveLimits)
 	return g.limit[c].Load()
 }
 
 // install sets the policy (the Sky `install`, and the tests).
 func (g *admissionGate) install(rpcLimit, apiLimit, retryAfterMs int, hook any) {
+	StackGuard()
 	if rpcLimit < 0 {
 		rpcLimit = 0
 	}

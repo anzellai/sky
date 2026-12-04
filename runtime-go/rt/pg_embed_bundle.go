@@ -198,7 +198,9 @@ func cachedPgBinDirs() []string {
 }
 
 func sortByVersionDesc(dirs []string) {
+	StackGuard()
 	key := func(p string) []int {
+		StackGuard()
 		v := filepath.Base(filepath.Dir(p))
 		var out []int
 		for _, part := range strings.FieldsFunc(v, func(r rune) bool { return r == '.' || r == '-' }) {
@@ -235,7 +237,7 @@ func interrogate(binDir string) (pgBins, error) {
 		libDir:   dirIfExists(filepath.Join(root, "lib")),
 		shareDir: dirIfExists(filepath.Join(root, "share")),
 	}
-	cmd := exec.Command(b.tool("postgres"), "--version")
+	cmd := exec.Command(b.tool("postgres"), "--version") // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 	cmd.Env = b.env()
 	out, err := cmd.Output()
 	if err != nil {
@@ -311,7 +313,7 @@ func parsePgVersion(out string) (string, int, bool) {
 func ensureBundleExtracted(dest string) (string, error) {
 	marker := filepath.Join(dest, ".sky-bundle")
 	want := EmbeddedPostgresBundleName
-	if got, err := os.ReadFile(marker); err == nil {
+	if got, err := os.ReadFile(marker); err == nil { // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 		if id, err := bundleIdentity(want); err == nil && strings.TrimSpace(string(got)) == id {
 			if dir, err := bundleBinDir(dest); err == nil {
 				return dir, nil
@@ -463,11 +465,11 @@ func extractTarGz(r io.Reader, dest string) error {
 					return err
 				}
 			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode)&0o777)
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode)&0o777) // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(f, tr); err != nil {
+			if _, err := io.Copy(f, tr); err != nil { // #nosec G110 -- the archive is pinned by SHA-256 before it is unpacked
 				f.Close()
 				return err
 			}
@@ -489,8 +491,8 @@ func extractTarGz(r io.Reader, dest string) error {
 			if linkClimbsAfterAName(h.Linkname) {
 				return fmt.Errorf("bundle symlink %q → %q escapes the destination directory (a `..` after a name)", h.Name, h.Linkname)
 			}
-			if !withinDir(dest, filepath.Join(filepath.Dir(target), h.Linkname)) ||
-				!withinDir(realDest, filepath.Join(realParent, h.Linkname)) {
+			if !withinDir(dest, filepath.Join(filepath.Dir(target), h.Linkname)) || // #nosec G305 -- withinDir checks the link target on this line
+				!withinDir(realDest, filepath.Join(realParent, h.Linkname)) { // #nosec G305 -- withinDir checks the link target on this line
 				return fmt.Errorf("bundle symlink %q → %q escapes the destination directory", h.Name, h.Linkname)
 			}
 			_ = os.Remove(target)
@@ -522,6 +524,7 @@ func extractTarGz(r io.Reader, dest string) error {
 // The nearest existing ancestor is checked BEFORE anything is created, so no
 // directory is made outside either.
 func physicalParentWithin(realDest, target, name string) (string, error) {
+	StackGuard()
 	inside := func(p string) (string, error) {
 		real, err := filepath.EvalSymlinks(p)
 		if err != nil {
@@ -784,7 +787,7 @@ func prepareSocketDir(socketDir string) error {
 	}
 	// The socket IS the access control: anything that can reach it talks to the
 	// database as its superuser, because local auth is trust.
-	_ = os.Chmod(socketDir, 0o700)
+	_ = os.Chmod(socketDir, 0o700) // #nosec G302 -- a private directory (0700) for the PostgreSQL socket
 	return nil
 }
 
@@ -822,7 +825,7 @@ func inspectDataDir(dataDir string) (dataDirState, error) {
 // refusal ("database files are incompatible with server") names neither version
 // nor a way out.
 func checkMajorMatches(dataDir string, bins pgBins) error {
-	b, err := os.ReadFile(filepath.Join(dataDir, "PG_VERSION"))
+	b, err := os.ReadFile(filepath.Join(dataDir, "PG_VERSION")) // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 	if err != nil {
 		return fmt.Errorf("sky --embed: cannot read %s: %w", filepath.Join(dataDir, "PG_VERSION"), err)
 	}
@@ -880,7 +883,7 @@ func postmasterShmID(text string) (int, bool) {
 }
 
 func readPostmasterPid(dataDir string) (int, bool) {
-	b, err := os.ReadFile(filepath.Join(dataDir, "postmaster.pid"))
+	b, err := os.ReadFile(filepath.Join(dataDir, "postmaster.pid")) // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 	if err != nil {
 		return 0, false
 	}
@@ -937,7 +940,7 @@ func commandLooksLikePostgres(cmd string) bool {
 }
 
 func processCommand(pid int) (string, bool) {
-	out, err := exec.Command(systemTool("ps", psPaths...), "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+	out, err := exec.Command(systemTool("ps", psPaths...), "-o", "command=", "-p", strconv.Itoa(pid)).Output() // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 	if err != nil {
 		return "", false
 	}
@@ -995,7 +998,7 @@ func clearStalePidfile(dataDir string) error {
 	// segment, and PostgreSQL removes that segment on the next start only by
 	// reading it. Release the segment before the file goes, or every crash
 	// leaks one (macOS allows 32 in all).
-	if body, err := os.ReadFile(pidfile); err == nil {
+	if body, err := os.ReadFile(pidfile); err == nil { // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 		if shmid, ok := postmasterShmID(string(body)); ok && releaseOrphanShm(shmid) {
 			fmt.Fprintf(os.Stderr, "[sky.pg] released shared memory segment %d left by the stale postmaster\n", shmid)
 		}

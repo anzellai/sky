@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"fmt"
+	"sky-app/rt/stackhi"
 	"strings"
 )
 
@@ -62,7 +63,7 @@ func operandsOf(s string) (pluralOperands, error) {
 		ip = ip[len(ip)-18:]
 	}
 	for _, r := range ip {
-		o.i = o.i*10 + uint64(r-'0')
+		o.i = o.i*10 + uint64(r-'0') // #nosec G115 -- r is an ASCII digit checked above
 	}
 	if len(fp) > 18 {
 		fp = fp[:18]
@@ -71,10 +72,10 @@ func operandsOf(s string) (pluralOperands, error) {
 	trimmed := strings.TrimRight(fp, "0")
 	o.w = uint64(len(trimmed))
 	for _, r := range fp {
-		o.f = o.f*10 + uint64(r-'0')
+		o.f = o.f*10 + uint64(r-'0') // #nosec G115 -- r is an ASCII digit checked above
 	}
 	for _, r := range trimmed {
-		o.t = o.t*10 + uint64(r-'0')
+		o.t = o.t*10 + uint64(r-'0') // #nosec G115 -- r is an ASCII digit checked above
 	}
 	return o, nil
 }
@@ -100,6 +101,7 @@ func Ordinal(l Locale, number string) (PluralCategory, error) {
 }
 
 func pluralOf(l Locale, number string, table map[string]func(*pluralOperands) PluralCategory) (PluralCategory, error) {
+	stackhi.Guard()
 	o, err := operandsOf(number)
 	if err != nil {
 		return Other, err

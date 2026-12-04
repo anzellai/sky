@@ -23,6 +23,7 @@ func Sub_onFragment(toMsg any) SkySub {
 // fragmentToMsg is the `toMsg` of the "fragment" leaf of a Sub tree, or nil
 // when the tree has none. Several leaves: the last one wins, as for a topic.
 func fragmentToMsg(sub any) any {
+	StackGuard()
 	s, ok := sub.(subT)
 	if !ok {
 		return nil

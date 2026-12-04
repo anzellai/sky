@@ -42,16 +42,25 @@ use child_group::ChildGroup;
 const SKY: &str = env!("CARGO_BIN_EXE_sky");
 const LIMIT: Duration = Duration::from_secs(420);
 
+/// Every run gets a 512 MiB memory limit, so the stack byte budget is
+/// GOMEMLIMIT / 4 = 128 MiB (runtime-go/rt/stack_guard.go): the refusals are
+/// reached with a 128 MiB stack, not the 448 MiB default, which keeps the
+/// test light on a 16 GB machine and proves the memory-limit share.
+const TEST_MEMLIMIT: &str = "512MiB";
+
 const SRC: &str = r#"module Main exposing (main)
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Dict as Dict
 import Sky.Core.Error exposing (Error)
+import Sky.Core.Json.Encode as Encode
 import Sky.Core.List as List
+import Sky.Core.Maybe as Maybe
 import Sky.Core.String as String
 import Sky.Core.System as System
-import Sky.Core.Task as Task
+import Sky.Core.Task as Task exposing (Step(..))
 import Sky.Http.Server as Server exposing (Request, Response)
+import Std.Html as Html
 import Std.Log exposing (println)
 
 
@@ -198,6 +207,248 @@ stepTask n =
         stepTask (n - 1) |> Task.map (\x -> x + 1)
 
 
+-- ---- v0.32.6 C4: recursions the depth twins cannot count ----------------
+
+
+type Rose
+    = Rose (List Rose)
+
+
+buildRose : Int -> Rose -> Rose
+buildRose n acc =
+    if n <= 0 then
+        acc
+
+    else
+        buildRose (n - 1) (Rose [ acc ])
+
+
+-- Recursion through List.map: the function value is not a counted call.
+renderRose : Rose -> String
+renderRose r =
+    case r of
+        Rose kids ->
+            "(" ++ String.concat (List.map renderRose kids) ++ ")"
+
+
+type alias Wide =
+    { a : Int
+    , b : Int
+    , c : Int
+    , d : Int
+    , e : Int
+    , f : Int
+    , g : Int
+    , h : Int
+    , i : String
+    , j : String
+    , k : String
+    , l : String
+    , m : Float
+    , n : Float
+    , o : Float
+    , p : Float
+    , q : Int
+    , r : Int
+    , s : Int
+    , t : Int
+    }
+
+
+-- A heavy frame: twenty fields rebuilt per level.
+wide : Int -> Wide
+wide n =
+    if n <= 0 then
+        { a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0, i = "", j = "", k = "", l = "", m = 0.0, n = 0.0, o = 0.0, p = 0.0, q = 0, r = 0, s = 0, t = 0 }
+
+    else
+        let
+            w =
+                wide (n - 1)
+        in
+        { w
+            | a = w.a + 1
+            , b = w.b + n
+            , c = w.c + 2
+            , d = w.d + w.a
+            , e = w.e + 3
+            , f = w.f + w.b
+            , g = w.g + 4
+            , h = w.h + w.c
+            , i = w.j
+            , j = w.i
+            , k = w.l
+            , l = w.k
+            , m = w.m + 1.5
+            , n = w.n + w.m
+            , o = w.o + 2.5
+            , p = w.p + w.o
+            , q = w.q + 5
+            , r = w.r + w.q
+            , s = w.s + 6
+            , t = w.t + w.s
+        }
+
+
+-- Recursion through a function parameter.
+applyRec : (Int -> Int) -> Int -> Int
+applyRec f n =
+    if n <= 0 then
+        0
+
+    else
+        1 + f (n - 1)
+
+
+knot : Int -> Int
+knot n =
+    applyRec knot n
+
+
+type alias Ops =
+    { step : Int -> Int }
+
+
+-- Recursion through a record of functions.
+viaRecord : Ops -> Int -> Int
+viaRecord ops n =
+    if n <= 0 then
+        0
+
+    else
+        1 + ops.step (n - 1)
+
+
+recOps : () -> Ops
+recOps _ =
+    { step = \k -> viaRecord (recOps ()) k }
+
+
+-- Recursion through Maybe.map.
+viaMaybe : Int -> Int
+viaMaybe n =
+    if n <= 0 then
+        0
+
+    else
+        1 + Maybe.withDefault 0 (Maybe.map viaMaybe (Just (n - 1)))
+
+
+-- A polymorphic non-tail recursion.
+lengthPoly : List a -> Int
+lengthPoly xs =
+    case xs of
+        [] ->
+            0
+
+        _ :: rest ->
+            1 + lengthPoly rest
+
+
+-- Values built by a fold: no Sky recursion, only a runtime walk is deep.
+deepTree : Int -> Tree
+deepTree n =
+    List.foldl (\_ acc -> Node acc) Leaf (List.range 1 n)
+
+
+deepJson : Int -> Encode.Value
+deepJson n =
+    List.foldl (\_ acc -> Encode.list identity [ acc ]) Encode.null (List.range 1 n)
+
+
+deepHtml : Int -> Html.Html msg
+deepHtml n =
+    List.foldl (\_ acc -> Html.div [] [ acc ]) (Html.text "x") (List.range 1 n)
+
+
+-- No false positive: a long Task.andThen loop is stack-safe.
+taskLoop : Int -> Task Error Int
+taskLoop n =
+    if n <= 0 then
+        Task.succeed 0
+
+    else
+        Task.succeed () |> Task.andThen (\_ -> taskLoop (n - 1))
+
+
+-- No false positive: a long Task.loop.
+loopTo : Int -> Task Error Int
+loopTo limit =
+    Task.loop
+        (\i ->
+            if i >= limit then
+                Task.succeed (Done i)
+
+            else
+                Task.succeed (Loop (i + 1))
+        )
+        0
+
+
+runInt : Task Error Int -> Int
+runInt t =
+    case Task.run t of
+        Ok v ->
+            v
+
+        Err _ ->
+            -1
+
+
+shape : String -> String
+shape name =
+    case name of
+        "direct" ->
+            String.fromInt (probeSum 5000000)
+
+        "mutual" ->
+            if probeEven 50000000 then
+                "even"
+
+            else
+                "odd"
+
+        "let" ->
+            String.fromInt (probeLocal 50000000)
+
+        "map" ->
+            String.fromInt (String.length (renderRose (buildRose 5000000 (Rose []))))
+
+        "param" ->
+            String.fromInt (knot 50000000)
+
+        "record" ->
+            String.fromInt (viaRecord (recOps ()) 50000000)
+
+        "maybe" ->
+            String.fromInt (viaMaybe 50000000)
+
+        "poly" ->
+            String.fromInt (lengthPoly (List.range 1 5000000))
+
+        "taskmap" ->
+            String.fromInt (probeTask 5000000)
+
+        "wide" ->
+            String.fromInt (wide 1100000).a
+
+        "eq" ->
+            if deepTree 2000000 == deepTree 2000000 then
+                "EQ"
+
+            else
+                "NE"
+
+        "json" ->
+            String.fromInt (String.length (Encode.encode 0 (deepJson 2000000)))
+
+        "view" ->
+            String.fromInt (String.length (Html.render (deepHtml 1000000)))
+
+        _ ->
+            "unknown shape " ++ name
+
+
 probeSum : Int -> Int
 probeSum n =
     sumList (List.range 1 n)
@@ -266,6 +517,18 @@ main =
 
         "local" ->
             println ("LOCAL=" ++ String.fromInt (probeLocal 5000000))
+
+        "shape" ->
+            println ("SHAPE=" ++ shape (System.getenvOr "RD_SHAPE" ""))
+
+        "show" ->
+            println ("SHOW=" ++ String.left 12 (toString (deepTree 2000000)))
+
+        "taskloop" ->
+            println ("TASKLOOP=" ++ String.fromInt (runInt (taskLoop 10000000)))
+
+        "loop" ->
+            println ("LOOP=" ++ String.fromInt (runInt (loopTo 1000000)))
 
         "probes" ->
             -- Keeps every probe the frame measurement calls in the program.
@@ -416,11 +679,32 @@ fn both(o: &Output) -> String {
     )
 }
 
+/// The fixture project of [`built`], removed when the test process exits.
+static PROJECT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+extern "C" {
+    fn atexit(cb: extern "C" fn()) -> std::os::raw::c_int;
+}
+
+/// Removes the shared build when the process exits. The test harness leaves
+/// through `exit` both when every test passed and when one failed (a static is
+/// never dropped, so a guard alone would leave the build in TMPDIR).
+extern "C" fn remove_project() {
+    if let Some(dir) = PROJECT.get() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// Build the fixture once for every test in this file.
 fn built() -> &'static (PathBuf, PathBuf) {
     static BUILT: std::sync::OnceLock<(PathBuf, PathBuf)> = std::sync::OnceLock::new();
     BUILT.get_or_init(|| {
-        let project = unique("recdepth");
+        let project = PROJECT.get_or_init(|| unique("recdepth")).clone();
+        // SAFETY: registers a plain function that takes no arguments; it runs
+        // once, at exit, and only reads a set OnceLock.
+        unsafe {
+            atexit(remove_project);
+        }
         std::fs::create_dir_all(project.join("src")).unwrap();
         std::fs::write(
             project.join("sky.toml"),
@@ -453,6 +737,7 @@ fn run_mode(mode: &str, envs: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new(bin);
     cmd.current_dir(project)
         .env_remove("SKY_RECURSION_LIMIT")
+        .env("GOMEMLIMIT", TEST_MEMLIMIT)
         .env("RD_MODE", mode);
     for (k, v) in envs {
         cmd.env(k, v);
@@ -557,6 +842,7 @@ fn a_server_answers_500_and_keeps_serving() {
         .env_remove("ENV")
         .env_remove("SKY_ENV")
         .env_remove("SKY_RECURSION_LIMIT")
+        .env("GOMEMLIMIT", TEST_MEMLIMIT)
         .env("RD_MODE", "server")
         .env("RD_PORT", port.to_string())
         .stdin(Stdio::null())
@@ -619,6 +905,132 @@ fn a_server_answers_500_and_keeps_serving() {
         "the Go stack overflowed:\n{}",
         tail(&log)
     );
+}
+
+/// v0.32.6 C4: recursions the depth twins cannot count, and walks of values
+/// a fold built (no Sky recursion at all). Each shape runs in its own process
+/// and must end in the classified RecursionLimit, never in Go's fatal stack
+/// overflow. Before the stack byte guard every one of them stopped the
+/// process: the depth counter counts only direct calls, and a heavy frame
+/// (`wide`) reached Go's cap before the depth limit.
+///
+/// One test for each shape. As ONE test the thirteen runs took over 480 s on
+/// a laptop, past nextest's `slow-timeout` (rust/.config/nextest.toml), so the
+/// test was killed and retried in every `gate-core-sky` slice. Apart, each
+/// shape is its own test and the slices share them.
+macro_rules! uncounted_shapes {
+    ($($test:ident => $name:literal, $what:literal;)*) => {
+        $(
+            #[test]
+            fn $test() {
+                assert_uncounted_shape_is_classified($name, $what);
+            }
+        )*
+    };
+}
+
+uncounted_shapes! {
+    uncounted_direct_is_classified => "direct", "a non-tail list sum, 5M deep";
+    uncounted_mutual_is_classified => "mutual", "isEven / isOdd, 50M deep";
+    uncounted_let_is_classified => "let", "a let-bound recursion, 50M deep";
+    uncounted_map_is_classified => "map", "a render through List.map, 5M deep";
+    uncounted_param_is_classified => "param", "a recursion through a function parameter";
+    uncounted_record_is_classified => "record", "a recursion through a record of functions";
+    uncounted_maybe_is_classified => "maybe", "a recursion through Maybe.map";
+    uncounted_poly_is_classified => "poly", "a polymorphic non-tail recursion";
+    uncounted_taskmap_is_classified => "taskmap", "a Task.map chain built by a non-tail recursion";
+    uncounted_wide_is_classified => "wide", "a twenty-field record rebuilt per level, 1.1M deep";
+    uncounted_eq_is_classified => "eq", "== of a 2M-deep value built by a fold";
+    uncounted_json_is_classified => "json", "Json.encode of a 2M-deep value built by a fold";
+    uncounted_view_is_classified => "view", "Html.render of a 1M-deep view built by a fold";
+}
+
+fn assert_uncounted_shape_is_classified(name: &str, what: &str) {
+    if !prerequisites() {
+        return;
+    }
+    let o = run_mode("shape", &[("RD_SHAPE", name)]);
+    let text = both(&o);
+    let ok = o.status.code() == Some(1)
+        && text.contains("RecursionLimit")
+        && !text.contains("fatal error: stack overflow")
+        && !text.contains("goroutine stack exceeds");
+    assert!(
+        ok,
+        "{name} ({what}) is not refused as the classified RecursionLimit: exit {:?}\n{}",
+        o.status.code(),
+        tail(&text)
+    );
+}
+
+/// No false positive: long loops that never grow the stack still answer.
+#[test]
+fn long_stack_safe_loops_still_answer() {
+    if !prerequisites() {
+        return;
+    }
+    for (mode, want) in [
+        ("taskloop", "TASKLOOP=0"),
+        ("loop", "LOOP=1000000"),
+        ("sum", "SUM=500000500000"),
+    ] {
+        let o = run_mode(mode, &[]);
+        assert!(
+            o.status.success() && both(&o).contains(want),
+            "{mode}: want {want}:\n{}",
+            tail(&both(&o))
+        );
+    }
+    // Debug.toString stops at its own depth: a deep value prints cut off.
+    let o = run_mode("show", &[]);
+    assert!(
+        o.status.success() && both(&o).contains("SHOW="),
+        "toString of a deep value:\n{}",
+        tail(&both(&o))
+    );
+}
+
+/// Every emitted function's stack frame is at most 64 KiB: the stack guard
+/// leaves 1/8 of the 512 MiB cap for the frames between two checks.
+#[test]
+fn every_emitted_frame_is_at_most_64_kib() {
+    if !prerequisites() {
+        return;
+    }
+    let (project, _) = built();
+    let o = run_bounded(
+        Command::new("go")
+            .args(["build", "-gcflags=-S", "-o", "/dev/null", "."])
+            .current_dir(project.join("sky-out")),
+        "go build -gcflags=-S",
+    );
+    assert!(
+        o.status.success(),
+        "go build -S failed:\n{}",
+        tail(&both(&o))
+    );
+    let text = String::from_utf8_lossy(&o.stderr).to_string();
+    let mut seen = 0;
+    let mut over = Vec::new();
+    for line in text.lines().filter(|l| l.contains(" STEXT ")) {
+        let Some(i) = line.find(" locals=0x") else {
+            continue;
+        };
+        let hex: String = line[i + " locals=0x".len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_hexdigit())
+            .collect();
+        let locals = u64::from_str_radix(&hex, 16).unwrap_or(0);
+        seen += 1;
+        if locals > 64 * 1024 {
+            over.push(format!(
+                "{locals} {}",
+                line.split_whitespace().next().unwrap_or("")
+            ));
+        }
+    }
+    assert!(seen > 50, "go build -S printed {seen} frames");
+    assert!(over.is_empty(), "emitted frames over 64 KiB: {over:?}");
 }
 
 /// `recursionFrameBytes` in `runtime-go/rt/rec_depth.go`.

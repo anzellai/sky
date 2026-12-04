@@ -129,6 +129,7 @@ type spaTopicSub struct {
 // starts any initial subscriptions, then parks the Go runtime so the browser
 // can deliver events. It never returns.
 func spaRun(cfg any) any {
+	StackGuard()
 	spaScrollCommands = spaScrollQueue{}
 	spaProfileInit()
 	// The Sky.Spa target always emits an rt.SpaFns (typed adapter closures);
@@ -474,6 +475,7 @@ func spaPrePaintNavigate() (cmd any) {
 // effects + subs, so a navigation that triggers an effect (e.g. fetch the
 // destination's data) is handled uniformly. No-op when the hook is unset.
 func spaFireOnNavigate() {
+	StackGuard()
 	if spaOnNavigate == nil {
 		return
 	}
@@ -491,6 +493,7 @@ func spaFireOnNavigate() {
 // URL) and by popstate. When an onNavigate hook is set, its step does the
 // render; otherwise we render + reconcile here.
 func spaNavigate(path string) {
+	StackGuard()
 	// popstate/native navigation can run outside the Msg scheduler, including
 	// while a scroll-capable request is in flight. Revoke its old scroll first.
 	spaScrollCommands.supersede()
@@ -538,6 +541,7 @@ func spaNavigate(path string) {
 // released. This is the wasm counterpart of Sky.Live's sky-nav JS blob
 // (live.go), minus the fetch (the loop is already client-side).
 func spaInstallRouter() {
+	StackGuard()
 	doc := js.Global().Get("document")
 
 	clickFn := js.FuncOf(func(this js.Value, args []js.Value) any {
@@ -619,6 +623,7 @@ func spaInstallRouter() {
 // delivered to `Sub.onFragment`, as a `hashchange` would be (the History API
 // fires none). A URL off this site is refused with a classified error.
 func spaNavApply(nc navCmd) {
+	StackGuard()
 	refuse := func(why string) {
 		if c := js.Global().Get("console"); c.Truthy() {
 			c.Call("error", "[sky.spa] "+navRejectedMessage(nc, why)+" ("+navRejectedClass+")")
@@ -705,6 +710,7 @@ func spaClosestAnchor(node js.Value) js.Value {
 // each Msg runs once, in arrival order, and the model mutation + render +
 // effect + subscription reconciliation always happen together.
 func step(msg any) {
+	StackGuard()
 	if spaStepProfiling {
 		previous := spaActiveStepMetrics
 		spaActiveStepMetrics = &spaStepMetrics{}
@@ -758,12 +764,13 @@ func step(msg any) {
 // spaGuardedStep is update behind the client guard (Spa.withGuard): a rejected
 // Msg keeps the model, runs no Cmd, and is reported on the console.
 func spaGuardedStep(msg, model any) SkyTuple2 {
+	StackGuard()
 	started := spaProfileBeginPhase()
 	defer spaProfileEndPhase(started, spaProfileUpdate)
 	pair, rejected, reason := spaGuardedUpdate(spaGuard, spaUpdate, msg, model)
 	if rejected {
 		if c := js.Global().Get("console"); c.Truthy() {
-			c.Call("warn", "[sky.spa] guard rejected a Msg; model kept:", fmt.Sprintf("%v", reason))
+			c.Call("warn", "[sky.spa] guard rejected a Msg; model kept:", fmt.Sprintf("%v", stackShallow(reason)))
 		}
 	}
 	return pair
@@ -834,7 +841,7 @@ func spaReportPanic(stage string, r any) {
 	if c := js.Global().Get("console"); c.Truthy() {
 		c.Call("error",
 			"[sky.spa] "+stage+" panicked; kept last good model, instance still alive:",
-			fmt.Sprintf("%v", r))
+			fmt.Sprintf("%v", stackShallow(r)))
 	}
 }
 
@@ -1012,6 +1019,7 @@ func spaClearHydratingMarker() {
 // live inside its loop. A route-less app (a counter) whose view has no markers
 // simply gets an empty query set, so this is a safe no-op there.
 func spaSyncURLFromDOM(push bool) {
+	StackGuard()
 	if !spaRoot.Truthy() {
 		return
 	}
@@ -1157,6 +1165,7 @@ func asSubT(v any) subT {
 // machinery with a per-perform goroutine that dispatches directly (no SSE, no
 // lock) — cooperatively scheduled on wasm's single thread.
 func interpretCmd(cmd cmdT, dispatch func(any)) {
+	StackGuard()
 	switch cmd.kind {
 	case "", "none":
 		return
@@ -1326,6 +1335,7 @@ func performTask(task, toMsg any, dispatch func(any)) {
 // leaves attach to the client's own browser sockets (websocket_wasm.go). The
 // Sub kind "stream" is not wired on the client.
 func reconcileSubs() {
+	StackGuard()
 	desired := map[int]any{}          // interval ms -> msg (last-write-wins per interval)
 	desiredTopics := map[string]any{} // topic -> toMsg (last-write-wins per topic)
 	root := subT{kind: "none"}
@@ -1389,6 +1399,7 @@ func reconcileSubs() {
 // after the resize settles. A leaf that appears, or whose widths change,
 // after load gets its first value from a check run after the current step.
 func spaReconcileWindowSubs(root subT) {
+	StackGuard()
 	prevWidths := breakpointsHeader(spaBreakpointWidths)
 	hadQuery := spaQueryToMsg != nil
 	hadViewport := spaViewportToMsg != nil
@@ -1437,6 +1448,7 @@ func spaReconcileWindowSubs(root subT) {
 // spaDeliverBreakpoint dispatches the viewport's breakpoint to the app's
 // Sub.onBreakpoint leaf when it differs from the one last delivered.
 func spaDeliverBreakpoint() {
+	StackGuard()
 	toMsg := spaBreakpointToMsg
 	if toMsg == nil {
 		return
@@ -1456,6 +1468,7 @@ func spaDeliverBreakpoint() {
 // spaScheduleViewport restarts the 150 ms settle timer of the Sub.viewport
 // leaf: a burst of resize events delivers one width, after the last event.
 func spaScheduleViewport() {
+	StackGuard()
 	if spaViewportToMsg == nil {
 		return
 	}
@@ -1476,6 +1489,7 @@ func spaScheduleViewport() {
 // spaDeliverViewport dispatches the viewport width (CSS pixels) to the app's
 // Sub.viewport leaf when it differs from the width last delivered.
 func spaDeliverViewport() {
+	StackGuard()
 	toMsg := spaViewportToMsg
 	if toMsg == nil {
 		return
@@ -1495,6 +1509,7 @@ func spaDeliverViewport() {
 // leaf when it differs from the one last delivered (at load: when it is not
 // empty).
 func spaDeliverQuery() {
+	StackGuard()
 	toMsg := spaQueryToMsg
 	if toMsg == nil {
 		return
@@ -1527,6 +1542,7 @@ func spaDeliverFragment(atLoad bool) {
 // Sub.batch. Mirrors collectEvery for the "subscribeTopic" leaf. An empty topic
 // is ignored (nothing to connect to).
 func collectTopics(s subT, out map[string]any) {
+	StackGuard()
 	switch s.kind {
 	case "subscribeTopic":
 		if s.topic != "" {
@@ -1551,6 +1567,7 @@ func collectTopics(s subT, out map[string]any) {
 // is a bare absolute path (no CORS). Reconciliation identity is the topic
 // string (see reconcileSubs).
 func openTopic(topic string, toMsg any) {
+	StackGuard()
 	esCtor := js.Global().Get("EventSource")
 	if esCtor.Type() != js.TypeFunction {
 		logEmit(logLevelError, "error",
@@ -1566,11 +1583,13 @@ func openTopic(topic string, toMsg any) {
 			if r := recover(); r != nil {
 				logEmit(logLevelError, "error",
 					"Sky.Spa Sub.subscribeTopic: frame handling panicked", map[string]any{
-						"panic": fmt.Sprintf("%v", r),
+						"panic": fmt.Sprintf("%v", stackShallow(r)),
 						"topic": topic,
 					})
 			}
 		}()
+		StackGuard()
+
 		if len(args) == 0 {
 			return nil
 		}
@@ -1626,6 +1645,7 @@ func spaDecodeSSEData(raw string) any {
 // runtime uses (int/float64/string/bool, []any for arrays, map[string]any for
 // objects, nil for null/undefined). Integral numbers map to int.
 func jsValueToSky(v js.Value) any {
+	StackGuard()
 	switch v.Type() {
 	case js.TypeNumber:
 		f := v.Float()
@@ -1673,6 +1693,7 @@ func jsEncodeURIComponent(s string) string {
 // collectEvery flattens a Sub tree into the interval->msg map, recursing through
 // Sub.batch. A non-positive interval is ignored (a 0ms timer is a busy loop).
 func collectEvery(s subT, out map[int]any) {
+	StackGuard()
 	switch s.kind {
 	case "every":
 		if s.ms > 0 {
@@ -1692,6 +1713,7 @@ func collectEvery(s subT, out map[int]any) {
 // timeEveryDispatch (live.go), which supports both a bare Msg and a
 // time-taking function.
 func startTimer(ms int, msg any) {
+	StackGuard()
 	if ms <= 0 {
 		return
 	}
@@ -1701,7 +1723,7 @@ func startTimer(ms int, msg any) {
 			if r := recover(); r != nil {
 				logEmit(logLevelError, "error",
 					"Sky.Spa Sub.every: tick panicked", map[string]any{
-						"panic":      fmt.Sprintf("%v", r),
+						"panic":      fmt.Sprintf("%v", stackShallow(r)),
 						"intervalMs": ms,
 					})
 			}
@@ -1797,6 +1819,7 @@ func spaResetViewMemo() {
 	}
 }
 func spaInstallViewMemoLifecycle() {
+	StackGuard()
 	if spaViewMemoLifecycleInstalled {
 		return
 	}

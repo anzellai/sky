@@ -184,6 +184,7 @@ func spaHydrate(mount js.Value, root VNode) {
 // skips non-elements) so they bind nothing; spaShouldHydrate has already proven
 // the child structure matches the server DOM, so positional text is aligned.
 func hydrateVNode(scope js.Value, el VNode) {
+	StackGuard()
 	// The server painted a canvas-drawn scene as its SVG (the first paint
 	// works before the client runs): swap in the canvas.
 	if el.SkyID != "" && spaSceneCanvas(&el) {
@@ -233,6 +234,7 @@ func spaInjectBaseCSS(doc js.Value) {
 // user-facing input properties (.value/.checked/.disabled) so the live DOM
 // tracks the model from the first mount.
 func buildDOM(el VNode) js.Value {
+	StackGuard()
 	return buildDOMNS(el, "")
 }
 
@@ -247,6 +249,7 @@ const spaSVGNS = "http://www.w3.org/2000/svg"
 // SVG namespace inside an <svg> (except under a <foreignObject>, whose
 // children are HTML again), else the HTML one.
 func buildDOMUnder(parent js.Value, el VNode) js.Value {
+	StackGuard()
 	return buildDOMNS(el, spaChildNS(parent))
 }
 
@@ -267,6 +270,7 @@ func spaChildNS(parent js.Value) string {
 // buildDOMNS is buildDOM in namespace ns ("" is HTML). An <svg> element
 // opens the SVG namespace whatever its parent.
 func buildDOMNS(el VNode, ns string) js.Value {
+	StackGuard()
 	doc := js.Global().Get("document")
 	switch el.Kind {
 	case "text":
@@ -370,6 +374,7 @@ func spaSyncSelectValue(n js.Value, el *VNode) {
 // (hydrateVNode), so interactive siblings of a raw node stay wired. Raw content
 // itself carries no sky-id and is left verbatim.
 func spaSetChildren(parent js.Value, children []VNode) {
+	StackGuard()
 	if spaChildrenContainRaw(children) {
 		parent.Set("innerHTML", renderChildrenHTML(children))
 		for i := range children {
@@ -404,6 +409,7 @@ func boolAttr(v string) bool { return v != "" && v != "false" }
 // the js.Funcs under el.SkyID. `sky-`-prefixed meta events (onImage/onFile) are
 // side-channel data attributes, not DOM events, and are skipped.
 func bindNodeEvents(n js.Value, el VNode) {
+	StackGuard()
 	spaNodeHandlers.set(el.SkyID, el.Events)
 	bound := el.SkyID
 	// The listener resolves its node's sky-id when it FIRES, not when it is
@@ -432,6 +438,7 @@ func bindNodeEvents(n js.Value, el VNode) {
 			ek := evt
 			node := n
 			f := js.FuncOf(func(this js.Value, args []js.Value) any {
+				StackGuard()
 				if cur, ok := spaEventHandler(this, args, ek, idOf, h); ok {
 					spaReadFileAndDispatch(node, cur)
 				}
@@ -450,6 +457,7 @@ func bindNodeEvents(n js.Value, el VNode) {
 		if evt == "enter" {
 			h := handler
 			f := js.FuncOf(func(this js.Value, args []js.Value) any {
+				StackGuard()
 				if len(args) > 0 && args[0].Truthy() {
 					ev := args[0]
 					if ev.Get("key").String() != "Enter" || ev.Get("shiftKey").Truthy() || ev.Get("isComposing").Truthy() {
@@ -471,6 +479,7 @@ func bindNodeEvents(n js.Value, el VNode) {
 		h := handler // fallback only; the live handler is read at dispatch time
 		e := evt
 		f := js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			cur, run := spaEventHandler(this, args, e, idOf, h)
 			if !run {
 				// This node had no handler for the event when it started
@@ -561,6 +570,7 @@ const spaEventViewKey = "__skyEventView"
 // false when it must run nothing. The first Sky listener an event reaches
 // records the view; every later one reads it (the H-2 fix).
 func spaEventHandler(this js.Value, args []js.Value, key string, idOf func(js.Value) string, fallback any) (any, bool) {
+	StackGuard()
 	if this.Type() != js.TypeObject {
 		return fallback, true
 	}
@@ -615,11 +625,13 @@ func spaNodeSkyID(n js.Value) (string, bool) {
 // an input handler: the start marks the node composing (so input events and
 // value patches leave it alone), the end dispatches the committed text once.
 func spaBindComposition(n js.Value, id string, h any, idOf func(js.Value) string) {
+	StackGuard()
 	start := js.FuncOf(func(this js.Value, args []js.Value) any {
 		this.Set("__skyComposing", true)
 		return nil
 	})
 	end := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		this.Set("__skyComposing", false)
 		val := ""
 		if v := this.Get("value"); v.Type() == js.TypeString {
@@ -676,6 +688,7 @@ func spaFormData(form js.Value) FormFields {
 // no-arg Msg) is dispatched as-is. A panic (an rt.Coerce mismatch) is recovered
 // so the instance stays alive, like dispatchEvent.
 func dispatchSubmit(handler any, data FormFields) {
+	StackGuard()
 	if spaDispatch == nil {
 		return
 	}
@@ -714,6 +727,7 @@ func dispatchSubmit(handler any, data FormFields) {
 // an alert, matching Sky.Live + Std.Ui.maxFileSize. The input is reset after so
 // the same file can be re-picked. FileReader js.Funcs are released one-shot.
 func spaReadFileAndDispatch(input js.Value, handler any) {
+	StackGuard()
 	files := input.Get("files")
 	if !files.Truthy() || files.Get("length").Int() == 0 {
 		return
@@ -738,6 +752,8 @@ func spaReadFileAndDispatch(input js.Value, handler any) {
 	}
 	onload = js.FuncOf(func(this js.Value, a []js.Value) any {
 		defer release()
+		StackGuard()
+
 		if res := reader.Get("result"); res.Type() == js.TypeString {
 			dispatchEvent(handler, res.String())
 		}
@@ -746,6 +762,8 @@ func spaReadFileAndDispatch(input js.Value, handler any) {
 	})
 	onerr = js.FuncOf(func(this js.Value, a []js.Value) any {
 		defer release()
+		StackGuard()
+
 		input.Set("value", "")
 		return nil
 	})
@@ -793,6 +811,7 @@ func eventPayload(evt string, args []js.Value) any {
 // A plain Msg value (onClick Increment) is dispatched as-is; a handler
 // function (onInput toMsg) is applied to the event payload first.
 func dispatchEvent(handler any, payload any) {
+	StackGuard()
 	if spaDispatch == nil {
 		return
 	}
@@ -914,6 +933,7 @@ func spaApplyPatches(patches []Patch, oldRoot, newRoot *VNode) (missing []string
 // and its region stayed wrong for good, since the next diff ran against a
 // tree the DOM never got.
 func spaResyncMissing(missing []string, dom VNode) {
+	StackGuard()
 	if len(missing) == 0 {
 		return
 	}
@@ -923,7 +943,7 @@ func spaResyncMissing(missing []string, dom VNode) {
 	}
 	done := map[string]bool{}
 	for _, id := range missing {
-		anchor := spaResyncAnchor(id, func(c string) bool { return find(c).Truthy() })
+		anchor := spaResyncAnchor(id, func(c string) bool { StackGuard(); return find(c).Truthy() })
 		if anchor == "" {
 			// Not even the root is there: mount the recorded tree afresh.
 			spaMount(spaRoot, dom)
@@ -1098,6 +1118,7 @@ type spaRename struct {
 // bookkeeping with them. Two phases: every renamed id is taken out of the
 // table before any is put back, so a shift (a→b while b→c) cannot clobber.
 func spaRenameKept(renames []spaRename) {
+	StackGuard()
 	type moved struct {
 		n      js.Value
 		to     string
@@ -1356,6 +1377,7 @@ func escAttr(s string) string {
 }
 
 func findVNode(root *VNode, id string) *VNode {
+	StackGuard()
 	if root == nil {
 		return nil
 	}

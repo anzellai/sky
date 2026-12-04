@@ -103,6 +103,7 @@ spa_e2e() {
     add 60 "e2e: Sky.Spa RPC consistency" "scripts/spa-rpc-consistency-e2e.sh"
     add 60 "e2e: Sky.Spa examples" "scripts/spa-examples-e2e.sh"
     add 60 "e2e: Sky.Spa sign-out ends the signed session" "scripts/session-revocation-e2e.sh"
+    add 60 "e2e: Std.Session state never reaches browser storage" "scripts/session-state-browser-e2e.sh"
     add 60 "e2e: Sky.Spa + Sky.Live DOM identity" "scripts/spa-vdom-identity-e2e.sh"
     add 60 "e2e: Std.Ui forms" "scripts/ui-forms-e2e.sh"
     add 60 "e2e: strict Content-Security-Policy" "scripts/csp-e2e.sh"
@@ -243,6 +244,8 @@ while IFS= read -r f; do
             web_e2e ;;
         runtime-go/*)
             add 20 "go test ./rt/... (-p 1)" "(cd runtime-go && go test -p 1 -count=1 ./rt/...)"
+            add 21 "runtime stack guards (tools/stackguard-lint)" \
+                "(cd tools/stackguard-lint && go run . ../../runtime-go)"
             needs_compiler
             web_e2e
             add 58 "stdlib conformance" "scripts/conformance.sh" ;;
@@ -324,6 +327,11 @@ while IFS= read -r f; do
             add 58 "stdlib conformance" "scripts/conformance.sh" ;;
         scripts/doc-examples.sh)
             add 62 "live-docs examples" "scripts/doc-examples.sh" ;;
+        tools/stackguard-lint/*)
+            # The runtime's stack-guard lint (v0.32.6 C4): run it.
+            add 20 "go vet tools/stackguard-lint" "(cd tools/stackguard-lint && go vet .)"
+            add 21 "runtime stack guards (tools/stackguard-lint)" \
+                "(cd tools/stackguard-lint && go run . ../../runtime-go)" ;;
         tools/gen-time-zones/*)
             # The generator of runtime-go/rt/time_zone_names.go. The rt test
             # TestTimeZoneNames_MatchToolchainData checks its output.

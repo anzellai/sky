@@ -174,6 +174,7 @@ func observeMsgLogWithDeadline(ctx MsgLogContext, newModel any, cmd any, err err
 // sink — stderr in serverless mode (container-evict-safe), ring
 // buffer in VM mode (dashboard reads it).
 func emitMsgLog(level string, ctx MsgLogContext, elapsed time.Duration, noop bool, err error) {
+	StackGuard()
 	// Prefer the Msg span's trace id so this log line shares ONE
 	// correlation id with its trace (console Logs ↔ Traces pivot).
 	// Fall back to the goroutine's request id only when no span id
@@ -426,6 +427,7 @@ func hashAnyResult(v any, deadline time.Time) (value uint64, complete bool) {
 const hashMaxDepth = 32 // bounds recursion on cyclic data structures
 
 func walkHash(h *hashState, rv reflect.Value, depth int, deadline time.Time) {
+	StackGuard()
 	if h.incomplete {
 		return
 	}
@@ -511,8 +513,8 @@ func walkHash(h *hashState, rv reflect.Value, depth int, deadline time.Time) {
 		h.writeString("{")
 		keys := rv.MapKeys()
 		sort.Slice(keys, func(i, j int) bool {
-			return fmt.Sprintf("%v", keys[i].Interface()) <
-				fmt.Sprintf("%v", keys[j].Interface())
+			return fmt.Sprintf("%v", stackShallow(keys[i].Interface())) <
+				fmt.Sprintf("%v", stackShallow(keys[j].Interface()))
 		})
 		for _, k := range keys {
 			walkHash(h, k, depth+1, deadline)

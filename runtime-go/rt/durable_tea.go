@@ -104,7 +104,7 @@ func (d *durableCtx) bootWith(runId string, req any, initModel any) any {
 	res := sky_call(SkyCall(restoreFn, runId), nil)
 	if isErrResult(res) {
 		d.suspended.Store(runId, true)
-		durableReportRestoreFailure(runId, fmt.Sprintf("%v", extractErrResultValue(res)))
+		durableReportRestoreFailure(runId, fmt.Sprintf("%v", stackShallow(extractErrResultValue(res))))
 		return initModel
 	}
 	// Sky.Live: a request-derived Model (App.withRequest) must not be
@@ -202,6 +202,7 @@ func (d *durableCtx) persistSync(runId string, model any) {
 // can recreate it. A suspended run (its snapshot failed to restore) keeps
 // its snapshot: it is the only copy of the user's state (see `suspended`).
 func (d *durableCtx) retire(runId string) {
+	StackGuard()
 	if d == nil || runId == "" {
 		return
 	}
@@ -227,7 +228,7 @@ func (d *durableCtx) retire(runId string) {
 	res := sky_call(SkyCall(discardFn, runId), nil)
 	if isErrResult(res) {
 		logEmit(logLevelError, "error",
-			fmt.Sprintf("Durable: deleting the snapshot of retired run %q failed (%v)", runId, extractErrResultValue(res)),
+			fmt.Sprintf("Durable: deleting the snapshot of retired run %q failed (%v)", runId, stackShallow(extractErrResultValue(res))),
 			map[string]any{"class": "DurableDiscardFailed", "runId": runId})
 	}
 }
@@ -258,6 +259,7 @@ func (d *durableCtx) isRetired(runId string) bool {
 }
 
 func (d *durableCtx) markRetired(runId string) {
+	StackGuard()
 	now := time.Now()
 	if _, loaded := d.retired.LoadOrStore(runId, now); loaded {
 		return
@@ -317,7 +319,7 @@ func (d *durableCtx) runPersist(runId string, task any) {
 			logClassifiedPanic("sky.durable", "Durable.persist", r)
 			tuiWarn("durable", fmt.Sprintf(
 				"Durable: writing the snapshot for run %q failed (%v). This run writes no more snapshots; the last stored one is kept.",
-				runId, r))
+				runId, stackShallow(r)))
 		}
 	}()
 	sky_call(task, nil)

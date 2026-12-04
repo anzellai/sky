@@ -138,6 +138,7 @@ func Compression_zstdCompress(inputArg any) any {
 // huge window is refused before it allocates one.
 func Compression_zstdDecompress(inputArg any) any {
 	return func() any {
+		StackGuard()
 		in := asBytesString(inputArg)
 		// NB: empty input decodes to "" (a zero-frame stream). This is
 		// REQUIRED for the empty round-trip: zstdCompress "" returns ""
@@ -179,5 +180,5 @@ func asBytesString(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
