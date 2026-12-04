@@ -107,6 +107,46 @@ fn offline_and_unbuilt_apps_are_not_checked_and_fail() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// `--ignore <ID>=<YYYY-MM-DD>:<reason>`: an ignore with no date or no reason
+/// is a usage error, and an ignore past its date fails the audit naming it,
+/// even when nothing could be checked to match it. `sky verify` takes the
+/// same flag and refuses the same malformed values.
+#[test]
+fn an_ignore_needs_a_date_and_a_reason_and_an_expired_one_fails() {
+    let d = scratch("ignore");
+    hello(&d);
+    std::fs::create_dir_all(d.join("sky-out")).unwrap();
+    std::fs::write(d.join("sky-out/go.mod"), "module sky-app\n\ngo 1.26.0\n").unwrap();
+    for bad in [
+        "GO-2025-3553",
+        "GO-2025-3553=2027-01-31",
+        "GO-2025-3553=2027-02-30:x",
+    ] {
+        let o = sky(&d, &["audit", "--offline", "--ignore", bad]);
+        assert_eq!(o.status.code(), Some(2), "{bad}: {}", text(&o));
+        let o = sky(&d, &["verify", "--offline", &format!("--ignore={bad}")]);
+        assert_eq!(o.status.code(), Some(2), "verify {bad}: {}", text(&o));
+    }
+    let o = sky(
+        &d,
+        &[
+            "audit",
+            "--offline",
+            "--ignore",
+            "GO-2025-3553=2020-01-31:waiting for the upstream fix",
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(
+        t.contains("the ignore of GO-2025-3553 expired on 2020-01-31 (reason given: waiting for the upstream fix)"),
+        "{t}"
+    );
+    let rec = std::fs::read_to_string(d.join("sky-out/sky-audit.json")).unwrap();
+    assert!(rec.contains("expired on 2020-01-31"), "{rec}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn verify_runs_the_audit_step() {
     if !required(Need::Go, go_on_path()) {
@@ -202,5 +242,44 @@ fn the_vulnerable_fixture_app_fails_the_audit() {
         "{t}"
     );
     assert!(t.contains("GO-2025-3553"), "{t}");
+
+    // A live ignore sets both findings (govulncheck's and OSV's) aside and
+    // says until when and why; nothing about the advisory is VULNERABLE.
+    let o = sky(
+        &d,
+        &[
+            "audit",
+            "--no-build",
+            "--ignore",
+            "GO-2025-3553=2099-12-31:the fixture pins it on purpose",
+        ],
+    );
+    let t = text(&o);
+    assert!(
+        t.contains("ignored until 2099-12-31: the fixture pins it on purpose: "),
+        "{t}"
+    );
+    assert!(
+        !t.lines()
+            .any(|l| l.contains("VULNERABLE") && l.contains("GO-2025-3553")),
+        "{t}"
+    );
+    // Past its date the ignore no longer applies: the finding is back, and
+    // the expired ignore is named.
+    let o = sky(
+        &d,
+        &[
+            "audit",
+            "--no-build",
+            "--ignore=GO-2025-3553=2020-01-01:the fixture pins it on purpose",
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(t.contains("GO-2025-3553 is called"), "{t}");
+    assert!(
+        t.contains("the ignore of GO-2025-3553 expired on 2020-01-01"),
+        "{t}"
+    );
     let _ = std::fs::remove_dir_all(&d);
 }

@@ -19073,7 +19073,9 @@ fn cmd_verify(args: &[String]) -> ExitCode {
              \x20           (govulncheck + OSV, and the Go toolchain's own advisories)\n  \
              5. test    — every tests/*.sky suite passes\n\n\
              --offline     the audit checks nothing and fails (\"not checked\")\n\
-             --skip-audit  leave the audit out, said in the output (not a release gate)\n\n\
+             --skip-audit  leave the audit out, said in the output (not a release gate)\n\
+             --ignore <ID>=<YYYY-MM-DD>:<reason>\n\
+             \x20             set an audit finding aside until that day, as `sky audit --ignore`\n\n\
              In the compiler repo, build AND run every example.\n\
              Non-zero exit if any phase fails."
         );
@@ -19086,6 +19088,13 @@ fn cmd_verify(args: &[String]) -> ExitCode {
     // project and there's no examples/ sweep to run. (A named example, or the
     // compiler repo's examples/ dir, keeps the build+run sweep below.)
     if let Some(dir) = single_project_target(&cwd, positional.first().map(String::as_str)) {
+        let ignores = match audit::ignore_args(args) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("sky verify: {e}");
+                return ExitCode::from(2);
+            }
+        };
         let audit = if args.iter().any(|a| a == "--skip-audit") {
             VerifyAudit::Skip
         } else if args.iter().any(|a| a == "--offline") {
@@ -19093,7 +19102,7 @@ fn cmd_verify(args: &[String]) -> ExitCode {
         } else {
             VerifyAudit::Run
         };
-        return verify_project_gate(&dir, out_override, audit);
+        return verify_project_gate(&dir, out_override, audit, &ignores);
     }
 
     let out_dir_name = out_override.unwrap_or_else(|| "sky-out-rust".to_string());
@@ -19217,7 +19226,12 @@ enum VerifyAudit {
 
 /// The full project pre-release gate (#11): fmt-clean, type-check + build,
 /// stores, audit, tests.
-fn verify_project_gate(dir: &Path, out_override: Option<String>, audit: VerifyAudit) -> ExitCode {
+fn verify_project_gate(
+    dir: &Path,
+    out_override: Option<String>,
+    audit: VerifyAudit,
+    ignores: &[audit::Ignore],
+) -> ExitCode {
     let out_dir_name = out_override.unwrap_or_else(|| "sky-out".to_string());
     let name = dir
         .file_name()
@@ -19307,7 +19321,7 @@ fn verify_project_gate(dir: &Path, out_override: Option<String>, audit: VerifyAu
     //    P1b). A vulnerable app, a Go toolchain with a known standard-library
     //    advisory, or an audit that could not check fails the step.
     if built {
-        run_verify_audit(dir, &out_dir_name, audit, &mut failed);
+        run_verify_audit(dir, &out_dir_name, audit, ignores, &mut failed);
     }
 
     // 5. tests — run every tests/*.sky suite (only when a build succeeded, so a
@@ -19318,21 +19332,32 @@ fn verify_project_gate(dir: &Path, out_override: Option<String>, audit: VerifyAu
 
 /// `sky verify`'s audit step: [`audit::audit_modules`] over the modules the
 /// check step's build wrote, and the record `sky doctor` reads.
-fn run_verify_audit(dir: &Path, out_dir_name: &str, mode: VerifyAudit, failed: &mut Vec<&str>) {
+fn run_verify_audit(
+    dir: &Path,
+    out_dir_name: &str,
+    mode: VerifyAudit,
+    ignores: &[audit::Ignore],
+    failed: &mut Vec<&str>,
+) {
     if mode == VerifyAudit::Skip {
         println!("  – audit    NOT CHECKED (--skip-audit): run `sky audit` before a release");
         return;
     }
     let modules = audit::generated_modules(dir, &[out_dir_name]);
-    let r = audit::audit_modules(dir, &modules, mode == VerifyAudit::Offline);
+    let mut r = audit::audit_modules(dir, &modules, mode == VerifyAudit::Offline);
+    audit::apply_ignores(&mut r, ignores, &project::diagram::today_utc());
     if out_dir_name == "sky-out" {
         audit::write_record(dir, &modules, &r);
     }
     if r.passed() {
         println!(
-            "  ✓ audit    ({} Go module(s): no known vulnerability)",
-            r.modules
+            "  ✓ audit    ({} Go module(s): no known vulnerability{})",
+            r.modules,
+            audit::ignored_suffix(&r)
         );
+        for i in &r.ignored {
+            println!("             {i}");
+        }
     } else {
         println!(
             "  ✗ audit    {}",
@@ -20230,6 +20255,11 @@ fn parse_out(args: &[String]) -> (Vec<String>, Option<String>) {
             // `--upload <destination>` / `--ipa <file>` (sky package): consume
             // the value. cmd_package reads both from `args`.
             "--upload" | "--ipa" => {
+                it.next();
+            }
+            // `--ignore <ID>=<date>:<reason>` (sky verify, for its audit
+            // step): consume the value. audit::ignore_args reads it.
+            "--ignore" => {
                 it.next();
             }
             // `--precompress <level>` (sky build / spa-split): consume the

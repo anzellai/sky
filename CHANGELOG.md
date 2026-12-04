@@ -159,6 +159,22 @@ Found during P1a (fixed by what the new gates reported):
   version selection lifts a v5.2.1 pin to it.
 - Runtime narrowing: none. The audit reads generated modules; it emits no
   code.
+- **`--ignore <ID>=<YYYY-MM-DD>:<reason>` sets one finding aside until a
+  date** (`sky audit`, and `sky verify` for its audit step; repeatable). The
+  id, the date and the reason are all required, else exit 2. Any id of an OSV
+  group matches the group; a Go toolchain line is set aside only when each of
+  its advisories is. The ignore applies up to and including its UTC day, and
+  the finding prints as `ignored until <date>: <reason>: <finding>` (and is
+  listed under `ignored` in `sky-out/sky-audit.json`). Past the date the
+  ignore no longer applies: the finding fails again, and the expired ignore
+  is a failure that names it even when its finding is gone. It never sets
+  aside "NOT CHECKED". No environment variable, no `sky.toml` key. Tests (red
+  first): `audit::tests` (the value grammar and calendar dates, both flag
+  spellings, alias groups, the toolchain line, the expiry day, a note for an
+  ignore that matches nothing) and `audit_flow.rs` (malformed values exit 2
+  in `sky audit` and `sky verify`, an expired ignore fails offline, and on
+  the vulnerable fixture a live ignore of GO-2025-3553 sets both scanners'
+  findings aside while an expired one brings them back).
 
 
 ### P2: Exhaustiveness by usefulness

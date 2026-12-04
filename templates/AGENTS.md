@@ -767,6 +767,7 @@ sky check src/Main.sky       # type-check + go build (keeps no binary — but DO
 sky check --format json src/Main.sky   # NDJSON diagnostics on stdout, for CI and tools (also build / test / fmt --check)
 sky verify                   # one-shot project gate: fmt + check + build + stores + audit + tests
 sky audit                    # known vulnerabilities in the app's generated Go (govulncheck + OSV); names the fix
+                             #   --ignore <ID>=<YYYY-MM-DD>:<reason> sets one finding aside until that day
 sky test tests/MyTest.sky    # Sky.Test runner (SKY_TEST_JSON=<path> also writes a per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage   # + which functions and case arms ran → .sky-coverage/
 sky coverage report [--by-module] [--format json] [--all]   # the coverage per Sky module, function, case arm

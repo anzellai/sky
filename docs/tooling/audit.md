@@ -10,6 +10,7 @@ sky install          # once, when the app has `sky add` modules
 sky audit            # build the app, then check its generated Go
 sky audit --no-build # check the modules of the last build
 sky audit --offline  # check nothing: report "not checked" and exit 1
+sky audit --ignore GO-2025-3553=2027-01-31:"no fixed release; the parser is not reachable"
 ```
 
 `sky verify` runs the audit as a step after the build, and `sky doctor`
@@ -46,6 +47,37 @@ Each failure names its fix:
   Sky release that requires the fixed version, or update the module that
   requires it.
 - The Go toolchain: install the Go release the line names, then build again.
+
+## Setting a finding aside until a date
+
+Sometimes a finding cannot be fixed yet: no fixed release exists, or the fix
+waits for a Sky release. `--ignore` sets one advisory aside for a stated
+reason, up to a stated day:
+
+```sh
+sky audit --ignore GO-2025-3553=2027-01-31:"no fixed release; the parser is not reachable"
+sky verify --ignore GO-2025-3553=2027-01-31:"no fixed release; the parser is not reachable"
+```
+
+- The value is `<ID>=<YYYY-MM-DD>:<reason>`. The id, the date and the reason
+  are all required. A value without one of them, or with a date that is not a
+  real day, is a usage error (exit 2). The reason may contain `:` and `=`.
+- Repeat the flag for each advisory. Any id of an OSV group matches the
+  group (`GO-2025-3553` or its `GHSA-` alias). A Go toolchain line with
+  several standard-library advisories is set aside only when each of them
+  has an ignore.
+- The ignore applies up to and including its day (UTC). An ignored finding
+  is printed as `ignored until <date>: <reason>: <finding>` and does not fail
+  the audit. The record `sky doctor` reads lists it under `ignored`.
+- Past the date the ignore no longer applies. The finding fails the audit
+  again, and the expired ignore is itself a failure that names it, even when
+  its finding is gone: renew it with a new date and reason, or remove it.
+- An ignore that matches no finding is printed as a note. An ignore never
+  sets aside "NOT CHECKED".
+
+There is no environment variable and no `sky.toml` key for this. The ignores
+are on the command line of the job that runs the audit, where a reviewer sees
+them.
 
 ## It never passes without checking
 
