@@ -1126,7 +1126,19 @@ pub const ASSERTED_MODULES: &[&str] = &[
 /// it happens: `runtime-go/rt/app_security_config_test.go` (source checks,
 /// header text) and `rust/crates/sky/tests/app_builders_reach_web_app.rs`
 /// (the installed `Hsts` / `Csp` settings on `web` and `web:app`), not here.
-pub const DARK_MODULE_CEILING: usize = 78;
+///
+/// Raised 78 -> 79 (v0.32.6, maintainer decision 2026-12-04): the new
+/// `Std.Session`. Its state exists only inside a served web request: `[E2020]`
+/// refuses a `Session` call in a program that declares no state, and outside a
+/// request `get` / `update` give `NoSession`, so a plain Family S program has
+/// no normal path to assert. It is covered where it happens:
+/// `runtime-go/rt/session_state_test.go`, `session_state_store_test.go` and
+/// `session_state_p6_test.go` (store contract on every backend, CAS,
+/// concurrency, sign-out, rotation, size limit), and
+/// `rust/crates/sky/tests/spa_session_state_flow.rs` and
+/// `spa_session_state_e2e_flow.rs` (served Sky.Spa and Sky.Live, wire canary,
+/// replicas), not here.
+pub const DARK_MODULE_CEILING: usize = 79;
 
 /// The five modules item 3 named, with the EXACT number of their public symbols
 /// Family S asserts. **Exact, never `>=`** (registry.rs: *"`ty/tests/reject.rs`
