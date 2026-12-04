@@ -37,7 +37,7 @@ That's enough — every other field has a sensible default.
 | `[jobs]`             | Std.Jobs queue backend (v0.19.14+)                   |
 | `[log]`              | Std.Log default format and level                     |
 | `[env]`              | Env-var namespace prefix (v0.11.5+)                  |
-| `[security]`         | CSRF opt-out                                         |
+| `[security]`         | No honoured key since v0.32.6 (CSRF is code only)   |
 | `[app]`              | Persisted build `target` for a `Std.App` entry (build-time, not runtime) |
 | `[i18n]`             | `Std.I18n` locales, default locale and catalogue folder (build-time, v0.31+) |
 | `[tool.<name>]`      | Another tool's own settings. Sky never reads it and never warns (v0.27.2+) |
@@ -56,6 +56,12 @@ Every key seeded into the runtime is **only applied when the
 corresponding env var is unset**. So shell env / `.env` always wins
 over `sky.toml`. Production deployments override config without
 editing files.
+
+> **Security settings are the exception (v0.32.6).** For a limit or a security
+> control, the builder in code comes first. An environment variable may only
+> lower a limit or turn a security control on. Only code can weaken one. There
+> are no `sky.toml` keys for these. See
+> [Security settings: code first](#security-settings-code-first-v0326).
 
 ### Tool sections — `[tool.<name>]` *(v0.27.2+)*
 
@@ -347,7 +353,8 @@ token  = Auth.signToken secret claims ttl
 ```
 
 These `SKY_AUTH_*` reads are a **convention in your own code**, not runtime
-settings — nothing in `runtime-go/` reads them, and the compiler no longer seeds
+settings — nothing in `runtime-go/` reads them (the one exception is
+`<PREFIX>_AUTH_LOGIN_MAX_ATTEMPTS`, below), and the compiler no longer seeds
 any of them from `sky.toml`. Set them in the environment (shell, `.env`, secret
 manager). Because your code reads them with `System.getenv` / `System.getenvOr`,
 the name is passed through **raw** — `[env] prefix` does not rewrite it (see
@@ -355,10 +362,33 @@ the name is passed through **raw** — `[env] prefix` does not rewrite it (see
 
 > **The signing secret is never a config file value.** `SKY_AUTH_TOKEN_SECRET`
 > lives in the environment (shell, `.env`, secret manager), never in a committed
-> file. It must be ≥ 32 bytes. `sky init` writes it into the generated `.env`
-> (`rust/crates/sky/src/main.rs:1300`) and the production gate reads the literal,
-> unprefixed name (`main.rs:3791`). Nothing reads `SKY_AUTH_SECRET` (prefixed or
-> not); using that name silently fails the `ENV=production` gate.
+> file. It must be at least 32 bytes: `Auth.signToken` and `verifyToken` take it
+> as an argument and refuse a shorter one. No runtime check reads the name.
+> `sky init` writes it into the generated `.env`, and `sky doctor` checks its
+> length in a project that imports `Std.Auth`. Nothing reads `SKY_AUTH_SECRET`
+> (prefixed or not).
+
+**What `Std.Auth` does with no configuration (v0.32.6).** All of it is set in
+code. See [Std.Auth](skyauth/overview.md) for the details.
+
+- `Auth.hashPassword` writes Argon2id (RFC 9106: `m=19456` KiB, `t=2`, `p=1`,
+  a PHC string). `Auth.hashPasswordWith` can only raise the parameters.
+  `verifyPassword` and `login` still accept a bcrypt hash, and `login`
+  replaces it with an Argon2id hash on the next successful sign-in.
+  `Auth.hashPasswordCost` (bcrypt) refuses a cost below 10 outside test mode.
+- `Auth.verifyToken` and `Auth.verifyTokenWith` accept only HS256, require
+  `exp`, and allow 30 s of clock skew. `verifyTokenWith` also checks `aud`
+  and `iss`. `Jwt.hs256` refuses a secret under 32 bytes, `Jwt.rs256` /
+  `Jwt.rs256Verify` an RSA key under 2048 bits. `Jwt.eddsa` signs with
+  Ed25519.
+- `Auth.loginWith (Auth.loginOptions |> Auth.fromClient (Server.clientIp req)
+  |> Auth.withAttemptLimit n windowSeconds)` allows `n` failed sign-ins per
+  (email, address) pair, `20 × n` per address and `10 × n` per email, in the
+  window. The defaults are 5 in 15 minutes. Plain `Auth.login` applies only
+  the per-email limit (50 by default).
+  `<PREFIX>_AUTH_LOGIN_MAX_ATTEMPTS` may only lower the default `n`, and is
+  not read when the code calls `withAttemptLimit`. It follows the `[env]`
+  prefix.
 
 Any key in a runtime config section that Sky does not read produces a build
 warning naming the accepted keys — including any leftover `[auth]` key from an
@@ -735,7 +765,7 @@ required.
 
 Namespace prefix for Sky's internal runtime env-var reads. The
 default prefix is `SKY`, so the runtime reads `SKY_LIVE_PORT`,
-`SKY_AUTH_TOKEN_TTL`, `SKY_LOG_FORMAT`, etc.
+`SKY_LOG_FORMAT`, `SKY_CSRF`, etc.
 
 Projects running multiple Sky binaries on the same host can
 declare a private namespace to avoid collision:
@@ -747,7 +777,7 @@ prefix = "FENCE"
 
 The compiler emits `rt.SetEnvPrefix("FENCE")` at the top of the
 generated `init()`. From there, the runtime reads
-`FENCE_LIVE_PORT`, `FENCE_AUTH_TOKEN_TTL`, `FENCE_LOG_FORMAT`,
+`FENCE_LIVE_PORT`, `FENCE_LOG_FORMAT`, `FENCE_CSRF`,
 etc. The user's shell / `.env` / docker env supplies the
 prefixed names too.
 
@@ -758,10 +788,12 @@ prefixed names too.
 What's affected by the prefix:
 
 - All Sky-internal namespaces: `LIVE_*`, `LOG_*`,
-  `DB_*`, `ENV`, `HOST`, `STATIC_DIR` (and the legacy alias). Note
-  `AUTH_*` is **not** here — the `[auth]` block was removed and the
-  runtime reads no `AUTH_*` var; `SKY_AUTH_*` is a convention in your
-  own code (read via `System.getenv`), unaffected by the prefix.
+  `DB_*`, `ENV`, `HOST`, `STATIC_DIR` (and the legacy alias), and the
+  security variables in [Security settings: code first](#security-settings-code-first-v0326)
+  that this page writes as `<PREFIX>_…`. The runtime reads one `AUTH_*`
+  variable, `AUTH_LOGIN_MAX_ATTEMPTS`. The other `SKY_AUTH_*` names are a
+  convention in your own code (read via `System.getenv`), unaffected by the
+  prefix.
 - All sky.toml-derived defaults — the generated init() emits
   `rt.SetSkyDefault("LIVE_TTL", "1800")`, which under prefix
   `FENCE` becomes `FENCE_LIVE_TTL=1800`.
@@ -800,8 +832,10 @@ What's NOT affected:
   configured, the Sky.Spa sign-out records `spa-sessions.db`), and the developer
   trace switches (`SKY_STREAM_DEBUG`, `SKY_TUI_*`, `SKY_WEBVIEW_DEBUG` (the
   desktop web inspector, on only when `1` and not in production),
-  `SKY_DEV_BANNER`, `SKY_CSRF`, `SKY_EMAIL_DRY_RUN`). Each is listed
-  with its reason in the gate's `FIXED_NAME_READS` table.
+  `SKY_DEV_BANNER`, `SKY_EMAIL_DRY_RUN` (a test seam: a production process
+  with it set refuses to start)). Each is listed with its reason in the
+  gate's `FIXED_NAME_READS` table. `SKY_CSRF` is not in this list: it is
+  prefix-affected (`FENCE_CSRF`), and since v0.32.6 it may only turn CSRF on.
 - Standard non-Sky fallbacks: `DATABASE_URL`, `REDIS_URL`,
   `PORT` (consulted by Sky.Live's session-store config when the
   prefixed override is unset).
@@ -1305,6 +1339,37 @@ this". The one rule, spelled out:
 So an operator can always override the binary without a rebuild,
 and an explicit `withX` call in code always beats the `sky.toml`
 seed while still losing to the operator.
+
+### Security settings: code first *(v0.32.6)*
+
+The rule above has one exception. For a limit or a security control, the
+builder in code is the authority. An environment variable may only lower a
+limit or turn a security control on. A value that asks for more is ignored and
+logged once, and the code value or the default stays. Weakening is code only.
+There are no `sky.toml` keys for these settings.
+
+| Variable | Since v0.32.6 |
+|---|---|
+| `<PREFIX>_CSP` | `strict` is accepted. `off`, `none`, `false`, `0` are ignored. `App.withCsp Csp.off` is the code way. |
+| `<PREFIX>_CSRF` | `on` turns CSRF on. `off` is ignored, and so is `[security] csrf` (with a build warning). `Sky.Config.withCsrf False` is the code way. |
+| `<PREFIX>_LIVE_FRAME_ANCESTORS` | Ignored. Use `App.withFrameAncestors`. |
+| `<PREFIX>_LIVE_SESSION_TRANSPORT` | Ignored. Use `App.withSessionTransport`. |
+| `SKY_CONSOLE_EMBED_ORIGIN` | Not read. Use `App.withConsoleEmbedOrigin`. |
+| `SKY_CONSOLE_HUB_TLS_INSECURE` | Deleted. A set value is named in the start-up report. |
+| `<PREFIX>_ALLOWED_HOSTS` | `*` is refused. Names and `*.domain` patterns still add hosts. |
+| `<PREFIX>_PUBLIC_URL` | One exact `https` origin. A list, `http://`, a path or a wildcard is refused. |
+| `<PREFIX>_HSTS` | `subdomains` adds `includeSubDomains`. Any other value, `off` included, is ignored. |
+| `<PREFIX>_TRUSTED_PROXIES`, `<PREFIX>_TRUSTED_PROXY_HOPS` | May only narrow the code value. `0.0.0.0/0` and `::/0` are refused. |
+| `<PREFIX>_MAX_BODY_BYTES`, `<PREFIX>_MAX_UPLOAD_BYTES`, `<PREFIX>_LIVE_MAX_BODY_BYTES` | May only lower the limit. |
+| `<PREFIX>_ADMISSION_RPC_LIMIT`, `<PREFIX>_ADMISSION_API_LIMIT` | May only lower the code limit, or set one where the code sets none. |
+| `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_TIMEOUT`, `_WRITE_TIMEOUT`, `_IDLE_TIMEOUT` | `0` and a negative value are refused. A value under 1 s is raised to 1 s. |
+| `<PREFIX>_RECURSION_LIMIT` | May only lower the limit. `App.withRecursionLimit` raises it. |
+| `SKY_HTTP_EGRESS` | `public` turns the outbound address check on. Nothing turns it off. |
+| `<PREFIX>_TELEMETRY_URL`, `<PREFIX>_TELEMETRY_CLIENT_IP`, `<PREFIX>_TELEMETRY_QUERY_KEYS` | May only narrow the code value. |
+| `<PREFIX>_LIVE_REVOCATION_CACHE_TTL` | May only lower the window. |
+| `<PREFIX>_AUTH_LOGIN_MAX_ATTEMPTS` | May only lower the default sign-in limit. |
+| `SKY_WEBVIEW_DEBUG` | `1` opens the web inspector only outside production. |
+| `SKY_TEST_MODE`, `SKY_TEST_CLOCK_MS`, `SKY_TEST_SEED`, `SKY_TEST_MOCKS_DIR`, `SKY_TEST_LOG_CAPTURE`, `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN`, `SKY_SPA_FORGE_EFFECTS` | Test seams. A production process with one of them set refuses to start (exit 1) and names it. |
 
 **Child processes inherit only the operator's layer.** A process
 started with `Process.spawn` / `Process.run` (or by any Go

@@ -1,6 +1,6 @@
 # Auth
 
-When you own the users, `Std.Auth` is the default: bcrypt password hashing, JWT
+When you own the users, `Std.Auth` is the default: Argon2id password hashing, JWT
 cookies, and database-backed register/login — no separate auth service, no
 hand-rolled crypto.
 
@@ -34,8 +34,8 @@ If you manage your own user rows, the primitives are pure-fallible (`Result`), s
 they're easy to test:
 
 ```elm
--- Auth.hashPassword   : String -> Result Error String       (bcrypt)
--- Auth.verifyPassword : String -> String -> Result Error Bool (constant-time)
+-- Auth.hashPassword   : String -> Result Error String       (Argon2id)
+-- Auth.verifyPassword : String -> String -> Result Error Bool (Argon2id or bcrypt, constant-time)
 
 checkLogin : String -> String -> Bool
 checkLogin password storedHash =

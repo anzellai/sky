@@ -410,21 +410,21 @@ Each security setting is a builder in code (v0.32.6). No setting has a
 
 | Builder | What it sets |
 |---|---|
-| `App.withMaxBody bytes` | The largest request body. A larger one gets `413`. |
-| `App.withMaxUpload bytes` | The largest upload (a file in a Msg or a multipart form). |
-| `App.withTrustedProxies [ "10.0.0.0/8" ]` | The proxies (IP or CIDR) whose `X-Forwarded-For` / `X-Forwarded-Proto` the app reads. Other peers' headers are ignored. |
-| `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range. |
-| `App.withHsts (Hsts.on 31536000)` | `Strict-Transport-Security`, over HTTPS only (`Std.Hsts`: `on`, `subdomains`, `off`). |
-| `App.withCsp Csp.policy` | `Content-Security-Policy` (`Std.Csp`: `policy` is strict and is sent by default; `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`, `allowFormAction` add sources; `off` sends none, code only). |
+| `App.withMaxBody bytes` | The largest request body: 1 MiB by default for an `App.api` route or a form post, 3,000,000 bytes for a Sky.Spa RPC (which it can raise, never lower). A larger one gets `413`. `SKY_MAX_BODY_BYTES` may only lower it. |
+| `App.withMaxUpload bytes` | The largest upload (a file in a Msg or a multipart form). Default 25 MiB for a Sky.Spa upload Msg. `SKY_MAX_UPLOAD_BYTES` may only lower it. |
+| `App.withTrustedProxies [ "10.0.0.0/8" ]` | The proxies (IP or CIDR) whose `X-Forwarded-For` / `X-Real-Ip` name the client (`Server.clientIp`). Other peers' headers are ignored. `0.0.0.0/0` and `::/0` are refused. `SKY_TRUSTED_PROXIES` may only narrow it. |
+| `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range (Cloud Run: 1). `SKY_TRUSTED_PROXY_HOPS` may only lower it. |
+| `App.withHsts (Hsts.on 31536000)` | `Strict-Transport-Security` on production responses over HTTPS. Default without it: `max-age=31536000`. `Hsts.off` (code only) sends none. `SKY_HSTS=subdomains` adds `includeSubDomains`. |
+| `App.withCsp Csp.policy` | `Content-Security-Policy` (`Std.Csp`: `policy` is strict and is sent by default, in every mode; `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`, `allowFormAction` add sources; `off` sends none, code only). |
 | `App.withFrameAncestors [ "'self'" ]` | Who may show the app in a frame (default `'self'`). `[]` allows no frame. Another origin also makes the session cookies `SameSite=None`. Code only. |
-| `App.withConsoleEmbedOrigin origin` | The one origin that may show the Sky Console in a frame. |
+| `App.withConsoleEmbedOrigin origin` | The one origin that may show the Sky Console in a frame. Code only: `SKY_CONSOLE_EMBED_ORIGIN` is not read. |
 | `App.withSession "session"` | The model field that holds the signed-in session (`web:app`). |
 | `App.withPublicRpc [ "SignIn" ]` | The Msgs a `web:app` client may send with no session. |
 | `App.withClientInput [ "QueryChanged" ]` | The Msgs whose payload is untrusted client input. |
 | `App.withRpcErrorDetail` | Send the full server error text to the client. Use it only while you debug. |
-| `App.withEventRate { perSecond = 20, burst = 60 }` | The events one session may send. More get `429`. |
-| `App.withMaxSessions n` | The most live sessions. A new visitor over it gets `503`. |
-| `App.withRecursionLimit n` | Raises the recursion limit (default 1,262,626 levels) past which a non-tail recursion is `RecursionLimit`. |
+| `App.withEventRate { perSecond = 20, burst = 60 }` | The events one session may send (default 300 per second, bursts of 600). More get `429`. |
+| `App.withMaxSessions n` | The most live sessions in the memory store (default 100000). At the limit a new visitor takes the place of the session idle the longest, and gets `503` only when no session is idle. |
+| `App.withRecursionLimit n` | Raises the recursion limit (default 1,262,626 levels) past which a non-tail recursion is `RecursionLimit`. A lower value changes nothing. `SKY_RECURSION_LIMIT` may only lower it. |
 
 ```elm
 appDef

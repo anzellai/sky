@@ -103,6 +103,8 @@ invalid token"). The reason is in the server log (`auth.token-refused`), not
 in the answer. For a token another service verifies without the shared
 secret, sign it with Ed25519: `Auth.signTokenWithClaims (Jwt.eddsa key)
 claims`, verified with `Jwt.decode (Jwt.eddsaVerify publicKey) now token`.
+`Sky.Core.Jwt` has key floors too: `Jwt.hs256` refuses a secret under 32
+bytes, and `Jwt.rs256` / `Jwt.rs256Verify` refuse an RSA key under 2048 bits.
 
 `signToken`'s claims arg is parametric (`a`): pass any record, dict or primitive that has a JSON form (a function, `Secret`, key or handle is refused at compile time). `verifyToken` returns the verified claims as a `Json.Value`; decode the fields you need with `Json.Decode` (since v0.27.0: it used to return any type the call site annotated, an unchecked cast).
 
@@ -144,16 +146,19 @@ checked.
 signIn : Db -> Request -> String -> String -> Task Error Int
 signIn db req email password =
     Auth.loginWith
-        (Auth.loginOptions |> Auth.fromClient req.remoteAddr |> Auth.withAttemptLimit 5 900)
+        (Auth.loginOptions |> Auth.fromClient (Server.clientIp req) |> Auth.withAttemptLimit 5 900)
         db
         email
         password
 ```
 
 Precedence: `withAttemptLimit` in code, then `SKY_AUTH_LOGIN_MAX_ATTEMPTS`
-(it may only lower the default `n`), then the default. The address is
-counted without its port, and an IPv6 address by its /64. Behind a proxy,
-pass the client address your trusted proxy reports, not the proxy's own.
+(it may only lower the default `n`, follows the `[env]` prefix, and is not
+read when the code calls `withAttemptLimit`), then the default.
+`withAttemptLimit` takes 1 to 1000 attempts and a window of 1 second to 1
+day. The address is counted without its port, and an IPv6 address by its
+/64. Pass `Server.clientIp req`: it is the peer, or the address a trusted
+proxy (`App.withTrustedProxies`) names, never a header the client set.
 
 ## Walkthrough — register / login / protected route
 
@@ -292,10 +297,10 @@ them from `sky.toml`. Set them in the environment (shell, `.env`, secret
 manager).
 
 > **`SKY_AUTH_TOKEN_SECRET` is an environment variable, never a config-file
-> value.** The production gate reads the literal, unprefixed name
-> (`rust/crates/sky/src/main.rs:3791`) and `sky init` writes it into the
-> generated `.env`. It must be ≥ 32 bytes; `Auth.signToken` and the runtime both
-> reject a shorter one. Putting a signing key in a committed file is the worst
+> value.** No runtime check reads it: `Auth.signToken` takes the secret as an
+> argument and refuses one shorter than 32 bytes. `sky init` writes the name
+> into the generated `.env`, and `sky doctor` checks its length in a project
+> that imports `Std.Auth`. Putting a signing key in a committed file is the worst
 > outcome — it is ignored *and* leaked.
 
 **Never commit a real secret.** `SKY_AUTH_TOKEN_SECRET` lives in `.env`
@@ -304,7 +309,7 @@ manager).
 ## Production checklist
 
 - **Rotate `SKY_AUTH_TOKEN_SECRET` periodically.** All outstanding tokens become invalid on rotation. Plan a deploy window.
-- **Minimum 32 bytes** for the secret. `Auth.signToken` rejects shorter values with an error rather than producing weak HMACs; the runtime also refuses to start with a short `SKY_AUTH_TOKEN_SECRET`.
+- **Minimum 32 bytes** for the secret. `Auth.signToken` and `verifyToken` refuse a shorter secret with an error. `Jwt.hs256` has the same floor.
 - **`Secure` is not in the attribute default — the runtime adds it, on two
   signals.** A cookie built with `Server.cookie name value` and added with
   `Server.addCookie` gets `Path=/; HttpOnly; SameSite=Lax`

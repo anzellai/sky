@@ -11,209 +11,135 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
-## v0.32.6 — security release (2026-12-03)
+## v0.32.6 — security release (2026-12-04)
 
-### P1a: Supply chain CI and dependency bumps
+A security release. It makes the safe setting the default for every web app,
+checks more at compile time, and gates the release on supply-chain scans. Each
+security setting is a `withX` builder in code. An environment variable is a
+fallback that can only lower a limit or turn a check on: a weaker setting is
+code only. Read the breaking changes below before you upgrade, and see
+`docs/migration/v0.32.md` (the v0.32.6 part) for the before and after of each
+one. `docs/security/README.md` lists every default.
 
-- **Supply-chain gates in CI.** A new per-commit job `supply-chain` (part of
-  `ci-green`) runs gitleaks over the new commits, govulncheck over the Go
-  runtime, a ban on test-only Go modules in shipped code and an expiry check
-  on every scanner exception; a dependency change adds cargo-deny and
-  OSV-Scanner. The release now waits on three more gates: `gate-supply-chain`
-  (every scan over the whole tree and history, the bundle SBOMs, and a
-  falsifier for each check),
-  `gate-codeql` (Go, Rust, JavaScript including the runtime's embedded
-  browser client, Actions; fails on HIGH or CRITICAL) and `gate-image` (the
-  Docker image built from the release archive and scanned with Trivy). Every
-  scanner is pinned by version and SHA-256. The tag preflight refuses a tag
-  while secret scanning, push protection or Dependabot security updates is
-  off; it reads them with the maintainer's own gh login, so no admin token is
-  stored as a repository secret.
-- **SBOMs and attestations.** Each release publishes CycloneDX SBOMs of the
-  compiler (`sbom-sky-compiler.cdx.json`) and the Go runtime
-  (`sbom-sky-runtime.cdx.json`) and attests them against every archive. The
-  Docker image gets a provenance and an SBOM attestation for its pushed
-  digest, and its base image is pinned by digest.
-- **Dependency bumps.** Go runtime: `golang.org/x/net` v0.63.0, `x/image`
-  v0.48.0, `x/crypto` v0.59.0, `klauspost/compress` v1.20.5 (and `x/sys`,
-  `x/term`, `x/text`, `x/sync`), closing the HTTP/2, WebP and zstd advisories
-  govulncheck found in code Sky calls. Rust: `tokio` 1.54.1, `url` 2.5.9,
-  `rustix` 1.1.6, `pin-project-lite` 0.2.19 (yanked). `tools/sky-ffi-inspect`:
-  `x/tools` v0.52.0, `x/mod` v0.43.0. Every `tools/*` module now states Go
-  1.26.
-- **Dependabot** now proposes updates for Go, Cargo, npm and both Docker base
-  images, and a weekly workflow proposes a `nix flake update`.
-- **Least-privilege CI tokens.** `rust-ci.yml` and the nightly sweep default
-  to `contents: read`; a job that needs more states it.
-- **salsa 0.28.5** (RUSTSEC-2026-0308, unsound: a use-after-free in interned
-  values). The query engine's `DefKey` is now
-  `#[salsa::interned(unsafe(no_lifetime), revisions = usize::MAX)]`, so salsa
-  never reclaims a definition's slot; the reasons it is sound are in a SAFETY
-  comment on the type. `salsa-macros` and `salsa-macro-rules` are pinned to
-  0.28.5 too, because `salsa-macro-rules` 0.28.7 does not accept the macros
-  0.28.5 emits. The scanner exception for the advisory is removed.
-- **serde_yaml is gone** (deprecated; it runs on unsafe-libyaml, an
-  unmaintained machine translation of libyaml's C, RUSTSEC-2024-0449).
-  `sky doc --api openapi` writes YAML with serde-saphyr 2.2, a maintained
-  pure-Rust reader and writer that forbids `unsafe` (as does its parser,
-  granit-parser). The forks serde_yaml_ng and serde_norway were not taken:
-  both keep the C port. The YAML can quote and fold long text differently,
-  but it reads back as the same document, by serde-saphyr and by serde_yaml
-  (a new round-trip test pins this). xtask's workflow tests read YAML with it
-  too, as YAML 1.2 (`on` is a key, `yes` is text, a repeated key is an
-  error). The scanner exception for the advisory is removed, and
-  cargo-deny's licence list loses `BSL-1.0`, which no dependency uses now.
-- **cargo-deny refuses wildcard dependencies.** Every workspace crate is
-  now `publish = false` (one `[workspace.package]` setting), so cargo-deny's
-  `allow-wildcard-paths` accepts the version-less path dependencies between
-  them, and `wildcards = "deny"` refuses any other `*` requirement. A new
-  falsifier (`cargo-deny-wildcard` in `scripts/ci/supply-chain-falsify.sh`)
-  proves the ban goes red on a crate that depends on `url = "*"`.
+### ⚠ Breaking changes and migration
 
-Found during P1a (fixed by what the new gates reported):
+#### Fails to compile
 
-- **Bundle unpacking could write outside its directory.** The tar reader for
-  the PostgreSQL, llama, trainer and Python toolchain bundles checked a
-  symlink's target as text only. With `d/up -> ..`, the link
-  `d/esc -> up/../..` read as inside but pointed two levels up, and a later
-  member under `d/esc/` was written there. A link may now hold `..` only
-  before its first name, its target is checked from the parent's real path,
-  and every member's parent must resolve inside the directory before
-  anything is created. The bundles are SHA-256 pinned, so this needed a
-  tampered bundle with a matching digest; it is closed all the same.
-- **An i18n digit option from a variable had no bound.**
-  `{$n :number minimumIntegerDigits=$d}` with a large `$d` padded the number
-  with that many zeros on every render, and a value past 32 bits wrapped
-  (`maximumFractionDigits=4294967297` meant 1). A variable now gets the 0 to
-  20 bound a literal already had, and a value outside it is ignored, like a
-  malformed one.
-- **A Char `Dict` key that is a number but not a code point** (for example
-  `"4294967393"` from an FFI map) decoded as a wrapped Char (`'a'`). It is now
-  malformed and decodes to the zero value, like other malformed keys.
-- **The live client and the desktop shell escaped `"` but not `\`** when
-  they built `[sky-id="…"]` and `[name="…"]` selectors, so a value ending in
-  a backslash selected the wrong element or dropped the patch. Both now use
-  `CSS.escape`, else escape both.
-- **Checked integer conversions.** Decoders, Store values, FFI `Dict` keys
-  and route parameters convert a 64-bit integer with a range check (they
-  refuse, never wrap, on a 32-bit Go target); host memory figures saturate.
-- **The OSV scan reads every tracked lockfile**, found with `git ls-files`, so
-  a Go module under `examples/` is scanned from its first commit.
-  `examples/11-fyne-stopwatch` moves to `golang.org/x/net` v0.63.0, `x/image`
-  v0.48.0 and `x/text` v0.44.0.
-- **The Unsloth training lock** moves to unsloth 2026.11.13 (torch 2.14.1,
-  transformers 5.17.0, pillow 13.0.0, aiohttp 3.14.5, setuptools 84.2.1).
-  `datasets` 4.8.5 and `fsspec` 2026.2.0 stay, because unsloth requires
-  `datasets < 5.0.0`; each has a dated, reasoned exception in
-  `osv-scanner.toml`. A host installs the new toolchain beside the old one on
-  its next `sky ai train --backend unsloth`. `scripts/ai/lock-toolchains.sh`
-  now passes `--upgrade`, so a moved cut-off changes the lock.
-- **The CodeQL gate has one reasoned exception list.** `gate-codeql` judges
-  its results with `scripts/ci/codeql-gate.py` against
-  `.github/codeql/false-positives.toml` (rule, file, the flagged line and a
-  reason per entry); an entry that matches nothing fails the gate. The
-  console login page uses the standard library's HTML escaper, a Sky.Ai.Device
-  fallback call forwards the server's own path constant, and the AI tier's
-  JSON errors send `X-Content-Type-Options: nosniff`.
+- **A `case` must cover nested shapes (`[E3001]`).** `Ok (Just v)` with
+  `Err e`, a tuple that misses a pair, `x :: xs` alone, and a
+  `case ( msg, model.page )` that misses one pair are refused. The error shows
+  a missing value (`missing: Ok Nothing`). Add a branch for it, or a last
+  `_ ->`. The check also runs on `.skydeps` packages.
+- **A pattern head that names no constructor is `[E1001]`** (`LT -> …`, a
+  misspelt `Wrapp x`), with the nearest constructor in scope. Sky has no
+  `Order` type: `compare` returns an `Int`.
+- **`==` / `/=` on a function or a secret is `[E2018]`.** Compare secrets with
+  `Crypto.constantTimeEqual` or `Crypto.hmacSha256Verify`.
+- **A computed pub/sub topic is `[E2019]`.** `Cmd.publish`,
+  `Cmd.publishNoEcho`, `PubSub.publish`, `PubSub.publishNoEcho` and
+  `Sub.subscribeTopic` take a literal or a top-level `String` constant. Use a
+  typed `PubSub.topicFamily` and `PubSub.topicOf key family` for a computed
+  one.
+- **A definition too complex to check is `[E2017]`** (past 250 000 checker
+  steps). Add an annotation, or raise the budget with `--check-budget`.
+- **`HttpRequest` has an `egress` field.** A full record literal adds
+  `egress = Http.defaultEgress` (`[E2001]` otherwise). `Http.defaultRequest`
+  and the `with…` builders compile as before.
+- **New names can clash under `exposing (..)` (`[E1012]`).** `Std.App`,
+  `Std.Live` and `Sky.Http.Server` share the `with…` security builder names
+  and `crossSitePost`. Also new: the `Std.Auth`, `Sky.Core.Jwt`,
+  `Sky.Core.Crypto`, `Sky.Core.Math` (`wrapAdd` …), `Std.Compression`
+  (`gunzipWith`), `Std.PubSub` / `Std.Cmd` (`publishTo` …), `Sky.Core.Http`
+  (`publicOnly` …), `Std.Xml` (`sourceOf`), `Std.Csv` (`encodeSafe`),
+  `Std.Db` (`insertRowOnly`) and `Std.Crypto.Kx.Hybrid` names, and the modules
+  `Std.Csp` and `Std.Hsts`. Qualify the name (`App.withCsp`,
+  `Auth.withIterations`, `Cmd.publishTo`).
+- **A Sky.Spa server arm needs a guard or a public listing.** An arm that
+  reaches the database, a secret, `Std.Auth`, server-side `Http` or a server
+  file needs `App.withGuard`, or its Msg in `App.withPublicRpc`.
+- **A Sky.Spa field a client can forge needs a declaration.** A server arm
+  that reads a field a server arm writes (or a field of the session's type)
+  needs the field to be the session (`App.withSession`) or the arm in
+  `App.withClientInput`.
+- **A Sky.Spa session that no server arm writes is refused** when the server
+  reads it. Write the session in a server arm (a sign-in checked with the
+  database or `Std.Auth`).
+- **`App.withSession "<field>"` must name a model field**, and without it the
+  session is the field whose declared type is `Session` / `Maybe Session`.
 
+#### Fails or behaves differently at run time
 
-### P1b: sky audit
+- **Request bodies:** `App.api` and `Server` routes read at most 1 MiB (was
+  32 MiB), `413` past it. Raise it with `App.withMaxBody` /
+  `Server.withMaxBody`. Multipart is parsed only on a `Server.withMaxUpload`
+  route.
+- **A strict Content-Security-Policy on every response, in every mode.** An
+  inline `<script>`, and a script, image, font, frame or `fetch` from another
+  host, stop working. Move scripts into same-origin files and add hosts with
+  `App.withCsp (Csp.policy |> Csp.allow… [ … ])`. `SKY_CSP=off` is ignored.
+- **A cross-site `POST` / `PUT` / `PATCH` / `DELETE` with a cookie and no
+  `Authorization` to `Server.api` / `App.api` gets `403`.** Mark an identity
+  provider's callback with `Server.crossSitePost` / `App.crossSitePost`, or
+  list the origin in `Middleware.withCors`.
+- **Behind a proxy, name it.** `X-Forwarded-For` / `X-Real-Ip` count only from
+  a proxy you name with `App.withTrustedProxies` / `App.withTrustedProxyHops`.
+- **The dev console and `/_sky/metrics` lock on a bind off loopback**,
+  whatever `ENV` says. A Sky.Spa backend with no `ENV` off loopback refuses
+  its development session key.
+- **Env vars that weakened a default are code only or refused:**
+  `SKY_CSP=off`, `SKY_CSRF=off` and `[security] csrf = false`,
+  `SKY_LIVE_FRAME_ANCESTORS`, `SKY_LIVE_SESSION_TRANSPORT`,
+  `SKY_CONSOLE_EMBED_ORIGIN`, `SKY_ALLOWED_HOSTS=*`, `SKY_HSTS=off`, a
+  widening `SKY_TELEMETRY_URL` / `_CLIENT_IP` / `_QUERY_KEYS`. Limit variables
+  (`SKY_MAX_BODY_BYTES`, `SKY_MAX_UPLOAD_BYTES`, `SKY_LIVE_MAX_BODY_BYTES`,
+  `SKY_ADMISSION_*`, `SKY_RECURSION_LIMIT`, `SKY_AUTH_LOGIN_MAX_ATTEMPTS`,
+  `SKY_LIVE_REVOCATION_CACHE_TTL`) may only lower. `SKY_PUBLIC_URL` must be one
+  exact https origin. `SKY_HTTP_*_TIMEOUT=0` no longer turns a timeout off.
+- **HSTS is on** for production responses over HTTPS (`max-age=31536000`).
+- **Int arithmetic is checked.** A result outside the 64-bit range is the
+  classified `NumericOverflow`, not a wrapped number. Use `Math.wrapAdd` and
+  its siblings for a hash or a seed. `round` / `floor` / `ceil` / `trunc` of
+  NaN, an infinity or an out-of-range Float fail the same way. `modBy` with a
+  negative divisor has the divisor's sign.
+- **A non-tail recursion deeper than 1,262,626 levels is the classified
+  `RecursionLimit`**, not a fatal stack overflow that ends the process.
+- **Strict runtime narrowing.** A record rebuilt at run time with a missing
+  field, a null for a non-`Maybe` field or a value of the wrong type fails with
+  a `CoerceFailure` naming the field (it was the zero value). A missing or null
+  `Maybe` field is now `Nothing` (it was `Just` of the zero value).
+- **Tokens and keys.** `Auth.verifyToken` accepts HS256 with `exp` only.
+  `Jwt.decode` requires `exp` and a matching header `alg`. `Jwt.hs256` needs a
+  32-byte secret, RSA keys 2048 bits.
+- **Sign-in.** `Auth.login` gives one refusal for an unknown email, a wrong
+  password and a disabled account, and limits failed sign-ins.
+  `Auth.hashPasswordCost` below 10 is refused outside test mode.
+- **A production app refuses test-only variables** (`SKY_TEST_*`,
+  `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN`, `SKY_SPA_FORGE_EFFECTS`) and
+  exits 1 naming them.
+- **HTML sinks.** `on…` attributes and `srcdoc` are not written, an invalid
+  attribute or tag name is dropped, and `</script` / `</style` inside such a
+  body is escaped.
+- **Sky.Spa.** In production an internal error reaches the client as
+  `internal error (ref <id>)`. Over HTTPS the session cookie is
+  `__Host-sky_spa`, so a visitor signs in again once.
+- **Outbound HTTP refuses cloud metadata and link-local addresses** unless the
+  request has `Http.allowMetadata`. A redirect to another origin drops
+  credentials.
+- **Caps.** Decompression stops at 64 MiB, a Sky.Live session sends at most
+  300 events per second, the memory store keeps 100,000 sessions, and a client
+  address holds 64 open streams.
+- **Static mounts** serve no dotfile (except under `/.well-known/`), no file
+  outside the directory and no directory listing. **Cookie names and values**
+  that break the rules give a 500.
+- **`sky verify` runs `sky audit`**, which needs the network, and fails on a
+  known vulnerability or when it cannot check.
+- **`Sky.Core.Random`** draws from `crypto/rand`, so values never repeat
+  outside test mode.
+- **A bundle with a symlink that leaves its directory** fails to unpack.
+- **The desktop web inspector** is on only with `SKY_WEBVIEW_DEBUG=1` outside
+  production.
 
-- **`sky audit` checks an app's Go for known vulnerabilities.** It builds the
-  app and runs two scanners over each Go module the build generated
-  (`sky-out/`, and a Sky.Spa app's backend and `js/wasm` frontend): pinned
-  govulncheck v1.10.0 at symbol level, and pinned OSV-Scanner 2.7.1 over the
-  module list. A vulnerability the app calls fails, a known vulnerability in
-  any required module fails (the runtime's own dependencies and every `sky
-  add` module), and an advisory against the standard library of the Go
-  toolchain on PATH fails and names the Go release to install. Each finding
-  names the fix (`sky add <module>@<version>` for your own dependency, `sky
-  upgrade` for one the runtime brings in). The scanners are the release
-  gate's pins (`scripts/ci/supply-chain.sh`; a unit test fails when the two
-  differ): govulncheck is installed with `go install` after its module hash is
-  checked, osv-scanner is downloaded and refused unless its SHA-256 is the
-  pinned one, once, into `~/.cache/sky/audit/`. Pins cover linux and macOS on
-  x64 and arm64, and Windows.
-- **The audit never passes without checking.** No network for the first
-  fetch or for a vulnerability database, a module that does not load, or a
-  host with no pinned scanner is "NOT CHECKED" and exit 1, naming what is
-  missing. `--offline` checks nothing, reports every module as not checked
-  and exits 1. `--no-build` audits the last build.
-- **`sky verify` runs it as step 4**, after the build: a vulnerable app fails
-  verify. `sky verify --offline` fails the step as not checked; `sky verify
-  --skip-audit` leaves it out and prints "audit NOT CHECKED (--skip-audit)".
-- **`sky doctor` reports the last audit** from `sky-out/sky-audit.json`
-  (written by every audit, with the hash of each `go.mod` it checked), read
-  offline: an error for a failed audit with its lines, a warning when the
-  current build has no audit. `sky init --production` names the audit in its
-  next steps.
-- Docs: `docs/tooling/audit.md`, `docs/tooling/cli.md`.
-- Tests: `rust/crates/sky/tests/audit_flow.rs` (offline and unbuilt apps are
-  not checked and fail, the verify step, `sky init --production`, and the
-  falsifier: `tests/security-fixtures/vulnerable-app` pins
-  github.com/golang-jwt/jwt/v4 v4.5.1 with `sky add` and calls its parser,
-  and the audit fails naming GO-2025-3553 from both scanners and the `sky add`
-  fix; `sky doctor` then reports it) and `audit::tests` (verdict parsing,
-  the toolchain fix, the pins against the release gate, the record). The
-  fixture is jwt/v4: the runtime requires jwt/v5 v5.2.2, and Go's minimum
-  version selection lifts a v5.2.1 pin to it.
-- Runtime narrowing: none. The audit reads generated modules; it emits no
-  code.
-- **`--ignore <ID>=<YYYY-MM-DD>:<reason>` sets one finding aside until a
-  date** (`sky audit`, and `sky verify` for its audit step; repeatable). The
-  id, the date and the reason are all required, else exit 2. Any id of an OSV
-  group matches the group; a Go toolchain line is set aside only when each of
-  its advisories is. The ignore applies up to and including its UTC day, and
-  the finding prints as `ignored until <date>: <reason>: <finding>` (and is
-  listed under `ignored` in `sky-out/sky-audit.json`). Past the date the
-  ignore no longer applies: the finding fails again, and the expired ignore
-  is a failure that names it even when its finding is gone. It never sets
-  aside "NOT CHECKED". No environment variable, no `sky.toml` key. Tests (red
-  first): `audit::tests` (the value grammar and calendar dates, both flag
-  spellings, alias groups, the toolchain line, the expiry day, a note for an
-  ignore that matches nothing) and `audit_flow.rs` (malformed values exit 2
-  in `sky audit` and `sky verify`, an expired ignore fails offline, and on
-  the vulnerable fixture a live ignore of GO-2025-3553 sets both scanners'
-  findings aside while an expired one brings them back).
-
-
-### P2: Exhaustiveness by usefulness
-
-- **A `case` must cover nested shapes** (`[E3001]`). Exhaustiveness is now
-  Maranget usefulness over the whole pattern matrix (`ty::usefulness`), not a
-  check of the arm heads. `Ok (Just v)` with `Err e`, a tuple whose arms miss
-  a pair, a list matched with `x :: xs` alone and a `case ( msg, model.page )`
-  that misses one pair are refused, and the error shows a missing value
-  (`missing: Ok Nothing`) and names its file, a `.skydeps` package's file
-  included. A column's constructors come from the constructor's resolved
-  union (`CtorRef::type_`), so two same-named unions in two modules stay two.
-  Literals need a default branch. Binder patterns use the same algorithm. A
-  match past the step budget fails closed with `[E3001]` and asks for a
-  `_ ->` branch. No example, app, template or stdlib module needed a change.
-  See `docs/migration/v0.32.md`.
-- **A pattern head that names no constructor is `[E1001]`.** `LT -> …` (Sky
-  has no `Order` type; `compare` returns an `Int`) or a misspelt `Wrapp x`
-  resolved to nothing in silence, and only the exhaustiveness check refused
-  it, as `[E3001]` with a message about missing branches. The resolver now
-  says the name is undefined, at the name, in a `case` arm, a `let`
-  destructure, a lambda or function parameter and a bind line, with the
-  nearest constructor in scope (`did you mean Wrap`) or, for `LT` / `EQ` /
-  `GT`, how Sky orders. Two new reject-corpus files pin it.
-- **Docs.** `docs/language/pattern-matching.md` and `syntax.md` state the
-  nested coverage rule: a `case` must cover nested shapes, `[E3001]` shows a
-  missing value, and a branch for it or a last `_ ->` fixes it.
-- **The exhaustiveness check no longer rebuilds constructor schemes.** It
-  read each union member's arity with `get_scheme`, which rebuilds the whole
-  stored type, once per `case` on the union. On the large Sky.Spa app (a
-  1,400-member `Msg` matched by many `case`s) this made the type layer's
-  scheme-rebuild work grow faster than the program, and the #350 memory gate
-  (`spa_split_front_end_memory`) failed: frontend ratio 2.38 against a bound
-  of 2.3. It now walks the stored scheme in place: the frontend count at
-  N = 320 falls from 125,728 to 69,231 nodes (ratio 1.86). A new test
-  (`ty/tests/usefulness_scheme_rebuild.rs`) pins it.
-
-
-### PB: Builder surface
+### Security defaults
 
 - **The security builder surface.** New `Std.App` builders, one setting
   each: `withMaxBody`, `withMaxUpload`, `withTrustedProxies`,
@@ -221,222 +147,31 @@ Found during P1a (fixed by what the new gates reported):
   `withConsoleEmbedOrigin`, `withSession`, `withPublicRpc`,
   `withClientInput`, `withRpcErrorDetail`, `withEventRate`,
   `withMaxSessions` and `withRecursionLimit`. `Std.Live` has a twin of each
-  for `Live.config`, and `Live.sessionCookieNames` lists the session cookies.
-  Two new modules build the header values: `Std.Hsts` (`on`, `subdomains`,
-  `off`) and `Std.Csp` (`policy`, the strict policy, then `allowImages`,
-  `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`,
-  `allowFormAction`; `off`). `Sky.Http.Server` adds per-route
-  `withMaxBody`, `withMaxUpload` and `crossSitePost`, the request helpers
-  `uploads` (with the `Upload` record), `clientIp` and `headerValues`,
+  for `Live.config`. Two new modules build the header values: `Std.Hsts`
+  (`on`, `subdomains`, `off`) and `Std.Csp` (`policy`, the strict policy, then
+  `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`,
+  `allowConnect`, `allowFormAction`, and `off`). `Sky.Http.Server` adds
+  per-route `withMaxBody`, `withMaxUpload` and `crossSitePost`, the request
+  helpers `uploads` (with the `Upload` record), `clientIp` and `headerValues`,
   `redirectLocal` (a 302 that stays on the site) and `clearLiveSession`, and
-  `listenWith` with server-wide `Settings` (`settings`,
-  `withDefaultMaxBody`, `withDefaultMaxUpload`, `withTrustedProxies`,
-  `withTrustedProxyHops`, `withHsts`, `withCsp`, `withFrameAncestors`,
-  `withConsoleEmbedOrigin`). Configuration is code: each is a builder, and
-  no setting has a `sky.toml` key.
+  `listenWith` with server-wide `Settings` (`settings`, `withDefaultMaxBody`,
+  `withDefaultMaxUpload`, `withTrustedProxies`, `withTrustedProxyHops`,
+  `withHsts`, `withCsp`, `withFrameAncestors`, `withConsoleEmbedOrigin`).
+  Configuration is code: each setting is a builder, and no setting has a
+  `sky.toml` key.
 - **Every value is checked at start.** A negative limit, an address that is
   not an IP or CIDR range, a CSP source that is not a source expression or an
   origin with a path stops the app with an `InvalidInput` error naming the
-  builder (`runtime-go/rt/app_security_config.go`), so a typing mistake
-  cannot weaken a setting in silence.
-- **The `web:app` backend gets the same settings.** The build carries every
-  security builder into the generated backend's boot (`App.applySecurity`),
-  as it carries `withAdmission`. Each generated `/_rpc/<Msg>` route carries
-  its body limit: the app's upload limit for a Msg a `Ui.onFile` /
-  `Ui.onImage` fills (25 MiB when the app sets none), 3,000,000 bytes for
-  the others. `rust/crates/sky/tests/app_builders_reach_web_app.rs` builds
-  an app with every builder for `web` and `web:app` and reads the settings
-  each server installed.
-- **Breaking: the new names can clash under `exposing (..)`.** `Std.App`,
-  `Std.Live` and `Sky.Http.Server` now share the `with…` security builder
-  names, so two of them exposed with `(..)` make a bare `withCsp` (and the
-  others) `[E1012]`: write `App.withCsp`. The same holds for
-  `crossSitePost` (`App.crossSitePost`, `Server.crossSitePost`). No example,
-  app, template or test in the repository needed a change. See `docs/migration/v0.32.md`.
-
-
-### P3: Auth and crypto
-
-- **One strict token parser.** `Auth.verifyToken`, `Auth.verifyTokenWith`,
-  the Sky.Spa session cookie, sliding auth and the Sky Console handshake
-  accept HS256 only (HS384, HS512 and `none` are refused), require `exp`,
-  check that `iat` is not in the future and allow 30 s of clock skew
-  (`runtime-go/rt/jwt_strict.go`). Every refusal is one `PermissionDenied`
-  text. The reason goes to the server log. A gate keeps JWT parsing in that
-  one file. New `Auth.verifyTokenWith { audience, issuer }`.
-- **`Sky.Core.Jwt` is strict.** `Jwt.decode` checks that the header `alg` is
-  the algorithm you pass, requires `exp`, and refuses an `exp` or `nbf` that
-  is not an integer. New `Jwt.decodeWith { requireExpiry, audience, issuer,
-  leeway }`. New `Jwt.eddsa` / `Jwt.eddsaVerify`: Ed25519 (`EdDSA`) tokens
-  signed with a `Std.Crypto.Sign` key.
-- **Key floors.** `Jwt.hs256` refuses a secret under 32 bytes, as
-  `Auth.signToken` already did. RS256 signing and verifying refuse an RSA key
-  under 2048 bits (GitHub App and service account keys are 2048 and still
-  work; make new keys 3072 bits, or use `Jwt.eddsa`). The public exponent must be odd and at least 3.
-- **Argon2id passwords.** `Auth.hashPassword`, `Auth.register` and every
-  re-hash use Argon2id (RFC 9106: 19 MiB, 2 passes, 1 lane, PHC string).
-  Verification still accepts bcrypt, and `Auth.login` replaces a bcrypt hash
-  (or an Argon2id hash below the defaults) on the next successful sign-in.
-  `Auth.hashPasswordWith (Auth.argon2id |> Auth.withMemoryKiB n …)` raises the
-  parameters and refuses lower ones. At most 128 MiB of hashing memory is in
-  use at once. A burst of sign-ins waits. `Auth.hashPasswordCost` below 10 is
-  refused outside test mode.
-- **Sign-in.** `Auth.login` gives one refusal ("invalid email or password")
-  for an unknown email, a wrong password and a disabled account, runs a dummy
-  password check for an unknown email and checks the disabled flag after the
-  password check. Failed sign-ins are counted in the app's database
-  (`sky_auth_attempts`, hashed keys). New `Auth.loginWith (Auth.loginOptions
-  |> Auth.fromClient ip |> Auth.withAttemptLimit n window)` limits each
-  (email, address) pair (default 5 per 15 minutes), each address (20 times
-  that) and each email (10 times that), so the owner on another address still
-  signs in. Plain `Auth.login` applies only the per-email ceiling. Over a
-  limit the answer is `PermissionDenied` with the domain failure `auth` /
-  `TooManyAttempts`. `SKY_AUTH_LOGIN_MAX_ATTEMPTS` may only lower the
-  default. The auth tables are created once per `Db` handle.
-- **`Sky.Core.Random` uses `crypto/rand`** (unbiased ranges. A failing source
-  is an `Err`). `math/rand` is gone from `rt.go`. A gate allows it only in
-  files that need predictable values (jitter, seeded fuzz, fixtures), each
-  with its reason.
-- **Production refuses test seams.** With `ENV` set to a production value, an
-  app refuses to start when `SKY_TEST_MODE`, `SKY_TEST_CLOCK_MS`,
-  `SKY_TEST_SEED`, `SKY_TEST_MOCKS_DIR`, `SKY_TEST_LOG_CAPTURE`,
-  `SKY_EMAIL_DRY_RUN` or `SKY_LEAK_PROBE_TOKEN` is set, and names them.
-- **Crypto names.** New `Crypto.legacySha1` / `Crypto.legacyMd5` (not for
-  security). `Crypto.sha1` / `Crypto.md5` stay as deprecated aliases. New
-  `Crypto.hmacSha256Verify` (constant time). `Crypto.aesKeyFromPassword` /
-  `chachaKeyFromPassword` are deprecated for new data and warn once.
-- **Gates.** TLS configurations keep `X25519MLKEM768` and TLS 1.2 or higher. Ed25519 refuses a non-canonical `S`. `Bytes` keeps invalid UTF-8 byte for
-  byte. The bundle extractor replaces a symlink with a later file member
-  instead of writing through it (the Linux CPython archives failed to unpack
-  on macOS). See `docs/migration/v0.32.md`.
-
-Found while merging P3 and PB:
-
-- **`SKY_AUTH_LOGIN_MAX_ATTEMPTS` follows `[env] prefix`**, like the other
-  `SKY_*` settings the runtime reads (`MYAPP_AUTH_LOGIN_MAX_ATTEMPTS` with
-  the prefix `MYAPP`).
-- **An undefined name in a stdlib module stops the build at its `[E1001]`.**
-  It printed an "internal compiler error … unresolved name reached lowering"
-  line after the error as well.
-- The Sky.Spa split classifies the new `AuthK_` kernels (Argon2id, sign-in
-  limits) as server only, like `Auth`. `withIterations` (`Std.Auth` and
-  `Std.Ui.Animation`) is `[E1012]` under two `exposing (..)` imports: write
-  `Auth.withIterations`.
-
-### P3c: Hybrid post-quantum key exchange
-
-- **New module `Std.Crypto.Kx.Hybrid`: the X-Wing KEM**
-  (draft-connolly-cfrg-xwing-kem-11): ML-KEM-768 and X25519, combined with
-  SHA3-256. The shared secret stays secret while either part is unbroken, so
-  a key agreed today stays safe against a future quantum computer ("harvest
-  now, decrypt later"). `keypair ()`, `encapsulate publicKey` (a `Task`:
-  `{ ciphertext, shared }`), `decapsulate secretKey ciphertext` (`Result
-  Error Secret`), and key import and export. Public key 1216 bytes,
-  ciphertext 1120 bytes, secret key and shared secret 32 bytes. The shared
-  secret is a `Secret` for `Kdf.derive` and `Crypto.xchachaSeal`.
-  `Std.Crypto.Kx` (X25519) stays for small, short-lived exchanges.
-- **Only standard primitives.** Go's `crypto/mlkem`, `crypto/ecdh` and
-  `crypto/sha3`, composed as the draft says
-  (`runtime-go/rt/crypto_xwing.go`). The draft's three vectors pass byte for
-  byte (vendored in `runtime-go/rt/testdata/xwing` with their source and
-  licence), and the public key of a seed equals Go's own `crypto/hpke`
-  MLKEM768-X25519. A new harness gate, `xwing-vectors`, runs the vectors; its
-  mutation swaps the combiner's inputs and turns it red.
-- **Refusals.** A wrong length, an ML-KEM key that FIPS 203 refuses and a
-  low-order X25519 part are `InvalidInput` errors in the domain `"crypto"`
-  (codes `WrongLength`, `InvalidPublicKey`, `LowOrderPoint`). The draft does
-  not check the low-order case. Sky refuses it, as `Std.Crypto.Kx` and Go's
-  `crypto/hpke` do. A changed ciphertext is not an error: ML-KEM rejects it
-  implicitly and `decapsulate` returns a different secret.
-- **`Hybrid.SecretKey` redacts itself** in every print, log and JSON path, a
-  session store refuses it, `==` on it is refused, and `Codec.auto` refuses
-  both key types, as for `Kx`.
-- **Runs in the Sky.Spa client** under `App.withClientCrypto` (the kernels
-  are in the `Kx` family of the split, and build for `js/wasm`). Without the
-  opt-in, only public-key import and export run in the client.
-- **Noise stays classical for now.** No published hybrid Noise pattern has
-  interoperable test vectors, so Sky does not invent one. Roadmap issue
-  #375 holds the design (X-Wing as the KEM in an IK-style handshake).
-
-Found while checking the strict CSP in a desktop window:
-
-- **A desktop app exits on SIGTERM.** The page renders and runs under the
-  strict CSP (Sky's own scripts are same-origin files; the page has no inline
-  script). But SIGTERM, SIGINT or SIGHUP drained the Live server and left the
-  window open on a dead page, so the process did not exit until a second
-  signal or SIGKILL. The window now closes when its server stops.
-
-
-### P4: Checker hardening
-
-- **Breaking: `publishTo` under `exposing (..)`.** `Std.Cmd.publishTo` and
-  `Std.PubSub.publishTo` (and their `NoEcho` forms) share a name, like the
-  string API. A program that exposes both modules with `(..)` and uses the bare
-  name gets `[E1012]`: write `Cmd.publishTo` or `PubSub.publishTo`. The topic
-  of one key of a family is `PubSub.topicOf key family`, a name that does not
-  clash with `List.member`.
-- **A checker step budget (`[E2017]`).** Each definition's check counts its
-  steps (type variables, unify calls, instantiation and read-back nodes).
-  Past the budget it is `[E2017]` "too complex to type-check", naming the
-  binding, in about a second. A chain whose type doubles at each step
-  (`p1 x = p0 (p0 x)`) ran without limit before and could use all the
-  host's memory. The default, 250 000 steps, is ten times the largest
-  definition measured over the examples, `apps/*`, `sky-bundled/*` and the
-  `sky init` templates (`examples/13-skyshop`, 24 178).
-  `sky check | build | run --check-budget <steps>` changes it (no environment variable). `SKY_TIMINGS=1` prints the
-  run's peak as `infer_peak_steps`. Closes `docs/KNOWN_LIMITATIONS.md` #5.
-- **`==` / `/=` on a function or a secret is `[E2018]`.** A function has no
-  equality, and an ordinary comparison of a `Secret`, `Sign.SecretKey` or
-  `Kx.SecretKey` leaks through its timing how much of a guess is right. The
-  message points at `Crypto.constantTimeEqual` and
-  `Crypto.hmacSha256Verify`. The check runs after solving and looks inside
-  tuples, records and type arguments. A type variable is accepted.
-- **Typed pub/sub topics.** `PubSub.topic name codec : Topic a`,
-  `PubSub.topicFamily prefix codec`, `PubSub.topicOf key family`
-  (`prefix:key`), `Cmd.publishTo` / `Cmd.publishToNoEcho`,
-  `PubSub.publishTo` / `PubSub.publishToNoEcho` and `Sub.subscribeTo topic
-  (Result Error a -> msg)`. The codec writes and reads the payload in Sky
-  (JSON text), so the payload type is part of the topic's type. The runtime
-  is unchanged.
-- **The string pub/sub API with a computed topic is `[E2019]`.** A topic
-  must be a literal or a top-level `String` constant, as `[E2011]` needs to
-  link publishers and subscribers. The message shows the typed form.
-  `examples/27-multi-session-chat` (a topic family), `examples/63-app-chat`
-  (a typed topic, Sky.Spa), `apps/relay` (a family) and the `spa-sub-auth`
-  fixture are migrated.
-- **`sky check` warns about SQL text built at run time** given to
-  `Db.query`, `Db.exec` or `Db.unsafeFindWhere` (a literal, a top-level
-  constant, a `let` name bound to one, or `++` of those is accepted), and
-  about `Crypto.sha1` / `Crypto.md5` (deprecated: use `Crypto.sha256`, or
-  `Crypto.legacySha1` / `legacyMd5` for a protocol that needs them). Both are
-  warnings in function bodies and in zero-argument bindings, `main` included.
-- Follow-ups found while merging P4, shipped in this release:
-  - The SQL and deprecated-hash warnings missed code written straight in
-    `main`, which is lowered on its own path. `main` now gets the same lints
-    as every other binding.
-  - `--check-budget` reached only the process it was given to. A Sky.Spa
-    build re-checks the split source in two child builds, and they used the
-    default budget, so a raised budget still failed `[E2017]` there. Both
-    child builds now get the parent's budget.
-  - `Cmd.publishTo` / `publishToNoEcho` are classified as publish commands by
-    the Sky.Spa split, like `Cmd.publish`, and are no longer resolved through
-    their bodies.
-  - The `coerce-floor` golden: eleven rows had moved with P3 (the rewritten
-    `Sky.Core.Jwt` calls more kernels, and `Crypto.sha1` / `md5` became
-    aliases of the `legacy*` names). Bisected by source to P3 and re-blessed
-    with a header note. No adapter or dispatch site.
-
-
-### P5: HTTP edge A: client IP, rate limits, console gate, HSTS, logs
-
+  builder (`runtime-go/rt/app_security_config.go`), so a typing mistake cannot
+  weaken a setting in silence.
 - **The client address comes from one rule.** With no setting the client is
   the peer, and `X-Forwarded-For` / `X-Real-Ip` are ignored. Name the proxies
   with `App.withTrustedProxies` / `App.withTrustedProxyHops` (`Live.` and
-  `Server.` too); `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` are an
-  env fallback in narrow form (`0.0.0.0/0` and `::/0` refused, the env may
-  only narrow the code). The client is the rightmost untrusted hop over every
+  `Server.` too). `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` are an env
+  fallback in narrow form (`0.0.0.0/0` and `::/0` refused, and the env may only
+  narrow the code). The client is the rightmost untrusted hop over every
   `X-Forwarded-For` line joined. `Server.clientIp` and `Server.headerValues`
-  work; repeated list headers reach `req.headers` joined with `, `. The rate
+  read it; repeated list headers reach `req.headers` joined with `, `. The rate
   limiters, telemetry, Std.Analytics, the console audit log and the Std.Ai
   device fallback (keyed on a verified Sky.Spa session, else the address) use
   it. `X-Forwarded-Proto` stays trusted from any peer, so cookies are
@@ -444,169 +179,109 @@ Found while checking the strict CSP in a desktop window:
 - **Rate limiters are bounded.** `Middleware.rateLimit`,
   `Middleware.withRateLimit`, `RateLimit.allow` and the device fallback keep
   at most 100 000 keys each (least recently used dropped, idle keys swept).
-  Before, `withRateLimit` keyed on the leftmost `X-Forwarded-For` entry and
-  the maps only grew. Behind a private proxy the app does not trust, the
-  limits count all clients together and one warning names the setting.
+  Before, `withRateLimit` keyed on the leftmost `X-Forwarded-For` entry and the
+  maps only grew. Behind a private proxy the app does not trust, the limits
+  count all clients together and one warning names the setting.
 - **The open console and metrics are for loopback only.** A listener bound
   off this machine locks the dev console and `/_sky/metrics` whatever `ENV`
   says (`SKY_ADMIN_TOKEN` bearer, or the console sign-in with the token in
-  `.sky/console-token`). A Sky.Spa backend with no `ENV` on such a bind
-  refuses its development session key.
+  `.sky/console-token`). A Sky.Spa backend with no `ENV` on such a bind refuses
+  its development session key.
 - **HSTS in production.** `Strict-Transport-Security: max-age=31536000` on
   every production response over HTTPS. `App.withHsts` sets it, `Hsts.off`
-  (code only) removes it, `SKY_HSTS=subdomains` adds `includeSubDomains`.
-- **Env vars that weakened a default are code only or refused:**
-  `SKY_CONSOLE_EMBED_ORIGIN` (use `App.withConsoleEmbedOrigin`),
-  `SKY_ALLOWED_HOSTS=*`, `SKY_TELEMETRY_URL` / `_CLIENT_IP` / `_QUERY_KEYS`
-  from the env, `SKY_HSTS=off`. `SKY_PUBLIC_URL` must be one exact https
-  origin, printed at start with the trusted proxies. `SKY_WEBVIEW_DEBUG`
-  opens the desktop web inspector only when `1` and not in production.
-  `SKY_CONSOLE_HUB_TLS_INSECURE` is deleted (it never disabled TLS checks).
-- **Text logs escape control characters** (`\n`, `\r`, `\t`, `\xNN`,
-  `\\`), so a value cannot write a forged log line. Token compares
-  (`safeStringEqual`) compare SHA-256 digests in constant time.
-- **Gates.** `gate_client_ip_test.go` fails on a `RemoteAddr` read or a
-  forwarded-header literal outside `client_ip.go` / `cookie_secure.go`, and a
-  `PUBLIC_URL` read outside `host_guard.go` (a dated entry for `rpc_guard.go`
-  until P9). `sky_env_reads_honour_the_prefix.rs` gains a `weakens` column for
-  every env read; a weakening read with no refusal fails the build. See
-  `docs/migration/v0.32.md`.
-- **Telemetry widening has a builder again, and the env narrows it.**
-  `Sky.Config.withTelemetryUrl` (`UrlRedacted` / `UrlPath` / `UrlFull`) and
-  `Sky.Config.withTelemetryClientIp` (`IpAnonymised` / `IpFull`) set what
-  telemetry records of a URL and a client address. The code value is
-  recorded even when the operator set the variable, so an operator value no
-  longer hides it: `SKY_TELEMETRY_URL` / `_CLIENT_IP` may only narrow the code
-  value, and `SKY_TELEMETRY_QUERY_KEYS` narrows the
-  `withTelemetryQueryKeys` list to the keys both name (with no code list it is
-  ignored). Before, an operator `SKY_TELEMETRY_QUERY_KEYS` made telemetry keep
-  no keys at all. Tests: `runtime-go/rt/config_code_first_test.go`.
-
-
-### P6: Checked Int and CAF
-
-- **Int arithmetic is checked.** An `Int` is 64 bits. When the exact result
-  of `+`, `-`, `*`, `^` or unary minus is outside -9223372036854775808 to
-  9223372036854775807, the program fails with the classified
-  `NumericOverflow` (a 500 for the request in a server, exit 1 in a CLI). It
-  used to wrap silently: `9223372036854775807 + 1` was
-  -9223372036854775808. The same holds for `minInt // -1`, `abs minInt`,
-  `negate minInt`, a `List.range` whose length is past the Int range, and a
-  Float with no Int (NaN, an infinity, or out of range) given to `round`,
-  `floor`, `ceil` or `trunc` (these returned an arbitrary number).
-  `String.toInt` of a number out of range stays `Nothing`, and `n // 0`
-  stays 0. The compiler emits `rt.AddInt` / `SubInt` / `MulInt` / `NegInt`
-  (typed, inlinable, `math/bits`) where it emitted Go's operator for two
-  Ints, and the erased `rt.Add` / `Sub` / `Mul` / `Pow` / `Negate` /
-  `IntDiv` check the Int branch the same way. No runtime narrowing is added:
-  the `coerce-floor` golden does not move because of it.
-- **`Math.wrapAdd`, `wrapSub`, `wrapMul` and `wrapNegate`.** The same
-  operations with two's-complement wrap-around, for code that wants it (a
-  hash, a checksum, a seed). The stdlib's own seed arithmetic in
-  `Std.Ai.Eval` and `Std.Ai.Dataset.Synthetic` uses them, so its results do
-  not change.
-- **`List.range lo maxInt` ends.** It counted with `i <= hi`, which is always
-  true when `hi` is the largest Int, so it ran until the memory was gone.
-- **`modBy` with a negative divisor has the divisor's sign**, as in Elm:
-  `modBy -3 1` is -2 (it was 1) and `modBy -3 -1` is -1 (it was -4). A
-  positive divisor is unchanged.
-- **A top-level value whose computation panics is computed again on its next
-  use.** The memo cell used `sync.Once`, which marks the value done even when
-  its computation panics, so every later use returned the zero value (an
-  empty string, a nil handle) for the life of the process. The cell is now a
-  mutex and a done flag: a panic leaves it unset, reaches the caller, and the
-  next use retries. The computation also runs outside the request that first
-  uses the value: without its Sky.Live session, its `Task.timeout` deadline
-  and its trace, so a request with no time left no longer fixes a failed
-  value for the whole process.
-- Tests: `runtime-go/rt/int_overflow_test.go` (every boundary, every
-  Int-returning Float kernel, the wrap kernels, `modBy` signs),
-  `lazycaf_session_test.go` (retry after a panic, one computation under
-  concurrent first use, no request deadline or trace), `tests/Core/
-  IntOverflowTest.sky` (12 cases), the `int*` cases of `rust/crates/sky/
-  tests/numeric_overflow_flow.rs` (exit 1 and a 500 with the class), and the
-  `Math.wrap*` corpus checks. `xtask emit-diff` gains the rule
-  `checked-int-ops`, which accepts exactly the helper-for-operator rewrite,
-  and four line entries where `Std.Ai` seed arithmetic now calls the typed
-  `rt.Math_wrapAddT`.
-
-
-### P6b: Recursion depth limit
-
-- **A too-deep non-tail recursion is the classified `RecursionLimit`, and the
-  process lives.** Go has no tail calls and caps a goroutine stack at 1 GB.
-  A function that recursed in a non-tail position (`x + sum rest`, a view
-  that renders its children first) past the cap stopped the whole process
-  with `fatal error: stack overflow`, which no handler sees: a server lost
-  every request and every session. The compiler now gives each recursive
-  group (a top-level function, a cycle of top-level functions, a recursive
-  `let` function) a twin with a hidden depth argument; a call inside the
-  group passes depth + 1, a call from outside starts at 0, and the twin calls
-  `rt.RecGuard` first. Past the limit the program fails with the classified
-  `RecursionLimit` (a 500 for the request in a server, exit 1 with a
-  structured log in a CLI). A self-recursion whose every call is in tail
-  position is still a loop and is not counted.
-- **The limit is 1,262,626 levels.** It is Go's stack cap divided by the
-  largest measured stack cost of one level (528 bytes: a function that
-  rebuilds a six-field record per level) times a safety factor of 3/2. A
-  1,000,000-deep non-tail list sum still answers. `App.withRecursionLimit n`
-  (also `Live.withRecursionLimit`) raises it in code; `SKY_RECURSION_LIMIT`
-  may only lower it (a higher value, 0 or text is logged and ignored).
-- **Not counted: recursion through a function value.** A call inside a
-  lambda, a partial application or a callback (`List.map render children`)
-  starts a new count, because such a call can run later on a shallow stack
-  (a `Task.andThen` continuation runs on the Task trampoline, which is
-  stack-safe, and counting it would refuse a 2,000,000-step Task loop). A
-  function whose own frame is larger than about 790 bytes per level can
-  still reach Go's cap before the limit. Both are in
-  `docs/KNOWN_LIMITATIONS.md`.
-- **Cost.** One inlined atomic load, compare and add per guarded call, and
-  one more integer argument. On 10,000-deep recursions (`go test -bench`,
-  darwin/arm64, median of three interleaved rounds, guard off / on, µs per
-  call): list sum 117 / 103, mutual recursion 91 / 94, `let` recursion
-  122 / 129, inside the noise of the host. No runtime narrowing is added:
-  the `coerce-floor` golden does not move.
-- Tests: `rust/crates/sky/tests/recursion_depth_guard_flow.rs` (a 1M-deep
-  sum answers; a 5M-deep render and a 5M-deep `let` recursion exit 1 with
-  the class; a server answers 500 twice and keeps serving; the env may only
-  lower; the frame measurement of seven shapes against the constant),
-  `runtime-go/rt/rec_depth_test.go` (class, loud, env and builder rules),
-  and the `lower` unit tests of the call-graph pass. `xtask emit-diff` gains
-  the rule `recursion-depth-guard`, which accepts exactly the wrapper and
-  twin the pass writes.
-
-
-### P7: DoS, uploads, admission
-
-- **Fixed: `Server.formValue` was always "" in a typed handler.** The typed
-  `Request` record has no form field, so the parsed form was lost. It is now
-  read from the url-encoded body or the upload set.
+  (code only) removes it, and `SKY_HSTS=subdomains` adds `includeSubDomains`.
+- **A strict Content-Security-Policy by default, in every mode.** The runtime
+  sends `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; …;
+  frame-ancestors 'self'` on every response that has none (before, only with
+  `SKY_CSP=strict`). `App.withCsp` (`Std.Csp`) adds sources, and `Csp.off`
+  (code only) sends none. `SKY_CSP=off` is logged and ignored.
+  `examples/08-notes-app` runs under it: its Markdown script is the
+  same-origin `static/notes.js`, and `Server.listenWith` allows the
+  `cdn.jsdelivr.net` script host with `Csp.allowScripts`.
+- **Who may frame the app is code only.** `App.withFrameAncestors` sets
+  `frame-ancestors` and, for another origin, the `SameSite=None` cookies.
+  `SKY_LIVE_FRAME_ANCESTORS` is logged and ignored.
+- **Security headers on every route kind** (`security_headers.go`):
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+  strict-origin-when-cross-origin` and `X-Frame-Options: SAMEORIGIN`, filled in
+  when the response writes its headers, so a header the app set is never
+  overwritten (static files, runtime assets, `Server.api`, `Server.rpc` and the
+  runtime's own refusals included). The loopback page of a `--target desktop`
+  app sends them too, with the strict CSP.
+- **Cross-site cookie requests to an API route are refused.** `Server.api` and
+  `App.api` routes are exempt from the CSRF token, but a browser still attaches
+  the visitor's cookies, so a page on another site could drive a route that
+  reads a session cookie. A POST, PUT, PATCH or DELETE that carries a `Cookie`
+  header and no `Authorization` header must now come from the app's origin
+  (`Sec-Fetch-Site: same-origin`, or an `Origin` equal to `SKY_PUBLIC_URL` or
+  the request's own origin), or from an origin a `Middleware.withCors` list
+  names. Otherwise it gets 403 (`api_origin`) before the body is read. A
+  request with neither `Origin` nor `Sec-Fetch-Site` (not a browser) passes.
+  `Server.crossSitePost` and `App.crossSitePost` (on the Sky.Live targets and
+  the Sky.Spa backend) mark a route that must take a cross-site POST, in code
+  only. Before, an `App.api` route had no opt-out.
+- **The public origin is one exact https origin.** `SKY_PUBLIC_URL` with a
+  list, an `http://` origin, a path or a wildcard is refused (logged), and the
+  start-up report prints it with the trusted proxies. `Server.rpc` reads it
+  through `publicOrigin()`.
+- **CSRF off is code only.** `SKY_CSRF=off` (and `[security] csrf = false`) is
+  logged and ignored: use `Sky.Config.withCsrf False`. The code value now
+  counts even when the env also says off (an operator `SKY_CSRF=off` hid it, so
+  CSRF stayed on), and an operator `SKY_CSRF=on` still turns CSRF back on.
+  `sky check` and `sky build` warn that `[security] csrf` is ignored, name
+  `Sky.Config.withCsrf False`, and no longer seed it.
+- **Session cookies.** The Sky.Spa session cookie is `__Host-sky_spa` over
+  HTTPS. The plain `sky_spa` (and a pre-v0.27 Spa token in `sky_sid`) is
+  refused there, so a visitor signs in again once. Over HTTPS the `__Host-`
+  cookie alone decides a Sky.Live or Sky.Spa session. Over HTTP two cookies of
+  one session name use the first, log `http.duplicate-cookie` once, and the
+  cookie is set again (no lockout).
+- **Cookie names and values are checked.** `Server.withCookie` / `addCookie`
+  with a name that is not a token, or a value with a space, `"`, `,`, `;`, `\`
+  or a control character, gives a 500 and logs `http.invalid-cookie`
+  (InvalidInput). Before, `;` in a value added attributes of the caller's
+  choosing.
+- **Sign-out from an API route.** `Live.sessionCookieNames ()` and
+  `Server.clearLiveSession` list and expire `sky_sid` and `__Host-sky_sid`, and
+  `sky_sid_<name>` and `__Host-sky_sid_<name>` of each app named with
+  `App.withName`. `Live.sessionCookieNames` is a function of `()`, read when
+  called.
+- **Static mounts** resolve the directory and each file (symlinks followed)
+  and serve only a file inside it. They serve no dotfile except under
+  `/.well-known/`, and list no directory (a directory serves only its
+  `index.html`). The Sky.Live root-file shortcut (`/favicon.ico`) follows the
+  same rules. `Middleware.withCors` answers carry `Vary: Origin`.
+- **`Server.redirectLocal`** redirects to a path on this site only (anything
+  else goes to `/`).
+- **Session rotation purges the handler window.** A click made on a render
+  sent before a sign-in rotated the Sky.Live session no longer resolves after
+  it (a desync, and the tab resyncs).
 - **Request bodies have a limit per route kind.** `App.api` and `Server`
   routes take 1 MiB by default (`App.withMaxBody`, `Server.withMaxBody`,
   `Server.withDefaultMaxBody`), a Sky.Spa `/_rpc/<Msg>` 3,000,000 bytes (an
-  upload Msg 25 MiB, `App.withMaxUpload`), `/_sky/event` keeps 5 MiB
+  upload Msg 25 MiB, `App.withMaxUpload`), and `/_sky/event` keeps 5 MiB
   (`Live.withMaxBodyBytes`). Before, every Server route and `App.api` read up
-  to 32 MiB. A larger body gets `413` naming the route and the builder,
-  before the body is read when the length is declared. `SKY_MAX_BODY_BYTES`,
+  to 32 MiB. A larger body gets `413` naming the route and the builder, before
+  the body is read when the length is declared. `SKY_MAX_BODY_BYTES`,
   `SKY_MAX_UPLOAD_BYTES` and `SKY_LIVE_MAX_BODY_BYTES` may only lower a limit
   (the last could raise it before).
 - **Uploads.** A multipart body is parsed only on a `Server.withMaxUpload`
-  route; anywhere else it is a plain body of at most 1 MiB. Files stream to
+  route. Anywhere else it is a plain body of at most 1 MiB. Files stream to
   `part-<n>` in a 0700 temporary directory (never the client's file name),
   under a 2 GiB quota for uploads in flight (503 past it), and are deleted when
-  the handler's Task ends. `Server.uploads` works. Fields are bounded (1 MiB,
-  1,000 parts) and reach `Server.formValue`; `req.body` is `""`.
-- **Fixed: the CSRF check consumed form bodies.** A form post with the
-  `__sky_csrf` field (no JavaScript) reached its handler with an empty body
-  and no fields, and a multipart one was always refused with 403. The CSRF
-  read now puts a url-encoded body back, and starts the one multipart parse
-  the handler goes on with (at most 64 KiB before the route is known).
+  the handler's Task ends. `Server.uploads` lists them. Fields are bounded
+  (1 MiB, 1,000 parts) and reach `Server.formValue`, and `req.body` is `""`.
 - **Admission before the body.** The bytes of request bodies held in memory
-  are bounded by a quarter of the Go memory limit (503 with `Retry-After`).
-  A body must arrive at 8 KiB/s on average after a 10 s grace, else `408`.
+  are bounded by a quarter of the Go memory limit (503 with `Retry-After`). A
+  body must arrive at 8 KiB/s on average after a 10 s grace, else `408`.
   `SKY_ADMISSION_RPC_LIMIT` / `SKY_ADMISSION_API_LIMIT` may only lower the
   code's limit or add one: `0`, `off` and a higher value are logged and
-  ignored.
+  ignored. The runtime's own endpoints (`/_sky/rotate`, `/_sky/sse-ticket`,
+  the console login, the observability ingest and the `Std.Ai.Device` fallback
+  call) read through `readRuntimeBody` (`rt/body_limits.go`): 413 past the
+  limit (`/_sky/rotate` answered 400), 408 below the minimum throughput, and
+  64 KiB for the console login. Before, a body sent one byte at a time held a
+  connection with no bound, and the console login took a 10 MB form.
 - **Sky.Live event rate.** Each session may send 300 events per second with
   bursts of 600 (`App.withEventRate`), above what the client sends at most (a
   Canvas `pointermove` per animation frame, `onInput` every 150 ms). Over it:
@@ -617,29 +292,211 @@ Found while checking the strict CSP in a desktop window:
   with `Retry-After` before any session work. `App.withMaxSessions` is
   enforced, default 100,000 sessions in the memory store: sessions idle for
   60 s with no stream go first, then a new visitor gets `503`.
-- **Decompression is bounded.** `Compression.gunzip` and `zstdDecompress`
-  stop at 64 MiB of output (zstd memory and window bounded too) with
-  `InvalidInput`, domain `"compression"`, code `"TooLarge"`. New
-  `Compression.gunzipWith { maxBytes }`.
-- **Timeouts cannot be turned off.** `SKY_HTTP_READ_HEADER_TIMEOUT`,
-  `_READ_`, `_WRITE_` and `_IDLE_TIMEOUT` refuse `0`, a negative value and a
-  value that does not parse (the default stays), and raise a value under 1 s
-  to 1 s.
+- **Timeouts cannot be turned off.** `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`,
+  `_WRITE_` and `_IDLE_TIMEOUT` refuse `0`, a negative value and a value that
+  does not parse (the default stays), and raise a value under 1 s to 1 s.
 - **The session transport is code only.** `SKY_LIVE_SESSION_TRANSPORT` is
-  ignored and logged; use `App.withSessionTransport HeaderToken`.
-- **Schema changes run once per database handle.** The Std.Auth revocation
-  gate ran `CREATE TABLE` and `ALTER TABLE` on every session check (an
-  exclusive table lock per request on PostgreSQL). A role without DDL rights
-  reads the existing schema, logged once; telemetry then stays in its
-  in-memory ring.
-- **Docs.** `Task.parallelN` for a list a client controls. Gates:
-  `body_limits_test.go`, `conn_caps_test.go`, `live_session_cap_test.go`,
-  `compression_limits_test.go`, `server_timeouts_test.go`, the DDL-once and
-  one-connection transaction tests.
+  ignored and logged: use `App.withSessionTransport HeaderToken`.
+- **Other env vars that weakened a default are code only or refused:**
+  `SKY_CONSOLE_EMBED_ORIGIN` (use `App.withConsoleEmbedOrigin`),
+  `SKY_ALLOWED_HOSTS=*`, `SKY_HSTS=off`. `SKY_LIVE_REVOCATION_CACHE_TTL` may
+  only lower the window (default 0, so a positive value is ignored).
+  `SKY_WEBVIEW_DEBUG` opens the desktop web inspector only when `1` and not in
+  production. `SKY_CONSOLE_HUB_TLS_INSECURE` is deleted (it never disabled TLS
+  checks).
+- **Telemetry widening has a builder, and the env narrows it.**
+  `Sky.Config.withTelemetryUrl` (`UrlRedacted` / `UrlPath` / `UrlFull`) and
+  `Sky.Config.withTelemetryClientIp` (`IpAnonymised` / `IpFull`) set what
+  telemetry records of a URL and a client address. The code value is recorded
+  even when the operator set the variable: `SKY_TELEMETRY_URL` / `_CLIENT_IP`
+  may only narrow it, and `SKY_TELEMETRY_QUERY_KEYS` narrows the
+  `withTelemetryQueryKeys` list to the keys both name (with no code list it is
+  ignored). Before, an operator `SKY_TELEMETRY_QUERY_KEYS` made telemetry keep
+  no keys at all.
+- **Text logs escape control characters** (`\n`, `\r`, `\t`, `\xNN`, `\\`), so
+  a value cannot write a forged log line. Token compares (`safeStringEqual`)
+  and `Middleware.withBasicAuth` compare SHA-256 digests in constant time, so
+  the length of a guess no longer leaks.
+- **Production refuses test seams.** With `ENV` set to a production value, an
+  app refuses to start when `SKY_TEST_MODE`, `SKY_TEST_CLOCK_MS`,
+  `SKY_TEST_SEED`, `SKY_TEST_MOCKS_DIR`, `SKY_TEST_LOG_CAPTURE`,
+  `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN` or `SKY_SPA_FORGE_EFFECTS` is set,
+  and names them.
 
+### Language and checker
 
-### P8: HTML sinks
+- **Exhaustiveness by usefulness.** A `case` must cover nested shapes
+  (`[E3001]`). Exhaustiveness is now Maranget usefulness over the whole pattern
+  matrix (`ty::usefulness`), not a check of the arm heads. The error shows a
+  missing value (`missing: Ok Nothing`) and names its file, a `.skydeps`
+  package's file included. A column's constructors come from the
+  constructor's resolved union (`CtorRef::type_`), so two same-named unions in
+  two modules stay two. Literals need a default branch. Binder patterns use
+  the same algorithm. A match past the step budget fails closed with
+  `[E3001]` and asks for a `_ ->` branch. No example, app, template or stdlib
+  module needed a change. `docs/language/pattern-matching.md` and `syntax.md`
+  state the rule.
+- **The exhaustiveness check walks stored schemes in place.** It read each
+  union member's arity with `get_scheme`, which rebuilds the whole stored
+  type, once per `case` on the union. On a large Sky.Spa app (a 1,400-member
+  `Msg` matched by many `case`s) the #350 memory gate
+  (`spa_split_front_end_memory`) failed: frontend ratio 2.38 against a bound of
+  2.3. Now the frontend count at N = 320 falls from 125,728 to 69,231 nodes
+  (ratio 1.86). `ty/tests/usefulness_scheme_rebuild.rs` pins it.
+- **A pattern head that names no constructor is `[E1001]`.** `LT -> …` or a
+  misspelt `Wrapp x` resolved to nothing in silence, and only the
+  exhaustiveness check refused it, as `[E3001]`. The resolver now says the name
+  is undefined, at the name, in a `case` arm, a `let` destructure, a lambda or
+  function parameter and a bind line, with the nearest constructor in scope
+  (`did you mean Wrap`) or, for `LT` / `EQ` / `GT`, how Sky orders. Two new
+  reject-corpus files pin it.
+- **A checker step budget (`[E2017]`).** Each definition's check counts its
+  steps (type variables, unify calls, instantiation and read-back nodes). Past
+  the budget it is `[E2017]` "too complex to type-check", naming the binding,
+  in about a second. A chain whose type doubles at each step
+  (`p1 x = p0 (p0 x)`) ran without limit before and could use all the host's
+  memory. The default, 250 000 steps, is ten times the largest definition
+  measured over the examples, `apps/*`, `sky-bundled/*` and the `sky init`
+  templates (`examples/13-skyshop`, 24 178). `sky check | build | run
+  --check-budget <steps>` changes it (no environment variable), and a Sky.Spa
+  build passes it to its two child builds. `SKY_TIMINGS=1` prints the run's
+  peak as `infer_peak_steps`. Closes `docs/KNOWN_LIMITATIONS.md` #5.
+- **`==` / `/=` on a function or a secret is `[E2018]`.** A function has no
+  equality, and an ordinary comparison of a `Secret`, `Sign.SecretKey` or
+  `Kx.SecretKey` leaks through its timing how much of a guess is right. The
+  message points at `Crypto.constantTimeEqual` and `Crypto.hmacSha256Verify`.
+  The check runs after solving and looks inside tuples, records and type
+  arguments. A type variable is accepted.
+- **Typed pub/sub topics.** `PubSub.topic name codec : Topic a`,
+  `PubSub.topicFamily prefix codec`, `PubSub.topicOf key family`
+  (`prefix:key`), `PubSub.topicName`, `Cmd.publishTo` / `Cmd.publishToNoEcho`,
+  `PubSub.publishTo` / `PubSub.publishToNoEcho`, `PubSub.encodePayload` /
+  `decodePayload` and `Sub.subscribeTo topic (Result Error a -> msg)`. The codec
+  writes and reads the payload in Sky (JSON text), so the payload type is part
+  of the topic's type. The runtime is unchanged. The Sky.Spa split classifies
+  `Cmd.publishTo` / `publishToNoEcho` as publish commands, like `Cmd.publish`.
+- **The string pub/sub API with a computed topic is `[E2019]`.** A topic must
+  be a literal or a top-level `String` constant, as `[E2011]` needs to link
+  publishers and subscribers. The message shows the typed form.
+  `examples/27-multi-session-chat` (a topic family), `examples/63-app-chat` (a
+  typed topic, Sky.Spa), `apps/relay` (a family) and the `spa-sub-auth`
+  fixture are migrated.
+- **`sky check` warns about SQL text built at run time** given to `Db.query`,
+  `Db.exec` or `Db.unsafeFindWhere` (a literal, a top-level constant, a `let`
+  name bound to one, or `++` of those is accepted), and about `Crypto.sha1` /
+  `Crypto.md5` (deprecated: use `Crypto.sha256`, or `Crypto.legacySha1` /
+  `legacyMd5` for a protocol that needs them). Both are warnings in function
+  bodies, in zero-argument bindings and in `main` (which is lowered on its own
+  path and missed them at first).
+- **Int arithmetic is checked.** An `Int` is 64 bits. When the exact result of
+  `+`, `-`, `*`, `^` or unary minus is outside -9223372036854775808 to
+  9223372036854775807, the program fails with the classified
+  `NumericOverflow` (a 500 for the request in a server, exit 1 in a CLI). It
+  used to wrap silently: `9223372036854775807 + 1` was -9223372036854775808.
+  The same holds for `minInt // -1`, `abs minInt`, `negate minInt`, a
+  `List.range` whose length is past the Int range, and a Float with no Int
+  (NaN, an infinity, or out of range) given to `round`, `floor`, `ceil` or
+  `trunc` (these returned an arbitrary number). `String.toInt` of a number out
+  of range stays `Nothing`, and `n // 0` stays 0. The compiler emits
+  `rt.AddInt` / `SubInt` / `MulInt` / `NegInt` (typed, inlinable,
+  `math/bits`) where it emitted Go's operator for two Ints, and the erased
+  `rt.Add` / `Sub` / `Mul` / `Pow` / `Negate` / `IntDiv` check the Int branch
+  the same way.
+- **`Math.wrapAdd`, `wrapSub`, `wrapMul` and `wrapNegate`.** The same
+  operations with two's-complement wrap-around, for code that wants it (a
+  hash, a checksum, a seed). The stdlib's own seed arithmetic in
+  `Std.Ai.Eval` and `Std.Ai.Dataset.Synthetic` uses them, so its results do
+  not change.
+- **`List.range lo maxInt` ends.** It counted with `i <= hi`, which is always
+  true when `hi` is the largest Int, so it ran until the memory was gone.
+- **`modBy` with a negative divisor has the divisor's sign**, as in Elm:
+  `modBy -3 1` is -2 (it was 1) and `modBy -3 -1` is -1 (it was -4). A
+  positive divisor is unchanged.
+- **A too-deep non-tail recursion is the classified `RecursionLimit`, and the
+  process lives.** Go has no tail calls and caps a goroutine stack at 1 GB. A
+  function that recursed in a non-tail position (`x + sum rest`, a view that
+  renders its children first) past the cap stopped the whole process with
+  `fatal error: stack overflow`, which no handler sees: a server lost every
+  request and every session. The compiler now gives each recursive group (a
+  top-level function, a cycle of top-level functions, a recursive `let`
+  function) a twin with a hidden depth argument. A call inside the group
+  passes depth + 1, a call from outside starts at 0, and the twin calls
+  `rt.RecGuard` first. Past the limit the program fails with the classified
+  `RecursionLimit` (a 500 for the request in a server, exit 1 with a
+  structured log in a CLI). A self-recursion whose every call is in tail
+  position is still a loop and is not counted.
+- **The recursion limit is 1,262,626 levels.** It is Go's stack cap divided by
+  the largest measured stack cost of one level (528 bytes: a function that
+  rebuilds a six-field record per level) times a safety factor of 3/2. A
+  1,000,000-deep non-tail list sum still answers. `App.withRecursionLimit n`
+  (also `Live.withRecursionLimit`) raises it in code. `SKY_RECURSION_LIMIT`
+  may only lower it (a higher value, 0 or text is logged and ignored).
+  Recursion through a function value is not counted: a call inside a lambda, a
+  partial application or a callback (`List.map render children`) starts a new
+  count, because such a call can run later on a shallow stack (a
+  `Task.andThen` continuation runs on the stack-safe Task trampoline, and
+  counting it would refuse a 2,000,000-step Task loop). A function whose own
+  frame is larger than about 790 bytes per level can still reach Go's cap
+  before the limit. Both are in `docs/KNOWN_LIMITATIONS.md`. The cost is one
+  inlined atomic load, compare and add per guarded call, and one more integer
+  argument. On 10,000-deep recursions (`go test -bench`, darwin/arm64, median
+  of three interleaved rounds, guard off / on, µs per call): list sum
+  117 / 103, mutual recursion 91 / 94, `let` recursion 122 / 129, inside the
+  noise of the host.
+- **A top-level value whose computation panics is computed again on its next
+  use.** The memo cell used `sync.Once`, which marks the value done even when
+  its computation panics, so every later use returned the zero value (an empty
+  string, a nil handle) for the life of the process. The cell is now a mutex
+  and a done flag: a panic leaves it unset, reaches the caller, and the next
+  use retries. The computation also runs outside the request that first uses
+  the value: without its Sky.Live session, its `Task.timeout` deadline and its
+  trace, so a request with no time left no longer fixes a failed value for the
+  whole process.
+- **An undefined name in a stdlib module stops the build at its `[E1001]`.**
+  It printed an "internal compiler error … unresolved name reached lowering"
+  line after the error as well.
 
+### Runtime
+
+- **Strict runtime narrowing.** Where a value does not fit its slot, the
+  runtime narrowers (`rt.Coerce`, `ResultCoerce`, `MaybeCoerce` and the record,
+  list, map and tuple rebuilds) fail with a classified `CoerceFailure` that
+  names the field. They used to answer a wrong value: the Go zero for a missing
+  field or a null, the payload of an `Ok` / `Just` for a slot that is not a
+  container, an element left at zero or dropped from a map, the `%v` print
+  form for a `String` slot, `Nothing` for a value that is not a `Maybe`. There
+  is no switch to turn this off. The `As*` helpers (`AsString`, `AsInt`,
+  `AsFloat`, `AsBool`, `AsRune`, `AsList`, `AsListT`, `AsMapAny`, the tuple and
+  Dict readers) refuse an `Ok` / `Just` too (they took its payload since
+  v0.29.2, for the `Ok` that `Ffi.callPure` added), and `isNumeric` no longer
+  reads an `Ok` / `Just` as a number.
+- **A missing or null key for a `Maybe` field is `Nothing`.** A record rebuilt
+  from a map (a JSON object, a runtime map, a `Db.query` row) or from another
+  struct left an absent `Maybe` field at the Go zero, which is `Just` of the
+  zero value, so an absent optional field read as present. A present value is
+  `Just` of it (it read as `Just 0`).
+- **Field lookup is exact first.** A field read on a map (`rt.Field`) and a
+  record rebuilt from a map try the exact Go name, then the exact Sky name,
+  then a case-insensitive match only when exactly one key matches. Two or more
+  case-insensitive matches and no exact one is refused.
+- **`Ffi.callPure` returns its kernel's value as it is** (it wrapped every
+  value in `Ok`), so a stdlib function like `Decimal.zero` no longer needs the
+  `Ok` unwrap that hid wrong shapes.
+- **Narrowing is counted.** `runtime-go/rt/coerce_metrics.go` counts every
+  lenient or refused branch. A count-only report for surveys is read only in
+  test mode (`SKY_TEST_MODE` with `SKY_COERCE_REPORT=<file>`). The branches
+  that stay lenient, and why, are in
+  `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §9.9 (doc 14 §4.1, §4.2
+  and §4.6 floor, touched with the user's authorisation).
+- **A variadic kernel passed as a value runs.** `Task.andThen Http.request`
+  (and any first-class use of a Go kernel whose Go form ends in `...any`)
+  ended the program with `rt.Coerce: expected a Task, got a function ... that
+  is not a zero-argument thunk`: the runtime curried the kernel for one more
+  argument than its Sky arity. The runtime now applies such a kernel at its
+  fixed parameters (`skyFixedArity`, `rt.go`). Found by an application test
+  that calls an AI service through `authorised req |> Task.map … |>
+  Task.andThen Http.request`. Tests: `skycall_variadic_test.go` and a
+  `TaskHelpersConformanceTest` case.
 - **An attribute or tag name can no longer put script into a page.** Values
   were escaped, but names were written as they came, so
   `Html.attribute "x onmouseover" "…"`, a `BoolAttr` name or
@@ -656,118 +513,143 @@ Found while checking the strict CSP in a desktop window:
 - **`on…` attributes and `srcdoc` are refused.** An inline event handler
   (`onclick`, `OnError`, any case) and an inline iframe document are not
   written. Bind events with `Std.Html.Events` / `Ui.on…`.
+  `examples/13-skyshop`'s sign-in buttons use a `data-skyshop-signin` marker
+  instead of `onclick`.
 - **URL checks ignore case, and an SVG document is refused where it runs.**
   `HREF="javascript:…"` passed the URL check, which compared the name as
   written. The name is now lower-cased first. `data:image/svg+xml` is written
   as `about:blank` in an `<object>`'s `data` and an `<embed>` / `<iframe>`
   `src` (an `<img>` may still show one).
-- **A `<script>` or `<style>` body cannot end its element.** The body is raw
-  text, so `</script` or `</style` in it (from data, in a JSON-LD string, in
-  `Html.styleNode` CSS) ended the element and the rest became markup. It is
-  now written as `<\/script` / `<\/style`: the same value in JavaScript and
-  JSON strings, an escaped `/` in CSS.
-- `examples/13-skyshop`: the sign-in buttons use a `data-skyshop-signin`
-  marker instead of `onclick`.
-- A test pins that `__skyReviveScripts` admits no inline-only script and that
-  the strict policy (`SKY_CSP=strict`) has no `'unsafe-inline'`, nonce or
-  hash, so an inline script in a patch never runs under it.
-- Tests: `runtime-go/rt/html_sink_test.go` runs one attack table on the
-  server render, the diff patch, `Html.attrToString` and `App.withDocument`,
-  and (`rt/htmlsinkwasm`, js/wasm under Node.js) on the Sky.Spa client's DOM
-  renderer.
+- **A `<script>` or `<style>` body cannot end its element.** `</script` or
+  `</style` in the body (from data, in a JSON-LD string, in `Html.styleNode`
+  CSS) ended the element and the rest became markup. It is now written as
+  `<\/script` / `<\/style`: the same value in JavaScript and JSON strings, an
+  escaped `/` in CSS. A test pins that `__skyReviveScripts` admits no
+  inline-only script and that the strict policy has no `'unsafe-inline'`,
+  nonce or hash, so an inline script in a patch never runs under it.
+- **One egress dialer for every outbound client.** Every `http.Client` and
+  WebSocket dial in the runtime gets its connections from `skyDialer` and its
+  redirect rule from `skyCheckRedirect` (`runtime-go/rt/http_egress.go`):
+  `Sky.Core.Http`, `Http.Stream`, `WebSocket.connect`, the `Std.Email` HTTP
+  providers, `Std.Ai` remote slots, artefact fetches and stores, and the
+  telemetry exporters. The check runs on the resolved address at dial time
+  (and again in the socket's Control hook), so DNS rebinding is caught. One
+  connection pool per policy. Proxies (`HTTP(S)_PROXY`) are honoured as
+  before: the dial check applies to the proxy, and the target is checked
+  before it is handed to the proxy.
+- **Cloud metadata and link-local addresses are refused** (169.254.0.0/16,
+  fe80::/10, fd00:ec2::254, 100.100.100.200, also IPv4-mapped and NAT64),
+  unless the request has the new `Http.allowMetadata`. `Std.Ai.Cloud.Google`
+  and `Std.Ai.Store` opt in for their metadata calls. The error is
+  `PermissionDenied` with the domain failure `http` / `EgressRefused`.
+- **`Http.publicOnly`** refuses loopback, RFC 1918, CGNAT, ULA and reserved
+  addresses for one request. `SKY_HTTP_EGRESS=public` turns it on for every
+  request (it can only turn the check on). `Http.allowPrivate` (code only)
+  keeps private addresses open under it. The managed local AI engine client is
+  pinned to loopback. Operator targets (telemetry hub, OTLP collector, model
+  store, serving engine) keep private addresses open. `HttpRequest` gains
+  `egress : HttpEgress`, with `Http.defaultEgress`.
+- **A cross-origin redirect drops credentials:** `Authorization`, `Cookie`,
+  `Proxy-Authorization` and every header set by `Http.withBearer` or
+  `Http.withApiKey`.
+- **`Xml.parseWithSource` and `Xml.sourceOf`.** `parseWithSource` parses like
+  `parse` and keeps the input. `sourceOf node` gives the exact bytes of that
+  element, from the tokeniser's own offsets for the tokens the tree was built
+  from, never from a search of the document. Check a signature (XML-DSig,
+  SAML) over `sourceOf` the element you read: a comment or another element
+  that holds a different copy cannot be checked in its place (signature
+  wrapping). A document in another encoding than UTF-8 is refused with the
+  code `charset`.
+- **`Csv.encodeSafe`** writes a cell that starts with `=`, `+`, `-`, `@`, a
+  tab or a carriage return with a `'` in front, so a spreadsheet shows it as
+  text and never runs it (OWASP, CSV injection). The header is guarded too.
+- **`Db.insertRowOnly allowedColumns db table fields`** inserts only the
+  listed columns and drops every other key (case-sensitive), so request data
+  cannot set `role`.
+- **Decompression is bounded.** `Compression.gunzip` and `zstdDecompress` stop
+  at 64 MiB of output (zstd memory and window bounded too) with
+  `InvalidInput`, domain `"compression"`, code `"TooLarge"`. New
+  `Compression.gunzipWith { maxBytes }`.
+- **Fixed: `Server.formValue` was always "" in a typed handler.** The typed
+  `Request` record has no form field, so the parsed form was lost. It is now
+  read from the url-encoded body or the upload set.
+- **Fixed: the CSRF check consumed form bodies.** A form post with the
+  `__sky_csrf` field (no JavaScript) reached its handler with an empty body and
+  no fields, and a multipart one was always refused with 403. The CSRF read
+  now puts a url-encoded body back, and starts the one multipart parse the
+  handler goes on with (at most 64 KiB before the route is known).
+- **Schema changes run once per database handle.** The Std.Auth revocation
+  gate ran `CREATE TABLE` and `ALTER TABLE` on every session check (an
+  exclusive table lock per request on PostgreSQL). A role without DDL rights
+  reads the existing schema, logged once, and telemetry then stays in its
+  in-memory ring. The auth tables are created once per `Db` handle too.
+- **Every goroutine the runtime starts recovers a panic.** A panic at the top
+  of a goroutine ends the whole process, whatever started it. 73 `go`
+  statements in `rt`, `rt/hub`, `rt/jobs` and `rt/telemetry` (store cleanup
+  and pruning loops, the analytics writer, pub/sub, stream and WebSocket
+  subscribers, the process reaper and pumps, the file watcher, the AI engine
+  supervisor, the Sky.Spa client's RPC, retry and navigation goroutines, the
+  `Task.parallelN` dispatcher and more) started one with no recover. Each now
+  opens with `defer recoverGoroutine("…")` (`rt/go_recovered.go`), which logs
+  the panic classified under `sky.goroutine`. A signal handler's goroutine
+  logs it and still exits (`recoverGoroutineExit`). Where a caller waits for an
+  answer, the recover gives one: the AI engine spawn returns an error, the
+  `Task.parallelN` dispatcher hands the panic to the caller like a branch
+  panic, and the hub's serve loop reports it.
+- **Fixed: `Live.lifecycle : msg -> msg` returned a runtime wrapper.** A typed
+  slot in app code (a `Sub.every` toMsg, a Msg field) got a value of another
+  type, and a lifecycle-marked function was no longer callable. It now returns
+  its argument. The marker is the constructor name.
+- **Fixed: `Auth.verifyPassword` returned a bare `Bool`** where its annotation
+  says `Result Error Bool`. The call site's `ResultCoerceOk` wrapped it in
+  `Ok`, so Sky code saw the right answer. The runtime now returns `Ok` itself.
+- **A desktop app exits on SIGTERM.** SIGTERM, SIGINT or SIGHUP drained the
+  Live server and left the window open on a dead page, so the process did not
+  exit until a second signal or SIGKILL. The window now closes when its server
+  stops. The page renders and runs under the strict CSP (Sky's own scripts are
+  same-origin files, and the page has no inline script).
+- **Server examples under the strict readers.** Examples 09, 12, 15, 17, 19,
+  26, 52 and 62 built with this compiler answer `/` and `/_sky/healthz`, with
+  no `CoerceFailure` in their logs.
+- **An i18n digit option from a variable has a bound.**
+  `{$n :number minimumIntegerDigits=$d}` with a large `$d` padded the number
+  with that many zeros on every render, and a value past 32 bits wrapped
+  (`maximumFractionDigits=4294967297` meant 1). A variable now gets the 0 to 20
+  bound a literal already had, and a value outside it is ignored, like a
+  malformed one.
+- **A Char `Dict` key that is a number but not a code point** (for example
+  `"4294967393"` from an FFI map) decoded as a wrapped Char (`'a'`). It is now
+  malformed and decodes to the zero value, like other malformed keys.
+- **Checked integer conversions.** Decoders, Store values, FFI `Dict` keys and
+  route parameters convert a 64-bit integer with a range check (they refuse,
+  never wrap, on a 32-bit Go target). Host memory figures saturate.
+- **The live client and the desktop shell escape selectors.** They escaped `"`
+  but not `\` when they built `[sky-id="…"]` and `[name="…"]` selectors, so a
+  value ending in a backslash selected the wrong element or dropped the patch.
+  Both now use `CSS.escape`, else escape both.
+- **`Sky.Core.Random` uses `crypto/rand`** (unbiased ranges, and a failing
+  source is an `Err`). `math/rand` is gone from `rt.go`. A gate allows it only
+  in files that need predictable values (jitter, seeded fuzz, fixtures), each
+  with its reason. Under `sky test`, `SKY_TEST_SEED` makes `int` / `float`
+  repeatable.
 
+### Sky.Spa
 
-### P9: HTTP edge B: origin, CSP, headers, cookies, static
-
-- **Cross-site cookie requests to an API route are refused.** `Server.api`
-  and `App.api` routes are exempt from the CSRF token, but a browser still
-  attaches the visitor's cookies, so a page on another site could drive a
-  route that reads a session cookie. A POST, PUT, PATCH or DELETE that carries
-  a `Cookie` header and no `Authorization` header must now come from the app's
-  origin (`Sec-Fetch-Site: same-origin`, or an `Origin` equal to
-  `SKY_PUBLIC_URL` or the request's own origin), or from an origin a
-  `Middleware.withCors` list names. Otherwise it gets 403 (`api_origin`)
-  before the body is read. A request with neither `Origin` nor
-  `Sec-Fetch-Site` (not a browser) passes. `Server.crossSitePost` marks a
-  route that must take a cross-site POST (code only).
-- **`Server.rpc` reads the public origin through `publicOrigin()`.** One exact
-  https origin; a list in `SKY_PUBLIC_URL` is refused (logged).
-- **A strict Content-Security-Policy by default, in every mode.** The runtime
-  sends `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; …;
-  frame-ancestors 'self'` on every response that has none (before, only with
-  `SKY_CSP=strict`). `App.withCsp` (`Std.Csp`) adds sources, and `Csp.off`
-  (code only) sends none. `SKY_CSP=off` is logged and ignored.
-- **Who may frame the app is code only.** `App.withFrameAncestors` sets
-  `frame-ancestors` and, for another origin, the `SameSite=None` cookies.
-  `SKY_LIVE_FRAME_ANCESTORS` is logged and ignored.
-- **Security headers on every route kind** (`security_headers.go`):
-  `X-Content-Type-Options: nosniff`, `Referrer-Policy:
-  strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, filled in
-  when the response writes its headers, so a header the app set is never
-  overwritten (static files, runtime assets, `Server.api`, `Server.rpc` and
-  the runtime's own refusals included).
-- **Session cookies.** The Sky.Spa session cookie is `__Host-sky_spa` over
-  HTTPS; the plain `sky_spa` (and a pre-v0.27 Spa token in `sky_sid`) is
-  refused there, so a visitor signs in again once. Over HTTPS the `__Host-`
-  cookie alone decides a Sky.Live or Sky.Spa session. Over HTTP two cookies of
-  one session name use the first, are logged once, and the cookie is set
-  again (no lockout).
-- **Cookie names and values are checked.** `Server.withCookie` / `addCookie`
-  with a name that is not a token, or a value with a space, `"`, `,`, `;`,
-  `\` or a control character, gives a 500 and logs `http.invalid-cookie`
-  (InvalidInput). Before, `;` in a value added attributes of the caller's
-  choosing.
-- **`Live.sessionCookieNames ()` and `Server.clearLiveSession`** list and
-  expire `sky_sid` and `__Host-sky_sid` (and each named app's pair, below), for
-  a sign-out served by an `App.api` route.
-- **Static mounts** resolve the directory and each file (symlinks followed)
-  and serve only a file inside it; they serve no dotfile except under
-  `/.well-known/`, and list no directory (a directory serves only its
-  `index.html`). The Sky.Live root-file shortcut (`/favicon.ico`) follows the
-  same rules. `Middleware.withCors` answers carry `Vary: Origin`.
-- **`Server.redirectLocal`** redirects to a path on this site only (anything
-  else goes to `/`).
-- **Session rotation purges the handler window.** A click made on a render
-  sent before a sign-in rotated the Sky.Live session no longer resolves after
-  it (a desync, and the tab resyncs).
-- **Env switches that weakened a default are code only** (found by P5):
-  `SKY_CSRF=off` (and `[security] csrf = false`) is logged and ignored, use
-  `Sky.Config.withCsrf False`; `SKY_LIVE_REVOCATION_CACHE_TTL` may only lower
-  the window (default 0, so a positive value is ignored);
-  `SKY_CSP=off` and `SKY_LIVE_FRAME_ANCESTORS` as above.
-- **`withCsrf False` counts when the env also says off.** An operator
-  `SKY_CSRF=off` hid the code value, so CSRF stayed on. The code value now
-  counts; an operator `SKY_CSRF=on` still turns CSRF back on. `sky check` and
-  `sky build` warn that `[security] csrf` is ignored and name
-  `Sky.Config.withCsrf False`, and the build no longer seeds it.
-- **`App.crossSitePost`** marks an `App.api` route that takes a cross-site
-  cookie POST (an identity provider's callback), on the Sky.Live targets and
-  the Sky.Spa backend (`Server.crossSitePost` there). Code only. Before, an
-  `App.api` route had no opt-out.
-- **`Server.clearLiveSession` and `Live.sessionCookieNames ()` cover named
-  apps.** They also expire and list `sky_sid_<name>` and
-  `__Host-sky_sid_<name>` of each served app (`App.withName`). Before, a named
-  app's sign-out left its session cookie. `Live.sessionCookieNames` is now a
-  function of `()`, read when called. Tests:
-  `runtime-go/rt/live_api_security_test.go`.
-- **`Middleware.withBasicAuth` no longer leaks the credential length**: it
-  compares SHA-256 digests in constant time.
-- `examples/08-notes-app` runs under the strict policy: its Markdown script is
-  the same-origin `static/notes.js`, and `Server.listenWith` allows the
-  `cdn.jsdelivr.net` script host with `Csp.allowScripts`.
-- Tests: `runtime-go/rt/security_p9_test.go`. The falsifier (the origin check
-  removed from `route.Api`) turns `TestApiOriginGuard_*` red.
-
-
-### P10a: Sky.Spa session and Error redaction
-
-- **A Sky.Spa server no longer sends an internal error's text to the client
-  in production.** Every `Error` a split backend encodes into an RPC answer
-  (a `Result Error a` in a Msg, an `Error` field) and the text of a guard
-  refusal pass through the new `Error.redactForClient`. In production an
-  `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` or `Unexpected`
-  error reaches the client as `internal error (ref <id>)`, and the server log
-  gets one ERROR line with the same id and the full text. `NotFound`,
+- **The `web:app` backend gets the same security settings.** The build carries
+  every security builder into the generated backend's boot
+  (`App.applySecurity`), as it carries `withAdmission`. Each generated
+  `/_rpc/<Msg>` route carries its body limit: the app's upload limit for a Msg
+  a `Ui.onFile` / `Ui.onImage` fills (25 MiB when the app sets none),
+  3,000,000 bytes for the others. `rust/crates/sky/tests/app_builders_reach_web_app.rs`
+  builds an app with every builder for `web` and `web:app` and reads the
+  settings each server installed.
+- **A Sky.Spa server no longer sends an internal error's text to the client in
+  production.** Every `Error` a split backend encodes into an RPC answer (a
+  `Result Error a` in a Msg, an `Error` field) and the text of a guard refusal
+  pass through the new `Error.redactForClient`. In production an `Io`,
+  `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` or `Unexpected` error
+  reaches the client as `internal error (ref <id>)`, and the server log gets
+  one ERROR line with the same id and the full text. `NotFound`,
   `PermissionDenied`, `InvalidInput` and `Conflict` keep their message.
   `FfiPanic`, `TypeMismatch` and `JsonDecode` details lose their text. The
   kind, the domain failure (domain, code, retryable flag, retry delay) and an
@@ -775,52 +657,19 @@ Found while checking the strict CSP in a desktop window:
   `App.withRpcErrorDetail` (code only) sends it from production. Before, a
   database or file error's message, a path or an address included, reached
   every client.
-- **The Sky.Spa session is found by declaration, never by field set.**
-  `App.withSession "<field>"` names the model field that holds the session,
-  of any type (`user : Maybe User`); a name the model does not have fails the
-  build. Without it, a field whose declared type is `Session` / `Maybe
-  Session` (the type the resolver binds) is the session, and the build prints
-  a note. The split matched a record row back to an alias by its field names:
-  with two aliases of the same fields (`Session` and `Profile = { name :
-  String }`), a `profile` field could be signed as a second session, or the
-  real `session` field missed, by the aliases' alphabetical order. When the
-  model's declared type cannot be found and a field looks like a session, the
-  build fails and asks for an annotation or `App.withSession`.
-- **`xtask emit-diff` rule `spa-rpc-route-limit`.** PB's per-route request
-  limit on every generated `/_rpc/<Msg>` route is accepted by one rule, which
-  reads the route back without `|> SpaServer_.withMaxBody` / `withMaxUpload`
-  (Sky) or `rt.Server_withMaxBody(any(n), …)` (Go), instead of one entry per
-  line. Any other change on the line still fails.
-- `xtask emit-diff` rule `spa-error-redact`. It reads the redaction back
-  (`Codec.map … Error.redactForClient Codec.error` as `Codec.error`, the
-  guard's `(redactForClient ge)` as `ge`), compares the Sky.Spa wire hash as
-  one placeholder, and is the one rule that may add lines: the Go functions
-  of `redactForClient`, its helpers and `Codec.map`, and the `SpaError_`
-  import, each only where the base has none. On one changed line the rules
-  compose. `bench-spa-24` and `bench-spa-160` pass with it.
-- Runtime narrowing: none at an existing site, and the `coerce-floor` golden
-  does not move. An app that sends an `Error` over the Sky.Spa wire or has a
-  guard now emits `redactForClient`, whose reads of the `Error` payload are
-  the stdlib-ADT narrowing of doc 14 §4 (R6), as every `Sky.Core.Error`
-  helper written in Sky (`toString`, `withMessage`), plus the two erased
-  `Codec.map` arguments. The two kernels (`Error_clientDetail`,
-  `Error_logForRef`) return `Bool` and `String`.
-- Tests: `rust/crates/sky/tests/spa_session_defid_flow.rs` (a `User`-typed
-  session with `withSession`, a missing field, same-field aliases in both
-  sort orders), `spa_error_redaction_flow.rs` (generated code; a production
-  backend redacts an `Io` error and keeps kind, domain, retry flag and delay,
-  logs the full text under the reference; the guard refusal is redacted and
-  `PermissionDenied` keeps its text; development and `withRpcErrorDetail`
-  keep the full text), `runtime-go/rt/spa_error_redact_test.go`, and
-  `emit_diff::tests::the_route_limit_rule_*`.
-- Found in P15b: the `spa-error-redact` rule of `xtask emit-diff` bound an
-  unused `line`, a compiler warning under the zero-warning policy. Removed.
-
-
-### P10b: Sky.Spa authorisation and taint gate
-
-- **A Sky.Spa server arm that reaches the database, a secret, `Std.Auth` or
-  server-side `Http` needs `App.withGuard`, or its Msg in
+- **The session is found by declaration, never by field set.**
+  `App.withSession "<field>"` names the model field that holds the session, of
+  any type (`user : Maybe User`). A name the model does not have fails the
+  build. Without it, a field whose declared type is `Session` /
+  `Maybe Session` (the type the resolver binds) is the session, and the build
+  prints a note. The split matched a record row back to an alias by its field
+  names: with two aliases of the same fields (`Session` and
+  `Profile = { name : String }`), a `profile` field could be signed as a second
+  session, or the real `session` field missed, by the aliases' alphabetical
+  order. When the model's declared type cannot be found and a field looks like
+  a session, the build fails and asks for an annotation or `App.withSession`.
+- **A server arm that reaches the database, a secret, `Std.Auth`, server-side
+  `Http` or a server file needs `App.withGuard`, or its Msg in
   `App.withPublicRpc`.** Every server arm is a `POST /_rpc/<Msg>` route that
   any client can call. Before, an app with no guard built, and the arm ran for
   anyone. The build error names the Msg, what it reaches and both fixes. The
@@ -836,185 +685,248 @@ Found while checking the strict CSP in a desktop window:
   accept every listed arm. A name in either list that is not a Msg
   constructor is an error. A hand-written `Spa.app` entry gets one warning
   (its backend runs no guard).
-- **`sky-out/spa-trust.txt`.** Every split writes the trust report: the
-  guard and its reads, the session, the two lists, each callable Msg with who
-  may call it, what it reaches, the client fields it reads, its Msg arguments
-  and its answer, and every model field marked session, server-written or
-  client only. Every model field still reaches the browser; fields that stay
-  on the server are #374.
-- Runtime narrowing: the gates read the partition's facts and emit no code.
-  The examples that now call `App.withPublicRpc` / `App.withClientInput`
-  reach `Std.App.withSecurity_` for the first time, which unwraps the stdlib
-  `App` record like every `withX` builder (R6, doc 14 §4.5): +8 `narrow` each
-  in 62-app-notes, 63-app-chat, 72-ai-support-desk and 75-ai-everywhere, no
-  adapter. Found in P15b and blessed there with the source bisection in the
-  `coerce_floor.golden` header (the phase had said the golden did not move).
-- Tests: `rust/crates/sky/tests/spa_trust_flow.rs` (an unguarded `Http` arm
-  fails, a guard builds, `withPublicRpc` builds, a forged `User` read back
-  fails and passes as the session, a client-only field passes, a
-  server-written echo fails without `withClientInput`, a misspelt Msg fails,
-  the report content) and `spa_trust::tests` in `rust/crates/project`.
-- **Server files are a guarded effect (P1b).** A Sky.Spa server arm that
-  reads, writes or deletes a server file (`Std.File`, the split's `File`
-  kernel family) needs `App.withGuard` or its Msg in `App.withPublicRpc`, like
-  the database. Before, an unguarded arm that wrote a file built, and any
-  client could call it. `app_builders_reach_web_app.rs` had such an arm
-  (`Picked` writes `photo.txt`) and now lists it in `withPublicRpc`; no
-  example or app moves.
-- **The trust report no longer suggests a public RPC skips the guard (P1b).**
-  An `App.withPublicRpc` Msg in an app with a guard reads "allowed by: anyone
+- **A session that only client arms write is refused when the server reads
+  it.** The split signs the `App.withSession` field into the cookie only when
+  a server arm writes it. Before, a session written only in the browser rode
+  every request, the trust report said "read from the signed cookie", and the
+  guard trusted a forged value: any client could act as any user. The build
+  now fails with the fix (write it in a server arm). Found by
+  `sky fuzz --forge`.
+- **`sky-out/spa-trust.txt`.** Every split writes the trust report: the guard
+  and its reads, the session, the two lists, each callable Msg with who may
+  call it, what it reaches, the client fields it reads, its Msg arguments and
+  its answer, and every model field marked session, server-written or client
+  only. A public Msg in an app with a guard reads "allowed by: anyone
   (App.withPublicRpc, the guard still runs)": the backend runs the guard
-  before every arm.
-- Found in P15b: `xtask bench-gen` writes the two new builder lines, and
-  `bench_gen::tests::the_default_output_is_unchanged` still held the old
-  digests. The two outputs differ by exactly those lines; the digests are
-  updated with a note. An unused `capitalise` in `spa_trust.rs` (a compiler
-  warning) is removed.
+  before every arm. Every model field still reaches the browser. Fields that
+  stay on the server are #374.
+- **`sky fuzz --target web:app --forge`.** Builds the app, runs its backend
+  with a throwaway database and counts every database statement, `Std.Auth`
+  operation, outbound HTTP call and file operation each request makes (the
+  runtime's forge counter, `SKY_SPA_FORGE_EFFECTS`, set by `sky fuzz` only and
+  refused in production). It signs a victim in, plants a canary, then calls
+  every `/_rpc/<Msg>` from a signed-out and a second signed-in session,
+  honestly and with a forged read-set (the session and the server-written
+  fields set to the victim's). It fails on an effect the honest call did not
+  make, on any effect of a non-public route for a signed-out caller, and on
+  the canary in another reply. Bounded by `--iters` rounds per route and
+  `--forge-budget`.
+- **Split classification.** The new `AuthK_` kernels (Argon2id, sign-in
+  limits) are server only, like `Auth`. `Cmd.publishTo` / `publishToNoEcho`
+  are publish commands and are no longer resolved through their bodies.
+  `--check-budget` reaches both child builds of the split.
 
+### Auth and crypto
 
-### P11: Outbound egress
+- **One strict token parser.** `Auth.verifyToken`, `Auth.verifyTokenWith`, the
+  Sky.Spa session cookie, sliding auth and the Sky Console handshake accept
+  HS256 only (HS384, HS512 and `none` are refused), require `exp`, check that
+  `iat` is not in the future and allow 30 s of clock skew
+  (`runtime-go/rt/jwt_strict.go`). Every refusal is one `PermissionDenied`
+  text, and the reason goes to the server log. A gate keeps JWT parsing in
+  that one file. New `Auth.verifyTokenWith { audience, issuer }`.
+- **`Sky.Core.Jwt` is strict.** `Jwt.decode` checks that the header `alg` is
+  the algorithm you pass, requires `exp`, and refuses an `exp` or `nbf` that is
+  not an integer. New `Jwt.decodeWith { requireExpiry, audience, issuer,
+  leeway }`. New `Jwt.eddsa` / `Jwt.eddsaVerify`: Ed25519 (`EdDSA`) tokens
+  signed with a `Std.Crypto.Sign` key.
+- **Key floors.** `Jwt.hs256` refuses a secret under 32 bytes, as
+  `Auth.signToken` already did. RS256 signing and verifying refuse an RSA key
+  under 2048 bits (GitHub App and service account keys are 2048 and still
+  work; make new keys 3072 bits, or use `Jwt.eddsa`). The public exponent must
+  be odd and at least 3.
+- **Argon2id passwords.** `Auth.hashPassword`, `Auth.register` and every
+  re-hash use Argon2id (RFC 9106: 19 MiB, 2 passes, 1 lane, PHC string).
+  Verification still accepts bcrypt, and `Auth.login` replaces a bcrypt hash
+  (or an Argon2id hash below the defaults) on the next successful sign-in.
+  `Auth.hashPasswordWith (Auth.argon2id |> Auth.withMemoryKiB n …)` raises the
+  parameters and refuses lower ones. At most 128 MiB of hashing memory is in
+  use at once, and a burst of sign-ins waits. `Auth.hashPasswordCost` below 10
+  is refused outside test mode.
+- **Sign-in.** `Auth.login` gives one refusal ("invalid email or password")
+  for an unknown email, a wrong password and a disabled account, runs a dummy
+  password check for an unknown email and checks the disabled flag after the
+  password check. Failed sign-ins are counted in the app's database
+  (`sky_auth_attempts`, hashed keys). New `Auth.loginWith (Auth.loginOptions
+  |> Auth.fromClient ip |> Auth.withAttemptLimit n window)` limits each
+  (email, address) pair (default 5 per 15 minutes), each address (20 times
+  that) and each email (10 times that), so the owner on another address still
+  signs in. Plain `Auth.login` applies only the per-email ceiling. Over a
+  limit the answer is `PermissionDenied` with the domain failure `auth` /
+  `TooManyAttempts`. `SKY_AUTH_LOGIN_MAX_ATTEMPTS` may only lower the default,
+  and follows `[env] prefix` like the other `SKY_*` settings
+  (`MYAPP_AUTH_LOGIN_MAX_ATTEMPTS` with the prefix `MYAPP`).
+- **Crypto names.** New `Crypto.legacySha1` / `Crypto.legacyMd5` (not for
+  security). `Crypto.sha1` / `Crypto.md5` stay as deprecated aliases. New
+  `Crypto.hmacSha256Verify` (constant time). `Crypto.aesKeyFromPassword` /
+  `chachaKeyFromPassword` are deprecated for new data and warn once.
+- **New module `Std.Crypto.Kx.Hybrid`: the X-Wing KEM**
+  (draft-connolly-cfrg-xwing-kem-11): ML-KEM-768 and X25519, combined with
+  SHA3-256. The shared secret stays secret while either part is unbroken, so a
+  key agreed today stays safe against a future quantum computer ("harvest now,
+  decrypt later"). `keypair ()`, `encapsulate publicKey` (a `Task`:
+  `{ ciphertext, shared }`), `decapsulate secretKey ciphertext` (`Result Error
+  Secret`), and key import and export. Public key 1216 bytes, ciphertext 1120
+  bytes, secret key and shared secret 32 bytes. The shared secret is a
+  `Secret` for `Kdf.derive` and `Crypto.xchachaSeal`. `Std.Crypto.Kx` (X25519)
+  stays for small, short-lived exchanges.
+- **X-Wing uses only standard primitives.** Go's `crypto/mlkem`, `crypto/ecdh`
+  and `crypto/sha3`, composed as the draft says
+  (`runtime-go/rt/crypto_xwing.go`). The draft's three vectors pass byte for
+  byte (vendored in `runtime-go/rt/testdata/xwing` with their source and
+  licence), and the public key of a seed equals Go's own `crypto/hpke`
+  MLKEM768-X25519. A wrong length, an ML-KEM key that FIPS 203 refuses and a
+  low-order X25519 part are `InvalidInput` errors in the domain `"crypto"`
+  (codes `WrongLength`, `InvalidPublicKey`, `LowOrderPoint`). The draft does
+  not check the low-order case. Sky refuses it, as `Std.Crypto.Kx` and Go's
+  `crypto/hpke` do. A changed ciphertext is not an error: ML-KEM rejects it
+  implicitly and `decapsulate` returns a different secret.
+- **`Hybrid.SecretKey` redacts itself** in every print, log and JSON path, a
+  session store refuses it, `==` on it is refused, and `Codec.auto` refuses
+  both key types, as for `Kx`. It runs in the Sky.Spa client under
+  `App.withClientCrypto` (the kernels are in the `Kx` family of the split and
+  build for `js/wasm`). Without the opt-in, only public-key import and export
+  run in the client.
+- **Noise stays classical for now.** No published hybrid Noise pattern has
+  interoperable test vectors, so Sky does not invent one. Roadmap issue #375
+  holds the design (X-Wing as the KEM in an IK-style handshake).
+- **Gates.** TLS configurations keep `X25519MLKEM768` and TLS 1.2 or higher.
+  Ed25519 refuses a non-canonical `S`. `Bytes` keeps invalid UTF-8 byte for
+  byte.
 
-- **One egress dialer for every outbound client.** Every `http.Client` and
-  WebSocket dial in the runtime gets its connections from `skyDialer` and its
-  redirect rule from `skyCheckRedirect` (`runtime-go/rt/http_egress.go`):
-  `Sky.Core.Http`, `Http.Stream`, `WebSocket.connect`, the `Std.Email` HTTP
-  providers, `Std.Ai` remote slots, artefact fetches and stores, and the
-  telemetry exporters. The check runs on the resolved address at dial time
-  (and again in the socket's Control hook), so DNS rebinding is caught. One
-  connection pool per policy.
-- **Cloud metadata and link-local addresses are refused** (169.254.0.0/16,
-  fe80::/10, fd00:ec2::254, 100.100.100.200, also IPv4-mapped and NAT64),
-  unless the request has the new `Http.allowMetadata`. `Std.Ai.Cloud.Google`
-  and `Std.Ai.Store` opt in for their metadata calls. The error is
-  `PermissionDenied` with the domain failure `http` / `EgressRefused`.
-- **`Http.publicOnly`** refuses loopback, RFC 1918, CGNAT, ULA and reserved
-  addresses for one request. `SKY_HTTP_EGRESS=public` turns it on for every
-  request (it can only turn the check on). `Http.allowPrivate` (code only)
-  keeps private addresses open under it. The managed local AI engine client
-  is pinned to loopback. Operator targets (telemetry hub, OTLP collector,
-  model store, serving engine) keep private addresses open.
-- **A cross-origin redirect drops credentials:** `Authorization`, `Cookie`,
-  `Proxy-Authorization` and every header set by `Http.withBearer` or
-  `Http.withApiKey`.
-- **`HttpRequest` has an `egress : HttpEgress` field.** A full record literal
-  adds `egress = Http.defaultEgress` (`[E2001]` otherwise).
-- **Gate.** `gate_egress_test.go` fails the build on `http.Client`,
-  `http.Transport` or `net.Dialer` literals, `http.DefaultClient` or
-  `http.DefaultTransport` outside `http_egress.go`, and on a
-  `websocket.DialOptions` with no `HTTPClient`. Planted fixtures prove it
-  fails. Proxies (`HTTP(S)_PROXY`) are honoured as before: the dial check
-  applies to the proxy, and the target is checked before it is handed to the
-  proxy. See `docs/migration/v0.32.md`.
+### Tooling and CI
 
-
-### P12: XML source span, CSV formula guard
-
-- **`Xml.parseWithSource` and `Xml.sourceOf`.** `parseWithSource` parses
-  like `parse` and keeps the input. `sourceOf node` gives the exact bytes of
-  that element, from the tokeniser's own offsets for the tokens the tree was
-  built from, never from a search of the document. Check a signature
-  (XML-DSig, SAML) over `sourceOf` the element you read: a comment or another
-  element that holds a different copy cannot be checked in its place
-  (signature wrapping). A document in another encoding than UTF-8 is refused
-  with the code `charset`.
-- **`Csv.encodeSafe`** writes a cell that starts with `=`, `+`, `-`, `@`, a
-  tab or a carriage return with a `'` in front, so a spreadsheet shows it as
-  text and never runs it (OWASP, CSV injection). The header is guarded too.
-- **`Db.insertRowOnly allowedColumns db table fields`** inserts only the
-  listed columns and drops every other key (case-sensitive), so request data
-  cannot set `role`.
-
-
-### P13: Strict narrowing at the floor
-
-- **A missing or null key for a `Maybe` field is `Nothing`.** A record
-  rebuilt from a map (a JSON object, a runtime map, a `Db.query` row) or from
-  another struct left an absent `Maybe` field at the Go zero, which is `Just`
-  of the zero value, so an absent optional field read as present. A present
-  value is `Just` of it (it read as `Just 0`).
-- **Strict runtime narrowing.** Where a value does not fit its slot, the
-  runtime narrowers (`rt.Coerce`, `ResultCoerce`, `MaybeCoerce` and the
-  record, list, map and tuple rebuilds) fail with a classified
-  `CoerceFailure` that names the field. They used to answer a wrong value: the
-  Go zero for a missing field or a null, the payload of an `Ok` / `Just` for a
-  slot that is not a container, an element left at zero or dropped from a
-  map, the `%v` print form for a `String` slot, `Nothing` for a value that is
-  not a `Maybe`. There is no switch to turn this off.
-- **Field lookup is exact first.** A field read on a map (`rt.Field`) and a
-  record rebuilt from a map try the exact Go name, then the exact Sky name,
-  then a case-insensitive match only when exactly one key matches. Two or
-  more case-insensitive matches and no exact one is refused.
-- **`Ffi.callPure` returns its kernel's value as it is** (it wrapped every
-  value in `Ok`), so a stdlib function like `Decimal.zero` no longer needs the
-  `Ok` unwrap that hid wrong shapes.
-- **Counted.** `runtime-go/rt/coerce_metrics.go` counts every lenient or
-  refused branch. A count-only report for surveys is read only in test mode
-  (`SKY_TEST_MODE` with `SKY_COERCE_REPORT=<file>`). The branches that stay
-  lenient, and why, are in
-  `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §9.9 (doc 14 §4.1,
-  §4.2 and §4.6 floor, touched with the user's authorisation).
-- **Two test-isolation fixes.** `TestSqliteTimeColumnsReadAsStableText` runs
-  each time zone in a child process instead of writing `time.Local`, which
-  raced with any goroutine that calls `time.Now`.
-  `TestConsoleAnalyticsQueriesAreBounded` proves the bound from the query
-  plan (a `ts` range SEARCH that stops at the LIMIT in the same select), not
-  from wall time, which failed under load.
-- **The `As*` helpers refuse an `Ok` / `Just` too.** `AsString`, `AsInt`,
-  `AsFloat`, `AsBool`, `AsRune`, `AsList`, `AsListT`, `AsMapAny`, the tuple
-  and Dict readers took the payload of an `Ok` / `Just` (v0.29.2, for the
-  `Ok` that `Ffi.callPure` added). With that wrap gone nothing depends on it,
-  so it is a classified `CoerceFailure` naming the expected type, like the
-  other `ok-unwrap` branches. `isNumeric` no longer reads an `Ok` / `Just`
-  as a number.
-- **A harness gate.** `strict-runtime-narrowing` runs the strict tests
-  (`coerce_strict_gate_test.go`) and is falsified by restoring the old
-  `continue` on a missing `Maybe` field.
-- **Example and conformance fixes for the v0.32.6 rules.** The
-  `00-standard-libs` Jwt cases use a 32-byte HS256 secret (the new floor
-  refused the 9-byte one), and the CPace and crypto conformance suites check
-  a `Result` holding a key by its tag instead of `==` on a `Maybe Secret`
-  (`[E2018]`).
-- **A variadic kernel passed as a value runs.** `Task.andThen Http.request`
-  (and any first-class use of a Go kernel whose Go form ends in `...any`)
-  ended the program with `rt.Coerce: expected a Task, got a function ... that
-  is not a zero-argument thunk`: the runtime curried the kernel for one more
-  argument than its Sky arity. The runtime now applies such a kernel at its
-  fixed parameters (`skyFixedArity`, `rt.go`). Found by an application test
-  that calls an AI service through `authorised req |> Task.map … |>
-  Task.andThen Http.request`; the regression tests are
-  `skycall_variadic_test.go` and a `TaskHelpersConformanceTest` case.
-- See `docs/migration/v0.32.md` (Loud at run time).
-
-
-### P14: Kernel shape gate
-
-- **New gate `xtask kernel-shape`: every stdlib kernel returns what its Sky
-  annotation says.** A kernel (`length : String -> Int` over
-  `Ffi.kernel "String_length"`) is typed only by its annotation, which the
-  checker cannot compare with the Go function, and the lowering narrows the
-  kernel's result to the annotated type. The gate (a T1 harness gate) reads
-  all 994 annotated stdlib kernels. It compares the Go result of each typed
-  twin the lowering may call (64 compared) with the annotation's Go type,
-  and calls each pure first-order kernel (149, 298 cases) with generated
-  arguments in a test added to `runtime-go/rt` by `go test -overlay`,
-  forcing a Task only for the read-only effects, and checks the result with
-  `rt.conformsTo` (`runtime-go/rt/shape_conform.go`). The 845 kernels it
-  does not call are counted by reason in every report and in
-  `docs/rust-rewrite/06-type-system.md`. Falsifier: `String.length`
-  annotated `String -> String`, proven red.
-- **Fixed: `Auth.verifyPassword` returned a bare `Bool`** where its
-  annotation says `Result Error Bool`. The call site's `ResultCoerceOk`
-  wrapped it in `Ok` because that narrowing tolerates a bare value, so Sky
-  code saw the right answer; the runtime now returns `Ok` itself.
-- **Open, listed by the gate: `Live.lifecycle : msg -> msg`** returns the
-  runtime's `lifecycleMsg` wrapper. The Sky.Live dispatcher unwraps it and
-  every stdlib slot it passes through is an erased `msg`; a typed slot in app
-  code would not accept it.
-
-
-### P15a1: Fuzz targets
-
-- **Every decoder of untrusted input has a fuzz target**
+- **`sky audit` checks an app's Go for known vulnerabilities.** It builds the
+  app and runs two scanners over each Go module the build generated
+  (`sky-out/`, and a Sky.Spa app's backend and `js/wasm` frontend): pinned
+  govulncheck v1.10.0 at symbol level, and pinned OSV-Scanner 2.7.1 over the
+  module list. A vulnerability the app calls fails, a known vulnerability in
+  any required module fails (the runtime's own dependencies and every
+  `sky add` module), and an advisory against the standard library of the Go
+  toolchain on PATH fails and names the Go release to install. Each finding
+  names the fix (`sky add <module>@<version>` for your own dependency,
+  `sky upgrade` for one the runtime brings in). The scanners are the release
+  gate's pins (`scripts/ci/supply-chain.sh`; a unit test fails when the two
+  differ): govulncheck is installed with `go install` after its module hash is
+  checked, and osv-scanner is downloaded and refused unless its SHA-256 is the
+  pinned one, once, into `~/.cache/sky/audit/`. Pins cover linux and macOS on
+  x64 and arm64, and Windows.
+- **The audit never passes without checking.** No network for the first fetch
+  or for a vulnerability database, a module that does not load, or a host with
+  no pinned scanner is "NOT CHECKED" and exit 1, naming what is missing.
+  `--offline` checks nothing, reports every module as not checked and exits 1.
+  `--no-build` audits the last build.
+- **`--ignore <ID>=<YYYY-MM-DD>:<reason>` sets one finding aside until a
+  date** (`sky audit`, and `sky verify` for its audit step; repeatable). The
+  id, the date and the reason are all required, else exit 2. Any id of an OSV
+  group matches the group. A Go toolchain line is set aside only when each of
+  its advisories is. The ignore applies up to and including its UTC day, and
+  the finding prints as `ignored until <date>: <reason>: <finding>` (and is
+  listed under `ignored` in `sky-out/sky-audit.json`). Past the date the
+  ignore no longer applies: the finding fails again, and the expired ignore is
+  a failure that names it even when its finding is gone. It never sets aside
+  "NOT CHECKED". No environment variable, no `sky.toml` key.
+- **`sky verify` runs the audit as step 4**, after the build: a vulnerable app
+  fails verify. `sky verify --offline` fails the step as not checked, and
+  `sky verify --skip-audit` leaves it out and prints "audit NOT CHECKED
+  (--skip-audit)". **`sky doctor` reports the last audit** from
+  `sky-out/sky-audit.json` (written by every audit, with the hash of each
+  `go.mod` it checked), read offline: an error for a failed audit with its
+  lines, a warning when the current build has no audit. `sky init
+  --production` names the audit in its next steps. Docs:
+  `docs/tooling/audit.md`, `docs/tooling/cli.md`. Tests:
+  `rust/crates/sky/tests/audit_flow.rs` and `audit::tests`. The falsifier
+  fixture `tests/security-fixtures/vulnerable-app` pins
+  github.com/golang-jwt/jwt/v4 v4.5.1 with `sky add` and calls its parser, and
+  the audit fails naming GO-2025-3553 from both scanners and the `sky add` fix.
+  The fixture is jwt/v4 because the runtime requires jwt/v5 v5.2.2, and Go's
+  minimum version selection lifts a v5.2.1 pin to it.
+- **Supply-chain gates in CI.** A new per-commit job `supply-chain` (part of
+  `ci-green`) runs gitleaks over the new commits, govulncheck over the Go
+  runtime, a ban on test-only Go modules in shipped code and an expiry check
+  on every scanner exception. A dependency change adds cargo-deny and
+  OSV-Scanner. The release now waits on three more gates:
+  `gate-supply-chain` (every scan over the whole tree and history, the bundle
+  SBOMs, and a falsifier for each check), `gate-codeql` (Go, Rust, JavaScript
+  including the runtime's embedded browser client, Actions; fails on HIGH or
+  CRITICAL) and `gate-image` (the Docker image built from the release archive
+  and scanned with Trivy). Every scanner is pinned by version and SHA-256. The
+  tag preflight refuses a tag while secret scanning, push protection or
+  Dependabot security updates is off. It reads them with the maintainer's own
+  gh login, so no admin token is stored as a repository secret.
+- **The CodeQL gate has one reasoned exception list.** `gate-codeql` judges
+  its results with `scripts/ci/codeql-gate.py` against
+  `.github/codeql/false-positives.toml` (rule, file, the flagged line and a
+  reason per entry). An entry that matches nothing fails the gate. The console
+  login page uses the standard library's HTML escaper, a Sky.Ai.Device
+  fallback call forwards the server's own path constant, and the AI tier's
+  JSON errors send `X-Content-Type-Options: nosniff`.
+- **The OSV scan reads every tracked lockfile**, found with `git ls-files`, so
+  a Go module under `examples/` is scanned from its first commit.
+  `examples/11-fyne-stopwatch` moves to `golang.org/x/net` v0.63.0, `x/image`
+  v0.48.0 and `x/text` v0.44.0.
+- **SBOMs and attestations.** Each release publishes CycloneDX SBOMs of the
+  compiler (`sbom-sky-compiler.cdx.json`) and the Go runtime
+  (`sbom-sky-runtime.cdx.json`) and attests them against every archive. The
+  Docker image gets a provenance and an SBOM attestation for its pushed
+  digest, and its base image is pinned by digest (`golang:1.26.11-trixie`,
+  with the Debian security updates applied). Verify with
+  `gh attestation verify` (`docs/security/README.md`).
+- **Dependency bumps.** Go runtime: `golang.org/x/net` v0.63.0, `x/image`
+  v0.48.0, `x/crypto` v0.59.0, `klauspost/compress` v1.20.5 (and `x/sys`,
+  `x/term`, `x/text`, `x/sync`), closing the HTTP/2, WebP and zstd advisories
+  govulncheck found in code Sky calls. The runtime's `go.mod` is copied into
+  every app, so the next build of an app with Go FFI dependencies may resolve
+  these newer versions. Rust: `tokio` 1.54.1, `url` 2.5.9, `rustix` 1.1.6,
+  `pin-project-lite` 0.2.19 (yanked). `tools/sky-ffi-inspect`: `x/tools`
+  v0.52.0, `x/mod` v0.43.0. Every `tools/*` module now states Go 1.26.
+- **salsa 0.28.5** (RUSTSEC-2026-0308, unsound: a use-after-free in interned
+  values). The query engine's `DefKey` is now
+  `#[salsa::interned(unsafe(no_lifetime), revisions = usize::MAX)]`, so salsa
+  never reclaims a definition's slot. The reasons it is sound are in a SAFETY
+  comment on the type. `salsa-macros` and `salsa-macro-rules` are pinned to
+  0.28.5 too, because `salsa-macro-rules` 0.28.7 does not accept the macros
+  0.28.5 emits. The scanner exception for the advisory is removed.
+- **serde_yaml is gone** (deprecated: it runs on unsafe-libyaml, an
+  unmaintained machine translation of libyaml's C, RUSTSEC-2024-0449).
+  `sky doc --api openapi` writes YAML with serde-saphyr 2.2, a maintained
+  pure-Rust reader and writer that forbids `unsafe` (as does its parser,
+  granit-parser). The forks serde_yaml_ng and serde_norway were not taken:
+  both keep the C port. The YAML can quote and fold long text differently, but
+  it reads back as the same document, by serde-saphyr and by serde_yaml (a new
+  round-trip test pins this). xtask's workflow tests read YAML with it too, as
+  YAML 1.2 (`on` is a key, `yes` is text, a repeated key is an error). The
+  scanner exception for the advisory is removed, and cargo-deny's licence list
+  loses `BSL-1.0`, which no dependency uses now.
+- **cargo-deny refuses wildcard dependencies.** Every workspace crate is now
+  `publish = false` (one `[workspace.package]` setting), so cargo-deny's
+  `allow-wildcard-paths` accepts the version-less path dependencies between
+  them, and `wildcards = "deny"` refuses any other `*` requirement. A
+  falsifier (`cargo-deny-wildcard` in `scripts/ci/supply-chain-falsify.sh`)
+  proves the ban goes red on a crate that depends on `url = "*"`.
+- **Dependabot** proposes updates for Go, Cargo, npm and both Docker base
+  images, and a weekly workflow proposes a `nix flake update`.
+- **Least-privilege CI tokens.** `rust-ci.yml` and the nightly sweep default to
+  `contents: read`. A job that needs more states it.
+- **Bundle unpacking stays in its directory.** The tar reader for the
+  PostgreSQL, llama, trainer and Python toolchain bundles checked a symlink's
+  target as text only. With `d/up -> ..`, the link `d/esc -> up/../..` read as
+  inside but pointed two levels up, and a later member under `d/esc/` was
+  written there. A link may now hold `..` only before its first name, its
+  target is checked from the parent's real path, and every member's parent
+  must resolve inside the directory before anything is created. The extractor
+  replaces a symlink with a later file member instead of writing through it
+  (the Linux CPython archives failed to unpack on macOS). The bundles are
+  SHA-256 pinned, so this needed a tampered bundle with a matching digest. It
+  is closed all the same.
+- **The Unsloth training lock** moves to unsloth 2026.11.13 (torch 2.14.1,
+  transformers 5.17.0, pillow 13.0.0, aiohttp 3.14.5, setuptools 84.2.1).
+  `datasets` 4.8.5 and `fsspec` 2026.2.0 stay, because unsloth requires
+  `datasets < 5.0.0`. Each has a dated, reasoned exception in
+  `osv-scanner.toml`. A host installs the new toolchain beside the old one on
+  its next `sky ai train --backend unsloth`. `scripts/ai/lock-toolchains.sh`
+  now passes `--upgrade`, so a moved cut-off changes the lock.
+- **Fuzz targets for every decoder of untrusted input**
   (`runtime-go/rt/fuzz_*_test.go`): JSON decode and the repeated-key check,
   base64 / hex / URL escapes, Uuid, ISO 8601 time, Decimal and Money amounts,
   CSV, the strict HS256 token parser, PEM keys, the HTML attribute sinks, XML
@@ -1025,175 +937,186 @@ Found while checking the strict CSP in a desktop window:
   url-encoded and multipart form bodies with the typed record decode,
   WebSocket frames after a real upgrade, and Noise and CPace messages. Each
   target fails on any panic, on a run past 10 s (a hang), and on a panic an
-  `imageGuard` turned into an `Err`; several also check a round trip or a
+  `imageGuard` turned into an `Err`. Several also check a round trip or a
   refusal. `Std.Markdown` is Sky source, so `sky fuzz` drives it through
-  `tests/fuzz/markdown`.
-- **CI.** Every commit runs each target's seeds (`go test ./rt/...`). The
-  release runs each target for 60 s in three jobs (`gate-fuzz-1..3`, in
-  `release: needs:`) through `scripts/ci/fuzz-targets.sh`, and the nightly
-  for 10 min (`decoder-fuzz`); `gate-fuzz-3` also runs the Markdown
-  `sky fuzz`. A found crash is uploaded and its input committed under
-  `rt/testdata/fuzz/<Target>/` with the fix.
-- **Falsifier.** `rt/fuzz_canary_test.go` (build tag `skyfuzzcanary`) is a
-  decoder with a planted crash; the harness gate `fuzz-decoder-seeds` runs
-  every target's seeds and is proven red by building the canary in.
-- **What the search found.** No decoder of untrusted input crashed or hung in
-  30 s per target. Two target properties were wrong and were corrected (Go's
-  base64 skips a newline; the repeated-key scanner reads only text the parser
-  accepted). The archive targets spent their whole budget minimising one
-  input, so minimisation is bounded to 200 runs.
-
-
-### P15a2: Route attack matrix, goroutine gate, production-defaults boot
-
-- **Every goroutine the runtime starts recovers a panic.** A panic at the top
-  of a goroutine ends the whole process, whatever started it. 73 `go`
-  statements in `rt`, `rt/hub`, `rt/jobs` and `rt/telemetry` (store cleanup
-  and pruning loops, the analytics writer, pub/sub, stream and WebSocket
-  subscribers, the process reaper and pumps, the file watcher, the AI engine
-  supervisor, the Sky.Spa client's RPC, retry and navigation goroutines, the
-  `Task.parallelN` dispatcher and more) started one with no recover. Each now
-  opens with `defer recoverGoroutine("…")` (`rt/go_recovered.go`), which logs
-  the panic classified under `sky.goroutine`; a signal handler's goroutine
-  logs it and still exits (`recoverGoroutineExit`). Where a caller waits for
-  an answer, the recover gives one: the AI engine spawn returns an error, the
-  `Task.parallelN` dispatcher hands the panic to the caller like a branch
-  panic, the hub's serve loop reports it. New gate
-  `rt/gate_goroutine_test.go` parses every non-test file under `runtime-go`
-  (the js/wasm files included) and fails on a `go` statement whose goroutine
-  does not open with a recovering defer (a recover counts only where Go
-  honours it: called by the deferred function itself). Falsifier: a planted
-  `go func() { … }()`, proven red.
+  `tests/fuzz/markdown`. Every commit runs each target's seeds
+  (`go test ./rt/...`). The release runs each target for 60 s in three jobs
+  (`gate-fuzz-1..3`, in `release: needs:`) through
+  `scripts/ci/fuzz-targets.sh`, and the nightly for 10 min (`decoder-fuzz`).
+  `gate-fuzz-3` also runs the Markdown `sky fuzz`. A found crash is uploaded
+  and its input committed under `rt/testdata/fuzz/<Target>/` with the fix. The
+  harness gate `fuzz-decoder-seeds` runs every target's seeds and is proven
+  red by building in `rt/fuzz_canary_test.go` (build tag `skyfuzzcanary`, a
+  decoder with a planted crash). No decoder of untrusted input crashed or hung
+  in 30 s per target. Two target properties were wrong and were corrected
+  (Go's base64 skips a newline, and the repeated-key scanner reads only text
+  the parser accepted). The archive targets spent their whole budget
+  minimising one input, so minimisation is bounded to 200 runs.
+- **New gate `xtask kernel-shape`: every stdlib kernel returns what its Sky
+  annotation says.** A kernel (`length : String -> Int` over
+  `Ffi.kernel "String_length"`) is typed only by its annotation, which the
+  checker cannot compare with the Go function, and the lowering narrows the
+  kernel's result to the annotated type. The gate (a T1 harness gate) reads all
+  994 annotated stdlib kernels. It compares the Go result of each typed twin
+  the lowering may call (64 compared) with the annotation's Go type, and calls
+  each pure first-order kernel (149, 298 cases) with generated arguments in a
+  test added to `runtime-go/rt` by `go test -overlay`, forcing a Task only for
+  the read-only effects, and checks the result with `rt.conformsTo`
+  (`runtime-go/rt/shape_conform.go`). It calls `Live.lifecycle` too
+  (364 assertions) and lists no exception. The 845 kernels it does not call
+  are counted by reason in every report and in
+  `docs/rust-rewrite/06-type-system.md`. Falsifier: `String.length` annotated
+  `String -> String`, proven red.
+- **Goroutine gate.** `rt/gate_goroutine_test.go` parses every non-test file
+  under `runtime-go` (the js/wasm files included) and fails on a `go`
+  statement whose goroutine does not open with a recovering defer (a recover
+  counts only where Go honours it: called by the deferred function itself).
+  Falsifier: a planted `go func() { … }()`, proven red.
 - **Route attack matrix** (`rt/route_attack_matrix_test.go`). Every mux
-  registration in `rt` is mapped to a route kind; a registration the matrix
-  does not list fails the test. Each kind's valid request and eleven attacks
-  (cross-origin POST, `text/plain`, `Origin: null`, no cookie, a forged
-  session, a tossed cookie over HTTPS, an oversize and a slow body, a spoofed
-  `X-Forwarded-For`, an unconfigured TLS proxy on the same origin, the
+  registration in `rt` is mapped to a route kind, and a registration the
+  matrix does not list fails the test. Each kind's valid request and eleven
+  attacks (cross-origin POST, `text/plain`, `Origin: null`, no cookie, a
+  forged session, a tossed cookie over HTTPS, an oversize and a slow body, a
+  spoofed `X-Forwarded-For`, an unconfigured TLS proxy on the same origin, the
   security headers) go to a `Server.listen` listener bound as 0.0.0.0 with
   `ENV` unset, a Sky.Live app and the desktop window's loopback server (its
   two rows run where the desktop window is built: cgo on macOS): 26 kinds,
-  177 cells, each with the v0.32.6 default. Falsifiers: the origin
-  check removed from `Server.api` / `App.api`, a planted unlisted route, and
-  `consoleMustGate` forced to false, each proven red.
-- **Fixed, found by the matrix: the runtime's own endpoints read a body with
-  no throughput bound.** `/_sky/rotate`, `/_sky/sse-ticket`, the console
-  login, the observability ingest and the `Std.Ai.Device` fallback call read
-  through `http.MaxBytesReader` only. The Sky.Live listener has no read
-  timeout (its SSE stream is open-ended), so a body sent one byte at a time
-  held a connection with no bound, and the console login took a 10 MB form.
-  They now read through `readRuntimeBody` (`rt/body_limits.go`): 413 past the
-  limit (`/_sky/rotate` answered 400), 408 below the minimum throughput, and
-  64 KiB for the console login.
-- **Fixed, found by the matrix: the desktop window's page sent no security
-  headers.** The loopback page of a `--target desktop` app now sends the
-  strict CSP, `nosniff` and the framing rule, like every other Sky response.
+  177 cells, each with the v0.32.6 default. Falsifiers: the origin check
+  removed from `Server.api` / `App.api`, a planted unlisted route, and
+  `consoleMustGate` forced to false, each proven red. The matrix found the
+  slow-body and desktop-header defects listed above.
 - **Production defaults boot e2e** (`scripts/prod-defaults-e2e.sh`, release
   job `gate-example-e2e`). A Sky.Live app and an HTTP API server bound to
   0.0.0.0 with `ENV` unset and nothing configured: `/_sky/healthz` answers
-  200, the console and `/_sky/metrics` answer 401, a cross-site POST with a
-  cookie to a `Server.api` route answers 403. A Sky.Spa backend with no
+  200, the console and `/_sky/metrics` answer 401, and a cross-site POST with
+  a cookie to a `Server.api` route answers 403. A Sky.Spa backend with no
   `SKY_SPA_SESSION_SECRET` refuses to start and names the variable.
   Falsifiers: `consoleMustGate` forced to false and `spaDevKeyRefusal`
-  returning nil, each proven red. Also fixed: the release job `gate-t1-1`
-  had 235 minutes for gates that budget 260 (P15a1 and P14 added
-  `fuzz-decoder-seeds` and `kernel-shape`); it has 275, and
-  `e2e_scripts_are_gated` is green again.
-- **Fixed: `Live.lifecycle : msg -> msg` returned a runtime wrapper.** A
-  typed slot in app code (a `Sub.every` toMsg, a Msg field) got a value of
-  another type, and a lifecycle-marked function was no longer callable. It
-  now returns its argument; the marker is the constructor name. The
-  kernel-shape gate calls it (364 assertions, was 362) and no longer lists an
-  exception.
-- **Server examples under the strict readers (P13 follow-up).** Examples 09,
-  12, 15, 17, 19, 26, 52 and 62 built with this compiler answer `/` and
-  `/_sky/healthz`, with no `CoerceFailure` in their logs.
-- `TestProcessNoGoroutineLeak` no longer counts the process-lifetime signal
-  handler its own first spawn starts (it failed when run alone).
-- See `docs/migration/v0.32.md` (Loud at run time).
-
-
-### P15b: Ill-typed generator and Sky.Spa forged-RPC fuzz
-
-- **A Sky.Spa session that only client arms write is refused when the
-  server reads it.** The split signs the `App.withSession` field into the
-  cookie only when a server arm writes it. Before, a session written only in
-  the browser rode every request, the trust report said "read from the
-  signed cookie", and the guard trusted a forged value: any client could act
-  as any user. The build now fails with the fix (write it in a server arm).
-  Found by `sky fuzz --forge`; it is a hole in P10b's gate, fixed in
-  `spa_trust_gate`. Migration: `docs/migration/v0.32.md#spa-unsigned-session`.
-- **`sky fuzz --target web:app --forge`.** Builds the app, runs its backend
-  with a throwaway database and counts every database statement, `Std.Auth`
-  operation, outbound HTTP call and file operation each request makes (the
-  runtime's forge counter, `SKY_SPA_FORGE_EFFECTS`, set by `sky fuzz` only).
-  It signs a victim in, plants a canary, then calls every `/_rpc/<Msg>` from
-  a signed-out and a second signed-in session, honestly and with a forged
-  read-set (the session and the server-written fields set to the victim's).
-  It fails on an effect the honest call did not make, on any effect of a
-  non-public route for a signed-out caller, and on the canary in another
-  reply. Bounded by `--iters` rounds per route and `--forge-budget`.
+  returning nil, each proven red. The release job `gate-t1-1` has 275 minutes
+  (it had 235 for gates that budget 260), and `e2e_scripts_are_gated` is green
+  again.
 - **`xtask illtyped`.** For each program of the welltyped generator, one
   by-construction ill-typed mutation (a wrong literal in a monomorphic slot,
-  wrong arity, a missing record field, a rigid variable that escapes, a
-  wrong constructor argument, `==` on functions, `==` on `Secret`s). The
-  program must be accepted and the mutant rejected with its code (E2001,
-  E2007 or E2018), in process, through the reject corpus's criterion.
-- **Gates.** `illtyped` (T1, 140 programs), `illtyped-deep` (T3, nightly and
-  release, 1,400 programs), `spa-forge` (T1: the `spa-forge` fixture with a
-  signed session and a guard, 61-app-kanban and 62-app-notes). Falsifiers:
-  the checker unifying `Int` with `String` (both illtyped gates), the
-  fixture's guard letting a signed-out session through (`spa-forge`). By hand
-  also: a backend that takes the session from the request leaks the canary.
-- Runtime narrowing: none. The forge counter is one atomic load per span and
-  a database driver wrapper used only when `SKY_SPA_FORGE_EFFECTS` is set.
-- Tests: `spa_trust_flow::a_declared_session_no_server_arm_writes_fails`,
-  `forge::tests` (the report and request parsers), `illtyped::tests`,
-  `runtime-go/rt/spa_forge_test.go`.
-
-
-### P16: Partial core oracle
-
+  wrong arity, a missing record field, a rigid variable that escapes, a wrong
+  constructor argument, `==` on functions, `==` on `Secret`s). The program
+  must be accepted and the mutant rejected with its code (E2001, E2007 or
+  E2018), in process, through the reject corpus's criterion.
+- **Gates `illtyped` (T1, 140 programs), `illtyped-deep` (T3, nightly and
+  release, 1,400 programs) and `spa-forge`** (T1: the `spa-forge` fixture
+  with a signed session and a guard, 61-app-kanban and 62-app-notes).
+  Falsifiers: the checker unifying `Int` with `String` (both illtyped gates),
+  and the fixture's guard letting a signed-out session through (`spa-forge`).
+  By hand also: a backend that takes the session from the request leaks the
+  canary.
 - **`xtask oracle`, a partial reference oracle for the pure core.** A
   small-step evaluator (a CEK machine) over the resolved HIR states the value
   of `checkValue : String`, or the classified failure, of each program in its
   subset. The gate builds the same module with the compiler, runs the Go and
   compares: the same string, or the same failure (NumericOverflow,
-  DivisionByZero). Stdlib functions written in Sky run from their own HIR;
-  the kernels it models are written from the Go runtime's definitions
-  (checked Int, total `//` and `%`, `modBy` with the divisor's sign,
-  code-point strings, `String.toInt`), and bind lines over `Maybe` and
-  `Result` follow the value. Programs come from the welltyped generator
-  (`main` rendered by `checkValue`), the corpus's single-module behavioural
-  cases (taken round-robin over the strata; the oracle must also agree with
-  the corpus generator's constructed value) and 23 fixtures that pin the
-  classified failures and the total operations. What is outside the subset
-  (Float rendering, `Dict`, effects, FFI, the recursion limit, other kernels)
-  is listed in `docs/tooling/oracle.md` and never compared.
-- **Gates.** `oracle` (T1, release `gate-t1-2`: 293 programs, budget 900 s,
-  22 s on a laptop) and `oracle-deep` (T3, nightly `harness-t3` and release
-  `gate-app`: 3,473 programs, budget 2,400 s, 135 s on a laptop). The
-  assertion count is exact (one per program). Falsifier: `oracle.flip-add` /
-  `oracle-deep.flip-add` turn the first `rt.AddInt(` of fixture `add`'s
-  emitted Go into `rt.SubInt(` and rebuild it; the compiled program prints 38
-  where the oracle says 42.
-- **What it found.** No divergence between the oracle and the compiled Go in
-  3,473 programs. The corpus generator's expected values agree with the
-  oracle in every in-subset case. Building it found one oracle model error
-  (a `let` destructure's binders are its pattern's variables), fixed before
-  the first comparison.
-- Found on the way: `SKY_SPA_FORGE_EFFECTS` (P15b's forge counter) was an
-  unclassified env read, so `sky_env_reads_honour_the_prefix` was red on the
-  branch. It is now listed as a fixed-name read that weakens nothing (set by
-  `sky fuzz --forge`; it only appends effect counts to a file).
-- Runtime narrowing: none. The oracle reads the HIR and runs the built
-  programs; it emits no code.
-- Docs: `docs/tooling/oracle.md`, `docs/README.md`.
-
-
-### P17: Docs and release
-
-<!-- P17: pending -->
+  DivisionByZero). Stdlib functions written in Sky run from their own HIR. The
+  kernels it models are written from the Go runtime's definitions (checked
+  Int, total `//` and `%`, `modBy` with the divisor's sign, code-point
+  strings, `String.toInt`), and bind lines over `Maybe` and `Result` follow
+  the value. Programs come from the welltyped generator (`main` rendered by
+  `checkValue`), the corpus's single-module behavioural cases (taken
+  round-robin over the strata; the oracle must also agree with the corpus
+  generator's constructed value) and 23 fixtures that pin the classified
+  failures and the total operations. What is outside the subset (Float
+  rendering, `Dict`, effects, FFI, the recursion limit, other kernels) is
+  listed in `docs/tooling/oracle.md` and never compared. Gates: `oracle` (T1,
+  release `gate-t1-2`: 293 programs, budget 900 s, 22 s on a laptop) and
+  `oracle-deep` (T3, nightly `harness-t3` and release `gate-app`: 3,473
+  programs, budget 2,400 s, 135 s on a laptop), one assertion per program.
+  Falsifier: `oracle.flip-add` / `oracle-deep.flip-add` turn the first
+  `rt.AddInt(` of fixture `add`'s emitted Go into `rt.SubInt(` and rebuild
+  it, and the compiled program prints 38 where the oracle says 42. No
+  divergence between the oracle and the compiled Go in 3,473 programs. The
+  corpus generator's expected values agree with the oracle in every in-subset
+  case. Building it found one oracle model error (a `let` destructure's
+  binders are its pattern's variables), fixed before the first comparison.
+- **More harness gates.** `xwing-vectors` runs the X-Wing vectors (its
+  mutation swaps the combiner's inputs and turns it red).
+  `strict-runtime-narrowing` runs the strict tests
+  (`coerce_strict_gate_test.go`) and is falsified by restoring the old
+  `continue` on a missing `Maybe` field.
+- **Source gates.** `gate_client_ip_test.go` fails on a `RemoteAddr` read or a
+  forwarded-header literal outside `client_ip.go` / `cookie_secure.go`, and a
+  `PUBLIC_URL` read outside `host_guard.go`. `gate_egress_test.go` fails the
+  build on `http.Client`, `http.Transport` or `net.Dialer` literals,
+  `http.DefaultClient` or `http.DefaultTransport` outside `http_egress.go`,
+  and on a `websocket.DialOptions` with no `HTTPClient` (planted fixtures prove
+  it fails). `sky_env_reads_honour_the_prefix.rs` gains a `weakens` column for
+  every env read, and a weakening read with no refusal fails the build.
+  `SKY_SPA_FORGE_EFFECTS` is listed there as a test seam that production
+  refuses.
+- **`xtask emit-diff` rules.** `checked-int-ops` accepts exactly the
+  helper-for-operator rewrite (and four line entries where `Std.Ai` seed
+  arithmetic now calls the typed `rt.Math_wrapAddT`).
+  `recursion-depth-guard` accepts exactly the wrapper and twin the
+  recursion pass writes. `spa-rpc-route-limit` reads each generated
+  `/_rpc/<Msg>` route back without `|> SpaServer_.withMaxBody` /
+  `withMaxUpload` (Sky) or `rt.Server_withMaxBody(any(n), …)` (Go), instead of
+  one entry per line; any other change on the line still fails.
+  `spa-error-redact` reads the redaction back (`Codec.map …
+  Error.redactForClient Codec.error` as `Codec.error`, the guard's
+  `(redactForClient ge)` as `ge`), compares the Sky.Spa wire hash as one
+  placeholder, and is the one rule that may add lines: the Go functions of
+  `redactForClient`, its helpers and `Codec.map`, and the `SpaError_` import,
+  each only where the base has none. On one changed line the rules compose.
+  `bench-spa-24` and `bench-spa-160` pass with them.
+- **Runtime narrowing.** Checked Int, the recursion guard, `sky audit`, the
+  trust gates, the forge counter and the oracle add no runtime narrowing. The
+  `coerce-floor` golden moved twice, each bisected by source and blessed with
+  a header note, with no adapter or dispatch site: eleven rows moved with the
+  rewritten `Sky.Core.Jwt` (which calls more kernels) and the `Crypto.sha1` /
+  `md5` aliases, and the examples that now call `App.withPublicRpc` /
+  `App.withClientInput` reach `Std.App.withSecurity_`, which unwraps the
+  stdlib `App` record like every `withX` builder (R6, doc 14 §4.5): +8
+  `narrow` each in 62-app-notes, 63-app-chat, 72-ai-support-desk and
+  75-ai-everywhere. An app that sends an `Error` over the Sky.Spa wire or has
+  a guard now emits `redactForClient`, whose reads of the `Error` payload are
+  the stdlib-ADT narrowing of doc 14 §4 (R6), as every `Sky.Core.Error` helper
+  written in Sky (`toString`, `withMessage`), plus the two erased `Codec.map`
+  arguments. The two kernels (`Error_clientDetail`, `Error_logForRef`) return
+  `Bool` and `String`. The forge counter is one atomic load per span and a
+  database driver wrapper used only when `SKY_SPA_FORGE_EFFECTS` is set.
+- **Test fixes.** `TestSqliteTimeColumnsReadAsStableText` runs each time zone
+  in a child process instead of writing `time.Local`, which raced with any
+  goroutine that calls `time.Now`. `TestConsoleAnalyticsQueriesAreBounded`
+  proves the bound from the query plan (a `ts` range SEARCH that stops at the
+  LIMIT in the same select), not from wall time, which failed under load.
+  `TestProcessNoGoroutineLeak` no longer counts the process-lifetime signal
+  handler its own first spawn starts (it failed when run alone). The
+  `00-standard-libs` Jwt cases use a 32-byte HS256 secret, and the CPace and
+  crypto conformance suites check a `Result` holding a key by its tag instead
+  of `==` on a `Maybe Secret` (`[E2018]`). `xtask bench-gen` writes the two
+  new builder lines, and `bench_gen::tests::the_default_output_is_unchanged`
+  holds the new digests, with a note. Two unused bindings (a compiler warning
+  under the zero-warning policy) are removed.
+- **Tests added in this release** (one per change): `int_overflow_test.go`,
+  `lazycaf_session_test.go`, `tests/Core/IntOverflowTest.sky` (12 cases),
+  `numeric_overflow_flow.rs`, `recursion_depth_guard_flow.rs`,
+  `rec_depth_test.go`, `body_limits_test.go`, `conn_caps_test.go`,
+  `live_session_cap_test.go`, `compression_limits_test.go`,
+  `server_timeouts_test.go`, the DDL-once and one-connection transaction
+  tests, `html_sink_test.go` (one attack table on the server render, the diff
+  patch, `Html.attrToString` and `App.withDocument`, and through
+  `rt/htmlsinkwasm`, js/wasm under Node.js, on the Sky.Spa client's DOM
+  renderer), `security_p9_test.go` (its falsifier, the origin check removed
+  from `route.Api`, turns `TestApiOriginGuard_*` red),
+  `live_api_security_test.go`, `config_code_first_test.go`,
+  `spa_error_redact_test.go`, `spa_session_defid_flow.rs`,
+  `spa_error_redaction_flow.rs`, `spa_trust_flow.rs`, `spa_trust::tests`,
+  `forge::tests`, `illtyped::tests`, `spa_forge_test.go`,
+  `emit_diff::tests::the_route_limit_rule_*`, and the `lower` unit tests of the
+  call-graph pass.
+- **Docs.** `docs/security/README.md` (threat model, every default, the
+  cryptography and supply-chain verification), `docs/tooling/audit.md`,
+  `docs/tooling/oracle.md`, `docs/language/pattern-matching.md`, the
+  `Task.parallelN` advice for a list a client controls,
+  `docs/migration/v0.32.md`, and the security pages of `AGENTS.md`, the
+  templates and `README.md`. `SECURITY.md` names the GitHub Security Advisory
+  form and `hello+security@sky-lang.org`.
 
 
 ## v0.32.5 — build memory grows linearly with the program (2026-12-02)

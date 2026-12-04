@@ -507,16 +507,15 @@ delegates).
   authenticity. Verified against RFC 8439 §2.8.2 and draft-irtf-cfrg-xchacha
   §A.3.1 (`TestChaCha20Poly1305Rfc8439Vector`,
   `TestXChaCha20Poly1305DraftVector`, `TestExplicitNonceAeadNegative`).
-* `hashPassword` (in `Std.Auth`) is bcrypt with cost 10 (default)
-  — Go's `golang.org/x/crypto/bcrypt`.
+* `hashPassword` (in `Std.Auth`) is Argon2id since v0.32.6
+  (`golang.org/x/crypto/argon2`, §5.4). bcrypt hashes still verify.
 
 **Verification**: `runtime-go/rt/crypto_aead_test.go` covers the AEAD
 round-trips, tamper and wrong-key refusal, and the Task shape;
 `crypto_sign_kx_test.go` the XChaCha20-Poly1305 draft vector.
 
-**Known gaps**:
-* No Argon2id surfaced (bcrypt only). For new-platform compliance
-  this is a documented gap.
+**Known gaps**: none for password hashing. `Std.Auth` has Argon2id since
+v0.32.6 (§5.4).
 
 ### 2.7a `Std.Crypto.Sign` / `Kx` / `Kdf` / `Noise` / `Cpace`, `Std.Qr` (v0.27.0)
 
@@ -570,16 +569,22 @@ corpus Family S surfaces `sign`, `kx`, `kdf`, `noise`, `cpace`, `qr`):
 
 ### 2.8 `Sky.Core.Jwt`
 
-**File**: `Jwt.sky` (297 lines).
+**File**: `Jwt.sky` (611 lines).
 
 **Surface**:
 ```elm
-type Algorithm = HS256 String | RS256 String   -- secret / privateKey
+type Algorithm                                  -- opaque
+hs256       : Secret -> Algorithm               -- HMAC-SHA256, 32-byte floor
+rs256       : Secret -> Algorithm               -- RSA signing key (PEM)
+rs256Verify : String -> Algorithm               -- RSA public key (PEM)
+eddsa       : Sign.SecretKey -> Algorithm       -- Ed25519 signing
+eddsaVerify : Sign.PublicKey -> Algorithm       -- Ed25519 verifying
 type Claims                                     -- opaque builder
 
-encode : Algorithm -> Claims -> Result Error String
-decode : Algorithm -> Int -> String -> Result Error Claims
-  -- second arg is `now` in unix seconds; checks exp + nbf
+encode     : Algorithm -> Claims -> Result Error String
+decode     : Algorithm -> Int -> String -> Result Error String
+decodeWith : DecodeOptions -> Algorithm -> Int -> String -> Result Error String
+  -- `now` is unix seconds. The result is the verified payload JSON.
 
 claims : Claims  -- empty
 issuer / subject / audience / expiresAt / notBefore / issuedAt
@@ -587,27 +592,34 @@ issuer / subject / audience / expiresAt / notBefore / issuedAt
 ```
 
 **Security claims**:
-* `decode` verifies SIGNATURE before parsing claims (timing-attack
-  consideration: `subtle.ConstantTimeCompare` on the MAC).
-* `decode` rejects `alg: none` JWTs (no `None` constructor in the
-  ADT — type-system gate).
-* `exp` is checked: tokens with `exp < now` return
-  `Err (TokenExpired _)`.
-* `nbf` is checked: tokens used before `nbf` return `Err`.
-* `iat` is informational, not validated.
-* HS256 secret length is NOT enforced at the Jwt layer (caller's
-  job) — `Std.Auth.signToken` enforces ≥ 32 bytes via
-  `SKY_AUTH_TOKEN_SECRET` startup check.
+* `decode` checks that the header `alg` is exactly the algorithm the caller
+  passes (`checkHeader`). A token cannot pick its own verification method:
+  `none`, HS512 for HS256 and an HMAC token for an RSA key are refused.
+* `decode` verifies the signature before it reads the claims. The HS256
+  MAC compare is `Crypto.constantTimeEqual`.
+* `decode` refuses a signing key (`rs256`, `eddsa`). Verify with
+  `rs256Verify` / `eddsaVerify`.
+* `exp` is required (`decodeWith { requireExpiry = False }` turns that
+  off). `exp` and `nbf` must be integers. `decodeWith` adds `aud` / `iss`
+  checks and a leeway of 0 to 300 seconds. `decode` has no leeway.
+* `hs256` refuses a secret under 32 bytes in `encode` and `decode`
+  (RFC 7518 §3.2). `rs256` and `rs256Verify` refuse an RSA key under 2048
+  bits (`runtime-go/rt/rt_server_kernels.go`). `eddsaVerify` refuses a
+  non-canonical signature.
+* `Std.Auth.verifyToken` does not use this module. It uses
+  `parseHS256Strict` (`runtime-go/rt/jwt_strict.go`, §5.4).
 
-**Verification**: `runtime-go/rt/jwt_test.go` covers round-trip,
-exp/nbf rejection, signature mismatch, alg-substitution attempt.
-Issue #555 fix (typed-Dict claims round-trip via gob) lives in
-`Auth_signToken` runtime — claims are no longer dropped at signing.
+**Verification**: `tests/Jwt/JwtStrictTest.sky`,
+`tests/conformance/tests/JwtAuthConformanceTest.sky`,
+`runtime-go/rt/jwt_strict_test.go`, `sign_canonical_test.go` and
+`crypto_policy_test.go`. Issue #555 fix (typed-Dict claims round-trip via
+gob) lives in `Auth_signToken` runtime — claims are no longer dropped at
+signing.
 
 **Known gaps**:
 * No JWE (encrypted JWT) — JWS only.
 * No JWK / JWKS public-key set discovery — caller must pass the
-  exact `RS256 publicKey`.
+  exact public key.
 
 ---
 
@@ -741,6 +753,39 @@ CoerceFailure / etc., the twelve classes of `classifyPanic`), logged with
 a 4-byte errId, and the process exits 1. Server handlers have a
 per-request defer/recover. The Cmd.perform goroutine wraps
 `rt.SafeGo`.
+
+**The panic classes (v0.32.6)**: `classifyPanic`
+(`runtime-go/rt/panic_recover.go`) names twelve classes. It asks
+`loudPanicClass` (`runtime-go/rt/panic_loud.go`) first. A panic that matches
+no class is logged as `Unexpected`, with the raw message.
+
+| Class | Raised when |
+|---|---|
+| `DivisionByZero` | Float `/` by zero, `Decimal.fromFloat` of NaN or infinity, `Money.allocate` into fewer than one part. Integer `//` and `%` by zero return 0 and do not panic. |
+| `NumericOverflow` | Checked Int arithmetic leaves the 64-bit range: `+`, `-`, `*`, `^`, negate, `minInt // -1`, `abs minInt`, a `List.range` span. `round` / `floor` / `ceil` / `trunc` of NaN, infinity or a Float out of the Int range. `Decimal.toInt` / `toMinor` / `toFloat` and `Money.toMinor` past their range, and a Decimal place or exponent outside -100000 to 100000. `Math.wrapAdd` / `wrapSub` / `wrapMul` / `wrapNegate` wrap on purpose. |
+| `RecursionLimit` | A non-tail recursion goes deeper than 1,262,626 levels (`runtime-go/rt/rec_depth.go`). `App.withRecursionLimit` raises the limit in code. `SKY_RECURSION_LIMIT` can only lower it. |
+| `JsonEncodeFailure` | `Json.Encode.encode` of a NaN or infinite Float, or `Codec.auto` of a value with no JSON form. |
+| `TypeMismatch` | A value of the wrong runtime type reaches a numeric or boolean position. |
+| `UnsupportedDictKey` | A `Dict` key that cannot decode back from its string form is iterated. |
+| `CoerceFailure` | A value does not fit its runtime narrowing (see the next paragraph). |
+| `ComparisonMismatch` | An ordering operator compares values of different types. |
+| `IndexOutOfRange` | A Go index is out of bounds. |
+| `NilDereference` | A nil Go FFI value is used. |
+| `FfiConversion` | A Go FFI value cannot convert, in a callback Go runs outside the binding call. |
+| `CompilerBug` | An unreachable path or an unrewritten `Ffi.kernel` sentinel runs. |
+
+The first four are the loud failures of well-typed code (AGENTS.md, "the one
+honest carve-out"). An FFI call boundary and a transaction body never turn
+them into an `Err` (`isLoudByDesignPanic`).
+
+**Strict runtime narrowing (v0.32.6)**: `rt.Coerce` and the record, list,
+map and tuple rebuilds in `runtime-go/rt/rt.go` no longer answer a zero value
+for a value that does not fit the slot. They fail with a classified
+`CoerceFailure` that names the slot's type and, for a record, the Sky field.
+A missing or null key for a `Maybe` field is `Nothing`. A field lookup tries
+the exact field name first. A name that two or more keys match only without
+case is refused. There is no off switch. See
+`docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §9.9.
 
 **Recursion depth gate (v0.32.6)**: Go stops the process on a stack
 overflow, which is not a panic. The compiler gives every recursive group a
@@ -1574,39 +1619,84 @@ migrations:
 
 ### 5.4 Std.Auth contract
 
-**File**: `sky-stdlib/Std/Auth.sky` (122 lines).
+**File**: `sky-stdlib/Std/Auth.sky`. Runtime: `runtime-go/rt/db_auth.go`,
+`runtime-go/rt/jwt_strict.go`.
 
 ```elm
-register : Db -> String -> String -> Task Error Int       -- email, password
-login    : Db -> String -> String -> Task Error Int
-setRole  : Db -> Int -> String -> Task Error ()
+register  : Db -> String -> String -> Task Error Int       -- email, password
+login     : Db -> String -> String -> Task Error Int
+loginWith : LoginOptions -> Db -> String -> String -> Task Error Int
+setRole   : Db -> Int -> String -> Task Error ()
 
-hashPassword     : String -> Result Error String          -- bcrypt cost 10
-hashPasswordCost : String -> Int -> Result Error String   -- bcrypt cost N
-verifyPassword   : String -> String -> Result Error Bool
-passwordStrength : String -> Result Error Int
+hashPassword     : String -> Result Error String           -- Argon2id
+hashPasswordWith : PasswordHasher -> String -> Result Error String
+hashPasswordCost : String -> Int -> Result Error String    -- bcrypt, explicit cost
+verifyPassword   : String -> String -> Result Error Bool   -- Argon2id or bcrypt
+passwordStrength : String -> Result Error String
 
-signToken           : Secret -> a -> Int -> Result Error String   -- a is encodable
-verifyToken         : Secret -> String -> Result Error Value      -- the claims as Json.Value
-signTokenWithClaims     : Jwt.Algorithm -> Jwt.Claims -> Result Error String
+signToken       : Secret -> a -> Int -> Result Error String   -- a is encodable
+verifyToken     : Secret -> String -> Result Error Value      -- the claims as Json.Value
+verifyTokenWith : { audience : Maybe String, issuer : Maybe String } -> Secret -> String -> Result Error Value
+signTokenWithClaims      : Jwt.Algorithm -> Jwt.Claims -> Result Error String
 verifyTokenWithAlgorithm : Jwt.Algorithm -> Int -> String -> Result Error String
 ```
 
-**Security invariants**:
-* `signToken secret payload ttl` SECRET TYPED `: String`. Never
-  `fmt.Sprintf("%v", secret)` — CLAUDE.md non-regression rule. The
-  v0.16.6 runtime fix (#555) preserves typed-Dict claims via gob.
-* `SKY_AUTH_TOKEN_SECRET` ≥ 32 bytes — runtime errors at startup if
-  shorter.
-* HS256 default; RS256 via the `WithClaims`/`WithAlgorithm` pair.
-* `passwordStrength` returns a 0-4 zxcvbn-style score (UNVERIFIED
-  which algorithm exactly; runtime detail).
-* Bcrypt cost 10 is the default — adjustable via `hashPasswordCost`.
-  Cost ≥ 12 is recommended for production but NOT enforced.
+**Passwords (v0.32.6)**:
+* `hashPassword` writes Argon2id (RFC 9106) with m=19456 KiB, t=2, p=1 and a
+  16-byte random salt, as a PHC string (`$argon2id$v=19$m=19456,t=2,p=1$…`).
+  These are the OWASP minimum. The password must be 8 to 72 bytes. At most
+  128 MiB of hashing memory is in use at once across the process.
+* `hashPasswordWith` (`argon2id |> withMemoryKiB |> withIterations |>
+  withParallelism`) can only raise the parameters. A value below the default
+  or above its cap (256 MiB, 16 passes, 16 lanes) is `InvalidInput`.
+* `verifyPassword` and `login` also accept a bcrypt hash from an earlier
+  release. On a successful sign-in, `login` replaces a bcrypt hash, or an
+  Argon2id hash below the current parameters, with a new Argon2id hash.
+* `hashPasswordCost password cost` writes bcrypt at the cost the code gives.
+  It has no default cost. A cost below 10 is `InvalidInput`, except in test
+  mode. A cost above bcrypt's maximum (31) is clamped to it.
+
+**Sign-in limits (v0.32.6)**: failed sign-ins are counted in the
+`sky_auth_attempts` table of the app's own database (shared by every replica,
+keys hashed). Over a limit the answer is `PermissionDenied` with the domain
+failure `auth` / `TooManyAttempts` (retryable, `Error.retryAfter` gives the
+window), and no password check runs. A success clears the pair's count.
+* `loginWith (loginOptions |> fromClient addr |> withAttemptLimit n secs)`
+  counts three keys: `n` failures per (email, address) pair, `20 × n` per
+  address, `10 × n` per email. The defaults are `n = 5` in 15 minutes. So one
+  address gets 5 per email and 100 in all, and one email gets 50.
+* Plain `login` knows no client address. It applies only the per-email
+  ceiling, `10 × n` (50 by default).
+* `withAttemptLimit` takes 1 to 1000 attempts and 1 second to 1 day.
+  `SKY_AUTH_LOGIN_MAX_ATTEMPTS` can only lower the default `n`, and only when
+  the code does not call `withAttemptLimit`. It follows the `[env]` prefix.
+* An unknown email, a wrong password and a disabled account give the same
+  `PermissionDenied` in the same time.
+
+**Tokens**:
+* `signToken` / `verifyToken` take the secret as a typed `Secret` argument.
+  A secret shorter than 32 bytes is refused (`authSecretMinBytes`, RFC 7518
+  §3.2). There is no `SKY_AUTH_TOKEN_SECRET` runtime check: nothing in
+  `runtime-go/` reads that name. It is only a convention in user code.
+* `verifyToken` and `verifyTokenWith` use `parseHS256Strict`
+  (`runtime-go/rt/jwt_strict.go`), the one place the runtime parses a JWT.
+  The header `alg` must be HS256. `exp` is required. A future `iat` is
+  refused. `exp` / `nbf` / `iat` have 30 seconds of clock skew.
+  `verifyTokenWith` also checks `aud` and `iss` when the caller names them.
+  Every refusal is one fixed `PermissionDenied` text. The reason goes to the
+  server log only.
+* `Sky.Core.Jwt`: `hs256` refuses a secret under 32 bytes. `rs256` and
+  `rs256Verify` refuse an RSA key under 2048 bits
+  (`runtime-go/rt/rt_server_kernels.go`). `eddsa` / `eddsaVerify` sign and
+  verify Ed25519 (`EdDSA`).
+* `passwordStrength` returns `"weak"`, `"fair"` or `"strong"`.
 
 **Verification**:
-* `runtime-go/rt/auth_test.go` covers register/login round-trip,
-  password verification, token sign/verify, expired token rejection.
+* `runtime-go/rt/auth_login_contract_test.go` and `auth_secret_test.go` cover
+  the sign-in contract and the token secret floor.
+* `runtime-go/rt/auth_hardening_test.go` covers Argon2id hashing, the bcrypt
+  upgrade on sign-in, the cost floor and the sign-in limits.
+* `runtime-go/rt/jwt_strict_test.go` covers the token rules.
 * The v0.16.6 tenant gate has a dedicated test verifying
   cross-tenant queries are rejected at the SQL layer.
 
@@ -1617,10 +1707,12 @@ verifyTokenWithAlgorithm : Jwt.Algorithm -> Int -> String -> Result Error String
 | SqlValue covers full driver type range | 9 variants (closed v0.16.26) |
 | Identifier allowlist on dynamic SQL | Specified + enforced |
 | Migration checksum gate             | Implemented in `migrate` |
-| `signToken` secret is typed String  | Enforced; v0.15.44+ contract |
-| Bcrypt password hashing             | Default cost 10; adjustable |
+| `signToken` secret is a typed `Secret` | Enforced; 32-byte minimum |
+| Password hashing                    | Argon2id default (v0.32.6); bcrypt verified and upgraded on sign-in |
+| Sign-in limits                      | Database-backed, per pair / address / email (v0.32.6) |
+| Token verification                  | HS256 only, `exp` required, 30 s skew (v0.32.6) |
 | Tenant isolation in console store   | v0.16.6 SQL-layer enforcement |
-| Argon2id / X25519 / Ed25519         | NOT shipped — documented gap |
+| X25519 / Ed25519                    | Shipped: `Std.Crypto.Kx`, `Std.Crypto.Sign`, `Jwt.eddsa` |
 | JWE (encrypted JWT)                 | NOT shipped — only JWS |
 | Migration rollback                  | NOT supported (forward-only by design) |
 
@@ -1679,19 +1771,19 @@ Sky.Live).
 | `Sky.Core.Dict`/`Set` | Finite map/set laws | Stable iteration | Sweep | SOLID |
 | `Sky.Core.String`     | Rune-aware round-trips | n/a | Smoke test | SOLID-mostly (grapheme gap) |
 | `Sky.Core.Math`       | IEEE 754 via Go math | n/a | Inspection | SOLID |
-| `Sky.Core.Crypto`     | AEAD + constant-time-equal | n/a | rt/crypto_aead_test.go + crypto_sign_kx_test.go | SOLID-mostly (no Argon2id) |
+| `Sky.Core.Crypto`     | AEAD + constant-time-equal | n/a | rt/crypto_aead_test.go + crypto_sign_kx_test.go | SOLID |
 | `Std.Crypto.Sign`/`Kx`/`Kdf` | RFC 8032 / 7748 / 5869 vectors + low-order refusal | Redacting key types | rt/crypto_sign_kx_test.go + conformance | SOLID |
 | `Std.Crypto.Kx.Hybrid` | X-Wing draft-11 vectors + low-order refusal + implicit rejection | Redacting key type | rt/crypto_xwing_test.go + tests/Crypto/HybridTest.sky | SOLID |
 | `Std.Crypto.Noise`    | Cacophony IK vectors | Single-use state values | rt/noise_test.go + conformance | SOLID |
 | `Std.Crypto.Cpace`    | Draft B.1 vectors | Single-use `Pending` | rt/cpace_test.go + conformance | Experimental: awaiting external review |
 | `Std.Qr`              | Module-exact vs an independent encoder | Pure, TinyGo-clean | rt/qr_test.go + conformance | SOLID |
-| `Sky.Core.Jwt`        | Signature-then-claims + exp/nbf | `alg: none` rejected by ADT | rt/jwt_test.go | SOLID |
+| `Sky.Core.Jwt`        | Header alg pinned + signature-then-claims + exp required | Key floors (HS256 32 bytes, RSA 2048 bits) | tests/Jwt/JwtStrictTest.sky + rt/jwt_strict_test.go | SOLID |
 | `Sky.Core.Task`       | Monad laws + effect tier discipline | Panic gate v0.15.43 | rt/task_test.go + retry_test.go | SOLID |
 | `Std.Ui`              | n/a (DSL) | `fill` asymmetry + `align-self` single-emission + pseudo-class hoist + media-query auto-wrap | `UiFillCssSpec` + `UiAlignSelfSpec` + 39-example sweep | SOLID (v0.15.55-57 close) |
 | `Std.Html`            | Compositional generators | Escape contract | Inspection | SOLID |
 | `Std.Live` runtime    | TEA shape + Cmd/Sub monoid | SSE + XSS hardening + input preservation | Many compiler-test specs + 39-example sweep + Playwright | SOLID-with-caveats (password rule docs-only) |
 | `Std.Db`              | n/a | SqlValue + tenant SQL gate + migration checksum | rt/db tests + v0.16.6 gate | SOLID (v0.16.26 close) |
-| `Std.Auth`            | n/a | Typed secret + bcrypt + JWT exp/nbf | rt/auth_test.go | SOLID-with-gap (no Argon2id) |
+| `Std.Auth`            | n/a | Typed secret + Argon2id + sign-in limits + strict HS256 verify | rt/auth_hardening_test.go + rt/jwt_strict_test.go | SOLID |
 
 ### 7.2 Overall verdict
 
@@ -1759,12 +1851,9 @@ implementation step OR a clear spec to write.
 
 ### 8.2 Medium priority
 
-**G5. Argon2id password hash variant**.
-* Status: Only bcrypt cost 10 default; cost 12+ available via
-  `hashPasswordCost`. No Argon2id.
-* Action: Surface `Auth.hashPasswordArgon2id` + `verify*` pair
-  backed by `golang.org/x/crypto/argon2`.
-* Effort: 0.5 session.
+**G5. Argon2id password hash variant**. **CLOSED in v0.32.6**:
+`Auth.hashPassword` writes Argon2id, `hashPasswordWith` raises its
+parameters, and `login` upgrades a bcrypt hash on sign-in (§5.4).
 
 **G6. Ed25519 / X25519 in Crypto module**. **CLOSED in v0.27.0**:
 `Std.Crypto.Sign` (Ed25519), `Std.Crypto.Kx` (X25519, low-order refusal) and

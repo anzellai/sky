@@ -43,9 +43,14 @@ withBasicAuth =
     Ffi.kernel "Middleware_withBasicAuth"
 
 
--- | `withRateLimit key requestsPerWindow windowSeconds handler`
--- — per-IP fixed-window rate limit.  `key` is a label for the
--- limiter (so multiple middlewares can share or partition).
+-- | `withRateLimit key capacity refillPerSecond handler` — a
+-- per-client (`Server.clientIp`: the peer, or the rightmost untrusted
+-- `X-Forwarded-For` hop from a trusted proxy) token bucket; at most
+-- 100 000 clients per key. Each client may send `capacity` requests
+-- in a burst, and the bucket refills at `refillPerSecond` requests a
+-- second. A request over the limit gets `429` with `Retry-After: 1`.
+-- `key` is a label for the limiter (so multiple middlewares can
+-- share or partition).
 withRateLimit : String -> Int -> Int -> Handler -> Handler
 withRateLimit =
     Ffi.kernel "Middleware_withRateLimit"

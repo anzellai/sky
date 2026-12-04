@@ -11,8 +11,9 @@
 -- `includeSubDomains`: every subdomain must serve HTTPS too, so add it only
 -- when that is true. `off` sends no header.
 --
--- The header is sent only on a response over HTTPS (TLS, or a trusted proxy
--- that says the client used HTTPS). Over plain HTTP a browser ignores it.
+-- The header is sent only on a production response over HTTPS (TLS, or
+-- `X-Forwarded-Proto: https` from any peer: a browser ignores HSTS over plain
+-- HTTP).
 module Std.Hsts exposing (Hsts, on, subdomains, off, header)
 
 import Sky.Core.String as String

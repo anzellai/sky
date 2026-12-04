@@ -551,22 +551,27 @@ payload = Jwt.decode (Jwt.hs256 secret) now token
 -- → Result Error String (the verified payload JSON)
 ```
 
-`encode` / `decode` support `HS256` (HMAC) and `RS256` (RSA — what
-GitHub Apps and service accounts sign with). `decode` verifies the
-signature *and* the `exp` / `nbf` claims against the `now` you pass
-(unix seconds), then returns the payload JSON — decode it further
-with `Sky.Core.Json.Decode`.
+`encode` / `decode` support `HS256` (HMAC), `RS256` (RSA, what GitHub Apps
+and service accounts sign with) and `EdDSA` (Ed25519). `decode` checks that
+the header `alg` is the algorithm you pass, verifies the signature, requires
+`exp`, and checks `exp` / `nbf` against the `now` you pass (unix seconds).
+It then returns the payload JSON. Decode it further with
+`Sky.Core.Json.Decode`. `decodeWith` adds `aud` / `iss` checks and a clock
+skew leeway. Since v0.32.6 an HS256 secret must be at least 32 bytes and an
+RSA key at least 2048 bits.
 
 | Function | Type | Notes |
 |---|---|---|
-| `Jwt.hs256` | `Secret -> Algorithm` | HMAC-SHA256; the shared secret |
-| `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`. Verify with `Jwt.rs256Verify` (the public key, a `String`) |
+| `Jwt.hs256` | `Secret -> Algorithm` | HMAC-SHA256; the shared secret, at least 32 bytes |
+| `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`, at least 2048 bits. Verify with `Jwt.rs256Verify` (the public key, a `String`) |
+| `Jwt.eddsa` | `Sign.SecretKey -> Algorithm` | Ed25519; the `Std.Crypto.Sign` secret key, to `encode`. Verify with `Jwt.eddsaVerify` (a `Sign.PublicKey`) |
 | `Jwt.claims` | `Claims` | An empty claim set |
 | `Jwt.issuer` / `subject` / `audience` / `jwtId` | `String -> Claims -> Claims` | Registered string claims (`iss`/`sub`/`aud`/`jti`) |
 | `Jwt.expiresAt` / `notBefore` / `issuedAt` | `Int -> Claims -> Claims` | Registered time claims (`exp`/`nbf`/`iat`), unix seconds |
 | `Jwt.withClaim` | `String -> JsonEnc.Value -> Claims -> Claims` | Any custom claim |
 | `Jwt.encode` | `Algorithm -> Claims -> Result Error String` | Sign a token |
-| `Jwt.decode` | `Algorithm -> Int -> String -> Result Error String` | Verify signature + `exp`/`nbf`; → payload JSON |
+| `Jwt.decode` | `Algorithm -> Int -> String -> Result Error String` | Verify header `alg`, signature, `exp` (required) and `nbf`; → payload JSON |
+| `Jwt.decodeWith` | `DecodeOptions -> Algorithm -> Int -> String -> Result Error String` | `decode` with `aud` / `iss` checks, `requireExpiry` and a leeway (0 to 300 s) |
 
 ### `Encoding` — base64, base32, URL, hex
 
@@ -1635,7 +1640,7 @@ library; other systems return `Err Unavailable`.
 These are big enough to deserve their own pages:
 
 - **[Std.Db overview](skydb/overview.md)** — SQLite + Postgres, one API
-- **[Std.Auth overview](skyauth/overview.md)** — bcrypt, JWT, register / login
+- **[Std.Auth overview](skyauth/overview.md)** — Argon2id, JWT, register / login
 - **[Std.Log](#stdlog)** — see below
 
 ### `Std.Codec` + `Std.Db.Store` — codec-driven persistence (v0.19)
@@ -2464,7 +2469,7 @@ token =
         )
 
 verified : Result Error String   -- raw JSON claims string
-verified = Auth.verifyTokenWithAlgorithm (Jwt.hs256 (Secret.fromString "secret")) now token
+verified = Auth.verifyTokenWithAlgorithm (Jwt.hs256 (Secret.fromString "a-secret-of-at-least-32-bytes-long")) now token
 ```
 
 ### `Std.Time` `*Utc` infallible companions
@@ -3021,7 +3026,7 @@ Full reference, surface-coverage table, known limitations: [Sky.Ui overview](sky
 ```elm
 import Sky.Http.RateLimit as RateLimit
 
-if RateLimit.allow "login" clientIp 5 1 then
+if RateLimit.allow "login" (Server.clientIp req) 5 1 then
     handleLogin req
 else
     Task.succeed (Server.withStatus 429 (Server.text "too many attempts"))
@@ -3029,10 +3034,11 @@ else
 
 `allow : String -> String -> Int -> Int -> Bool` — try to consume
 one token from a token-bucket keyed by `(name, key)`. Arguments
-are `name` (limiter label), `key` (typically the client IP),
+are `name` (limiter label), `key` (typically `Server.clientIp req`),
 `capacity` (bucket size), `refillPerSec` (refill rate). Returns
 `True` when the request is allowed, `False` when the bucket is
-empty. For declarative wiring use `Middleware.withRateLimit`.
+empty. One limiter keeps at most 100 000 keys (least recently used
+first out). For declarative wiring use `Middleware.withRateLimit`.
 
 ### `Middleware` — composable handler wrappers
 
@@ -3044,7 +3050,7 @@ with `|>` or by nesting via `Server.use`.
 | `withCors` | `List String -> Handler -> Handler` — allowed-origin list |
 | `withLogging` | `Handler -> Handler` — `method path status duration` to stdout |
 | `withBasicAuth` | `String -> String -> Handler -> Handler` — `username password handler` |
-| `withRateLimit` | `String -> Int -> Int -> Handler -> Handler` — `key requestsPerWindow windowSeconds handler` (per-IP fixed window) |
+| `withRateLimit` | `String -> Int -> Int -> Handler -> Handler` — `key capacity refillPerSecond handler` (per-client token bucket on `Server.clientIp`: the peer, or the rightmost untrusted `X-Forwarded-For` hop from a trusted proxy. At most 100 000 clients per key.) |
 
 ```elm
 import Sky.Http.Middleware as Middleware

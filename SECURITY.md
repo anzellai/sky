@@ -10,12 +10,8 @@ Report privately, through either channel:
 - **GitHub Security Advisory** (preferred) — open a private report at
   <https://github.com/anzellai/sky/security/advisories/new>. This keeps the
   discussion private with the maintainer until a fix is ready.
-- **Email** — `security@sky-lang.org`
-
-  > ⚠️ **Placeholder — maintainer to confirm.** Verify this address is
-  > monitored (or replace it with the real disclosure contact) before relying
-  > on it. If in doubt, use the GitHub Security Advisory link above, which does
-  > not depend on an email inbox.
+- **Email** — `hello+security@sky-lang.org`. Use it when you cannot use
+  GitHub. Do not put details of the issue in the subject line.
 
 Please include, as far as you can:
 
@@ -42,8 +38,14 @@ security fixes.
 
 | Version | Supported |
 |---|---|
-| Latest 0.x line (currently **v0.32.x**) | ✅ |
+| Latest 0.x line (currently **v0.32.x**, from v0.32.6) | ✅ |
+| Earlier v0.32 patches (v0.32.0 to v0.32.5) | ❌ (upgrade to v0.32.6 or later: it is a security release) |
 | Any older 0.x release | ❌ (upgrade to the latest) |
+
+Each release from v0.32.6 carries build provenance and SBOM attestations.
+[`docs/security/README.md`](docs/security/README.md) shows how to verify an
+archive, lists the security defaults of a Sky app, and states the threat
+model.
 
 See [`VERSIONING.md`](VERSIONING.md) for the full versioning and release policy,
 and [`CHANGELOG.md`](CHANGELOG.md) for released security fixes (look for
