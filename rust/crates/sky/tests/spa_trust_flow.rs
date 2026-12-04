@@ -119,6 +119,10 @@ fn app(arms: &[&str], extra: &str) -> String {
             "        Delete ->\n            ( { model | note = idOf model.user ++ System.getenvOr \"S\" \"\" }, Cmd.none )\n",
         ),
         (
+            "ReadFile",
+            "        ReadFile ->\n            ( model, Cmd.perform (File.readFile \"notes.txt\") FileRead )\n\n        FileRead _ ->\n            ( model, Cmd.none )\n",
+        ),
+        (
             "Save",
             "        Typed s ->\n            ( { model | draft = s }, Cmd.none )\n\n        Save ->\n            ( { model | note = model.draft ++ System.getenvOr \"S\" \"\" }, Cmd.none )\n",
         ),
@@ -135,6 +139,7 @@ fn app(arms: &[&str], extra: &str) -> String {
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.File as File
 import Sky.Core.Http as Http
 import Sky.Core.System as System
 import Std.App as App
@@ -164,6 +169,8 @@ type Msg
     | Delete
     | Typed String
     | Save
+    | ReadFile
+    | FileRead (Result Error String)
     | Noop
 
 
@@ -230,6 +237,35 @@ fn an_unguarded_http_arm_fails_naming_the_msg_the_effect_and_both_fixes() {
     );
     assert!(t.contains("|> App.withGuard guard"), "{t}");
     assert!(t.contains("|> App.withPublicRpc [ \"Fetch\" ]"), "{t}");
+}
+
+/// v0.32.6 P1b part A1: server files are a guarded effect, like the
+/// database. Before, an unguarded arm that read or wrote a server file built
+/// with no error: any client could call it.
+#[test]
+fn an_unguarded_file_arm_fails_and_a_guard_or_public_listing_builds() {
+    let t = fails("authz-file", &app(&["ReadFile"], ""));
+    assert!(
+        t.contains("the server arm `ReadFile` reaches server files (Std.File)"),
+        "{t}"
+    );
+    assert!(t.contains("|> App.withPublicRpc [ \"ReadFile\" ]"), "{t}");
+    let dir = passes(
+        "file-guarded",
+        &app(
+            &["ReadFile", "LogIn"],
+            "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
+        ),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let dir = passes(
+        "file-public",
+        &app(
+            &["ReadFile"],
+            "        |> App.withPublicRpc [ \"ReadFile\" ]\n",
+        ),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -343,7 +379,7 @@ fn the_trust_report_lists_arms_trusted_fields_and_shipped_fields() {
         "session (read from the signed cookie, never from a request): user",
         "public RPCs (App.withPublicRpc): LogIn",
         "client input (App.withClientInput): Echo",
-        "  LogIn\n    allowed by: anyone (App.withPublicRpc)\n",
+        "  LogIn\n    allowed by: anyone (App.withPublicRpc, the guard still runs)\n",
         "  Echo\n    allowed by: the guard (App.withGuard)\n",
         "    client model fields it reads: owner\n",
         "  Save\n    allowed by: the guard (App.withGuard)\n",

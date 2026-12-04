@@ -662,7 +662,8 @@ sky run src/Main.sky [-- args]   # build + run; args after -- reach System.args 
 sky check src/Main.sky           # type-check + go build  (≡ sky build)
 sky check --format json src/Main.sky   # NDJSON diagnostics on stdout (also build / test / fmt --check)
 sky watch src/Main.sky           # file-watch rebuild + restart
-sky verify                       # project pre-release gate: fmt + check + build + stores + tests
+sky verify                       # project pre-release gate: fmt + check + build + stores + audit + tests
+sky audit [--offline] [--no-build]   # govulncheck + OSV (pinned, SHA-256 checked) over the app's generated Go; refuses a Go toolchain with a stdlib advisory
 sky fmt src/Main.sky             # opinionated formatter (idempotent)
 sky test tests/MyTest.sky        # Sky.Test runner (SKY_TEST_JSON=<path> → per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage[=dir]   # + function and case-arm coverage → .sky-coverage/

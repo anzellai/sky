@@ -765,7 +765,8 @@ sky build src/Main.sky       # compile → sky-out/app
 sky run src/Main.sky [-- args] # build + run; args after -- reach System.args (--profile for runtime CPU/mem/hang profiling)
 sky check src/Main.sky       # type-check + go build (keeps no binary — but DOES compile)
 sky check --format json src/Main.sky   # NDJSON diagnostics on stdout, for CI and tools (also build / test / fmt --check)
-sky verify                   # one-shot project gate: fmt + check + build + stores + tests
+sky verify                   # one-shot project gate: fmt + check + build + stores + audit + tests
+sky audit                    # known vulnerabilities in the app's generated Go (govulncheck + OSV); names the fix
 sky test tests/MyTest.sky    # Sky.Test runner (SKY_TEST_JSON=<path> also writes a per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage   # + which functions and case arms ran → .sky-coverage/
 sky coverage report [--by-module] [--format json] [--all]   # the coverage per Sky module, function, case arm
@@ -884,8 +885,9 @@ re-sends it every visit.
 
 Run `sky verify` before you consider a change done — it runs fmt-clean +
 type-check + production build + a Store check (when the entry exposes `db`, no
-Store builder names an unknown column) + every `tests/*.sky` suite, and exits
-non-zero on any failure.
+Store builder names an unknown column) + `sky audit` (no known vulnerability
+in the generated Go, its `sky add` modules or the Go toolchain; it needs the
+network) + every `tests/*.sky` suite, and exits non-zero on any failure.
 
 **Test mode and mocks (offline scenario tests).** A project with a `.env.test`
 file runs `sky test` in test mode: outbound HTTP is mocked, a `[database]`

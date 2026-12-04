@@ -48,6 +48,7 @@ mod ai_device;
 mod ai_doctor;
 mod ai_project;
 mod app_url;
+mod audit;
 mod bundled;
 mod json_out;
 mod leg_plan;
@@ -380,6 +381,8 @@ fn dispatch(args: &[String]) -> ExitCode {
         Some("doctor") => cmd_doctor(&args[1..]),
         Some("upgrade-claude") => cmd_upgrade_claude(&args[1..]),
         Some("verify") => cmd_verify(&args[1..]),
+        // v0.32.6 P1b: known vulnerabilities in the app's generated Go.
+        Some("audit") => audit::cmd_audit(&args[1..]),
         // Bundled-app verbs: build + spawn a bundled Sky/Go app from the repo
         // tree (`console`/`console-serve`/`doc --serve`/`doc --tui`).
         Some("console") => cmd_console(&args[1..]),
@@ -14239,6 +14242,9 @@ main =
         println!();
         println!("One DATABASE_URL wires app data + sessions + analytics + telemetry into");
         println!("one Postgres. For a quick run without Docker, switch to sqlite in sky.toml.");
+        println!();
+        println!("Before each deploy: sky verify   # fmt, check, stores, tests and `sky audit`");
+        println!("(`sky audit` checks the app's Go for known vulnerabilities: govulncheck + OSV)");
     } else {
         println!("Next: cd {name} && sky run src/Main.sky   # SQLite + in-memory, zero setup");
         println!();
@@ -18390,7 +18396,36 @@ fn run_all_checks(root: &Path) -> Vec<Finding> {
     out.extend(check_path_deps(root));
     out.extend(check_ignore_hygiene(root));
     out.extend(check_ai(root));
+    out.extend(check_audit(root));
     out
+}
+
+/// v0.32.6 P1b: the last `sky audit` of the current build
+/// (`sky-out/sky-audit.json`), read offline. Nothing to say with no build or
+/// no audit yet (`sky verify` runs it).
+fn check_audit(root: &Path) -> Vec<Finding> {
+    match audit::doctor_status(root) {
+        None | Some(audit::DoctorStatus::Passed) => Vec::new(),
+        Some(audit::DoctorStatus::Stale(why)) => vec![Finding {
+            check: "audit-stale",
+            severity: Severity::Warn,
+            message: format!("the last `sky audit` does not cover this build ({why})"),
+            hint: "run `sky audit` (govulncheck + OSV over the app's Go modules); \
+                   `sky verify` runs it too"
+                .to_string(),
+            fix: None,
+        }],
+        Some(audit::DoctorStatus::Failed(lines)) => vec![Finding {
+            check: "audit-failed",
+            severity: Severity::Error,
+            message: format!(
+                "the last `sky audit` of this build did not pass:\n     {}",
+                lines.join("\n     ")
+            ),
+            hint: "apply the fix each line names, then run `sky audit` again".to_string(),
+            fix: None,
+        }],
+    }
 }
 
 /// A project under git must ignore `.sky/` (the dev console writes
@@ -19034,7 +19069,11 @@ fn cmd_verify(args: &[String]) -> ExitCode {
              1. fmt     — every .sky file is already `sky fmt`-clean\n  \
              2. check   — type-checks + `go build`s (the production build)\n  \
              3. stores  — when the entry exposes `db`, no Store builder problem\n  \
-             4. test    — every tests/*.sky suite passes\n\n\
+             4. audit   — `sky audit`: no known vulnerability in the generated Go\n  \
+             \x20           (govulncheck + OSV, and the Go toolchain's own advisories)\n  \
+             5. test    — every tests/*.sky suite passes\n\n\
+             --offline     the audit checks nothing and fails (\"not checked\")\n\
+             --skip-audit  leave the audit out, said in the output (not a release gate)\n\n\
              In the compiler repo, build AND run every example.\n\
              Non-zero exit if any phase fails."
         );
@@ -19047,7 +19086,14 @@ fn cmd_verify(args: &[String]) -> ExitCode {
     // project and there's no examples/ sweep to run. (A named example, or the
     // compiler repo's examples/ dir, keeps the build+run sweep below.)
     if let Some(dir) = single_project_target(&cwd, positional.first().map(String::as_str)) {
-        return verify_project_gate(&dir, out_override);
+        let audit = if args.iter().any(|a| a == "--skip-audit") {
+            VerifyAudit::Skip
+        } else if args.iter().any(|a| a == "--offline") {
+            VerifyAudit::Offline
+        } else {
+            VerifyAudit::Run
+        };
+        return verify_project_gate(&dir, out_override, audit);
     }
 
     let out_dir_name = out_override.unwrap_or_else(|| "sky-out-rust".to_string());
@@ -19159,14 +19205,25 @@ fn single_project_target(cwd: &Path, target: Option<&str>) -> Option<PathBuf> {
     }
 }
 
-/// The full project pre-release gate (#11): fmt-clean, type-check + build, tests.
-fn verify_project_gate(dir: &Path, out_override: Option<String>) -> ExitCode {
+/// How `sky verify` runs its audit step (v0.32.6 P1b).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VerifyAudit {
+    Run,
+    /// `--offline`: report "not checked" and fail the step.
+    Offline,
+    /// `--skip-audit`: leave it out, and say so.
+    Skip,
+}
+
+/// The full project pre-release gate (#11): fmt-clean, type-check + build,
+/// stores, audit, tests.
+fn verify_project_gate(dir: &Path, out_override: Option<String>, audit: VerifyAudit) -> ExitCode {
     let out_dir_name = out_override.unwrap_or_else(|| "sky-out".to_string());
     let name = dir
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("project");
-    println!("Verifying {name} — fmt, type-check, build, stores, tests\n");
+    println!("Verifying {name} — fmt, type-check, build, stores, audit, tests\n");
 
     let Some(repo_root) = assets_root_for(dir) else {
         eprintln!("  ✗ could not locate the Sky stdlib + runtime");
@@ -19227,7 +19284,8 @@ fn verify_project_gate(dir: &Path, out_override: Option<String>) -> ExitCode {
         wasm: false,
     };
     let report = build_example(&opts);
-    if report.emitted && report.go_build_ok {
+    let built = report.emitted && report.go_build_ok;
+    if built {
         println!("  ✓ check    (type-checks + builds → {out_dir_name}/)");
     } else if !report.emitted {
         println!("  ✗ check    {}", report.note.trim());
@@ -19245,10 +19303,52 @@ fn verify_project_gate(dir: &Path, out_override: Option<String>) -> ExitCode {
     //    it fails the gate here, before a deploy.
     run_verify_stores(dir, &mut failed);
 
-    // 4. tests — run every tests/*.sky suite (only when a build succeeded, so a
+    // 4. audit — govulncheck + OSV over the Go the build generated (v0.32.6
+    //    P1b). A vulnerable app, a Go toolchain with a known standard-library
+    //    advisory, or an audit that could not check fails the step.
+    if built {
+        run_verify_audit(dir, &out_dir_name, audit, &mut failed);
+    }
+
+    // 5. tests — run every tests/*.sky suite (only when a build succeeded, so a
     //    type error isn't reported twice).
     run_verify_tests(dir, &out_dir_name, &mut failed);
     verify_verdict(&failed)
+}
+
+/// `sky verify`'s audit step: [`audit::audit_modules`] over the modules the
+/// check step's build wrote, and the record `sky doctor` reads.
+fn run_verify_audit(dir: &Path, out_dir_name: &str, mode: VerifyAudit, failed: &mut Vec<&str>) {
+    if mode == VerifyAudit::Skip {
+        println!("  – audit    NOT CHECKED (--skip-audit): run `sky audit` before a release");
+        return;
+    }
+    let modules = audit::generated_modules(dir, &[out_dir_name]);
+    let r = audit::audit_modules(dir, &modules, mode == VerifyAudit::Offline);
+    if out_dir_name == "sky-out" {
+        audit::write_record(dir, &modules, &r);
+    }
+    if r.passed() {
+        println!(
+            "  ✓ audit    ({} Go module(s): no known vulnerability)",
+            r.modules
+        );
+    } else {
+        println!(
+            "  ✗ audit    {}",
+            if r.problems.is_empty() {
+                "NOT CHECKED (a gate that could not check has not passed)".to_string()
+            } else {
+                format!(
+                    "{} known vulnerabilit{}",
+                    r.problems.len(),
+                    if r.problems.len() == 1 { "y" } else { "ies" }
+                )
+            }
+        );
+        audit::print_report(&r, "             ");
+        failed.push("audit");
+    }
 }
 
 /// Whether the module header of `src` exposes `name`: listed in its
@@ -20217,6 +20317,7 @@ fn print_help() {
          \x20 doctor [--fix] [-v]  diagnose project / environment health\n\
          \x20 upgrade-claude       refresh ./AGENTS.md + ./CLAUDE.md from the templates\n\
          \x20 verify [target]      build + run each example / the project\n\
+         \x20 audit [project] [--offline] [--no-build]  govulncheck + OSV over the app's generated Go\n\
          \x20 spa-partition <file>  infer Sky.Spa client/server update split (read-only)\n\
          \x20 spa-split <file> --out <dir> [--build|--target <t>] [--broker <url>]  auto-split: generate (+build) the wasm frontend + native backend\n\
          \x20 fuzz  <file> [--target <t>] [--unguided] [--coverage[=dir]] [--forge]  coverage-guided no-panic model fuzz of update; --target web:app etc. adds the differential split oracle; --forge sends forged RPCs to the built backend\n\

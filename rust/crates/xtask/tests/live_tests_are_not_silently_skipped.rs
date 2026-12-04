@@ -85,6 +85,9 @@ const GATED_BY: &[&str] = &[
 /// shape a future silent skip would be written in, so the sites that may use it
 /// are listed rather than left to judgement. A third one is a reviewable diff.
 const NETWORK_SITES: &[&str] = &[
+    // `sky audit` fetches its pinned scanners and asks the Go and OSV
+    // vulnerability databases; an upstream that is down is not a defect here.
+    "crates/sky/tests/audit_flow.rs",
     "crates/sky/tests/cli_verb_flow.rs",
     "crates/sky/tests/ffi_verb_flow.rs",
     "crates/sky/tests/go_build_cache_flow.rs",

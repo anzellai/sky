@@ -116,7 +116,7 @@ main =
             |> App.withFrameAncestors [ "'self'", "https://portal.example.com" ]
             |> App.withConsoleEmbedOrigin "https://ops.example.com"
             |> App.withSession "user"
-            |> App.withPublicRpc [ "Save" ]
+            |> App.withPublicRpc [ "Save", "Picked" ]
             |> App.withClientInput [ "Save", "Picked" ]
             |> App.withRpcErrorDetail
             |> App.withEventRate { perSecond = 21, burst = 61 }
@@ -258,7 +258,8 @@ fn assert_every_builder(json: &str, target: &str) {
         r#""Session": "user""#,
         r#""SessionSet": true"#,
         r#""PublicRpc": [
-    "Save"
+    "Save",
+    "Picked"
   ]"#,
         r#""ClientInput": [
     "Save",

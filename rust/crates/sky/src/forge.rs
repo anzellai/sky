@@ -689,7 +689,7 @@ client input (App.withClientInput): AddNote
 
 Callable server Msgs (POST /_rpc/<Msg>):
   SignIn
-    allowed by: anyone (App.withPublicRpc)
+    allowed by: anyone (App.withPublicRpc, the guard still runs)
     reaches: Db
     client model fields it reads: none
     Msg arguments (client input): name

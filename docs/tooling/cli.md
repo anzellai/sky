@@ -494,7 +494,13 @@ pass its path) and it runs, in order, stopping non-zero on the first failure:
    store fail at run time, so the gate stops it before a deploy. A `db` that
    is not a `Store.Project` is skipped with a note. Any other failure of the
    scratch build fails the step with the build error.
-4. **test** — every `tests/*.sky` suite passes.
+4. **audit** — `sky audit` over the Go the check step generated: no known
+   vulnerability that the app calls, none in a required Go module, and no
+   advisory against the Go toolchain's standard library
+   ([`audit.md`](audit.md)). It needs the network; an audit that could not
+   check fails the step. `--offline` fails it as "not checked",
+   `--skip-audit` leaves it out and prints that it did.
+5. **test** — every `tests/*.sky` suite passes.
 
 ```sh
 sky verify           # gate the current project
@@ -516,6 +522,25 @@ the tests run as usual, and only the entry binary is skipped:
 In the **compiler repo** (a dir with `examples/`), `sky verify` instead builds
 AND runs every example — the runtime smoke sweep. `sky verify --help` documents
 both modes.
+
+### `sky audit [project] [--offline] [--no-build]`
+
+Builds the app, then checks each Go module the build generated (`sky-out/`,
+or `.skyapp/<target>/`, and a Sky.Spa app's backend and `js/wasm` frontend)
+with pinned govulncheck v1.10.0 and OSV-Scanner 2.7.1. It fails on a
+vulnerability the app calls, on a known vulnerability in any required module
+(the runtime's or a `sky add` one), and on an advisory against the standard
+library of the Go toolchain on PATH, and each line names the fix (the Go
+release to install, `sky add <module>@<version>`, or `sky upgrade`). It never
+passes without checking: no network, a module that does not load or a host
+with no pinned scanner fails as "NOT CHECKED". `--offline` checks nothing and
+exits 1; `--no-build` audits the last build. The scanners are fetched once
+into `~/.cache/sky/audit/`, verified against the release gate's pins. See
+[`audit.md`](audit.md).
+
+```sh
+sky install && sky audit     # an app with `sky add` modules
+```
 
 ### `sky check [path]`
 
@@ -824,7 +849,7 @@ additions:
 | `subapp-bin-missing` | warn | `[subapp]` `bin = "..."` paths are executable |
 | `gitignore-secrets` / `gitignore-missing` | warn | in a git work tree, `.gitignore` lists `.sky/` (the dev console writes its secret to `.sky/console-token`, bare hex that secret scanners do not flag) and `.env`; `sky init` writes both, this catches a replaced or hand-written file |
 | `check-smoke` | info | reminder to run `sky check` when build is current |
-| `govulncheck-*` | info | flags govulncheck availability for Go-runtime CVE scanning |
+| `audit-failed` / `audit-stale` | error / warn | the last `sky audit` of this build (`sky-out/sky-audit.json`, read offline) failed or could not check / the build's `go.mod` changed since. A project never audited gets no finding; `sky verify` runs the audit |
 
 The Sky compiler repo also gets `mem-guard` (Info: running
 mem-guard.sh check) — gated to the compiler repo so user projects

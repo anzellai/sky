@@ -91,6 +91,12 @@ Each check has a falsifier (`scripts/ci/supply-chain-falsify.sh`) that plants
 a defect from `tests/security-fixtures/` and requires the check to fail. The
 release runs them every time.
 
+**Audit your own app.** `sky audit` runs the same pinned govulncheck and
+OSV-Scanner over the Go modules your app's build generates (the runtime's
+dependencies and every `sky add` module), and refuses a Go toolchain with a
+known standard-library advisory. `sky verify` runs it as a step. See
+[`../tooling/audit.md`](../tooling/audit.md).
+
 **Verify a release archive.** Each archive has a build provenance attestation
 and two CycloneDX SBOM attestations (the compiler's Rust crates and the Go
 runtime). Both SBOMs are also release assets.
