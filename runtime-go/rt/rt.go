@@ -10161,8 +10161,11 @@ func generateCsrfToken() string {
 // Server.formValue : String -> Request -> String
 func Server_formValue(key any, req any) any {
 	if r, ok := asSkyRequest(req); ok {
-		if r.Form != nil {
-			if v, ok2 := r.Form[fmt.Sprintf("%v", key)]; ok2 {
+		// requestFormFields (uploads.go): a typed handler's Request record
+		// has no form field, so the form is recovered from its body or its
+		// upload set (v0.32.6).
+		if form := requestFormFields(r); form != nil {
+			if v, ok2 := form[fmt.Sprintf("%v", key)]; ok2 {
 				return v
 			}
 		}

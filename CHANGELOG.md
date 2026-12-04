@@ -429,6 +429,9 @@ Found while merging P3 and PB:
 
 ### P7: DoS, uploads, admission
 
+- **Fixed: `Server.formValue` was always "" in a typed handler.** The typed
+  `Request` record has no form field, so the parsed form was lost. It is now
+  read from the url-encoded body or the upload set.
 - **Request bodies have a limit per route kind.** `App.api` and `Server`
   routes take 1 MiB by default (`App.withMaxBody`, `Server.withMaxBody`,
   `Server.withDefaultMaxBody`), a Sky.Spa `/_rpc/<Msg>` 3,000,000 bytes (an
