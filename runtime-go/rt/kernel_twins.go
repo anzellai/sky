@@ -27,9 +27,11 @@ func List_rangeT(lo, hi int) []int {
 	if hi < lo {
 		return []int{}
 	}
-	out := make([]int, 0, hi-lo+1)
-	for i := lo; i <= hi; i++ {
-		out = append(out, i)
+	// A span past the Int range is NumericOverflow; count the elements, since
+	// `i <= hi` never fails when hi is maxInt.
+	out := make([]int, rangeLen(lo, hi))
+	for i := range out {
+		out[i] = lo + i
 	}
 	return out
 }

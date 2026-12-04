@@ -69,6 +69,18 @@
 //! release that has the change, the ledger empties), an entry for a project
 //! the gate does not build, and an entry two times.
 //!
+//! **Rule entries.** An emission change that rewrites one expression shape
+//! everywhere (thousands of lines across every project) is accepted by a named
+//! RULE instead of one entry per line: an `[[accept]]` entry with `rule`,
+//! `project = "*"` and `file = "*"`, and no `old` / `new`. A changed line pair
+//! passes the rule only when the rule's inverse rewrite turns the tree's line
+//! back into the base's line exactly, and at least one rewrite was made. The
+//! one rule, `checked-int-ops` (v0.32.6), reads `rt.AddInt(a, b)`,
+//! `rt.SubInt(a, b)`, `rt.MulInt(a, b)` and `rt.NegInt(a)` back as the native
+//! `(a + b)`, `(a - b)`, `(a * b)` and `(0 - a)` the base emitted for Int
+//! arithmetic ([`undo_checked_int`]). A rule entry no compared file used
+//! fails as unused.
+//!
 //! **The FFI examples.** Their generated surface (`sky-ffi/`, `.skydeps/`) is
 //! gitignored. A project that declares a dependency and has no surface FAILS,
 //! naming the `(cd <dir> && sky install)` that fixes it; `--install` runs that
@@ -1117,6 +1129,134 @@ pub struct Accept {
     pub old: LineMatch,
     pub new: LineMatch,
     pub reason: String,
+    /// A rule entry ([`RULES`]): `project` and `file` are `*`, and `old` /
+    /// `new` are unused.
+    pub rule: Option<String>,
+}
+
+/// The rules an `[[accept]]` entry may name.
+pub const RULES: &[&str] = &["checked-int-ops"];
+
+/// Does `rule` accept the base line `old` becoming the tree line `new`?
+pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
+    match rule {
+        "checked-int-ops" => undo_checked_int(new).is_some_and(|u| u == old),
+        _ => false,
+    }
+}
+
+/// `line` with every v0.32.6 checked Int helper call read back as the native
+/// Go operator the base emitted (`rt.AddInt(a, b)` is `(a + b)`, `rt.NegInt(a)`
+/// is `(0 - a)`), nested calls included; `None` when the line has no such call
+/// or one whose arguments do not parse (a wrong count, unbalanced brackets).
+pub fn undo_checked_int(line: &str) -> Option<String> {
+    let mut changed = false;
+    let out = undo_checked_int_in(line, &mut changed)?;
+    changed.then_some(out)
+}
+
+fn undo_checked_int_in(text: &str, changed: &mut bool) -> Option<String> {
+    const HELPERS: &[(&str, &str, usize)] = &[
+        ("rt.AddInt(", "+", 2),
+        ("rt.SubInt(", "-", 2),
+        ("rt.MulInt(", "*", 2),
+        ("rt.NegInt(", "-", 1),
+    ];
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let at_boundary = i == 0 || {
+            let c = bytes[i - 1];
+            !(c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
+        };
+        let hit = at_boundary
+            .then(|| HELPERS.iter().find(|(h, _, _)| text[i..].starts_with(h)))
+            .flatten();
+        if let Some((h, op, arity)) = hit {
+            let open = i + h.len();
+            let (args, close) = split_call_args(text, open)?;
+            if args.len() != *arity {
+                return None;
+            }
+            let args: Vec<String> = args
+                .iter()
+                .map(|a| undo_checked_int_in(a.trim(), changed))
+                .collect::<Option<_>>()?;
+            *changed = true;
+            if *arity == 1 {
+                out.push_str(&format!("(0 - {})", args[0]));
+            } else {
+                out.push_str(&format!("({} {op} {})", args[0], args[1]));
+            }
+            i = close + 1;
+            continue;
+        }
+        // Copy a string or rune literal whole, so a helper name inside one is
+        // never read as a call.
+        let c = bytes[i];
+        if c == b'"' || c == b'\'' || c == b'`' {
+            let end = literal_end(text, i)?;
+            out.push_str(&text[i..=end]);
+            i = end + 1;
+            continue;
+        }
+        let ch = text[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    Some(out)
+}
+
+/// The top-level, comma-separated arguments of the call whose `(` ends just
+/// before `open`, and the index of its closing `)`.
+fn split_call_args(text: &str, open: usize) -> Option<(Vec<&str>, usize)> {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    let mut start = open;
+    let mut args = Vec::new();
+    let mut i = open;
+    while i < text.len() {
+        match bytes[i] {
+            b'"' | b'\'' | b'`' => {
+                i = literal_end(text, i)? + 1;
+                continue;
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' if depth > 0 => depth -= 1,
+            b')' => {
+                args.push(&text[start..i]);
+                return Some((args, i));
+            }
+            b',' if depth == 0 => {
+                args.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The index of the closing quote of the Go string or rune literal that
+/// opens at `at`.
+fn literal_end(text: &str, at: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let q = bytes[at];
+    let mut i = at + 1;
+    while i < text.len() {
+        let c = bytes[i];
+        if c == b'\\' && q != b'`' {
+            i += 2;
+            continue;
+        }
+        if c == q {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// The entries of the ledger text. A subset of TOML: `[[accept]]` tables of
@@ -1132,6 +1272,7 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
         "new",
         "new_sha256",
         "reason",
+        "rule",
     ];
     const REQUIRED: &[&str] = &["base_tag", "project", "file", "reason"];
     let mut out = Vec::new();
@@ -1147,27 +1288,54 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
                 return Err(format!("{LEDGER}:{line}: the entry has no `{k}`"));
             }
         }
-        let mut side = |k: &str| -> Result<LineMatch, String> {
-            let hk = format!("{k}_sha256");
-            match (m.remove(k), m.remove(&hk)) {
-                (Some(t), None) => Ok(LineMatch::Text(t)),
-                (None, Some(h))
-                    if h.len() == 64
-                        && h.bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
-                {
-                    Ok(LineMatch::Sha256(h))
+        let rule = m.remove("rule");
+        let (old, new) = match &rule {
+            Some(r) => {
+                if !RULES.contains(&r.as_str()) {
+                    return Err(format!(
+                        "{LEDGER}:{line}: unknown rule `{r}` (the rules: {})",
+                        RULES.join(", ")
+                    ));
                 }
-                (None, Some(_)) => Err(format!(
-                    "{LEDGER}:{line}: `{hk}` is not 64 lower-case hex digits"
-                )),
-                _ => Err(format!(
-                    "{LEDGER}:{line}: the entry needs exactly one of `{k}` and `{hk}`"
-                )),
+                if ["old", "old_sha256", "new", "new_sha256"]
+                    .iter()
+                    .any(|k| m.contains_key(*k))
+                    || m.get("project").map(String::as_str) != Some("*")
+                    || m.get("file").map(String::as_str) != Some("*")
+                {
+                    return Err(format!(
+                        "{LEDGER}:{line}: a rule entry has `project = \"*\"`, \
+                         `file = \"*\"` and no `old` / `new`"
+                    ));
+                }
+                (
+                    LineMatch::Text(String::new()),
+                    LineMatch::Text(format!("rule {r}")),
+                )
+            }
+            None => {
+                let mut side = |k: &str| -> Result<LineMatch, String> {
+                    let hk = format!("{k}_sha256");
+                    match (m.remove(k), m.remove(&hk)) {
+                        (Some(t), None) => Ok(LineMatch::Text(t)),
+                        (None, Some(h))
+                            if h.len() == 64
+                                && h.bytes()
+                                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+                        {
+                            Ok(LineMatch::Sha256(h))
+                        }
+                        (None, Some(_)) => Err(format!(
+                            "{LEDGER}:{line}: `{hk}` is not 64 lower-case hex digits"
+                        )),
+                        _ => Err(format!(
+                            "{LEDGER}:{line}: the entry needs exactly one of `{k}` and `{hk}`"
+                        )),
+                    }
+                };
+                (side("old")?, side("new")?)
             }
         };
-        let old = side("old")?;
-        let new = side("new")?;
         let mut take = |k: &str| m.remove(k).unwrap_or_default();
         let e = Accept {
             line,
@@ -1177,6 +1345,7 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
             old,
             new,
             reason: take("reason"),
+            rule,
         };
         for (k, v) in [
             ("base_tag", &e.base_tag),
@@ -1292,7 +1461,7 @@ pub fn ledger_problems(ledger: &[Accept], labels: &[String]) -> Vec<String> {
                 e.line, e.base_tag
             ));
         }
-        if !labels.iter().any(|l| *l == e.project) {
+        if e.rule.is_none() && !labels.iter().any(|l| *l == e.project) {
             out.push(format!(
                 "{LEDGER}:{}: the gate builds no project `{}`",
                 e.line, e.project
@@ -1333,10 +1502,17 @@ pub fn accepted(
         }
         let hit = ledger.iter().position(|e| {
             e.base_tag == BASE_TAG
+                && e.rule.is_none()
                 && e.project == project
                 && e.file == file
                 && e.old.matches(x)
                 && e.new.matches(y)
+        });
+        // A line no exact entry names may pass a rule entry.
+        let hit = hit.or_else(|| {
+            ledger.iter().position(|e| {
+                e.base_tag == BASE_TAG && e.rule.as_deref().is_some_and(|r| rule_accepts(r, x, y))
+            })
         });
         match hit {
             Some(j) => {
@@ -1370,7 +1546,10 @@ pub fn unused_entries(ledger: &[Accept], used: &[bool], compared: &[String]) -> 
     ledger
         .iter()
         .zip(used)
-        .filter(|(e, u)| !**u && compared.iter().any(|c| *c == e.project))
+        .filter(|(e, u)| {
+            !**u && (compared.iter().any(|c| *c == e.project)
+                || (e.rule.is_some() && !compared.is_empty()))
+        })
         .map(|(e, _)| {
             format!(
                 "{LEDGER}:{}: unused entry: {} {} has no such difference from the base; \
@@ -1558,6 +1737,61 @@ mod tests {
             "{probs:?}"
         );
         assert!(probs.iter().any(|p| p.contains("two times")), "{probs:?}");
+    }
+
+    fn rule_entry(rule: &str) -> String {
+        format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\n\
+             rule = \"{rule}\"\nreason = \"proved by a test\"\n"
+        )
+    }
+
+    #[test]
+    fn the_checked_int_rule_reads_the_helpers_back_as_native_operators() {
+        let u = |s: &str| undo_checked_int(s);
+        assert_eq!(
+            u("return rt.AddInt(a, 1)").as_deref(),
+            Some("return (a + 1)")
+        );
+        assert_eq!(
+            u("x := rt.MulInt(rt.SubInt(f(a, b), c), rt.NegInt(d[i]))").as_deref(),
+            Some("x := ((f(a, b) - c) * (0 - d[i]))")
+        );
+        assert_eq!(
+            u(r#"s := "rt.AddInt(a, b)" + rt.String(rt.AddInt(n, 2))"#).as_deref(),
+            Some(r#"s := "rt.AddInt(a, b)" + rt.String((n + 2))"#)
+        );
+        // No helper, a wrong arity, or a prefix that is another name: no rule.
+        assert_eq!(u("return (a + 1)"), None);
+        assert_eq!(u("rt.AddInt(a)"), None);
+        assert_eq!(u("myrt.AddInt(a, b)"), None);
+        assert_eq!(u("rt.AddInt(a, b"), None);
+    }
+
+    #[test]
+    fn a_rule_entry_accepts_only_its_rewrite_and_is_used() {
+        let l = parse_ledger(&rule_entry("checked-int-ops")).unwrap();
+        assert!(ledger_problems(&l, &["p".to_string()]).is_empty());
+        let mut used = vec![false];
+        let base = "a\nreturn (x + y)\nz := (0 - w)\n";
+        let tree = "a\nreturn rt.AddInt(x, y)\nz := rt.NegInt(w)\n";
+        assert_eq!(accepted("p", "main.go", base, tree, &l, &mut used), Ok(2));
+        assert!(used[0]);
+        // Any other change on the line fails, even next to a helper call.
+        let mut used = vec![false];
+        let other = "a\nreturn rt.AddInt(x, z)\nz := rt.NegInt(w)\n";
+        assert!(accepted("p", "main.go", base, other, &l, &mut used).is_err());
+        // An unused rule entry fails when anything was compared.
+        assert_eq!(unused_entries(&l, &[false], &["p".to_string()]).len(), 1);
+        assert!(unused_entries(&l, &[false], &[]).is_empty());
+        // A rule entry must be `*` / `*` with no lines, and a known rule.
+        for bad in [
+            rule_entry("no-such-rule"),
+            rule_entry("checked-int-ops").replace("project = \"*\"", "project = \"p\""),
+            format!("{}old = \"x\"\n", rule_entry("checked-int-ops")),
+        ] {
+            assert!(parse_ledger(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

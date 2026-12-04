@@ -4769,6 +4769,12 @@ impl<'a> Ctx<'a> {
                     let w = self.widen(x);
                     return call_rt("rt.Negate", vec![w], GoTy::Any);
                 }
+                // Int negation is CHECKED (v0.32.6 P6): `-minInt` has no Int.
+                // `rt.NegInt` is inlinable, so a literal operand still folds
+                // in the Go compiler.
+                if ty == GoTy::Bare(Prim::Int) {
+                    return call_rt("rt.NegInt", vec![x], ty);
+                }
                 GoExpr::new(
                     GoExprKind::Binary(
                         GoBin::Sub,
@@ -8885,6 +8891,15 @@ impl<'a> Ctx<'a> {
                     // (no fusion), so both stay native.
                     let float_arith =
                         l.ty == GoTy::Bare(Prim::Float) && matches!(op, "+" | "-" | "*");
+                    // Int `+`/`-`/`*` is CHECKED (v0.32.6 P6): a result outside
+                    // the 64-bit range is the classified NumericOverflow, never a
+                    // wrapped number. Both operands are Go `int` here, so the
+                    // typed `rt.AddInt(int, int) int` (inlinable) takes them as
+                    // they are: no operand is boxed and nothing is narrowed (doc
+                    // 14: no narrowing site added).
+                    if both_prim && l.ty == GoTy::Bare(Prim::Int) && matches!(op, "+" | "-" | "*") {
+                        return checked_int_binop(op, l, r);
+                    }
                     if both_prim && !float_arith {
                         let ty = if is_cmp(op) {
                             GoTy::Bare(Prim::Bool)
@@ -12129,6 +12144,10 @@ fn kernel_typed_return_twin(go: &str, nargs: usize) -> Option<TypedTwin> {
         ("rt.Math_min", 2) => twin("rt.Math_minT", vec![Some(int()), Some(int())], int()),
         ("rt.Math_max", 2) => twin("rt.Math_maxT", vec![Some(int()), Some(int())], int()),
         ("rt.Basics_modBy", 2) => twin("rt.Basics_modByT", vec![Some(int()), Some(int())], int()),
+        ("rt.Math_wrapAdd", 2) => twin("rt.Math_wrapAddT", vec![Some(int()), Some(int())], int()),
+        ("rt.Math_wrapSub", 2) => twin("rt.Math_wrapSubT", vec![Some(int()), Some(int())], int()),
+        ("rt.Math_wrapMul", 2) => twin("rt.Math_wrapMulT", vec![Some(int()), Some(int())], int()),
+        ("rt.Math_wrapNegate", 1) => twin("rt.Math_wrapNegateT", vec![Some(int())], int()),
         ("rt.List_range", 2) => twin(
             "rt.List_rangeT",
             vec![Some(int()), Some(int())],
@@ -12402,6 +12421,25 @@ fn coerce_to_str(e: GoExpr) -> GoExpr {
         },
         GoTy::Bare(Prim::Str),
     )
+}
+
+/// A checked Int `+`/`-`/`*` over two Go `int` operands (v0.32.6 P6): the
+/// typed runtime helper `rt.AddInt` / `rt.SubInt` / `rt.MulInt` checks the
+/// result and raises the classified NumericOverflow
+/// (runtime-go/rt/int_checked.go). Nothing is folded here: the helpers are
+/// inlinable, so the Go compiler folds two constant operands itself, and two
+/// literals whose result does not fit still build (Go rejects an overflowing
+/// constant expression, which `9223372036854775807 + 1` was before) and fail
+/// loudly when they run. Each new call stands exactly where the native
+/// operator stood, which `xtask emit-diff`'s `checked-int-ops` rule reads back.
+fn checked_int_binop(op: &str, l: GoExpr, r: GoExpr) -> GoExpr {
+    let int = GoTy::Bare(Prim::Int);
+    let helper = match op {
+        "+" => "rt.AddInt",
+        "-" => "rt.SubInt",
+        _ => "rt.MulInt",
+    };
+    call_rt(helper, vec![l, r], int)
 }
 
 fn go_binop(op: &str) -> Option<GoBin> {

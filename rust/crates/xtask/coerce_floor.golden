@@ -719,7 +719,9 @@
 #   their pre-P3 content, `--only=00-standard-libs,36-composite-server,
 #   70-ai-synthetic` measures 102 / 148 / 352, the golden. Every new token
 #   sits in a `Sky_Core_Jwt_*` or `Sky_Core_Crypto_*__cafInit` function. No
-#   adapter or dispatch site.
+#   adapter or dispatch site. The P6 checked Int change (`rt.AddInt` and the
+#   other typed helpers, no narrowing) leaves every row as it was: the full
+#   census with it measured exactly these eleven rows moved.
 00-standard-libs	adapter=0	dispatch=0	narrow=109
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=5

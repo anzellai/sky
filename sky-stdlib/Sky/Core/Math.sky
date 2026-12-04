@@ -42,6 +42,10 @@ module Sky.Core.Math exposing
     , inf
     , nan
     , isNaN
+    , wrapAdd
+    , wrapSub
+    , wrapMul
+    , wrapNegate
     )
 
 import Sky.Ffi as Ffi
@@ -51,6 +55,43 @@ import Sky.Ffi as Ffi
 abs : Int -> Int
 abs =
     Ffi.kernel "Math_abs"
+
+
+-- | Int arithmetic is checked: `+`, `-`, `*`, `^` and unary minus whose
+-- result is outside -9223372036854775808 to 9223372036854775807 fail as the
+-- classified NumericOverflow, never a wrapped number. `wrapAdd`, `wrapSub`,
+-- `wrapMul` and `wrapNegate` are the same operations with two's-complement
+-- wrap-around, for code that wants it: a hash, a checksum, a seed.
+--
+--     djb2 : String -> Int
+--     djb2 s =
+--         String.foldl
+--             (\c h -> Math.wrapAdd (Math.wrapMul h 33) (Char.toCode c))
+--             5381
+--             s
+wrapAdd : Int -> Int -> Int
+wrapAdd =
+    Ffi.kernel "Math_wrapAdd"
+
+
+-- | `a - b` with wrap-around: `wrapSub -9223372036854775808 1` is
+-- 9223372036854775807.
+wrapSub : Int -> Int -> Int
+wrapSub =
+    Ffi.kernel "Math_wrapSub"
+
+
+-- | `a * b` with wrap-around: the low 64 bits of the product.
+wrapMul : Int -> Int -> Int
+wrapMul =
+    Ffi.kernel "Math_wrapMul"
+
+
+-- | `-a` with wrap-around: `wrapNegate -9223372036854775808` is
+-- -9223372036854775808.
+wrapNegate : Int -> Int
+wrapNegate =
+    Ffi.kernel "Math_wrapNegate"
 
 
 -- min / max work on any comparable type (see `List.sort`): the smaller /

@@ -329,7 +329,50 @@ Found while merging P3 and PB:
 
 ### P6: Checked Int and CAF
 
-<!-- P6: pending -->
+- **Int arithmetic is checked.** An `Int` is 64 bits. When the exact result
+  of `+`, `-`, `*`, `^` or unary minus is outside -9223372036854775808 to
+  9223372036854775807, the program fails with the classified
+  `NumericOverflow` (a 500 for the request in a server, exit 1 in a CLI). It
+  used to wrap silently: `9223372036854775807 + 1` was
+  -9223372036854775808. The same holds for `minInt // -1`, `abs minInt`,
+  `negate minInt`, a `List.range` whose length is past the Int range, and a
+  Float with no Int (NaN, an infinity, or out of range) given to `round`,
+  `floor`, `ceil` or `trunc` (these returned an arbitrary number).
+  `String.toInt` of a number out of range stays `Nothing`, and `n // 0`
+  stays 0. The compiler emits `rt.AddInt` / `SubInt` / `MulInt` / `NegInt`
+  (typed, inlinable, `math/bits`) where it emitted Go's operator for two
+  Ints, and the erased `rt.Add` / `Sub` / `Mul` / `Pow` / `Negate` /
+  `IntDiv` check the Int branch the same way. No runtime narrowing is added:
+  the `coerce-floor` golden does not move because of it.
+- **`Math.wrapAdd`, `wrapSub`, `wrapMul` and `wrapNegate`.** The same
+  operations with two's-complement wrap-around, for code that wants it (a
+  hash, a checksum, a seed). The stdlib's own seed arithmetic in
+  `Std.Ai.Eval` and `Std.Ai.Dataset.Synthetic` uses them, so its results do
+  not change.
+- **`List.range lo maxInt` ends.** It counted with `i <= hi`, which is always
+  true when `hi` is the largest Int, so it ran until the memory was gone.
+- **`modBy` with a negative divisor has the divisor's sign**, as in Elm:
+  `modBy -3 1` is -2 (it was 1) and `modBy -3 -1` is -1 (it was -4). A
+  positive divisor is unchanged.
+- **A top-level value whose computation panics is computed again on its next
+  use.** The memo cell used `sync.Once`, which marks the value done even when
+  its computation panics, so every later use returned the zero value (an
+  empty string, a nil handle) for the life of the process. The cell is now a
+  mutex and a done flag: a panic leaves it unset, reaches the caller, and the
+  next use retries. The computation also runs outside the request that first
+  uses the value: without its Sky.Live session, its `Task.timeout` deadline
+  and its trace, so a request with no time left no longer fixes a failed
+  value for the whole process.
+- Tests: `runtime-go/rt/int_overflow_test.go` (every boundary, every
+  Int-returning Float kernel, the wrap kernels, `modBy` signs),
+  `lazycaf_session_test.go` (retry after a panic, one computation under
+  concurrent first use, no request deadline or trace), `tests/Core/
+  IntOverflowTest.sky` (12 cases), the `int*` cases of `rust/crates/sky/
+  tests/numeric_overflow_flow.rs` (exit 1 and a 500 with the class), and the
+  `Math.wrap*` corpus checks. `xtask emit-diff` gains the rule
+  `checked-int-ops`, which accepts exactly the helper-for-operator rewrite,
+  and four line entries where `Std.Ai` seed arithmetic now calls the typed
+  `rt.Math_wrapAddT`.
 
 
 ### P6b: Recursion depth limit
