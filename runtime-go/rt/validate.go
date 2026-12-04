@@ -292,9 +292,12 @@ type tokenBucket struct {
 	// capacity + refill rate are captured in the keying struct
 }
 
+// rateLimiter is one named limiter. Its buckets are a bounded LRU
+// (rate_keys.go): at most rateLimitMaxKeys keys, and a key idle long enough
+// to have refilled is swept (a fresh bucket is full, so dropping it changes
+// no answer). Before v0.32.6 the map kept every key it ever saw.
 type rateLimiter struct {
-	mu         sync.Mutex
-	buckets    map[string]*tokenBucket
+	buckets    *boundedKeys[tokenBucket]
 	capacity   float64
 	refillRate float64 // tokens per second
 }
@@ -303,6 +306,16 @@ var rateLimiterRegistry = struct {
 	sync.Mutex
 	items map[string]*rateLimiter
 }{items: map[string]*rateLimiter{}}
+
+// rateLimiterIdle is how long a bucket takes to refill from empty, at least
+// one second: past it an idle bucket is the same as a new one.
+func rateLimiterIdle(capacity, rate float64) time.Duration {
+	d := time.Duration(capacity / rate * float64(time.Second))
+	if d < time.Second {
+		d = time.Second
+	}
+	return d
+}
 
 // RateLimit.allow : String -> String -> Int -> Int -> Bool
 // (name, key, capacity, refillPerSec) → True if the request is allowed.
@@ -321,7 +334,7 @@ func RateLimit_allow(name any, key any, capacity any, refillPerSec any) any {
 	rl, ok := rateLimiterRegistry.items[n]
 	if !ok {
 		rl = &rateLimiter{
-			buckets:    map[string]*tokenBucket{},
+			buckets:    newBoundedKeys[tokenBucket](rateLimitMaxKeys, rateLimiterIdle(cap, rate)),
 			capacity:   cap,
 			refillRate: rate,
 		}
@@ -329,24 +342,22 @@ func RateLimit_allow(name any, key any, capacity any, refillPerSec any) any {
 	}
 	rateLimiterRegistry.Unlock()
 
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-	b, ok := rl.buckets[k]
 	now := time.Now()
-	if !ok {
-		b = &tokenBucket{tokens: rl.capacity, lastRefill: now}
-		rl.buckets[k] = b
-	}
-	// Refill based on elapsed time.
-	elapsed := now.Sub(b.lastRefill).Seconds()
-	b.tokens += elapsed * rl.refillRate
-	if b.tokens > rl.capacity {
-		b.tokens = rl.capacity
-	}
-	b.lastRefill = now
-	if b.tokens < 1.0 {
-		return false
-	}
-	b.tokens--
-	return true
+	return rl.buckets.with(k, now, func(b *tokenBucket, fresh bool) bool {
+		if fresh {
+			b.tokens, b.lastRefill = rl.capacity, now
+		}
+		// Refill based on elapsed time.
+		elapsed := now.Sub(b.lastRefill).Seconds()
+		b.tokens += elapsed * rl.refillRate
+		if b.tokens > rl.capacity {
+			b.tokens = rl.capacity
+		}
+		b.lastRefill = now
+		if b.tokens < 1.0 {
+			return false
+		}
+		b.tokens--
+		return true
+	})
 }

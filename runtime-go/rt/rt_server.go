@@ -57,16 +57,31 @@ func System_exit(code any) any {
 // route, the withRequest seed, the console request). Every name is canonical
 // (canonicalHeaderMap). Go's server already canonicalises a name it parses;
 // this also covers a header map built another way (a handler wrapper, a
-// test). The first value of a repeated header is kept. `host` (Go keeps it in
-// r.Host) is added under "Host".
+// test). A repeated comma-list header (X-Forwarded-For, Forwarded, Via,
+// Accept, …) keeps every line, joined with ", ", and repeated Cookie lines are
+// joined with "; " (joinRequestHeaderLines, client_ip.go): a client-sent first
+// line can no longer hide the line a proxy appended. Any other repeated header
+// keeps its first value. `host` (Go keeps it in r.Host) is added under "Host".
 func canonicalRequestHeaders(h http.Header, host string) map[string]any {
-	canon := canonicalHeaderMap(firstHeaderValues(h))
+	canon := canonicalHeaderMap(requestHeaderValues(h))
 	out := make(map[string]any, len(canon)+1)
 	for k, v := range canon {
 		out[k] = v
 	}
 	requestHostHeader(out, host)
 	return out
+}
+
+// requestHeaderValues lists each header name in h with its value as a
+// SkyRequest carries it (joinRequestHeaderLines).
+func requestHeaderValues(h http.Header) (names, values []string) {
+	for k, vs := range h {
+		if len(vs) > 0 {
+			names = append(names, k)
+			values = append(values, joinRequestHeaderLines(http.CanonicalHeaderKey(k), vs))
+		}
+	}
+	return names, values
 }
 
 // firstHeaderValues lists each header name in h with its first value.
@@ -130,7 +145,7 @@ func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handle
 		Params:     make(map[string]any),
 		Query:      make(map[string]any),
 		Cookies:    make(map[string]string),
-		RemoteAddr: req.RemoteAddr,
+		RemoteAddr: requestPeerAddr(req),
 		Host:       req.Host,
 	}
 	for _, ck := range req.Cookies() {
@@ -756,6 +771,7 @@ func serverListenRun(port any, routes any) any {
 		}
 		return Err[any, any](ErrUnavailable("Server.listen did not start: " + lerr.Error()))
 	}
+	recordServingBind(bindHost) // console / metrics gate (consoleMustGate)
 	// Every way out closes the listener, a panic below included: a port that
 	// is bound but never served would hang its clients instead of refusing
 	// them. (srv.Serve closes it too, and a second Close is harmless.)

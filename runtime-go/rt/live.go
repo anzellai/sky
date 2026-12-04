@@ -1616,7 +1616,7 @@ func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter
 		Query:      make(map[string]any),
 		Cookies:    make(map[string]string),
 		Form:       make(map[string]string),
-		RemoteAddr: r.RemoteAddr,
+		RemoteAddr: requestPeerAddr(r),
 		Host:       r.Host,
 	}
 	skyReq.Headers = canonicalRequestHeaders(r.Header, r.Host)

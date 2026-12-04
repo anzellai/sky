@@ -347,19 +347,29 @@ and Std.Analytics page views:
   IPv4 octet and the last 80 bits of an IPv6 address are zeroed
   (`net.peer.ip`, `client.address`).
 
-| Variable | Values | Effect |
-|---|---|---|
-| `SKY_TELEMETRY_URL` | `redacted` (default), `path`, `full` | `path` records the raw path with no query. `full` records the raw path and query. Userinfo and fragments are never recorded. An unknown value is `redacted`. |
-| `SKY_TELEMETRY_QUERY_KEYS` | comma list, such as `page,sort` | The query keys kept with their values. Builder: `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]`. |
-| `SKY_TELEMETRY_CLIENT_IP` | `anonymised` (default), `full` | `full` records the whole client IP. |
+Recording more is code only (v0.32.6). The env may only narrow a privacy
+default, so an operator value for these settings is logged once and ignored:
 
-Use `path` or `full` only when the collector is trusted to hold personal data.
-The Sky.Spa auto-split backend has no `Sky.Config`, so set the variable there.
+| Setting | Builder | Env | Default |
+|---|---|---|---|
+| Query keys kept with their values | `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` | `SKY_TELEMETRY_QUERY_KEYS` ignored | none |
+| Raw path (`path`) or path and query (`full`) | none yet | `SKY_TELEMETRY_URL` ignored | `redacted` |
+| Full client IP | none yet | `SKY_TELEMETRY_CLIENT_IP` ignored | anonymised |
+
+The client IP is the address `Server.clientIp` returns: a forwarded address
+counts only from a proxy named with `App.withTrustedProxies`
+([trusted proxies](sky-toml.md#trusted-proxies-and-the-client-address--appwithtrustedproxies-v0326)).
+
+**Stated exception: the exporter and Std.Ai endpoints stay env-first.** The
+OTLP variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_*`) and the Std.Ai slot
+variables (`<PREFIX>_AI_<SLOT>_*`, `docs/ai/local.md`) name WHERE data goes,
+not what it holds, and the operator sets them per deployment, so the
+operator env wins over the code there. They never widen what is recorded.
 
 **The Sky Console auth audit log is an intended exception.** Its
 `console.auth` lines (`console.auth.allowed`, `denied`, `revoked` and
-`timeout`) record the full client address in `remote` (`203.0.113.77:41000`),
-whatever `SKY_TELEMETRY_CLIENT_IP` says. A security audit log must name who
+`timeout`) record the full peer address in `remote` (`203.0.113.77:41000`)
+and the client address in `client` (`Server.clientIp`'s rule), unanonymised. A security audit log must name who
 tried to open the console. The `path` on these lines is only ever a `/_sky/`
 console path. A request on any other path records `/_sky/:not-console`, never
 its raw path.

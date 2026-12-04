@@ -602,9 +602,9 @@ drop policy and its counter, the shutdown flush, and connection sharing — is i
 | `SKY_TELEMETRY_AGGREGATION_WINDOW` | `0` (off) | A Go duration (`10s`). When `> 0`, **counter** metric rows are coalesced to one per `(name,labels)` per window — a busy app writes one row per counter per window instead of one per interaction. Lossless for rate/delta; only sub-window resolution is lost. Builder: `Sky.Config.withTelemetryAggregationWindow 10` (seconds). |
 | `SKY_TELEMETRY_HISTOGRAM_AGGREGATION_WINDOW` | `0` (off) | A Go duration. When `> 0`, a histogram is persisted once per window as cumulative OpenMetrics `_bucket`/`_sum`/`_count` rows instead of one raw row per observation. **Lossy (bucket-resolution) and breaking for a raw-row reader** — enable only with a bucket-aware reader. Builder: `Sky.Config.withTelemetryHistogramWindow 10`. |
 | `SKY_TELEMETRY_DB_CAPACITY` | (unset) | Operator-declared DB capacity in human units (`100GB`, `1.5TB`, `512MB`). The hourly size report warns when the whole database exceeds 90% of it — the only "near full" signal for a **remote** DB whose host disk the app cannot see. Unset → size + growth, no capacity flag. Builder: `Sky.Config.withTelemetryDbCapacity (Gigabytes 100)`. |
-| `SKY_TELEMETRY_URL` | `redacted` | How spans, the access log, panic reports and page views record a request path. `redacted`: the route template, else each data segment as `:redacted`, no query. `path`: the raw path, no query. `full`: the raw path and query. Userinfo and fragments are never recorded. See [observability](observability.md#request-paths-query-strings-and-client-addresses). |
-| `SKY_TELEMETRY_QUERY_KEYS` | (unset) | Comma list of query keys kept with their values in telemetry (`page,sort`). Builder: `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]`. |
-| `SKY_TELEMETRY_CLIENT_IP` | `anonymised` | `full` records the whole client IP in `net.peer.ip` / `client.address`. The default zeroes the last IPv4 octet and the last 80 bits of an IPv6 address. |
+| `SKY_TELEMETRY_URL` | `redacted` | Code only since v0.32.6: the operator env value is logged and ignored. How spans, the access log, panic reports and page views record a request path: the route template, else each data segment as `:redacted`, no query. See [observability](observability.md#request-paths-query-strings-and-client-addresses). |
+| `SKY_TELEMETRY_QUERY_KEYS` | (unset) | Code only since v0.32.6. Builder: `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` (query keys kept with their values). The env value is logged and ignored. |
+| `SKY_TELEMETRY_CLIENT_IP` | `anonymised` | Code only since v0.32.6: the env value is logged and ignored. The client IP in `net.peer.ip` / `client.address` has its last IPv4 octet and the last 80 bits of an IPv6 address zeroed. |
 | `SKY_ANALYTICS_DB_PATH` | `.sky/analytics.db` | Where analytics persists. A `postgres://` value puts it in that database; anything else is a local SQLite file. Falls back to `SKY_CONSOLE_DB_PATH`, then `DATABASE_URL` when that is a PostgreSQL DSN. |
 | `SKY_READ_ONLY_DB` | (unset) | `1` (or `check` / `status`, the command that set it, which names it in a refusal) opens every app database read-only: a SQLite file with `mode=ro` and `query_only` (any `mode` in a `file:` DSN is replaced; a plain path keeps its own `?` parameters; a missing file is an `Err`, not created; a WAL database with no `-wal` file is read with `immutable=1`, so no `-wal` or `-shm` file is created and a read-only directory works; one with a `-wal` file but no `-shm` file is refused with the fix, since reading it would create the `-shm`), a PostgreSQL session with `default_transaction_read_only`, and no telemetry persisted. `sky db check` (`check`) and `sky db status` (`status`) set it for their helper. |
 | `SKY_ANALYTICS_RETENTION` | (unset — keep everything) | Delete events older than this. Go duration (`720h`) or a day form (`90d`). |
@@ -769,7 +769,8 @@ What's NOT affected:
   `SKY_DATA_DIR` (the durable data directory — the embedded-Postgres
   cluster, the Sky.Spa session-secret file and, with no store
   configured, the Sky.Spa sign-out records `spa-sessions.db`), and the developer
-  trace switches (`SKY_STREAM_DEBUG`, `SKY_TUI_*`, `SKY_WEBVIEW_DEBUG`,
+  trace switches (`SKY_STREAM_DEBUG`, `SKY_TUI_*`, `SKY_WEBVIEW_DEBUG` (the
+  desktop web inspector, on only when `1` and not in production),
   `SKY_DEV_BANNER`, `SKY_CSRF`, `SKY_EMAIL_DRY_RUN`). Each is listed
   with its reason in the gate's `FIXED_NAME_READS` table.
 - Standard non-Sky fallbacks: `DATABASE_URL`, `REDIS_URL`,
@@ -900,7 +901,7 @@ without configuration:
 
 | Env var                   | Default | Meaning |
 |---------------------------|---------|---------|
-| `<PREFIX>_ALLOWED_HOSTS`  | unset   | Comma list of extra Host names the loopback listener answers. `*.example.test` matches every subdomain. `*` turns the check off. A port in an entry is ignored. |
+| `<PREFIX>_ALLOWED_HOSTS`  | unset   | Comma list of extra Host names the loopback listener answers. `*.example.test` matches every subdomain. A port in an entry is ignored. `*` (turn the check off) is refused since v0.32.6: it is logged once and the guard stays on. |
 
 ```bash
 # a dev proxy that forwards app.test to the local server:
@@ -1044,7 +1045,7 @@ app's public origin. `SKY_PUBLIC_URL` names that origin.
 
 | Env var               | Default | Meaning |
 |-----------------------|---------|---------|
-| `<PREFIX>_PUBLIC_URL` | (unset) | The URL the browser uses to reach the app, for example `https://app.example.com`. A comma-separated list accepts several origins. |
+| `<PREFIX>_PUBLIC_URL` | (unset) | The origin the browser uses to reach the app, for example `https://app.example.com`. Since v0.32.6 it must be ONE exact `https` origin: a list, an `http://` origin, a path, a query, user info or a wildcard is refused (logged, and named in the start-up report as `origin REFUSED`). The accepted origin is printed at start. |
 
 - **Unset (the default).** The public origin is the request's own scheme
   and `Host` header. The scheme is `https` when the request arrived over
@@ -1053,14 +1054,62 @@ app's public origin. `SKY_PUBLIC_URL` names that origin.
   no setting.
 - **Set.** Only the listed origins pass. Set it when a proxy rewrites the
   `Host` header, or behind a tunnel, where the browser's origin and the
-  `Host` the app sees differ. Only the scheme, host and port are used; a
-  path or trailing `/` is ignored, and a default port (`:443`, `:80`) is
+  `Host` the app sees differ. One trailing `/` is allowed, and `:443` is
   the same as none.
-- `X-Forwarded-Host` is not read. The runtime has no trusted-proxy
-  setting, and `SKY_PUBLIC_URL` is the explicit way to name the host.
+- `X-Forwarded-Host` is not read. `SKY_PUBLIC_URL` is the explicit way to
+  name the host. (`App.withTrustedProxies` names who may say the client's
+  address, not the host; see below.)
 - A refused request gets a 403 whose JSON body names this variable. It is
   an environment variable, not a `sky.toml` key, and it is prefix-affected
   (`FENCE_PUBLIC_URL` under `[env] prefix = "FENCE"`).
+
+### Trusted proxies and the client address — `App.withTrustedProxies` *(v0.32.6+)*
+
+With no setting the client is the peer that connected: `X-Forwarded-For` and
+`X-Real-Ip` are ignored, so a client cannot choose its own address. Behind a
+proxy, name it in code first:
+
+| Builder | Env fallback | Default |
+|---|---|---|
+| `App.withTrustedProxies [ "10.0.0.0/8" ]` (`Live.` / `Server.withTrustedProxies`): addresses or CIDR ranges | `<PREFIX>_TRUSTED_PROXIES` (comma list) | none |
+| `App.withTrustedProxyHops 1` (`Live.` / `Server.`): how many proxies stand in front, for a platform whose proxy addresses change | `<PREFIX>_TRUSTED_PROXY_HOPS` | 0 |
+
+The env fallback is accepted in narrow form only: `0.0.0.0/0` and `::/0` are
+refused (the builder refuses them too), and when the code names a set the env
+may only narrow it (an entry outside the code's set, or a hop count above the
+code's, is refused and logged). The start-up report prints the resolved set
+on the `proxies` line.
+
+From a trusted proxy the client is the rightmost `X-Forwarded-For` address
+that is not a trusted proxy, over every header line joined (with hops `N` and
+no address list: the entry `N` places from the right). `Server.clientIp req`,
+the rate limiters, telemetry, Std.Analytics and the Std.Ai device fallback
+all use this one rule. `X-Forwarded-Proto` / `X-Forwarded-Ssl` stay trusted
+from any peer (they can only turn `Secure` cookies and HSTS on).
+
+Behind a private proxy the app does not trust, every client has the proxy's
+address: the rate limiters then count all clients together and log one
+warning naming this setting.
+
+### HSTS — `App.withHsts` / `SKY_HSTS` *(v0.32.6+)*
+
+A production response over HTTPS (TLS, or `X-Forwarded-Proto: https`) carries
+`Strict-Transport-Security: max-age=31536000`, with no `includeSubDomains`.
+
+| Builder | Env fallback | Default |
+|---|---|---|
+| `App.withHsts (Hsts.on 31536000 \|> Hsts.subdomains)`, `App.withHsts Hsts.off` (code only) | `<PREFIX>_HSTS=subdomains` adds `includeSubDomains`; any other value (`off` included) is logged and ignored | `max-age=31536000` in production |
+
+### Console and metrics off this machine *(v0.32.6+)*
+
+The open dev console and an open `/_sky/metrics` are served only on a loopback
+bind outside production. A listener bound elsewhere (`SKY_HOST=0.0.0.0`, a
+LAN address, a container with no `ENV`) locks both whatever `ENV` says: send
+`SKY_ADMIN_TOKEN` as a bearer, or sign in to the console with the token in
+`.sky/console-token`. `App.withConsoleEmbedOrigin` is the only way to let
+another origin frame the console (`SKY_CONSOLE_EMBED_ORIGIN` is no longer
+read). A Sky.Spa backend with no `ENV` on such a bind refuses its development
+session key: set `SKY_SPA_SESSION_SECRET` and `ENV`.
 
 ### Outbound egress — `Http.publicOnly` / `SKY_HTTP_EGRESS` *(v0.32.6+)*
 

@@ -1519,14 +1519,14 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 		}
 		return
 	}
-	line := ts + " " + strings.ToUpper(levelName) + " " + msg
+	line := ts + " " + strings.ToUpper(levelName) + " " + logTextEscape(msg)
 	if len(fields) > 0 {
 		var b strings.Builder
 		for k, v := range fields {
 			b.WriteString(" ")
-			b.WriteString(k)
+			b.WriteString(logTextEscape(k))
 			b.WriteString("=")
-			b.WriteString(v)
+			b.WriteString(logTextEscape(v))
 		}
 		line += b.String()
 	}
@@ -1535,6 +1535,47 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 	} else {
 		fmt.Fprintln(os.Stdout, line)
 	}
+}
+
+// logTextEscape makes a value safe for one line of the text log format: CR,
+// LF, tab and every other control character (C0, DEL, C1, and the Unicode
+// line and paragraph separators) is written as an escape (`\n`, `\r`, `\t`,
+// `\xNN`, `\u2028`), and a backslash as `\\`, so the escape is unambiguous.
+// Without it a value that holds a newline (a request path, a user name, an
+// error text) wrote a second line that a log reader took as a real entry
+// ("…\n2026-01-01T00:00:00Z INFO admin signed in"). The JSON format escapes
+// by construction.
+func logTextEscape(s string) string {
+	clean := true
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029 || r == '\\' {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\\':
+			b.WriteString(`\\`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case r == 0x2028 || r == 0x2029:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // Log.{debug,info,warn,error,with,errorWith}: per Task-everywhere
@@ -9708,34 +9749,60 @@ func canonicalHeaderDict(names, values []string) SkyDict[string] {
 // Sky.Http.Middleware — handler → handler transformations
 // ═══════════════════════════════════════════════════════════
 
-// ── Rate limit (audit P1-2) ──────────────────────────────────
-// Sliding-window per-IP counter. Buckets each client IP's request
-// timestamps in a ring and rejects with 429 Too Many Requests once
-// the count within the last minute exceeds the configured cap.
+// ── Rate limit (audit P1-2, v0.32.6) ─────────────────────────
+// A per-client sliding-window limit: each client may make at most the
+// configured number of requests in a rolling minute; past it the middleware
+// answers 429 Too Many Requests with Retry-After: 60.
 //
-// Deployments behind a reverse proxy should terminate at the proxy
-// and pass X-Forwarded-For; this helper reads req.RemoteAddr which
-// is what the Go http.Server exposes (the direct peer). For
-// production use behind a proxy, extract the real client IP upstream
-// of rateLimit — leaving that policy decision to the caller is
-// deliberate because it depends on the trust relationship with the
-// proxy.
+// The client is rateLimitKeyOfSky (client_ip.go): the peer address, or the
+// rightmost untrusted X-Forwarded-For hop when the app names its proxies
+// (App.withTrustedProxies). Behind a proxy the app does not trust, every
+// client has the proxy's address, so the limit then applies to all traffic
+// together and a warning names the setting (rateLimitKeyFor).
 //
-// State is in-memory only; restarting the process resets all
-// counters. That's appropriate for a single-node service and
-// explicitly flagged as a limitation in the docs. For multi-node
-// coordinated rate limiting, a Redis-backed counter would plug in
-// via the same interface.
-
-var (
-	rateLimitMu      sync.Mutex
-	rateLimitBuckets = map[string][]time.Time{}
-)
+// The window is the sliding-window counter (the previous minute's count,
+// weighted by how much of it still overlaps the window, plus this minute's):
+// constant memory per client, where a list of timestamps grew with the limit.
+// The keys are a bounded LRU (rate_keys.go): at most rateLimitMaxKeys clients,
+// idle ones swept, so a flood of new addresses cannot grow the map without
+// bound. State is in-memory and per process.
 
 const rateLimitWindow = time.Minute
 
+// slidingCount is one client's sliding-window counter.
+type slidingCount struct {
+	start time.Time // start of the current fixed window
+	cur   int
+	prev  int
+}
+
+// hit records a request at now and reports whether it is within limit.
+func (c *slidingCount) hit(now time.Time, limit int, window time.Duration) bool {
+	if c.start.IsZero() {
+		c.start = now
+	}
+	if n := now.Sub(c.start) / window; n >= 1 {
+		if n == 1 {
+			c.prev = c.cur
+		} else {
+			c.prev = 0
+		}
+		c.cur = 0
+		c.start = c.start.Add(n * window)
+	}
+	elapsed := float64(now.Sub(c.start)) / float64(window)
+	estimate := float64(c.prev)*(1-elapsed) + float64(c.cur)
+	if estimate >= float64(limit) {
+		return false
+	}
+	c.cur++
+	return true
+}
+
+var rateLimitBuckets = newBoundedKeys[slidingCount](rateLimitMaxKeys, 2*rateLimitWindow)
+
 // Middleware.rateLimit : Int -> Handler -> Handler
-// Wraps a handler so each client IP is allowed at most `maxPerMinute`
+// Wraps a handler so each client is allowed at most `maxPerMinute`
 // requests in a rolling 60-second window. On overflow, returns
 // 429 Too Many Requests with a Retry-After: 60 header, bypassing the
 // wrapped handler entirely (no DB work, no log spam, no leak of
@@ -9746,15 +9813,14 @@ func Middleware_rateLimit(maxPerMinute any, handler any) any {
 		return func() any {
 			// v0.15.44: bridge typed Sky_Http_Server_Request_R.
 			r, _ := asSkyRequest(req)
-			key := r.RemoteAddr
-			if key == "" {
-				// No IP → don't rate-limit (the direct-handler path
-				// in unit tests has this shape). Production always
-				// has RemoteAddr set by net/http.
+			if !skyRequestHasPeer(r) {
+				// No connection (the direct-handler path in unit tests
+				// has this shape) → don't rate-limit. A served request
+				// always has a peer.
 				task := SkyCall(handler, req)
 				return anyTaskInvoke(task)
 			}
-			if rateLimitHit(key, limit) {
+			if rateLimitHit(rateLimitKeyOfSky(r), limit) {
 				resp := SkyResponse{
 					Status: 429,
 					Body:   "Too Many Requests",
@@ -9773,38 +9839,18 @@ func Middleware_rateLimit(maxPerMinute any, handler any) any {
 
 // rateLimitHit records a request for `key` and returns true if the
 // key has exceeded `limit` requests within the sliding window.
-// Trims stale timestamps on each call so the map doesn't grow
-// unbounded for long-lived IPs.
 func rateLimitHit(key string, limit int) bool {
 	now := time.Now()
-	cutoff := now.Add(-rateLimitWindow)
-	rateLimitMu.Lock()
-	defer rateLimitMu.Unlock()
-	hist := rateLimitBuckets[key]
-	// Drop stale entries.
-	i := 0
-	for ; i < len(hist); i++ {
-		if hist[i].After(cutoff) {
-			break
-		}
-	}
-	hist = hist[i:]
-	if len(hist) >= limit {
-		// Still over quota even before recording this one.
-		rateLimitBuckets[key] = hist
-		return true
-	}
-	hist = append(hist, now)
-	rateLimitBuckets[key] = hist
-	return false
+	return !rateLimitBuckets.with(key, now, func(c *slidingCount, _ bool) bool {
+		return c.hit(now, limit, rateLimitWindow)
+	})
 }
 
 // rateLimitReset — test-only helper. Not exported through the
 // kernel registry. Lets the spec reset state between cases.
 func rateLimitReset() {
-	rateLimitMu.Lock()
-	rateLimitBuckets = map[string][]time.Time{}
-	rateLimitMu.Unlock()
+	rateLimitBuckets.reset()
+	resetUnconfiguredProxy()
 }
 
 // Middleware.withCors : List String -> Handler -> Handler
@@ -9967,29 +10013,19 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 }
 
 // Middleware.withRateLimit : String -> Int -> Int -> Handler -> Handler
-// (name, capacity, refillPerSec, handler) — applies a per-IP token bucket
+// (name, capacity, refillPerSec, handler) — applies a per-client token bucket
 // limit using the named RateLimit bucket store. Clients over limit get 429.
 func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler any) any {
 	return func(req any) any {
 		return func() any {
 			r, _ := asSkyRequest(req)
-			ip := ""
-			// Try X-Forwarded-For first (behind reverse proxy), then Remote.
-			if xff, _ := requestHeaderLookup(r.Headers, "X-Forwarded-For"); xff != nil && AsString(xff) != "" {
-				v := AsString(xff)
-				if idx := strings.Index(v, ","); idx > 0 {
-					ip = strings.TrimSpace(v[:idx])
-				} else {
-					ip = strings.TrimSpace(v)
-				}
-			}
-			if ip == "" {
-				if v, ok := requestHeaderLookup(r.Headers, "X-Real-Ip"); ok {
-					ip = AsString(v)
-				}
-			}
-			if ip == "" {
-				ip = "unknown"
+			// The client (client_ip.go): a forwarded address counts only
+			// from a trusted proxy. Before v0.32.6 the leftmost
+			// X-Forwarded-For entry was the key, so a client chose its own
+			// bucket with each request.
+			ip := "unknown"
+			if skyRequestHasPeer(r) {
+				ip = rateLimitKeyOfSky(r)
 			}
 			allowed := RateLimit_allow(name, ip, capacity, refillPerSec).(bool)
 			if !allowed {

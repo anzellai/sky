@@ -123,6 +123,19 @@ func Webview_url(urlArg any, windowCfg any) any {
 	}
 }
 
+// webviewInspectorOn reports whether the window gets the web inspector
+// (right-click → Inspect Element): only when SKY_WEBVIEW_DEBUG is exactly
+// "1" and the process is not in production. Before v0.32.6 it was on unless
+// the variable said "0" or "false", so a shipped app opened its page, its
+// cookies and its storage to anyone at the keyboard.
+func webviewInspectorOn() bool {
+	return webviewInspectorOnFor(os.Getenv("SKY_WEBVIEW_DEBUG"), productionFromEnv())
+}
+
+func webviewInspectorOnFor(v string, production bool) bool {
+	return v == "1" && !production
+}
+
 func webviewURLRun(urlArg any, windowCfg any) any {
 	url := strings.TrimSpace(fmt.Sprintf("%v", urlArg))
 	if url == "" {
@@ -134,8 +147,7 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	title := webviewFieldString(windowCfg, "Title", "Sky.Webview")
 	width, height := webviewWindowSize(windowCfg)
 
-	debug := os.Getenv("SKY_WEBVIEW_DEBUG") != "0" &&
-		os.Getenv("SKY_WEBVIEW_DEBUG") != "false"
+	debug := webviewInspectorOn()
 
 	// Universal links (Bundle.AssociatedDomain "applinks:…"): hook the app
 	// delegate before webview.New launches the app, so a link the app is
@@ -290,10 +302,9 @@ func webviewAppRun(cfg any, docFn any) any {
 
 	// `webview.New(true)` enables right-click → "Inspect Element"
 	// on platforms that support it (macOS WKWebView ships DevTools
-	// when the host binary is signed for dev). Toggling via
-	// SKY_WEBVIEW_DEBUG keeps prod builds tighter; default on.
-	debug := os.Getenv("SKY_WEBVIEW_DEBUG") != "0" &&
-		os.Getenv("SKY_WEBVIEW_DEBUG") != "false"
+	// when the host binary is signed for dev). Off by default
+	// (webviewInspectorOn).
+	debug := webviewInspectorOn()
 
 	w := webview.New(debug)
 	if w == nil {

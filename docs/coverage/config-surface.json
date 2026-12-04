@@ -123,7 +123,6 @@
   },
   "read_without_doc": [
     "SKY_CONSOLE_DISABLED",
-    "SKY_CONSOLE_EMBED_ORIGIN",
     "SKY_CONSOLE_HUB_DB",
     "SKY_CONSOLE_HUB_MAX_PAYLOAD",
     "SKY_CONSOLE_HUB_PRUNE_INTERVAL_SECONDS",
@@ -154,7 +153,6 @@
     "SKY_CONSOLE_AUTH",
     "SKY_CONSOLE_DB_PATH",
     "SKY_CONSOLE_EMBED",
-    "SKY_CONSOLE_EMBED_ORIGIN",
     "SKY_CONSOLE_HUB_DB",
     "SKY_CONSOLE_HUB_MAX_PAYLOAD",
     "SKY_CONSOLE_HUB_PRUNE_INTERVAL_SECONDS",
@@ -243,6 +241,7 @@
     "DB_TX_RETRY",
     "ENV",
     "HOST",
+    "HSTS",
     "JOBS_STORE",
     "JOBS_STORE_PATH",
     "LIVE_BANNER",
@@ -277,7 +276,9 @@
     "STATIC_DIR",
     "TELEMETRY_CLIENT_IP",
     "TELEMETRY_QUERY_KEYS",
-    "TELEMETRY_URL"
+    "TELEMETRY_URL",
+    "TRUSTED_PROXIES",
+    "TRUSTED_PROXY_HOPS"
   ],
   "seeded_suffixes": [
     "ANALYTICS_DB_PATH",
@@ -304,12 +305,12 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 192,
+    "documented_names": 197,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 20,
-    "read_without_doc": 25,
-    "runtime_read_literal_sky_names": 50,
-    "runtime_read_suffixes": 77,
+    "read_without_doc": 24,
+    "runtime_read_literal_sky_names": 49,
+    "runtime_read_suffixes": 80,
     "seeded_suffixes": 20,
     "seeded_without_reader": 0,
     "unclassified_keys": 0,

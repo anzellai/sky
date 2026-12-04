@@ -29,12 +29,19 @@ package rt
 //   - A client IP is anonymised (the last IPv4 octet, the last 80 bits of an
 //     IPv6 address), the rule Std.Analytics already applies.
 //
-// Operator overrides (env, each also readable under a custom `[env]` prefix):
+// Widening what telemetry records is code only (v0.32.6). The settings below
+// are honoured when a Sky.Config builder wrote them (ApplyConfig, the
+// procenv "Applied" layer); an operator env value that would record MORE is
+// logged once and ignored, because the env may only narrow a privacy default:
 //
-//	SKY_TELEMETRY_URL        redacted (default) | path (the raw path, no
-//	                         query) | full (path and query; never userinfo)
-//	SKY_TELEMETRY_QUERY_KEYS comma-separated query keys kept with their values
-//	SKY_TELEMETRY_CLIENT_IP  anonymised (default) | full
+//	TELEMETRY_URL        redacted (default) | path (the raw path, no
+//	                     query) | full (path and query; never userinfo)
+//	TELEMETRY_QUERY_KEYS comma-separated query keys kept with their values
+//	                     (Sky.Config.withTelemetryQueryKeys)
+//	TELEMETRY_CLIENT_IP  anonymised (default) | full
+//
+// The OTLP exporter variables (OTEL_*) stay env-first: they name where the
+// data goes, not what it holds (docs/observability.md).
 
 import (
 	"context"
@@ -43,7 +50,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
+
+	"sky-app/rt/procenv"
 )
 
 // telemetryRedacted replaces a path segment that may carry data.
@@ -57,10 +67,52 @@ const (
 	telemetryURLFull
 )
 
-// telemetryURLModeNow reads SKY_TELEMETRY_URL. An unknown value is the
-// redacted default: a typo never widens what telemetry records.
+// telemetryCodeSetting reads a code-only telemetry setting: the value a
+// Sky.Config builder wrote (procenv Applied), else "". An operator env value
+// is not honoured: widening what telemetry records is code only. A non-empty
+// env value is logged once (it may be a narrowing the code already applies,
+// but the runtime cannot tell the two apart without the builder's value).
+//
+// name is skyEnvName(suffix) and envValue skyGetenv(suffix), passed by the
+// caller with a literal suffix so the config-surface census sees each read.
+func telemetryCodeSetting(suffix, name, envValue string) string {
+	if src, ok := procenv.SourceOf(name); ok && src == procenv.Applied {
+		return procenv.Getenv(name)
+	}
+	if v := strings.TrimSpace(envValue); v != "" && !telemetryEnvIsNarrowest(suffix, v) {
+		telemetryEnvIgnoredOnce(name, v)
+	}
+	return ""
+}
+
+// telemetryEnvIsNarrowest reports an env value that asks for the default
+// (nothing to ignore, nothing to say).
+func telemetryEnvIsNarrowest(suffix, v string) bool {
+	v = strings.ToLower(v)
+	switch suffix {
+	case "TELEMETRY_URL":
+		return v == "redacted"
+	case "TELEMETRY_CLIENT_IP":
+		return v == "anonymised" || v == "anonymized"
+	}
+	return false
+}
+
+var telemetryEnvIgnored sync.Map // env name -> struct{}
+
+func telemetryEnvIgnoredOnce(name, v string) {
+	if _, seen := telemetryEnvIgnored.LoadOrStore(name, struct{}{}); seen {
+		return
+	}
+	logEmit(logLevelWarn, "warn", name+" is set in the environment and ignored: recording more in "+
+		"telemetry is code only since v0.32.6 (Sky.Config builders); see docs/migration/v0.32.md#telemetry-code-only", nil)
+}
+
+// telemetryURLModeNow is the URL mode: redacted unless the code chose path or
+// full. An unknown value is the redacted default: a typo never widens what
+// telemetry records.
 func telemetryURLModeNow() telemetryURLMode {
-	switch strings.ToLower(strings.TrimSpace(skyGetenv("TELEMETRY_URL"))) {
+	switch strings.ToLower(strings.TrimSpace(telemetryCodeSetting("TELEMETRY_URL", skyEnvName("TELEMETRY_URL"), skyGetenv("TELEMETRY_URL")))) {
 	case "path":
 		return telemetryURLPath
 	case "full":
@@ -70,9 +122,9 @@ func telemetryURLModeNow() telemetryURLMode {
 	}
 }
 
-// telemetryClientIPFull reports the SKY_TELEMETRY_CLIENT_IP=full opt-in.
+// telemetryClientIPFull reports the code's choice to record full client IPs.
 func telemetryClientIPFull() bool {
-	return strings.EqualFold(strings.TrimSpace(skyGetenv("TELEMETRY_CLIENT_IP")), "full")
+	return strings.EqualFold(strings.TrimSpace(telemetryCodeSetting("TELEMETRY_CLIENT_IP", skyEnvName("TELEMETRY_CLIENT_IP"), skyGetenv("TELEMETRY_CLIENT_IP"))), "full")
 }
 
 // telemetryQueryKeysParsed keeps the parsed allow-list for the last raw
@@ -84,9 +136,10 @@ type telemetryQueryKeysParsed struct {
 
 var telemetryQueryKeysCache atomic.Pointer[telemetryQueryKeysParsed]
 
-// telemetryQueryKeys is the SKY_TELEMETRY_QUERY_KEYS allow-list (nil = none).
+// telemetryQueryKeys is the allow-list Sky.Config.withTelemetryQueryKeys set
+// (nil = none). An operator SKY_TELEMETRY_QUERY_KEYS is not honoured.
 func telemetryQueryKeys() map[string]bool {
-	raw := skyGetenv("TELEMETRY_QUERY_KEYS")
+	raw := telemetryCodeSetting("TELEMETRY_QUERY_KEYS", skyEnvName("TELEMETRY_QUERY_KEYS"), skyGetenv("TELEMETRY_QUERY_KEYS"))
 	if c := telemetryQueryKeysCache.Load(); c != nil && c.raw == raw {
 		return c.keys
 	}
@@ -476,33 +529,12 @@ func redactURLError(err error, raw string) string {
 
 // ─── Client address ────────────────────────────────────────────────
 
-// clientIP best-effort extracts the client IP. Honours
-// X-Forwarded-For (first IP — the original client; subsequent
-// IPs are proxies) and X-Real-IP, falling back to r.RemoteAddr.
-// Not trying to be cryptographically authoritative. Telemetry never
-// records it directly: it records telemetryClientIP.
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i >= 0 {
-			return strings.TrimSpace(xff[:i])
-		}
-		return strings.TrimSpace(xff)
-	}
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		return xri
-	}
-	return r.RemoteAddr
-}
-
-// telemetryClientIP is the client address telemetry records: anonymised by
-// default, the full address (port removed) under
-// SKY_TELEMETRY_CLIENT_IP=full.
+// telemetryClientIP is the client address telemetry records (clientIPOf,
+// client_ip.go: a forwarded address only from a trusted proxy): anonymised
+// by default, the full address when the code chose it.
 func telemetryClientIP(r *http.Request) string {
-	ip := clientIP(r)
+	ip := clientIPOf(r)
 	if telemetryClientIPFull() {
-		if h, _, err := net.SplitHostPort(ip); err == nil {
-			return h
-		}
 		return ip
 	}
 	return anonymiseIP(ip)
@@ -550,5 +582,5 @@ func analyticsTrackPageViewFor(r *http.Request) {
 // analyticsSetContextFor records the device and the anonymised client IP
 // (analyticsSetContext anonymises the address before it is stored).
 func analyticsSetContextFor(r *http.Request) {
-	analyticsSetContext(r.Header.Get("User-Agent"), r.RemoteAddr)
+	analyticsSetContext(r.Header.Get("User-Agent"), clientIPOf(r))
 }

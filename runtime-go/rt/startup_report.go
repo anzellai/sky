@@ -67,13 +67,16 @@ func startupReportLines(consoleURL string, bind listenerBind, production bool, g
 	// inside its line budget.
 	exposed := dev && !isLoopbackBindHost(bind.host)
 	out := []string{bindReportLine(bind, exposed)}
-	if dev {
+	if dev && !exposed {
 		// "open — no login" is the accurate description of what a bare run
-		// serves: with `SKY_CONSOLE_AUTH` unset and `ENV` unset the mode is
-		// `consoleAuthModeDevOpen` and `evaluateConsoleAuth` returns true
-		// outright (console_auth_v2.go). Saying only "console mounted" would
-		// leave the user to discover the "unauthenticated" half themselves.
+		// serves: with `SKY_CONSOLE_AUTH` unset and `ENV` unset on a loopback
+		// bind the mode is `consoleAuthModeDevOpen` and `evaluateConsoleAuth`
+		// returns true outright (console_auth_v2.go).
 		out = append(out, fmt.Sprintf("  %-11s  %s  (open — no login in dev)", "dev console", consoleURL))
+	} else if dev {
+		// v0.32.6: off loopback the dev console is NOT open (consoleMustGate):
+		// it asks for the dev token in .sky/console-token.
+		out = append(out, fmt.Sprintf("  %-11s  %s  (login: .sky/console-token)", "dev console", consoleURL))
 	}
 	if !gcQuiet {
 		out = append(out, fmt.Sprintf("  %-11s  %s", "GC", gc.reason))
@@ -124,7 +127,7 @@ func bindReportLine(bind listenerBind, exposed bool) string {
 		why = "loopback (dev default; other Host names need " + skyEnvName("ALLOWED_HOSTS") + ")"
 	}
 	if exposed {
-		why += " — console exposed off-host: set SKY_CONSOLE_AUTH"
+		why += " — exposed off-host: console and metrics locked (SKY_CONSOLE_AUTH)"
 	}
 	return fmt.Sprintf("  %-11s  %s  %s", "bind", addr, why)
 }
@@ -191,6 +194,14 @@ func printStartupReportConsole(port int, consoleHere bool) {
 	// production too: it is where an operator checks that the deploy's
 	// variables reached the slots.
 	lines = append(lines, aiStartupLines()...)
+	// Who may name the client (client_ip.go) and the public origin
+	// (host_guard.go), in every mode: an operator checks here that the
+	// deploy's proxy and origin settings were accepted.
+	lines = append(lines, fmt.Sprintf("  %-11s  %s", "proxies", currentProxyTrust().describe()))
+	if l := publicOriginReportLine(); l != "" {
+		lines = append(lines, fmt.Sprintf("  %-11s  %s", "origin", strings.TrimPrefix(l, "public origin: ")))
+	}
+	lines = append(lines, retiredEnvLines(os.LookupEnv)...)
 	// Deployment problems a subsystem found before the listener started
 	// (startup_warnings.go). Printed in production too.
 	lines = append(lines, startupWarningLines()...)
@@ -198,4 +209,23 @@ func printStartupReportConsole(port int, consoleHere bool) {
 		return
 	}
 	fmt.Println(strings.Join(lines, "\n"))
+}
+
+// retiredEnvVars are variables that weakened a security default and are no
+// longer read (v0.32.6), each with what replaces it. A deploy that still sets
+// one is told so at start-up instead of silently losing the behaviour.
+var retiredEnvVars = []struct{ name, instead string }{
+	{"SKY_CONSOLE_EMBED_ORIGIN", "App.withConsoleEmbedOrigin (code only)"},
+	{"SKY_CONSOLE_HUB_TLS_INSECURE", "nothing: it never disabled TLS checks; use http:// on a private network"},
+}
+
+// retiredEnvLines names each retired variable that is set.
+func retiredEnvLines(lookup func(string) (string, bool)) []string {
+	var out []string
+	for _, v := range retiredEnvVars {
+		if val, ok := lookup(v.name); ok && strings.TrimSpace(val) != "" {
+			out = append(out, fmt.Sprintf("  %-11s  %s is ignored since v0.32.6; use %s", "env", v.name, v.instead))
+		}
+	}
+	return out
 }

@@ -27,6 +27,16 @@ only a fallback, and it can only make a setting safer.
 | Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `Http.publicOnly` refuses, `Http.allowPrivate` keeps them open (code only) | `SKY_HTTP_EGRESS=public` (may only turn the refusal on) | allowed |
 | Credentials on a cross-origin redirect | none | none | `Authorization`, `Cookie`, `Proxy-Authorization` and `withBearer` / `withApiKey` headers dropped |
 | Test seams in production | none | none (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN` are refused at start-up) | refused |
+| Trusted proxies (who may name the client in `X-Forwarded-For`) | `App.withTrustedProxies [ cidr ]`, `App.withTrustedProxyHops n` (`Live.` / `Server.` too) | `SKY_TRUSTED_PROXIES`, `SKY_TRUSTED_PROXY_HOPS` (narrow form: `0.0.0.0/0` and `::/0` refused; with a builder, may only narrow) | none: the client is the peer |
+| Rate-limit keys | none | none | the client address, at most 100 000 keys per limiter; global only behind an untrusted private proxy |
+| Console and `/_sky/metrics` | `App.withConsoleAuth`, `App.withConsoleEmbedOrigin` (code only) | `SKY_CONSOLE_AUTH`, `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` | open only on a loopback bind outside production; locked off loopback whatever `ENV` says |
+| Sky.Spa development session key | none | `SKY_SPA_SESSION_SECRET` | refused with no `ENV` on a bind off loopback |
+| HSTS | `App.withHsts` (`Hsts.off` code only) | `SKY_HSTS=subdomains` (may only add `includeSubDomains`) | `max-age=31536000` on production HTTPS responses |
+| Loopback Host guard | none | `SKY_ALLOWED_HOSTS` (names only; `*` refused) | on outside production on a loopback bind |
+| Public origin | none | `SKY_PUBLIC_URL` (one exact https origin) | the request's own origin |
+| Telemetry paths, query values, client IP | `Sky.Config.withTelemetryQueryKeys` | none (env values ignored) | redacted path, no query, anonymised IP |
+| Desktop web inspector | none | `SKY_WEBVIEW_DEBUG=1` (not in production) | off |
+| Text log lines | none | none | control characters escaped |
 
 ## Supply chain verification
 

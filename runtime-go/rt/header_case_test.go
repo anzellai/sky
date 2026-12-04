@@ -179,13 +179,15 @@ func TestMiddlewareBasicAuthReadsAuthorizationWhateverTheCase(t *testing.T) {
 }
 
 // Middleware.withRateLimit keys on X-Forwarded-For / X-Real-IP whatever their
-// case: two clients behind one proxy are two buckets, not one "unknown".
+// case: two clients behind one TRUSTED proxy are two buckets, not one. (From
+// an untrusted peer the headers are ignored, client_ip_test.go.)
 func TestMiddlewareRateLimitReadsForwardedForWhateverTheCase(t *testing.T) {
+	withProxyTrust(t, resolveProxyTrust([]string{"10.0.0.0/8"}, true, 0, false, "", ""))
 	for _, name := range []string{"x-forwarded-for", "X-FORWARDED-FOR", "x-real-ip"} {
 		bucket := "hdr-case-" + name
 		h := Middleware_withRateLimit(bucket, 1, 1, okTextHandler())
 		for _, ip := range []string{"203.0.113.1", "203.0.113.2"} {
-			req := SkyRequest{Method: "GET", Path: "/", Headers: map[string]any{name: ip}}
+			req := SkyRequest{Method: "GET", Path: "/", RemoteAddr: "10.0.0.1:1", Headers: map[string]any{name: ip}}
 			resp := okResponse(t, runHandler(h, req))
 			if resp.Status == 429 {
 				t.Fatalf("withRateLimit, client IP sent as %q: client %s was limited; the header was not read", name, ip)
