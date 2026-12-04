@@ -891,7 +891,41 @@ Found while merging P3 and PB:
 
 ### P15b: Ill-typed generator and Sky.Spa forged-RPC fuzz
 
-<!-- P15b: pending -->
+- **A Sky.Spa session that only client arms write is refused when the
+  server reads it.** The split signs the `App.withSession` field into the
+  cookie only when a server arm writes it. Before, a session written only in
+  the browser rode every request, the trust report said "read from the
+  signed cookie", and the guard trusted a forged value: any client could act
+  as any user. The build now fails with the fix (write it in a server arm).
+  Found by `sky fuzz --forge`; it is a hole in P10b's gate, fixed in
+  `spa_trust_gate`. Migration: `docs/migration/v0.32.md#spa-unsigned-session`.
+- **`sky fuzz --target web:app --forge`.** Builds the app, runs its backend
+  with a throwaway database and counts every database statement, `Std.Auth`
+  operation, outbound HTTP call and file operation each request makes (the
+  runtime's forge counter, `SKY_SPA_FORGE_EFFECTS`, set by `sky fuzz` only).
+  It signs a victim in, plants a canary, then calls every `/_rpc/<Msg>` from
+  a signed-out and a second signed-in session, honestly and with a forged
+  read-set (the session and the server-written fields set to the victim's).
+  It fails on an effect the honest call did not make, on any effect of a
+  non-public route for a signed-out caller, and on the canary in another
+  reply. Bounded by `--iters` rounds per route and `--forge-budget`.
+- **`xtask illtyped`.** For each program of the welltyped generator, one
+  by-construction ill-typed mutation (a wrong literal in a monomorphic slot,
+  wrong arity, a missing record field, a rigid variable that escapes, a
+  wrong constructor argument, `==` on functions, `==` on `Secret`s). The
+  program must be accepted and the mutant rejected with its code (E2001,
+  E2007 or E2018), in process, through the reject corpus's criterion.
+- **Gates.** `illtyped` (T1, 140 programs), `illtyped-deep` (T3, nightly and
+  release, 1,400 programs), `spa-forge` (T1: the `spa-forge` fixture with a
+  signed session and a guard, 61-app-kanban and 62-app-notes). Falsifiers:
+  the checker unifying `Int` with `String` (both illtyped gates), the
+  fixture's guard letting a signed-out session through (`spa-forge`). By hand
+  also: a backend that takes the session from the request leaks the canary.
+- Runtime narrowing: none. The forge counter is one atomic load per span and
+  a database driver wrapper used only when `SKY_SPA_FORGE_EFFECTS` is set.
+- Tests: `spa_trust_flow::a_declared_session_no_server_arm_writes_fails`,
+  `forge::tests` (the report and request parsers), `illtyped::tests`,
+  `runtime-go/rt/spa_forge_test.go`.
 
 
 ### P16: Partial core oracle

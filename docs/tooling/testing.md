@@ -572,6 +572,45 @@ credentials. A non-split target (or none) runs the model net alone; a `whole
 update` app with no resolvable `case msg of` skips the oracle with a note rather
 than failing. (This replaces the former `sky spa-diff-fuzz` verb.)
 
+### Forged requests — `sky fuzz --target web:app --forge` (v0.32.6)
+
+Every server arm of a Sky.Spa app is a `POST /_rpc/<Msg>` route that any
+client can call with any request body. `--forge` checks that the built backend
+holds to the trust report (`sky-out/spa-trust.txt`, `docs/skyspa/auto-split.md`
+§7). It builds the app for `web:app`, runs the backend on a free port with a
+throwaway SQLite database (`DATABASE_URL`), and counts each server effect a
+request makes: every database statement, `Std.Auth` operation, outbound HTTP
+call and file operation (the runtime writes them to the file
+`SKY_SPA_FORGE_EFFECTS` names, which `sky fuzz` sets; an internal handoff, not
+a setting). Then:
+
+1. It signs a victim in through a public route that answers with the session,
+   and plants a canary: each non-public route is called as the victim with the
+   canary in its `String` inputs.
+2. From a signed-out session, and from a second signed-in session, it calls
+   every route twice: honestly (the caller's own session value and inputs) and
+   forged (the session field, and the fields server arms write, set to the
+   victim's values; the second set is left alone for a Msg in
+   `App.withClientInput`).
+
+It fails when a forged call makes an effect the honest call did not, when a
+non-public route makes any effect for a signed-out caller (an app with a
+session), or when the canary reaches another caller's reply. An app with no
+session shares its data by design, so it gets the forged-versus-honest
+comparison only. A sign-in that needs a real password cannot be done by the
+forge, which says so in a note.
+
+```bash
+sky fuzz src/Main.sky --target web:app --forge                 # 3 rounds per route
+sky fuzz src/Main.sky --target web:app --forge --iters 5 --forge-budget 120
+```
+
+`--iters` is the rounds per route (default 3 here) and `--forge-budget` the
+wall-clock budget in seconds (default 300). A run that spends its budget before
+every route is checked fails. The `spa-forge` harness gate runs it over
+`rust/crates/sky/tests/fixtures/spa-forge`, `examples/61-app-kanban` and
+`examples/62-app-notes`.
+
 ## Scaffolding the fixtures — `sky test --scaffold-mocks`
 
 You do not have to hand-write the fixtures. The compiler knows which outbound

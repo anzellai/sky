@@ -500,6 +500,9 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     // each checkable server branch two ways and asserting they agree — the first
     // FALSIFIED-strength cover for the auto-split soundness property.
     ("spa-diff-fuzz", &["stdlib.Std.Spa"]),
+    // v0.32.6 P15b: forged RPCs against the built Sky.Spa backend (the trust
+    // gates and the signed session, end to end).
+    ("spa-forge", &["stdlib.Std.Spa"]),
     // Layer-2 member H (`apps/dispatch`). These three gates are the ONLY cover
     // for five modules that, until 2026-08-10, were imported by nothing at all
     // — and with them the file-based migration verbs, which no project
@@ -605,6 +608,9 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     ("sky-fmt-check", &["compiler.fmt"]),
     ("stdlib-bodies", &["compiler.infer", "compiler.reject"]),
     ("reject", &["compiler.reject", "compiler.infer"]),
+    // v0.32.6 P15b: generated ill-typed programs, one mutation each.
+    ("illtyped", &["compiler.reject", "compiler.infer"]),
+    ("illtyped-deep", &["compiler.reject", "compiler.infer"]),
     (
         "conformance",
         &["db.sqlite", "db.codec-store", "auth.password-session"],

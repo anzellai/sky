@@ -5553,6 +5553,10 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         &report,
         &routes,
         &shapes,
+        &session_projection
+            .iter()
+            .map(|f| f.name.clone())
+            .collect::<Vec<_>>(),
         &mut warnings,
     )?;
 
@@ -16606,6 +16610,7 @@ fn spa_trust_gate(
     report: &SpaPartitionReport,
     routes: &[spa_partition::ServerRoute],
     shapes: &ProjectShapes,
+    signed: &[String],
     warnings: &mut Vec<String>,
 ) -> Result<(), String> {
     use crate::spa_trust::{self, ListArg, TrustArm, TrustGuard, TrustInput, TrustWriter};
@@ -16703,6 +16708,20 @@ fn spa_trust_gate(
         })
         .map(|f| f.name.clone())
         .collect();
+    // A session field is read from the signed cookie only when the build
+    // signs it, which needs a server arm that writes it (`session_projection`
+    // above). A declared session that only client arms write rides every
+    // request like any other field, so it is not trusted here: its reads are
+    // checked as identity reads, and the declaration itself is an error
+    // (found by `sky fuzz --forge`, v0.32.6 P15b: the guard read a forged
+    // `user` from the request while the report said "signed cookie").
+    let declared = declared_session_field(db, entry)?;
+    let unsigned: Vec<String> = session
+        .iter()
+        .filter(|f| !signed.contains(f) && declared.as_deref() == Some(f.as_str()))
+        .cloned()
+        .collect();
+    let session: Vec<String> = session.into_iter().filter(|f| signed.contains(f)).collect();
     let guard = match spa_partition::guard_readset(db, entry) {
         spa_partition::GuardReads::NoGuard => TrustGuard::None,
         spa_partition::GuardReads::Whole => TrustGuard::Whole,
@@ -16751,6 +16770,20 @@ fn spa_trust_gate(
         })
         .flatten()
         .collect();
+    // Only a session the server reads is a hole: a declaration nothing on
+    // the server reads keeps the existing warning.
+    let unsigned: Vec<String> = unsigned
+        .into_iter()
+        .filter(|f| {
+            arms.iter()
+                .any(|a| a.reads_whole || a.reads.iter().any(|r| r == f))
+                || match &guard {
+                    TrustGuard::None => false,
+                    TrustGuard::Whole => true,
+                    TrustGuard::Fields(g) => g.contains(f),
+                }
+        })
+        .collect();
     let outcome = spa_trust::check(&TrustInput {
         synthesised,
         arms,
@@ -16777,7 +16810,22 @@ fn spa_trust_gate(
     if std::fs::create_dir_all(&sky_out).is_ok() {
         let _ = std::fs::write(sky_out.join("spa-trust.txt"), &outcome.report);
     }
-    warnings.extend(outcome.warnings);
+    let mut outcome = outcome;
+    warnings.append(&mut outcome.warnings);
+    if synthesised {
+        for f in &unsigned {
+            outcome.errors.insert(
+                0,
+                format!(
+                    "`App.withSession \"{f}\"` names the session, but no server arm writes \
+                     `{f}`, so no signed cookie carries it and every request sends it like any \
+                     other field; a client can set it to any user, and the server reads it. \
+                     Write `{f}` in a server arm (a sign-in Msg that checks the user with the \
+                     database or Std.Auth)"
+                ),
+            );
+        }
+    }
     if outcome.errors.is_empty() {
         return Ok(());
     }

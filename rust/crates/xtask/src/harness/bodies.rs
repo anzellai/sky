@@ -5049,3 +5049,168 @@ pub fn emit_diff(ctx: &GateCtx) -> GateOutcome {
     detail.push_str(&rep.lines.join("\n"));
     GateOutcome::new(rep.failures.is_empty(), rep.assertions, detail)
 }
+
+/// Programs the per-change `illtyped` gate checks (20 per mutation class).
+pub const ILLTYPED_COUNT: usize = 140;
+/// Two assertions per program: the well-typed control is accepted, and its
+/// mutant is rejected with the class's code.
+pub const ILLTYPED_EXPECTED: u64 = 2 * ILLTYPED_COUNT as u64;
+/// Programs the nightly and release `illtyped-deep` gate checks (200 per
+/// class). Fixed, so the release checks the same programs every time.
+pub const ILLTYPED_DEEP_COUNT: usize = 1400;
+pub const ILLTYPED_DEEP_EXPECTED: u64 = 2 * ILLTYPED_DEEP_COUNT as u64;
+
+fn illtyped_n(ctx: &GateCtx, count: usize) -> GateOutcome {
+    match crate::illtyped::run_cases(&ctx.repo_root, count) {
+        Err(e) => GateOutcome::new(false, 0, e),
+        Ok(out) => {
+            if out.failures.is_empty() {
+                GateOutcome::new(
+                    true,
+                    out.assertions,
+                    format!(
+                        "{count} generated programs accepted, each mutant rejected with its code"
+                    ),
+                )
+            } else {
+                let shown: Vec<&str> = out.failures.iter().take(8).map(String::as_str).collect();
+                GateOutcome::new(
+                    false,
+                    out.assertions,
+                    format!("{} finding(s): {}", out.failures.len(), shown.join("; ")),
+                )
+            }
+        }
+    }
+}
+
+/// The ill-typed generator gate (`crate::illtyped`), per change.
+pub fn illtyped(ctx: &GateCtx) -> GateOutcome {
+    illtyped_n(ctx, ILLTYPED_COUNT)
+}
+
+/// The ill-typed generator gate (`crate::illtyped`), nightly and release.
+pub fn illtyped_deep(ctx: &GateCtx) -> GateOutcome {
+    illtyped_n(ctx, ILLTYPED_DEEP_COUNT)
+}
+
+/// The projects `spa-forge` sends forged RPCs to, with the (route, caller,
+/// round) checks each one makes: the fixture with a signed session and a
+/// guard (3 routes x 2 callers x 3 rounds), and two Sky.Spa examples with no
+/// session (62-app-notes: 4 routes x the signed-out caller x 3 rounds;
+/// 61-app-kanban has no server route).
+pub const SPA_FORGE_PROJECTS: &[(&str, u64)] = &[
+    ("rust/crates/sky/tests/fixtures/spa-forge", 18),
+    ("examples/61-app-kanban", 0),
+    ("examples/62-app-notes", 12),
+];
+pub const SPA_FORGE_EXPECTED: u64 = 30;
+
+/// `sky fuzz --target web:app --forge` over [`SPA_FORGE_PROJECTS`]. Each
+/// project is copied to a fresh directory and built from a wiped slate, so a
+/// mutation of its source is what the forge sees. The verdict is the exit
+/// status; the check count read from its summary line is the assertion count.
+pub fn spa_forge(ctx: &GateCtx) -> GateOutcome {
+    let sky = match super::layer2::sky_binary(&ctx.repo_root) {
+        Ok(s) => s,
+        Err(e) => return GateOutcome::new(false, 0, e),
+    };
+    let base = std::env::temp_dir().join(format!("sky-spa-forge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let mut assertions = 0u64;
+    let mut notes = Vec::new();
+    for (rel, want) in SPA_FORGE_PROJECTS {
+        let name = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("app");
+        let dir = base.join(name);
+        if let Err(e) = copy_source_tree(&ctx.repo_root.join(rel), &dir) {
+            let _ = std::fs::remove_dir_all(&base);
+            return GateOutcome::new(false, assertions, format!("{rel}: copy: {e}"));
+        }
+        let out = Command::new(&sky)
+            .current_dir(&dir)
+            .args([
+                "fuzz",
+                "--target",
+                "web:app",
+                "--forge",
+                "--forge-budget",
+                "240",
+                "src/Main.sky",
+            ])
+            .output();
+        let out = match out {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&base);
+                return GateOutcome::new(false, assertions, format!("{rel}: run sky: {e}"));
+            }
+        };
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let checks: u64 = text
+            .lines()
+            .find_map(|l| {
+                let rest = l.strip_prefix("sky fuzz --forge: ")?;
+                let (_, after) = rest.split_once(" route(s), ")?;
+                after.split_whitespace().next()?.parse().ok()
+            })
+            .unwrap_or(0);
+        assertions += checks;
+        if !out.status.success() {
+            let tail: Vec<&str> = text.lines().rev().take(6).collect();
+            let _ = std::fs::remove_dir_all(&base);
+            return GateOutcome::new(
+                false,
+                assertions,
+                format!(
+                    "{rel}: {}",
+                    tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+                ),
+            );
+        }
+        notes.push(format!("{name} {checks}/{want}"));
+    }
+    let _ = std::fs::remove_dir_all(&base);
+    GateOutcome::new(
+        true,
+        assertions,
+        format!("forged RPCs refused: {}", notes.join(", ")),
+    )
+}
+
+/// Copy a project's sources: everything but build outputs and the
+/// directories a split, a fuzz run or a check leaves.
+fn copy_source_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let name = e.file_name();
+        let n = name.to_string_lossy();
+        if matches!(
+            n.as_ref(),
+            "sky-out"
+                | ".skycache"
+                | ".skydeps"
+                | ".skyapp"
+                | ".split"
+                | ".difffuzz"
+                | ".modelfuzz"
+        ) {
+            continue;
+        }
+        let src = e.path();
+        let dst = to.join(&name);
+        if src.is_dir() {
+            copy_source_tree(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}

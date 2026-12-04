@@ -312,7 +312,7 @@ func Db_connect(path any) any {
 				dsn = stdlib.RegisterConnConfig(cfg)
 			}
 		}
-		conn, err := sql.Open(driver, dsn)
+		conn, err := forgeSQLOpen(driver, dsn)
 		if err != nil {
 			return Err[any, any](ErrIo("db connect: " + redactSecretsInDSN(err.Error())))
 		}

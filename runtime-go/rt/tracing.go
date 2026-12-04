@@ -194,6 +194,7 @@ func StartCmdSpan(ctx context.Context, taskName string) (context.Context, trace.
 // fn's return value flows through untouched; if it is an Err-shaped
 // SkyResult the span is marked with error status.
 func WithSpan(name string, kind trace.SpanKind, attrs []attribute.KeyValue, fn func() any) any {
+	spaForgeEffect(name)
 	parent := CurrentTraceContext()
 	tracer := telemetry.Tracer()
 	childCtx, span := tracer.Start(parent, name,

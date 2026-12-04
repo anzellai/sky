@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796366459
+      "proven_at_unix": 1796373746
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -526,6 +526,28 @@
       "outcome": "as-declared",
       "proven_at_unix": 1796288351
     },
+    "illtyped": {
+      "inputs_files": 3,
+      "inputs_hash": "ae63915ca6280ad8f8773ec6d08fe04e5c77e3b9",
+      "mutation": "illtyped.int-is-string",
+      "mutations": [
+        "illtyped.int-is-string"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796368949
+    },
+    "illtyped-deep": {
+      "inputs_files": 3,
+      "inputs_hash": "4a3114c04f436231cf82303c3ab22135f3037118",
+      "mutation": "illtyped-deep.int-is-string",
+      "mutations": [
+        "illtyped-deep.int-is-string"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796373746
+    },
     "jobs-complete-failure-is-reported": {
       "inputs_files": 1667,
       "inputs_hash": "02cfd2def2ac3c0f526b5e0048d83606774953e0",
@@ -686,6 +708,17 @@
       "observed": "PROVEN",
       "outcome": "as-declared",
       "proven_at_unix": 1796259511
+    },
+    "spa-forge": {
+      "inputs_files": 19,
+      "inputs_hash": "898728069607084a97e5a78e351822701a102696",
+      "mutation": "spa-forge.guard-removed",
+      "mutations": [
+        "spa-forge.guard-removed"
+      ],
+      "observed": "PROVEN",
+      "outcome": "as-declared",
+      "proven_at_unix": 1796370325
     },
     "spa-wasm-server-only": {
       "inputs_files": 1667,

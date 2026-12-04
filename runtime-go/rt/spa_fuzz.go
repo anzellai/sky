@@ -327,3 +327,52 @@ func fuzzReportPanic(seq []any, run func([]any) int) {
 	}
 	fmt.Fprintf(os.Stderr, "sky fuzz: panicking sequence (%d Msg(s) from init): %s\n", len(cur), strings.Join(names, ", "))
 }
+
+// The effect counter of `sky fuzz --forge` (rust/crates/sky/src/forge.rs,
+// docs/tooling/testing.md). The forge driver runs the Sky.Spa backend with
+// SKY_SPA_FORGE_EFFECTS naming a file, sends one forged request at a time,
+// and reads the lines each request added. A database statement appends
+// `db.statement` (spa_forge.go records it in the driver, which sees every
+// statement; only some database kernels open a span). A Std.Auth operation
+// (`auth.*`), an outbound HTTP call (`http <METHOD>`) and a file operation
+// (`file.*`) append their span name. The split classifies those families as
+// server effects (spa_partition's server kernels). Unset, as in every
+// deployment, the cost is one atomic load per span.
+var (
+	forgeOn   atomic.Bool
+	forgeMu   sync.Mutex
+	forgeFile *os.File
+)
+
+func init() {
+	path := os.Getenv("SKY_SPA_FORGE_EFFECTS")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sky fuzz --forge: cannot open the effect log: %v\n", err)
+		return
+	}
+	forgeFile = f
+	forgeOn.Store(true)
+}
+
+// forgeEffectFamily reports whether span `name` is a server effect the forge
+// driver counts.
+func forgeEffectFamily(name string) bool {
+	return name == "db.statement" ||
+		strings.HasPrefix(name, "auth.") ||
+		strings.HasPrefix(name, "http ") ||
+		strings.HasPrefix(name, "file.")
+}
+
+// spaForgeEffect records span `name` when the forge counter is on.
+func spaForgeEffect(name string) {
+	if !forgeOn.Load() || !forgeEffectFamily(name) {
+		return
+	}
+	forgeMu.Lock()
+	_, _ = forgeFile.WriteString(name + "\n")
+	forgeMu.Unlock()
+}
