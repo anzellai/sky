@@ -84,7 +84,15 @@
 //! `SpaServer_.rpc "POST /_rpc/<Msg>" h |> SpaServer_.withMaxBody <n>` (or
 //! `|> SpaServer_.withMaxUpload (<n>)`) and the Go call
 //! `rt.Server_withMaxBody(any(<n>), rt.Server_rpc(any("POST /_rpc/<Msg>"), …))`
-//! (or `rt.Server_withMaxUpload`) ([`undo_rpc_route_limit`]). A rule entry no
+//! (or `rt.Server_withMaxUpload`) ([`undo_rpc_route_limit`]). The third,
+//! `spa-error-redact` (v0.32.6), reads an `Error` on the Sky.Spa wire back as
+//! `Codec.error` without `Error.redactForClient`, a guard refusal without it,
+//! and the Sky.Spa wire hash (which follows the wire codecs) as the base's
+//! ([`undo_spa_error_redact`], [`same_but_wire_hash`]). It is the one rule that
+//! may also ADD lines: the declarations [`rule_additions`] names (the Go
+//! functions of `Error.redactForClient` and `Codec.map`, and the generated
+//! `import Sky.Core.Error as SpaError_`), each only where the base has no such
+//! declaration. On one changed line the rules compose. A rule entry no
 //! compared file used fails as unused.
 //!
 //! **The FFI examples.** Their generated surface (`sky-ffi/`, `.skydeps/`) is
@@ -1141,15 +1149,255 @@ pub struct Accept {
 }
 
 /// The rules an `[[accept]]` entry may name.
-pub const RULES: &[&str] = &["checked-int-ops", "spa-rpc-route-limit"];
+pub const RULES: &[&str] = &["checked-int-ops", "spa-rpc-route-limit", "spa-error-redact"];
 
 /// Does `rule` accept the base line `old` becoming the tree line `new`?
 pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
     match rule {
         "checked-int-ops" => undo_checked_int(new).is_some_and(|u| u == old),
         "spa-rpc-route-limit" => undo_rpc_route_limit(new).is_some_and(|u| u == old),
+        "spa-error-redact" => {
+            let undone = undo_spa_error_redact(new);
+            let line = undone.as_deref().unwrap_or(new);
+            match undone {
+                // The two lambdas the redaction adds take two generated
+                // binder numbers, so the binders after them on the line move.
+                Some(u) => same_binders(old, &u),
+                None => new != old && same_but_wire_hash(old, new),
+            }
+        }
         _ => false,
     }
+}
+
+/// The inverse rewrite of `rule` on one tree line, `None` when it changes
+/// nothing. `spa-error-redact`'s wire hash is not a rewrite: it is compared
+/// by [`same_but_wire_hash`].
+fn rule_undo(rule: &str, line: &str) -> Option<String> {
+    match rule {
+        "checked-int-ops" => undo_checked_int(line),
+        "spa-rpc-route-limit" => undo_rpc_route_limit(line),
+        "spa-error-redact" => undo_spa_error_redact(line),
+        _ => None,
+    }
+}
+
+/// The declarations a rule may add: Go functions (by name, a whole top-level
+/// `func NAME(` block) and exact lines. Only `spa-error-redact` adds any.
+pub fn rule_additions(rule: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    match rule {
+        "spa-error-redact" => (
+            &[
+                "Sky_Core_Error_redactForClient",
+                "Sky_Core_Error_isInternalKind_",
+                "Sky_Core_Error_internalDetails_",
+                "Sky_Core_Error_keptDetails_",
+                "Std_Codec_map_",
+            ],
+            &["import Sky.Core.Error as SpaError_"],
+        ),
+        _ => (&[], &[]),
+    }
+}
+
+/// `line` with v0.32.6's client redaction of an `Error` removed, as the base
+/// emitted it; `None` when there is none.
+///
+/// * Sky: `(SpaCodec_.map (\spaErr_ -> spaErr_) SpaError_.redactForClient
+///   SpaCodec_.error)` is `SpaCodec_.error`, and
+///   `(SpaError_.redactForClient ge)` in a guard refusal is `ge`.
+/// * Go: the `Std_Codec_map_(<identity>, <redactForClient>, Std_Codec_error_())`
+///   call that codec lowers to is `Std_Codec_error_()`. Its two function
+///   arguments must be exactly the identity and the redaction wrapper.
+pub fn undo_spa_error_redact(line: &str) -> Option<String> {
+    const SKY_CODEC: &str =
+        "(SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error)";
+    const SKY_GUARD: &str = "(SpaError_.redactForClient ge)";
+    let mut out = line.replace(SKY_CODEC, "SpaCodec_.error");
+    out = out.replace(
+        &format!("SpaError_.toString {SKY_GUARD}"),
+        "SpaError_.toString ge",
+    );
+    if out.contains("SpaError_.redactForClient") {
+        return None;
+    }
+    let mut changed = out != line;
+    const MAP: &str = "Std_Codec_map_(";
+    let mut from = 0;
+    while let Some(off) = out[from..].find(MAP) {
+        let at = from + off;
+        let open = at + MAP.len();
+        let (args, close) = split_call_args(&out, open)?;
+        if args.len() != 3 || args[2].trim() != "Std_Codec_error_()" {
+            from = open;
+            continue;
+        }
+        if !(is_go_identity_on_error(args[0].trim()) && is_go_redact_wrapper(args[1].trim())) {
+            return None;
+        }
+        out.replace_range(at..=close, "Std_Codec_error_()");
+        changed = true;
+        from = at;
+    }
+    if out.contains("Sky_Core_Error_redactForClient") {
+        return None;
+    }
+    changed.then_some(out)
+}
+
+/// `s` with every run of ASCII digits read as `0`, so a generated binder
+/// (`_e0`, `v_3`) compares by its shape.
+fn digits_as_zero(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_digits = false;
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            if !in_digits {
+                out.push('0');
+            }
+            in_digits = true;
+        } else {
+            out.push(c);
+            in_digits = false;
+        }
+    }
+    out
+}
+
+fn is_go_identity_on_error(arg: &str) -> bool {
+    digits_as_zero(arg)
+        == "func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e0); _ = v_0; return v_0 }"
+}
+
+fn is_go_redact_wrapper(arg: &str) -> bool {
+    digits_as_zero(arg)
+        == "func(_e0 any) any { return Sky_Core_Error_redactForClient(/* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e0)) }"
+}
+
+/// Are two Go lines the same once the number of every generated lambda binder
+/// (`_e0`, `_p2`: `_`, one to three lower-case letters, digits) is read as 0?
+fn same_binders(a: &str, b: &str) -> bool {
+    fn norm(l: &str) -> String {
+        let b = l.as_bytes();
+        let mut out = String::with_capacity(l.len());
+        let mut i = 0;
+        while i < b.len() {
+            let starts =
+                b[i] == b'_' && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'));
+            if starts {
+                let letters = b[i + 1..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_lowercase())
+                    .count();
+                let digits = b[i + 1 + letters..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_digit())
+                    .count();
+                let end = i + 1 + letters + digits;
+                let bounded = b
+                    .get(end)
+                    .is_none_or(|c| !(c.is_ascii_alphanumeric() || *c == b'_'));
+                if (1..=3).contains(&letters) && digits > 0 && bounded {
+                    out.push_str(&l[i..i + 1 + letters]);
+                    out.push('0');
+                    i = end;
+                    continue;
+                }
+            }
+            let ch = l[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        out
+    }
+    a == b || norm(a) == norm(b)
+}
+
+/// Are `old` and `new` the same line once every 16-hex-digit Sky.Spa wire hash
+/// in them is read as one placeholder? Only a line that names the wire
+/// (`sky-wire`, `setWireHash`, `wire = `) qualifies: the hash is a digest of
+/// the wire codecs, so it changes with them, and every codec line is compared
+/// on its own.
+pub fn same_but_wire_hash(old: &str, new: &str) -> bool {
+    let names_wire = |l: &str| {
+        l.contains("sky-wire") || l.contains("etWireHash") || l.trim_start().starts_with("wire = ")
+    };
+    if !(names_wire(old) && names_wire(new)) {
+        return old == new;
+    }
+    fn norm(l: &str) -> String {
+        let b = l.as_bytes();
+        let mut out = String::with_capacity(l.len());
+        let mut i = 0;
+        while i < b.len() {
+            let run = b[i..]
+                .iter()
+                .take_while(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+                .count();
+            let bounded = (i == 0 || !b[i - 1].is_ascii_alphanumeric())
+                && b.get(i + run).is_none_or(|c| !c.is_ascii_alphanumeric());
+            if run == 16 && bounded {
+                out.push_str("<wire>");
+                i += run;
+                continue;
+            }
+            let ch = l[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        out
+    }
+    norm(old) == norm(new)
+}
+
+/// `head` without the declarations the BASE-TAG rule entries of `ledger` may
+/// add (see [`rule_additions`]) that `base` does not have, and the indices of
+/// the entries that removed something. A Go function is removed whole: its
+/// `func NAME(` line, its body to the first line that is `}`, and one empty
+/// line after it.
+pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (String, Vec<usize>) {
+    let mut used = Vec::new();
+    let mut lines: Vec<&str> = head.lines().collect();
+    for (j, e) in ledger.iter().enumerate() {
+        let Some(rule) = e.rule.as_deref().filter(|_| e.base_tag == BASE_TAG) else {
+            continue;
+        };
+        let (funcs, exact) = rule_additions(rule);
+        let mut removed = false;
+        for f in funcs {
+            let start = format!("func {f}(");
+            if base.lines().any(|l| l.starts_with(&start)) {
+                continue;
+            }
+            while let Some(i) = lines.iter().position(|l| l.starts_with(&start)) {
+                let Some(len) = lines[i..].iter().position(|l| *l == "}") else {
+                    break;
+                };
+                let mut end = i + len + 1;
+                if lines.get(end).is_some_and(|l| l.is_empty()) {
+                    end += 1;
+                }
+                lines.drain(i..end);
+                removed = true;
+            }
+        }
+        for x in exact {
+            if base.lines().any(|l| l == *x) {
+                continue;
+            }
+            let before = lines.len();
+            lines.retain(|l| l != x);
+            removed |= lines.len() != before;
+        }
+        if removed {
+            used.push(j);
+        }
+    }
+    let mut out = lines.join("\n");
+    if head.ends_with('\n') {
+        out.push('\n');
+    }
+    (out, used)
 }
 
 /// `line` with the v0.32.6 per-route request limit of every generated Sky.Spa
@@ -1595,12 +1843,14 @@ pub fn accepted(
     ledger: &[Accept],
     used: &mut [bool],
 ) -> Result<usize, String> {
+    let (stripped, added_by) = strip_rule_additions(base, head, ledger);
+    let head = stripped.as_str();
     let (b, h): (Vec<&str>, Vec<&str>) = (base.lines().collect(), head.lines().collect());
     if b.len() != h.len() {
         return Err(first_difference(base.as_bytes(), head.as_bytes()));
     }
-    let mut marks = Vec::new();
-    let mut n = 0;
+    let mut marks = added_by;
+    let mut n = marks.len();
     for (i, (x, y)) in b.iter().zip(&h).enumerate() {
         if x == y {
             continue;
@@ -1613,15 +1863,38 @@ pub fn accepted(
                 && e.old.matches(x)
                 && e.new.matches(y)
         });
-        // A line no exact entry names may pass a rule entry.
+        // A line no exact entry names may pass a rule entry, or several rule
+        // entries composed (each inverse rewrite in turn).
+        let hit = hit.map(|j| vec![j]).or_else(|| {
+            ledger
+                .iter()
+                .position(|e| {
+                    e.base_tag == BASE_TAG
+                        && e.rule.as_deref().is_some_and(|r| rule_accepts(r, x, y))
+                })
+                .map(|j| vec![j])
+        });
         let hit = hit.or_else(|| {
-            ledger.iter().position(|e| {
-                e.base_tag == BASE_TAG && e.rule.as_deref().is_some_and(|r| rule_accepts(r, x, y))
-            })
+            let mut line = y.to_string();
+            let mut by = Vec::new();
+            for (j, e) in ledger.iter().enumerate() {
+                let Some(r) = e.rule.as_deref().filter(|_| e.base_tag == BASE_TAG) else {
+                    continue;
+                };
+                if let Some(u) = rule_undo(r, &line) {
+                    line = u;
+                    by.push(j);
+                }
+                if r == "spa-error-redact" && line != *x && same_but_wire_hash(x, &line) {
+                    by.push(j);
+                    line = x.to_string();
+                }
+            }
+            (by.len() >= 2 && same_binders(x, &line)).then_some(by)
         });
         match hit {
-            Some(j) => {
-                marks.push(j);
+            Some(js) => {
+                marks.extend(js);
                 n += 1;
             }
             None => {
@@ -1976,6 +2249,104 @@ mod tests {
             &mut used
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_error_redact_rule_reads_back_the_redaction_and_the_wire_hash() {
+        let u = |s: &str| undo_spa_error_redact(s);
+        assert_eq!(
+            u(r#"        |> SpaCodec_.field "a0" .a0 (SpaCodec_.result (SpaCodec_.map (\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.int)"#)
+                .as_deref(),
+            Some(r#"        |> SpaCodec_.field "a0" .a0 (SpaCodec_.result SpaCodec_.error SpaCodec_.int)"#)
+        );
+        assert_eq!(
+            u("SpaTask_.succeed (forbidden (SpaError_.toString (SpaError_.redactForClient ge)))")
+                .as_deref(),
+            Some("SpaTask_.succeed (forbidden (SpaError_.toString ge))")
+        );
+        let go = "x := Std_Codec_result(Std_Codec_map_(func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e0); _ = v_0; return v_0 }, func(_e1 any) any { return Sky_Core_Error_redactForClient(/* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e1)) }, Std_Codec_error_()), Std_Codec_int_())";
+        assert_eq!(
+            u(go).as_deref(),
+            Some("x := Std_Codec_result(Std_Codec_error_(), Std_Codec_int_())")
+        );
+        // The binders after the redaction move by two; only that is accepted.
+        let shifted = format!("{go} + f(func(_p2 any) any {{ return _p2 }})");
+        assert!(rule_accepts(
+            "spa-error-redact",
+            "x := Std_Codec_result(Std_Codec_error_(), Std_Codec_int_()) + f(func(_p0 any) any { return _p0 })",
+            &shifted
+        ));
+        assert!(!rule_accepts(
+            "spa-error-redact",
+            "x := Std_Codec_result(Std_Codec_error_(), Std_Codec_int_()) + g(func(_p0 any) any { return _p0 })",
+            &shifted
+        ));
+        // A map with another function, a redaction elsewhere, or no change.
+        for bad in [
+            "x := Std_Codec_map_(func(_e0 any) any { return f(_e0) }, func(_e1 any) any { return Sky_Core_Error_redactForClient(/* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e1)) }, Std_Codec_error_())",
+            "y := Sky_Core_Error_redactForClient(e)",
+            "z := SpaError_.redactForClient e",
+            "x := Std_Codec_error_()",
+        ] {
+            assert_eq!(u(bad), None, "{bad}");
+        }
+        // The wire hash: only on a line that names the wire, only 16 hex digits.
+        assert!(same_but_wire_hash(
+            r#"wire = "5aaee2c1ca887a5f""#,
+            r#"wire = "c96be0590c2250f3""#
+        ));
+        assert!(same_but_wire_hash(
+            r#"rt.Spa_setWireHash(any("5aaee2c1ca887a5f"))"#,
+            r#"rt.Spa_setWireHash(any("c96be0590c2250f3"))"#
+        ));
+        assert!(!same_but_wire_hash(
+            r#"x = "5aaee2c1ca887a5f""#,
+            r#"x = "c96be0590c2250f3""#
+        ));
+        assert!(!same_but_wire_hash(
+            r#"wire = "5aaee2c1ca887a5f" a"#,
+            r#"wire = "c96be0590c2250f3" b"#
+        ));
+        assert!(!same_but_wire_hash(
+            r#"wire = "5aaee2c1""#,
+            r#"wire = "c96be059""#
+        ));
+    }
+
+    #[test]
+    fn the_error_redact_rule_adds_only_its_declarations() {
+        let l = parse_ledger(&rule_entry("spa-error-redact")).unwrap();
+        let base = "import A\nfunc Main_a() int {\n\treturn 1\n}\n\nx := Std_Codec_error_()\n";
+        let tree = "import A\nimport Sky.Core.Error as SpaError_\nfunc Main_a() int {\n\treturn 1\n}\n\nfunc Sky_Core_Error_redactForClient(v_0 E) E {\n\treturn v_0\n}\n\nfunc Std_Codec_map_(a any) any {\n\treturn a\n}\n\nx := Std_Codec_map_(func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e0); _ = v_0; return v_0 }, func(_e1 any) any { return Sky_Core_Error_redactForClient(/* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e1)) }, Std_Codec_error_())\n";
+        let mut used = vec![false];
+        assert!(accepted("p", "main.go", base, tree, &l, &mut used).is_ok());
+        assert!(used[0]);
+        // Any other added function is not accepted.
+        let other = tree.replace("func Std_Codec_map_(", "func Main_extra(");
+        let mut used = vec![false];
+        assert!(accepted("p", "main.go", base, &other, &l, &mut used).is_err());
+        // Without the rule entry nothing is stripped.
+        let none = parse_ledger(&rule_entry("checked-int-ops")).unwrap();
+        let mut used = vec![false];
+        assert!(accepted("p", "main.go", base, tree, &none, &mut used).is_err());
+        // Two rules compose on one line.
+        let both = format!(
+            "{}{}",
+            rule_entry("spa-error-redact"),
+            rule_entry("spa-rpc-route-limit")
+        );
+        let l2 = parse_ledger(&both).unwrap();
+        let mut used = vec![false, false];
+        assert!(accepted(
+            "p",
+            "Main.sky",
+            "a\n        , SpaServer_.rpc \"POST /_rpc/A\" (g (SpaError_.toString ge))\n",
+            "a\n        , SpaServer_.rpc \"POST /_rpc/A\" (g (SpaError_.toString (SpaError_.redactForClient ge))) |> SpaServer_.withMaxBody 3000000\n",
+            &l2,
+            &mut used
+        )
+        .is_ok());
+        assert_eq!(used, vec![true, true]);
     }
 
     #[test]

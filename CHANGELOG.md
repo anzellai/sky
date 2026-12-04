@@ -508,9 +508,20 @@ Found while merging P3 and PB:
   reads the route back without `|> SpaServer_.withMaxBody` / `withMaxUpload`
   (Sky) or `rt.Server_withMaxBody(any(n), …)` (Go), instead of one entry per
   line. Any other change on the line still fails.
-- No runtime narrowing is added: the redaction is Sky source over the
-  `Error` constructors, with two kernels (`Error_clientDetail`,
-  `Error_logForRef`) that return `Bool` and `String`.
+- `xtask emit-diff` rule `spa-error-redact`. It reads the redaction back
+  (`Codec.map … Error.redactForClient Codec.error` as `Codec.error`, the
+  guard's `(redactForClient ge)` as `ge`), compares the Sky.Spa wire hash as
+  one placeholder, and is the one rule that may add lines: the Go functions
+  of `redactForClient`, its helpers and `Codec.map`, and the `SpaError_`
+  import, each only where the base has none. On one changed line the rules
+  compose. `bench-spa-24` and `bench-spa-160` pass with it.
+- Runtime narrowing: none at an existing site, and the `coerce-floor` golden
+  does not move. An app that sends an `Error` over the Sky.Spa wire or has a
+  guard now emits `redactForClient`, whose reads of the `Error` payload are
+  the stdlib-ADT narrowing of doc 14 §4 (R6), as every `Sky.Core.Error`
+  helper written in Sky (`toString`, `withMessage`), plus the two erased
+  `Codec.map` arguments. The two kernels (`Error_clientDetail`,
+  `Error_logForRef`) return `Bool` and `String`.
 - Tests: `rust/crates/sky/tests/spa_session_defid_flow.rs` (a `User`-typed
   session with `withSession`, a missing field, same-field aliases in both
   sort orders), `spa_error_redaction_flow.rs` (generated code; a production
