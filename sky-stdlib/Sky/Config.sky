@@ -168,7 +168,6 @@ type Capacity
     | Megabytes Int
     | Gigabytes Int
 
-
 -- | What telemetry records of a request or outbound URL. See
 -- [`withTelemetryUrl`].
 --
@@ -181,7 +180,6 @@ type TelemetryUrl
     = UrlRedacted
     | UrlPath
     | UrlFull
-
 
 -- | What telemetry records of a client address. See
 -- [`withTelemetryClientIp`].
