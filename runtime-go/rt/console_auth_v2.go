@@ -31,7 +31,7 @@ package rt
 // SkyDeploy iframe pattern working but adds:
 //   - one-shot JTI via sync.Map (replays denied)
 //   - aud-claim match against the runtime's build commit hash
-//   - opt-in via SKY_CONSOLE_EMBED_ORIGIN — unset → URL handshake
+//   - opt-in via App.withConsoleEmbedOrigin (code only since v0.32.6) — unset → URL handshake
 //     entirely disabled. Closes the cookie/JWT confusion attack
 //     surface from the v0.16 design debate.
 
@@ -699,7 +699,7 @@ func setConsoleV2Cookie(w http.ResponseWriter, key []byte, subject string) conso
 	return claims
 }
 
-// consoleCookieSameSite returns SameSite=None when SKY_CONSOLE_EMBED_ORIGIN
+// consoleCookieSameSite returns SameSite=None when App.withConsoleEmbedOrigin
 // is set (the operator opted into iframe embedding from another origin —
 // SkyDeploy's dashboard does this), and SameSite=Strict otherwise.
 //
@@ -797,14 +797,28 @@ func evaluateConsoleAuth(w http.ResponseWriter, r *http.Request) bool {
 		// AND a legacy SKY_METRICS_TOKEN keep working without an
 		// explicit SKY_CONSOLE_AUTH choice (existing console_test.go
 		// asserts this).
+		//
+		// v0.32.6: the open console is for a LOOPBACK bind outside
+		// production only (consoleMustGate). A listener bound off this
+		// machine (SKY_HOST=0.0.0.0, a LAN address, a container with no
+		// ENV) gates the console whatever ENV says: the SKY_ADMIN_TOKEN
+		// bearer, or the token sign-in with the dev token in
+		// .sky/console-token (evaluateTokenMode answers 401 with the form).
 		if isProductionMode() {
 			if !hasAdminAuth(r) {
 				w.Header().Set("WWW-Authenticate", `Basic realm="sky-console"`)
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"status":"unauthorized","hint":"set SKY_METRICS_TOKEN and pass via Authorization: Bearer <token>"}`))
+				_, _ = w.Write([]byte(`{"status":"unauthorized","hint":"set SKY_ADMIN_TOKEN and pass via Authorization: Bearer <token>"}`))
 				return false
 			}
+			return true
+		}
+		if consoleMustGateNow() {
+			if hasAdminAuth(r) {
+				return true
+			}
+			return evaluateTokenMode(w, r, st)
 		}
 		return true
 
@@ -982,7 +996,7 @@ func invokeConsoleAuthCallback(cb any, r *http.Request) (ConsoleIdentity, bool) 
 			"class", "ConsoleAuthTimeout",
 			"timeout", bound.String(),
 			"path", consoleAuditPath(r),
-			"remote", r.RemoteAddr)
+			"remote", requestPeerAddr(r), "client", clientIPOf(r))
 		return ConsoleIdentity{}, false
 	}
 }
@@ -1044,7 +1058,7 @@ func buildConsoleAuthRequest(r *http.Request) SkyRequest {
 		Query:      make(map[string]any),
 		Cookies:    make(map[string]string),
 		Form:       make(map[string]string),
-		RemoteAddr: r.RemoteAddr,
+		RemoteAddr: requestPeerAddr(r),
 		Host:       r.Host,
 	}
 	req.Headers = canonicalRequestHeaders(r.Header, r.Host)
@@ -1124,7 +1138,7 @@ func recordConsoleAuthEvent(r *http.Request, verdict, subject string) {
 	fields := []any{
 		"event", "console.auth." + verdict,
 		"path", consoleAuditPath(r),
-		"remote", r.RemoteAddr,
+		"remote", requestPeerAddr(r), "client", clientIPOf(r),
 	}
 	if subject != "" {
 		fields = append(fields, "subject", subject)
@@ -1170,7 +1184,7 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 		// Dev-token path
 		expected = ensureDevConsoleToken()
 	}
-	if expected == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte(expected)) != 1 {
+	if expected == "" || !safeStringEqual(supplied, expected) {
 		recordConsoleAuthEvent(r, "denied", "")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -1319,10 +1333,17 @@ func startJTIJanitor() {
 	})
 }
 
-// consoleEmbedOrigin returns the configured SKY_CONSOLE_EMBED_ORIGIN
-// (the URL handshake's opt-in trigger), or "" when disabled.
+// consoleEmbedOrigin returns the origin `App.withConsoleEmbedOrigin` names
+// (the URL handshake's opt-in trigger), or "" when disabled. Letting another
+// origin frame and call the console widens who may reach it, so it is code
+// only since v0.32.6: the SKY_CONSOLE_EMBED_ORIGIN variable is no longer read
+// (startup_report.go names it when it is still set).
 func consoleEmbedOrigin() string {
-	return strings.TrimSpace(os.Getenv("SKY_CONSOLE_EMBED_ORIGIN"))
+	s := AppSecurityConfig()
+	if !s.ConsoleEmbedOriginSet {
+		return ""
+	}
+	return strings.TrimSpace(s.ConsoleEmbedOrigin)
 }
 
 // consoleEmbedAllowed reports whether the URL-handshake mode is

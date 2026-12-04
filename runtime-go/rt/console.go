@@ -45,10 +45,8 @@ package rt
 // before the user can interact).
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -61,14 +59,6 @@ import (
 	"time"
 
 	"sky-app/rt/telemetry"
-)
-
-// Locally-aliased net helpers — used by isLoopbackRemoteAddr below.
-// Pulled out to keep the test seam (a fake RemoteAddr can be plugged
-// in without touching the std-net package).
-var (
-	netSplitHostPort = net.SplitHostPort
-	netParseIP       = net.ParseIP
 )
 
 // v0.16.1 PR 2 — boot-time mount-precedence invariant.
@@ -529,45 +519,14 @@ func HandleConsoleShellJS(w http.ResponseWriter, r *http.Request) {
 // (401 / 403 / 503) has been written.
 func consoleAccessAllowed(w http.ResponseWriter, r *http.Request) bool {
 	if tok := bearerToken(r); tok != "" {
-		if it := currentConsoleInternalToken(); it != "" &&
-			subtle.ConstantTimeCompare([]byte(tok), []byte(it)) == 1 {
+		if it := currentConsoleInternalToken(); it != "" && safeStringEqual(tok, it) {
 			return true
 		}
-		if admin := skyGetenv("ADMIN_TOKEN"); admin != "" &&
-			subtle.ConstantTimeCompare([]byte(tok), []byte(admin)) == 1 {
+		if admin := skyGetenv("ADMIN_TOKEN"); admin != "" && safeStringEqual(tok, admin) {
 			return true
 		}
 	}
 	return evaluateConsoleAuth(w, r)
-}
-
-// isLoopbackRemoteAddr reports whether r.RemoteAddr resolves to a
-// loopback IP. Loopback in this context means the request originated
-// from a SAME-PROCESS or SAME-HOST source (most commonly the inline
-// console's own Cmd.perform Http.get cycle). Browsers connecting
-// from a real network NEVER hit this branch because Go's net/http
-// records the actual peer IP in RemoteAddr.
-//
-// Implementation: parse the address as host:port, then look up
-// `net.ParseIP(host).IsLoopback()`. Bare-host fallback (no colon)
-// applies the same check to the whole string. Empty / unparseable
-// addresses return false (fail-closed).
-func isLoopbackRemoteAddr(r *http.Request) bool {
-	if r == nil || r.RemoteAddr == "" {
-		return false
-	}
-	host, _, err := netSplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if host == "" {
-		return false
-	}
-	ip := netParseIP(host)
-	if ip == nil {
-		return false
-	}
-	return ip.IsLoopback()
 }
 
 // ─── API handlers (JSON) ──────────────────────────────────────

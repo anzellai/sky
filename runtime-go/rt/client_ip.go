@@ -1,0 +1,609 @@
+package rt
+
+// client_ip.go — who the client is (v0.32.6).
+//
+// This file is the ONE reader of a request's peer address (`RemoteAddr`) and
+// of the client-address headers (`X-Forwarded-For`, `X-Real-Ip`). Every other
+// file asks it: Server.clientIp, the rate limiters, telemetry, Std.Analytics,
+// the Std.Ai device fallback, the console audit log. gate_client_ip_test.go
+// fails the build on a read anywhere else (cookie_secure.go keeps the scheme
+// headers, X-Forwarded-Proto / X-Forwarded-Ssl, which stay trusted from any
+// peer because a forged one can only turn Secure ON).
+//
+// # Trust
+//
+// A header that names the client is only as good as the peer that sent it.
+// With no setting, NO peer is trusted: the client is the peer, whatever
+// `X-Forwarded-For` says. A client cannot choose its own address.
+//
+// The app names its proxies in code first:
+//
+//	App.withTrustedProxies [ "10.0.0.0/8", "127.0.0.1" ]   -- addresses / CIDRs
+//	App.withTrustedProxyHops 1                             -- a count, for a
+//	                                                        -- platform whose
+//	                                                        -- proxy addresses change
+//
+// (`Live.withTrustedProxies` / `Server.withTrustedProxies` are the same
+// settings.) The operator may set `SKY_TRUSTED_PROXIES` (comma list) and
+// `SKY_TRUSTED_PROXY_HOPS` as a fallback, in narrow form only: `0.0.0.0/0`
+// and `::/0` (trust every peer) are refused. When the code names a set, the
+// env may only narrow it: an env entry outside the code's set is refused, and
+// the env hop count may only lower the code's. The resolved set is printed in
+// the start-up report.
+//
+// # The client
+//
+// From an untrusted peer the client is the peer. From a trusted peer, every
+// `X-Forwarded-For` line is joined (a client can send its own line; Go keeps
+// each line, and a proxy appends to the last), and the list is read from the
+// right: each trusted hop is skipped, and the first untrusted address is the
+// client. With a hop count N and no address list, the client is the entry N
+// places from the right. A client-written entry on the left is never reached.
+
+import (
+	"net"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+// The header names this file owns. Kept as constants so no other file needs
+// the literals (gate_client_ip_test.go).
+const (
+	headerXForwardedFor = "X-Forwarded-For"
+	headerXRealIP       = "X-Real-Ip"
+)
+
+// proxyTrust is the resolved trust set.
+type proxyTrust struct {
+	nets []*net.IPNet
+	hops int
+	// source says where the set came from, for the start-up report:
+	// "code", "env", "code, narrowed by env" or "" (none).
+	source string
+	// refused lists the entries that were not accepted, with the reason.
+	refused []string
+}
+
+// configured reports whether any peer is trusted to name the client.
+func (t proxyTrust) configured() bool { return len(t.nets) > 0 || t.hops > 0 }
+
+// trusts reports whether ip is one of the trusted proxies. With a hop count
+// and no address list, every peer counts as the first proxy.
+func (t proxyTrust) trusts(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if len(t.nets) == 0 {
+		return t.hops > 0
+	}
+	for _, n := range t.nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// describe renders the set for the start-up report.
+func (t proxyTrust) describe() string {
+	if !t.configured() {
+		return "none (X-Forwarded-For is ignored; set App.withTrustedProxies behind a proxy)"
+	}
+	var parts []string
+	if len(t.nets) > 0 {
+		var s []string
+		for _, n := range t.nets {
+			s = append(s, n.String())
+		}
+		parts = append(parts, strings.Join(s, ", "))
+	}
+	if t.hops > 0 {
+		parts = append(parts, "hops "+strconv.Itoa(t.hops))
+	}
+	return strings.Join(parts, "; ") + " (" + t.source + ")"
+}
+
+// parseTrustEntry reads one address or CIDR. A bare address is its own /32
+// or /128. A range that trusts every address (prefix length 0) is refused.
+func parseTrustEntry(e string) (*net.IPNet, string) {
+	e = strings.TrimSpace(e)
+	if e == "" {
+		return nil, ""
+	}
+	if strings.Contains(e, "/") {
+		_, n, err := net.ParseCIDR(e)
+		if err != nil {
+			return nil, e + ": not an IP address or CIDR range"
+		}
+		if ones, _ := n.Mask.Size(); ones == 0 {
+			return nil, e + ": trusts every address (refused; name the proxies' range)"
+		}
+		return n, ""
+	}
+	ip := net.ParseIP(e)
+	if ip == nil {
+		return nil, e + ": not an IP address or CIDR range"
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return &net.IPNet{IP: v4, Mask: net.CIDRMask(32, 32)}, ""
+	}
+	return &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)}, ""
+}
+
+// netWithin reports whether every address of inner is in outer.
+func netWithin(inner, outer *net.IPNet) bool {
+	io, ib := inner.Mask.Size()
+	oo, ob := outer.Mask.Size()
+	return ib == ob && io >= oo && outer.Contains(inner.IP)
+}
+
+// resolveProxyTrust applies the precedence code > env (narrow only) > none.
+// codeList / codeHops come from the builders (codeListSet / codeHopsSet say
+// whether the builder was called); envList / envHops are the raw env values.
+func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHopsSet bool, envList, envHops string) proxyTrust {
+	var t proxyTrust
+	var codeNets []*net.IPNet
+	for _, e := range codeList {
+		n, why := parseTrustEntry(e)
+		if why != "" {
+			t.refused = append(t.refused, "App.withTrustedProxies "+why)
+			continue
+		}
+		if n != nil {
+			codeNets = append(codeNets, n)
+		}
+	}
+	var envNets []*net.IPNet
+	envListSet := strings.TrimSpace(envList) != ""
+	for _, e := range strings.Split(envList, ",") {
+		n, why := parseTrustEntry(e)
+		if why != "" {
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+why)
+			continue
+		}
+		if n == nil {
+			continue
+		}
+		if codeListSet {
+			inside := false
+			for _, c := range codeNets {
+				if netWithin(n, c) {
+					inside = true
+					break
+				}
+			}
+			if !inside {
+				t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+n.String()+
+					": outside the proxies the code names (the env may only narrow App.withTrustedProxies)")
+				continue
+			}
+		}
+		envNets = append(envNets, n)
+	}
+	narrowed := false
+	switch {
+	case codeListSet && envListSet:
+		// The env narrows the code's set; an env list whose every entry was
+		// refused trusts nothing (narrowest), never the wider code set.
+		t.nets, narrowed = envNets, true
+	case codeListSet:
+		t.nets = codeNets
+	case envListSet:
+		t.nets = envNets
+	}
+
+	envHopsN := -1
+	if v := strings.TrimSpace(envHops); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			envHopsN = n
+		} else {
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+": not a count of 0 or more")
+		}
+	}
+	switch {
+	case codeHopsSet && envHopsN >= 0:
+		if envHopsN <= codeHops {
+			t.hops, narrowed = envHopsN, true
+		} else {
+			t.hops = codeHops
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Itoa(envHopsN)+
+				": higher than App.withTrustedProxyHops "+strconv.Itoa(codeHops)+" (the env may only lower it)")
+		}
+	case codeHopsSet:
+		t.hops = codeHops
+	case envHopsN >= 0:
+		t.hops = envHopsN
+	}
+
+	fromCode := codeListSet || codeHopsSet
+	fromEnv := envListSet || envHopsN >= 0
+	switch {
+	case fromCode && narrowed:
+		t.source = "code, narrowed by env"
+	case fromCode:
+		t.source = "code"
+	case fromEnv:
+		t.source = "env"
+	}
+	return t
+}
+
+// proxyTrustCache keeps the resolved set for the last inputs, so a request
+// does not parse the lists again.
+type proxyTrustCached struct {
+	key string
+	t   proxyTrust
+}
+
+var (
+	proxyTrustCache    atomic.Pointer[proxyTrustCached]
+	proxyTrustWarnMu   sync.Mutex
+	proxyTrustWarned   = map[string]bool{}
+	proxyTrustOverride atomic.Pointer[proxyTrust] // tests only
+)
+
+// currentProxyTrust is the trust set in force: the app's builders
+// (AppSecurityConfig), then the env fallback.
+func currentProxyTrust() proxyTrust {
+	if o := proxyTrustOverride.Load(); o != nil {
+		return *o
+	}
+	s := AppSecurityConfig()
+	envList := skyGetenv("TRUSTED_PROXIES")
+	envHops := skyGetenv("TRUSTED_PROXY_HOPS")
+	key := strings.Join(s.TrustedProxies, "\n") + "|" + strconv.FormatBool(s.TrustedProxiesSet) + "|" +
+		strconv.Itoa(s.TrustedProxyHops) + "|" + strconv.FormatBool(s.TrustedProxyHopsSet) + "|" + envList + "|" + envHops
+	if c := proxyTrustCache.Load(); c != nil && c.key == key {
+		return c.t
+	}
+	t := resolveProxyTrust(s.TrustedProxies, s.TrustedProxiesSet, s.TrustedProxyHops, s.TrustedProxyHopsSet, envList, envHops)
+	proxyTrustCache.Store(&proxyTrustCached{key: key, t: t})
+	proxyTrustWarnMu.Lock()
+	for _, r := range t.refused {
+		if !proxyTrustWarned[r] {
+			proxyTrustWarned[r] = true
+			logEmit(logLevelError, "error", "trusted proxy setting refused: "+r, nil)
+		}
+	}
+	proxyTrustWarnMu.Unlock()
+	return t
+}
+
+// proxyTrustReportLine is the start-up report's line for the trust set.
+func proxyTrustReportLine() string {
+	return "trusted proxies: " + currentProxyTrust().describe()
+}
+
+// peerIPString strips the port and IPv6 brackets from a RemoteAddr.
+func peerIPString(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if h, _, err := net.SplitHostPort(addr); err == nil {
+		return h
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(addr, "["), "]")
+}
+
+// forwardedHopIP reads one X-Forwarded-For entry: an address, with a port
+// or IPv6 brackets allowed. nil when it is not an address.
+func forwardedHopIP(e string) net.IP {
+	e = strings.TrimSpace(e)
+	if e == "" {
+		return nil
+	}
+	if ip := net.ParseIP(e); ip != nil {
+		return ip
+	}
+	if h, _, err := net.SplitHostPort(e); err == nil {
+		return net.ParseIP(strings.TrimSuffix(strings.TrimPrefix(h, "["), "]"))
+	}
+	return net.ParseIP(strings.TrimSuffix(strings.TrimPrefix(e, "["), "]"))
+}
+
+// splitForwardedFor joins every X-Forwarded-For line and splits the list.
+func splitForwardedFor(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		for _, e := range strings.Split(l, ",") {
+			if e = strings.TrimSpace(e); e != "" {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}
+
+// resolveClientIP is the rule, as a pure function. peer is the RemoteAddr,
+// xff every X-Forwarded-For line, realIP the X-Real-Ip value.
+func resolveClientIP(t proxyTrust, peer string, xff []string, realIP string) string {
+	p := peerIPString(peer)
+	pip := net.ParseIP(p)
+	if !t.configured() || !t.trusts(pip) {
+		return canonicalIP(p, pip)
+	}
+	hops := splitForwardedFor(xff)
+	if len(hops) == 0 {
+		// A trusted proxy that sets only X-Real-Ip (nginx's realip pattern).
+		if ip := forwardedHopIP(realIP); ip != nil {
+			return ip.String()
+		}
+		return canonicalIP(p, pip)
+	}
+	// nearest is the last address we have reason to believe: the peer, then
+	// each trusted hop as we walk left.
+	nearest := canonicalIP(p, pip)
+	if len(t.nets) == 0 {
+		// Hop count only: the peer is proxy 1, and each of the other hops-1
+		// proxies appended one entry. The client is entry hops from the right.
+		idx := len(hops) - t.hops
+		if idx < 0 {
+			idx = 0
+		}
+		if ip := forwardedHopIP(hops[idx]); ip != nil {
+			return ip.String()
+		}
+		// Not an address where the client should be: the entry to its right
+		// was written by a trusted proxy and is the best we know.
+		for j := idx + 1; j < len(hops); j++ {
+			if ip := forwardedHopIP(hops[j]); ip != nil {
+				return ip.String()
+			}
+		}
+		return nearest
+	}
+	skipped := 0
+	for i := len(hops) - 1; i >= 0; i-- {
+		ip := forwardedHopIP(hops[i])
+		if ip == nil {
+			// Garbage where an address should be: stop at the last hop a
+			// trusted proxy vouched for.
+			return nearest
+		}
+		if t.trusts(ip) && (t.hops == 0 || skipped < t.hops-1) {
+			nearest = ip.String()
+			skipped++
+			continue
+		}
+		return ip.String()
+	}
+	// Every hop is a trusted proxy: the leftmost is the closest to the client.
+	return nearest
+}
+
+// canonicalIP renders a parsed address in its standard form, else the raw
+// text (an unparseable RemoteAddr, such as a unix socket path or a test's
+// fake address, keeps its value).
+func canonicalIP(raw string, ip net.IP) string {
+	if ip != nil {
+		return ip.String()
+	}
+	return raw
+}
+
+// clientIPOf is the client address of an HTTP request.
+func clientIPOf(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	return resolveClientIP(currentProxyTrust(), r.RemoteAddr, r.Header.Values(headerXForwardedFor), r.Header.Get(headerXRealIP))
+}
+
+// requestPeerAddr is the peer address of an HTTP request (`host:port`), for
+// the SkyRequest the handlers receive. It is NOT the client behind a proxy:
+// ask clientIPOf / clientIPOfSky for that.
+func requestPeerAddr(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	return r.RemoteAddr
+}
+
+// skyHeaderLines reads a header of a SkyRequest as its lines. The request
+// carries one joined value per name (canonicalRequestHeaders).
+func skyHeaderLines(headers map[string]any, name string) []string {
+	v, ok := requestHeaderLookup(headers, name)
+	if !ok || v == nil {
+		return nil
+	}
+	s := AsString(v)
+	if s == "" {
+		return nil
+	}
+	return []string{s}
+}
+
+// clientIPOfSky is the client address of a SkyRequest (Server.clientIp).
+func clientIPOfSky(r SkyRequest) string {
+	real := ""
+	if v, ok := requestHeaderLookup(r.Headers, headerXRealIP); ok {
+		real = AsString(v)
+	}
+	return resolveClientIP(currentProxyTrust(), r.RemoteAddr, skyHeaderLines(r.Headers, headerXForwardedFor), real)
+}
+
+// skyRequestHasPeer reports whether the SkyRequest came from a connection
+// (a handler called directly by a test has none).
+func skyRequestHasPeer(r SkyRequest) bool { return strings.TrimSpace(r.RemoteAddr) != "" }
+
+// ── Rate-limit keys ──────────────────────────────────────────────────
+
+// rateLimitGlobalKey is the one key every request shares when the limiter
+// cannot tell clients apart (an unconfigured proxy).
+const rateLimitGlobalKey = "\x00global"
+
+// unconfiguredProxy watches for the deployment where every request comes
+// through one private proxy that the app does not trust: then every client
+// has the proxy's address, and a per-address limit would let one client use
+// up everyone's quota while the "per client" label hides it. The limiters
+// then apply their limit to all traffic together (global only) and warn once.
+var unconfiguredProxy struct {
+	mu     sync.Mutex
+	peer   string // the first peer seen
+	mixed  bool   // a second peer was seen: not a lone proxy
+	warned bool
+}
+
+// resetUnconfiguredProxy is for tests.
+func resetUnconfiguredProxy() {
+	unconfiguredProxy.mu.Lock()
+	unconfiguredProxy.peer, unconfiguredProxy.mixed, unconfiguredProxy.warned = "", false, false
+	unconfiguredProxy.mu.Unlock()
+}
+
+// isPrivatePeer reports a loopback, private (RFC 1918 / ULA) or link-local
+// address: where a proxy in front of the app sits.
+func isPrivatePeer(ip net.IP) bool {
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
+}
+
+// rateLimitKeyFor is the key a limiter counts a request against: the client
+// address when the trust set can say who the client is, else the peer,
+// except behind an unconfigured proxy, where it is the one global key.
+func rateLimitKeyFor(t proxyTrust, peer string, xff []string, realIP string) string {
+	if t.configured() {
+		return resolveClientIP(t, peer, xff, realIP)
+	}
+	p := peerIPString(peer)
+	pip := net.ParseIP(p)
+	key := canonicalIP(p, pip)
+	hasXFF := len(splitForwardedFor(xff)) > 0
+	u := &unconfiguredProxy
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.mixed {
+		return key
+	}
+	if u.peer == "" {
+		u.peer = key
+	} else if u.peer != key {
+		u.mixed = true
+		return key
+	}
+	if hasXFF && isPrivatePeer(pip) {
+		if !u.warned {
+			u.warned = true
+			logEmit(logLevelWarn, "warn",
+				"requests arrive through a proxy ("+key+" sends X-Forwarded-For) that the app does not trust: "+
+					"rate limits now count all clients together. Name the proxy with App.withTrustedProxies "+
+					"(or SKY_TRUSTED_PROXIES) so each client gets its own limit; see docs/migration/v0.32.md#trusted-proxies", nil)
+		}
+		return rateLimitGlobalKey
+	}
+	return key
+}
+
+// rateLimitKeyOfSky is rateLimitKeyFor for a SkyRequest.
+func rateLimitKeyOfSky(r SkyRequest) string {
+	real := ""
+	if v, ok := requestHeaderLookup(r.Headers, headerXRealIP); ok {
+		real = AsString(v)
+	}
+	return rateLimitKeyFor(currentProxyTrust(), r.RemoteAddr, skyHeaderLines(r.Headers, headerXForwardedFor), real)
+}
+
+// rateLimitKeyOf is rateLimitKeyFor for an HTTP request.
+func rateLimitKeyOf(r *http.Request) string {
+	return rateLimitKeyFor(currentProxyTrust(), r.RemoteAddr, r.Header.Values(headerXForwardedFor), r.Header.Get(headerXRealIP))
+}
+
+// ── Header lists ─────────────────────────────────────────────────────
+
+// commaListHeaders are the request headers whose lines are one list
+// (RFC 9110 §5.3): a second line continues the list. They are joined with
+// ", " so a reader sees every value, and so a client-sent first line cannot
+// hide the line a proxy appended. Every other header keeps its first line.
+var commaListHeaders = map[string]bool{
+	"Accept":            true,
+	"Accept-Encoding":   true,
+	"Accept-Language":   true,
+	"Cache-Control":     true,
+	"Connection":        true,
+	"Forwarded":         true,
+	"If-Match":          true,
+	"If-None-Match":     true,
+	"Pragma":            true,
+	"Prefer":            true,
+	"Te":                true,
+	"Trailer":           true,
+	"Upgrade":           true,
+	"Via":               true,
+	"Warning":           true,
+	headerXForwardedFor: true,
+}
+
+// joinRequestHeaderLines is the one value a SkyRequest carries for a header:
+// the lines of a comma-list header joined with ", ", the Cookie lines joined
+// with "; ", and otherwise the first line.
+func joinRequestHeaderLines(name string, lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	if len(lines) == 1 {
+		return lines[0]
+	}
+	switch {
+	case commaListHeaders[name]:
+		return strings.Join(lines, ", ")
+	case name == "Cookie":
+		return strings.Join(lines, "; ")
+	}
+	return lines[0]
+}
+
+// headerValuesOf splits a header's joined value into its values: the
+// elements of a comma-list header (quoted strings kept whole), else the one
+// value.
+func headerValuesOf(name, joined string) []string {
+	if joined == "" {
+		return nil
+	}
+	if !commaListHeaders[name] {
+		return []string{joined}
+	}
+	var out []string
+	var b strings.Builder
+	inQuote, esc := false, false
+	flush := func() {
+		if s := strings.TrimSpace(b.String()); s != "" {
+			out = append(out, s)
+		}
+		b.Reset()
+	}
+	for _, r := range joined {
+		switch {
+		case esc:
+			esc = false
+		case inQuote && r == '\\':
+			esc = true
+		case r == '"':
+			inQuote = !inQuote
+		case r == ',' && !inQuote:
+			flush()
+			continue
+		}
+		b.WriteRune(r)
+	}
+	flush()
+	return out
+}
+
+// skyHeaderValues is Server.headerValues: every value of a header, the name
+// matched without case.
+func skyHeaderValues(r SkyRequest, name string) []string {
+	canon := http.CanonicalHeaderKey(name)
+	var keys []string
+	for k := range r.Headers {
+		if strings.EqualFold(k, name) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	var out []string
+	for _, k := range keys {
+		out = append(out, headerValuesOf(canon, AsString(r.Headers[k]))...)
+	}
+	return out
+}

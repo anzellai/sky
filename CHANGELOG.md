@@ -275,7 +275,48 @@ Found while merging P3 and PB:
 
 ### P5: HTTP edge A: client IP, rate limits, console gate, HSTS, logs
 
-<!-- P5: pending -->
+- **The client address comes from one rule.** With no setting the client is
+  the peer, and `X-Forwarded-For` / `X-Real-Ip` are ignored. Name the proxies
+  with `App.withTrustedProxies` / `App.withTrustedProxyHops` (`Live.` and
+  `Server.` too); `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` are an
+  env fallback in narrow form (`0.0.0.0/0` and `::/0` refused, the env may
+  only narrow the code). The client is the rightmost untrusted hop over every
+  `X-Forwarded-For` line joined. `Server.clientIp` and `Server.headerValues`
+  work; repeated list headers reach `req.headers` joined with `, `. The rate
+  limiters, telemetry, Std.Analytics, the console audit log and the Std.Ai
+  device fallback (keyed on a verified Sky.Spa session, else the address) use
+  it. `X-Forwarded-Proto` stays trusted from any peer, so cookies are
+  unchanged behind a TLS proxy.
+- **Rate limiters are bounded.** `Middleware.rateLimit`,
+  `Middleware.withRateLimit`, `RateLimit.allow` and the device fallback keep
+  at most 100 000 keys each (least recently used dropped, idle keys swept).
+  Before, `withRateLimit` keyed on the leftmost `X-Forwarded-For` entry and
+  the maps only grew. Behind a private proxy the app does not trust, the
+  limits count all clients together and one warning names the setting.
+- **The open console and metrics are for loopback only.** A listener bound
+  off this machine locks the dev console and `/_sky/metrics` whatever `ENV`
+  says (`SKY_ADMIN_TOKEN` bearer, or the console sign-in with the token in
+  `.sky/console-token`). A Sky.Spa backend with no `ENV` on such a bind
+  refuses its development session key.
+- **HSTS in production.** `Strict-Transport-Security: max-age=31536000` on
+  every production response over HTTPS. `App.withHsts` sets it, `Hsts.off`
+  (code only) removes it, `SKY_HSTS=subdomains` adds `includeSubDomains`.
+- **Env vars that weakened a default are code only or refused:**
+  `SKY_CONSOLE_EMBED_ORIGIN` (use `App.withConsoleEmbedOrigin`),
+  `SKY_ALLOWED_HOSTS=*`, `SKY_TELEMETRY_URL` / `_CLIENT_IP` / `_QUERY_KEYS`
+  from the env, `SKY_HSTS=off`. `SKY_PUBLIC_URL` must be one exact https
+  origin, printed at start with the trusted proxies. `SKY_WEBVIEW_DEBUG`
+  opens the desktop web inspector only when `1` and not in production.
+  `SKY_CONSOLE_HUB_TLS_INSECURE` is deleted (it never disabled TLS checks).
+- **Text logs escape control characters** (`\n`, `\r`, `\t`, `\xNN`,
+  `\\`), so a value cannot write a forged log line. Token compares
+  (`safeStringEqual`) compare SHA-256 digests in constant time.
+- **Gates.** `gate_client_ip_test.go` fails on a `RemoteAddr` read or a
+  forwarded-header literal outside `client_ip.go` / `cookie_secure.go`, and a
+  `PUBLIC_URL` read outside `host_guard.go` (a dated entry for `rpc_guard.go`
+  until P9). `sky_env_reads_honour_the_prefix.rs` gains a `weakens` column for
+  every env read; a weakening read with no refusal fails the build. See
+  `docs/migration/v0.32.md`.
 
 
 ### P6: Checked Int and CAF

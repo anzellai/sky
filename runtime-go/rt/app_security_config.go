@@ -281,10 +281,17 @@ func securityList(v string) []string {
 	return out
 }
 
+// validProxyAddress accepts an address or a CIDR range. A range that trusts
+// every address (`0.0.0.0/0`, `::/0`) is refused: it lets any client name
+// its own address (client_ip.go).
 func validProxyAddress(a string) bool {
 	if strings.Contains(a, "/") {
-		_, _, err := net.ParseCIDR(a)
-		return err == nil
+		_, n, err := net.ParseCIDR(a)
+		if err != nil {
+			return false
+		}
+		ones, _ := n.Mask.Size()
+		return ones > 0
 	}
 	return net.ParseIP(a) != nil
 }
@@ -487,44 +494,30 @@ func Server_uploads(_ any) any { return []any{} }
 
 // Server_clientIp : Request -> String
 //
-// The address of the peer, without its port. With no trusted proxy that is
-// the client.
+// The client's address (client_ip.go): the peer, without its port, unless the
+// peer is a trusted proxy (App.withTrustedProxies / withTrustedProxyHops, or
+// SKY_TRUSTED_PROXIES / SKY_TRUSTED_PROXY_HOPS), in which case it is the
+// rightmost untrusted X-Forwarded-For hop.
 func Server_clientIp(req any) any {
 	r, ok := asSkyRequest(req)
 	if !ok {
 		return ""
 	}
-	return peerHost(r.RemoteAddr)
-}
-
-// peerHost strips the port (and IPv6 brackets) from a RemoteAddr.
-func peerHost(addr string) string {
-	if strings.HasPrefix(addr, "[") {
-		if i := strings.Index(addr, "]"); i > 0 {
-			return addr[1:i]
-		}
-	}
-	if strings.Count(addr, ":") == 1 {
-		host, _, _ := strings.Cut(addr, ":")
-		return host
-	}
-	return addr
+	return clientIPOfSky(r)
 }
 
 // Server_headerValues : String -> Request -> List String
 //
-// Every value of a header, name matched without case.
+// Every value of a header, name matched without case. The lines of a
+// comma-list header (X-Forwarded-For, Accept, …) are split into their values.
 func Server_headerValues(name, req any) any {
 	r, ok := asSkyRequest(req)
 	if !ok {
 		return []any{}
 	}
-	want := strings.ToLower(AsString(name))
 	out := []any{}
-	for k, v := range r.Headers {
-		if strings.ToLower(k) == want {
-			out = append(out, AsString(v))
-		}
+	for _, v := range skyHeaderValues(r, AsString(name)) {
+		out = append(out, v)
 	}
 	return out
 }

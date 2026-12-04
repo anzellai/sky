@@ -158,7 +158,6 @@ type HubExporter struct {
 	batchBytes   int   // bytes per batch (1 MiB target)
 	ringCap      int   // entries the bounded channel can hold
 	ringBytesCap int64 // approx in-memory bytes cap
-	insecureTLS  bool
 
 	// Hot-path state. We accept on this channel; drainer consumes.
 	queue chan telemetryItem
@@ -297,7 +296,11 @@ func envInt64OrDefault(key string, def int64) int64 {
 //	SKY_CONSOLE_BATCH_INTERVAL_MS  batch flush cadence (default 2000
 //	                            VM / 200 serverless)
 //	SKY_TELEMETRY_RING_BYTES    in-memory ring cap (default 5 MiB)
-//	SKY_CONSOLE_HUB_TLS_INSECURE skip TLS verify (dev only)
+//
+// SKY_CONSOLE_HUB_TLS_INSECURE is gone (v0.32.6): it never turned TLS
+// verification off (defaultHubTransport ignored it) and its warning claimed it
+// did. A hub with a private CA is reached over http:// on a private network,
+// or with the CA in the system trust store.
 //
 // Defaults follow EXPORTER.md §"Two reliability profiles". The
 // serverless cadence override happens automatically when
@@ -330,16 +333,9 @@ func NewHubExporter() *HubExporter {
 	if ringCap < 1024 {
 		ringCap = 1024
 	}
-	insecure := envOrDefault("SKY_CONSOLE_HUB_TLS_INSECURE", "0") == "1"
-	if insecure {
-		fmt.Fprintln(os.Stderr,
-			"[sky.hub-exporter] SKY_CONSOLE_HUB_TLS_INSECURE=1 — TLS "+
-				"verification disabled; use only in dev")
-	}
-
 	httpC := newSkyClient(skyClientOptions{
 		Timeout:   5 * time.Second,
-		Transport: defaultHubTransport(insecure),
+		Transport: defaultHubTransport(),
 	})
 
 	exp := &HubExporter{
@@ -351,7 +347,6 @@ func NewHubExporter() *HubExporter {
 		batchBytes:        1024 * 1024,
 		ringCap:           ringCap,
 		ringBytesCap:      ringBytes,
-		insecureTLS:       insecure,
 		queue:             make(chan telemetryItem, ringCap),
 		circuitOpenWindow: 30 * time.Second,
 		stopCh:            make(chan struct{}),
@@ -1417,26 +1412,18 @@ func otlpSpanStatus(code, msg string) *otlpStatus {
 // ─── transport helpers ───────────────────────────────────────────
 
 // defaultHubTransport returns the http.RoundTripper used by the hub
-// client. Stdlib http.Transport with sane keep-alive settings + the
-// optional InsecureSkipVerify flag (dev only).
+// client. Stdlib http.Transport with sane keep-alive settings. TLS is always
+// verified.
 //
 // The hub is an operator-set target, often on a private network: its
 // connections come from skyDialer (http_egress.go) with private ranges open
 // whatever SKY_HTTP_EGRESS says, and metadata addresses refused.
-func defaultHubTransport(insecure bool) http.RoundTripper {
+func defaultHubTransport() http.RoundTripper {
 	return newSkyFixedTransport(egressRuleOperator, func(t *http.Transport) {
 		t.MaxIdleConns = 4
 		t.MaxIdleConnsPerHost = 2
 		t.IdleConnTimeout = 90 * time.Second
 		t.DisableCompression = false
-		if insecure {
-			if t.TLSClientConfig == nil {
-				t.TLSClientConfig = nil // leaves stdlib's default
-			}
-			// We don't import crypto/tls just for this knob. Users who
-			// genuinely need TLS-insecure point at http:// instead.
-			// Documented in CLAUDE.md / EXPORTER.md.
-		}
 	})
 }
 

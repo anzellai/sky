@@ -325,6 +325,7 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 		return ls, lerr
 	}
 	ls.ln = ln
+	recordServingBind(bindHost) // console / metrics gate (consoleMustGate)
 	ls.addCleanup(func() { _ = ln.Close() })
 	if tcp, ok := ln.Addr().(*net.TCPAddr); ok {
 		port = tcp.Port

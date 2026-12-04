@@ -30,7 +30,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -564,62 +563,47 @@ func aiDeviceCallPath(p string) string {
 	return ""
 }
 
+// aiDeviceRate is the device fallback call limit: aiDeviceCallsPerMinute
+// calls per key in a sliding minute. The keys are a bounded LRU (rate_keys.go)
+// with an idle sweep: before v0.32.6 every call walked the whole map to
+// expire old keys, which a flood of new keys made slow as well as large.
 type aiDeviceRate struct {
-	mu   sync.Mutex
-	hits map[string][]time.Time
+	hits *boundedKeys[[]time.Time]
 }
 
-var aiDeviceLimiter = &aiDeviceRate{hits: map[string][]time.Time{}}
+var aiDeviceLimiter = &aiDeviceRate{hits: newBoundedKeys[[]time.Time](rateLimitMaxKeys, time.Minute)}
 
-func (l *aiDeviceRate) reset() {
-	l.mu.Lock()
-	l.hits = map[string][]time.Time{}
-	l.mu.Unlock()
-}
+func (l *aiDeviceRate) reset() { l.hits.reset() }
 
-// allow records one call for key and reports whether it is within the
-// limit. Expired entries are dropped on the way, so the map stays bounded by
-// the sessions active in the last minute.
+// allow records one call for key and reports whether it is within the limit.
 func (l *aiDeviceRate) allow(key string, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	cut := now.Add(-time.Minute)
-	for k, hs := range l.hits {
-		if len(hs) == 0 || hs[len(hs)-1].Before(cut) {
-			delete(l.hits, k)
+	return l.hits.with(key, now, func(hs *[]time.Time, _ bool) bool {
+		kept := (*hs)[:0]
+		for _, t := range *hs {
+			if t.After(cut) {
+				kept = append(kept, t)
+			}
 		}
-	}
-	hs := l.hits[key]
-	kept := hs[:0]
-	for _, t := range hs {
-		if t.After(cut) {
-			kept = append(kept, t)
+		if len(kept) >= aiDeviceCallsPerMinute {
+			*hs = kept
+			return false
 		}
-	}
-	if len(kept) >= aiDeviceCallsPerMinute {
-		l.hits[key] = kept
-		return false
-	}
-	l.hits[key] = append(kept, now)
-	return true
+		*hs = append(kept, now)
+		return true
+	})
 }
 
-// aiDeviceCallKey is the session a fallback call counts against: the Sky
-// session cookie or header, else the client's address.
+// aiDeviceCallKey is the key a fallback call counts against: the VERIFIED
+// session id (a Sky.Spa token whose signature, expiry and sign-out checks
+// pass), else the client's address (client_ip.go). An unverified cookie or
+// header value is never a key: a client that sent a new one each time got a
+// new bucket.
 func aiDeviceCallKey(r *http.Request) string {
-	for _, name := range []string{"__Host-sky_sid", "sky_sid"} {
-		if c, err := r.Cookie(name); err == nil && c.Value != "" {
-			return "sid:" + aiShortHash(c.Value)
-		}
+	if sid := verifiedSpaSessionOf(r); sid != "" {
+		return "sid:" + aiShortHash(sid)
 	}
-	if h := r.Header.Get(skySessionHeader); h != "" {
-		return "sid:" + aiShortHash(h)
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	return "addr:" + host
+	return "addr:" + rateLimitKeyOf(r)
 }
 
 type aiDeviceCallBody struct {

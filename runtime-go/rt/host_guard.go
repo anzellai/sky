@@ -30,8 +30,10 @@ package rt
 //   - a request with no Host at all (HTTP/1.0 — no browser sends one).
 //
 // <PREFIX>_ALLOWED_HOSTS (SKY_ALLOWED_HOSTS by default) adds names for a LAN
-// phone, a dev proxy (`app.test`) or Codespaces (`*.app.github.dev`); `*`
-// turns the guard off.
+// phone, a dev proxy (`app.test`) or Codespaces (`*.app.github.dev`). Before
+// v0.32.6 the value `*` turned the guard off; an env var may not weaken a
+// security default, so `*` is now refused (logged once, the guard stays on).
+// List the names instead.
 //
 // When the listener is NOT loopback (production binds all interfaces, a
 // container, an operator's SKY_HOST=0.0.0.0) the guard does not apply: a
@@ -51,8 +53,9 @@ package rt
 // (webviewLoopbackGuard) and a Sky.Live server in a desktop window
 // (std_app_desktop.go). Neither is ever behind a proxy.
 //
-// <PREFIX>_PUBLIC_URL (comma list, the same variable the /_rpc origin guard
-// reads) also admits its hosts, so a dev or staging proxy name is listed once.
+// <PREFIX>_PUBLIC_URL (publicOrigin: ONE exact https origin, the same value
+// the /_rpc origin guard reads) also admits its host, so a dev or staging
+// proxy name is listed once.
 
 import (
 	"net"
@@ -60,11 +63,106 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 )
+
+var allowedHostsStarOnce sync.Once
+
+// allowedHostsStarRefusedOnce logs the refused `*` once.
+func allowedHostsStarRefusedOnce() {
+	allowedHostsStarOnce.Do(func() {
+		logEmit(logLevelWarn, "warn", skyEnvName("ALLOWED_HOSTS")+"=* is refused since v0.32.6 "+
+			"(an env var may not turn the loopback Host guard off): list the host names instead; "+
+			"see docs/migration/v0.32.md#allowed-hosts-star", nil)
+	})
+}
+
+// publicOrigin is <PREFIX>_PUBLIC_URL (SKY_PUBLIC_URL by default) as the
+// app's public origin, `https://host[:port]`, lower-cased, the default port
+// dropped. The variable adds an origin the /_rpc guard accepts and a Host the
+// loopback guard answers, so it is accepted in its narrowest form only: ONE
+// exact https origin, with no path (a single trailing "/" is allowed), no
+// query, no fragment, no user info, no wildcard and no list. Anything else is
+// refused: ok is false, the value is logged once, and the start-up report
+// names it (publicOriginReportLine).
+func publicOrigin() (origin string, ok bool) {
+	raw := strings.TrimSpace(skyGetenv("PUBLIC_URL"))
+	if raw == "" {
+		return "", false
+	}
+	o, why := parsePublicOrigin(raw)
+	if why != "" {
+		publicOriginRefusedOnce(raw, why)
+		return "", false
+	}
+	return o, true
+}
+
+// parsePublicOrigin is publicOrigin's rule, as a pure function: the origin,
+// or the reason it is refused.
+func parsePublicOrigin(raw string) (string, string) {
+	if strings.ContainsAny(raw, ", \t") {
+		return "", "one origin only (a list is not accepted)"
+	}
+	if strings.Contains(raw, "*") {
+		return "", "no wildcard"
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "", "not a URL"
+	}
+	if strings.ToLower(u.Scheme) != "https" {
+		return "", "the origin must be https"
+	}
+	if u.User != nil {
+		return "", "no user info"
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return "", "an origin has no path, query or fragment"
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", "not a URL"
+	}
+	port := u.Port()
+	if port == "443" {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		return "https://" + host + ":" + port, ""
+	}
+	return "https://" + host, ""
+}
+
+var publicOriginRefused sync.Map // raw value -> reason
+
+func publicOriginRefusedOnce(raw, why string) {
+	if _, seen := publicOriginRefused.LoadOrStore(raw, why); seen {
+		return
+	}
+	logEmit(logLevelError, "error", skyEnvName("PUBLIC_URL")+" is refused: "+why+
+		"; set one exact https origin such as https://app.example.com", nil)
+}
+
+// publicOriginReportLine is the start-up report's line for the public origin
+// ("" when the variable is unset).
+func publicOriginReportLine() string {
+	raw := strings.TrimSpace(skyGetenv("PUBLIC_URL"))
+	if raw == "" {
+		return ""
+	}
+	if o, why := parsePublicOrigin(raw); why == "" {
+		return "public origin: " + o + " (" + skyEnvName("PUBLIC_URL") + ")"
+	} else {
+		return "public origin: REFUSED " + skyEnvName("PUBLIC_URL") + " (" + why + ")"
+	}
+}
 
 // hostAllowList is the set of Host names the loopback listener answers.
 type hostAllowList struct {
-	disabled bool
 	exact    map[string]bool
 	suffixes []string // ".localhost" style: matches any name that ends with it
 }
@@ -99,15 +197,16 @@ func newHostAllowList(bindHost string) hostAllowList {
 			a.exact[normaliseHostName(u.Host)] = true
 		}
 	}
-	for _, part := range strings.Split(skyGetenv("PUBLIC_URL"), ",") {
-		if u, err := url.Parse(strings.TrimSpace(part)); err == nil && u.Host != "" {
+	if o, ok := publicOrigin(); ok {
+		if u, err := url.Parse(o); err == nil && u.Host != "" {
 			a.exact[normaliseHostName(u.Host)] = true
 		}
 	}
 	for _, entry := range allowedHostEntries() {
 		switch {
 		case entry == "*":
-			a.disabled = true
+			// Turning the guard off from the environment is refused.
+			allowedHostsStarRefusedOnce()
 		case strings.HasPrefix(entry, "*."):
 			a.suffixes = append(a.suffixes, entry[1:])
 		case strings.HasPrefix(entry, "."):
@@ -132,7 +231,7 @@ func allowedHostEntries() []string {
 
 // allows reports whether a request's Host header names this server.
 func (a hostAllowList) allows(hostHeader string) bool {
-	if a.disabled || strings.TrimSpace(hostHeader) == "" {
+	if strings.TrimSpace(hostHeader) == "" {
 		return true
 	}
 	h := normaliseHostName(hostHeader)
@@ -162,20 +261,19 @@ func hostGuardApplies(bindHost string) bool {
 
 // hostGuardMiddleware wraps a listener's whole handler. When the guard
 // applies (hostGuardApplies) a request with a foreign Host gets a 403 that
-// names the variables that admit it; otherwise it returns next unchanged.
+// names the variables that admit it. It is the outermost wrapper of every
+// listener (Sky.Live, Sky.Http.Server, the Sky.Spa backend), so it also adds
+// the Strict-Transport-Security header (hsts.go) to every response.
 func hostGuardMiddleware(bindHost string, next http.Handler) http.Handler {
 	if !hostGuardApplies(bindHost) {
-		return next
+		return hstsMiddleware(next)
 	}
-	return guardHosts(bindHost, next)
+	return hstsMiddleware(guardHosts(bindHost, next))
 }
 
 // guardHosts applies the Host check to next, whatever the mode.
 func guardHosts(bindHost string, next http.Handler) http.Handler {
 	allow := newHostAllowList(bindHost)
-	if allow.disabled {
-		return next
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !allow.allows(r.Host) {
 			rejectForeignHost(w, r)
@@ -192,7 +290,7 @@ func rejectForeignHost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusForbidden)
 	_, _ = w.Write([]byte("403 Forbidden: this server is bound to loopback and does not answer Host " +
 		strings.TrimSpace(r.Host) + ". Add the name to " + skyEnvName("ALLOWED_HOSTS") +
-		" (comma list, *.example.test wildcards, * turns the check off) or to " +
+		" (comma list, *.example.test wildcards) or to " +
 		skyEnvName("PUBLIC_URL") + ", or run with ENV=production behind your proxy; " +
 		"see docs/migration/v0.27.md#loopback-host-guard\n"))
 }

@@ -469,12 +469,13 @@ func ShutdownTracing() {
 
 // ─── HTTP helpers ─────────────────────────────────────────────
 
+// schemeOf is the request's scheme for the span: "https" when
+// requestIsHTTPS (cookie_secure.go, the one reader of the scheme headers),
+// else "http". A forwarded value other than https is never copied into the
+// span.
 func schemeOf(r *http.Request) string {
-	if r.TLS != nil {
+	if requestIsHTTPS(r) {
 		return "https"
-	}
-	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
-		return proto
 	}
 	return "http"
 }
