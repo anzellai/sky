@@ -63,14 +63,12 @@ pub fn fail<T>(f: Failure, what: impl Into<String>) -> Result<T, Stop> {
     Err(Stop::Fail(f, what.into()))
 }
 
-/// A body: a top-level def and its body as the passes after type inference
-/// read it (`ty::TyDb::elaborated_body_of`, docs/design/let-bind-lines.md
+/// A top-level def's body as the passes after type inference read it (`ty::TyDb::elaborated_body_of`, docs/design/let-bind-lines.md
 /// §5): a bind line's placeholder is replaced by the `andThen` the checker
 /// chose, so the oracle runs the same call the compiled program runs.
 #[derive(Clone)]
 pub struct Code {
     pub body: Arc<ty::ElaboratedBody>,
-    pub def: DefId,
 }
 
 impl Code {
@@ -379,10 +377,7 @@ impl<'a> Machine<'a> {
             return outside("a reference to an unknown definition");
         };
         if let Some(body) = self.elaborated.get(&def) {
-            return Ok(Code {
-                body: body.clone(),
-                def,
-            });
+            return Ok(Code { body: body.clone() });
         }
         let Some(body) = ty::TyDb::elaborated_body_of(self.db, loc.module, def) else {
             return outside(format!(
@@ -393,7 +388,7 @@ impl<'a> Machine<'a> {
         };
         let body = Arc::new(body);
         self.elaborated.insert(def, body.clone());
-        Ok(Code { body, def })
+        Ok(Code { body })
     }
 
     fn run(&mut self, start: Ctl, global: Option<DefId>) -> Result<Value, Stop> {
