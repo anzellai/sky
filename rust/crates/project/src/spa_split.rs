@@ -16684,19 +16684,22 @@ fn spa_trust_gate(
         shapes,
         &mut scratch_notes,
     )?;
-    let session_ty: Vec<&str> = report
+    // The declared session's own solved type (`user : Maybe User`). Compared
+    // as a whole type: the display name renders an expanded record as `any`,
+    // so `Maybe Product` and `Maybe User` would both read `Maybe any`.
+    let session_ty: Vec<&ty::Ty> = report
         .model_fields
         .iter()
-        .filter(|f| session.contains(&f.name) && !f.ty_name.is_empty())
-        .map(|f| f.ty_name.as_str())
+        .filter(|f| session.contains(&f.name))
+        .filter_map(|f| f.ty.as_deref())
         .collect();
     let identity_fields: BTreeSet<String> = report
         .model_fields
         .iter()
         .filter(|f| {
-            f.ty.as_ref()
-                .is_some_and(|t| is_session_identity_ty(t, shapes))
-                || session_ty.contains(&f.ty_name.as_str())
+            f.ty.as_ref().is_some_and(|t| {
+                is_session_identity_ty(t, shapes) || session_ty.iter().any(|s| **s == **t)
+            })
         })
         .map(|f| f.name.clone())
         .collect();

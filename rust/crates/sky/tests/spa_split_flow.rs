@@ -2137,6 +2137,7 @@ main =
             , subscriptions = \_ -> Sub.none
             }
             |> App.withNotFound ()
+            |> App.withClientInput [ "Bump" ]
         )
 "#;
 
@@ -9658,7 +9659,9 @@ fn client_crypto_seals_and_macs_in_the_client_under_the_opt_in() {
         &[(
             "src/Main.sky",
             "\n            |> App.withClientCrypto)",
-            ")",
+            // On the server, the arms read the model the client sends
+            // (auto-split §7).
+            "\n            |> App.withClientInput [ \"Seal\", \"Mac\" ])",
         )],
     );
     assert!(
@@ -9716,7 +9719,9 @@ fn a_server_only_function_excludes_only_itself_not_a_same_named_client_function(
     let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let (proj, out, log) = web_app_build("spa-tainted-name-scope", &[]);
     assert!(
-        log.contains("excluded from frontend (server-tainted): Net.send"),
+        log.lines()
+            .any(|l| l.contains("excluded from frontend (server-tainted):")
+                && l.split([':', ',']).any(|n| n.trim() == "Net.send")),
         "the excluded binding is named with its module:\n{log}"
     );
     let front = split_file(&proj, "frontend/src/Main.sky");

@@ -357,3 +357,107 @@ fn the_trust_report_lists_arms_trusted_fields_and_shipped_fields() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A field of the declared session's own type (`viewer : Maybe User` beside
+/// `App.withSession "user"`) is an identity, even when no arm writes it. A
+/// field of another record type (`pick : Maybe Item`) is not: the check
+/// compares the whole solved type, never its display name (both records
+/// render as `Maybe any`).
+fn identity_app(reads: &str) -> String {
+    format!(
+        r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.System as System
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+
+type alias User =
+    {{ id : String }}
+
+
+type alias Item =
+    {{ sku : String, qty : Int }}
+
+
+type alias Model =
+    {{ user : Maybe User
+    , viewer : Maybe User
+    , pick : Maybe Item
+    , note : String
+    }}
+
+
+type Msg
+    = Peek
+    | Noop
+
+
+nameOf : Maybe {{ a | id : String }} -> String
+nameOf u =
+    case u of
+        Just x ->
+            x.id
+
+        Nothing ->
+            ""
+
+
+skuOf : Maybe Item -> String
+skuOf i =
+    case i of
+        Just x ->
+            x.sku
+
+        Nothing ->
+            ""
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( {{ user = Nothing, viewer = Nothing, pick = Nothing, note = "" }}, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Peek ->
+            ( {{ model | note = {reads} ++ System.getenvOr "S" "" }}, Cmd.none )
+
+        Noop ->
+            ( model, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.text model.note
+
+
+app =
+    App.app
+        {{ init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }}
+        |> App.withNotFound ()
+        |> App.withSession "user"
+        |> App.withPublicRpc [ "Peek" ]
+
+
+main =
+    App.run app
+"#
+    )
+}
+
+#[test]
+fn a_field_of_the_session_type_is_an_identity_and_another_record_is_not() {
+    let t = fails("identity", &identity_app("nameOf model.viewer"));
+    assert!(t.contains("`viewer` (the session's identity type)"), "{t}");
+    let dir = passes("other-record", &identity_app("skuOf model.pick"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

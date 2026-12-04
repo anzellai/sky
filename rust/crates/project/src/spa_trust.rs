@@ -184,6 +184,12 @@ pub fn check(input: &TrustInput) -> TrustOutcome {
         if input.session.iter().any(|s| s == f) {
             return None;
         }
+        // A model that is not a record crosses the wire as one field.
+        let name = if f == "spaModel_" {
+            "the model".to_string()
+        } else {
+            format!("`{f}`")
+        };
         if let Some(ws) = writers.get(f) {
             let shown: Vec<String> = ws.iter().take(3).map(|w| format!("`{w}`")).collect();
             let more = if ws.len() > 3 {
@@ -192,12 +198,12 @@ pub fn check(input: &TrustInput) -> TrustOutcome {
                 String::new()
             };
             return Some(format!(
-                "`{f}` (written by the server arm {}{more})",
+                "{name} (written by the server arm {}{more})",
                 shown.join(", ")
             ));
         }
         if input.identity_fields.contains(f) {
-            return Some(format!("`{f}` (the session's identity type)"));
+            return Some(format!("{name} (the session's identity type)"));
         }
         None
     };
