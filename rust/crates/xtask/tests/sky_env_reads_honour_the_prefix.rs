@@ -170,6 +170,7 @@ const FIXED_NAME_READS: &[(&str, Weakens, &str)] = &[
     ),
     ("SKY_DEV_BANNER", NO, "startup-banner toggle; set by the launcher"),
     ("SKY_EMAIL_DRY_RUN", Weakens::Refused("rt/prod_refusals.go::refuseTestSeamsInProduction"), "test-harness switch; set by the runner"),
+    ("SKY_SPA_FORGE_EFFECTS", Weakens::Refused("rt/prod_refusals.go::refuseTestSeamsInProduction"), "`sky fuzz --forge` effect log; set by the fuzz runner, refused in production"),
     ("SKY_TEST_MODE", Weakens::Refused("rt/prod_refusals.go::refuseTestSeamsInProduction"), "auto-testing: activates offline mock-by-default HTTP; set by `sky test` / `sky fuzz`, not the app"),
     ("SKY_TEST_SEED", Weakens::Refused("rt/prod_refusals.go::refuseTestSeamsInProduction"), "auto-testing: seeds Random/Uuid for reproducibility; set by the test runner"),
     ("SKY_TEST_CLOCK_MS", Weakens::Refused("rt/prod_refusals.go::refuseTestSeamsInProduction"), "auto-testing: pins Time.now; set by the test runner"),

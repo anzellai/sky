@@ -44,6 +44,7 @@ var prodRefusedTestVars = []string{
 var prodRefusedOtherVars = []string{
 	"SKY_EMAIL_DRY_RUN",
 	"SKY_LEAK_PROBE_TOKEN",
+	"SKY_SPA_FORGE_EFFECTS",
 }
 
 // productionTestSeams returns the refused variables that are set (non-empty)
