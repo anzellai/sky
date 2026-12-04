@@ -27,15 +27,15 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | verdict `weaker` | 0 |
 | corpus units | 166 |
 | stdlib modules (denominator) | 142 |
-| stdlib entries (denominator) | 3485 |
+| stdlib entries (denominator) | 3486 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
 | stdlib modules imported by nothing | 10 | 7.0% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1099 | 31.5% |
-| symbols unreferenced under the generous rule | 981 | 28.1% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1100 | 31.6% |
+| symbols unreferenced under the generous rule | 982 | 28.2% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 0 | — |
 
 ### Surfaces with zero new cover

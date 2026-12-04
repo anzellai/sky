@@ -1030,7 +1030,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3485,
+    "stdlib_entries": 3486,
     "stdlib_modules": 142,
     "surfaces_covered": 199,
     "surfaces_covered_pct": 94.3,
@@ -20464,13 +20464,14 @@
           ]
         },
         "Sky.Core.System": {
-          "count": 6,
+          "count": 7,
           "symbols": [
             "cwd",
             "getArg",
             "getcwd",
             "getenvBool",
             "getenvInt",
+            "isProduction",
             "loadEnv"
           ]
         },
@@ -21853,8 +21854,8 @@
           ]
         }
       },
-      "count": 981,
-      "pct_of_denominator": 28.1
+      "count": 982,
+      "pct_of_denominator": 28.2
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -22060,13 +22061,14 @@
           ]
         },
         "Sky.Core.System": {
-          "count": 6,
+          "count": 7,
           "symbols": [
             "cwd",
             "getArg",
             "getcwd",
             "getenvBool",
             "getenvInt",
+            "isProduction",
             "loadEnv"
           ]
         },
@@ -23568,8 +23570,8 @@
           ]
         }
       },
-      "count": 1099,
-      "pct_of_denominator": 31.5
+      "count": 1100,
+      "pct_of_denominator": 31.6
     }
   },
   "units": [
