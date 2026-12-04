@@ -126,6 +126,7 @@ const PREFIXED_READS: &[(&str, Weakens, &str)] = &[
     ("OBSERVABILITY_DISABLED", NO, "turns the observability endpoints off"),
     ("RECURSION_LIMIT", Weakens::Refused("rt/rec_depth.go::recursionEnvLimit"), "the recursion depth limit; the env may only lower the default or the code's App.withRecursionLimit; a higher value, 0 or a non-number is logged and ignored"),
     ("PUBLIC_URL", Weakens::Refused("rt/host_guard.go::parsePublicOrigin"), "the public origin; one exact https origin only, a list, http or a wildcard is refused"),
+    ("SPA_SESSION_LIFETIME", Weakens::Refused("rt/spa_session_revocation.go::spaSessionLifetimeLowerOnly"), "Sky.Spa session token and cookie lifetime; the env may only shorten App.withSessionLifetime (or the 30-day default), a longer or unparsable value is logged and ignored"),
     ("STATIC_DIR", NO, "static directory"),
     ("TELEMETRY_CLIENT_IP", Weakens::Refused("rt/telemetry_url.go::telemetryCodeSetting"), "full client IPs in telemetry; code only (Sky.Config.withTelemetryClientIp), the env value may only narrow it"),
     ("TELEMETRY_QUERY_KEYS", Weakens::Refused("rt/telemetry_url.go::telemetryCodeSetting"), "query values kept in telemetry; code only (Sky.Config.withTelemetryQueryKeys), the env value narrows it to the intersection"),

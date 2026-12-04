@@ -21,7 +21,27 @@ var (
 	// serverSettingsBy names who set an applied variable, for the boot line
 	// that says where a setting came from (resolveStoreKindSource).
 	serverSettingsBy = map[string]string{}
+	// serverSettingsCode keeps each value the code set, also when an
+	// operator's variable already holds the name (applyConfigValue defers to
+	// it then). A lower-only setting compares the two
+	// (spaSessionLifetime), so the code's value must not be lost.
+	serverSettingsCode = map[string]string{}
 )
+
+// serverSettingCode is the value the code set for `name` through this
+// kernel, or "" when it set none.
+func serverSettingCode(name string) string {
+	serverSettingsMu.Lock()
+	defer serverSettingsMu.Unlock()
+	return serverSettingsCode[name]
+}
+
+// clearServerSettingCode forgets the code's value for `name`. Tests only.
+func clearServerSettingCode(name string) {
+	serverSettingsMu.Lock()
+	defer serverSettingsMu.Unlock()
+	delete(serverSettingsCode, name)
+}
 
 // serverSettingSource names the code that set the applied variable `name`,
 // or "" when this kernel did not set it.
@@ -44,6 +64,9 @@ func Spa_applyServerSettings(pairsArg any) any {
 				continue
 			}
 			name := skyEnvName(suffix)
+			serverSettingsMu.Lock()
+			serverSettingsCode[name] = value
+			serverSettingsMu.Unlock()
 			if applyConfigValue(name, value) {
 				changed = true
 				serverSettingsMu.Lock()

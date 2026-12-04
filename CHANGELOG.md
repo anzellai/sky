@@ -41,7 +41,7 @@ one. `docs/security/README.md` lists every default.
   typed `PubSub.topicFamily` and `PubSub.topicOf key family` for a computed
   one.
 - **A definition too complex to check is `[E2017]`** (past 250 000 checker
-  steps). Add an annotation, or raise the budget with `--check-budget`.
+  steps and 64 for each expression of the definition). Add an annotation, or raise the budget with `--check-budget`.
 - **`HttpRequest` has an `egress` field.** A full record literal adds
   `egress = Http.defaultEgress` (`[E2001]` otherwise). `Http.defaultRequest`
   and the `with…` builders compile as before.
@@ -93,7 +93,7 @@ one. `docs/security/README.md` lists every default.
   widening `SKY_TELEMETRY_URL` / `_CLIENT_IP` / `_QUERY_KEYS`. Limit variables
   (`SKY_MAX_BODY_BYTES`, `SKY_MAX_UPLOAD_BYTES`, `SKY_LIVE_MAX_BODY_BYTES`,
   `SKY_ADMISSION_*`, `SKY_RECURSION_LIMIT`, `SKY_AUTH_LOGIN_MAX_ATTEMPTS`,
-  `SKY_LIVE_REVOCATION_CACHE_TTL`) may only lower. `SKY_PUBLIC_URL` must be one
+  `SKY_LIVE_REVOCATION_CACHE_TTL`, `SKY_SPA_SESSION_LIFETIME`) may only lower. `SKY_PUBLIC_URL` must be one
   exact https origin. `SKY_HTTP_*_TIMEOUT=0` no longer turns a timeout off.
 - **HSTS is on** for production responses over HTTPS (`max-age=31536000`).
 - **Int arithmetic is checked.** A result outside the 64-bit range is the
@@ -355,7 +355,8 @@ one. `docs/security/README.md` lists every default.
   the budget it is `[E2017]` "too complex to type-check", naming the binding,
   in about a second. A chain whose type doubles at each step
   (`p1 x = p0 (p0 x)`) ran without limit before and could use all the host's
-  memory. The default, 250 000 steps, is ten times the largest definition
+  memory. The default, 250 000 steps and 64 more for each expression of the
+  definition (so a 12 000-field record codec checks), is ten times the largest definition
   measured over the examples, `apps/*`, `sky-bundled/*` and the `sky init`
   templates (`examples/13-skyshop`, 24 178). `sky check | build | run
   --check-budget <steps>` changes it (no environment variable), and a Sky.Spa

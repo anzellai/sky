@@ -566,7 +566,7 @@ app =
 - `withSessionLifetime seconds` is how long a sign-in lasts on a client target
   (`web:app` and the other Sky.Spa targets): the signed token's lifetime and the
   `Max-Age` of its `sky_spa` cookie. The default is 30 days, and
-  `SKY_SPA_SESSION_LIFETIME` overrides it. Sky.Live keeps its session on the
+  `SKY_SPA_SESSION_LIFETIME` may only shorten it. Sky.Live keeps its session on the
   server and ignores it (its length is `Live.withTtl` / `SKY_LIVE_TTL`).
 - `withPersistExclude fields` names model fields that never come back from an
   earlier page: values the server owns, such as site settings or a feature

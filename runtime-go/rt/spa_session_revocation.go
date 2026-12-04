@@ -45,6 +45,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -56,12 +57,50 @@ const spaDefaultSessionLifetime = 30 * 24 * time.Hour
 
 // spaSessionLifetime is the signed session token's lifetime, and the Max-Age
 // of the `sky_spa` cookie that carries it, so the cookie and the token end
-// together. Resolved through the one precedence (configLayers): the operator's
-// SKY_SPA_SESSION_LIFETIME, then `App.withSessionLifetime` (applied at boot as
-// a server setting, Spa_applyServerSettings), then 30 days. A value is a Go
-// duration (`720h`) or whole seconds; one that does not parse falls through.
+// together. The code sets it: `App.withSessionLifetime` (applied at boot as a
+// server setting, Spa_applyServerSettings), else 30 days. A value is a Go
+// duration (`720h`) or whole seconds.
+//
+// v0.32.6: the operator's SKY_SPA_SESSION_LIFETIME may only LOWER it
+// (spaSessionLifetimeLowerOnly). A longer session is a weaker one (a stolen
+// cookie works for longer), and before v0.32.6 the variable won outright, so
+// it could also raise the code's lifetime. Without a builder it may lower the
+// 30-day default, never raise it, like the other lower-only limits
+// (resolveLowerOnlyLimit).
 func spaSessionLifetime() time.Duration {
-	return parseTTL(configLayers("SPA_SESSION_LIFETIME", ""), spaDefaultSessionLifetime)
+	name := skyEnvName("SPA_SESSION_LIFETIME")
+	code := parseTTL([]string{codeLimitValue(name, serverSettingCode(name))}, spaDefaultSessionLifetime)
+	raw, set := skyLookupEnv("SPA_SESSION_LIFETIME")
+	if !set || isSeededDefault(name) || isConfigApplied(name) {
+		raw = ""
+	}
+	return spaSessionLifetimeLowerOnly(code, raw)
+}
+
+// spaSessionLifetimeLowerOnly applies the operator's value `raw` (a Go
+// duration or whole seconds) to the code's lifetime: a shorter value wins. A
+// value that would raise the lifetime, or that does not parse as a positive
+// duration, is logged once and ignored.
+func spaSessionLifetimeLowerOnly(code time.Duration, raw string) time.Duration {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return code
+	}
+	env := parseTTL([]string{raw}, 0)
+	if env > 0 && env <= code {
+		return env
+	}
+	name := skyEnvName("SPA_SESSION_LIFETIME")
+	logOnce("env-raise-"+name+"="+raw, func() {
+		reason := "is not a positive duration (a Go duration such as 336h, or whole seconds)"
+		if env > 0 {
+			reason = "would make the session longer than the app's " + code.String() +
+				"; an operator variable may only shorten it, so the app's lifetime stays. " +
+				"Lengthen it in code with App.withSessionLifetime"
+		}
+		logEmit(logLevelWarn, "warn", name+"="+raw+" is ignored: it "+reason, nil)
+	})
+	return code
 }
 
 // spaRevocationKeyPrefix namespaces a Spa sign-out record in the session

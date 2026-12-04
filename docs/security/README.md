@@ -141,7 +141,7 @@ is ignored and logged).
 | Setting | Builder | Env fallback | Default |
 |---|---|---|---|
 | Session transport | `App.withSessionTransport`, `Live.withSessionTransport` (code only) | none (`SKY_LIVE_SESSION_TRANSPORT` ignored) | cookie |
-| Sky.Spa session cookie | `App.withSessionLifetime` | `SKY_SPA_SESSION_LIFETIME` (it overrides the builder, also upwards) | `__Host-sky_spa` over HTTPS (the plain `sky_spa` is refused there), `sky_spa` over HTTP. 30 days |
+| Sky.Spa session cookie | `App.withSessionLifetime` | lower-only: `SKY_SPA_SESSION_LIFETIME` (it may only shorten the builder or the default) | `__Host-sky_spa` over HTTPS (the plain `sky_spa` is refused there), `sky_spa` over HTTP. 30 days |
 | Sky.Spa session key | none | `SKY_SPA_SESSION_SECRET` (32 bytes or more) | production refuses to start without it. The development key is refused with no `ENV` on a bind off loopback |
 | Duplicate session cookies (`sky_sid`, `sky_spa`) | none | none | over HTTPS the `__Host-` cookie decides. Over HTTP the first is used, logged once, and set again |
 | Cookie name and value (`Server.withCookie`, `addCookie`) | none | none | name an RFC 9110 token, value RFC 6265 cookie-octets, else a 500 logged as `http.invalid-cookie` |
@@ -181,7 +181,7 @@ is ignored and logged).
 |---|---|---|---|
 | Int overflow | `Math.wrapAdd`, `wrapSub`, `wrapMul`, `wrapNegate` for explicit wrap-around | none | `NumericOverflow`, a classified failure |
 | Non-tail recursion depth | `App.withRecursionLimit n`, `Live.withRecursionLimit n` | lower-only: `SKY_RECURSION_LIMIT` | 1,262,626 levels, then the classified `RecursionLimit` |
-| Checker step budget | `sky check \| build \| run --check-budget <steps>` | none | 250 000 steps per definition, then `[E2017]` |
+| Checker step budget | `sky check \| build \| run --check-budget <steps>` | none | 250 000 steps per definition and 64 for each of its expressions, then `[E2017]` |
 | Equality on a function or a secret | none | none | `[E2018]`: use `Crypto.constantTimeEqual` or `Crypto.hmacSha256Verify` |
 | Runtime narrowing | none | none | strict: a value that does not fit its slot is a classified `CoerceFailure` naming the field |
 | Request-time schema changes (Auth revocation, telemetry) | none | none | once per database handle. Without DDL rights the existing schema is read |

@@ -1190,7 +1190,8 @@ withSessionTransport transport (App a) =
 -- It is the lifetime of the signed session token and the `Max-Age` of the
 -- `sky_spa` cookie that carries it, so the cookie and the token end together.
 -- The default is 30 days. The operator variable `SKY_SPA_SESSION_LIFETIME` (a
--- Go duration such as `336h`, or whole seconds) overrides the builder.
+-- Go duration such as `336h`, or whole seconds) may only shorten it: a longer
+-- value is logged and ignored.
 --
 -- The build reads the argument and sets it in the generated backend at boot,
 -- so the argument must be a value the backend can compute (a literal or a
@@ -1600,8 +1601,8 @@ liveWithSecurity_ =
 
 
 -- | The client build's boot step for [`withSessionLifetime`]: the lifetime
--- becomes the `SPA_SESSION_LIFETIME` server setting (operator env still
--- wins). Called by the generated backend; app code does not need it.
+-- becomes the `SPA_SESSION_LIFETIME` server setting (the operator's variable
+-- may only shorten it). Called by the generated backend; app code does not need it.
 applySessionLifetime : Int -> Task Error ()
 applySessionLifetime seconds =
     applyServerSettings_ [ ( "SPA_SESSION_LIFETIME", String.fromInt seconds ) ]

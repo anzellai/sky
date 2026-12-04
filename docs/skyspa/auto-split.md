@@ -1801,7 +1801,8 @@ cookie and the token end together; before v0.29.0 the cookie had no Max-Age and
 a browser that clears session cookies on quit dropped a valid sign-in. The
 lifetime is 30 days. `App.withSessionLifetime <seconds>` sets it in code (the
 build carries it into the backend's boot task), and `SKY_SPA_SESSION_LIFETIME`
-(a Go duration such as `336h`, or whole seconds) overrides both. The sign-out
+(a Go duration such as `336h`, or whole seconds) may only shorten it (since
+v0.32.6, a longer value is logged and ignored). The sign-out
 and legacy-clear writes keep `Max-Age=0`.
 
 **The signing key.** A key minted in development is stored as
