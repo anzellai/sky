@@ -43,6 +43,19 @@ exchange pwA pwB sidA sidB =
                                                  ))))
 
 
+-- A Result holding a Secret is checked by its tag: `==` on a `Maybe Secret`
+-- is [E2018] (a Secret is compared only in constant time).
+succeeded : Result Error a -> Bool
+succeeded r =
+    case r of
+
+        Ok _ ->
+            True
+
+        Err _ ->
+            False
+
+
 same : Result Error ( String, String ) -> Result Error Bool
 same r =
     Result.map (\( a, b ) -> a == b) r
@@ -115,10 +128,8 @@ tests =
                           Ok ( _, msgB ) ->
                               Test.equal
                                   ( True, True )
-                                  ( Result.toMaybe (Cpace.finish pending msgB)
-                                        /= Nothing
-                                  , Result.toMaybe (Cpace.finish pending msgB)
-                                        == Nothing
+                                  ( succeeded (Cpace.finish pending msgB)
+                                  , not (succeeded (Cpace.finish pending msgB))
                                   )
 
                           Err e ->

@@ -63,8 +63,9 @@ const (
 	// an interface, a function, a Go map or slice of an FFI type) or for
 	// Unit. Stays lenient: nil IS that value.
 	coerceNilNillable
-	// coerceAsUnwrap: an As* helper (AsString, AsInt, AsList, …) took the
-	// payload of an Ok / Just. Stays lenient (doc 14 §9.9); counted.
+	// coerceAsUnwrap: an Ok / Just reached an As* helper (AsString, AsInt,
+	// AsList, …), which used to take its payload. Refused since v0.32.6
+	// (doc 14 §9.9).
 	coerceAsUnwrap
 	// coerceOkWrap: ResultCoerce read a value that is not a Result as `Ok`.
 	// Stays lenient (doc 14 §9.9); counted.
