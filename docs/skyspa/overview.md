@@ -289,7 +289,7 @@ the split picks the kind from the arm (`runtime-go/rt/spa_rpcqueue.go`):
 - **Hold** (`Spa.rpcHold`) — the arm's own model write needs server data (an
   inline `Task.run`, a server-tainted value in the model, a condition or a
   `let`), its continuation arms settle on the server (a server-internal chain),
-  it reads or writes the signed identity (a `Session` / `Maybe Session` field,
+  it reads or writes the signed identity (the session field, see "Client persistence and identity",
   whose trusted value only the server holds), or the client cannot read its
   shape (a tuple bound to a name, a guard wrapper with a lambda, a recursive
   or partly applied helper, `update X model`). The build prints a note for
@@ -576,10 +576,9 @@ smaller one is saved. The update itself always runs. Keep large or
 fast-changing data on the server, or name it in `App.withPersistExclude`.
 
 **A stored model restores only for the identity it was stored under.** The
-identity is the value of the session field(s): the model fields of type
-`Session` / `Maybe Session` that a server branch writes, which the backend signs
-into the `sky_spa` cookie and the SSR seed carries. On a full load the client
-compares the identity of the stored model with the identity of the seed:
+identity is the value of the session field(s), which the backend signs into the
+`sky_spa` cookie and the SSR seed carries. On a full load the client compares
+the identity of the stored model with the identity of the seed:
 
 | Stored model → seed | Result |
 |---|---|
@@ -604,6 +603,26 @@ identity. A user who closes the tab without signing out leaves their last model
 in `localStorage`, where the next user of that browser profile can read it with
 the developer tools (the app never shows it to them). Keep sensitive data in
 server state, not in client scratch fields, if the app runs on shared machines.
+
+**Which field is the session (v0.32.6).** Name it in code:
+
+```elm
+app
+    |> App.withSession "user"
+```
+
+The named field (here `user : Maybe User`) may have any type. The backend signs
+it into the `sky_spa` cookie when a server branch writes it, and every RPC
+reads it from the verified cookie, never from the request. A name the model
+does not have fails the build. Without `App.withSession`, the session is every
+model field whose declared type is `Session` or `Maybe Session`, where
+`Session` is the type the compiler resolves that name to (your own or a
+dependency's), and the build prints a note that names the field. The split
+reads the declared type from the annotation of `update` (or `init`), so it is
+never confused by another record alias with the same fields. If the split cannot
+find the model's declared type and a field looks like a session, the build fails
+and asks you to annotate `update` or to add `App.withSession`. A named field
+that no server branch writes signs nothing, and the build warns.
 
 Before v0.25.18 the model was stored under `sky:spa:model` with no identity
 check. The client deletes that key on the first load and restores it only for an
@@ -647,6 +666,35 @@ on the user's machine → **untrusted**. Therefore, unavoidably:
   Every other topic gets 403.
 - Sky's typed secrets (`Auth.signToken` takes `String`, never `any`) and the
   production gate carry over unchanged.
+
+### Errors the server sends to the client (v0.32.6)
+
+An `Error` that a server branch sends to the client (a `Result Error a` in a
+Msg, an `Error` field the branch writes) and the text of a guard refusal go
+through `Error.redactForClient`. In production (`ENV` set, and not `dev`,
+`development` or `local`):
+
+| Kind | What the client gets |
+|---|---|
+| `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable`, `Unexpected` | the message `internal error (ref 3f9a01c27b4e)`; the details keep only a domain failure and an HTTP status |
+| `NotFound`, `PermissionDenied`, `InvalidInput`, `Conflict` | the message the app wrote; the details lose the text of `FfiPanic`, `TypeMismatch` and `JsonDecode` |
+
+The kind, the domain failure (domain, code, retryable flag, retry delay, the
+attributes) and an HTTP status are always kept, so a `case` on the kind,
+`Error.isRetryable` and `Error.retryAfter` give the same answer on the client.
+For each redacted error the server writes one ERROR log line with the same
+reference and the full text, so an operator can find it.
+
+Development keeps the full text. To send the full text from a production
+server, for example while you debug, add `App.withRpcErrorDetail`. It is code
+only: no environment variable turns it on. Write a message for the user with
+one of the four user-facing kinds (`Error.Error Error.PermissionDenied
+{ message = "Only an admin can do this", details = Nothing }`).
+
+The page the server renders shows what the view shows: an error the view
+writes into the page is not redacted. A request body that does not decode is
+answered 400 with the decoder's message, which describes the request the
+client sent.
 
 ### Content-Security-Policy
 
