@@ -531,9 +531,20 @@ corpus Family S surfaces `sign`, `kx`, `kdf`, `noise`, `cpace`, `qr`):
   never a panic. `publicKeyFromBytes` rejects a non-curve point.
 * **X25519** (RFC 7748): `sharedSecret a (publicKey b) == sharedSecret b
   (publicKey a)`; a low-order peer key (all-zero result, §6.1) is an `Err`.
+* **X-Wing** (`Std.Crypto.Kx.Hybrid`, v0.32.6,
+  draft-connolly-cfrg-xwing-kem-11; `runtime-go/rt/crypto_xwing_test.go`,
+  harness gate `xwing-vectors`): the draft's three vectors byte for byte
+  (public key, ciphertext, shared secret, through the core and the kernels);
+  the public key of a seed equals Go's `crypto/hpke` MLKEM768-X25519;
+  `decapsulate sk (encapsulate (publicKey sk)).ciphertext` is the sender's
+  shared secret; a changed ciphertext gives a different secret, never an
+  `Err` or a panic (ML-KEM implicit rejection); a wrong length, an
+  unreduced ML-KEM key or a low-order X25519 part is an `InvalidInput` `Err`
+  in the domain `"crypto"`. Primitives only from Go's `crypto/mlkem`,
+  `crypto/ecdh` and `crypto/sha3`. ML-KEM is never offered alone.
 * **HKDF-SHA256** (RFC 5869): A.1–A.3 vectors; `expand` is an `Err` outside
   1..8160 bytes or for a pseudorandom key under 32 bytes.
-* **Secret keys never print.** `Sign.SecretKey`, `Kx.SecretKey`,
+* **Secret keys never print.** `Sign.SecretKey`, `Kx.SecretKey`, `Hybrid.SecretKey`,
   `Noise.Handshake`, `Noise.Transport`, `Cpace.Pending` redact themselves in
   every fmt verb, `%#v`, `encoding/json` and `toString`, and refuse gob, so a
   Sky.Live session store cannot persist them. Export is to a `Secret` only.
@@ -1670,6 +1681,7 @@ Sky.Live).
 | `Sky.Core.Math`       | IEEE 754 via Go math | n/a | Inspection | SOLID |
 | `Sky.Core.Crypto`     | AEAD + constant-time-equal | n/a | rt/crypto_aead_test.go + crypto_sign_kx_test.go | SOLID-mostly (no Argon2id) |
 | `Std.Crypto.Sign`/`Kx`/`Kdf` | RFC 8032 / 7748 / 5869 vectors + low-order refusal | Redacting key types | rt/crypto_sign_kx_test.go + conformance | SOLID |
+| `Std.Crypto.Kx.Hybrid` | X-Wing draft-11 vectors + low-order refusal + implicit rejection | Redacting key type | rt/crypto_xwing_test.go + tests/Crypto/HybridTest.sky | SOLID |
 | `Std.Crypto.Noise`    | Cacophony IK vectors | Single-use state values | rt/noise_test.go + conformance | SOLID |
 | `Std.Crypto.Cpace`    | Draft B.1 vectors | Single-use `Pending` | rt/cpace_test.go + conformance | Experimental: awaiting external review |
 | `Std.Qr`              | Module-exact vs an independent encoder | Pure, TinyGo-clean | rt/qr_test.go + conformance | SOLID |

@@ -574,6 +574,9 @@ func liveAppRun(cfg any) any {
 	if sigCh != nil {
 		signal.Stop(sigCh)
 		releaseSignals()
+		// A desktop app's window closes with its server, so the process
+		// exits (std_app_desktop.go). A no-op with no window.
+		closeDesktopWindow()
 	}
 	// See the note in Server_listen: exiting here mid-shutdown would kill the
 	// embedded database instead of stopping it.

@@ -378,6 +378,68 @@ refuses to save them, and the raw bytes leave only as a `Secret`
 (`secretKeyToBytes`), so reading them still needs the greppable
 `Secret.reveal`. Public keys print as base64.
 
+### `Std.Crypto.Kx.Hybrid` — post-quantum hybrid key encapsulation (v0.32.6)
+
+The X-Wing KEM (draft-connolly-cfrg-xwing-kem-11): ML-KEM-768 (FIPS 203) and
+X25519, combined with SHA3-256. The shared secret stays secret while either
+part is unbroken. Use it for a secret that must stay safe for years, also
+against an attacker who records the traffic now and decrypts it later with a
+quantum computer ("harvest now, decrypt later"): long-lived file or backup
+keys, keys wrapped for a device, stored end-to-end messages. For a short,
+ephemeral exchange `Std.Crypto.Kx` (X25519, 32-byte keys) is still the small
+choice. TLS already uses the hybrid `X25519MLKEM768` key exchange.
+
+```elm
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Bytes as Bytes
+import Sky.Core.Crypto as Crypto
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Std.Crypto.Kdf as Kdf
+import Std.Crypto.Kx.Hybrid as Hybrid
+import Std.Log as Log
+
+
+main : Task Error ()
+main =
+    let
+        recipient <- Hybrid.keypair ()
+        -- the sender knows only the recipient's public key
+        sent <- Hybrid.encapsulate recipient.publicKey
+        key <- Task.fromResult (Kdf.derive "" "my-app v1 backup key" 32 sent.shared)
+        sealed <- Crypto.xchachaSeal key "the backup"
+        -- the recipient gets sent.ciphertext and sealed
+        shared <- Task.fromResult (Hybrid.decapsulate recipient.secretKey sent.ciphertext)
+        key2 <- Task.fromResult (Kdf.derive "" "my-app v1 backup key" 32 shared)
+        plain <- Task.fromResult (Crypto.xchachaOpen key2 sealed)
+    in
+    Log.println ("opened: " ++ plain ++ ", ciphertext " ++ String.fromInt (Bytes.length sent.ciphertext) ++ " bytes")
+```
+
+| Function | Type | Notes |
+|---|---|---|
+| `Hybrid.keypair` | `() -> Task Error Hybrid.KeyPair` | `{ secretKey, publicKey }`, fresh |
+| `Hybrid.publicKey` | `Hybrid.SecretKey -> Hybrid.PublicKey` | |
+| `Hybrid.encapsulate` | `Hybrid.PublicKey -> Task Error Hybrid.Encapsulated` | `{ ciphertext, shared }`: 1120 bytes to send, a 32-byte `Secret` to keep. Err on a low-order X25519 part |
+| `Hybrid.decapsulate` | `Hybrid.SecretKey -> String -> Result Error Secret` | Err on a wrong length or a low-order X25519 part. A changed ciphertext is **not** an Err: it gives a different secret (ML-KEM implicit rejection), so the AEAD that uses the key fails to open |
+| `Hybrid.secretKeyFromBytes` / `secretKeyToBytes` | `Secret` ↔ `Hybrid.SecretKey` | The 32-byte seed |
+| `Hybrid.publicKeyFromBytes` / `publicKeyFromBase64` | `String -> Result Error Hybrid.PublicKey` | 1216 bytes; Err on a wrong length or an ML-KEM key FIPS 203 refuses |
+| `Hybrid.publicKeyToBytes` / `publicKeyToBase64` | `Hybrid.PublicKey -> String` | |
+
+Sizes: public key 1216 bytes, ciphertext 1120 bytes, secret key 32 bytes,
+shared secret 32 bytes. Every refusal is `InvalidInput` with the domain
+`"crypto"` (codes `WrongLength`, `InvalidPublicKey`, `LowOrderPoint`). The
+draft does not check for a low-order X25519 part; Sky refuses it, as
+`Std.Crypto.Kx` and Go's `crypto/hpke` do. The check reads only public bytes,
+and an honest X-Wing peer never sends one. `Hybrid.SecretKey` redacts itself
+like `Kx.SecretKey`. The primitives are Go's `crypto/mlkem`, `crypto/ecdh` and
+`crypto/sha3`, tested against the draft's vectors byte for byte. It runs in
+the Sky.Spa client under `App.withClientCrypto`. There is no hybrid Noise
+handshake yet: no published hybrid Noise pattern has interoperable test
+vectors.
+
 ### `Std.Crypto.Noise` — authenticated encrypted sessions
 
 `Noise_IK_25519_ChaChaPoly_SHA256`: two messages set up a mutually

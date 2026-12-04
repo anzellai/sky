@@ -307,6 +307,49 @@ Found while merging P3 and PB:
   `Std.Ui.Animation`) is `[E1012]` under two `exposing (..)` imports: write
   `Auth.withIterations`.
 
+### P3c: Hybrid post-quantum key exchange
+
+- **New module `Std.Crypto.Kx.Hybrid`: the X-Wing KEM**
+  (draft-connolly-cfrg-xwing-kem-11): ML-KEM-768 and X25519, combined with
+  SHA3-256. The shared secret stays secret while either part is unbroken, so
+  a key agreed today stays safe against a future quantum computer ("harvest
+  now, decrypt later"). `keypair ()`, `encapsulate publicKey` (a `Task`:
+  `{ ciphertext, shared }`), `decapsulate secretKey ciphertext` (`Result
+  Error Secret`), and key import and export. Public key 1216 bytes,
+  ciphertext 1120 bytes, secret key and shared secret 32 bytes. The shared
+  secret is a `Secret` for `Kdf.derive` and `Crypto.xchachaSeal`.
+  `Std.Crypto.Kx` (X25519) stays for small, short-lived exchanges.
+- **Only standard primitives.** Go's `crypto/mlkem`, `crypto/ecdh` and
+  `crypto/sha3`, composed as the draft says
+  (`runtime-go/rt/crypto_xwing.go`). The draft's three vectors pass byte for
+  byte (vendored in `runtime-go/rt/testdata/xwing` with their source and
+  licence), and the public key of a seed equals Go's own `crypto/hpke`
+  MLKEM768-X25519. A new harness gate, `xwing-vectors`, runs the vectors; its
+  mutation swaps the combiner's inputs and turns it red.
+- **Refusals.** A wrong length, an ML-KEM key that FIPS 203 refuses and a
+  low-order X25519 part are `InvalidInput` errors in the domain `"crypto"`
+  (codes `WrongLength`, `InvalidPublicKey`, `LowOrderPoint`). The draft does
+  not check the low-order case. Sky refuses it, as `Std.Crypto.Kx` and Go's
+  `crypto/hpke` do. A changed ciphertext is not an error: ML-KEM rejects it
+  implicitly and `decapsulate` returns a different secret.
+- **`Hybrid.SecretKey` redacts itself** in every print, log and JSON path, a
+  session store refuses it, `==` on it is refused, and `Codec.auto` refuses
+  both key types, as for `Kx`.
+- **Runs in the Sky.Spa client** under `App.withClientCrypto` (the kernels
+  are in the `Kx` family of the split, and build for `js/wasm`). Without the
+  opt-in, only public-key import and export run in the client.
+- **Noise stays classical for now.** No published hybrid Noise pattern has
+  interoperable test vectors, so Sky does not invent one. Roadmap issue
+  #375 holds the design (X-Wing as the KEM in an IK-style handshake).
+
+Found while checking the strict CSP in a desktop window:
+
+- **A desktop app exits on SIGTERM.** The page renders and runs under the
+  strict CSP (Sky's own scripts are same-origin files; the page has no inline
+  script). But SIGTERM, SIGINT or SIGHUP drained the Live server and left the
+  window open on a dead page, so the process did not exit until a second
+  signal or SIGKILL. The window now closes when its server stops.
+
 
 ### P4: Checker hardening
 

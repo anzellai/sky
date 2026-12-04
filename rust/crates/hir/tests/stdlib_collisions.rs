@@ -212,6 +212,19 @@ const EXPECTED_NEW_MODULE_OVERLAPS: &[&str] = &[
     "value header",
     "value on",
     "value settings",
+    // v0.32.6: Std.Crypto.Kx.Hybrid (X-Wing) keeps the key vocabulary of
+    // Std.Crypto.Kx and Std.Crypto.Sign on purpose, so a program moves from
+    // X25519 to the hybrid KEM by changing the import. Read qualified
+    // (`Hybrid.publicKey`); `[E1012]` names the fix at a bare use.
+    "type PublicKey",
+    "type SecretKey",
+    "value publicKey",
+    "value publicKeyFromBase64",
+    "value publicKeyFromBytes",
+    "value publicKeyToBase64",
+    "value publicKeyToBytes",
+    "value secretKeyFromBytes",
+    "value secretKeyToBytes",
     // v0.31.0: Std.I18n and Std.I18n.Format. The argument builders are named
     // for the value they carry (`I18n.decimal`, `I18n.money`), as the codecs
     // and decoders are; `I18n.key` / `language` / `script` are the CLDR and

@@ -67,6 +67,8 @@ images on the server, v0.29.0) and `Std.Qr`.
 **Security and money.** `Std.Auth`; `Std.Csp` (the Content-Security-Policy
 for `App.withCsp`) and `Std.Hsts` (the Strict-Transport-Security header for
 `App.withHsts`), v0.32.6; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
+`Std.Crypto.Kx.Hybrid` (the post-quantum hybrid X-Wing KEM, v0.32.6, see
+[stdlib.md](stdlib.md#stdcryptokxhybrid--post-quantum-hybrid-key-encapsulation-v0326)),
 `Std.Crypto.Kdf`, `Std.Crypto.Noise` and `Std.Crypto.Cpace`; `Std.Decimal` and
 `Std.Money`.
 

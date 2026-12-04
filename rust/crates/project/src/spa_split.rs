@@ -1925,6 +1925,7 @@ pub(crate) fn embeds_whole_model_response(
 /// `Sky.Core.Secret`.
 const DEVICE_KEY_TYPES: &[&str] = &[
     "Std.Crypto.Kx.SecretKey",
+    "Std.Crypto.Kx.Hybrid.SecretKey",
     "Std.Crypto.Sign.SecretKey",
     "Std.Crypto.Noise.Handshake",
     "Std.Crypto.Noise.Transport",

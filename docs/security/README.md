@@ -67,6 +67,28 @@ only a fallback, and it can only make a setting safer.
 | Revocation read cache | none | `SKY_LIVE_REVOCATION_CACHE_TTL` (may only lower) | 0 s: every check reads the shared store |
 | `Middleware.withBasicAuth` compare | none | none | constant time over SHA-256 digests (the length does not leak) |
 
+## Cryptography
+
+Sky uses Go's standard library and `golang.org/x/crypto` for every
+primitive. Sky composes them as the published specifications say and never
+implements a primitive itself. Each construction is tested against the
+published vectors.
+
+| Need | Use | Notes |
+|---|---|---|
+| Transport (HTTPS, outbound HTTP) | Go TLS | TLS 1.2 or higher. The key exchange prefers the post-quantum hybrid `X25519MLKEM768` (a gate keeps it) |
+| Encrypt data under a key | `Crypto.xchachaSeal` / `xchachaOpen` | XChaCha20-Poly1305, random 24-byte nonce |
+| A key from a password | `Crypto.keyFromPasswordStrong` | PBKDF2, at least 600 000 iterations |
+| A key from key material | `Kdf.derive` (`Std.Crypto.Kdf`) | HKDF-SHA256 |
+| Agree a key, short-lived | `Std.Crypto.Kx` | X25519, refuses a low-order peer key |
+| Agree a key that must stay secret for years | `Std.Crypto.Kx.Hybrid` | The X-Wing KEM: ML-KEM-768 + X25519, combined with SHA3-256. Secure while either part holds, so a recording made today stays safe against a future quantum computer ("harvest now, decrypt later"). Public key 1216 bytes, ciphertext 1120 bytes. ML-KEM is never offered alone |
+| Signatures | `Std.Crypto.Sign`, `Jwt.eddsa` | Ed25519 |
+| An encrypted session with a pinned key | `Std.Crypto.Noise` | Noise IK over X25519. Not post-quantum yet: no published hybrid Noise pattern has interoperable test vectors |
+
+Secret keys are opaque types that redact themselves in every print, log and
+JSON path, and a session store refuses them. Their bytes leave only as a
+`Secret`.
+
 ## Supply chain verification
 
 Every Sky release from v0.32.6 is checked and signed as follows. A failed

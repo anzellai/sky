@@ -20,22 +20,22 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 
 | metric | value |
 |---|---|
-| surfaces | 211 |
-| covered by the new corpus (>= Asserted) | 199 |
-| verdict `stronger` | 195 |
+| surfaces | 212 |
+| covered by the new corpus (>= Asserted) | 200 |
+| verdict `stronger` | 196 |
 | verdict `equal` | 16 |
 | verdict `weaker` | 0 |
-| corpus units | 169 |
-| stdlib modules (denominator) | 142 |
-| stdlib entries (denominator) | 3493 |
+| corpus units | 170 |
+| stdlib modules (denominator) | 143 |
+| stdlib entries (denominator) | 3507 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 9 | 6.3% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1098 | 31.4% |
-| symbols unreferenced under the generous rule | 980 | 28.1% |
+| stdlib modules imported by nothing | 10 | 7.0% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1112 | 31.7% |
+| symbols unreferenced under the generous rule | 994 | 28.3% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 0 | — |
 
 ### Surfaces with zero new cover
@@ -231,6 +231,7 @@ None.
 | `stdlib.Std.Crypto.Cpace` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Kdf` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Kx` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Std.Crypto.Kx.Hybrid` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Crypto.Noise` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Sign` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Csp` | stdlib | Runs | Runs | equal |
@@ -373,3 +374,4 @@ None.
 | `store-query-postgres` | T3 | PROVEN | `db.postgres` · `db.codec-store` · `stdlib.Std.Db.Store` |
 | `strict-runtime-narrowing` | T1 | PROVEN | `runtime.go-rt` · `runtime.panic-classes` |
 | `verify-cli` | T1 | PROVEN | `ui.tui` · `config.sky-toml` |
+| `xwing-vectors` | T1 | PROVEN | `stdlib.Std.Crypto.Kx.Hybrid` |

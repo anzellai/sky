@@ -606,6 +606,9 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     // of encoding/xml and archive/zip lives in `//go:build !js` files
     // (runtime-go/rt/wasm_client_deps_test.go).
     ("spa-wasm-server-only", &["stdlib.Std.Spa"]),
+    // v0.32.6 P3c: the X-Wing hybrid KEM against the draft's vectors
+    // (runtime-go/rt/crypto_xwing_test.go).
+    ("xwing-vectors", &["stdlib.Std.Crypto.Kx.Hybrid"]),
     (
         "live-time-every-mutex-survives-a-panic",
         &["runtime.periodic-goroutines", "skylive.session-sse-csrf"],
