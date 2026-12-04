@@ -36,9 +36,11 @@ package rt
 //
 //	TELEMETRY_URL        redacted (default) | path (the raw path, no
 //	                     query) | full (path and query; never userinfo)
+//	                     (Sky.Config.withTelemetryUrl)
 //	TELEMETRY_QUERY_KEYS comma-separated query keys kept with their values
 //	                     (Sky.Config.withTelemetryQueryKeys)
 //	TELEMETRY_CLIENT_IP  anonymised (default) | full
+//	                     (Sky.Config.withTelemetryClientIp)
 //
 // The OTLP exporter variables (OTEL_*) stay env-first: they name where the
 // data goes, not what it holds (docs/observability.md).
@@ -68,44 +70,91 @@ const (
 )
 
 // telemetryCodeSetting reads a code-only telemetry setting: the value a
-// Sky.Config builder wrote (procenv Applied), else "". An operator env value
-// is not honoured: widening what telemetry records is code only. A non-empty
-// env value is logged once (it may be a narrowing the code already applies,
-// but the runtime cannot tell the two apart without the builder's value).
+// Sky.Config builder wrote (procenv Applied, recorded even when the operator
+// set the variable: sky_config.go configCodeFirst), narrowed by the
+// operator's env value. The env may only narrow a privacy default: for
+// TELEMETRY_URL and TELEMETRY_CLIENT_IP the narrower of the two wins, for
+// TELEMETRY_QUERY_KEYS the intersection of the two lists. An env value that
+// asks for more than the code allows (a wider mode, a key the code does not
+// name, any value with no code value) is logged once and that part ignored.
 //
 // name is skyEnvName(suffix) and envValue skyGetenv(suffix), passed by the
 // caller with a literal suffix so the config-surface census sees each read.
 func telemetryCodeSetting(suffix, name, envValue string) string {
-	if src, ok := procenv.SourceOf(name); ok && src == procenv.Applied {
-		return procenv.Getenv(name)
+	code, _ := procenv.AppliedValue(name)
+	operator := strings.TrimSpace(envValue)
+	if _, own := procenv.SourceOf(name); own {
+		operator = "" // the program's own value, not the operator's
 	}
-	if v := strings.TrimSpace(envValue); v != "" && !telemetryEnvIsNarrowest(suffix, v) {
-		telemetryEnvIgnoredOnce(name, v)
+	if operator == "" {
+		return code
 	}
-	return ""
+	switch suffix {
+	case "TELEMETRY_QUERY_KEYS":
+		allowed := map[string]bool{}
+		for _, k := range strings.Split(operator, ",") {
+			if k = strings.TrimSpace(k); k != "" {
+				allowed[k] = true
+			}
+		}
+		var kept []string
+		codeKeys := map[string]bool{}
+		for _, k := range strings.Split(code, ",") {
+			if k = strings.TrimSpace(k); k == "" {
+				continue
+			}
+			codeKeys[k] = true
+			if allowed[k] {
+				kept = append(kept, k)
+			}
+		}
+		for k := range allowed {
+			if !codeKeys[k] {
+				telemetryEnvIgnoredOnce(name)
+				break
+			}
+		}
+		return strings.Join(kept, ",")
+	default:
+		if telemetryWidth(suffix, operator) > telemetryWidth(suffix, code) {
+			telemetryEnvIgnoredOnce(name)
+			return code
+		}
+		return operator
+	}
 }
 
-// telemetryEnvIsNarrowest reports an env value that asks for the default
-// (nothing to ignore, nothing to say).
-func telemetryEnvIsNarrowest(suffix, v string) bool {
-	v = strings.ToLower(v)
+// telemetryWidth ranks a TELEMETRY_URL / TELEMETRY_CLIENT_IP value by how much
+// it records: 0 is the default. An unknown value ranks as the default, so a
+// typo never widens what telemetry records.
+func telemetryWidth(suffix, v string) int {
+	v = strings.ToLower(strings.TrimSpace(v))
 	switch suffix {
 	case "TELEMETRY_URL":
-		return v == "redacted"
+		switch v {
+		case "path":
+			return 1
+		case "full":
+			return 2
+		}
 	case "TELEMETRY_CLIENT_IP":
-		return v == "anonymised" || v == "anonymized"
+		if v == "full" {
+			return 1
+		}
 	}
-	return false
+	return 0
 }
 
 var telemetryEnvIgnored sync.Map // env name -> struct{}
 
-func telemetryEnvIgnoredOnce(name, v string) {
+func telemetryEnvIgnoredOnce(name string) {
 	if _, seen := telemetryEnvIgnored.LoadOrStore(name, struct{}{}); seen {
 		return
 	}
-	logEmit(logLevelWarn, "warn", name+" is set in the environment and ignored: recording more in "+
-		"telemetry is code only since v0.32.6 (Sky.Config builders); see docs/migration/v0.32.md#telemetry-code-only", nil)
+	logEmit(logLevelWarn, "warn", name+" in the environment asks telemetry to record more than the code allows; "+
+		"that part is ignored. Recording more is code only since v0.32.6 (Sky.Config.withTelemetryUrl, "+
+		"withTelemetryClientIp, withTelemetryQueryKeys); the env may only narrow it. "+
+		"See docs/migration/v0.32.md#telemetry-code-only", nil)
 }
 
 // telemetryURLModeNow is the URL mode: redacted unless the code chose path or
@@ -137,7 +186,8 @@ type telemetryQueryKeysParsed struct {
 var telemetryQueryKeysCache atomic.Pointer[telemetryQueryKeysParsed]
 
 // telemetryQueryKeys is the allow-list Sky.Config.withTelemetryQueryKeys set
-// (nil = none). An operator SKY_TELEMETRY_QUERY_KEYS is not honoured.
+// (nil = none), narrowed to the keys an operator SKY_TELEMETRY_QUERY_KEYS
+// also names.
 func telemetryQueryKeys() map[string]bool {
 	raw := telemetryCodeSetting("TELEMETRY_QUERY_KEYS", skyEnvName("TELEMETRY_QUERY_KEYS"), skyGetenv("TELEMETRY_QUERY_KEYS"))
 	if c := telemetryQueryKeysCache.Load(); c != nil && c.raw == raw {

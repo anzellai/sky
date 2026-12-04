@@ -297,6 +297,23 @@ pub const MIGRATIONS: &[MigrationEntry] = &[
         detail: "|> Sky.Config.withTelemetryQueryKeys [ \"page\", \"sort\" ]",
         kind: MigrationKind::BornInCode,
     },
+    // Born in code (v0.32.6): what telemetry records of a URL and of a client
+    // address. Code only; the env may only narrow them
+    // (runtime-go/rt/telemetry_url.go telemetryCodeSetting).
+    MigrationEntry {
+        from: None,
+        env: "TELEMETRY_URL",
+        builder: "Sky.Config.withTelemetryUrl",
+        detail: "|> Sky.Config.withTelemetryUrl Sky.Config.UrlPath",
+        kind: MigrationKind::BornInCode,
+    },
+    MigrationEntry {
+        from: None,
+        env: "TELEMETRY_CLIENT_IP",
+        builder: "Sky.Config.withTelemetryClientIp",
+        detail: "|> Sky.Config.withTelemetryClientIp Sky.Config.IpFull",
+        kind: MigrationKind::BornInCode,
+    },
 ];
 
 /// Look up the migration row for a legacy `(section, key)`, if any.

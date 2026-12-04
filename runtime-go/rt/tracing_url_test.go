@@ -487,8 +487,10 @@ func TestTelemetryURL_ConfigWithTelemetryQueryKeys(t *testing.T) {
 	}
 	_ = os.Setenv(skyEnvName("TELEMETRY_QUERY_KEYS"), "only")
 	ApplyConfig(Config_withTelemetryQueryKeys([]any{"page"}, Config_default()))
-	if got := procenv.Getenv(skyEnvName("TELEMETRY_QUERY_KEYS")); got != "only" {
-		t.Fatalf("operator env must win over the builder, got %q", got)
+	// The operator env narrows the code value to the intersection: "only"
+	// is not a key the code names, so no key is kept.
+	if keys := telemetryQueryKeys(); len(keys) != 0 {
+		t.Fatalf("an operator env may only narrow the builder's keys, got %v", keys)
 	}
 }
 

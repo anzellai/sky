@@ -146,3 +146,17 @@ func Delete(name string) {
 	delete(table, name)
 	mu.Unlock()
 }
+
+// AppliedValue returns the value a `Sky.Config.withX` builder recorded for
+// name (source [Applied]), whatever the process environment holds. The
+// code-only security settings (CSRF off, what telemetry records) read the
+// code value through it, because [Lookup] lets an operator value hide it.
+func AppliedValue(name string) (string, bool) {
+	mu.RLock()
+	e, ok := table[name]
+	mu.RUnlock()
+	if !ok || e.source != Applied {
+		return "", false
+	}
+	return e.value, true
+}
