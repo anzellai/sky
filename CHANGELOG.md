@@ -130,16 +130,32 @@ one. `docs/security/README.md` lists every default.
   `Maybe` field is now `Nothing` (it was `Just` of the zero value).
 - **Tokens and keys.** `Auth.verifyToken` accepts HS256 with `exp` only.
   `Jwt.decode` requires `exp` and a matching header `alg`. `Jwt.hs256` needs a
-  32-byte secret, RSA keys 2048 bits.
+  32-byte secret, RSA keys 2048 bits. A signing key under 3072 bits logs a
+  warning once. The runtime uses `golang-jwt/jwt/v5` v5.4.0.
 - **Sign-in.** `Auth.login` gives one refusal for an unknown email, a wrong
   password and a disabled account, and limits failed sign-ins.
   `Auth.hashPasswordCost` below 10 is refused outside test mode.
 - **A production app refuses test-only variables** (`SKY_TEST_*`,
   `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN`, `SKY_SPA_FORGE_EFFECTS`) and
   exits 1 naming them.
+- **Test mode serves on loopback only.** With `SKY_TEST_MODE` on, a server
+  that would bind another address (`SKY_HOST=0.0.0.0`) refuses to start and
+  names the fix. `sky test` and `sky fuzz` are not affected.
+- **A number that does not fit its typed slot fails as `NumericOverflow`.**
+  A runtime conversion at a typed boundary no longer truncates a Float with a
+  fraction (`1.5` gave `1`) or wraps NaN, an Infinity or an out-of-range
+  value. Exact conversions work as before.
+- **`Middleware.withCors` origins count on their own route only.** An origin
+  listed on one `Server.api` / `App.api` route no longer passes the cookie
+  origin check on every other api route.
+- **Per-IP rate limits count an IPv6 client by its /64**, the same as
+  `Auth.login`, so a client cannot rotate addresses inside its /64 for a new
+  bucket.
 - **HTML sinks.** `on…` attributes and `srcdoc` are not written, an invalid
   attribute or tag name is dropped, and `</script` / `</style` inside such a
-  body is escaped.
+  body is escaped. The SVG animation attributes `values`, `to`, `from` and
+  `by` are URL attributes, so `<animate attributeName="href"
+  values="javascript:…">` is written as `about:blank`.
 - **Sky.Spa.** In production an internal error reaches the client as
   `internal error (ref <id>)`. Over HTTPS the session cookie is
   `__Host-sky_spa`, so a visitor signs in again once.
@@ -516,6 +532,14 @@ one. `docs/security/README.md` lists every default.
 
 ### Runtime
 
+- **Exact numeric narrowing.** The runtime narrowers convert one number type
+  to another only when the value fits exactly. A Float with a fraction, NaN,
+  an Infinity or a value out of range is the classified `NumericOverflow`
+  (marker `rt.Numeric`), and an `Err` at an Ffi field or argument.
+- **Regression tests for two earlier fixes.** The deprecation warning of
+  `Crypto.aesKeyFromPassword` / `chachaKeyFromPassword` and the
+  `System.isProduction` kernel each have a test that fails if the fix is
+  removed.
 - **Strict runtime narrowing.** Where a value does not fit its slot, the
   runtime narrowers (`rt.Coerce`, `ResultCoerce`, `MaybeCoerce` and the record,
   list, map and tuple rebuilds) fail with a classified `CoerceFailure` that
