@@ -235,7 +235,7 @@ func TestSpaRpcDedupe_CookielessRetryFromTheSamePageRunsOnce(t *testing.T) {
 		http.SetCookie(w, &http.Cookie{Name: spaSessionCookieName, Value: "minted-" + strconv.Itoa(int(n)), Path: "/", HttpOnly: true})
 		w.Write([]byte(`{"n":` + strconv.Itoa(int(n)) + `}`))
 	}))
-	const pageKey = "0123456789abcdef0123456789abcdef"
+	const firstPage = "0123456789abcdef0123456789abcdef"
 	keyed := func(key string) *http.Request {
 		r := rpcReq("/_rpc/Hit", "p-1", "")
 		if key != "" {
@@ -244,9 +244,9 @@ func TestSpaRpcDedupe_CookielessRetryFromTheSamePageRunsOnce(t *testing.T) {
 		return r
 	}
 	first := httptest.NewRecorder()
-	h.ServeHTTP(first, keyed(pageKey))
+	h.ServeHTTP(first, keyed(firstPage))
 	retry := httptest.NewRecorder()
-	h.ServeHTTP(retry, keyed(pageKey))
+	h.ServeHTTP(retry, keyed(firstPage))
 	if runs != 1 {
 		t.Fatalf("a cookieless re-send from the same page ran the handler %d times, want 1", runs)
 	}
@@ -255,7 +255,7 @@ func TestSpaRpcDedupe_CookielessRetryFromTheSamePageRunsOnce(t *testing.T) {
 	}
 	// Another page (another key), no key, or a malformed key: never the
 	// first answer, never its cookie.
-	for _, key := range []string{"fedcba9876543210fedcba9876543210", "", "short", pageKey + "00"} {
+	for _, key := range []string{"fedcba9876543210fedcba9876543210", "", "short", firstPage + "00"} {
 		other := httptest.NewRecorder()
 		h.ServeHTTP(other, keyed(key))
 		if other.Header().Get("X-Sky-Rpc-Replayed") != "" {
