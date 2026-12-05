@@ -662,6 +662,8 @@ tests =
         (\_ -> Test.equal (providerLabel (Resend (cred "re_123"))) (providerLabel (Resend (cred "re_123"))))
     , Test.test "two Resend values with different keys label differently"
         (\_ -> Test.notEqual (providerLabel (Resend (cred "re_123"))) (providerLabel (Resend (cred "re_456"))))
+    , Test.test "Resend \"x\" and SendGrid \"x\" label differently (constructor tag distinguishes)"
+        (\_ -> Test.notEqual (providerLabel (Resend (cred "x"))) (providerLabel (SendGrid (cred "x"))))
     ]
 
 

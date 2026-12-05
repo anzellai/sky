@@ -695,7 +695,7 @@
 #   `rt.AppWithLiveMsgType`) adds no tracked token. No adapter or dispatch
 #   site.
 #
-#   v0.32.6 P4 typed pub/sub topics, case (2): 27-multi-session-chat
+#   v0.33.0 P4 typed pub/sub topics, case (2): 27-multi-session-chat
 #   120 -> 126, 63-app-chat 242 -> 245, apps/relay 103 -> 116. Each now
 #   publishes and subscribes through a typed topic (`PubSub.topicFamily` /
 #   `PubSub.topic`, `Cmd.publishTo` / `PubSub.publishTo`, `Sub.subscribeTo`),
@@ -706,7 +706,7 @@
 #   --only=27-multi-session-chat,63-app-chat,apps/relay,77-demo-expenses`
 #   (77 unchanged at 234). No adapter or dispatch site.
 #
-#   v0.32.6 P3 auth and crypto (merge 3c9e0237e), case (2), found by the P4
+#   v0.33.0 P3 auth and crypto (merge 3c9e0237e), case (2), found by the P4
 #   follow-up: P4 measured only its own rows, so these eleven moved unseen.
 #   00-standard-libs 102 -> 109, 36-composite-server 148 -> 155, and +2 on
 #   each of 70 to 75 and sky-bundled/ai, ai-cloud, ai-train. The rewritten
@@ -723,7 +723,7 @@
 #   other typed helpers, no narrowing) leaves every row as it was: the full
 #   census with it measured exactly these eleven rows moved.
 #
-#   v0.32.6 P10b Sky.Spa trust gate (38c351888), case (2), found while
+#   v0.33.0 P10b Sky.Spa trust gate (38c351888), case (2), found while
 #   merging P6b/P14: 62-app-notes 230 -> 238, 63-app-chat 245 -> 253,
 #   72-ai-support-desk 543 -> 551, 75-ai-everywhere 754 -> 762. P10b added
 #   `App.withPublicRpc [ … ]` and `App.withClientInput [ … ]` to these four
@@ -740,7 +740,7 @@
 #   Error redaction is not the cause (61-app-kanban, also Sky.Spa, is
 #   unchanged at 154). No adapter or dispatch site.
 #
-# ── Recorded transition, 2026-12-04 — v0.32.6 P9 strict CSP in 08-notes-app ──
+# ── Recorded transition, 2026-12-04 — v0.33.0 P9 strict CSP in 08-notes-app ──
 #   08-notes-app 209 -> 214 (+5 narrow, adapter 0 and dispatch 0 unchanged).
 #   P9 (3c7fd6b8a) made the example run under the strict Content-Security-
 #   Policy: its src/Main.sky now builds `Server.withCsp (Csp.policy |>
@@ -754,13 +754,28 @@
 #   443 -> 442 tightened in the same run (ratchet down). Measured with all 86
 #   golden rows (FFI surfaces installed).
 #
-# ── Recorded transition, 2026-12-05 — v0.32.6 77-demo-expenses withPublicRpc ──
+# ── Recorded transition, 2026-12-05 — v0.33.0 77-demo-expenses withPublicRpc ──
 #   77-demo-expenses 234 -> 242 (+8 narrow, adapter 0 and dispatch 0
 #   unchanged). Its src/Main.sky now declares `App.withPublicRpc [ "Submit",
-#   "Decide", "Changed" ]` (the app has no sign-in, and the v0.32.6 trust gate
+#   "Decide", "Changed" ]` (the app has no sign-in, and the v0.33.0 trust gate
 #   asks for it on web:app). Bisected by source: the same compiler measures
 #   234 with src/Main.sky at its content before that line and 242 at HEAD. A
 #   source change, not a lowering regression.
+#
+# ── Recorded transition, 2026-12-05 — v0.33.0 credentials are Secrets ──
+#   12-skyvote 267 -> 269 (+2 narrow, adapter 0 and dispatch 0 unchanged). Its
+#   sign-in and sign-up forms now submit typed records (`onSubmit DoSignIn`
+#   with `DoSignIn SignInForm`) instead of one `onInput` Msg per field, so the
+#   password never sits in the model. Each form adds one `rt.Coerce` in its
+#   `onSubmit` handler (`rt.Coerce[State_SignInForm_R]`,
+#   `rt.Coerce[State_SignUpForm_R]`): the form payload reaches the handler as
+#   `any` from the runtime's form decoder, so its Go shape exists only at run
+#   time (doc 14 §1: floor, the same site every form-record app has, as
+#   19-skyforum). 36-composite-server 155 -> 154 tightened: its credentials
+#   decoder maps the password to a Secret. Measured with `coerce-floor
+#   --only=<project>` on each of 00-standard-libs, 08-notes-app, 12-skyvote,
+#   17-skymon, 24-tui-kitchen-sink, 36-composite-server, 52-blog-analytics,
+#   apps/ledger and apps/relay; the other seven are unchanged.
 00-standard-libs	adapter=0	dispatch=0	narrow=109
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=5
@@ -772,7 +787,7 @@
 08-notes-app	adapter=0	dispatch=0	narrow=214
 09-live-counter	adapter=0	dispatch=0	narrow=92
 10-live-component	adapter=0	dispatch=0	narrow=95
-12-skyvote	adapter=0	dispatch=0	narrow=267
+12-skyvote	adapter=0	dispatch=0	narrow=269
 13-skyshop	adapter=0	dispatch=0	narrow=1136
 14-task-demo	adapter=0	dispatch=0	narrow=8
 15-http-server	adapter=0	dispatch=0	narrow=8
@@ -796,7 +811,7 @@
 33-websocket-echo	adapter=0	dispatch=0	narrow=4
 34-multi-tier-console	adapter=0	dispatch=0	narrow=52
 35-composite-generics	adapter=0	dispatch=0	narrow=100
-36-composite-server	adapter=0	dispatch=0	narrow=155
+36-composite-server	adapter=0	dispatch=0	narrow=154
 37-composite-live-shop	adapter=0	dispatch=0	narrow=231
 38-composite-ui-multibackend	adapter=0	dispatch=0	narrow=191
 40-generic-adt-field	adapter=0	dispatch=0	narrow=2
