@@ -288,6 +288,7 @@ func analyticsRecentEvents(db *sql.DB, cutoff int64) []consoleAnalyticsEvent {
 // render the figure as a floor. A capped total presented as a complete one
 // would be the same error as a windowed total under an all-time label.
 func analyticsRevenueByCurrency(db *sql.DB, cutoff int64) ([]consoleCurrencyTotal, bool) {
+	StackGuard()
 	rows, err := db.Query(analyticsQ(qConsoleRevenue), cutoff, consoleAnalyticsRowCap)
 	if err != nil {
 		return []consoleCurrencyTotal{}, false

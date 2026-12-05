@@ -102,6 +102,7 @@ var (
 
 // aiGcpFakeInProcess is the test-mode emulator, one per process.
 func aiGcpFakeInProcess() *aiFakeGCP {
+	StackGuard()
 	aiGcpFakeOnce.Do(func() { aiGcpFakeShared = newAiFakeGCP() })
 	return aiGcpFakeShared
 }
@@ -140,6 +141,7 @@ func Ai_tarGz(dirArg, outArg any) any {
 }
 
 func aiTarGz(dir, out string) error {
+	StackGuard()
 	var files []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -160,7 +162,7 @@ func aiTarGz(dir, out string) error {
 		return err
 	}
 	sort.Strings(files)
-	f, err := os.Create(out + ".partial")
+	f, err := os.Create(out + ".partial") // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return err
 	}
@@ -178,7 +180,7 @@ func aiTarGz(dir, out string) error {
 			f.Close()
 			return err
 		}
-		src, err := os.Open(p)
+		src, err := os.Open(p) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			f.Close()
 			return err

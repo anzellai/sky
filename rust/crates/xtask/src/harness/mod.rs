@@ -1393,7 +1393,12 @@ mod incremental_tests {
     #[test]
     fn an_unchanged_input_carries_the_proof() {
         let g = gate("reject");
-        let e = proof("reject.neutralise-axis", Some("abc"), NOW - 60);
+        let mut e = proof("reject.neutralise-axis", Some("abc"), NOW - 60);
+        // The record names every mutation the gate declares (`reject` has
+        // more than one since v0.32.6 P2's `reject.tuple-covers`), read from
+        // the registry so a new mutation does not break this test.
+        let ids: Vec<&str> = g.mutations.as_slice().iter().map(|m| m.id).collect();
+        e["mutations"] = serde_json::json!(ids);
         assert_eq!(
             decide(Some(&e), g, Some(&digest("abc")), NOW, false),
             Decision::Carry {

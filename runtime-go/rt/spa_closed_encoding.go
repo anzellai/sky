@@ -82,6 +82,7 @@ type spaClosedBytePlan struct {
 }
 
 func (p *spaClosedBytePlan) appendTo(b *strings.Builder) bool {
+	StackGuard()
 	if p == nil || p.missing {
 		return false
 	}
@@ -197,6 +198,7 @@ func spaClosedSpecialStruct(t reflect.Type) bool {
 }
 
 func spaClosedOwnDomain(t reflect.Type, seen map[reflect.Type]uint8, depth int) (ok bool) {
+	StackGuard()
 	// Named Go containers remain opaque references at the FFI boundary.
 	// Actual Sky lists/array aliases are unnamed; trusted runtime Dict/tuple
 	// representations pass their separate nominal checks below.
@@ -282,6 +284,7 @@ func spaClosedDispatch(value reflect.Value, declared string) (spaClosedNodeKind,
 }
 
 func (c *spaClosedEncodeContext) encode(value, old reflect.Value, prior *spaClosedEncodingNode, declared string, depth int) (out spaClosedEncodingResult) {
+	StackGuard()
 	out.Supported = true
 	// Nominal declared-type dispatch precedes record/Maybe/null dispatch in
 	// canonical conversion, even for foreign tagged closed composite values.

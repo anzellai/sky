@@ -226,7 +226,7 @@ func xlsxUnescape(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		if i+7 <= len(s) && s[i] == '_' && s[i+1] == 'x' && s[i+6] == '_' {
-			if v, err := strconv.ParseUint(s[i+2:i+6], 16, 32); err == nil {
+			if v, err := strconv.ParseUint(s[i+2:i+6], 16, 16); err == nil {
 				b.WriteRune(rune(v))
 				i += 7
 				continue
@@ -379,6 +379,7 @@ func xlsxRangeOf(ref string) (map[string]any, bool) {
 // left alone, absolute ($) parts do not move, and a reference moved off the
 // sheet becomes #REF!.
 func xlsxShiftFormula(f string, dr, dc int) string {
+	StackGuard()
 	if dr == 0 && dc == 0 {
 		return f
 	}
@@ -876,6 +877,7 @@ func (r *xlsxSheetReader) value() (SkyADT, any) {
 
 // xlsxReadAll is Std.Office.Xlsx.readWith.
 func xlsxReadAll(data string, zl zipLimits, lim xlsxLimits) (map[string]any, any) {
+	StackGuard()
 	p, err := officeOpen(data, zl, xlsxDepth)
 	if err != nil {
 		return nil, err

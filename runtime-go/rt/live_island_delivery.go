@@ -275,7 +275,7 @@ func (s *liveSession) islandSyncData(reason string, m map[string]int64) string {
 	for _, k := range keys {
 		ordered[k] = m[k]
 	}
-	b, _ := json.Marshal(map[string]any{"e": e, "r": reason, "s": ordered})
+	b, _ := json.Marshal(stackShallow(map[string]any{"e": e, "r": reason, "s": ordered}))
 	return string(b)
 }
 

@@ -338,8 +338,10 @@ func TestDeviceCallFallbackRules(t *testing.T) {
 	if st, _ := post(t, url, "application/json", big, map[string]string{"Cookie": "sky_sid=big"}); st != 413 {
 		t.Fatalf("too large: %d", st)
 	}
-	// 30 a minute per session: the first call and the refused path counted.
-	for i := 0; i < aiDeviceCallsPerMinute-2; i++ {
+	// 30 a minute per client: the first call, the refused path and the
+	// too-large call counted. The `sky_sid` cookie is not a verified session
+	// (v0.32.6), so every call here counts against the client's address.
+	for i := 0; i < aiDeviceCallsPerMinute-3; i++ {
 		if st, b := post(t, url, "application/json", callBody("hi"), sid); st != 200 {
 			t.Fatalf("call %d: %d %s", i, st, b)
 		}
@@ -349,9 +351,37 @@ func TestDeviceCallFallbackRules(t *testing.T) {
 	if st != 429 || !ok || f.code != aiOverloaded {
 		t.Fatalf("over the limit: %d %s", st, b)
 	}
-	// Another session still has its own budget.
-	if st, _ := post(t, url, "application/json", callBody("hi"), map[string]string{"Cookie": "sky_sid=two"}); st != 200 {
-		t.Fatalf("other session: %d", st)
+	// A new, unverified cookie is not a new budget: before v0.32.6 a client
+	// that sent a fresh `sky_sid` each time was never limited.
+	if st, _ := post(t, url, "application/json", callBody("hi"), map[string]string{"Cookie": "sky_sid=two"}); st != 429 {
+		t.Fatalf("a forged session cookie must not get its own budget: %d", st)
+	}
+}
+
+// aiDeviceCallKey keys on a VERIFIED Sky.Spa session, else the address.
+func TestDeviceCallKeyUsesOnlyAVerifiedSession(t *testing.T) {
+	secret := Secret{v: "p5-device-key-p5-device-key-p5-device-key"}
+	prev := verifiedSpaSecret
+	verifiedSpaSecret = func() (any, bool) { return secret, true }
+	t.Cleanup(func() { verifiedSpaSecret = prev })
+	withProxyTrust(t, proxyTrust{})
+	resetUnconfiguredProxy()
+	tok, ok := Spa_signSession(secret, "", spaSignedIn()).(SkyResult[any, any])
+	if !ok || tok.Tag != 0 {
+		t.Fatalf("sign: %v", tok)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/_sky/ai/device/chat/call", nil)
+	r.RemoteAddr = "203.0.113.4:1"
+	r.AddCookie(&http.Cookie{Name: spaSessionCookieName, Value: tok.OkValue.(string)})
+	if k := aiDeviceCallKey(r); !strings.HasPrefix(k, "sid:") {
+		t.Fatalf("a verified session keys the limit, got %q", k)
+	}
+	forged := httptest.NewRequest(http.MethodPost, "/_sky/ai/device/chat/call", nil)
+	forged.RemoteAddr = "203.0.113.4:1"
+	forged.AddCookie(&http.Cookie{Name: spaSessionCookieName, Value: "forged"})
+	forged.AddCookie(&http.Cookie{Name: "sky_sid", Value: "made-up"})
+	if k := aiDeviceCallKey(forged); k != "addr:203.0.113.4" {
+		t.Fatalf("an unverified cookie falls back to the address, got %q", k)
 	}
 }
 

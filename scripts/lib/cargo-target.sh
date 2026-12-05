@@ -9,8 +9,8 @@
 # `.cargo/config.toml` — and when any of those is set, the hardcoded path names
 # a DIFFERENT FILE, usually an older build of the same binary.
 #
-# That is not theoretical. On this machine `CARGO_TARGET_DIR` is set to
-# `/Users/anzel/.cargo/bin`. `scripts/build.sh` reported success, `sky-out/sky`
+# That is not theoretical. On one developer machine `CARGO_TARGET_DIR` was
+# `~/.cargo/bin`. `scripts/build.sh` reported success, `sky-out/sky`
 # got a fresh mtime from the `cp`, and its CONTENTS were a compiler built before
 # the fix under test. Two suites were then declared broken, a completed fix was
 # sent back for rework, and the binary was the only thing wrong. The copy cannot

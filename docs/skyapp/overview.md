@@ -398,8 +398,56 @@ The Sky.Spa client re-sends both after the `Retry-After`. It runs on Sky.Live
 carries the policy into the backend's boot, so the argument must be a value
 the backend can compute (a literal or a top-level value). Terminal targets
 ignore it. The operator variables `SKY_ADMISSION_RPC_LIMIT` /
-`SKY_ADMISSION_API_LIMIT` win over the code. The default is no limit, and an
+`SKY_ADMISSION_API_LIMIT` may only lower the code's limit (v0.32.6). The default is no limit, and an
 adaptive limit is not provided. See `sky doc Std.Admission`.
+
+## Security builders
+
+Each security setting is a builder in code (v0.32.6). No setting has a
+`sky.toml` key. `Std.Live` has a twin of each for `Live.config`, and
+`Sky.Http.Server` takes the server-wide ones in `Server.listenWith`
+(`Server.settings |> Server.withDefaultMaxBody n |> …`).
+
+| Builder | What it sets |
+|---|---|
+| `App.withMaxBody bytes` | The largest request body: 1 MiB by default for an `App.api` route or a form post, 3,000,000 bytes for a Sky.Spa RPC (which it can raise, never lower). A larger one gets `413`. `SKY_MAX_BODY_BYTES` may only lower it. |
+| `App.withMaxUpload bytes` | The largest upload (a file in a Msg or a multipart form). Default 25 MiB for a Sky.Spa upload Msg. `SKY_MAX_UPLOAD_BYTES` may only lower it. |
+| `App.withTrustedProxies [ "10.0.0.0/8" ]` | The proxies (IP or CIDR) whose `X-Forwarded-For` / `X-Real-Ip` name the client (`Server.clientIp`). Other peers' headers are ignored. `0.0.0.0/0` and `::/0` are refused. `SKY_TRUSTED_PROXIES` may only narrow it. |
+| `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range (Cloud Run: 1). `SKY_TRUSTED_PROXY_HOPS` may only lower it. |
+| `App.withHsts (Hsts.on 31536000)` | `Strict-Transport-Security` on production responses over HTTPS. Default without it: `max-age=31536000`. `Hsts.off` (code only) sends none. `SKY_HSTS=subdomains` adds `includeSubDomains`. |
+| `App.withCsp Csp.policy` | `Content-Security-Policy` (`Std.Csp`: `policy` is strict and is sent by default, in every mode; `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`, `allowFormAction` add sources; `off` sends none, code only). |
+| `App.withFrameAncestors [ "'self'" ]` | Who may show the app in a frame (default `'self'`). `[]` allows no frame. Another origin also makes the session cookies `SameSite=None`. Code only. |
+| `App.withConsoleEmbedOrigin origin` | The one origin that may show the Sky Console in a frame. Code only: `SKY_CONSOLE_EMBED_ORIGIN` is not read. |
+| `App.withSession "session"` | The model field that holds the signed-in session (`web:app`). |
+| `App.withPublicRpc [ "SignIn" ]` | The Msgs a `web:app` client may send with no session. |
+| `App.withClientInput [ "QueryChanged" ]` | The Msgs whose payload is untrusted client input. |
+| `App.withRpcErrorDetail` | Send the full server error text to the client. Use it only while you debug. |
+| `App.withEventRate { perSecond = 20, burst = 60 }` | The events one session may send (default 300 per second, bursts of 600). More get `429`. |
+| `App.withMaxSessions n` | The most live sessions in the memory store (default 100000). At the limit a new visitor takes the place of the session idle the longest, and gets `503` only when no session is idle. |
+| `App.withRecursionLimit n` | Raises the stack budget (default min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm) past which a recursion is `RecursionLimit`, to n levels of 792 bytes, up to 448 MiB. A lower value changes nothing. `SKY_RECURSION_LIMIT` may only lower the depth limit. |
+
+```elm
+appDef
+    |> App.withTrustedProxies [ "10.0.0.0/8" ]
+    |> App.withHsts (Hsts.on 31536000)
+    |> App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])
+    |> App.withMaxBody (2 * 1024 * 1024)
+```
+
+The build carries each setting into the backend of a `web:app` split, so the
+argument must be a value the backend can compute (a literal or a top-level
+value). Terminal targets ignore them. A value that is not valid (a negative
+limit, an address that is not an IP or CIDR range, a CSP source that is not a
+source expression) stops the app at start with an `InvalidInput` error that
+names the builder. A later call of the same builder wins. The environment
+may only make a setting safer: `SKY_CSP=off`, `SKY_LIVE_FRAME_ANCESTORS` and
+`SKY_CSRF=off` are logged and ignored. A `POST` to an `App.api` route that
+carries cookies and no `Authorization` header must come from the app's own
+origin (403 otherwise); `App.api "POST /auth/callback" handler |>
+App.crossSitePost` marks a route that takes a cross-site callback (on the
+Sky.Live targets and the Sky.Spa backend; `Server.crossSitePost` for a
+`Server.api` route). See
+`sky doc Std.App`, `sky doc Std.Csp` and `sky doc Std.Hsts`.
 
 ## Surviving a restart — `App.withDurable`
 
@@ -518,7 +566,7 @@ app =
 - `withSessionLifetime seconds` is how long a sign-in lasts on a client target
   (`web:app` and the other Sky.Spa targets): the signed token's lifetime and the
   `Max-Age` of its `sky_spa` cookie. The default is 30 days, and
-  `SKY_SPA_SESSION_LIFETIME` overrides it. Sky.Live keeps its session on the
+  `SKY_SPA_SESSION_LIFETIME` may only shorten it. Sky.Live keeps its session on the
   server and ignores it (its length is `Live.withTtl` / `SKY_LIVE_TTL`).
 - `withPersistExclude fields` names model fields that never come back from an
   earlier page: values the server owns, such as site settings or a feature
@@ -545,8 +593,8 @@ app =
 carries a token, the client sends it on every request and reads the live stream
 with `fetch`, no session cookie is set, and the server stores only a hash of the
 token. The header is the CSRF defence (plus the Origin / `Sec-Fetch-Site`
-check). A full page reload starts a new session. `SKY_LIVE_SESSION_TRANSPORT`
-(`cookie` / `header`) overrides the builder. It is Sky.Live only: a
+check). A full page reload starts a new session. It is set in code only
+(`SKY_LIVE_SESSION_TRANSPORT` is ignored since v0.32.6). It is Sky.Live only: a
 `web:app` build refuses it, because Sky.Spa authenticates its RPC and
 subscription endpoints with the session cookie. The security model is in
 `docs/skylive/architecture.md` ("Sessions without cookies").

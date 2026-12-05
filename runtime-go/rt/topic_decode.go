@@ -81,7 +81,7 @@ func topicPayloadProblem(kind string, payload any) string {
 	if ok {
 		return ""
 	}
-	return fmt.Sprintf("the subscriber's decoder takes %s, but the payload is %T (%v)", kind, payload, payload)
+	return fmt.Sprintf("the subscriber's decoder takes %s, but the payload is %T (%v)", kind, stackShallow(payload), stackShallow(payload))
 }
 
 // topicDecoderParts splits a stored decoder into (function, expected kind).
@@ -103,11 +103,11 @@ func decodeTopicPayload(topic string, dec any, payload any) (msg any, derr *Topi
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			if isNarrowingPanic(fmt.Sprintf("%v", r)) {
+			if isNarrowingPanic(fmt.Sprintf("%v", stackShallow(r))) {
 				msg = nil
 				derr = &TopicDecodeError{
 					Topic:  topic,
-					Reason: fmt.Sprintf("the subscriber's decoder cannot take the payload %T (%v): %v", payload, payload, r),
+					Reason: fmt.Sprintf("the subscriber's decoder cannot take the payload %T (%v): %v", stackShallow(payload), stackShallow(payload), stackShallow(r)),
 				}
 				return
 			}

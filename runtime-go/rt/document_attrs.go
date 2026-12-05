@@ -91,6 +91,13 @@ func docAttrShape(item any) (string, string, bool) {
 // checkDocAttr applies the rules in the file comment. It returns the value
 // to write and false when the attribute must be dropped.
 func checkDocAttr(name, value string) (string, bool) {
+	// The shared name check (html_names.go) first: the list below is
+	// already narrower, and this keeps <html> on the same rule as every
+	// other element if the list grows.
+	if !validAttrName(name) {
+		docWarnOnce("name", name, "Std.Html.Document: the attribute name is not valid, so it is not written")
+		return "", false
+	}
 	switch name {
 	case "lang":
 		if !wellFormedLangTag(value) {

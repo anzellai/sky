@@ -139,6 +139,7 @@ func rekeyDurable(memMu interface {
 }
 
 func (s *sqliteStore) rekeySession(oldSid, newSid string, sess *liveSession) {
+	StackGuard()
 	rekeyDurable(&s.memMu, s.memCache, oldSid, newSid, sess, s.Set, func(sid string) {
 		reportSessionWriteError("live.session-rekey.sqlite", sid,
 			execIgnoringRows(s.db, qSqliteDeleteSession, sid))
@@ -165,6 +166,7 @@ func (s *sqliteStore) lookupAlias(oldSid string) (sessionAlias, bool, error) {
 }
 
 func (s *postgresStore) rekeySession(oldSid, newSid string, sess *liveSession) {
+	StackGuard()
 	rekeyDurable(&s.memMu, s.memCache, oldSid, newSid, sess, s.Set, func(sid string) {
 		reportSessionWriteError("live.session-rekey.postgres", sid,
 			execIgnoringRows(s.db, qPostgresDeleteSess, sid))
@@ -214,6 +216,7 @@ func scanAliasRow(row *sql.Row) (sessionAlias, bool, error) {
 func redisAliasKey(sid string) string { return redisAliasKeyPrefix + sid }
 
 func (s *redisStore) rekeySession(oldSid, newSid string, sess *liveSession) {
+	StackGuard()
 	rekeyDurable(&s.memMu, s.memCache, oldSid, newSid, sess, s.Set, func(sid string) {
 		if err := s.client.Del(s.ctx, redisKey(sid)).Err(); err != nil {
 			reportSessionWriteError("live.session-rekey.redis", sid, err)

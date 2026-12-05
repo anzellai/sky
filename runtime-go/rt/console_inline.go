@@ -56,6 +56,7 @@ func RegisterInlineConsoleHook(fn func(mux *http.ServeMux, basePath string) erro
 // Deprecated: use rt.InlineConsoleCfg + rt.MountLiveSubAppInProcess
 // when you need a console mount outside of the auto-mount path.
 func MountInlineConsole(mux *http.ServeMux, basePath string) error {
+	StackGuard()
 	inlineConsoleHookMu.RLock()
 	fn := inlineConsoleHook
 	inlineConsoleHookMu.RUnlock()

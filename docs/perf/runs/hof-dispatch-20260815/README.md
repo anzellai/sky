@@ -26,7 +26,7 @@ Verified before measuring: the two app binaries differ (`cmp`), the
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 26.5.2 — arm64 |
+| Host | a developer workstation (arm64) |
 | Branch | `perf/hof-dispatch-codegen` @ `e613cbec` |
 | App | `examples/26-ui-showcase` (384 elements) |
 | `GOMAXPROCS` | **1** on the app — the CPU-bound regime, where a codegen change is visible |

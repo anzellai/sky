@@ -76,7 +76,7 @@ func zoneError(name string, err error) any {
 // withZone is the common pattern: parse zone, build time, hand to a
 // callback. Centralises the load-and-err shape.
 func withZone(zone any, ms any, fn func(t time.Time, loc *time.Location) any) any {
-	name := fmt.Sprintf("%v", zone)
+	name := fmt.Sprintf("%v", stackShallow(zone))
 	loc, err := loadZone(name)
 	if err != nil {
 		return zoneError(name, err)
@@ -91,6 +91,7 @@ func init() {
 	// Time.inZone : String -> Int -> Result Error String
 	// RFC 3339 with zone offset.
 	RegisterPure("Time_inZone", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.inZone: missing args"))
 		}
@@ -102,11 +103,12 @@ func init() {
 	// Time.formatInZone : String -> String -> Int -> Result Error String
 	// Custom Go-layout format in the named zone.
 	RegisterPure("Time_formatInZone", func(args []any) any {
+		StackGuard()
 		if len(args) < 3 {
 			return Err[any, any](ErrInvalidInput("Time.formatInZone: missing args"))
 		}
 		return withZone(args[0], args[2], func(t time.Time, _ *time.Location) any {
-			return Ok[any, any](t.Format(fmt.Sprintf("%v", args[1])))
+			return Ok[any, any](t.Format(fmt.Sprintf("%v", stackShallow(args[1]))))
 		})
 	})
 
@@ -197,6 +199,7 @@ func init() {
 	// in any non-Greenwich zone bucket wrong.
 
 	RegisterPure("Time_startOfDay", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.startOfDay: missing args"))
 		}
@@ -207,6 +210,7 @@ func init() {
 	})
 
 	RegisterPure("Time_endOfDay", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.endOfDay: missing args"))
 		}
@@ -219,6 +223,7 @@ func init() {
 	// startOfWeek — Monday as week start (ISO 8601). For Sunday-start
 	// (US convention), use startOfDay + addDays.
 	RegisterPure("Time_startOfWeek", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.startOfWeek: missing args"))
 		}
@@ -232,6 +237,7 @@ func init() {
 	})
 
 	RegisterPure("Time_startOfMonth", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.startOfMonth: missing args"))
 		}
@@ -242,6 +248,7 @@ func init() {
 	})
 
 	RegisterPure("Time_endOfMonth", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.endOfMonth: missing args"))
 		}
@@ -252,6 +259,7 @@ func init() {
 	})
 
 	RegisterPure("Time_startOfYear", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.startOfYear: missing args"))
 		}
@@ -262,6 +270,7 @@ func init() {
 	})
 
 	RegisterPure("Time_endOfYear", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.endOfYear: missing args"))
 		}
@@ -275,6 +284,7 @@ func init() {
 
 	// year / month / day in a zone (UTC zone gives raw UTC fields).
 	RegisterPure("Time_year", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.year: missing args"))
 		}
@@ -284,6 +294,7 @@ func init() {
 	})
 
 	RegisterPure("Time_month", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.month: missing args"))
 		}
@@ -293,6 +304,7 @@ func init() {
 	})
 
 	RegisterPure("Time_day", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.day: missing args"))
 		}
@@ -304,6 +316,7 @@ func init() {
 	// dayOfWeek : String -> Int -> Result Error Int
 	// ISO 8601: Monday=1 ... Sunday=7
 	RegisterPure("Time_dayOfWeek", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.dayOfWeek: missing args"))
 		}
@@ -318,6 +331,7 @@ func init() {
 
 	// dayOfYear : String -> Int -> Result Error Int  (1..366)
 	RegisterPure("Time_dayOfYear", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.dayOfYear: missing args"))
 		}
@@ -328,6 +342,7 @@ func init() {
 
 	// weekOfYear : String -> Int -> Result Error Int (ISO 8601)
 	RegisterPure("Time_weekOfYear", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.weekOfYear: missing args"))
 		}
@@ -339,6 +354,7 @@ func init() {
 
 	// isWeekend : String -> Int -> Result Error Bool
 	RegisterPure("Time_isWeekend", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.isWeekend: missing args"))
 		}
@@ -427,6 +443,7 @@ func init() {
 	// zoneOffset : String -> Int -> Result Error Int
 	// Offset from UTC in seconds, for the given ms (accounts for DST).
 	RegisterPure("Time_zoneOffset", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.zoneOffset: missing args"))
 		}
@@ -439,6 +456,7 @@ func init() {
 	// zoneName : String -> Int -> Result Error String
 	// e.g. "EDT", "PST", "JST" — the short name for the moment.
 	RegisterPure("Time_zoneName", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.zoneName: missing args"))
 		}

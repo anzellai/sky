@@ -23,8 +23,6 @@ package rt
 // only one of it.
 
 import (
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -189,13 +187,3 @@ func resolveStorePath(builderVal string) string {
 // unreachable copy of the rule that a reader would reasonably edit. Deleted
 // rather than wired: wiring it would add indirection to reach the same
 // `configLayers` call, and a decoy in this file is worse than no file.
-
-// parsePortLayers returns the first candidate that is a positive integer, or 0.
-func parsePortLayers(vals []string) int {
-	for _, raw := range vals {
-		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > 0 {
-			return n
-		}
-	}
-	return 0
-}

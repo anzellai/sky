@@ -1,0 +1,86 @@
+module Notes exposing (add, known, mine)
+
+-- The effectful half of the forge fixture: one table of notes, each with its
+-- owner. It reaches the database, so the split keeps it on the backend.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Std.Codec as Codec
+import Std.Db as Db exposing (Db, SqlValue(..))
+import Std.Db.Store as Store exposing (Store)
+
+type alias Note =
+    { id : Int
+    , owner : String
+    , text : String
+    }
+
+
+notesStore : Store Note
+notesStore =
+    Store.fromCodec "notes" (Codec.auto { id = 0, owner = "", text = "" })
+        |> Store.serial "id"
+
+
+conn : () -> Result Error Db
+conn _ =
+    Task.run
+        (Db.connect ()
+            |> Task.andThen
+                   (\c -> Store.create c notesStore |> Task.map (\_ -> c)))
+
+
+-- Whether `name` may sign in: any non-empty name, once the database answers.
+-- A sign-in that reaches the database makes `SignIn` a server arm, so the
+-- split signs the session into the cookie.
+known : String -> Bool
+known name =
+    case conn () of
+
+        Ok _ ->
+            name /= ""
+
+        Err _ ->
+            False
+
+
+-- Add a note for `owner`.
+add : String -> String -> ()
+add owner text =
+    case conn () of
+
+        Ok c ->
+            let
+                _ =
+                    Task.run
+                        (Store.insert
+                            c
+                            notesStore
+                            { id = 0, owner = owner, text = text })
+            in
+                ()
+
+        Err _ ->
+            ()
+
+
+-- The texts of `owner`'s notes, oldest first.
+mine : String -> List String
+mine owner =
+    case conn () of
+
+        Ok c ->
+            case Task.run
+                     (Store.query notesStore
+                         |> Store.where_ (Store.eq "owner" (SqlString owner))
+                         |> Store.orderAsc "id"
+                         |> Store.toList c) of
+
+                Ok rows ->
+                    List.map .text rows
+
+                Err _ ->
+                    []
+
+        Err _ ->
+            []

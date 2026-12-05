@@ -222,7 +222,9 @@ func (sh *wsHandle) lastActivityUnixNano() int64 { return sh.lastActivityNano.Lo
 // Close marks the handle closed, sends a Normal close frame, releases
 // the conn, and cancels the context (terminating the reader). Idempotent.
 func (sh *wsHandle) Close() {
+	StackGuard()
 	sh.closeOnce.Do(func() {
+		StackGuard()
 		sh.closed.Store(true)
 		if sh.conn != nil {
 			// Best-effort close; ignore errors (peer may have gone
@@ -379,7 +381,7 @@ func closeAllSockets(sess *liveSession) int {
 func (sh *wsHandle) runReader() {
 	defer func() {
 		if r := recover(); r != nil {
-			fmt.Printf("[sky.websocket] reader panic on socket %d: %v\n", sh.id, r)
+			fmt.Printf("[sky.websocket] reader panic on socket %d: %v\n", sh.id, stackShallow(r))
 			sh.Close()
 		}
 	}()
@@ -443,7 +445,7 @@ func (sh *wsHandle) runReader() {
 //
 // The Sky wrapper wraps the returned Int in `WebSocket Int`.
 func WebSocket_connect(urlArg any) any {
-	url := fmt.Sprintf("%v", urlArg)
+	url := fmt.Sprintf("%v", stackShallow(urlArg))
 	return func() any {
 		return doWebSocketConnect(url, nil, nil, wsDefaultDialTimeout, wsDefaultPingInterval)
 	}
@@ -460,7 +462,7 @@ func WebSocket_connectWith(cfgArg any) any {
 	headersV := recordField(cfgArg, "Headers", "headers")
 	timeoutV := recordField(cfgArg, "Timeout", "timeout")
 	pingIntervalV := recordField(cfgArg, "PingInterval", "pingInterval")
-	url := fmt.Sprintf("%v", urlV)
+	url := fmt.Sprintf("%v", stackShallow(urlV))
 	timeout := wsDefaultDialTimeout
 	if t := AsInt(timeoutV); t > 0 {
 		timeout = time.Duration(t) * time.Millisecond
@@ -475,6 +477,11 @@ func WebSocket_connectWith(cfgArg any) any {
 	}
 }
 
+// wsEgressClient is the shared WebSocket handshake client.
+var wsEgressClient = sync.OnceValue(func() *http.Client {
+	return newSkyClient(skyClientOptions{})
+})
+
 // doWebSocketConnect runs the actual dial + handle registration.
 // Shared by both connect and connectWith. Returns Ok[int64] / Err Error.
 //
@@ -483,22 +490,32 @@ func WebSocket_connectWith(cfgArg any) any {
 // outlives the deadline: each Task read stops at its own reader's deadline
 // (websocket_task.go).
 func doWebSocketConnect(url string, headers http.Header, tlsCfg *tls.Config, dialTimeout, pingInterval time.Duration) any {
+	StackGuard()
 	if r := skyDeadlineRefusal("WebSocket.connect"); r != nil {
 		return r
 	}
 	dialCtx, cancelDial := skyCallContext(dialTimeout)
 	defer cancelDial()
+	// The handshake dials through skyDialer and follows redirects through
+	// skyCheckRedirect (http_egress.go): a metadata address is refused, and
+	// SKY_HTTP_EGRESS=public applies, as for Http. coder/websocket needs a
+	// client with no whole-request timeout; the dial context bounds it.
+	client := wsEgressClient()
+	if tlsCfg != nil {
+		client = newSkyClient(skyClientOptions{Transport: newSkyEgressTransport(func(t *http.Transport) {
+			t.TLSClientConfig = tlsCfg
+		})})
+	}
 	opts := &websocket.DialOptions{
 		HTTPHeader: headers,
-	}
-	if tlsCfg != nil {
-		opts.HTTPClient = &http.Client{
-			Transport: &http.Transport{TLSClientConfig: tlsCfg},
-		}
+		HTTPClient: client,
 	}
 	conn, _, err := websocket.Dial(dialCtx, url, opts)
 	if err != nil {
 		if r := skyDeadlinePassed("WebSocket.connect"); r != nil {
+			return r
+		}
+		if r := egressRefusalErr("WebSocket.connect", err); r != nil {
 			return r
 		}
 		return Err[any, any](ErrNetwork("websocket.connect: " + err.Error()))
@@ -560,7 +577,7 @@ func wsExtractStringPair(v any) (string, string) {
 		return "", ""
 	}
 	if pair, ok := v.(SkyTuple2); ok {
-		return fmt.Sprintf("%v", pair.V0), fmt.Sprintf("%v", pair.V1)
+		return fmt.Sprintf("%v", stackShallow(pair.V0)), fmt.Sprintf("%v", stackShallow(pair.V1))
 	}
 	rv := reflect.ValueOf(v)
 	if !rv.IsValid() {
@@ -569,20 +586,20 @@ func wsExtractStringPair(v any) (string, string) {
 	switch rv.Kind() {
 	case reflect.Slice, reflect.Array:
 		if rv.Len() >= 2 {
-			return fmt.Sprintf("%v", rv.Index(0).Interface()),
-				fmt.Sprintf("%v", rv.Index(1).Interface())
+			return fmt.Sprintf("%v", stackShallow(rv.Index(0).Interface())),
+				fmt.Sprintf("%v", stackShallow(rv.Index(1).Interface()))
 		}
 	case reflect.Struct:
 		// SkyTuple2-shaped struct (Tag/SkyName/Fields) OR plain {A,B}.
 		fieldsF := rv.FieldByName("Fields")
 		if fieldsF.IsValid() && fieldsF.Kind() == reflect.Slice && fieldsF.Len() >= 2 {
-			return fmt.Sprintf("%v", fieldsF.Index(0).Interface()),
-				fmt.Sprintf("%v", fieldsF.Index(1).Interface())
+			return fmt.Sprintf("%v", stackShallow(fieldsF.Index(0).Interface())),
+				fmt.Sprintf("%v", stackShallow(fieldsF.Index(1).Interface()))
 		}
 		aF := rv.FieldByName("V0")
 		bF := rv.FieldByName("V1")
 		if aF.IsValid() && bF.IsValid() {
-			return fmt.Sprintf("%v", aF.Interface()), fmt.Sprintf("%v", bF.Interface())
+			return fmt.Sprintf("%v", stackShallow(aF.Interface())), fmt.Sprintf("%v", stackShallow(bF.Interface()))
 		}
 	}
 	return "", ""
@@ -598,6 +615,7 @@ func wsExtractStringPair(v any) (string, string) {
 // ping still ends the loop — periodic.Every owns the loop now, so "return"
 // from the work has to be spelled as a stop signal rather than a `return`.
 func wsHeartbeat(sh *wsHandle, interval time.Duration) {
+	defer recoverGoroutine("WebSocket heartbeat")
 	stopped := make(chan struct{})
 	periodic.Every(periodic.Config{
 		Name:     "ws.client-heartbeat",
@@ -606,6 +624,7 @@ func wsHeartbeat(sh *wsHandle, interval time.Duration) {
 		AlsoStop: stopped,
 		Report:   periodicReport,
 		Work: func(time.Time) error {
+			StackGuard()
 			// A parked reader (queue full, consumer busy) is not calling
 			// conn.Read, so the pong could not be read: a ping now would
 			// time out and close a healthy socket. The unread backlog is
@@ -649,8 +668,9 @@ func wsHeartbeat(sh *wsHandle, interval time.Duration) {
 // `WebSocket Int` to the inner int before calling.
 func WebSocket_send(sidArg any, msgArg any) any {
 	id := asInt64(sidArg)
-	msg := fmt.Sprintf("%v", msgArg)
+	msg := fmt.Sprintf("%v", stackShallow(msgArg))
 	return func() any {
+		StackGuard()
 		sess := currentLiveSession()
 		sh := lookupWs(sess, id)
 		if sh == nil {
@@ -684,8 +704,9 @@ func WebSocket_send(sidArg any, msgArg any) any {
 // alias = String for v0.15.x).
 func WebSocket_sendBinary(sidArg any, msgArg any) any {
 	id := asInt64(sidArg)
-	msg := fmt.Sprintf("%v", msgArg)
+	msg := fmt.Sprintf("%v", stackShallow(msgArg))
 	return func() any {
+		StackGuard()
 		sess := currentLiveSession()
 		sh := lookupWs(sess, id)
 		if sh == nil {
@@ -738,9 +759,10 @@ func WebSocket_closeWithCode(codeArg, reasonArg, sidArg any) any {
 	if c := AsInt(codeArg); c > 0 {
 		code = websocket.StatusCode(c)
 	}
-	reason := fmt.Sprintf("%v", reasonArg)
+	reason := fmt.Sprintf("%v", stackShallow(reasonArg))
 	id := asInt64(sidArg)
 	return func() any {
+		StackGuard()
 		sess := currentLiveSession()
 		sh := lookupWs(sess, id)
 		if sh == nil {
@@ -749,6 +771,7 @@ func WebSocket_closeWithCode(codeArg, reasonArg, sidArg any) any {
 		// Bespoke close path — DON'T reuse Close() because that sends
 		// StatusNormalClosure. We want the user's chosen code.
 		sh.closeOnce.Do(func() {
+			StackGuard()
 			sh.closed.Store(true)
 			if sh.conn != nil {
 				_ = sh.conn.Close(code, reason)
@@ -797,6 +820,7 @@ type wsSubReg struct {
 // the LAST sub for the socket is removed (OR the socket closes).
 // The drain goroutine consults activeWsSubs at dispatch time.
 func (app *liveApp) applyWsSubsDiff(sess *liveSession, desired map[string]subT) {
+	StackGuard()
 	sess.activeWsSubsMu.Lock()
 	if sess.activeWsSubs == nil && len(desired) > 0 {
 		sess.activeWsSubs = make(map[string]*wsSubReg, len(desired))
@@ -893,8 +917,12 @@ func (app *liveApp) applyWsSubsDiff(sess *liveSession, desired map[string]subT) 
 // currently-registered sub for that socket. Exits when (a) the socket
 // closes OR (b) no subs remain for the socket.
 func (app *liveApp) runWsSubscriberLoop(sess *liveSession, sh *wsHandle, parentCtx context.Context) {
+	defer recoverGoroutine("WebSocket subscriber")
+	StackGuard()
+
 	sessDone := sess.done
 	RunWithTraceContext(parentCtx, func() {
+		StackGuard()
 		runWithLiveSession(sess, func() {
 			for {
 				select {

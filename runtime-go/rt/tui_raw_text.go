@@ -16,9 +16,11 @@ var tuiRawTagRE = regexp.MustCompile(`<[^>]*>`)
 // entities are decoded, and whitespace runs collapse to one space. It used to
 // be the literal "[raw]", which hid the content.
 func tuiRawText(node any) string {
+	StackGuard()
 	var parts []string
 	var walk func(vn VNode)
 	walk = func(vn VNode) {
+		StackGuard()
 		switch vn.Kind {
 		case "text":
 			parts = append(parts, vn.Text)

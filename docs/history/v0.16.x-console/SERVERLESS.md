@@ -1,7 +1,7 @@
 # Sky Console v0.16.x — Serverless deployment guide
 
 > Cloud Run / AWS Lambda specifics. Why naive disk-buffer designs break,
-> and how Sky's exporter handles it cleanly. Relevant to SkyDeploy tenants
+> and how Sky's exporter handles it cleanly. Relevant to a private deploy platform tenants
 > (every customer app is Cloud Run) and to Sky users deploying to Lambda.
 
 ## Why this needs its own doc
@@ -104,16 +104,16 @@ The embedded `/_sky/metrics` endpoint is still served by the app, but it can't b
                  Set SKY_CONSOLE_HUB to a hub endpoint, or accept the data loss.
 ```
 
-## SkyDeploy tenant deployment recipe
+## a private deploy platform tenant deployment recipe
 
-SkyDeploy spins up per-tenant Cloud Run services. Each tenant app should:
+a private deploy platform spins up per-tenant Cloud Run services. Each tenant app should:
 
-1. Inherit `SKY_CONSOLE_HUB=https://hub.skydeploy.app:4317` from the SkyDeploy control plane
+1. Inherit `SKY_CONSOLE_HUB=https://hub.deploy.example.test:4317` from a private control plane
 2. Receive a per-tenant `SKY_CONSOLE_HUB_TOKEN` that the hub recognises
 3. The hub uses `app` auth mode with a callback that resolves the bearer token to a tenant identity
 4. UI scopes data by `service.name LIKE "<tenant-id>-%"` per tenant ACL
 
-SkyDeploy's existing Litestream pattern (per-tenant `/data/console.db` with GCS replication) **can be deprecated** in favour of pushing to the SkyDeploy-hosted hub. That removes per-tenant volume-mount complexity and gives every tenant a cross-app pane "for free." Migration plan in `MIGRATION.md`.
+a private deploy platform's existing Litestream pattern (per-tenant `/data/console.db` with GCS replication) **can be deprecated** in favour of pushing to the private deploy platform-hosted hub. That removes per-tenant volume-mount complexity and gives every tenant a cross-app pane "for free." Migration plan in `MIGRATION.md`.
 
 ## AWS Lambda specifics
 
@@ -140,7 +140,7 @@ The honest answer: **serverless telemetry has fundamentally bounded reliability.
 Before going to production:
 
 - [ ] `SKY_CONSOLE_HUB` set
-- [ ] `SKY_CONSOLE_HUB_TOKEN` registered with hub (provisioned by SkyDeploy or self-set)
+- [ ] `SKY_CONSOLE_HUB_TOKEN` registered with hub (provisioned by a private deploy platform or self-set)
 - [ ] Hub on a non-serverless instance (e2-small VM, not Cloud Run)
 - [ ] App memory limit ≥ 2× expected RSS (give exporter headroom)
 - [ ] Cloud Run min-instances ≥ 1 if telemetry continuity matters (eliminates cold-start data gaps; costs ~$5/mo per instance)

@@ -126,6 +126,7 @@ appDef =
         , view = view
         , subscriptions = subscriptions
         }
+        |> App.withPublicRpc [ "Refresh" ]
         |> App.withNotFound Home
         |> App.withClientCrypto
 

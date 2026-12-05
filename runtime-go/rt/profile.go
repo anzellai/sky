@@ -86,7 +86,7 @@ func init() {
 	profileActive = true
 	profileStart = time.Now()
 
-	if f, err := os.Create(filepath.Join(dir, "cpu.pprof")); err == nil {
+	if f, err := os.Create(filepath.Join(dir, "cpu.pprof")); err == nil { // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 		if perr := pprof.StartCPUProfile(f); perr == nil {
 			profileCPUFile = f
 		} else {
@@ -100,6 +100,7 @@ func init() {
 	// available outcome for a leak-detection tool — the graph simply stops
 	// where the leak was getting interesting.
 	go func() {
+		defer recoverGoroutine("profile memory sampler")
 		var ms runtime.MemStats
 		periodic.Every(periodic.Config{
 			Name:     "profile.mem-sampler",
@@ -136,6 +137,7 @@ func init() {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
 	go func() {
+		defer recoverGoroutineExit("profile signal handler", 2)
 		var timer <-chan time.Time
 		if timeout > 0 {
 			timer = time.After(timeout)
@@ -166,6 +168,7 @@ func stopProfiling(reason string) {
 }
 
 func writeProfilesOnce(reason string) {
+	StackGuard()
 	profileOnce.Do(func() { writeProfiles(reason) })
 }
 
@@ -175,7 +178,7 @@ func writeProfiles(reason string) {
 		pprof.StopCPUProfile()
 		_ = profileCPUFile.Close()
 	}
-	if f, err := os.Create(filepath.Join(profileDir, "heap.pprof")); err == nil {
+	if f, err := os.Create(filepath.Join(profileDir, "heap.pprof")); err == nil { // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 		runtime.GC()
 		_ = pprof.WriteHeapProfile(f)
 		_ = f.Close()
@@ -369,6 +372,7 @@ var pprofTopRe = regexp.MustCompile(`^\s*\S+\s+(\d+(?:\.\d+)?)%\s+\d+(?:\.\d+)?%
 // functions, and reports the dev's hot Sky functions + a single runtime-overhead
 // bucket + a verdict. Degrades gracefully when go / samples are unavailable.
 func renderCPU(b *strings.Builder, elapsed time.Duration) {
+	StackGuard()
 	fmt.Fprintf(b, "## CPU\n\n")
 
 	bin, err := os.Executable()
@@ -437,9 +441,10 @@ func renderCPU(b *strings.Builder, elapsed time.Duration) {
 }
 
 func runPprofTop(bin, cpuPath string) (string, error) {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=40", bin, cpuPath)
+	cmd := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=40", bin, cpuPath) // #nosec G204 -- go tool pprof with fixed arguments, run only by sky run --profile
 	out, err := cmd.Output()
 	return string(out), err
 }
@@ -447,6 +452,7 @@ func runPprofTop(bin, cpuPath string) (string, error) {
 // renderGoroutines: count states, and for a hang show WHERE each blocked
 // goroutine is stuck — in Sky names, the first frame of the dev's own code.
 func renderGoroutines(b *strings.Builder, reason, dump string) {
+	StackGuard()
 	blocks := splitGoroutineBlocks(dump)
 	states := map[string]int{}
 	type stuck struct {

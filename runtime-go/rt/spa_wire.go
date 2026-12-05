@@ -36,6 +36,27 @@ import (
 // spaWireHeader is the request header carrying the client's wire hash.
 const spaWireHeader = "X-Sky-Wire"
 
+// spaRpcKeyHeader is the request header carrying the page's RPC key: 32
+// lowercase hex characters (128 random bits) that one page load draws once and
+// sends with every auto-split RPC (http_wasm.go). It is never in the URL, so
+// it binds the replay of a cookieless RPC to the page that sent it
+// (spa_rpc_dedupe.go).
+const spaRpcKeyHeader = "X-Sky-Rpc-Key"
+
+// spaRpcKeyValid reports whether k has the shape of a page's RPC key.
+func spaRpcKeyValid(k string) bool {
+	if len(k) != 32 {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // spaWireReloadEvery is the reload guard: a tab reloads for a wire mismatch at
 // most once in this many milliseconds, so two replicas on different schemas
 // behind a round-robin balancer cannot put it in a reload loop.

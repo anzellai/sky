@@ -12,7 +12,7 @@ same text before timing.
 
 How: `./run.sh results` (then `./summarise.sh results`), one process per
 target, mode, shape and size, `-benchtime 2s -count 3`, median shown. Native:
-Go 1.26.1 darwin/arm64, Apple M1. Wasm: the same test binary built for
+Go 1.26.1 darwin/arm64, a developer workstation. Wasm: the same test binary built for
 js/wasm, run with Node (`wasm_exec_node.js`). The machine was under memory
 pressure from other work (swap about 93% used), so treat single numbers as
 indicative; the ratios held in every repeat.

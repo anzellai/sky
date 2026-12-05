@@ -157,29 +157,29 @@ func nativeNoShellTransport(string, string) nativeShellReply {
 // be the wrong store.
 func Native_secureSet(key any, value any) any {
 	k, v := AsString(key), secretReveal(value)
-	return func() any { return nativeSecureSetVia(nativeNoShellTransport, k, v) }
+	return func() any { StackGuard(); return nativeSecureSetVia(nativeNoShellTransport, k, v) }
 }
 
 func Native_secureGet(key any) any {
 	k := AsString(key)
-	return func() any { return nativeSecureGetVia(nativeNoShellTransport, k) }
+	return func() any { StackGuard(); return nativeSecureGetVia(nativeNoShellTransport, k) }
 }
 
 func Native_secureRemove(key any) any {
 	k := AsString(key)
-	return func() any { return nativeSecureRemoveVia(nativeNoShellTransport, k) }
+	return func() any { StackGuard(); return nativeSecureRemoveVia(nativeNoShellTransport, k) }
 }
 
 func Native_authenticate(reason any) any {
 	r := AsString(reason)
-	return func() any { return nativeAuthenticateVia(nativeNoShellTransport, r) }
+	return func() any { StackGuard(); return nativeAuthenticateVia(nativeNoShellTransport, r) }
 }
 
 // Native_scanCode on a non-client build: Err Unavailable. A server has no
 // camera; the scan runs on the device, through the native shell.
 func Native_scanCode(formats any, prompt any) any {
 	fs, pr := nativeFormatArgs(formats), AsString(prompt)
-	return func() any { return nativeScanCodeVia(nativeNoShellTransport, fs, pr) }
+	return func() any { StackGuard(); return nativeScanCodeVia(nativeNoShellTransport, fs, pr) }
 }
 
 // Native_insertAtCursor on a non-client build: Err Unavailable. The text

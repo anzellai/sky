@@ -80,10 +80,12 @@ func isSceneVNode(n *VNode) bool {
 // sceneCanvasShapes counts the drawable shapes under a scene root and reports
 // whether the painter can draw every element in it.
 func sceneCanvasShapes(n *VNode) (int, bool) {
+	StackGuard()
 	count := 0
 	ok := true
 	var walk func(c *VNode)
 	walk = func(c *VNode) {
+		StackGuard()
 		for i := range c.Children {
 			k := &c.Children[i]
 			if k.Kind != "element" {
@@ -225,10 +227,12 @@ func writeSceneRecord(b *strings.Builder, n *VNode) {
 // ("g") followed by its records and a close (nil node, close=true). idx is the
 // record's index in the draw list.
 func sceneWalk(scene *VNode, visit func(idx int, n *VNode, close bool, chain []*VNode) bool) {
+	StackGuard()
 	idx := 0
 	var chain []*VNode
 	var walk func(c *VNode) bool
 	walk = func(c *VNode) bool {
+		StackGuard()
 		for i := range c.Children {
 			k := &c.Children[i]
 			if k.Kind != "element" || k.Tag == "title" {
@@ -320,9 +324,11 @@ func sceneChainAt(scene *VNode, idx int) []*VNode {
 
 // sceneIndex maps the sky-id of every scene in a tree to its root.
 func sceneIndex(root *VNode) map[string]*VNode {
+	StackGuard()
 	var out map[string]*VNode
 	var walk func(n *VNode)
 	walk = func(n *VNode) {
+		StackGuard()
 		if n.Kind != "element" {
 			return
 		}
@@ -400,9 +406,11 @@ func sceneRoute(p *Patch, sid string, nodes map[string]*VNode) sceneRouteKind {
 
 // sceneNodes maps every sky-id in a scene to its node.
 func sceneNodes(scene *VNode) map[string]*VNode {
+	StackGuard()
 	out := map[string]*VNode{}
 	var walk func(n *VNode)
 	walk = func(n *VNode) {
+		StackGuard()
 		if n.SkyID != "" {
 			out[n.SkyID] = n
 		}

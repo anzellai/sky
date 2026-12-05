@@ -66,7 +66,7 @@ func computeDelay(kind, baseMs, attempt int, jitter bool) time.Duration {
 	}
 	if jitter && d > 0 {
 		// Uniform in [0.5*d, 1.5*d].
-		factor := 0.5 + mrand.Float64()
+		factor := 0.5 + mrand.Float64() // #nosec G404 -- retry jitter, not a secret
 		d = int(math.Round(float64(d) * factor))
 		if d > retryDelayCapMs {
 			d = retryDelayCapMs
@@ -88,6 +88,7 @@ func computeDelay(kind, baseMs, attempt int, jitter bool) time.Duration {
 // Defensive defaults: unknown ctor name OR malformed RetryWhen payload
 // → retry (safer than dropping the err).
 func callShouldRetry(fn any, errValue any) bool {
+	StackGuard()
 	if fn == nil {
 		return true
 	}

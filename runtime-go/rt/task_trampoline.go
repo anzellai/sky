@@ -94,7 +94,7 @@ func (t SkyTask[E, A]) skyTaskWith(n *taskNode) any { return SkyTask[E, A]{n: n}
 
 // RunAny forces the task and returns its value-erased result. It exists for
 // code that holds a concrete SkyTask[E, A] behind an interface.
-func (t SkyTask[E, A]) RunAny() SkyResult[any, any] { return forceTask(t) }
+func (t SkyTask[E, A]) RunAny() SkyResult[any, any] { StackGuard(); return forceTask(t) }
 
 var skyTaskValueType = reflect.TypeOf((*skyTaskValue)(nil)).Elem()
 
@@ -188,6 +188,7 @@ func TaskCoerceT[E any, A any](v any) SkyTask[E, A] {
 // interpreter reads it without reflect.
 func typedLeaf[E any, A any](f func() SkyResult[E, A]) SkyTask[E, A] {
 	return SkyTask[E, A]{n: &taskNode{kind: taskLeaf, val: func() SkyResult[any, any] {
+		StackGuard()
 		r := f()
 		return SkyResult[any, any]{Tag: r.Tag, OkValue: r.OkValue, ErrValue: r.ErrValue}
 	}}}
@@ -211,6 +212,7 @@ func resultOf(r any) SkyResult[any, any] {
 // forceLeaf runs one leaf: a kernel thunk, a resolved Result, or a bare
 // value. It never sees a SkyTask (forceTask dispatches those).
 func forceLeaf(v any) SkyResult[any, any] {
+	StackGuard()
 	switch t := v.(type) {
 	case nil:
 		return Ok[any, any](nil)
@@ -243,6 +245,7 @@ func forceLeaf(v any) SkyResult[any, any] {
 // func or as a one-argument func taking unit; a non-func value is an already
 // evaluated `a`.
 func forceLazy(thunk any) any {
+	StackGuard()
 	switch f := thunk.(type) {
 	case func() any:
 		return f()
@@ -278,6 +281,7 @@ type taskSeqState struct {
 // Task interpreter: anyTaskInvoke, AnyTaskRun, SkyCall, sky_call and the
 // typed companions all end here.
 func forceTask(t any) SkyResult[any, any] {
+	StackGuard()
 	var buf [8]taskFrame
 	stack := buf[:0]
 	cur := t

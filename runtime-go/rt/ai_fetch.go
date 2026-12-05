@@ -79,11 +79,13 @@ func aiDevelopment() bool { return !productionFromEnv() }
 
 // aiHTTPClient fetches artefacts. No overall timeout: a model is hundreds of
 // megabytes. The transport's dial and header timeouts bound a dead server.
-var aiHTTPClient = &http.Client{Transport: &http.Transport{
-	Proxy:                 http.ProxyFromEnvironment,
-	ResponseHeaderTimeout: 60 * time.Second,
-	IdleConnTimeout:       30 * time.Second,
-}}
+// Connections come from skyDialer (http_egress.go), so a model or engine URL
+// on a metadata address is refused.
+var aiHTTPClient = newSkyClient(skyClientOptions{Transport: newSkyEgressTransport(func(t *http.Transport) {
+	t.Proxy = http.ProxyFromEnvironment
+	t.ResponseHeaderTimeout = 60 * time.Second
+	t.IdleConnTimeout = 30 * time.Second
+})})
 
 // aiValidSha256 reports whether s is 64 lower-case hex digits.
 func aiValidSha256(s string) bool {
@@ -100,7 +102,7 @@ func aiValidSha256(s string) bool {
 
 // aiFileSha256 hashes a file on disk.
 func aiFileSha256(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return "", err
 	}
@@ -121,6 +123,7 @@ func aiFileSha256(path string) (string, error) {
 // again before it counts, because the digest is taken from the bytes on
 // disk, never from a running total that a restart would lose.
 func aiDownload(ctx context.Context, url, dest, want string) (string, error) {
+	StackGuard()
 	dl := filepath.Join(aiHome(), "downloads")
 	if err := os.MkdirAll(dl, 0o755); err != nil {
 		return "", aiFailf(aiEngineFailed, "cannot create %s: %v", dl, err)
@@ -165,7 +168,7 @@ func aiDownload(ctx context.Context, url, dest, want string) (string, error) {
 			return "", aiFailf(aiUnreachable, "download %s: HTTP %d %s", aiRedactURL(url), resp.StatusCode, strings.TrimSpace(string(body))).with("target", aiRedactURL(url))
 		}
 		if flags != 0 {
-			f, err := os.OpenFile(partial, flags, 0o644)
+			f, err := os.OpenFile(partial, flags, 0o644) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 			if err != nil {
 				resp.Body.Close()
 				return "", aiFailf(aiEngineFailed, "cannot write %s: %v", partial, err)
@@ -211,7 +214,7 @@ func aiDownload(ctx context.Context, url, dest, want string) (string, error) {
 func aiLockFile(path string, stale time.Duration) (func(), error) {
 	deadline := time.Now().Add(stale + 5*time.Second)
 	for {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err == nil {
 			fmt.Fprintf(f, "%d\n", os.Getpid())
 			f.Close()
@@ -220,7 +223,7 @@ func aiLockFile(path string, stale time.Duration) (func(), error) {
 		if !errors.Is(err, os.ErrExist) {
 			return nil, aiFailf(aiEngineFailed, "cannot create lock %s: %v", path, err)
 		}
-		if b, rerr := os.ReadFile(path); rerr == nil {
+		if b, rerr := os.ReadFile(path); rerr == nil { // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 			pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 			st, serr := os.Stat(path)
 			old := serr == nil && time.Since(st.ModTime()) > stale
@@ -274,6 +277,7 @@ func aiEngineDir(a aiLlamaAsset) string {
 // launch-argument and log contracts the supervisor relies on. With fetch
 // allowed a missing pinned build is fetched; otherwise NotProvisioned.
 func aiDiscoverEngine(ctx context.Context) (aiEngineBinary, error) {
+	StackGuard()
 	if dir := strings.TrimSpace(skyGetenv("AI_LLAMA_BIN")); dir != "" {
 		p := filepath.Join(dir, aiExe(aiLlamaServerName))
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
@@ -311,6 +315,7 @@ func aiDiscoverEngine(ctx context.Context) (aiEngineBinary, error) {
 // aiProvisionEngine downloads, verifies and installs the pinned engine for
 // this host. Idempotent: an installed build returns at once.
 func aiProvisionEngine(ctx context.Context) (aiEngineBinary, error) {
+	StackGuard()
 	if strings.TrimSpace(skyGetenv("AI_LLAMA_BIN")) != "" {
 		// The operator brings the engine: provisioning checks it, fetches
 		// nothing.
@@ -356,7 +361,7 @@ func aiInstallArchive(archive, final string) error {
 		return aiFailf(aiEngineFailed, "cannot create a staging directory: %v", err)
 	}
 	defer os.RemoveAll(tmp)
-	f, err := os.Open(archive)
+	f, err := os.Open(archive) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return aiFailf(aiEngineFailed, "cannot open %s: %v", archive, err)
 	}
@@ -389,6 +394,7 @@ func aiInstallArchive(archive, final string) error {
 // run on this host (wrong architecture, a missing library) is refused before
 // it counts as installed.
 func aiCheckEngineRuns(bin string) error {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
@@ -462,6 +468,7 @@ func aiModelStorePath(sum string) string {
 // was verified when it was stored). A `file:` model is hashed where it lies,
 // because the user may have replaced the file since it was written down.
 func aiEnsureModel(ctx context.Context, m aiModelRef) (string, error) {
+	StackGuard()
 	if m.kind == "file" {
 		got, err := aiFileSha256(m.file)
 		if err != nil {
@@ -497,6 +504,7 @@ func aiEnsureModel(ctx context.Context, m aiModelRef) (string, error) {
 // (`sky ai pull`), stores it by the digest of the bytes received, and returns
 // that digest so the caller can pin it in code.
 func aiPullUnpinned(ctx context.Context, repo, file string) (path, sum string, size int64, err error) {
+	StackGuard()
 	rnd, err := aiRandomHex(8)
 	if err != nil {
 		return "", "", 0, err
@@ -534,6 +542,7 @@ var aiRandRead = rand.Read
 // registry id or a temporary name made without it is not unique, and the
 // failure must reach the program as an Err, never as a panic.
 func aiRandomHex(n int) (string, error) {
+	StackGuard()
 	b := make([]byte, n)
 	if _, err := aiRandRead(b); err != nil {
 		return "", aiFailf(aiEngineFailed, "the system randomness source failed: %v", err)

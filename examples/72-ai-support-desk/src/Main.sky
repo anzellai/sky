@@ -464,6 +464,12 @@ appDef =
                , App.api "GET /api/ask" askApi
                ]
         |> App.withNotFound ()
+        -- A web:app build makes each server arm a route any client can call.
+        -- This demo has no sign-in, so its server Msgs are public, and the
+        -- arms that save what the person typed take it as client input
+        -- (docs/skyspa/auto-split.md §7).
+        |> App.withPublicRpc [ "Select", "Redraft", "Send", "CheckModel" ]
+        |> App.withClientInput [ "Select", "Redraft", "Send" ]
         |> App.withConfig (App.WebConfig { App.webDefaults | port = 8072 })
 
 

@@ -71,6 +71,7 @@ type tuiKeyOutcome struct {
 }
 
 func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, subsFn, onKeyFn, guardFn any) any {
+	StackGuard()
 	onLineFn := fieldOrNil(cfg, "OnLine")
 	msgCh := make(chan any, 64)
 	quitCh := make(chan struct{})
@@ -107,6 +108,8 @@ func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, sub
 
 	safeGo("Tui key reader", func() {
 		defer close(eofCh)
+		StackGuard()
+
 		tuiRunKeyReader(os.Stdin, func(ev keyEvent) bool {
 			select {
 			case msgCh <- tuiKeyMsg{ev: ev}:
@@ -621,7 +624,7 @@ func tuiFocusIdentity(b layoutBox) string {
 		sb.WriteString("|")
 		sb.WriteString(ep.name)
 		if ep.msg != nil && !isFunc(ep.msg) {
-			v := fmt.Sprintf("=%v", ep.msg)
+			v := fmt.Sprintf("=%v", stackShallow(ep.msg))
 			if len(v) > 200 {
 				v = v[:200]
 			}
@@ -635,9 +638,11 @@ func tuiFocusIdentity(b layoutBox) string {
 
 // tuiBoxText concatenates the text leaves of a box, up to max bytes.
 func tuiBoxText(b layoutBox, max int) string {
+	StackGuard()
 	var sb strings.Builder
 	var walk func(layoutBox)
 	walk = func(x layoutBox) {
+		StackGuard()
 		if sb.Len() >= max {
 			return
 		}

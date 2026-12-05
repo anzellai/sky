@@ -136,14 +136,15 @@ func TestHostGuardHonoursSkyAllowedHosts(t *testing.T) {
 	}
 }
 
-// TestHostGuardStarDisablesTheCheck — `SKY_ALLOWED_HOSTS=*` is the explicit
-// opt-out.
-func TestHostGuardStarDisablesTheCheck(t *testing.T) {
+// TestHostGuardStarIsRefused — `SKY_ALLOWED_HOSTS=*` turned the guard off
+// before v0.32.6. An env var may not weaken a security default, so `*` is
+// refused (logged once) and the guard stays on.
+func TestHostGuardStarIsRefused(t *testing.T) {
 	clearHostGuardEnv(t)
 	os.Setenv("SKY_ALLOWED_HOSTS", "*")
 	h := hostGuardMiddleware("127.0.0.1", okHandler())
-	if code, _ := guardStatus(t, h, "evil.example:8000"); code != http.StatusOK {
-		t.Fatalf("SKY_ALLOWED_HOSTS=* did not disable the guard: %d", code)
+	if code, _ := guardStatus(t, h, "evil.example:8000"); code != http.StatusForbidden {
+		t.Fatalf("SKY_ALLOWED_HOSTS=* must not disable the guard: %d", code)
 	}
 }
 
@@ -250,19 +251,25 @@ func TestHostGuardIsOffInProductionOnALoopbackBind(t *testing.T) {
 }
 
 // TestHostGuardAdmitsThePublicURLHosts — outside production a dev proxy or a
-// staging name listed in <PREFIX>_PUBLIC_URL (comma list, the same variable
+// staging name in <PREFIX>_PUBLIC_URL (one exact https origin, the same variable
 // the /_rpc origin guard reads) is admitted without listing it twice.
 func TestHostGuardAdmitsThePublicURLHosts(t *testing.T) {
 	clearHostGuardEnv(t)
-	setEnvForTest(t, "SKY_PUBLIC_URL", "https://app.example.test/, http://second.example.test:8443")
+	setEnvForTest(t, "SKY_PUBLIC_URL", "https://app.example.test/")
 	h := hostGuardMiddleware("127.0.0.1", okHandler())
-	for _, host := range []string{"app.example.test", "app.example.test:443", "second.example.test:8443"} {
+	for _, host := range []string{"app.example.test", "app.example.test:443"} {
 		if code, body := guardStatus(t, h, host); code != http.StatusOK {
 			t.Fatalf("SKY_PUBLIC_URL host %q rejected: %d %q", host, code, body)
 		}
 	}
 	if code, _ := guardStatus(t, h, "evil.example"); code != http.StatusForbidden {
 		t.Fatalf("SKY_PUBLIC_URL opened the guard to every host: %d", code)
+	}
+	// v0.32.6: one exact https origin only. A list is refused whole.
+	setEnvForTest(t, "SKY_PUBLIC_URL", "https://app.example.test/, http://second.example.test:8443")
+	h = hostGuardMiddleware("127.0.0.1", okHandler())
+	if code, _ := guardStatus(t, h, "second.example.test:8443"); code != http.StatusForbidden {
+		t.Fatalf("a SKY_PUBLIC_URL list must be refused: %d", code)
 	}
 }
 

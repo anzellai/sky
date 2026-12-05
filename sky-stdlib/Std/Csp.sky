@@ -1,0 +1,225 @@
+-- | Std.Csp — the `Content-Security-Policy` of a web app.
+--
+-- [`policy`] is the strict policy every page Sky serves works under: scripts
+-- only from the app's own origin (`script-src 'self' 'wasm-unsafe-eval'`, no
+-- inline script, no `eval`), no plugins, and forms that post only to the app.
+-- Each `allow…` builder adds sources to one directive, for a third-party
+-- image host, font host, API or embedded frame:
+--
+--     csp : Csp.Policy
+--     csp =
+--         Csp.policy
+--             |> Csp.allowImages [ "https://images.example.com" ]
+--             |> Csp.allowConnect [ "https://api.example.com" ]
+--
+--     app
+--         |> App.withCsp csp
+--
+-- A source is a CSP source expression: an origin (`https://cdn.example.com`,
+-- `https://*.example.com`), a scheme (`data:`, `blob:`) or a keyword in single
+-- quotes (`'self'`). The app refuses to start on a source that is not one, so
+-- a typing mistake cannot widen or break the policy in silence. `off` sends no
+-- policy (for an app behind a proxy that sends its own).
+--
+-- Who may frame the app is a separate setting: `App.withFrameAncestors`.
+module Std.Csp exposing
+    ( Policy
+    , policy
+    , allowImages
+    , allowFrames
+    , allowScripts
+    , allowStyles
+    , allowFonts
+    , allowConnect
+    , allowFormAction
+    , off
+    , header
+    )
+
+import Sky.Core.List as List
+import Sky.Core.String as String
+
+-- | A Content-Security-Policy. Start from [`policy`] (or [`off`]).
+type Policy
+    = Policy Sources
+    | PolicyOff
+
+-- The extra sources per directive, in the order they were added.
+type alias Sources =
+    { images : List String
+    , frames : List String
+    , scripts : List String
+    , styles : List String
+    , fonts : List String
+    , connect : List String
+    , formAction : List String
+    }
+
+
+-- | The strict policy, with no extra source:
+--
+--     default-src 'self'; script-src 'self' 'wasm-unsafe-eval';
+--     style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
+--     font-src 'self' data:; connect-src 'self'; object-src 'none';
+--     base-uri 'self'; form-action 'self'
+--
+-- `style-src` keeps `'unsafe-inline'` because `Std.Ui` writes style
+-- attributes.
+policy : Policy
+policy =
+    Policy
+        { images = []
+        , frames = []
+        , scripts = []
+        , styles = []
+        , fonts = []
+        , connect = []
+        , formAction = []
+        }
+
+
+-- | Send no Content-Security-Policy. The `allow…` builders do nothing on it.
+off : Policy
+off =
+    PolicyOff
+
+
+-- | Add sources to `img-src`.
+allowImages : List String -> Policy -> Policy
+allowImages more p =
+    case p of
+
+        Policy s ->
+            Policy { s | images = s.images ++ more }
+
+        PolicyOff ->
+            PolicyOff
+
+
+-- | Add sources to `frame-src` (the pages this app may embed in an
+-- `<iframe>`). Without it, frames follow `default-src 'self'`.
+allowFrames : List String -> Policy -> Policy
+allowFrames more p =
+    case p of
+
+        Policy s ->
+            Policy { s | frames = s.frames ++ more }
+
+        PolicyOff ->
+            PolicyOff
+
+
+-- | Add sources to `script-src`, for a widget script served from another
+-- origin. Inline script stays refused.
+allowScripts : List String -> Policy -> Policy
+allowScripts more p =
+    case p of
+
+        Policy s ->
+            Policy { s | scripts = s.scripts ++ more }
+
+        PolicyOff ->
+            PolicyOff
+
+
+-- | Add sources to `style-src`.
+allowStyles : List String -> Policy -> Policy
+allowStyles more p =
+    case p of
+
+        Policy s ->
+            Policy { s | styles = s.styles ++ more }
+
+        PolicyOff ->
+            PolicyOff
+
+
+-- | Add sources to `font-src`.
+allowFonts : List String -> Policy -> Policy
+allowFonts more p =
+    case p of
+
+        Policy s ->
+            Policy { s | fonts = s.fonts ++ more }
+
+        PolicyOff ->
+            PolicyOff
+
+
+-- | Add sources to `connect-src` (`fetch`, WebSocket and event-stream
+-- targets of the page's own scripts and of widget islands).
+allowConnect : List String -> Policy -> Policy
+allowConnect more p =
+    case p of
+
+        Policy s ->
+            Policy { s | connect = s.connect ++ more }
+
+        PolicyOff ->
+            PolicyOff
+
+
+-- | Add sources to `form-action` (where a form on the page may post).
+allowFormAction : List String -> Policy -> Policy
+allowFormAction more p =
+    case p of
+
+        Policy s ->
+            Policy { s | formAction = s.formAction ++ more }
+
+        PolicyOff ->
+            PolicyOff
+
+
+-- | The header value the policy sends, or `Nothing` for [`off`]:
+--
+--     Csp.header (Csp.policy |> Csp.allowConnect [ "https://api.example.com" ])
+--
+-- gives the strict policy with `connect-src 'self' https://api.example.com`.
+-- `frame-ancestors` is not part of it: `App.withFrameAncestors` sets it.
+header : Policy -> Maybe String
+header p =
+    case p of
+
+        Policy s ->
+            Just
+                (String.join
+                    "; "
+                    ([ "default-src 'self'"
+                    , directive_
+                          "script-src"
+                          [ "'self'", "'wasm-unsafe-eval'" ]
+                          s.scripts
+                    , directive_
+                          "style-src"
+                          [ "'self'", "'unsafe-inline'" ]
+                          s.styles
+                    , directive_
+                          "img-src"
+                          [ "'self'", "data:", "blob:" ]
+                          s.images
+                    , directive_ "font-src" [ "'self'", "data:" ] s.fonts
+                    , directive_ "connect-src" [ "'self'" ] s.connect
+                    ]
+                        ++ framesDirective_ s.frames
+                        ++ [ "object-src 'none'"
+                           , "base-uri 'self'"
+                           , directive_ "form-action" [ "'self'" ] s.formAction
+                           ]))
+
+        PolicyOff ->
+            Nothing
+
+
+directive_ : String -> List String -> List String -> String
+directive_ name base more =
+    String.join " " (name :: base ++ more)
+
+
+framesDirective_ : List String -> List String
+framesDirective_ frames =
+    if List.isEmpty frames then
+        []
+
+    else
+        [ directive_ "frame-src" [ "'self'" ] frames ]

@@ -192,6 +192,7 @@ func spaBuildPrimitiveDictSummary[V any](d SkyDict[V], c *spaClosedEncodeContext
 }
 
 func (b spaDictSummaryBuilder[V]) slot(current dslot[V], old *dslot[V], prior *spaClosedDictSummary, depth int) *spaClosedDictSummary {
+	StackGuard()
 	b.ctx.work.ComparedNodes++
 	// Large/full-hash collision buckets are intentionally canonical fallback in
 	// this first slice; no quadratic alignment scan is added to the cache path.
@@ -233,7 +234,7 @@ func (b spaDictSummaryBuilder[V]) slot(current dslot[V], old *dslot[V], prior *s
 		s.keyBytes = uint64(len(raw))
 	}
 	// V has been checked against the exact built-in primitive reflect.Type.
-	raw, err := json.Marshal(current.val)
+	raw, err := json.Marshal(stackShallow(current.val))
 	if err != nil {
 		return nil
 	}
@@ -246,6 +247,7 @@ func (b spaDictSummaryBuilder[V]) slot(current dslot[V], old *dslot[V], prior *s
 }
 
 func (b spaDictSummaryBuilder[V]) branch(ptr *dslot[V], bitmap uint32, flat bool, current []dslot[V], oldPtr *dslot[V], oldBitmap uint32, oldFlat bool, old []dslot[V], prior *spaClosedDictSummary, depth int) *spaClosedDictSummary {
+	StackGuard()
 	validPrior := spaDictSummaryBranchValid(prior, oldBitmap, oldFlat, len(old))
 	if prior != nil && !validPrior {
 		return nil

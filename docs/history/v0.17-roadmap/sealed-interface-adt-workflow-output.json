@@ -4,86 +4,86 @@
   "logs": [],
   "result": {
     "compileResearch": {
-      "currentShape": "Sky ADT emission has two forms today:\n\n**Monomorphic (Non-parametric) ADTs** — e.g. `type Color = Red | Green | RGB Int Int Int`\nEmitted at /Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs:5792-5822 (entry module) and 4849-4935 (dep module):\n- Type alias: `type Color = rt.SkyADT` (line 5802, 4888)\n- Constructor functions: `func Color_Red(v0 int, v1 int, v2 int) Color { return Color{Tag: 2, SkyName: \"RGB\", Fields: []any{v0, v1, v2}} }`\n  (lines 5825-5840 entry, 4913-4928 dep). Constructor param types use `safeReturnTypeFull` (line 4950 via ctorArgGoTypeDep).\n- Init registration: `func init() { rt.RegisterAdtTag(\"RGB\", 2); ... }` (lines 5817-5821, 4931-4935)\n\n**Parametric (Polymorphic) ADTs** — e.g. `type Element msg = Empty | Text String | Node ...`\nEmitted at lines 4849-4935 (dep module, \"C4: poly ADT\"), lines 5792-5822 (entry module, \"C13 entry-module path\"):\n- Non-generic type alias (legacy consumption): `type Std_Ui_Element = rt.SkyADT` (line 4888, 5802)\n- Typed sibling alias (opt-in consumption): `type Std_Ui_Element_T[T1 any] = rt.SkyADT` (lines 4899-4901, 5812-5815)\n  This allows future commits to emit typed call sites via `qualType_T[Msg]` form.\n- Constructor functions with type params: \n  ```go\n  func Std_Ui_Element_Text(v0 string) Std_Ui_Element {\n    return Std_Ui_Element{Tag: 1, SkyName: \"Text\", Fields: []any{v0}}\n  }\n  ```\n  N-ary ctors route args through `ctorArgGoTypeDep` (line 4918) which routes bare TVar refs (e.g. `msg` in `Event msg`) \n  to Go type-var names (`T1`/`T2`/...) via `substituteTVarsToGo` (lines 4937-4950), keeping non-TVar args untyped via `safeReturnTypeFull`.\n\nBoth forms use `rt.SkyADT` at the type level (non-generic), storing constructor args in `Fields []any`. This forces runtime coercion at use sites because:\n1. Construction is generic-free — all fields wrapped as `[]any`\n2. Consumption (pattern match) asserts the subject to `rt.SkyADT` (line 15642, 16714) and reflectively reads fields\n\n**Pattern-match subject coercion** (lines 15606-15642):\nFor a case-on-ADT, the subject is coerced via:\n- `rt.SkyADT` assertion (line 15642): `GoIr.GoTypeAssert (anyWrapped e) typeName` where typeName is the alias (e.g. \"Std_Ui_Element\")\n- Subject is bound to `__subject_tAdt` (line 15738) to mark it as \"statically-typed ADT struct\"\n- Then `bindCtorArg` (line 16695) reads fields via `__subject_tAdt.Fields[idx]` (lines 16744-16746), still `any`-typed\n\n**Constructor argument binding** (lines 16695-16882):\nFor a matched ctor arg with type T:\n- `bindCtorArg` extracts `.Fields[idx]` from the subject (line 16744-16755)\n- If the pattern's expected type is e.g. `List Int`, wraps the field with `rt.AsListT[int]` (line 16795)\n- If the pattern's expected type is a user ADT (e.g. `Tree`), wraps with `rt.Coerce[Mod_Tree]` (line 16857)\n- If the pattern's expected type is a record alias, wraps with `rt.Coerce[Mod_Alias_R]` (line 16841)\n- Otherwise leaves as bare `any` (line 16858)\n\n**rt.Coerce insertion sites** at use — from examples/26-ui-showcase/sky-out/main.go lines 401-484:\nWhen an ADT-constructor function returns a stdlib-aliased type like `rt.SkyAttribute`, it must coerce:\n```go\nfunc Std_Html_Attributes_class(v string) rt.SkyAttribute {\n  // PROOF: FFI: stdlib ADT constructor → typed alias\n  return rt.Coerce[rt.SkyAttribute](Std_Html_Attributes_Attribute_Attr(\"class\", v))\n}\n```\nThe ctor `Std_Html_Attributes_Attribute_Attr` returns `Std_Html_Attributes_Attribute` (line 365, unqualified), \nbut the wrapper must return `rt.SkyAttribute` (a stdlib-provided alias for `any`), so rt.Coerce is inserted.",
+      "currentShape": "Sky ADT emission has two forms today:\n\n**Monomorphic (Non-parametric) ADTs** — e.g. `type Color = Red | Green | RGB Int Int Int`\nEmitted at <repo>/src/Sky/Build/Compile.hs:5792-5822 (entry module) and 4849-4935 (dep module):\n- Type alias: `type Color = rt.SkyADT` (line 5802, 4888)\n- Constructor functions: `func Color_Red(v0 int, v1 int, v2 int) Color { return Color{Tag: 2, SkyName: \"RGB\", Fields: []any{v0, v1, v2}} }`\n  (lines 5825-5840 entry, 4913-4928 dep). Constructor param types use `safeReturnTypeFull` (line 4950 via ctorArgGoTypeDep).\n- Init registration: `func init() { rt.RegisterAdtTag(\"RGB\", 2); ... }` (lines 5817-5821, 4931-4935)\n\n**Parametric (Polymorphic) ADTs** — e.g. `type Element msg = Empty | Text String | Node ...`\nEmitted at lines 4849-4935 (dep module, \"C4: poly ADT\"), lines 5792-5822 (entry module, \"C13 entry-module path\"):\n- Non-generic type alias (legacy consumption): `type Std_Ui_Element = rt.SkyADT` (line 4888, 5802)\n- Typed sibling alias (opt-in consumption): `type Std_Ui_Element_T[T1 any] = rt.SkyADT` (lines 4899-4901, 5812-5815)\n  This allows future commits to emit typed call sites via `qualType_T[Msg]` form.\n- Constructor functions with type params: \n  ```go\n  func Std_Ui_Element_Text(v0 string) Std_Ui_Element {\n    return Std_Ui_Element{Tag: 1, SkyName: \"Text\", Fields: []any{v0}}\n  }\n  ```\n  N-ary ctors route args through `ctorArgGoTypeDep` (line 4918) which routes bare TVar refs (e.g. `msg` in `Event msg`) \n  to Go type-var names (`T1`/`T2`/...) via `substituteTVarsToGo` (lines 4937-4950), keeping non-TVar args untyped via `safeReturnTypeFull`.\n\nBoth forms use `rt.SkyADT` at the type level (non-generic), storing constructor args in `Fields []any`. This forces runtime coercion at use sites because:\n1. Construction is generic-free — all fields wrapped as `[]any`\n2. Consumption (pattern match) asserts the subject to `rt.SkyADT` (line 15642, 16714) and reflectively reads fields\n\n**Pattern-match subject coercion** (lines 15606-15642):\nFor a case-on-ADT, the subject is coerced via:\n- `rt.SkyADT` assertion (line 15642): `GoIr.GoTypeAssert (anyWrapped e) typeName` where typeName is the alias (e.g. \"Std_Ui_Element\")\n- Subject is bound to `__subject_tAdt` (line 15738) to mark it as \"statically-typed ADT struct\"\n- Then `bindCtorArg` (line 16695) reads fields via `__subject_tAdt.Fields[idx]` (lines 16744-16746), still `any`-typed\n\n**Constructor argument binding** (lines 16695-16882):\nFor a matched ctor arg with type T:\n- `bindCtorArg` extracts `.Fields[idx]` from the subject (line 16744-16755)\n- If the pattern's expected type is e.g. `List Int`, wraps the field with `rt.AsListT[int]` (line 16795)\n- If the pattern's expected type is a user ADT (e.g. `Tree`), wraps with `rt.Coerce[Mod_Tree]` (line 16857)\n- If the pattern's expected type is a record alias, wraps with `rt.Coerce[Mod_Alias_R]` (line 16841)\n- Otherwise leaves as bare `any` (line 16858)\n\n**rt.Coerce insertion sites** at use — from examples/26-ui-showcase/sky-out/main.go lines 401-484:\nWhen an ADT-constructor function returns a stdlib-aliased type like `rt.SkyAttribute`, it must coerce:\n```go\nfunc Std_Html_Attributes_class(v string) rt.SkyAttribute {\n  // PROOF: FFI: stdlib ADT constructor → typed alias\n  return rt.Coerce[rt.SkyAttribute](Std_Html_Attributes_Attribute_Attr(\"class\", v))\n}\n```\nThe ctor `Std_Html_Attributes_Attribute_Attr` returns `Std_Html_Attributes_Attribute` (line 365, unqualified), \nbut the wrapper must return `rt.SkyAttribute` (a stdlib-provided alias for `any`), so rt.Coerce is inserted.",
       "gapAnalysis": "rt.Coerce is FORCED because:\n\n**1. Type-level schema loss** — ADT types are declared as non-generic aliases to rt.SkyADT:\n   - All ADT constructors store args in `Fields []any` (line 4926)\n   - Pattern-match subjects are asserted to `rt.SkyADT` (line 15642)\n   - All field reads come back as `any` (line 16744-16755)\n   - This breaks type information at compile-time, requiring runtime type-assertion/reconstruction\n\n**2. Cross-module type aliasing** — stdlib types like `rt.SkyAttribute` are type aliases for `any`:\n   - User ADT constructor returns the user's qualified type (e.g., `Std_Html_Attributes_Attribute`)\n   - But the wrapper function must return `rt.SkyAttribute` (nominal type in stdlib)\n   - Go's type system sees these as distinct (even though both alias `any`), forcing explicit `rt.Coerce` narrowing\n   - See lines 401-403: `Std_Html_Attributes_Attribute_Attr` returns `Std_Html_Attributes_Attribute`, \n     the wrapper must coerce to `rt.SkyAttribute`\n\n**3. Parametric ADT instantiation mismatch** — polymorphic ADTs emit non-generic aliases:\n   - `Element msg` declares `type Std_Ui_Element = rt.SkyADT` (never instantiated with [Msg])\n   - Constructor functions are monomorphic: return type is bare `Std_Ui_Element`, not `Std_Ui_Element_T[Msg]`\n   - Call sites expecting `Std_Ui_Element_T[Msg]` must coerce from bare `Std_Ui_Element`\n   - See line 947 in examples: `return rt.Coerce[Std_Ui_Element](Std_Ui_Element_Empty)`\n\n**4. Runtime field access requires generic narrowing** — pattern-match field extraction:\n   - `bindCtorArg` reads `.Fields[idx]` which is `any` (line 16744-16746)\n   - When the pattern type is known (e.g., `List Int`), the consumer MUST wrap with typed coercer\n   - See lines 16793-16821: `payloadCoercer` wraps with `rt.AsListT[int]`, `rt.MaybeCoerce[int]`, etc.\n   - This is because `any` assignment to a typed local breaks Go's type checker unless wrapped through `rt.Coerce*` functions\n\n**Root cause architectural flaw**: ADTs today conflate TYPE SHAPE (what fields are, their types) with RUNTIME REPRESENTATION (all fields as `[]any`). \nThe non-generic alias `type X = rt.SkyADT` commits to erasing all type information at the Go level, so:\n- Every constructor must return `rt.SkyADT`-compatible values (all fields wrapped as any)\n- Every consumer must reconstruct types via rt.Coerce, rt.AsListT, etc. reflective operations\n- There's NO way to statically verify that a pattern-match destructure gets the right type — it's all runtime runtime.",
       "callSites": [
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 4849,
           "description": "generateUnionForDep — main ADT declaration + constructor emission for dep modules (monomorphic + polymorphic)"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 4888,
           "description": "Non-generic type alias emission: type qualType = rt.SkyADT"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 4898,
           "description": "Polymorphic ADT dual-alias pattern: emit optional _T[...] typed sibling"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 4913,
           "description": "N-ary constructor function emission with type params via ctorTypeParamsFor"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 4937,
           "description": "ctorArgGoTypeDep — route TVar args through substituteTVarsToGo, others via safeReturnTypeFull"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 5792,
           "description": "Entry-module union generation — same shape as generateUnionForDep but line 5802/5816"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 5825,
           "description": "generateCtorFunc (entry module) — constructor function codegen"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 15529,
           "description": "caseToGo — pattern-match expression lowering, subject coercion entry point"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 15606,
           "description": "coerceSubject — wraps case subject with rt.SkyADT type assertion or ResultCoerce/MaybeCoerce"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 15780,
           "description": "detectSubjectType — infers rt.SkyADT or rt.SkyResult[any,any] or rt.SkyMaybe[any] from patterns"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 16550,
           "description": "patternBindings — recursive pattern destructuring, dispatches to bindCtorArg for PCtor"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 16695,
           "description": "bindCtorArg — extract ctor arg from pattern, wrap with rt.AsListT/rt.MaybeCoerce/rt.Coerce if needed"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 16772,
           "description": "payloadCoercer matching — selects rt.AsInt/rt.AsListT[int]/rt.Coerce[Tree] based on pattern type"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 6867,
           "description": "coerceExprFor — emits inline coercion string (rt.Coerce, rt.ResultCoerce, rt.MaybeCoerce) for return-type wrappers"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 7327,
           "description": "coerceReturnExprT — wraps function return expr to match declared Go return type, uses coerceExprFor"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs",
+          "file": "<repo>/src/Sky/Build/Compile.hs",
           "line": 9740,
           "description": "coerceArg — call-site argument coercion, inserts rt.Coerce[T] for type mismatches"
         }
@@ -102,72 +102,72 @@
       ]
     },
     "runtimeResearch": {
-      "currentShape": "rt.SkyADT is a flat struct with three public fields at /Users/anzel/works/playground/sky/runtime-go/rt/rt.go:3717-3721:\n  - Tag: int (discriminant/variant tag)\n  - SkyName: string (human-readable constructor name, e.g., \"Increment\", \"Io\")\n  - Fields: []any (payload slice, accessed by index in pattern-binding; empty for nullary constructors)\n\nThis represents ALL Sky-level ADTs at runtime in canonical form. Codegen aliases Sky type names to rt.SkyADT (e.g., `type Msg_Increment = rt.SkyADT`). Pattern matching via codegen does Tag-based case dispatch on integers, then accesses Fields[i] via AdtField/AdtTag helpers. The shape works across all ADT families: user-defined (e.g., Msg), stdlib Maybe/Result, and kernel-built errors (e.g., Sky.Core.Error.Error).",
+      "currentShape": "rt.SkyADT is a flat struct with three public fields at <repo>/runtime-go/rt/rt.go:3717-3721:\n  - Tag: int (discriminant/variant tag)\n  - SkyName: string (human-readable constructor name, e.g., \"Increment\", \"Io\")\n  - Fields: []any (payload slice, accessed by index in pattern-binding; empty for nullary constructors)\n\nThis represents ALL Sky-level ADTs at runtime in canonical form. Codegen aliases Sky type names to rt.SkyADT (e.g., `type Msg_Increment = rt.SkyADT`). Pattern matching via codegen does Tag-based case dispatch on integers, then accesses Fields[i] via AdtField/AdtTag helpers. The shape works across all ADT families: user-defined (e.g., Msg), stdlib Maybe/Result, and kernel-built errors (e.g., Sky.Core.Error.Error).",
       "gapAnalysis": "The Fields: []any contract forces rt.Coerce to be load-bearing at every ADT boundary. When Sky codegen emits typed variants (e.g., Msg_Increment as a sealed struct variant rather than SkyADT), the runtime cannot consume Fields[i] via type-unsafe array indexing — it must instead access named struct fields. This requires:\n1. Codegen to emit variant structs instead of SkyADT aliases\n2. A sealed interface (type ADT interface{}) + per-variant types to maintain Go's type safety\n3. Runtime ADT walkers (deepEq, isSkyADT, gobRegisterAll, AdtField, Coerce) to reflexively handle both old SkyADT shape AND new variant-struct shape during a transition period, then drop legacy support\n\nThe current rt.Coerce shape with []any Field indexing requires unsafe type assertions and panic recovery on field-access mismatch. If variants carry typed payloads, Coerce can validate at compile-time via the Go type system.",
       "callSites": [
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 1977,
           "description": "AdtTag: reads Tag from SkyADT via type assertion or reflect.FieldByName fallback"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 1997,
           "description": "AdtField: extracts Fields[idx] from SkyADT; fallback handles reflect-based struct access"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 2533,
           "description": "isSkyADT walker: detects SkyADT-shaped structs (Tag int + one of JustValue/OkValue/ErrValue) used by deepEq"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 2553,
           "description": "skyADTActiveFields: computes active payload fields for a given Tag; used in deepEq to avoid comparing inactive variant payloads"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 2637,
           "description": "deepEq struct case: special-cased short-circuit for isSkyADT to prevent false inequality between Nothing variants of different instantiations"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 2784,
           "description": "EnumTagIs: pattern-match dispatch for zero-arg ADTs; compares int constants against SkyADT.Tag with fallback for Can.Enum optimisation"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 3730,
           "description": "RegisterGobType: calls gobRegisterAll to walk ADT graph for gob serialization"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/live_store.go",
+          "file": "<repo>/runtime-go/rt/live_store.go",
           "line": 53,
           "description": "gobRegisterAll: depth-bounded walk via reflect.Value/reflect.Type; registers all concrete struct types encountered in model tree (including SkyADT instances)"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/live_store.go",
+          "file": "<repo>/runtime-go/rt/live_store.go",
           "line": 127,
           "description": "walkGob: initiates value-walker for gob registration; traverses Struct/Slice/Map recursively"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/live_store.go",
+          "file": "<repo>/runtime-go/rt/live_store.go",
           "line": 63,
           "description": "GobRegisterTypeGraph: walks TYPE definition tree (not value) to catch SkyMaybe[User_R] even when init model has Nothing"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 132,
           "description": "adaptFuncValueWithCapture: uses reflect.MakeFunc to wrap Sky functions in Go closure wrappers; dispatches via SkyCall on invocation"
         },
         {
-          "file": "/Users/anzel/works/playground/sky/runtime-go/rt/rt.go",
+          "file": "<repo>/runtime-go/rt/rt.go",
           "line": 4865,
           "description": "Field: accesses record/ADT field by name; reflects into struct fields or map lookup"
         }
       ],
       "constraints": [
-        "Webview CGO constraint: /Users/anzel/works/playground/sky/runtime-go/rt/webview.go:60 //go:build cgo && darwin — only rt-side user-ADT constructors on darwin require CGO; tests stub on !cgo. Sealed interface ADTs do not add CGO requirement.",
+        "Webview CGO constraint: <repo>/runtime-go/rt/webview.go:60 //go:build cgo && darwin — only rt-side user-ADT constructors on darwin require CGO; tests stub on !cgo. Sealed interface ADTs do not add CGO requirement.",
         "Go stdlib compatibility: reflect.MakeFunc is available since Go 1.5 (runtime-supported). No version gate required for variant-struct shape.",
         "External Go FFI assumptions: Codegen hands Sky ADTs to user Go kernels as any-typed values. Kernels may type-assert to rt.SkyADT or to local structs with Tag/Fields layout. Transitioning to sealed interface + variants breaks old kernel code unless codegen emits a shim type-alias (SkyADT remains as legacy alias = interface{}).",
         "gob serialization protocol: gob encodes field names and types. Switching SkyADT.Fields []any to typed variant struct fields preserves serialization contract IF the variant structs are gob-registered. Current gobRegisterAll walks values and registers types — will auto-discover new variant types without code change.",
@@ -189,7 +189,7 @@
         },
         {
           "phase": "P1 — Element/Attribute/Html (~220 sites)",
-          "scope": "Compile.hs: gate generateUnionForDep + entry-union emission (lines 4849, 5792) on a per-type opt-in list initially containing Std_Ui_Element, Std_Ui_Attribute, Std_Html_Html, Std_Html_Attributes_Attribute, Std_Html_Events_Event. When opted in: emit sealed-interface + per-variant struct + typed-field constructors. Rewrite caseToGo (line 15529) and bindCtorArg (line 16695) to dispatch via new IR when the subject's static type is a sealed interface (peek LowerCtx); legacy path covers everything else. Delete payloadCoercer block (lines 16772-16858) for opted-in types. examples/26-ui-showcase + skydeploy is the load-bearing gate (220 known sites).",
+          "scope": "Compile.hs: gate generateUnionForDep + entry-union emission (lines 4849, 5792) on a per-type opt-in list initially containing Std_Ui_Element, Std_Ui_Attribute, Std_Html_Html, Std_Html_Attributes_Attribute, Std_Html_Events_Event. When opted in: emit sealed-interface + per-variant struct + typed-field constructors. Rewrite caseToGo (line 15529) and bindCtorArg (line 16695) to dispatch via new IR when the subject's static type is a sealed interface (peek LowerCtx); legacy path covers everything else. Delete payloadCoercer block (lines 16772-16858) for opted-in types. examples/26-ui-showcase + a private deploy platform is the load-bearing gate (220 known sites).",
           "estLOC": 620,
           "verifyCmd": "timeout 1800 scripts/cabal-test.sh && cd examples/26-ui-showcase && rm -rf sky-out .skycache .skydeps && sky build src/Main.sky && scripts/verify-all-web.sh"
         },
@@ -217,7 +217,7 @@
         "reflect.MakeFunc handler dispatch — Sky.Live's update is bound through reflect.MakeFunc at rt.go:133. Today's path boxes msg as any, then read via rt.Field/rt.AdtField. New variant structs box identically (any wraps the variant struct); receiver-side type switch in generated update body unboxes typed. Risk: any reflect-by-Tag lookup outside the codegen-emitted update body. Audit: grep rt.AdtField / rt.Field callers. Mitigation: P0 keeps both helpers live; P3 audit narrows their surface.",
         "Html.map walker performance — today reads rt.SkyADT.Fields directly without reflect (single struct field access). New path uses reflect.NumField+Field on the typed variant struct. Mitigation: walker is cold-path (only fires when Sky.Html.map is explicitly called, rare). Add micro-bench at runtime-go/rt/html_walker_test.go gating <2x regression.",
         "msgDisplayName / pub-sub topic resolution — relies on SkyName field. Mitigation: every variant emits SkyName() string method; rt code checks method first, falls back to legacy SkyADT.SkyName field. Closes regression class from task #532 (makeFuncStub).",
-        "Cross-module ADT type identity — when ModA declares `type X = A | B` and ModB does `case x of A -> ...`, ModB needs to import ModA's interface AND variant structs. Today: type alias `type ModA_X = rt.SkyADT` lets ModB reference ModA_X without seeing variant structs; codegen emits ctor-name string for tag compare. New: ModB imports ModA's interface (`ModA_X`) AND each variant struct (`ModA_X_A_V`, `ModA_X_B_V`) for the type switch. Mitigation: generateUnionForDep already module-prefixes everything; the variant struct names are deterministic by typeName+ctorName, so the same naming scheme propagates. Validation in P1 via examples/26-ui-showcase + skydeploy's cross-module Html.map calls.",
+        "Cross-module ADT type identity — when ModA declares `type X = A | B` and ModB does `case x of A -> ...`, ModB needs to import ModA's interface AND variant structs. Today: type alias `type ModA_X = rt.SkyADT` lets ModB reference ModA_X without seeing variant structs; codegen emits ctor-name string for tag compare. New: ModB imports ModA's interface (`ModA_X`) AND each variant struct (`ModA_X_A_V`, `ModA_X_B_V`) for the type switch. Mitigation: generateUnionForDep already module-prefixes everything; the variant struct names are deterministic by typeName+ctorName, so the same naming scheme propagates. Validation in P1 via examples/26-ui-showcase + a private deploy platform's cross-module Html.map calls.",
         "Go generic ADT variant constructor inference — variant struct Just_V[T] requires T to be inferred at construction. Mitigation: emitted constructor explicitly carries [T any] type-param-list and `[T]` instantiation at the call site, replicating the existing CForeign per-call-site alpha-rename path (Compile.hs's same-module-polymorphic re-instantiation). Already validated by v0.15 type-directed lowering on parametric record aliases.",
         "FFI boundary still produces rt.SkyADT — Std.Auth, Std.Crypto, etc. construct error ADTs via rt.NewError. These flow as rt.SkyADT through Sky-emitted code. Mitigation: FFI-side rt.NewError stays SkyADT through P0–P3; P3 codegen detects FFI-source values via the existing __subject_tFfi marker and routes through the SkyAdtVariant fallback (still type-safe — SkyAdtVariant unwraps to typed fields). P4 migrates rt.NewError to emit the new variant struct directly, closing the last leak.",
         "sky doc / LSP — both currently read ADT shape from Can.Union. No change needed; they consume the source-level AST, not the emitted Go. Audit confirms no rt.SkyADT-dependent path in sky/Sky/Doc/* or sky/Sky/Lsp/*.",
@@ -303,7 +303,7 @@
           {
             "issue": "applyMsgArgs (live.go:4054) is the curried-Msg dispatcher used by ALL onInput/onSubmit/onKeyDown wire events. It reads `req.Args` slice (raw json.RawMessage) and applies them ONE-AT-A-TIME to a partially-applied Msg constructor (today `func(any) any`-typed). Under the new plan, Msg constructors return concrete variant structs typed by their declared payload — e.g. `Main_Msg_DoSignIn(v0 AuthCreds) Main_Msg` returns `Main_Msg_DoSignIn_V{V0: AuthCreds{Email, Password}}`. applyMsgArgs's reflect path does `f.Call([]reflect.Value{reflect.ValueOf(arg)})` where arg is decoded from JSON as `map[string]any` not `AuthCreds`. This works TODAY because the call ends in `SkyADT{Fields: []any{map[string]any{...}}}` which the user's `case` decoded structurally via reflect. Under the plan, the Call returns `Main_Msg_DoSignIn_V{V0: AuthCreds{...}}` — but `AuthCreds` field-typed assignment from a `map[string]any` Call arg fails reflect with `assignable to type X from map[string]any`. The wire-side decoder needs to know the TYPED Go shape of each constructor's payload, not just slurp JSON into `any`. Plan claims 'receiver-side type switch in generated update body already does this' — but applyMsgArgs runs BEFORE update, on the CALLER (rt) side, with no codegen-emitted decoder.",
             "severity": "blocking",
-            "mitigation": "Extend RegisterAdtVariant to also register a per-variant reflect.Type for each field. applyMsgArgs reflects on the variant's payload types and uses `json.Unmarshal` into the typed shape per-argument. Adds ~80 LOC in live.go + variant registry. Missing from P0 budget. P3's default-flip MUST gate on this landing AND on regression specs covering the form-DoSignIn shape (the load-bearing pattern in skydeploy + sky-lang.org)."
+            "mitigation": "Extend RegisterAdtVariant to also register a per-variant reflect.Type for each field. applyMsgArgs reflects on the variant's payload types and uses `json.Unmarshal` into the typed shape per-argument. Adds ~80 LOC in live.go + variant registry. Missing from P0 budget. P3's default-flip MUST gate on this landing AND on regression specs covering the form-DoSignIn shape (the load-bearing pattern in a private deploy platform + sky-lang.org)."
           },
           {
             "issue": "Std_Html_Html as sealed interface in P1 breaks rt-runtime's HtmlToVNode path (live.go HtmlToVNode + renderVNode + assignSkyIDs — the universal Sky.Live/Sky.Tui/Sky.Webview renderer). HtmlToVNode today reads `html.(rt.SkyADT).Tag` and `html.(rt.SkyADT).Fields[0]` to discriminate HElement vs HText vs HRaw. The plan says 'legacy SkyADT path covers everything else'. But Std_Html_Html is opted-in in P1 — its values are NO LONGER SkyADT. HtmlToVNode panics with type-assertion error on first Html value rendered. The plan covers Html.map walker rewrite in 'rt runtime surface' but does not mention HtmlToVNode (the load-bearing 2000-LOC renderer). Audit confirms: live.go has DOZENS of `.(SkyADT)` assertions on Html values, none of which the plan touches.",
@@ -335,7 +335,7 @@
           "Polymorphic-ADT pattern matching via Go type-switch is structurally impossible (Go forbids generic instantiations in case clauses). The plan's central pattern-match story falls apart for Maybe/Result/Task — either retain rt.Coerce[T] for parametric ADTs (slips the 'no rt.Coerce in user code' goal) OR per-instantiation monomorphic variants (explodes binary size on Stripe-SDK scale). Neither is acknowledged.",
           "sky test runtime (Sky.Test.equal[T1] reflect-equality) needs to know how to compare two variant structs across module boundaries — today it walks SkyADT.Fields. With the variant-struct shift, it must DeepEqual through unexported variant struct types. Reflect handles this but the test runner's existing equality contracts (NaN handling, Maybe NaN, custom Eq for Sky values) all need re-validation.",
           "Std.Trace span attributes today serialise SkyADT via msgDisplayName + AdtField. Under the new scheme, the span exporter must call SkyAdtVariant (the proposed walker). For sub-app observability federation (HubExporter PR4), the span shape on the wire stays the same OTLP — but the SOURCE of attr extraction changes shape. Wire-compatibility holds; in-process serialisation cost grows ~3× due to reflect.NumField + reflect.Field per attr.",
-          "Spell-check rebuild risk: sky-stdlib/Std/Html.sky AND sky-stdlib/Sky/Core/Maybe.sky use Layer 3 Sky source today. Bumping their emission shape requires the .skycache invalidation to flush across every example + sky-tools + skydeploy + sky-lang.org build at once. cabal-test.sh GOCACHE isolation does NOT include .skycache. First post-migration build sweep would blow ~30 minutes recompiling everything; agents racing on stale .skycache would silently miscompile.",
+          "Spell-check rebuild risk: sky-stdlib/Std/Html.sky AND sky-stdlib/Sky/Core/Maybe.sky use Layer 3 Sky source today. Bumping their emission shape requires the .skycache invalidation to flush across every example + sky-tools + a private deploy platform + sky-lang.org build at once. cabal-test.sh GOCACHE isolation does NOT include .skycache. First post-migration build sweep would blow ~30 minutes recompiling everything; agents racing on stale .skycache would silently miscompile.",
           "examples/13-skyshop (76k Stripe FFI symbols) — the variant-struct approach adds N variant types per Sky ADT, but the Stripe SDK FFI shapes get NO benefit (they remain rt-side opaque types). The plan claims 'closes Stripe SDK scale' via no rt.Coerce — but Stripe types are FFI structs, untouched. The benefit accrues to Sky-source ADTs only. Realistic perf win: maybe 5% binary-size + 10% reflect-cost reduction, not the order-of-magnitude implied."
         ],
         "verdict": "fundamental-flaw"
@@ -398,7 +398,7 @@
           "Codegen burden for gob.Register per-variant per-instantiation — not enumerable for polymorphic ADTs at codegen time. The plan's `walkGobType auto-discovery` claim is wrong for unused/lazy ctors.",
           "True LOC estimate is 3-5x the plan's 210 LOC for rt.go. Sites missed: tracing.go, msg_logging.go, db_auth.go (SqlValue + SqlField + Money + CurrencyRaw dispatch), decimal_kernel.go, http_stream.go, websocket.go, email_kernel.go, task_retry.go, stdlib_extra.go, tui_ui.go. Each has reflect-walk via FieldByName('Tag'/'SkyName'/'Fields'). Realistic rt-side total: ~1500-2000 LOC. Plus codegen: SSE direct-send variant ctor factory registry + per-variant gob.Register init() emission + cross-module variant-vs-enum coherence = another 800-1200 LOC.",
           "Cabal test will need ~20-30 spec updates because compile-time fixtures in test/Sky/Build/*Spec.hs assert on emitted Go code shape. Plan does not budget cabal-suite delta.",
-          "Browser-cached SSE patches reference msgName strings derived from msgDisplayName. Mid-deploy, a tab open with the OLD client-side cache will __sky_send msg names that DON'T match the NEW server's variant ctor registry. Cloud Run rolling deploys (skydeploy default) will see 4xx 'unknown Msg constructor' for every in-flight session post-deploy. Plan's 'dual-decoder shim' covers gob session round-trip but NOT wire-protocol cross-version compatibility. Production cutover risk.",
+          "Browser-cached SSE patches reference msgName strings derived from msgDisplayName. Mid-deploy, a tab open with the OLD client-side cache will __sky_send msg names that DON'T match the NEW server's variant ctor registry. Cloud Run rolling deploys (a private deploy platform default) will see 4xx 'unknown Msg constructor' for every in-flight session post-deploy. Plan's 'dual-decoder shim' covers gob session round-trip but NOT wire-protocol cross-version compatibility. Production cutover risk.",
           "Pilot isolation (Std.Ui.Element only) is not isolatable. Std.Ui.Element transitively contains Msg in callbacks (`Msg` parameter). Migrating just Element forces partial migration of every Msg ADT in every app. There is no per-ADT migration toggle — the type-of-Msg parameter has to match.",
           "P5 'cleanup' phase says SkyADT alias remains 'for external FFI compat'. Type-alias to what? If variants ARE the canonical shape, SkyADT alias has no concrete backing — it'd be `type SkyADT = struct{Tag int; SkyName string; Fields []any}` floating. Any user FFI module type-asserting `value.(rt.SkyADT)` will fail at runtime when the value is a `Foo_V[Bar]` interface implementor. The alias preserves only the SOURCE-LEVEL Go type name, not runtime structural compatibility. Plan misrepresents this.",
           "v0.17 architectural-close session (in progress, mandate #677) is the same surface — this RFC is being grilled INSIDE that mandate. The Judge in §0 protocol will reject 'sealed iface for one ADT family' as not closing T1 leak class (variant Msg payload IS the T1-leak surface — eraseTypeParams in #644). The fundamental incoherence between this RFC's incremental phasing and the AUTONOMOUS goal-fidelity rule is unaddressed."

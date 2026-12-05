@@ -88,7 +88,7 @@ Files changed: ...
 Test evidence (paste tail of test output):
 Example sweep evidence:
 Verification scripts evidence:
-Live deploy evidence (skydeploy if applicable):
+Live deploy evidence (a private deploy platform if applicable):
 ```
 
 ### 4. Head Arbitrator — spawned ONLY on agent disagreement

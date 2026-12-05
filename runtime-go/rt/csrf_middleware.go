@@ -64,6 +64,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"sky-app/rt/procenv"
 )
 
 // csrfCookieMaxAgeSeconds is the CSRF cookie's lifetime. It MUST outlive the
@@ -159,40 +161,79 @@ func csrfCookieNameForPath(path string) string {
 	return SkyCsrfCookieName
 }
 
-// csrfEnabled — global on/off switch. Default ON. Turned off by
-// `<PREFIX>_CSRF=off|false|0`, which sky.toml's `[security] csrf =
-// false` seeds. Opt-out for very specific cases (purely-stateless
-// API, every endpoint reads via Bearer auth instead).
+// csrfEnabled — global on/off switch. Default ON. Turned off only in code:
+// `Sky.Config.withCsrf False` (or Std.App's `csrf = False`), for a pure-API
+// service authenticated with a Bearer token in Authorization (where the
+// header itself is the CSRF defence). v0.32.6: the environment may only turn
+// it ON. `<PREFIX>_CSRF=off` set by the operator, or seeded from sky.toml's
+// `[security] csrf = false`, is logged once and ignored.
 var csrfEnabled atomic.Bool
 
 func init() {
 	refreshCsrfEnabled()
-	// Re-read after SetEnvPrefix / SetSkyDefault. The generated
-	// init() seeds the sky.toml default AFTER this package's init()
-	// has already run, so without this hook `[security] csrf = false`
-	// would be written to the env too late to be seen — the same
-	// stale-capture that logJSON / logThreshold register for.
+	// Re-read after SetEnvPrefix / SetSkyDefault / ApplyConfig. A
+	// Sky.Config value is applied in main, after this package's init()
+	// has already run, so without this hook `withCsrf False` would be
+	// seen too late.
 	onEnvPrefixChange(refreshCsrfEnabled)
 }
 
-// refreshCsrfEnabled (re-)reads the CSRF switch from the environment.
-//
-// `<PREFIX>_CSRF=off|false|0` disables the global CSRF middleware
-// before the first request lands. Intended for pure-API services
-// authenticated via Bearer in Authorization (where the header itself
-// acts as the CSRF defence — cross-origin browsers can't add custom
-// headers without preflight).
+// refreshCsrfEnabled (re-)reads the CSRF switch (csrfCodeSetting).
 //
 // Default-secure: any other value, including unset, keeps CSRF ON.
 // That is why this assigns both branches rather than only clearing —
 // a re-read must be able to restore the default, not just drop it.
 func refreshCsrfEnabled() {
-	switch strings.ToLower(skyGetenv("CSRF")) {
-	case "off", "false", "0":
-		csrfEnabled.Store(false)
-	default:
-		csrfEnabled.Store(true)
+	csrfEnabled.Store(!csrfOffInCode(skyEnvName("CSRF"), skyGetenv("CSRF")))
+}
+
+var csrfEnvIgnoredLogged sync.Once
+
+// csrfOffInCode reports whether CSRF is turned off, and only a code builder
+// can turn it off: Sky.Config.withCsrf False records "off" as the builder's
+// value (procenv Applied, kept even when the operator set the variable:
+// sky_config.go configCodeFirst). The environment may only turn CSRF ON: an
+// operator value that is not off wins over the code's off, and an off value
+// from the operator's env (with no code off) is logged once and ignored. name
+// is skyEnvName("CSRF") and value skyGetenv("CSRF"), passed by the caller so
+// the config-surface census sees the read.
+func csrfOffInCode(name, value string) bool {
+	StackGuard()
+	codeOff := false
+	if code, ok := procenv.AppliedValue(name); ok {
+		codeOff = csrfValueOff(code)
 	}
+	src, ownValue := procenv.SourceOf(name)
+	operator := strings.TrimSpace(value)
+	if ownValue && src != procenv.Seeded {
+		// The builder's own value, not the operator's. A seeded value (an
+		// older sky.toml seed) is treated like the operator's: it may not
+		// turn CSRF off either.
+		operator = ""
+	}
+	if codeOff {
+		// The environment may turn security on: an operator value that is
+		// not an off spelling keeps CSRF on.
+		return operator == "" || csrfValueOff(operator)
+	}
+	if operator != "" && csrfValueOff(operator) {
+		csrfEnvIgnoredLogged.Do(func() {
+			logEmit(logLevelWarn, "warn",
+				name+"="+operator+" is ignored: CSRF protection is turned off only in code "+
+					"(Sky.Config.withCsrf False, or Std.App's csrf = False); the environment may only turn it on",
+				nil)
+		})
+	}
+	return false
+}
+
+// csrfValueOff reports an off spelling of the CSRF switch.
+func csrfValueOff(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "off", "false", "0":
+		return true
+	}
+	return false
 }
 
 // SetCsrfEnabled toggles the global CSRF middleware. Tests use it for
@@ -259,6 +300,7 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 // A nil isPage keeps the 403 for every failure.
 func csrfMiddlewareWithPages(next http.Handler, isPage func(*http.Request) bool) http.Handler {
 	reject := func(w http.ResponseWriter, r *http.Request, status, reason string) {
+		StackGuard()
 		if isPage != nil && isNativeFormPost(r) && isPage(r) {
 			pagePostRedirect(w, r)
 			return
@@ -266,6 +308,7 @@ func csrfMiddlewareWithPages(next http.Handler, isPage func(*http.Request) bool)
 		csrfReject(w, status, reason)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		StackGuard()
 		if !csrfEnabled.Load() {
 			next.ServeHTTP(w, r)
 			return
@@ -286,7 +329,7 @@ func csrfMiddlewareWithPages(next http.Handler, isPage func(*http.Request) bool)
 		// read the token nor set the header without a CORS preflight the server
 		// must approve. So such a request cannot be a CSRF vector — exempt it so
 		// JSON / Bearer APIs work out of the box, without disabling CSRF
-		// globally (SKY_CSRF=off) or per-route (WithoutCsrf). Cookie-session
+		// globally (Sky.Config.withCsrf False) or per-route (WithoutCsrf). Cookie-session
 		// browser POSTs (no Authorization header) stay fully protected. This is
 		// the standard framework exemption (Django REST / Rails).
 		if r.Header.Get("Authorization") != "" {
@@ -417,17 +460,19 @@ func csrfMiddlewareWithPages(next http.Handler, isPage func(*http.Request) bool)
 		// `X-Sky-Csrf` header first (Sky.Live JS sets this on
 		// every fetch). Fall back to a `__sky_csrf` form field for
 		// traditional Sky.Http.Server HTML-form POSTs that don't
-		// run JS. The form-field path calls `ParseForm` which
-		// caches the parse on the request, so downstream
-		// `r.FormValue("…")` reads still work.
+		// run JS. The form-field read never consumes the body
+		// (uploads.go csrfFormToken): a url-encoded body is put
+		// back whole, and a multipart body starts the one parse the
+		// handler goes on with, bounded before the route is known.
+		// (It used to call r.FormValue, which parsed a multipart body
+		// whole into memory and temporary files, past the route's
+		// limit, and left the handler an empty body.)
 		submitted := r.Header.Get(SkyCsrfHeaderName)
 		if submitted == "" {
-			ct := r.Header.Get("Content-Type")
-			isFormEncoded := strings.HasPrefix(ct, "application/x-www-form-urlencoded") ||
-				strings.HasPrefix(ct, "multipart/form-data")
-			if isFormEncoded {
-				_ = r.ParseForm()
-				submitted = r.FormValue("__sky_csrf")
+			var ok bool
+			r, submitted, ok = csrfFormToken(w, r)
+			if !ok {
+				return
 			}
 		}
 		// sendBeacon path — see csrfTokenFromJSONBody. navigator.sendBeacon
@@ -486,16 +531,19 @@ func (w *csrfCookieWriter) decide(sniff []byte) {
 }
 
 func (w *csrfCookieWriter) WriteHeader(code int) {
+	StackGuard()
 	w.decide(nil)
 	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *csrfCookieWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	w.decide(b)
 	return w.ResponseWriter.Write(b)
 }
 
 func (w *csrfCookieWriter) Flush() {
+	StackGuard()
 	w.decide(nil)
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
@@ -508,6 +556,7 @@ func (w *csrfCookieWriter) Unwrap() http.ResponseWriter { return w.ResponseWrite
 // Hijack hands the connection over (a WebSocket upgrade). No response
 // headers follow, so no cookie is set.
 func (w *csrfCookieWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	StackGuard()
 	w.decided = true
 	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
 		return h.Hijack()
@@ -652,7 +701,7 @@ func csrfReject(w http.ResponseWriter, status, reason string) {
 	// requests. An API caller either sends an Authorization header (auto-
 	// exempt), or the route is declared as an API route in Sky
 	// (`Server.api` / `Live.api` / `App.api`, which exempt it), or the app
-	// sets SKY_CSRF=off. It names what a Sky program writes, never the Go
+	// turns CSRF off in code (`Sky.Config.withCsrf False`). It names what a Sky program writes, never the Go
 	// function behind it (csrfRejectHint).
 	body, _ := json.Marshal(struct {
 		Status string `json:"status"`
@@ -667,7 +716,7 @@ func csrfReject(w http.ResponseWriter, status, reason string) {
 const csrfRejectHint = "CSRF guards cookie-session browser POSTs. API clients: send an Authorization header (auto-exempt), " +
 	"or declare the route as an API route: Server.api \"POST /path\" handler in Sky.Http.Server, " +
 	"Live.api or App.api \"POST /path\" handler in a Sky.Live or Std.App app. " +
-	"SKY_CSRF=off turns the check off for the whole app."
+	"Sky.Config.withCsrf False turns the check off for the whole app (code only; SKY_CSRF=off is ignored)."
 
 // csrfBuiltinExemption is one CSRF exemption the runtime itself declares,
 // keyed by METHOD + path like a user exemption (csrfExemption). `prefix`
@@ -1109,17 +1158,20 @@ func (c *csrfPrivateWriter) mark() {
 }
 
 func (c *csrfPrivateWriter) WriteHeader(code int) {
+	StackGuard()
 	c.mark()
 	c.ResponseWriter.WriteHeader(code)
 }
 
 func (c *csrfPrivateWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	c.mark()
 	return c.ResponseWriter.Write(b)
 }
 
 // Flush keeps http.Flusher for the SSE handlers behind the middleware.
 func (c *csrfPrivateWriter) Flush() {
+	StackGuard()
 	c.mark()
 	if f, ok := c.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
@@ -1128,6 +1180,7 @@ func (c *csrfPrivateWriter) Flush() {
 
 // Hijack keeps http.Hijacker for a WebSocket upgrade behind the middleware.
 func (c *csrfPrivateWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	StackGuard()
 	c.marked = true
 	if h, ok := c.ResponseWriter.(http.Hijacker); ok {
 		return h.Hijack()

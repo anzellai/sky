@@ -681,6 +681,10 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "sqrt2",
             "tanh",
             "trunc",
+            "wrapAdd",
+            "wrapSub",
+            "wrapMul",
+            "wrapNegate",
         ],
     ),
     (
@@ -751,6 +755,15 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "use",
             "csrfIssue",
             "csrfVerify",
+            // v0.32.6 request limits and security helpers.
+            "withMaxBody",
+            "withMaxUpload",
+            "crossSitePost",
+            "uploads",
+            "clientIp",
+            "headerValues",
+            "redirectLocal",
+            "clearLiveSession",
         ],
     ),
     (
@@ -928,6 +941,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "loadEnv",
             "setenv",
             "unsetenv",
+            "isProduction",
         ],
     ),
     (

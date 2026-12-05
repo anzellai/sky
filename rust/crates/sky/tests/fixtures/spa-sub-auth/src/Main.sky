@@ -12,15 +12,20 @@ module Main exposing (main)
 --     streams "public" only, and u1's cookie streams "user:u1" but never
 --     "user:u2".
 --   * `Post text` publishes to the poster's own topic.
+--   * The per-user topics are members of a typed family (`PubSub.topicOf uid
+--     users` is "user:<uid>"): the string API refuses a topic computed at run
+--     time (`[E2019]`, v0.32.6).
 
 import Sky.Core.Prelude exposing (..)
-import Sky.Core.Error exposing (Error)
+import Sky.Core.Error as Error exposing (Error)
 import Sky.Core.File as File
 import Sky.Core.List as List
 import Sky.Core.Task as Task
 import Std.App as App
 import Std.Cmd as Cmd
 import Std.Sub as Sub
+import Std.Codec as Codec
+import Std.PubSub as PubSub exposing (TopicFamily)
 import Std.Ui as Ui exposing (Element)
 
 type alias Session =
@@ -35,6 +40,12 @@ type Msg
     = LogIn String
     | Post String
     | GotPush String
+    | GotUserPush (Result Error String)
+
+
+users : TopicFamily String
+users =
+    PubSub.topicFamily "user" Codec.string
 
 
 init : () -> ( Model, Cmd Msg )
@@ -64,13 +75,37 @@ update msg model =
                     let
                         _ = Task.run (persist text)
                     in
-                        ( model, Cmd.publish ("user:" ++ s.userId) text )
+                        ( model
+                        , Cmd.publishTo (PubSub.topicOf s.userId users) text
+                        )
 
                 Nothing ->
                     ( model, Cmd.none )
 
         GotPush text ->
             ( { model | feed = text :: model.feed }, Cmd.none )
+
+        GotUserPush (Ok text) ->
+            ( { model | feed = text :: model.feed }, Cmd.none )
+
+        GotUserPush (Err _) ->
+            ( model, Cmd.none )
+
+
+-- The guard runs before every server arm (v0.32.6): `LogIn` is the sign-in,
+-- open to anyone; `Post` needs a signed-in session.
+guard : Msg -> Model -> Result Error ()
+guard msg model =
+    case ( msg, model.session ) of
+
+        ( LogIn _, _ ) ->
+            Ok ()
+
+        ( _, Just _ ) ->
+            Ok ()
+
+        ( _, Nothing ) ->
+            Err Error.permissionDenied
 
 
 view : Model -> Element Msg
@@ -85,7 +120,7 @@ subscriptions model =
         Just s ->
             Sub.batch
                 [ Sub.subscribeTopic "public" GotPush
-                , Sub.subscribeTopic ("user:" ++ s.userId) GotPush
+                , Sub.subscribeTo (PubSub.topicOf s.userId users) GotUserPush
                 ]
 
         Nothing ->
@@ -100,6 +135,7 @@ appDef =
         , subscriptions = subscriptions
         }
         |> App.withNotFound ()
+        |> App.withGuard guard
 
 
 main : Task Error ()

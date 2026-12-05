@@ -191,8 +191,312 @@ fn verified_model_decl(
     )
 }
 
-/// True when a model field's resolved type is nominally `Session` or
-/// `Maybe Session` — the identity projection the signed session carries. Mirrors
+/// The `App.withSession "<field>"` of the synthesised entry (v0.32.6): the
+/// model field that holds the signed-in session. The App→Spa synthesis carries
+/// the builder into the `spaServerConfig_` boot task as written
+/// (`… |> App.withSession "session"`). `Ok(None)` when the app does not call
+/// it; an `Err` when its argument is not a string literal (the split must
+/// know the field when it generates the backend).
+fn declared_session_field(db: &SkyDatabase, entry: ModuleId) -> Result<Option<String>, String> {
+    let file = db.module_parse(entry).tree();
+    let Some(cfg) = file
+        .decls()
+        .find(|d| decl_name(d).as_deref() == Some("spaServerConfig_"))
+    else {
+        return Ok(None);
+    };
+    let text = cfg.syntax().text().to_string();
+    let mut found: Option<String> = None;
+    let mut from = 0;
+    while let Some(off) = text[from..].find(".withSession") {
+        let at = from + off + ".withSession".len();
+        from = at;
+        // `.withSessionLifetime` and the like are other builders.
+        if text[at..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        // The synthesis parenthesises a one-line argument (`("session")`).
+        let mut rest = text[at..].trim_start();
+        while let Some(r) = rest.strip_prefix('(') {
+            rest = r.trim_start();
+        }
+        let lit = rest
+            .strip_prefix('"')
+            .and_then(|r| r.split_once('"'))
+            .map(|(name, _)| name.to_string())
+            .filter(|n| {
+                n.starts_with(|c: char| c.is_ascii_lowercase())
+                    && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+        match lit {
+            // The last call wins, as at run time.
+            Some(n) => found = Some(n),
+            None => {
+                return Err(
+                    "`App.withSession` needs the model field's name as a string literal \
+                     (`App.withSession \"session\"`) in a client (Sky.Spa) build: the split \
+                     reads it when it generates the backend"
+                        .to_string(),
+                )
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The declared type of the model: the alias `update`'s annotation names for
+/// its model parameter (`update : Msg -> Model -> …`), else the first element
+/// of `init`'s result (`init : … -> ( Model, Cmd Msg )`), resolved by the HIR
+/// resolver to its declaration (`(module, alias name)`). `None` when neither is
+/// annotated or the type is not a declared alias.
+fn model_alias_decl(
+    db: &SkyDatabase,
+    update_module: ModuleId,
+    upd_name: &str,
+    entry: ModuleId,
+) -> Option<(ModuleId, String)> {
+    // The report may qualify the name (`Main.update`); the annotation is bare.
+    let upd_name = upd_name.rsplit('.').next().unwrap_or(upd_name);
+    // (module, annotated name, which `->` segment, from the end?)
+    let tries: [(ModuleId, &str, usize, bool); 3] = [
+        (update_module, upd_name, 1, false),
+        (update_module, "init", 0, true),
+        (entry, "init", 0, true),
+    ];
+    for (m, name, seg, from_end) in tries {
+        let src = db.module_parse(m).syntax().text().to_string();
+        let Some(anno) =
+            db.module_parse(m).tree().decls().find(|d| {
+                decl_kind(d) == DeclKind::TypeAnno && decl_name(d).as_deref() == Some(name)
+            })
+        else {
+            continue;
+        };
+        let r = anno.syntax().text_range();
+        let (a, b) = (usize::from(r.start()), usize::from(r.end()));
+        let Some(colon) = src[a..b].find(':') else {
+            continue;
+        };
+        let segs = top_level_arrow_segments(&src, a + colon + 1, b);
+        let pick = if from_end {
+            segs.len().checked_sub(1 + seg).and_then(|i| segs.get(i))
+        } else {
+            segs.get(seg)
+        };
+        let Some(&(sa, sb)) = pick else { continue };
+        if let Some(found) = first_type_def_in(db, m, sa, sb).and_then(|d| alias_decl_of(db, d, 0))
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// The byte ranges of the top-level `->`-separated parts of `src[from..to]`.
+fn top_level_arrow_segments(src: &str, from: usize, to: usize) -> Vec<(usize, usize)> {
+    let b = src.as_bytes();
+    let mut out = Vec::new();
+    let (mut depth, mut start, mut i) = (0i32, from, from);
+    while i < to {
+        match b[i] {
+            b'(' | b'{' | b'[' => depth += 1,
+            b')' | b'}' | b']' => depth -= 1,
+            b'-' if depth == 0 && b.get(i + 1) == Some(&b'>') => {
+                out.push((start, i));
+                start = i + 2;
+                i += 2;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push((start, to));
+    out
+}
+
+/// The declaration of the first type name written in `src[a..b]` of module
+/// `m`, by the resolver's type occurrences (never by bare name).
+fn first_type_def_in(db: &SkyDatabase, m: ModuleId, a: usize, b: usize) -> Option<DefId> {
+    db.resolve(m)
+        .type_occs
+        .iter()
+        .filter(|o| (o.span.range.0 as usize) >= a && (o.span.range.1 as usize) <= b)
+        .min_by_key(|o| o.span.range.0)
+        .map(|o| o.con)
+}
+
+/// The record alias `def` names, following an alias of an alias
+/// (`type alias Model = State.Model`).
+fn alias_decl_of(db: &SkyDatabase, def: DefId, depth: usize) -> Option<(ModuleId, String)> {
+    if depth > 8 {
+        return None;
+    }
+    let loc = db.def_loc(def)?;
+    if loc.module.index() == u32::MAX {
+        return None;
+    }
+    let name = loc.name.as_str().to_string();
+    let res = db.resolve(loc.module);
+    if res.field_decls.iter().any(|f| f.alias.as_str() == name) {
+        return Some((loc.module, name));
+    }
+    // An alias of another alias: the one type its body names.
+    let file = db.module_parse(loc.module).tree();
+    let d = file.decls().find(|d| {
+        decl_kind(d) == DeclKind::Alias && decl_name(d).as_deref() == Some(name.as_str())
+    })?;
+    let r = d.syntax().text_range();
+    let src = db.module_parse(loc.module).syntax().text().to_string();
+    let (a, b) = (usize::from(r.start()), usize::from(r.end()));
+    let eq = a + src[a..b].find('=')?;
+    let next = first_type_def_in(db, loc.module, eq, b)?;
+    alias_decl_of(db, next, depth + 1)
+}
+
+/// For each field of the record alias `(m, alias)`: its name and the
+/// declaration of its head type, `Maybe` unwrapped (`session : Maybe Session`
+/// gives the `Session` declaration), by the resolver's type occurrences. The
+/// head is `None` for a field whose type is not one plain type name (`List
+/// Session`, a record, a function, `Maybe (Dict …)`).
+fn declared_field_heads(
+    db: &SkyDatabase,
+    m: ModuleId,
+    alias: &str,
+) -> Vec<(String, Option<DefId>)> {
+    let src = db.module_parse(m).syntax().text().to_string();
+    let res = db.resolve(m);
+    let mut out = Vec::new();
+    for f in res.field_decls.iter().filter(|f| f.alias.as_str() == alias) {
+        let head = f.ty_span.and_then(|sp| {
+            let (a, b) = (sp.range.0 as usize, sp.range.1 as usize);
+            let text = src.get(a..b)?;
+            // Skip one leading `Maybe`, then any `(`.
+            let mut at = text.len() - text.trim_start().len();
+            let after_maybe = text[at..].strip_prefix("Maybe");
+            if let Some(rest) = after_maybe {
+                if rest.starts_with(|c: char| c.is_whitespace() || c == '(') {
+                    at = text.len() - rest.len();
+                }
+            }
+            while text[at..].starts_with(|c: char| c.is_whitespace() || c == '(') {
+                at += 1;
+            }
+            let start = a + at;
+            let occ = res
+                .type_occs
+                .iter()
+                .filter(|o| (o.span.range.0 as usize) >= start && (o.span.range.1 as usize) <= b)
+                .min_by_key(|o| o.span.range.0)?;
+            let (oa, ob) = (occ.span.range.0 as usize, occ.span.range.1 as usize);
+            // Only a qualifier may sit before the name, and only closing
+            // parentheses after it: one plain type name.
+            let before = src.get(start..oa)?;
+            let after = src.get(ob..b)?;
+            let plain = before
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+                && after.chars().all(|c| c.is_whitespace() || c == ')');
+            plain.then_some(occ.con)
+        });
+        out.push((f.field.as_str().to_string(), head));
+    }
+    out
+}
+
+/// The model fields that hold the signed-in session (v0.32.6), by declaration
+/// identity, never by field set:
+///
+/// * `App.withSession "<field>"` names the field. Its type may be any type
+///   (`user : Maybe User`). A field the model does not have fails the build.
+/// * Without it, every field of the model alias whose declared type is
+///   `Session` / `Maybe Session`, where `Session` is the declaration the
+///   resolver binds (a project or dependency type of that name). A note names
+///   the fields found and the builder that makes the choice explicit.
+///
+/// Before v0.32.6 the split matched a structural row back to an alias by its
+/// field set, so a model field of another alias with the same fields
+/// (`profile : Maybe Profile`, `type alias Profile = { name : String }` beside
+/// `type alias Session = { name : String }`) could be signed as the session,
+/// and the real session field could be missed.
+fn session_field_names(
+    db: &SkyDatabase,
+    entry: ModuleId,
+    update_module: ModuleId,
+    upd_name: &str,
+    report: &SpaPartitionReport,
+    shapes: &ProjectShapes,
+    notes: &mut Vec<String>,
+) -> Result<Vec<String>, String> {
+    let model_names: Vec<&str> = report
+        .model_fields
+        .iter()
+        .map(|f| f.name.as_str())
+        .collect();
+    if let Some(field) = declared_session_field(db, entry)? {
+        if !model_names.contains(&field.as_str()) {
+            return Err(format!(
+                "`App.withSession \"{field}\"` names a field the model does not have. \
+                 The model's fields: {}",
+                model_names.join(", ")
+            ));
+        }
+        return Ok(vec![field]);
+    }
+    let Some((m, alias)) = model_alias_decl(db, update_module, upd_name, entry) else {
+        let bare = upd_name.rsplit('.').next().unwrap_or(upd_name);
+        // Fail closed: a field that looks like a session must not lose its
+        // signature because the model's declaration cannot be found.
+        if let Some(f) = report.model_fields.iter().find(|f| {
+            f.ty.as_ref()
+                .is_some_and(|t| is_session_identity_ty(t, shapes))
+        }) {
+            return Err(format!(
+                "the model field `{}` looks like the signed-in session, but the split cannot \
+                 find the model's declared type. Annotate `{bare}` \
+                 (`{bare} : Msg -> Model -> ( Model, Cmd Msg )`), or name the field with \
+                 `App.withSession \"{}\"`",
+                f.name, f.name
+            ));
+        }
+        return Ok(Vec::new());
+    };
+    let found: Vec<String> = declared_field_heads(db, m, &alias)
+        .into_iter()
+        .filter(|(name, head)| {
+            model_names.contains(&name.as_str())
+                && head.and_then(|d| db.def_loc(d)).is_some_and(|loc| {
+                    loc.name.as_str() == "Session"
+                        && loc.module.index() != u32::MAX
+                        && !hir::is_reserved_sky_namespace(db.module_name(loc.module))
+                })
+        })
+        .map(|(name, _)| name)
+        .collect();
+    if !found.is_empty() {
+        notes.push(format!(
+            "session: the model field(s) {} hold the signed-in session (declared type \
+             `Session`). Name the field with `App.withSession \"{}\"` to make the choice explicit.",
+            found
+                .iter()
+                .map(|f| format!("`{f}`"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            found[0]
+        ));
+    }
+    Ok(found)
+}
+
+/// True when a model field's resolved type LOOKS like `Session` or
+/// `Maybe Session`. Since v0.32.6 it does not choose the session fields
+/// ([`session_field_names`] does, by declaration identity): it only makes the
+/// split fail closed when the model's declaration cannot be found and a field
+/// looks like a session. Mirrors
 /// [`field_ty_codec`]'s nominal-tail match; a structural record row (the solver
 /// expands a record alias to an un-named row) is recovered back to its nominal
 /// name via the project shapes, so `session : Maybe Session` matches whether the
@@ -450,6 +754,51 @@ impl ProjectShapes {
         }
     }
 
+    /// Whether `a` and `b` are the same type, exactly as the free
+    /// [`ty_matches`] decides it, except that a nominal project record
+    /// (`Expense.Expense`, no arguments) also equals its expansion (a
+    /// `Ty::Record` with the same field names and, recursively, the same
+    /// field types). A generic record's declared fields hold type variables,
+    /// which match only a variable, so it equals only an identical type.
+    fn same_ty(&self, a: &ty::Ty, b: &ty::Ty) -> bool {
+        base::ensure_stack(|| {
+            use ty::Ty;
+            match (a, b) {
+                (Ty::App(n, x), Ty::Record(fs, _)) | (Ty::Record(fs, _), Ty::App(n, x))
+                    if x.is_empty() =>
+                {
+                    self.record_key(n.as_str())
+                        .and_then(|k| self.record_field_tys.get(&k))
+                        .is_some_and(|decl| {
+                            decl.len() == fs.len()
+                                && decl.iter().all(|(dn, dt)| {
+                                    fs.iter()
+                                        .find(|(fnm, _)| fnm.as_str() == dn)
+                                        .is_some_and(|(_, ft)| self.same_ty(dt, ft))
+                                })
+                        })
+                }
+                (Ty::App(n1, a1), Ty::App(n2, a2)) => {
+                    ty::nominal::same(n1.as_str(), n2.as_str())
+                        && a1.len() == a2.len()
+                        && a1.iter().zip(a2).all(|(x, y)| self.same_ty(x, y))
+                }
+                (Ty::Tuple(x), Ty::Tuple(y)) => {
+                    x.len() == y.len() && x.iter().zip(y).all(|(p, q)| self.same_ty(p, q))
+                }
+                (Ty::Record(f1, _), Ty::Record(f2, _)) => {
+                    f1.len() == f2.len()
+                        && f1.iter().zip(f2).all(|((n1, t1), (n2, t2))| {
+                            n1.as_str() == n2.as_str() && self.same_ty(t1, t2)
+                        })
+                }
+                (Ty::Var(_), Ty::Var(_)) | (Ty::Unit, Ty::Unit) => true,
+                (Ty::Fun(a1, b1), Ty::Fun(a2, b2)) => self.same_ty(a1, a2) && self.same_ty(b1, b2),
+                _ => false,
+            }
+        })
+    }
+
     fn union_key(&self, name: &str) -> Option<String> {
         self.key_of(name)
             .filter(|k| self.unions.contains_key(*k))
@@ -564,6 +913,10 @@ struct CodecResolver<'a> {
     /// The app opted in to client-held crypto: a device key type is refused on
     /// every wire this resolver builds a codec for.
     device_keys: bool,
+    /// The app's `Std.Session` state type (`App.withSessionState`, #374): it
+    /// never gets a wire codec either. One never-on-wire set with the device
+    /// keys ([`never_on_wire_in`]).
+    session_state: Option<ty::Ty>,
     /// Each user union's constructor payloads, so a key held inside a union
     /// (`type KeyBox = KeyBox Noise.Handshake`) is found (B-2).
     unions: UnionPayloads,
@@ -599,6 +952,7 @@ impl<'a> CodecResolver<'a> {
             synth_stack: Vec::new(),
             external_modules: BTreeSet::new(),
             device_keys: false,
+            session_state: None,
             unions: UnionPayloads::new(),
             named_types: BTreeSet::new(),
             prefer: None,
@@ -606,18 +960,29 @@ impl<'a> CodecResolver<'a> {
     }
 
     fn resolve(&mut self, t: &ty::Ty) -> Result<ResolvedCodec, String> {
-        // `withClientCrypto`: a device-held key never gets a wire codec, whatever
-        // codec binding the project declares for it.
-        if self.device_keys {
-            if let Some(key) = device_key_in(t, &self.unions) {
-                return Err(device_key_wire_error(&key));
-            }
+        // The never-on-wire set: a device-held key (`withClientCrypto`) and the
+        // session state (`withSessionState`) never get a wire codec, whatever
+        // codec binding the project declares for them.
+        if let Some(r) = never_on_wire_in(
+            t,
+            &self.unions,
+            self.device_keys,
+            self.session_state.as_ref(),
+        ) {
+            return Err(r.wire_error());
         }
         // (a) A project-defined `Codec <T>` binding for exactly this type. Use
         // the binding's DECLARED surface for the field type (aliases un-expanded).
         let registry: &'a [CodecBinding] = self.registry;
         for b in registry {
-            if ty_matches(t, &b.coded_ty) {
+            // The solver expands a record alias in the binding's `Codec <T>`
+            // (`codec : Codec Expense` types as `Codec { id : Int, … }`) but
+            // can leave the wire field's type nominal (`Expense.Expense`), so
+            // the exact structural match missed the project's own codec and
+            // fell through to `Codec.auto`, which has no blank for a `Money`
+            // field. `same_ty` also equates a nominal record with its
+            // expansion, field by field and exactly.
+            if ty_matches(t, &b.coded_ty) || self.shapes.same_ty(t, &b.coded_ty) {
                 let surface = match &b.surface {
                     Some(s) => s.clone(),
                     None => {
@@ -693,12 +1058,17 @@ impl<'a> CodecResolver<'a> {
                 });
             }
             // (b'') The stdlib `Error` type — the canonical `Std.Codec.error`
-            // codec. `Error` is a globally auto-imported kernel type, so the
-            // generated field type needs no import; `Codec.error` rides the same
-            // `import Std.Codec as Codec` the primitive codecs assume.
+            // codec, mapped so that every ENCODE passes the value through
+            // `Error.redactForClient` (v0.32.6): a production backend sends an
+            // internal error's kind and a reference id, never its text (the text
+            // goes to the server log). The decode side is unchanged, and the
+            // wasm client never redacts (it is never production). `Error` is a
+            // globally auto-imported kernel type, so the generated field type
+            // needs no import; the codec names `Std.Codec` and `Sky.Core.Error`
+            // through the reserved aliases.
             if tail == "Error" && args.is_empty() {
                 return Ok(ResolvedCodec {
-                    codec: "SpaCodec_.error".to_string(),
+                    codec: SPA_ERROR_WIRE_CODEC.to_string(),
                     surface: "Error".to_string(),
                 });
             }
@@ -752,15 +1122,40 @@ impl<'a> CodecResolver<'a> {
             // (option A). A union nested INSIDE a record is fine — that path is
             // reached via the record blank, not here.
             if let Some(key) = self.shapes.union_key(name.as_str()) {
-                let enum_only = self
-                    .shapes
-                    .unions
-                    .get(&key)
-                    .is_some_and(|ctors| ctors.iter().all(|(_, nullary)| *nullary));
+                let shapes: &'a ProjectShapes = self.shapes;
+                let ctors = shapes.unions.get(&key);
+                let enum_only = ctors.is_some_and(|ctors| {
+                    !ctors.is_empty() && ctors.iter().all(|(_, nullary)| *nullary)
+                });
+                // An ENUM (every constructor nullary) has an exact wire form
+                // the split can write itself: `Codec.enum` with each
+                // constructor's own name as its tag. Both sides of the wire
+                // use this generated codec, so the tag is never read by
+                // anything else, and a tag the decoder does not know is the
+                // codec's own `Err`, never a silent default. Before v0.32.6 a
+                // Msg-arm field of an enum type (`model.category` read by a
+                // server arm) was refused here, although the same enum inside
+                // a record crossed the wire.
+                if enum_only {
+                    if shapes.is_external(&key) {
+                        self.external_modules
+                            .insert(ProjectShapes::module_of(&key).to_string());
+                    }
+                    let pairs: Vec<String> = ctors
+                        .map(|cs| {
+                            cs.iter()
+                                .map(|(c, _)| format!("( {}, \"{c}\" )", shapes.ctor_ref(&key, c)))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    return Ok(ResolvedCodec {
+                        codec: format!("(SpaCodec_.enum [ {} ])", pairs.join(", ")),
+                        surface: shapes.type_ref(&key),
+                    });
+                }
                 return Err(bare_union_no_codec_msg(
                     &self.shapes.display(&key),
                     &render_ty(t),
-                    enum_only,
                 ));
             }
         }
@@ -1100,15 +1495,10 @@ fn no_codec_msg(surface: &str) -> String {
     )
 }
 
-/// The actionable error for a bare top-level union that `Codec.auto` cannot
-/// decode across the wire. An enum (every constructor nullary) is named as
-/// one, with the `Codec.enum` binding that carries it.
-fn bare_union_no_codec_msg(name: &str, surface: &str, enum_only: bool) -> String {
-    if enum_only {
-        return format!(
-            "no codec for a field of type `{surface}` — `Codec.auto` cannot DECODE a bare union across the Sky.Spa wire, an enum included (only a record's FIELDS decode an ADT). Define a top-level `Codec {name}` binding in the project (spa-split copies it into Shared): for an enum, `Codec.enum [ ( Ctor, \"ctor\" ), … ]`. Or carry the value inside a record."
-        );
-    }
+/// The actionable error for a bare top-level data-carrying union that
+/// `Codec.auto` cannot decode across the wire. An enum (every constructor
+/// nullary) never reaches it: the split writes its `Codec.enum` itself.
+fn bare_union_no_codec_msg(name: &str, surface: &str) -> String {
     format!(
         "no codec for a field of type `{surface}` — `Codec.auto` cannot DECODE a bare data-carrying union across the Sky.Spa wire (only a record's FIELDS decode an ADT). Define a top-level `Codec {name}` binding in the project (spa-split copies it into Shared), or carry the value inside a record."
     )
@@ -1616,6 +2006,7 @@ pub(crate) fn embeds_whole_model_response(
 /// `Sky.Core.Secret`.
 const DEVICE_KEY_TYPES: &[&str] = &[
     "Std.Crypto.Kx.SecretKey",
+    "Std.Crypto.Kx.Hybrid.SecretKey",
     "Std.Crypto.Sign.SecretKey",
     "Std.Crypto.Noise.Handshake",
     "Std.Crypto.Noise.Transport",
@@ -1657,31 +2048,124 @@ fn union_payloads(db: &SkyDatabase) -> UnionPayloads {
 /// payload types; a union already on the walk is not entered again, so a
 /// recursive type terminates.
 fn device_key_in(t: &ty::Ty, unions: &UnionPayloads) -> Option<String> {
-    fn walk(t: &ty::Ty, unions: &UnionPayloads, seen: &mut Vec<String>) -> Option<String> {
-        // One level per level of the tree it walks: grow the stack on demand.
+    match never_on_wire_in(t, unions, true, None)? {
+        WireRefusal::DeviceKey(k) => Some(k),
+        WireRefusal::SessionState(_) => None,
+    }
+}
+
+/// A type in the never-on-wire set: what it is, and its name.
+enum WireRefusal {
+    /// A device-held key type (`withClientCrypto`).
+    DeviceKey(String),
+    /// The app's session state (`withSessionState`, #374).
+    SessionState(String),
+}
+
+impl WireRefusal {
+    fn wire_error(&self) -> String {
+        match self {
+            WireRefusal::DeviceKey(k) => device_key_wire_error(k),
+            WireRefusal::SessionState(s) => format!(
+                "`{s}` is the app's session state (`App.withSessionState`), and it never \
+                 crosses between client and server. Read it in a server branch with \
+                 `Session.get` and send only what the page needs"
+            ),
+        }
+    }
+}
+
+/// The ONE never-on-wire set of the split: the first part of `t` that may
+/// never cross between client and server, or `None`. `device_keys`: the
+/// app's device key types (`withClientCrypto`); `session_state`: the app's
+/// `Std.Session` state type (`withSessionState`). The walk goes through
+/// records, tuples, functions, type arguments and the payloads of the
+/// program's own unions (a key or the state inside `type Box = Box K` is
+/// found too).
+fn never_on_wire_in(
+    t: &ty::Ty,
+    unions: &UnionPayloads,
+    device_keys: bool,
+    session_state: Option<&ty::Ty>,
+) -> Option<WireRefusal> {
+    struct Walk<'a> {
+        unions: &'a UnionPayloads,
+        device_keys: bool,
+        session_state: Option<&'a ty::Ty>,
+    }
+    impl Walk<'_> {
+        fn go(&self, t: &ty::Ty, seen: &mut Vec<String>) -> Option<WireRefusal> {
+            // One level per level of the tree it walks: grow the stack on demand.
+            base::ensure_stack(|| {
+                if let Some(s) = self.session_state {
+                    if ty::session_state::is_state_type(t, s) {
+                        return Some(WireRefusal::SessionState(t.render_pretty()));
+                    }
+                }
+                match t {
+                    ty::Ty::App(name, args) => {
+                        let n = name.as_str();
+                        if self.device_keys && DEVICE_KEY_TYPES.contains(&n) {
+                            return Some(WireRefusal::DeviceKey(n.to_string()));
+                        }
+                        if let Some(k) = args.iter().find_map(|a| self.go(a, seen)) {
+                            return Some(k);
+                        }
+                        if seen.iter().any(|s| s == n) {
+                            return None;
+                        }
+                        let payloads = self.unions.get(n)?;
+                        seen.push(n.to_string());
+                        payloads.iter().find_map(|p| self.go(p, seen))
+                    }
+                    ty::Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| self.go(t, seen)),
+                    ty::Ty::Tuple(items) => items.iter().find_map(|t| self.go(t, seen)),
+                    ty::Ty::Fun(a, b) => self.go(a, seen).or_else(|| self.go(b, seen)),
+                    _ => None,
+                }
+            })
+        }
+    }
+    if !device_keys && session_state.is_none() {
+        return None;
+    }
+    Walk {
+        unions,
+        device_keys,
+        session_state,
+    }
+    .go(t, &mut Vec::new())
+}
+
+/// Does a model field hold a `Secret` or a `Std.Crypto` secret key or
+/// protocol state anywhere in its type (resolved type, else the surface
+/// name)? Such a field is refused from the model of a client app (#374).
+fn field_holds_secret(f: &ModelFieldTy) -> bool {
+    fn secret_name(n: &str) -> bool {
+        let tail = n.rsplit('.').next().unwrap_or(n);
+        n == "Sky.Core.Secret.Secret"
+            || (n == "Secret")
+            || DEVICE_KEY_TYPES.contains(&n)
+            || tail == "SecretKey"
+            || ["Noise.Handshake", "Noise.Transport", "Cpace.Pending"]
+                .iter()
+                .any(|q| n == *q || n.ends_with(&format!(".{q}")))
+    }
+    fn walk(t: &ty::Ty) -> bool {
         base::ensure_stack(|| match t {
-            ty::Ty::App(name, args) => {
-                let n = name.as_str();
-                if DEVICE_KEY_TYPES.contains(&n) {
-                    return Some(n.to_string());
-                }
-                if let Some(k) = args.iter().find_map(|a| walk(a, unions, seen)) {
-                    return Some(k);
-                }
-                if seen.iter().any(|s| s == n) {
-                    return None;
-                }
-                let payloads = unions.get(n)?;
-                seen.push(n.to_string());
-                payloads.iter().find_map(|p| walk(p, unions, seen))
-            }
-            ty::Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| walk(t, unions, seen)),
-            ty::Ty::Tuple(items) => items.iter().find_map(|t| walk(t, unions, seen)),
-            ty::Ty::Fun(a, b) => walk(a, unions, seen).or_else(|| walk(b, unions, seen)),
-            _ => None,
+            ty::Ty::App(n, args) => secret_name(n.as_str()) || args.iter().any(walk),
+            ty::Ty::Record(fs, _) => fs.iter().any(|(_, x)| walk(x)),
+            ty::Ty::Tuple(xs) => xs.iter().any(walk),
+            _ => false,
         })
     }
-    walk(t, unions, &mut Vec::new())
+    match &f.ty {
+        Some(t) => walk(t),
+        None => f
+            .ty_name
+            .split(|c: char| !c.is_alphanumeric() && c != '.' && c != '_')
+            .any(secret_name),
+    }
 }
 
 /// The refusal for a device-held key on the client/server wire.
@@ -3326,17 +3810,19 @@ fn resolve_wire_field(
     resolver: &mut CodecResolver,
     arg_prefer: &HashMap<String, String>,
 ) -> Result<(), String> {
-    if resolver.device_keys {
-        if let Some(key) =
-            f.ty.as_ref()
-                .and_then(|t| device_key_in(t, &resolver.unions))
-        {
-            return Err(format!(
-                "branch `{name}`, field `{}`: {}",
-                f.name,
-                device_key_wire_error(&key)
-            ));
-        }
+    if let Some(r) = f.ty.as_ref().and_then(|t| {
+        never_on_wire_in(
+            t,
+            &resolver.unions,
+            resolver.device_keys,
+            resolver.session_state.as_ref(),
+        )
+    }) {
+        return Err(format!(
+            "branch `{name}`, field `{}`: {}",
+            f.name,
+            r.wire_error()
+        ));
     }
     if f.codec.is_none() {
         let t = f.ty.clone().ok_or_else(|| {
@@ -3717,7 +4203,8 @@ fn render_auto_codec_defs(auto_records: &BTreeMap<String, AutoRecord>) -> String
              {blank}\n\n\n\
              auto{name}Codec_ : SpaCodec_.Codec {coded}\n\
              auto{name}Codec_ =\n    \
-             SpaCodec_.auto blank{name}_\n\n\n"
+             {redacting}\n\n\n",
+            redacting = redacting_codec(&format!("(SpaCodec_.auto blank{name}_)"))
         ));
     }
     out
@@ -5026,7 +5513,8 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     let client_result_map = build_client_result_map(&db, &check_ids, &report.client_result);
     let mut resolver = CodecResolver::new(&registry, &shapes);
     resolver.device_keys = report.client_crypto;
-    if report.client_crypto {
+    resolver.session_state = report.session_state.as_ref().map(|d| d.ty.clone());
+    if report.client_crypto || report.session_state.is_some() {
         resolver.unions = union_payloads(&db);
     }
     // `withClientCrypto`: the model fields the first paint and the saved model
@@ -5196,12 +5684,26 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             .flat_map(|(_, io)| io.write_fields.iter().cloned())
             .collect();
         let mut out: Vec<SessionProjField> = Vec::new();
+        let session_names = session_field_names(
+            &db,
+            entry,
+            update_module,
+            &upd_name,
+            &report,
+            &shapes,
+            &mut notes,
+        )?;
         for f in &report.model_fields {
             let Some(t) = &f.ty else { continue };
-            if !is_session_identity_ty(t, &shapes) {
+            if !session_names.contains(&f.name) {
                 continue;
             }
             if !(any_writes_whole || written.contains(&f.name)) {
+                warnings.push(format!(
+                    "session: the model field `{}` holds the session, but no server branch \
+                     writes it, so the build signs no session cookie for it",
+                    f.name
+                ));
                 continue;
             }
             let r = resolver.resolve(t).map_err(|e| {
@@ -5218,6 +5720,24 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         }
         out
     };
+
+    // v0.32.6 §7: the authorisation and taint gates, and the trust report.
+    spa_trust_gate(
+        &db,
+        entry,
+        &check_ids,
+        update_module,
+        &upd_name,
+        project_dir,
+        &report,
+        &routes,
+        &shapes,
+        &session_projection
+            .iter()
+            .map(|f| f.name.clone())
+            .collect::<Vec<_>>(),
+        &mut warnings,
+    )?;
 
     // The synthesised blank + `Codec.auto` bodies for every auto-derived record,
     // rendered once here and emitted into `Shared` after the copied types.
@@ -6288,6 +6808,16 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     };
     let settle_plan = build_settle_plan(&db, &check_ids, entry, &report, &model_field_names);
     let wire_hash = wire_schema_hash(&shared_src, &server);
+    // v0.32.6: the server branches a `Ui.onFile` / `Ui.onImage` fills, so
+    // their `/_rpc` routes take the upload limit (see [`rpc_route_line`]).
+    let upload_msgs = {
+        let texts: Vec<String> = check_ids
+            .iter()
+            .map(|m| db.module_parse(*m).syntax().text().to_string())
+            .collect();
+        let names: HashSet<&str> = server.iter().map(|(n, _)| n.as_str()).collect();
+        upload_msg_ctors(&texts, &names)
+    };
     let mut backend_src = gen_backend(
         &file,
         &src,
@@ -6315,7 +6845,10 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         ssr_model_anno(&file, &src).as_deref(),
         &wire_hash,
         returned_scrolls,
+        &upload_msgs,
         &db,
+        report.session_state.is_some(),
+        &forge_arm_families(&report),
     )?;
     // P2 client persistence: the SESSION projection field NAMES threaded into the
     // frontend so the client keeps them from the server-verified SSR seed on
@@ -10738,6 +11271,150 @@ fn routeless_not_found_handler(emit_ssr: bool) -> String {
     )
 }
 
+/// The wire codec of an `Error` in a Sky.Spa RPC answer: `Codec.error`, with
+/// `Error.redactForClient` on the encode side (v0.32.6). In production the
+/// client gets an internal error's kind and a reference id; the server log
+/// gets the full text under the same id. Dev, and `App.withRpcErrorDetail`,
+/// keep the full text (sky-stdlib/Sky/Core/Error.sky).
+pub(crate) const SPA_ERROR_WIRE_CODEC: &str =
+    "(SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error)";
+
+/// Redacts every `Error` inside a value the backend sends to the client
+/// through a codec that does not redact by itself (v0.32.6): the first-paint
+/// model seed and an auto-derived record codec, both `Codec.auto`, whose
+/// reflective encoder wrote an `Error`'s text as it was. Same policy as
+/// [`SPA_ERROR_WIRE_CODEC`] (`Error.redactAllForClient` applies
+/// `Error.redactForClient` at every depth).
+pub(crate) const SPA_REDACT_ALL: &str = "SpaError_.redactAllForClient";
+
+/// `codec` with [`SPA_REDACT_ALL`] on its encode side.
+fn redacting_codec(codec: &str) -> String {
+    format!("SpaCodec_.map (\\spaV_ -> spaV_) {SPA_REDACT_ALL} {codec}")
+}
+
+/// The session state machinery of a backend whose app declares
+/// `App.withSessionState` (#374, runtime-go/rt/session_state.go). Emitted only
+/// then: an app without it gets none of it.
+const SESSION_STATE_SCOPE_DECLS: &str = "\
+-- SESSION STATE (#374, App.withSessionState). Each handler runs in the\n\
+-- request's session state scope: `Session.get` / `Session.update` find the\n\
+-- session of the signed `sky_spa` cookie (verified on the first Session call\n\
+-- only), and a request with no valid cookie gets an anonymous one when it\n\
+-- writes (a page response mints it up front). The handler's task is built\n\
+-- inside the scope (`Task.lazy`).\n\
+spaSessionStateScopeK_ : Bool -> SpaSecret_.Secret -> SpaServer_.Request -> Task Error SpaServer_.Response -> Task Error SpaServer_.Response\n\
+spaSessionStateScopeK_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionStateScope\"\n\n\n\
+spaStateSecretK_ : () -> SpaSecret_.Secret\n\
+spaStateSecretK_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionSecret\"\n\n\n\
+spaStateSecret_ : SpaSecret_.Secret\n\
+spaStateSecret_ =\n\
+\x20   spaStateSecretK_ ()\n\n\n\
+spaStateScope_ : Bool -> SpaServer_.Handler -> SpaServer_.Request -> Task Error SpaServer_.Response\n\
+spaStateScope_ page handler req =\n\
+\x20   spaSessionStateScopeK_ page spaStateSecret_ req (SpaTask_.lazy (\\_ -> handler req) |> SpaTask_.andThen (\\spaInner_ -> spaInner_))\n\n\n\
+-- Boot: opens the session store and turns the state on. In production it\n\
+-- refuses a `memory` store shared by several replicas.\n\
+spaSessionStateBoot_ : () -> Task Error ()\n\
+spaSessionStateBoot_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionStateBoot\"\n\n\n";
+
+/// The body limit of a generated `/_rpc/<Msg>` route that carries no file:
+/// max(1 MiB, the 3,000,000-byte saved-model ceiling), so a whole-model
+/// request always fits (v0.32.6).
+pub(crate) const SPA_RPC_MAX_BODY: u64 = 3_000_000;
+
+/// The upload limit of an upload Msg's route when the app sets no
+/// `App.withMaxUpload` (v0.32.6): 25 MiB.
+pub(crate) const SPA_DEFAULT_MAX_UPLOAD: u64 = 25 * 1024 * 1024;
+
+/// One generated `/_rpc/<Msg>` route of the backend's route list, with its
+/// request limit: `upload` (an Int expression) for a Msg a `Ui.onFile` /
+/// `Ui.onImage` fills, else [`SPA_RPC_MAX_BODY`]. Config only: the
+/// request-limit phase enforces it (`rt.RouteSecurityConfig`).
+fn rpc_route_line(name: &str, handler: &str, upload: Option<&str>) -> String {
+    let limit = match upload {
+        Some(n) => format!("SpaServer_.withMaxUpload ({n})"),
+        None => format!("SpaServer_.withMaxBody {SPA_RPC_MAX_BODY}"),
+    };
+    format!("        , SpaServer_.rpc \"POST /_rpc/{name}\" {handler} |> {limit}")
+}
+
+/// The server branches whose payload a `Ui.onFile` / `Ui.onImage` fills: each
+/// constructor in `server` named in the argument of an `onFile` / `onImage`
+/// (a constructor, a lambda that applies one, a qualified name) in `texts`.
+/// A Msg built through a helper the scan cannot see keeps the plain body
+/// limit; an app that uploads through one sets `App.withMaxBody`.
+pub(crate) fn upload_msg_ctors(texts: &[String], server: &HashSet<&str>) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for text in texts {
+        let b = text.as_bytes();
+        for kw in ["onFile", "onImage"] {
+            let mut from = 0;
+            while let Some(off) = text[from..].find(kw) {
+                let at = from + off;
+                from = at + kw.len();
+                let before_ok = at == 0 || {
+                    let c = b[at - 1];
+                    !(c.is_ascii_alphanumeric() || c == b'_')
+                };
+                let after_ok = b
+                    .get(from)
+                    .is_none_or(|c| !(c.is_ascii_alphanumeric() || *c == b'_'));
+                if !before_ok || !after_ok {
+                    continue;
+                }
+                // The argument: up to a top-level `,` `]` `)` or the line end.
+                let mut depth = 0i32;
+                let mut end = from;
+                while end < b.len() {
+                    match b[end] {
+                        b'(' | b'[' | b'{' => depth += 1,
+                        b')' | b']' | b'}' if depth == 0 => break,
+                        b')' | b']' | b'}' => depth -= 1,
+                        b',' if depth == 0 => break,
+                        b'\n' if depth == 0 => break,
+                        _ => {}
+                    }
+                    end += 1;
+                }
+                for word in text[from..end]
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+                {
+                    let last = word.rsplit('.').next().unwrap_or("");
+                    if server.contains(last) {
+                        out.insert(last.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Each server arm whose static effect set (the partition's transitive
+/// families, the set the trust gate reads) holds a family
+/// [`crate::spa_trust::is_guarded_effect`] guards, mapped to those families,
+/// sorted and comma separated. Several branches of one constructor merge.
+fn forge_arm_families(report: &SpaPartitionReport) -> BTreeMap<String, String> {
+    let mut by_ctor: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for b in report.branches.iter().filter(|b| b.server) {
+        for f in &b.effect_families {
+            if crate::spa_trust::is_guarded_effect(f) {
+                by_ctor
+                    .entry(ctor_name(&b.msg).to_string())
+                    .or_default()
+                    .insert(f.clone());
+            }
+        }
+    }
+    by_ctor
+        .into_iter()
+        .map(|(c, fs)| (c, fs.into_iter().collect::<Vec<_>>().join(",")))
+        .collect()
+}
+
 fn gen_backend(
     file: &SourceFile,
     src: &str,
@@ -10788,8 +11465,22 @@ fn gen_backend(
     // told to reload instead of sending a request the backend cannot read.
     wire_hash: &str,
     returned_scrolls: bool,
+    // v0.32.6: the server branches whose payload a `Ui.onFile` / `Ui.onImage`
+    // fills ([`upload_msg_ctors`]); their routes take the upload limit.
+    upload_msgs: &HashSet<String>,
     // The type world, for the shared `Encodable` check on the first-paint model.
     db: &dyn ty::TyDb,
+    // #374: the app declares `App.withSessionState`. Each RPC, SSR page, init
+    // RPC, sign-out and `App.api` handler then runs in the request's session
+    // state scope, and `main` boots the state. `false`: the backend is
+    // byte-identical to one built before Std.Session existed.
+    session_state: bool,
+    // v0.32.6: each server arm whose static effect set holds a family the
+    // trust gate guards, with those families (sorted, comma separated). Its
+    // handler passes the Msg through `spaForgeArm_` before `update`, so the
+    // `sky fuzz --forge` counter sees the arm even when no span or kernel of
+    // the family counts ([`forge_arm_families`]).
+    forge_arms: &BTreeMap<String, String>,
 ) -> Result<String, String> {
     // Imports: keep every input import EXCEPT Std.Spa (framework, main-only),
     // then add the server-side machinery.
@@ -10810,10 +11501,14 @@ fn gen_backend(
     // never capture or hide a generated reference.
     // Server-internal effect chaining: a chaining branch's handler calls the
     // `Spa_settleServerChain` kernel alias, which needs `Sky.Ffi`.
-    let any_chaining = !push_mode && server.iter().any(|(n, _)| chaining.contains(n));
+    // Push mode (an app with `Cmd.publish` / `Sub.subscribeTopic`) runs both as
+    // well: before v0.32.6 it left them out, so a client-result branch's
+    // handler answered `{}` for a `{ result }` response and did not build, and
+    // a chaining branch answered its first model without running the chain.
+    let any_chaining = server.iter().any(|(n, _)| chaining.contains(n));
     // PATTERN-2: a client-result root's handler runs `spaRunPerform_`, a
     // `Sky.Ffi` kernel alias, so it needs `Sky.Ffi` too.
-    let any_client_result = !push_mode && server.iter().any(|(n, _)| client_result.contains_key(n));
+    let any_client_result = server.iter().any(|(n, _)| client_result.contains_key(n));
     let any_follow = follow
         .map(|(fc, _)| server.iter().any(|(n, _)| fc.branches.contains_key(n)))
         .unwrap_or(false);
@@ -10995,6 +11690,18 @@ fn gen_backend(
                 continue;
             }
             if let Some((ty_label, why)) = codec_auto_unencodable(f, Some(db)) {
+                // A secret in the model is an error (#374): the first paint
+                // would put it in the page. It belongs in the session state.
+                if field_holds_secret(f) {
+                    return Err(format!(
+                        "sky.spa: model field `{}` has type `{}`, which holds a secret. The \
+                         model goes to the browser: the first paint writes it into the page. \
+                         Keep it in `App.withSessionState` (server-only state for each \
+                         session, read with `Session.get` in a server branch), never in the \
+                         model. {}",
+                        f.name, ty_label, why
+                    ));
+                }
                 warnings.push(format!(
                     "model field `{}` has type `{}`, which `Codec.auto` cannot round-trip through the Sky.Spa SSR model embed. {}",
                     f.name, ty_label, why
@@ -11059,6 +11766,33 @@ fn gen_backend(
     // The generated handlers + serverPort + main.
     let mut handlers = String::new();
     let mut routes: Vec<String> = Vec::new();
+    // #374: a handler in the request's session state scope (`page`: a page
+    // response, which mints the anonymous `sky_spa` id up front). Without
+    // `App.withSessionState` the handler is written as before.
+    let scoped = |handler: &str, page: bool| -> String {
+        if session_state {
+            format!(
+                "(spaStateScope_ {} {handler})",
+                if page { "True" } else { "False" }
+            )
+        } else {
+            handler.to_string()
+        }
+    };
+    if session_state {
+        handlers.push_str(SESSION_STATE_SCOPE_DECLS);
+    }
+    // v0.32.6 per-Msg request limits (config only; the request-limit phase
+    // enforces them): an upload Msg's route takes `App.withMaxUpload`'s value
+    // (`spaMaxUpload_`, main.rs synthesize_spa_source), else the default.
+    let upload_limit = if file
+        .decls()
+        .any(|d| decl_name(&d).as_deref() == Some("spaMaxUpload_"))
+    {
+        "spaMaxUpload_".to_string()
+    } else {
+        SPA_DEFAULT_MAX_UPLOAD.to_string()
+    };
     handlers.push_str("badRequest : String -> SpaServer_.Response\nbadRequest msg =\n    SpaServer_.withStatus 400 (SpaServer_.text msg)\n\n\n");
     // Fix 5: the 403 the server-side guard returns when it DENIES a message. A
     // denied `/_rpc/<Msg>` never runs `update` (no effect fires); a denied SSR
@@ -11120,6 +11854,19 @@ fn gen_backend(
         if any_follow {
             handlers.push_str(&render_follow_backend(fc, q));
         }
+    }
+    if server
+        .iter()
+        .any(|(n, _)| forge_arms.contains_key(n.as_str()))
+    {
+        handlers.push_str(
+            "-- The `sky fuzz --forge` arm marker (runtime-go/rt/spa_fuzz.go): returns\n\
+             -- the Msg unchanged and, when the forge counter is on, records that an\n\
+             -- arm reaching a guarded effect family ran past the guard.\n\
+             spaForgeArm_ : String -> String -> msg -> msg\n\
+             spaForgeArm_ =\n\
+             \x20   SpaFfi_.kernel \"Spa_forgeArm\"\n\n\n",
+        );
     }
     if any_client_result {
         handlers.push_str(
@@ -11353,7 +12100,7 @@ fn gen_backend(
     }
     for (name, io) in server {
         let handler = format!("{}Handler", lower_first(name));
-        let route_handler = returned_scroll_route(&handler, returned_scrolls);
+        let route_handler = scoped(&returned_scroll_route(&handler, returned_scrolls), false);
         if name == INIT_RPC {
             // `init`'s command, run on the server (see `plan_init_rpc`): the
             // client `init` asks once, the backend runs `init ()`'s command
@@ -11395,9 +12142,7 @@ fn gen_backend(
                  \x20   in\n\
                  \x20   {answer}\n\n\n"
             ));
-            routes.push(format!(
-                "        , SpaServer_.rpc \"POST /_rpc/{name}\" {route_handler}"
-            ));
+            routes.push(rpc_route_line(name, &route_handler, None));
             continue;
         }
         let req_codec = format!("{}ReqCodec", lower_first(name));
@@ -11470,6 +12215,12 @@ fn gen_backend(
         // The Msg constructor to run (args come from the wire payload). Shared
         // server-leg msg reconstruct (also emitted by the phase-2 fuzzer).
         let ctor_app = emit_ctor_app(name, io, model_fields);
+        // The Msg `update` runs on: through the forge arm marker when the arm
+        // reaches a guarded family (the guard still sees the bare Msg).
+        let update_arg = match forge_arms.get(name.as_str()) {
+            Some(families) => format!("(spaForgeArm_ \"{name}\" \"{families}\" {ctor_app})"),
+            None => ctor_app.clone(),
+        };
         // Server-internal effect chaining: this branch returns a `Cmd.perform`
         // chain that the analysis proved is settle-able server-side. Bind the
         // returned command (not `_`), settle it to a fixpoint via
@@ -11477,13 +12228,13 @@ fn gen_backend(
         // which already carries the UNION over every server-internal continuation
         // arm (spa_partition::compute_server_chaining). Without this the returned
         // `Cmd.perform` would run nowhere and its write silently dropped.
-        let is_chaining = !push_mode && chaining.contains(name);
+        let is_chaining = chaining.contains(name);
         // PATTERN-2 (client-result perform): this branch RUNS its server task and
         // answers with the task RESULT (`result = spaRunPerform_ cmd`); the client
         // dispatches `ResultMsg result`. The response is the single `result` field
         // (the write-set is applied by the result Msg's own client arm), so the
         // write-set model-read below is skipped.
-        let is_client_result = !push_mode && client_result.contains_key(name);
+        let is_client_result = client_result.contains_key(name);
         // SPA-3: a follow-up branch RUNS its returned command — the server
         // performs run here and the follow-up Msgs ride the response.
         let is_follow = !is_chaining
@@ -11572,11 +12323,24 @@ fn gen_backend(
         // out to SSE subscribers) BEFORE the RPC answers; a chaining branch OR a
         // client-result branch binds `cmd` (settle server-side / run the task);
         // otherwise it is discarded (`_`).
+        // A chaining branch publishes what the settled chain left (its
+        // residual command holds every publish of every continuation arm); any
+        // other branch publishes its own returned command, whose perform leaves
+        // the broker ignores (a client-result branch runs them itself).
+        let publish_cmd = if is_chaining {
+            if returned_scrolls {
+                "cmdScroll_"
+            } else {
+                "cmdPush_"
+            }
+        } else {
+            "cmd"
+        };
         let (cmd_binder, answer) = if push_mode {
             (
                 "cmd",
                 format!(
-                    "spaInterpretPublish spaBroker cmd\n\
+                    "spaInterpretPublish spaBroker {publish_cmd}\n\
                      \x20                       |> SpaTask_.andThen (\\_ -> SpaTask_.succeed ({json_resp}))"
                 ),
             )
@@ -11593,7 +12357,13 @@ fn gen_backend(
             let mut extra = if is_chaining {
                 format!(
                     "\n{indent}( mFinal, {} ) =\n{indent}    spaChainSettle_ m2 cmd update\n",
-                    if returned_scrolls { "cmdScroll_" } else { "_" }
+                    if returned_scrolls {
+                        "cmdScroll_"
+                    } else if push_mode {
+                        "cmdPush_"
+                    } else {
+                        "_"
+                    }
                 )
             } else if is_client_result {
                 format!("\n{indent}result =\n{indent}    spaRunPerform_ cmd\n")
@@ -11635,11 +12405,11 @@ fn gen_backend(
             format!(
                 "\x20           case spaGuard_ {ctor_app} {guard_model} of\n\
                  \x20               Err ge ->\n\
-                 \x20                   SpaTask_.succeed (forbidden (SpaError_.toString ge))\n\n\
+                 \x20                   SpaTask_.succeed (forbidden (SpaError_.toString (SpaError_.redactForClient ge)))\n\n\
                  \x20               Ok _ ->\n\
                  \x20                   let\n\
                  \x20                       ( m2, {cmd_binder} ) =\n\
-                 \x20                           update {ctor_app} {guard_model}\n\
+                 \x20                           update {update_arg} {guard_model}\n\
                  {chain_bind_guard}\
                  \x20                   in\n\
                  \x20                   {answer}\n"
@@ -11648,7 +12418,7 @@ fn gen_backend(
             format!(
                 "\x20           let\n\
                  \x20               ( m2, {cmd_binder} ) =\n\
-                 \x20                   update {ctor_app} {guard_model}\n\
+                 \x20                   update {update_arg} {guard_model}\n\
                  {chain_bind_noguard}\
                  \x20           in\n\
                  \x20           {answer}\n"
@@ -11683,8 +12453,12 @@ fn gen_backend(
              \x20       Err e ->\n\
              \x20           SpaTask_.succeed (badRequest (SpaError_.toString e))\n\n\n"
         ));
-        routes.push(format!(
-            "        , SpaServer_.rpc \"POST /_rpc/{name}\" {route_handler}"
+        routes.push(rpc_route_line(
+            name,
+            &route_handler,
+            upload_msgs
+                .contains(name.as_str())
+                .then_some(upload_limit.as_str()),
         ));
     }
     // STATELESS SIGNED SESSION: the framework sign-out endpoint clears `sky_sid`.
@@ -11692,9 +12466,11 @@ fn gen_backend(
     // under the same guard above), so an app with no server-trusted session gains
     // no extra route.
     if !session_proj.is_empty() {
-        routes.push(
-            "        , SpaServer_.rpc \"POST /_rpc/__spaSignOut\" spaSignOutHandler".to_string(),
-        );
+        routes.push(rpc_route_line(
+            "__spaSignOut",
+            &scoped("spaSignOutHandler", false),
+            None,
+        ));
     }
     if push_mode {
         // The SSE push endpoint (topic from the query string, authorised against
@@ -12014,10 +12790,10 @@ fn gen_backend(
             Some(anno) => {
                 let cleared = clear_device_only("m_", device_only);
                 let body = if device_only.is_empty() {
-                    format!("SpaCodec_.toJson (SpaCodec_.auto m_) {cleared}")
+                    format!("SpaCodec_.toJson (SpaCodec_.auto m_) ({SPA_REDACT_ALL} ({cleared}))")
                 } else {
                     handlers.push_str(DEVICE_MODEL_TO_JSON);
-                    format!("spaModelToJson_ ({cleared})")
+                    format!("spaModelToJson_ ({SPA_REDACT_ALL} ({cleared}))")
                 };
                 handlers.push_str(&format!(
                     "-- The first-paint model as JSON (device-held keys written `Nothing`).\n\
@@ -12030,10 +12806,12 @@ fn gen_backend(
             None => {
                 let embedded = clear_device_only("resolved", device_only);
                 let body = if device_only.is_empty() {
-                    format!("SpaCodec_.toJson (SpaCodec_.auto resolved) {embedded}")
+                    format!(
+                        "SpaCodec_.toJson (SpaCodec_.auto resolved) ({SPA_REDACT_ALL} ({embedded}))"
+                    )
                 } else {
                     handlers.push_str(DEVICE_MODEL_TO_JSON);
-                    format!("spaModelToJson_ ({embedded})")
+                    format!("spaModelToJson_ ({SPA_REDACT_ALL} ({embedded}))")
                 };
                 lets.push_str(&format!("        modelJson =\n            {body}\n"));
             }
@@ -12105,7 +12883,10 @@ fn gen_backend(
         // form submitted before hydration ended on a 403 JSON page (v0.29.1).
         // The runtime also answers a native POST to the page with 303, and
         // leaves the POST to any app route on the same path (serverRouteMux).
-        routes.push("        , spaPageRoute_ \"/{$}\" ssrHandler".to_string());
+        routes.push(format!(
+            "        , spaPageRoute_ \"/{{$}}\" {}",
+            scoped("ssrHandler", true)
+        ));
         if has_synth_routes {
             // Per-route SSR registration. The patterns are collected by the
             // caller across EVERY project module (spa_split::generate), so a
@@ -12117,7 +12898,10 @@ fn gen_backend(
             // segment is translated to Go's `{param}` by the runtime's
             // `colonToMuxPattern`, so a `routeParam "/blog/:slug"` resolves.
             for pat in ssr_route_patterns {
-                routes.push(format!("        , spaPageRoute_ \"{pat}\" ssrHandler"));
+                routes.push(format!(
+                    "        , spaPageRoute_ \"{pat}\" {}",
+                    scoped("ssrHandler", true)
+                ));
             }
         }
     }
@@ -12160,9 +12944,10 @@ fn gen_backend(
         }
     }
     if emit_ssr && has_synth_routes {
-        routes.push(
-            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" ssrHandler".to_string(),
-        );
+        routes.push(format!(
+            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" {}",
+            scoped("ssrHandler", true)
+        ));
     } else if !has_synth_routes && has_synth_view && has_synth_head {
         // F8 (v0.30.0): a route-less Std.App app shows its view for every
         // path, as Sky.Live does, so an unknown path is the page `/` serves
@@ -12170,10 +12955,10 @@ fn gen_backend(
         // server's plain 404. A missing asset stays a plain 404: Sky-owned
         // names never reach this fallback (runtime_assets.go skyAssetGuard).
         handlers.push_str(&routeless_not_found_handler(emit_ssr));
-        routes.push(
-            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" spaRoutelessNotFound_"
-                .to_string(),
-        );
+        routes.push(format!(
+            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" {}",
+            scoped("spaRoutelessNotFound_", true)
+        ));
     } else {
         routes.push("        , SpaServer_.static \"/\" \"../frontend/dist\"".to_string());
     }
@@ -12205,7 +12990,13 @@ fn gen_backend(
     let listen_arg = if has_synth_api_routes {
         // Inside the grouping parens, layout is free, so the list literal keeps its
         // own indentation and the `++` appends the api mounts.
-        format!("        (\n{route_block}\n        ]\n            ++ SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_\n        )")
+        let api = if session_state {
+            // #374: every `App.api` handler runs in the session state scope.
+            "SpaServer_.use (spaStateScope_ False) (SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_)"
+        } else {
+            "SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_"
+        };
+        format!("        (\n{route_block}\n        ]\n            ++ {api}\n        )")
     } else {
         format!("{route_block}\n        ]")
     };
@@ -12269,14 +13060,21 @@ fn gen_backend(
         boot.push("spaServerConfig_".to_string());
     }
     boot.push(format!("spaSetWireHash_ \"{wire_hash}\""));
+    // #374: with session state the store is needed even without a signed
+    // session projection, so the boot opens it (`True`) and then turns the
+    // state on (`Spa_sessionStateBoot`: refuses a per-replica memory store in
+    // production).
     boot.push(format!(
         "spaSessionBoot_ {}",
-        if session_proj.is_empty() {
+        if session_proj.is_empty() && !session_state {
             "False"
         } else {
             "True"
         }
     ));
+    if session_state {
+        boot.push("spaSessionStateBoot_ ()".to_string());
+    }
     handlers.push_str(
         "-- A-6: `True` (the app has a signed session) opens the sign-out store at\n\
          -- boot; an Err (production, no store, an unwritable data dir) stops start-up\n\
@@ -14489,6 +15287,7 @@ fn unwireable_continuations(
     );
     let mut resolver = CodecResolver::new(&registry, &shapes);
     resolver.device_keys = report.client_crypto;
+    resolver.session_state = report.session_state.as_ref().map(|d| d.ty.clone());
     let arg_tys = |name: &str| -> Option<Vec<ty::Ty>> {
         for m in check_ids {
             for d in db.module_parse(*m).tree().decls() {
@@ -14830,6 +15629,56 @@ fn nth_arrow_segment(anno: &str, n: usize) -> Option<String> {
 #[cfg(test)]
 mod fix7_tests {
     use super::*;
+
+    /// #374: the session state type is in the one never-on-wire set with the
+    /// device keys: refused at the top, inside a container, a record and a
+    /// union of the program's own; a plain state type refuses only the handle.
+    #[test]
+    fn the_session_state_is_never_on_the_wire() {
+        let s = |n: &str| ty::Ty::App(base::Name::new(n), vec![]);
+        let basket = ty::Ty::Record(
+            vec![
+                (
+                    base::Name::new("items"),
+                    ty::Ty::App(base::Name::new("List"), vec![s("String")]),
+                ),
+                (base::Name::new("coupon"), s("String")),
+            ],
+            None,
+        );
+        let mut unions: UnionPayloads = HashMap::new();
+        unions.insert("Main.Wrapped".into(), vec![basket.clone()]);
+        let maybe = ty::Ty::App(base::Name::new("Maybe"), vec![basket.clone()]);
+        let wrapped = s("Main.Wrapped");
+        let handle = ty::Ty::App(base::Name::new("Std.Session.State"), vec![basket.clone()]);
+        for t in [&basket, &maybe, &wrapped, &handle] {
+            let r = never_on_wire_in(t, &unions, false, Some(&basket))
+                .expect("the state must be refused");
+            assert!(matches!(r, WireRefusal::SessionState(_)));
+            assert!(
+                r.wire_error().contains("App.withSessionState"),
+                "{}",
+                r.wire_error()
+            );
+        }
+        // Without the builder nothing is refused.
+        assert!(never_on_wire_in(&basket, &unions, false, None).is_none());
+        // A plain `Int` state: an `Int` field is fine, the handle is not.
+        let int = s("Int");
+        assert!(never_on_wire_in(&int, &unions, false, Some(&int)).is_none());
+        let int_handle = ty::Ty::App(base::Name::new("Std.Session.State"), vec![int.clone()]);
+        assert!(never_on_wire_in(&int_handle, &unions, false, Some(&int)).is_some());
+        // The device keys are still in the set.
+        let key = s(DEVICE_KEY_TYPES[0]);
+        assert!(matches!(
+            never_on_wire_in(&key, &unions, true, Some(&basket)),
+            Some(WireRefusal::DeviceKey(_))
+        ));
+        assert_eq!(
+            device_key_in(&key, &unions).as_deref(),
+            Some(DEVICE_KEY_TYPES[0])
+        );
+    }
 
     /// C-10: the no-codec hint suggests a binding that parses. An applied type
     /// is parenthesised (`Codec (Set String)`); a bare name is not.
@@ -16146,4 +16995,291 @@ mod let_binder_tests {
         names.sort();
         assert_eq!(names, ["first", "row", "same", "second", "step", "x"]);
     }
+}
+
+/// The session store the app names in code (`Sky.Config.withSessions`), as
+/// far as the build can read it: `memory`, `sqlite`, `postgres` or `redis`.
+/// Otherwise the run time chooses it (`SKY_LIVE_STORE`; unset, the Sky.Spa
+/// backend opens `spa-sessions.db` in its data dir, spa_session_revocation.go).
+fn session_store_kind(db: &SkyDatabase, check_ids: &[ModuleId]) -> String {
+    for m in check_ids {
+        let src = db.module_parse(*m).syntax().text().to_string();
+        let Some(at) = src.find("withSessions") else {
+            continue;
+        };
+        let rest = src[at + "withSessions".len()..].trim_start();
+        let rest = rest.trim_start_matches('(').trim_start();
+        let word: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+            .collect();
+        let kind = match word.rsplit('.').next().unwrap_or("") {
+            "Memory" => "memory",
+            "SessionsSqlite" => "sqlite",
+            "SharedWithDatabase" => "postgres",
+            "Redis" => "redis",
+            _ => continue,
+        };
+        return kind.to_string();
+    }
+    "set at run time (SKY_LIVE_STORE; a SQLite file in the data dir when unset)".to_string()
+}
+
+/// The v0.32.6 trust gates (`crate::spa_trust`, docs/skyspa/auto-split.md §7):
+/// collect the facts the split derived, run the authorisation and taint
+/// gates, and write `sky-out/spa-trust.txt` beside the app's own project. An
+/// error lists every violation.
+#[allow(clippy::too_many_arguments)]
+fn spa_trust_gate(
+    db: &SkyDatabase,
+    entry: ModuleId,
+    check_ids: &[ModuleId],
+    update_module: ModuleId,
+    upd_name: &str,
+    project_dir: &Path,
+    report: &SpaPartitionReport,
+    routes: &[spa_partition::ServerRoute],
+    shapes: &ProjectShapes,
+    signed: &[String],
+    warnings: &mut Vec<String>,
+) -> Result<(), String> {
+    use crate::spa_trust::{self, ListArg, TrustArm, TrustGuard, TrustInput, TrustWriter};
+    let file = db.module_parse(entry).tree();
+    let synthesised = file
+        .decls()
+        .any(|d| decl_name(&d).as_deref() == Some("spaView_"));
+    // The `App.withPublicRpc` / `App.withClientInput` lists, carried by the
+    // synthesis into the `spaServerConfig_` boot task as written. The last
+    // call wins, as at run time.
+    let list_of = |builder: &str| -> Result<Vec<String>, String> {
+        let Some(cfg) = file
+            .decls()
+            .find(|d| decl_name(d).as_deref() == Some("spaServerConfig_"))
+        else {
+            return Ok(Vec::new());
+        };
+        let text = cfg.syntax().text().to_string();
+        let needle = format!(".{builder}");
+        let refuse = || {
+            format!(
+                "`App.{builder}` needs a list of Msg constructor names as string literals \
+                 (`App.{builder} [ \"SignIn\" ]`), or a top-level name bound to one, in a \
+                 client (Sky.Spa) build: the split reads it when it checks the server arms"
+            )
+        };
+        let mut found: Option<Vec<String>> = None;
+        let mut from = 0;
+        while let Some(off) = text[from..].find(&needle) {
+            let at = from + off + needle.len();
+            from = at;
+            if text[at..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                continue;
+            }
+            let names = match spa_trust::string_list_at(&text, at).map_err(|_| refuse())? {
+                ListArg::Literal(v) => v,
+                ListArg::Name(n) => {
+                    // A hoisted multi-line argument or a constant of the app:
+                    // a top-level binding in the entry whose body is the list.
+                    let bare = n.rsplit('.').next().unwrap_or(&n).to_string();
+                    let src = db.module_parse(entry).syntax().text().to_string();
+                    let d = file
+                        .decls()
+                        .find(|d| {
+                            decl_kind(d) == DeclKind::Value
+                                && decl_name(d).as_deref() == Some(bare.as_str())
+                        })
+                        .ok_or_else(refuse)?;
+                    let r = d.syntax().text_range();
+                    let body = &src[usize::from(r.start())..usize::from(r.end())];
+                    let eq = body.find('=').ok_or_else(refuse)?;
+                    match spa_trust::string_list_at(body, eq + 1).map_err(|_| refuse())? {
+                        ListArg::Literal(v) => v,
+                        ListArg::Name(_) => return Err(refuse()),
+                    }
+                }
+            };
+            found = Some(names);
+        }
+        Ok(found.unwrap_or_default())
+    };
+    let public_rpc = list_of("withPublicRpc")?;
+    let client_input = list_of("withClientInput")?;
+
+    let mut scratch_notes = Vec::new();
+    let session = session_field_names(
+        db,
+        entry,
+        update_module,
+        upd_name,
+        report,
+        shapes,
+        &mut scratch_notes,
+    )?;
+    // The declared session's own solved type (`user : Maybe User`). Compared
+    // as a whole type: the display name renders an expanded record as `any`,
+    // so `Maybe Product` and `Maybe User` would both read `Maybe any`.
+    let session_ty: Vec<&ty::Ty> = report
+        .model_fields
+        .iter()
+        .filter(|f| session.contains(&f.name))
+        .filter_map(|f| f.ty.as_deref())
+        .collect();
+    let identity_fields: BTreeSet<String> = report
+        .model_fields
+        .iter()
+        .filter(|f| {
+            f.ty.as_ref().is_some_and(|t| {
+                is_session_identity_ty(t, shapes) || session_ty.iter().any(|s| **s == **t)
+            })
+        })
+        .map(|f| f.name.clone())
+        .collect();
+    // A session field is read from the signed cookie only when the build
+    // signs it, which needs a server arm that writes it (`session_projection`
+    // above). A declared session that only client arms write rides every
+    // request like any other field, so it is not trusted here: its reads are
+    // checked as identity reads, and the declaration itself is an error
+    // (found by `sky fuzz --forge`, v0.32.6 P15b: the guard read a forged
+    // `user` from the request while the report said "signed cookie").
+    let declared = declared_session_field(db, entry)?;
+    let unsigned: Vec<String> = session
+        .iter()
+        .filter(|f| !signed.contains(f) && declared.as_deref() == Some(f.as_str()))
+        .cloned()
+        .collect();
+    let session: Vec<String> = session.into_iter().filter(|f| signed.contains(f)).collect();
+    let guard = match spa_partition::guard_readset(db, entry) {
+        spa_partition::GuardReads::NoGuard => TrustGuard::None,
+        spa_partition::GuardReads::Whole => TrustGuard::Whole,
+        spa_partition::GuardReads::Fields(f) => TrustGuard::Fields(f),
+    };
+    let arms: Vec<TrustArm> = routes
+        .iter()
+        .filter(|r| r.ctor != INIT_RPC)
+        .map(|r| TrustArm {
+            ctor: r.ctor.clone(),
+            reads_whole: r.io.reads_whole_model,
+            reads: r.io.read_fields.clone(),
+            msg_args: r.io.msg_args.clone(),
+            writes_whole: r.io.writes_whole_model,
+            writes: r.io.write_fields.clone(),
+            effects: r.effect_families.clone(),
+            session_state: r.session_state,
+        })
+        .collect();
+    let writers: Vec<TrustWriter> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .filter_map(|b| {
+            b.io.as_ref().map(|io| TrustWriter {
+                ctor: ctor_name(&b.msg).to_string(),
+                writes_whole: io.writes_whole_model,
+                writes: io.write_fields.clone(),
+            })
+        })
+        .collect();
+    let heads: HashSet<String> = report
+        .branches
+        .iter()
+        .map(|b| ctor_name(&b.msg).to_string())
+        .collect();
+    let msg_ctors: BTreeSet<String> = check_ids
+        .iter()
+        .flat_map(|m| {
+            db.module_parse(*m)
+                .tree()
+                .decls()
+                .filter(|d| matches!(decl_kind(d), DeclKind::Union))
+                .map(|d| union_variant_names(&d))
+                .filter(|vs| vs.iter().any(|v| heads.contains(v)))
+                .collect::<Vec<_>>()
+        })
+        .flatten()
+        .collect();
+    // Only a session the server reads is a hole: a declaration nothing on
+    // the server reads keeps the existing warning.
+    let unsigned: Vec<String> = unsigned
+        .into_iter()
+        .filter(|f| {
+            arms.iter()
+                .any(|a| a.reads_whole || a.reads.iter().any(|r| r == f))
+                || match &guard {
+                    TrustGuard::None => false,
+                    TrustGuard::Whole => true,
+                    TrustGuard::Fields(g) => g.contains(f),
+                }
+        })
+        .collect();
+    let outcome = spa_trust::check(&TrustInput {
+        synthesised,
+        arms,
+        writers,
+        model_fields: report.model_fields.iter().map(|f| f.name.clone()).collect(),
+        session,
+        identity_fields,
+        guard,
+        public_rpc,
+        client_input,
+        msg_ctors,
+        session_state: report
+            .session_state
+            .as_ref()
+            .map(|d| spa_trust::TrustSessionState {
+                type_name: d.type_name.clone(),
+                store: session_store_kind(db, check_ids),
+            }),
+        client_reads: report.client_model_use.as_ref().map(|u| u.reads.clone()),
+        client_writes: report.client_model_use.as_ref().map(|u| u.writes.clone()),
+    });
+    // The report goes to the app's own `sky-out/`: a synthesised entry is
+    // staged under `<app>/.skyapp/<target>/`.
+    let comps: Vec<_> = project_dir.components().collect();
+    let app_root = match comps
+        .iter()
+        .rposition(|c| c.as_os_str() == std::ffi::OsStr::new(".skyapp"))
+    {
+        Some(i) => comps[..i].iter().collect::<std::path::PathBuf>(),
+        None => project_dir.to_path_buf(),
+    };
+    let sky_out = app_root.join("sky-out");
+    if std::fs::create_dir_all(&sky_out).is_ok() {
+        let _ = std::fs::write(sky_out.join("spa-trust.txt"), &outcome.report);
+    }
+    let mut outcome = outcome;
+    warnings.append(&mut outcome.warnings);
+    if synthesised {
+        for f in &unsigned {
+            outcome.errors.insert(
+                0,
+                format!(
+                    "`App.withSession \"{f}\"` names the session, but no server arm writes \
+                     `{f}`, so no signed cookie carries it and every request sends it like any \
+                     other field; a client can set it to any user, and the server reads it. \
+                     Write `{f}` in a server arm (a sign-in Msg that checks the user with the \
+                     database or Std.Auth)"
+                ),
+            );
+        }
+    }
+    if outcome.errors.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "cannot auto-split: {} server path(s) trust the client (docs/skyspa/auto-split.md §7; \
+         the trust report is sky-out/spa-trust.txt):\n{}\n{}{}",
+        outcome.errors.len(),
+        outcome
+            .errors
+            .iter()
+            .map(|e| format!("  - {e}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        outcome.fix.map(|f| format!("{f}\n")).unwrap_or_default(),
+        "see https://github.com/anzellai/sky/blob/main/docs/migration/v0.32.md#spa-trust-gate"
+    ))
 }

@@ -27,11 +27,11 @@ import Sky.Test as Test exposing (Test)
 
 
 -- ─── Jwt fixtures ──────────────────────────────────────────────────
--- Sky.Core.Jwt.hs256 imposes no minimum secret length (it just HMACs),
--- so any string works for the raw-JWT tests.
+-- Sky.Core.Jwt.hs256 needs a secret of at least 32 bytes (RFC 7518 §3.2,
+-- enforced since v0.32.6), so this one is 33 bytes.
 jwtSecret : Secret
 jwtSecret =
-    Secret.unsafeFromString "the-hs256-signing-secret"
+    Secret.unsafeFromString "the-hs256-signing-secret-32-bytes"
 
 
 jwtAlg : Jwt.Algorithm

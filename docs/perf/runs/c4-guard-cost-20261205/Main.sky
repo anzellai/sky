@@ -1,0 +1,20 @@
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Sky.Core.String as String
+import Std.Log exposing (println)
+
+
+step : (Int -> Int) -> Int -> Int
+step f x =
+    f (f x)
+
+
+main =
+    println
+        (String.fromInt
+            (List.foldl
+                (\x acc -> acc + step (\y -> y + 1) x)
+                0
+                (List.range 1 100000)))

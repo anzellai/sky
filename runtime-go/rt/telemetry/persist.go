@@ -2,7 +2,7 @@
 
 // Package telemetry — write-through persistence to a SQLite file.
 //
-// When `SKY_CONSOLE_DB_PATH` is set (SkyDeploy injects this on Pro+
+// When `SKY_CONSOLE_DB_PATH` is set (a private deploy platform injects this on Pro+
 // tenants — see docs/phase-3d-console-persistence.md), the Store
 // dual-writes every RecordLog / RecordMetric / RecordTrace call to a
 // `/data/console.db` SQLite file in addition to the in-RAM ring
@@ -32,7 +32,7 @@
 //     `control-plane/static/console.db.schema.sql`.
 //
 //   - Schema is embedded as a Go string literal so the runtime carries
-//     its own copy.  The SkyDeploy schema file is the human reference
+//     its own copy.  the private deploy platform schema file is the human reference
 //     but is NOT read at runtime.
 
 package telemetry
@@ -45,6 +45,7 @@ import (
 	"math"
 	"os"
 	"sky-app/rt/procenv"
+	"sky-app/rt/stackhi"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,10 +76,10 @@ const (
 )
 
 // The console telemetry store (logs / metrics / spans) — the embedded schema
-// mirrors `control-plane/static/console.db.schema.sql` in SkyDeploy. v0.19 makes
+// mirrors `control-plane/static/console.db.schema.sql` in a private deploy platform. v0.19 makes
 // it dialect-aware so it can share the app's Postgres (one DB for everything);
 // SQLite stays the default. Only the write path lives here — the console
-// mini-app / SkyDeploy own the reads.
+// mini-app / a private deploy platform own the reads.
 //
 // telemetryBackend classifies a configured path into a (driver, dsn) pair —
 // a postgres:// URL uses the shared pgx driver (one DB for everything); anything
@@ -157,6 +158,50 @@ func consoleDBSchemaStmts(driver string) []string {
 		`CREATE INDEX IF NOT EXISTS idx_metric_observed_at ON telemetry_metric (observed_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_span_started ON telemetry_span (started_at DESC)`,
 	}
+}
+
+// telemetrySchemaApplied records the handles the telemetry schema has been
+// applied to (v0.32.6). On PostgreSQL the pool is shared (dbshare), so a
+// second Store on the same handle does not run the CREATE statements again.
+var telemetrySchemaApplied sync.Map // *sql.DB -> struct{}
+
+// errTelemetryNoDDLRight is returned when the database role may not create the
+// telemetry tables. EnablePersistence then fails, and telemetry stays in the
+// Store's in-memory rings (bounded), which is what the callers log.
+type errTelemetryNoDDLRight struct{ err error }
+
+func (e errTelemetryNoDDLRight) Error() string {
+	stackhi.Guard()
+	return "the database role may not create the telemetry tables (" + e.err.Error() +
+		"); telemetry stays in memory (a bounded ring). Create them once as an owner role"
+}
+
+func (e errTelemetryNoDDLRight) Unwrap() error { return e.err }
+
+// applyTelemetrySchema runs the CREATE statements once per handle.
+func applyTelemetrySchema(db *sql.DB, driver string) error {
+	if _, done := telemetrySchemaApplied.Load(db); done {
+		return nil
+	}
+	for _, stmt := range consoleDBSchemaStmts(driver) {
+		if _, err := db.Exec(stmt); err != nil {
+			if isNoDDLRight(err) {
+				return errTelemetryNoDDLRight{err}
+			}
+			return err
+		}
+	}
+	telemetrySchemaApplied.Store(db, struct{}{})
+	return nil
+}
+
+// isNoDDLRight recognises "this role may not change the schema": PostgreSQL
+// 42501 insufficient_privilege / "must be owner", a read-only SQLite file.
+func isNoDDLRight(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "permission denied") || strings.Contains(m, "42501") ||
+		strings.Contains(m, "must be owner") || strings.Contains(m, "readonly database") ||
+		strings.Contains(m, "read-only database")
 }
 
 // openTelemetryPool opens the persistence handle.
@@ -261,7 +306,7 @@ func closeTelemetryPool(db *sql.DB, h *dbshare.Handle) {
 // for the flush, one for the hourly prune.
 const Share = 2
 
-// persistEnvVar is the env var SkyDeploy injects on Pro+ tenants.
+// persistEnvVar is the env var a private deploy platform injects on Pro+ tenants.
 // When set + non-empty, the store dual-writes to the SQLite file.
 const persistEnvVar = "SKY_CONSOLE_DB_PATH"
 
@@ -315,7 +360,7 @@ var metricAggregationWindowOverride atomic.Int64
 // value is cumulative), so the flusher keeps only the survivor. 0 DISABLES
 // coalescing — every row is written, exactly as before this landed. That is
 // the DEFAULT: a non-zero window reduces the persisted-row time-resolution of
-// the out-of-repo SkyDeploy console's counter graphs (lossless for rate/delta,
+// the out-of-repo deploy platform console's counter graphs (lossless for rate/delta,
 // only sub-window points are lost), which is a change to an external contract
 // the runtime cannot see — so it is opt-in via SKY_TELEMETRY_AGGREGATION_WINDOW
 // (a Go duration, e.g. "10s"). Gauges and histograms are never coalesced.
@@ -386,6 +431,7 @@ func parseHumanBytes(v string) (int64, bool) {
 // → 0 AND a one-shot WARN (a typo like "100 gigs" must not silently drop the
 // danger flag the operator believes protects them).
 func (p *persistence) capacityBytes(s *Store) int64 {
+	stackhi.Guard()
 	raw := procenv.Getenv("SKY_TELEMETRY_DB_CAPACITY")
 	if strings.TrimSpace(raw) == "" {
 		return 0
@@ -414,7 +460,7 @@ var metricHistogramWindowOverride atomic.Int64
 // is a lossy, BUCKET-RESOLUTION aggregation — today's rows carry the raw
 // full-precision observation, so a reader can compute exact quantiles / max,
 // which bucket rows cannot — and it is a BREAKING representation change for the
-// out-of-repo SkyDeploy console (which reconstructs from per-observation rows).
+// out-of-repo deploy platform console (which reconstructs from per-observation rows).
 // So it ships default-off and enabling it requires a bucket-aware reader; the
 // counter window (lossless for rate/delta) must not silently drag it along.
 func histogramAggregationWindow() time.Duration {
@@ -536,11 +582,9 @@ func (s *Store) EnablePersistenceWithLocalDir(path, localDataDir string) error {
 			return err
 		}
 	}
-	for _, stmt := range consoleDBSchemaStmts(driver) {
-		if _, err := db.Exec(stmt); err != nil {
-			closeTelemetryPool(db, handle)
-			return err
-		}
+	if err := applyTelemetrySchema(db, driver); err != nil {
+		closeTelemetryPool(db, handle)
+		return err
 	}
 	// localDataDir applies only to a Postgres cluster this process owns; a
 	// stray value on SQLite would mis-drive statfs, so ignore it there.
@@ -615,6 +659,7 @@ func (s *Store) ClosePersistenceContext(ctx context.Context) {
 }
 
 func (s *Store) closePersistence(ctx context.Context) {
+	stackhi.Guard()
 	s.persistMu.Lock()
 	p := s.persist
 	s.persist = nil
@@ -627,6 +672,7 @@ func (s *Store) closePersistence(ctx context.Context) {
 	// queue nobody will drain again.
 	done := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("telemetry persistence close")
 		defer close(done)
 		p.onceClose.Do(func() {
 			close(p.stop)
@@ -690,7 +736,10 @@ func (s *Store) enqueuePersist(e persistEntry) {
 // synchronous flush request. The last is what gives callers read-your-writes
 // against an asynchronous writer — see FlushPersistence.
 func (p *persistence) flusher(s *Store) {
+	defer recoverGoroutine("telemetry flusher")
 	defer p.wg.Done()
+	stackhi.Guard()
+
 	tick := time.NewTicker(persistFlushInterval())
 	defer tick.Stop()
 	batch := make([]persistEntry, 0, persistBatchSize)
@@ -749,6 +798,7 @@ func (p *persistence) flusher(s *Store) {
 	// drainQueue pulls everything already queued through ingest, until the
 	// batch reaches the size cap or the queue empties.
 	drainQueue := func() {
+		stackhi.Guard()
 		for len(batch) < persistBatchSize {
 			select {
 			case e := <-p.queue:
@@ -792,6 +842,7 @@ func (p *persistence) flusher(s *Store) {
 	// clamps the vector monotonic (the per-field atomic-read skew is durable once
 	// on disk). ~len(boundaries)+3 rows per dirty series per window.
 	flushDirtyHists := func() {
+		stackhi.Guard()
 		if len(dirtyHists) == 0 {
 			return
 		}
@@ -820,6 +871,7 @@ func (p *persistence) flusher(s *Store) {
 	// drainAll writes everything currently queued AND every held counter
 	// survivor AND every dirty histogram, not merely one batch.
 	drainAll := func() {
+		stackhi.Guard()
 		for {
 			drainQueue()
 			flushCoalesced()
@@ -1028,6 +1080,7 @@ func encodeAttrs(m map[string]string) string {
 // maintenance task can reclaim space; an hourly VACUUM would lock the
 // file for too long under load.
 func (p *persistence) pruner(s *Store) {
+	defer recoverGoroutine("telemetry pruner")
 	defer p.wg.Done()
 	// STARTUP size report — an immediate baseline the moment persistence is up,
 	// so an already-large / already-near-full DB is visible at boot rather than
@@ -1074,7 +1127,7 @@ func (p *persistence) pruneCycle(s *Store) {
 				Level:   "warn",
 				Message: "telemetry persistence prune panicked",
 				Fields: map[string]string{
-					"panic":  fmt.Sprintf("%v", r),
+					"panic":  fmt.Sprintf("%v", stackhi.Shallow(r)),
 					"detail": "this cycle is lost; the next hourly tick will retry",
 				},
 			})
@@ -1152,6 +1205,7 @@ const (
 )
 
 func (p *persistence) reportSizes(s *Store, now time.Time) {
+	stackhi.Guard()
 	// Bound every query so a wedged connection at startup can't stall the
 	// pruner goroutine (and thus the first retention prune) indefinitely.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1301,7 +1355,7 @@ func (p *persistence) reportSizesRecovered(s *Store) {
 				TS:      time.Now(),
 				Level:   "warn",
 				Message: "telemetry startup size report panicked",
-				Fields:  map[string]string{"panic": fmt.Sprintf("%v", r)},
+				Fields:  map[string]string{"panic": fmt.Sprintf("%v", stackhi.Shallow(r))},
 			})
 		}
 	}()

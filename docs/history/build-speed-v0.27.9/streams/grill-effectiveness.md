@@ -7,7 +7,7 @@ MEASURED (copy of 62-app-notes, N groups = 2 fields + 3 arms each):
 - whole-model arms: N=50: 1,601 user lines -> 49k generated; typecheck 4.3 s; lower+emit 5.6 s; main.go 1.59 MB; go build 10.2 s -p 3; leg 20.3 s; 1.36 GB.
   N=100: 2,651 -> 156k; typecheck 30.8 s; lower+emit 36.4 s; main.go 5.2 MB; go build 21.8 s at -p 1; leg 89.2 s; 4.75 GB.
   Typecheck/lower grow ~7x per doubling of N (near cubic). Codecs are 53% of main.go at N=50. Frontend imports the same Shared.sky (paid twice).
-INFERRED N=200: ~200 s typecheck + 250 s lowering per leg x 2 legs, main.go ~17 MB, Go estimate ~12 GB -> swap on 16 GB: 25-38 min class on any core count.
+INFERRED N=200: ~200 s typecheck + 250 s lowering per leg x 2 legs, main.go ~17 MB, Go estimate ~12 GB -> swap: 25-38 min class on any core count.
 Commit cea3cd983: a 22k-line Spa app's main compiled in 6.7 s, so Go of a large main alone does not explain 25 min.
 Phase 2/3b do not reach it (cost concentrated in one module Shared + Main_update).
 Recommended: Phase 1.0 one ModelWire alias+codec for whole-model arms (like BOXED_MODEL_FIELD spa_partition.rs:1666-1695, emit_build_req/emit_reconstruct/emit_apply_delta spa_split.rs:2098-2289), dedupe req/resp records by sorted field signature; same wire bytes (spa_diff_harness, split flow tests); generated lines O(arms+fields).

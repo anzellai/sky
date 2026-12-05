@@ -74,6 +74,29 @@ and add an entry to NOTICE.md in the same PR.
 4. Open a PR with a clear description of what you changed and why.
    The PR description should reference any related issue.
 
+### Supply-chain checks
+
+Every commit runs `scripts/ci/supply-chain.sh per-commit` (the `supply-chain`
+job in `ci-green`): gitleaks over your new commits, govulncheck over
+`runtime-go`, the test-module ban and the exception expiry check. A change to
+a lockfile, a `go.mod`, `deny.toml` or `osv-scanner.toml` also runs cargo-deny
+and OSV-Scanner. You can run the same locally; the scanners install into a
+temporary directory, never system-wide:
+
+```bash
+bash scripts/ci/supply-chain.sh per-commit
+bash scripts/ci/supply-chain-falsify.sh    # each check fails on its planted defect
+```
+
+- Do not commit a secret. If gitleaks reports a test fixture, add a reviewed
+  entry to `.gitleaks.toml` (one path, the commits). For a real secret, rotate
+  it first.
+- Fix a vulnerable dependency by bumping it. When that is not possible yet,
+  add an exception with a reason and an expiry date: `[[IgnoredVulns]]` in
+  `osv-scanner.toml` (Go and OSV), or `{ id, reason = "expires YYYY-MM-DD:
+  why" }` in `rust/deny.toml`. The check fails once the date has passed.
+- Import test-only Go modules (miniredis) from `_test.go` files only.
+
 For development setup, build instructions, and the testing
 philosophy, see [docs/development.md](docs/development.md).
 

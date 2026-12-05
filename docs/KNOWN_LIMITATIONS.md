@@ -32,34 +32,128 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
 
 ## Compiler (defensive bounds)
 
-5. **HM type-checker heap budget on monolithic Std.Ui-heavy modules.**
-   For very large monolithic view files (~25+ polymorphic `Element Msg`
-   helpers + many nested calls) the constraint solver can grow O(N²) in
-   heap. **There is no cap.** This entry used to say the compiler
-   "defensively caps solver invocations at `SKY_SOLVER_BUDGET` steps
-   (default `max(5,000,000, constraint_count × 200)`)" and aborts with
-   `TYPE ERROR: constraint solver exceeded budget` rather than OOMing
-   the host. That fence was the retired Haskell solver's
-   (`Solve.hs:708-746`); it was **not carried into the Rust `ty`
-   crate** and the entry was never updated.
+5. **CLOSED in v0.32.6 — the checker has a step budget.** Each checker
+   run (one definition) counts its steps: type variables made, unify
+   calls, instantiation nodes and read-back frames
+   (`rust/crates/ty/src/infer.rs`, `Infer::over_budget`). Past the
+   budget the definition is `[E2017]` "too complex to type-check", naming
+   it, and the run stops in bounded time and memory. The default is
+   250 000 steps and 64 more for each expression of the definition (so a
+   definition that is only large, such as a 12 000-field record codec, checks);
+   the base is ten times the largest definition measured over the
+   examples, the Layer-2 apps, the bundled apps and the `sky init`
+   templates (`examples/13-skyshop`, 24 178 steps);
+   `sky check --check-budget <steps>` changes it for one run (no
+   environment variable). Before v0.32.6 there was no budget: a
+   definition chain whose type doubles at each step (`p1 x = p0 (p0 x)`)
+   ran without limit and could exhaust the host's memory. The cargo test
+   `rust/crates/ty/tests/check_budget.rs` checks a 30-step chain under a
+   2 GiB memory watchdog. See `docs/errors/E2017-type-too-complex.md`.
 
-   ```bash
-   $ grep -rn 'bump_step\|SKY_SOLVER_BUDGET' rust/crates
-   $                                          # nothing
-   ```
+   A very large module still costs memory in proportion to its size (the
+   budget bounds one definition, not a module). Splitting a heavy view
+   module across files (`examples/19-skyforum`'s pattern) keeps each
+   check small.
 
-   The only surviving mention anywhere is a Go comment noting the knob
-   "is read by the Haskell compiler"
-   (`runtime-go/rt/env_prefix.go:24`). So: neither `SKY_SOLVER_BUDGET`
-   nor `SKY_SOLVER_BUDGET_FACTOR` is read, there is no `bump_step`, and
-   a constraint-explosion module **OOMs the host** — it does not abort
-   with a diagnostic. Treat the workaround below as the only mitigation
-   until a budget is reinstated.
+11. **v0.32.6 — deep recursion is bounded by a stack byte budget; two
+    residuals remain.** Go has no tail calls, and past a goroutine's stack
+    cap it stops the whole process with `fatal error: stack overflow`, which
+    no handler sees. A self-recursion whose every self-call is in tail
+    position is a loop (no stack growth). Every other recursion is now
+    bounded by the stack it USES, in bytes: `runtime-go/rt/stackhi` reads the
+    goroutine's stack bound (assembly on amd64, arm64 and wasm), and
+    `rt.StackGuard` raises the classified `RecursionLimit` when the stack in
+    use passes the budget (`runtime-go/rt/stack_guard.go`): a 500 for the
+    request in a server, exit 1 with a structured log in a CLI. The process
+    lives.
 
-   **Workaround**: split heavy view modules across multiple files
-   (per `examples/19-skyforum`'s 8-module pattern — `State.sky` holds
-   types only, `Update.sky` / `View/Common.sky` / one View module per
-   page / `Main.sky` dispatcher).
+    The budget is min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm: 7/8 of the 512 MiB stack cap
+    the runtime sets, or a quarter of the memory limit the runtime derives
+    (or the operator sets), so a deep recursion is a classified error before
+    its stack can get the process killed for memory on a small host.
+    `App.withRecursionLimit n` raises it in code to what n levels of a
+    792-byte level need, up to 448 MiB. No variable raises it;
+    `SKY_RECURSION_LIMIT` may only lower the depth limit.
+
+    Where the guard is: every recursive group of emitted functions has a
+    depth twin whose `rt.RecGuard` measures the stack every 64 levels; every
+    emitted function or closure that calls a function value, or hands a
+    function to the runtime or a Go package, opens with `rt.StackGuard`
+    (`rust/crates/lower/src/lower/rec_depth.rs`); and every runtime function
+    in a recursive group of its call graph or making an indirect call opens
+    with one too (the gate `runtime-stack-guards`, `tools/stackguard-lint`).
+    Every cycle of calls passes one of them, so a recursion through
+    `List.map`, `Maybe.map`, a function parameter or a record of functions,
+    and a runtime walk of a deep value built by a fold (`==`, `Json.encode`,
+    a view render, a session's encoding) are bounded the same way. A value
+    handed to a recursive Go standard-library walk (`fmt`, `encoding/json`,
+    gob, xml, `reflect.DeepEqual`, templates) is first checked to nest at most
+    10,000 levels (`stackhi.Shallow`; 2,000 on wasm): deeper is
+    `RecursionLimit` too. No
+    stack frame, emitted or runtime, passes 64 KiB (the same gate, and
+    `every_emitted_frame_is_at_most_64_kib`), so the 64 MiB left under the
+    cap holds every frame between two checks. `Debug.toString` prints a deep
+    value cut off at 64 levels, as before.
+
+    On wasm (a Sky.Spa client) every Go call is also a call of the JS
+    engine, whose own stack is far smaller than the Go budget (V8's default
+    is 984 KiB, a browser about 1 MiB) and which ends a deep recursion with
+    an unclassified `RangeError` that no handler sees. Go's wasm port unwinds
+    the engine's stack at every goroutine switch, so the guard yields
+    (`runtime.Gosched`) each time the Go stack has grown by 2 KiB since the
+    last unwind (`runtime-go/rt/stackhi/host_wasm.go`): the engine's stack
+    then holds at most about 150 KiB of Go frames, and the byte budget bounds
+    the recursion as on every other target. The Go standard-library walks
+    have no guard, so on wasm a value handed to one may nest at most 2,000
+    levels (`shallow_limit_wasm.go`; the worst walk measured 6,237 levels in
+    a 984 KiB engine stack). The release job proves both under Node at a
+    984 KiB engine stack.
+
+    What it does not cover:
+    - **Go code reached through FFI that recurses on its own data.** A `sky
+      add` binding's own Go recursion has no guard. The Sky side of a
+      callback into Sky code is guarded.
+    - **A host whose start-up self-test fails.** Every GOARCH Go supports
+      reads the stack bound (`runtime-go/rt/stackhi/stackhi_*.s`; the
+      release job runs it natively on amd64, arm64 and wasm and under
+      qemu-user on riscv64, ppc64le, s390x and loong64). A host where the
+      start-up self-test still fails says so loudly on stderr and keeps the
+      depth counters only (677,867 levels): there a recursion through a function value,
+      a runtime walk of a deep value, or a frame larger than about 790
+      bytes per level can still reach Go's cap.
+    - **Targets where the runtime does not build.** mips64, mips64le and
+      big-endian ppc64 build no Sky app: the runtime's SQLite
+      (`modernc.org/sqlite`) has no port for them. A 32-bit target is
+      refused (item 12).
+
+    Cost: one `rt.StackGuard` (about 2 ns) per call of a function or closure
+    that calls a function value, so a function that calls its function
+    argument once per element pays it per element, unless every function
+    argument of the call is a leaf (a closure that calls no Sky function and
+    no function value): such a call goes to an unguarded copy and costs what
+    it did before the guard (`CHANGELOG.md` v0.32.6 and
+    `docs/perf/runs/c4-guard-cost-20261205` have the measurements). The runtime's list kernels carry no guard: their
+    callers do, so they stay inlinable.
+
+12. **v0.32.6 — Sky does not build for a 32-bit Go target.** `sky build`,
+    `sky check`, `sky run` and `sky test` refuse `GOARCH=386`, `arm`,
+    `mips`, `mipsle` and every other GOARCH whose Go `int` is 32 bits:
+
+    ```text
+    sky build: Sky does not build for GOARCH=arm: Sky's Int is 64 bits and Go's int is 32 bits on this target.
+    ```
+
+    Why: Sky's `Int` is Go's `int`. On a 32-bit target it is 32 bits, so the
+    same program overflows, or gives another answer, where a 64-bit build
+    does not. The runtime's test suite assumes a 64-bit `Int` and does not
+    compile there, so such a target is not tested. The decision reads the
+    `GOARCH` environment variable (every `go build` inherits it), else the
+    host (`rust/crates/project/src/go_cmd.rs`, `int_width_refusal`).
+
+    Workaround: build for `arm64` or `amd64`. A browser client
+    (`GOOS=js GOARCH=wasm`) and `GOOS=wasip1 GOARCH=wasm` are not affected:
+    Go's `int` is 64 bits on wasm. The runtime's stack-guard assembly for
+    the 32-bit GOARCHes stays, and the release job still vets it.
 
 ## rt.Coerce residual surface (documented sound — not a soundness gap)
 

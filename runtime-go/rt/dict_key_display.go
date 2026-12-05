@@ -22,7 +22,7 @@ func detagDisplayKey(raw string) string {
 		if s, isStr := k.(string); isStr {
 			return s
 		}
-		return fmt.Sprintf("%v", k)
+		return fmt.Sprintf("%v", stackShallow(k))
 	}
 	return raw
 }
@@ -127,6 +127,7 @@ func dictStoredKey(kind byte, k string) (string, bool) {
 // Dict, a List, a Maybe and a tuple. A record and a custom type inside `v` are
 // decoded by their own tags, so their Dicts are already converted.
 func codecRetagDicts(v reflect.Value, declared string) reflect.Value {
+	StackGuard()
 	if !v.IsValid() || declared == "" || !strings.Contains(declared, "@") {
 		return v
 	}

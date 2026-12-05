@@ -321,30 +321,36 @@ func TestStatusCapture_FlushPassthrough(t *testing.T) {
 }
 
 // ─── Client IP extraction ─────────────────────────────────────
+//
+// v0.32.6: the client address is clientIPOf (client_ip.go). A forwarded
+// address counts only from a trusted proxy; client_ip_test.go has the table.
 
-func TestClientIP_XForwardedFor(t *testing.T) {
+func TestClientIP_XForwardedForIgnoredFromUntrustedPeer(t *testing.T) {
+	withProxyTrust(t, proxyTrust{})
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
 	req.RemoteAddr = "10.0.0.1:1234"
-	if got := clientIP(req); got != "1.2.3.4" {
-		t.Errorf("XFF first IP wins, got %q", got)
+	if got := clientIPOf(req); got != "10.0.0.1" {
+		t.Errorf("an untrusted peer's X-Forwarded-For must be ignored, got %q", got)
 	}
 }
 
-func TestClientIP_XRealIP(t *testing.T) {
+func TestClientIP_XRealIPFromTrustedProxy(t *testing.T) {
+	withProxyTrust(t, resolveProxyTrust([]string{"10.0.0.0/8"}, true, 0, false, "", ""))
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Real-IP", "9.8.7.6")
 	req.RemoteAddr = "10.0.0.1:1234"
-	if got := clientIP(req); got != "9.8.7.6" {
-		t.Errorf("X-Real-IP should win when XFF absent, got %q", got)
+	if got := clientIPOf(req); got != "9.8.7.6" {
+		t.Errorf("X-Real-IP from a trusted proxy should name the client when XFF is absent, got %q", got)
 	}
 }
 
-func TestClientIP_FallsBackToRemoteAddr(t *testing.T) {
+func TestClientIP_FallsBackToPeerWithoutPort(t *testing.T) {
+	withProxyTrust(t, proxyTrust{})
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "10.0.0.1:1234"
-	if got := clientIP(req); got != "10.0.0.1:1234" {
-		t.Errorf("fallback should be RemoteAddr, got %q", got)
+	if got := clientIPOf(req); got != "10.0.0.1" {
+		t.Errorf("fallback should be the peer address without its port, got %q", got)
 	}
 }
 

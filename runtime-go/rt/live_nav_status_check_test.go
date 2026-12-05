@@ -13,7 +13,7 @@ import (
 // store-config change / cross-deploy cookie collision) would flow
 // straight into __skyPatch and become the whole page body.
 //
-// Symptom that drove the fix: a SkyDeploy user reported the dashboard
+// Symptom that drove the fix: a private deploy platform user reported the dashboard
 // rendering "session not found" as plain text in the entire viewport
 // after their signed-in token expired. Trace was: SSO cookie still
 // valid → click an <a sky-nav> link → runtime fetched the URL → server

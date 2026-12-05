@@ -62,6 +62,8 @@ module Sky.Core.Error exposing
     , failureOf
     , domain
     , retryAfter
+    , redactForClient
+    , redactAllForClient
     )
 
 import Sky.Core.Prelude exposing (..)
@@ -421,3 +423,133 @@ domain =
 retryAfter : Error -> Maybe Int
 retryAfter =
     Ffi.kernel "Error_retryAfter"
+
+
+-- ── Client redaction (v0.32.6) ──────────────────────────────────────
+-- | The form of an error a server sends to a client. A Sky.Spa backend
+-- passes every `Error` of an RPC answer and of a guard refusal through it.
+--
+-- In production (`ENV` set, and not `dev` / `development` / `local`) the
+-- client gets:
+--
+--   * for `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` and
+--     `Unexpected`: the message `internal error (ref <id>)`. The server log
+--     gets one ERROR line with the same `<id>` and the full text. The
+--     details keep only a domain failure and an HTTP status.
+--   * for `NotFound`, `PermissionDenied`, `InvalidInput` and `Conflict`: the
+--     message as it is, which the app wrote for the user. The details lose
+--     the text of `FfiPanic`, `TypeMismatch` and `JsonDecode`.
+--
+-- The kind, the domain failure (domain, code, retryable flag, retry delay)
+-- and an HTTP status are always kept, so `isRetryable`, `retryAfter` and a
+-- `case` on the kind give the same answer on the client.
+--
+-- In development, and when the app has `App.withRpcErrorDetail`, the error is
+-- returned as it is.
+redactForClient : Error -> Error
+redactForClient err =
+    if clientDetail_ () then
+        err
+
+    else
+        case err of
+
+            Error kind info ->
+                if isInternalKind_ kind then
+                    Error
+                        kind
+                        { message =
+                            "internal error (ref " ++ logForRef_ (toString err)
+                                ++ ")"
+                        , details = internalDetails_ info.details
+                        }
+
+                else
+                    Error
+                        kind
+                        { message = info.message
+                        , details = keptDetails_ info.details
+                        }
+
+
+isInternalKind_ : ErrorKind -> Bool
+isInternalKind_ kind =
+    case kind of
+
+        NotFound ->
+            False
+
+        PermissionDenied ->
+            False
+
+        InvalidInput ->
+            False
+
+        Conflict ->
+            False
+
+        _ ->
+            True
+
+
+internalDetails_ : Maybe ErrorDetails -> Maybe ErrorDetails
+internalDetails_ details =
+    case details of
+
+        Just (Domain f) ->
+            Just (Domain f)
+
+        Just (HttpStatus n) ->
+            Just (HttpStatus n)
+
+        _ ->
+            Nothing
+
+
+keptDetails_ : Maybe ErrorDetails -> Maybe ErrorDetails
+keptDetails_ details =
+    case details of
+
+        Just (FfiPanic _) ->
+            Nothing
+
+        Just (TypeMismatch _) ->
+            Nothing
+
+        Just (JsonDecode _) ->
+            Nothing
+
+        _ ->
+            details
+
+
+-- | `redactForClient` on every `Error` inside a value, at any depth: a record
+-- field, a `Maybe`, a `List`, a `Dict` value, an `Array`, a tuple or a custom
+-- type's payload. The value is otherwise unchanged. A Sky.Spa backend runs it
+-- over the first-paint model and every auto-derived record it sends to the
+-- client, so a model field `lastError : Maybe Error` set on the server shows
+-- the client the same redacted error an RPC answer does.
+redactAllForClient : a -> a
+redactAllForClient value =
+    redactDeep_ redactForClient value
+
+
+-- Rebuilds `value` with `f` applied to every `Error` in it
+-- (runtime-go/rt/spa_error_redact.go).
+redactDeep_ : (Error -> Error) -> a -> a
+redactDeep_ =
+    Ffi.kernel "Error_redactDeep"
+
+
+-- True in development, and in production when the app has
+-- `App.withRpcErrorDetail` (runtime-go/rt/spa_error_redact.go).
+clientDetail_ : () -> Bool
+clientDetail_ =
+    Ffi.kernel "Error_clientDetail"
+
+
+-- Writes the full text to the server log under a new random reference, and
+-- returns the reference (runtime-go/rt/spa_error_redact.go).
+logForRef_ : String -> String
+logForRef_ =
+    Ffi.kernel "Error_logForRef"

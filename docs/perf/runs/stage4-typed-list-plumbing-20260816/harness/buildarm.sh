@@ -9,9 +9,9 @@
 # a runtime flag. That mistake costs one whole run whose allocs-*.pprof are
 # simply absent, which is how it was found.
 set -euo pipefail
-S="${S:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/stage4}"
-WT="${WT:-/Users/anzel/works/playground/sky-stage4}"
-PROBE="${PROBE:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/wt/docs/perf/runs/attribution-20260815/harness/zz_perfprobe.go.txt}"
+S="${S:-<scratch>/stage4}"
+WT="${WT:-<workspace>/sky-stage4}"
+PROBE="${PROBE:-<scratch>/forumperf/wt/docs/perf/runs/attribution-20260815/harness/zz_perfprobe.go.txt}"
 
 SKY="${SKY:?set SKY=<path to sky binary>}"
 ARM="${ARM:?set ARM=<arm dir name>}"

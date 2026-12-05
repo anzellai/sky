@@ -164,7 +164,9 @@ func JobsShutdown() {
 // struct gives future room for adding per-job config like queue
 // override, max attempts).
 func Jobs_define(name any, handler any) any {
-	n := fmt.Sprintf("%v", name)
+	StackGuard()
+	spaForgeKernel("Jobs_define")
+	n := fmt.Sprintf("%v", stackShallow(name))
 	if n == "" {
 		return ""
 	}
@@ -205,9 +207,10 @@ func Jobs_define(name any, handler any) any {
 // Returns a Sky Task that, when run, enqueues the job and yields
 // the JobId.
 func Jobs_enqueue(jobRef any, payload any) any {
+	spaForgeKernel("Jobs_enqueue")
 	return makeTaskThunk(func() any {
 		jobsBoot()
-		name := fmt.Sprintf("%v", jobRef)
+		name := fmt.Sprintf("%v", stackShallow(jobRef))
 		if name == "" {
 			return Err[any, any](ErrFfi("Jobs.enqueue: job reference is empty (did you forget Jobs.define?)"))
 		}
@@ -232,10 +235,11 @@ func Jobs_enqueue(jobRef any, payload any) any {
 // for scheduled / retry-out-of-band patterns (a "remind me in 5
 // minutes" feature).
 func Jobs_enqueueIn(ms any, jobRef any, payload any) any {
+	spaForgeKernel("Jobs_enqueueIn")
 	return makeTaskThunk(func() any {
 		jobsBoot()
 		delayMs := AsInt(ms)
-		name := fmt.Sprintf("%v", jobRef)
+		name := fmt.Sprintf("%v", stackShallow(jobRef))
 		if name == "" {
 			return Err[any, any](ErrFfi("Jobs.enqueueIn: empty job reference"))
 		}
@@ -260,9 +264,10 @@ func Jobs_enqueueIn(ms any, jobRef any, payload any) any {
 // Removes a pending (not-yet-started) job. Returns Err when the
 // job ID doesn't exist (already ran, dead-lettered, etc.).
 func Jobs_cancel(idArg any) any {
+	spaForgeKernel("Jobs_cancel")
 	return makeTaskThunk(func() any {
 		jobsBoot()
-		idStr := fmt.Sprintf("%v", idArg)
+		idStr := fmt.Sprintf("%v", stackShallow(idArg))
 		idInt, err := strconv.ParseInt(idStr, 10, 64)
 		if err != nil {
 			return Err[any, any](ErrFfi("Jobs.cancel: invalid id " + idStr))
@@ -279,7 +284,7 @@ func Jobs_cancel(idArg any) any {
 // `Cmd.perform` then forces the thunk; this gives lazy semantics
 // matching the rest of the kernel.
 func makeTaskThunk(fn func() any) any {
-	return func() any { return fn() }
+	return func() any { StackGuard(); return fn() }
 }
 
 // ─── Metrics: queue-depth gauge (polled) ──────────────────────
@@ -356,6 +361,7 @@ func chooseJobsStore() jobs.Store {
 // jobsStoreDegrade is the ONE place a requested durable jobs store turns into a
 // memory queue. Fatal in production, loud warning + fallback in dev.
 func jobsStoreDegrade(kind, reason string) jobs.Store {
+	StackGuard()
 	if productionFromEnv() {
 		jobsStoreFatalf("[sky.jobs] FATAL: jobs store %q unavailable — %s. Refusing to "+
 			"start with a silent in-memory fallback in production (every enqueued job "+

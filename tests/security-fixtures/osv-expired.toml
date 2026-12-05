@@ -1,0 +1,6 @@
+# Falsifier fixture: an ignore entry whose date has passed.
+# scripts/ci/advisory-expiry-check.sh MUST fail on it.
+[[IgnoredVulns]]
+id = "GO-2025-3553"
+effectiveUntil = 2026-01-01
+reason = "fixture: expired on purpose"

@@ -22,7 +22,7 @@
 set -euo pipefail
 set +o noclobber
 
-WT="${WT:-/Users/anzel/works/playground/sky-stage3}"
+WT="${WT:-<workspace>/sky-stage3}"
 LOG="${LOG:?set LOG to a run-specific log dir}"
 mkdir -p "$LOG"
 source "$WT/scripts/lib/with-timeout.sh"

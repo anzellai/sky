@@ -125,6 +125,26 @@ pub struct Infer<'a> {
     /// than instantiating a fresh polymorphic copy (which would split e.g.
     /// `SkyResult[any,any]` vs `SkyResult[any,[]any]` in an accumulator helper).
     pub(crate) self_def: Option<DefId>,
+    /// Steps this run has taken that the union-find's own size does not
+    /// show: read-back frames, unify calls and instantiation nodes. With the
+    /// union-find's variables they make the run's step count, which
+    /// [`step_budget`] bounds (`[E2017]`, [`Infer::over_budget`]).
+    steps: u64,
+    /// The source expressions of the bodies this run has inferred, each body
+    /// counted once (however often its expressions are visited). Each one
+    /// adds [`STEPS_PER_EXPR`] to the run's budget, so a definition that is
+    /// only large (a 12,000-field record codec) gets room in proportion to
+    /// its text, and only work that outgrows the text (a type that doubles at
+    /// each step of a chain) reaches `[E2017]`.
+    exprs_seen: u64,
+    /// The bodies counted in `exprs_seen`, by address (a run infers one body,
+    /// or a few: a def and its local functions share one).
+    bodies_seen: Vec<usize>,
+    /// The step count last written to [`crate::counters::INFER_PEAK_STEPS`].
+    steps_noted: u64,
+    /// This run passed the step budget: its `[E2017]` is recorded, and every
+    /// read-back, unify and instantiation that follows is cut short.
+    budget_hit: bool,
     /// Whether to consult the pass-3 INFERRED schemes (`World::inferred_sigs`)
     /// at a `Res::Def` call site. `true` only for the lowerer's typed table
     /// (result pinning) — the accept-parity check (M3) leaves it `false` so a
@@ -291,6 +311,11 @@ thread_local! {
     /// schemes from an owned rebuild (`Infer::owned_schemes`).
     pub(crate) static FORCE_OWNED_SCHEMES: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
+    /// Test seam: every `Infer` on this thread runs with no step budget
+    /// (`Infer::over_budget`), for a unit test that drives one run through
+    /// far more read-back than a definition's check does.
+    pub(crate) static NO_STEP_BUDGET: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// An instance of a `let` define's annotation ([`Infer::let_anno_inst`]): the
@@ -314,7 +339,113 @@ pub struct RecordOverlay {
     pub callsite_param_records: HashMap<DefId, Vec<Option<Ty>>>,
 }
 
+/// The default checker step budget (`[E2017]`): ten times the largest step
+/// count of one checker run measured, rounded up (`infer_peak_steps` under
+/// `SKY_TIMINGS=1`, see [`crate::counters::INFER_PEAK_STEPS`]).
+///
+/// Measured 2026-12-03 with `sky check` over every `examples/*` project (FFI
+/// ones after `sky install`), `apps/*`, `sky-bundled/*`, `tests/leak/*` and
+/// the `sky init` templates: the largest is `examples/13-skyshop` at 24 178
+/// steps, a typical project 2 600 to 10 300. Two production Sky.Spa apps
+/// measured 2 866 and 8 288. A chain of definitions whose type doubles at
+/// each step passes the budget at its fifth step (`p4`).
+pub const DEFAULT_STEP_BUDGET: u64 = 250_000;
+
+/// The budget each inferred source expression adds to its run
+/// ([`Infer::run_budget`]). A large but plain definition costs a fixed number
+/// of steps per expression: a record codec measured about 14 steps per
+/// expression (85 per field) at 1,000, 4,000 and 12,000 fields, so 64 leaves
+/// more than four times that. A chain whose type doubles at each step has a
+/// body of three or four expressions per definition, so its budget stays
+/// within 256 steps of the base and it still passes it at the fifth step.
+pub const STEPS_PER_EXPR: u64 = 64;
+
+static STEP_BUDGET: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(DEFAULT_STEP_BUDGET);
+
+/// Set the checker step budget for this process (`sky check --check-budget
+/// <steps>`). `0` restores the default.
+pub fn set_step_budget(steps: u64) {
+    let v = if steps == 0 {
+        DEFAULT_STEP_BUDGET
+    } else {
+        steps
+    };
+    STEP_BUDGET.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The checker step budget in force.
+pub fn step_budget() -> u64 {
+    STEP_BUDGET.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl<'a> Infer<'a> {
+    /// Count one step and say whether this run is past [`step_budget`]. The
+    /// first time it is, record the `[E2017]` "too complex" error naming the
+    /// binding. A run past the budget cuts every later read-back, unify and
+    /// instantiation short (to the error type), so a program whose types grow
+    /// exponentially (`p1 x = p0 (p0 x)`, `p2 x = p1 (p1 x)`, ...) is a
+    /// diagnostic in bounded time and memory, never a hang.
+    #[inline]
+    fn over_budget(&mut self) -> bool {
+        if self.budget_hit {
+            return true;
+        }
+        // The differential test references (record fast paths off, ground
+        // sub-trees node by node, owned schemes) do more work by design and
+        // must produce the tables the default paths produce: no budget.
+        #[cfg(test)]
+        if self.no_fast_paths
+            || self.no_ground_subtrees
+            || self.owned_schemes
+            || NO_STEP_BUDGET.with(|f| f.get())
+        {
+            return false;
+        }
+        self.steps += 1;
+        let total = self.steps + self.uf.slot_count() as u64;
+        if total > self.steps_noted {
+            crate::counters::INFER_PEAK_STEPS.note(total);
+            self.steps_noted = total + (total >> 4);
+        }
+        if total <= self.run_budget() {
+            return false;
+        }
+        self.budget_hit = true;
+        let name = self
+            .self_def
+            .and_then(|d| self.db.def_loc(d))
+            .map(|l| format!("`{}`", l.name.as_str()))
+            .unwrap_or_else(|| "This definition".to_string());
+        self.errors.push(TypeError {
+            message: format!(
+                "{name} is too complex to type-check: checking it took more than {} \
+                 steps ({} and {} for each expression of the definition). A chain of definitions in which each one uses the one before \
+                 it more than once (`p1 x = p0 (p0 x)`) doubles the size of its type \
+                 at each step. Give the definition a type annotation with a smaller \
+                 type, or make a step a custom type (`type Pair a = Pair a a`). If the \
+                 program is correct and only large, raise the limit with \
+                 `sky check --check-budget <steps>`. See \
+                 docs/errors/E2017-type-too-complex.md",
+                self.run_budget(),
+                step_budget(),
+                STEPS_PER_EXPR
+            ),
+            span: self.cur_span,
+            code: "E2017",
+        });
+        true
+    }
+
+    /// This run's budget: [`step_budget`] plus [`STEPS_PER_EXPR`] for each
+    /// source expression of the bodies it has inferred. The step count of an ordinary
+    /// definition grows with its text; the budget grows with it, so the limit
+    /// bounds the work per expression, not the size of the program.
+    #[inline]
+    fn run_budget(&self) -> u64 {
+        step_budget().saturating_add(self.exprs_seen.saturating_mul(STEPS_PER_EXPR))
+    }
+
     pub fn new(world: &'a World, db: &'a dyn SkyDb) -> Self {
         Infer {
             numeric: None,
@@ -329,6 +460,11 @@ impl<'a> Infer<'a> {
             expr_vars: Vec::new(),
             local_vars: Vec::new(),
             self_def: None,
+            steps: 0,
+            exprs_seen: 0,
+            bodies_seen: Vec::new(),
+            steps_noted: 0,
+            budget_hit: false,
             use_inferred: false,
             expected: None,
             pin_number: false,
@@ -1678,6 +1814,9 @@ impl<'a> Infer<'a> {
     }
 
     pub(crate) fn unify(&mut self, a: TyVarId, b: TyVarId) {
+        if self.over_budget() {
+            return;
+        }
         let res = self.uf.unify(a, b);
         self.finish_unify(res);
     }
@@ -1776,6 +1915,11 @@ impl<'a> Infer<'a> {
     // ---- expressions ----------------------------------------------------
 
     fn infer_expr(&mut self, body: &Body, e: ExprId) -> TyVarId {
+        let key = body as *const Body as usize;
+        if !self.bodies_seen.contains(&key) {
+            self.bodies_seen.push(key);
+            self.exprs_seen = self.exprs_seen.saturating_add(body.exprs.len() as u64);
+        }
         // Track the span of the sub-expression under inference so a unify clash
         // deeper in the tree anchors its diagnostic here. Save/restore so the
         // parent's span is reinstated as the recursion unwinds. `.or(prev)`
@@ -3662,6 +3806,9 @@ impl<'a> Infer<'a> {
         sub: &mut HashMap<String, TyVarId>,
         relaxed: usize,
     ) -> TyVarId {
+        if self.over_budget() {
+            return self.uf.fresh(Content::Error);
+        }
         base::ensure_stack(|| {
             // A relaxed spine level holds a variable, so it is not ground.
             let ground = if relaxed > 0 { 0 } else { v.ground() as usize };
@@ -3977,6 +4124,9 @@ impl<'a> Infer<'a> {
         concretize_super: bool,
     ) -> Ty {
         crate::counters::READBACK_NODES.bump();
+        if self.over_budget() {
+            return Ty::Error;
+        }
         let r = self.uf.find(v);
         // A frozen ground node reads straight from its descriptor (#350 1d).
         if let Some(shape) = self.uf.frozen_root(r) {
@@ -4112,6 +4262,10 @@ impl<'a> Infer<'a> {
     ) -> (TyRef, bool) {
         crate::counters::READBACK_NODES.bump();
         sink.frames += 1;
+        if self.over_budget() {
+            // Tainted, so the cut-short value is never memoised.
+            return (sink.target().intern_node(TyNode::Error), true);
+        }
         let r = self.uf.find(v);
         if seen.contains(&r) {
             // cycle guard (anyEquivSeen, Solve.hs:1449)

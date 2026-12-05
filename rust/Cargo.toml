@@ -25,7 +25,12 @@ members = [
 # fails the build when the two disagree, and release.yml refuses a tag that
 # differs from either.
 [workspace.package]
-version = "0.32.5"
+version = "0.32.6"
+# No workspace crate goes to crates.io. Every crate takes this
+# (`publish.workspace = true`), which lets cargo-deny's
+# `allow-wildcard-paths` accept the version-less path dependencies between
+# them while `wildcards = "deny"` refuses any other wildcard (rust/deny.toml).
+publish = false
 
 # Shared external dependency pins. Individual crates opt in via
 # `<dep>.workspace = true`. Versions chosen from crates.io HEAD at M0
@@ -41,10 +46,24 @@ annotate-snippets = "0.12"
 rowan = "0.16"
 logos = "0.16"
 # skydb — the salsa query engine (doc 01, L1/L2)
-salsa = "0.28"
+# Exact pins: 0.28.5 is the first release with the RUSTSEC-2026-0308 fix
+# (`unsafe(no_lifetime)`, see skydb's `DefKey`). salsa asks for
+# `salsa-macro-rules = "0.28.5"`, which would resolve to 0.28.7, and 0.28.7's
+# `setup_tracked_fn!` no longer accepts the `lru` arm salsa-macros 0.28.5 emits
+# (every `#[salsa::tracked]` fails with "no rules expected `lru`"). skydb names
+# salsa-macro-rules directly so the resolver keeps the matching 0.28.5.
+salsa = "=0.28.5"
+salsa-macros = "=0.28.5"
+salsa-macro-rules = "=0.28.5"
 # ffi — pinned .skyi surface (de)serialisation (doc 09)
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# project (`sky doc --api openapi` YAML) and xtask's workflow tests. A pure-Rust
+# YAML reader and writer (granit-parser, a saphyr fork): it replaced serde_yaml
+# 0.9 in v0.32.6, which is deprecated and runs on unsafe-libyaml, an
+# unmaintained machine translation of libyaml's C (RUSTSEC-2024-0449). The
+# serde_yaml forks (serde_yaml_ng, serde_norway) keep that C port.
+serde-saphyr = { version = "2.2", default-features = false }
 # ffi — compile-time embedding of the stdlib + runtime + inspector asset trees
 # so the `sky` binary is standalone (doc 09 §E). `include_dir!` recurses
 # natively (no `embedDir` non-recursion scar) and a `build.rs` rerun-if-changed

@@ -14,6 +14,7 @@ type spaMixedPersistence struct {
 func (p *spaMixedPersistence) reset() { p.cache = nil }
 
 func (p *spaMixedPersistence) step(prev, next any, full func(any) string, st spaKV, life *spaPersistLife, exclude, protected []string, capBytes int) (cleared bool, metrics spaPersistMetrics) {
+	StackGuard()
 	// Original Full may coerce an erased input BEFORE entering Codec.auto. Only
 	// its exact assertion-compatible Go input representation can bypass that
 	// wrapper. A mismatch must take Full before ANY preparation effects.

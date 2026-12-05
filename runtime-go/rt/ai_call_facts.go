@@ -158,7 +158,7 @@ func aiFloatOrNil(v *float64) any {
 func (f *aiCallFacts) json() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	b, _ := json.Marshal(map[string]any{
+	b, _ := json.Marshal(stackShallow(map[string]any{
 		"slot":            f.slot,
 		"tier":            f.tier,
 		"adapter":         f.adapter,
@@ -168,7 +168,7 @@ func (f *aiCallFacts) json() string {
 		"firstTokenMs":    aiMs(f.firstToken),
 		"tokensPerSecond": aiFloatOrNil(f.tokensPerSecond),
 		"draftAcceptance": aiFloatOrNil(f.draftAcceptance),
-	})
+	}))
 	return string(b)
 }
 

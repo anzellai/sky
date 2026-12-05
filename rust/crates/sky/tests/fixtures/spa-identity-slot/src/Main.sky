@@ -137,6 +137,7 @@ app =
         }
         |> App.withRoutes [ App.route "/" "home" ]
         |> App.withNotFound "home"
+        |> App.withPublicRpc [ "SignIn" ]
 
 
 main =

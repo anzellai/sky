@@ -24,6 +24,7 @@ func CurryN(n int, f func([]any) any) func(any) any {
 
 func curryStep(n int, f func([]any) any, acc []any) func(any) any {
 	return func(a any) any {
+		StackGuard()
 		next := make([]any, len(acc)+1)
 		copy(next, acc)
 		next[len(acc)] = a

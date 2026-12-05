@@ -175,11 +175,11 @@ func spaJSONEqual(a, b string) bool {
 	if json.Unmarshal([]byte(b), &bv) != nil {
 		return false
 	}
-	na, err := json.Marshal(av)
+	na, err := json.Marshal(stackShallow(av))
 	if err != nil {
 		return false
 	}
-	nb, err := json.Marshal(bv)
+	nb, err := json.Marshal(stackShallow(bv))
 	if err != nil {
 		return false
 	}
@@ -315,7 +315,7 @@ func spaIdentityOf(modelJSON string, protected []string) (id string, ok bool) {
 	if len(out) == 0 {
 		return "", true
 	}
-	b, err := json.Marshal(out)
+	b, err := json.Marshal(stackShallow(out))
 	if err != nil {
 		return "", false
 	}
@@ -495,6 +495,7 @@ func spaPersistQuotaFailures() int64 { return spaPersistQuotaFailureCount.Load()
 // size or larger. The page warns once, and every failure is counted. It never
 // panics and never blocks the update.
 func spaPersistSetFailed(life *spaPersistLife, err error, encodedBytes uint64) {
+	StackGuard()
 	// A type assertion and strconv, not errors.As and fmt: they cost a Wasm
 	// client about 10 KB gzip for one warning (measured on 60-spa-todos).
 	reason := "other"

@@ -89,7 +89,7 @@ type ptyWinsize struct {
 // SIGWINCH to the foreground process group of the terminal.
 func procSetWinsize(f *os.File, cols, rows int) error {
 	ws := ptyWinsize{Row: uint16(rows), Col: uint16(cols)}
-	return ptyFileIoctl(f, syscall.TIOCSWINSZ, unsafe.Pointer(&ws))
+	return ptyFileIoctl(f, syscall.TIOCSWINSZ, unsafe.Pointer(&ws)) // #nosec G103 -- the PTY ioctl argument, as the syscall needs it
 }
 
 // ptyFileIoctl runs an ioctl on f without f.Fd(): Fd() puts a descriptor
@@ -98,6 +98,7 @@ func procSetWinsize(f *os.File, cols, rows int) error {
 // unsafe.Pointer, converted to uintptr only inside the Syscall call, so the
 // pointed-to value stays valid.
 func ptyFileIoctl(f *os.File, req uint, arg unsafe.Pointer) error {
+	StackGuard()
 	rc, err := f.SyscallConn()
 	if err != nil {
 		return err

@@ -125,6 +125,8 @@ func (spaLocalKV) Set(key, value string) (err error) {
 			err = spaClassifyStorageError(r)
 		}
 	}()
+	StackGuard()
+
 	ls := spaLocalStorage()
 	if !ls.Truthy() {
 		return errors.New("localStorage unavailable")
@@ -166,7 +168,7 @@ func spaClassifyStorageError(r any) error {
 			return errors.New(name)
 		}
 	}
-	return fmt.Errorf("localStorage.setItem failed: %v", r)
+	return fmt.Errorf("localStorage.setItem failed: %v", stackShallow(r))
 }
 
 // spaPersistWarnDefault (wasm) is one console.warn.
@@ -279,6 +281,7 @@ func spaFirstPaintNeedsTwoStep(seed, restored any) (twoStep bool) {
 // clear the httpOnly `sky_sid` cookie. All js access is guarded; a codec panic or
 // a storage throw never kills the instance.
 func spaPersistAfterStep(prevModel, nextModel any) {
+	StackGuard()
 	spaPersistBridgeBytes = 0
 	if spaModelEncoder == nil {
 		return

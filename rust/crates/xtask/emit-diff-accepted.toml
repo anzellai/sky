@@ -51,3 +51,169 @@ file = ".skyapp/web-app/.split/frontend/src/Main.sky"
 old_sha256 = "2a526b84a7c8be7c50e162ccd0668af6541ea49eddc7b97cb9cb8ec3a7d240b3"
 new_sha256 = "a1bb1a5ef5608088b22b593f2d95d2b687435e310a475654fd8f75fbaadbd814"
 reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
+
+# v0.32.6 P6: Int `+`, `-`, `*` and unary minus over Go ints emit the checked
+# helpers rt.AddInt / rt.SubInt / rt.MulInt / rt.NegInt where the base emitted
+# the native operator. The rule reads each helper call back as the base's
+# `(a + b)` / `(a - b)` / `(a * b)` / `(0 - a)`; any other change on the line
+# still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "checked-int-ops"
+reason = "v0.32.6 P6 checked Int arithmetic (classified NumericOverflow): runtime-go/rt/int_overflow_test.go, the int* cases of rust/crates/sky/tests/numeric_overflow_flow.rs, tests/Core/IntOverflowTest.sky; the rule itself: emit_diff::tests::a_rule_entry_accepts_only_its_rewrite_and_is_used"
+
+# v0.32.6 PB: the Sky.Spa split gives every generated `/_rpc/<Msg>` route its
+# request limit (`|> SpaServer_.withMaxBody 3000000`, or `withMaxUpload` for a
+# Msg an upload fills). The rule reads each such route, in the generated Sky
+# and in the emitted Go (`rt.Server_withMaxBody(any(n), rt.Server_rpc(...))`),
+# back as the bare route the base emitted; any other change on the line still
+# fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "spa-rpc-route-limit"
+reason = "v0.32.6 PB per-route request limits on Sky.Spa RPC routes (eda6959b9): rust/crates/sky/tests/app_builders_reach_web_app.rs and the spa_split route-limit tests; the rule itself: emit_diff::tests::the_route_limit_rule_reads_back_only_the_added_limit_on_an_rpc_route, the_route_limit_rule_entry_accepts_only_its_rewrite"
+
+# v0.32.6 P10a: an `Error` on the Sky.Spa wire is encoded through
+# `Error.redactForClient` (`Codec.map identity redactForClient Codec.error`),
+# and a guard refusal too. The rule reads the redaction back as the base's
+# `Codec.error` / `ge`, compares the Sky.Spa wire hash (a digest of the wire
+# codecs) as one placeholder, and allows the added declarations of
+# `redactForClient`, its helpers, `Codec.map` and the `SpaError_` import where
+# the base has none. 2daff8eb8 also wraps a record codec on the wire
+# (`SpaCodec_.map (\spaV_ -> spaV_) SpaError_.redactAllForClient (X)`) and the
+# first paint (`SpaError_.redactAllForClient (m_)`); the rule reads both back
+# as `X` / `m_` and allows the added `redactAllForClient` declaration. Any
+# other change still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "spa-error-redact"
+reason = "v0.32.6 P10a Error redaction for the Sky.Spa client, and (2daff8eb8) Error.redactAllForClient on record codecs and the first paint: rust/crates/sky/tests/spa_error_redaction_flow.rs, runtime-go/rt/spa_error_redact_test.go; the rule itself: emit_diff::tests::the_error_redact_rule_reads_back_the_redaction_and_the_wire_hash, the_error_redact_rule_adds_only_its_declarations, the_error_redact_rule_reads_back_the_record_redaction"
+
+# v0.32.6 P6b: every recursive call group gets a depth twin (`F__skyrec` with
+# a trailing `__skyDepth int` and `rt.RecGuard(__skyDepth)` first), a public
+# wrapper `F` that starts at depth 0, and `(__skyDepth + 1)` on each call inside
+# the group; a recursive `let` group the same with closures. The rule removes
+# the wrappers, the guard statements and the twin declarations, and reads the
+# twin and its calls back as the base's function; any other change still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "recursion-depth-guard"
+reason = "v0.32.6 P6b recursion depth guard (classified RecursionLimit): rust/crates/sky/tests/recursion_depth_guard_flow.rs, runtime-go/rt/rec_depth_test.go; the rule itself: emit_diff::tests::the_recursion_guard_rule_reads_back_only_the_guard"
+
+# v0.32.6 P6: lines where Std.Ai seed arithmetic calls Math.wrapAdd. The tree lowers it to its
+# typed twin rt.Math_wrapAddT; the base compiler has no twin for this new kernel and lowers the
+# erased rt.Math_wrapAdd with an rt.AsInt narrowing. Same lines also carry checked Int helpers.
+# 70-ai-synthetic: old request_5 := func(v_7 int) Std_Ai_Dataset_Synthetic_Call_R { { c_8 := rt.Basics_modByT(com...
+#     new request_5 := func(v_7 int) Std_Ai_Dataset_Synthetic_Call_R { { c_8 := rt.Basics_modByT(com...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/70-ai-synthetic"
+file = "sky-out/main.go"
+old_sha256 = "48398f84e6786097d0f74e5e158402fc057626fe8aeea2265e58fa4d9404cf73"
+new_sha256 = "c69658740deb66cc13f7250a30473fb469c93c0ff3b6dcdc47143f9f5b197c17"
+reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
+
+# 71-ai-registry: old opts_5 := Std_Ai_Provider_Options_R{Temperature: v_2.Options.Temperature, Seed: func() rt....
+#     new opts_5 := Std_Ai_Provider_Options_R{Temperature: v_2.Options.Temperature, Seed: func() rt....
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/71-ai-registry"
+file = "sky-out/main.go"
+old_sha256 = "f4b8065b80b384288790e72a4c8a4da4efe3ea4a94fc5dbcd6d76f7665beea4c"
+new_sha256 = "3a813bae08835c74d6c2d984368d55a98ce2c07b82351b726cfbc00214005151"
+reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
+
+# 75-ai-everywhere: old opts_5 := Std_Ai_Provider_Options_R{Temperature: v_2.Options.Temperature, Seed: func() rt....
+#     new opts_5 := Std_Ai_Provider_Options_R{Temperature: v_2.Options.Temperature, Seed: func() rt....
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/75-ai-everywhere"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "f4b8065b80b384288790e72a4c8a4da4efe3ea4a94fc5dbcd6d76f7665beea4c"
+new_sha256 = "3a813bae08835c74d6c2d984368d55a98ce2c07b82351b726cfbc00214005151"
+reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
+
+# 75-ai-everywhere: old return /* FFI return */ rt.AsListT[Std_Ai_Device_Prompt_R](rt.List_concatMap(any(func(_w1 ...
+#     new return /* FFI return */ rt.AsListT[Std_Ai_Device_Prompt_R](rt.List_concatMap(any(func(_w1 ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/75-ai-everywhere"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "36945618ddf01d008b6b72a4f6a789eb8cf513beb5571d5cd4499afcf21dc7ef"
+new_sha256 = "531c6cc8d332dafd5f163b87c762baac9ca579613a66d22daf83fba68744395a"
+reason = "v0.32.6 P6: Std.Ai seed arithmetic uses Math.wrapAdd, new in this tree, which lowers to its typed twin rt.Math_wrapAddT where the base (no such twin) lowers the erased kernel; the line also carries checked Int helpers. Tests: tests/Core/IntOverflowTest.sky, runtime-go/rt/int_overflow_test.go TestIntChecked_WrapKernels, the Math.wrap* corpus checks"
+
+
+# v0.32.6 C4: the stack byte guard. `rt.StackGuard()` is the first statement
+# of every emitted function or closure that may take part in a recursion the
+# depth twins cannot count (lower/src/lower/rec_depth.rs, guard_stack): a
+# whole line in a multi-line body, `{ rt.StackGuard(); ...` in a one-line
+# closure. The rule removes the whole lines and reads the inline form back as
+# the base's line; any other change on the line still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "stack-guard"
+reason = "v0.32.6 C4 stack byte guard (classified StackLimit): runtime-go/rt/stack_guard_test.go, the runtime-stack-guards gate; the rule itself: emit_diff::tests::the_stack_guard_rule_reads_back_only_the_guard"
+
+# v0.32.6 P10b: every Sky.Spa build writes its trust report
+# (`sky-out/spa-trust.txt`, rust/crates/project/src/spa_trust.rs): which server
+# arms are guarded, public or take client input. The base has no such report.
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/60-spa-todos/client"
+file = "client/sky-out/spa-trust.txt"
+added = "true"
+reason = "v0.32.6 P10b Sky.Spa trust report: rust/crates/project/src/spa_trust.rs and its tests, docs/skyspa/auto-split.md section 7"
+
+[[accept]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = "sky-out/spa-trust.txt"
+added = "true"
+reason = "v0.32.6 P10b Sky.Spa trust report: rust/crates/project/src/spa_trust.rs and its tests, docs/skyspa/auto-split.md section 7"
+
+[[accept]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = "sky-out/spa-trust.txt"
+added = "true"
+reason = "v0.32.6 P10b Sky.Spa trust report: rust/crates/project/src/spa_trust.rs and its tests, docs/skyspa/auto-split.md section 7"
+
+# v0.32.6 P10b (38c351888) and PB (eda6959b9): a Sky.Spa app declares its
+# public and client-input Msgs (`App.withPublicRpc`, `App.withClientInput`),
+# and the split carries them into the backend as the boot step
+# `spaServerConfig_` (`App.applySecurity`). The rule removes, only where the
+# base has none: the app's two builder lines, the `spaServerConfig_`
+# declaration, the Go declarations it brings in (each named in
+# emit_diff::SPA_SECURITY_BOOT_DECLS), and reads the boot sequence's
+# `spaServerConfig_` call back as the base's line; any other change fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "spa-security-boot"
+reason = "v0.32.6 P10b Sky.Spa trust gate and PB security builders: rust/crates/sky/tests/app_builders_reach_web_app.rs, the spa_trust flow (flow:spa_trust_flow); the rule itself: emit_diff::tests::the_security_boot_rule_strips_only_its_declarations"
+
+# v0.32.6 (ea46f49d7): the split passes the Msg of a server arm that reaches a
+# guarded effect family through the forge arm marker before `update`
+# (`update (spaForgeArm_ "<Msg>" "<families>" (<Msg> ...)) m`, in Go
+# `rt.Coerce[T](rt.Spa_forgeArm(any("<Msg>"), any("<families>"), any(X)))`).
+# The rule removes the marker's Sky declaration where the base has none and
+# reads each wrapped Msg back as the bare Msg; the marker must name the Msg
+# it wraps, and any other change still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "spa-forge-arm"
+reason = "v0.32.6 forge arm marker: rust/crates/sky/tests/fuzz_verb_flow.rs forge_counts_an_arm_that_reaches_a_server_secret, runtime-go/rt/spa_forge_families_test.go TestForgeArmMarkerRecordsTheArmAndReturnsTheMsg; the rule itself: emit_diff::tests::the_forge_arm_rule_reads_back_only_the_marker"

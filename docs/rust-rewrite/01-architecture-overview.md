@@ -136,7 +136,7 @@ Haskell forced a false choice: pure-threading (verbose) or IORef globals
 ## The Go backend stays (L10, L9)
 
 The compiler still emits Go and reuses the existing `runtime-go/rt` runtime
-(goroutine-backed Tasks, the deploy story, SkyDeploy). The rewrite fixes the
+(goroutine-backed Tasks, the deploy story, a private deploy platform). The rewrite fixes the
 *lowering* — a **typed IR** with a well-specified type system so coercion is the
 rare, explicit exception rather than a pervasive `rt.Coerce` residual surface
 (L9). See [`07`](07-lowering-and-ir.md) + [`08`](08-go-codegen.md).

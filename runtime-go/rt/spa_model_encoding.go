@@ -28,6 +28,7 @@ func spaModelEncodingEligible(model any) (ok bool) {
 }
 
 func (e *spaModelEncoding) encodeNext(model any) (out string, reused bool, compared int) {
+	StackGuard()
 	metadata := codecEnumRegistry()
 	eligible := e.generated && spaModelEncodingEligible(model)
 	if eligible && e.json != "" && e.enums == metadata {
@@ -70,6 +71,7 @@ func spaModelSame(a, b any) (same bool, compared int) {
 }
 
 func spaModelValueSame(a, b reflect.Value, budget *int) bool {
+	StackGuard()
 	if *budget <= 0 || !a.IsValid() || !b.IsValid() || a.Type() != b.Type() {
 		return false
 	}

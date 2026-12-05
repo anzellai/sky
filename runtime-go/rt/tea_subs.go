@@ -121,6 +121,7 @@ func (m *subManager) update(subsFn, model any) {
 // topic -> toMsg map. A repeated topic is last-write-wins (a single
 // decoder per topic, matching Sky.Live).
 func collectTeaSubs(sub any, every map[int][]any, topics map[string]any, sources map[string]subT) {
+	StackGuard()
 	s, ok := sub.(subT)
 	if !ok {
 		return
@@ -149,6 +150,7 @@ func collectTeaSubs(sub any, every map[int][]any, topics map[string]any, sources
 // desired leaves. Caller holds m.mu. Stopping waits for the runner (it never
 // needs m.mu, so holding the lock here cannot deadlock).
 func (m *subManager) reconcileSourcesLocked(desired map[string]subT) {
+	StackGuard()
 	for key, r := range m.sources {
 		leaf, keep := desired[key]
 		if keep {
@@ -257,6 +259,7 @@ func (m *subManager) stopAll() {
 }
 
 func (m *subManager) spawnEvery(ms int, t *everyTimer) {
+	StackGuard()
 	cancel := t.cancel
 	interval := time.Duration(ms) * time.Millisecond
 	msgCh := m.msgCh

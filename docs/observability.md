@@ -347,19 +347,38 @@ and Std.Analytics page views:
   IPv4 octet and the last 80 bits of an IPv6 address are zeroed
   (`net.peer.ip`, `client.address`).
 
-| Variable | Values | Effect |
-|---|---|---|
-| `SKY_TELEMETRY_URL` | `redacted` (default), `path`, `full` | `path` records the raw path with no query. `full` records the raw path and query. Userinfo and fragments are never recorded. An unknown value is `redacted`. |
-| `SKY_TELEMETRY_QUERY_KEYS` | comma list, such as `page,sort` | The query keys kept with their values. Builder: `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]`. |
-| `SKY_TELEMETRY_CLIENT_IP` | `anonymised` (default), `full` | `full` records the whole client IP. |
+Recording more is code only (v0.32.6). The builder sets the value. The env
+may only narrow it: the narrower of the two wins, and an env value that asks
+for more is logged once and ignored:
 
-Use `path` or `full` only when the collector is trusted to hold personal data.
-The Sky.Spa auto-split backend has no `Sky.Config`, so set the variable there.
+| Setting | Builder | Env | Default |
+|---|---|---|---|
+| Query keys kept with their values | `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` | `SKY_TELEMETRY_QUERY_KEYS` keeps only the keys both name; ignored with no code list | none |
+| Raw path (`UrlPath`) or path and query (`UrlFull`) | `Sky.Config.withTelemetryUrl Sky.Config.UrlPath` | `SKY_TELEMETRY_URL=redacted` or `path` narrows it; a wider value is ignored | `UrlRedacted` |
+| Full client IP | `Sky.Config.withTelemetryClientIp Sky.Config.IpFull` | `SKY_TELEMETRY_CLIENT_IP=anonymised` narrows it; `full` is ignored | `IpAnonymised` |
+
+```elm
+config : Config.Config
+config =
+    Config.default
+        |> Config.withTelemetryUrl Config.UrlPath
+        |> Config.withTelemetryQueryKeys [ "page", "sort" ]
+```
+
+The client IP is the address `Server.clientIp` returns: a forwarded address
+counts only from a proxy named with `App.withTrustedProxies`
+([trusted proxies](sky-toml.md#trusted-proxies-and-the-client-address--appwithtrustedproxies-v0326)).
+
+**Stated exception: the exporter and Std.Ai endpoints stay env-first.** The
+OTLP variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_*`) and the Std.Ai slot
+variables (`<PREFIX>_AI_<SLOT>_*`, `docs/ai/local.md`) name WHERE data goes,
+not what it holds, and the operator sets them per deployment, so the
+operator env wins over the code there. They never widen what is recorded.
 
 **The Sky Console auth audit log is an intended exception.** Its
 `console.auth` lines (`console.auth.allowed`, `denied`, `revoked` and
-`timeout`) record the full client address in `remote` (`203.0.113.77:41000`),
-whatever `SKY_TELEMETRY_CLIENT_IP` says. A security audit log must name who
+`timeout`) record the full peer address in `remote` (`203.0.113.77:41000`)
+and the client address in `client` (`Server.clientIp`'s rule), unanonymised. A security audit log must name who
 tried to open the console. The `path` on these lines is only ever a `/_sky/`
 console path. A request on any other path records `/_sky/:not-console`, never
 its raw path.
@@ -401,9 +420,9 @@ opt back in with `SKY_TRACE_HONOR_REMOTE_PARENT=1`.
 | `SKY_SERVICE_NAME` / `OTEL_SERVICE_NAME` / `K_SERVICE` | `sky-app` | `service.name` the backend groups by, first set wins. Traces, the GPU tier metrics and the console hub envelope carry the same one. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | (unset) | Comma-separated `k=v` headers (auth tokens for managed collectors). `OTEL_EXPORTER_OTLP_TRACES_HEADERS` / `_METRICS_HEADERS` add per-signal headers that win on a clash. |
 | `SKY_CONSOLE_DB_PATH` | (unset) | When set, dual-writes every log / metric / span to the SQLite file at this path so the bundled console mini-app can render history beyond the 10 k-line / 1 k-span in-RAM caps. WAL mode, 24 h log/span retention, 7 d metric retention. Unset keeps the pure in-RAM path. |
-| `SKY_TELEMETRY_AGGREGATION_WINDOW` | `0` (off) | A Go duration (e.g. `10s`). When `> 0`, **counter** metric rows are coalesced within the window: only the last cumulative value per `(name, labels)` is persisted, so a busy app writes one row per counter per window instead of one per interaction. Lossless for rate/delta reads — only sub-window time-resolution is lost. **Gauges are never coalesced** (intra-window peaks would be lost); histograms have their own knob below. Off by default because it changes the persisted-row resolution the remote SkyDeploy console sees; `10s` is the recommended production value on a busy Sky.Live app. |
+| `SKY_TELEMETRY_AGGREGATION_WINDOW` | `0` (off) | A Go duration (e.g. `10s`). When `> 0`, **counter** metric rows are coalesced within the window: only the last cumulative value per `(name, labels)` is persisted, so a busy app writes one row per counter per window instead of one per interaction. Lossless for rate/delta reads — only sub-window time-resolution is lost. **Gauges are never coalesced** (intra-window peaks would be lost); histograms have their own knob below. Off by default because it changes the persisted-row resolution the remote a private deploy platform console sees; `10s` is the recommended production value on a busy Sky.Live app. |
 | `SKY_TELEMETRY_DB_CAPACITY` | (unset) | Operator-declared database capacity in human units (`100GB`, `1.5TB`, `512MB`, `100GiB`, or a bare byte count). The size report warns when the whole database exceeds 90% of it — the only "near full" signal available for a **remote** database, whose host disk the app cannot see. Unset → size + growth reported, no capacity danger flag. A malformed value logs one warning and disables the check (never silently). See "Database size report". |
-| `SKY_TELEMETRY_HISTOGRAM_AGGREGATION_WINDOW` | `0` (off) | A Go duration, **separate** from the counter window. When `> 0`, a histogram series is persisted once per window as cumulative OpenMetrics rows — `<name>_bucket{le=…}`, `<name>_bucket{le="+Inf"}`, `<name>_sum`, `<name>_count` — instead of one raw row per observation, cutting a busy histogram from thousands of rows/window to ~`buckets+3`. **This is a lossy, bucket-resolution change, and a breaking one for readers of the raw rows** — today a persisted histogram row carries the *raw full-precision observation*, so a reader can compute exact quantiles / max; bucket rows give only bucket-interpolated quantiles (`_sum`/`_count`, hence the mean, stay exact). It is a **separate opt-in** precisely because the out-of-repo SkyDeploy console reconstructs from per-observation rows: enable it only with a reader that understands cumulative `_bucket`/`_sum`/`_count` rows (and Prometheus-style counter-reset handling across restarts). The in-repo console is unaffected (it reads the in-RAM snapshot). Note the crossover: it only *reduces* rows above ~`buckets+3` observations/window — a sparse histogram (one observation per window) writes more rows, not fewer. |
+| `SKY_TELEMETRY_HISTOGRAM_AGGREGATION_WINDOW` | `0` (off) | A Go duration, **separate** from the counter window. When `> 0`, a histogram series is persisted once per window as cumulative OpenMetrics rows — `<name>_bucket{le=…}`, `<name>_bucket{le="+Inf"}`, `<name>_sum`, `<name>_count` — instead of one raw row per observation, cutting a busy histogram from thousands of rows/window to ~`buckets+3`. **This is a lossy, bucket-resolution change, and a breaking one for readers of the raw rows** — today a persisted histogram row carries the *raw full-precision observation*, so a reader can compute exact quantiles / max; bucket rows give only bucket-interpolated quantiles (`_sum`/`_count`, hence the mean, stay exact). It is a **separate opt-in** precisely because the out-of-repo deploy platform console reconstructs from per-observation rows: enable it only with a reader that understands cumulative `_bucket`/`_sum`/`_count` rows (and Prometheus-style counter-reset handling across restarts). The in-repo console is unaffected (it reads the in-RAM snapshot). Note the crossover: it only *reduces* rows above ~`buckets+3` observations/window — a sparse histogram (one observation per window) writes more rows, not fewer. |
 
 Each of the four `SKY_TELEMETRY_*` storage settings above also has a
 `Sky.Config` builder — `withTelemetryAggregationWindow` (Int seconds),

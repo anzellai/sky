@@ -198,7 +198,9 @@ func cachedPgBinDirs() []string {
 }
 
 func sortByVersionDesc(dirs []string) {
+	StackGuard()
 	key := func(p string) []int {
+		StackGuard()
 		v := filepath.Base(filepath.Dir(p))
 		var out []int
 		for _, part := range strings.FieldsFunc(v, func(r rune) bool { return r == '.' || r == '-' }) {
@@ -235,7 +237,7 @@ func interrogate(binDir string) (pgBins, error) {
 		libDir:   dirIfExists(filepath.Join(root, "lib")),
 		shareDir: dirIfExists(filepath.Join(root, "share")),
 	}
-	cmd := exec.Command(b.tool("postgres"), "--version")
+	cmd := exec.Command(b.tool("postgres"), "--version") // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 	cmd.Env = b.env()
 	out, err := cmd.Output()
 	if err != nil {
@@ -311,7 +313,7 @@ func parsePgVersion(out string) (string, int, bool) {
 func ensureBundleExtracted(dest string) (string, error) {
 	marker := filepath.Join(dest, ".sky-bundle")
 	want := EmbeddedPostgresBundleName
-	if got, err := os.ReadFile(marker); err == nil {
+	if got, err := os.ReadFile(marker); err == nil { // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 		if id, err := bundleIdentity(want); err == nil && strings.TrimSpace(string(got)) == id {
 			if dir, err := bundleBinDir(dest); err == nil {
 				return dir, nil
@@ -413,6 +415,16 @@ func extractTarGz(r io.Reader, dest string) error {
 		return fmt.Errorf("not a gzip archive: %w", err)
 	}
 	defer gz.Close()
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
+	// The destination as the OS sees it (macOS /var is /private/var). Every
+	// member's parent must resolve inside it, so no member is written
+	// through a symlink that leaves it.
+	realDest, err := filepath.EvalSymlinks(dest)
+	if err != nil {
+		return err
+	}
 	tr := tar.NewReader(gz)
 	for {
 		h, err := tr.Next()
@@ -426,20 +438,38 @@ func extractTarGz(r io.Reader, dest string) error {
 		if err != nil {
 			return err
 		}
+		var realParent string
+		if h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeSymlink || h.Typeflag == tar.TypeLink {
+			if realParent, err = physicalParentWithin(realDest, target, h.Name); err != nil {
+				return err
+			}
+		}
 		switch h.Typeflag {
 		case tar.TypeDir:
+			if _, err := physicalParentWithin(realDest, target, h.Name); err != nil {
+				return err
+			}
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err
 			}
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+			// A file member never writes THROUGH whatever already sits at
+			// its path: an earlier symlink member (or, on a case-insensitive
+			// file system, a link whose name differs only in case) is
+			// removed first and the file is created fresh (O_EXCL), as GNU
+			// tar does. The Linux CPython archives carry
+			// `terminfo/N/X -> ../n/x` beside `n/x`; on macOS the two names
+			// are one path and the link points at itself.
+			if fi, lerr := os.Lstat(target); lerr == nil && !fi.IsDir() {
+				if err := os.Remove(target); err != nil {
+					return err
+				}
 			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(h.Mode)&0o777)
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode)&0o777) // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(f, tr); err != nil {
+			if _, err := io.Copy(f, tr); err != nil { // #nosec G110 -- the archive is pinned by SHA-256 before it is unpacked
 				f.Close()
 				return err
 			}
@@ -447,9 +477,6 @@ func extractTarGz(r io.Reader, dest string) error {
 				return err
 			}
 		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
 			// A symlink whose target escapes the destination is the same
 			// traversal attack as a `../` member, one indirection later — and
 			// the link has to be resolved against its OWN directory, because
@@ -457,7 +484,15 @@ func extractTarGz(r io.Reader, dest string) error {
 			if filepath.IsAbs(h.Linkname) {
 				return fmt.Errorf("bundle contains an absolute symlink %q → %q", h.Name, h.Linkname)
 			}
-			if !withinDir(dest, filepath.Join(filepath.Dir(target), h.Linkname)) {
+			// The OS resolves a `..` after a symlink on disk, not in the
+			// text: with `d/up -> ..`, `up/../..` is two levels up, though
+			// it reads as `d/..`. So a `..` may only lead the link, and the
+			// leading ones are resolved from the parent's real path.
+			if linkClimbsAfterAName(h.Linkname) {
+				return fmt.Errorf("bundle symlink %q → %q escapes the destination directory (a `..` after a name)", h.Name, h.Linkname)
+			}
+			if !withinDir(dest, filepath.Join(filepath.Dir(target), h.Linkname)) || // #nosec G305 -- withinDir checks the link target on this line
+				!withinDir(realDest, filepath.Join(realParent, h.Linkname)) { // #nosec G305 -- withinDir checks the link target on this line
 				return fmt.Errorf("bundle symlink %q → %q escapes the destination directory", h.Name, h.Linkname)
 			}
 			_ = os.Remove(target)
@@ -469,6 +504,9 @@ func extractTarGz(r io.Reader, dest string) error {
 			if err != nil {
 				return err
 			}
+			if _, err := physicalParentWithin(realDest, source, h.Linkname); err != nil {
+				return err
+			}
 			_ = os.Remove(target)
 			if err := os.Link(source, target); err != nil {
 				return err
@@ -478,6 +516,58 @@ func extractTarGz(r io.Reader, dest string) error {
 			// bundle; skipping them silently is safer than materialising them.
 		}
 	}
+}
+
+// physicalParentWithin creates the parent directory of target and returns its
+// real path, refusing a member whose parent resolves, through a symlink an
+// earlier member made, outside realDest.
+// The nearest existing ancestor is checked BEFORE anything is created, so no
+// directory is made outside either.
+func physicalParentWithin(realDest, target, name string) (string, error) {
+	StackGuard()
+	inside := func(p string) (string, error) {
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return "", err
+		}
+		if !withinDir(realDest, real) {
+			return "", fmt.Errorf("bundle entry %q escapes the destination directory through a symlink", name)
+		}
+		return real, nil
+	}
+	parent := filepath.Dir(target)
+	existing := parent
+	for {
+		if _, err := os.Lstat(existing); err == nil || filepath.Dir(existing) == existing {
+			break
+		}
+		existing = filepath.Dir(existing)
+	}
+	if _, err := inside(existing); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	return inside(parent)
+}
+
+// linkClimbsAfterAName reports a symlink target with a `..` after a name
+// (`up/../..`), which the OS resolves through whatever `up` is on disk.
+func linkClimbsAfterAName(link string) bool {
+	named := false
+	for _, part := range strings.Split(filepath.ToSlash(link), "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if named {
+				return true
+			}
+		default:
+			named = true
+		}
+	}
+	return false
 }
 
 // safeJoin refuses any archive member that would land outside dest.
@@ -697,7 +787,7 @@ func prepareSocketDir(socketDir string) error {
 	}
 	// The socket IS the access control: anything that can reach it talks to the
 	// database as its superuser, because local auth is trust.
-	_ = os.Chmod(socketDir, 0o700)
+	_ = os.Chmod(socketDir, 0o700) // #nosec G302 -- a private directory (0700) for the PostgreSQL socket
 	return nil
 }
 
@@ -735,7 +825,7 @@ func inspectDataDir(dataDir string) (dataDirState, error) {
 // refusal ("database files are incompatible with server") names neither version
 // nor a way out.
 func checkMajorMatches(dataDir string, bins pgBins) error {
-	b, err := os.ReadFile(filepath.Join(dataDir, "PG_VERSION"))
+	b, err := os.ReadFile(filepath.Join(dataDir, "PG_VERSION")) // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 	if err != nil {
 		return fmt.Errorf("sky --embed: cannot read %s: %w", filepath.Join(dataDir, "PG_VERSION"), err)
 	}
@@ -793,7 +883,7 @@ func postmasterShmID(text string) (int, bool) {
 }
 
 func readPostmasterPid(dataDir string) (int, bool) {
-	b, err := os.ReadFile(filepath.Join(dataDir, "postmaster.pid"))
+	b, err := os.ReadFile(filepath.Join(dataDir, "postmaster.pid")) // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 	if err != nil {
 		return 0, false
 	}
@@ -850,7 +940,7 @@ func commandLooksLikePostgres(cmd string) bool {
 }
 
 func processCommand(pid int) (string, bool) {
-	out, err := exec.Command(systemTool("ps", psPaths...), "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+	out, err := exec.Command(systemTool("ps", psPaths...), "-o", "command=", "-p", strconv.Itoa(pid)).Output() // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 	if err != nil {
 		return "", false
 	}
@@ -908,7 +998,7 @@ func clearStalePidfile(dataDir string) error {
 	// segment, and PostgreSQL removes that segment on the next start only by
 	// reading it. Release the segment before the file goes, or every crash
 	// leaks one (macOS allows 32 in all).
-	if body, err := os.ReadFile(pidfile); err == nil {
+	if body, err := os.ReadFile(pidfile); err == nil { // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 		if shmid, ok := postmasterShmID(string(body)); ok && releaseOrphanShm(shmid) {
 			fmt.Fprintf(os.Stderr, "[sky.pg] released shared memory segment %d left by the stale postmaster\n", shmid)
 		}

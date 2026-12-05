@@ -84,6 +84,7 @@ func (l *teaLoop) send(msg any) {
 
 // runCmd executes a Cmd value.
 func (l *teaLoop) runCmd(cmd any) {
+	StackGuard()
 	c, ok := cmd.(cmdT)
 	if !ok {
 		return

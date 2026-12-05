@@ -99,6 +99,7 @@ func (t *arrayTrie) get(i int) (any, bool) {
 }
 
 func newPath(level uint, n *arrNode) *arrNode {
+	StackGuard()
 	if level == 0 {
 		return n
 	}
@@ -108,6 +109,7 @@ func newPath(level uint, n *arrNode) *arrNode {
 }
 
 func (t *arrayTrie) pushTail(level uint, parent *arrNode, tailNode *arrNode) *arrNode {
+	StackGuard()
 	ret := &arrNode{}
 	if parent != nil {
 		ret.kids = parent.kids
@@ -155,6 +157,7 @@ func (t *arrayTrie) push(x any) *arrayTrie {
 }
 
 func doAssoc(level uint, n *arrNode, i int, x any) *arrNode {
+	StackGuard()
 	ret := &arrNode{kids: n.kids}
 	if level == 0 {
 		ret.kids[i&arrMask] = x
@@ -202,6 +205,7 @@ func arrayFromSlice[T any](xs []T) *arrayTrie {
 }
 
 func (t *arrayTrie) toSlice() []any {
+	StackGuard()
 	out := make([]any, 0, t.length())
 	t.each(func(_ int, x any) bool { out = append(out, x); return true })
 	return out
@@ -248,6 +252,7 @@ func Array_push(x any, a any) any { return SkyArray{t: arrayOf(a).push(x)} }
 func Array_toList(a any) any { return arrayOf(a).toSlice() }
 
 func Array_toIndexedList(a any) any {
+	StackGuard()
 	t := arrayOf(a)
 	out := make([]any, 0, t.length())
 	t.each(func(i int, x any) bool { out = append(out, SkyTuple2{V0: i, V1: x}); return true })
@@ -255,18 +260,21 @@ func Array_toIndexedList(a any) any {
 }
 
 func Array_map(f any, a any) any {
+	StackGuard()
 	var out *arrayTrie
 	arrayOf(a).each(func(_ int, x any) bool { out = out.push(SkyCall(f, x)); return true })
 	return SkyArray{t: out}
 }
 
 func Array_indexedMap(f any, a any) any {
+	StackGuard()
 	var out *arrayTrie
 	arrayOf(a).each(func(i int, x any) bool { out = out.push(SkyCall(f, i, x)); return true })
 	return SkyArray{t: out}
 }
 
 func Array_foldl(f any, acc any, a any) any {
+	StackGuard()
 	arrayOf(a).each(func(_ int, x any) bool { acc = SkyCall(f, x, acc); return true })
 	return acc
 }
@@ -280,6 +288,7 @@ func Array_foldr(f any, acc any, a any) any {
 }
 
 func Array_filter(f any, a any) any {
+	StackGuard()
 	var out *arrayTrie
 	arrayOf(a).each(func(_ int, x any) bool {
 		if AsBool(SkyCall(f, x)) {
@@ -291,6 +300,7 @@ func Array_filter(f any, a any) any {
 }
 
 func Array_append(a any, b any) any {
+	StackGuard()
 	out := arrayOf(a)
 	arrayOf(b).each(func(_ int, x any) bool { out = out.push(x); return true })
 	return SkyArray{t: out}
@@ -326,6 +336,7 @@ func Array_slice(start any, end any, a any) any {
 
 // arraysEqual compares two arrays element by element with deepEq.
 func arraysEqual(a, b *arrayTrie) bool {
+	StackGuard()
 	if a.length() != b.length() {
 		return false
 	}
@@ -343,7 +354,7 @@ func arraysEqual(a, b *arrayTrie) bool {
 func (a SkyArray) GobEncode() ([]byte, error) {
 	var buf bytes.Buffer
 	xs := a.t.toSlice()
-	if err := gob.NewEncoder(&buf).Encode(&xs); err != nil {
+	if err := gob.NewEncoder(&buf).Encode(stackShallow(&xs)); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

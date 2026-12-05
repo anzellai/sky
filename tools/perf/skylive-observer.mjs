@@ -21,7 +21,7 @@
 //    could make about itself.
 //
 // The browser is an OBSERVER, never load: one Chromium is 100-300 MB
-// and this is a 16 GB machine. Load comes from skyliveload.
+// and memory is shared with the server. Load comes from skyliveload.
 //
 // Usage:
 //   node tools/perf/skylive-observer.mjs --url http://127.0.0.1:8000 \

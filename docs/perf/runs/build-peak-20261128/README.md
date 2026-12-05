@@ -7,7 +7,7 @@ after the v0.32.2 fix.
 
 - **before**: commit `b1de8e1` (v0.32.2 in progress, before the fix).
 - **after**: branch `fix/split-shared-type-imports` with the fix.
-- **machine**: Apple silicon Mac, 8 CPUs, 16 GB, macOS, go1.27.3,
+- **machine**: a developer workstation (arm64), go1.27.3,
   darwin/arm64, 2026-11-28. `SKY_GO_BUILD_JOBS=1` (`go build -p 1`) for
   every build, so each Go figure is one process.
 - **app**: "a large production app": 188,650 lines of Sky in 90 modules, a

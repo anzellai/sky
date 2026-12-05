@@ -16,6 +16,7 @@ import (
 // unrecognised types, so lookupStream then resolves to nil →
 // idempotent no-op in close).
 func asInt64(v any) int64 {
+	StackGuard()
 	if v == nil {
 		return 0
 	}

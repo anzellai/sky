@@ -61,6 +61,22 @@ const stateText = (page) => text(page, "#state");
 // Sky.Live round-trips every event (and debounces typing), so it settles slower.
 const settle = (page) => page.waitForTimeout(LIVE ? 700 : 150);
 
+// A marker script set on the server nodes BEFORE the wasm boots. Every Sky page
+// is served under the strict Content-Security-Policy (`script-src 'self'`, the
+// default since v0.32.6), which blocks an inline <script>, so the marker is a
+// same-origin script file the test serves itself: a classic script placed just
+// before /wasm_exec.js runs in document order, as the inline one did.
+async function markBeforeBoot(page, route, js) {
+  const path = `/__e2e_mark_${Math.random().toString(36).slice(2)}.js`;
+  await page.route(BASE + path, (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: js }));
+  const resp = await route.fetch();
+  const served = await resp.text();
+  const tag = `<script src="/wasm_exec.js">`;
+  if (!served.includes(tag)) throw new Error(`markBeforeBoot: the page has no ${tag}`);
+  await route.fulfill({ response: resp, body: served.replace(tag, `<script src="${path}"></script>` + tag) });
+  return served;
+}
+
 async function boot(page, path = "/") {
   await page.goto(BASE + path, { waitUntil: LIVE ? "load" : "networkidle" });
   await page.waitForFunction(() => !document.documentElement.hasAttribute("data-sky-hydrating"), null, { timeout: 15000 });
@@ -268,13 +284,9 @@ try {
     const page = await browser.newPage();
     const warn = [];
     watch(page, warn);
-    await page.route(BASE + "/plain", async (route) => {
-      const resp = await route.fetch();
-      const mark = `<script>for (const s of ["#hy-p", "#hy-para", "#hy-in", "#notes"]) { const n = document.querySelector(s); if (n) n.__skySsr = 1; }` +
-        `const p = document.querySelector("#hy-p"); if (p && p.firstChild) p.firstChild.__skySsr = 1;</script>`;
-      const body = (await resp.text()).replace(`<script src="/wasm_exec.js">`, mark + `<script src="/wasm_exec.js">`);
-      await route.fulfill({ response: resp, body });
-    });
+    await page.route(BASE + "/plain", (route) => markBeforeBoot(page, route,
+      `for (const s of ["#hy-p", "#hy-para", "#hy-in", "#notes"]) { const n = document.querySelector(s); if (n) n.__skySsr = 1; }` +
+      `const p = document.querySelector("#hy-p"); if (p && p.firstChild) p.firstChild.__skySsr = 1;`));
     await boot(page, "/plain");
     check(!warn.some((w) => w.includes("hydrate skipped")), "a page with adjacent text, a paragraph, inputs and a valued textarea hydrates", warn.join(" | "));
     const kept = await page.evaluate(() => {
@@ -316,10 +328,8 @@ try {
     watch(page, warn);
     let served = "";
     await page.route(BASE + "/nested", async (route) => {
-      const resp = await route.fetch();
-      served = await resp.text();
-      const mark = `<script>for (const s of ["#nest-cookie", "#nest-blocks", "#nest-form"]) { const n = document.querySelector(s); if (n) n.__skySsr = 1; }</script>`;
-      await route.fulfill({ response: resp, body: served.replace(`<script src="/wasm_exec.js">`, mark + `<script src="/wasm_exec.js">`) });
+      served = await markBeforeBoot(page, route,
+        `for (const s of ["#nest-cookie", "#nest-blocks", "#nest-form"]) { const n = document.querySelector(s); if (n) n.__skySsr = 1; }`);
     });
     await boot(page, "/nested");
     check(served.includes("data-sky-ssr") && served.includes("nest-form"), "/nested is server-rendered");

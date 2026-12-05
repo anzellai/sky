@@ -78,9 +78,9 @@ These were scoped OUT of v0.16.1 per the audit:
 2. **Console live-UI dispatch** — PR3 ships only the wire surface. The bundled console_app's `update` loop still needs plumbing into `ConsoleEventChannel` + `ConsoleSSEBroadcast`. Task #429.
 3. **HubExporter auto-start** — `NewHubExporter()` reads env + returns nil when unset; explicit `Start(context.Background())` is required in app boot. v0.16.2 wires this into `liveAppRun` + `Server_listen` automatically.
 
-## SkyDeploy bump
+## a private deploy platform bump
 
-After v0.16.1 tag: `SKY_VERSION` bump from `0.16.0` → `0.16.1` across the five Dockerfile refs in `~/works/playground/skydeploy/`. Tracked as task #433.
+After v0.16.1 tag: `SKY_VERSION` bump from `0.16.0` → `0.16.1` across the five Dockerfile refs in `~/works/playground/a private deploy platform/`. Tracked as task #433.
 
 ## PR10 — `MountLiveSubAppInProcess` primitive + telemetry namespace foundation
 

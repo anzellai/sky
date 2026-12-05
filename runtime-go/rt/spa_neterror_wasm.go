@@ -29,6 +29,7 @@ var (
 // spaShowRetryOverlay displays the connection banner and appends `retry` to the
 // actions the Retry button runs.
 func spaShowRetryOverlay(retry func()) {
+	StackGuard()
 	spaRetryQueue = spaAppendRetry(spaRetryQueue, retry)
 	defer spaConnNotify()
 	doc := js.Global().Get("document")
@@ -59,12 +60,17 @@ func spaShowRetryOverlay(retry func()) {
 			"background:#fff;color:#b91c1c;border:0;border-radius:6px;"+
 				"padding:6px 16px;font:inherit;font-weight:600;cursor:pointer")
 		spaNetErrBtnFn = js.FuncOf(func(this js.Value, args []js.Value) any {
-			rs := spaRetryQueue
-			spaHideRetryOverlay()
-			// Re-run every failed perform, in failure order, on one goroutine:
-			// each blocks until it settles, so the order is kept. One that fails
-			// again re-arms the overlay with itself.
-			go spaRunRetries(rs)
+			StackGuard()
+			// A TEA entry (spa_after_idle.go): the queue and the connection
+			// Msg are loop state. Each retry delivers through an entry too.
+			spaAfterIdle.entry(func() {
+				rs := spaRetryQueue
+				spaHideRetryOverlay()
+				// Re-run every failed perform, in failure order, on one goroutine:
+				// each blocks until it settles, so the order is kept. One that fails
+				// again re-arms the overlay with itself.
+				go spaRunRetries(rs)
+			})
 			return nil
 		})
 		btn.Call("addEventListener", "click", spaNetErrBtnFn)
@@ -182,6 +188,7 @@ func spaRecoverNow() {
 // (spaCoord.setHidden): no request is given up while the user cannot see the
 // page, and the return gives each a fresh budget and re-sends the head now.
 func spaInstallRecovery() {
+	StackGuard()
 	win := js.Global()
 	doc := win.Get("document")
 	if !doc.Truthy() {
@@ -195,8 +202,12 @@ func spaInstallRecovery() {
 		}
 	}
 	on := func(target js.Value, name string, f func()) {
+		StackGuard()
 		target.Call("addEventListener", name, js.FuncOf(func(this js.Value, args []js.Value) any {
-			f()
+			StackGuard()
+			// A page lifecycle event is a TEA entry (spa_after_idle.go): it
+			// re-sends, runs a fresh tick and repaints the connection state.
+			spaAfterIdle.entry(f)
 			return nil
 		}))
 	}
@@ -213,6 +224,7 @@ func spaInstallRecovery() {
 	on(doc, "freeze", hidden)
 	on(win, "pagehide", hidden)
 	on(doc, "visibilitychange", func() {
+		StackGuard()
 		if doc.Get("hidden").Truthy() {
 			hidden()
 			return

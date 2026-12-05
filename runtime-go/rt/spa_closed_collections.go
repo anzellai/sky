@@ -66,6 +66,7 @@ func spaClosedNominalDict(t reflect.Type) bool {
 // holds the current owner; typed pointer comparison never uses uintptr or a
 // global value registry. A changed immutable root takes full canonical encode.
 func spaClosedMixedValueSame(a, b reflect.Value, budget *int) bool {
+	StackGuard()
 	if *budget <= 0 || !a.IsValid() || !b.IsValid() || a.Type() != b.Type() {
 		return false
 	}

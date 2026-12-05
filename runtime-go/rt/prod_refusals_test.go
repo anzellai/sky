@@ -1,0 +1,143 @@
+//go:build !js
+
+package rt
+
+// A production process refuses to start with a test seam set
+// (prod_refusals.go), and the refused list keeps up with every SKY_TEST_*
+// variable the runtime reads.
+
+import (
+	"bytes"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func envOf(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func TestProductionRefusesEveryTestSeam(t *testing.T) {
+	all := append(append([]string{}, prodRefusedTestVars...), prodRefusedOtherVars...)
+	for _, name := range all {
+		var out bytes.Buffer
+		code := -1
+		refuseTestSeamsInProduction(envOf(map[string]string{name: "1", "ENV": "production"}), true, &out, func(c int) { code = c })
+		if code != 1 {
+			t.Fatalf("%s set in production: want exit 1, got %d", name, code)
+		}
+		if !strings.Contains(out.String(), name) || !strings.Contains(out.String(), "refusing to start") {
+			t.Fatalf("%s: the refusal must name the variable: %q", name, out.String())
+		}
+	}
+	for _, name := range []string{"SKY_TEST_MODE", "SKY_EMAIL_DRY_RUN", "SKY_LEAK_PROBE_TOKEN"} {
+		code := -1
+		refuseTestSeamsInProduction(envOf(map[string]string{name: "1"}), false, &bytes.Buffer{}, func(c int) { code = c })
+		if code != -1 {
+			t.Fatalf("%s outside production must not refuse", name)
+		}
+	}
+	code := -1
+	refuseTestSeamsInProduction(envOf(map[string]string{"SKY_TEST_POSTGRES_DSN": "x"}), true, &bytes.Buffer{}, func(c int) { code = c })
+	if code != -1 {
+		t.Fatal("a variable the runtime never reads must not refuse")
+	}
+	got := productionTestSeams(envOf(map[string]string{"SKY_TEST_SEED": "1", "SKY_EMAIL_DRY_RUN": "1"}), true)
+	if strings.Join(got, ",") != "SKY_EMAIL_DRY_RUN,SKY_TEST_SEED" {
+		t.Fatalf("every set seam must be named: %v", got)
+	}
+}
+
+func TestEmailDryRunNeverRunsInProduction(t *testing.T) {
+	t.Setenv("SKY_EMAIL_DRY_RUN", "1")
+	t.Setenv("ENV", "production")
+	if emailDryRun() {
+		t.Fatal("SKY_EMAIL_DRY_RUN must not skip sending in production")
+	}
+	t.Setenv("ENV", "development")
+	if !emailDryRun() {
+		t.Fatal("SKY_EMAIL_DRY_RUN must skip sending in development")
+	}
+}
+
+// skyTestVarsRead returns every SKY_TEST_* string literal in the non-test Go
+// files under root.
+func skyTestVarsRead(t *testing.T, root string) []string {
+	t.Helper()
+	seen := map[string]bool{}
+	fset := token.NewFileSet()
+	err := filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") ||
+			filepath.Base(p) == "prod_refusals.go" {
+			return nil
+		}
+		f, perr := parser.ParseFile(fset, p, nil, parser.SkipObjectResolution)
+		if perr != nil {
+			return perr
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			if v, err := strconv.Unquote(lit.Value); err == nil && strings.HasPrefix(v, "SKY_TEST_") {
+				seen[v] = true
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func missingFromRefusals(read []string) []string {
+	listed := map[string]bool{}
+	for _, n := range prodRefusedTestVars {
+		listed[n] = true
+	}
+	var missing []string
+	for _, n := range read {
+		if !listed[n] {
+			missing = append(missing, n)
+		}
+	}
+	return missing
+}
+
+func TestEveryRuntimeTestVarIsRefusedInProduction(t *testing.T) {
+	read := skyTestVarsRead(t, "..")
+	if len(read) == 0 {
+		t.Fatal("the scan found no SKY_TEST_* reads at all; the scanner is broken")
+	}
+	if m := missingFromRefusals(read); len(m) != 0 {
+		t.Fatalf("runtime reads SKY_TEST_* variables a production start does not refuse; add them to prodRefusedTestVars: %v", m)
+	}
+}
+
+func TestTestVarGateFindsAPlantedRead(t *testing.T) {
+	root := t.TempDir()
+	src := "package rt\n\nimport \"os\"\n\nvar _ = os.Getenv(\"SKY_TEST_NEW_SEAM\")\n"
+	if err := os.WriteFile(filepath.Join(root, "x.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m := missingFromRefusals(skyTestVarsRead(t, root)); len(m) != 1 || m[0] != "SKY_TEST_NEW_SEAM" {
+		t.Fatalf("the gate missed a planted SKY_TEST_* read: %v", m)
+	}
+}

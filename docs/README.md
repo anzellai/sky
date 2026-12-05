@@ -64,7 +64,11 @@ database, and XML through `Codec.toXml` / `Codec.fromXml`); `Std.Csv`,
 lossless WebP, decode limits), `Std.Image.Canvas` (draw shapes, text and pasted
 images on the server, v0.29.0) and `Std.Qr`.
 
-**Security and money.** `Std.Auth`; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
+**Security and money.** `Std.Auth`; `Std.Csp` (the Content-Security-Policy
+for `App.withCsp`) and `Std.Hsts` (the Strict-Transport-Security header for
+`App.withHsts`), v0.32.6; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
+`Std.Crypto.Kx.Hybrid` (the post-quantum hybrid X-Wing KEM, v0.32.6, see
+[stdlib.md](stdlib.md#stdcryptokxhybrid--post-quantum-hybrid-key-encapsulation-v0326)),
 `Std.Crypto.Kdf`, `Std.Crypto.Noise` and `Std.Crypto.Cpace`; `Std.Decimal` and
 `Std.Money`.
 
@@ -105,7 +109,8 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
 * [`skylive/`](skylive/): Sky.Live (TEA, SSE, sessions, routing). Start with
   [`skylive/overview.md`](skylive/overview.md).
 * [`skyspa/`](skyspa/): Sky.Spa, client-side TEA in wasm. Start with
-  [`skyspa/overview.md`](skyspa/overview.md).
+  [`skyspa/overview.md`](skyspa/overview.md). Server-only data for each
+  session (`Std.Session`): [`skyspa/session-state.md`](skyspa/session-state.md).
 * [`skyui/`](skyui/): `Std.Ui`, the typed layout DSL with no CSS.
 * [`skytui/`](skytui/): the terminal backend for `Std.Ui`.
 * [`skywebview/`](skywebview/): the native desktop window.
@@ -115,11 +120,16 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   serving, device). Test it with [`ai/testing-guide.md`](ai/testing-guide.md).
 * [`design/`](design/): design notes for durable execution, `Std.Ai`,
   `Std.App` and the diagrams.
-* [`security/`](security/): the typed `Secret` and the security notes.
+* [`security/README.md`](security/README.md): the threat model, every
+  security default with its builder, the cryptography, and how to verify a
+  release (`gh attestation verify`, `sky audit`). [`security/`](security/)
+  also has the typed `Secret` notes.
 
 ## Toolchain
 
 * [`tooling/cli.md`](tooling/cli.md): every `sky <command>`.
+* [`tooling/audit.md`](tooling/audit.md): `sky audit`, known vulnerabilities
+  in an app's generated Go (govulncheck and OSV).
 * [`tooling/lsp.md`](tooling/lsp.md): the language server.
 * [`tooling/testing.md`](tooling/testing.md): `sky test`, test mode and
   mocks, coverage (`sky test --coverage`, `sky coverage report`), `sky fuzz`,
@@ -128,6 +138,8 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   states, falsifying mutations and budgets.
 * [`tooling/leak-gate.md`](tooling/leak-gate.md): the memory and CPU leak
   gate (`xtask leak-gate`), its six apps, its profiles and how to run it.
+* [`tooling/oracle.md`](tooling/oracle.md): the reference oracle for the pure
+  core (`xtask oracle`), its subset and what is outside it.
 
 ## Operations
 

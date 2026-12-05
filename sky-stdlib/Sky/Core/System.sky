@@ -19,6 +19,7 @@ module Sky.Core.System exposing
     , getcwd
     , loadEnv
     , exit
+    , isProduction
     )
 
 import Sky.Ffi as Ffi
@@ -39,6 +40,15 @@ getArg =
 
 
 -- ─── Environment variables ─────────────────────────────────────────
+-- | `isProduction ()` — the runtime's own production predicate: `ENV` (or
+-- `<PREFIX>_ENV`) is set to anything but `dev`, `development` or `local`.
+-- The same test that locks the console, makes cookies `Secure` and refuses
+-- test seams, so an app need not write its own `ENV == "production"` check.
+isProduction : () -> Bool
+isProduction =
+    Ffi.kernel "System_isProduction"
+
+
 getenv : String -> Task Error String
 getenv =
     Ffi.kernel "System_getenv"

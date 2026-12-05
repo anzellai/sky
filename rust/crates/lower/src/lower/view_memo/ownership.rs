@@ -308,7 +308,7 @@ mod tests {
         "Api.app (Api.config { init = init, update = update, view = spaView } |> Api.builder 1)";
 
     #[test]
-    fn admits_named_faceplan_shaped_owner_chain_and_canonical_pipe() {
+    fn admits_named_private_app_shaped_owner_chain_and_canonical_pipe() {
         let (proof, names, bodies) = check("", MAIN, "model");
         let proof = proof.unwrap();
         assert!(proof.owners.contains(&names["products"]));

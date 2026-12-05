@@ -215,6 +215,7 @@ func embedRequested(args []string, env envFunc) bool {
 type envFunc func(name string) (string, bool)
 
 func (e envFunc) get(name string) string {
+	StackGuard()
 	v, _ := e(name)
 	return v
 }
@@ -239,6 +240,7 @@ type embedConfig struct {
 // including the temp-directory refusal, which is the one with real consequences
 // — is testable without touching process state.
 func resolveEmbedConfig(args []string, env envFunc, cwd string) (embedConfig, error) {
+	StackGuard()
 	root, err := dataRootFrom(args, env, cwd)
 	if err != nil {
 		return embedConfig{}, err
@@ -486,6 +488,7 @@ type pgSupervisor struct {
 }
 
 func (s *pgSupervisor) ready(budget time.Duration) error {
+	StackGuard()
 	if s.readyFn != nil {
 		return s.readyFn(budget)
 	}
@@ -493,6 +496,7 @@ func (s *pgSupervisor) ready(budget time.Duration) error {
 }
 
 func (s *pgSupervisor) exit(code int) {
+	StackGuard()
 	if s.exitFn != nil {
 		s.exitFn(code)
 		return
@@ -664,7 +668,7 @@ func (s *pgSupervisor) initCluster() error {
 	}
 	fmt.Fprintf(os.Stderr, "[sky.pg] initialising a PostgreSQL %d cluster in %s\n",
 		s.bins.major, s.cfg.dataDir)
-	cmd := exec.Command(s.bins.tool("initdb"),
+	cmd := exec.Command(s.bins.tool("initdb"), // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 		"-D", s.cfg.dataDir,
 		"--encoding=UTF8", "--locale=C",
 		// The socket is the access control: a 0700 directory owned by this
@@ -705,7 +709,7 @@ func (s *pgSupervisor) spawn() error {
 	}
 	defer log.Close()
 
-	cmd := exec.Command(s.bins.tool("postgres"),
+	cmd := exec.Command(s.bins.tool("postgres"), // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 		"-D", s.cfg.dataDir,
 		// -k is unix_socket_directories, passed per start rather than frozen
 		// into postgresql.conf: the hashed path is re-derived from the
@@ -735,6 +739,7 @@ func (s *pgSupervisor) spawn() error {
 // one. Exiting hands the decision to whatever supervises the app, which is the
 // component that can actually escalate.
 func (s *pgSupervisor) watchChild() {
+	defer recoverGoroutine("embedded PostgreSQL watcher")
 	if s.cmd == nil {
 		return
 	}
@@ -826,7 +831,7 @@ func (s *pgSupervisor) probeReady() error {
 		// `FATAL: database "<user>" does not exist` lines into the server log
 		// before the app has run a query — the first thing anyone debugging a
 		// real problem would find, and a red herring.
-		cmd := exec.Command(ready, "-h", s.cfg.socketDir, "-d", "postgres", "-q")
+		cmd := exec.Command(ready, "-h", s.cfg.socketDir, "-d", "postgres", "-q") // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 		cmd.Env = s.bins.env()
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("pg_isready: %w", err)
@@ -894,6 +899,7 @@ func registerAcceptStopperScoped(name string, fn func()) (unregister func()) {
 }
 
 func runAcceptStoppers() {
+	StackGuard()
 	acceptMu.Lock()
 	list := append([]namedStopper(nil), acceptStoppers...)
 	acceptStoppers = nil
@@ -902,7 +908,7 @@ func runAcceptStoppers() {
 		func(s namedStopper) {
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Fprintf(os.Stderr, "[sky.pg] accept-stopper %q panicked: %v\n", s.name, r)
+					fmt.Fprintf(os.Stderr, "[sky.pg] accept-stopper %q panicked: %v\n", s.name, stackShallow(r))
 				}
 			}()
 			s.fn()
@@ -928,6 +934,7 @@ func (s *pgSupervisor) installSignalHandler() {
 	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	s.sigCh = ch
 	go func() {
+		defer recoverGoroutineExit("embedded PostgreSQL signal handler", 2)
 		<-ch
 		s.shutdown(embeddedDrainBudget)
 		s.exit(0)
@@ -938,6 +945,7 @@ func (s *pgSupervisor) installSignalHandler() {
 // and parks its goroutine, so a test that raised a signal does not leave a
 // handler that the next one's signal would also reach.
 func (s *pgSupervisor) detachSignalHandler() {
+	StackGuard()
 	if s.sigCh != nil {
 		signal.Stop(s.sigCh)
 	}
@@ -1007,7 +1015,9 @@ func (s *pgSupervisor) shutdown(budget time.Duration) {
 // is exactly the state `sky db ps` / `sky db stop` exist to resolve, and a
 // running database is the cheaper of the two mistakes.
 func (s *pgSupervisor) stopPostgres() {
+	StackGuard()
 	s.stopOnce.Do(func() {
+		StackGuard()
 		s.stopping.Store(true)
 		if s.adopted {
 			fmt.Fprintf(os.Stderr,
@@ -1034,7 +1044,7 @@ func (s *pgSupervisor) pgCtlStop() error {
 	if !fileExists(ctl) {
 		return fmt.Errorf("pg_ctl is not available at %s", ctl)
 	}
-	cmd := exec.Command(ctl, "-D", s.cfg.dataDir, "-m", "fast", "-w", "-t", "30", "stop")
+	cmd := exec.Command(ctl, "-D", s.cfg.dataDir, "-m", "fast", "-w", "-t", "30", "stop") // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 	cmd.Env = s.bins.env()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1097,7 +1107,7 @@ func fileExists(p string) bool {
 }
 
 func logTail(path string, lines int) string {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 	if err != nil {
 		return ""
 	}

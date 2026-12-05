@@ -61,6 +61,7 @@ func aiFitValue(f aiFit) any {
 // the model, then plan memory without starting anything.
 func Ai_localFit(specArg any) any {
 	return func() any {
+		StackGuard()
 		spec, err := aiResolveDirect(specArg)
 		if err != nil {
 			return aiTaskErr(err)
@@ -88,6 +89,7 @@ func Ai_localFit(specArg any) any {
 // Ai_localStart : RawSpec -> Task Error Int
 func Ai_localStart(specArg any) any {
 	return func() any {
+		StackGuard()
 		spec, err := aiResolveDirect(specArg)
 		if err != nil {
 			return aiTaskErr(err)
@@ -116,6 +118,7 @@ func aiLocalPost(idArg, pathArg, bodyArg any, token string) any {
 	id := int64(AsInt(idArg))
 	path, body := AsString(pathArg), AsString(bodyArg)
 	return func() any {
+		StackGuard()
 		if r := skyDeadlineRefusal("Ai.call"); r != nil {
 			return r
 		}
@@ -199,6 +202,7 @@ func Ai_localStop(idArg any) any {
 func Ai_localFetch(refArg any) any {
 	ref := AsString(refArg)
 	return func() any {
+		StackGuard()
 		m, err := aiParseModelRef(ref)
 		if err != nil {
 			return aiTaskErr(err)
@@ -219,6 +223,7 @@ func Ai_localFetch(refArg any) any {
 func Ai_localPull(repoArg, fileArg any) any {
 	repo, file := strings.TrimSpace(AsString(repoArg)), strings.TrimSpace(AsString(fileArg))
 	return func() any {
+		StackGuard()
 		if strings.Count(repo, "/") != 1 || file == "" {
 			return aiTaskErr(aiFailf(aiInvalidSetting, "pull needs <org>/<repo> and a file name, got %q %q", repo, file))
 		}
@@ -239,6 +244,7 @@ func Ai_localPull(repoArg, fileArg any) any {
 // provision).
 func Ai_localProvision(_ any) any {
 	return func() any {
+		StackGuard()
 		ctx, cancel := context.WithTimeout(context.Background(), aiStartTimeout())
 		defer cancel()
 		bin, err := aiProvisionEngine(ctx)

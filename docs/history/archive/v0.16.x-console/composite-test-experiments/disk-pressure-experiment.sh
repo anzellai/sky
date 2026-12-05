@@ -15,7 +15,7 @@
 #     half-truncated file the next build can't parse
 #
 # Per CLAUDE.md §6 disk hygiene: this is the test that catches the
-# class of bugs the 2026-06-04 SkyDeploy 0.15.59 → 0.16.1 bump
+# class of bugs the 2026-06-04 a private deploy platform 0.15.59 → 0.16.1 bump
 # nearly hit (81 GB GOCACHE growth on a 73 GB-free disk).
 #
 # THIS SCRIPT IS DESTRUCTIVE in the sense that it consumes ~30 GB

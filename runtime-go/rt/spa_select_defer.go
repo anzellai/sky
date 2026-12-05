@@ -16,7 +16,8 @@ type spaScrollQueue struct {
 }
 
 func (q *spaScrollQueue) command(c scrollCmd, apply func(scrollCmd)) {
-	q.browserCommand(cmdT{kind: "scroll", payload: c}, func(c cmdT) { v, _ := scrollCmdOf(c); apply(v) })
+	StackGuard()
+	q.browserCommand(cmdT{kind: "scroll", payload: c}, func(c cmdT) { StackGuard(); v, _ := scrollCmdOf(c); apply(v) })
 }
 
 // browserCommand retains the complete returned primitive batch behind the same
@@ -32,6 +33,7 @@ func (q *spaScrollQueue) browserCommand(c cmdT, apply func(cmdT)) {
 // cancel drops a failed render's commands and releases only its scheduler
 // completion. The driver drains after its existing render/transition guard.
 func (q *spaScrollQueue) cancel() {
+	StackGuard()
 	q.pending = nil
 	done := q.done
 	q.done = nil
@@ -62,6 +64,7 @@ func (q *spaScrollQueue) afterRender(before uint64, done func()) {
 
 func (q *spaScrollQueue) committed(held, continuation bool, apply func(scrollCmd)) {
 	q.committedBrowser(held, continuation, func(c cmdT) {
+		StackGuard()
 		v, ok := scrollCmdOf(c)
 		if ok {
 			apply(v)
@@ -69,6 +72,7 @@ func (q *spaScrollQueue) committed(held, continuation bool, apply func(scrollCmd
 	})
 }
 func (q *spaScrollQueue) committedBrowser(held, continuation bool, apply func(cmdT)) {
+	StackGuard()
 	var cancelled func()
 	if !continuation {
 		q.pending = nil
@@ -153,6 +157,7 @@ type spaRenderPlan struct {
 // spaPlanRender diffs prev into next and decides which patches go to the DOM
 // now. prev must be the tree the DOM holds (the previous plan's DOM).
 func spaPlanRender(prev, next *VNode, clientState map[string]string, sel spaSelectState) spaRenderPlan {
+	StackGuard()
 	patches := diffTrees(prev, next, clientState)
 	guard := sel.guarded()
 	if guard == "" || len(patches) == 0 {
@@ -225,12 +230,14 @@ func spaHoldAll(prev *VNode, patches []Patch) spaRenderPlan {
 // prev's subtree at that id. Only the path down to a region is copied; every
 // other subtree is shared with next (trees are not mutated once built).
 func spaKeepRegions(prev, next *VNode, regions []string) VNode {
+	StackGuard()
 	keep := make(map[string]bool, len(regions))
 	for _, r := range regions {
 		keep[r] = true
 	}
 	var walk func(n *VNode) VNode
 	walk = func(n *VNode) VNode {
+		StackGuard()
 		if n.SkyID != "" && keep[n.SkyID] {
 			if o := spaFindVNode(prev, n.SkyID); o != nil {
 				return *o
@@ -257,6 +264,7 @@ func spaKeepRegions(prev, next *VNode, regions []string) VNode {
 }
 
 func collectSkyIDs(n *VNode, into map[string]bool) {
+	StackGuard()
 	if n.SkyID != "" {
 		into[n.SkyID] = true
 	}
@@ -291,6 +299,7 @@ func spaResyncAnchor(id string, exists func(string) bool) string {
 
 // spaFindVNode returns the node with the given sky-id under root, or nil.
 func spaFindVNode(root *VNode, id string) *VNode {
+	StackGuard()
 	if root == nil {
 		return nil
 	}

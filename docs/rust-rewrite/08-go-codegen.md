@@ -147,7 +147,7 @@ fn emit_coerce(w: &mut Writer, inner: &GoExpr, from: &GoTy, to: &GoTy, reason: C
 ## 3. The runtime ABI (L10)
 
 Emitted Go links against the existing `runtime-go/rt` package unchanged — keeping
-goroutine-Tasks, the deploy story, and the SkyDeploy moat (L10). Codegen must
+goroutine-Tasks, the deploy story, and the private deploy platform moat (L10). Codegen must
 target its shapes exactly. This is the ABI contract, with the runtime source of
 truth:
 

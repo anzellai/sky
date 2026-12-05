@@ -20,6 +20,7 @@ import (
 // List_map2 is `List.map2 f xs ys`: `f` applied pairwise, stopping at the
 // shorter list. O(min(n, m)) time, one output allocation.
 func List_map2(fn any, a any, b any) any {
+	StackGuard()
 	la := asList(a)
 	lb := asList(b)
 	n := min(len(la), len(lb))
@@ -40,6 +41,7 @@ func List_map2(fn any, a any, b any) any {
 
 // List_map3 is `List.map3 f xs ys zs`, stopping at the shortest list.
 func List_map3(fn any, a any, b any, c any) any {
+	StackGuard()
 	la := asList(a)
 	lb := asList(b)
 	lc := asList(c)

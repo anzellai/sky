@@ -1608,6 +1608,39 @@ The 8-module split (`State.sky` / `Update.sky` / `View/{Common,Posts,Detail,Comp
 
 Legend: ✅ ships · ⚠️ partial
 
+## HTML output safety
+
+`Std.Ui` and `Std.Html` escape every text and attribute value. Since v0.32.6
+the names are checked as well, on every renderer: the Sky.Live server render
+and its update patches, the Sky.Spa client, Sky.Webview, `Html.attrToString`
+and `App.withDocument`.
+
+| What | Rule | When it fails |
+|---|---|---|
+| Attribute name (`Ui.htmlAttribute`, `Html.attribute`, `Html.boolAttribute`) | ASCII letters, digits, `-`, `_`, `.`, `:`; first a letter or `_` | not written; warning `HtmlAttributeRejected`, once per name |
+| `on…` attributes (`onclick`, `OnError`, any case) and `srcdoc` | refused | not written; same warning |
+| Event name (`Html.Events.on "name"`) | same rule as an attribute name | the handler is not bound; same warning |
+| Tag name (`Html.node "tag"`) | an ASCII letter, then letters, digits, `-`, `_`, `.` | the element and its children are not rendered; error `InvalidHtmlTag`, once per tag |
+| URL attribute (`href`, `src`, `action`, `formaction`, `xlink:href`, `poster`, `data`, and the SVG animation values `values`, `to`, `from`, `by`, each `;` entry of `values` checked, any case) | `javascript:`, `vbscript:` and non-image `data:` are refused | written as `about:blank` |
+| `data:image/svg+xml` in `<object data>`, `<embed src>`, `<iframe src>` | refused (an SVG document runs script there) | written as `about:blank`; an `<img>` keeps it |
+| `<script>` / `<style>` body (`Html.script`, `Html.styleNode`) | written as raw text, with `</script` → `<\/script` and `</style` → `<\/style` | never fails: a JSON-LD or JavaScript string keeps its value, and CSS reads `\/` as `/` |
+
+Bind events with `Ui.on…` or `Std.Html.Events`, never with an `on…`
+attribute. When an event must reach page JavaScript (a third-party widget, an
+OAuth popup), put a marker attribute on the element
+(`Html.attribute "data-action" "sign-in"`) and listen for the click in a
+same-origin script, or use a widget island.
+
+**Inline scripts and a strict policy.** Under the strict
+Content-Security-Policy (`SKY_CSP=strict`, or the same policy from a proxy)
+`script-src` has no `'unsafe-inline'`, no nonce and no hash, so no inline
+`<script>` body runs: not on the first page, and not one that an update
+inserts. The Sky.Live client re-creates a `<script>` a patch inserted
+(`__skyReviveScripts`) only when it has a `src`; an inline-only script is
+skipped with a console warning. Load code from a same-origin file. A
+`type="application/ld+json"` block is data, not code, and is not affected.
+`runtime-go/rt/html_sink_test.go` pins both rules.
+
 ## Known limitations
 
 **#17 — HM type-checker heap exhaustion on Std.Ui-heavy single modules.** A single Main.sky that combines (`Std.Ui` + sub-modules) imports + ~25 polymorphic `Element Msg` helpers + `view` returning a deeply nested tree can exhaust the type-checker's heap. **The numbers that follow were measured on the retired GHC compiler and have not been re-measured on the Rust one:** `sky check` allocating ~2.6 GB/s, GC at 80%+ of total time, peaking at 4–5 GB RSS in 10 s, during a `-- Type Checking` phase that no longer exists by that name. Whether the Rust `ty` crate has the same blow-up is unmeasured; what *is* certain is that it has **no solver-step budget to stop one** — see `docs/KNOWN_LIMITATIONS.md` #5, where a documented cap turned out never to have been ported. The canonical workaround that ships in `examples/19-skyforum` is **splitting the view layer across multiple modules** (`State.sky` / `Update.sky` / `View/Common.sky` / `View/Posts.sky` / `View/Detail.sky` / `View/Compose.sky` / `View/Login.sky` / `Main.sky` dispatcher). The split form delivers the *full* feature surface and type-checks in 1.11 s / 369 MB.

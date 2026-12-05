@@ -28,15 +28,15 @@ An arm's session ESTABLISHMENT is the part a loaded host really can break, so
 
 ## Why an e2-small is simulated rather than detected
 
-The rule derives its bound from detected machine memory. This host has 16 GB,
-so the rule derives ~9.9 GB under `--embed` — correct for a 16 GB machine, and
+The rule derives its bound from detected machine memory. On the measuring host
+the rule derives ~9.9 GB under `--embed`, which is correct for that host, and
 a bound that never binds at these session counts. Measuring "does the bound
 hold" therefore requires a machine on which it binds.
 
 So the arms are split:
 
 - **`default-*`** run the shipped binary with nothing in the environment. They
-  prove the derivation executes in a real app and record what a 16 GB host
+  prove the derivation executes in a real app and record what the measuring host
   actually does — which is the `GOGC=400`-unbounded case.
 - **`e2small-*`** supply `GOGC=400` and `GOMEMLIMIT=996MiB` through the
   environment: **the exact figures the rule derives for a 1.93 GiB instance
@@ -76,14 +76,14 @@ Retained unchanged: the port is free before start and the listening pid is the
 pid launched; the store is read from the app's own banner (Sky.Live's dev
 fallback silently degrades to memory on an unreachable store); the view is
 94 `sky-id` elements; a patching self-check runs before the window opens; and an
-RSS watchdog aborts an arm above 5 GB so a relaxed pacer cannot take a 16 GB
+RSS watchdog aborts an arm above 5 GB so a relaxed pacer cannot take the
 host down.
 
 ## Conditions
 
 | | |
 |---|---|
-| Host | M1 Mac, 8 physical cores, 16 GB, macOS 25.5 — **shared with two sibling benchmark agents** |
+| Host | a developer workstation (arm64) — **shared with two sibling benchmark agents** |
 | App | `forumbench` — `examples/19-skyforum` + the `init`-only view-size lever, `FORUM_POSTS=5`, 94 `sky-id` elements |
 | Store | **postgres**, the app's own embedded cluster (`--embed`), PostgreSQL 14.21 Homebrew, `fsync=on` |
 | Load | closed loop, `-think 0`, 20 s ramp, 8 s warmup, 45 s window |

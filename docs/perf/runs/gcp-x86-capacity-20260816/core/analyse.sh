@@ -9,7 +9,7 @@
 # and `started_at` is RFC3339 to the second, which is why the sampler is kept
 # alive past the generator's exit — see remote_run.sh.
 set -u
-CORE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench/core
+CORE=<scratch>/x86bench/core
 CLK=100; WARM=3; DUR=45
 
 printf 'rep\tips\tp50_ms\tp95_ms\tp99_ms\tcpu_s_win\tcpu_ms_per_int\tapp_core_pct\trss_idle_kb\trss_load_med_kb\trss_load_max_kb\tints\terr\tpatch_rate\tvalid\tgen_cpu_pct\tgen_sat\tels\tcover\n'

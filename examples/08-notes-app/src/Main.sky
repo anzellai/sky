@@ -8,6 +8,7 @@ import Sky.Core.String as String
 import Sky.Http.Server as Server
 import Sky.Http.Server exposing (Request, Response)
 import Std.Log exposing (println)
+import Std.Csp as Csp
 import Std.Db exposing (SqlValue(..))
 import Std.Db.Store as Store
 import Lib.Db as Db
@@ -481,6 +482,17 @@ handleDeleteNote req =
 -- ============================================================
 -- Server entry point
 -- ============================================================
+-- Sky sends a strict Content-Security-Policy by default: scripts only from
+-- this origin, no inline script. The Markdown renderer comes from
+-- cdn.jsdelivr.net, so the policy allows that one script host; the page's own
+-- script is the same-origin file static/notes.js.
+serverSettings : Server.Settings
+serverSettings =
+    Server.settings
+        |> Server.withCsp
+               (Csp.policy |> Csp.allowScripts [ "https://cdn.jsdelivr.net" ])
+
+
 main =
     let
         _ = initDb ()
@@ -491,9 +503,11 @@ main =
         _ = println "==========================================="
         _ = println ""
     in
-        Server.listen
+        Server.listenWith
+            serverSettings
             8000
-            [ Server.any "/" handleLanding
+            [ Server.static "/static" "static"
+            , Server.any "/" handleLanding
             , Server.any "/auth/sign-in" handleSignIn
             , Server.any "/auth/sign-up" handleSignUp
             , Server.any "/auth/forgot-password" handleForgotPassword

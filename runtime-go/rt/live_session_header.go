@@ -8,7 +8,7 @@ package rt
 // drops Set-Cookie (a WKWebView custom scheme has no cookie store), some
 // embedded web views. For them an app opts into the HEADER session transport
 // (`Live.withSessionTransport "header"`, `App.withSessionTransport
-// HeaderToken`, or `SKY_LIVE_SESSION_TRANSPORT=header`). Nothing changes for
+// HeaderToken`; code only since v0.32.6). Nothing changes for
 // an app that does not opt in.
 //
 // THE TOKEN. A page load mints a session token T (16 random bytes, 32 hex
@@ -67,7 +67,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -83,28 +82,35 @@ const (
 	sessionTransportHeader = "header"
 )
 
-// resolveSessionTransport resolves the session transport across all
-// precedence layers (operator SKY_LIVE_SESSION_TRANSPORT > the
-// Live.withSessionTransport builder > default "cookie"). An unrecognised
-// winner keeps the cookie transport and says so: a typo must not change how
-// sessions authenticate.
+// resolveSessionTransport resolves the session transport from code only
+// (v0.32.6): the Live.withSessionTransport / App.withSessionTransport builder,
+// else a Sky.Config value, else the default "cookie". The operator's
+// SKY_LIVE_SESSION_TRANSPORT is no longer read: the transport changes how a
+// session authenticates and what defends it against CSRF, so it is a decision
+// of the code, not of the deploy. A set variable is logged once and ignored.
+// An unrecognised value keeps the cookie transport and says so: a typo must
+// not change how sessions authenticate.
 func resolveSessionTransport(builderVal string) string {
-	for _, v := range configLayers("LIVE_SESSION_TRANSPORT", builderVal) {
-		switch strings.ToLower(strings.TrimSpace(v)) {
-		case "":
-			continue
-		case sessionTransportCookie:
-			return sessionTransportCookie
-		case sessionTransportHeader:
-			return sessionTransportHeader
-		default:
-			fmt.Printf("[sky.live] WARNING: session transport %q is not recognised "+
-				"(valid: cookie, header) — using \"cookie\". "+
-				"Set SKY_LIVE_SESSION_TRANSPORT or Live.withSessionTransport.\n", v)
-			return sessionTransportCookie
-		}
+	StackGuard()
+	if v, ok := operatorLimit(skyEnvName("LIVE_SESSION_TRANSPORT")); ok {
+		logOnce("session-transport-env", func() {
+			fmt.Printf("[sky.live] WARNING: %s=%q is ignored: the session transport is set in code "+
+				"only (App.withSessionTransport HeaderToken, Live.withSessionTransport \"header\").\n",
+				skyEnvName("LIVE_SESSION_TRANSPORT"), v)
+		})
 	}
-	return sessionTransportCookie
+	v := strings.ToLower(strings.TrimSpace(codeLimitValue(skyEnvName("LIVE_SESSION_TRANSPORT"), builderVal)))
+	switch v {
+	case "", sessionTransportCookie:
+		return sessionTransportCookie
+	case sessionTransportHeader:
+		return sessionTransportHeader
+	default:
+		fmt.Printf("[sky.live] WARNING: session transport %q is not recognised "+
+			"(valid: cookie, header) — using \"cookie\". "+
+			"Set it with App.withSessionTransport or Live.withSessionTransport.\n", v)
+		return sessionTransportCookie
+	}
 }
 
 // Live_withSessionTransport — `Live.withSessionTransport : String ->
@@ -125,6 +131,7 @@ func sessionTokenSID(token string) string {
 
 // deriveRotatedToken is the token a rotation moves the holder of token to.
 func deriveRotatedToken(token, salt string) string {
+	StackGuard()
 	m := hmac.New(sha256.New, []byte(token))
 	m.Write([]byte("sky.live.rotate:" + salt))
 	return hex.EncodeToString(m.Sum(nil)[:16])
@@ -285,6 +292,7 @@ type sseTicketBook struct {
 }
 
 func (app *liveApp) ticketBook() *sseTicketBook {
+	StackGuard()
 	app.sseTicketsOnce.Do(func() {
 		if app.sseTickets == nil {
 			app.sseTickets = &sseTicketBook{tickets: map[string]sseTicket{}}
@@ -377,7 +385,10 @@ func (app *liveApp) handleSSETicket(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Tab string `json:"tab"`
 	}
-	body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	body, ok := readRuntimeBody(w, r, 4096)
+	if !ok {
+		return
+	}
 	_ = json.Unmarshal(body, &req)
 	bs := app.resolveBoundSession(r, "", req.Tab)
 	switch bs.verdict {
@@ -396,7 +407,7 @@ func (app *liveApp) handleSSETicket(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Sky-Live", "1")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	out, _ := json.Marshal(map[string]any{"ticket": ticket, "ttlMs": sseTicketTTL.Milliseconds()})
+	out, _ := json.Marshal(stackShallow(map[string]any{"ticket": ticket, "ttlMs": sseTicketTTL.Milliseconds()}))
 	_, _ = w.Write(out)
 }
 
@@ -406,7 +417,8 @@ func (app *liveApp) handleSSETicket(w http.ResponseWriter, r *http.Request) {
 // header mode. It issues no CSRF cookie. A state-changing request passes when
 // it carries the X-Sky-Session header (or an Authorization header, or matches
 // a CSRF exemption) AND passes sameOriginGuard; every other one is refused.
-// SKY_CSRF=off turns the check off, as it does in cookie mode.
+// Sky.Config.withCsrf False turns the check off, as it does in cookie mode
+// (code only: SKY_CSRF=off is ignored, csrf_middleware.go csrfOffInCode).
 func headerSessionCSRF(next http.Handler) http.Handler {
 	return headerSessionCSRFWithPages(next, nil)
 }
@@ -417,6 +429,7 @@ func headerSessionCSRF(next http.Handler) http.Handler {
 // (csrfMiddlewareWithPages): a form submitted before the client script runs.
 func headerSessionCSRFWithPages(next http.Handler, isPage func(*http.Request) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		StackGuard()
 		if !csrfEnabled.Load() || isBuiltinCsrfExempt(r.Method, r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return

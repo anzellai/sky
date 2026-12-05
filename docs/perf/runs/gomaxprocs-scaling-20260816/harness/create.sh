@@ -16,7 +16,7 @@ set -u
 # xtask's `every_lib_source_line_names_a_file_that_exists`.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
 source "$REPO_ROOT/scripts/lib/with-timeout.sh"
-GP=(--project settleby --zone us-central1-a)
+GP=(--project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a)
 
 create_one() {
   with_timeout 500 gcloud compute instances create "$1" "${GP[@]}" \

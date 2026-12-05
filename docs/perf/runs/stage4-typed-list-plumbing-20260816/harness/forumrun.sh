@@ -25,10 +25,10 @@
 # profiler-free cross-check — is perfrun.sh's and is deliberately unchanged.
 set -euo pipefail
 
-BASE="${BASE:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/stage4}"
-WT="${WT:-/Users/anzel/works/playground/sky-stage4}"
+BASE="${BASE:-<scratch>/stage4}"
+WT="${WT:-<workspace>/sky-stage4}"
 APPDIR="${APPDIR:-$BASE/forumbench}"
-GEN="${GEN:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/bin/skyliveload}"
+GEN="${GEN:-<scratch>/forumperf/bin/skyliveload}"
 SETUP="${SETUP-$BASE/harness/forum-setup.json}"
 HID_SUFFIX="${HID_SUFFIX:-.click}"
 HID_CONTEXT="${HID_CONTEXT->▲<}"

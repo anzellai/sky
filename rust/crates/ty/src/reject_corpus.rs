@@ -173,7 +173,21 @@ pub const CORPUS_REL_DIR: &str = "rust/crates/ty/tests/reject/corpus";
 /// **123 since v0.32.0**: a refutable pattern as a lambda parameter, a
 /// top-level parameter, a `let` function parameter and a `let` destructure
 /// (the four `refutable_*.sky` files).
-pub const EXPECTED_CORPUS_FILES: usize = 123;
+/// **129 since v0.32.6**: a `case` that misses a nested shape (a tuple pair,
+/// `[]`, `Ok Nothing`, a `( msg, page )` pair, a union inside a tuple with a
+/// record) and a match too complex for the step budget (the six `case_*.sky`
+/// files of Maranget usefulness, `ty::usefulness`).
+/// **131 since v0.32.6**: a pattern head that names no constructor, in a
+/// `case` arm and in a lambda parameter (the two `unknown_pattern_ctor_*.sky`
+/// files, `[E1001]` from the resolver).
+/// **139 since v0.32.6**: a `Secret` compared through a custom type, through
+/// `List.member` and a helper, in a pipeline, and ordered by `List.sort`
+/// (the four `eq_secret_*.sky` files and `ord_secret_sort.sky`).
+/// **142 since v0.32.6**: a comparing function passed as a value: a helper
+/// unapplied, a helper partly applied and a `let` helper
+/// (`eq_secret_map2_helper`, `eq_secret_partial_helper`,
+/// `eq_secret_local_helper_value`).
+pub const EXPECTED_CORPUS_FILES: usize = 142;
 
 /// The EXACT number of corpus files tagged `-- gate: known-leniency` — programs
 /// the ORACLE rejects that the Rust checker deliberately accepts for a
@@ -212,7 +226,12 @@ pub const EXPECTED_HARD_GATE_FILES: usize = EXPECTED_CORPUS_FILES - EXPECTED_KNO
 /// **71 since v0.30.0** (the five `withOnNavigate` `routed_page_*.sky` files).
 /// **72 since v0.32.0** (`db_decoder_is_not_a_json_decoder.sky`).
 /// **76 since v0.32.0** (the four `refutable_*.sky` files).
-pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 76;
+/// **82 since v0.32.6** (the six nested-exhaustiveness `case_*.sky` files).
+/// **84 since v0.32.6** (the two `unknown_pattern_ctor_*.sky` files).
+/// **92 since v0.32.6** (the four `eq_secret_*.sky` files and
+/// `ord_secret_sort.sky`).
+/// **95 since v0.32.6** (the three value-reference `eq_secret_*.sky` files).
+pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 95;
 
 /// The EXACT number of corpus files whose expectation is DERIVED from the
 /// `-- oracle: reject [CODE…]` header, on the assumption that Rust and the

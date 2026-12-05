@@ -500,6 +500,9 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     // each checkable server branch two ways and asserting they agree — the first
     // FALSIFIED-strength cover for the auto-split soundness property.
     ("spa-diff-fuzz", &["stdlib.Std.Spa"]),
+    // v0.32.6 P15b: forged RPCs against the built Sky.Spa backend (the trust
+    // gates and the signed session, end to end).
+    ("spa-forge", &["stdlib.Std.Spa"]),
     // Layer-2 member H (`apps/dispatch`). These three gates are the ONLY cover
     // for five modules that, until 2026-08-10, were imported by nothing at all
     // — and with them the file-based migration verbs, which no project
@@ -564,6 +567,21 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
         "periodic-loops-recover-per-cycle",
         &["runtime.periodic-goroutines"],
     ),
+    // v0.32.6 C4: the runtime's stack guards (tools/stackguard-lint).
+    (
+        "runtime-stack-guards",
+        &["runtime.go-rt", "runtime.panic-classes"],
+    ),
+    // v0.32.6 P15a1: the untrusted-input decoder fuzz seeds.
+    (
+        "fuzz-decoder-seeds",
+        &["runtime.go-rt", "runtime.panic-classes"],
+    ),
+    // v0.32.6 P13: the runtime narrowers are strict (doc 14 §9.9).
+    (
+        "strict-runtime-narrowing",
+        &["runtime.go-rt", "runtime.panic-classes"],
+    ),
     // v0.28.0 phase 3: a relaunched Std.Ai.Train trainer resumes from the
     // newest verified checkpoint (runtime-go/rt/ai_train.go).
     ("ai-train-resume", &["stdlib.Std.Ai.Train"]),
@@ -593,6 +611,9 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     // of encoding/xml and archive/zip lives in `//go:build !js` files
     // (runtime-go/rt/wasm_client_deps_test.go).
     ("spa-wasm-server-only", &["stdlib.Std.Spa"]),
+    // v0.32.6 P3c: the X-Wing hybrid KEM against the draft's vectors
+    // (runtime-go/rt/crypto_xwing_test.go).
+    ("xwing-vectors", &["stdlib.Std.Crypto.Kx.Hybrid"]),
     (
         "live-time-every-mutex-survives-a-panic",
         &["runtime.periodic-goroutines", "skylive.session-sse-csrf"],
@@ -605,6 +626,13 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     ("sky-fmt-check", &["compiler.fmt"]),
     ("stdlib-bodies", &["compiler.infer", "compiler.reject"]),
     ("reject", &["compiler.reject", "compiler.infer"]),
+    // v0.32.6 P15b: generated ill-typed programs, one mutation each.
+    ("illtyped", &["compiler.reject", "compiler.infer"]),
+    ("illtyped-deep", &["compiler.reject", "compiler.infer"]),
+    // v0.32.6 P16: the reference oracle's value / classified-failure
+    // differential against the compiled Go.
+    ("oracle", &["lang.constructs", "runtime.panic-classes"]),
+    ("oracle-deep", &["lang.constructs", "runtime.panic-classes"]),
     (
         "conformance",
         &["db.sqlite", "db.codec-store", "auth.password-session"],
@@ -777,6 +805,10 @@ static GATE_SURFACES: &[(&str, &[&str])] = &[
     // The emitted-Go identity gate (docs/tooling/gate-harness.md). It compares
     // two compilers' output, not behaviour, so it claims no product surface.
     ("emit-diff", &[]),
+    // The kernel shape gate (v0.32.6 P14): stdlib kernel annotations against
+    // the runtime. It checks the type layer's trust in a kernel annotation,
+    // not a product surface.
+    ("kernel-shape", &[]),
     ("apps-ffi-scale", &["ffi.scale", "ffi.cgo-host-target"]),
     // Deliberately ONE surface. The root `tests/` suites assert language
     // constructs at RUN time (pattern matching, ADTs, records, pipelines,

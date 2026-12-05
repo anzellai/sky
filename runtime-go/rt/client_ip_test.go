@@ -1,0 +1,342 @@
+//go:build !js
+
+package rt
+
+// client_ip_test.go — who the client is (v0.32.6, P5): the trust set, the
+// client-address rule, the joined header lists and the bounded rate limiters.
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"sky-app/rt/telemetry"
+)
+
+// captureLogLines returns a reader of the log messages emitted (logEmit)
+// since the call.
+func captureLogLines(t *testing.T) func() string {
+	t.Helper()
+	start := time.Now()
+	return func() string {
+		var b strings.Builder
+		for _, e := range telemetry.Default().RecentLogs(100000) {
+			if !e.TS.Before(start) {
+				b.WriteString(e.Message)
+				b.WriteString("\n")
+			}
+		}
+		return b.String()
+	}
+}
+
+// withProxyTrust pins the trust set for one test.
+func withProxyTrust(t *testing.T, tr proxyTrust) {
+	t.Helper()
+	proxyTrustOverride.Store(&tr)
+	t.Cleanup(func() { proxyTrustOverride.Store(nil) })
+}
+
+func TestResolveClientIP_Table(t *testing.T) {
+	cidr := func(list ...string) proxyTrust { return resolveProxyTrust(list, true, 0, false, "", "") }
+	hops := func(n int) proxyTrust { return resolveProxyTrust(nil, false, n, true, "", "") }
+	cases := []struct {
+		name   string
+		trust  proxyTrust
+		peer   string
+		xff    []string
+		realIP string
+		want   string
+	}{
+		{"no trust: peer, port stripped", proxyTrust{}, "203.0.113.9:5555", nil, "", "203.0.113.9"},
+		{"no trust: spoofed XFF ignored", proxyTrust{}, "203.0.113.9:5555", []string{"1.1.1.1"}, "", "203.0.113.9"},
+		{"no trust: spoofed X-Real-Ip ignored", proxyTrust{}, "203.0.113.9:5555", nil, "1.1.1.1", "203.0.113.9"},
+		{"no trust: IPv6 peer", proxyTrust{}, "[2001:db8::1]:443", nil, "", "2001:db8::1"},
+		{"trusted proxy: rightmost hop", cidr("10.0.0.0/8"), "10.0.0.2:80", []string{"198.51.100.7"}, "", "198.51.100.7"},
+		{"trusted proxy: spoofed leftmost ignored", cidr("10.0.0.0/8"), "10.0.0.2:80", []string{"6.6.6.6, 198.51.100.7"}, "", "198.51.100.7"},
+		{"trusted proxy: multi-line, client line first", cidr("10.0.0.0/8"), "10.0.0.2:80", []string{"6.6.6.6", "198.51.100.7"}, "", "198.51.100.7"},
+		{"trusted chain skipped", cidr("10.0.0.0/8"), "10.0.0.2:80", []string{"198.51.100.7, 10.1.1.1, 10.2.2.2"}, "", "198.51.100.7"},
+		{"hop with port", cidr("10.0.0.0/8"), "10.0.0.2:80", []string{"198.51.100.7:4711"}, "", "198.51.100.7"},
+		{"IPv6 hop in brackets with port", cidr("10.0.0.0/8"), "10.0.0.2:80", []string{"[2001:db8::7]:4711"}, "", "2001:db8::7"},
+		{"untrusted peer with XFF", cidr("10.0.0.0/8"), "203.0.113.9:1", []string{"198.51.100.7"}, "", "203.0.113.9"},
+		{"garbage rightmost: nearest trusted", cidr("10.0.0.0/8"), "10.0.0.2:80", []string{"198.51.100.7, nonsense"}, "", "10.0.0.2"},
+		{"all hops trusted: leftmost", cidr("10.0.0.0/8"), "10.0.0.2:80", []string{"10.9.9.9, 10.8.8.8"}, "", "10.9.9.9"},
+		{"trusted proxy, X-Real-Ip only", cidr("10.0.0.0/8"), "10.0.0.2:80", nil, "198.51.100.8", "198.51.100.8"},
+		{"hops 1: rightmost", hops(1), "35.191.0.1:1", []string{"6.6.6.6, 198.51.100.7"}, "", "198.51.100.7"},
+		{"hops 2: second from right", hops(2), "35.191.0.1:1", []string{"6.6.6.6, 198.51.100.7, 35.191.9.9"}, "", "198.51.100.7"},
+		{"hops beyond the list: leftmost", hops(3), "35.191.0.1:1", []string{"198.51.100.7"}, "", "198.51.100.7"},
+		{"hops, multi-line joined", hops(1), "35.191.0.1:1", []string{"6.6.6.6", "198.51.100.7"}, "", "198.51.100.7"},
+	}
+	for _, c := range cases {
+		if got := resolveClientIP(c.trust, c.peer, c.xff, c.realIP); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestResolveProxyTrust_RefusesEveryAddress(t *testing.T) {
+	for _, all := range []string{"0.0.0.0/0", "::/0"} {
+		tr := resolveProxyTrust(nil, false, 0, false, all, "")
+		if tr.configured() {
+			t.Errorf("SKY_TRUSTED_PROXIES=%s must be refused, got a trust set %s", all, tr.describe())
+		}
+		if len(tr.refused) == 0 || !strings.Contains(tr.refused[0], "every address") {
+			t.Errorf("SKY_TRUSTED_PROXIES=%s: want a refusal naming it, got %v", all, tr.refused)
+		}
+		tr = resolveProxyTrust([]string{all}, true, 0, false, "", "")
+		if tr.configured() {
+			t.Errorf("App.withTrustedProxies [%q] must be refused too", all)
+		}
+	}
+}
+
+func TestResolveProxyTrust_EnvOnlyNarrowsCode(t *testing.T) {
+	// Code names 10/8; env names a sub-range and an address outside it.
+	tr := resolveProxyTrust([]string{"10.0.0.0/8"}, true, 2, true, "10.1.0.0/16, 192.168.1.1", "5")
+	if len(tr.nets) != 1 || tr.nets[0].String() != "10.1.0.0/16" {
+		t.Fatalf("env should narrow the code's set to 10.1.0.0/16, got %s", tr.describe())
+	}
+	if tr.hops != 2 {
+		t.Errorf("an env hop count above the code's must be refused, got hops %d", tr.hops)
+	}
+	if len(tr.refused) != 2 {
+		t.Errorf("want 2 refusals (192.168.1.1 outside, hops 5 above), got %v", tr.refused)
+	}
+	if tr.source != "code, narrowed by env" {
+		t.Errorf("source: got %q", tr.source)
+	}
+	// Env alone, no code: the narrow fallback is accepted.
+	tr = resolveProxyTrust(nil, false, 0, false, "10.0.0.0/8", "")
+	if !tr.configured() || tr.source != "env" {
+		t.Errorf("env fallback without code should be accepted, got %s", tr.describe())
+	}
+	// Env lowers the code's hops.
+	tr = resolveProxyTrust(nil, false, 2, true, "", "1")
+	if tr.hops != 1 {
+		t.Errorf("env may lower hops 2 to 1, got %d", tr.hops)
+	}
+}
+
+func TestClientIPOf_UsesAppBuilder(t *testing.T) {
+	prev := AppSecurityConfig()
+	t.Cleanup(func() { setAppSecurity(prev) })
+	setAppSecurity(AppSecurity{TrustedProxies: []string{"127.0.0.1"}, TrustedProxiesSet: true})
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "127.0.0.1:9000"
+	r.Header.Add("X-Forwarded-For", "6.6.6.6")
+	r.Header.Add("X-Forwarded-For", "198.51.100.7")
+	if got := clientIPOf(r); got != "198.51.100.7" {
+		t.Fatalf("with App.withTrustedProxies the rightmost untrusted hop is the client, got %q", got)
+	}
+	if !strings.Contains(proxyTrustReportLine(), "127.0.0.1/32 (code)") {
+		t.Errorf("start-up line should print the trust set, got %q", proxyTrustReportLine())
+	}
+}
+
+func TestServerClientIpAndHeaderValues(t *testing.T) {
+	withProxyTrust(t, resolveProxyTrust([]string{"10.0.0.0/8"}, true, 0, false, "", ""))
+	h := http.Header{}
+	h.Add("X-Forwarded-For", "6.6.6.6")
+	h.Add("X-Forwarded-For", "198.51.100.7")
+	h.Add("Accept", "text/html")
+	h.Add("Accept", `application/json;q="0.9,x"`)
+	h.Add("Authorization", "Bearer a")
+	h.Add("Authorization", "Bearer b")
+	req := SkyRequest{RemoteAddr: "10.0.0.2:80", Headers: canonicalRequestHeaders(h, "app.test")}
+	if got := Server_clientIp(req); got != "198.51.100.7" {
+		t.Errorf("Server.clientIp: got %v", got)
+	}
+	if got := req.Headers["X-Forwarded-For"]; got != "6.6.6.6, 198.51.100.7" {
+		t.Errorf("X-Forwarded-For lines must be joined, got %v", got)
+	}
+	if got := req.Headers["Authorization"]; got != "Bearer a" {
+		t.Errorf("a non-list header keeps its first line, got %v", got)
+	}
+	vals := Server_headerValues("accept", req).([]any)
+	if len(vals) != 2 || vals[0] != "text/html" || vals[1] != `application/json;q="0.9,x"` {
+		t.Errorf("Server.headerValues accept: got %v", vals)
+	}
+	if vals := Server_headerValues("x-missing", req).([]any); len(vals) != 0 {
+		t.Errorf("a missing header has no values, got %v", vals)
+	}
+}
+
+// ── Rate limiters ──────────────────────────────────────────────────
+
+func TestRateLimit_SpoofedXFFDoesNotBypass(t *testing.T) {
+	rateLimitReset()
+	withProxyTrust(t, proxyTrust{})
+	inner := func(_ any) any { return func() any { return Ok[any, any](SkyResponse{Status: 200}) } }
+	mw := Middleware_rateLimit(3, inner).(func(any) any)
+	allowed := 0
+	for i := 0; i < 10; i++ {
+		req := SkyRequest{Method: "GET", RemoteAddr: "203.0.113.9:1", Headers: map[string]any{"X-Forwarded-For": "1.1.1." + strconv.Itoa(i)}}
+		resp, _ := anyTaskInvoke(mw(req)).OkValue.(SkyResponse)
+		if resp.Status == 200 {
+			allowed++
+		}
+	}
+	if allowed != 3 {
+		t.Fatalf("a client rotating X-Forwarded-For must stay limited to 3, got %d", allowed)
+	}
+}
+
+func TestRateLimit_WithRateLimitSpoofedXFFDoesNotBypass(t *testing.T) {
+	withProxyTrust(t, proxyTrust{})
+	resetUnconfiguredProxy()
+	inner := func(_ any) any { return func() any { return Ok[any, any](SkyResponse{Status: 200}) } }
+	mw := Middleware_withRateLimit("p5-spoof-"+t.Name(), 2, 1, inner).(func(any) any)
+	allowed := 0
+	for i := 0; i < 10; i++ {
+		req := SkyRequest{Method: "GET", RemoteAddr: "203.0.113.10:1", Headers: map[string]any{"X-Forwarded-For": "1.1.1." + strconv.Itoa(i)}}
+		resp, _ := anyTaskInvoke(mw(req)).OkValue.(SkyResponse)
+		if resp.Status == 200 {
+			allowed++
+		}
+	}
+	if allowed != 2 {
+		t.Fatalf("withRateLimit keyed on the leftmost XFF let a rotating client through: %d allowed", allowed)
+	}
+}
+
+func TestBoundedKeys_MillionKeysStayBounded(t *testing.T) {
+	b := newBoundedKeys[slidingCount](rateLimitMaxKeys, time.Hour)
+	now := time.Now()
+	for i := 0; i < 1_000_000; i++ {
+		b.with("k"+strconv.Itoa(i), now, func(c *slidingCount, _ bool) bool { return c.hit(now, 5, time.Minute) })
+	}
+	if n := b.len(); n > rateLimitMaxKeys {
+		t.Fatalf("1M distinct keys: the limiter holds %d keys, bound is %d", n, rateLimitMaxKeys)
+	}
+	// The shared limiters use the same type with the same bound.
+	rateLimitReset()
+	for i := 0; i < 200_000; i++ {
+		rateLimitHit("addr"+strconv.Itoa(i), 10)
+	}
+	if n := rateLimitBuckets.len(); n > rateLimitMaxKeys {
+		t.Fatalf("Middleware.rateLimit holds %d keys past its bound", n)
+	}
+	for i := 0; i < 200_000; i++ {
+		RateLimit_allow("p5-bound", "addr"+strconv.Itoa(i), 5, 1)
+	}
+	rateLimiterRegistry.Lock()
+	rl := rateLimiterRegistry.items["p5-bound"]
+	rateLimiterRegistry.Unlock()
+	if n := rl.buckets.len(); n > rateLimitMaxKeys {
+		t.Fatalf("RateLimit.allow holds %d keys past its bound", n)
+	}
+}
+
+func TestBoundedKeys_IdleSweep(t *testing.T) {
+	b := newBoundedKeys[int](10, time.Minute)
+	t0 := time.Now()
+	for i := 0; i < 5; i++ {
+		b.with("k"+strconv.Itoa(i), t0, func(*int, bool) bool { return true })
+	}
+	b.with("late", t0.Add(2*time.Minute), func(*int, bool) bool { return true })
+	if n := b.len(); n != 1 {
+		t.Fatalf("idle keys should be swept, %d left", n)
+	}
+}
+
+func TestAiDeviceLimiter_Bounded(t *testing.T) {
+	aiDeviceLimiter.reset()
+	now := time.Now()
+	for i := 0; i < 2*rateLimitMaxKeys; i++ {
+		aiDeviceLimiter.allow("addr:"+strconv.Itoa(i), now)
+	}
+	if n := aiDeviceLimiter.hits.len(); n > rateLimitMaxKeys {
+		t.Fatalf("the device fallback limiter holds %d keys past its bound", n)
+	}
+	aiDeviceLimiter.reset()
+}
+
+func TestRateLimit_UnconfiguredProxyIsGlobalOnlyAndWarnsOnce(t *testing.T) {
+	rateLimitReset()
+	withProxyTrust(t, proxyTrust{})
+	logs := captureLogLines(t)
+	inner := func(_ any) any { return func() any { return Ok[any, any](SkyResponse{Status: 200}) } }
+	mw := Middleware_rateLimit(5, inner).(func(any) any)
+	allowed := 0
+	// Twenty different clients behind one private proxy, which the app does
+	// not trust: they share one limit.
+	for i := 0; i < 20; i++ {
+		req := SkyRequest{Method: "GET", RemoteAddr: "10.0.0.5:4000", Headers: map[string]any{"X-Forwarded-For": "198.51.100." + strconv.Itoa(i)}}
+		resp, _ := anyTaskInvoke(mw(req)).OkValue.(SkyResponse)
+		if resp.Status == 200 {
+			allowed++
+		}
+	}
+	if allowed != 5 {
+		t.Fatalf("behind an unconfigured proxy the limit is global: want 5 allowed, got %d", allowed)
+	}
+	if n := strings.Count(logs(), "does not trust"); n != 1 {
+		t.Fatalf("want exactly one warning, got %d in:\n%s", n, logs())
+	}
+	if key := rateLimitKeyFor(proxyTrust{}, "10.0.0.5:4000", []string{"1.2.3.4"}, ""); key != rateLimitGlobalKey {
+		t.Fatalf("the key behind an unconfigured proxy should be the global key, got %q", key)
+	}
+	// A second peer shows it is not one proxy: per-peer keys again.
+	rateLimitKeyFor(proxyTrust{}, "203.0.113.50:1", nil, "")
+	if key := rateLimitKeyFor(proxyTrust{}, "10.0.0.5:4000", []string{"1.2.3.4"}, ""); key != "10.0.0.5" {
+		t.Fatalf("after a second peer the key is the peer, got %q", key)
+	}
+}
+
+// XFP https from an untrusted peer still gives __Host-sky_sid: the scheme
+// headers stay trusted from any peer (a forged one can only turn Secure on).
+func TestXForwardedProtoFromUntrustedPeerKeepsHostCookie(t *testing.T) {
+	withProxyTrust(t, proxyTrust{})
+	r := httptest.NewRequest(http.MethodGet, "http://app.example/", nil)
+	r.RemoteAddr = "203.0.113.9:1"
+	r.Header.Set("X-Forwarded-Proto", "https")
+	if !requestIsHTTPS(r) {
+		t.Fatal("X-Forwarded-Proto https from any peer must still count as HTTPS")
+	}
+	if got := sessionCookieNameFor(r, "sky_sid"); got != "__Host-sky_sid" {
+		t.Fatalf("want __Host-sky_sid behind an unconfigured TLS proxy, got %q", got)
+	}
+}
+
+// v0.32.6: the per-IP rate limiters key an IPv6 client by its /64, the same
+// as Auth.login (authClientKey). One client holds a whole /64, so keying on
+// the full address let it rotate addresses and get a fresh bucket each time.
+// IPv4 and an IPv4-mapped IPv6 address stay one address.
+func TestRateLimitKeyGroupsIPv6ByPrefix64(t *testing.T) {
+	resetUnconfiguredProxy()
+	t.Cleanup(resetUnconfiguredProxy)
+	// Mark the deployment as direct (several peers seen) so keys are per peer.
+	rateLimitKeyFor(proxyTrust{}, "203.0.113.1:1", nil, "")
+	rateLimitKeyFor(proxyTrust{}, "203.0.113.2:1", nil, "")
+
+	a := rateLimitKeyFor(proxyTrust{}, "[2001:db8:1:2::1]:4000", nil, "")
+	b := rateLimitKeyFor(proxyTrust{}, "[2001:db8:1:2:ffff:abcd:1234:5678]:4001", nil, "")
+	if a != b {
+		t.Fatalf("two addresses in one /64 must share one bucket, got %q and %q", a, b)
+	}
+	if c := rateLimitKeyFor(proxyTrust{}, "[2001:db8:1:3::1]:4000", nil, ""); c == a {
+		t.Fatalf("another /64 must get its own bucket, got %q for both", c)
+	}
+	if k := rateLimitKeyFor(proxyTrust{}, "198.51.100.7:9", nil, ""); k != "198.51.100.7" {
+		t.Fatalf("an IPv4 client keys on its address, got %q", k)
+	}
+	if k := rateLimitKeyFor(proxyTrust{}, "[::ffff:198.51.100.7]:9", nil, ""); k != "198.51.100.7" {
+		t.Fatalf("an IPv4-mapped IPv6 client keys on its IPv4 address, got %q", k)
+	}
+
+	// The same through RateLimit_allow: rotating inside one /64 spends one bucket.
+	name := "test-ipv6-prefix-bucket"
+	allowed := 0
+	for i := 0; i < 10; i++ {
+		key := rateLimitKeyFor(proxyTrust{}, "[2001:db8:9:9::"+strconv.FormatInt(int64(i+1), 16)+"]:1", nil, "")
+		if RateLimit_allow(name, key, 3, 1).(bool) {
+			allowed++
+		}
+	}
+	if allowed != 3 {
+		t.Fatalf("rotating addresses inside one /64 should share a bucket of 3, %d were allowed", allowed)
+	}
+}

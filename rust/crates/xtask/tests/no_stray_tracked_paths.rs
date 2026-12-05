@@ -3,7 +3,7 @@
 //! Two things reached the published repository that should never have:
 //!
 //! 1. A tracked **symlink** named `node_modules` pointing at
-//!    `/Users/anzel/works/playground/sky/node_modules` — one developer's
+//!    `/Users/<name>/<workspace>/sky/node_modules` — one developer's
 //!    absolute path. `.gitignore` had `node_modules/`, and a trailing slash
 //!    matches a DIRECTORY, so a symlink of the same name walked straight past
 //!    it. On any other clone that link dangles.

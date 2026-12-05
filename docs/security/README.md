@@ -1,0 +1,296 @@
+# Sky security
+
+This page states what Sky defends against, the security defaults of a Sky app,
+the cryptography Sky offers, and how to verify a Sky release. Report a
+vulnerability as [`SECURITY.md`](../../SECURITY.md) says.
+
+## Threat model
+
+**What Sky protects.** A Sky app's users, their sessions and their data, and
+the host the app runs on. Sky aims for "if it compiles, it works": well-typed
+code has no silent wrong answer and no unclassified runtime panic, and the
+default configuration of a web app is the safe one.
+
+**Who Sky assumes is hostile.**
+
+- **Every client.** A browser, a script or a bot can send any request to any
+  route, with any body, any header and any cookie it holds. A Sky.Spa client
+  runs in the user's browser, so its model, its Msgs and its `/_rpc/<Msg>`
+  calls are client input. The build makes every server arm say who may call
+  it (`App.withGuard`, `App.withPublicRpc`) and which client fields it trusts
+  (`App.withSession`, `App.withClientInput`).
+- **Other sites in the same browser.** A page on another origin can make the
+  visitor's browser send requests with the visitor's cookies, frame the app,
+  or load its scripts. Sky refuses cross-site cookie requests to API routes,
+  checks the CSRF token on form posts, sends a strict Content-Security-Policy
+  and `frame-ancestors 'self'`, and uses `__Host-` cookies over HTTPS.
+- **The network between proxies and the app.** Only a proxy you name may say
+  who the client is (`X-Forwarded-For`). A peer you did not name is the
+  client.
+- **Data the app reads.** Every decoder of untrusted input (JSON, XML, ZIP,
+  Office files, images, fonts, CSV, forms, cookies, tokens, the Sky.Live and
+  Sky.Spa wire) is fuzzed in CI. XML, ZIP, Office files, images and
+  decompressed data are bounded in size and count, and request bodies are
+  bounded per route.
+- **Places the app connects to.** A URL a user gives you can point at the
+  cloud metadata service or a private address. Outbound clients refuse
+  metadata and link-local addresses, `Http.publicOnly` refuses private ones,
+  and a redirect to another origin drops credentials.
+- **Dependencies.** A Go module or crate with a known vulnerability. The
+  release gate scans every lockfile, and `sky audit` scans your app.
+
+**What Sky trusts.**
+
+- **The operator.** Whoever sets the environment and starts the process. An
+  environment variable can still only make a setting safer (see the rule
+  below), so a leaked or copied deployment file cannot quietly weaken an app.
+- **The app's own code.** A builder in code is an explicit, reviewed choice.
+  Every weaker setting is code only, so it shows in a code review.
+- **The host.** A compromised host, a compromised Go toolchain or a
+  compromised build machine is out of scope. So is Go code you call through
+  `sky add`: it runs with the app's rights, and Sky reports its failures as an
+  `Err` but cannot contain what it does.
+
+**What Sky does not do for you.** Authorisation rules of your domain (who may
+read which record), validation of business input, and the safety of raw SQL
+text you build at run time (`sky check` warns about it). Every model field of
+a Sky.Spa app still reaches the browser: keep a secret out of the model and
+put server-only data in session state (`App.withSessionState`,
+[skyspa/session-state.md](../skyspa/session-state.md)). A `Secret` or a key
+in a server-rendered model is a build error.
+
+## The configuration rule
+
+In the maintainer's words: "remember we use withX pattern by default with
+fallback + env var at last or not at all. so code discovery is explicit rather
+than implicit".
+
+The plain rules:
+
+1. **Builder first.** Every security setting is a `withX` builder in code
+   (`App.withCsp`, `Server.withMaxBody`, `Auth.withAttemptLimit`). A reader
+   finds the setting in the source.
+2. **An environment variable only lowers a limit or turns security on.** It is
+   a fallback for the operator. It can narrow a set, lower a limit, or switch
+   a check on. A value that would widen, raise or switch off is logged and
+   ignored.
+3. **Weakening is code only.** `Csp.off`, `Hsts.off`, `Sky.Config.withCsrf
+   False`, `App.withFrameAncestors`, `App.withRpcErrorDetail`,
+   `Http.allowPrivate`, `Server.crossSitePost` and the
+   higher limits have no environment form.
+4. **No `sky.toml` keys** for security settings. A key that used to weaken a
+   setting (`[security] csrf = false`) is ignored, and `sky check` warns.
+5. **The documented exception:** the telemetry exporter variables
+   (`OTEL_*`) and the `Std.Ai` endpoint variables
+   (`<PREFIX>_AI_<SLOT>_<KEY>`) name where data goes, not how safe the app
+   is, and are read from the environment as their standards and docs say.
+
+A value a builder gets is checked at start. A negative limit, an address that
+is not an IP or CIDR range, a CSP source that is not a source expression or an
+origin with a path stops the app with an `InvalidInput` error naming the
+builder.
+
+## Defaults
+
+The "Env fallback" column says what the variable may do: **lower-only** (it
+may only lower a limit or narrow a set), **strengthen-only** (it may only turn
+a check on or add to it), or **none** (no variable reads it, or the variable
+is ignored and logged).
+
+### HTTP edge
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Content-Security-Policy | `App.withCsp (Csp.policy \|> Csp.allow… [ … ])` (`Live.withCsp`, `Server.withCsp`). `Csp.off` code only | strengthen-only: `SKY_CSP=strict` (the default). `SKY_CSP=off` is ignored | the strict policy (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'`, no inline script, `frame-ancestors 'self'`) on every response, in every mode. It never overwrites the app's own header |
+| Who may frame the app | `App.withFrameAncestors [ … ]` (code only, `[]` is `'none'`) | none (`SKY_LIVE_FRAME_ANCESTORS` ignored) | `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` |
+| `X-Content-Type-Options`, `Referrer-Policy` | the app's own header wins | none | `nosniff`, `strict-origin-when-cross-origin` on every response |
+| HSTS | `App.withHsts` (`Std.Hsts`: `on`, `subdomains`). `Hsts.off` code only | strengthen-only: `SKY_HSTS=subdomains` adds `includeSubDomains`. `off` ignored | `max-age=31536000` on production responses over HTTPS |
+| Trusted proxies (who may name the client in `X-Forwarded-For`) | `App.withTrustedProxies [ cidr ]`, `App.withTrustedProxyHops n` (`Live.` / `Server.` too) | lower-only: `SKY_TRUSTED_PROXIES`, `SKY_TRUSTED_PROXY_HOPS` (`0.0.0.0/0` and `::/0` refused, with a builder may only narrow) | none: the client is the peer. `X-Forwarded-Proto` is read from any peer |
+| Cross-site cookie request to `Server.api` / `App.api` | `Server.crossSitePost`, `App.crossSitePost` (per route, code only). `Middleware.withCors [ origin ]` lets a listed origin through on the route it wraps, and only there | none | a mutating request with a cookie and no `Authorization` must come from the app's origin, else 403 before the body is read |
+| Global CSRF middleware | `Sky.Config.withCsrf False` (code only) | strengthen-only: `SKY_CSRF=on`. `off` and `[security] csrf` ignored | on |
+| Public origin | none | `SKY_PUBLIC_URL` (one exact https origin, else refused) | the request's own origin |
+| Loopback Host guard (outside production) | none | strengthen-only: `SKY_ALLOWED_HOSTS` adds names (`*` refused) | on for a loopback bind |
+| WebSocket origins | `Ws.withOriginPatterns [ … ]` | none | production: refused without a list. Elsewhere: same host, loopback and `SKY_ALLOWED_HOSTS` |
+| Static mounts (`Server.static`, the Live static dir) | none | none | the real path stays inside the directory (symlinks followed), no dotfile except `/.well-known/`, no listing |
+| `Server.redirectLocal` | the target | none | a path on this site only, anything else goes to `/` |
+| Outbound metadata and link-local addresses | none (no opt-out) | none | always refused for every outbound client, at dial time on the resolved address |
+| Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `Http.publicOnly` refuses. `Http.allowPrivate` keeps them open (code only) | strengthen-only: `SKY_HTTP_EGRESS=public` | allowed |
+| Credentials on a cross-origin redirect | none | none | `Authorization`, `Cookie`, `Proxy-Authorization` and `withBearer` / `withApiKey` headers dropped |
+
+### Request limits
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Request body, `App.api` / `Server` routes | `App.withMaxBody`, `Server.withMaxBody` (route), `Server.withDefaultMaxBody` | lower-only: `SKY_MAX_BODY_BYTES` | 1 MiB. 413 names the route and the builder, before the body is read when the length is declared |
+| Request body, Sky.Spa `/_rpc/<Msg>` | `App.withMaxBody` (may only raise) | lower-only: `SKY_MAX_BODY_BYTES` | 3,000,000 bytes (the saved-model ceiling) |
+| Upload (Sky.Spa upload Msg, multipart to a `Server.withMaxUpload` route) | `App.withMaxUpload`, `Server.withMaxUpload`, `Server.withDefaultMaxUpload` | lower-only: `SKY_MAX_UPLOAD_BYTES` | 25 MiB for a Sky.Spa upload Msg. Multipart on any other route is a plain body of 1 MiB, no files |
+| Sky.Live `/_sky/event` body | `Live.withMaxBodyBytes` | lower-only: `SKY_LIVE_MAX_BODY_BYTES` | 5 MiB |
+| Upload files on disk | none | none | streamed to `part-<n>` (0600, directory 0700), never the client's name, deleted when the handler's Task ends. 2 GiB across uploads in flight (503 past it) |
+| Multipart fields | none | none | 1 MiB of fields, 1,000 parts. The CSRF token read takes at most 64 KiB and never consumes the body |
+| Request bodies held in memory | none | none | a quarter of the Go memory limit (at least 64 MiB). 503 with `Retry-After` past it |
+| Body throughput | none | none | 8 KiB/s on average after a 10 s grace, else 408 |
+| Admission limits (`Rpc`, `Api`) | `App.withAdmission` / `Admission.install` | lower-only: `SKY_ADMISSION_RPC_LIMIT`, `SKY_ADMISSION_API_LIMIT` (may also add one. `0` and `off` ignored) | none |
+| Sky.Live event rate per session | `App.withEventRate { perSecond, burst }` | none | 300 per second, bursts of 600. 429 with `Retry-After` |
+| Open streams per kind (Live SSE, WebSocket, `text/event-stream` incl. `/_sky/sub`) | none | none | 10,000 per kind |
+| Open streams per client address | none | none | 64 (global cap only behind an untrusted proxy) |
+| Live sessions in the memory store | `App.withMaxSessions` / `Live.withMaxSessions` | none | 100,000. Sessions idle for 60 s with no stream go first, then 503 |
+| Rate-limit keys | none | none | the client address, at most 100 000 keys per limiter. Global only behind an untrusted private proxy |
+| `Server.listen` timeouts | none | lower-only: `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`, `_WRITE_`, `_IDLE_` (0 refused, 1 s floor) | 10 s, 30 s, 30 s, 120 s |
+| Decompressed output (`gunzip`, `zstdDecompress`) | `Compression.gunzipWith { maxBytes }` | none | 64 MiB (`TooLarge`, domain `"compression"`) |
+
+### Sessions, cookies and the console
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Session transport | `App.withSessionTransport`, `Live.withSessionTransport` (code only) | none (`SKY_LIVE_SESSION_TRANSPORT` ignored) | cookie |
+| Sky.Spa session cookie | `App.withSessionLifetime` | lower-only: `SKY_SPA_SESSION_LIFETIME` (it may only shorten the builder or the default) | `__Host-sky_spa` over HTTPS (the plain `sky_spa` is refused there), `sky_spa` over HTTP. 30 days |
+| Sky.Spa session key | none | `SKY_SPA_SESSION_SECRET` (32 bytes or more) | production refuses to start without it. The development key is refused with no `ENV` on a bind off loopback |
+| Duplicate session cookies (`sky_sid`, `sky_spa`) | none | none | over HTTPS the `__Host-` cookie decides. Over HTTP the first is used, logged once, and set again |
+| Cookie name and value (`Server.withCookie`, `addCookie`) | none | none | name an RFC 9110 token, value RFC 6265 cookie-octets, else a 500 logged as `http.invalid-cookie` |
+| Revocation read cache | none | lower-only: `SKY_LIVE_REVOCATION_CACHE_TTL` | 0 s: every check reads the shared store |
+| Console and `/_sky/metrics` | `App.withConsoleAuth`, `App.withConsoleEmbedOrigin` (code only) | `SKY_CONSOLE_AUTH`, `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` (`SKY_CONSOLE_EMBED_ORIGIN` ignored) | open only on a loopback bind outside production. Locked on a bind off loopback whatever `ENV` says |
+| Desktop web inspector | none | `SKY_WEBVIEW_DEBUG=1` opens it, outside production only | off |
+| Test seams in production | none | none (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN`, `SKY_SPA_FORGE_EFFECTS` stop the start) | refused |
+| Telemetry paths, query values, client IP | `Sky.Config.withTelemetryUrl`, `withTelemetryQueryKeys`, `withTelemetryClientIp` | lower-only: `SKY_TELEMETRY_URL`, `_CLIENT_IP`, `_QUERY_KEYS` | route template path, no query, anonymised IP |
+| Text log lines | none | none | control characters escaped, one entry is one line |
+
+### Sky.Spa trust
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Who may call a server arm | `App.withGuard guard`, `App.withPublicRpc [ "Msg" ]` | none | the build fails for an arm that reaches the database, a secret, `Std.Auth`, server-side `Http` or a server file with neither |
+| Which model field is the signed session | `App.withSession "field"` | none | the field of type `Session` / `Maybe Session`. A session that no server arm writes is refused |
+| Server-written fields a client sends back | `App.withClientInput [ "Msg" ]` | none | the build fails until each reading arm is declared |
+| Error text sent to the client | `App.withRpcErrorDetail` (code only) | none | production sends `internal error (ref <id>)` for `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` and `Unexpected` |
+| Server-only data for a session | `App.withSessionState (Session.state codec fresh)`, `Session.withMaxBytes` | lower-only: `SKY_SESSION_STATE_MAX_BYTES` | none declared. With it: one record per session in the session store, never on the wire (`[E2020]`), 16 KiB, deleted at sign-out, fails closed when the store is down |
+
+### Authentication
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Password hash (Argon2id) | `Auth.hashPasswordWith (Auth.argon2id \|> Auth.withMemoryKiB n \|> Auth.withIterations t \|> Auth.withParallelism p)` (may only raise) | none | m=19456 KiB, t=2, p=1, 16-byte salt, 32-byte key. bcrypt hashes verify and are re-hashed at sign-in |
+| Argon2id memory in use at once | none | none | 128 MiB across the process (more hashes wait) |
+| bcrypt cost (`Auth.hashPasswordCost`) | the cost argument | none | 10 or more (lower only in test mode) |
+| Sign-in limits | `Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit n windowSeconds)` | lower-only: `SKY_AUTH_LOGIN_MAX_ATTEMPTS` | `n` = 5 per (email, address), 20n per address, 10n per email, per 15 minutes. Plain `Auth.login`: 10n per email |
+| Token verification (`Auth.verifyToken`, Sky.Spa cookie, console) | `Auth.verifyTokenWith { audience, issuer }` adds checks | none | HS256 only, `exp` required, 30 s skew |
+| HS256 secret minimum | none | none | 32 bytes (`Auth.signToken`, `Jwt.hs256`) |
+| RSA key minimum (`Jwt.rs256`, `Crypto.rsaSha256*`) | none | none | 2048 bits to sign and verify (new keys: 3072 or Ed25519; a signing key under 3072 bits logs a warning once), odd exponent of 3 or more |
+| `Jwt.decode` | `Jwt.decodeWith { requireExpiry, audience, issuer, leeway }` | none | header `alg` must match, integer `exp` required, no leeway (`decodeWith` allows 0 to 300 s) |
+| `Middleware.withBasicAuth` compare | none | none | constant time over SHA-256 digests |
+
+### Language and runtime
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Int overflow | `Math.wrapAdd`, `wrapSub`, `wrapMul`, `wrapNegate` for explicit wrap-around | none | `NumericOverflow`, a classified failure |
+| Recursion stack | `App.withRecursionLimit n`, `Live.withRecursionLimit n` | lower-only: `SKY_RECURSION_LIMIT` (depth) | min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm of stack, then the classified `RecursionLimit` |
+| Checker step budget | `sky check \| build \| run --check-budget <steps>` | none | 250 000 steps per definition and 64 for each of its expressions, then `[E2017]` |
+| Equality on a function or a secret | none | none | `[E2018]`: use `Crypto.constantTimeEqual` or `Crypto.hmacSha256Verify` |
+| Runtime narrowing | none | none | strict: a value that does not fit its slot is a classified `CoerceFailure` naming the field |
+| Request-time schema changes (Auth revocation, telemetry) | none | none | once per database handle. Without DDL rights the existing schema is read |
+
+## Safe paths for risky data
+
+- **XML signatures.** Parse with `Xml.parseWithSource` and check an XML-DSig
+  or SAML signature over `Xml.sourceOf` the element you then read, never over
+  text found by searching the document (signature wrapping).
+- **CSV for spreadsheets.** `Csv.encodeSafe` puts a `'` before a cell that
+  starts with `=`, `+`, `-`, `@`, a tab or a carriage return.
+- **Request data into a table.** `Db.insertRowOnly [ "name", "email" ] db
+  table fields` and `Db.updateByIdOnly [ "name", "email" ] db table id
+  fields` drop every column you did not list. `Db.insertRow` and
+  `Db.updateById` write every key: never give them request data.
+- **A URL a user gives you.** Fetch it with `Http.publicOnly`.
+
+## Cryptography
+
+Sky uses Go's standard library and `golang.org/x/crypto` for every primitive.
+Sky composes them as the published specifications say and never implements a
+primitive itself. Each construction is tested against the published vectors.
+
+| Need | Use | Notes |
+|---|---|---|
+| Transport (HTTPS, outbound HTTP) | Go TLS | TLS 1.2 or higher. The key exchange prefers the post-quantum hybrid `X25519MLKEM768` (a gate keeps it) |
+| Encrypt data under a key | `Crypto.xchachaSeal` / `xchachaOpen` | XChaCha20-Poly1305, random 24-byte nonce |
+| A key from a password | `Crypto.keyFromPasswordStrong` | PBKDF2, at least 600 000 iterations and a 16-byte salt. `aesKeyFromPassword` / `chachaKeyFromPassword` are deprecated for new data |
+| A key from key material | `Kdf.derive` (`Std.Crypto.Kdf`) | HKDF-SHA256 |
+| Store a password | `Auth.hashPassword` | Argon2id (RFC 9106). bcrypt hashes still verify |
+| Compare a MAC or a token | `Crypto.hmacSha256Verify`, `Crypto.constantTimeEqual` | constant time. `==` on a `Secret` is `[E2018]` |
+| Agree a key, short-lived | `Std.Crypto.Kx` | X25519, refuses a low-order peer key |
+| Agree a key that must stay secret for years | `Std.Crypto.Kx.Hybrid` | The X-Wing KEM: ML-KEM-768 + X25519, combined with SHA3-256. Secure while either part holds, so a recording made today stays safe against a future quantum computer ("harvest now, decrypt later"). Public key 1216 bytes, ciphertext 1120 bytes. ML-KEM is never offered alone |
+| Signatures | `Std.Crypto.Sign`, `Jwt.eddsa` | Ed25519, a non-canonical `S` is refused |
+| Tokens | `Auth.signToken` / `verifyToken`, `Jwt.hs256`, `Jwt.eddsa`, `Jwt.rs256` | HS256 with a 32-byte secret, Ed25519, or RSA of 2048 bits or more |
+| An encrypted session with a pinned key | `Std.Crypto.Noise` | Noise IK over X25519. `Noise.initiatorHybrid` / `responderHybrid` add the X-Wing KEM (ML-KEM-768 + X25519) with the Noise `hfs` modifier (`Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256`), so a recorded session stays secret while either part holds |
+| Random values | `Sky.Core.Random`, `Crypto.randomToken` | `crypto/rand` |
+| Hashes for old protocols | `Crypto.legacySha1`, `Crypto.legacyMd5` | not for security. `Crypto.sha1` / `md5` are deprecated aliases, and `sky check` warns |
+
+Secret keys are opaque types that redact themselves in every print, log and
+JSON path, and a session store refuses them. Their bytes leave only as a
+`Secret`.
+
+## Supply chain verification
+
+Every Sky release from v0.32.6 is checked and signed as follows. A failed
+check stops the release before anything is published.
+
+**What the release gate scans** (`release.yml`, jobs `gate-supply-chain`,
+`gate-codeql`, `gate-image`, all in `release: needs:`):
+
+| Check | Tool (pinned by version and SHA-256) | Fails on |
+|---|---|---|
+| Go vulnerabilities in code Sky calls | govulncheck v1.10.0 | a called vulnerability in `runtime-go`, `tools/*`, or the Go module a `sky build` of a Sky.Live, a Sky.Spa and the `13-skyshop` app writes |
+| Rust advisories, licences, sources | cargo-deny 0.22.1 (`rust/deny.toml`) | a RustSec vulnerability, a yanked, unmaintained or unsound crate, a licence that is not permissive, a source other than crates.io, a wildcard dependency |
+| Rust advisories, second reader | cargo-audit 0.23.0 | a RustSec vulnerability, or an unmaintained, unsound or yanked crate (`--deny warnings`), in `rust/Cargo.lock`. It reads the ignore list of `rust/deny.toml`, so the Rust lockfile has one list of exceptions |
+| Go source of the runtime | gosec 2.30.0 (`scripts/ci/gosec.json`) | a new finding in `runtime-go` (weak crypto, SQL built from strings, shell commands, file paths, unsafe, integer conversions and the other gosec rules). Each existing finding is fixed or carries `// #nosec G<id> -- <reason>` at its line, and an annotation with no rule id or reason fails. G104 (an unchecked error) is a code-quality rule and is not run. The `rt` package is too large for one go/packages load, so gosec's type-checked SSA analyzers skip it; the AST rules run |
+| Every lockfile and the bundles | OSV-Scanner 2.7.1 (`osv-scanner.toml`) | a known vulnerability in any tracked `Cargo.lock`, `go.mod` (examples included) or `package-lock.json`, found with `git ls-files`, the trainer's Python lock, or the published PostgreSQL, sky-llama and sky-trainer bundle SBOMs (components with an OSV ecosystem. C and C++ components are listed, not matched) |
+| Secrets in the repository | gitleaks 8.30.1 (`.gitleaks.toml`) | a secret anywhere in the history (each commit's new changes are scanned per commit) |
+| Code | CodeQL (Go, Rust, JavaScript, Actions. `scripts/ci/codeql-gate.py`) | a HIGH or CRITICAL result not named in `.github/codeql/false-positives.toml` (one entry per result: rule, file, flagged line, reason), or an entry there that matches no result |
+| The Docker image | Trivy 0.76.2 | a HIGH or CRITICAL vulnerability that has a fix |
+| Test-only Go modules | `scripts/ci/go-test-module-ban.sh` | miniredis or gopher-lua (or webview_go outside its build-tagged file) reached by a non-test package |
+| Repository settings | `scripts/ci/repo-settings-check.sh`, run by the tag preflight with the maintainer's gh login | secret scanning, push protection or Dependabot security updates switched off |
+| Exceptions | `scripts/ci/advisory-expiry-check.sh` | an ignore entry with no reason, no date, or a date that has passed |
+
+Each check has a falsifier (`scripts/ci/supply-chain-falsify.sh`) that plants
+a defect from `tests/security-fixtures/` and requires the check to fail. The
+release runs them every time. The release also runs the fuzz targets, the
+route attack matrix, the production-defaults boot test, the ill-typed program
+generator, the Sky.Spa forged-RPC fuzz and the reference oracle
+(`docs/tooling/oracle.md`).
+
+**Audit your own app.** `sky audit` runs the same pinned govulncheck and
+OSV-Scanner over the Go modules your app's build generates (the runtime's
+dependencies and every `sky add` module), and refuses a Go toolchain with a
+known standard-library advisory. It never passes without checking: with no
+network it reports "NOT CHECKED" and exits 1. `sky verify` runs it as a step.
+`--ignore <ID>=<YYYY-MM-DD>:<reason>` sets one finding aside until a date. See
+[`../tooling/audit.md`](../tooling/audit.md).
+
+```bash
+sky audit                 # build, then scan; exit 1 on a finding or when not checked
+sky verify                # fmt, check (with the build), stores, audit, tests
+```
+
+**Verify a release archive.** Each archive has a build provenance attestation
+and two CycloneDX SBOM attestations (the compiler's Rust crates and the Go
+runtime). Both SBOMs are also release assets (`sbom-sky-compiler.cdx.json`,
+`sbom-sky-runtime.cdx.json`).
+
+```bash
+gh attestation verify sky-linux-x64.tar.gz -R anzellai/sky
+gh attestation verify sky-linux-x64.tar.gz -R anzellai/sky \
+  --predicate-type https://cyclonedx.org/bom
+sha256sum -c checksums.txt --ignore-missing
+```
+
+**Verify the Docker image.** The image `anzel/sky` has a provenance and a
+CycloneDX SBOM attestation for its pushed digest. Its base image is pinned by
+digest.
+
+```bash
+gh attestation verify oci://index.docker.io/anzel/sky:<version> -R anzellai/sky
+```
+
+**Dependency updates.** Dependabot proposes weekly updates for the Go runtime
+and tools, the Rust lockfile, the npm lockfile, both Dockerfile base images
+and the GitHub Actions (each pinned to a commit SHA). Security updates are
+switched on. A weekly workflow proposes a `nix flake update`.

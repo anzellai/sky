@@ -69,11 +69,11 @@ Hub uses the same `SKY_CONSOLE_AUTH=token|app|off` env var as embedded mode.
 - All pushers send this token; all dashboard users see all services
 - Simplest setup. Suitable when "everyone who can reach the hub should see everything."
 
-**`app` mode** (multi-tenant — the SkyDeploy-as-hub case):
+**`app` mode** (multi-tenant — the private deploy platform-as-hub case):
 - Hub itself is a Sky.Live app. It defines its own `consoleAuth` callback.
 - The callback returns `Identity` with `claims.tenant = "<tenant-id>"`.
 - Tenant scoping is enforced by the storage layer: queries filter by `service_name LIKE '<tenant>%'` (kernel-derived, NOT caller-supplied) at the SQLite WHERE-clause layer.
-- This is how SkyDeploy can run ONE hub for all its customers, each customer seeing only their services.
+- This is how a private deploy platform can run ONE hub for all its customers, each customer seeing only their services.
 
 ### Tenant isolation — defense-in-depth (v0.16.5 / v0.16.6)
 
@@ -183,7 +183,7 @@ Lives in `OPS.md`. Optional, opt-in via `SKY_CONSOLE_HUB_LITESTREAM_BUCKET`.
 Each incoming telemetry batch carries OTLP resource attributes. The hub keys data by:
 
 ```
-service.name              required — the "app identity" (e.g., "sky-lang.org", "partner-app", "skydeploy")
+service.name              required — the "app identity" (e.g., "sky-lang.org", "partner-app", "a private deploy platform")
 service.instance.id       optional — distinct app instance (helpful for Cloud Run replicas)
 service.version           optional — for filtering by deployed version
 ```
@@ -259,11 +259,11 @@ Embedded + hub can both be on. Embedded gives the app a "local debug pane" even 
 |---|---|
 | 1 | Hub UI scaffolding. Sky.Live app at the hub's HTTP port. Multi-service nav. |
 | 2 | Service filter, time-range pickers, span waterfall view, log tail. Reuses Std.Ui chart primitives from v0.16.0. |
-| 3 | End-to-end: all 3 apps (sky-lang.org + skydeploy + partner-app) pushing to one hub; UI shows them all, filterable. |
+| 3 | End-to-end: all 3 apps (sky-lang.org + a private deploy platform + partner-app) pushing to one hub; UI shows them all, filterable. |
 
 ## Operating the hub
 
-Recommended deployment for sky-lang.org / skydeploy / partner-app shared hub:
+Recommended deployment for sky-lang.org / a private deploy platform / partner-app shared hub:
 
 ```bash
 # On a dedicated GCE VM (e2-small, $13/mo) at obs.your-company.com

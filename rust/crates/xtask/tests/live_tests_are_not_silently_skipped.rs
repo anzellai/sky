@@ -85,6 +85,9 @@ const GATED_BY: &[&str] = &[
 /// shape a future silent skip would be written in, so the sites that may use it
 /// are listed rather than left to judgement. A third one is a reviewable diff.
 const NETWORK_SITES: &[&str] = &[
+    // `sky audit` fetches its pinned scanners and asks the Go and OSV
+    // vulnerability databases; an upstream that is down is not a defect here.
+    "crates/sky/tests/audit_flow.rs",
     "crates/sky/tests/cli_verb_flow.rs",
     "crates/sky/tests/ffi_verb_flow.rs",
     "crates/sky/tests/go_build_cache_flow.rs",
@@ -717,6 +720,20 @@ fn go_runtime_live_probes_go_through_the_go_live_gate() {
 /// probe, with the reason it may skip. A skip matches an entry when the entry's
 /// file is the test's file and its text occurs on the skip's line.
 const GO_SKIPS_ALLOWED: &[(&str, &str, &str)] = &[
+    (
+        "stack_guard_test.go",
+        "no stackhi implementation on this target",
+        "a platform fact, not an environment: the stack bound is read in assembly \
+         on amd64, arm64 and wasm only; any other target keeps the depth counters, \
+         which the same test asserts before it skips",
+    ),
+    (
+        "stack_guard_test.go",
+        "the stack is not measured on this target",
+        "a platform fact, not an environment: the byte budget exists only where \
+         the stack is measured (amd64, arm64, wasm); TestStackSelfTestPassesWhereImplemented \
+         fails the run on such a target whose measurement does not hold",
+    ),
     (
         "ai_train_test.go",
         "process group handling is Unix",

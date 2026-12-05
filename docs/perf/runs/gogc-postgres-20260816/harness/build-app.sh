@@ -5,8 +5,8 @@
 # build.sh: examples/19-skyforum + the one-file `init`-only view-size lever,
 # so the view is 94 sky-id elements and the numbers sit on the same corpus.
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
-WT=/Users/anzel/works/playground/sky-perf-gogc
+BASE=<scratch>/gogc
+WT=<workspace>/sky-perf-gogc
 SKY="$WT/rust/target/release/sky"
 APP="$BASE/forumbench"
 PATCH="$WT/docs/perf/runs/forum-rebaseline-20260816/harness/forumbench-Main.sky.patch"

@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
+	"sky-app/rt/stackhi"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -193,7 +194,7 @@ func BackoffFor(attempt int) time.Duration {
 	if jitterBound <= 0 {
 		return exp
 	}
-	return exp + time.Duration(rand.Int63n(jitterBound))
+	return exp + time.Duration(rand.Int63n(jitterBound)) // #nosec G404 -- retry jitter, not a secret
 }
 
 // ─── Memory backend ───────────────────────────────────────────
@@ -335,6 +336,7 @@ func NewWorker(store Store, queue string) *Worker {
 // second Start would otherwise run a second loop against the same stop
 // channel, and both would claim from the same queue.
 func (w *Worker) Start() {
+	stackhi.Guard()
 	w.startOnce.Do(func() {
 		w.started.Store(true)
 		go w.run()
@@ -359,6 +361,7 @@ func (w *Worker) Start() {
 //
 // Reports whether the worker actually stopped inside the budget.
 func (w *Worker) Stop(timeout time.Duration) bool {
+	stackhi.Guard()
 	w.stopOnce.Do(func() { close(w.stop) })
 	if !w.started.Load() {
 		// Nothing was ever spawned, so `done` will never close.
@@ -416,8 +419,11 @@ func periodicReport(r periodic.Report) {
 // redelivered, which is at-least-once behaving as designed — and the worker
 // takes the next one.
 func (w *Worker) run() {
+	defer recoverGoroutine("jobs worker")
 	defer close(w.done)
 	defer w.stopped.Store(true)
+	stackhi.Guard()
+
 	for {
 		select {
 		case <-w.stop:
@@ -463,6 +469,7 @@ func (w *Worker) claimAndDispatch() error {
 // that the handler succeeded, which it did. What failed is the bookkeeping,
 // and that is what the returned error says.
 func (w *Worker) dispatch(rec JobRecord) error {
+	stackhi.Guard()
 	if w.OnInflight != nil {
 		w.OnInflight(rec.Queue, +1)
 		defer w.OnInflight(rec.Queue, -1)
@@ -536,7 +543,7 @@ func (w *Worker) dispatch(rec JobRecord) error {
 func safeHandle(h HandlerFunc, payload []byte) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("handler panic: %v", r)
+			err = fmt.Errorf("handler panic: %v", stackhi.Shallow(r))
 		}
 	}()
 	return h(payload)
@@ -547,7 +554,7 @@ func safeHandle(h HandlerFunc, payload []byte) (err error) {
 // EncodePayload — JSON-marshal helper used by Sky-side enqueue.
 // Centralised so the wire format stays consistent across backends.
 func EncodePayload(v any) ([]byte, error) {
-	return json.Marshal(v)
+	return json.Marshal(stackhi.Shallow(v))
 }
 
 // DecodePayload — JSON-unmarshal into the target. Handlers call

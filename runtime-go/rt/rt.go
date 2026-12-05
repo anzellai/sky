@@ -25,9 +25,9 @@ import (
 	"bufio"
 	"context"
 	"crypto/hmac"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- Crypto.legacyMd5 / legacySha1, documented as not for security
 	cryptorand "crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- Crypto.legacyMd5 / legacySha1, documented as not for security
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -37,7 +37,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	mrand "math/rand"
 	"net/textproto"
 	"net/url"
 	"os"
@@ -128,7 +127,9 @@ func adaptFuncValue(skyFn reflect.Value, targetTy reflect.Type) reflect.Value {
 }
 
 func adaptFuncValueWithCapture(skyFn reflect.Value, targetTy reflect.Type, captured []reflect.Value) reflect.Value {
+	StackGuard()
 	return reflect.MakeFunc(targetTy, func(inArgs []reflect.Value) []reflect.Value {
+		StackGuard()
 		boxedArgs := make([]reflect.Value, len(inArgs))
 		for i, a := range inArgs {
 			boxedArgs[i] = reflect.ValueOf(a.Interface())
@@ -281,6 +282,7 @@ func adaptFuncValueWithCapture(skyFn reflect.Value, targetTy reflect.Type, captu
 // of those means the value does not have the slot's Sky type, and a zero
 // value in its place would be a silent wrong answer.
 func applyCurriedGroups(out []reflect.Value, rest []reflect.Value, targetTy reflect.Type) []reflect.Value {
+	StackGuard()
 	for len(rest) > 0 {
 		var fn reflect.Value
 		if len(out) == 1 {
@@ -423,7 +425,10 @@ func ResultCoerce[E any, A any](src any) SkyResult[E, A] {
 		}
 		return Err[E, A](coerceInner[E](errField.Interface()))
 	}
-	// Non-SkyResult source: treat as a bare Ok value.
+	// Non-SkyResult source: treat as a bare Ok value. Stays lenient and
+	// counted (doc 14 §9.9): an Ffi.callPure kernel behind a Result-typed
+	// stdlib function may return its bare value.
+	coerceLenient(coerceOkWrap, "a Result slot", "", src)
 	return Ok[E, A](coerceInner[A](src))
 }
 
@@ -491,6 +496,11 @@ func MaybeCoerce[A any](src any) SkyMaybe[A] {
 		}
 		return Nothing[A]()
 	}
+	// Strict (v0.32.6 P13): a value that is not a Maybe is not Nothing. It
+	// used to answer Nothing for any other value, so a wrong shape (an Ok,
+	// a bare value) read as absent. In the test-mode count-only report it
+	// still answers Nothing.
+	coerceRefuse(coerceNarrowFailed, "a Maybe", "", src, "the value is not a Maybe")
 	return Nothing[A]()
 }
 
@@ -524,6 +534,12 @@ func reflectMaybeFields(src any) (tag int64, justField reflect.Value, found bool
 func coerceInner[T any](v any) T {
 	if v == nil {
 		var zero T
+		// Strict (v0.32.6 P13): nil is the answer only where it IS T's
+		// zero (or Unit); for a Maybe it is Nothing (the zero SkyMaybe is
+		// `Just` of the zero value), and for any other T it is refused.
+		if r, ok := coerceInnerNil(reflect.TypeOf((*T)(nil)).Elem()); ok {
+			return r.(T)
+		}
 		return zero
 	}
 	if cast, ok := v.(T); ok {
@@ -594,25 +610,10 @@ func coerceInnerSlow(v any, z any) any {
 					if tagField.Int() == 0 {
 						innerField := out.FieldByName("JustValue")
 						if innerField.IsValid() {
-							innerVal := justField.Interface()
-							if innerField.Type().Kind() == reflect.Interface {
-								innerField.Set(reflect.ValueOf(innerVal))
-							} else if reflect.TypeOf(innerVal) != nil && reflect.TypeOf(innerVal).AssignableTo(innerField.Type()) {
-								innerField.Set(reflect.ValueOf(innerVal))
-							} else if innerVal != nil {
-								// v0.13 Stage 1 — recursive narrowing
-								// for nested containers + func types.
-								// Closes `Maybe (Maybe (Int -> Int))`
-								// + `Dict K (Int -> Int)` etc.
-								// where the inner generic instantiation
-								// doesn't directly assign across.
-								narrowed := narrowReflectValue(
-									reflect.ValueOf(innerVal),
-									innerField.Type())
-								if narrowed.IsValid() {
-									innerField.Set(narrowed)
-								}
-							}
+							// v0.13 Stage 1 recursive narrowing for nested
+							// containers + func types (`Maybe (Maybe (Int ->
+							// Int))`), strict since v0.32.6 P13.
+							setContainerPayload(innerField, justField.Interface(), zt.String(), "Just")
 						}
 					}
 					return out.Interface()
@@ -626,44 +627,14 @@ func coerceInnerSlow(v any, z any) any {
 					if tagField.Int() == 0 {
 						inner := out.FieldByName("OkValue")
 						if inner.IsValid() {
-							innerVal := okField.Interface()
-							if inner.Type().Kind() == reflect.Interface {
-								inner.Set(reflect.ValueOf(innerVal))
-							} else if reflect.TypeOf(innerVal) != nil && reflect.TypeOf(innerVal).AssignableTo(inner.Type()) {
-								inner.Set(reflect.ValueOf(innerVal))
-							} else if innerVal != nil {
-								// v0.16.17 — symmetrise with the SkyMaybe
-								// branch above.  Closes the
-								// `Result a (Result a Box)` soundness bug
-								// where the inner OkValue is a concrete
-								// `Box_R` struct (non-interface) inside a
-								// `SkyResult[any, any]` source — pre-fix
-								// the assignment was silently skipped and
-								// the output kept its zero-value Box_R.
-								narrowed := narrowReflectValue(
-									reflect.ValueOf(innerVal),
-									inner.Type())
-								if narrowed.IsValid() {
-									inner.Set(narrowed)
-								}
-							}
+							// v0.16.17 `Result a (Result a Box)`: a concrete
+							// payload narrows into the typed slot, strictly.
+							setContainerPayload(inner, okField.Interface(), zt.String(), "Ok")
 						}
 					} else {
 						inner := out.FieldByName("ErrValue")
 						if inner.IsValid() {
-							innerVal := errField.Interface()
-							if inner.Type().Kind() == reflect.Interface {
-								inner.Set(reflect.ValueOf(innerVal))
-							} else if reflect.TypeOf(innerVal) != nil && reflect.TypeOf(innerVal).AssignableTo(inner.Type()) {
-								inner.Set(reflect.ValueOf(innerVal))
-							} else if innerVal != nil {
-								narrowed := narrowReflectValue(
-									reflect.ValueOf(innerVal),
-									inner.Type())
-								if narrowed.IsValid() {
-									inner.Set(narrowed)
-								}
-							}
+							setContainerPayload(inner, errField.Interface(), zt.String(), "Err")
 						}
 					}
 					return out.Interface()
@@ -675,19 +646,10 @@ func coerceInnerSlow(v any, z any) any {
 	if rv.Kind() == reflect.Slice {
 		zt := reflect.TypeOf(z)
 		if zt != nil && zt.Kind() == reflect.Slice {
-			elemT := zt.Elem()
 			n := rv.Len()
 			out := reflect.MakeSlice(zt, n, n)
 			for i := 0; i < n; i++ {
-				src := rv.Index(i).Interface()
-				if src == nil {
-					continue
-				}
-				srcVal := reflect.ValueOf(src)
-				narrowed := narrowReflectValue(srcVal, elemT)
-				if narrowed.IsValid() {
-					out.Index(i).Set(narrowed)
-				}
+				setContainerPayload(out.Index(i), rv.Index(i).Interface(), zt.String(), fmt.Sprintf("[%d]", i))
 			}
 			return out.Interface()
 		}
@@ -733,7 +695,7 @@ func coerceInnerSlow(v any, z any) any {
 	if isNumericKind(rv.Kind()) {
 		zt := reflect.TypeOf(z)
 		if zt != nil && isNumericKind(zt.Kind()) {
-			return rv.Convert(zt).Interface()
+			return convertValue(rv, zt).Interface()
 		}
 	}
 	// v0.17 Cause H Step 4 — typed-tuple narrowing for coerceInner.
@@ -763,9 +725,7 @@ func coerceInnerSlow(v any, z any) any {
 				strings.HasPrefix(ztStr, fmt.Sprintf("rt.T%d[", n)) {
 				out := reflect.New(zt).Elem()
 				for i := 0; i < n; i++ {
-					if narrowed := narrowReflectValue(reflect.ValueOf(rv.Field(i).Interface()), zt.Field(i).Type); narrowed.IsValid() {
-						out.Field(i).Set(narrowed)
-					}
+					narrowTupleField(out.Field(i), rv.Field(i), ztStr, i)
 				}
 				return out.Interface()
 			}
@@ -848,50 +808,137 @@ func isNumericKind(k reflect.Kind) bool {
 // slices and record-lists round-trip. Shared by rt.Coerce and
 // narrowReflectValue so the two narrowers never diverge.
 func narrowMapToStruct(src reflect.Value, targetTy reflect.Type) reflect.Value {
+	StackGuard()
 	// A submitted form decodes strictly (form_decode.go): a field the form
 	// cannot fill is an error, never a zero value.
 	if src.IsValid() && src.Type() == formFieldsType {
 		return mustDecodeFormRecord(src.Interface().(FormFields), targetTy)
 	}
+	// Strict (v0.32.6 P13, doc 14 §9.9): a missing or null key is Nothing for
+	// a Maybe field and a classified CoerceFailure naming the field for any
+	// other field, and a value that does not narrow fails the same way. It
+	// used to leave the field at its Go zero, and the zero SkyMaybe is
+	// `Just` of the zero value, so an absent optional field read as present.
 	out := reflect.New(targetTy).Elem()
+	target := targetTy.String()
 	n := targetTy.NumField()
 	for i := 0; i < n; i++ {
 		fld := targetTy.Field(i)
 		if !fld.IsExported() {
 			continue
 		}
-		mv := src.MapIndex(reflect.ValueOf(fld.Name))
-		if !mv.IsValid() && len(fld.Name) > 0 {
-			lowered := string(fld.Name[0]|0x20) + fld.Name[1:]
-			mv = src.MapIndex(reflect.ValueOf(lowered))
-			if !mv.IsValid() {
-				buf := make([]byte, len(fld.Name))
-				for j := 0; j < len(fld.Name); j++ {
-					c := fld.Name[j]
-					if c >= 'A' && c <= 'Z' {
-						c |= 0x20
-					}
-					buf[j] = c
-				}
-				mv = src.MapIndex(reflect.ValueOf(string(buf)))
-			}
-		}
+		mv := lookupRecordKeyValue(src, fld, target)
 		if !mv.IsValid() {
+			if isSkyMaybeType(fld.Type) {
+				coerceLenient(coerceMaybeAbsent, target, skyTagName(fld), nil)
+				out.Field(i).Set(nothingValue(fld.Type))
+				continue
+			}
+			coerceRefuse(coerceMissingField, target, skyTagName(fld), src.Interface(), "the source has no such key")
 			continue
 		}
-		inner := mv.Interface()
-		if inner == nil {
-			continue
-		}
-		narrowed := narrowReflectValue(reflect.ValueOf(inner), fld.Type)
-		if narrowed.IsValid() && narrowed.Type().AssignableTo(fld.Type) {
-			out.Field(i).Set(narrowed)
-		}
+		setNarrowedField(out.Field(i), fld, mv.Interface(), target)
 	}
 	return out
 }
 
+// setNarrowedField narrows one source value into a record field, strictly:
+// a nil is Nothing for a Maybe field, the Go nil for a field whose zero is
+// nil, and refused for any other field; a value that does not narrow is
+// refused. Shared by narrowMapToStruct and narrowStructToStruct.
+func setNarrowedField(dst reflect.Value, fld reflect.StructField, inner any, target string) {
+	StackGuard()
+	if inner == nil {
+		switch {
+		case isSkyMaybeType(fld.Type):
+			coerceLenient(coerceMaybeAbsent, target, skyTagName(fld), nil)
+			dst.Set(nothingValue(fld.Type))
+		case nilIsZeroOf(fld.Type):
+			coerceLenient(coerceNilNillable, target, skyTagName(fld), nil)
+		default:
+			coerceRefuse(coerceNilToZero, target, skyTagName(fld), nil, "the value is null")
+		}
+		return
+	}
+	// A present value for a Maybe field (a JSON object, a nullable SQL
+	// column, a runtime struct's `any` field) is `Just` of it. It used to
+	// find no narrowing rule and leave the zero SkyMaybe, `Just` of the Go
+	// zero: `{ "extra": 1.5 }` read as `Just 0`.
+	if isSkyMaybeType(fld.Type) && !isSkyMaybeType(reflect.TypeOf(inner)) {
+		just := reflect.New(fld.Type).Elem()
+		setContainerPayload(just.FieldByName("JustValue"), inner, target, skyTagName(fld))
+		dst.Set(just)
+		return
+	}
+	narrowed := narrowReflectValue(reflect.ValueOf(inner), fld.Type)
+	if narrowed.IsValid() && narrowed.Type().AssignableTo(fld.Type) {
+		dst.Set(narrowed)
+		return
+	}
+	coerceRefuse(coerceNarrowFailed, target, skyTagName(fld), inner, "the value does not narrow to the field's type")
+}
+
+// nothingValue is `Nothing` of a SkyMaybe[X] type.
+func nothingValue(t reflect.Type) reflect.Value {
+	v := reflect.New(t).Elem()
+	v.FieldByName("Tag").SetInt(1)
+	return v
+}
+
+// nilIsZeroOf reports whether a Go nil IS the zero value of t: a pointer, an
+// interface, a function, a channel, a Go map or slice, or Unit (`struct{}`).
+// For these a nil carries no wrong answer.
+func nilIsZeroOf(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Ptr, reflect.Interface, reflect.Func, reflect.Chan,
+		reflect.Map, reflect.Slice, reflect.UnsafePointer:
+		return true
+	case reflect.Struct:
+		return t.NumField() == 0
+	}
+	return false
+}
+
+// lookupRecordKeyValue finds the map entry for a record field: the Go field
+// name exactly, then the Sky field name (the `sky:` tag) exactly, then a
+// case-insensitive match when exactly one key matches. Two or more
+// case-insensitive matches and no exact one is refused: the source does not
+// say which value the field is. Returns an invalid Value when the key is
+// absent.
+func lookupRecordKeyValue(src reflect.Value, fld reflect.StructField, target string) reflect.Value {
+	if mv := src.MapIndex(reflect.ValueOf(fld.Name).Convert(src.Type().Key())); mv.IsValid() {
+		return mv
+	}
+	skyName := skyTagName(fld)
+	if skyName != fld.Name && skyName != "" {
+		if mv := src.MapIndex(reflect.ValueOf(skyName).Convert(src.Type().Key())); mv.IsValid() {
+			return mv
+		}
+	}
+	var found reflect.Value
+	matches := 0
+	iter := src.MapRange()
+	for iter.Next() {
+		if strings.EqualFold(iter.Key().String(), fld.Name) {
+			matches++
+			found = iter.Value()
+		}
+	}
+	switch matches {
+	case 0:
+		return reflect.Value{}
+	case 1:
+		coerceLenient(coerceCaseFold, target, skyName, nil)
+		return found
+	default:
+		coerceRefuse(coerceAmbiguousField, target, skyName, src.Interface(),
+			fmt.Sprintf("%d keys match it case-insensitively and none exactly", matches))
+		return found
+	}
+}
+
 func narrowReflectValue(src reflect.Value, target reflect.Type) reflect.Value {
+	StackGuard()
 	if target.Kind() == reflect.Interface {
 		return src
 	}
@@ -914,7 +961,7 @@ func narrowReflectValue(src reflect.Value, target reflect.Type) reflect.Value {
 		return taskReflectValue(src.Interface(), target)
 	}
 	if src.Type().ConvertibleTo(target) && safeReflectConvert(src.Kind(), target.Kind()) && nominalContainerConversion(src.Type(), target) {
-		return src.Convert(target)
+		return convertValue(src, target)
 	}
 	if target.Kind() == reflect.Map && src.Kind() == reflect.Map {
 		return coerceMapValue(src, target)
@@ -1005,7 +1052,11 @@ func narrowReflectValue(src reflect.Value, target reflect.Type) reflect.Value {
 		}
 	}
 	if target.Kind() == reflect.String {
-		return reflect.ValueOf(fmt.Sprintf("%v", src.Interface()))
+		// Strict (v0.32.6 P13): a value that is not a string is not
+		// rendered with %v into a String slot (it used to be, so an Int,
+		// a record or a Maybe read as its Go print form).
+		coerceRefuse(coerceStringify, target.String(), "", src.Interface(), "the value is not a string")
+		return reflect.ValueOf(fmt.Sprintf("%v", stackShallow(src.Interface())))
 	}
 	return reflect.Value{}
 }
@@ -1025,6 +1076,7 @@ func narrowReflectValue(src reflect.Value, target reflect.Type) reflect.Value {
 // Per-field narrowing recurses via narrowReflectValue, so nested record
 // or container mismatches still get the right treatment.
 func narrowStructToStruct(src reflect.Value, target reflect.Type) (reflect.Value, bool) {
+	StackGuard()
 	if target.NumField() == 0 {
 		return reflect.Value{}, false
 	}
@@ -1036,8 +1088,26 @@ func narrowStructToStruct(src reflect.Value, target reflect.Type) (reflect.Value
 		return reflect.Value{}, false
 	}
 	srcTy := src.Type()
-	out := reflect.New(target).Elem()
+	// Unrelated structs (no field name in common) are not narrowed at all:
+	// the caller then fails with its own CoerceFailure.
 	matched := 0
+	for i := 0; i < target.NumField(); i++ {
+		if fld := target.Field(i); fld.IsExported() {
+			if _, found := srcTy.FieldByName(fld.Name); found {
+				matched++
+			}
+		}
+	}
+	if matched == 0 {
+		return reflect.Value{}, false
+	}
+	// Strict (v0.32.6 P13, doc 14 §9.9): every target field must be in the
+	// source. A missing field, a nil for a field that is not a Maybe and
+	// whose zero is not nil, or a value that does not narrow is a classified
+	// CoerceFailure naming the field. They used to be left at the Go zero
+	// (and a nil Maybe field read as `Just` of the zero value).
+	out := reflect.New(target).Elem()
+	targetName := target.String()
 	for i := 0; i < target.NumField(); i++ {
 		fld := target.Field(i)
 		if !fld.IsExported() {
@@ -1045,36 +1115,19 @@ func narrowStructToStruct(src reflect.Value, target reflect.Type) (reflect.Value
 		}
 		srcF, found := srcTy.FieldByName(fld.Name)
 		if !found {
+			coerceRefuse(coerceMissingField, targetName, skyTagName(fld), src.Interface(), "the source record has no such field")
 			continue
 		}
 		srcVal := src.FieldByIndex(srcF.Index)
-		if !srcVal.IsValid() {
-			continue
-		}
-		// Take the interface and re-narrow against the target field
-		// type — covers the case where the source field is `any` and
-		// the target field is a concrete type (or vice versa).
-		var iv any
-		if srcVal.Kind() == reflect.Interface && srcVal.IsNil() {
-			matched++
-			continue
-		}
-		iv = srcVal.Interface()
-		if iv == nil {
-			matched++
-			continue
-		}
-		narrowed := narrowReflectValue(reflect.ValueOf(iv), fld.Type)
-		if narrowed.IsValid() && narrowed.Type().AssignableTo(fld.Type) {
-			out.Field(i).Set(narrowed)
-			matched++
-		} else if srcVal.Type().AssignableTo(fld.Type) {
+		if srcVal.Type().AssignableTo(fld.Type) {
 			out.Field(i).Set(srcVal)
-			matched++
+			continue
 		}
-	}
-	if matched == 0 {
-		return reflect.Value{}, false
+		var iv any
+		if !(srcVal.Kind() == reflect.Interface && srcVal.IsNil()) {
+			iv = srcVal.Interface()
+		}
+		setNarrowedField(out.Field(i), fld, iv, targetName)
 	}
 	return out, true
 }
@@ -1086,6 +1139,7 @@ func narrowStructToStruct(src reflect.Value, target reflect.Type) (reflect.Value
 // narrowReflectValue so nested mismatches (e.g. T2[any,any] holding
 // a SkyTuple2 inside a typed T2[string, SomeRecord]) round-trip.
 func narrowTupleStruct(src reflect.Value, target reflect.Type) (reflect.Value, bool) {
+	StackGuard()
 	if src.FieldByName("Tag").IsValid() {
 		return reflect.Value{}, false // ADT shape — let narrowSkyContainer handle
 	}
@@ -1121,16 +1175,16 @@ func narrowTupleStruct(src reflect.Value, target reflect.Type) (reflect.Value, b
 			sub = srcF
 		}
 		if !sub.IsValid() {
-			continue // leave the destination at its zero value
+			// A nil element: Nothing for a Maybe slot, kept where nil is
+			// the zero, refused otherwise (v0.32.6 P13).
+			narrowTupleField(dstF, sub, target.String(), i)
+			continue
 		}
 		if sub.Type().AssignableTo(dstF.Type()) {
 			dstF.Set(sub)
 			continue
 		}
-		narrowed := narrowReflectValue(sub, dstF.Type())
-		if narrowed.IsValid() {
-			dstF.Set(narrowed)
-		}
+		narrowTupleField(dstF, sub, target.String(), i)
 	}
 	return out, true
 }
@@ -1144,6 +1198,7 @@ func narrowTupleStruct(src reflect.Value, target reflect.Type) (reflect.Value, b
 // Detection uses actual runtime container identities. A record with matching
 // field names is never narrowed as a container.
 func narrowSkyContainer(src reflect.Value, target reflect.Type) (reflect.Value, bool) {
+	StackGuard()
 	if isSkyTaskType(target) && src.CanInterface() {
 		return taskReflectValue(src.Interface(), target), true
 	}
@@ -1179,6 +1234,23 @@ func narrowSkyContainer(src reflect.Value, target reflect.Type) (reflect.Value, 
 	// Propagate per-field values, narrowing each. We iterate over the
 	// TARGET's fields so extra source fields (e.g. SkyName) are copied
 	// only when the target has a matching slot.
+	// Strict (v0.32.6 P13): the payload of the variant the tag names (the
+	// JustValue of a Just, the OkValue of an Ok, the ErrValue of an Err)
+	// must narrow, and a nil payload is accepted only where nil is the
+	// slot's zero. The other variant's slot is left at its zero.
+	active := ""
+	switch {
+	case isSkyMaybeType(target):
+		if tagF.Int() == 0 {
+			active = "JustValue"
+		}
+	case isSkyResultType(target):
+		if tagF.Int() == 0 {
+			active = "OkValue"
+		} else {
+			active = "ErrValue"
+		}
+	}
 	for i := 0; i < target.NumField(); i++ {
 		fName := target.Field(i).Name
 		if fName == "Tag" {
@@ -1192,26 +1264,18 @@ func narrowSkyContainer(src reflect.Value, target reflect.Type) (reflect.Value, 
 		if !outF.CanSet() {
 			continue
 		}
-		// Source field is typed `any` for the polymorphic container;
-		// unwrap the interface then narrow to the target's concrete
-		// field type.
-		if srcF.Kind() == reflect.Interface {
-			if srcF.IsNil() {
-				// Leave the output field at its zero value.
-				continue
-			}
-			inner := srcF.Elem()
-			narrowed := narrowReflectValue(inner, outF.Type())
-			if narrowed.IsValid() {
-				outF.Set(narrowed)
-			}
+		var payload any
+		if !(srcF.Kind() == reflect.Interface && srcF.IsNil()) && srcF.CanInterface() {
+			payload = srcF.Interface()
+		}
+		if active != "" && fName != active {
 			continue
 		}
-		// Same kind on both sides (e.g. both concrete) — recurse.
-		narrowed := narrowReflectValue(srcF, outF.Type())
-		if narrowed.IsValid() {
-			outF.Set(narrowed)
+		if active == "" && payload == nil {
+			// A stdlib ADT's own fields (SkyName, Fields): nothing to narrow.
+			continue
 		}
+		setContainerPayload(outF, payload, target.String(), fName)
 	}
 	return out, true
 }
@@ -1221,6 +1285,7 @@ func narrowSkyContainer(src reflect.Value, target reflect.Type) (reflect.Value, 
 // SQL rows, Firestore snapshots and Sky.Live sessions narrow
 // correctly.
 func coerceMapValue(src reflect.Value, target reflect.Type) reflect.Value {
+	StackGuard()
 	keyT := target.Key()
 	valT := target.Elem()
 	out := reflect.MakeMapWithSize(target, src.Len())
@@ -1229,21 +1294,16 @@ func coerceMapValue(src reflect.Value, target reflect.Type) reflect.Value {
 		k := iter.Key()
 		if !k.Type().AssignableTo(keyT) {
 			if k.Type().ConvertibleTo(keyT) && safeReflectConvert(k.Kind(), keyT.Kind()) {
-				k = k.Convert(keyT)
+				k = convertValue(k, keyT)
 			} else {
+				// Strict (v0.32.6 P13): an entry is never dropped.
+				coerceRefuse(coerceNarrowFailed, target.String(), fmt.Sprintf("key %v", stackShallow(k.Interface())), k.Interface(), "the key does not narrow to the key type")
 				continue
 			}
 		}
-		v := iter.Value()
-		vi := v.Interface()
-		if vi == nil {
-			out.SetMapIndex(k, reflect.Zero(valT))
-			continue
-		}
-		narrowed := narrowReflectValue(reflect.ValueOf(vi), valT)
-		if narrowed.IsValid() {
-			out.SetMapIndex(k, narrowed)
-		}
+		slot := reflect.New(valT).Elem()
+		setContainerPayload(slot, iter.Value().Interface(), target.String(), fmt.Sprintf("[%v]", stackShallow(k.Interface())))
+		out.SetMapIndex(k, slot)
 	}
 	return out
 }
@@ -1251,19 +1311,11 @@ func coerceMapValue(src reflect.Value, target reflect.Type) reflect.Value {
 // coerceSliceValue rebuilds a []V → []V2 via reflect, using
 // narrowReflectValue per element.
 func coerceSliceValue(src reflect.Value, target reflect.Type) reflect.Value {
-	elemT := target.Elem()
+	StackGuard()
 	n := src.Len()
 	out := reflect.MakeSlice(target, n, n)
 	for i := 0; i < n; i++ {
-		v := src.Index(i)
-		vi := v.Interface()
-		if vi == nil {
-			continue
-		}
-		narrowed := narrowReflectValue(reflect.ValueOf(vi), elemT)
-		if narrowed.IsValid() {
-			out.Index(i).Set(narrowed)
-		}
+		setContainerPayload(out.Index(i), src.Index(i).Interface(), target.String(), fmt.Sprintf("[%d]", i))
 	}
 	return out
 }
@@ -1286,6 +1338,7 @@ func Task_fail[E any, A any](e E) SkyTask[E, A] {
 
 func Task_andThen[E any, A any, B any](fn func(A) SkyTask[E, B], task SkyTask[E, A]) SkyTask[E, B] {
 	return SkyTask[E, B]{n: &taskNode{kind: taskBind, src: task, fn: func(a any) any {
+		StackGuard()
 		return fn(coerceInner[A](a))
 	}}}
 }
@@ -1297,7 +1350,7 @@ func Task_run[E any, A any](task SkyTask[E, A]) SkyResult[E, A] {
 func RunMainTask[E any, A any](task SkyTask[E, A]) {
 	r := forceTask(task)
 	if r.Tag == 1 {
-		fmt.Println("Error:", r.ErrValue)
+		fmt.Println("Error:", stackShallow(r.ErrValue))
 	}
 }
 
@@ -1306,11 +1359,11 @@ func RunMainTask[E any, A any](task SkyTask[E, A]) {
 // ═══════════════════════════════════════════════════════════
 
 func ComposeL[A any, B any, C any](f func(A) B, g func(B) C) func(A) C {
-	return func(a A) C { return g(f(a)) }
+	return func(a A) C { StackGuard(); return g(f(a)) }
 }
 
 func ComposeR[A any, B any, C any](g func(B) C, f func(A) B) func(A) C {
-	return func(a A) C { return g(f(a)) }
+	return func(a A) C { StackGuard(); return g(f(a)) }
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1361,16 +1414,16 @@ func Debug_show(v any) any {
 func Log_println(args ...any) any {
 	captured := append([]any(nil), args...)
 	return func() any {
-		fmt.Println(captured...)
-		testCaptureLog(fmt.Sprint(captured...))
+		fmt.Println(stackShallowAll(captured)...)
+		testCaptureLog(fmt.Sprint(stackShallowAll(captured)...))
 		return Ok[any, any](struct{}{})
 	}
 }
 
 func Log_printlnT(arg any) any {
 	return func() any {
-		fmt.Println(arg)
-		testCaptureLog(fmt.Sprintf("%v", arg))
+		fmt.Println(stackShallow(arg))
+		testCaptureLog(fmt.Sprintf("%v", stackShallow(arg)))
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1459,13 +1512,13 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 				if f, ok := DomainOf(v); ok {
 					for dk, dv := range domainLogFields(k, f) {
 						if _, taken := m[dk]; !taken {
-							fields[dk] = fmt.Sprintf("%v", dv)
+							fields[dk] = fmt.Sprintf("%v", stackShallow(dv))
 						}
 					}
 				}
 				continue
 			}
-			fields[k] = fmt.Sprintf("%v", v)
+			fields[k] = fmt.Sprintf("%v", stackShallow(v))
 		}
 	}
 	// Always write to the in-process telemetry ring so the console
@@ -1512,7 +1565,7 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 				}
 			}
 		}
-		b, _ := json.Marshal(entryMap)
+		b, _ := json.Marshal(stackShallow(entryMap))
 		if level >= logLevelWarn {
 			fmt.Fprintln(os.Stderr, string(b))
 		} else {
@@ -1520,14 +1573,14 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 		}
 		return
 	}
-	line := ts + " " + strings.ToUpper(levelName) + " " + msg
+	line := ts + " " + strings.ToUpper(levelName) + " " + logTextEscape(msg)
 	if len(fields) > 0 {
 		var b strings.Builder
 		for k, v := range fields {
 			b.WriteString(" ")
-			b.WriteString(k)
+			b.WriteString(logTextEscape(k))
 			b.WriteString("=")
-			b.WriteString(v)
+			b.WriteString(logTextEscape(v))
 		}
 		line += b.String()
 	}
@@ -1536,6 +1589,47 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 	} else {
 		fmt.Fprintln(os.Stdout, line)
 	}
+}
+
+// logTextEscape makes a value safe for one line of the text log format: CR,
+// LF, tab and every other control character (C0, DEL, C1, and the Unicode
+// line and paragraph separators) is written as an escape (`\n`, `\r`, `\t`,
+// `\xNN`, `\u2028`), and a backslash as `\\`, so the escape is unambiguous.
+// Without it a value that holds a newline (a request path, a user name, an
+// error text) wrote a second line that a log reader took as a real entry
+// ("…\n2026-01-01T00:00:00Z INFO admin signed in"). The JSON format escapes
+// by construction.
+func logTextEscape(s string) string {
+	clean := true
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029 || r == '\\' {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\\':
+			b.WriteString(`\\`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case r == 0x2028 || r == 0x2029:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // Log.{debug,info,warn,error,with,errorWith}: per Task-everywhere
@@ -1551,7 +1645,7 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 func Log_debug(msg any) any {
 	captured := msg
 	return func() any {
-		logEmit(logLevelDebug, "debug", fmt.Sprintf("%v", captured), nil)
+		logEmit(logLevelDebug, "debug", fmt.Sprintf("%v", stackShallow(captured)), nil)
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1559,7 +1653,7 @@ func Log_debug(msg any) any {
 func Log_info(msg any) any {
 	captured := msg
 	return func() any {
-		logEmit(logLevelInfo, "info", fmt.Sprintf("%v", captured), nil)
+		logEmit(logLevelInfo, "info", fmt.Sprintf("%v", stackShallow(captured)), nil)
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1567,7 +1661,7 @@ func Log_info(msg any) any {
 func Log_warn(msg any) any {
 	captured := msg
 	return func() any {
-		logEmit(logLevelWarn, "warn", fmt.Sprintf("%v", captured), nil)
+		logEmit(logLevelWarn, "warn", fmt.Sprintf("%v", stackShallow(captured)), nil)
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1575,7 +1669,7 @@ func Log_warn(msg any) any {
 func Log_error(msg any) any {
 	captured := msg
 	return func() any {
-		logEmit(logLevelError, "error", fmt.Sprintf("%v", captured), nil)
+		logEmit(logLevelError, "error", fmt.Sprintf("%v", stackShallow(captured)), nil)
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1593,7 +1687,7 @@ func Log_debugWith(msg any, attrs any) any {
 	capturedMsg, capturedAttrs := msg, attrs
 	return func() any {
 		logEmit(logLevelDebug, "debug",
-			fmt.Sprintf("%v", capturedMsg), logAttrsToMap(capturedAttrs))
+			fmt.Sprintf("%v", stackShallow(capturedMsg)), logAttrsToMap(capturedAttrs))
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1602,7 +1696,7 @@ func Log_infoWith(msg any, attrs any) any {
 	capturedMsg, capturedAttrs := msg, attrs
 	return func() any {
 		logEmit(logLevelInfo, "info",
-			fmt.Sprintf("%v", capturedMsg), logAttrsToMap(capturedAttrs))
+			fmt.Sprintf("%v", stackShallow(capturedMsg)), logAttrsToMap(capturedAttrs))
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1611,7 +1705,7 @@ func Log_warnWith(msg any, attrs any) any {
 	capturedMsg, capturedAttrs := msg, attrs
 	return func() any {
 		logEmit(logLevelWarn, "warn",
-			fmt.Sprintf("%v", capturedMsg), logAttrsToMap(capturedAttrs))
+			fmt.Sprintf("%v", stackShallow(capturedMsg)), logAttrsToMap(capturedAttrs))
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1632,6 +1726,7 @@ func Log_warnWith(msg any, attrs any) any {
 // A trailing odd key (no value) maps to "". Returns nil for empty/unknown
 // shapes so logEmit emits just the message.
 func logAttrsToMap(attrs any) map[string]any {
+	StackGuard()
 	if attrs == nil {
 		return nil
 	}
@@ -1658,7 +1753,7 @@ func logAttrsToMap(attrs any) map[string]any {
 		m := make(map[string]any, rv.Len())
 		iter := rv.MapRange()
 		for iter.Next() {
-			m[fmt.Sprintf("%v", iter.Key().Interface())] = iter.Value().Interface()
+			m[fmt.Sprintf("%v", stackShallow(iter.Key().Interface()))] = iter.Value().Interface()
 		}
 		return m
 	case reflect.Slice, reflect.Array:
@@ -1668,10 +1763,10 @@ func logAttrsToMap(attrs any) map[string]any {
 		}
 		m := make(map[string]any, (n+1)/2)
 		for i := 0; i+1 < n; i += 2 {
-			m[fmt.Sprintf("%v", rv.Index(i).Interface())] = rv.Index(i + 1).Interface()
+			m[fmt.Sprintf("%v", stackShallow(rv.Index(i).Interface()))] = rv.Index(i + 1).Interface()
 		}
 		if n%2 == 1 {
-			m[fmt.Sprintf("%v", rv.Index(n-1).Interface())] = ""
+			m[fmt.Sprintf("%v", stackShallow(rv.Index(n-1).Interface()))] = ""
 		}
 		return m
 	default:
@@ -1686,7 +1781,7 @@ func logAttrsToMap(attrs any) map[string]any {
 func Log_with(msg any, ctx any) any {
 	capturedMsg, capturedCtx := msg, ctx
 	return func() any {
-		logEmit(logLevelInfo, "info", fmt.Sprintf("%v", capturedMsg), logAttrsToMap(capturedCtx))
+		logEmit(logLevelInfo, "info", fmt.Sprintf("%v", stackShallow(capturedMsg)), logAttrsToMap(capturedCtx))
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1695,7 +1790,7 @@ func Log_with(msg any, ctx any) any {
 func Log_errorWith(msg any, ctx any) any {
 	capturedMsg, capturedCtx := msg, ctx
 	return func() any {
-		logEmit(logLevelError, "error", fmt.Sprintf("%v", capturedMsg), logAttrsToMap(capturedCtx))
+		logEmit(logLevelError, "error", fmt.Sprintf("%v", stackShallow(capturedMsg)), logAttrsToMap(capturedCtx))
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -1705,7 +1800,7 @@ func Log_errorWith(msg any, ctx any) any {
 // ═══════════════════════════════════════════════════════════
 
 func String_append(a any, b any) any {
-	return fmt.Sprintf("%v", a) + fmt.Sprintf("%v", b)
+	return fmt.Sprintf("%v", stackShallow(a)) + fmt.Sprintf("%v", stackShallow(b))
 }
 
 func String_fromInt(n any) any {
@@ -1723,7 +1818,7 @@ func String_length(s any) any {
 }
 
 func String_isEmpty(s any) any {
-	return fmt.Sprintf("%v", s) == ""
+	return fmt.Sprintf("%v", stackShallow(s)) == ""
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1769,10 +1864,11 @@ func Basics_sndT[A, B any](t SkyTuple2) B { return t.V1.(B) }
 // assertion (Go's generic instantiations are distinct nominal types).
 // Reflect over the V0/V1 fields and rebox into SkyTuple2.
 func AsTuple2(v any) SkyTuple2 {
+	StackGuard()
 	if t, ok := v.(SkyTuple2); ok {
 		return t
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Tuple2"); ok {
 		return AsTuple2(u)
 	}
 	failOnValuelessContainer("a tuple", v)
@@ -1791,10 +1887,11 @@ func AsTuple2(v any) SkyTuple2 {
 
 // AsTuple3 — same shape-erasure for arity-3 tuples.
 func AsTuple3(v any) SkyTuple3 {
+	StackGuard()
 	if t, ok := v.(SkyTuple3); ok {
 		return t
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Tuple3"); ok {
 		return AsTuple3(u)
 	}
 	failOnValuelessContainer("a tuple", v)
@@ -1832,13 +1929,14 @@ func Basics_sndAnyT(t SkyTuple2) any { return t.V1 }
 // is statically typed at construction, this widener becomes a no-op
 // fast-path.
 func AsTuple2T[A any, B any](v any) T2[A, B] {
+	StackGuard()
 	if t, ok := v.(T2[A, B]); ok {
 		return t
 	}
 	if t, ok := v.(SkyTuple2); ok {
 		return T2[A, B]{V0: Coerce[A](t.V0), V1: Coerce[B](t.V1)}
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Tuple2"); ok {
 		return AsTuple2T[A, B](u)
 	}
 	failOnValuelessContainer("a tuple", v)
@@ -1860,13 +1958,14 @@ func AsTuple2T[A any, B any](v any) T2[A, B] {
 
 // AsTuple3T — arity-3 sibling of `AsTuple2T`.
 func AsTuple3T[A any, B any, C any](v any) T3[A, B, C] {
+	StackGuard()
 	if t, ok := v.(T3[A, B, C]); ok {
 		return t
 	}
 	if t, ok := v.(SkyTuple3); ok {
 		return T3[A, B, C]{V0: Coerce[A](t.V0), V1: Coerce[B](t.V1), V2: Coerce[C](t.V2)}
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Tuple3"); ok {
 		return AsTuple3T[A, B, C](u)
 	}
 	failOnValuelessContainer("a tuple", v)
@@ -1905,7 +2004,12 @@ func Basics_modByT(divisor, n int) int {
 		return 0
 	}
 	r := n % divisor
-	if r < 0 {
+	// The sign follows the divisor (Elm): move a remainder of the other sign
+	// by one divisor. Before v0.32.6 a negative remainder always took
+	// `+ divisor`, so a negative divisor gave the wrong sign (`modBy -3 1`
+	// was 1, not -2) and `modBy minInt -1` wrapped past minInt. The two
+	// operands of the add have opposite signs here, so it cannot overflow.
+	if (r < 0 && divisor > 0) || (r > 0 && divisor < 0) {
 		r += divisor
 	}
 	return r
@@ -1994,7 +2098,7 @@ func Basics_errorToString(v any) any {
 	if s, ok := renderSkyError(v); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 func Basics_errorToStringT(v any) string {
@@ -2007,7 +2111,7 @@ func Basics_errorToStringT(v any) string {
 	if s, ok := renderSkyError(v); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // Basics_js — legacy FFI pass-through. Legacy Sky code used `js "nil"` to
@@ -2075,14 +2179,14 @@ func Fmt_sprint(args ...any) any {
 	for i, a := range args {
 		derefed[i] = derefPointer(a)
 	}
-	return fmt.Sprint(derefed...)
+	return fmt.Sprint(stackShallowAll(derefed)...)
 }
 func Fmt_sprintf(format any, args ...any) any {
-	return fmt.Sprintf(fmt.Sprintf("%v", format), args...)
+	return fmt.Sprintf(fmt.Sprintf("%v", stackShallow(format)), stackShallowAll(args)...)
 }
-func Fmt_sprintln(args ...any) any { return fmt.Sprintln(args...) }
+func Fmt_sprintln(args ...any) any { return fmt.Sprintln(stackShallowAll(args)...) }
 func Fmt_errorf(format any, args ...any) any {
-	return fmt.Errorf(fmt.Sprintf("%v", format), args...)
+	return fmt.Errorf(fmt.Sprintf("%v", stackShallow(format)), stackShallowAll(args)...)
 }
 
 // Basics_modBy, Basics_fst, Basics_snd — any-typed to match the codegen's
@@ -2306,6 +2410,7 @@ func isSlice(v any) bool {
 // SkyFfiArg_string / fmt.Sprintf("%v", v) idiom but exposed as the
 // canonical name the typed-kernel dispatch emits.
 func AsString(v any) string {
+	StackGuard()
 	if s, ok := v.(string); ok {
 		return s
 	}
@@ -2315,7 +2420,9 @@ func AsString(v any) string {
 	if bs, ok := v.([]byte); ok {
 		return string(bs)
 	}
-	v = unwrapAny(v)
+	if u, ok := unwrapSkyContainer(v, "a String"); ok {
+		return AsString(u)
+	}
 	failOnValuelessContainer("a String", v)
 	v = derefPointer(v)
 	if s, ok := v.(string); ok {
@@ -2324,7 +2431,7 @@ func AsString(v any) string {
 	if bs, ok := v.([]byte); ok {
 		return string(bs)
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // ResultTag reads the Tag field from any SkyResult[E, A] instantiation.
@@ -2471,6 +2578,7 @@ func AdtField(v any, idx int) any {
 // type when the HM checker has it, enabling `List_lengthT[int]`
 // and friends without reflection.
 func AsList(v any) []any {
+	StackGuard()
 	if xs, ok := v.([]any); ok {
 		return xs
 	}
@@ -2496,7 +2604,7 @@ func AsList(v any) []any {
 	// Sky-source modules that route list returns through
 	// Ffi.callPure (Money.allocate, …) where runWithRecover's
 	// auto-Ok-wrap parks the slice inside a SkyResult.
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a List"); ok {
 		return AsList(u)
 	}
 	failOnValuelessContainer("a List", v)
@@ -2510,6 +2618,7 @@ func AsList(v any) []any {
 // helper). Uses reflect for unknown element types; fast-paths
 // `[]any` by returning it verbatim.
 func AsListAny(v any) []any {
+	StackGuard()
 	if already, ok := v.([]any); ok {
 		return already
 	}
@@ -2519,7 +2628,7 @@ func AsListAny(v any) []any {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Slice {
 		// Result/Maybe unwrap, then retry.
-		if u, ok := unwrapSkyContainer(v); ok {
+		if u, ok := unwrapSkyContainer(v, "a List"); ok {
 			return AsListAny(u)
 		}
 		failOnValuelessContainer("a List", v)
@@ -2543,6 +2652,7 @@ func AsListAny(v any) []any {
 // generic instantiations are distinct nominal types. AsMapAny rebuilds
 // the map by value-erasing each entry, mirroring AsListAny.
 func AsMapAny(v any) map[string]any {
+	StackGuard()
 	if already, ok := v.(map[string]any); ok {
 		return already
 	}
@@ -2552,7 +2662,7 @@ func AsMapAny(v any) map[string]any {
 	if v == nil {
 		return nil
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Dict"); ok {
 		return AsMapAny(u)
 	}
 	failOnValuelessContainer("a Dict", v)
@@ -2575,6 +2685,7 @@ func AsMapAny(v any) map[string]any {
 // fails because []any and []T are distinct Go types even when T
 // is `any`'s dynamic value).
 func AsListT[T any](v any) []T {
+	StackGuard()
 	if already, ok := v.([]T); ok {
 		return already
 	}
@@ -2652,7 +2763,7 @@ func AsListT[T any](v any) []T {
 	// `Ffi.callPure` (`Money.allocate`, …) where `runWithRecover`'s
 	// auto-`Ok`-wrap parks the slice inside a `SkyResult`. Without this,
 	// `AsListT[any](Ok([...]))` returned empty and the map produced `[]`.
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a List"); ok {
 		return AsListT[T](u)
 	}
 	failOnValuelessContainer("a List", v)
@@ -2667,6 +2778,7 @@ func AsListT[T any](v any) []T {
 // panics with a classified CoerceFailure (an entry used to be DROPPED: the
 // Dict came back short with no error, C-5). nil is the empty Dict.
 func AsMapT[V any](v any) SkyDict[V] {
+	StackGuard()
 	if d, ok := v.(SkyDict[V]); ok {
 		return d
 	}
@@ -2716,7 +2828,7 @@ func AsMapT[V any](v any) SkyDict[V] {
 // turn into a Dict of V.
 func asMapTFail[V any](got any, what string) {
 	var zero V
-	panic(fmt.Sprintf("rt.Coerce: expected a string-keyed Dict of %T (%s), got %T", zero, what, got))
+	panic(fmt.Sprintf("rt.Coerce: expected a string-keyed Dict of %T (%s), got %T", stackShallow(zero), what, stackShallow(got)))
 }
 
 // AsInt coerces an any-typed value to int. Panics on non-numeric
@@ -2731,6 +2843,7 @@ func asMapTFail[V any](got any, what string) {
 // default on miss must use AsIntOrZero explicitly so the laxity is
 // visible at the call site.
 func AsInt(v any) int {
+	StackGuard()
 	switch n := v.(type) {
 	case int:
 		return n
@@ -2756,7 +2869,7 @@ func AsInt(v any) int {
 	// Result/Maybe unwrap fallback (mirrors AsString). Only attempt
 	// on Sky container structs to avoid panicking on uncomparable
 	// types (e.g. slices, maps, funcs).
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "an Int"); ok {
 		return AsInt(u)
 	}
 	failOnValuelessContainer("an Int", v)
@@ -2770,7 +2883,7 @@ func AsInt(v any) int {
 	// recover (Cycle 6 PC) classifies as `TypeMismatch`. The display
 	// variant `AsIntOrZero` is the lenient counterpart for UI-only
 	// paths where a missing value should render as 0.
-	panic(fmt.Sprintf("rt.AsInt: expected numeric value, got %T (%v)", v, v))
+	panic(fmt.Sprintf("rt.AsInt: expected numeric value, got %T (%v)", stackShallow(v), stackShallow(v)))
 }
 
 // AsIntOrZero is the display-only fallback: returns 0 on non-numeric
@@ -2807,6 +2920,7 @@ func AsIntOrZero(v any) int {
 
 // AsFloat panics on non-numeric input. Accepts any int / float.
 func AsFloat(v any) float64 {
+	StackGuard()
 	switch n := v.(type) {
 	case float64:
 		return n
@@ -2819,13 +2933,13 @@ func AsFloat(v any) float64 {
 	case int32:
 		return float64(n)
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Float"); ok {
 		return AsFloat(u)
 	}
 	failOnValuelessContainer("a Float", v)
 	// REACHABLE-FROM-SKY: same shape as AsInt — classified `TypeMismatch`
 	// at the top-level recover.
-	panic(fmt.Sprintf("rt.AsFloat: expected numeric value, got %T (%v)", v, v))
+	panic(fmt.Sprintf("rt.AsFloat: expected numeric value, got %T (%v)", stackShallow(v), stackShallow(v)))
 }
 
 // AsFloatOrZero is the display-only lenient variant. See AsIntOrZero.
@@ -2854,6 +2968,7 @@ func AsFloatOrZero(v any) float64 {
 // emit `rt.AsRune(c)` without falling back to AsInt (which would
 // produce a Go `int`, mismatching the `rune` parameter).
 func AsRune(v any) rune {
+	StackGuard()
 	if r, ok := v.(rune); ok {
 		return r
 	}
@@ -2874,7 +2989,7 @@ func AsRune(v any) rune {
 		}
 		return 0
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Char"); ok {
 		return AsRune(u)
 	}
 	failOnValuelessContainer("a Char", v)
@@ -2883,16 +2998,17 @@ func AsRune(v any) rune {
 
 // AsBool panics on non-bool input.
 func AsBool(v any) bool {
+	StackGuard()
 	if b, ok := v.(bool); ok {
 		return b
 	}
-	if u, ok := unwrapSkyContainer(v); ok {
+	if u, ok := unwrapSkyContainer(v, "a Bool"); ok {
 		return AsBool(u)
 	}
 	failOnValuelessContainer("a Bool", v)
 	// REACHABLE-FROM-SKY: heterogeneous slice / untyped FFI return.
 	// Classified `TypeMismatch` at the top-level recover.
-	panic(fmt.Sprintf("rt.AsBool: expected bool, got %T (%v)", v, v))
+	panic(fmt.Sprintf("rt.AsBool: expected bool, got %T (%v)", stackShallow(v), stackShallow(v)))
 }
 
 // AsBoolOrFalse is the display-only lenient variant.
@@ -2917,21 +3033,21 @@ func Add(a, b any) any {
 	if isFloatish(a) || isFloatish(b) {
 		return AsFloat(a) + AsFloat(b)
 	}
-	return AsInt(a) + AsInt(b)
+	return AddInt(AsInt(a), AsInt(b))
 }
 
 func Sub(a, b any) any {
 	if isFloatish(a) || isFloatish(b) {
 		return AsFloat(a) - AsFloat(b)
 	}
-	return AsInt(a) - AsInt(b)
+	return SubInt(AsInt(a), AsInt(b))
 }
 
 func Mul(a, b any) any {
 	if isFloatish(a) || isFloatish(b) {
 		return AsFloat(a) * AsFloat(b)
 	}
-	return AsInt(a) * AsInt(b)
+	return MulInt(AsInt(a), AsInt(b))
 }
 
 // Pow computes exponentiation `a ^ b`. Sky's `^` is power (Elm semantics), not
@@ -2941,11 +3057,8 @@ func Pow(a, b any) any {
 	if !isFloatish(a) && !isFloatish(b) {
 		base, exp := AsInt(a), AsInt(b)
 		if exp >= 0 {
-			result := 1
-			for i := 0; i < exp; i++ {
-				result *= base
-			}
-			return result
+			// Checked (NumericOverflow past the Int range), by squaring.
+			return powInt(base, exp)
 		}
 	}
 	return math.Pow(AsFloat(a), AsFloat(b))
@@ -2983,11 +3096,8 @@ func IntDiv(a, b any) any {
 	// runtime-go/rt/panic_recover_test.go::TestIntDivByZero_IsTotal. Float `/`
 	// (rt.Div) stays a loud error: its total answer is ±Infinity, which Sky has
 	// no shape for, so 0.0 would be a SILENT wrong value.
-	db := AsInt(b)
-	if db == 0 {
-		return 0
-	}
-	return AsInt(a) / db
+	// minInt // -1 has no Int answer: DivInt raises NumericOverflow.
+	return DivInt(AsInt(a), AsInt(b))
 }
 
 func Rem(a, b any) any {
@@ -3038,6 +3148,7 @@ func structHasUnexportedField(t reflect.Type) bool {
 }
 
 func deepEq(a, b any) bool {
+	StackGuard()
 	a, b = ffiUnwrapGoFunc(a), ffiUnwrapGoFunc(b)
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -3080,7 +3191,7 @@ func deepEq(a, b any) bool {
 		// return int64 for SQLite integers but Sky code compares
 		// with string literals like `verified == "1"`.
 		if ra.Kind() == reflect.String || rb.Kind() == reflect.String {
-			return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
+			return fmt.Sprintf("%v", stackShallow(a)) == fmt.Sprintf("%v", stackShallow(b))
 		}
 		if ra.Type().Comparable() && rb.Type().Comparable() {
 			return ra.Interface() == rb.Interface()
@@ -3135,7 +3246,7 @@ func deepEq(a, b any) bool {
 		// fields (`Tag`/`SkyName`/`Fields`/`V0…`), so they never take this path
 		// and keep the Sky-aware structural logic below.
 		if structHasUnexportedField(ra.Type()) || structHasUnexportedField(rb.Type()) {
-			return reflect.DeepEqual(a, b)
+			return reflect.DeepEqual(stackShallow(a), stackShallow(b))
 		}
 		// A union value (a sealed variant, `rt.SkyADT`, Maybe, Result) is equal
 		// to another only with the SAME CONSTRUCTOR and equal payloads
@@ -3228,7 +3339,7 @@ func Basics_compare(a, b any) any { return cmp(a, b) }
 func cmp(a, b any) int {
 	c, ok := cmpSafe(a, b)
 	if !ok {
-		panic(fmt.Sprintf("rt.cmp: type mismatch (left %T, right %T)", a, b))
+		panic(fmt.Sprintf("rt.cmp: type mismatch (left %T, right %T)", stackShallow(a), stackShallow(b)))
 	}
 	return c
 }
@@ -3252,6 +3363,7 @@ func cmp(a, b any) int {
 // as `-1, -20, 3`, and `['a', '~', 'B']` by the DECIMAL CODE POINT'S SPELLING
 // (`"126" < "66" < "97"`). See `list_sort_order_test.go`.
 func cmpSafe(a, b any) (int, bool) {
+	StackGuard()
 	// String vs string.
 	if sa, ok := a.(string); ok {
 		sb, bok := b.(string)
@@ -3311,12 +3423,9 @@ func isNumeric(v any) bool {
 		float32, float64:
 		return true
 	}
-	// `AsInt` / `AsFloat` unwrap a Result/Maybe container before giving up, so
-	// this must too — otherwise `cmpSafe` would answer "cannot order" for a pair
-	// the old code ordered fine.
-	if u, ok := unwrapSkyContainer(v); ok {
-		return isNumeric(u)
-	}
+	// An Ok / Just is not a number: `AsInt` / `AsFloat` refuse it since
+	// v0.32.6 (doc 14 §9.9), and a Result or Maybe is not `comparable`, so
+	// `cmpSafe` answers "cannot order" for it.
 	return false
 }
 
@@ -3327,6 +3436,7 @@ func isNumeric(v any) bool {
 // …). Returns (0, false) for non-composites or a kind mismatch, so the caller
 // falls back to the scalar path.
 func cmpComposite(a, b any) (int, bool) {
+	StackGuard()
 	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
 	switch va.Kind() {
 	case reflect.Slice, reflect.Array:
@@ -3405,7 +3515,7 @@ func Negate(a any) any {
 	if isFloatish(a) {
 		return -AsFloat(a)
 	}
-	return -AsInt(a)
+	return NegInt(AsInt(a))
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -3983,9 +4093,12 @@ func List_range(lo any, hi any) any {
 	if h < l {
 		return []any{}
 	}
-	result := make([]any, 0, h-l+1)
-	for i := l; i <= h; i++ {
-		result = append(result, i)
+	// A span past the Int range is NumericOverflow (rangeLen). Count the
+	// elements rather than test `i <= h`, which never fails when h is maxInt.
+	n := rangeLen(l, h)
+	result := make([]any, n)
+	for i := range result {
+		result[i] = l + i
 	}
 	return result
 }
@@ -4017,7 +4130,7 @@ func String_join(sep any, list any) any {
 }
 
 func String_split(sep any, s any) any {
-	parts := strings.Split(fmt.Sprintf("%v", s), fmt.Sprintf("%v", sep))
+	parts := strings.Split(fmt.Sprintf("%v", stackShallow(s)), fmt.Sprintf("%v", stackShallow(sep)))
 	result := make([]any, len(parts))
 	for i, p := range parts {
 		result[i] = p
@@ -4030,27 +4143,27 @@ func String_toInt(s any) any {
 	// companion (both trim). Without this, `String.toInt "  42  "` returned
 	// Nothing while `String.toFloat "  2.5  "` returned Just — trimming silently
 	// depended on which codegen path was chosen. (Conformance finding L2.)
-	n, err := strconv.Atoi(strings.TrimSpace(fmt.Sprintf("%v", s)))
+	n, err := strconv.Atoi(strings.TrimSpace(fmt.Sprintf("%v", stackShallow(s))))
 	if err != nil {
 		return Nothing[any]()
 	}
 	return Just[any](n)
 }
 
-func String_toUpper(s any) any { return strings.ToUpper(fmt.Sprintf("%v", s)) }
-func String_toLower(s any) any { return strings.ToLower(fmt.Sprintf("%v", s)) }
-func String_trim(s any) any    { return strings.TrimSpace(fmt.Sprintf("%v", s)) }
+func String_toUpper(s any) any { return strings.ToUpper(fmt.Sprintf("%v", stackShallow(s))) }
+func String_toLower(s any) any { return strings.ToLower(fmt.Sprintf("%v", stackShallow(s))) }
+func String_trim(s any) any    { return strings.TrimSpace(fmt.Sprintf("%v", stackShallow(s))) }
 func String_contains(sub any, s any) any {
-	return strings.Contains(fmt.Sprintf("%v", s), fmt.Sprintf("%v", sub))
+	return strings.Contains(fmt.Sprintf("%v", stackShallow(s)), fmt.Sprintf("%v", stackShallow(sub)))
 }
 func String_startsWith(prefix any, s any) any {
-	return strings.HasPrefix(fmt.Sprintf("%v", s), fmt.Sprintf("%v", prefix))
+	return strings.HasPrefix(fmt.Sprintf("%v", stackShallow(s)), fmt.Sprintf("%v", stackShallow(prefix)))
 }
 func String_endsWith(suffix any, s any) any {
-	return strings.HasSuffix(fmt.Sprintf("%v", s), fmt.Sprintf("%v", suffix))
+	return strings.HasSuffix(fmt.Sprintf("%v", stackShallow(s)), fmt.Sprintf("%v", stackShallow(suffix)))
 }
 func String_reverse(s any) any {
-	runes := []rune(fmt.Sprintf("%v", s))
+	runes := []rune(fmt.Sprintf("%v", stackShallow(s)))
 	for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
 		runes[i], runes[j] = runes[j], runes[i]
 	}
@@ -4118,7 +4231,7 @@ func String_toFloatT(s string) SkyMaybe[float64] {
 // Parses any stringish value and returns Maybe Float at runtime —
 // mirrors String_toInt which also returns Maybe.
 func String_toFloat(s any) any {
-	f, err := strconv.ParseFloat(strings.TrimSpace(fmt.Sprintf("%v", s)), 64)
+	f, err := strconv.ParseFloat(strings.TrimSpace(fmt.Sprintf("%v", stackShallow(s))), 64)
 	if err != nil {
 		return Nothing[any]()
 	}
@@ -4175,7 +4288,7 @@ func RecordUpdate(base any, updates map[string]any) any {
 		if nv.Type().AssignableTo(f.Type()) {
 			f.Set(nv)
 		} else if nv.Type().ConvertibleTo(f.Type()) && nominalContainerConversion(nv.Type(), f.Type()) {
-			f.Set(nv.Convert(f.Type()))
+			f.Set(convertValue(nv, f.Type()))
 		} else {
 			// Narrow via the same recursive coercion helpers `rt.Coerce`
 			// uses, so a `{ record | endpoints = loaded }` update where
@@ -4383,9 +4496,13 @@ func RegisterPure(name string, fn func([]any) any) {
 // caller to use Ffi.callTask instead — this keeps the effect boundary
 // enforced in the runtime, not merely by convention.
 func invokeFfi(name string, args []any, pureOnly bool) any {
+	StackGuard()
 	ffiRegistryMu.RLock()
 	if fn, ok := ffiPureRegistry[name]; ok {
 		ffiRegistryMu.RUnlock()
+		if pureOnly {
+			return runPureWithRecover(name, args, fn)
+		}
 		return runWithRecover(name, args, fn)
 	}
 	if fn, ok := ffiRegistry[name]; ok {
@@ -4417,7 +4534,7 @@ func runWithRecover(name string, args []any, fn func([]any) any) (result any) {
 				// before unwrapSkyContainer, an unrecoverable stack overflow.
 				panic(r)
 			}
-			result = Err[any, any](ErrFfi(fmt.Sprintf("Ffi %q panicked: %v", name, r)))
+			result = Err[any, any](ErrFfi(fmt.Sprintf("Ffi %q panicked: %v", name, stackShallow(r))))
 		}
 	}()
 	raw := fn(args)
@@ -4431,13 +4548,42 @@ func runWithRecover(name string, args []any, fn func([]any) any) (result any) {
 	return Ok[any, any](raw)
 }
 
-// Ffi.callPure : String -> List any -> Result String a
+// runPureWithRecover is runWithRecover for Ffi.callPure: the kernel's value
+// is returned AS IT IS, never wrapped in an Ok (v0.32.6 P13).
+//
+// Ffi.callPure is stdlib-only and has no Sky type of its own: the stdlib
+// function around it gives the type. A Result-typed one (`Decimal.fromString
+// : String -> Result Error Decimal`) has a kernel that returns its own Result;
+// a bare-typed one (`Decimal.zero : Decimal`) has a kernel that returns the
+// bare value. The Ok-wrap made every bare-typed call reach its typed slot as
+// an `Ok`, and rt.Coerce took the payload out for any slot that was not a
+// container, which also hid every OTHER Ok or Just that reached a slot of the
+// payload's type (a wrong shape). With the value as it is, rt.Coerce refuses
+// that unwrap. A kernel panic is still an `Err` (a loud-by-design panic is
+// re-raised): in a bare-typed slot it fails as a classified CoerceFailure that
+// carries the panic text, as before. A Result-typed function whose kernel
+// returns a bare value reaches ResultCoerce, which reads a non-Result as `Ok`
+// (counted, doc 14 §9.9).
+func runPureWithRecover(name string, args []any, fn func([]any) any) (result any) {
+	defer func() {
+		if r := recover(); r != nil {
+			if isLoudByDesignPanic(r) {
+				panic(r)
+			}
+			result = Err[any, any](ErrFfi(fmt.Sprintf("Ffi %q panicked: %v", name, stackShallow(r))))
+		}
+	}()
+	return fn(args)
+}
+
+// Ffi.callPure : String -> List any -> a (the kernel's value as it is; a
+// kernel panic is an Err)
 // Works ONLY on RegisterPure'd bindings. For effect-unknown bindings
 // (the default for auto-generated Go FFI) this returns Err directing
 // the caller to use Ffi.callTask. This enforces Sky's pure-functional
 // effect boundary in the runtime, not just by convention.
 func Ffi_callPure(name any, args any) any {
-	return invokeFfi(fmt.Sprintf("%v", name), asList(args), true)
+	return invokeFfi(fmt.Sprintf("%v", stackShallow(name)), asList(args), true)
 }
 
 // Ffi.callTask : String -> List any -> Task String a
@@ -4445,7 +4591,7 @@ func Ffi_callPure(name any, args any) any {
 // that runs only when sequenced via Task.perform / Task.andThen. This
 // is the ONLY correct way to call auto-generated / untrusted Go bindings.
 func Ffi_callTask(name any, args any) any {
-	n := fmt.Sprintf("%v", name)
+	n := fmt.Sprintf("%v", stackShallow(name))
 	argList := asList(args)
 	return func() any {
 		return invokeFfi(n, argList, false)
@@ -4459,7 +4605,7 @@ func Ffi_call(name any, args any) any {
 
 // Ffi.has : String -> Bool — True if registered in either registry.
 func Ffi_has(name any) any {
-	n := fmt.Sprintf("%v", name)
+	n := fmt.Sprintf("%v", stackShallow(name))
 	ffiRegistryMu.RLock()
 	_, okE := ffiRegistry[n]
 	_, okP := ffiPureRegistry[n]
@@ -4469,7 +4615,7 @@ func Ffi_has(name any) any {
 
 // Ffi.isPure : String -> Bool — True if the binding was registered as pure.
 func Ffi_isPure(name any) any {
-	n := fmt.Sprintf("%v", name)
+	n := fmt.Sprintf("%v", stackShallow(name))
 	ffiRegistryMu.RLock()
 	_, ok := ffiPureRegistry[n]
 	ffiRegistryMu.RUnlock()
@@ -4500,7 +4646,7 @@ func Ffi_kernel(name any) any {
 	panic(fmt.Sprintf(
 		"Ffi.kernel %q reached the runtime — the build-time call-site "+
 			"rewrite did not fire. This is a compiler bug.",
-		fmt.Sprintf("%v", name)))
+		fmt.Sprintf("%v", stackShallow(name))))
 }
 
 // SkyADT: runtime type for ADT case-match dispatch.
@@ -5157,7 +5303,7 @@ func stringifyLogArgs(args []any) any {
 		if i > 0 {
 			sb.WriteString(" ")
 		}
-		sb.WriteString(fmt.Sprintf("%v", a))
+		sb.WriteString(fmt.Sprintf("%v", stackShallow(a)))
 	}
 	return sb.String()
 }
@@ -5555,9 +5701,11 @@ func Dict_valuesT[V any](d SkyDict[V]) []any {
 }
 
 func Dict_mapT[V, W any](fn func(V) W, d SkyDict[V]) SkyDict[W] {
+	StackGuard()
 	keys := make([]string, 0, d.n)
 	vals := make([]W, 0, d.n)
 	d.Range(func(k string, v V) bool {
+		StackGuard()
 		keys = append(keys, k)
 		vals = append(vals, fn(v))
 		return true
@@ -5568,6 +5716,7 @@ func Dict_mapT[V, W any](fn func(V) W, d SkyDict[V]) SkyDict[W] {
 // Dict_map2T: Sky's Dict.map signature is `(K -> V -> W) -> Dict K V -> Dict K W`
 // (curried 2-arg fn), called as fn(k)(v).
 func Dict_map2T[V, W any](fn any, d SkyDict[V]) SkyDict[W] {
+	StackGuard()
 	keys := make([]string, 0, d.n)
 	vals := make([]W, 0, d.n)
 	d.Range(func(k string, v V) bool {
@@ -5778,7 +5927,7 @@ func encodeDictKey(k any) string {
 	kind, ok := dictKeyKindOf(k)
 	if !ok {
 		// Composite key: one-way, exactly as before.
-		return fmt.Sprintf("%v", k)
+		return fmt.Sprintf("%v", stackShallow(k))
 	}
 	if kind == dictKeyString {
 		s := reflect.ValueOf(k).String()
@@ -5792,7 +5941,7 @@ func encodeDictKey(k any) string {
 	if kind == dictKeyFloat {
 		return string([]byte{dictKeyTagByte, 'f'}) + dictFloatKeyText(reflect.ValueOf(k).Float())
 	}
-	return string([]byte{dictKeyTagByte, dictKeyKindLetter(kind)}) + fmt.Sprintf("%v", k)
+	return string([]byte{dictKeyTagByte, dictKeyKindLetter(kind)}) + fmt.Sprintf("%v", stackShallow(k))
 }
 
 // dictFloatKeyText is the text of a Float Dict key: Go's `%v`, with -0 written
@@ -5859,8 +6008,10 @@ func decodeDictKey(kind dictKeyKind, s string) any {
 		// POINT: 'a' is stored as "97", not as "a". Decode that first, and
 		// fall back to the first rune for a key that was stringified from a
 		// one-character string instead.
+		// A number that is not a code point is malformed: the zero value.
 		if n, err := strconv.Atoi(s); err == nil {
-			return rune(n)
+			r, _ := runeFromInt(n)
+			return r
 		}
 		for _, r := range s {
 			return r
@@ -5899,6 +6050,7 @@ type dictEntry struct {
 // into an FFI-supplied `map[string]any`, so the ordering below is total across
 // kinds rather than assuming one.
 func dictEntries(dict any, kind dictKeyKind) []dictEntry {
+	StackGuard()
 	d := asSkyDict(dict)
 	ents := make([]dictEntry, 0, d.dictLen())
 	d.dictRangeAny(func(k string, v any) bool {
@@ -6135,6 +6287,7 @@ func Dict_foldl(fn any, acc any, dict any) any {
 }
 
 func Dict_union(a any, b any) any {
+	StackGuard()
 	// Elm's union prefers the LEFT Dict on a shared key: insert the
 	// smaller side into the larger, O(m log n).
 	da, db := asSkyDict(a), asSkyDict(b)
@@ -6179,11 +6332,8 @@ func Math_abs(n any) any {
 	if isFloatish(n) {
 		return math.Abs(AsFloat(n))
 	}
-	x := AsInt(n)
-	if x < 0 {
-		return -x
-	}
-	return x
+	// abs minInt has no Int: NumericOverflow (absInt).
+	return absInt(AsInt(n))
 }
 
 // Math.min / Math.max are polymorphic (`a -> a -> a`, "any comparable type" —
@@ -6204,12 +6354,7 @@ func Math_max(a any, b any) any {
 }
 
 // P8/Math typed companions — direct int arithmetic, no AsInt boxing.
-func Math_absT(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
-}
+func Math_absT(n int) int { return absInt(n) }
 func Math_minT(a, b int) int {
 	if a < b {
 		return a
@@ -6232,7 +6377,7 @@ func Math_maxT(a, b int) int {
 func Field(record any, field string) any {
 	v, ok := fieldLookup(record, field)
 	if !ok {
-		panic(fmt.Sprintf("rt.Coerce: expected a record with the field %q, got %T", field, record))
+		panic(fmt.Sprintf("rt.Coerce: expected a record with the field %q, got %T", field, stackShallow(record)))
 	}
 	return v
 }
@@ -6247,7 +6392,11 @@ func fieldOrNil(record any, field string) any {
 // fieldLookup finds a field of a struct (or pointer to one) or a
 // map[string]any, and reports whether it exists.
 func fieldLookup(record any, field string) (any, bool) {
-	record = unwrapAny(record)
+	// Strict (v0.32.6 P13): an Ok / Just is not the record it holds.
+	if isUnwrappableSkyContainer(record) {
+		coerceRefuse(coerceOkUnwrap, "a record", field, record, "a Result or Maybe is not the record it holds")
+		record = unwrapAny(record)
+	}
 	v := reflect.ValueOf(record)
 	if v.Kind() == reflect.Ptr {
 		v = v.Elem()
@@ -6260,41 +6409,33 @@ func fieldLookup(record any, field string) (any, bool) {
 		return nil, false
 	}
 	if m, ok := record.(map[string]any); ok {
-		// v0.16.9 — restore case-insensitive map lookup so typed
-		// codegen's `rt.Field(req, "Path")` finds runtime maps keyed
-		// lowercase ("path") AND so user code via `Dict.get "path"`
-		// keeps working on capitalized maps.  The Sky.Live runtime
-		// req-map keys are lowercase for historical compatibility
-		// with apps that read via lowercase string literals (e.g.
-		// `Dict.get "path" req`); v0.16.7 #417 + v0.16.8 #423
-		// briefly broke that by capitalizing the keys.  Capitalize-
-		// only would break SkyDeploy + every existing app reading
-		// req fields via Sky's Dict.get; lowercase-only breaks
-		// typed-codegen `req.path` access.  Case-insensitive
-		// fallback closes both.
+		// v0.16.9 made the map read case-insensitive so typed codegen's
+		// `rt.Field(req, "Path")` finds the runtime's lowercase keys
+		// ("path"). Since v0.32.6 P13 the exact key wins, and a
+		// case-insensitive match counts only when it is unique: a map with
+		// "path" and "PATH" and no "Path" does not say which one the field
+		// is, so the read is refused (a classified CoerceFailure), never
+		// answered by whichever key a scan met first.
 		if v, ok := m[field]; ok {
 			return v, true
 		}
-		// Fast-path: try the swapped-case first char (handles the
-		// dominant "Path" ↔ "path" pair without scanning).
-		if len(field) > 0 {
-			lc := byte(0)
-			uc := byte(0)
-			if field[0] >= 'A' && field[0] <= 'Z' {
-				lc = field[0] + ('a' - 'A')
-			} else if field[0] >= 'a' && field[0] <= 'z' {
-				uc = field[0] - ('a' - 'A')
+		var found any
+		matches := 0
+		for k, v := range m {
+			if strings.EqualFold(k, field) {
+				matches++
+				found = v
 			}
-			if lc != 0 {
-				if v, ok := m[string(lc)+field[1:]]; ok {
-					return v, true
-				}
-			}
-			if uc != 0 {
-				if v, ok := m[string(uc)+field[1:]]; ok {
-					return v, true
-				}
-			}
+		}
+		switch matches {
+		case 0:
+		case 1:
+			coerceLenient(coerceCaseFold, "map[string]any", field, nil)
+			return found, true
+		default:
+			coerceRefuse(coerceAmbiguousField, "map[string]any", field, record,
+				fmt.Sprintf("%d keys match it case-insensitively and none exactly", matches))
+			return found, true
 		}
 	}
 	return nil, false
@@ -6434,8 +6575,18 @@ func coerceHead(v any, z any) (any, coerceStep) {
 				targetTy := reflect.TypeOf(z)
 				isResultTarget := isSkyValueContainerType(targetTy)
 				if !isResultTarget {
-					// The shell returns `u` if it holds T, else continues
-					// with `v = u`.
+					// Strict (v0.32.6 P13, doc 14 §9.9): a Result or Maybe
+					// is not its payload. Taking the Ok / Just out for a
+					// slot of another type hid a wrong shape (and an
+					// Err / Nothing then failed somewhere else). In the
+					// test-mode count-only report the shell continues with
+					// the payload, as before.
+					// An Err / Nothing has no payload: it continues and fails
+					// in the tail with its own message (which keeps a loud
+					// class it carries).
+					if isUnwrappableSkyContainer(v) {
+						coerceRefuse(coerceOkUnwrap, typeName(z), "", v, "a Result or Maybe is not its payload")
+					}
 					return unwrapAny(v), coerceUnwrapped
 				}
 			}
@@ -6455,6 +6606,13 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 			reflect.Map, reflect.Func, reflect.Chan:
 			return nil, coerceZero
 		}
+		// A null for a Maybe slot (a JSON null, a SQL NULL, an absent map
+		// key read through rt.Field) is Nothing (v0.32.6 P13). Any other
+		// non-nillable slot fails below.
+		if isSkyMaybeType(targetTy) {
+			coerceLenient(coerceMaybeAbsent, targetTy.String(), "", nil)
+			return nothingValue(targetTy).Interface(), coerceDone
+		}
 	}
 	rv := reflect.ValueOf(v)
 	targetTy := reflect.TypeOf(z)
@@ -6467,7 +6625,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 		if rv.IsValid() && rv.Kind() == reflect.Map && rv.IsNil() {
 			return nil, coerceZero
 		}
-		panic(fmt.Sprintf("rt.Coerce: expected %v, got %T", exact, v))
+		panic(fmt.Sprintf("rt.Coerce: expected %v, got %T", exact, stackShallow(v)))
 	}
 	// A Dict handed to a Go map or a record slot (an FFI parameter typed
 	// `map[string]string`, a Db row narrowed to a record): the map it
@@ -6481,7 +6639,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 		// Numeric-widening (safe subset).
 		if rv.Type().ConvertibleTo(targetTy) {
 			if safeReflectConvert(rv.Kind(), targetTy.Kind()) && nominalContainerConversion(rv.Type(), targetTy) {
-				return rv.Convert(targetTy).Interface(), coerceDone
+				return convertValue(rv, targetTy).Interface(), coerceDone
 			}
 		}
 		// Slice coercion: []any → []ConcreteT. Sky lists are
@@ -6508,10 +6666,12 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 			elemTy := targetTy.Elem()
 			for i := 0; i < n; i++ {
 				elem := rv.Index(i).Interface()
-				// FFI boundary: Sky lists may contain Result-wrapped
-				// values (from typed T-suffix wrappers). Unwrap Ok
-				// values before coercing to the target element type.
-				elem = unwrapResultOk(elem)
+				// Strict (v0.32.6 P13): an element is narrowed as it
+				// is. The Ok / Just payload is no longer taken out
+				// for an element slot that is not a container, and a
+				// nil is the element only where nil IS the element's
+				// zero (doc 14 §9.9).
+				elem = strictContainerElem(elem, elemTy, targetTy.String(), fmt.Sprintf("[%d]", i))
 				if elem == nil {
 					continue
 				}
@@ -6531,7 +6691,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 				// top-level recover (panic message starts with `rt.Coerce`).
 				panic(fmt.Sprintf(
 					"rt.Coerce: slice element [%d]: cannot convert %T to %v",
-					i, elem, elemTy))
+					i, stackShallow(elem), elemTy))
 			}
 			return out.Interface(), coerceDone
 		}
@@ -6547,7 +6707,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 			valTy := targetTy.Elem()
 			for _, k := range rv.MapKeys() {
 				elem := rv.MapIndex(k).Interface()
-				elem = unwrapResultOk(elem)
+				elem = strictContainerElem(elem, valTy, targetTy.String(), fmt.Sprintf("[%v]", stackShallow(k.Interface())))
 				if elem == nil {
 					out.SetMapIndex(k, reflect.Zero(valTy))
 					continue
@@ -6563,7 +6723,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 				// top-level recover.
 				panic(fmt.Sprintf(
 					"rt.Coerce: map value [%v]: cannot convert %T to %v",
-					k.Interface(), elem, valTy))
+					stackShallow(k.Interface()), stackShallow(elem), valTy))
 			}
 			return out.Interface(), coerceDone
 		}
@@ -6582,7 +6742,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 				return elem.Interface(), coerceDone
 			}
 			if elem.Type().ConvertibleTo(targetTy) && safeReflectConvert(elem.Kind(), targetTy.Kind()) && nominalContainerConversion(elem.Type(), targetTy) {
-				return elem.Convert(targetTy).Interface(), coerceDone
+				return convertValue(elem, targetTy).Interface(), coerceDone
 			}
 		}
 		if targetTy.Kind() == reflect.Ptr && rv.Type().AssignableTo(targetTy.Elem()) {
@@ -6632,9 +6792,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 				strings.HasPrefix(tStr, fmt.Sprintf("rt.T%d[", n)) {
 				out := reflect.New(targetTy).Elem()
 				for i := 0; i < n; i++ {
-					if narrowed := narrowReflectValue(reflect.ValueOf(rv.Field(i).Interface()), targetTy.Field(i).Type); narrowed.IsValid() {
-						out.Field(i).Set(narrowed)
-					}
+					narrowTupleField(out.Field(i), rv.Field(i), tStr, i)
 				}
 				return out.Interface(), coerceDone
 			}
@@ -6667,7 +6825,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 	//     HM checker never narrowed — that's a COMPILER-BUG-CONTRACT
 	//     (would file a soundness bug), also classified `CoerceFailure`
 	//     so the user sees the actionable "report this" hint.
-	panic(fmt.Sprintf("rt.Coerce: expected %T, got %T (%v)", z, v, v))
+	panic(fmt.Sprintf("rt.Coerce: expected %T, got %T (%v)", stackShallow(z), stackShallow(v), stackShallow(v)))
 }
 
 // CoerceFuncSlot is the reflect last-resort tail of codegen's func-slot
@@ -6708,6 +6866,7 @@ func isSkyContainer(v any) bool {
 }
 
 func unwrapAny(v any) any {
+	StackGuard()
 	if v == nil {
 		return v
 	}
@@ -6748,10 +6907,18 @@ func unwrapAny(v any) any {
 // `Ffi.callPure`). With this, a container that holds no value falls through to
 // the helper's own answer for a value of the wrong shape (a classified panic
 // for AsInt / AsFloat / AsBool).
-func unwrapSkyContainer(v any) (any, bool) {
+//
+// Since v0.32.6 the unwrap is refused (doc 14 §9.9): an `Ok` / `Just` that
+// reaches an As* helper is a value of the wrong shape, a classified
+// CoerceFailure naming the expected type. `Ffi.callPure` no longer wraps its
+// kernel's value in `Ok` (P13), which was the one producer the unwrap served.
+// In the test-mode count-only report the site is recorded and the payload is
+// still taken, so one run surveys every site.
+func unwrapSkyContainer(v any, target string) (any, bool) {
 	if !isUnwrappableSkyContainer(v) {
 		return nil, false
 	}
+	coerceRefuse(coerceAsUnwrap, target, "", v, "an Ok / Just is not its payload")
 	return unwrapAny(v), true
 }
 
@@ -6775,6 +6942,7 @@ func unwrapResultOk(v any) any { return unwrapAny(v) }
 // with a type-mismatch diagnostic instead of silently producing
 // garbage.
 func safeReflectConvert(from, to reflect.Kind) bool {
+	StackGuard()
 	isNumeric := func(k reflect.Kind) bool {
 		switch k {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
@@ -6895,7 +7063,7 @@ func Result_toMaybe(result any) any {
 	if tag < 0 {
 		// Only a Result reaches here in well-typed code; anything else is a
 		// compiler bug, reported loudly rather than guessed into a Just.
-		panic(fmt.Sprintf("rt.Coerce: expected a Result for Result.toMaybe, got %T", result))
+		panic(fmt.Sprintf("rt.Coerce: expected a Result for Result.toMaybe, got %T", stackShallow(result)))
 	}
 	return Nothing[any]()
 }
@@ -6922,7 +7090,7 @@ func maybeToResult(name string, err any, maybe any) any {
 	case tag < 0:
 		// Only a Maybe reaches here in well-typed code; anything else is a
 		// compiler bug, reported loudly rather than guessed into an Ok.
-		panic(fmt.Sprintf("rt.Coerce: expected a Maybe for %s, got %T", name, maybe))
+		panic(fmt.Sprintf("rt.Coerce: expected a Maybe for %s, got %T", name, stackShallow(maybe)))
 	}
 	return Err[any, any](err)
 }
@@ -7017,6 +7185,7 @@ func Task_andMap(ta, tfn any) any {
 // P8/Task typed companions — nodes, like the any-typed combinators.
 func Task_mapT[E, A, B any](fn func(A) B, t SkyTask[E, A]) SkyTask[E, B] {
 	return SkyTask[E, B]{n: &taskNode{kind: taskMap, src: t, fn: func(a any) any {
+		StackGuard()
 		return fn(coerceInner[A](a))
 	}}}
 }
@@ -7131,7 +7300,7 @@ func Time_unixMillisT(_ struct{}) SkyTask[any, int] {
 // Encoding.hexDecode. Migration done with the consolidation.
 
 func String_toBytes(s any) any {
-	b := []byte(fmt.Sprintf("%v", s))
+	b := []byte(fmt.Sprintf("%v", stackShallow(s)))
 	out := make([]any, len(b))
 	for i, v := range b {
 		out[i] = int(v)
@@ -7165,14 +7334,14 @@ func String_fromChar(c any) any {
 	if r, ok := c.(rune); ok {
 		return string(r)
 	}
-	return fmt.Sprintf("%v", c)
+	return fmt.Sprintf("%v", stackShallow(c))
 }
 
 // P8/String typed companion for fromChar — int rune in, one-rune string out.
 func String_fromCharT(r int) string { return string(rune(r)) }
 
 func String_toChar(s any) any {
-	str := fmt.Sprintf("%v", s)
+	str := fmt.Sprintf("%v", stackShallow(s))
 	for _, r := range str {
 		return r
 	}
@@ -7208,7 +7377,7 @@ func System_args(_ any) any {
 func System_getenv(name any) any {
 	captured := name
 	return func() any {
-		k := fmt.Sprintf("%v", captured)
+		k := fmt.Sprintf("%v", stackShallow(captured))
 		v, ok := procenv.Lookup(k)
 		if !ok {
 			return Err[any, any](ErrNotFound())
@@ -7252,12 +7421,12 @@ func System_setenv(name, value any) any {
 		k, ok := captured.(string)
 		if !ok {
 			return Err[any, any](ErrInvalidInput(
-				fmt.Sprintf("setenv: name must be a String, got %T", captured)))
+				fmt.Sprintf("setenv: name must be a String, got %T", stackShallow(captured))))
 		}
 		v, ok := capturedV.(string)
 		if !ok {
 			return Err[any, any](ErrInvalidInput(
-				fmt.Sprintf("setenv: value must be a String, got %T", capturedV)))
+				fmt.Sprintf("setenv: value must be a String, got %T", stackShallow(capturedV))))
 		}
 		// An explicit write is the program choosing a value for the process
 		// environment, which its children inherit: it replaces any value the
@@ -7280,7 +7449,7 @@ func System_unsetenv(name any) any {
 		k, ok := captured.(string)
 		if !ok {
 			return Err[any, any](ErrInvalidInput(
-				fmt.Sprintf("unsetenv: name must be a String, got %T", captured)))
+				fmt.Sprintf("unsetenv: name must be a String, got %T", stackShallow(captured))))
 		}
 		// The value is gone, including one the program seeded for itself.
 		procenv.Delete(k)
@@ -7315,11 +7484,11 @@ func System_getArg(n any) any {
 // on missing), getenvInt (Err on parse), getenvBool (Err on parse)
 // — stay Task. Same argument order as the dropped Env.getOrDefault.
 func System_getenvOr(name, def any) any {
-	k := fmt.Sprintf("%v", name)
+	k := fmt.Sprintf("%v", stackShallow(name))
 	if v, ok := procenv.Lookup(k); ok {
 		return v
 	}
-	return fmt.Sprintf("%v", def)
+	return fmt.Sprintf("%v", stackShallow(def))
 }
 
 // System.getenvInt : String -> Task Error Int
@@ -7328,7 +7497,7 @@ func System_getenvOr(name, def any) any {
 func System_getenvInt(name any) any {
 	captured := name
 	return func() any {
-		k := fmt.Sprintf("%v", captured)
+		k := fmt.Sprintf("%v", stackShallow(captured))
 		v, ok := procenv.Lookup(k)
 		if !ok {
 			return Err[any, any](ErrNotFound())
@@ -7348,7 +7517,7 @@ func System_getenvInt(name any) any {
 func System_getenvBool(name any) any {
 	captured := name
 	return func() any {
-		k := fmt.Sprintf("%v", captured)
+		k := fmt.Sprintf("%v", stackShallow(captured))
 		v, ok := procenv.Lookup(k)
 		if !ok {
 			return Err[any, any](ErrNotFound())
@@ -7439,14 +7608,14 @@ func Time_formatHTTPT(ms int) string {
 // / formatRFC3339 for machine-readable output and this only for UI text.
 func Time_format(layout any, ms any) any {
 	t := time.UnixMilli(int64(AsInt(ms))).UTC()
-	return t.Format(fmt.Sprintf("%v", layout))
+	return t.Format(fmt.Sprintf("%v", stackShallow(layout)))
 }
 
 // Time.parseISO8601 : String -> Result String Int
 // Parses an ISO-8601 / RFC 3339 timestamp and returns unix millis.
 // Strict: requires the "T" separator and either a "Z" or +hh:mm offset.
 func Time_parseISO8601(s any) any {
-	str := fmt.Sprintf("%v", s)
+	str := fmt.Sprintf("%v", stackShallow(s))
 	t, err := time.Parse(time.RFC3339Nano, str)
 	if err != nil {
 		// Try without nanos
@@ -7461,7 +7630,7 @@ func Time_parseISO8601(s any) any {
 // Time.parse : String -> String -> Result String Int
 // (goLayout, input) — parses using an explicit Go layout string.
 func Time_parse(layout any, s any) any {
-	t, err := time.Parse(fmt.Sprintf("%v", layout), fmt.Sprintf("%v", s))
+	t, err := time.Parse(fmt.Sprintf("%v", stackShallow(layout)), fmt.Sprintf("%v", stackShallow(s)))
 	if err != nil {
 		return Err[any, any](ErrDecode("time.parse: " + err.Error()))
 	}
@@ -7483,6 +7652,73 @@ func Time_diffMillis(later any, earlier any) any {
 // Random
 // ═══════════════════════════════════════════════════════════
 
+// Every Random.* draw comes from the operating system's CSPRNG
+// (crypto/rand). Sky.Core.Random is what an app reaches for to pick a code,
+// a token suffix or a shuffle of something a user must not predict, so the
+// generator must not be math/rand (a 64-bit state an observer can recover
+// from a handful of outputs). The seeded variants (seededInt / seededFloat /
+// seededChoice) stay deterministic by design, and test mode keeps its own
+// seeded generator (test_mode.go). gate_math_rand_test.go keeps math/rand
+// out of this file.
+//
+// randomSource is the injected reader seam: tests swap it to prove every
+// kernel draws from it (random_crypto_test.go).
+var randomSource io.Reader = cryptorand.Reader
+
+// randomUint64 reads 8 bytes from randomSource.
+func randomUint64() (uint64, error) {
+	var b [8]byte
+	if _, err := io.ReadFull(randomSource, b[:]); err != nil {
+		return 0, err
+	}
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+		uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56, nil
+}
+
+// randomIntn returns a uniform int in [0, n) with no modulo bias (rejection
+// sampling). n <= 0 yields 0.
+func randomIntn(n int) (int, error) {
+	if n <= 0 {
+		return 0, nil
+	}
+	un := uint64(n)
+	limit := ^uint64(0) - (^uint64(0) % un) // largest multiple of n, exclusive
+	for {
+		v, err := randomUint64()
+		if err != nil {
+			return 0, err
+		}
+		if v < limit {
+			return int(v % un), nil
+		}
+	}
+}
+
+// randomFloat64 returns a uniform float in [0, 1) with 53 bits of precision.
+func randomFloat64() (float64, error) {
+	v, err := randomUint64()
+	if err != nil {
+		return 0, err
+	}
+	return float64(v>>11) / float64(uint64(1)<<53), nil
+}
+
+// randomShuffle is a Fisher-Yates shuffle over randomIntn.
+func randomShuffle(n int, swap func(i, j int)) error {
+	for i := n - 1; i > 0; i-- {
+		j, err := randomIntn(i + 1)
+		if err != nil {
+			return err
+		}
+		swap(i, j)
+	}
+	return nil
+}
+
+func randomSourceErr(err error) any {
+	return ErrFfi("Random: the system random source failed: " + err.Error())
+}
+
 func Random_int(lo any, hi any) any {
 	return func() any {
 		l, h := AsInt(lo), AsInt(hi)
@@ -7492,7 +7728,11 @@ func Random_int(lo any, hi any) any {
 		if testSeedActive() {
 			return Ok[any, any](l + testRandIntn(h-l+1))
 		}
-		return Ok[any, any](l + mrand.Intn(h-l+1))
+		n, err := randomIntn(h - l + 1)
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		return Ok[any, any](l + n)
 	}
 }
 
@@ -7503,7 +7743,11 @@ func Random_float(lo any, hi any) any {
 		if testSeedActive() {
 			return Ok[any, any](l + testRandFloat()*(h-l))
 		}
-		return Ok[any, any](l + mrand.Float64()*(h-l))
+		f, err := randomFloat64()
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		return Ok[any, any](l + f*(h-l))
 	}
 }
 
@@ -7513,16 +7757,23 @@ func Random_choice(list any) any {
 		if len(items) == 0 {
 			return Err[any, any](ErrInvalidInput("empty list"))
 		}
-		return Ok[any, any](items[mrand.Intn(len(items))])
+		i, err := randomIntn(len(items))
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		return Ok[any, any](items[i])
 	}
 }
 
 func Random_shuffle(list any) any {
 	return func() any {
+		StackGuard()
 		items := AsList(list)
 		result := make([]any, len(items))
 		copy(result, items)
-		mrand.Shuffle(len(result), func(i, j int) { result[i], result[j] = result[j], result[i] })
+		if err := randomShuffle(len(result), func(i, j int) { result[i], result[j] = result[j], result[i] }); err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
 		return Ok[any, any](result)
 	}
 }
@@ -7537,13 +7788,27 @@ func Random_intT(lo, hi int) SkyTask[any, int] {
 		if hi <= lo {
 			return Ok[any, int](lo)
 		}
-		return Ok[any, int](lo + mrand.Intn(hi-lo+1))
+		if testSeedActive() {
+			return Ok[any, int](lo + testRandIntn(hi-lo+1))
+		}
+		n, err := randomIntn(hi - lo + 1)
+		if err != nil {
+			return Err[any, int](randomSourceErr(err))
+		}
+		return Ok[any, int](lo + n)
 	})
 }
 
 func Random_floatT(lo, hi float64) SkyTask[any, float64] {
 	return typedLeaf(func() SkyResult[any, float64] {
-		return Ok[any, float64](lo + mrand.Float64()*(hi-lo))
+		if testSeedActive() {
+			return Ok[any, float64](lo + testRandFloat()*(hi-lo))
+		}
+		f, err := randomFloat64()
+		if err != nil {
+			return Err[any, float64](randomSourceErr(err))
+		}
+		return Ok[any, float64](lo + f*(hi-lo))
 	})
 }
 
@@ -7552,15 +7817,22 @@ func Random_choiceT[A any](xs []A) SkyTask[any, A] {
 		if len(xs) == 0 {
 			return Err[any, A](ErrInvalidInput("empty list"))
 		}
-		return Ok[any, A](xs[mrand.Intn(len(xs))])
+		i, err := randomIntn(len(xs))
+		if err != nil {
+			return Err[any, A](randomSourceErr(err))
+		}
+		return Ok[any, A](xs[i])
 	})
 }
 
 func Random_shuffleT[A any](xs []A) SkyTask[any, []A] {
 	return typedLeaf(func() SkyResult[any, []A] {
+		StackGuard()
 		out := make([]A, len(xs))
 		copy(out, xs)
-		mrand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+		if err := randomShuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] }); err != nil {
+			return Err[any, []A](randomSourceErr(err))
+		}
 		return Ok[any, []A](out)
 	})
 }
@@ -7579,7 +7851,11 @@ func Random_choiceMaybe(list any) any {
 		if len(items) == 0 {
 			return Ok[any, any](makeMaybeNothing())
 		}
-		return Ok[any, any](makeMaybeJust(items[mrand.Intn(len(items))]))
+		i, err := randomIntn(len(items))
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		return Ok[any, any](makeMaybeJust(items[i]))
 	}
 }
 
@@ -7607,7 +7883,11 @@ func Random_weighted(list any) any {
 		if total <= 0 {
 			return Ok[any, any](makeMaybeNothing())
 		}
-		r := mrand.Float64() * total
+		f, err := randomFloat64()
+		if err != nil {
+			return Err[any, any](randomSourceErr(err))
+		}
+		r := f * total
 		cum := 0.0
 		for i, w := range weights {
 			cum += w
@@ -7750,8 +8030,9 @@ func File_readFile(path any) any {
 // decodes UTF-8, so a binary file reads unchanged.
 func File_readFileLimit(path any, limit any) any {
 	return func() any {
-		return WithFileSpan("readFile", fmt.Sprintf("%v", path), func() any {
-			p := fmt.Sprintf("%v", path)
+		StackGuard()
+		return WithFileSpan("readFile", fmt.Sprintf("%v", stackShallow(path)), func() any {
+			p := fmt.Sprintf("%v", stackShallow(path))
 			n := int64(AsInt(limit))
 			if n <= 0 {
 				// A limit below 1 used to mean "the 100 MB default", so a
@@ -7759,7 +8040,7 @@ func File_readFileLimit(path any, limit any) any {
 				// (C-18). It is refused.
 				return Err[any, any](ErrInvalidInput(fmt.Sprintf("File.readFileLimit: maxBytes must be at least 1, got %d. In v0.27.0 a limit below 1 no longer reads the whole file: pass a positive limit, e.g. File.readFileLimit path 1048576. see docs/migration/v0.27.md#readfilelimit-positive-limit", n)))
 			}
-			f, err := os.Open(p)
+			f, err := os.Open(p) // #nosec G304 -- a path the Sky program or the project named on purpose
 			if err != nil {
 				return Err[any, any](fileError("File.readFile", err))
 			}
@@ -7786,7 +8067,7 @@ func File_readFileLimit(path any, limit any) any {
 // binary data where UTF-8 validity doesn't apply.
 func File_readFileBytes(path any) any {
 	return func() any {
-		f, err := os.Open(fmt.Sprintf("%v", path))
+		f, err := os.Open(fmt.Sprintf("%v", stackShallow(path)))
 		if err != nil {
 			return Err[any, any](fileError("File.readFileBytes", err))
 		}
@@ -7805,11 +8086,12 @@ func File_readFileBytes(path any) any {
 
 func File_writeFile(path any, content any) any {
 	return func() any {
+		StackGuard()
 		if r := ssrSuppressedWrite("file.writeFile"); r != nil {
 			return r
 		}
-		return WithFileSpan("writeFile", fmt.Sprintf("%v", path), func() any {
-			err := os.WriteFile(fmt.Sprintf("%v", path), []byte(fmt.Sprintf("%v", content)), 0644)
+		return WithFileSpan("writeFile", fmt.Sprintf("%v", stackShallow(path)), func() any {
+			err := os.WriteFile(fmt.Sprintf("%v", stackShallow(path)), []byte(fmt.Sprintf("%v", stackShallow(content))), 0644)
 			if err != nil {
 				return Err[any, any](fileError("File.writeFile", err))
 			}
@@ -7822,11 +8104,12 @@ func File_writeFile(path any, content any) any {
 // exactly these bytes; nothing is re-encoded.
 func File_writeBytes(path any, content any) any {
 	return func() any {
+		StackGuard()
 		if r := ssrSuppressedWrite("file.writeBytes"); r != nil {
 			return r
 		}
-		return WithFileSpan("writeBytes", fmt.Sprintf("%v", path), func() any {
-			if err := os.WriteFile(fmt.Sprintf("%v", path), readBytes(content), 0644); err != nil {
+		return WithFileSpan("writeBytes", fmt.Sprintf("%v", stackShallow(path)), func() any {
+			if err := os.WriteFile(fmt.Sprintf("%v", stackShallow(path)), readBytes(content), 0644); err != nil {
 				return Err[any, any](fileError("File.writeBytes", err))
 			}
 			return Ok[any, any](struct{}{})
@@ -7836,16 +8119,17 @@ func File_writeBytes(path any, content any) any {
 
 func File_append(path any, content any) any {
 	return func() any {
+		StackGuard()
 		if r := ssrSuppressedWrite("file.append"); r != nil {
 			return r
 		}
-		return WithFileSpan("append", fmt.Sprintf("%v", path), func() any {
-			f, err := os.OpenFile(fmt.Sprintf("%v", path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		return WithFileSpan("append", fmt.Sprintf("%v", stackShallow(path)), func() any {
+			f, err := os.OpenFile(fmt.Sprintf("%v", stackShallow(path)), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 			if err != nil {
 				return Err[any, any](fileError("File.append", err))
 			}
 			defer f.Close()
-			_, err = f.WriteString(fmt.Sprintf("%v", content))
+			_, err = f.WriteString(fmt.Sprintf("%v", stackShallow(content)))
 			if err != nil {
 				return Err[any, any](fileError("File.append", err))
 			}
@@ -7856,7 +8140,7 @@ func File_append(path any, content any) any {
 
 func File_exists(path any) any {
 	return func() any {
-		_, err := os.Stat(fmt.Sprintf("%v", path))
+		_, err := os.Stat(fmt.Sprintf("%v", stackShallow(path)))
 		return Ok[any, any](!os.IsNotExist(err))
 	}
 }
@@ -7866,7 +8150,7 @@ func File_remove(path any) any {
 		if r := ssrSuppressedWrite("file.remove"); r != nil {
 			return r
 		}
-		err := os.Remove(fmt.Sprintf("%v", path))
+		err := os.Remove(fmt.Sprintf("%v", stackShallow(path)))
 		if err != nil {
 			return Err[any, any](fileError("File.remove", err))
 		}
@@ -7879,7 +8163,7 @@ func File_mkdirAll(path any) any {
 		if r := ssrSuppressedWrite("file.mkdirAll"); r != nil {
 			return r
 		}
-		err := os.MkdirAll(fmt.Sprintf("%v", path), 0755)
+		err := os.MkdirAll(fmt.Sprintf("%v", stackShallow(path)), 0755)
 		if err != nil {
 			return Err[any, any](fileError("File.mkdirAll", err))
 		}
@@ -7889,7 +8173,7 @@ func File_mkdirAll(path any) any {
 
 func File_readDir(path any) any {
 	return func() any {
-		entries, err := os.ReadDir(fmt.Sprintf("%v", path))
+		entries, err := os.ReadDir(fmt.Sprintf("%v", stackShallow(path)))
 		if err != nil {
 			return Err[any, any](fileError("File.readDir", err))
 		}
@@ -7907,12 +8191,13 @@ func File_readDir(path any) any {
 // because their Task payloads include additional args.
 func File_readFileT(path string) func() SkyResult[string, string] {
 	return func() SkyResult[string, string] {
+		StackGuard()
 		v := File_readFile(path).(func() any)()
 		if r, ok := v.(SkyResult[any, any]); ok {
 			if r.Tag == 0 {
-				return Ok[string, string](fmt.Sprintf("%v", r.OkValue))
+				return Ok[string, string](fmt.Sprintf("%v", stackShallow(r.OkValue)))
 			}
-			return Err[string, string](fmt.Sprintf("%v", r.ErrValue))
+			return Err[string, string](fmt.Sprintf("%v", stackShallow(r.ErrValue)))
 		}
 		return Err[string, string]("unexpected runtime shape")
 	}
@@ -7960,7 +8245,7 @@ func File_mkdirAllT(path string) func() SkyResult[string, struct{}] {
 
 func File_isDir(path any) any {
 	return func() any {
-		info, err := os.Stat(fmt.Sprintf("%v", path))
+		info, err := os.Stat(fmt.Sprintf("%v", stackShallow(path)))
 		if err != nil {
 			return Ok[any, any](false)
 		}
@@ -8002,12 +8287,12 @@ func File_copy(src any, dst any) any {
 		}
 		srcPath := AsString(src)
 		dstPath := AsString(dst)
-		in, err := os.Open(srcPath)
+		in, err := os.Open(srcPath) // #nosec G304 -- a path the Sky program or the project named on purpose
 		if err != nil {
 			return Err[any, any](fileError("File.copy", err))
 		}
 		defer in.Close()
-		out, err := os.Create(dstPath)
+		out, err := os.Create(dstPath) // #nosec G304 -- a path the Sky program or the project named on purpose
 		if err != nil {
 			return Err[any, any](fileError("File.copy", err))
 		}
@@ -8066,14 +8351,14 @@ func Io_readLine(args ...any) any {
 
 func Io_writeStdout(s any) any {
 	return func() any {
-		fmt.Print(s)
+		fmt.Print(stackShallow(s))
 		return Ok[any, any](struct{}{})
 	}
 }
 
 func Io_writeStderr(s any) any {
 	return func() any {
-		fmt.Fprint(os.Stderr, s)
+		fmt.Fprint(os.Stderr, stackShallow(s))
 		return Ok[any, any](struct{}{})
 	}
 }
@@ -8111,35 +8396,37 @@ func Io_writeStderrT(s string) func() SkyResult[string, struct{}] {
 // ═══════════════════════════════════════════════════════════
 
 func Crypto_sha256(s any) any {
-	h := sha256.Sum256([]byte(fmt.Sprintf("%v", s)))
+	h := sha256.Sum256([]byte(fmt.Sprintf("%v", stackShallow(s))))
 	return hex.EncodeToString(h[:])
 }
 
 func Crypto_sha512(s any) any {
-	h := sha512.Sum512([]byte(fmt.Sprintf("%v", s)))
+	h := sha512.Sum512([]byte(fmt.Sprintf("%v", stackShallow(s))))
 	return hex.EncodeToString(h[:])
 }
 
 // Crypto.md5 — retained for legacy interoperability only.
 // Do not use for security-sensitive hashing: use sha256/sha512 instead.
 func Crypto_md5(s any) any {
-	h := md5.Sum([]byte(fmt.Sprintf("%v", s)))
+	h := md5.Sum([]byte(fmt.Sprintf("%v", stackShallow(s)))) // #nosec G401 -- Crypto.legacyMd5 / legacySha1, documented as not for security
 	return hex.EncodeToString(h[:])
 }
 
 // Crypto.hmacSha256 : String -> String -> String
 // (key, message) → hex HMAC. Uses crypto/hmac.
 func Crypto_hmacSha256(key any, msg any) any {
-	mac := hmac.New(sha256.New, []byte(fmt.Sprintf("%v", key)))
-	mac.Write([]byte(fmt.Sprintf("%v", msg)))
+	StackGuard()
+	mac := hmac.New(sha256.New, []byte(fmt.Sprintf("%v", stackShallow(key))))
+	mac.Write([]byte(fmt.Sprintf("%v", stackShallow(msg))))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // Crypto.hmacSha512 : String -> String -> String
 // (key, message) → hex HMAC-SHA512.
 func Crypto_hmacSha512(key any, msg any) any {
-	mac := hmac.New(sha512.New, []byte(fmt.Sprintf("%v", key)))
-	mac.Write([]byte(fmt.Sprintf("%v", msg)))
+	StackGuard()
+	mac := hmac.New(sha512.New, []byte(fmt.Sprintf("%v", stackShallow(key))))
+	mac.Write([]byte(fmt.Sprintf("%v", stackShallow(msg))))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -8147,7 +8434,7 @@ func Crypto_hmacSha512(key any, msg any) any {
 // Retained for interop (git object ids, legacy webhook signatures).
 // Not for security hashing — use sha256/sha512.
 func Crypto_sha1(s any) any {
-	h := sha1.Sum([]byte(fmt.Sprintf("%v", s)))
+	h := sha1.Sum([]byte(fmt.Sprintf("%v", stackShallow(s)))) // #nosec G401 -- Crypto.legacyMd5 / legacySha1, documented as not for security
 	return hex.EncodeToString(h[:])
 }
 
@@ -8162,8 +8449,8 @@ func Crypto_sha1(s any) any {
 // MACs, password hashes) so attackers can't use timing signals to leak bytes.
 // `==` / String equality is NOT safe for this; it short-circuits on first mismatch.
 func Crypto_constantTimeEqual(a any, b any) any {
-	sa := fmt.Sprintf("%v", a)
-	sb := fmt.Sprintf("%v", b)
+	sa := fmt.Sprintf("%v", stackShallow(a))
+	sb := fmt.Sprintf("%v", stackShallow(b))
 	return subtle.ConstantTimeCompare([]byte(sa), []byte(sb)) == 1
 }
 
@@ -8207,11 +8494,11 @@ func Crypto_randomToken(n any) any {
 // ═══════════════════════════════════════════════════════════
 
 func Encoding_base64Encode(s any) any {
-	return base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("%v", s)))
+	return base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("%v", stackShallow(s))))
 }
 
 func Encoding_base64Decode(s any) any {
-	data, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", s))
+	data, err := base64.StdEncoding.DecodeString(fmt.Sprintf("%v", stackShallow(s)))
 	if err != nil {
 		return Err[any, any](ErrFfi(err.Error()))
 	}
@@ -8219,11 +8506,11 @@ func Encoding_base64Decode(s any) any {
 }
 
 func Encoding_urlEncode(s any) any {
-	return url.QueryEscape(fmt.Sprintf("%v", s))
+	return url.QueryEscape(fmt.Sprintf("%v", stackShallow(s)))
 }
 
 func Encoding_urlDecode(s any) any {
-	decoded, err := url.QueryUnescape(fmt.Sprintf("%v", s))
+	decoded, err := url.QueryUnescape(fmt.Sprintf("%v", stackShallow(s)))
 	if err != nil {
 		return Err[any, any](ErrFfi(err.Error()))
 	}
@@ -8231,11 +8518,11 @@ func Encoding_urlDecode(s any) any {
 }
 
 func Encoding_hexEncode(s any) any {
-	return hex.EncodeToString([]byte(fmt.Sprintf("%v", s)))
+	return hex.EncodeToString([]byte(fmt.Sprintf("%v", stackShallow(s))))
 }
 
 func Encoding_hexDecode(s any) any {
-	data, err := hex.DecodeString(fmt.Sprintf("%v", s))
+	data, err := hex.DecodeString(fmt.Sprintf("%v", stackShallow(s)))
 	if err != nil {
 		return Err[any, any](ErrFfi(err.Error()))
 	}
@@ -8287,7 +8574,7 @@ func firstRune(c any) rune {
 	if r, ok := c.(rune); ok {
 		return r
 	}
-	s := fmt.Sprintf("%v", c)
+	s := fmt.Sprintf("%v", stackShallow(c))
 	for _, r := range s {
 		return r
 	}
@@ -8343,9 +8630,9 @@ func Char_fromCodeT(n int) rune {
 
 func Math_sqrt(n any) any            { return math.Sqrt(AsFloat(n)) }
 func Math_pow(base any, exp any) any { return math.Pow(AsFloat(base), AsFloat(exp)) }
-func Math_floor(n any) any           { return int(math.Floor(AsFloat(n))) }
-func Math_ceil(n any) any            { return int(math.Ceil(AsFloat(n))) }
-func Math_round(n any) any           { return int(math.Round(AsFloat(n))) }
+func Math_floor(n any) any           { return intFromFloat("floor", math.Floor(AsFloat(n))) }
+func Math_ceil(n any) any            { return intFromFloat("ceil", math.Ceil(AsFloat(n))) }
+func Math_round(n any) any           { return intFromFloat("round", math.Round(AsFloat(n))) }
 func Math_sin(n any) any             { return math.Sin(AsFloat(n)) }
 func Math_cos(n any) any             { return math.Cos(AsFloat(n)) }
 func Math_tan(n any) any             { return math.Tan(AsFloat(n)) }
@@ -8356,9 +8643,9 @@ func Math_log(n any) any             { return math.Log(AsFloat(n)) }
 // P8/Math typed float companions.
 func Math_sqrtT(n float64) float64        { return math.Sqrt(n) }
 func Math_powT(base, exp float64) float64 { return math.Pow(base, exp) }
-func Math_floorT(n float64) int           { return int(math.Floor(n)) }
-func Math_ceilT(n float64) int            { return int(math.Ceil(n)) }
-func Math_roundT(n float64) int           { return int(math.Round(n)) }
+func Math_floorT(n float64) int           { return intFromFloat("floor", math.Floor(n)) }
+func Math_ceilT(n float64) int            { return intFromFloat("ceil", math.Ceil(n)) }
+func Math_roundT(n float64) int           { return intFromFloat("round", math.Round(n)) }
 func Math_sinT(n float64) float64         { return math.Sin(n) }
 func Math_cosT(n float64) float64         { return math.Cos(n) }
 func Math_tanT(n float64) float64         { return math.Tan(n) }
@@ -8390,7 +8677,7 @@ func Math_log10(n any) any { return math.Log10(AsFloat(n)) }
 // Roots + utilities
 func Math_cbrt(n any) any         { return math.Cbrt(AsFloat(n)) }
 func Math_hypot(x, y any) any     { return math.Hypot(AsFloat(x), AsFloat(y)) }
-func Math_trunc(n any) any        { return int(math.Trunc(AsFloat(n))) }
+func Math_trunc(n any) any        { return intFromFloat("trunc", math.Trunc(AsFloat(n))) }
 func Math_mod(x, y any) any       { return math.Mod(AsFloat(x), AsFloat(y)) }
 func Math_remainder(x, y any) any { return math.Remainder(AsFloat(x), AsFloat(y)) }
 
@@ -8418,7 +8705,7 @@ func Math_log2T(n float64) float64         { return math.Log2(n) }
 func Math_log10T(n float64) float64        { return math.Log10(n) }
 func Math_cbrtT(n float64) float64         { return math.Cbrt(n) }
 func Math_hypotT(x, y float64) float64     { return math.Hypot(x, y) }
-func Math_truncT(n float64) int            { return int(math.Trunc(n)) }
+func Math_truncT(n float64) int            { return intFromFloat("trunc", math.Trunc(n)) }
 func Math_modT(x, y float64) float64       { return math.Mod(x, y) }
 func Math_remainderT(x, y float64) float64 { return math.Remainder(x, y) }
 func Math_phiT() float64                   { return math.Phi }
@@ -8480,7 +8767,7 @@ func String_concat(parts any) any {
 }
 
 func String_lines(s any) any {
-	parts := strings.Split(fmt.Sprintf("%v", s), "\n")
+	parts := strings.Split(fmt.Sprintf("%v", stackShallow(s)), "\n")
 	result := make([]any, len(parts))
 	for i, p := range parts {
 		result[i] = p
@@ -8489,7 +8776,7 @@ func String_lines(s any) any {
 }
 
 func String_words(s any) any {
-	parts := strings.Fields(fmt.Sprintf("%v", s))
+	parts := strings.Fields(fmt.Sprintf("%v", stackShallow(s)))
 	result := make([]any, len(parts))
 	for i, p := range parts {
 		result[i] = p
@@ -8504,7 +8791,7 @@ func String_repeat(n any, s any) any {
 	if count <= 0 {
 		return ""
 	}
-	return strings.Repeat(fmt.Sprintf("%v", s), count)
+	return strings.Repeat(fmt.Sprintf("%v", stackShallow(s)), count)
 }
 
 // runeCount returns the number of Unicode code points in s.
@@ -8531,7 +8818,7 @@ func padChar(ch any) string {
 	case string:
 		return v
 	default:
-		return fmt.Sprintf("%v", ch)
+		return fmt.Sprintf("%v", stackShallow(ch))
 	}
 }
 
@@ -8578,7 +8865,7 @@ func String_dropRight(n any, s any) any {
 }
 
 func String_replace(old any, new_ any, s any) any {
-	return strings.ReplaceAll(fmt.Sprintf("%v", s), fmt.Sprintf("%v", old), fmt.Sprintf("%v", new_))
+	return strings.ReplaceAll(fmt.Sprintf("%v", stackShallow(s)), fmt.Sprintf("%v", stackShallow(old)), fmt.Sprintf("%v", stackShallow(new_)))
 }
 
 // String.slice is rune-based. Negative indices count from the end.
@@ -8605,15 +8892,15 @@ func Io_writeString(args ...any) any {
 	switch len(args) {
 	case 1:
 		return func() any {
-			fmt.Print(fmt.Sprintf("%v", args[0]))
+			fmt.Print(fmt.Sprintf("%v", stackShallow(args[0])))
 			return Ok[any, any](struct{}{})
 		}
 	case 2:
 		if w, ok := args[0].(io.Writer); ok {
-			_, _ = w.Write([]byte(fmt.Sprintf("%v", args[1])))
+			_, _ = w.Write([]byte(fmt.Sprintf("%v", stackShallow(args[1]))))
 			return Ok[any, any](struct{}{})
 		}
-		fmt.Print(fmt.Sprintf("%v", args[1]))
+		fmt.Print(fmt.Sprintf("%v", stackShallow(args[1])))
 		return Ok[any, any](struct{}{})
 	}
 	return Ok[any, any](struct{}{})
@@ -8634,6 +8921,7 @@ func Io_writeString(args ...any) any {
 // SliceStable rather than Slice: equal elements keep their input order, which
 // makes the output deterministic and matches `List_sortBy` / `List_sortWith`.
 func List_sort(list any) any {
+	StackGuard()
 	items := asList(list)
 	result := make([]any, len(items))
 	copy(result, items)
@@ -8647,6 +8935,7 @@ func List_sort(list any) any {
 // Keys may be Int, Float, String, Char, a tuple or list of those, or anything
 // fmt.Sprintf can format (see [skyLessThan]).
 func List_sortBy(keyFn any, list any) any {
+	StackGuard()
 	items := asList(list)
 	result := make([]any, len(items))
 	copy(result, items)
@@ -8664,6 +8953,7 @@ func List_sortBy(keyFn any, list any) any {
 // (`(a -> a -> Int) -> List a -> List a`) in Sky.Type.Constrain.Expression.
 // SliceStable preserves input order for equal keys (matches List_sortBy).
 func List_sortWith(cmp any, list any) any {
+	StackGuard()
 	items := asList(list)
 	result := make([]any, len(items))
 	copy(result, items)
@@ -8892,7 +9182,6 @@ func List_find(fn any, list any) any {
 var _ = bufio.NewReader
 var _ = io.EOF
 var _ = time.Now
-var _ = mrand.Intn
 var _ = sha256.Sum256
 var _ = md5.Sum
 var _ = base64.StdEncoding
@@ -9193,7 +9482,7 @@ func coerceHeadersToStringMap(m reflect.Value) map[string]string {
 			continue
 		}
 		if v.CanInterface() {
-			out[k.String()] = fmt.Sprintf("%v", v.Interface())
+			out[k.String()] = fmt.Sprintf("%v", stackShallow(v.Interface()))
 		}
 	}
 	return out
@@ -9308,7 +9597,7 @@ func mapToStringMap(m reflect.Value) map[string]string {
 		if v.Kind() == reflect.String {
 			out[k.String()] = v.String()
 		} else if v.CanInterface() {
-			out[k.String()] = fmt.Sprintf("%v", v.Interface())
+			out[k.String()] = fmt.Sprintf("%v", stackShallow(v.Interface()))
 		}
 	}
 	return out
@@ -9373,38 +9662,38 @@ func colonToMuxPattern(path string) (string, []string) {
 }
 
 func Server_get(path any, handler any) any {
-	return SkyRoute{Method: "GET", Path: fmt.Sprintf("%v", path), Handler: handler}
+	return SkyRoute{Method: "GET", Path: fmt.Sprintf("%v", stackShallow(path)), Handler: handler}
 }
 
 func Server_post(path any, handler any) any {
-	return SkyRoute{Method: "POST", Path: fmt.Sprintf("%v", path), Handler: handler}
+	return SkyRoute{Method: "POST", Path: fmt.Sprintf("%v", stackShallow(path)), Handler: handler}
 }
 
 func Server_put(path any, handler any) any {
-	return SkyRoute{Method: "PUT", Path: fmt.Sprintf("%v", path), Handler: handler}
+	return SkyRoute{Method: "PUT", Path: fmt.Sprintf("%v", stackShallow(path)), Handler: handler}
 }
 
 func Server_delete(path any, handler any) any {
-	return SkyRoute{Method: "DELETE", Path: fmt.Sprintf("%v", path), Handler: handler}
+	return SkyRoute{Method: "DELETE", Path: fmt.Sprintf("%v", stackShallow(path)), Handler: handler}
 }
 
 func Server_text(body any) any {
-	return SkyResponse{Status: 200, Body: fmt.Sprintf("%v", body), ContentType: "text/plain"}
+	return SkyResponse{Status: 200, Body: fmt.Sprintf("%v", stackShallow(body)), ContentType: "text/plain"}
 }
 
 func Server_json(body any) any {
-	return SkyResponse{Status: 200, Body: fmt.Sprintf("%v", body), ContentType: "application/json"}
+	return SkyResponse{Status: 200, Body: fmt.Sprintf("%v", stackShallow(body)), ContentType: "application/json"}
 }
 
 func Server_html(body any) any {
-	return SkyResponse{Status: 200, Body: fmt.Sprintf("%v", body), ContentType: "text/html"}
+	return SkyResponse{Status: 200, Body: fmt.Sprintf("%v", stackShallow(body)), ContentType: "text/html"}
 }
 
 // Server_bytes : String -> Bytes -> Response. A 200 response whose body is sent
 // byte for byte (a Sky Bytes is a Go string of any bytes) with the given
 // Content-Type. Not text/html, so no CSRF or dev-banner injection touches it.
 func Server_bytes(contentType any, body any) any {
-	return SkyResponse{Status: 200, Body: string(readBytes(body)), ContentType: fmt.Sprintf("%v", contentType)}
+	return SkyResponse{Status: 200, Body: string(readBytes(body)), ContentType: fmt.Sprintf("%v", stackShallow(contentType))}
 }
 
 // injectCsrfIntoForms walks an HTML body and inserts a hidden
@@ -9493,7 +9782,7 @@ func Server_withStatus(status any, resp any) any {
 func Server_redirect(url any) any {
 	return SkyResponse{
 		Status:  302,
-		Headers: map[string]string{"Location": fmt.Sprintf("%v", url)},
+		Headers: map[string]string{"Location": fmt.Sprintf("%v", stackShallow(url))},
 	}
 }
 func Server_redirectT(url string) SkyResponse {
@@ -9509,7 +9798,7 @@ func Server_param(name any, req any) any {
 	if !ok {
 		return Nothing[any]()
 	}
-	v, found := r.Params[fmt.Sprintf("%v", name)]
+	v, found := r.Params[fmt.Sprintf("%v", stackShallow(name))]
 	if found {
 		return Just[any](v)
 	}
@@ -9521,7 +9810,7 @@ func Server_queryParam(name any, req any) any {
 	if !ok {
 		return Nothing[any]()
 	}
-	v, found := r.Query[fmt.Sprintf("%v", name)]
+	v, found := r.Query[fmt.Sprintf("%v", stackShallow(name))]
 	if found {
 		return Just[any](v)
 	}
@@ -9533,7 +9822,7 @@ func Server_header(name any, req any) any {
 	if !ok {
 		return Nothing[any]()
 	}
-	if v, found := requestHeaderLookup(r.Headers, fmt.Sprintf("%v", name)); found {
+	if v, found := requestHeaderLookup(r.Headers, fmt.Sprintf("%v", stackShallow(name))); found {
 		return Just[any](v)
 	}
 	return Nothing[any]()
@@ -9569,6 +9858,7 @@ func requestHeaderLookup(headers map[string]any, name string) (any, bool) {
 // one name are present, the canonical spelling wins, then the first in sorted
 // order, so the result never depends on map order.
 func canonicalHeaderMap(names, values []string) map[string]string {
+	StackGuard()
 	out := make(map[string]string, len(names))
 	var other []int
 	for i, k := range names {
@@ -9599,34 +9889,60 @@ func canonicalHeaderDict(names, values []string) SkyDict[string] {
 // Sky.Http.Middleware — handler → handler transformations
 // ═══════════════════════════════════════════════════════════
 
-// ── Rate limit (audit P1-2) ──────────────────────────────────
-// Sliding-window per-IP counter. Buckets each client IP's request
-// timestamps in a ring and rejects with 429 Too Many Requests once
-// the count within the last minute exceeds the configured cap.
+// ── Rate limit (audit P1-2, v0.32.6) ─────────────────────────
+// A per-client sliding-window limit: each client may make at most the
+// configured number of requests in a rolling minute; past it the middleware
+// answers 429 Too Many Requests with Retry-After: 60.
 //
-// Deployments behind a reverse proxy should terminate at the proxy
-// and pass X-Forwarded-For; this helper reads req.RemoteAddr which
-// is what the Go http.Server exposes (the direct peer). For
-// production use behind a proxy, extract the real client IP upstream
-// of rateLimit — leaving that policy decision to the caller is
-// deliberate because it depends on the trust relationship with the
-// proxy.
+// The client is rateLimitKeyOfSky (client_ip.go): the peer address, or the
+// rightmost untrusted X-Forwarded-For hop when the app names its proxies
+// (App.withTrustedProxies). Behind a proxy the app does not trust, every
+// client has the proxy's address, so the limit then applies to all traffic
+// together and a warning names the setting (rateLimitKeyFor).
 //
-// State is in-memory only; restarting the process resets all
-// counters. That's appropriate for a single-node service and
-// explicitly flagged as a limitation in the docs. For multi-node
-// coordinated rate limiting, a Redis-backed counter would plug in
-// via the same interface.
-
-var (
-	rateLimitMu      sync.Mutex
-	rateLimitBuckets = map[string][]time.Time{}
-)
+// The window is the sliding-window counter (the previous minute's count,
+// weighted by how much of it still overlaps the window, plus this minute's):
+// constant memory per client, where a list of timestamps grew with the limit.
+// The keys are a bounded LRU (rate_keys.go): at most rateLimitMaxKeys clients,
+// idle ones swept, so a flood of new addresses cannot grow the map without
+// bound. State is in-memory and per process.
 
 const rateLimitWindow = time.Minute
 
+// slidingCount is one client's sliding-window counter.
+type slidingCount struct {
+	start time.Time // start of the current fixed window
+	cur   int
+	prev  int
+}
+
+// hit records a request at now and reports whether it is within limit.
+func (c *slidingCount) hit(now time.Time, limit int, window time.Duration) bool {
+	if c.start.IsZero() {
+		c.start = now
+	}
+	if n := now.Sub(c.start) / window; n >= 1 {
+		if n == 1 {
+			c.prev = c.cur
+		} else {
+			c.prev = 0
+		}
+		c.cur = 0
+		c.start = c.start.Add(n * window)
+	}
+	elapsed := float64(now.Sub(c.start)) / float64(window)
+	estimate := float64(c.prev)*(1-elapsed) + float64(c.cur)
+	if estimate >= float64(limit) {
+		return false
+	}
+	c.cur++
+	return true
+}
+
+var rateLimitBuckets = newBoundedKeys[slidingCount](rateLimitMaxKeys, 2*rateLimitWindow)
+
 // Middleware.rateLimit : Int -> Handler -> Handler
-// Wraps a handler so each client IP is allowed at most `maxPerMinute`
+// Wraps a handler so each client is allowed at most `maxPerMinute`
 // requests in a rolling 60-second window. On overflow, returns
 // 429 Too Many Requests with a Retry-After: 60 header, bypassing the
 // wrapped handler entirely (no DB work, no log spam, no leak of
@@ -9637,15 +9953,14 @@ func Middleware_rateLimit(maxPerMinute any, handler any) any {
 		return func() any {
 			// v0.15.44: bridge typed Sky_Http_Server_Request_R.
 			r, _ := asSkyRequest(req)
-			key := r.RemoteAddr
-			if key == "" {
-				// No IP → don't rate-limit (the direct-handler path
-				// in unit tests has this shape). Production always
-				// has RemoteAddr set by net/http.
+			if !skyRequestHasPeer(r) {
+				// No connection (the direct-handler path in unit tests
+				// has this shape) → don't rate-limit. A served request
+				// always has a peer.
 				task := SkyCall(handler, req)
 				return anyTaskInvoke(task)
 			}
-			if rateLimitHit(key, limit) {
+			if rateLimitHit(rateLimitKeyOfSky(r), limit) {
 				resp := SkyResponse{
 					Status: 429,
 					Body:   "Too Many Requests",
@@ -9664,38 +9979,19 @@ func Middleware_rateLimit(maxPerMinute any, handler any) any {
 
 // rateLimitHit records a request for `key` and returns true if the
 // key has exceeded `limit` requests within the sliding window.
-// Trims stale timestamps on each call so the map doesn't grow
-// unbounded for long-lived IPs.
 func rateLimitHit(key string, limit int) bool {
+	StackGuard()
 	now := time.Now()
-	cutoff := now.Add(-rateLimitWindow)
-	rateLimitMu.Lock()
-	defer rateLimitMu.Unlock()
-	hist := rateLimitBuckets[key]
-	// Drop stale entries.
-	i := 0
-	for ; i < len(hist); i++ {
-		if hist[i].After(cutoff) {
-			break
-		}
-	}
-	hist = hist[i:]
-	if len(hist) >= limit {
-		// Still over quota even before recording this one.
-		rateLimitBuckets[key] = hist
-		return true
-	}
-	hist = append(hist, now)
-	rateLimitBuckets[key] = hist
-	return false
+	return !rateLimitBuckets.with(key, now, func(c *slidingCount, _ bool) bool {
+		return c.hit(now, limit, rateLimitWindow)
+	})
 }
 
 // rateLimitReset — test-only helper. Not exported through the
 // kernel registry. Lets the spec reset state between cases.
 func rateLimitReset() {
-	rateLimitMu.Lock()
-	rateLimitBuckets = map[string][]time.Time{}
-	rateLimitMu.Unlock()
+	rateLimitBuckets.reset()
+	resetUnconfiguredProxy()
 }
 
 // Middleware.withCors : List String -> Handler -> Handler
@@ -9710,22 +10006,44 @@ func rateLimitReset() {
 // an Authorization header, which the CSRF middleware exempts
 // (csrf_middleware.go); one without it gets the CSRF 403, which carries no
 // CORS headers because the handler never ran.
+//
+// v0.32.6: the explicit origins are also recorded for the API origin check
+// (rpc_guard.go registerCorsOrigins), so a page on a listed origin may make a
+// cookie-carrying POST to a `Server.api` route; "*" is not. Every answer that
+// depends on the request's Origin says `Vary: Origin`, so a shared cache
+// keeps one copy per origin.
 func Middleware_withCors(origins any, handler any) any {
 	allowed := map[string]bool{}
 	allowAll := false
+	explicit := []string{}
 	for _, o := range asList(origins) {
-		s := fmt.Sprintf("%v", o)
+		s := fmt.Sprintf("%v", stackShallow(o))
 		if s == "*" {
 			allowAll = true
+		} else {
+			explicit = append(explicit, s)
 		}
 		allowed[s] = true
 	}
+	registerCorsOrigins(explicit)
+	listed := map[string]bool{}
+	for _, o := range explicit {
+		if n, ok := normaliseOrigin(strings.TrimSpace(o)); ok {
+			listed[n] = true
+		}
+	}
 	return func(req any) any {
+		// A request the API origin check held for an origin this list
+		// names may run on this route (cors_origins.go corsHold).
+		confirmCorsHold(req, listed)
+		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, _ := asSkyRequest(req)
 			origin := ""
 			if o, ok := requestHeaderLookup(r.Headers, "Origin"); ok {
-				origin = fmt.Sprintf("%v", o)
+				origin = fmt.Sprintf("%v", stackShallow(o))
 			}
 			allow := ""
 			if allowAll {
@@ -9745,10 +10063,13 @@ func Middleware_withCors(origins any, handler any) any {
 					resp.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
 					resp.Headers["Access-Control-Max-Age"] = "3600"
 				}
+				if !allowAll {
+					resp.Headers["Vary"] = "Origin"
+				}
 				return Ok[any, any](resp)
 			}
 			// Delegate to inner handler, then add CORS headers to response.
-			task := SkyCall(handler, req)
+			task := build()
 			res := any(anyTaskInvoke(task))
 			if sr, ok := res.(SkyResult[any, any]); ok && sr.Tag == 0 {
 				if resp, ok := asSkyResponse(sr.OkValue); ok {
@@ -9758,6 +10079,9 @@ func Middleware_withCors(origins any, handler any) any {
 					if allow != "" {
 						resp = withResponseHeader(resp, "Access-Control-Allow-Origin", allow)
 					}
+					if !allowAll {
+						resp = withResponseHeader(resp, "Vary", varyWithOrigin(responseHeaderValue(resp.Headers, "Vary")))
+					}
 					return Ok[any, any](resp)
 				}
 			}
@@ -9766,14 +10090,42 @@ func Middleware_withCors(origins any, handler any) any {
 	}
 }
 
+// responseHeaderValue is a header of a response's map, name matched without
+// case ("" when absent).
+func responseHeaderValue(h map[string]string, name string) string {
+	for k, v := range h {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
+}
+
+// varyWithOrigin adds Origin to a Vary header value (once).
+func varyWithOrigin(v string) string {
+	for _, part := range strings.Split(v, ",") {
+		p := strings.TrimSpace(part)
+		if strings.EqualFold(p, "Origin") || p == "*" {
+			return v
+		}
+	}
+	if strings.TrimSpace(v) == "" {
+		return "Origin"
+	}
+	return v + ", Origin"
+}
+
 // Middleware.withLogging : Handler -> Handler
 // Logs method, path, status, duration for each request.
 func Middleware_withLogging(handler any) any {
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, _ := asSkyRequest(req)
 			start := time.Now()
-			task := SkyCall(handler, req)
+			task := build()
 			res := any(anyTaskInvoke(task))
 			// v0.16.3 #469 — asSkyResponse below consumes the
 			// pending-stream-handler registry as part of restoring
@@ -9819,10 +10171,13 @@ func Middleware_withLogging(handler any) any {
 // expected credentials; on mismatch returns 401 with WWW-Authenticate.
 // WARNING: requires HTTPS in production — Basic sends credentials in the clear.
 func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) any {
-	eu := fmt.Sprintf("%v", expectedUser)
-	ep := fmt.Sprintf("%v", expectedPass)
+	eu := fmt.Sprintf("%v", stackShallow(expectedUser))
+	ep := fmt.Sprintf("%v", stackShallow(expectedPass))
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, _ := asSkyRequest(req)
 			authValue, _ := requestHeaderLookup(r.Headers, "Authorization")
 			authHeader, _ := authValue.(string)
@@ -9842,45 +10197,51 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 			if len(parts) != 2 {
 				return Ok[any, any](SkyResponse{Status: 401, Body: "invalid auth"})
 			}
-			// Constant-time compare to avoid timing side channels.
-			userOk := subtle.ConstantTimeCompare([]byte(parts[0]), []byte(eu)) == 1
-			passOk := subtle.ConstantTimeCompare([]byte(parts[1]), []byte(ep)) == 1
+			// Constant time, length included (basicAuthEqual).
+			userOk := basicAuthEqual(parts[0], eu)
+			passOk := basicAuthEqual(parts[1], ep)
 			if !(userOk && passOk) {
 				return Ok[any, any](SkyResponse{Status: 401, Body: "bad credentials"})
 			}
 			// v0.16.3 #468 — anyTaskInvoke handles typed SkyTask[E, A]
 			// via reflect-fallback; raw `task.(func() any)()` panicked
 			// on typed handlers.
-			task := SkyCall(handler, req)
+			task := build()
 			return any(anyTaskInvoke(task))
 		}
 	}
 }
 
+// basicAuthEqual compares a presented credential with the expected one in
+// constant time, the length included. subtle.ConstantTimeCompare returns at
+// once when the lengths differ, so comparing the raw strings told a client
+// how long the expected user name and password are. The SHA-256 digests are
+// always 32 bytes, so the compare takes the same time for every guess.
+// (rt.go is built for the wasm client too: crypto/sha256 and crypto/subtle
+// only.)
+func basicAuthEqual(got, want string) bool {
+	g := sha256.Sum256([]byte(got))
+	w := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(g[:], w[:]) == 1
+}
+
 // Middleware.withRateLimit : String -> Int -> Int -> Handler -> Handler
-// (name, capacity, refillPerSec, handler) — applies a per-IP token bucket
+// (name, capacity, refillPerSec, handler) — applies a per-client token bucket
 // limit using the named RateLimit bucket store. Clients over limit get 429.
 func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler any) any {
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, _ := asSkyRequest(req)
-			ip := ""
-			// Try X-Forwarded-For first (behind reverse proxy), then Remote.
-			if xff, _ := requestHeaderLookup(r.Headers, "X-Forwarded-For"); xff != nil && AsString(xff) != "" {
-				v := AsString(xff)
-				if idx := strings.Index(v, ","); idx > 0 {
-					ip = strings.TrimSpace(v[:idx])
-				} else {
-					ip = strings.TrimSpace(v)
-				}
-			}
-			if ip == "" {
-				if v, ok := requestHeaderLookup(r.Headers, "X-Real-Ip"); ok {
-					ip = AsString(v)
-				}
-			}
-			if ip == "" {
-				ip = "unknown"
+			// The client (client_ip.go): a forwarded address counts only
+			// from a trusted proxy. Before v0.32.6 the leftmost
+			// X-Forwarded-For entry was the key, so a client chose its own
+			// bucket with each request.
+			ip := "unknown"
+			if skyRequestHasPeer(r) {
+				ip = rateLimitKeyOfSky(r)
 			}
 			allowed := RateLimit_allow(name, ip, capacity, refillPerSec).(bool)
 			if !allowed {
@@ -9893,7 +10254,7 @@ func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler 
 			// v0.16.3 #468 — anyTaskInvoke handles typed SkyTask[E, A]
 			// via reflect-fallback; raw `task.(func() any)()` panicked
 			// on typed handlers.
-			task := SkyCall(handler, req)
+			task := build()
 			return any(anyTaskInvoke(task))
 		}
 	}
@@ -9908,7 +10269,7 @@ func Server_getCookie(name any, req any) any {
 	if r.Cookies == nil {
 		return Nothing[any]()
 	}
-	v, has := r.Cookies[fmt.Sprintf("%v", name)]
+	v, has := r.Cookies[fmt.Sprintf("%v", stackShallow(name))]
 	if !has {
 		return Nothing[any]()
 	}
@@ -9924,7 +10285,7 @@ type SkyCookie struct {
 // Server.cookie : String -> String -> Cookie
 // Build an opaque cookie value (safe HttpOnly + SameSite=Lax defaults).
 func Server_cookie(name any, value any) any {
-	return SkyCookie{Name: fmt.Sprintf("%v", name), Value: fmt.Sprintf("%v", value)}
+	return SkyCookie{Name: fmt.Sprintf("%v", stackShallow(name)), Value: fmt.Sprintf("%v", stackShallow(value))}
 }
 
 // ── Audit P1-5: production-mode hardening ────────────────────
@@ -10022,8 +10383,11 @@ func generateCsrfToken() string {
 // Server.formValue : String -> Request -> String
 func Server_formValue(key any, req any) any {
 	if r, ok := asSkyRequest(req); ok {
-		if r.Form != nil {
-			if v, ok2 := r.Form[fmt.Sprintf("%v", key)]; ok2 {
+		// requestFormFields (uploads.go): a typed handler's Request record
+		// has no form field, so the form is recovered from its body or its
+		// upload set (v0.32.6).
+		if form := requestFormFields(r); form != nil {
+			if v, ok2 := form[fmt.Sprintf("%v", stackShallow(key))]; ok2 {
 				return v
 			}
 		}
@@ -10050,7 +10414,7 @@ func Server_path(req any) any {
 // Server.group : prefix -> routes -> Route
 // Prepends prefix to every route's path.
 func Server_group(prefix any, routes any) any {
-	pStr := fmt.Sprintf("%v", prefix)
+	pStr := fmt.Sprintf("%v", stackShallow(prefix))
 	var out []any
 	if xs, ok := routes.([]any); ok {
 		for _, rt := range xs {
@@ -10103,7 +10467,7 @@ func Server_withHeader(name any, value any, resp any) any {
 	if !ok {
 		return resp
 	}
-	return withResponseHeader(r, fmt.Sprintf("%v", name), fmt.Sprintf("%v", value))
+	return withResponseHeader(r, fmt.Sprintf("%v", stackShallow(name)), fmt.Sprintf("%v", stackShallow(value)))
 }
 
 // withResponseHeader returns r with one header set, on a copy of its headers
@@ -10125,7 +10489,7 @@ func withResponseHeader(r SkyResponse, name, value string) SkyResponse {
 // Server.any : String -> Handler -> Route
 // Matches any HTTP method on the given path.
 func Server_any(path any, handler any) any {
-	return SkyRoute{Method: "*", Path: fmt.Sprintf("%v", path), Handler: handler}
+	return SkyRoute{Method: "*", Path: fmt.Sprintf("%v", stackShallow(path)), Handler: handler}
 }
 
 // Server_static returns a Route that serves files from `dir` under
@@ -10144,7 +10508,7 @@ func Server_any(path any, handler any) any {
 //     not an error here — the listing-or-deny behaviour is the
 //     stdlib's.
 func Server_static(urlPrefix any, dir any) any {
-	prefix := fmt.Sprintf("%v", urlPrefix)
+	prefix := fmt.Sprintf("%v", stackShallow(urlPrefix))
 	if prefix == "" || prefix[0] != '/' {
 		prefix = "/" + prefix
 	}
@@ -10154,7 +10518,7 @@ func Server_static(urlPrefix any, dir any) any {
 	return SkyRoute{
 		Method:    "GET",
 		Path:      prefix,
-		StaticDir: fmt.Sprintf("%v", dir),
+		StaticDir: fmt.Sprintf("%v", stackShallow(dir)),
 		// Handler stays nil — the dispatch path checks StaticDir
 		// FIRST and never reaches the handler call site for a
 		// static route.
@@ -10170,7 +10534,7 @@ func Server_static(urlPrefix any, dir any) any {
 // deep-link SSRs the app's NotFound page (booting the wasm shell), while real
 // assets (wasm_exec.js, main.<hash>.wasm) are served as files.
 func Server_staticNotFound(urlPrefix any, dir any, handler any) any {
-	prefix := fmt.Sprintf("%v", urlPrefix)
+	prefix := fmt.Sprintf("%v", stackShallow(urlPrefix))
 	if prefix == "" || prefix[0] != '/' {
 		prefix = "/" + prefix
 	}
@@ -10180,7 +10544,7 @@ func Server_staticNotFound(urlPrefix any, dir any, handler any) any {
 	return SkyRoute{
 		Method:    "GET",
 		Path:      prefix,
-		StaticDir: fmt.Sprintf("%v", dir),
+		StaticDir: fmt.Sprintf("%v", stackShallow(dir)),
 		Handler:   nil,
 		NotFound:  handler,
 	}
@@ -10204,7 +10568,7 @@ func Server_staticNotFound(urlPrefix any, dir any, handler any) any {
 func SkyFfiRecover(out *any) func() {
 	return func() {
 		if r := recover(); r != nil {
-			*out = Err[any, any](ErrFfi(fmt.Sprintf("panic: %v", r)))
+			*out = Err[any, any](ErrFfi(fmt.Sprintf("panic: %v", stackShallow(r))))
 		}
 	}
 }
@@ -10226,7 +10590,7 @@ func SkyFfiRecover(out *any) func() {
 func SkyFfiRecoverT[A any](out *SkyResult[any, A]) func() {
 	return func() {
 		if r := recover(); r != nil {
-			*out = Err[any, A](ErrFfi(fmt.Sprintf("panic: %v", r)))
+			*out = Err[any, A](ErrFfi(fmt.Sprintf("panic: %v", stackShallow(r))))
 		}
 	}
 }
@@ -10237,7 +10601,7 @@ func SkyFfiArg_string(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // SkyFfiArg_int coerces a Sky-side any to a Go int. Handles the common
@@ -10261,7 +10625,7 @@ func SkyFfiArg_bytes(v any) []byte {
 		}
 		return out
 	}
-	return []byte(fmt.Sprintf("%v", v))
+	return []byte(fmt.Sprintf("%v", stackShallow(v)))
 }
 
 // SkyFfiRet_bytes wraps a Go []byte as a Sky []any of int codepoints so
@@ -10354,7 +10718,11 @@ func SkyFfiFieldSet(value any, recv any, field string) any {
 		if vv.Type().AssignableTo(f.Type()) {
 			f.Set(vv)
 		} else if vv.Type().ConvertibleTo(f.Type()) && nominalContainerConversion(vv.Type(), f.Type()) {
-			f.Set(vv.Convert(f.Type()))
+			cv, why := convertValueOrErr(vv, f.Type())
+			if why != "" {
+				return Err[any, any](ErrFfi(field + ": " + why))
+			}
+			f.Set(cv)
 		} else {
 			return Err[any, any](ErrFfi(field + ": value type incompatible with field"))
 		}
@@ -10373,6 +10741,7 @@ func SkyFfiFieldSet(value any, recv any, field string) any {
 //	false → wrap pure result in Ok (or bare list for multi-return)
 //	true  → last Go return must be error; Ok(prefix)/Err on non-nil
 func SkyFfiReflectCall(fn reflect.Value, hasError bool, args []any) any {
+	StackGuard()
 	if !fn.IsValid() || fn.Kind() != reflect.Func {
 		return Err[any, any](ErrFfi("SkyFfiReflectCall: not a function value"))
 	}
@@ -10398,7 +10767,11 @@ func SkyFfiReflectCall(fn reflect.Value, hasError bool, args []any) any {
 		v := reflect.ValueOf(a)
 		if v.Type() != pt {
 			if v.Type().ConvertibleTo(pt) && nominalContainerConversion(v.Type(), pt) {
-				v = v.Convert(pt)
+				cv, why := convertValueOrErr(v, pt)
+				if why != "" {
+					return Err[any, any](ErrFfi(fmt.Sprintf("argument %d: %s", i+1, why)))
+				}
+				v = cv
 			} else if pt.Kind() == reflect.Interface && v.Type().Implements(pt) {
 				// fine — reflect will accept an interface-satisfying value
 			}
@@ -10468,6 +10841,7 @@ func unpackReflectResults(results []reflect.Value, hasError bool) any {
 // cannot statically prove the callee is a direct Go func (e.g. lambda params,
 // record-field-of-func-type, let-bound closures).
 func SkyCall(f any, args ...any) any {
+	StackGuard()
 	if f == nil {
 		return nil
 	}
@@ -10510,6 +10884,14 @@ func SkyCall(f any, args ...any) any {
 	}
 	nin := rv.Type().NumIn()
 	if nin == len(args) && !rv.Type().IsVariadic() {
+		return skyCallDirect(rv, args)
+	}
+	// A variadic kernel with fixed parameters (`Http_request(req any, rest
+	// ...any)`) has the Sky arity of its fixed parameters: applied to that
+	// many arguments it is called. It used to be curried for one more
+	// argument, so a first-class use (`Task.andThen Http.request`) handed
+	// the Task interpreter a func(any) any instead of a Task.
+	if k := skyFixedArity(rv.Type()); k != nin && len(args) == k {
 		return skyCallDirect(rv, args)
 	}
 	if nin == 0 {
@@ -10555,6 +10937,7 @@ func isStructuralNarrowCandidate(src, target reflect.Kind) bool {
 }
 
 func skyCallDirect(rv reflect.Value, args []any) any {
+	StackGuard()
 	vals := make([]reflect.Value, len(args))
 	fnType := rv.Type()
 	for i, a := range args {
@@ -10576,7 +10959,7 @@ func skyCallDirect(rv reflect.Value, args []any) any {
 			// Numeric widening / same-kind reinterpret. Whitelist gated
 			// to avoid Go's surprise int→string ASCII reinterpret etc.
 			// (See rt.Coerce for the same rule.)
-			vals[i] = av.Convert(pt)
+			vals[i] = convertValue(av, pt)
 		case isSkyTaskType(pt):
 			// A typed Task parameter: a kernel thunk (or a SkyTask of
 			// another instantiation) converts by the one Task rule.
@@ -10643,7 +11026,7 @@ func skyCallDirect(rv reflect.Value, args []any) any {
 			// `Unexpected` bucket with the raw message is used.
 			panic(fmt.Sprintf(
 				"rt.skyCallDirect: argument %d type mismatch — function expects %v, got %T (%v)",
-				i, pt, a, a))
+				i, pt, stackShallow(a), stackShallow(a)))
 		}
 	}
 	out := rv.Call(vals)
@@ -10664,6 +11047,7 @@ func skyCallDirect(rv reflect.Value, args []any) any {
 // multi-result targets — so the caller falls through to its normal diagnostic
 // instead of this producing a subtly wrong function.
 func adaptSkyFuncValue(fn reflect.Value, target reflect.Type) reflect.Value {
+	StackGuard()
 	if target.IsVariadic() || target.NumOut() > 1 {
 		return reflect.Value{}
 	}
@@ -10684,7 +11068,7 @@ func adaptSkyFuncValue(fn reflect.Value, target reflect.Type) reflect.Value {
 			// cannot hold. Surface it rather than papering over it.
 			panic(fmt.Sprintf(
 				"rt.adaptSkyFuncValue: adapted function returned %T (%v), "+
-					"which does not fit the declared result type %v", res, res, ot))
+					"which does not fit the declared result type %v", stackShallow(res), stackShallow(res), ot))
 		}
 		return []reflect.Value{out}
 	})
@@ -10709,7 +11093,7 @@ func skyValueAsType(v any, t reflect.Type) reflect.Value {
 	case t.Kind() == reflect.Interface && rv.Type().Implements(t):
 		return rv
 	case rv.Type().ConvertibleTo(t) && safeReflectConvert(rv.Kind(), t.Kind()) && nominalContainerConversion(rv.Type(), t):
-		return rv.Convert(t)
+		return convertValue(rv, t)
 	case rv.Kind() == reflect.Func && t.Kind() == reflect.Func:
 		return adaptSkyFuncValue(rv, t)
 	}
@@ -10722,6 +11106,7 @@ func skyValueAsType(v any, t reflect.Type) reflect.Value {
 }
 
 func skyCallOne(f any, arg any) any {
+	StackGuard()
 	if f == nil {
 		return nil
 	}
@@ -10739,6 +11124,11 @@ func skyCallOne(f any, arg any) any {
 			return nil
 		}
 		return out[0].Interface()
+	}
+	if skyFixedArity(rv.Type()) == 1 && nin == 2 {
+		// A variadic kernel with one fixed parameter: one argument is the
+		// whole Sky application (see SkyCall).
+		return skyCallDirect(rv, []any{arg})
 	}
 	if nin > 1 {
 		// Multi-arg Go function called with a single arg — Sky semantics
@@ -10792,8 +11182,19 @@ func skyCallOne(f any, arg any) any {
 // dispatch normally; the arg-conversion logic in skyCallDirect handles
 // the typed param coercion when we finally have enough args to call
 // the underlying reflect.Value.
+// skyFixedArity is the Sky arity of a Go function value: its parameter
+// count, or for a variadic function with fixed parameters, the fixed ones
+// (the trailing `...any` carries optional Go-side arguments no Sky call
+// passes). A variadic function with no fixed parameter keeps NumIn.
+func skyFixedArity(t reflect.Type) int {
+	if t.IsVariadic() && t.NumIn() >= 2 {
+		return t.NumIn() - 1
+	}
+	return t.NumIn()
+}
+
 func curryRemainingArgs(rv reflect.Value, captured []any) any {
-	nin := rv.Type().NumIn()
+	nin := skyFixedArity(rv.Type())
 	return func(next any) any {
 		all := append(append([]any{}, captured...), next)
 		if len(all) >= nin {
@@ -10859,6 +11260,7 @@ func unionPayload(v any, rv reflect.Value, tag int) ([]any, bool) {
 // caller goes on to tuples and records); ok is false when b is not one, or a
 // payload pair cannot be ordered.
 func cmpUnion(a, b any, va, vb reflect.Value) (c int, ok bool, isADT bool) {
+	StackGuard()
 	ta, oka := unionTag(a, va)
 	if !oka {
 		return 0, false, false
@@ -10900,6 +11302,7 @@ func isTupleStruct(t reflect.Type) bool {
 // the field names (the Go field order is an emission detail). Both must have
 // the same exported field names.
 func cmpRecordStructs(va, vb reflect.Value) (int, bool) {
+	StackGuard()
 	names := func(v reflect.Value) ([]string, bool) {
 		t := v.Type()
 		out := make([]string, 0, t.NumField())
@@ -10938,6 +11341,7 @@ func cmpRecordStructs(va, vb reflect.Value) (int, bool) {
 // field in the order of the names. Records with different fields do not
 // order.
 func cmpRecordMaps(a, b map[string]any) (int, bool) {
+	StackGuard()
 	if len(a) != len(b) {
 		return 0, false
 	}

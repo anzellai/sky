@@ -378,6 +378,67 @@ refuses to save them, and the raw bytes leave only as a `Secret`
 (`secretKeyToBytes`), so reading them still needs the greppable
 `Secret.reveal`. Public keys print as base64.
 
+### `Std.Crypto.Kx.Hybrid` — post-quantum hybrid key encapsulation (v0.32.6)
+
+The X-Wing KEM (draft-connolly-cfrg-xwing-kem-11): ML-KEM-768 (FIPS 203) and
+X25519, combined with SHA3-256. The shared secret stays secret while either
+part is unbroken. Use it for a secret that must stay safe for years, also
+against an attacker who records the traffic now and decrypts it later with a
+quantum computer ("harvest now, decrypt later"): long-lived file or backup
+keys, keys wrapped for a device, stored end-to-end messages. For a short,
+ephemeral exchange `Std.Crypto.Kx` (X25519, 32-byte keys) is still the small
+choice. TLS already uses the hybrid `X25519MLKEM768` key exchange.
+
+```elm
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Bytes as Bytes
+import Sky.Core.Crypto as Crypto
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Std.Crypto.Kdf as Kdf
+import Std.Crypto.Kx.Hybrid as Hybrid
+import Std.Log as Log
+
+
+main : Task Error ()
+main =
+    let
+        recipient <- Hybrid.keypair ()
+        -- the sender knows only the recipient's public key
+        sent <- Hybrid.encapsulate recipient.publicKey
+        key <- Task.fromResult (Kdf.derive "" "my-app v1 backup key" 32 sent.shared)
+        sealed <- Crypto.xchachaSeal key "the backup"
+        -- the recipient gets sent.ciphertext and sealed
+        shared <- Task.fromResult (Hybrid.decapsulate recipient.secretKey sent.ciphertext)
+        key2 <- Task.fromResult (Kdf.derive "" "my-app v1 backup key" 32 shared)
+        plain <- Task.fromResult (Crypto.xchachaOpen key2 sealed)
+    in
+    Log.println ("opened: " ++ plain ++ ", ciphertext " ++ String.fromInt (Bytes.length sent.ciphertext) ++ " bytes")
+```
+
+| Function | Type | Notes |
+|---|---|---|
+| `Hybrid.keypair` | `() -> Task Error Hybrid.KeyPair` | `{ secretKey, publicKey }`, fresh |
+| `Hybrid.publicKey` | `Hybrid.SecretKey -> Hybrid.PublicKey` | |
+| `Hybrid.encapsulate` | `Hybrid.PublicKey -> Task Error Hybrid.Encapsulated` | `{ ciphertext, shared }`: 1120 bytes to send, a 32-byte `Secret` to keep. Err on a low-order X25519 part |
+| `Hybrid.decapsulate` | `Hybrid.SecretKey -> String -> Result Error Secret` | Err on a wrong length or a low-order X25519 part. A changed ciphertext is **not** an Err: it gives a different secret (ML-KEM implicit rejection), so the AEAD that uses the key fails to open |
+| `Hybrid.secretKeyFromBytes` / `secretKeyToBytes` | `Secret` ↔ `Hybrid.SecretKey` | The 32-byte seed |
+| `Hybrid.publicKeyFromBytes` / `publicKeyFromBase64` | `String -> Result Error Hybrid.PublicKey` | 1216 bytes; Err on a wrong length or an ML-KEM key FIPS 203 refuses |
+| `Hybrid.publicKeyToBytes` / `publicKeyToBase64` | `Hybrid.PublicKey -> String` | |
+
+Sizes: public key 1216 bytes, ciphertext 1120 bytes, secret key 32 bytes,
+shared secret 32 bytes. Every refusal is `InvalidInput` with the domain
+`"crypto"` (codes `WrongLength`, `InvalidPublicKey`, `LowOrderPoint`). The
+draft does not check for a low-order X25519 part; Sky refuses it, as
+`Std.Crypto.Kx` and Go's `crypto/hpke` do. The check reads only public bytes,
+and an honest X-Wing peer never sends one. `Hybrid.SecretKey` redacts itself
+like `Kx.SecretKey`. The primitives are Go's `crypto/mlkem`, `crypto/ecdh` and
+`crypto/sha3`, tested against the draft's vectors byte for byte. It runs in
+the Sky.Spa client under `App.withClientCrypto`. For a session, not a single
+key, use the hybrid Noise handshake below (`Noise.initiatorHybrid`).
+
 ### `Std.Crypto.Noise` — authenticated encrypted sessions
 
 `Noise_IK_25519_ChaChaPoly_SHA256`: two messages set up a mutually
@@ -395,6 +456,35 @@ nonce. Tested against the cacophony IK vectors. See `sky doc Std.Crypto.Noise`.
 `Blake2s`) and speak `Noise_IK_25519_ChaChaPoly_BLAKE2s` with `Blake2s` (the
 hash WireGuard-family peers use). `Noise.protocolName` gives the protocol name
 of a suite. Both sides must use the same suite.
+
+**Hybrid post-quantum mode (v0.32.6).** `Noise.initiatorHybrid suite key
+serverPub prologue` / `Noise.responderHybrid suite key prologue` speak
+`Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256` (or `_BLAKE2s`): the IK pattern
+with the `hfs` modifier of the Noise extension "KEM-based Hybrid Forward
+Secrecy for Noise" (revision 1), and X-Wing (`Std.Crypto.Kx.Hybrid`,
+ML-KEM-768 + X25519) as the KEM:
+
+```
+<- s
+...
+-> e, es, e1, s, ss
+<- e, ee, ekem1, se
+```
+
+The initiator sends a fresh X-Wing public key in message 1 (encrypted), the
+responder encapsulates to it in message 2 (encrypted), and the X-Wing secret
+is mixed into the session keys. A recorded session stays secret while X25519
+or ML-KEM-768 holds ("harvest now, decrypt later"). Authentication is still
+the X25519 static keys, so the keys, `peer` and every later step are the same
+as the classical mode. Both sides must choose hybrid mode and the same suite:
+a hybrid side and a classical side never complete a handshake (the first
+`readMessage` is an `Err`). Message 1 is 1232 bytes longer, message 2 1136
+bytes longer. `Noise.hybridProtocolName` gives the name. It runs in the
+Sky.Spa client under `App.withClientCrypto`. The classical `initiator` /
+`responder` are unchanged byte for byte. No published hybrid vector set uses
+X-Wing, so the transcript is pinned by Sky's own vectors
+(`runtime-go/rt/testdata/noise/`), and the classical parts by the cacophony
+vectors.
 
 ### `Std.Crypto.Cpace` — password-authenticated key exchange (EXPERIMENTAL, awaiting external review)
 
@@ -489,22 +579,27 @@ payload = Jwt.decode (Jwt.hs256 secret) now token
 -- → Result Error String (the verified payload JSON)
 ```
 
-`encode` / `decode` support `HS256` (HMAC) and `RS256` (RSA — what
-GitHub Apps and service accounts sign with). `decode` verifies the
-signature *and* the `exp` / `nbf` claims against the `now` you pass
-(unix seconds), then returns the payload JSON — decode it further
-with `Sky.Core.Json.Decode`.
+`encode` / `decode` support `HS256` (HMAC), `RS256` (RSA, what GitHub Apps
+and service accounts sign with) and `EdDSA` (Ed25519). `decode` checks that
+the header `alg` is the algorithm you pass, verifies the signature, requires
+`exp`, and checks `exp` / `nbf` against the `now` you pass (unix seconds).
+It then returns the payload JSON. Decode it further with
+`Sky.Core.Json.Decode`. `decodeWith` adds `aud` / `iss` checks and a clock
+skew leeway. Since v0.32.6 an HS256 secret must be at least 32 bytes and an
+RSA key at least 2048 bits.
 
 | Function | Type | Notes |
 |---|---|---|
-| `Jwt.hs256` | `Secret -> Algorithm` | HMAC-SHA256; the shared secret |
-| `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`. Verify with `Jwt.rs256Verify` (the public key, a `String`) |
+| `Jwt.hs256` | `Secret -> Algorithm` | HMAC-SHA256; the shared secret, at least 32 bytes |
+| `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`, at least 2048 bits (under 3072 it logs a warning once: make new keys 3072 bits). Verify with `Jwt.rs256Verify` (the public key, a `String`) |
+| `Jwt.eddsa` | `Sign.SecretKey -> Algorithm` | Ed25519; the `Std.Crypto.Sign` secret key, to `encode`. Verify with `Jwt.eddsaVerify` (a `Sign.PublicKey`) |
 | `Jwt.claims` | `Claims` | An empty claim set |
 | `Jwt.issuer` / `subject` / `audience` / `jwtId` | `String -> Claims -> Claims` | Registered string claims (`iss`/`sub`/`aud`/`jti`) |
 | `Jwt.expiresAt` / `notBefore` / `issuedAt` | `Int -> Claims -> Claims` | Registered time claims (`exp`/`nbf`/`iat`), unix seconds |
 | `Jwt.withClaim` | `String -> JsonEnc.Value -> Claims -> Claims` | Any custom claim |
 | `Jwt.encode` | `Algorithm -> Claims -> Result Error String` | Sign a token |
-| `Jwt.decode` | `Algorithm -> Int -> String -> Result Error String` | Verify signature + `exp`/`nbf`; → payload JSON |
+| `Jwt.decode` | `Algorithm -> Int -> String -> Result Error String` | Verify header `alg`, signature, `exp` (required) and `nbf`; → payload JSON |
+| `Jwt.decodeWith` | `DecodeOptions -> Algorithm -> Int -> String -> Result Error String` | `decode` with `aud` / `iss` checks, `requireExpiry` and a leeway (0 to 300 s) |
 
 ### `Encoding` — base64, base32, URL, hex
 
@@ -951,12 +1046,14 @@ update msg model =
 | `Cmd.none` | `Cmd msg` | No-op |
 | `Cmd.perform` | `Task err a -> (Result err a -> msg) -> Cmd msg` | Run task, dispatch result as Msg |
 | `Cmd.batch` | `List (Cmd msg) -> Cmd msg` | Concurrent batch |
-| `Cmd.publish` | `String -> any -> Cmd msg` | Broadcast payload to every Sky.Live session subscribed to topic — see [skylive/pubsub.md](skylive/pubsub.md) |
+| `Cmd.publish` | `String -> any -> Cmd msg` | Broadcast payload to every Sky.Live session subscribed to topic (a literal or top-level constant topic; a computed one is `[E2019]`) — see [skylive/pubsub.md](skylive/pubsub.md) |
+| `Cmd.publishTo` | `Topic a -> a -> Cmd msg` | Publish to a typed topic (`Std.PubSub.topic` / `member`); the topic's codec writes the payload (v0.32.6) |
 | `Cmd.toIsland` | `String -> String -> Json.Encode.Value -> Cmd msg` | Send a command (island id, name, JSON payload) to a widget island's `command` handler, after the update — see [Widget islands](skyui/overview.md#widget-islands--third-party-js-widgets) |
 | `Sub.none` | `Sub msg` | No subscription |
 | `Sub.every` | `Int -> msg -> Sub msg` | Dispatch `msg` every N ms |
 | `Sub.everyWithTime` | `Int -> (Int -> msg) -> Sub msg` | `Sub.every` whose Msg carries the tick's time (epoch ms): a tick is a wake-up, not a clock |
 | `Sub.subscribeTopic` | `String -> (any -> msg) -> Sub msg` | Receive pub/sub broadcasts on topic; decoder turns payload into a Msg |
+| `Sub.subscribeTo` | `Topic a -> (Result Error a -> msg) -> Sub msg` | Receive a typed topic's payloads, read by its codec (v0.32.6) |
 | `Sub.onFragment` | `(String -> msg) -> Sub msg` | Receive the URL fragment (after `#`) at load and on every change, on Sky.Live, Sky.Spa and the `Std.App` web targets |
 | `Sub.onQuery` | `(Dict String String -> msg) -> Sub msg` | Receive the URL query string, parsed as `Http.parseQuery` does, at load (when not empty) and on every change (a `sky-nav` link, `Nav.pushUrl` / `replaceUrl`, Back / Forward); untrusted input |
 | `Sub.onBreakpoint` | `List Int -> (Int -> msg) -> Sub msg` | Receive the largest listed width the viewport is at least (0 below all), at load and only when a resize crosses one of the widths (never one Msg per pixel) |
@@ -1075,6 +1172,29 @@ full record literal adds `minRemaining = 0`. `Http.Stream.open` reads the
 deadline and `minRemaining` the same way for its open; the stream it returns
 is not bound by the deadline, and `Http.Stream.forEachChunk` stops at the
 deadline of the task that reads it.
+
+**Egress (v0.32.6).** Every outbound request (also `Http.Stream`,
+`WebSocket.connect` and `Std.Ai`) is checked on the address it really
+connects to, after DNS, at connect time and after each redirect. A cloud
+metadata or link-local address (169.254.0.0/16, fe80::/10, fd00:ec2::254,
+100.100.100.200) is always refused, with no opt-out.
+Private addresses are allowed, unless the request has `Http.publicOnly` or the
+operator set `SKY_HTTP_EGRESS=public`; `Http.allowPrivate` keeps them open
+under that variable. A refusal is `PermissionDenied` with the domain failure
+`"http"` / `"EgressRefused"`. A redirect to another origin drops
+`Authorization`, `Cookie`, `Proxy-Authorization` and the headers `withBearer`
+and `withApiKey` set. Use `publicOnly` for a URL a user gives you:
+
+```elm
+preview url =
+    Http.defaultRequest url
+        |> Http.publicOnly
+        |> Http.withTimeout 5000
+        |> Http.request
+```
+
+`HttpRequest` gained the `egress : HttpEgress` field in v0.32.6, so a full
+record literal adds `egress = Http.defaultEgress`.
 
 Pair with `Task.retryWith` for flaky upstreams:
 
@@ -1548,7 +1668,7 @@ library; other systems return `Err Unavailable`.
 These are big enough to deserve their own pages:
 
 - **[Std.Db overview](skydb/overview.md)** — SQLite + Postgres, one API
-- **[Std.Auth overview](skyauth/overview.md)** — bcrypt, JWT, register / login
+- **[Std.Auth overview](skyauth/overview.md)** — Argon2id, JWT, register / login
 - **[Std.Log](#stdlog)** — see below
 
 ### `Std.Codec` + `Std.Db.Store` — codec-driven persistence (v0.19)
@@ -1952,9 +2072,14 @@ compressed = Compression.gzip "large payload"
 
 Compression.zstdCompress payload    -- Task Error String
 Compression.zstdDecompress encoded  -- Task Error String
+Compression.gunzipWith { maxBytes = 256 * 1024 * 1024 } trusted  -- a larger limit
 ```
 
-`compress/gzip` (stdlib) + `klauspost/compress/zstd`.
+`compress/gzip` (stdlib) + `klauspost/compress/zstd`. `gunzip` and
+`zstdDecompress` stop at 64 MiB of output (v0.32.6), so a small compressed
+input cannot fill memory: past it the Task fails with `InvalidInput`, domain
+`"compression"`, code `"TooLarge"`. `gunzipWith { maxBytes }` sets another
+limit for one call.
 
 ### `Std.Image` — backend resize, thumbnail, trim, crop, colour to alpha and animated GIF
 
@@ -2080,6 +2205,8 @@ Xml.namespace node                              -- namespace URI ("" when none)
 Xml.attributes node                             -- List ( String, String )
 Xml.children node                               -- List Node (text nodes included)
 Xml.text node                                   -- all descendant text
+Xml.parseWithSource doc                         -- parse and keep the input (v0.32.6)
+Xml.sourceOf node                               -- Maybe String: the element's exact bytes
 
 type alias Entry = { title : String, href : String, updated : Maybe String }
 
@@ -2112,6 +2239,11 @@ carry becomes U+FFFD, a bad name character `_`); `XE.encodeStrict` returns an
 `Err` instead. Runs on the server; under `--target web:app` the split sends it
 to the backend, and the wasm client does not carry the parser (a call that
 reached it would be `Err Unavailable` with the code `server_only`). Cost: `parse` is O(n) time, O(nodes) memory.
+
+`Xml.sourceOf` is for signed XML (XML-DSig, SAML): check the signature over
+the bytes of the element you read, which come from the parser's own offsets,
+never from a search of the document, so a copy in a comment cannot stand in
+for it. `parseWithSource` reads UTF-8 (and US-ASCII) only.
 
 ### `Codec.toXml` / `Codec.fromXml` — a codec's value as XML
 
@@ -2254,7 +2386,15 @@ case Csv.parse "name,age\nAlice,30\nBob,25\n" of
 
 -- Stream a large file row-by-row:
 Csv.parseStreamFromFile "users.csv"    -- Task Error (List (List String))
+
+-- An export a person opens in a spreadsheet (v0.32.6):
+Csv.encodeSafe csv                     -- "=1+1" is written as "'=1+1"
 ```
+
+`Csv.encodeSafe` puts a `'` in front of a cell that starts with `=`, `+`, `-`,
+`@`, a tab or a carriage return, so Excel, LibreOffice and Google Sheets show
+it as text and never run it as a formula (CSV injection). Use it for every
+export that holds text a user typed.
 
 ### `Sky.Core.Random` — `range`, `weighted`, `shuffle`, seeded\*
 
@@ -2357,7 +2497,7 @@ token =
         )
 
 verified : Result Error String   -- raw JSON claims string
-verified = Auth.verifyTokenWithAlgorithm (Jwt.hs256 (Secret.fromString "secret")) now token
+verified = Auth.verifyTokenWithAlgorithm (Jwt.hs256 (Secret.fromString "a-secret-of-at-least-32-bytes-long")) now token
 ```
 
 ### `Std.Time` `*Utc` infallible companions
@@ -2572,7 +2712,7 @@ needs a name, because its port changes each run.
 | `Spa.reportRpcFailure` | `Error -> Cmd msg` | Log a real unhandled RPC failure; a handled client `Err` is never logged |
 
 **Sessions without cookies (v0.27).** `App.withSessionTransport HeaderToken`
-(`Live.withSessionTransport "header"`, or `SKY_LIVE_SESSION_TRANSPORT=header`)
+(`Live.withSessionTransport "header"`; code only since v0.32.6)
 carries the session in the `X-Sky-Session` header instead of the `sky_sid`
 cookie, for hosts that cannot keep cookies. Sky.Live only. See
 [the security model](skylive/architecture.md#sessions-without-cookies-the-header-transport).
@@ -2914,7 +3054,7 @@ Full reference, surface-coverage table, known limitations: [Sky.Ui overview](sky
 ```elm
 import Sky.Http.RateLimit as RateLimit
 
-if RateLimit.allow "login" clientIp 5 1 then
+if RateLimit.allow "login" (Server.clientIp req) 5 1 then
     handleLogin req
 else
     Task.succeed (Server.withStatus 429 (Server.text "too many attempts"))
@@ -2922,10 +3062,11 @@ else
 
 `allow : String -> String -> Int -> Int -> Bool` — try to consume
 one token from a token-bucket keyed by `(name, key)`. Arguments
-are `name` (limiter label), `key` (typically the client IP),
+are `name` (limiter label), `key` (typically `Server.clientIp req`),
 `capacity` (bucket size), `refillPerSec` (refill rate). Returns
 `True` when the request is allowed, `False` when the bucket is
-empty. For declarative wiring use `Middleware.withRateLimit`.
+empty. One limiter keeps at most 100 000 keys (least recently used
+first out). For declarative wiring use `Middleware.withRateLimit`.
 
 ### `Middleware` — composable handler wrappers
 
@@ -2937,7 +3078,7 @@ with `|>` or by nesting via `Server.use`.
 | `withCors` | `List String -> Handler -> Handler` — allowed-origin list |
 | `withLogging` | `Handler -> Handler` — `method path status duration` to stdout |
 | `withBasicAuth` | `String -> String -> Handler -> Handler` — `username password handler` |
-| `withRateLimit` | `String -> Int -> Int -> Handler -> Handler` — `key requestsPerWindow windowSeconds handler` (per-IP fixed window) |
+| `withRateLimit` | `String -> Int -> Int -> Handler -> Handler` — `key capacity refillPerSecond handler` (per-client token bucket on `Server.clientIp`: the peer, or the rightmost untrusted `X-Forwarded-For` hop from a trusted proxy. At most 100 000 clients per key.) |
 
 ```elm
 import Sky.Http.Middleware as Middleware
@@ -2980,6 +3121,13 @@ cross-origin page cannot read this server's `__sky_csrf` cookie, so it can
 never send the token (this is why `withCors` does not allow the `X-Sky-Csrf`
 header). Authenticate a cross-origin call with an `Authorization` header,
 which the CSRF guard exempts, or register the route with `Server.api`.
+
+On a `Server.api` / `App.api` route, a cross-site request that carries cookies
+and no `Authorization` header passes the origin check when the `withCors` that
+wraps THAT route lists its origin (v0.32.6). The list counts for its own route
+only: an origin listed on route A is refused with `403` on route B. Put
+`withCors` around the handler directly, or inside the runtime middlewares
+(`withLogging`, `withBasicAuth`, `withRateLimit`, `withCsrf`).
 
 #### CSRF protection + JSON/API clients
 
@@ -3260,8 +3408,9 @@ sign-out check pass. It is `Nothing` for no session,
 for a cookie that does not verify, and in a `Sky.Http.Server` program. Key a
 per-session rule on `load.session`, never on a raw cookie: a client can
 change its cookie to get a new quota. The operator
-variables `SKY_ADMISSION_RPC_LIMIT` and `SKY_ADMISSION_API_LIMIT` (a whole
-number, `0` for no limit) win over the code. Each refusal is counted in the
+variables `SKY_ADMISSION_RPC_LIMIT` and `SKY_ADMISSION_API_LIMIT` may only
+lower the code's limit, or set one where the code sets none (v0.32.6); `0`
+and a higher value are ignored. Each refusal is counted in the
 `sky_admission_refused_total` metric (labels `class`, `route`, `status`). The
 Sky.Spa client re-sends a `429` / `503` by itself after the `Retry-After`.
 The limits are fixed: an adaptive limit that follows latency is not provided.
@@ -3351,6 +3500,19 @@ a restart, is not shared between replicas, and cannot be stored in a
 Sky.Live model (the session store cannot save it). Two values are equal only
 when they are the same `Ref` / `Mutex` / `Queue`. `withLock` is not
 re-entrant. In a Sky.Spa app these calls run on the server.
+
+### `Std.Session` — server-only data for each session (v0.32.6)
+
+One typed record per web session, kept on the server and never sent to the
+browser. Declare it once with `App.withSessionState (Session.state codec
+fresh)` (or `Live.withSessionState`), then read it with `Session.get st` and
+change it with `Session.update f st` in a server arm. `get` gives the fresh
+value until the first write; `update` is atomic and returns the new value. A
+record is at most 16 KiB of JSON (`Session.withMaxBytes`), lives in the
+session store and ends with the session. Errors are in the domain `"session"`:
+`StoreUnavailable`, `TooLarge`, `Contended`, `NoSession`. The state type in
+the model, a `Msg` or a topic is `[E2020]`. See
+[skyspa/session-state.md](skyspa/session-state.md) and `sky doc Std.Session`.
 
 ### `Std.Breaker` — a circuit breaker for calls to another service (v0.30.0)
 

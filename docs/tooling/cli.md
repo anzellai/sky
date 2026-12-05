@@ -494,7 +494,15 @@ pass its path) and it runs, in order, stopping non-zero on the first failure:
    store fail at run time, so the gate stops it before a deploy. A `db` that
    is not a `Store.Project` is skipped with a note. Any other failure of the
    scratch build fails the step with the build error.
-4. **test** — every `tests/*.sky` suite passes.
+4. **audit** — `sky audit` over the Go the check step generated: no known
+   vulnerability that the app calls, none in a required Go module, and no
+   advisory against the Go toolchain's standard library
+   ([`audit.md`](audit.md)). It needs the network; an audit that could not
+   check fails the step. `--offline` fails it as "not checked",
+   `--skip-audit` leaves it out and prints that it did, and `--ignore
+   <ID>=<YYYY-MM-DD>:<reason>` sets a finding aside until a date, as in
+   `sky audit`.
+5. **test** — every `tests/*.sky` suite passes.
 
 ```sh
 sky verify           # gate the current project
@@ -516,6 +524,28 @@ the tests run as usual, and only the entry binary is skipped:
 In the **compiler repo** (a dir with `examples/`), `sky verify` instead builds
 AND runs every example — the runtime smoke sweep. `sky verify --help` documents
 both modes.
+
+### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]...`
+
+Builds the app, then checks each Go module the build generated (`sky-out/`,
+or `.skyapp/<target>/`, and a Sky.Spa app's backend and `js/wasm` frontend)
+with pinned govulncheck v1.10.0 and OSV-Scanner 2.7.1. It fails on a
+vulnerability the app calls, on a known vulnerability in any required module
+(the runtime's or a `sky add` one), and on an advisory against the standard
+library of the Go toolchain on PATH, and each line names the fix (the Go
+release to install, `sky add <module>@<version>`, or `sky upgrade`). It never
+passes without checking: no network, a module that does not load or a host
+with no pinned scanner fails as "NOT CHECKED". `--offline` checks nothing and
+exits 1; `--no-build` audits the last build. `--ignore <ID>=<YYYY-MM-DD>:<reason>`
+sets one advisory aside up to and including that day, printed as "ignored
+until <date>: <reason>"; past the date it fails the audit, naming the ignore
+(`sky verify` takes the same flag). The scanners are fetched once
+into `~/.cache/sky/audit/`, verified against the release gate's pins. See
+[`audit.md`](audit.md).
+
+```sh
+sky install && sky audit     # an app with `sky add` modules
+```
 
 ### `sky check [path]`
 
@@ -824,7 +854,7 @@ additions:
 | `subapp-bin-missing` | warn | `[subapp]` `bin = "..."` paths are executable |
 | `gitignore-secrets` / `gitignore-missing` | warn | in a git work tree, `.gitignore` lists `.sky/` (the dev console writes its secret to `.sky/console-token`, bare hex that secret scanners do not flag) and `.env`; `sky init` writes both, this catches a replaced or hand-written file |
 | `check-smoke` | info | reminder to run `sky check` when build is current |
-| `govulncheck-*` | info | flags govulncheck availability for Go-runtime CVE scanning |
+| `audit-failed` / `audit-stale` | error / warn | the last `sky audit` of this build (`sky-out/sky-audit.json`, read offline) failed or could not check / the build's `go.mod` changed since. A project never audited gets no finding; `sky verify` runs the audit |
 
 The Sky compiler repo also gets `mem-guard` (Info: running
 mem-guard.sh check) — gated to the compiler repo so user projects
@@ -915,6 +945,13 @@ On a slow runner, raise the limit with `--go-build-timeout <value>` (or
 value is whole seconds (`900`) or a whole number with a unit (`900s`, `15m`,
 `1h`). A value that does not parse stops the build with an error, it never
 falls back to the default. *(v0.29.0+)*
+
+The type checker stops a definition whose check takes more than 250 000 steps,
+and 64 more for each expression of the definition, with `[E2017]` "too complex to type-check" (a definition chain whose type
+doubles at each step, which used to run without limit). For a correct but very
+large program, raise it with `--check-budget <steps>` on `sky build`, `sky
+check` and `sky run`; `0` restores the default. There is no environment
+variable for it (`docs/errors/E2017-type-too-complex.md`). *(v0.32.6+)*
 
 When another process (a memory watchdog, `kill`) stops a build, sky says so. A
 child leg or `go build` stopped by a signal ends with a line such as `frontend
@@ -1015,6 +1052,7 @@ sky fuzz src/Main.sky --iters 500 --seed 42          # model no-panic net
 sky fuzz src/Main.sky --target web:app --iters 500   # + the differential split oracle
 sky fuzz src/Main.sky --unguided                     # fresh random sequences only
 sky fuzz src/Main.sky --coverage[=dir]               # + a run for `sky coverage report`
+sky fuzz src/Main.sky --target web:app --forge       # forged RPCs against the built backend
 ```
 
 The model net is coverage-guided by default: it counts the `case` arms each
@@ -1036,6 +1074,14 @@ the two agree — a free oracle that catches dropped read/write-set fields and
 This replaces the former `sky spa-diff-fuzz` verb. Exit `0` on PASS, non-zero on
 the first divergence or panic (reproducible with the same `--seed`). See
 [`testing.md`](testing.md#property-based-fuzzing--sky-fuzz---target-t).
+
+`--forge` (with a Sky.Spa client target) builds the app, runs its backend with
+a throwaway database and sends forged requests to every `/_rpc/<Msg>` route
+from a signed-out and a second signed-in session. It fails on an effect the
+honest request did not make, on any effect of a non-public route for a
+signed-out caller, and on another session's canary in a reply. `--iters` is
+the rounds per route (default 3), `--forge-budget <s>` the time budget (300).
+See [`testing.md`](testing.md#forged-requests--sky-fuzz---target-webapp---forge-v0326).
 
 ## Configuration
 

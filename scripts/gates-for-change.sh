@@ -100,13 +100,16 @@ spa_e2e() {
     add 60 "e2e: Sky.Spa tuple-list step cost and reference semantics" "scripts/spa-step-cost-tuple-e2e.sh"
     add 60 "e2e: Sky.Spa restore" "scripts/spa-restore-e2e.sh"
     add 60 "e2e: Sky.Spa stale handlers" "scripts/spa-stale-handler-e2e.sh"
+    add 60 "e2e: Sky.Spa deep recursion is the classified RecursionLimit" "scripts/spa-deep-recursion-e2e.sh"
     add 60 "e2e: Sky.Spa RPC consistency" "scripts/spa-rpc-consistency-e2e.sh"
     add 60 "e2e: Sky.Spa examples" "scripts/spa-examples-e2e.sh"
     add 60 "e2e: Sky.Spa sign-out ends the signed session" "scripts/session-revocation-e2e.sh"
+    add 60 "e2e: Std.Session state never reaches browser storage" "scripts/session-state-browser-e2e.sh"
     add 60 "e2e: Sky.Spa + Sky.Live DOM identity" "scripts/spa-vdom-identity-e2e.sh"
     add 60 "e2e: Std.Ui forms" "scripts/ui-forms-e2e.sh"
     add 60 "e2e: strict Content-Security-Policy" "scripts/csp-e2e.sh"
     add 50 "harness: spa-diff-fuzz" "$HARNESS --only spa-diff-fuzz"
+    add 50 "harness: spa-forge (forged RPCs)" "$HARNESS --only spa-forge"
 }
 
 web_e2e() {
@@ -123,8 +126,8 @@ compiler_core() {
     add 40 "corpus gates: roundtrip / resolve / infer / reject / repro / stdlib-bodies" \
         "for g in roundtrip resolve infer reject repro stdlib-bodies; do $XTASK \$g || exit 1; done"
     add 45 "coerce-floor (runtime-narrowing floor)" "$XTASK coerce-floor"
-    add 50 "harness T1: shared-world + corpus gates" \
-        "$HARNESS --only shared-world,corpus-manifest,corpus-reject,corpus-emit-shape"
+    add 50 "harness T1: shared-world + corpus gates + ill-typed generator" \
+        "$HARNESS --only shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,illtyped"
     add 50 "harness T2: behavioural corpus (all four shard gates)" \
         "$HARNESS --tier t2 --only corpus-1,corpus-2,corpus-3,corpus-4"
     add 55 "codegen build + run of every example (build-run)" "$XTASK build-run --all --run"
@@ -242,6 +245,8 @@ while IFS= read -r f; do
             web_e2e ;;
         runtime-go/*)
             add 20 "go test ./rt/... (-p 1)" "(cd runtime-go && go test -p 1 -count=1 ./rt/...)"
+            add 21 "runtime stack guards (tools/stackguard-lint)" \
+                "(cd tools/stackguard-lint && go run . ../../runtime-go)"
             needs_compiler
             web_e2e
             add 58 "stdlib conformance" "scripts/conformance.sh" ;;
@@ -323,6 +328,11 @@ while IFS= read -r f; do
             add 58 "stdlib conformance" "scripts/conformance.sh" ;;
         scripts/doc-examples.sh)
             add 62 "live-docs examples" "scripts/doc-examples.sh" ;;
+        tools/stackguard-lint/*)
+            # The runtime's stack-guard lint (v0.32.6 C4): run it.
+            add 20 "go vet tools/stackguard-lint" "(cd tools/stackguard-lint && go vet .)"
+            add 21 "runtime stack guards (tools/stackguard-lint)" \
+                "(cd tools/stackguard-lint && go run . ../../runtime-go)" ;;
         tools/gen-time-zones/*)
             # The generator of runtime-go/rt/time_zone_names.go. The rt test
             # TestTimeZoneNames_MatchToolchainData checks its output.

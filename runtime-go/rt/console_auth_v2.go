@@ -28,14 +28,15 @@ package rt
 // shareable URLs.
 //
 // The hardened URL-handshake (existing console_auth.go) keeps the
-// SkyDeploy iframe pattern working but adds:
+// a private deploy platform iframe pattern working but adds:
 //   - one-shot JTI via sync.Map (replays denied)
 //   - aud-claim match against the runtime's build commit hash
-//   - opt-in via SKY_CONSOLE_EMBED_ORIGIN — unset → URL handshake
+//   - opt-in via App.withConsoleEmbedOrigin (code only since v0.32.6) — unset → URL handshake
 //     entirely disabled. Closes the cookie/JWT confusion attack
 //     surface from the v0.16 design debate.
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -43,6 +44,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -149,6 +151,7 @@ func (g *consoleCookieRegistry) get(id string) (int64, bool) {
 // put stores v for id. expiresAt maps an entry to the unix time its
 // cookie expires; expired entries are pruned when the table is full.
 func (g *consoleCookieRegistry) put(id string, v int64, expiresAt func(int64) int64) {
+	StackGuard()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.m == nil {
@@ -460,6 +463,7 @@ func ResetConsoleAuthStateForTesting() {
 // mode reuses the same signing key for its post-callback session
 // cookie (no second secret to provision).
 func deriveConsoleSigningKey() []byte {
+	StackGuard()
 	secret := strings.TrimSpace(os.Getenv("SKY_CONSOLE_TOKEN"))
 	// An operator-set SKY_CONSOLE_TOKEN is the shared secret of the whole
 	// deployment. Every process that holds it must accept the cookie any of
@@ -536,7 +540,7 @@ func consoleTokenCommitRisk(dir string) string {
 	}
 	inGit, sawIgnoreFile := false, false
 	for d := abs; ; {
-		if b, err := os.ReadFile(filepath.Join(d, ".gitignore")); err == nil {
+		if b, err := os.ReadFile(filepath.Join(d, ".gitignore")); err == nil { // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 			sawIgnoreFile = true
 			for _, line := range strings.Split(string(b), "\n") {
 				switch strings.TrimSpace(line) {
@@ -600,6 +604,7 @@ func newConsoleCookieID() string {
 // subject, exp); a tampered field fails verifyCookieValue at the next
 // request. The id is what `_logout` and the app re-check revoke.
 func signCookieValue(key []byte, subject string, ttl time.Duration) string {
+	StackGuard()
 	return signConsoleCookie(key, consoleCookieClaims{
 		id:      newConsoleCookieID(),
 		subject: subject,
@@ -608,6 +613,7 @@ func signCookieValue(key []byte, subject string, ttl time.Duration) string {
 }
 
 func signConsoleCookie(key []byte, c consoleCookieClaims) string {
+	StackGuard()
 	payload := fmt.Sprintf("%s.%s.%d", c.id, base64.RawURLEncoding.EncodeToString([]byte(c.subject)), c.exp)
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(payload))
@@ -636,6 +642,7 @@ func parseConsoleCookie(value string) (consoleCookieClaims, bool) {
 // verifyConsoleCookie checks signature, expiry and revocation. The
 // hmac compare is constant-time. ok=false on any failure.
 func verifyConsoleCookie(key []byte, value string) (consoleCookieClaims, bool) {
+	StackGuard()
 	parts := strings.Split(value, ".")
 	if len(parts) != 4 {
 		return consoleCookieClaims{}, false
@@ -676,6 +683,7 @@ func verifyCookieValue(key []byte, value string) (string, bool) {
 // is safe; the cookie can't leak via cross-site nav or non-Secure
 // traffic.
 func setConsoleV2Cookie(w http.ResponseWriter, key []byte, subject string) consoleCookieClaims {
+	StackGuard()
 	claims := consoleCookieClaims{
 		id:      newConsoleCookieID(),
 		subject: subject,
@@ -698,9 +706,9 @@ func setConsoleV2Cookie(w http.ResponseWriter, key []byte, subject string) conso
 	return claims
 }
 
-// consoleCookieSameSite returns SameSite=None when SKY_CONSOLE_EMBED_ORIGIN
+// consoleCookieSameSite returns SameSite=None when App.withConsoleEmbedOrigin
 // is set (the operator opted into iframe embedding from another origin —
-// SkyDeploy's dashboard does this), and SameSite=Strict otherwise.
+// a private deploy platform's dashboard does this), and SameSite=Strict otherwise.
 //
 // Why: SameSite=Strict cookies are blocked by Chrome / Safari / Firefox in
 // cross-origin iframe contexts even when the iframe is same-site by
@@ -796,14 +804,28 @@ func evaluateConsoleAuth(w http.ResponseWriter, r *http.Request) bool {
 		// AND a legacy SKY_METRICS_TOKEN keep working without an
 		// explicit SKY_CONSOLE_AUTH choice (existing console_test.go
 		// asserts this).
+		//
+		// v0.32.6: the open console is for a LOOPBACK bind outside
+		// production only (consoleMustGate). A listener bound off this
+		// machine (SKY_HOST=0.0.0.0, a LAN address, a container with no
+		// ENV) gates the console whatever ENV says: the SKY_ADMIN_TOKEN
+		// bearer, or the token sign-in with the dev token in
+		// .sky/console-token (evaluateTokenMode answers 401 with the form).
 		if isProductionMode() {
 			if !hasAdminAuth(r) {
 				w.Header().Set("WWW-Authenticate", `Basic realm="sky-console"`)
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"status":"unauthorized","hint":"set SKY_METRICS_TOKEN and pass via Authorization: Bearer <token>"}`))
+				_, _ = w.Write([]byte(`{"status":"unauthorized","hint":"set SKY_ADMIN_TOKEN and pass via Authorization: Bearer <token>"}`))
 				return false
 			}
+			return true
+		}
+		if consoleMustGateNow() {
+			if hasAdminAuth(r) {
+				return true
+			}
+			return evaluateTokenMode(w, r, st)
 		}
 		return true
 
@@ -875,6 +897,7 @@ func consoleLoginDest(raw string) string {
 // 403, revokes the id and clears the cookie. Without the re-check the
 // cookie was a 4-hour bearer token that outlived the app sign-out.
 func evaluateAppMode(w http.ResponseWriter, r *http.Request, st *consoleAuthState) bool {
+	StackGuard()
 	cb := getConsoleAuthCallback()
 	if cb == nil {
 		// app-mode requested but no callback wired (e.g. Sky.Http.Server
@@ -965,6 +988,7 @@ func invokeConsoleAuthCallback(cb any, r *http.Request) (ConsoleIdentity, bool) 
 	}
 	done := make(chan verdict, 1) // buffered: a late answer never blocks
 	go func() {
+		defer recoverGoroutine("console auth callback")
 		defer func() { <-consoleAuthInFlight }()
 		id, ok := runConsoleAuthCallback(cb, r, req)
 		done <- verdict{id, ok}
@@ -981,7 +1005,7 @@ func invokeConsoleAuthCallback(cb any, r *http.Request) (ConsoleIdentity, bool) 
 			"class", "ConsoleAuthTimeout",
 			"timeout", bound.String(),
 			"path", consoleAuditPath(r),
-			"remote", r.RemoteAddr)
+			"remote", requestPeerAddr(r), "client", clientIPOf(r))
 		return ConsoleIdentity{}, false
 	}
 }
@@ -998,6 +1022,8 @@ func runConsoleAuthCallback(cb any, r *http.Request, req SkyRequest) (id Console
 			id, allowed = ConsoleIdentity{}, false
 		}
 	}()
+	StackGuard()
+
 	var taskAny any
 	if modelOf := getConsoleAuthModelOf(); modelOf != nil {
 		taskAny = sky_call2(cb, req, modelOf(r))
@@ -1043,13 +1069,16 @@ func buildConsoleAuthRequest(r *http.Request) SkyRequest {
 		Query:      make(map[string]any),
 		Cookies:    make(map[string]string),
 		Form:       make(map[string]string),
-		RemoteAddr: r.RemoteAddr,
+		RemoteAddr: requestPeerAddr(r),
 		Host:       r.Host,
 	}
 	req.Headers = canonicalRequestHeaders(r.Header, r.Host)
-	for _, c := range r.Cookies() {
-		req.Cookies[c.Name] = c.Value
-	}
+	// The cookie map a route handler sees (rt_server.go): over HTTPS the
+	// Sky.Spa session cookie `__Host-sky_spa` reads as `sky_spa`, and a
+	// planted plain `sky_spa` is dropped. Raw cookies left a Sky.Spa app's
+	// callback without its session behind an HTTPS proxy, so a signed-in
+	// admin got 403.
+	req.Cookies = requestCookieMap(r)
 	for k, v := range r.URL.Query() {
 		if len(v) > 0 {
 			req.Query[k] = v[0]
@@ -1067,10 +1096,10 @@ func extractConsoleIdentity(v any) ConsoleIdentity {
 		return out
 	}
 	if sub := fieldOrNil(v, "Subject"); sub != nil {
-		out.Subject = fmt.Sprintf("%v", sub)
+		out.Subject = fmt.Sprintf("%v", stackShallow(sub))
 	}
 	if email := fieldOrNil(v, "Email"); email != nil {
-		out.Email = fmt.Sprintf("%v", email)
+		out.Email = fmt.Sprintf("%v", stackShallow(email))
 	}
 	// Claims is `Dict String String` — emitted as map[string]any or
 	// map[string]string depending on the lowerer.
@@ -1082,7 +1111,7 @@ func extractConsoleIdentity(v any) ConsoleIdentity {
 			}
 		case map[string]any:
 			for k, val := range m {
-				out.Claims[k] = fmt.Sprintf("%v", val)
+				out.Claims[k] = fmt.Sprintf("%v", stackShallow(val))
 			}
 		}
 	}
@@ -1123,7 +1152,7 @@ func recordConsoleAuthEvent(r *http.Request, verdict, subject string) {
 	fields := []any{
 		"event", "console.auth." + verdict,
 		"path", consoleAuditPath(r),
-		"remote", r.RemoteAddr,
+		"remote", requestPeerAddr(r), "client", clientIPOf(r),
 	}
 	if subject != "" {
 		fields = append(fields, "subject", subject)
@@ -1140,7 +1169,7 @@ func logStructured(level, msg string, kvs ...any) {
 	// Flatten kvs into the map shape `logEmit` accepts.
 	ctx := map[string]any{}
 	for i := 0; i+1 < len(kvs); i += 2 {
-		k := fmt.Sprintf("%v", kvs[i])
+		k := fmt.Sprintf("%v", stackShallow(kvs[i]))
 		ctx[k] = kvs[i+1]
 	}
 	lvl := logLevelInfo
@@ -1159,6 +1188,15 @@ func logStructured(level, msg string, kvs ...any) {
 // constant-time against SKY_CONSOLE_TOKEN (or the dev auto-token),
 // sets the cookie, redirects to /_sky/console.
 func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthState) {
+	// The form is a token and a return path: 64 KiB, at the minimum
+	// throughput (readRuntimeBody: 413, 408). ParseForm alone took 10 MB
+	// at any rate.
+	raw, ok := readRuntimeBody(w, r, consoleLoginMaxBody)
+	if !ok {
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	r.ContentLength = int64(len(raw))
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
@@ -1169,7 +1207,7 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 		// Dev-token path
 		expected = ensureDevConsoleToken()
 	}
-	if expected == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte(expected)) != 1 {
+	if expected == "" || !safeStringEqual(supplied, expected) {
 		recordConsoleAuthEvent(r, "denied", "")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -1186,6 +1224,9 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 	// redirector.
 	http.Redirect(w, r, consoleLoginDest(r.PostForm.Get("redirect")), http.StatusSeeOther)
 }
+
+// consoleLoginMaxBody is the largest console login form.
+const consoleLoginMaxBody = 64 << 10
 
 // renderConsoleLoginPage emits the token form. POST → /_sky/console/_login.
 //
@@ -1249,18 +1290,12 @@ func renderConsoleLoginPage(mode consoleAuthMode, returnTo string) string {
 </html>`, hint, htmlEscape(returnTo))
 }
 
-// htmlEscape is the bare-minimum escaper for the deny page hint.
-// Five entities — enough to neutralise an attacker-controlled string
-// before injecting into HTML body context.
+// htmlEscape escapes a string for HTML text and quoted attribute values
+// (the deny page hint, the login form's return URL): & < > " and '. It is
+// the standard library's escaper, so the static analysis that checks the
+// console pages for reflected input knows it.
 func htmlEscape(s string) string {
-	r := strings.NewReplacer(
-		"&", "&amp;",
-		"<", "&lt;",
-		">", "&gt;",
-		`"`, "&quot;",
-		"'", "&#39;",
-	)
-	return r.Replace(s)
+	return html.EscapeString(s)
 }
 
 // ──── One-shot JTI + aud-claim hardening for URL handshake ───────
@@ -1284,6 +1319,7 @@ func rememberConsumedJTI(jti string, expiry int64) bool {
 // — runs every 5 min from a background goroutine started lazily on
 // the first URL-handshake success.
 func pruneConsumedJTI() {
+	StackGuard()
 	now := time.Now().Unix()
 	consumedJTI.Range(func(k, v any) bool {
 		if expiry, ok := v.(int64); ok && now >= expiry {
@@ -1314,6 +1350,7 @@ var jtiJanitorInterval = 5 * time.Minute
 // nil periodic.Config.Stop is how that is spelled — select on a nil channel
 // blocks forever — rather than an unreachable case nobody maintains.
 func startJTIJanitor() {
+	StackGuard()
 	jtiJanitorOnce.Do(func() {
 		go periodic.Every(periodic.Config{
 			Name:     "console.jti-janitor",
@@ -1324,14 +1361,21 @@ func startJTIJanitor() {
 	})
 }
 
-// consoleEmbedOrigin returns the configured SKY_CONSOLE_EMBED_ORIGIN
-// (the URL handshake's opt-in trigger), or "" when disabled.
+// consoleEmbedOrigin returns the origin `App.withConsoleEmbedOrigin` names
+// (the URL handshake's opt-in trigger), or "" when disabled. Letting another
+// origin frame and call the console widens who may reach it, so it is code
+// only since v0.32.6: the SKY_CONSOLE_EMBED_ORIGIN variable is no longer read
+// (startup_report.go names it when it is still set).
 func consoleEmbedOrigin() string {
-	return strings.TrimSpace(os.Getenv("SKY_CONSOLE_EMBED_ORIGIN"))
+	s := AppSecurityConfig()
+	if !s.ConsoleEmbedOriginSet {
+		return ""
+	}
+	return strings.TrimSpace(s.ConsoleEmbedOrigin)
 }
 
 // consoleEmbedAllowed reports whether the URL-handshake mode is
-// active for this binary. Disabled by default — the SkyDeploy iframe
+// active for this binary. Disabled by default — the private deploy platform iframe
 // pattern is opt-in to close the cookie/JWT confusion attack
 // surface from the security agent's design-debate review.
 func consoleEmbedAllowed() bool {

@@ -1,0 +1,14 @@
+X-Wing KEM test vectors (3 vectors: seed, sk, pk, eseed, ct, ss).
+
+Source:  https://github.com/dconnolly/draft-connolly-cfrg-xwing-kem
+         spec/test-vectors.json at commit 984c2f7a93b8f8d8f8073ebb53f9f4ce50b5babd
+         (fetched 2026-12-04). The same three vectors are printed in the
+         "Test vectors" appendix of draft-connolly-cfrg-xwing-kem-11
+         (https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/);
+         every field of every vector was checked against that text.
+Licence: an IETF Contribution under BCP 78 and the IETF Trust Legal
+         Provisions; code components (this data included) are under the
+         Simplified BSD License, per the repository's CONTRIBUTING.md.
+SHA-256: see TestXWingVectorFileIsPinned in crypto_xwing_test.go.
+
+The file is vendored byte for byte. Do not edit it.

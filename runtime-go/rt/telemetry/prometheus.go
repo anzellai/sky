@@ -3,6 +3,7 @@ package telemetry
 import (
 	"fmt"
 	"io"
+	"sky-app/rt/stackhi"
 	"sort"
 	"strconv"
 	"strings"
@@ -125,6 +126,7 @@ func writeLine(w io.Writer, name string, labels map[string]string, v float64) {
 }
 
 func writeHistogram(w io.Writer, name string, sm MetricSample) {
+	stackhi.Guard()
 	// Stream each row straight to the writer — no intermediate slice, so a
 	// /_sky/metrics scrape allocates nothing here. The row SHAPE is defined
 	// once in emitHistogramSeries and shared with the persist exploder.

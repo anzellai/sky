@@ -103,3 +103,40 @@ func TestSafeAttrURLIsIdempotent(t *testing.T) {
 		t.Fatalf("SafeAttrURL is not idempotent: %q then %q", once, twice)
 	}
 }
+
+// v0.32.6: an SVG <animate> or <set> can set an element's href through its
+// `values`, `to`, `from` and `by` attributes
+// (`<animate attributeName="href" values="javascript:alert(1)">`). They were
+// not URL-bearing, so the payload reached the page.
+func TestSafeAttrURLBlocksSvgAnimationValues(t *testing.T) {
+	for _, c := range []struct{ key, in string }{
+		{"values", "javascript:alert(1)"},
+		{"values", "about:blank;javascript:alert(1)"},
+		{"values", "https://ok.example/; JaVa\tScript:alert(1)"},
+		{"VALUES", "javascript:alert(1)"},
+		{"to", "javascript:alert(1)"},
+		{"from", "javascript:alert(1)"},
+		{"by", "javascript:alert(1)"},
+		{"to", "data:text/html,<script>alert(1)</script>"},
+	} {
+		if got := SafeAttrURL(c.key, c.in); got != "about:blank" {
+			t.Errorf("%s=%q must be refused, got %q", c.key, c.in, got)
+		}
+		if got := safeAttrValue("animate", c.key, c.in); got != "about:blank" {
+			t.Errorf("<animate %s=%q> must be refused, got %q", c.key, c.in, got)
+		}
+	}
+	// Ordinary animation values stay as written.
+	for _, c := range []struct{ key, in string }{
+		{"values", "0;1;0"},
+		{"values", "10 20; 30 40"},
+		{"from", "0"},
+		{"to", "#ff0000"},
+		{"by", "5"},
+		{"values", "https://a.example/x;/local"},
+	} {
+		if got := SafeAttrURL(c.key, c.in); got != c.in {
+			t.Errorf("%s=%q must be kept, got %q", c.key, c.in, got)
+		}
+	}
+}

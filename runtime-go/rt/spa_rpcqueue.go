@@ -128,6 +128,9 @@ type spaSched struct {
 	// writes no model field that the hold's result, the hold's follow-up arms
 	// or `subscriptions` read or write. Empty: every Msg waits (the default).
 	holdFree map[string]map[string]bool
+	// drainWaits is true while a drain waits in the client's serializer
+	// (spaDispatchThrough, spa_after_idle.go) for the entry that runs now.
+	drainWaits bool
 }
 
 // newSpaSched builds a scheduler whose request ids are `<nonce>-<seq>`. The
@@ -140,8 +143,23 @@ func newSpaSched(nonce string) *spaSched {
 // dispatch queues msg behind every Msg that arrived before it and runs the
 // queue. run is the TEA step (update, render, Cmds, subscriptions).
 func (s *spaSched) dispatch(msg any, run func(any)) {
-	s.queue = append(s.queue, spaQueued{msg: msg})
+	s.enqueue(msg, nil)
 	s.drain(run)
+}
+
+// enqueue queues msg behind every Msg that arrived before it and does not run
+// the queue: dispatch and dispatchFrom run it at once, and the client's Msg
+// funnel (spaDispatchThrough) runs it once the TEA entry that runs now ends.
+// A Msg from a control (src) may be marked to run ahead of a hold, by the
+// same rule as always (holdFreeNow: never while a step runs).
+func (s *spaSched) enqueue(msg, src any) {
+	q := spaQueued{msg: msg, src: src}
+	if src != nil && s.holdFreeNow(msg) {
+		// Runs ahead of the hold. No non-urgent Msg waits (holdFreeNow), so
+		// appending it keeps arrival order.
+		q.urgent = true
+	}
+	s.queue = append(s.queue, q)
 }
 
 // dispatchFrom is dispatch for a Msg that a form control's input or change
@@ -152,13 +170,7 @@ func (s *spaSched) dispatch(msg any, run func(any)) {
 // waits ahead of it, so running it now gives the same model as running it
 // after the hold (holdFreeNow).
 func (s *spaSched) dispatchFrom(msg, src any, run func(any)) {
-	q := spaQueued{msg: msg, src: src}
-	if s.holdFreeNow(msg) {
-		// Runs ahead of the hold. No non-urgent Msg waits (holdFreeNow), so
-		// appending it keeps arrival order.
-		q.urgent = true
-	}
-	s.queue = append(s.queue, q)
+	s.enqueue(msg, src)
 	s.drain(run)
 }
 
@@ -267,11 +279,16 @@ func (s *spaSched) dispatchFirst(msgs []any, run func(any)) {
 // a render fires, a follow-up) is queued and run by the outer loop, after the
 // current step.
 func (s *spaSched) drain(run func(any)) {
+	StackGuard()
 	if s.running {
 		return
 	}
 	s.running = true
 	defer func() { s.running = false }()
+	// The queue's steps are one TEA entry: work queued for after a step
+	// (a Std.Nav command) runs once the queue is drained (spa_after_idle.go).
+	spaAfterIdle.enter()
+	defer spaAfterIdle.leave()
 	for len(s.queue) > 0 {
 		if (s.hold != nil || s.domHold != nil || len(s.scrollNetworkHolds) != 0) && !s.queue[0].urgent {
 			return
@@ -342,6 +359,7 @@ func (s *spaSched) issue(mk, toMsg any, hold bool) *spaRpcJob {
 // so they cannot mint new authority after a residual navigation. Restore even
 // on panic; no Task/toMsg/request is evaluated merely by entering the scope.
 func (s *spaSched) withScrollAuthority(run func()) {
+	StackGuard()
 	if s.scopeAuthorityKnown {
 		run()
 		return
@@ -362,6 +380,7 @@ func (s *spaSched) allowReturnedScrolls() bool { return !s.suppressReturnedScrol
 // issueWithDOM preserves the legacy issue API. Only a private compiler marker
 // opts a job into the actual-commit barrier; it also requires a network hold.
 func (s *spaSched) issueWithDOM(mk, toMsg any, hold, dom bool) *spaRpcJob {
+	StackGuard()
 	j := s.issue(mk, toMsg, hold || dom)
 	j.domHold = dom
 	if dom {
@@ -486,6 +505,7 @@ func (s *spaSched) dispatchUrgent(msg any, run func(any)) {
 // tickNetBegin / tickNetEnd bracket one piece of tick-origin network work of
 // interval ms (an RPC from issue to settle, or a client fetch).
 func (s *spaSched) tickNetBegin(ms int) {
+	StackGuard()
 	s.tickNet[ms]++
 	if s.onTickNet != nil {
 		s.onTickNet(ms)

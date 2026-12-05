@@ -202,7 +202,7 @@ Not worth the effort for the last ~2% unless other invariants also require it (e
 ## Commands to resume
 
 ```bash
-cd /Users/anzel/works/playground/sky
+cd <repo>
 git log --oneline feat/typed-codegen...main | head    # see what's ahead of main
 
 # rebuild compiler

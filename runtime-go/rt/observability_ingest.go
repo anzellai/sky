@@ -3,6 +3,7 @@
 package rt
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -233,19 +234,16 @@ func HandleObservabilityIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	// Bound the body so a misconfigured child can't OOM the
 	// parent with a runaway batch.
-	r.Body = http.MaxBytesReader(w, r.Body, ingestMaxBytes)
-	defer r.Body.Close()
+	// Bounded in size and in throughput (readRuntimeBody: 413, 408).
+	raw, ok := readRuntimeBody(w, r, ingestMaxBytes)
+	if !ok {
+		return
+	}
 
 	var payload IngestPayload
-	dec := json.NewDecoder(r.Body)
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields() // surface schema-drift between child + parent versions
 	if err := dec.Decode(&payload); err != nil {
-		// MaxBytesReader's "request body too large" surfaces as
-		// a wrapped error — distinguish so the caller can react.
-		if err.Error() == "http: request body too large" {
-			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
-			return
-		}
 		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -264,12 +262,12 @@ func HandleObservabilityIngest(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = json.NewEncoder(w).Encode(stackShallow(map[string]any{
 		"status":  "accepted",
 		"logs":    stats.logs,
 		"metrics": stats.metrics,
 		"spans":   stats.spans,
-	})
+	}))
 }
 
 type ingestStats struct {

@@ -120,7 +120,7 @@ func init() {
 		if len(args) < 1 {
 			return 2
 		}
-		return lookupCurrency(fmt.Sprintf("%v", args[0])).Minor
+		return lookupCurrency(fmt.Sprintf("%v", stackShallow(args[0]))).Minor
 	})
 
 	// symbol : String -> String
@@ -128,7 +128,7 @@ func init() {
 		if len(args) < 1 {
 			return ""
 		}
-		return lookupCurrency(fmt.Sprintf("%v", args[0])).Symbol
+		return lookupCurrency(fmt.Sprintf("%v", stackShallow(args[0]))).Symbol
 	})
 
 	// currencyName : String -> String
@@ -136,7 +136,7 @@ func init() {
 		if len(args) < 1 {
 			return ""
 		}
-		return lookupCurrency(fmt.Sprintf("%v", args[0])).Name
+		return lookupCurrency(fmt.Sprintf("%v", stackShallow(args[0]))).Name
 	})
 
 	// ── Fair-split allocation ───────────────────────────────────
@@ -223,7 +223,7 @@ func init() {
 		if len(args) < 2 {
 			return ""
 		}
-		code := fmt.Sprintf("%v", args[0])
+		code := fmt.Sprintf("%v", stackShallow(args[0]))
 		info := lookupCurrency(code)
 		d := decimalUnbox(args[1])
 		neg := d.IsNegative()
@@ -241,7 +241,7 @@ func init() {
 		if len(args) < 2 {
 			return ""
 		}
-		code := strings.ToUpper(fmt.Sprintf("%v", args[0]))
+		code := strings.ToUpper(fmt.Sprintf("%v", stackShallow(args[0])))
 		info := lookupCurrency(code)
 		d := decimalUnbox(args[1])
 		return d.StringFixed(int32(info.Minor)) + " " + code

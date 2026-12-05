@@ -23,7 +23,7 @@ import (
 // `update` wraps each `( model', cmd )` leaf's command as `spaDiffLeaf_ <id>
 // (cmd)`, so the command shape names the leaf that produced it.
 func Spa_diffTagCmd(id any, cmd any) any {
-	return cmdT{kind: "spaDiffLeaf", topic: fmt.Sprint(id), batch: []any{cmd}}
+	return cmdT{kind: "spaDiffLeaf", topic: fmt.Sprint(stackShallow(id)), batch: []any{cmd}}
 }
 
 // Spa_diffRpcCmd is the RPC stand-in in the harness's copy of a client arm:
@@ -40,9 +40,10 @@ func Spa_diffCmdShape(cmd any) any {
 }
 
 func spaDiffShape(c any) string {
+	StackGuard()
 	ct, ok := c.(cmdT)
 	if !ok {
-		return fmt.Sprintf("?%T", c)
+		return fmt.Sprintf("?%T", stackShallow(c))
 	}
 	switch ct.kind {
 	case "batch":

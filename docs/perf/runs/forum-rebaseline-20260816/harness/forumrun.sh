@@ -25,7 +25,7 @@
 # profiler-free cross-check — is perfrun.sh's and is deliberately unchanged.
 set -euo pipefail
 
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf
+BASE=<scratch>/forumperf
 WT="$BASE/wt"
 APPDIR="${APPDIR:-$BASE/forumbench}"
 GEN="$BASE/bin/skyliveload"

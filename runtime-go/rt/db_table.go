@@ -27,13 +27,13 @@ import (
 
 // ── Table spec access (the map[string]any the .sky builders produce) ─────────
 
-func dbTableName(t any) string { return fmt.Sprintf("%v", fieldOrNil(t, "Name")) }
+func dbTableName(t any) string { return fmt.Sprintf("%v", stackShallow(fieldOrNil(t, "Name"))) }
 func dbTableSample(t any) any  { return fieldOrNil(t, "Sample") }
-func dbTablePk(t any) string   { return fmt.Sprintf("%v", fieldOrNil(t, "Pk")) }
+func dbTablePk(t any) string   { return fmt.Sprintf("%v", stackShallow(fieldOrNil(t, "Pk"))) }
 func dbTableStrList(t any, k string) []string {
 	out := []string{}
 	for _, v := range AsList(fieldOrNil(t, k)) {
-		out = append(out, fmt.Sprintf("%v", v))
+		out = append(out, fmt.Sprintf("%v", stackShallow(v)))
 	}
 	return out
 }
@@ -42,7 +42,7 @@ func dbTableStrList(t any, k string) []string {
 // or (nil, nil).
 func dbCodecFor(t any, col string) (any, any) {
 	for _, c := range AsList(fieldOrNil(t, "Codecs")) {
-		if fmt.Sprintf("%v", fieldOrNil(c, "Col")) == col {
+		if fmt.Sprintf("%v", stackShallow(fieldOrNil(c, "Col"))) == col {
 			return fieldOrNil(c, "Enc"), fieldOrNil(c, "Dec")
 		}
 	}
@@ -54,7 +54,7 @@ func dbCodecFor(t any, col string) (any, any) {
 // stored TEXT is carried explicitly as value↔name pairs and matched by value.
 func dbEnumFor(t any, col string) []any {
 	for _, e := range AsList(fieldOrNil(t, "Enums")) {
-		if fmt.Sprintf("%v", fieldOrNil(e, "Col")) == col {
+		if fmt.Sprintf("%v", stackShallow(fieldOrNil(e, "Col"))) == col {
 			return AsList(fieldOrNil(e, "Pairs"))
 		}
 	}
@@ -138,6 +138,7 @@ func dbTableToSchemaMap(t any) (map[string]any, bool) {
 // dbSchemaKindForField maps a Go struct field type → schema kind + nullability.
 // Enum/codec columns are TEXT. Maybe a → nullable inner.
 func dbSchemaKindForField(t any, col string, ft reflect.Type) (string, bool) {
+	StackGuard()
 	if enc, _ := dbCodecFor(t, col); enc != nil {
 		return "text", false
 	}
@@ -204,11 +205,11 @@ func dbEncodeField(t any, col string, fv any) any {
 	}
 	if pairs := dbEnumFor(t, col); len(pairs) > 0 {
 		for _, p := range pairs {
-			if fmt.Sprintf("%v", fieldOrNil(p, "V0")) == fmt.Sprintf("%v", fv) {
+			if fmt.Sprintf("%v", stackShallow(fieldOrNil(p, "V0"))) == fmt.Sprintf("%v", stackShallow(fv)) {
 				return AsString(fieldOrNil(p, "V1"))
 			}
 		}
-		return fmt.Sprintf("%v", fv) // unmapped — store raw
+		return fmt.Sprintf("%v", stackShallow(fv)) // unmapped — store raw
 	}
 	return fv
 }
@@ -248,7 +249,12 @@ func dbDecodeInto(t any, col string, dst reflect.Value, raw any, present bool) e
 	// Codec column → SkyCall(dec, rawString).
 	if _, dec := dbCodecFor(t, col); dec != nil {
 		v := SkyCall(dec, dbRawToString(raw))
-		dst.Set(reflect.ValueOf(v).Convert(dst.Type()))
+		// A number is converted exactly or the column fails (v0.32.6).
+		cv, why := convertValueOrErr(reflect.ValueOf(v), dst.Type())
+		if why != "" {
+			return fmt.Errorf("column %s: %s", col, why)
+		}
+		dst.Set(cv)
 		return nil
 	}
 	// Enum column → match stored name back to its value.
@@ -256,7 +262,11 @@ func dbDecodeInto(t any, col string, dst reflect.Value, raw any, present bool) e
 		name := dbRawToString(raw)
 		for _, p := range pairs {
 			if AsString(fieldOrNil(p, "V1")) == name {
-				dst.Set(reflect.ValueOf(fieldOrNil(p, "V0")).Convert(dst.Type()))
+				cv, why := convertValueOrErr(reflect.ValueOf(fieldOrNil(p, "V0")), dst.Type())
+				if why != "" {
+					return fmt.Errorf("column %s: %s", col, why)
+				}
+				dst.Set(cv)
 				return nil
 			}
 		}
@@ -317,7 +327,7 @@ func dbRawToString(v any) string {
 	if t, ok := v.(time.Time); ok {
 		return dbTimeText(t, "") // never the host-zone time.String()
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // ── Kernels ──────────────────────────────────────────────────────────────────

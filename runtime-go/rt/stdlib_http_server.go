@@ -14,6 +14,7 @@ package rt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,7 +36,7 @@ func httpResponseHeaders(h http.Header) SkyDict[string] {
 	return canonicalHeaderDict(firstHeaderValues(h))
 }
 
-func skyHTTPClient() *http.Client { return skyHTTPClientOnce() }
+func skyHTTPClient() *http.Client { StackGuard(); return skyHTTPClientOnce() }
 
 // skyHTTPClientTimeout — the whole-request deadline for outbound HTTP,
 // resolved from the environment at the moment it is asked for.
@@ -47,20 +48,18 @@ func skyHTTPClientTimeout() time.Duration {
 }
 
 func newSkyHttpClient() *http.Client {
-	return &http.Client{
+	StackGuard()
+	// Every connection comes from skyDialer and every redirect goes through
+	// skyCheckRedirect (http_egress.go): metadata addresses refused, the
+	// request's Http.publicOnly / allowPrivate / allowMetadata applied at dial
+	// time, secret headers dropped on a cross-origin redirect.
+	return newSkyClient(skyClientOptions{
 		Timeout: skyHTTPClientTimeout(),
-		// Bound redirect chains.
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return fmt.Errorf("stopped after 10 redirects")
-			}
-			return nil
-		},
 		// Mock-by-default in test mode: intercept every outbound request (fixture
 		// or fail-closed). A transparent passthrough outside test mode. See
 		// test_http.go.
-		Transport: &testHttpTransport{base: http.DefaultTransport},
-	}
+		Transport: &testHttpTransport{base: skyDefaultEgressTransport()},
+	})
 }
 
 // Maximum response body size (64 MiB). Beyond this we truncate + error.
@@ -82,6 +81,7 @@ func readBoundedBody(body io.ReadCloser) (string, error) {
 // P8/Http typed companion — Task-shaped string in, HttpResponse out.
 func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 	return func() SkyResult[string, HttpResponse] {
+		StackGuard()
 		// Bounded by a Task.timeout deadline, as Http.get is.
 		if left, ok := skyRemaining(); ok && left <= 0 {
 			return Err[string, HttpResponse]("http.get: the deadline passed before the request was sent")
@@ -94,6 +94,10 @@ func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 		}
 		resp, err := skyHTTPClient().Do(req)
 		if err != nil {
+			var ref *EgressRefusedError
+			if errors.As(err, &ref) {
+				return Err[string, HttpResponse]("http.get: " + ref.Error())
+			}
 			return Err[string, HttpResponse]("http.get: " + redactURLError(err, url))
 		}
 		body, err := readBoundedBody(resp.Body)
@@ -116,17 +120,36 @@ func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 //     — single Sky record argument. This is the documented form in
 //     templates/CLAUDE.md and matches Elm's `Http.request` API.
 func Http_request(firstArg any, rest ...any) any {
+	return httpRequestWith(false, firstArg, rest...)
+}
+
+// Egress_requestMetadata is Http.request for the stdlib's own calls to a cloud
+// metadata server (Std.Ai.Cloud.Google, Std.Ai.Store). It is the ONLY path
+// that may reach a metadata or link-local address (http_egress.go). It has no
+// Sky name a program can call: the stdlib binds it with `Ffi.kernel`, and
+// `Sky.Ffi` is stdlib-only ([E1011]). There is no `Http.allowMetadata` and no
+// request field that opens these addresses (v0.32.6).
+func Egress_requestMetadata(req any) any {
+	spaForgeKernel("Egress_requestMetadata")
+	return httpRequestWith(true, req)
+}
+
+// httpRequestWith is Http.request; allowMetadata is set only by
+// Egress_requestMetadata, never from the request record.
+func httpRequestWith(allowMetadata bool, firstArg any, rest ...any) any {
 	var method, url, body string
 	var headers any
 	// v0.15.44: per-request timeout / redirect overrides.
 	timeoutMs := -1 // -1 = inherit skyHttpClient default
 	followRedirects := true
 	maxRedirects := 10
-	minRemainingMs := 0 // Http.withMinRemaining; 0 = refuse only past the deadline
+	minRemainingMs := 0     // Http.withMinRemaining; 0 = refuse only past the deadline
+	var egress egressPolicy // Http.publicOnly / allowPrivate (http_egress.go)
 	if isRecordArg(firstArg) {
-		method = fmt.Sprintf("%v", recordField(firstArg, "Method", "method"))
-		url = fmt.Sprintf("%v", recordField(firstArg, "Url", "url"))
-		body = fmt.Sprintf("%v", recordField(firstArg, "Body", "body"))
+		egress = httpEgressFromRecord(firstArg)
+		method = fmt.Sprintf("%v", stackShallow(recordField(firstArg, "Method", "method")))
+		url = fmt.Sprintf("%v", stackShallow(recordField(firstArg, "Url", "url")))
+		body = fmt.Sprintf("%v", stackShallow(recordField(firstArg, "Body", "body")))
 		headers = recordField(firstArg, "Headers", "headers")
 		if t := recordField(firstArg, "Timeout", "timeout"); t != nil {
 			timeoutMs = AsInt(t)
@@ -146,12 +169,12 @@ func Http_request(firstArg any, rest ...any) any {
 			minRemainingMs = AsInt(m)
 		}
 	} else {
-		method = fmt.Sprintf("%v", firstArg)
+		method = fmt.Sprintf("%v", stackShallow(firstArg))
 		if len(rest) >= 1 {
-			url = fmt.Sprintf("%v", rest[0])
+			url = fmt.Sprintf("%v", stackShallow(rest[0]))
 		}
 		if len(rest) >= 2 {
-			body = fmt.Sprintf("%v", rest[1])
+			body = fmt.Sprintf("%v", stackShallow(rest[1]))
 		}
 		if len(rest) >= 3 {
 			headers = rest[2]
@@ -160,6 +183,7 @@ func Http_request(firstArg any, rest ...any) any {
 	if method == "" {
 		method = "GET"
 	}
+	egress.allowMetadata = allowMetadata
 	return func() any {
 		// A Task.timeout deadline refuses the call before it is sent when
 		// the deadline has passed, or when less than `minRemaining` ms is
@@ -172,7 +196,7 @@ func Http_request(firstArg any, rest ...any) any {
 		// headers are added: Http.request sends exactly the headers the
 		// app gave it.
 		return WithHTTPClientSpan(method, url, func() any {
-			return httpRequestDo(method, url, body, headers, timeoutMs, followRedirects, maxRedirects)
+			return httpRequestDo(method, url, body, headers, timeoutMs, followRedirects, maxRedirects, egress)
 		})
 	}
 }
@@ -184,9 +208,11 @@ func Http_request(firstArg any, rest ...any) any {
 // instrumentation that reads the request context, and a Task.timeout deadline
 // stops the call. Before v0.30.0 it was sent with context.Background(), so a
 // deadline-bound Http.request ran on until the client timeout.
-func httpRequestDo(method, url, body string, headers any, timeoutMs int, followRedirects bool, maxRedirects int) any {
+func httpRequestDo(method, url, body string, headers any, timeoutMs int, followRedirects bool, maxRedirects int, egress egressPolicy) any {
+	StackGuard()
 	ctx, cancel := httpOutboundContext()
 	defer cancel()
+	ctx = withEgressPolicy(ctx, egress)
 	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
 	if err != nil {
 		return Err[any, any](ErrNetwork("http.request: " + redactURLError(err, url)))
@@ -199,6 +225,9 @@ func httpRequestDo(method, url, body string, headers any, timeoutMs int, followR
 	resp, err := client.Do(req)
 	if err != nil {
 		if r := httpDeadlinePassed("Http.request"); r != nil {
+			return r
+		}
+		if r := egressRefusalErr("Http.request", err); r != nil {
 			return r
 		}
 		return Err[any, any](ErrNetwork("http.request do: " + redactURLError(err, url)))
@@ -281,20 +310,12 @@ func httpClientFor(timeoutMs int, followRedirects bool, maxRedirects int) *http.
 	} else if timeoutMs > 0 {
 		timeout = time.Duration(timeoutMs) * time.Millisecond
 	}
-	check := func(req *http.Request, via []*http.Request) error {
-		if !followRedirects {
-			return http.ErrUseLastResponse
-		}
-		if len(via) >= maxRedirects {
-			return fmt.Errorf("stopped after %d redirects", maxRedirects)
-		}
-		return nil
-	}
-	return &http.Client{
-		Transport:     skyHTTPClient().Transport,
-		Timeout:       timeout,
-		CheckRedirect: check,
-	}
+	return newSkyClient(skyClientOptions{
+		Transport:    skyHTTPClient().Transport,
+		Timeout:      timeout,
+		NoRedirects:  !followRedirects,
+		MaxRedirects: maxRedirects,
+	})
 }
 
 // applyHttpHeaders: Sky-side headers can arrive as `[(k, v), ...]`
@@ -309,7 +330,7 @@ func applyHttpHeaders(req *http.Request, headers any) {
 	}
 	if hm, ok := headers.(map[string]any); ok {
 		for k, v := range hm {
-			req.Header.Set(k, fmt.Sprintf("%v", v))
+			req.Header.Set(k, fmt.Sprintf("%v", stackShallow(v)))
 		}
 		return
 	}
@@ -325,8 +346,8 @@ func applyHttpHeaders(req *http.Request, headers any) {
 			v1 := iv.FieldByName("V1")
 			if v0.IsValid() && v1.IsValid() {
 				req.Header.Set(
-					fmt.Sprintf("%v", v0.Interface()),
-					fmt.Sprintf("%v", v1.Interface()),
+					fmt.Sprintf("%v", stackShallow(v0.Interface())),
+					fmt.Sprintf("%v", stackShallow(v1.Interface())),
 				)
 			}
 		}

@@ -48,6 +48,21 @@ func spanText(s tracetest.SpanStub) string {
 	return b.String()
 }
 
+// setTelemetryByCode sets a telemetry setting the way a Sky.Config builder
+// does (the procenv Applied layer). Since v0.32.6 widening what telemetry
+// records is code only: the operator env value is not honoured.
+func setTelemetryByCode(t *testing.T, suffix, v string) {
+	t.Helper()
+	name := skyEnvName(suffix)
+	_ = os.Unsetenv(name)
+	if v == "" {
+		procenv.Clear(name, procenv.Applied)
+	} else {
+		procenv.Set(name, v, procenv.Applied)
+	}
+	t.Cleanup(func() { procenv.Clear(name, procenv.Applied) })
+}
+
 func clearTelemetryURLEnv(t *testing.T) {
 	t.Helper()
 	for _, s := range []string{"TELEMETRY_URL", "TELEMETRY_QUERY_KEYS", "TELEMETRY_CLIENT_IP"} {
@@ -115,7 +130,7 @@ func TestTelemetryURL_ClientSpanRedactsDataSegments(t *testing.T) {
 
 func TestTelemetryURL_QueryAllowList(t *testing.T) {
 	clearTelemetryURLEnv(t)
-	t.Setenv("SKY_TELEMETRY_QUERY_KEYS", "page, sort")
+	setTelemetryByCode(t, "TELEMETRY_QUERY_KEYS", "page, sort")
 	exporter := installSpyTracer(t)
 	WithHTTPClientSpan("GET", "https://h.example/list?page=2&key=s&sort=asc", func() any { return nil })
 	s := exporter.GetSpans()[0]
@@ -129,7 +144,7 @@ func TestTelemetryURL_QueryAllowList(t *testing.T) {
 
 func TestTelemetryURL_FullModeKeepsQueryNeverUserinfo(t *testing.T) {
 	clearTelemetryURLEnv(t)
-	t.Setenv("SKY_TELEMETRY_URL", "full")
+	setTelemetryByCode(t, "TELEMETRY_URL", "full")
 	exporter := installSpyTracer(t)
 	WithHTTPClientSpan("GET", "https://u:p@h.example/a/123?key=s#f", func() any { return nil })
 	s := exporter.GetSpans()[0]
@@ -143,7 +158,7 @@ func TestTelemetryURL_FullModeKeepsQueryNeverUserinfo(t *testing.T) {
 
 func TestTelemetryURL_PathModeKeepsRawPathNoQuery(t *testing.T) {
 	clearTelemetryURLEnv(t)
-	t.Setenv("SKY_TELEMETRY_URL", "path")
+	setTelemetryByCode(t, "TELEMETRY_URL", "path")
 	exporter := installSpyTracer(t)
 	WithHTTPClientSpan("GET", "https://h.example/a/123?key=s", func() any { return nil })
 	if got := spanAttr(exporter.GetSpans()[0], "url.full"); got != "https://h.example/a/123" {
@@ -305,7 +320,7 @@ func TestTelemetryURL_ServerTargetAllowListAndFull(t *testing.T) {
 	resetTelemetry(t)
 	withServerlessEnv(t, nil)
 	clearTelemetryURLEnv(t)
-	t.Setenv("SKY_TELEMETRY_QUERY_KEYS", "page")
+	setTelemetryByCode(t, "TELEMETRY_QUERY_KEYS", "page")
 	exporter := installSpyTracer(t)
 	h := ObservabilityMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/list?page=2&token=abc", nil))
@@ -313,8 +328,8 @@ func TestTelemetryURL_ServerTargetAllowListAndFull(t *testing.T) {
 		t.Errorf("http.target = %q, want /list?page=2", got)
 	}
 
-	t.Setenv("SKY_TELEMETRY_QUERY_KEYS", "")
-	t.Setenv("SKY_TELEMETRY_URL", "full")
+	setTelemetryByCode(t, "TELEMETRY_QUERY_KEYS", "")
+	setTelemetryByCode(t, "TELEMETRY_URL", "full")
 	exporter.Reset()
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/a/123?token=abc", nil))
 	if got := spanAttr(exporter.GetSpans()[0], "http.target"); got != "/a/123?token=abc" {
@@ -326,7 +341,7 @@ func TestTelemetryURL_ServerlessAccessLogIsValidJSON(t *testing.T) {
 	resetTelemetry(t)
 	withServerlessEnv(t, map[string]string{"K_SERVICE": "svc"})
 	clearTelemetryURLEnv(t)
-	t.Setenv("SKY_TELEMETRY_URL", "path")
+	setTelemetryByCode(t, "TELEMETRY_URL", "path")
 	h := ObservabilityMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	out := captureStderr(t, func() {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, `/a%22b%5Cc`, nil))
@@ -369,6 +384,8 @@ func TestTelemetryURL_ClientIPAnonymisedByDefault(t *testing.T) {
 	}
 
 	exporter.Reset()
+	// A forwarded address counts from a trusted proxy (client_ip.go).
+	withProxyTrust(t, resolveProxyTrust([]string{"192.0.2.0/24", "10.0.0.0/8"}, true, 0, false, "", ""))
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Forwarded-For", "2001:db8:1234:5678:9abc::1, 10.0.0.1")
 	h.ServeHTTP(httptest.NewRecorder(), req)
@@ -377,7 +394,7 @@ func TestTelemetryURL_ClientIPAnonymisedByDefault(t *testing.T) {
 	}
 
 	exporter.Reset()
-	t.Setenv("SKY_TELEMETRY_CLIENT_IP", "full")
+	setTelemetryByCode(t, "TELEMETRY_CLIENT_IP", "full")
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "203.0.113.77:5555"
 	h.ServeHTTP(httptest.NewRecorder(), req)
@@ -470,8 +487,10 @@ func TestTelemetryURL_ConfigWithTelemetryQueryKeys(t *testing.T) {
 	}
 	_ = os.Setenv(skyEnvName("TELEMETRY_QUERY_KEYS"), "only")
 	ApplyConfig(Config_withTelemetryQueryKeys([]any{"page"}, Config_default()))
-	if got := procenv.Getenv(skyEnvName("TELEMETRY_QUERY_KEYS")); got != "only" {
-		t.Fatalf("operator env must win over the builder, got %q", got)
+	// The operator env narrows the code value to the intersection: "only"
+	// is not a key the code names, so no key is kept.
+	if keys := telemetryQueryKeys(); len(keys) != 0 {
+		t.Fatalf("an operator env may only narrow the builder's keys, got %v", keys)
 	}
 }
 

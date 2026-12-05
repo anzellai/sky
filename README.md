@@ -6,6 +6,7 @@
 
 - **If it compiles, it works.** No nulls, no exceptions, exhaustive `case`, and every effect is a typed `Task`. `sky check` runs `go build` on the output, so a shape mismatch fails at check time, not in production.
 - **One language, every shape.** The same `init / update / view` runs as a server-driven web app, a wasm client, a terminal UI, a CLI, or a desktop and mobile app. You pick with `--target`.
+- **Secure by default.** Every web app ships a strict CSP, HSTS, cross-site and CSRF checks, body and stream limits, and a Sky.Spa build that fails until each server call says who may make it. A weaker setting is a builder in code, never an environment switch. [Security](docs/security/README.md)
 - **Batteries, not dependencies.** Database, auth, durable workflows, AI agents, Excel and Word files, and any Go package through `sky add`. It all compiles to one binary.
 
 ## Install
@@ -151,15 +152,15 @@ The same `view : Model -> Element Msg` paints to the DOM, to terminal cells and 
 ## What you get
 
 - **Safety.** Hindley-Milner inference, exhaustive pattern matching, `Result` and `Maybe` instead of null, and typed `Secret` values that redact themselves in every log.
-- **App shapes.** One `Std.App` entry point for a server-driven web UI, a wasm client for web, desktop, iOS and Android, a terminal UI and a CLI. `Sky.Http.Server` for HTTP and JSON APIs. [Std.App](docs/skyapp/overview.md)
+- **App shapes.** One `Std.App` entry point for a server-driven web UI, a wasm client for web, desktop, iOS and Android, a terminal UI and a CLI. `Sky.Http.Server` for HTTP and JSON APIs. `Std.Session` keeps server-only data for each session out of the browser. [Std.App](docs/skyapp/overview.md) · [Session state](docs/skyspa/session-state.md)
 - **UI updates.** SPA updates reuse unchanged immutable data. Typed navigation commands scroll after rendering, including server answers. `Sub.viewport`, `Sub.onBreakpoint` and `Sub.onQuery` give a view the viewport width, its breakpoint and the URL query. [Post-render scrolling](docs/skyapp/overview.md)
 - **Data.** `Std.Db` on SQLite or PostgreSQL with the same code, one `Std.Codec` for JSON, XML and tables, and file-based migrations. `sky build --embed` puts PostgreSQL inside your binary, and an app plus its database fits in 1 GB. [Std.Db](docs/skydb/overview.md) · [Sizing](docs/perf/sizing.md)
 - **Files and documents.** `Std.Office.Xlsx` and `Std.Office.Docx` read and write Excel and Word files. `Std.Xml` and `Std.Zip` read hostile input safely. `Std.Image` and `Std.Image.Canvas` resize, re-encode and draw images on the server. [Stdlib](docs/stdlib.md)
-- **Auth, money and crypto.** `Std.Auth` (bcrypt, JWT, roles), `Std.Money` on exact decimals, and XChaCha20, Ed25519, X25519 and Noise sessions for encryption and signatures.
+- **Auth, money and crypto.** `Std.Auth` (Argon2id, strict JWT, sign-in limits, roles), `Std.Money` on exact decimals, and XChaCha20, Ed25519, X25519, the post-quantum hybrid X-Wing KEM and Noise sessions for encryption and signatures.
 - **Languages.** `Std.I18n` and `Std.I18n.Format`: locales, CLDR plural rules, MessageFormat 2.0 messages in JSON catalogues that `sky check` validates, and CLDR number, money, date, list and relative-time formatting. The binary carries the data of the locales you list only. `App.withDocument` sets the page `lang` and `dir` on `<html>`. `Std.Time` has the full IANA zone database, with explicit handling of clock changes. [Internationalisation](docs/i18n.md)
 - **Durable workflows.** `Std.Durable` runs multi-step processes that survive a restart. [Design](docs/design/durable-execution.md)
 - **AI.** `Std.Ai`: swappable providers (OpenAI, any compatible endpoint, or a managed local model), durable agents, a policy firewall, cost tracing in `Std.Money`, datasets, evals, a model registry, LoRA training, GPU serving and on-device models. [Guides](docs/ai/)
-- **Tooling.** `sky fmt`, `sky test` (with function and `case`-arm coverage: `sky test --coverage`, `sky coverage report`), `sky fuzz`, `sky watch`, an LSP, `sky doc` for the live API, and an OpenAPI spec from your source with `sky doc --api openapi`. [CLI](docs/tooling/cli.md)
+- **Tooling.** `sky fmt`, `sky audit` (known vulnerabilities in your app's Go, also a `sky verify` step), `sky test` (with function and `case`-arm coverage: `sky test --coverage`, `sky coverage report`), `sky fuzz`, `sky watch`, an LSP, `sky doc` for the live API, and an OpenAPI spec from your source with `sky doc --api openapi`. [CLI](docs/tooling/cli.md)
 - **Operations.** Structured logs, Prometheus metrics, health checks, OpenTelemetry and a built-in console at `/_sky/console`. `Std.Admission` bounds the requests a server runs at once and answers a burst with 503 and `Retry-After`. [Observability](docs/observability.md)
 
 ## Real examples

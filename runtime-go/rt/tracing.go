@@ -62,7 +62,7 @@ func skyResultError(v any) error {
 	if e, ok := ev.(error); ok {
 		return e
 	}
-	return fmt.Errorf("%v", ev)
+	return fmt.Errorf("%v", stackShallow(ev))
 }
 
 // StartHTTPServerSpan begins a server-side span for an incoming
@@ -194,6 +194,7 @@ func StartCmdSpan(ctx context.Context, taskName string) (context.Context, trace.
 // fn's return value flows through untouched; if it is an Err-shaped
 // SkyResult the span is marked with error status.
 func WithSpan(name string, kind trace.SpanKind, attrs []attribute.KeyValue, fn func() any) any {
+	spaForgeEffect(name)
 	parent := CurrentTraceContext()
 	tracer := telemetry.Tracer()
 	childCtx, span := tracer.Start(parent, name,
@@ -234,6 +235,7 @@ func (app *liveApp) quiet() func() {
 // span (observability-design.md Tier 1). Convenience over WithSpan
 // so the caller (live.go) need not import go.opentelemetry.io/otel.
 func WithCmdSpan(taskName string, fn func() any) any {
+	StackGuard()
 	return WithSpan("cmd.perform", trace.SpanKindInternal,
 		[]attribute.KeyValue{attribute.String("sky.cmd.task", taskName)},
 		fn)
@@ -253,10 +255,12 @@ func WithMsgSpan(msgName string, fn func() any) any {
 // correlation id — the console's Logs and Traces tabs can then
 // pivot between each other.
 func WithMsgSpanTraced(msgName string, fn func() any) (any, string) {
+	StackGuard()
 	var traceID string
 	out := WithSpan("msg "+msgName, trace.SpanKindInternal,
 		[]attribute.KeyValue{attribute.String("sky.msg", msgName)},
 		func() any {
+			StackGuard()
 			traceID = trace.SpanContextFromContext(
 				CurrentTraceContext()).TraceID().String()
 			return fn()
@@ -279,6 +283,7 @@ func WithMsgSpanTraced(msgName string, fn func() any) (any, string) {
 // SQL (placeholders intact); bind values live in a separate args
 // slice and are deliberately NOT captured.
 func WithDbSpan(system, op, statement string, fn func() any) any {
+	StackGuard()
 	return WithSpan("db."+op, trace.SpanKindClient,
 		[]attribute.KeyValue{
 			attribute.String("db.system", system),
@@ -290,6 +295,7 @@ func WithDbSpan(system, op, statement string, fn func() any) any {
 // WithAuthSpan wraps an auth operation. No email / password / token
 // is ever captured — only the operation name.
 func WithAuthSpan(op string, fn func() any) any {
+	StackGuard()
 	return WithSpan("auth."+op, trace.SpanKindInternal,
 		[]attribute.KeyValue{attribute.String("sky.auth.op", op)}, fn)
 }
@@ -300,6 +306,7 @@ func WithAuthSpan(op string, fn func() any) any {
 // current OTel semantic conventions; http.url keeps the older name, with the
 // same redacted value, for dashboards that read it.
 func WithHTTPClientSpan(method, rawURL string, fn func() any) any {
+	StackGuard()
 	full, host, path := telemetryOutboundURL(rawURL)
 	return WithSpan("http "+method, trace.SpanKindClient,
 		[]attribute.KeyValue{
@@ -313,6 +320,7 @@ func WithHTTPClientSpan(method, rawURL string, fn func() any) any {
 
 // WithFileSpan wraps a filesystem operation.
 func WithFileSpan(op, path string, fn func() any) any {
+	StackGuard()
 	return WithSpan("file."+op, trace.SpanKindInternal,
 		[]attribute.KeyValue{
 			attribute.String("sky.file.op", op),
@@ -322,6 +330,7 @@ func WithFileSpan(op, path string, fn func() any) any {
 
 // WithSessionSpan wraps a session-store load / save.
 func WithSessionSpan(op, store string, fn func() any) any {
+	StackGuard()
 	return WithSpan("session."+op, trace.SpanKindClient,
 		[]attribute.KeyValue{
 			attribute.String("sky.session.op", op),
@@ -345,6 +354,7 @@ func Trace_span(name any, task any) any {
 	n := AsString(name)
 	capTask := task
 	return func() any {
+		StackGuard()
 		return WithSpan(n, trace.SpanKindInternal, nil, func() any {
 			return AnyTaskRun(capTask)
 		})
@@ -469,12 +479,13 @@ func ShutdownTracing() {
 
 // ─── HTTP helpers ─────────────────────────────────────────────
 
+// schemeOf is the request's scheme for the span: "https" when
+// requestIsHTTPS (cookie_secure.go, the one reader of the scheme headers),
+// else "http". A forwarded value other than https is never copied into the
+// span.
 func schemeOf(r *http.Request) string {
-	if r.TLS != nil {
+	if requestIsHTTPS(r) {
 		return "https"
-	}
-	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
-		return proto
 	}
 	return "http"
 }

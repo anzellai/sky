@@ -1,6 +1,6 @@
 {
   "label": "small-pg-n500-b1r1",
-  "url": "http://10.128.0.7:8000",
+  "url": "http://192.0.2.7:8000",
   "sessions_requested": 500,
   "sessions_established": 500,
   "duration": "1m30s",

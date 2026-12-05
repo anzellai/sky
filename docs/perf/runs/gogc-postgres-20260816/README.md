@@ -180,7 +180,7 @@ Constraints that must hold, each of which this run supports:
 | | |
 |---|---|
 | Commit | `628c08c5` on `feat/embedded-postgres`, worktree branch `perf/gogc-locks` |
-| Host | **M1 Mac, 8 physical cores (no SMT), 16 GB, macOS 25.5** — generator co-resident over loopback |
+| Host | a developer workstation (arm64) — generator co-resident over loopback |
 | App | `forumbench` — `examples/19-skyforum` + the `init`-only view-size lever, `FORUM_POSTS=5`, **94 `sky-id` elements counted from the served HTML in every arm** |
 | Store | **postgres**, the app's own embedded cluster (`--embed`), PostgreSQL **14.21** Homebrew, **`fsync=on`** — matching `gcp-x86-capacity-20260816`, not the `fsync=off` throwaway of the M1 rebaseline |
 | Load | closed loop, `-think 0`, 20 s ramp, 8 s warmup, 45 s window, 100/300/500 sessions |
@@ -196,7 +196,7 @@ memory on an unreachable store; **`GOGC`/`GOMEMLIMIT` are read back from the
 live process environment** via `ps -E`, never trusted from the launch line; the
 view is 94 elements; and a patching self-check runs as a precondition before the
 window opens. An RSS watchdog aborts an arm above 5 GB so a relaxed pacer cannot
-take a 16 GB host down — **it never fired**.
+take the host down — **it never fired**.
 
 `-max-error-rate 1.0` follows the corpus convention so a transient blip does not
 discard an otherwise good arm; **the error rate is asserted at analysis instead**

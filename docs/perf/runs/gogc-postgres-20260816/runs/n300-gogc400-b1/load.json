@@ -27,7 +27,7 @@
   "generator_cpu_percent_of_machine": 4.6940715019399075,
   "generator_possibly_saturated": false,
   "valid": true,
-  "host": "Macmini",
+  "host": "workstation",
   "gomaxprocs": 8,
   "started_at": "2026-08-16T10:27:59Z"
 }

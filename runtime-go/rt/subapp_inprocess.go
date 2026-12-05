@@ -321,7 +321,7 @@ func mountLiveSubAppInProcessWithGate(
 	inProcessSubAppsMu.Lock()
 	if existing, ok := inProcessSubApps[prefix]; ok {
 		inProcessSubAppsMu.Unlock()
-		panic(fmt.Sprintf("rt.MountLiveSubAppInProcess: sub-app already mounted at %q (existing: %p)", prefix, existing))
+		panic(fmt.Sprintf("rt.MountLiveSubAppInProcess: sub-app already mounted at %q (existing: %p)", prefix, stackShallow(existing)))
 	}
 	for other := range inProcessSubApps {
 		if other != prefix && sanitiseBasePathForCookie(other) == sanitised {
@@ -401,11 +401,11 @@ func newLiveAppFromCfg(cfg any, opts liveMountOpts) *liveApp {
 	}
 	// Static dir — same precedence as liveAppRun.
 	if sd := fieldOrNil(cfg, "Static"); sd != nil {
-		app.staticDir = fmt.Sprintf("%v", sd)
+		app.staticDir = fmt.Sprintf("%v", stackShallow(sd))
 	}
 	app.staticURL = "/static"
 	if su := fieldOrNil(cfg, "StaticUrl"); su != nil {
-		if s := fmt.Sprintf("%v", su); s != "" {
+		if s := fmt.Sprintf("%v", stackShallow(su)); s != "" {
 			app.staticURL = s
 		}
 	}
@@ -512,11 +512,13 @@ func registerSubAppRoutes(
 	prefix string,
 	gate func(http.ResponseWriter, *http.Request) bool,
 ) {
+	StackGuard()
 	wrap := func(h http.HandlerFunc) http.HandlerFunc {
 		if gate == nil {
 			return h
 		}
 		return func(w http.ResponseWriter, r *http.Request) {
+			StackGuard()
 			if !gate(w, r) {
 				return
 			}
@@ -544,6 +546,7 @@ func registerSubAppRoutes(
 			parentMux.Handle(sp, fileHandler)
 		} else {
 			parentMux.HandleFunc(sp, func(w http.ResponseWriter, r *http.Request) {
+				StackGuard()
 				if !gate(w, r) {
 					return
 				}

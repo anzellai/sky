@@ -92,6 +92,7 @@ func acquireSignalOwner() (release func()) {
 	childSigMu.Unlock()
 	var once sync.Once
 	return func() {
+		StackGuard()
 		once.Do(func() {
 			childSigMu.Lock()
 			defer childSigMu.Unlock()
@@ -127,7 +128,9 @@ func childSignalSet() []os.Signal {
 // ensureChildSignalHandler installs the handler once. Called when a managed
 // child is registered.
 func ensureChildSignalHandler() {
+	StackGuard()
 	childSignalOnce.Do(func() {
+		StackGuard()
 		sigs := childSignalSet()
 		if len(sigs) == 0 {
 			return
@@ -152,6 +155,7 @@ func signalExitCode(s os.Signal) int {
 }
 
 func childSignalLoop(ch chan os.Signal) {
+	StackGuard()
 	for sig := range ch {
 		childSigMu.Lock()
 		owned := signalOwners > 0
@@ -163,6 +167,7 @@ func childSignalLoop(ch chan os.Signal) {
 		}
 		code := signalExitCode(sig)
 		go func() {
+			defer recoverGoroutineExit("second signal watcher", 2)
 			// A second signal during the cleanup: leave now.
 			s := <-ch
 			childSignalForceExit(signalExitCode(s))

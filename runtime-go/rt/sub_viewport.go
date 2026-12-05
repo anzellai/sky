@@ -73,6 +73,7 @@ func viewportWidthOf(reported float64) int {
 // viewportToMsg is the `toMsg` of the "viewport" leaf of a Sub tree, or nil
 // when the tree has none. Several leaves: the last one wins.
 func viewportToMsg(sub any) any {
+	StackGuard()
 	s, ok := sub.(subT)
 	if !ok {
 		return nil
@@ -119,6 +120,7 @@ func normaliseBreakpoints(items []any) []int {
 // breakpointLeaf is the "breakpoint" leaf of a Sub tree: its `toMsg` and its
 // widths. ok is false when the tree has none. Several leaves: the last wins.
 func breakpointLeaf(sub any) (toMsg any, widths []int, ok bool) {
+	StackGuard()
 	s, isSub := sub.(subT)
 	if !isSub {
 		return nil, nil, false
@@ -139,6 +141,7 @@ func breakpointLeaf(sub any) (toMsg any, widths []int, ok bool) {
 // queryToMsg is the `toMsg` of the "query" leaf of a Sub tree, or nil when the
 // tree has none. Several leaves: the last one wins.
 func queryToMsg(sub any) any {
+	StackGuard()
 	s, ok := sub.(subT)
 	if !ok {
 		return nil

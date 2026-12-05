@@ -1,0 +1,13 @@
+This file holds a FAKE private key. scripts/ci/supply-chain-falsify.sh scans it
+to prove gitleaks finds a key; the normal gitleaks run allow-lists this
+directory (.gitleaks.toml). The key bytes are SHA-256 digests of fixed
+strings: they are not a key for anything.
+
+-----BEGIN RSA PRIVATE KEY-----
+tbWLkPh4qKw6KJqPpfzAuh3oNP/qQKUArCM7SmYZeQh81Gie/mdk6+hqWw5EMxXN
+2DjCb7MK2rSCaoUSSzNfDauUFK7A7FmikCD1Ol5ttQZM3Alk8RJlvcIwdaCt4E8s
+/4kKpKTRCKZhgjo4UuUgbJ7yW3YtB+h/3DuaA9VPqBpBmjUFkIjyUX006RN2jcxB
+gCAoqkao1EmG8jsz9bMJSHu3Oq5vDzdMFLzbK40aJ3nV9ThRlNMQIjEm9pbdLODG
+2ihZhDXSaSbhSq2d5JFIUfSVWgykc2eQsvUKcbwjrSLM1xm5rTsN6oqwYVKp17Ws
+Zq7YjqIi2oPzt/pzutypxQ==
+-----END RSA PRIVATE KEY-----

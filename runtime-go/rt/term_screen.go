@@ -811,6 +811,7 @@ func (s *vtScreen) csiParams() [][]int {
 }
 
 func (s *vtScreen) csi(fin byte) {
+	StackGuard()
 	ps := s.csiParams()
 	num := func(k, d int) int {
 		if k < len(ps) && ps[k][0] >= 0 {
@@ -818,7 +819,7 @@ func (s *vtScreen) csi(fin byte) {
 		}
 		return d
 	}
-	cnt := func(k int) int { return max(num(k, 1), 1) }
+	cnt := func(k int) int { StackGuard(); return max(num(k, 1), 1) }
 	if s.inter {
 		return // CSI with intermediates (DECSCUSR, DECSTR, ...): not emulated
 	}
@@ -1056,6 +1057,7 @@ func vtPalette(n int) uint32 { return vtPal | uint32(vtClamp(n, 0, 255)) }
 // the colour (ok false when malformed) and how many extra ';' parameters
 // it used.
 func extColour(ps [][]int, i int) (uint32, bool, int) {
+	StackGuard()
 	sub := ps[i]
 	at := func(k int) int {
 		if k < len(sub) && sub[k] >= 0 {

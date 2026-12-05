@@ -22,6 +22,7 @@ type spaFieldPersistenceMetrics struct {
 // v2 format, byte cap, identity fencing and sign-out ordering. It does not yet
 // change the browser storage adapter or promise flat sub-cap storage cost.
 func (p *spaFieldPersistence) step(prev, next any, encode func(any) string, st spaKV, life *spaPersistLife, exclude, protected []string, capBytes int, generated bool) (cleared bool, metrics spaFieldPersistenceMetrics) {
+	StackGuard()
 	begin := func() time.Time {
 		if p.profiling {
 			return time.Now()
@@ -40,6 +41,7 @@ func (p *spaFieldPersistence) step(prev, next any, encode func(any) string, st s
 		metrics.Profile.EncodingCompared += metrics.FieldWork.ComparedNodes
 	}()
 	full := func(model any) string {
+		StackGuard()
 		start := begin()
 		out := encode(model)
 		elapsed(start, &metrics.Profile.EncodeNanos)

@@ -9,19 +9,19 @@ goroutine profile: total 2013
 #	0x100ebd537	net/http.(*connReader).backgroundRead+0x37	/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:702
 
 501 @ 0x100c0eb6c 0x100becd0c 0x1016f9d48 0x100c16ba4
-#	0x1016f9d47	sky-app/rt.(*liveSession).ensureSSERelay.func1.1+0x87	/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:6853
+#	0x1016f9d47	sky-app/rt.(*liveSession).ensureSSERelay.func1.1+0x87	<scratch>/forumperf/forumbench/sky-out/rt/live.go:6853
 
 500 @ 0x100c0eb6c 0x100becd0c 0x1016f87c0 0x100ec4858 0x100ec6240 0x1016ebe34 0x100ec4858 0x1016eb7b4 0x100ec4858 0x1016eb708 0x1016eac70 0x1016eac55 0x100ec4858 0x100ee09b0 0x100ec2cbc 0x100c16ba4
-#	0x1016f87bf	sky-app/rt.(*liveApp).handleSSE+0xe9f						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:6433
+#	0x1016f87bf	sky-app/rt.(*liveApp).handleSSE+0xe9f						<scratch>/forumperf/forumbench/sky-out/rt/live.go:6433
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
 #	0x100ec623f	net/http.(*ServeMux).ServeHTTP+0x18f						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2828
-#	0x1016ebe33	sky-app/rt.liveAppRun.CSRFMiddleware.func6+0x583				/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/csrf_middleware.go:159
+#	0x1016ebe33	sky-app/rt.liveAppRun.CSRFMiddleware.func6+0x583				<scratch>/forumperf/forumbench/sky-out/rt/csrf_middleware.go:159
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eb7b3	sky-app/rt.liveAppRun.ObservabilityMiddleware.WithSubAppNamespace.func8+0x73	/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/telemetry_namespace.go:90
+#	0x1016eb7b3	sky-app/rt.liveAppRun.ObservabilityMiddleware.WithSubAppNamespace.func8+0x73	<scratch>/forumperf/forumbench/sky-out/rt/telemetry_namespace.go:90
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eb707	sky-app/rt.liveAppRun.ObservabilityMiddleware.func7+0x827			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/observability_middleware.go:110
+#	0x1016eb707	sky-app/rt.liveAppRun.ObservabilityMiddleware.func7+0x827			<scratch>/forumperf/forumbench/sky-out/rt/observability_middleware.go:110
 #	0x1016eac6f	net/http.HandlerFunc.ServeHTTP+0x6f						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eac54	sky-app/rt.liveAppRun.func2+0x54						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:3972
+#	0x1016eac54	sky-app/rt.liveAppRun.func2+0x54						<scratch>/forumperf/forumbench/sky-out/rt/live.go:3972
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
 #	0x100ee09af	net/http.serverHandler.ServeHTTP+0xaf						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:3311
 #	0x100ec2cbb	net/http.(*conn).serve+0x51b							/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2073
@@ -59,63 +59,63 @@ goroutine profile: total 2013
 #	0x100c3d248	reflect.funcLayout+0x78								/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/type.go:2840
 #	0x100c3ee9f	reflect.Value.call+0x41f							/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:473
 #	0x100c3e8b3	reflect.Value.Call+0x93								/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:369
-#	0x10172df93	sky-app/rt.skyCallDirect+0x663							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:10710
-#	0x10172d7ef	sky-app/rt.SkyCall+0x13f							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:10578
-#	0x10172ca73	sky-app/rt.List_filterMap+0xa3							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:8533
-#	0x1018afc1f	main.Std_Ui_collectPseudoRules+0x3f						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:1019
-#	0x1018a7eb7	main.Std_Ui_renderNodeAs.func1+0x437						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:844
-#	0x1018a79fb	main.Std_Ui_renderNodeAs+0x7b							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:844
-#	0x1018aa673	main.Std_Ui_renderNodeAs.func1.5.Std_Ui_renderElement.1.1+0x93			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018aa397	main.Std_Ui_renderNodeAs.func1.5.Std_Ui_renderElement.1+0x157			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018aa1eb	main.Std_Ui_renderElement+0x9b							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018aa178	main.Std_Ui_renderNodeAs.func1.5+0x28						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:844
+#	0x10172df93	sky-app/rt.skyCallDirect+0x663							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:10710
+#	0x10172d7ef	sky-app/rt.SkyCall+0x13f							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:10578
+#	0x10172ca73	sky-app/rt.List_filterMap+0xa3							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:8533
+#	0x1018afc1f	main.Std_Ui_collectPseudoRules+0x3f						<scratch>/forumperf/forumbench/sky-out/main.go:1019
+#	0x1018a7eb7	main.Std_Ui_renderNodeAs.func1+0x437						<scratch>/forumperf/forumbench/sky-out/main.go:844
+#	0x1018a79fb	main.Std_Ui_renderNodeAs+0x7b							<scratch>/forumperf/forumbench/sky-out/main.go:844
+#	0x1018aa673	main.Std_Ui_renderNodeAs.func1.5.Std_Ui_renderElement.1.1+0x93			<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018aa397	main.Std_Ui_renderNodeAs.func1.5.Std_Ui_renderElement.1+0x157			<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018aa1eb	main.Std_Ui_renderElement+0x9b							<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018aa178	main.Std_Ui_renderNodeAs.func1.5+0x28						<scratch>/forumperf/forumbench/sky-out/main.go:844
 #	0x100c3f53b	reflect.Value.call+0xabb							/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:586
 #	0x100c3e8b3	reflect.Value.Call+0x93								/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:369
-#	0x10172df93	sky-app/rt.skyCallDirect+0x663							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:10710
-#	0x10172d7ef	sky-app/rt.SkyCall+0x13f							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:10578
-#	0x1017284bf	sky-app/rt.List_mapAny+0xaf							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:3379
-#	0x1018a83d7	main.Std_Ui_renderNodeAs.func1+0x957						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:844
-#	0x1018a79fb	main.Std_Ui_renderNodeAs+0x7b							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:844
-#	0x1018aa673	main.Std_Ui_renderNodeAs.func1.5.Std_Ui_renderElement.1.1+0x93			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018aa397	main.Std_Ui_renderNodeAs.func1.5.Std_Ui_renderElement.1+0x157			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018aa1eb	main.Std_Ui_renderElement+0x9b							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018aa178	main.Std_Ui_renderNodeAs.func1.5+0x28						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:844
+#	0x10172df93	sky-app/rt.skyCallDirect+0x663							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:10710
+#	0x10172d7ef	sky-app/rt.SkyCall+0x13f							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:10578
+#	0x1017284bf	sky-app/rt.List_mapAny+0xaf							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:3379
+#	0x1018a83d7	main.Std_Ui_renderNodeAs.func1+0x957						<scratch>/forumperf/forumbench/sky-out/main.go:844
+#	0x1018a79fb	main.Std_Ui_renderNodeAs+0x7b							<scratch>/forumperf/forumbench/sky-out/main.go:844
+#	0x1018aa673	main.Std_Ui_renderNodeAs.func1.5.Std_Ui_renderElement.1.1+0x93			<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018aa397	main.Std_Ui_renderNodeAs.func1.5.Std_Ui_renderElement.1+0x157			<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018aa1eb	main.Std_Ui_renderElement+0x9b							<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018aa178	main.Std_Ui_renderNodeAs.func1.5+0x28						<scratch>/forumperf/forumbench/sky-out/main.go:844
 #	0x100c3f53b	reflect.Value.call+0xabb							/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:586
 #	0x100c3e8b3	reflect.Value.Call+0x93								/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:369
-#	0x10172df93	sky-app/rt.skyCallDirect+0x663							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:10710
-#	0x10172d7ef	sky-app/rt.SkyCall+0x13f							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:10578
-#	0x1017284bf	sky-app/rt.List_mapAny+0xaf							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:3379
-#	0x1018a83d7	main.Std_Ui_renderNodeAs.func1+0x957						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:844
-#	0x1018a79fb	main.Std_Ui_renderNodeAs+0x7b							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:844
-#	0x1018a6b73	main.Std_Ui_renderElement.func1.1+0x1e3						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018a69b4	main.Std_Ui_renderElement.func1+0x24						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018a691b	main.Std_Ui_renderElement+0x6b							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:840
-#	0x1018a66c7	main.Std_Ui_layout.Std_Ui_layoutWith.func1+0x277				/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:836
-#	0x1018a64ec	main.Std_Ui_layoutWith+0x9c							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:836
-#	0x1018a649c	main.Std_Ui_layout+0x4c								/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:832
-#	0x101891457	main.Main_view+0xb77								/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:442
+#	0x10172df93	sky-app/rt.skyCallDirect+0x663							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:10710
+#	0x10172d7ef	sky-app/rt.SkyCall+0x13f							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:10578
+#	0x1017284bf	sky-app/rt.List_mapAny+0xaf							<scratch>/forumperf/forumbench/sky-out/rt/rt.go:3379
+#	0x1018a83d7	main.Std_Ui_renderNodeAs.func1+0x957						<scratch>/forumperf/forumbench/sky-out/main.go:844
+#	0x1018a79fb	main.Std_Ui_renderNodeAs+0x7b							<scratch>/forumperf/forumbench/sky-out/main.go:844
+#	0x1018a6b73	main.Std_Ui_renderElement.func1.1+0x1e3						<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018a69b4	main.Std_Ui_renderElement.func1+0x24						<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018a691b	main.Std_Ui_renderElement+0x6b							<scratch>/forumperf/forumbench/sky-out/main.go:840
+#	0x1018a66c7	main.Std_Ui_layout.Std_Ui_layoutWith.func1+0x277				<scratch>/forumperf/forumbench/sky-out/main.go:836
+#	0x1018a64ec	main.Std_Ui_layoutWith+0x9c							<scratch>/forumperf/forumbench/sky-out/main.go:836
+#	0x1018a649c	main.Std_Ui_layout+0x4c								<scratch>/forumperf/forumbench/sky-out/main.go:832
+#	0x101891457	main.Main_view+0xb77								<scratch>/forumperf/forumbench/sky-out/main.go:442
 #	0x100c3f53b	reflect.Value.call+0xabb							/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:586
 #	0x100c3e8b3	reflect.Value.Call+0x93								/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:369
-#	0x1016fc4c7	sky-app/rt.sky_call+0x1f7							/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:9220
-#	0x1016f1a8f	sky-app/rt.(*liveApp).safeViewCall.func1+0x5f					/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:5231
-#	0x1016f17b7	sky-app/rt.(*liveApp).safeViewCall+0x87						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:5232
-#	0x1016f0a5b	sky-app/rt.(*liveApp).dispatch+0x3eb						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:5116
-#	0x1016eef53	sky-app/rt.(*liveApp).handleEvent+0xde3						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:4722
+#	0x1016fc4c7	sky-app/rt.sky_call+0x1f7							<scratch>/forumperf/forumbench/sky-out/rt/live.go:9220
+#	0x1016f1a8f	sky-app/rt.(*liveApp).safeViewCall.func1+0x5f					<scratch>/forumperf/forumbench/sky-out/rt/live.go:5231
+#	0x1016f17b7	sky-app/rt.(*liveApp).safeViewCall+0x87						<scratch>/forumperf/forumbench/sky-out/rt/live.go:5232
+#	0x1016f0a5b	sky-app/rt.(*liveApp).dispatch+0x3eb						<scratch>/forumperf/forumbench/sky-out/rt/live.go:5116
+#	0x1016eef53	sky-app/rt.(*liveApp).handleEvent+0xde3						<scratch>/forumperf/forumbench/sky-out/rt/live.go:4722
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
 #	0x100ec623f	net/http.(*ServeMux).ServeHTTP+0x18f						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2828
-#	0x1016ebd63	sky-app/rt.liveAppRun.CSRFMiddleware.func6+0x4b3				/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/csrf_middleware.go:296
+#	0x1016ebd63	sky-app/rt.liveAppRun.CSRFMiddleware.func6+0x4b3				<scratch>/forumperf/forumbench/sky-out/rt/csrf_middleware.go:296
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eb7b3	sky-app/rt.liveAppRun.ObservabilityMiddleware.WithSubAppNamespace.func8+0x73	/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/telemetry_namespace.go:90
+#	0x1016eb7b3	sky-app/rt.liveAppRun.ObservabilityMiddleware.WithSubAppNamespace.func8+0x73	<scratch>/forumperf/forumbench/sky-out/rt/telemetry_namespace.go:90
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eb707	sky-app/rt.liveAppRun.ObservabilityMiddleware.func7+0x827			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/observability_middleware.go:110
+#	0x1016eb707	sky-app/rt.liveAppRun.ObservabilityMiddleware.func7+0x827			<scratch>/forumperf/forumbench/sky-out/rt/observability_middleware.go:110
 #	0x1016eac6f	net/http.HandlerFunc.ServeHTTP+0x6f						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eac54	sky-app/rt.liveAppRun.func2+0x54						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:3972
+#	0x1016eac54	sky-app/rt.liveAppRun.func2+0x54						<scratch>/forumperf/forumbench/sky-out/rt/live.go:3972
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
 #	0x100ee09af	net/http.serverHandler.ServeHTTP+0xaf						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:3311
 #	0x100ec2cbb	net/http.(*conn).serve+0x51b							/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2073
 
 1 @ 0x100c0eb6c 0x100ba1bd0 0x100ba1724 0x1016eaa2c 0x100c16ba4
-#	0x1016eaa2b	sky-app/rt.liveAppRun.func4+0x2b	/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:4007
+#	0x1016eaa2b	sky-app/rt.liveAppRun.func4+0x2b	<scratch>/forumperf/forumbench/sky-out/rt/live.go:4007
 
 1 @ 0x100c0eb6c 0x100bd27b0 0x100c0dd80 0x100c7c1d8 0x100c80384 0x100c80375 0x100d42018 0x100d56534 0x100d5593c 0x100ec7b34 0x100ec77f0 0x1016ea758 0x101890840 0x10172ba5c 0x101890770 0x100c3f53c 0x100c3e8b4 0x10172bd30 0x10172c188 0x101890578 0x100bd8fc4 0x100c16ba4
 #	0x100c0dd7f	internal/poll.runtime_pollWait+0x9f		/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/runtime/netpoll.go:351
@@ -127,15 +127,15 @@ goroutine profile: total 2013
 #	0x100d5593b	net.(*TCPListener).Accept+0x2b			/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/tcpsock.go:387
 #	0x100ec7b33	net/http.(*Server).Serve+0x243			/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:3434
 #	0x100ec77ef	net/http.(*Server).ListenAndServe+0x7f		/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:3360
-#	0x1016ea757	sky-app/rt.liveAppRun+0xfe7			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:4058
-#	0x10189083f	main.main.Live_app.func1+0x1f			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:3674
-#	0x10172ba5b	sky-app/rt.anyTaskInvoke+0x6b			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:6290
-#	0x10189076f	main.main.TaskCoerceT[...].func2+0x3f		/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:5865
+#	0x1016ea757	sky-app/rt.liveAppRun+0xfe7			<scratch>/forumperf/forumbench/sky-out/rt/live.go:4058
+#	0x10189083f	main.main.Live_app.func1+0x1f			<scratch>/forumperf/forumbench/sky-out/rt/live.go:3674
+#	0x10172ba5b	sky-app/rt.anyTaskInvoke+0x6b			<scratch>/forumperf/forumbench/sky-out/rt/rt.go:6290
+#	0x10189076f	main.main.TaskCoerceT[...].func2+0x3f		<scratch>/forumperf/forumbench/sky-out/rt/rt.go:5865
 #	0x100c3f53b	reflect.Value.call+0xabb			/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:586
 #	0x100c3e8b3	reflect.Value.Call+0x93				/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/reflect/value.go:369
-#	0x10172bd2f	sky-app/rt.anyTaskInvoke+0x33f			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:6303
-#	0x10172c187	sky-app/rt.AnyTaskRun+0xf7			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/rt.go:6660
-#	0x101890577	main.main+0x1b7					/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/main.go:430
+#	0x10172bd2f	sky-app/rt.anyTaskInvoke+0x33f			<scratch>/forumperf/forumbench/sky-out/rt/rt.go:6303
+#	0x10172c187	sky-app/rt.AnyTaskRun+0xf7			<scratch>/forumperf/forumbench/sky-out/rt/rt.go:6660
+#	0x101890577	main.main+0x1b7					<scratch>/forumperf/forumbench/sky-out/main.go:430
 #	0x100bd8fc3	runtime.main+0x2b3				/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/runtime/proc.go:290
 
 1 @ 0x100c0eb6c 0x100bd27b0 0x100c0dd80 0x100c7c1d8 0x100c80384 0x100c80375 0x100d42018 0x100d56534 0x100d5593c 0x100ec7b34 0x100ec77f0 0x10173be30 0x100c16ba4
@@ -148,7 +148,7 @@ goroutine profile: total 2013
 #	0x100d5593b	net.(*TCPListener).Accept+0x2b			/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/tcpsock.go:387
 #	0x100ec7b33	net/http.(*Server).Serve+0x243			/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:3434
 #	0x100ec77ef	net/http.(*Server).ListenAndServe+0x7f		/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:3360
-#	0x10173be2f	sky-app/rt.init.13.func3+0x8f			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/zz_perfprobe.go:123
+#	0x10173be2f	sky-app/rt.init.13.func3+0x8f			<scratch>/forumperf/forumbench/sky-out/rt/zz_perfprobe.go:123
 
 1 @ 0x100c0eb6c 0x100becd0c 0x100d6c610 0x100c16ba4
 #	0x100d6c60f	database/sql.(*DB).connectionCleaner+0x8f	/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/database/sql/sql.go:1104
@@ -157,24 +157,24 @@ goroutine profile: total 2013
 #	0x100d6cf93	database/sql.(*DB).connectionOpener+0x83	/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/database/sql/sql.go:1261
 
 1 @ 0x100c0eb6c 0x100becd0c 0x101701cd8 0x100c16ba4
-#	0x101701cd7	sky-app/rt.(*memoryStore).cleanupLoop+0xb7	/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live_store.go:528
+#	0x101701cd7	sky-app/rt.(*memoryStore).cleanupLoop+0xb7	<scratch>/forumperf/forumbench/sky-out/rt/live_store.go:528
 
 1 @ 0x100c0eb6c 0x100becd0c 0x101704dac 0x100c16ba4
-#	0x101704dab	sky-app/rt.(*postgresStore).cleanupLoop+0xcb	/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live_store.go:1146
+#	0x101704dab	sky-app/rt.(*postgresStore).cleanupLoop+0xcb	<scratch>/forumperf/forumbench/sky-out/rt/live_store.go:1146
 
 1 @ 0x1016f3a98 0x1016f0bd4 0x1016eef54 0x100ec4858 0x100ec6240 0x1016ebd64 0x100ec4858 0x1016eb7b4 0x100ec4858 0x1016eb708 0x1016eac70 0x1016eac55 0x100ec4858 0x100ee09b0 0x100ec2cbc 0x100c16ba4
-#	0x1016f3a97	sky-app/rt.(*liveApp).runCmd+0x407						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:5420
-#	0x1016f0bd3	sky-app/rt.(*liveApp).dispatch+0x563						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:5158
-#	0x1016eef53	sky-app/rt.(*liveApp).handleEvent+0xde3						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:4722
+#	0x1016f3a97	sky-app/rt.(*liveApp).runCmd+0x407						<scratch>/forumperf/forumbench/sky-out/rt/live.go:5420
+#	0x1016f0bd3	sky-app/rt.(*liveApp).dispatch+0x563						<scratch>/forumperf/forumbench/sky-out/rt/live.go:5158
+#	0x1016eef53	sky-app/rt.(*liveApp).handleEvent+0xde3						<scratch>/forumperf/forumbench/sky-out/rt/live.go:4722
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
 #	0x100ec623f	net/http.(*ServeMux).ServeHTTP+0x18f						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2828
-#	0x1016ebd63	sky-app/rt.liveAppRun.CSRFMiddleware.func6+0x4b3				/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/csrf_middleware.go:296
+#	0x1016ebd63	sky-app/rt.liveAppRun.CSRFMiddleware.func6+0x4b3				<scratch>/forumperf/forumbench/sky-out/rt/csrf_middleware.go:296
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eb7b3	sky-app/rt.liveAppRun.ObservabilityMiddleware.WithSubAppNamespace.func8+0x73	/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/telemetry_namespace.go:90
+#	0x1016eb7b3	sky-app/rt.liveAppRun.ObservabilityMiddleware.WithSubAppNamespace.func8+0x73	<scratch>/forumperf/forumbench/sky-out/rt/telemetry_namespace.go:90
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eb707	sky-app/rt.liveAppRun.ObservabilityMiddleware.func7+0x827			/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/observability_middleware.go:110
+#	0x1016eb707	sky-app/rt.liveAppRun.ObservabilityMiddleware.func7+0x827			<scratch>/forumperf/forumbench/sky-out/rt/observability_middleware.go:110
 #	0x1016eac6f	net/http.HandlerFunc.ServeHTTP+0x6f						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
-#	0x1016eac54	sky-app/rt.liveAppRun.func2+0x54						/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/sky-out/rt/live.go:3972
+#	0x1016eac54	sky-app/rt.liveAppRun.func2+0x54						<scratch>/forumperf/forumbench/sky-out/rt/live.go:3972
 #	0x100ec4857	net/http.HandlerFunc.ServeHTTP+0x37						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2286
 #	0x100ee09af	net/http.serverHandler.ServeHTTP+0xaf						/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:3311
 #	0x100ec2cbb	net/http.(*conn).serve+0x51b							/nix/store/kh43nhaz1qcpwws2xq805lrmwpmn9i3k-go-1.26.1/share/go/src/net/http/server.go:2073

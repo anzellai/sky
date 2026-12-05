@@ -141,6 +141,7 @@ func aiStartupLines() []string {
 // aiStartupLinesFor is aiStartupLines with its inputs given: the declared
 // slots, the slots already resolved, and the operator's environment.
 func aiStartupLinesFor(slots []string, resolved map[string]*aiSlotConfig, env func(string) (string, bool)) []string {
+	StackGuard()
 	var out []string
 	for _, slot := range slots {
 		label := "ai " + slot
@@ -154,7 +155,7 @@ func aiStartupLinesFor(slots []string, resolved map[string]*aiSlotConfig, env fu
 			out = append(out, fmt.Sprintf("  %-11s  %-6s  %s%s", label, c.mode, c.target(), aiEnvNote(fromEnv)))
 			continue
 		}
-		get := func(key string) (string, bool) { return env(skyEnvName(aiSlotSuffix(slot, key))) }
+		get := func(key string) (string, bool) { StackGuard(); return env(skyEnvName(aiSlotSuffix(slot, key))) }
 		var fromEnv []string
 		for _, key := range []string{"MODE", "URL", "KEY", "MODEL", "ADAPTER"} {
 			if _, ok := get(key); ok {

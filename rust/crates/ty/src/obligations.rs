@@ -334,6 +334,8 @@ const SECRETS: &[&str] = &[
     "Std.Crypto.Sign.PublicKey",
     "Std.Crypto.Kx.SecretKey",
     "Std.Crypto.Kx.PublicKey",
+    "Std.Crypto.Kx.Hybrid.SecretKey",
+    "Std.Crypto.Kx.Hybrid.PublicKey",
     "Std.Crypto.Noise.Handshake",
     "Std.Crypto.Noise.Transport",
     "Std.Crypto.Cpace.Pending",
@@ -407,7 +409,7 @@ pub(crate) fn classify(world: &World, db: &dyn SkyDb, name: &str) -> Nominal {
 
 /// The constructors of the union `name`, with their schemes, in declaration
 /// order. Empty when `name` is not a known union.
-fn union_ctors(world: &World, db: &dyn SkyDb, name: &str) -> Vec<(String, Scheme)> {
+pub(crate) fn union_ctors(world: &World, db: &dyn SkyDb, name: &str) -> Vec<(String, Scheme)> {
     if let Some((module, tname)) = name.rsplit_once('.') {
         let Some(m) = db.module_by_name(module) else {
             return Vec::new();

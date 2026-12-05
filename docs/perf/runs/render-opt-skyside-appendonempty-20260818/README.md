@@ -106,7 +106,7 @@ paint and every full-replace patch.
 
 | | |
 |---|---|
-| Host | Apple M1, 8 core, 16 GB, macOS 26.x — arm64 (shared machine) |
+| Host | a developer workstation (arm64) (shared machine) |
 | Commit | `feat/config-perf-followup` @ `7fdd73e3` + this change |
 | Go | 1.26.1 |
 | Method | in-package `testing.B` `-benchmem` on the real compiled Std.Ui pass; forum-shaped tree at the re-baseline's 94/974-element view sizes; allocation is the grounded metric, CPU quoted with spread |

@@ -1,6 +1,7 @@
 package rt
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -62,22 +63,19 @@ func TestCoerceMapToStructPascalCaseKeys(t *testing.T) {
 }
 
 func TestCoerceMapToStructPartialFields(t *testing.T) {
-	// SELECT id, name FROM users — email column missing. Result
-	// should be zero-valued for the missing field, not a panic.
+	// SELECT id, name FROM users — email column missing. Since v0.32.6 P13
+	// this is a classified CoerceFailure naming the field (it was an empty
+	// string: a silent wrong value). A field that may be absent is a Maybe.
 	dbRow := map[string]any{
 		"id":   int(3),
 		"name": "carol",
 	}
-
-	out := Coerce[userRow](dbRow)
-	if out.ID != 3 {
-		t.Fatalf("ID: want 3, got %d", out.ID)
+	msg, panicked := recoverMsg(func() { _ = Coerce[userRow](dbRow) })
+	if !panicked {
+		t.Fatal("a row without the email column narrowed to a record with an email")
 	}
-	if out.Name != "carol" {
-		t.Fatalf("Name: want carol, got %q", out.Name)
-	}
-	if out.Email != "" {
-		t.Fatalf("Email: want empty, got %q", out.Email)
+	if kind, _ := classifyPanic(msg); kind != "CoerceFailure" || !strings.Contains(msg, `"email"`) {
+		t.Fatalf("panic %q (%s) does not name the email field as a CoerceFailure", msg, kind)
 	}
 }
 
@@ -87,8 +85,9 @@ func TestCoerceMapToStructNumericWidening(t *testing.T) {
 	// narrowReflectValue handles numeric widening within the safe
 	// subset (int64 → int when no precision is lost).
 	dbRow := map[string]any{
-		"id":   int64(99),
-		"name": "dana",
+		"id":    int64(99),
+		"name":  "dana",
+		"email": "d@x",
 	}
 
 	out := Coerce[userRow](dbRow)

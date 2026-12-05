@@ -234,6 +234,7 @@ var dbAuxPoolConsumers = []dbAuxPoolConsumer{
 // `max_connections` is derived from, and that number is pinned by a fixture a
 // second implementation reproduces.
 func dbAuxPoolConsumerMaxOpen(name string) (int, bool) {
+	StackGuard()
 	app, _ := dbAppPoolMaxOpenFor(runtime.GOMAXPROCS(0), IsServerless())
 	for _, c := range dbAuxPoolConsumers {
 		if c.name == name {
@@ -306,6 +307,7 @@ func dbDerivedProcessConnectionDemand(cpus int, serverless bool) int {
 // function of `cpus` alone can only be right for a process whose operator set
 // no knob, and every gate that swept `cpus` was blind to precisely that.
 func dbProcessConnectionDemandFrom(app int) int {
+	StackGuard()
 	n := app
 	for _, c := range dbAuxPoolConsumers {
 		n += c.maxOpen(app)

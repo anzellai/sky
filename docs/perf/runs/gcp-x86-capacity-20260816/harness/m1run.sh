@@ -7,11 +7,11 @@
 # 3 s warmup, 3 repeats. The x86 arm on skyperf-core runs the identical
 # configuration, so the ratio is a machine ratio and not a workload ratio.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
-WT=/Users/anzel/works/playground/sky-bench-x86
+BASE=<scratch>/x86bench
+WT=<workspace>/sky-bench-x86
 APP="$BASE/forumbench/sky-out/app"
 GEN="$BASE/bin/skyliveload"
-SETUP=/Users/anzel/works/playground/sky/docs/perf/runs/forum-rebaseline-20260816/harness/forum-setup.json
+SETUP=<repo>/docs/perf/runs/forum-rebaseline-20260816/harness/forum-setup.json
 OUT="$BASE/m1"; mkdir -p "$OUT"
 PORT=8541
 source "$WT/scripts/lib/with-timeout.sh"

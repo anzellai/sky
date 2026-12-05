@@ -52,7 +52,7 @@ A Sky app runs in exactly one combination of these modes. Auto-detected from env
 ```
 [partner-app app]        ┐
 [sky-lang.org app]     ├──OTLP──▶  [sky console serve daemon]
-[skydeploy tenants]    │             ├── OTLP gRPC + HTTP receivers
+[a private deploy platform tenants]    │             ├── OTLP gRPC + HTTP receivers
 [non-Sky services]     ┘             ├── Hot: SQLite (24h, all signals)
                                      ├── Warm: DuckDB (30d, sampled/rolled)
                                      ├── UI: Std.Ui multi-service dashboard
@@ -64,7 +64,7 @@ A Sky app runs in exactly one combination of these modes. Auto-detected from env
 - Hub serves the unified pane at its own URL (e.g. `obs.your-company.com`)
 - One `sky console serve --port 9000` command, no separate binary
 
-**Best for:** multi-app shops without Kubernetes (the target market). Solo operators with 3-10 services across 1-3 VMs. SkyDeploy itself as a hosted multi-tenant hub for its customers.
+**Best for:** multi-app shops without Kubernetes (the target market). Solo operators with 3-10 services across 1-3 VMs. a private deploy platform itself as a hosted multi-tenant hub for its customers.
 
 ## How the modes combine
 
@@ -118,7 +118,7 @@ Six patch releases, all under v0.16.x:
 | v0.16.4 | Non-Sky ingestion — OTel SDK recipes (Python/Node/Go) | ~3 | NON-SKY.md |
 | v0.16.5 | Production polish — alerts, RBAC, Litestream replication, keyword query | ~5 | OPS.md |
 
-**Total ~25 days, ~5 weeks of focused work.** Tested incrementally on sky-lang.org + skydeploy + partner-app (the three real apps) as each patch lands.
+**Total ~25 days, ~5 weeks of focused work.** Tested incrementally on sky-lang.org + a private deploy platform + partner-app (the three real apps) as each patch lands.
 
 ## Backwards compatibility
 

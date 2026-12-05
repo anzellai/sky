@@ -123,6 +123,7 @@ func Tui_program(cfg any) any {
 }
 
 func tuiProgramRun(cfg any) any {
+	StackGuard()
 	initFn := fieldOrNil(cfg, "Init")
 	updateFn := fieldOrNil(cfg, "Update")
 	viewFn := fieldOrNil(cfg, "View")
@@ -181,6 +182,8 @@ func tuiProgramRun(cfg any) any {
 
 	safeGo("Tui.program key reader", func() {
 		defer close(eofCh)
+		StackGuard()
+
 		tuiRunKeyReader(stdin, func(ev keyEvent) bool {
 			select {
 			case msgCh <- tuiKeyMsg{ev: ev}:
@@ -298,6 +301,7 @@ func tuiLineEdit(line *[]rune, ev keyEvent) (handled, submitted bool, text strin
 // tuiWatchResize pushes a tuiResizeMsg into msgCh on every SIGWINCH until
 // quitCh closes.
 func tuiWatchResize(msgCh chan<- any, quitCh <-chan struct{}) {
+	StackGuard()
 	winchCh := make(chan os.Signal, 1)
 	notifyWindowResize(winchCh) // SIGWINCH; no-op where there is none
 	safeGo("SIGWINCH watcher", func() {
@@ -337,7 +341,7 @@ func tuiRenderProgram(viewFn, model any, prompt bool, line []rune, rows int) {
 	case string:
 		s = v
 	default:
-		s = fmt.Sprintf("%v", out)
+		s = fmt.Sprintf("%v", stackShallow(out))
 	}
 	var b strings.Builder
 	b.WriteString(tuiCursorHome)
@@ -366,6 +370,7 @@ func tuiRenderProgram(viewFn, model any, prompt bool, line []rune, rows int) {
 //
 // Anything else: KeyOther of the raw bytes.
 func tuiDecodeKey(buf []byte) (keyEvent, int) {
+	StackGuard()
 	if len(buf) == 0 {
 		return keyEvent{kind: "other", value: ""}, 0
 	}
@@ -591,13 +596,13 @@ func tuiDecodeKey(buf []byte) (keyEvent, int) {
 // lambda — happens when the user inlines `\\k -> ...` without a type
 // alias), we pass a `map[string]any` with both casings.
 func tuiKeyToSky(onKeyFn any, ev keyEvent) any {
-	payload, _ := json.Marshal(map[string]any{
+	payload, _ := json.Marshal(stackShallow(map[string]any{
 		"kind":  ev.kind,
 		"value": ev.value,
 		"shift": ev.shift,
 		"alt":   ev.alt,
 		"ctrl":  ev.ctrl,
-	})
+	}))
 
 	rv := reflect.ValueOf(onKeyFn)
 	if rv.Kind() == reflect.Func && rv.Type().NumIn() > 0 {

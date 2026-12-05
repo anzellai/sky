@@ -287,7 +287,7 @@ section names the functions and the retentions, against a control that
 makes the numbers mean something. Raw data + harness:
 [`runs/attribution-20260815/`](runs/attribution-20260815/).
 
-Conditions: Apple M1 (**arm64**), 8 cores, Go 1.26.1, commit `4f3da18e`,
+Conditions: a developer workstation (**arm64**), Go 1.26.1, commit `4f3da18e`,
 `examples/26-ui-showcase`, `memory` session store, `GOMAXPROCS=1` to
 model one core, closed-loop load at 50 sessions, load average 3.1–5.6 on
 a shared machine. Three repeats everywhere; ranges are shown, not means
@@ -968,7 +968,7 @@ Every figure above was taken on:
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 26.5.2 (arm64) |
+| Host | a developer workstation (arm64) (arm64) |
 | Commit | `85ded8ef` on `perf/skylive-benchmark` |
 | Go | 1.26.1 |
 | App | `examples/26-ui-showcase` (384 elements) unless stated |

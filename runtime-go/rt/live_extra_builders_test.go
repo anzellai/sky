@@ -59,11 +59,20 @@ func TestLiveMaxBodyBytesBuilder(t *testing.T) {
 			t.Fatalf("Live.withMaxBodyBytes must beat a seed (the dead-builder fix); got %d", got)
 		}
 	})
-	t.Run("operator_beats_builder", func(t *testing.T) {
+	// v0.32.6: the operator may only LOWER the code's limit.
+	t.Run("operator_only_lowers_the_builder", func(t *testing.T) {
 		resetEnvFor(t, suffix)
 		setOperator(suffix, "3000")
-		if got := resolveMaxBodyBytes("2000", def); got != 3000 {
-			t.Fatalf("an operator override must beat Live.withMaxBodyBytes; got %d", got)
+		if got := resolveMaxBodyBytes("2000", def); got != 2000 {
+			t.Fatalf("an operator value above Live.withMaxBodyBytes must not raise it; got %d", got)
+		}
+		setOperator(suffix, "1500")
+		if got := resolveMaxBodyBytes("2000", def); got != 1500 {
+			t.Fatalf("an operator value below Live.withMaxBodyBytes must lower it; got %d", got)
+		}
+		setOperator(suffix, "99999999")
+		if got := resolveMaxBodyBytes("", def); got != def {
+			t.Fatalf("an operator value must not raise the 5 MiB default; got %d", got)
 		}
 	})
 	t.Run("builder_beats_fallback", func(t *testing.T) {

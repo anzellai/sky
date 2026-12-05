@@ -49,6 +49,7 @@ var (
 //
 //	Std.Cache.newRaw : CacheCfg -> Task Error Int
 func Cache_new(cfgArg any) any {
+	spaForgeKernel("Cache_new")
 	maxEntries := AsInt(recordField(cfgArg, "MaxEntries", "maxEntries"))
 	ttlMs := AsInt(recordField(cfgArg, "TtlMs", "ttlMs"))
 	// Floor: max 1, no -1 hacks.
@@ -56,6 +57,7 @@ func Cache_new(cfgArg any) any {
 		maxEntries = 1024
 	}
 	return func() any {
+		StackGuard()
 		h := &cacheHandle{
 			id:  newHandleID(), // random 62-bit: process_handle_id.go
 			ttl: time.Duration(ttlMs) * time.Millisecond,
@@ -89,6 +91,7 @@ func cacheLookup(idArg any) *cacheHandle {
 //
 //	Cache.getRaw : Int -> k -> Task Error (Maybe v)
 func Cache_get(idArg, keyArg any) any {
+	spaForgeKernel("Cache_get")
 	return func() any {
 		h := cacheLookup(idArg)
 		if h == nil {
@@ -115,6 +118,7 @@ func Cache_get(idArg, keyArg any) any {
 //
 //	Cache.putRaw : Int -> k -> v -> Task Error ()
 func Cache_put(idArg, keyArg, valueArg any) any {
+	spaForgeKernel("Cache_put")
 	return func() any {
 		h := cacheLookup(idArg)
 		if h == nil {
@@ -134,6 +138,7 @@ func Cache_put(idArg, keyArg, valueArg any) any {
 //
 //	Cache.removeRaw : Int -> k -> Task Error ()
 func Cache_remove(idArg, keyArg any) any {
+	spaForgeKernel("Cache_remove")
 	return func() any {
 		h := cacheLookup(idArg)
 		if h == nil {
@@ -154,6 +159,7 @@ func Cache_remove(idArg, keyArg any) any {
 //
 //	Cache.clearRaw : Int -> Task Error ()
 func Cache_clear(idArg any) any {
+	spaForgeKernel("Cache_clear")
 	return func() any {
 		h := cacheLookup(idArg)
 		if h == nil {
@@ -172,6 +178,7 @@ func Cache_clear(idArg any) any {
 //
 //	Cache.sizeRaw : Int -> Task Error Int
 func Cache_size(idArg any) any {
+	spaForgeKernel("Cache_size")
 	return func() any {
 		h := cacheLookup(idArg)
 		if h == nil {
@@ -185,6 +192,7 @@ func Cache_size(idArg any) any {
 //
 //	Cache.statsRaw : Int -> Task Error { hits, misses, evictions }
 func Cache_stats(idArg any) any {
+	spaForgeKernel("Cache_stats")
 	return func() any {
 		h := cacheLookup(idArg)
 		if h == nil {

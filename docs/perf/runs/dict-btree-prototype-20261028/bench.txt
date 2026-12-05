@@ -1,4 +1,4 @@
-# go test -bench . -benchmem (GOGC default 100), go version go1.26.1 darwin/arm64, Apple M1
+# go test -bench . -benchmem (GOGC default 100), go version go1.26.1 darwin/arm64
 BenchmarkV2Insert1e5-8   	      13	  86621298 ns/op	       866.2 ns/insert	191568108 B/op	  756841 allocs/op
 BenchmarkV2Counts1e6-8   	       2	 927935812 ns/op	       927.9 ns/update	2330904688 B/op	 9979826 allocs/op
 BenchmarkV3/insert1e5/w8-8         	      16	  69895271 ns/op	       699.0 ns/insert	98560828 B/op	 1513710 allocs/op

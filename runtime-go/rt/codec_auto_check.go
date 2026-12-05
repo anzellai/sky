@@ -77,6 +77,7 @@ func codecAutoTypePartial(t reflect.Type, declared string, depth int) bool {
 }
 
 func codecAutoTypePartialAt(t reflect.Type, declared string, depth int, seen map[reflect.Type]bool) bool {
+	StackGuard()
 	if codecAutoDeclaresPartial(declared) {
 		return true
 	}
@@ -305,6 +306,7 @@ func codecAutoTypeProblem(t reflect.Type, declared string) string {
 }
 
 func codecAutoTypeProblemAt(t reflect.Type, declared string, inVariant bool, depth int, seen map[reflect.Type]bool) string {
+	StackGuard()
 	if t == nil {
 		return ""
 	}
@@ -378,6 +380,7 @@ func codecAutoTypeProblemAt(t reflect.Type, declared string, inVariant bool, dep
 
 // codecAutoVariantsProblem walks every variant of the sealed custom type t.
 func codecAutoVariantsProblem(t reflect.Type, depth int, seen map[reflect.Type]bool) string {
+	StackGuard()
 	if seen[t] {
 		return ""
 	}
@@ -475,6 +478,7 @@ func codecAutoRecordDuplicateKeyUncached(t reflect.Type, snake bool) string {
 // an Array, a Maybe, a Dict, a tuple and a variant's payload) and returns the
 // first duplicate key, or "".
 func codecAutoNestedDuplicateKey(t reflect.Type, snake bool, depth int, seen map[reflect.Type]bool) string {
+	StackGuard()
 	if t == nil {
 		return ""
 	}
@@ -554,6 +558,7 @@ func codecAutoBlankProblem(t reflect.Type, w reflect.Value, depth int) string {
 }
 
 func codecAutoBlankProblemAt(t reflect.Type, w reflect.Value, depth int, seen map[reflect.Type]bool) string {
+	StackGuard()
 	if t == nil {
 		return ""
 	}
@@ -636,6 +641,7 @@ func Codec_plainNull(v any) any {
 }
 
 func codecPlainNull(raw any) any {
+	StackGuard()
 	switch x := raw.(type) {
 	case codecJustNull:
 		return nil
@@ -663,6 +669,7 @@ func codecPlainNull(raw any) any {
 
 // codecWitnessDictValue is one value of a Dict blank, or the zero Value.
 func codecWitnessDictValue(w reflect.Value) reflect.Value {
+	StackGuard()
 	for w.IsValid() && w.Kind() == reflect.Interface && !w.IsNil() {
 		w = w.Elem()
 	}

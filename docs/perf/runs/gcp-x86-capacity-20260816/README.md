@@ -1,7 +1,7 @@
 # Sky.Live capacity on x86 GCE — the mandate's number, measured
 
 Every millisecond in this performance programme before today was measured on an
-Apple M1. The e2-small guidance in `AGENTS.md` carried an **inferred** ~30%
+an arm64 developer workstation. The e2-small guidance in `AGENTS.md` carried an **inferred** ~30%
 memory adjustment and **no CPU adjustment whatsoever**, while the interaction
 had become several times cheaper than the figure that guidance rested on. This
 run settles the target on the hardware the target names.
@@ -75,7 +75,7 @@ on both:
 
 | host | interactions/sec | CPU-ms per interaction |
 |---|---|---|
-| Apple M1 (arm64) | **884.5** (858.9 – 897.7) | 1.131 |
+| Developer workstation (arm64) | **884.5** (858.9 – 897.7) | 1.131 |
 | GCE dedicated x86 core, Xeon @ 2.20 GHz | **299.3** (288.9 – 299.7) | 3.347 |
 
 > **M1 : x86 per-core factor = 2.96×.** Divide any M1 interaction rate in this
@@ -113,7 +113,7 @@ figure that `AGENTS.md` still carries, and from the 336 kB idle-live-heap one.
 | Targets | `skyperf-small` (**e2-small**, 2 shared vCPU / 0.5 baseline, 1.93 GiB) · `skyperf-medium` (**e2-medium**, 2 shared vCPU / 1.0 baseline, 3.83 GiB) |
 | Per-core reference | `skyperf-core` (**e2-standard-4**, 4 **dedicated** vCPU) |
 | Generator | `skyperf-gen` (**e2-standard-4**), **same zone**, internal IP — a ~0.8–1.5 ms hop, not the ~111 ms UK→us-central1 RTT every earlier remote run in this corpus carries in its latency columns |
-| All | `us-central1-a`, project `settleby`, Debian 12, kernel 6.1.0-52, Intel Xeon @ 2.20 GHz, **no cgroup CPU quota** (`/sys/fs/cgroup/cpu.max` absent — real-hardware numbers, not the container-quota kind an earlier run found optimistic by 2.5–5×) |
+| All | `us-central1-a`, project `<gcp-project>`, Debian 12, kernel 6.1.0-52, Intel Xeon @ 2.20 GHz, **no cgroup CPU quota** (`/sys/fs/cgroup/cpu.max` absent — real-hardware numbers, not the container-quota kind an earlier run found optimistic by 2.5–5×) |
 | App | `forumbench` — `examples/19-skyforum` + the `init`-only view-size lever, **byte-identical to `../forum-rebaseline-20260816/`'s**, cross-compiled `GOOS=linux GOARCH=amd64` |
 | View size | **94 `sky-id` elements**, counted from the HTML the app served during each run, never from an expectation |
 | Interaction | signed-in upvote toggle — 2 patches, every press |

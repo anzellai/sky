@@ -217,6 +217,7 @@ func sqliteQuoteIdent(s string) string {
 }
 
 func sqliteInspectTables(conn inspectQueryer) ([]inspectTable, error) {
+	StackGuard()
 	type tbl struct{ name, sql string }
 	rows, err := conn.Query(
 		`SELECT name, COALESCE(sql, '') FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
@@ -337,7 +338,7 @@ func inspectText(v any) string {
 	case []byte:
 		return string(x)
 	default:
-		return fmt.Sprintf("%v", x)
+		return fmt.Sprintf("%v", stackShallow(x))
 	}
 }
 
@@ -349,6 +350,7 @@ func inspectText(v any) string {
 // The decimal collation is the one collation a Store declares itself.
 // An expression column is listed as `<expression>`.
 func sqliteIndexParts(conn inspectQueryer, index string, colls map[string]string) ([]string, string, error) {
+	StackGuard()
 	rows, err := conn.Query(`PRAGMA index_xinfo(` + sqliteQuoteIdent(index) + `)`)
 	if err != nil {
 		return nil, "", fmt.Errorf("columns of index %s: %v", index, err)

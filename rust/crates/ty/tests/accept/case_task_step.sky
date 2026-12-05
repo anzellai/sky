@@ -1,0 +1,28 @@
+-- gate: accept
+-- pairs: reject/corpus/case_nested_ctor.sky
+--
+-- A `case` on `Task.Step` (`Loop` / `Done`) inside a `Result`, matched at
+-- every depth, with no `_ ->` branch.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task exposing (Step(..))
+import Std.Log exposing (println)
+
+
+describe : Result String (Step Int String) -> String
+describe r =
+    case r of
+
+        Ok (Loop n) ->
+            String.fromInt n
+
+        Ok (Done s) ->
+            s
+
+        Err e ->
+            e
+
+
+main =
+    println (describe (Ok (Done "x")))

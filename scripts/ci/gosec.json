@@ -1,0 +1,9 @@
+{
+  "global": {
+    "audit": "disabled",
+    "show-ignored": "false"
+  },
+  "G301": "0755",
+  "G302": "0644",
+  "G306": "0644"
+}

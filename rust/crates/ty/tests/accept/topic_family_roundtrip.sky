@@ -1,0 +1,66 @@
+-- gate: accept
+-- pairs: reject/corpus/topic_computed_string.sky
+--
+-- A typed topic family: a member per room, computed at run time, published
+-- with `Cmd.publishTo` / `PubSub.publishTo` and read with `Sub.subscribeTo`.
+-- The payload type is part of the topic's type, so the checker links the
+-- publisher and the subscriber through the type, not the name.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Sky.Core.Task as Task
+import Std.Codec as Codec exposing (Codec)
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.PubSub as PubSub exposing (Topic, TopicFamily)
+import Std.Log exposing (println)
+
+type alias Line =
+    { author : String
+    , text : String
+    }
+
+type Msg
+    = GotLine (Result Error Line)
+
+
+rooms : TopicFamily Line
+rooms =
+    PubSub.topicFamily "room" (Codec.auto { author = "", text = "" })
+
+
+roomOf : String -> Topic Line
+roomOf id =
+    PubSub.topicOf id rooms
+
+
+send : String -> Line -> Cmd Msg
+send id line =
+    Cmd.publishTo (roomOf id) line
+
+
+sendTask : String -> Line -> Task Error Int
+sendTask id line =
+    PubSub.publishTo (roomOf id) line
+
+
+listen : String -> Sub Msg
+listen id =
+    Sub.subscribeTo (roomOf id) GotLine
+
+
+main =
+    let
+        line = { author = "ada", text = "hi" }
+        _ = send "a" line
+        _ = listen "a"
+        topic = roomOf "a"
+    in
+        case PubSub.decodePayload topic (PubSub.encodePayload topic line) of
+
+            Ok back ->
+                println (PubSub.topicName topic ++ " " ++ back.text)
+
+            Err _ ->
+                println "lost"

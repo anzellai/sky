@@ -14,6 +14,29 @@
 // the two messages both sides hold a Transport: one CipherState per direction
 // with a 64-bit counter nonce, and Rekey (§11.3).
 //
+// # Hybrid mode (v0.32.6, #375)
+//
+// Noise.initiatorHybrid / responderHybrid speak IKhfs: the "hfs" modifier of
+// "KEM-based Hybrid Forward Secrecy for Noise" (Trevor Perrin, revision 1,
+// github.com/noiseprotocol/noise_hfs_spec), with X-Wing
+// (draft-connolly-cfrg-xwing-kem-11, crypto_xwing.go) as the KEM:
+//
+//	IKhfs:
+//	  <- s
+//	  ...
+//	  -> e, es, e1, s, ss
+//	  <- e, ee, ekem1, se
+//
+// e1 is a fresh X-Wing key pair whose public key travels EncryptAndHash'd;
+// ekem1 is the X-Wing ciphertext to it, EncryptAndHash'd, followed by
+// MixKey(shared secret). The protocol name is
+// Noise_IKhfs_25519+XWing_ChaChaPoly_<HASH> (the KEM name after the DH name,
+// joined by "+", as the hfs spec requires), so a hybrid and a classical side
+// never agree on h and the first read fails. The session keys depend on every
+// X25519 DH and on the X-Wing secret: a recording stays secret while X25519
+// or ML-KEM-768 holds. Authentication stays X25519 (the static keys). The
+// classical path is unchanged byte for byte (the cacophony vectors).
+//
 // # State values are single-use
 //
 // Sky values are immutable, so every step returns a new Handshake or
@@ -28,6 +51,7 @@ package rt
 
 import (
 	"crypto/hmac"
+	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -41,20 +65,29 @@ import (
 )
 
 // noiseSuite is the hash half of a Noise protocol name. The DH (25519) and
-// the cipher (ChaChaPoly) are fixed.
+// the cipher (ChaChaPoly) are fixed. name is the classical IK protocol name,
+// hybridName the IKhfs one (see the hybrid section below).
 type noiseSuite struct {
-	name    string
-	newHash func() hash.Hash
+	name       string
+	hybridName string
+	newHash    func() hash.Hash
 }
 
 var (
-	noiseSuiteSHA256 = &noiseSuite{name: "Noise_IK_25519_ChaChaPoly_SHA256", newHash: sha256.New}
+	noiseSuiteSHA256 = &noiseSuite{
+		name:       "Noise_IK_25519_ChaChaPoly_SHA256",
+		hybridName: "Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256",
+		newHash:    sha256.New,
+	}
 	// BLAKE2s-256 unkeyed. New256(nil) cannot fail (it only rejects a key
 	// longer than 32 bytes).
-	noiseSuiteBLAKE2s = &noiseSuite{name: "Noise_IK_25519_ChaChaPoly_BLAKE2s", newHash: func() hash.Hash {
-		h, _ := blake2s.New256(nil)
-		return h
-	}}
+	noiseSuiteBLAKE2s = &noiseSuite{
+		name:       "Noise_IK_25519_ChaChaPoly_BLAKE2s",
+		hybridName: "Noise_IKhfs_25519+XWing_ChaChaPoly_BLAKE2s",
+		newHash: func() hash.Hash {
+			h, _ := blake2s.New256(nil)
+			return h
+		}}
 )
 
 // noiseSuiteByName maps the Sky `Noise.Suite` (sent as its name by the Sky
@@ -136,6 +169,7 @@ type noiseSymmetric struct {
 
 // noiseHmac is HMAC-HASH of §4.3 for the suite's HASH.
 func noiseHmac(suite *noiseSuite, key []byte, parts ...[]byte) []byte {
+	StackGuard()
 	m := hmac.New(suite.newHash, key)
 	for _, p := range parts {
 		m.Write(p)
@@ -152,6 +186,7 @@ func noiseHkdf2(suite *noiseSuite, ck, ikm []byte) (o1, o2 []byte) {
 }
 
 func (s *noiseSymmetric) mixHash(data []byte) {
+	StackGuard()
 	h := s.suite.newHash()
 	h.Write(s.h[:])
 	h.Write(data)
@@ -203,6 +238,15 @@ type NoiseHandshake struct {
 	rs        string // remote static (initiator: known; responder: learned)
 	re        string
 	guard     *noiseGuard
+	// The hfs fields (zero in a classical handshake). e1 is the initiator's
+	// ephemeral X-Wing seed (drawn at construction), re1 the X-Wing public
+	// key the responder read from message 1. kemEncap is the responder's
+	// GENERATE_KEM_CIPHERTEXT; nil means xwingEncapsulate (fresh
+	// randomness). Only the Go tests set it, to pin a vector.
+	hybrid   bool
+	e1       string
+	re1      string
+	kemEncap func(pk []byte) (ss, ct []byte, err error)
 }
 
 func (NoiseHandshake) String() string   { return "Noise.Handshake([REDACTED])" }
@@ -239,16 +283,30 @@ func noiseNew(initiator bool, s, rs, prologue, e string) NoiseHandshake {
 }
 
 func noiseNewSuite(suite *noiseSuite, initiator bool, s, rs, prologue, e string) NoiseHandshake {
+	return noiseInit(suite, suite.name, initiator, s, rs, prologue, e)
+}
+
+// noiseNewHybrid builds an IKhfs handshake. e1 is the initiator's X-Wing
+// seed (32 bytes); the responder passes "".
+func noiseNewHybrid(suite *noiseSuite, initiator bool, s, rs, prologue, e, e1 string) NoiseHandshake {
+	hs := noiseInit(suite, suite.hybridName, initiator, s, rs, prologue, e)
+	hs.hybrid = true
+	hs.e1 = e1
+	return hs
+}
+
+func noiseInit(suite *noiseSuite, name string, initiator bool, s, rs, prologue, e string) NoiseHandshake {
+	StackGuard()
 	hs := NoiseHandshake{initiator: initiator, s: s, sPub: kxPublic(s), e: e, ePub: kxPublic(e), rs: rs, guard: &noiseGuard{}}
 	hs.sym.suite = suite
 	// InitializeSymmetric (§5.2): a name of at most HASHLEN bytes is used as
 	// is, zero-padded; a longer one is hashed. The SHA256 name is exactly 32
-	// bytes, the BLAKE2s name 33.
-	if len(suite.name) <= len(hs.sym.h) {
-		copy(hs.sym.h[:], suite.name)
+	// bytes, the BLAKE2s name 33, the hybrid names longer still.
+	if len(name) <= len(hs.sym.h) {
+		copy(hs.sym.h[:], name)
 	} else {
 		h := suite.newHash()
-		h.Write([]byte(suite.name))
+		h.Write([]byte(name))
 		copy(hs.sym.h[:], h.Sum(nil))
 	}
 	hs.sym.ck = hs.sym.h
@@ -272,6 +330,7 @@ func noiseDH(sk, pk string) ([]byte, error) {
 // writeMessage produces the next handshake message. The receiver of hs is a
 // copy; the caller gets the advanced copy back.
 func (hs NoiseHandshake) writeMessage(payload []byte) (NoiseHandshake, []byte, error) {
+	StackGuard()
 	if !hs.guard.claim(hs.step) {
 		return hs, nil, errNoiseStale
 	}
@@ -281,7 +340,7 @@ func (hs NoiseHandshake) writeMessage(payload []byte) (NoiseHandshake, []byte, e
 		return hs, nil, err
 	}
 	switch {
-	case hs.initiator && hs.step == 0: // -> e, es, s, ss
+	case hs.initiator && hs.step == 0: // -> e, es, [e1,] s, ss
 		out = append(out, hs.ePub...)
 		hs.sym.mixHash([]byte(hs.ePub))
 		dh, err := noiseDH(hs.e, hs.rs)
@@ -289,6 +348,17 @@ func (hs NoiseHandshake) writeMessage(payload []byte) (NoiseHandshake, []byte, e
 			return fail(err)
 		}
 		hs.sym.mixKey(dh)
+		if hs.hybrid { // e1: the KEM public key, encrypted (hfs §4)
+			keys, err := xwingExpand([]byte(hs.e1))
+			if err != nil {
+				return fail(err)
+			}
+			ct, err := hs.sym.encryptAndHash(keys.publicKey())
+			if err != nil {
+				return fail(err)
+			}
+			out = append(out, ct...)
+		}
 		ct, err := hs.sym.encryptAndHash([]byte(hs.sPub))
 		if err != nil {
 			return fail(err)
@@ -298,7 +368,7 @@ func (hs NoiseHandshake) writeMessage(payload []byte) (NoiseHandshake, []byte, e
 			return fail(err)
 		}
 		hs.sym.mixKey(dh)
-	case !hs.initiator && hs.step == 1: // <- e, ee, se
+	case !hs.initiator && hs.step == 1: // <- e, ee, [ekem1,] se
 		out = append(out, hs.ePub...)
 		hs.sym.mixHash([]byte(hs.ePub))
 		dh, err := noiseDH(hs.e, hs.re)
@@ -306,6 +376,22 @@ func (hs NoiseHandshake) writeMessage(payload []byte) (NoiseHandshake, []byte, e
 			return fail(err)
 		}
 		hs.sym.mixKey(dh)
+		if hs.hybrid { // ekem1: encapsulate to re1, send the ciphertext, MixKey
+			encap := hs.kemEncap
+			if encap == nil {
+				encap = xwingEncapsulate
+			}
+			ss, kct, err := encap([]byte(hs.re1))
+			if err != nil {
+				return fail(noiseKemErr(err))
+			}
+			ct, err := hs.sym.encryptAndHash(kct)
+			if err != nil {
+				return fail(err)
+			}
+			out = append(out, ct...)
+			hs.sym.mixKey(ss)
+		}
 		if dh, err = noiseDH(hs.e, hs.rs); err != nil {
 			return fail(err)
 		}
@@ -328,6 +414,7 @@ func (hs NoiseHandshake) writeMessage(payload []byte) (NoiseHandshake, []byte, e
 
 // readMessage consumes the peer's next handshake message.
 func (hs NoiseHandshake) readMessage(msg []byte) (NoiseHandshake, []byte, error) {
+	StackGuard()
 	if !hs.guard.claim(hs.step) {
 		return hs, nil, errNoiseStale
 	}
@@ -339,8 +426,12 @@ func (hs NoiseHandshake) readMessage(msg []byte) (NoiseHandshake, []byte, error)
 		return fail(errors.New("the handshake message is longer than 65535 bytes"))
 	}
 	switch {
-	case !hs.initiator && hs.step == 0: // -> e, es, s, ss
-		if len(msg) < 32+32+noiseTagLen+noiseTagLen {
+	case !hs.initiator && hs.step == 0: // -> e, es, [e1,] s, ss
+		need := 32 + 32 + noiseTagLen + noiseTagLen
+		if hs.hybrid {
+			need += xwingPublicKeyLen + noiseTagLen
+		}
+		if len(msg) < need {
 			return fail(errors.New("the first handshake message is too short"))
 		}
 		hs.re = string(msg[:32])
@@ -350,7 +441,16 @@ func (hs NoiseHandshake) readMessage(msg []byte) (NoiseHandshake, []byte, error)
 			return fail(err)
 		}
 		hs.sym.mixKey(dh)
-		rs, err := hs.sym.decryptAndHash(msg[32 : 32+32+noiseTagLen])
+		msg = msg[32:]
+		if hs.hybrid {
+			re1, err := hs.sym.decryptAndHash(msg[:xwingPublicKeyLen+noiseTagLen])
+			if err != nil {
+				return fail(err)
+			}
+			hs.re1 = string(re1)
+			msg = msg[xwingPublicKeyLen+noiseTagLen:]
+		}
+		rs, err := hs.sym.decryptAndHash(msg[:32+noiseTagLen])
 		if err != nil {
 			return fail(err)
 		}
@@ -359,9 +459,13 @@ func (hs NoiseHandshake) readMessage(msg []byte) (NoiseHandshake, []byte, error)
 			return fail(err)
 		}
 		hs.sym.mixKey(dh)
-		msg = msg[32+32+noiseTagLen:]
-	case hs.initiator && hs.step == 1: // <- e, ee, se
-		if len(msg) < 32+noiseTagLen {
+		msg = msg[32+noiseTagLen:]
+	case hs.initiator && hs.step == 1: // <- e, ee, [ekem1,] se
+		need := 32 + noiseTagLen
+		if hs.hybrid {
+			need += xwingCiphertextLen + noiseTagLen
+		}
+		if len(msg) < need {
 			return fail(errors.New("the second handshake message is too short"))
 		}
 		hs.re = string(msg[:32])
@@ -371,11 +475,23 @@ func (hs NoiseHandshake) readMessage(msg []byte) (NoiseHandshake, []byte, error)
 			return fail(err)
 		}
 		hs.sym.mixKey(dh)
+		msg = msg[32:]
+		if hs.hybrid {
+			kct, err := hs.sym.decryptAndHash(msg[:xwingCiphertextLen+noiseTagLen])
+			if err != nil {
+				return fail(err)
+			}
+			ss, err := xwingDecapsulate([]byte(hs.e1), kct)
+			if err != nil {
+				return fail(noiseKemErr(err))
+			}
+			hs.sym.mixKey(ss)
+			msg = msg[xwingCiphertextLen+noiseTagLen:]
+		}
 		if dh, err = noiseDH(hs.s, hs.re); err != nil {
 			return fail(err)
 		}
 		hs.sym.mixKey(dh)
-		msg = msg[32:]
 	default:
 		hs.guard.at.Store(hs.step)
 		return hs, nil, errors.New("it is not this side's turn to read a handshake message")
@@ -444,6 +560,11 @@ func (t NoiseTransport) decrypt(ct []byte) (NoiseTransport, []byte, error) {
 	return t, pt, nil
 }
 
+// noiseKemErr names a refused X-Wing step of a hybrid handshake.
+func noiseKemErr(err error) error {
+	return errors.New("the hybrid (X-Wing) key exchange failed: " + err.Error())
+}
+
 // ─── Kernels ───────────────────────────────────────────────────────
 
 func asNoiseHs(v any) NoiseHandshake {
@@ -461,6 +582,7 @@ func asNoiseT(v any) NoiseTransport {
 }
 
 func noiseEphemeral() (string, error) {
+	StackGuard()
 	r := Kx_generate(nil).(func() any)().(SkyResult[any, any])
 	if r.Tag != 0 {
 		return "", errors.New("could not draw an ephemeral key")
@@ -509,6 +631,50 @@ func Noise_responderSuite(suite any, s any, prologue any) any {
 			return Err[any, any](ErrFfi("Noise.responder: " + err.Error()))
 		}
 		return Ok[any, any](noiseNewSuite(st, false, asKxSecret(s).k, "", AsString(prologue), e))
+	}
+}
+
+// noiseHybridSeed draws the initiator's ephemeral X-Wing seed.
+func noiseHybridSeed() (string, error) {
+	seed := make([]byte, xwingSeedLen)
+	if _, err := cryptorand.Read(seed); err != nil {
+		return "", err
+	}
+	return string(seed), nil
+}
+
+// Noise_initiatorHybrid is `Noise.initiatorHybrid`: the IKhfs handshake
+// (Noise_IKhfs_25519+XWing_ChaChaPoly_<HASH>).
+func Noise_initiatorHybrid(suite any, s any, rs any, prologue any) any {
+	return func() any {
+		st, err := noiseSuiteByName(AsString(suite))
+		if err != nil {
+			return Err[any, any](ErrInvalidInput("Noise.initiatorHybrid: " + err.Error()))
+		}
+		e, err := noiseEphemeral()
+		if err != nil {
+			return Err[any, any](ErrFfi("Noise.initiatorHybrid: " + err.Error()))
+		}
+		e1, err := noiseHybridSeed()
+		if err != nil {
+			return Err[any, any](ErrFfi("Noise.initiatorHybrid: could not draw the X-Wing key: " + err.Error()))
+		}
+		return Ok[any, any](noiseNewHybrid(st, true, asKxSecret(s).k, asKxPublic(rs).k, AsString(prologue), e, e1))
+	}
+}
+
+// Noise_responderHybrid is `Noise.responderHybrid`.
+func Noise_responderHybrid(suite any, s any, prologue any) any {
+	return func() any {
+		st, err := noiseSuiteByName(AsString(suite))
+		if err != nil {
+			return Err[any, any](ErrInvalidInput("Noise.responderHybrid: " + err.Error()))
+		}
+		e, err := noiseEphemeral()
+		if err != nil {
+			return Err[any, any](ErrFfi("Noise.responderHybrid: " + err.Error()))
+		}
+		return Ok[any, any](noiseNewHybrid(st, false, asKxSecret(s).k, "", AsString(prologue), e, ""))
 	}
 }
 

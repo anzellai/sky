@@ -123,8 +123,22 @@ func Webview_url(urlArg any, windowCfg any) any {
 	}
 }
 
+// webviewInspectorOn reports whether the window gets the web inspector
+// (right-click → Inspect Element): only when SKY_WEBVIEW_DEBUG is exactly
+// "1" and the process is not in production. Before v0.32.6 it was on unless
+// the variable said "0" or "false", so a shipped app opened its page, its
+// cookies and its storage to anyone at the keyboard.
+func webviewInspectorOn() bool {
+	return webviewInspectorOnFor(os.Getenv("SKY_WEBVIEW_DEBUG"), productionFromEnv())
+}
+
+func webviewInspectorOnFor(v string, production bool) bool {
+	return v == "1" && !production
+}
+
 func webviewURLRun(urlArg any, windowCfg any) any {
-	url := strings.TrimSpace(fmt.Sprintf("%v", urlArg))
+	StackGuard()
+	url := strings.TrimSpace(fmt.Sprintf("%v", stackShallow(urlArg)))
 	if url == "" {
 		return Err[any, any](ErrInvalidInput("Webview.url: url must be non-empty"))
 	}
@@ -134,8 +148,7 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	title := webviewFieldString(windowCfg, "Title", "Sky.Webview")
 	width, height := webviewWindowSize(windowCfg)
 
-	debug := os.Getenv("SKY_WEBVIEW_DEBUG") != "0" &&
-		os.Getenv("SKY_WEBVIEW_DEBUG") != "false"
+	debug := webviewInspectorOn()
 
 	// Universal links (Bundle.AssociatedDomain "applinks:…"): hook the app
 	// delegate before webview.New launches the app, so a link the app is
@@ -150,6 +163,11 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 		return Err[any, any](ErrIo(msg))
 	}
 	defer w.Destroy()
+	// A desktop app's Live server closes this window when it stops
+	// (std_app_desktop.go), so a signal ends the whole process. Terminate
+	// must run on the UI thread, hence Dispatch.
+	setDesktopWindowClose(func() { StackGuard(); w.Dispatch(w.Terminate) })
+	defer setDesktopWindowClose(nil)
 
 	w.SetTitle(title)
 	w.SetSize(width, height, webview.HintNone)
@@ -161,7 +179,9 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	store := newKeychainStore()
 	w.Init(desktopNativeInitJS)
 	if err := w.Bind("__skyNativeStart", func(op, payload, id string) {
+		StackGuard()
 		go func() {
+			defer recoverGoroutine("desktop native call")
 			out, err := nativeShellDispatch(store, touchIDPrompt, op, payload)
 			ok, data := err == nil, out
 			if err != nil {
@@ -171,7 +191,7 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 			dataJSON, _ := json.Marshal(data)
 			js := fmt.Sprintf("window.__skyNativeCb && window.__skyNativeCb[%s] && window.__skyNativeCb[%s](%t, %s)",
 				idJSON, idJSON, ok, dataJSON)
-			w.Dispatch(func() { w.Eval(js) })
+			w.Dispatch(func() { StackGuard(); w.Eval(js) })
 		}()
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "[sky.webview] Bind __skyNativeStart failed: %v\n", err)
@@ -275,6 +295,7 @@ func (s *webviewState) lookupHandler(hid string) any {
 // webviewAppRun implements the v0.1 MVP loop. Returns Ok(()) when the
 // user closes the window cleanly; Err(...) on init failure.
 func webviewAppRun(cfg any, docFn any) any {
+	StackGuard()
 	initFn := fieldOrNil(cfg, "Init")
 	updateFn := fieldOrNil(cfg, "Update")
 	viewFn := fieldOrNil(cfg, "View")
@@ -290,10 +311,9 @@ func webviewAppRun(cfg any, docFn any) any {
 
 	// `webview.New(true)` enables right-click → "Inspect Element"
 	// on platforms that support it (macOS WKWebView ships DevTools
-	// when the host binary is signed for dev). Toggling via
-	// SKY_WEBVIEW_DEBUG keeps prod builds tighter; default on.
-	debug := os.Getenv("SKY_WEBVIEW_DEBUG") != "0" &&
-		os.Getenv("SKY_WEBVIEW_DEBUG") != "false"
+	// when the host binary is signed for dev). Off by default
+	// (webviewInspectorOn).
+	debug := webviewInspectorOn()
 
 	w := webview.New(debug)
 	if w == nil {
@@ -327,10 +347,12 @@ func webviewAppRun(cfg any, docFn any) any {
 	// is unacked (webviewInputMsg). A Msg that cannot be queued is acked at
 	// once, so the control does not stay "typing" for good.
 	send := func(handlerId string, args []any, sid string, seq int) error {
+		StackGuard()
 		ack := func() {
+			StackGuard()
 			if seq > 0 {
 				js := fmt.Sprintf("__skyAckInputs(%s);", webviewAckJSON(sid, seq))
-				w.Dispatch(func() { w.Eval(js) })
+				w.Dispatch(func() { StackGuard(); w.Eval(js) })
 			}
 		}
 		ctor := state.lookupHandler(handlerId)
@@ -342,7 +364,7 @@ func webviewAppRun(cfg any, docFn any) any {
 		}
 		rawArgs := make([]json.RawMessage, len(args))
 		for i, a := range args {
-			b, err := json.Marshal(a)
+			b, err := json.Marshal(stackShallow(a))
 			if err != nil {
 				ack()
 				return err
@@ -370,12 +392,14 @@ func webviewAppRun(cfg any, docFn any) any {
 		return nil
 	}
 	if err := w.Bind("__skyDispatchInput", func(handlerId string, args []any, sid string, seq float64) error {
+		StackGuard()
 		return send(handlerId, args, sid, int(seq))
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "[sky.webview] Bind __skyDispatchInput failed: %v\n", err)
 		return Err[any, any](ErrIo("Webview.app: bind __skyDispatchInput: " + err.Error()))
 	}
 	if err := w.Bind("__skyDispatch", func(handlerId string, args []any) error {
+		StackGuard()
 		return send(handlerId, args, "", 0)
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "[sky.webview] Bind __skyDispatch failed: %v\n", err)
@@ -399,6 +423,7 @@ func webviewAppRun(cfg any, docFn any) any {
 	// set once the first page is shown).
 	var resyncPage atomic.Value // func()
 	if err := w.Bind("__skyResync", func() error {
+		StackGuard()
 		if f, ok := resyncPage.Load().(func()); ok {
 			w.Dispatch(f)
 		}
@@ -448,6 +473,7 @@ func webviewAppRun(cfg any, docFn any) any {
 	// SetHtml path — no behaviour change for Sky.Ui-only apps
 	// (examples/31-webview-stopwatch-ui etc).
 	resyncPage.Store(func() {
+		StackGuard()
 		b, _ := state.currentBody.Load().(string)
 		w.SetHtml(state.pageWrap(b))
 	})
@@ -467,7 +493,7 @@ func webviewAppRun(cfg any, docFn any) any {
 				"[sky.webview] loopback server on %s (static=%q)\n",
 				url, staticDir)
 			w.Navigate(url)
-			resyncPage.Store(func() { w.Navigate(url) })
+			resyncPage.Store(func() { StackGuard(); w.Navigate(url) })
 		}
 	} else {
 		w.SetHtml(state.pageWrap(body))
@@ -484,6 +510,7 @@ func webviewAppRun(cfg any, docFn any) any {
 	// and Dispatches the resulting patch payload back to the main
 	// thread for Eval. safeGo wraps panic recovery.
 	safeGo("Webview.app update loop", func() {
+		StackGuard()
 		for {
 			select {
 			case msg, ok := <-msgCh:
@@ -498,9 +525,10 @@ func webviewAppRun(cfg any, docFn any) any {
 					ack = webviewAckJSON(im.sid, im.seq)
 				}
 				ackOnly := func() {
+					StackGuard()
 					if ack != "" {
 						js := fmt.Sprintf("__skyAckInputs(%s);", ack)
-						w.Dispatch(func() { w.Eval(js) })
+						w.Dispatch(func() { StackGuard(); w.Eval(js) })
 					}
 				}
 				appMsg, ok := loop.resolve(msg)
@@ -517,7 +545,7 @@ func webviewAppRun(cfg any, docFn any) any {
 						js := webviewDocJS(docLast, next)
 						docLast = next
 						state.docAttrs.Store(renderDocAttrs(next))
-						w.Dispatch(func() { w.Eval(js) })
+						w.Dispatch(func() { StackGuard(); w.Eval(js) })
 					}
 				}
 
@@ -540,7 +568,7 @@ func webviewAppRun(cfg any, docFn any) any {
 				// Run started. Belt-and-braces guard kept anyway.
 				if prev == nil {
 					html := state.pageWrap(newBody)
-					w.Dispatch(func() { w.SetHtml(html) })
+					w.Dispatch(func() { StackGuard(); w.SetHtml(html) })
 					continue
 				}
 
@@ -561,7 +589,7 @@ func webviewAppRun(cfg any, docFn any) any {
 					ackArg = ack
 				}
 				js := fmt.Sprintf("__skyApplyPatches(%s, %s);", string(payload), ackArg)
-				w.Dispatch(func() { w.Eval(js) })
+				w.Dispatch(func() { StackGuard(); w.Eval(js) })
 			case <-doneCh:
 				return
 			}
@@ -681,6 +709,7 @@ func webviewStaticDir() string {
 // LAN; no authentication is wired because the only client is the
 // embedded webview in this process.
 func startWebviewLoopback(staticDir string, state *webviewState) (*http.Server, int, error) {
+	StackGuard()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, 0, err
@@ -711,6 +740,12 @@ func startWebviewLoopback(staticDir string, state *webviewState) (*http.Server, 
 		}
 		body, _ := state.currentBody.Load().(string)
 		page := state.pageWrap(body)
+		// The same defaults as every other Sky response (v0.32.6): the
+		// strict CSP, nosniff and the framing rule. The page has no
+		// <script> of its own (the shim arrives through w.Init and
+		// w.Eval, which a page policy does not govern), so the strict
+		// policy changes nothing it runs.
+		securityHeaders(w.Header())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(page))
@@ -810,6 +845,16 @@ const webviewSharedJS = `
   }
   var __skyWarn = logTo("warn");
 
+  // __skyCssStr — a value placed inside a quoted CSS attribute selector
+  // ([sky-id="…"]). CSS.escape where the browser has it; otherwise escape the
+  // backslash and the quote (a trailing \ must not escape the closing quote)
+  // and write line breaks as hex escapes.
+  function __skyCssStr(v) {
+    v = String(v);
+    if (typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function") return CSS.escape(v);
+    return v.replace(/["\\]/g, "\\$&").replace(/[\n\r\f]/g, function (c) { return "\\" + c.charCodeAt(0).toString(16) + " "; });
+  }
+
   function __skyEscapeHTML(s) {
     var d = document.createElement("div");
     d.textContent = s == null ? "" : String(s);
@@ -871,7 +916,7 @@ const webviewSharedJS = `
     }
     container.innerHTML = newHTML;
     if (saved && saved.skyId) {
-      var sel = '[sky-id="' + saved.skyId.replace(/"/g, '\\"') + '"]';
+      var sel = '[sky-id="' + __skyCssStr(saved.skyId) + '"]';
       var fresh = container.querySelector(sel);
       if (fresh && fresh.tagName === saved.tag) {
         try { fresh.focus(); } catch (_) {}
@@ -995,7 +1040,7 @@ const webviewSharedJS = `
     if (!acks) return;
     for (var sid in acks) {
       if (!Object.prototype.hasOwnProperty.call(acks, sid)) continue;
-      var el = document.querySelector('[sky-id="' + String(sid).replace(/"/g, '\\"') + '"]');
+      var el = document.querySelector('[sky-id="' + __skyCssStr(String(sid)) + '"]');
       if (el && acks[sid] > (el.__skyAckedSeq || 0)) el.__skyAckedSeq = acks[sid];
     }
   };
@@ -1018,7 +1063,7 @@ const webviewSharedJS = `
     for (var i = 0; i < patches.length; i++) {
       var p = patches[i];
       if (__skyHeld && __skyHeldTakes(p)) continue;
-      var el = document.querySelector('[sky-id="' + p.id.replace(/"/g, '\\"') + '"]');
+      var el = document.querySelector('[sky-id="' + __skyCssStr(p.id) + '"]');
       if (el && openSel && (el === openSel.el || el.contains(openSel.el) || openSel.el.contains(el))) {
         __skyHold(p, openSel.el);
         continue;

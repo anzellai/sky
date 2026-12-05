@@ -18,7 +18,7 @@ why binary frames were not built.
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 27.0, arm64; other agents' work on the machine at the same time |
+| Host | a developer workstation (arm64); other agents' work on the machine at the same time |
 | Go / Node / Playwright | 1.26.1 / 26.3.1 / 1.59.1, headless Chromium |
 | App | `rust/crates/sky/tests/fixtures/ui-terminal` (Sky.Live, `sh` on a PTY), built by each tree's compiler |
 

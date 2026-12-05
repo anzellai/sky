@@ -556,6 +556,11 @@ func TestUnknownMsg_LogIsBounded(t *testing.T) {
 		view:    func(model any) any { return velement("div", nil, []any{vtext("hi")}) },
 		msgTags: map[string]int{},
 	}
+	// This test floods one session on purpose (900 events): lift the
+	// session's event rate (App.withEventRate) so the flood reaches the
+	// unknown-name path it measures.
+	liveEventRateOverride.Store(&[2]int{1_000_000, 1_000_000})
+	t.Cleanup(func() { liveEventRateOverride.Store(nil) })
 	app.store.Set("sid-flood", &liveSession{
 		model:     "m",
 		handlers:  map[string]any{},

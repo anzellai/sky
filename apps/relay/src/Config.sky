@@ -74,7 +74,7 @@ envInt name fallback =
 
 
 -- The bind port.  `RELAY_PORT` wins, then the platform-conventional
--- `PORT` (Cloud Run / Heroku / Fly / SkyDeploy), then a dev default.
+-- `PORT` (Cloud Run / Heroku / Fly / a private deploy platform), then a dev default.
 listenPort : () -> Int
 listenPort _ =
     envInt "RELAY_PORT" (envInt "PORT" 8090)

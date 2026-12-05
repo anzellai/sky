@@ -1,6 +1,6 @@
 module Main exposing (main)
 
--- Regression for a Rust-codegen bug surfaced by the skydeploy control-plane
+-- Regression for a Rust-codegen bug surfaced by a private control plane
 -- (accepted by the Haskell oracle; broke `go build` under the Rust primary
 -- before v0.18.1). This example is oracle-matched.
 --
@@ -19,7 +19,7 @@ module Main exposing (main)
 -- oracle-matched corpus. They are recorded as divergences C001 (generic kernel
 -- as a first-class value) and C002 (builtin constructor as a first-class value)
 -- in docs/rust-rewrite/known-divergences.md, and witnessed by the real
--- sky-lang.org and skydeploy control-plane builds.
+-- sky-lang.org and a private control plane builds.
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.List as List

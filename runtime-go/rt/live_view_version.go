@@ -68,6 +68,8 @@ type handlerGen struct {
 	view     string
 	handlers map[string]any
 	at       time.Time
+	// epoch is the session's rotEpoch when the render was made.
+	epoch uint64
 }
 
 var liveViewCastagnoli = crc32.MakeTable(crc32.Castagnoli)
@@ -76,7 +78,8 @@ var liveViewCastagnoli = crc32.MakeTable(crc32.Castagnoli)
 // 32-bit CRCs plus the length. Both CRCs are hardware-accelerated, and
 // the byte view avoids copying the body.
 func liveViewID(body string) string {
-	b := unsafe.Slice(unsafe.StringData(body), len(body))
+	StackGuard()
+	b := unsafe.Slice(unsafe.StringData(body), len(body)) // #nosec G103 -- read-only zero-copy view of an immutable string
 	a := crc32.ChecksumIEEE(b)
 	c := crc32.Checksum(b, liveViewCastagnoli)
 	return strconv.FormatUint(uint64(a)<<32|uint64(c), 36) + "-" + strconv.Itoa(len(body))
@@ -89,7 +92,7 @@ func liveViewID(body string) string {
 func (s *liveSession) recordRenderGeneration(view string) {
 	now := time.Now()
 	gens := make([]handlerGen, 0, liveHandlerHistory)
-	gens = append(gens, handlerGen{view: view, handlers: s.handlers, at: now})
+	gens = append(gens, handlerGen{view: view, handlers: s.handlers, at: now, epoch: s.rotEpoch})
 	for _, g := range s.handlerGens {
 		if g.view == view {
 			continue
@@ -112,12 +115,27 @@ func (s *liveSession) recordRenderGeneration(view string) {
 // it always did. ok=false means the render is no longer held or it has
 // no such handler: the caller answers with a desync.
 func (s *liveSession) resolveHandler(view, hid string) (any, bool) {
+	return s.resolveHandlerFor(view, hid, false)
+}
+
+// resolveHandlerFor is resolveHandler for a request whose session binding is
+// known. A render made before the session's last id rotation was seen by
+// every tab of the old id, a planted one included, so a click on it acts only
+// when `currentCookie`: the request was bound by the session's CURRENT cookie
+// (resolveBoundSession's live-cookie verdict), which only the victim's own
+// browser holds after the rotation. A request that holds the old cookie (the
+// rotating tab exchanging it, inside the grace window) gets a desync for such
+// a render and resyncs. Another tab of the victim's browser keeps working.
+func (s *liveSession) resolveHandlerFor(view, hid string, currentCookie bool) (any, bool) {
 	if view == "" {
 		m, ok := s.handlers[hid]
 		return m, ok
 	}
 	for _, g := range s.handlerGens {
 		if g.view == view {
+			if g.epoch != s.rotEpoch && !currentCookie {
+				return nil, false
+			}
 			m, ok := g.handlers[hid]
 			return m, ok
 		}
@@ -272,7 +290,7 @@ type everyReg struct {
 
 type everyToMsg struct{ fn any }
 
-func (r *everyReg) stop() { r.once.Do(func() { close(r.cancel) }) }
+func (r *everyReg) stop() { StackGuard(); r.once.Do(func() { close(r.cancel) }) }
 
 func (r *everyReg) currentToMsg() any {
 	if v, ok := r.toMsg.Load().(everyToMsg); ok {
@@ -350,6 +368,7 @@ func (sess *liveSession) stopAllEvery() {
 // so the browser fell back to the first option and the control no
 // longer showed the model.
 func markSelectedInSelectPatches(newTree *VNode, patches []Patch) []Patch {
+	StackGuard()
 	if newTree == nil {
 		return patches
 	}
@@ -362,6 +381,7 @@ func markSelectedInSelectPatches(newTree *VNode, patches []Patch) []Patch {
 			selects = map[string]*VNode{}
 			var walk func(n *VNode)
 			walk = func(n *VNode) {
+				StackGuard()
 				if n == nil || n.Kind != "element" {
 					return
 				}

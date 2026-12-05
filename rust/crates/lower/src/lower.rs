@@ -143,6 +143,7 @@ mod auto_codec;
 pub use auto_codec::sample_generated_text as auto_codec_sample_text;
 mod closure;
 mod numeric;
+mod rec_depth;
 mod record_catalog;
 mod retained_types;
 use record_catalog::RecordFields;
@@ -479,6 +480,25 @@ fn lower_program_impl(
             }
         }
         resolved_by_module.insert(m, resolved);
+    }
+    // A name error is a cause: stop here. The build driver halts on the
+    // `[E1xxx]` of the app's own modules before lowering, but a module outside
+    // `check_ids` (the stdlib, a trusted package) reaches this point with its
+    // name errors. Lowering its bodies would meet each `Res::Error` again and
+    // add an "internal compiler error … unresolved name reached lowering" line
+    // under the `[E1001]` that already explains it. `entry_ok` stays true so
+    // the driver reports these errors, not a missing `main`; nothing is
+    // emitted while `errors` is non-empty (`skydb::compute_go_program`).
+    if !errors.is_empty() {
+        return LowerOutput {
+            items: Vec::new(),
+            warnings,
+            errors,
+            entry_ok: true,
+            ffi_used: BTreeSet::new(),
+            console_needed,
+            coverage_points: Vec::new(),
+        };
     }
     // Only the defs the program can reach are typed and lowered. Every interned
     // module is resolved above (its name errors must still be reported), but the
@@ -1225,6 +1245,17 @@ fn lower_program_impl(
     for (_, group) in type_items {
         items.extend(group);
     }
+    // The recursion depth guard (`rec_depth.rs`): every function of a
+    // recursive call group gets a twin with a hidden depth argument, so a
+    // too-deep non-tail recursion is the classified RecursionLimit panic,
+    // not a fatal Go stack overflow. After the view-memo clones, so they are
+    // guarded like any other function.
+    rec_depth::guard_recursion(&mut funcs);
+    // The stack byte guard (`rec_depth::guard_stack`): `rt.StackGuard()` at
+    // the entry of every function and closure that may take part in a
+    // recursion the depth twins cannot count (a call through a function
+    // value, a callback into the runtime, a recursive group of generics).
+    rec_depth::guard_stack(&mut funcs);
     items.extend(funcs);
     items.extend(auto_codec_item);
     // Last: a shape-only rewrite, after every pass that reads the IIFE
@@ -3244,6 +3275,11 @@ impl<'a> Ctx<'a> {
         let result_row_poly = sig.is_none() && rp_result;
 
         if is_main {
+            // `main` is lowered on its own path; it gets the same source lints
+            // as every other definition (v0.32.6: a deprecated hash or SQL text
+            // built at run time written straight in `main` passed unwarned).
+            self.lint_header_dict_lookups();
+            self.lint_store_builder_columns();
             let mut item = self.lower_main(name, module);
             if !hidden.is_empty() {
                 if let GoItem::Func(function) = &mut item {
@@ -4744,6 +4780,12 @@ impl<'a> Ctx<'a> {
                 if !matches!(ty, GoTy::Bare(Prim::Int) | GoTy::Bare(Prim::Float)) {
                     let w = self.widen(x);
                     return call_rt("rt.Negate", vec![w], GoTy::Any);
+                }
+                // Int negation is CHECKED (v0.32.6 P6): `-minInt` has no Int.
+                // `rt.NegInt` is inlinable, so a literal operand still folds
+                // in the Go compiler.
+                if ty == GoTy::Bare(Prim::Int) {
+                    return call_rt("rt.NegInt", vec![x], ty);
                 }
                 GoExpr::new(
                     GoExprKind::Binary(
@@ -8861,6 +8903,15 @@ impl<'a> Ctx<'a> {
                     // (no fusion), so both stay native.
                     let float_arith =
                         l.ty == GoTy::Bare(Prim::Float) && matches!(op, "+" | "-" | "*");
+                    // Int `+`/`-`/`*` is CHECKED (v0.32.6 P6): a result outside
+                    // the 64-bit range is the classified NumericOverflow, never a
+                    // wrapped number. Both operands are Go `int` here, so the
+                    // typed `rt.AddInt(int, int) int` (inlinable) takes them as
+                    // they are: no operand is boxed and nothing is narrowed (doc
+                    // 14: no narrowing site added).
+                    if both_prim && l.ty == GoTy::Bare(Prim::Int) && matches!(op, "+" | "-" | "*") {
+                        return checked_int_binop(op, l, r);
+                    }
                     if both_prim && !float_arith {
                         let ty = if is_cmp(op) {
                             GoTy::Bare(Prim::Bool)
@@ -12105,6 +12156,10 @@ fn kernel_typed_return_twin(go: &str, nargs: usize) -> Option<TypedTwin> {
         ("rt.Math_min", 2) => twin("rt.Math_minT", vec![Some(int()), Some(int())], int()),
         ("rt.Math_max", 2) => twin("rt.Math_maxT", vec![Some(int()), Some(int())], int()),
         ("rt.Basics_modBy", 2) => twin("rt.Basics_modByT", vec![Some(int()), Some(int())], int()),
+        ("rt.Math_wrapAdd", 2) => twin("rt.Math_wrapAddT", vec![Some(int()), Some(int())], int()),
+        ("rt.Math_wrapSub", 2) => twin("rt.Math_wrapSubT", vec![Some(int()), Some(int())], int()),
+        ("rt.Math_wrapMul", 2) => twin("rt.Math_wrapMulT", vec![Some(int()), Some(int())], int()),
+        ("rt.Math_wrapNegate", 1) => twin("rt.Math_wrapNegateT", vec![Some(int())], int()),
         ("rt.List_range", 2) => twin(
             "rt.List_rangeT",
             vec![Some(int()), Some(int())],
@@ -12378,6 +12433,25 @@ fn coerce_to_str(e: GoExpr) -> GoExpr {
         },
         GoTy::Bare(Prim::Str),
     )
+}
+
+/// A checked Int `+`/`-`/`*` over two Go `int` operands (v0.32.6 P6): the
+/// typed runtime helper `rt.AddInt` / `rt.SubInt` / `rt.MulInt` checks the
+/// result and raises the classified NumericOverflow
+/// (runtime-go/rt/int_checked.go). Nothing is folded here: the helpers are
+/// inlinable, so the Go compiler folds two constant operands itself, and two
+/// literals whose result does not fit still build (Go rejects an overflowing
+/// constant expression, which `9223372036854775807 + 1` was before) and fail
+/// loudly when they run. Each new call stands exactly where the native
+/// operator stood, which `xtask emit-diff`'s `checked-int-ops` rule reads back.
+fn checked_int_binop(op: &str, l: GoExpr, r: GoExpr) -> GoExpr {
+    let int = GoTy::Bare(Prim::Int);
+    let helper = match op {
+        "+" => "rt.AddInt",
+        "-" => "rt.SubInt",
+        _ => "rt.MulInt",
+    };
+    call_rt(helper, vec![l, r], int)
 }
 
 fn go_binop(op: &str) -> Option<GoBin> {

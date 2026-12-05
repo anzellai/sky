@@ -19,7 +19,7 @@ package rt
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- the Git blob id (SHA-1) the Hugging Face API names a file by, a protocol requirement
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -113,7 +113,7 @@ func Ai_trainBaseReference(refArg any) any {
 		if err != nil {
 			return aiTaskErr(err)
 		}
-		out, _ := json.Marshal(map[string]any{"id": id, "snapshot": snap})
+		out, _ := json.Marshal(stackShallow(map[string]any{"id": id, "snapshot": snap}))
 		return Ok[any, any](string(out))
 	}
 }
@@ -189,6 +189,7 @@ func aiCheckBaseFiles(what string, files []aiBaseSnapshotFile) error {
 }
 
 func aiPinLocalBase(s aiBaseSnapshot) (aiBaseSnapshot, error) {
+	StackGuard()
 	dir := strings.TrimPrefix(s.Repo, aiBaseFileScheme)
 	st, err := os.Stat(dir)
 	if err != nil || !st.IsDir() {
@@ -251,8 +252,9 @@ func aiHubPinCache(s aiBaseSnapshot) string {
 }
 
 func aiPinHubBase(s aiBaseSnapshot) (aiBaseSnapshot, error) {
+	StackGuard()
 	cache := aiHubPinCache(s)
-	if b, err := os.ReadFile(cache); err == nil {
+	if b, err := os.ReadFile(cache); err == nil { // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		var files []aiBaseSnapshotFile
 		if json.Unmarshal(b, &files) == nil && len(files) > 0 && aiCheckBaseFiles(s.Repo, files) == nil {
 			s.Files = files
@@ -312,6 +314,7 @@ func aiPinHubBase(s aiBaseSnapshot) (aiBaseSnapshot, error) {
 
 // aiHubTree reads the tree listing, following the `Link: rel="next"` pages.
 func aiHubTree(ctx context.Context, repo, rev string) ([]aiHubTreeEntry, error) {
+	StackGuard()
 	var all []aiHubTreeEntry
 	url := aiHuggingFaceTreeURL(repo, rev)
 	for page := 0; url != "" && page < 50; page++ {
@@ -356,6 +359,7 @@ func aiNextLink(h string) string {
 // aiHubBlobSha256 fetches a small file that is not in LFS, checks it against
 // the git blob id the commit's tree names, and returns its SHA-256.
 func aiHubBlobSha256(ctx context.Context, repo, rev string, e aiHubTreeEntry) (string, error) {
+	StackGuard()
 	const limit = 64 << 20
 	if e.Size > limit {
 		return "", aiFailf(aiInvalidSetting, "%s in %s is %d bytes and not in LFS; Sky pins files over 64 MiB by their LFS digest only", e.Path, repo, e.Size).with("setting", "base")
@@ -374,7 +378,7 @@ func aiHubBlobSha256(ctx context.Context, repo, rev string, e aiHubTreeEntry) (s
 	if resp.StatusCode != http.StatusOK || err != nil {
 		return "", aiFailf(aiUnreachable, "download %s: HTTP %d", url, resp.StatusCode).with("target", aiRedactURL(url))
 	}
-	h := sha1.New()
+	h := sha1.New() // #nosec G401 -- the Git blob id (SHA-1) the Hugging Face API names a file by, a protocol requirement
 	fmt.Fprintf(h, "blob %d\x00", len(body))
 	h.Write(body)
 	if got := hex.EncodeToString(h.Sum(nil)); got != strings.ToLower(e.Oid) {

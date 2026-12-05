@@ -74,7 +74,7 @@ func aiSafetensorsBytes(tensors map[string]aiTensor, meta map[string]string) []b
 	if len(meta) > 0 {
 		header["__metadata__"] = meta
 	}
-	h, _ := json.Marshal(header)
+	h, _ := json.Marshal(stackShallow(header))
 	for len(h)%8 != 0 {
 		h = append(h, ' ')
 	}
@@ -91,7 +91,7 @@ func aiSafetensorsBytes(tensors map[string]aiTensor, meta map[string]string) []b
 // are widened). The header is bounded and every offset is checked against the
 // file, because an adapter is untrusted input.
 func aiReadSafetensors(path string) (map[string]aiTensor, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ type ggufTensorInfo struct {
 
 // readGGUFHeader reads the metadata and the tensor table of a GGUF file.
 func readGGUFHeader(path string) (map[string]any, []ggufTensorInfo, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, nil, err
 	}
@@ -277,6 +277,7 @@ func writeGGUFString(w io.Writer, s string) {
 
 // aiGGUFBytes encodes a GGUF v3 file with F32 tensors.
 func aiGGUFBytes(kvs []ggufOutKV, tensors []ggufOutTensor) []byte {
+	StackGuard()
 	var b bytes.Buffer
 	b.WriteString("GGUF")
 	binary.Write(&b, binary.LittleEndian, uint32(3))
@@ -353,7 +354,8 @@ func aiPeftTensorName(name string) (layer int, proj string, ab string, ok bool) 
 // shape: an adapter trained on another model is AdapterMismatch here, before
 // an engine sees it.
 func aiConvertPeft(dir string, s aiTrainShape, baseID, servingSha string) ([]byte, int, error) {
-	confB, err := os.ReadFile(filepath.Join(dir, "adapter_config.json"))
+	StackGuard()
+	confB, err := os.ReadFile(filepath.Join(dir, "adapter_config.json")) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, 0, aiTrainFail("the adapter has no adapter_config.json: %v", err)
 	}
@@ -459,6 +461,7 @@ func Ai_trainConvert(runArg, servingArg, baseArg any) any {
 }
 
 func aiTrainConvert(runDir, serving, baseID string) (map[string]any, error) {
+	StackGuard()
 	ref, err := aiParseModelRef(serving)
 	if err != nil {
 		return nil, err
@@ -549,6 +552,7 @@ func Ai_trainMerge(runArg, servingArg any) any {
 }
 
 func aiTrainMerge(runDir, serving string) (map[string]any, error) {
+	StackGuard()
 	adapter := filepath.Join(runDir, "adapter.gguf")
 	if !fileExists(adapter) {
 		return nil, aiTrainFail("%s does not exist; the merged export needs the GGUF adapter (Train.withGgufExport)", adapter)
@@ -588,7 +592,7 @@ func aiTrainMerge(runDir, serving string) (map[string]any, error) {
 	}
 	tmp := out + ".tmp-" + rnd
 	defer os.Remove(tmp)
-	cmd := exec.CommandContext(ctx, bin, "-m", model, "--lora", adapter, "-o", tmp)
+	cmd := exec.CommandContext(ctx, bin, "-m", model, "--lora", adapter, "-o", tmp) // #nosec G204 -- a pinned, hash-checked tool or the program itself, with arguments the runtime built
 	cmd.Env = aiEngineEnv()
 	logs, err := cmd.CombinedOutput()
 	if err != nil {

@@ -348,7 +348,7 @@ never a silent fallback to the pinned bundle.
 
 The Unsloth toolchain is a pinned uv, a pinned CPython and a virtual
 environment installed from a hash lock
-(`unsloth-linux-x86_64-cuda13.txt`: unsloth 2026.9.11, torch 2.12.1). The
+(`unsloth-linux-x86_64-cuda13.txt`: unsloth 2026.11.13, torch 2.14.1). The
 system Python is never used. The interpreter is CPython 3.12.14
 (python-build-standalone 20260924, `install_only_stripped`) and the installer
 is uv 0.12.16. Each archive is pinned by SHA-256 in
@@ -949,7 +949,7 @@ Every verb takes `--format json`. The verbs run the bundled Sky program
 
 ## Measured on a Mac
 
-On an Apple M-series Mac with 16 GB, the native trainer (`sky-trainer`) on the
+On an Apple silicon developer workstation, the native trainer (`sky-trainer`) on the
 4-bit development base (rank 8 on the last 8 layers, q and v, Metal) peaked at
 these memory footprints, with these throughputs:
 

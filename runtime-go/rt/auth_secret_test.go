@@ -46,7 +46,7 @@ func TestSignToken_AcceptsProperSecret(t *testing.T) {
 // the `claims.(map[string]any)` cast inside Auth_signToken — the
 // JWT shipped with ONLY `exp` / `iat` and every caller-supplied
 // claim silently disappeared. Downstream code that gated on those
-// claims (SkyDeploy's #552 console-handshake's `slug` claim) saw
+// claims (a private deploy platform's #552 console-handshake's `slug` claim) saw
 // empty strings and rejected signature-valid tokens as
 // "handshake/slug mismatch". Fix uses dbAnyToStringMap which
 // reflects over map[string]V to normalise any typed Dict.

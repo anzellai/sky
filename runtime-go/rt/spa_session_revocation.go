@@ -45,6 +45,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -56,12 +57,51 @@ const spaDefaultSessionLifetime = 30 * 24 * time.Hour
 
 // spaSessionLifetime is the signed session token's lifetime, and the Max-Age
 // of the `sky_spa` cookie that carries it, so the cookie and the token end
-// together. Resolved through the one precedence (configLayers): the operator's
-// SKY_SPA_SESSION_LIFETIME, then `App.withSessionLifetime` (applied at boot as
-// a server setting, Spa_applyServerSettings), then 30 days. A value is a Go
-// duration (`720h`) or whole seconds; one that does not parse falls through.
+// together. The code sets it: `App.withSessionLifetime` (applied at boot as a
+// server setting, Spa_applyServerSettings), else 30 days. A value is a Go
+// duration (`720h`) or whole seconds.
+//
+// v0.32.6: the operator's SKY_SPA_SESSION_LIFETIME may only LOWER it
+// (spaSessionLifetimeLowerOnly). A longer session is a weaker one (a stolen
+// cookie works for longer), and before v0.32.6 the variable won outright, so
+// it could also raise the code's lifetime. Without a builder it may lower the
+// 30-day default, never raise it, like the other lower-only limits
+// (resolveLowerOnlyLimit).
 func spaSessionLifetime() time.Duration {
-	return parseTTL(configLayers("SPA_SESSION_LIFETIME", ""), spaDefaultSessionLifetime)
+	name := skyEnvName("SPA_SESSION_LIFETIME")
+	code := parseTTL([]string{codeLimitValue(name, serverSettingCode(name))}, spaDefaultSessionLifetime)
+	raw, set := skyLookupEnv("SPA_SESSION_LIFETIME")
+	if !set || isSeededDefault(name) || isConfigApplied(name) {
+		raw = ""
+	}
+	return spaSessionLifetimeLowerOnly(code, raw)
+}
+
+// spaSessionLifetimeLowerOnly applies the operator's value `raw` (a Go
+// duration or whole seconds) to the code's lifetime: a shorter value wins. A
+// value that would raise the lifetime, or that does not parse as a positive
+// duration, is logged once and ignored.
+func spaSessionLifetimeLowerOnly(code time.Duration, raw string) time.Duration {
+	StackGuard()
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return code
+	}
+	env := parseTTL([]string{raw}, 0)
+	if env > 0 && env <= code {
+		return env
+	}
+	name := skyEnvName("SPA_SESSION_LIFETIME")
+	logOnce("env-raise-"+name+"="+raw, func() {
+		reason := "is not a positive duration (a Go duration such as 336h, or whole seconds)"
+		if env > 0 {
+			reason = "would make the session longer than the app's " + code.String() +
+				"; an operator variable may only shorten it, so the app's lifetime stays. " +
+				"Lengthen it in code with App.withSessionLifetime"
+		}
+		logEmit(logLevelWarn, "warn", name+"="+raw+" is ignored: it "+reason, nil)
+	})
+	return code
 }
 
 // spaRevocationKeyPrefix namespaces a Spa sign-out record in the session
@@ -130,6 +170,7 @@ func setSpaRevocationStoreForTest(st SessionStore, err error) func() {
 // sky.toml `[live] store` / `storePath`). With nothing configured it uses a
 // sqlite file in the data dir.
 func openSpaRevocationStore() (SessionStore, error) {
+	StackGuard()
 	// Resolve the signing secret first: it tells whether the operator runs
 	// several replicas (spaSessionSecretShared).
 	_ = Spa_sessionSecret(nil)
@@ -156,7 +197,7 @@ func openSpaRevocationStore() (SessionStore, error) {
 	var refusal error
 	st := selectStoreAs(spaSignOutStoreBanner, kind, path, resolveSessionTTL(), 0, func(format string, args ...any) {
 		if refusal == nil {
-			refusal = fmt.Errorf(format, args...)
+			refusal = fmt.Errorf(format, stackShallowAll(args)...)
 		}
 	})
 	if refusal != nil && implicit && prod {
@@ -183,10 +224,14 @@ func openSpaRevocationStore() (SessionStore, error) {
 		}
 	})
 	if spaSessionSecretShared && (implicit || kind == "memory") {
-		log.Printf("[sky.spa] WARNING: SKY_SPA_SESSION_SECRET is set (several replicas?) but no shared " +
-			"session store is configured, so a sign-out is recorded only on the replica that served it " +
-			"and a copy of the signed-out cookie still works on the others. Set [live] store / " +
-			"SKY_LIVE_STORE to postgres or redis (docs/skyspa/auto-split.md §25).")
+		what := "a sign-out is recorded only on the replica that served it " +
+			"and a copy of the signed-out cookie still works on the others"
+		if sessionStateOn.Load() {
+			what += ", and each replica keeps its own session state (App.withSessionState)"
+		}
+		log.Printf("[sky.spa] WARNING: SKY_SPA_SESSION_SECRET is set (several replicas?) but no shared "+
+			"session store is configured, so %s. Set [live] store / "+
+			"SKY_LIVE_STORE to postgres or redis (docs/skyspa/auto-split.md §25).", what)
 	}
 	return st, nil
 }
@@ -317,8 +362,8 @@ func spaSameProjection(prev, next map[string]any) bool {
 }
 
 func jsonEqual(a, b any) bool {
-	ja, errA := json.Marshal(a)
-	jb, errB := json.Marshal(b)
+	ja, errA := json.Marshal(stackShallow(a))
+	jb, errB := json.Marshal(stackShallow(b))
 	return errA == nil && errB == nil && string(ja) == string(jb)
 }
 
@@ -377,6 +422,10 @@ func Spa_signSession(secret, prevToken, claims any) any {
 				logStructured("error", "spa.session-rotate.failed",
 					"detail", "the previous session id could not be ended; its cookie stays valid until it expires",
 					"error", err.Error())
+			} else {
+				// A change of signed identity starts a fresh session state
+				// (#374): the old id's record goes, after its ended alias.
+				spaDeleteSessionState(psid)
 			}
 		}
 	}
@@ -407,12 +456,16 @@ func Spa_endSession(secret, token any) any {
 		if !ok {
 			return Ok[any, any](struct{}{})
 		}
-		if err := spaEndSid(claimString(claims, "sid"), claimExp(claims)); err != nil {
+		sid := claimString(claims, "sid")
+		if err := spaEndSid(sid, claimExp(claims)); err != nil {
 			logStructured("error", "spa.sign-out.failed",
 				"detail", "the session id could not be recorded as ended; a copy of the cookie stays valid until it expires",
 				"error", err.Error())
 			return Err[any, any](ErrUnavailable("sign-out: the session store could not record the sign-out"))
 		}
+		// Sign-out deletes the session state (#374), after the ended alias
+		// that already makes it unreadable.
+		spaDeleteSessionState(sid)
 		return Ok[any, any](struct{}{})
 	}
 }

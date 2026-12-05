@@ -206,6 +206,7 @@ func analyticsOpenPool(driver, dsn string) (*sql.DB, *dbshare.Handle, error) {
 // analyticsStore lazily opens (once) the analytics store, or nil when no path is
 // configured / the open fails.
 func analyticsStore() *sql.DB {
+	StackGuard()
 	analyticsStoreOnce.Do(func() {
 		path := analyticsStorePath()
 		if path == "" {
@@ -322,7 +323,7 @@ func analyticsPruneOnce(db analyticsPruneExecer, window time.Duration) {
 		if r := recover(); r != nil {
 			logStructured("warn", "analytics.retention_prune_panicked",
 				"detail", "analytics retention prune panicked — this cycle is lost, the next tick will retry",
-				"panic", fmt.Sprintf("%v", r))
+				"panic", fmt.Sprintf("%v", stackShallow(r)))
 		}
 	}()
 	cutoff := time.Now().Add(-window).UnixMilli()
@@ -341,6 +342,7 @@ func analyticsPruneOnce(db analyticsPruneExecer, window time.Duration) {
 // `stop` closes (nil for the process-lifetime pruner). It carries NO recover
 // of its own — see analyticsPruneOnce for why that is the point.
 func analyticsRetentionLoop(db analyticsPruneExecer, window time.Duration, stop <-chan struct{}) {
+	defer recoverGoroutine("analytics retention loop")
 	analyticsPruneOnce(db, window) // once at startup
 	t := time.NewTicker(analyticsRetentionInterval)
 	defer t.Stop()
@@ -412,6 +414,7 @@ func analyticsRetentionWindow() time.Duration {
 // running total, and republished every flush as the
 // `sky_analytics_events_dropped_total` counter.
 func analyticsStoreInsert(payload map[string]any) {
+	StackGuard()
 	db := analyticsStore()
 	if db == nil {
 		// With the default `.sky/analytics.db` fallback a nil store means the
@@ -471,6 +474,7 @@ func nullableStr(s string) any {
 const qAnalyticsErase = `DELETE FROM analytics_events WHERE anonymous_id = ? OR user_id = ?`
 
 func Analytics_erase(idArg any) any {
+	spaForgeKernel("Analytics_erase")
 	return func() any {
 		db := analyticsStore()
 		if db == nil {
@@ -480,7 +484,7 @@ func Analytics_erase(idArg any) any {
 		// events still buffered when the DELETE ran would land on disk
 		// moments after the app reported them erased.
 		analyticsFlushPending()
-		id := fmt.Sprintf("%v", unwrapAny(idArg))
+		id := fmt.Sprintf("%v", stackShallow(unwrapAny(idArg)))
 		res, err := db.Exec(analyticsQ(qAnalyticsErase), id, id)
 		if err != nil {
 			return Err[any, any](ErrUnexpected("analytics.erase: " + err.Error()))
@@ -502,6 +506,7 @@ func Analytics_erase(idArg any) any {
 // it works" path as any other table. The consent-gated WRITE (track) stays in the
 // runtime; this is the read / query / update / aggregate side.
 func Analytics_openStore(_ any) any {
+	spaForgeKernel("Analytics_openStore")
 	return func() any {
 		db := analyticsStore()
 		if db == nil {
@@ -521,7 +526,7 @@ func analyticsJSONText(v any) any {
 	if v == nil {
 		return nil
 	}
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(stackShallow(v))
 	if err != nil {
 		return nil
 	}

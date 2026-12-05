@@ -78,6 +78,7 @@ const (
 )
 
 func jsonToGobNode(v any) (jsonGobNode, error) {
+	StackGuard()
 	switch x := v.(type) {
 	case nil:
 		return jsonGobNode{K: jgNull}, nil
@@ -139,14 +140,15 @@ func jsonToGobNode(v any) (jsonGobNode, error) {
 	}
 	// Any other leaf: keep its JSON meaning. A value JSON cannot represent
 	// (a NaN Float) is an error rather than a silent substitute.
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(stackShallow(v))
 	if err != nil {
-		return jsonGobNode{}, fmt.Errorf("Json.Value leaf of type %T cannot be stored: %w", v, err)
+		return jsonGobNode{}, fmt.Errorf("Json.Value leaf of type %T cannot be stored: %w", stackShallow(v), err)
 	}
 	return jsonGobNode{K: jgRaw, S: string(b)}, nil
 }
 
 func jsonFromGobNode(n jsonGobNode) (any, error) {
+	StackGuard()
 	switch n.K {
 	case jgNull:
 		return nil, nil
@@ -214,7 +216,7 @@ func (v JsonValue) GobEncode() ([]byte, error) {
 		return nil, err
 	}
 	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(n); err != nil {
+	if err := gob.NewEncoder(&buf).Encode(stackShallow(n)); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

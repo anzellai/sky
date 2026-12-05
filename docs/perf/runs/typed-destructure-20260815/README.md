@@ -97,7 +97,7 @@ to be blessed rather than a widening to be investigated.
   matches lists rarely will see less; this is not a uniform 1.34× for all Sky.
 * **Closed loop is the sensitive regime, not the typical one.** `-think 0` keeps
   the server saturated; with realistic think time the difference compresses.
-* **One host, one toolchain.** Macmini, `gomaxprocs: 8` reported but the app
+* **One host, one toolchain.** One developer workstation, `gomaxprocs: 8` reported but the app
   pinned to `GOMAXPROCS=1`. Not a cross-platform claim.
 * **`[]any` subjects gain nothing measurable.** They already hit `AsList`'s fast
   path; the win is specifically on typed slices.

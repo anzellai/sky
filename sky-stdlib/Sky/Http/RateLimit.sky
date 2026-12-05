@@ -11,6 +11,8 @@ import Sky.Ffi as Ffi
 --
 --   * `name` — limiter label (so multiple limiters can coexist).
 --   * `key` — per-bucket key (typically the client IP).
+--     Use `Server.clientIp req` for the client address. A limiter
+--     keeps at most 100 000 keys (least recently used dropped).
 --   * `capacity` — bucket size in tokens.
 --   * `refillPerSec` — tokens added per second.
 allow : String -> String -> Int -> Int -> Bool

@@ -424,7 +424,7 @@ raw t =
     , maxAdapters = t.maxAdapters
     , pollS = t.pollS
     , modelsDir = t.modelsDir
-    , hasToken = t.token /= Nothing
+    , hasToken = Maybe.isJust t.token
     , token = Maybe.withDefault (Secret.fromString "") t.token
     }
 

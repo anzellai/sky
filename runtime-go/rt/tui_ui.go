@@ -842,6 +842,7 @@ type tuiLayoutCtx struct {
 
 // lengthIsFill reports a Fill length, bare or wrapped in Min / Max.
 func lengthIsFill(v any) bool {
+	StackGuard()
 	_, tag, fields, ok := unwrapADTShape(v)
 	if !ok {
 		return false
@@ -920,6 +921,7 @@ type layoutBox struct {
 //	maxW, maxH: parent-imposed upper bounds in cells
 //	parentAxis: how this element is being laid out by its parent
 func layoutElement(elem any, ctx tuiLayoutCtx, maxW, maxH int, parentAxis layoutAxis) layoutBox {
+	StackGuard()
 	_, tag, fields, ok := unwrapADTShape(elem)
 	if !ok {
 		return layoutBox{kind: "empty"}
@@ -986,6 +988,7 @@ func tuiTextBox(s string, maxW int) layoutBox {
 // layoutNode handles both Node and TaggedNode (after stripping the tag).
 // Fields layout: [desc, attrsList, childrenList]
 func layoutNode(tag string, fields []any, ctx tuiLayoutCtx, maxW, maxH int, parentAxis layoutAxis) layoutBox {
+	StackGuard()
 	if len(fields) < 3 {
 		return layoutBox{kind: "empty"}
 	}
@@ -1378,6 +1381,7 @@ func layoutNode(tag string, fields []any, ctx tuiLayoutCtx, maxW, maxH int, pare
 // with explicit sizes get them; remaining space is split among Fill
 // children proportional to their portions.
 func layoutChildren(children []any, ctx tuiLayoutCtx, availW, availH int, axis layoutAxis, spacing int) []layoutBox {
+	StackGuard()
 	n := len(children)
 	if n == 0 {
 		return nil
@@ -1994,6 +1998,7 @@ func colorOf(v any) tuiColor {
 // (cells, hasExplicitSize). If the input isn't a recognised Length,
 // returns (0, false) and the caller falls back to Content / parent-fill.
 func resolveLengthCells(v any, axis string, available int, ctx tuiLayoutCtx) (int, bool) {
+	StackGuard()
 	if v == nil {
 		return 0, false
 	}
@@ -2122,6 +2127,7 @@ func newCellGrid(cols, rows int) [][]tuiCell {
 // way CSS inheritance does on the web side. Each Node merges its own
 // style on top, and propagates the merged style down.
 func paintBox(grid [][]tuiCell, box layoutBox, col0, row0, maxW, maxH, focusIdx int, focusables *[]focusable, inputs *inputRegistry, inherited textStyle, parentAxis layoutAxis, idxInParent int) {
+	StackGuard()
 	w := box.width
 	if w > maxW {
 		w = maxW
@@ -2526,6 +2532,7 @@ func paintInputBufferAdvanced(grid [][]tuiCell, st *tuiInput, col, row, w, h int
 // through onto the typed character — without this clear, real text
 // inherits the dim track colour and looks identical to the track.
 func paintInputLine(grid [][]tuiCell, text string, col, row, w int, style textStyle, isPlaceholder bool) {
+	StackGuard()
 	if row < 0 || row >= len(grid) {
 		return
 	}
@@ -2767,6 +2774,7 @@ func boxOwnStyle(box layoutBox) textStyle {
 // The renderer measures the child against a generous bound (host's
 // own size in the relevant axis) then offsets accordingly.
 func paintNearby(grid [][]tuiCell, n nearbyEntry, hostCol, hostRow, hostW, hostH, focusIdx int, focusables *[]focusable, inputs *inputRegistry, inherited textStyle) {
+	StackGuard()
 	if len(grid) == 0 {
 		return
 	}
@@ -2815,6 +2823,7 @@ func paintNearby(grid [][]tuiCell, n nearbyEntry, hostCol, hostRow, hostW, hostH
 // content (concatenated). Used by paragraph / textColumn to flatten
 // styled inline children for word-wrap.
 func extractTextContent(elem any) string {
+	StackGuard()
 	_, tag, fields, ok := unwrapADTShape(elem)
 	if !ok {
 		return ""
@@ -2912,6 +2921,7 @@ type textStyle struct {
 }
 
 func paintText(grid [][]tuiCell, text string, col, row, maxW int, st textStyle) {
+	StackGuard()
 	if row < 0 || row >= len(grid) || maxW <= 0 {
 		return
 	}
@@ -3027,6 +3037,7 @@ func fillRect(grid [][]tuiCell, col, row, w, h int, bg tuiColor) {
 // as ignored (no rounded box-drawing chars in standard Unicode without
 // pulling in extended sets that aren't universally rendered).
 func drawBorder(grid [][]tuiCell, col, row, w, h int, width [4]int, color tuiColor, style string) {
+	StackGuard()
 	if w < 2 || h < 2 {
 		return
 	}
@@ -3102,6 +3113,7 @@ func borderGlyphs(style string) (string, string, string, string, string, string)
 // full-text underline. Other focusables fall back to a thin reverse-
 // video band on top + bottom edges.
 func applyFocusIndicator(grid [][]tuiCell, box layoutBox, col, row, w, h int) {
+	StackGuard()
 	if w <= 0 || h <= 0 {
 		return
 	}

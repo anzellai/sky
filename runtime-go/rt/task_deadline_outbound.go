@@ -82,6 +82,7 @@ func aiDeadlineTaskErr(op string, err error) any {
 // once the open has finished: the stream then lives on without the deadline.
 // With no deadline in force it arms nothing.
 func skyCancelAtDeadline(cancel context.CancelFunc) (disarm func()) {
+	StackGuard()
 	left, ok := skyRemaining()
 	if !ok {
 		return func() {}

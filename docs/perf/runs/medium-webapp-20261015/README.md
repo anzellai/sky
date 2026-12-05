@@ -14,13 +14,13 @@ observations, not runs of a script in this repository.
 | Machine | Build time |
 |---|---|
 | Spot VM, 8 CPUs, 32 GB | 29 min |
-| the user's Mac | about 25 min |
+| a developer workstation | about 25 min |
 | GitHub-hosted runner | 30 to 38 min |
 
 ## On this branch
 
-The user ran `SKY_TIMINGS=1 sky build --target web:app` on the 16 GB Apple
-silicon Mac (8 CPUs) used for the build-speed work, go1.26.1, with the
+The user ran `SKY_TIMINGS=1 sky build --target web:app` on a developer
+workstation (arm64) used for the build-speed work, go1.26.1, with the
 compiler built from two commits of `perf/build-speed`. The figures are the
 totals from the `SKY_TIMINGS` report.
 

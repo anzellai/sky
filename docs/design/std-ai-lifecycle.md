@@ -1421,7 +1421,7 @@ then resumed, served and evaluated against the base). The Unsloth backend's driv
 recording fixture (`runtime-go/rt/testdata/train_driver_tests/test_unsloth_fixture.py`),
 and its lock installs on Linux x86_64.
 
-Measured on an Apple M-series Mac with 16 GB: a direct MLX run of the driver
+Measured on an Apple silicon developer workstation: a direct MLX run of the driver
 on the development base (12 steps, 2 rows of 256 tokens, rank 4 on 4 layers,
 4-bit base) took 8.5 s wall time with a peak memory footprint of 2.24 GB. Its
 eval loss went from 2.83 at step 6 to 2.57 at step 12. A resume from the

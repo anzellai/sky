@@ -1,6 +1,6 @@
 {
   "label": "g1-n400-b9-sens",
-  "url": "http://10.128.0.11:8000",
+  "url": "http://192.0.2.11:8000",
   "sessions_requested": 400,
   "sessions_established": 400,
   "duration": "45s",

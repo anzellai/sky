@@ -82,6 +82,7 @@ func spaRecordCaret(el js.Value) {
 // ends the person's work in it. A value write by the patcher on a blurred
 // control moves its caret to the end, and that position is never recorded.
 func NativeInstallCaretTracker() {
+	StackGuard()
 	if spaCaretTrackOn || spaCaretTrackErr {
 		return
 	}

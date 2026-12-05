@@ -1,0 +1,35 @@
+module Main exposing (main)
+
+-- An HTTP API server for scripts/prod-defaults-e2e.sh: a page and one
+-- Server.api route, on the port PROD_DEFAULTS_PORT names. The script starts
+-- it on 0.0.0.0 with ENV unset and checks the v0.32.6 defaults a deployment
+-- gets without configuring anything.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Maybe as Maybe
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Sky.Core.Task as Task
+import Sky.Http.Server as Server exposing (Request, Response)
+
+
+listenPort : Int
+listenPort =
+    System.getenvOr "PROD_DEFAULTS_PORT" "9590" |> String.toInt
+        |> Maybe.withDefault 9590
+
+
+home : Request -> Task Error Response
+home _ =
+    Task.succeed (Server.text "prod-defaults home")
+
+
+save : Request -> Task Error Response
+save _ =
+    Task.succeed (Server.json "{\"saved\":true}")
+
+
+main =
+    Server.listen
+        listenPort
+        [ Server.get "/" home, Server.api "POST /api/save" save ]

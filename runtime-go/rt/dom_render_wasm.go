@@ -184,6 +184,7 @@ func spaHydrate(mount js.Value, root VNode) {
 // skips non-elements) so they bind nothing; spaShouldHydrate has already proven
 // the child structure matches the server DOM, so positional text is aligned.
 func hydrateVNode(scope js.Value, el VNode) {
+	StackGuard()
 	// The server painted a canvas-drawn scene as its SVG (the first paint
 	// works before the client runs): swap in the canvas.
 	if el.SkyID != "" && spaSceneCanvas(&el) {
@@ -233,6 +234,7 @@ func spaInjectBaseCSS(doc js.Value) {
 // user-facing input properties (.value/.checked/.disabled) so the live DOM
 // tracks the model from the first mount.
 func buildDOM(el VNode) js.Value {
+	StackGuard()
 	return buildDOMNS(el, "")
 }
 
@@ -247,6 +249,7 @@ const spaSVGNS = "http://www.w3.org/2000/svg"
 // SVG namespace inside an <svg> (except under a <foreignObject>, whose
 // children are HTML again), else the HTML one.
 func buildDOMUnder(parent js.Value, el VNode) js.Value {
+	StackGuard()
 	return buildDOMNS(el, spaChildNS(parent))
 }
 
@@ -267,6 +270,7 @@ func spaChildNS(parent js.Value) string {
 // buildDOMNS is buildDOM in namespace ns ("" is HTML). An <svg> element
 // opens the SVG namespace whatever its parent.
 func buildDOMNS(el VNode, ns string) js.Value {
+	StackGuard()
 	doc := js.Global().Get("document")
 	switch el.Kind {
 	case "text":
@@ -370,6 +374,7 @@ func spaSyncSelectValue(n js.Value, el *VNode) {
 // (hydrateVNode), so interactive siblings of a raw node stay wired. Raw content
 // itself carries no sky-id and is left verbatim.
 func spaSetChildren(parent js.Value, children []VNode) {
+	StackGuard()
 	if spaChildrenContainRaw(children) {
 		parent.Set("innerHTML", renderChildrenHTML(children))
 		for i := range children {
@@ -404,6 +409,7 @@ func boolAttr(v string) bool { return v != "" && v != "false" }
 // the js.Funcs under el.SkyID. `sky-`-prefixed meta events (onImage/onFile) are
 // side-channel data attributes, not DOM events, and are skipped.
 func bindNodeEvents(n js.Value, el VNode) {
+	StackGuard()
 	spaNodeHandlers.set(el.SkyID, el.Events)
 	bound := el.SkyID
 	// The listener resolves its node's sky-id when it FIRES, not when it is
@@ -432,9 +438,15 @@ func bindNodeEvents(n js.Value, el VNode) {
 			ek := evt
 			node := n
 			f := js.FuncOf(func(this js.Value, args []js.Value) any {
-				if cur, ok := spaEventHandler(this, args, ek, idOf, h); ok {
-					spaReadFileAndDispatch(node, cur)
-				}
+				StackGuard()
+				// A TEA entry (spa_after_idle.go): the handler table is loop state.
+				path := spaEventPathOf(args)
+				spaAfterIdle.entry(func() {
+					StackGuard()
+					if cur, ok := spaEventHandler(this, args, path, ek, idOf, h); ok {
+						spaReadFileAndDispatch(node, cur)
+					}
+				})
 				return nil
 			})
 			spaListen(n, el.SkyID, "change", f)
@@ -450,6 +462,7 @@ func bindNodeEvents(n js.Value, el VNode) {
 		if evt == "enter" {
 			h := handler
 			f := js.FuncOf(func(this js.Value, args []js.Value) any {
+				StackGuard()
 				if len(args) > 0 && args[0].Truthy() {
 					ev := args[0]
 					if ev.Get("key").String() != "Enter" || ev.Get("shiftKey").Truthy() || ev.Get("isComposing").Truthy() {
@@ -457,9 +470,15 @@ func bindNodeEvents(n js.Value, el VNode) {
 					}
 					ev.Call("preventDefault")
 				}
-				if cur, ok := spaEventHandler(this, args, "enter", idOf, h); ok {
-					dispatchEvent(cur, "")
-				}
+				// The key decision above reads only the event; the handler
+				// lookup and the Msg are a TEA entry (spa_after_idle.go).
+				path := spaEventPathOf(args)
+				spaAfterIdle.entry(func() {
+					StackGuard()
+					if cur, ok := spaEventHandler(this, args, path, "enter", idOf, h); ok {
+						dispatchEvent(cur, "")
+					}
+				})
 				return nil
 			})
 			spaListen(n, el.SkyID, "keydown", f)
@@ -471,73 +490,18 @@ func bindNodeEvents(n js.Value, el VNode) {
 		h := handler // fallback only; the live handler is read at dispatch time
 		e := evt
 		f := js.FuncOf(func(this js.Value, args []js.Value) any {
-			cur, run := spaEventHandler(this, args, e, idOf, h)
-			if !run {
-				// This node had no handler for the event when it started
-				// (the listener was bound by a render during the event).
-				// A form submit is still kept from a native submit.
-				if e == "submit" && len(args) > 0 && args[0].Truthy() {
-					args[0].Call("preventDefault")
-				}
-				return nil
+			StackGuard()
+			// A form submit MUST preventDefault now, inside the callback, or
+			// the browser does a native submit (see spaRunDomEvent). That
+			// reads only the event. The rest is a TEA entry
+			// (spa_after_idle.go): it reads the handler table the render
+			// writes, and an event that a render fires synchronously (a blur
+			// when the focused node goes) must not read it half written.
+			if e == "submit" && len(args) > 0 && args[0].Truthy() {
+				args[0].Call("preventDefault")
 			}
-			// A form submit is the one event that carries structured data (the
-			// field values), and it MUST preventDefault or the browser does a
-			// native submit — which, on a form with no method, is a GET that
-			// leaks the fields (a password) into the URL. Sky.Live intercepts
-			// this in its client JS; the Sky.Spa wasm client must do the same.
-			// The handler is `\p -> SomeMsg p` (onSubmit takes the form record),
-			// so hand it the field map — update's rt.Coerce narrows it to the
-			// declared record type (Credentials, a ProductForm, …), exactly as
-			// the Live path narrows form data to the record.
-			if e == "submit" {
-				if len(args) > 0 && args[0].Truthy() {
-					args[0].Call("preventDefault")
-					dispatchSubmit(cur, spaFormData(args[0].Get("target")))
-					return nil
-				}
-			}
-			// IME (UF-11): while a composition is open the input events carry
-			// the PRE-EDIT text (romaji, a half-built syllable). Dispatching them
-			// ran update on text the user never committed and re-rendered the
-			// field under the IME. Wait for compositionend (bound below), which
-			// dispatches the committed text once.
-			if e == "input" && len(args) > 0 && args[0].Truthy() {
-				if args[0].Get("isComposing").Truthy() || this.Get("__skyComposing").Truthy() {
-					return nil
-				}
-				// Firefox fires one more input AFTER compositionend with the
-				// committed value: that one was already dispatched.
-				if done := this.Get("__skyComposed"); done.Type() == js.TypeString {
-					this.Set("__skyComposed", js.Undefined())
-					if v := this.Get("value"); v.Type() == js.TypeString && v.String() == done.String() {
-						return nil
-					}
-				}
-			}
-			// A widget island's event: the Sky decoder gets the detail as
-			// JSON text (island_core.go). Any other CustomEvent with a detail
-			// decodes it like the Live server decodes a wire arg.
-			if strings.HasPrefix(e, islandEventPrefix) {
-				detail, _ := spaEventDetailJSON(args, true)
-				dispatchEvent(cur, detail)
-				return nil
-			}
-			if detail, ok := spaEventDetailJSON(args, false); ok {
-				if _, isIH := cur.(islandEventHandler); !isIH && isFunc(cur) {
-					p := decodeMsgArg(cur, json.RawMessage(detail))
-					if _, bad := p.(msgDecodeError); bad {
-						return nil
-					}
-					dispatchEvent(cur, p)
-					return nil
-				}
-			}
-			if e == "input" || e == "change" {
-				dispatchFromControl(this, cur, eventPayload(e, args))
-				return nil
-			}
-			dispatchEvent(cur, eventPayload(e, args))
+			path := spaEventPathOf(args)
+			spaAfterIdle.entry(func() { spaRunDomEvent(this, args, path, e, idOf, h) })
 			return nil
 		})
 		spaListen(n, el.SkyID, evt, f)
@@ -545,6 +509,76 @@ func bindNodeEvents(n js.Value, el VNode) {
 			spaBindComposition(n, el.SkyID, h, idOf)
 		}
 	}
+}
+
+// spaRunDomEvent runs one DOM event of a bound node as a TEA entry: it finds
+// the handler the node had when the event started and dispatches its Msg.
+func spaRunDomEvent(this js.Value, args []js.Value, path []js.Value, e string, idOf func(js.Value) string, h any) {
+	StackGuard()
+	cur, run := spaEventHandler(this, args, path, e, idOf, h)
+	if !run {
+		// This node had no handler for the event when it started
+		// (the listener was bound by a render during the event).
+		// A form submit was still kept from a native submit (the
+		// listener prevents it before this runs).
+		return
+	}
+	// A form submit is the one event that carries structured data (the
+	// field values), and it MUST preventDefault or the browser does a
+	// native submit — which, on a form with no method, is a GET that
+	// leaks the fields (a password) into the URL. Sky.Live intercepts
+	// this in its client JS; the Sky.Spa wasm client must do the same.
+	// The handler is `\p -> SomeMsg p` (onSubmit takes the form record),
+	// so hand it the field map — update's rt.Coerce narrows it to the
+	// declared record type (Credentials, a ProductForm, …), exactly as
+	// the Live path narrows form data to the record.
+	if e == "submit" {
+		if len(args) > 0 && args[0].Truthy() {
+			dispatchSubmit(cur, spaFormData(args[0].Get("target")))
+			return
+		}
+	}
+	// IME (UF-11): while a composition is open the input events carry
+	// the PRE-EDIT text (romaji, a half-built syllable). Dispatching them
+	// ran update on text the user never committed and re-rendered the
+	// field under the IME. Wait for compositionend (bound below), which
+	// dispatches the committed text once.
+	if e == "input" && len(args) > 0 && args[0].Truthy() {
+		if args[0].Get("isComposing").Truthy() || this.Get("__skyComposing").Truthy() {
+			return
+		}
+		// Firefox fires one more input AFTER compositionend with the
+		// committed value: that one was already dispatched.
+		if done := this.Get("__skyComposed"); done.Type() == js.TypeString {
+			this.Set("__skyComposed", js.Undefined())
+			if v := this.Get("value"); v.Type() == js.TypeString && v.String() == done.String() {
+				return
+			}
+		}
+	}
+	// A widget island's event: the Sky decoder gets the detail as
+	// JSON text (island_core.go). Any other CustomEvent with a detail
+	// decodes it like the Live server decodes a wire arg.
+	if strings.HasPrefix(e, islandEventPrefix) {
+		detail, _ := spaEventDetailJSON(args, true)
+		dispatchEvent(cur, detail)
+		return
+	}
+	if detail, ok := spaEventDetailJSON(args, false); ok {
+		if _, isIH := cur.(islandEventHandler); !isIH && isFunc(cur) {
+			p := decodeMsgArg(cur, json.RawMessage(detail))
+			if _, bad := p.(msgDecodeError); bad {
+				return
+			}
+			dispatchEvent(cur, p)
+			return
+		}
+	}
+	if e == "input" || e == "change" {
+		dispatchFromControl(this, cur, eventPayload(e, args))
+		return
+	}
+	dispatchEvent(cur, eventPayload(e, args))
 }
 
 // spaEventViews holds the handler view of each DOM event in flight
@@ -560,7 +594,12 @@ const spaEventViewKey = "__skyEventView"
 // key (the VNode event name: "click", "input", the synthetic "enter", …), and
 // false when it must run nothing. The first Sky listener an event reaches
 // records the view; every later one reads it (the H-2 fix).
-func spaEventHandler(this js.Value, args []js.Value, key string, idOf func(js.Value) string, fallback any) (any, bool) {
+//
+// path is the event's propagation path, read by the listener while the event
+// dispatches (spaEventPathOf): the lookup runs as a TEA entry, which may wait
+// until the event is over, and the browser empties composedPath() then.
+func spaEventHandler(this js.Value, args []js.Value, path []js.Value, key string, idOf func(js.Value) string, fallback any) (any, bool) {
+	StackGuard()
 	if this.Type() != js.TypeObject {
 		return fallback, true
 	}
@@ -574,7 +613,7 @@ func spaEventHandler(this js.Value, args []js.Value, key string, idOf func(js.Va
 	ev := args[0]
 	tok := ev.Get(spaEventViewKey)
 	if tok.Type() != js.TypeNumber {
-		t := spaEventViews.open(spaEventPath(ev), spaNodeSkyID, spaNodeHandlers)
+		t := spaEventViews.open(path, spaNodeSkyID, spaNodeHandlers)
 		ev.Set(spaEventViewKey, t)
 		tok = js.ValueOf(t)
 	}
@@ -583,6 +622,15 @@ func spaEventHandler(this js.Value, args []js.Value, key string, idOf func(js.Va
 		return spaNodeHandlers.lookup(idOf(this), key, fallback), true
 	}
 	return h, ok
+}
+
+// spaEventPathOf is the propagation path of the event in a listener's args,
+// nil when there is no event object.
+func spaEventPathOf(args []js.Value) []js.Value {
+	if len(args) == 0 || args[0].Type() != js.TypeObject {
+		return nil
+	}
+	return spaEventPath(args[0])
 }
 
 // spaEventPath is the event's propagation path (target first), fixed by the
@@ -615,20 +663,27 @@ func spaNodeSkyID(n js.Value) (string, bool) {
 // an input handler: the start marks the node composing (so input events and
 // value patches leave it alone), the end dispatches the committed text once.
 func spaBindComposition(n js.Value, id string, h any, idOf func(js.Value) string) {
+	StackGuard()
 	start := js.FuncOf(func(this js.Value, args []js.Value) any {
 		this.Set("__skyComposing", true)
 		return nil
 	})
 	end := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		this.Set("__skyComposing", false)
 		val := ""
 		if v := this.Get("value"); v.Type() == js.TypeString {
 			val = v.String()
 		}
 		this.Set("__skyComposed", val)
-		if cur, ok := spaEventHandler(this, args, "input", idOf, h); ok {
-			dispatchFromControl(this, cur, val)
-		}
+		// A TEA entry (spa_after_idle.go): the handler table is loop state.
+		path := spaEventPathOf(args)
+		spaAfterIdle.entry(func() {
+			StackGuard()
+			if cur, ok := spaEventHandler(this, args, path, "input", idOf, h); ok {
+				dispatchFromControl(this, cur, val)
+			}
+		})
 		return nil
 	})
 	spaListen(n, id, "compositionstart", start)
@@ -676,6 +731,7 @@ func spaFormData(form js.Value) FormFields {
 // no-arg Msg) is dispatched as-is. A panic (an rt.Coerce mismatch) is recovered
 // so the instance stays alive, like dispatchEvent.
 func dispatchSubmit(handler any, data FormFields) {
+	StackGuard()
 	if spaDispatch == nil {
 		return
 	}
@@ -714,6 +770,7 @@ func dispatchSubmit(handler any, data FormFields) {
 // an alert, matching Sky.Live + Std.Ui.maxFileSize. The input is reset after so
 // the same file can be re-picked. FileReader js.Funcs are released one-shot.
 func spaReadFileAndDispatch(input js.Value, handler any) {
+	StackGuard()
 	files := input.Get("files")
 	if !files.Truthy() || files.Get("length").Int() == 0 {
 		return
@@ -738,6 +795,8 @@ func spaReadFileAndDispatch(input js.Value, handler any) {
 	}
 	onload = js.FuncOf(func(this js.Value, a []js.Value) any {
 		defer release()
+		StackGuard()
+
 		if res := reader.Get("result"); res.Type() == js.TypeString {
 			dispatchEvent(handler, res.String())
 		}
@@ -746,6 +805,8 @@ func spaReadFileAndDispatch(input js.Value, handler any) {
 	})
 	onerr = js.FuncOf(func(this js.Value, a []js.Value) any {
 		defer release()
+		StackGuard()
+
 		input.Set("value", "")
 		return nil
 	})
@@ -793,6 +854,7 @@ func eventPayload(evt string, args []js.Value) any {
 // A plain Msg value (onClick Increment) is dispatched as-is; a handler
 // function (onInput toMsg) is applied to the event payload first.
 func dispatchEvent(handler any, payload any) {
+	StackGuard()
 	if spaDispatch == nil {
 		return
 	}
@@ -914,6 +976,7 @@ func spaApplyPatches(patches []Patch, oldRoot, newRoot *VNode) (missing []string
 // and its region stayed wrong for good, since the next diff ran against a
 // tree the DOM never got.
 func spaResyncMissing(missing []string, dom VNode) {
+	StackGuard()
 	if len(missing) == 0 {
 		return
 	}
@@ -923,7 +986,7 @@ func spaResyncMissing(missing []string, dom VNode) {
 	}
 	done := map[string]bool{}
 	for _, id := range missing {
-		anchor := spaResyncAnchor(id, func(c string) bool { return find(c).Truthy() })
+		anchor := spaResyncAnchor(id, func(c string) bool { StackGuard(); return find(c).Truthy() })
 		if anchor == "" {
 			// Not even the root is there: mount the recorded tree afresh.
 			spaMount(spaRoot, dom)
@@ -1098,6 +1161,7 @@ type spaRename struct {
 // bookkeeping with them. Two phases: every renamed id is taken out of the
 // table before any is put back, so a shift (a→b while b→c) cannot clobber.
 func spaRenameKept(renames []spaRename) {
+	StackGuard()
 	type moved struct {
 		n      js.Value
 		to     string
@@ -1356,6 +1420,7 @@ func escAttr(s string) string {
 }
 
 func findVNode(root *VNode, id string) *VNode {
+	StackGuard()
 	if root == nil {
 		return nil
 	}

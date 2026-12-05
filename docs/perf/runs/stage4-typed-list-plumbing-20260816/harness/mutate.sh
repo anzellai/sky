@@ -33,8 +33,8 @@
 #   S7  List_isEmptyT returns len(xs) != 0
 #       -> go test TestListIsEmptyT_agreesWithErasedKernel
 set -uo pipefail
-WT="${WT:-/Users/anzel/works/playground/sky-stage4}"
-LOG="${LOG:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/stage4/mutate-$$-$(date +%s).log}"
+WT="${WT:-<workspace>/sky-stage4}"
+LOG="${LOG:-<scratch>/stage4/mutate-$$-$(date +%s).log}"
 LOWER="$WT/rust/crates/lower/src/lower.rs"
 RT="$WT/runtime-go/rt/rt.go"
 # BSD sed (/usr/bin/sed on macOS) reads the argument after -i as a BACKUP SUFFIX,

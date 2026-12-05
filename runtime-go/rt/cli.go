@@ -56,6 +56,7 @@ func Cli_program(cfg any) any {
 }
 
 func cliProgramRun(cfg any) any {
+	StackGuard()
 	initFn := fieldOrNil(cfg, "Init")
 	updateFn := fieldOrNil(cfg, "Update")
 	viewFn := fieldOrNil(cfg, "View")
@@ -173,7 +174,7 @@ func cliPrintView(viewFn, model any) {
 	if s, ok := out.(string); ok {
 		fmt.Fprint(cliOut, s)
 	} else if out != nil {
-		fmt.Fprint(cliOut, out)
+		fmt.Fprint(cliOut, stackShallow(out))
 	}
 }
 

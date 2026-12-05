@@ -193,7 +193,7 @@ func (f *aiFakeGCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func aiFakeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	b, _ := json.Marshal(v)
+	b, _ := json.Marshal(stackShallow(v))
 	w.Write(b)
 }
 
@@ -228,11 +228,12 @@ func aiFakeClaims(jwt string) map[string]any {
 
 func aiFakeIDToken(aud string, now time.Time) string {
 	head := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
-	payload, _ := json.Marshal(map[string]any{"aud": aud, "iss": "https://accounts.google.com", "exp": now.Add(time.Hour).Unix(), "iat": now.Unix()})
+	payload, _ := json.Marshal(stackShallow(map[string]any{"aud": aud, "iss": "https://accounts.google.com", "exp": now.Add(time.Hour).Unix(), "iat": now.Unix()}))
 	return head + "." + base64.RawURLEncoding.EncodeToString(payload) + ".fake"
 }
 
 func (f *aiFakeGCP) token(w http.ResponseWriter, r *http.Request, body []byte) {
+	StackGuard()
 	form, _ := url.ParseQuery(string(body))
 	if form.Get("grant_type") != "urn:ietf:params:oauth:grant-type:jwt-bearer" {
 		aiFakeJSON(w, 400, map[string]any{"error": "unsupported_grant_type", "error_description": "use the JWT bearer grant"})
@@ -261,11 +262,12 @@ func (f *aiFakeGCP) sts(w http.ResponseWriter, body []byte) {
 		return
 	}
 	f.federated++
-	aiFakeJSON(w, 200, map[string]any{"access_token": fmt.Sprintf("fake-federated-%d", f.federated), "issued_token_type": "urn:ietf:params:oauth:token-type:access_token", "token_type": "Bearer", "expires_in": 3600})
+	aiFakeJSON(w, 200, map[string]any{"access_token": fmt.Sprintf("fake-federated-%d", f.federated), "issued_token_type": "urn:ietf:params:oauth:token-type:access_token", "token_type": "Bearer", "expires_in": 3600}) // #nosec G101 -- a name or a fixture value, not a credential
 }
 
 // iamCredentials impersonates a service account with a federated token.
 func (f *aiFakeGCP) iamCredentials(w http.ResponseWriter, r *http.Request, path string, body []byte) {
+	StackGuard()
 	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer fake-federated-") {
 		aiFakeError(w, 401, "UNAUTHENTICATED", "impersonation needs a federated token")
 		return
@@ -287,6 +289,7 @@ func (f *aiFakeGCP) iamCredentials(w http.ResponseWriter, r *http.Request, path 
 }
 
 func (f *aiFakeGCP) metadata(w http.ResponseWriter, r *http.Request, path string) {
+	StackGuard()
 	if r.Header.Get("Metadata-Flavor") != "Google" {
 		aiFakeError(w, 403, "FORBIDDEN", "missing Metadata-Flavor: Google")
 		return
@@ -441,6 +444,7 @@ func aiFakeGs(u string) (string, string) {
 
 // reported is a job time as the emulator reports it (see clockScale).
 func (f *aiFakeGCP) reported(t time.Time) time.Time {
+	StackGuard()
 	if t.IsZero() || f.clockScale <= 1 {
 		return t
 	}
@@ -485,6 +489,7 @@ func aiFakeFilter(filter string, labels map[string]string) bool {
 }
 
 func (f *aiFakeGCP) vertex(w http.ResponseWriter, r *http.Request, path string, body []byte) {
+	StackGuard()
 	// projects/<p>/locations/<r>/customJobs[/<id>[:cancel]]
 	parts := strings.Split(path, "/")
 	if len(parts) < 5 || parts[0] != "projects" || parts[2] != "locations" || parts[4] != "customJobs" {
@@ -570,6 +575,7 @@ func aiFakeTerminal(state string) bool {
 }
 
 func (f *aiFakeGCP) createJob(w http.ResponseWriter, project, region string, body []byte) {
+	StackGuard()
 	var spec struct {
 		DisplayName string            `json:"displayName"`
 		Labels      map[string]string `json:"labels"`
@@ -675,6 +681,7 @@ func (f *aiFakeGCP) advanceAll() {
 // have: segments of protocol lines, checkpoints before the lines that name
 // them, the adapter before `artefact` and `done`.
 func (f *aiFakeGCP) advance(j *aiFakeJob) {
+	StackGuard()
 	now := f.now()
 	if aiFakeTerminal(j.state) {
 		return
@@ -683,7 +690,7 @@ func (f *aiFakeGCP) advance(j *aiFakeJob) {
 	emit := func(typ string, fields map[string]any) {
 		fields["v"] = 1
 		fields["type"] = typ
-		b, _ := json.Marshal(fields)
+		b, _ := json.Marshal(stackShallow(fields))
 		lines = append(lines, string(b))
 	}
 	flush := func() {
@@ -696,6 +703,7 @@ func (f *aiFakeGCP) advance(j *aiFakeJob) {
 		lines = nil
 	}
 	end := func(state string, code int, msg string) {
+		StackGuard()
 		flush()
 		j.state, j.end, j.errCode, j.errMsg = state, now, code, msg
 		if msg != "" {
@@ -807,9 +815,9 @@ func (f *aiFakeGCP) advance(j *aiFakeJob) {
 		weights, conf := aiTrainSimAdapterFiles(j.cfg)
 		f.put(j.bucket, j.runPrefix+"/adapter/adapter_model.safetensors", weights)
 		f.put(j.bucket, j.runPrefix+"/adapter/adapter_config.json", conf)
-		manifest, _ := json.Marshal(map[string]any{"files": []any{
+		manifest, _ := json.Marshal(stackShallow(map[string]any{"files": []any{
 			map[string]any{"name": "adapter_config.json", "sha256": aiSha256Hex(conf)},
-			map[string]any{"name": "adapter_model.safetensors", "sha256": aiSha256Hex(weights)}}})
+			map[string]any{"name": "adapter_model.safetensors", "sha256": aiSha256Hex(weights)}}}))
 		f.put(j.bucket, j.runPrefix+"/adapter/manifest.json", manifest)
 		emit("artefact", map[string]any{"kind": "peft", "path": "adapter", "sha256": aiSha256Hex(weights)})
 		emit("done", map[string]any{"step": j.total, "trainLoss": j.loss, "valLoss": j.loss + 0.08})
@@ -824,6 +832,7 @@ func (f *aiFakeGCP) advance(j *aiFakeJob) {
 // load reads the run's inputs.json (and counts the train rows) the way the
 // shim does.
 func (f *aiFakeGCP) load(j *aiFakeJob) bool {
+	StackGuard()
 	if j.loaded {
 		return true
 	}
@@ -881,6 +890,7 @@ func (f *aiFakeGCP) checkpoint(j *aiFakeJob, step int) {
 // ─── Cloud Run ──────────────────────────────────────────────────────────
 
 func (f *aiFakeGCP) newOp(project, region string, after time.Duration) map[string]any {
+	StackGuard()
 	f.opSeq++
 	name := fmt.Sprintf("projects/%s/locations/%s/operations/op-%d", project, region, f.opSeq)
 	f.ops[name] = f.now().Add(after)
@@ -888,6 +898,7 @@ func (f *aiFakeGCP) newOp(project, region string, after time.Duration) map[strin
 }
 
 func (f *aiFakeGCP) serviceValue(s *aiFakeService) map[string]any {
+	StackGuard()
 	v := map[string]any{}
 	for k, x := range s.spec {
 		v[k] = x
@@ -915,6 +926,7 @@ func (f *aiFakeGCP) serviceValue(s *aiFakeService) map[string]any {
 }
 
 func (f *aiFakeGCP) run(w http.ResponseWriter, r *http.Request, path string, body []byte) {
+	StackGuard()
 	parts := strings.Split(path, "/")
 	if len(parts) < 5 || parts[0] != "projects" || parts[2] != "locations" {
 		aiFakeError(w, 404, "NOT_FOUND", path)
@@ -1232,6 +1244,7 @@ func (f *aiFakeGCP) cloudBuild(w http.ResponseWriter, r *http.Request, path stri
 
 // billing serves a tiny catalogue: an L4 GPU and a vCPU for Cloud Run.
 func (f *aiFakeGCP) billing(w http.ResponseWriter, r *http.Request, path string) {
+	StackGuard()
 	if path == "services" {
 		aiFakeJSON(w, 200, map[string]any{"services": []any{
 			map[string]any{"serviceId": "152E-C115-5142", "displayName": "Cloud Run"},

@@ -1244,8 +1244,46 @@ fn main_module(plan: &Plan) -> String {
          subscriptions : Model -> Sub Msg\nsubscriptions _ =\n    Sub.none\n\n\n\
          app =\n    App.app\n        { init = init\n        , update = update\n        , view = view\n        , subscriptions = subscriptions\n        }\n\
          \x20       |> App.withRoutes [ App.route \"/\" Home, App.route \"/settings\" Settings ]\n\
-         \x20       |> App.withNotFound Home\n\n\n\
-         main : Task Error ()\nmain =\n    App.run app\n",
+         \x20       |> App.withNotFound Home\n",
     );
+    // v0.32.6 (docs/skyspa/auto-split.md §7): every server arm is a route
+    // any client can call, and the app has no guard, so the server Msgs are
+    // public; the whole-model arms take the model they read as client input.
+    let quote = |kinds: &[ArmKind], extra: &[&str]| -> String {
+        let mut names: Vec<String> = extra.iter().map(|s| format!("\"{s}\"")).collect();
+        names.extend(
+            plan.arms
+                .iter()
+                .filter(|a| kinds.contains(&a.kind))
+                .map(|a| format!("\"{}\"", a.ctor())),
+        );
+        names.join(", ")
+    };
+    let _ = writeln!(
+        s,
+        "        |> App.withPublicRpc [ {} ]",
+        quote(
+            &[
+                ArmKind::Load,
+                ArmKind::Save,
+                ArmKind::Post,
+                ArmKind::Add,
+                ArmKind::Refresh,
+                ArmKind::Jump,
+                ArmKind::Fold,
+                ArmKind::Audit,
+            ],
+            &["SubmitSignIn"],
+        )
+    );
+    let _ = writeln!(
+        s,
+        "        |> App.withClientInput [ {} ]",
+        quote(
+            &[ArmKind::Save, ArmKind::Post, ArmKind::Fold, ArmKind::Audit],
+            &[],
+        )
+    );
+    s.push_str("\n\nmain : Task Error ()\nmain =\n    App.run app\n");
     s
 }

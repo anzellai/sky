@@ -103,13 +103,16 @@ func (e errLivePortInUse) Error() string {
 // errLiveConsoleInvariant is buildLiveServer's console-invariant failure.
 type errLiveConsoleInvariant struct{ err error }
 
-func (e errLiveConsoleInvariant) Error() string { return "console invariant: " + e.err.Error() }
+func (e errLiveConsoleInvariant) Error() string {
+	StackGuard()
+	return "console invariant: " + e.err.Error()
+}
 
 // errLiveStore is buildLiveServer's session-store refusal (embedded only; a
 // process-owning app exits in chooseStore instead).
 type errLiveStore struct{ err error }
 
-func (e errLiveStore) Error() string { return e.err.Error() }
+func (e errLiveStore) Error() string { StackGuard(); return e.err.Error() }
 
 func (ls *liveServer) addCleanup(fn func()) {
 	if fn != nil {
@@ -118,11 +121,12 @@ func (ls *liveServer) addCleanup(fn func()) {
 }
 
 func (ls *liveServer) runCleanups() {
+	StackGuard()
 	for i := len(ls.cleanups) - 1; i >= 0; i-- {
 		func(fn func()) {
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Fprintf(os.Stderr, "[sky.live] stop: cleanup panicked: %v\n", r)
+					fmt.Fprintf(os.Stderr, "[sky.live] stop: cleanup panicked: %v\n", stackShallow(r))
 				}
 			}()
 			fn()
@@ -146,6 +150,7 @@ func buildLiveServer(cfg any, embedded bool) (ls *liveServer, err error) {
 // with Live.serve / App.serve, which gets its own session namespace
 // (live_namespace.go).
 func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err error) {
+	StackGuard()
 	app := &liveApp{
 		init:               fieldOrNil(cfg, "Init"),
 		update:             fieldOrNil(cfg, "Update"),
@@ -195,7 +200,7 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 	// <cwd>/public/* at /static/*. Mount URL can be overridden with
 	// `staticUrl = "/assets"`.
 	if sd := fieldOrNil(cfg, "Static"); sd != nil {
-		app.staticDir = fmt.Sprintf("%v", sd)
+		app.staticDir = fmt.Sprintf("%v", stackShallow(sd))
 	} else if v := skyGetenv("LIVE_STATIC_DIR"); v != "" {
 		// <PREFIX>_LIVE_STATIC_DIR is the documented name (matches
 		// the <PREFIX>_LIVE_* env var convention). <PREFIX>_STATIC_DIR
@@ -208,7 +213,7 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 	}
 	app.staticURL = "/static"
 	if su := fieldOrNil(cfg, "StaticUrl"); su != nil {
-		if s := fmt.Sprintf("%v", su); s != "" {
+		if s := fmt.Sprintf("%v", stackShallow(su)); s != "" {
 			app.staticURL = s
 		}
 	}
@@ -317,6 +322,10 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 	port := resolveLivePort(cfg)
 	configuredPort := port
 	bindHost, _ := resolveBindHost()
+	if err := refuseTestModePublicBind(bindHost); err != nil {
+		fmt.Fprintln(os.Stderr, "[sky.live] "+err.Error())
+		return ls, err
+	}
 	ln, lerr := net.Listen("tcp", joinBindAddr(bindHost, port))
 	if lerr != nil {
 		if isAddrInUse(lerr) {
@@ -325,6 +334,7 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 		return ls, lerr
 	}
 	ls.ln = ln
+	recordServingBind(bindHost) // console / metrics gate (consoleMustGate)
 	ls.addCleanup(func() { _ = ln.Close() })
 	if tcp, ok := ln.Addr().(*net.TCPAddr); ok {
 		port = tcp.Port
@@ -520,6 +530,7 @@ func (ls *liveServer) announce() {
 // liveAppRun runs a Sky.Live app for the life of its listener: `Live.app`,
 // and `App.run` on the web target.
 func liveAppRun(cfg any) any {
+	StackGuard()
 	// Embedded mode (Live.withEmbedded / App.withEmbedded): the app is a guest
 	// in a larger Task program. It installs no signal handler and never exits
 	// the process; every refusal to start is the Task's Err, and the host owns
@@ -573,6 +584,9 @@ func liveAppRun(cfg any) any {
 	if sigCh != nil {
 		signal.Stop(sigCh)
 		releaseSignals()
+		// A desktop app's window closes with its server, so the process
+		// exits (std_app_desktop.go). A no-op with no window.
+		closeDesktopWindow()
 	}
 	// See the note in Server_listen: exiting here mid-shutdown would kill the
 	// embedded database instead of stopping it.
@@ -626,7 +640,10 @@ func Live_serve(cfg any) any {
 			return Err[any, any](liveStartError(err, true))
 		}
 		ls.announce()
-		go ls.run()
+		go func() {
+			defer recoverGoroutine("Sky.Live served app")
+			ls.run()
+		}()
 		return Ok[any, any](ls)
 	}
 }
@@ -682,6 +699,7 @@ func Live_stop(h any) any {
 
 // stop runs the stop sequence once; every caller gets its result.
 func (ls *liveServer) stop(timeout time.Duration) error {
+	StackGuard()
 	ls.once.Do(func() {
 		ls.stopErr = ls.doStop(timeout)
 		close(ls.stopped)
@@ -691,6 +709,7 @@ func (ls *liveServer) stop(timeout time.Duration) error {
 }
 
 func (ls *liveServer) doStop(timeout time.Duration) error {
+	StackGuard()
 	app := ls.app
 	// 1. Every open SSE stream returns (handleSSE selects on stopCh). The
 	//    client sees a dropped stream, the same as a deploy.
@@ -721,6 +740,7 @@ func (ls *liveServer) doStop(timeout time.Duration) error {
 // releaseSessionsAndStore ends every live session of the app (so their
 // goroutines stop) and closes its session store. Idempotent.
 func (app *liveApp) releaseSessionsAndStore() {
+	StackGuard()
 	if app == nil || app.store == nil {
 		return
 	}

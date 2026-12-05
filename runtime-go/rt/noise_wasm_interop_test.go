@@ -104,6 +104,49 @@ func TestNoiseWasmInitiatorInteropsWithNativeResponder(t *testing.T) {
 		transport = tp.V0
 		_, _ = io.WriteString(w, hex.EncodeToString([]byte(tp.V1.(string))))
 	})
+	// The hybrid IKhfs handshake (SHA256) with the same server key
+	// (noisewasm TestWasmHybridInitiatorTalksToNativeResponder).
+	var hybridTransport any
+	mux.HandleFunc("/hybrid-handshake", func(w http.ResponseWriter, r *http.Request) {
+		m0, good := readHex(w, r)
+		if !good {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		hs := cryOk(t, runCryptoTaskAny(t, Noise_responderHybrid("SHA256", serverKey, "sky wasm hybrid")))
+		res := Noise_readMessage(m0, hs)
+		if tag, _, _ := anyResultView(res); tag != 0 {
+			fail(w, "readMessage", res)
+			return
+		}
+		tp := cryOk(t, res).(SkyTuple2)
+		res = Noise_writeMessage("hybrid welcome", tp.V0)
+		if tag, _, _ := anyResultView(res); tag != 0 {
+			fail(w, "writeMessage", res)
+			return
+		}
+		tp = cryOk(t, res).(SkyTuple2)
+		hybridTransport = cryOk(t, Noise_transport(tp.V0))
+		_, _ = io.WriteString(w, hex.EncodeToString([]byte(tp.V1.(string))))
+	})
+	mux.HandleFunc("/hybrid-message", func(w http.ResponseWriter, r *http.Request) {
+		c, good := readHex(w, r)
+		if !good {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		res := Noise_decrypt(c, hybridTransport)
+		if tag, _, _ := anyResultView(res); tag != 0 {
+			fail(w, "decrypt", res)
+			return
+		}
+		tp := cryOk(t, res).(SkyTuple2)
+		tp = cryOk(t, Noise_encrypt("pong:"+tp.V1.(string), tp.V0)).(SkyTuple2)
+		hybridTransport = tp.V0
+		_, _ = io.WriteString(w, hex.EncodeToString([]byte(tp.V1.(string))))
+	})
 	// The keyed Crypto primitives under a key both sides derive (the wasm
 	// side's `TestWasmAeadAndMacInteropWithNative`).
 	aeadKey := cryOk(t, Kdf_expand(Kdf_extract("salt", Secret_fromString("input key material")), "info", 32))
@@ -170,7 +213,7 @@ func TestNoiseWasmInitiatorInteropsWithNativeResponder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the wasm initiator failed: %v\n%s", err, out)
 	}
-	for _, name := range []string{"TestWasmKeysAreRandom", "TestWasmInitiatorTalksToNativeResponder", "TestWasmAeadAndMacInteropWithNative", "TestWasmHttpResponseHeadersAreCanonical", "TestWasmFetchBoundary", "TestWasmFetchProgrammingPanicStaysLoud", "TestWasmFetchRejectionFormatting"} {
+	for _, name := range []string{"TestWasmKeysAreRandom", "TestWasmInitiatorTalksToNativeResponder", "TestWasmHybridInitiatorTalksToNativeResponder", "TestWasmAeadAndMacInteropWithNative", "TestWasmHttpResponseHeadersAreCanonical", "TestWasmFetchBoundary", "TestWasmFetchProgrammingPanicStaysLoud", "TestWasmFetchRejectionFormatting"} {
 		if !strings.Contains(string(out), "--- PASS: "+name) {
 			t.Fatalf("the wasm test %s did not pass:\n%s", name, out)
 		}

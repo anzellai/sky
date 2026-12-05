@@ -3803,8 +3803,12 @@ impl<'a> Resolver<'a> {
                     .iter()
                     .map(|p| self.resolve_pattern(p))
                     .collect();
-                // Unqualified unknown ctor pattern head: Elm degrades silently
-                // (doc 05 §12) — no diagnostic.
+                // An unqualified pattern head that names no constructor is
+                // `[E1001]` (v0.32.6), in every pattern position: a `case` arm,
+                // a `let` destructure, a lambda or function parameter and a bind
+                // line. It used to resolve to nothing in silence, and only the
+                // exhaustiveness check (`[E3001]`) caught `LT -> …`, with a
+                // message about missing branches instead of the name.
                 //
                 // An AMBIGUOUS one is a different matter: a pattern head that
                 // could be either module's constructor selects a different branch
@@ -3821,6 +3825,10 @@ impl<'a> Resolver<'a> {
                     self.report_shadowed_ctor(&name, &winner, &hidden, sp);
                 }
                 let ctor = self.ctors.get(&name).cloned();
+                if ctor.is_none() && self.kernel_open.is_empty() && self.foreign_open.is_none() {
+                    let sp = cst::first_upper_tok(c.syntax()).map(|t| self.span_of(t.text_range()));
+                    self.report_unknown_pattern_ctor(&name, sp);
+                }
                 // Record the ctor NAME token as a use-site so hover / goto-def /
                 // find-references / rename / semantic-tokens all treat a pattern
                 // constructor exactly like an expression one — without this,
@@ -4844,6 +4852,52 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// `[E1001]` for an unqualified pattern head `name` that no constructor in
+    /// scope answers. The hint names the closest constructor in scope (edit
+    /// distance 1 for a name of up to 3 letters, else 2; ties broken by the
+    /// smaller name, so the hint does not depend on map order). `LT` / `EQ` /
+    /// `GT` get their own hint: Sky orders with an `Int`, not an `Order` type.
+    fn report_unknown_pattern_ctor(&mut self, name: &str, span: Option<Span>) {
+        let detail = if matches!(name, "LT" | "EQ" | "GT") {
+            Some(
+                "constructor is not defined: Sky has no `Order` type. `compare` and \
+                 `List.sortWith` use an `Int` (below 0, 0, above 0): test it with \
+                 `if`"
+                    .to_string(),
+            )
+        } else {
+            let limit = if name.chars().count() <= 3 { 1 } else { 2 };
+            let mut best: Option<(usize, &str)> = None;
+            for cand in self.ctors.keys() {
+                let d = levenshtein(name, cand);
+                if d > limit {
+                    continue;
+                }
+                let better = match best {
+                    None => true,
+                    Some((bd, bc)) => d < bd || (d == bd && cand.as_str() < bc),
+                };
+                if better {
+                    best = Some((d, cand.as_str()));
+                }
+            }
+            Some(match best {
+                Some((_, c)) => format!("constructor is not defined (did you mean `{c}`?)"),
+                None => "constructor is not defined. Import the module that defines it \
+                         with `exposing (Type(..))`, or declare it with `type`"
+                    .to_string(),
+            })
+        };
+        self.track_class_a_detail(
+            None,
+            name,
+            RefKind::Ctor,
+            "undefined constructor in a pattern",
+            span,
+            detail,
+        );
+    }
+
     fn did_you_mean(&self, qual: &str) -> Option<String> {
         let mut best: Option<(usize, String)> = None;
         let candidates = self
@@ -4959,7 +5013,16 @@ impl<'a> Resolver<'a> {
             return None;
         }
         if self.quiet == 0 {
-            let hint = self.unknown_member_hint(qual, name, Self::closest_member(name, funcs));
+            // A member a release removed names its replacement and guide
+            // (`Http.allowMetadata`, v0.32.6), as a `.sky` module's does.
+            let removed = crate::kernel::KERNEL_MODULES
+                .iter()
+                .filter(|(_, k)| *k == pseudo)
+                .find_map(|(m, _)| crate::stdlib_history::removed_name_hint(m, name));
+            let hint = match removed {
+                Some(h) => format!(": the name was removed: {h}"),
+                None => self.unknown_member_hint(qual, name, Self::closest_member(name, funcs)),
+            };
             let mut diag =
                 Diagnostic::error("E1001", format!("`{qual}` has no member `{name}`{hint}"));
             if let Some(sp) = span {

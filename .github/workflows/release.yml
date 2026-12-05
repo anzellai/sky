@@ -198,7 +198,7 @@ jobs:
       - name: Build sky-ffi-inspect (Go)
         shell: bash
         run: |
-          # Still shipped for SkyDeploy compatibility even though the Rust `sky`
+          # Still shipped for the compatibility of a private deploy platform even though the Rust `sky`
           # self-provisions the inspector (it `go build`s the embedded source on
           # first use). Keep the asset name so downstream pulls don't break.
           #
@@ -486,7 +486,7 @@ jobs:
         run: bash scripts/ci/bound-go-cache.sh
 
   # gate-core-ty — the `ty` crate's tests (unit, corpus and doctests), split
-  # out of gate-core as rust-ci.yml's test-ty is. Measured on an M-series Mac
+  # out of gate-core as rust-ci.yml's test-ty is. Measured on a developer workstation
   # at v0.32.5, debug profile: the heaviest unit tests are the #350
   # differentials (checker_diagnostics_match_owned_schemes, world_is_the_same_
   # with_and_without_fast_paths and their siblings), each a whole check of
@@ -749,7 +749,7 @@ jobs:
 
   # The T1 shards need postgres + neovim because T1 includes the lsp gate and
   # the postgres-arm gates. Caches are restore-only (main writes them).
-  # gate-t1-N — the T1 gate harness, SHARDED 3 ways by `--only`. Its 30 gates
+  # gate-t1-N — the T1 gate harness, SHARDED 4 ways by `--only`. Its 30 gates
   # run one after another inside one harness, and their budgets sum to ~413 min;
   # as ONE job it passed a 40-min and then a 75-min ceiling at v0.25.18 (runs
   # 36111406977 and 36122173135, cancelled with no verdict). The shards run in
@@ -757,22 +757,28 @@ jobs:
   # a T1 gate is in no shard. The harness prints each gate's verdict as it ends.
   # Shard 1 holds what were shards 1 and 4 (conformance + verify-cli, 256 s;
   # the corpus, runtime-safety and census gates, 159 s; release run
-  # 38764879819): two jobs of mostly setup became one of ~9 minutes.
+  # 38764879819): two jobs of mostly setup became one of ~9 minutes. v0.32.6
+  # split the runtime-safety gates out again as gate-t1-4, since their budgets
+  # (with runtime-stack-guards) took shard 1 past its job timeout.
   gate-t1-1:
     runs-on: ubuntu-latest
     # The harness runs this job's gates one after another: their summed budget
     # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
     # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    timeout-minutes: 235
+    # v0.32.6: kernel-shape, strict-runtime-narrowing, fuzz-decoder-seeds and
+    # runtime-stack-guards took the summed budget to 275 min (290 with setup),
+    # so the runtime-safety gates moved to gate-t1-4. What stays budgets
+    # 8,700 s = 145 min; with 15 min of setup the job needs 160.
+    timeout-minutes: 160
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
           neovim: 'true'
-      - name: Gate harness (T1 shard 1/3 — conformance, verify-cli, corpus, runtime safety, census) with proof requirement
+      - name: Gate harness (T1 shard 1/4 — conformance, verify-cli, corpus, census) with proof requirement
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only conformance,verify-cli,roundtrip,sky-fmt-check,reject,stdlib-bodies,shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,analytics-retention-survives-a-panic,analytics-prune-errors-are-reported,console-analytics-queries-are-bounded,erasure-path-uses-an-index,periodic-loops-recover-per-cycle,live-time-every-mutex-survives-a-panic,jobs-complete-failure-is-reported,coverage-ledger,config-surface,kernel-members,config-migration,config-migrate
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only conformance,verify-cli,roundtrip,sky-fmt-check,reject,stdlib-bodies,shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,coverage-ledger,config-surface,kernel-members,config-migration,config-migrate
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -786,16 +792,20 @@ jobs:
     # v0.28.0 adds the Std.Ai T1 gates (ai-train-resume 600 s,
     # ai-train-exactly-once 600 s, ai-serve-hot-load 300 s, five device and
     # streaming gates at 120 s) and fmt-clean (120 s): 7,320 s + 15 min = 137.
-    timeout-minutes: 140
+    # v0.32.6 P15b adds illtyped (900 s) and spa-forge (1,200 s): 9,420 s
+    # + 15 min = 172. v0.32.6 P16 adds oracle (900 s; 22 s measured on a developer
+    # laptop): 10,320 s + 15 min = 187. v0.32.6 P3c adds xwing-vectors
+    # (180 s): 10,500 s + 15 min = 193.
+    timeout-minutes: 195
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
           neovim: 'true'
-      - name: Gate harness (T1 shard 2/3 — sky-verify, sky-suites, lsp, Std.Ai, fmt-clean) with proof requirement
+      - name: Gate harness (T1 shard 2/4 — sky-verify, sky-suites, lsp, Std.Ai, fmt-clean) with proof requirement
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean,illtyped,spa-forge,oracle,xwing-vectors
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -813,9 +823,32 @@ jobs:
         with:
           postgres: 'true'
           neovim: 'true'
-      - name: Gate harness (T1 shard 3/3 — Layer-2 apps and CLI verbs) with proof requirement
+      - name: Gate harness (T1 shard 3/4 — Layer-2 apps and CLI verbs) with proof requirement
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only apps-bundled,cli-verbs,apps-ledger,apps-dispatch,apps-dispatch-destructive,apps-relay,config-matrix,build-growth-linear
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  gate-t1-4:
+    runs-on: ubuntu-latest
+    # The harness runs this job's gates one after another: their summed budget
+    # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
+    # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
+    # v0.32.6: the runtime-safety gates, moved out of gate-t1-1 when
+    # runtime-stack-guards took it past its timeout. They budget 7,800 s =
+    # 130 min; with 15 min of setup the job needs 145.
+    timeout-minutes: 145
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+          neovim: 'true'
+      - name: Gate harness (T1 shard 4/4 — runtime safety and runtime narrowing) with proof requirement
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only strict-runtime-narrowing,runtime-stack-guards,fuzz-decoder-seeds,kernel-shape,analytics-retention-survives-a-panic,analytics-prune-errors-are-reported,console-analytics-queries-are-bounded,erasure-path-uses-an-index,periodic-loops-recover-per-cycle,live-time-every-mutex-survives-a-panic,jobs-complete-failure-is-reported
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -837,15 +870,19 @@ jobs:
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
+      # The falsifier proof runs first: the harness step below requires a proof
+      # whose inputs match the tree, and the release carries none from the
+      # checked-in ledger. With the proof after the harness, a changed input
+      # left the harness UNPROVEN and the proof step never ran (v0.32.6).
+      - name: Falsifier verification (leak-idle)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only leak-idle
       - name: Gate harness (T1 — leak-idle, the short leak gate) with proof requirement
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only leak-idle
       - name: 'Gate — leak gate, release profile (more sessions and cycles)'
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- leak-gate --profile release
-      - name: Falsifier verification (leak-idle)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only leak-idle
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -960,7 +997,9 @@ jobs:
     runs-on: ubuntu-latest
     # T3 + T4 (the 76k-symbol FFI benchmark) + the heavy `#[ignore]`d real-DB
     # leg the nightly runs with a 90-min ceiling. 75 keeps ~1.5x over the three.
-    timeout-minutes: 75
+    # v0.32.6 P16 adds the T3 gate oracle-deep (135 s on a developer workstation, budget
+    # 2,400 s): 85.
+    timeout-minutes: 85
     # T3 needs a REAL PostgreSQL. This service mirrors nightly-sweep.yml's
     # `harness-t3` job VERBATIM (same image, credentials, health-check) so the
     # DSN the gates read is the one that job already proves works. It is
@@ -1069,7 +1108,7 @@ jobs:
           neovim: 'true'
       - name: Falsifier verification (group 1)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only lsp,erasure-path-uses-an-index,console-analytics-queries-are-bounded,analytics-prune-errors-are-reported,apps-dispatch-destructive,roundtrip,sky-fmt-check,stdlib-bodies
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only lsp,erasure-path-uses-an-index,strict-runtime-narrowing,fuzz-decoder-seeds,console-analytics-queries-are-bounded,analytics-prune-errors-are-reported,apps-dispatch-destructive,roundtrip,sky-fmt-check,stdlib-bodies
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1091,7 +1130,7 @@ jobs:
           go-cache-family: go-sweep
       - name: Falsifier verification (group 2)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only apps-ffi-scale,config-surface,analytics-retention-survives-a-panic,apps-dispatch,corpus-manifest
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only apps-ffi-scale,config-surface,analytics-retention-survives-a-panic,apps-dispatch,corpus-manifest,illtyped,oracle,spa-forge
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1110,7 +1149,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 3)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only build-growth-linear,kernel-members,verify-cli,live-time-every-mutex-survives-a-panic,periodic-loops-recover-per-cycle,jobs-complete-failure-is-reported,config-migration
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only build-growth-linear,runtime-stack-guards,kernel-members,kernel-shape,verify-cli,live-time-every-mutex-survives-a-panic,periodic-loops-recover-per-cycle,jobs-complete-failure-is-reported,config-migration,conformance,reject,coverage-ledger
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1129,7 +1168,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 4)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only config-matrix,cli-verbs,corpus-emit-shape,sky-verify,apps-ledger,apps-bundled,config-migrate
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only config-matrix,cli-verbs,corpus-emit-shape,sky-verify,apps-ledger,apps-bundled,config-migrate,shared-world
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1154,7 +1193,18 @@ jobs:
   gate-falsifiers-5:
     runs-on: ubuntu-latest
     # Measured 2026-12-03 over 6 release runs: max 37.8 min. 55 keeps ~1.45x.
-    timeout-minutes: 55
+    # v0.32.6 P15b adds illtyped (~7 min), spa-forge (~1 min) and
+    # illtyped-deep (~15 min under its mutation, measured on a developer workstation).
+    # v0.32.6 P16 adds oracle (~2 min) and oracle-deep (~5.5 min) under
+    # their mutation.
+    # Release run 47447478191 ran out of its 100 min here: illtyped-deep alone
+    # took 47 min under its mutation, and the group summed to about 108 min.
+    # The group now keeps illtyped-deep, oracle-deep, sky-suites, apps-relay
+    # and xwing-vectors (about 69 min at that run's speed); illtyped, oracle
+    # and spa-forge moved to group 2, conformance, reject and coverage-ledger
+    # to group 3, shared-world to group 4 and corpus-reject to group 10, the
+    # groups with the most room (16 to 29 min in that run). Same setup.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -1162,7 +1212,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 5)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only conformance,corpus-reject,sky-suites,shared-world,apps-relay,reject,coverage-ledger
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only illtyped-deep,oracle-deep,sky-suites,apps-relay,xwing-vectors
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1296,7 +1346,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 10 — Std.Ai and fmt-clean)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,ai-device-partition,spa-wasm-server-only,fmt-clean
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,ai-device-partition,spa-wasm-server-only,fmt-clean,corpus-reject
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1847,6 +1897,90 @@ jobs:
 
 
 
+  # gate-fuzz-1..3 — the untrusted-input decoder fuzz targets (v0.32.6 P15a1,
+  # runtime-go/rt/fuzz_*_test.go), each for SKY_FUZZ_TIME (60 s) in a coverage-
+  # guided search. Every commit runs the targets' seeds under the ordinary
+  # `go test ./rt/...`; this is the search. The targets are dealt round-robin
+  # into three shards by scripts/ci/fuzz-targets.sh, so every target runs once.
+  # The nightly runs the same command for 10 min per target. A found crash is
+  # uploaded and the job fails; its input goes into rt/testdata/fuzz/<Target>/
+  # with the fix. Falsifier: the harness gate `fuzz-decoder-seeds` and the
+  # skyfuzzcanary build tag (rt/fuzz_canary_test.go).
+  gate-fuzz-1:
+    runs-on: ubuntu-latest
+    # About 8 targets x 60 s plus one cold compile of the rt test binary with
+    # coverage instrumentation (~3 min). 30 keeps ~2x.
+    timeout-minutes: 30
+    env:
+      SKY_FUZZ_TIME: 60s
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Fuzz the decoders of untrusted input (shard 1/3)
+        run: bash scripts/ci/fuzz-targets.sh 1/3
+      - name: Keep the crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-crashers-1
+          path: runtime-go/rt/testdata/fuzz/
+          if-no-files-found: ignore
+
+  gate-fuzz-2:
+    runs-on: ubuntu-latest
+    # About 8 targets x 60 s plus one cold compile of the rt test binary with
+    # coverage instrumentation (~3 min). 30 keeps ~2x.
+    timeout-minutes: 30
+    env:
+      SKY_FUZZ_TIME: 60s
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Fuzz the decoders of untrusted input (shard 2/3)
+        run: bash scripts/ci/fuzz-targets.sh 2/3
+      - name: Keep the crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-crashers-2
+          path: runtime-go/rt/testdata/fuzz/
+          if-no-files-found: ignore
+
+  # gate-fuzz-3 also fuzzes Std.Markdown, which is Sky source (no Go decoder
+  # to target): `sky fuzz` drives tests/fuzz/markdown, a CLI app whose Msgs
+  # grow a markdown document piece by piece and whose update parses and
+  # renders it, so it needs the compiler (gate-setup installs it).
+  gate-fuzz-3:
+    runs-on: ubuntu-latest
+    # About 8 targets x 60 s, the compile of the rt fuzz binary (~3 min), the
+    # compiler install (~10 min warm) and the markdown fuzz (under a minute). 45 keeps
+    # ~2x.
+    timeout-minutes: 45
+    env:
+      SKY_FUZZ_TIME: 60s
+      SKY_MARKDOWN_FUZZ_ITERS: '20000'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+      - name: Fuzz the decoders of untrusted input (shard 3/3)
+        run: bash scripts/ci/fuzz-targets.sh 3/3
+      - name: Fuzz Std.Markdown (sky fuzz, coverage-guided)
+        working-directory: tests/fuzz/markdown
+        run: ../../../sky-out/sky fuzz src/Main.sky --iters "$SKY_MARKDOWN_FUZZ_ITERS" --seed 1
+      - name: Keep the crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-crashers-3
+          path: runtime-go/rt/testdata/fuzz/
+          if-no-files-found: ignore
+
   # gate-web-1..4 — the browser tier and the e2e scripts: every Sky.Live /
   # Http.Server example driven in real Chromium (verify-all-web.sh, incl. the
   # console e2e, ui-showcase and the resilience holds), the Sky.Spa wasm client
@@ -1943,13 +2077,15 @@ jobs:
       - uses: ./.github/actions/gate-setup
       - uses: ./.github/actions/playwright-setup
       - name: Sky.Spa Msg order + client WebSocket + sign-out e2e (Chromium + WebKit, strict CSP)
-        timeout-minutes: 20
+        timeout-minutes: 24
         # Each Msg runs once, in arrival order, as on Sky.Live; RPCs overlap;
         # typing against a slow server keeps every letter and the caret, on
         # Sky.Spa and Sky.Live, Std.Ui and Std.Html inputs
         # (spa-rpc-order-e2e.sh, spa-typing-hold stage); the
         # wasm client holds its own WebSocket; a sky_sid cookie copied before
-        # sign-out is refused after it; a transiently failing request is re-sent
+        # sign-out is refused after it; Std.Session state never reaches
+        # localStorage, sessionStorage, the page or a response; a transiently
+        # failing request is re-sent
         # by the runtime (offline, 503 + Retry-After, a hung request, a hidden
         # page).
         run: |
@@ -1957,6 +2093,7 @@ jobs:
           scripts/spa-rpc-order-e2e.sh
           scripts/spa-websocket-e2e.sh
           scripts/session-revocation-e2e.sh
+          scripts/session-state-browser-e2e.sh
           scripts/spa-resilience-e2e.sh
       - name: Std.Ui canvas, text wrapping + terminal e2e (Sky.Live + Sky.Spa, strict CSP)
         timeout-minutes: 10
@@ -1980,7 +2117,8 @@ jobs:
 
   gate-web-4:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    # +5 in v0.32.6 for the deep-recursion e2e (about 4 min with its build).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -1996,6 +2134,12 @@ jobs:
           scripts/spa-rpc-consistency-e2e.sh
           scripts/spa-examples-e2e.sh
           scripts/spa-client-crypto-e2e.sh
+      - name: Sky.Spa deep recursion is the classified RecursionLimit (update, view, ==, Json.encode; Chromium, WebKit, Firefox)
+        timeout-minutes: 12
+        # v0.32.6 C4: a compiled web:app client refuses a recursion past the
+        # stack budget through its panic net (spaReportPanic), never the JS
+        # engine's RangeError or a dead tab, and keeps the last good model.
+        run: scripts/spa-deep-recursion-e2e.sh
       - name: Sky.Spa large-model step cost and reference semantics
         timeout-minutes: 5
         run: scripts/spa-step-cost-e2e.sh
@@ -2039,8 +2183,9 @@ jobs:
   gate-example-e2e:
     runs-on: ubuntu-latest
     # 17 clean builds (13-skyshop's cold FFI install is the long pole) plus the
-    # contract steps. 60.
-    timeout-minutes: 60
+    # contract steps, the LibreOffice reader and the production-defaults boot
+    # (three clean builds). 75.
+    timeout-minutes: 75
     env:
       GO_CACHE_BUDGET_MB: '6144'
     steps:
@@ -2063,6 +2208,13 @@ jobs:
         # converted by LibreOffice (a second reader); the formula total is
         # computed on open.
         run: scripts/office-second-reader-e2e.sh
+      - name: Production defaults with nothing configured (0.0.0.0, ENV unset)
+        timeout-minutes: 15
+        # A Sky.Live app and an API server bound to all interfaces with ENV
+        # unset: the console and /_sky/metrics answer 401, a cross-site
+        # cookie POST to a Server.api route answers 403; a Sky.Spa backend
+        # with no SKY_SPA_SESSION_SECRET refuses to start (v0.32.6 P15a2).
+        run: scripts/prod-defaults-e2e.sh
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2133,6 +2285,22 @@ jobs:
           else
             echo "13-skyshop is swept in another shard; the full harvest differential runs there"
           fi
+
+      # govulncheck over the Go modules the sweep's builds just wrote (the
+      # brief's "generated Go modules of a Live, a Spa and the skyshop build"):
+      # 19-skyforum (Sky.Live), 61-app-kanban (Sky.Spa: the split's backend
+      # and js/wasm frontend) and 13-skyshop (the Stripe FFI app). Each is
+      # scanned in the shard that built it, reusing that build.
+      - name: 'Gate — govulncheck over the generated Go modules (Live, Spa, skyshop)'
+        working-directory: .
+        run: |
+          set -euo pipefail
+          mine=$(scripts/example-sweep.sh --list --shard "${{ matrix.shard }}/3")
+          for ex in 19-skyforum 61-app-kanban 13-skyshop; do
+            if printf '%s\n' "$mine" | grep -qx "$ex"; then
+              bash scripts/ci/supply-chain.sh govulncheck-generated "examples/$ex"
+            fi
+          done
 
       - name: Bound the Go caches before save
         if: always()
@@ -2440,7 +2608,7 @@ jobs:
   # (the measured peak plus 15%), and with the default leg plan (the legs
   # beside each other on this 16 GB runner) at most the plan's own estimate
   # of both legs and at most 4.4 GB (3904 MB measured here plus 15%). The
-  # two cold builds take 4 min on a 16 GB Mac and, from the one-build runs
+  # two cold builds take 4 min on a developer workstation and, from the one-build runs
   # here (3 to 9 min), at most about 15 min with the test's own compile,
   # inside the 45 min timeout, which is unchanged. It runs alone on its runner, so nothing else shares the memory
   # it measures; gate-app skips it by name.
@@ -2562,6 +2730,183 @@ jobs:
         if: always()
         run: GOCACHE="$HOME/.sky/go-build" GOMODCACHE="$HOME/go/pkg/mod" bash scripts/ci/bound-go-cache.sh
 
+  # gate-recursion-cross-target (v0.32.6 C4): the stack byte guard reads the
+  # goroutine's stack bound in assembly (runtime-go/rt/stackhi), so it is
+  # proven on every target it ships for, not only on the Linux gate runners.
+  # Each leg runs, in child processes, a deep guarded recursion, a deep
+  # counted (RecGuard) recursion and a deep runtime walk (==) past the budget,
+  # and asserts the classified RecursionLimit and never `fatal error: stack
+  # overflow`; it also runs the start-up self-test, the budget arithmetic and
+  # the deep-value walks of the runtime. The js/wasm leg runs rt/stackhi under
+  # Node (the rt test package does not build for js), at an 8 MiB and at a
+  # browser's 984 KiB engine stack. No compiler build: about
+  # 3 min a leg with a cold module cache, 5 on Windows. 1.5x rounded up: 15.
+  gate-recursion-cross-target:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            leg: linux-amd64
+          - os: ubuntu-24.04-arm
+            leg: linux-arm64
+          - os: macos-latest
+            leg: darwin-arm64
+          - os: windows-latest
+            leg: windows-amd64
+          - os: ubuntu-latest
+            leg: js-wasm
+    name: gate-recursion-cross-target (${{ matrix.leg }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: matrix.leg == 'js-wasm'
+        with:
+          node-version: '22'
+      - name: Gate - RecursionLimit is classified on this target (native)
+        if: matrix.leg != 'js-wasm'
+        working-directory: runtime-go
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -count=1 -timeout 600s ./rt/stackhi/
+          go test -count=1 -timeout 600s -v \
+            -run '^(TestStackSelfTestPassesWhereImplemented|TestStackBudgetFor|TestStackGuardRaisesTheClassifiedRecursionLimit|TestRecGuardMeasuresBytesEvery64Levels|TestDeepRecursionInAChildProcessIsClassified|TestEveryRuntimeWalkOfADeepValueIsClassified|TestDebugToStringOfADeepValueIsCutOff|TestAShallowValueWalksUnderTheBudget|TestRecursionLimitIsAClassifiedLoudPanic)$' \
+            ./rt/ | tee recursion.log
+          if grep -q -e 'fatal error: stack overflow' -e 'goroutine stack exceeds' recursion.log; then
+            echo "::error::a Go stack overflow reached the log" >&2
+            exit 1
+          fi
+          grep -q -e '--- PASS: TestDeepRecursionInAChildProcessIsClassified' recursion.log
+      - name: Gate - RecursionLimit is classified on this target (js/wasm under Node)
+        if: matrix.leg == 'js-wasm'
+        working-directory: runtime-go
+        shell: bash
+        run: |
+          set -euo pipefail
+          GOOS=js GOARCH=wasm go test -c -o "$RUNNER_TEMP/stackhi.wasm" ./rt/stackhi/
+          # Twice: under go_js_wasm_exec (Node with an 8 MiB engine stack) and
+          # under Node's own default of 984 KiB, which is a browser's stack.
+          # On wasm every Go call is also an engine call, so the engine's
+          # stack, not the Go budget, would end a deep recursion with an
+          # unclassified RangeError (stackhi/host_wasm.go). Node refuses a
+          # large environment for the wasm module: run clean.
+          for stack in exec 984; do
+            if [ "$stack" = exec ]; then
+              run=("$(go env GOROOT)/lib/wasm/go_js_wasm_exec")
+            else
+              run=(node "--stack-size=$stack" "$(go env GOROOT)/lib/wasm/wasm_exec_node.js")
+            fi
+            env -i PATH="$PATH" HOME="$HOME" "${run[@]}" \
+              "$RUNNER_TEMP/stackhi.wasm" -test.v -test.count=1 | tee "recursion-$stack.log"
+            if grep -q -e 'RangeError' -e 'Maximum call stack' "recursion-$stack.log"; then
+              echo "::error::the JS engine's stack overflowed (stack $stack)" >&2
+              exit 1
+            fi
+            for test in TestGuardRaisesPastTheBudgetOnThisTarget TestHiMeasuresTheGoroutineStack \
+              TestARefusalOfManySmallFramesIsQuickAndHandlersKeepHeadroom \
+              TestADeepRecursionOfWideFramesIsRefusedNotAnEngineOverflow \
+              TestAValueAtTheShallowBoundWalksUnderABrowserStack; do
+              grep -q -e "--- PASS: $test" "recursion-$stack.log"
+            done
+          done
+          # The runtime itself builds for js/wasm with the guards in place.
+          GOOS=js GOARCH=wasm go build ./rt/
+
+  # gate-recursion-qemu (v0.32.6 C4): the stack byte guard reads the goroutine's
+  # stack bound in assembly on every GOARCH (runtime-go/rt/stackhi), so each
+  # one is run, not only cross-compiled. Each leg runs the stackhi tests and
+  # the classified-RecursionLimit tests of the runtime under qemu-user
+  # (binfmt runs the cross-compiled test binaries). A 32-bit GOARCH (386, arm,
+  # mips, mipsle) is not a leg: Sky refuses to build for it, because Go's int
+  # (Sky's Int) is 32 bits there (docs/KNOWN_LIMITATIONS.md). mips64 and
+  # big-endian ppc64 are not legs: the runtime's SQLite (modernc.org/sqlite)
+  # has no port for them, so no Sky app builds there. The stackhi files of all
+  # of them are vetted below. No compiler
+  # build. qemu runs the deep recursions about 10x slower than a native leg.
+  gate-recursion-qemu:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: riscv64
+            rt: full
+          - goarch: ppc64le
+            rt: full
+          - goarch: s390x
+            rt: full
+          - goarch: loong64
+            rt: full
+    name: gate-recursion-qemu (linux-${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          cache: false
+      # Ubuntu 26.04 has no qemu-user-static package (it is a virtual name
+      # there, apt refuses it); qemu-user-binfmt installs qemu-user and its
+      # binfmt_misc entries through systemd-binfmt. The step fails here, not
+      # in the test, when the GOARCH has no registered interpreter.
+      - name: Install qemu-user (binfmt)
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-binfmt
+          case "${{ matrix.goarch }}" in
+            loong64) q=loongarch64 ;;
+            *) q="${{ matrix.goarch }}" ;;
+          esac
+          if [ ! -e "/proc/sys/fs/binfmt_misc/qemu-$q" ]; then
+            sudo systemctl restart systemd-binfmt
+          fi
+          grep -qx enabled "/proc/sys/fs/binfmt_misc/qemu-$q" || {
+            echo "::error::no binfmt_misc entry qemu-$q after installing qemu-user-binfmt" >&2
+            exit 1
+          }
+      - name: Gate - RecursionLimit is classified on linux-${{ matrix.goarch }}
+        working-directory: runtime-go
+        shell: bash
+        timeout-minutes: 40
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          go vet ./rt/stackhi/
+          go test -count=1 -timeout 1200s -v ./rt/stackhi/ | tee stackhi.log
+          grep -q -e '--- PASS: TestGuardRaisesPastTheBudgetOnThisTarget' stackhi.log
+          grep -q -e '--- PASS: TestHiMeasuresTheGoroutineStack' stackhi.log
+          go build ./rt/
+          if [ "${{ matrix.rt }}" = full ]; then
+            go test -count=1 -timeout 1800s -v \
+              -run '^(TestStackSelfTestPassesWhereImplemented|TestStackBudgetFor|TestStackGuardRaisesTheClassifiedRecursionLimit|TestRecGuardMeasuresBytesEvery64Levels|TestDeepRecursionInAChildProcessIsClassified|TestEveryRuntimeWalkOfADeepValueIsClassified|TestDebugToStringOfADeepValueIsCutOff|TestAShallowValueWalksUnderTheBudget|TestRecursionLimitIsAClassifiedLoudPanic)$' \
+              ./rt/ | tee recursion.log
+            grep -q -e '--- PASS: TestStackSelfTestPassesWhereImplemented' recursion.log
+            grep -q -e '--- PASS: TestDeepRecursionInAChildProcessIsClassified' recursion.log
+          fi
+          if grep -q -e 'fatal error: stack overflow' -e 'goroutine stack exceeds' ./*.log; then
+            echo "::error::a Go stack overflow reached the log" >&2
+            exit 1
+          fi
+          # The stackhi assembly of the GOARCHes no Sky app builds for (a
+          # 32-bit int, or no SQLite port) still assembles and passes vet.
+          for a in 386 arm mips mipsle mips64 mips64le ppc64; do
+            GOARCH=$a go vet ./rt/stackhi/
+            GOARCH=$a go test -c -o /dev/null ./rt/stackhi/
+          done
+
   # gate-coerce-floor: the runtime-narrowing census over ALL golden rows. Five
   # rows belong to examples whose generated FFI surface (sky-ffi/, .skydeps/) is
   # .gitignored, so gate-corpus runs coerce-floor with SKY_LIVE_TESTS=skip and
@@ -2594,6 +2939,192 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
+  # ── Supply chain (v0.32.6, P1a) ──────────────────────────────────────────
+  # gate-supply-chain — every supply-chain scan over the whole tree and the
+  # whole history (scripts/ci/supply-chain.sh release): gitleaks over every
+  # commit, govulncheck over runtime-go and each tools/ module, gosec over
+  # runtime-go, the test-module ban, the ignore-list expiry check, cargo-deny,
+  # cargo-audit (with cargo-deny's ignore list), and OSV-Scanner over every
+  # lockfile plus the published PostgreSQL, sky-llama
+  # and sky-trainer bundle SBOMs and manifests. Then the repository's own
+  # security settings, the falsifiers (each gate must go red on a planted
+  # defect), and the CycloneDX SBOMs the `release` job publishes and attests.
+  # Measured locally: scans ~2 min (gitleaks history 38 s), falsifiers ~1 min
+  # (most of it the Trivy database), SBOMs ~20 s; plus tool and Go module
+  # downloads on a cold runner, ~8 min in all. 1.5x rounded up: 15. 20 for a
+  # slow mirror.
+  gate-supply-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # gitleaks scans the whole history.
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - name: 'Gate — supply chain, full (gitleaks history, govulncheck, gosec, module ban, expiry, cargo-deny, cargo-audit, OSV + bundle SBOMs)'
+        env:
+          # Downloads the public bundle SBOMs and manifests (gh release download).
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/supply-chain.sh release
+      # The repository security settings are checked by the tag preflight
+      # (scripts/preflight-tag.sh runs scripts/ci/repo-settings-check.sh with
+      # the maintainer's own gh login), not here: the workflow token cannot
+      # read them, and a stored admin token is one more secret to guard.
+      - name: 'Falsifiers — every supply-chain gate goes red on its planted defect'
+        run: bash scripts/ci/supply-chain-falsify.sh
+      - name: CycloneDX SBOMs (compiler crates, Go runtime)
+        run: bash scripts/ci/sbom.sh "$RUNNER_TEMP/sbom"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom/*.cdx.json
+          if-no-files-found: error
+
+  # gate-codeql — CodeQL over the code Sky ships, one leg per language, with
+  # the default query suite. The gate fails on a HIGH or CRITICAL result
+  # (security-severity 7.0 or more); every result is listed in the log, and
+  # the per-commit .github/workflows/codeql.yml uploads them all to code
+  # scanning. Go: runtime-go and tools/ (a manual build; nothing else is
+  # compiled, so the falsifier fixture is never in the database). JavaScript:
+  # the repository's JS plus the browser client the Go runtime carries as
+  # string constants, written out by scripts/ci/extract-embedded-js.sh.
+  # Rust: build-mode none (GA in the pinned CodeQL bundle). Actions: every
+  # workflow. The go leg also runs the CodeQL falsifier (exec.Command on
+  # request input must be found).
+  # Timeouts are reasoned estimates (no run measured yet), about 1.5x each:
+  # actions ~5 min, javascript ~12, go ~25 (the rt package is large), rust
+  # ~45 (the whole compiler, no build).
+  gate-codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+      security-events: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: manual
+            timeout: 40
+          - language: rust
+            build-mode: none
+            timeout: 70
+          - language: javascript-typescript
+            build-mode: none
+            timeout: 20
+          - language: actions
+            build-mode: none
+            timeout: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: matrix.language == 'go' || matrix.language == 'javascript-typescript'
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Write the runtime's embedded browser JavaScript out for analysis
+        if: matrix.language == 'javascript-typescript'
+        run: bash scripts/ci/extract-embedded-js.sh codeql-embedded-js
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        id: init
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config: |
+            paths-ignore:
+              - tests/security-fixtures
+              - docs/history
+              - '**/node_modules'
+              - '**/sky-out'
+              - '**/.skycache'
+              - '**/.skydeps'
+              # Rust test-only code (never compiled into sky): integration
+              # tests, live-database tests, a test module in its own file,
+              # and the xtask corpus generator's fixtures.
+              - 'rust/crates/*/tests'
+              - '**/live_tests.rs'
+              - 'rust/crates/sky/src/db_shared/tests.rs'
+              - 'rust/crates/xtask/src/corpus'
+      - name: Build the Go code CodeQL analyses (runtime-go, tools/)
+        if: matrix.language == 'go'
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          (cd runtime-go && go build -o "$RUNNER_TEMP/codeql-bin/" ./...)
+          for t in cldr-gen gen-time-zones sky-ffi-inspect skyliveload; do
+            (cd "tools/$t" && go build -o "$RUNNER_TEMP/codeql-bin/" ./...)
+          done
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          upload: never
+          output: codeql-sarif
+      # The verdict: scripts/ci/codeql-gate.py lists every result and fails on
+      # any HIGH or CRITICAL one that no entry of
+      # .github/codeql/false-positives.toml names (rule, file, the flagged
+      # line's text, and a reason each). That file is the only way to
+      # silence a result, and an entry that matches nothing fails the gate.
+      - name: 'Gate — CodeQL ${{ matrix.language }}: no HIGH or CRITICAL result'
+        run: python3 -I scripts/ci/codeql-gate.py codeql-sarif .github/codeql/false-positives.toml
+      - name: 'Falsifier — CodeQL finds exec.Command on request input'
+        if: matrix.language == 'go'
+        env:
+          CODEQL: ${{ steps.init.outputs.codeql-path }}
+        run: bash scripts/ci/supply-chain-falsify.sh codeql
+
+  # gate-image — the Docker image, built and scanned BEFORE anything is
+  # published. The Dockerfile installs the release archive from a base URL;
+  # here that is a local server holding the archive the build job just made
+  # (with its checksum), so the image is exactly what `docker` would push,
+  # bar the platform (amd64 only: the scan is of the packages and binaries,
+  # which the arm64 image shares). Trivy (pinned) fails on any HIGH or
+  # CRITICAL vulnerability that has a fix. Estimate: image build ~3 min, scan
+  # ~1 min (Trivy database included); 15.
+  gate-image:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sky-linux-x64
+          path: image-assets
+      - name: Build the image from the release archive
+        run: |
+          set -euo pipefail
+          cd image-assets
+          sha256sum sky-linux-x64.tar.gz > checksums.txt
+          python3 -I -m http.server 8765 --bind 127.0.0.1 >"$RUNNER_TEMP/http.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/http.pid"
+          cd ..
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
+          docker build --network host \
+            --build-arg SKY_VERSION="$version" \
+            --build-arg SKY_BASE_URL=http://127.0.0.1:8765 \
+            -t sky-gate-image:local .
+          kill "$(cat "$RUNNER_TEMP/http.pid")"
+      - name: 'Gate — Trivy: no fixed HIGH or CRITICAL vulnerability in the image'
+        run: |
+          set -euo pipefail
+          tools=$(bash scripts/ci/supply-chain.sh tools trivy | tail -1)
+          "$tools/trivy" image --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 1 sky-gate-image:local
+
   release:
     # Only a tag publishes; a dispatched full-suite run stops before this job.
     if: startsWith(github.ref, 'refs/tags/v')
@@ -2623,6 +3154,7 @@ jobs:
       - gate-t1-1
       - gate-t1-2
       - gate-t1-3
+      - gate-t1-4
       - gate-leak
       - gate-buildrun
       - gate-t2-corpus
@@ -2646,6 +3178,9 @@ jobs:
       - gate-ai-device-android
       - gate-race-1
       - gate-race-2
+      - gate-fuzz-1
+      - gate-fuzz-2
+      - gate-fuzz-3
       - gate-stress
       - gate-web-1
       - gate-web-2
@@ -2657,11 +3192,16 @@ jobs:
       - gate-native-android
       - gate-nix
       - gate-coerce-floor
+      - gate-recursion-cross-target
+      - gate-recursion-qemu
       - gate-build-perf
       - gate-build-memory
       - gate-emit-diff
       - gate-postgres-licence
       - gate-ai-unsloth
+      - gate-supply-chain
+      - gate-codeql
+      - gate-image
     runs-on: ubuntu-latest
     # `id-token` + `attestations` let the job sign a build-provenance
     # attestation for every published asset (F-9): `gh attestation verify
@@ -2688,7 +3228,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' \) -exec cp -f {} release/ \;
+          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'sbom-sky-*.cdx.json' \) -exec cp -f {} release/ \;
           ls -la release/
 
       # ── The gate: the asset set is asserted, not assumed ──────────────────
@@ -2708,6 +3248,8 @@ jobs:
             sky-linux-arm64.tar.gz
             sky-darwin-arm64.tar.gz
             sky-windows-x64.zip
+            sbom-sky-compiler.cdx.json
+            sbom-sky-runtime.cdx.json
           )
           missing=()
           for f in "${EXPECTED[@]}"; do
@@ -2740,6 +3282,21 @@ jobs:
         with:
           subject-path: 'release/*'
 
+      # The SBOMs gate-supply-chain wrote, attested against every archive:
+      # `gh attestation verify <archive> -R anzellai/sky --predicate-type
+      # https://cyclonedx.org/bom` shows which SBOM belongs to a binary.
+      - name: Attest the compiler SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: 'release/sky-*'
+          sbom-path: release/sbom-sky-compiler.cdx.json
+
+      - name: Attest the Go runtime SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: 'release/sky-*'
+          sbom-path: release/sbom-sky-runtime.cdx.json
+
       - name: Extract release notes from CHANGELOG
         run: |
           # Hard gate: fails the release if the tag has no matching CHANGELOG
@@ -2760,6 +3317,10 @@ jobs:
   docker:
     needs: release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     continue-on-error: true
     # The Dockerfile compiles nothing — it apt-installs curl/git and downloads
     # the released binary. Cost is the arm64 leg under QEMU emulation (~5-8 min)
@@ -2784,8 +3345,13 @@ jobs:
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        id: push
         with:
           context: .
+          # BuildKit's own provenance (max) and SBOM attestations, in the
+          # image index beside each platform's manifest.
+          provenance: mode=max
+          sbom: true
           file: Dockerfile
           push: true
           platforms: linux/amd64,linux/arm64
@@ -2804,3 +3370,30 @@ jobs:
           # No `type=gha` layer cache: this runs on a tag (or a dispatch), and a
           # cache saved there serves that ref alone while it fills the 10 GB
           # repository budget that main's caches live in.
+
+      # Provenance and an SBOM for the pushed digest, as GitHub attestations
+      # stored beside the image (push-to-registry): `gh attestation verify
+      # oci://index.docker.io/anzel/sky@<digest> -R anzellai/sky`. The SBOM is
+      # CycloneDX from the pinned Trivy, read from the pushed image.
+      - name: Attest the image's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-name: index.docker.io/anzel/sky
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: CycloneDX SBOM of the pushed image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          tools=$(bash scripts/ci/supply-chain.sh tools trivy | tail -1)
+          "$tools/trivy" image --quiet --format cyclonedx --output image.cdx.json "anzel/sky@$DIGEST"
+
+      - name: Attest the image's SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: index.docker.io/anzel/sky
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: image.cdx.json
+          push-to-registry: true

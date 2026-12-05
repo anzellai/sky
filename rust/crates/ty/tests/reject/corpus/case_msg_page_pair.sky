@@ -1,0 +1,38 @@
+-- gate: reject
+-- defect: a `case ( msg, model.page )` that misses one message on one page
+-- rust: reject [E3001] missing: ( Save, Settings )
+--
+-- The usual TEA shape: every message and every page is named somewhere, so
+-- a head-only check passed, but `Save` on `Settings` reaches no branch.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+type Msg
+    = Save
+    | Cancel
+
+type Page
+    = Home
+    | Settings
+
+type alias Model =
+    { page : Page
+    , saved : Int
+    }
+
+
+update : Msg -> Model -> Model
+update msg model =
+    case ( msg, model.page ) of
+
+        ( Save, Home ) ->
+            { model | saved = model.saved + 1 }
+
+        ( Cancel, _ ) ->
+            { model | page = Home }
+
+
+main =
+    println (String.fromInt (update Save { page = Settings, saved = 0 }).saved)

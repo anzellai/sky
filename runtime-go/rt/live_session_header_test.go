@@ -32,6 +32,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"sky-app/rt/procenv"
 )
 
 func newHeaderTestApp(t *testing.T) *liveApp {
@@ -409,13 +411,16 @@ func TestHeaderSession_TransportResolution(t *testing.T) {
 	if got := resolveSessionTransport("bogus"); got != sessionTransportCookie {
 		t.Fatalf("an unknown value must keep cookies, got %q", got)
 	}
+	// v0.32.6: the transport is code only. The operator's variable is
+	// ignored both ways: it cannot switch a cookie app to header sessions,
+	// nor a header app back.
 	t.Setenv("SKY_LIVE_SESSION_TRANSPORT", "header")
-	if got := resolveSessionTransport(""); got != sessionTransportHeader {
-		t.Fatalf("operator env header: %q", got)
+	if got := resolveSessionTransport(""); got != sessionTransportCookie {
+		t.Fatalf("operator env header must be ignored (code only), got %q", got)
 	}
 	t.Setenv("SKY_LIVE_SESSION_TRANSPORT", "cookie")
-	if got := resolveSessionTransport("header"); got != sessionTransportCookie {
-		t.Fatalf("the operator env must beat the builder, got %q", got)
+	if got := resolveSessionTransport("header"); got != sessionTransportHeader {
+		t.Fatalf("the builder must win over the operator env, got %q", got)
 	}
 	cfg := Live_withSessionTransport("header", map[string]any{}).(map[string]any)
 	if cfg["SessionTransport"] != "header" {
@@ -472,9 +477,17 @@ func TestHeaderSession_ServerRpcRefusesTheHeaderTransport(t *testing.T) {
 	if err := rpcRefusesHeaderSessions(routes); err != nil {
 		t.Fatalf("cookie transport refused a Server.rpc route set: %v", err)
 	}
+	// A code-set value (a Sky.Config value) reaches the check; the operator
+	// variable no longer does (v0.32.6).
 	t.Setenv("SKY_LIVE_SESSION_TRANSPORT", "header")
+	if err := rpcRefusesHeaderSessions(routes); err != nil {
+		t.Fatalf("the operator variable is ignored, so nothing is refused: %v", err)
+	}
+	t.Setenv("SKY_LIVE_SESSION_TRANSPORT", "")
+	procenv.Set(skyEnvName("LIVE_SESSION_TRANSPORT"), "header", procenv.Applied)
+	t.Cleanup(func() { procenv.Clear(skyEnvName("LIVE_SESSION_TRANSPORT"), procenv.Applied) })
 	err := rpcRefusesHeaderSessions(routes)
-	if err == nil || !strings.Contains(err.Error(), "/_rpc/Save") || !strings.Contains(err.Error(), "Sky.Live only") {
+	if err == nil || !strings.Contains(err.Error(), "/_rpc/Save") || !strings.Contains(err.Error(), "Sky.Live") {
 		t.Fatalf("header transport with Server.rpc routes: %v, want a refusal naming the route", err)
 	}
 	res := serverListenRun(0, routes).(SkyResult[any, any])

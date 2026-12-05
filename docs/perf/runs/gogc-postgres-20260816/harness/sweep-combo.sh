@@ -4,7 +4,7 @@
 # it: GOGC-only is unbounded, and GOGC=off+limit spends the whole budget even
 # at low session counts.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
+BASE=<scratch>/gogc
 for a in "500:400:750MiB" "100:400:750MiB" "500:200:750MiB"; do
   IFS=: read -r N G L <<< "$a"
   TAG="combo-n${N}-gogc${G}-${L}"

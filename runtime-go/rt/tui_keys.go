@@ -48,6 +48,7 @@ type tuiKeyDecoder struct {
 // tuiSeqLen returns the byte length of the complete key sequence at the
 // start of buf, or 0 when more bytes are needed to decide.
 func tuiSeqLen(buf []byte) int {
+	StackGuard()
 	if len(buf) == 0 {
 		return 0
 	}
@@ -198,6 +199,7 @@ func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
 // tuiKeyDecoder and calls emit for each key. It returns when r reaches
 // EOF / fails (after flushing any held bytes) or when emit returns false.
 func tuiRunKeyReader(r io.Reader, emit func(keyEvent) bool) {
+	StackGuard()
 	chunks := make(chan []byte, 16)
 	safeGo("Tui raw reader", func() {
 		buf := make([]byte, tuiReadBufSize)

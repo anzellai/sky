@@ -94,6 +94,7 @@ func aiParseSize(s string) (int64, bool) {
 // value normalised: BATCH as "<rows>x<accumulate>", MEMORY_CAP in bytes (""
 // when nobody set one).
 func aiTrainSettingsResolve(code any) ([]map[string]any, error) {
+	StackGuard()
 	type one struct {
 		key, field string
 		name       string

@@ -28,7 +28,7 @@ import (
 )
 
 func runCapture(name string, args ...string) (string, error) {
-	out, err := exec.Command(name, args...).Output()
+	out, err := exec.Command(name, args...).Output() // #nosec G204 -- a pinned PostgreSQL bundle tool or a system tool with fixed arguments
 	return string(out), err
 }
 
@@ -71,6 +71,7 @@ type fileRead func(string) ([]byte, error)
 // machine whose size is unknown is how a container with a 512MB limit gets an
 // OOM kill at the first checkpoint.
 func detectRAMBytes() uint64 {
+	StackGuard()
 	return detectRAMBytesFrom(os.ReadFile, isDarwin(), sysctlMemsize)
 }
 
@@ -83,6 +84,7 @@ func detectRAMBytes() uint64 {
 // checkpoint. Reversing these two lines is a one-line edit that no cluster-level
 // gate can see, because every setting it produces is individually plausible.
 func detectRAMBytesFrom(read fileRead, darwin bool, sysctl func() (uint64, bool)) uint64 {
+	StackGuard()
 	if n := cgroupMemoryLimitFrom(read); n > 0 {
 		return n
 	}
@@ -480,7 +482,7 @@ func replaceManagedBlock(conf, block string) string {
 // writes it, when it differs from what is already there.
 func writeTunedConf(dataDir string, m machine) error {
 	path := filepath.Join(dataDir, "postgresql.conf")
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- a file under the embedded PostgreSQL bundle or data directory the runtime owns
 	if err != nil {
 		return fmt.Errorf("sky --embed: cannot read %s: %w", path, err)
 	}

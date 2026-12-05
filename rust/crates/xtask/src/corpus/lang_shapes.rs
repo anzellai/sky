@@ -327,9 +327,12 @@ pub fn adt_equality(a: &Assignment) -> (Body, String) {
     };
     let (lw, rw) = (wrap(l), wrap(r));
     let bag = a.get(UNION_REP) == "bag";
+    // The bag needs a field type whose name two stdlib modules both define.
+    // `Kx.PublicKey` (also `Sign.PublicKey`) does that and is not a secret:
+    // a type that can hold a `Kx.SecretKey` is refused by `==` (E2018).
     let (keyed_ctor, imports) = if bag {
         (
-            "\n    | Keyed (Result Error Kx.SecretKey)",
+            "\n    | Keyed (Result Error Kx.PublicKey)",
             "import Std.Crypto.Kx as Kx\n".to_string(),
         )
     } else {

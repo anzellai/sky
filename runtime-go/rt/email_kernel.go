@@ -27,15 +27,24 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 )
+
+// emailDryRun reports SKY_EMAIL_DRY_RUN=1, never in production: a production
+// process refuses to start with it set (prod_refusals.go), and this check
+// keeps a send real even if that refusal were bypassed.
+func emailDryRun() bool {
+	return os.Getenv("SKY_EMAIL_DRY_RUN") == "1" && !productionFromEnv()
+}
 
 // Email_send implements:
 //
 //	Std.Email.send : EmailProvider -> EmailMessage -> Task Error String
 func Email_send(providerArg, msgArg any) any {
+	spaForgeKernel("Email_send")
 	return func() any {
-		if os.Getenv("SKY_EMAIL_DRY_RUN") == "1" {
+		if emailDryRun() {
 			return Ok[any, any]("dry-run-" + emailGenID())
 		}
 		msg := readEmailMessage(msgArg)
@@ -179,11 +188,11 @@ func emailHeadersJSON(hs []emailHeader) map[string]string {
 
 func readEmailMessage(arg any) emailMsg {
 	return emailMsg{
-		From:        fmt.Sprintf("%v", recordField(arg, "From", "from")),
-		Subject:     fmt.Sprintf("%v", recordField(arg, "Subject", "subject")),
-		TextBody:    fmt.Sprintf("%v", recordField(arg, "TextBody", "textBody")),
-		HtmlBody:    fmt.Sprintf("%v", recordField(arg, "HtmlBody", "htmlBody")),
-		ReplyTo:     fmt.Sprintf("%v", recordField(arg, "ReplyTo", "replyTo")),
+		From:        fmt.Sprintf("%v", stackShallow(recordField(arg, "From", "from"))),
+		Subject:     fmt.Sprintf("%v", stackShallow(recordField(arg, "Subject", "subject"))),
+		TextBody:    fmt.Sprintf("%v", stackShallow(recordField(arg, "TextBody", "textBody"))),
+		HtmlBody:    fmt.Sprintf("%v", stackShallow(recordField(arg, "HtmlBody", "htmlBody"))),
+		ReplyTo:     fmt.Sprintf("%v", stackShallow(recordField(arg, "ReplyTo", "replyTo"))),
 		To:          asStringList(recordField(arg, "To", "to")),
 		Cc:          asStringList(recordField(arg, "Cc", "cc")),
 		Bcc:         asStringList(recordField(arg, "Bcc", "bcc")),
@@ -196,7 +205,7 @@ func asStringList(v any) []string {
 	items := AsList(v)
 	out := make([]string, len(items))
 	for i, it := range items {
-		out[i] = fmt.Sprintf("%v", it)
+		out[i] = fmt.Sprintf("%v", stackShallow(it))
 	}
 	return out
 }
@@ -206,8 +215,8 @@ func readAttachments(v any) []emailAttachment {
 	out := make([]emailAttachment, len(items))
 	for i, it := range items {
 		out[i] = emailAttachment{
-			Filename: fmt.Sprintf("%v", recordField(it, "Filename", "filename")),
-			MimeType: fmt.Sprintf("%v", recordField(it, "MimeType", "mimeType")),
+			Filename: fmt.Sprintf("%v", stackShallow(recordField(it, "Filename", "filename"))),
+			MimeType: fmt.Sprintf("%v", stackShallow(recordField(it, "MimeType", "mimeType"))),
 			Content:  asBytesString(recordField(it, "Content", "content")),
 		}
 	}
@@ -287,7 +296,7 @@ func strOf(args []any, i int) string {
 	if i < 0 || i >= len(args) {
 		return ""
 	}
-	return fmt.Sprintf("%v", args[i])
+	return fmt.Sprintf("%v", stackShallow(args[i]))
 }
 
 func emailGenID() string {
@@ -416,9 +425,9 @@ func addrList(xs []string) []map[string]string {
 // ──────────────────── SES (v2) ────────────────────
 
 func sendSes(cfgArg any, m emailMsg) any {
-	region := fmt.Sprintf("%v", recordField(cfgArg, "Region", "region"))
-	key := fmt.Sprintf("%v", recordField(cfgArg, "Key", "key"))
-	secret := fmt.Sprintf("%v", recordField(cfgArg, "Secret", "secret"))
+	region := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Region", "region")))
+	key := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Key", "key")))
+	secret := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Secret", "secret")))
 	if region == "" || key == "" || secret == "" {
 		return Err[any, any](ErrInvalidInput("email.send/Ses: region+key+secret required"))
 	}
@@ -463,7 +472,7 @@ func sendSes(cfgArg any, m emailMsg) any {
 	}
 
 	host := "email." + region + ".amazonaws.com"
-	payload, _ := json.Marshal(body)
+	payload, _ := json.Marshal(stackShallow(body))
 	headers := sesSignV4(host, region, key, secret, payload)
 	endpoint := emailEndpoint("ses", "https://"+host+"/v2/email/outbound-emails")
 	_, err := emailDoJSONRaw("POST", endpoint, headers, payload)
@@ -524,6 +533,7 @@ func hexSha256(b []byte) string {
 }
 
 func hmacBytes(key, msg []byte) []byte {
+	StackGuard()
 	mac := hmac.New(sha256.New, key)
 	mac.Write(msg)
 	return mac.Sum(nil)
@@ -532,10 +542,10 @@ func hmacBytes(key, msg []byte) []byte {
 // ──────────────────── SMTP ────────────────────
 
 func sendSmtp(cfgArg any, m emailMsg) any {
-	host := fmt.Sprintf("%v", recordField(cfgArg, "Host", "host"))
+	host := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Host", "host")))
 	port := AsInt(recordField(cfgArg, "Port", "port"))
-	user := fmt.Sprintf("%v", recordField(cfgArg, "User", "user"))
-	pass := fmt.Sprintf("%v", recordField(cfgArg, "Pass", "pass"))
+	user := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "User", "user")))
+	pass := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Pass", "pass")))
 	if host == "" || port == 0 {
 		return Err[any, any](ErrInvalidInput("email.send/Smtp: host+port required"))
 	}
@@ -565,14 +575,21 @@ func sendSmtp(cfgArg any, m emailMsg) any {
 // ──────────────────── HTTP helpers ────────────────────
 
 func emailDoJSON(method, url string, headers map[string]string, body any) (map[string]any, error) {
-	payload, err := json.Marshal(body)
+	payload, err := json.Marshal(stackShallow(body))
 	if err != nil {
 		return nil, err
 	}
 	return emailDoJSONRaw(method, url, headers, payload)
 }
 
+// emailHTTPClient carries the HTTP email providers' API calls. The call's
+// own context bounds it.
+var emailHTTPClient = sync.OnceValue(func() *http.Client {
+	return newSkyClient(skyClientOptions{})
+})
+
 func emailDoJSONRaw(method, url string, headers map[string]string, payload []byte) (map[string]any, error) {
+	StackGuard()
 	// 30 s, or less when a Task.timeout deadline is nearer.
 	ctx, cancel := skyCallContext(30 * time.Second)
 	defer cancel()
@@ -583,7 +600,9 @@ func emailDoJSONRaw(method, url string, headers map[string]string, payload []byt
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// The provider API is reached through skyDialer (http_egress.go), as
+	// every outbound client: no metadata address, SKY_HTTP_EGRESS applies.
+	resp, err := emailHTTPClient().Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -153,4 +153,5 @@ main =
             , subscriptions = subscriptions
             }
             |> App.withRpcError Failed
+            |> App.withPublicRpc [ "Hit", "Poll" ]
             |> App.withNotFound ())

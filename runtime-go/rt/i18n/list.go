@@ -3,6 +3,7 @@ package i18n
 import (
 	"fmt"
 	"regexp"
+	"sky-app/rt/stackhi"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,7 @@ const (
 
 // FormatList joins items with the locale's list pattern: "a, b and c".
 func FormatList(l Locale, style ListStyle, items []string) (string, error) {
+	stackhi.Guard()
 	d, err := dataFor(l)
 	if err != nil {
 		return "", err
@@ -28,7 +30,7 @@ func FormatList(l Locale, style ListStyle, items []string) (string, error) {
 	sub := func(p, a, b string) string { return strings.NewReplacer("{0}", a, "{1}", b).Replace(p) }
 	// The two-item and end patterns join the last item: their conjunction
 	// can depend on how that item starts (contextualPattern).
-	last := func(p, a, b string) string { return sub(contextualPattern(l.Language, p, b), a, b) }
+	last := func(p, a, b string) string { stackhi.Guard(); return sub(contextualPattern(l.Language, p, b), a, b) }
 	switch len(items) {
 	case 0:
 		return "", nil

@@ -370,6 +370,9 @@ main =
             }
             |> App.withRoutes [ App.route "/" Home ]
             |> App.withNotFound Home
+            -- v0.32.6 (auto-split §7): no sign-in here, so the server Msgs are
+            -- public and the arms that read server-written fields take client input.
+            |> App.withPublicRpc [ "RunAi" ]
             |> App.withConfig
                    (App.WebConfig
                        { App.webDefaults

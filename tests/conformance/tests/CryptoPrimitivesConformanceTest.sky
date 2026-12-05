@@ -42,6 +42,20 @@ secretHex s =
     Secret.unsafeFromString (hex s)
 
 
+-- A Result holding a key is checked by its tag: `==` on a
+-- `Maybe Sign.SecretKey` is [E2018] (key bytes are compared only in constant
+-- time).
+refusedKey : Result Error a -> Bool
+refusedKey r =
+    case r of
+
+        Ok _ ->
+            False
+
+        Err _ ->
+            True
+
+
 revealHex : Secret -> String
 revealHex s =
     Bytes.toHex (Secret.reveal s)
@@ -253,10 +267,9 @@ tests =
                           , True
                           , "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
                           )
-                          ( Result.toMaybe
+                          ( refusedKey
                                 (Sign.secretKeyFromBytes
                                     (Secret.unsafeFromString "short"))
-                                == Nothing
                           , Result.toMaybe (Sign.publicKeyFromBase64 "!!")
                                 == Nothing
                           , Sign.secretKeyFromBase64 (Sign.secretKeyToBase64 k)

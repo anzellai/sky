@@ -107,7 +107,8 @@ func (f *jsonDupFrame) seen(k string) bool {
 	}
 	f.keys = append(f.keys, k)
 	if len(f.keys) >= jsonDupSetAt {
-		f.set = make(map[string]struct{}, len(f.keys)*2)
+		// len(f.keys) == jsonDupSetAt here: room for as many again.
+		f.set = make(map[string]struct{}, 2*jsonDupSetAt)
 		for _, s := range f.keys {
 			f.set[s] = struct{}{}
 		}

@@ -1,6 +1,9 @@
 package rt
 
-import "sync"
+import (
+	"sync"
+	"sync/atomic"
+)
 
 // LazyCaf is the memo cell behind a top-level Sky binding (a CAF — Constant
 // Applicative Form). A zero-parameter top-level binding is a single VALUE, not
@@ -27,30 +30,59 @@ import "sync"
 // (`System.getenv`) observes the value present when the program actually uses
 // it, and CAF ordering resolves itself without an init dependency graph.
 //
-// Thread-safe: sync.Once guards the single computation; concurrent first-uses
-// block until it completes, then all observe the cached value.
+// Thread-safe: a mutex guards the single computation and an atomic done flag
+// is the fast path; concurrent first uses block until it completes, then all
+// observe the cached value.
+//
+// A computation that PANICS caches nothing (v0.32.6): the panic reaches the
+// caller, the cell stays unset, and the next use computes again. sync.Once,
+// used before, marks the cell done even when its function panics, so every
+// later use returned the zero value: a silent wrong answer (an empty API key,
+// a nil handle) for the life of the process after one transient failure.
 //
 // The compiler NEVER memoises a self-referential binding (`conn = case … of
-// Err _ -> conn`) — that would re-enter Once.Do and deadlock — so `compute`
-// here is guaranteed not to call back into the same cell.
+// Err _ -> conn`) — that would re-enter the cell's lock and deadlock — so
+// `compute` here is guaranteed not to call back into the same cell.
 type LazyCaf[T any] struct {
-	once sync.Once
+	done atomic.Bool
+	mu   sync.Mutex
 	val  T
 }
 
-// Get returns the cell's value, running compute exactly once across all callers
-// and all goroutines.
+// Get returns the cell's value, running compute once across all callers and
+// all goroutines (again only after a computation that panicked).
 //
-// The computation runs with the Sky.Live session stamp CLEARED. A CAF is one
-// value for the whole process, but it is forced lazily, on whichever goroutine
-// uses it first. When that was a Sky.Live session's goroutine, a handle the
-// CAF opened (`shell = Task.run (Process.spawn …)`, a watcher, a WebSocket)
-// was owned by that one session: closed when the session ended, and refused to
-// every other session. Clearing the stamp makes the value process-owned, the
-// same as if `main` had forced it. The stamp is restored for the caller.
+// The computation runs outside the calling request's scope
+// (runOutsideRequestScope): with the Sky.Live session stamp, the Sky deadline
+// (Task.timeout) and the trace context CLEARED. A CAF is one value for the
+// whole process, but it is forced lazily, on whichever goroutine uses it
+// first. When that was a Sky.Live session's goroutine, a handle the CAF
+// opened (`shell = Task.run (Process.spawn …)`, a watcher, a WebSocket) was
+// owned by that one session: closed when the session ended, and refused to
+// every other session. A request whose deadline had passed made the CAF's
+// own outbound call fail, and that failure became the value for every later
+// request; its trace made the process value a span of one request. Clearing
+// them makes the value process-owned, the same as if `main` had forced it.
+// The caller's stamps are restored afterwards.
 func (c *LazyCaf[T]) Get(compute func() T) T {
-	c.once.Do(func() {
-		runOutsideLiveSession(func() { c.val = compute() })
-	})
+	if c.done.Load() {
+		return c.val
+	}
+	return c.force(compute)
+}
+
+// force is Get's slow path: compute under the lock, unless another goroutine
+// finished while this one waited.
+func (c *LazyCaf[T]) force(compute func() T) T {
+	StackGuard()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.done.Load() {
+		return c.val
+	}
+	var v T
+	runOutsideRequestScope(func() { StackGuard(); v = compute() })
+	c.val = v
+	c.done.Store(true)
 	return c.val
 }

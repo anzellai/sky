@@ -1,0 +1,170 @@
+module Std.Db.UpdateByIdOnlyTest exposing (tests)
+
+-- Std.Db.updateByIdOnly (v0.32.6): an update from request data writes only
+-- the columns the code allows, so a client cannot change `role`.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Dict as Dict
+import Sky.Core.Result as Result
+import Sky.Core.Task as Task
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.String as String
+import Std.Db as Db
+import Sky.Test as Test exposing (Test)
+
+
+-- A fresh table with one row (id 1, name "ada", role "user").
+setup : () -> Result Error Db
+setup _ =
+    case Task.run (Db.open "sqlite" "/tmp/sky-update-by-id-only-test.db") of
+
+        Err e ->
+            Err e
+
+        Ok db ->
+            let
+                _ =
+                    Task.run (Db.execRaw db "DROP TABLE IF EXISTS ubio_users")
+                _ =
+                    Task.run
+                        (Db.execRaw
+                            db
+                            "CREATE TABLE ubio_users ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user' )")
+                _ =
+                    Task.run
+                        (Db.execRaw
+                            db
+                            "INSERT INTO ubio_users (name, role) VALUES ('ada', 'user')")
+            in
+                Ok db
+
+
+-- The row after `update` ran on it, as "name/role", or the error text.
+rowAfter : (Db -> Dict String String -> Task Error Int) -> Dict String String -> String
+rowAfter update fields =
+    case setup () of
+
+        Err e ->
+            "setup failed: " ++ Error.toString e
+
+        Ok db ->
+            case Task.run (update db fields) of
+
+                Err _ ->
+                    "update failed"
+
+                Ok _ ->
+                    case Result.withDefault
+                             Nothing
+                             (Task.run (Db.getById db "ubio_users" "1")) of
+
+                        Just row ->
+                            Db.getString "name" row ++ "/"
+                                ++ Db.getString "role" row
+
+                        Nothing ->
+                            "no row"
+
+
+-- updateById with no fields: "refused before SQL" when the error says there
+-- is nothing to update (not a driver syntax error), then the row's role.
+emptyUpdate : () -> String
+emptyUpdate _ =
+    case setup () of
+
+        Err e ->
+            "setup failed: " ++ Error.toString e
+
+        Ok db ->
+            let
+                verdict =
+                    case Task.run (Db.updateById db "ubio_users" "1" Dict.empty) of
+
+                        Err e ->
+                            if String.contains
+                                "nothing to update"
+                                (Error.toString e) then
+                                "refused before SQL"
+
+                            else
+                                "wrong error: " ++ Error.toString e
+
+                        Ok _ ->
+                            "no error"
+            in
+                case Result.withDefault
+                         Nothing
+                         (Task.run (Db.getById db "ubio_users" "1")) of
+
+                    Just row ->
+                        verdict ++ "/" ++ Db.getString "role" row
+
+                    Nothing ->
+                        verdict ++ "/no row"
+
+
+attack : Dict String String
+attack =
+    Dict.fromList [ ( "name", "grace" ), ( "role", "admin" ) ]
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Std.Db.updateByIdOnly"
+          [ Test.test
+                "a column not in the allowed list (role) is not changed"
+                (\_ ->
+                    Test.equal
+                        "grace/user"
+                        (rowAfter
+                            (\db f ->
+                                Db.updateByIdOnly
+                                    [ "name" ]
+                                    db
+                                    "ubio_users"
+                                    "1"
+                                    f)
+                            attack))
+          , Test.test
+                "a key that differs from an allowed name only in case is dropped"
+                (\_ ->
+                    Test.equal
+                        "grace/user"
+                        (rowAfter
+                            (\db f ->
+                                Db.updateByIdOnly
+                                    [ "name", "role" ]
+                                    db
+                                    "ubio_users"
+                                    "1"
+                                    f)
+                            (Dict.fromList
+                                [ ( "name", "grace" ), ( "ROLE", "admin" ) ])))
+          , Test.test
+                "fields with no allowed key fail and change nothing"
+                (\_ ->
+                    Test.equal
+                        "update failed"
+                        (rowAfter
+                            (\db f ->
+                                Db.updateByIdOnly
+                                    [ "name" ]
+                                    db
+                                    "ubio_users"
+                                    "1"
+                                    f)
+                            (Dict.fromList [ ( "role", "admin" ) ])))
+          , Test.test
+                "updateById writes every key, which is why updateByIdOnly exists"
+                (\_ ->
+                    Test.equal
+                        "grace/admin"
+                        (rowAfter
+                            (\db f -> Db.updateById db "ubio_users" "1" f)
+                            attack))
+          , Test.test
+                "updateById with an empty Dict fails and changes nothing"
+                (\_ -> Test.equal "refused before SQL/user" (emptyUpdate ()))
+          ]
+    ]

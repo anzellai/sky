@@ -1,0 +1,61 @@
+module Std.SessionTest exposing (tests)
+
+-- Std.Session (#374): explicit per-session server state. Outside a web
+-- request no session is in scope, so `get` and `update` fail with the typed
+-- `session` / `NoSession` error and touch no store. The request scope, the
+-- store backends and the Sky.Live slot are proven in the Go runtime
+-- (runtime-go/rt/session_state_test.go, session_state_store_test.go).
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Maybe as Maybe
+import Sky.Core.Task as Task
+import Std.Codec as Codec
+import Std.Session as Session
+import Sky.Test as Test exposing (Test)
+
+
+counter : Session.State Int
+counter =
+    Session.state Codec.int 0
+
+
+small : Session.State Int
+small =
+    Session.state Codec.int 0 |> Session.withMaxBytes 8
+
+
+domainAndCode : Result Error a -> ( Maybe String, Maybe String )
+domainAndCode r =
+    case r of
+
+        Err e ->
+            ( Error.domain e, Error.failureOf e |> Maybe.map Error.failureCode )
+
+        Ok _ ->
+            ( Nothing, Nothing )
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Std.Session"
+          [ Test.test
+                "get outside a web request is session/NoSession"
+                (\_ ->
+                    Session.get counter |> Task.run |> domainAndCode
+                        |> Test.equal ( Just "session", Just "NoSession" ))
+          , Test.test
+                "update outside a web request is session/NoSession"
+                (\_ ->
+                    Session.update (\n -> n + 1) counter |> Task.run
+                        |> domainAndCode
+                        |> Test.equal ( Just "session", Just "NoSession" ))
+          , Test.test
+                "withMaxBytes keeps the error contract"
+                (\_ ->
+                    Session.update (\n -> n + 1) small |> Task.run
+                        |> domainAndCode
+                        |> Test.equal ( Just "session", Just "NoSession" ))
+          ]
+    ]

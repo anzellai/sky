@@ -12,7 +12,7 @@ of the v0.27.9 release numbers.
   machine on the same day (09:03 to 10:27 BST).
 - **after**: branch `perf/build-speed` at `9a665f22e` (`after.json`). It reports
   itself as `sky v0.27.9 (9a665f22e)`.
-- **machine**: Apple silicon Mac, 8 CPUs, 16 GB, macOS, go1.26.1. The run
+- **machine**: a developer workstation (arm64), go1.26.1. The run
   started at 20:57 BST and ended at 21:18 BST. It held the heavy-build lock, so
   no other build of this work ran in parallel. Other processes on the machine
   were not stopped.

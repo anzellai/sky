@@ -589,6 +589,10 @@ send req body =
                else
                    Http.withBody body r)
         |> Http.withTimeout 60000
+        -- The store's endpoint is operator configuration (a bucket, MinIO on
+        -- a private network, an emulator): it stays reachable under
+        -- SKY_HTTP_EGRESS=public. Metadata addresses stay refused.
+        |> Http.allowPrivate
         |> Http.request
 
 
@@ -1280,14 +1284,14 @@ instanceRoleKeysNow _ =
                        "X-aws-ec2-metadata-token-ttl-seconds"
                        "21600"
                 |> Http.withTimeout 2000
-                |> Http.request
+                |> requestMetadata_
                 |> Task.andThen ok
         roles <-
             Http.defaultRequest
                 (base ++ "/latest/meta-data/iam/security-credentials/")
                 |> Http.withHeader "X-aws-ec2-metadata-token" token
                 |> Http.withTimeout 2000
-                |> Http.request
+                |> requestMetadata_
                 |> Task.andThen ok
         body <-
             Http.defaultRequest
@@ -1295,7 +1299,7 @@ instanceRoleKeysNow _ =
                     ++ (String.lines roles |> List.head |> Maybe.withDefault ""))
                 |> Http.withHeader "X-aws-ec2-metadata-token" token
                 |> Http.withTimeout 2000
-                |> Http.request
+                |> requestMetadata_
                 |> Task.andThen ok
     in
         Task.fromResult
@@ -1426,3 +1430,11 @@ trimTrailingSlash s =
 quote : String -> String
 quote s =
     "\"" ++ s ++ "\""
+
+
+-- The stdlib-only path to a cloud metadata server (`Http.request` with the
+-- metadata and link-local addresses open). A program cannot reach it: there
+-- is no `Http` function for it and `Sky.Ffi` is stdlib-only. Private.
+requestMetadata_ : Http.HttpRequest -> Task Error Http.HttpResponse
+requestMetadata_ =
+    Ffi.kernel "Egress_requestMetadata"

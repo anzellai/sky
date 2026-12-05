@@ -172,6 +172,7 @@ func (bw *vp8lBitWriter) bytes() []byte {
 // Top level: try the candidate pipelines and keep the smallest.
 
 func vp8lEncodeBitstream(argb []uint32, w, h int) []byte {
+	StackGuard()
 	alpha := uint32(0)
 	for _, p := range argb {
 		if p>>24 != 0xff {
@@ -211,6 +212,7 @@ func vp8lEncodeBitstream(argb []uint32, w, h int) []byte {
 // vp8lPalette returns the sorted distinct colours of argb when there are at
 // most 256 of them.
 func vp8lPalette(argb []uint32) ([]uint32, bool) {
+	StackGuard()
 	seen := make(map[uint32]struct{}, 256)
 	for _, p := range argb {
 		if _, ok := seen[p]; !ok {
@@ -510,6 +512,7 @@ type vp8lToken struct {
 }
 
 func vp8lBackwardRefs(argb []uint32, w int) []vp8lToken {
+	StackGuard()
 	n := len(argb)
 	hbits := uint(bits.Len(uint(n)) + 1)
 	if hbits < 8 {
@@ -529,6 +532,7 @@ func vp8lBackwardRefs(argb []uint32, w int) []vp8lToken {
 	}
 	ins := 0
 	insertTo := func(j int) {
+		StackGuard()
 		for ; ins < j; ins++ {
 			if ins+1 < n {
 				hv := hash(ins)
@@ -538,6 +542,7 @@ func vp8lBackwardRefs(argb []uint32, w int) []vp8lToken {
 		}
 	}
 	find := func(i int) (int, int) {
+		StackGuard()
 		maxLen := min(n-i, vp8lMaxMatch)
 		if maxLen < vp8lMinMatch {
 			return 0, 0
@@ -631,6 +636,7 @@ func vp8lPrefix(v uint32) (uint32, uint, uint32) {
 // with codes.
 func vp8lWalk(toks []vp8lToken, argb []uint32, cacheBits int, dm map[uint32]uint32,
 	hist *[5][]uint32, bw *vp8lBitWriter, codes *[5]vp8lHuffCode) int {
+	StackGuard()
 	extraBits := 0
 	emit := func(tree int, sym uint32) {
 		if bw == nil {
@@ -861,6 +867,7 @@ func (c *vp8lHuffCode) writeHeader(bw *vp8lBitWriter) {
 // the repeat codes 16 (previous non-zero, 3..6), 17 (zeros, 3..10) and 18
 // (zeros, 11..138).
 func vp8lRLE(depth []uint8) (syms, extras []uint8) {
+	StackGuard()
 	emit := func(s, e uint8) {
 		syms = append(syms, s)
 		extras = append(extras, e)
@@ -910,6 +917,7 @@ func vp8lRLE(depth []uint8) (syms, extras []uint8) {
 // limit. Lengths are made shorter by raising the smallest counts until the
 // tree fits. A single used symbol gets length 1.
 func vp8lHuffLengths(freq []uint32, limit int) []uint8 {
+	StackGuard()
 	depth := make([]uint8, len(freq))
 	type leaf struct {
 		w   uint64

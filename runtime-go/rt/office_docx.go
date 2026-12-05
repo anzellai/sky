@@ -81,6 +81,7 @@ func docxRunADT(r docxRun) SkyADT {
 }
 
 func docxBlockADT(b docxBlock) SkyADT {
+	StackGuard()
 	runs := make([]any, len(b.runs))
 	for i, r := range b.runs {
 		runs[i] = docxRunADT(r)
@@ -110,6 +111,7 @@ func docxADTFields(v any) []any {
 }
 
 func docxBlockOf(v any) docxBlock {
+	StackGuard()
 	f := docxADTFields(v)
 	if len(f) != 4 {
 		return docxBlock{}
@@ -178,6 +180,7 @@ func docxStyles(p *officePackage, part string) (map[string]docxStyle, any) {
 
 // docxNumbering maps numId -> ilvl -> bullet, from numbering.xml.
 func docxNumbering(p *officePackage, part string) (map[string]map[int]bool, any) {
+	StackGuard()
 	out := map[string]map[int]bool{}
 	if part == "" {
 		return out, nil
@@ -631,6 +634,7 @@ func (w *docxWriter) failWith(code, msg string, attrs ...[2]string) {
 // container writes blocks plus the trailing empty paragraph Word needs (after
 // a table, for an empty container, and to keep a final empty paragraph).
 func (w *docxWriter) container(blocks []docxBlock) {
+	StackGuard()
 	w.inList = false
 	for _, b := range blocks {
 		w.block(b)
@@ -642,6 +646,7 @@ func (w *docxWriter) container(blocks []docxBlock) {
 }
 
 func (w *docxWriter) block(b docxBlock) {
+	StackGuard()
 	if w.fail != nil {
 		return
 	}
@@ -694,6 +699,7 @@ func (w *docxWriter) block(b docxBlock) {
 }
 
 func (w *docxWriter) run(r docxRun) {
+	StackGuard()
 	if r.text == "" {
 		return
 	}
@@ -760,6 +766,7 @@ func (w *docxWriter) run(r docxRun) {
 }
 
 func (w *docxWriter) table(rows [][][]docxBlock) {
+	StackGuard()
 	cols := 1
 	for _, row := range rows {
 		cols = max(cols, len(row))

@@ -24,6 +24,7 @@ var (
 
 // spaPageWireHash reads `<meta name="sky-wire" content="…">` once.
 func spaPageWireHash() string {
+	StackGuard()
 	spaWireOnce.Do(func() {
 		defer func() { _ = recover() }()
 		doc := js.Global().Get("document")
@@ -89,6 +90,8 @@ func spaWireReload() {
 // spaShowWireNotice shows a fixed notice (with a Reload button when reload).
 func spaShowWireNotice(text string, reload bool) {
 	defer func() { _ = recover() }()
+	StackGuard()
+
 	doc := js.Global().Get("document")
 	body := doc.Get("body")
 	if !body.Truthy() {
@@ -133,6 +136,7 @@ func spaShowWireNotice(text string, reload bool) {
 // After a wire reload, tell the user once that their last action was not
 // sent. Runs when the wasm client starts.
 func init() {
+	StackGuard()
 	if spaStorageGet("sessionStorage", spaWireReloadedKey) == "" {
 		return
 	}
@@ -143,6 +147,7 @@ func init() {
 	doc := js.Global().Get("document")
 	if doc.Truthy() && doc.Get("readyState").String() == "loading" {
 		doc.Call("addEventListener", "DOMContentLoaded", js.FuncOf(func(js.Value, []js.Value) any {
+			StackGuard()
 			show()
 			return nil
 		}))

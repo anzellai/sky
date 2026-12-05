@@ -26,7 +26,7 @@ import (
 
 // Http.get : String -> Task Error HttpResponse
 func Http_get(url any) any {
-	u := fmt.Sprintf("%v", url)
+	u := fmt.Sprintf("%v", stackShallow(url))
 	return func() any {
 		if r := httpDeadlineRefusal("Http.get", 0); r != nil {
 			return r
@@ -43,6 +43,9 @@ func Http_get(url any) any {
 			resp, err := skyHTTPClient().Do(req)
 			if err != nil {
 				if r := httpDeadlinePassed("Http.get"); r != nil {
+					return r
+				}
+				if r := egressRefusalErr("Http.get", err); r != nil {
 					return r
 				}
 				return Err[any, any](ErrNetwork("http.get: " + redactURLError(err, u)))
@@ -66,8 +69,8 @@ func Http_get(url any) any {
 // Http.post : String -> String -> Task Error HttpResponse
 // (url, body)
 func Http_post(url any, body any) any {
-	u := fmt.Sprintf("%v", url)
-	b := fmt.Sprintf("%v", body)
+	u := fmt.Sprintf("%v", stackShallow(url))
+	b := fmt.Sprintf("%v", stackShallow(body))
 	return func() any {
 		if r := ssrSuppressedWrite("http.post"); r != nil {
 			return r
@@ -86,6 +89,9 @@ func Http_post(url any, body any) any {
 			resp, err := skyHTTPClient().Do(req)
 			if err != nil {
 				if r := httpDeadlinePassed("Http.post"); r != nil {
+					return r
+				}
+				if r := egressRefusalErr("Http.post", err); r != nil {
 					return r
 				}
 				return Err[any, any](ErrNetwork("http.post: " + redactURLError(err, u)))

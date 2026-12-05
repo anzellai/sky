@@ -46,6 +46,18 @@ const CASES: &[(&str, &str)] = &[
     ("exponent", "NumericOverflow"),
     ("parts", "NumericOverflow"),
     ("noparts", "DivisionByZero"),
+    // v0.32.6 P6: checked Int arithmetic.
+    ("intadd", "NumericOverflow"),
+    ("intsub", "NumericOverflow"),
+    ("intmul", "NumericOverflow"),
+    ("intneg", "NumericOverflow"),
+    ("intunary", "NumericOverflow"),
+    ("intdiv", "NumericOverflow"),
+    ("intabs", "NumericOverflow"),
+    ("intpow", "NumericOverflow"),
+    ("intround", "NumericOverflow"),
+    ("intnan", "NumericOverflow"),
+    ("intrange", "NumericOverflow"),
 ];
 
 fn have_go() -> bool {
@@ -214,6 +226,20 @@ fn a_numeric_overflow_is_exit_1_in_a_cli_and_a_500_in_a_server() {
             "{case}: the process died of a stack overflow:\n{text}"
         );
     }
+    // Math.wrapAdd wraps on purpose: maxInt + 1 is minInt, exit 0.
+    let wrap = run_bounded(
+        Command::new(&app)
+            .current_dir(&project)
+            .env("FLOW_CASE", "intwrap")
+            .env_remove("ENV")
+            .env_remove("SKY_ENV"),
+        "intwrap",
+    );
+    assert!(
+        wrap.status.success() && both(&wrap).contains("intwrap: -9223372036854775808"),
+        "Math.wrapAdd must wrap:\n{}",
+        both(&wrap)
+    );
     // The bound itself still works: 9 ETH is 9e18 wei.
     let ok = run_bounded(
         Command::new(&app)

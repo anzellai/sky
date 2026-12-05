@@ -190,6 +190,7 @@ func pgIntSites(query string) []pgIntSite {
 // or SMALLINT in a BIGINT cast. It reports whether the statement had a mark,
 // so a failure can clear the cache. Without a mark it returns `query` as is.
 func pgIntCastQuery(ex dbExecutor, pool *sql.DB, query string) (string, bool) {
+	StackGuard()
 	if !strings.Contains(query, pgIntMarkOpen) && !strings.Contains(query, ":int:") {
 		return query, false
 	}

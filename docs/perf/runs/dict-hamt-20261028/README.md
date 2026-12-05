@@ -28,7 +28,7 @@ longer keys use `maphash`. Shipped as `rt.SkyDict[V]`
 ## 1. Choosing the layout (`*.go` in this directory)
 
 `go test -run XXX -bench . -benchmem -benchtime=300ms -count=1 .` with
-`GOGC=400` (the Sky runtime default), Apple M-series, Go 1.26.1, one run:
+`GOGC=400` (the Sky runtime default), a developer workstation, Go 1.26.1, one run:
 [`bench-gogc400.txt`](bench-gogc400.txt). Keys are encoded Int keys
 (`"\x01i" + decimal`), values `int`, all behind one interface wrapper (the same
 overhead for every variant).

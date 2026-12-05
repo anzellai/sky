@@ -117,9 +117,10 @@ func RegisterAutoCodec[T any](snake bool, shapes []AutoCodecShape,
 		return false
 	}
 	autoCodecRegistry[autoCodecKey{t, snake}] = &autoCodecEntry{
-		tree: func(v any, c *AutoCodecCtx) (any, error) { return tree(v.(T), c) },
-		app:  func(b []byte, v any, c *AutoCodecCtx) ([]byte, error) { return app(b, v.(T), c) },
+		tree: func(v any, c *AutoCodecCtx) (any, error) { StackGuard(); return tree(v.(T), c) },
+		app:  func(b []byte, v any, c *AutoCodecCtx) ([]byte, error) { StackGuard(); return app(b, v.(T), c) },
 		dec: func(raw any, c *AutoCodecCtx) (any, error) {
+			StackGuard()
 			v, err := dec(raw, c)
 			if err != nil {
 				return nil, err
@@ -135,6 +136,7 @@ func RegisterAutoCodec[T any](snake bool, shapes []AutoCodecShape,
 // view of the type. It returns every declared tag (for the per-call owner
 // check) or the reason to refuse.
 func autoCodecVerify(root reflect.Type, snake bool, shapes []AutoCodecShape) ([]string, string) {
+	StackGuard()
 	if !isRecordType(root) {
 		return nil, "not a record type"
 	}
@@ -149,6 +151,7 @@ func autoCodecVerify(root reflect.Type, snake bool, shapes []AutoCodecShape) ([]
 	visiting := map[reflect.Type]bool{}
 	var walk func(t reflect.Type) string
 	walk = func(t reflect.Type) string {
+		StackGuard()
 		switch {
 		case t.Kind() == reflect.String && t == reflect.TypeOf(""):
 			return ""
@@ -262,6 +265,7 @@ func (c *AutoCodecCtx) Enum(declared string, ord int64) any {
 // AutoDictSorted is a Dict's entries in the walker's order, keyed as the
 // walker writes them: each key's JSON form (dictJSONKey), sorted byte-wise.
 func AutoDictSorted[V any](d SkyDict[V]) ([]string, []V) {
+	StackGuard()
 	type kv struct {
 		k string
 		v V
@@ -451,7 +455,14 @@ func AutoDictBuildIntKeys[V any](keys []string, vals []V) SkyDict[V] {
 // AutoDecIntT reads an Int as the Go int a record field holds.
 func AutoDecIntT(raw any) (int, error) {
 	n, err := AutoDecInt(raw)
-	return int(n), err
+	if err != nil {
+		return 0, err
+	}
+	i, ok := intFromInt64(n)
+	if !ok {
+		return 0, fmt.Errorf("Codec.auto: the Int %d is out of range", n)
+	}
+	return i, nil
 }
 
 // AutoDecEnumT reads a declared enum as its Go type.
@@ -469,6 +480,7 @@ func Codec_autoJson(snakeArg, record any) any { return Codec_autoJsonT(AsBool(sn
 
 // Codec_autoJsonT is Codec_autoJson with a proven Bool (the typed twin).
 func Codec_autoJsonT(snake bool, record any) SkyMaybe[string] {
+	StackGuard()
 	gen, ctx := autoCodecFor(reflect.TypeOf(record), snake)
 	if gen == nil {
 		return Nothing[string]()

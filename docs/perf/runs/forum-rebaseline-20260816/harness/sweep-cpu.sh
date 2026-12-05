@@ -11,7 +11,7 @@
 # throttles over a 15-minute sweep otherwise confounds the trend with the
 # regression's x-axis, which is the single thing this sweep must not do.
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf
+BASE=<scratch>/forumperf
 
 G="${G:-1}"
 SIZES="${SIZES:-5 23 60 100}"

@@ -114,6 +114,7 @@ func serveStaticJSWithBrotli(js, br string) http.HandlerFunc {
 // path-only pattern would conflict with the latter and panic the mux. A route
 // the app registered at the same path keeps it.
 func registerSpaBootLoader(mux *http.ServeMux, routeList []any) {
+	StackGuard()
 	for _, r := range routeList {
 		if route, ok := r.(SkyRoute); ok && route.Path == SpaBootPath {
 			return
@@ -243,6 +244,7 @@ type noHTMLAssetWriter struct {
 func (w *noHTMLAssetWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *noHTMLAssetWriter) WriteHeader(code int) {
+	StackGuard()
 	if w.decided {
 		if !w.blocked {
 			w.ResponseWriter.WriteHeader(code)
@@ -256,6 +258,7 @@ func (w *noHTMLAssetWriter) WriteHeader(code int) {
 }
 
 func (w *noHTMLAssetWriter) Write(b []byte) (int, error) {
+	StackGuard()
 	if !w.decided {
 		w.decide(b)
 	}
@@ -273,6 +276,7 @@ func (w *noHTMLAssetWriter) finish() {
 }
 
 func (w *noHTMLAssetWriter) decide(first []byte) {
+	StackGuard()
 	w.decided = true
 	h := w.Header()
 	ct := h.Get("Content-Type")

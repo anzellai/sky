@@ -8,7 +8,7 @@
 #     concurrency to fill 8 Ps, throughput would move with session count.
 #  3. gctrace at 1 and 8, for the GC CPU fraction the Go runtime reports itself.
 set -u
-S=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gmp
+S=<scratch>/gmp
 R() { bash "$S/harness/runone.sh" "$@"; }
 
 echo "########## GOGC sweep at GOMAXPROCS=8, n=100 ##########"

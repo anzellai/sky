@@ -17,7 +17,7 @@ PR-sized chunks?"
   - `SpawnSkyConsole` (L151-229) — what spawns `sky console --port N` on a child process. Direct OOM cause on e2-micro (kicks off a `go build` of the bundled console via the spawned `sky` binary).
   - `MountSubApp` (L245-306) — reverse-proxy via `httputil.NewSingleHostReverseProxy`. **Only caller is `maybeAutoMountConsole` + `MountConsoleAuth`** (both internal to this file). No example app calls it; sky doc doesn't use it.
   - `maybeAutoMountConsole` (L452-497) — the orchestrator. Called from `live.go:3053` + `rt.go:7633`.
-  - `MountConsoleAuth` (L546-594) — Pro+ JWT-gated subprocess mount (the SkyDeploy path).
+  - `MountConsoleAuth` (L546-594) — Pro+ JWT-gated subprocess mount (the private deploy platform path).
   - `consoleAutoMounted atomic.Bool` (L426) + `ConsoleAutoMounted()` (L431) — flag read by `MountConsoleEndpoints` to skip its own HTML root when the subprocess mount succeeded.
   - `ShutdownSubApps` (L616-639) — signal-driven cleanup. Called from `live.go:3224` + `rt.go:7676`.
   - Helpers: `subAppNamespaceFromPath`, `pickFreeLocalhostPort`, `waitForPort`, `resolveSkyBinary`, `filteredProxyLog`, `registerSubAppChild`.
@@ -32,7 +32,7 @@ PR-sized chunks?"
   - `consoleAuthCookieName` (L53), `consoleAuthSessionTTL` (L62).
   - `consoleTokenAuth` (L76-128) — the middleware. Reads `?token=`, mints session cookie, redirects.
   - `verifyConsoleJwt` (L134), `mintConsoleSession` (L155), `MintConsoleUrlToken` (L224).
-  - Used by `MountConsoleAuth` for SkyDeploy's iframe pattern. **EMBEDDED.md says preserve this** for the URL-handshake mode, but harden (one-shot JTI + aud-claim check).
+  - Used by `MountConsoleAuth` for a private deploy platform's iframe pattern. **EMBEDDED.md says preserve this** for the URL-handshake mode, but harden (one-shot JTI + aud-claim check).
 
 - **`runtime-go/rt/rt.go:7625-7634`** — Sky.Http.Server callsite for `maybeAutoMountConsole + MountObservabilityEndpoints`.
 - **`runtime-go/rt/live.go:3053`** — Sky.Live callsite (`maybeAutoMountConsole(mux, app.basePath, parentPortForChildren)`).
@@ -65,7 +65,7 @@ The EMBEDDED.md plan ("cabal build invokes the local sky binary") IS feasible bu
 - `EnablePersistenceFromEnv()` (L180-186) — reads env var, forwards.
 - Boot wire-in at `runtime-go/rt/observability.go:67` (inside `MountObservabilityEndpoints`).
 
-**Key finding**: the schema is already shared with SkyDeploy's `control-plane/static/console.db.schema.sql`. v0.16.0 keeps this schema; v0.16.5 adds hot/warm split per OPS.md.
+**Key finding**: the schema is already shared with a private deploy platform's `control-plane/static/console.db.schema.sql`. v0.16.0 keeps this schema; v0.16.5 adds hot/warm split per OPS.md.
 
 ### Tests touching console / telemetry
 
@@ -96,15 +96,15 @@ This avoids the multi-stage cabal mess AND keeps a clean reviewable diff on PR.
 
 I greppped runtime-go, examples, and the sky-bundled apps for `MountSubApp` / `SpawnBinary` callers. The ONLY callers are `maybeAutoMountConsole` and `MountConsoleAuth` (both inside `subapp.go`). `sky doc --serve` and `sky console --tui` use a DIFFERENT pattern (materialise + go-build a standalone binary, run it as the foreground process — NOT a sub-app of a parent). **Deleting `MountSubApp` is safe.**
 
-### S3: JWT-in-URL handshake STAYS (SkyDeploy uses it)
+### S3: JWT-in-URL handshake STAYS (a private deploy platform uses it)
 
-EMBEDDED.md §"URL handshake" preserves the JWT-in-URL pattern for iframe embedding. SkyDeploy's control-plane mints these tokens via `MintConsoleUrlToken` (exported). v0.16.0 keeps `consoleAuth_*` files but:
+EMBEDDED.md §"URL handshake" preserves the JWT-in-URL pattern for iframe embedding. a private deploy platform's control-plane mints these tokens via `MintConsoleUrlToken` (exported). v0.16.0 keeps `consoleAuth_*` files but:
 - moves the gate from "wraps a reverse-proxy" → "wraps the inline handler"
 - adds one-shot JTI enforcement
 - adds aud-claim check against build ID
 - gates behind `SKY_CONSOLE_EMBED_ORIGIN=<exact-origin>` opt-in
 
-**Backwards compat**: SkyDeploy keeps minting URL tokens the same way; only the runtime gate moves.
+**Backwards compat**: a private deploy platform keeps minting URL tokens the same way; only the runtime gate moves.
 
 ### S4: Project name needs to flow from sky.toml → build-time ld-flag → runtime
 

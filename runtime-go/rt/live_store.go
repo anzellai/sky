@@ -115,6 +115,7 @@ func tryGobRegisterVal(v any) (ok bool) {
 }
 
 func walkGobType(t reflect.Type, seen map[reflect.Type]bool) {
+	StackGuard()
 	for t.Kind() == reflect.Ptr {
 		t = t.Elem()
 	}
@@ -198,6 +199,7 @@ func walkGob(v reflect.Value) {
 // pointer / map / slice backing array is visited once, and the depth cap
 // stays as a backstop.
 func walkGobSeen(v reflect.Value, seenRefs map[uintptr]bool, depth int) {
+	StackGuard()
 	if !v.IsValid() || depth > 64 {
 		return
 	}
@@ -282,6 +284,7 @@ func gobTypeHoldsInterface(t reflect.Type) bool {
 }
 
 func gobHoldsIfaceWalk(t reflect.Type, visiting map[reflect.Type]bool) bool {
+	StackGuard()
 	if r, ok := gobHoldsIface[t]; ok {
 		return r
 	}
@@ -354,6 +357,7 @@ func logOnce(key string, fn func()) {
 // that leaked into this branch would trade a burst of shutdown noise for a blind
 // spot in production. So this branch is unchanged and logs every time.
 func reportSessionSaveFailure(kind, sid string, closed bool, err error) {
+	StackGuard()
 	if closed {
 		logOnce("late-write-"+kind, func() {
 			log.Printf("[sky.live] %s: session %s was not saved — the store was closed by the "+
@@ -382,7 +386,7 @@ func stringField(cfg any, name string) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // parseTTL — take the first parseable of an ordered list of candidate layer
@@ -574,8 +578,10 @@ type memoryStore struct {
 	sessions map[string]*liveSession
 	// aliases — retired session ids (live_store_rotation.go). Under mu.
 	aliases map[string]memAlias
-	ttl     time.Duration
-	stop    chan struct{}
+	// states — per-session state records (session_state_store.go). Under mu.
+	states map[string]memState
+	ttl    time.Duration
+	stop   chan struct{}
 	// closeOnce guards `stop` so a second Close cannot panic. Same
 	// mechanism as jobs.Worker.Stop. See SessionStore.Close.
 	closeOnce sync.Once
@@ -584,6 +590,9 @@ type memoryStore struct {
 	// Stored as the Broker interface so test fixtures + memory-store
 	// alternatives slot in via the SAME field.
 	broker Broker
+	// reserved — slots the session cap (conn_caps.go) holds for sessions
+	// being created. Under mu.
+	reserved int
 }
 
 func newMemoryStore(ttl time.Duration) *memoryStore {
@@ -707,6 +716,7 @@ func (s *memoryStore) Delete(sid string) {
 func (s *memoryStore) NewID() string { return generateSkySessionID() }
 
 func (s *memoryStore) Close() error {
+	StackGuard()
 	s.closeOnce.Do(func() { close(s.stop) })
 	return nil
 }
@@ -716,6 +726,7 @@ func (s *memoryStore) Close() error {
 // goroutines, so one panic here strands both the sessions and their tickers for
 // the process lifetime.
 func (s *memoryStore) cleanupLoop() {
+	defer recoverGoroutine("memory session store cleanup")
 	periodic.Every(periodic.Config{
 		Name:     "live.session-cleanup.memory",
 		Interval: cleanupIntervalFor(s.ttl),
@@ -738,6 +749,7 @@ func (s *memoryStore) cleanupLoop() {
 				}
 			}
 			s.reapAliasesLocked(now)
+			s.reapStatesLocked(now)
 			s.mu.Unlock()
 			for _, sess := range expired {
 				sess.markDone()
@@ -775,12 +787,16 @@ type sqliteStore struct {
 	memCache map[string]*liveSession
 	// broker — pub/sub registry. Cycle 3 P46.
 	broker Broker
+	// state — the per-session state table, created on first use
+	// (session_state_store.go).
+	state stateTable
 }
 
 func (s *sqliteStore) Broker() Broker { return s.broker }
 
 // Ping — health-check the sqlite handle for /_sky/readyz.
 func (s *sqliteStore) Ping() error {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	return s.db.PingContext(ctx)
@@ -919,6 +935,7 @@ func (s *sqliteStore) Get(sid string) (*liveSession, bool) {
 }
 
 func (s *sqliteStore) Set(sid string, sess *liveSession) {
+	StackGuard()
 	// fix #2: never re-insert an evicted (corpse) pointer. An abandoned
 	// session's late async result (runPerformBody / Time.every tick /
 	// subscriber dispatch) arriving after the idle-evict pass markDone'd this
@@ -998,6 +1015,7 @@ func (s *sqliteStore) Delete(sid string) {
 func (s *sqliteStore) NewID() string { return generateSkySessionID() }
 
 func (s *sqliteStore) Close() error {
+	StackGuard()
 	s.closeOnce.Do(func() {
 		close(s.stop)
 		s.closeErr = s.db.Close()
@@ -1204,7 +1222,10 @@ func evictExpiredFromCache(memMu *sync.RWMutex, memCache map[string]*liveSession
 	}
 }
 
-func (s *sqliteStore) cleanupLoop() { s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl)) }
+func (s *sqliteStore) cleanupLoop() {
+	defer recoverGoroutine("sqlite session store cleanup")
+	s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl))
+}
 
 // runCleanupLoop is the session-cleanup ticker, taking its execer as a
 // parameter so the regression gate can drive the REAL loop with a database
@@ -1241,6 +1262,7 @@ func (s *sqliteStore) cleanupOnce(db liveStoreExecer, now time.Time) error {
 	cutoff := now.Add(-s.ttl)
 	reapErr := reapExpiredSessions(db, qSqliteReapSessions, cutoff.Unix())
 	reapErr = errors.Join(reapErr, execIgnoringRows(db, qSqliteReapAliases, now.Unix()))
+	reapErr = errors.Join(reapErr, s.state.reap(db, qSqliteReapState, now))
 	// Cycle 3 P36 / Gap C4: also evict the matching memCache entries and
 	// signal terminal teardown. The memCache holds the LIVE pointer (the one
 	// that owns Time.every goroutines); without this, a session whose blob
@@ -1264,6 +1286,7 @@ func (s *sqliteStore) runIdleEvictOnce(now time.Time) { _ = s.idleEvictOnce(s.db
 // means the blob was never refreshed and the next reap deletes a session that
 // was supposed to survive.
 func (s *sqliteStore) idleEvictOnce(db liveStoreExecer, now time.Time) error {
+	StackGuard()
 	if s.idleEvict <= 0 || s.idleEvict >= s.ttl {
 		return nil
 	}
@@ -1303,12 +1326,16 @@ type postgresStore struct {
 	memCache  map[string]*liveSession
 	// broker — pub/sub registry. Cycle 3 P46.
 	broker Broker
+	// state — the per-session state table, created on first use
+	// (session_state_store.go).
+	state stateTable
 }
 
 func (s *postgresStore) Broker() Broker { return s.broker }
 
 // Ping — health-check the postgres pool for /_sky/readyz.
 func (s *postgresStore) Ping() error {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	return s.db.PingContext(ctx)
@@ -1437,6 +1464,7 @@ func (s *postgresStore) Get(sid string) (*liveSession, bool) {
 }
 
 func (s *postgresStore) Set(sid string, sess *liveSession) {
+	StackGuard()
 	// fix #2: never re-insert an evicted (corpse) pointer. See sqliteStore.Set.
 	if sess.evicted.Load() {
 		return
@@ -1503,6 +1531,7 @@ func (s *postgresStore) Delete(sid string) {
 func (s *postgresStore) NewID() string { return generateSkySessionID() }
 
 func (s *postgresStore) Close() error {
+	StackGuard()
 	s.closeOnce.Do(func() {
 		close(s.stop)
 		s.closeErr = s.pool.Close()
@@ -1510,7 +1539,10 @@ func (s *postgresStore) Close() error {
 	return s.closeErr
 }
 
-func (s *postgresStore) cleanupLoop() { s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl)) }
+func (s *postgresStore) cleanupLoop() {
+	defer recoverGoroutine("postgres session store cleanup")
+	s.runCleanupLoop(s.db, cleanupIntervalFor(s.ttl))
+}
 
 // runCleanupLoop — see sqliteStore.runCleanupLoop.
 func (s *postgresStore) runCleanupLoop(db liveStoreExecer, interval time.Duration) {
@@ -1528,6 +1560,7 @@ func (s *postgresStore) cleanupOnce(db liveStoreExecer, now time.Time) error {
 	cutoff := now.Add(-s.ttl)
 	reapErr := reapExpiredSessions(db, qPostgresReapSessions, cutoff.Unix())
 	reapErr = errors.Join(reapErr, execIgnoringRows(db, qPostgresReapAliases, now.Unix()))
+	reapErr = errors.Join(reapErr, s.state.reap(db, qPostgresReapState, now))
 	// Cycle 3 P36 / Gap C4: also evict the matching memCache entries and
 	// signal terminal teardown. See sqliteStore.cleanupOnce for the full
 	// rationale.
@@ -1540,6 +1573,7 @@ func (s *postgresStore) runIdleEvictOnce(now time.Time) { _ = s.idleEvictOnce(s.
 
 // idleEvictOnce — see sqliteStore.idleEvictOnce.
 func (s *postgresStore) idleEvictOnce(db liveStoreExecer, now time.Time) error {
+	StackGuard()
 	if s.idleEvict <= 0 || s.idleEvict >= s.ttl {
 		return nil
 	}
@@ -1589,6 +1623,7 @@ func (s *redisStore) Broker() Broker { return s.broker }
 
 // Ping — health-check the redis client for /_sky/readyz.
 func (s *redisStore) Ping() error {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
 	defer cancel()
 	return s.client.Ping(ctx).Err()
@@ -1603,6 +1638,7 @@ func redisKey(sid string) string { return "sky:sess:" + sid }
 // Pings before returning so a misconfigured URL surfaces as a startup
 // error rather than silently falling back to memory on first write.
 func newRedisStore(addr string, ttl, idleEvict time.Duration) (*redisStore, error) {
+	StackGuard()
 	var opt *redis.Options
 	if strings.Contains(addr, "://") {
 		parsed, err := redis.ParseURL(addr)
@@ -1701,6 +1737,7 @@ func (s *redisStore) Get(sid string) (*liveSession, bool) {
 }
 
 func (s *redisStore) Set(sid string, sess *liveSession) {
+	StackGuard()
 	// fix #2: never re-insert an evicted (corpse) pointer. See sqliteStore.Set.
 	if sess.evicted.Load() {
 		return
@@ -1760,7 +1797,9 @@ func (s *redisStore) Delete(sid string) {
 func (s *redisStore) NewID() string { return generateSkySessionID() }
 
 func (s *redisStore) Close() error {
+	StackGuard()
 	s.closeOnce.Do(func() {
+		StackGuard()
 		s.cancel()
 		// Close the broker BEFORE the client — the cross-instance broker's
 		// Pub/Sub connection rides this client; tearing it down first stops
@@ -1781,6 +1820,7 @@ func (s *redisStore) Close() error {
 // resurrectable session's key isn't expired out from under it. Started only
 // when 0 < idleEvict < ttl (see newRedisStore).
 func (s *redisStore) idleEvictLoop() {
+	defer recoverGoroutine("redis session store idle eviction")
 	t := time.NewTicker(60 * time.Second)
 	defer t.Stop()
 	for {
@@ -1797,6 +1837,7 @@ func (s *redisStore) idleEvictLoop() {
 // column; the persist re-Sets the blob with the full ttl (native key TTL is
 // redis' "last_seen"), so a resurrectable session's key isn't expired.
 func (s *redisStore) runIdleEvictOnce(now time.Time) {
+	StackGuard()
 	if s.idleEvict <= 0 || s.idleEvict >= s.ttl {
 		return
 	}
@@ -1878,6 +1919,11 @@ type storableSession struct {
 	// session adopts its current id as the key (liveSession.stableKey), so an
 	// app that keyed data by the session cookie keeps finding it.
 	SessionKey string
+	// #374 — the Std.Session state (session_state.go): the codec's JSON and
+	// its version. A blob from before #374 decodes nil / 0, a session with no
+	// state.
+	SessionState        []byte
+	SessionStateVersion int64
 }
 
 func encodeSession(s *liveSession) ([]byte, error) {
@@ -1908,6 +1954,7 @@ func encodeSession(s *liveSession) ([]byte, error) {
 		BoundAt:       s.boundAt,
 		SessionKey:    s.stableKey(),
 	}
+	blob.SessionState, blob.SessionStateVersion = s.stateSlot.snapshot()
 	if s.analytics != nil {
 		c, anon, user := s.analytics.snapshot()
 		blob.HasAnalytics = true
@@ -1916,7 +1963,7 @@ func encodeSession(s *liveSession) ([]byte, error) {
 		blob.AnalyticsAnonID = anon
 		blob.AnalyticsUserID = user
 	}
-	if err := enc.Encode(blob); err != nil {
+	if err := enc.Encode(stackShallow(blob)); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -1946,6 +1993,7 @@ func validateSessionValue(v any, path string) error {
 }
 
 func walkValidateGob(v reflect.Value, path string, seen map[uintptr]bool) error {
+	StackGuard()
 	if !v.IsValid() {
 		return nil
 	}
@@ -2019,7 +2067,7 @@ func walkValidateGob(v reflect.Value, path string, seen map[uintptr]bool) error 
 			// keys via Interface() (reflect panics); render those by kind.
 			k := "?"
 			if it.Key().CanInterface() {
-				k = fmt.Sprintf("%v", it.Key().Interface())
+				k = fmt.Sprintf("%v", stackShallow(it.Key().Interface()))
 				if ks, isStr := it.Key().Interface().(string); isStr {
 					k = detagDisplayKey(ks)
 				}
@@ -2070,6 +2118,7 @@ func decodeSession(blob []byte) (*liveSession, error) {
 		sess.analytics = restoreAnalyticsState(st.AnalyticsConsent, st.AnalyticsConsentExplicit, st.AnalyticsAnonID, st.AnalyticsUserID)
 	}
 	sess.setStableKey(st.SessionKey)
+	sess.stateSlot.restore(st.SessionState, st.SessionStateVersion)
 	return sess, nil
 }
 
@@ -2115,6 +2164,7 @@ var (
 // connectStoreWithRetry calls mk up to storeConnectAttempts times with
 // exponential backoff, returning the first success or the last error.
 func connectStoreWithRetry(kind string, mk func() (SessionStore, error)) (SessionStore, error) {
+	StackGuard()
 	wait := storeConnectBaseWait
 	var last error
 	for attempt := 1; attempt <= storeConnectAttempts; attempt++ {
@@ -2186,6 +2236,7 @@ func failDurableStore(kind string, err error, ttl time.Duration, fatal func(stri
 // store swapped out while the process lives — they are leaks.
 func chooseStore(kind, path string, ttl, idleEvict time.Duration) SessionStore {
 	store := selectStore(kind, path, ttl, idleEvict, func(format string, args ...any) {
+		StackGuard()
 		storeFatalf(format, args...)
 	})
 	registerStoreCloser(store)
@@ -2201,7 +2252,7 @@ func chooseStoreOrErr(kind, path string, ttl, idleEvict time.Duration) (SessionS
 	var refusal error
 	store := selectStore(kind, path, ttl, idleEvict, func(format string, args ...any) {
 		if refusal == nil {
-			refusal = fmt.Errorf(format, args...)
+			refusal = fmt.Errorf(format, stackShallowAll(args)...)
 		}
 	})
 	if refusal != nil {
@@ -2239,7 +2290,9 @@ func chooseStoreScoped(kind, path string, ttl, idleEvict time.Duration) (Session
 // chooseStoreScopedAs is chooseStoreScoped with the banner of the store's owner
 // (a sub-app names itself; see appStoreBanner).
 func chooseStoreScopedAs(banner, kind, path string, ttl, idleEvict time.Duration) (SessionStore, func()) {
+	StackGuard()
 	store := selectStoreAs(banner, kind, path, ttl, idleEvict, func(format string, args ...any) {
+		StackGuard()
 		storeFatalf(format, args...)
 	})
 	return store, registerStoreCloserScoped(store)
@@ -2250,7 +2303,7 @@ func chooseStoreOrErrScoped(kind, path string, ttl, idleEvict time.Duration) (Se
 	var refusal error
 	store := selectStore(kind, path, ttl, idleEvict, func(format string, args ...any) {
 		if refusal == nil {
-			refusal = fmt.Errorf(format, args...)
+			refusal = fmt.Errorf(format, stackShallowAll(args)...)
 		}
 	})
 	if refusal != nil {
@@ -2315,6 +2368,7 @@ func snapshotMemCache(mu *sync.RWMutex, m map[string]*liveSession) []*liveSessio
 // fatal is the fail-loud action for a refusal to start (chooseStore passes
 // storeFatalf; chooseStoreOrErr collects it as an error).
 func selectStore(kind, path string, ttl, idleEvict time.Duration, fatal func(string, ...any)) SessionStore {
+	StackGuard()
 	return selectStoreAs(appStoreBanner, kind, path, ttl, idleEvict, fatal)
 }
 
@@ -2335,6 +2389,7 @@ func subAppStoreBanner(prefix string) string {
 
 // selectStoreAs is selectStore with the banner of the store's owner.
 func selectStoreAs(banner, kind, path string, ttl, idleEvict time.Duration, fatal func(string, ...any)) SessionStore {
+	StackGuard()
 	if ttl == 0 {
 		ttl = 30 * time.Minute
 	}

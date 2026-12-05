@@ -322,6 +322,32 @@ fn generates_a_buildable_split_with_no_server_leak_into_the_client() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
+/// Where the backend runs `update` on the Msg `app` (constructor `ctor`) with the
+/// model `model`. A server arm whose effect set holds a guarded family passes its
+/// Msg through the forge arm marker first (`update (spaForgeArm_ "<ctor>"
+/// "<families>" (<app>)) <model>`, ea46f49d7); any other arm calls `update
+/// (<app>) <model>`. Both forms rebuild the same Msg from the same wire fields.
+fn find_backend_update(back: &str, ctor: &str, app: &str, model: &str) -> Option<usize> {
+    if let Some(i) = back.find(&format!("update ({app}) {model}")) {
+        return Some(i);
+    }
+    let head = format!("update (spaForgeArm_ \"{ctor}\" \"");
+    let tail = format!("\" ({app})) {model}");
+    let mut from = 0;
+    while let Some(rel) = back[from..].find(&head) {
+        let at = from + rel;
+        let rest = &back[at + head.len()..];
+        if let Some(q) = rest.find('"') {
+            let families = &rest[..q];
+            if !families.contains('\n') && rest[q..].starts_with(&tail) {
+                return Some(at);
+            }
+        }
+        from = at + head.len();
+    }
+    None
+}
+
 /// Read-set completeness for a model-DERIVED value threaded into a helper.
 ///
 /// The field lines of the generated wire record `name` in `shared`, following a
@@ -443,7 +469,7 @@ fn derived_model_threaded_into_helper_keeps_the_read_in_the_request() {
          (spaMsgArg_scale = scale):\n(SetScaleArg dispatch missing)"
     );
     assert!(
-        back.contains("update (SetScaleArg p.spaMsgArg_scale)"),
+        find_backend_update(&back, "SetScaleArg", "SetScaleArg p.spaMsgArg_scale", "m").is_some(),
         "the handler must construct the Msg from the renamed arg field \
          (update (SetScaleArg p.spaMsgArg_scale)), not p.scale (the old model \
          field):\n(SetScaleArg handler wrong)"
@@ -575,8 +601,9 @@ fn client_crypto_std_app_builds_and_leaves_keys_out_of_the_first_paint() {
         "the backend must have no RPC for a key operation:\n{back}"
     );
     assert!(
-        back.contains("spaModelToJson_ ({ m_ | handshake = Nothing })")
-            && back.contains("SpaFfi_.kernel \"Spa_modelToJson\""),
+        back.contains(
+            "spaModelToJson_ (SpaError_.redactAllForClient ({ m_ | handshake = Nothing }))"
+        ) && back.contains("SpaFfi_.kernel \"Spa_modelToJson\""),
         "the SSR first paint must write the device handshake as Nothing (through \
          `Spa_modelToJson`: `Codec.auto`'s Encodable bound refuses a key type):\n{back}"
     );
@@ -625,8 +652,10 @@ fn a_device_key_field_with_a_server_branch_builds_and_paints_nothing() {
     let front = std::fs::read_to_string(split.join("frontend/src/Main.sky")).unwrap_or_default();
     assert!(
         back.contains("spaSsrModelJson_ : Model -> String")
-            && back.contains("spaModelToJson_ ({ m_ | hs = Nothing })"),
-        "the first-paint encoder is pinned to Model and clears the key:\n{back}\n{log}"
+            && back
+                .contains("spaModelToJson_ (SpaError_.redactAllForClient ({ m_ | hs = Nothing }))"),
+        "the first-paint encoder is pinned to Model, clears the key and redacts \
+         every Error (2daff8eb8):\n{back}\n{log}"
     );
     assert!(
         front.contains("spaModelFromJson_ spaModelBlank_ jsonStr_")
@@ -945,7 +974,7 @@ fn generalises_to_a_real_app_with_msg_args_and_nonprimitive_codecs() {
     );
     // Backend RECONSTRUCTS the Msg with the wire arg, not a bare ctor.
     assert!(
-        back.contains("update (Toggle p.id) m"),
+        find_backend_update(&back, "Toggle", "Toggle p.id", "m").is_some(),
         "backend must reconstruct `update (Toggle p.id) m`:\n{back}"
     );
     // Frontend SENDS the Msg arg.
@@ -1132,7 +1161,7 @@ fn splits_a_multi_module_app_routing_pure_and_effectful_modules() {
         "backend Store must keep the File effect (it runs it server-side)"
     );
     assert!(
-        back.contains("update (Toggle p.id) m"),
+        find_backend_update(&back, "Toggle", "Toggle p.id", "m").is_some(),
         "backend must reconstruct `update (Toggle p.id) m`:\n{back}"
     );
     assert!(
@@ -1631,7 +1660,7 @@ fn wires_a_result_error_payload_through_the_stdlib_error_codec() {
         "the RPC field keeps its `Result Error String` surface type:\n{shared}"
     );
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error SpaCodec_.string)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string)"),
         "the `Result Error String` field must wire to `Codec.result Codec.error Codec.string`:\n{shared}"
     );
     // --- No hand-written codec was needed / copied (the stdlib provides it). ---
@@ -1719,7 +1748,7 @@ fn a_typed_ai_failure_crosses_the_wire_and_is_read_on_the_client() {
     let front = std::fs::read_to_string(out.join("frontend/src/Main.sky")).unwrap();
     let front_shared = std::fs::read_to_string(out.join("frontend/src/Shared.sky")).unwrap();
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error SpaCodec_.string)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string)"),
         "the answer's `Result Error String` must wire through the stdlib Error codec:\n{shared}"
     );
     assert!(
@@ -1812,7 +1841,7 @@ fn auto_derives_a_record_codec_for_a_plain_record_wire_field() {
     );
     // --- The wire field wires through the derived codec (wrapped by Result). ---
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error autoReceiptCodec_)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) autoReceiptCodec_)"),
         "the `Result Error Receipt` field must wire `Codec.result Codec.error autoReceiptCodec_`:\n{shared}"
     );
     // --- The mixed field defaults are sound (String/Int/Maybe/List/nested). ---
@@ -2137,6 +2166,8 @@ main =
             , subscriptions = \_ -> Sub.none
             }
             |> App.withNotFound ()
+            |> App.withClientInput [ "Bump" ]
+            |> App.withPublicRpc [ "Bump" ]
         )
 "#;
 
@@ -3559,9 +3590,8 @@ fn spa_guard_is_enforced_server_side_on_rpc() {
     let guard_at = backend
         .find("case spaGuard_ (Save p.content) mReq of")
         .expect("guard check present");
-    let update_at = backend
-        .find("update (Save p.content) mReq")
-        .expect("update present");
+    let update_at =
+        find_backend_update(&backend, "Save", "Save p.content", "mReq").expect("update present");
     assert!(
         reseed_at < guard_at && guard_at < update_at,
         "fix 5: the request re-seed must precede the guard, and the guard must precede the update:\n{backend}"
@@ -5319,8 +5349,9 @@ fn spa_ssr_db_client_leg_excludes_the_db_caf() {
         "spaSsrResolveModel spaRoutes_ spaNotFound_ model0 req.path",
         "spaSsrSettleFull routed cmd0 update",
         // The first-paint encoder is typed with the app's model (so a field
-        // `init` leaves unconstrained still has a codec element).
-        "SpaCodec_.toJson (SpaCodec_.auto m_) m_",
+        // `init` leaves unconstrained still has a codec element), and every
+        // Error in it is redacted before it reaches the page (2daff8eb8).
+        "SpaCodec_.toJson (SpaCodec_.auto m_) (SpaError_.redactAllForClient (m_))",
         "spaSsrModelJson_ resolved",
     ] {
         assert!(
@@ -5679,7 +5710,7 @@ fn spa_stateless_signed_session_defeats_wire_forgery() {
         "the guard model must override session from the verified cookie:\n{backend}"
     );
     assert!(
-        backend.contains("update (SaveAdmin p.content) mAuth"),
+        find_backend_update(&backend, "SaveAdmin", "SaveAdmin p.content", "mAuth").is_some(),
         "the admin branch must run against the cookie-verified model mAuth, not the wire model:\n{backend}"
     );
     assert!(
@@ -7517,7 +7548,7 @@ fn client_result_perform_wires_task_result_to_client() {
     );
     assert!(
         shared.contains("result : List (Result Error String)")
-            && shared.contains("SpaCodec_.result SpaCodec_.error SpaCodec_.string"),
+            && shared.contains("SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string"),
         "the `Upload` response wire must carry the task RESULT as `result : List (Result Error String)` via `Codec.result`:\n{shared}"
     );
     // The backend RUNS the task and returns its result (never drops the perform).
@@ -8873,6 +8904,8 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
         let _ = std::fs::remove_dir_all(&proj);
         panic!("spa-sub-auth backend never reported listening on :{port}");
     }
+    // The app has a guard (v0.32.6), so every request carries the read-set the
+    // guard needs: `session`, which the backend replaces with the verified cookie.
     let host = format!("Origin: http://127.0.0.1:{port}");
 
     // (1) the live probe that found the defect: text/plain + foreign Origin.
@@ -8881,7 +8914,7 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
         "POST",
         "/_rpc/LogIn",
         &["Content-Type: text/plain", "Origin: https://evil.example"],
-        Some(r#"{"uid":"u1"}"#),
+        Some(r#"{"session":null,"uid":"u1"}"#),
         "5",
     );
     let last_after_forge =
@@ -8896,7 +8929,7 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
             "Origin: https://evil.example",
             "Sec-Fetch-Site: cross-site",
         ],
-        Some(r#"{"uid":"u1"}"#),
+        Some(r#"{"session":null,"uid":"u1"}"#),
         "5",
     );
     // (3) same-origin JSON: works and signs the cookie.
@@ -8909,7 +8942,7 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
             &host,
             "Sec-Fetch-Site: same-origin",
         ],
-        Some(r#"{"uid":"u1"}"#),
+        Some(r#"{"session":null,"uid":"u1"}"#),
         "5",
     );
     let cookie = login
@@ -9658,7 +9691,10 @@ fn client_crypto_seals_and_macs_in_the_client_under_the_opt_in() {
         &[(
             "src/Main.sky",
             "\n            |> App.withClientCrypto)",
-            ")",
+            // On the server, the arms read the model the client sends
+            // (auto-split §7), and keyed crypto on the server needs a guard
+            // or a public listing (v0.32.6: every server effect is guarded).
+            "\n            |> App.withClientInput [ \"Seal\", \"Mac\" ]\n            |> App.withPublicRpc [ \"Seal\", \"Mac\" ])",
         )],
     );
     assert!(
@@ -9716,7 +9752,9 @@ fn a_server_only_function_excludes_only_itself_not_a_same_named_client_function(
     let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let (proj, out, log) = web_app_build("spa-tainted-name-scope", &[]);
     assert!(
-        log.contains("excluded from frontend (server-tainted): Net.send"),
+        log.lines()
+            .any(|l| l.contains("excluded from frontend (server-tainted):")
+                && l.split([':', ',']).any(|n| n.trim() == "Net.send")),
         "the excluded binding is named with its module:\n{log}"
     );
     let front = split_file(&proj, "frontend/src/Main.sky");
@@ -12505,11 +12543,13 @@ fn a_std_app_entry_splits_into_projects_that_compile() {
 }
 
 /// A whole-model server branch whose Model holds an ENUM (a union of nullary
-/// constructors) with no `Codec` is refused, and the refusal names it as an
-/// enum with the `Codec.enum` binding that fixes it. It used to call every bare
-/// union "data-carrying", which an enum is not, and gave no enum codec.
+/// constructors) with no `Codec` crosses the wire: the split writes the
+/// enum's `Codec.enum` itself, each constructor named by its own name. Before
+/// v0.32.6 it was refused with a hint to write that codec by hand, so
+/// `examples/77-demo-expenses` (a server arm reading `model.category`) did not
+/// build for `web:app`, although the same enum inside a record crossed.
 #[test]
-fn a_bare_enum_wire_field_is_refused_as_an_enum() {
+fn a_bare_enum_wire_field_gets_a_generated_enum_codec() {
     let src = "module Main exposing (main)\n\n\
          import Sky.Core.Prelude exposing (..)\n\
          import Sky.Core.Task as Task\n\
@@ -12543,18 +12583,155 @@ fn a_bare_enum_wire_field_is_refused_as_an_enum() {
         .output()
         .expect("run sky spa-split");
     let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        out.status.success(),
+        "a bare enum on the wire must get a generated Codec.enum, not a refusal:\n{err}"
+    );
+    let sources = split_sources(&proj.join(".split"));
+    assert!(
+        sources.values().any(
+            |s| s.contains("SpaCodec_.enum [ ( Home, \"Home\" ), ( Settings, \"Settings\" ) ]")
+        ),
+        "the generated wire module must carry the enum codec with every constructor"
+    );
+    for leg in ["backend", "frontend"] {
+        if let Err(e) = project::emit_example_source(&repo_root(), &proj.join(".split").join(leg)) {
+            let _ = std::fs::remove_dir_all(&proj);
+            panic!("the split's {leg} must compile:\n{e}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&proj);
+}
+
+/// `examples/77-demo-expenses` builds for `--target web:app`, as its docs say.
+/// It failed on three split defects, each fixed in v0.32.6:
+///   1. the server arm `Submit` reads `model.category`, an enum with no
+///      `Codec`: refused (now a generated `Codec.enum`, see
+///      `a_bare_enum_wire_field_gets_a_generated_enum_codec`);
+///   2. the follow-up `Changed` carries `List Expense`, and the project's own
+///      `Expense.codec` was not matched, because the solver expands the record
+///      alias in `Codec Expense` but leaves the wire field nominal: the split
+///      fell back to `Codec.auto`, which has no blank for the `Money` field;
+///   3. the app publishes (push mode), and a push-mode backend left out the
+///      client-result branches (`Decide`, `Changed`): the handler answered
+///      `{}` for a `{ result }` response, so the backend did not build, and the
+///      branch's `Cmd.perform` task would not have run.
+#[test]
+fn demo_expenses_builds_for_web_app() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let proj = scratch();
+    let _ = std::fs::remove_dir_all(&proj);
+    copy_tree(&repo_root().join("examples/77-demo-expenses"), &proj);
+    let out = Command::new(SKY)
+        .args(["check", "--target", "web:app", "src/Main.sky"])
+        .current_dir(&proj)
+        .output()
+        .expect("run sky check");
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let split = proj.join(".skyapp/check-web-app/.split/backend/src");
+    let shared = std::fs::read_to_string(split.join("Shared.sky")).unwrap_or_default();
+    let backend = std::fs::read_to_string(split.join("Main.sky")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&proj);
     assert!(
-        !out.status.success(),
-        "a bare enum on the wire must be refused"
+        out.status.success(),
+        "77-demo-expenses must build for web:app:\n{log}"
     );
     assert!(
-        err.contains("an enum included") && err.contains("Codec.enum"),
-        "the refusal must name the enum and its codec:\n{err}"
+        shared.contains("SpaCodec_.enum [ ( SpaTy_Expense_.Travel, \"Travel\" )"),
+        "the enum field `category` gets a generated Codec.enum"
     );
     assert!(
-        !err.contains("data-carrying"),
-        "an enum is not a data-carrying union:\n{err}"
+        shared.contains("(SpaCodec_.list SpaTy_Expense_.codec)"),
+        "a `List Expense` wire field uses the project's own `Expense.codec`"
+    );
+    let decide = backend
+        .split("\ndecideHandler req =")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n\n").next())
+        .unwrap_or("");
+    assert!(
+        decide.contains("spaRunPerform_ cmd") && decide.contains("{ result = result }"),
+        "the push-mode client-result handler runs the task and answers its result:\n{decide}"
+    );
+}
+
+/// A push-mode app (one arm publishes, the app subscribes) settles a
+/// server-internal chain inside the RPC, as an app without push does, and
+/// hands what the settled chain left to the broker. Before v0.32.6 push mode
+/// left chaining out: `Ship`'s handler never ran its `Cmd.perform` (the broker
+/// ignores a perform), so the server-internal `Shipped` never ran and its
+/// write (`note`) was lost with no error.
+#[test]
+fn a_push_mode_chain_settles_and_publishes_its_residual() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let proj = scratch();
+    let _ = std::fs::remove_dir_all(&proj);
+    copy_tree(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spa-server-chain"),
+        &proj,
+    );
+    let main = proj.join("src/Main.sky");
+    let src = std::fs::read_to_string(&main).unwrap();
+    let src = src
+        .replace(
+            "( { model | count = model.count + 1 }, Cmd.none )",
+            "( { model | count = model.count + 1 }, Cmd.publish \"notes\" \"bump\" )",
+        )
+        .replace(
+            "subscriptions _ =\n    Sub.none",
+            "subscriptions _ =\n    Sub.subscribeTopic \"notes\" (\\_ -> Bump)",
+        );
+    assert!(
+        src.contains("Cmd.publish \"notes\" \"bump\"") && src.contains("Sub.subscribeTopic"),
+        "the fixture edit must apply"
+    );
+    std::fs::write(&main, src).unwrap();
+    let out = Command::new(SKY)
+        .args(["spa-split", "src/Main.sky", "--out", ".split"])
+        .current_dir(&proj)
+        .output()
+        .expect("run sky spa-split");
+    let backend =
+        std::fs::read_to_string(proj.join(".split/backend/src/Main.sky")).unwrap_or_default();
+    let ship = backend
+        .split("\nshipHandler req =")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n\n").next())
+        .unwrap_or("")
+        .to_string();
+    let built = if out.status.success() {
+        ["backend", "frontend"]
+            .iter()
+            .map(|leg| project::emit_example_source(&repo_root(), &proj.join(".split").join(leg)))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|_| ())
+    } else {
+        Ok(())
+    };
+    let _ = std::fs::remove_dir_all(&proj);
+    assert!(
+        out.status.success(),
+        "spa-split must succeed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if let Err(e) = built {
+        panic!("the split must compile:\n{e}");
+    }
+    assert!(
+        ship.contains("spaChainSettle_ m2 cmd update"),
+        "the push-mode `Ship` handler must settle its chain:\n{ship}"
+    );
+    assert!(
+        ship.contains("spaInterpretPublish spaBroker cmdPush_"),
+        "it publishes the settled chain's residual (the continuation's publish):\n{ship}"
+    );
+    assert!(
+        ship.contains("mFinal.note"),
+        "it answers the continuation's write from the settled model:\n{ship}"
     );
 }
 
@@ -12802,6 +12979,7 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withNotFound ()
+        |> App.withPublicRpc [ "Refresh" ]
 
 
 main =

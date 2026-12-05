@@ -102,3 +102,35 @@ func TestWasmInitiatorTalksToNativeResponder(t *testing.T) {
 		t.Fatalf("transport reply = %q, want pong:ping:%s", pt, myPub)
 	}
 }
+
+// The hybrid IKhfs handshake (Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256,
+// `Noise.initiatorHybrid`) runs in the wasm client too: X-Wing (crypto/mlkem,
+// crypto/sha3) is pure Go, and the native responder completes it.
+func TestWasmHybridInitiatorTalksToNativeResponder(t *testing.T) {
+	base := os.Getenv("SKY_NOISE_SERVER")
+	pubHex := os.Getenv("SKY_NOISE_SERVER_PUB")
+	if base == "" || pubHex == "" {
+		t.Fatal("SKY_NOISE_SERVER / SKY_NOISE_SERVER_PUB are not set: run this through rt/noise_wasm_interop_test.go")
+	}
+	pubBytes, err := hex.DecodeString(pubHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverPub := ok(t, rt.Kx_publicKeyFromBytes(string(pubBytes)))
+	myKey := run(t, rt.Kx_generate(nil))
+	hs := run(t, rt.Noise_initiatorHybrid("SHA256", myKey, serverPub, "sky wasm hybrid"))
+
+	hs, m0 := pair(t, rt.Noise_writeMessage("hybrid hello", hs))
+	m1 := post(t, base+"/hybrid-handshake", m0)
+	hs, p1 := pair(t, rt.Noise_readMessage(m1, hs))
+	if p1 != "hybrid welcome" {
+		t.Fatalf("responder payload = %q, want hybrid welcome", p1)
+	}
+	tr := ok(t, rt.Noise_transport(hs))
+	tr, c := pair(t, rt.Noise_encrypt("ping", tr))
+	reply := post(t, base+"/hybrid-message", c)
+	_, pt := pair(t, rt.Noise_decrypt(reply, tr))
+	if pt != "pong:ping" {
+		t.Fatalf("transport reply = %q, want pong:ping", pt)
+	}
+}

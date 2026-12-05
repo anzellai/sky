@@ -229,6 +229,7 @@ func (s *spaModelFieldSnapshot) persistencePlan(exclude, protected []string, cap
 }
 
 func (s *spaModelFieldSnapshot) storedFields(exclude, protected []string) []int {
+	StackGuard()
 	indices := make([]int, 0, len(s.fields))
 	removed := false
 	for i, field := range s.fields {
@@ -442,6 +443,6 @@ func spaFieldsNullProjection(s *spaModelFieldSnapshot, protected []string) (stri
 			}
 		}
 	}
-	raw, err := json.Marshal(fields)
+	raw, err := json.Marshal(stackShallow(fields))
 	return string(raw), err == nil
 }

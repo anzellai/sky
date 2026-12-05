@@ -69,6 +69,41 @@
 //! release that has the change, the ledger empties), an entry for a project
 //! the gate does not build, and an entry two times.
 //!
+//! **Rule entries.** An emission change that rewrites one expression shape
+//! everywhere (thousands of lines across every project) is accepted by a named
+//! RULE instead of one entry per line: an `[[accept]]` entry with `rule`,
+//! `project = "*"` and `file = "*"`, and no `old` / `new`. A changed line pair
+//! passes the rule only when the rule's inverse rewrite turns the tree's line
+//! back into the base's line exactly, and at least one rewrite was made. The
+//! one rule, `checked-int-ops` (v0.32.6), reads `rt.AddInt(a, b)`,
+//! `rt.SubInt(a, b)`, `rt.MulInt(a, b)` and `rt.NegInt(a)` back as the native
+//! `(a + b)`, `(a - b)`, `(a * b)` and `(0 - a)` the base emitted for Int
+//! arithmetic ([`undo_checked_int`]). The second, `spa-rpc-route-limit`
+//! (v0.32.6), reads a generated Sky.Spa `/_rpc/<Msg>` route back without the
+//! request limit the split now pipes into it: the Sky line
+//! `SpaServer_.rpc "POST /_rpc/<Msg>" h |> SpaServer_.withMaxBody <n>` (or
+//! `|> SpaServer_.withMaxUpload (<n>)`) and the Go call
+//! `rt.Server_withMaxBody(any(<n>), rt.Server_rpc(any("POST /_rpc/<Msg>"), …))`
+//! (or `rt.Server_withMaxUpload`) ([`undo_rpc_route_limit`]). The third,
+//! `spa-error-redact` (v0.32.6), reads an `Error` on the Sky.Spa wire back as
+//! `Codec.error` without `Error.redactForClient`, a guard refusal without it,
+//! and the Sky.Spa wire hash (which follows the wire codecs) as the base's
+//! ([`undo_spa_error_redact`], [`same_but_wire_hash`]). It is the one rule that
+//! may also ADD lines: the declarations [`rule_additions`] names (the Go
+//! functions of `Error.redactForClient` and `Codec.map`, and the generated
+//! `import Sky.Core.Error as SpaError_`), each only where the base has no such
+//! declaration. The fourth, `recursion-depth-guard` (v0.32.6), reads the
+//! recursion depth guard back: it removes the public wrapper of each guarded
+//! function, each `rt.RecGuard(__skyDepth)` statement and a recursive `let`
+//! group's twin declaration and wrapper ([`strip_rec_guard_lines`]), and reads
+//! the twin `F__skyrec(…, __skyDepth int)` and each `(__skyDepth + 1)` call
+//! back as the base's `F` ([`undo_rec_guard`]). The `stack-guard` rule also
+//! removes each leaf twin `F__skyleaf` declaration ([`strip_leaf_twins`]) and
+//! reads each call of one back as the call of `F` ([`undo_stack_guard`]). On
+//! one changed line the rules
+//! compose. A rule entry no
+//! compared file used fails as unused.
+//!
 //! **The FFI examples.** Their generated surface (`sky-ffi/`, `.skydeps/`) is
 //! gitignored. A project that declares a dependency and has no surface FAILS,
 //! naming the `(cd <dir> && sky install)` that fixes it; `--install` runs that
@@ -121,6 +156,10 @@ struct Project {
     source: PathBuf,
     /// The sub-directory of the copy that `sky build` runs in.
     sub: Option<&'static str>,
+    /// The source the base compiler builds, when it differs from `source`:
+    /// a generated app without the builders the base does not know
+    /// ([`base_variant`]).
+    base_source: Option<PathBuf>,
 }
 
 /// The outcome of a run.
@@ -382,6 +421,7 @@ fn projects(root: &Path, scratch: &Path) -> (Vec<Project>, Vec<String>) {
             label: format!("examples/{n}"),
             source: examples.join(&n),
             sub: None,
+            base_source: None,
         });
     }
     for (n, entries) in MANUAL_SPLIT {
@@ -390,6 +430,7 @@ fn projects(root: &Path, scratch: &Path) -> (Vec<Project>, Vec<String>) {
                 label: format!("examples/{n}/{sub}"),
                 source: examples.join(n),
                 sub: Some(sub),
+                base_source: None,
             });
         }
     }
@@ -405,11 +446,13 @@ fn projects(root: &Path, scratch: &Path) -> (Vec<Project>, Vec<String>) {
             point_free: false,
             tuple_results: false,
         };
-        match bench_app::write(params, &dir) {
-            Ok(_) => out.push(Project {
+        let base_dir = scratch.join("gen").join(format!("bench-spa-{n}-base"));
+        match bench_app::write(params, &dir).and_then(|_| base_variant(&dir, &base_dir)) {
+            Ok(()) => out.push(Project {
                 label: format!("bench-spa-{n}"),
                 source: dir,
                 sub: None,
+                base_source: Some(base_dir),
             }),
             Err(e) => problems.push(format!("bench-spa-{n}: bench-gen: {e}")),
         }
@@ -489,9 +532,11 @@ fn compare(
     used: &mut [bool],
 ) -> Result<(usize, usize), String> {
     let work = scratch.join("work").join(p.label.replace('/', "__"));
-    let run = |sky: &Path| -> Result<(Option<i32>, BTreeMap<String, Vec<u8>>, String), String> {
+    let run = |sky: &Path,
+               source: &Path|
+     -> Result<(Option<i32>, BTreeMap<String, Vec<u8>>, String), String> {
         let _ = std::fs::remove_dir_all(&work);
-        copy_tree(&p.source, &work).map_err(|e| format!("copy: {e}"))?;
+        copy_tree(source, &work).map_err(|e| format!("copy: {e}"))?;
         let dir = match p.sub {
             Some(s) => work.join(s),
             None => work.clone(),
@@ -499,8 +544,9 @@ fn compare(
         let (code, log) = build(sky, &dir, &scratch.join("build.log"))?;
         Ok((code, collect(&work)?, log))
     };
-    let (base_code, base_files, base_log) = run(base)?;
-    let (head_code, head_files, head_log) = run(head)?;
+    let (base_code, base_files, base_log) =
+        run(base, p.base_source.as_deref().unwrap_or(&p.source))?;
+    let (head_code, head_files, head_log) = run(head, &p.source)?;
     let _ = std::fs::remove_dir_all(&work);
     if base_code != head_code {
         return Err(format!(
@@ -532,7 +578,10 @@ fn compare(
         }
     }
     for k in head_files.keys().filter(|k| !base_files.contains_key(*k)) {
-        diffs.push(format!("only the tree wrote {k}"));
+        match added_file(&p.label, k, ledger) {
+            Some(j) => used[j] = true,
+            None => diffs.push(format!("only the tree wrote {k}")),
+        }
     }
     if diffs.is_empty() {
         return Ok((head_files.len(), accepted_lines));
@@ -621,6 +670,54 @@ const NOT_COPIED: &[&str] = &[
     ".skydata",
     "node_modules",
 ];
+
+/// The `Std.App` builders new since [`BASE_TAG`] that the generated Sky.Spa
+/// bench app declares. The base compiler's client build refuses a builder it
+/// does not know, and it needs none of these declarations (v0.32.6 made a
+/// guard or `withPublicRpc` mandatory for a server arm, P10b). So the base
+/// builds the same app without these lines, and the tree's extra emission
+/// for them must still pass the ledger.
+pub const BASE_UNKNOWN_BUILDERS: &[&str] = &["App.withPublicRpc", "App.withClientInput"];
+
+/// Write `base_dir`: a copy of the generated app `dir` whose `src/Main.sky`
+/// has no `|> <builder> [...]` line for a [`BASE_UNKNOWN_BUILDERS`] builder.
+/// Fails when such a line is missing, so the variant cannot silently equal
+/// the source.
+fn base_variant(dir: &Path, base_dir: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_dir_all(base_dir);
+    copy_tree(dir, base_dir).map_err(|e| format!("copy: {e}"))?;
+    let main = base_dir.join("src").join("Main.sky");
+    let text = std::fs::read_to_string(&main).map_err(|e| format!("{}: {e}", main.display()))?;
+    let (kept, dropped) = drop_builder_lines(&text, BASE_UNKNOWN_BUILDERS);
+    if dropped != BASE_UNKNOWN_BUILDERS.len() {
+        return Err(format!(
+            "{}: expected one line for each of {} to drop, dropped {dropped}",
+            main.display(),
+            BASE_UNKNOWN_BUILDERS.join(", ")
+        ));
+    }
+    std::fs::write(&main, kept).map_err(|e| format!("{}: {e}", main.display()))
+}
+
+/// `text` without its `|> <builder> ...` lines, and how many it dropped.
+pub fn drop_builder_lines(text: &str, builders: &[&str]) -> (String, usize) {
+    let mut out = String::with_capacity(text.len());
+    let mut dropped = 0;
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        let named = t.strip_prefix("|> ").is_some_and(|rest| {
+            builders
+                .iter()
+                .any(|b| rest.strip_prefix(b).is_some_and(|r| r.starts_with(' ')))
+        });
+        if named {
+            dropped += 1;
+        } else {
+            out.push_str(line);
+        }
+    }
+    (out, dropped)
+}
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
@@ -935,6 +1032,37 @@ fn ensure_tag(root: &Path, notes: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// Patches to the [`BASE_TAG`] compiler's source that let it carry `HEAD`'s
+/// runtime at all. Each is `(file, old, new, reason)`; `old` must occur
+/// exactly once in the base, or the build fails naming it. None may change
+/// what the base emits: they change only which runtime files it copies.
+pub const BASE_PATCHES: &[(&str, &str, &str, &str)] = &[(
+    "rust/crates/project/src/build.rs",
+    "} else if name_s.ends_with(\".go\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
+    "} else if name_s.ends_with(\".go\") || name_s.ends_with(\".s\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
+    "v0.32.6 C4: rt/stackhi reads the stack bound in Go assembly (stackhi_<arch>.s). \
+     The base copies only .go runtime files, so every app it built failed with \
+     `missing function body`. The tree copies both (project::build::is_rt_source).",
+)];
+
+/// Apply [`BASE_PATCHES`] to the base worktree at `src`.
+fn apply_base_patches(src: &Path) -> Result<(), String> {
+    for (file, old, new, _) in BASE_PATCHES {
+        let p = src.join(file);
+        let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let n = text.matches(old).count();
+        if n != 1 {
+            return Err(format!(
+                "base patch for {file}: the text to replace occurs {n} time(s) in {BASE_TAG}, \
+                 expected exactly 1"
+            ));
+        }
+        std::fs::write(&p, text.replacen(old, new, 1))
+            .map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    Ok(())
+}
+
 /// The [`BASE_TAG`] compiler built with `HEAD`'s [`EMBED_TREES`] overlaid.
 ///
 /// `rust/crates/ffi/build.rs` stages the embedded runtime and stdlib from the
@@ -966,6 +1094,9 @@ fn build_base(root: &Path) -> Result<(PathBuf, String), String> {
         let id = git(root, &["rev-parse", &format!("HEAD:{t}")], &[])?;
         key.push(id.trim().chars().take(12).collect::<String>());
     }
+    // The patch level of [`BASE_PATCHES`] is part of the key, so a base built
+    // before a patch was added is never reused.
+    key.push(format!("p{}", BASE_PATCHES.len()));
     let key = key.join("-");
     let cache = cache_root()?.join(format!("{BASE_TAG}-overlay"));
     let bin_dir = cache.join("bin");
@@ -1007,6 +1138,7 @@ fn build_base(root: &Path) -> Result<(PathBuf, String), String> {
                 extra
             ));
         }
+        apply_base_patches(&src)?;
         let log = cache.join("build.log");
         let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
@@ -1117,6 +1249,1236 @@ pub struct Accept {
     pub old: LineMatch,
     pub new: LineMatch,
     pub reason: String,
+    /// A rule entry ([`RULES`]): `project` and `file` are `*`, and `old` /
+    /// `new` are unused.
+    pub rule: Option<String>,
+    /// `added = "true"`: the tree writes `file` and the base does not (a new
+    /// output of the tree's compiler). `old` / `new` are unused, `project`
+    /// names one project.
+    pub added: bool,
+}
+
+/// The rules an `[[accept]]` entry may name.
+pub const RULES: &[&str] = &[
+    "checked-int-ops",
+    "spa-rpc-route-limit",
+    "spa-error-redact",
+    "recursion-depth-guard",
+    "stack-guard",
+    "spa-security-boot",
+    "spa-forge-arm",
+];
+
+/// The Go declarations the v0.32.6 Sky.Spa security boot step brings into a
+/// split backend: `spaServerConfig_` (P10b, 38c351888) runs
+/// `App.applySecurity` with the app's `App.withPublicRpc` /
+/// `App.withClientInput` (PB, eda6959b9), and that reaches these `Std.App`,
+/// `Sky.Config`, `Std.Admission`, `Std.Html.Document` and
+/// `Std.Live.Console` declarations, which the base never emits. Measured on
+/// the generated bench Sky.Spa app. Each name is stripped only where the base
+/// does not declare it.
+pub const SPA_SECURITY_BOOT_DECLS: &[&str] = &[
+    "Sky_Config_Database",
+    "Sky_Config_Database_Sqlite_V",
+    "Sky_Config_Database_Postgres_V",
+    "Sky_Config_Database_Sqlite",
+    "Sky_Config_Database_Postgres",
+    "Sky_Config_LogFormat",
+    "Sky_Config_LogLevel",
+    "Sky_Config_Telemetry",
+    "Sky_Config_Telemetry_Otlp_V",
+    "Sky_Config_Telemetry_Otlp",
+    "Std_Admission_Decision",
+    "Std_Admission_Decision_Admit",
+    "Std_Admission_Decision_Throttle",
+    "Std_Admission_Decision_Shed",
+    "Std_Admission_Load_R",
+    "Std_Admission_Load",
+    "Std_Admission_Policy",
+    "Std_Admission_Policy_Policy",
+    "Std_Admission_RouteClass",
+    "Std_App_App",
+    "Std_App_App_App",
+    "Std_App_BaseConfig_R",
+    "Std_App_BaseConfig",
+    "Std_App_Config",
+    "Std_App_Config_WebConfig",
+    "Std_App_Config_DesktopConfig",
+    "Std_App_Config_TabletConfig",
+    "Std_App_Config_MobileConfig",
+    "Std_App_Config_TerminalConfig",
+    "Std_App_DesktopOpts_R",
+    "Std_App_DesktopOpts",
+    "Std_App_DurableWiring_R",
+    "Std_App_DurableWiring",
+    "Std_App_MobileOpts_R",
+    "Std_App_MobileOpts",
+    "Std_App_SessionTransport",
+    "Std_App_TerminalOpts_R",
+    "Std_App_TerminalOpts",
+    "Std_App_ViewImpl",
+    "Std_App_ViewImpl_ViewUi",
+    "Std_App_ViewImpl_ViewHtml",
+    "Std_App_ViewImpl_ViewString",
+    "Std_App_WebOpts_R",
+    "Std_App_WebOpts",
+    "Std_Html_Document_Attribute",
+    "Std_Html_Document_Attribute_Attribute",
+    "Std_Live_Console_Identity_R",
+    "Std_Live_Console_Identity",
+    "Main_spaServerConfig___caf",
+    "Main_spaServerConfig___cafInit",
+    "Main_spaServerConfig_",
+    "Std_App_withPublicRpc",
+    "Std_App_withSecurity_",
+    "Std_App_webDefaults__caf",
+    "Std_App_webDefaults__cafInit",
+    "Std_App_webDefaults",
+    "Std_App_withClientInput",
+    "Std_App_applySecurity",
+    "Std_App_securityIn_",
+    // Its depth twin, stripped only where the base has no securityIn_ at
+    // all (recursion-depth-guard removes the wrapper and reads the twin back
+    // where the base has the function).
+    "Std_App_securityIn___skyrec",
+    "Std_App_securityBlank___caf",
+    "Std_App_securityBlank___cafInit",
+    "Std_App_securityBlank_",
+    "Std_App_cli",
+    "Std_App_noDurableWiring__caf",
+    "Std_App_noDurableWiring__cafInit",
+    "Std_App_noDurableWiring",
+    "Std_App_baseDefaults__caf",
+    "Std_App_baseDefaults__cafInit",
+    "Std_App_baseDefaults",
+];
+
+/// The Sky lines of the security boot step: the generated declaration (in
+/// the synthesised app and the split backend) and the two builders the app
+/// itself declares (the bench app's `src/Main.sky`).
+const SPA_SECURITY_BOOT_SKY_DECL: &str = "spaServerConfig_ =";
+const SPA_SECURITY_BOOT_SKY_BUILDERS: &[&str] =
+    &["|> App.withPublicRpc [", "|> App.withClientInput ["];
+
+/// The top-level Go name a line declares or registers, when it is one of
+/// [`SPA_SECURITY_BOOT_DECLS`]: `func N(`, `func N[`, `func (N) …`,
+/// `func (v N) …`, `type N …`, `var N …`, and a one-line `func init()` that
+/// registers N (`"main.N"`, `RegisterEnum("N"`, `RegisterGobType(N{}` or
+/// `N[any]{}`).
+fn security_boot_decl(line: &str) -> Option<&'static str> {
+    let ident = |r: &str| -> String {
+        r.chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect()
+    };
+    let named = if let Some(r) = line.strip_prefix("func init() { ") {
+        if let Some(i) = r.find("\"main.") {
+            ident(&r[i + 6..])
+        } else if let Some(i) = r.find("RegisterEnum(\"") {
+            ident(&r[i + 14..])
+        } else if let Some(i) = r.find("RegisterGobType(") {
+            ident(&r[i + 16..])
+        } else {
+            return None;
+        }
+    } else if let Some(r) = line.strip_prefix("func (") {
+        let inner = r.split(')').next().unwrap_or("");
+        ident(inner.rsplit(' ').next().unwrap_or(""))
+    } else if let Some(r) = line
+        .strip_prefix("func ")
+        .or_else(|| line.strip_prefix("type "))
+        .or_else(|| line.strip_prefix("var "))
+    {
+        ident(r)
+    } else {
+        return None;
+    };
+    SPA_SECURITY_BOOT_DECLS
+        .iter()
+        .copied()
+        .find(|n| *n == named)
+}
+
+/// The enum type a `const (` block at `lines[i]` declares (its first member
+/// line is `\t<T>_<Ctor> <T> = iota`), when it is one of
+/// [`SPA_SECURITY_BOOT_DECLS`].
+fn security_boot_const(lines: &[&str], i: usize) -> Option<&'static str> {
+    if lines[i] != "const (" {
+        return None;
+    }
+    let first = lines.get(i + 1)?.trim();
+    let ty = first.split(' ').nth(1)?;
+    first
+        .ends_with(" = iota")
+        .then(|| SPA_SECURITY_BOOT_DECLS.iter().copied().find(|n| *n == ty))
+        .flatten()
+}
+
+/// Remove the security boot step's additions from a tree file (Go or Sky):
+/// each declaration of [`SPA_SECURITY_BOOT_DECLS`] that `base` does not
+/// declare (a whole block up to its closing `}` / `)` at column 0), the Sky
+/// `spaServerConfig_ =` declaration and the app's `withPublicRpc` /
+/// `withClientInput` builder lines, where `base` has none of them. A run of
+/// removed lines takes the blank lines that follow it, so the blank lines
+/// before it separate the kept neighbours as in the base. True when it removed
+/// any.
+pub fn strip_security_boot(base: &str, lines: &mut Vec<&str>) -> bool {
+    let base_lines: Vec<&str> = base.lines().collect();
+    let base_names: std::collections::BTreeSet<&str> = (0..base_lines.len())
+        .filter_map(|i| {
+            security_boot_const(&base_lines, i).or_else(|| security_boot_decl(base_lines[i]))
+        })
+        .collect();
+    let base_declares = |n: &str| base_names.contains(n);
+    let sky_decl_in_base = base.lines().any(|l| l == SPA_SECURITY_BOOT_SKY_DECL);
+    let builders_in_base = base.lines().any(|l| {
+        SPA_SECURITY_BOOT_SKY_BUILDERS
+            .iter()
+            .any(|b| l.trim_start().starts_with(b))
+    });
+    // The length of the block a strippable line starts, else 0.
+    let block = |ls: &[&str], i: usize| -> usize {
+        let l = ls[i];
+        if let Some(n) = security_boot_const(ls, i).or_else(|| security_boot_decl(l)) {
+            // A depth twin goes only with its function: where the base has the
+            // function, the twin is read back by recursion-depth-guard.
+            if base_declares(n) || base_declares(n.trim_end_matches("__skyrec")) {
+                return 0;
+            }
+            if l.ends_with('{') || l.ends_with('(') {
+                return ls[i..]
+                    .iter()
+                    .position(|x| *x == "}" || *x == ")")
+                    .map_or(0, |e| e + 1);
+            }
+            return 1;
+        }
+        if l == SPA_SECURITY_BOOT_SKY_DECL && !sky_decl_in_base {
+            return 1 + ls[i + 1..]
+                .iter()
+                .take_while(|x| x.starts_with(' ') && !x.trim().is_empty())
+                .count();
+        }
+        if !builders_in_base
+            && SPA_SECURITY_BOOT_SKY_BUILDERS
+                .iter()
+                .any(|b| l.trim_start().starts_with(b))
+        {
+            return 1;
+        }
+        0
+    };
+    let before = lines.len();
+    let mut out: Vec<&str> = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let n = block(lines, i);
+        if n == 0 {
+            out.push(lines[i]);
+            i += 1;
+            continue;
+        }
+        // A builder line sits inside the app's pipeline: it takes no blank
+        // line with it.
+        if SPA_SECURITY_BOOT_SKY_BUILDERS
+            .iter()
+            .any(|b| lines[i].trim_start().starts_with(b))
+        {
+            i += 1;
+            continue;
+        }
+        // A run: removable blocks and the blank lines between and after them.
+        let mut j = i + n;
+        loop {
+            let mut k = j;
+            while k < lines.len() && lines[k].is_empty() {
+                k += 1;
+            }
+            let m = if k < lines.len() { block(lines, k) } else { 0 };
+            if m == 0 {
+                j = k;
+                break;
+            }
+            j = k + m;
+        }
+        i = j;
+    }
+    *lines = out;
+    lines.len() != before
+}
+
+/// `line` without the security boot step's call in the boot sequence
+/// (`spaServerConfig_, ` in Sky, `Main_spaServerConfig_(), ` in Go) and, on
+/// the `rt.RegisterSkyGobTypes` line, without the `<T>{}` entries of the
+/// [`SPA_SECURITY_BOOT_DECLS`] types, as the base emitted it; `None` when it
+/// has none.
+pub fn undo_security_boot(line: &str) -> Option<String> {
+    let mut out = line.to_string();
+    for x in ["Main_spaServerConfig_(), ", "spaServerConfig_, "] {
+        out = out.replace(x, "");
+    }
+    if out.starts_with("func init() { rt.RegisterSkyGobTypes([]any{") {
+        for n in SPA_SECURITY_BOOT_DECLS {
+            out = out.replace(&format!(", {n}{{}}"), "");
+            out = out.replace(&format!("{{{n}{{}}, "), "{");
+        }
+    }
+    (out != line).then_some(out)
+}
+
+/// The statement the v0.32.6 C4 stack byte guard puts at the entry of a
+/// function or closure (`lower/src/lower/rec_depth.rs`, `guard_stack`).
+const STACK_GUARD_STMT: &str = "rt.StackGuard()";
+
+/// The suffix of the unguarded copy of a function that a call with leaf
+/// function arguments goes to (`lower/src/lower/rec_depth.rs`, `LEAF_SUFFIX`).
+const LEAF_SUFFIX: &str = "__skyleaf";
+
+/// `line` without the inline stack guard of a one-line closure
+/// (`{ rt.StackGuard(); return … }`) and with each call of a leaf twin
+/// (`F__skyleaf(`) read back as the call of `F`, as the base emitted it;
+/// `None` when it has neither.
+pub fn undo_stack_guard(line: &str) -> Option<String> {
+    let inline = format!("{STACK_GUARD_STMT}; ");
+    let twin_call = format!("{LEAF_SUFFIX}(");
+    if !line.contains(&inline) && !line.contains(&twin_call) {
+        return None;
+    }
+    let out = line.replace(&inline, "").replace(&twin_call, "(");
+    if out.contains(LEAF_SUFFIX) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Remove each leaf twin declaration `func F__skyleaf(…) R {` … `}` (a whole
+/// block to the first line that is `}`, or one line when the declaration
+/// closes on its own line) and the empty line after it; where no empty line
+/// follows, the empty line before it goes, so the neighbours are separated as
+/// in the base. A twin is an unguarded copy of `F` the base never had. True
+/// when it removed any.
+pub fn strip_leaf_twins(lines: &mut Vec<&str>) -> bool {
+    let before = lines.len();
+    let mut i = 0;
+    while i < lines.len() {
+        let is_twin = lines[i]
+            .strip_prefix("func ")
+            .and_then(|r| r.split_once('('))
+            .is_some_and(|(n, _)| n.ends_with(LEAF_SUFFIX) && !n.contains(' '));
+        if !is_twin {
+            i += 1;
+            continue;
+        }
+        let end = if lines[i].ends_with('{') {
+            match lines[i..].iter().position(|l| *l == "}") {
+                Some(len) => i + len + 1,
+                None => break,
+            }
+        } else {
+            i + 1
+        };
+        if lines.get(end).is_some_and(|l| l.is_empty()) {
+            lines.drain(i..end + 1);
+        } else if i > 0 && lines[i - 1].is_empty() {
+            lines.drain(i - 1..end);
+            i -= 1;
+        } else {
+            lines.drain(i..end);
+        }
+    }
+    lines.len() != before
+}
+
+/// Remove every whole line that is only the stack guard statement (the entry
+/// of a multi-line function or closure). True when it removed any.
+pub fn strip_stack_guard_lines(lines: &mut Vec<&str>) -> bool {
+    let before = lines.len();
+    lines.retain(|l| l.trim() != STACK_GUARD_STMT);
+    lines.len() != before
+}
+
+/// Does `rule` accept the base line `old` becoming the tree line `new`?
+pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
+    match rule {
+        "checked-int-ops" => undo_checked_int(new).is_some_and(|u| u == old),
+        "spa-rpc-route-limit" => undo_rpc_route_limit(new).is_some_and(|u| u == old),
+        "recursion-depth-guard" => undo_rec_guard(new).is_some_and(|u| u == old),
+        "stack-guard" => undo_stack_guard(new).is_some_and(|u| u == old),
+        "spa-security-boot" => undo_security_boot(new).is_some_and(|u| u == old),
+        "spa-forge-arm" => undo_spa_forge_arm(new).is_some_and(|u| u == old),
+        "spa-error-redact" => {
+            let undone = undo_spa_error_redact(new);
+            match undone {
+                // The two lambdas the redaction adds take two generated
+                // binder numbers, so the binders after them on the line move.
+                Some(u) => same_binders(old, &u),
+                None => new != old && same_but_wire_hash(old, new),
+            }
+        }
+        _ => false,
+    }
+}
+
+/// The inverse rewrite of `rule` on one tree line, `None` when it changes
+/// nothing. `spa-error-redact`'s wire hash is not a rewrite: it is compared
+/// by [`same_but_wire_hash`].
+fn rule_undo(rule: &str, line: &str) -> Option<String> {
+    match rule {
+        "checked-int-ops" => undo_checked_int(line),
+        "spa-rpc-route-limit" => undo_rpc_route_limit(line),
+        "spa-error-redact" => undo_spa_error_redact(line),
+        "recursion-depth-guard" => undo_rec_guard(line),
+        "stack-guard" => undo_stack_guard(line),
+        "spa-security-boot" => undo_security_boot(line),
+        "spa-forge-arm" => undo_spa_forge_arm(line),
+        _ => None,
+    }
+}
+
+/// The declarations a rule may add: Go functions (by name, a whole top-level
+/// `func NAME(` block) and exact lines. Only `spa-error-redact` adds any.
+pub fn rule_additions(rule: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    match rule {
+        "spa-error-redact" => (
+            &[
+                "Sky_Core_Error_redactForClient",
+                "Sky_Core_Error_isInternalKind_",
+                "Sky_Core_Error_internalDetails_",
+                "Sky_Core_Error_keptDetails_",
+                "Sky_Core_Error_redactAllForClient",
+                "Std_Codec_map_",
+            ],
+            &["import Sky.Core.Error as SpaError_"],
+        ),
+        _ => (&[], &[]),
+    }
+}
+
+/// `line` with v0.32.6's client redaction of an `Error` removed, as the base
+/// emitted it; `None` when there is none.
+///
+/// * Sky: `(SpaCodec_.map (\spaErr_ -> spaErr_) SpaError_.redactForClient
+///   SpaCodec_.error)` is `SpaCodec_.error`, and
+///   `(SpaError_.redactForClient ge)` in a guard refusal is `ge`.
+/// * Go: the `Std_Codec_map_(<identity>, <redactForClient>, Std_Codec_error_())`
+///   call that codec lowers to is `Std_Codec_error_()`. Its two function
+///   arguments must be exactly the identity and the redaction wrapper.
+pub fn undo_spa_error_redact(line: &str) -> Option<String> {
+    const SKY_CODEC: &str =
+        "(SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error)";
+    const SKY_GUARD: &str = "(SpaError_.redactForClient ge)";
+    let mut out = line.replace(SKY_CODEC, "SpaCodec_.error");
+    out = out.replace(
+        &format!("SpaError_.toString {SKY_GUARD}"),
+        "SpaError_.toString ge",
+    );
+    if out.contains("SpaError_.redactForClient") {
+        return None;
+    }
+    undo_redact_all(&mut out)?;
+    let mut changed = out != line;
+    const MAP: &str = "Std_Codec_map_(";
+    let mut from = 0;
+    while let Some(off) = out[from..].find(MAP) {
+        let at = from + off;
+        let open = at + MAP.len();
+        let (args, close) = split_call_args(&out, open)?;
+        if args.len() != 3 || args[2].trim() != "Std_Codec_error_()" {
+            from = open;
+            continue;
+        }
+        if !(is_go_identity_on_error(args[0].trim()) && is_go_redact_wrapper(args[1].trim())) {
+            return None;
+        }
+        out.replace_range(at..=close, "Std_Codec_error_()");
+        changed = true;
+        from = at;
+    }
+    if out.contains("Sky_Core_Error_redactForClient") {
+        return None;
+    }
+    changed.then_some(out)
+}
+
+/// The v0.32.6 redaction of every `Error` inside a record on the Sky.Spa wire
+/// and in the first paint (2daff8eb8), read back in `out` as the base wrote
+/// it. `None` when a `redactAllForClient` is left that is not one of:
+///
+/// * Sky: `SpaCodec_.map (\spaV_ -> spaV_) SpaError_.redactAllForClient (X)`
+///   is `X`; `(SpaError_.redactAllForClient (X))` is `(X)`, or `X` when `X`
+///   is a name.
+/// * Go: `Std_Codec_map_(<identity on T>, Sky_Core_Error_redactAllForClient,
+///   X)` is `X`; `Sky_Core_Error_redactAllForClient(X)` is `X`.
+fn undo_redact_all(out: &mut String) -> Option<()> {
+    const SKY_MAP: &str = "SpaCodec_.map (\\spaV_ -> spaV_) SpaError_.redactAllForClient (";
+    while let Some(at) = out.find(SKY_MAP) {
+        let open = at + SKY_MAP.len();
+        let (_, close) = split_call_args(out, open)?;
+        let inner = out[open..close].to_string();
+        out.replace_range(at..=close, &inner);
+    }
+    const SKY_WRAP: &str = "(SpaError_.redactAllForClient (";
+    while let Some(at) = out.find(SKY_WRAP) {
+        let open = at + SKY_WRAP.len();
+        let (_, close) = split_call_args(out, open)?;
+        if out.as_bytes().get(close + 1) != Some(&b')') {
+            return None;
+        }
+        let inner = out[open..close].to_string();
+        let is_name = !inner.is_empty()
+            && inner
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+        let with = if is_name { inner } else { format!("({inner})") };
+        out.replace_range(at..=close + 1, &with);
+    }
+    const GO_MAP: &str = "Std_Codec_map_(";
+    let mut from = 0;
+    while let Some(off) = out[from..].find(GO_MAP) {
+        let at = from + off;
+        let open = at + GO_MAP.len();
+        let (args, close) = split_call_args(out, open)?;
+        if args.len() != 3 || args[1].trim() != "Sky_Core_Error_redactAllForClient" {
+            from = open;
+            continue;
+        }
+        if !is_go_identity_on_any(args[0].trim()) {
+            return None;
+        }
+        let inner = args[2].trim().to_string();
+        out.replace_range(at..=close, &inner);
+        from = at;
+    }
+    const GO_CALL: &str = "Sky_Core_Error_redactAllForClient(";
+    while let Some(at) = out.find(GO_CALL) {
+        let open = at + GO_CALL.len();
+        let (args, close) = split_call_args(out, open)?;
+        if args.len() != 1 {
+            return None;
+        }
+        let inner = args[0].trim().to_string();
+        out.replace_range(at..=close, &inner);
+    }
+    if out.contains("redactAllForClient") {
+        return None;
+    }
+    Some(())
+}
+
+/// `func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[T](_e0); _ = v_0;
+/// return v_0 }` for one type `T` (a name, no space).
+fn is_go_identity_on_any(arg: &str) -> bool {
+    let a = digits_as_zero(arg);
+    let Some(rest) = a.strip_prefix("func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[")
+    else {
+        return false;
+    };
+    let Some((ty, tail)) = rest.split_once(']') else {
+        return false;
+    };
+    !ty.is_empty() && !ty.contains(' ') && tail == "(_e0); _ = v_0; return v_0 }"
+}
+
+/// The Go functions the first-paint redaction (2daff8eb8) reaches before the
+/// base did: `redactForClient` calls them, so the emitter, which writes a
+/// function where it first reaches it, writes them earlier. Their text is
+/// unchanged; only their place moves.
+const REDACT_PULLED_FORWARD: &[&str] = &["Sky_Core_Error_toString", "Sky_Core_Error_kindLabel"];
+
+/// The lines `[start, end)` of the multi-line Go function whose first line is
+/// `lines[start]`: to the first line that is `}`, and one empty line after it.
+fn go_block_end(lines: &[&str], start: usize) -> Option<usize> {
+    let len = lines[start..].iter().position(|l| *l == "}")?;
+    let mut end = start + len + 1;
+    if lines.get(end).is_some_and(|l| l.is_empty()) {
+        end += 1;
+    }
+    Some(end)
+}
+
+/// Move each Go function of `names` (in base order) that the tree writes with
+/// the base's exact text but at another place to the base's place: after the
+/// function the base writes just before it. A function whose text differs, or
+/// whose neighbour the tree lacks, stays where it is (and the line compare
+/// reports it). True when it moved any.
+pub fn move_to_base_order(base: &str, lines: &mut Vec<&str>, names: &[&str]) -> bool {
+    let base_lines: Vec<&str> = base.lines().collect();
+    let starts = |ls: &[&str], name: &str| -> Option<usize> {
+        let head = format!("func {name}(");
+        ls.iter().position(|l| l.starts_with(&head))
+    };
+    let mut ordered: Vec<(usize, &str)> = names
+        .iter()
+        .filter_map(|n| starts(&base_lines, n).map(|i| (i, *n)))
+        .collect();
+    ordered.sort();
+    let mut moved = false;
+    for (bi, name) in ordered {
+        let Some(bend) = go_block_end(&base_lines, bi) else {
+            continue;
+        };
+        // The function the base writes just before this one.
+        let Some(prev) = base_lines[..bi]
+            .iter()
+            .rposition(|l| l.starts_with("func ") && !l.starts_with("func init()"))
+        else {
+            continue;
+        };
+        let prev_line = base_lines[prev];
+        let Some(ti) = starts(lines, name) else {
+            continue;
+        };
+        let Some(tend) = go_block_end(lines, ti) else {
+            continue;
+        };
+        if lines[ti..tend] != base_lines[bi..bend] {
+            continue;
+        }
+        if ti > 0
+            && lines
+                .iter()
+                .position(|l| *l == prev_line)
+                .is_some_and(|p| go_block_end(lines, p) == Some(ti))
+        {
+            continue;
+        }
+        let block: Vec<&str> = lines.drain(ti..tend).collect();
+        let Some(p) = lines.iter().position(|l| *l == prev_line) else {
+            // Put it back: no neighbour to place it after.
+            for (k, l) in block.into_iter().enumerate() {
+                lines.insert(ti + k, l);
+            }
+            continue;
+        };
+        let Some(at) = go_block_end(lines, p) else {
+            for (k, l) in block.into_iter().enumerate() {
+                lines.insert(ti + k, l);
+            }
+            continue;
+        };
+        for (k, l) in block.into_iter().enumerate() {
+            lines.insert(at + k, l);
+        }
+        moved = true;
+    }
+    moved
+}
+
+/// The first line of the Sky declaration of the forge arm marker the split
+/// adds to a backend (ea46f49d7, `spa_split.rs`).
+const FORGE_ARM_DECL_FIRST: &str =
+    "-- The `sky fuzz --forge` arm marker (runtime-go/rt/spa_fuzz.go): returns";
+/// Its last line.
+const FORGE_ARM_DECL_LAST: &str = "    SpaFfi_.kernel \"Spa_forgeArm\"";
+
+/// Remove the forge arm marker's Sky declaration (its comment, signature and
+/// body, from [`FORGE_ARM_DECL_FIRST`] to [`FORGE_ARM_DECL_LAST`]) and the
+/// empty lines after it, where the base has no such declaration. True when it
+/// removed it.
+pub fn strip_forge_arm_decl(base: &str, lines: &mut Vec<&str>) -> bool {
+    if base.lines().any(|l| l == "spaForgeArm_ =") {
+        return false;
+    }
+    let Some(i) = lines.iter().position(|l| *l == FORGE_ARM_DECL_FIRST) else {
+        return false;
+    };
+    let Some(len) = lines[i..].iter().position(|l| *l == FORGE_ARM_DECL_LAST) else {
+        return false;
+    };
+    let mut end = i + len + 1;
+    // The split separates top-level declarations with two empty lines.
+    for _ in 0..2 {
+        if lines.get(end).is_some_and(|l| l.is_empty()) {
+            end += 1;
+        }
+    }
+    lines.drain(i..end);
+    true
+}
+
+/// `line` with the v0.32.6 forge arm marker (ea46f49d7) read back, as the base
+/// emitted it; `None` when it has none, or one whose Msg is not the arm it
+/// names.
+///
+/// * Sky: `(spaForgeArm_ "N" "F" (N args))` is `(N args)` and
+///   `(spaForgeArm_ "N" "F" N)` is `N`.
+/// * Go: `/* FFI return */ rt.Coerce[T](rt.Spa_forgeArm(any("N"), any("F"),
+///   any(X)))` is `X`, where `X` calls the constructor `…_N(`.
+pub fn undo_spa_forge_arm(line: &str) -> Option<String> {
+    if !line.contains("spaForgeArm_ \"") && !line.contains("rt.Spa_forgeArm(") {
+        return None;
+    }
+    let mut out = line.to_string();
+    const SKY: &str = "(spaForgeArm_ \"";
+    while let Some(at) = out.find(SKY) {
+        let open = at + 1;
+        let (_, close) = split_call_args(&out, open)?;
+        let inner = &out[open + SKY.len() - 1..close];
+        let (name, rest) = inner.split_once("\" \"")?;
+        let (_, msg) = rest.split_once("\" ")?;
+        let ctor = msg.trim_start_matches('(');
+        if !(ctor == name || ctor.starts_with(&format!("{name} "))) {
+            return None;
+        }
+        let msg = msg.to_string();
+        out.replace_range(at..=close, &msg);
+    }
+    const GO: &str = "/* FFI return */ rt.Coerce[";
+    let mut from = 0;
+    while let Some(off) = out[from..].find(GO) {
+        let at = from + off;
+        let Some(ty_end) = out[at + GO.len()..].find("](rt.Spa_forgeArm(") else {
+            from = at + GO.len();
+            continue;
+        };
+        let call_open = at + GO.len() + ty_end + "](rt.Spa_forgeArm(".len();
+        let (args, close) = split_call_args(&out, call_open)?;
+        if args.len() != 3 || out.as_bytes().get(close + 1) != Some(&b')') {
+            return None;
+        }
+        let name = args[0].trim().strip_prefix("any(\"")?.strip_suffix("\")")?;
+        let x = args[2].trim().strip_prefix("any(")?.strip_suffix(')')?;
+        if !x.contains(&format!("_{name}(")) {
+            return None;
+        }
+        let x = x.to_string();
+        out.replace_range(at..=close + 1, &x);
+        from = at;
+    }
+    if out.contains("spaForgeArm_") || out.contains("Spa_forgeArm") {
+        return None;
+    }
+    (out != line).then_some(out)
+}
+
+/// `s` with every run of ASCII digits read as `0`, so a generated binder
+/// (`_e0`, `v_3`) compares by its shape.
+fn digits_as_zero(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_digits = false;
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            if !in_digits {
+                out.push('0');
+            }
+            in_digits = true;
+        } else {
+            out.push(c);
+            in_digits = false;
+        }
+    }
+    out
+}
+
+fn is_go_identity_on_error(arg: &str) -> bool {
+    digits_as_zero(arg)
+        == "func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e0); _ = v_0; return v_0 }"
+}
+
+fn is_go_redact_wrapper(arg: &str) -> bool {
+    digits_as_zero(arg)
+        == "func(_e0 any) any { return Sky_Core_Error_redactForClient(/* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e0)) }"
+}
+
+/// Are two Go lines the same once the number of every generated lambda binder
+/// (`_e0`, `_p2`: `_`, one to three lower-case letters, digits) is read as 0?
+fn same_binders(a: &str, b: &str) -> bool {
+    fn norm(l: &str) -> String {
+        let b = l.as_bytes();
+        let mut out = String::with_capacity(l.len());
+        let mut i = 0;
+        while i < b.len() {
+            let starts =
+                b[i] == b'_' && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'));
+            if starts {
+                let letters = b[i + 1..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_lowercase())
+                    .count();
+                let digits = b[i + 1 + letters..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_digit())
+                    .count();
+                let end = i + 1 + letters + digits;
+                let bounded = b
+                    .get(end)
+                    .is_none_or(|c| !(c.is_ascii_alphanumeric() || *c == b'_'));
+                if (1..=3).contains(&letters) && digits > 0 && bounded {
+                    out.push_str(&l[i..i + 1 + letters]);
+                    out.push('0');
+                    i = end;
+                    continue;
+                }
+            }
+            let ch = l[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        out
+    }
+    a == b || norm(a) == norm(b)
+}
+
+/// Are `old` and `new` the same line once every 16-hex-digit Sky.Spa wire hash
+/// in them is read as one placeholder? Only a line that names the wire
+/// (`sky-wire`, `setWireHash`, `wire = `) qualifies: the hash is a digest of
+/// the wire codecs, so it changes with them, and every codec line is compared
+/// on its own.
+pub fn same_but_wire_hash(old: &str, new: &str) -> bool {
+    let names_wire = |l: &str| {
+        l.contains("sky-wire") || l.contains("etWireHash") || l.trim_start().starts_with("wire = ")
+    };
+    if !(names_wire(old) && names_wire(new)) {
+        return old == new;
+    }
+    fn norm(l: &str) -> String {
+        let b = l.as_bytes();
+        let mut out = String::with_capacity(l.len());
+        let mut i = 0;
+        while i < b.len() {
+            let run = b[i..]
+                .iter()
+                .take_while(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+                .count();
+            let bounded = (i == 0 || !b[i - 1].is_ascii_alphanumeric())
+                && b.get(i + run).is_none_or(|c| !c.is_ascii_alphanumeric());
+            if run == 16 && bounded {
+                out.push_str("<wire>");
+                i += run;
+                continue;
+            }
+            let ch = l[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        out
+    }
+    norm(old) == norm(new)
+}
+
+/// `head` without the declarations the BASE-TAG rule entries of `ledger` may
+/// add (see [`rule_additions`]) that `base` does not have, and the indices of
+/// the entries that removed something. A Go function is removed whole: its
+/// `func NAME(` line, its body to the first line that is `}`, and one empty
+/// line after it.
+pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (String, Vec<usize>) {
+    let mut used = Vec::new();
+    let mut lines: Vec<&str> = head.lines().collect();
+    for (j, e) in ledger.iter().enumerate() {
+        let Some(rule) = e.rule.as_deref().filter(|_| e.base_tag == BASE_TAG) else {
+            continue;
+        };
+        let (funcs, exact) = rule_additions(rule);
+        let mut removed = (rule == "recursion-depth-guard" && strip_rec_guard_lines(&mut lines))
+            || (rule == "stack-guard"
+                && !base.lines().any(|l| l.contains(STACK_GUARD_STMT))
+                && strip_stack_guard_lines(&mut lines))
+            || (rule == "spa-security-boot" && strip_security_boot(base, &mut lines));
+        if rule == "stack-guard" && strip_leaf_twins(&mut lines) {
+            removed = true;
+        }
+        if rule == "spa-forge-arm" && strip_forge_arm_decl(base, &mut lines) {
+            removed = true;
+        }
+        for f in funcs {
+            let start = format!("func {f}(");
+            if base.lines().any(|l| l.starts_with(&start)) {
+                continue;
+            }
+            while let Some(i) = lines.iter().position(|l| l.starts_with(&start)) {
+                let Some(len) = lines[i..].iter().position(|l| *l == "}") else {
+                    break;
+                };
+                let mut end = i + len + 1;
+                if lines.get(end).is_some_and(|l| l.is_empty()) {
+                    end += 1;
+                }
+                lines.drain(i..end);
+                removed = true;
+            }
+        }
+        for x in exact {
+            if base.lines().any(|l| l == *x) {
+                continue;
+            }
+            let before = lines.len();
+            lines.retain(|l| l != x);
+            removed |= lines.len() != before;
+        }
+        if removed {
+            used.push(j);
+        }
+    }
+    // After every other rule has removed its lines, so a moved function is
+    // compared with the base's text as the base wrote it.
+    if let Some(j) = ledger
+        .iter()
+        .position(|e| e.base_tag == BASE_TAG && e.rule.as_deref() == Some("spa-error-redact"))
+    {
+        if move_to_base_order(base, &mut lines, REDACT_PULLED_FORWARD) && !used.contains(&j) {
+            used.push(j);
+        }
+    }
+    let mut out = lines.join("\n");
+    if head.ends_with('\n') {
+        out.push('\n');
+    }
+    (out, used)
+}
+
+/// The whole lines the v0.32.6 recursion depth guard adds
+/// (`lower/src/lower/rec_depth.rs`), removed from `lines`: each top-level
+/// wrapper `func F(__skyArg0 A) R {` / `return F__skyrec(__skyArg0, 0)` / `}`
+/// (and the empty line after it), each `rt.RecGuard(__skyDepth)` statement,
+/// and a recursive `let` group's `var f__skyrec func(…)` declaration and
+/// `f = func(__skyArg0 A) R { return f__skyrec(__skyArg0, 0) }` wrapper.
+/// True when it removed any. The renamed twin and its calls are changed lines,
+/// read back by [`undo_rec_guard`].
+pub fn strip_rec_guard_lines(lines: &mut Vec<&str>) -> bool {
+    let before = lines.len();
+    let mut i = 0;
+    while i < lines.len() {
+        let l = lines[i];
+        if let Some(name) = l
+            .strip_prefix("func ")
+            .and_then(|r| r.split_once('('))
+            .map(|(n, _)| n)
+        {
+            let ret = lines.get(i + 1).map(|x| x.trim_start());
+            let is_wrapper = ret.is_some_and(|r| {
+                r.starts_with(&format!("return {name}__skyrec(")) && r.ends_with("0)")
+            }) && lines.get(i + 2) == Some(&"}");
+            if is_wrapper {
+                let mut end = i + 3;
+                if lines.get(end).is_some_and(|x| x.is_empty()) {
+                    end += 1;
+                }
+                lines.drain(i..end);
+                continue;
+            }
+        }
+        let t = l.trim();
+        let local_decl = t.starts_with("var ") && t.contains("__skyrec func(");
+        let local_wrapper = is_local_rec_wrapper(t);
+        if t == "rt.RecGuard(__skyDepth)" || local_decl || local_wrapper {
+            lines.remove(i);
+            continue;
+        }
+        i += 1;
+    }
+    lines.len() != before
+}
+
+/// `f = func(__skyArg0 A) R { return f__skyrec(__skyArg0, 0) }`.
+fn is_local_rec_wrapper(t: &str) -> bool {
+    let Some((name, rest)) = t.split_once(" = func(__skyArg0 ") else {
+        return false;
+    };
+    !name.contains(' ')
+        && rest.contains(&format!("{{ return {name}__skyrec(__skyArg0"))
+        && rest.ends_with(", 0) }")
+}
+
+/// The end (exclusive) of the statement starting at `from` in an inline
+/// closure body: the next `; ` or ` }` at bracket depth 0.
+fn inline_stmt_end(s: &str, from: usize) -> usize {
+    let b = s.as_bytes();
+    let mut depth = 0i32;
+    let mut i = from;
+    let mut in_str = false;
+    while i < b.len() {
+        let c = b[i];
+        if in_str {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            if c == b'"' {
+                in_str = false;
+            }
+        } else {
+            match c {
+                b'"' => in_str = true,
+                b'(' | b'{' | b'[' => depth += 1,
+                b')' | b'}' | b']' => {
+                    if depth == 0 {
+                        return i;
+                    }
+                    depth -= 1;
+                }
+                b';' if depth == 0 => return i,
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    b.len()
+}
+
+/// `line` with the v0.32.6 recursion depth guard read back, as the base
+/// emitted it; `None` when the line has none. A twin `F__skyrec` is `F`, its
+/// `__skyDepth int` parameter and the `(__skyDepth + 1)` argument of each call
+/// inside the group go, an inline `rt.RecGuard(__skyDepth); ` goes, and, in
+/// a closure written on one line, the `let` group's `var f__skyrec …; ` and
+/// `f = func(__skyArg0 …) R { return f__skyrec(…, 0) }; ` statements go.
+pub fn undo_rec_guard(line: &str) -> Option<String> {
+    if !line.contains("__sky") {
+        return None;
+    }
+    let mut out = line.to_string();
+    // Inline statements of a one-line closure body.
+    loop {
+        let found = out.match_indices("var ").map(|(at, _)| at).find(|&at| {
+            let end = inline_stmt_end(&out, at);
+            out[at..end].contains("__skyrec func(")
+        });
+        let found = found.or_else(|| {
+            let mut from = 0;
+            while let Some(off) = out[from..].find(" = func(__skyArg0 ") {
+                let eq = from + off;
+                let start = out[..eq]
+                    .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .map_or(0, |p| p + 1);
+                let end = inline_stmt_end(&out, start);
+                if is_local_rec_wrapper(&out[start..end]) {
+                    return Some(start);
+                }
+                from = eq + 1;
+            }
+            None
+        });
+        let Some(at) = found else { break };
+        let end = inline_stmt_end(&out, at);
+        let end = if out[end..].starts_with("; ") {
+            end + 2
+        } else {
+            end
+        };
+        out.replace_range(at..end, "");
+    }
+    out = out.replace("rt.RecGuard(__skyDepth); ", "");
+    out = out.replace(", (__skyDepth + 1))", ")");
+    out = out.replace("((__skyDepth + 1))", "()");
+    out = out.replace(", __skyDepth int)", ")");
+    out = out.replace("(__skyDepth int)", "()");
+    out = out.replace("__skyrec(", "(");
+    out = out.replace("__skyrec = ", " = ");
+    if out.contains("__skyrec") || out.contains("__skyDepth") || out.contains("__skyArg") {
+        return None;
+    }
+    (out != line).then_some(out)
+}
+
+/// `line` with the v0.32.6 per-route request limit of every generated Sky.Spa
+/// `/_rpc/<Msg>` route removed, as the base emitted it; `None` when the line
+/// has no such limit, or has one on anything that is not a `/_rpc/` route.
+///
+/// * A generated Sky line (`spa_split::rpc_route_line`) that registers one
+///   route and ends in ` |> SpaServer_.withMaxBody <digits>` or
+///   ` |> SpaServer_.withMaxUpload (<digits or name>)`: the suffix goes.
+/// * Emitted Go: each `rt.Server_withMaxBody(any(<arg>), R)` or
+///   `rt.Server_withMaxUpload(any(<arg>), R)` whose `R` is an
+///   `rt.Server_rpc(any("POST /_rpc/…"), …)` call becomes `R`. `<arg>` is
+///   digits or a generated binding call (`Main_spaMaxUpload_()`).
+pub fn undo_rpc_route_limit(line: &str) -> Option<String> {
+    const SKY_ROUTE: &str = "SpaServer_.rpc \"POST /_rpc/";
+    if line.contains(SKY_ROUTE) {
+        let sky = undo_sky_route_limit(line);
+        if sky.is_some() {
+            return sky;
+        }
+    }
+    let mut changed = false;
+    let out = undo_go_route_limit_in(line, &mut changed)?;
+    changed.then_some(out)
+}
+
+fn undo_sky_route_limit(line: &str) -> Option<String> {
+    // One route per line, so exactly one registration and one limit.
+    if line.matches("SpaServer_.rpc ").count() != 1 {
+        return None;
+    }
+    if let Some((head, n)) = line.rsplit_once(" |> SpaServer_.withMaxBody ") {
+        return (!n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) && !head.contains("|>"))
+            .then(|| head.to_string());
+    }
+    if let Some((head, arg)) = line.rsplit_once(" |> SpaServer_.withMaxUpload (") {
+        let n = arg.strip_suffix(')')?;
+        return (is_limit_arg(n) && !head.contains("|>")).then(|| head.to_string());
+    }
+    None
+}
+
+/// Digits, or one generated binding name (`spaMaxUpload_`).
+fn is_limit_arg(n: &str) -> bool {
+    !n.is_empty()
+        && (n.bytes().all(|c| c.is_ascii_digit())
+            || (n.starts_with(|c: char| c.is_ascii_lowercase())
+                && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')))
+}
+
+fn undo_go_route_limit_in(text: &str, changed: &mut bool) -> Option<String> {
+    const WRAPS: &[&str] = &["rt.Server_withMaxBody(", "rt.Server_withMaxUpload("];
+    const ROUTE: &str = "rt.Server_rpc(any(\"POST /_rpc/";
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let at_boundary = i == 0 || {
+            let c = bytes[i - 1];
+            !(c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
+        };
+        let hit = at_boundary
+            .then(|| WRAPS.iter().find(|w| text[i..].starts_with(*w)))
+            .flatten();
+        if let Some(w) = hit {
+            let open = i + w.len();
+            let (args, close) = split_call_args(text, open)?;
+            if args.len() != 2 {
+                return None;
+            }
+            let arg = args[0].trim().strip_prefix("any(")?.strip_suffix(')')?;
+            let go_binding = arg.strip_suffix("()").is_some_and(|f| {
+                !f.is_empty() && f.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            });
+            if !(arg.bytes().all(|c| c.is_ascii_digit()) && !arg.is_empty() || go_binding) {
+                return None;
+            }
+            let route = args[1].trim();
+            if !route.starts_with(ROUTE) {
+                return None;
+            }
+            *changed = true;
+            out.push_str(&undo_go_route_limit_in(route, changed)?);
+            i = close + 1;
+            continue;
+        }
+        let c = bytes[i];
+        if c == b'"' || c == b'\'' || c == b'`' {
+            let end = literal_end(text, i)?;
+            out.push_str(&text[i..=end]);
+            i = end + 1;
+            continue;
+        }
+        let ch = text[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    Some(out)
+}
+
+/// `line` with every v0.32.6 checked Int helper call read back as the native
+/// Go operator the base emitted (`rt.AddInt(a, b)` is `(a + b)`, `rt.NegInt(a)`
+/// is `(0 - a)`), nested calls included; `None` when the line has no such call
+/// or one whose arguments do not parse (a wrong count, unbalanced brackets).
+pub fn undo_checked_int(line: &str) -> Option<String> {
+    let mut changed = false;
+    let out = undo_checked_int_in(line, &mut changed)?;
+    changed.then_some(out)
+}
+
+fn undo_checked_int_in(text: &str, changed: &mut bool) -> Option<String> {
+    const HELPERS: &[(&str, &str, usize)] = &[
+        ("rt.AddInt(", "+", 2),
+        ("rt.SubInt(", "-", 2),
+        ("rt.MulInt(", "*", 2),
+        ("rt.NegInt(", "-", 1),
+    ];
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let at_boundary = i == 0 || {
+            let c = bytes[i - 1];
+            !(c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
+        };
+        let hit = at_boundary
+            .then(|| HELPERS.iter().find(|(h, _, _)| text[i..].starts_with(h)))
+            .flatten();
+        if let Some((h, op, arity)) = hit {
+            let open = i + h.len();
+            let (args, close) = split_call_args(text, open)?;
+            if args.len() != *arity {
+                return None;
+            }
+            let args: Vec<String> = args
+                .iter()
+                .map(|a| undo_checked_int_in(a.trim(), changed))
+                .collect::<Option<_>>()?;
+            *changed = true;
+            if *arity == 1 {
+                out.push_str(&format!("(0 - {})", args[0]));
+            } else {
+                out.push_str(&format!("({} {op} {})", args[0], args[1]));
+            }
+            i = close + 1;
+            continue;
+        }
+        // Copy a string or rune literal whole, so a helper name inside one is
+        // never read as a call.
+        let c = bytes[i];
+        if c == b'"' || c == b'\'' || c == b'`' {
+            let end = literal_end(text, i)?;
+            out.push_str(&text[i..=end]);
+            i = end + 1;
+            continue;
+        }
+        let ch = text[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    Some(out)
+}
+
+/// The top-level, comma-separated arguments of the call whose `(` ends just
+/// before `open`, and the index of its closing `)`.
+fn split_call_args(text: &str, open: usize) -> Option<(Vec<&str>, usize)> {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    let mut start = open;
+    let mut args = Vec::new();
+    let mut i = open;
+    while i < text.len() {
+        match bytes[i] {
+            b'"' | b'\'' | b'`' => {
+                i = literal_end(text, i)? + 1;
+                continue;
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' if depth > 0 => depth -= 1,
+            b')' => {
+                args.push(&text[start..i]);
+                return Some((args, i));
+            }
+            b',' if depth == 0 => {
+                args.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The index of the closing quote of the Go string or rune literal that
+/// opens at `at`.
+fn literal_end(text: &str, at: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let q = bytes[at];
+    let mut i = at + 1;
+    while i < text.len() {
+        let c = bytes[i];
+        if c == b'\\' && q != b'`' {
+            i += 2;
+            continue;
+        }
+        if c == q {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// The entries of the ledger text. A subset of TOML: `[[accept]]` tables of
@@ -1132,6 +2494,8 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
         "new",
         "new_sha256",
         "reason",
+        "rule",
+        "added",
     ];
     const REQUIRED: &[&str] = &["base_tag", "project", "file", "reason"];
     let mut out = Vec::new();
@@ -1147,27 +2511,80 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
                 return Err(format!("{LEDGER}:{line}: the entry has no `{k}`"));
             }
         }
-        let mut side = |k: &str| -> Result<LineMatch, String> {
-            let hk = format!("{k}_sha256");
-            match (m.remove(k), m.remove(&hk)) {
-                (Some(t), None) => Ok(LineMatch::Text(t)),
-                (None, Some(h))
-                    if h.len() == 64
-                        && h.bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
-                {
-                    Ok(LineMatch::Sha256(h))
-                }
-                (None, Some(_)) => Err(format!(
-                    "{LEDGER}:{line}: `{hk}` is not 64 lower-case hex digits"
-                )),
-                _ => Err(format!(
-                    "{LEDGER}:{line}: the entry needs exactly one of `{k}` and `{hk}`"
-                )),
+        let rule = m.remove("rule");
+        let added = match m.remove("added").as_deref() {
+            None => false,
+            Some("true") => true,
+            Some(v) => {
+                return Err(format!(
+                    "{LEDGER}:{line}: `added` is \"true\" or absent, not `{v}`"
+                ))
             }
         };
-        let old = side("old")?;
-        let new = side("new")?;
+        if added
+            && (rule.is_some()
+                || ["old", "old_sha256", "new", "new_sha256"]
+                    .iter()
+                    .any(|k| m.contains_key(*k))
+                || m.get("project").map(String::as_str) == Some("*")
+                || m.get("file").map(String::as_str) == Some("*"))
+        {
+            return Err(format!(
+                "{LEDGER}:{line}: an `added` entry names one project and one file \
+                 and has no `rule`, `old` or `new`"
+            ));
+        }
+        let (old, new) = match &rule {
+            _ if added => (
+                LineMatch::Text(String::new()),
+                LineMatch::Text("added file".to_string()),
+            ),
+            Some(r) => {
+                if !RULES.contains(&r.as_str()) {
+                    return Err(format!(
+                        "{LEDGER}:{line}: unknown rule `{r}` (the rules: {})",
+                        RULES.join(", ")
+                    ));
+                }
+                if ["old", "old_sha256", "new", "new_sha256"]
+                    .iter()
+                    .any(|k| m.contains_key(*k))
+                    || m.get("project").map(String::as_str) != Some("*")
+                    || m.get("file").map(String::as_str) != Some("*")
+                {
+                    return Err(format!(
+                        "{LEDGER}:{line}: a rule entry has `project = \"*\"`, \
+                         `file = \"*\"` and no `old` / `new`"
+                    ));
+                }
+                (
+                    LineMatch::Text(String::new()),
+                    LineMatch::Text(format!("rule {r}")),
+                )
+            }
+            None => {
+                let mut side = |k: &str| -> Result<LineMatch, String> {
+                    let hk = format!("{k}_sha256");
+                    match (m.remove(k), m.remove(&hk)) {
+                        (Some(t), None) => Ok(LineMatch::Text(t)),
+                        (None, Some(h))
+                            if h.len() == 64
+                                && h.bytes()
+                                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+                        {
+                            Ok(LineMatch::Sha256(h))
+                        }
+                        (None, Some(_)) => Err(format!(
+                            "{LEDGER}:{line}: `{hk}` is not 64 lower-case hex digits"
+                        )),
+                        _ => Err(format!(
+                            "{LEDGER}:{line}: the entry needs exactly one of `{k}` and `{hk}`"
+                        )),
+                    }
+                };
+                (side("old")?, side("new")?)
+            }
+        };
         let mut take = |k: &str| m.remove(k).unwrap_or_default();
         let e = Accept {
             line,
@@ -1177,6 +2594,8 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
             old,
             new,
             reason: take("reason"),
+            rule,
+            added,
         };
         for (k, v) in [
             ("base_tag", &e.base_tag),
@@ -1292,7 +2711,7 @@ pub fn ledger_problems(ledger: &[Accept], labels: &[String]) -> Vec<String> {
                 e.line, e.base_tag
             ));
         }
-        if !labels.iter().any(|l| *l == e.project) {
+        if e.rule.is_none() && !labels.iter().any(|l| *l == e.project) {
             out.push(format!(
                 "{LEDGER}:{}: the gate builds no project `{}`",
                 e.line, e.project
@@ -1321,26 +2740,77 @@ pub fn accepted(
     ledger: &[Accept],
     used: &mut [bool],
 ) -> Result<usize, String> {
+    let (stripped, added_by) = strip_rule_additions(base, head, ledger);
+    let head = stripped.as_str();
     let (b, h): (Vec<&str>, Vec<&str>) = (base.lines().collect(), head.lines().collect());
     if b.len() != h.len() {
         return Err(first_difference(base.as_bytes(), head.as_bytes()));
     }
-    let mut marks = Vec::new();
-    let mut n = 0;
+    let mut marks = added_by;
+    let mut n = marks.len();
     for (i, (x, y)) in b.iter().zip(&h).enumerate() {
         if x == y {
             continue;
         }
         let hit = ledger.iter().position(|e| {
             e.base_tag == BASE_TAG
+                && e.rule.is_none()
+                && !e.added
                 && e.project == project
                 && e.file == file
                 && e.old.matches(x)
                 && e.new.matches(y)
         });
+        // A line no exact entry names may pass a rule entry, or several rule
+        // entries composed (each inverse rewrite in turn).
+        let hit = hit.map(|j| vec![j]).or_else(|| {
+            ledger
+                .iter()
+                .position(|e| {
+                    e.base_tag == BASE_TAG
+                        && e.rule.as_deref().is_some_and(|r| rule_accepts(r, x, y))
+                })
+                .map(|j| vec![j])
+        });
+        let hit = hit.or_else(|| {
+            let mut line = y.to_string();
+            let mut by = Vec::new();
+            for (j, e) in ledger.iter().enumerate() {
+                let Some(r) = e.rule.as_deref().filter(|_| e.base_tag == BASE_TAG) else {
+                    continue;
+                };
+                if let Some(u) = rule_undo(r, &line) {
+                    line = u;
+                    by.push(j);
+                }
+            }
+            // An exact entry written for this line before a rule rewrite was
+            // added on top of it (a line that both changed for its own
+            // recorded reason and gained the stack guard): the entry still
+            // pins the line exactly once the later rule rewrites are undone.
+            // The entry's own `new` text may already carry an earlier rule's
+            // rewrite (75-ai-everywhere's line has the checked Int helpers in
+            // it), so the entry is tried under each subset of the rules that
+            // apply, smallest first, and never under a rewrite it did not
+            // need.
+            if let Some(js) = exact_under_rules(project, file, x, y, ledger) {
+                return Some(js);
+            }
+            // The Sky.Spa wire hash is compared once every rewrite is undone,
+            // whatever the order of the entries.
+            if line != *x && same_but_wire_hash(x, &line) {
+                if let Some(j) = ledger.iter().position(|e| {
+                    e.base_tag == BASE_TAG && e.rule.as_deref() == Some("spa-error-redact")
+                }) {
+                    by.push(j);
+                    line = x.to_string();
+                }
+            }
+            (by.len() >= 2 && same_binders(x, &line)).then_some(by)
+        });
         match hit {
-            Some(j) => {
-                marks.push(j);
+            Some(js) => {
+                marks.extend(js);
                 n += 1;
             }
             None => {
@@ -1363,6 +2833,68 @@ pub fn accepted(
     Ok(n)
 }
 
+/// The ledger entries that accept the tree line `y` as the base line `x` when
+/// an exact entry pins the line and some rule rewrites sit on top of it: the
+/// smallest subset of the rule entries whose undo (in ledger order) turns `y`
+/// into the exact entry's `new`, plus that exact entry. `None` when no subset
+/// does. Every rule entry in the subset must change the line.
+fn exact_under_rules(
+    project: &str,
+    file: &str,
+    x: &str,
+    y: &str,
+    ledger: &[Accept],
+) -> Option<Vec<usize>> {
+    let rules: Vec<(usize, &str)> = ledger
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.base_tag == BASE_TAG)
+        .filter_map(|(j, e)| e.rule.as_deref().map(|r| (j, r)))
+        .collect();
+    let exact = |line: &str| {
+        ledger.iter().position(|e| {
+            e.base_tag == BASE_TAG
+                && e.rule.is_none()
+                && !e.added
+                && e.project == project
+                && e.file == file
+                && e.old.matches(x)
+                && e.new.matches(line)
+        })
+    };
+    let n = rules.len().min(16);
+    let mut masks: Vec<u32> = (1..(1u32 << n)).collect();
+    masks.sort_by_key(|m| m.count_ones());
+    'mask: for m in masks {
+        let mut line = y.to_string();
+        let mut by = Vec::new();
+        for (k, (j, r)) in rules.iter().enumerate().take(n) {
+            if m & (1 << k) == 0 {
+                continue;
+            }
+            match rule_undo(r, &line) {
+                Some(u) => {
+                    line = u;
+                    by.push(*j);
+                }
+                None => continue 'mask,
+            }
+        }
+        if let Some(j) = exact(&line) {
+            by.push(j);
+            return Some(by);
+        }
+    }
+    None
+}
+
+/// The `added` entry that accepts the tree writing `file` in `project`.
+pub fn added_file(project: &str, file: &str, ledger: &[Accept]) -> Option<usize> {
+    ledger
+        .iter()
+        .position(|e| e.added && e.base_tag == BASE_TAG && e.project == project && e.file == file)
+}
+
 /// The entries of the `compared` (passed) projects that matched nothing: each
 /// one FAILS (an accepted difference that no longer happens is a stale
 /// claim).
@@ -1370,7 +2902,10 @@ pub fn unused_entries(ledger: &[Accept], used: &[bool], compared: &[String]) -> 
     ledger
         .iter()
         .zip(used)
-        .filter(|(e, u)| !**u && compared.iter().any(|c| *c == e.project))
+        .filter(|(e, u)| {
+            !**u && (compared.iter().any(|c| *c == e.project)
+                || (e.rule.is_some() && !compared.is_empty()))
+        })
         .map(|(e, _)| {
             format!(
                 "{LEDGER}:{}: unused entry: {} {} has no such difference from the base; \
@@ -1397,6 +2932,301 @@ fn sha256_of(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_security_boot_rule_strips_only_its_declarations() {
+        let base = "package main\n\nfunc A() {\n\treturn\n}\n\nfunc B() {}\n";
+        let tree = "package main\n\nfunc A() {\n\treturn\n}\n\ntype Std_App_App = rt.SkyADT\n\
+                    func init() { rt.RegisterGobType(Std_App_WebOpts_R{}) }\n\n\
+                    const (\n\tSky_Config_LogFormat_Json Sky_Config_LogFormat = iota\n)\n\n\
+                    func Std_App_applySecurity(f any) any {\n\treturn f\n}\n\nfunc B() {}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(strip_security_boot(base, &mut lines));
+        assert_eq!(lines.join("\n") + "\n", base);
+        // A name outside the list stays, so it still fails the gate.
+        let tree =
+            "package main\n\nfunc A() {\n\treturn\n}\n\nfunc Std_App_other() {}\n\nfunc B() {}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(!strip_security_boot(base, &mut lines));
+        // A depth twin stays where the base has its function.
+        let base = "func Std_App_securityIn_(v_0 any) any {\n\treturn v_0\n}\n";
+        let tree =
+            "func Std_App_securityIn___skyrec(v_0 any, __skyDepth int) any {\n\treturn v_0\n}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(!strip_security_boot(base, &mut lines));
+        // A declaration the base has is never stripped.
+        let both = "func Std_App_cli() {}\n";
+        let mut lines: Vec<&str> = both.lines().collect();
+        assert!(!strip_security_boot(both, &mut lines));
+        // Sky: the boot declaration takes the blank lines after it.
+        let base = "a =\n    1\n\n\nb =\n    2\n";
+        let tree = "a =\n    1\n\n\nspaServerConfig_ =\n    Task.succeed ()\n\n\nb =\n    2\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(strip_security_boot(base, &mut lines));
+        assert_eq!(lines.join("\n") + "\n", base);
+        assert_eq!(
+            undo_security_boot("SpaTask_.sequence [ spaServerConfig_, spaSessionBoot_ True ]")
+                .as_deref(),
+            Some("SpaTask_.sequence [ spaSessionBoot_ True ]")
+        );
+        // The app's builder lines go, the blank lines after them stay.
+        let base = "app =\n    App.app {}\n\n\nmain =\n    1\n";
+        let tree = "app =\n    App.app {}\n        |> App.withPublicRpc [ \"A\" ]\n        |> App.withClientInput [ \"A\" ]\n\n\nmain =\n    1\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(strip_security_boot(base, &mut lines));
+        assert_eq!(lines.join("\n") + "\n", base);
+        assert_eq!(undo_security_boot("x"), None);
+        assert_eq!(
+            undo_security_boot(
+                "func init() { rt.RegisterSkyGobTypes([]any{A_R{}, Std_App_WebOpts_R{}, B_R{}, Std_App_WebOpts_RX{}}) }"
+            )
+            .as_deref(),
+            Some("func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}, Std_App_WebOpts_RX{}}) }")
+        );
+    }
+
+    #[test]
+    fn an_exact_entry_still_pins_its_line_under_a_rule_rewrite() {
+        // The line changed for its own recorded reason (the exact entry), and
+        // a later rule (the stack guard) rewrote it again.
+        let base = "x\nreturn f(a)\ny\n";
+        let pinned = "return g(func() any { return a })";
+        let tree = "x\nreturn g(func() any { rt.StackGuard(); return a })\ny\n";
+        let sha = sha256_text;
+        let ledger = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"p\"\nfile = \"f\"\nold_sha256 = \"{}\"\nnew_sha256 = \"{}\"\nreason = \"r\"\n\n\
+             [[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"stack-guard\"\nreason = \"r\"\n",
+            sha("return f(a)"),
+            sha(pinned)
+        );
+        let l = parse_ledger(&ledger).expect("parses");
+        let mut used = vec![false, false];
+        assert_eq!(accepted("p", "f", base, tree, &l, &mut used), Ok(1));
+        assert_eq!(used, vec![true, true]);
+        // Any other change on the line still fails.
+        let tree = "x\nreturn g(func() any { rt.StackGuard(); return b })\ny\n";
+        let mut used = vec![false, false];
+        assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn an_exact_entry_keeps_the_rule_rewrites_its_own_line_carries() {
+        // 75-ai-everywhere: the exact entry's tree line already had the
+        // checked Int helper in it; the stack guard was added later. Undoing
+        // every rule (the helper too) must not be the only thing tried.
+        let base = "x\nreturn g(func() any { return n - 1 })\ny\n";
+        let pinned = "return h(func() any { return rt.SubInt(n, 1) })";
+        let tree = "x\nreturn h(func() any { rt.StackGuard(); return rt.SubInt(n, 1) })\ny\n";
+        let sha = sha256_text;
+        let ledger = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"checked-int-ops\"\nreason = \"r\"\n\n\
+             [[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"p\"\nfile = \"f\"\nold_sha256 = \"{}\"\nnew_sha256 = \"{}\"\nreason = \"r\"\n\n\
+             [[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"stack-guard\"\nreason = \"r\"\n",
+            sha("return g(func() any { return n - 1 })"),
+            sha(pinned)
+        );
+        let l = parse_ledger(&ledger).expect("parses");
+        let mut used = vec![false, false, false];
+        assert_eq!(accepted("p", "f", base, tree, &l, &mut used), Ok(1));
+        assert_eq!(used, vec![false, true, true]);
+        // Any other change on the line still fails.
+        let tree = "x\nreturn h(func() any { rt.StackGuard(); return rt.SubInt(n, 2) })\ny\n";
+        let mut used = vec![false, false, false];
+        assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_forge_arm_rule_reads_back_only_the_marker() {
+        assert_eq!(
+            undo_spa_forge_arm(
+                "                    update (spaForgeArm_ \"Add5\" \"Db,System\" (Add5 p.s)) mAuth"
+            )
+            .as_deref(),
+            Some("                    update (Add5 p.s) mAuth")
+        );
+        assert_eq!(
+            undo_spa_forge_arm("    update (spaForgeArm_ \"Load1\" \"Db,System\" Load1) mAuth")
+                .as_deref(),
+            Some("    update Load1 mAuth")
+        );
+        // The marker must name the arm it wraps.
+        assert_eq!(
+            undo_spa_forge_arm("    update (spaForgeArm_ \"Load1\" \"Db\" Save3) mAuth"),
+            None
+        );
+        let go = "\t_t1 := Main_update(/* FFI return */ rt.Coerce[State_Msg](rt.Spa_forgeArm(any(\"Add22\"), any(\"Db,System\"), any(State_Msg_Add22(v_1.S)))), mAuth_3)";
+        assert_eq!(
+            undo_spa_forge_arm(go).as_deref(),
+            Some("\t_t1 := Main_update(State_Msg_Add22(v_1.S), mAuth_3)")
+        );
+        let go_wrong = "\t_t1 := Main_update(/* FFI return */ rt.Coerce[State_Msg](rt.Spa_forgeArm(any(\"Add22\"), any(\"Db\"), any(State_Msg_Save3()))), mAuth_3)";
+        assert_eq!(undo_spa_forge_arm(go_wrong), None);
+        assert_eq!(undo_spa_forge_arm("update (Add5 p.s) mAuth"), None);
+        // The declaration goes where the base has none, with its two empty lines.
+        let base = "a\n\n\nb\n";
+        let tree = "a\n\n\n-- The `sky fuzz --forge` arm marker (runtime-go/rt/spa_fuzz.go): returns\n-- x\n-- y\nspaForgeArm_ : String -> String -> msg -> msg\nspaForgeArm_ =\n    SpaFfi_.kernel \"Spa_forgeArm\"\n\n\nb\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(strip_forge_arm_decl(base, &mut lines));
+        assert_eq!(lines.join("\n") + "\n", base);
+    }
+
+    #[test]
+    fn the_error_redact_rule_moves_back_only_identical_pulled_functions() {
+        let base = "func A() {\n}\n\nfunc Sky_Core_Error_toString(v int) string {\n\treturn x\n}\n\nfunc B() {\n}\n";
+        let tree = "func Sky_Core_Error_toString(v int) string {\n\treturn x\n}\n\nfunc A() {\n}\n\nfunc B() {\n}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(move_to_base_order(base, &mut lines, REDACT_PULLED_FORWARD));
+        assert_eq!(lines.join("\n") + "\n", base);
+        // A changed body is not moved: the line compare must see it.
+        let tree = "func Sky_Core_Error_toString(v int) string {\n\treturn y\n}\n\nfunc A() {\n}\n\nfunc B() {\n}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(!move_to_base_order(base, &mut lines, REDACT_PULLED_FORWARD));
+        // A function not in the list is never moved.
+        let base = "func A() {\n}\n\nfunc C() {\n}\n";
+        let tree = "func C() {\n}\n\nfunc A() {\n}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(!move_to_base_order(base, &mut lines, REDACT_PULLED_FORWARD));
+    }
+
+    #[test]
+    fn the_error_redact_rule_reads_back_the_record_redaction() {
+        assert_eq!(
+            undo_spa_error_redact(
+                "    SpaCodec_.map (\\spaV_ -> spaV_) SpaError_.redactAllForClient (SpaCodec_.auto blankAccount_)"
+            )
+            .as_deref(),
+            Some("    SpaCodec_.auto blankAccount_")
+        );
+        assert_eq!(
+            undo_spa_error_redact(
+                "    SpaCodec_.toJson (SpaCodec_.auto m_) (SpaError_.redactAllForClient (m_))"
+            )
+            .as_deref(),
+            Some("    SpaCodec_.toJson (SpaCodec_.auto m_) m_")
+        );
+        assert_eq!(
+            undo_spa_error_redact(
+                "    spaModelToJson_ (SpaError_.redactAllForClient ({ m_ | hs = Nothing }))"
+            )
+            .as_deref(),
+            Some("    spaModelToJson_ ({ m_ | hs = Nothing })")
+        );
+        assert_eq!(
+            undo_spa_error_redact(
+                "\treturn Std_Codec_map_(func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[Domain_Session_R](_e0); _ = v_0; return v_0 }, Sky_Core_Error_redactAllForClient, Std_Codec_auto(Shared_blankSession_()))"
+            )
+            .as_deref(),
+            Some("\treturn Std_Codec_auto(Shared_blankSession_())")
+        );
+        assert_eq!(
+            undo_spa_error_redact(
+                "\treturn Std_Codec_toJson(Std_Codec_auto(v_0), Sky_Core_Error_redactAllForClient(v_0))"
+            )
+            .as_deref(),
+            Some("\treturn Std_Codec_toJson(Std_Codec_auto(v_0), v_0)")
+        );
+        // A map whose first function is not the identity is not the redaction.
+        assert_eq!(
+            undo_spa_error_redact(
+                "\treturn Std_Codec_map_(f, Sky_Core_Error_redactAllForClient, Std_Codec_auto(x))"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_stack_guard_rule_reads_back_the_leaf_twins() {
+        // A call with leaf function arguments goes to the unguarded copy
+        // `F__skyleaf`, which the tree adds after the other functions.
+        assert_eq!(
+            undo_stack_guard("\tchecks := F__skyleaf(d, func(_ struct{}) any { return x })")
+                .as_deref(),
+            Some("\tchecks := F(d, func(_ struct{}) any { return x })")
+        );
+        assert!(!rule_accepts(
+            "stack-guard",
+            "\tchecks := F(d, g)",
+            "\tchecks := F__skyleaf(d, h)"
+        ));
+        let entry = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"stack-guard\"\nreason = \"r\"\n"
+        );
+        let l = parse_ledger(&entry).expect("parses");
+        let base = "func F(f func() int) int {\n\treturn f()\n}\n\nfunc main() {\n\t_ = F(func() int { return 1 })\n}\n";
+        let tree = "func F(f func() int) int {\n\trt.StackGuard()\n\treturn f()\n}\n\nfunc main() {\n\t_ = F__skyleaf(func() int { return 1 })\n}\n\nfunc F__skyleaf(f func() int) int {\n\treturn f()\n}\n\nfunc G__skyleaf(f func() int) int { return f() }\n";
+        let mut used = vec![false];
+        // The removed twins and the rewritten call: two accepted differences.
+        assert_eq!(accepted("p", "f", base, tree, &l, &mut used), Ok(2));
+        assert_eq!(used, vec![true]);
+        // A changed body in the caller still fails.
+        let tree = "func F(f func() int) int {\n\treturn f()\n}\n\nfunc main() {\n\t_ = F__skyleaf(func() int { return 2 })\n}\n\nfunc F__skyleaf(f func() int) int {\n\treturn f()\n}\n";
+        let mut used = vec![false];
+        assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_stack_guard_rule_reads_back_only_the_guard() {
+        assert_eq!(
+            undo_stack_guard("f := func(x any) any { rt.StackGuard(); return g(x) }").as_deref(),
+            Some("f := func(x any) any { return g(x) }")
+        );
+        assert_eq!(undo_stack_guard("return g(x)"), None);
+        assert!(rule_accepts(
+            "stack-guard",
+            "f := func(x any) any { return g(x) }",
+            "f := func(x any) any { rt.StackGuard(); return g(x) }"
+        ));
+        assert!(!rule_accepts(
+            "stack-guard",
+            "f := func(x any) any { return g(x) }",
+            "f := func(x any) any { rt.StackGuard(); return h(x) }"
+        ));
+        let entry = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"stack-guard\"\nreason = \"r\"\n"
+        );
+        let l = parse_ledger(&entry).expect("parses");
+        let base = "func F() {\n\treturn g()\n}\n";
+        let tree = "func F() {\n\trt.StackGuard()\n\treturn g()\n}\n";
+        let mut used = vec![false];
+        let (stripped, by) = strip_rule_additions(base, tree, &l);
+        assert_eq!(stripped, base);
+        assert_eq!(by, vec![0]);
+        // A changed line beside the guard still fails.
+        let tree = "func F() {\n\trt.StackGuard()\n\treturn h()\n}\n";
+        assert!(accepted("p", "sky-out/main.go", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_base_variant_drops_only_the_named_builder_lines() {
+        let src = "app =\n    App.app {}\n        |> App.withNotFound Home\n        |> App.withPublicRpc [ \"A\" ]\n        |> App.withClientInput [ \"B\" ]\n        |> App.withPublicRpcX [ ]\n";
+        let (kept, n) = drop_builder_lines(src, BASE_UNKNOWN_BUILDERS);
+        assert_eq!(n, 2);
+        assert_eq!(
+            kept,
+            "app =\n    App.app {}\n        |> App.withNotFound Home\n        |> App.withPublicRpcX [ ]\n"
+        );
+    }
+
+    #[test]
+    fn an_added_entry_accepts_only_its_project_and_file() {
+        let text = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"p\"\nfile = \"sky-out/x.txt\"\nadded = \"true\"\nreason = \"r\"\n"
+        );
+        let l = parse_ledger(&text).expect("parses");
+        assert_eq!(added_file("p", "sky-out/x.txt", &l), Some(0));
+        assert_eq!(added_file("q", "sky-out/x.txt", &l), None);
+        assert_eq!(added_file("p", "sky-out/y.txt", &l), None);
+        // An added entry never accepts a changed line.
+        assert!(accepted("p", "sky-out/x.txt", "a\n", "b\n", &l, &mut [false]).is_err());
+        for bad in [
+            "project = \"*\"\nfile = \"f\"\nadded = \"true\"",
+            "project = \"p\"\nfile = \"f\"\nadded = \"yes\"",
+            "project = \"p\"\nfile = \"f\"\nadded = \"true\"\nold = \"a\"\nnew = \"b\"",
+        ] {
+            let t = format!("[[accept]]\nbase_tag = \"{BASE_TAG}\"\n{bad}\nreason = \"r\"\n");
+            assert!(parse_ledger(&t).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn the_hashed_wasm_name_is_normalised_and_nothing_else() {
@@ -1558,6 +3388,305 @@ mod tests {
             "{probs:?}"
         );
         assert!(probs.iter().any(|p| p.contains("two times")), "{probs:?}");
+    }
+
+    fn rule_entry(rule: &str) -> String {
+        format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\n\
+             rule = \"{rule}\"\nreason = \"proved by a test\"\n"
+        )
+    }
+
+    #[test]
+    fn the_checked_int_rule_reads_the_helpers_back_as_native_operators() {
+        let u = |s: &str| undo_checked_int(s);
+        assert_eq!(
+            u("return rt.AddInt(a, 1)").as_deref(),
+            Some("return (a + 1)")
+        );
+        assert_eq!(
+            u("x := rt.MulInt(rt.SubInt(f(a, b), c), rt.NegInt(d[i]))").as_deref(),
+            Some("x := ((f(a, b) - c) * (0 - d[i]))")
+        );
+        assert_eq!(
+            u(r#"s := "rt.AddInt(a, b)" + rt.String(rt.AddInt(n, 2))"#).as_deref(),
+            Some(r#"s := "rt.AddInt(a, b)" + rt.String((n + 2))"#)
+        );
+        // No helper, a wrong arity, or a prefix that is another name: no rule.
+        assert_eq!(u("return (a + 1)"), None);
+        assert_eq!(u("rt.AddInt(a)"), None);
+        assert_eq!(u("myrt.AddInt(a, b)"), None);
+        assert_eq!(u("rt.AddInt(a, b"), None);
+    }
+
+    #[test]
+    fn a_rule_entry_accepts_only_its_rewrite_and_is_used() {
+        let l = parse_ledger(&rule_entry("checked-int-ops")).unwrap();
+        assert!(ledger_problems(&l, &["p".to_string()]).is_empty());
+        let mut used = vec![false];
+        let base = "a\nreturn (x + y)\nz := (0 - w)\n";
+        let tree = "a\nreturn rt.AddInt(x, y)\nz := rt.NegInt(w)\n";
+        assert_eq!(accepted("p", "main.go", base, tree, &l, &mut used), Ok(2));
+        assert!(used[0]);
+        // Any other change on the line fails, even next to a helper call.
+        let mut used = vec![false];
+        let other = "a\nreturn rt.AddInt(x, z)\nz := rt.NegInt(w)\n";
+        assert!(accepted("p", "main.go", base, other, &l, &mut used).is_err());
+        // An unused rule entry fails when anything was compared.
+        assert_eq!(unused_entries(&l, &[false], &["p".to_string()]).len(), 1);
+        assert!(unused_entries(&l, &[false], &[]).is_empty());
+        // A rule entry must be `*` / `*` with no lines, and a known rule.
+        for bad in [
+            rule_entry("no-such-rule"),
+            rule_entry("checked-int-ops").replace("project = \"*\"", "project = \"p\""),
+            format!("{}old = \"x\"\n", rule_entry("checked-int-ops")),
+        ] {
+            assert!(parse_ledger(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_route_limit_rule_reads_back_only_the_added_limit_on_an_rpc_route() {
+        let u = |s: &str| undo_rpc_route_limit(s);
+        // The generated Sky route lines.
+        assert_eq!(
+            u(r#"        , SpaServer_.rpc "POST /_rpc/Load1" (g_ load1Handler) |> SpaServer_.withMaxBody 3000000"#)
+                .as_deref(),
+            Some(r#"        , SpaServer_.rpc "POST /_rpc/Load1" (g_ load1Handler)"#)
+        );
+        assert_eq!(
+            u(r#"        [ SpaServer_.rpc "POST /_rpc/Up" upHandler |> SpaServer_.withMaxUpload (spaMaxUpload_)"#)
+                .as_deref(),
+            Some(r#"        [ SpaServer_.rpc "POST /_rpc/Up" upHandler"#)
+        );
+        assert_eq!(
+            u(r#"        , SpaServer_.rpc "POST /_rpc/Up" upHandler |> SpaServer_.withMaxUpload (26214400)"#)
+                .as_deref(),
+            Some(r#"        , SpaServer_.rpc "POST /_rpc/Up" upHandler"#)
+        );
+        // The emitted Go: every wrapped `/_rpc/` route, nested routes too.
+        assert_eq!(
+            u(r#"x := []any{rt.Server_withMaxBody(any(3000000), rt.Server_rpc(any("POST /_rpc/A"), any(h(a, b)))), rt.Server_withMaxUpload(any(Main_spaMaxUpload_()), rt.Server_rpc(any("POST /_rpc/B"), any(g)))}"#)
+                .as_deref(),
+            Some(r#"x := []any{rt.Server_rpc(any("POST /_rpc/A"), any(h(a, b))), rt.Server_rpc(any("POST /_rpc/B"), any(g))}"#)
+        );
+        // Anything else is not this rule: no limit, a limit on a non-RPC
+        // route, a limit that is not a number or a generated binding, a second
+        // pipe, an argument count that is wrong, a prefix that is another name.
+        for bad in [
+            r#"        , SpaServer_.rpc "POST /_rpc/Load1" h"#,
+            r#"        , SpaServer_.api "GET /x" h |> SpaServer_.withMaxBody 3000000"#,
+            r#"        , SpaServer_.rpc "POST /_rpc/A" h |> SpaServer_.withMaxBody (n + 1)"#,
+            r#"        , SpaServer_.rpc "POST /_rpc/A" h |> SpaServer_.withMaxBody 300 |> SpaServer_.withMaxBody 3000000"#,
+            r#"        , SpaServer_.rpc "POST /_rpc/A" h |> SpaServer_.withMaxUpload (f x)"#,
+            r#"rt.Server_withMaxBody(any(3000000), rt.Server_api(any("GET /x"), any(h)))"#,
+            r#"rt.Server_withMaxBody(any(n + 1), rt.Server_rpc(any("POST /_rpc/A"), any(h)))"#,
+            r#"rt.Server_withMaxBody(any(3000000))"#,
+            r#"myrt.Server_withMaxBody(any(3000000), rt.Server_rpc(any("POST /_rpc/A"), any(h)))"#,
+            r#"rt.Server_withMaxBody(any(3000000), rt.Server_rpc(any("POST /_rpc/A"), any(h))"#,
+        ] {
+            assert_eq!(u(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_route_limit_rule_entry_accepts_only_its_rewrite() {
+        let l = parse_ledger(&rule_entry("spa-rpc-route-limit")).unwrap();
+        assert!(ledger_problems(&l, &["p".to_string()]).is_empty());
+        let base = "a\n        , SpaServer_.rpc \"POST /_rpc/A\" h\n";
+        let tree =
+            "a\n        , SpaServer_.rpc \"POST /_rpc/A\" h |> SpaServer_.withMaxBody 3000000\n";
+        let mut used = vec![false];
+        assert_eq!(
+            accepted("p", "src/Main.sky", base, tree, &l, &mut used),
+            Ok(1)
+        );
+        assert!(used[0]);
+        // The same limit with any other change on the line fails.
+        let other =
+            "a\n        , SpaServer_.rpc \"POST /_rpc/B\" h |> SpaServer_.withMaxBody 3000000\n";
+        let mut used = vec![false];
+        assert!(accepted("p", "src/Main.sky", base, other, &l, &mut used).is_err());
+        // The checked-int rule does not accept a route limit, nor this rule a
+        // checked-int rewrite.
+        let ci = parse_ledger(&rule_entry("checked-int-ops")).unwrap();
+        let mut used = vec![false];
+        assert!(accepted("p", "src/Main.sky", base, tree, &ci, &mut used).is_err());
+        let mut used = vec![false];
+        assert!(accepted(
+            "p",
+            "main.go",
+            "return (x + y)\n",
+            "return rt.AddInt(x, y)\n",
+            &l,
+            &mut used
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn the_recursion_guard_rule_reads_back_only_the_guard() {
+        let base = "\
+func Main_render(v_0 Main_Tree) string {
+\t{
+\t\treturn (\"(\" + (Main_render(v_1) + \")\"))
+\t}
+}
+
+func Main_countDown(v_0 int) int {
+\t{
+\t\tvar go__1 func(int) int
+\t\tgo__1 = func(v_2 int) int { if (v_2 <= 0) { return 0 } else { return rt.AddInt(1, go__1(rt.SubInt(v_2, 1))) } }
+\t\t_ = go__1
+\t\treturn go__1(v_0)
+\t}
+}
+
+func Main_f(v_0 int) int { return func() int { var g__2 func(int) int; g__2 = func(v_3 int) int { return g__2(v_3) }; _ = g__2; return g__2(v_0) }() }
+";
+        let tree = "\
+func Main_render(__skyArg0 Main_Tree) string {
+\treturn Main_render__skyrec(__skyArg0, 0)
+}
+
+func Main_render__skyrec(v_0 Main_Tree, __skyDepth int) string {
+\trt.RecGuard(__skyDepth)
+\t{
+\t\treturn (\"(\" + (Main_render__skyrec(v_1, (__skyDepth + 1)) + \")\"))
+\t}
+}
+
+func Main_countDown(v_0 int) int {
+\t{
+\t\tvar go__1 func(int) int
+\t\tvar go__1__skyrec func(int, int) int
+\t\tgo__1__skyrec = func(v_2 int, __skyDepth int) int { rt.RecGuard(__skyDepth); if (v_2 <= 0) { return 0 } else { return rt.AddInt(1, go__1__skyrec(rt.SubInt(v_2, 1), (__skyDepth + 1))) } }
+\t\tgo__1 = func(__skyArg0 int) int { return go__1__skyrec(__skyArg0, 0) }
+\t\t_ = go__1
+\t\treturn go__1(v_0)
+\t}
+}
+
+func Main_f(v_0 int) int { return func() int { var g__2 func(int) int; var g__2__skyrec func(int, int) int; g__2__skyrec = func(v_3 int, __skyDepth int) int { rt.RecGuard(__skyDepth); return g__2__skyrec(v_3, (__skyDepth + 1)) }; g__2 = func(__skyArg0 int) int { return g__2__skyrec(__skyArg0, 0) }; _ = g__2; return g__2(v_0) }() }
+";
+        let l = parse_ledger(&rule_entry("recursion-depth-guard")).unwrap();
+        let mut used = vec![false];
+        assert!(
+            accepted("p", "sky-out/main.go", base, tree, &l, &mut used).is_ok(),
+            "{:?}",
+            accepted("p", "sky-out/main.go", base, tree, &l, &mut vec![false])
+        );
+        assert!(used[0]);
+        // Any other change next to the guard still fails.
+        let other = tree.replace("(__skyDepth + 1)) + \")\"", "(__skyDepth + 1)) + \"]\"");
+        let mut used = vec![false];
+        assert!(accepted("p", "sky-out/main.go", base, &other, &l, &mut used).is_err());
+        // A depth of 2 per call is not the guard's rewrite.
+        let other = tree.replace("(__skyDepth + 1))", "(__skyDepth + 2))");
+        let mut used = vec![false];
+        assert!(accepted("p", "sky-out/main.go", base, &other, &l, &mut used).is_err());
+        // The other rules do not accept the guard.
+        let ci = parse_ledger(&rule_entry("checked-int-ops")).unwrap();
+        let mut used = vec![false];
+        assert!(accepted("p", "sky-out/main.go", base, tree, &ci, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_error_redact_rule_reads_back_the_redaction_and_the_wire_hash() {
+        let u = |s: &str| undo_spa_error_redact(s);
+        assert_eq!(
+            u(r#"        |> SpaCodec_.field "a0" .a0 (SpaCodec_.result (SpaCodec_.map (\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.int)"#)
+                .as_deref(),
+            Some(r#"        |> SpaCodec_.field "a0" .a0 (SpaCodec_.result SpaCodec_.error SpaCodec_.int)"#)
+        );
+        assert_eq!(
+            u("SpaTask_.succeed (forbidden (SpaError_.toString (SpaError_.redactForClient ge)))")
+                .as_deref(),
+            Some("SpaTask_.succeed (forbidden (SpaError_.toString ge))")
+        );
+        let go = "x := Std_Codec_result(Std_Codec_map_(func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e0); _ = v_0; return v_0 }, func(_e1 any) any { return Sky_Core_Error_redactForClient(/* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e1)) }, Std_Codec_error_()), Std_Codec_int_())";
+        assert_eq!(
+            u(go).as_deref(),
+            Some("x := Std_Codec_result(Std_Codec_error_(), Std_Codec_int_())")
+        );
+        // The binders after the redaction move by two; only that is accepted.
+        let shifted = format!("{go} + f(func(_p2 any) any {{ return _p2 }})");
+        assert!(rule_accepts(
+            "spa-error-redact",
+            "x := Std_Codec_result(Std_Codec_error_(), Std_Codec_int_()) + f(func(_p0 any) any { return _p0 })",
+            &shifted
+        ));
+        assert!(!rule_accepts(
+            "spa-error-redact",
+            "x := Std_Codec_result(Std_Codec_error_(), Std_Codec_int_()) + g(func(_p0 any) any { return _p0 })",
+            &shifted
+        ));
+        // A map with another function, a redaction elsewhere, or no change.
+        for bad in [
+            "x := Std_Codec_map_(func(_e0 any) any { return f(_e0) }, func(_e1 any) any { return Sky_Core_Error_redactForClient(/* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e1)) }, Std_Codec_error_())",
+            "y := Sky_Core_Error_redactForClient(e)",
+            "z := SpaError_.redactForClient e",
+            "x := Std_Codec_error_()",
+        ] {
+            assert_eq!(u(bad), None, "{bad}");
+        }
+        // The wire hash: only on a line that names the wire, only 16 hex digits.
+        assert!(same_but_wire_hash(
+            r#"wire = "5aaee2c1ca887a5f""#,
+            r#"wire = "c96be0590c2250f3""#
+        ));
+        assert!(same_but_wire_hash(
+            r#"rt.Spa_setWireHash(any("5aaee2c1ca887a5f"))"#,
+            r#"rt.Spa_setWireHash(any("c96be0590c2250f3"))"#
+        ));
+        assert!(!same_but_wire_hash(
+            r#"x = "5aaee2c1ca887a5f""#,
+            r#"x = "c96be0590c2250f3""#
+        ));
+        assert!(!same_but_wire_hash(
+            r#"wire = "5aaee2c1ca887a5f" a"#,
+            r#"wire = "c96be0590c2250f3" b"#
+        ));
+        assert!(!same_but_wire_hash(
+            r#"wire = "5aaee2c1""#,
+            r#"wire = "c96be059""#
+        ));
+    }
+
+    #[test]
+    fn the_error_redact_rule_adds_only_its_declarations() {
+        let l = parse_ledger(&rule_entry("spa-error-redact")).unwrap();
+        let base = "import A\nfunc Main_a() int {\n\treturn 1\n}\n\nx := Std_Codec_error_()\n";
+        let tree = "import A\nimport Sky.Core.Error as SpaError_\nfunc Main_a() int {\n\treturn 1\n}\n\nfunc Sky_Core_Error_redactForClient(v_0 E) E {\n\treturn v_0\n}\n\nfunc Std_Codec_map_(a any) any {\n\treturn a\n}\n\nx := Std_Codec_map_(func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e0); _ = v_0; return v_0 }, func(_e1 any) any { return Sky_Core_Error_redactForClient(/* generic erase */ rt.Coerce[Sky_Core_Error_Error](_e1)) }, Std_Codec_error_())\n";
+        let mut used = vec![false];
+        assert!(accepted("p", "main.go", base, tree, &l, &mut used).is_ok());
+        assert!(used[0]);
+        // Any other added function is not accepted.
+        let other = tree.replace("func Std_Codec_map_(", "func Main_extra(");
+        let mut used = vec![false];
+        assert!(accepted("p", "main.go", base, &other, &l, &mut used).is_err());
+        // Without the rule entry nothing is stripped.
+        let none = parse_ledger(&rule_entry("checked-int-ops")).unwrap();
+        let mut used = vec![false];
+        assert!(accepted("p", "main.go", base, tree, &none, &mut used).is_err());
+        // Two rules compose on one line.
+        let both = format!(
+            "{}{}",
+            rule_entry("spa-error-redact"),
+            rule_entry("spa-rpc-route-limit")
+        );
+        let l2 = parse_ledger(&both).unwrap();
+        let mut used = vec![false, false];
+        assert!(accepted(
+            "p",
+            "Main.sky",
+            "a\n        , SpaServer_.rpc \"POST /_rpc/A\" (g (SpaError_.toString ge))\n",
+            "a\n        , SpaServer_.rpc \"POST /_rpc/A\" (g (SpaError_.toString (SpaError_.redactForClient ge))) |> SpaServer_.withMaxBody 3000000\n",
+            &l2,
+            &mut used
+        )
+        .is_ok());
+        assert_eq!(used, vec![true, true]);
     }
 
     #[test]

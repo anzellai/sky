@@ -30,7 +30,7 @@ func periodicReport(r periodic.Report) {
 		LogRecoveredPanic("sky.periodic", r.Loop, r.Recovered)
 		logStructured("warn", r.Loop+".cycle_panicked",
 			"detail", "this cycle is lost; the loop continues and the next tick will retry",
-			"panic", fmt.Sprintf("%v", r.Recovered))
+			"panic", fmt.Sprintf("%v", stackShallow(r.Recovered)))
 	case r.Err != nil:
 		logStructured("warn", r.Loop+".cycle_failed",
 			"detail", "the cycle did not complete its work",

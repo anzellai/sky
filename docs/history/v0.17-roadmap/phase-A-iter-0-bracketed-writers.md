@@ -19,7 +19,7 @@ This pattern is load-bearing for preventing type-parameter leakage when lazy GoE
 
 ## Site 1: `withLambdaTypes` (line 520-523)
 
-**Location:** `/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs:520-523`
+**Location:** `<repo>/src/Sky/Build/Compile.hs:520-523`
 
 ```haskell
 withLambdaTypes :: Map.Map String T.Type -> a -> a
@@ -51,7 +51,7 @@ withLambdaTypes additions x = unsafePerformIO $ do
 
 ## Site 2: `withScopedLambdaTypes` (line 538-549)
 
-**Location:** `/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs:538-549`
+**Location:** `<repo>/src/Sky/Build/Compile.hs:538-549`
 
 ```haskell
 withScopedLambdaTypes :: Map.Map String T.Type -> GoIr.GoExpr -> GoIr.GoExpr
@@ -85,7 +85,7 @@ withScopedLambdaTypes additions x = unsafePerformIO $ do
 
 ## Site 3: `withScopedLambdaGoStrings` (line 606-612)
 
-**Location:** `/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs:606-612`
+**Location:** `<repo>/src/Sky/Build/Compile.hs:606-612`
 
 ```haskell
 withScopedLambdaGoStrings :: Map.Map String String -> GoIr.GoExpr -> GoIr.GoExpr
@@ -112,7 +112,7 @@ withScopedLambdaGoStrings additions x = unsafePerformIO $ do
 
 ## Site 4: `withScopedEnclosingTypeParams` (line 644-650)
 
-**Location:** `/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs:644-650`
+**Location:** `<repo>/src/Sky/Build/Compile.hs:644-650`
 
 ```haskell
 withScopedEnclosingTypeParams :: [String] -> GoIr.GoExpr -> GoIr.GoExpr
@@ -139,7 +139,7 @@ withScopedEnclosingTypeParams tps x = unsafePerformIO $ do
 
 ## Site 5: `withScopedEnclosingTypeParamsStmts` (line 683-693)
 
-**Location:** `/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs:683-693`
+**Location:** `<repo>/src/Sky/Build/Compile.hs:683-693`
 
 ```haskell
 withScopedEnclosingTypeParamsStmts :: [String] -> [GoIr.GoStmt] -> [GoIr.GoStmt]
@@ -166,7 +166,7 @@ withScopedEnclosingTypeParamsStmts tps stmts = unsafePerformIO $ do
 
 ## Site 6: `lowerExpr` (line 12706-12721)
 
-**Location:** `/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs:12706-12721`
+**Location:** `<repo>/src/Sky/Build/Compile.hs:12706-12721`
 
 ```haskell
 lowerExpr :: LC.LowerCtx -> Can.Expr -> GoIr.GoExpr
@@ -203,7 +203,7 @@ lowerExpr ctx e = unsafePerformIO $ do
 
 ## Site 7: `lowerExprExpectGo` (line 12728-12736)
 
-**Location:** `/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs:12728-12736`
+**Location:** `<repo>/src/Sky/Build/Compile.hs:12728-12736`
 
 ```haskell
 lowerExprExpectGo :: LC.LowerCtx -> String -> Can.Expr -> GoIr.GoExpr
@@ -309,9 +309,9 @@ withLambdaTypesM additions action = LTB (\ctx ->
 
 ## Affected Files
 
-- `/Users/anzel/works/playground/sky/src/Sky/Build/Compile.hs` (all 7 sites)
-- `/Users/anzel/works/playground/sky/src/Sky/Build/GoBuilder.hs` (renderExpr caller chain for Sites 2-5)
-- `/Users/anzel/works/playground/sky/src/Sky/Build/Lower/*.hs` (lowerExpr call sites for Sites 6-7)
+- `<repo>/src/Sky/Build/Compile.hs` (all 7 sites)
+- `<repo>/src/Sky/Build/GoBuilder.hs` (renderExpr caller chain for Sites 2-5)
+- `<repo>/src/Sky/Build/Lower/*.hs` (lowerExpr call sites for Sites 6-7)
 - Likely: `src/Sky/Type/Canonicalise/Module.hs`, `src/Sky/Type/Solve.hs` (emit-phase threading)
 
 ---

@@ -56,7 +56,7 @@ func aiReadLines(path string, offset int64, max int) ([]string, int64, bool, err
 	if offset < 0 {
 		return nil, 0, false, aiDatasetFail(path, "negative offset")
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return nil, 0, false, aiDatasetFail(path, "cannot open the file: "+aiPathErr(err))
 	}
@@ -151,6 +151,7 @@ func aiJSONErr(err error) error {
 }
 
 func aiWriteCanonical(out *bytes.Buffer, v any) error {
+	StackGuard()
 	switch x := v.(type) {
 	case map[string]any:
 		keys := make([]string, 0, len(x))
@@ -214,7 +215,7 @@ func aiWriteString(out *bytes.Buffer, s string) error {
 
 // aiSha256File is the lowercase hex SHA-256 of a file's bytes, streamed.
 func aiSha256File(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return "", aiDatasetFail(path, "cannot open the file: "+aiPathErr(err))
 	}

@@ -973,6 +973,8 @@ fn assemble_and_emit_loaded(
     // Captured for the same reason as `db_driver_diag`: `cfg` is moved into the
     // lowering config below, and these are reported after the emit.
     let unknown_keys = cfg.unknown_config_keys.clone();
+    // A recognised key the build no longer honours (`[security] csrf`).
+    let ignored_keys = ignored_config_key_warnings(&cfg.present_runtime_config_keys);
     // The legacy→`withX` migration LIST for this project (design §8.2): computed
     // from the runtime keys the parser actually saw, mapped through the ONE
     // migration table. Captured before `cfg` is moved. Self-extinguishing —
@@ -1271,6 +1273,7 @@ fn assemble_and_emit_loaded(
     // Same principle, applied to every runtime config section: a key that is
     // honoured by nothing is reported, not dropped.
     warnings.extend(unknown_config_keys(&unknown_keys));
+    warnings.extend(ignored_keys);
     // A path dependency that moved under us (module path changed, sources newer
     // than the generated FFI surface) is reported, not silently built stale.
     warnings.extend(crate::path_deps::drift_warnings(example_dir));
@@ -2833,7 +2836,15 @@ pub(crate) fn read_sky_toml_config(path: &Path) -> lower::LowerConfig {
             // (`ENV`, or `<PREFIX>_ENV`), which is what productionFromEnv
             // reads and what docs/skylive/overview.md documents. The key warns,
             // with a hint naming the variable that works.
-            ("security", "csrf") => cfg.extra_defaults.push(("CSRF".into(), val)),
+            //
+            // `[security] csrf` is IGNORED since v0.32.6. Turning CSRF off is
+            // code only (`Sky.Config.withCsrf False`): the runtime ignores an
+            // off value from the environment or a seed (csrf_middleware.go
+            // csrfOffInCode), so seeding it would only make a key look honoured
+            // that is not. It stays an accepted key (its migration row moves
+            // it into code, and `sky config migrate` writes `withCsrf False`),
+            // and `ignored_config_key_warnings` warns on every build and check.
+            ("security", "csrf") => {}
             // Everything else falls through and is RECORDED, not dropped — see
             // `unknown_config_keys`. The only silence is for sections consumed
             // by other tooling, where an unrecognised key is not evidence of a
@@ -2969,6 +2980,29 @@ fn inert_key_hint(section: &str, key: &str) -> Option<&'static str> {
         ),
         _ => None,
     }
+}
+
+/// A build warning per recognised sky.toml key that the build no longer
+/// honours, naming the code that replaces it. `present` is the parser's
+/// `present_runtime_config_keys`.
+///
+/// `[security] csrf` is the one member (v0.32.6): CSRF is turned off only in
+/// code, so a `csrf = false` here leaves CSRF on. Silence would let a project
+/// believe its sky.toml still turns it off.
+pub fn ignored_config_key_warnings(present: &[(String, String, String)]) -> Vec<String> {
+    present
+        .iter()
+        .filter(|(section, key, _)| section == "security" && key == "csrf")
+        .map(|(_, _, value)| {
+            format!(
+                "sky.toml: `[security] csrf = {value}` is ignored since v0.32.6: CSRF protection \
+                 is turned off only in code. To turn it off, write \
+                 `config = Sky.Config.default |> Sky.Config.withCsrf False` in the entry module \
+                 (or `csrf = False` in Std.App's `webDefaults`), then delete the key. \
+                 (See https://github.com/anzellai/sky/blob/main/docs/sky-toml.md#security.)"
+            )
+        })
+        .collect()
 }
 
 /// The runtime sections Sky reads, for the near-miss hint.
@@ -4008,7 +4042,7 @@ fn materialise_rt(src: &Path, dst: &Path, console_needed: bool) -> std::io::Resu
             produced.insert(name_s);
         } else if name_s.ends_with("_test.go") {
             continue;
-        } else if name_s.ends_with(".go") {
+        } else if is_rt_source(&name_s) {
             std::fs::copy(&path, dst.join(&name_s))?;
             produced.insert(name_s);
         }
@@ -4073,14 +4107,22 @@ fn prune_stale_rt(
         let path = entry.path();
         if path.is_dir() {
             std::fs::remove_dir_all(&path)?;
-        } else if name_s.ends_with(".go") {
-            // Only Go sources are ours to remove. A non-`.go` file in here was
-            // not put there by the compiler, so leave it rather than deleting
-            // something whose owner we cannot identify.
+        } else if is_rt_source(&name_s) {
+            // Only Go and assembly sources are ours to remove. Any other file
+            // in here was not put there by the compiler, so leave it rather
+            // than deleting something whose owner we cannot identify.
             std::fs::remove_file(&path)?;
         }
     }
     Ok(())
+}
+
+/// A runtime source file the build compiles: Go, or Go assembly (`rt/stackhi`
+/// reads the goroutine's stack bound in `stackhi_<arch>.s`, the stack byte
+/// guard of `rt/stack_guard.go`). A `.s` file left out is a link error on
+/// every app (`missing function body`), so both kinds are copied and pruned.
+pub(crate) fn is_rt_source(name: &str) -> bool {
+    name.ends_with(".go") || name.ends_with(".s")
 }
 
 // ---- module loading (mirrors xtask/infer_gate) ---------------------------
@@ -4866,8 +4908,8 @@ mod embed_bundle_tests {
 mod sky_toml_tests {
     use super::{
         accepted_config_keys, configured_bin_name, configured_source_root, db_driver_conflict,
-        driver_for_dsn, read_sky_toml_config, sky_toml_flag, sky_toml_section_key,
-        unknown_config_keys,
+        driver_for_dsn, ignored_config_key_warnings, read_sky_toml_config, sky_toml_flag,
+        sky_toml_section_key, unknown_config_keys,
     };
 
     #[test]
@@ -5306,22 +5348,25 @@ mod sky_toml_tests {
              variable that DOES work: {warnings:?}"
         );
 
-        // `[security] csrf` IS wired: the runtime half already exists
-        // (rt.SetCsrfEnabled / SKY_CSRF), only the compiler half was missing.
+        // `[security] csrf` is IGNORED since v0.32.6: turning CSRF off is code
+        // only (`Sky.Config.withCsrf False`), and the runtime ignores a seeded
+        // off. So the build no longer seeds it, and warns naming the builder.
         std::fs::write(&path, "[security]\ncsrf = false\n").unwrap();
         let cfg = read_sky_toml_config(&path);
         assert!(
-            cfg.extra_defaults
-                .iter()
-                .any(|(k, v)| k == "CSRF" && v == "false"),
-            "`[security] csrf = false` must seed the CSRF runtime default, \
+            !cfg.extra_defaults.iter().any(|(k, _)| k == "CSRF"),
+            "`[security] csrf` must not seed the CSRF runtime default any more, \
              got extra_defaults {:?}",
             cfg.extra_defaults
         );
+        let ignored = ignored_config_key_warnings(&cfg.present_runtime_config_keys);
         assert!(
-            cfg.unknown_config_keys.is_empty(),
-            "`[security] csrf` is wired and must not warn: {:?}",
-            cfg.unknown_config_keys
+            ignored.len() == 1
+                && ignored[0].contains("[security] csrf")
+                && ignored[0].contains("ignored")
+                && ignored[0].contains("Sky.Config.withCsrf False"),
+            "`[security] csrf` must warn that it is ignored and name \
+             `Sky.Config.withCsrf False`: {ignored:?}"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -5610,6 +5655,41 @@ mod materialise_rt_tests {
         assert!(
             !dst.join("sub").join("b.go").exists(),
             "the prune must recurse; a subpackage is where console_app lives"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// `rt/stackhi` is assembly: its `stackhi_<arch>.s` files must reach the
+    /// materialised tree (else every app fails to link: `missing function
+    /// body`), and one the runtime drops must be pruned like a `.go` file.
+    #[test]
+    fn an_assembly_file_is_copied_and_pruned() {
+        let root = scratch("asm");
+        let src = root.join("src");
+        let dst = root.join("dst");
+
+        write(&src.join("stackhi"), "stackhi.go", "package stackhi\n");
+        write(
+            &src.join("stackhi"),
+            "stackhi_arm64.s",
+            "TEXT ·Hi(SB),4,$0-8\n",
+        );
+        write(
+            &src.join("stackhi"),
+            "stackhi_amd64.s",
+            "TEXT ·Hi(SB),4,$0-8\n",
+        );
+        materialise_rt(&src, &dst, false).unwrap();
+        assert!(dst.join("stackhi").join("stackhi_arm64.s").exists());
+        assert!(dst.join("stackhi").join("stackhi_amd64.s").exists());
+
+        fs::remove_file(src.join("stackhi").join("stackhi_amd64.s")).unwrap();
+        materialise_rt(&src, &dst, false).unwrap();
+        assert!(dst.join("stackhi").join("stackhi_arm64.s").exists());
+        assert!(
+            !dst.join("stackhi").join("stackhi_amd64.s").exists(),
+            "a stale assembly file must be pruned like a .go file"
         );
 
         let _ = fs::remove_dir_all(&root);
@@ -6647,7 +6727,7 @@ init : Model\ninit =\n    { a = 1, b = \"x\", c = [ 1 ], d = Nothing }\n\n\
 bump : Model -> Model\nbump m =\n    { m | a = m.a + 1 }\n\n\
 name m =\n    m.b ++ String.fromInt (List.length m.c)\n\n\
 pair m =\n    ( bump m, name m )\n\n\
-main =\n    Tuple.second (pair (bump init))\n";
+main =\n    case pair (bump init) of\n        ( _, n ) ->\n            n\n";
         for source in [
             "module Main exposing (main)\nmain = \"owned program source\"\n",
             "module Main exposing (main)\nmain = missing\n",
@@ -6660,6 +6740,10 @@ main =\n    Tuple.second (pair (bump init))\n";
                 memo_logs.lock().unwrap().clear();
                 let expected = tracked_reference(&memo_db, module, &cfg);
                 if source == WIDE {
+                    // WIDE must lower clean: a name error stops lowering
+                    // before any body is inferred (v0.32.6). It used
+                    // `Tuple.second`, which the kernel-only fixture has not.
+                    assert!(expected.errors.is_empty(), "{:?}", expected.errors);
                     // The premise: the memo lowering does run the query the
                     // one-shot lowering must not.
                     assert!(memo_logs

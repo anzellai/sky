@@ -103,7 +103,11 @@ func TestSsrSettle_SuppressesCopyRenameAndStoreWrites(t *testing.T) {
 		t.Fatalf("storeWriteResult in a settle must yield Err, got %#v", res)
 	}
 	exitSsrSettle()
-	rows := AsList(AnyTaskRun(Db_query(conn, "SELECT id FROM items", []any{})))
+	q, ok := AnyTaskRun(Db_query(conn, "SELECT id FROM items", []any{})).(SkyResult[any, any])
+	if !ok || q.Tag != 0 {
+		t.Fatalf("select: %#v", q)
+	}
+	rows := AsList(q.OkValue)
 	if len(rows) != 0 {
 		t.Fatalf("suppressed store write must write no row, found %d", len(rows))
 	}
@@ -112,7 +116,11 @@ func TestSsrSettle_SuppressesCopyRenameAndStoreWrites(t *testing.T) {
 	if res := storeWriteResult(conn, "Store.insert", insertSql, []any{"a1"}, "", "text"); isErrResult(res) {
 		t.Fatalf("outside a settle store write must succeed, got Err: %#v", res)
 	}
-	rows2 := AsList(AnyTaskRun(Db_query(conn, "SELECT id FROM items", []any{})))
+	q2, ok := AnyTaskRun(Db_query(conn, "SELECT id FROM items", []any{})).(SkyResult[any, any])
+	if !ok || q2.Tag != 0 {
+		t.Fatalf("select: %#v", q2)
+	}
+	rows2 := AsList(q2.OkValue)
 	if len(rows2) != 1 {
 		t.Fatalf("outside a settle store write must write one row, found %d", len(rows2))
 	}

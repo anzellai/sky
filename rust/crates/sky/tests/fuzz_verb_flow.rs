@@ -326,3 +326,101 @@ fn a_one_constructor_page_type_passes_the_split_oracle() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `sky fuzz --forge` counts an arm that reaches a guarded family no span or
+/// kernel counts (v0.32.6). `Reveal` reads a server secret (and hashes it,
+/// which is a pure, client-safe kernel): the `Secret` family, which the
+/// backend's own plumbing also calls on every request, so the runtime cannot
+/// count it at the kernel.
+/// The split now passes the arm's Msg through the `spaForgeArm_` marker
+/// before `update`, and the forge counts the arm. Before, the run reported
+/// `0 server effect(s) counted`, so an unguarded arm that reached them was
+/// invisible to every forge check. `App.withPublicRpc` lets it build.
+#[test]
+fn forge_counts_an_arm_that_reaches_a_server_secret() {
+    let toml = "name = \"forgearm\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n\n[source]\nroot = \"src\"\n";
+    let main = "module Main exposing (main)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\
+         import Sky.Core.String as String\n\
+         import Sky.Core.Secret as Secret\n\
+         import Sky.Core.Crypto as Crypto\n\
+         import Std.App as App\n\
+         import Std.Cmd as Cmd\n\
+         import Std.Sub as Sub\n\
+         import Std.Ui as Ui exposing (Element)\n\n\n\
+         type alias Model =\n    { n : Int }\n\n\n\
+         type Msg\n    = Reveal\n\n\n\
+         init : () -> ( Model, Cmd Msg )\n\
+         init _ =\n    ( { n = 0 }, Cmd.none )\n\n\n\
+         update : Msg -> Model -> ( Model, Cmd Msg )\n\
+         update msg model =\n    case msg of\n\n        \
+         Reveal ->\n            ( { model | n = String.length (Crypto.sha256 (Secret.reveal (Secret.fromEnv \"FORGE_ARM_KEY\"))) }, Cmd.none )\n\n\n\
+         view : Model -> Element Msg\n\
+         view model =\n    Ui.text (String.fromInt model.n)\n\n\n\
+         app =\n    App.app\n        { init = init\n        , update = update\n        , view = view\n        , subscriptions = \\_ -> Sub.none\n        }\n        \
+         |> App.withNotFound ()\n        |> App.withPublicRpc [ \"Reveal\" ]\n\n\n\
+         main =\n    App.run app\n";
+    let dir = project("forge-arm", toml, main);
+    let out = Command::new(SKY)
+        .args([
+            "fuzz",
+            "--target",
+            "web:app",
+            "--forge",
+            "--iters",
+            "1",
+            "--forge-budget",
+            "240",
+            "src/Main.sky",
+        ])
+        .current_dir(&dir)
+        .env_remove("DATABASE_URL")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("spawn sky fuzz --forge");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let backend = std::fs::read_to_string(dir.join(".skyapp/web-app/.split/backend/src/Main.sky"))
+        .or_else(|_| {
+            // The forge's build directory is an implementation detail: find the
+            // generated backend wherever the build put it.
+            fn find(d: &Path) -> Option<PathBuf> {
+                for e in std::fs::read_dir(d).ok()? {
+                    let p = e.ok()?.path();
+                    if p.is_dir() {
+                        if let Some(f) = find(&p) {
+                            return Some(f);
+                        }
+                    } else if p.ends_with(".split/backend/src/Main.sky") {
+                        return Some(p);
+                    }
+                }
+                None
+            }
+            find(&dir)
+                .map(std::fs::read_to_string)
+                .unwrap_or_else(|| Ok(String::new()))
+        })
+        .unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "the forge run must pass:\n{text}");
+    let counted: u64 = text
+        .lines()
+        .find_map(|l| {
+            let rest = l.strip_prefix("sky fuzz --forge: ")?;
+            let (_, after) = rest.split_once(" request(s), ")?;
+            after.split_whitespace().next()?.parse().ok()
+        })
+        .unwrap_or_else(|| panic!("no forge summary line:\n{text}"));
+    assert!(
+        counted > 0,
+        "the arm reaching a server secret must be counted, got {counted}:\n{text}"
+    );
+    assert!(
+        backend.contains("update (spaForgeArm_ \"Reveal\" \"Secret\" Reveal) m"),
+        "the split marks the arm with its guarded families:\n{backend}"
+    );
+}

@@ -371,6 +371,7 @@ func SpaViewMemoRegion(ctx any, site int, captures any, build func() any) any {
 // This is a PHYSICAL capture witness, not the JSON witness: include slice cap,
 // all inactive Maybe/ADT fields, string owners even when empty, and float bits.
 func spaViewMemoPhysicalSame(a, b reflect.Value, budget *int) bool {
+	StackGuard()
 	if *budget <= 0 || a.IsValid() != b.IsValid() {
 		return false
 	}
@@ -403,7 +404,7 @@ func spaViewMemoPhysicalSame(a, b reflect.Value, budget *int) bool {
 		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
 	case reflect.String:
 		x, y := a.String(), b.String()
-		return len(x) == len(y) && unsafe.StringData(x) == unsafe.StringData(y)
+		return len(x) == len(y) && unsafe.StringData(x) == unsafe.StringData(y) // #nosec G103 -- pointer identity of two strings as a fast equality path; nothing is written
 	case reflect.Slice:
 		return a.IsNil() == b.IsNil() && a.Len() == b.Len() && a.Cap() == b.Cap() && a.Pointer() == b.Pointer()
 	case reflect.Struct:
@@ -430,6 +431,7 @@ func spaViewMemoTypeMethodsAllowed(t reflect.Type, accepted map[reflect.Type]boo
 }
 
 func spaViewMemoClosedType(t reflect.Type, accepted map[reflect.Type]bool, seen map[reflect.Type]uint8, depth int) (ok bool) {
+	StackGuard()
 	if ffiDefined(t) && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
 		return false
 	}
@@ -473,6 +475,7 @@ func spaViewMemoClosedType(t reflect.Type, accepted map[reflect.Type]bool, seen 
 }
 
 func (f *spaViewMemoFrame) dataOnly(v reflect.Value, depth int) bool {
+	StackGuard()
 	if depth > 64 || f.valuesLeft <= 0 {
 		return false
 	}
@@ -588,6 +591,7 @@ func (a *spaViewMemoApp) reset() {
 	}
 }
 func (a *spaViewMemoApp) render(model any, reference bool, paint func(any)) {
+	StackGuard()
 	if reference || a.memo == nil {
 		paint(a.view(model))
 		return

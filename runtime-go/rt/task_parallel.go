@@ -85,6 +85,7 @@ func (c *parallelCollector) finish() {
 // when the branch ends, whether it returned or panicked.
 func (c *parallelCollector) branch(i int, t any, release func()) {
 	goSkyWith(c.context, func() {
+		StackGuard()
 		if release != nil {
 			defer release()
 		}
@@ -180,14 +181,17 @@ func Task_spawn(t any) any {
 func taskSpawnWith(t any, finished func()) any {
 	return func() any {
 		done := func() {
+			StackGuard()
 			if finished != nil {
 				finished()
 			}
 		}
 		goSkyWith("Task.spawn", func() {
+			StackGuard()
 			_ = forceTask(t)
 			done()
 		}, func(p *skyPanic) {
+			StackGuard()
 			logSkyPanic("Task.spawn", p)
 			done()
 		})
@@ -226,6 +230,14 @@ func Task_parallelN(limit any, tasks any) any {
 		// once the collector has returned (first error or panic), so a failed
 		// batch does not keep spawning work. It runs no Sky code itself.
 		go func() {
+			// The dispatcher runs no Sky code, but a panic here would end
+			// the process; hand it to the collector, which re-raises it on
+			// the caller like a branch panic.
+			defer func() {
+				if r := recover(); r != nil {
+					c.sendPanic(-1, asSkyPanic(r))
+				}
+			}()
 			for i, t := range xs {
 				select {
 				case <-stop:

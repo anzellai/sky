@@ -95,7 +95,7 @@ type aiTrainerOk struct {
 // trainer is there.
 func aiInstalledTrainer(backend string, a aiTrainerAsset) (aiTrainerBinary, bool) {
 	dir := aiTrainerDir(backend, a)
-	b, err := os.ReadFile(filepath.Join(dir, "ok.json"))
+	b, err := os.ReadFile(filepath.Join(dir, "ok.json")) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return aiTrainerBinary{}, false
 	}
@@ -134,6 +134,7 @@ func aiOperatorTrainer() (string, error) {
 // aiCheckTrainer runs `sky-trainer --version` and returns the version. want
 // is the version a pinned bundle must print ("" for the operator's own).
 func aiCheckTrainer(bin, want string) (string, error) {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
@@ -224,6 +225,7 @@ func aiEnsureTrainer(ctx context.Context, backend string) (aiTrainerBinary, erro
 // programs provisioning at once take turns on a lock file; the second finds
 // the first's bundle.
 func aiInstallTrainer(ctx context.Context, backend string, a aiTrainerAsset) (aiTrainerBinary, error) {
+	StackGuard()
 	final := aiTrainerDir(backend, a)
 	parent := filepath.Dir(final)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -247,7 +249,7 @@ func aiInstallTrainer(ctx context.Context, backend string, a aiTrainerAsset) (ai
 		return aiTrainerBinary{}, aiToolFail(aiTrainerExe, "cannot create a staging directory: %v", err)
 	}
 	defer os.RemoveAll(tmp)
-	f, err := os.Open(archive)
+	f, err := os.Open(archive) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return aiTrainerBinary{}, aiToolFail(aiTrainerExe, "cannot open %s: %v", archive, err)
 	}
@@ -303,14 +305,14 @@ type aiQwen2Config struct {
 }
 
 func aiBaseInvalid(weights, format string, args ...any) *aiFailure {
-	reason := fmt.Sprintf(format, args...)
+	reason := fmt.Sprintf(format, stackShallowAll(args)...)
 	return aiFailf(aiInvalidSetting, "the base at %s: %s", weights, reason).with("setting", "base").with("reason", reason)
 }
 
 // aiReadQwen2Config reads and checks a base's config.json.
 func aiReadQwen2Config(weights string) (aiQwen2Config, error) {
 	var c aiQwen2Config
-	b, err := os.ReadFile(filepath.Join(weights, "config.json"))
+	b, err := os.ReadFile(filepath.Join(weights, "config.json")) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return c, aiBaseInvalid(weights, "it has no readable config.json")
 	}
@@ -445,6 +447,7 @@ func aiTrainNativeArgs(cfg map[string]any, runDir, token string) ([]string, erro
 func Ai_trainerEnsure(nameArg any) any {
 	name := strings.ToLower(strings.TrimSpace(AsString(nameArg)))
 	return func() any {
+		StackGuard()
 		if name == "fake" {
 			if testModeActive() {
 				return Ok[any, any](aiTestToolchain(name))

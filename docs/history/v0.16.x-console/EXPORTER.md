@@ -164,7 +164,7 @@ go func() {
 }()
 ```
 
-8-second budget leaves 2 s safety within Cloud Run's 10-s grace window. Lambda's similar. Verifiable via SkyDeploy's existing per-tenant Cloud Run deploys.
+8-second budget leaves 2 s safety within Cloud Run's 10-s grace window. Lambda's similar. Verifiable via a private deploy platform's existing per-tenant Cloud Run deploys.
 
 ### 10. Replaceable exporter interface
 

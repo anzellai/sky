@@ -31,10 +31,12 @@ func resetEnvFor(t *testing.T, suffix string) {
 	orig, had := os.LookupEnv(name)
 	clearSeededDefault(name)
 	clearConfigApplied(name)
+	clearServerSettingCode(name)
 	_ = os.Unsetenv(name)
 	t.Cleanup(func() {
 		clearSeededDefault(name)
 		clearConfigApplied(name)
+		clearServerSettingCode(name)
 		if had {
 			_ = os.Setenv(name, orig)
 		} else {

@@ -4,7 +4,7 @@
 //! fixture with as
 //!
 //! ```text
-//! process.env.SKY_SKY_BIN || '/Users/anzel/.cargo/bin/release/sky'
+//! process.env.SKY_SKY_BIN || '/Users/example/.cargo/bin/release/sky'
 //! ```
 //!
 //! — one machine's `CARGO_TARGET_DIR`, spelled out. On that machine the gate
@@ -147,8 +147,8 @@ fn the_scan_can_actually_fail() {
     // `verify-live-resilience.mjs`, and must not reject the portable forms that
     // replaced it — including GitHub's own `/home/runner` workspace.
     assert_eq!(
-        developer_home("        || '/Users/anzel/.cargo/bin/release/sky';").as_deref(),
-        Some("/Users/anzel"),
+        developer_home("        || '/Users/example/.cargo/bin/release/sky';").as_deref(),
+        Some("/Users/example"),
     );
     assert_eq!(
         developer_home("const ROOT = \"/home/jdoe/works/sky\";").as_deref(),
@@ -167,7 +167,7 @@ fn the_scan_can_actually_fail() {
     // A comment quoting the removed path stays legal — the fixes document
     // themselves that way.
     assert!(is_comment(
-        "// used to be '/Users/anzel/.cargo/bin/release/sky'"
+        "// used to be '/Users/example/.cargo/bin/release/sky'"
     ));
-    assert!(is_comment("# /Users/anzel/.cargo/bin"));
+    assert!(is_comment("# /Users/example/.cargo/bin"));
 }

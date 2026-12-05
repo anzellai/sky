@@ -36,6 +36,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sky-app/rt/stackhi"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -55,6 +56,7 @@ type postgresStore struct {
 // uses pgx's defaults which work fine for job-queue workloads
 // (~10 connections); high-volume workloads override via the URL.
 func NewPostgresStore(url string) (Store, error) {
+	stackhi.Guard()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	pool, err := pgxpool.New(ctx, url)
@@ -106,6 +108,7 @@ CREATE TABLE IF NOT EXISTS _sky_jobs_dead (
 }
 
 func (s *postgresStore) Enqueue(rec JobRecord) (JobID, error) {
+	stackhi.Guard()
 	if rec.EnqueuedAt.IsZero() {
 		rec.EnqueuedAt = time.Now()
 	}
@@ -147,6 +150,7 @@ func (s *postgresStore) Enqueue(rec JobRecord) (JobID, error) {
 // a crashed worker's job get re-dispatched by a peer after the
 // lease expires.
 func (s *postgresStore) Claim(queue string, now time.Time) (JobRecord, error) {
+	stackhi.Guard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	leaseExpiry := now.Add(-30 * time.Minute)
@@ -183,6 +187,7 @@ func (s *postgresStore) Claim(queue string, now time.Time) (JobRecord, error) {
 }
 
 func (s *postgresStore) Complete(id JobID) error {
+	stackhi.Guard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := s.pool.Exec(ctx, `DELETE FROM _sky_jobs WHERE id = $1`, int64(id))
@@ -193,6 +198,7 @@ func (s *postgresStore) Complete(id JobID) error {
 }
 
 func (s *postgresStore) Reschedule(rec JobRecord) error {
+	stackhi.Guard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := s.pool.Exec(ctx, `
@@ -215,6 +221,7 @@ func (s *postgresStore) Reschedule(rec JobRecord) error {
 }
 
 func (s *postgresStore) DeadLetter(id JobID, finalError string) error {
+	stackhi.Guard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	tx, err := s.pool.Begin(ctx)
@@ -263,6 +270,7 @@ func (s *postgresStore) DeadLetter(id JobID, finalError string) error {
 }
 
 func (s *postgresStore) Cancel(id JobID) error {
+	stackhi.Guard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	tag, err := s.pool.Exec(ctx, `
@@ -278,6 +286,7 @@ func (s *postgresStore) Cancel(id JobID) error {
 }
 
 func (s *postgresStore) QueueDepth(queue string) (int, error) {
+	stackhi.Guard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var n int

@@ -137,7 +137,7 @@ every ADT whose module prefix could collide with another via the
    ```
    cd examples/26-ui-showcase
    rm -rf sky-out .skycache .skydeps
-   /Users/anzel/works/playground/sky/sky-out/sky build src/Main.sky
+   <repo>/sky-out/sky build src/Main.sky
    ```
 4. Observe: `go build` fails with `undefined: Std_Ui_Transition_Easing_Fr_V`.
 5. Inspect `examples/26-ui-showcase/sky-out/main.go` lines

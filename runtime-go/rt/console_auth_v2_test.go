@@ -220,21 +220,21 @@ func TestRememberConsumedJTI_FirstWinsReplayLoses(t *testing.T) {
 // ─── URL-handshake opt-in gate ──────────────────────────────────
 
 func TestConsoleEmbedAllowed_OffByDefault(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "")
+	withConsoleEmbedOriginForTest(t, "")
 	if consoleEmbedAllowed() {
-		t.Errorf("URL handshake should be disabled when SKY_CONSOLE_EMBED_ORIGIN unset")
+		t.Errorf("URL handshake should be disabled when App.withConsoleEmbedOrigin unset")
 	}
 }
 
 func TestConsoleEmbedAllowed_OnWhenOriginSet(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "https://dev.example")
+	withConsoleEmbedOriginForTest(t, "https://dev.example")
 	if !consoleEmbedAllowed() {
-		t.Errorf("URL handshake should be enabled when SKY_CONSOLE_EMBED_ORIGIN is set")
+		t.Errorf("URL handshake should be enabled when App.withConsoleEmbedOrigin is set")
 	}
 }
 
 func TestURLHandshake_BlockedWhenEmbedOriginUnset(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "")
+	withConsoleEmbedOriginForTest(t, "")
 	secret := "a-32-byte-or-longer-test-secret-key"
 	tok, _ := MintConsoleUrlToken(secret, "x", "1", 10*time.Minute)
 	called := false
@@ -246,7 +246,7 @@ func TestURLHandshake_BlockedWhenEmbedOriginUnset(t *testing.T) {
 	w := httptest.NewRecorder()
 	gate.ServeHTTP(w, r)
 	if called {
-		t.Errorf("inner reached despite URL handshake being off (SKY_CONSOLE_EMBED_ORIGIN unset)")
+		t.Errorf("inner reached despite URL handshake being off (App.withConsoleEmbedOrigin unset)")
 	}
 	if w.Result().StatusCode != http.StatusUnauthorized {
 		t.Errorf("status: got %d, want 401", w.Result().StatusCode)
@@ -254,7 +254,7 @@ func TestURLHandshake_BlockedWhenEmbedOriginUnset(t *testing.T) {
 }
 
 func TestURLHandshake_BlockedWhenOriginMismatch(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "https://allowed.example")
+	withConsoleEmbedOriginForTest(t, "https://allowed.example")
 	secret := "a-32-byte-or-longer-test-secret-key"
 	tok, _ := MintConsoleUrlToken(secret, "x", "1", 10*time.Minute)
 	called := false
@@ -273,7 +273,7 @@ func TestURLHandshake_BlockedWhenOriginMismatch(t *testing.T) {
 // ─── JTI replay against the live consoleTokenAuth ───────────────
 
 func TestURLHandshake_OneShotJTI(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "https://dev.example")
+	withConsoleEmbedOriginForTest(t, "https://dev.example")
 	secret := "a-32-byte-or-longer-test-secret-key"
 	tok, _ := MintConsoleUrlToken(secret, "x", "build-1", 10*time.Minute)
 	gate := consoleTokenAuth(secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

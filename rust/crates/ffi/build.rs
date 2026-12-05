@@ -3,7 +3,7 @@
 // `include_dir!` and the shipped `sky` binary is standalone (doc 09 §E).
 //
 // Why a filtered copy instead of `include_dir!` straight at the repo trees:
-//   * `tools/sky-ffi-inspect/` carries a committed 6.7 MB prebuilt binary — an
+//   * `tools/sky-ffi-inspect/` may hold a locally built 6.7 MB binary — an
 //     *output*, not a source. Embedding it would bloat every `sky` binary and,
 //     because the binary changes per rebuild, break determinism. The filter
 //     drops it (mirrors `EmbeddedInspector.collectToolSources`).

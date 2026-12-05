@@ -17,14 +17,14 @@
 #            (lower/src/lower.rs:246-266).
 
 [corpus]
-n_min = 1048
+n_min = 1050
 n_iso = 61
 n_iso_ceiling = 62
 n_iso_static = 218
 n_iso_static_ceiling = 300
-class_v = 1047
+class_v = 1049
 class_d = 1
-family_S = 222
+family_S = 224
 family_L = 609
 family_E = 10
 family_R = 207
@@ -3213,7 +3213,7 @@ witness    = "value"
 axes       = { edge = "nominal", surface = "math" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "5|1|2|2|8|5|2|3|4|3|3|2|3|2|1|3|2|1|1|2|-1|0|1|0|0|0|0|0|0|1|0|0|0|0|8|F"
+stdout     = "5|1|2|2|8|5|2|3|4|3|3|2|3|2|1|3|2|1|1|2|-1|0|1|0|0|0|0|0|0|1|0|0|0|0|8|F|5|-1|-20|-7"
 
 [[case]]
 id         = "stdlib_edge/boundary-math"
@@ -3226,7 +3226,7 @@ witness    = "value"
 axes       = { edge = "boundary", surface = "math" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "0|5|3|-3|-4|-3|-3|3|3|-1|1|0|1"
+stdout     = "-9223372036854775808|9223372036854775807|-2|-5808590958014384161|-9223372036854775808|9223372036854775807|-9223372036854775808|0|5|3|-3|-4|-3|-3|3|3|-1|1|0|1"
 
 [[case]]
 id         = "stdlib_edge/failure-math"
@@ -3772,7 +3772,7 @@ witness    = "value"
 axes       = { edge = "nominal", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSJ9._EcUsalm3HB8fiInqvnvLgcAJUDMbPwG8idbTrQ9n_0|{"sub":"u1"}|{"iss":"iss1","aud":"aud1","iat":5,"jti":"id1","role":"admin"}"
+stdout     = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSJ9.odr_wZgScGcF25GOXiKo5y6EYJmmAztIkVSUqmlSrpY|{"sub":"u1","exp":2000000000}|{"iss":"iss1","aud":"aud1","iat":5,"jti":"id1","role":"admin","exp":2000000000}"
 
 [[case]]
 id         = "stdlib_edge/empty-jwt"
@@ -3785,7 +3785,7 @@ witness    = "value"
 axes       = { edge = "empty", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "{}|{}"
+stdout     = "{"exp":2000000000}|encoded"
 
 [[case]]
 id         = "stdlib_edge/boundary-jwt"
@@ -3798,7 +3798,7 @@ witness    = "value"
 axes       = { edge = "boundary", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "{"exp":100}|E|{"nbf":100}|E"
+stdout     = "{"exp":100}|E|{"nbf":100,"exp":2000000000}|E|E"
 
 [[case]]
 id         = "stdlib_edge/unicode-jwt"
@@ -3811,7 +3811,7 @@ witness    = "value"
 axes       = { edge = "unicode", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "{"sub":"世界"}"
+stdout     = "{"sub":"世界","exp":2000000000}"
 
 [[case]]
 id         = "stdlib_edge/failure-jwt"
@@ -3824,7 +3824,7 @@ witness    = "value"
 axes       = { edge = "failure", surface = "jwt" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "E|E|E|E|E"
+stdout     = "E|E|E|E|E|E|E"
 
 [[case]]
 id         = "stdlib_edge/nominal-codec"
@@ -3993,7 +3993,7 @@ witness    = "value"
 axes       = { edge = "boundary", surface = "compression" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "1000|1000"
+stdout     = "1000|1000|1000"
 
 [[case]]
 id         = "stdlib_edge/unicode-compression"
@@ -4019,7 +4019,7 @@ witness    = "value"
 axes       = { edge = "failure", surface = "compression" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
-stdout     = "E|E|E|E"
+stdout     = "E|E|E|E|E|E"
 
 [[case]]
 id         = "stdlib_edge/nominal-secret"
@@ -4228,6 +4228,32 @@ axes       = { edge = "failure", surface = "kx" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
 stdout     = "E|E|E|E|E|E"
+
+[[case]]
+id         = "stdlib_edge/nominal-hybrid"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "nominal", surface = "hybrid" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "2e816deebcd76c5c80d0cd2d174478871658e8e2ff42bc9d4a6e486372e856bb|d2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384|7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26|2e816deebcd76c5c80d0cd2d174478871658e8e2ff42bc9d4a6e486372e856bb|T"
+
+[[case]]
+id         = "stdlib_edge/failure-hybrid"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "failure", surface = "hybrid" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "E|E|E|E|T|E"
 
 [[case]]
 id         = "stdlib_edge/nominal-kdf"

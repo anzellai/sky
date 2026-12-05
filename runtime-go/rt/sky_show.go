@@ -59,6 +59,7 @@ var errorKindCtors = []string{
 // constructor argument without parentheses. `enumType` is the Sky type name a
 // record field tag gave an int, or "".
 func skyShow(rv reflect.Value, depth int, enumType string) (string, bool) {
+	StackGuard()
 	if depth > skyShowDepth {
 		return "…", true
 	}
@@ -156,17 +157,18 @@ func skyShow(rv reflect.Value, depth int, enumType string) (string, bool) {
 		if t.Key().Kind() == reflect.String && rv.CanInterface() {
 			return skyShowDict(asSkyDict(rv.Interface()), depth), false
 		}
-		return fmt.Sprintf("%v", rv.Interface()), true
+		return fmt.Sprintf("%v", stackShallow(rv.Interface())), true
 	case reflect.Struct:
 		return skyShowStruct(rv, depth, t, enumType)
 	}
 	if rv.CanInterface() {
-		return fmt.Sprintf("%v", rv.Interface()), true
+		return fmt.Sprintf("%v", stackShallow(rv.Interface())), true
 	}
 	return "<internal>", true
 }
 
 func skyShowStruct(rv reflect.Value, depth int, t reflect.Type, enumType string) (string, bool) {
+	StackGuard()
 	name := t.Name()
 	switch {
 	case t.NumField() == 0:
@@ -238,7 +240,7 @@ func skyShowStruct(rv reflect.Value, depth int, t reflect.Type, enumType string)
 		sf := t.Field(i)
 		if !sf.IsExported() {
 			if rv.CanInterface() {
-				return fmt.Sprintf("%v", rv.Interface()), true
+				return fmt.Sprintf("%v", stackShallow(rv.Interface())), true
 			}
 			return "<internal>", true
 		}
@@ -275,6 +277,7 @@ func isTupleTypeName(name string) bool {
 }
 
 func skyShowCtor(ctor string, args []reflect.Value, depth int) (string, bool) {
+	StackGuard()
 	if len(args) == 0 {
 		return ctor, true
 	}
@@ -295,6 +298,7 @@ func skyShowCtor(ctor string, args []reflect.Value, depth int) (string, bool) {
 // skyShowError renders a Sky.Core.Error as its kind constructor and message
 // (`Io "x"`), with its details when present (`Decode "bad" (JsonDecode "…")`).
 func skyShowError(args []reflect.Value, depth int) (string, bool) {
+	StackGuard()
 	kv := args[0]
 	for kv.Kind() == reflect.Interface && !kv.IsNil() {
 		kv = kv.Elem()
@@ -378,6 +382,7 @@ func skyQuoteChar(r rune) string {
 // skyShowDict renders a Dict as Elm does: `Dict.fromList [(k, v), …]` in key
 // order.
 func skyShowDict(d skyDictAny, depth int) string {
+	StackGuard()
 	ents := dictEntries(d, dictKeyString)
 	parts := make([]string, len(ents))
 	for i, e := range ents {

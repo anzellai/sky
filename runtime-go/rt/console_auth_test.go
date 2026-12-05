@@ -13,10 +13,10 @@ import (
 // same path with the token stripped.
 //
 // v0.16.0 PR 3: the URL handshake is opt-in via
-// SKY_CONSOLE_EMBED_ORIGIN. We set the env var + an Origin header
+// App.withConsoleEmbedOrigin. We set the env var + an Origin header
 // matching it so the hardened gate accepts the redeem.
 func TestConsoleAuthAcceptsUrlToken(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "https://dev.example")
+	withConsoleEmbedOriginForTest(t, "https://dev.example")
 	secret := "a-32-byte-or-longer-test-secret-key"
 	tok, err := MintConsoleUrlToken(secret, "anzel@test", "42", 10*time.Minute)
 	if err != nil {
@@ -67,7 +67,7 @@ func TestConsoleAuthAcceptsUrlToken(t *testing.T) {
 // first hit set the session cookie, the inner handler is reached
 // directly on subsequent requests with no token in the URL.
 func TestConsoleAuthAcceptsCookieOnSubsequentRequest(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "https://dev.example")
+	withConsoleEmbedOriginForTest(t, "https://dev.example")
 	secret := "a-32-byte-or-longer-test-secret-key"
 	// Build a session cookie by going through the issue path.
 	urlTok, _ := MintConsoleUrlToken(secret, "anzel@test", "42", 10*time.Minute)
@@ -105,7 +105,7 @@ func TestConsoleAuthAcceptsCookieOnSubsequentRequest(t *testing.T) {
 // TestConsoleAuthRejectsBadToken — wrong signature on the URL
 // token must 401 + render the landing page, never reach inner.
 func TestConsoleAuthRejectsBadToken(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "https://dev.example")
+	withConsoleEmbedOriginForTest(t, "https://dev.example")
 	secret := "a-32-byte-or-longer-test-secret-key"
 	// Token signed with a DIFFERENT secret.
 	badTok, _ := MintConsoleUrlToken("different-secret-32-bytes-or-more", "x", "1", 10*time.Minute)
@@ -132,7 +132,7 @@ func TestConsoleAuthRejectsBadToken(t *testing.T) {
 
 // TestConsoleAuthRejectsExpiredToken — exp claim in the past.
 func TestConsoleAuthRejectsExpiredToken(t *testing.T) {
-	t.Setenv("SKY_CONSOLE_EMBED_ORIGIN", "https://dev.example")
+	withConsoleEmbedOriginForTest(t, "https://dev.example")
 	secret := "a-32-byte-or-longer-test-secret-key"
 	tok, _ := MintConsoleUrlToken(secret, "x", "1", -1*time.Minute)
 

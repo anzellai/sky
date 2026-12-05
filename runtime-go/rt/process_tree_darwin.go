@@ -108,7 +108,7 @@ func procIsZombie(pid int) bool {
 // macOS 27 shows another process's arguments through kern.procargs2 (and
 // `ps -E`) but no environment when that process runs an Apple platform
 // binary (/bin/sleep, /bin/sh, perl, …), so the tree cookie cannot be read
-// there. Measured on macOS 27.2: a `/bin/sleep` child gives
+// there. Measured on macOS 27: a `/bin/sleep` child gives
 // "\x02\x00\x00\x00/bin/sleep\x00…sleep\x0030\x00" and nothing after it,
 // while a program that is not Apple's shows its whole environment. A
 // double-forked descendant that ran such a program was then not found.
@@ -183,6 +183,7 @@ func darwinCharRdev(pid, fd int) (uint64, bool) {
 // procFdMarksOf records the descriptors only the child's tree holds: the
 // child-side end (the peer) of each of our read pipes, and the PTY slave.
 func procFdMarksOf(readEnds []*os.File, ptySlave *os.File) procFdMarks {
+	StackGuard()
 	var m procFdMarks
 	self := os.Getpid()
 	for _, f := range readEnds {

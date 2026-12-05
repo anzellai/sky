@@ -21,6 +21,7 @@ mod db;
 mod declstore;
 pub mod dictkey;
 pub mod encodable;
+mod eq_check;
 mod exhaustive;
 pub mod ffi_iface;
 pub mod ffi_sig;
@@ -33,12 +34,14 @@ pub mod pubsub_topic;
 pub mod re2_syntax;
 pub mod reject_corpus;
 mod retained_body;
+pub mod session_state;
 pub mod shared;
 mod sig;
 mod sigspine;
 pub mod stdlib_bodies;
 pub mod tytable;
 mod unify;
+mod usefulness;
 pub mod variance;
 
 pub use bind::{
@@ -56,6 +59,7 @@ pub use db::{
 };
 pub use declstore::{SchemeView, SigView, Sigs};
 pub use infer::RecordOverlay;
+pub use infer::{set_step_budget, step_budget, DEFAULT_STEP_BUDGET, STEPS_PER_EXPR};
 pub use sig::{
     body_updates_a_param, caller_param_records, callsite_param_records_for, declared_param_record,
     direct_callees, fold_param_records, record_alias_fields, update_base_defs, variant_arg_types,

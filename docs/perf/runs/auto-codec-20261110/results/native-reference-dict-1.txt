@@ -1,7 +1,7 @@
 goos: darwin
 goarch: arm64
 pkg: sky-app
-cpu: Apple M1
+cpu: arm64
 BenchmarkAutoCodec/encode/dict/1MB-8         	     301	   7984296 ns/op	 138.18 MB/s	 9903319 B/op	   67338 allocs/op
 BenchmarkAutoCodec/encode/dict/1MB-8         	     300	   8188916 ns/op	 134.73 MB/s	 9903304 B/op	   67338 allocs/op
 BenchmarkAutoCodec/encode/dict/1MB-8         	     276	   8996790 ns/op	 122.63 MB/s	 9903302 B/op	   67338 allocs/op

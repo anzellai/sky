@@ -97,6 +97,7 @@ const termCluster uint8 = 128
 
 // runs encodes line[x0:] as [style, text, ...], without the trailing blanks.
 func (t *termStyles) runs(out []any, line []vtCell, x0 int) []any {
+	StackGuard()
 	end := len(line)
 	for end > x0 && line[end-1].blank() {
 		end--

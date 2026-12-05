@@ -37,7 +37,9 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"sky-app/rt/telemetry"
@@ -172,6 +174,7 @@ func observeMsgLogWithDeadline(ctx MsgLogContext, newModel any, cmd any, err err
 // sink — stderr in serverless mode (container-evict-safe), ring
 // buffer in VM mode (dashboard reads it).
 func emitMsgLog(level string, ctx MsgLogContext, elapsed time.Duration, noop bool, err error) {
+	StackGuard()
 	// Prefer the Msg span's trace id so this log line shares ONE
 	// correlation id with its trace (console Logs ↔ Traces pivot).
 	// Fall back to the goroutine's request id only when no span id
@@ -256,21 +259,17 @@ var serverlessStderr = func() io.Writer { return os.Stderr }
 // ExtractMsgName returns the human-readable Msg constructor name.
 // Three sources, in priority order:
 //
-//  1. lifecycleMsg wrapper — unwrap and recurse.
-//  2. SkyADT.SkyName field set by codegen for typed ADT
+//  1. SkyADT.SkyName field set by codegen for typed ADT
 //     constructors (the canonical case for almost every Msg
 //     written by hand or AI).
-//  3. Function values: runtime.FuncForPC name parsing (the
+//  2. Function values: runtime.FuncForPC name parsing (the
 //     msgDisplayName path already used by the wire dispatcher).
 //     Falls back to "<func>" when reflection can't recover a
 //     readable name.
-//  4. Anything else: "<unknown>".
+//  3. Anything else: "<unknown>".
 func ExtractMsgName(msg any) string {
 	if msg == nil {
 		return "<nil>"
-	}
-	if lm, ok := msg.(lifecycleMsg); ok {
-		return ExtractMsgName(lm.inner)
 	}
 	// v0.17 sealed-iface ADT: variant structs expose name via the
 	// SkyVariantName() method. Probe the SkyVariant interface FIRST
@@ -299,19 +298,23 @@ func ExtractMsgName(msg any) string {
 
 // ─── Step 6 — lifecycle marker ────────────────────────────────
 
-// lifecycleMsg wraps a Msg value to tag it as a heartbeat / Tick
-// for the diff-based logger. Constructed via Std.Live.lifecycle
-// in Sky source. The dispatcher unwraps via UnwrapLifecycle before
-// passing to user's update function — user code never sees the
-// wrapper.
-type lifecycleMsg struct {
-	inner any
-}
+// lifecycleNames holds the Msg constructor names marked through
+// Std.Live.lifecycle, for the diff-based logger. Since v0.32.6 the marker is
+// the NAME, not a wrapper value: `lifecycle : msg -> msg` returns its
+// argument, so a typed slot (a Sub.every toMsg, a Msg field) gets a value of
+// the Msg type. The kernel-shape gate checks that (xtask kernel-shape). A
+// marked constructor's no-op dispatches log nothing; metrics still count
+// every dispatch. The set is bounded: names come from the program's own
+// constructors, and past lifecycleNameCap a new name is not marked.
+var (
+	lifecycleNames     sync.Map // string -> struct{}
+	lifecycleNameCount atomic.Int64
+)
 
-// Live_lifecycle is the FFI binding for Sky.Live.lifecycle.
-// Wraps `msg` so the runtime dispatcher recognises it as a noisy
-// heartbeat and suppresses the log line on no-op dispatches. Metrics
-// still record every dispatch.
+const lifecycleNameCap = 4096
+
+// Live_lifecycle is the FFI binding for Sky.Live.lifecycle. It marks the
+// Msg's constructor name as a noisy heartbeat and returns `msg` unchanged.
 //
 // Sky-side signature: `lifecycle : msg -> msg`.
 //
@@ -323,29 +326,31 @@ type lifecycleMsg struct {
 //	        , Sub.every 5000 (lifecycle Heartbeat)
 //	        ]
 //
-// Without the wrapper, every Tick produces a debug-level log line
+// Without the marker, every Tick produces a debug-level log line
 // (filterable via SKY_LOG_LEVEL=info). With it, no log even at
 // debug — useful when the Tick rate is so high it would dominate
 // even debug-level output.
 func Live_lifecycle(msg any) any {
-	if _, already := msg.(lifecycleMsg); already {
-		return msg // idempotent — wrapping a wrapped value is fine
+	name := ExtractMsgName(msg)
+	if name == "" || strings.HasPrefix(name, "<") {
+		return msg
 	}
-	return lifecycleMsg{inner: msg}
-}
-
-// UnwrapLifecycle returns the inner Msg if `m` is a lifecycleMsg,
-// else returns m unchanged. Called by the dispatcher BEFORE
-// invoking update so user code receives the raw Msg.
-func UnwrapLifecycle(m any) any {
-	if lm, ok := m.(lifecycleMsg); ok {
-		return lm.inner
+	if _, ok := lifecycleNames.Load(name); ok {
+		return msg
 	}
-	return m
+	if lifecycleNameCount.Load() < lifecycleNameCap {
+		if _, loaded := lifecycleNames.LoadOrStore(name, struct{}{}); !loaded {
+			lifecycleNameCount.Add(1)
+		}
+	}
+	return msg
 }
 
 func isLifecycleMsg(m any) bool {
-	_, ok := m.(lifecycleMsg)
+	if m == nil {
+		return false
+	}
+	_, ok := lifecycleNames.Load(ExtractMsgName(m))
 	return ok
 }
 
@@ -422,6 +427,7 @@ func hashAnyResult(v any, deadline time.Time) (value uint64, complete bool) {
 const hashMaxDepth = 32 // bounds recursion on cyclic data structures
 
 func walkHash(h *hashState, rv reflect.Value, depth int, deadline time.Time) {
+	StackGuard()
 	if h.incomplete {
 		return
 	}
@@ -507,8 +513,8 @@ func walkHash(h *hashState, rv reflect.Value, depth int, deadline time.Time) {
 		h.writeString("{")
 		keys := rv.MapKeys()
 		sort.Slice(keys, func(i, j int) bool {
-			return fmt.Sprintf("%v", keys[i].Interface()) <
-				fmt.Sprintf("%v", keys[j].Interface())
+			return fmt.Sprintf("%v", stackShallow(keys[i].Interface())) <
+				fmt.Sprintf("%v", stackShallow(keys[j].Interface()))
 		})
 		for _, k := range keys {
 			walkHash(h, k, depth+1, deadline)

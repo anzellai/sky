@@ -112,6 +112,7 @@ func aiBadSetting(where, value string, ex aiExpect) *aiFailure {
 // builderName names the code's builder (Local.withContext) for a value that
 // came from code.
 func aiLayerChecked(suffix, builder, builderName string, ex aiExpect) (string, string, error) {
+	StackGuard()
 	name := skyEnvName(suffix)
 	envVal, envSet := lookupEnvRaw(name)
 	operator := envSet && envVal != "" && !isSeededDefault(name) && !isConfigApplied(name)
@@ -393,7 +394,9 @@ func itoaSet(n int) string {
 // reference), which replaces the spec's model when set. A value that does
 // not parse, from either layer, is InvalidSetting naming where it came from.
 func resolveAiLocal(slot string, b aiLocalBuilder, modelOverride string, record func(aiSetting)) (aiLocalSpec, error) {
+	StackGuard()
 	get := func(key, builder, builderName string, ex aiExpect) (string, error) {
+		StackGuard()
 		if slot == "" {
 			if builder == "" {
 				return "", nil
@@ -530,8 +533,9 @@ func resolveAiLocal(slot string, b aiLocalBuilder, modelOverride string, record 
 // runs the base model), and appears once. The scale is a number above 0
 // (default 1). where names the setting in an error ("" for the form check).
 func aiParseNamedAdapters(text, where string) ([]aiNamedAdapter, error) {
+	StackGuard()
 	fail := func(format string, args ...any) error {
-		msg := fmt.Sprintf(format, args...)
+		msg := fmt.Sprintf(format, stackShallowAll(args)...)
 		if where == "" {
 			return aiFailf(aiInvalidSetting, "%s", msg).with("setting", "adapters").with("reason", msg)
 		}
@@ -741,12 +745,14 @@ type aiSlotConfig struct {
 // A remote endpoint never falls back to a local engine, at resolution or
 // later when it is down.
 func resolveAiSlot(b aiEndpointBuilder) (*aiSlotConfig, error) {
+	StackGuard()
 	if err := aiValidSlot(b.slot); err != nil {
 		return nil, err
 	}
 	c := &aiSlotConfig{slot: b.slot}
 	record := func(s aiSetting) { c.settings = append(c.settings, s) }
 	layer := func(key, builder, builderName string, ex aiExpect) (string, string, error) {
+		StackGuard()
 		suffix := aiSlotSuffix(b.slot, key)
 		v, src, err := aiLayerChecked(suffix, builder, builderName, ex)
 		if err != nil {

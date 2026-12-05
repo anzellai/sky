@@ -1,5 +1,5 @@
 #!/bin/bash
-SD=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/pgbench
+SD=<scratch>/pgbench
 echo "=============== PER-LEVEL SUMMARY (mean over repeats; range shown) ==============="
 awk -F'\t' 'NR>1 && $22=="true" {
   k=$1"|"$2; n[k]++; tp[k]+=$17; est[k]+=$15; kbs[k]+=$16; be[k]+=$14; p50[k]+=$18; p95[k]+=$19; er[k]+=$21;

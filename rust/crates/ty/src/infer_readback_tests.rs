@@ -165,6 +165,11 @@ fn drive_with<'a>(
     no_ground: bool,
     owned: bool,
 ) -> (Infer<'a>, String) {
+    // The summary below reads back every expression's type with the owned
+    // read-back, in this one run: on a 240-field codec chain in stale mode
+    // that is millions of frames, far more than a check does. The runs are
+    // compared with each other, not against the step budget.
+    super::NO_STEP_BUDGET.with(|f| f.set(true));
     let mut inf = Infer::new(world, db).with_self_def(Some(def));
     inf.no_fast_paths = no_fast;
     inf.no_ground_subtrees = no_ground;
@@ -785,6 +790,10 @@ fn cyclic_subroot_is_not_shared() {
 /// the record once, not N times.
 #[test]
 fn shared_subroot_is_read_once() {
+    // The owned read-back below writes out 200 arrows over a 200-field record
+    // (about four million nodes) in ONE run, far more than a definition's
+    // check: the comparison it makes is not about the step budget.
+    super::NO_STEP_BUDGET.with(|f| f.set(true));
     let mut db = SourceDb::new();
     db.add_module(
         "Main",

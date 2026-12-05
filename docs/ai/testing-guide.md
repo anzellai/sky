@@ -256,7 +256,7 @@ finds it again.
 * `sky ai train cancel <run>` ends the run `TrainingCancelled`.
   `sky ai train resume <run>` starts it again from its newest checkpoint.
 
-Measured on an Apple M-series Mac with 16 GB: a direct MLX run of 12 steps
+Measured on an Apple silicon developer workstation: a direct MLX run of 12 steps
 (2 rows of 256 tokens, rank 4 on 4 layers, the 4-bit base) took 8.5 s with a
 peak memory footprint of 2.24 GB ([`train.md`](train.md#measured-on-a-mac)).
 
@@ -578,7 +578,7 @@ build's `PORT`. Start the backend first. Install the iOS app with
 `--ai-web-engine webgpu|cpu|both|none` picks the browser engines, and
 `--ai-embed notes` puts the model in a native app.
 
-Measured on an Apple M-series Mac (16 GB) in this example: a summary took
+Measured on an Apple silicon developer workstation in this example: a summary took
 10.1 s on the CPU build and 0.8 s on WebGPU. The self-check took 27.1 s and
 2.8 s, with both pass rates at 100%
 ([`device.md`](device.md#backends)).

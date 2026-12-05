@@ -96,7 +96,7 @@ pub const REJECT_EXPECTED: u64 = ty::reject_corpus::EXPECTED_CORPUS_FILES as u64
 /// since keying on parent context risks flattening every layout in every app.
 /// +16 since 2026-11-07: CodecNominalBuiltinCollisionTest and
 /// CodecNominalRecordConformanceTest each add eight executed cases.
-pub const CONFORMANCE_EXPECTED: u64 = 2391; // +9 TaskHelpers (Task.bestEffort on a failing and a succeeding task, Task.unless both ways, Task.toResult Ok and Err with the error kept, never failing) — v0.32.0; +8 LetBind (bind lines `p <- e` against the hand-written andThen chain: a Task block with Std.Sync, Result Ok and Err, Maybe, a JSON Decoder, two million recursions through a bind line, tuple / record / one-variant patterns, a head known only after the bind) — v0.32.0; +1 TimeConformance (the New York gap hour through fromPartsWith Compatible) — v0.31.0; +32 StdTimeEdges (calendar validation, gaps and overlaps with each Disambiguation, Lord_Howe and Apia, toParts, isZone and zones, next and previous transitions) — v0.31.0; +54 JsonObjectKeys (Float, Bool and Char keys and Codec.char under the Codec.dict = Codec.auto law, -0 and 0 one key, strict key texts; Decode.keyValuePairs / dict / lazy with key paths and the 10000 depth bound, a repeated key refused at every depth and through decodeValue / Codec / Codec.auto / a Store JSON column, Encode.dict order and collisions, Codec.dict object form for String / Int / enum keys and the pairs form it still reads, strict Int keys, the Codec.dict = Codec.auto wire law, the map schema, schemaValueError / schemaFitError, zeroJson, toXml / fromXml, Codec.lazy) — v0.31.0; +7 Math (Judge round 7: an integer literal stands for a number variable and the body keeps it generic: isPositive 0.5, double 2.5, inc, sumAll over Floats, an unannotated + helper on Floats, Basics.abs and negate of a Float) — v0.29.2 seventh Judge, 2026-11-02; +3 StoreQuery (the seventh Judge: a Codec.auto Just written as null in a Dict value, a variant payload or a Maybe of a variant is refused by a Store write and Just values there round-trip; two fields naming one key in a nested record, a List or Maybe of records or a variant payload are a builder problem and a decode Err; a Json.Value slot whose blank holds no JSON value is a builder problem) +3 Money (allocate of 1.005 USD sums exactly to [0.345, 0.33, 0.33]; allocate of sub-minor amounts sums exactly for 1 to 7 parts; toMinor of 9 ETH) — v0.29.2 seventh Judge, 2026-11-02; +10 StoreQuery (the sixth Judge: a Codec.auto custom type field round-trips each variant exactly, a variant carrying a Decimal or a nested anonymous record of Money is a builder problem, an annotated empty List / Dict witness and a List Json.Value witness read, two fields naming one key are a problem, == on Decimal and Json.Value compares the value, a Just written as null is refused by a Store write, updateFields / setFields refuse a long decimal, Money reads a currency code in upper case, a Codec.auto Currency field round-trips, SQLite migrate refuses a REAL in a decimal column) — v0.29.2 sixth Judge, 2026-11-02; +3 StoreQuery (an Int condition on a foreign TEXT and NUMERIC column answers as in v0.29.1: eq, lt, a short and a long inList, findBy; toSql marks the column and runs through Db.query) — v0.29.2 sixth Judge, 2026-11-02; +17 StoreQuery (the fifth Judge: a generative test of every codec constructor and every combination up to depth 3, through JSON and a Store, written and read back or refused with the table still readable; an enum value not in its pairs refused naming the constructor; Decimal.fromString bounded by the canonical text; a computed long Decimal refused; Codec.auto Decimal / Money / NaN Float fields refused; autoWith keys naming one column, duplicate enum names, union tags and object keys as builder problems; setFields, updateFieldsReturning and copyIntoOrIgnore name their verb; inList and eq on a foreign INTEGER and SMALLINT column with out-of-range values) — v0.29.2 fifth Judge, 2026-11-02; +15 StoreQuery (inList of any length: a 1,100-value list bound as one parameter matches IN (?, …) on each column kind, with not_, NULLs, duplicates, text case, decimals, booleans and a float near 1e-308; an empty list; 40,000 and 70,000 values; toSql with one parameter; a long list on a v0.28 TEXT Bool / Float column) — v0.29.2 inList, 2026-11-02; +20 StoreQuery (each write verb refuses a USD Money in a Codec.list (Codec.moneyIn GBP) column and names itself, no false refusal on Nothing / a nested record / Json.Value / a 20,000-element list, Codec.writeChecks, moneyIn USDT / USDC / BTC / CurrencyRaw "gbp" keep their currency, an invalid code a builder problem, the USDT legacy refusal text, autoWith keyed by the record field and a key that names no field) — v0.29.2 fourth Judge, 2026-11-02; +36 StoreQuery (the codec matrix: Codec.decimal / moneyIn / moneyObject / isoCurrency / value as an object field, an autoWith override, a Maybe of each and a list of each, and a Money in another currency refused in each moneyIn usage) +2 Codec (every ColType an autoWith override gives keeps its type through its kind, and the round trip covers every constructor) +1 Money (convert divides by the inverse rate) — v0.29.2 third Judge, 2026-11-02; +1 Money (every Money Err names the operation called: Money.sum, Money.fromString) — v0.29.2 second Judge, 2026-11-02; +4 StoreQuery (a Codec.decimal / moneyIn field on a Codec.auto JSON text column refused by migrate with the conversion, the conversion then orders and compares by value, Store.defaultDecimal, a both-engine keyword column a builder problem) +2 Money (eqCurrency, a typed Rates value) — v0.29.2 Judge fixes, 2026-11-02; +2 Money (the Std.Money redesign: every combining operation is a Result, explicit Rates, currencyFromCode; 69 -> 71 cases) +5 Codec (Codec.value: List and Dict of Json.Value round-trip exactly, autoWith override, open schema, JSON text column) +2 StoreQuery (Codec.value through a JSON text column; a JSON field on a BYTEA / BLOB column refused by migrate) +1 ImageCanvas (pasteExact byte for byte, paste blends) — v0.29.2 second batch, 2026-11-01; +13 StoreQuery (decimal columns: Codec.decimal / moneyIn / Maybe decimal round-trip, 30 digits, order and compare by value, findBy decimal text, exact sumAs / minAs / maxAs, migrate zero, the refusals, a Money in another currency refused, a legacy auto JSON text value read, COLLATE sky_decimal on SQLite only; Store.noCond) +13 Codec (Codec.decimal encode / read / refusals / schema, auto Decimal and Money schema exact, toXml / fromXml, moneyIn, moneyObject, isoCurrency, strict auto Money) +1 Money (addChecked in one currency; add / sub of two currencies now fail loudly, so their two cases test addChecked / subChecked) — v0.29.2, 2026-11-01; +3 StoreQuery (time columns: a Store String field and Db.query + getField read timestamptz, timestamp, date and time as stable text independent of the host time zone, and the text writes back unchanged) — v0.29.1, 2026-11-01; +4 SyncFile (File.remove, readDir and readFile of a missing path are NotFound, mkdirAll under a regular file is Io, none of them Ffi) — v0.29.1, 2026-11-01; +1 StoreQuery (Store.generated after Store.serial keeps the serial id on SQLite and PostgreSQL) — v0.29.1, 2026-10-31; +6 StoreQuery +5 Codec (Maybe fields of every kind with a Nothing blank round-trip a value and NULL; autoWith with 1, 2 and 3 Maybe Int overrides round-trips a value and NULL and reads 3000, 0 and NULL written by raw SQL or JSON text) — v0.29.1, 2026-10-31; +11 HttpHeader (header names in any case: Server.header on a canonical and on a hand-built lower-case request, Http.header on a canonical and on a mocked lower-case response, absent names) — v0.29.1, 2026-10-31; +1 StoreQuery (migrate refuses a partial index comparing a v0.28 TEXT Bool column with TRUE, naming the column) +1 Codec (a List or Dict of Json.Value under Codec.auto reads as an Err) — v0.29.1 item 5; +9 StoreQuery (external columns: defaultWith on a column the codec does not carry with insert, all and findBy, insertMany and upsert; defaultNow and touchOnUpdate; defaultInt and generated; migrate, create and pushProject refuse a missing one; unique and a name that is not a column name are still refused) — v0.29.1, 2026-10-31; +3 StoreQuery (a v0.28 TEXT column of a nested Maybe Bool / Float keeps v0.28's text and eq matches old and new rows; toSql hides the SQLite column marks; an open JSON value with a nested key named like its column, set to null, is written) +1 Codec (a Json.Value field under Codec.auto reads back any JSON) — v0.29.0; +5 StoreQuery (a Maybe nested in a JSON column: a List (Maybe custom type) round-trips and a JSON null element reads as Nothing, a taggedUnion or enum element its codec does not read is an Err naming the table and column on read and is refused on setValue) +5 Codec (Codec.maybe reads only null as Nothing, at any depth; Codec.error details stay the one lenient Maybe while the message is strict; fieldReadError) — v0.29.0; +32 StoreQuery (value kinds: setValue / setWhen / otherwise / const / updateFields / defaultWith / a declared default of the wrong kind, a name that is not an enum name, JSON the codec does not read, SqlNull into a required column and an Infinity are refused before a statement; select / selectAs / selectColumn / an aggregate key into a Maybe field whose codec would read the source as Nothing are refused; a condition with text that is not an Int, with SqlNull or a Float on an Int column, and adjust on a nullable or text column are refused; an Int into a Float column, SqlNull into a Maybe, an enum name and JSON the codec reads are written; legacy text ints and 0/1 bools read, an unparsable stored value and a selectRaw missing a column are an Err naming the table, column and kind; insertMany and upsert write a defaultWith value; JSON a custom type codec does not read is refused, and a stored value or a projection a Maybe field reads as Nothing is an Err) +4 Codec (schemaFitError, schemaValueError) — v0.29.0; +1 StoreQuery (Just values round-trip through nullable blob columns and a nested Maybe) — v0.29.0; +1 StoreQuery (rule D1: a Maybe list field of a Codec.object codec is nullable, added or created, and Nothing inserts) — v0.29.0; +8 StoreQuery (rule D1, each column's own zero: a Codec.list field beside a taggedUnion field defaults to [] and the old row decodes, the taggedUnion sibling is Err on a table with a row, a Codec.enum field defaults to its first name and a nullary custom type under Codec.auto to the witness's name, both decode, a plain String keeps '') +3 Codec (Codec.fieldZeros: object fields that have a zero, auto blank fields, a nested no-zero object left out and a non-record codec gives none) — v0.29.0; +4 Store (rule D1 for a required JSON column: Codec.auto blank as the DEFAULT with a quote escaped, the old row decodes it, a Codec.object list field defaults to [], a taggedUnion field with no zero is Err on a table with a row) +3 Codec (Codec.zeroJson: auto blank in field order, object field zeros, none for taggedUnion and result) — v0.29.0; +43 StoreQuery batch D (Std.Db.Store writes: insertOrIgnore and two concurrent claims of one key, insertOrIgnoreOn, upsertWith with addExcluded / keepMin / keepMax / setExcluded and the NULL rules, DO NOTHING, updateSet with setCol / setWhen keep and otherwise on int and bool / setValue, copyInto / copyIntoOrIgnore and an aggregate roll-up, insertReturning with a serial id and a defaultNow stamp, updateFieldsReturning claims once and a UNIQUE violation is Err, deleteWhereReturning, every refusal before a statement, pushProject and dumpSchema refuse a builder problem) — v0.29.0; +24 StoreQuery batch C (Std.Db.Store migrate, user decision D1: a required field added NOT NULL with its declared default (B9) else the zero, a Maybe field nullable, defaultNow stamped at the ALTER and at insert, migrate twice is [], a required unique column on a table with rows is Err, index / uniqueOn / uniqueWhere and their refusals, index names that never collide, create makes the index, a String primary key refuses NULL (B8), pushProject checks the primary key, Schema.toProject carries withIndex and keeps a | in a default) — v0.29.0; +58 StoreQuery batch B (Std.Db.Store joins: join / leftJoin toSql and pairs against a hand-written join, Nothing for an unmatched row, whereRight in ON, a nullable right column, a grouped and a self join, quoted camelCase aliases, the refusals; subquery conditions: inQuery / notInQuery with the NULL rules, an ordered limit, exists / notExists / correlateAll against a hand-written NOT EXISTS, nested aliases, a one-statement deleteWhere and updateFields, the refusals) — v0.29.0; +80 StoreQuery (Std.Db.Store query path on SQLite: found bugs B2 to B6, grouped aggregates + having, select / selectColumn / distinct / latestPer, NULL ordering, escaped and case-insensitive text match, column conditions, jsonText; the same file is the store-query-postgres gate) — v0.29.0; +17 ImageGif (Std.Image animated GIF: frames, every operation keeps the frames, Gif and Preserve, the comment dropped, still GIF, reduceFrames, the 1x1x100000 and 5000x5000x50 bombs, a tiny PNG and JPEG claiming 20000 x 20000, WebpLossless) +16 ImageCanvas (Std.Image.Canvas: every format at the canvas size, shapes by pixelDiff, persistence, text and measure, masks and paste, colour_range, canvas_too_large, a 400-megapixel paste, font errors, size_mismatch, an Open Graph card with a QR code) — v0.29.0; +14 OfficeXlsx (Std.Office.Xlsx: read (write x) == x for every Cell kind, the phantom 1900-02-29, sheet features read back, sheetNames, deterministic bytes, an accountant's ledger export, the sheet_name / no_visible_sheet / validation_too_long / range / date_range refusals, read limits, not_zip / not_office) +10 OfficeDocx (Std.Office.Docx: read (write x) == x for every Block kind, deterministic bytes, an invoice with a table and a link, toText, joined runs, unsafe_link, heading_level / list_level, not_office, maxBlocks) — v0.29.0; +23 Xml (Std.Xml parse refusals: DOCTYPE, billion laughs, XXE, depth 10,000, node / size / attribute limits, charset; an Atom feed and a SAML-style assertion by local name, Latin-1, &nbsp; in HtmlEntities, Std.Xml.Decode paths, encode round trip, a sitemap.xml, encodeStrict) +13 Zip (Std.Zip: three CSVs as one download, an EPUB container.xml, deterministic write, unsafe and repeated paths, the entry / total / ratio / count limits, not_zip) +16 CodecXml (Codec.toXml / fromXml for every combinator, attribute fallback, namespaced input, wrong root, the lossy cases, a SOAP-style order, jsonSchema unchanged) — v0.29.0; +8 Regex (Regex.fromString: an invalid pattern is Err InvalidInput with the RE2 text, an interpolated pattern checked at run time, the triple-quoted spellings \s+ \b\w+\b \d{2,4} \\d \{{, the plain "\\s+", Regex.never, Regex.match = contains) — v0.29.0; +12 Array (Sky.Core.Array: fromList / toList, get and set in and out of range, persistence, push across the 32 and 1024 boundaries, initialize / repeat, map / indexedMap / filter, foldl / foldr order, append / slice, toIndexedList / isEmpty, ==, an edit-distance table) — v0.29.0; +14 StringWalk (String.uncons / foldl / foldr, slice / left / right / dropLeft / dropRight by code point with negative and clamped indexes, toList / fromList round trip, a CSV splitter, a character loop over a large string) — v0.29.0; +2 Native (Native.selection / setSelection off a Sky.Spa client are Err Unavailable) — v0.29.0; +11 ProcessRunCommand (Process.runCommand / withStdin: stdin to cat, exit code 3 as a result, stderr kept apart, NotFound / InvalidInput, a 200 kB input, spawn with withStdin) — v0.29.0; +21 RegexMatch (Regex.findMatch / findAllMatches / replaceWith: groups, a group that did not take part, character positions after multi-byte text, match numbers, a log-line parser, a template filler, find of an empty match) — v0.29.0; +27 CoreSmallFunctions (Char.isAlphaNum / isSpace, List.map2 / map3 / unique, String.indexes: Elm semantics, shorter-list stop, first-occurrence order, character indexes) — v0.29.0; +32 Email (custom headers: Email.header refusals, listUnsubscribe text and sanitising, withHeader replacement) — v0.27.20; +19 CodecConformance + SkyCoreErrorCoverage (the `Domain` error detail: wire round-trip, forward-compatible decode, Error.domain / failureOf / isRetryable / retryAfter) — v0.28.0; +5 List (List.repeat: Elm semantics, n <= 0, a 1M list) +2 SyncFile (File.writeBytes keeps non-UTF-8 bytes) — v0.27.13; +6 Math (toFloat, Elm Basics) +13 Json (Pipeline.optional strict on a present value, Decode.null / nullable / maybe) — v0.27.12; +12 ImageEdit (Std.Image trim, crop, toAlpha, whiteToAlpha: sizes, clamping, padding, the Rgb key, InvalidInput on all-margin, a negative size, a channel above 255 and bytes that are not an image) — v0.27.10; +4 Codec (Codec.inline: flat-record JSON both ways, round-trip, a missing embedded field) +7 Codec (a repeated JSON key fails to decode, names the key, across Codec.inline, encoding unchanged) — build-speed branch; +1 StdDbLifecycle (a SQL NULL column reads as "" through getField, getString and Dict.get) — v0.27.2; +14 Ordering (the derived order of comparable values, C-11) +2 ProcessWatch +4 SyncFile (S1) +2 JwtAuth (verifyToken claims decoded with Json.Decode, S3d) — v0.27.0 final batch; +3 SyncFile (a nullary union printed by name at the top level and nested, a nested pattern over a runtime-built enum ordinal) — v0.27.0 named-int enums; +29 SyncFile (Sky.Core.File stat / lstat / realPath / readLink / chmod / permissions / resolveWithin, Std.Sync Ref / Mutex / Queue, the Sky-syntax toString printer) — v0.27.0 downstream round 3; +14 LanguageShapes (`as` over a nested ctor pattern on the ADT bag, a Task-returning parameter / record field in a free Task slot, let-polymorphism, Module.value.field) — v0.27.0 downstream round 3; +6 CoreHelpers (Result.fromMaybe / Maybe.toResult, kernel path) +4 Json (the same, imported Sky.Core.Result / Sky.Core.Maybe) — v0.27.0 downstream request; +3 Native (Native.scanCode off-client is Unavailable, every CodeFormat, the message) — v0.27.0 native scanner; +9 Json (Decode.decodeValue, the documented Decode.value key order, one document per decodeString) +37 Encoding (RFC 4648 section 10 base32 / base32hex vectors, unpadded form, strict-decode negatives) +5 Noise (the BLAKE2s suite, suite mismatch, protocolName) — v0.27.0 downstream requests; +5 CryptoPrimitives (explicit-nonce ChaCha20-Poly1305 RFC 8439 2.8.2 and XChaCha20-Poly1305 draft A.3.1 vectors, determinism, negatives) — v0.27.0 judge fix; +3 TaskLoop (andThen / onError recursion at two million steps, a 100,000-task sequence) — v0.27.0 phase 7 Task trampoline; +12 UiTextWrap +19 UiCanvas (Std.Ui.text span wrap, Std.Ui.Canvas SVG, Std.Ui.Terminal payloads) — v0.27.0 phase 6C; +10 Native (secure store, biometrics, Std.Bundle builders off-client) — v0.27.0 phase 6B; +24 ProcessWatch — v0.27.0 phase 5B streaming processes and Std.Watch; +25 CryptoPrimitives +11 Noise +10 Cpace +12 Qr — v0.27.0 phase 5A crypto/QR modules; +15 Auth +16 Db +11 Db.Store lifecycle — B1 authdb coverage; +19 Codec.error/Codec.result wire round-trips — v0.24.0 Sky.Spa error/result codecs; +7 TaskLoop (Task.loop/forever) +12 CoreHelpers (Result.toMaybe, Sky.Core.Tuple) +10 Json (Decode.value, Encode.raw, imported Result.toMaybe) — v0.27.0
+pub const CONFORMANCE_EXPECTED: u64 = 2392; // +1 TaskHelpers (a variadic kernel passed as a value, Task.andThen Http.request, runs like the lambda form) — v0.32.6; +9 TaskHelpers (Task.bestEffort on a failing and a succeeding task, Task.unless both ways, Task.toResult Ok and Err with the error kept, never failing) — v0.32.0; +8 LetBind (bind lines `p <- e` against the hand-written andThen chain: a Task block with Std.Sync, Result Ok and Err, Maybe, a JSON Decoder, two million recursions through a bind line, tuple / record / one-variant patterns, a head known only after the bind) — v0.32.0; +1 TimeConformance (the New York gap hour through fromPartsWith Compatible) — v0.31.0; +32 StdTimeEdges (calendar validation, gaps and overlaps with each Disambiguation, Lord_Howe and Apia, toParts, isZone and zones, next and previous transitions) — v0.31.0; +54 JsonObjectKeys (Float, Bool and Char keys and Codec.char under the Codec.dict = Codec.auto law, -0 and 0 one key, strict key texts; Decode.keyValuePairs / dict / lazy with key paths and the 10000 depth bound, a repeated key refused at every depth and through decodeValue / Codec / Codec.auto / a Store JSON column, Encode.dict order and collisions, Codec.dict object form for String / Int / enum keys and the pairs form it still reads, strict Int keys, the Codec.dict = Codec.auto wire law, the map schema, schemaValueError / schemaFitError, zeroJson, toXml / fromXml, Codec.lazy) — v0.31.0; +7 Math (Judge round 7: an integer literal stands for a number variable and the body keeps it generic: isPositive 0.5, double 2.5, inc, sumAll over Floats, an unannotated + helper on Floats, Basics.abs and negate of a Float) — v0.29.2 seventh Judge, 2026-11-02; +3 StoreQuery (the seventh Judge: a Codec.auto Just written as null in a Dict value, a variant payload or a Maybe of a variant is refused by a Store write and Just values there round-trip; two fields naming one key in a nested record, a List or Maybe of records or a variant payload are a builder problem and a decode Err; a Json.Value slot whose blank holds no JSON value is a builder problem) +3 Money (allocate of 1.005 USD sums exactly to [0.345, 0.33, 0.33]; allocate of sub-minor amounts sums exactly for 1 to 7 parts; toMinor of 9 ETH) — v0.29.2 seventh Judge, 2026-11-02; +10 StoreQuery (the sixth Judge: a Codec.auto custom type field round-trips each variant exactly, a variant carrying a Decimal or a nested anonymous record of Money is a builder problem, an annotated empty List / Dict witness and a List Json.Value witness read, two fields naming one key are a problem, == on Decimal and Json.Value compares the value, a Just written as null is refused by a Store write, updateFields / setFields refuse a long decimal, Money reads a currency code in upper case, a Codec.auto Currency field round-trips, SQLite migrate refuses a REAL in a decimal column) — v0.29.2 sixth Judge, 2026-11-02; +3 StoreQuery (an Int condition on a foreign TEXT and NUMERIC column answers as in v0.29.1: eq, lt, a short and a long inList, findBy; toSql marks the column and runs through Db.query) — v0.29.2 sixth Judge, 2026-11-02; +17 StoreQuery (the fifth Judge: a generative test of every codec constructor and every combination up to depth 3, through JSON and a Store, written and read back or refused with the table still readable; an enum value not in its pairs refused naming the constructor; Decimal.fromString bounded by the canonical text; a computed long Decimal refused; Codec.auto Decimal / Money / NaN Float fields refused; autoWith keys naming one column, duplicate enum names, union tags and object keys as builder problems; setFields, updateFieldsReturning and copyIntoOrIgnore name their verb; inList and eq on a foreign INTEGER and SMALLINT column with out-of-range values) — v0.29.2 fifth Judge, 2026-11-02; +15 StoreQuery (inList of any length: a 1,100-value list bound as one parameter matches IN (?, …) on each column kind, with not_, NULLs, duplicates, text case, decimals, booleans and a float near 1e-308; an empty list; 40,000 and 70,000 values; toSql with one parameter; a long list on a v0.28 TEXT Bool / Float column) — v0.29.2 inList, 2026-11-02; +20 StoreQuery (each write verb refuses a USD Money in a Codec.list (Codec.moneyIn GBP) column and names itself, no false refusal on Nothing / a nested record / Json.Value / a 20,000-element list, Codec.writeChecks, moneyIn USDT / USDC / BTC / CurrencyRaw "gbp" keep their currency, an invalid code a builder problem, the USDT legacy refusal text, autoWith keyed by the record field and a key that names no field) — v0.29.2 fourth Judge, 2026-11-02; +36 StoreQuery (the codec matrix: Codec.decimal / moneyIn / moneyObject / isoCurrency / value as an object field, an autoWith override, a Maybe of each and a list of each, and a Money in another currency refused in each moneyIn usage) +2 Codec (every ColType an autoWith override gives keeps its type through its kind, and the round trip covers every constructor) +1 Money (convert divides by the inverse rate) — v0.29.2 third Judge, 2026-11-02; +1 Money (every Money Err names the operation called: Money.sum, Money.fromString) — v0.29.2 second Judge, 2026-11-02; +4 StoreQuery (a Codec.decimal / moneyIn field on a Codec.auto JSON text column refused by migrate with the conversion, the conversion then orders and compares by value, Store.defaultDecimal, a both-engine keyword column a builder problem) +2 Money (eqCurrency, a typed Rates value) — v0.29.2 Judge fixes, 2026-11-02; +2 Money (the Std.Money redesign: every combining operation is a Result, explicit Rates, currencyFromCode; 69 -> 71 cases) +5 Codec (Codec.value: List and Dict of Json.Value round-trip exactly, autoWith override, open schema, JSON text column) +2 StoreQuery (Codec.value through a JSON text column; a JSON field on a BYTEA / BLOB column refused by migrate) +1 ImageCanvas (pasteExact byte for byte, paste blends) — v0.29.2 second batch, 2026-11-01; +13 StoreQuery (decimal columns: Codec.decimal / moneyIn / Maybe decimal round-trip, 30 digits, order and compare by value, findBy decimal text, exact sumAs / minAs / maxAs, migrate zero, the refusals, a Money in another currency refused, a legacy auto JSON text value read, COLLATE sky_decimal on SQLite only; Store.noCond) +13 Codec (Codec.decimal encode / read / refusals / schema, auto Decimal and Money schema exact, toXml / fromXml, moneyIn, moneyObject, isoCurrency, strict auto Money) +1 Money (addChecked in one currency; add / sub of two currencies now fail loudly, so their two cases test addChecked / subChecked) — v0.29.2, 2026-11-01; +3 StoreQuery (time columns: a Store String field and Db.query + getField read timestamptz, timestamp, date and time as stable text independent of the host time zone, and the text writes back unchanged) — v0.29.1, 2026-11-01; +4 SyncFile (File.remove, readDir and readFile of a missing path are NotFound, mkdirAll under a regular file is Io, none of them Ffi) — v0.29.1, 2026-11-01; +1 StoreQuery (Store.generated after Store.serial keeps the serial id on SQLite and PostgreSQL) — v0.29.1, 2026-10-31; +6 StoreQuery +5 Codec (Maybe fields of every kind with a Nothing blank round-trip a value and NULL; autoWith with 1, 2 and 3 Maybe Int overrides round-trips a value and NULL and reads 3000, 0 and NULL written by raw SQL or JSON text) — v0.29.1, 2026-10-31; +11 HttpHeader (header names in any case: Server.header on a canonical and on a hand-built lower-case request, Http.header on a canonical and on a mocked lower-case response, absent names) — v0.29.1, 2026-10-31; +1 StoreQuery (migrate refuses a partial index comparing a v0.28 TEXT Bool column with TRUE, naming the column) +1 Codec (a List or Dict of Json.Value under Codec.auto reads as an Err) — v0.29.1 item 5; +9 StoreQuery (external columns: defaultWith on a column the codec does not carry with insert, all and findBy, insertMany and upsert; defaultNow and touchOnUpdate; defaultInt and generated; migrate, create and pushProject refuse a missing one; unique and a name that is not a column name are still refused) — v0.29.1, 2026-10-31; +3 StoreQuery (a v0.28 TEXT column of a nested Maybe Bool / Float keeps v0.28's text and eq matches old and new rows; toSql hides the SQLite column marks; an open JSON value with a nested key named like its column, set to null, is written) +1 Codec (a Json.Value field under Codec.auto reads back any JSON) — v0.29.0; +5 StoreQuery (a Maybe nested in a JSON column: a List (Maybe custom type) round-trips and a JSON null element reads as Nothing, a taggedUnion or enum element its codec does not read is an Err naming the table and column on read and is refused on setValue) +5 Codec (Codec.maybe reads only null as Nothing, at any depth; Codec.error details stay the one lenient Maybe while the message is strict; fieldReadError) — v0.29.0; +32 StoreQuery (value kinds: setValue / setWhen / otherwise / const / updateFields / defaultWith / a declared default of the wrong kind, a name that is not an enum name, JSON the codec does not read, SqlNull into a required column and an Infinity are refused before a statement; select / selectAs / selectColumn / an aggregate key into a Maybe field whose codec would read the source as Nothing are refused; a condition with text that is not an Int, with SqlNull or a Float on an Int column, and adjust on a nullable or text column are refused; an Int into a Float column, SqlNull into a Maybe, an enum name and JSON the codec reads are written; legacy text ints and 0/1 bools read, an unparsable stored value and a selectRaw missing a column are an Err naming the table, column and kind; insertMany and upsert write a defaultWith value; JSON a custom type codec does not read is refused, and a stored value or a projection a Maybe field reads as Nothing is an Err) +4 Codec (schemaFitError, schemaValueError) — v0.29.0; +1 StoreQuery (Just values round-trip through nullable blob columns and a nested Maybe) — v0.29.0; +1 StoreQuery (rule D1: a Maybe list field of a Codec.object codec is nullable, added or created, and Nothing inserts) — v0.29.0; +8 StoreQuery (rule D1, each column's own zero: a Codec.list field beside a taggedUnion field defaults to [] and the old row decodes, the taggedUnion sibling is Err on a table with a row, a Codec.enum field defaults to its first name and a nullary custom type under Codec.auto to the witness's name, both decode, a plain String keeps '') +3 Codec (Codec.fieldZeros: object fields that have a zero, auto blank fields, a nested no-zero object left out and a non-record codec gives none) — v0.29.0; +4 Store (rule D1 for a required JSON column: Codec.auto blank as the DEFAULT with a quote escaped, the old row decodes it, a Codec.object list field defaults to [], a taggedUnion field with no zero is Err on a table with a row) +3 Codec (Codec.zeroJson: auto blank in field order, object field zeros, none for taggedUnion and result) — v0.29.0; +43 StoreQuery batch D (Std.Db.Store writes: insertOrIgnore and two concurrent claims of one key, insertOrIgnoreOn, upsertWith with addExcluded / keepMin / keepMax / setExcluded and the NULL rules, DO NOTHING, updateSet with setCol / setWhen keep and otherwise on int and bool / setValue, copyInto / copyIntoOrIgnore and an aggregate roll-up, insertReturning with a serial id and a defaultNow stamp, updateFieldsReturning claims once and a UNIQUE violation is Err, deleteWhereReturning, every refusal before a statement, pushProject and dumpSchema refuse a builder problem) — v0.29.0; +24 StoreQuery batch C (Std.Db.Store migrate, user decision D1: a required field added NOT NULL with its declared default (B9) else the zero, a Maybe field nullable, defaultNow stamped at the ALTER and at insert, migrate twice is [], a required unique column on a table with rows is Err, index / uniqueOn / uniqueWhere and their refusals, index names that never collide, create makes the index, a String primary key refuses NULL (B8), pushProject checks the primary key, Schema.toProject carries withIndex and keeps a | in a default) — v0.29.0; +58 StoreQuery batch B (Std.Db.Store joins: join / leftJoin toSql and pairs against a hand-written join, Nothing for an unmatched row, whereRight in ON, a nullable right column, a grouped and a self join, quoted camelCase aliases, the refusals; subquery conditions: inQuery / notInQuery with the NULL rules, an ordered limit, exists / notExists / correlateAll against a hand-written NOT EXISTS, nested aliases, a one-statement deleteWhere and updateFields, the refusals) — v0.29.0; +80 StoreQuery (Std.Db.Store query path on SQLite: found bugs B2 to B6, grouped aggregates + having, select / selectColumn / distinct / latestPer, NULL ordering, escaped and case-insensitive text match, column conditions, jsonText; the same file is the store-query-postgres gate) — v0.29.0; +17 ImageGif (Std.Image animated GIF: frames, every operation keeps the frames, Gif and Preserve, the comment dropped, still GIF, reduceFrames, the 1x1x100000 and 5000x5000x50 bombs, a tiny PNG and JPEG claiming 20000 x 20000, WebpLossless) +16 ImageCanvas (Std.Image.Canvas: every format at the canvas size, shapes by pixelDiff, persistence, text and measure, masks and paste, colour_range, canvas_too_large, a 400-megapixel paste, font errors, size_mismatch, an Open Graph card with a QR code) — v0.29.0; +14 OfficeXlsx (Std.Office.Xlsx: read (write x) == x for every Cell kind, the phantom 1900-02-29, sheet features read back, sheetNames, deterministic bytes, an accountant's ledger export, the sheet_name / no_visible_sheet / validation_too_long / range / date_range refusals, read limits, not_zip / not_office) +10 OfficeDocx (Std.Office.Docx: read (write x) == x for every Block kind, deterministic bytes, an invoice with a table and a link, toText, joined runs, unsafe_link, heading_level / list_level, not_office, maxBlocks) — v0.29.0; +23 Xml (Std.Xml parse refusals: DOCTYPE, billion laughs, XXE, depth 10,000, node / size / attribute limits, charset; an Atom feed and a SAML-style assertion by local name, Latin-1, &nbsp; in HtmlEntities, Std.Xml.Decode paths, encode round trip, a sitemap.xml, encodeStrict) +13 Zip (Std.Zip: three CSVs as one download, an EPUB container.xml, deterministic write, unsafe and repeated paths, the entry / total / ratio / count limits, not_zip) +16 CodecXml (Codec.toXml / fromXml for every combinator, attribute fallback, namespaced input, wrong root, the lossy cases, a SOAP-style order, jsonSchema unchanged) — v0.29.0; +8 Regex (Regex.fromString: an invalid pattern is Err InvalidInput with the RE2 text, an interpolated pattern checked at run time, the triple-quoted spellings \s+ \b\w+\b \d{2,4} \\d \{{, the plain "\\s+", Regex.never, Regex.match = contains) — v0.29.0; +12 Array (Sky.Core.Array: fromList / toList, get and set in and out of range, persistence, push across the 32 and 1024 boundaries, initialize / repeat, map / indexedMap / filter, foldl / foldr order, append / slice, toIndexedList / isEmpty, ==, an edit-distance table) — v0.29.0; +14 StringWalk (String.uncons / foldl / foldr, slice / left / right / dropLeft / dropRight by code point with negative and clamped indexes, toList / fromList round trip, a CSV splitter, a character loop over a large string) — v0.29.0; +2 Native (Native.selection / setSelection off a Sky.Spa client are Err Unavailable) — v0.29.0; +11 ProcessRunCommand (Process.runCommand / withStdin: stdin to cat, exit code 3 as a result, stderr kept apart, NotFound / InvalidInput, a 200 kB input, spawn with withStdin) — v0.29.0; +21 RegexMatch (Regex.findMatch / findAllMatches / replaceWith: groups, a group that did not take part, character positions after multi-byte text, match numbers, a log-line parser, a template filler, find of an empty match) — v0.29.0; +27 CoreSmallFunctions (Char.isAlphaNum / isSpace, List.map2 / map3 / unique, String.indexes: Elm semantics, shorter-list stop, first-occurrence order, character indexes) — v0.29.0; +32 Email (custom headers: Email.header refusals, listUnsubscribe text and sanitising, withHeader replacement) — v0.27.20; +19 CodecConformance + SkyCoreErrorCoverage (the `Domain` error detail: wire round-trip, forward-compatible decode, Error.domain / failureOf / isRetryable / retryAfter) — v0.28.0; +5 List (List.repeat: Elm semantics, n <= 0, a 1M list) +2 SyncFile (File.writeBytes keeps non-UTF-8 bytes) — v0.27.13; +6 Math (toFloat, Elm Basics) +13 Json (Pipeline.optional strict on a present value, Decode.null / nullable / maybe) — v0.27.12; +12 ImageEdit (Std.Image trim, crop, toAlpha, whiteToAlpha: sizes, clamping, padding, the Rgb key, InvalidInput on all-margin, a negative size, a channel above 255 and bytes that are not an image) — v0.27.10; +4 Codec (Codec.inline: flat-record JSON both ways, round-trip, a missing embedded field) +7 Codec (a repeated JSON key fails to decode, names the key, across Codec.inline, encoding unchanged) — build-speed branch; +1 StdDbLifecycle (a SQL NULL column reads as "" through getField, getString and Dict.get) — v0.27.2; +14 Ordering (the derived order of comparable values, C-11) +2 ProcessWatch +4 SyncFile (S1) +2 JwtAuth (verifyToken claims decoded with Json.Decode, S3d) — v0.27.0 final batch; +3 SyncFile (a nullary union printed by name at the top level and nested, a nested pattern over a runtime-built enum ordinal) — v0.27.0 named-int enums; +29 SyncFile (Sky.Core.File stat / lstat / realPath / readLink / chmod / permissions / resolveWithin, Std.Sync Ref / Mutex / Queue, the Sky-syntax toString printer) — v0.27.0 downstream round 3; +14 LanguageShapes (`as` over a nested ctor pattern on the ADT bag, a Task-returning parameter / record field in a free Task slot, let-polymorphism, Module.value.field) — v0.27.0 downstream round 3; +6 CoreHelpers (Result.fromMaybe / Maybe.toResult, kernel path) +4 Json (the same, imported Sky.Core.Result / Sky.Core.Maybe) — v0.27.0 downstream request; +3 Native (Native.scanCode off-client is Unavailable, every CodeFormat, the message) — v0.27.0 native scanner; +9 Json (Decode.decodeValue, the documented Decode.value key order, one document per decodeString) +37 Encoding (RFC 4648 section 10 base32 / base32hex vectors, unpadded form, strict-decode negatives) +5 Noise (the BLAKE2s suite, suite mismatch, protocolName) — v0.27.0 downstream requests; +5 CryptoPrimitives (explicit-nonce ChaCha20-Poly1305 RFC 8439 2.8.2 and XChaCha20-Poly1305 draft A.3.1 vectors, determinism, negatives) — v0.27.0 judge fix; +3 TaskLoop (andThen / onError recursion at two million steps, a 100,000-task sequence) — v0.27.0 phase 7 Task trampoline; +12 UiTextWrap +19 UiCanvas (Std.Ui.text span wrap, Std.Ui.Canvas SVG, Std.Ui.Terminal payloads) — v0.27.0 phase 6C; +10 Native (secure store, biometrics, Std.Bundle builders off-client) — v0.27.0 phase 6B; +24 ProcessWatch — v0.27.0 phase 5B streaming processes and Std.Watch; +25 CryptoPrimitives +11 Noise +10 Cpace +12 Qr — v0.27.0 phase 5A crypto/QR modules; +15 Auth +16 Db +11 Db.Store lifecycle — B1 authdb coverage; +19 Codec.error/Codec.result wire round-trips — v0.24.0 Sky.Spa error/result codecs; +7 TaskLoop (Task.loop/forever) +12 CoreHelpers (Result.toMaybe, Sky.Core.Tuple) +10 Json (Decode.value, Encode.raw, imported Result.toMaybe) — v0.27.0
 /// `verify-cli.sh` entries that actually assert something. The 14th entry
 /// (`11-fyne-stopwatch`) is a declared skip and is deliberately NOT counted:
 /// v2's "SKIP counted as pass" defect is closed by making skips invisible to
@@ -952,7 +952,10 @@ fn sh(root: &Path, script: &str, args: &[String]) -> Result<Sh, String> {
 /// `bind_split_scope` `[E1001]`, `bind_needs_type` `[E2015]`,
 /// `bind_no_andthen` `[E2016]`, `bind_refutable_pattern` `[E3001]`,
 /// `bind_mixed_types` `[E2001]`, each x 3 `rposition` x 3 `rimport`).
-pub const CORPUS_EXPECTED: u64 = 1048;
+///
+/// **1050 since the v0.32.6 `hybrid` Family-S surface** (+2: the nominal
+/// and failure cases of `Std.Crypto.Kx.Hybrid`, the X-Wing KEM).
+pub const CORPUS_EXPECTED: u64 = 1050;
 /// The subset that is BUILT AND RUN. Split from [`CORPUS_EXPECTED`] when R and E
 /// landed: the `corpus` gate runs only the behavioural cases (an ill-typed
 /// family-R program has no binary to run, and a family-E verdict is a property of
@@ -1065,7 +1068,10 @@ pub const CORPUS_EXPECTED: u64 = 1048;
 ///
 /// **830 since the v0.32.0 `let_bind` stratum** (+96, every one built and
 /// run; the same +96 as `CORPUS_EXPECTED`).
-pub const CORPUS_BEHAVIOURAL_EXPECTED: u64 = 830;
+///
+/// **832 since the v0.32.6 `hybrid` Family-S surface** (+2, both built and
+/// run).
+pub const CORPUS_BEHAVIOURAL_EXPECTED: u64 = 832;
 /// Family R: 135 cases × 2 checks (the rejection carries its declared code; the
 /// twin compiles). Both are counted because both can fail independently — a
 /// rejection for the wrong reason and a broken twin are different defects.
@@ -1116,7 +1122,7 @@ pub const CORPUS_WITNESS_EXPECTED: u64 = 16;
 /// still identical (137 shared, one full-rebuild fallback). This is a tier-only
 /// exact-count ratchet — it drifted undetected because only the release/T1
 /// harness checks the count; see the per-PR-ratchet work (v1 release hardening).
-pub const SHARED_WORLD_EXPECTED: u64 = 197; // 197 in v0.32.0, measured by the `shared-world` gate (release run 45943970807): +5 reject files db_decoder_is_not_a_json_decoder.sky ([E2001], Std.Db.Decode has its own Decoder), refutable_function_param.sky, refutable_lambda_param.sky, refutable_let_destructure.sky, refutable_let_function_param.sky ([E3001], a binder pattern must match every value); 192 in v0.31.0, measured by the `shared-world` gate: +1 dir examples/78-i18n-booking; 191 in v0.30.0, measured by the `shared-world` gate: +5 reject files routed_page_routeless_on_navigate_record.sky, routed_page_routeless_on_navigate_int.sky, routed_page_routeless_on_navigate_string.sky, routed_page_raw_live_on_navigate.sky, routed_page_raw_spa_on_navigate.sky ([E2001], the `withOnNavigate` page has the model's page type); 186 in v0.30.0, measured by the `shared-world` gate: +4 reject files routed_page_custom_type_helper.sky, routed_page_custom_type_helper_unannotated.sky, routed_page_custom_type_record_field.sky, routed_page_served_by_generic_helper.sky ([E2001], the check at the served app); 182 in v0.30.0, measured by the `shared-world` gate: +5 reject files routed_page_let_local_helper.sky, routed_page_let_lambda_helper.sky, routed_page_let_alias_of_helper.sky, routed_page_let_record_helper.sky, routed_page_nested_let_helper.sky ([E2001], a routing helper bound in a let); 177 in v0.30.0, measured by the `shared-world` gate: +6 reject files routed_page_not_model_page_type.sky, routed_page_through_generic_helper.sky, routed_page_raw_generic_helper.sky, routed_page_raw_live.sky, routed_page_raw_spa_routes.sky, routed_page_raw_spa_not_found.sky ([E2001], a routed page has the model's page type); 171 in v0.30.0, measured by the `shared-world` gate: +1 reject file undefined_type_in_record_alias.sky; 170: +1 reject file ui_html_takes_html.sky ([E2001], `Ui.html` takes an `Html msg`, v0.29.11); 169: +1 dir examples/77-demo-expenses; 168 in v0.29.0 repo tidy: -2 dirs examples/simple and examples/test_pkg (removed);  170 in v0.29.0 batch C: +4 reject files value_cycle_top_level.sky, value_cycle_in_let.sky ([E1018]), regex_invalid_literal.sky ([E2014]), regex_pattern_string_form.sky ([E2001]); 166 at the merge of v0.27.18 into the v0.28.0 branch: 164 + 2 reject files constructor_clash_expression.sky + constructor_clash_pattern.sky ([E1017]); measured 164 by the `shared-world` gate at the merge of v0.28.0 phases 4 and 5: +1 dir examples/74-ai-cloud; measured 163 by the `shared-world` gate in v0.28.0 phase 5: +1 dir examples/75-ai-everywhere; measured 162 by the `shared-world` gate at the merge of v0.28.0 phase 3: +1 dir examples/73-ai-train; measured 161 by the `shared-world` gate in v0.28.0 phase 2 part C: +1 dir examples/72-ai-support-desk, +1 reject file ai_eval_passed_is_opaque.sky; measured 159 by the `shared-world` gate at the merge of the two v0.28.0 phase 2 parts (156 + the 3 dataset examples); +3 dirs: examples/68-ai-dataset, 69-ai-scrub, 70-ai-synthetic (v0.28.0 phase 2 part A); +1 dir: examples/71-ai-registry (Std.Ai.Registry, v0.28.0 phase 2 part B, renumbered from 68 at the merge); +5 reject files: value_restriction_*.sky (S3a), bounds_*.sky (S3b), pattern_ctor_too_many_args.sky (S3d) — v0.27.0 final batch; +1 reject file: ffi_kernel_through_another_qualifier.sky (`Webview.kernel` is [E1011], v0.27.0 judge round 2); +1 reject file: ffi_go_type_is_not_an_app_type.sky (a Go FFI type keeps its identity, v0.27.0 round 5); +1 reject file: let_application_not_generalised.sky (the let-generalisation value restriction, v0.27.0 round 3); +1 dir: examples/65-metadata-service (v1 B5); +1 dir: examples/66-slack-agent (Std.Ai capstone); +1 dir: examples/67-durable-counter (App.withDurable demo); +1 reject file: unknown_operator_bang_equals.sky ([E1014], v0.25.17); +1 reject file: dangling_export_value.sky ([E1015], v0.25.19); +4 reject files: ffi_result_*.sky + ffi_sky_ffi_call_is_stdlib_only.sky (v0.27.0 FFI Result enforcement)
+pub const SHARED_WORLD_EXPECTED: u64 = 216; // 216 in v0.32.6, measured by the `shared-world` gate (216 items, identical verdicts): +3 reject files under ty/tests/reject/corpus (eq_secret_map2_helper, eq_secret_partial_helper, eq_secret_local_helper_value; E2018 through a comparing function passed as a value); 213 in v0.32.6, measured by the `shared-world` gate (release run 47505707448, gate-t1-1, 213 items, identical verdicts): +5 reject files under ty/tests/reject/corpus (eq_secret_in_union, eq_secret_list_member, eq_secret_record_helper, eq_secret_tuple_pipeline, ord_secret_sort; E2018 through a custom type, 46ba38ddf); 208 in v0.32.6, measured by the `shared-world` gate on 2026-12-04: +11 reject files under ty/tests/reject/corpus (case_budget, case_cons_only, case_msg_page_pair, case_nested_ctor, case_record_nested, case_tuple_missing, eq_on_function, eq_on_secret, topic_computed_string, unknown_pattern_ctor_case_arm, unknown_pattern_ctor_lambda); 197 in v0.32.0, measured by the `shared-world` gate (release run 45943970807): +5 reject files db_decoder_is_not_a_json_decoder.sky ([E2001], Std.Db.Decode has its own Decoder), refutable_function_param.sky, refutable_lambda_param.sky, refutable_let_destructure.sky, refutable_let_function_param.sky ([E3001], a binder pattern must match every value); 192 in v0.31.0, measured by the `shared-world` gate: +1 dir examples/78-i18n-booking; 191 in v0.30.0, measured by the `shared-world` gate: +5 reject files routed_page_routeless_on_navigate_record.sky, routed_page_routeless_on_navigate_int.sky, routed_page_routeless_on_navigate_string.sky, routed_page_raw_live_on_navigate.sky, routed_page_raw_spa_on_navigate.sky ([E2001], the `withOnNavigate` page has the model's page type); 186 in v0.30.0, measured by the `shared-world` gate: +4 reject files routed_page_custom_type_helper.sky, routed_page_custom_type_helper_unannotated.sky, routed_page_custom_type_record_field.sky, routed_page_served_by_generic_helper.sky ([E2001], the check at the served app); 182 in v0.30.0, measured by the `shared-world` gate: +5 reject files routed_page_let_local_helper.sky, routed_page_let_lambda_helper.sky, routed_page_let_alias_of_helper.sky, routed_page_let_record_helper.sky, routed_page_nested_let_helper.sky ([E2001], a routing helper bound in a let); 177 in v0.30.0, measured by the `shared-world` gate: +6 reject files routed_page_not_model_page_type.sky, routed_page_through_generic_helper.sky, routed_page_raw_generic_helper.sky, routed_page_raw_live.sky, routed_page_raw_spa_routes.sky, routed_page_raw_spa_not_found.sky ([E2001], a routed page has the model's page type); 171 in v0.30.0, measured by the `shared-world` gate: +1 reject file undefined_type_in_record_alias.sky; 170: +1 reject file ui_html_takes_html.sky ([E2001], `Ui.html` takes an `Html msg`, v0.29.11); 169: +1 dir examples/77-demo-expenses; 168 in v0.29.0 repo tidy: -2 dirs examples/simple and examples/test_pkg (removed);  170 in v0.29.0 batch C: +4 reject files value_cycle_top_level.sky, value_cycle_in_let.sky ([E1018]), regex_invalid_literal.sky ([E2014]), regex_pattern_string_form.sky ([E2001]); 166 at the merge of v0.27.18 into the v0.28.0 branch: 164 + 2 reject files constructor_clash_expression.sky + constructor_clash_pattern.sky ([E1017]); measured 164 by the `shared-world` gate at the merge of v0.28.0 phases 4 and 5: +1 dir examples/74-ai-cloud; measured 163 by the `shared-world` gate in v0.28.0 phase 5: +1 dir examples/75-ai-everywhere; measured 162 by the `shared-world` gate at the merge of v0.28.0 phase 3: +1 dir examples/73-ai-train; measured 161 by the `shared-world` gate in v0.28.0 phase 2 part C: +1 dir examples/72-ai-support-desk, +1 reject file ai_eval_passed_is_opaque.sky; measured 159 by the `shared-world` gate at the merge of the two v0.28.0 phase 2 parts (156 + the 3 dataset examples); +3 dirs: examples/68-ai-dataset, 69-ai-scrub, 70-ai-synthetic (v0.28.0 phase 2 part A); +1 dir: examples/71-ai-registry (Std.Ai.Registry, v0.28.0 phase 2 part B, renumbered from 68 at the merge); +5 reject files: value_restriction_*.sky (S3a), bounds_*.sky (S3b), pattern_ctor_too_many_args.sky (S3d) — v0.27.0 final batch; +1 reject file: ffi_kernel_through_another_qualifier.sky (`Webview.kernel` is [E1011], v0.27.0 judge round 2); +1 reject file: ffi_go_type_is_not_an_app_type.sky (a Go FFI type keeps its identity, v0.27.0 round 5); +1 reject file: let_application_not_generalised.sky (the let-generalisation value restriction, v0.27.0 round 3); +1 dir: examples/65-metadata-service (v1 B5); +1 dir: examples/66-slack-agent (Std.Ai capstone); +1 dir: examples/67-durable-counter (App.withDurable demo); +1 reject file: unknown_operator_bang_equals.sky ([E1014], v0.25.17); +1 reject file: dangling_export_value.sky ([E1015], v0.25.19); +4 reject files: ffi_result_*.sky + ffi_sky_ffi_call_is_stdlib_only.sky (v0.27.0 FFI Result enforcement)
 
 /// The corpus manifest is the ONLY membership authority (v2 §3.1). This gate
 /// fails when the generator and the checked-in manifest disagree, so a generator
@@ -3447,7 +3453,47 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// 1367 + 39 = 1406: `Std/I18nTest` (v0.31.0 `Std.I18n` / `Std.I18n.Format`:
 /// locales, plural rules, overrides, a `Text` through `Codec.auto`, CLDR
 /// formatting, and the LocaleNotCompiled refusal).
-pub const SKY_SUITES_EXPECTED: u64 = 1406;
+///
+/// 1406 + 50 = 1456: v0.32.6 auth and crypto suites, `tests/Jwt` (28: strict
+/// decode, `decodeWith`, EdDSA, HS256 secret floor), `tests/Crypto` (10:
+/// `hmacSha256Verify`, legacy hash names, Argon2id) and
+/// `tests/Auth/AuthHardeningTest` (12: one login refusal, limits, rehash).
+///
+/// 1456 + 3 = 1459: v0.32.6 `tests/Std/Db/InsertRowOnlyTest` (3:
+/// `Db.insertRowOnly` drops an unlisted column, a case variant of an allowed
+/// name, and plain `insertRow` writing every key).
+///
+/// 1459 + 9 = 1468: `tests/Pubsub/TopicTest` (v0.32.6 typed pub/sub topics:
+/// member names, the codec round trip, a payload in another shape refused).
+///
+/// 1468 + 12 = 1480: `tests/Core/IntOverflowTest` (v0.32.6 checked Int: the
+/// edges of the range, the `Math.wrap*` functions, `String.toInt` past the
+/// range, Float-to-Int inside it, `List.range` up to the largest Int).
+///
+/// 1480 + 15 = 1495: `tests/Crypto/HybridTest` (v0.32.6 `Std.Crypto.Kx.Hybrid`,
+/// X-Wing: a draft vector, the round trip, implicit rejection, refusals,
+/// redaction).
+///
+/// 1495 + 10 = 1505: `tests/Crypto/NoiseHybridTest` (v0.32.6 hybrid Noise,
+/// IKhfs with X-Wing: round trips on both suites, sizes, names, refusal of a
+/// classical peer both ways, of another suite and of a changed message).
+///
+/// 1505 + 3 = 1508: `tests/Std/SessionTest` (#374 `Std.Session`: `get`,
+/// `update` and a `withMaxBytes` state outside a web request are the typed
+/// `session` / `NoSession` error).
+///
+/// 1508 + 4 = 1512: `tests/Std/Db/UpdateByIdOnlyTest` (v0.32.6
+/// `Db.updateByIdOnly`: an unlisted column and a case variant of an allowed
+/// name are not written, no allowed key fails, plain `updateById` writes
+/// every key).
+///
+/// 1512 + 1 = 1513: the same suite, `updateById` with an empty Dict fails
+/// with `InvalidInput` before any SQL and changes nothing.
+///
+/// 1513 + 3 = 1516: `tests/Sky/Core/SecretEqualityTest` (v0.32.6: a Secret
+/// compared through an unannotated generic wrapper that [E2018] cannot see
+/// gives the right answer, by the runtime's constant-time `secretEq`).
+pub const SKY_SUITES_EXPECTED: u64 = 1516;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.
@@ -4025,7 +4071,12 @@ pub fn lsp(ctx: &GateCtx) -> GateOutcome {
 /// (`surfaces_total` 206 -> 209): `stdlib.Std.I18n`, `stdlib.Std.I18n.Format`
 /// and `stdlib.Std.Html.Document`, covered by the I18n tests and conformance,
 /// the Go document tests and the `i18n-e2e` / `document-e2e` browser gates.
-pub const COVERAGE_LEDGER_EXPECTED: u64 = 213;
+/// 213 -> 216 in v0.32.6, measured by the `coverage-ledger` gate on
+/// 2026-12-04 (`surfaces_total` 209 -> 212): `stdlib.Std.Csp`,
+/// `stdlib.Std.Hsts` and `stdlib.Std.Crypto.Kx.Hybrid`.
+/// 216 -> 217 in v0.32.6, measured by the `coverage-ledger` gate on
+/// 2026-12-04 (`surfaces_total` 212 -> 213): `stdlib.Std.Session`.
+pub const COVERAGE_LEDGER_EXPECTED: u64 = 217;
 
 /// `xtask coverage-ledger --check`, run in-process.
 ///
@@ -4059,7 +4110,9 @@ pub fn coverage_ledger(ctx: &GateCtx) -> GateOutcome {
 /// should be read rather than absorbed: a new `sky.toml` key or a new seeded
 /// default is precisely the thing `docs/tooling/config-architecture.md` is
 /// trying to stop happening.
-pub const CONFIG_SURFACE_EXPECTED: u64 = 53;
+/// **52 since v0.32.6**: `[security] csrf` no longer seeds the `CSRF` suffix
+/// (turning CSRF off is code only), so one seeded suffix left the census.
+pub const CONFIG_SURFACE_EXPECTED: u64 = 52;
 
 /// `xtask config-surface --check`, run in-process.
 ///
@@ -4090,11 +4143,25 @@ pub const KERNEL_MEMBERS_EXPECTED: u64 = 116;
 /// `sky-stdlib/Std/Office/Xlsx.sky` and `Std/Office/Docx.sky`. 402 -> 403:
 /// `sky-stdlib/Std/Image/Canvas.sky`. 403 -> 401: `examples/simple` and
 /// `examples/test_pkg` removed in the v0.29.0 repo tidy.
-pub const FMT_CLEAN_EXPECTED: u64 = 411; // 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
+pub const FMT_CLEAN_EXPECTED: u64 = 415; // 414 -> 415 in v0.32.6 (measured 2026-12-04): sky-stdlib/Std/Session.sky; 413 -> 414 in v0.32.6 (measured 2026-12-04): sky-stdlib/Std/Crypto/Kx/Hybrid.sky; 411 -> 413 in v0.32.6 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
 
 /// Every tracked `.sky` file in scope is already `sky fmt`-clean.
 pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
     let (passed, assertions, detail) = crate::fmt_gate::check_clean(&ctx.repo_root);
+    GateOutcome::new(passed, assertions, detail)
+}
+
+/// `xtask kernel-shape` (v0.32.6 P14): each stdlib kernel's Sky annotation
+/// against the runtime. One assertion per call case (two per pure first-order
+/// kernel the gate can call, one for a kernel with no parameter) and one per
+/// typed twin whose result is compared. EXACT: it moves when the kernel
+/// surface moves. Measured 2026-12-04 by running the gate (364 since
+/// P15a2: `Live.lifecycle` returns its argument and is called).
+pub const KERNEL_SHAPE_EXPECTED: u64 = 364;
+
+/// Every stdlib kernel returns what its annotation says.
+pub fn kernel_shape(ctx: &GateCtx) -> GateOutcome {
+    let (passed, assertions, detail) = crate::kernel_shape::check_body(&ctx.repo_root);
     GateOutcome::new(passed, assertions, detail)
 }
 
@@ -4117,7 +4184,9 @@ pub fn kernel_members(ctx: &GateCtx) -> GateOutcome {
 /// It also moves when `config-surface`'s census moves, which is deliberate:
 /// this gate's coverage claim is stated *against* that census, so a new
 /// `sky.toml` key has to be bucketed here before either gate is green again.
-pub const CONFIG_MATRIX_EXPECTED: u64 = 92;
+/// **91 since v0.32.6**: the `CSRF` suffix left `config-surface`'s census
+/// (`[security] csrf` is ignored, not seeded), so its census entry is gone.
+pub const CONFIG_MATRIX_EXPECTED: u64 = 91;
 
 /// `xtask config-matrix --check`, run in-process.
 ///
@@ -4152,7 +4221,11 @@ pub fn config_matrix(ctx: &GateCtx) -> GateOutcome {
 /// `Sky.Config.withTelemetryQueryKeys` builder label). The gate measures +3:
 /// 10 suffixes + 6 literals covered, 10 builder
 /// labels matched, 18 legacy keys classified.
-pub const CONFIG_MIGRATION_EXPECTED: u64 = 54;
+/// **60 since v0.32.6**: `Sky.Config.withTelemetryUrl` and
+/// `withTelemetryClientIp` add two migration-covered suffixes
+/// (`TELEMETRY_URL`, `TELEMETRY_CLIENT_IP`), +3 each: 12 suffixes + 6
+/// literals covered, 12 builder labels matched, 18 legacy keys classified.
+pub const CONFIG_MIGRATION_EXPECTED: u64 = 60;
 
 /// `xtask config-migration`, run in-process. In-process for the same reason
 /// `config_surface` is: it recomputes the cross-language coverage from THIS
@@ -4392,12 +4465,179 @@ pub fn erasure_path_uses_an_index(ctx: &GateCtx) -> GateOutcome {
 /// catch a body that stopped asserting, not to track the tree's size.
 pub const PERIODIC_LOOP_AUDIT_EXPECTED: u64 = 2;
 
+/// The four counts `tools/stackguard-lint` prints, each of which must be 0.
+pub const STACK_GUARD_LINT_EXPECTED: u64 = 4;
+
+/// v0.32.6 C4: every runtime function that can take part in a recursion (in a
+/// recursive group of its package's call graph, calling a function value, or
+/// handing a function to another package) opens with a stack guard, and every
+/// argument of a recursive standard-library walk (fmt, encoding/json, gob,
+/// xml, reflect.DeepEqual, templates) that can nest without a bound goes
+/// through the depth check. Checked for linux/amd64, darwin/arm64 (cgo),
+/// windows/amd64 and js/wasm by `tools/stackguard-lint`, which also caps every
+/// runtime stack frame at 64 KiB (the slack the guard leaves under the cap).
+pub fn stack_guard_lint(ctx: &GateCtx) -> GateOutcome {
+    let tool = ctx.repo_root.join("tools/stackguard-lint");
+    let rt = ctx.repo_root.join("runtime-go");
+    let out = Command::new("go")
+        .arg("run")
+        .arg(".")
+        .arg(&rt)
+        .current_dir(&tool)
+        .env_remove("GOFLAGS")
+        .stdin(std::process::Stdio::null())
+        .output();
+    let o = match out {
+        Ok(o) => o,
+        Err(e) => {
+            return GateOutcome::new(
+                false,
+                0,
+                format!(
+                    "could not run tools/stackguard-lint: {e}. Install the Go toolchain \
+                     (https://go.dev/dl/): this gate type-checks the Go runtime."
+                ),
+            )
+        }
+    };
+    let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
+    let Some(line) = stdout
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("STACKGUARD-LINT "))
+    else {
+        return GateOutcome::new(
+            false,
+            0,
+            format!(
+                "tools/stackguard-lint printed no verdict line (exit {:?}):\nstdout:\n{}\nstderr:\n{}",
+                o.status.code(),
+                super::layer2::tail(&stdout, 40),
+                super::layer2::tail(&stderr, 40)
+            ),
+        );
+    };
+    let mut counted = 0u64;
+    let mut ok = o.status.success();
+    for part in line.split_whitespace() {
+        if let Some((_, n)) = part.split_once('=') {
+            counted += 1;
+            if n != "0" {
+                ok = false;
+            }
+        }
+    }
+    let detail = if ok {
+        format!("runtime stack guards complete: {line}")
+    } else {
+        format!(
+            "runtime code that can recurse without a stack guard: {line}\n{}\n\
+             Run `go run ./tools/stackguard-lint -fix runtime-go` to insert the guards, \
+             or mark a bounded unit `// sky:depth-bound <reason>`.",
+            super::layer2::tail(&stdout, 60)
+        )
+    };
+    GateOutcome::new(ok, counted, detail)
+}
+
 pub fn periodic_loops_recover_per_cycle(ctx: &GateCtx) -> GateOutcome {
     go_runtime_gate(
         ctx,
         "./rt/",
         "TestPeriodicLoopsRecoverPerCycle",
         PERIODIC_LOOP_AUDIT_EXPECTED,
+    )
+}
+
+/// Ten: one per strict-narrowing subtest that passed
+/// (`runtime-go/rt/coerce_strict_gate_test.go`): Maybe missing or null is
+/// Nothing, a required field names itself, the field-case lookup, Ok / Just
+/// is not its payload, nothing dropped or printed, the counters, the report
+/// mode, Db.query rows, the As* helpers refuse Ok / Just, and they fail on
+/// Err / Nothing.
+pub const STRICT_NARROWING_EXPECTED: u64 = 10;
+
+pub fn strict_runtime_narrowing(ctx: &GateCtx) -> GateOutcome {
+    go_runtime_gate(
+        ctx,
+        "./rt/",
+        "TestStrictNarrowingGate",
+        STRICT_NARROWING_EXPECTED,
+    )
+}
+
+/// Twenty-two: one per `Fuzz*` target of `runtime-go/rt` whose seed corpus
+/// (f.Add plus `testdata/fuzz/<Target>/`) ran and passed: the 21 untrusted-
+/// input decoder targets of v0.32.6 P15a1 (`rt/fuzz_*_test.go`) and
+/// `FuzzJsonTreeWriter`. The canary (`rt/fuzz_canary_test.go`, build tag
+/// `skyfuzzcanary`) is not built here; the gate's mutation builds it.
+pub const FUZZ_DECODER_SEEDS_EXPECTED: u64 = 22;
+
+/// Runs every fuzz target's seeds in `runtime-go/rt` (`go test -run '^Fuzz'`)
+/// and counts the targets that passed. A missing Go toolchain FAILS naming
+/// what to install; any failed target, or a count other than the expected
+/// one, is red.
+pub fn fuzz_decoder_seeds(ctx: &GateCtx) -> GateOutcome {
+    let dir = ctx.repo_root.join("runtime-go");
+    let out = Command::new("go")
+        .args([
+            "test", "-count=1", "-timeout", "900s", "-run", "^Fuzz", "-v", "./rt/",
+        ])
+        .current_dir(&dir)
+        .env_remove("GOFLAGS")
+        .env("SKY_LIVE_TESTS", "skip")
+        .stdin(std::process::Stdio::null())
+        .output();
+    let o = match out {
+        Ok(o) => o,
+        Err(e) => {
+            return GateOutcome::new(
+                false,
+                0,
+                format!(
+                    "could not run `go test` for the fuzz seeds: {e}. Install the Go \
+                     toolchain (https://go.dev/dl/)."
+                ),
+            )
+        }
+    };
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let passed = stdout
+        .lines()
+        .filter(|l| l.starts_with("--- PASS: Fuzz"))
+        .count() as u64;
+    let failed: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.starts_with("--- FAIL: Fuzz"))
+        .collect();
+    let tail = |s: &str| super::layer2::tail(s, 30);
+    if !o.status.success() || !failed.is_empty() {
+        return GateOutcome::new(
+            false,
+            passed,
+            format!(
+                "fuzz seeds failed (exit {:?}): {failed:?}\n{}\n{}",
+                o.status.code(),
+                tail(&stdout),
+                tail(&String::from_utf8_lossy(&o.stderr))
+            ),
+        );
+    }
+    if passed != FUZZ_DECODER_SEEDS_EXPECTED {
+        return GateOutcome::new(
+            false,
+            passed,
+            format!(
+                "{passed} fuzz targets passed their seeds, expected EXACTLY \
+                 {FUZZ_DECODER_SEEDS_EXPECTED}. A target added or removed updates the \
+                 count in harness/bodies.rs in the same commit."
+            ),
+        );
+    }
+    GateOutcome::new(
+        true,
+        passed,
+        format!("{passed} fuzz targets passed their seeds"),
     )
 }
 
@@ -4520,6 +4760,21 @@ pub fn ai_device_blob_allowlist(ctx: &GateCtx) -> GateOutcome {
         "./rt/",
         "TestDeviceBlobServesOnlyOfferedDigests",
         AI_DEVICE_BLOB_ALLOWLIST_EXPECTED,
+    )
+}
+
+/// `TestXWingDraftVectors` (crypto_xwing_test.go): the three vectors of
+/// draft-connolly-cfrg-xwing-kem-11 (testdata/xwing), 11 assertions each:
+/// sizes, seed = secret key, public key, ciphertext, encapsulated and
+/// decapsulated shared secret, and the same through the five kernels.
+pub const XWING_VECTORS_EXPECTED: u64 = 33;
+
+pub fn xwing_vectors(ctx: &GateCtx) -> GateOutcome {
+    go_runtime_gate(
+        ctx,
+        "./rt/",
+        "TestXWingDraftVectors",
+        XWING_VECTORS_EXPECTED,
     )
 }
 
@@ -5011,4 +5266,227 @@ pub fn emit_diff(ctx: &GateCtx) -> GateOutcome {
     }
     detail.push_str(&rep.lines.join("\n"));
     GateOutcome::new(rep.failures.is_empty(), rep.assertions, detail)
+}
+
+/// Programs the per-change `illtyped` gate checks (20 per mutation class).
+pub const ILLTYPED_COUNT: usize = 140;
+/// Two assertions per program: the well-typed control is accepted, and its
+/// mutant is rejected with the class's code.
+pub const ILLTYPED_EXPECTED: u64 = 2 * ILLTYPED_COUNT as u64;
+/// Programs the nightly and release `illtyped-deep` gate checks (200 per
+/// class). Fixed, so the release checks the same programs every time.
+pub const ILLTYPED_DEEP_COUNT: usize = 1400;
+pub const ILLTYPED_DEEP_EXPECTED: u64 = 2 * ILLTYPED_DEEP_COUNT as u64;
+
+fn illtyped_n(ctx: &GateCtx, count: usize) -> GateOutcome {
+    match crate::illtyped::run_cases(&ctx.repo_root, count) {
+        Err(e) => GateOutcome::new(false, 0, e),
+        Ok(out) => {
+            if out.failures.is_empty() {
+                GateOutcome::new(
+                    true,
+                    out.assertions,
+                    format!(
+                        "{count} generated programs accepted, each mutant rejected with its code"
+                    ),
+                )
+            } else {
+                let shown: Vec<&str> = out.failures.iter().take(8).map(String::as_str).collect();
+                GateOutcome::new(
+                    false,
+                    out.assertions,
+                    format!("{} finding(s): {}", out.failures.len(), shown.join("; ")),
+                )
+            }
+        }
+    }
+}
+
+/// The ill-typed generator gate (`crate::illtyped`), per change.
+pub fn illtyped(ctx: &GateCtx) -> GateOutcome {
+    illtyped_n(ctx, ILLTYPED_COUNT)
+}
+
+/// The ill-typed generator gate (`crate::illtyped`), nightly and release.
+pub fn illtyped_deep(ctx: &GateCtx) -> GateOutcome {
+    illtyped_n(ctx, ILLTYPED_DEEP_COUNT)
+}
+
+/// The `oracle` gate (`crate::oracle`, v0.32.6 P16): every fixture, and a
+/// fixed number of in-subset programs from the well-typed generator and from
+/// the corpus, each compared with the compiled Go. One assertion per program.
+pub const ORACLE_EXPECTED: u64 = (crate::oracle::fixtures::FIXTURES.len()
+    + crate::oracle::RELEASE_WELLTYPED
+    + crate::oracle::RELEASE_CORPUS) as u64;
+/// The nightly and release `oracle-deep` gate.
+pub const ORACLE_DEEP_EXPECTED: u64 = (crate::oracle::fixtures::FIXTURES.len()
+    + crate::oracle::DEEP_WELLTYPED
+    + crate::oracle::DEEP_CORPUS) as u64;
+
+fn oracle_n(ctx: &GateCtx, n_wt: usize, n_corpus: usize, tag: &str) -> GateOutcome {
+    let scratch = std::env::temp_dir().join(format!("sky-{tag}-{}", std::process::id()));
+    let r = crate::oracle::differential(&ctx.repo_root, n_wt, n_corpus, &scratch);
+    let _ = std::fs::remove_dir_all(&scratch);
+    match r {
+        Err(e) => GateOutcome::new(false, 0, e),
+        Ok(r) if r.divergences.is_empty() => GateOutcome::new(
+            true,
+            r.compared as u64,
+            format!(
+                "{} programs: the oracle and the compiled Go agree ({} build(s), {} left out of the subset)",
+                r.compared,
+                r.builds,
+                r.outside.len()
+            ),
+        ),
+        Ok(r) => {
+            let shown: Vec<&str> = r.divergences.iter().take(8).map(String::as_str).collect();
+            GateOutcome::new(
+                false,
+                r.compared as u64,
+                format!("{} divergence(s): {}", r.divergences.len(), shown.join("; ")),
+            )
+        }
+    }
+}
+
+/// The partial reference oracle against the compiled Go, per change and release.
+pub fn oracle(ctx: &GateCtx) -> GateOutcome {
+    oracle_n(
+        ctx,
+        crate::oracle::RELEASE_WELLTYPED,
+        crate::oracle::RELEASE_CORPUS,
+        "oracle",
+    )
+}
+
+/// The partial reference oracle, nightly and release (more programs).
+pub fn oracle_deep(ctx: &GateCtx) -> GateOutcome {
+    oracle_n(
+        ctx,
+        crate::oracle::DEEP_WELLTYPED,
+        crate::oracle::DEEP_CORPUS,
+        "oracle-deep",
+    )
+}
+
+/// The projects `spa-forge` sends forged RPCs to, with the (route, caller,
+/// round) checks each one makes: the fixture with a signed session and a
+/// guard (3 routes x 2 callers x 3 rounds), and two Sky.Spa examples with no
+/// session (62-app-notes: 4 routes x the signed-out caller x 3 rounds;
+/// 61-app-kanban has no server route).
+pub const SPA_FORGE_PROJECTS: &[(&str, u64)] = &[
+    ("rust/crates/sky/tests/fixtures/spa-forge", 18),
+    ("examples/61-app-kanban", 0),
+    ("examples/62-app-notes", 12),
+];
+pub const SPA_FORGE_EXPECTED: u64 = 30;
+
+/// `sky fuzz --target web:app --forge` over [`SPA_FORGE_PROJECTS`]. Each
+/// project is copied to a fresh directory and built from a wiped slate, so a
+/// mutation of its source is what the forge sees. The verdict is the exit
+/// status; the check count read from its summary line is the assertion count.
+pub fn spa_forge(ctx: &GateCtx) -> GateOutcome {
+    let sky = match super::layer2::sky_binary(&ctx.repo_root) {
+        Ok(s) => s,
+        Err(e) => return GateOutcome::new(false, 0, e),
+    };
+    let base = std::env::temp_dir().join(format!("sky-spa-forge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let mut assertions = 0u64;
+    let mut notes = Vec::new();
+    for (rel, want) in SPA_FORGE_PROJECTS {
+        let name = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("app");
+        let dir = base.join(name);
+        if let Err(e) = copy_source_tree(&ctx.repo_root.join(rel), &dir) {
+            let _ = std::fs::remove_dir_all(&base);
+            return GateOutcome::new(false, assertions, format!("{rel}: copy: {e}"));
+        }
+        let out = Command::new(&sky)
+            .current_dir(&dir)
+            .args([
+                "fuzz",
+                "--target",
+                "web:app",
+                "--forge",
+                "--forge-budget",
+                "240",
+                "src/Main.sky",
+            ])
+            .output();
+        let out = match out {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&base);
+                return GateOutcome::new(false, assertions, format!("{rel}: run sky: {e}"));
+            }
+        };
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let checks: u64 = text
+            .lines()
+            .find_map(|l| {
+                let rest = l.strip_prefix("sky fuzz --forge: ")?;
+                let (_, after) = rest.split_once(" route(s), ")?;
+                after.split_whitespace().next()?.parse().ok()
+            })
+            .unwrap_or(0);
+        assertions += checks;
+        if !out.status.success() {
+            let tail: Vec<&str> = text.lines().rev().take(6).collect();
+            let _ = std::fs::remove_dir_all(&base);
+            return GateOutcome::new(
+                false,
+                assertions,
+                format!(
+                    "{rel}: {}",
+                    tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+                ),
+            );
+        }
+        notes.push(format!("{name} {checks}/{want}"));
+    }
+    let _ = std::fs::remove_dir_all(&base);
+    GateOutcome::new(
+        true,
+        assertions,
+        format!("forged RPCs refused: {}", notes.join(", ")),
+    )
+}
+
+/// Copy a project's sources: everything but build outputs and the
+/// directories a split, a fuzz run or a check leaves.
+fn copy_source_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let name = e.file_name();
+        let n = name.to_string_lossy();
+        if matches!(
+            n.as_ref(),
+            "sky-out"
+                | ".skycache"
+                | ".skydeps"
+                | ".skyapp"
+                | ".split"
+                | ".difffuzz"
+                | ".modelfuzz"
+        ) {
+            continue;
+        }
+        let src = e.path();
+        let dst = to.join(&name);
+        if src.is_dir() {
+            copy_source_tree(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
 }

@@ -60,7 +60,7 @@ func Schema_createSchema(connArg, tablesArg any) any {
 
 // schemaRenderTable → the CREATE TABLE statement + one CREATE INDEX per index.
 func schemaRenderTable(driver string, tableArg any) []string {
-	name := fmt.Sprintf("%v", fieldOrNil(tableArg, "Name"))
+	name := fmt.Sprintf("%v", stackShallow(fieldOrNil(tableArg, "Name")))
 	cols := AsList(fieldOrNil(tableArg, "Columns"))
 	defs := make([]string, 0, len(cols))
 	for _, c := range cols {
@@ -76,15 +76,15 @@ func schemaRenderTable(driver string, tableArg any) []string {
 }
 
 func schemaRenderColumn(driver string, colArg any) string {
-	name := fmt.Sprintf("%v", fieldOrNil(colArg, "Name"))
-	kind := fmt.Sprintf("%v", fieldOrNil(colArg, "Kind"))
+	name := fmt.Sprintf("%v", stackShallow(fieldOrNil(colArg, "Name")))
+	kind := fmt.Sprintf("%v", stackShallow(fieldOrNil(colArg, "Kind")))
 	pk := schemaBool(fieldOrNil(colArg, "IsPk"))
 	notNull := schemaBool(fieldOrNil(colArg, "IsNotNull"))
 	uniq := schemaBool(fieldOrNil(colArg, "IsUnique"))
 	autoInc := schemaBool(fieldOrNil(colArg, "IsAutoInc"))
-	defKind := fmt.Sprintf("%v", fieldOrNil(colArg, "DefaultKind"))
-	defVal := fmt.Sprintf("%v", fieldOrNil(colArg, "DefaultVal"))
-	fk := fmt.Sprintf("%v", fieldOrNil(colArg, "ForeignKey"))
+	defKind := fmt.Sprintf("%v", stackShallow(fieldOrNil(colArg, "DefaultKind")))
+	defVal := fmt.Sprintf("%v", stackShallow(fieldOrNil(colArg, "DefaultVal")))
+	fk := fmt.Sprintf("%v", stackShallow(fieldOrNil(colArg, "ForeignKey")))
 
 	// Auto-increment PK is a single dialect-specific token that already implies
 	// PRIMARY KEY.
@@ -119,12 +119,12 @@ func schemaRenderColumn(driver string, colArg any) string {
 }
 
 func schemaRenderIndex(tableName string, idxArg any) string {
-	idxName := fmt.Sprintf("%v", fieldOrNil(idxArg, "Name"))
+	idxName := fmt.Sprintf("%v", stackShallow(fieldOrNil(idxArg, "Name")))
 	uniq := schemaBool(fieldOrNil(idxArg, "IsUniqueIndex"))
 	cols := AsList(fieldOrNil(idxArg, "Columns"))
 	colNames := make([]string, len(cols))
 	for i, c := range cols {
-		colNames[i] = fmt.Sprintf("%v", c)
+		colNames[i] = fmt.Sprintf("%v", stackShallow(c))
 	}
 	kw := "INDEX"
 	if uniq {

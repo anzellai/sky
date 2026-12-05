@@ -359,7 +359,7 @@ This is more of a documentation gap than a code bug, but it's worth calling out.
 
 The CLAUDE.md non-negotiables reference a mem-guard SIGKILL at >6 GB RSS during `cabal test`. The Cycle-1 release notes (CYCLE_LOG.md v0.15.6 entry) mention: `cabal-test SIGKILL by mem-guard >6GB; CI was green`.
 
-This suggests the full cabal-test suite (306 specs) accumulates unbounded memory on the dev machine (16 GB total, guardrail at 6 GB), but CI runners (larger memory) pass. The pathology could be:
+This suggests the full cabal-test suite (306 specs) accumulates unbounded memory on the dev machine (guardrail at 6 GB), but CI runners (larger memory) pass. The pathology could be:
 
 1. **GHCi session persistence:** `cabal test` in GHCi reuses the runtime across specs. If a spec spawns subprocesses (e.g., `sky build` examples), file handles or temporary directories aren't cleaned up.
 2. **Lazy thunks in the compiler state:** The HM solver or codegen leaves suspended computations in-memory across test boundaries.
@@ -380,7 +380,7 @@ Run each heavy spec in isolation with `time -l` (macOS) or `/usr/bin/time -v` (L
 ## Save/Create silent-failure audit
 **Gap identified but deferred to P27 (new planning item).**
 
-The user flagged: "Save/Create/Rename file handlers in skydeploy use `let _ = SourceStore.writePath …` (a `Result Error ()` that's silently discarded). The PATTERN is: any Sky function returning `Result Error ()` whose only purpose is the side effect, when discarded with `_`, loses error visibility."
+The user flagged: "Save/Create/Rename file handlers in a private deploy platform use `let _ = SourceStore.writePath …` (a `Result Error ()` that's silently discarded). The PATTERN is: any Sky function returning `Result Error ()` whose only purpose is the side effect, when discarded with `_`, loses error visibility."
 
 Current stdlib functions returning `Result Error ()`:
 - `File.writeFile : String -> String -> Task Error ()`

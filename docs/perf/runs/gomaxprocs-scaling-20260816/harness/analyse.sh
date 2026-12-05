@@ -8,7 +8,7 @@
 # connection count, which is the only interval where the offered load is the
 # full one.
 set -u
-S=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gmp
+S=<scratch>/gmp
 TSV="$S/out/results.tsv"
 
 cores_at_plateau() {   # $1 = run dir
