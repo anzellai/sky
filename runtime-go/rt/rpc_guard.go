@@ -45,6 +45,7 @@
 package rt
 
 import (
+	"context"
 	"fmt"
 	"mime"
 	"net/http"
@@ -92,7 +93,7 @@ func rpcRequestGuard(w http.ResponseWriter, r *http.Request, method string) bool
 			"an RPC request body must be Content-Type: application/json")
 		return false
 	}
-	if code, reason, ok := requestOriginAllowed(r, false); !ok {
+	if code, reason, ok := requestOriginAllowed(r); !ok {
 		rpcRefuse(w, http.StatusForbidden, code, reason)
 		return false
 	}
@@ -109,11 +110,12 @@ func rpcRequestGuard(w http.ResponseWriter, r *http.Request, method string) bool
 //     modern browser and passes: it holds no victim's cookie.
 //  3. `Origin: null`, a malformed Origin, or a fetch site with no Origin is
 //     refused.
-//  4. An Origin equal to the app's public origin (rpcPublicOrigins) passes;
-//     with corsOrigins, so does one a Middleware.withCors list names.
+//  4. An Origin equal to the app's public origin (rpcPublicOrigins) passes.
+//     An origin a Middleware.withCors list names is decided per route by
+//     apiCookieOriginGuard (a hold), not here.
 //
 // It returns the refusal code and reason when ok is false.
-func requestOriginAllowed(r *http.Request, corsOrigins bool) (code, reason string, ok bool) {
+func requestOriginAllowed(r *http.Request) (code, reason string, ok bool) {
 	site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 	if site == "same-origin" || site == "none" {
 		return "", "", true
@@ -138,9 +140,6 @@ func requestOriginAllowed(r *http.Request, corsOrigins bool) (code, reason strin
 			return "", "", true
 		}
 	}
-	if corsOrigins && corsOriginAllowed(got) {
-		return "", "", true
-	}
 	return "rpc_origin", "Origin " + got + " is not this app's origin", false
 }
 
@@ -150,36 +149,75 @@ func requestOriginAllowed(r *http.Request, corsOrigins bool) (code, reason strin
 // browser, though, attaches the visitor's cookies by itself, and an api route
 // that reads a session cookie could be driven from another site. So a request
 // that is mutating (POST, PUT, PATCH, DELETE), carries a Cookie header and no
-// Authorization header must pass requestOriginAllowed (a Middleware.withCors
-// origin included), unless the route is marked `Server.crossSitePost` (an
-// App.api route on a Sky.Live target: `App.crossSitePost`, which serveAPI
-// checks before it calls this guard). A
+// Authorization header must pass requestOriginAllowed, unless the route is
+// marked `Server.crossSitePost` (an App.api route on a Sky.Live target:
+// `App.crossSitePost`, which serveAPI checks before it calls this guard). A
 // refusal is a 403 before the body is read. It returns false when it refused.
-func apiCookieOriginGuard(w http.ResponseWriter, r *http.Request, method, pattern string) bool {
+//
+// An origin some Middleware.withCors list names is not refused here and not
+// let through: the request is HELD (cors_origins.go corsHold). The returned
+// request carries the hold, the dispatcher builds the handler's Task, and it
+// runs the Task only when a withCors wrapping THIS route listed the origin
+// (refuseUnconfirmedCorsHold). Before that, an origin allowed on one route
+// passed the check on every api route.
+func apiCookieOriginGuard(w http.ResponseWriter, r *http.Request, method, pattern string) (*http.Request, bool) {
+	// The hold header is the runtime's own.
+	r.Header.Del(corsHoldHeader)
 	switch r.Method {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 	default:
-		return true
+		return r, true
 	}
 	if r.Header.Get("Cookie") == "" || r.Header.Get("Authorization") != "" {
-		return true
+		return r, true
 	}
 	if RouteSecurityConfig(method, pattern).CrossSitePost {
-		return true
+		return r, true
 	}
-	code, reason, ok := requestOriginAllowed(r, true)
+	code, reason, ok := requestOriginAllowed(r)
 	if ok {
-		return true
+		return r, true
 	}
 	if code == "rpc_origin" {
+		if got, valid := normaliseOrigin(strings.TrimSpace(r.Header.Get("Origin"))); valid && corsOriginAllowed(got) {
+			hold := newCorsHold(got)
+			r.Header.Set(corsHoldHeader, hold.token)
+			return r.WithContext(context.WithValue(r.Context(), corsHoldKey{}, hold)), true
+		}
 		code = "api_origin"
 	}
+	writeAPIOriginRefusal(w, code, reason)
+	return r, false
+}
+
+// corsHoldKey is the request-context key of a held request's corsHold.
+type corsHoldKey struct{}
+
+// corsHoldOf is the hold apiCookieOriginGuard put on r, or nil.
+func corsHoldOf(r *http.Request) *corsHold {
+	h, _ := r.Context().Value(corsHoldKey{}).(*corsHold)
+	return h
+}
+
+// refuseUnconfirmedCorsHold answers 403 for a held request whose handler
+// Task was built and no withCors wrapping the route listed the origin. The
+// Task has not run. It returns true when it refused.
+func refuseUnconfirmedCorsHold(w http.ResponseWriter, r *http.Request) bool {
+	h := corsHoldOf(r)
+	if h == nil || h.confirmed.Load() {
+		return false
+	}
+	writeAPIOriginRefusal(w, "api_origin", "Origin "+h.origin+" is not this app's origin, and no Middleware.withCors on this route lists it")
+	return true
+}
+
+// writeAPIOriginRefusal writes the 403 of the API origin check.
+func writeAPIOriginRefusal(w http.ResponseWriter, code, reason string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusForbidden)
-	hint := "A cross-site request that carries cookies is refused on an API route. A client on another site authenticates with an Authorization header; a route that must take a cross-site POST with cookies is marked Server.crossSitePost (App.crossSitePost for an App.api route); a browser origin the route serves is listed in Middleware.withCors."
+	hint := "A cross-site request that carries cookies is refused on an API route. A client on another site authenticates with an Authorization header; a route that must take a cross-site POST with cookies is marked Server.crossSitePost (App.crossSitePost for an App.api route); a browser origin the route serves is listed in a Middleware.withCors that wraps that route's handler."
 	fmt.Fprintf(w, `{"status":%q,"reason":%q,"hint":%q}`, code, reason, hint)
-	return false
 }
 
 // rpcIsJSON reports whether a Content-Type header names application/json

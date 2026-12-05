@@ -226,6 +226,11 @@ func dispatchSkyHandlerAdmitted(w http.ResponseWriter, req *http.Request, handle
 	// whether it's `func() any`, `SkyTask[any, any]`, or
 	// an already-resolved SkyResult.
 	task := SkyCall(handler, skyReq)
+	// A request the API origin check held runs only when a withCors on this
+	// route listed its origin while the Task was built (rpc_guard.go).
+	if refuseUnconfirmedCorsHold(w, req) {
+		return
+	}
 	result := any(anyTaskInvoke(task))
 
 	// Accept both the bare SkyResult[any,any] AND the
@@ -613,9 +618,11 @@ func serverRouteMux(routeList []any) (mux *http.ServeMux, rootFiles http.Handler
 				// A mutating browser request with a cookie and no
 				// Authorization header must come from the app's own origin
 				// (rpc_guard.go apiCookieOriginGuard).
-				if !apiCookieOriginGuard(w, req, apiMethod, apiRoute) {
+				req, ok := apiCookieOriginGuard(w, req, apiMethod, apiRoute)
+				if !ok {
 					return
 				}
+				defer corsHoldOf(req).release()
 				ticket, ok := admissionEnter(w, admissionApi, apiRoute)
 				if !ok {
 					return
@@ -1013,11 +1020,12 @@ func Middleware_withCsrf(handler any) any {
 		csrfFormField = "_csrf"
 	)
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, ok := asSkyRequest(req)
 			if !ok {
 				// Non-request shape: defer to handler.
-				task := SkyCall(handler, req)
+				task := build()
 				return any(anyTaskInvoke(task))
 			}
 			method := strings.ToUpper(r.Method)
@@ -1027,7 +1035,7 @@ func Middleware_withCsrf(handler any) any {
 				// Safe method — pass through; ensure cookie is set
 				// if not already present so the next unsafe request
 				// can supply the matching token.
-				task := SkyCall(handler, req)
+				task := build()
 				var resp any = anyTaskInvoke(task)
 				if _, hasCookie := r.Cookies[csrfCookie]; !hasCookie {
 					b := make([]byte, 32)
@@ -1098,7 +1106,7 @@ func Middleware_withCsrf(handler any) any {
 				})
 			}
 			// Validated — defer to handler.
-			task := SkyCall(handler, req)
+			task := build()
 			return any(anyTaskInvoke(task))
 		}
 	}

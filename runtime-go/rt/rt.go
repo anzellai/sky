@@ -10026,7 +10026,17 @@ func Middleware_withCors(origins any, handler any) any {
 		allowed[s] = true
 	}
 	registerCorsOrigins(explicit)
+	listed := map[string]bool{}
+	for _, o := range explicit {
+		if n, ok := normaliseOrigin(strings.TrimSpace(o)); ok {
+			listed[n] = true
+		}
+	}
 	return func(req any) any {
+		// A request the API origin check held for an origin this list
+		// names may run on this route (cors_origins.go corsHold).
+		confirmCorsHold(req, listed)
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, _ := asSkyRequest(req)
 			origin := ""
@@ -10057,7 +10067,7 @@ func Middleware_withCors(origins any, handler any) any {
 				return Ok[any, any](resp)
 			}
 			// Delegate to inner handler, then add CORS headers to response.
-			task := SkyCall(handler, req)
+			task := build()
 			res := any(anyTaskInvoke(task))
 			if sr, ok := res.(SkyResult[any, any]); ok && sr.Tag == 0 {
 				if resp, ok := asSkyResponse(sr.OkValue); ok {
@@ -10107,10 +10117,11 @@ func varyWithOrigin(v string) string {
 // Logs method, path, status, duration for each request.
 func Middleware_withLogging(handler any) any {
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, _ := asSkyRequest(req)
 			start := time.Now()
-			task := SkyCall(handler, req)
+			task := build()
 			res := any(anyTaskInvoke(task))
 			// v0.16.3 #469 — asSkyResponse below consumes the
 			// pending-stream-handler registry as part of restoring
@@ -10159,6 +10170,7 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 	eu := fmt.Sprintf("%v", stackShallow(expectedUser))
 	ep := fmt.Sprintf("%v", stackShallow(expectedPass))
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, _ := asSkyRequest(req)
 			authValue, _ := requestHeaderLookup(r.Headers, "Authorization")
@@ -10188,7 +10200,7 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 			// v0.16.3 #468 — anyTaskInvoke handles typed SkyTask[E, A]
 			// via reflect-fallback; raw `task.(func() any)()` panicked
 			// on typed handlers.
-			task := SkyCall(handler, req)
+			task := build()
 			return any(anyTaskInvoke(task))
 		}
 	}
@@ -10212,6 +10224,7 @@ func basicAuthEqual(got, want string) bool {
 // limit using the named RateLimit bucket store. Clients over limit get 429.
 func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler any) any {
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, _ := asSkyRequest(req)
 			// The client (client_ip.go): a forwarded address counts only
@@ -10233,7 +10246,7 @@ func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler 
 			// v0.16.3 #468 — anyTaskInvoke handles typed SkyTask[E, A]
 			// via reflect-fallback; raw `task.(func() any)()` panicked
 			// on typed handlers.
-			task := SkyCall(handler, req)
+			task := build()
 			return any(anyTaskInvoke(task))
 		}
 	}

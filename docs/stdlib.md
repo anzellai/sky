@@ -3122,6 +3122,13 @@ never send the token (this is why `withCors` does not allow the `X-Sky-Csrf`
 header). Authenticate a cross-origin call with an `Authorization` header,
 which the CSRF guard exempts, or register the route with `Server.api`.
 
+On a `Server.api` / `App.api` route, a cross-site request that carries cookies
+and no `Authorization` header passes the origin check when the `withCors` that
+wraps THAT route lists its origin (v0.32.6). The list counts for its own route
+only: an origin listed on route A is refused with `403` on route B. Put
+`withCors` around the handler directly, or inside the runtime middlewares
+(`withLogging`, `withBasicAuth`, `withRateLimit`, `withCsrf`).
+
 #### CSRF protection + JSON/API clients
 
 Every `Server.listen` server wraps its routes in CSRF protection

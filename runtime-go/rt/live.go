@@ -1610,8 +1610,13 @@ func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter
 	// 503 before the body is read; the slot is released when this returns.
 	// A mutating browser request with a cookie and no Authorization header
 	// must come from the app's own origin (rpc_guard.go).
-	if !ar.crossSitePost && !apiCookieOriginGuard(w, r, ar.method, ar.pattern) {
-		return
+	if !ar.crossSitePost {
+		held, ok := apiCookieOriginGuard(w, r, ar.method, ar.pattern)
+		if !ok {
+			return
+		}
+		r = held
+		defer corsHoldOf(r).release()
 	}
 	ticket, admitted := admissionEnter(w, admissionApi, ar.pattern)
 	if !admitted {
@@ -1691,7 +1696,13 @@ func (app *liveApp) serveAPI(ar apiRoute, params []string, w http.ResponseWriter
 	// Err → 500 with the error message. (An older serveAPI passed the un-run
 	// Task straight to the renderer, which reflected the thunk and wrote a raw
 	// pointer address to the wire.)
-	res := any(anyTaskInvoke(SkyCall(ar.handler, skyReq)))
+	task := SkyCall(ar.handler, skyReq)
+	// A request the API origin check held runs only when a withCors on this
+	// route listed its origin while the Task was built (rpc_guard.go).
+	if refuseUnconfirmedCorsHold(w, r) {
+		return
+	}
+	res := any(anyTaskInvoke(task))
 	sr, isResult := res.(SkyResult[any, any])
 	if isResult && sr.Tag != 0 {
 		msg, ok := renderSkyError(sr.ErrValue)
