@@ -1,6 +1,12 @@
 package stackhi
 
 import (
+	"bytes"
+	"encoding/gob"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"reflect"
 	"testing"
 	"time"
 	"unsafe"
@@ -183,5 +189,126 @@ func TestARefusalOfManySmallFramesIsQuickAndHandlersKeepHeadroom(t *testing.T) {
 	}
 	if elapsed > 10*time.Second {
 		t.Fatalf("refusing a 24 MiB recursion of small frames took %s; the unwinding check must look at a bounded window, not re-walk the stack", elapsed)
+	}
+}
+
+var wideIn [64]int64
+var wideF64 [64]float64
+var wideF32 [64]float32
+
+// wideDepth keeps every wasm register live across its self-call: on wasm its
+// engine frame is the largest measured (339 bytes under V8, host_wasm.go).
+// With guard false it has no guard, so nothing unwinds the engine's stack.
+//
+//go:noinline
+func wideDepth(n int, guard bool, bottom func()) float64 {
+	if guard {
+		Guard()
+	}
+	if n == 0 {
+		bottom()
+		return 0
+	}
+	i0, i1, i2, i3, i4, i5, i6, i7 := wideIn[n%64], wideIn[(n+1)%64], wideIn[(n+2)%64], wideIn[(n+3)%64], wideIn[(n+4)%64], wideIn[(n+5)%64], wideIn[(n+6)%64], wideIn[(n+7)%64]
+	i8, i9, i10, i11, i12, i13, i14 := wideIn[(n+8)%64]*i0, wideIn[(n+9)%64]*i1, wideIn[(n+10)%64]*i2, wideIn[(n+11)%64]*i3, wideIn[(n+12)%64]*i4, wideIn[(n+13)%64]*i5, wideIn[(n+14)%64]*i6
+	f0, f1, f2, f3, f4, f5, f6, f7 := wideF64[n%64], wideF64[(n+1)%64], wideF64[(n+2)%64], wideF64[(n+3)%64], wideF64[(n+4)%64], wideF64[(n+5)%64], wideF64[(n+6)%64], wideF64[(n+7)%64]
+	f8, f9, f10, f11, f12, f13, f14, f15 := f0*f1, f1*f2, f2*f3, f3*f4, f4*f5, f5*f6, f6*f7, f7*f0
+	s0, s1, s2, s3, s4, s5, s6, s7 := wideF32[n%64], wideF32[(n+1)%64], wideF32[(n+2)%64], wideF32[(n+3)%64], wideF32[(n+4)%64], wideF32[(n+5)%64], wideF32[(n+6)%64], wideF32[(n+7)%64]
+	s8, s9, s10, s11, s12, s13, s14, s15 := s0*s1, s1*s2, s2*s3, s3*s4, s4*s5, s5*s6, s6*s7, s7*s0
+	r := wideDepth(n-1, guard, bottom)
+	a := float64(i0+i1+i2+i3+i4+i5+i6+i7) + float64(i8+i9+i10+i11+i12+i13+i14)
+	b := f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8 + f9 + f10 + f11 + f12 + f13 + f14 + f15
+	c := s0 + s1 + s2 + s3 + s4 + s5 + s6 + s7 + s8 + s9 + s10 + s11 + s12 + s13 + s14 + s15
+	return r + a + b + float64(c)
+}
+
+// A deep recursion of the widest engine frames is refused at the byte budget,
+// with the classified LimitPanic. On wasm, without Host, a JS engine with a
+// browser's stack (984 KiB) ends it with an unclassified RangeError after
+// about 3,000 frames; CI runs this file under Node with --stack-size=984.
+func TestADeepRecursionOfWideFramesIsRefusedNotAnEngineOverflow(t *testing.T) {
+	if !Supported {
+		t.Skip("no implementation on this target")
+	}
+	prev := Budget.Load()
+	Budget.Store(16 << 20)
+	defer Budget.Store(prev)
+	done := make(chan any)
+	go func() {
+		defer func() { done <- recover() }()
+		wideDepth(10_000_000, true, func() {})
+	}()
+	if r := <-done; r != LimitPanic {
+		t.Fatalf("a recursion of wide frames past a 16 MiB budget: got %v", r)
+	}
+}
+
+type chain struct {
+	V    int
+	Next *chain
+}
+
+// nested builds a value whose Shallow depth is exactly units.
+func nested(shape string, units int) any {
+	switch shape {
+	case "map": // []any{map{"k": v}}: 4 levels a step
+		var v any = 1
+		for i := 0; i < units/4; i++ {
+			v = []any{map[string]any{"k": v}}
+		}
+		return v
+	case "ptr": // *chain: 2 levels a step
+		var p *chain
+		for i := 0; i < units/2; i++ {
+			p = &chain{V: i, Next: p}
+		}
+		return p
+	default: // []any{v}: 2 levels a step
+		var v any = 1
+		for i := 0; i < units/2; i++ {
+			v = []any{v}
+		}
+		return v
+	}
+}
+
+// A value Shallow accepts can be walked by every standard-library walk the
+// runtime hands one to, even on wasm under a browser's engine stack and with
+// the most engine frames a guard lets pile up before it unwinds (256 of the
+// widest, host_wasm.go) already below the walk. One level past the bound is
+// refused. CI runs this under Node with --stack-size=984.
+func TestAValueAtTheShallowBoundWalksUnderABrowserStack(t *testing.T) {
+	walks := map[string]func(v any) error{
+		"json": func(v any) error { _, err := json.Marshal(v); return err },
+		"fmt":  func(v any) error { _ = fmt.Sprintf("%+v", v); return nil },
+		"gob":  func(v any) error { return gob.NewEncoder(&bytes.Buffer{}).Encode(v) },
+		"xml":  func(v any) error { _, err := xml.Marshal(v); return err },
+	}
+	for _, shape := range []string{"map", "ptr", "slice"} {
+		v := Shallow(nested(shape, ShallowMaxDepth))
+		twin := nested(shape, ShallowMaxDepth)
+		for name, walk := range walks {
+			if (name == "gob" || name == "xml") && shape != "ptr" {
+				continue // gob refuses an unregistered `any`, xml a map, before any descent
+			}
+			var err error
+			wideDepth(256, false, func() { err = walk(v) })
+			if err != nil {
+				t.Fatalf("%s of a %s value at the bound: %v", name, shape, err)
+			}
+		}
+		var equal bool
+		wideDepth(256, false, func() { equal = reflect.DeepEqual(v, twin) })
+		if !equal {
+			t.Fatalf("reflect.DeepEqual of two equal %s values at the bound", shape)
+		}
+		func() {
+			defer func() {
+				if r := recover(); r != DepthPanic {
+					t.Fatalf("a %s value past the bound: got %v", shape, r)
+				}
+			}()
+			Shallow(nested(shape, ShallowMaxDepth+4))
+		}()
 	}
 }

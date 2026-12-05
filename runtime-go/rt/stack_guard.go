@@ -96,11 +96,17 @@ func init() {
 // goroutine's stack holds more than the budget. Its body is stackhi.Guard's:
 // one assembly call, one load and one compare; past the budget,
 // stackhi.Over (which lets a deferred handler of a panic in progress finish).
+// On wasm, stackhi.Host also keeps the host engine's stack short (a JS
+// engine's stack is about 1 MiB, see stackhi/host_wasm.go); elsewhere it is
+// empty and inlined away.
 func StackGuard() {
 	var here byte
-	if used := stackhi.Hi() - uintptr(unsafe.Pointer(&here)); used > stackhi.Budget.Load() { // #nosec G103 -- the address of a local measures the stack in use, it is never dereferenced
+	hi := stackhi.Hi()
+	used := hi - uintptr(unsafe.Pointer(&here)) // #nosec G103 -- the address of a local measures the stack in use, it is never dereferenced
+	if used > stackhi.Budget.Load() {
 		stackhi.Over(used)
 	}
+	stackhi.Host(hi, used)
 }
 
 // refreshStackBudget resolves the budget and installs it. It runs at start

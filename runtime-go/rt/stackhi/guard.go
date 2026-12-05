@@ -22,11 +22,17 @@ const LimitPanic = "rt.RecursionLimit: a recursion used more stack than its budg
 // Guard raises LimitPanic when the running goroutine's stack holds more than
 // Budget bytes. A package under rt that rt itself imports (and so cannot call
 // rt.StackGuard) calls Guard.
+//
+// On wasm it also keeps the host engine's own stack short (Host,
+// host_wasm.go); on other targets Host is empty and inlined away.
 func Guard() {
 	var here byte
-	if used := Hi() - uintptr(unsafe.Pointer(&here)); used > Budget.Load() { // #nosec G103 -- the address of a local measures the stack in use, it is never dereferenced
+	hi := Hi()
+	used := hi - uintptr(unsafe.Pointer(&here)) // #nosec G103 -- the address of a local measures the stack in use, it is never dereferenced
+	if used > Budget.Load() {
 		Over(used)
 	}
+	Host(hi, used)
 }
 
 // UnwindHeadroom is the stack, past the budget, that the code running while a

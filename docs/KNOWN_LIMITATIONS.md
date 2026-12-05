@@ -88,11 +88,26 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
     a view render, a session's encoding) are bounded the same way. A value
     handed to a recursive Go standard-library walk (`fmt`, `encoding/json`,
     gob, xml, `reflect.DeepEqual`, templates) is first checked to nest at most
-    10,000 levels (`stackhi.Shallow`): deeper is `RecursionLimit` too. No
+    10,000 levels (`stackhi.Shallow`; 2,000 on wasm): deeper is
+    `RecursionLimit` too. No
     stack frame, emitted or runtime, passes 64 KiB (the same gate, and
     `every_emitted_frame_is_at_most_64_kib`), so the 64 MiB left under the
     cap holds every frame between two checks. `Debug.toString` prints a deep
     value cut off at 64 levels, as before.
+
+    On wasm (a Sky.Spa client) every Go call is also a call of the JS
+    engine, whose own stack is far smaller than the Go budget (V8's default
+    is 984 KiB, a browser about 1 MiB) and which ends a deep recursion with
+    an unclassified `RangeError` that no handler sees. Go's wasm port unwinds
+    the engine's stack at every goroutine switch, so the guard yields
+    (`runtime.Gosched`) each time the Go stack has grown by 2 KiB since the
+    last unwind (`runtime-go/rt/stackhi/host_wasm.go`): the engine's stack
+    then holds at most about 150 KiB of Go frames, and the byte budget bounds
+    the recursion as on every other target. The Go standard-library walks
+    have no guard, so on wasm a value handed to one may nest at most 2,000
+    levels (`shallow_limit_wasm.go`; the worst walk measured 6,237 levels in
+    a 984 KiB engine stack). The release job proves both under Node at a
+    984 KiB engine stack.
 
     What it does not cover:
     - **Go code reached through FFI that recurses on its own data.** A `sky

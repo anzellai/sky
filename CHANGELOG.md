@@ -458,7 +458,7 @@ one. `docs/security/README.md` lists every default.
   function in a recursive group of its call graph or making an indirect call
   opens with one too, every value handed to a recursive Go standard-library
   walk (fmt, JSON, gob, xml, `reflect.DeepEqual`, templates) is first checked
-  to nest at most 10,000 levels, and no emitted or runtime frame passes 64 KiB
+  to nest at most 10,000 levels (2,000 on wasm), and no emitted or runtime frame passes 64 KiB
   (new gate `runtime-stack-guards`, `tools/stackguard-lint`; two runtime
   frames were over it and moved to the heap: the GIF palette histogram, 1.3
   MB, and the inotify read buffer). Every cycle of calls passes a guard, so
@@ -472,8 +472,17 @@ one. `docs/security/README.md` lists every default.
   minutes (`TestARefusalOfManySmallFramesIsQuickAndHandlersKeepHeadroom`). A self-test at start checks the measurement; if it fails, the
   process says so on stderr and keeps the depth counters (512 MiB / (528 ×
   3/2) = 677,867 levels; 32-bit and other targets with no stack measurement
-  do the same). The release job `gate-recursion-cross-target` proves it on
-  linux amd64 and arm64, darwin arm64, windows amd64 and js/wasm under Node.
+  do the same). On wasm every Go call is also a call of the JS engine,
+  whose own stack is far smaller (about 1 MiB in a browser) and ends a deep
+  recursion with an unclassified `RangeError`: the guard unwinds the
+  engine's stack (a goroutine yield) each time the Go stack grows by 2 KiB,
+  so the byte budget bounds a Sky.Spa client's recursion too, and a value
+  handed to a Go standard-library walk on wasm may nest at most 2,000 levels
+  (the walks have no guard; the worst, `reflect.DeepEqual`, measured 6,237
+  levels in a 984 KiB engine stack; `runtime-go/rt/stackhi/host_wasm.go`,
+  `shallow_limit_wasm.go`). The release job `gate-recursion-cross-target`
+  proves it on linux amd64 and arm64, darwin arm64, windows amd64 and
+  js/wasm under Node, at an 8 MiB and at a browser's 984 KiB engine stack.
   Residuals: FFI Go code that recurses on its own data, and the targets that
   keep the depth counters (`docs/KNOWN_LIMITATIONS.md` #11). Cost (go test -bench, darwin/arm64,
   go1.27, five runs each, before / after): `rt.RecGuard` 0.57 / 0.75 ns, one

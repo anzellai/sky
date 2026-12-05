@@ -9,13 +9,14 @@ import (
 // standard-library walk may have (fmt printing, encoding/json, encoding/gob,
 // encoding/xml, reflect.DeepEqual, text/template). Those walks have no depth
 // bound and no stack guard of their own, so a deeper value would stop the
-// process with a Go stack overflow. It matches encoding/json's own decode
-// limit: no JSON document Go reads is deeper.
-const ShallowMaxDepth = 10000
+// process with a Go stack overflow (or, on wasm, overflow the host engine's
+// stack). It is 10000 on native targets, encoding/json's own decode limit,
+// and 2000 on wasm (shallow_limit_wasm.go, shallow_limit_other.go).
+const ShallowMaxDepth = shallowMaxDepth
 
 // DepthPanic is the panic Shallow raises past ShallowMaxDepth. Its
 // "rt.RecursionLimit: " prefix is what the runtime's panic net classifies.
-const DepthPanic = "rt.RecursionLimit: a value nested more than 10000 levels deep cannot be printed, encoded or compared by the Go standard library"
+const DepthPanic = "rt.RecursionLimit: a value nested more than " + shallowMaxDepthText + " levels deep cannot be printed, encoded or compared by the Go standard library"
 
 // Shallow returns v unchanged after checking that it nests at most
 // ShallowMaxDepth levels. The check walks v with a stack guard at each level,

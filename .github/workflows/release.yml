@@ -2727,7 +2727,8 @@ jobs:
   # and asserts the classified RecursionLimit and never `fatal error: stack
   # overflow`; it also runs the start-up self-test, the budget arithmetic and
   # the deep-value walks of the runtime. The js/wasm leg runs rt/stackhi under
-  # Node (the rt test package does not build for js). No compiler build: about
+  # Node (the rt test package does not build for js), at an 8 MiB and at a
+  # browser's 984 KiB engine stack. No compiler build: about
   # 3 min a leg with a cold module cache, 5 on Windows. 1.5x rounded up: 15.
   gate-recursion-cross-target:
     strategy:
@@ -2779,11 +2780,31 @@ jobs:
         run: |
           set -euo pipefail
           GOOS=js GOARCH=wasm go test -c -o "$RUNNER_TEMP/stackhi.wasm" ./rt/stackhi/
-          # Node refuses a large environment for the wasm module: run clean.
-          env -i PATH="$PATH" HOME="$HOME" "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" \
-            "$RUNNER_TEMP/stackhi.wasm" -test.v -test.count=1 | tee recursion.log
-          grep -q -e '--- PASS: TestGuardRaisesPastTheBudgetOnThisTarget' recursion.log
-          grep -q -e '--- PASS: TestHiMeasuresTheGoroutineStack' recursion.log
+          # Twice: under go_js_wasm_exec (Node with an 8 MiB engine stack) and
+          # under Node's own default of 984 KiB, which is a browser's stack.
+          # On wasm every Go call is also an engine call, so the engine's
+          # stack, not the Go budget, would end a deep recursion with an
+          # unclassified RangeError (stackhi/host_wasm.go). Node refuses a
+          # large environment for the wasm module: run clean.
+          for stack in exec 984; do
+            if [ "$stack" = exec ]; then
+              run=("$(go env GOROOT)/lib/wasm/go_js_wasm_exec")
+            else
+              run=(node "--stack-size=$stack" "$(go env GOROOT)/lib/wasm/wasm_exec_node.js")
+            fi
+            env -i PATH="$PATH" HOME="$HOME" "${run[@]}" \
+              "$RUNNER_TEMP/stackhi.wasm" -test.v -test.count=1 | tee "recursion-$stack.log"
+            if grep -q -e 'RangeError' -e 'Maximum call stack' "recursion-$stack.log"; then
+              echo "::error::the JS engine's stack overflowed (stack $stack)" >&2
+              exit 1
+            fi
+            for test in TestGuardRaisesPastTheBudgetOnThisTarget TestHiMeasuresTheGoroutineStack \
+              TestARefusalOfManySmallFramesIsQuickAndHandlersKeepHeadroom \
+              TestADeepRecursionOfWideFramesIsRefusedNotAnEngineOverflow \
+              TestAValueAtTheShallowBoundWalksUnderABrowserStack; do
+              grep -q -e "--- PASS: $test" "recursion-$stack.log"
+            done
+          done
           # The runtime itself builds for js/wasm with the guards in place.
           GOOS=js GOARCH=wasm go build ./rt/
 

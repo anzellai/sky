@@ -22,6 +22,16 @@ package rt
 // runtime kernel or a walk of a deep value is bounded by StackGuard at the
 // entry of the functions on its path (stack_guard.go).
 //
+// On wasm (js and wasip1) a Go call is also a call of the host engine, whose
+// own stack (about 1 MiB in a browser, 984 KiB by default in Node) is far
+// smaller than the byte budget, and which ends a deep recursion with an
+// unclassified RangeError. StackGuard therefore also unwinds the engine's
+// stack (a runtime.Gosched) each time the Go stack has grown by 2 KiB since
+// the last unwind, so the byte budget still decides, and a value handed to a
+// Go standard-library walk may nest only 2000 levels there
+// (stackhi/host_wasm.go, stackhi/shallow_limit_wasm.go). Between two checks
+// a counted recursion runs at most 64 levels, which the engine's stack holds.
+//
 // The depth limit
 //
 // With the stack measured, the depth limit is only an operator bound:
