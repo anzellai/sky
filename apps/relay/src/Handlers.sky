@@ -43,6 +43,7 @@ import Sky.Core.Task as Task
 import Sky.Core.Time as Time
 import Sky.Core.Http as Http
 import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Secret as Secret exposing (Secret)
 import Sky.Http.Server as Server
 import Sky.Http.Server exposing (Request, Response)
 import Sky.Http.Server.Stream as Stream
@@ -252,7 +253,7 @@ me cfg req =
             nowSeconds () |> Task.andThen (\now -> meVerified cfg now token)
 
 
-meVerified : Config -> Int -> String -> Task Error Response
+meVerified : Config -> Int -> Secret -> Task Error Response
 meVerified cfg now token =
     case Tokens.verify cfg.jwtSecret now token of
 
@@ -281,7 +282,7 @@ unauthorized reason =
 adminToken : Config -> String -> Request -> Task Error Response
 adminToken cfg passwordHash req =
     let
-        candidate = String.trim req.body
+        candidate = Secret.fromString (String.trim req.body)
     in
         case Tokens.checkAdminPassword candidate passwordHash of
 

@@ -41,10 +41,11 @@ type alias Config =
 
 -- A decoded credentials envelope from /api/{register,login} POST
 -- bodies.  Decoded once at the wire boundary, then passed by-value
--- through the handlers.
+-- through the handlers. The password is a Secret from the moment it is
+-- decoded, so it redacts itself if a handler ever logs the record.
 type alias Credentials =
     { email : String
-    , password : String
+    , password : Secret
     }
 
 -- A decoded /api/todos POST body.  No `done` field — every newly

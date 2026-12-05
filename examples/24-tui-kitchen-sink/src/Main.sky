@@ -43,7 +43,7 @@ import Std.Ui.Font as Font
 -- ═══════════════════════════════════════════════════════════════════
 type alias Model =
     { textValue : String
-    , passwordValue : String
+    , passwordLength : Int
     , multilineValue : String
     , checkbox1 : Bool
     , checkbox2 : Bool
@@ -53,6 +53,11 @@ type alias Model =
     , clicks : Int
     }
 
+-- The password field submits a typed record (Enter in the field), so the
+-- password is read once and never held in the model: only its length is.
+type alias PasswordForm =
+    { password : String }
+
 type alias KeyEvent =
     { kind : String
     , value : String
@@ -60,7 +65,7 @@ type alias KeyEvent =
 
 type Msg
     = UpdateText String
-    | UpdatePassword String
+    | SubmitPassword PasswordForm
     | UpdateMultiline String
     | ToggleCheckbox1
     | ToggleCheckbox2
@@ -80,7 +85,7 @@ type Msg
 init : a -> ( Model, Cmd Msg )
 init _ =
     ( { textValue = ""
-      , passwordValue = ""
+      , passwordLength = 0
       , multilineValue = "First line\nsecond line"
       , checkbox1 = False
       , checkbox2 = True
@@ -100,8 +105,10 @@ update msg model =
         UpdateText s ->
             ( { model | textValue = s }, Cmd.none )
 
-        UpdatePassword s ->
-            ( { model | passwordValue = s }, Cmd.none )
+        SubmitPassword form ->
+            ( { model | passwordLength = String.length form.password }
+            , Cmd.none
+            )
 
         UpdateMultiline s ->
             ( { model | multilineValue = s }, Cmd.none )
@@ -357,15 +364,20 @@ inputsSection model =
         , Ui.row
               [ Ui.spacing 4 ]
               [ Ui.el [] (Ui.text "Password:")
-              , Ui.input
-                    [ Ui.width (Ui.px 200)
-                    , Ui.htmlAttribute "type" "password"
-                    , Background.color (Ui.rgb 30 36 60)
-                    , Border.width 1
-                    , Border.color (Ui.rgb 140 100 100)
-                    , Ui.htmlAttribute "value" model.passwordValue
-                    , Ui.onInput UpdatePassword
+              , Ui.form
+                    [ Ui.onSubmit SubmitPassword ]
+                    [ Ui.input
+                          [ Ui.width (Ui.px 200)
+                          , Ui.htmlAttribute "type" "password"
+                          , Ui.name "password"
+                          , Background.color (Ui.rgb 30 36 60)
+                          , Border.width 1
+                          , Border.color (Ui.rgb 140 100 100)
+                          ]
                     ]
+              , Ui.text
+                    ("(submitted: " ++ String.fromInt model.passwordLength
+                        ++ " characters)")
               ]
         , Ui.row
               [ Ui.spacing 4 ]

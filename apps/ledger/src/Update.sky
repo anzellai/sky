@@ -14,6 +14,7 @@ import Sky.Core.String as String
 import Sky.Core.Task as Task
 import Sky.Core.Error as Error exposing (Error)
 import Std.Auth as Auth
+import Sky.Core.Secret as Secret exposing (Secret)
 import Std.Cmd as Cmd
 import Std.Log as Log
 import Books
@@ -141,7 +142,9 @@ sessionFor user org =
     }
 
 
-signInWith : String -> String -> Model -> Model
+-- The password arrives in a Ui.form submit record (a String by [E2010]) and
+-- is a Secret from the update arm on.
+signInWith : String -> Secret -> Model -> Model
 signInWith email password model =
     case Repo.findUserByEmail (String.trim (String.toLower email)) of
 
@@ -191,12 +194,12 @@ signUpWith form model =
             failWith "org" "Organisation and email are required." model
 
         else
-            case createAccount email orgName form.password of
+            case createAccount email orgName (Secret.fromString form.password) of
 
                 Ok orgId ->
                     seedChartOfAccounts
                         orgId
-                        (signInWith email form.password model)
+                        (signInWith email (Secret.fromString form.password) model)
 
                 Err ( field, message ) ->
                     failWith field message model
@@ -204,7 +207,7 @@ signUpWith form model =
 
 -- | Create the org and its first user, in order. Each failure carries the
 -- form field it belongs to and the message to show there.
-createAccount : String -> String -> String -> Result ( String, String ) Int
+createAccount : String -> String -> Secret -> Result ( String, String ) Int
 createAccount email orgName password =
     let
         existing <-
@@ -421,7 +424,9 @@ update msg model =
             ( { model | flash = "" }, Cmd.none )
 
         DoSignIn form ->
-            ( signInWith form.email form.password model, Cmd.none )
+            ( signInWith form.email (Secret.fromString form.password) model
+            , Cmd.none
+            )
 
         DoSignUp form ->
             ( signUpWith form model, Cmd.none )

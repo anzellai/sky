@@ -24,6 +24,8 @@ module Tokens exposing
 --
 -- Passwords go through bcrypt (`Std.Auth.hashPassword` /
 -- `verifyPassword`); the admin password is never compared as a string.
+-- Every password and token is a `Secret` from where it enters (the request
+-- body, the `Authorization` header), as Std.Auth takes it (v0.33.0).
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Dict as Dict
@@ -32,7 +34,7 @@ import Sky.Core.Error as Error exposing (Error)
 import Sky.Core.Json.Decode as Decode
 import Sky.Core.Json.Encode as JsonEnc
 import Sky.Core.Jwt as Jwt
-import Sky.Core.Secret exposing (Secret)
+import Sky.Core.Secret as Secret exposing (Secret)
 import Std.Auth as Auth
 
 
@@ -52,7 +54,7 @@ issue secret subject now ttl =
 
 
 -- | `verify secret now token` — returns the verified payload JSON.
-verify : Secret -> Int -> String -> Result Error String
+verify : Secret -> Int -> Secret -> Result Error String
 verify secret now token =
     Auth.verifyTokenWithAlgorithm (Jwt.hs256 secret) now token
 
@@ -73,7 +75,7 @@ adminClaims user =
 -- report whether the `role` claim survived the round trip. The claims
 -- are a JSON `Value`; the `role` claim is read with a decoder, so a
 -- token without it is "unknown", never a crash.
-adminRole : Secret -> String -> Result Error String
+adminRole : Secret -> Secret -> Result Error String
 adminRole secret token =
     case Auth.verifyToken secret token of
 
@@ -91,19 +93,19 @@ adminRole secret token =
 
 
 -- | Bcrypt hash for the configured admin password.
-hashAdminPassword : String -> Result Error String
+hashAdminPassword : Secret -> Result Error String
 hashAdminPassword pw =
     Auth.hashPasswordCost pw 10
 
 
 -- | Constant-time-ish bcrypt comparison.
-checkAdminPassword : String -> String -> Result Error Bool
+checkAdminPassword : Secret -> String -> Result Error Bool
 checkAdminPassword candidate hashed =
     Auth.verifyPassword candidate hashed
 
 
 -- | `Std.Auth.passwordStrength` surfaced as a diagnostic string.
-passwordAdvice : String -> String
+passwordAdvice : Secret -> String
 passwordAdvice pw =
     case Auth.passwordStrength pw of
 
@@ -114,11 +116,12 @@ passwordAdvice pw =
             Error.toString e
 
 
--- | Extract a bearer token from an `Authorization` header value.
-bearer : String -> Maybe String
+-- | Extract a bearer token from an `Authorization` header value. The token
+-- is a credential, so it is a `Secret` from here on.
+bearer : String -> Maybe Secret
 bearer headerValue =
     if String.startsWith "Bearer " headerValue then
-        Just (String.trim (String.dropLeft 7 headerValue))
+        Just (Secret.fromString (String.trim (String.dropLeft 7 headerValue)))
 
     else
         Nothing

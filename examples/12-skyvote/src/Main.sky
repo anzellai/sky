@@ -57,7 +57,6 @@ init _req =
           , submitCategory = "feature"
           , authEmail = ""
           , authUsername = ""
-          , authPassword = ""
           , authError = ""
           , notification = ""
           }
@@ -190,20 +189,11 @@ update msg model =
         SubmitIdea ->
             handleSubmitIdea model
 
-        UpdateEmail e ->
-            ( { model | authEmail = e }, Cmd.none )
+        DoSignIn form ->
+            AuthHandlers.handleSignIn form model
 
-        UpdateUsername u ->
-            ( { model | authUsername = u }, Cmd.none )
-
-        UpdatePassword p ->
-            ( { model | authPassword = p }, Cmd.none )
-
-        DoSignIn ->
-            AuthHandlers.handleSignIn model
-
-        DoSignUp ->
-            AuthHandlers.handleSignUp model
+        DoSignUp form ->
+            AuthHandlers.handleSignUp form model
 
         DoSignOut ->
             AuthHandlers.handleSignOut model

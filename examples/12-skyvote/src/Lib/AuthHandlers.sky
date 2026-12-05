@@ -11,6 +11,7 @@ import Sky.Core.Prelude exposing (..)
 import Sky.Core.Result as Result
 import Sky.Core.Maybe exposing (..)
 import Sky.Core.String as String
+import Sky.Core.Secret as Secret
 import Std.Log exposing (println)
 import Std.Cmd as Cmd
 import State exposing (..)
@@ -30,7 +31,6 @@ handleSignInSuccess user model =
               , ideas = ideas
               , page = BoardPage
               , authEmail = ""
-              , authPassword = ""
               , authError = ""
               , notification = "Welcome back!"
           }
@@ -41,8 +41,8 @@ handleSignInSuccess user model =
 -- handleSignIn: Auth.authenticateUser returns Result Error User. We
 -- pattern-match explicitly: Unauthorised → user-friendly form error;
 -- DbError → generic "service unavailable" so we don't leak details.
-handleSignIn model =
-    case Auth.authenticateUser model.authEmail model.authPassword of
+handleSignIn form model =
+    case Auth.authenticateUser form.email (Secret.fromString form.password) of
 
         Ok user ->
             handleSignInSuccess user model
@@ -62,7 +62,9 @@ handleSignIn model =
                                 _ ->
                                     "Sign-in temporarily unavailable. Please try again."
             in
-                ( { model | authError = userMsg }, Cmd.none )
+                ( { model | authEmail = form.email, authError = userMsg }
+                , Cmd.none
+                )
 
 
 -- handleSignUpSuccess: getUserById now returns Result Error (Maybe User).
@@ -106,7 +108,6 @@ handleSignUpSuccess userId model =
                       , page = BoardPage
                       , authEmail = ""
                       , authUsername = ""
-                      , authPassword = ""
                       , authError = ""
                       , notification = "Account created! Welcome to SkyVote!"
                   }
@@ -117,8 +118,11 @@ handleSignUpSuccess userId model =
 -- handleSignUpValidated: ValidationError vs DbError differentiation —
 -- show the validation message verbatim (e.g. "Username already taken")
 -- but a generic message for infra failures.
-handleSignUpValidated model =
-    case Auth.createUser model.authUsername model.authEmail model.authPassword of
+handleSignUpValidated form model =
+    case Auth.createUser
+             form.username
+             form.email
+             (Secret.fromString form.password) of
 
         Ok userId ->
             handleSignUpSuccess userId model
@@ -131,20 +135,24 @@ handleSignUpValidated model =
                 ( { model | authError = userMsg }, Cmd.none )
 
 
-handleSignUp model =
-    if model.authEmail == "" then
-        ( { model | authError = "Email is required." }, Cmd.none )
+handleSignUp form model =
+    let
+        kept =
+            { model | authEmail = form.email, authUsername = form.username }
+    in
+        if form.email == "" then
+            ( { kept | authError = "Email is required." }, Cmd.none )
 
-    else if model.authUsername == "" then
-        ( { model | authError = "Username is required." }, Cmd.none )
+        else if form.username == "" then
+            ( { kept | authError = "Username is required." }, Cmd.none )
 
-    else if String.length model.authPassword < 8 then
-        ( { model | authError = "Password must be at least 8 characters." }
-        , Cmd.none
-        )
+        else if String.length form.password < 8 then
+            ( { kept | authError = "Password must be at least 8 characters." }
+            , Cmd.none
+            )
 
-    else
-        handleSignUpValidated model
+        else
+            handleSignUpValidated form kept
 
 
 handleSignOut model =

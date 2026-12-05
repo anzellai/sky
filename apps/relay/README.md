@@ -66,8 +66,8 @@ JSON, then YAML, so `RELAY_CONFIG_TOML` accepts a JSON body too.
 | `GET /api/config` | what `Std.Config` decoded |
 | `GET /api/token?sub=X` | issues an HS256 JWT (`Sky.Core.Jwt` builders) |
 | `GET /api/me` | 401 without a valid `Authorization: Bearer`, 200 with |
-| `POST /api/admin/token` | body = admin password (bcrypt); 401 on mismatch |
-| `GET /api/admin/whoami` | verifies the admin token via `Std.Auth.verifyToken` |
+| `POST /api/admin/token` | body = admin password (bcrypt), wrapped with `Secret.fromString`; 401 on mismatch |
+| `GET /api/admin/whoami` | verifies the admin token (a `Secret`) via `Std.Auth.verifyToken` |
 | `GET /api/limited` | 429 after `limits.capacity` reqs — `Middleware.withRateLimit` |
 | `GET /api/bucket` | 429 after `limits.capacity` reqs — `RateLimit.allow` in-handler |
 | `GET /api/fetch[?url=]` | outbound `Http.request`; 502 + `Error.toString` on failure |
@@ -77,7 +77,7 @@ JSON, then YAML, so `RELAY_CONFIG_TOML` accepts a JSON body too.
 | `GET /events` | bounded SSE — `stream.ticks` ticks then `done`, then EOF |
 | `GET /ws` | WebSocket echo (`echo: <msg>`) |
 | `GET /api/csrf` | `Middleware.withCsrf` probe |
-| `GET /admin/stats` | `Middleware.withBasicAuth` + `Std.Cache` counters |
+| `GET /admin/stats` | `Middleware.withBasicAuth` (the password is a `Secret`) + `Std.Cache` counters |
 
 ## The two kernel-alias arity shapes
 

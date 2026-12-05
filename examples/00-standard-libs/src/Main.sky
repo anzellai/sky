@@ -649,7 +649,7 @@ jwtHsToken =
 
 jwtDecodeOk : Secret -> Int -> String -> Bool
 jwtDecodeOk secret now tok =
-    case Jwt.decode (Jwt.hs256 secret) now tok of
+    case Jwt.decode (Jwt.hs256 secret) now (Secret.fromString tok) of
 
         Ok _ ->
             True

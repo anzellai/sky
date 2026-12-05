@@ -71,7 +71,7 @@ withCache cfg bootMs =
 -- reaches a comparison.
 withAdminHash : Config -> Int -> Cache.Cache String String -> Task Error ()
 withAdminHash cfg bootMs cache =
-    case Tokens.hashAdminPassword (Secret.reveal cfg.adminPassword) of
+    case Tokens.hashAdminPassword cfg.adminPassword of
 
         Ok hashed ->
             serve cfg bootMs cache hashed
@@ -145,7 +145,7 @@ serve cfg bootMs cache adminHash =
                   "/admin/stats"
                   (Mw.withBasicAuth
                       cfg.adminUser
-                      (Secret.reveal cfg.adminPassword)
+                      cfg.adminPassword
                       (\req -> Handlers.adminStats cache req))
             , Server.get "/upstream" Handlers.upstream
             -- Streaming routes stay OUTSIDE the middleware wrap: the CORS

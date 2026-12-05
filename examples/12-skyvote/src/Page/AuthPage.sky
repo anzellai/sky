@@ -3,7 +3,7 @@ module Page.AuthPage exposing (viewSignIn, viewSignUp)
 import Sky.Core.Prelude exposing (..)
 import Std.Html exposing (..)
 import Std.Html.Attributes exposing (..)
-import Std.Html.Events exposing (onClick, onInput, onChange, onSubmit)
+import Std.Html.Events exposing (onSubmit)
 import State exposing (..)
 import Ui.Layout as Layout
 
@@ -38,8 +38,8 @@ signUpContent model =
                                 [ type_ "text"
                                 , class "form-input"
                                 , placeholder "Choose a username"
+                                , name "username"
                                 , value model.authUsername
-                                , onInput UpdateUsername
                                 ]
                           ]
                     , div
@@ -49,8 +49,8 @@ signUpContent model =
                                 [ type_ "email"
                                 , class "form-input"
                                 , placeholder "you@example.com"
+                                , name "email"
                                 , value model.authEmail
-                                , onInput UpdateEmail
                                 ]
                           ]
                     , div
@@ -60,8 +60,7 @@ signUpContent model =
                                 [ type_ "password"
                                 , class "form-input"
                                 , placeholder "At least 8 characters"
-                                , value model.authPassword
-                                , onChange UpdatePassword
+                                , name "password"
                                 ]
                           ]
                     , button
@@ -80,10 +79,6 @@ signUpContent model =
                     ]
               ]
         ]
-                              -- onChange (fires on blur) instead of onInput
-                              -- (fires per-keystroke) so password-manager
-                              -- browser extensions don't kick in mid-typing
-                              -- on every SSE patch.
 
 
 viewSignUp model =
@@ -109,8 +104,8 @@ signInContent model =
                                 [ type_ "email"
                                 , class "form-input"
                                 , placeholder "you@example.com"
+                                , name "email"
                                 , value model.authEmail
-                                , onInput UpdateEmail
                                 ]
                           ]
                     , div
@@ -120,8 +115,7 @@ signInContent model =
                                 [ type_ "password"
                                 , class "form-input"
                                 , placeholder "Your password"
-                                , value model.authPassword
-                                , onChange UpdatePassword
+                                , name "password"
                                 ]
                           ]
                     , button
@@ -140,8 +134,6 @@ signInContent model =
                     ]
               ]
         ]
-                              -- onChange to avoid per-keystroke SSE patches
-                              -- triggering password-manager extensions.
 
 
 viewSignIn model =
