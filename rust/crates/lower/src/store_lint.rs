@@ -27,7 +27,7 @@
 //! name itself, or its snake_case form (`camelToSnake`, codec_auto.go), is a
 //! column.
 //!
-//! Two more source lints share this walk (v0.32.6):
+//! Two more source lints share this walk (v0.33.0):
 //!
 //! * **SQL text built at run time.** The SQL argument of `Db.query`,
 //!   `Db.exec` and `Db.unsafeFindWhere` (its table and its `WHERE` text)
@@ -35,7 +35,7 @@
 //!   bound to one, or `++` of those. Anything else may carry request data into the SQL text, which is
 //!   SQL injection; the values belong in the parameter list.
 //! * **`Crypto.sha1` / `Crypto.md5` are deprecated** (aliases of
-//!   `Crypto.legacySha1` / `legacyMd5` since v0.32.6): not for security.
+//!   `Crypto.legacySha1` / `legacyMd5` since v0.33.0): not for security.
 
 use base::DefId;
 use hir::{Body, Expr, ExprId, Res};

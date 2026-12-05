@@ -70,7 +70,7 @@ func staticMount(prefix, dir, fallbackRoot string) http.Handler {
 }
 
 // manifestHidingDir is the file system of a static mount: http.Dir with the
-// rules a static mount keeps (v0.32.6):
+// rules a static mount keeps (v0.33.0):
 //
 //   - containment: the mount's root is resolved (symlinks followed) and so is
 //     every requested file; a file whose real path is outside the root (a

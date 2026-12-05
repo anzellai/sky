@@ -152,7 +152,7 @@ func jsonNumberValue(v any) (decimal.Decimal, bool) {
 	return decimal.Decimal{}, false
 }
 
-// Sky `==` on a secret compares its bytes in constant time (v0.32.6).
+// Sky `==` on a secret compares its bytes in constant time (v0.33.0).
 //
 // [E2018] refuses `==` and `/=` on a `Secret` and on the `Std.Crypto` secret
 // keys at compile time in the shapes it can see. It cannot see every shape:

@@ -10,7 +10,7 @@ package rt
 // inside it. The client once started it on a goroutine (`go spaNavApply(nc)`)
 // and relied on that goroutine running only after the step: the step never
 // yielded, so on wasm's one thread the goroutine ran when the event handler
-// returned. Since v0.32.6 the stack guard yields on wasm (stackhi.Host calls
+// returned. Since v0.33.0 the stack guard yields on wasm (stackhi.Host calls
 // runtime.Gosched each time the stack grows by 2 KiB, so a deep recursion is
 // a RecursionLimit and never a JS RangeError). A yield inside the step let the
 // navigation goroutine run in the middle of it: in reconcileSubs, after

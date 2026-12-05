@@ -54,7 +54,7 @@ doesn't deprecate polling for use cases that genuinely need it.
 
 ## API
 
-Prefer **typed topics** (v0.32.6). A `Topic a` names a topic and the codec of
+Prefer **typed topics** (v0.33.0). A `Topic a` names a topic and the codec of
 its payload, so the payload type is part of the topic's type and a publisher
 and a subscriber cannot disagree on it:
 
@@ -173,7 +173,7 @@ subscriber by itself. Two checks close the gap:
   `PubSub.publishNoEcho` payload type and every `Sub.subscribeTopic` decoder
   argument type for that topic across the WHOLE program. If two disagree, the
   build fails and the message names both sites.
-* **A computed topic is refused (`[E2019]`, v0.32.6).** A topic the checker
+* **A computed topic is refused (`[E2019]`, v0.33.0).** A topic the checker
   cannot read (`"chat:room-" ++ room`, a parameter, a local) given to the
   string API is a compile error that shows the typed form: a
   `PubSub.topicFamily` with `PubSub.topicOf`, `Cmd.publishTo` /

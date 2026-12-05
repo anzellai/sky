@@ -6,7 +6,7 @@ import (
 )
 
 // The client may see an error's full text in development, and in production
-// only when the app set App.withRpcErrorDetail (v0.32.6 P10a).
+// only when the app set App.withRpcErrorDetail (v0.33.0 P10a).
 func TestErrorClientDetail_DevFullProductionRedactedOptIn(t *testing.T) {
 	saved := AppSecurityConfig()
 	t.Cleanup(func() { setAppSecurity(saved) })

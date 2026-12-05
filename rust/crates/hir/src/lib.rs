@@ -170,7 +170,7 @@ mod tests {
         }
     }
 
-    /// v0.32.6: a pattern head that names no constructor is `[E1001]` in
+    /// v0.33.0: a pattern head that names no constructor is `[E1001]` in
     /// every pattern position (a `case` arm, a `let` destructure, a lambda and
     /// a function parameter, a bind line). It used to resolve to nothing in
     /// silence, and only the exhaustiveness check (`[E3001]`) caught the

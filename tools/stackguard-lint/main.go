@@ -1,5 +1,5 @@
 // Command stackguard-lint checks that every runtime function that can take
-// part in a recursion bounds its stack (v0.32.6 C4).
+// part in a recursion bounds its stack (v0.33.0 C4).
 //
 // Go stops the whole process with `fatal error: stack overflow` when a
 // goroutine passes its stack cap, and no recover sees it. The runtime's stack

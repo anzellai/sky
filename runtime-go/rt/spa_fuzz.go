@@ -346,7 +346,7 @@ func fuzzReportPanic(seq []any, run func([]any) int) {
 // Every server arm whose static effect set (the split's partition, the same
 // set the trust gate reads) holds a guarded family also appends
 // `arm <Msg> <Families>` when it runs past the guard: the split passes the
-// arm's Msg through Spa_forgeArm before `update` (spa_split.rs, v0.32.6). So
+// arm's Msg through Spa_forgeArm before `update` (spa_split.rs, v0.33.0). So
 // an arm that reaches a family no span or kernel counts (Secret, Crypto,
 // System, Image, …) is still an effect the forge sees, and a signed-out caller
 // that reaches it, or a forged read-set that reaches it when the honest one

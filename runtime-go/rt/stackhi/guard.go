@@ -41,7 +41,7 @@ func Guard() {
 // not left yet, which are already past the budget. The runtime sets it to
 // 1/16 of the Go stack cap (32 MiB of 512 MiB, 8 MiB of the 128 MiB cap on
 // wasm and 32-bit targets), half of the 1/8 the budget leaves, so a handler
-// within it never reaches the cap. Before v0.32.6 it was a fixed 32 MiB, more
+// within it never reaches the cap. Before v0.33.0 it was a fixed 32 MiB, more
 // than the 16 MiB a 128 MiB cap leaves over its budget.
 var Headroom atomic.Uintptr
 

@@ -2,7 +2,7 @@
 
 package rt
 
-// gate_egress_test.go — the egress gate (v0.32.6, P11).
+// gate_egress_test.go — the egress gate (v0.33.0, P11).
 //
 // Every outbound connection of the runtime must come from skyDialer and every
 // redirect must go through skyCheckRedirect (http_egress.go). This gate parses

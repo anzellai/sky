@@ -1,7 +1,7 @@
 name: CodeQL
 
 # CodeQL code scanning on every push and pull request to main, uploaded to the
-# repository's Security tab (v0.32.6, P1a). Go (runtime-go and tools/), Rust
+# repository's Security tab (v0.33.0, P1a). Go (runtime-go and tools/), Rust
 # (the compiler, build-mode none), JavaScript (the repository's JS plus the
 # browser client the Go runtime carries as string constants, written out by
 # scripts/ci/extract-embedded-js.sh) and the Actions workflows.

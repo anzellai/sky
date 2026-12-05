@@ -757,7 +757,7 @@ jobs:
   # a T1 gate is in no shard. The harness prints each gate's verdict as it ends.
   # Shard 1 holds what were shards 1 and 4 (conformance + verify-cli, 256 s;
   # the corpus, runtime-safety and census gates, 159 s; release run
-  # 38764879819): two jobs of mostly setup became one of ~9 minutes. v0.32.6
+  # 38764879819): two jobs of mostly setup became one of ~9 minutes. v0.33.0
   # split the runtime-safety gates out again as gate-t1-4, since their budgets
   # (with runtime-stack-guards) took shard 1 past its job timeout.
   gate-t1-1:
@@ -765,7 +765,7 @@ jobs:
     # The harness runs this job's gates one after another: their summed budget
     # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
     # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    # v0.32.6: kernel-shape, strict-runtime-narrowing, fuzz-decoder-seeds and
+    # v0.33.0: kernel-shape, strict-runtime-narrowing, fuzz-decoder-seeds and
     # runtime-stack-guards took the summed budget to 275 min (290 with setup),
     # so the runtime-safety gates moved to gate-t1-4. What stays budgets
     # 8,700 s = 145 min; with 15 min of setup the job needs 160.
@@ -792,9 +792,9 @@ jobs:
     # v0.28.0 adds the Std.Ai T1 gates (ai-train-resume 600 s,
     # ai-train-exactly-once 600 s, ai-serve-hot-load 300 s, five device and
     # streaming gates at 120 s) and fmt-clean (120 s): 7,320 s + 15 min = 137.
-    # v0.32.6 P15b adds illtyped (900 s) and spa-forge (1,200 s): 9,420 s
-    # + 15 min = 172. v0.32.6 P16 adds oracle (900 s; 22 s measured on a developer
-    # laptop): 10,320 s + 15 min = 187. v0.32.6 P3c adds xwing-vectors
+    # v0.33.0 P15b adds illtyped (900 s) and spa-forge (1,200 s): 9,420 s
+    # + 15 min = 172. v0.33.0 P16 adds oracle (900 s; 22 s measured on a developer
+    # laptop): 10,320 s + 15 min = 187. v0.33.0 P3c adds xwing-vectors
     # (180 s): 10,500 s + 15 min = 193.
     timeout-minutes: 195
     steps:
@@ -836,7 +836,7 @@ jobs:
     # The harness runs this job's gates one after another: their summed budget
     # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
     # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    # v0.32.6: the runtime-safety gates, moved out of gate-t1-1 when
+    # v0.33.0: the runtime-safety gates, moved out of gate-t1-1 when
     # runtime-stack-guards took it past its timeout. They budget 7,800 s =
     # 130 min; with 15 min of setup the job needs 145.
     timeout-minutes: 145
@@ -873,7 +873,7 @@ jobs:
       # The falsifier proof runs first: the harness step below requires a proof
       # whose inputs match the tree, and the release carries none from the
       # checked-in ledger. With the proof after the harness, a changed input
-      # left the harness UNPROVEN and the proof step never ran (v0.32.6).
+      # left the harness UNPROVEN and the proof step never ran (v0.33.0).
       - name: Falsifier verification (leak-idle)
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only leak-idle
@@ -997,7 +997,7 @@ jobs:
     runs-on: ubuntu-latest
     # T3 + T4 (the 76k-symbol FFI benchmark) + the heavy `#[ignore]`d real-DB
     # leg the nightly runs with a 90-min ceiling. 75 keeps ~1.5x over the three.
-    # v0.32.6 P16 adds the T3 gate oracle-deep (135 s on a developer workstation, budget
+    # v0.33.0 P16 adds the T3 gate oracle-deep (135 s on a developer workstation, budget
     # 2,400 s): 85.
     timeout-minutes: 85
     # T3 needs a REAL PostgreSQL. This service mirrors nightly-sweep.yml's
@@ -1193,9 +1193,9 @@ jobs:
   gate-falsifiers-5:
     runs-on: ubuntu-latest
     # Measured 2026-12-03 over 6 release runs: max 37.8 min. 55 keeps ~1.45x.
-    # v0.32.6 P15b adds illtyped (~7 min), spa-forge (~1 min) and
+    # v0.33.0 P15b adds illtyped (~7 min), spa-forge (~1 min) and
     # illtyped-deep (~15 min under its mutation, measured on a developer workstation).
-    # v0.32.6 P16 adds oracle (~2 min) and oracle-deep (~5.5 min) under
+    # v0.33.0 P16 adds oracle (~2 min) and oracle-deep (~5.5 min) under
     # their mutation.
     # Release run 47447478191 ran out of its 100 min here: illtyped-deep alone
     # took 47 min under its mutation, and the group summed to about 108 min.
@@ -1897,7 +1897,7 @@ jobs:
 
 
 
-  # gate-fuzz-1..3 — the untrusted-input decoder fuzz targets (v0.32.6 P15a1,
+  # gate-fuzz-1..3 — the untrusted-input decoder fuzz targets (v0.33.0 P15a1,
   # runtime-go/rt/fuzz_*_test.go), each for SKY_FUZZ_TIME (60 s) in a coverage-
   # guided search. Every commit runs the targets' seeds under the ordinary
   # `go test ./rt/...`; this is the search. The targets are dealt round-robin
@@ -2117,7 +2117,7 @@ jobs:
 
   gate-web-4:
     runs-on: ubuntu-latest
-    # +5 in v0.32.6 for the deep-recursion e2e (about 4 min with its build).
+    # +5 in v0.33.0 for the deep-recursion e2e (about 4 min with its build).
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -2136,7 +2136,7 @@ jobs:
           scripts/spa-client-crypto-e2e.sh
       - name: Sky.Spa deep recursion is the classified RecursionLimit (update, view, ==, Json.encode; Chromium, WebKit, Firefox)
         timeout-minutes: 12
-        # v0.32.6 C4: a compiled web:app client refuses a recursion past the
+        # v0.33.0 C4: a compiled web:app client refuses a recursion past the
         # stack budget through its panic net (spaReportPanic), never the JS
         # engine's RangeError or a dead tab, and keeps the last good model.
         run: scripts/spa-deep-recursion-e2e.sh
@@ -2213,7 +2213,7 @@ jobs:
         # A Sky.Live app and an API server bound to all interfaces with ENV
         # unset: the console and /_sky/metrics answer 401, a cross-site
         # cookie POST to a Server.api route answers 403; a Sky.Spa backend
-        # with no SKY_SPA_SESSION_SECRET refuses to start (v0.32.6 P15a2).
+        # with no SKY_SPA_SESSION_SECRET refuses to start (v0.33.0 P15a2).
         run: scripts/prod-defaults-e2e.sh
       - name: Bound the Go caches before save
         if: always()
@@ -2730,7 +2730,7 @@ jobs:
         if: always()
         run: GOCACHE="$HOME/.sky/go-build" GOMODCACHE="$HOME/go/pkg/mod" bash scripts/ci/bound-go-cache.sh
 
-  # gate-recursion-cross-target (v0.32.6 C4): the stack byte guard reads the
+  # gate-recursion-cross-target (v0.33.0 C4): the stack byte guard reads the
   # goroutine's stack bound in assembly (runtime-go/rt/stackhi), so it is
   # proven on every target it ships for, not only on the Linux gate runners.
   # Each leg runs, in child processes, a deep guarded recursion, a deep
@@ -2819,7 +2819,7 @@ jobs:
           # The runtime itself builds for js/wasm with the guards in place.
           GOOS=js GOARCH=wasm go build ./rt/
 
-  # gate-recursion-qemu (v0.32.6 C4): the stack byte guard reads the goroutine's
+  # gate-recursion-qemu (v0.33.0 C4): the stack byte guard reads the goroutine's
   # stack bound in assembly on every GOARCH (runtime-go/rt/stackhi), so each
   # one is run, not only cross-compiled. Each leg runs the stackhi tests and
   # the classified-RecursionLimit tests of the runtime under qemu-user
@@ -2939,7 +2939,7 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # ── Supply chain (v0.32.6, P1a) ──────────────────────────────────────────
+  # ── Supply chain (v0.33.0, P1a) ──────────────────────────────────────────
   # gate-supply-chain — every supply-chain scan over the whole tree and the
   # whole history (scripts/ci/supply-chain.sh release): gitleaks over every
   # commit, govulncheck over runtime-go and each tools/ module, gosec over

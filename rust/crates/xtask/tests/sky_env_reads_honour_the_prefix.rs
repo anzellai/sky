@@ -28,7 +28,7 @@
 //!   * every other read must appear in `FIXED_NAME_READS` below with a stated
 //!     reason. Adding a variable without classifying it fails the build.
 //!
-//! # The `weakens` column (v0.32.6)
+//! # The `weakens` column (v0.33.0)
 //!
 //! The config rule is code builder > env var > safe default, and an env var
 //! may only LOWER a limit, NARROW a trust list or turn security ON. A switch

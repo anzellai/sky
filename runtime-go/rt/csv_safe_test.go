@@ -1,6 +1,6 @@
 package rt
 
-// csv_safe_test.go — Std.Csv.encodeSafe (v0.32.6, P12): a cell a spreadsheet
+// csv_safe_test.go — Std.Csv.encodeSafe (v0.33.0, P12): a cell a spreadsheet
 // would run as a formula is written as text (OWASP, CSV injection).
 
 import (

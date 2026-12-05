@@ -11,7 +11,7 @@ import (
 // clears session cookies on quit (or a mobile browser the system reclaims)
 // dropped a sign-in whose token had weeks to run. The lifetime is 30 days by
 // default, `App.withSessionLifetime` sets it in code (applied as a server
-// setting), and SKY_SPA_SESSION_LIFETIME may only shorten it (v0.32.6).
+// setting), and SKY_SPA_SESSION_LIFETIME may only shorten it (v0.33.0).
 
 func TestSpaSessionCookieCarriesTheTokenLifetime(t *testing.T) {
 	resetEnvFor(t, "SPA_SESSION_LIFETIME")
@@ -75,7 +75,7 @@ func TestSpaLegacyMoveSetsMaxAgeOnSkySpa(t *testing.T) {
 	}
 }
 
-// v0.32.6: SKY_SPA_SESSION_LIFETIME may only LOWER the lifetime. Before, it
+// v0.33.0: SKY_SPA_SESSION_LIFETIME may only LOWER the lifetime. Before, it
 // won outright (configLayers), so an operator variable could lengthen a
 // session the code had kept short, a weaker setting than the code chose.
 func TestSpaSessionLifetimeEnvMayOnlyLower(t *testing.T) {

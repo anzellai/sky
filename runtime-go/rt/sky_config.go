@@ -242,7 +242,7 @@ var configKeyToEnvSuffix = map[string]string{
 }
 
 // configCodeFirst names the settings whose weakening value is code only
-// (v0.32.6): CSRF off and what telemetry records. ApplyConfig records the code
+// (v0.33.0): CSRF off and what telemetry records. ApplyConfig records the code
 // value even when the operator set the variable, and the reader
 // (csrfOffInCode, telemetryCodeSetting) combines the two: the env may narrow
 // the code value or turn security on, never weaken it. Without this an

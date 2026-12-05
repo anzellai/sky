@@ -7,7 +7,7 @@ import (
 
 // The forge counter counts a kernel of every kernel-counted family and the
 // arm marker, and each guarded family is in exactly one of the three tables
-// (v0.32.6). The Rust
+// (v0.33.0). The Rust
 // side checks the tables against the Sky.Spa trust gate
 // (rust/crates/project/tests/spa_forge_counter_families.rs).
 func TestForgeCounterCountsGuardedKernelFamilies(t *testing.T) {

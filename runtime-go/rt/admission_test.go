@@ -220,9 +220,9 @@ func TestAdmission_DefaultIsUnlimited(t *testing.T) {
 	}
 }
 
-// v0.32.6: the operator's variable may only LOWER the code's limit, or set
+// v0.33.0: the operator's variable may only LOWER the code's limit, or set
 // one where the code set none. A higher value, 0, "off" and a value that is
-// not a number leave the code's limit (before v0.32.6 the variable won
+// not a number leave the code's limit (before v0.33.0 the variable won
 // outright, so it could raise the limit or turn the gate off).
 func TestAdmission_OperatorEnvOnlyLowersTheCode(t *testing.T) {
 	cases := []struct {

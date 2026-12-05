@@ -26,7 +26,7 @@
 -- sides must pass the same `prologue` (for example a protocol version);
 -- different prologues fail the handshake.
 --
--- **Hybrid post-quantum mode (v0.32.6).** `initiatorHybrid` /
+-- **Hybrid post-quantum mode (v0.33.0).** `initiatorHybrid` /
 -- `responderHybrid` speak `Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256` (or
 -- `_BLAKE2s`): the IK handshake with the "hfs" modifier of the Noise
 -- extension "KEM-based Hybrid Forward Secrecy for Noise" (revision 1), and

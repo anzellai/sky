@@ -83,7 +83,7 @@ subject, at every depth, not only every head. It reports:
 - Missing ADT constructors in case expressions.
 - Missing `True` / `False` in boolean matches.
 - Literal-only patterns (e.g. matching `0`, `1`, `2` without a wildcard).
-- Missing nested shapes (since v0.32.6). Every arm head can be present and a
+- Missing nested shapes (since v0.33.0). Every arm head can be present and a
   value inside one can still be missed:
 
 ```elm

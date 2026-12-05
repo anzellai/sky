@@ -425,7 +425,7 @@ retryAfter =
     Ffi.kernel "Error_retryAfter"
 
 
--- ── Client redaction (v0.32.6) ──────────────────────────────────────
+-- ── Client redaction (v0.33.0) ──────────────────────────────────────
 -- | The form of an error a server sends to a client. A Sky.Spa backend
 -- passes every `Error` of an RPC answer and of a guard refusal through it.
 --

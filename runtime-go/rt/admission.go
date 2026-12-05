@@ -19,7 +19,7 @@ package rt
 // `install` wins (an App runs it at boot). The operator's
 // SKY_ADMISSION_RPC_LIMIT / SKY_ADMISSION_API_LIMIT may only lower the code's
 // limit, or set one where the code set none (code > env > default, env only
-// lowers; v0.32.6). Adaptive limiting (a limit that moves with latency) is not
+// lowers; v0.33.0). Adaptive limiting (a limit that moves with latency) is not
 // provided. The bytes of request bodies in flight have their own bound, from
 // the Go memory limit (body_limits.go), which holds on every route.
 //
@@ -91,10 +91,10 @@ func newAdmissionGate() *admissionGate {
 }
 
 // resolveLimits recomputes the effective limits. The operator variable may
-// only LOWER the code's limit, or set one where the code set none (v0.32.6):
+// only LOWER the code's limit, or set one where the code set none (v0.33.0):
 // the effective limit is min(code, env). A value of 0, "off", anything that
 // is not a whole number of 1 or more, and a value above the code's limit are
-// ignored and logged once. (Before v0.32.6 the variable won outright: it
+// ignored and logged once. (Before v0.33.0 the variable won outright: it
 // could raise the code's limit, and 0 turned the gate off.)
 func (g *admissionGate) resolveLimits() {
 	for c := admissionClass(0); c < admissionClasses; c++ {

@@ -128,7 +128,7 @@ func Http_request(firstArg any, rest ...any) any {
 // that may reach a metadata or link-local address (http_egress.go). It has no
 // Sky name a program can call: the stdlib binds it with `Ffi.kernel`, and
 // `Sky.Ffi` is stdlib-only ([E1011]). There is no `Http.allowMetadata` and no
-// request field that opens these addresses (v0.32.6).
+// request field that opens these addresses (v0.33.0).
 func Egress_requestMetadata(req any) any {
 	spaForgeKernel("Egress_requestMetadata")
 	return httpRequestWith(true, req)

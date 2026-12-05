@@ -236,7 +236,7 @@ describe n =
                 "negative"
 ```
 
-Pattern matching is exhaustive — missing ADT variants or missing `True`/`False` in boolean matches are compile errors. A `case` must also cover nested shapes (since v0.32.6): `Ok (Just v)` with `Err _` misses `Ok Nothing`, and the `[E3001]` error shows that missing value. Add a branch for it, or a last `_ ->` branch. A pattern head that names no constructor (`LT`) is `[E1001]`. See [pattern-matching.md](pattern-matching.md#exhaustiveness).
+Pattern matching is exhaustive — missing ADT variants or missing `True`/`False` in boolean matches are compile errors. A `case` must also cover nested shapes (since v0.33.0): `Ok (Just v)` with `Err _` misses `Ok Nothing`, and the `[E3001]` error shows that missing value. Add a branch for it, or a last `_ ->` branch. A pattern head that names no constructor (`LT`) is `[E1001]`. See [pattern-matching.md](pattern-matching.md#exhaustiveness).
 
 ## Pipelines
 

@@ -2,7 +2,7 @@
 
 package rt
 
-// fuzz_canary_test.go — the falsifier of the fuzz gates (v0.32.6 P15a1).
+// fuzz_canary_test.go — the falsifier of the fuzz gates (v0.33.0 P15a1).
 //
 // canaryDecode is a decoder with a planted bug: an input that starts "SKY"
 // indexes past the end of a slice. FuzzCanaryDecoder seeds that input, so a

@@ -6,7 +6,7 @@
 --      `shuffle` / `weighted` draw from the operating system's
 --      cryptographic random source (Go `crypto/rand`, unbiased over the
 --      range) and so return `Task Error _`. A value cannot be predicted
---      from earlier values (v0.32.6; before, these used a non-cryptographic
+--      from earlier values (v0.33.0; before, these used a non-cryptographic
 --      generator). In test mode `SKY_TEST_SEED` makes `int` / `float`
 --      repeatable.
 --

@@ -1,6 +1,6 @@
 package rt
 
-// client_ip.go — who the client is (v0.32.6).
+// client_ip.go — who the client is (v0.33.0).
 //
 // This file is the ONE reader of a request's peer address (`RemoteAddr`) and
 // of the client-address headers (`X-Forwarded-For`, `X-Real-Ip`). Every other
@@ -485,7 +485,7 @@ func isPrivatePeer(ip net.IP) bool {
 //
 // An IPv6 client counts by its /64 (clientBucketKey), the same as Auth.login:
 // one client holds a whole /64, and keying on the full address let it rotate
-// addresses and get a fresh bucket each time (v0.32.6).
+// addresses and get a fresh bucket each time (v0.33.0).
 func rateLimitKeyFor(t proxyTrust, peer string, xff []string, realIP string) string {
 	if t.configured() {
 		return clientBucketKey(resolveClientIP(t, peer, xff, realIP))
@@ -512,7 +512,7 @@ func rateLimitKeyFor(t proxyTrust, peer string, xff []string, realIP string) str
 			logEmit(logLevelWarn, "warn",
 				"requests arrive through a proxy ("+key+" sends X-Forwarded-For) that the app does not trust: "+
 					"rate limits now count all clients together. Name the proxy with App.withTrustedProxies "+
-					"(or SKY_TRUSTED_PROXIES) so each client gets its own limit; see docs/migration/v0.32.md#trusted-proxies", nil)
+					"(or SKY_TRUSTED_PROXIES) so each client gets its own limit; see docs/migration/v0.33.md#trusted-proxies", nil)
 		}
 		return rateLimitGlobalKey
 	}

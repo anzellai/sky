@@ -130,7 +130,7 @@ tests =
           (\_ ->
               -- Http.request is a variadic Go kernel; passed as a value it
               -- used to be curried for one more argument, and the program
-              -- died with "expected a Task, got a function" (v0.32.6).
+              -- died with "expected a Task, got a function" (v0.33.0).
               -- Under sky test the unmocked request is an Err, the same Err
               -- the lambda form gives.
               Test.equal

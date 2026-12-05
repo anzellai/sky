@@ -125,7 +125,7 @@ func spaDevKeyRefusal(production, envNamed bool, bindHost string) error {
 	}
 	return fmt.Errorf("refusing to sign Sky.Spa sessions with a development key: ENV is not set and the server "+
 		"listens off this machine (%s). Set ENV=production and %s (32 bytes or more) for a deployment, "+
-		"or ENV=development for a development run; see docs/migration/v0.32.md#spa-dev-key", shown, spaSessionSecretEnv)
+		"or ENV=development for a development run; see docs/migration/v0.33.md#spa-dev-key", shown, spaSessionSecretEnv)
 }
 
 // envIsNamed reports whether ENV (or <PREFIX>_ENV) is set at all.

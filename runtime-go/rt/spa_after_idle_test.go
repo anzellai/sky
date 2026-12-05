@@ -14,7 +14,7 @@ func newTestIdleQueue() (*spaIdleQueue, *[]func()) {
 	return q, &runners
 }
 
-// The v0.32.6 nav-e2e regression: a Std.Nav command queued inside a step, whose
+// The v0.33.0 nav-e2e regression: a Std.Nav command queued inside a step, whose
 // runner gets the thread at a guard's yield before the step ends, must not run
 // inside the step. It runs once the step leaves, in order.
 func TestSpaAfterIdleWorkWaitsForTheStepItWasQueuedIn(t *testing.T) {

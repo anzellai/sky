@@ -14,7 +14,7 @@ raise the limit with `sky check --check-budget <steps>`. See
 docs/errors/E2017-type-too-complex.md
 ```
 
-Added in v0.32.6.
+Added in v0.33.0.
 
 ## What it covers
 
@@ -42,7 +42,7 @@ p2 x =
 -- ... p8 has a type with 2^256 leaves
 ```
 
-Before v0.32.6 `sky check` on such a chain ran for minutes and grew without
+Before v0.33.0 `sky check` on such a chain ran for minutes and grew without
 limit; a longer chain could never finish and used all the memory of the
 machine. Now it is this error in about a second.
 

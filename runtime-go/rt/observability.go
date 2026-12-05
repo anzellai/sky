@@ -311,7 +311,7 @@ func HandleReadyz(w http.ResponseWriter, r *http.Request) {
 //     user should configure instead.
 //   - Production, or a listener bound off loopback whatever ENV says
 //     (consoleMustGate): gated behind the SKY_ADMIN_TOKEN bearer.
-//     Returns 401 otherwise. (Before v0.32.6 the comment claimed the
+//     Returns 401 otherwise. (Before v0.33.0 the comment claimed the
 //     0.0.0.0 rule and the code did not apply it.)
 //   - Dev mode on a loopback bind: open.
 //

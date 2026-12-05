@@ -1,7 +1,7 @@
 package rt
 
 // fuzz_helpers_test.go — shared helpers for the untrusted-input decoder fuzz
-// targets (v0.32.6 P15a1, fuzz_*_test.go).
+// targets (v0.33.0 P15a1, fuzz_*_test.go).
 //
 // Every target feeds bytes an attacker controls (a request body, a cookie, an
 // uploaded file, a frame, a token) to one decoder and asserts the decoder

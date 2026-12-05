@@ -1,5 +1,5 @@
 //! `sky build`, `sky check`, `sky run` and `sky test` refuse a Go target whose
-//! `int` is 32 bits (v0.32.6).
+//! `int` is 32 bits (v0.33.0).
 //!
 //! Sky's `Int` is Go's `int`. On `GOARCH=386`, `arm`, `mips` or `mipsle` that
 //! is 32 bits, so the same program overflows, or gives another answer, where a

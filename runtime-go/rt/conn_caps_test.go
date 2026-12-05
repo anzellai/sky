@@ -2,7 +2,7 @@
 
 package rt
 
-// conn_caps_test.go — the stream caps of conn_caps.go (v0.32.6): a Sky.Live
+// conn_caps_test.go — the stream caps of conn_caps.go (v0.33.0): a Sky.Live
 // SSE stream, a WebSocket and a streamed text/event-stream response (the
 // Sky.Spa /_sky/sub endpoint) are each bounded globally and per client, and a
 // refusal is a 503 with Retry-After that names the cap.

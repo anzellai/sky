@@ -249,7 +249,7 @@ func dbDecodeInto(t any, col string, dst reflect.Value, raw any, present bool) e
 	// Codec column → SkyCall(dec, rawString).
 	if _, dec := dbCodecFor(t, col); dec != nil {
 		v := SkyCall(dec, dbRawToString(raw))
-		// A number is converted exactly or the column fails (v0.32.6).
+		// A number is converted exactly or the column fails (v0.33.0).
 		cv, why := convertValueOrErr(reflect.ValueOf(v), dst.Type())
 		if why != "" {
 			return fmt.Errorf("column %s: %s", col, why)

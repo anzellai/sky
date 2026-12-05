@@ -1,4 +1,4 @@
-//! v0.32.6: exhaustiveness is Maranget usefulness over the whole pattern
+//! v0.33.0: exhaustiveness is Maranget usefulness over the whole pattern
 //! matrix (`ty::usefulness`), not a check of the arm heads.
 //!
 //! * `[E3001]` names a missing value (a witness) in its message and label.

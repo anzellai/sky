@@ -15,7 +15,7 @@ import (
 
 // spa_serializer_gate_test.go — the Sky.Spa wasm client has ONE way into its
 // TEA loop from outside it: spaAfterIdle.entry / spaAfterIdle.after and the
-// Msg funnel spaDispatchThrough (spa_after_idle.go). Since v0.32.6 the stack
+// Msg funnel spaDispatchThrough (spa_after_idle.go). Since v0.33.0 the stack
 // guard yields on wasm, so a goroutine runs at any yield inside a step, and a
 // callback a step fires runs inside it. This gate reads the client's source
 // and fails when a concurrent site reaches loop state outside the serializer:

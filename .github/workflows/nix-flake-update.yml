@@ -1,6 +1,6 @@
 name: Nix flake update
 
-# Weekly `nix flake update` as a pull request (v0.32.6, P1a). flake.lock pins
+# Weekly `nix flake update` as a pull request (v0.33.0, P1a). flake.lock pins
 # nixpkgs (the dev shell's Go, Rust and C toolchain, and the packages the Nix
 # build uses); a security fix in nixpkgs reaches Sky only when the lock moves.
 # A PR opened with the workflow token starts no `pull_request` run, so this

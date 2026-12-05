@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Checked Int arithmetic (v0.32.6 P6). A Sky Int that leaves the 64-bit range
+// Checked Int arithmetic (v0.33.0 P6). A Sky Int that leaves the 64-bit range
 // fails as the classified NumericOverflow, never a wrapped number. The wrap*
 // kernels (Math.wrapAdd / wrapSub / wrapMul / wrapNegate) keep two's-complement
 // wrap-around for hashes and seeds.

@@ -239,7 +239,7 @@ func TestRuntimeJSHasNoEval(t *testing.T) {
 
 func TestStrictCSPHeader(t *testing.T) {
 	withTestAppSecurity(t, AppSecurity{})
-	t.Run("on by default (v0.32.6)", func(t *testing.T) {
+	t.Run("on by default (v0.33.0)", func(t *testing.T) {
 		t.Setenv("SKY_CSP", "")
 		t.Setenv("SKY_LIVE_FRAME_ANCESTORS", "")
 		h := http.Header{}

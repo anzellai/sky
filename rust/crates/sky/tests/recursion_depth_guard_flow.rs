@@ -1,5 +1,5 @@
 //! Regression: a too-deep NON-tail recursion is the classified
-//! `RecursionLimit` error and the process lives (v0.32.6 P6b).
+//! `RecursionLimit` error and the process lives (v0.33.0 P6b).
 //!
 //! Before the guard, `render (build 5000000 Leaf)` with `render` recursing in
 //! a non-tail position (`"(" ++ render c ++ ")"`) grew the Go stack past its
@@ -207,7 +207,7 @@ stepTask n =
         stepTask (n - 1) |> Task.map (\x -> x + 1)
 
 
--- ---- v0.32.6 C4: recursions the depth twins cannot count ----------------
+-- ---- v0.33.0 C4: recursions the depth twins cannot count ----------------
 
 
 type Rose
@@ -917,7 +917,7 @@ fn a_server_answers_500_and_keeps_serving() {
     );
 }
 
-/// v0.32.6 C4: recursions the depth twins cannot count, and walks of values
+/// v0.33.0 C4: recursions the depth twins cannot count, and walks of values
 /// a fold built (no Sky recursion at all). Each shape runs in its own process
 /// and must end in the classified RecursionLimit, never in Go's fatal stack
 /// overflow. Before the stack byte guard every one of them stopped the

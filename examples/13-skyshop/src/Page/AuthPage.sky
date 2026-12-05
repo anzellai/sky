@@ -12,7 +12,7 @@ import Tailwind exposing (..)
 
 
 -- The sign-in buttons carry a marker, not code: an `onclick` attribute is
--- refused by the renderer (v0.32.6). The Firebase script in Lib.OAuth handles
+-- refused by the renderer (v0.33.0). The Firebase script in Lib.OAuth handles
 -- a click on a `data-skyshop-signin` element in the same user gesture, which
 -- the browser needs to open the provider popup.
 viewSignIn model =

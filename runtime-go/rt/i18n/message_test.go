@@ -52,7 +52,7 @@ func TestMessageSimpleForms(t *testing.T) {
 
 // A digit option from a variable is checked at render time against the bound
 // a literal one is checked against at parse time (0 to 20); a value outside it
-// is ignored (the pattern's own digits), as a malformed one is. Before v0.32.6
+// is ignored (the pattern's own digits), as a malformed one is. Before v0.33.0
 // a variable skipped the bound and was cut to 32 bits: 4294967297 meant 1, and
 // a large minimumIntegerDigits padded the number with that many zeros, an
 // allocation as large as the argument on every render.

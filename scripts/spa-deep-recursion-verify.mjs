@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/spa-deep-recursion-verify.mjs
 //
-// Browser e2e for the stack byte guard (v0.32.6 C4) in a compiled Sky.Spa
+// Browser e2e for the stack byte guard (v0.33.0 C4) in a compiled Sky.Spa
 // client. On wasm every Go call is also a call of the JS engine, whose own
 // stack is about 1 MiB, so a deep recursion could end as the engine's
 // unclassified `RangeError` (or a dead tab) instead of the classified

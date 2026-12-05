@@ -2,7 +2,7 @@
 -- defect: a `case` on a list with a cons arm only
 -- rust: reject [E3001] missing: []
 --
--- Before v0.32.6 list heads were not forced, so the empty list reached no
+-- Before v0.33.0 list heads were not forced, so the empty list reached no
 -- branch.
 module Main exposing (main)
 

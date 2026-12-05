@@ -15,7 +15,7 @@ the callee differs:
 
 | arm | callee |
 |---|---|
-| `HOFBeforeGuarded` | `Main_step`: opens with `rt.StackGuard()` (v0.32.6 before the leaf twin) |
+| `HOFBeforeGuarded` | `Main_step`: opens with `rt.StackGuard()` (v0.33.0 before the leaf twin) |
 | `HOFAfterLeafTwin` | `Main_step__skyleaf`: the call the compiler now emits (`main.go:83`) |
 | `HOFUnguardedV0325` | a copy of `Main_step` with no guard (the v0.32.5 shape) |
 
@@ -25,7 +25,7 @@ the callee differs:
 |---|---|
 | Host | a developer workstation (arm64) |
 | Go | go1.27.3 darwin/arm64 |
-| Tree | `fix/v0326-security` (v0.32.6 release branch), 2026-12-05 |
+| Tree | `fix/v0326-security` (v0.33.0 release branch), 2026-12-05 |
 | Method | `go test -run XXX -bench HOF -count 5 .` in the emitted `sky-out/` |
 
 ## Result (ns/op = one fold over 100,000 elements)

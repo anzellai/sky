@@ -3,7 +3,7 @@ package rt
 import "testing"
 
 // An Error anywhere inside a value the Sky.Spa backend sends to the client is
-// redacted (v0.32.6): the first-paint model seed and auto-derived record
+// redacted (v0.33.0): the first-paint model seed and auto-derived record
 // codecs used Codec.auto, which encoded an Error's text as it was.
 type redactDeepModel struct {
 	LastError SkyMaybe[SkyADT]

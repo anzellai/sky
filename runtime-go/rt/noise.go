@@ -14,7 +14,7 @@
 // the two messages both sides hold a Transport: one CipherState per direction
 // with a 64-bit counter nonce, and Rekey (§11.3).
 //
-// # Hybrid mode (v0.32.6, #375)
+// # Hybrid mode (v0.33.0, #375)
 //
 // Noise.initiatorHybrid / responderHybrid speak IKhfs: the "hfs" modifier of
 // "KEM-based Hybrid Forward Secrecy for Noise" (Trevor Perrin, revision 1,

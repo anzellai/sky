@@ -2,9 +2,9 @@
 
 package rt
 
-// body_limits.go — request body limits by route kind (v0.32.6, P7).
+// body_limits.go — request body limits by route kind (v0.33.0, P7).
 //
-// Before v0.32.6 every Sky.Http.Server route, every App.api route and every
+// Before v0.33.0 every Sky.Http.Server route, every App.api route and every
 // Sky.Spa `/_rpc/<Msg>` read up to 32 MiB into memory, whatever the route
 // took. Now each request gets the limit of its route kind:
 //
@@ -444,7 +444,7 @@ func readBodyErr(w http.ResponseWriter, p bodyPlan, err error) {
 
 // readRuntimeBodyRaw reads the body of one of the runtime's own endpoints
 // (/_sky/rotate, /_sky/sse-ticket, the observability ingest, the
-// Std.Ai.Device fallback call) under the rules of an app route (v0.32.6
+// Std.Ai.Device fallback call) under the rules of an app route (v0.33.0
 // P15a2): at most `limit` bytes (errBodyTooLarge past it) and the minimum
 // throughput (errBodySlow below it). These endpoints used to read through
 // http.MaxBytesReader only, so a body sent one byte at a time held the

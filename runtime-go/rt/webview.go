@@ -125,7 +125,7 @@ func Webview_url(urlArg any, windowCfg any) any {
 
 // webviewInspectorOn reports whether the window gets the web inspector
 // (right-click → Inspect Element): only when SKY_WEBVIEW_DEBUG is exactly
-// "1" and the process is not in production. Before v0.32.6 it was on unless
+// "1" and the process is not in production. Before v0.33.0 it was on unless
 // the variable said "0" or "false", so a shipped app opened its page, its
 // cookies and its storage to anyone at the keyboard.
 func webviewInspectorOn() bool {
@@ -740,7 +740,7 @@ func startWebviewLoopback(staticDir string, state *webviewState) (*http.Server, 
 		}
 		body, _ := state.currentBody.Load().(string)
 		page := state.pageWrap(body)
-		// The same defaults as every other Sky response (v0.32.6): the
+		// The same defaults as every other Sky response (v0.33.0): the
 		// strict CSP, nosniff and the framing rule. The page has no
 		// <script> of its own (the shim arrives through w.Init and
 		// w.Eval, which a page policy does not govern), so the strict

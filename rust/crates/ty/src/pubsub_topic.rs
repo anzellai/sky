@@ -20,7 +20,7 @@
 //!
 //! Type variables match anything (fail-open, like `[E2010]`).
 //!
-//! **`[E2019]` — a topic computed at run time (v0.32.6).** A topic the checker
+//! **`[E2019]` — a topic computed at run time (v0.33.0).** A topic the checker
 //! cannot read at compile time cannot be linked, so the string API refuses it:
 //! the topic argument must be a string literal or a top-level `String`
 //! constant. A topic computed at run time is a member of a typed

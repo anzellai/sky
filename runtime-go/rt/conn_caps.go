@@ -2,12 +2,12 @@
 
 package rt
 
-// conn_caps.go — caps on long-lived streams (v0.32.6).
+// conn_caps.go — caps on long-lived streams (v0.33.0).
 //
 // A Sky.Live SSE stream, a Sky.Http.Server WebSocket and a streamed
 // `text/event-stream` response (the Sky.Spa `/_sky/sub` push endpoint among
 // them) each hold a goroutine, a socket and buffers for as long as the client
-// keeps them open. Before v0.32.6 nothing bounded how many a server held, so a
+// keeps them open. Before v0.33.0 nothing bounded how many a server held, so a
 // client that opened streams in a loop grew the process until it ran out of
 // memory or file descriptors.
 //

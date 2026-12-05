@@ -21,7 +21,7 @@ a top-level `String` constant is still accepted. See
 docs/errors/E2019-computed-topic.md
 ```
 
-Added in v0.32.6.
+Added in v0.33.0.
 
 ## What it covers
 

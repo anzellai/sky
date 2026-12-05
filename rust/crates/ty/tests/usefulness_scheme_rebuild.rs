@@ -1,7 +1,7 @@
 //! The exhaustiveness check reads constructor arities from the stored
 //! schemes in place; it never rebuilds an owned scheme per `case`.
 //!
-//! v0.32.6 P2 built each union's member list with `get_scheme`, which
+//! v0.33.0 P2 built each union's member list with `get_scheme`, which
 //! rebuilds the whole owned type of every member, once per `case` on the
 //! union. On the large Sky.Spa app (a `Msg` of N members matched by O(N)
 //! `case`s) that made `scheme_rebuild` grow faster than the program, and the

@@ -1,4 +1,4 @@
-//! `sky audit` (v0.32.6 P1b): known vulnerabilities in the Go a Sky app
+//! `sky audit` (v0.33.0 P1b): known vulnerabilities in the Go a Sky app
 //! builds into, before a deploy.
 //!
 //! A Sky build writes one Go module (`sky-out/go.mod`; a Sky.Spa app writes a

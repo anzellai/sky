@@ -137,7 +137,7 @@ func TestHostGuardHonoursSkyAllowedHosts(t *testing.T) {
 }
 
 // TestHostGuardStarIsRefused — `SKY_ALLOWED_HOSTS=*` turned the guard off
-// before v0.32.6. An env var may not weaken a security default, so `*` is
+// before v0.33.0. An env var may not weaken a security default, so `*` is
 // refused (logged once) and the guard stays on.
 func TestHostGuardStarIsRefused(t *testing.T) {
 	clearHostGuardEnv(t)
@@ -265,7 +265,7 @@ func TestHostGuardAdmitsThePublicURLHosts(t *testing.T) {
 	if code, _ := guardStatus(t, h, "evil.example"); code != http.StatusForbidden {
 		t.Fatalf("SKY_PUBLIC_URL opened the guard to every host: %d", code)
 	}
-	// v0.32.6: one exact https origin only. A list is refused whole.
+	// v0.33.0: one exact https origin only. A list is refused whole.
 	setEnvForTest(t, "SKY_PUBLIC_URL", "https://app.example.test/, http://second.example.test:8443")
 	h = hostGuardMiddleware("127.0.0.1", okHandler())
 	if code, _ := guardStatus(t, h, "second.example.test:8443"); code != http.StatusForbidden {

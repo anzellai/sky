@@ -29,7 +29,7 @@ import (
 // The key includes the session cookies (`sky_spa`, and the legacy `sky_sid`),
 // so one client cannot read another's cached answer by replaying its id.
 //
-// A request with NO session cookie is keyed on the page's RPC key (v0.32.6).
+// A request with NO session cookie is keyed on the page's RPC key (v0.33.0).
 // Its key was the path and rid alone, so for ten minutes anyone who sent that
 // rid (the rid is in the URL, which a proxy may log) got the first client's
 // answer, Set-Cookie included: a session minted for someone else. The page's

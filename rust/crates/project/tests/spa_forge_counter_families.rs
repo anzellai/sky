@@ -1,4 +1,4 @@
-//! v0.32.6: the `sky fuzz --forge` effect counter (runtime-go/rt/spa_fuzz.go)
+//! v0.33.0: the `sky fuzz --forge` effect counter (runtime-go/rt/spa_fuzz.go)
 //! and the Sky.Spa trust gate (`project::spa_trust`) name the same families.
 //!
 //! The gate refuses an unguarded arm that reaches any server effect family

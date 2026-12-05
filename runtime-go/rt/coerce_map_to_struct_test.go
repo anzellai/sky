@@ -63,7 +63,7 @@ func TestCoerceMapToStructPascalCaseKeys(t *testing.T) {
 }
 
 func TestCoerceMapToStructPartialFields(t *testing.T) {
-	// SELECT id, name FROM users — email column missing. Since v0.32.6 P13
+	// SELECT id, name FROM users — email column missing. Since v0.33.0 P13
 	// this is a classified CoerceFailure naming the field (it was an empty
 	// string: a silent wrong value). A field that may be absent is a Maybe.
 	dbRow := map[string]any{

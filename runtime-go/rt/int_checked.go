@@ -6,7 +6,7 @@ import (
 	"math/bits"
 )
 
-// Checked integer conversions (v0.32.6). A Sky Int is a Go int, which is 64
+// Checked integer conversions (v0.33.0). A Sky Int is a Go int, which is 64
 // bits on every target Sky builds (amd64, arm64, wasm), so an int64 always
 // fits today. The checks make that an explicit contract instead of a silent
 // wrap: on a 32-bit GOARCH an out-of-range value is refused (or, for a
@@ -48,7 +48,7 @@ func runeFromInt(n int) (rune, bool) {
 	return rune(n), true
 }
 
-// ─── Checked Int arithmetic (v0.32.6 P6) ──────────────────────────────
+// ─── Checked Int arithmetic (v0.33.0 P6) ──────────────────────────────
 //
 // A Sky Int is a 64-bit Go int. Arithmetic whose exact result is outside
 // -9223372036854775808 to 9223372036854775807 has no Int answer, so it fails
@@ -104,7 +104,7 @@ func SubInt(a, b int) int {
 // 32-bit range cannot overflow, which is the inlined fast path; anything else
 // goes to mulIntWide. On a 32-bit target (Go's int is 32 bits there) the
 // 64-bit product is exact and must fit an int. The arithmetic is written in
-// int64 so the file compiles for every GOARCH (v0.32.6 wrote `a+0x80000000`,
+// int64 so the file compiles for every GOARCH (v0.33.0 wrote `a+0x80000000`,
 // which does not compile where int is 32 bits).
 func MulInt(a, b int) int {
 	if intIs64 {

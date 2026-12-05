@@ -38,7 +38,7 @@ func TestSkySidCookieSameSiteDefault(t *testing.T) {
 // reconnect loop. This is the regression #15 from the deploy dashboard
 // preview-iframe disconnection bug.
 func TestSkySidCookieCrossOriginIframe(t *testing.T) {
-	// v0.32.6: App.withFrameAncestors, code only (the env is ignored).
+	// v0.33.0: App.withFrameAncestors, code only (the env is ignored).
 	withTestAppSecurity(t, AppSecurity{FrameAncestors: []string{"https://dashboard.example.test"}, FrameAncestorsSet: true})
 	r := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()

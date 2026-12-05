@@ -116,7 +116,7 @@ No new wire-types in the Sky type system; the runtime carries the
 payload as `any` and the decoder is responsible for shape-validation
 inside `update`.
 
-**v0.32.6: typed topics.** The string topic left one hole: a topic built
+**v0.33.0: typed topics.** The string topic left one hole: a topic built
 at run time (`"chat-" ++ roomId`) could not be linked to its subscribers,
 so `[E2011]` (one payload type per literal topic) never saw it. Typed topics
 close it in Sky, with no runtime change:
@@ -208,7 +208,7 @@ type Msg
     | TypingChanged Bool
     | TypingReceived (Result Error TypingNotice)  -- "alice is typing..."
 
--- Typed topic families (v0.32.6): one topic per room, the payload type in
+-- Typed topic families (v0.33.0): one topic per room, the payload type in
 -- the family's type. The string API refuses a computed topic ([E2019]).
 chats : TopicFamily ChatMessage
 chats =

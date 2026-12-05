@@ -59,7 +59,7 @@ concurrency:
   group: rust-ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Least privilege (v0.32.6, P1a; CodeQL actions/missing-workflow-permissions):
+# Least privilege (v0.33.0, P1a; CodeQL actions/missing-workflow-permissions):
 # every job reads the repository and nothing else unless it says so itself
 # (ci-green and the ai-train jobs add `actions: read`).
 permissions:
@@ -2995,7 +2995,7 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # ── Supply chain (v0.32.6, P1a): scripts/ci/supply-chain.sh per-commit ─────
+  # ── Supply chain (v0.33.0, P1a): scripts/ci/supply-chain.sh per-commit ─────
   # Fast path on every commit: gitleaks over the commits this push or PR adds,
   # govulncheck over runtime-go (symbol level, against the latest Go 1.26
   # patch), gosec over runtime-go (scripts/ci/gosec.json), the test-module ban

@@ -12,7 +12,7 @@
 //!   guess was right. Compare secret bytes with `Crypto.constantTimeEqual`
 //!   (`Secret.reveal` on both sides), and a MAC with `Crypto.hmacSha256Verify`.
 //!
-//! The check runs after solving and is structural (v0.32.6):
+//! The check runs after solving and is structural (v0.33.0):
 //!
 //! * It reads each `==` / `/=` operand's type and looks inside tuples, records, type
 //!   arguments (`Maybe Secret`, `List (a -> b)`) and, for a secret, the

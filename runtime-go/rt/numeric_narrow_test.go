@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// v0.32.6: a numeric narrowing at a typed boundary (Coerce, narrowReflectValue)
+// v0.33.0: a numeric narrowing at a typed boundary (Coerce, narrowReflectValue)
 // is exact or it fails loudly as the classified NumericOverflow. Before the fix
 // reflect.Convert truncated 1.5 to 1 and turned 1e300 into an undefined Int.
 

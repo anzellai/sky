@@ -2,14 +2,14 @@
 
 package rt
 
-// csp.go — the Content-Security-Policy every response carries (v0.32.6).
+// csp.go — the Content-Security-Policy every response carries (v0.33.0).
 //
 // Every page Sky serves runs under `script-src 'self' 'wasm-unsafe-eval'` with
 // no hashes, no nonces, no 'unsafe-inline' and no 'unsafe-eval': the Sky.Live
 // client (live_client_asset.go), the Sky.Spa boot loader (spa_boot.go) and the
 // legacy console shell (console_html.go) are same-origin files, and per-page
 // data is in <script type="application/json"> blocks. So the strict policy is
-// the DEFAULT, in every mode (before v0.32.6 it was opt-in, SKY_CSP=strict).
+// the DEFAULT, in every mode (before v0.33.0 it was opt-in, SKY_CSP=strict).
 //
 // Contract (csp_strict_test.go, security_headers_test.go):
 //   - code first: `App.withCsp` / `Server.withCsp` / `Live.withCsp` replace the

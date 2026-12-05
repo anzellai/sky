@@ -1,4 +1,4 @@
-//! v0.32.6: `[E3001]` from the driver shows the missing value (a witness of
+//! v0.33.0: `[E3001]` from the driver shows the missing value (a witness of
 //! Maranget usefulness, `ty::usefulness`) and names the file it is in, also
 //! when that file is in a fetched `.skydeps` package. A dependency is
 //! type-checked like the project's own code, so a nested hole there stops the

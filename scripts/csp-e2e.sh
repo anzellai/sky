@@ -13,7 +13,7 @@
 # Each app is driven twice by scripts/csp-e2e-verify.mjs:
 #   * --via proxy   a tiny proxy in front of the app sets exactly that header;
 #   * --via strict  no proxy; the app runs with SKY_CSP=strict and sends a
-#                   strict policy itself (since v0.32.6 it sends it by
+#                   strict policy itself (since v0.33.0 it sends it by
 #                   default too; SKY_CSP=strict is the accepted spelling).
 # Both passes assert ZERO securitypolicyviolation events and a working app:
 #

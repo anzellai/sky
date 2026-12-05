@@ -540,7 +540,7 @@ func TestPrecompressManifestIsNotServed(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "br" || !bytes.Equal(rec.Body.Bytes(), f.br) {
 		t.Fatalf("the manifest must still drive the sidecar: %d %q", rec.Code, rec.Header().Get("Content-Encoding"))
 	}
-	// No directory is listed (v0.32.6), so the manifest cannot show in one.
+	// No directory is listed (v0.33.0), so the manifest cannot show in one.
 	sub := filepath.Join(f.dir, "assets")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)

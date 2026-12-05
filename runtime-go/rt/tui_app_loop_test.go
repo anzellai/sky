@@ -278,7 +278,7 @@ type skyRec struct {
 type submitV struct{ V0 skyRec }
 
 // The typed codegen wraps the constructor as func(any) any whose body narrows
-// its argument with rt.Coerce[Rec] (strict since v0.32.6 P13: a missing key or
+// its argument with rt.Coerce[Rec] (strict since v0.33.0 P13: a missing key or
 // a string where an Int goes is refused). The form fields go in as FormFields,
 // which that narrowing decodes with the shared form decoder, as on Sky.Live:
 // "42" is the Int 42 and a non-Int is a form error, never a panic or a zero.

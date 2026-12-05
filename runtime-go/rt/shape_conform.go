@@ -1,7 +1,7 @@
 package rt
 
 // shape_conform.go — does a runtime value have the shape a Sky type says?
-// (v0.32.6 P14, the kernel shape gate.)
+// (v0.33.0 P14, the kernel shape gate.)
 //
 // A stdlib kernel is typed only by its Sky annotation (`length : String ->
 // Int` over `Ffi.kernel "String_length"`): the checker cannot compare the

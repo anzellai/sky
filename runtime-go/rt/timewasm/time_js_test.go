@@ -19,7 +19,7 @@ func call(name string, args ...any) any {
 }
 
 // plain is a kernel's plain value (Bool, List). Ffi.callPure returns it as
-// it is since v0.32.6 (it wrapped it in an Ok); an Err is a failure.
+// it is since v0.33.0 (it wrapped it in an Ok); an Err is a failure.
 func plain(t *testing.T, r any) any {
 	t.Helper()
 	if sr, isResult := r.(rt.SkyResult[any, any]); isResult {

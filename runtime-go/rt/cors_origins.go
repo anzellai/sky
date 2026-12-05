@@ -1,6 +1,6 @@
 package rt
 
-// cors_origins.go — the origins Middleware.withCors names (v0.32.6), and the
+// cors_origins.go — the origins Middleware.withCors names (v0.33.0), and the
 // origin normaliser the origin checks share (rpc_guard.go). No build tag:
 // Middleware.withCors (rt.go) is built for the wasm client too.
 
@@ -22,7 +22,7 @@ import (
 // The set only says that SOME withCors names an origin. Which route's list it
 // is cannot be known when the route is registered (the compiler wraps a
 // handler value between Middleware.withCors and Server.api), so the API
-// origin check does not let such an origin through on its own (v0.32.6).
+// origin check does not let such an origin through on its own (v0.33.0).
 // It HOLDS the request (corsHold): the handler's Task is built, a withCors
 // that wraps this route and lists the origin confirms the hold while it is
 // built, and the dispatcher runs the Task only when the hold was confirmed.

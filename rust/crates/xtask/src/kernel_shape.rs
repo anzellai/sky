@@ -1,5 +1,5 @@
 //! `xtask kernel-shape` — every stdlib kernel returns what its Sky annotation
-//! says (v0.32.6 P14).
+//! says (v0.33.0 P14).
 //!
 //! A kernel is typed ONLY by its annotation: `length : String -> Int` over
 //! `Ffi.kernel "String_length"`, or a `name : Type` line of a kernel module.

@@ -8,7 +8,7 @@ package rt
 // drops Set-Cookie (a WKWebView custom scheme has no cookie store), some
 // embedded web views. For them an app opts into the HEADER session transport
 // (`Live.withSessionTransport "header"`, `App.withSessionTransport
-// HeaderToken`; code only since v0.32.6). Nothing changes for
+// HeaderToken`; code only since v0.33.0). Nothing changes for
 // an app that does not opt in.
 //
 // THE TOKEN. A page load mints a session token T (16 random bytes, 32 hex
@@ -83,7 +83,7 @@ const (
 )
 
 // resolveSessionTransport resolves the session transport from code only
-// (v0.32.6): the Live.withSessionTransport / App.withSessionTransport builder,
+// (v0.33.0): the Live.withSessionTransport / App.withSessionTransport builder,
 // else a Sky.Config value, else the default "cookie". The operator's
 // SKY_LIVE_SESSION_TRANSPORT is no longer read: the transport changes how a
 // session authenticates and what defends it against CSRF, so it is a decision

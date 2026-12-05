@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Every exception to a supply-chain scanner carries a reason and an expiry
-# date, and this fails once a date has passed (v0.32.6, P1a).
+# date, and this fails once a date has passed (v0.33.0, P1a).
 #
 #   osv-scanner.toml   [[IgnoredVulns]]: `id`, `reason`, `effectiveUntil` (a
 #                      date; the older spelling `ignoreUntil` is read too).

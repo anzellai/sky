@@ -299,7 +299,7 @@ func ExtractMsgName(msg any) string {
 // ─── Step 6 — lifecycle marker ────────────────────────────────
 
 // lifecycleNames holds the Msg constructor names marked through
-// Std.Live.lifecycle, for the diff-based logger. Since v0.32.6 the marker is
+// Std.Live.lifecycle, for the diff-based logger. Since v0.33.0 the marker is
 // the NAME, not a wrapper value: `lifecycle : msg -> msg` returns its
 // argument, so a typed slot (a Sub.every toMsg, a Msg field) gets a value of
 // the Msg type. The kernel-shape gate checks that (xtask kernel-shape). A

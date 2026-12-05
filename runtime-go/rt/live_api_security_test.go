@@ -2,7 +2,7 @@
 
 package rt
 
-// live_api_security_test.go — the Sky.Live side of two v0.32.6 security
+// live_api_security_test.go — the Sky.Live side of two v0.33.0 security
 // helpers: Server.clearLiveSession / Live.sessionCookieNames for an app named
 // with App.withName, and the cross-site cookie POST opt-out of an App.api
 // route (App.crossSitePost).

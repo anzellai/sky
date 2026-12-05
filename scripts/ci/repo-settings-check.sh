@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# The repository's own security settings stay on (v0.32.6, P1a).
+# The repository's own security settings stay on (v0.33.0, P1a).
 #
 # Secret scanning, push protection and Dependabot security updates are
 # repository settings, outside this tree, so a click in the settings page could

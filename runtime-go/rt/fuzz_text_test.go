@@ -1,7 +1,7 @@
 package rt
 
 // fuzz_text_test.go — fuzz targets for the text decoders of untrusted input
-// (v0.32.6 P15a1; the contract is in fuzz_helpers_test.go): JSON (and its
+// (v0.33.0 P15a1; the contract is in fuzz_helpers_test.go): JSON (and its
 // duplicate-key check), base64, hex, URL escapes, Uuid, ISO 8601 time,
 // Decimal and Money amounts, CSV, the strict HS256 token parser, PEM keys and
 // the HTML attribute sinks.

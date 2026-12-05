@@ -191,7 +191,7 @@ fn verified_model_decl(
     )
 }
 
-/// The `App.withSession "<field>"` of the synthesised entry (v0.32.6): the
+/// The `App.withSession "<field>"` of the synthesised entry (v0.33.0): the
 /// model field that holds the signed-in session. The App→Spa synthesis carries
 /// the builder into the `spaServerConfig_` boot task as written
 /// (`… |> App.withSession "session"`). `Ok(None)` when the app does not call
@@ -408,7 +408,7 @@ fn declared_field_heads(
     out
 }
 
-/// The model fields that hold the signed-in session (v0.32.6), by declaration
+/// The model fields that hold the signed-in session (v0.33.0), by declaration
 /// identity, never by field set:
 ///
 /// * `App.withSession "<field>"` names the field. Its type may be any type
@@ -418,7 +418,7 @@ fn declared_field_heads(
 ///   resolver binds (a project or dependency type of that name). A note names
 ///   the fields found and the builder that makes the choice explicit.
 ///
-/// Before v0.32.6 the split matched a structural row back to an alias by its
+/// Before v0.33.0 the split matched a structural row back to an alias by its
 /// field set, so a model field of another alias with the same fields
 /// (`profile : Maybe Profile`, `type alias Profile = { name : String }` beside
 /// `type alias Session = { name : String }`) could be signed as the session,
@@ -493,7 +493,7 @@ fn session_field_names(
 }
 
 /// True when a model field's resolved type LOOKS like `Session` or
-/// `Maybe Session`. Since v0.32.6 it does not choose the session fields
+/// `Maybe Session`. Since v0.33.0 it does not choose the session fields
 /// ([`session_field_names`] does, by declaration identity): it only makes the
 /// split fail closed when the model's declaration cannot be found and a field
 /// looks like a session. Mirrors
@@ -1059,7 +1059,7 @@ impl<'a> CodecResolver<'a> {
             }
             // (b'') The stdlib `Error` type — the canonical `Std.Codec.error`
             // codec, mapped so that every ENCODE passes the value through
-            // `Error.redactForClient` (v0.32.6): a production backend sends an
+            // `Error.redactForClient` (v0.33.0): a production backend sends an
             // internal error's kind and a reference id, never its text (the text
             // goes to the server log). The decode side is unchanged, and the
             // wasm client never redacts (it is never production). `Error` is a
@@ -1132,7 +1132,7 @@ impl<'a> CodecResolver<'a> {
                 // constructor's own name as its tag. Both sides of the wire
                 // use this generated codec, so the tag is never read by
                 // anything else, and a tag the decoder does not know is the
-                // codec's own `Err`, never a silent default. Before v0.32.6 a
+                // codec's own `Err`, never a silent default. Before v0.33.0 a
                 // Msg-arm field of an enum type (`model.category` read by a
                 // server arm) was refused here, although the same enum inside
                 // a record crossed the wire.
@@ -5721,7 +5721,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         out
     };
 
-    // v0.32.6 §7: the authorisation and taint gates, and the trust report.
+    // v0.33.0 §7: the authorisation and taint gates, and the trust report.
     spa_trust_gate(
         &db,
         entry,
@@ -6808,7 +6808,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     };
     let settle_plan = build_settle_plan(&db, &check_ids, entry, &report, &model_field_names);
     let wire_hash = wire_schema_hash(&shared_src, &server);
-    // v0.32.6: the server branches a `Ui.onFile` / `Ui.onImage` fills, so
+    // v0.33.0: the server branches a `Ui.onFile` / `Ui.onImage` fills, so
     // their `/_rpc` routes take the upload limit (see [`rpc_route_line`]).
     let upload_msgs = {
         let texts: Vec<String> = check_ids
@@ -11272,7 +11272,7 @@ fn routeless_not_found_handler(emit_ssr: bool) -> String {
 }
 
 /// The wire codec of an `Error` in a Sky.Spa RPC answer: `Codec.error`, with
-/// `Error.redactForClient` on the encode side (v0.32.6). In production the
+/// `Error.redactForClient` on the encode side (v0.33.0). In production the
 /// client gets an internal error's kind and a reference id; the server log
 /// gets the full text under the same id. Dev, and `App.withRpcErrorDetail`,
 /// keep the full text (sky-stdlib/Sky/Core/Error.sky).
@@ -11280,7 +11280,7 @@ pub(crate) const SPA_ERROR_WIRE_CODEC: &str =
     "(SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error)";
 
 /// Redacts every `Error` inside a value the backend sends to the client
-/// through a codec that does not redact by itself (v0.32.6): the first-paint
+/// through a codec that does not redact by itself (v0.33.0): the first-paint
 /// model seed and an auto-derived record codec, both `Codec.auto`, whose
 /// reflective encoder wrote an `Error`'s text as it was. Same policy as
 /// [`SPA_ERROR_WIRE_CODEC`] (`Error.redactAllForClient` applies
@@ -11322,11 +11322,11 @@ spaSessionStateBoot_ =\n\
 
 /// The body limit of a generated `/_rpc/<Msg>` route that carries no file:
 /// max(1 MiB, the 3,000,000-byte saved-model ceiling), so a whole-model
-/// request always fits (v0.32.6).
+/// request always fits (v0.33.0).
 pub(crate) const SPA_RPC_MAX_BODY: u64 = 3_000_000;
 
 /// The upload limit of an upload Msg's route when the app sets no
-/// `App.withMaxUpload` (v0.32.6): 25 MiB.
+/// `App.withMaxUpload` (v0.33.0): 25 MiB.
 pub(crate) const SPA_DEFAULT_MAX_UPLOAD: u64 = 25 * 1024 * 1024;
 
 /// One generated `/_rpc/<Msg>` route of the backend's route list, with its
@@ -11465,7 +11465,7 @@ fn gen_backend(
     // told to reload instead of sending a request the backend cannot read.
     wire_hash: &str,
     returned_scrolls: bool,
-    // v0.32.6: the server branches whose payload a `Ui.onFile` / `Ui.onImage`
+    // v0.33.0: the server branches whose payload a `Ui.onFile` / `Ui.onImage`
     // fills ([`upload_msg_ctors`]); their routes take the upload limit.
     upload_msgs: &HashSet<String>,
     // The type world, for the shared `Encodable` check on the first-paint model.
@@ -11475,7 +11475,7 @@ fn gen_backend(
     // state scope, and `main` boots the state. `false`: the backend is
     // byte-identical to one built before Std.Session existed.
     session_state: bool,
-    // v0.32.6: each server arm whose static effect set holds a family the
+    // v0.33.0: each server arm whose static effect set holds a family the
     // trust gate guards, with those families (sorted, comma separated). Its
     // handler passes the Msg through `spaForgeArm_` before `update`, so the
     // `sky fuzz --forge` counter sees the arm even when no span or kernel of
@@ -11502,7 +11502,7 @@ fn gen_backend(
     // Server-internal effect chaining: a chaining branch's handler calls the
     // `Spa_settleServerChain` kernel alias, which needs `Sky.Ffi`.
     // Push mode (an app with `Cmd.publish` / `Sub.subscribeTopic`) runs both as
-    // well: before v0.32.6 it left them out, so a client-result branch's
+    // well: before v0.33.0 it left them out, so a client-result branch's
     // handler answered `{}` for a `{ result }` response and did not build, and
     // a chaining branch answered its first model without running the chain.
     let any_chaining = server.iter().any(|(n, _)| chaining.contains(n));
@@ -11782,7 +11782,7 @@ fn gen_backend(
     if session_state {
         handlers.push_str(SESSION_STATE_SCOPE_DECLS);
     }
-    // v0.32.6 per-Msg request limits (config only; the request-limit phase
+    // v0.33.0 per-Msg request limits (config only; the request-limit phase
     // enforces them): an upload Msg's route takes `App.withMaxUpload`'s value
     // (`spaMaxUpload_`, main.rs synthesize_spa_source), else the default.
     let upload_limit = if file
@@ -17025,7 +17025,7 @@ fn session_store_kind(db: &SkyDatabase, check_ids: &[ModuleId]) -> String {
     "set at run time (SKY_LIVE_STORE; a SQLite file in the data dir when unset)".to_string()
 }
 
-/// The v0.32.6 trust gates (`crate::spa_trust`, docs/skyspa/auto-split.md §7):
+/// The v0.33.0 trust gates (`crate::spa_trust`, docs/skyspa/auto-split.md §7):
 /// collect the facts the split derived, run the authorisation and taint
 /// gates, and write `sky-out/spa-trust.txt` beside the app's own project. An
 /// error lists every violation.
@@ -17143,7 +17143,7 @@ fn spa_trust_gate(
     // above). A declared session that only client arms write rides every
     // request like any other field, so it is not trusted here: its reads are
     // checked as identity reads, and the declaration itself is an error
-    // (found by `sky fuzz --forge`, v0.32.6 P15b: the guard read a forged
+    // (found by `sky fuzz --forge`, v0.33.0 P15b: the guard read a forged
     // `user` from the request while the report said "signed cookie").
     let declared = declared_session_field(db, entry)?;
     let unsigned: Vec<String> = session
@@ -17280,6 +17280,6 @@ fn spa_trust_gate(
             .collect::<Vec<_>>()
             .join("\n"),
         outcome.fix.map(|f| format!("{f}\n")).unwrap_or_default(),
-        "see https://github.com/anzellai/sky/blob/main/docs/migration/v0.32.md#spa-trust-gate"
+        "see https://github.com/anzellai/sky/blob/main/docs/migration/v0.33.md#spa-trust-gate"
     ))
 }

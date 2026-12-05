@@ -129,7 +129,7 @@ Annotations are load-bearing:
 - A ROW variable is rigid the same way (v0.29.2): `{ r | name : String }` stands for whatever other fields a caller's record has. The body may read `.name`, update it (`{ rec | name = … }`) and return the record, but it may not read a field the annotation does not list (`rec.age`), return a record with only the listed fields where `{ r | … }` is promised (that would lose the caller's other fields), pass the record to a function that takes a closed record, or make two row variables one (`f : { r | name : String } -> { s | name : String }` with `f rec = rec`). Each is `[E2001]` naming the row variable and the fix. Before v0.29.2 each of these compiled and then failed at run time with a `CoerceFailure`.
 - Arithmetic needs a number, as in Elm: `+`, `-`, `*`, `negate` and `abs` take an `Int` or a `Float` (`number -> number -> number`), so `f : a -> a` with `f x = x + x` asks for the `number` bound, and an unannotated `add a b = a + b` is `number -> number -> number`: `add 1.5 2.0` checks and `add "s" "t"` is refused (since v0.29.2; before, both compiled and the String call crashed at run time).
 - An `Int` is 64 bits: -9223372036854775808 to 9223372036854775807. Int
-  arithmetic is checked (since v0.32.6). When the exact result of `+`, `-`,
+  arithmetic is checked (since v0.33.0). When the exact result of `+`, `-`,
   `*`, `^` or unary minus is outside that range, the program fails with the
   classified `NumericOverflow` (a 500 for the request in a server, exit 1 in a
   CLI), never a wrapped number. The same holds for `minInt // -1`,
@@ -147,7 +147,7 @@ Annotations are load-bearing:
       String.foldl (\c h -> Math.wrapAdd (Math.wrapMul h 33) (Char.toCode c)) 5381 s
   ```
 - `modBy divisor n` is floored modulo: the result has the sign of the
-  divisor, as in Elm (`modBy 3 -1` is 2, `modBy -3 1` is -2). Before v0.32.6
+  divisor, as in Elm (`modBy 3 -1` is 2, `modBy -3 1` is -2). Before v0.33.0
   a negative divisor gave a result with the wrong sign.
 - An integer literal stands for a `number` variable (since v0.29.2): `isPositive : number -> Bool` with `isPositive x = x > 0`, and `double : number -> number` with `double x = x * 2`, check and give the right answer for a `Float` (`double 2.5` is `5.0`). Everywhere else a literal is an `Int`: a `Float` slot still needs `1.0`, and `1 + 2.5` is refused.
 - Each numeric instantiation selects its representation before the body runs.

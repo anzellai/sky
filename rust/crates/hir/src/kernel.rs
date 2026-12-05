@@ -755,7 +755,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "use",
             "csrfIssue",
             "csrfVerify",
-            // v0.32.6 request limits and security helpers.
+            // v0.33.0 request limits and security helpers.
             "withMaxBody",
             "withMaxUpload",
             "crossSitePost",

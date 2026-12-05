@@ -1,6 +1,6 @@
 module Crypto.CryptoPolicyTest exposing (tests)
 
--- Sky.Core.Crypto naming and MAC checks (v0.32.6): legacySha1 / legacyMd5
+-- Sky.Core.Crypto naming and MAC checks (v0.33.0): legacySha1 / legacyMd5
 -- are the honest names (sha1 / md5 stay as deprecated aliases), and
 -- hmacSha256Verify compares a MAC in constant time.
 

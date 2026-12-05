@@ -1,6 +1,6 @@
 module Main exposing (main)
 
--- Sky.Spa deep-recursion e2e (v0.32.6 C4). Each button runs, in the wasm
+-- Sky.Spa deep-recursion e2e (v0.33.0 C4). Each button runs, in the wasm
 -- client, a recursion far deeper than the stack budget allows:
 --
 --   * "Deep update": a non-tail recursion in `update` (`sumTo`).

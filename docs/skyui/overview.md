@@ -1610,7 +1610,7 @@ Legend: ✅ ships · ⚠️ partial
 
 ## HTML output safety
 
-`Std.Ui` and `Std.Html` escape every text and attribute value. Since v0.32.6
+`Std.Ui` and `Std.Html` escape every text and attribute value. Since v0.33.0
 the names are checked as well, on every renderer: the Sky.Live server render
 and its update patches, the Sky.Spa client, Sky.Webview, `Html.attrToString`
 and `App.withDocument`.

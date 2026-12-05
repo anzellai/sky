@@ -1,4 +1,4 @@
-//! v0.32.6 P10a: the Sky.Spa split finds the signed-in session by declaration
+//! v0.33.0 P10a: the Sky.Spa split finds the signed-in session by declaration
 //! identity, never by a record's field set.
 //!
 //! * `App.withSession "<field>"` names the model field that holds the session.
@@ -8,7 +8,7 @@
 //! * Without the builder, a model field whose DECLARED type is `Session` /
 //!   `Maybe Session` (the declaration the resolver binds) is the session, and
 //!   the build prints a note naming it.
-//! * Before v0.32.6 the split matched a solved record row back to an alias by
+//! * Before v0.33.0 the split matched a solved record row back to an alias by
 //!   its field names. Two aliases with the same fields (`Session` and
 //!   `Zprofile = { name : String }`) were one shape to it, so the
 //!   `profile : Maybe Zprofile` field was signed as a second session.
@@ -87,9 +87,9 @@ persist s =
 
 /// An `App.app` whose session is `user : Maybe User`, named with
 /// `App.withSession "user"`. `builders` are the app's builder lines after
-/// `withNotFound`. Both arms write a server file, so since v0.32.6 each test
+/// `withNotFound`. Both arms write a server file, so since v0.33.0 each test
 /// names who may call them (`App.withGuard` or `App.withPublicRpc`,
-/// docs/migration/v0.32.md#spa-trust-gate).
+/// docs/migration/v0.33.md#spa-trust-gate).
 fn user_app(builders: &str) -> String {
     format!(
         r#"{HEAD}import Sky.Core.Error as Error exposing (Error)
@@ -230,7 +230,7 @@ fn with_session_naming_a_missing_field_fails_the_build() {
 }
 
 /// Two aliases with the same field names: only the field DECLARED `Session` is
-/// the session. Before v0.32.6 `profile : Maybe Zprofile` was signed too.
+/// the session. Before v0.33.0 `profile : Maybe Zprofile` was signed too.
 const SAME_FIELDS: &str = r#"
 import Std.Spa as Spa
 import Std.Ui as Ui

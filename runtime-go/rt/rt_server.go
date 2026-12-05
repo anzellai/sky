@@ -762,7 +762,7 @@ func registerSharedPathPreflights(mux *http.ServeMux, routeList []any, pathRoute
 }
 
 // rpcRefusesHeaderSessions reports why a route set with a Server.rpc route
-// cannot run under the header session transport, or nil. Since v0.32.6 the
+// cannot run under the header session transport, or nil. Since v0.33.0 the
 // transport is set in code only (SKY_LIVE_SESSION_TRANSPORT is ignored), so
 // only a code-set value (a Sky.Config value, a seeded one) reaches here.
 func rpcRefusesHeaderSessions(routes []any) error {

@@ -124,7 +124,7 @@ func TestExtractRefusesToEscapeTheDestination(t *testing.T) {
 // resolves a `..` AFTER the link before it: `d/up -> ..` is the destination
 // itself, so `d/esc -> up/../..` reads as inside (lexically `d/..`) and is two
 // levels above it on disk. A file member under `d/esc/` then lands outside.
-// Before v0.32.6 both links were accepted and the file was written outside.
+// Before v0.33.0 both links were accepted and the file was written outside.
 func TestExtractRefusesASymlinkThatEscapesThroughAnotherSymlink(t *testing.T) {
 	root := t.TempDir()
 	dest := filepath.Join(root, "a", "runtime")

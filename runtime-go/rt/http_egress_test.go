@@ -2,7 +2,7 @@
 
 package rt
 
-// http_egress_test.go — the egress policy (http_egress.go, v0.32.6 P11).
+// http_egress_test.go — the egress policy (http_egress.go, v0.33.0 P11).
 //
 // None of these tests connects to a metadata or private address: a refused
 // dial is refused before connect, and the allowed cases use loopback test
@@ -109,7 +109,7 @@ func TestEgressMetadataRefusedThroughAiCompatibleURL(t *testing.T) {
 	}
 }
 
-// v0.32.6: metadata refusal has no opt-out a program can reach. A request
+// v0.33.0: metadata refusal has no opt-out a program can reach. A request
 // record that carries an allowMetadata field (as the pre-release
 // Http.allowMetadata wrote it) is still refused at the dial.
 func TestEgressRecordCannotOpenMetadata(t *testing.T) {

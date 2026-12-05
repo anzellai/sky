@@ -1,4 +1,4 @@
-//! `xtask oracle` (v0.32.6 P16): a partial reference oracle for the pure core.
+//! `xtask oracle` (v0.33.0 P16): a partial reference oracle for the pure core.
 //!
 //! The oracle is a small-step evaluator over the resolved HIR (`eval.rs`)
 //! with a model of the pure kernels (`prims.rs`). For each program in its

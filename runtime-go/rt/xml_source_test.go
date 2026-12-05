@@ -2,7 +2,7 @@
 
 package rt
 
-// xml_source_test.go — Std.Xml.parseWithSource / sourceOf (v0.32.6, P12).
+// xml_source_test.go — Std.Xml.parseWithSource / sourceOf (v0.33.0, P12).
 
 import (
 	"strings"

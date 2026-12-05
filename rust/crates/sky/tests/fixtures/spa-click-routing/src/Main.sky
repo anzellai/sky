@@ -256,7 +256,7 @@ app =
         |> App.withNotFound Missing
         -- Track and Deny record an anonymous visitor's event and consent
         -- (H-4): any visitor may call them, so they are public RPCs (the
-        -- Sky.Spa trust gate guards Std.Analytics since v0.32.6).
+        -- Sky.Spa trust gate guards Std.Analytics since v0.33.0).
         |> App.withPublicRpc [ "Track", "Deny" ]
 
 

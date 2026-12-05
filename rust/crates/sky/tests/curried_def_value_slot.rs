@@ -166,7 +166,7 @@ fn a_curried_def_value_is_applied_with_every_argument() {
         "a curried def must be bridged statically, not by the runtime adapter:\n{go}"
     );
     // The bridge body may open with the emitted stack guard
-    // (`rt.StackGuard(); `, v0.32.6), so match the application itself.
+    // (`rt.StackGuard(); `, v0.33.0), so match the application itself.
     assert!(
         go.lines().any(|l| l.contains("Main_Job) Main_Job {")
             && l.contains("return Main_withRank(_e")

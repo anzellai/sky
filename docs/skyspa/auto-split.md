@@ -164,7 +164,7 @@ Auto-generation gives *plumbing*, never *trust*. The generated server endpoint:
   reaches `Db`/secrets without passing through the authz combinator. The trust rule
   is author-declared and compiler-**required**, not prose.
 
-**The two gates (v0.32.6, `rust/crates/project/src/spa_trust.rs`).** Both run in
+**The two gates (v0.33.0, `rust/crates/project/src/spa_trust.rs`).** Both run in
 the split, over the facts the partition already derives (each server route's
 transitive effect families and its own read and write sets), so they cannot
 disagree with what goes on the wire. They add no lowering and no runtime
@@ -204,7 +204,7 @@ narrowing.
   field that only client arms write rides every request like any other field,
   so the gates treat it as forgeable, and a declared session the server reads
   without a server arm that writes it is a build error (found by `sky fuzz
-  --forge` in v0.32.6: the report said "signed cookie" while the backend read
+  --forge` in v0.33.0: the report said "signed cookie" while the backend read
   `user` from the request). `sky fuzz --target web:app --forge`
   (`docs/tooling/testing.md`) checks the built backend against the report.
 
@@ -222,11 +222,11 @@ fields it reads, its Msg arguments and the fields it answers with; then every
 model field, marked session, server-written or client only. Every model field
 reaches the browser (the server-rendered seed, the saved model and the RPC
 answers). Data that must never leave the server goes into session state
-(`App.withSessionState`, [session-state.md](session-state.md), v0.32.6): the
+(`App.withSessionState`, [session-state.md](session-state.md), v0.33.0): the
 report names the state type and its store, and says for each callable Msg
 whether it reads or writes the state.
 
-**Session state (v0.32.6).** `Session.get` / `Session.update` are server
+**Session state (v0.33.0).** `Session.get` / `Session.update` are server
 effects, so an arm that calls them is a server arm. The state type never
 crosses the wire: the checker refuses it in the model, in a `Msg` payload and in
 a topic (`[E2020]`), and the split's codec resolver refuses it on every wire
@@ -267,8 +267,8 @@ and the prod gate carry over unchanged.
 | Generate the server-effect RPC + `data` delta? | ✅ mechanical **given the dialect** |
 | Effect interleaving (inline `Task.run`)? | ⚠️ needs CPS transform — **avoided by Rule 2** |
 | Reconcile concurrent/optimistic `data` writes? | ⚠️ needs per-field versioning design (§8) |
-| Enforce untrusted-client authz? | ✅ author-declared + required compile gate (§7, v0.32.6) |
-| Forgeable server-written fields in a request? | ✅ taint gate, `App.withSession` / `App.withClientInput` (§7, v0.32.6) |
+| Enforce untrusted-client authz? | ✅ author-declared + required compile gate (§7, v0.33.0) |
+| Forgeable server-written fields in a request? | ✅ taint gate, `App.withSession` / `App.withClientInput` (§7, v0.33.0) |
 | Server-only model fields (never shipped)? | ⚠️ not yet: every field reaches the browser (§7, roadmap) |
 
 ## 10. Staging — this is v2; v1 is forward-compatible
@@ -1375,7 +1375,7 @@ command that reaches server-only bindings runs through the init RPC (§20).
 the client as written. One that reaches a server effect fails with a message
 naming the change (write `update msg model = case msg of …`).
 
-**Session state in RPCs (v0.32.6).** With `App.withSessionState` the backend
+**Session state in RPCs (v0.33.0).** With `App.withSessionState` the backend
 runs every RPC, the init RPC, the sign-out route, every server-rendered page
 and every `App.api` handler inside the request's session state scope
 (`Spa_sessionStateScope`). Without the builder the backend is byte for byte
@@ -1738,7 +1738,7 @@ Tests: the fixtures `spa-path-dep-record` (with its `lib/` package),
 
 The split backend keeps no session object. It signs the session projection
 (the model field `App.withSession` names, else the fields declared `Session`
-/ `Maybe Session`, that a server branch writes; v0.32.6 finds them by
+/ `Maybe Session`, that a server branch writes; v0.33.0 finds them by
 declaration, see [overview.md](overview.md), "Client persistence and
 identity") into the httpOnly `sky_spa` cookie (named `sky_sid` before v0.27.0,
 which it shared with Sky.Live; see "The cookie and old sessions" below), and
@@ -1842,7 +1842,7 @@ a browser that clears session cookies on quit dropped a valid sign-in. The
 lifetime is 30 days. `App.withSessionLifetime <seconds>` sets it in code (the
 build carries it into the backend's boot task), and `SKY_SPA_SESSION_LIFETIME`
 (a Go duration such as `336h`, or whole seconds) may only shorten it (since
-v0.32.6, a longer value is logged and ignored). The sign-out
+v0.33.0, a longer value is logged and ignored). The sign-out
 and legacy-clear writes keep `Max-Age=0`.
 
 **The signing key.** A key minted in development is stored as
@@ -1877,7 +1877,7 @@ in-memory fallback with a warning.
 or postgres, a `GET` on redis). A request with no session cookie reads
 nothing.
 
-**Session state ends with the session (v0.32.6).** An app with
+**Session state ends with the session (v0.33.0).** An app with
 `App.withSessionState` keeps one state record per session id in the same store
 (table `sky_session_state` on sqlite and postgres, hash `sky:state:<sid>` on
 redis). Sign-out writes the ended alias first, then deletes the record. The

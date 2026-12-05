@@ -181,7 +181,7 @@ func TestSpaRpcDedupe_ByteBudget(t *testing.T) {
 	}
 }
 
-// v0.32.6: a request with no session cookie is never answered from the cache.
+// v0.33.0: a request with no session cookie is never answered from the cache.
 // The key of such a request was the path and rid alone, so for ten minutes
 // anyone who sent that rid got the first client's answer, Set-Cookie
 // included: the session the server had just minted for someone else. A
@@ -221,7 +221,7 @@ func TestSpaRpcDedupe_CookielessRequestNeverReplaysSetCookie(t *testing.T) {
 	}
 }
 
-// v0.32.6: a cookieless RPC is still run at most once when its re-send comes
+// v0.33.0: a cookieless RPC is still run at most once when its re-send comes
 // from the same page. A client with no session yet (a guest's first server
 // call) re-sends a request whose answer was lost, and the effect must not run
 // twice (scripts/spa-rpc-consistency e2e, "retried Hit ran its effect once").

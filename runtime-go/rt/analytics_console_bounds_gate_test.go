@@ -229,7 +229,7 @@ func TestConsoleAnalyticsQueriesAreBounded(t *testing.T) {
 	// under half the walk). That measured the machine: under load the two
 	// timings, taken one after the other, moved apart, and the gate failed
 	// with 3.29 s against a 2.9 s bound on queries that had not changed
-	// (v0.32.6). A regression that walks the whole table through an index
+	// (v0.33.0). A regression that walks the whole table through an index
 	// shows here as `SCAN … USING INDEX` or as a LIMIT outside the window's
 	// select, deterministically.
 	n++

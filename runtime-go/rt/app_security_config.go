@@ -1,6 +1,6 @@
 package rt
 
-// app_security_config.go — the security builder surface of v0.32.6, as data.
+// app_security_config.go — the security builder surface of v0.33.0, as data.
 //
 // The `Std.App` builders (`App.withMaxBody`, `withHsts`, `withCsp`, …), their
 // `Std.Live` twins and the `Sky.Http.Server` settings (`Server.listenWith`)

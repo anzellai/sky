@@ -64,7 +64,7 @@ fn every_workflow_is_parseable_yaml() {
 
 /// The reader the gate above relies on refuses what GitHub refuses and reads
 /// the rest as YAML 1.2 (serde_yaml's reading, which these tests were written
-/// against before v0.32.6 moved to serde-saphyr).
+/// against before v0.33.0 moved to serde-saphyr).
 #[test]
 fn the_yaml_reader_is_as_strict_as_github() {
     // The step name that once made GitHub run nothing.
@@ -4762,7 +4762,7 @@ fn the_script_path_scan_sees_a_relative_bash_call() {
 }
 
 // ---------------------------------------------------------------------------
-// Supply-chain gates (v0.32.6, P1a)
+// Supply-chain gates (v0.33.0, P1a)
 // ---------------------------------------------------------------------------
 
 /// Every `run:` body of a job, joined, so a test can ask what a job runs.
@@ -5059,7 +5059,7 @@ fn supply_chain_job_is_in_ci_green() {
     );
 }
 
-/// The untrusted-input decoder fuzz targets (v0.32.6 P15a1,
+/// The untrusted-input decoder fuzz targets (v0.33.0 P15a1,
 /// `runtime-go/rt/fuzz_*_test.go`) run as a coverage-guided search at the
 /// release and the nightly, through `scripts/ci/fuzz-targets.sh`:
 ///
@@ -5205,12 +5205,12 @@ fn the_decoder_fuzz_targets_run_at_release_and_nightly() {
         assert!(
             targets.contains(&family),
             "runtime-go/rt/fuzz_*_test.go has no `Fuzz{family}` target; the release \
-             promises one (v0.32.6 P15a1). Found: {targets:?}"
+             promises one (v0.33.0 P15a1). Found: {targets:?}"
         );
     }
 }
 
-/// v0.32.6 P15a2. The three gates that prove an app gets the security
+/// v0.33.0 P15a2. The three gates that prove an app gets the security
 /// defaults with nothing configured run where a release waits for them:
 ///
 /// * `scripts/prod-defaults-e2e.sh` (a Sky.Live app and an API server on

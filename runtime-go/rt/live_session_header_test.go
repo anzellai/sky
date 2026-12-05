@@ -411,7 +411,7 @@ func TestHeaderSession_TransportResolution(t *testing.T) {
 	if got := resolveSessionTransport("bogus"); got != sessionTransportCookie {
 		t.Fatalf("an unknown value must keep cookies, got %q", got)
 	}
-	// v0.32.6: the transport is code only. The operator's variable is
+	// v0.33.0: the transport is code only. The operator's variable is
 	// ignored both ways: it cannot switch a cookie app to header sessions,
 	// nor a header app back.
 	t.Setenv("SKY_LIVE_SESSION_TRANSPORT", "header")
@@ -478,7 +478,7 @@ func TestHeaderSession_ServerRpcRefusesTheHeaderTransport(t *testing.T) {
 		t.Fatalf("cookie transport refused a Server.rpc route set: %v", err)
 	}
 	// A code-set value (a Sky.Config value) reaches the check; the operator
-	// variable no longer does (v0.32.6).
+	// variable no longer does (v0.33.0).
 	t.Setenv("SKY_LIVE_SESSION_TRANSPORT", "header")
 	if err := rpcRefusesHeaderSessions(routes); err != nil {
 		t.Fatalf("the operator variable is ignored, so nothing is refused: %v", err)

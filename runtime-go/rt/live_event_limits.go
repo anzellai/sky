@@ -2,13 +2,13 @@
 
 package rt
 
-// live_event_limits.go — the Sky.Live event endpoint's limits (v0.32.6, P7).
+// live_event_limits.go — the Sky.Live event endpoint's limits (v0.33.0, P7).
 //
 // The body limit. `/_sky/event` keeps 5 MiB by default (a `Ui.onFile` /
 // `Ui.onImage` file rides it as a base64 data URL). `Live.withMaxBodyBytes`
 // (and the legacy `[live] maxBodyBytes` key of sky.toml, which the prologue
 // seeds) set it; the operator's <PREFIX>_LIVE_MAX_BODY_BYTES may only LOWER
-// it. Before v0.32.6 the operator variable won outright, so it could also
+// it. Before v0.33.0 the operator variable won outright, so it could also
 // raise the limit.
 //
 // The event rate. Each session may send events at `App.withEventRate`'s rate

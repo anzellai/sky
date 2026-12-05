@@ -42,7 +42,7 @@ Technical reference for how Sky.Live dispatches events, renders, and diffs. For 
 3. **Event post** — client sends `POST /_sky/event`. The session is resolved from the **cookie only** — the body's `sessionId` is advisory and must match it, so a leaked session id cannot be used to drive someone else's session (see `docs/skylive/input-authority-protocol.md` §Request). Server decodes `msg`, locks the session, runs `update`, diffs, emits patch over SSE.
 
 **Session-id rotation.** When the session's bound user changes (`Live.bindSessionUser`, sliding-auth auto-bind, an account switch) the session is re-keyed to a fresh id (`runtime-go/rt/live_session_rotation.go`). The same session object stays attached to the signing-in tab's SSE connection; that tab gets the new cookie through a one-time ticket on its SSE stream (`POST /_sky/rotate`) or on its next event POST / SSE connect / sky-nav. Every other SSE connection of the session is closed. The old id is kept in the session store as an alias: for 60 s a request carrying only the old cookie is answered `X-Sky-Status: session-rotating` (the client retries), then `session-lost`. A body `sessionId` that is an alias of the cookie's session is accepted and answered with `X-Sky-Sid: <new id>`. The durable snapshot moves to the new id. See `docs/skylive/overview.md#session-ids-change-at-sign-in`.
-**Header session transport (no cookies).** An app that opts in (`App.withSessionTransport HeaderToken` or `Live.withSessionTransport "header"`, code only since v0.32.6) carries the session in the `X-Sky-Session` header instead of a cookie. See [Sessions without cookies](#sessions-without-cookies-the-header-transport) below.
+**Header session transport (no cookies).** An app that opts in (`App.withSessionTransport HeaderToken` or `Live.withSessionTransport "header"`, code only since v0.33.0) carries the session in the `X-Sky-Session` header instead of a cookie. See [Sessions without cookies](#sessions-without-cookies-the-header-transport) below.
 
 4. **Cmd dispatch** — if `update` returned a non-none `cmd`, server spawns a goroutine per command. Each goroutine holds the session lock only to apply the resulting `Msg`, not while the task runs — so long-running HTTP requests don't block other events.
 5. **TTL expiry** — sessions expire after `[live] ttl` seconds of inactivity. The store sweeps expired rows periodically. A request from the client and the heartbeat of an open SSE stream are activity. A model change the server makes on its own (a `Sub.every` tick, a topic message, a `Cmd.perform` result) is not. The heartbeat runs every 15 s, or every third of the TTL when the TTL is shorter than 45 s, so an open tab keeps its session alive whatever the TTL.
@@ -620,7 +620,7 @@ basis for the cross-replica session MOVE described above. The model itself is
 `any` field is registered for gob (`gobRegisterAll` at first render) before it
 can round-trip through a durable store.
 
-**Session state (`Std.Session`, v0.32.6).** A Sky.Live app that declares
+**Session state (`Std.Session`, v0.33.0).** A Sky.Live app that declares
 `App.withSessionState` (or `Live.withSessionState`) keeps its session state in
 a slot of the live session (`liveSession.stateSlot`: the codec's JSON and a
 version, with its own mutex; lock order: the session mutex, then the slot).
@@ -655,7 +655,7 @@ Commands (`Cmd.perform`) run their `Task` outside the session lock, then re-acqu
   Secure and `sky_sid` otherwise (`writeSessionCookie` in
   `runtime-go/rt/live.go`); `App.withFrameAncestors` naming another origin
   switches it to `SameSite=None`, which forces `Secure` (code only since
-  v0.32.6; `SKY_LIVE_FRAME_ANCESTORS` is ignored). When the cookie is
+  v0.33.0; `SKY_LIVE_FRAME_ANCESTORS` is ignored). When the cookie is
   Secure, `__Host-sky_sid` alone decides the session: a plain `sky_sid` is
   not read. Over plain HTTP two `sky_sid` cookies use the first, and the
   duplicate is logged. The built-in CSRF cookie (`__sky_csrf`) is
@@ -716,7 +716,7 @@ app =
 ```
 
 `Live.withSessionTransport "header"` is the same for a `Std.Live` app. The
-transport is set in code only: since v0.32.6 the operator variable
+transport is set in code only: since v0.33.0 the operator variable
 `SKY_LIVE_SESSION_TRANSPORT` is ignored, and a set value is logged once. An
 unknown value keeps cookies and prints a warning. Nothing
 changes for an app that does not opt in.
@@ -840,7 +840,7 @@ the app's public origin (`SKY_PUBLIC_URL`, else the request's scheme and
 `Host`); `Origin: null` is refused. A native shell that loads the app from a
 custom scheme and sends a cross-site `Origin` lists that origin in
 `SKY_PUBLIC_URL`. `Sky.Config.withCsrf False` turns the check off, as in
-cookie mode (code only since v0.32.6; `SKY_CSRF=off` is ignored).
+cookie mode (code only since v0.33.0; `SKY_CSRF=off` is ignored).
 
 **What it does not cover.**
 
@@ -919,7 +919,7 @@ shell (`/_sky/console-shell.<hash>.js`). Per-page data is in
 `style-src 'unsafe-inline'` stays because `Std.Ui` renders `style`
 attributes.
 
-Since v0.32.6 the runtime sends this policy by default, in every mode, on
+Since v0.33.0 the runtime sends this policy by default, in every mode, on
 every page, API and static response that has no policy yet:
 `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'
 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:;

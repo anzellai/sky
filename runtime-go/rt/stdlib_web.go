@@ -102,7 +102,7 @@ func urlBearingAttr(key string) bool {
 // <set>) that give the animated attribute its value: with
 // `attributeName="href"` they set a link, so
 // `<animate attributeName="href" values="javascript:alert(1)">` is a script
-// URL (v0.32.6). `begin` and `end` are timing, not values, and are not here.
+// URL (v0.33.0). `begin` and `end` are timing, not values, and are not here.
 func svgAnimationValueAttr(key string) bool {
 	switch key {
 	case "values", "to", "from", "by":

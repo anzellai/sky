@@ -1,6 +1,6 @@
 module Main exposing (main)
 
--- The `sky fuzz --forge` fixture (v0.32.6 P15b). A signed session
+-- The `sky fuzz --forge` fixture (v0.33.0 P15b). A signed session
 -- (`App.withSession "user"`) and a guard that refuses every non-public Msg
 -- to a signed-out session. `AddNote` and `LoadMine` key the database on the
 -- session's user id, and do not check the user themselves: the guard is the

@@ -4,7 +4,7 @@
 --
 -- The same rule in a binder position: a lambda parameter, a function
 -- parameter, a `let` destructure and a bind line resolve their pattern heads
--- like a `case` arm does. Before v0.32.6 `Wrapp` resolved to nothing and the
+-- like a `case` arm does. Before v0.33.0 `Wrapp` resolved to nothing and the
 -- program was refused only as a refutable pattern (`[E3001]`). The error now
 -- names the constructor it is close to (`did you mean Wrap`).
 module Main exposing (main)

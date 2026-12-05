@@ -161,7 +161,7 @@ func consoleDBSchemaStmts(driver string) []string {
 }
 
 // telemetrySchemaApplied records the handles the telemetry schema has been
-// applied to (v0.32.6). On PostgreSQL the pool is shared (dbshare), so a
+// applied to (v0.33.0). On PostgreSQL the pool is shared (dbshare), so a
 // second Store on the same handle does not run the CREATE statements again.
 var telemetrySchemaApplied sync.Map // *sql.DB -> struct{}
 

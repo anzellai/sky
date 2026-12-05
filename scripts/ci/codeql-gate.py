@@ -1,4 +1,4 @@
-"""The CodeQL release gate (v0.32.6): no HIGH or CRITICAL result.
+"""The CodeQL release gate (v0.33.0): no HIGH or CRITICAL result.
 
     python3 -I scripts/ci/codeql-gate.py <sarif-dir> <false-positives.toml> [--root <checkout>]
     python3 -I scripts/ci/codeql-gate.py <sarif-dir> none

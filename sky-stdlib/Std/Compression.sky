@@ -8,7 +8,7 @@
 -- goroutine.  Failures (corrupt input on decompress, OOM-class
 -- workload) surface as `Err Error`.
 --
--- Decompression is bounded (v0.32.6): `gunzip` and `zstdDecompress` stop
+-- Decompression is bounded (v0.33.0): `gunzip` and `zstdDecompress` stop
 -- once the output passes 64 MiB, so a small input that expands without
 -- bound (a "decompression bomb") cannot fill the server's memory. Over the
 -- limit the Task fails with `InvalidInput`, domain `"compression"`, code

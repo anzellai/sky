@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// gosec review (v0.32.6): aiTrainReadCloud ignored the json.Unmarshal error,
+// gosec review (v0.33.0): aiTrainReadCloud ignored the json.Unmarshal error,
 // and Unmarshal fills the fields it read before the bad one. A damaged
 // cloud.json then looked like a live Vertex job (backend and job set, the
 // rest zero). A file that does not decode is now no cloud record at all.

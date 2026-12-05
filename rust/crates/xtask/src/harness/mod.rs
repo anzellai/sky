@@ -1395,7 +1395,7 @@ mod incremental_tests {
         let g = gate("reject");
         let mut e = proof("reject.neutralise-axis", Some("abc"), NOW - 60);
         // The record names every mutation the gate declares (`reject` has
-        // more than one since v0.32.6 P2's `reject.tuple-covers`), read from
+        // more than one since v0.33.0 P2's `reject.tuple-covers`), read from
         // the registry so a new mutation does not break this test.
         let ids: Vec<&str> = g.mutations.as_slice().iter().map(|m| m.id).collect();
         e["mutations"] = serde_json::json!(ids);

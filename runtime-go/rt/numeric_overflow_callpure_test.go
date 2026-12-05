@@ -125,7 +125,7 @@ func TestAsHelpersNeverRecurseOnErrOrNothing(t *testing.T) {
 			}
 		}
 	}
-	// An Ok / a Just is refused since v0.32.6 (doc 14 §9.9), with a
+	// An Ok / a Just is refused since v0.33.0 (doc 14 §9.9), with a
 	// classified CoerceFailure, never by recursing.
 	for _, v := range []any{Ok[any, any](7), Just[any](8)} {
 		msg, panicked := recoverMsg(func() { _ = AsInt(v) })

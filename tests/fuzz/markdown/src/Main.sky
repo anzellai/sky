@@ -2,7 +2,7 @@ module Main exposing (main)
 
 {-|
 fuzz-markdown — `sky fuzz` drives Std.Markdown with untrusted text
-(v0.32.6 P15a1). Std.Markdown is Sky source, so the Go decoder fuzz targets
+(v0.33.0 P15a1). Std.Markdown is Sky source, so the Go decoder fuzz targets
 in runtime-go/rt cannot reach it; this app is its coverage-guided fuzz
 target instead.
 

@@ -52,6 +52,6 @@ main =
             , subscriptions = \_ -> Sub.none
             }
             |> App.withNotFound ()
-            -- v0.32.6 (auto-split §7): no sign-in here, so the server Msgs are
+            -- v0.33.0 (auto-split §7): no sign-in here, so the server Msgs are
             -- public and the arms that read server-written fields take client input.
             |> App.withPublicRpc [ "Fetch" ])

@@ -1,7 +1,7 @@
 //! The `==` scan (E2018, `eq_check.rs`) reads a callee's signature once per
 //! def, never once per call.
 //!
-//! v0.32.6 46ba38ddf read the whole declared type of the callee of every call
+//! v0.33.0 46ba38ddf read the whole declared type of the callee of every call
 //! (`value_sigs().get(d)`, a full rebuild), to skip a parameter whose declared
 //! type is already unsafe. On the large Sky.Spa app (a `Model` of N fields
 //! passed to helpers from O(N) places) that made `scheme_rebuild` grow

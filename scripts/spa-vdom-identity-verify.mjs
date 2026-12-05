@@ -63,7 +63,7 @@ const settle = (page) => page.waitForTimeout(LIVE ? 700 : 150);
 
 // A marker script set on the server nodes BEFORE the wasm boots. Every Sky page
 // is served under the strict Content-Security-Policy (`script-src 'self'`, the
-// default since v0.32.6), which blocks an inline <script>, so the marker is a
+// default since v0.33.0), which blocks an inline <script>, so the marker is a
 // same-origin script file the test serves itself: a classic script placed just
 // before /wasm_exec.js runs in document order, as the inline one did.
 async function markBeforeBoot(page, route, js) {

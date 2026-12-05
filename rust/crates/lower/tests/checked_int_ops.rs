@@ -1,4 +1,4 @@
-//! v0.32.6 P6: Int arithmetic is checked. `+`, `-`, `*` over two Go `int`
+//! v0.33.0 P6: Int arithmetic is checked. `+`, `-`, `*` over two Go `int`
 //! operands lower to the typed runtime helpers `rt.AddInt` / `rt.SubInt` /
 //! `rt.MulInt`, and unary minus on an Int to `rt.NegInt`, never to Go's native
 //! operator, which wraps silently past the 64-bit range. Float arithmetic and

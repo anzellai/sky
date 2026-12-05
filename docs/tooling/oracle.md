@@ -1,6 +1,6 @@
 # The reference oracle for the pure core
 
-`xtask oracle` (v0.32.6) checks that a compiled Sky program computes what
+`xtask oracle` (v0.33.0) checks that a compiled Sky program computes what
 the language says it computes. A small-step evaluator over the resolved HIR
 states the answer of each program in its subset. The gate builds the same
 module with the real compiler, runs the Go, and compares the two: the same

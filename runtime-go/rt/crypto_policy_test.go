@@ -2,7 +2,7 @@
 
 package rt
 
-// Minimum key sizes (v0.32.6): RS256 signing and verification need an RSA
+// Minimum key sizes (v0.33.0): RS256 signing and verification need an RSA
 // key of at least 2048 bits (GitHub App and service account keys are 2048), and the public exponent must be odd
 // and at least 3. HS256 secrets shorter than 32 bytes are refused (the Std.Auth
 // side is auth_secret_test.go; the Sky.Core.Jwt side is tests/jwt).
@@ -95,7 +95,7 @@ func TestRsaPublicExponentPolicy(t *testing.T) {
 	}
 }
 
-// v0.32.6: a signing key under 3072 bits still signs (GitHub App and service
+// v0.33.0: a signing key under 3072 bits still signs (GitHub App and service
 // account keys are 2048 bits), but the runtime warns once that a new key
 // should be 3072 bits or Ed25519. Verifying with a 2048-bit key never warns.
 func TestRsaSigningKeyUnder3072WarnsOnce(t *testing.T) {

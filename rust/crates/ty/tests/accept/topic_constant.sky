@@ -2,7 +2,7 @@
 -- pairs: reject/corpus/topic_computed_string.sky
 --
 -- The string pub/sub API with a literal topic and with a top-level `String`
--- constant is still accepted (v0.32.6 refuses only a computed topic).
+-- constant is still accepted (v0.33.0 refuses only a computed topic).
 module Main exposing (main)
 
 import Sky.Core.Prelude exposing (..)

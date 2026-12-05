@@ -1,6 +1,6 @@
 module Main exposing (main)
 
-{-| A planted defect for `sky audit` (v0.32.6 P1b). Do not copy this app.
+{-| A planted defect for `sky audit` (v0.33.0 P1b). Do not copy this app.
 
 It pins github.com/golang-jwt/jwt/v4 v4.5.1 with `sky add`, a version with a
 known vulnerability (GO-2025-3553, GHSA-mh63-6h87-95cp, fixed in v4.5.2),

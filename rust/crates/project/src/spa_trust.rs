@@ -1,4 +1,4 @@
-//! v0.32.6: the Sky.Spa trust gates and the trust report
+//! v0.33.0: the Sky.Spa trust gates and the trust report
 //! (`docs/skyspa/auto-split.md` §7).
 //!
 //! The auto-split makes every server arm of `update` a `POST /_rpc/<Msg>`
@@ -50,7 +50,7 @@ pub const GUARDED_EFFECTS: &[(&str, &str)] = &[
     ("Secret", "a server secret (Secret.fromEnv)"),
     ("Ai", "a server secret (an AI model slot)"),
     ("AiDevice", "an AI model slot (Std.Ai.Device on the server)"),
-    // v0.32.6 P1b: reading, writing or deleting a file on the server is as
+    // v0.33.0 P1b: reading, writing or deleting a file on the server is as
     // sensitive as the database (a client could read `.env` or overwrite
     // data). The split routes the `File` kernel family to the server.
     ("File", "server files (Std.File)"),
@@ -757,7 +757,7 @@ mod tests {
     #[test]
     fn every_server_effect_family_needs_a_guard_unless_exempt() {
         // A server effect the gate did not list (Email, Process, PubSub,
-        // Cache, Sync, …) built with no guard before v0.32.6's fix.
+        // Cache, Sync, …) built with no guard before v0.33.0's fix.
         for fam in [
             "Email",
             "Process",

@@ -2,7 +2,7 @@
 
 package rt
 
-// security_p9_test.go — v0.32.6 P9: the origin check on cookie-carrying API
+// security_p9_test.go — v0.33.0 P9: the origin check on cookie-carrying API
 // requests, the strict CSP default, the security headers, the cookie rules,
 // the static mount rules, Server.redirectLocal, the handler-window purge on
 // session rotation, and the env settings that are code only now.

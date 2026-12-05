@@ -3041,7 +3041,7 @@ func resolveInputMode(builderVal string) string {
 // resolveMaxBodyBytes resolves the TEA event-body cap: the code's value
 // (`Live.withMaxBodyBytes` builder > seeded legacy `[live] maxBodyBytes` >
 // `def`), which the operator's <PREFIX>_LIVE_MAX_BODY_BYTES may only lower
-// (v0.32.6; live_event_limits.go).
+// (v0.33.0; live_event_limits.go).
 func resolveMaxBodyBytes(builderVal string, def int64) int64 {
 	return resolveLowerOnlyLimit(skyEnvName("LIVE_MAX_BODY_BYTES"), builderVal, def)
 }
@@ -3086,7 +3086,7 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 	if maxBody <= 0 {
 		maxBody = 5 << 20
 	}
-	// v0.32.6: a declared length over the limit, or a body the memory
+	// v0.33.0: a declared length over the limit, or a body the memory
 	// budget cannot hold, is refused before it is read; the body must
 	// arrive at the minimum throughput (body_limits.go). X-Sky-Live: the
 	// client drops a refused event instead of retrying it.

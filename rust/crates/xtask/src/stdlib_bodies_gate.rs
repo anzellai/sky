@@ -21,9 +21,9 @@ use std::path::Path;
 /// (v0.29.0). 135 with Std.Image.Canvas (v0.29.0). 136 with Std.Admission
 /// (v0.30.0). 137 with Std.Breaker
 /// (v0.30.0). 140 with Std.I18n, Std.I18n.Format and Std.Html.Document (v0.31.0).
-/// 142 with Std.Csp and Std.Hsts (v0.32.6, measured 2026-12-03). 143 with
-/// Std.Crypto.Kx.Hybrid (v0.32.6, measured 2026-12-04 by the `stdlib-bodies`
-/// gate). 144 with Std.Session (v0.32.6, measured 2026-12-04 by the
+/// 142 with Std.Csp and Std.Hsts (v0.33.0, measured 2026-12-03). 143 with
+/// Std.Crypto.Kx.Hybrid (v0.33.0, measured 2026-12-04 by the `stdlib-bodies`
+/// gate). 144 with Std.Session (v0.33.0, measured 2026-12-04 by the
 /// `stdlib-bodies` gate).
 pub const EXPECTED_MODULES: u64 = 144;
 

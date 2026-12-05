@@ -1,5 +1,5 @@
 // go_recovered.go — the recover every runtime goroutine opens with
-// (v0.32.6 P15a2).
+// (v0.33.0 P15a2).
 //
 // A panic that reaches the top of a goroutine ends the whole process: Go has
 // no recover across goroutines. So every `go` statement in runtime-go starts

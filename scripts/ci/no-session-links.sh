@@ -4,7 +4,7 @@
 # attribution lines (a session URL, a "Generated with ..." line, a
 # Co-Authored-By / Claude-Session trailer naming the tool) or a path on a
 # developer's own machine (a home directory, a tool's scratch directory). They
-# point at private tooling and are personal data (v0.32.6).
+# point at private tooling and are personal data (v0.33.0).
 #
 # Usage:
 #   no-session-links.sh <base> <head>   check every commit message in base..head
@@ -35,7 +35,7 @@ Claude-Session: https://claude.ai/code/session_01ABCDEFGHIJKLMN"
       exit 1
     fi
   done
-  good="fix(v0.32.6): SKY_SPA_SESSION_LIFETIME may only shorten the session
+  good="fix(v0.33.0): SKY_SPA_SESSION_LIFETIME may only shorten the session
 Co-Authored-By: A Person <a@example.test>"
   if [ -n "$(printf '%s\n' "$good" | offending)" ]; then
     echo "self-test FAILED: a clean message was refused" >&2

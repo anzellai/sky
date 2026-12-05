@@ -132,7 +132,7 @@ const EFFECT_KERNELS: &[&str] = &[
     "RateLimit",
     "Middleware",
     "Http",
-    // v0.32.6: `Egress_requestMetadata`, the stdlib-only path to a cloud
+    // v0.33.0: `Egress_requestMetadata`, the stdlib-only path to a cloud
     // metadata server (Std.Ai.Cloud.Google, Std.Ai.Store). Server only.
     "Egress",
     "Random",
@@ -199,10 +199,10 @@ const EFFECT_KERNELS: &[&str] = &[
     // v0.30.0 Std.Admission: the server's admission gate (a per-process
     // limit and hook in front of `/_rpc` and api routes). Server only.
     "Admission",
-    // v0.32.6 Std.Auth kernels (Argon2id hashing, `loginWith`, login limits,
+    // v0.33.0 Std.Auth kernels (Argon2id hashing, `loginWith`, login limits,
     // checked token verify), prefix `AuthK_`: server-only, like `Auth`.
     "AuthK",
-    // v0.32.6 Std.Session (#374): `Session.get` / `Session.update` read and
+    // v0.33.0 Std.Session (#374): `Session.get` / `Session.update` read and
     // write the session's server-only state in the session store. An arm
     // that calls one runs on the server, so the state never reaches the
     // client. Exempt from the authorisation gate (spa_trust UNGUARDED_EFFECTS):
@@ -477,7 +477,7 @@ const CLIENT_CRYPTO_MEMBERS: &[(&str, &[&str])] = &[
             "responder",
             "initiatorSuite",
             "responderSuite",
-            // The hybrid IKhfs handshake (v0.32.6, #375).
+            // The hybrid IKhfs handshake (v0.33.0, #375).
             "initiatorHybrid",
             "responderHybrid",
             "writeMessage",
@@ -504,7 +504,7 @@ const CLIENT_CRYPTO_MEMBERS: &[(&str, &[&str])] = &[
             "secretKeyToBytes",
             "secretKeyFromBase64",
             "secretKeyToBase64",
-            // Std.Crypto.Kx.Hybrid (X-Wing, v0.32.6).
+            // Std.Crypto.Kx.Hybrid (X-Wing, v0.33.0).
             "hybridGenerate",
             "hybridPublicKey",
             "hybridEncapsulate",
@@ -4694,7 +4694,7 @@ fn cmd_def_kind(db: &dyn TyDb, d: DefId) -> CmdDefKind {
 /// The `Cmd` kind of a stdlib definition that is not a kernel alias, by its
 /// module and name:
 ///
-/// * `Cmd.publishTo` / `publishToNoEcho` (v0.32.6 typed topics) publish, like
+/// * `Cmd.publishTo` / `publishToNoEcho` (v0.33.0 typed topics) publish, like
 ///   `Cmd.publish`: a server→client push leaf. They are Sky definitions over
 ///   `publish`, so they used to read as `Other` and were resolved through
 ///   their body, spending resolution depth on every typed publish.

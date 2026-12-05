@@ -50,7 +50,7 @@ func TestCoerceShellZeroResults(t *testing.T) {
 
 func TestCoerceShellUnwrapThenAssert(t *testing.T) {
 	// A Result/Maybe source into a non-container target is refused since
-	// v0.32.6 P13 (it was unwrapped): an Ok / Just is not its payload.
+	// v0.33.0 P13 (it was unwrapped): an Ok / Just is not its payload.
 	for label, run := range map[string]func(){
 		"Coerce[int](Ok 5)":      func() { _ = Coerce[int](SkyResult[any, any]{Tag: 0, OkValue: 5}) },
 		"Coerce[string](Just j)": func() { _ = Coerce[string](SkyMaybe[any]{Tag: 0, JustValue: "j"}) },
@@ -172,7 +172,7 @@ func TestResultAndMaybeCoerceReflectFallback(t *testing.T) {
 	if m.Tag != 1 {
 		t.Fatalf("MaybeCoerce Nothing = %+v", m)
 	}
-	// A non-Maybe source is refused since v0.32.6 P13 (it read as Nothing).
+	// A non-Maybe source is refused since v0.33.0 P13 (it read as Nothing).
 	msg, panicked := recoverMsg(func() { _ = MaybeCoerce[int]("not a maybe") })
 	if !panicked {
 		t.Fatal("MaybeCoerce of a non-Maybe returned; it must fail")

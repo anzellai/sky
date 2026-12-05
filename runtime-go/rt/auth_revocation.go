@@ -95,7 +95,7 @@ func canonicalSub(v any) string {
 // ─── DDL: self-create + idempotent migrate ─────────────────────────
 
 // ddlOnce runs a schema statement at most once per database handle
-// (v0.32.6). The revocation gate reads on every request, and before this it
+// (v0.33.0). The revocation gate reads on every request, and before this it
 // ran `CREATE TABLE IF NOT EXISTS` (and, on PostgreSQL, an `ALTER TABLE`
 // that takes an ACCESS EXCLUSIVE lock) on every read. A success is kept; a
 // refusal because the role has no DDL right is kept too and logged once, so
@@ -644,7 +644,7 @@ func invalidateAccessCache(uid string) {
 // revocation gate. The default is 0: a fresh shared-DB read on every gate
 // eval, so a revocation reaches every replica at once (the safe default). A
 // positive window would let a revoked session act for up to that long on
-// another replica, so the env may only LOWER it (v0.32.6): no code builder
+// another replica, so the env may only LOWER it (v0.33.0): no code builder
 // sets a window today, the default is already the lowest, and
 // SKY_LIVE_REVOCATION_CACHE_TTL is logged once and ignored when it would
 // raise it (revocationCacheTTLLowerOnly).

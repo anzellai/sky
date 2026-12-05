@@ -2,7 +2,7 @@
 
 package rt
 
-// p5_edge_test.go — v0.32.6 P5: HSTS, text-log escaping, token compares, the
+// p5_edge_test.go — v0.33.0 P5: HSTS, text-log escaping, token compares, the
 // Sky.Spa development key off this machine, the public origin, the refused
 // `*` host list and the code-only telemetry settings.
 

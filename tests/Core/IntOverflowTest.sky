@@ -1,6 +1,6 @@
 module Core.IntOverflowTest exposing (tests)
 
--- v0.32.6 P6: Int arithmetic is checked. A result outside the 64-bit Int
+-- v0.33.0 P6: Int arithmetic is checked. A result outside the 64-bit Int
 -- range fails as the classified NumericOverflow (the conformance fixture
 -- tests/conformance/int-overflow checks that failure); these cases pin the
 -- values just inside the range, the wrap* functions that keep wrap-around on
@@ -38,7 +38,7 @@ djb2 s =
 tests : List Test
 tests =
     [ Test.suite
-          "checked Int arithmetic (v0.32.6)"
+          "checked Int arithmetic (v0.33.0)"
           [ Test.test
                 "the edges of the range are exact"
                 (\_ ->

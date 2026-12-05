@@ -42,7 +42,7 @@ const timeTextZoneEnv = "SKY_TEST_TIME_TEXT_ZONE"
 // It used to set time.Local in this process. Every goroutine that calls
 // time.Now reads time.Local, and other tests leave goroutines behind (a
 // sqliteStore cleanup loop, a periodic job), so the write was a data race
-// under -race (v0.32.6, found by the config follow-up). A child process has
+// under -race (v0.33.0, found by the config follow-up). A child process has
 // its own time.Local, set once at start, so nothing here writes it.
 func inEveryProcessZone(t *testing.T, body func(t *testing.T, zone string)) {
 	t.Helper()

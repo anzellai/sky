@@ -7,7 +7,7 @@ import (
 
 // A Char Dict key is stored as its decimal code point ("97" is 'a'). A key
 // that is a number but not a code point is malformed, and decodes to the
-// zero value like any other malformed key. Before v0.32.6 it was cut to 32
+// zero value like any other malformed key. Before v0.33.0 it was cut to 32
 // bits: "4294967393" (2^32 + 97) decoded as 'a'.
 func TestDecodeDictKeyCharRefusesANumberThatIsNotACodePoint(t *testing.T) {
 	for _, s := range []string{"4294967393", "-1", "1114112"} {

@@ -297,7 +297,7 @@ func envInt64OrDefault(key string, def int64) int64 {
 //	                            VM / 200 serverless)
 //	SKY_TELEMETRY_RING_BYTES    in-memory ring cap (default 5 MiB)
 //
-// SKY_CONSOLE_HUB_TLS_INSECURE is gone (v0.32.6): it never turned TLS
+// SKY_CONSOLE_HUB_TLS_INSECURE is gone (v0.33.0): it never turned TLS
 // verification off (defaultHubTransport ignored it) and its warning claimed it
 // did. A hub with a private CA is reached over http:// on a private network,
 // or with the CA in the system trust store.

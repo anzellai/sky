@@ -18,7 +18,7 @@ type strictDbTyped struct {
 }
 
 // A raw Db.query row (SQLite) is a map of column to TEXT (Db.getField reads
-// it; a NULL is ""). Narrowed to a record (v0.32.6 P13): String fields read
+// it; a NULL is ""). Narrowed to a record (v0.33.0 P13): String fields read
 // as before, and an Int field is a CoerceFailure naming the column. It was
 // the Go zero, 0, whatever the row held: a silent wrong value.
 func TestStrictNarrowing_DbQueryRows(t *testing.T) {

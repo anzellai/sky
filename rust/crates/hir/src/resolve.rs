@@ -3804,7 +3804,7 @@ impl<'a> Resolver<'a> {
                     .map(|p| self.resolve_pattern(p))
                     .collect();
                 // An unqualified pattern head that names no constructor is
-                // `[E1001]` (v0.32.6), in every pattern position: a `case` arm,
+                // `[E1001]` (v0.33.0), in every pattern position: a `case` arm,
                 // a `let` destructure, a lambda or function parameter and a bind
                 // line. It used to resolve to nothing in silence, and only the
                 // exhaustiveness check (`[E3001]`) caught `LT -> …`, with a
@@ -5014,7 +5014,7 @@ impl<'a> Resolver<'a> {
         }
         if self.quiet == 0 {
             // A member a release removed names its replacement and guide
-            // (`Http.allowMetadata`, v0.32.6), as a `.sky` module's does.
+            // (`Http.allowMetadata`, v0.33.0), as a `.sky` module's does.
             let removed = crate::kernel::KERNEL_MODULES
                 .iter()
                 .filter(|(_, k)| *k == pseudo)

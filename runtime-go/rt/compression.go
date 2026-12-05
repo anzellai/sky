@@ -38,7 +38,7 @@ func Compression_gzip(inputArg any) any {
 }
 
 // compressionDefaultMaxBytes bounds what gunzip and zstdDecompress write
-// out (v0.32.6): 64 MiB. A small input can expand without bound (a
+// out (v0.33.0): 64 MiB. A small input can expand without bound (a
 // "decompression bomb"), so the reader stops one byte past the cap and the
 // call fails with InvalidInput, domain "compression", code "TooLarge".
 // `Compression.gunzipWith { maxBytes }` names another cap.

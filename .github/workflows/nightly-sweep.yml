@@ -34,7 +34,7 @@ concurrency:
   group: nightly-sweep-${{ github.ref }}
   cancel-in-progress: true
 
-# Least privilege (v0.32.6, P1a; CodeQL actions/missing-workflow-permissions):
+# Least privilege (v0.33.0, P1a; CodeQL actions/missing-workflow-permissions):
 # every job reads the repository and nothing else unless it says so itself
 # (ci-green and the ai-train jobs add `actions: read`).
 permissions:
@@ -563,7 +563,7 @@ jobs:
     if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["both", "harness-t3"]'), inputs.only) }}
     runs-on: ubuntu-latest
     # T3's ceiling is 90 min; these are app builds plus Postgres round-trips.
-    # v0.32.6 P16 adds the T3 gate oracle-deep (135 s on a developer workstation).
+    # v0.33.0 P16 adds the T3 gate oracle-deep (135 s on a developer workstation).
     timeout-minutes: 70
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -1005,7 +1005,7 @@ jobs:
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- leak-gate --profile soak
 
-  # Every supply-chain scan, every night, whatever changed (v0.32.6, P1a):
+  # Every supply-chain scan, every night, whatever changed (v0.33.0, P1a):
   # an advisory published today against an unchanged Cargo.lock or go.mod is
   # found the next morning, not at the next release. The same command as the
   # release gate (gate-supply-chain), plus the repository settings check.
@@ -1034,7 +1034,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/supply-chain.sh release
 
-  # The untrusted-input decoder fuzz targets (v0.32.6 P15a1,
+  # The untrusted-input decoder fuzz targets (v0.33.0 P15a1,
   # runtime-go/rt/fuzz_*_test.go), 10 min per target: the release's command
   # (gate-fuzz-1..3) with a longer SKY_FUZZ_TIME. A found crash is uploaded;
   # its input goes into rt/testdata/fuzz/<Target>/ with the fix.

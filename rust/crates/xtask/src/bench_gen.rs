@@ -394,7 +394,7 @@ mod tests {
         );
     }
 
-    // v0.32.6 P10b (38c351888): the generated `app` now ends with
+    // v0.33.0 P10b (38c351888): the generated `app` now ends with
     // `App.withPublicRpc [ … ]` and `App.withClientInput [ … ]` (the trust
     // gate, docs/skyspa/auto-split.md §7). Those two lines are the whole
     // difference against the previous digests (0x69f8_3a8e_2354_f178 and

@@ -2,7 +2,7 @@
 
 package rt
 
-// security_headers.go — the headers every response carries (v0.32.6).
+// security_headers.go — the headers every response carries (v0.33.0).
 //
 // securityHeaders fills in, on every route kind (a Sky.Live page and event,
 // a Sky.Http.Server route, `Server.api` / `Server.rpc`, a static mount, a

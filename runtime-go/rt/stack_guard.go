@@ -1,6 +1,6 @@
 package rt
 
-// stack_guard.go — the stack byte guard (v0.32.6 C4).
+// stack_guard.go — the stack byte guard (v0.33.0 C4).
 //
 // Go stops the whole process with `fatal error: stack overflow` when a
 // goroutine's stack passes its cap, and no `recover` sees it. A depth count

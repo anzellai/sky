@@ -1,4 +1,4 @@
-//! The v0.32.6 source lints in `lower/src/store_lint.rs`, pinned in both
+//! The v0.33.0 source lints in `lower/src/store_lint.rs`, pinned in both
 //! directions:
 //!
 //! * SQL text built at run time given to `Db.query`, `Db.exec` or
@@ -157,7 +157,7 @@ fn the_legacy_names_do_not_warn() {
     assert!(w.is_empty(), "{w:#?}");
 }
 
-/// A zero-argument binding is linted too (v0.32.6 P4 follow-up): `main = …`
+/// A zero-argument binding is linted too (v0.33.0 P4 follow-up): `main = …`
 /// is lowered on its own path, and the lints ran only from function
 /// lowering, so a deprecated hash or run-time SQL text written straight in
 /// `main` passed without a warning.

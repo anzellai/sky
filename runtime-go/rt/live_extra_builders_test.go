@@ -59,7 +59,7 @@ func TestLiveMaxBodyBytesBuilder(t *testing.T) {
 			t.Fatalf("Live.withMaxBodyBytes must beat a seed (the dead-builder fix); got %d", got)
 		}
 	})
-	// v0.32.6: the operator may only LOWER the code's limit.
+	// v0.33.0: the operator may only LOWER the code's limit.
 	t.Run("operator_only_lowers_the_builder", func(t *testing.T) {
 		resetEnvFor(t, suffix)
 		setOperator(suffix, "3000")

@@ -367,7 +367,7 @@ cookie =
 -- each. `resp.headers` shows them under "Set-Cookie", joined by a newline.
 --
 -- The name must be a token and the value printable ASCII with no space,
--- `"`, `,`, `;` or `\` (v0.32.6). A cookie that breaks this rule turns the
+-- `"`, `,`, `;` or `\` (v0.33.0). A cookie that breaks this rule turns the
 -- response into a 500, and the error is logged (`http.invalid-cookie`).
 -- Encode such a value first (`Encoding.urlEncode`).
 --
@@ -406,7 +406,7 @@ staticNotFound : String -> String -> Handler -> Route
 staticNotFound =
     Ffi.kernel "Server_staticNotFound"
 
--- ─── Request limits and security (v0.32.6) ────────────────────────────
+-- ─── Request limits and security (v0.33.0) ────────────────────────────
 -- | One file of a multipart request: the form `field` it came in, the
 -- `filename` the client sent (untrusted: never use it as a path), the
 -- `contentType` the client sent, its `size` in bytes, and the `path` of the
@@ -449,7 +449,7 @@ withMaxUpload =
 -- (a payment provider's callback, an identity provider's `form_post`
 -- callback). An [`api`] route refuses a POST, PUT, PATCH or DELETE that
 -- carries cookies and no `Authorization` header unless it comes from the
--- app's own origin (403, v0.32.6); this route takes it. Check the request's
+-- app's own origin (403, v0.33.0); this route takes it. Check the request's
 -- own signature in the handler: the browser's cookies prove nothing here.
 --
 --     Server.api "POST /auth/callback" handleCallback |> Server.crossSitePost
@@ -569,7 +569,7 @@ withHsts h s =
 
 
 -- | The `Content-Security-Policy` of the server's responses (`Std.Csp`).
--- Without it the strict `Csp.policy` is sent (v0.32.6); `Csp.off` sends none
+-- Without it the strict `Csp.policy` is sent (v0.33.0); `Csp.off` sends none
 -- (code only, `SKY_CSP=off` is ignored).
 --
 --     Server.settings |> Server.withCsp (Csp.policy |> Csp.allowScripts [ "https://cdn.jsdelivr.net" ])

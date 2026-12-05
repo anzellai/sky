@@ -3,7 +3,7 @@
 # Writes the browser JavaScript that the Go runtime carries as string
 # constants (the Sky.Live client liveClientJS, the console shell, the widget
 # islands, the Sky.Spa boot loader, the device AI worker, ...) out as .js
-# files, so CodeQL's JavaScript analysis can read it (v0.32.6, P1a). The
+# files, so CodeQL's JavaScript analysis can read it (v0.33.0, P1a). The
 # runtime is not changed: the files are written to a scratch directory.
 #
 # Every top-level `const` or `var` in a non-test .go file of runtime-go/rt

@@ -316,7 +316,7 @@ func TestConsoleQuietTelemetry_RecordsNoSpans(t *testing.T) {
 }
 
 // The return URL and the hint are request data placed in the login page; a
-// quote or a tag in them stays text (html.EscapeString since v0.32.6).
+// quote or a tag in them stays text (html.EscapeString since v0.33.0).
 func TestConsoleLogin_EscapesTheReturnURLAndHint(t *testing.T) {
 	page := renderConsoleLoginPage(consoleAuthModeToken, `/_sky/console/?q="><script>alert(1)</script>'`)
 	if strings.Contains(page, "<script>alert") || strings.Contains(page, `"><`) {

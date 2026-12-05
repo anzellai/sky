@@ -31,7 +31,7 @@ package rt
 //
 // <PREFIX>_ALLOWED_HOSTS (SKY_ALLOWED_HOSTS by default) adds names for a LAN
 // phone, a dev proxy (`app.test`) or Codespaces (`*.app.github.dev`). Before
-// v0.32.6 the value `*` turned the guard off; an env var may not weaken a
+// v0.33.0 the value `*` turned the guard off; an env var may not weaken a
 // security default, so `*` is now refused (logged once, the guard stays on).
 // List the names instead.
 //
@@ -72,9 +72,9 @@ var allowedHostsStarOnce sync.Once
 func allowedHostsStarRefusedOnce() {
 	StackGuard()
 	allowedHostsStarOnce.Do(func() {
-		logEmit(logLevelWarn, "warn", skyEnvName("ALLOWED_HOSTS")+"=* is refused since v0.32.6 "+
+		logEmit(logLevelWarn, "warn", skyEnvName("ALLOWED_HOSTS")+"=* is refused since v0.33.0 "+
 			"(an env var may not turn the loopback Host guard off): list the host names instead; "+
-			"see docs/migration/v0.32.md#allowed-hosts-star", nil)
+			"see docs/migration/v0.33.md#allowed-hosts-star", nil)
 	})
 }
 

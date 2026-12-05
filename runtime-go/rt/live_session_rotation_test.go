@@ -608,7 +608,7 @@ func TestSessionCookie_HostPrefixOnlyWhenSecure(t *testing.T) {
 		}
 	}
 
-	// v0.32.6: over HTTPS the __Host- cookie alone decides. A plain sky_sid
+	// v0.33.0: over HTTPS the __Host- cookie alone decides. A plain sky_sid
 	// (which a sibling subdomain or a plain-HTTP page can plant) is not
 	// adopted: the visitor gets a fresh __Host- session, and the plain
 	// cookie is expired.

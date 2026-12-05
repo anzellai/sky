@@ -61,9 +61,9 @@ const spaDefaultSessionLifetime = 30 * 24 * time.Hour
 // server setting, Spa_applyServerSettings), else 30 days. A value is a Go
 // duration (`720h`) or whole seconds.
 //
-// v0.32.6: the operator's SKY_SPA_SESSION_LIFETIME may only LOWER it
+// v0.33.0: the operator's SKY_SPA_SESSION_LIFETIME may only LOWER it
 // (spaSessionLifetimeLowerOnly). A longer session is a weaker one (a stolen
-// cookie works for longer), and before v0.32.6 the variable won outright, so
+// cookie works for longer), and before v0.33.0 the variable won outright, so
 // it could also raise the code's lifetime. Without a builder it may lower the
 // 30-day default, never raise it, like the other lower-only limits
 // (resolveLowerOnlyLimit).

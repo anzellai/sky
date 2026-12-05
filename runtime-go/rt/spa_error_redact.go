@@ -1,7 +1,7 @@
 package rt
 
 // spa_error_redact.go — the two kernels behind `Sky.Core.Error.redactForClient`
-// (v0.32.6). The policy itself is Sky source (sky-stdlib/Sky/Core/Error.sky):
+// (v0.33.0). The policy itself is Sky source (sky-stdlib/Sky/Core/Error.sky):
 // which kinds lose their message, which details are dropped. These kernels
 // answer the two questions Sky source cannot:
 //
@@ -74,7 +74,7 @@ const errorADTOwner = "sky:Sky.Core.Error.Error"
 // container is copied only when something in it changed. A Sky.Spa backend
 // runs it, with `Error.redactForClient`, over every value it encodes for the
 // client with a codec that does not redact by itself: the first-paint model
-// seed and an auto-derived record codec (spa_split.rs, v0.32.6). The wire
+// seed and an auto-derived record codec (spa_split.rs, v0.33.0). The wire
 // codec of an `Error` field redacts too (`SPA_ERROR_WIRE_CODEC`), and the two
 // never meet: a value goes through one encoder.
 func Error_redactDeep(redact any, value any) any {

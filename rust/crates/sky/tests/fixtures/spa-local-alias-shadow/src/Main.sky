@@ -56,7 +56,7 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withNotFound (\_ -> Ui.text "not found")
-        -- v0.32.6 (auto-split §7): no sign-in here, so the server Msgs are
+        -- v0.33.0 (auto-split §7): no sign-in here, so the server Msgs are
         -- public and the arms that read server-written fields take client input.
         |> App.withPublicRpc [ "Join" ]
         |> App.withClientInput [ "Join" ]

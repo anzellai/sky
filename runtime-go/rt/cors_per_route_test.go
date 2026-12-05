@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// v0.32.6: the origins a Middleware.withCors list names pass the API origin
+// v0.33.0: the origins a Middleware.withCors list names pass the API origin
 // check only on the route that list wraps. Before the fix they were recorded
 // process-wide, so an origin allowed on route A also drove a cookie-carrying
 // POST on route B.

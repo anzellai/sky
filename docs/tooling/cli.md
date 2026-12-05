@@ -951,7 +951,7 @@ and 64 more for each expression of the definition, with `[E2017]` "too complex t
 doubles at each step, which used to run without limit). For a correct but very
 large program, raise it with `--check-budget <steps>` on `sky build`, `sky
 check` and `sky run`; `0` restores the default. There is no environment
-variable for it (`docs/errors/E2017-type-too-complex.md`). *(v0.32.6+)*
+variable for it (`docs/errors/E2017-type-too-complex.md`). *(v0.33.0+)*
 
 When another process (a memory watchdog, `kill`) stops a build, sky says so. A
 child leg or `go build` stopped by a signal ends with a line such as `frontend
@@ -1081,7 +1081,7 @@ from a signed-out and a second signed-in session. It fails on an effect the
 honest request did not make, on any effect of a non-public route for a
 signed-out caller, and on another session's canary in a reply. `--iters` is
 the rounds per route (default 3), `--forge-budget <s>` the time budget (300).
-See [`testing.md`](testing.md#forged-requests--sky-fuzz---target-webapp---forge-v0326).
+See [`testing.md`](testing.md#forged-requests--sky-fuzz---target-webapp---forge-v0330).
 
 ## Configuration
 
@@ -1873,7 +1873,7 @@ Refreshed AGENTS.md (61204 → 67701 bytes)
   previous version saved as AGENTS.md.bak
 Refreshed CLAUDE.md (12918 → 13533 bytes)
   previous version saved as CLAUDE.md.bak
-(from sky v0.32.0 (70969ab3e))
+(from sky v0.33.0 (70969ab3e))
 ```
 
 ## Dev console

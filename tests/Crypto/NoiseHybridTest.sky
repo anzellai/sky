@@ -1,6 +1,6 @@
 module Crypto.NoiseHybridTest exposing (tests)
 
--- Std.Crypto.Noise hybrid mode (v0.32.6, #375): the IKhfs handshake with
+-- Std.Crypto.Noise hybrid mode (v0.33.0, #375): the IKhfs handshake with
 -- the X-Wing KEM, through the compiled Sky surface. A round trip on both
 -- suites, the message sizes, the protocol names, a hybrid side refused by a
 -- classical side in both directions, a different suite refused, and a

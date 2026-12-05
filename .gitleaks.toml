@@ -1,4 +1,4 @@
-# gitleaks configuration (v0.32.6, P1a). scripts/ci/supply-chain.sh runs
+# gitleaks configuration (v0.33.0, P1a). scripts/ci/supply-chain.sh runs
 # gitleaks with it: over the commit range per commit, over the whole history in
 # the release gate. The default rules apply (useDefault).
 #

@@ -742,7 +742,7 @@ func codecWitnessJust(w reflect.Value) reflect.Value {
 // codecExactNumber converts a decoded number to the field's Go type when the
 // conversion is exact, else it is a decode error: an int8 field does not take
 // 300 as 44, a uint field does not take -1 as 2^64-1, and a float32 field does
-// not take 1e300 as +Inf (numericNarrowingLoss, v0.32.6).
+// not take 1e300 as +Inf (numericNarrowingLoss, v0.33.0).
 func codecExactNumber(v reflect.Value, rt reflect.Type) (reflect.Value, error) {
 	if why := numericNarrowingLoss(v, rt); why != "" {
 		return reflect.Value{}, fmt.Errorf("Codec.auto: %v does not fit %s: %s", stackShallow(v.Interface()), rt, why)

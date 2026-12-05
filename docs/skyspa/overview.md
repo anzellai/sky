@@ -134,7 +134,7 @@ model field reaches the browser (the seed, the saved model, the RPC answers).
 A value that only server code uses (a server-side price, a fraud score, a
 token of another service) goes into one typed record per session:
 `App.withSessionState (Session.state codec fresh)`, read with `Session.get`
-and changed with `Session.update` in server arms (v0.32.6). See
+and changed with `Session.update` in server arms (v0.33.0). See
 [session-state.md](session-state.md).
 
 ## The server boundary — generated, with an explicit low-level form
@@ -457,7 +457,7 @@ retry code and no network banner (v0.27.3, `runtime-go/rt/spa_retry.go`).
   client treats it as transient and re-sends it after the `Retry-After`. The
   build carries the policy into the backend's boot (the argument must be a
   value the backend can compute). `SKY_ADMISSION_RPC_LIMIT` /
-  `SKY_ADMISSION_API_LIMIT` may only lower the limits (v0.32.6). The limits are fixed: an
+  `SKY_ADMISSION_API_LIMIT` may only lower the limits (v0.33.0). The limits are fixed: an
   adaptive limit is not provided.
 - **Protecting a recovering server.** A retry token bucket per origin (10
   tokens; a failure costs 1, a success refunds 0.1; below 5 no automatic
@@ -612,7 +612,7 @@ in `localStorage`, where the next user of that browser profile can read it with
 the developer tools (the app never shows it to them). Keep sensitive data in
 server state, not in client scratch fields, if the app runs on shared machines.
 
-**Which field is the session (v0.32.6).** Name it in code:
+**Which field is the session (v0.33.0).** Name it in code:
 
 ```elm
 app
@@ -679,7 +679,7 @@ on the user's machine → **untrusted**. Therefore, unavoidably:
 - Sky's typed secrets (`Auth.signToken` takes `String`, never `any`) and the
   production gate carry over unchanged.
 
-### Errors the server sends to the client (v0.32.6)
+### Errors the server sends to the client (v0.33.0)
 
 An `Error` that a server branch sends to the client (a `Result Error a` in a
 Msg, an `Error` field the branch writes, an `Error` inside a record the

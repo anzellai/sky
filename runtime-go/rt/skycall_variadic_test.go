@@ -1,6 +1,6 @@
 package rt
 
-// A variadic kernel taken as a value (v0.32.6). `Http.request` is the kernel
+// A variadic kernel taken as a value (v0.33.0). `Http.request` is the kernel
 // `Http_request(firstArg any, rest ...any) any`: its Sky arity is its one
 // fixed parameter. Used first-class (`Task.andThen Http.request`), SkyCall
 // curried it for a second argument and handed the Task interpreter a

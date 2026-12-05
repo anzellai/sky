@@ -2,7 +2,7 @@
 
 package rt
 
-// config_code_first_test.go — the code-only security settings (v0.32.6).
+// config_code_first_test.go — the code-only security settings (v0.33.0).
 //
 // A setting that widens what telemetry records, or turns CSRF off, is taken
 // from a Sky.Config builder only. An operator env value may narrow it (or turn

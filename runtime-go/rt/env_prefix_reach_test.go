@@ -1,7 +1,7 @@
 package rt
 
 // Defect 4 regression — a project with `[env] prefix` could not reach
-// `SKY_LIVE_FRAME_ANCESTORS` at all. (v0.32.6: the setting is code only now,
+// `SKY_LIVE_FRAME_ANCESTORS` at all. (v0.33.0: the setting is code only now,
 // App.withFrameAncestors; the env name is ignored under any prefix.)
 //
 // `crossOriginIframeMode()` read raw `os.Getenv("SKY_LIVE_FRAME_ANCESTORS")`.
@@ -34,7 +34,7 @@ func withPrefix(t *testing.T, prefix string) func() {
 	return func() { SetEnvPrefix(prev) }
 }
 
-// v0.32.6: who may frame the app is code only (App.withFrameAncestors). The
+// v0.33.0: who may frame the app is code only (App.withFrameAncestors). The
 // env name is ignored under any prefix, and the builder turns iframe mode on.
 func TestCrossOriginIframeMode_EnvIgnoredUnderAnyPrefix(t *testing.T) {
 	restorePrefix := withPrefix(t, "FENCE")

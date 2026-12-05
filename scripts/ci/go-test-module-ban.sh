@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Test-only Go modules never reach a shipped package (v0.32.6, P1a).
+# Test-only Go modules never reach a shipped package (v0.33.0, P1a).
 #
 # runtime-go/go.mod requires miniredis (an in-memory Redis for the store and
 # broker tests), and through it gopher-lua. Both are test tools: a non-test

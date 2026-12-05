@@ -296,7 +296,7 @@ type tokenBucket struct {
 // rateLimiter is one named limiter. Its buckets are a bounded LRU
 // (rate_keys.go): at most rateLimitMaxKeys keys, and a key idle long enough
 // to have refilled is swept (a fresh bucket is full, so dropping it changes
-// no answer). Before v0.32.6 the map kept every key it ever saw.
+// no answer). Before v0.33.0 the map kept every key it ever saw.
 type rateLimiter struct {
 	buckets    *boundedKeys[tokenBucket]
 	capacity   float64

@@ -1,4 +1,4 @@
-# cargo-deny configuration for the Sky compiler workspace (v0.32.6, P1a).
+# cargo-deny configuration for the Sky compiler workspace (v0.33.0, P1a).
 # scripts/ci/supply-chain.sh runs `cargo deny check advisories bans licenses
 # sources` with it: per commit when a dependency file changes, and always in
 # the release gate (gate-supply-chain) and the nightly sweep.

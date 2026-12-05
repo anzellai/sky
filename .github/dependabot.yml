@@ -2,7 +2,7 @@
 # every_action_is_pinned_to_a_commit_sha). Dependabot proposes each new
 # release as a PR that moves the SHA and the `# vN` comment together.
 #
-# v0.32.6 (P1a) adds the dependency ecosystems the release ships: the Go
+# v0.33.0 (P1a) adds the dependency ecosystems the release ships: the Go
 # runtime and tools, the Rust compiler's Cargo.lock, the npm lock of the
 # browser test tooling, and both Dockerfiles' base images (pinned by digest).
 # Dependabot security updates are switched on in the repository settings

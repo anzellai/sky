@@ -297,7 +297,7 @@ pub const MIGRATIONS: &[MigrationEntry] = &[
         detail: "|> Sky.Config.withTelemetryQueryKeys [ \"page\", \"sort\" ]",
         kind: MigrationKind::BornInCode,
     },
-    // Born in code (v0.32.6): what telemetry records of a URL and of a client
+    // Born in code (v0.33.0): what telemetry records of a URL and of a client
     // address. Code only; the env may only narrow them
     // (runtime-go/rt/telemetry_url.go telemetryCodeSetting).
     MigrationEntry {
@@ -336,7 +336,7 @@ pub fn migration_hint(present: &[(String, String, String)]) -> Option<String> {
     let mut removed: Vec<(&str, &str, &str, &'static MigrationEntry)> = Vec::new();
 
     for (section, key, value) in present {
-        // `[security] csrf` is ignored since v0.32.6 (build.rs
+        // `[security] csrf` is ignored since v0.33.0 (build.rs
         // `ignored_config_key_warnings` names `withCsrf False`), so it is not
         // "applied as a default" as this list says of every moved key.
         if section == "security" && key == "csrf" {
@@ -595,7 +595,7 @@ mod tests {
         ] {
             assert!(hint.contains(want), "missing {want:?}:\n{hint}");
         }
-        // `[security] csrf` is ignored since v0.32.6: the build's own warning
+        // `[security] csrf` is ignored since v0.33.0: the build's own warning
         // names `withCsrf False`, and this list (which says a moved key "still
         // runs as a default") leaves it out.
         assert!(

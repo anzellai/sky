@@ -549,7 +549,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Kx", "secretKeyToBase64", "rt.Kx_secretKeyToBase64"),
     ("Kx", "publicKeyFromBytes", "rt.Kx_publicKeyFromBytes"),
     ("Kx", "publicKeyToBytes", "rt.Kx_publicKeyToBytes"),
-    // v0.32.6: Std.Crypto.Kx.Hybrid (X-Wing), in the Kx kernel family.
+    // v0.33.0: Std.Crypto.Kx.Hybrid (X-Wing), in the Kx kernel family.
     ("Kx", "hybridGenerate", "rt.Kx_hybridGenerate"),
     ("Kx", "hybridPublicKey", "rt.Kx_hybridPublicKey"),
     ("Kx", "hybridEncapsulate", "rt.Kx_hybridEncapsulate"),
@@ -564,7 +564,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Noise", "responder", "rt.Noise_responder"),
     ("Noise", "initiatorSuite", "rt.Noise_initiatorSuite"),
     ("Noise", "responderSuite", "rt.Noise_responderSuite"),
-    // v0.32.6: the hybrid IKhfs handshake (X-Wing KEM), #375.
+    // v0.33.0: the hybrid IKhfs handshake (X-Wing KEM), #375.
     ("Noise", "initiatorHybrid", "rt.Noise_initiatorHybrid"),
     ("Noise", "responderHybrid", "rt.Noise_responderHybrid"),
     ("Noise", "writeMessage", "rt.Noise_writeMessage"),
@@ -698,7 +698,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Http", "get", "rt.Http_get"),
     ("Http", "post", "rt.Http_post"),
     ("Http", "request", "rt.Http_request"),
-    // v0.32.6: the stdlib-only metadata path (Std.Ai.Cloud.Google,
+    // v0.33.0: the stdlib-only metadata path (Std.Ai.Cloud.Google,
     // Std.Ai.Store). No `Sky.Core.Http` name exposes it.
     ("Egress", "requestMetadata", "rt.Egress_requestMetadata"),
     ("Http", "parseQuery", "rt.Http_parseQuery"),

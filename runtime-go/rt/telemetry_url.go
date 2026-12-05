@@ -29,7 +29,7 @@ package rt
 //   - A client IP is anonymised (the last IPv4 octet, the last 80 bits of an
 //     IPv6 address), the rule Std.Analytics already applies.
 //
-// Widening what telemetry records is code only (v0.32.6). The settings below
+// Widening what telemetry records is code only (v0.33.0). The settings below
 // are honoured when a Sky.Config builder wrote them (ApplyConfig, the
 // procenv "Applied" layer); an operator env value that would record MORE is
 // logged once and ignored, because the env may only narrow a privacy default:
@@ -152,9 +152,9 @@ func telemetryEnvIgnoredOnce(name string) {
 		return
 	}
 	logEmit(logLevelWarn, "warn", name+" in the environment asks telemetry to record more than the code allows; "+
-		"that part is ignored. Recording more is code only since v0.32.6 (Sky.Config.withTelemetryUrl, "+
+		"that part is ignored. Recording more is code only since v0.33.0 (Sky.Config.withTelemetryUrl, "+
 		"withTelemetryClientIp, withTelemetryQueryKeys); the env may only narrow it. "+
-		"See docs/migration/v0.32.md#telemetry-code-only", nil)
+		"See docs/migration/v0.33.md#telemetry-code-only", nil)
 }
 
 // telemetryURLModeNow is the URL mode: redacted unless the code chose path or

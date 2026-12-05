@@ -347,7 +347,7 @@ pub static GATES: &[Gate] = &[
                 to: "add 1 2",
             },
         }, Mutation {
-            // v0.32.6: the head-only check counted a tuple head as covering,
+            // v0.33.0: the head-only check counted a tuple head as covering,
             // so `( True, _ ) | ( _, True )` passed. Restore that in the
             // usefulness engine; the `case_*.sky` tuple fixtures go unrejected.
             id: "reject.tuple-covers",
@@ -524,7 +524,7 @@ pub static GATES: &[Gate] = &[
         ]),
         body: bodies::spa_diff_fuzz,
     },
-    // v0.32.6 P15b: the ill-typed generator. Each welltyped program and one
+    // v0.33.0 P15b: the ill-typed generator. Each welltyped program and one
     // by-construction ill-typed mutation of it; the program must be accepted
     // and the mutant rejected with the class's code (`crate::illtyped`).
     Gate {
@@ -569,7 +569,7 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::illtyped_deep,
     },
-    // v0.32.6 P16: the partial reference oracle for the pure core
+    // v0.33.0 P16: the partial reference oracle for the pure core
     // (`crate::oracle`, docs/tooling/oracle.md). A small-step HIR evaluator
     // states each in-subset program's value or classified failure; the gate
     // builds the same module with the compiler and runs the Go.
@@ -615,7 +615,7 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::oracle_deep,
     },
-    // v0.32.6 P15b: forged RPCs against the built Sky.Spa backend.
+    // v0.33.0 P15b: forged RPCs against the built Sky.Spa backend.
     Gate {
         name: "spa-forge",
         tier: Tier::T1,
@@ -710,7 +710,7 @@ pub static GATES: &[Gate] = &[
                 // and the v0.30.0 breaker surface (+2 cases, 894 → 896),
                 // and the v0.31.0 i18n surface (+2 cases, 896 → 898),
                 // and the v0.32.0 let_bind stratum and bind-line defects
-                // (+150 cases, 898 → 1048), and the v0.32.6 X-Wing hybrid KEM
+                // (+150 cases, 898 → 1048), and the v0.33.0 X-Wing hybrid KEM
                 // surface (+2 cases, 1048 → 1050).
                 from: "n_min = 1050",
                 to: "n_min = 1051",
@@ -1523,7 +1523,7 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::periodic_loops_recover_per_cycle,
     },
-    // ---- v0.32.6 C4: the runtime's stack guards are complete --------------
+    // ---- v0.33.0 C4: the runtime's stack guards are complete --------------
     Gate {
         name: "runtime-stack-guards",
         tier: Tier::T1,
@@ -1550,7 +1550,7 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::stack_guard_lint,
     },
-    // ---- v0.32.6 P15a1: the untrusted-input decoder fuzz targets ----------
+    // ---- v0.33.0 P15a1: the untrusted-input decoder fuzz targets ----------
     Gate {
         name: "fuzz-decoder-seeds",
         tier: Tier::T1,
@@ -1575,7 +1575,7 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::fuzz_decoder_seeds,
     },
-    // ---- v0.32.6 P13: strict runtime narrowing at the floor (doc 14 §9.9) ----
+    // ---- v0.33.0 P13: strict runtime narrowing at the floor (doc 14 §9.9) ----
     Gate {
         name: "strict-runtime-narrowing",
         tier: Tier::T1,

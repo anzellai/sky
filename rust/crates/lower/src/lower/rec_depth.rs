@@ -1,4 +1,4 @@
-//! The recursion depth guard (v0.32.6 P6b).
+//! The recursion depth guard (v0.33.0 P6b).
 //!
 //! Go has no tail calls, and a goroutine's stack is capped (1 GB on 64-bit).
 //! Past the cap the Go runtime stops the whole process with `fatal error:
@@ -42,7 +42,7 @@
 //! function value is not counted; it is bounded in bytes instead: the twin's
 //! `rt.RecGuard` measures the stack every 64 levels and at depth 0, and
 //! [`guard_stack`] puts `rt.StackGuard` in every frame that calls a function
-//! value or hands one to Go code (v0.32.6 C4, `runtime-go/rt/stack_guard.go`,
+//! value or hands one to Go code (v0.33.0 C4, `runtime-go/rt/stack_guard.go`,
 //! docs/KNOWN_LIMITATIONS.md #11).
 //!
 //! The rewrite adds no narrowing (no `Coerce` node): the twin has the same
@@ -594,7 +594,7 @@ fn rewrite(e: &mut GoExpr, target: &dyn Fn(&str, usize) -> Option<String>) {
     })
 }
 
-// ---- the stack byte guard (v0.32.6 C4) -------------------------------------
+// ---- the stack byte guard (v0.33.0 C4) -------------------------------------
 
 /// The runtime's stack byte check (`runtime-go/rt/stack_guard.go`).
 pub(crate) const STACK_GUARD: &str = "rt.StackGuard";
@@ -686,7 +686,7 @@ pub(crate) fn guard_stack(items: &mut Vec<GoItem>) {
     plan.apply(items);
 }
 
-// ---- leaf twins (v0.32.6 C4 perf) -----------------------------------------
+// ---- leaf twins (v0.33.0 C4 perf) -----------------------------------------
 //
 // `step f x = f (f x)` calls its function parameter, so it opens with
 // `rt.StackGuard()`. The guard costs about 2 ns, and the call to it makes the

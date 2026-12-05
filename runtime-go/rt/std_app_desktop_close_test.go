@@ -5,7 +5,7 @@ package rt
 import "testing"
 
 // A desktop app's window closes when its Live server stops (SIGTERM,
-// SIGINT, SIGHUP). Before v0.32.6 the server drained and the window stayed
+// SIGINT, SIGHUP). Before v0.33.0 the server drained and the window stayed
 // open on a dead page, so the process never exited and a second signal or
 // SIGKILL was needed.
 func TestDesktopWindowClosesOnceWhenTheServerStops(t *testing.T) {

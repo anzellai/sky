@@ -200,7 +200,7 @@ func TestRpcGuard_PublicURLHonoured(t *testing.T) {
 	}
 }
 
-// v0.32.6: the public origin is read through publicOrigin (one exact https
+// v0.33.0: the public origin is read through publicOrigin (one exact https
 // origin). A list is refused (logged), so no Origin passes on it; the default
 // port of the one origin is dropped.
 func TestRpcGuard_PublicURLListAndDefaultPort(t *testing.T) {

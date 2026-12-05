@@ -2,7 +2,7 @@
 
 package rt
 
-// Std.Auth hardening (v0.32.6): Argon2id by default with automatic rehash,
+// Std.Auth hardening (v0.33.0): Argon2id by default with automatic rehash,
 // one refusal for unknown / wrong / disabled, a dummy verify on the unknown
 // path, sign-in limits, the bcrypt cost floor, and the Argon2id memory gate.
 

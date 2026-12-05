@@ -1,7 +1,7 @@
 package rt
 
 // gate_goroutine_test.go — every goroutine the runtime starts recovers a
-// panic (v0.32.6 P15a2).
+// panic (v0.33.0 P15a2).
 //
 // A panic that unwinds to the top of a goroutine ends the whole Go process,
 // whatever the goroutine that started it does: Go has no cross-goroutine

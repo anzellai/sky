@@ -17,7 +17,7 @@ use ty::reject_corpus::{evaluate_modules, load_stdlib};
 /// (`routed_page_type.sky`, the routed page type rule). **3 since v0.30.0**
 /// (`routed_page_on_navigate.sky`, the `withOnNavigate` page rule). **4 since
 /// v0.30.0** (`routed_page_unused_carrier.sky`, the tie per served app).
-/// **8 since v0.32.6** (the four exhaustive `case_*.sky` matches of Maranget
+/// **8 since v0.33.0** (the four exhaustive `case_*.sky` matches of Maranget
 /// usefulness: `Step`, a user `Order`, `Just _` and lists, literals with a
 /// default and a `case` in a lambda in a `let`).
 const EXPECTED_ACCEPT_FILES: usize = 10;

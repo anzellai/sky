@@ -322,7 +322,7 @@ func TestStatusCapture_FlushPassthrough(t *testing.T) {
 
 // ─── Client IP extraction ─────────────────────────────────────
 //
-// v0.32.6: the client address is clientIPOf (client_ip.go). A forwarded
+// v0.33.0: the client address is clientIPOf (client_ip.go). A forwarded
 // address counts only from a trusted proxy; client_ip_test.go has the table.
 
 func TestClientIP_XForwardedForIgnoredFromUntrustedPeer(t *testing.T) {

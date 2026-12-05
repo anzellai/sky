@@ -3,7 +3,7 @@
 package rt
 
 // request_cookies.go — the cookies a Sky handler sees, and the Sky.Spa
-// session cookie name on HTTPS (v0.32.6).
+// session cookie name on HTTPS (v0.33.0).
 //
 // SKY.SPA ON HTTPS. The Sky.Spa session token travels in `__Host-sky_spa`
 // when the cookie is Secure (HTTPS, a TLS proxy, or the production gate:

@@ -1,6 +1,6 @@
 // crypto_xwing.go — Std.Crypto.Kx.Hybrid: the X-Wing hybrid KEM
 // (draft-connolly-cfrg-xwing-kem-11), ML-KEM-768 + X25519 combined with
-// SHA3-256 (v0.32.6).
+// SHA3-256 (v0.33.0).
 //
 // Every primitive is Go's standard library: crypto/mlkem (FIPS 203),
 // crypto/ecdh (X25519, RFC 7748) and crypto/sha3 (FIPS 202). This file only

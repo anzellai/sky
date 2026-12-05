@@ -1,6 +1,6 @@
 package rt
 
-// coerce_strict_test.go — v0.32.6 P13: strict runtime narrowing.
+// coerce_strict_test.go — v0.33.0 P13: strict runtime narrowing.
 //
 // The runtime narrowers rebuild a record from a map (a JSON object, a
 // Db.query row) or from another struct, and narrow container payloads. They

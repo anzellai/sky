@@ -1,7 +1,7 @@
 package rt
 
-// rec_depth.go — the recursion depth counters (v0.32.6 P6b), the companion
-// of the stack byte guard (stack_guard.go, v0.32.6 C4).
+// rec_depth.go — the recursion depth counters (v0.33.0 P6b), the companion
+// of the stack byte guard (stack_guard.go, v0.33.0 C4).
 //
 // Go has no tail calls. A Sky function that recurses in a NON-tail position
 // (`x + sum rest`, `"(" ++ render c ++ ")"`) uses one Go frame per level, and

@@ -165,7 +165,7 @@ func securifyCookieLine(r *http.Request, line string) string {
 	return line + "; Secure"
 }
 
-// ── Cookie name and value rules (v0.32.6) ─────────────────────────────
+// ── Cookie name and value rules (v0.33.0) ─────────────────────────────
 //
 // `Server.withCookie` / `addCookie` used to put the name and value into the
 // Set-Cookie line as they came. A value with `;` added attributes of the

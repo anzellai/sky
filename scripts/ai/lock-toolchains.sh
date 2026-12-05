@@ -12,7 +12,7 @@
 # so running the script again gives the same lock. `--upgrade` makes the
 # result depend only on the `.in` file and the cut-off, never on the pins of
 # the lock already on disk (uv keeps those by default, so a moved cut-off
-# alone changed nothing before v0.32.6). The runtime installs a lock
+# alone changed nothing before v0.33.0). The runtime installs a lock
 # with `uv pip sync --require-hashes --only-binary :all:`, and
 # runtime-go/rt/ai_toolchain_test.go checks the lock policy (every line
 # hashed, no URL, VCS or editable requirement, no AGPL Unsloth Studio).

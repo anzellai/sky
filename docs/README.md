@@ -14,7 +14,7 @@ plans, audits, the retired compilers) is in [`history/`](history/).
 * [`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md): current gotchas and
   workarounds.
 * [`migration/`](migration/): what changes between minors (`v0.27.md`,
-  `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`), as loud, loud at run time and silent.
+  `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`), as loud, loud at run time and silent.
   `direct-send.md` is the unreleased change to Sky.Live direct-send
   (`App.withDirectSend`).
 * [`sky-toml.md`](sky-toml.md): every `sky.toml` key and environment variable.
@@ -66,9 +66,9 @@ images on the server, v0.29.0) and `Std.Qr`.
 
 **Security and money.** `Std.Auth`; `Std.Csp` (the Content-Security-Policy
 for `App.withCsp`) and `Std.Hsts` (the Strict-Transport-Security header for
-`App.withHsts`), v0.32.6; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
-`Std.Crypto.Kx.Hybrid` (the post-quantum hybrid X-Wing KEM, v0.32.6, see
-[stdlib.md](stdlib.md#stdcryptokxhybrid--post-quantum-hybrid-key-encapsulation-v0326)),
+`App.withHsts`), v0.33.0; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
+`Std.Crypto.Kx.Hybrid` (the post-quantum hybrid X-Wing KEM, v0.33.0, see
+[stdlib.md](stdlib.md#stdcryptokxhybrid--post-quantum-hybrid-key-encapsulation-v0330)),
 `Std.Crypto.Kdf`, `Std.Crypto.Noise` and `Std.Crypto.Cpace`; `Std.Decimal` and
 `Std.Money`.
 

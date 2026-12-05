@@ -1,6 +1,6 @@
 module Std.Db.UpdateByIdOnlyTest exposing (tests)
 
--- Std.Db.updateByIdOnly (v0.32.6): an update from request data writes only
+-- Std.Db.updateByIdOnly (v0.33.0): an update from request data writes only
 -- the columns the code allows, so a client cannot change `role`.
 
 import Sky.Core.Prelude exposing (..)

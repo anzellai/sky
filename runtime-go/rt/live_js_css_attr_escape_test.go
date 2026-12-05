@@ -2,7 +2,7 @@ package rt
 
 // live_js_css_attr_escape_test.go — the browser clients build CSS attribute
 // selectors ([sky-id="…"], tag[name="…"]) from values they do not control
-// (a sky-id from a server patch, a form control's name). Before v0.32.6 they
+// (a sky-id from a server patch, a form control's name). Before v0.33.0 they
 // escaped `"` but not `\` (CodeQL js/incomplete-sanitization): a value
 // ending in `\` escaped the closing quote, so `[sky-id="a\"]` matched the
 // wrong element or threw a SyntaxError that dropped the patch. Every such

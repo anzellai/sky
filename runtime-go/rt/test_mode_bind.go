@@ -2,7 +2,7 @@
 
 package rt
 
-// test_mode_bind.go — test mode serves on loopback only (v0.32.6).
+// test_mode_bind.go — test mode serves on loopback only (v0.33.0).
 //
 // Test mode (SKY_TEST_MODE) turns on test seams: a seeded Random and Uuid
 // (with SKY_TEST_SEED), a fixed clock, mocked outbound HTTP and a bcrypt cost

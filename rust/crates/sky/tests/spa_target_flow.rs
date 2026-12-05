@@ -221,7 +221,7 @@ main =
 /// Fix 7 — a model field whose type `Codec.auto` cannot round-trip through the
 /// SSR model embed (the opaque `Secret`) must be caught at BUILD time, naming
 /// the field + its type, not left to a runtime console.error + a silent
-/// fall-back to `init`. Since v0.32.6 it is a build ERROR, not a warning: the
+/// fall-back to `init`. Since v0.33.0 it is a build ERROR, not a warning: the
 /// first paint would write the secret into the page. Build the Secret-model app
 /// `--target web:app` and assert the build fails, names the field, and points
 /// at `App.withSessionState`. RED before the fix: silent.

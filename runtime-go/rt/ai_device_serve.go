@@ -569,7 +569,7 @@ func aiDeviceCallPath(p string) string {
 
 // aiDeviceRate is the device fallback call limit: aiDeviceCallsPerMinute
 // calls per key in a sliding minute. The keys are a bounded LRU (rate_keys.go)
-// with an idle sweep: before v0.32.6 every call walked the whole map to
+// with an idle sweep: before v0.33.0 every call walked the whole map to
 // expire old keys, which a flood of new keys made slow as well as large.
 type aiDeviceRate struct {
 	hits *boundedKeys[[]time.Time]

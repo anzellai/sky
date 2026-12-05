@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# CycloneDX SBOMs of what a Sky release ships (v0.32.6, P1a):
+# CycloneDX SBOMs of what a Sky release ships (v0.33.0, P1a):
 #
 #   sbom-sky-compiler.cdx.json  the `sky` binary's Rust crates (cargo cyclonedx
 #                               over rust/crates/sky, normal dependencies)

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// gosec G115 (v0.32.6): an OTLP timestamp is a uint64 of nanoseconds. A value
+// gosec G115 (v0.33.0): an OTLP timestamp is a uint64 of nanoseconds. A value
 // past math.MaxInt64 (a buggy or hostile exporter) used to wrap to a negative
 // int64 and land the item in 1677. It is clamped to the latest representable
 // instant instead.

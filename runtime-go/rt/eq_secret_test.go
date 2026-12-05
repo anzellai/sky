@@ -1,6 +1,6 @@
 package rt
 
-// v0.32.6: Sky `==` on a Secret compares the bytes in constant time, at run
+// v0.33.0: Sky `==` on a Secret compares the bytes in constant time, at run
 // time, whatever shape holds the secret. [E2018] refuses the common shapes at
 // compile time, but an unannotated generic wrapper (`same a b = a == b` used
 // through `List.map2`) reaches the runtime with a Secret the checker never

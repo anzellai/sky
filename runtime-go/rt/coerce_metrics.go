@@ -5,7 +5,7 @@ package rt
 // record rebuilds narrowMapToStruct / narrowStructToStruct, plus the
 // emitted field read rt.Field).
 //
-// v0.32.6 P13 made the narrowers strict: a branch that used to hand back a
+// v0.33.0 P13 made the narrowers strict: a branch that used to hand back a
 // wrong value (a zero for a missing record field, a zero for a null in a
 // non-Maybe slot, the payload of an Ok/Just in a slot that is not a
 // container, a value dropped because it did not narrow) now fails with a
@@ -64,7 +64,7 @@ const (
 	// Unit. Stays lenient: nil IS that value.
 	coerceNilNillable
 	// coerceAsUnwrap: an Ok / Just reached an As* helper (AsString, AsInt,
-	// AsList, …), which used to take its payload. Refused since v0.32.6
+	// AsList, …), which used to take its payload. Refused since v0.33.0
 	// (doc 14 §9.9).
 	coerceAsUnwrap
 	// coerceOkWrap: ResultCoerce read a value that is not a Result as `Ok`.
@@ -241,7 +241,7 @@ func coerceReportSummary() []string {
 }
 
 // strictContainerElem prepares one element of a list or map for narrowing
-// into elemTy (v0.32.6 P13). An Ok / Just is not its payload unless the slot
+// into elemTy (v0.33.0 P13). An Ok / Just is not its payload unless the slot
 // is itself a container or `any`; a nil is Nothing for a Maybe slot, the nil
 // for a slot whose zero is nil, and refused for any other slot. It returns
 // the value to narrow, or nil for "leave the slot at its zero". `where` names
@@ -296,7 +296,7 @@ func narrowTupleField(dst, srcF reflect.Value, target string, i int) {
 }
 
 // setContainerPayload narrows one payload (a Just / Ok / Err payload, a list
-// element, a map value) into dst, strictly (v0.32.6 P13): a nil is Nothing
+// element, a map value) into dst, strictly (v0.33.0 P13): a nil is Nothing
 // for a Maybe slot, the nil for a slot whose zero is nil, and refused for any
 // other slot; a value that does not narrow is refused, never left at the
 // slot's zero. `where` names the payload in the failure.

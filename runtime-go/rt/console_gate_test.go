@@ -2,7 +2,7 @@
 
 package rt
 
-// console_gate_test.go — consoleMustGate (v0.32.6, P5): the open dev console
+// console_gate_test.go — consoleMustGate (v0.33.0, P5): the open dev console
 // and /_sky/metrics are for a loopback bind outside production only. A
 // development ENV names how the app behaves, not who can reach it.
 

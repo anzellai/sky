@@ -1,4 +1,4 @@
-# OSV-Scanner configuration (v0.32.6, P1a). scripts/ci/supply-chain.sh passes
+# OSV-Scanner configuration (v0.33.0, P1a). scripts/ci/supply-chain.sh passes
 # it to osv-scanner, and govulncheck reads the same [[IgnoredVulns]] list (Go
 # advisories carry their GO- id in OSV), so one file holds every Go and OSV
 # exception.

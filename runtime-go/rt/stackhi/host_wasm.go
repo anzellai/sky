@@ -4,7 +4,7 @@ package stackhi
 
 import "runtime"
 
-// The host stack on wasm (v0.32.6).
+// The host stack on wasm (v0.33.0).
 //
 // On wasm every Go call is also a call of the host engine (V8 in Node and
 // Chrome, SpiderMonkey, JavaScriptCore, wasmtime), so a Go recursion uses two

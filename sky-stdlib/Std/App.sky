@@ -1164,7 +1164,7 @@ withEmbedded (App a) =
 -- request (and reads the live stream with `fetch`), no session cookie is set,
 -- and the server stores only a hash of the token. The header is also the CSRF
 -- defence. A full page reload starts a new session, because a navigation
--- cannot carry a header. It is set in code only: since v0.32.6 the operator
+-- cannot carry a header. It is set in code only: since v0.33.0 the operator
 -- variable `SKY_LIVE_SESSION_TRANSPORT` is ignored (and logged).
 --
 -- Only the `web` / `tablet` targets (Sky.Live) read this. The `web:app`
@@ -1339,7 +1339,7 @@ directSendOf_ o =
             []
 
 
--- ─── Security builders (v0.32.6) ──────────────────────────────────────
+-- ─── Security builders (v0.33.0) ──────────────────────────────────────
 --
 -- Each builder below sets one security setting of the server. They hold for
 -- every web target: Sky.Live (`web`, `tablet`, `desktop`) and the backend of
@@ -1418,7 +1418,7 @@ withHsts h appVal =
 
 
 -- | The `Content-Security-Policy` of every response (`Std.Csp`). Without it
--- the app sends the strict `Csp.policy`, in every mode (v0.32.6). Add the
+-- the app sends the strict `Csp.policy`, in every mode (v0.33.0). Add the
 -- hosts the app loads from:
 --
 --     app |> App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])
@@ -1445,7 +1445,7 @@ withFrameAncestors origins appVal =
 
 -- | The one origin that may show the Sky Console in a frame
 -- (`scheme://host[:port]`). Without it the console may not be framed. It is
--- code only: `SKY_CONSOLE_EMBED_ORIGIN` is not read (v0.32.6).
+-- code only: `SKY_CONSOLE_EMBED_ORIGIN` is not read (v0.33.0).
 --
 --     app |> App.withConsoleEmbedOrigin "https://ops.example.com"
 withConsoleEmbedOrigin : String -> App fallback seed page model msg key -> App fallback seed page model msg key

@@ -6,7 +6,7 @@ import (
 	"reflect"
 )
 
-// ─── Exact numeric narrowing at a typed boundary (v0.32.6) ───────────────
+// ─── Exact numeric narrowing at a typed boundary (v0.33.0) ───────────────
 //
 // rt.Coerce, coerceInner and narrowReflectValue bridge two numeric Go types
 // (int64 from a kernel into an int slot, a float64 into an int slot) with

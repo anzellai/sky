@@ -6,7 +6,7 @@ module Domain exposing (Message, messageCodec, messageListCodec, room)
 -- codec, one wire shape, no drift.
 --
 -- It is used on BOTH sides of the real-time push, through the typed topic
--- `room` (`PubSub.topic`, v0.32.6):
+-- `room` (`PubSub.topic`, v0.33.0):
 --   * the SERVER publishes a freshly-persisted `Message` with
 --     `Cmd.publishTo room msg`; the topic's codec writes it as a JSON string,
 --     so the payload is a plain, self-describing string on the wire;

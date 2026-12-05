@@ -40,7 +40,7 @@ func TestExtractMsgName_Nil(t *testing.T) {
 
 // TestLifecycle_ReturnsTheMsgItself — `lifecycle : msg -> msg` returns its
 // argument, so a typed slot (a Sub.every toMsg, a Msg field, a case) gets a
-// value of the Msg type. It used to return a lifecycleMsg wrapper (v0.32.6
+// value of the Msg type. It used to return a lifecycleMsg wrapper (v0.33.0
 // P14 listed it; P15a2 fixed it).
 func TestLifecycle_ReturnsTheMsgItself(t *testing.T) {
 	msg := SkyADT{Tag: 3, SkyName: "LifecycleTickFixture"}

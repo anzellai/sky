@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// v0.32.6: two fixes that shipped without a test. Each test fails if its fix
+// v0.33.0: two fixes that shipped without a test. Each test fails if its fix
 // is deleted.
 
 // The fixed-cost PBKDF2 functions warn once that they are deprecated.

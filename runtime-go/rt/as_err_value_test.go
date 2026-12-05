@@ -83,7 +83,7 @@ func TestValueConversionOfLoudErrKeepsItsClass(t *testing.T) {
 	}
 }
 
-// An Ok / a Just is not its payload. Before v0.32.6 every As* helper took the
+// An Ok / a Just is not its payload. Before v0.33.0 every As* helper took the
 // payload out (v0.29.2, for the Ok that `Ffi.callPure` wrapped around every
 // kernel value); P13 stopped that wrap, and the unwrap is refused like the
 // other `ok-unwrap` branches: a classified CoerceFailure that names the

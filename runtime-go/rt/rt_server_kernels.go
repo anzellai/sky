@@ -51,7 +51,7 @@ func Process_run(cmd any, args any) any {
 // Crypto — RSA/PKCS (PEM key parsing + RSASSA-PKCS1-v1_5, server only)
 // ═══════════════════════════════════════════════════════════
 
-// RSA key floor (v0.32.6). Signing and verifying keys must be at least 2048
+// RSA key floor (v0.33.0). Signing and verifying keys must be at least 2048
 // bits (NIST SP 800-57: acceptable to 2030). 2048 is the floor, not 3072,
 // because the keys RS256 exists for (GitHub App private keys, Google service
 // account keys) are 2048-bit and the caller cannot choose their size; new

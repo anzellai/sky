@@ -2,7 +2,7 @@
 
 package rt
 
-// gate_client_ip_test.go — the client-IP gate (v0.32.6, P5).
+// gate_client_ip_test.go — the client-IP gate (v0.33.0, P5).
 //
 // Who the client is, and which scheme it used, are answered in one place:
 // client_ip.go reads the peer address (`.RemoteAddr`) and the client-address

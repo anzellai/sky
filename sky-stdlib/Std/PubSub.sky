@@ -38,7 +38,7 @@
 --                        instance self-suppresses without a
 --                        local-registry roundtrip.
 --
--- Typed topics (v0.32.6). A `Topic a` names a topic and the codec of its
+-- Typed topics (v0.33.0). A `Topic a` names a topic and the codec of its
 -- payload, so the type checker links every publisher to every subscriber:
 --
 --     chat : Topic ChatLine

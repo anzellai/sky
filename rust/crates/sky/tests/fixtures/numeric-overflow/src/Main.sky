@@ -87,7 +87,7 @@ caseText which =
             String.fromInt
                 (List.length (Money.allocate 0 (Money.fromMajor USD 1)))
 
-        -- v0.32.6 P6: checked Int arithmetic. Each is the classified
+        -- v0.33.0 P6: checked Int arithmetic. Each is the classified
         -- NumericOverflow, never a wrapped number.
         "intadd" ->
             String.fromInt (big which + 1)

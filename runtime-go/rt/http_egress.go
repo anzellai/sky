@@ -3,7 +3,7 @@
 package rt
 
 // http_egress.go — the ONE place the runtime builds an outbound HTTP client,
-// an http.Transport or a net.Dialer (v0.32.6, P11).
+// an http.Transport or a net.Dialer (v0.33.0, P11).
 //
 // Every outbound client in rt (Sky.Core.Http, Http.Stream, WebSocket.connect,
 // Std.Email's HTTP providers, Std.Ai's remote slots, artefact fetches and
@@ -569,7 +569,7 @@ func egressRefusalErr(op string, err error) any {
 // httpEgressFromRecord reads the `egress` field of a Sky HttpRequest record
 // (Http.publicOnly / allowPrivate, and the header names withBearer /
 // withApiKey recorded). A record without the field (a build from before
-// v0.32.6) gets the default policy. Nothing in the record opens a metadata
+// v0.33.0) gets the default policy. Nothing in the record opens a metadata
 // address: only Egress_requestMetadata sets allowMetadata.
 func httpEgressFromRecord(rec any) egressPolicy {
 	var p egressPolicy

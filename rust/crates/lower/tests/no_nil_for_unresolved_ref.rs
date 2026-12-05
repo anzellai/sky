@@ -1,6 +1,6 @@
 //! Regression: lowering never emits `nil` for a referenced top-level value it
 //! cannot find (v0.25.19), and a name error stops lowering with no internal
-//! compiler error under it (v0.32.6).
+//! compiler error under it (v0.33.0).
 //!
 //! A module listed `decode` in `exposing (…)` without defining it, and a caller
 //! wrote `Resp.decode "hi"`. The reference reached lowering as a `Res::Def` with

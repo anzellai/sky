@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # scripts/prod-defaults-e2e.sh — the defaults a deployment gets when nobody
-# configured anything (v0.32.6 P15a2).
+# configured anything (v0.33.0 P15a2).
 #
 # Builds three apps and starts each one bound to 0.0.0.0 (SKY_HOST), with ENV
 # unset and no console, admin or session secret set: the shape of a container
@@ -193,7 +193,7 @@ else
 fi
 
 if [ "$rc" -ne 0 ]; then
-  echo "prod-defaults-e2e: FAIL — an app deployed with no configuration did not get the v0.32.6 defaults (see above)." >&2
+  echo "prod-defaults-e2e: FAIL — an app deployed with no configuration did not get the v0.33.0 defaults (see above)." >&2
   exit 1
 fi
 echo "prod-defaults-e2e: PASS — with ENV unset on 0.0.0.0 the console and metrics need a login, a cross-site cookie POST to an API route is refused, and a Sky.Spa backend with no session secret does not start."

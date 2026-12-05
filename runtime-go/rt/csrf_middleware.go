@@ -164,7 +164,7 @@ func csrfCookieNameForPath(path string) string {
 // csrfEnabled — global on/off switch. Default ON. Turned off only in code:
 // `Sky.Config.withCsrf False` (or Std.App's `csrf = False`), for a pure-API
 // service authenticated with a Bearer token in Authorization (where the
-// header itself is the CSRF defence). v0.32.6: the environment may only turn
+// header itself is the CSRF defence). v0.33.0: the environment may only turn
 // it ON. `<PREFIX>_CSRF=off` set by the operator, or seeded from sky.toml's
 // `[security] csrf = false`, is logged once and ignored.
 var csrfEnabled atomic.Bool

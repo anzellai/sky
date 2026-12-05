@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// The HTML sink attack table (v0.32.6, P8). Each row is one way a name or a
+// The HTML sink attack table (v0.33.0, P8). Each row is one way a name or a
 // raw-text body used to put script into a page past the value escaping. The
 // same table runs on every renderer that turns a Sky view into markup or DOM:
 //

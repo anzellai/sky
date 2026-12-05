@@ -31,7 +31,7 @@ package rt
 // a private deploy platform iframe pattern working but adds:
 //   - one-shot JTI via sync.Map (replays denied)
 //   - aud-claim match against the runtime's build commit hash
-//   - opt-in via App.withConsoleEmbedOrigin (code only since v0.32.6) — unset → URL handshake
+//   - opt-in via App.withConsoleEmbedOrigin (code only since v0.33.0) — unset → URL handshake
 //     entirely disabled. Closes the cookie/JWT confusion attack
 //     surface from the v0.16 design debate.
 
@@ -805,7 +805,7 @@ func evaluateConsoleAuth(w http.ResponseWriter, r *http.Request) bool {
 		// explicit SKY_CONSOLE_AUTH choice (existing console_test.go
 		// asserts this).
 		//
-		// v0.32.6: the open console is for a LOOPBACK bind outside
+		// v0.33.0: the open console is for a LOOPBACK bind outside
 		// production only (consoleMustGate). A listener bound off this
 		// machine (SKY_HOST=0.0.0.0, a LAN address, a container with no
 		// ENV) gates the console whatever ENV says: the SKY_ADMIN_TOKEN
@@ -1364,7 +1364,7 @@ func startJTIJanitor() {
 // consoleEmbedOrigin returns the origin `App.withConsoleEmbedOrigin` names
 // (the URL handshake's opt-in trigger), or "" when disabled. Letting another
 // origin frame and call the console widens who may reach it, so it is code
-// only since v0.32.6: the SKY_CONSOLE_EMBED_ORIGIN variable is no longer read
+// only since v0.33.0: the SKY_CONSOLE_EMBED_ORIGIN variable is no longer read
 // (startup_report.go names it when it is still set).
 func consoleEmbedOrigin() string {
 	s := AppSecurityConfig()

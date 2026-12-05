@@ -367,7 +367,7 @@ withIdleEvict =
 --
 -- This call → the legacy `[live] maxBodyBytes` in `sky.toml` → 5 MiB. The
 -- operator's `SKY_LIVE_MAX_BODY_BYTES` (shell or `.env`) may only LOWER the
--- result (v0.32.6). A larger body is refused with `413` before it is read, and
+-- result (v0.33.0). A larger body is refused with `413` before it is read, and
 -- the body must arrive at a minimum throughput (8 KiB/s after 10 s), else
 -- `408`.
 withMaxBodyBytes : Int -> AppConfig model msg -> AppConfig model msg
@@ -437,7 +437,7 @@ withEmbedded =
 -- cookie is set, the store keeps only a hash of the token, and the header is
 -- the CSRF defence. A full page reload starts a new session. It is set in
 -- code only: the operator variable `SKY_LIVE_SESSION_TRANSPORT` is ignored
--- since v0.32.6. See
+-- since v0.33.0. See
 -- docs/skylive/architecture.md.
 withSessionTransport : String -> AppConfig model msg -> AppConfig model msg
 withSessionTransport =
@@ -574,7 +574,7 @@ sessionCookieNames =
     Ffi.kernel "Live_sessionCookieNames"
 
 
--- ─── Security settings (v0.32.6) ──────────────────────────────────────
+-- ─── Security settings (v0.33.0) ──────────────────────────────────────
 --
 -- The `Live.config` twins of the `Std.App` security builders. Each stores one
 -- setting in the config; [`app`] / [`serve`] check them before the server

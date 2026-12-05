@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use std::sync::Arc as Rc; // `Arc`: the wildcard is a `static`.
 
 /// The most search steps one matrix may take (one step = one call, plus one
-/// per row of each specialised matrix). Calibrated in v0.32.6: the largest
+/// per row of each specialised matrix). Calibrated in v0.33.0: the largest
 /// `case` in `apps/ledger` takes 51 steps, `apps/fieldbook` 71, `apps/relay`
 /// 22, the largest in any example or `sky-bundled` app 303
 /// (`64-app-native`), and the largest in the 1400-arm Sky.Spa app of the

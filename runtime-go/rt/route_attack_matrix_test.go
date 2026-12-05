@@ -3,8 +3,8 @@
 package rt
 
 // route_attack_matrix_test.go — every route kind the runtime registers on a
-// mux, against every request-level attack, with the v0.32.6 default each must
-// give (v0.32.6 P15a2).
+// mux, against every request-level attack, with the v0.33.0 default each must
+// give (v0.33.0 P15a2).
 //
 // Two tests:
 //
@@ -946,7 +946,7 @@ func TestRouteAttackMatrix(t *testing.T) {
 	}
 	t.Logf("route attack matrix (%d cells; ! = not the default):\n%s", cells, table.String())
 	if len(fails) > 0 {
-		t.Fatalf("%d cell(s) do not give the v0.32.6 default:\n  %s", len(fails), strings.Join(fails, "\n  "))
+		t.Fatalf("%d cell(s) do not give the v0.33.0 default:\n  %s", len(fails), strings.Join(fails, "\n  "))
 	}
 }
 

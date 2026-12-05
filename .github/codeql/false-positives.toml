@@ -1,4 +1,4 @@
-# CodeQL false positives (v0.32.6). The ONLY way to silence a CodeQL result:
+# CodeQL false positives (v0.33.0). The ONLY way to silence a CodeQL result:
 # the release gate (`gate-codeql`, scripts/ci/codeql-gate.py) fails on every
 # HIGH or CRITICAL result (security-severity 7.0 or more) that no entry here
 # names. There are no inline suppressions and no query exclusions.
@@ -70,7 +70,7 @@ rule = "go/zipslip"
 file = "runtime-go/rt/pg_embed_bundle.go"
 line = 430
 contains = "h, err := tr.Next()"
-reason = "Every member name goes through safeJoin (absolute or lexically escaping names refused) and physicalParentWithin (the parent's real path, through any symlink an earlier member made, must stay inside the destination, checked before anything is created); a symlink may hold `..` only before its first name and its target is checked from the real parent. CodeQL does not model these checks. Tests: TestExtractRefusesToEscapeTheDestination, TestExtractRefusesASymlinkThatEscapesThroughAnotherSymlink (red before v0.32.6), TestExtractWritesThroughAnInsideSymlinkOnly."
+reason = "Every member name goes through safeJoin (absolute or lexically escaping names refused) and physicalParentWithin (the parent's real path, through any symlink an earlier member made, must stay inside the destination, checked before anything is created); a symlink may hold `..` only before its first name and its target is checked from the real parent. CodeQL does not model these checks. Tests: TestExtractRefusesToEscapeTheDestination, TestExtractRefusesASymlinkThatEscapesThroughAnotherSymlink (red before v0.33.0), TestExtractWritesThroughAnInsideSymlinkOnly."
 
 # ── go/reflected-xss: a cookie, not a body (runtime-go/rt/csrf_middleware.go)
 

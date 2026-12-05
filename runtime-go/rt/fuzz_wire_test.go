@@ -3,7 +3,7 @@
 package rt
 
 // fuzz_wire_test.go — fuzz targets for the request and protocol decoders of
-// untrusted input (v0.32.6 P15a1; the contract is in fuzz_helpers_test.go):
+// untrusted input (v0.33.0 P15a1; the contract is in fuzz_helpers_test.go):
 // the Sky.Live /_sky/event payload, the Sky.Spa wire (the persisted model a
 // client sends back, the scroll wire, the wire-hash header), cookies and the
 // signed session cookie, url-encoded and multipart form bodies, typed form

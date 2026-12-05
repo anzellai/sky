@@ -147,7 +147,7 @@ func sessionCookieNameFor(r *http.Request, base string) string {
 // readSessionCookie is the ONE resolver for the session id a request
 // PRESENTS. It reads `__Host-<base>` first. When the session cookie is
 // Secure (the name it is written under is `__Host-<base>`), that cookie alone
-// decides (v0.32.6): a plain `<base>` can be planted by a sibling subdomain
+// decides (v0.33.0): a plain `<base>` can be planted by a sibling subdomain
 // or a plain-HTTP page, so it is refused, and a browser that still holds only
 // the pre-v0.27 name starts a new session once. Over plain HTTP, `<base>` is
 // read; when the request carries two of it the first is used and the

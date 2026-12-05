@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// v0.32.6: test mode (SKY_TEST_MODE: a seeded Random and Uuid, mocked HTTP, a
+// v0.33.0: test mode (SKY_TEST_MODE: a seeded Random and Uuid, mocked HTTP, a
 // bcrypt cost of 4) refuses to serve on an address other machines can reach.
 // Before the fix only a production process refused it, so with ENV unset,
 // SKY_HOST=0.0.0.0 and SKY_TEST_MODE=1 the app served those test seams to

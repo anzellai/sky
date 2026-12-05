@@ -40,7 +40,7 @@ func TestLazyCaf_NoSessionIsUnchanged(t *testing.T) {
 }
 
 // A CAF whose computation panics is not cached: the panic reaches the caller,
-// the cell stays unset, and the next use runs the computation again (v0.32.6
+// the cell stays unset, and the next use runs the computation again (v0.33.0
 // P6). Before, sync.Once marked the cell done on the panic, so every later
 // use returned the zero value, a silent wrong answer.
 func TestLazyCaf_PanicLeavesTheCellUnsetAndRetries(t *testing.T) {

@@ -2,7 +2,7 @@
 
 package rt
 
-// hsts.go — the Strict-Transport-Security header (v0.32.6).
+// hsts.go — the Strict-Transport-Security header (v0.33.0).
 //
 // A browser that has seen the header uses HTTPS only for the site, for
 // max-age seconds, so a later plain-HTTP link or a network attacker cannot

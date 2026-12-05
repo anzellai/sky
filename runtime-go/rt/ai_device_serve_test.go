@@ -340,7 +340,7 @@ func TestDeviceCallFallbackRules(t *testing.T) {
 	}
 	// 30 a minute per client: the first call, the refused path and the
 	// too-large call counted. The `sky_sid` cookie is not a verified session
-	// (v0.32.6), so every call here counts against the client's address.
+	// (v0.33.0), so every call here counts against the client's address.
 	for i := 0; i < aiDeviceCallsPerMinute-3; i++ {
 		if st, b := post(t, url, "application/json", callBody("hi"), sid); st != 200 {
 			t.Fatalf("call %d: %d %s", i, st, b)
@@ -351,7 +351,7 @@ func TestDeviceCallFallbackRules(t *testing.T) {
 	if st != 429 || !ok || f.code != aiOverloaded {
 		t.Fatalf("over the limit: %d %s", st, b)
 	}
-	// A new, unverified cookie is not a new budget: before v0.32.6 a client
+	// A new, unverified cookie is not a new budget: before v0.33.0 a client
 	// that sent a fresh `sky_sid` each time was never limited.
 	if st, _ := post(t, url, "application/json", callBody("hi"), map[string]string{"Cookie": "sky_sid=two"}); st != 429 {
 		t.Fatalf("a forged session cookie must not get its own budget: %d", st)

@@ -328,7 +328,7 @@ fn a_one_constructor_page_type_passes_the_split_oracle() {
 }
 
 /// `sky fuzz --forge` counts an arm that reaches a guarded family no span or
-/// kernel counts (v0.32.6). `Reveal` reads a server secret (and hashes it,
+/// kernel counts (v0.33.0). `Reveal` reads a server secret (and hashes it,
 /// which is a pure, client-safe kernel): the `Secret` family, which the
 /// backend's own plumbing also calls on every request, so the runtime cannot
 /// count it at the kernel.

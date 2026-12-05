@@ -8904,7 +8904,7 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
         let _ = std::fs::remove_dir_all(&proj);
         panic!("spa-sub-auth backend never reported listening on :{port}");
     }
-    // The app has a guard (v0.32.6), so every request carries the read-set the
+    // The app has a guard (v0.33.0), so every request carries the read-set the
     // guard needs: `session`, which the backend replaces with the verified cookie.
     let host = format!("Origin: http://127.0.0.1:{port}");
 
@@ -9693,7 +9693,7 @@ fn client_crypto_seals_and_macs_in_the_client_under_the_opt_in() {
             "\n            |> App.withClientCrypto)",
             // On the server, the arms read the model the client sends
             // (auto-split §7), and keyed crypto on the server needs a guard
-            // or a public listing (v0.32.6: every server effect is guarded).
+            // or a public listing (v0.33.0: every server effect is guarded).
             "\n            |> App.withClientInput [ \"Seal\", \"Mac\" ]\n            |> App.withPublicRpc [ \"Seal\", \"Mac\" ])",
         )],
     );
@@ -12545,7 +12545,7 @@ fn a_std_app_entry_splits_into_projects_that_compile() {
 /// A whole-model server branch whose Model holds an ENUM (a union of nullary
 /// constructors) with no `Codec` crosses the wire: the split writes the
 /// enum's `Codec.enum` itself, each constructor named by its own name. Before
-/// v0.32.6 it was refused with a hint to write that codec by hand, so
+/// v0.33.0 it was refused with a hint to write that codec by hand, so
 /// `examples/77-demo-expenses` (a server arm reading `model.category`) did not
 /// build for `web:app`, although the same enum inside a record crossed.
 #[test]
@@ -12604,7 +12604,7 @@ fn a_bare_enum_wire_field_gets_a_generated_enum_codec() {
 }
 
 /// `examples/77-demo-expenses` builds for `--target web:app`, as its docs say.
-/// It failed on three split defects, each fixed in v0.32.6:
+/// It failed on three split defects, each fixed in v0.33.0:
 ///   1. the server arm `Submit` reads `model.category`, an enum with no
 ///      `Codec`: refused (now a generated `Codec.enum`, see
 ///      `a_bare_enum_wire_field_gets_a_generated_enum_codec`);
@@ -12661,7 +12661,7 @@ fn demo_expenses_builds_for_web_app() {
 
 /// A push-mode app (one arm publishes, the app subscribes) settles a
 /// server-internal chain inside the RPC, as an app without push does, and
-/// hands what the settled chain left to the broker. Before v0.32.6 push mode
+/// hands what the settled chain left to the broker. Before v0.33.0 push mode
 /// left chaining out: `Ship`'s handler never ran its `Cmd.perform` (the broker
 /// ignores a perform), so the server-internal `Shipped` never ran and its
 /// write (`note`) was lost with no error.

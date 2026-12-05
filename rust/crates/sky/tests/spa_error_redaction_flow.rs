@@ -1,4 +1,4 @@
-//! v0.32.6 P10a: a Sky.Spa backend redacts the text of an internal `Error`
+//! v0.33.0 P10a: a Sky.Spa backend redacts the text of an internal `Error`
 //! before it reaches the client in production.
 //!
 //! The rule: in production (`ENV` set, and not a dev spelling) an
@@ -420,7 +420,7 @@ fn with_rpc_error_detail_sends_the_full_text_in_production() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// v0.32.6: the first-paint model seed and an auto-derived record codec were
+/// v0.33.0: the first-paint model seed and an auto-derived record codec were
 /// `Codec.auto`, whose reflective encoder wrote an `Error`'s text as it was.
 /// A model field `lastError : Maybe Error` that `init` set on the server put
 /// the internal text into the page HTML in production, and so did an `Error`

@@ -1246,7 +1246,7 @@ fn main_module(plan: &Plan) -> String {
          \x20       |> App.withRoutes [ App.route \"/\" Home, App.route \"/settings\" Settings ]\n\
          \x20       |> App.withNotFound Home\n",
     );
-    // v0.32.6 (docs/skyspa/auto-split.md §7): every server arm is a route
+    // v0.33.0 (docs/skyspa/auto-split.md §7): every server arm is a route
     // any client can call, and the app has no guard, so the server Msgs are
     // public; the whole-model arms take the model they read as client input.
     let quote = |kinds: &[ArmKind], extra: &[&str]| -> String {

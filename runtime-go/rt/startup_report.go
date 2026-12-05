@@ -74,7 +74,7 @@ func startupReportLines(consoleURL string, bind listenerBind, production bool, g
 		// returns true outright (console_auth_v2.go).
 		out = append(out, fmt.Sprintf("  %-11s  %s  (open — no login in dev)", "dev console", consoleURL))
 	} else if dev {
-		// v0.32.6: off loopback the dev console is NOT open (consoleMustGate):
+		// v0.33.0: off loopback the dev console is NOT open (consoleMustGate):
 		// it asks for the dev token in .sky/console-token.
 		out = append(out, fmt.Sprintf("  %-11s  %s  (login: .sky/console-token)", "dev console", consoleURL))
 	}
@@ -213,7 +213,7 @@ func printStartupReportConsole(port int, consoleHere bool) {
 }
 
 // retiredEnvVars are variables that weakened a security default and are no
-// longer read (v0.32.6), each with what replaces it. A deploy that still sets
+// longer read (v0.33.0), each with what replaces it. A deploy that still sets
 // one is told so at start-up instead of silently losing the behaviour.
 var retiredEnvVars = []struct{ name, instead string }{
 	{"SKY_CONSOLE_EMBED_ORIGIN", "App.withConsoleEmbedOrigin (code only)"},
@@ -225,7 +225,7 @@ func retiredEnvLines(lookup func(string) (string, bool)) []string {
 	var out []string
 	for _, v := range retiredEnvVars {
 		if val, ok := lookup(v.name); ok && strings.TrimSpace(val) != "" {
-			out = append(out, fmt.Sprintf("  %-11s  %s is ignored since v0.32.6; use %s", "env", v.name, v.instead))
+			out = append(out, fmt.Sprintf("  %-11s  %s is ignored since v0.33.0; use %s", "env", v.name, v.instead))
 		}
 	}
 	return out

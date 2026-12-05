@@ -1,4 +1,4 @@
-# Known limitations (v0.32.x)
+# Known limitations (v0.33.x)
 
 Active limitations users still hit at HEAD. Each entry explains the gap,
 why it exists, and the workaround. Closures across the v0.15 / v0.16 /
@@ -32,7 +32,7 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
 
 ## Compiler (defensive bounds)
 
-5. **CLOSED in v0.32.6 — the checker has a step budget.** Each checker
+5. **CLOSED in v0.33.0 — the checker has a step budget.** Each checker
    run (one definition) counts its steps: type variables made, unify
    calls, instantiation nodes and read-back frames
    (`rust/crates/ty/src/infer.rs`, `Infer::over_budget`). Past the
@@ -44,7 +44,7 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
    examples, the Layer-2 apps, the bundled apps and the `sky init`
    templates (`examples/13-skyshop`, 24 178 steps);
    `sky check --check-budget <steps>` changes it for one run (no
-   environment variable). Before v0.32.6 there was no budget: a
+   environment variable). Before v0.33.0 there was no budget: a
    definition chain whose type doubles at each step (`p1 x = p0 (p0 x)`)
    ran without limit and could exhaust the host's memory. The cargo test
    `rust/crates/ty/tests/check_budget.rs` checks a 30-step chain under a
@@ -55,7 +55,7 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
    module across files (`examples/19-skyforum`'s pattern) keeps each
    check small.
 
-11. **v0.32.6 — deep recursion is bounded by a stack byte budget; two
+11. **v0.33.0 — deep recursion is bounded by a stack byte budget; two
     residuals remain.** Go has no tail calls, and past a goroutine's stack
     cap it stops the whole process with `fatal error: stack overflow`, which
     no handler sees. A self-recursion whose every self-call is in tail
@@ -131,11 +131,11 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
     argument once per element pays it per element, unless every function
     argument of the call is a leaf (a closure that calls no Sky function and
     no function value): such a call goes to an unguarded copy and costs what
-    it did before the guard (`CHANGELOG.md` v0.32.6 and
+    it did before the guard (`CHANGELOG.md` v0.33.0 and
     `docs/perf/runs/c4-guard-cost-20261205` have the measurements). The runtime's list kernels carry no guard: their
     callers do, so they stay inlinable.
 
-12. **v0.32.6 — Sky does not build for a 32-bit Go target.** `sky build`,
+12. **v0.33.0 — Sky does not build for a 32-bit Go target.** `sky build`,
     `sky check`, `sky run` and `sky test` refuse `GOARCH=386`, `arm`,
     `mips`, `mipsle` and every other GOARCH whose Go `int` is 32 bits:
 

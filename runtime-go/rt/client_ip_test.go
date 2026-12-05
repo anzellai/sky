@@ -2,7 +2,7 @@
 
 package rt
 
-// client_ip_test.go — who the client is (v0.32.6, P5): the trust set, the
+// client_ip_test.go — who the client is (v0.33.0, P5): the trust set, the
 // client-address rule, the joined header lists and the bounded rate limiters.
 
 import (
@@ -301,7 +301,7 @@ func TestXForwardedProtoFromUntrustedPeerKeepsHostCookie(t *testing.T) {
 	}
 }
 
-// v0.32.6: the per-IP rate limiters key an IPv6 client by its /64, the same
+// v0.33.0: the per-IP rate limiters key an IPv6 client by its /64, the same
 // as Auth.login (authClientKey). One client holds a whole /64, so keying on
 // the full address let it rotate addresses and get a fresh bucket each time.
 // IPv4 and an IPv4-mapped IPv6 address stay one address.

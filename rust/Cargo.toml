@@ -25,7 +25,7 @@ members = [
 # fails the build when the two disagree, and release.yml refuses a tag that
 # differs from either.
 [workspace.package]
-version = "0.32.6"
+version = "0.33.0"
 # No workspace crate goes to crates.io. Every crate takes this
 # (`publish.workspace = true`), which lets cargo-deny's
 # `allow-wildcard-paths` accept the version-less path dependencies between
@@ -60,7 +60,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # project (`sky doc --api openapi` YAML) and xtask's workflow tests. A pure-Rust
 # YAML reader and writer (granit-parser, a saphyr fork): it replaced serde_yaml
-# 0.9 in v0.32.6, which is deprecated and runs on unsafe-libyaml, an
+# 0.9 in v0.33.0, which is deprecated and runs on unsafe-libyaml, an
 # unmaintained machine translation of libyaml's C (RUSTSEC-2024-0449). The
 # serde_yaml forks (serde_yaml_ng, serde_norway) keep that C port.
 serde-saphyr = { version = "2.2", default-features = false }

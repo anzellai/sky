@@ -34,7 +34,7 @@ import (
 // is the fast path; concurrent first uses block until it completes, then all
 // observe the cached value.
 //
-// A computation that PANICS caches nothing (v0.32.6): the panic reaches the
+// A computation that PANICS caches nothing (v0.33.0): the panic reaches the
 // caller, the cell stays unset, and the next use computes again. sync.Once,
 // used before, marks the cell done even when its function panics, so every
 // later use returned the zero value: a silent wrong answer (an empty API key,

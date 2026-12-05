@@ -252,10 +252,10 @@ pub const REMOVED_STDLIB_NAMES: &[(&str, &str, &str, &str)] = &[
     (
         "Sky.Core.Http",
         "allowMetadata",
-        "cloud metadata and link-local addresses are always refused since v0.32.6, with no \
+        "cloud metadata and link-local addresses are always refused since v0.33.0, with no \
          opt-out; remove `Http.allowMetadata` (a request to a metadata server is not possible \
          from application code: read credentials from the environment or a key file instead)",
-        "docs/migration/v0.32.md#metadata-always-refused",
+        "docs/migration/v0.33.md#metadata-always-refused",
     ),
 ];
 

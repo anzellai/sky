@@ -1,5 +1,5 @@
 //! The YAML reader the workflow tests share. serde-saphyr (pure Rust) reads
-//! the text into a `serde_json::Value`; it replaced serde_yaml 0.9 in v0.32.6
+//! the text into a `serde_json::Value`; it replaced serde_yaml 0.9 in v0.33.0
 //! (deprecated, and built on unsafe-libyaml, RUSTSEC-2024-0449).
 //!
 //! The options read a workflow as YAML 1.2, as GitHub Actions and serde_yaml

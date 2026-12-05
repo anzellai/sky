@@ -271,7 +271,7 @@ func TestBehaviouralOracle_Csrf(t *testing.T) {
 	if !csrfEnabled.Load() {
 		t.Fatalf("withCsrf True must keep csrfEnabled on")
 	}
-	// v0.32.6: CSRF is turned off in code only. A seeded [security]
+	// v0.33.0: CSRF is turned off in code only. A seeded [security]
 	// csrf=off (sky.toml) and an operator SKY_CSRF=off are logged and
 	// ignored; withCsrf False still disables the switch.
 	resetEnvFor(t, suffix)

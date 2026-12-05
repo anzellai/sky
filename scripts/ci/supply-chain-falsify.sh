@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Proves each supply-chain gate CAN fail (v0.32.6, P1a). Each falsifier feeds
+# Proves each supply-chain gate CAN fail (v0.33.0, P1a). Each falsifier feeds
 # a gate a planted defect from tests/security-fixtures/ and requires the gate
 # to go red. A gate that stays green on its planted defect fails this script.
 #

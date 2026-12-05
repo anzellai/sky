@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # scripts/spa-deep-recursion-e2e.sh — browser e2e for the stack byte guard
-# (v0.32.6 C4) in a compiled Sky.Spa client: a deep non-tail recursion in
+# (v0.33.0 C4) in a compiled Sky.Spa client: a deep non-tail recursion in
 # update, a deep view render, == and Json.Encode.encode of a deep value each
 # end as the classified RecursionLimit reported by the client's panic net
 # (spaReportPanic), never the JS engine's RangeError or a dead tab (see

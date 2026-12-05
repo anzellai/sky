@@ -106,7 +106,7 @@ func TestCsrfIssue_FreshTokenEachCall(t *testing.T) {
 }
 
 // TestCsrfEnvVarOff — the switch can be turned off (in code:
-// Sky.Config.withCsrf False; v0.32.6 ignores SKY_CSRF=off, see
+// Sky.Config.withCsrf False; v0.33.0 ignores SKY_CSRF=off, see
 // TestCsrfOff_EnvIgnoredCodeHonoured). SetCsrfEnabled(false) is the Go-side
 // equivalent tests use.
 func TestCsrfEnvVarOff(t *testing.T) {

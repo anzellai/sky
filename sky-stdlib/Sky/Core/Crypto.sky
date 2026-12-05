@@ -92,14 +92,14 @@ legacyMd5 =
     Ffi.kernel "Crypto_md5"
 
 
--- | DEPRECATED (v0.32.6): the name hides that SHA-1 is not for security.
+-- | DEPRECATED (v0.33.0): the name hides that SHA-1 is not for security.
 -- Use `legacySha1`; this alias goes in a later release.
 sha1 : String -> String
 sha1 =
     legacySha1
 
 
--- | DEPRECATED (v0.32.6): the name hides that MD5 is not for security.
+-- | DEPRECATED (v0.33.0): the name hides that MD5 is not for security.
 -- Use `legacyMd5`; this alias goes in a later release.
 md5 : String -> String
 md5 =
@@ -141,7 +141,7 @@ constantTimeEqual =
 -- `rsaSha256Sign pemPrivateKey message` → a standard-base64
 -- signature. The PEM may be PKCS#1 or PKCS#8. `Err` on an
 -- unparseable key, and `InvalidInput` for a key under 2048 bits or with
--- a public exponent that is even or below 3 (v0.32.6).
+-- a public exponent that is even or below 3 (v0.33.0).
 rsaSha256Sign : String -> String -> Result Error String
 rsaSha256Sign =
     Ffi.kernel "Crypto_rsaSha256Sign"
@@ -149,7 +149,7 @@ rsaSha256Sign =
 
 -- `rsaSha256Verify pemPublicKey message base64Signature` → is the
 -- signature valid? `False` on any parse / verification failure, and for
--- a key under 2048 bits or with a bad public exponent (v0.32.6).
+-- a key under 2048 bits or with a bad public exponent (v0.33.0).
 rsaSha256Verify : String -> String -> String -> Bool
 rsaSha256Verify =
     Ffi.kernel "Crypto_rsaSha256Verify"
@@ -292,7 +292,7 @@ chacha20Decrypt =
     Ffi.kernel "Crypto_chacha20Decrypt"
 
 
--- | DEPRECATED for new data (v0.32.6; warns once per process): use
+-- | DEPRECATED for new data (v0.33.0; warns once per process): use
 -- `keyFromPasswordStrong`. Kept so data already encrypted with it stays
 -- readable.
 --
@@ -315,7 +315,7 @@ aesKeyFromPassword =
     Ffi.kernel "Crypto_aesKeyFromPassword"
 
 
--- | DEPRECATED for new data (v0.32.6; warns once per process): use
+-- | DEPRECATED for new data (v0.33.0; warns once per process): use
 -- `keyFromPasswordStrong`.
 --
 -- `chachaKeyFromPassword password salt` — same as

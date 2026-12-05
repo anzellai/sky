@@ -14,4 +14,4 @@ pre-standard Kyber1024), so these are NOT interop vectors. They pin Sky's
 transcript byte for byte so a change to it is seen. The keys are the
 cacophony IK keys, the e1 seed and the KEM randomness are fixed, and the ML-KEM
 encapsulation is derandomised with crypto/mlkem/mlkemtest (the X-Wing
-EncapsulateDerand of the draft). Generated 2026-12-04 by Sky v0.32.6.
+EncapsulateDerand of the draft). Generated 2026-12-04 by Sky v0.33.0.

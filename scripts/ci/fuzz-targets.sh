@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Run the untrusted-input decoder fuzz targets of the Go runtime (v0.32.6
+# Run the untrusted-input decoder fuzz targets of the Go runtime (v0.33.0
 # P15a1, runtime-go/rt/fuzz_*_test.go) for a fixed time each.
 #
 # USAGE

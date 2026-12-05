@@ -1,7 +1,7 @@
 package rt
 
 // fuzz_archive_test.go — fuzz targets for the structured-file decoders of
-// untrusted input (v0.32.6 P15a1; the contract is in fuzz_helpers_test.go):
+// untrusted input (v0.33.0 P15a1; the contract is in fuzz_helpers_test.go):
 // XML (parse, parseWith in HTML mode, parseWithSource), ZIP, xlsx, docx,
 // gunzip and zstd, images (JPEG / PNG / GIF / WebP through Std.Image), GIF
 // frames and fonts.

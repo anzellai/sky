@@ -1,4 +1,4 @@
-//! `sky fuzz --target web:app --forge` (v0.32.6 P15b): forged RPCs against
+//! `sky fuzz --target web:app --forge` (v0.33.0 P15b): forged RPCs against
 //! the real Sky.Spa backend.
 //!
 //! The split makes every server arm a `POST /_rpc/<Msg>` route, and the trust
@@ -17,7 +17,7 @@
 //!    HTTP call and file operation the server makes is recorded, one request
 //!    at a time, and so is every call of a kernel of the families the trust
 //!    gate guards that open no span (email, processes, pub/sub, the cache,
-//!    `Std.Sync`, jobs, analytics, file watching, metadata egress; v0.32.6).
+//!    `Std.Sync`, jobs, analytics, file watching, metadata egress; v0.33.0).
 //! 3. Sign a victim in through a public route that answers with the session,
 //!    and plant a canary: every non-public route is called as the victim with
 //!    the canary in its String inputs.

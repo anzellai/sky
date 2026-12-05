@@ -5,7 +5,7 @@ package rt
 import "testing"
 
 // The web inspector is on only when SKY_WEBVIEW_DEBUG is exactly "1" and the
-// process is not in production (v0.32.6). Before, it was on unless "0".
+// process is not in production (v0.33.0). Before, it was on unless "0".
 func TestWebviewInspectorOffByDefault(t *testing.T) {
 	cases := []struct {
 		v    string

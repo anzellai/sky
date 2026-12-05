@@ -230,7 +230,7 @@ JSON path, and a session store refuses them. Their bytes leave only as a
 
 ## Supply chain verification
 
-Every Sky release from v0.32.6 is checked and signed as follows. A failed
+Every Sky release from v0.33.0 is checked and signed as follows. A failed
 check stops the release before anything is published.
 
 **What the release gate scans** (`release.yml`, jobs `gate-supply-chain`,

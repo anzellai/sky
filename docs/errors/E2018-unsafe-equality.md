@@ -19,7 +19,7 @@ with `Crypto.hmacSha256Verify key message mac`. See
 docs/errors/E2018-unsafe-equality.md
 ```
 
-Added in v0.32.6.
+Added in v0.33.0.
 
 ## What it covers
 
@@ -69,7 +69,7 @@ allSame xs ys =
 ```
 
 Called with two `List Secret`, it compares secrets with no `==` the checker can
-tie to a secret type. This is still safe. Since v0.32.6 the runtime compares a
+tie to a secret type. This is still safe. Since v0.33.0 the runtime compares a
 `Secret`, a `Sign.SecretKey` and a `Kx.SecretKey` in constant time at every
 equality: `==`, `/=`, `List.member`, `Sync.compareAndSwap`, and a secret held
 in a record, a tuple, a list, an `Array`, a `Maybe`, a `Result` or a custom

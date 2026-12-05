@@ -1,4 +1,4 @@
-//! v0.32.6: cloud metadata and link-local addresses are ALWAYS refused for
+//! v0.33.0: cloud metadata and link-local addresses are ALWAYS refused for
 //! application code. There is no `Http.allowMetadata`, no request field that
 //! opens them, and the stdlib's own metadata path (`Egress_requestMetadata`,
 //! bound by `Std.Ai.Cloud.Google` and `Std.Ai.Store`) has no name a program
@@ -86,7 +86,7 @@ fn http_allow_metadata_is_gone_and_names_the_guide() {
     assert!(note.contains("[E1001]"), "{note}");
     assert!(note.contains("always refused"), "{note}");
     assert!(
-        note.contains("docs/migration/v0.32.md#metadata-always-refused"),
+        note.contains("docs/migration/v0.33.md#metadata-always-refused"),
         "{note}"
     );
 }

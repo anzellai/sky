@@ -49,7 +49,7 @@ func spanText(s tracetest.SpanStub) string {
 }
 
 // setTelemetryByCode sets a telemetry setting the way a Sky.Config builder
-// does (the procenv Applied layer). Since v0.32.6 widening what telemetry
+// does (the procenv Applied layer). Since v0.33.0 widening what telemetry
 // records is code only: the operator env value is not honoured.
 func setTelemetryByCode(t *testing.T, suffix, v string) {
 	t.Helper()

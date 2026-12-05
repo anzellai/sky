@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// v0.32.6: the sky_call / sky_call2 argument coercion (coerceReflectArg), the
+// v0.33.0: the sky_call / sky_call2 argument coercion (coerceReflectArg), the
 // Codec.auto decoders and the Std.Db column decode converted numbers with
 // reflect.Value.Convert. sky_call(func(n int64) int64, 1.5) ran with 1,
 // 1e300 ran with the largest int64, a Codec.auto int8 field took 300 as 44

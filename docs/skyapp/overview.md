@@ -398,12 +398,12 @@ The Sky.Spa client re-sends both after the `Retry-After`. It runs on Sky.Live
 carries the policy into the backend's boot, so the argument must be a value
 the backend can compute (a literal or a top-level value). Terminal targets
 ignore it. The operator variables `SKY_ADMISSION_RPC_LIMIT` /
-`SKY_ADMISSION_API_LIMIT` may only lower the code's limit (v0.32.6). The default is no limit, and an
+`SKY_ADMISSION_API_LIMIT` may only lower the code's limit (v0.33.0). The default is no limit, and an
 adaptive limit is not provided. See `sky doc Std.Admission`.
 
 ## Security builders
 
-Each security setting is a builder in code (v0.32.6). No setting has a
+Each security setting is a builder in code (v0.33.0). No setting has a
 `sky.toml` key. `Std.Live` has a twin of each for `Live.config`, and
 `Sky.Http.Server` takes the server-wide ones in `Server.listenWith`
 (`Server.settings |> Server.withDefaultMaxBody n |> …`).
@@ -594,7 +594,7 @@ carries a token, the client sends it on every request and reads the live stream
 with `fetch`, no session cookie is set, and the server stores only a hash of the
 token. The header is the CSRF defence (plus the Origin / `Sec-Fetch-Site`
 check). A full page reload starts a new session. It is set in code only
-(`SKY_LIVE_SESSION_TRANSPORT` is ignored since v0.32.6). It is Sky.Live only: a
+(`SKY_LIVE_SESSION_TRANSPORT` is ignored since v0.33.0). It is Sky.Live only: a
 `web:app` build refuses it, because Sky.Spa authenticates its RPC and
 subscription endpoints with the session cookie. The security model is in
 `docs/skylive/architecture.md` ("Sessions without cookies").

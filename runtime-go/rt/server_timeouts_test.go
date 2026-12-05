@@ -11,7 +11,7 @@ import (
 
 // The listener's timeouts: "0" (and a negative or unparsable value) no
 // longer turns a timeout off, and a value under the floor is raised to it.
-// Before v0.32.6, SKY_HTTP_READ_TIMEOUT=0 served with no read timeout.
+// Before v0.33.0, SKY_HTTP_READ_TIMEOUT=0 served with no read timeout.
 func TestServerTimeouts_ZeroRefusedAndFloorClamped(t *testing.T) {
 	t.Setenv("SKY_HTTP_READ_HEADER_TIMEOUT", "0")
 	t.Setenv("SKY_HTTP_READ_TIMEOUT", "-5s")

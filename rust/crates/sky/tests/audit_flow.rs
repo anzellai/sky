@@ -1,4 +1,4 @@
-//! v0.32.6 P1b: `sky audit`, and its step in `sky verify` and check in
+//! v0.33.0 P1b: `sky audit`, and its step in `sky verify` and check in
 //! `sky doctor`.
 //!
 //! * `--offline` checks nothing, says "not checked" for each module and exits

@@ -139,7 +139,7 @@ func TestDisabledUserCannotLogin(t *testing.T) {
 	// A correct-password login works BEFORE disabling.
 	mustOk(t, runTaskRes(t, Auth_login(db, "a@b.c", "correct-horse")), "login pre-disable")
 
-	// Disable, then the SAME correct password is rejected. Since v0.32.6 the
+	// Disable, then the SAME correct password is rejected. Since v0.33.0 the
 	// refusal is the one login refusal (unknown, wrong and disabled answer
 	// alike, and the disabled check runs after the verify), so a guesser
 	// cannot tell a disabled account from a wrong password.

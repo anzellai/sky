@@ -3,7 +3,7 @@ package jobs
 import "log"
 
 // recoverGoroutine is a deferred recover for a goroutine this package starts:
-// `defer recoverGoroutine("x")` as the goroutine's FIRST statement (v0.32.6
+// `defer recoverGoroutine("x")` as the goroutine's FIRST statement (v0.33.0
 // P15a2, gate: rt/gate_goroutine_test.go). A panic that reached the top of
 // the goroutine would end the whole process. It is logged here (no stack:
 // this package cannot reach rt's production stack policy) and the goroutine

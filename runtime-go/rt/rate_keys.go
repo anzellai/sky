@@ -1,10 +1,10 @@
 package rt
 
-// rate_keys.go — the bounded per-key state every rate limiter keeps (v0.32.6).
+// rate_keys.go — the bounded per-key state every rate limiter keeps (v0.33.0).
 //
 // A limiter keyed by client address used to keep a plain map that only grew:
 // a client that sends each request from a new address (an IPv6 /64 holds 2^64
-// of them, and before v0.32.6 a forged X-Forwarded-For was enough) added one
+// of them, and before v0.33.0 a forged X-Forwarded-For was enough) added one
 // entry per request until the process ran out of memory. boundedKeys keeps at
 // most `max` keys, drops the least recently used one past that, and sweeps
 // keys idle for longer than `idle` (whose state has decayed back to "fresh",

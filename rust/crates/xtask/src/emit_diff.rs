@@ -75,24 +75,24 @@
 //! `project = "*"` and `file = "*"`, and no `old` / `new`. A changed line pair
 //! passes the rule only when the rule's inverse rewrite turns the tree's line
 //! back into the base's line exactly, and at least one rewrite was made. The
-//! one rule, `checked-int-ops` (v0.32.6), reads `rt.AddInt(a, b)`,
+//! one rule, `checked-int-ops` (v0.33.0), reads `rt.AddInt(a, b)`,
 //! `rt.SubInt(a, b)`, `rt.MulInt(a, b)` and `rt.NegInt(a)` back as the native
 //! `(a + b)`, `(a - b)`, `(a * b)` and `(0 - a)` the base emitted for Int
 //! arithmetic ([`undo_checked_int`]). The second, `spa-rpc-route-limit`
-//! (v0.32.6), reads a generated Sky.Spa `/_rpc/<Msg>` route back without the
+//! (v0.33.0), reads a generated Sky.Spa `/_rpc/<Msg>` route back without the
 //! request limit the split now pipes into it: the Sky line
 //! `SpaServer_.rpc "POST /_rpc/<Msg>" h |> SpaServer_.withMaxBody <n>` (or
 //! `|> SpaServer_.withMaxUpload (<n>)`) and the Go call
 //! `rt.Server_withMaxBody(any(<n>), rt.Server_rpc(any("POST /_rpc/<Msg>"), …))`
 //! (or `rt.Server_withMaxUpload`) ([`undo_rpc_route_limit`]). The third,
-//! `spa-error-redact` (v0.32.6), reads an `Error` on the Sky.Spa wire back as
+//! `spa-error-redact` (v0.33.0), reads an `Error` on the Sky.Spa wire back as
 //! `Codec.error` without `Error.redactForClient`, a guard refusal without it,
 //! and the Sky.Spa wire hash (which follows the wire codecs) as the base's
 //! ([`undo_spa_error_redact`], [`same_but_wire_hash`]). It is the one rule that
 //! may also ADD lines: the declarations [`rule_additions`] names (the Go
 //! functions of `Error.redactForClient` and `Codec.map`, and the generated
 //! `import Sky.Core.Error as SpaError_`), each only where the base has no such
-//! declaration. The fourth, `recursion-depth-guard` (v0.32.6), reads the
+//! declaration. The fourth, `recursion-depth-guard` (v0.33.0), reads the
 //! recursion depth guard back: it removes the public wrapper of each guarded
 //! function, each `rt.RecGuard(__skyDepth)` statement and a recursive `let`
 //! group's twin declaration and wrapper ([`strip_rec_guard_lines`]), and reads
@@ -673,7 +673,7 @@ const NOT_COPIED: &[&str] = &[
 
 /// The `Std.App` builders new since [`BASE_TAG`] that the generated Sky.Spa
 /// bench app declares. The base compiler's client build refuses a builder it
-/// does not know, and it needs none of these declarations (v0.32.6 made a
+/// does not know, and it needs none of these declarations (v0.33.0 made a
 /// guard or `withPublicRpc` mandatory for a server arm, P10b). So the base
 /// builds the same app without these lines, and the tree's extra emission
 /// for them must still pass the ledger.
@@ -1040,7 +1040,7 @@ pub const BASE_PATCHES: &[(&str, &str, &str, &str)] = &[(
     "rust/crates/project/src/build.rs",
     "} else if name_s.ends_with(\".go\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
     "} else if name_s.ends_with(\".go\") || name_s.ends_with(\".s\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
-    "v0.32.6 C4: rt/stackhi reads the stack bound in Go assembly (stackhi_<arch>.s). \
+    "v0.33.0 C4: rt/stackhi reads the stack bound in Go assembly (stackhi_<arch>.s). \
      The base copies only .go runtime files, so every app it built failed with \
      `missing function body`. The tree copies both (project::build::is_rt_source).",
 )];
@@ -1269,7 +1269,7 @@ pub const RULES: &[&str] = &[
     "spa-forge-arm",
 ];
 
-/// The Go declarations the v0.32.6 Sky.Spa security boot step brings into a
+/// The Go declarations the v0.33.0 Sky.Spa security boot step brings into a
 /// split backend: `spaServerConfig_` (P10b, 38c351888) runs
 /// `App.applySecurity` with the app's `App.withPublicRpc` /
 /// `App.withClientInput` (PB, eda6959b9), and that reaches these `Std.App`,
@@ -1526,7 +1526,7 @@ pub fn undo_security_boot(line: &str) -> Option<String> {
     (out != line).then_some(out)
 }
 
-/// The statement the v0.32.6 C4 stack byte guard puts at the entry of a
+/// The statement the v0.33.0 C4 stack byte guard puts at the entry of a
 /// function or closure (`lower/src/lower/rec_depth.rs`, `guard_stack`).
 const STACK_GUARD_STMT: &str = "rt.StackGuard()";
 
@@ -1654,7 +1654,7 @@ pub fn rule_additions(rule: &str) -> (&'static [&'static str], &'static [&'stati
     }
 }
 
-/// `line` with v0.32.6's client redaction of an `Error` removed, as the base
+/// `line` with v0.33.0's client redaction of an `Error` removed, as the base
 /// emitted it; `None` when there is none.
 ///
 /// * Sky: `(SpaCodec_.map (\spaErr_ -> spaErr_) SpaError_.redactForClient
@@ -1700,7 +1700,7 @@ pub fn undo_spa_error_redact(line: &str) -> Option<String> {
     changed.then_some(out)
 }
 
-/// The v0.32.6 redaction of every `Error` inside a record on the Sky.Spa wire
+/// The v0.33.0 redaction of every `Error` inside a record on the Sky.Spa wire
 /// and in the first paint (2daff8eb8), read back in `out` as the base wrote
 /// it. `None` when a `redactAllForClient` is left that is not one of:
 ///
@@ -1896,7 +1896,7 @@ pub fn strip_forge_arm_decl(base: &str, lines: &mut Vec<&str>) -> bool {
     true
 }
 
-/// `line` with the v0.32.6 forge arm marker (ea46f49d7) read back, as the base
+/// `line` with the v0.33.0 forge arm marker (ea46f49d7) read back, as the base
 /// emitted it; `None` when it has none, or one whose Msg is not the arm it
 /// names.
 ///
@@ -2126,7 +2126,7 @@ pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (Strin
     (out, used)
 }
 
-/// The whole lines the v0.32.6 recursion depth guard adds
+/// The whole lines the v0.33.0 recursion depth guard adds
 /// (`lower/src/lower/rec_depth.rs`), removed from `lines`: each top-level
 /// wrapper `func F(__skyArg0 A) R {` / `return F__skyrec(__skyArg0, 0)` / `}`
 /// (and the empty line after it), each `rt.RecGuard(__skyDepth)` statement,
@@ -2215,7 +2215,7 @@ fn inline_stmt_end(s: &str, from: usize) -> usize {
     b.len()
 }
 
-/// `line` with the v0.32.6 recursion depth guard read back, as the base
+/// `line` with the v0.33.0 recursion depth guard read back, as the base
 /// emitted it; `None` when the line has none. A twin `F__skyrec` is `F`, its
 /// `__skyDepth int` parameter and the `(__skyDepth + 1)` argument of each call
 /// inside the group go, an inline `rt.RecGuard(__skyDepth); ` goes, and, in
@@ -2269,7 +2269,7 @@ pub fn undo_rec_guard(line: &str) -> Option<String> {
     (out != line).then_some(out)
 }
 
-/// `line` with the v0.32.6 per-route request limit of every generated Sky.Spa
+/// `line` with the v0.33.0 per-route request limit of every generated Sky.Spa
 /// `/_rpc/<Msg>` route removed, as the base emitted it; `None` when the line
 /// has no such limit, or has one on anything that is not a `/_rpc/` route.
 ///
@@ -2367,7 +2367,7 @@ fn undo_go_route_limit_in(text: &str, changed: &mut bool) -> Option<String> {
     Some(out)
 }
 
-/// `line` with every v0.32.6 checked Int helper call read back as the native
+/// `line` with every v0.33.0 checked Int helper call read back as the native
 /// Go operator the base emitted (`rt.AddInt(a, b)` is `(a + b)`, `rt.NegInt(a)`
 /// is `(0 - a)`), nested calls included; `None` when the line has no such call
 /// or one whose arguments do not parse (a wrong count, unbalanced brackets).

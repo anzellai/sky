@@ -2,7 +2,7 @@
 -- defect: a `case` arm whose head names no constructor (`LT`, as in Elm)
 -- rust: reject [E1001] the pattern head `LT` is an undefined name
 --
--- Sky has no `Order` type: `compare` returns an `Int`. Before v0.32.6 an
+-- Sky has no `Order` type: `compare` returns an `Int`. Before v0.33.0 an
 -- unqualified pattern head that named no constructor resolved to nothing in
 -- silence, and the program was refused only by the exhaustiveness check
 -- (`[E3001]`), whose message spoke of missing branches, not of the name.

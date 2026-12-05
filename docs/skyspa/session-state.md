@@ -1,6 +1,6 @@
 # Session state: server-only data for each session (`Std.Session`)
 
-Added in v0.32.6 ([#374](https://github.com/anzellai/sky/issues/374)).
+Added in v0.33.0 ([#374](https://github.com/anzellai/sky/issues/374)).
 
 The model of a client app (`web:app` and the other Sky.Spa targets) lives in
 the browser. The browser can read every field of it: the server-rendered seed,

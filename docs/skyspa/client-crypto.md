@@ -120,7 +120,7 @@ With the opt-in, these members run in the **wasm client**:
 | `Std.Crypto.Noise` | every function (`initiator`, `initiatorWith`, `responder`, `responderWith`, `writeMessage`, `readMessage`, `transport`, `encrypt`, `decrypt`, `rekeySend`, `rekeyReceive`, `peer`, `transportPeer`, `handshakeHash`, `isComplete`) |
 | `Std.Crypto.Cpace` | `start`, `respond`, `finish`, `messageData` |
 | `Std.Crypto.Kx` | `generate`, `publicKey`, `sharedSecret`, secret-key import and export |
-| `Std.Crypto.Kx.Hybrid` | `keypair`, `publicKey`, `encapsulate`, `decapsulate`, secret-key import and export (v0.32.6) |
+| `Std.Crypto.Kx.Hybrid` | `keypair`, `publicKey`, `encapsulate`, `decapsulate`, secret-key import and export (v0.33.0) |
 | `Std.Crypto.Sign` | `generate`, `sign`, `publicKey`, secret-key import and export |
 | `Std.Crypto.Kdf` | `extract`, `expand` |
 
@@ -219,7 +219,7 @@ them.
   [session-state.md](session-state.md)), never in the model. The split keeps
   one never-on-wire set for both: the device keys of `App.withClientCrypto`
   never reach the server, and the session state type never reaches the
-  browser. Since v0.32.6 a `Secret` or a crypto key in the model of a
+  browser. Since v0.33.0 a `Secret` or a crypto key in the model of a
   server-rendered client app (other than a device key) is a build error
   whose fix is session state.
 - **Any script in the page can read the key.** It lives in the wasm module's

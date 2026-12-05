@@ -144,7 +144,7 @@ func requestOriginAllowed(r *http.Request) (code, reason string, ok bool) {
 }
 
 // apiCookieOriginGuard is the origin check of a `Server.api` / `App.api`
-// route (v0.32.6). Such a route is exempt from the double-submit CSRF token,
+// route (v0.33.0). Such a route is exempt from the double-submit CSRF token,
 // which is right for a machine client that authenticates with a header. A
 // browser, though, attaches the visitor's cookies by itself, and an api route
 // that reads a session cookie could be driven from another site. So a request

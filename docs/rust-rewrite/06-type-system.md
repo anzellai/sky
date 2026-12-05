@@ -568,12 +568,12 @@ divergence. It is closed as follows.
   `hir::FfiTrust` grants the only exceptions (`project::ffi_trust`): modules
   whose text is the compiler's bundled-app source, and `Spa_*` kernels in a
   Sky.Spa-generated project.
-- **The kernel shape gate (v0.32.6).** The checker cannot compare a kernel's
+- **The kernel shape gate (v0.33.0).** The checker cannot compare a kernel's
   annotation with its Go function, so `xtask kernel-shape`
   (`rust/crates/xtask/src/kernel_shape.rs`, a T1 harness gate) checks it
   against the runtime. It reads every annotated stdlib kernel (an
   advertised member of a kernel module, or a def whose body is
-  `Ffi.kernel "Sym"`): 994 at v0.32.6. Two checks:
+  `Ffi.kernel "Sym"`): 994 at v0.33.0. Two checks:
   - **Typed twins.** Each typed twin of `kernel_typed_return_twin` (doc 14
     §5.3) whose kernel has a concrete annotated result (no variable, no
     stdlib ADT) must return that result's Go type: 64 compared,
@@ -951,7 +951,7 @@ constraint (`Type.hs:104` `CArityMismatch`), solved to a `Diagnostic` with code
 required every constructor of the subject's union to appear (or a
 wildcard/var/alias head), warning `E3001` (`Diagnostic.hs:211`) on any miss
 (`Exhaustiveness.hs:100-119`), and it looked only at the arm heads. The first
-Rust port copied that (`classify` + a head set). **Since v0.32.6 the check is
+Rust port copied that (`classify` + a head set). **Since v0.33.0 the check is
 Maranget usefulness over the whole pattern matrix** (L. Maranget, "Warnings
 for pattern matching", JFP 2007), in `rust/crates/ty/src/usefulness.rs`. It is
 the upgrade this section always planned, and it never weakens the head check:
@@ -1005,7 +1005,7 @@ columns (each complete column multiplies the branches). Rows are grouped by
 head once per column, so a union of k members with one arm each costs O(k),
 not O(k²). One step is one call plus one per row of each specialised matrix,
 and a matrix may take `usefulness::STEP_BUDGET` = 2,000,000 steps. The
-calibration (v0.32.6): the largest `case` in `apps/ledger` takes 51 steps,
+calibration (v0.33.0): the largest `case` in `apps/ledger` takes 51 steps,
 `apps/fieldbook` 71, `apps/relay` 22, the largest in any example or
 `sky-bundled` app 303 (`64-app-native`), the largest in the 1400-arm Sky.Spa
 app of the build-memory gate (`xtask bench-gen --spa`) 18,211, and a
@@ -1022,7 +1022,7 @@ report it, on purpose: (1) an unreachable arm is never unsound, it is dead
 code, while a missing arm is a run-time hole, and this check exists for the
 second; (2) Sky has no warning channel that stops nothing, `E3001` is a hard
 error in every build, so a redundancy report would refuse programs that
-compile and run correctly today, which the v0.32.6 security release does not
+compile and run correctly today, which the v0.33.0 security release does not
 intend; (3) the common redundant shape is a defensive `_ ->` after a complete
 match, which reads as intent and survives a new union member. A future lint
 may report it as advice.

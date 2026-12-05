@@ -1073,15 +1073,15 @@ user `Game` row resolved to the stdlib `Std.Durable.ResultRow { result }`.
   `Std.Ai.Eval.ScorerScore { scorer, mean, count }` widened
   `09-live-counter`'s `{ count | r }` view row.
 
-### 9.9 The floor narrowers are strict (v0.32.6)
+### 9.9 The floor narrowers are strict (v0.33.0)
 
 The narrowing at the floor stays: a value whose shape exists only at run time
 (§1) is still narrowed by `rt.Coerce` / `coerceInner` / `ResultCoerce` /
 `MaybeCoerce` and the record rebuilds in `runtime-go/rt/rt.go`. What changed
 is what a narrowing does when the value does NOT fit the slot. Before
-v0.32.6 several branches answered a value anyway, and that value was wrong:
+v0.33.0 several branches answered a value anyway, and that value was wrong:
 
-| Branch (counter in `coerce_metrics.go`) | Before | Since v0.32.6 |
+| Branch (counter in `coerce_metrics.go`) | Before | Since v0.33.0 |
 |---|---|---|
 | a missing or null key for a `Maybe` field (`maybe-absent`) | the zero `SkyMaybe`, which is `Just` of the Go zero | `Nothing` |
 | a present value for a `Maybe` field of a map or `any` field | the zero `SkyMaybe` (`Just 0`), because no rule wrapped it | `Just` of the value |

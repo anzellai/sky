@@ -46,7 +46,7 @@ const CASES: &[(&str, &str)] = &[
     ("exponent", "NumericOverflow"),
     ("parts", "NumericOverflow"),
     ("noparts", "DivisionByZero"),
-    // v0.32.6 P6: checked Int arithmetic.
+    // v0.33.0 P6: checked Int arithmetic.
     ("intadd", "NumericOverflow"),
     ("intsub", "NumericOverflow"),
     ("intmul", "NumericOverflow"),

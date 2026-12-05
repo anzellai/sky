@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# The supply-chain gates of the Sky repository (v0.32.6, P1a).
+# The supply-chain gates of the Sky repository (v0.33.0, P1a).
 #
 #   supply-chain.sh tools <tool>...        install pinned scanners, print their dir
 #   supply-chain.sh govulncheck <dir>...   govulncheck each Go module (symbol level)
@@ -51,7 +51,7 @@
 # `// #nosec G<id> -- <reason>` (an annotation with no rule id or no reason
 # fails this script). G104 (an unchecked error) is not run: it is a
 # code-quality rule, not a security rule, and its 227 sites were reviewed
-# once in v0.32.6 (the real ones fixed). testdata/ and rt/noisewasm/ are test
+# once in v0.33.0 (the real ones fixed). testdata/ and rt/noisewasm/ are test
 # fixtures and are not scanned. The rt package is larger than go/packages
 # loads as one unit (it splits the file list), so gosec's type-checked SSA
 # analyzers (G7xx) skip it; every AST rule runs.
@@ -323,7 +323,7 @@ cmd_gosec() {
 # ── OSV-Scanner ─────────────────────────────────────────────────────────────
 # Every lockfile the repository tracks, found, not listed: a Go module added
 # under examples/ (or anywhere) is scanned from its first commit. Before
-# v0.32.6 this was a fixed list, and examples/11-fyne-stopwatch/stopwatch
+# v0.33.0 this was a fixed list, and examples/11-fyne-stopwatch/stopwatch
 # carried vulnerable golang.org/x modules that no gate read. The planted
 # fixtures under tests/security-fixtures/ are stored as *.fixture and are not
 # matched. These must always be present (a sanity floor for the discovery).

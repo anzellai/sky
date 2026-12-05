@@ -1,4 +1,4 @@
-//! `xtask illtyped` — the ILL-TYPED generator gate (v0.32.6 P15b).
+//! `xtask illtyped` — the ILL-TYPED generator gate (v0.33.0 P15b).
 //!
 //! `xtask welltyped` proves the checker is COMPLETE on a stream of generated
 //! programs: every well-typed program is accepted. This gate proves the other

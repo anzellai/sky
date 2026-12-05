@@ -104,7 +104,7 @@ func TestSafeAttrURLIsIdempotent(t *testing.T) {
 	}
 }
 
-// v0.32.6: an SVG <animate> or <set> can set an element's href through its
+// v0.33.0: an SVG <animate> or <set> can set an element's href through its
 // `values`, `to`, `from` and `by` attributes
 // (`<animate attributeName="href" values="javascript:alert(1)">`). They were
 // not URL-bearing, so the payload reached the page.

@@ -707,8 +707,8 @@ fn probe(port: u16, token: &str, pid: u32) -> Result<Sample, String> {
 ///
 /// A Sky.Live app gets each batch of clicks from a fresh session: one session
 /// is limited to 300 events per second with bursts of 600
-/// (`live_event_limits.go`, v0.32.6 P7), and a batch of [`RING_FILL_BATCH`]
-/// back-to-back clicks stays inside one session's burst. Before v0.32.6 one
+/// (`live_event_limits.go`, v0.33.0 P7), and a batch of [`RING_FILL_BATCH`]
+/// back-to-back clicks stays inside one session's burst. Before v0.33.0 one
 /// session sent every click, faster than any real client, and the event
 /// limiter answered 429.
 fn fill_rings(kind: Kind, port: u16, token: &str) -> Result<(), String> {

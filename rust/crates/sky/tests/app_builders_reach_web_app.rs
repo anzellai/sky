@@ -1,4 +1,4 @@
-//! v0.32.6: every `Std.App` security builder reaches the server it configures.
+//! v0.33.0: every `Std.App` security builder reaches the server it configures.
 //!
 //! A `Std.App` fixture sets all fifteen builders (`withMaxBody`,
 //! `withMaxUpload`, `withTrustedProxies`, `withTrustedProxyHops`, `withHsts`,

@@ -2,11 +2,11 @@
 
 package rt
 
-// server_timeouts.go — the Sky.Http.Server timeouts (v0.32.6, P7).
+// server_timeouts.go — the Sky.Http.Server timeouts (v0.33.0, P7).
 //
 // <PREFIX-less> SKY_HTTP_READ_HEADER_TIMEOUT, SKY_HTTP_READ_TIMEOUT,
 // SKY_HTTP_WRITE_TIMEOUT and SKY_HTTP_IDLE_TIMEOUT set the server's timeouts
-// as Go durations ("45s", "5m"). Before v0.32.6 "0" turned a timeout off,
+// as Go durations ("45s", "5m"). Before v0.33.0 "0" turned a timeout off,
 // which let one slow client hold a connection and a goroutine for ever. Now
 // a value of 0 or less, or one that does not parse, is refused (logged once,
 // the default kept), and a value under the floor is raised to the floor: a

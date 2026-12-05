@@ -3276,7 +3276,7 @@ impl<'a> Ctx<'a> {
 
         if is_main {
             // `main` is lowered on its own path; it gets the same source lints
-            // as every other definition (v0.32.6: a deprecated hash or SQL text
+            // as every other definition (v0.33.0: a deprecated hash or SQL text
             // built at run time written straight in `main` passed unwarned).
             self.lint_header_dict_lookups();
             self.lint_store_builder_columns();
@@ -4781,7 +4781,7 @@ impl<'a> Ctx<'a> {
                     let w = self.widen(x);
                     return call_rt("rt.Negate", vec![w], GoTy::Any);
                 }
-                // Int negation is CHECKED (v0.32.6 P6): `-minInt` has no Int.
+                // Int negation is CHECKED (v0.33.0 P6): `-minInt` has no Int.
                 // `rt.NegInt` is inlinable, so a literal operand still folds
                 // in the Go compiler.
                 if ty == GoTy::Bare(Prim::Int) {
@@ -8903,7 +8903,7 @@ impl<'a> Ctx<'a> {
                     // (no fusion), so both stay native.
                     let float_arith =
                         l.ty == GoTy::Bare(Prim::Float) && matches!(op, "+" | "-" | "*");
-                    // Int `+`/`-`/`*` is CHECKED (v0.32.6 P6): a result outside
+                    // Int `+`/`-`/`*` is CHECKED (v0.33.0 P6): a result outside
                     // the 64-bit range is the classified NumericOverflow, never a
                     // wrapped number. Both operands are Go `int` here, so the
                     // typed `rt.AddInt(int, int) int` (inlinable) takes them as
@@ -12435,7 +12435,7 @@ fn coerce_to_str(e: GoExpr) -> GoExpr {
     )
 }
 
-/// A checked Int `+`/`-`/`*` over two Go `int` operands (v0.32.6 P6): the
+/// A checked Int `+`/`-`/`*` over two Go `int` operands (v0.33.0 P6): the
 /// typed runtime helper `rt.AddInt` / `rt.SubInt` / `rt.MulInt` checks the
 /// result and raises the classified NumericOverflow
 /// (runtime-go/rt/int_checked.go). Nothing is folded here: the helpers are

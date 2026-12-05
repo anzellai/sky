@@ -21,7 +21,7 @@ page needs: map the task first, for example
 docs/errors/E2020-session-state.md
 ```
 
-Added in v0.32.6.
+Added in v0.33.0.
 
 ## What it covers
 

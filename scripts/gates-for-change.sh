@@ -329,7 +329,7 @@ while IFS= read -r f; do
         scripts/doc-examples.sh)
             add 62 "live-docs examples" "scripts/doc-examples.sh" ;;
         tools/stackguard-lint/*)
-            # The runtime's stack-guard lint (v0.32.6 C4): run it.
+            # The runtime's stack-guard lint (v0.33.0 C4): run it.
             add 20 "go vet tools/stackguard-lint" "(cd tools/stackguard-lint && go vet .)"
             add 21 "runtime stack guards (tools/stackguard-lint)" \
                 "(cd tools/stackguard-lint && go run . ../../runtime-go)" ;;

@@ -47,7 +47,7 @@ func Std_App_desktopWindowMode(_ any) any {
 // registers it while the window is open; a desktop app's Live server calls
 // closeDesktopWindow when it stops (liveServe), so a SIGTERM / SIGINT /
 // SIGHUP drains the server AND closes the window, and the process exits.
-// Before v0.32.6 the server drained and the window stayed open on a dead
+// Before v0.33.0 the server drained and the window stayed open on a dead
 // page, and only a second signal or SIGKILL ended the process.
 var desktopWindowClose atomic.Pointer[func()]
 

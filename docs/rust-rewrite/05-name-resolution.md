@@ -970,7 +970,7 @@ continues and the LSP still gets a full occurrence map on broken code.
 | Unbound unqualified name | `Res::Error` (today: silent `VarLocal`) | `E1001` "Undefined name: X" + typo hint | `Module.hs:1271`, `Expression.hs:149` |
 | Qualified, module known but name not exported | `Res::Error` | "Module M is imported but does not export N" | `Module.hs:1309-1340` |
 | Unknown qualifier | `Res::Error` | "Module M is not imported / not a known kernel module" + did-you-mean | `Module.hs:1342-1373` |
-| Unknown ctor pattern | `Pattern::Ctor { ctor: None }` | `E1001` "Undefined name: X" + nearest constructor in scope (edit distance 1 up to 3 letters, else 2), or the no-`Order`-type hint for `LT`/`EQ`/`GT`; every pattern position (since v0.32.6; before, none, and only `E3001` caught a `case` arm). Not reported under a lenient `kernel_open` / `foreign_open` import, as `resolve_var` | `Pattern.hs:116` |
+| Unknown ctor pattern | `Pattern::Ctor { ctor: None }` | `E1001` "Undefined name: X" + nearest constructor in scope (edit distance 1 up to 3 letters, else 2), or the no-`Order`-type hint for `LT`/`EQ`/`GT`; every pattern position (since v0.33.0; before, none, and only `E3001` caught a `case` arm). Not reported under a lenient `kernel_open` / `foreign_open` import, as `resolve_var` | `Pattern.hs:116` |
 | Unknown qualified ctor pattern | `Pattern::Anything` (today: `error`/panic) | hard error → diagnostic | `Pattern.hs:139` |
 | Float pattern | `Pattern::Anything` (today: panic) | "Float patterns not supported" | `Pattern.hs:85` |
 

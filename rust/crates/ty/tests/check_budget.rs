@@ -1,4 +1,4 @@
-//! **`[E2017]` — the checker step budget (v0.32.6).**
+//! **`[E2017]` — the checker step budget (v0.33.0).**
 //!
 //! A chain of definitions in which each one applies the one before it twice
 //! (`p1 x = p0 (p0 x)`) doubles the size of its type at each step. The union
