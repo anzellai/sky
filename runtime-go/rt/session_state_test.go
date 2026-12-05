@@ -297,6 +297,20 @@ func TestSessionState_EnvMayOnlyLowerTheLimit(t *testing.T) {
 	}
 }
 
+// The limit is an int64 end to end: a code limit past 2 GiB is kept exactly,
+// never narrowed (CodeQL go/incorrect-integer-conversion), and the body
+// length compares against it without a conversion of the limit.
+func TestSessionState_LimitIsNeverNarrowed(t *testing.T) {
+	t.Setenv(skyEnvName("SESSION_STATE_MAX_BYTES"), "")
+	big := int64(1<<31 + 5)
+	if strconv.IntSize == 64 {
+		if got := sessionStateLimit(int(big)); got != big {
+			t.Fatalf("a code limit past 2 GiB: got %d, want %d", got, big)
+		}
+	}
+	var _ int64 = sessionStateLimit(64)
+}
+
 func TestSessionState_StoreDownFailsClosed(t *testing.T) {
 	prev := sessionStateOn.Load()
 	sessionStateOn.Store(true)

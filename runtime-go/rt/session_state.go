@@ -54,7 +54,6 @@ package rt
 import (
 	"bytes"
 	"context"
-	"math"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -132,16 +131,11 @@ func sessionStateErr(code string) any { return Err[any, any](sessionStateError(c
 
 // sessionStateLimit is the limit in force for a State whose code value is
 // maxBytes.
-func sessionStateLimit(maxBytes int) int {
-	n := resolveLowerOnlyLimitFor(skyEnvName("SESSION_STATE_MAX_BYTES"),
+// The limit stays an int64 end to end (a body's length is widened to it for
+// the compare), so no narrowing can wrap it on a 32-bit target.
+func sessionStateLimit(maxBytes int) int64 {
+	return resolveLowerOnlyLimitFor(skyEnvName("SESSION_STATE_MAX_BYTES"),
 		strconv.Itoa(maxBytes), sessionStateDefaultMaxBytes, "Session.withMaxBytes")
-	// The limit is held in an int, which is 32 bits on some targets: a limit
-	// past math.MaxInt32 (a 2 GiB record, never meant) is lowered to it so
-	// the conversion is exact everywhere and never wraps to a negative limit.
-	if n > math.MaxInt32 {
-		n = math.MaxInt32
-	}
-	return int(n)
 }
 
 // sessionStateDecode runs the codec's decoder over a stored body. ok false:
@@ -329,7 +323,7 @@ func (sc *spaStateScope) get(decode, fresh any) any {
 	return Ok[any, any](sc.value)
 }
 
-func (sc *spaStateScope) update(decode, encode, fresh any, limit int, f any) any {
+func (sc *spaStateScope) update(decode, encode, fresh any, limit int64, f any) any {
 	StackGuard()
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -357,7 +351,7 @@ func (sc *spaStateScope) update(decode, encode, fresh any, limit int, f any) any
 		}
 		nv := SkyCall(f, sc.value)
 		body := sessionStateEncode(encode, nv)
-		if len(body) > limit {
+		if int64(len(body)) > limit {
 			return sessionStateErr(sessionErrTooLarge)
 		}
 		var write []byte
@@ -455,7 +449,7 @@ func (s *liveStateSlot) get(decode, fresh any) any {
 	return Ok[any, any](fresh)
 }
 
-func (s *liveStateSlot) update(decode, encode, fresh any, limit int, f any) any {
+func (s *liveStateSlot) update(decode, encode, fresh any, limit int64, f any) any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur := fresh
@@ -466,7 +460,7 @@ func (s *liveStateSlot) update(decode, encode, fresh any, limit int, f any) any 
 	}
 	nv := SkyCall(f, cur)
 	body := sessionStateEncode(encode, nv)
-	if len(body) > limit {
+	if int64(len(body)) > limit {
 		return sessionStateErr(sessionErrTooLarge)
 	}
 	if bytes.Equal(body, sessionStateEncode(encode, fresh)) {
