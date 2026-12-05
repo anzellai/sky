@@ -3486,7 +3486,10 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// `Db.updateByIdOnly`: an unlisted column and a case variant of an allowed
 /// name are not written, no allowed key fails, plain `updateById` writes
 /// every key).
-pub const SKY_SUITES_EXPECTED: u64 = 1512;
+///
+/// 1512 + 1 = 1513: the same suite, `updateById` with an empty Dict fails
+/// with `InvalidInput` before any SQL and changes nothing.
+pub const SKY_SUITES_EXPECTED: u64 = 1513;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.

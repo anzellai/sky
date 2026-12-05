@@ -1519,6 +1519,12 @@ func Db_updateById(db any, table any, id any, row any) any {
 		if qTable == "" {
 			return Err[any, any](ErrInvalidInput("db.updateById: invalid table name"))
 		}
+		// An empty Dict has nothing to write. Refuse it here, before any
+		// SQL, instead of sending "UPDATE t SET  WHERE ..." and passing the
+		// driver's syntax error on as an Io error.
+		if len(m) == 0 {
+			return Err[any, any](ErrInvalidInput("db.updateById: the fields Dict is empty, so there is nothing to update"))
+		}
 		var sets []string
 		var vals []any
 		i := 1

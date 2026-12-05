@@ -181,7 +181,8 @@ getById =
 
 -- | `updateById db table id fields` — partial update; returns
 -- the affected-row count. It writes every key of `fields`: when `fields`
--- comes from a request, use `updateByIdOnly`.
+-- comes from a request, use `updateByIdOnly`. An empty `fields` fails with
+-- `InvalidInput` before any SQL is sent.
 updateById : Db -> String -> String -> Dict String String -> Task Error Int
 updateById =
     Ffi.kernel "Db_updateById"

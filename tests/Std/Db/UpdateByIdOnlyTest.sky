@@ -66,6 +66,43 @@ rowAfter update fields =
                             "no row"
 
 
+-- updateById with no fields: "refused before SQL" when the error says there
+-- is nothing to update (not a driver syntax error), then the row's role.
+emptyUpdate : () -> String
+emptyUpdate _ =
+    case setup () of
+
+        Err e ->
+            "setup failed: " ++ Error.toString e
+
+        Ok db ->
+            let
+                verdict =
+                    case Task.run (Db.updateById db "ubio_users" "1" Dict.empty) of
+
+                        Err e ->
+                            if String.contains
+                                "nothing to update"
+                                (Error.toString e) then
+                                "refused before SQL"
+
+                            else
+                                "wrong error: " ++ Error.toString e
+
+                        Ok _ ->
+                            "no error"
+            in
+                case Result.withDefault
+                         Nothing
+                         (Task.run (Db.getById db "ubio_users" "1")) of
+
+                    Just row ->
+                        verdict ++ "/" ++ Db.getString "role" row
+
+                    Nothing ->
+                        verdict ++ "/no row"
+
+
 attack : Dict String String
 attack =
     Dict.fromList [ ( "name", "grace" ), ( "role", "admin" ) ]
@@ -126,5 +163,8 @@ tests =
                         (rowAfter
                             (\db f -> Db.updateById db "ubio_users" "1" f)
                             attack))
+          , Test.test
+                "updateById with an empty Dict fails and changes nothing"
+                (\_ -> Test.equal "refused before SQL/user" (emptyUpdate ()))
           ]
     ]
