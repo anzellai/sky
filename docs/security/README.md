@@ -183,7 +183,7 @@ is ignored and logged).
 | Setting | Builder | Env fallback | Default |
 |---|---|---|---|
 | Int overflow | `Math.wrapAdd`, `wrapSub`, `wrapMul`, `wrapNegate` for explicit wrap-around | none | `NumericOverflow`, a classified failure |
-| Recursion stack | `App.withRecursionLimit n`, `Live.withRecursionLimit n` | lower-only: `SKY_RECURSION_LIMIT` (depth) | min(448 MiB, GOMEMLIMIT / 4) of stack, then the classified `RecursionLimit` |
+| Recursion stack | `App.withRecursionLimit n`, `Live.withRecursionLimit n` | lower-only: `SKY_RECURSION_LIMIT` (depth) | min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm of stack, then the classified `RecursionLimit` |
 | Checker step budget | `sky check \| build \| run --check-budget <steps>` | none | 250 000 steps per definition and 64 for each of its expressions, then `[E2017]` |
 | Equality on a function or a secret | none | none | `[E2018]`: use `Crypto.constantTimeEqual` or `Crypto.hmacSha256Verify` |
 | Runtime narrowing | none | none | strict: a value that does not fit its slot is a classified `CoerceFailure` naming the field |

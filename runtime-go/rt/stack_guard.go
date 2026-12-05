@@ -21,7 +21,7 @@ package rt
 // (debug.SetMaxStack), so 1/8 of it is left for the frames between two checks
 // (every emitted and runtime frame is at most 64 KiB, `xtask frame-size`).
 // App.withRecursionLimit n raises the budget in code to what n levels of the
-// largest measured frame need, up to the 448 MiB cap. No variable raises it.
+// largest measured frame need, up to the 448 MiB cap (112 MiB on wasm, stack_cap_wasm.go). No variable raises it.
 //
 // Where it is called: the compiler puts StackGuard at the entry of every
 // emitted function that may take part in a recursion it cannot count
@@ -50,8 +50,6 @@ import (
 )
 
 const (
-	// stackCapBytes is the Go stack cap set at start (64-bit targets).
-	stackCapBytes = 1 << 29
 	// stackHardBudgetBytes is the largest budget: 7/8 of the cap.
 	stackHardBudgetBytes = stackCapBytes / 8 * 7
 	// stackMemLimitShare: the budget is at most GOMEMLIMIT / stackMemLimitShare.

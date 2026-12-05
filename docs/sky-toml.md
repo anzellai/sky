@@ -292,7 +292,7 @@ in code instead, and note that `<PREFIX>_LIVE_MAX_BODY_BYTES` can no longer
 raise it.
 
 **Recursion limit (v0.32.6).** A recursion may use min(448 MiB, GOMEMLIMIT /
-4) of stack; past that it is the classified `RecursionLimit` (a 500 in a
+4) of stack (112 MiB on wasm); past that it is the classified `RecursionLimit` (a 500 in a
 server, exit 1 in a CLI), not a fatal Go stack overflow.
 `App.withRecursionLimit n` raises the budget in code (n levels of 792 bytes,
 up to 448 MiB). The operator's `<PREFIX>_RECURSION_LIMIT` may only lower the

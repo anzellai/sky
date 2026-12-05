@@ -424,7 +424,7 @@ Each security setting is a builder in code (v0.32.6). No setting has a
 | `App.withRpcErrorDetail` | Send the full server error text to the client. Use it only while you debug. |
 | `App.withEventRate { perSecond = 20, burst = 60 }` | The events one session may send (default 300 per second, bursts of 600). More get `429`. |
 | `App.withMaxSessions n` | The most live sessions in the memory store (default 100000). At the limit a new visitor takes the place of the session idle the longest, and gets `503` only when no session is idle. |
-| `App.withRecursionLimit n` | Raises the stack budget (default min(448 MiB, GOMEMLIMIT / 4)) past which a recursion is `RecursionLimit`, to n levels of 792 bytes, up to 448 MiB. A lower value changes nothing. `SKY_RECURSION_LIMIT` may only lower the depth limit. |
+| `App.withRecursionLimit n` | Raises the stack budget (default min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm) past which a recursion is `RecursionLimit`, to n levels of 792 bytes, up to 448 MiB. A lower value changes nothing. `SKY_RECURSION_LIMIT` may only lower the depth limit. |
 
 ```elm
 appDef

@@ -763,7 +763,7 @@ no class is logged as `Unexpected`, with the raw message.
 |---|---|
 | `DivisionByZero` | Float `/` by zero, `Decimal.fromFloat` of NaN or infinity, `Money.allocate` into fewer than one part. Integer `//` and `%` by zero return 0 and do not panic. |
 | `NumericOverflow` | Checked Int arithmetic leaves the 64-bit range: `+`, `-`, `*`, `^`, negate, `minInt // -1`, `abs minInt`, a `List.range` span. `round` / `floor` / `ceil` / `trunc` of NaN, infinity or a Float out of the Int range. `Decimal.toInt` / `toMinor` / `toFloat` and `Money.toMinor` past their range, and a Decimal place or exponent outside -100000 to 100000. `Math.wrapAdd` / `wrapSub` / `wrapMul` / `wrapNegate` wrap on purpose. |
-| `RecursionLimit` | A recursion uses more stack than its budget, min(448 MiB, GOMEMLIMIT / 4) (`runtime-go/rt/stack_guard.go`): a non-tail call, a recursion through a callback, or a runtime walk of a deep value (`==`, `Json.encode`, a view render). A value nested more than 10,000 levels (2,000 on wasm) handed to a Go standard-library walk (fmt, JSON, gob, `reflect.DeepEqual`) fails the same way. `App.withRecursionLimit` raises the budget in code. `SKY_RECURSION_LIMIT` can only lower the depth limit. |
+| `RecursionLimit` | A recursion uses more stack than its budget, min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm (`runtime-go/rt/stack_guard.go`): a non-tail call, a recursion through a callback, or a runtime walk of a deep value (`==`, `Json.encode`, a view render). A value nested more than 10,000 levels (2,000 on wasm) handed to a Go standard-library walk (fmt, JSON, gob, `reflect.DeepEqual`) fails the same way. `App.withRecursionLimit` raises the budget in code. `SKY_RECURSION_LIMIT` can only lower the depth limit. |
 | `JsonEncodeFailure` | `Json.Encode.encode` of a NaN or infinite Float, or `Codec.auto` of a value with no JSON form. |
 | `TypeMismatch` | A value of the wrong runtime type reaches a numeric or boolean position. |
 | `UnsupportedDictKey` | A `Dict` key that cannot decode back from its string form is iterated. |
@@ -791,7 +791,7 @@ case is refused. There is no off switch. See
 overflow, which is not a panic. The guard measures the stack in bytes
 (`runtime-go/rt/stackhi`, assembly on amd64, arm64 and wasm) and
 `rt.StackGuard` (`runtime-go/rt/stack_guard.go`) raises the classified
-`RecursionLimit` past min(448 MiB, GOMEMLIMIT / 4), so the panic net above
+`RecursionLimit` past min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm, so the panic net above
 sees it. The compiler gives every recursive group a depth twin whose
 `rt.RecGuard` measures every 64 levels, and guards every function and closure
 that calls a function value or hands one to Go code

@@ -67,7 +67,7 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
     request in a server, exit 1 with a structured log in a CLI. The process
     lives.
 
-    The budget is min(448 MiB, GOMEMLIMIT / 4): 7/8 of the 512 MiB stack cap
+    The budget is min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm: 7/8 of the 512 MiB stack cap
     the runtime sets, or a quarter of the memory limit the runtime derives
     (or the operator sets), so a deep recursion is a classified error before
     its stack can get the process killed for memory on a small host.
