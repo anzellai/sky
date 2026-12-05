@@ -106,7 +106,7 @@ is ignored and logged).
 | `X-Content-Type-Options`, `Referrer-Policy` | the app's own header wins | none | `nosniff`, `strict-origin-when-cross-origin` on every response |
 | HSTS | `App.withHsts` (`Std.Hsts`: `on`, `subdomains`). `Hsts.off` code only | strengthen-only: `SKY_HSTS=subdomains` adds `includeSubDomains`. `off` ignored | `max-age=31536000` on production responses over HTTPS |
 | Trusted proxies (who may name the client in `X-Forwarded-For`) | `App.withTrustedProxies [ cidr ]`, `App.withTrustedProxyHops n` (`Live.` / `Server.` too) | lower-only: `SKY_TRUSTED_PROXIES`, `SKY_TRUSTED_PROXY_HOPS` (`0.0.0.0/0` and `::/0` refused, with a builder may only narrow) | none: the client is the peer. `X-Forwarded-Proto` is read from any peer |
-| Cross-site cookie request to `Server.api` / `App.api` | `Server.crossSitePost`, `App.crossSitePost` (per route, code only). `Middleware.withCors [ origin ]` lets a listed origin through | none | a mutating request with a cookie and no `Authorization` must come from the app's origin, else 403 before the body is read |
+| Cross-site cookie request to `Server.api` / `App.api` | `Server.crossSitePost`, `App.crossSitePost` (per route, code only). `Middleware.withCors [ origin ]` lets a listed origin through on the route it wraps, and only there | none | a mutating request with a cookie and no `Authorization` must come from the app's origin, else 403 before the body is read |
 | Global CSRF middleware | `Sky.Config.withCsrf False` (code only) | strengthen-only: `SKY_CSRF=on`. `off` and `[security] csrf` ignored | on |
 | Public origin | none | `SKY_PUBLIC_URL` (one exact https origin, else refused) | the request's own origin |
 | Loopback Host guard (outside production) | none | strengthen-only: `SKY_ALLOWED_HOSTS` adds names (`*` refused) | on for a loopback bind |
@@ -174,7 +174,7 @@ is ignored and logged).
 | Sign-in limits | `Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit n windowSeconds)` | lower-only: `SKY_AUTH_LOGIN_MAX_ATTEMPTS` | `n` = 5 per (email, address), 20n per address, 10n per email, per 15 minutes. Plain `Auth.login`: 10n per email |
 | Token verification (`Auth.verifyToken`, Sky.Spa cookie, console) | `Auth.verifyTokenWith { audience, issuer }` adds checks | none | HS256 only, `exp` required, 30 s skew |
 | HS256 secret minimum | none | none | 32 bytes (`Auth.signToken`, `Jwt.hs256`) |
-| RSA key minimum (`Jwt.rs256`, `Crypto.rsaSha256*`) | none | none | 2048 bits to sign and verify (new keys: 3072 or Ed25519), odd exponent of 3 or more |
+| RSA key minimum (`Jwt.rs256`, `Crypto.rsaSha256*`) | none | none | 2048 bits to sign and verify (new keys: 3072 or Ed25519; a signing key under 3072 bits logs a warning once), odd exponent of 3 or more |
 | `Jwt.decode` | `Jwt.decodeWith { requireExpiry, audience, issuer, leeway }` | none | header `alg` must match, integer `exp` required, no leeway (`decodeWith` allows 0 to 300 s) |
 | `Middleware.withBasicAuth` compare | none | none | constant time over SHA-256 digests |
 
@@ -197,7 +197,9 @@ is ignored and logged).
 - **CSV for spreadsheets.** `Csv.encodeSafe` puts a `'` before a cell that
   starts with `=`, `+`, `-`, `@`, a tab or a carriage return.
 - **Request data into a table.** `Db.insertRowOnly [ "name", "email" ] db
-  table fields` drops every column you did not list.
+  table fields` and `Db.updateByIdOnly [ "name", "email" ] db table id
+  fields` drop every column you did not list. `Db.insertRow` and
+  `Db.updateById` write every key: never give them request data.
 - **A URL a user gives you.** Fetch it with `Http.publicOnly`.
 
 ## Cryptography

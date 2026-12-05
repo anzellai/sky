@@ -591,7 +591,7 @@ RSA key at least 2048 bits.
 | Function | Type | Notes |
 |---|---|---|
 | `Jwt.hs256` | `Secret -> Algorithm` | HMAC-SHA256; the shared secret, at least 32 bytes |
-| `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`, at least 2048 bits. Verify with `Jwt.rs256Verify` (the public key, a `String`) |
+| `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`, at least 2048 bits (under 3072 it logs a warning once: make new keys 3072 bits). Verify with `Jwt.rs256Verify` (the public key, a `String`) |
 | `Jwt.eddsa` | `Sign.SecretKey -> Algorithm` | Ed25519; the `Std.Crypto.Sign` secret key, to `encode`. Verify with `Jwt.eddsaVerify` (a `Sign.PublicKey`) |
 | `Jwt.claims` | `Claims` | An empty claim set |
 | `Jwt.issuer` / `subject` / `audience` / `jwtId` | `String -> Claims -> Claims` | Registered string claims (`iss`/`sub`/`aud`/`jti`) |
@@ -3121,6 +3121,13 @@ cross-origin page cannot read this server's `__sky_csrf` cookie, so it can
 never send the token (this is why `withCors` does not allow the `X-Sky-Csrf`
 header). Authenticate a cross-origin call with an `Authorization` header,
 which the CSRF guard exempts, or register the route with `Server.api`.
+
+On a `Server.api` / `App.api` route, a cross-site request that carries cookies
+and no `Authorization` header passes the origin check when the `withCors` that
+wraps THAT route lists its origin (v0.32.6). The list counts for its own route
+only: an origin listed on route A is refused with `403` on route B. Put
+`withCors` around the handler directly, or inside the runtime middlewares
+(`withLogging`, `withBasicAuth`, `withRateLimit`, `withCsrf`).
 
 #### CSRF protection + JSON/API clients
 

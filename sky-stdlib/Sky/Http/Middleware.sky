@@ -23,7 +23,9 @@ import Sky.Http.Server exposing (Request, Response, Handler)
 
 
 -- | `withCors allowedOrigins handler` — add CORS headers for the
--- given origin allow-list.
+-- given origin allow-list. On a `Server.api` / `App.api` route a listed
+-- origin may also send a cross-site request with cookies, on this route
+-- only: an origin listed on one route is refused on another (v0.32.6).
 withCors : List String -> Handler -> Handler
 withCors =
     Ffi.kernel "Middleware_withCors"

@@ -20,7 +20,9 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
+	"log"
 	"os/exec"
+	"sync"
 )
 
 // ═══════════════════════════════════════════════════════════
@@ -53,12 +55,30 @@ func Process_run(cmd any, args any) any {
 // bits (NIST SP 800-57: acceptable to 2030). 2048 is the floor, not 3072,
 // because the keys RS256 exists for (GitHub App private keys, Google service
 // account keys) are 2048-bit and the caller cannot choose their size; new
-// keys should be 3072 bits or Ed25519 (Jwt.eddsa). The public exponent must
-// be odd and at least 3 (65537 is the usual value).
+// keys should be 3072 bits or Ed25519 (Jwt.eddsa). A signing key under
+// rsaRecommendedSignBits still signs, with a warning once per process
+// (warnSmallRsaSignKey). Sky itself never generates an RSA key. The public
+// exponent must be odd and at least 3 (65537 is the usual value).
 const (
-	rsaMinSignBits   = 2048
-	rsaMinVerifyBits = 2048
+	rsaMinSignBits         = 2048
+	rsaMinVerifyBits       = 2048
+	rsaRecommendedSignBits = 3072
 )
+
+// rsaSmallSignKeyWarning makes the small-signing-key warning once per process.
+var rsaSmallSignKeyWarning sync.Once
+
+// warnSmallRsaSignKey logs once when a key under rsaRecommendedSignBits signs.
+func warnSmallRsaSignKey(bits int) {
+	if bits >= rsaRecommendedSignBits {
+		return
+	}
+	rsaSmallSignKeyWarning.Do(func() {
+		log.Printf("[sky.crypto] WARNING: an RSA signing key of %d bits is in use (Jwt.rs256 / Crypto.rsaSha256Sign). "+
+			"It still signs, but a new key should be %d bits or more "+
+			"(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072), or use Jwt.eddsa (Ed25519).", bits, rsaRecommendedSignBits)
+	})
+}
 
 // rsaKeyPolicy refuses a key under minBits or with a bad public exponent.
 func rsaKeyPolicy(pub *rsa.PublicKey, minBits int) error {
@@ -99,6 +119,7 @@ func Crypto_rsaSha256Sign(pemKey any, msg any) any {
 	if err := rsaKeyPolicy(&priv.PublicKey, rsaMinSignBits); err != nil {
 		return Err[any, any](ErrInvalidInput("Crypto.rsaSha256Sign: " + err.Error() + " for signing"))
 	}
+	warnSmallRsaSignKey(priv.N.BitLen())
 	digest := sha256.Sum256([]byte(fmt.Sprintf("%v", stackShallow(msg))))
 	sig, err := rsa.SignPKCS1v15(cryptorand.Reader, priv, crypto.SHA256, digest[:])
 	if err != nil {

@@ -213,8 +213,6 @@ const (
 // shortSaltWarning makes the short-salt warning once per process.
 var shortSaltWarning sync.Once
 
-// warnShortSalt logs once when a password key is derived with a salt under
-// 16 bytes: the same password then gives the same key across records.
 // legacyPbkdfWarning warns once per process that the fixed-cost PBKDF2
 // functions (aesKeyFromPassword / chachaKeyFromPassword, 100 000 iterations)
 // are deprecated. They stay so data already encrypted with them can be read.
@@ -229,6 +227,8 @@ func warnLegacyPbkdf() {
 	})
 }
 
+// warnShortSalt logs once when a password key is derived with a salt under
+// 16 bytes: the same password then gives the same key across records.
 func warnShortSalt(salt []byte) {
 	StackGuard()
 	if len(salt) >= strongKdfMinSalt {

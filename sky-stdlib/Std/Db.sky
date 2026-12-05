@@ -19,6 +19,7 @@ module Std.Db exposing
     , insertRowOnly
     , getById
     , updateById
+    , updateByIdOnly
     , deleteById
     , findOneByField
     , findManyByField
@@ -55,7 +56,9 @@ import Sky.Ffi as Ffi
 import Std.Db.Decode as DbDecode
 import Sky.Core.List as List
 import Sky.Core.Dict as Dict
-import Sky.Core.Error exposing (Error)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Task as Task
+import Sky.Core.String as String
 import Sky.Core.Maybe as Maybe
 import Std.Decimal exposing (Decimal)
 import Std.Decimal as Decimal
@@ -177,10 +180,46 @@ getById =
 
 
 -- | `updateById db table id fields` — partial update; returns
--- the affected-row count.
+-- the affected-row count. It writes every key of `fields`: when `fields`
+-- comes from a request, use `updateByIdOnly`.
 updateById : Db -> String -> String -> Dict String String -> Task Error Int
 updateById =
     Ffi.kernel "Db_updateById"
+
+
+-- | `updateByIdOnly allowedColumns db table id fields` — `updateById` that
+-- writes only the columns named in `allowedColumns` and drops every other
+-- key of `fields`. Use it when `fields` comes from a request (a form, JSON),
+-- so a client cannot change a column it should not (`role`, `isAdmin`,
+-- `ownerId`):
+--
+--     Db.updateByIdOnly [ "name", "email" ] db "users" id (Dict.fromList formFields)
+--
+-- Names are compared exactly (case-sensitive): a key that differs from an
+-- allowed name only in case is dropped. When no key of `fields` is allowed
+-- there is nothing to write, and the Task fails with `InvalidInput` naming
+-- the allowed columns (it does not run an empty UPDATE). Cost:
+-- O(n * (a + log n)) for n fields and a allowed names.
+updateByIdOnly : List String -> Db -> String -> String -> Dict String String -> Task Error Int
+updateByIdOnly allowedColumns db table id fields =
+    let
+        keep k v acc =
+            if List.member k allowedColumns then
+                Dict.insert k v acc
+
+            else
+                acc
+        allowed = Dict.foldl keep Dict.empty fields
+    in
+        if Dict.isEmpty allowed then
+            Task.fail
+                (Error.invalidInput
+                    ("db.updateByIdOnly: no key of the fields is an allowed column ("
+                        ++ String.join ", " allowedColumns
+                        ++ "), so there is nothing to update"))
+
+        else
+            updateById db table id allowed
 
 
 -- | `deleteById db table id` — delete one row by id; returns

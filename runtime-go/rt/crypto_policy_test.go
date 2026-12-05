@@ -15,8 +15,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"log"
 	"math/big"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -90,5 +92,40 @@ func TestRsaPublicExponentPolicy(t *testing.T) {
 	small := new(big.Int).Lsh(big.NewInt(1), 2046)
 	if rsaKeyPolicy(&rsa.PublicKey{N: small, E: 65537}, 2048) == nil {
 		t.Fatal("a 2047-bit modulus passed a 2048-bit floor")
+	}
+}
+
+// v0.32.6: a signing key under 3072 bits still signs (GitHub App and service
+// account keys are 2048 bits), but the runtime warns once that a new key
+// should be 3072 bits or Ed25519. Verifying with a 2048-bit key never warns.
+func TestRsaSigningKeyUnder3072WarnsOnce(t *testing.T) {
+	var buf strings.Builder
+	old := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(old) })
+	rsaSmallSignKeyWarning = sync.Once{}
+
+	k2048 := rsaKeyOf(t, 2048)
+	sig := p3Result(t, Crypto_rsaSha256Sign(privPEM(k2048), "m"))
+	if sig.Tag != 0 {
+		t.Fatalf("a 2048-bit key must still sign: %+v", sig)
+	}
+	if !strings.Contains(buf.String(), "2048 bits") || !strings.Contains(buf.String(), "3072") {
+		t.Fatalf("signing with a 2048-bit key must warn that new keys are 3072 bits, logged %q", buf.String())
+	}
+	buf.Reset()
+	p3Result(t, Crypto_rsaSha256Sign(privPEM(k2048), "m2"))
+	if strings.Contains(buf.String(), "3072") {
+		t.Fatalf("the warning must be once per process, warned again: %q", buf.String())
+	}
+	if ok, _ := Crypto_rsaSha256Verify(pubPEM(t, &k2048.PublicKey), "m", sig.OkValue).(bool); !ok {
+		t.Fatalf("a 2048-bit key must still verify")
+	}
+
+	buf.Reset()
+	rsaSmallSignKeyWarning = sync.Once{}
+	p3Result(t, Crypto_rsaSha256Sign(privPEM(rsaKeyOf(t, 3072)), "m"))
+	if strings.Contains(buf.String(), "3072") {
+		t.Fatalf("a 3072-bit signing key must not warn, logged %q", buf.String())
 	}
 }

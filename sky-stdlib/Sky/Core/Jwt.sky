@@ -12,7 +12,8 @@
 --     verifies. The secret must be at least 32 bytes (RFC 7518 §3.2).
 --   - `RS256` (RSA, `rs256` / `rs256Verify`) — the algorithm GitHub Apps
 --     and service accounts use. Signing and verifying need a key of at
---     least 2048 bits. Make new keys 3072 bits, or use `eddsa`.
+--     least 2048 bits. Make new keys 3072 bits, or use `eddsa`; a signing
+--     key under 3072 bits logs a warning once.
 --
 --   token  = Jwt.encode (Jwt.hs256 secret)
 --                (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt t)

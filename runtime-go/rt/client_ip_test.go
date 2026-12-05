@@ -300,3 +300,43 @@ func TestXForwardedProtoFromUntrustedPeerKeepsHostCookie(t *testing.T) {
 		t.Fatalf("want __Host-sky_sid behind an unconfigured TLS proxy, got %q", got)
 	}
 }
+
+// v0.32.6: the per-IP rate limiters key an IPv6 client by its /64, the same
+// as Auth.login (authClientKey). One client holds a whole /64, so keying on
+// the full address let it rotate addresses and get a fresh bucket each time.
+// IPv4 and an IPv4-mapped IPv6 address stay one address.
+func TestRateLimitKeyGroupsIPv6ByPrefix64(t *testing.T) {
+	resetUnconfiguredProxy()
+	t.Cleanup(resetUnconfiguredProxy)
+	// Mark the deployment as direct (several peers seen) so keys are per peer.
+	rateLimitKeyFor(proxyTrust{}, "203.0.113.1:1", nil, "")
+	rateLimitKeyFor(proxyTrust{}, "203.0.113.2:1", nil, "")
+
+	a := rateLimitKeyFor(proxyTrust{}, "[2001:db8:1:2::1]:4000", nil, "")
+	b := rateLimitKeyFor(proxyTrust{}, "[2001:db8:1:2:ffff:abcd:1234:5678]:4001", nil, "")
+	if a != b {
+		t.Fatalf("two addresses in one /64 must share one bucket, got %q and %q", a, b)
+	}
+	if c := rateLimitKeyFor(proxyTrust{}, "[2001:db8:1:3::1]:4000", nil, ""); c == a {
+		t.Fatalf("another /64 must get its own bucket, got %q for both", c)
+	}
+	if k := rateLimitKeyFor(proxyTrust{}, "198.51.100.7:9", nil, ""); k != "198.51.100.7" {
+		t.Fatalf("an IPv4 client keys on its address, got %q", k)
+	}
+	if k := rateLimitKeyFor(proxyTrust{}, "[::ffff:198.51.100.7]:9", nil, ""); k != "198.51.100.7" {
+		t.Fatalf("an IPv4-mapped IPv6 client keys on its IPv4 address, got %q", k)
+	}
+
+	// The same through RateLimit_allow: rotating inside one /64 spends one bucket.
+	name := "test-ipv6-prefix-bucket"
+	allowed := 0
+	for i := 0; i < 10; i++ {
+		key := rateLimitKeyFor(proxyTrust{}, "[2001:db8:9:9::"+strconv.FormatInt(int64(i+1), 16)+"]:1", nil, "")
+		if RateLimit_allow(name, key, 3, 1).(bool) {
+			allowed++
+		}
+	}
+	if allowed != 3 {
+		t.Fatalf("rotating addresses inside one /64 should share a bucket of 3, %d were allowed", allowed)
+	}
+}

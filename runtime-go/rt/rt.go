@@ -695,7 +695,7 @@ func coerceInnerSlow(v any, z any) any {
 	if isNumericKind(rv.Kind()) {
 		zt := reflect.TypeOf(z)
 		if zt != nil && isNumericKind(zt.Kind()) {
-			return rv.Convert(zt).Interface()
+			return convertValue(rv, zt).Interface()
 		}
 	}
 	// v0.17 Cause H Step 4 — typed-tuple narrowing for coerceInner.
@@ -961,7 +961,7 @@ func narrowReflectValue(src reflect.Value, target reflect.Type) reflect.Value {
 		return taskReflectValue(src.Interface(), target)
 	}
 	if src.Type().ConvertibleTo(target) && safeReflectConvert(src.Kind(), target.Kind()) && nominalContainerConversion(src.Type(), target) {
-		return src.Convert(target)
+		return convertValue(src, target)
 	}
 	if target.Kind() == reflect.Map && src.Kind() == reflect.Map {
 		return coerceMapValue(src, target)
@@ -1294,7 +1294,7 @@ func coerceMapValue(src reflect.Value, target reflect.Type) reflect.Value {
 		k := iter.Key()
 		if !k.Type().AssignableTo(keyT) {
 			if k.Type().ConvertibleTo(keyT) && safeReflectConvert(k.Kind(), keyT.Kind()) {
-				k = k.Convert(keyT)
+				k = convertValue(k, keyT)
 			} else {
 				// Strict (v0.32.6 P13): an entry is never dropped.
 				coerceRefuse(coerceNarrowFailed, target.String(), fmt.Sprintf("key %v", stackShallow(k.Interface())), k.Interface(), "the key does not narrow to the key type")
@@ -4288,7 +4288,7 @@ func RecordUpdate(base any, updates map[string]any) any {
 		if nv.Type().AssignableTo(f.Type()) {
 			f.Set(nv)
 		} else if nv.Type().ConvertibleTo(f.Type()) && nominalContainerConversion(nv.Type(), f.Type()) {
-			f.Set(nv.Convert(f.Type()))
+			f.Set(convertValue(nv, f.Type()))
 		} else {
 			// Narrow via the same recursive coercion helpers `rt.Coerce`
 			// uses, so a `{ record | endpoints = loaded }` update where
@@ -6639,7 +6639,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 		// Numeric-widening (safe subset).
 		if rv.Type().ConvertibleTo(targetTy) {
 			if safeReflectConvert(rv.Kind(), targetTy.Kind()) && nominalContainerConversion(rv.Type(), targetTy) {
-				return rv.Convert(targetTy).Interface(), coerceDone
+				return convertValue(rv, targetTy).Interface(), coerceDone
 			}
 		}
 		// Slice coercion: []any → []ConcreteT. Sky lists are
@@ -6742,7 +6742,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 				return elem.Interface(), coerceDone
 			}
 			if elem.Type().ConvertibleTo(targetTy) && safeReflectConvert(elem.Kind(), targetTy.Kind()) && nominalContainerConversion(elem.Type(), targetTy) {
-				return elem.Convert(targetTy).Interface(), coerceDone
+				return convertValue(elem, targetTy).Interface(), coerceDone
 			}
 		}
 		if targetTy.Kind() == reflect.Ptr && rv.Type().AssignableTo(targetTy.Elem()) {
@@ -10026,7 +10026,17 @@ func Middleware_withCors(origins any, handler any) any {
 		allowed[s] = true
 	}
 	registerCorsOrigins(explicit)
+	listed := map[string]bool{}
+	for _, o := range explicit {
+		if n, ok := normaliseOrigin(strings.TrimSpace(o)); ok {
+			listed[n] = true
+		}
+	}
 	return func(req any) any {
+		// A request the API origin check held for an origin this list
+		// names may run on this route (cors_origins.go corsHold).
+		confirmCorsHold(req, listed)
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, _ := asSkyRequest(req)
 			origin := ""
@@ -10057,7 +10067,7 @@ func Middleware_withCors(origins any, handler any) any {
 				return Ok[any, any](resp)
 			}
 			// Delegate to inner handler, then add CORS headers to response.
-			task := SkyCall(handler, req)
+			task := build()
 			res := any(anyTaskInvoke(task))
 			if sr, ok := res.(SkyResult[any, any]); ok && sr.Tag == 0 {
 				if resp, ok := asSkyResponse(sr.OkValue); ok {
@@ -10107,10 +10117,11 @@ func varyWithOrigin(v string) string {
 // Logs method, path, status, duration for each request.
 func Middleware_withLogging(handler any) any {
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, _ := asSkyRequest(req)
 			start := time.Now()
-			task := SkyCall(handler, req)
+			task := build()
 			res := any(anyTaskInvoke(task))
 			// v0.16.3 #469 — asSkyResponse below consumes the
 			// pending-stream-handler registry as part of restoring
@@ -10159,6 +10170,7 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 	eu := fmt.Sprintf("%v", stackShallow(expectedUser))
 	ep := fmt.Sprintf("%v", stackShallow(expectedPass))
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, _ := asSkyRequest(req)
 			authValue, _ := requestHeaderLookup(r.Headers, "Authorization")
@@ -10188,7 +10200,7 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 			// v0.16.3 #468 — anyTaskInvoke handles typed SkyTask[E, A]
 			// via reflect-fallback; raw `task.(func() any)()` panicked
 			// on typed handlers.
-			task := SkyCall(handler, req)
+			task := build()
 			return any(anyTaskInvoke(task))
 		}
 	}
@@ -10212,6 +10224,7 @@ func basicAuthEqual(got, want string) bool {
 // limit using the named RateLimit bucket store. Clients over limit get 429.
 func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler any) any {
 	return func(req any) any {
+		build := innerTaskFor(handler, req)
 		return func() any {
 			r, _ := asSkyRequest(req)
 			// The client (client_ip.go): a forwarded address counts only
@@ -10233,7 +10246,7 @@ func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler 
 			// v0.16.3 #468 — anyTaskInvoke handles typed SkyTask[E, A]
 			// via reflect-fallback; raw `task.(func() any)()` panicked
 			// on typed handlers.
-			task := SkyCall(handler, req)
+			task := build()
 			return any(anyTaskInvoke(task))
 		}
 	}
@@ -10697,7 +10710,11 @@ func SkyFfiFieldSet(value any, recv any, field string) any {
 		if vv.Type().AssignableTo(f.Type()) {
 			f.Set(vv)
 		} else if vv.Type().ConvertibleTo(f.Type()) && nominalContainerConversion(vv.Type(), f.Type()) {
-			f.Set(vv.Convert(f.Type()))
+			cv, why := convertValueOrErr(vv, f.Type())
+			if why != "" {
+				return Err[any, any](ErrFfi(field + ": " + why))
+			}
+			f.Set(cv)
 		} else {
 			return Err[any, any](ErrFfi(field + ": value type incompatible with field"))
 		}
@@ -10742,7 +10759,11 @@ func SkyFfiReflectCall(fn reflect.Value, hasError bool, args []any) any {
 		v := reflect.ValueOf(a)
 		if v.Type() != pt {
 			if v.Type().ConvertibleTo(pt) && nominalContainerConversion(v.Type(), pt) {
-				v = v.Convert(pt)
+				cv, why := convertValueOrErr(v, pt)
+				if why != "" {
+					return Err[any, any](ErrFfi(fmt.Sprintf("argument %d: %s", i+1, why)))
+				}
+				v = cv
 			} else if pt.Kind() == reflect.Interface && v.Type().Implements(pt) {
 				// fine — reflect will accept an interface-satisfying value
 			}
@@ -10930,7 +10951,7 @@ func skyCallDirect(rv reflect.Value, args []any) any {
 			// Numeric widening / same-kind reinterpret. Whitelist gated
 			// to avoid Go's surprise int→string ASCII reinterpret etc.
 			// (See rt.Coerce for the same rule.)
-			vals[i] = av.Convert(pt)
+			vals[i] = convertValue(av, pt)
 		case isSkyTaskType(pt):
 			// A typed Task parameter: a kernel thunk (or a SkyTask of
 			// another instantiation) converts by the one Task rule.
@@ -11064,7 +11085,7 @@ func skyValueAsType(v any, t reflect.Type) reflect.Value {
 	case t.Kind() == reflect.Interface && rv.Type().Implements(t):
 		return rv
 	case rv.Type().ConvertibleTo(t) && safeReflectConvert(rv.Kind(), t.Kind()) && nominalContainerConversion(rv.Type(), t):
-		return rv.Convert(t)
+		return convertValue(rv, t)
 	case rv.Kind() == reflect.Func && t.Kind() == reflect.Func:
 		return adaptSkyFuncValue(rv, t)
 	}

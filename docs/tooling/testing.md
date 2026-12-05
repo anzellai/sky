@@ -294,6 +294,12 @@ In test mode the runner:
   is set, so a developer's own settings, and a database they name, never
   reach a test. Put what a test needs in `.env.test`.
 
+A server in test mode binds loopback only (v0.32.6). With `SKY_TEST_MODE` on,
+`Server.listen` and the Sky.Live listener refuse to start on any other address
+(`SKY_HOST=0.0.0.0`, or a production `ENV`), because the test seams (a seeded
+Random and Uuid, mocked HTTP, a low bcrypt cost) must not be reachable from
+another machine. The runner binds loopback, so a test run is not affected.
+
 ### Mock-by-default outbound HTTP
 
 With `SKY_TEST_MODE` on, the shared HTTP client's transport intercepts **every**
