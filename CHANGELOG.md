@@ -866,7 +866,11 @@ one. `docs/security/README.md` lists every default.
   stay on the server are #374.
 - **`sky fuzz --target web:app --forge`.** Builds the app, runs its backend
   with a throwaway database and counts every database statement, `Std.Auth`
-  operation, outbound HTTP call and file operation each request makes (the
+  operation, outbound HTTP call and file operation each request makes, and
+  every run of an arm whose effects reach any family the trust gate guards
+  (the split passes such an arm's Msg through a marker before `update`, so an
+  arm that reaches `Secret`, `System`, `Crypto` or `Image`, which the backend's
+  plumbing also calls on every request, is an effect the forge sees) (the
   runtime's forge counter, `SKY_SPA_FORGE_EFFECTS`, set by `sky fuzz` only and
   refused in production). It signs a victim in, plants a canary, then calls
   every `/_rpc/<Msg>` from a signed-out and a second signed-in session,

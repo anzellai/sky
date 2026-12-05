@@ -6848,6 +6848,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         &upload_msgs,
         &db,
         report.session_state.is_some(),
+        &forge_arm_families(&report),
     )?;
     // P2 client persistence: the SESSION projection field NAMES threaded into the
     // frontend so the client keeps them from the server-verified SSR seed on
@@ -11392,6 +11393,28 @@ pub(crate) fn upload_msg_ctors(texts: &[String], server: &HashSet<&str>) -> Hash
     out
 }
 
+/// Each server arm whose static effect set (the partition's transitive
+/// families, the set the trust gate reads) holds a family
+/// [`crate::spa_trust::is_guarded_effect`] guards, mapped to those families,
+/// sorted and comma separated. Several branches of one constructor merge.
+fn forge_arm_families(report: &SpaPartitionReport) -> BTreeMap<String, String> {
+    let mut by_ctor: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for b in report.branches.iter().filter(|b| b.server) {
+        for f in &b.effect_families {
+            if crate::spa_trust::is_guarded_effect(f) {
+                by_ctor
+                    .entry(ctor_name(&b.msg).to_string())
+                    .or_default()
+                    .insert(f.clone());
+            }
+        }
+    }
+    by_ctor
+        .into_iter()
+        .map(|(c, fs)| (c, fs.into_iter().collect::<Vec<_>>().join(",")))
+        .collect()
+}
+
 fn gen_backend(
     file: &SourceFile,
     src: &str,
@@ -11452,6 +11475,12 @@ fn gen_backend(
     // state scope, and `main` boots the state. `false`: the backend is
     // byte-identical to one built before Std.Session existed.
     session_state: bool,
+    // v0.32.6: each server arm whose static effect set holds a family the
+    // trust gate guards, with those families (sorted, comma separated). Its
+    // handler passes the Msg through `spaForgeArm_` before `update`, so the
+    // `sky fuzz --forge` counter sees the arm even when no span or kernel of
+    // the family counts ([`forge_arm_families`]).
+    forge_arms: &BTreeMap<String, String>,
 ) -> Result<String, String> {
     // Imports: keep every input import EXCEPT Std.Spa (framework, main-only),
     // then add the server-side machinery.
@@ -11826,6 +11855,19 @@ fn gen_backend(
             handlers.push_str(&render_follow_backend(fc, q));
         }
     }
+    if server
+        .iter()
+        .any(|(n, _)| forge_arms.contains_key(n.as_str()))
+    {
+        handlers.push_str(
+            "-- The `sky fuzz --forge` arm marker (runtime-go/rt/spa_fuzz.go): returns\n\
+             -- the Msg unchanged and, when the forge counter is on, records that an\n\
+             -- arm reaching a guarded effect family ran past the guard.\n\
+             spaForgeArm_ : String -> String -> msg -> msg\n\
+             spaForgeArm_ =\n\
+             \x20   SpaFfi_.kernel \"Spa_forgeArm\"\n\n\n",
+        );
+    }
     if any_client_result {
         handlers.push_str(
             "-- Client-result perform: run the server task in the branch's command\n\
@@ -12173,6 +12215,12 @@ fn gen_backend(
         // The Msg constructor to run (args come from the wire payload). Shared
         // server-leg msg reconstruct (also emitted by the phase-2 fuzzer).
         let ctor_app = emit_ctor_app(name, io, model_fields);
+        // The Msg `update` runs on: through the forge arm marker when the arm
+        // reaches a guarded family (the guard still sees the bare Msg).
+        let update_arg = match forge_arms.get(name.as_str()) {
+            Some(families) => format!("(spaForgeArm_ \"{name}\" \"{families}\" {ctor_app})"),
+            None => ctor_app.clone(),
+        };
         // Server-internal effect chaining: this branch returns a `Cmd.perform`
         // chain that the analysis proved is settle-able server-side. Bind the
         // returned command (not `_`), settle it to a fixpoint via
@@ -12361,7 +12409,7 @@ fn gen_backend(
                  \x20               Ok _ ->\n\
                  \x20                   let\n\
                  \x20                       ( m2, {cmd_binder} ) =\n\
-                 \x20                           update {ctor_app} {guard_model}\n\
+                 \x20                           update {update_arg} {guard_model}\n\
                  {chain_bind_guard}\
                  \x20                   in\n\
                  \x20                   {answer}\n"
@@ -12370,7 +12418,7 @@ fn gen_backend(
             format!(
                 "\x20           let\n\
                  \x20               ( m2, {cmd_binder} ) =\n\
-                 \x20                   update {ctor_app} {guard_model}\n\
+                 \x20                   update {update_arg} {guard_model}\n\
                  {chain_bind_noguard}\
                  \x20           in\n\
                  \x20           {answer}\n"

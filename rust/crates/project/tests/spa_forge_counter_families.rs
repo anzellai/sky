@@ -5,9 +5,10 @@
 //! except a short exemption list. The forge counter used to count five span
 //! families only, so a forged call that sent email, wrote the cache or
 //! published to a topic made no effect the forge could see. Each guarded
-//! family must now be counted (by a span or at the kernel) or listed as
-//! uncounted with a reason, and a kernel-counted family must count every one
-//! of its kernels.
+//! family must now be counted by a span, at the kernel, or by the arm marker
+//! the split puts before `update` (`forgeArmFamilies`, with the reason no
+//! span or kernel can count it), and a kernel-counted family must count every
+//! one of its kernels.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -53,7 +54,7 @@ fn forge_counter_covers_every_guarded_family() {
     let src = std::fs::read_to_string(rt_dir().join("spa_fuzz.go")).expect("read spa_fuzz.go");
     let span = go_names(&src, "forgeSpanFamilies");
     let kernel = go_names(&src, "forgeKernelFamilies");
-    let uncounted = go_names(&src, "forgeUncountedFamilies");
+    let arm = go_names(&src, "forgeArmFamilies");
     let guarded: BTreeSet<String> = project::spa_partition::server_effect_families()
         .into_iter()
         .filter(|f| project::spa_trust::is_guarded_effect(f))
@@ -63,7 +64,7 @@ fn forge_counter_covers_every_guarded_family() {
     for (name, set) in [
         ("forgeSpanFamilies", &span),
         ("forgeKernelFamilies", &kernel),
-        ("forgeUncountedFamilies", &uncounted),
+        ("forgeArmFamilies", &arm),
     ] {
         for f in set {
             assert!(
@@ -76,7 +77,7 @@ fn forge_counter_covers_every_guarded_family() {
     let missing: Vec<&String> = guarded.difference(&seen).collect();
     assert!(
         missing.is_empty(),
-        "guarded families the forge counter neither counts nor lists as uncounted: {missing:?}"
+        "guarded families the forge counter counts by no span, kernel or arm marker: {missing:?}"
     );
 }
 

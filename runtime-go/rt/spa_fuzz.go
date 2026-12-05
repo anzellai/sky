@@ -343,11 +343,20 @@ func fuzzReportPanic(seq []any, run func([]any) int) {
 // an arm calls it (spaForgeKernel). Unset, as in every deployment, the cost
 // is one atomic load per span or kernel call.
 //
+// Every server arm whose static effect set (the split's partition, the same
+// set the trust gate reads) holds a guarded family also appends
+// `arm <Msg> <Families>` when it runs past the guard: the split passes the
+// arm's Msg through Spa_forgeArm before `update` (spa_split.rs, v0.32.6). So
+// an arm that reaches a family no span or kernel counts (Secret, Crypto,
+// System, Image, …) is still an effect the forge sees, and a signed-out caller
+// that reaches it, or a forged read-set that reaches it when the honest one
+// does not, fails the run.
+//
 // The families mirror the Sky.Spa trust gate (rust/crates/project/src/
 // spa_trust.rs, every server family less UNGUARDED_EFFECTS): each guarded
-// family is in forgeSpanFamilies, forgeKernelFamilies or
-// forgeUncountedFamilies, and `forge_counter_covers_every_guarded_family`
-// (rust/crates/project/tests) fails when a guarded family is in none.
+// family is in forgeSpanFamilies, forgeKernelFamilies or forgeArmFamilies,
+// and `forge_counter_covers_every_guarded_family` (rust/crates/project/tests)
+// fails when a guarded family is in none.
 
 // forgeSpanFamilies are counted through a span (or the driver's statement
 // hook) their kernels already open, by the span name prefix.
@@ -370,10 +379,10 @@ var forgeKernelFamilies = []string{
 	"Subprocess", "Sync", "Watch",
 }
 
-// forgeUncountedFamilies are guarded by the trust gate but not counted here,
-// each with the reason. The gate refuses an unguarded arm that reaches one at
-// build time; the forge cannot see the effect at run time.
-var forgeUncountedFamilies = map[string]string{
+// forgeArmFamilies are counted only by the arm marker (Spa_forgeArm), each
+// with the reason a span or kernel count cannot see them: the backend's own
+// plumbing calls them on every request, or they are pure.
+var forgeArmFamilies = map[string]string{
 	"AiDevice":        "the server side of a device slot answers through the Ai slot's HTTP call",
 	"Admission":       "the admission gate the backend runs for every request",
 	"Cli":             "a terminal host loop; not reachable from a Sky.Spa backend request",
@@ -428,7 +437,8 @@ func forgeEffectFamily(name string) bool {
 		strings.HasPrefix(name, "auth.") ||
 		strings.HasPrefix(name, "http ") ||
 		strings.HasPrefix(name, "file.") ||
-		strings.HasPrefix(name, "session.state-") {
+		strings.HasPrefix(name, "session.state-") ||
+		strings.HasPrefix(name, "arm ") {
 		return true
 	}
 	if sym, ok := strings.CutPrefix(name, "kernel "); ok {
@@ -459,4 +469,16 @@ func spaForgeEffect(name string) {
 	forgeMu.Lock()
 	_, _ = forgeFile.WriteString(name + "\n")
 	forgeMu.Unlock()
+}
+
+// Spa_forgeArm is the `Ffi.kernel "Spa_forgeArm"` alias the split's backend
+// wraps a server arm's Msg in, before `update`, when the arm's static effect
+// set holds a guarded family: `update (spaForgeArm_ "Save" "Crypto,Secret"
+// (Save p.x)) m`. It returns the Msg unchanged and, when the forge counter is
+// on, records `arm <Msg> <Families>`.
+func Spa_forgeArm(name, families, msg any) any {
+	if forgeOn.Load() {
+		spaForgeEffect("arm " + AsString(name) + " " + AsString(families))
+	}
+	return msg
 }
