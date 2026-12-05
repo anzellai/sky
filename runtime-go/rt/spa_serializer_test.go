@@ -14,21 +14,70 @@ import (
 // On wasm the stack guard calls runtime.Gosched each time the stack grows by
 // 2 KiB (stackhi/host_wasm.go), so a deep recursion in update or view yields,
 // and every runnable goroutine (a Cmd.perform, an RPC answer, a timer) runs
-// in the middle of the step. These tests run with one P, so a goroutine runs
-// exactly at the yield, as on wasm's one thread. The host guard does not
-// yield (stackhi/host_other.go), so deepYield stands for the guarded
-// recursion: it recurses and yields every few levels, as the wasm guard does.
+// in the middle of the step. The host guard does not yield
+// (stackhi/host_other.go), so deepYield stands for the guarded recursion: it
+// recurses and yields every few levels, as the wasm guard does.
+//
+// The client's loop state (spaIdleQueue, spaSched) is wasm-only state. wasm
+// has one thread and no asynchronous preemption, so a goroutine gives up the
+// thread only at a yield, and the loop state needs no lock. The host has
+// neither property: with one P a goroutine is still preempted at any
+// instruction, and nothing orders one goroutine's writes before the next
+// one's reads (go test -race reports it). testThread is wasm's one thread on
+// the host: a goroutine runs loop code only while it holds the thread, and
+// gives it up only at a yield. Every goroutine a test starts is tracked, and
+// the test waits for all of them, so none outlives the test and touches the
+// client's global queue (spaAfterIdle, which drain enters) in the next test.
+type testThread struct {
+	mu sync.Mutex
+	wg sync.WaitGroup
+}
+
+func newTestThread(t *testing.T) *testThread {
+	t.Helper()
+	prev := runtime.GOMAXPROCS(1)
+	th := &testThread{}
+	t.Cleanup(func() {
+		th.wg.Wait()
+		runtime.GOMAXPROCS(prev)
+	})
+	return th
+}
+
+// enter takes the thread for the test's own goroutine; leave gives it back.
+func (th *testThread) enter() { th.mu.Lock() }
+func (th *testThread) leave() { th.mu.Unlock() }
+
+// goRun starts f on a new goroutine that runs only while it holds the thread
+// (a Cmd.perform answer, an RPC answer, a timer, the serializer's runner).
+func (th *testThread) goRun(f func()) {
+	th.wg.Add(1)
+	go func() {
+		defer th.wg.Done()
+		th.mu.Lock()
+		defer th.mu.Unlock()
+		f()
+	}()
+}
+
+// yield gives the thread to a goroutine that waits for it, as the wasm guard's
+// runtime.Gosched does.
+func (th *testThread) yield() {
+	th.mu.Unlock()
+	runtime.Gosched()
+	th.mu.Lock()
+}
 
 // deepYield recurses n levels and yields every 8 levels, the way a guarded
 // recursion in update or view yields on wasm.
-func deepYield(n int) int {
+func (th *testThread) deepYield(n int) int {
 	if n == 0 {
 		return 0
 	}
 	if n%8 == 0 {
-		runtime.Gosched()
+		th.yield()
 	}
-	return 1 + deepYield(n-1)
+	return 1 + th.deepYield(n-1)
 }
 
 // serialRecorder records entry starts and ends, and fails a test when an
@@ -83,14 +132,8 @@ func (r *serialRecorder) wait(t *testing.T) []string {
 	return append([]string(nil), r.got...)
 }
 
-func onePThread(t *testing.T) {
-	t.Helper()
-	prev := runtime.GOMAXPROCS(1)
-	t.Cleanup(func() { runtime.GOMAXPROCS(prev) })
-}
-
-func newRealIdleQueue() *spaIdleQueue {
-	return &spaIdleQueue{spawn: func(f func()) { go f() }}
+func newRealIdleQueue(th *testThread) *spaIdleQueue {
+	return &spaIdleQueue{spawn: th.goRun}
 }
 
 // A navigation render (spaNavigate, no onNavigate) is an entry that is not a
@@ -98,22 +141,24 @@ func newRealIdleQueue() *spaIdleQueue {
 // thread at a yield in the middle of the render and dispatches its Msg. The
 // Msg's step must run after the render, never inside it.
 func TestSpaSerializerMsgAtAYieldInANavigationRenderRunsAfterIt(t *testing.T) {
-	onePThread(t)
-	q := newRealIdleQueue()
+	th := newTestThread(t)
+	q := newRealIdleQueue(th)
 	s := newSpaSched("t")
 	rec := newSerialRecorder(2)
 	var run func(any)
 	run = func(msg any) {
 		rec.start(msg.(string))
-		deepYield(64)
+		th.deepYield(64)
 		rec.end()
 	}
+	th.enter()
 	q.entry(func() {
 		rec.start("navigate")
-		go spaDispatchThrough(q, s, "Loaded", nil, run)
-		deepYield(64) // the view recursion yields: the goroutine runs here
+		th.goRun(func() { spaDispatchThrough(q, s, "Loaded", nil, run) })
+		th.deepYield(64) // the view recursion yields: the goroutine runs here
 		rec.end()
 	})
+	th.leave()
 	if got, want := rec.wait(t), []string{"navigate", "Loaded"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
@@ -124,8 +169,8 @@ func TestSpaSerializerMsgAtAYieldInANavigationRenderRunsAfterIt(t *testing.T) {
 // fires synchronously (an entry inside the step). Each runs once, after the
 // step, in arrival order, and none runs inside another.
 func TestSpaSerializerEventsAtAYieldKeepArrivalOrder(t *testing.T) {
-	onePThread(t)
-	q := newRealIdleQueue()
+	th := newTestThread(t)
+	q := newRealIdleQueue(th)
 	s := newSpaSched("t")
 	rec := newSerialRecorder(6)
 	var run func(any)
@@ -136,17 +181,19 @@ func TestSpaSerializerEventsAtAYieldKeepArrivalOrder(t *testing.T) {
 			// Each goroutine gets the thread at the next yield of the
 			// update recursion, in the order they arrive.
 			for _, m := range []string{"RpcAnswer", "Tick", "WsFrame"} {
-				go spaDispatchThrough(q, s, m, nil, run)
-				deepYield(64)
+				th.goRun(func() { spaDispatchThrough(q, s, m, nil, run) })
+				th.deepYield(64)
 			}
 			// A blur the render fires synchronously: a JS callback entry.
 			q.entry(func() { spaDispatchThrough(q, s, "Blur", nil, run) })
-			deepYield(64) // the view recursion yields again
+			th.deepYield(64) // the view recursion yields again
 			q.entry(func() { spaDispatchThrough(q, s, "Hashchange", nil, run) })
 		}
 		rec.end()
 	}
+	th.enter()
 	q.entry(func() { spaDispatchThrough(q, s, "A", nil, run) })
+	th.leave()
 	want := []string{"A", "RpcAnswer", "Tick", "WsFrame", "Blur", "Hashchange"}
 	if got := rec.wait(t); !reflect.DeepEqual(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
@@ -157,8 +204,8 @@ func TestSpaSerializerEventsAtAYieldKeepArrivalOrder(t *testing.T) {
 // not the scheduler) while a Std.Nav command and a perform answer arrive at
 // its yield: the fragment's step ends before either starts.
 func TestSpaSerializerFragmentStepIsNotEnteredAtAYield(t *testing.T) {
-	onePThread(t)
-	q := newRealIdleQueue()
+	th := newTestThread(t)
+	q := newRealIdleQueue(th)
 	s := newSpaSched("t")
 	rec := newSerialRecorder(3)
 	var run func(any)
@@ -167,12 +214,14 @@ func TestSpaSerializerFragmentStepIsNotEnteredAtAYield(t *testing.T) {
 		rec.start(name)
 		if name == "Fragment" {
 			q.after(func() { rec.start("NavCommand"); rec.end() })
-			go spaDispatchThrough(q, s, "PerformAnswer", nil, run)
-			deepYield(64) // subscriptions(model) recursion yields
+			th.goRun(func() { spaDispatchThrough(q, s, "PerformAnswer", nil, run) })
+			th.deepYield(64) // subscriptions(model) recursion yields
 		}
 		rec.end()
 	}
+	th.enter()
 	q.entry(func() { run("Fragment") }) // the hashchange listener's entry
+	th.leave()
 	want := []string{"Fragment", "NavCommand", "PerformAnswer"}
 	if got := rec.wait(t); !reflect.DeepEqual(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
