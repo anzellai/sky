@@ -383,6 +383,26 @@ func canonicalIP(raw string, ip net.IP) string {
 	return raw
 }
 
+// clientBucketKey turns a client address into the key a per-client limit
+// counts: the port is dropped (it changes per connection), an IPv4-mapped
+// IPv6 address is its IPv4 address, and an IPv6 address counts by its /64
+// (one client holds a whole /64). Anything that does not parse is used as
+// given. The rate limiters and Auth.login (authClientKey) share it.
+func clientBucketKey(addr string) string {
+	a := strings.TrimSpace(addr)
+	if host, _, err := net.SplitHostPort(a); err == nil {
+		a = host
+	}
+	ip := net.ParseIP(a)
+	if ip == nil {
+		return a
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
 // clientIPOf is the client address of an HTTP request.
 func clientIPOf(r *http.Request) string {
 	if r == nil {
@@ -462,13 +482,17 @@ func isPrivatePeer(ip net.IP) bool {
 // rateLimitKeyFor is the key a limiter counts a request against: the client
 // address when the trust set can say who the client is, else the peer,
 // except behind an unconfigured proxy, where it is the one global key.
+//
+// An IPv6 client counts by its /64 (clientBucketKey), the same as Auth.login:
+// one client holds a whole /64, and keying on the full address let it rotate
+// addresses and get a fresh bucket each time (v0.32.6).
 func rateLimitKeyFor(t proxyTrust, peer string, xff []string, realIP string) string {
 	if t.configured() {
-		return resolveClientIP(t, peer, xff, realIP)
+		return clientBucketKey(resolveClientIP(t, peer, xff, realIP))
 	}
 	p := peerIPString(peer)
 	pip := net.ParseIP(p)
-	key := canonicalIP(p, pip)
+	key := clientBucketKey(canonicalIP(p, pip))
 	hasXFF := len(splitForwardedFor(xff)) > 0
 	u := &unconfiguredProxy
 	u.mu.Lock()
