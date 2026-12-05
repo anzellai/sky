@@ -753,6 +753,14 @@
 #   source change, not a lowering regression. sky-bundled/ai-cloud
 #   443 -> 442 tightened in the same run (ratchet down). Measured with all 86
 #   golden rows (FFI surfaces installed).
+#
+# ── Recorded transition, 2026-12-05 — v0.32.6 77-demo-expenses withPublicRpc ──
+#   77-demo-expenses 234 -> 242 (+8 narrow, adapter 0 and dispatch 0
+#   unchanged). Its src/Main.sky now declares `App.withPublicRpc [ "Submit",
+#   "Decide", "Changed" ]` (the app has no sign-in, and the v0.32.6 trust gate
+#   asks for it on web:app). Bisected by source: the same compiler measures
+#   234 with src/Main.sky at its content before that line and 242 at HEAD. A
+#   source change, not a lowering regression.
 00-standard-libs	adapter=0	dispatch=0	narrow=109
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=5
@@ -822,7 +830,7 @@
 73-ai-train	adapter=0	dispatch=0	narrow=1090
 74-ai-cloud	adapter=0	dispatch=0	narrow=1176
 75-ai-everywhere	adapter=0	dispatch=0	narrow=762
-77-demo-expenses	adapter=0	dispatch=0	narrow=234
+77-demo-expenses	adapter=0	dispatch=0	narrow=242
 78-i18n-booking	adapter=0	dispatch=0	narrow=83
 apps/dispatch	adapter=0	dispatch=0	narrow=159
 apps/fieldbook	adapter=0	dispatch=0	narrow=356
