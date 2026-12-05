@@ -273,6 +273,10 @@ func (s *spaSched) drain(run func(any)) {
 	}
 	s.running = true
 	defer func() { s.running = false }()
+	// The queue's steps are one TEA entry: work queued for after a step
+	// (a Std.Nav command) runs once the queue is drained (spa_after_idle.go).
+	spaAfterIdle.enter()
+	defer spaAfterIdle.leave()
 	for len(s.queue) > 0 {
 		if (s.hold != nil || s.domHold != nil || len(s.scrollNetworkHolds) != 0) && !s.queue[0].urgent {
 			return

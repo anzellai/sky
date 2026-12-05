@@ -480,7 +480,11 @@ one. `docs/security/README.md` lists every default.
   handed to a Go standard-library walk on wasm may nest at most 2,000 levels
   (the walks have no guard; the worst, `reflect.DeepEqual`, measured 6,237
   levels in a 984 KiB engine stack; `runtime-go/rt/stackhi/host_wasm.go`,
-  `shallow_limit_wasm.go`). On wasm the stack cap is 128 MiB (budget
+  `shallow_limit_wasm.go`). Because that yield may run another goroutine
+  inside a Sky.Spa step, a `Std.Nav` command now waits in an explicit queue
+  until the client's TEA loop is idle (`runtime-go/rt/spa_after_idle.go`),
+  so `Nav.pushUrl "#sec"` still reaches `Sub.onFragment`
+  (`scripts/nav-e2e.sh`). On wasm the stack cap is 128 MiB (budget
   112 MiB), so a runaway recursion in a browser tab is refused before it
   grows memory far enough to end the tab. The release job `gate-recursion-cross-target`
   proves it on linux amd64 and arm64, darwin arm64, windows amd64 and

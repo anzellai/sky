@@ -129,6 +129,9 @@ type spaTopicSub struct {
 // starts any initial subscriptions, then parks the Go runtime so the browser
 // can deliver events. It never returns.
 func spaRun(cfg any) any {
+	// The boot is one TEA entry: a Std.Nav command from init or the mount
+	// navigation runs once the client is live (spa_after_idle.go).
+	spaAfterIdle.enter()
 	StackGuard()
 	spaScrollCommands = spaScrollQueue{}
 	spaProfileInit()
@@ -366,6 +369,7 @@ func spaRun(cfg any) any {
 	// The client is live: hand back what the boot loader held while it
 	// hydrated (spa_boot.go), the typed field values and a submitted form.
 	spaReplayHeldInput()
+	spaAfterIdle.leave()
 
 	select {} // keep the Go runtime alive to service events
 }
@@ -493,6 +497,8 @@ func spaFireOnNavigate() {
 // URL) and by popstate. When an onNavigate hook is set, its step does the
 // render; otherwise we render + reconcile here.
 func spaNavigate(path string) {
+	spaAfterIdle.enter()
+	defer spaAfterIdle.leave()
 	StackGuard()
 	// popstate/native navigation can run outside the Msg scheduler, including
 	// while a scroll-capable request is in flight. Revoke its old scroll first.
@@ -710,6 +716,8 @@ func spaClosestAnchor(node js.Value) js.Value {
 // each Msg runs once, in arrival order, and the model mutation + render +
 // effect + subscription reconciliation always happen together.
 func step(msg any) {
+	spaAfterIdle.enter()
+	defer spaAfterIdle.leave()
 	StackGuard()
 	if spaStepProfiling {
 		previous := spaActiveStepMetrics
@@ -1202,15 +1210,18 @@ func interpretCmd(cmd cmdT, dispatch func(any)) {
 				}
 				return
 			}
-			// A route change runs the TEA step again, so navigation runs after
-			// this step returns. ONE goroutine runs every leaf in batch order
-			// (one goroutine per leaf would let the scheduler reorder them).
-			go spaRunReturnedInOrder(leaves, origin.authority, func() uint64 { return spaScrollCommands.authority }, func(c cmdT) {
-				if nc, ok := navCmdOf(c); ok {
-					spaNavApply(nc)
-					return
-				}
-				interpretCmd(c, dispatch)
+			// A route change runs the TEA step again, so navigation runs once
+			// the TEA loop is idle (spa_after_idle.go: a guard's yield on wasm
+			// may run a goroutine inside this step). ONE piece of work runs
+			// every leaf in batch order.
+			spaAfterIdle.after(func() {
+				spaRunReturnedInOrder(leaves, origin.authority, func() uint64 { return spaScrollCommands.authority }, func(c cmdT) {
+					if nc, ok := navCmdOf(c); ok {
+						spaNavApply(nc)
+						return
+					}
+					interpretCmd(c, dispatch)
+				})
 			})
 			return
 		}
@@ -1265,14 +1276,12 @@ func interpretCmd(cmd cmdT, dispatch func(any)) {
 			spaScrollCommands.command(sc, spaApplyScroll)
 		}
 	case "nav":
-		// Std.Nav.pushUrl / replaceUrl (nav.go). Applied after this step
-		// returns (a goroutine yields to it), because a route change runs
-		// the TEA step again.
+		// Std.Nav.pushUrl / replaceUrl (nav.go). Applied once the TEA loop
+		// is idle, because a route change runs the TEA step again. Not a bare
+		// goroutine: on wasm a guard's yield may run it inside this step
+		// (spa_after_idle.go).
 		if nc, ok := navCmdOf(cmd); ok {
-			go func() {
-				defer recoverGoroutine("Std.Nav apply")
-				spaNavApply(nc)
-			}()
+			spaAfterIdle.after(func() { spaNavApply(nc) })
 		}
 	case "spaRpcFailed":
 		// Spa.reportRpcFailure: the generated no-handler Applied<Msg> (Err e)
