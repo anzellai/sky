@@ -254,6 +254,14 @@ fn signed_values_are_enforced_at_run_time() {
         report.contains("plan: source") && report.contains("tier: source"),
         "the trust report must list the enforced signed values:\n{report}"
     );
+    // A signed value always takes the seed on a full load: the page's tags
+    // are for the seed's values.
+    let front = std::fs::read_to_string(dir.join(".skyapp/web-app/.split/frontend/src/Main.sky"))
+        .unwrap_or_default();
+    assert!(
+        front.contains("withPersistSeedFields [ \"plan\", \"tier\" ]"),
+        "the signed fields must be in the seed-wins set"
+    );
     let gen = std::fs::read_to_string(backend.join("src/Main.sky")).unwrap();
     let wire = meta(&gen.replace("\\\"", "\""), "sky-wire");
     assert!(!wire.is_empty(), "no wire hash in the backend");

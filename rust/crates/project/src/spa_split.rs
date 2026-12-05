@@ -6864,15 +6864,17 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // v0.33.0 P1: a signed value always takes the seed on a full load: the
     // page's tags are for the seed's values, and a value restored from
     // storage carries no tag (§30).
-    let seed_field_names = settle_plan
+    let mut seed_field_names = settle_plan
         .request_fields
         .iter()
-        .chain(signed_plan.fields.keys())
         .filter(|f| !session_field_names.contains(f))
         .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
         .collect::<Vec<_>>();
+    for f in signed_plan.fields.keys() {
+        if !session_field_names.contains(f) && !seed_field_names.contains(f) {
+            seed_field_names.push(f.clone());
+        }
+    }
     // v0.27.9: which server arms run ASYNC from a planned client body (their
     // own model write runs in the client), and a build note for every arm that
     // holds later Msgs while its request runs.
