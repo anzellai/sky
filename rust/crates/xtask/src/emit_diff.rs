@@ -2461,20 +2461,14 @@ pub fn accepted(
             // An exact entry written for this line before a rule rewrite was
             // added on top of it (a line that both changed for its own
             // recorded reason and gained the stack guard): the entry still
-            // pins the line exactly once the rule rewrites are undone.
-            if !by.is_empty() {
-                if let Some(j) = ledger.iter().position(|e| {
-                    e.base_tag == BASE_TAG
-                        && e.rule.is_none()
-                        && !e.added
-                        && e.project == project
-                        && e.file == file
-                        && e.old.matches(x)
-                        && e.new.matches(&line)
-                }) {
-                    by.push(j);
-                    return Some(by);
-                }
+            // pins the line exactly once the later rule rewrites are undone.
+            // The entry's own `new` text may already carry an earlier rule's
+            // rewrite (75-ai-everywhere's line has the checked Int helpers in
+            // it), so the entry is tried under each subset of the rules that
+            // apply, smallest first, and never under a rewrite it did not
+            // need.
+            if let Some(js) = exact_under_rules(project, file, x, y, ledger) {
+                return Some(js);
             }
             // The Sky.Spa wire hash is compared once every rewrite is undone,
             // whatever the order of the entries.
@@ -2511,6 +2505,61 @@ pub fn accepted(
         used[j] = true;
     }
     Ok(n)
+}
+
+/// The ledger entries that accept the tree line `y` as the base line `x` when
+/// an exact entry pins the line and some rule rewrites sit on top of it: the
+/// smallest subset of the rule entries whose undo (in ledger order) turns `y`
+/// into the exact entry's `new`, plus that exact entry. `None` when no subset
+/// does. Every rule entry in the subset must change the line.
+fn exact_under_rules(
+    project: &str,
+    file: &str,
+    x: &str,
+    y: &str,
+    ledger: &[Accept],
+) -> Option<Vec<usize>> {
+    let rules: Vec<(usize, &str)> = ledger
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.base_tag == BASE_TAG)
+        .filter_map(|(j, e)| e.rule.as_deref().map(|r| (j, r)))
+        .collect();
+    let exact = |line: &str| {
+        ledger.iter().position(|e| {
+            e.base_tag == BASE_TAG
+                && e.rule.is_none()
+                && !e.added
+                && e.project == project
+                && e.file == file
+                && e.old.matches(x)
+                && e.new.matches(line)
+        })
+    };
+    let n = rules.len().min(16);
+    let mut masks: Vec<u32> = (1..(1u32 << n)).collect();
+    masks.sort_by_key(|m| m.count_ones());
+    'mask: for m in masks {
+        let mut line = y.to_string();
+        let mut by = Vec::new();
+        for (k, (j, r)) in rules.iter().enumerate().take(n) {
+            if m & (1 << k) == 0 {
+                continue;
+            }
+            match rule_undo(r, &line) {
+                Some(u) => {
+                    line = u;
+                    by.push(*j);
+                }
+                None => continue 'mask,
+            }
+        }
+        if let Some(j) = exact(&line) {
+            by.push(j);
+            return Some(by);
+        }
+    }
+    None
 }
 
 /// The `added` entry that accepts the tree writing `file` in `project`.
@@ -2631,6 +2680,32 @@ mod tests {
         // Any other change on the line still fails.
         let tree = "x\nreturn g(func() any { rt.StackGuard(); return b })\ny\n";
         let mut used = vec![false, false];
+        assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn an_exact_entry_keeps_the_rule_rewrites_its_own_line_carries() {
+        // 75-ai-everywhere: the exact entry's tree line already had the
+        // checked Int helper in it; the stack guard was added later. Undoing
+        // every rule (the helper too) must not be the only thing tried.
+        let base = "x\nreturn g(func() any { return n - 1 })\ny\n";
+        let pinned = "return h(func() any { return rt.SubInt(n, 1) })";
+        let tree = "x\nreturn h(func() any { rt.StackGuard(); return rt.SubInt(n, 1) })\ny\n";
+        let sha = sha256_text;
+        let ledger = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"checked-int-ops\"\nreason = \"r\"\n\n\
+             [[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"p\"\nfile = \"f\"\nold_sha256 = \"{}\"\nnew_sha256 = \"{}\"\nreason = \"r\"\n\n\
+             [[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"stack-guard\"\nreason = \"r\"\n",
+            sha("return g(func() any { return n - 1 })"),
+            sha(pinned)
+        );
+        let l = parse_ledger(&ledger).expect("parses");
+        let mut used = vec![false, false, false];
+        assert_eq!(accepted("p", "f", base, tree, &l, &mut used), Ok(1));
+        assert_eq!(used, vec![false, true, true]);
+        // Any other change on the line still fails.
+        let tree = "x\nreturn h(func() any { rt.StackGuard(); return rt.SubInt(n, 2) })\ny\n";
+        let mut used = vec![false, false, false];
         assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
     }
 
