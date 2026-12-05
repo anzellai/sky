@@ -1621,7 +1621,7 @@ and `App.withDocument`.
 | `on…` attributes (`onclick`, `OnError`, any case) and `srcdoc` | refused | not written; same warning |
 | Event name (`Html.Events.on "name"`) | same rule as an attribute name | the handler is not bound; same warning |
 | Tag name (`Html.node "tag"`) | an ASCII letter, then letters, digits, `-`, `_`, `.` | the element and its children are not rendered; error `InvalidHtmlTag`, once per tag |
-| URL attribute (`href`, `src`, `action`, `formaction`, `xlink:href`, `poster`, `data`, any case) | `javascript:`, `vbscript:` and non-image `data:` are refused | written as `about:blank` |
+| URL attribute (`href`, `src`, `action`, `formaction`, `xlink:href`, `poster`, `data`, and the SVG animation values `values`, `to`, `from`, `by`, each `;` entry of `values` checked, any case) | `javascript:`, `vbscript:` and non-image `data:` are refused | written as `about:blank` |
 | `data:image/svg+xml` in `<object data>`, `<embed src>`, `<iframe src>` | refused (an SVG document runs script there) | written as `about:blank`; an `<img>` keeps it |
 | `<script>` / `<style>` body (`Html.script`, `Html.styleNode`) | written as raw text, with `</script` → `<\/script` and `</style` → `<\/style` | never fails: a JSON-LD or JavaScript string keeps its value, and CSS reads `\/` as `/` |
 

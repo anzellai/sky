@@ -67,7 +67,17 @@ func htmlEscapeText(s string) string {
 // The key is compared lower-cased: the HTML parser lowercases attribute
 // names, so `HREF` is `href` to the browser.
 func SafeAttrURL(key, value string) string {
-	if !urlBearingAttr(strings.ToLower(key)) {
+	lk := strings.ToLower(key)
+	if svgAnimationValueAttr(lk) {
+		// `values` is a `;`-separated list: any one entry can be the URL.
+		for _, part := range strings.Split(value, ";") {
+			if executableURLScheme(part) {
+				return "about:blank"
+			}
+		}
+		return value
+	}
+	if !urlBearingAttr(lk) {
 		return value
 	}
 	if executableURLScheme(value) {
@@ -83,6 +93,19 @@ func SafeAttrURL(key, value string) string {
 func urlBearingAttr(key string) bool {
 	switch key {
 	case "href", "src", "action", "formaction", "xlink:href", "poster", "data":
+		return true
+	}
+	return false
+}
+
+// svgAnimationValueAttr names the SVG animation attributes (on <animate>,
+// <set>) that give the animated attribute its value: with
+// `attributeName="href"` they set a link, so
+// `<animate attributeName="href" values="javascript:alert(1)">` is a script
+// URL (v0.32.6). `begin` and `end` are timing, not values, and are not here.
+func svgAnimationValueAttr(key string) bool {
+	switch key {
+	case "values", "to", "from", "by":
 		return true
 	}
 	return false
