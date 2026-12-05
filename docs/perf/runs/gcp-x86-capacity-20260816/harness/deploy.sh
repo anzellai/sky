@@ -10,9 +10,9 @@ source "$REPO_ROOT/scripts/lib/with-timeout.sh"
 GP="--project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a"
 
 cat > "$BASE/ips.txt" <<'EOF'
-skyperf-gen 10.128.0.6
-skyperf-small 10.128.0.7
-skyperf-medium 10.128.0.8
+skyperf-gen 192.0.2.6
+skyperf-small 192.0.2.7
+skyperf-medium 192.0.2.8
 EOF
 
 gz() { gzip -kf "$1"; }

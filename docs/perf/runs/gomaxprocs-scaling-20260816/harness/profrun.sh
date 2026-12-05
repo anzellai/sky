@@ -16,7 +16,7 @@ S=<scratch>/gmp
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
 source "$REPO_ROOT/scripts/lib/with-timeout.sh"
 GP=(--project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a)
-APPIP=10.128.0.11
+APPIP=192.0.2.11
 GMP="$1"; N="$2"; SUF="$3"
 DUR=60; RAMP=15; WARM=8
 TAG="prof-g${GMP}-n${N}${SUF}"
