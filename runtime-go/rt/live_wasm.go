@@ -201,12 +201,13 @@ func spaRun(cfg any) any {
 	// and holds the queue while a hold RPC is in flight (spa_rpcqueue.go).
 	// A Msg from a form control's input event carries the control, so the
 	// render leaves its value alone while the Msg waits (spa_typing.go).
+	//
+	// spaDispatch is the Msg funnel of the client's one serializer
+	// (spa_after_idle.go): a Msg that arrives while a TEA entry runs (a
+	// goroutine at a guard's yield, an event the render fired) joins the
+	// queue and runs once the entry ends, never inside it.
 	spaDispatch = func(msg any) {
-		if src := spaTakeEventSrc(); src != nil {
-			spaSch.dispatchFrom(msg, src, step)
-			return
-		}
-		spaSch.dispatch(msg, step)
+		spaDispatchThrough(spaAfterIdle, spaSch, msg, spaTakeEventSrc(), step)
 	}
 
 	// init : () -> ( model, Cmd msg ) — the flags arg is Sky Unit, which lowers
@@ -606,17 +607,23 @@ func spaInstallRouter() {
 		if spaLinkIsServerPath(spaRoutes, spaServerRoutes, path) {
 			return nil
 		}
+		// The decision above reads only the event and the route tables (set
+		// once at boot), so the browser's default is prevented now, inside
+		// the callback. The navigation is a TEA entry (spa_after_idle.go).
 		ev.Call("preventDefault")
-		if hist := js.Global().Get("history"); hist.Truthy() {
-			hist.Call("pushState", js.Null(), "", h)
-		}
-		spaNavigate(path)
+		spaAfterIdle.entry(func() {
+			if hist := js.Global().Get("history"); hist.Truthy() {
+				hist.Call("pushState", js.Null(), "", h)
+			}
+			spaNavigate(path)
+		})
 		return nil
 	})
 	doc.Call("addEventListener", "click", clickFn)
 
 	popFn := js.FuncOf(func(this js.Value, args []js.Value) any {
-		spaNavigate(spaCurrentPath())
+		path := spaCurrentPath()
+		spaAfterIdle.entry(func() { spaNavigate(path) })
 		return nil
 	})
 	// popstate is a window/global event; js.Global() is the browser window.
@@ -808,7 +815,9 @@ func spaAsList(v any) []any {
 }
 
 // The browser side of the portable perform / RPC delivery (spa_perform.go):
-// the console sink and the connection overlay.
+// the console sink and the connection overlay. The hooks are called inside a
+// TEA entry (spaPerform's and spaRpcSend's delivery), never from a bare
+// goroutine.
 func init() {
 	spaConsoleError = func(args ...any) {
 		if c := js.Global().Get("console"); c.Truthy() {
@@ -827,7 +836,13 @@ func init() {
 // reported to the app at once.
 func spaRpcSend(j *spaRpcJob) {
 	spaFetchTick = 0 // an RPC is attributed by its job (spaSched.issue), not here
-	spaRpcDeliver(spaSch, j, spaRunRpcTask(j), step, func() { spaRpcSend(j) })
+	// The request runs outside the TEA loop (the fetch blocks); the answer is
+	// one entry of the loop, so an answer at a guard's yield inside a step
+	// waits for it (spa_after_idle.go).
+	result := spaRunRpcTask(j)
+	spaAfterIdle.entry(func() {
+		spaRpcDeliver(spaSch, j, result, step, func() { spaRpcSend(j) })
+	})
 }
 
 // spaReportPanic is the js sink spaTransition (and dispatchEvent) report a
@@ -1242,23 +1257,36 @@ func interpretCmd(cmd cmdT, dispatch func(any)) {
 		// mirrors the server's `go runPerform` (live.go), minus the SSE/lock.
 		// A perform started by a Sub.every tick carries the interval, so the
 		// fetch it makes counts as tick-origin network work (spa_tick.go).
+		//
+		// The goroutine starts once the TEA loop is idle (spa_after_idle.go):
+		// started at once, a guard's yield inside this step would run the
+		// task in the middle of the step (a Native task reading a control
+		// the render is patching). Its answer is an entry of its own.
 		tick := spaSch.curTick
-		go func() {
-			defer recoverGoroutine("Sky.Spa command task")
-			spaFetchTick = tick
-			performTask(cmd.task, cmd.toMsg, dispatch)
-		}()
+		task, toMsg := cmd.task, cmd.toMsg
+		spaAfterIdle.after(func() {
+			go func() {
+				defer recoverGoroutine("Sky.Spa command task")
+				spaFetchTick = tick
+				performTask(task, toMsg, dispatch)
+			}()
+		})
 	case "rpc":
 		// An auto-split server-branch RPC (Spa.rpc / Spa.rpcHold): the request
 		// was built from the model the Msg ran on, so it is sent now, and
 		// several can be in flight. A hold RPC holds the Msg queue until it
 		// answers (spa_rpcqueue.go).
 		hold, dom := spaRpcHoldFlags(cmd.payload)
+		// The job (and its hold) is registered now, inside the step; the send
+		// starts once the TEA loop is idle, and the answer is an entry of its
+		// own (spaRpcSend).
 		j := spaSch.issueWithDOM(cmd.task, cmd.toMsg, hold, dom)
-		go func() {
-			defer recoverGoroutine("Sky.Spa RPC send")
-			spaRpcSend(j)
-		}()
+		spaAfterIdle.after(func() {
+			go func() {
+				defer recoverGoroutine("Sky.Spa RPC send")
+				spaRpcSend(j)
+			}()
+		})
 	case "followUps":
 		// The Msgs a server branch's command produced on the backend (SPA-3):
 		// the completions of its own Cmds. They run in order through the
@@ -1361,7 +1389,7 @@ func reconcileSubs() {
 	if spaFragmentToMsg != nil && !spaFragmentListens {
 		spaFragmentListens = true
 		spaFragmentListener = js.FuncOf(func(this js.Value, args []js.Value) any {
-			spaDeliverFragment(false)
+			spaAfterIdle.entry(func() { spaDeliverFragment(false) })
 			return nil
 		})
 		js.Global().Call("addEventListener", "hashchange", spaFragmentListener)
@@ -1419,15 +1447,17 @@ func spaReconcileWindowSubs(root subT) {
 	if (spaBreakpointToMsg != nil || spaViewportToMsg != nil) && !spaResizeListens {
 		spaResizeListens = true
 		js.Global().Call("addEventListener", "resize", js.FuncOf(func(this js.Value, args []js.Value) any {
-			spaDeliverBreakpoint()
-			spaScheduleViewport()
+			spaAfterIdle.entry(func() {
+				spaDeliverBreakpoint()
+				spaScheduleViewport()
+			})
 			return nil
 		}))
 	}
 	if spaQueryToMsg != nil && !spaQueryPopListens {
 		spaQueryPopListens = true
 		js.Global().Call("addEventListener", "popstate", js.FuncOf(func(this js.Value, args []js.Value) any {
-			spaDeliverQuery()
+			spaAfterIdle.entry(spaDeliverQuery)
 			return nil
 		}))
 	}
@@ -1444,9 +1474,11 @@ func spaReconcileWindowSubs(root subT) {
 		if !spaWindowCheckSet {
 			spaWindowCheckSet = true
 			spaWindowCheck = js.FuncOf(func(this js.Value, args []js.Value) any {
-				spaDeliverBreakpoint()
-				spaDeliverViewport()
-				spaDeliverQuery()
+				spaAfterIdle.entry(func() {
+					spaDeliverBreakpoint()
+					spaDeliverViewport()
+					spaDeliverQuery()
+				})
 				return nil
 			})
 		}
@@ -1484,8 +1516,10 @@ func spaScheduleViewport() {
 	if !spaViewportSettleOK {
 		spaViewportSettleOK = true
 		spaViewportSettle = js.FuncOf(func(this js.Value, args []js.Value) any {
-			spaViewportTimer = js.Undefined()
-			spaDeliverViewport()
+			spaAfterIdle.entry(func() {
+				spaViewportTimer = js.Undefined()
+				spaDeliverViewport()
+			})
 			return nil
 		})
 	}
@@ -1544,7 +1578,9 @@ func spaDeliverFragment(atLoad bool) {
 	if atLoad && frag == "" {
 		return
 	}
-	step(sky_call(toMsg, frag))
+	// Through the Msg queue like every other Sub (it once stepped directly,
+	// past the queue and its holds).
+	spaDispatch(sky_call(toMsg, frag))
 }
 
 // collectTopics flattens a Sub tree into the topic->toMsg map, recursing through
@@ -1588,39 +1624,46 @@ func openTopic(topic string, toMsg any) {
 	sub := &spaTopicSub{toMsg: toMsg}
 	sub.es = esCtor.New("/_sky/sub?topic=" + jsEncodeURIComponent(topic))
 	sub.onMsg = js.FuncOf(func(this js.Value, args []js.Value) any {
-		defer func() {
-			if r := recover(); r != nil {
-				logEmit(logLevelError, "error",
-					"Sky.Spa Sub.subscribeTopic: frame handling panicked", map[string]any{
-						"panic": fmt.Sprintf("%v", stackShallow(r)),
-						"topic": topic,
-					})
-			}
-		}()
-		StackGuard()
-
-		if len(args) == 0 {
-			return nil
+		// The frame is captured now; decoding it with the Sub's current
+		// decoder and dispatching it is a TEA entry (spa_after_idle.go).
+		var data js.Value
+		if len(args) > 0 {
+			data = args[0].Get("data")
 		}
-		data := args[0].Get("data")
-		if data.Type() != js.TypeString {
-			return nil
-		}
-		payload := spaDecodeSSEData(data.String())
-		msg, derr := decodeTopicPayload(topic, sub.toMsg, payload)
-		if derr != nil {
-			logEmit(logLevelError, "error",
-				"Sky.Spa Sub.subscribeTopic: pub/sub decode error (TopicDecode); the event is dropped", map[string]any{
-					"topic":  topic,
-					"reason": derr.Reason,
-				})
-			return nil
-		}
-		spaDispatch(msg)
+		spaAfterIdle.entry(func() { spaTopicFrame(topic, sub, data) })
 		return nil
 	})
 	sub.es.Call("addEventListener", "message", sub.onMsg)
 	spaTopics[topic] = sub
+}
+
+// spaTopicFrame decodes one EventSource frame of topic and dispatches its Msg.
+func spaTopicFrame(topic string, sub *spaTopicSub, data js.Value) {
+	defer func() {
+		if r := recover(); r != nil {
+			logEmit(logLevelError, "error",
+				"Sky.Spa Sub.subscribeTopic: frame handling panicked", map[string]any{
+					"panic": fmt.Sprintf("%v", stackShallow(r)),
+					"topic": topic,
+				})
+		}
+	}()
+	StackGuard()
+	// A frame that waited for the loop while the Sub was closed is dropped.
+	if spaTopics[topic] != sub || data.Type() != js.TypeString {
+		return
+	}
+	payload := spaDecodeSSEData(data.String())
+	msg, derr := decodeTopicPayload(topic, sub.toMsg, payload)
+	if derr != nil {
+		logEmit(logLevelError, "error",
+			"Sky.Spa Sub.subscribeTopic: pub/sub decode error (TopicDecode); the event is dropped", map[string]any{
+				"topic":  topic,
+				"reason": derr.Reason,
+			})
+		return
+	}
+	spaDispatch(msg)
 }
 
 // closeTopic tears down a topic EventSource and releases its callback.
@@ -1728,22 +1771,30 @@ func startTimer(ms int, msg any) {
 	}
 	t := &spaTimer{msg: msg}
 	t.fn = js.FuncOf(func(this js.Value, args []js.Value) any {
-		defer func() {
-			if r := recover(); r != nil {
-				logEmit(logLevelError, "error",
-					"Sky.Spa Sub.every: tick panicked", map[string]any{
-						"panic":      fmt.Sprintf("%v", stackShallow(r)),
-						"intervalMs": ms,
-					})
+		// The tick is a TEA entry (spa_after_idle.go); its time is read now.
+		now := nowMillis()
+		spaAfterIdle.entry(func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logEmit(logLevelError, "error",
+						"Sky.Spa Sub.every: tick panicked", map[string]any{
+							"panic":      fmt.Sprintf("%v", stackShallow(r)),
+							"intervalMs": ms,
+						})
+				}
+			}()
+			// A stopped interval whose tick waited for the loop is dropped.
+			if spaTimers[ms] != t {
+				return
 			}
-		}()
-		// A client-only tick always runs (Elm semantics). A network-bearing
-		// interval is coalesced while its last call is unsettled and gated
-		// while the page is hidden (spa_tick.go).
-		if !spaTicks.tick(ms, spaSch.tickBusy(ms)) {
-			return nil
-		}
-		spaSch.dispatchTick(spaTickMsg(t.msg, nowMillis()), ms, step)
+			// A client-only tick always runs (Elm semantics). A network-bearing
+			// interval is coalesced while its last call is unsettled and gated
+			// while the page is hidden (spa_tick.go).
+			if !spaTicks.tick(ms, spaSch.tickBusy(ms)) {
+				return
+			}
+			spaSch.dispatchTick(spaTickMsg(t.msg, now), ms, step)
+		})
 		return nil
 	})
 	t.id = js.Global().Call("setInterval", t.fn, ms)
@@ -1832,7 +1883,7 @@ func spaInstallViewMemoLifecycle() {
 	if spaViewMemoLifecycleInstalled {
 		return
 	}
-	spaViewMemoPageHide = js.FuncOf(func(js.Value, []js.Value) any { spaResetViewMemo(); return nil })
+	spaViewMemoPageHide = js.FuncOf(func(js.Value, []js.Value) any { spaAfterIdle.entry(spaResetViewMemo); return nil })
 	js.Global().Call("addEventListener", "pagehide", spaViewMemoPageHide)
 	spaViewMemoLifecycleInstalled = true
 }

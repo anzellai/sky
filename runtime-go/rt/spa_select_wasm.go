@@ -39,11 +39,17 @@ func spaInstallSelectTracker() {
 		return t, t.Truthy() && tagName(t) == "SELECT"
 	}
 	// input / change fire after the choice is made: the picker is closed.
+	//
+	// Each listener is a TEA entry (spa_after_idle.go): the render reads the
+	// settled select (spaCurrentSelect), and a focusout that a render fires
+	// (it removed the focused select) must not change it mid-render.
 	settle := js.FuncOf(func(this js.Value, args []js.Value) any {
 		StackGuard()
 		if t, ok := isSelect(args); ok {
-			spaSettledSelect = t
-			spaCatchUpHeld(t)
+			spaAfterIdle.entry(func() {
+				spaSettledSelect = t
+				spaCatchUpHeld(t)
+			})
 		}
 		return nil
 	})
@@ -51,8 +57,13 @@ func spaInstallSelectTracker() {
 	// arriving on a select starts it unsettled.
 	unsettle := js.FuncOf(func(this js.Value, args []js.Value) any {
 		StackGuard()
-		if t, ok := isSelect(args); ok && (t.Equal(spaSettledSelect) || args[0].Get("type").String() == "focusin") {
-			spaSettledSelect = js.Value{}
+		if t, ok := isSelect(args); ok {
+			focusIn := args[0].Get("type").String() == "focusin"
+			spaAfterIdle.entry(func() {
+				if t.Equal(spaSettledSelect) || focusIn {
+					spaSettledSelect = js.Value{}
+				}
+			})
 		}
 		return nil
 	})
@@ -60,10 +71,12 @@ func spaInstallSelectTracker() {
 	leave := js.FuncOf(func(this js.Value, args []js.Value) any {
 		StackGuard()
 		if t, ok := isSelect(args); ok {
-			if t.Equal(spaSettledSelect) {
-				spaSettledSelect = js.Value{}
-			}
-			spaCatchUpHeld(t)
+			spaAfterIdle.entry(func() {
+				if t.Equal(spaSettledSelect) {
+					spaSettledSelect = js.Value{}
+				}
+				spaCatchUpHeld(t)
+			})
 		}
 		return nil
 	})
@@ -127,14 +140,17 @@ func spaCatchUpHeld(sel js.Value) {
 	f = js.FuncOf(func(this js.Value, args []js.Value) any {
 		StackGuard()
 		f.Release()
-		if spaPrev != nil {
-			spaRenderGuard(spaModel, func() { renderCurrentWithScroll(true) }, nil, func(_ string, r any) { spaReportPanic("render", r) })
-		}
-		// The actual held DOM and its scroll have completed (or failed/cancelled).
-		// Later Msgs run after the render guard, not re-entrantly during patching.
-		if spaSch != nil {
-			spaSch.drain(step)
-		}
+		// The catch-up render is a TEA entry (spa_after_idle.go).
+		spaAfterIdle.entry(func() {
+			if spaPrev != nil {
+				spaRenderGuard(spaModel, func() { renderCurrentWithScroll(true) }, nil, func(_ string, r any) { spaReportPanic("render", r) })
+			}
+			// The actual held DOM and its scroll have completed (or failed/cancelled).
+			// Later Msgs run after the render guard, not re-entrantly during patching.
+			if spaSch != nil {
+				spaSch.drain(step)
+			}
+		})
 		return nil
 	})
 	js.Global().Call("setTimeout", f, 0)

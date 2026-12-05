@@ -439,9 +439,12 @@ func bindNodeEvents(n js.Value, el VNode) {
 			node := n
 			f := js.FuncOf(func(this js.Value, args []js.Value) any {
 				StackGuard()
-				if cur, ok := spaEventHandler(this, args, ek, idOf, h); ok {
-					spaReadFileAndDispatch(node, cur)
-				}
+				// A TEA entry (spa_after_idle.go): the handler table is loop state.
+				spaAfterIdle.entry(func() {
+					if cur, ok := spaEventHandler(this, args, ek, idOf, h); ok {
+						spaReadFileAndDispatch(node, cur)
+					}
+				})
 				return nil
 			})
 			spaListen(n, el.SkyID, "change", f)
@@ -465,9 +468,13 @@ func bindNodeEvents(n js.Value, el VNode) {
 					}
 					ev.Call("preventDefault")
 				}
-				if cur, ok := spaEventHandler(this, args, "enter", idOf, h); ok {
-					dispatchEvent(cur, "")
-				}
+				// The key decision above reads only the event; the handler
+				// lookup and the Msg are a TEA entry (spa_after_idle.go).
+				spaAfterIdle.entry(func() {
+					if cur, ok := spaEventHandler(this, args, "enter", idOf, h); ok {
+						dispatchEvent(cur, "")
+					}
+				})
 				return nil
 			})
 			spaListen(n, el.SkyID, "keydown", f)
@@ -480,73 +487,16 @@ func bindNodeEvents(n js.Value, el VNode) {
 		e := evt
 		f := js.FuncOf(func(this js.Value, args []js.Value) any {
 			StackGuard()
-			cur, run := spaEventHandler(this, args, e, idOf, h)
-			if !run {
-				// This node had no handler for the event when it started
-				// (the listener was bound by a render during the event).
-				// A form submit is still kept from a native submit.
-				if e == "submit" && len(args) > 0 && args[0].Truthy() {
-					args[0].Call("preventDefault")
-				}
-				return nil
+			// A form submit MUST preventDefault now, inside the callback, or
+			// the browser does a native submit (see spaRunDomEvent). That
+			// reads only the event. The rest is a TEA entry
+			// (spa_after_idle.go): it reads the handler table the render
+			// writes, and an event that a render fires synchronously (a blur
+			// when the focused node goes) must not read it half written.
+			if e == "submit" && len(args) > 0 && args[0].Truthy() {
+				args[0].Call("preventDefault")
 			}
-			// A form submit is the one event that carries structured data (the
-			// field values), and it MUST preventDefault or the browser does a
-			// native submit — which, on a form with no method, is a GET that
-			// leaks the fields (a password) into the URL. Sky.Live intercepts
-			// this in its client JS; the Sky.Spa wasm client must do the same.
-			// The handler is `\p -> SomeMsg p` (onSubmit takes the form record),
-			// so hand it the field map — update's rt.Coerce narrows it to the
-			// declared record type (Credentials, a ProductForm, …), exactly as
-			// the Live path narrows form data to the record.
-			if e == "submit" {
-				if len(args) > 0 && args[0].Truthy() {
-					args[0].Call("preventDefault")
-					dispatchSubmit(cur, spaFormData(args[0].Get("target")))
-					return nil
-				}
-			}
-			// IME (UF-11): while a composition is open the input events carry
-			// the PRE-EDIT text (romaji, a half-built syllable). Dispatching them
-			// ran update on text the user never committed and re-rendered the
-			// field under the IME. Wait for compositionend (bound below), which
-			// dispatches the committed text once.
-			if e == "input" && len(args) > 0 && args[0].Truthy() {
-				if args[0].Get("isComposing").Truthy() || this.Get("__skyComposing").Truthy() {
-					return nil
-				}
-				// Firefox fires one more input AFTER compositionend with the
-				// committed value: that one was already dispatched.
-				if done := this.Get("__skyComposed"); done.Type() == js.TypeString {
-					this.Set("__skyComposed", js.Undefined())
-					if v := this.Get("value"); v.Type() == js.TypeString && v.String() == done.String() {
-						return nil
-					}
-				}
-			}
-			// A widget island's event: the Sky decoder gets the detail as
-			// JSON text (island_core.go). Any other CustomEvent with a detail
-			// decodes it like the Live server decodes a wire arg.
-			if strings.HasPrefix(e, islandEventPrefix) {
-				detail, _ := spaEventDetailJSON(args, true)
-				dispatchEvent(cur, detail)
-				return nil
-			}
-			if detail, ok := spaEventDetailJSON(args, false); ok {
-				if _, isIH := cur.(islandEventHandler); !isIH && isFunc(cur) {
-					p := decodeMsgArg(cur, json.RawMessage(detail))
-					if _, bad := p.(msgDecodeError); bad {
-						return nil
-					}
-					dispatchEvent(cur, p)
-					return nil
-				}
-			}
-			if e == "input" || e == "change" {
-				dispatchFromControl(this, cur, eventPayload(e, args))
-				return nil
-			}
-			dispatchEvent(cur, eventPayload(e, args))
+			spaAfterIdle.entry(func() { spaRunDomEvent(this, args, e, idOf, h) })
 			return nil
 		})
 		spaListen(n, el.SkyID, evt, f)
@@ -554,6 +504,76 @@ func bindNodeEvents(n js.Value, el VNode) {
 			spaBindComposition(n, el.SkyID, h, idOf)
 		}
 	}
+}
+
+// spaRunDomEvent runs one DOM event of a bound node as a TEA entry: it finds
+// the handler the node had when the event started and dispatches its Msg.
+func spaRunDomEvent(this js.Value, args []js.Value, e string, idOf func(js.Value) string, h any) {
+	StackGuard()
+	cur, run := spaEventHandler(this, args, e, idOf, h)
+	if !run {
+		// This node had no handler for the event when it started
+		// (the listener was bound by a render during the event).
+		// A form submit was still kept from a native submit (the
+		// listener prevents it before this runs).
+		return
+	}
+	// A form submit is the one event that carries structured data (the
+	// field values), and it MUST preventDefault or the browser does a
+	// native submit — which, on a form with no method, is a GET that
+	// leaks the fields (a password) into the URL. Sky.Live intercepts
+	// this in its client JS; the Sky.Spa wasm client must do the same.
+	// The handler is `\p -> SomeMsg p` (onSubmit takes the form record),
+	// so hand it the field map — update's rt.Coerce narrows it to the
+	// declared record type (Credentials, a ProductForm, …), exactly as
+	// the Live path narrows form data to the record.
+	if e == "submit" {
+		if len(args) > 0 && args[0].Truthy() {
+			dispatchSubmit(cur, spaFormData(args[0].Get("target")))
+			return
+		}
+	}
+	// IME (UF-11): while a composition is open the input events carry
+	// the PRE-EDIT text (romaji, a half-built syllable). Dispatching them
+	// ran update on text the user never committed and re-rendered the
+	// field under the IME. Wait for compositionend (bound below), which
+	// dispatches the committed text once.
+	if e == "input" && len(args) > 0 && args[0].Truthy() {
+		if args[0].Get("isComposing").Truthy() || this.Get("__skyComposing").Truthy() {
+			return
+		}
+		// Firefox fires one more input AFTER compositionend with the
+		// committed value: that one was already dispatched.
+		if done := this.Get("__skyComposed"); done.Type() == js.TypeString {
+			this.Set("__skyComposed", js.Undefined())
+			if v := this.Get("value"); v.Type() == js.TypeString && v.String() == done.String() {
+				return
+			}
+		}
+	}
+	// A widget island's event: the Sky decoder gets the detail as
+	// JSON text (island_core.go). Any other CustomEvent with a detail
+	// decodes it like the Live server decodes a wire arg.
+	if strings.HasPrefix(e, islandEventPrefix) {
+		detail, _ := spaEventDetailJSON(args, true)
+		dispatchEvent(cur, detail)
+		return
+	}
+	if detail, ok := spaEventDetailJSON(args, false); ok {
+		if _, isIH := cur.(islandEventHandler); !isIH && isFunc(cur) {
+			p := decodeMsgArg(cur, json.RawMessage(detail))
+			if _, bad := p.(msgDecodeError); bad {
+				return
+			}
+			dispatchEvent(cur, p)
+			return
+		}
+	}
+	if e == "input" || e == "change" {
+		dispatchFromControl(this, cur, eventPayload(e, args))
+		return
+	}
+	dispatchEvent(cur, eventPayload(e, args))
 }
 
 // spaEventViews holds the handler view of each DOM event in flight
@@ -638,9 +658,12 @@ func spaBindComposition(n js.Value, id string, h any, idOf func(js.Value) string
 			val = v.String()
 		}
 		this.Set("__skyComposed", val)
-		if cur, ok := spaEventHandler(this, args, "input", idOf, h); ok {
-			dispatchFromControl(this, cur, val)
-		}
+		// A TEA entry (spa_after_idle.go): the handler table is loop state.
+		spaAfterIdle.entry(func() {
+			if cur, ok := spaEventHandler(this, args, "input", idOf, h); ok {
+				dispatchFromControl(this, cur, val)
+			}
+		})
 		return nil
 	})
 	spaListen(n, id, "compositionstart", start)

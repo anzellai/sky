@@ -83,3 +83,58 @@ func (q *spaIdleQueue) run() {
 		}()
 	}
 }
+
+// entry is the ONE way control enters the client's TEA loop from outside it:
+// a JS callback (a DOM event, a timer, an EventSource frame, a websocket
+// event, a page lifecycle event), a goroutine (a Cmd.perform answer, an RPC
+// answer, a retry, the retry coordinator) and the Msg funnel (spaDispatch).
+// When no entry runs and no work waits, fn runs at once, inside the caller,
+// as an entry of its own (an event at rest behaves as it always did). When
+// an entry runs (a goroutine got the thread at a guard's yield inside it, or
+// a callback that the entry fired synchronously) or work already waits, fn
+// is queued behind that work and runs once the loop is idle, in arrival
+// order. So at most one entry runs at a time, and none runs inside another.
+//
+// Code that an entry calls directly (step from the Msg queue's drain, the
+// navigation render's onNavigate step) is part of that entry, not a new one,
+// and does not go through here: only a callback or a goroutine does
+// (spa_serializer_gate_test.go checks it).
+func (q *spaIdleQueue) entry(fn func()) {
+	if q.depth > 0 || len(q.pending) > 0 {
+		q.after(fn)
+		return
+	}
+	q.enter()
+	defer q.leave()
+	fn()
+}
+
+// spaDispatchThrough is the client's Msg funnel (spaDispatch, live_wasm.go).
+// When the loop is idle the Msg joins the scheduler's queue (spa_rpcqueue.go)
+// and the queue runs, as one entry. When an entry runs (a Cmd.perform answer
+// got the thread at a yield inside it, a DOM event the render fired, a
+// callback that waited for the loop) the Msg joins the queue at once, so Msgs
+// keep their arrival order and the render sees a control's waiting Msg
+// (typingSources), and the queue runs once the loop is idle. So a Msg never
+// steps in the middle of another step, a navigation render or the boot. src
+// is the form control the Msg came from (dispatchFrom), taken by the caller.
+func spaDispatchThrough(q *spaIdleQueue, s *spaSched, msg, src any, run func(any)) {
+	if q.depth > 0 || len(q.pending) > 0 {
+		s.enqueue(msg, src)
+		if !s.drainWaits {
+			s.drainWaits = true
+			q.after(func() {
+				s.drainWaits = false
+				s.drain(run)
+			})
+		}
+		return
+	}
+	q.entry(func() {
+		if src != nil {
+			s.dispatchFrom(msg, src, run)
+			return
+		}
+		s.dispatch(msg, run)
+	})
+}

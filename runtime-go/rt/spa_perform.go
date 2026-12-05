@@ -50,16 +50,30 @@ func spaPerform(task, toMsg any, dispatch func(any)) {
 	}()
 	StackGuard()
 
+	// The task runs outside the client's TEA loop (it may block on a fetch);
+	// its delivery is one entry of the loop (spaAfterIdle.entry,
+	// spa_after_idle.go), so an answer that gets the thread at a guard's
+	// yield inside a step waits for the step to end.
 	result := spaRunTask(task)
-	if spaIsNetworkErr(result) {
-		t, tm := task, toMsg
-		spaRetryHook(func() { spaPerform(t, tm, dispatch) })
-	} else if result.Tag == 0 {
-		spaOkHook()
-	}
-	// An Err is a result like an Ok: the app's Msg receives it. Nothing is
-	// logged here: the perform's toMsg is the app's own handler.
-	dispatch(spaApplyToMsg(toMsg, result))
+	spaAfterIdle.entry(func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logEmit(logLevelError, "error",
+					"Sky.Spa Cmd.perform: task panicked; effect dropped", map[string]any{
+						"panic": fmt.Sprintf("%v", stackShallow(r)),
+					})
+			}
+		}()
+		if spaIsNetworkErr(result) {
+			t, tm := task, toMsg
+			spaRetryHook(func() { spaPerform(t, tm, dispatch) })
+		} else if result.Tag == 0 {
+			spaOkHook()
+		}
+		// An Err is a result like an Ok: the app's Msg receives it. Nothing is
+		// logged here: the perform's toMsg is the app's own handler.
+		dispatch(spaApplyToMsg(toMsg, result))
+	})
 }
 
 // spaRpcDeliver delivers a finished RPC's result through the scheduler. The

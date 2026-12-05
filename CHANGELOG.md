@@ -484,7 +484,11 @@ one. `docs/security/README.md` lists every default.
   inside a Sky.Spa step, a `Std.Nav` command now waits in an explicit queue
   until the client's TEA loop is idle (`runtime-go/rt/spa_after_idle.go`),
   so `Nav.pushUrl "#sec"` still reaches `Sub.onFragment`
-  (`scripts/nav-e2e.sh`). On wasm the stack cap is 128 MiB (budget
+  (`scripts/nav-e2e.sh`). Every other way into the client loop (DOM events,
+  timers, subscriptions, `Cmd.perform` and RPC answers, retries, page
+  lifecycle events) now goes through the same queue, so no event runs inside
+  a step at a yield, and a test fails when a new one bypasses it
+  (`spa_serializer_gate_test.go`). On wasm the stack cap is 128 MiB (budget
   112 MiB), so a runaway recursion in a browser tab is refused before it
   grows memory far enough to end the tab. The release job `gate-recursion-cross-target`
   proves it on linux amd64 and arm64, darwin arm64, windows amd64 and

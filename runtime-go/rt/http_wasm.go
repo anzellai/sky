@@ -71,7 +71,11 @@ var spaCoord = func() *spaRetryCoord {
 
 // The coordinator repaints the connection state on every change of its queue
 // (set in init: spaConnNotify reads spaCoord).
-func init() { spaCoord.change = spaConnNotify }
+//
+// The coordinator calls change from a request goroutine or its own timer,
+// which may get the thread at a guard's yield inside a step: the repaint (it
+// dispatches the Sub.connection Msg) is a TEA entry (spa_after_idle.go).
+func init() { spaCoord.change = func() { spaAfterIdle.entry(spaConnNotify) } }
 
 // fetchBlocking issues globalThis.fetch(url, opts) and blocks until the
 // response (and its body text) settle, returning the Sky Result. It MUST be
@@ -86,8 +90,10 @@ func init() { spaCoord.change = spaConnNotify }
 func fetchBlocking(method, url, body string) SkyResult[any, any] {
 	if tick := spaFetchTick; tick > 0 {
 		spaFetchTick = 0
-		spaSch.tickNetBegin(tick)
-		defer spaSch.tickNetEnd(tick)
+		// The scheduler's tick accounting is loop state: each change is a
+		// TEA entry (this runs on a perform goroutine).
+		spaAfterIdle.entry(func() { spaSch.tickNetBegin(tick) })
+		defer spaAfterIdle.entry(func() { spaSch.tickNetEnd(tick) })
 	}
 	if !spaRetryable(method, url) {
 		r, _ := fetchOnce(method, url, body, false)
