@@ -153,6 +153,13 @@ service, a score), do not put it in the model: declare one record with
 `[E2020]`, and a `Secret` or a key in a server-rendered model stops the build.
 See `docs/skyspa/session-state.md`.
 
+A password, API key, token, signing key or other credential is a `Secret`, never
+a `String`, from where it enters (`Secret.fromEnv`, `Cli.readPassword`,
+`Native.secureGet`, or `Secret.fromString` at the server boundary) to the
+stdlib call that uses it. `Secret.reveal` only at the one call that needs the
+text. Hash passwords with `Std.Auth` and seal other stored secrets with
+`Crypto.xchachaSeal`. Keep personal data out of logs.
+
 For data from outside, use the safe path: `Http.publicOnly` for a URL a user
 gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
 signature covers, `Csv.encodeSafe` for a spreadsheet export,
