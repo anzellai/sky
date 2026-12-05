@@ -106,7 +106,13 @@ fn every_kernel_of_a_kernel_counted_family_counts() {
                 continue;
             }
             let sym: String = rest.chars().take_while(|c| *c != '(').collect();
-            if lines.get(i + 1).map(|n| n.trim()) == Some(&format!("spaForgeKernel(\"{sym}\")")) {
+            // The count is the first statement, or the second after the
+            // StackGuard() a kernel that recurses or calls a function opens with.
+            let want = format!("spaForgeKernel(\"{sym}\")");
+            let at = |k: usize| lines.get(i + k).map(|n| n.trim());
+            if at(1) == Some(want.as_str())
+                || (at(1) == Some("StackGuard()") && at(2) == Some(want.as_str()))
+            {
                 counted += 1;
             } else {
                 missing.push(format!("{name}: {sym}"));

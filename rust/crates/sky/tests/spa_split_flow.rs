@@ -601,8 +601,9 @@ fn client_crypto_std_app_builds_and_leaves_keys_out_of_the_first_paint() {
         "the backend must have no RPC for a key operation:\n{back}"
     );
     assert!(
-        back.contains("spaModelToJson_ ({ m_ | handshake = Nothing })")
-            && back.contains("SpaFfi_.kernel \"Spa_modelToJson\""),
+        back.contains(
+            "spaModelToJson_ (SpaError_.redactAllForClient ({ m_ | handshake = Nothing }))"
+        ) && back.contains("SpaFfi_.kernel \"Spa_modelToJson\""),
         "the SSR first paint must write the device handshake as Nothing (through \
          `Spa_modelToJson`: `Codec.auto`'s Encodable bound refuses a key type):\n{back}"
     );
