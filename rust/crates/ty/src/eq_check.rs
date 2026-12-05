@@ -34,6 +34,24 @@
 //!
 //! A custom type is opened for a secret only: a union that holds a function in
 //! a constructor is not refused here.
+//!
+//! **A known shape this check does not refuse.** An unannotated generic
+//! wrapper that compares only through a function passed as a value:
+//!
+//! ```text
+//! same a b = a == b
+//! allSame xs ys = List.all identity (List.map2 same xs ys)
+//! ```
+//!
+//! called with two `List Secret`. Inside `allSame` the use of `same` leaves
+//! its compared parameter at a type variable, and `allSame`'s own parameters
+//! never reach `==`, so no mask marks them. Refusing it precisely needs a mask
+//! per type variable (a redesign). The guarantee does not rest on this check:
+//! the runtime compares a `Secret` and the `Std.Crypto` secret keys in
+//! constant time at every equality (`runtime-go/rt/eq_values.go`, `secretEq`,
+//! proven by `runtime-go/rt/eq_secret_test.go` and
+//! `tests/Sky/Core/SecretEqualityTest.sky`). So this shape is still safe. The
+//! check stays to point the common shapes at `Crypto.constantTimeEqual`.
 
 use crate::sig::World;
 use crate::Ty;

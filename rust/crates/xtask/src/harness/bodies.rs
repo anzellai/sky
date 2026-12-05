@@ -3489,7 +3489,11 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 ///
 /// 1512 + 1 = 1513: the same suite, `updateById` with an empty Dict fails
 /// with `InvalidInput` before any SQL and changes nothing.
-pub const SKY_SUITES_EXPECTED: u64 = 1513;
+///
+/// 1513 + 3 = 1516: `tests/Sky/Core/SecretEqualityTest` (v0.32.6: a Secret
+/// compared through an unannotated generic wrapper that [E2018] cannot see
+/// gives the right answer, by the runtime's constant-time `secretEq`).
+pub const SKY_SUITES_EXPECTED: u64 = 1516;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.

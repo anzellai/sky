@@ -922,6 +922,12 @@ one. `docs/security/README.md` lists every default.
 
 ### Auth and crypto
 
+- **`==` on a secret is constant time at run time.** Every runtime equality
+  (`==`, `/=`, `List.member`, `Sync.compareAndSwap`, and a `Secret`,
+  `Sign.SecretKey` or `Kx.SecretKey` inside a record, tuple, list, `Maybe` or
+  custom type) compares the bytes with `crypto/subtle.ConstantTimeCompare`,
+  so a shape `[E2018]` cannot see (a generic wrapper passed to `List.map2`)
+  still leaks only the length (`runtime-go/rt/eq_values.go`).
 - **One strict token parser.** `Auth.verifyToken`, `Auth.verifyTokenWith`, the
   Sky.Spa session cookie, sliding auth and the Sky Console handshake accept
   HS256 only (HS384, HS512 and `none` are refused), require `exp`, check that

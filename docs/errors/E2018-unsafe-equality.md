@@ -53,6 +53,33 @@ The check is structural:
   key) is refused by the `comparable` bound, since an opaque type is not
   comparable.
 
+## The runtime is the guarantee
+
+The check cannot see every shape. An unannotated generic wrapper that compares
+only through a function passed as a value is accepted:
+
+```elm
+-- doc-example: skip
+same a b =
+    a == b
+
+
+allSame xs ys =
+    List.all identity (List.map2 same xs ys)
+```
+
+Called with two `List Secret`, it compares secrets with no `==` the checker can
+tie to a secret type. This is still safe. Since v0.32.6 the runtime compares a
+`Secret`, a `Sign.SecretKey` and a `Kx.SecretKey` in constant time at every
+equality: `==`, `/=`, `List.member`, `Sync.compareAndSwap`, and a secret held
+in a record, a tuple, a list, an `Array`, a `Maybe`, a `Result` or a custom
+type. The comparison does not stop at the first byte that differs. Two secrets
+of different lengths compare unequal at once, so the time tells the length and
+nothing more (the same as Go's `crypto/subtle.ConstantTimeCompare`).
+
+The check stays, because a comparison you can see is clearer than one you
+cannot. Still write the comparison by name, as below.
+
 ## How to fix it
 
 Compare secret bytes in constant time:

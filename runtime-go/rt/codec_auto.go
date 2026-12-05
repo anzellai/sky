@@ -745,7 +745,7 @@ func codecWitnessJust(w reflect.Value) reflect.Value {
 // not take 1e300 as +Inf (numericNarrowingLoss, v0.32.6).
 func codecExactNumber(v reflect.Value, rt reflect.Type) (reflect.Value, error) {
 	if why := numericNarrowingLoss(v, rt); why != "" {
-		return reflect.Value{}, fmt.Errorf("Codec.auto: %v does not fit %s: %s", v.Interface(), rt, why)
+		return reflect.Value{}, fmt.Errorf("Codec.auto: %v does not fit %s: %s", stackShallow(v.Interface()), rt, why)
 	}
 	return v.Convert(rt), nil
 }
