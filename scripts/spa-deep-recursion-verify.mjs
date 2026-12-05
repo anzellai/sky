@@ -9,8 +9,10 @@
 // grows and refuses past the byte budget (runtime-go/rt/stackhi).
 //
 // Drives the fixture rust/crates/sky/tests/fixtures/spa-deep-recursion in
-// headless Chromium. For each of a deep non-tail recursion in `update`, a deep
-// view render, `==` and `Json.Encode.encode` of a deep value:
+// headless Chromium, WebKit and Firefox (each engine has its own stack size,
+// and the guard must fit the smallest). For each of a deep non-tail recursion
+// in `update`, a deep view render, `==` and `Json.Encode.encode` of a deep
+// value:
 //   * the console gets the client panic net's report (`[sky.spa] <stage>
 //     panicked; kept last good model`, live_wasm.go spaReportPanic) naming
 //     `rt.RecursionLimit`;
@@ -19,9 +21,9 @@
 //     alive: "Ping" still counts.
 //
 // Usage: node scripts/spa-deep-recursion-verify.mjs <backend-app> [--port N]
+//   SKY_E2E_BROWSERS  comma list of chromium,webkit,firefox (default all three)
 // Exit: 0 PASS · 2 FAIL · 1 harness error.
 import pw from "playwright";
-const { chromium } = pw;
 import { spawn } from "node:child_process";
 import { guardChild } from "./lib/child-guard.mjs";
 import { dirname } from "node:path";
@@ -44,6 +46,16 @@ proc.stdout.on("data", (d) => (serverLog += d));
 proc.stderr.on("data", (d) => (serverLog += d));
 const listening = new Promise((res) => proc.stdout.on("data", (d) => d.toString().includes("Sky server listening") && res()));
 
+const BROWSERS = (process.env.SKY_E2E_BROWSERS || "chromium,webkit,firefox")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+for (const b of BROWSERS) {
+  if (!["chromium", "webkit", "firefox"].includes(b)) {
+    console.error(`unknown browser in SKY_E2E_BROWSERS: ${b}`);
+    process.exit(1);
+  }
+}
 const failures = [];
 const CASES = [
   { id: "deep-update", what: "a non-tail recursion in update" },
@@ -53,12 +65,8 @@ const CASES = [
 ];
 
 let browser;
-try {
-  await Promise.race([
-    listening,
-    new Promise((_, rej) => setTimeout(() => rej(new Error("backend never listened\n" + serverLog)), 20000)),
-  ]);
-  browser = await chromium.launch({ headless: true });
+async function runBrowser(name) {
+  browser = await pw[name].launch({ headless: true });
   const page = await browser.newPage();
   const errors = [];
   const pageErrors = [];
@@ -83,7 +91,7 @@ try {
     return text("#pings");
   };
 
-  console.log(`ok   boot: ${await ping()}`);
+  console.log(`ok   [${name}] boot: ${await ping()}`);
   for (const c of CASES) {
     const seen = errors.length;
     const note = await text("#note");
@@ -99,13 +107,13 @@ try {
     const classified = report && report.includes("rt.RecursionLimit");
     const engine = [...mine, ...pageErrors].find((e) => /RangeError|Maximum call stack/.test(e));
     if (crashed) {
-      failures.push(`${c.id}: the tab crashed`);
-      console.log(`FAIL ${c.id} (${c.what}): the tab crashed`);
+      failures.push(`${name} ${c.id}: the tab crashed`);
+      console.log(`FAIL [${name}] ${c.id} (${c.what}): the tab crashed`);
       break;
     }
     if (!classified || engine) {
-      failures.push(`${c.id}: ${engine ? "engine overflow: " + engine : "no classified RecursionLimit report: " + (report || mine.join(" | ") || "none")}`);
-      console.log(`FAIL ${c.id} (${c.what}): ${failures[failures.length - 1]}`);
+      failures.push(`${name} ${c.id}: ${engine ? "engine overflow: " + engine : "no classified RecursionLimit report: " + (report || mine.join(" | ") || "none")}`);
+      console.log(`FAIL [${name}] ${c.id} (${c.what}): ${failures[failures.length - 1]}`);
       continue;
     }
     const kept = (await text("#note")) === note;
@@ -115,22 +123,31 @@ try {
     } catch (e) {
       alive = "";
     }
-    if (!kept) failures.push(`${c.id}: the model changed after the refusal`);
-    if (!alive) failures.push(`${c.id}: the tab does not answer after the refusal`);
+    if (!kept) failures.push(`${name} ${c.id}: the model changed after the refusal`);
+    if (!alive) failures.push(`${name} ${c.id}: the tab does not answer after the refusal`);
     console.log(
-      `${kept && alive ? "ok  " : "FAIL"} ${c.id} (${c.what}): ${report.slice(0, 160)}; model kept ${kept}; ${alive || "no answer"}`,
+      `${kept && alive ? "ok  " : "FAIL"} [${name}] ${c.id} (${c.what}): ${report.slice(0, 160)}; model kept ${kept}; ${alive || "no answer"}`,
     );
   }
   for (const e of pageErrors) {
-    console.log(`[pageerror] ${e}`);
-    failures.push(`page error: ${e}`);
+    console.log(`[${name}] [pageerror] ${e}`);
+    failures.push(`${name} page error: ${e}`);
   }
 
   await browser.close();
+  browser = undefined;
+}
+
+try {
+  await Promise.race([
+    listening,
+    new Promise((_, rej) => setTimeout(() => rej(new Error("backend never listened\n" + serverLog)), 20000)),
+  ]);
+  for (const name of BROWSERS) await runBrowser(name);
   console.log(
     failures.length
       ? `VERDICT=FAIL ${failures.join("; ")}`
-      : "VERDICT=PASS every deep recursion is the classified RecursionLimit and the tab lives",
+      : `VERDICT=PASS every deep recursion is the classified RecursionLimit and the tab lives (${BROWSERS.join(", ")})`,
   );
   process.exitCode = failures.length ? 2 : 0;
 } catch (e) {

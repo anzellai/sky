@@ -2134,7 +2134,7 @@ jobs:
           scripts/spa-rpc-consistency-e2e.sh
           scripts/spa-examples-e2e.sh
           scripts/spa-client-crypto-e2e.sh
-      - name: Sky.Spa deep recursion is the classified RecursionLimit (update, view, ==, Json.encode; Chromium)
+      - name: Sky.Spa deep recursion is the classified RecursionLimit (update, view, ==, Json.encode; Chromium, WebKit, Firefox)
         timeout-minutes: 12
         # v0.32.6 C4: a compiled web:app client refuses a recursion past the
         # stack budget through its panic net (spaReportPanic), never the JS

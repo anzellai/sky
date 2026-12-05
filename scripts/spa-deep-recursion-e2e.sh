@@ -8,7 +8,8 @@
 # scripts/spa-deep-recursion-verify.mjs).
 #
 # Builds the spa-deep-recursion fixture (--target web:app) and drives the real
-# wasm client in headless Chromium.
+# wasm client in headless Chromium, WebKit and Firefox (SKY_E2E_BROWSERS
+# narrows the list).
 #
 # Prereqs (all fail loudly): a fresh sky-out/sky, node + playwright.
 set -euo pipefail
