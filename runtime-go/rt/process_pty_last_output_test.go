@@ -21,7 +21,7 @@ import (
 // (TIOCOUTQ is 0), then closes it.
 //
 // Many short children run at once, so the pump is late for some of them, as
-// it is on a loaded CI runner. Measured on an 8-core Mac with 16 busy `yes`
+// it is on a loaded CI runner. Measured on a developer workstation with 16 busy `yes`
 // loops: before the fix, 3 of 15 runs lost one child's output (""); after,
 // 0 of 15.
 func TestProcessPty_OutputOfAChildThatExitsAtOnceIsKept(t *testing.T) {

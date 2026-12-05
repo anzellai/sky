@@ -45,7 +45,7 @@ const LIMIT: Duration = Duration::from_secs(420);
 /// Every run gets a 512 MiB memory limit, so the stack byte budget is
 /// GOMEMLIMIT / 4 = 128 MiB (runtime-go/rt/stack_guard.go): the refusals are
 /// reached with a 128 MiB stack, not the 448 MiB default, which keeps the
-/// test light on a 16 GB machine and proves the memory-limit share.
+/// test light and proves the memory-limit share.
 const TEST_MEMLIMIT: &str = "512MiB";
 
 const SRC: &str = r#"module Main exposing (main)
@@ -925,7 +925,7 @@ fn a_server_answers_500_and_keeps_serving() {
 /// (`wide`) reached Go's cap before the depth limit.
 ///
 /// One test for each shape. As ONE test the thirteen runs took over 480 s on
-/// a laptop, past nextest's `slow-timeout` (rust/.config/nextest.toml), so the
+/// a developer workstation, past nextest's `slow-timeout` (rust/.config/nextest.toml), so the
 /// test was killed and retried in every `gate-core-sky` slice. Apart, each
 /// shape is its own test and the slices share them.
 macro_rules! uncounted_shapes {

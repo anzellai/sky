@@ -4,7 +4,7 @@
 //! # The defect this exists to remove
 //!
 //! GNU coreutils `timeout` is not a given. macOS ships neither it nor
-//! `gtimeout`; on this machine it came from a nix shell, and when that shell
+//! `gtimeout`; on one developer machine it came from a nix shell, and when that shell
 //! went away the binary went with it. Fourteen scripts invoked a bare
 //! `timeout`, and the release gate's own verification then reported this:
 //!

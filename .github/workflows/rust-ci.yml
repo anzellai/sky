@@ -179,7 +179,7 @@ jobs:
     # a ~1268x reduction — so the corpus RUN is now seconds, and what remains of
     # this job is compilation, which is what `needs: setup` addresses.
     #
-    # Measured locally at this commit (8-core M-series, warm target dir):
+    # Measured locally at this commit (warm target dir):
     #   whole `cargo test -p ty --locked`   40 s   (68 tests, 0 filtered)
     #   of which the reject test target     22 s
     #
@@ -1526,7 +1526,7 @@ jobs:
   # `STALE — summary.documented_names: 88 -> 89`. The series left its own gate
   # red at merge and nothing noticed, because nothing ran it before a release.
   #
-  # COST, measured locally at this commit (warm caches, 8-core M-series):
+  # COST, measured locally at this commit (warm caches):
   #   denominators --check      0.13 s
   #   coverage-ledger --check   0.28 s
   #   config-surface --check    0.28 s
@@ -1551,7 +1551,7 @@ jobs:
   # cycle (commit `726a5589`). They join this job below.
   #
   # THE SPLIT, and why it is here rather than a blanket `--tier t1`. Measured
-  # locally at this commit (warm caches, 8-core M-series):
+  # locally at this commit (warm caches):
   #   cli-verbs                              76.8 s  (`cargo test` compile-bound)
   #   analytics-retention-survives-a-panic   20.2 s  (`go test` rt compile)
   #   analytics-prune-errors-are-reported     3.6 s

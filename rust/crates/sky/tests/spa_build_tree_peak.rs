@@ -68,7 +68,7 @@ const SKY: &str = env!("CARGO_BIN_EXE_sky");
 const FIELDS: usize = 1400;
 
 /// The bound on the process-tree peak with the legs in order: the measured 2556 MB (v0.32.5,
-/// legs in order, a cold Go cache, this Mac) plus 15%, so a regression of
+/// legs in order, a cold Go cache, a developer workstation) plus 15%, so a regression of
 /// 20% fails. A change that lowers the peak lowers this bound in the same
 /// commit. v0.32.4 had 3300 MB (2876 MB plus 15%).
 const TREE_BUDGET_BYTES: u64 = 2940 << 20;
@@ -78,10 +78,10 @@ const TREE_BUDGET_BYTES: u64 = 2940 << 20;
 /// 16 GB, release run 46975970320: the wasm `main` compile, 2280 MB, beside
 /// the backend's, 1622 MB) plus 15%, the margin of [`TREE_BUDGET_BYTES`].
 /// It is the higher of the two parallel figures: the same build forced
-/// parallel on the 16 GB Mac peaked at 3075 MB (its two `main` compiles
+/// parallel on a developer workstation peaked at 3075 MB (its two `main` compiles
 /// overlapped less). A machine that builds in order stays near
 /// [`TREE_BUDGET_BYTES`]. The plan's own estimate is the other bound, and
-/// it is far above both (7987 MB on the Mac).
+/// it is far above both (7987 MB on that workstation).
 const PARALLEL_TREE_BUDGET_BYTES: u64 = 4490 << 20;
 
 fn have_go() -> bool {

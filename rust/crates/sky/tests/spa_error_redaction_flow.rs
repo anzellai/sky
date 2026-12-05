@@ -1,7 +1,7 @@
 //! v0.32.6 P10a: a Sky.Spa backend redacts the text of an internal `Error`
 //! before it reaches the client in production.
 //!
-//! The user decision: in production (`ENV` set, and not a dev spelling) an
+//! The rule: in production (`ENV` set, and not a dev spelling) an
 //! `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` or `Unexpected`
 //! error reaches the client as `internal error (ref <id>)`, with its kind, its
 //! domain failure (domain, code, retryable flag, retry delay) kept, and the

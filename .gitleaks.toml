@@ -154,7 +154,7 @@ paths = ['''^runtime-go/rt/db_auth\.go$''']
 commits = ["9353baccf34f31d7c7b797b4e004cb2eb3980806"]
 
 [[allowlists]]
-description = "a fixed per-page RPC key in a dedupe test, not a secret (maintainer decision 2026-12-05)"
+description = "a fixed per-page RPC key in a dedupe test, not a secret"
 condition = "AND"
 paths = ['''^runtime-go/rt/spa_rpc_dedupe_test\.go$''']
 commits = ["0a56f778a4daf688f52c9706448d1114540332da"]

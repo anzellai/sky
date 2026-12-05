@@ -486,7 +486,7 @@ jobs:
         run: bash scripts/ci/bound-go-cache.sh
 
   # gate-core-ty — the `ty` crate's tests (unit, corpus and doctests), split
-  # out of gate-core as rust-ci.yml's test-ty is. Measured on an M-series Mac
+  # out of gate-core as rust-ci.yml's test-ty is. Measured on a developer workstation
   # at v0.32.5, debug profile: the heaviest unit tests are the #350
   # differentials (checker_diagnostics_match_owned_schemes, world_is_the_same_
   # with_and_without_fast_paths and their siblings), each a whole check of
@@ -793,7 +793,7 @@ jobs:
     # ai-train-exactly-once 600 s, ai-serve-hot-load 300 s, five device and
     # streaming gates at 120 s) and fmt-clean (120 s): 7,320 s + 15 min = 137.
     # v0.32.6 P15b adds illtyped (900 s) and spa-forge (1,200 s): 9,420 s
-    # + 15 min = 172. v0.32.6 P16 adds oracle (900 s; 22 s measured on a
+    # + 15 min = 172. v0.32.6 P16 adds oracle (900 s; 22 s measured on a developer
     # laptop): 10,320 s + 15 min = 187. v0.32.6 P3c adds xwing-vectors
     # (180 s): 10,500 s + 15 min = 193.
     timeout-minutes: 195
@@ -997,7 +997,7 @@ jobs:
     runs-on: ubuntu-latest
     # T3 + T4 (the 76k-symbol FFI benchmark) + the heavy `#[ignore]`d real-DB
     # leg the nightly runs with a 90-min ceiling. 75 keeps ~1.5x over the three.
-    # v0.32.6 P16 adds the T3 gate oracle-deep (135 s on a laptop, budget
+    # v0.32.6 P16 adds the T3 gate oracle-deep (135 s on a developer workstation, budget
     # 2,400 s): 85.
     timeout-minutes: 85
     # T3 needs a REAL PostgreSQL. This service mirrors nightly-sweep.yml's
@@ -1194,7 +1194,7 @@ jobs:
     runs-on: ubuntu-latest
     # Measured 2026-12-03 over 6 release runs: max 37.8 min. 55 keeps ~1.45x.
     # v0.32.6 P15b adds illtyped (~7 min), spa-forge (~1 min) and
-    # illtyped-deep (~15 min under its mutation, measured on a laptop).
+    # illtyped-deep (~15 min under its mutation, measured on a developer workstation).
     # v0.32.6 P16 adds oracle (~2 min) and oracle-deep (~5.5 min) under
     # their mutation.
     # Release run 47447478191 ran out of its 100 min here: illtyped-deep alone
@@ -2608,7 +2608,7 @@ jobs:
   # (the measured peak plus 15%), and with the default leg plan (the legs
   # beside each other on this 16 GB runner) at most the plan's own estimate
   # of both legs and at most 4.4 GB (3904 MB measured here plus 15%). The
-  # two cold builds take 4 min on a 16 GB Mac and, from the one-build runs
+  # two cold builds take 4 min on a developer workstation and, from the one-build runs
   # here (3 to 9 min), at most about 15 min with the test's own compile,
   # inside the 45 min timeout, which is unchanged. It runs alone on its runner, so nothing else shares the memory
   # it measures; gate-app skips it by name.

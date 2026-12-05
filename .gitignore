@@ -157,3 +157,6 @@ entities.json
 
 # Private, session-local autonomous context (never committed) — see CLAUDE.md §0
 *.private.md
+
+# The FFI inspector binary is built into the user cache from source (ffi::inspect::ensure_inspector), never committed.
+tools/sky-ffi-inspect/sky-ffi-inspect

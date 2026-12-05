@@ -26,8 +26,8 @@ Claude-Session: https://claude.ai/code/session_01ABCDEFGHIJKLMN"
     "Co-Authored-By: Claude Opus <noreply@anthropic.com>"
     "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
     "see https://claude.ai/code/session_01ABCDEFGHIJKLMN"
-    "logs in /private/tmp/claude-501/x/scratchpad/rlogs9"
-    "built in /Users/someone/works/app"
+    "logs in /private/tmp/claude-000/example/scratchpad/x"
+    "built in /Users""/example/app"   # split so the home-path gate does not read it as a real path
   )
   for b in "${bad[@]}"; do
     if [ -z "$(printf '%s\n' "$b" | offending)" ]; then

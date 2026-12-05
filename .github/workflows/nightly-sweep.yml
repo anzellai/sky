@@ -563,7 +563,7 @@ jobs:
     if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["both", "harness-t3"]'), inputs.only) }}
     runs-on: ubuntu-latest
     # T3's ceiling is 90 min; these are app builds plus Postgres round-trips.
-    # v0.32.6 P16 adds the T3 gate oracle-deep (135 s on a laptop).
+    # v0.32.6 P16 adds the T3 gate oracle-deep (135 s on a developer workstation).
     timeout-minutes: 70
     env:
       GOCACHE: ${{ github.workspace }}/.gocache

@@ -317,7 +317,7 @@ fn every_harness_tier_with_gates_is_invoked_somewhere() {
     // Everything that could invoke one.
     // EXECUTABLE content only.
     //
-    // This scanned raw file text until a Judge defeated it: the explanatory
+    // This scanned raw file text until a review defeated it: the explanatory
     // comments THIS VERY CYCLE added to `nightly-sweep.yml` —
     //
     //   # that reviewed that fix: `harness --tier t3` was invoked by NOTHING.
@@ -399,7 +399,7 @@ fn every_harness_tier_with_gates_is_invoked_somewhere() {
 /// actually covers.
 ///
 /// `ci_green_needs_every_other_job_in_its_workflow` inspects `rust-ci.yml` and
-/// nothing else, and a Judge defeated it exactly there: drop in a second
+/// nothing else, and a review defeated it exactly there: drop in a second
 /// push-triggered workflow with a failing job and all three tests stay green,
 /// because `ci-green` — the single required status check — knows nothing about
 /// other files. The job goes red on the run and the merge proceeds.
@@ -474,7 +474,7 @@ fn every_per_commit_workflow_is_covered_by_the_required_check_or_declared() {
             // A trigger gates a commit UNLESS it is restricted to tags only.
             //
             // The previous form was `has_branches || (!has_tags &&
-            // !t.is_object())`, and a Judge defeated it: `push: { paths: ['**'] }`
+            // !t.is_object())`, and a review defeated it: `push: { paths: ['**'] }`
             // is a mapping, has no `tags`, has no `branches` — so it was
             // classified as NOT gating a commit, while GitHub runs it on every
             // push to main. `branches-ignore:` defeated it the same way. The

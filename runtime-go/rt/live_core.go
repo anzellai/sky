@@ -421,7 +421,7 @@ func htmlAttrToString(attr any) string {
 // elements of a reference page paid its own allocation series.
 //
 // Measured on the 389-element gate fixture (`live_alloc_gate_test.go`),
-// Apple M1, go1.26.1: 2,632 -> 692 allocations and 380 kB -> 176 kB per
+// arm64, go1.26.1: 2,632 -> 692 allocations and 380 kB -> 176 kB per
 // render for the builder change, then 692 -> 212 and 176 kB -> 162 kB once
 // the per-event-binding fmt.Sprintf below went with it. Output is
 // byte-identical: the walk order, the escaping and the emission order are
@@ -770,7 +770,7 @@ func msgDisplayName(msg any) string {
 	// reflect.ValueOf + FieldByName("SkyName") path below — a by-name field
 	// search, on a function the render loop calls once per event binding
 	// and the diff calls twice more. Measured 46 ns -> 3 ns per call on an
-	// Apple M1. The reflect path stays for struct shapes that are neither
+	// arm64 workstation. The reflect path stays for struct shapes that are neither
 	// (rt-side builders that embed SkyName in a bespoke struct).
 	if adt, ok := msg.(SkyADT); ok {
 		return adt.SkyName

@@ -17,7 +17,7 @@
 # The selection is the tests that use goroutines, `select`, deadlines or
 # sleeps in the stream, socket, Task deadline / spawn / parallel, Std.Sync and
 # goroutine-context paths. Add a prefix to STRESS_RUN when a new test of that
-# kind is written. One -count=1 pass takes about 10 s on a laptop.
+# kind is written. One -count=1 pass takes about 10 s on a developer workstation.
 #
 # USAGE
 #   go-test-stress.sh <count> <gomaxprocs>     (run from runtime-go/)

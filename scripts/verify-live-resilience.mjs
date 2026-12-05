@@ -103,7 +103,7 @@ function killPort(port) {
 
 // The compiler under test.
 //
-// This used to be `SKY_SKY_BIN || '/Users/anzel/.cargo/bin/release/sky'` — one
+// This used to be `SKY_SKY_BIN || '~/.cargo/bin/release/sky'` — one
 // developer's `CARGO_TARGET_DIR`, spelled out as an absolute path. On that
 // machine it resolved and the gate ran; ANYWHERE else it fell through to `sky`
 // on PATH, which a CI runner does not have, so `ensureFixtureBuilt` threw

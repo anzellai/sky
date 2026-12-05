@@ -1127,7 +1127,7 @@ pub const ASSERTED_MODULES: &[&str] = &[
 /// header text) and `rust/crates/sky/tests/app_builders_reach_web_app.rs`
 /// (the installed `Hsts` / `Csp` settings on `web` and `web:app`), not here.
 ///
-/// Raised 78 -> 79 (v0.32.6, maintainer decision 2026-12-04): the new
+/// Raised 78 -> 79 (v0.32.6): the new
 /// `Std.Session`. Its state exists only inside a served web request: `[E2020]`
 /// refuses a `Session` call in a program that declares no state, and outside a
 /// request `get` / `update` give `NoSession`, so a plain Family S program has
