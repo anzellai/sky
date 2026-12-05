@@ -53,7 +53,7 @@ type alias Config =
     , features : Features
     , corsOrigins : List String
     , adminUser : String
-    , adminPassword : String
+    , adminPassword : Secret
     , upstreamPath : String
     , sseTicks : Int
     , cacheTtlMs : Int
@@ -256,7 +256,9 @@ fromDoc doc =
         }
     , corsOrigins = decodeOr originsDecoder doc [ "*" ]
     , adminUser = System.getenvOr "RELAY_ADMIN_USER" "admin"
-    , adminPassword = System.getenvOr "RELAY_ADMIN_PASSWORD" "relay-admin-pw"
+    , adminPassword =
+        Secret.fromString
+            (System.getenvOr "RELAY_ADMIN_PASSWORD" "relay-admin-pw")
     , upstreamPath = System.getenvOr "RELAY_UPSTREAM_PATH" "/upstream"
     , sseTicks = decodeIntOr [ "stream", "ticks" ] doc 5
     , cacheTtlMs = decodeIntOr [ "cache", "ttlMs" ] doc 30000

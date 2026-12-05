@@ -1256,7 +1256,7 @@ fn assemble_and_emit_loaded(
     // Lowering warnings carry the span of the node being lowered; resolve them
     // now, while the sources are at hand. `warnings` keeps the plain messages
     // (every consumer of `BuildReport::warnings` reads text).
-    let located_warnings: Vec<(String, diagnostics::Reported)> = prog
+    let mut located_warnings: Vec<(String, diagnostics::Reported)> = prog
         .warnings
         .iter()
         .map(|w| {
@@ -1267,6 +1267,34 @@ fn assemble_and_emit_loaded(
         })
         .collect();
     let mut warnings: Vec<String> = prog.warnings.iter().map(|w| w.message.clone()).collect();
+    // A credential held as a `String` (`[E2021]`, `credential_lint.rs`): the
+    // project's own modules only, never a generated Sky.Spa leg (its sources
+    // are the split's, not the user's).
+    if !is_spa_generated_project(example_dir) {
+        let roots: Vec<syntax::SyntaxNode> = split_check_ids
+            .iter()
+            .map(|m| skydb::parse(&db, db.source_file(*m)).syntax())
+            .collect();
+        for (m, found) in split_check_ids
+            .iter()
+            .zip(crate::credential_lint::lint(&roots))
+        {
+            for f in found {
+                let d = lower::LowerDiag::new(
+                    f.message(),
+                    Some(base::Span {
+                        file: base::FileId(m.index()),
+                        range: f.range,
+                    }),
+                );
+                located_warnings.push((
+                    d.message.clone(),
+                    locate_lowering(&d, diagnostics::Severity::Warning, &sources),
+                ));
+                warnings.push(d.message);
+            }
+        }
+    }
     if let Some(w) = db_driver_diag {
         warnings.push(w);
     }

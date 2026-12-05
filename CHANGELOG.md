@@ -387,6 +387,10 @@ one. `docs/security/README.md` lists every default.
 
 ### Language and checker
 
+- **A credential held as a `String` warns (`[E2021]`).** `sky check` names a
+  record field or a function parameter of type `String` or `Maybe String`
+  whose name is a credential (`apiKey`, `password`, `token`), and says to make
+  it a `Secret` (`docs/errors/E2021-credential-as-string.md`).
 - **Exhaustiveness by usefulness.** A `case` must cover nested shapes
   (`[E3001]`). Exhaustiveness is now Maranget usefulness over the whole pattern
   matrix (`ty::usefulness`), not a check of the arm heads. The error shows a
