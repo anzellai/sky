@@ -63,6 +63,7 @@ module Sky.Core.Error exposing
     , domain
     , retryAfter
     , redactForClient
+    , redactAllForClient
     )
 
 import Sky.Core.Prelude exposing (..)
@@ -520,6 +521,24 @@ keptDetails_ details =
 
         _ ->
             details
+
+
+-- | `redactForClient` on every `Error` inside a value, at any depth: a record
+-- field, a `Maybe`, a `List`, a `Dict` value, an `Array`, a tuple or a custom
+-- type's payload. The value is otherwise unchanged. A Sky.Spa backend runs it
+-- over the first-paint model and every auto-derived record it sends to the
+-- client, so a model field `lastError : Maybe Error` set on the server shows
+-- the client the same redacted error an RPC answer does.
+redactAllForClient : a -> a
+redactAllForClient value =
+    redactDeep_ redactForClient value
+
+
+-- Rebuilds `value` with `f` applied to every `Error` in it
+-- (runtime-go/rt/spa_error_redact.go).
+redactDeep_ : (Error -> Error) -> a -> a
+redactDeep_ =
+    Ffi.kernel "Error_redactDeep"
 
 
 -- True in development, and in production when the app has

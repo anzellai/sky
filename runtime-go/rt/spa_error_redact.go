@@ -22,6 +22,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"reflect"
 	"sync/atomic"
 )
 
@@ -60,4 +61,175 @@ func newErrorRef() string {
 		return fmt.Sprintf("seq%09d", errorRefSeq.Add(1))
 	}
 	return hex.EncodeToString(b[:])
+}
+
+// errorADTOwner is the SkyOwner of a `Sky.Core.Error.Error` value.
+const errorADTOwner = "sky:Sky.Core.Error.Error"
+
+// Error_redactDeep : (Error -> Error) -> a -> a
+//
+// Returns `value` with every `Error` inside it, at any depth (a record field,
+// a Maybe, a List, a Dict value, an Array, a tuple, a custom type's
+// payload), replaced by `redact err`. The value is not changed in place: a
+// container is copied only when something in it changed. A Sky.Spa backend
+// runs it, with `Error.redactForClient`, over every value it encodes for the
+// client with a codec that does not redact by itself: the first-paint model
+// seed and an auto-derived record codec (spa_split.rs, v0.32.6). The wire
+// codec of an `Error` field redacts too (`SPA_ERROR_WIRE_CODEC`), and the two
+// never meet: a value goes through one encoder.
+func Error_redactDeep(redact any, value any) any {
+	f, ok := redact.(func(any) any)
+	if !ok || value == nil {
+		return value
+	}
+	out, changed := redactDeepValue(reflect.ValueOf(value), f, 0)
+	if !changed {
+		return value
+	}
+	return out.Interface()
+}
+
+func redactDeepValue(v reflect.Value, f func(any) any, depth int) (reflect.Value, bool) {
+	if !v.IsValid() {
+		return v, false
+	}
+	if depth%64 == 63 {
+		StackGuard()
+	}
+	switch v.Kind() {
+	case reflect.Interface:
+		if v.IsNil() {
+			return v, false
+		}
+		inner, changed := redactDeepValue(v.Elem(), f, depth+1)
+		if !changed {
+			return v, false
+		}
+		nv := reflect.New(v.Type()).Elem()
+		nv.Set(inner)
+		return nv, true
+	case reflect.Pointer:
+		if v.IsNil() {
+			return v, false
+		}
+		inner, changed := redactDeepValue(v.Elem(), f, depth+1)
+		if !changed {
+			return v, false
+		}
+		p := reflect.New(v.Type().Elem())
+		p.Elem().Set(inner)
+		return p, true
+	case reflect.Slice:
+		if v.IsNil() {
+			return v, false
+		}
+		var nv reflect.Value
+		for i := 0; i < v.Len(); i++ {
+			e, changed := redactDeepValue(v.Index(i), f, depth+1)
+			if !changed {
+				continue
+			}
+			if !nv.IsValid() {
+				nv = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+				reflect.Copy(nv, v)
+			}
+			nv.Index(i).Set(e)
+		}
+		if nv.IsValid() {
+			return nv, true
+		}
+		return v, false
+	case reflect.Map:
+		if v.IsNil() {
+			return v, false
+		}
+		var nv reflect.Value
+		iter := v.MapRange()
+		for iter.Next() {
+			e, changed := redactDeepValue(iter.Value(), f, depth+1)
+			if !changed {
+				continue
+			}
+			if !nv.IsValid() {
+				nv = reflect.MakeMapWithSize(v.Type(), v.Len())
+				it2 := v.MapRange()
+				for it2.Next() {
+					nv.SetMapIndex(it2.Key(), it2.Value())
+				}
+			}
+			nv.SetMapIndex(iter.Key(), e)
+		}
+		if nv.IsValid() {
+			return nv, true
+		}
+		return v, false
+	case reflect.Struct:
+		if v.Type() == skyADTType {
+			adt := v.Interface().(SkyADT)
+			if adt.SkyOwner == errorADTOwner {
+				out := reflect.ValueOf(f(adt))
+				if !out.IsValid() || !out.Type().AssignableTo(v.Type()) {
+					// Never send the unredacted error: fail loud.
+					panic("Error.redactDeep: the redactor did not return an Error")
+				}
+				return out, true
+			}
+		}
+		if d, ok := v.Interface().(skyDictAny); ok {
+			return redactDeepDict(v, d, f, depth)
+		}
+		if a, ok := v.Interface().(SkyArray); ok {
+			items := a.t.toSlice()
+			nv, changed := redactDeepValue(reflect.ValueOf(items), f, depth+1)
+			if !changed {
+				return v, false
+			}
+			return reflect.ValueOf(SkyArray{t: arrayFromSlice(nv.Interface().([]any))}), true
+		}
+		var nv reflect.Value
+		for i := 0; i < v.NumField(); i++ {
+			if !v.Type().Field(i).IsExported() {
+				continue
+			}
+			e, changed := redactDeepValue(v.Field(i), f, depth+1)
+			if !changed {
+				continue
+			}
+			if !nv.IsValid() {
+				nv = reflect.New(v.Type()).Elem()
+				nv.Set(v)
+			}
+			nv.Field(i).Set(e)
+		}
+		if nv.IsValid() {
+			return nv, true
+		}
+		return v, false
+	default:
+		return v, false
+	}
+}
+
+// redactDeepDict redacts the values of a Sky Dict (its keys are comparable,
+// so they hold no Error).
+func redactDeepDict(v reflect.Value, d skyDictAny, f func(any) any, depth int) (reflect.Value, bool) {
+	out := d
+	changed := false
+	d.dictRangeAny(func(k string, val any) bool {
+		nv, ch := redactDeepValue(reflect.ValueOf(val), f, depth+1)
+		if ch {
+			out = out.dictInsertAny(k, nv.Interface())
+			changed = true
+		}
+		return true
+	})
+	if !changed {
+		return v, false
+	}
+	rv := reflect.ValueOf(out)
+	if !rv.Type().AssignableTo(v.Type()) {
+		// Never send the unredacted error: fail loud.
+		panic("Error.redactDeep: a Dict changed its type while redacting")
+	}
+	return rv, true
 }

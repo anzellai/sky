@@ -419,3 +419,140 @@ fn with_rpc_error_detail_sends_the_full_text_in_production() {
     drop(b);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// v0.32.6: the first-paint model seed and an auto-derived record codec were
+/// `Codec.auto`, whose reflective encoder wrote an `Error`'s text as it was.
+/// A model field `lastError : Maybe Error` that `init` set on the server put
+/// the internal text into the page HTML in production, and so did an `Error`
+/// inside a record an RPC answered with. Both now go through
+/// `Error.redactAllForClient`.
+fn seed_main_sky() -> String {
+    format!(
+        r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.System as System
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+
+type alias Report =
+    {{ failure : Maybe Error
+    , note : String
+    }}
+
+
+type alias Model =
+    {{ lastError : Maybe Error
+    , report : Report
+    }}
+
+
+type Msg
+    = Fetch
+
+
+internalFailure : String -> Error
+internalFailure where_ =
+    Error.failure "myapp.store" "Boom"
+        |> Error.fromDomain Error.Io ("{SECRET} " ++ where_)
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( {{ lastError = Just (internalFailure "seed")
+      , report = {{ failure = Nothing, note = "" }}
+      }}
+    , Cmd.none
+    )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Fetch ->
+            ( {{ model | report = {{ failure = Just (internalFailure "report"), note = System.getenvOr "NOTE" "n" }} }}
+            , Cmd.none
+            )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column [] [ Ui.text model.report.note ]
+
+
+main : Task Error ()
+main =
+    App.run
+        (App.app
+            {{ init = init
+            , update = update
+            , view = view
+            , subscriptions = \_ -> Sub.none
+            }}
+            |> App.withNotFound ()
+            |> App.withPublicRpc [ "Fetch" ]
+        )
+"#
+    )
+}
+
+fn get_page(b: &Backend) -> String {
+    let out = Command::new("curl")
+        .args(["-s", &format!("http://127.0.0.1:{}/", b.port)])
+        .output()
+        .expect("run curl");
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+#[test]
+fn the_first_paint_seed_and_a_record_answer_redact_an_error_in_production() {
+    let _lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    if !required(Need::Go, have("go", "version")) {
+        return;
+    }
+    let dir = project("seed", false);
+    std::fs::write(dir.join("src/Main.sky"), seed_main_sky()).unwrap();
+    let (backend_dir, wire) = build(&dir);
+
+    // ── production ──
+    let b = start(&backend_dir, &wire, 8964, "production", "seed-prod");
+    let page = get_page(&b);
+    assert!(
+        page.contains("myapp.store"),
+        "the page carries the seeded model: {page}"
+    );
+    assert!(
+        !page.contains("hunter2"),
+        "the first-paint model must not carry an internal error's text: {page}"
+    );
+    assert!(
+        page.contains("internal error (ref "),
+        "the seeded error is redacted to a reference: {page}"
+    );
+    let (code, body) = rpc(&b, "Fetch");
+    assert_eq!(code, 200, "Fetch answers 200: {body}");
+    assert!(
+        body.contains("myapp.store") && !body.contains("hunter2"),
+        "an Error inside an answered record is redacted: {body}"
+    );
+    drop(b);
+
+    // ── development: the full text ──
+    let b = start(&backend_dir, &wire, 8965, "dev", "seed-dev");
+    let page = get_page(&b);
+    assert!(
+        page.contains("hunter2 at 10.0.0.5 seed"),
+        "development keeps the full text in the page: {page}"
+    );
+    let (_, body) = rpc(&b, "Fetch");
+    assert!(
+        body.contains("hunter2 at 10.0.0.5 report"),
+        "development keeps the full text in the answer: {body}"
+    );
+    drop(b);
+    let _ = std::fs::remove_dir_all(&dir);
+}

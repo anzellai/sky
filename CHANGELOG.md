@@ -754,8 +754,13 @@ one. `docs/security/README.md` lists every default.
   settings each server installed.
 - **A Sky.Spa server no longer sends an internal error's text to the client in
   production.** Every `Error` a split backend encodes into an RPC answer (a
-  `Result Error a` in a Msg, an `Error` field) and the text of a guard refusal
-  pass through the new `Error.redactForClient`. In production an `Io`,
+  `Result Error a` in a Msg, an `Error` field), the text of a guard refusal,
+  the first-paint model in the page HTML and every auto-derived record codec
+  pass through the new `Error.redactForClient` (the model and the records
+  through `Error.redactAllForClient`, which redacts an `Error` at any depth:
+  a `lastError : Maybe Error` field that `init` set on the server, or an
+  `Error` inside a record an RPC answers with, used to reach the page with
+  its full text). In production an `Io`,
   `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` or `Unexpected` error
   reaches the client as `internal error (ref <id>)`, and the server log gets
   one ERROR line with the same id and the full text. `NotFound`,

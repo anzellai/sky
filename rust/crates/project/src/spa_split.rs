@@ -4131,7 +4131,8 @@ fn render_auto_codec_defs(auto_records: &BTreeMap<String, AutoRecord>) -> String
              {blank}\n\n\n\
              auto{name}Codec_ : SpaCodec_.Codec {coded}\n\
              auto{name}Codec_ =\n    \
-             SpaCodec_.auto blank{name}_\n\n\n"
+             {redacting}\n\n\n",
+            redacting = redacting_codec(&format!("(SpaCodec_.auto blank{name}_)"))
         ));
     }
     out
@@ -11205,6 +11206,19 @@ fn routeless_not_found_handler(emit_ssr: bool) -> String {
 pub(crate) const SPA_ERROR_WIRE_CODEC: &str =
     "(SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error)";
 
+/// Redacts every `Error` inside a value the backend sends to the client
+/// through a codec that does not redact by itself (v0.32.6): the first-paint
+/// model seed and an auto-derived record codec, both `Codec.auto`, whose
+/// reflective encoder wrote an `Error`'s text as it was. Same policy as
+/// [`SPA_ERROR_WIRE_CODEC`] (`Error.redactAllForClient` applies
+/// `Error.redactForClient` at every depth).
+pub(crate) const SPA_REDACT_ALL: &str = "SpaError_.redactAllForClient";
+
+/// `codec` with [`SPA_REDACT_ALL`] on its encode side.
+fn redacting_codec(codec: &str) -> String {
+    format!("SpaCodec_.map (\\spaV_ -> spaV_) {SPA_REDACT_ALL} {codec}")
+}
+
 /// The session state machinery of a backend whose app declares
 /// `App.withSessionState` (#374, runtime-go/rt/session_state.go). Emitted only
 /// then: an app without it gets none of it.
@@ -12633,10 +12647,10 @@ fn gen_backend(
             Some(anno) => {
                 let cleared = clear_device_only("m_", device_only);
                 let body = if device_only.is_empty() {
-                    format!("SpaCodec_.toJson (SpaCodec_.auto m_) {cleared}")
+                    format!("SpaCodec_.toJson (SpaCodec_.auto m_) ({SPA_REDACT_ALL} ({cleared}))")
                 } else {
                     handlers.push_str(DEVICE_MODEL_TO_JSON);
-                    format!("spaModelToJson_ ({cleared})")
+                    format!("spaModelToJson_ ({SPA_REDACT_ALL} ({cleared}))")
                 };
                 handlers.push_str(&format!(
                     "-- The first-paint model as JSON (device-held keys written `Nothing`).\n\
@@ -12649,10 +12663,12 @@ fn gen_backend(
             None => {
                 let embedded = clear_device_only("resolved", device_only);
                 let body = if device_only.is_empty() {
-                    format!("SpaCodec_.toJson (SpaCodec_.auto resolved) {embedded}")
+                    format!(
+                        "SpaCodec_.toJson (SpaCodec_.auto resolved) ({SPA_REDACT_ALL} ({embedded}))"
+                    )
                 } else {
                     handlers.push_str(DEVICE_MODEL_TO_JSON);
-                    format!("spaModelToJson_ ({embedded})")
+                    format!("spaModelToJson_ ({SPA_REDACT_ALL} ({embedded}))")
                 };
                 lets.push_str(&format!("        modelJson =\n            {body}\n"));
             }

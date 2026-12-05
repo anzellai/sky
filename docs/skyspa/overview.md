@@ -682,8 +682,10 @@ on the user's machine → **untrusted**. Therefore, unavoidably:
 ### Errors the server sends to the client (v0.32.6)
 
 An `Error` that a server branch sends to the client (a `Result Error a` in a
-Msg, an `Error` field the branch writes) and the text of a guard refusal go
-through `Error.redactForClient`. In production (`ENV` set, and not `dev`,
+Msg, an `Error` field the branch writes, an `Error` inside a record the
+branch answers with), an `Error` anywhere in the first-paint model the page
+HTML carries (a `lastError : Maybe Error` field that `init` sets), and the
+text of a guard refusal go through `Error.redactForClient`. In production (`ENV` set, and not `dev`,
 `development` or `local`):
 
 | Kind | What the client gets |
