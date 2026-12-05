@@ -2311,6 +2311,14 @@ server reads), and the trust report lists each promoted arm. An arm that
 reaches a client effect (`Std.Native`) stays in the client, and its value is
 accepted as sent.
 
+Only a field server code reads promotes an arm: a server arm's read set, the
+guard, or the list a membership witness checks. An arm that hands the whole
+model to an app helper reads only the fields the helper names, unless the
+model reaches a function outside the app. A result arm that writes a literal
+or a computed value only the view shows (`busy = False`, `notice = "failed"`)
+stays in the client, and an arm whose Msg nothing in the app builds is never
+promoted.
+
 **What it does not do yet.** A value received from a push or a client effect
 is not tagged (`[W1108]` / `[W1101]`). A server Msg the view builds only for
 some users (an admin button) is not refused for others: the arm or the guard

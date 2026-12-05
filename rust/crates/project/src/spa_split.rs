@@ -15636,7 +15636,7 @@ fn analyze_for_split(
     let mut promote = promote.clone();
     let mut report = report;
     for _ in 0..8 {
-        let more: Vec<(String, String)> = early_promotions(db, entry, &report)
+        let more: Vec<(String, String)> = early_promotions(db, entry, check_ids, &report)
             .into_iter()
             .filter(|(c, _)| !promote.contains_key(c))
             .collect();
@@ -17574,6 +17574,10 @@ fn spa_trust_gate(
     let mut class_input =
         trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
     class_input.promoted_now = report.promoted.clone();
+    // v0.33.0 P2: a server Msg nothing in the app builds is refused, and a
+    // client arm nothing builds never runs (so it is never promoted).
+    let built = spa_partition::constructed_anywhere(db, check_ids);
+    class_input.built = Some(built.keys().cloned().collect());
     let promote = &report.promoted;
     let outcome = spa_trust::check(&TrustInput {
         synthesised,
@@ -17646,8 +17650,6 @@ fn spa_trust_gate(
             off_wire: &off_wire,
         },
     );
-    // v0.33.0 P2: a server Msg nothing in the app builds is refused.
-    let built = spa_partition::constructed_anywhere(db, check_ids);
     signed_plan.unrendered = routes
         .iter()
         .filter(|r| r.ctor != INIT_RPC && !built.contains_key(&r.ctor))
@@ -17711,6 +17713,7 @@ fn spa_trust_gate(
 fn early_promotions(
     db: &SkyDatabase,
     entry: ModuleId,
+    check_ids: &[ModuleId],
     report: &SpaPartitionReport,
 ) -> Vec<(String, String)> {
     use crate::spa_trust::{TrustArm, TrustGuard, TrustWriter};
@@ -17761,7 +17764,12 @@ fn early_promotions(
         spa_partition::GuardReads::Fields(f) => TrustGuard::Fields(f),
     };
     let storers = trust_storers(report);
-    let input = trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
+    let mut input = trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
+    input.built = Some(
+        spa_partition::constructed_anywhere(db, check_ids)
+            .into_keys()
+            .collect(),
+    );
     crate::spa_trust::classify(&input)
         .promoted
         .into_iter()
@@ -18002,5 +18010,6 @@ fn trust_class_input(
         client_effect,
         hold_today,
         read: p.read,
+        built: None,
     }
 }

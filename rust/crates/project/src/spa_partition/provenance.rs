@@ -230,7 +230,13 @@ fn direct_writes(body: &Body, e: ExprId, env: &Env, src: &str) -> BTreeMap<Strin
 
 /// The field names `e` and the app definitions it calls read (see
 /// [`ArmWrites::names`]), by name: an over-approximation of the model fields
-/// the arm reads. `None` past the walk's budget.
+/// the arm reads. `None` past the walk's budget, or when the model reaches a
+/// function outside the app (which may read every field without naming one).
+///
+/// Only the values that hold the model are followed for that check: the
+/// model parameter, a `let` name bound to it or to an update of it, and the
+/// parameter of an app helper the model is handed to. A helper that hands
+/// its own `String` parameter to `String.trim` keeps the narrowing.
 fn accessed_names(
     db: &dyn TyDb,
     body: &Body,
@@ -239,67 +245,69 @@ fn accessed_names(
     app_modules: &[ModuleId],
 ) -> Option<BTreeSet<String>> {
     let mut out = BTreeSet::new();
-    let mut seen: BTreeSet<DefId> = BTreeSet::new();
-    let mut work: Vec<DefId> = Vec::new();
-    // A value handed whole to a function outside the app (a codec, a
-    // database write) may read every field without naming one: no narrowing.
-    let escapes = |b: &Body, within: Option<ExprId>, locals: &[LocalId]| -> bool {
-        let scope: Option<BTreeSet<ExprId>> = within.map(|e| {
-            let mut v = BTreeSet::new();
-            subtree(b, e, &mut v, 0);
-            v
-        });
-        b.exprs.iter().any(|(id, x)| match x {
-            _ if scope.as_ref().is_some_and(|sc| !sc.contains(&id)) => false,
-            Expr::Call(c, args) => {
-                let app = match &b.exprs[*c] {
-                    Expr::Var(Res::Def(d)) => db
-                        .def_loc(*d)
-                        .is_some_and(|l| app_modules.contains(&l.module)),
-                    Expr::Var(Res::Ctor(_)) => true,
-                    _ => false,
-                };
-                !app && args
-                    .iter()
-                    .any(|a| matches!(&b.exprs[*a], Expr::Var(Res::Local(l)) if locals.contains(l)))
-            }
-            Expr::Binop { op, lhs, rhs, .. } => {
-                let bare = |x: &ExprId| {
-                    matches!(&b.exprs[*x], Expr::Var(Res::Local(l)) if locals.contains(l))
-                };
-                // `model |> helper x` is a call of `helper`.
-                let pipe_to = match op.as_str() {
-                    "|>" if bare(lhs) => Some(*rhs),
-                    "<|" if bare(rhs) => Some(*lhs),
-                    _ => None,
-                };
-                match pipe_to {
-                    Some(f) => {
-                        let head = match &b.exprs[f] {
-                            Expr::Call(c, _) => *c,
-                            _ => f,
-                        };
-                        !matches!(&b.exprs[head], Expr::Var(Res::Def(d))
-                            if db.def_loc(*d).is_some_and(|l| app_modules.contains(&l.module)))
-                    }
-                    None => bare(lhs) || bare(rhs),
-                }
-            }
-            _ => false,
-        })
+    let is_app = |d: DefId| {
+        db.def_loc(d)
+            .is_some_and(|l| app_modules.contains(&l.module))
     };
-    if let Some(m) = model {
-        if escapes(body, Some(e), &[m]) {
-            return None;
-        }
-    }
+    // Per app definition: the parameter positions that receive the model,
+    // already checked.
+    let mut checked: BTreeMap<DefId, BTreeSet<usize>> = BTreeMap::new();
+    let mut work: Vec<(DefId, BTreeSet<usize>)> = Vec::new();
+    let mut names_done: BTreeSet<DefId> = BTreeSet::new();
+
+    // The arm itself.
+    let scope = {
+        let mut v = BTreeSet::new();
+        subtree(body, e, &mut v, 0);
+        v
+    };
+    let seeds: Vec<LocalId> = model.into_iter().collect();
+    let flow = model_flow(body, Some(&scope), &seeds, &is_app)?;
+    work.extend(flow);
     names_in(body, Some(e), &mut out);
     let mut acc = super::Refs::default();
     super::collect(body, e, &mut acc, &super::CollectCtx::default());
-    work.extend(acc.callees.iter().copied());
+    let mut names_work: Vec<DefId> = acc.callees.iter().copied().collect();
+
     let mut budget = 400;
-    while let Some(d) = work.pop() {
-        if !seen.insert(d) {
+    loop {
+        // The helpers the model reaches: each must keep it inside the app.
+        if let Some((d, positions)) = work.pop() {
+            let done = checked.entry(d).or_default();
+            let fresh: BTreeSet<usize> = positions.difference(done).copied().collect();
+            if fresh.is_empty() {
+                continue;
+            }
+            done.extend(fresh.iter().copied());
+            budget -= 1;
+            if budget == 0 {
+                return None;
+            }
+            if !is_app(d) {
+                // The model goes to a function outside the app.
+                return None;
+            }
+            let Some(loc) = db.def_loc(d) else {
+                return None;
+            };
+            let Some(b) = db.elaborated_body_of(loc.module, d) else {
+                return None;
+            };
+            let b: &Body = &b;
+            let seeds: Vec<LocalId> = fresh
+                .iter()
+                .filter_map(|i| match b.params.get(*i).map(|p| &b.pats[*p]) {
+                    Some(Pattern::Var(l)) => Some(*l),
+                    _ => None,
+                })
+                .collect();
+            work.extend(model_flow(b, None, &seeds, &is_app)?);
+            names_work.push(d);
+            continue;
+        }
+        // Every app definition the arm calls: the names it reads.
+        let Some(d) = names_work.pop() else { break };
+        if !names_done.insert(d) {
             continue;
         }
         budget -= 1;
@@ -313,22 +321,105 @@ fn accessed_names(
         let Some(b) = db.elaborated_body_of(loc.module, d) else {
             continue;
         };
-        let b: &Body = &b;
-        let params: Vec<LocalId> = b
-            .params
-            .iter()
-            .filter_map(|p| match &b.pats[*p] {
-                Pattern::Var(l) => Some(*l),
-                _ => None,
-            })
-            .collect();
-        if escapes(b, None, &params) {
-            return None;
-        }
-        names_in(b, None, &mut out);
-        work.extend(super::body_def_callees(db, loc.module, d));
+        names_in(&b, None, &mut out);
+        names_work.extend(super::body_def_callees(db, loc.module, d));
     }
     Some(out)
+}
+
+/// Where the model goes in `b` (within `scope`, else the whole body), from
+/// the locals `seeds` that hold it: each app definition it is handed to with
+/// the parameter positions, or `None` when it reaches a function outside the
+/// app, a local function, an operator, or a record or list (which may later
+/// reach one).
+fn model_flow(
+    b: &Body,
+    scope: Option<&BTreeSet<ExprId>>,
+    seeds: &[LocalId],
+    is_app: &dyn Fn(DefId) -> bool,
+) -> Option<Vec<(DefId, BTreeSet<usize>)>> {
+    if seeds.is_empty() {
+        return Some(Vec::new());
+    }
+    let within = |id: ExprId| scope.is_none_or(|s| s.contains(&id));
+    // The locals that hold the model: the seeds and every `let` name bound to
+    // one of them or to an update of one (`opened = { model | … }`).
+    let mut held: BTreeSet<LocalId> = seeds.iter().copied().collect();
+    loop {
+        let before = held.len();
+        for (id, x) in b.exprs.iter() {
+            if !within(id) {
+                continue;
+            }
+            let Expr::Let { defs, .. } = x else { continue };
+            for d in defs {
+                if d.pat.is_none() && d.params.is_empty() && holds(b, d.body, &held) {
+                    held.extend(d.binders.iter().map(|(_, l)| *l));
+                }
+            }
+        }
+        if held.len() == before {
+            break;
+        }
+    }
+    let mut out: BTreeMap<DefId, BTreeSet<usize>> = BTreeMap::new();
+    // `f a b` with the model at position i; a pipe puts it last.
+    let mut call = |head: ExprId, pos: usize| -> Option<()> {
+        match &b.exprs[head] {
+            Expr::Var(Res::Def(d)) if is_app(*d) => {
+                out.entry(*d).or_default().insert(pos);
+                Some(())
+            }
+            // A constructor keeps the model as data (`Just model`).
+            Expr::Var(Res::Ctor(_)) => Some(()),
+            _ => None,
+        }
+    };
+    for (id, x) in b.exprs.iter() {
+        if !within(id) {
+            continue;
+        }
+        match x {
+            Expr::Call(c, args) => {
+                for (i, a) in args.iter().enumerate() {
+                    if holds(b, *a, &held) {
+                        call(*c, i)?;
+                    }
+                }
+            }
+            Expr::Binop { op, lhs, rhs, .. } => {
+                let (data, f) = match op.as_str() {
+                    "|>" => (*lhs, *rhs),
+                    "<|" => (*rhs, *lhs),
+                    _ => {
+                        if holds(b, *lhs, &held) || holds(b, *rhs, &held) {
+                            return None;
+                        }
+                        continue;
+                    }
+                };
+                if holds(b, data, &held) {
+                    match &b.exprs[f] {
+                        Expr::Call(c, args) => call(*c, args.len())?,
+                        _ => call(f, 0)?,
+                    }
+                }
+            }
+            Expr::Record(fs) if fs.iter().any(|(_, v)| holds(b, *v, &held)) => return None,
+            Expr::List(xs) if xs.iter().any(|v| holds(b, *v, &held)) => return None,
+            _ => {}
+        }
+    }
+    Some(out.into_iter().collect())
+}
+
+/// `x` is the model: a local that holds it, or an update of one.
+fn holds(b: &Body, x: ExprId, held: &BTreeSet<LocalId>) -> bool {
+    match &b.exprs[x] {
+        Expr::Var(Res::Local(l)) => held.contains(l),
+        Expr::Update { base, .. } => holds(b, *base, held),
+        _ => false,
+    }
 }
 
 /// Every `.name` access and record pattern field in `body` (all of it when

@@ -121,7 +121,8 @@ code only. Read the breaking changes below before you upgrade, and see
     never runs;
   - a client arm that computes a value a server arm reads (`count + 1`, a
     literal picked from a server answer) runs on the server, on checked
-    values, and holds later Msgs while it runs, as Sky.Live runs it.
+    values, and holds later Msgs while it runs, as Sky.Live runs it. A value
+    only the view reads (`busy = False` in a result arm) promotes nothing;
   What the build cannot check is accepted as sent and named by a warning:
   `[W1100]` a server effect with no guard, `[W1101]` a value whose origin the
   build cannot trace, `[W1102]` an identity value only the client writes,

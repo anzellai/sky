@@ -739,6 +739,11 @@ pub struct ClassInput {
     pub hold_today: BTreeSet<String>,
     /// `false` when the provenance pass could not read `update`.
     pub read: bool,
+    /// v0.33.0 P2: every Msg constructor the app builds anywhere (the view,
+    /// the subscriptions, `init`, a hook, an `update` arm, a helper). A
+    /// client arm of a Msg nothing builds never runs, so it is never
+    /// promoted. `None` when unknown (no arm is skipped).
+    pub built: Option<BTreeSet<String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -854,7 +859,9 @@ pub fn classify(input: &ClassInput) -> Classes {
         // One round reads the set as it stood when the round began.
         let seen = read.clone();
         for a in input.arms.iter().filter(|a| !a.server) {
-            if promoted.iter().any(|(c, _)| c == &a.ctor) {
+            if promoted.iter().any(|(c, _)| c == &a.ctor)
+                || input.built.as_ref().is_some_and(|b| !b.contains(&a.ctor))
+            {
                 continue;
             }
             let hit = a.fields.iter().find(|(f, v)| {
@@ -1386,6 +1393,7 @@ pub fn classes_json(input: &ClassInput, c: &Classes) -> serde_json::Value {
         },
         "promoted_first": c.promoted_first.iter().map(|(a, f)| json!({"arm": a, "field": f})).collect::<Vec<_>>(),
         "promoted": c.promoted.iter().map(|(a, f)| json!({"arm": a, "field": f})).collect::<Vec<_>>(),
+        "runs_on_server": input.promoted_now.iter().map(|(a, f)| json!({"arm": a, "field": f})).collect::<Vec<_>>(),
         "counts": {
             "Free": c.count(InputClass::Free),
             "Signed": c.count(InputClass::Signed),
@@ -1848,6 +1856,19 @@ mod tests {
         let c = classify(&i);
         assert_eq!(class_of(&c, "plan"), InputClass::Promoted);
         assert_eq!(c.promoted, vec![("Loaded".into(), "plan".into())]);
+    }
+
+    #[test]
+    fn an_arm_nothing_builds_is_never_promoted() {
+        // `Bump` computes `count`, which the server reads, but nothing in
+        // the app builds `Bump`: it never runs, so it stays where it is.
+        let bump = client("Bump", &[("count", Val::computed())]);
+        let mut i = shape("count", vec![bump]);
+        assert_eq!(classify(&i).promoted.len(), 1);
+        i.built = Some(BTreeSet::from(["Use".to_string()]));
+        assert!(classify(&i).promoted.is_empty());
+        i.built = Some(BTreeSet::from(["Use".to_string(), "Bump".to_string()]));
+        assert_eq!(classify(&i).promoted.len(), 1);
     }
 
     #[test]

@@ -680,3 +680,132 @@ fn a_record_of_literals_is_not_a_literal_set() {
     assert!(!back.contains("SpaList_.member p.c"), "{back}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// v0.33.0 P2 (promotion precision): the example 72 shape. `Open` hands the
+/// whole model to an app helper, and that helper hands its own `String`
+/// parameter to `String.trim` (outside the app). Only the model's own flow
+/// decides whether the read narrows, so `Open` reads `items` only. The result
+/// arm `Got` writes a literal (`busy = False`) and a computed `notice` that
+/// only the view reads: it stays in the client. When a server arm reads
+/// `busy`, `Got` is promoted.
+fn busy_app(server_reads_busy: bool) -> String {
+    let check = if server_reads_busy {
+        "            if model.busy then\n                ( model, Cmd.none )\n\n            else\n                ( { model | notice = System.getenvOr \"S\" \"\" }, Cmd.none )\n"
+    } else {
+        "            ( { model | notice = System.getenvOr \"S\" \"\" }, Cmd.none )\n"
+    };
+    format!(
+        r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.File as File
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Sky.Core.List as List
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+
+type alias Model =
+    {{ items : List String
+    , busy : Bool
+    , notice : String
+    }}
+
+
+type Msg
+    = Open String
+    | Got (Result Error String)
+    | Check
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( {{ items = [ "a", "b" ], busy = False, notice = "" }}, Cmd.none )
+
+
+clean : String -> String
+clean s =
+    String.trim s
+
+
+firstMatch : String -> Model -> Maybe String
+firstMatch name model =
+    List.filter (\i -> i == name) model.items |> List.head
+
+
+openItem : String -> Model -> ( Model, Cmd Msg )
+openItem name model =
+    let
+        opened = {{ model | busy = True }}
+    in
+        case firstMatch name opened of
+            Just n ->
+                ( opened, Cmd.perform (File.readFile (clean n)) Got )
+
+            Nothing ->
+                ( model, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Open name ->
+            openItem name model
+
+        Got (Ok text) ->
+            ( {{ model | busy = False, notice = String.trim text }}, Cmd.none )
+
+        Got (Err e) ->
+            ( {{ model | busy = False, notice = "failed: " ++ Error.toString e }}, Cmd.none )
+
+        Check ->
+{check}
+
+view : Model -> Element Msg
+view model =
+    Ui.column []
+        (Ui.text model.notice
+            :: Ui.text (if model.busy then "busy" else "idle")
+            :: Ui.button [] {{ onPress = Just Check, label = Ui.text "check" }}
+            :: List.map (\i -> Ui.button [] {{ onPress = Just (Open i), label = Ui.text i }}) model.items
+        )
+
+
+app =
+    App.app
+        {{ init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }}
+        |> App.withNotFound ()
+
+main =
+    App.run app
+"#
+    )
+}
+
+#[test]
+fn a_literal_only_the_view_reads_does_not_promote_a_result_arm() {
+    let dir = passes("busy-view-only", &busy_app(false));
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
+    assert!(!report.contains("(promoted)"), "{report}");
+    assert!(!report.contains("    busy: "), "{report}");
+    assert!(!report.contains("    notice: "), "{report}");
+    let _ = std::fs::remove_dir_all(&dir);
+    // A server arm reads `busy`: `Got` computes it there.
+    let dir = passes("busy-server-read", &busy_app(true));
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
+    assert!(
+        report.contains(
+            "    Got (promoted): runs on the server (it computes `busy`, which a server arm reads)"
+        ),
+        "{report}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
