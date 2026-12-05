@@ -3068,6 +3068,26 @@ jobs:
           CHANGED_FILES: ${{ steps.paths.outputs.changed }}
         run: bash scripts/ci/supply-chain.sh per-commit
 
+  # no-session-links — this repository is public. No commit message and no PR
+  # description may carry an AI tool's session link or attribution trailer
+  # (scripts/ci/no-session-links.sh, with its own self-test).
+  no-session-links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Self-test
+        working-directory: .
+        run: bash scripts/ci/no-session-links.sh --self-test
+      - name: Commit messages and PR description carry no tool session link
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        working-directory: .
+        run: bash scripts/ci/no-session-links.sh "${BASE_SHA:-$HEAD_SHA~1}" "$HEAD_SHA"
+
   # ONE check that is true iff every job above succeeded, plus the tier-budget
   # assertion that per-job `timeout-minutes` structurally cannot make (§8.2).
   #
@@ -3109,6 +3129,7 @@ jobs:
       - lsp-fuzz
       - licence-gate-linux
       - integration-postgres
+      - no-session-links
       - integration-postgres-2
       - integration-postgres-3
       - macos-determinism
@@ -3179,7 +3200,7 @@ jobs:
           # REST-API name contains a space (a `matrix` leg reports as
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
-          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain test-ty test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
+          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
           MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-runtime macos-behaviour macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail
