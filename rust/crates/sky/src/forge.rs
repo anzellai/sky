@@ -267,6 +267,9 @@ struct Reply {
 struct PageTrust {
     page: String,
     tags: Vec<String>,
+    /// The model fields the page holds (JSON per field): the first paint's
+    /// seed, then each answer's write set. An honest request sends these.
+    values: BTreeMap<String, String>,
 }
 
 impl PageTrust {
@@ -277,6 +280,15 @@ impl PageTrust {
         if let Some(t) = &r.tags {
             self.tags
                 .extend(t.split(',').filter(|x| !x.is_empty()).map(String::from));
+        }
+        self.take_fields(&r.body);
+    }
+
+    fn take_fields(&mut self, json: &str) {
+        if let Ok(serde_json::Value::Object(m)) = serde_json::from_str::<serde_json::Value>(json) {
+            for (k, v) in m {
+                self.values.insert(k, v.to_string());
+            }
         }
     }
 }
@@ -356,6 +368,24 @@ fn exchange(
     })
 }
 
+/// The values the caller's page holds, its page loaded first when it has none
+/// yet (an app with no signed value keeps no page).
+fn own_values(
+    pages: &mut BTreeMap<&'static str, PageTrust>,
+    port: u16,
+    who: &'static str,
+    cookie: Option<&str>,
+    signed_app: bool,
+) -> Result<BTreeMap<String, String>, String> {
+    if !signed_app {
+        return Ok(BTreeMap::new());
+    }
+    if !pages.contains_key(who) {
+        pages.insert(who, open_page(port, cookie)?);
+    }
+    Ok(pages.get(who).map(|p| p.values.clone()).unwrap_or_default())
+}
+
 /// Load the page: its token and version-0 tags from the server render.
 fn open_page(port: u16, cookie: Option<&str>) -> Result<PageTrust, String> {
     let r = exchange(port, "GET", "/", "", cookie, None)?;
@@ -369,14 +399,25 @@ fn open_page(port: u16, cookie: Option<&str>) -> Result<PageTrust, String> {
             })
             .unwrap_or_default()
     };
-    Ok(PageTrust {
+    let mut p = PageTrust {
         page: meta("sky-page"),
         tags: meta("sky-tags")
             .split(',')
             .filter(|x| !x.is_empty())
             .map(String::from)
             .collect(),
-    })
+        values: BTreeMap::new(),
+    };
+    // The first paint's model (`<script id="sky-model">`): the values the
+    // page holds before any answer.
+    let open = "<script id=\"sky-model\" type=\"application/json\">";
+    if let Some(i) = r.body.find(open) {
+        let rest = &r.body[i + open.len()..];
+        if let Some(end) = rest.find("</script>") {
+            p.take_fields(&rest[..end]);
+        }
+    }
+    Ok(p)
 }
 
 fn dechunk(s: &str) -> String {
@@ -600,6 +641,7 @@ fn drive(
                     who: &Persona,
                     victim: &Persona,
                     victim_seen: &BTreeMap<String, String>,
+                    own: &BTreeMap<String, String>,
                     text: &str,
                     round: usize,
                     forged: bool|
@@ -612,6 +654,12 @@ fn drive(
                     .get(name)
                     .cloned()
                     .unwrap_or_else(|| "null".into())
+            } else if facts.signed.contains_key(name) {
+                // A signed value: the caller's own page sends what the server
+                // gave it (its seed or a later answer), never a made-up value.
+                own.get(name)
+                    .cloned()
+                    .unwrap_or_else(|| value_for(ty, text, round))
             } else {
                 value_for(ty, text, round)
             };
@@ -694,11 +742,13 @@ fn drive(
         for p in [&mut victim, &mut low] {
             for r in &signin {
                 let me = p.clone();
+                let own = own_values(&mut pages, be.port, me.name, None, signed_app)?;
                 let Some(body) = body_for(
                     r,
                     &me,
                     &me,
                     &victim_seen,
+                    &own,
                     &format!("forge-{}", me.name),
                     0,
                     false,
@@ -735,7 +785,8 @@ fn drive(
                 .filter(|r| !r.answers.iter().any(|a| facts.session.contains(a)))
             {
                 let v = victim.clone();
-                if let Some(body) = body_for(r, &v, &v, &victim_seen, &canary, 0, false) {
+                let own = own_values(&mut pages, be.port, v.name, v.cookie.as_deref(), signed_app)?;
+                if let Some(body) = body_for(r, &v, &v, &victim_seen, &own, &canary, 0, false) {
                     let (reply, _) = call(
                         &mut be,
                         &mut rep,
@@ -781,9 +832,16 @@ fn drive(
                     return Ok(rep);
                 }
                 let text = format!("forge-{}-{round}", who.name);
-                let honest = body_for(route, who, &victim, &victim_seen, &text, round, false)
+                let own = own_values(
+                    &mut pages,
+                    be.port,
+                    who.name,
+                    who.cookie.as_deref(),
+                    signed_app,
+                )?;
+                let honest = body_for(route, who, &victim, &victim_seen, &own, &text, round, false)
                     .unwrap_or_default();
-                let forged = body_for(route, who, &victim, &victim_seen, &text, round, true)
+                let forged = body_for(route, who, &victim, &victim_seen, &own, &text, round, true)
                     .unwrap_or_default();
                 let (rh, eh) = call(
                     &mut be,
