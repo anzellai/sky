@@ -57,6 +57,12 @@ pub struct ArmWrites {
     /// helpers it calls (an over-approximation of the Msgs its command can
     /// dispatch).
     pub built: BTreeSet<String>,
+    /// For a client arm whose body is exactly `( { model | f = x, … }, cmd )`:
+    /// each field written with a name the arm's pattern binds to a Msg
+    /// argument as is (`Loaded (Ok ts) -> ( { model | tickets = ts }, … )`),
+    /// with that name. The server can then compute the value the arm stores
+    /// from the Msg alone, and tag it (v0.33.0 P1 signed values).
+    pub direct: BTreeMap<String, String>,
 }
 
 /// The walk budget: the pass stops following helpers after this many expression
@@ -141,6 +147,7 @@ pub(super) fn compute(
                 Ok(fields) => w.fields = fields,
                 Err(why) => w.opaque = Some(why),
             }
+            w.direct = direct_writes(body, arm.body, &env, src);
         }
         p.arms.push(w);
     }
@@ -157,6 +164,55 @@ pub(super) fn compute(
     }
     p.sites = walk.sites;
     p
+}
+
+/// The fields a client arm writes, unconditionally, with a name its pattern
+/// binds to a Msg argument as is (see [`ArmWrites::direct`]). Only the exact
+/// shape `( { model | f = x, … }, cmd )` counts: a `let`, an `if` or a `case`
+/// around the result means the write may not happen.
+fn direct_writes(body: &Body, e: ExprId, env: &Env, src: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Expr::Tuple(xs) = &body.exprs[e] else {
+        return out;
+    };
+    if xs.len() != 2 {
+        return out;
+    }
+    let Expr::Update { base, fields } = &body.exprs[xs[0]] else {
+        return out;
+    };
+    if !matches!(&body.exprs[*base], Expr::Var(Res::Local(l)) if matches!(env.get(l), Some(Bind::Model)))
+    {
+        return out;
+    }
+    for (n, rhs) in fields {
+        let Expr::Var(Res::Local(l)) = &body.exprs[*rhs] else {
+            continue;
+        };
+        let Some(Bind::Val(v)) = env.get(l) else {
+            continue;
+        };
+        let as_is = v.roots.len() == 1
+            && matches!(v.roots.iter().next(), Some(Root::Arg(..)))
+            && !v.carry
+            && !v.computed
+            && v.lits.is_empty()
+            && v.opaque.is_none();
+        if !as_is {
+            continue;
+        }
+        let Some(span) = body.expr_spans.get(*rhs) else {
+            continue;
+        };
+        let text = src
+            .get(span.range.0 as usize..span.range.1 as usize)
+            .unwrap_or("")
+            .trim();
+        if !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            out.insert(n.as_str().to_string(), text.to_string());
+        }
+    }
+    out
 }
 
 fn tail(name: &str) -> String {

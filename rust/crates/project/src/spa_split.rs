@@ -5722,7 +5722,8 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     };
 
     // v0.33.0 §7: the authorisation and taint gates, and the trust report.
-    spa_trust_gate(
+    // P1: the signed values the backend enforces (§26).
+    let signed_plan = spa_trust_gate(
         &db,
         entry,
         &check_ids,
@@ -6849,6 +6850,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         &db,
         report.session_state.is_some(),
         &forge_arm_families(&report),
+        &signed_plan,
     )?;
     // P2 client persistence: the SESSION projection field NAMES threaded into the
     // frontend so the client keeps them from the server-verified SSR seed on
@@ -6859,11 +6861,17 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // server settled for the page. The `withRequest` hook runs on EVERY SSR
     // request, so its fields are a constant list (`Spa.withPersistSeedFields`);
     // the init / onNavigate fields travel per page (`data-sky-seed-fields`).
+    // v0.33.0 P1: a signed value always takes the seed on a full load: the
+    // page's tags are for the seed's values, and a value restored from
+    // storage carries no tag (§26).
     let seed_field_names = settle_plan
         .request_fields
         .iter()
+        .chain(signed_plan.fields.keys())
         .filter(|f| !session_field_names.contains(f))
         .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .collect::<Vec<_>>();
     // v0.27.9: which server arms run ASYNC from a planned client body (their
     // own model write runs in the client), and a build note for every arm that
@@ -11481,6 +11489,10 @@ fn gen_backend(
     // `sky fuzz --forge` counter sees the arm even when no span or kernel of
     // the family counts ([`forge_arm_families`]).
     forge_arms: &BTreeMap<String, String>,
+    // v0.33.0 P1: the signed values the backend tags and checks
+    // (spa_signed.rs, docs/skyspa/auto-split.md §26). Inactive: nothing is
+    // emitted and the backend is unchanged.
+    signed: &crate::spa_signed::SignedPlan,
 ) -> Result<String, String> {
     // Imports: keep every input import EXCEPT Std.Spa (framework, main-only),
     // then add the server-side machinery.
@@ -12098,6 +12110,18 @@ fn gen_backend(
              \x20       |> SpaTask_.onError (\\_ -> SpaTask_.succeed (SpaServer_.withStatus 503 cleared_))\n\n\n",
         );
     }
+    let trust = signed.active()
+        && !(model_fields.len() == 1 && model_fields[0].name == spa_partition::BOXED_MODEL_FIELD);
+    let follow_tags = if trust {
+        handlers.push_str(crate::spa_signed::KERNELS);
+        let f = signed.follow_tags_fn();
+        if let Some(f) = &f {
+            handlers.push_str(f);
+        }
+        f.is_some()
+    } else {
+        false
+    };
     for (name, io) in server {
         let handler = format!("{}Handler", lower_first(name));
         let route_handler = scoped(&returned_scroll_route(&handler, returned_scrolls), false);
@@ -12114,14 +12138,29 @@ fn gen_backend(
                 ));
                 format!("{handler}Inner_")
             };
-            let init_json = "spaEncodeFollows_ (spaFollowUps_ spaInitCmd_)";
+            let init_json = if trust {
+                "spaEncodeFollows_ spaFollows_"
+            } else {
+                "spaEncodeFollows_ (spaFollowUps_ spaInitCmd_)"
+            };
             let init_json = if returned_scrolls {
                 format!("spaInitScrollResponse_ spaInitCmd_ ({init_json})")
             } else {
                 init_json.to_string()
             };
-            let answer =
-                format!("SpaTask_.succeed (SpaServer_.json (SpaCodec_.toJson SpaCodec_.string ({init_json})))");
+            let answer = if trust {
+                // Signed values: the init RPC starts a page with no server
+                // render (or checks the render's token) and tags what the
+                // client's arms will store from its Msgs.
+                let tags = if follow_tags {
+                    "spaFollowTags_ spaFollows_"
+                } else {
+                    "[]"
+                };
+                format!("SpaTask_.succeed (spaTrustIssue_ spaTrustCtx_ ({tags}) (SpaServer_.json (SpaCodec_.toJson SpaCodec_.string ({init_json}))))")
+            } else {
+                format!("SpaTask_.succeed (SpaServer_.json (SpaCodec_.toJson SpaCodec_.string ({init_json})))")
+            };
             let answer = if push_mode {
                 format!(
                     "spaInterpretPublish spaBroker spaInitCmd_\n\
@@ -12130,18 +12169,40 @@ fn gen_backend(
             } else {
                 answer.to_string()
             };
-            handlers.push_str(&format!(
-                "-- Generated endpoint for `init`'s command: the client `init` cannot run\n\
-                 -- it (it reaches server-only bindings), so the backend runs it here and\n\
-                 -- answers the follow-up Msgs for the client to dispatch through `update`.\n\
-                 {handler_body_name} : SpaServer_.Handler\n\
-                 {handler_body_name} _ =\n\
-                 \x20   let\n\
-                 \x20       ( _, spaInitCmd_ ) =\n\
-                 \x20           init ()\n\
-                 \x20   in\n\
-                 \x20   {answer}\n\n\n"
-            ));
+            if trust {
+                let answer = answer.replace('\n', "\n        ");
+                handlers.push_str(&format!(
+                    "-- Generated endpoint for `init`'s command: the client `init` cannot run\n\
+                     -- it (it reaches server-only bindings), so the backend runs it here and\n\
+                     -- answers the follow-up Msgs for the client to dispatch through `update`.\n\
+                     {handler_body_name} : SpaServer_.Handler\n\
+                     {handler_body_name} req =\n\
+                     \x20   case spaTrustCheck_ req [] of\n\
+                     \x20       Err spaRefused_ ->\n\
+                     \x20           SpaTask_.succeed spaRefused_\n\n\
+                     \x20       Ok spaTrustCtx_ ->\n\
+                     \x20           let\n\
+                     \x20               ( _, spaInitCmd_ ) =\n\
+                     \x20                   init ()\n\n\
+                     \x20               spaFollows_ =\n\
+                     \x20                   spaFollowUps_ spaInitCmd_\n\
+                     \x20           in\n\
+                     \x20           {answer}\n\n\n"
+                ));
+            } else {
+                handlers.push_str(&format!(
+                    "-- Generated endpoint for `init`'s command: the client `init` cannot run\n\
+                     -- it (it reaches server-only bindings), so the backend runs it here and\n\
+                     -- answers the follow-up Msgs for the client to dispatch through `update`.\n\
+                     {handler_body_name} : SpaServer_.Handler\n\
+                     {handler_body_name} _ =\n\
+                     \x20   let\n\
+                     \x20       ( _, spaInitCmd_ ) =\n\
+                     \x20           init ()\n\
+                     \x20   in\n\
+                     \x20   {answer}\n\n\n"
+                ));
+            }
             routes.push(rpc_route_line(name, &route_handler, None));
             continue;
         }
@@ -12319,6 +12380,49 @@ fn gen_backend(
         } else {
             format!("SpaServer_.json (SpaCodec_.toJson {resp_codec} {resp_val})")
         };
+        // Signed values (§26): the answer tags each signed value it gives the
+        // client (its write set, and what the client's arms will store from
+        // its follow-ups or its task's result), outside the session cookie
+        // wrap so a sign-in is seen.
+        let json_resp = if trust {
+            let mut issue: Vec<String> = Vec::new();
+            if !is_client_result {
+                let answered: Vec<String> = if io.writes_whole_model {
+                    model_fields.iter().map(|f| f.name.clone()).collect()
+                } else {
+                    let mut v = io.write_fields.clone();
+                    if let Some(extra) = follow.and_then(|(fc, _)| fc.legacy_writes.get(name)) {
+                        v.extend(extra.iter().cloned());
+                    }
+                    v
+                };
+                for f in model_fields {
+                    if let Some(id) = signed.id(&f.name) {
+                        if answered.contains(&f.name) {
+                            issue.push(crate::spa_signed::entry(
+                                id,
+                                &format!("{result_model}.{}", f.name),
+                            ));
+                        }
+                    }
+                }
+            }
+            let list = format!("[ {} ]", issue.join(", "));
+            let list = if follow_tags && is_follow {
+                format!("{list} ++ spaFollowTags_ spaFollows_")
+            } else if follow_tags && is_client_result {
+                let rm = client_result
+                    .get(name.as_str())
+                    .map(|i| i.result_msg.clone())
+                    .unwrap_or_default();
+                format!("{list} ++ spaFollowTags_ (SpaList_.map {rm} result)")
+            } else {
+                list
+            };
+            format!("spaTrustIssue_ spaTrustCtx_ ({list}) ({json_resp})")
+        } else {
+            json_resp
+        };
         // In push mode the returned Cmd is fed to the broker (a Cmd.publish fans
         // out to SSE subscribers) BEFORE the RPC answers; a chaining branch OR a
         // client-result branch binds `cmd` (settle server-side / run the task);
@@ -12371,10 +12475,18 @@ fn gen_backend(
                 // E-4: a request from a pre-v0.27 page (no `X-Sky-Wire`) runs the
                 // server-runnable follow-ups inline, as v0.26.1 did, and answers
                 // only what is left, so nothing runs twice.
-                format!(
-                    "\n{indent}( m3_, cmd3_ ) =\n{indent}    spaLegacySettle_ req m2 cmd\n\
-                     \n{indent}follow_ =\n{indent}    spaEncodeFollows_ (spaFollowUps_ cmd3_)\n"
-                )
+                if trust {
+                    format!(
+                        "\n{indent}( m3_, cmd3_ ) =\n{indent}    spaLegacySettle_ req m2 cmd\n\
+                         \n{indent}spaFollows_ =\n{indent}    spaFollowUps_ cmd3_\n\
+                         \n{indent}follow_ =\n{indent}    spaEncodeFollows_ spaFollows_\n"
+                    )
+                } else {
+                    format!(
+                        "\n{indent}( m3_, cmd3_ ) =\n{indent}    spaLegacySettle_ req m2 cmd\n\
+                         \n{indent}follow_ =\n{indent}    spaEncodeFollows_ (spaFollowUps_ cmd3_)\n"
+                    )
+                }
             } else {
                 String::new()
             };
@@ -12423,6 +12535,62 @@ fn gen_backend(
                  \x20           in\n\
                  \x20           {answer}\n"
             )
+        };
+        // Signed values (§26): check the page token and every signed value the
+        // request carries BEFORE the guard and `update` see the model. The
+        // values are read off `m`, the request as decoded.
+        let (run_setup, run_and_answer) = if trust {
+            let carried: Vec<String> = if io.request_whole_model() {
+                model_fields.iter().map(|f| f.name.clone()).collect()
+            } else {
+                io.request_fields()
+            };
+            let checks: Vec<String> = model_fields
+                .iter()
+                .filter(|f| carried.contains(&f.name))
+                .filter_map(|f| {
+                    signed.id(&f.name).map(|id| {
+                        crate::spa_signed::check_entry(
+                            id,
+                            &format!("m.{}", f.name),
+                            &format!("spaInitM_.{}", f.name),
+                        )
+                    })
+                })
+                .collect();
+            let mut setup = run_setup;
+            if !checks.is_empty() {
+                setup.push_str(
+                    "\n                ( spaInitM_, _ ) =\n                    init ()\n",
+                );
+            }
+            setup.push_str(&format!(
+                "\n                spaTrust_ =\n                    spaTrustCheck_ req [ {} ]\n",
+                checks.join(", ")
+            ));
+            let inner: String = run_and_answer
+                .split('\n')
+                .map(|l| {
+                    if l.is_empty() {
+                        String::new()
+                    } else {
+                        format!("        {l}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            (
+                setup,
+                format!(
+                    "\x20           case spaTrust_ of\n\
+                     \x20               Err spaRefused_ ->\n\
+                     \x20                   SpaTask_.succeed spaRefused_\n\n\
+                     \x20               Ok spaTrustCtx_ ->\n\
+                     {inner}"
+                ),
+            )
+        } else {
+            (run_setup, run_and_answer)
         };
         // A-2b/E-3: with a session projection every answer passes through
         // `spaWithSession_`, which moves a legacy `sky_sid` to `sky_spa`.
@@ -12611,7 +12779,7 @@ fn gen_backend(
         }
         // The request param is needed for route resolution (`req.path`), the
         // `withRequest` seed (`req`), AND the STATELESS SIGNED SESSION cookie read.
-        let req_param = if has_synth_routes || seed_req || !session_proj.is_empty() {
+        let req_param = if has_synth_routes || seed_req || !session_proj.is_empty() || trust {
             "req"
         } else {
             "_"
@@ -12816,6 +12984,25 @@ fn gen_backend(
                 lets.push_str(&format!("        modelJson =\n            {body}\n"));
             }
         }
+        // Signed values (§26): the page token and the tags of the first
+        // paint's signed values, at version 0 (a GET writes nothing).
+        let trust_meta = if trust {
+            let seeds: Vec<String> = model_fields
+                .iter()
+                .filter_map(|f| {
+                    signed
+                        .id(&f.name)
+                        .map(|id| crate::spa_signed::entry(id, &format!("resolved.{}", f.name)))
+                })
+                .collect();
+            lets.push_str(&format!(
+                "\n        spaTrustMeta_ =\n            spaTrustSeed_ req [ {} ]\n",
+                seeds.join(", ")
+            ));
+            " ++ spaTrustMeta_"
+        } else {
+            ""
+        };
         // A-2b/E-3: with a session projection the page answer passes through
         // `spaWithSession_` too (the legacy cookie moves to `sky_spa`).
         let (ssr_head_decl, ssr_name) = if session_proj.is_empty() {
@@ -12862,7 +13049,7 @@ fn gen_backend(
              \x20   SpaTask_.succeed\n\
              \x20       ({with_status}SpaServer_.html\n\
              \x20           ({with_document}{ssr_page}\n\
-             \x20               (\"<meta name=\\\"sky-wire\\\" content=\\\"{wire_hash}\\\">\" ++ spaAiEngineMeta_ ++ spaSsrRenderHead spaHead_ resolved)\n\
+             \x20               (\"<meta name=\\\"sky-wire\\\" content=\\\"{wire_hash}\\\">\"{trust_meta} ++ spaAiEngineMeta_ ++ spaSsrRenderHead spaHead_ resolved)\n\
              \x20               (spaSsrRenderBody (spaView_ resolved))\n\
              \x20               spaWasmName\n\
              \x20               modelJson\n\
@@ -13074,6 +13261,19 @@ fn gen_backend(
     ));
     if session_state {
         boot.push("spaSessionStateBoot_ ()".to_string());
+    }
+    // Signed values (§26): the keys, the build id (wire hash + source
+    // table) and whether the app signs a session. After the wire hash.
+    if trust {
+        boot.push(format!(
+            "spaTrustBoot_ {} {}",
+            sky_string_literal(&signed.table()),
+            if session_proj.is_empty() {
+                "False"
+            } else {
+                "True"
+            }
+        ));
     }
     handlers.push_str(
         "-- A-6: `True` (the app has a signed session) opens the sign-out store at\n\
@@ -17042,7 +17242,7 @@ fn spa_trust_gate(
     shapes: &ProjectShapes,
     signed: &[String],
     warnings: &mut Vec<String>,
-) -> Result<(), String> {
+) -> Result<crate::spa_signed::SignedPlan, String> {
     use crate::spa_trust::{self, ListArg, TrustArm, TrustGuard, TrustInput, TrustWriter};
     let file = db.module_parse(entry).tree();
     let synthesised = file
@@ -17276,9 +17476,26 @@ fn spa_trust_gate(
     let sky_out = app_root.join("sky-out");
     // v0.33.0 P0: the design v2 input classes, measured only.
     let classes = spa_trust::classify(&class_input);
+    // v0.33.0 P1: the Signed fields the backend enforces (spa_signed.rs).
+    let off_wire: BTreeSet<String> = report
+        .model_fields
+        .iter()
+        .filter(|f| field_holds_secret(f))
+        .map(|f| f.name.clone())
+        .collect();
+    let signed_plan = crate::spa_signed::plan(
+        report,
+        &classes,
+        &crate::spa_signed::PlanFacts {
+            session: &class_input.session,
+            update_in_entry: update_module == entry,
+            off_wire: &off_wire,
+        },
+    );
     if std::fs::create_dir_all(&sky_out).is_ok() {
         let mut text = outcome.report.clone();
         text.push_str(&spa_trust::render_classes(&class_input, &classes));
+        text.push_str(&signed_plan.render());
         let _ = std::fs::write(sky_out.join("spa-trust.txt"), text);
         let json = spa_trust::classes_json(&class_input, &classes);
         if let Ok(s) = serde_json::to_string_pretty(&json) {
@@ -17302,7 +17519,7 @@ fn spa_trust_gate(
         }
     }
     if outcome.errors.is_empty() {
-        return Ok(());
+        return Ok(signed_plan);
     }
     Err(format!(
         "cannot auto-split: {} server path(s) trust the client (docs/skyspa/auto-split.md §7; \

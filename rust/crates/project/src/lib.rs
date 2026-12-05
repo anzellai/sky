@@ -78,6 +78,7 @@ pub mod spa_diff_harness;
 /// `sky spa-partition` — read-only Sky.Spa client/server partition analysis
 /// (Phase 1 of the auto-split; no codegen). See the module docstring.
 pub mod spa_partition;
+mod spa_signed;
 pub mod spa_split;
 pub mod spa_trust;
 /// The frontend wasm name handed to a Sky.Spa backend leg that is already building.
