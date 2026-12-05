@@ -27,6 +27,10 @@ module Main exposing (main)
 -- A FIELD WRITTEN ON THE GUARD'S ALLOW PATH ONLY. `GuardedWrite` writes `log`
 -- inside the guard's continuation. The guard's reject path keeps `log`, so the
 -- request must carry it: it is not written on every path.
+--
+-- The page sets `flag`, `mode` and `log` with its own controls (a checkbox and
+-- two text fields), so every model state the e2e test sends is one a real page
+-- can hold (v0.33.0: the backend checks what a request carries, §30).
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.System as System
@@ -35,6 +39,7 @@ import Std.Spa as Spa
 import Std.Cmd as Cmd
 import Std.Sub as Sub
 import Std.Ui as Ui
+import Std.Ui.Input as Input
 import Std.Html exposing (Html)
 
 type alias Model =
@@ -55,6 +60,9 @@ type Msg
     | ByMode
     | GuardedWrite
     | Got (Result Error String)
+    | SetFlag Bool
+    | SetMode String
+    | SetLog String
 
 
 init : () -> ( Model, Cmd Msg )
@@ -166,6 +174,15 @@ update msg model =
                 model
                 (\_ -> ( { model | log = "busy" }, Cmd.perform fetchEnv Got ))
 
+        SetFlag b ->
+            ( { model | flag = b }, Cmd.none )
+
+        SetMode s ->
+            ( { model | mode = Just s }, Cmd.none )
+
+        SetLog s ->
+            ( { model | log = s }, Cmd.none )
+
         Got r ->
             case r of
 
@@ -183,6 +200,34 @@ view model =
         (Ui.column
             []
             [ Ui.text model.log
+            , Input.checkbox
+                  []
+                  { onChange = SetFlag
+                  , icon =
+                      \on ->
+                          Ui.text
+                              (if on then
+                                  "on"
+
+                              else
+                                  "off")
+                  , checked = model.flag
+                  , label = Input.labelHidden "flag"
+                  }
+            , Input.text
+                  []
+                  { onChange = SetMode
+                  , text = Maybe.withDefault "" model.mode
+                  , placeholder = Nothing
+                  , label = Input.labelHidden "mode"
+                  }
+            , Input.text
+                  []
+                  { onChange = SetLog
+                  , text = model.log
+                  , placeholder = Nothing
+                  , label = Input.labelHidden "log"
+                  }
             , Ui.button
                   []
                   { onPress = Just AliasCond, label = Ui.text "alias-cond" }

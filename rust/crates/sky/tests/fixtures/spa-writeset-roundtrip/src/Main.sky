@@ -13,13 +13,16 @@ module Main exposing (main)
 -- effectful (a `File.writeFile`), so `Act` splits to a `POST /_rpc/Act` whose
 -- response write-set is `{counter, note}`. The request must therefore carry
 -- `note` too. The e2e test POSTs a non-default `note` and asserts it survives
--- the round-trip on the executed else-path.
+-- the round-trip on the executed else-path. The page sets `note` with its text
+-- field and sends `Act` with its button, so the test's requests are ones a real
+-- page sends (v0.33.0, auto-split §30).
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Error as Error exposing (Error)
 import Sky.Core.File as File
 import Std.App as App
 import Std.Ui as Ui exposing (Element)
+import Std.Ui.Input as Input
 
 type alias Model =
     { counter : Int
@@ -29,6 +32,7 @@ type alias Model =
 type Msg
     = Act
     | Done (Result Error ())
+    | SetNote String
 
 
 init : () -> ( Model, Cmd Msg )
@@ -54,10 +58,24 @@ update msg model =
         Done _ ->
             ( model, Cmd.none )
 
+        SetNote s ->
+            ( { model | note = s }, Cmd.none )
+
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] [ Ui.text model.note ]
+    Ui.column
+        []
+        [ Ui.text model.note
+        , Input.text
+              []
+              { onChange = SetNote
+              , text = model.note
+              , placeholder = Nothing
+              , label = Input.labelHidden "note"
+              }
+        , Ui.button [] { onPress = Just Act, label = Ui.text "Act" }
+        ]
 
 
 subscriptions : Model -> Sub Msg

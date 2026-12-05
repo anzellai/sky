@@ -356,7 +356,7 @@ fn forge_counts_an_arm_that_reaches_a_server_secret() {
          update msg model =\n    case msg of\n\n        \
          Reveal ->\n            ( { model | n = String.length (Crypto.sha256 (Secret.reveal (Secret.fromEnv \"FORGE_ARM_KEY\"))) }, Cmd.none )\n\n\n\
          view : Model -> Element Msg\n\
-         view model =\n    Ui.text (String.fromInt model.n)\n\n\n\
+         view model =\n    Ui.column [] [ Ui.text (String.fromInt model.n), Ui.button [] { onPress = Just Reveal, label = Ui.text \"reveal\" } ]\n\n\n\
          app =\n    App.app\n        { init = init\n        , update = update\n        , view = view\n        , subscriptions = \\_ -> Sub.none\n        }\n        \
          |> App.withNotFound ()\n\n\n\
          main =\n    App.run app\n";

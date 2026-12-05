@@ -110,7 +110,13 @@ guard msg model =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] (List.map Ui.text model.feed)
+    Ui.column
+        []
+        (Ui.button [] { onPress = Just (LogIn "u1"), label = Ui.text "Log in" }
+            :: Ui.button
+                   []
+                   { onPress = Just (Post "hello"), label = Ui.text "Post" }
+            :: List.map Ui.text model.feed)
 
 
 subscriptions : Model -> Sub Msg

@@ -7,8 +7,8 @@ module Main exposing (main)
 -- Breaker or Sync code.
 --
 -- The port is this backend's own liveness route, so the e2e test needs no
--- second service: `Check` asks `/_sky/healthz` through the breaker and writes
--- the answer's status into the model.
+-- second service: `Check` (the page's button) asks `/_sky/healthz` through the
+-- breaker and writes the answer's status into the model.
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Error as Error exposing (Error)
@@ -74,7 +74,13 @@ update msg model =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] [ Ui.text model.status ]
+    Ui.column
+        []
+        [ Ui.text model.status
+        , Ui.button
+              []
+              { onPress = Just Check, label = Ui.text "Check the port" }
+        ]
 
 
 subscriptions : Model -> Sub Msg

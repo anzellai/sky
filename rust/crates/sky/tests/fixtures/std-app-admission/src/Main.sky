@@ -64,7 +64,14 @@ serverMark _ =
 
 view : Model -> Ui.Element Msg
 view m =
-    Ui.text ("COUNT=" ++ String.fromInt m.count)
+    Ui.column
+        []
+        [ Ui.text ("COUNT=" ++ String.fromInt m.count)
+        , Ui.button [] { onPress = Just Increment, label = Ui.text "+" }
+        , Ui.button
+              []
+              { onPress = Just (SignIn "u1"), label = Ui.text "Sign in" }
+        ]
 
 
 decide : Request -> Admission.Load -> Task Error Admission.Decision

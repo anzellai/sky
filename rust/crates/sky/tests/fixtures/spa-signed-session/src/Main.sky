@@ -24,6 +24,7 @@ import Std.Spa as Spa
 import Std.Cmd as Cmd
 import Std.Sub as Sub
 import Std.Ui as Ui
+import Std.Ui.Input as Input
 import Std.Html exposing (Html)
 
 type alias Session =
@@ -34,16 +35,18 @@ type alias Session =
 type alias Model =
     { session : Maybe Session
     , note : String
+    , draft : String
     }
 
 type Msg
     = LogIn
     | SaveAdmin String
+    | SetDraft String
 
 
 init : () -> ( Model, Cmd Msg )
 init _ =
-    ( { session = Nothing, note = "" }, Cmd.none )
+    ( { session = Nothing, note = "", draft = "" }, Cmd.none )
 
 
 -- A SERVER effect (File) — forcing it makes a branch a server branch.
@@ -65,6 +68,9 @@ update msg model =
                 ( { model | session = Just { userId = "u1", role = "admin" } }
                 , Cmd.none
                 )
+
+        SetDraft s ->
+            ( { model | draft = s }, Cmd.none )
 
         SaveAdmin content ->
             -- ADMIN branch: gates on the session role read off the model. A forged
@@ -88,7 +94,23 @@ update msg model =
 
 view : Model -> Html Msg
 view model =
-    Ui.layout [] (Ui.column [ Ui.spacing 8 ] [ Ui.text model.note ])
+    Ui.layout
+        []
+        (Ui.column
+            [ Ui.spacing 8 ]
+            [ Ui.text model.note
+            , Ui.el [ Ui.onClick LogIn ] (Ui.text "Log in")
+            -- The page saves the text typed in its field (v0.33.0: the
+            -- backend runs only a Msg the page can send, auto-split §30).
+            , Input.text
+                  []
+                  { onChange = SetDraft
+                  , text = model.draft
+                  , placeholder = Nothing
+                  , label = Input.labelHidden "text"
+                  }
+            , Ui.el [ Ui.onClick (SaveAdmin model.draft) ] (Ui.text "Save")
+            ])
 
 
 subscriptions : Model -> Sub Msg
