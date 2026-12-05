@@ -391,12 +391,19 @@ func codecNarrowOverride(v reflect.Value, target reflect.Type) (reflect.Value, b
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		switch v.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			// Exact or false (an Err): 300 into an int8 field is not 44.
+			if numericNarrowingLoss(v, target) != "" {
+				return reflect.Value{}, false
+			}
 			return v.Convert(target), true
 		}
 		return reflect.Value{}, false
 	case reflect.Float32, reflect.Float64:
 		switch v.Kind() {
 		case reflect.Float32, reflect.Float64:
+			if numericNarrowingLoss(v, target) != "" {
+				return reflect.Value{}, false
+			}
 			return v.Convert(target), true
 		}
 		return reflect.Value{}, false
@@ -732,6 +739,17 @@ func codecWitnessJust(w reflect.Value) reflect.Value {
 
 // codecAutoDecodeValW is codecAutoDecodeVal with the blank's value at this
 // slot (`w`, possibly the zero Value), see codecWitnessIsJSON.
+// codecExactNumber converts a decoded number to the field's Go type when the
+// conversion is exact, else it is a decode error: an int8 field does not take
+// 300 as 44, a uint field does not take -1 as 2^64-1, and a float32 field does
+// not take 1e300 as +Inf (numericNarrowingLoss, v0.32.6).
+func codecExactNumber(v reflect.Value, rt reflect.Type) (reflect.Value, error) {
+	if why := numericNarrowingLoss(v, rt); why != "" {
+		return reflect.Value{}, fmt.Errorf("Codec.auto: %v does not fit %s: %s", v.Interface(), rt, why)
+	}
+	return v.Convert(rt), nil
+}
+
 func codecAutoDecodeValW(rt reflect.Type, raw any, snake bool, w reflect.Value) (reflect.Value, error) {
 	StackGuard()
 	switch rt.Kind() {
@@ -762,19 +780,20 @@ func codecAutoDecodeValW(rt reflect.Type, raw any, snake bool, w reflect.Value) 
 		if err != nil {
 			return reflect.Value{}, err
 		}
-		return reflect.ValueOf(n).Convert(rt), nil
+		return codecExactNumber(reflect.ValueOf(n), rt)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		n, err := AutoDecInt(raw)
 		if err != nil {
 			return reflect.Value{}, err
 		}
-		return reflect.ValueOf(uint64(n)).Convert(rt), nil
+		// From the signed value: -1 is an Err, not 2^64-1.
+		return codecExactNumber(reflect.ValueOf(n), rt)
 	case reflect.Float32, reflect.Float64:
 		f, err := AutoDecFloat(raw)
 		if err != nil {
 			return reflect.Value{}, err
 		}
-		return reflect.ValueOf(f).Convert(rt), nil
+		return codecExactNumber(reflect.ValueOf(f), rt)
 	case reflect.Slice:
 		items, err := AutoDecList(raw)
 		if err != nil {

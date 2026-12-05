@@ -164,7 +164,11 @@ one. `docs/security/README.md` lists every default.
 - **A number that does not fit its typed slot fails as `NumericOverflow`.**
   A runtime conversion at a typed boundary no longer truncates a Float with a
   fraction (`1.5` gave `1`) or wraps NaN, an Infinity or an out-of-range
-  value. Exact conversions work as before.
+  value. This covers a function call through the runtime (an argument
+  passed to a function value, a record field copied between two record
+  types). A `Codec.auto` or `Std.Db.Store` column that does not fit its
+  field (300 into an 8-bit field, -1 into an unsigned one) is a decode
+  `Err`, not a wrapped number. Exact conversions work as before.
 - **`Middleware.withCors` origins count on their own route only.** An origin
   listed on one `Server.api` / `App.api` route no longer passes the cookie
   origin check on every other api route.

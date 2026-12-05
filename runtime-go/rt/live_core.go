@@ -3208,8 +3208,10 @@ func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
 		}
 		return reflect.Zero(want)
 	}
+	// A numeric conversion is exact or the classified NumericOverflow
+	// (convertValue): sky_call(func(n int64) int64, 1.5) must not run with 1.
 	if av.Type().ConvertibleTo(want) {
-		return av.Convert(want)
+		return convertValue(av, want)
 	}
 	// Struct-to-struct: copy fields by name (handles cross-generic SkyResult, SkyMaybe, SkyADT)
 	if av.Kind() == reflect.Struct && want.Kind() == reflect.Struct {
@@ -3233,7 +3235,7 @@ func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
 				df.Set(coerceReflectArg(sf, df.Type()))
 			} else {
 				// Last resort: set via interface boxing
-				df.Set(reflect.ValueOf(sf.Interface()).Convert(df.Type()))
+				df.Set(convertValue(reflect.ValueOf(sf.Interface()), df.Type()))
 			}
 		}
 		return dst
@@ -3309,9 +3311,10 @@ func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
 	if want.Kind() == reflect.Interface {
 		return av
 	}
-	// Concrete target from interface value: try direct conversion
+	// Concrete target from interface value: try direct conversion (exact
+	// for numbers, as above).
 	if av.Type().ConvertibleTo(want) {
-		return av.Convert(want)
+		return convertValue(av, want)
 	}
 	return av
 }
