@@ -83,13 +83,17 @@ reason = "v0.32.6 PB per-route request limits on Sky.Spa RPC routes (eda6959b9):
 # `Codec.error` / `ge`, compares the Sky.Spa wire hash (a digest of the wire
 # codecs) as one placeholder, and allows the added declarations of
 # `redactForClient`, its helpers, `Codec.map` and the `SpaError_` import where
-# the base has none; any other change still fails.
+# the base has none. 2daff8eb8 also wraps a record codec on the wire
+# (`SpaCodec_.map (\spaV_ -> spaV_) SpaError_.redactAllForClient (X)`) and the
+# first paint (`SpaError_.redactAllForClient (m_)`); the rule reads both back
+# as `X` / `m_` and allows the added `redactAllForClient` declaration. Any
+# other change still fails.
 [[accept]]
 base_tag = "v0.32.4"
 project = "*"
 file = "*"
 rule = "spa-error-redact"
-reason = "v0.32.6 P10a Error redaction for the Sky.Spa client: rust/crates/sky/tests/spa_error_redaction_flow.rs, runtime-go/rt/spa_error_redact_test.go; the rule itself: emit_diff::tests::the_error_redact_rule_reads_back_the_redaction_and_the_wire_hash, the_error_redact_rule_adds_only_its_declarations"
+reason = "v0.32.6 P10a Error redaction for the Sky.Spa client, and (2daff8eb8) Error.redactAllForClient on record codecs and the first paint: rust/crates/sky/tests/spa_error_redaction_flow.rs, runtime-go/rt/spa_error_redact_test.go; the rule itself: emit_diff::tests::the_error_redact_rule_reads_back_the_redaction_and_the_wire_hash, the_error_redact_rule_adds_only_its_declarations, the_error_redact_rule_reads_back_the_record_redaction"
 
 # v0.32.6 P6b: every recursive call group gets a depth twin (`F__skyrec` with
 # a trailing `__skyDepth int` and `rt.RecGuard(__skyDepth)` first), a public
@@ -199,3 +203,17 @@ project = "*"
 file = "*"
 rule = "spa-security-boot"
 reason = "v0.32.6 P10b Sky.Spa trust gate and PB security builders: rust/crates/sky/tests/app_builders_reach_web_app.rs, the spa_trust flow (flow:spa_trust_flow); the rule itself: emit_diff::tests::the_security_boot_rule_strips_only_its_declarations"
+
+# v0.32.6 (ea46f49d7): the split passes the Msg of a server arm that reaches a
+# guarded effect family through the forge arm marker before `update`
+# (`update (spaForgeArm_ "<Msg>" "<families>" (<Msg> ...)) m`, in Go
+# `rt.Coerce[T](rt.Spa_forgeArm(any("<Msg>"), any("<families>"), any(X)))`).
+# The rule removes the marker's Sky declaration where the base has none and
+# reads each wrapped Msg back as the bare Msg; the marker must name the Msg
+# it wraps, and any other change still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "spa-forge-arm"
+reason = "v0.32.6 forge arm marker: rust/crates/sky/tests/fuzz_verb_flow.rs forge_counts_an_arm_that_reaches_a_server_secret, runtime-go/rt/spa_forge_families_test.go TestForgeArmMarkerRecordsTheArmAndReturnsTheMsg; the rule itself: emit_diff::tests::the_forge_arm_rule_reads_back_only_the_marker"

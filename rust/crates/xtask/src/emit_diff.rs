@@ -1266,6 +1266,7 @@ pub const RULES: &[&str] = &[
     "recursion-depth-guard",
     "stack-guard",
     "spa-security-boot",
+    "spa-forge-arm",
 ];
 
 /// The Go declarations the v0.32.6 Sky.Spa security boot step brings into a
@@ -1604,6 +1605,7 @@ pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
         "recursion-depth-guard" => undo_rec_guard(new).is_some_and(|u| u == old),
         "stack-guard" => undo_stack_guard(new).is_some_and(|u| u == old),
         "spa-security-boot" => undo_security_boot(new).is_some_and(|u| u == old),
+        "spa-forge-arm" => undo_spa_forge_arm(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
             match undone {
@@ -1628,6 +1630,7 @@ fn rule_undo(rule: &str, line: &str) -> Option<String> {
         "recursion-depth-guard" => undo_rec_guard(line),
         "stack-guard" => undo_stack_guard(line),
         "spa-security-boot" => undo_security_boot(line),
+        "spa-forge-arm" => undo_spa_forge_arm(line),
         _ => None,
     }
 }
@@ -1642,6 +1645,7 @@ pub fn rule_additions(rule: &str) -> (&'static [&'static str], &'static [&'stati
                 "Sky_Core_Error_isInternalKind_",
                 "Sky_Core_Error_internalDetails_",
                 "Sky_Core_Error_keptDetails_",
+                "Sky_Core_Error_redactAllForClient",
                 "Std_Codec_map_",
             ],
             &["import Sky.Core.Error as SpaError_"],
@@ -1671,6 +1675,7 @@ pub fn undo_spa_error_redact(line: &str) -> Option<String> {
     if out.contains("SpaError_.redactForClient") {
         return None;
     }
+    undo_redact_all(&mut out)?;
     let mut changed = out != line;
     const MAP: &str = "Std_Codec_map_(";
     let mut from = 0;
@@ -1693,6 +1698,257 @@ pub fn undo_spa_error_redact(line: &str) -> Option<String> {
         return None;
     }
     changed.then_some(out)
+}
+
+/// The v0.32.6 redaction of every `Error` inside a record on the Sky.Spa wire
+/// and in the first paint (2daff8eb8), read back in `out` as the base wrote
+/// it. `None` when a `redactAllForClient` is left that is not one of:
+///
+/// * Sky: `SpaCodec_.map (\spaV_ -> spaV_) SpaError_.redactAllForClient (X)`
+///   is `X`; `(SpaError_.redactAllForClient (X))` is `(X)`, or `X` when `X`
+///   is a name.
+/// * Go: `Std_Codec_map_(<identity on T>, Sky_Core_Error_redactAllForClient,
+///   X)` is `X`; `Sky_Core_Error_redactAllForClient(X)` is `X`.
+fn undo_redact_all(out: &mut String) -> Option<()> {
+    const SKY_MAP: &str = "SpaCodec_.map (\\spaV_ -> spaV_) SpaError_.redactAllForClient (";
+    while let Some(at) = out.find(SKY_MAP) {
+        let open = at + SKY_MAP.len();
+        let (_, close) = split_call_args(out, open)?;
+        let inner = out[open..close].to_string();
+        out.replace_range(at..=close, &inner);
+    }
+    const SKY_WRAP: &str = "(SpaError_.redactAllForClient (";
+    while let Some(at) = out.find(SKY_WRAP) {
+        let open = at + SKY_WRAP.len();
+        let (_, close) = split_call_args(out, open)?;
+        if out.as_bytes().get(close + 1) != Some(&b')') {
+            return None;
+        }
+        let inner = out[open..close].to_string();
+        let is_name = !inner.is_empty()
+            && inner
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+        let with = if is_name { inner } else { format!("({inner})") };
+        out.replace_range(at..=close + 1, &with);
+    }
+    const GO_MAP: &str = "Std_Codec_map_(";
+    let mut from = 0;
+    while let Some(off) = out[from..].find(GO_MAP) {
+        let at = from + off;
+        let open = at + GO_MAP.len();
+        let (args, close) = split_call_args(out, open)?;
+        if args.len() != 3 || args[1].trim() != "Sky_Core_Error_redactAllForClient" {
+            from = open;
+            continue;
+        }
+        if !is_go_identity_on_any(args[0].trim()) {
+            return None;
+        }
+        let inner = args[2].trim().to_string();
+        out.replace_range(at..=close, &inner);
+        from = at;
+    }
+    const GO_CALL: &str = "Sky_Core_Error_redactAllForClient(";
+    while let Some(at) = out.find(GO_CALL) {
+        let open = at + GO_CALL.len();
+        let (args, close) = split_call_args(out, open)?;
+        if args.len() != 1 {
+            return None;
+        }
+        let inner = args[0].trim().to_string();
+        out.replace_range(at..=close, &inner);
+    }
+    if out.contains("redactAllForClient") {
+        return None;
+    }
+    Some(())
+}
+
+/// `func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[T](_e0); _ = v_0;
+/// return v_0 }` for one type `T` (a name, no space).
+fn is_go_identity_on_any(arg: &str) -> bool {
+    let a = digits_as_zero(arg);
+    let Some(rest) = a.strip_prefix("func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[")
+    else {
+        return false;
+    };
+    let Some((ty, tail)) = rest.split_once(']') else {
+        return false;
+    };
+    !ty.is_empty() && !ty.contains(' ') && tail == "(_e0); _ = v_0; return v_0 }"
+}
+
+/// The Go functions the first-paint redaction (2daff8eb8) reaches before the
+/// base did: `redactForClient` calls them, so the emitter, which writes a
+/// function where it first reaches it, writes them earlier. Their text is
+/// unchanged; only their place moves.
+const REDACT_PULLED_FORWARD: &[&str] = &["Sky_Core_Error_toString", "Sky_Core_Error_kindLabel"];
+
+/// The lines `[start, end)` of the multi-line Go function whose first line is
+/// `lines[start]`: to the first line that is `}`, and one empty line after it.
+fn go_block_end(lines: &[&str], start: usize) -> Option<usize> {
+    let len = lines[start..].iter().position(|l| *l == "}")?;
+    let mut end = start + len + 1;
+    if lines.get(end).is_some_and(|l| l.is_empty()) {
+        end += 1;
+    }
+    Some(end)
+}
+
+/// Move each Go function of `names` (in base order) that the tree writes with
+/// the base's exact text but at another place to the base's place: after the
+/// function the base writes just before it. A function whose text differs, or
+/// whose neighbour the tree lacks, stays where it is (and the line compare
+/// reports it). True when it moved any.
+pub fn move_to_base_order(base: &str, lines: &mut Vec<&str>, names: &[&str]) -> bool {
+    let base_lines: Vec<&str> = base.lines().collect();
+    let starts = |ls: &[&str], name: &str| -> Option<usize> {
+        let head = format!("func {name}(");
+        ls.iter().position(|l| l.starts_with(&head))
+    };
+    let mut ordered: Vec<(usize, &str)> = names
+        .iter()
+        .filter_map(|n| starts(&base_lines, n).map(|i| (i, *n)))
+        .collect();
+    ordered.sort();
+    let mut moved = false;
+    for (bi, name) in ordered {
+        let Some(bend) = go_block_end(&base_lines, bi) else {
+            continue;
+        };
+        // The function the base writes just before this one.
+        let Some(prev) = base_lines[..bi]
+            .iter()
+            .rposition(|l| l.starts_with("func ") && !l.starts_with("func init()"))
+        else {
+            continue;
+        };
+        let prev_line = base_lines[prev];
+        let Some(ti) = starts(lines, name) else {
+            continue;
+        };
+        let Some(tend) = go_block_end(lines, ti) else {
+            continue;
+        };
+        if lines[ti..tend] != base_lines[bi..bend] {
+            continue;
+        }
+        if ti > 0
+            && lines
+                .iter()
+                .position(|l| *l == prev_line)
+                .is_some_and(|p| go_block_end(lines, p) == Some(ti))
+        {
+            continue;
+        }
+        let block: Vec<&str> = lines.drain(ti..tend).collect();
+        let Some(p) = lines.iter().position(|l| *l == prev_line) else {
+            // Put it back: no neighbour to place it after.
+            for (k, l) in block.into_iter().enumerate() {
+                lines.insert(ti + k, l);
+            }
+            continue;
+        };
+        let Some(at) = go_block_end(lines, p) else {
+            for (k, l) in block.into_iter().enumerate() {
+                lines.insert(ti + k, l);
+            }
+            continue;
+        };
+        for (k, l) in block.into_iter().enumerate() {
+            lines.insert(at + k, l);
+        }
+        moved = true;
+    }
+    moved
+}
+
+/// The first line of the Sky declaration of the forge arm marker the split
+/// adds to a backend (ea46f49d7, `spa_split.rs`).
+const FORGE_ARM_DECL_FIRST: &str =
+    "-- The `sky fuzz --forge` arm marker (runtime-go/rt/spa_fuzz.go): returns";
+/// Its last line.
+const FORGE_ARM_DECL_LAST: &str = "    SpaFfi_.kernel \"Spa_forgeArm\"";
+
+/// Remove the forge arm marker's Sky declaration (its comment, signature and
+/// body, from [`FORGE_ARM_DECL_FIRST`] to [`FORGE_ARM_DECL_LAST`]) and the
+/// empty lines after it, where the base has no such declaration. True when it
+/// removed it.
+pub fn strip_forge_arm_decl(base: &str, lines: &mut Vec<&str>) -> bool {
+    if base.lines().any(|l| l == "spaForgeArm_ =") {
+        return false;
+    }
+    let Some(i) = lines.iter().position(|l| *l == FORGE_ARM_DECL_FIRST) else {
+        return false;
+    };
+    let Some(len) = lines[i..].iter().position(|l| *l == FORGE_ARM_DECL_LAST) else {
+        return false;
+    };
+    let mut end = i + len + 1;
+    // The split separates top-level declarations with two empty lines.
+    for _ in 0..2 {
+        if lines.get(end).is_some_and(|l| l.is_empty()) {
+            end += 1;
+        }
+    }
+    lines.drain(i..end);
+    true
+}
+
+/// `line` with the v0.32.6 forge arm marker (ea46f49d7) read back, as the base
+/// emitted it; `None` when it has none, or one whose Msg is not the arm it
+/// names.
+///
+/// * Sky: `(spaForgeArm_ "N" "F" (N args))` is `(N args)` and
+///   `(spaForgeArm_ "N" "F" N)` is `N`.
+/// * Go: `/* FFI return */ rt.Coerce[T](rt.Spa_forgeArm(any("N"), any("F"),
+///   any(X)))` is `X`, where `X` calls the constructor `…_N(`.
+pub fn undo_spa_forge_arm(line: &str) -> Option<String> {
+    if !line.contains("spaForgeArm_ \"") && !line.contains("rt.Spa_forgeArm(") {
+        return None;
+    }
+    let mut out = line.to_string();
+    const SKY: &str = "(spaForgeArm_ \"";
+    while let Some(at) = out.find(SKY) {
+        let open = at + 1;
+        let (_, close) = split_call_args(&out, open)?;
+        let inner = &out[open + SKY.len() - 1..close];
+        let (name, rest) = inner.split_once("\" \"")?;
+        let (_, msg) = rest.split_once("\" ")?;
+        let ctor = msg.trim_start_matches('(');
+        if !(ctor == name || ctor.starts_with(&format!("{name} "))) {
+            return None;
+        }
+        let msg = msg.to_string();
+        out.replace_range(at..=close, &msg);
+    }
+    const GO: &str = "/* FFI return */ rt.Coerce[";
+    let mut from = 0;
+    while let Some(off) = out[from..].find(GO) {
+        let at = from + off;
+        let Some(ty_end) = out[at + GO.len()..].find("](rt.Spa_forgeArm(") else {
+            from = at + GO.len();
+            continue;
+        };
+        let call_open = at + GO.len() + ty_end + "](rt.Spa_forgeArm(".len();
+        let (args, close) = split_call_args(&out, call_open)?;
+        if args.len() != 3 || out.as_bytes().get(close + 1) != Some(&b')') {
+            return None;
+        }
+        let name = args[0].trim().strip_prefix("any(\"")?.strip_suffix("\")")?;
+        let x = args[2].trim().strip_prefix("any(")?.strip_suffix(')')?;
+        if !x.contains(&format!("_{name}(")) {
+            return None;
+        }
+        let x = x.to_string();
+        out.replace_range(at..=close + 1, &x);
+        from = at;
+    }
+    if out.contains("spaForgeArm_") || out.contains("Spa_forgeArm") {
+        return None;
+    }
+    (out != line).then_some(out)
 }
 
 /// `s` with every run of ASCII digits read as `0`, so a generated binder
@@ -1821,6 +2077,9 @@ pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (Strin
         if rule == "stack-guard" && strip_leaf_twins(&mut lines) {
             removed = true;
         }
+        if rule == "spa-forge-arm" && strip_forge_arm_decl(base, &mut lines) {
+            removed = true;
+        }
         for f in funcs {
             let start = format!("func {f}(");
             if base.lines().any(|l| l.starts_with(&start)) {
@@ -1847,6 +2106,16 @@ pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (Strin
             removed |= lines.len() != before;
         }
         if removed {
+            used.push(j);
+        }
+    }
+    // After every other rule has removed its lines, so a moved function is
+    // compared with the base's text as the base wrote it.
+    if let Some(j) = ledger
+        .iter()
+        .position(|e| e.base_tag == BASE_TAG && e.rule.as_deref() == Some("spa-error-redact"))
+    {
+        if move_to_base_order(base, &mut lines, REDACT_PULLED_FORWARD) && !used.contains(&j) {
             used.push(j);
         }
     }
@@ -2764,6 +3033,105 @@ mod tests {
         let tree = "x\nreturn h(func() any { rt.StackGuard(); return rt.SubInt(n, 2) })\ny\n";
         let mut used = vec![false, false, false];
         assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_forge_arm_rule_reads_back_only_the_marker() {
+        assert_eq!(
+            undo_spa_forge_arm(
+                "                    update (spaForgeArm_ \"Add5\" \"Db,System\" (Add5 p.s)) mAuth"
+            )
+            .as_deref(),
+            Some("                    update (Add5 p.s) mAuth")
+        );
+        assert_eq!(
+            undo_spa_forge_arm("    update (spaForgeArm_ \"Load1\" \"Db,System\" Load1) mAuth")
+                .as_deref(),
+            Some("    update Load1 mAuth")
+        );
+        // The marker must name the arm it wraps.
+        assert_eq!(
+            undo_spa_forge_arm("    update (spaForgeArm_ \"Load1\" \"Db\" Save3) mAuth"),
+            None
+        );
+        let go = "\t_t1 := Main_update(/* FFI return */ rt.Coerce[State_Msg](rt.Spa_forgeArm(any(\"Add22\"), any(\"Db,System\"), any(State_Msg_Add22(v_1.S)))), mAuth_3)";
+        assert_eq!(
+            undo_spa_forge_arm(go).as_deref(),
+            Some("\t_t1 := Main_update(State_Msg_Add22(v_1.S), mAuth_3)")
+        );
+        let go_wrong = "\t_t1 := Main_update(/* FFI return */ rt.Coerce[State_Msg](rt.Spa_forgeArm(any(\"Add22\"), any(\"Db\"), any(State_Msg_Save3()))), mAuth_3)";
+        assert_eq!(undo_spa_forge_arm(go_wrong), None);
+        assert_eq!(undo_spa_forge_arm("update (Add5 p.s) mAuth"), None);
+        // The declaration goes where the base has none, with its two empty lines.
+        let base = "a\n\n\nb\n";
+        let tree = "a\n\n\n-- The `sky fuzz --forge` arm marker (runtime-go/rt/spa_fuzz.go): returns\n-- x\n-- y\nspaForgeArm_ : String -> String -> msg -> msg\nspaForgeArm_ =\n    SpaFfi_.kernel \"Spa_forgeArm\"\n\n\nb\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(strip_forge_arm_decl(base, &mut lines));
+        assert_eq!(lines.join("\n") + "\n", base);
+    }
+
+    #[test]
+    fn the_error_redact_rule_moves_back_only_identical_pulled_functions() {
+        let base = "func A() {\n}\n\nfunc Sky_Core_Error_toString(v int) string {\n\treturn x\n}\n\nfunc B() {\n}\n";
+        let tree = "func Sky_Core_Error_toString(v int) string {\n\treturn x\n}\n\nfunc A() {\n}\n\nfunc B() {\n}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(move_to_base_order(base, &mut lines, REDACT_PULLED_FORWARD));
+        assert_eq!(lines.join("\n") + "\n", base);
+        // A changed body is not moved: the line compare must see it.
+        let tree = "func Sky_Core_Error_toString(v int) string {\n\treturn y\n}\n\nfunc A() {\n}\n\nfunc B() {\n}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(!move_to_base_order(base, &mut lines, REDACT_PULLED_FORWARD));
+        // A function not in the list is never moved.
+        let base = "func A() {\n}\n\nfunc C() {\n}\n";
+        let tree = "func C() {\n}\n\nfunc A() {\n}\n";
+        let mut lines: Vec<&str> = tree.lines().collect();
+        assert!(!move_to_base_order(base, &mut lines, REDACT_PULLED_FORWARD));
+    }
+
+    #[test]
+    fn the_error_redact_rule_reads_back_the_record_redaction() {
+        assert_eq!(
+            undo_spa_error_redact(
+                "    SpaCodec_.map (\\spaV_ -> spaV_) SpaError_.redactAllForClient (SpaCodec_.auto blankAccount_)"
+            )
+            .as_deref(),
+            Some("    SpaCodec_.auto blankAccount_")
+        );
+        assert_eq!(
+            undo_spa_error_redact(
+                "    SpaCodec_.toJson (SpaCodec_.auto m_) (SpaError_.redactAllForClient (m_))"
+            )
+            .as_deref(),
+            Some("    SpaCodec_.toJson (SpaCodec_.auto m_) m_")
+        );
+        assert_eq!(
+            undo_spa_error_redact(
+                "    spaModelToJson_ (SpaError_.redactAllForClient ({ m_ | hs = Nothing }))"
+            )
+            .as_deref(),
+            Some("    spaModelToJson_ ({ m_ | hs = Nothing })")
+        );
+        assert_eq!(
+            undo_spa_error_redact(
+                "\treturn Std_Codec_map_(func(_e0 any) any { v_0 := /* generic erase */ rt.Coerce[Domain_Session_R](_e0); _ = v_0; return v_0 }, Sky_Core_Error_redactAllForClient, Std_Codec_auto(Shared_blankSession_()))"
+            )
+            .as_deref(),
+            Some("\treturn Std_Codec_auto(Shared_blankSession_())")
+        );
+        assert_eq!(
+            undo_spa_error_redact(
+                "\treturn Std_Codec_toJson(Std_Codec_auto(v_0), Sky_Core_Error_redactAllForClient(v_0))"
+            )
+            .as_deref(),
+            Some("\treturn Std_Codec_toJson(Std_Codec_auto(v_0), v_0)")
+        );
+        // A map whose first function is not the identity is not the redaction.
+        assert_eq!(
+            undo_spa_error_redact(
+                "\treturn Std_Codec_map_(f, Sky_Core_Error_redactAllForClient, Std_Codec_auto(x))"
+            ),
+            None
+        );
     }
 
     #[test]
