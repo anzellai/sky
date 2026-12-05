@@ -29,6 +29,11 @@ use live_gate::{required, Need};
 mod child_group;
 use child_group::ChildGroup;
 
+// A page's own requests: its token, tags and wire hash (auto-split §30).
+#[path = "support/spa_client.rs"]
+mod spa_client;
+use spa_client::SpaTab;
+
 const SKY: &str = env!("CARGO_BIN_EXE_sky");
 
 /// The two `web:app` builds each run `go build` twice: one at a time.
@@ -134,7 +139,13 @@ guard msg _ =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] [ Ui.text model.outcome ]
+    Ui.column
+        []
+        [ Ui.text model.outcome
+        , Ui.button [] {{ onPress = Just Load, label = Ui.text "load" }}
+        , Ui.button [] {{ onPress = Just Denied, label = Ui.text "denied" }}
+        , Ui.button [] {{ onPress = Just Blocked, label = Ui.text "blocked" }}
+        ]
 
 
 main : Task Error ()
@@ -293,33 +304,12 @@ fn start(backend_dir: &Path, wire: &str, port: u16, env: &str, tag: &str) -> Bac
     );
 }
 
-/// POST `{}` to `/_rpc/<msg>` as the wasm client does: same-origin JSON with
-/// the wire hash. `(status, body)`.
+/// POST `{}` to `/_rpc/<msg>` as the wasm client does: from the page (its
+/// token, tags and wire hash), same-origin JSON. `(status, body)`.
 fn rpc(b: &Backend, msg: &str) -> (u32, String) {
-    let out = Command::new("curl")
-        .args([
-            "-s",
-            "-o",
-            "-",
-            "-w",
-            "\n%{http_code}",
-            "-X",
-            "POST",
-            "-H",
-            "Content-Type: application/json",
-            "-H",
-            "Sec-Fetch-Site: same-origin",
-            "-H",
-            &format!("X-Sky-Wire: {}", b.wire),
-            "-d",
-            "{}",
-            &format!("http://127.0.0.1:{}/_rpc/{msg}", b.port),
-        ])
-        .output()
-        .expect("run curl");
-    let s = String::from_utf8_lossy(&out.stdout).to_string();
-    let (body, code) = s.rsplit_once('\n').unwrap_or((&s, "0"));
-    (code.trim().parse().unwrap_or(0), body.to_string())
+    let (mut tab, _) = SpaTab::open(b.port, "/", &b.wire);
+    let a = tab.rpc(msg, "{}", &[("Sec-Fetch-Site", "same-origin")]);
+    (a.status, a.body)
 }
 
 /// The reference id in `internal error (ref <id>)`.
@@ -481,7 +471,7 @@ update msg model =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] [ Ui.text model.report.note ]
+    Ui.column [] [ Ui.text model.report.note, Ui.button [] {{ onPress = Just Fetch, label = Ui.text "fetch" }} ]
 
 
 main : Task Error ()
