@@ -1724,7 +1724,7 @@ fn check_modules_with_world_reporting(
             crate::ffi_iface::scan_body(post, &expr_ty, sky, &dname, &mut ffi_ifaces);
 
             // ---- [E2018] `==` / `/=` on a function or a secret ----------
-            crate::eq_check::scan_body(post, &expr_ty, &dname, &mut eq_scan);
+            crate::eq_check::scan_body(post, &expr_ty, &world, db, &dname, &mut eq_scan);
 
             // ---- [E2011] literal pub/sub topic (collected; compared below,
             // across every module under check) --------------------------

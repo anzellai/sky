@@ -34,7 +34,10 @@ one. `docs/security/README.md` lists every default.
   misspelt `Wrapp x`), with the nearest constructor in scope. Sky has no
   `Order` type: `compare` returns an `Int`.
 - **`==` / `/=` on a function or a secret is `[E2018]`.** Compare secrets with
-  `Crypto.constantTimeEqual` or `Crypto.hmacSha256Verify`.
+  `Crypto.constantTimeEqual` or `Crypto.hmacSha256Verify`. The check is
+  structural: a `Secret` inside a custom type (`Creds a == Creds b` with
+  `type Creds = Creds Secret`), `List.member` on a `Secret` and a helper that compares its parameter (`same a b = a == b`)
+  are refused too.
 - **A computed pub/sub topic is `[E2019]`.** `Cmd.publish`,
   `Cmd.publishNoEcho`, `PubSub.publish`, `PubSub.publishNoEcho` and
   `Sub.subscribeTopic` take a literal or a top-level `String` constant. Use a
@@ -393,8 +396,13 @@ one. `docs/security/README.md` lists every default.
   equality, and an ordinary comparison of a `Secret`, `Sign.SecretKey` or
   `Kx.SecretKey` leaks through its timing how much of a guess is right. The
   message points at `Crypto.constantTimeEqual` and `Crypto.hmacSha256Verify`.
-  The check runs after solving and looks inside tuples, records and type
-  arguments. A type variable is accepted.
+  The check runs after solving and looks inside tuples, records, type
+  arguments and, for a secret, the constructors of a custom type. It follows
+  equality through functions: a parameter that reaches `==` / `/=` in a
+  function's body (directly or through another such call) is checked at every
+  call, from any module, so `List.member secret keys` and a helper `same a b = a == b` called with a `Secret` are refused.
+  Ordering a `Secret` (`compare`, `List.sort`, a `Dict` or `Set` key) was
+  already refused, since an opaque type is not `comparable`.
 - **Typed pub/sub topics.** `PubSub.topic name codec : Topic a`,
   `PubSub.topicFamily prefix codec`, `PubSub.topicOf key family`
   (`prefix:key`), `PubSub.topicName`, `Cmd.publishTo` / `Cmd.publishToNoEcho`,

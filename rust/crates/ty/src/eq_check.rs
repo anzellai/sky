@@ -1,7 +1,7 @@
-//! **`[E2018]` — `==` / `/=` on a type that has no safe equality.**
+//! **`[E2018]` — equality on a type that has no safe equality.**
 //!
 //! Equality is `a -> a -> Bool` with no bound, so HM accepts it at every type.
-//! Three kinds of operand make it wrong:
+//! Two kinds of operand make it wrong:
 //!
 //! * **A function.** Two functions have no equality Sky can compute. The Go
 //!   runtime compares them by reference (or not at all), so the answer says
@@ -12,23 +12,39 @@
 //!   guess was right. Compare secret bytes with `Crypto.constantTimeEqual`
 //!   (`Secret.reveal` on both sides), and a MAC with `Crypto.hmacSha256Verify`.
 //!
-//! The check runs after solving, on each `==` / `/=` operand's type, and looks
-//! inside tuples, records and type arguments (`Maybe Secret`, `List (a -> b)`).
-//! A type variable is not refused (fail-open, like `[E2010]` and `[E2011]`): a
-//! polymorphic helper `same a b = a == b` is accepted, and so is its call with
-//! a `Secret`. A custom type is not opened, so a union that holds a function in
-//! a constructor is not seen here.
+//! The check runs after solving and is structural (v0.32.6):
+//!
+//! * It reads each `==` / `/=` operand's type and looks inside tuples, records, type
+//!   arguments (`Maybe Secret`, `List (a -> b)`) and, for a secret, the
+//!   constructors of a custom type (`type Creds = Creds Secret`).
+//! * It follows equality through functions. A function's parameter that
+//!   reaches `==` / `/=` in its body, directly or as the argument of another
+//!   such parameter (`List.member x xs` compares `x`), marks that parameter.
+//!   Every call of the function, from any module, then checks the argument
+//!   in that position, in a direct call and in a `|>` / `<|` pipeline. So
+//!   `List.member secret keys` and a helper `same a b = a == b` called with a
+//!   `Secret` are refused like `secret == other`.
+//! * Ordering (`compare`, `<`, `List.sort`, a `Dict` or `Set` key) is not this
+//!   check's job: a `Secret` is an opaque stdlib type and is not `comparable`,
+//!   so the bound refuses it (`crate::obligations`).
+//!
+//! A custom type is opened for a secret only: a union that holds a function in
+//! a constructor is not refused here.
 
+use crate::sig::World;
 use crate::Ty;
+use base::DefId;
 use base::Span;
-use hir::{Body, Expr};
+use hir::{Body, Expr, ExprId, LocalId, Pattern, Res, SkyDb};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// One refused comparison.
 #[derive(Clone, Debug)]
 pub struct EqFinding {
     pub def_name: String,
     pub span: Option<Span>,
-    /// `==` or `/=`.
+    /// `==`, `/=`, or the function that compares (`List.member`).
     pub op: String,
     pub what: Unsafe,
 }
@@ -43,6 +59,12 @@ pub enum Unsafe {
 #[derive(Default)]
 pub struct EqScan {
     pub found: Vec<EqFinding>,
+    /// Per def: which parameters reach `==` / `/=` (memo).
+    masks: HashMap<DefId, Rc<Vec<bool>>>,
+    /// Defs whose mask is being computed (recursion reads an empty mask).
+    busy: HashSet<DefId>,
+    /// Per nominal name: does a constructor hold a secret (memo).
+    nominal_secret: HashMap<String, Option<String>>,
 }
 
 /// The secret type `name` names, as the message prints it.
@@ -66,49 +88,391 @@ fn secret_name(name: &str) -> Option<String> {
     }
 }
 
-/// The first part of `t` that has no safe equality.
+/// The first part of `t` that has no safe equality, custom types closed.
+#[cfg(test)]
 fn unsafe_part(t: &Ty) -> Option<Unsafe> {
+    unsafe_part_in(t, None)
+}
+
+struct Nominals<'a> {
+    world: &'a World,
+    sky: &'a dyn SkyDb,
+    memo: &'a mut HashMap<String, Option<String>>,
+}
+
+/// The first part of `t` that has no safe equality. With a nominal context
+/// (`cx`), a custom type's constructors are opened for a secret.
+fn unsafe_part_in(t: &Ty, mut cx: Option<&mut Nominals<'_>>) -> Option<Unsafe> {
     base::ensure_stack(|| match t {
         Ty::Fun(..) => Some(Unsafe::Function),
         Ty::App(n, args) => {
             if let Some(s) = secret_name(n.as_str()) {
                 return Some(Unsafe::Secret(s));
             }
-            args.iter().find_map(unsafe_part)
+            for a in args {
+                if let Some(u) = unsafe_part_in(a, cx.as_deref_mut()) {
+                    return Some(u);
+                }
+            }
+            let cx = cx?;
+            nominal_secret(n.as_str(), cx).map(Unsafe::Secret)
         }
-        Ty::Tuple(xs) => xs.iter().find_map(unsafe_part),
-        Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| unsafe_part(t)),
+        Ty::Tuple(xs) => {
+            for x in xs {
+                if let Some(u) = unsafe_part_in(x, cx.as_deref_mut()) {
+                    return Some(u);
+                }
+            }
+            None
+        }
+        Ty::Record(fields, _) => {
+            for (_, x) in fields {
+                if let Some(u) = unsafe_part_in(x, cx.as_deref_mut()) {
+                    return Some(u);
+                }
+            }
+            None
+        }
         Ty::Var(_) | Ty::Error | Ty::Unit => None,
     })
+}
+
+/// The secret a constructor of the custom type `name` holds, if any. A
+/// constructor's payload is read from its scheme; a type variable in it is
+/// the type's argument, which the caller checked already.
+fn nominal_secret(name: &str, cx: &mut Nominals<'_>) -> Option<String> {
+    if let Some(hit) = cx.memo.get(name) {
+        return hit.clone();
+    }
+    // A cycle (`type Tree = Node (List Tree)`) reads "no secret" while open.
+    cx.memo.insert(name.to_string(), None);
+    let ctors = crate::obligations::union_ctors(cx.world, cx.sky, name);
+    let mut hit = None;
+    'ctors: for (_, scheme) in &ctors {
+        let mut t = &scheme.ty;
+        while let Ty::Fun(arg, rest) = t {
+            if let Some(Unsafe::Secret(s)) = secret_in(arg, cx) {
+                hit = Some(s);
+                break 'ctors;
+            }
+            t = rest;
+        }
+    }
+    cx.memo.insert(name.to_string(), hit.clone());
+    hit
+}
+
+/// A secret anywhere in `t`, custom types opened (functions are not looked
+/// for inside a constructor).
+fn secret_in(t: &Ty, cx: &mut Nominals<'_>) -> Option<Unsafe> {
+    base::ensure_stack(|| match t {
+        Ty::App(n, args) => {
+            if let Some(s) = secret_name(n.as_str()) {
+                return Some(Unsafe::Secret(s));
+            }
+            for a in args {
+                if let Some(u) = secret_in(a, cx) {
+                    return Some(u);
+                }
+            }
+            nominal_secret(n.as_str(), cx).map(Unsafe::Secret)
+        }
+        Ty::Fun(a, b) => secret_in(a, cx).or_else(|| secret_in(b, cx)),
+        Ty::Tuple(xs) => xs.iter().find_map(|x| secret_in(x, cx)),
+        Ty::Record(fields, _) => fields.iter().find_map(|(_, x)| secret_in(x, cx)),
+        Ty::Var(_) | Ty::Error | Ty::Unit => None,
+    })
+}
+
+/// `true` for the kernel `Basics.eq` / `Basics.neq` (`==` / `/=`).
+fn is_eq_kernel(res: &Res) -> bool {
+    matches!(res, Res::Kernel { module, func }
+        if module.as_str() == "Basics" && matches!(func.as_str(), "eq" | "neq"))
+}
+
+/// The local a parameter pattern binds (`x`, `(x as y)` binds `y`).
+fn param_local(body: &Body, p: hir::PatId) -> Option<LocalId> {
+    match &body.pats[p] {
+        Pattern::Var(l) => Some(*l),
+        Pattern::Alias(_, l) => Some(*l),
+        _ => None,
+    }
+}
+
+/// The local an expression is, if it is a bare local reference.
+fn as_local(body: &Body, e: ExprId) -> Option<LocalId> {
+    match &body.exprs[e] {
+        Expr::Var(Res::Local(l)) => Some(*l),
+        _ => None,
+    }
+}
+
+/// Every call in `body`, as (callee expression, arguments in order, span
+/// expression). A `|>` / `<|` pipeline counts as a call with the piped value
+/// as the last argument.
+fn calls(body: &Body) -> Vec<(ExprId, Vec<ExprId>, ExprId)> {
+    let mut out = Vec::new();
+    for (eid, expr) in body.exprs.iter() {
+        match expr {
+            Expr::Call(f, args) => out.push((*f, args.clone(), eid)),
+            Expr::Binop { op, lhs, rhs, .. } if op.as_str() == "|>" || op.as_str() == "<|" => {
+                let (value, fun) = if op.as_str() == "|>" {
+                    (*lhs, *rhs)
+                } else {
+                    (*rhs, *lhs)
+                };
+                match &body.exprs[fun] {
+                    Expr::Call(f, args) => {
+                        let mut a = args.clone();
+                        a.push(value);
+                        out.push((*f, a, eid));
+                    }
+                    _ => out.push((fun, vec![value], eid)),
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Which locals of `body` reach `==` / `/=`, and the masks of its local
+/// functions (`let f x = …`).
+fn compared_locals(
+    body: &Body,
+    db: &dyn crate::TyDb,
+    scan: &mut EqScan,
+) -> (HashSet<LocalId>, HashMap<LocalId, Rc<Vec<bool>>>) {
+    let mut seen: HashSet<LocalId> = HashSet::new();
+    for (_, expr) in body.exprs.iter() {
+        if let Expr::Binop { op, lhs, rhs, .. } = expr {
+            if op.as_str() == "==" || op.as_str() == "/=" {
+                seen.extend(as_local(body, *lhs));
+                seen.extend(as_local(body, *rhs));
+            }
+        }
+    }
+    // Local functions, with their parameter locals.
+    let mut local_fns: Vec<(LocalId, Vec<Option<LocalId>>)> = Vec::new();
+    for (_, expr) in body.exprs.iter() {
+        if let Expr::Let { defs, .. } = expr {
+            for d in defs {
+                if d.pat.is_some() || d.binders.len() != 1 {
+                    continue;
+                }
+                let params: Vec<Option<LocalId>> = if !d.params.is_empty() {
+                    d.params.iter().map(|p| param_local(body, *p)).collect()
+                } else if let Expr::Lambda { params, .. } = &body.exprs[d.body] {
+                    params.iter().map(|p| param_local(body, *p)).collect()
+                } else {
+                    continue;
+                };
+                local_fns.push((d.binders[0].1, params));
+            }
+        }
+    }
+    let all_calls = calls(body);
+    let mut local_masks: HashMap<LocalId, Rc<Vec<bool>>> = HashMap::new();
+    // A small fixpoint: a local function's mask can depend on another's.
+    for _ in 0..8 {
+        let before = seen.len();
+        for (l, params) in &local_fns {
+            let m: Vec<bool> = params
+                .iter()
+                .map(|p| p.is_some_and(|p| seen.contains(&p)))
+                .collect();
+            local_masks.insert(*l, Rc::new(m));
+        }
+        for (f, args, _) in &all_calls {
+            let Some(mask) = callee_mask(body, *f, db, scan, &local_masks) else {
+                continue;
+            };
+            for (i, a) in args.iter().enumerate() {
+                if mask.get(i).copied().unwrap_or(false) {
+                    seen.extend(as_local(body, *a));
+                }
+            }
+        }
+        if seen.len() == before {
+            break;
+        }
+    }
+    (seen, local_masks)
+}
+
+/// The mask of the function `f` names: `(==)` itself, a top-level def, or a
+/// local function of the same body.
+fn callee_mask(
+    body: &Body,
+    f: ExprId,
+    db: &dyn crate::TyDb,
+    scan: &mut EqScan,
+    locals: &HashMap<LocalId, Rc<Vec<bool>>>,
+) -> Option<Rc<Vec<bool>>> {
+    match &body.exprs[f] {
+        Expr::Var(res) if is_eq_kernel(res) => Some(Rc::new(vec![true, true])),
+        Expr::Var(Res::Def(d)) => Some(def_mask(*d, db, scan)),
+        Expr::Var(Res::Local(l)) => locals.get(l).cloned(),
+        _ => None,
+    }
+}
+
+/// Which parameters of the top-level def `def` reach `==` / `/=`.
+fn def_mask(def: DefId, db: &dyn crate::TyDb, scan: &mut EqScan) -> Rc<Vec<bool>> {
+    if let Some(m) = scan.masks.get(&def) {
+        return m.clone();
+    }
+    if !scan.busy.insert(def) {
+        return Rc::new(Vec::new());
+    }
+    let mask = (|| {
+        let loc = db.as_sky_db().def_loc(def)?;
+        if loc.kind != hir::DefKind::Value {
+            return None;
+        }
+        let elaborated = db.elaborated_body_of(loc.module, def)?;
+        let body: &Body = &elaborated;
+        let root = body.root?;
+        let params: Vec<Option<LocalId>> = if !body.params.is_empty() {
+            body.params.iter().map(|p| param_local(body, *p)).collect()
+        } else {
+            match &body.exprs[root] {
+                Expr::Lambda { params, .. } => {
+                    params.iter().map(|p| param_local(body, *p)).collect()
+                }
+                // `isIn = List.member`: the alias has the target's mask.
+                Expr::Var(Res::Def(d)) => {
+                    let d = *d;
+                    return Some((*def_mask(d, db, scan)).clone());
+                }
+                Expr::Var(res) if is_eq_kernel(res) => return Some(vec![true, true]),
+                _ => return None,
+            }
+        };
+        if params.is_empty() {
+            return None;
+        }
+        let (seen, _) = compared_locals(body, db, scan);
+        Some(
+            params
+                .iter()
+                .map(|p| p.is_some_and(|p| seen.contains(&p)))
+                .collect(),
+        )
+    })()
+    .unwrap_or_default();
+    scan.busy.remove(&def);
+    let mask = Rc::new(mask);
+    scan.masks.insert(def, mask.clone());
+    mask
+}
+
+/// The printed name of a callee, for the message.
+fn callee_name(body: &Body, f: ExprId, sky: &dyn SkyDb) -> String {
+    match &body.exprs[f] {
+        Expr::Var(res) if is_eq_kernel(res) => "(==)".to_string(),
+        Expr::Var(Res::Def(d)) => match sky.def_loc(*d) {
+            Some(loc) => {
+                let module = sky.module_name(loc.module);
+                let short = module.rsplit('.').next().unwrap_or(&module).to_string();
+                if short == "Main" || short.is_empty() {
+                    loc.name.as_str().to_string()
+                } else {
+                    format!("{short}.{}", loc.name.as_str())
+                }
+            }
+            None => "this function".to_string(),
+        },
+        _ => "this function".to_string(),
+    }
 }
 
 /// Collect the refused comparisons of one body.
 pub fn scan_body(
     body: &Body,
     expr_ty: &crate::tytable::ExprTypes<'_>,
+    world: &World,
+    db: &dyn crate::TyDb,
     def_name: &str,
     out: &mut EqScan,
 ) {
-    for (eid, expr) in body.exprs.iter() {
-        let Expr::Binop { op, lhs, rhs, .. } = expr else {
-            continue;
+    let sky = db.as_sky_db();
+    let mut memo = std::mem::take(&mut out.nominal_secret);
+    let mut cx = Nominals {
+        world,
+        sky,
+        memo: &mut memo,
+    };
+    let mut found: Vec<EqFinding> = Vec::new();
+    let mut check = |e: ExprId, at: ExprId, op: String, cx: &mut Nominals<'_>| {
+        let Some(t) = expr_ty.get(&e) else {
+            return false;
         };
-        if op.as_str() != "==" && op.as_str() != "/=" {
-            continue;
-        }
-        let what = [*lhs, *rhs]
-            .iter()
-            .filter_map(|e| expr_ty.get(e))
-            .find_map(|t| unsafe_part(&t));
-        if let Some(what) = what {
-            out.found.push(EqFinding {
+        if let Some(what) = unsafe_part_in(&t, Some(cx)) {
+            found.push(EqFinding {
                 def_name: def_name.to_string(),
-                span: body.expr_span(eid),
-                op: op.as_str().to_string(),
+                span: body.expr_span(at),
+                op,
                 what,
             });
+            return true;
+        }
+        false
+    };
+    for (eid, expr) in body.exprs.iter() {
+        match expr {
+            Expr::Binop { op, lhs, rhs, .. } if op.as_str() == "==" || op.as_str() == "/=" => {
+                let op = op.as_str().to_string();
+                let _ = check(*lhs, eid, op.clone(), &mut cx) || check(*rhs, eid, op, &mut cx);
+            }
+            _ => {}
         }
     }
+    // Equality through a function: a call whose callee compares the argument
+    // in that position.
+    let (_, local_masks) = compared_locals(body, db, out);
+    for (f, args, at) in calls(body) {
+        let Some(mask) = callee_mask(body, f, db, out, &local_masks) else {
+            continue;
+        };
+        let name = callee_name(body, f, sky);
+        // A parameter whose declared type is already unsafe is reported at the
+        // callee's own `==`; the call adds nothing.
+        let declared: Vec<Ty> = match &body.exprs[f] {
+            Expr::Var(Res::Def(d)) => world
+                .value_sigs()
+                .get(d)
+                .map(|sc| {
+                    let mut ps = Vec::new();
+                    let full = sc.to_ty();
+                    let mut t = &full;
+                    while let Ty::Fun(a, rest) = t {
+                        ps.push((**a).clone());
+                        t = rest;
+                    }
+                    ps
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        for (i, a) in args.iter().enumerate() {
+            if !mask.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            if declared
+                .get(i)
+                .is_some_and(|t| unsafe_part_in(t, Some(&mut cx)).is_some())
+            {
+                continue;
+            }
+            if check(*a, at, name.clone(), &mut cx) {
+                break;
+            }
+        }
+    }
+    drop(check);
+    out.found.extend(found);
+    out.nominal_secret = memo;
 }
 
 pub fn message(f: &EqFinding) -> String {

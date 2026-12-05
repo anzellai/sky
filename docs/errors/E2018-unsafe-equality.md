@@ -35,9 +35,19 @@ as `Maybe Secret` or `List (Int -> Int)`):
   byte that differs. Its timing tells an attacker how many leading bytes of a
   guessed key, token or password are right, one byte at a time.
 
-A type variable is accepted: `same a b = a == b` checks, and so does its call
-with a `Secret`. A custom type is not opened, so a union that holds a function
-in a constructor is not seen.
+The check is structural:
+
+* **A custom type** is opened for a secret: with `type Creds = Creds Secret`,
+  `Creds a == Creds b` is refused. A union that holds a function in a
+  constructor is not refused here.
+* **Equality through a function** is followed. A parameter that reaches `==`
+  or `/=` in a function's body, directly or as the argument of another such
+  function, is checked at every call of the function, in a direct call and in
+  a `|>` / `<|` pipeline. So `List.member secret keys` and a helper `same a b = a == b` called with a `Secret` are refused.
+  The helper itself is accepted: its `==` sees a type variable.
+* **Ordering** a `Secret` (`compare`, `<`, `List.sort`, a `Dict` or `Set`
+  key) is refused by the `comparable` bound, since an opaque type is not
+  comparable.
 
 ## How to fix it
 
