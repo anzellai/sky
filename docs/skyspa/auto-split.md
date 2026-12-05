@@ -194,10 +194,14 @@ narrowing.
   session (read from the signed cookie, never from the request), or the
   reading arm's Msg must be in `App.withClientInput` (the author states that
   the arm treats it as untrusted input). A field only client arms write
-  passes. An arm that reads the whole model reads every field. The guard's
-  own reads are checked too: a guard that decides on a forgeable field is an
-  error, whose only fix is the session. The error names the arm and each
-  field with the server arms that write it.
+  passes. A client arm that stores a server value is a writer too: the
+  result arm of a server task (§19), a follow-up (§20), a continuation of the
+  init RPC or of the server-rendered settle, and a topic push handler (§16).
+  Its fields are server data, and a server arm that reads one is checked as
+  if a server arm wrote it (v0.33.0). An arm that reads the whole model
+  reads every field. The guard's own reads are checked too: a guard that
+  decides on a forgeable field is an error, whose only fix is the session.
+  The error names the arm and each field with the arms that write it.
 - **The session is trusted only when it is signed.** The split signs the
   `App.withSession` field into the `sky_spa` cookie only when a server arm
   writes it (a sign-in that reaches the database or `Std.Auth`). A session
@@ -219,7 +223,16 @@ project (beside the build output, also for a `--target web:app` build staged
 under `.skyapp/`): the guard and what it reads, the session field, the two
 lists, and per callable Msg who may call it, what it reaches, the client model
 fields it reads, its Msg arguments and the fields it answers with; then every
-model field, marked session, server-written or client only. Every model field
+model field, marked session, server-written or client only. The report ends
+with the input class of every model field a server arm reads and of every
+Msg argument: Free (raw input, the URL, or every literal of the type),
+Signed (written by server code, or a server value stored as is), Carried
+(client arms only copy or rearrange server values), Promoted (a client arm
+computes it, so that arm would become a hold arm) or Unchecked (the origin
+cannot be traced, or a client effect wrote it), each with the reason, the
+arms that would become hold arms, and an estimate of the tag and witness
+bytes. `sky-out/spa-trust.json` holds the same facts for tools. The classes
+are measured only: no build fails on them yet. Every model field
 reaches the browser (the server-rendered seed, the saved model and the RPC
 answers). Data that must never leave the server goes into session state
 (`App.withSessionState`, [session-state.md](session-state.md), v0.33.0): the

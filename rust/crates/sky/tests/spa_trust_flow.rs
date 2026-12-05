@@ -549,3 +549,147 @@ fn a_declared_session_no_server_arm_writes_fails() {
         "{t}"
     );
 }
+
+/// v0.33.0 P0 (gap 3): the attack-2 shape. `plan` is loaded through a server
+/// task whose result arm (`Loaded`) runs in the client and stores it; the
+/// `Export` server arm then decides on `model.plan` from the request. Before
+/// the fix only server branches counted as writers, so `plan` looked client
+/// only and a client could send `{"plan":"Pro"}`: the split built. A client
+/// arm that stores a server value now writes server data, and the taint gate
+/// refuses the read.
+fn plan_app(export_reads_plan: bool, extra: &str) -> String {
+    let export = if export_reads_plan {
+        "            if model.plan == Pro then\n                ( { model | note = System.getenvOr \"S\" \"\" }, Cmd.none )\n\n            else\n                ( model, Cmd.none )\n"
+    } else {
+        "            ( { model | note = System.getenvOr \"S\" \"\" }, Cmd.none )\n"
+    };
+    format!(
+        r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.File as File
+import Sky.Core.System as System
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+
+type Plan
+    = Basic
+    | Pro
+
+
+type alias Model =
+    {{ plan : Plan
+    , note : String
+    }}
+
+
+type Msg
+    = Load
+    | Loaded (Result Error String)
+    | Export
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( {{ plan = Basic, note = "" }}, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Load ->
+            ( model, Cmd.perform (File.readFile "plan.txt") Loaded )
+
+        Loaded (Ok p) ->
+            ( {{ model | plan = if p == "pro" then Pro else Basic }}, Cmd.none )
+
+        Loaded (Err _) ->
+            ( model, Cmd.none )
+
+        Export ->
+{export}
+
+view : Model -> Element Msg
+view model =
+    Ui.column []
+        [ Ui.text model.note
+        , Ui.button [] {{ onPress = Just Load, label = Ui.text "load" }}
+        , Ui.button [] {{ onPress = Just Export, label = Ui.text "export" }}
+        ]
+
+
+app =
+    App.app
+        {{ init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }}
+        |> App.withNotFound ()
+        |> App.withPublicRpc [ "Load", "Export" ]
+{extra}
+
+main =
+    App.run app
+"#
+    )
+}
+
+#[test]
+fn a_field_a_result_arm_stores_is_server_data_and_a_server_read_of_it_fails() {
+    let t = fails("gap3-result-arm", &plan_app(true, ""));
+    assert!(
+        t.contains("the server arm `Export` reads model fields from the client's request"),
+        "{t}"
+    );
+    assert!(
+        t.contains("`plan` (written by the client arm `Loaded`, which stores a server value)"),
+        "{t}"
+    );
+    // The documented escape still works: the arm declares it reads `plan` as
+    // untrusted input.
+    let dir = passes(
+        "gap3-declared",
+        &plan_app(true, "        |> App.withClientInput [ \"Export\" ]\n"),
+    );
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
+    assert!(
+        report.contains(
+            "  plan (written by the server: Loaded (a client arm that stores a server value))\n"
+        ),
+        "{report}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    // A stored server value no server arm reads is fine.
+    let dir = passes("gap3-unread", &plan_app(false, ""));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// v0.33.0 P0: the trust report shows the design v2 input class of every value
+/// a server arm reads, in `spa-trust.txt` and in `spa-trust.json`.
+#[test]
+fn the_trust_report_shows_input_classes() {
+    let dir = passes(
+        "classes",
+        &plan_app(true, "        |> App.withClientInput [ \"Export\" ]\n"),
+    );
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
+    assert!(report.contains("Input classes (design v2"), "{report}");
+    // `plan` is a literal the result arm picks from the server's answer
+    // (`if p == "pro" then Pro else Basic`). Both literals of `Plan` appear,
+    // but the server chose them: Promoted, and `Loaded` would become a hold
+    // arm.
+    assert!(report.contains("    plan: Promoted ("), "{report}");
+    assert!(
+        report.contains("    Loaded (client): would become a hold arm (computes `plan`"),
+        "{report}"
+    );
+    let json = std::fs::read_to_string(dir.join("sky-out/spa-trust.json")).unwrap();
+    assert!(json.contains("\"field\": \"plan\""), "{json}");
+    assert!(json.contains("\"counts\""), "{json}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

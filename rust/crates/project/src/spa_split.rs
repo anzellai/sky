@@ -17171,7 +17171,7 @@ fn spa_trust_gate(
             session_state: r.session_state,
         })
         .collect();
-    let writers: Vec<TrustWriter> = report
+    let server_writers: Vec<TrustWriter> = report
         .branches
         .iter()
         .filter(|b| b.server)
@@ -17180,9 +17180,35 @@ fn spa_trust_gate(
                 ctor: ctor_name(&b.msg).to_string(),
                 writes_whole: io.writes_whole_model,
                 writes: io.write_fields.clone(),
+                stores: None,
             })
         })
         .collect();
+    // v0.33.0 P0 (gap 3): a CLIENT arm that stores a server value writes
+    // server data as surely as a server arm: the result arm of a server task
+    // (§19), a follow-up (§20), a continuation of the init RPC or of the SSR
+    // settle, and a push handler (§16). Before, only server branches counted,
+    // so a field loaded through a result arm and read back by a server arm
+    // passed the taint gate with a forged value.
+    let storers = trust_storers(report);
+    let mut writers = server_writers.clone();
+    for b in report.branches.iter().filter(|b| !b.server) {
+        let ctor = ctor_tail(ctor_name(&b.msg));
+        let Some(why) = storers.get(&ctor) else {
+            continue;
+        };
+        // A client arm whose write set is unknown writes any field.
+        let (writes_whole, writes) = match &b.client_io {
+            Some(io) => (io.writes_whole_model, io.write_fields.clone()),
+            None => (true, Vec::new()),
+        };
+        writers.push(TrustWriter {
+            ctor,
+            writes_whole,
+            writes,
+            stores: Some(why.clone()),
+        });
+    }
     let heads: HashSet<String> = report
         .branches
         .iter()
@@ -17215,6 +17241,7 @@ fn spa_trust_gate(
                 }
         })
         .collect();
+    let class_input = trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
     let outcome = spa_trust::check(&TrustInput {
         synthesised,
         arms,
@@ -17247,8 +17274,16 @@ fn spa_trust_gate(
         None => project_dir.to_path_buf(),
     };
     let sky_out = app_root.join("sky-out");
+    // v0.33.0 P0: the design v2 input classes, measured only.
+    let classes = spa_trust::classify(&class_input);
     if std::fs::create_dir_all(&sky_out).is_ok() {
-        let _ = std::fs::write(sky_out.join("spa-trust.txt"), &outcome.report);
+        let mut text = outcome.report.clone();
+        text.push_str(&spa_trust::render_classes(&class_input, &classes));
+        let _ = std::fs::write(sky_out.join("spa-trust.txt"), text);
+        let json = spa_trust::classes_json(&class_input, &classes);
+        if let Ok(s) = serde_json::to_string_pretty(&json) {
+            let _ = std::fs::write(sky_out.join("spa-trust.json"), s + "\n");
+        }
     }
     let mut outcome = outcome;
     warnings.append(&mut outcome.warnings);
@@ -17282,4 +17317,197 @@ fn spa_trust_gate(
         outcome.fix.map(|f| format!("{f}\n")).unwrap_or_default(),
         "see https://github.com/anzellai/sky/blob/main/docs/migration/v0.33.md#spa-trust-gate"
     ))
+}
+
+/// The last segment of a constructor name (`Msg.Saved` → `Saved`).
+fn ctor_tail(name: &str) -> String {
+    name.rsplit('.').next().unwrap_or(name).to_string()
+}
+
+/// v0.33.0 P0 (gap 3): the Msg constructors whose arguments are server values
+/// the runtime hands to the client, each with why. A client arm of one of
+/// them stores server data (see [`spa_trust::TrustWriter::stores`]).
+///
+/// * the result Msg of a server task (§19, `client_result`);
+/// * a follow-up Msg of a server arm (§20, `follow_up`), and any Msg a server
+///   arm's command dispatches (`settle.continuations`);
+/// * a Msg `init`'s command dispatches (the init RPC) or the `withRequest`
+///   hook dispatches (the SSR settle);
+/// * a Msg a topic push builds (§16, `Sub.subscribeTopic`'s handler).
+///
+/// A follow-up whose constructors the analysis could not read makes every
+/// client arm a storer (fail closed: it may be any Msg).
+fn trust_storers(report: &SpaPartitionReport) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut add = |c: &str, why: String| {
+        out.entry(ctor_tail(c)).or_insert(why);
+    };
+    for (root, rm) in &report.client_result {
+        add(
+            rm,
+            format!("receives the result of the server task of `{root}`"),
+        );
+    }
+    let server_heads: BTreeSet<String> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .map(|b| ctor_tail(ctor_name(&b.msg)))
+        .collect();
+    let mut unknown_follow: Vec<String> = Vec::new();
+    for fu in &report.follow_up {
+        match &fu.ctors {
+            Some(cs) => {
+                for c in cs {
+                    add(
+                        c,
+                        format!("is a follow-up of the server arm `{}`", fu.branch),
+                    );
+                }
+            }
+            None => unknown_follow.push(fu.branch.clone()),
+        }
+    }
+    for (head, conts) in &report.settle.continuations {
+        if !server_heads.contains(&ctor_tail(head)) {
+            continue;
+        }
+        for c in conts.iter().flatten() {
+            add(
+                c,
+                format!("is dispatched by the server arm `{head}`'s command"),
+            );
+        }
+    }
+    for c in report.settle.init_continuations.iter().flatten() {
+        add(c, "is dispatched by `init`'s command (the init RPC)".into());
+    }
+    for c in report.settle.request_continuations.iter().flatten() {
+        add(
+            c,
+            "is dispatched by the `withRequest` hook (the SSR settle)".into(),
+        );
+    }
+    for (c, sites) in &report.provenance.sites {
+        let pushed = sites.iter().flatten().any(|v| {
+            v.roots.contains(&crate::spa_trust::Root::Event(
+                crate::spa_trust::EventKind::Push,
+            ))
+        });
+        if pushed {
+            add(c, "receives a value a server pushed on a topic".into());
+        }
+    }
+    for branch in unknown_follow {
+        // The follow-up Msgs could not be read: every Msg the arm's body
+        // builds may be one. If the pass could not read the arm, any Msg may.
+        let built: Option<BTreeSet<String>> = report
+            .provenance
+            .arms
+            .iter()
+            .filter(|a| a.server && a.ctor == ctor_tail(&branch))
+            .map(|a| Some(a.built.clone()))
+            .reduce(|x, y| match (x, y) {
+                (Some(mut x), Some(y)) => {
+                    x.extend(y);
+                    Some(x)
+                }
+                _ => None,
+            })
+            .flatten();
+        for b in report.branches.iter().filter(|b| !b.server) {
+            let c = ctor_tail(ctor_name(&b.msg));
+            if built.as_ref().is_none_or(|s| s.contains(&c)) {
+                add(
+                    &c,
+                    format!(
+                        "may be a follow-up of the server arm `{branch}` (its follow-up Msgs \
+                         could not be read)"
+                    ),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// v0.33.0 P0: the classifier input of the trust report's input classes.
+fn trust_class_input(
+    report: &SpaPartitionReport,
+    routes: &[crate::spa_trust::TrustArm],
+    guard: &crate::spa_trust::TrustGuard,
+    session: &[String],
+    server_writers: &[crate::spa_trust::TrustWriter],
+    storers: &BTreeMap<String, String>,
+) -> crate::spa_trust::ClassInput {
+    let p = &report.provenance;
+    let arms = p
+        .arms
+        .iter()
+        .map(|a| {
+            let io = report
+                .branches
+                .iter()
+                .find(|b| b.arm.as_ref().is_some_and(|s| s.index == a.index))
+                .and_then(|b| b.client_io.as_ref());
+            crate::spa_trust::ClassArm {
+                ctor: a.ctor.clone(),
+                server: a.server,
+                opaque: a.opaque.clone(),
+                fields: a.fields.clone(),
+                reads_whole: io.is_none_or(|io| io.reads_whole_model),
+                reads: io.map(|io| io.read_fields.clone()).unwrap_or_default(),
+                arg_names: a.arg_names.clone(),
+            }
+        })
+        .collect();
+    let server_heads: BTreeSet<String> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .map(|b| ctor_tail(ctor_name(&b.msg)))
+        .collect();
+    let mut client_effect: BTreeMap<String, String> = BTreeMap::new();
+    for (head, conts) in &report.settle.continuations {
+        if server_heads.contains(&ctor_tail(head)) {
+            continue;
+        }
+        for c in conts.iter().flatten() {
+            client_effect.insert(
+                ctor_tail(c),
+                format!("is the result of a client effect of `{head}`"),
+            );
+        }
+    }
+    let hold_today: BTreeSet<String> = report
+        .branches
+        .iter()
+        .filter(|b| {
+            b.server
+                && (!b.own_model_client || report.chaining_branches.iter().any(|c| c == &b.msg))
+        })
+        .map(|b| ctor_tail(ctor_name(&b.msg)))
+        .collect();
+    crate::spa_trust::ClassInput {
+        model_fields: report.model_fields.iter().map(|f| f.name.clone()).collect(),
+        session: session.to_vec(),
+        routes: routes.to_vec(),
+        guard: Some(guard.clone()),
+        server_writers: server_writers.to_vec(),
+        arms,
+        sites: p.sites.clone(),
+        arity: p.arity.clone(),
+        covers: p.covers.clone(),
+        storers: storers.clone(),
+        nav: report
+            .settle
+            .nav_ctors
+            .iter()
+            .flatten()
+            .map(|c| ctor_tail(c))
+            .collect(),
+        client_effect,
+        hold_today,
+        read: p.read,
+    }
 }

@@ -973,6 +973,7 @@ mod tests {
             client_crypto: false,
             session_state: None,
             client_model_use: None,
+            provenance: Default::default(),
         }
     }
     fn io_args(args: &[&str]) -> BranchIo {

@@ -901,6 +901,21 @@ code only. Read the breaking changes below before you upgrade, and see
   accept every listed arm. A name in either list that is not a Msg
   constructor is an error. A hand-written `Spa.app` entry gets one warning
   (its backend runs no guard).
+- **A field a client arm stores from the server is server data too.** The
+  taint check counted only server arms as writers. A client arm that stores
+  a server value (the result arm of a server task, a follow-up, a
+  continuation of the init RPC or of the server-rendered settle, a topic push
+  handler) wrote a field the check called client only, so a server arm that
+  read it back trusted any value the client sent (a plan loaded through
+  `Loaded` and checked by `Export`). Such a field now needs
+  `App.withSession` or `App.withClientInput` like a field a server arm
+  writes, and the error names the storing arm.
+- **The trust report shows input classes.** `sky-out/spa-trust.txt` ends
+  with the class of every model field a server arm reads and of every Msg
+  argument: Free (raw input, the URL, every literal of the type), Signed,
+  Carried, Promoted or Unchecked, each with why, the arms a client
+  computation would turn into hold arms, and a size estimate.
+  `sky-out/spa-trust.json` holds the same facts. Nothing is enforced yet.
 - **A session that only client arms write is refused when the server reads
   it.** The split signs the `App.withSession` field into the cookie only when
   a server arm writes it. Before, a session written only in the browser rode

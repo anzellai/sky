@@ -21,7 +21,12 @@
 //!   read from the signed cookie, never from the request), or the reading
 //!   arm's Msg must be listed in `App.withClientInput` (the author says the
 //!   arm treats the value as untrusted input). Fields only client arms write
-//!   pass.
+//!   pass, except a client arm that stores a server value (a server task's
+//!   result, a follow-up, an init or settle continuation, a push handler):
+//!   its writes are server data ([`TrustWriter::stores`], v0.33.0 P0).
+//!
+//! The trust report also classifies every value a server arm reads into the
+//! design v2 input classes ([`classify`], measured only).
 //!
 //! The gate is pure over the facts the split already derives
 //! ([`crate::spa_partition`]): it adds no analysis of its own, so it cannot
@@ -135,12 +140,18 @@ pub struct TrustArm {
     pub session_state: crate::spa_partition::SessionUse,
 }
 
-/// What a server arm (callable or server-internal) writes.
+/// What a server arm (callable or server-internal) writes, or a client arm
+/// that stores a server value (v0.33.0 P0, gap 3).
 #[derive(Clone, Debug, Default)]
 pub struct TrustWriter {
     pub ctor: String,
     pub writes_whole: bool,
     pub writes: Vec<String>,
+    /// `Some(why)` for a CLIENT arm that stores a server value: the result
+    /// arm of a server task (§19), a follow-up (§20), an init RPC or SSR
+    /// settle continuation, or a push handler (§16). Its writes are server
+    /// data: the client can forge them on the next request.
+    pub stores: Option<String>,
 }
 
 /// The guard the app declares.
@@ -275,6 +286,12 @@ pub fn check(input: &TrustInput) -> TrustOutcome {
             }
         }
     }
+    let storers: BTreeSet<&str> = input
+        .writers
+        .iter()
+        .filter(|w| w.stores.is_some())
+        .map(|w| w.ctor.as_str())
+        .collect();
     // Why a field read from the request can be forged; `None` when it cannot
     // matter (the session, read from the signed cookie, or a client-only field).
     let tainted = |f: &str| -> Option<String> {
@@ -288,16 +305,31 @@ pub fn check(input: &TrustInput) -> TrustOutcome {
             format!("`{f}`")
         };
         if let Some(ws) = writers.get(f) {
-            let shown: Vec<String> = ws.iter().take(3).map(|w| format!("`{w}`")).collect();
-            let more = if ws.len() > 3 {
-                format!(" and {} more", ws.len() - 3)
-            } else {
-                String::new()
+            // v0.33.0 P0 (gap 3): a client arm that stores a server value (a
+            // server task's result, a follow-up, a push, an init or settle
+            // continuation) writes server data too.
+            let (stored, server): (Vec<&str>, Vec<&str>) =
+                ws.iter().partition(|w| storers.contains(**w));
+            let list = |ws: &[&str]| -> String {
+                let shown: Vec<String> = ws.iter().take(3).map(|w| format!("`{w}`")).collect();
+                let more = if ws.len() > 3 {
+                    format!(" and {} more", ws.len() - 3)
+                } else {
+                    String::new()
+                };
+                format!("{}{more}", shown.join(", "))
             };
-            return Some(format!(
-                "{name} (written by the server arm {}{more})",
-                shown.join(", ")
-            ));
+            let mut parts: Vec<String> = Vec::new();
+            if !server.is_empty() {
+                parts.push(format!("the server arm {}", list(&server)));
+            }
+            if !stored.is_empty() {
+                parts.push(format!(
+                    "the client arm {}, which stores a server value",
+                    list(&stored)
+                ));
+            }
+            return Some(format!("{name} (written by {})", parts.join(" and ")));
         }
         if input.identity_fields.contains(f) {
             return Some(format!("{name} (the session's identity type)"));
@@ -634,7 +666,21 @@ fn render_report(input: &TrustInput, writers: &BTreeMap<&str, Vec<&str>>) -> Str
         let note = if input.session.contains(f) {
             " (session: signed, not writable by the client)".to_string()
         } else if let Some(ws) = writers.get(f.as_str()) {
-            format!(" (written by the server: {})", ws.join(", "))
+            let shown: Vec<String> = ws
+                .iter()
+                .map(|w| {
+                    if input
+                        .writers
+                        .iter()
+                        .any(|x| x.ctor == *w && x.stores.is_some())
+                    {
+                        format!("{w} (a client arm that stores a server value)")
+                    } else {
+                        w.to_string()
+                    }
+                })
+                .collect();
+            format!(" (written by the server: {})", shown.join(", "))
         } else {
             " (client only)".to_string()
         };
@@ -645,6 +691,771 @@ fn render_report(input: &TrustInput, writers: &BTreeMap<&str, Vec<&str>>) -> Str
 
 fn join<'a>(items: impl Iterator<Item = &'a String>) -> String {
     items.cloned().collect::<Vec<_>>().join(", ")
+}
+
+// ---------------------------------------------------------------------------
+// v0.33.0 P0: the input classes of the server-arm trust redesign (design v2).
+// Measured and reported only: nothing here fails or changes a build.
+// ---------------------------------------------------------------------------
+
+/// The event a handler's value comes from (see [`Root::Event`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EventKind {
+    /// A raw input event: `onInput`, `onChange`, a form, a click with no
+    /// payload, an island event.
+    Input,
+    /// A value a server pushed on a topic (`Sub.subscribeTopic`).
+    Push,
+    /// A tick time (`Sub.every`): the client's clock.
+    Tick,
+    /// The URL: a route, the fragment, the query.
+    Route,
+}
+
+/// One origin of a value.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Root {
+    /// The `n`-th argument of the Msg constructor.
+    Arg(String, usize),
+    /// A model field.
+    Field(String),
+    /// The value an event handler receives.
+    Event(EventKind),
+}
+
+/// What a value is built from: literals, origins, and how.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Val {
+    /// Literals, as `Type.Value` (`Bool.True`, `Main.Tab.Home`, `Int.0`).
+    pub lits: BTreeSet<String>,
+    pub roots: BTreeSet<Root>,
+    /// The origins are copied as a part or rearranged (an element, a field,
+    /// cons, append, filter, sort, take, drop, a constructor wrap), not as is.
+    pub carry: bool,
+    /// Some part is computed (arithmetic, a function the pass does not know).
+    pub computed: bool,
+    /// The pass could not trace the value: why.
+    pub opaque: Option<String>,
+}
+
+/// Literals that hold no value of their own: an empty container joined with
+/// an origin is still only the origin's values.
+const NEUTRAL_LITS: &[&str] = &["List.[]", "Maybe.Nothing", "Unit.()"];
+
+impl Val {
+    pub fn lit(s: String) -> Val {
+        Val {
+            lits: BTreeSet::from([s]),
+            ..Val::default()
+        }
+    }
+    pub fn root(r: Root) -> Val {
+        Val {
+            roots: BTreeSet::from([r]),
+            ..Val::default()
+        }
+    }
+    pub fn computed() -> Val {
+        Val {
+            computed: true,
+            ..Val::default()
+        }
+    }
+    pub fn opaque(why: &str) -> Val {
+        Val {
+            opaque: Some(why.to_string()),
+            ..Val::default()
+        }
+    }
+    pub fn carried(mut self) -> Val {
+        self.carry = true;
+        self
+    }
+    /// The value is one of `self` or `o` (two branches).
+    pub fn join(&mut self, o: &Val) {
+        self.lits.extend(o.lits.iter().cloned());
+        self.roots.extend(o.roots.iter().cloned());
+        self.carry |= o.carry;
+        self.computed |= o.computed;
+        if self.opaque.is_none() {
+            self.opaque = o.opaque.clone();
+        }
+    }
+    /// The value is built from all of `parts` together (a list, a record, a
+    /// cons). A literal beside an origin makes a new value: computed.
+    pub fn combine(parts: Vec<Val>) -> Val {
+        let mut v = Val::default();
+        for p in &parts {
+            v.join(p);
+        }
+        if !v.roots.is_empty() {
+            v.lits.retain(|l| !NEUTRAL_LITS.contains(&l.as_str()));
+            if !v.lits.is_empty() {
+                v.lits.clear();
+                v.computed = true;
+            }
+        }
+        v
+    }
+}
+
+/// The design v2 input class of a value a server arm reads. Ordered: the
+/// class of a value with several writers is the greatest of theirs (`Free`
+/// is greatest: a value Live could take with any value needs no check).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum InputClass {
+    /// Every writer is server code or stores a server value as is: a tag.
+    Signed,
+    /// Client arms only copy or rearrange server values: a witness per leaf.
+    Carried,
+    /// A client arm computes it: that arm would become a hold arm.
+    Promoted,
+    /// The origin cannot be traced, or a client effect wrote it: accepted
+    /// with a warning.
+    Unchecked,
+    /// Raw input, the URL, or a full literal cover: any value, no check.
+    Free,
+}
+
+impl InputClass {
+    pub fn word(self) -> &'static str {
+        match self {
+            InputClass::Signed => "Signed",
+            InputClass::Carried => "Carried",
+            InputClass::Promoted => "Promoted",
+            InputClass::Unchecked => "Unchecked",
+            InputClass::Free => "Free",
+        }
+    }
+}
+
+/// One `update` arm's writes as the classifier needs them.
+#[derive(Clone, Debug, Default)]
+pub struct ClassArm {
+    pub ctor: String,
+    pub server: bool,
+    /// The arm writes the model in a shape the pass cannot read.
+    pub opaque: Option<String>,
+    pub fields: BTreeMap<String, Val>,
+    /// What a client arm reads (for the promotion cascade).
+    pub reads_whole: bool,
+    pub reads: Vec<String>,
+    /// The argument binder names per position (for the report).
+    pub arg_names: Vec<Vec<String>>,
+}
+
+/// Everything the classifier reads.
+#[derive(Clone, Debug, Default)]
+pub struct ClassInput {
+    pub model_fields: Vec<String>,
+    pub session: Vec<String>,
+    /// The callable server routes.
+    pub routes: Vec<TrustArm>,
+    pub guard: Option<TrustGuard>,
+    /// What each server arm writes.
+    pub server_writers: Vec<TrustWriter>,
+    pub arms: Vec<ClassArm>,
+    /// Client construction sites per Msg constructor.
+    pub sites: BTreeMap<String, Vec<Vec<Val>>>,
+    pub arity: BTreeMap<String, usize>,
+    pub covers: BTreeMap<String, BTreeSet<String>>,
+    /// Msg constructors whose arguments are server values the runtime hands
+    /// to the client (a server task's result, a follow-up, a push, an init
+    /// or settle continuation), with why.
+    pub storers: BTreeMap<String, String>,
+    /// Msg constructors the navigation hook builds from the URL.
+    pub nav: BTreeSet<String>,
+    /// Msg constructors a client effect produces (a `Std.Native` result).
+    pub client_effect: BTreeMap<String, String>,
+    /// Routes whose RPC holds later Msgs today.
+    pub hold_today: BTreeSet<String>,
+    /// `false` when the provenance pass could not read `update`.
+    pub read: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldClass {
+    pub field: String,
+    pub class: InputClass,
+    pub why: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ArgClass {
+    pub ctor: String,
+    pub pos: usize,
+    pub names: Vec<String>,
+    pub class: InputClass,
+    pub why: Vec<String>,
+}
+
+/// The classifier's result.
+#[derive(Clone, Debug, Default)]
+pub struct Classes {
+    /// Each model field read on the server (by a route, the guard or a
+    /// promoted arm), in model order.
+    pub fields: Vec<FieldClass>,
+    /// Every model field, read on the server or not (for measurement).
+    pub all_fields: Vec<FieldClass>,
+    /// Each argument of each callable server Msg.
+    pub args: Vec<ArgClass>,
+    /// `(arm, field)`: the client arms that would become hold arms in the
+    /// first round, and at the fixpoint of the cascade.
+    pub promoted_first: Vec<(String, String)>,
+    pub promoted: Vec<(String, String)>,
+    /// Per route: signed values in its answer, carried inputs in its request.
+    pub tags: Vec<(String, usize)>,
+    pub witnesses: Vec<(String, usize)>,
+}
+
+impl Classes {
+    pub fn count(&self, c: InputClass) -> usize {
+        self.fields.iter().filter(|f| f.class == c).count()
+            + self.args.iter().filter(|a| a.class == c).count()
+    }
+}
+
+/// One contribution to a value's class.
+struct Contrib {
+    class: InputClass,
+    why: String,
+}
+
+/// Classify every value a server arm reads (design v2, see the module
+/// section comment). Pure over the facts.
+pub fn classify(input: &ClassInput) -> Classes {
+    let fields = &input.model_fields;
+    // Fixpoint over every field: start at Signed (init and server code) and
+    // rise.
+    let mut class: BTreeMap<String, InputClass> = fields
+        .iter()
+        .map(|f| (f.clone(), InputClass::Signed))
+        .collect();
+    let mut why: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for _ in 0..(fields.len() + 4) {
+        let mut changed = false;
+        for f in fields {
+            let (c, w) = field_class(input, f, &class);
+            if class.get(f) != Some(&c) {
+                changed = true;
+            }
+            class.insert(f.clone(), c);
+            why.insert(f.clone(), w);
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // The server-read set and the promotion cascade.
+    let mut read: BTreeSet<String> = BTreeSet::new();
+    let all = || input.model_fields.iter().cloned();
+    for r in &input.routes {
+        if r.reads_whole {
+            read.extend(all());
+        } else {
+            read.extend(r.reads.iter().cloned());
+        }
+    }
+    match &input.guard {
+        Some(TrustGuard::Whole) => read.extend(all()),
+        Some(TrustGuard::Fields(f)) => read.extend(f.iter().cloned()),
+        _ => {}
+    }
+    let mut promoted: Vec<(String, String)> = Vec::new();
+    let mut promoted_first: Vec<(String, String)> = Vec::new();
+    let mut round = 0;
+    loop {
+        let mut grew = false;
+        // One round reads the set as it stood when the round began.
+        let seen = read.clone();
+        for a in input.arms.iter().filter(|a| !a.server) {
+            if promoted.iter().any(|(c, _)| c == &a.ctor) {
+                continue;
+            }
+            let hit = a.fields.iter().find(|(f, v)| {
+                seen.contains(*f)
+                    && class.get(*f) == Some(&InputClass::Promoted)
+                    && (v.computed
+                        || (!v.lits.is_empty()
+                            && (input.storers.contains_key(&a.ctor)
+                                || uncovered_lits(input, &v.lits))))
+            });
+            if let Some((f, _)) = hit {
+                promoted.push((a.ctor.clone(), f.clone()));
+                if round == 0 {
+                    promoted_first.push((a.ctor.clone(), f.clone()));
+                }
+                if a.reads_whole {
+                    read.extend(all());
+                } else {
+                    read.extend(a.reads.iter().cloned());
+                }
+                grew = true;
+            }
+        }
+        round += 1;
+        if !grew {
+            break;
+        }
+    }
+
+    let mut out = Classes {
+        promoted_first,
+        promoted,
+        ..Classes::default()
+    };
+    for f in fields {
+        let fc = FieldClass {
+            field: f.clone(),
+            class: class[f],
+            why: why.get(f).cloned().unwrap_or_default(),
+        };
+        if read.contains(f) {
+            out.fields.push(fc.clone());
+        }
+        out.all_fields.push(fc);
+    }
+    for r in &input.routes {
+        let n = input.arity.get(&r.ctor).copied().unwrap_or(0);
+        let names = input
+            .arms
+            .iter()
+            .find(|a| a.ctor == r.ctor && a.server)
+            .map(|a| a.arg_names.clone())
+            .unwrap_or_default();
+        for pos in 0..n {
+            let (c, w) = arg_class(input, &r.ctor, pos, &class);
+            out.args.push(ArgClass {
+                ctor: r.ctor.clone(),
+                pos,
+                names: names.get(pos).cloned().unwrap_or_default(),
+                class: c,
+                why: w,
+            });
+        }
+        // The answer carries a tag per server-read field it writes; the
+        // request a witness per carried input.
+        let writes: Vec<&String> = input
+            .server_writers
+            .iter()
+            .filter(|w| w.ctor == r.ctor)
+            .flat_map(|w| {
+                if w.writes_whole {
+                    input.model_fields.iter().collect::<Vec<_>>()
+                } else {
+                    w.writes.iter().collect()
+                }
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let tagged = writes
+            .iter()
+            .filter(|f| read.contains(**f) && !input.session.contains(f))
+            .count();
+        out.tags.push((r.ctor.clone(), tagged));
+        let reads: Vec<&String> = if r.reads_whole {
+            input.model_fields.iter().collect()
+        } else {
+            r.reads.iter().collect()
+        };
+        let carried = reads
+            .iter()
+            .filter(|f| class.get(**f) == Some(&InputClass::Carried))
+            .count()
+            + out
+                .args
+                .iter()
+                .filter(|a| a.ctor == r.ctor && a.class == InputClass::Carried)
+                .count();
+        out.witnesses.push((r.ctor.clone(), carried));
+    }
+    out
+}
+
+/// `true` when some literal's type is not fully covered by the literals.
+fn uncovered_lits(input: &ClassInput, lits: &BTreeSet<String>) -> bool {
+    lits.iter().any(|l| !lit_covered(input, l, lits))
+}
+
+fn lit_covered(input: &ClassInput, l: &str, lits: &BTreeSet<String>) -> bool {
+    input
+        .covers
+        .values()
+        .any(|all| all.contains(l) && all.iter().all(|x| lits.contains(x)))
+}
+
+fn field_class(
+    input: &ClassInput,
+    f: &str,
+    class: &BTreeMap<String, InputClass>,
+) -> (InputClass, Vec<String>) {
+    if input.session.iter().any(|s| s == f) {
+        return (
+            InputClass::Signed,
+            vec!["the session (signed cookie)".into()],
+        );
+    }
+    let mut cs: Vec<Contrib> = Vec::new();
+    for w in &input.server_writers {
+        if w.writes_whole || w.writes.iter().any(|x| x == f) {
+            cs.push(Contrib {
+                class: InputClass::Signed,
+                why: format!("server arm {}", w.ctor),
+            });
+        }
+    }
+    let mut lits: BTreeSet<String> = BTreeSet::new();
+    let mut lit_writers: Vec<&str> = Vec::new();
+    for a in input.arms.iter().filter(|a| !a.server) {
+        if let Some(why) = &a.opaque {
+            cs.push(Contrib {
+                class: InputClass::Unchecked,
+                why: format!("client arm {}: {why}", a.ctor),
+            });
+            continue;
+        }
+        let Some(v) = a.fields.get(f) else {
+            continue;
+        };
+        if !v.lits.is_empty() {
+            if let Some(why) = input.storers.get(&a.ctor) {
+                // A literal a server-value arm picks (`if p == "pro" then Pro
+                // else Basic`) is chosen by server data: a full cover does
+                // not make it free input. The arm computes it.
+                cs.push(Contrib {
+                    class: InputClass::Promoted,
+                    why: format!(
+                        "client arm {}: a literal chosen in an arm that stores a server value \
+                         (`{}` {why})",
+                        a.ctor, a.ctor
+                    ),
+                });
+            } else {
+                lits.extend(v.lits.iter().cloned());
+                lit_writers.push(&a.ctor);
+            }
+        }
+        let mut c = val_class(input, v, class, Some(f));
+        for x in c.iter_mut() {
+            x.why = format!("client arm {}: {}", a.ctor, x.why);
+        }
+        cs.extend(c);
+    }
+    if !input.read {
+        cs.push(Contrib {
+            class: InputClass::Unchecked,
+            why: "the provenance pass could not read `update`".into(),
+        });
+    }
+    if !lits.is_empty() {
+        let covered = !uncovered_lits(input, &lits);
+        cs.push(Contrib {
+            class: if covered {
+                InputClass::Free
+            } else {
+                InputClass::Promoted
+            },
+            why: format!(
+                "literal {} from client arm {}{}",
+                lits.iter().cloned().collect::<Vec<_>>().join(", "),
+                lit_writers.join(", "),
+                if covered { " (full cover)" } else { "" }
+            ),
+        });
+    }
+    settle(cs, "init or server code only")
+}
+
+/// The greatest class of the contributions, and the reasons that give it.
+fn settle(cs: Vec<Contrib>, none: &str) -> (InputClass, Vec<String>) {
+    let Some(top) = cs.iter().map(|c| c.class).max() else {
+        return (InputClass::Signed, vec![none.to_string()]);
+    };
+    let mut why: Vec<String> = cs
+        .into_iter()
+        .filter(|c| c.class == top)
+        .map(|c| c.why)
+        .collect();
+    why.dedup();
+    (top, why)
+}
+
+/// The contributions of a value written or sent by client code (`self_field`
+/// is the field it is written to, whose own old value adds nothing).
+fn val_class(
+    input: &ClassInput,
+    v: &Val,
+    class: &BTreeMap<String, InputClass>,
+    self_field: Option<&str>,
+) -> Vec<Contrib> {
+    let mut cs = Vec::new();
+    if let Some(why) = &v.opaque {
+        cs.push(Contrib {
+            class: InputClass::Unchecked,
+            why: why.clone(),
+        });
+    }
+    if v.computed {
+        cs.push(Contrib {
+            class: InputClass::Promoted,
+            why: "computed".into(),
+        });
+    }
+    for r in &v.roots {
+        match r {
+            Root::Field(g) if Some(g.as_str()) == self_field => {}
+            Root::Field(g) => {
+                let c = class.get(g).copied().unwrap_or(InputClass::Unchecked);
+                cs.push(Contrib {
+                    class: if c == InputClass::Signed {
+                        InputClass::Carried
+                    } else {
+                        c
+                    },
+                    why: format!("copies `{g}` ({})", c.word()),
+                });
+            }
+            Root::Event(k) => cs.push(event_contrib(*k, v.carry)),
+            Root::Arg(ctor, pos) => cs.extend(arg_contribs(input, ctor, *pos, v.carry, class)),
+        }
+    }
+    cs
+}
+
+fn event_contrib(k: EventKind, carry: bool) -> Contrib {
+    match k {
+        EventKind::Input => Contrib {
+            class: InputClass::Free,
+            why: "raw input".into(),
+        },
+        EventKind::Route => Contrib {
+            class: InputClass::Free,
+            why: "the URL".into(),
+        },
+        EventKind::Push => Contrib {
+            class: if carry {
+                InputClass::Carried
+            } else {
+                InputClass::Signed
+            },
+            why: "a pushed server value".into(),
+        },
+        EventKind::Tick => Contrib {
+            class: InputClass::Unchecked,
+            why: "a tick time from the client clock".into(),
+        },
+    }
+}
+
+/// Where the `pos`-th argument of Msg `ctor` comes from.
+fn arg_contribs(
+    input: &ClassInput,
+    ctor: &str,
+    pos: usize,
+    carry: bool,
+    class: &BTreeMap<String, InputClass>,
+) -> Vec<Contrib> {
+    let mut cs = Vec::new();
+    if let Some(why) = input.storers.get(ctor) {
+        cs.push(Contrib {
+            class: if carry {
+                InputClass::Carried
+            } else {
+                InputClass::Signed
+            },
+            why: format!("`{ctor}` {why}"),
+        });
+    }
+    if input.nav.contains(ctor) {
+        cs.push(Contrib {
+            class: InputClass::Free,
+            why: format!("`{ctor}` comes from the URL"),
+        });
+    }
+    if let Some(why) = input.client_effect.get(ctor) {
+        cs.push(Contrib {
+            class: InputClass::Unchecked,
+            why: format!("`{ctor}` {why}"),
+        });
+    }
+    let mut lits: BTreeSet<String> = BTreeSet::new();
+    for site in input.sites.get(ctor).into_iter().flatten() {
+        match site.get(pos) {
+            Some(v) => {
+                let mut v = v.clone();
+                v.carry |= carry;
+                lits.extend(v.lits.iter().cloned());
+                for mut c in val_class(input, &v, class, None) {
+                    c.why = format!("`{ctor}` built in the view: {}", c.why);
+                    cs.push(c);
+                }
+            }
+            None => cs.push(Contrib {
+                class: InputClass::Unchecked,
+                why: format!("`{ctor}` built with fewer arguments than the pass reads"),
+            }),
+        }
+    }
+    if !lits.is_empty() {
+        let shown = lits.iter().cloned().collect::<Vec<_>>().join(", ");
+        cs.push(if uncovered_lits(input, &lits) {
+            Contrib {
+                class: InputClass::Unchecked,
+                why: format!(
+                    "`{ctor}` built in the view with the literal(s) {shown}, not every value \
+                     of the type (a reachability check is a later phase)"
+                ),
+            }
+        } else {
+            Contrib {
+                class: InputClass::Free,
+                why: format!("`{ctor}` built in the view with every literal of the type"),
+            }
+        });
+    }
+    if cs.is_empty() {
+        cs.push(Contrib {
+            class: InputClass::Unchecked,
+            why: format!(
+                "`{ctor}` is built outside the view and subscriptions (a client arm, `init` or a hook)"
+            ),
+        });
+    }
+    cs
+}
+
+fn arg_class(
+    input: &ClassInput,
+    ctor: &str,
+    pos: usize,
+    class: &BTreeMap<String, InputClass>,
+) -> (InputClass, Vec<String>) {
+    settle(arg_contribs(input, ctor, pos, false, class), "")
+}
+
+/// The input class section of the trust report.
+pub fn render_classes(input: &ClassInput, c: &Classes) -> String {
+    let mut r = String::new();
+    r.push_str(
+        "\nInput classes (design v2, measured only: nothing here is enforced yet):\n\
+         Free = raw input, the URL or a full literal cover; Signed = written by server code \
+         or a server value stored as is; Carried = client arms only copy or rearrange server \
+         values; Promoted = a client arm computes it (that arm would become a hold arm); \
+         Unchecked = the origin cannot be traced.\n",
+    );
+    r.push_str("  model fields read on the server:\n");
+    if c.fields.is_empty() {
+        r.push_str("    none\n");
+    }
+    for f in &c.fields {
+        r.push_str(&format!(
+            "    {}: {} ({})\n",
+            f.field,
+            f.class.word(),
+            f.why.join("; ")
+        ));
+    }
+    r.push_str("  Msg arguments of callable Msgs:\n");
+    if c.args.is_empty() {
+        r.push_str("    none\n");
+    }
+    for a in &c.args {
+        let names = if a.names.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", a.names.join(", "))
+        };
+        r.push_str(&format!(
+            "    {} argument {}{names}: {} ({})\n",
+            a.ctor,
+            a.pos,
+            a.class.word(),
+            a.why.join("; ")
+        ));
+    }
+    r.push_str("  arms:\n");
+    let guard = match &input.guard {
+        None | Some(TrustGuard::None) => "no guard".to_string(),
+        Some(TrustGuard::Whole) => "the guard (reads the whole model)".to_string(),
+        Some(TrustGuard::Fields(f)) => format!("the guard (reads {})", join(f.iter())),
+    };
+    for rt in &input.routes {
+        r.push_str(&format!(
+            "    {} (server): {guard}; effects {}; today {}\n",
+            rt.ctor,
+            if rt.effects.is_empty() {
+                "none".to_string()
+            } else {
+                join(rt.effects.iter())
+            },
+            if input.hold_today.contains(&rt.ctor) {
+                "hold"
+            } else {
+                "async"
+            }
+        ));
+    }
+    for (a, f) in &c.promoted {
+        r.push_str(&format!(
+            "    {a} (client): would become a hold arm (computes `{f}`, which a server arm reads)\n"
+        ));
+    }
+    r.push_str(&format!(
+        "  promotion cascade: {} arm(s) in the first round, {} at the fixpoint\n",
+        c.promoted_first.len(),
+        c.promoted.len()
+    ));
+    let max_tags = c.tags.iter().map(|(_, n)| *n).max().unwrap_or(0);
+    let max_wit = c.witnesses.iter().map(|(_, n)| *n).max().unwrap_or(0);
+    r.push_str(&format!(
+        "  estimate: up to {} tag bytes per answer (30 per signed value), up to {} carried \
+         input(s) per request (each a witness of the element plus 44 x log2(n) bytes)\n",
+        30 * max_tags,
+        max_wit
+    ));
+    r
+}
+
+/// The input classes as JSON (`sky-out/spa-trust.json`).
+pub fn classes_json(input: &ClassInput, c: &Classes) -> serde_json::Value {
+    use serde_json::json;
+    json!({
+        "version": 1,
+        "read": input.read,
+        "fields": c.fields.iter().map(|f| json!({
+            "field": f.field, "class": f.class.word(), "why": f.why,
+        })).collect::<Vec<_>>(),
+        "all_fields": c.all_fields.iter().map(|f| json!({
+            "field": f.field, "class": f.class.word(), "why": f.why,
+        })).collect::<Vec<_>>(),
+        "args": c.args.iter().map(|a| json!({
+            "msg": a.ctor, "position": a.pos, "names": a.names,
+            "class": a.class.word(), "why": a.why,
+        })).collect::<Vec<_>>(),
+        "routes": input.routes.iter().map(|r| json!({
+            "msg": r.ctor,
+            "effects": r.effects,
+            "hold_today": input.hold_today.contains(&r.ctor),
+            "tags": c.tags.iter().find(|(m, _)| m == &r.ctor).map(|(_, n)| *n).unwrap_or(0),
+            "carried_inputs": c.witnesses.iter().find(|(m, _)| m == &r.ctor).map(|(_, n)| *n).unwrap_or(0),
+        })).collect::<Vec<_>>(),
+        "guard": match &input.guard {
+            None | Some(TrustGuard::None) => json!(null),
+            Some(TrustGuard::Whole) => json!("whole"),
+            Some(TrustGuard::Fields(f)) => json!(f),
+        },
+        "promoted_first": c.promoted_first.iter().map(|(a, f)| json!({"arm": a, "field": f})).collect::<Vec<_>>(),
+        "promoted": c.promoted.iter().map(|(a, f)| json!({"arm": a, "field": f})).collect::<Vec<_>>(),
+        "counts": {
+            "Free": c.count(InputClass::Free),
+            "Signed": c.count(InputClass::Signed),
+            "Carried": c.count(InputClass::Carried),
+            "Promoted": c.count(InputClass::Promoted),
+            "Unchecked": c.count(InputClass::Unchecked),
+        },
+    })
 }
 
 /// Read the list of string literals in `text` at `at` (after the builder's
@@ -721,6 +1532,7 @@ mod tests {
                 ctor: a.ctor.clone(),
                 writes_whole: a.writes_whole,
                 writes: a.writes.clone(),
+                stores: None,
             })
             .collect();
         TrustInput {
@@ -950,5 +1762,192 @@ mod tests {
         // Unknown client reads: no warning.
         i.client_reads = None;
         assert!(!check(&i).warnings.iter().any(|w| w.contains("server-only")));
+    }
+
+    // ---- v0.33.0 P0: the input classifier, one small shape per class ----
+
+    fn client(ctor: &str, writes: &[(&str, Val)]) -> ClassArm {
+        ClassArm {
+            ctor: ctor.into(),
+            fields: writes
+                .iter()
+                .map(|(f, v)| (f.to_string(), v.clone()))
+                .collect(),
+            ..ClassArm::default()
+        }
+    }
+
+    fn arg(ctor: &str, pos: usize) -> Val {
+        Val::root(Root::Arg(ctor.into(), pos))
+    }
+
+    /// One route `Use` that reads `field`, plus the given client arms.
+    fn shape(field: &str, arms: Vec<ClassArm>) -> ClassInput {
+        ClassInput {
+            model_fields: vec![field.into(), "other".into()],
+            routes: vec![arm("Use", &[field], &[], &[])],
+            server_writers: vec![TrustWriter {
+                ctor: "Use".into(),
+                ..TrustWriter::default()
+            }],
+            arms,
+            read: true,
+            ..ClassInput::default()
+        }
+    }
+
+    fn class_of(c: &Classes, field: &str) -> InputClass {
+        c.fields.iter().find(|f| f.field == field).unwrap().class
+    }
+
+    #[test]
+    fn raw_input_is_free() {
+        let mut i = shape(
+            "draft",
+            vec![client("Typed", &[("draft", arg("Typed", 0))])],
+        );
+        i.arity.insert("Typed".into(), 1);
+        i.sites.insert(
+            "Typed".into(),
+            vec![vec![Val::root(Root::Event(EventKind::Input))]],
+        );
+        assert_eq!(class_of(&classify(&i), "draft"), InputClass::Free);
+        // A literal cover of the type is free too.
+        let mut i = shape(
+            "on",
+            vec![
+                client("Yes", &[("on", Val::lit("Bool.True".into()))]),
+                client("No", &[("on", Val::lit("Bool.False".into()))]),
+            ],
+        );
+        i.covers.insert(
+            "Bool".into(),
+            BTreeSet::from(["Bool.False".to_string(), "Bool.True".to_string()]),
+        );
+        assert_eq!(class_of(&classify(&i), "on"), InputClass::Free);
+    }
+
+    #[test]
+    fn a_server_write_or_a_stored_server_value_is_signed() {
+        let mut i = shape("owner", vec![]);
+        i.server_writers.push(TrustWriter {
+            ctor: "Load".into(),
+            writes: vec!["owner".into()],
+            ..TrustWriter::default()
+        });
+        assert_eq!(class_of(&classify(&i), "owner"), InputClass::Signed);
+        // A result arm that stores the server's value as is.
+        let mut i = shape(
+            "plan",
+            vec![client("Loaded", &[("plan", arg("Loaded", 0))])],
+        );
+        i.storers
+            .insert("Loaded".into(), "receives a server result".into());
+        assert_eq!(class_of(&classify(&i), "plan"), InputClass::Signed);
+    }
+
+    #[test]
+    fn a_rearranged_server_value_is_carried() {
+        // `items = item :: model.items` in a result arm.
+        let v = Val::combine(vec![arg("Got", 0), Val::root(Root::Field("items".into()))]).carried();
+        let mut i = shape("items", vec![client("Got", &[("items", v)])]);
+        i.storers
+            .insert("Got".into(), "receives a server result".into());
+        let c = classify(&i);
+        assert_eq!(class_of(&c, "items"), InputClass::Carried);
+        // A Msg argument built in the view from an element of `items`.
+        i.routes = vec![arm("Delete", &[], &[], &[])];
+        i.arity.insert("Delete".into(), 1);
+        i.sites.insert(
+            "Delete".into(),
+            vec![vec![Val::root(Root::Field("items".into())).carried()]],
+        );
+        let c = classify(&i);
+        assert_eq!(c.args.len(), 1);
+        assert_eq!(c.args[0].class, InputClass::Carried, "{:?}", c.args);
+        assert_eq!(c.witnesses, vec![("Delete".to_string(), 1)]);
+    }
+
+    #[test]
+    fn a_client_computation_is_promoted_and_the_cascade_reaches_a_fixpoint() {
+        // `Bump` computes `count` (read by the server); `Bump` reads `step`,
+        // which `SetStep` computes: both become hold arms.
+        let mut bump = client("Bump", &[("count", Val::computed())]);
+        bump.reads = vec!["step".into()];
+        let set_step = client("SetStep", &[("step", Val::computed())]);
+        let mut i = shape("count", vec![bump, set_step]);
+        i.model_fields.push("step".into());
+        let c = classify(&i);
+        assert_eq!(class_of(&c, "count"), InputClass::Promoted);
+        assert_eq!(c.promoted_first, vec![("Bump".into(), "count".into())]);
+        assert_eq!(
+            c.promoted,
+            vec![
+                ("Bump".to_string(), "count".to_string()),
+                ("SetStep".to_string(), "step".to_string())
+            ]
+        );
+        assert_eq!(class_of(&c, "step"), InputClass::Promoted);
+    }
+
+    #[test]
+    fn an_untraceable_or_client_clock_value_is_unchecked() {
+        let mut i = shape("now", vec![client("Tick", &[("now", arg("Tick", 0))])]);
+        i.arity.insert("Tick".into(), 1);
+        i.sites.insert(
+            "Tick".into(),
+            vec![vec![Val::root(Root::Event(EventKind::Tick))]],
+        );
+        let c = classify(&i);
+        assert_eq!(class_of(&c, "now"), InputClass::Unchecked);
+        assert!(
+            c.fields[0].why[0].contains("client clock"),
+            "{:?}",
+            c.fields
+        );
+        // An arm that rebuilds the model through a helper.
+        let mut reset = client("Reset", &[]);
+        reset.opaque = Some("the model is built by a helper".into());
+        let i = shape("now", vec![reset]);
+        assert_eq!(class_of(&classify(&i), "now"), InputClass::Unchecked);
+    }
+
+    #[test]
+    fn a_literal_a_result_arm_picks_is_not_free() {
+        // `plan = if p == "pro" then Pro else Basic` in a result arm: both
+        // literals of `Plan`, but chosen by the server's answer.
+        let mut v = Val::lit("Main.Plan.Pro".into());
+        v.join(&Val::lit("Main.Plan.Basic".into()));
+        let mut i = shape("plan", vec![client("Loaded", &[("plan", v)])]);
+        i.covers.insert(
+            "Main.Plan".into(),
+            BTreeSet::from(["Main.Plan.Basic".to_string(), "Main.Plan.Pro".to_string()]),
+        );
+        i.storers
+            .insert("Loaded".into(), "receives a server result".into());
+        let c = classify(&i);
+        assert_eq!(class_of(&c, "plan"), InputClass::Promoted);
+        assert_eq!(c.promoted, vec![("Loaded".into(), "plan".into())]);
+    }
+
+    #[test]
+    fn a_storer_arm_is_a_writer_of_server_data_for_the_taint_gate() {
+        // Gap 3: `Loaded` (a result arm) writes `owner`; `Rename` reads it.
+        let mut i = input(vec![arm("Rename", &["owner"], &[], &[])]);
+        i.writers.push(TrustWriter {
+            ctor: "Loaded".into(),
+            writes: vec!["owner".into()],
+            stores: Some("receives a server result".into()),
+            ..TrustWriter::default()
+        });
+        let o = check(&i);
+        assert_eq!(o.errors.len(), 1, "{:?}", o.errors);
+        assert!(
+            o.errors[0].contains(
+                "`owner` (written by the client arm `Loaded`, which stores a server value)"
+            ),
+            "{}",
+            o.errors[0]
+        );
     }
 }

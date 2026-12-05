@@ -37,6 +37,9 @@ app =
         }
         |> App.withRpcError onRpcError
         |> App.withPublicRpc [ "Save" ]
+        -- `Saved` stores a server result in `note`, and `Save` writes `note`
+        -- to a file: the arm treats it as untrusted input (v0.33.0 P0).
+        |> App.withClientInput [ "Save" ]
 
 
 main : Task Error ()

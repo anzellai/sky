@@ -28,6 +28,9 @@
 //! (`ty::Typer::body_types`, whose `BodyTypes.exprs` is the same table the
 //! lowerer consumes) — it never re-implements resolution or inference.
 
+mod provenance;
+pub use provenance::{ArmWrites, Provenance};
+
 use base::{DefId, FileId, ModuleId};
 use hir::{Body, Expr, ExprId, LocalDef, LocalId, PatId, Pattern, Res, SkyDb};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -2109,6 +2112,9 @@ pub struct SpaPartitionReport {
     /// client arm). `None` when any of them uses the model opaquely. Feeds
     /// the server-only field warning of the trust gate (#374).
     pub client_model_use: Option<ClientModelUse>,
+    /// v0.33.0 P0: the provenance facts the trust report classifies input
+    /// classes from (design v2). Report only: the split never reads them.
+    pub provenance: Provenance,
 }
 
 /// The model fields client code reads and writes (see
@@ -2466,6 +2472,7 @@ pub fn analyze_checked(
     let mut msg_continuations: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
     let mut quiet_heads: BTreeSet<String> = BTreeSet::new();
     let mut subscriptions_reads: Option<BTreeSet<String>> = None;
+    let mut provenance = Provenance::default();
 
     match update_field {
         UpdateField::Def(update_def) => {
@@ -2522,6 +2529,13 @@ pub fn analyze_checked(
                 msg_continuations = chaining.continuations;
                 quiet_heads = chaining.quiet;
                 subscriptions_reads = subs_def.and_then(|d| helper_readset(db, d, 0, 0));
+                let case_expr = body.root.and_then(|r| {
+                    find_top_case(body, r, &mut Refs::default(), &CollectCtx::default())
+                });
+                let src = db.module_parse(umod).syntax().text().to_string();
+                provenance = provenance::compute(
+                    db, body, &src, case_expr, &branches, view_def, subs_def, &check_ids,
+                );
                 if boxed.is_some() {
                     for b in branches.iter_mut() {
                         if let Some(io) = b.io.as_mut() {
@@ -2650,6 +2664,7 @@ pub fn analyze_checked(
         client_crypto,
         session_state,
         client_model_use,
+        provenance,
     })
 }
 
