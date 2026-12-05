@@ -1,11 +1,8 @@
-# Autonomous goal: Sky v0.32.6 security release (verbatim, set 2026-12-02)
+# Autonomous goal: Sky v0.32.6 security release (set 2026-12-02; the verbatim request is in the private companion)
 
-Branch `fix/v0326-security`, cut from main 8533b8fe0 (v0.32.5). The v0.32.3 to v0.32.5 mandate is complete.
+Branch `fix/v0326-security`, cut from main 8533b8fe0 (v0.32.5).
 
-> Q: Do you want me to plan and run v0.32.6 under the current mandate?
->
-> yes and please fix recommended + whatever you can fix based on your finding. (no need to update [a private WIP app, see the private companion] it's still WIP).
-> but we need the CI built with all the suggested tools in sky repo, so we're definitely moving to extremely safe language + build apps.
+Goal: plan and run v0.32.6. Fix every recommended security finding and whatever else the audit found, and build the CI with all the suggested security tools in the Sky repo.
 
 Added 2026-12-03, after news of AI-found weaknesses in encryption:
 
@@ -15,7 +12,7 @@ Configuration rule (user, binding):
 
 > remember we use withX pattern by default with fallback + env var at last or not at all. so code discovery is explicit rather than implicit
 
-The standing mandate still holds: unattended PIV loops; after the release is verified, merge, tag and redeploy all private apps (one gets a QA deploy only, never a `v*` tag; see the private companion).
+Private context for this goal is in the gitignored companion `.claude/AUTONOMOUS_GOAL.private.md`.
 
 ## The agreed scope
 
