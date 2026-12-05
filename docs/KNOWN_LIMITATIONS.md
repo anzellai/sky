@@ -113,13 +113,22 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
     - **Go code reached through FFI that recurses on its own data.** A `sky
       add` binding's own Go recursion has no guard. The Sky side of a
       callback into Sky code is guarded.
-    - **Targets with no stack measurement.** 32-bit targets, riscv64,
-      ppc64, s390x, loong64 and mips (and a host whose start-up self-test
-      fails, which says so loudly on stderr) keep the depth counters only:
-      a limit of 677,867 levels on a 64-bit target (512 MiB / (528 bytes ×
-      3/2)), 169,466 on a 32-bit one. There a recursion through a function
-      value, a runtime walk of a deep value, or a frame larger than about
-      790 bytes per level can still reach Go's cap.
+    - **A host whose start-up self-test fails.** Every GOARCH Go supports
+      reads the stack bound (`runtime-go/rt/stackhi/stackhi_*.s`; the
+      release job runs it natively on amd64, arm64 and wasm and under
+      qemu-user on riscv64, ppc64le, s390x, loong64, 386 and arm). A host
+      where the start-up self-test still fails says so loudly on stderr and
+      keeps the depth counters only (677,867 levels on a 64-bit target,
+      169,466 on a 32-bit one): there a recursion through a function value,
+      a runtime walk of a deep value, or a frame larger than about 790
+      bytes per level can still reach Go's cap.
+    - **Targets where the runtime does not build or is not tested.** mips,
+      mipsle, mips64, mips64le and big-endian ppc64 build no Sky app: the
+      runtime's SQLite (`modernc.org/sqlite`) has no port for them. On 386
+      and arm the runtime builds and the stack is measured, but Go's `int`
+      (Sky's `Int`) is 32 bits there and the runtime's test suite, which
+      assumes a 64-bit `Int`, does not compile, so those targets are not
+      tested beyond the stack guard.
 
     Cost: one `rt.StackGuard` (about 2 ns) per call of a function or closure
     that calls a function value, so a function that calls its function

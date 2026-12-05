@@ -35,21 +35,27 @@ func Guard() {
 	Host(hi, used)
 }
 
-// UnwindHeadroom is the stack, past the budget, that the code running while a
+// Headroom is the stack, past the budget, that the code running while a
 // panic unwinds may use: a deferred handler (the panic net's log line, a 500
 // answer, a child-process cleanup) runs on top of the frames the panic has
-// not left yet, which are already past the budget.
-const UnwindHeadroom = 32 << 20
+// not left yet, which are already past the budget. The runtime sets it to
+// 1/16 of the Go stack cap (32 MiB of 512 MiB, 8 MiB of the 128 MiB cap on
+// wasm and 32-bit targets), half of the 1/8 the budget leaves, so a handler
+// within it never reaches the cap. Before v0.32.6 it was a fixed 32 MiB, more
+// than the 16 MiB a 128 MiB cap leaves over its budget.
+var Headroom atomic.Uintptr
+
+func init() { Headroom.Store(32 << 20) }
 
 // Over is the slow path of a guard whose stack is past the budget. It raises
 // LimitPanic, except inside a deferred call of a panicking goroutine (the
 // handler that recovers a RecursionLimit runs right at the budget): there it
-// allows UnwindHeadroom more, so the handler can log and answer. The cap
-// (rt: 512 MiB, 64 MiB over the largest budget) is still never reached.
+// allows Headroom more, so the handler can log and answer. The cap (rt: 1/8
+// over the largest budget, twice the headroom) is still never reached.
 //
 //go:noinline
 func Over(used uintptr) {
-	if used <= Budget.Load()+UnwindHeadroom && unwinding() {
+	if used <= Budget.Load()+Headroom.Load() && unwinding() {
 		return
 	}
 	panic(LimitPanic)

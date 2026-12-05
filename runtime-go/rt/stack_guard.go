@@ -33,10 +33,12 @@ package rt
 // TestEveryRuntimeRecursionIsStackGuarded). RecGuard (rec_depth.go) calls it
 // every 64 levels of a counted recursion.
 //
-// A target with no stackhi implementation (32-bit, riscv64, ppc64, s390x,
-// loong64, mips) keeps the depth counters of rec_depth.go with a limit
-// derived from 512 MiB (128 MiB on 32-bit). So does a target whose start-up
-// self-test fails, and it says so loudly on stderr.
+// Every GOARCH Go supports has a stackhi implementation (64-bit, 32-bit and
+// wasm). The cap is 512 MiB on a 64-bit target and 128 MiB on wasm and a
+// 32-bit one (stack_cap_*.go). A target whose start-up self-test fails (or a
+// future GOARCH with no implementation) keeps the depth counters of
+// rec_depth.go with a limit derived from 512 MiB (128 MiB on 32-bit), and it
+// says so loudly on stderr.
 
 import (
 	"fmt"
@@ -84,9 +86,8 @@ func init() {
 	if !stackMeasured {
 		return
 	}
-	if unsafe.Sizeof(uintptr(0)) == 8 {
-		debug.SetMaxStack(stackCapBytes)
-	}
+	debug.SetMaxStack(stackCapBytes)
+	stackhi.Headroom.Store(stackCapBytes / 16)
 	refreshStackBudget()
 }
 

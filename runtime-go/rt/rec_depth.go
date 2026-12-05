@@ -36,9 +36,9 @@ package rt
 //
 // With the stack measured, the depth limit is only an operator bound:
 // SKY_RECURSION_LIMIT may lower it from its ceiling (the byte budget over 16
-// bytes, the smallest frame of any target). On a target with no stack
-// measurement (32-bit, riscv64, ppc64, s390x, loong64, mips, or a failed
-// self-test) the depth limit is the bound:
+// bytes, the smallest frame of any target). On a host with no stack
+// measurement (a failed self-test, or a future GOARCH stackhi does not
+// implement yet) the depth limit is the bound:
 //
 //	limit = fallbackStackBytes / (recursionFrameBytes * 3/2)
 //

@@ -494,14 +494,18 @@ one. `docs/security/README.md` lists every default.
   a recursion through `List.map`, `Maybe.map`, a function parameter or a
   record of functions, a heavy frame, and `==`, `Json.encode` or a view render
   of a value a fold built deep are all bounded. A handler that recovers the
-  panic may use 32 MiB more while the panic unwinds, so the panic net can log
-  and answer. To know whether a panic unwinds, the guard looks for it in the
+  panic may use 1/16 of the cap more while the panic unwinds (32 MiB of 512
+  MiB, 8 MiB of 128 MiB), so the panic net can log and answer and still stays
+  under the cap. To know whether a panic unwinds, the guard looks for it in the
   newest 4,096 frames, in one pass: a look over the whole stack in chunks was
   quadratic in the depth, and the refusal of a recursion of small frames took
   minutes (`TestARefusalOfManySmallFramesIsQuickAndHandlersKeepHeadroom`). A self-test at start checks the measurement; if it fails, the
   process says so on stderr and keeps the depth counters (512 MiB / (528 ×
-  3/2) = 677,867 levels; 32-bit and other targets with no stack measurement
-  do the same). On wasm every Go call is also a call of the JS engine,
+  3/2) = 677,867 levels). Every GOARCH Go supports has the measurement:
+  amd64 and 386 read the goroutine from thread-local storage, arm, arm64,
+  riscv64, ppc64, s390x, loong64, mips and mips64 from the g register
+  (`runtime-go/rt/stackhi/stackhi_*.s`). A 32-bit target has a 128 MiB cap
+  (budget 112 MiB) like wasm. On wasm every Go call is also a call of the JS engine,
   whose own stack is far smaller (about 1 MiB in a browser) and ends a deep
   recursion with an unclassified `RangeError`: the guard unwinds the
   engine's stack (a goroutine yield) each time the Go stack grows by 2 KiB,
@@ -521,9 +525,13 @@ one. `docs/security/README.md` lists every default.
   112 MiB), so a runaway recursion in a browser tab is refused before it
   grows memory far enough to end the tab. The release job `gate-recursion-cross-target`
   proves it on linux amd64 and arm64, darwin arm64, windows amd64 and
-  js/wasm under Node, at an 8 MiB and at a browser's 984 KiB engine stack.
-  Residuals: FFI Go code that recurses on its own data, and the targets that
-  keep the depth counters (`docs/KNOWN_LIMITATIONS.md` #11). Cost (go test -bench, darwin/arm64,
+  js/wasm under Node, at an 8 MiB and at a browser's 984 KiB engine stack,
+  and `gate-recursion-qemu` runs it under qemu-user on linux riscv64,
+  ppc64le, s390x and loong64 (with the runtime's classified-RecursionLimit
+  tests) and 386 and arm (the stackhi tests and a runtime build). The runtime
+  builds for a 32-bit target again: the checked `Int` multiply of this
+  release did not compile where Go's `int` is 32 bits. Residual: FFI Go code
+  that recurses on its own data (`docs/KNOWN_LIMITATIONS.md` #11). Cost (go test -bench, darwin/arm64,
   go1.27, five runs each, before / after): `rt.RecGuard` 0.57 / 0.75 ns, one
   `rt.StackGuard` 2.0 ns; a `List.map` / `List.filter` / `List.foldl`
   pipeline over 100,000 Ints 305 / 305 µs (the list kernels stay inlinable:

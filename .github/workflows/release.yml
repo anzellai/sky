@@ -2812,6 +2812,82 @@ jobs:
           # The runtime itself builds for js/wasm with the guards in place.
           GOOS=js GOARCH=wasm go build ./rt/
 
+  # gate-recursion-qemu (v0.32.6 C4): the stack byte guard reads the goroutine's
+  # stack bound in assembly on every GOARCH (runtime-go/rt/stackhi), so each
+  # one is run, not only cross-compiled. The 64-bit legs run the stackhi tests
+  # and the classified-RecursionLimit tests of the runtime under qemu-user
+  # (binfmt runs the cross-compiled test binaries). The 32-bit legs run the
+  # stackhi tests and build the runtime: the rt test package assumes a 64-bit
+  # Int and does not compile there (docs/KNOWN_LIMITATIONS.md). 386 runs
+  # natively on the amd64 runner. mips, mips64 and big-endian ppc64 are not
+  # legs: the runtime's SQLite (modernc.org/sqlite) has no port for them, so
+  # no Sky app builds there; their stackhi files are vetted below. No compiler
+  # build. qemu runs the deep recursions about 10x slower than a native leg.
+  gate-recursion-qemu:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: riscv64
+            rt: full
+          - goarch: ppc64le
+            rt: full
+          - goarch: s390x
+            rt: full
+          - goarch: loong64
+            rt: full
+          - goarch: '386'
+            rt: build
+          - goarch: arm
+            rt: build
+    name: gate-recursion-qemu (linux-${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Install qemu-user (binfmt)
+        if: matrix.goarch != '386'
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support
+      - name: Gate - RecursionLimit is classified on linux-${{ matrix.goarch }}
+        working-directory: runtime-go
+        shell: bash
+        timeout-minutes: 40
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          go vet ./rt/stackhi/
+          go test -count=1 -timeout 1200s -v ./rt/stackhi/ | tee stackhi.log
+          grep -q -e '--- PASS: TestGuardRaisesPastTheBudgetOnThisTarget' stackhi.log
+          grep -q -e '--- PASS: TestHiMeasuresTheGoroutineStack' stackhi.log
+          go build ./rt/
+          if [ "${{ matrix.rt }}" = full ]; then
+            go test -count=1 -timeout 1800s -v \
+              -run '^(TestStackSelfTestPassesWhereImplemented|TestStackBudgetFor|TestStackGuardRaisesTheClassifiedRecursionLimit|TestRecGuardMeasuresBytesEvery64Levels|TestDeepRecursionInAChildProcessIsClassified|TestEveryRuntimeWalkOfADeepValueIsClassified|TestDebugToStringOfADeepValueIsCutOff|TestAShallowValueWalksUnderTheBudget|TestRecursionLimitIsAClassifiedLoudPanic)$' \
+              ./rt/ | tee recursion.log
+            grep -q -e '--- PASS: TestStackSelfTestPassesWhereImplemented' recursion.log
+            grep -q -e '--- PASS: TestDeepRecursionInAChildProcessIsClassified' recursion.log
+          fi
+          if grep -q -e 'fatal error: stack overflow' -e 'goroutine stack exceeds' ./*.log; then
+            echo "::error::a Go stack overflow reached the log" >&2
+            exit 1
+          fi
+          # The stackhi assembly of the GOARCHes no Sky app can build for
+          # (no SQLite port) still assembles and passes vet.
+          for a in mips mipsle mips64 mips64le ppc64; do
+            GOARCH=$a go vet ./rt/stackhi/
+            GOARCH=$a go test -c -o /dev/null ./rt/stackhi/
+          done
+
   # gate-coerce-floor: the runtime-narrowing census over ALL golden rows. Five
   # rows belong to examples whose generated FFI surface (sky-ffi/, .skydeps/) is
   # .gitignored, so gate-corpus runs coerce-floor with SKY_LIVE_TESTS=skip and
@@ -3098,6 +3174,7 @@ jobs:
       - gate-nix
       - gate-coerce-floor
       - gate-recursion-cross-target
+      - gate-recursion-qemu
       - gate-build-perf
       - gate-build-memory
       - gate-emit-diff
