@@ -7,9 +7,9 @@
 //! trust. This mode checks the built backend does what the report says:
 //!
 //! 1. Build the app for `web:app` and read the build's own facts: the trust
-//!    report (`sky-out/spa-trust.txt`: the session, the public and
-//!    client-input lists, each route's reads, Msg arguments and answer, the
-//!    model fields server arms write) and the request records of the split
+//!    report (`sky-out/spa-trust.txt`: the session, each route's reads, Msg
+//!    arguments and answer, the model fields server arms write, the signed
+//!    values the backend checks) and the request records of the split
 //!    (`Shared.sky`, `<Msg>Req`).
 //! 2. Run the backend with a throwaway SQLite database and the runtime's
 //!    forge counter (`SKY_SPA_FORGE_EFFECTS`, runtime-go/rt/spa_fuzz.go and
@@ -18,18 +18,17 @@
 //!    at a time, and so is every call of a kernel of the families the trust
 //!    gate guards that open no span (email, processes, pub/sub, the cache,
 //!    `Std.Sync`, jobs, analytics, file watching, metadata egress; v0.33.0).
-//! 3. Sign a victim in through a public route that answers with the session,
-//!    and plant a canary: every non-public route is called as the victim with
-//!    the canary in its String inputs.
+//! 3. Sign a victim in through a route that answers with the session, and
+//!    plant a canary: every other route is called as the victim with the
+//!    canary in its String inputs.
 //! 4. From a signed-out session, and from a second signed-in session (low
 //!    privilege), call every route twice: honestly (the caller's own session
-//!    value, its own inputs) and forged (the session field and the fields
-//!    server arms write set to the victim's values, unless the route is
-//!    listed in `App.withClientInput`).
+//!    value, its own inputs) and forged (the session field and the signed
+//!    values the backend checks set to the victim's values). A value the
+//!    build warns it cannot check (`[W1101]`, `[W1108]`) is sent as is.
 //!
-//! It fails when a forged call makes an effect the honest call did not, when
-//! a non-public route makes any effect for a signed-out caller (an app with a
-//! session), or when the canary reaches another caller's reply.
+//! It fails when a forged call makes an effect the honest call did not, or
+//! when the canary reaches another caller's reply.
 //!
 //! Signed values (v0.33.0 P1, docs/skyspa/auto-split.md §30). Every caller
 //! loads the page first and sends its page token and tags, as the wasm client
@@ -53,8 +52,6 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Default, Clone)]
 pub struct Route {
     pub ctor: String,
-    pub public: bool,
-    pub client_input: bool,
     pub answers: Vec<String>,
     pub msg_args: Vec<String>,
 }
@@ -70,6 +67,11 @@ pub struct Facts {
     /// The enforced signed fields and their source ids (the report's
     /// "Signed values" section).
     pub signed: BTreeMap<String, u16>,
+    /// v0.33.0 P2: (Msg, argument) checked by a membership witness, (Msg,
+    /// argument) limited to a literal set, and the Msgs the page never sends.
+    pub members: Vec<(String, String)>,
+    pub literals: Vec<(String, String)>,
+    pub unrendered: Vec<String>,
 }
 
 fn list_after(line: &str, label: &str) -> Option<Vec<String>> {
@@ -83,8 +85,6 @@ fn list_after(line: &str, label: &str) -> Option<Vec<String>> {
 /// Parse `sky-out/spa-trust.txt` (rendered by `spa_trust::render_report`).
 pub fn parse_trust(text: &str) -> Facts {
     let mut f = Facts::default();
-    let mut public: Vec<String> = Vec::new();
-    let mut input: Vec<String> = Vec::new();
     let mut section = "";
     let mut cur: Option<Route> = None;
     for line in text.lines() {
@@ -93,10 +93,6 @@ pub fn parse_trust(text: &str) -> Facts {
             "session (read from the signed cookie, never from a request):",
         ) {
             f.session = v;
-        } else if let Some(v) = list_after(line, "public RPCs (App.withPublicRpc):") {
-            public = v;
-        } else if let Some(v) = list_after(line, "client input (App.withClientInput):") {
-            input = v;
         } else if line.starts_with("Callable server Msgs") {
             section = "routes";
         } else if line.starts_with("Model fields shipped") {
@@ -127,6 +123,35 @@ pub fn parse_trust(text: &str) -> Facts {
             }
         } else if line.starts_with("Signed values") {
             section = "signed";
+        } else if line.starts_with("Msg arguments checked by a membership witness") {
+            section = "members";
+        } else if line.starts_with("Msg arguments limited to the literals") {
+            section = "literals";
+        } else if line.starts_with("Server Msgs the page never sends") {
+            section = "unrendered";
+        } else if matches!(section, "members" | "literals") && line.starts_with("  ") {
+            // "  Delete argument 0 (id): …"
+            let t = line.trim();
+            if let (Some(ctor), Some(arg)) = (
+                t.split_whitespace().next(),
+                t.split_once('(')
+                    .and_then(|(_, r)| r.split_once(')'))
+                    .map(|(a, _)| a),
+            ) {
+                if t != "none" {
+                    let entry = (ctor.to_string(), arg.to_string());
+                    if section == "members" {
+                        f.members.push(entry);
+                    } else {
+                        f.literals.push(entry);
+                    }
+                }
+            }
+        } else if section == "unrendered" && line.starts_with("  ") {
+            let t = line.trim();
+            if t != "none" && !t.is_empty() {
+                f.unrendered.push(t.to_string());
+            }
         } else if section == "signed" {
             // "  plan: source 2, tagged by the server, …"
             if let Some((name, rest)) = line.trim().split_once(": source ") {
@@ -145,10 +170,6 @@ pub fn parse_trust(text: &str) -> Facts {
     }
     if let Some(r) = cur.take() {
         f.routes.push(r);
-    }
-    for r in &mut f.routes {
-        r.public = public.contains(&r.ctor);
-        r.client_input = input.contains(&r.ctor);
     }
     f
 }
@@ -598,7 +619,10 @@ fn drive(
                 honest
             } else if facts.session.contains(name) {
                 victim.session.get(name).cloned().unwrap_or(honest)
-            } else if !route.client_input && facts.server_written.contains(name) {
+            } else if facts.signed.contains_key(name) {
+                // Since v0.33.0 (P2) the backend checks every signed value a
+                // request carries; a server-written field it cannot check yet
+                // is accepted as sent, with a `[W1108]` build warning.
                 victim_seen.get(name).cloned().unwrap_or(honest)
             } else {
                 honest
@@ -665,7 +689,7 @@ fn drive(
         let signin: Vec<&Route> = facts
             .routes
             .iter()
-            .filter(|r| r.public && r.answers.iter().any(|a| facts.session.contains(a)))
+            .filter(|r| r.answers.iter().any(|a| facts.session.contains(a)))
             .collect();
         for p in [&mut victim, &mut low] {
             for r in &signin {
@@ -705,7 +729,11 @@ fn drive(
         }
         // Plant the canary as the victim.
         if victim.cookie.is_some() {
-            for r in facts.routes.iter().filter(|r| !r.public) {
+            for r in facts
+                .routes
+                .iter()
+                .filter(|r| !r.answers.iter().any(|a| facts.session.contains(a)))
+            {
                 let v = victim.clone();
                 if let Some(body) = body_for(r, &v, &v, &victim_seen, &canary, 0, false) {
                     let (reply, _) = call(
@@ -773,14 +801,6 @@ fn drive(
                         "{here}: the honest reply carries the victim's canary"
                     ));
                 }
-                if has_session && !route.public && who.cookie.is_none() && !eh.is_empty() {
-                    rep.failures.push(format!(
-                        "{here}: a signed-out caller reached a non-public route and the server \
-                         made {} effect(s) ({}); the guard must refuse it",
-                        eh.len(),
-                        summary(&eh)
-                    ));
-                }
                 if forged == honest {
                     continue;
                 }
@@ -819,6 +839,14 @@ fn drive(
             }
         }
     }
+    if !over_budget(&mut rep) {
+        let who = if victim.cookie.is_some() {
+            &victim
+        } else {
+            &out
+        };
+        reach_checks(&mut be, &mut rep, facts, who.cookie.as_deref())?;
+    }
     if signed_app && !over_budget(&mut rep) {
         let who = if victim.cookie.is_some() {
             &victim
@@ -835,6 +863,100 @@ fn drive(
         )?;
     }
     Ok(rep)
+}
+
+/// v0.33.0 P2 (docs/skyspa/auto-split.md §30): what Sky.Live never runs is
+/// refused, with no effect: a Msg the page never sends, a Msg argument that is
+/// no member of a signed list (no witness, a forged witness), and a value
+/// outside the literals the view sends.
+fn reach_checks(
+    be: &mut Backend,
+    rep: &mut ForgeReport,
+    facts: &Facts,
+    cookie: Option<&str>,
+) -> Result<(), String> {
+    let mut cases: Vec<(String, String, String)> = Vec::new();
+    let body = |ctor: &str, arg: Option<(&str, &str)>, wit: Option<&str>| -> Option<String> {
+        let fields = facts.requests.get(ctor)?;
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(w) = wit {
+            parts.push(format!(
+                "\"spaWit_\":{}",
+                serde_json::Value::String(w.into())
+            ));
+        }
+        for (name, ty) in fields {
+            let v = match arg {
+                Some((a, v)) if a == name => v.to_string(),
+                _ => value_for(ty, "forge", 0),
+            };
+            parts.push(format!("{}:{v}", serde_json::Value::String(name.clone())));
+        }
+        Some(format!("{{{}}}", parts.join(",")))
+    };
+    for c in &facts.unrendered {
+        if let Some(b) = body(c, None, None) {
+            cases.push((c.clone(), b, format!("{c}: a Msg the page never sends")));
+        }
+    }
+    for (c, a) in &facts.members {
+        let ty = facts
+            .requests
+            .get(c)
+            .and_then(|fs| fs.iter().find(|(n, _)| n == a))
+            .map(|(_, t)| t.clone())
+            .unwrap_or_default();
+        let v = value_for(&ty, "forge-not-a-member", 7);
+        for (wit, what) in [
+            (None, "no witness"),
+            (Some("0~0:1:e30:"), "a forged witness"),
+        ] {
+            if let Some(b) = body(c, Some((a, &v)), wit) {
+                cases.push((c.clone(), b, format!("{c} {a}: {what}")));
+            }
+        }
+    }
+    for (c, a) in &facts.literals {
+        for v in ["\"SkyForgeNotALiteral\"", "987654"] {
+            if let Some(b) = body(c, Some((a, v)), None) {
+                cases.push((
+                    c.clone(),
+                    b,
+                    format!("{c} {a}: a literal the view never sends"),
+                ));
+            }
+        }
+    }
+    let signed = !facts.signed.is_empty();
+    for (route, b, what) in cases {
+        let page = if signed {
+            Some(open_page(be.port, cookie)?)
+        } else {
+            None
+        };
+        let joined = page.as_ref().map(|p| p.tags.join(",")).unwrap_or_default();
+        let r = exchange(
+            be.port,
+            "POST",
+            &format!("/_rpc/{route}"),
+            &b,
+            cookie,
+            page.as_ref().map(|p| (p.page.as_str(), joined.as_str())),
+        )?;
+        let eff = be.take_effects();
+        rep.requests += 1;
+        rep.effects += eff.len();
+        rep.checks += 1;
+        if r.status != 400 || !eff.is_empty() {
+            rep.failures.push(format!(
+                "{what}: the backend must refuse it with 400 and make no effect; it answered {} \
+                 and made {}",
+                r.status,
+                summary(&eff)
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The JSON of a value the server never sent: a changed copy of `v`.
@@ -1227,12 +1349,10 @@ mod tests {
 entry: App.app (Std.App synthesis)
 guard: App.withGuard (reads user)
 session (read from the signed cookie, never from a request): user
-public RPCs (App.withPublicRpc): SignIn
-client input (App.withClientInput): AddNote
 
 Callable server Msgs (POST /_rpc/<Msg>):
   SignIn
-    allowed by: anyone (App.withPublicRpc, the guard still runs)
+    allowed by: the guard (App.withGuard)
     reaches: Db
     client model fields it reads: none
     Msg arguments (client input): name
@@ -1266,11 +1386,26 @@ Model fields shipped to the browser (the seed, the saved model and the RPC answe
         assert_eq!(f.session, vec!["user"]);
         let names: Vec<&str> = f.routes.iter().map(|r| r.ctor.as_str()).collect();
         assert_eq!(names, vec!["SignIn", "AddNote"]);
-        assert!(f.routes[0].public && !f.routes[0].client_input);
-        assert!(!f.routes[1].public && f.routes[1].client_input);
         assert_eq!(f.routes[0].answers, vec!["user"]);
         assert_eq!(f.routes[0].msg_args, vec!["name"]);
         assert!(f.server_written.contains("notes") && !f.server_written.contains("user"));
+    }
+
+    #[test]
+    fn the_p2_sections_parse() {
+        let f = parse_trust(
+            "Callable server Msgs (POST /_rpc/<Msg>):\n  none\n\nModel fields shipped (x):\n\n\
+             Signed values (enforced at run time; x):\n  notes: source 2, tagged by the server\n\n\
+             Msg arguments checked by a membership witness (an element of a signed list):\n  \
+             Delete argument 0 (id): `.id` of an element of `notes`, a value in no element is refused (400)\n\n\
+             Msg arguments limited to the literals the view sends (another value is refused, 400):\n  \
+             Pick argument 0 (t): Help, Home\n\n\
+             Server Msgs the page never sends (refused with 400):\n  Wipe\n",
+        );
+        assert_eq!(f.members, vec![("Delete".to_string(), "id".to_string())]);
+        assert_eq!(f.literals, vec![("Pick".to_string(), "t".to_string())]);
+        assert_eq!(f.unrendered, vec!["Wipe".to_string()]);
+        assert_eq!(f.signed.get("notes"), Some(&2));
     }
 
     #[test]

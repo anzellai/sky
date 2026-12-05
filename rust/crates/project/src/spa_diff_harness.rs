@@ -974,6 +974,7 @@ mod tests {
             session_state: None,
             client_model_use: None,
             provenance: Default::default(),
+            promoted: Default::default(),
         }
     }
     fn io_args(args: &[&str]) -> BranchIo {

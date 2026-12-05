@@ -109,7 +109,6 @@ app =
         , view = view
         , subscriptions = subscriptions
         }
-        |> App.withPublicRpc [ "DoFlag", "DoPaste", "DoTip", "DoToggle" ]
 
 
 main : Task Error ()

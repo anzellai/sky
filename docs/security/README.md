@@ -16,9 +16,10 @@ default configuration of a web app is the safe one.
 - **Every client.** A browser, a script or a bot can send any request to any
   route, with any body, any header and any cookie it holds. A Sky.Spa client
   runs in the user's browser, so its model, its Msgs and its `/_rpc/<Msg>`
-  calls are client input. The build makes every server arm say who may call
-  it (`App.withGuard`, `App.withPublicRpc`) and which client fields it trusts
-  (`App.withSession`, `App.withClientInput`).
+  calls are client input. The backend refuses what the page could not have
+  sent (a forged server value, an id in no element of a list it sent, a
+  literal the view never sends, a Msg nothing builds), with no builder
+  (`docs/skyspa/auto-split.md` §30).
 - **Other sites in the same browser.** A page on another origin can make the
   visitor's browser send requests with the visitor's cookies, frame the app,
   or load its scripts. Sky refuses cross-site cookie requests to API routes,
@@ -158,9 +159,9 @@ is ignored and logged).
 
 | Setting | Builder | Env fallback | Default |
 |---|---|---|---|
-| Who may call a server arm | `App.withGuard guard`, `App.withPublicRpc [ "Msg" ]` | none | the build fails for an arm that reaches the database, a secret, `Std.Auth`, server-side `Http` or a server file with neither |
+| Who may call a server arm | `App.withGuard guard` | none | the backend runs only a Msg the page can send, with checked values; an arm that reaches a server effect with no guard warns `[W1100]` |
 | Which model field is the signed session | `App.withSession "field"` | none | the field of type `Session` / `Maybe Session`. A session that no server arm writes is refused |
-| Server-written fields a client sends back | `App.withClientInput [ "Msg" ]` | none | the build fails until each reading arm is declared |
+| Server-written fields a client sends back | none | none | refused unless the server sent them (signed values, membership witnesses; `[W1101]` / `[W1108]` for what the build cannot check) |
 | Error text sent to the client | `App.withRpcErrorDetail` (code only) | none | production sends `internal error (ref <id>)` for `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable` and `Unexpected` |
 | Server-only data for a session | `App.withSessionState (Session.state codec fresh)`, `Session.withMaxBytes` | lower-only: `SKY_SESSION_STATE_MAX_BYTES` | none declared. With it: one record per session in the session store, never on the wire (`[E2020]`), 16 KiB, deleted at sign-out, fails closed when the store is down |
 

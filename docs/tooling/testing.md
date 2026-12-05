@@ -599,18 +599,17 @@ an arm that reaches a server secret, `System` or `Crypto` counts too, v0.33.0)
 `SKY_SPA_FORGE_EFFECTS` names, which `sky fuzz` sets; an internal handoff, not
 a setting). Then:
 
-1. It signs a victim in through a public route that answers with the session,
-   and plants a canary: each non-public route is called as the victim with the
-   canary in its `String` inputs.
+1. It signs a victim in through a route that answers with the session, and
+   plants a canary: each other route is called as the victim with the canary
+   in its `String` inputs.
 2. From a signed-out session, and from a second signed-in session, it calls
    every route twice: honestly (the caller's own session value and inputs) and
-   forged (the session field, and the fields server arms write, set to the
-   victim's values; the second set is left alone for a Msg in
-   `App.withClientInput`).
+   forged (the session field, and the signed values the backend checks, set to
+   the victim's values; a value the build warns it cannot check is sent as
+   is).
 
-It fails when a forged call makes an effect the honest call did not, when a
-non-public route makes any effect for a signed-out caller (an app with a
-session), or when the canary reaches another caller's reply. An app with no
+It fails when a forged call makes an effect the honest call did not, or when
+the canary reaches another caller's reply. An app with no
 session shares its data by design, so it gets the forged-versus-honest
 comparison only. A sign-in that needs a real password cannot be done by the
 forge, which says so in a note.

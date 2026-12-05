@@ -48,6 +48,199 @@ pub(crate) struct SignedPlan {
     /// `true` when every Msg constructor has an arm in `storer_arms` (no
     /// catch-all is needed).
     pub storers_exhaustive: bool,
+    /// v0.33.0 P2: the server Msgs nothing in the app builds. The backend
+    /// refuses each with 400 and runs no arm (the client never sends one).
+    pub unrendered: BTreeSet<String>,
+    /// v0.33.0 P2: the Msg arguments a membership witness checks (the view
+    /// copies each out of an element of an enforced signed list).
+    pub members: Vec<Member>,
+    /// v0.33.0 P2: the Msg arguments the view builds only from a part of
+    /// their type's literals (`Pick Home`, `Pick Help` of `Home | Help |
+    /// Admin`). The backend refuses any other value (400).
+    pub literal_sets: Vec<LiteralSet>,
+}
+
+/// One Msg argument the view builds from a part of its type's literals.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LiteralSet {
+    pub ctor: String,
+    pub pos: usize,
+    pub binder: String,
+    /// Each literal as a backend expression (`Home`, `3`, `True`).
+    pub values: Vec<String>,
+}
+
+/// The Msg arguments the view builds from a part of their type's literals
+/// only, in a Msg nothing else builds, each literal written as the backend
+/// can name it (a number, `True` / `False`, a plain string, a constructor of a
+/// type the entry module declares). Any other partial set is accepted as sent
+/// (`[W1101]`).
+pub(crate) fn literal_sets(
+    report: &SpaPartitionReport,
+    classes: &Classes,
+    built: &BTreeMap<String, BTreeSet<base::DefId>>,
+    entry_module: &str,
+) -> Vec<LiteralSet> {
+    let p = &report.provenance;
+    let mut out = Vec::new();
+    for a in classes
+        .args
+        .iter()
+        .filter(|a| a.class == InputClass::Unchecked)
+    {
+        let only_view = built
+            .get(&a.ctor)
+            .is_some_and(|ds| !ds.is_empty() && ds.iter().all(|d| p.view_defs.contains(d)));
+        if !only_view || a.names.len() != 1 {
+            continue;
+        }
+        let Some(sites) = p.sites.get(&a.ctor).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let mut lits: BTreeSet<String> = BTreeSet::new();
+        let mut ok = true;
+        for site in sites {
+            match site.get(a.pos) {
+                Some(v)
+                    if !v.lits.is_empty()
+                        && v.roots.is_empty()
+                        && !v.computed
+                        && v.opaque.is_none() =>
+                {
+                    lits.extend(v.lits.iter().cloned());
+                }
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let values: Option<Vec<String>> = lits
+            .iter()
+            .map(|l| backend_literal(l, entry_module))
+            .collect();
+        let Some(values) = values else {
+            continue;
+        };
+        out.push(LiteralSet {
+            ctor: a.ctor.clone(),
+            pos: a.pos,
+            binder: a.names[0].clone(),
+            values,
+        });
+    }
+    out
+}
+
+/// A provenance literal (`Int.3`, `Bool.True`, `String."x"`, `Main.Tab.Home`)
+/// as an expression of the generated backend, when it can name it.
+fn backend_literal(l: &str, entry_module: &str) -> Option<String> {
+    if let Some(n) = l.strip_prefix("Int.") {
+        return n.parse::<i64>().ok().map(|n| n.to_string());
+    }
+    if let Some(b) = l.strip_prefix("Bool.") {
+        return matches!(b, "True" | "False").then(|| b.to_string());
+    }
+    if let Some(q) = l.strip_prefix("String.") {
+        let inner = q.strip_prefix('"')?.strip_suffix('"')?;
+        return inner
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " -_.:/@".contains(c))
+            .then(|| format!("\"{inner}\""));
+    }
+    let (ty_path, ctor) = l.rsplit_once('.')?;
+    let (module, _ty) = ty_path.rsplit_once('.')?;
+    (module == entry_module
+        && ctor.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && ctor.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    .then(|| ctor.to_string())
+}
+
+/// One Msg argument checked by a membership witness (spa_witness.go).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Member {
+    /// The Msg constructor and the argument position.
+    pub ctor: String,
+    pub pos: usize,
+    /// The argument's binder in the arm's pattern.
+    pub binder: String,
+    /// The signed list and its source id.
+    pub field: String,
+    pub id: u16,
+    /// The dotted field path inside an element ("" for the element).
+    pub path: String,
+}
+
+/// The Msg arguments a membership witness checks: an argument the view builds
+/// only as a projection of an element of an enforced signed list (`Delete
+/// note.id` for each `note` of `model.notes`), at one path, in a Msg nothing
+/// but the view and subscriptions build, with a plain name in the arm's
+/// pattern. Any other carried argument is accepted as sent and named in the
+/// trust report.
+pub(crate) fn members(
+    report: &SpaPartitionReport,
+    classes: &Classes,
+    plan: &SignedPlan,
+    built: &BTreeMap<String, BTreeSet<base::DefId>>,
+) -> Vec<Member> {
+    let p = &report.provenance;
+    let mut out = Vec::new();
+    for a in classes
+        .args
+        .iter()
+        .filter(|a| a.class == InputClass::Carried)
+    {
+        // Built only where the walk recorded its sites.
+        let only_view = built
+            .get(&a.ctor)
+            .is_some_and(|ds| !ds.is_empty() && ds.iter().all(|d| p.view_defs.contains(d)));
+        if !only_view || a.names.len() != 1 {
+            continue;
+        }
+        let Some(sites) = p.sites.get(&a.ctor) else {
+            continue;
+        };
+        let mut path: Option<(String, Vec<String>)> = None;
+        let mut ok = !sites.is_empty();
+        for site in sites {
+            let Some(v) = site.get(a.pos) else {
+                ok = false;
+                break;
+            };
+            let exact = v.lits.is_empty()
+                && !v.computed
+                && v.opaque.is_none()
+                && v.roots.len() == 1
+                && v.path.as_ref().is_some_and(|(f, steps)| {
+                    v.roots.contains(&crate::spa_trust::Root::Field(f.clone()))
+                        && steps.first().map(String::as_str) == Some("*")
+                        && !steps[1..].iter().any(|s| s == "*")
+                });
+            if !exact || (path.is_some() && path != v.path) {
+                ok = false;
+                break;
+            }
+            path = v.path.clone();
+        }
+        let Some((field, steps)) = path.filter(|_| ok) else {
+            continue;
+        };
+        let Some(id) = plan.id(&field) else {
+            continue;
+        };
+        out.push(Member {
+            ctor: a.ctor.clone(),
+            pos: a.pos,
+            binder: a.names[0].clone(),
+            field,
+            id,
+            path: steps[1..].join("."),
+        });
+    }
+    out
 }
 
 impl SignedPlan {
@@ -70,6 +263,30 @@ impl SignedPlan {
         self.fields.get(field).copied()
     }
 
+    /// The build warnings: one `[W1108]` per signed field the backend does not
+    /// check yet, with why.
+    pub fn warnings(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .unrendered
+            .iter()
+            .map(|c| {
+                format!(
+                    "[W1106] the server Msg `{c}` is built nowhere in the app (no view, \
+                     subscription, hook or command makes it), so the page never sends it. \
+                     The backend refuses `POST /_rpc/{c}` with 400 and does not run its arm"
+                )
+            })
+            .collect();
+        out.extend(self.not_enforced.iter().map(|(f, why)| {
+            format!(
+                "[W1108] the server reads the model field `{f}`, which only server code \
+                 fills, but the backend cannot check it yet: {why}. It accepts the value the \
+                 request carries"
+            )
+        }));
+        out
+    }
+
     /// The trust report section.
     pub fn render(&self) -> String {
         let mut o = String::from(
@@ -87,6 +304,43 @@ impl SignedPlan {
         }
         for (f, why) in &self.not_enforced {
             o.push_str(&format!("  {f}: not enforced yet ({why})\n"));
+        }
+        o.push_str(
+            "\nMsg arguments checked by a membership witness (an element of a signed list):\n",
+        );
+        if self.members.is_empty() {
+            o.push_str("  none\n");
+        }
+        for m in &self.members {
+            let at = if m.path.is_empty() {
+                "an element".to_string()
+            } else {
+                format!("`.{}` of an element", m.path)
+            };
+            o.push_str(&format!(
+                "  {} argument {} ({}): {at} of `{}`, a value in no element is refused (400)\n",
+                m.ctor, m.pos, m.binder, m.field
+            ));
+        }
+        o.push_str("\nMsg arguments limited to the literals the view sends (another value is refused, 400):\n");
+        if self.literal_sets.is_empty() {
+            o.push_str("  none\n");
+        }
+        for l in &self.literal_sets {
+            o.push_str(&format!(
+                "  {} argument {} ({}): {}\n",
+                l.ctor,
+                l.pos,
+                l.binder,
+                l.values.join(", ")
+            ));
+        }
+        o.push_str("\nServer Msgs the page never sends (refused with 400):\n");
+        if self.unrendered.is_empty() {
+            o.push_str("  none\n");
+        }
+        for c in &self.unrendered {
+            o.push_str(&format!("  {c}\n"));
         }
         o
     }
@@ -154,6 +408,29 @@ pub(crate) fn check_entry(id: u16, expr: &str, init_expr: &str) -> String {
     )
 }
 
+/// One witness check entry: "<id> <root the witness proves> <init root>".
+pub(crate) fn witness_entry(m: &Member, arg: &str, init_expr: &str) -> String {
+    format!(
+        "\"{id} \" ++ spaTrustWitnessRoot_ req.body {pos} \"{path}\" (SpaCodec_.toJson (SpaCodec_.auto ({arg})) ({arg})) ++ \" \" ++ {init}",
+        id = m.id,
+        pos = m.pos,
+        path = m.path,
+        init = root(init_expr),
+    )
+}
+
+/// The witness the client sends for one member argument, in the RPC URL's
+/// fragment: `<pos>~<witness>` (spa_witness.go). `model` is the model the
+/// arm runs on.
+pub(crate) fn witness_url_part(m: &Member, model: &str, arg: &str) -> String {
+    let list = format!("{model}.{}", m.field);
+    format!(
+        "\"{pos}~\" ++ SpaLib_.trustWitness (SpaCodec_.toJson (SpaCodec_.auto ({list})) (SpaError_.redactAllForClient ({list}))) \"{path}\" (SpaCodec_.toJson (SpaCodec_.auto ({arg})) ({arg}))",
+        pos = m.pos,
+        path = m.path,
+    )
+}
+
 /// The kernel aliases the generated backend calls.
 pub(crate) const KERNELS: &str = "\
 -- Signed values (docs/skyspa/auto-split.md §30, runtime-go/rt/spa_trust.go):\n\
@@ -174,7 +451,10 @@ spaTrustIssue_ =\n\
 \x20   SpaFfi_.kernel \"Spa_trustIssue\"\n\n\n\
 spaTrustSeed_ : SpaServer_.Request -> List String -> String\n\
 spaTrustSeed_ =\n\
-\x20   SpaFfi_.kernel \"Spa_trustSeed\"\n\n\n";
+\x20   SpaFfi_.kernel \"Spa_trustSeed\"\n\n\n\
+spaTrustWitnessRoot_ : String -> Int -> String -> String -> String\n\
+spaTrustWitnessRoot_ =\n\
+\x20   SpaFfi_.kernel \"Spa_trustWitnessRoot\"\n\n\n";
 
 fn tail(name: &str) -> String {
     name.rsplit('.').next().unwrap_or(name).to_string()

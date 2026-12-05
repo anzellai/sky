@@ -419,8 +419,7 @@ Each security setting is a builder in code (v0.33.0). No setting has a
 | `App.withFrameAncestors [ "'self'" ]` | Who may show the app in a frame (default `'self'`). `[]` allows no frame. Another origin also makes the session cookies `SameSite=None`. Code only. |
 | `App.withConsoleEmbedOrigin origin` | The one origin that may show the Sky Console in a frame. Code only: `SKY_CONSOLE_EMBED_ORIGIN` is not read. |
 | `App.withSession "session"` | The model field that holds the signed-in session (`web:app`). |
-| `App.withPublicRpc [ "SignIn" ]` | The Msgs a `web:app` client may send with no session. |
-| `App.withClientInput [ "QueryChanged" ]` | The Msgs whose payload is untrusted client input. |
+| `App.withPublicRpc`, `App.withClientInput` | Deprecated since v0.33.0, no effect (`[W1105]`): a `web:app` backend checks each request itself (`docs/skyspa/auto-split.md` §30). |
 | `App.withRpcErrorDetail` | Send the full server error text to the client. Use it only while you debug. |
 | `App.withEventRate { perSecond = 20, burst = 60 }` | The events one session may send (default 300 per second, bursts of 600). More get `429`. |
 | `App.withMaxSessions n` | The most live sessions in the memory store (default 100000). At the limit a new visitor takes the place of the session idle the longest, and gets `503` only when no session is idle. |

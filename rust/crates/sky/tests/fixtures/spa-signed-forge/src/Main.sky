@@ -1,9 +1,9 @@
 module Main exposing (main)
 
 -- Sky.Spa signed values (docs/skyspa/auto-split.md §30): `plan` and `tier`
--- are written by server arms only and read by `Export` on the server, which
--- is listed in `App.withClientInput` (the attack-2 shape of the trust
--- review). The backend tags each value it sends and refuses a forged one.
+-- are written by server arms only and read by `Export` on the server (the
+-- attack-2 shape of the trust review). The backend tags each value it sends
+-- and refuses a forged one.
 -- Used by rust/crates/sky/tests/spa_signed_flow.rs and the `spa-forge`
 -- harness gate (`sky fuzz --forge` checks every tag mutation).
 
@@ -107,7 +107,4 @@ main =
         }
         |> App.withNotFound ()
         |> App.withSession "user"
-        |> App.withPublicRpc [ "LogIn", "Upgrade", "Downgrade", "Export" ]
-        -- The attack-2 shape: the build-time gate is silenced for Export.
-        |> App.withClientInput [ "Export" ]
         |> App.run

@@ -646,17 +646,16 @@ withSessionState _ cfg =
     withSecuritySetting_ "sessionState" "on" cfg
 
 
--- | The `Msg` constructors a client may send with no session
--- (`App.withPublicRpc`).
+-- | Deprecated since v0.33.0, no effect (`App.withPublicRpc`, `[W1105]`).
 withPublicRpc : List String -> AppConfig model msg -> AppConfig model msg
-withPublicRpc names cfg =
-    withSecuritySetting_ "publicRpc" (String.join "\n" names) cfg
+withPublicRpc _ cfg =
+    cfg
 
 
--- | The `Msg` constructors that carry client input (`App.withClientInput`).
+-- | Deprecated since v0.33.0, no effect (`App.withClientInput`, `[W1105]`).
 withClientInput : List String -> AppConfig model msg -> AppConfig model msg
-withClientInput names cfg =
-    withSecuritySetting_ "clientInput" (String.join "\n" names) cfg
+withClientInput _ cfg =
+    cfg
 
 
 -- | Send the full text of a server error to the client

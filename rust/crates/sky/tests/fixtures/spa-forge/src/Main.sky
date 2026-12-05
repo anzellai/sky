@@ -116,8 +116,6 @@ app =
         |> App.withNotFound ()
         |> App.withGuard guard
         |> App.withSession "user"
-        |> App.withPublicRpc [ "SignIn" ]
-        |> App.withClientInput [ "AddNote" ]
 
 
 main =

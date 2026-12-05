@@ -1,16 +1,23 @@
-//! v0.33.0 P10b: the Sky.Spa authorisation and taint gates
-//! (docs/skyspa/auto-split.md §7) and the trust report.
+//! v0.33.0: the Sky.Spa trust checks (docs/skyspa/auto-split.md §7, §30)
+//! and the trust report.
+//!
+//! An app that builds for Sky.Live builds for `web:app` with no extra
+//! builder: no trust check fails the build (P2).
 //!
 //! * A callable server arm that reaches the database, a server secret,
-//!   `Std.Auth` or server-side `Http` needs `App.withGuard`, or its Msg in
-//!   `App.withPublicRpc`. Else the build fails, naming the Msg, the effect and
-//!   the two fixes.
-//! * A model field a server arm reads arrives from the client's request. When
-//!   a server arm writes it, or it has the session's identity type, it must be
-//!   the declared session (`App.withSession`) or the reading arm must be in
-//!   `App.withClientInput`. Else the build fails, naming the field and the arm.
+//!   `Std.Auth`, server-side `Http`, email or server files with no
+//!   `App.withGuard` builds with the warning `[W1100]`.
+//! * A model field a server arm reads arrives from the client's request. A
+//!   field only server code fills is a signed value the backend checks at
+//!   run time (§30). A field of the session's identity type that only client
+//!   code writes warns `[W1102]`; a declared session no server arm writes
+//!   warns `[W1104]`.
+//! * `App.withPublicRpc` and `App.withClientInput` are no-ops that warn
+//!   `[W1105]`.
+//! * A client arm that computes a value a server arm reads is promoted: it
+//!   runs on the server, on verified values, as Sky.Live runs it.
 //! * The split writes `sky-out/spa-trust.txt`: per arm the client fields it
-//!   trusts, the callable Msgs, and the model fields shipped to the browser.
+//!   reads, the callable Msgs, and the model fields shipped to the browser.
 //!
 //! The tests run `sky spa-split` only (no `go build`), so they need no Go
 //! toolchain.
@@ -77,11 +84,12 @@ fn passes(tag: &str, src: &str) -> PathBuf {
     dir
 }
 
-fn fails(tag: &str, src: &str) -> String {
+/// The split passes; its output.
+fn warns(tag: &str, src: &str) -> String {
     let dir = project(tag, src);
     let o = split(&dir);
     let t = text(&o);
-    assert!(!o.status.success(), "{tag}: the split must fail:\n{t}");
+    assert!(o.status.success(), "{tag}: the split must pass:\n{t}");
     let _ = std::fs::remove_dir_all(&dir);
     t
 }
@@ -237,160 +245,96 @@ main =
 }
 
 #[test]
-fn an_unguarded_http_arm_fails_naming_the_msg_the_effect_and_both_fixes() {
-    let t = fails("authz", &app(&["Fetch"], ""));
+fn an_unguarded_http_arm_builds_and_warns_w1100() {
+    let t = warns("authz", &app(&["Fetch"], ""));
     assert!(
-        t.contains("the server arm `Fetch` reaches server-side Http"),
+        t.contains("[W1100] the server arm `Fetch` reaches server-side Http"),
         "{t}"
     );
     assert!(t.contains("|> App.withGuard guard"), "{t}");
-    assert!(t.contains("|> App.withPublicRpc [ \"Fetch\" ]"), "{t}");
+    assert!(!t.contains("withPublicRpc"), "{t}");
 }
 
-/// v0.33.0 P1b part A1: server files are a guarded effect, like the
-/// database. Before, an unguarded arm that read or wrote a server file built
-/// with no error: any client could call it.
+/// Server files, email: guarded effect families. With no guard the arm builds
+/// with `[W1100]`; with a guard the warning goes.
 #[test]
-fn an_unguarded_file_arm_fails_and_a_guard_or_public_listing_builds() {
-    let t = fails("authz-file", &app(&["ReadFile"], ""));
+fn an_unguarded_file_or_email_arm_warns_and_a_guard_does_not() {
+    let t = warns("authz-file", &app(&["ReadFile"], ""));
     assert!(
-        t.contains("the server arm `ReadFile` reaches server files (Std.File)"),
+        t.contains("[W1100] the server arm `ReadFile` reaches server files (Std.File)"),
         "{t}"
     );
-    assert!(t.contains("|> App.withPublicRpc [ \"ReadFile\" ]"), "{t}");
-    let dir = passes(
-        "file-guarded",
-        &app(
-            &["ReadFile", "LogIn"],
-            "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
-        ),
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-    let dir = passes(
-        "file-public",
-        &app(
-            &["ReadFile"],
-            "        |> App.withPublicRpc [ \"ReadFile\" ]\n",
-        ),
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// v0.33.0: the gate guarded a fixed list of families, so an arm that sends
-/// email (or starts a process, publishes, writes the cache, …) built with no
-/// guard and any client could make the server send mail. Every server effect
-/// family is now guarded unless it is a listed exemption.
-#[test]
-fn an_unguarded_email_arm_fails_and_a_guard_builds() {
-    let t = fails("authz-email", &app(&["SendInvite"], ""));
+    let t = warns("authz-email", &app(&["SendInvite"], ""));
     assert!(
-        t.contains("the server arm `SendInvite` reaches email sent with the server's credentials (Std.Email)"),
+        t.contains("[W1100] the server arm `SendInvite` reaches email sent with the server's credentials (Std.Email)"),
         "{t}"
     );
-    assert!(t.contains("|> App.withPublicRpc [ \"SendInvite\" ]"), "{t}");
-    let dir = passes(
-        "email-guarded",
-        &app(
-            &["SendInvite", "LogIn"],
-            "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
-        ),
-    );
-    let _ = std::fs::remove_dir_all(&dir);
+    for (tag, arms) in [
+        ("file-guarded", ["ReadFile", "LogIn"]),
+        ("email-guarded", ["SendInvite", "LogIn"]),
+        ("guarded", ["Fetch", "LogIn"]),
+    ] {
+        let t = warns(
+            tag,
+            &app(
+                &arms,
+                "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
+            ),
+        );
+        assert!(!t.contains("[W1100]"), "{tag}: {t}");
+    }
 }
 
+/// The two v0.33.0 list builders still compile and do nothing (the `[W1105]`
+/// warning comes from the lowering lint, `project/tests/sql_and_hash_lint.rs`).
 #[test]
-fn a_guard_builds() {
-    let dir = passes(
-        "guarded",
+fn the_deprecated_list_builders_build_and_have_no_effect() {
+    let t = warns(
+        "w1105",
         &app(
-            &["Fetch", "LogIn"],
-            "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
+            &["Fetch", "Save"],
+            "        |> App.withPublicRpc [ \"Fetch\", \"NotAMsg\" ]\n        |> App.withClientInput [ \"Save\" ]\n",
         ),
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    // No effect: the unguarded arm still warns.
+    assert!(t.contains("[W1100] the server arm `Fetch`"), "{t}");
 }
 
+/// `user` is written by the server (`LogIn`) and read back by `Delete` from
+/// the request. Before P2 the build failed; now the backend checks the
+/// value's tag (§30): it is a signed value.
 #[test]
-fn a_public_rpc_listing_builds() {
-    let dir = passes(
-        "public",
-        &app(&["Fetch"], "        |> App.withPublicRpc [ \"Fetch\" ]\n"),
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_forged_user_identity_in_a_client_field_fails() {
-    // `user` is written by the server (`LogIn`) and read back by `Delete`
-    // from the request: a client can send any user.
-    let t = fails(
-        "forged",
-        &app(
-            &["LogIn", "Delete"],
-            "        |> App.withPublicRpc [ \"LogIn\", \"Delete\" ]\n",
-        ),
-    );
+fn a_server_written_identity_read_back_is_a_signed_value() {
+    let dir = passes("forged", &app(&["LogIn", "Delete"], ""));
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
     assert!(
-        t.contains("the server arm `Delete` reads model fields from the client's request")
-            && t.contains("`user` (written by the server arm `LogIn`)"),
-        "{t}"
+        report.contains("  user: source ") && report.contains(", tagged by the server"),
+        "{report}"
     );
-    assert!(t.contains("make it the session"), "{t}");
-    // Named as the session, it is read from the signed cookie: it passes.
+    let _ = std::fs::remove_dir_all(&dir);
+    // Named as the session, it is read from the signed cookie.
     let dir = passes(
         "forged-session",
         &app(
             &["LogIn", "Delete"],
-            "        |> App.withPublicRpc [ \"LogIn\", \"Delete\" ]\n        |> App.withSession \"user\"\n",
+            "        |> App.withSession \"user\"\n",
         ),
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn a_client_only_field_passes() {
-    let dir = passes(
-        "client-only",
-        &app(&["Save"], "        |> App.withPublicRpc [ \"Save\" ]\n"),
-    );
-    let _ = std::fs::remove_dir_all(&dir);
+fn a_client_only_field_builds_and_is_not_a_signed_value() {
+    let t = warns("client-only", &app(&["Save"], ""));
+    assert!(!t.contains("[W1108]") && !t.contains("[W1102]"), "{t}");
 }
 
 #[test]
-fn a_server_written_echo_needs_client_input() {
-    let t = fails(
-        "echo",
-        &app(
-            &["Load", "Echo"],
-            "        |> App.withPublicRpc [ \"Load\", \"Echo\" ]\n",
-        ),
-    );
-    assert!(
-        t.contains("the server arm `Echo` reads model fields from the client's request"),
-        "{t}"
-    );
-    assert!(
-        t.contains("`owner` (written by the server arm `Load`)"),
-        "{t}"
-    );
-    assert!(t.contains("|> App.withClientInput [ \"Echo\" ]"), "{t}");
-    let dir = passes(
-        "echo-declared",
-        &app(
-            &["Load", "Echo"],
-            "        |> App.withPublicRpc [ \"Load\", \"Echo\" ]\n        |> App.withClientInput [ \"Echo\" ]\n",
-        ),
-    );
+fn a_server_written_echo_is_a_signed_value() {
+    let dir = passes("echo", &app(&["Load", "Echo"], ""));
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
+    assert!(report.contains("  owner: source "), "{report}");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_name_that_is_not_a_msg_fails() {
-    let t = fails(
-        "typo",
-        &app(&["Fetch"], "        |> App.withPublicRpc [ \"Fecth\" ]\n"),
-    );
-    assert!(t.contains("`App.withPublicRpc` names `Fecth`"), "{t}");
 }
 
 #[test]
@@ -399,7 +343,7 @@ fn the_trust_report_lists_arms_trusted_fields_and_shipped_fields() {
         "report",
         &app(
             &["LogIn", "Load", "Echo", "Save"],
-            "        |> App.withGuard guard\n        |> App.withSession \"user\"\n        |> App.withPublicRpc [ \"LogIn\" ]\n        |> App.withClientInput [ \"Echo\" ]\n",
+            "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
         ),
     );
     let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt"))
@@ -407,9 +351,7 @@ fn the_trust_report_lists_arms_trusted_fields_and_shipped_fields() {
     for want in [
         "guard: App.withGuard (reads user)",
         "session (read from the signed cookie, never from a request): user",
-        "public RPCs (App.withPublicRpc): LogIn",
-        "client input (App.withClientInput): Echo",
-        "  LogIn\n    allowed by: anyone (App.withPublicRpc, the guard still runs)\n",
+        "  LogIn\n    allowed by: the guard (App.withGuard)\n",
         "  Echo\n    allowed by: the guard (App.withGuard)\n",
         "    client model fields it reads: owner\n",
         "  Save\n    allowed by: the guard (App.withGuard)\n",
@@ -421,6 +363,7 @@ fn the_trust_report_lists_arms_trusted_fields_and_shipped_fields() {
     ] {
         assert!(report.contains(want), "missing {want:?} in:\n{report}");
     }
+    assert!(!report.contains("App.withPublicRpc"), "{report}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -511,7 +454,6 @@ app =
         }}
         |> App.withNotFound ()
         |> App.withSession "user"
-        |> App.withPublicRpc [ "Peek" ]
 
 
 main =
@@ -522,30 +464,37 @@ main =
 
 #[test]
 fn a_field_of_the_session_type_is_an_identity_and_another_record_is_not() {
-    let t = fails("identity", &identity_app("nameOf model.viewer"));
-    assert!(t.contains("`viewer` (the session's identity type)"), "{t}");
-    let dir = passes("other-record", &identity_app("skuOf model.pick"));
-    let _ = std::fs::remove_dir_all(&dir);
+    let t = warns("identity", &identity_app("nameOf model.viewer"));
+    assert!(
+        t.contains(
+            "[W1102] the server arm `Peek` reads `viewer`, which has the session's identity type"
+        ),
+        "{t}"
+    );
+    let t = warns("other-record", &identity_app("skuOf model.pick"));
+    assert!(!t.contains("[W1102]"), "{t}");
 }
 
 /// A session that only a client arm writes is not signed into the cookie: the
 /// backend reads it from the request. Before v0.33.0 P15b the report said
 /// "read from the signed cookie" and the guard trusted a forged `user`
-/// (found by `sky fuzz --forge`). The split now refuses the declaration.
+/// (found by `sky fuzz --forge`). The split now warns `[W1104]`.
 #[test]
-fn a_declared_session_no_server_arm_writes_fails() {
+fn a_declared_session_no_server_arm_writes_warns_w1104() {
     let src = app(
         &["Delete"],
         "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
     )
     .replacen(
         "        _ ->\n            ( model, Cmd.none )",
-        "        Noop ->\n            ( { model | user = Just { id = \"me\" } }, Cmd.none )\n\n        _ ->\n            ( model, Cmd.none )",
+        "        Typed s ->\n            ( { model | user = Just { id = s } }, Cmd.none )\n\n        _ ->\n            ( model, Cmd.none )",
         1,
     );
-    let t = fails("unsigned-session", &src);
+    let t = warns("unsigned-session", &src);
     assert!(
-        t.contains("`App.withSession \"user\"` names the session, but no server arm writes `user`"),
+        t.contains(
+            "[W1104] `App.withSession \"user\"` names the session, but no server arm writes `user`"
+        ),
         "{t}"
     );
 }
@@ -630,7 +579,6 @@ app =
         , subscriptions = \_ -> Sub.none
         }}
         |> App.withNotFound ()
-        |> App.withPublicRpc [ "Load", "Export" ]
 {extra}
 
 main =
@@ -639,57 +587,73 @@ main =
     )
 }
 
+/// The attack-2 shape since P2: `Loaded` computes `plan` from the server's
+/// answer, and `Export` reads it. `Loaded` is promoted: it runs on the server,
+/// in the same RPC as `Load`, so `plan` is only ever written by the server and
+/// the backend checks the value `Export` receives (§30). No builder is needed.
 #[test]
-fn a_field_a_result_arm_stores_is_server_data_and_a_server_read_of_it_fails() {
-    let t = fails("gap3-result-arm", &plan_app(true, ""));
-    assert!(
-        t.contains("the server arm `Export` reads model fields from the client's request"),
-        "{t}"
-    );
-    assert!(
-        t.contains("`plan` (written by the client arm `Loaded`, which stores a server value)"),
-        "{t}"
-    );
-    // The documented escape still works: the arm declares it reads `plan` as
-    // untrusted input.
-    let dir = passes(
-        "gap3-declared",
-        &plan_app(true, "        |> App.withClientInput [ \"Export\" ]\n"),
-    );
+fn a_field_a_result_arm_computes_is_promoted_and_then_signed() {
+    let dir = passes("gap3-result-arm", &plan_app(true, ""));
     let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
     assert!(
-        report.contains(
-            "  plan (written by the server: Loaded (a client arm that stores a server value))\n"
-        ),
+        report.contains("    Loaded (promoted): runs on the server (it computes `plan`, which a server arm reads)"),
         "{report}"
     );
+    assert!(report.contains("  plan: source "), "{report}");
     let _ = std::fs::remove_dir_all(&dir);
-    // A stored server value no server arm reads is fine.
+    // A stored server value no server arm reads stays in the client.
     let dir = passes("gap3-unread", &plan_app(false, ""));
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
+    assert!(!report.contains("(promoted)"), "{report}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// v0.33.0 P0: the trust report shows the design v2 input class of every value
-/// a server arm reads, in `spa-trust.txt` and in `spa-trust.json`.
+/// v0.33.0 P0: the trust report shows the input class of every value a
+/// server arm reads, in `spa-trust.txt` and in `spa-trust.json`.
 #[test]
 fn the_trust_report_shows_input_classes() {
-    let dir = passes(
-        "classes",
-        &plan_app(true, "        |> App.withClientInput [ \"Export\" ]\n"),
-    );
+    let dir = passes("classes", &plan_app(true, ""));
     let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
-    assert!(report.contains("Input classes (design v2"), "{report}");
-    // `plan` is a literal the result arm picks from the server's answer
-    // (`if p == "pro" then Pro else Basic`). Both literals of `Plan` appear,
-    // but the server chose them: Promoted, and `Loaded` would become a hold
-    // arm.
-    assert!(report.contains("    plan: Promoted ("), "{report}");
-    assert!(
-        report.contains("    Loaded (client): would become a hold arm (computes `plan`"),
-        "{report}"
-    );
+    assert!(report.contains("Input classes ("), "{report}");
+    assert!(report.contains("    plan: Signed ("), "{report}");
     let json = std::fs::read_to_string(dir.join("sky-out/spa-trust.json")).unwrap();
     assert!(json.contains("\"field\": \"plan\""), "{json}");
     assert!(json.contains("\"counts\""), "{json}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// v0.33.0 P2: a server Msg nothing in the app builds is never sent by the
+/// page (Sky.Live runs only a handler it rendered). The backend refuses it
+/// with 400 and runs no arm, and the build says so (`[W1106]`). A Msg the
+/// view builds keeps its route.
+#[test]
+fn a_server_msg_nothing_builds_is_refused_and_a_rendered_one_is_not() {
+    let src = app(&["Fetch", "Load"], "").replace(
+        "    Ui.column [] [ Ui.text model.note ]",
+        "    Ui.column [] [ Ui.text model.note, Ui.button [] { onPress = Just Load, label = Ui.text \"load\" } ]",
+    );
+    let dir = project("unrendered", &src);
+    let o = split(&dir);
+    let t = text(&o);
+    assert!(o.status.success(), "{t}");
+    assert!(
+        t.contains("[W1106] the server Msg `Fetch` is built nowhere in the app"),
+        "{t}"
+    );
+    assert!(!t.contains("[W1106] the server Msg `Load`"), "{t}");
+    let back = std::fs::read_to_string(dir.join("split-out/backend/src/Main.sky")).unwrap();
+    assert!(
+        back.contains("\"POST /_rpc/Fetch\" spaUnrendered_"),
+        "{back}"
+    );
+    assert!(
+        !back.contains("\"POST /_rpc/Load\" spaUnrendered_"),
+        "{back}"
+    );
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
+    assert!(
+        report.contains("Server Msgs the page never sends (refused with 400):\n  Fetch\n"),
+        "{report}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -88,7 +88,6 @@ app =
         , view = view
         , subscriptions = subscriptions
         }
-        |> App.withPublicRpc [ "Persist" ]
         |> App.withNotFound ()
         |> App.withHead
                (\m ->

@@ -199,6 +199,20 @@ fn lint_sql_and_hashes(body: &Body, defs: &dyn DefLookup, out: &mut Vec<Finding>
     let mut warned: Vec<ExprId> = Vec::new();
     for (id, expr) in body.exprs.iter() {
         if let Expr::Var(_) = expr {
+            if let Some(("Std.App" | "Std.Live", name @ ("withPublicRpc" | "withClientInput"))) =
+                stdlib_ref(body, id, defs)
+            {
+                out.push(Finding {
+                    at: id,
+                    message: format!(
+                        "[W1105] `App.{name}` is deprecated and has no effect since v0.33.0. A \
+                         `web:app` build checks every value a server arm reads at run time \
+                         (docs/skyspa/auto-split.md §30), so the list is not needed. Remove the \
+                         call."
+                    ),
+                });
+                continue;
+            }
             if let Some(("Sky.Core.Crypto", name @ ("sha1" | "md5"))) = stdlib_ref(body, id, defs) {
                 let (legacy, algo) = if name == "sha1" {
                     ("legacySha1", "SHA-1")

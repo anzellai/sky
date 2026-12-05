@@ -1488,22 +1488,22 @@ withSessionState _ appVal =
     withSecurity_ "sessionState" "on" appVal
 
 
--- | The `Msg` constructors a `web:app` client may send to the server with no
--- signed-in session (a sign-in form, a public search). Name each one.
---
---     app |> App.withPublicRpc [ "SignIn", "Search" ]
+-- | Deprecated since v0.33.0, and it has no effect: the build warns
+-- `[W1105]`. A `web:app` build checks every value a server arm reads at run
+-- time (docs/skyspa/auto-split.md §30), as Sky.Live does, so no list of
+-- public Msgs is needed. Remove the call.
 withPublicRpc : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
-withPublicRpc names appVal =
-    withSecurity_ "publicRpc" (String.join "\n" names) appVal
+withPublicRpc _ appVal =
+    appVal
 
 
--- | The `Msg` constructors whose payload is client input the server reads
--- (text a person typed), named so the server checks it as untrusted input.
---
---     app |> App.withClientInput [ "QueryChanged" ]
+-- | Deprecated since v0.33.0, and it has no effect: the build warns
+-- `[W1105]`. A `web:app` build checks every value a server arm reads at run
+-- time (docs/skyspa/auto-split.md §30), so no list of client input is needed.
+-- Remove the call.
 withClientInput : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
-withClientInput names appVal =
-    withSecurity_ "clientInput" (String.join "\n" names) appVal
+withClientInput _ appVal =
+    appVal
 
 
 -- | Send the full text of a server error to the client. Without it, a

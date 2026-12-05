@@ -4813,19 +4813,45 @@ fn generate_split(
     static_mount_override: Option<(String, String)>,
 ) -> Result<SpaSplitReport, String> {
     let mut loaded = loaded;
+    // v0.33.0 P2: the promoted arms, found by the trust classes. A generation
+    // that finds a new one asks (with [`SPA_PROMOTE`]) to be run again with it
+    // on the server; the set only grows, so this ends.
+    let mut promote: BTreeMap<String, String> = BTreeMap::new();
     generate_checked(
         out_dir,
         |policy| {
-            generate_inner(
-                repo_root,
-                project_dir,
-                entry_module,
-                loaded.take(),
-                out_dir,
-                broker_url,
-                static_mount_override.clone(),
-                policy,
-            )
+            for _ in 0..8 {
+                let mut p = policy.clone();
+                p.promote = promote.clone();
+                match generate_inner(
+                    repo_root,
+                    project_dir,
+                    entry_module,
+                    loaded.take(),
+                    out_dir,
+                    broker_url,
+                    static_mount_override.clone(),
+                    &p,
+                ) {
+                    Err(e) if e.starts_with(SPA_PROMOTE) => {
+                        let before = promote.len();
+                        for pair in e[SPA_PROMOTE.len()..].split(';') {
+                            if let Some((c, f)) = pair.split_once('=') {
+                                promote.entry(c.to_string()).or_insert_with(|| f.to_string());
+                            }
+                        }
+                        if promote.len() == before {
+                            return Err(
+                                "sky.spa: internal error: the promotion of client arms did not \
+                                 settle. Please report this."
+                                    .to_string(),
+                            );
+                        }
+                    }
+                    r => return r,
+                }
+            }
+            Err("sky.spa: internal error: the promotion of client arms did not settle. Please report this.".to_string())
         },
         |frontend| {
             crate::build::front_half_errors(repo_root, frontend, None)
@@ -4836,6 +4862,12 @@ fn generate_split(
     )
     .map_err(refusal_link_last)
 }
+
+/// v0.33.0 P2: the start of the error a generation returns when the trust
+/// classes promote a client arm it ran in the client: `<ctor>=<field>;…`.
+/// [`generate_split`] runs the generation again with those arms on the
+/// server. It never reaches the user.
+const SPA_PROMOTE: &str = "\u{0}spa-promote:";
 
 /// One generation: the report, the constructors that run from a planned
 /// client body, and the ones that would if the policy allowed it.
@@ -4910,6 +4942,7 @@ fn generate_checked(
             all_off: false,
             off,
             why: HashMap::new(),
+            ..PlanPolicy::default()
         };
         match check(gen(&policy)) {
             Ok(_) => {
@@ -4924,6 +4957,7 @@ fn generate_checked(
         all_off: false,
         off: failed.keys().cloned().collect(),
         why: failed,
+        ..PlanPolicy::default()
     };
     check(gen(&policy)).map(|(rep, _, _)| rep)
 }
@@ -4973,8 +5007,14 @@ fn generate_inner(
     // itself is refused before anything is written.
     refuse_reserved_alias_use(&db, &check_ids)?;
     refuse_generated_module_names(&db, &check_ids)?;
-    let (report, chain_notes) =
-        analyze_for_split(&db, entry, &check_ids, proj_name.clone(), checked)?;
+    let (report, chain_notes) = analyze_for_split(
+        &db,
+        entry,
+        &check_ids,
+        proj_name.clone(),
+        checked,
+        &policy.promote,
+    )?;
 
     // The generator needs a per-branch `case msg of` split — EXCEPT for an
     // `update` with no `case` that is entirely PURE: every Msg then runs in the
@@ -5739,6 +5779,13 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             .collect::<Vec<_>>(),
         &mut warnings,
     )?;
+    for mb in &signed_plan.members {
+        arm_routes
+            .witnesses
+            .entry(mb.ctor.clone())
+            .or_default()
+            .push(mb.clone());
+    }
 
     // The synthesised blank + `Codec.auto` bodies for every auto-derived record,
     // rendered once here and emitted into `Shared` after the copied types.
@@ -7678,7 +7725,14 @@ pub fn generate_diff_fuzz(
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "app".to_string());
-    let (report, _) = analyze_for_split(&db, entry, &check_ids, proj_name.clone(), None)?;
+    let (report, _) = analyze_for_split(
+        &db,
+        entry,
+        &check_ids,
+        proj_name.clone(),
+        None,
+        &BTreeMap::new(),
+    )?;
     if report.whole_update.is_some() || report.branches.is_empty() {
         return Err(
             "cannot fuzz: `update` has no resolvable `case msg of` (per-branch analysis unavailable)".into(),
@@ -12538,6 +12592,44 @@ fn gen_backend(
                  \x20           {answer}\n"
             )
         };
+        // v0.33.0 P2: a Msg argument the view builds from a part of its
+        // type's literals only: any other value is refused before the guard
+        // and `update` run (Sky.Live never runs a handler it did not render).
+        let lit_checks: Vec<String> = signed
+            .literal_sets
+            .iter()
+            .filter(|l| &l.ctor == name && io.msg_args.contains(&l.binder))
+            .map(|l| {
+                let collides = model_fields.iter().any(|f| f.name == l.binder);
+                format!(
+                    "SpaList_.member p.{} [ {} ]",
+                    msg_arg_wire_name(&l.binder, collides),
+                    l.values.join(", ")
+                )
+            })
+            .collect();
+        let run_and_answer = if lit_checks.is_empty() {
+            run_and_answer
+        } else {
+            let inner: String = run_and_answer
+                .split('\n')
+                .map(|l| {
+                    if l.is_empty() {
+                        String::new()
+                    } else {
+                        format!("    {l}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!(
+                "\x20           if {} then\n\
+                 {inner}\n\
+                 \x20           else\n\
+                 \x20               SpaTask_.succeed (badRequest \"this value is not sent by the page\")\n",
+                lit_checks.join(" && ")
+            )
+        };
         // Signed values (§30): check the page token and every signed value the
         // request carries BEFORE the guard and `update` see the model. The
         // values are read off `m`, the request as decoded.
@@ -12547,7 +12639,7 @@ fn gen_backend(
             } else {
                 io.request_fields()
             };
-            let checks: Vec<String> = model_fields
+            let mut checks: Vec<String> = model_fields
                 .iter()
                 .filter(|f| carried.contains(&f.name))
                 .filter_map(|f| {
@@ -12560,16 +12652,39 @@ fn gen_backend(
                     })
                 })
                 .collect();
-            let mut setup = run_setup;
+            // v0.33.0 P2: each Msg argument the view copies out of a signed
+            // list comes with a membership witness; its root is checked
+            // against the list's tag like any signed value.
+            for mb in signed.members.iter().filter(|mb| &mb.ctor == name) {
+                if !io.msg_args.contains(&mb.binder) {
+                    continue;
+                }
+                let collides = model_fields.iter().any(|f| f.name == mb.binder);
+                let arg = format!("p.{}", msg_arg_wire_name(&mb.binder, collides));
+                checks.push(crate::spa_signed::witness_entry(
+                    mb,
+                    &arg,
+                    &format!("spaInitM_.{}", mb.field),
+                ));
+            }
+            let mut trust_lines = String::new();
             if !checks.is_empty() {
-                setup.push_str(
+                trust_lines.push_str(
                     "\n                ( spaInitM_, _ ) =\n                    init ()\n",
                 );
             }
-            setup.push_str(&format!(
+            trust_lines.push_str(&format!(
                 "\n                spaTrust_ =\n                    spaTrustCheck_ req [ {} ]\n",
                 checks.join(", ")
             ));
+            // The check reads the page's version record and the sign-out
+            // record in one store round trip; bound before the session
+            // check (`mAuth`), which then takes that answer instead of a
+            // second read (spa_session_revocation.go, v0.33.0 P2).
+            let setup = match run_setup.find("\n                mAuth =\n") {
+                Some(at) => format!("{}{trust_lines}{}", &run_setup[..at], &run_setup[at..]),
+                None => format!("{run_setup}{trust_lines}"),
+            };
             let inner: String = run_and_answer
                 .split('\n')
                 .map(|l| {
@@ -12623,6 +12738,14 @@ fn gen_backend(
              \x20       Err e ->\n\
              \x20           SpaTask_.succeed (badRequest (SpaError_.toString e))\n\n\n"
         ));
+        // v0.33.0 P2: a server Msg nothing in the app builds is never sent by
+        // the page, as Sky.Live never runs a handler it did not render. The
+        // route answers 400 and runs no arm.
+        let route_handler = if signed.unrendered.contains(name.as_str()) {
+            "spaUnrendered_".to_string()
+        } else {
+            route_handler
+        };
         routes.push(rpc_route_line(
             name,
             &route_handler,
@@ -12630,6 +12753,18 @@ fn gen_backend(
                 .contains(name.as_str())
                 .then_some(upload_limit.as_str()),
         ));
+    }
+    if server
+        .iter()
+        .any(|(n, _)| signed.unrendered.contains(n.as_str()))
+    {
+        handlers.push_str(
+            "-- A server Msg nothing in the app builds (docs/skyspa/auto-split.md §30):\n\
+             -- the page never sends it, so the backend refuses it and runs no arm.\n\
+             spaUnrendered_ : SpaServer_.Handler\n\
+             spaUnrendered_ _ =\n\
+             \x20   SpaTask_.succeed (badRequest \"this Msg is not sent by the page\")\n\n\n",
+        );
     }
     // STATELESS SIGNED SESSION: the framework sign-out endpoint clears `sky_sid`.
     // Registered only when the projection is non-empty (its handler is emitted
@@ -13868,12 +14003,19 @@ pub(crate) struct ArmRoutes {
     /// The constructors that WOULD run from a planned body if the plan policy
     /// allowed it (the oracle's candidates).
     plan_candidates: BTreeSet<String>,
+    /// v0.33.0 P2: per server constructor, the arguments the client proves
+    /// members of a signed list (spa_signed::Member). Its RPC URL carries a
+    /// witness per argument.
+    witnesses: HashMap<String, Vec<crate::spa_signed::Member>>,
 }
 
 /// Which constructors may run from a planned client body (see [`generate`]):
 /// the oracle turns a plan off when the frontend it produces does not compile.
 #[derive(Default, Clone)]
 pub(crate) struct PlanPolicy {
+    /// v0.33.0 P2: the client arms promoted to the server (Msg constructor to
+    /// the server-read field it computes; see [`SPA_PROMOTE`]).
+    promote: BTreeMap<String, String>,
     /// Every planned body is off (the arms hold as before v0.27.9).
     all_off: bool,
     /// These constructors' planned bodies are off.
@@ -14257,10 +14399,16 @@ impl ArmRoutes {
                         ),
                     }
                 };
-                notes.push(format!(
-                    "Sky.Spa: `{pat}` holds later Msgs while its request runs: {reason}. To run \
-                     it async, as Sky.Live does: {suggestion}."
-                ));
+                if suggestion.is_empty() {
+                    notes.push(format!(
+                        "Sky.Spa: `{pat}` holds later Msgs while its request runs: {reason}."
+                    ));
+                } else {
+                    notes.push(format!(
+                        "Sky.Spa: `{pat}` holds later Msgs while its request runs: {reason}. To \
+                         run it async, as Sky.Live does: {suggestion}."
+                    ));
+                }
             }
         }
         notes
@@ -14850,11 +14998,27 @@ fn gen_frontend_update(
                     &m,
                 )?);
             }
+            // v0.33.0 P2: an argument copied out of a signed list carries
+            // its membership witness in the URL's fragment (spa_witness.go
+            // moves it into the body; the browser never sends a fragment).
+            let wits: Vec<String> = arm_routes
+                .witnesses
+                .get(&m)
+                .into_iter()
+                .flatten()
+                .filter(|mb| io.msg_args.contains(&mb.binder))
+                .map(|mb| crate::spa_signed::witness_url_part(mb, model_param, &mb.binder))
+                .collect();
+            let url = if wits.is_empty() {
+                format!("\"/_rpc/{m}\"")
+            } else {
+                format!("(\"/_rpc/{m}#sky-w=\" ++ {})", wits.join(" ++ \";\" ++ "))
+            };
             let call = if residual.is_empty() {
-                format!("{rpc_fn} {req_codec} {resp_codec} \"/_rpc/{m}\" {payload} Applied{m}")
+                format!("{rpc_fn} {req_codec} {resp_codec} {url} {payload} Applied{m}")
             } else {
                 format!(
-                    "SpaCmd_.batch [ {}, {rpc_fn} {req_codec} {resp_codec} \"/_rpc/{m}\" {payload} Applied{m} ]",
+                    "SpaCmd_.batch [ {}, {rpc_fn} {req_codec} {resp_codec} {url} {payload} Applied{m} ]",
                     residual.join(", ")
                 )
             };
@@ -15423,7 +15587,8 @@ pub fn analyze_project(
         .unwrap_or(project_dir)
         .to_string_lossy()
         .to_string();
-    analyze_for_split(&db, entry, &check_ids, project, None).map(|(report, _)| report)
+    analyze_for_split(&db, entry, &check_ids, project, None, &BTreeMap::new())
+        .map(|(report, _)| report)
 }
 
 /// The partition the split generates from. A continuation whose arm is client
@@ -15439,6 +15604,8 @@ fn analyze_for_split(
     // `spa_partition::check_program(db, check_ids)` when the caller has it
     // already (the build's own front half, over this same db).
     checked: Option<ty::CheckOutput>,
+    // v0.33.0 P2: the client arms promoted to the server.
+    promote: &BTreeMap<String, String>,
 ) -> Result<(SpaPartitionReport, Vec<String>), String> {
     // One check serves both analyses: the db is not written between them, so
     // a second `check_modules` over the same modules returns the same value.
@@ -15454,14 +15621,53 @@ fn analyze_for_split(
     crate::build::release_checker_report_types(&mut checked);
     let _partition_phase = crate::timings::phase("split analysis");
     let none = BTreeSet::new();
-    let report =
-        spa_partition::analyze_checked(db, entry, check_ids, project.clone(), &none, &checked)?;
+    let report = spa_partition::analyze_checked_promoting(
+        db,
+        entry,
+        check_ids,
+        project.clone(),
+        &none,
+        &checked,
+        promote,
+    )?;
+    // v0.33.0 P2: promote the client arms that compute a value a server arm
+    // reads, here, over the one checked program (the gate's own check is the
+    // backstop, see `SPA_PROMOTE`).
+    let mut promote = promote.clone();
+    let mut report = report;
+    for _ in 0..8 {
+        let more: Vec<(String, String)> = early_promotions(db, entry, &report)
+            .into_iter()
+            .filter(|(c, _)| !promote.contains_key(c))
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        promote.extend(more);
+        report = spa_partition::analyze_checked_promoting(
+            db,
+            entry,
+            check_ids,
+            project.clone(),
+            &none,
+            &checked,
+            &promote,
+        )?;
+    }
+    let promote = &promote;
     let keep_on_server = unwireable_continuations(db, check_ids, &report);
     if keep_on_server.is_empty() {
         return Ok((report, Vec::new()));
     }
-    let report =
-        spa_partition::analyze_checked(db, entry, check_ids, project, &keep_on_server, &checked)?;
+    let report = spa_partition::analyze_checked_promoting(
+        db,
+        entry,
+        check_ids,
+        project,
+        &keep_on_server,
+        &checked,
+        promote,
+    )?;
     let note = format!(
         "continuation(s) {:?} run on the server inside the RPC that performs them: their argument has no wire codec, so they cannot run in the client. That RPC holds later Msgs until it answers; declare a `Codec` for the argument to run them in the client.",
         keep_on_server.iter().collect::<Vec<_>>()
@@ -16715,7 +16921,8 @@ mod plan_tests {
         let (db, entry, check_ids) =
             crate::build::load_source_db(&repo, &fx, None).expect("load fixture");
         let (mut report, _) =
-            analyze_for_split(&db, entry, &check_ids, "fx".into(), None).expect("analyse");
+            analyze_for_split(&db, entry, &check_ids, "fx".into(), None, &BTreeMap::new())
+                .expect("analyse");
         for b in report.branches.iter_mut() {
             if ctor_name(&b.msg) == "IfWrap" {
                 if let Ok(plan) = &mut b.client_model {
@@ -17245,72 +17452,11 @@ fn spa_trust_gate(
     signed: &[String],
     warnings: &mut Vec<String>,
 ) -> Result<crate::spa_signed::SignedPlan, String> {
-    use crate::spa_trust::{self, ListArg, TrustArm, TrustGuard, TrustInput, TrustWriter};
+    use crate::spa_trust::{self, TrustArm, TrustGuard, TrustInput, TrustWriter};
     let file = db.module_parse(entry).tree();
     let synthesised = file
         .decls()
         .any(|d| decl_name(&d).as_deref() == Some("spaView_"));
-    // The `App.withPublicRpc` / `App.withClientInput` lists, carried by the
-    // synthesis into the `spaServerConfig_` boot task as written. The last
-    // call wins, as at run time.
-    let list_of = |builder: &str| -> Result<Vec<String>, String> {
-        let Some(cfg) = file
-            .decls()
-            .find(|d| decl_name(d).as_deref() == Some("spaServerConfig_"))
-        else {
-            return Ok(Vec::new());
-        };
-        let text = cfg.syntax().text().to_string();
-        let needle = format!(".{builder}");
-        let refuse = || {
-            format!(
-                "`App.{builder}` needs a list of Msg constructor names as string literals \
-                 (`App.{builder} [ \"SignIn\" ]`), or a top-level name bound to one, in a \
-                 client (Sky.Spa) build: the split reads it when it checks the server arms"
-            )
-        };
-        let mut found: Option<Vec<String>> = None;
-        let mut from = 0;
-        while let Some(off) = text[from..].find(&needle) {
-            let at = from + off + needle.len();
-            from = at;
-            if text[at..]
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-            {
-                continue;
-            }
-            let names = match spa_trust::string_list_at(&text, at).map_err(|_| refuse())? {
-                ListArg::Literal(v) => v,
-                ListArg::Name(n) => {
-                    // A hoisted multi-line argument or a constant of the app:
-                    // a top-level binding in the entry whose body is the list.
-                    let bare = n.rsplit('.').next().unwrap_or(&n).to_string();
-                    let src = db.module_parse(entry).syntax().text().to_string();
-                    let d = file
-                        .decls()
-                        .find(|d| {
-                            decl_kind(d) == DeclKind::Value
-                                && decl_name(d).as_deref() == Some(bare.as_str())
-                        })
-                        .ok_or_else(refuse)?;
-                    let r = d.syntax().text_range();
-                    let body = &src[usize::from(r.start())..usize::from(r.end())];
-                    let eq = body.find('=').ok_or_else(refuse)?;
-                    match spa_trust::string_list_at(body, eq + 1).map_err(|_| refuse())? {
-                        ListArg::Literal(v) => v,
-                        ListArg::Name(_) => return Err(refuse()),
-                    }
-                }
-            };
-            found = Some(names);
-        }
-        Ok(found.unwrap_or_default())
-    };
-    let public_rpc = list_of("withPublicRpc")?;
-    let client_input = list_of("withClientInput")?;
-
     let mut scratch_notes = Vec::new();
     let session = session_field_names(
         db,
@@ -17411,24 +17557,6 @@ fn spa_trust_gate(
             stores: Some(why.clone()),
         });
     }
-    let heads: HashSet<String> = report
-        .branches
-        .iter()
-        .map(|b| ctor_name(&b.msg).to_string())
-        .collect();
-    let msg_ctors: BTreeSet<String> = check_ids
-        .iter()
-        .flat_map(|m| {
-            db.module_parse(*m)
-                .tree()
-                .decls()
-                .filter(|d| matches!(decl_kind(d), DeclKind::Union))
-                .map(|d| union_variant_names(&d))
-                .filter(|vs| vs.iter().any(|v| heads.contains(v)))
-                .collect::<Vec<_>>()
-        })
-        .flatten()
-        .collect();
     // Only a session the server reads is a hole: a declaration nothing on
     // the server reads keeps the existing warning.
     let unsigned: Vec<String> = unsigned
@@ -17443,7 +17571,10 @@ fn spa_trust_gate(
                 }
         })
         .collect();
-    let class_input = trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
+    let mut class_input =
+        trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
+    class_input.promoted_now = report.promoted.clone();
+    let promote = &report.promoted;
     let outcome = spa_trust::check(&TrustInput {
         synthesised,
         arms,
@@ -17452,9 +17583,6 @@ fn spa_trust_gate(
         session,
         identity_fields,
         guard,
-        public_rpc,
-        client_input,
-        msg_ctors,
         session_state: report
             .session_state
             .as_ref()
@@ -17476,8 +17604,32 @@ fn spa_trust_gate(
         None => project_dir.to_path_buf(),
     };
     let sky_out = app_root.join("sky-out");
-    // v0.33.0 P0: the design v2 input classes, measured only.
+    // v0.33.0 P0: the design v2 input classes.
     let classes = spa_trust::classify(&class_input);
+    // v0.33.0 P2: a client arm that computes a value a server arm reads runs
+    // on the server. One the server cannot run (it reaches a client effect)
+    // stays, and its value is checked as the request carries it.
+    let fresh: Vec<(String, String)> = classes
+        .promoted
+        .iter()
+        .filter(|(c, _)| !promote.contains_key(c))
+        .filter(|(c, _)| {
+            report.branches.iter().any(|b| {
+                !b.server && ctor_tail(ctor_name(&b.msg)) == *c && !b.reason.starts_with("client —")
+            })
+        })
+        .cloned()
+        .collect();
+    if !fresh.is_empty() {
+        return Err(format!(
+            "{SPA_PROMOTE}{}",
+            fresh
+                .iter()
+                .map(|(c, f)| format!("{c}={f}"))
+                .collect::<Vec<_>>()
+                .join(";")
+        ));
+    }
     // v0.33.0 P1: the Signed fields the backend enforces (spa_signed.rs).
     let off_wire: BTreeSet<String> = report
         .model_fields
@@ -17485,7 +17637,7 @@ fn spa_trust_gate(
         .filter(|f| field_holds_secret(f))
         .map(|f| f.name.clone())
         .collect();
-    let signed_plan = crate::spa_signed::plan(
+    let mut signed_plan = crate::spa_signed::plan(
         report,
         &classes,
         &crate::spa_signed::PlanFacts {
@@ -17493,6 +17645,21 @@ fn spa_trust_gate(
             update_in_entry: update_module == entry,
             off_wire: &off_wire,
         },
+    );
+    // v0.33.0 P2: a server Msg nothing in the app builds is refused.
+    let built = spa_partition::constructed_anywhere(db, check_ids);
+    signed_plan.unrendered = routes
+        .iter()
+        .filter(|r| r.ctor != INIT_RPC && !built.contains_key(&r.ctor))
+        .map(|r| r.ctor.clone())
+        .collect();
+    // v0.33.0 P2: the Msg arguments a membership witness checks.
+    signed_plan.members = crate::spa_signed::members(report, &classes, &signed_plan, &built);
+    signed_plan.literal_sets = crate::spa_signed::literal_sets(
+        report,
+        &classes,
+        &built,
+        &db.module_name(entry).to_string(),
     );
     if std::fs::create_dir_all(&sky_out).is_ok() {
         let mut text = outcome.report.clone();
@@ -17508,34 +17675,102 @@ fn spa_trust_gate(
     warnings.append(&mut outcome.warnings);
     if synthesised {
         for f in &unsigned {
-            outcome.errors.insert(
-                0,
-                format!(
-                    "`App.withSession \"{f}\"` names the session, but no server arm writes \
-                     `{f}`, so no signed cookie carries it and every request sends it like any \
-                     other field; a client can set it to any user, and the server reads it. \
-                     Write `{f}` in a server arm (a sign-in Msg that checks the user with the \
-                     database or Std.Auth)"
-                ),
-            );
+            warnings.push(format!(
+                "[W1104] `App.withSession \"{f}\"` names the session, but no server arm writes \
+                 `{f}`, so no signed cookie carries it and the server cannot vouch for it. The \
+                 server reads it as a value the user chose. Write `{f}` in a server arm (a \
+                 sign-in Msg that checks the user with the database or Std.Auth)"
+            ));
         }
     }
-    if outcome.errors.is_empty() {
-        return Ok(signed_plan);
-    }
-    Err(format!(
-        "cannot auto-split: {} server path(s) trust the client (docs/skyspa/auto-split.md §7; \
-         the trust report is sky-out/spa-trust.txt):\n{}\n{}{}",
-        outcome.errors.len(),
-        outcome
-            .errors
-            .iter()
-            .map(|e| format!("  - {e}"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        outcome.fix.map(|f| format!("{f}\n")).unwrap_or_default(),
-        "see https://github.com/anzellai/sky/blob/main/docs/migration/v0.33.md#spa-trust-gate"
-    ))
+    let checked_args: BTreeSet<(String, usize)> = signed_plan
+        .members
+        .iter()
+        .map(|m| (m.ctor.clone(), m.pos))
+        .chain(
+            signed_plan
+                .literal_sets
+                .iter()
+                .map(|l| (l.ctor.clone(), l.pos)),
+        )
+        .collect();
+    warnings.extend(spa_trust::class_warnings(
+        &class_input,
+        &classes,
+        &checked_args,
+    ));
+    warnings.extend(signed_plan.warnings());
+    Ok(signed_plan)
+}
+
+/// v0.33.0 P2: the client arms the trust classes promote, read from the
+/// analysis alone (the session is the declared one that a server arm writes).
+/// The gate computes the same classes with the full session projection; a
+/// promotion it finds that this missed restarts the generation
+/// (`SPA_PROMOTE`).
+fn early_promotions(
+    db: &SkyDatabase,
+    entry: ModuleId,
+    report: &SpaPartitionReport,
+) -> Vec<(String, String)> {
+    use crate::spa_trust::{TrustArm, TrustGuard, TrustWriter};
+    let internal: HashSet<String> = report.server_internal.iter().cloned().collect();
+    let Ok(routes) = spa_partition::server_routes(&report.branches, &internal) else {
+        return Vec::new();
+    };
+    let arms: Vec<TrustArm> = routes
+        .iter()
+        .filter(|r| r.ctor != INIT_RPC)
+        .map(|r| TrustArm {
+            ctor: r.ctor.clone(),
+            reads_whole: r.io.reads_whole_model,
+            reads: r.io.read_fields.clone(),
+            msg_args: r.io.msg_args.clone(),
+            writes_whole: r.io.writes_whole_model,
+            writes: r.io.write_fields.clone(),
+            effects: r.effect_families.clone(),
+            session_state: r.session_state,
+        })
+        .collect();
+    let server_writers: Vec<TrustWriter> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .filter_map(|b| {
+            b.io.as_ref().map(|io| TrustWriter {
+                ctor: ctor_name(&b.msg).to_string(),
+                writes_whole: io.writes_whole_model,
+                writes: io.write_fields.clone(),
+                stores: None,
+            })
+        })
+        .collect();
+    let session: Vec<String> = declared_session_field(db, entry)
+        .ok()
+        .flatten()
+        .filter(|f| {
+            server_writers
+                .iter()
+                .any(|w| w.writes_whole || w.writes.contains(f))
+        })
+        .into_iter()
+        .collect();
+    let guard = match spa_partition::guard_readset(db, entry) {
+        spa_partition::GuardReads::NoGuard => TrustGuard::None,
+        spa_partition::GuardReads::Whole => TrustGuard::Whole,
+        spa_partition::GuardReads::Fields(f) => TrustGuard::Fields(f),
+    };
+    let storers = trust_storers(report);
+    let input = trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
+    crate::spa_trust::classify(&input)
+        .promoted
+        .into_iter()
+        .filter(|(c, _)| {
+            report.branches.iter().any(|b| {
+                !b.server && ctor_tail(ctor_name(&b.msg)) == *c && !b.reason.starts_with("client —")
+            })
+        })
+        .collect()
 }
 
 /// The last segment of a constructor name (`Msg.Saved` → `Saved`).
@@ -17660,6 +17895,14 @@ fn trust_class_input(
     storers: &BTreeMap<String, String>,
 ) -> crate::spa_trust::ClassInput {
     let p = &report.provenance;
+    let model_names: BTreeSet<String> =
+        report.model_fields.iter().map(|f| f.name.clone()).collect();
+    // v0.33.0 P2: a whole-model read narrows to the model fields the arm (and
+    // the app helpers it calls) name, for the classes only: an arm that hands
+    // `model` to a helper reads what the helper reads.
+    let narrow = |names: Option<&BTreeSet<String>>| -> Option<Vec<String>> {
+        names.map(|n| n.intersection(&model_names).cloned().collect())
+    };
     let arms = p
         .arms
         .iter()
@@ -17669,15 +17912,45 @@ fn trust_class_input(
                 .iter()
                 .find(|b| b.arm.as_ref().is_some_and(|s| s.index == a.index))
                 .and_then(|b| b.client_io.as_ref());
+            let whole = io.is_none_or(|io| io.reads_whole_model);
+            let (reads_whole, reads) = match (whole, narrow(a.names.as_ref())) {
+                (true, Some(n)) => (false, n),
+                _ => (
+                    whole,
+                    io.map(|io| io.read_fields.clone()).unwrap_or_default(),
+                ),
+            };
             crate::spa_trust::ClassArm {
                 ctor: a.ctor.clone(),
                 server: a.server,
                 opaque: a.opaque.clone(),
                 fields: a.fields.clone(),
-                reads_whole: io.is_none_or(|io| io.reads_whole_model),
-                reads: io.map(|io| io.read_fields.clone()).unwrap_or_default(),
+                reads_whole,
+                reads,
                 arg_names: a.arg_names.clone(),
             }
+        })
+        .collect();
+    let routes: Vec<crate::spa_trust::TrustArm> = routes
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            if r.reads_whole {
+                let mut all: Option<BTreeSet<String>> = Some(BTreeSet::new());
+                let mut any = false;
+                for a in p.arms.iter().filter(|a| a.server && a.ctor == r.ctor) {
+                    any = true;
+                    match (&mut all, &a.names) {
+                        (Some(acc), Some(n)) => acc.extend(n.iter().cloned()),
+                        _ => all = None,
+                    }
+                }
+                if let (true, Some(n)) = (any, narrow(all.as_ref())) {
+                    r.reads_whole = false;
+                    r.reads = n;
+                }
+            }
+            r
         })
         .collect();
     let server_heads: BTreeSet<String> = report
@@ -17710,7 +17983,7 @@ fn trust_class_input(
     crate::spa_trust::ClassInput {
         model_fields: report.model_fields.iter().map(|f| f.name.clone()).collect(),
         session: session.to_vec(),
-        routes: routes.to_vec(),
+        routes,
         guard: Some(guard.clone()),
         server_writers: server_writers.to_vec(),
         arms,
@@ -17718,6 +17991,7 @@ fn trust_class_input(
         arity: p.arity.clone(),
         covers: p.covers.clone(),
         storers: storers.clone(),
+        promoted_now: BTreeMap::new(),
         nav: report
             .settle
             .nav_ctors

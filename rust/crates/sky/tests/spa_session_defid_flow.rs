@@ -87,9 +87,7 @@ persist s =
 
 /// An `App.app` whose session is `user : Maybe User`, named with
 /// `App.withSession "user"`. `builders` are the app's builder lines after
-/// `withNotFound`. Both arms write a server file, so since v0.33.0 each test
-/// names who may call them (`App.withGuard` or `App.withPublicRpc`,
-/// docs/migration/v0.33.md#spa-trust-gate).
+/// `withNotFound`.
 fn user_app(builders: &str) -> String {
     format!(
         r#"{HEAD}import Sky.Core.Error as Error exposing (Error)
@@ -196,11 +194,7 @@ fn with_session_names_a_user_typed_identity() {
 
 #[test]
 fn without_with_session_a_user_typed_field_is_not_a_session() {
-    // No session here, so no guard can check one: both Msgs are public.
-    let dir = project(
-        "nouser",
-        &user_app("|> App.withPublicRpc [ \"LogIn\", \"Save\" ]"),
-    );
+    let dir = project("nouser", &user_app(""));
     let (o, out) = split(&dir);
     assert!(o.status.success(), "spa-split failed:\n{}", text(&o));
     let back = std::fs::read_to_string(out.join("backend/src/Main.sky")).unwrap();

@@ -87,9 +87,6 @@ app =
         , view = view
         , subscriptions = subscriptions
         }
-        -- The gate calls `/_rpc/Check` with no sign-in: a liveness probe any
-        -- client may call (docs/skyspa/auto-split.md §7).
-        |> App.withPublicRpc [ "Check" ]
 
 
 main : Task Error ()

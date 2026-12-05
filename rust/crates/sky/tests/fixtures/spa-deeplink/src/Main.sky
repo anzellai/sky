@@ -86,7 +86,6 @@ app =
         }
         |> App.withRoutes
                [ App.route "/" Home, App.routeParam "/blog/:slug" Post ]
-        |> App.withPublicRpc [ "Reload" ]
         |> App.withNotFound NotFoundPage
 
 

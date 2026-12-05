@@ -494,7 +494,6 @@ main =
             , subscriptions = \_ -> Sub.none
             }}
             |> App.withNotFound ()
-            |> App.withPublicRpc [ "Fetch" ]
         )
 "#
     )

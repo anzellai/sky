@@ -2113,8 +2113,11 @@ pub struct SpaPartitionReport {
     /// the server-only field warning of the trust gate (#374).
     pub client_model_use: Option<ClientModelUse>,
     /// v0.33.0 P0: the provenance facts the trust report classifies input
-    /// classes from (design v2). Report only: the split never reads them.
+    /// classes from (design v2).
     pub provenance: Provenance,
+    /// v0.33.0 P2: the client arms this analysis ran on the server
+    /// (promoted), each with the server-read field it computes.
+    pub promoted: BTreeMap<String, String>,
 }
 
 /// The model fields client code reads and writes (see
@@ -2350,6 +2353,29 @@ pub fn analyze_checked(
     keep_on_server: &BTreeSet<String>,
     checked: &ty::CheckOutput,
 ) -> Result<SpaPartitionReport, String> {
+    analyze_checked_promoting(
+        db,
+        entry,
+        check_ids,
+        project,
+        keep_on_server,
+        checked,
+        &BTreeMap::new(),
+    )
+}
+
+/// [`analyze_checked`] with the client arms the trust classes promote
+/// (v0.33.0 P2, `promoted`: Msg constructor to the server-read field the arm
+/// computes). Each promoted arm is a server arm that holds later Msgs.
+pub fn analyze_checked_promoting(
+    db: &skydb::SkyDatabase,
+    entry: ModuleId,
+    check_ids: &[ModuleId],
+    project: String,
+    keep_on_server: &BTreeSet<String>,
+    checked: &ty::CheckOutput,
+    promoted: &BTreeMap<String, String>,
+) -> Result<SpaPartitionReport, String> {
     let check_ids = check_ids.to_vec();
     let entry_module_name = db.module_name(entry).to_string();
 
@@ -2400,7 +2426,8 @@ pub fn analyze_checked(
     // caller of the analysis (the split, the fuzzer, `sky doc --diagram`) sees
     // the same policy.
     let client_crypto = detect_client_crypto(db, entry, &check_ids);
-    let graph = build_graph(db, &check_ids, client_crypto);
+    let mut graph = build_graph(db, &check_ids, client_crypto);
+    graph.promoted = promoted.clone();
     if let Some(err) = spa_unsupported_module(db, &graph) {
         return Err(err);
     }
@@ -2665,6 +2692,7 @@ pub fn analyze_checked(
         session_state,
         client_model_use,
         provenance,
+        promoted: graph.promoted.clone(),
     })
 }
 
@@ -3937,6 +3965,10 @@ struct Graph {
     trans_fams: HashMap<DefId, Vec<String>>,
     /// The client-crypto opt-in the graph was built under.
     client_crypto: bool,
+    /// v0.33.0 P2: the client arms the trust classes promote (Msg constructor
+    /// to the server-read field it computes). Each runs on the server, as a
+    /// hold arm, on verified inputs (docs/skyspa/auto-split.md §30).
+    promoted: BTreeMap<String, String>,
 }
 
 impl Graph {
@@ -4263,6 +4295,7 @@ fn build_graph(db: &dyn TyDb, check_ids: &[ModuleId], client_crypto: bool) -> Gr
     }
 
     Graph {
+        promoted: BTreeMap::new(),
         nodes,
         server,
         root_reason,
@@ -4425,9 +4458,32 @@ fn classify_case_arms(
     }
 
     // Direct (non-compose) server reason per arm — independent of composition.
+    // v0.33.0 P2: a promoted arm (see [`Graph::promoted`]) is server too, unless
+    // it reaches a client effect, which the server cannot run.
     let direct: Vec<Option<String>> = facts
         .iter()
-        .map(|f| arm_direct_reason(db, &f.refs, graph))
+        .map(|f| {
+            arm_direct_reason(db, &f.refs, graph).or_else(|| {
+                let field = graph.promoted.get(f.key.as_deref()?)?;
+                if f.refs.client_effect_note().is_some() {
+                    return None;
+                }
+                Some(format!(
+                    "promoted: it computes `{field}`, which a server arm reads, so it runs on \
+                     the server on verified values (docs/skyspa/auto-split.md §30)"
+                ))
+            })
+        })
+        .collect();
+    let promoted_arm: Vec<bool> = facts
+        .iter()
+        .zip(&direct)
+        .map(|(f, d)| {
+            d.as_deref().is_some_and(|r| r.starts_with("promoted:"))
+                && f.key
+                    .as_ref()
+                    .is_some_and(|k| graph.promoted.contains_key(k))
+        })
         .collect();
 
     // Fixpoint: seed with direct-server arms, then propagate scoped composition.
@@ -4497,7 +4553,15 @@ fn classify_case_arms(
     // cannot): computed once per arm.
     let plans: Vec<Result<ClientModelPlan, ClientModelHold>> = (0..n)
         .map(|i| {
-            if direct[i].is_some() || server[i] {
+            if promoted_arm[i] {
+                // The point of the promotion: the model write runs on the
+                // server, never in the client.
+                Err(ClientModelHold::new(
+                    "it is promoted: it computes a value a server arm reads, so the server \
+                     computes it from verified values (docs/skyspa/auto-split.md §30)",
+                    "",
+                ))
+            } else if direct[i].is_some() || server[i] {
                 client_model_plan(db, graph, body, arms[i].body, shared, ctx, src)
             } else {
                 Err(ClientModelHold::new("a client arm", ""))
@@ -5364,6 +5428,38 @@ fn def_reaches_client_effect(db: &dyn TyDb, d: DefId, visited: &mut HashSet<DefI
     acc.callees
         .iter()
         .any(|c| def_reaches_client_effect(db, *c, visited))
+}
+
+/// v0.33.0 P2: every constructor name an app definition builds, with the
+/// definitions that build it: an
+/// expression that names it (`Delete id`, `onClick Save`, `List.map Pick xs`,
+/// `Cmd.perform t Loaded`), anywhere in the app's modules (the view, the
+/// subscriptions, `init`, the hooks, every `update` arm and every helper).
+/// A pattern is not a use. A server Msg outside this set is sent by nothing
+/// the page runs, so the backend refuses it (docs/skyspa/auto-split.md §30).
+pub fn constructed_anywhere(
+    db: &dyn TyDb,
+    check_ids: &[ModuleId],
+) -> BTreeMap<String, BTreeSet<DefId>> {
+    let mut out: BTreeMap<String, BTreeSet<DefId>> = BTreeMap::new();
+    for m in check_ids {
+        let resolved = db.resolve(*m);
+        for td in &resolved.top_defs {
+            let Some(body) = db.elaborated_body_of(*m, td.def) else {
+                continue;
+            };
+            for (_, x) in body.exprs.iter() {
+                if let Expr::Var(Res::Ctor(c)) = x {
+                    if let Some(l) = db.def_loc(c.def) {
+                        out.entry(l.name.as_str().to_string())
+                            .or_default()
+                            .insert(td.def);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Record every constructor NAME (`Res::Ctor`) built directly in `e`'s subtree.

@@ -1,0 +1,192 @@
+module Main exposing (main)
+
+-- v0.33.0 (docs/skyspa/auto-split.md §30): the attacks of the Sky.Spa trust
+-- review on an app written for Sky.Live, built for `web:app` with no extra
+-- builder.
+--
+-- * IDOR: the view shows a Delete button for each of the signed-in user's
+--   own notes. `Delete id` must carry the id of a note the server sent to
+--   this page; another user's id is refused (400).
+-- * Promotion: `Bump` computes `count` in a client arm, and `Purge` reads
+--   it on the server. `Bump` runs on the server, so `count` is a signed
+--   value and a forged count is refused.
+-- * An unrendered Msg: nothing builds `Wipe`, so the backend refuses it.
+-- * A partial literal set: the view sends `Pick Home` and `Pick Help` only;
+--   `Pick Admin` is refused.
+--
+-- Used by rust/crates/sky/tests/spa_idor_flow.rs.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.List as List
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+type alias User =
+    { id : String }
+
+type alias Note =
+    { id : Int
+    , owner : String
+    , title : String
+    }
+
+type Tab
+    = Home
+    | Help
+    | Admin
+
+type alias Model =
+    { user : Maybe User
+    , notes : List Note
+    , log : String
+    , count : Int
+    , tab : Tab
+    }
+
+type Msg
+    = LogIn
+    | Load
+    | Delete Int
+    | Bump
+    | Purge
+    | Wipe
+    | Pick Tab
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { user = Nothing, notes = [], log = "", count = 0, tab = Home }
+    , Cmd.none
+    )
+
+
+store : String -> List Note
+store seed =
+    [ { id = 1, owner = "u1", title = "one" ++ seed }
+    , { id = 2, owner = "u1", title = "two" ++ seed }
+    , { id = 4242, owner = "u2", title = "theirs" ++ seed }
+    ]
+
+
+uidOf : Maybe User -> String
+uidOf u =
+    case u of
+
+        Just x ->
+            x.id
+
+        Nothing ->
+            ""
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        LogIn ->
+            ( { model | user = Just { id = System.getenvOr "IDOR_UID" "u1" } }
+            , Cmd.none
+            )
+
+        Load ->
+            ( { model
+                  | notes =
+                      List.filter
+                          (\n -> n.owner == uidOf model.user)
+                          (store (System.getenvOr "IDOR_SEED" ""))
+              }
+            , Cmd.none
+            )
+
+        Delete id ->
+            ( { model
+                  | log =
+                      "deleted " ++ String.fromInt id
+                          ++ System.getenvOr "IDOR_S" ""
+              }
+            , Cmd.none
+            )
+
+        Bump ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+        Purge ->
+            if model.count > 2 then
+                ( { model | log = "purged" ++ System.getenvOr "IDOR_S" "" }
+                , Cmd.none
+                )
+
+            else
+                ( { model | log = "too few" ++ System.getenvOr "IDOR_S" "" }
+                , Cmd.none
+                )
+
+        Wipe ->
+            ( { model | log = "wiped" ++ System.getenvOr "IDOR_S" "" }
+            , Cmd.none
+            )
+
+        Pick t ->
+            ( { model
+                  | tab = t
+                  , log = tabName t ++ System.getenvOr "IDOR_S" ""
+              }
+            , Cmd.none
+            )
+
+
+tabName : Tab -> String
+tabName t =
+    case t of
+
+        Home ->
+            "home"
+
+        Help ->
+            "help"
+
+        Admin ->
+            "admin"
+
+
+noteRow : Note -> Element Msg
+noteRow n =
+    Ui.row
+        []
+        [ Ui.text n.title
+        , Ui.button
+              []
+              { onPress = Just (Delete n.id), label = Ui.text "delete" }
+        ]
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        ([ Ui.text model.log
+        , Ui.button [] { onPress = Just LogIn, label = Ui.text "log in" }
+        , Ui.button [] { onPress = Just Load, label = Ui.text "load" }
+        , Ui.button [] { onPress = Just Bump, label = Ui.text "bump" }
+        , Ui.button [] { onPress = Just Purge, label = Ui.text "purge" }
+        , Ui.button [] { onPress = Just (Pick Home), label = Ui.text "home" }
+        , Ui.button [] { onPress = Just (Pick Help), label = Ui.text "help" }
+        ]
+            ++ List.map noteRow model.notes)
+
+
+main =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound ()
+        |> App.withSession "user"
+        |> App.run

@@ -190,8 +190,9 @@ v0.33.0 is a security release with breaking changes. Among them: every
 password and token argument of `Std.Auth`, `Jwt.decode`,
 `Middleware.withBasicAuth` and `Std.Email` is a `Secret` (`[E2001]`: write
 `Auth.login db form.email (Secret.fromString form.password)` in the server
-arm); a Sky.Spa (`web:app`) server arm that reaches a server effect needs
-`App.withGuard` or its Msg in `App.withPublicRpc`; a 32-bit Go target is
+arm); a Sky.Spa (`web:app`) backend refuses a request value the page could
+not have sent (no builder needed; `App.withPublicRpc` / `withClientInput` are
+deprecated no-ops, `[W1105]`); a 32-bit Go target is
 refused; `==` on a shape that holds a `Secret` or a key is `[E2018]`; a number
 that does not fit its typed slot at a call or decode boundary is
 `NumericOverflow`, not a wrapped value; a `Middleware.withCors` origin counts
@@ -662,8 +663,7 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   `on`, `subdomains`, `off`, the last code only).
   Limits: `withMaxBody`, `withMaxUpload`, `withEventRate { perSecond, burst }`,
   `withMaxSessions`, `withRecursionLimit`. A `web:app` server: `withSession
-  "session"`, `withPublicRpc [ "SignIn" ]`, `withClientInput [ … ]`;
-  `withRpcErrorDetail` only while you debug. `withConsoleEmbedOrigin` names the
+  "session"`; `withRpcErrorDetail` only while you debug. `withConsoleEmbedOrigin` names the
   one origin that may frame the console. A bad value stops the app at start
   with an `InvalidInput` error naming the builder. See
   `docs/skyapp/overview.md`, "Security builders".
@@ -692,15 +692,19 @@ rules an agent must follow:
   `crossSitePost`, a higher limit) is code only. No `sky.toml` key. The
   exception: the telemetry exporter env (`OTEL_*`) and the `Std.Ai` endpoint
   env (`<PREFIX>_AI_<SLOT>_<KEY>`).
-- **Sky.Spa trust gate.** Every `web:app` server arm is a `POST /_rpc/<Msg>`
-  route any client can call. An arm that reaches the database, a secret,
-  `Std.Auth`, server-side `Http` or a server file needs `App.withGuard guard`
-  (a check of the session) or its Msg in `App.withPublicRpc [ "SignIn" ]`. Name
-  the signed session with `App.withSession "user"` (a server arm must write
-  it). A server arm that reads a field a server arm wrote needs that field to
-  be the session or the arm in `App.withClientInput [ … ]`, and must then
-  check the value. The build writes `sky-out/spa-trust.txt`. Never put a
-  secret in the model: every field reaches the browser.
+- **Sky.Spa trust checks.** An app that builds for Sky.Live builds for
+  `web:app` with no extra builder. Every server arm is a `POST /_rpc/<Msg>`
+  route, and the backend refuses what the page could not have sent: a signed
+  value it did not send, an id in no element of a list it sent, a literal the
+  view never sends, a Msg nothing builds. A client arm that computes a value
+  a server arm reads runs on the server. What the build cannot check is a
+  warning (`[W1100]`–`[W1108]`), never an error: read each one. Check who may
+  run an arm (the session, an admin role) in the arm or with
+  `App.withGuard guard`, as on Sky.Live. Name the signed session with
+  `App.withSession "user"` (a server arm must write it). Do not write
+  `App.withPublicRpc` / `App.withClientInput`: deprecated no-ops. The build
+  writes `sky-out/spa-trust.txt` (`docs/skyspa/auto-split.md` §30). Never put
+  a secret in the model: every field reaches the browser.
 - **Untrusted data.** Fetch a URL a user gives with `Http.publicOnly`
   (metadata and link-local addresses are always refused, with no opt-out). Check an XML signature over `Xml.sourceOf` the element you read
   (`Xml.parseWithSource`). Export user text to a spreadsheet with

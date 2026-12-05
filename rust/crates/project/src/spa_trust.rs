@@ -168,8 +168,7 @@ pub enum TrustGuard {
 #[derive(Clone, Debug)]
 pub struct TrustInput {
     /// The entry is the `Std.App` synthesis (`App.app` / `App.web` built for a
-    /// client target). A hand-written `Spa.app` entry has no server guard and
-    /// no `withPublicRpc` / `withClientInput`: its violations are warnings.
+    /// client target). A hand-written `Spa.app` entry has no server guard.
     pub synthesised: bool,
     pub arms: Vec<TrustArm>,
     pub writers: Vec<TrustWriter>,
@@ -181,11 +180,6 @@ pub struct TrustInput {
     /// `Maybe Session`, or the declared session field's own type).
     pub identity_fields: BTreeSet<String>,
     pub guard: TrustGuard,
-    pub public_rpc: Vec<String>,
-    pub client_input: Vec<String>,
-    /// Every constructor of the Msg union the `update` arms name (to check
-    /// the names in the two lists).
-    pub msg_ctors: BTreeSet<String>,
     /// The app's `Std.Session` state (`App.withSessionState`, #374), when it
     /// declares one.
     pub session_state: Option<TrustSessionState>,
@@ -210,13 +204,8 @@ pub struct TrustSessionState {
 pub struct TrustOutcome {
     /// The text of `sky-out/spa-trust.txt`.
     pub report: String,
-    /// Build errors (each one violation).
-    pub errors: Vec<String>,
-    /// Build warnings.
+    /// Build warnings (`[W1100]`, `[W1102]`, the session state advice).
     pub warnings: Vec<String>,
-    /// The builder lines that accept every listed arm as it is, for the end
-    /// of the error.
-    pub fix: Option<String>,
 }
 
 fn guarded_effects(effects: &[String]) -> Vec<String> {
@@ -244,32 +233,14 @@ fn ticked<'a>(items: impl IntoIterator<Item = &'a String>) -> String {
         .join(", ")
 }
 
-/// Run both gates and write the report.
+/// Run both checks and write the report. Since v0.33.0 (P2) neither fails
+/// the build: the backend checks what a request carries at run time
+/// (docs/skyspa/auto-split.md §30), and each server path the build cannot
+/// vouch for is a warning (`[W1100]` an unguarded effect, `[W1102]` an
+/// identity value the client writes).
 pub fn check(input: &TrustInput) -> TrustOutcome {
     let mut out = TrustOutcome::default();
     let has_guard = input.guard != TrustGuard::None;
-    let routes: BTreeSet<&str> = input.arms.iter().map(|a| a.ctor.as_str()).collect();
-
-    // The names in the two lists must be Msg constructors.
-    for (builder, names) in [
-        ("withPublicRpc", &input.public_rpc),
-        ("withClientInput", &input.client_input),
-    ] {
-        for n in names {
-            if !input.msg_ctors.is_empty() && !input.msg_ctors.contains(n) {
-                out.errors.push(format!(
-                    "`App.{builder}` names `{n}`, which is not a constructor of the Msg type. \
-                     Name the Msg constructors: {}",
-                    ticked(&input.msg_ctors)
-                ));
-            } else if !routes.contains(n.as_str()) {
-                out.warnings.push(format!(
-                    "`App.{builder}` names `{n}`, but `{n}` runs in the client (no server arm), \
-                     so the listing has no effect"
-                ));
-            }
-        }
-    }
 
     // Who writes each field on the server.
     let mut writers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -286,181 +257,53 @@ pub fn check(input: &TrustInput) -> TrustOutcome {
             }
         }
     }
-    let storers: BTreeSet<&str> = input
-        .writers
-        .iter()
-        .filter(|w| w.stores.is_some())
-        .map(|w| w.ctor.as_str())
-        .collect();
-    // Why a field read from the request can be forged; `None` when it cannot
-    // matter (the session, read from the signed cookie, or a client-only field).
-    let tainted = |f: &str| -> Option<String> {
-        if input.session.iter().any(|s| s == f) {
-            return None;
-        }
-        // A model that is not a record crosses the wire as one field.
-        let name = if f == "spaModel_" {
-            "the model".to_string()
-        } else {
-            format!("`{f}`")
-        };
-        if let Some(ws) = writers.get(f) {
-            // v0.33.0 P0 (gap 3): a client arm that stores a server value (a
-            // server task's result, a follow-up, a push, an init or settle
-            // continuation) writes server data too.
-            let (stored, server): (Vec<&str>, Vec<&str>) =
-                ws.iter().partition(|w| storers.contains(**w));
-            let list = |ws: &[&str]| -> String {
-                let shown: Vec<String> = ws.iter().take(3).map(|w| format!("`{w}`")).collect();
-                let more = if ws.len() > 3 {
-                    format!(" and {} more", ws.len() - 3)
-                } else {
-                    String::new()
-                };
-                format!("{}{more}", shown.join(", "))
-            };
-            let mut parts: Vec<String> = Vec::new();
-            if !server.is_empty() {
-                parts.push(format!("the server arm {}", list(&server)));
-            }
-            if !stored.is_empty() {
-                parts.push(format!(
-                    "the client arm {}, which stores a server value",
-                    list(&stored)
-                ));
-            }
-            return Some(format!("{name} (written by {})", parts.join(" and ")));
-        }
-        if input.identity_fields.contains(f) {
-            return Some(format!("{name} (the session's identity type)"));
-        }
-        None
-    };
-    let session_fix = if input.session.is_empty() {
-        "If one of them is the signed-in identity, make it the session \
-         (`|> App.withSession \"<field>\"`): the backend then reads it from the signed \
-         cookie, never from the request"
-            .to_string()
-    } else {
-        format!(
-            "If one of them comes from the signed-in identity, read it from the session \
-             field `{}` instead",
-            input.session[0]
-        )
-    };
 
-    // The per-arm gates: one error per arm and gate.
-    let mut need_public: Vec<&str> = Vec::new();
-    let mut need_input: Vec<&str> = Vec::new();
     for arm in &input.arms {
         let reached = guarded_effects(&arm.effects);
-        if !reached.is_empty() && !has_guard && !input.public_rpc.contains(&arm.ctor) {
-            need_public.push(&arm.ctor);
-            out.errors.push(format!(
-                "the server arm `{ctor}` reaches {what}, and any client can call it \
-                 (`POST /_rpc/{ctor}`): nothing checks who sends it. Add a guard that \
-                 checks the session, `|> App.withGuard guard`, or, if `{ctor}` is meant \
-                 for anyone (a sign-in form, a public search), list it: \
-                 `|> App.withPublicRpc [ \"{ctor}\" ]`",
+        if !reached.is_empty() && !has_guard {
+            out.warnings.push(format!(
+                "[W1100] the server arm `{ctor}` reaches {what} and no guard checks who sends \
+                 it. The backend runs it only for a Msg the page can send, with values the \
+                 server sent (docs/skyspa/auto-split.md §30), as Sky.Live does. If only a \
+                 signed-in user may run it, check the session in the arm or add \
+                 `|> App.withGuard guard`",
                 ctor = arm.ctor,
                 what = reached.join(", "),
             ));
-        }
-        if input.client_input.contains(&arm.ctor) {
-            continue;
         }
         let reads: Vec<&str> = if arm.reads_whole {
             input.model_fields.iter().map(String::as_str).collect()
         } else {
             arm.reads.iter().map(String::as_str).collect()
         };
-        let forged: Vec<String> = reads.into_iter().filter_map(|f| tainted(f)).collect();
-        if !forged.is_empty() {
-            need_input.push(&arm.ctor);
-            out.errors.push(format!(
-                "the server arm `{ctor}` reads model fields from the client's request{whole} \
-                 that a client can send with any value: {fields}. {session_fix}, or, if \
-                 `{ctor}` treats them as untrusted input, declare that: \
-                 `|> App.withClientInput [ \"{ctor}\" ]`",
+        let identity: Vec<String> = reads
+            .into_iter()
+            .filter(|f| {
+                input.identity_fields.contains(*f)
+                    && !input.session.iter().any(|s| s == f)
+                    && !writers.contains_key(*f)
+            })
+            .map(|f| format!("`{f}`"))
+            .collect();
+        if !identity.is_empty() {
+            out.warnings.push(format!(
+                "[W1102] the server arm `{ctor}` reads {fields}, which has the session's \
+                 identity type, but only client code writes it, so its value is what the \
+                 user chose. Read the signed-in user from the session field instead \
+                 (`|> App.withSession \"<field>\"`, written by a sign-in arm)",
                 ctor = arm.ctor,
-                whole = if arm.reads_whole {
-                    " (it reads the whole model)"
-                } else {
-                    ""
-                },
-                fields = forged.join(", "),
+                fields = identity.join(", "),
             ));
         }
-    }
-    // The guard decides on what the request carries too.
-    let guard_reads: Vec<&str> = match &input.guard {
-        TrustGuard::None => Vec::new(),
-        TrustGuard::Whole => input.model_fields.iter().map(String::as_str).collect(),
-        TrustGuard::Fields(f) => f.iter().map(String::as_str).collect(),
-    };
-    let guard_forged: Vec<String> = if routes.is_empty() {
-        Vec::new()
-    } else {
-        guard_reads.into_iter().filter_map(|f| tainted(f)).collect()
-    };
-    if !guard_forged.is_empty() {
-        out.errors.push(format!(
-            "the guard (`App.withGuard`) reads model fields from the client's request{whole} \
-             that a client can send with any value, and so pass the guard: {fields}. \
-             {session_fix}",
-            whole = if input.guard == TrustGuard::Whole {
-                " (it reads the whole model)"
-            } else {
-                ""
-            },
-            fields = guard_forged.join(", "),
-        ));
-    }
-    if !need_public.is_empty() || !need_input.is_empty() {
-        let mut fix = String::from(
-            "Check each arm first. To accept every listed arm as it is, add to the app:",
-        );
-        if !need_public.is_empty() {
-            let mut all: Vec<String> = input.public_rpc.clone();
-            all.extend(need_public.iter().map(|s| s.to_string()));
-            fix.push_str(&format!(
-                "\n      |> App.withPublicRpc [ {} ]   (or one `|> App.withGuard guard`)",
-                all.iter()
-                    .map(|s| format!("\"{s}\""))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
-        if !need_input.is_empty() {
-            let mut all: Vec<String> = input.client_input.clone();
-            all.extend(need_input.iter().map(|s| s.to_string()));
-            fix.push_str(&format!(
-                "\n      |> App.withClientInput [ {} ]",
-                all.iter()
-                    .map(|s| format!("\"{s}\""))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
-        out.fix = Some(fix);
     }
 
-    if !input.synthesised && !out.errors.is_empty() {
-        // A hand-written `Spa.app` cannot declare a server guard, public RPCs
-        // or client input: say so, without failing the build.
-        let n = out.errors.len();
-        let mut w = format!(
-            "trust: this hand-written `Spa.app` entry has {n} unguarded server path(s). Its \
-             backend runs no guard. Write the app with `App.app` (built with `--target \
-             web:app`) to declare `App.withGuard`, `App.withPublicRpc`, `App.withSession` and \
-             `App.withClientInput`:"
+    if !input.synthesised && !has_guard && !input.arms.is_empty() {
+        out.warnings.push(
+            "trust: this hand-written `Spa.app` entry has no server guard. Write the app \
+             with `App.app` (built with `--target web:app`) to declare `App.withGuard` and \
+             `App.withSession`"
+                .to_string(),
         );
-        for e in out.errors.drain(..) {
-            w.push_str("\n  - ");
-            w.push_str(&e);
-        }
-        out.fix = None;
-        out.warnings.push(w);
     }
 
     session_state_warnings(input, &writers, &mut out.warnings);
@@ -554,28 +397,13 @@ fn render_report(input: &TrustInput, writers: &BTreeMap<&str, Vec<&str>>) -> Str
             join(input.session.iter())
         }
     ));
-    r.push_str(&format!(
-        "public RPCs (App.withPublicRpc): {}\n",
-        if input.public_rpc.is_empty() {
-            "none".to_string()
-        } else {
-            join(input.public_rpc.iter())
-        }
-    ));
     if let Some(st) = &input.session_state {
         r.push_str(&format!(
             "session state (server only, never sent to the browser): {}, store {}\n",
             st.type_name, st.store
         ));
     }
-    r.push_str(&format!(
-        "client input (App.withClientInput): {}\n\n",
-        if input.client_input.is_empty() {
-            "none".to_string()
-        } else {
-            join(input.client_input.iter())
-        }
-    ));
+    r.push('\n');
     r.push_str("Callable server Msgs (POST /_rpc/<Msg>):\n");
     if input.arms.is_empty() {
         r.push_str("  none\n");
@@ -584,14 +412,10 @@ fn render_report(input: &TrustInput, writers: &BTreeMap<&str, Vec<&str>>) -> Str
         // A public RPC still passes through the guard when the app declares
         // one (the backend runs the guard before every arm), so the report
         // must not suggest the guard is skipped.
-        let allowed = if input.public_rpc.contains(&arm.ctor) && input.guard != TrustGuard::None {
-            "anyone (App.withPublicRpc, the guard still runs)"
-        } else if input.public_rpc.contains(&arm.ctor) {
-            "anyone (App.withPublicRpc)"
-        } else if input.guard != TrustGuard::None {
+        let allowed = if input.guard != TrustGuard::None {
             "the guard (App.withGuard)"
         } else {
-            "anyone (no guard)"
+            "a Msg the page can send (no guard)"
         };
         r.push_str(&format!("  {}\n", arm.ctor));
         r.push_str(&format!("    allowed by: {allowed}\n"));
@@ -736,6 +560,12 @@ pub struct Val {
     pub computed: bool,
     /// The pass could not trace the value: why.
     pub opaque: Option<String>,
+    /// v0.33.0 P2: the value is exactly a projection of one model field, as
+    /// `(field, steps)`: `*` is an element of a list, any other step a record
+    /// field (`n.id` for each `n` of `model.notes` is `("notes", ["*", "id"])`).
+    /// `None` when it is anything else. A Msg argument with such a path into a
+    /// signed list is checked by a membership witness (spa_witness.go).
+    pub path: Option<(String, Vec<String>)>,
 }
 
 /// Literals that hold no value of their own: an empty container joined with
@@ -771,8 +601,41 @@ impl Val {
         self.carry = true;
         self
     }
+    /// A part of the value whose position the pass does not follow (a tuple
+    /// item, a list item bound by a pattern): carried, with no path.
+    pub fn part(mut self) -> Val {
+        self.carry = true;
+        self.path = None;
+        self
+    }
+    /// The value one step further down its path (`.field`, or `*` for an
+    /// element), carried.
+    pub fn step(mut self, s: &str) -> Val {
+        self.carry = true;
+        if let Some((_, steps)) = self.path.as_mut() {
+            steps.push(s.to_string());
+        }
+        self
+    }
+    /// A model field as is.
+    pub fn field(name: &str) -> Val {
+        Val {
+            roots: BTreeSet::from([Root::Field(name.to_string())]),
+            path: Some((name.to_string(), Vec::new())),
+            ..Val::default()
+        }
+    }
     /// The value is one of `self` or `o` (two branches).
     pub fn join(&mut self, o: &Val) {
+        let empty = self.lits.is_empty()
+            && self.roots.is_empty()
+            && !self.computed
+            && self.opaque.is_none();
+        if empty {
+            self.path = o.path.clone();
+        } else if self.path != o.path {
+            self.path = None;
+        }
         self.lits.extend(o.lits.iter().cloned());
         self.roots.extend(o.roots.iter().cloned());
         self.carry |= o.carry;
@@ -788,6 +651,8 @@ impl Val {
         for p in &parts {
             v.join(p);
         }
+        // A new value built from parts is no projection of one field.
+        v.path = None;
         if !v.roots.is_empty() {
             v.lits.retain(|l| !NEUTRAL_LITS.contains(&l.as_str()));
             if !v.lits.is_empty() {
@@ -863,6 +728,9 @@ pub struct ClassInput {
     /// to the client (a server task's result, a follow-up, a push, an init
     /// or settle continuation), with why.
     pub storers: BTreeMap<String, String>,
+    /// v0.33.0 P2: the client arms this build runs on the server (promoted),
+    /// each with the server-read field it computes.
+    pub promoted_now: BTreeMap<String, String>,
     /// Msg constructors the navigation hook builds from the URL.
     pub nav: BTreeSet<String>,
     /// Msg constructors a client effect produces (a `Std.Native` result).
@@ -961,6 +829,22 @@ pub fn classify(input: &ClassInput) -> Classes {
         Some(TrustGuard::Whole) => read.extend(all()),
         Some(TrustGuard::Fields(f)) => read.extend(f.iter().cloned()),
         _ => {}
+    }
+    // v0.33.0 P2: a field a callable Msg's argument is copied from is read on
+    // the server too: the backend checks the argument against it (a
+    // membership witness needs the field's tag).
+    for r in &input.routes {
+        for site in input.sites.get(&r.ctor).into_iter().flatten() {
+            for v in site {
+                for root in &v.roots {
+                    if let Root::Field(g) = root {
+                        if fields.contains(g) {
+                            read.insert(g.clone());
+                        }
+                    }
+                }
+            }
+        }
     }
     let mut promoted: Vec<(String, String)> = Vec::new();
     let mut promoted_first: Vec<(String, String)> = Vec::new();
@@ -1335,15 +1219,59 @@ fn arg_class(
     settle(arg_contribs(input, ctor, pos, false, class), "")
 }
 
+/// The build warnings of the input classes (v0.33.0 P2): one `[W1101]` per
+/// value a server arm reads whose origin the build cannot trace. The backend
+/// accepts such a value as the request carries it, as before; the warning
+/// names the origin so the author can check it in the arm.
+/// `checked` holds the Msg arguments (constructor, position) the backend
+/// checks anyway (a membership witness, a literal set); a carried argument
+/// it does not check warns too.
+pub fn class_warnings(
+    input: &ClassInput,
+    c: &Classes,
+    checked: &BTreeSet<(String, usize)>,
+) -> Vec<String> {
+    let _ = input;
+    let mut out = Vec::new();
+    for f in c.fields.iter().filter(|f| f.class == InputClass::Unchecked) {
+        out.push(format!(
+            "[W1101] the server reads the model field `{}`, and the build cannot trace where \
+             its value comes from ({}). The backend accepts the value the request carries: \
+             check it in the server arm, as you would a form value",
+            f.field,
+            f.why.join("; ")
+        ));
+    }
+    for a in c.args.iter().filter(|a| {
+        matches!(a.class, InputClass::Unchecked | InputClass::Carried)
+            && !checked.contains(&(a.ctor.clone(), a.pos))
+    }) {
+        let name = a
+            .names
+            .first()
+            .map(|n| format!("`{n}`"))
+            .unwrap_or_else(|| format!("argument {}", a.pos + 1));
+        out.push(format!(
+            "[W1101] the server arm `{}` reads {name}, and the backend cannot check that the \
+             page sent this value ({}). It accepts the value the request carries: check it in \
+             the arm, as you would a form value",
+            a.ctor,
+            a.why.join("; ")
+        ));
+    }
+    out
+}
+
 /// The input class section of the trust report.
 pub fn render_classes(input: &ClassInput, c: &Classes) -> String {
     let mut r = String::new();
     r.push_str(
-        "\nInput classes (design v2, measured only: nothing here is enforced yet):\n\
+        "\nInput classes (docs/skyspa/auto-split.md §30):\n\
          Free = raw input, the URL or a full literal cover; Signed = written by server code \
-         or a server value stored as is; Carried = client arms only copy or rearrange server \
-         values; Promoted = a client arm computes it (that arm would become a hold arm); \
-         Unchecked = the origin cannot be traced.\n",
+         or a server value stored as is (the backend checks its tag); Carried = client arms \
+         only copy or rearrange server values; Promoted = a client arm computes it (that arm \
+         runs on the server); Unchecked = the origin cannot be traced (accepted as sent, \
+         [W1101]).\n",
     );
     r.push_str("  model fields read on the server:\n");
     if c.fields.is_empty() {
@@ -1397,9 +1325,19 @@ pub fn render_classes(input: &ClassInput, c: &Classes) -> String {
             }
         ));
     }
-    for (a, f) in &c.promoted {
+    for (a, f) in &input.promoted_now {
         r.push_str(&format!(
-            "    {a} (client): would become a hold arm (computes `{f}`, which a server arm reads)\n"
+            "    {a} (promoted): runs on the server (it computes `{f}`, which a server arm reads)\n"
+        ));
+    }
+    for (a, f) in c
+        .promoted
+        .iter()
+        .filter(|(a, _)| !input.promoted_now.contains_key(a))
+    {
+        r.push_str(&format!(
+            "    {a} (client): computes `{f}`, which a server arm reads, but reaches a client \
+             effect, so it stays in the client and the value is accepted as sent\n"
         ));
     }
     r.push_str(&format!(
@@ -1537,39 +1475,40 @@ mod tests {
             .collect();
         TrustInput {
             synthesised: true,
-            msg_ctors: arms.iter().map(|a| a.ctor.clone()).collect(),
             arms,
             writers,
             model_fields: vec!["session".into(), "owner".into(), "draft".into()],
             session: vec!["session".into()],
             identity_fields: BTreeSet::new(),
             guard: TrustGuard::None,
-            public_rpc: vec![],
-            client_input: vec![],
             session_state: None,
             client_reads: None,
             client_writes: None,
         }
     }
 
-    #[test]
-    fn a_db_arm_without_a_guard_fails_and_a_public_listing_passes() {
-        let mut i = input(vec![arm("Save", &["draft"], &[], &["Db"])]);
-        let o = check(&i);
-        assert_eq!(o.errors.len(), 1, "{:?}", o.errors);
-        assert!(o.errors[0].contains("`Save` reaches the database"));
-        assert!(o.errors[0].contains("App.withPublicRpc [ \"Save\" ]"));
-        i.public_rpc = vec!["Save".into()];
-        assert!(check(&i).errors.is_empty());
-        i.public_rpc.clear();
-        i.guard = TrustGuard::Fields(BTreeSet::from(["session".to_string()]));
-        assert!(check(&i).errors.is_empty());
+    fn codes(o: &TrustOutcome, code: &str) -> Vec<String> {
+        o.warnings
+            .iter()
+            .filter(|w| w.contains(code))
+            .cloned()
+            .collect()
     }
 
     #[test]
-    fn every_server_effect_family_needs_a_guard_unless_exempt() {
-        // A server effect the gate did not list (Email, Process, PubSub,
-        // Cache, Sync, …) built with no guard before v0.33.0's fix.
+    fn a_db_arm_without_a_guard_warns_w1100_and_never_fails() {
+        let mut i = input(vec![arm("Save", &["draft"], &[], &["Db"])]);
+        let o = check(&i);
+        let w = codes(&o, "[W1100]");
+        assert_eq!(w.len(), 1, "{:?}", o.warnings);
+        assert!(w[0].contains("`Save` reaches the database"), "{}", w[0]);
+        assert!(!w[0].contains("withPublicRpc"), "{}", w[0]);
+        i.guard = TrustGuard::Fields(BTreeSet::from(["session".to_string()]));
+        assert!(codes(&check(&i), "[W1100]").is_empty());
+    }
+
+    #[test]
+    fn every_server_effect_family_without_a_guard_warns_unless_exempt() {
         for fam in [
             "Email",
             "Process",
@@ -1583,19 +1522,15 @@ mod tests {
             "SomeFutureFamily",
         ] {
             let mut i = input(vec![arm("SendInvite", &[], &[], &[fam])]);
-            let o = check(&i);
-            assert_eq!(o.errors.len(), 1, "{fam}: {:?}", o.errors);
-            assert!(
-                o.errors[0].contains("`SendInvite` reaches"),
-                "{fam}: {}",
-                o.errors[0]
-            );
+            let w = codes(&check(&i), "[W1100]");
+            assert_eq!(w.len(), 1, "{fam}");
+            assert!(w[0].contains("`SendInvite` reaches"), "{fam}: {}", w[0]);
             i.guard = TrustGuard::Fields(BTreeSet::from(["session".to_string()]));
-            assert!(check(&i).errors.is_empty(), "{fam}");
+            assert!(codes(&check(&i), "[W1100]").is_empty(), "{fam}");
         }
         for fam in ["Log", "Time", "Random", "Uuid", "Session", "Nav", "Native"] {
             let i = input(vec![arm("Ping", &[], &[], &[fam])]);
-            assert!(check(&i).errors.is_empty(), "{fam}: {:?}", check(&i).errors);
+            assert!(codes(&check(&i), "[W1100]").is_empty(), "{fam}");
         }
     }
 
@@ -1610,35 +1545,22 @@ mod tests {
     }
 
     #[test]
-    fn a_server_written_field_read_back_fails_unless_declared() {
-        let mut i = input(vec![
+    fn a_server_written_field_read_back_is_not_a_gate_warning() {
+        // The run-time check (spa_signed.rs) covers it; the classes report it.
+        let i = input(vec![
             arm("Load", &[], &["owner"], &[]),
             arm("Rename", &["owner"], &[], &[]),
         ]);
-        let o = check(&i);
-        assert_eq!(o.errors.len(), 1, "{:?}", o.errors);
-        assert!(o.errors[0].contains("`Rename` reads model fields"));
-        assert!(o.errors[0].contains("`owner` (written by the server arm `Load`)"));
-        i.client_input = vec!["Rename".into()];
-        assert!(check(&i).errors.is_empty());
+        assert!(codes(&check(&i), "[W110").is_empty());
     }
 
     #[test]
-    fn client_only_fields_and_the_session_pass() {
-        let i = input(vec![
-            arm("SignIn", &[], &["session"], &[]),
-            arm("Save", &["draft", "session"], &[], &[]),
-        ]);
-        assert!(check(&i).errors.is_empty(), "{:?}", check(&i).errors);
-    }
-
-    #[test]
-    fn an_identity_typed_field_fails_even_when_no_arm_writes_it() {
+    fn an_identity_typed_field_only_the_client_writes_warns_w1102() {
         let mut i = input(vec![arm("Delete", &["owner"], &[], &[])]);
         i.identity_fields.insert("owner".into());
-        let o = check(&i);
-        assert_eq!(o.errors.len(), 1);
-        assert!(o.errors[0].contains("`owner` (the session's identity type)"));
+        let w = codes(&check(&i), "[W1102]");
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("`owner`"), "{}", w[0]);
     }
 
     #[test]
@@ -1646,8 +1568,7 @@ mod tests {
         let mut i = input(vec![arm("Save", &[], &[], &["Db"])]);
         i.synthesised = false;
         let o = check(&i);
-        assert!(o.errors.is_empty());
-        assert_eq!(o.warnings.len(), 1);
+        assert!(o.warnings.iter().any(|w| w.contains("hand-written")));
     }
 
     #[test]
@@ -1678,7 +1599,7 @@ mod tests {
         // reaches it needs no guard and no public listing.
         assert!(UNGUARDED_EFFECTS.iter().any(|(f, _)| *f == "Session"));
         let i = with_state(input(vec![arm("Add", &[], &[], &["Session"])]));
-        assert!(check(&i).errors.is_empty(), "{:?}", check(&i).errors);
+        assert!(codes(&check(&i), "[W1100]").is_empty());
     }
 
     #[test]
@@ -1723,8 +1644,7 @@ mod tests {
             reads: false,
             writes: true,
         };
-        let mut i = with_state(input(vec![sign_in]));
-        i.public_rpc = vec!["SignIn".into()];
+        let i = with_state(input(vec![sign_in]));
         let o = check(&i);
         assert!(
             o.warnings.iter().any(|w| w.contains("`SignIn` signs in")),
@@ -1931,7 +1851,7 @@ mod tests {
     }
 
     #[test]
-    fn a_storer_arm_is_a_writer_of_server_data_for_the_taint_gate() {
+    fn a_storer_arm_is_a_writer_of_server_data_in_the_report() {
         // Gap 3: `Loaded` (a result arm) writes `owner`; `Rename` reads it.
         let mut i = input(vec![arm("Rename", &["owner"], &[], &[])]);
         i.writers.push(TrustWriter {
@@ -1941,13 +1861,12 @@ mod tests {
             ..TrustWriter::default()
         });
         let o = check(&i);
-        assert_eq!(o.errors.len(), 1, "{:?}", o.errors);
         assert!(
-            o.errors[0].contains(
-                "`owner` (written by the client arm `Loaded`, which stores a server value)"
+            o.report.contains(
+                "owner (written by the server: Loaded (a client arm that stores a server value))"
             ),
             "{}",
-            o.errors[0]
+            o.report
         );
     }
 }

@@ -101,7 +101,4 @@ main =
         , subscriptions = \_ -> Sub.none
         }
         |> App.withNotFound ()
-        -- No sign-in here: every server Msg is public.
-        |> App.withPublicRpc [ "Pick", "Refresh" ]
-        |> App.withClientInput [ "Pick", "Refresh" ]
         |> App.run

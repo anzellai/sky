@@ -122,7 +122,7 @@ frame the app, add the `Std.App` builder: `withMaxBody`, `withMaxUpload`,
 `withTrustedProxies` / `withTrustedProxyHops`, `withHsts` (`Std.Hsts`),
 `withCsp` (`Std.Csp`), `withFrameAncestors`, `withEventRate`,
 `withMaxSessions`, `withRecursionLimit`, and for a `web:app` server
-`withSession`, `withPublicRpc` and `withClientInput`. Do not look for a
+`withSession`. Do not look for a
 `sky.toml` key: there is none. Do not add `withRpcErrorDetail` to a production
 build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
 Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".
@@ -133,13 +133,14 @@ on. A weaker setting (`Csp.off`, `Hsts.off`, `Sky.Config.withCsrf False`,
 `Http.allowPrivate`, `crossSitePost`, a higher limit) is code only. Do not
 tell the user to set an env var to switch a check off: it is ignored.
 
-A `web:app` build fails when a server arm reaches the database, a secret,
-`Std.Auth`, server-side `Http` or a server file with no `App.withGuard` and no
-`App.withPublicRpc` listing, or when a server arm reads a field a server arm
-wrote (or a field of the session's type) that is not the `App.withSession`
-field and the arm is not in `App.withClientInput`. Prefer a guard that checks
-the session. List a Msg as public only when anyone may send it (a sign-in
-form), and as client input only when the arm checks the value. Write the
+A `web:app` build needs no trust builder. The backend refuses what the page
+could not have sent (a forged server value, an id in no element of a list it
+sent, a literal the view never sends, a Msg nothing builds), and a client arm
+that computes a value a server arm reads runs on the server. What the build
+cannot check is a warning (`[W1100]`–`[W1108]`): read each one. Check who may
+run an arm (the session, a role) in the arm or with `App.withGuard`, as on
+Sky.Live. Do not write `App.withPublicRpc` or `App.withClientInput`: they are
+deprecated and do nothing (`[W1105]`). Write the
 session in a server arm (a sign-in checked on the server): a session set only
 in the browser is refused. Read `sky-out/spa-trust.txt` to see what each Msg
 trusts.
@@ -280,9 +281,9 @@ v0.33.0 is a security release with breaking changes. Every password and token
 argument of `Std.Auth`, `Jwt.decode`, `Middleware.withBasicAuth` and
 `Std.Email` is a `Secret`: a `String` there is `[E2001]`. A `Ui.form` field
 stays a `String`, so wrap it in the server arm:
-`Auth.login db form.email (Secret.fromString form.password)`. A Sky.Spa server
-arm that reaches a server effect needs `App.withGuard` or its Msg in
-`App.withPublicRpc`. `docs/migration/v0.33.md` lists every change.
+`Auth.login db form.email (Secret.fromString form.password)`. A Sky.Spa app
+needs no trust builder: `App.withPublicRpc` / `App.withClientInput` are
+deprecated no-ops. `docs/migration/v0.33.md` lists every change.
 
 ### After an upgrade to v0.32.0, write effect chains with bind lines
 

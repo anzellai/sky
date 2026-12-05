@@ -73,7 +73,6 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withRoutes Route.routes
-        |> App.withPublicRpc [ "Reload" ]
         |> App.withNotFound NotFoundPage
 
 

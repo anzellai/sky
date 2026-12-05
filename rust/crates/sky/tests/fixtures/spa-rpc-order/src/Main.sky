@@ -365,7 +365,4 @@ main =
             , subscriptions = subscriptions
             }
             |> App.withNotFound (Ui.text "nf")
-            -- v0.33.0 (auto-split §7): no sign-in here, so the server Msgs are
-            -- public and the arms that read server-written fields take client input.
-            |> App.withClientInput [ "AddToBasket", "SignIn" ]
             |> App.withClientCrypto)

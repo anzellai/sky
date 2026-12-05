@@ -2,10 +2,8 @@
 //! §30, runtime-go/rt/spa_trust.go, rust/crates/project/src/spa_signed.rs).
 //!
 //! The app has the attack-2 shape of the trust review: `plan` and `tier` are
-//! written by server arms only, and `Export` reads them on the server. The
-//! app lists `Export` in `App.withClientInput`, which silences the build-time
-//! taint gate: before P1 a client could send `{"plan":"Pro"}` and the server
-//! trusted it. The test builds the app for `web:app`, runs the backend, and
+//! written by server arms only, and `Export` reads them on the server. Before
+//! P1 a client could send `{"plan":"Pro"}` and the server trusted it. The test builds the app for `web:app`, runs the backend, and
 //! drives it over HTTP as a browser and as an attacker would:
 //!
 //! * the seed's tags pass; a forged value under a genuine tag gets 400;
@@ -311,8 +309,7 @@ fn run_checks(app: &App) {
     assert_eq!(r.status, 200, "the seed's values pass: {r:?}");
     assert!(r.body.contains("upgrade first"), "{r:?}");
 
-    // Attack 2: the client sends plan = Pro. Refused at RUN time, although
-    // `Export` is in App.withClientInput.
+    // Attack 2: the client sends plan = Pro. Refused at RUN time.
     let r = app.rpc_raw(
         &a,
         "Export",

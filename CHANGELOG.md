@@ -91,21 +91,6 @@ code only. Read the breaking changes below before you upgrade, and see
   or with none declared. Map the task to what the page needs
   (`Session.get st |> Task.map summary`).
   `docs/errors/E2020-session-state.md`.
-- **A Sky.Spa server arm needs a guard or a public listing.** An arm that
-  reaches any server effect needs `App.withGuard`, or its Msg in
-  `App.withPublicRpc`: the database, a secret, `Std.Auth`, server-side `Http`,
-  a server file, email, a child process, a pub/sub publish, the cache,
-  `Std.Sync`, jobs, crypto with a server key, and every other server module.
-  Only `Std.Log`, `Std.Trace`, the clock, random numbers, UUIDs, `Std.Session`
-  state and `Std.Xml` / `Std.Zip` / `Std.Office` work on the request's own
-  data are exempt.
-- **A Sky.Spa field a client can forge needs a declaration.** A server arm
-  that reads a field a server arm writes (or a field of the session's type)
-  needs the field to be the session (`App.withSession`) or the arm in
-  `App.withClientInput`.
-- **A Sky.Spa session that no server arm writes is refused** when the server
-  reads it. Write the session in a server arm (a sign-in checked with the
-  database or `Std.Auth`).
 - **`App.withSession "<field>"` must name a model field**, and without it the
   session is the field whose declared type is `Session` / `Maybe Session`.
 - **Sky does not build for a 32-bit Go target.** `sky build`, `sky check`,
@@ -122,12 +107,33 @@ code only. Read the breaking changes below before you upgrade, and see
 
 #### Fails or behaves differently at run time
 
+- **An app that builds for Sky.Live builds for `web:app`, with the same
+  safety and no extra builder.** No trust check fails a `web:app` build. The
+  backend checks what each `/_rpc/<Msg>` request carries at run time, as
+  Sky.Live checks each event against the view it rendered
+  (`docs/skyspa/auto-split.md` §30):
+  - a Msg argument the view copies out of an element of a server list
+    (`Delete note.id` for each note) comes with a membership witness, and an
+    id in no element the server sent is refused (`400`): no IDOR;
+  - a Msg argument the view builds from some of its type's literals only
+    (`Pick Home`, `Pick Help`) refuses any other value (`400`);
+  - a server Msg nothing in the app builds is refused (`400`) and its arm
+    never runs;
+  - a client arm that computes a value a server arm reads (`count + 1`, a
+    literal picked from a server answer) runs on the server, on checked
+    values, and holds later Msgs while it runs, as Sky.Live runs it.
+  What the build cannot check is accepted as sent and named by a warning:
+  `[W1100]` a server effect with no guard, `[W1101]` a value whose origin the
+  build cannot trace, `[W1102]` an identity value only the client writes,
+  `[W1104]` a declared session no server arm writes, `[W1106]` a server Msg
+  nothing builds, `[W1108]` a signed field the backend cannot check yet.
+- **`App.withPublicRpc` and `App.withClientInput` are deprecated and do
+  nothing** (`[W1105]`). They still compile. Remove the calls.
 - **A Sky.Spa server refuses a signed value it did not send.** A model
   field that only server code writes (or that a client arm fills with a
   server value as is) is a signed value: the server tags each value it sends
   and checks the tag before a server arm reads the value. A forged value
-  gets `400`, a value the server has since replaced gets `409`, also for an
-  arm in `App.withClientInput`. Every open page loads again once after the
+  gets `400`, a value the server has since replaced gets `409`. Every open page loads again once after the
   upgrade (it has no page token). Several replicas need one shared
   `SKY_SPA_SESSION_SECRET`, also for an app with no sign-in, when the trust
   report lists a signed value. See `docs/migration/v0.33.md#spa-signed-values`.

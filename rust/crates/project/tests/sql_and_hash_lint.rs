@@ -201,3 +201,46 @@ fn sql_built_at_run_time_in_main_warns() {
         .collect();
     assert_eq!(w.len(), 1, "{w:#?}");
 }
+
+/// v0.33.0: `App.withPublicRpc` and `App.withClientInput` are deprecated
+/// no-ops. Each call warns with `[W1105]` and the program still builds, on
+/// every target (here the default `web`).
+#[test]
+fn the_deprecated_trust_builders_warn_w1105() {
+    let main = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.App as App
+import Std.Ui as Ui
+
+
+type Msg
+    = Go
+
+
+update : Msg -> Int -> ( Int, Cmd Msg )
+update _ n =
+    ( n + 1, Cmd.none )
+
+
+main =
+    App.run
+        (App.app
+            { init = \_ -> ( 0, Cmd.none )
+            , update = update
+            , view = \n -> Ui.text (String.fromInt n)
+            , subscriptions = \_ -> Sub.none
+            }
+            |> App.withNotFound ()
+            |> App.withPublicRpc [ "Go" ]
+            |> App.withClientInput [ "Go" ]
+        )
+"#;
+    let w: Vec<String> = warnings("trustbuilders", main)
+        .into_iter()
+        .filter(|w| w.contains("[W1105]"))
+        .collect();
+    assert_eq!(w.len(), 2, "one W1105 per call: {w:#?}");
+    assert!(w.iter().any(|m| m.contains("App.withPublicRpc")));
+    assert!(w.iter().any(|m| m.contains("App.withClientInput")));
+}

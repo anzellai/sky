@@ -90,7 +90,6 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withRoutes [ App.route "/" Home, App.route "/items" Items ]
-        |> App.withPublicRpc [ "LoadItems" ]
         |> App.withNotFound Home
 
 

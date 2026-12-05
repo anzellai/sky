@@ -103,8 +103,4 @@ main =
         , subscriptions = \_ -> Sub.none
         }
         |> App.withNotFound ()
-        -- v0.33.0 (auto-split §7): this fixture has no sign-in, and `Check`
-        -- only asks the model slot about a fixed prompt, so any visitor may
-        -- send it.
-        |> App.withPublicRpc [ "Check" ]
         |> App.run

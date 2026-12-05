@@ -81,7 +81,6 @@ app =
         }
         |> App.withRoutes
                [ App.route "/" "home", App.route "/a" "a", App.route "/b" "b" ]
-        |> App.withPublicRpc [ "Enter" ]
         |> App.withNotFound "home"
         |> App.withOnNavigate onNav
 

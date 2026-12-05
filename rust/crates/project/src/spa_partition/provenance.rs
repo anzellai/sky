@@ -38,6 +38,10 @@ pub struct Provenance {
     pub covers: BTreeMap<String, BTreeSet<String>>,
     /// `false` when the pass could not read `update` (no `case msg of`).
     pub read: bool,
+    /// v0.33.0 P2: every definition the view and subscriptions walk visited.
+    /// A Msg built only in these is built only where the walk recorded its
+    /// sites (the witness rule of `spa_signed::plan`).
+    pub view_defs: BTreeSet<DefId>,
 }
 
 /// What one `update` arm writes.
@@ -63,6 +67,12 @@ pub struct ArmWrites {
     /// with that name. The server can then compute the value the arm stores
     /// from the Msg alone, and tag it (v0.33.0 P1 signed values).
     pub direct: BTreeMap<String, String>,
+    /// v0.33.0 P2: every record field name the arm's body, and the app
+    /// definitions it calls, read with `.name` or a record pattern. A
+    /// whole-model read narrows to these model fields for the trust classes
+    /// (an arm that hands `model` to a helper reads only what the helper
+    /// reads). `None` when the walk stopped early.
+    pub names: Option<BTreeSet<String>>,
 }
 
 /// The walk budget: the pass stops following helpers after this many expression
@@ -140,6 +150,7 @@ pub(super) fn compute(
             arg_names,
             ..ArmWrites::default()
         };
+        w.names = accessed_names(cx.db, body, arm.body, model, app_modules);
         if server {
             super::expr_constructed_ctors(cx.db, body, arm.body, &mut w.built);
         } else {
@@ -158,11 +169,13 @@ pub(super) fn compute(
         app_modules,
         sites: BTreeMap::new(),
         stack: Vec::new(),
+        visited: BTreeSet::new(),
     };
     for d in [view_def, subs_def].into_iter().flatten() {
         walk.walk_def(d, &[Some(Bind::Model)], Some(EventKind::Input));
     }
     p.sites = walk.sites;
+    p.view_defs = walk.visited;
     p
 }
 
@@ -215,6 +228,251 @@ fn direct_writes(body: &Body, e: ExprId, env: &Env, src: &str) -> BTreeMap<Strin
     out
 }
 
+/// The field names `e` and the app definitions it calls read (see
+/// [`ArmWrites::names`]), by name: an over-approximation of the model fields
+/// the arm reads. `None` past the walk's budget.
+fn accessed_names(
+    db: &dyn TyDb,
+    body: &Body,
+    e: ExprId,
+    model: Option<LocalId>,
+    app_modules: &[ModuleId],
+) -> Option<BTreeSet<String>> {
+    let mut out = BTreeSet::new();
+    let mut seen: BTreeSet<DefId> = BTreeSet::new();
+    let mut work: Vec<DefId> = Vec::new();
+    // A value handed whole to a function outside the app (a codec, a
+    // database write) may read every field without naming one: no narrowing.
+    let escapes = |b: &Body, within: Option<ExprId>, locals: &[LocalId]| -> bool {
+        let scope: Option<BTreeSet<ExprId>> = within.map(|e| {
+            let mut v = BTreeSet::new();
+            subtree(b, e, &mut v, 0);
+            v
+        });
+        b.exprs.iter().any(|(id, x)| match x {
+            _ if scope.as_ref().is_some_and(|sc| !sc.contains(&id)) => false,
+            Expr::Call(c, args) => {
+                let app = match &b.exprs[*c] {
+                    Expr::Var(Res::Def(d)) => db
+                        .def_loc(*d)
+                        .is_some_and(|l| app_modules.contains(&l.module)),
+                    Expr::Var(Res::Ctor(_)) => true,
+                    _ => false,
+                };
+                !app && args
+                    .iter()
+                    .any(|a| matches!(&b.exprs[*a], Expr::Var(Res::Local(l)) if locals.contains(l)))
+            }
+            Expr::Binop { op, lhs, rhs, .. } => {
+                let bare = |x: &ExprId| {
+                    matches!(&b.exprs[*x], Expr::Var(Res::Local(l)) if locals.contains(l))
+                };
+                // `model |> helper x` is a call of `helper`.
+                let pipe_to = match op.as_str() {
+                    "|>" if bare(lhs) => Some(*rhs),
+                    "<|" if bare(rhs) => Some(*lhs),
+                    _ => None,
+                };
+                match pipe_to {
+                    Some(f) => {
+                        let head = match &b.exprs[f] {
+                            Expr::Call(c, _) => *c,
+                            _ => f,
+                        };
+                        !matches!(&b.exprs[head], Expr::Var(Res::Def(d))
+                            if db.def_loc(*d).is_some_and(|l| app_modules.contains(&l.module)))
+                    }
+                    None => bare(lhs) || bare(rhs),
+                }
+            }
+            _ => false,
+        })
+    };
+    if let Some(m) = model {
+        if escapes(body, Some(e), &[m]) {
+            return None;
+        }
+    }
+    names_in(body, Some(e), &mut out);
+    let mut acc = super::Refs::default();
+    super::collect(body, e, &mut acc, &super::CollectCtx::default());
+    work.extend(acc.callees.iter().copied());
+    let mut budget = 400;
+    while let Some(d) = work.pop() {
+        if !seen.insert(d) {
+            continue;
+        }
+        budget -= 1;
+        if budget == 0 {
+            return None;
+        }
+        let Some(loc) = db.def_loc(d) else { continue };
+        if !app_modules.contains(&loc.module) {
+            continue;
+        }
+        let Some(b) = db.elaborated_body_of(loc.module, d) else {
+            continue;
+        };
+        let b: &Body = &b;
+        let params: Vec<LocalId> = b
+            .params
+            .iter()
+            .filter_map(|p| match &b.pats[*p] {
+                Pattern::Var(l) => Some(*l),
+                _ => None,
+            })
+            .collect();
+        if escapes(b, None, &params) {
+            return None;
+        }
+        names_in(b, None, &mut out);
+        work.extend(super::body_def_callees(db, loc.module, d));
+    }
+    Some(out)
+}
+
+/// Every `.name` access and record pattern field in `body` (all of it when
+/// `only` is `None`, else the whole arena: an arm is part of `update`'s body,
+/// so its accesses are those under it; the arena scan over-approximates).
+fn names_in(body: &Body, only: Option<ExprId>, out: &mut BTreeSet<String>) {
+    match only {
+        Some(e) => {
+            walk_names(body, e, out, 0);
+            // A record pattern anywhere in the body (a nested one too): the
+            // over-approximation keeps the narrowing on the safe side.
+            for (_, p) in body.pats.iter() {
+                if let Pattern::Record(fs) = p {
+                    for (n, _) in fs {
+                        out.insert(n.as_str().to_string());
+                    }
+                }
+            }
+        }
+        None => {
+            for (_, x) in body.exprs.iter() {
+                match x {
+                    Expr::Access(_, f) => {
+                        out.insert(f.as_str().to_string());
+                    }
+                    Expr::Accessor(f) => {
+                        out.insert(f.as_str().to_string());
+                    }
+                    _ => {}
+                }
+            }
+            for (_, p) in body.pats.iter() {
+                if let Pattern::Record(fs) = p {
+                    for (n, _) in fs {
+                        out.insert(n.as_str().to_string());
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn walk_names(body: &Body, e: ExprId, out: &mut BTreeSet<String>, depth: usize) {
+    if depth > 200 {
+        return;
+    }
+    let mut kids: Vec<ExprId> = Vec::new();
+    match &body.exprs[e] {
+        Expr::Access(x, f) => {
+            out.insert(f.as_str().to_string());
+            kids.push(*x);
+        }
+        Expr::Accessor(f) => {
+            out.insert(f.as_str().to_string());
+        }
+        Expr::Call(c, args) => {
+            kids.push(*c);
+            kids.extend(args.iter().copied());
+        }
+        Expr::List(xs) | Expr::Tuple(xs) => kids.extend(xs.iter().copied()),
+        Expr::Record(fs) => kids.extend(fs.iter().map(|(_, x)| *x)),
+        Expr::Update { base, fields } => {
+            kids.push(*base);
+            kids.extend(fields.iter().map(|(_, x)| *x));
+        }
+        Expr::Lambda { body: b, .. } => kids.push(*b),
+        Expr::Let { defs, body: b } => {
+            kids.extend(defs.iter().map(|d| d.body));
+            for d in defs {
+                if let Some(p) = d.pat {
+                    pat_names(body, p, out);
+                }
+            }
+            kids.push(*b);
+        }
+        Expr::If { arms, els } => {
+            for (c, t) in arms {
+                kids.push(*c);
+                kids.push(*t);
+            }
+            kids.push(*els);
+        }
+        Expr::Case { subject, branches } => {
+            kids.push(*subject);
+            for br in branches {
+                pat_names(body, br.pat, out);
+                kids.push(br.body);
+            }
+        }
+        Expr::Binop { lhs, rhs, .. } => {
+            kids.push(*lhs);
+            kids.push(*rhs);
+        }
+        Expr::Negate(x) => kids.push(*x),
+        _ => {}
+    }
+    for k in kids {
+        walk_names(body, k, out, depth + 1);
+    }
+}
+
+/// Every expression under `e`.
+fn subtree(body: &Body, e: ExprId, out: &mut BTreeSet<ExprId>, depth: usize) {
+    if depth > 400 || !out.insert(e) {
+        return;
+    }
+    let kids: Vec<ExprId> = match &body.exprs[e] {
+        Expr::Access(x, _) | Expr::Negate(x) => vec![*x],
+        Expr::Call(c, args) => std::iter::once(*c).chain(args.iter().copied()).collect(),
+        Expr::List(xs) | Expr::Tuple(xs) => xs.clone(),
+        Expr::Record(fs) => fs.iter().map(|(_, x)| *x).collect(),
+        Expr::Update { base, fields } => std::iter::once(*base)
+            .chain(fields.iter().map(|(_, x)| *x))
+            .collect(),
+        Expr::Lambda { body: b, .. } => vec![*b],
+        Expr::Let { defs, body: b } => defs
+            .iter()
+            .map(|d| d.body)
+            .chain(std::iter::once(*b))
+            .collect(),
+        Expr::If { arms, els } => arms
+            .iter()
+            .flat_map(|(c, t)| [*c, *t])
+            .chain(std::iter::once(*els))
+            .collect(),
+        Expr::Case { subject, branches } => std::iter::once(*subject)
+            .chain(branches.iter().map(|b| b.body))
+            .collect(),
+        Expr::Binop { lhs, rhs, .. } => vec![*lhs, *rhs],
+        _ => Vec::new(),
+    };
+    for k in kids {
+        subtree(body, k, out, depth + 1);
+    }
+}
+
+fn pat_names(body: &Body, p: PatId, out: &mut BTreeSet<String>) {
+    if let Pattern::Record(fs) = &body.pats[p] {
+        for (n, _) in fs {
+            out.insert(n.as_str().to_string());
+        }
+    }
+}
+
 fn tail(name: &str) -> String {
     name.rsplit('.').next().unwrap_or(name).to_string()
 }
@@ -241,7 +499,7 @@ fn bind_arg(
 fn bind_pat(body: &Body, pat: PatId, v: &Bind, env: &mut Env) {
     let part = || match v {
         Bind::Model => Bind::Model,
-        Bind::Val(x) => Bind::Val(x.clone().carried()),
+        Bind::Val(x) => Bind::Val(x.clone().part()),
     };
     match &body.pats[pat] {
         Pattern::Var(l) => {
@@ -254,8 +512,8 @@ fn bind_pat(body: &Body, pat: PatId, v: &Bind, env: &mut Env) {
         Pattern::Record(fs) => {
             for (n, l) in fs {
                 let b = match v {
-                    Bind::Model => Bind::Val(Val::root(Root::Field(n.as_str().to_string()))),
-                    Bind::Val(x) => Bind::Val(x.clone().carried()),
+                    Bind::Model => Bind::Val(Val::field(n.as_str())),
+                    Bind::Val(x) => Bind::Val(x.clone().step(n.as_str())),
                 };
                 env.insert(*l, b);
             }
@@ -334,6 +592,19 @@ const CARRY_LAST: &[(&str, &str)] = &[
     ("Dict", "filter"),
     ("Dict", "remove"),
     ("Set", "toList"),
+];
+/// The [`CARRY_LAST`] functions whose result is a list of elements of their
+/// last argument, unchanged (v0.33.0 P2: an element of the result is an
+/// element of the field it came from).
+const KEEPS_ELEMENTS: &[(&str, &str)] = &[
+    ("List", "filter"),
+    ("List", "sortBy"),
+    ("List", "sortWith"),
+    ("List", "sort"),
+    ("List", "take"),
+    ("List", "drop"),
+    ("List", "reverse"),
+    ("List", "tail"),
 ];
 /// Functions whose result holds only values of ALL their arguments.
 const CARRY_ALL: &[(&str, &str)] = &[
@@ -599,10 +870,10 @@ impl<'a> Cx<'a> {
             Expr::Access(x, f) => {
                 if let Expr::Var(Res::Local(l)) = &body.exprs[*x] {
                     if let Some(Bind::Model) = env.get(l) {
-                        return Val::root(Root::Field(f.as_str().to_string()));
+                        return Val::field(f.as_str());
                     }
                 }
-                self.eval(body, *x, env, depth + 1).carried()
+                self.eval(body, *x, env, depth + 1).step(f.as_str())
             }
             Expr::Call(callee, args) => {
                 if let Expr::Var(Res::Ctor(_)) = &body.exprs[*callee] {
@@ -616,7 +887,15 @@ impl<'a> Cx<'a> {
                     let key = (m.as_str(), f.as_str());
                     if CARRY_LAST.contains(&key) {
                         if let Some(last) = args.last() {
-                            return self.eval(body, *last, env, depth + 1).carried();
+                            let v = self.eval(body, *last, env, depth + 1).carried();
+                            // A subset or a reordering of a list keeps its
+                            // elements as they are: an element of it is an
+                            // element of the field.
+                            return if KEEPS_ELEMENTS.contains(&key) {
+                                v
+                            } else {
+                                Val { path: None, ..v }
+                            };
                         }
                     }
                     if CARRY_ALL.contains(&key) {
@@ -769,6 +1048,7 @@ struct ViewWalk<'a, 'b> {
     app_modules: &'a [ModuleId],
     sites: BTreeMap<String, Vec<Vec<Val>>>,
     stack: Vec<DefId>,
+    visited: BTreeSet<DefId>,
 }
 
 /// What a handler argument of a call with this head receives. `None` for a
@@ -835,6 +1115,7 @@ impl<'a, 'b> ViewWalk<'a, 'b> {
             bind_pat(body, *p, &b, &mut env);
         }
         self.stack.push(d);
+        self.visited.insert(d);
         // A parameterless def that is a lambda (`view = \model -> …`).
         let root = match &body.exprs[root] {
             Expr::Lambda { params, body: lb } if body.params.is_empty() => {
@@ -906,7 +1187,14 @@ impl<'a, 'b> ViewWalk<'a, 'b> {
                         )
                 });
                 if hof && args.len() == 2 {
-                    let elem = self.cx.eval(body, args[1], env, 0).carried();
+                    // An element of a list keeps the list's path, one `*`
+                    // down; an element of any other container has none.
+                    let xs = self.cx.eval(body, args[1], env, 0);
+                    let elem = if name.as_ref().is_some_and(|(m, _)| m == "List") {
+                        xs.step("*")
+                    } else {
+                        xs.part()
+                    };
                     let indexed = name.as_ref().is_some_and(|(_, f)| f == "indexedMap");
                     self.walk_fn(body, args[0], env, Bind::Val(elem), indexed, kind);
                     self.walk(body, args[1], env, kind);

@@ -335,7 +335,7 @@ fn a_one_constructor_page_type_passes_the_split_oracle() {
 /// The split now passes the arm's Msg through the `spaForgeArm_` marker
 /// before `update`, and the forge counts the arm. Before, the run reported
 /// `0 server effect(s) counted`, so an unguarded arm that reached them was
-/// invisible to every forge check. `App.withPublicRpc` lets it build.
+/// invisible to every forge check.
 #[test]
 fn forge_counts_an_arm_that_reaches_a_server_secret() {
     let toml = "name = \"forgearm\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n\n[source]\nroot = \"src\"\n";
@@ -358,7 +358,7 @@ fn forge_counts_an_arm_that_reaches_a_server_secret() {
          view : Model -> Element Msg\n\
          view model =\n    Ui.text (String.fromInt model.n)\n\n\n\
          app =\n    App.app\n        { init = init\n        , update = update\n        , view = view\n        , subscriptions = \\_ -> Sub.none\n        }\n        \
-         |> App.withNotFound ()\n        |> App.withPublicRpc [ \"Reveal\" ]\n\n\n\
+         |> App.withNotFound ()\n\n\n\
          main =\n    App.run app\n";
     let dir = project("forge-arm", toml, main);
     let out = Command::new(SKY)
