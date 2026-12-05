@@ -116,19 +116,15 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
     - **A host whose start-up self-test fails.** Every GOARCH Go supports
       reads the stack bound (`runtime-go/rt/stackhi/stackhi_*.s`; the
       release job runs it natively on amd64, arm64 and wasm and under
-      qemu-user on riscv64, ppc64le, s390x, loong64, 386 and arm). A host
-      where the start-up self-test still fails says so loudly on stderr and
-      keeps the depth counters only (677,867 levels on a 64-bit target,
-      169,466 on a 32-bit one): there a recursion through a function value,
+      qemu-user on riscv64, ppc64le, s390x and loong64). A host where the
+      start-up self-test still fails says so loudly on stderr and keeps the
+      depth counters only (677,867 levels): there a recursion through a function value,
       a runtime walk of a deep value, or a frame larger than about 790
       bytes per level can still reach Go's cap.
-    - **Targets where the runtime does not build or is not tested.** mips,
-      mipsle, mips64, mips64le and big-endian ppc64 build no Sky app: the
-      runtime's SQLite (`modernc.org/sqlite`) has no port for them. On 386
-      and arm the runtime builds and the stack is measured, but Go's `int`
-      (Sky's `Int`) is 32 bits there and the runtime's test suite, which
-      assumes a 64-bit `Int`, does not compile, so those targets are not
-      tested beyond the stack guard.
+    - **Targets where the runtime does not build.** mips64, mips64le and
+      big-endian ppc64 build no Sky app: the runtime's SQLite
+      (`modernc.org/sqlite`) has no port for them. A 32-bit target is
+      refused (item 12).
 
     Cost: one `rt.StackGuard` (about 2 ns) per call of a function or closure
     that calls a function value, so a function that calls its function
@@ -138,6 +134,26 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
     it did before the guard (`CHANGELOG.md` v0.32.6 and
     `docs/perf/runs/c4-guard-cost-20261205` have the measurements). The runtime's list kernels carry no guard: their
     callers do, so they stay inlinable.
+
+12. **v0.32.6 — Sky does not build for a 32-bit Go target.** `sky build`,
+    `sky check`, `sky run` and `sky test` refuse `GOARCH=386`, `arm`,
+    `mips`, `mipsle` and every other GOARCH whose Go `int` is 32 bits:
+
+    ```text
+    sky build: Sky does not build for GOARCH=arm: Sky's Int is 64 bits and Go's int is 32 bits on this target.
+    ```
+
+    Why: Sky's `Int` is Go's `int`. On a 32-bit target it is 32 bits, so the
+    same program overflows, or gives another answer, where a 64-bit build
+    does not. The runtime's test suite assumes a 64-bit `Int` and does not
+    compile there, so such a target is not tested. The decision reads the
+    `GOARCH` environment variable (every `go build` inherits it), else the
+    host (`rust/crates/project/src/go_cmd.rs`, `int_width_refusal`).
+
+    Workaround: build for `arm64` or `amd64`. A browser client
+    (`GOOS=js GOARCH=wasm`) and `GOOS=wasip1 GOARCH=wasm` are not affected:
+    Go's `int` is 64 bits on wasm. The runtime's stack-guard assembly for
+    the 32-bit GOARCHes stays, and the release job still vets it.
 
 ## rt.Coerce residual surface (documented sound — not a soundness gap)
 

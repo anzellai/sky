@@ -2821,14 +2821,14 @@ jobs:
 
   # gate-recursion-qemu (v0.32.6 C4): the stack byte guard reads the goroutine's
   # stack bound in assembly on every GOARCH (runtime-go/rt/stackhi), so each
-  # one is run, not only cross-compiled. The 64-bit legs run the stackhi tests
-  # and the classified-RecursionLimit tests of the runtime under qemu-user
-  # (binfmt runs the cross-compiled test binaries). The 32-bit legs run the
-  # stackhi tests and build the runtime: the rt test package assumes a 64-bit
-  # Int and does not compile there (docs/KNOWN_LIMITATIONS.md). 386 runs
-  # natively on the amd64 runner. mips, mips64 and big-endian ppc64 are not
-  # legs: the runtime's SQLite (modernc.org/sqlite) has no port for them, so
-  # no Sky app builds there; their stackhi files are vetted below. No compiler
+  # one is run, not only cross-compiled. Each leg runs the stackhi tests and
+  # the classified-RecursionLimit tests of the runtime under qemu-user
+  # (binfmt runs the cross-compiled test binaries). A 32-bit GOARCH (386, arm,
+  # mips, mipsle) is not a leg: Sky refuses to build for it, because Go's int
+  # (Sky's Int) is 32 bits there (docs/KNOWN_LIMITATIONS.md). mips64 and
+  # big-endian ppc64 are not legs: the runtime's SQLite (modernc.org/sqlite)
+  # has no port for them, so no Sky app builds there. The stackhi files of all
+  # of them are vetted below. No compiler
   # build. qemu runs the deep recursions about 10x slower than a native leg.
   gate-recursion-qemu:
     strategy:
@@ -2843,10 +2843,6 @@ jobs:
             rt: full
           - goarch: loong64
             rt: full
-          - goarch: '386'
-            rt: build
-          - goarch: arm
-            rt: build
     name: gate-recursion-qemu (linux-${{ matrix.goarch }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -2857,7 +2853,6 @@ jobs:
           go-version: '1.26'
           cache: false
       - name: Install qemu-user (binfmt)
-        if: matrix.goarch != '386'
         timeout-minutes: 10
         run: |
           sudo apt-get update
@@ -2888,9 +2883,9 @@ jobs:
             echo "::error::a Go stack overflow reached the log" >&2
             exit 1
           fi
-          # The stackhi assembly of the GOARCHes no Sky app can build for
-          # (no SQLite port) still assembles and passes vet.
-          for a in mips mipsle mips64 mips64le ppc64; do
+          # The stackhi assembly of the GOARCHes no Sky app builds for (a
+          # 32-bit int, or no SQLite port) still assembles and passes vet.
+          for a in 386 arm mips mipsle mips64 mips64le ppc64; do
             GOARCH=$a go vet ./rt/stackhi/
             GOARCH=$a go test -c -o /dev/null ./rt/stackhi/
           done

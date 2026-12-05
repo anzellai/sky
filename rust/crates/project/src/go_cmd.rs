@@ -174,6 +174,61 @@ pub fn rt_backend_cap_for(goflags: &str) -> bool {
         .any(|f| f.starts_with("-gcflags") || f.starts_with("--gcflags"))
 }
 
+/// Every `GOARCH` whose Go `int` is 32 bits (Go's `internal/syslist`, the
+/// 32-bit entries). `wasm` is not one: Go's `int` is 64 bits there.
+pub const INT32_GOARCHES: [&str; 10] = [
+    "386", "amd64p32", "arm", "armbe", "mips", "mipsle", "ppc", "riscv", "s390", "sparc",
+];
+
+/// The `GOARCH` of the machine `sky` runs on, in Go's spelling.
+pub fn host_goarch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "x86" => "386",
+        "powerpc64" if cfg!(target_endian = "little") => "ppc64le",
+        "powerpc64" => "ppc64",
+        "loongarch64" => "loong64",
+        other => other,
+    }
+}
+
+/// The `GOARCH` a `go build` run by `sky` compiles for: the `GOARCH`
+/// environment variable when it is set and not empty (every `go build`
+/// inherits it), else the host's.
+pub fn effective_goarch(env_goarch: Option<&str>) -> String {
+    match env_goarch.map(str::trim) {
+        Some(a) if !a.is_empty() => a.to_string(),
+        _ => host_goarch().to_string(),
+    }
+}
+
+/// The refusal for a target whose Go `int` is 32 bits, or `None` for a
+/// supported target. Sky's `Int` is Go's `int`, so on such a target the same
+/// program overflows, or gives another answer, where a 64-bit build does not,
+/// and the runtime's own tests do not run there. Pure.
+pub fn int_width_refusal(goarch: &str) -> Option<String> {
+    if !INT32_GOARCHES.contains(&goarch) {
+        return None;
+    }
+    Some(format!(
+        "Sky does not build for GOARCH={goarch}: Sky's Int is 64 bits and Go's int is 32 bits on this target.\n\
+         \n\
+         The same program would overflow, or give another answer, where a 64-bit build does not.\n\
+         Build for arm64 or amd64 (unset GOARCH, or set GOARCH=arm64 or GOARCH=amd64).\n\
+         A browser client (GOOS=js GOARCH=wasm) is supported: Go's int is 64 bits there."
+    ))
+}
+
+/// [`int_width_refusal`] for the target of this process's `go build`s.
+pub fn check_int_width() -> Result<(), String> {
+    let env = std::env::var("GOARCH").ok();
+    match int_width_refusal(&effective_goarch(env.as_deref())) {
+        Some(msg) => Err(msg),
+        None => Ok(()),
+    }
+}
+
 impl GoBuild<'_> {
     /// The argv after `go`, for a given `-trimpath` setting, with no
     /// `-gcflags` in `GOFLAGS`. Pure.
@@ -470,5 +525,29 @@ mod tests {
             goflags_from("-mod=vendor -tags=x -buildvcs=true"),
             "-tags=x -mod=mod -buildvcs=false"
         );
+    }
+
+    #[test]
+    fn a_target_with_a_32_bit_int_is_refused() {
+        for arch in ["386", "arm", "mips", "mipsle"] {
+            let msg = int_width_refusal(arch).expect(arch);
+            assert!(
+                msg.contains(&format!("GOARCH={arch}")) && msg.contains("Build for arm64 or amd64"),
+                "{msg}"
+            );
+        }
+        for arch in [
+            "amd64", "arm64", "wasm", "riscv64", "loong64", "ppc64le", "s390x", "mips64",
+        ] {
+            assert_eq!(int_width_refusal(arch), None, "{arch}");
+        }
+    }
+
+    #[test]
+    fn the_effective_goarch_is_the_env_else_the_host() {
+        assert_eq!(effective_goarch(Some("386")), "386");
+        assert_eq!(effective_goarch(Some(" wasm ")), "wasm");
+        assert_eq!(effective_goarch(Some("")), host_goarch());
+        assert_eq!(effective_goarch(None), host_goarch());
     }
 }

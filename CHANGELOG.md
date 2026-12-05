@@ -91,6 +91,17 @@ one. `docs/security/README.md` lists every default.
   database or `Std.Auth`).
 - **`App.withSession "<field>"` must name a model field**, and without it the
   session is the field whose declared type is `Session` / `Maybe Session`.
+- **Sky does not build for a 32-bit Go target.** `sky build`, `sky check`,
+  `sky run` and `sky test` refuse `GOARCH=386`, `arm`, `mips`, `mipsle` and
+  every other GOARCH whose Go `int` is 32 bits ("Sky does not build for
+  GOARCH=arm: Sky's Int is 64 bits and Go's int is 32 bits on this target.
+  Build for arm64 or amd64."). Sky's `Int` is Go's `int`, so such a build
+  overflowed, or gave another answer, where a 64-bit build did not, and the
+  runtime's tests did not compile there. The decision reads `GOARCH`, else
+  the host. `GOOS=js GOARCH=wasm` (a Sky.Spa client) and `wasip1` are not
+  affected: Go's `int` is 64 bits on wasm. The release job's 386 and arm legs
+  of `gate-recursion-qemu` are gone (their stack-guard assembly is still
+  vetted). `docs/KNOWN_LIMITATIONS.md` item 12.
 
 #### Fails or behaves differently at run time
 
@@ -528,9 +539,9 @@ one. `docs/security/README.md` lists every default.
   js/wasm under Node, at an 8 MiB and at a browser's 984 KiB engine stack,
   and `gate-recursion-qemu` runs it under qemu-user on linux riscv64,
   ppc64le, s390x and loong64 (with the runtime's classified-RecursionLimit
-  tests) and 386 and arm (the stackhi tests and a runtime build). The runtime
-  builds for a 32-bit target again: the checked `Int` multiply of this
-  release did not compile where Go's `int` is 32 bits. Residual: FFI Go code
+  tests), and vets the stack-guard assembly of 386, arm, mips, mipsle,
+  mips64, mips64le and ppc64. Sky does not build for a 32-bit target (see
+  the breaking changes). Residual: FFI Go code
   that recurses on its own data (`docs/KNOWN_LIMITATIONS.md` #11). Cost (go test -bench, darwin/arm64,
   go1.27, five runs each, before / after): `rt.RecGuard` 0.57 / 0.75 ns, one
   `rt.StackGuard` 2.0 ns; a `List.map` / `List.filter` / `List.foldl`

@@ -440,7 +440,28 @@ fn with_format(
 
 /// `sky build` / `sky check`, with `--format` handled ([`with_format`]).
 fn cmd_build_verb(args: &[String], check_only: bool) -> ExitCode {
-    with_format(args, verb(check_only), |a| cmd_build(a, check_only))
+    with_format(args, verb(check_only), |a| {
+        refuse_int32_target(verb(check_only), a).unwrap_or_else(|| cmd_build(a, check_only))
+    })
+}
+
+/// `sky build` / `check` / `run` / `test` refuse a Go target whose `int` is
+/// 32 bits (`GOARCH=386`, `arm`, `mips`, `mipsle`, …), decided from the
+/// `GOARCH` every `go build` inherits, else the host. Sky's `Int` is Go's
+/// `int`, so such a build would overflow, or answer differently, where a
+/// 64-bit build does not. `GOARCH=wasm` passes: its `int` is 64 bits.
+/// `--help` still prints help.
+fn refuse_int32_target(command: &str, args: &[String]) -> Option<ExitCode> {
+    if wants_help(args) {
+        return None;
+    }
+    match project::go_cmd::check_int_width() {
+        Ok(()) => None,
+        Err(msg) => {
+            eprintln!("sky {command}: {msg}");
+            Some(ExitCode::FAILURE)
+        }
+    }
 }
 
 const PACKAGE_USAGE: &str = r#"usage: sky package --release --target <mobile:ios | mobile:android | desktop:mac> [src/Main.sky]
@@ -850,7 +871,9 @@ fn cmd_fmt_verb(args: &[String]) -> ExitCode {
 
 /// `sky test`, with `--format` handled ([`with_format`]).
 fn cmd_test_verb(args: &[String]) -> ExitCode {
-    with_format(args, "test", cmd_test)
+    with_format(args, "test", |a| {
+        refuse_int32_target("test", a).unwrap_or_else(|| cmd_test(a))
+    })
 }
 
 /// `sky upgrade [--force]` — self-update the `sky` binary from the latest GitHub
@@ -12942,6 +12965,9 @@ fn cmd_run(args: &[String]) -> ExitCode {
     if wants_help(&args) {
         println!("{RUN_USAGE}");
         return ExitCode::SUCCESS;
+    }
+    if let Some(code) = refuse_int32_target("run", &args) {
+        return code;
     }
     let _ = RUN_PROGRAM_ARGS.set(program_args);
     let args = args.as_slice();
