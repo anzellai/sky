@@ -393,7 +393,7 @@ spaInitSeedFields_ =
 -- The first-paint model as JSON (device-held keys written `Nothing`).
 spaSsrModelJson_ : Model -> String
 spaSsrModelJson_ m_ =
-    SpaCodec_.toJson (SpaCodec_.auto m_) m_
+    SpaCodec_.toJson (SpaCodec_.auto m_) (SpaError_.redactAllForClient (m_))
 
 
 -- Server-render the REQUESTED route's first paint (design §4.1/§4.2):
