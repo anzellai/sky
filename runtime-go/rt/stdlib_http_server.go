@@ -130,6 +130,7 @@ func Http_request(firstArg any, rest ...any) any {
 // `Sky.Ffi` is stdlib-only ([E1011]). There is no `Http.allowMetadata` and no
 // request field that opens these addresses (v0.32.6).
 func Egress_requestMetadata(req any) any {
+	spaForgeKernel("Egress_requestMetadata")
 	return httpRequestWith(true, req)
 }
 

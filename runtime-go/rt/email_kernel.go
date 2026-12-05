@@ -42,6 +42,7 @@ func emailDryRun() bool {
 //
 //	Std.Email.send : EmailProvider -> EmailMessage -> Task Error String
 func Email_send(providerArg, msgArg any) any {
+	spaForgeKernel("Email_send")
 	return func() any {
 		if emailDryRun() {
 			return Ok[any, any]("dry-run-" + emailGenID())

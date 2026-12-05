@@ -15,7 +15,9 @@
 //!    forge counter (`SKY_SPA_FORGE_EFFECTS`, runtime-go/rt/spa_fuzz.go and
 //!    spa_forge.go): every database statement, `Std.Auth` operation, outbound
 //!    HTTP call and file operation the server makes is recorded, one request
-//!    at a time.
+//!    at a time, and so is every call of a kernel of the families the trust
+//!    gate guards that open no span (email, processes, pub/sub, the cache,
+//!    `Std.Sync`, jobs, analytics, file watching, metadata egress; v0.32.6).
 //! 3. Sign a victim in through a public route that answers with the session,
 //!    and plant a canary: every non-public route is called as the victim with
 //!    the canary in its String inputs.

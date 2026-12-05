@@ -115,6 +115,7 @@ func loadStartupDotEnv(path string, getenv func(string) string) {
 // Cmd.perform / Task.run. Returns Ok(()) on success, Err on I/O
 // failure. `override = false` by default (matches godotenv semantics).
 func Process_loadEnv(path any) any {
+	spaForgeKernel("Process_loadEnv")
 	captured := path
 	return func() any {
 		// Audit P3-4: path must be a String. Non-string input is a

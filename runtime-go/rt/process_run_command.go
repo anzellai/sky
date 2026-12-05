@@ -25,6 +25,7 @@ import (
 // held in memory in full (the cost is their size); for a long-running or
 // very chatty child, use `spawn` and read its bounded output rings.
 func Subprocess_runCommand(cfg any) any {
+	spaForgeKernel("Subprocess_runCommand")
 	spec := parseProcSpec(cfg)
 	return func() any {
 		if spec.program == "" {

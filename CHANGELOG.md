@@ -72,8 +72,13 @@ one. `docs/security/README.md` lists every default.
   (`Session.get st |> Task.map summary`).
   `docs/errors/E2020-session-state.md`.
 - **A Sky.Spa server arm needs a guard or a public listing.** An arm that
-  reaches the database, a secret, `Std.Auth`, server-side `Http` or a server
-  file needs `App.withGuard`, or its Msg in `App.withPublicRpc`.
+  reaches any server effect needs `App.withGuard`, or its Msg in
+  `App.withPublicRpc`: the database, a secret, `Std.Auth`, server-side `Http`,
+  a server file, email, a child process, a pub/sub publish, the cache,
+  `Std.Sync`, jobs, crypto with a server key, and every other server module.
+  Only `Std.Log`, `Std.Trace`, the clock, random numbers, UUIDs, `Std.Session`
+  state and `Std.Xml` / `Std.Zip` / `Std.Office` work on the request's own
+  data are exempt.
 - **A Sky.Spa field a client can forge needs a declaration.** A server arm
   that reads a field a server arm writes (or a field of the session's type)
   needs the field to be the session (`App.withSession`) or the arm in
@@ -772,12 +777,20 @@ one. `docs/security/README.md` lists every default.
   session, or the real `session` field missed, by the aliases' alphabetical
   order. When the model's declared type cannot be found and a field looks like
   a session, the build fails and asks for an annotation or `App.withSession`.
-- **A server arm that reaches the database, a secret, `Std.Auth`, server-side
-  `Http` or a server file needs `App.withGuard`, or its Msg in
-  `App.withPublicRpc`.** Every server arm is a `POST /_rpc/<Msg>` route that
-  any client can call. Before, an app with no guard built, and the arm ran for
-  anyone. The build error names the Msg, what it reaches and both fixes. The
-  init RPC (`SpaInit_`) and the sign-out route are exempt.
+- **A server arm that reaches any server effect needs `App.withGuard`, or
+  its Msg in `App.withPublicRpc`.** Every server arm is a `POST /_rpc/<Msg>`
+  route that any client can call. Before, an app with no guard built, and the
+  arm ran for anyone. The gate first listed eight families (the database, a
+  secret, `Std.Auth`, server-side `Http`, a server file), so an arm that sent
+  email, started a process, published to a topic, wrote the cache or
+  `Std.Sync` state still built with no guard. The guarded set is now every
+  family the split runs on the server (`spa_partition`), a new server module
+  included, less a short reviewed list that is safe for anyone: `Std.Log`,
+  `Std.Trace`, the clock, random numbers, UUIDs, the request's deadline, the
+  caller's own `Std.Session` state, and `Std.Xml` / `Std.Zip` / `Std.Office`
+  work on the request's own data. The `sky fuzz --forge` effect counter
+  counts the same set. The build error names the Msg, what it reaches and both
+  fixes. The init RPC (`SpaInit_`) and the sign-out route are exempt.
 - **A model field a server arm reads from the request must not be one a
   client can forge.** When a server arm writes the field, or the field has the
   session's identity type, it must be the session (`App.withSession`, read

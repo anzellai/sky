@@ -28,6 +28,7 @@ import (
 // ═══════════════════════════════════════════════════════════
 
 func Process_run(cmd any, args any) any {
+	spaForgeKernel("Process_run")
 	return func() any {
 		cmdStr := fmt.Sprintf("%v", stackShallow(cmd))
 		argList := AsList(args)

@@ -9663,8 +9663,9 @@ fn client_crypto_seals_and_macs_in_the_client_under_the_opt_in() {
             "src/Main.sky",
             "\n            |> App.withClientCrypto)",
             // On the server, the arms read the model the client sends
-            // (auto-split §7).
-            "\n            |> App.withClientInput [ \"Seal\", \"Mac\" ])",
+            // (auto-split §7), and keyed crypto on the server needs a guard
+            // or a public listing (v0.32.6: every server effect is guarded).
+            "\n            |> App.withClientInput [ \"Seal\", \"Mac\" ]\n            |> App.withPublicRpc [ \"Seal\", \"Mac\" ])",
         )],
     );
     assert!(

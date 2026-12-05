@@ -205,7 +205,7 @@ const EFFECT_KERNELS: &[&str] = &[
     // v0.32.6 Std.Session (#374): `Session.get` / `Session.update` read and
     // write the session's server-only state in the session store. An arm
     // that calls one runs on the server, so the state never reaches the
-    // client. Not an authorisation-guarded family (spa_trust GUARDED_EFFECTS):
+    // client. Exempt from the authorisation gate (spa_trust UNGUARDED_EFFECTS):
     // the state is the caller's own session.
     "Session",
 ];
@@ -632,6 +632,33 @@ const CLIENT_EFFECT_KERNELS: &[&str] = &["Native", "WebSocket", "Nav", "AiDevice
 /// runs on the server ([`task_refs_client_effect`]). A task that reaches only
 /// them stays a client effect.
 const SERVER_CAPABLE_CLIENT_EFFECTS: &[&str] = &["AiDevice"];
+
+/// `true` when `family` (an entry of `BranchVerdict::effect_families`) runs
+/// in the wasm client only, never as server work: a [`CLIENT_EFFECT_KERNELS`]
+/// family whose server side is an `Err` stub. Every other family a branch
+/// reaches is server work. The Sky.Spa trust gate (`spa_trust`) guards
+/// every server family by default, so this is the one place that decides
+/// what a server effect is.
+pub fn is_client_only_effect_family(family: &str) -> bool {
+    CLIENT_EFFECT_KERNELS.contains(&family) && !SERVER_CAPABLE_CLIENT_EFFECTS.contains(&family)
+}
+
+/// Every effect family the split classifies as server work: the
+/// [`EFFECT_KERNELS`], the [`MIXED_KERNELS`] families (their members outside
+/// the client-safe list are server), and the
+/// [`SERVER_CAPABLE_CLIENT_EFFECTS`]. An unknown family is server too
+/// (fail-closed, [`classify_kernel`]). Sorted.
+pub fn server_effect_families() -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = EFFECT_KERNELS
+        .iter()
+        .copied()
+        .chain(MIXED_KERNELS.iter().map(|(m, _)| *m))
+        .chain(SERVER_CAPABLE_CLIENT_EFFECTS.iter().copied())
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
 
 /// Classify a kernel pseudo-module + function. `module` is the pseudo name
 /// (`Db`, `Http`, `System`, …) as produced by the resolver's `Res::Kernel`, or

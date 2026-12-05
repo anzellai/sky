@@ -164,6 +164,7 @@ func JobsShutdown() {
 // struct gives future room for adding per-job config like queue
 // override, max attempts).
 func Jobs_define(name any, handler any) any {
+	spaForgeKernel("Jobs_define")
 	StackGuard()
 	n := fmt.Sprintf("%v", stackShallow(name))
 	if n == "" {
@@ -206,6 +207,7 @@ func Jobs_define(name any, handler any) any {
 // Returns a Sky Task that, when run, enqueues the job and yields
 // the JobId.
 func Jobs_enqueue(jobRef any, payload any) any {
+	spaForgeKernel("Jobs_enqueue")
 	return makeTaskThunk(func() any {
 		jobsBoot()
 		name := fmt.Sprintf("%v", stackShallow(jobRef))
@@ -233,6 +235,7 @@ func Jobs_enqueue(jobRef any, payload any) any {
 // for scheduled / retry-out-of-band patterns (a "remind me in 5
 // minutes" feature).
 func Jobs_enqueueIn(ms any, jobRef any, payload any) any {
+	spaForgeKernel("Jobs_enqueueIn")
 	return makeTaskThunk(func() any {
 		jobsBoot()
 		delayMs := AsInt(ms)
@@ -261,6 +264,7 @@ func Jobs_enqueueIn(ms any, jobRef any, payload any) any {
 // Removes a pending (not-yet-started) job. Returns Err when the
 // job ID doesn't exist (already ran, dead-lettered, etc.).
 func Jobs_cancel(idArg any) any {
+	spaForgeKernel("Jobs_cancel")
 	return makeTaskThunk(func() any {
 		jobsBoot()
 		idStr := fmt.Sprintf("%v", stackShallow(idArg))

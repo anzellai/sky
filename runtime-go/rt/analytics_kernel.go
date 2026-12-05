@@ -137,6 +137,7 @@ func analyticsWriteFile(path, line string) {
 // Sets the process-global sink list. Called once at startup, before track
 // calls; an empty / unparseable list falls back to [StderrSink].
 func Analytics_configure(sinksArg any) any {
+	spaForgeKernel("Analytics_configure")
 	return func() any {
 		var out []analyticsSinkT
 		rv := reflect.ValueOf(derefPointer(unwrapAny(sinksArg)))
@@ -518,6 +519,7 @@ func analyticsNewAnonID() string {
 // the traits. Identity is NEVER attached automatically — this explicit call is
 // the only way user id enters analytics.
 func Analytics_identify(userIDArg, traitsArg any) any {
+	spaForgeKernel("Analytics_identify")
 	return func() any {
 		uid := fmt.Sprintf("%v", stackShallow(unwrapAny(userIDArg)))
 		st := currentAnalyticsState()
@@ -536,6 +538,7 @@ func Analytics_identify(userIDArg, traitsArg any) any {
 // Sets the session's consent posture. `Anonymous` (default) captures
 // anonymously; `Granted` attaches identity; `Denied` drops all capture.
 func Analytics_setConsent(consentArg any) any {
+	spaForgeKernel("Analytics_setConsent")
 	return func() any {
 		// `Consent = Anonymous | Granted | Denied` is an all-nullary enum, so the
 		// Can.Enum optimisation lowers it to a bare int TAG (Anonymous=0,
@@ -561,6 +564,7 @@ func Analytics_setConsent(consentArg any) any {
 // The event is `{ name : String, props : List Prop }`, each `Prop` a
 // `{ key : String, value : PropValue }`. PII props are redacted to their kind.
 func Analytics_track(eventArg any) any {
+	spaForgeKernel("Analytics_track")
 	return func() any {
 		name := fmt.Sprintf("%v", stackShallow(recordField(eventArg, "Name", "name")))
 		analyticsEmit(name, analyticsReadProps(recordField(eventArg, "Props", "props")))
@@ -580,6 +584,7 @@ func Analytics_track(eventArg any) any {
 // value redacts). No encoder needed for the common case; reach for
 // `track`+`event` to shape the payload by hand.
 func Analytics_trackEvent(ev any) any {
+	spaForgeKernel("Analytics_trackEvent")
 	return func() any {
 		name, _, fields, ok := unwrapADTShape(unwrapAny(ev))
 		if !ok {

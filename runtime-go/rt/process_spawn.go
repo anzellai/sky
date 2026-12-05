@@ -702,6 +702,7 @@ func (h *procHandle) claimTask() any {
 
 // Subprocess_spawn : Command -> Task Error Int   (Sky wraps the id)
 func Subprocess_spawn(cfg any) any {
+	spaForgeKernel("Subprocess_spawn")
 	spec := parseProcSpec(cfg)
 	return func() any {
 		h, err := spawnProcess(spec)
@@ -760,11 +761,13 @@ func readProc(idArg, streamArg, offsetArg any, timeout time.Duration) any {
 
 // Subprocess_readFrom : Int -> Int -> Int -> Task Error Chunk
 func Subprocess_readFrom(idArg, streamArg, offsetArg any) any {
+	spaForgeKernel("Subprocess_readFrom")
 	return func() any { return readProc(idArg, streamArg, offsetArg, -1) }
 }
 
 // Subprocess_readWithin : Int -> Int -> Int -> Int -> Task Error Chunk
 func Subprocess_readWithin(msArg, idArg, streamArg, offsetArg any) any {
+	spaForgeKernel("Subprocess_readWithin")
 	return func() any {
 		ms := AsInt(msArg)
 		if ms < 0 {
@@ -776,6 +779,7 @@ func Subprocess_readWithin(msArg, idArg, streamArg, offsetArg any) any {
 
 // Subprocess_write : Int -> String -> Task Error ()
 func Subprocess_write(idArg, dataArg any) any {
+	spaForgeKernel("Subprocess_write")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -800,6 +804,7 @@ func Subprocess_write(idArg, dataArg any) any {
 // PTY there is no separate stdin to close: the runtime writes the terminal's
 // end-of-file character (Ctrl-D), which a line-mode reader sees as EOF.
 func Subprocess_closeStdin(idArg any) any {
+	spaForgeKernel("Subprocess_closeStdin")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -828,6 +833,7 @@ func Subprocess_closeStdin(idArg any) any {
 
 // Subprocess_resize : Int -> Int -> Int -> Task Error ()
 func Subprocess_resize(idArg, colsArg, rowsArg any) any {
+	spaForgeKernel("Subprocess_resize")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -854,6 +860,7 @@ func Subprocess_resize(idArg, colsArg, rowsArg any) any {
 
 // Subprocess_kill : Int -> Int -> Task Error ()
 func Subprocess_kill(idArg, sigArg any) any {
+	spaForgeKernel("Subprocess_kill")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -877,6 +884,7 @@ func Subprocess_kill(idArg, sigArg any) any {
 
 // Subprocess_wait : Int -> Task Error ExitStatus
 func Subprocess_wait(idArg any) any {
+	spaForgeKernel("Subprocess_wait")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -892,6 +900,7 @@ func Subprocess_wait(idArg any) any {
 
 // Subprocess_pid : Int -> Task Error Int
 func Subprocess_pid(idArg any) any {
+	spaForgeKernel("Subprocess_pid")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -904,6 +913,7 @@ func Subprocess_pid(idArg any) any {
 // Subprocess_close : Int -> Task Error ()   (idempotent: an unknown id is Ok;
 // a process another session owns is refused, not closed)
 func Subprocess_close(idArg any) any {
+	spaForgeKernel("Subprocess_close")
 	return func() any {
 		if v, ok := procRegistry.Load(int64(AsInt(idArg))); ok {
 			h := v.(*procHandle)

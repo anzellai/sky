@@ -123,6 +123,10 @@ fn app(arms: &[&str], extra: &str) -> String {
             "        ReadFile ->\n            ( model, Cmd.perform (File.readFile \"notes.txt\") FileRead )\n\n        FileRead _ ->\n            ( model, Cmd.none )\n",
         ),
         (
+            "SendInvite",
+            "        SendInvite ->\n            ( model, Cmd.perform (Email.send (Email.Resend \"key\") (Email.defaultMessage { from = \"a@example.test\", to = [ model.draft ], subject = \"Hi\" })) InviteSent )\n\n        InviteSent _ ->\n            ( model, Cmd.none )\n",
+        ),
+        (
             "Save",
             "        Typed s ->\n            ( { model | draft = s }, Cmd.none )\n\n        Save ->\n            ( { model | note = model.draft ++ System.getenvOr \"S\" \"\" }, Cmd.none )\n",
         ),
@@ -144,6 +148,7 @@ import Sky.Core.Http as Http
 import Sky.Core.System as System
 import Std.App as App
 import Std.Cmd as Cmd
+import Std.Email as Email
 import Std.Sub as Sub
 import Std.Ui as Ui exposing (Element)
 
@@ -171,6 +176,8 @@ type Msg
     | Save
     | ReadFile
     | FileRead (Result Error String)
+    | SendInvite
+    | InviteSent (Result Error String)
     | Noop
 
 
@@ -263,6 +270,28 @@ fn an_unguarded_file_arm_fails_and_a_guard_or_public_listing_builds() {
         &app(
             &["ReadFile"],
             "        |> App.withPublicRpc [ \"ReadFile\" ]\n",
+        ),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// v0.32.6: the gate guarded a fixed list of families, so an arm that sends
+/// email (or starts a process, publishes, writes the cache, …) built with no
+/// guard and any client could make the server send mail. Every server effect
+/// family is now guarded unless it is a listed exemption.
+#[test]
+fn an_unguarded_email_arm_fails_and_a_guard_builds() {
+    let t = fails("authz-email", &app(&["SendInvite"], ""));
+    assert!(
+        t.contains("the server arm `SendInvite` reaches email sent with the server's credentials (Std.Email)"),
+        "{t}"
+    );
+    assert!(t.contains("|> App.withPublicRpc [ \"SendInvite\" ]"), "{t}");
+    let dir = passes(
+        "email-guarded",
+        &app(
+            &["SendInvite", "LogIn"],
+            "        |> App.withGuard guard\n        |> App.withSession \"user\"\n",
         ),
     );
     let _ = std::fs::remove_dir_all(&dir);

@@ -474,6 +474,7 @@ func nullableStr(s string) any {
 const qAnalyticsErase = `DELETE FROM analytics_events WHERE anonymous_id = ? OR user_id = ?`
 
 func Analytics_erase(idArg any) any {
+	spaForgeKernel("Analytics_erase")
 	return func() any {
 		db := analyticsStore()
 		if db == nil {
@@ -505,6 +506,7 @@ func Analytics_erase(idArg any) any {
 // it works" path as any other table. The consent-gated WRITE (track) stays in the
 // runtime; this is the read / query / update / aggregate side.
 func Analytics_openStore(_ any) any {
+	spaForgeKernel("Analytics_openStore")
 	return func() any {
 		db := analyticsStore()
 		if db == nil {

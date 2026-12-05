@@ -598,6 +598,7 @@ func changesValue(b []change) []any {
 
 // Watch_watch : List String -> Options -> Task Error Int
 func Watch_watch(pathsArg, optsArg any) any {
+	spaForgeKernel("Watch_watch")
 	var paths []string
 	for _, p := range AsList(pathsArg) {
 		paths = append(paths, asBytesString(p))
@@ -616,6 +617,7 @@ func Watch_watch(pathsArg, optsArg any) any {
 //
 // Waits for the next batch. Returns [] once the watcher is closed.
 func Watch_next(idArg any) any {
+	spaForgeKernel("Watch_next")
 	return func() any {
 		w, e := lookupWatcher(idArg)
 		if e != nil {
@@ -641,6 +643,7 @@ func Watch_next(idArg any) any {
 // Watch_close : Int -> Task Error ()   (idempotent: an unknown id is Ok; a
 // watcher another session owns is refused, not closed)
 func Watch_close(idArg any) any {
+	spaForgeKernel("Watch_close")
 	return func() any {
 		if v, ok := watchRegistry.Load(int64(AsInt(idArg))); ok {
 			w := v.(*watcher)

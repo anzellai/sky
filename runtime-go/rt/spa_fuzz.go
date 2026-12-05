@@ -339,9 +339,68 @@ func fuzzReportPanic(seq []any, run func([]any) int) {
 // (`auth.*`), an outbound HTTP call (`http <METHOD>`) and a file operation
 // (`file.*`) append their span name, and a Std.Session store read or write
 // appends `session.state-read` / `session.state-write` (session_state.go).
-// The split classifies those families as
-// server effects (spa_partition's server kernels). Unset, as in every
-// deployment, the cost is one atomic load per span.
+// A kernel of a family in forgeKernelFamilies appends `kernel <Symbol>` when
+// an arm calls it (spaForgeKernel). Unset, as in every deployment, the cost
+// is one atomic load per span or kernel call.
+//
+// The families mirror the Sky.Spa trust gate (rust/crates/project/src/
+// spa_trust.rs, every server family less UNGUARDED_EFFECTS): each guarded
+// family is in forgeSpanFamilies, forgeKernelFamilies or
+// forgeUncountedFamilies, and `forge_counter_covers_every_guarded_family`
+// (rust/crates/project/tests) fails when a guarded family is in none.
+
+// forgeSpanFamilies are counted through a span (or the driver's statement
+// hook) their kernels already open, by the span name prefix.
+var forgeSpanFamilies = map[string]string{
+	"Db":         "db.statement",
+	"Schema":     "db.statement",
+	"Table":      "db.statement",
+	"Auth":       "auth.",
+	"AuthK":      "auth.",
+	"Http":       "http ",
+	"HttpStream": "http ",
+	"Ai":         "http ",
+	"File":       "file.",
+}
+
+// forgeKernelFamilies are counted at the kernel: every exported kernel of
+// the family calls spaForgeKernel first.
+var forgeKernelFamilies = []string{
+	"Analytics", "Cache", "Egress", "Email", "Jobs", "Process", "PubSub",
+	"Subprocess", "Sync", "Watch",
+}
+
+// forgeUncountedFamilies are guarded by the trust gate but not counted here,
+// each with the reason. The gate refuses an unguarded arm that reaches one at
+// build time; the forge cannot see the effect at run time.
+var forgeUncountedFamilies = map[string]string{
+	"AiDevice":        "the server side of a device slot answers through the Ai slot's HTTP call",
+	"Admission":       "the admission gate the backend runs for every request",
+	"Cli":             "a terminal host loop; not reachable from a Sky.Spa backend request",
+	"Config":          "configuration read at start-up",
+	"Cpace":           "a pure key exchange step over the arm's own values",
+	"Crypto":          "a pure computation; the key it uses comes from a counted family or the source",
+	"Csv":             "reads a server file through the File kernels' span",
+	"Image":           "a pure computation over the request's bytes (fonts load through a file read)",
+	"Io":              "standard input and output of the server process",
+	"Kdf":             "a pure key derivation over the arm's own values",
+	"Kx":              "a pure key agreement over the arm's own values",
+	"Live":            "the Sky.Live host loop; not reachable from a Sky.Spa backend request",
+	"Middleware":      "the backend's own request plumbing, run for every request",
+	"Money":           "a pure computation",
+	"Noise":           "a pure handshake step over the arm's own values",
+	"RateLimit":       "the backend's own request plumbing, run for every request",
+	"Secret":          "an environment read the backend's plumbing also makes per request",
+	"Server":          "the backend's own request plumbing, run for every request",
+	"ServerStream":    "the server side of a response stream the route itself answers",
+	"ServerWebSocket": "the server side of a WebSocket the route itself answers",
+	"Sign":            "a pure signature over the arm's own values",
+	"Std":             "the backend's own security plumbing, run for every request",
+	"System":          "an environment read the backend's plumbing also makes per request",
+	"Tui":             "a terminal host loop; not reachable from a Sky.Spa backend request",
+	"Webview":         "a desktop host loop; not reachable from a Sky.Spa backend request",
+}
+
 var (
 	forgeOn   atomic.Bool
 	forgeMu   sync.Mutex
@@ -365,11 +424,31 @@ func init() {
 // forgeEffectFamily reports whether span `name` is a server effect the forge
 // driver counts.
 func forgeEffectFamily(name string) bool {
-	return name == "db.statement" ||
+	if name == "db.statement" ||
 		strings.HasPrefix(name, "auth.") ||
 		strings.HasPrefix(name, "http ") ||
 		strings.HasPrefix(name, "file.") ||
-		strings.HasPrefix(name, "session.state-")
+		strings.HasPrefix(name, "session.state-") {
+		return true
+	}
+	if sym, ok := strings.CutPrefix(name, "kernel "); ok {
+		family, _, _ := strings.Cut(sym, "_")
+		for _, f := range forgeKernelFamilies {
+			if f == family {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// spaForgeKernel records a call of the kernel `sym` (`Email_send`) when the
+// forge counter is on.
+func spaForgeKernel(sym string) {
+	if !forgeOn.Load() {
+		return
+	}
+	spaForgeEffect("kernel " + sym)
 }
 
 // spaForgeEffect records span `name` when the forge counter is on.

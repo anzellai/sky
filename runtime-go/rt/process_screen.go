@@ -368,6 +368,7 @@ func (sc *procScreen) next(id string, gen int64, full bool, wait time.Duration) 
 // mount generation `gen` (a repaint when `full`), waiting up to `ms`
 // milliseconds for a change. Sky side: Process.screen.
 func Subprocess_screen(idArg, viewArg, genArg, fullArg, msArg any) any {
+	spaForgeKernel("Subprocess_screen")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
