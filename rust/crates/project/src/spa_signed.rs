@@ -104,6 +104,9 @@ pub(crate) fn literal_sets(
                 Some(v)
                     if !v.lits.is_empty()
                         && v.roots.is_empty()
+                        // A bare literal of the argument's own type: a
+                        // record or a list of literals is no literal.
+                        && !v.carry
                         && !v.computed
                         && v.opaque.is_none() =>
                 {

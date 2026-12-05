@@ -657,3 +657,26 @@ fn a_server_msg_nothing_builds_is_refused_and_a_rendered_one_is_not() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Found on the way (v0.33.0 P2): a record built from literals
+/// (`Show { id = "x" }`) is no literal of the argument's type. The literal
+/// set check compared the record with `"x"`, and the backend did not build.
+#[test]
+fn a_record_of_literals_is_not_a_literal_set() {
+    let src = app(&["Fetch"], "")
+        .replace("    | Noop\n", "    | Noop\n    | Show User\n")
+        .replace(
+            "        _ ->\n            ( model, Cmd.none )",
+            "        Show c ->\n            ( { model | note = c.id ++ System.getenvOr \"S\" \"\" }, Cmd.none )\n\n        _ ->\n            ( model, Cmd.none )",
+        )
+        .replace(
+            "    Ui.column [] [ Ui.text model.note ]",
+            "    Ui.column [] [ Ui.text model.note, Ui.button [] { onPress = Just (Show { id = \"x\" }), label = Ui.text \"show\" } ]",
+        );
+    let dir = project("record-literal", &src);
+    let o = split(&dir);
+    assert!(o.status.success(), "{}", text(&o));
+    let back = std::fs::read_to_string(dir.join("split-out/backend/src/Main.sky")).unwrap();
+    assert!(!back.contains("SpaList_.member p.c"), "{back}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
