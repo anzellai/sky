@@ -75,7 +75,7 @@ var spaCoord = func() *spaRetryCoord {
 // The coordinator calls change from a request goroutine or its own timer,
 // which may get the thread at a guard's yield inside a step: the repaint (it
 // dispatches the Sub.connection Msg) is a TEA entry (spa_after_idle.go).
-func init() { spaCoord.change = func() { spaAfterIdle.entry(spaConnNotify) } }
+func init() { spaCoord.change = func() { StackGuard(); spaAfterIdle.entry(spaConnNotify) } }
 
 // fetchBlocking issues globalThis.fetch(url, opts) and blocks until the
 // response (and its body text) settle, returning the Sky Result. It MUST be
@@ -88,6 +88,7 @@ func init() { spaCoord.change = func() { spaAfterIdle.entry(spaConnNotify) } }
 // the caller sees only the final result: a success, a FINAL answer, or the last
 // transient failure once the retry budget is spent.
 func fetchBlocking(method, url, body string) SkyResult[any, any] {
+	StackGuard()
 	if tick := spaFetchTick; tick > 0 {
 		spaFetchTick = 0
 		// The scheduler's tick accounting is loop state: each change is a

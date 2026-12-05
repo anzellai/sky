@@ -33,7 +33,7 @@ type spaIdleQueue struct {
 	spawn func(func())
 }
 
-var spaAfterIdle = &spaIdleQueue{spawn: func(f func()) { goRecovered("Sky.Spa after-step work", f) }}
+var spaAfterIdle = &spaIdleQueue{spawn: func(f func()) { StackGuard(); goRecovered("Sky.Spa after-step work", f) }}
 
 // enter marks the TEA loop busy (nested entries count).
 func (q *spaIdleQueue) enter() { q.depth++ }
@@ -57,6 +57,7 @@ func (q *spaIdleQueue) after(fn func()) {
 }
 
 func (q *spaIdleQueue) schedule() {
+	StackGuard()
 	if q.scheduled {
 		return
 	}
@@ -70,6 +71,7 @@ func (q *spaIdleQueue) schedule() {
 // runs after it, in this run. A panic in one piece is logged and the rest
 // still run.
 func (q *spaIdleQueue) run() {
+	StackGuard()
 	q.scheduled = false
 	for q.depth == 0 && len(q.pending) > 0 {
 		fn := q.pending[0]
@@ -119,6 +121,7 @@ func (q *spaIdleQueue) entry(fn func()) {
 // steps in the middle of another step, a navigation render or the boot. src
 // is the form control the Msg came from (dispatchFrom), taken by the caller.
 func spaDispatchThrough(q *spaIdleQueue, s *spaSched, msg, src any, run func(any)) {
+	StackGuard()
 	if q.depth > 0 || len(q.pending) > 0 {
 		s.enqueue(msg, src)
 		if !s.drainWaits {

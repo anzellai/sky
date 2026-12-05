@@ -83,6 +83,7 @@ func spaSceneHookDispatch() {
 	}
 	spaSceneDispatchSet = true
 	spaSceneDispatchFn = js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		if len(args) < 5 {
 			return nil
 		}

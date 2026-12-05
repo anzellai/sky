@@ -60,6 +60,7 @@ func spaShowRetryOverlay(retry func()) {
 			"background:#fff;color:#b91c1c;border:0;border-radius:6px;"+
 				"padding:6px 16px;font:inherit;font-weight:600;cursor:pointer")
 		spaNetErrBtnFn = js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			// A TEA entry (spa_after_idle.go): the queue and the connection
 			// Msg are loop state. Each retry delivers through an entry too.
 			spaAfterIdle.entry(func() {

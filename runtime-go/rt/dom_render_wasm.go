@@ -442,6 +442,7 @@ func bindNodeEvents(n js.Value, el VNode) {
 				// A TEA entry (spa_after_idle.go): the handler table is loop state.
 				path := spaEventPathOf(args)
 				spaAfterIdle.entry(func() {
+					StackGuard()
 					if cur, ok := spaEventHandler(this, args, path, ek, idOf, h); ok {
 						spaReadFileAndDispatch(node, cur)
 					}
@@ -473,6 +474,7 @@ func bindNodeEvents(n js.Value, el VNode) {
 				// lookup and the Msg are a TEA entry (spa_after_idle.go).
 				path := spaEventPathOf(args)
 				spaAfterIdle.entry(func() {
+					StackGuard()
 					if cur, ok := spaEventHandler(this, args, path, "enter", idOf, h); ok {
 						dispatchEvent(cur, "")
 					}
@@ -677,6 +679,7 @@ func spaBindComposition(n js.Value, id string, h any, idOf func(js.Value) string
 		// A TEA entry (spa_after_idle.go): the handler table is loop state.
 		path := spaEventPathOf(args)
 		spaAfterIdle.entry(func() {
+			StackGuard()
 			if cur, ok := spaEventHandler(this, args, path, "input", idOf, h); ok {
 				dispatchFromControl(this, cur, val)
 			}

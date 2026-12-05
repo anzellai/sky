@@ -215,6 +215,7 @@ func spaIslandCommand(ic islandCmd) {
 	spaIslandFlushOn = true
 	if spaIslandFlushFn.IsUndefined() {
 		spaIslandFlushFn = js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			// The queue is loop state a step appends to: a TEA entry
 			// (spa_after_idle.go).
 			spaAfterIdle.entry(spaIslandFlush)

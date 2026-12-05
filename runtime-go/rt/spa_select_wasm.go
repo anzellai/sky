@@ -142,6 +142,7 @@ func spaCatchUpHeld(sel js.Value) {
 		f.Release()
 		// The catch-up render is a TEA entry (spa_after_idle.go).
 		spaAfterIdle.entry(func() {
+			StackGuard()
 			if spaPrev != nil {
 				spaRenderGuard(spaModel, func() { renderCurrentWithScroll(true) }, nil, func(_ string, r any) { spaReportPanic("render", r) })
 			}

@@ -64,6 +64,7 @@ func spaPerform(task, toMsg any, dispatch func(any)) {
 					})
 			}
 		}()
+		StackGuard()
 		if spaIsNetworkErr(result) {
 			t, tm := task, toMsg
 			spaRetryHook(func() { spaPerform(t, tm, dispatch) })

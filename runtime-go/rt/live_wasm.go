@@ -129,10 +129,10 @@ type spaTopicSub struct {
 // starts any initial subscriptions, then parks the Go runtime so the browser
 // can deliver events. It never returns.
 func spaRun(cfg any) any {
+	StackGuard()
 	// The boot is one TEA entry: a Std.Nav command from init or the mount
 	// navigation runs once the client is live (spa_after_idle.go).
 	spaAfterIdle.enter()
-	StackGuard()
 	spaScrollCommands = spaScrollQueue{}
 	spaProfileInit()
 	// The Sky.Spa target always emits an rt.SpaFns (typed adapter closures);
@@ -498,9 +498,9 @@ func spaFireOnNavigate() {
 // URL) and by popstate. When an onNavigate hook is set, its step does the
 // render; otherwise we render + reconcile here.
 func spaNavigate(path string) {
+	StackGuard()
 	spaAfterIdle.enter()
 	defer spaAfterIdle.leave()
-	StackGuard()
 	// popstate/native navigation can run outside the Msg scheduler, including
 	// while a scroll-capable request is in flight. Revoke its old scroll first.
 	spaScrollCommands.supersede()
@@ -552,6 +552,7 @@ func spaInstallRouter() {
 	doc := js.Global().Get("document")
 
 	clickFn := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		if len(args) == 0 {
 			return nil
 		}
@@ -622,6 +623,7 @@ func spaInstallRouter() {
 	doc.Call("addEventListener", "click", clickFn)
 
 	popFn := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		path := spaCurrentPath()
 		spaAfterIdle.entry(func() { spaNavigate(path) })
 		return nil
@@ -723,9 +725,9 @@ func spaClosestAnchor(node js.Value) js.Value {
 // each Msg runs once, in arrival order, and the model mutation + render +
 // effect + subscription reconciliation always happen together.
 func step(msg any) {
+	StackGuard()
 	spaAfterIdle.enter()
 	defer spaAfterIdle.leave()
-	StackGuard()
 	if spaStepProfiling {
 		previous := spaActiveStepMetrics
 		spaActiveStepMetrics = &spaStepMetrics{}
@@ -835,6 +837,7 @@ func init() {
 // the backend's dedupe cache answers a request it already ran); the failure is
 // reported to the app at once.
 func spaRpcSend(j *spaRpcJob) {
+	StackGuard()
 	spaFetchTick = 0 // an RPC is attributed by its job (spaSched.issue), not here
 	// The request runs outside the TEA loop (the fetch blocks); the answer is
 	// one entry of the loop, so an answer at a guard's yield inside a step
@@ -1230,6 +1233,7 @@ func interpretCmd(cmd cmdT, dispatch func(any)) {
 			// may run a goroutine inside this step). ONE piece of work runs
 			// every leaf in batch order.
 			spaAfterIdle.after(func() {
+				StackGuard()
 				spaRunReturnedInOrder(leaves, origin.authority, func() uint64 { return spaScrollCommands.authority }, func(c cmdT) {
 					if nc, ok := navCmdOf(c); ok {
 						spaNavApply(nc)
@@ -1389,6 +1393,7 @@ func reconcileSubs() {
 	if spaFragmentToMsg != nil && !spaFragmentListens {
 		spaFragmentListens = true
 		spaFragmentListener = js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			spaAfterIdle.entry(func() { spaDeliverFragment(false) })
 			return nil
 		})
@@ -1447,6 +1452,7 @@ func spaReconcileWindowSubs(root subT) {
 	if (spaBreakpointToMsg != nil || spaViewportToMsg != nil) && !spaResizeListens {
 		spaResizeListens = true
 		js.Global().Call("addEventListener", "resize", js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			spaAfterIdle.entry(func() {
 				spaDeliverBreakpoint()
 				spaScheduleViewport()
@@ -1457,6 +1463,7 @@ func spaReconcileWindowSubs(root subT) {
 	if spaQueryToMsg != nil && !spaQueryPopListens {
 		spaQueryPopListens = true
 		js.Global().Call("addEventListener", "popstate", js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			spaAfterIdle.entry(spaDeliverQuery)
 			return nil
 		}))
@@ -1474,6 +1481,7 @@ func spaReconcileWindowSubs(root subT) {
 		if !spaWindowCheckSet {
 			spaWindowCheckSet = true
 			spaWindowCheck = js.FuncOf(func(this js.Value, args []js.Value) any {
+				StackGuard()
 				spaAfterIdle.entry(func() {
 					spaDeliverBreakpoint()
 					spaDeliverViewport()
@@ -1516,6 +1524,7 @@ func spaScheduleViewport() {
 	if !spaViewportSettleOK {
 		spaViewportSettleOK = true
 		spaViewportSettle = js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			spaAfterIdle.entry(func() {
 				spaViewportTimer = js.Undefined()
 				spaDeliverViewport()
@@ -1570,6 +1579,7 @@ func spaDeliverQuery() {
 // delivered, as Sky.Live's client does; on a `hashchange` every value is,
 // including "" when the fragment was removed.
 func spaDeliverFragment(atLoad bool) {
+	StackGuard()
 	toMsg := spaFragmentToMsg
 	if toMsg == nil {
 		return
@@ -1624,6 +1634,7 @@ func openTopic(topic string, toMsg any) {
 	sub := &spaTopicSub{toMsg: toMsg}
 	sub.es = esCtor.New("/_sky/sub?topic=" + jsEncodeURIComponent(topic))
 	sub.onMsg = js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		// The frame is captured now; decoding it with the Sub's current
 		// decoder and dispatching it is a TEA entry (spa_after_idle.go).
 		var data js.Value
@@ -1771,6 +1782,7 @@ func startTimer(ms int, msg any) {
 	}
 	t := &spaTimer{msg: msg}
 	t.fn = js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		// The tick is a TEA entry (spa_after_idle.go); its time is read now.
 		now := nowMillis()
 		spaAfterIdle.entry(func() {
@@ -1883,7 +1895,7 @@ func spaInstallViewMemoLifecycle() {
 	if spaViewMemoLifecycleInstalled {
 		return
 	}
-	spaViewMemoPageHide = js.FuncOf(func(js.Value, []js.Value) any { spaAfterIdle.entry(spaResetViewMemo); return nil })
+	spaViewMemoPageHide = js.FuncOf(func(js.Value, []js.Value) any { StackGuard(); spaAfterIdle.entry(spaResetViewMemo); return nil })
 	js.Global().Call("addEventListener", "pagehide", spaViewMemoPageHide)
 	spaViewMemoLifecycleInstalled = true
 }
