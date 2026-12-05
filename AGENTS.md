@@ -691,7 +691,8 @@ rules an agent must follow:
 - **Untrusted data.** Fetch a URL a user gives with `Http.publicOnly`
   (metadata and link-local addresses are always refused, with no opt-out). Check an XML signature over `Xml.sourceOf` the element you read
   (`Xml.parseWithSource`). Export user text to a spreadsheet with
-  `Csv.encodeSafe`. Insert request data with `Db.insertRowOnly [ columns ]`.
+  `Csv.encodeSafe`. Insert request data with `Db.insertRowOnly [ columns ]`
+  and update with `Db.updateByIdOnly [ columns ]`.
   Compare secrets with `Crypto.constantTimeEqual` / `hmacSha256Verify` (`==`
   on a `Secret` is `[E2018]`).
 - **Dependencies.** `sky audit` (and `sky verify`) checks the app's Go for

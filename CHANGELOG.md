@@ -51,7 +51,7 @@ one. `docs/security/README.md` lists every default.
   `Sky.Core.Crypto`, `Sky.Core.Math` (`wrapAdd` …), `Std.Compression`
   (`gunzipWith`), `Std.PubSub` / `Std.Cmd` (`publishTo` …), `Sky.Core.Http`
   (`publicOnly` …), `Std.Xml` (`sourceOf`), `Std.Csv` (`encodeSafe`),
-  `Std.Db` (`insertRowOnly`), `Std.Crypto.Kx.Hybrid` and `Std.Crypto.Noise`
+  `Std.Db` (`insertRowOnly`, `updateByIdOnly`), `Std.Crypto.Kx.Hybrid` and `Std.Crypto.Noise`
   (`initiatorHybrid` …) names, and the modules
   `Std.Csp` and `Std.Hsts`. Qualify the name (`App.withCsp`,
   `Auth.withIterations`, `Cmd.publishTo`). The new module `Std.Session`
@@ -629,7 +629,9 @@ one. `docs/security/README.md` lists every default.
   text and never runs it (OWASP, CSV injection). The header is guarded too.
 - **`Db.insertRowOnly allowedColumns db table fields`** inserts only the
   listed columns and drops every other key (case-sensitive), so request data
-  cannot set `role`.
+  cannot set `role`. **`Db.updateByIdOnly allowedColumns db table id fields`**
+  is the same for an update, and fails with `InvalidInput` when no key is
+  allowed.
 - **Decompression is bounded.** `Compression.gunzip` and `zstdDecompress` stop
   at 64 MiB of output (zstd memory and window bounded too) with
   `InvalidInput`, domain `"compression"`, code `"TooLarge"`. New

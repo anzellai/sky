@@ -197,7 +197,9 @@ is ignored and logged).
 - **CSV for spreadsheets.** `Csv.encodeSafe` puts a `'` before a cell that
   starts with `=`, `+`, `-`, `@`, a tab or a carriage return.
 - **Request data into a table.** `Db.insertRowOnly [ "name", "email" ] db
-  table fields` drops every column you did not list.
+  table fields` and `Db.updateByIdOnly [ "name", "email" ] db table id
+  fields` drop every column you did not list. `Db.insertRow` and
+  `Db.updateById` write every key: never give them request data.
 - **A URL a user gives you.** Fetch it with `Http.publicOnly`.
 
 ## Cryptography
