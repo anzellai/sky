@@ -507,7 +507,7 @@ delegates).
   authenticity. Verified against RFC 8439 §2.8.2 and draft-irtf-cfrg-xchacha
   §A.3.1 (`TestChaCha20Poly1305Rfc8439Vector`,
   `TestXChaCha20Poly1305DraftVector`, `TestExplicitNonceAeadNegative`).
-* `hashPassword` (in `Std.Auth`) is Argon2id since v0.32.6
+* `hashPassword` (in `Std.Auth`) is Argon2id since v0.33.0
   (`golang.org/x/crypto/argon2`, §5.4). bcrypt hashes still verify.
 
 **Verification**: `runtime-go/rt/crypto_aead_test.go` covers the AEAD
@@ -515,7 +515,7 @@ round-trips, tamper and wrong-key refusal, and the Task shape;
 `crypto_sign_kx_test.go` the XChaCha20-Poly1305 draft vector.
 
 **Known gaps**: none for password hashing. `Std.Auth` has Argon2id since
-v0.32.6 (§5.4).
+v0.33.0 (§5.4).
 
 ### 2.7a `Std.Crypto.Sign` / `Kx` / `Kdf` / `Noise` / `Cpace`, `Std.Qr` (v0.27.0)
 
@@ -530,7 +530,7 @@ corpus Family S surfaces `sign`, `kx`, `kdf`, `noise`, `cpace`, `qr`):
   never a panic. `publicKeyFromBytes` rejects a non-curve point.
 * **X25519** (RFC 7748): `sharedSecret a (publicKey b) == sharedSecret b
   (publicKey a)`; a low-order peer key (all-zero result, §6.1) is an `Err`.
-* **X-Wing** (`Std.Crypto.Kx.Hybrid`, v0.32.6,
+* **X-Wing** (`Std.Crypto.Kx.Hybrid`, v0.33.0,
   draft-connolly-cfrg-xwing-kem-11; `runtime-go/rt/crypto_xwing_test.go`,
   harness gate `xwing-vectors`): the draft's three vectors byte for byte
   (public key, ciphertext, shared secret, through the core and the kernels);
@@ -582,9 +582,10 @@ eddsaVerify : Sign.PublicKey -> Algorithm       -- Ed25519 verifying
 type Claims                                     -- opaque builder
 
 encode     : Algorithm -> Claims -> Result Error String
-decode     : Algorithm -> Int -> String -> Result Error String
-decodeWith : DecodeOptions -> Algorithm -> Int -> String -> Result Error String
-  -- `now` is unix seconds. The result is the verified payload JSON.
+decode     : Algorithm -> Int -> Secret -> Result Error String
+decodeWith : DecodeOptions -> Algorithm -> Int -> Secret -> Result Error String
+  -- `now` is unix seconds. The token is a Secret (v0.33.0).
+  -- The result is the verified payload JSON.
 
 claims : Claims  -- empty
 issuer / subject / audience / expiresAt / notBefore / issuedAt
@@ -754,7 +755,7 @@ a 4-byte errId, and the process exits 1. Server handlers have a
 per-request defer/recover. The Cmd.perform goroutine wraps
 `rt.SafeGo`.
 
-**The panic classes (v0.32.6)**: `classifyPanic`
+**The panic classes (v0.33.0)**: `classifyPanic`
 (`runtime-go/rt/panic_recover.go`) names twelve classes. It asks
 `loudPanicClass` (`runtime-go/rt/panic_loud.go`) first. A panic that matches
 no class is logged as `Unexpected`, with the raw message.
@@ -778,7 +779,7 @@ The first four are the loud failures of well-typed code (AGENTS.md, "the one
 honest carve-out"). An FFI call boundary and a transaction body never turn
 them into an `Err` (`isLoudByDesignPanic`).
 
-**Strict runtime narrowing (v0.32.6)**: `rt.Coerce` and the record, list,
+**Strict runtime narrowing (v0.33.0)**: `rt.Coerce` and the record, list,
 map and tuple rebuilds in `runtime-go/rt/rt.go` no longer answer a zero value
 for a value that does not fit the slot. They fail with a classified
 `CoerceFailure` that names the slot's type and, for a record, the Sky field.
@@ -787,7 +788,7 @@ the exact field name first. A name that two or more keys match only without
 case is refused. There is no off switch. See
 `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §9.9.
 
-**Recursion stack gate (v0.32.6)**: Go stops the process on a stack
+**Recursion stack gate (v0.33.0)**: Go stops the process on a stack
 overflow, which is not a panic. The guard measures the stack in bytes
 (`runtime-go/rt/stackhi`, assembly on amd64, arm64 and wasm) and
 `rt.StackGuard` (`runtime-go/rt/stack_guard.go`) raises the classified
@@ -1634,25 +1635,33 @@ migrations:
 `runtime-go/rt/jwt_strict.go`.
 
 ```elm
-register  : Db -> String -> String -> Task Error Int       -- email, password
-login     : Db -> String -> String -> Task Error Int
-loginWith : LoginOptions -> Db -> String -> String -> Task Error Int
+register  : Db -> String -> Secret -> Task Error Int       -- email, password
+login     : Db -> String -> Secret -> Task Error Int
+loginWith : LoginOptions -> Db -> String -> Secret -> Task Error Int
 setRole   : Db -> Int -> String -> Task Error ()
 
-hashPassword     : String -> Result Error String           -- Argon2id
-hashPasswordWith : PasswordHasher -> String -> Result Error String
-hashPasswordCost : String -> Int -> Result Error String    -- bcrypt, explicit cost
-verifyPassword   : String -> String -> Result Error Bool   -- Argon2id or bcrypt
-passwordStrength : String -> Result Error String
+hashPassword     : Secret -> Result Error String           -- Argon2id
+hashPasswordWith : PasswordHasher -> Secret -> Result Error String
+hashPasswordCost : Secret -> Int -> Result Error String    -- bcrypt, explicit cost
+verifyPassword   : Secret -> String -> Result Error Bool   -- password, stored hash
+passwordStrength : Secret -> Result Error String
 
 signToken       : Secret -> a -> Int -> Result Error String   -- a is encodable
-verifyToken     : Secret -> String -> Result Error Value      -- the claims as Json.Value
-verifyTokenWith : { audience : Maybe String, issuer : Maybe String } -> Secret -> String -> Result Error Value
+verifyToken     : Secret -> Secret -> Result Error Value      -- key, token; the claims as Json.Value
+verifyTokenWith : { audience : Maybe String, issuer : Maybe String } -> Secret -> Secret -> Result Error Value
 signTokenWithClaims      : Jwt.Algorithm -> Jwt.Claims -> Result Error String
-verifyTokenWithAlgorithm : Jwt.Algorithm -> Int -> String -> Result Error String
+verifyTokenWithAlgorithm : Jwt.Algorithm -> Int -> Secret -> Result Error String
+setSlidingCookie         : Request -> Secret -> Response -> Response
 ```
 
-**Passwords (v0.32.6)**:
+**Credentials (v0.33.0)**: every password and every token to verify is a
+`Secret`, as the signing key already was. The stored hash stays a `String`,
+and the tokens that `signToken` and `signSlidingToken` return stay `String`s.
+The caller wraps a credential where it enters the program
+(`Secret.fromEnv`, or `Secret.fromString` on a request value). `==` on a
+value that holds a `Secret` is refused (`[E2018]`).
+
+**Passwords (v0.33.0)**:
 * `hashPassword` writes Argon2id (RFC 9106) with m=19456 KiB, t=2, p=1 and a
   16-byte random salt, as a PHC string (`$argon2id$v=19$m=19456,t=2,p=1$…`).
   These are the OWASP minimum. The password must be 8 to 72 bytes. At most
@@ -1667,7 +1676,7 @@ verifyTokenWithAlgorithm : Jwt.Algorithm -> Int -> String -> Result Error String
   It has no default cost. A cost below 10 is `InvalidInput`, except in test
   mode. A cost above bcrypt's maximum (31) is clamped to it.
 
-**Sign-in limits (v0.32.6)**: failed sign-ins are counted in the
+**Sign-in limits (v0.33.0)**: failed sign-ins are counted in the
 `sky_auth_attempts` table of the app's own database (shared by every replica,
 keys hashed). Over a limit the answer is `PermissionDenied` with the domain
 failure `auth` / `TooManyAttempts` (retryable, `Error.retryAfter` gives the
@@ -1686,6 +1695,7 @@ window), and no password check runs. A success clears the pair's count.
 
 **Tokens**:
 * `signToken` / `verifyToken` take the secret as a typed `Secret` argument.
+  Since v0.33.0 `verifyToken` also takes the token as a `Secret`.
   A secret shorter than 32 bytes is refused (`authSecretMinBytes`, RFC 7518
   §3.2). There is no `SKY_AUTH_TOKEN_SECRET` runtime check: nothing in
   `runtime-go/` reads that name. It is only a convention in user code.
@@ -1719,9 +1729,9 @@ window), and no password check runs. A success clears the pair's count.
 | Identifier allowlist on dynamic SQL | Specified + enforced |
 | Migration checksum gate             | Implemented in `migrate` |
 | `signToken` secret is a typed `Secret` | Enforced; 32-byte minimum |
-| Password hashing                    | Argon2id default (v0.32.6); bcrypt verified and upgraded on sign-in |
-| Sign-in limits                      | Database-backed, per pair / address / email (v0.32.6) |
-| Token verification                  | HS256 only, `exp` required, 30 s skew (v0.32.6) |
+| Password hashing                    | Argon2id default (v0.33.0); bcrypt verified and upgraded on sign-in |
+| Sign-in limits                      | Database-backed, per pair / address / email (v0.33.0) |
+| Token verification                  | HS256 only, `exp` required, 30 s skew (v0.33.0) |
 | Tenant isolation in console store   | v0.16.6 SQL-layer enforcement |
 | X25519 / Ed25519                    | Shipped: `Std.Crypto.Kx`, `Std.Crypto.Sign`, `Jwt.eddsa` |
 | JWE (encrypted JWT)                 | NOT shipped — only JWS |
@@ -1862,7 +1872,7 @@ implementation step OR a clear spec to write.
 
 ### 8.2 Medium priority
 
-**G5. Argon2id password hash variant**. **CLOSED in v0.32.6**:
+**G5. Argon2id password hash variant**. **CLOSED in v0.33.0**:
 `Auth.hashPassword` writes Argon2id, `hashPasswordWith` raises its
 parameters, and `login` upgrades a bcrypt hash on sign-in (§5.4).
 

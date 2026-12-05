@@ -157,8 +157,12 @@ A password, API key, token, signing key or other credential is a `Secret`, never
 a `String`, from where it enters (`Secret.fromEnv`, `Cli.readPassword`,
 `Native.secureGet`, or `Secret.fromString` at the server boundary) to the
 stdlib call that uses it. `Secret.reveal` only at the one call that needs the
-text. Hash passwords with `Std.Auth` and seal other stored secrets with
-`Crypto.xchachaSeal`. Keep personal data out of logs.
+text. Since v0.33.0 the stdlib takes every password and token as a `Secret`
+(`Std.Auth`, `Jwt.decode`, `Middleware.withBasicAuth`, `Std.Email`): a
+`Ui.form` field stays a `String`, so write
+`Auth.login db form.email (Secret.fromString form.password)` in the server arm.
+Hash passwords with `Std.Auth`, store a session token as its SHA-256, and seal
+other stored secrets with `Crypto.xchachaSeal`. Keep personal data out of logs.
 
 For data from outside, use the safe path: `Http.publicOnly` for a URL a user
 gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
@@ -269,6 +273,16 @@ decoder rejects (it used to return the default). Run `sky test` and exercise
 each JSON input once after the upgrade. Where a lenient fallback is intended,
 write it out (`Decode.oneOf [ dec, Decode.succeed default ]`); do not loosen a
 decoder only to make a test pass. See AGENTS.md "JSON decoding is strict".
+
+### After an upgrade to v0.33.0, wrap passwords and tokens in a Secret
+
+v0.33.0 is a security release with breaking changes. Every password and token
+argument of `Std.Auth`, `Jwt.decode`, `Middleware.withBasicAuth` and
+`Std.Email` is a `Secret`: a `String` there is `[E2001]`. A `Ui.form` field
+stays a `String`, so wrap it in the server arm:
+`Auth.login db form.email (Secret.fromString form.password)`. A Sky.Spa server
+arm that reaches a server effect needs `App.withGuard` or its Msg in
+`App.withPublicRpc`. `docs/migration/v0.33.md` lists every change.
 
 ### After an upgrade to v0.32.0, write effect chains with bind lines
 

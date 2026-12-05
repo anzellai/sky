@@ -432,6 +432,9 @@ calls worth stating:
   plaintext* at the edge, not a *configured* secret — `Secret` is for configured
   values (env/handles), and forcing every login field through the handle
   machinery is wrong.
+  *Note (v0.33.0): this call was reversed. Passwords and tokens to verify are
+  now `Secret` arguments (`hashPassword`, `verifyPassword`, `login`,
+  `verifyToken`), wrapped with `Secret.fromString` where they enter.*
 - **`Db.open`'s DSN**: migrating it over-taints the SQLite *path* (public) it also
   accepts. Prefer sanctioning **`Db.connect ()`** (already env-driven, DSN-secret
   handled entirely in rt — *not source-breaking*) as the path, and leave `open`

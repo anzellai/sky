@@ -268,8 +268,11 @@ For `Result Error a` values, `expectErrorKind` is concise:
 ```elm
 Test.test "a short password returns InvalidInput" (\_ ->
     Test.expectErrorKind InvalidInput
-        (Auth.passwordStrength "short"))
+        (Auth.passwordStrength (Secret.unsafeFromString "short")))
 ```
+
+A test makes a `Secret` from a literal with `Secret.unsafeFromString`.
+`Secret.fromString` with a string literal is a compile error (v0.33.0).
 
 ## Example-level verification
 
@@ -294,7 +297,7 @@ In test mode the runner:
   is set, so a developer's own settings, and a database they name, never
   reach a test. Put what a test needs in `.env.test`.
 
-A server in test mode binds loopback only (v0.32.6). With `SKY_TEST_MODE` on,
+A server in test mode binds loopback only (v0.33.0). With `SKY_TEST_MODE` on,
 `Server.listen` and the Sky.Live listener refuse to start on any other address
 (`SKY_HOST=0.0.0.0`, or a production `ENV`), because the test seams (a seeded
 Random and Uuid, mocked HTTP, a low bcrypt cost) must not be reachable from
@@ -578,7 +581,7 @@ credentials. A non-split target (or none) runs the model net alone; a `whole
 update` app with no resolvable `case msg of` skips the oracle with a note rather
 than failing. (This replaces the former `sky spa-diff-fuzz` verb.)
 
-### Forged requests — `sky fuzz --target web:app --forge` (v0.32.6)
+### Forged requests — `sky fuzz --target web:app --forge` (v0.33.0)
 
 Every server arm of a Sky.Spa app is a `POST /_rpc/<Msg>` route that any
 client can call with any request body. `--forge` checks that the built backend
@@ -587,11 +590,11 @@ holds to the trust report (`sky-out/spa-trust.txt`, `docs/skyspa/auto-split.md`
 throwaway SQLite database (`DATABASE_URL`), and counts each server effect a
 request makes: every database statement, `Std.Auth` operation, outbound HTTP
 call, file operation and `Std.Session` store read or write
-(`session.state-read` / `session.state-write`, v0.32.6), every call of a
+(`session.state-read` / `session.state-write`, v0.33.0), every call of a
 kernel of the families that open no span (email, processes, pub/sub, the
 cache and more), and every run of an arm whose effects reach any family the
 trust gate guards (`arm <Msg> <Families>`: the split marks such an arm, so
-an arm that reaches a server secret, `System` or `Crypto` counts too, v0.32.6)
+an arm that reaches a server secret, `System` or `Crypto` counts too, v0.33.0)
 (the runtime writes them to the file
 `SKY_SPA_FORGE_EFFECTS` names, which `sky fuzz` sets; an internal handoff, not
 a setting). Then:

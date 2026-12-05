@@ -15,22 +15,28 @@ module Main exposing (main)
 import Std.Auth as Auth
 import Std.Db as Db
 import Sky.Core.Task as Task
-import Sky.Core.Secret as Secret
+import Sky.Core.Secret as Secret exposing (Secret)
 import Std.Log exposing (println)
+
+
+-- A demo password. Real code wraps the submitted value with Secret.fromString.
+demoPassword : Secret
+demoPassword =
+    Secret.unsafeFromString "correct horse battery staple"
 
 
 main =
     Db.open "sqlite" "users.db"
         |> Task.andThen
             (\db ->
-                Auth.register db "alice@example.com" "correct horse battery staple"
+                Auth.register db "alice@example.com" demoPassword
                     |> Task.andThen
                         (\userId ->
-                            Auth.login db "alice@example.com" "correct horse battery staple"
+                            Auth.login db "alice@example.com" demoPassword
                                 |> Task.andThenResult
                                     (\uid ->
                                         Auth.signToken
-                                            (Secret.fromString "your-secret-min-32-bytes-please-rotate")
+                                            (Secret.fromEnv "SKY_AUTH_TOKEN_SECRET")
                                             { sub = uid }
                                             3600
                                     )
@@ -43,6 +49,27 @@ main =
         |> Task.run
 ```
 
+## Credentials are Secrets (v0.33.0)
+
+Since v0.33.0 every credential argument in `Std.Auth` is the opaque `Secret`
+type (`import Sky.Core.Secret as Secret exposing (Secret)`). This includes
+passwords, tokens to verify and signing keys. A `Secret` redacts itself in
+every log, print and JSON path.
+
+Wrap a credential where it enters the program:
+
+- From the environment, use `Secret.fromEnv "NAME"`.
+- From a request, a header or a `Ui.form` submit record, use
+  `Secret.fromString form.password` in the server arm or handler. A form
+  record field stays a `String` (`[E2010]`).
+- In a test or a fixture, use `Secret.unsafeFromString "literal"`.
+  `Secret.fromString` with a string literal is a compile error.
+
+`==` on a value that holds a `Secret` is refused (`[E2018]`). A session
+token that you keep in a database is stored as its SHA-256
+(`Crypto.sha256 (Secret.reveal token)`), and you look it up by that digest.
+`signToken` and `signSlidingToken` still return the token as a `String`.
+
 ## What's in the surface
 
 `Std.Auth` is intentionally small — these are the operations every app needs and nothing more. Pick the layer that fits your app:
@@ -53,14 +80,14 @@ If you already have a users table and just want to hash passwords + issue JWTs:
 
 | Function | Type | Notes |
 |---|---|---|
-| `Auth.hashPassword` | `String -> Result Error String` | Argon2id (RFC 9106), 19 MiB, 2 passes, 1 lane, PHC string |
-| `Auth.hashPasswordWith` | `PasswordHasher -> String -> Result Error String` | Argon2id with raised parameters: `Auth.argon2id \|> Auth.withMemoryKiB n \|> Auth.withIterations t \|> Auth.withParallelism p`. Lower than the defaults is `InvalidInput`. |
-| `Auth.hashPasswordCost` | `String -> Int -> Result Error String` | bcrypt at an explicit cost, 10 or more (lower only in test mode) |
-| `Auth.verifyPassword` | `String -> String -> Result Error Bool` | Argon2id or bcrypt hash, constant-time compare |
-| `Auth.passwordStrength` | `String -> Result Error String` | `"weak" / "fair" / "strong"` category label |
+| `Auth.hashPassword` | `Secret -> Result Error String` | Argon2id (RFC 9106), 19 MiB, 2 passes, 1 lane, PHC string |
+| `Auth.hashPasswordWith` | `PasswordHasher -> Secret -> Result Error String` | Argon2id with raised parameters: `Auth.argon2id \|> Auth.withMemoryKiB n \|> Auth.withIterations t \|> Auth.withParallelism p`. Lower than the defaults is `InvalidInput`. |
+| `Auth.hashPasswordCost` | `Secret -> Int -> Result Error String` | bcrypt at an explicit cost, 10 or more (lower only in test mode) |
+| `Auth.verifyPassword` | `Secret -> String -> Result Error Bool` | the password, then the stored hash (a `String`). Argon2id or bcrypt hash, constant-time compare |
+| `Auth.passwordStrength` | `Secret -> Result Error String` | `"weak" / "fair" / "strong"` category label |
 | `Auth.signToken` | `Secret -> a -> Int -> Result Error String` | HMAC-SHA256 JWT, expirySeconds from now; `a` is your claims record / dict. The signing key is an opaque `Sky.Core.Secret` — wrap at the boundary (`Secret.fromEnv "VAR"` / `Secret.fromString runtimeStr`). |
-| `Auth.verifyToken` | `Secret -> String -> Result Error Value` | the verified claims as a `Json.Value`; decode them with `Json.Decode` (`Decode.decodeValue (Decode.field "sub" Decode.string)`). HS256 only, `exp` required, 30 s clock skew. |
-| `Auth.verifyTokenWith` | `{ audience : Maybe String, issuer : Maybe String } -> Secret -> String -> Result Error Value` | `verifyToken` plus an `aud` / `iss` check |
+| `Auth.verifyToken` | `Secret -> Secret -> Result Error Value` | the key, then the token (wrap a cookie value with `Secret.fromString`); the verified claims as a `Json.Value`; decode them with `Json.Decode` (`Decode.decodeValue (Decode.field "sub" Decode.string)`). HS256 only, `exp` required, 30 s clock skew. |
+| `Auth.verifyTokenWith` | `{ audience : Maybe String, issuer : Maybe String } -> Secret -> Secret -> Result Error Value` | `verifyToken` plus an `aud` / `iss` check |
 
 These return `Result` (synchronous CPU work), so they compose naturally inside any handler:
 
@@ -85,7 +112,7 @@ issueToken user =
 New hashes are Argon2id at the OWASP minimum (`m=19456` KiB, `t=2`, `p=1`, a
 16-byte random salt, a 32-byte key), stored as
 `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<key>`. `verifyPassword` and `login`
-also accept the bcrypt hashes that releases before v0.32.6 stored, and
+also accept the bcrypt hashes that releases before v0.33.0 stored, and
 `login` replaces such a hash (or an Argon2id hash below the defaults) with a
 current one on the next successful sign-in. You change nothing.
 
@@ -102,7 +129,7 @@ clock skew. Every refusal is the same `PermissionDenied` ("verifyToken:
 invalid token"). The reason is in the server log (`auth.token-refused`), not
 in the answer. For a token another service verifies without the shared
 secret, sign it with Ed25519: `Auth.signTokenWithClaims (Jwt.eddsa key)
-claims`, verified with `Jwt.decode (Jwt.eddsaVerify publicKey) now token`.
+claims`, verified with `Jwt.decode (Jwt.eddsaVerify publicKey) now (Secret.fromString token)`.
 `Sky.Core.Jwt` has key floors too: `Jwt.hs256` refuses a secret under 32
 bytes, and `Jwt.rs256` / `Jwt.rs256Verify` refuse an RSA key under 2048 bits.
 
@@ -114,9 +141,9 @@ If you don't already have a users table, `Auth.register` / `Auth.login` create o
 
 | Function | Type | Notes |
 |---|---|---|
-| `Auth.register` | `Db -> String -> String -> Task Error Int` | Creates `users` table on first call. Returns user id. |
-| `Auth.login` | `Db -> String -> String -> Task Error Int` | Returns the authenticated user id on success. One refusal for an unknown email, a wrong password and a disabled account. Per-email ceiling only. |
-| `Auth.loginWith` | `LoginOptions -> Db -> String -> String -> Task Error Int` | `login` with per-address limits: `Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit n windowSeconds` |
+| `Auth.register` | `Db -> String -> Secret -> Task Error Int` | Creates `users` table on first call. Returns user id. |
+| `Auth.login` | `Db -> String -> Secret -> Task Error Int` | Returns the authenticated user id on success. One refusal for an unknown email, a wrong password and a disabled account. Per-email ceiling only. |
+| `Auth.loginWith` | `LoginOptions -> Db -> String -> Secret -> Task Error Int` | `login` with per-address limits: `Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit n windowSeconds` |
 | `Auth.setRole` | `Db -> Int -> String -> Task Error ()` | Promote / demote. |
 
 Schema is portable across SQLite and Postgres — the `id` column uses `INTEGER PRIMARY KEY AUTOINCREMENT` on SQLite and `SERIAL PRIMARY KEY` on Postgres automatically. The tables are created once per `Db` handle.
@@ -143,7 +170,7 @@ limit, the answer is `PermissionDenied` with the domain failure `auth` /
 checked.
 
 ```elm
-signIn : Db -> Request -> String -> String -> Task Error Int
+signIn : Db -> Request -> String -> Secret -> Task Error Int
 signIn db req email password =
     Auth.loginWith
         (Auth.loginOptions |> Auth.fromClient (Server.clientIp req) |> Auth.withAttemptLimit 5 900)
@@ -182,7 +209,7 @@ import Sky.Core.Json.Decode as Decode
 
 
 secret =
-    Secret.fromString (System.getenvOr "AUTH_SECRET" "")
+    Secret.fromEnv "AUTH_SECRET"
 
 
 main =
@@ -208,7 +235,7 @@ handleRegister db req =
             Task.succeed (Server.withStatus 400 (Server.text "email + password required"))
 
         ( email, password ) ->
-            Auth.register db email password
+            Auth.register db email (Secret.fromString password)
                 |> Task.andThen
                     (\uid ->
                         Task.succeed
@@ -231,7 +258,7 @@ handleLogin db req =
             Task.succeed (Server.withStatus 400 (Server.text "email + password required"))
 
         ( email, password ) ->
-            Auth.login db email password
+            Auth.login db email (Secret.fromString password)
                 |> Task.andThenResult
                     (\uid -> Auth.signToken secret { sub = uid } 86400)
                 |> Task.andThen
@@ -250,7 +277,7 @@ handleMe : Db -> Request -> Task Error Response
 handleMe db req =
     case Server.getCookie "sky_auth" req of
         Just token ->
-            case Auth.verifyToken secret token |> Result.andThen (Decode.decodeValue (Decode.field "sub" Decode.int)) of
+            case Auth.verifyToken secret (Secret.fromString token) |> Result.andThen (Decode.decodeValue (Decode.field "sub" Decode.int)) of
                 Ok sub ->
                     Task.succeed (Server.json ("{\"sub\":" ++ String.fromInt sub ++ "}"))
 
@@ -369,14 +396,14 @@ manager).
 
 ## Security-critical kernels require typed arguments
 
-Every public Auth kernel (`hashPassword` / `hashPasswordCost` / `passwordStrength` / `signToken` / `verifyToken` / `register` / `login` / `setRole`) is typed, and the checker holds every `String` slot to `String` at compile time. Application code cannot bind an untyped kernel (`Ffi.kernel` is `[E1011]`), and since v0.27.0 an `any` in your own signature is filled from the body, so a non-String value is a type error, not a runtime surprise.
+Every public Auth kernel (`hashPassword` / `hashPasswordCost` / `passwordStrength` / `signToken` / `verifyToken` / `register` / `login` / `setRole`) is typed, and the checker holds every slot to its type at compile time: a `String` slot to `String` and, since v0.33.0, a credential slot to `Secret`. Application code cannot bind an untyped kernel (`Ffi.kernel` is `[E1011]`), and since v0.27.0 an `any` in your own signature is filled from the body, so a non-String value is a type error, not a runtime surprise.
 
 ```elm
 bridge : any
 bridge = 42
 
 main =
-    case Auth.hashPassword bridge of           -- E2001
+    case Auth.hashPassword (Secret.fromString bridge) of   -- E2001
         Ok h  -> println h
         Err _ -> println "bad"
 ```
@@ -405,7 +432,7 @@ update msg model =
     case msg of
         SubmitLogin form ->
             ( { model | loading = True }
-            , Cmd.perform (Auth.login model.db form.email form.password) LoginResult
+            , Cmd.perform (Auth.login model.db form.email (Secret.fromString form.password)) LoginResult
             )
 
         LoginResult (Ok userId) ->
@@ -415,6 +442,8 @@ update msg model =
             ( { model | error = Just "invalid credentials", loading = False }, Cmd.none )
 ```
 
+`form.password` is a `String` field of the submit record (`[E2010]`).
+`Secret.fromString` wraps it where it enters the program, in the server arm.
 For password fields specifically, see [the form-with-passwords pattern](../../AGENTS.md#pinned-defaults--the-preferred-way-to-write-sky) — submit on form submit, never round-trip the secret through Model.
 
 ## Sliding (rolling) session tokens
@@ -435,7 +464,7 @@ It has three parts:
    an `Err`.
 2. **`Live.withAuthSliding { cookie, secretEnv, sameSite, revokedCheck }`** — the
    builder that mounts the re-issue middleware and OWNS the cookie's attributes.
-3. **`Auth.setSlidingCookie req token resp`** — the builder-owned setter the
+3. **`Auth.setSlidingCookie req token resp`** (the token is a `Secret`) — the builder-owned setter the
    **login handler** uses to write the cookie with the SAME attributes the
    re-issue will use.
 
@@ -445,14 +474,14 @@ it on a `Std.Live` app directly (a Sky.Live app with a login `api` route):
 
 ```elm
 secret =
-    System.getenvOr "SKY_AUTH_TOKEN_SECRET" "dev-secret-min-32-bytes-please-rotate"
+    Secret.fromEnv "SKY_AUTH_TOKEN_SECRET"
 
 
 -- login handler: sign a sliding token and set it with the builder-owned setter
 login req =
     case Auth.signSlidingToken secret { sub = "42" } { windowSeconds = 900, maxLifetimeSeconds = 86400 } of
         Ok token ->
-            Task.succeed (Server.json "{\"ok\":true}" |> Auth.setSlidingCookie req token)
+            Task.succeed (Server.json "{\"ok\":true}" |> Auth.setSlidingCookie req (Secret.fromString token))
 
         Err _ ->
             Task.succeed (Server.withStatus 500 (Server.text "sign failed"))

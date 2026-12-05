@@ -12,7 +12,7 @@ Secret.reveal only where a call needs the text. See
 docs/errors/E2021-credential-as-string.md
 ```
 
-Added in v0.32.6. The build does not stop. `sky check --format json` reports it
+Added in v0.33.0. The build does not stop. `sky check --format json` reports it
 with `"severity": "warning"` and `"code": "E2021"`.
 
 ## Why
@@ -81,6 +81,20 @@ Pass the `Secret` to the stdlib functions that take one (`Http.withBearer`,
 `Http.withApiKey`, `Auth.signToken`, the `Crypto` keys). Call `Secret.reveal`
 only at the one call that needs the text. To store a credential, hash a
 password with `Std.Auth`, and seal any other secret with `Crypto.xchachaSeal`.
+
+Since v0.33.0 the credential arguments of `Std.Auth` (passwords and tokens to
+verify), `Jwt.decode`, `Middleware.withBasicAuth` and `Std.Email` (API keys,
+the SES secret and the SMTP password) take a `Secret`.
+
+A session or verification token that you keep in a database is stored as its
+SHA-256, not as the token. Look it up by the digest:
+
+```elm
+-- doc-example: skip
+tokenDigest : Secret -> String
+tokenDigest token =
+    Crypto.sha256 (Secret.reveal token)
+```
 
 If the name is not a credential (a parser token, for example), rename it so its
 last word says what it is (`lexeme`, `tokenKind`).

@@ -11,20 +11,36 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
-## v0.32.6 — security release (2026-12-04)
+## v0.33.0 — security release (2026-12-04)
+
+A minor release, not a patch, because it has breaking security changes. It
+was prepared as v0.32.6.
 
 A security release. It makes the safe setting the default for every web app,
 checks more at compile time, and gates the release on supply-chain scans. Each
 security setting is a `withX` builder in code. An environment variable is a
 fallback that can only lower a limit or turn a check on: a weaker setting is
 code only. Read the breaking changes below before you upgrade, and see
-`docs/migration/v0.32.md` (the v0.32.6 part) for the before and after of each
-one. `docs/security/README.md` lists every default.
+`docs/migration/v0.33.md` for the before and after of each one. `docs/security/README.md` lists every default.
 
 ### ⚠ Breaking changes and migration
 
 #### Fails to compile
 
+- **Every credential argument is a `Secret` (`[E2001]`).** A password or a
+  token passed as a `String` is a type error whose hint says to wrap it where
+  it enters: `Auth.register`, `Auth.login`, `Auth.loginWith`,
+  `Auth.hashPassword`, `Auth.hashPasswordCost`, `Auth.hashPasswordWith`,
+  `Auth.verifyPassword` (the hash stays a `String`), `Auth.passwordStrength`,
+  the token of `Auth.verifyToken`, `Auth.verifyTokenWith`,
+  `Auth.verifyTokenWithAlgorithm` and `Auth.setSlidingCookie`, the token of
+  `Jwt.decode` and `Jwt.decodeWith`, the password of
+  `Middleware.withBasicAuth`, and in `Std.Email` the key of `Resend` and
+  `SendGrid`, `SesConfig.secret`, `SmtpConfig.pass`, `withSesSecret` and
+  `withSmtpPass`. A `Ui.form` submit field stays a `String`: write
+  `Auth.login db form.email (Secret.fromString form.password)` in the server
+  arm. `Secret.fromEnv "NAME"` reads one from the environment. The kernels
+  unwrap the `Secret` themselves.
 - **A `case` must cover nested shapes (`[E3001]`).** `Ok (Just v)` with
   `Err e`, a tuple that misses a pair, `x :: xs` alone, and a
   `case ( msg, model.page )` that misses one pair are refused. The error shows
@@ -390,7 +406,16 @@ one. `docs/security/README.md` lists every default.
 - **A credential held as a `String` warns (`[E2021]`).** `sky check` names a
   record field or a function parameter of type `String` or `Maybe String`
   whose name is a credential (`apiKey`, `password`, `token`), and says to make
-  it a `Secret` (`docs/errors/E2021-credential-as-string.md`).
+  it a `Secret` (`docs/errors/E2021-credential-as-string.md`). A Sky.Spa
+  entry (a direct `Spa.app`, or `--target web:app`) prints it too, once, at
+  the app's own source: the split builds only generated legs, which the lint
+  skips, so before this a client app never saw the warning. Sky's own
+  examples and apps hold every password and token as a `Secret` and give no
+  `[E2021]`.
+- **The type error for a `String` where a `Secret` is needed names the
+  credential case.** Its `Try:` line says that a password or a token is a
+  `Secret` since v0.33.0 and shows `Secret.fromString form.password` in the
+  server arm.
 - **Exhaustiveness by usefulness.** A `case` must cover nested shapes
   (`[E3001]`). Exhaustiveness is now Maranget usefulness over the whole pattern
   matrix (`ty::usefulness`), not a check of the arm heads. The error shows a
@@ -926,6 +951,11 @@ one. `docs/security/README.md` lists every default.
 
 ### Auth and crypto
 
+- **The credential kernels unwrap a `Secret`.** `Middleware.withBasicAuth`
+  and `Std.Email` read a credential with `%v` before, which for a `Secret` is
+  its redacted text: they now read the revealed bytes, and a test proves the
+  redacted form is never accepted or sent
+  (`runtime-go/rt/credential_secret_test.go`).
 - **`==` on a secret is constant time at run time.** Every runtime equality
   (`==`, `/=`, `List.member`, `Sync.compareAndSwap`, and a `Secret`,
   `Sign.SecretKey` or `Kx.SecretKey` inside a record, tuple, list, `Maybe` or
@@ -1223,7 +1253,7 @@ one. `docs/security/README.md` lists every default.
   security headers) go to a `Server.listen` listener bound as 0.0.0.0 with
   `ENV` unset, a Sky.Live app and the desktop window's loopback server (its
   two rows run where the desktop window is built: cgo on macOS): 26 kinds,
-  177 cells, each with the v0.32.6 default. Falsifiers: the origin check
+  177 cells, each with the v0.33.0 default. Falsifiers: the origin check
   removed from `Server.api` / `App.api`, a planted unlisted route, and
   `consoleMustGate` forced to false, each proven red. The matrix found the
   slow-body and desktop-header defects listed above.
@@ -1358,7 +1388,7 @@ one. `docs/security/README.md` lists every default.
   cryptography and supply-chain verification), `docs/tooling/audit.md`,
   `docs/tooling/oracle.md`, `docs/language/pattern-matching.md`, the
   `Task.parallelN` advice for a list a client controls,
-  `docs/migration/v0.32.md`, and the security pages of `AGENTS.md`, the
+  `docs/migration/v0.33.md`, and the security pages of `AGENTS.md`, the
   templates and `README.md`. `SECURITY.md` names the GitHub Security Advisory
   form and `hello+security@sky-lang.org`.
 

@@ -36,7 +36,7 @@ fails the same way, as a classified `JsonEncodeFailure`, never an empty
 string, and `Decimal.toInt` / `toMinor` / `Money.toMinor` past the 64-bit Int
 range (or `Decimal.toFloat` past the Float range) fails as a classified
 `NumericOverflow`, never a wrapped number. Int arithmetic is checked the same
-way (v0.32.6): `+`, `-`, `*`, `^`, negation, `minInt // -1` and `abs minInt`
+way (v0.33.0): `+`, `-`, `*`, `^`, negation, `minInt // -1` and `abs minInt`
 past the 64-bit range, and `round` / `floor` / `ceil` / `trunc` of NaN, an
 infinity or an out-of-range Float, fail as `NumericOverflow`; code that wants
 wrap-around (a hash, a seed) says so with `Math.wrapAdd` / `wrapSub` /
@@ -54,7 +54,7 @@ silent corruption* — the property a service actually needs.
 The compiler is the **Rust rewrite** (cargo workspace at `rust/`). The retired
 Haskell compiler, once its byte-for-byte differential oracle, was removed from
 the tree in v0.29.0 (`docs/history/legacy-compilers.md`; tag `v0.28.1` is the
-last that has it). Current line: **v0.32.x**.
+last that has it). Current line: **v0.33.x**.
 
 Decimal places and computed exponents are bounded to -100000 through 100000.
 Outside this range they fail as `NumericOverflow`. `Money.allocate` requires
@@ -184,6 +184,18 @@ keeps its `int` / `float` / `bool` key type; a callback is typed from the Go
 signature, result included; an integer out of range across the boundary is an
 `Err`; and a Sky value where Go wants an interface is `[E2013]`. See
 `docs/ffi/boundary-philosophy.md`.
+
+**Upgrading a v0.32 project?** `docs/migration/v0.33.md` lists every change.
+v0.33.0 is a security release with breaking changes. Among them: every
+password and token argument of `Std.Auth`, `Jwt.decode`,
+`Middleware.withBasicAuth` and `Std.Email` is a `Secret` (`[E2001]`: write
+`Auth.login db form.email (Secret.fromString form.password)` in the server
+arm); a Sky.Spa (`web:app`) server arm that reaches a server effect needs
+`App.withGuard` or its Msg in `App.withPublicRpc`; a 32-bit Go target is
+refused; `==` on a shape that holds a `Secret` or a key is `[E2018]`; a number
+that does not fit its typed slot at a call or decode boundary is
+`NumericOverflow`, not a wrapped value; a `Middleware.withCors` origin counts
+on its own route only; and test mode refuses a public bind.
 
 **Upgrading a v0.31 project?** `docs/migration/v0.32.md` lists every change.
 Among them: `Std.Db.Decode` has its own `Decoder` type, and the bare `Decoder`
@@ -369,7 +381,7 @@ answers binary data byte for byte, and `File.writeBytes path bytes` writes it
 
 **A host that cannot keep cookies** (a native shell whose custom scheme drops
 `Set-Cookie`, some embedded web views) uses `App.withSessionTransport
-HeaderToken` (code only since v0.32.6): the Sky.Live session id
+HeaderToken` (code only since v0.33.0): the Sky.Live session id
 travels in the `X-Sky-Session` header, the server stores only its hash, and the
 header is the CSRF defence. Sky.Live only (a `web:app` build refuses it), and a
 full page reload starts a new session (`docs/skylive/architecture.md`).
@@ -529,7 +541,7 @@ for UX/DX/security/scalability, not by accident.
 |---|---|
 | **View layer** | `Std.Ui` — the typed, no-CSS layout DSL — **not** `Std.Html`. The same `Element` view renders across **Sky.Live (web), Sky.Tui (terminal), and Sky.Webview (desktop)**, so one view function is cross-platform; `Std.Ui` also HTML-escapes everything. Reach for `Std.Html` *only* to wrap raw markup `Std.Ui` can't express. `Ui.text` outside a paragraph is its own wrapping box (`Ui.textNoWrap` keeps one line). **`Std.Ui.Canvas`** draws typed 2D scenes (SVG on Sky.Live, a batched `<canvas>` on the Sky.Spa client, Braille cells on a terminal; pointer events in scene units; `label` required). **`Std.Ui.Terminal`** binds a `Process.withPty` child to a built-in terminal widget (Sky.Live and desktop; a `web:app` build refuses it) — gate it behind sign-in. See `docs/skyui/overview.md`. |
 | **Database** | **Tier-driven.** Pet / prototype / simple / single-instance → **SQLite** (embeds, single file, zero ops). Production / multi-instance → **PostgreSQL**. (Future: **BlueDB** — the Sky-native reactive data layer, WIP — will become the default once it lands; prefer it when it ships.) Always model records through **`Std.Db.Store` + `Std.Codec`** (one codec drives JSON + dialect-safe DB); grouped aggregates (`groupBy` + `aggregate`), projections (`select`), the newest row per key (`latestPer`), escaped text match (`contains` / `startsWith` / `endsWith` / `eqCi`), JSON keys (`jsonText`), joins of two stores (`join` / `leftJoin` → `toPairs` / `toPairsMaybe`) and subquery conditions (`inQuery` / `notInQuery` with `column`, `exists` / `notExists` with `correlate`), the atomic "claim once" (`insertOrIgnore`), counter and partial upserts (`upsertWith` with `addExcluded` / `keepMin` / `keepMax` / `setExcluded`), expression updates (`updateSet` with `setCol` / `setWhen`), insert from a query (`copyInto`) and RETURNING (`insertReturning` / `updateFieldsReturning` / `deleteWhereReturning`) are Store builders with checked names; indexes are builders (`index`, `uniqueOn`, `uniqueWhere`), and `Store.migrate` and `sky db migrate --gen` follow one rule (a `Maybe` field is nullable, any other field `NOT NULL DEFAULT` its declared default else zero, an existing column is never altered); `defaultWith` / `defaultNow` / `touchOnUpdate` / `default*` / `generated` may name an external column (one the table has and the codec does not carry, such as `created_at`), which the Store writes and never creates, adds or drops; a builder problem fails every verb, is logged at ERROR level and fails `sky verify`, and `sky check` warns about a literal column name the codec does not have (v0.29.2); a JSON field on a `BYTEA` / `BLOB` column (`Schema.blob` through `createSchema`) is refused by `migrate`, and so is a `Codec.decimal` / `Codec.moneyIn` field on a `Codec.auto` JSON-text column (convert the column with the statement the error names, then switch the codec); a column named with an SQL keyword (`order`) is refused, since the Store writes names unquoted: map it with `Codec.field "sort_order" .order Codec.int`; drop to raw `Std.Db` only for transactions / SQL the builders do not model (a join of three tables, a CTE). A time column read as text (a `String` field, `Db.getField`, no `::text` in the SQL) is PostgreSQL's own text on a UTC server, on every host (v0.29.1): `timestamptz` as `2026-11-01 02:13:48.987333+00`, `timestamp` without the offset, `date` as `2026-11-01`; SQLite gives the same shapes, and the text writes back unchanged as a parameter. The *same app code* works on SQLite and Postgres — only the driver differs. |
-| **Auth** | The internal **`Std.Auth`** module by default (Argon2id passwords + HS256 JWT cookies — you own the users). New hashes are Argon2id (19 MiB, 2 passes; `Auth.hashPasswordWith (Auth.argon2id \|> Auth.withMemoryKiB n)` only raises it); old bcrypt hashes verify and are re-hashed at the next sign-in. Sign in with **`Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit 5 900)`** (per-address, per-email limits in the app's DB; plain `login` has only the per-email ceiling); unknown email, wrong password and disabled account get one refusal. `verifyToken` takes HS256 only, needs `exp` (30 s skew); `verifyTokenWith { audience, issuer }` checks `aud` / `iss`. HS256 secrets are at least 32 bytes. OAuth (Google/GitHub) or external (Auth0/Clerk) only when the user needs them. Never `fmt.Sprintf("%v", secret)` — secrets are typed. |
+| **Auth** | The internal **`Std.Auth`** module by default (Argon2id passwords + HS256 JWT cookies — you own the users). New hashes are Argon2id (19 MiB, 2 passes; `Auth.hashPasswordWith (Auth.argon2id \|> Auth.withMemoryKiB n)` only raises it); old bcrypt hashes verify and are re-hashed at the next sign-in. Sign in with **`Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit 5 900)`** (per-address, per-email limits in the app's DB; plain `login` has only the per-email ceiling); unknown email, wrong password and disabled account get one refusal. `verifyToken` takes HS256 only, needs `exp` (30 s skew); `verifyTokenWith { audience, issuer }` checks `aud` / `iss`. HS256 secrets are at least 32 bytes. Every password and token argument is a `Secret` (v0.33.0): `Auth.login db form.email (Secret.fromString form.password)` in the server arm (a `Ui.form` field stays a `String`), and `verifyToken` / `Jwt.decode` take the token as a `Secret`. OAuth (Google/GitHub) or external (Auth0/Clerk) only when the user needs them. Never `fmt.Sprintf("%v", secret)` — secrets are typed. |
 | **Serialization** | `Std.Codec` (`Codec.auto blank`) for record↔JSON+DB from one definition. Raw `Json.Encode/Decode` only for a shape a codec can't express (legacy/third-party wire formats). The same codec reads and writes XML: `Codec.toXml "root" codec value` / `Codec.fromXml "root" codec text` (server side). |
 | **XML / ZIP** | Read XML with **`Std.Xml`** (`parse` → a `Node`; safe by default: no DOCTYPE, no entities, bounded size / depth / nodes / attributes, UTF-8 / Latin-1 / Windows-1252) and decode it with **`Std.Xml.Decode`** (`Json.Decode` style, by local name, errors carry a path such as `/feed/entry[3]`); write it with **`Std.Xml.Encode`** (`element` / `text` / `cdata`, `encode` is total, `encodeStrict` refuses). Read and write archives with **`Std.Zip`** (`read` / `readEntry` / `list` / `write`, `Result` not `Task`; refuses zip-slip names, symlinks, encrypted entries and zip bombs under `Limits`; `write` is deterministic). All run on the server (a Sky.Spa split sends them to the backend). Failures are `InvalidInput` with the domain `"xml"` / `"zip"` and a code. |
 | **Excel / Word files** | **`Std.Office.Xlsx`** reads a workbook (`read` → sheets of `Cell`: `Text` / `Number` / `Boolean` / `Date` / `Formula` with its cached value / `Failure` / `Empty`; rows keep their index; hidden sheets, merges, frozen panes, column widths and list validations read back; dates from the number format, 1904 workbooks) and writes one (`write` of `SheetSpec`s built from `text` / `number` / `date` / `formula` cells styled with `bold` / `fill` / `numberFormat` / …; formulas carry no cached value and ask to be computed on open, which LibreOffice does (tested); deterministic bytes). **`Std.Office.Docx`** reads and writes a document as `Block`s (`Heading` / `Paragraph` / `ListItem` / `Table`, runs with bold, italic and links; `toText` for search). Both are `Result`s on the ZIP and XML readers above, bounded by `Limits` (sheets, rows, cells, columns; blocks, depth), never read macros or embedded objects, and refuse an unsafe link or a sheet name Excel would refuse. Server side. Failures are `InvalidInput` with the domain `"office"` and a code. Bytes come from `File.readFile` or an upload. |
@@ -550,7 +562,7 @@ for UX/DX/security/scalability, not by accident.
 | **Document language** | Set `lang` and `dir` of the root `<html>` element from the model with `App.withDocument (\model -> [ Document.lang model.locale, Document.dir Document.Ltr ])` (`import Std.Html.Document as Document`; also `Document.class`, `Document.data`, `Document.translate`). Screen readers, browser translation, hyphenation and `:lang()` CSS read the language from `<html>`, not from an element in the view, so do not put `lang` on the root view element. Every web target writes the attributes on the first page and follows a change with no reload (Sky.Live sends the new set with the update that changed it, the Sky.Spa client sets it after the render). A `lang` that is not a well-formed BCP 47 tag, or a `data` name that starts with `sky-`, is not written and is logged once. The last value of a repeated attribute wins. A Sky.Spa page with no `lang` keeps `lang="en"`. Terminal targets ignore it. |
 | **Password forms** | `Ui.form [Ui.onSubmit DoSignIn]` with a typed record; never per-keystroke `onInput` on a password field. The record's fields must be `String`/`Int`/`Float`/`Bool`/`Maybe` of those (`[E2010]`); each is decoded strictly from the control with the same `Ui.name`. |
 | **Server-only data (Sky.Spa)** | Every model field of a client app reaches the browser (the seed, the saved model, the RPC answers). Data only the server may hold (a server-side price, a token of another service, a score) goes in **`Std.Session`**: one typed record per session, `App.withSessionState (Session.state codec fresh)` (or `Live.withSessionState`), read with `Session.get st` and changed with `Session.update f st` (atomic) in server arms, mapped to what the page shows before it reaches a Msg. It lives in the session store (`[live] store`), is keyed by the signed `sky_spa` cookie (Sky.Live: the server-side session), has no record before a server write, is at most 16 KiB (`Session.withMaxBytes`; `SKY_SESSION_STATE_MAX_BYTES` may only lower it) and ends at sign-out or a change of user. Errors (domain `"session"`): `StoreUnavailable` (fails closed), `TooLarge` (nothing written), `Contended`, `NoSession`. The state type in the model, a Msg or a topic is `[E2020]`; a `Secret` or a key in a server-rendered model stops the build. See `docs/skyspa/session-state.md`. |
-| **No raw HTML/JS** | `Std.Ui` HTML-escapes everything. `data-sky-eval` is gone (no runtime path evaluates a string); use `data-sky-path` for URL sync. An attribute or tag name that is not a valid name, an inline `on…` handler and `srcdoc` are never written (v0.32.6): bind events with `Std.Html.Events` / `Ui.on…`. |
+| **No raw HTML/JS** | `Std.Ui` HTML-escapes everything. `data-sky-eval` is gone (no runtime path evaluates a string); use `data-sky-path` for URL sync. An attribute or tag name that is not a valid name, an inline `on…` handler and `srcdoc` are never written (v0.33.0): bind events with `Std.Html.Events` / `Ui.on…`. |
 | **Third-party JS widgets** | A widget island: `Ui.island { name, id, props } attrs` (or `Html.island`) is an element the widget owns; the server never patches inside it and the client keeps it across re-renders. The widget registers from a same-origin file loaded with `<script defer>` (`window.Sky.island name { mount, update, command, destroy }`; no inline script, strict CSP). Its events arrive as typed Msgs through `Ui.onIslandEvent type decoder toMsg` (a rejected payload is logged and dropped); `Cmd.toIsland id name payload` sends it commands. Its state lives in the browser, so report what matters and feed it back through `props`: a remount starts from `props`. See `docs/skyui/overview.md` (Widget islands). |
 
 The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
@@ -566,7 +578,7 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 - `ENV` set to anything that is **not** `dev` / `development` / `local` (the
   runtime tests for the dev spellings, not for the literal `production`). Locks
   the dev console + banner + metrics. A bind off loopback locks the console and
-  `/_sky/metrics` whatever `ENV` says (v0.32.6), and a production app refuses
+  `/_sky/metrics` whatever `ENV` says (v0.33.0), and a production app refuses
   to start with a test seam set (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, …).
 - `SKY_CONSOLE_AUTH` = `token` \| `app` \| `off`. With `token`, also set
   **`SKY_CONSOLE_TOKEN`** — without it the console falls back to an
@@ -619,12 +631,12 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   `Host` is not `localhost` / `*.localhost` / a loopback IP / `10.0.2.2` / the
   `SKY_APP_URL` host / a `SKY_PUBLIC_URL` host (anti DNS rebinding). A dev
   proxy name, a Codespaces URL or a LAN name needs `SKY_ALLOWED_HOSTS` (comma
-  list, `*.app.github.dev` wildcards; `*` is refused since v0.32.6) or
+  list, `*.app.github.dev` wildcards; `*` is refused since v0.33.0) or
   `SKY_PUBLIC_URL` (one exact https origin).
 - Content-Security-Policy: every page Sky serves (Sky.Live, the Sky Console,
   Sky.Spa) works under `script-src 'self' 'wasm-unsafe-eval'` with **no hashes
   and no `'unsafe-inline'`** — the scripts are same-origin files
-  (`/_sky/live.<hash>.js`, `spa-boot.<hash>.js`). Since v0.32.6 the runtime
+  (`/_sky/live.<hash>.js`, `spa-boot.<hash>.js`). Since v0.33.0 the runtime
   sends that strict policy by default, in every mode, with `nosniff`,
   `Referrer-Policy` and `frame-ancestors 'self'` (it never overwrites a header
   the app set). An inline `<script>` or a third-party host is blocked: put
@@ -641,7 +653,7 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   `Middleware.withCors`; a cross-site callback route is marked
   `Server.crossSitePost`. CSRF is turned off only in code
   (`Sky.Config.withCsrf False`); `SKY_CSRF=off` is ignored.
-- Security builders (v0.32.6, `Std.App`; `Std.Live` has a twin of each, and
+- Security builders (v0.33.0, `Std.App`; `Std.Live` has a twin of each, and
   `Sky.Http.Server` has the server-wide ones in `listenWith settings`). Behind
   a proxy: `App.withTrustedProxies [ "10.0.0.0/8" ]` (or
   `withTrustedProxyHops 1` on Cloud Run), else `X-Forwarded-For` is ignored
@@ -666,7 +678,7 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 
 Env var reference: `docs/sky-toml.md` + `docs/skylive/architecture.md`.
 
-### Security rules (v0.32.6)
+### Security rules (v0.33.0)
 
 Every default and the threat model are in **`docs/security/README.md`**. The
 rules an agent must follow:
@@ -769,7 +781,7 @@ Each `/_rpc/<Msg>` is a `Server.rpc` route: it takes only same-origin
 set `SKY_PUBLIC_URL`), and `GET /_sky/sub` streams a topic only when the app's
 own `subscriptions`, run on the verified session model, names it. A topic keyed
 on a non-session model field is refused: key per-user topics on the session.
-The split's session cookie is `sky_spa`, `__Host-sky_spa` over HTTPS (v0.32.6:
+The split's session cookie is `sky_spa`, `__Host-sky_spa` over HTTPS (v0.33.0:
 the plain one is refused on HTTPS, so a visitor signs in again once; over HTTP
 an old `sky_sid` cookie moves over and a pre-v0.27.0 token is converted once), a signed
 token with a session id: sign-out (the client
@@ -962,8 +974,12 @@ These apply to any Sky code you write or any compiler change you make:
   `signSlidingToken`, `Jwt.hs256` and `Jwt.rs256` (the RSA *signing* key; the
   public verify key is `Jwt.rs256Verify : String`), the `Crypto` AEAD keys
   (`aesGcmEncrypt`/`Decrypt`, `chacha20*`, `aesKeyFromPassword` — which also
-  *returns* a `Secret`), and `Http.withBearer`/`withApiKey`. `Cli.readPassword`
-  *returns* a `Secret`. A `Secret` redacts itself in every print/log/JSON path;
+  *returns* a `Secret`), and `Http.withBearer`/`withApiKey`. Since v0.33.0 so
+  is every password and token: `Auth.register`/`login`/`loginWith`/
+  `hashPassword*`/`verifyPassword`/`passwordStrength`, the token of
+  `Auth.verifyToken*`/`setSlidingCookie` and `Jwt.decode`/`decodeWith`, the
+  password of `Middleware.withBasicAuth`, and the `Std.Email` keys and
+  passwords. `Cli.readPassword` *returns* a `Secret`. A `Secret` redacts itself in every print/log/JSON path;
   wrap at the boundary (`Secret.fromEnv "VAR"` / `Secret.fromString runtimeStr`)
   and unwrap only via the greppable `Secret.reveal`. `Crypto.hmacSha256` stays a
   general `String`-keyed primitive (its key is not always a secret). The
@@ -1155,7 +1171,7 @@ before assuming a limitation still holds.
 | Internationalisation — `Std.I18n`, `Std.I18n.Format`, catalogues, CLDR data | `docs/i18n.md`, `docs/errors/i18n-catalogues.md` (`sky doc Std.I18n`); example `examples/78-i18n-booking` |
 | Observability / console | `docs/observability.md` |
 | Getting started | `docs/getting-started.md`, `README.md` |
-| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md` (loud / loud at run time / silent) |
+| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md` (loud / loud at run time / silent) |
 | Sizing: memory, CPU, sessions | `docs/perf/sizing.md` |
 
 ## The test corpus — two layers, and where `examples/` now sits

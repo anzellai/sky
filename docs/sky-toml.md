@@ -37,7 +37,7 @@ That's enough — every other field has a sensible default.
 | `[jobs]`             | Std.Jobs queue backend (v0.19.14+)                   |
 | `[log]`              | Std.Log default format and level                     |
 | `[env]`              | Env-var namespace prefix (v0.11.5+)                  |
-| `[security]`         | No honoured key since v0.32.6 (CSRF is code only)   |
+| `[security]`         | No honoured key since v0.33.0 (CSRF is code only)   |
 | `[app]`              | Persisted build `target` for a `Std.App` entry (build-time, not runtime) |
 | `[i18n]`             | `Std.I18n` locales, default locale and catalogue folder (build-time, v0.31+) |
 | `[tool.<name>]`      | Another tool's own settings. Sky never reads it and never warns (v0.27.2+) |
@@ -57,11 +57,11 @@ corresponding env var is unset**. So shell env / `.env` always wins
 over `sky.toml`. Production deployments override config without
 editing files.
 
-> **Security settings are the exception (v0.32.6).** For a limit or a security
+> **Security settings are the exception (v0.33.0).** For a limit or a security
 > control, the builder in code comes first. An environment variable may only
 > lower a limit or turn a security control on. Only code can weaken one. There
 > are no `sky.toml` keys for these. See
-> [Security settings: code first](#security-settings-code-first-v0326).
+> [Security settings: code first](#security-settings-code-first-v0330).
 
 ### Tool sections — `[tool.<name>]` *(v0.27.2+)*
 
@@ -275,11 +275,11 @@ time, for the Sky.Spa `/_rpc/<Msg>` calls (`Rpc`) and the `App.api` /
 `Server.api` routes (`Api`). A request over the limit gets `503` with
 `Retry-After` at once, before its body is read. The operator's
 `<PREFIX>_ADMISSION_RPC_LIMIT` and `<PREFIX>_ADMISSION_API_LIMIT` may only
-lower the code's limit, or set one where the code sets none (v0.32.6): `0`,
+lower the code's limit, or set one where the code sets none (v0.33.0): `0`,
 `off`, a value above the code's limit and a value that is not a whole number
 are ignored and logged once.
 
-**Request body limits (v0.32.6).** Each route kind has its own limit, set in
+**Request body limits (v0.33.0).** Each route kind has its own limit, set in
 code: `App.withMaxBody` / `Server.withMaxBody` (1 MiB by default for
 `App.api` and `Server` routes, 3,000,000 bytes for a Sky.Spa RPC),
 `App.withMaxUpload` / `Server.withMaxUpload` (25 MiB for a Sky.Spa upload
@@ -291,7 +291,7 @@ legacy key: it still seeds the event limit, but write `Live.withMaxBodyBytes`
 in code instead, and note that `<PREFIX>_LIVE_MAX_BODY_BYTES` can no longer
 raise it.
 
-**Recursion limit (v0.32.6).** A recursion may use min(448 MiB, GOMEMLIMIT /
+**Recursion limit (v0.33.0).** A recursion may use min(448 MiB, GOMEMLIMIT /
 4) of stack (112 MiB on wasm); past that it is the classified `RecursionLimit` (a 500 in a
 server, exit 1 in a CLI), not a fatal Go stack overflow.
 `App.withRecursionLimit n` raises the budget in code (n levels of 792 bytes,
@@ -300,7 +300,7 @@ depth limit: a higher value, `0` and a value
 that is not a whole number are ignored and logged once
 (`docs/KNOWN_LIMITATIONS.md` #11).
 
-**Server timeouts (v0.32.6).** `SKY_HTTP_READ_HEADER_TIMEOUT`,
+**Server timeouts (v0.33.0).** `SKY_HTTP_READ_HEADER_TIMEOUT`,
 `SKY_HTTP_READ_TIMEOUT`, `SKY_HTTP_WRITE_TIMEOUT` and `SKY_HTTP_IDLE_TIMEOUT`
 (Go durations) set the `Server.listen` timeouts. `0`, a negative value and a
 value that does not parse are refused (logged, the default kept), and a value
@@ -323,7 +323,7 @@ registry back for a single-instance Redis deploy.
 `X-Sky-Session` header, for hosts that cannot keep cookies; see
 [Sessions without cookies](skylive/architecture.md#sessions-without-cookies-the-header-transport)).
 It is set in code only, with `App.withSessionTransport HeaderToken` or
-`Live.withSessionTransport "header"`. Since v0.32.6 the operator variable
+`Live.withSessionTransport "header"`. Since v0.33.0 the operator variable
 `<PREFIX>_LIVE_SESSION_TRANSPORT` is ignored, and a set value is logged once.
 An unknown value keeps cookies and prints a warning. A server with `Server.rpc`
 routes (a Sky.Spa backend) refuses to start with `header` set, because those
@@ -369,8 +369,10 @@ the name is passed through **raw** — `[env] prefix` does not rewrite it (see
 > length in a project that imports `Std.Auth`. Nothing reads `SKY_AUTH_SECRET`
 > (prefixed or not).
 
-**What `Std.Auth` does with no configuration (v0.32.6).** All of it is set in
-code. See [Std.Auth](skyauth/overview.md) for the details.
+**What `Std.Auth` does with no configuration (v0.33.0).** All of it is set in
+code. See [Std.Auth](skyauth/overview.md) for the details. Since v0.33.0 every
+credential argument (a password, a token to verify, a signing key) is a
+`Secret`. Read one from the environment with `Secret.fromEnv "NAME"`.
 
 - `Auth.hashPassword` writes Argon2id (RFC 9106: `m=19456` KiB, `t=2`, `p=1`,
   a PHC string). `Auth.hashPasswordWith` can only raise the parameters.
@@ -661,13 +663,13 @@ drop policy and its counter, the shutdown flush, and connection sharing — is i
 | `SKY_TELEMETRY_AGGREGATION_WINDOW` | `0` (off) | A Go duration (`10s`). When `> 0`, **counter** metric rows are coalesced to one per `(name,labels)` per window — a busy app writes one row per counter per window instead of one per interaction. Lossless for rate/delta; only sub-window resolution is lost. Builder: `Sky.Config.withTelemetryAggregationWindow 10` (seconds). |
 | `SKY_TELEMETRY_HISTOGRAM_AGGREGATION_WINDOW` | `0` (off) | A Go duration. When `> 0`, a histogram is persisted once per window as cumulative OpenMetrics `_bucket`/`_sum`/`_count` rows instead of one raw row per observation. **Lossy (bucket-resolution) and breaking for a raw-row reader** — enable only with a bucket-aware reader. Builder: `Sky.Config.withTelemetryHistogramWindow 10`. |
 | `SKY_TELEMETRY_DB_CAPACITY` | (unset) | Operator-declared DB capacity in human units (`100GB`, `1.5TB`, `512MB`). The hourly size report warns when the whole database exceeds 90% of it — the only "near full" signal for a **remote** DB whose host disk the app cannot see. Unset → size + growth, no capacity flag. Builder: `Sky.Config.withTelemetryDbCapacity (Gigabytes 100)`. |
-| `SKY_TELEMETRY_URL` | `redacted` | Builder: `Sky.Config.withTelemetryUrl` (`UrlRedacted` / `UrlPath` / `UrlFull`). Code only since v0.32.6: the operator env value may narrow the code value and is logged and ignored when it asks for more. How spans, the access log, panic reports and page views record a request path: the route template, else each data segment as `:redacted`, no query. See [observability](observability.md#request-paths-query-strings-and-client-addresses). |
-| `SKY_TELEMETRY_QUERY_KEYS` | (unset) | Builder: `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` (query keys kept with their values). Code only since v0.32.6: the env value narrows the code list to the keys both name, and is logged and ignored when the code names none. |
-| `SKY_TELEMETRY_CLIENT_IP` | `anonymised` | Builder: `Sky.Config.withTelemetryClientIp` (`IpAnonymised` / `IpFull`). Code only since v0.32.6: `anonymised` narrows the code's `IpFull`, `full` is logged and ignored. The client IP in `net.peer.ip` / `client.address` has its last IPv4 octet and the last 80 bits of an IPv6 address zeroed. |
+| `SKY_TELEMETRY_URL` | `redacted` | Builder: `Sky.Config.withTelemetryUrl` (`UrlRedacted` / `UrlPath` / `UrlFull`). Code only since v0.33.0: the operator env value may narrow the code value and is logged and ignored when it asks for more. How spans, the access log, panic reports and page views record a request path: the route template, else each data segment as `:redacted`, no query. See [observability](observability.md#request-paths-query-strings-and-client-addresses). |
+| `SKY_TELEMETRY_QUERY_KEYS` | (unset) | Builder: `Sky.Config.withTelemetryQueryKeys [ "page", "sort" ]` (query keys kept with their values). Code only since v0.33.0: the env value narrows the code list to the keys both name, and is logged and ignored when the code names none. |
+| `SKY_TELEMETRY_CLIENT_IP` | `anonymised` | Builder: `Sky.Config.withTelemetryClientIp` (`IpAnonymised` / `IpFull`). Code only since v0.33.0: `anonymised` narrows the code's `IpFull`, `full` is logged and ignored. The client IP in `net.peer.ip` / `client.address` has its last IPv4 octet and the last 80 bits of an IPv6 address zeroed. |
 | `SKY_ANALYTICS_DB_PATH` | `.sky/analytics.db` | Where analytics persists. A `postgres://` value puts it in that database; anything else is a local SQLite file. Falls back to `SKY_CONSOLE_DB_PATH`, then `DATABASE_URL` when that is a PostgreSQL DSN. |
 | `SKY_READ_ONLY_DB` | (unset) | `1` (or `check` / `status`, the command that set it, which names it in a refusal) opens every app database read-only: a SQLite file with `mode=ro` and `query_only` (any `mode` in a `file:` DSN is replaced; a plain path keeps its own `?` parameters; a missing file is an `Err`, not created; a WAL database with no `-wal` file is read with `immutable=1`, so no `-wal` or `-shm` file is created and a read-only directory works; one with a `-wal` file but no `-shm` file is refused with the fix, since reading it would create the `-shm`), a PostgreSQL session with `default_transaction_read_only`, and no telemetry persisted. `sky db check` (`check`) and `sky db status` (`status`) set it for their helper. |
 | `SKY_ANALYTICS_RETENTION` | (unset — keep everything) | Delete events older than this. Go duration (`720h`) or a day form (`90d`). |
-| `SKY_LIVE_REVOCATION_CACHE_TTL` | `0` (fresh read every gate eval) | Per-replica cache window, in whole seconds, for the `Live.withRevocation` gate's `revoked_at` / `disabled_at` lookup. `0` reads fresh every time (instant cross-replica revocation). Since v0.32.6 the variable may only LOWER the window: a longer window would let a revoked session act on another replica, and the default is already the lowest, so a positive value is logged once and ignored. Prefix-affected. |
+| `SKY_LIVE_REVOCATION_CACHE_TTL` | `0` (fresh read every gate eval) | Per-replica cache window, in whole seconds, for the `Live.withRevocation` gate's `revoked_at` / `disabled_at` lookup. `0` reads fresh every time (instant cross-replica revocation). Since v0.33.0 the variable may only LOWER the window: a longer window would let a revoked session act on another replica, and the default is already the lowest, so a positive value is logged once and ignored. Prefix-affected. |
 
 ### Garbage collection
 
@@ -790,7 +792,7 @@ What's affected by the prefix:
 
 - All Sky-internal namespaces: `LIVE_*`, `LOG_*`,
   `DB_*`, `ENV`, `HOST`, `STATIC_DIR` (and the legacy alias), and the
-  security variables in [Security settings: code first](#security-settings-code-first-v0326)
+  security variables in [Security settings: code first](#security-settings-code-first-v0330)
   that this page writes as `<PREFIX>_…`. The runtime reads one `AUTH_*`
   variable, `AUTH_LOGIN_MAX_ATTEMPTS`. The other `SKY_AUTH_*` names are a
   convention in your own code (read via `System.getenv`), unaffected by the
@@ -806,7 +808,7 @@ in a prefix-affected namespace that bypasses `skyGetenv`. Before that
 gate, `SKY_LIVE_FRAME_ANCESTORS` — the switch that puts
 `SameSite=None; Secure` on the session and CSRF cookies — was read raw,
 so a project with a custom prefix could not enable cross-origin
-embedding at all, and nothing said why. (Since v0.32.6 that switch is code
+embedding at all, and nothing said why. (Since v0.33.0 that switch is code
 only, `App.withFrameAncestors`, and the variable is ignored.)
 
 What's NOT affected:
@@ -826,7 +828,7 @@ What's NOT affected:
   records sign-outs — docs/skyspa/auto-split.md §25),
   `SKY_SPA_SESSION_LIFETIME` (v0.29.0: how long a Sky.Spa sign-in lasts, the
   token's lifetime and the `sky_spa` cookie's `Max-Age`; a Go duration such as
-  `336h` or whole seconds; default 30 days; since v0.32.6 it may only shorten
+  `336h` or whole seconds; default 30 days; since v0.33.0 it may only shorten
   `App.withSessionLifetime` or the default, a longer value is logged and
   ignored),
   `SKY_DATA_DIR` (the durable data directory — the embedded-Postgres
@@ -837,7 +839,7 @@ What's NOT affected:
   `SKY_DEV_BANNER`, `SKY_EMAIL_DRY_RUN` (a test seam: a production process
   with it set refuses to start)). Each is listed with its reason in the
   gate's `FIXED_NAME_READS` table. `SKY_CSRF` is not in this list: it is
-  prefix-affected (`FENCE_CSRF`), and since v0.32.6 it may only turn CSRF on.
+  prefix-affected (`FENCE_CSRF`), and since v0.33.0 it may only turn CSRF on.
 - Standard non-Sky fallbacks: `DATABASE_URL`, `REDIS_URL`,
   `PORT` (consulted by Sky.Live's session-store config when the
   prefixed override is unset).
@@ -856,7 +858,7 @@ mutates the process env without Go FFI.
 
 ## `[security]`
 
-Since v0.32.6 `[security]` has no key that Sky honours. `csrf = false` is
+Since v0.33.0 `[security]` has no key that Sky honours. `csrf = false` is
 ignored: the build does not seed it, and `sky check` / `sky build` warn and
 name the builder.
 
@@ -873,7 +875,7 @@ defence. If any endpoint authenticates from a **cookie**, turning this
 off is a vulnerability.
 
 Turn it off in code: `Sky.Config.withCsrf False` (or `csrf = False` in a
-`Std.App` base config). Since v0.32.6 this is code only: `SKY_CSRF=off` (or
+`Std.App` base config). Since v0.33.0 this is code only: `SKY_CSRF=off` (or
 `false` / `0`) from the environment, and this `sky.toml` key, are ignored.
 The code value counts even when the environment also says `off`. The
 environment may only turn CSRF on: `SKY_CSRF=on` wins over
@@ -970,7 +972,7 @@ without configuration:
 
 | Env var                   | Default | Meaning |
 |---------------------------|---------|---------|
-| `<PREFIX>_ALLOWED_HOSTS`  | unset   | Comma list of extra Host names the loopback listener answers. `*.example.test` matches every subdomain. A port in an entry is ignored. `*` (turn the check off) is refused since v0.32.6: it is logged once and the guard stays on. |
+| `<PREFIX>_ALLOWED_HOSTS`  | unset   | Comma list of extra Host names the loopback listener answers. `*.example.test` matches every subdomain. A port in an entry is ignored. `*` (turn the check off) is refused since v0.33.0: it is logged once and the guard stays on. |
 
 ```bash
 # a dev proxy that forwards app.test to the local server:
@@ -1067,13 +1069,13 @@ A release also refuses the development backend address: `SKY_APP_URL` (or
 `App.withAppUrl`) must name a deployed `https://` host. See
 [`docs/skyapp/native.md`](skyapp/native.md).
 
-### Content-Security-Policy — `App.withCsp` *(strict by default since v0.32.6)*
+### Content-Security-Policy — `App.withCsp` *(strict by default since v0.33.0)*
 
 Every page that Sky serves (Sky.Live, the Sky Console, Sky.Spa, `Std.Ui`
 forms) runs under `script-src 'self' 'wasm-unsafe-eval'` with no hashes, no
 nonces, no `'unsafe-inline'` and no `'unsafe-eval'`: the scripts are
 same-origin files and per-page data is in `<script type="application/json">`
-blocks. Since v0.32.6 the runtime sends this policy on every response (a
+blocks. Since v0.33.0 the runtime sends this policy on every response (a
 Sky.Live page or event, a `Sky.Http.Server` route, `Server.api` /
 `Server.rpc`, a static file, a refusal), in every mode:
 
@@ -1113,7 +1115,7 @@ app's public origin. `SKY_PUBLIC_URL` names that origin.
 
 | Env var               | Default | Meaning |
 |-----------------------|---------|---------|
-| `<PREFIX>_PUBLIC_URL` | (unset) | The origin the browser uses to reach the app, for example `https://app.example.com`. Since v0.32.6 it must be ONE exact `https` origin: a list, an `http://` origin, a path, a query, user info or a wildcard is refused (logged, and named in the start-up report as `origin REFUSED`). The accepted origin is printed at start. |
+| `<PREFIX>_PUBLIC_URL` | (unset) | The origin the browser uses to reach the app, for example `https://app.example.com`. Since v0.33.0 it must be ONE exact `https` origin: a list, an `http://` origin, a path, a query, user info or a wildcard is refused (logged, and named in the start-up report as `origin REFUSED`). The accepted origin is printed at start. |
 
 - **Unset (the default).** The public origin is the request's own scheme
   and `Host` header. The scheme is `https` when the request arrived over
@@ -1131,7 +1133,7 @@ app's public origin. `SKY_PUBLIC_URL` names that origin.
   an environment variable, not a `sky.toml` key, and it is prefix-affected
   (`FENCE_PUBLIC_URL` under `[env] prefix = "FENCE"`).
 
-### Trusted proxies and the client address — `App.withTrustedProxies` *(v0.32.6+)*
+### Trusted proxies and the client address — `App.withTrustedProxies` *(v0.33.0+)*
 
 With no setting the client is the peer that connected: `X-Forwarded-For` and
 `X-Real-Ip` are ignored, so a client cannot choose its own address. Behind a
@@ -1159,7 +1161,7 @@ Behind a private proxy the app does not trust, every client has the proxy's
 address: the rate limiters then count all clients together and log one
 warning naming this setting.
 
-### HSTS — `App.withHsts` / `SKY_HSTS` *(v0.32.6+)*
+### HSTS — `App.withHsts` / `SKY_HSTS` *(v0.33.0+)*
 
 A production response over HTTPS (TLS, or `X-Forwarded-Proto: https`) carries
 `Strict-Transport-Security: max-age=31536000`, with no `includeSubDomains`.
@@ -1168,7 +1170,7 @@ A production response over HTTPS (TLS, or `X-Forwarded-Proto: https`) carries
 |---|---|---|
 | `App.withHsts (Hsts.on 31536000 \|> Hsts.subdomains)`, `App.withHsts Hsts.off` (code only) | `<PREFIX>_HSTS=subdomains` adds `includeSubDomains`; any other value (`off` included) is logged and ignored | `max-age=31536000` in production |
 
-### Console and metrics off this machine *(v0.32.6+)*
+### Console and metrics off this machine *(v0.33.0+)*
 
 The open dev console and an open `/_sky/metrics` are served only on a loopback
 bind outside production. A listener bound elsewhere (`SKY_HOST=0.0.0.0`, a
@@ -1179,7 +1181,7 @@ another origin frame the console (`SKY_CONSOLE_EMBED_ORIGIN` is no longer
 read). A Sky.Spa backend with no `ENV` on such a bind refuses its development
 session key: set `SKY_SPA_SESSION_SECRET` and `ENV`.
 
-### Outbound egress — `Http.publicOnly` / `SKY_HTTP_EGRESS` *(v0.32.6+)*
+### Outbound egress — `Http.publicOnly` / `SKY_HTTP_EGRESS` *(v0.33.0+)*
 
 Every outbound connection (`Sky.Core.Http`, `Http.Stream`, `WebSocket.connect`,
 `Std.Email`, `Std.Ai`) is checked on the address it really connects to, after
@@ -1342,7 +1344,7 @@ So an operator can always override the binary without a rebuild,
 and an explicit `withX` call in code always beats the `sky.toml`
 seed while still losing to the operator.
 
-### Security settings: code first *(v0.32.6)*
+### Security settings: code first *(v0.33.0)*
 
 The rule above has one exception. For a limit or a security control, the
 builder in code is the authority. An environment variable may only lower a
@@ -1350,7 +1352,7 @@ limit or turn a security control on. A value that asks for more is ignored and
 logged once, and the code value or the default stays. Weakening is code only.
 There are no `sky.toml` keys for these settings.
 
-| Variable | Since v0.32.6 |
+| Variable | Since v0.33.0 |
 |---|---|
 | `<PREFIX>_CSP` | `strict` is accepted. `off`, `none`, `false`, `0` are ignored. `App.withCsp Csp.off` is the code way. |
 | `<PREFIX>_CSRF` | `on` turns CSRF on. `off` is ignored, and so is `[security] csrf` (with a build warning). `Sky.Config.withCsrf False` is the code way. |

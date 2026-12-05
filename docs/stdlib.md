@@ -378,7 +378,7 @@ refuses to save them, and the raw bytes leave only as a `Secret`
 (`secretKeyToBytes`), so reading them still needs the greppable
 `Secret.reveal`. Public keys print as base64.
 
-### `Std.Crypto.Kx.Hybrid` — post-quantum hybrid key encapsulation (v0.32.6)
+### `Std.Crypto.Kx.Hybrid` — post-quantum hybrid key encapsulation (v0.33.0)
 
 The X-Wing KEM (draft-connolly-cfrg-xwing-kem-11): ML-KEM-768 (FIPS 203) and
 X25519, combined with SHA3-256. The shared secret stays secret while either
@@ -457,7 +457,7 @@ nonce. Tested against the cacophony IK vectors. See `sky doc Std.Crypto.Noise`.
 hash WireGuard-family peers use). `Noise.protocolName` gives the protocol name
 of a suite. Both sides must use the same suite.
 
-**Hybrid post-quantum mode (v0.32.6).** `Noise.initiatorHybrid suite key
+**Hybrid post-quantum mode (v0.33.0).** `Noise.initiatorHybrid suite key
 serverPub prologue` / `Noise.responderHybrid suite key prologue` speak
 `Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256` (or `_BLAKE2s`): the IK pattern
 with the `hfs` modifier of the Noise extension "KEM-based Hybrid Forward
@@ -575,7 +575,8 @@ token =
         )
 -- token : Result Error String
 
-payload = Jwt.decode (Jwt.hs256 secret) now token
+-- The token to verify is a Secret: wrap the received text where it enters.
+payload = Jwt.decode (Jwt.hs256 secret) now (Secret.fromString receivedToken)
 -- → Result Error String (the verified payload JSON)
 ```
 
@@ -585,8 +586,9 @@ the header `alg` is the algorithm you pass, verifies the signature, requires
 `exp`, and checks `exp` / `nbf` against the `now` you pass (unix seconds).
 It then returns the payload JSON. Decode it further with
 `Sky.Core.Json.Decode`. `decodeWith` adds `aud` / `iss` checks and a clock
-skew leeway. Since v0.32.6 an HS256 secret must be at least 32 bytes and an
-RSA key at least 2048 bits.
+skew leeway. Since v0.33.0 an HS256 secret must be at least 32 bytes and an
+RSA key at least 2048 bits. Since v0.33.0 the token that `decode` and
+`decodeWith` verify is a `Secret`.
 
 | Function | Type | Notes |
 |---|---|---|
@@ -598,8 +600,8 @@ RSA key at least 2048 bits.
 | `Jwt.expiresAt` / `notBefore` / `issuedAt` | `Int -> Claims -> Claims` | Registered time claims (`exp`/`nbf`/`iat`), unix seconds |
 | `Jwt.withClaim` | `String -> JsonEnc.Value -> Claims -> Claims` | Any custom claim |
 | `Jwt.encode` | `Algorithm -> Claims -> Result Error String` | Sign a token |
-| `Jwt.decode` | `Algorithm -> Int -> String -> Result Error String` | Verify header `alg`, signature, `exp` (required) and `nbf`; → payload JSON |
-| `Jwt.decodeWith` | `DecodeOptions -> Algorithm -> Int -> String -> Result Error String` | `decode` with `aud` / `iss` checks, `requireExpiry` and a leeway (0 to 300 s) |
+| `Jwt.decode` | `Algorithm -> Int -> Secret -> Result Error String` | Verify header `alg`, signature, `exp` (required) and `nbf`; → payload JSON |
+| `Jwt.decodeWith` | `DecodeOptions -> Algorithm -> Int -> Secret -> Result Error String` | `decode` with `aud` / `iss` checks, `requireExpiry` and a leeway (0 to 300 s) |
 
 ### `Encoding` — base64, base32, URL, hex
 
@@ -1047,13 +1049,13 @@ update msg model =
 | `Cmd.perform` | `Task err a -> (Result err a -> msg) -> Cmd msg` | Run task, dispatch result as Msg |
 | `Cmd.batch` | `List (Cmd msg) -> Cmd msg` | Concurrent batch |
 | `Cmd.publish` | `String -> any -> Cmd msg` | Broadcast payload to every Sky.Live session subscribed to topic (a literal or top-level constant topic; a computed one is `[E2019]`) — see [skylive/pubsub.md](skylive/pubsub.md) |
-| `Cmd.publishTo` | `Topic a -> a -> Cmd msg` | Publish to a typed topic (`Std.PubSub.topic` / `member`); the topic's codec writes the payload (v0.32.6) |
+| `Cmd.publishTo` | `Topic a -> a -> Cmd msg` | Publish to a typed topic (`Std.PubSub.topic` / `member`); the topic's codec writes the payload (v0.33.0) |
 | `Cmd.toIsland` | `String -> String -> Json.Encode.Value -> Cmd msg` | Send a command (island id, name, JSON payload) to a widget island's `command` handler, after the update — see [Widget islands](skyui/overview.md#widget-islands--third-party-js-widgets) |
 | `Sub.none` | `Sub msg` | No subscription |
 | `Sub.every` | `Int -> msg -> Sub msg` | Dispatch `msg` every N ms |
 | `Sub.everyWithTime` | `Int -> (Int -> msg) -> Sub msg` | `Sub.every` whose Msg carries the tick's time (epoch ms): a tick is a wake-up, not a clock |
 | `Sub.subscribeTopic` | `String -> (any -> msg) -> Sub msg` | Receive pub/sub broadcasts on topic; decoder turns payload into a Msg |
-| `Sub.subscribeTo` | `Topic a -> (Result Error a -> msg) -> Sub msg` | Receive a typed topic's payloads, read by its codec (v0.32.6) |
+| `Sub.subscribeTo` | `Topic a -> (Result Error a -> msg) -> Sub msg` | Receive a typed topic's payloads, read by its codec (v0.33.0) |
 | `Sub.onFragment` | `(String -> msg) -> Sub msg` | Receive the URL fragment (after `#`) at load and on every change, on Sky.Live, Sky.Spa and the `Std.App` web targets |
 | `Sub.onQuery` | `(Dict String String -> msg) -> Sub msg` | Receive the URL query string, parsed as `Http.parseQuery` does, at load (when not empty) and on every change (a `sky-nav` link, `Nav.pushUrl` / `replaceUrl`, Back / Forward); untrusted input |
 | `Sub.onBreakpoint` | `List Int -> (Int -> msg) -> Sub msg` | Receive the largest listed width the viewport is at least (0 below all), at load and only when a resize crosses one of the widths (never one Msg per pixel) |
@@ -1173,7 +1175,7 @@ deadline and `minRemaining` the same way for its open; the stream it returns
 is not bound by the deadline, and `Http.Stream.forEachChunk` stops at the
 deadline of the task that reads it.
 
-**Egress (v0.32.6).** Every outbound request (also `Http.Stream`,
+**Egress (v0.33.0).** Every outbound request (also `Http.Stream`,
 `WebSocket.connect` and `Std.Ai`) is checked on the address it really
 connects to, after DNS, at connect time and after each redirect. A cloud
 metadata or link-local address (169.254.0.0/16, fe80::/10, fd00:ec2::254,
@@ -1193,7 +1195,7 @@ preview url =
         |> Http.request
 ```
 
-`HttpRequest` gained the `egress : HttpEgress` field in v0.32.6, so a full
+`HttpRequest` gained the `egress : HttpEgress` field in v0.33.0, so a full
 record literal adds `egress = Http.defaultEgress`.
 
 Pair with `Task.retryWith` for flaky upstreams:
@@ -2004,8 +2006,9 @@ pruned on next access (no background goroutine to leak).
 
 ```elm
 import Std.Email as Email
+import Sky.Core.Secret as Secret
 
-provider = Email.Resend (System.getenvOr "RESEND_API_KEY" "")
+provider = Email.Resend (Secret.fromEnv "RESEND_API_KEY")
 
 msg = Email.defaultMessage
         { from = "noreply@example.com"
@@ -2016,6 +2019,11 @@ msg = Email.defaultMessage
 
 Email.send provider msg     -- Task Error String (provider message ID)
 ```
+
+Since v0.33.0 every credential is a `Secret`: the API key of `Resend` and
+`SendGrid`, the SES secret key (`SesConfig.secret`, `withSesSecret`) and the
+SMTP password (`SmtpConfig.pass`, `withSmtpPass`). Read it with
+`Secret.fromEnv "NAME"`.
 
 `SKY_EMAIL_DRY_RUN=1` short-circuits every provider for unit tests.
 `SKY_EMAIL_ENDPOINT_<PROVIDER>` (UPPERCASE) overrides the URL when
@@ -2076,7 +2084,7 @@ Compression.gunzipWith { maxBytes = 256 * 1024 * 1024 } trusted  -- a larger lim
 ```
 
 `compress/gzip` (stdlib) + `klauspost/compress/zstd`. `gunzip` and
-`zstdDecompress` stop at 64 MiB of output (v0.32.6), so a small compressed
+`zstdDecompress` stop at 64 MiB of output (v0.33.0), so a small compressed
 input cannot fill memory: past it the Task fails with `InvalidInput`, domain
 `"compression"`, code `"TooLarge"`. `gunzipWith { maxBytes }` sets another
 limit for one call.
@@ -2205,7 +2213,7 @@ Xml.namespace node                              -- namespace URI ("" when none)
 Xml.attributes node                             -- List ( String, String )
 Xml.children node                               -- List Node (text nodes included)
 Xml.text node                                   -- all descendant text
-Xml.parseWithSource doc                         -- parse and keep the input (v0.32.6)
+Xml.parseWithSource doc                         -- parse and keep the input (v0.33.0)
 Xml.sourceOf node                               -- Maybe String: the element's exact bytes
 
 type alias Entry = { title : String, href : String, updated : Maybe String }
@@ -2387,7 +2395,7 @@ case Csv.parse "name,age\nAlice,30\nBob,25\n" of
 -- Stream a large file row-by-row:
 Csv.parseStreamFromFile "users.csv"    -- Task Error (List (List String))
 
--- An export a person opens in a spreadsheet (v0.32.6):
+-- An export a person opens in a spreadsheet (v0.33.0):
 Csv.encodeSafe csv                     -- "=1+1" is written as "'=1+1"
 ```
 
@@ -2496,8 +2504,10 @@ token =
             |> Jwt.withClaim "scope" "admin"
         )
 
+-- verifyTokenWithAlgorithm : Jwt.Algorithm -> Int -> Secret -> Result Error String
+-- The token to verify is a Secret (v0.33.0).
 verified : Result Error String   -- raw JSON claims string
-verified = Auth.verifyTokenWithAlgorithm (Jwt.hs256 (Secret.fromString "a-secret-of-at-least-32-bytes-long")) now token
+verified = Auth.verifyTokenWithAlgorithm (Jwt.hs256 (Secret.fromEnv "JWT_SECRET")) now (Secret.fromString receivedToken)
 ```
 
 ### `Std.Time` `*Utc` infallible companions
@@ -2712,7 +2722,7 @@ needs a name, because its port changes each run.
 | `Spa.reportRpcFailure` | `Error -> Cmd msg` | Log a real unhandled RPC failure; a handled client `Err` is never logged |
 
 **Sessions without cookies (v0.27).** `App.withSessionTransport HeaderToken`
-(`Live.withSessionTransport "header"`; code only since v0.32.6)
+(`Live.withSessionTransport "header"`; code only since v0.33.0)
 carries the session in the `X-Sky-Session` header instead of the `sky_sid`
 cookie, for hosts that cannot keep cookies. Sky.Live only. See
 [the security model](skylive/architecture.md#sessions-without-cookies-the-header-transport).
@@ -3077,7 +3087,7 @@ with `|>` or by nesting via `Server.use`.
 |---|---|
 | `withCors` | `List String -> Handler -> Handler` — allowed-origin list |
 | `withLogging` | `Handler -> Handler` — `method path status duration` to stdout |
-| `withBasicAuth` | `String -> String -> Handler -> Handler` — `username password handler` |
+| `withBasicAuth` | `String -> Secret -> Handler -> Handler` — `username password handler`. The password is a `Secret` (v0.33.0), for example `Secret.fromEnv "ADMIN_PASSWORD"` |
 | `withRateLimit` | `String -> Int -> Int -> Handler -> Handler` — `key capacity refillPerSecond handler` (per-client token bucket on `Server.clientIp`: the peer, or the rightmost untrusted `X-Forwarded-For` hop from a trusted proxy. At most 100 000 clients per key.) |
 
 ```elm
@@ -3124,7 +3134,7 @@ which the CSRF guard exempts, or register the route with `Server.api`.
 
 On a `Server.api` / `App.api` route, a cross-site request that carries cookies
 and no `Authorization` header passes the origin check when the `withCors` that
-wraps THAT route lists its origin (v0.32.6). The list counts for its own route
+wraps THAT route lists its origin (v0.33.0). The list counts for its own route
 only: an origin listed on route A is refused with `403` on route B. Put
 `withCors` around the handler directly, or inside the runtime middlewares
 (`withLogging`, `withBasicAuth`, `withRateLimit`, `withCsrf`).
@@ -3409,7 +3419,7 @@ for a cookie that does not verify, and in a `Sky.Http.Server` program. Key a
 per-session rule on `load.session`, never on a raw cookie: a client can
 change its cookie to get a new quota. The operator
 variables `SKY_ADMISSION_RPC_LIMIT` and `SKY_ADMISSION_API_LIMIT` may only
-lower the code's limit, or set one where the code sets none (v0.32.6); `0`
+lower the code's limit, or set one where the code sets none (v0.33.0); `0`
 and a higher value are ignored. Each refusal is counted in the
 `sky_admission_refused_total` metric (labels `class`, `route`, `status`). The
 Sky.Spa client re-sends a `429` / `503` by itself after the `Retry-After`.
@@ -3501,7 +3511,7 @@ Sky.Live model (the session store cannot save it). Two values are equal only
 when they are the same `Ref` / `Mutex` / `Queue`. `withLock` is not
 re-entrant. In a Sky.Spa app these calls run on the server.
 
-### `Std.Session` — server-only data for each session (v0.32.6)
+### `Std.Session` — server-only data for each session (v0.33.0)
 
 One typed record per web session, kept on the server and never sent to the
 browser. Declare it once with `App.withSessionState (Session.state codec
