@@ -65,6 +65,12 @@ pub struct EqScan {
     busy: HashSet<DefId>,
     /// Per nominal name: does a constructor hold a secret (memo).
     nominal_secret: HashMap<String, Option<String>>,
+    /// Per def: which parameters have a declared type that is already
+    /// unsafe (memo). Reading a signature rebuilds its whole type, so it is
+    /// read once per def, not once per call (#350 gate,
+    /// `spa_split_front_end_memory`: per call, `scheme_rebuild` grew faster
+    /// than the program).
+    declared_unsafe: HashMap<DefId, Rc<Vec<bool>>>,
 }
 
 /// The secret type `name` names, as the message prints it.
@@ -435,34 +441,45 @@ pub fn scan_body(
         let Some(mask) = callee_mask(body, f, db, out, &local_masks) else {
             continue;
         };
+        // No argument of this call reaches `==`: nothing to check, and the
+        // callee's signature is not read.
+        if !mask.iter().any(|m| *m) {
+            continue;
+        }
         let name = callee_name(body, f, sky);
         // A parameter whose declared type is already unsafe is reported at the
         // callee's own `==`; the call adds nothing.
-        let declared: Vec<Ty> = match &body.exprs[f] {
-            Expr::Var(Res::Def(d)) => world
-                .value_sigs()
-                .get(d)
-                .map(|sc| {
-                    let mut ps = Vec::new();
-                    let full = sc.to_ty();
-                    let mut t = &full;
-                    while let Ty::Fun(a, rest) = t {
-                        ps.push((**a).clone());
-                        t = rest;
-                    }
-                    ps
-                })
-                .unwrap_or_default(),
-            _ => Vec::new(),
+        let declared: Rc<Vec<bool>> = match &body.exprs[f] {
+            Expr::Var(Res::Def(d)) => {
+                if let Some(v) = out.declared_unsafe.get(d) {
+                    v.clone()
+                } else {
+                    let v: Vec<bool> = world
+                        .value_sigs()
+                        .get(d)
+                        .map(|sc| {
+                            let mut ps = Vec::new();
+                            let full = sc.to_ty();
+                            let mut t = &full;
+                            while let Ty::Fun(a, rest) = t {
+                                ps.push(unsafe_part_in(a, Some(&mut cx)).is_some());
+                                t = rest;
+                            }
+                            ps
+                        })
+                        .unwrap_or_default();
+                    let v = Rc::new(v);
+                    out.declared_unsafe.insert(*d, v.clone());
+                    v
+                }
+            }
+            _ => Rc::new(Vec::new()),
         };
         for (i, a) in args.iter().enumerate() {
             if !mask.get(i).copied().unwrap_or(false) {
                 continue;
             }
-            if declared
-                .get(i)
-                .is_some_and(|t| unsafe_part_in(t, Some(&mut cx)).is_some())
-            {
+            if declared.get(i).copied().unwrap_or(false) {
                 continue;
             }
             if check(*a, at, name.clone(), &mut cx) {
