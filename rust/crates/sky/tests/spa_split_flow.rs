@@ -12514,11 +12514,13 @@ fn a_std_app_entry_splits_into_projects_that_compile() {
 }
 
 /// A whole-model server branch whose Model holds an ENUM (a union of nullary
-/// constructors) with no `Codec` is refused, and the refusal names it as an
-/// enum with the `Codec.enum` binding that fixes it. It used to call every bare
-/// union "data-carrying", which an enum is not, and gave no enum codec.
+/// constructors) with no `Codec` crosses the wire: the split writes the
+/// enum's `Codec.enum` itself, each constructor named by its own name. Before
+/// v0.32.6 it was refused with a hint to write that codec by hand, so
+/// `examples/77-demo-expenses` (a server arm reading `model.category`) did not
+/// build for `web:app`, although the same enum inside a record crossed.
 #[test]
-fn a_bare_enum_wire_field_is_refused_as_an_enum() {
+fn a_bare_enum_wire_field_gets_a_generated_enum_codec() {
     let src = "module Main exposing (main)\n\n\
          import Sky.Core.Prelude exposing (..)\n\
          import Sky.Core.Task as Task\n\
@@ -12552,18 +12554,155 @@ fn a_bare_enum_wire_field_is_refused_as_an_enum() {
         .output()
         .expect("run sky spa-split");
     let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        out.status.success(),
+        "a bare enum on the wire must get a generated Codec.enum, not a refusal:\n{err}"
+    );
+    let sources = split_sources(&proj.join(".split"));
+    assert!(
+        sources.values().any(
+            |s| s.contains("SpaCodec_.enum [ ( Home, \"Home\" ), ( Settings, \"Settings\" ) ]")
+        ),
+        "the generated wire module must carry the enum codec with every constructor"
+    );
+    for leg in ["backend", "frontend"] {
+        if let Err(e) = project::emit_example_source(&repo_root(), &proj.join(".split").join(leg)) {
+            let _ = std::fs::remove_dir_all(&proj);
+            panic!("the split's {leg} must compile:\n{e}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&proj);
+}
+
+/// `examples/77-demo-expenses` builds for `--target web:app`, as its docs say.
+/// It failed on three split defects, each fixed in v0.32.6:
+///   1. the server arm `Submit` reads `model.category`, an enum with no
+///      `Codec`: refused (now a generated `Codec.enum`, see
+///      `a_bare_enum_wire_field_gets_a_generated_enum_codec`);
+///   2. the follow-up `Changed` carries `List Expense`, and the project's own
+///      `Expense.codec` was not matched, because the solver expands the record
+///      alias in `Codec Expense` but leaves the wire field nominal: the split
+///      fell back to `Codec.auto`, which has no blank for the `Money` field;
+///   3. the app publishes (push mode), and a push-mode backend left out the
+///      client-result branches (`Decide`, `Changed`): the handler answered
+///      `{}` for a `{ result }` response, so the backend did not build, and the
+///      branch's `Cmd.perform` task would not have run.
+#[test]
+fn demo_expenses_builds_for_web_app() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let proj = scratch();
+    let _ = std::fs::remove_dir_all(&proj);
+    copy_tree(&repo_root().join("examples/77-demo-expenses"), &proj);
+    let out = Command::new(SKY)
+        .args(["check", "--target", "web:app", "src/Main.sky"])
+        .current_dir(&proj)
+        .output()
+        .expect("run sky check");
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let split = proj.join(".skyapp/check-web-app/.split/backend/src");
+    let shared = std::fs::read_to_string(split.join("Shared.sky")).unwrap_or_default();
+    let backend = std::fs::read_to_string(split.join("Main.sky")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&proj);
     assert!(
-        !out.status.success(),
-        "a bare enum on the wire must be refused"
+        out.status.success(),
+        "77-demo-expenses must build for web:app:\n{log}"
     );
     assert!(
-        err.contains("an enum included") && err.contains("Codec.enum"),
-        "the refusal must name the enum and its codec:\n{err}"
+        shared.contains("SpaCodec_.enum [ ( SpaTy_Expense_.Travel, \"Travel\" )"),
+        "the enum field `category` gets a generated Codec.enum"
     );
     assert!(
-        !err.contains("data-carrying"),
-        "an enum is not a data-carrying union:\n{err}"
+        shared.contains("(SpaCodec_.list SpaTy_Expense_.codec)"),
+        "a `List Expense` wire field uses the project's own `Expense.codec`"
+    );
+    let decide = backend
+        .split("\ndecideHandler req =")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n\n").next())
+        .unwrap_or("");
+    assert!(
+        decide.contains("spaRunPerform_ cmd") && decide.contains("{ result = result }"),
+        "the push-mode client-result handler runs the task and answers its result:\n{decide}"
+    );
+}
+
+/// A push-mode app (one arm publishes, the app subscribes) settles a
+/// server-internal chain inside the RPC, as an app without push does, and
+/// hands what the settled chain left to the broker. Before v0.32.6 push mode
+/// left chaining out: `Ship`'s handler never ran its `Cmd.perform` (the broker
+/// ignores a perform), so the server-internal `Shipped` never ran and its
+/// write (`note`) was lost with no error.
+#[test]
+fn a_push_mode_chain_settles_and_publishes_its_residual() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let proj = scratch();
+    let _ = std::fs::remove_dir_all(&proj);
+    copy_tree(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spa-server-chain"),
+        &proj,
+    );
+    let main = proj.join("src/Main.sky");
+    let src = std::fs::read_to_string(&main).unwrap();
+    let src = src
+        .replace(
+            "( { model | count = model.count + 1 }, Cmd.none )",
+            "( { model | count = model.count + 1 }, Cmd.publish \"notes\" \"bump\" )",
+        )
+        .replace(
+            "subscriptions _ =\n    Sub.none",
+            "subscriptions _ =\n    Sub.subscribeTopic \"notes\" (\\_ -> Bump)",
+        );
+    assert!(
+        src.contains("Cmd.publish \"notes\" \"bump\"") && src.contains("Sub.subscribeTopic"),
+        "the fixture edit must apply"
+    );
+    std::fs::write(&main, src).unwrap();
+    let out = Command::new(SKY)
+        .args(["spa-split", "src/Main.sky", "--out", ".split"])
+        .current_dir(&proj)
+        .output()
+        .expect("run sky spa-split");
+    let backend =
+        std::fs::read_to_string(proj.join(".split/backend/src/Main.sky")).unwrap_or_default();
+    let ship = backend
+        .split("\nshipHandler req =")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n\n").next())
+        .unwrap_or("")
+        .to_string();
+    let built = if out.status.success() {
+        ["backend", "frontend"]
+            .iter()
+            .map(|leg| project::emit_example_source(&repo_root(), &proj.join(".split").join(leg)))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|_| ())
+    } else {
+        Ok(())
+    };
+    let _ = std::fs::remove_dir_all(&proj);
+    assert!(
+        out.status.success(),
+        "spa-split must succeed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if let Err(e) = built {
+        panic!("the split must compile:\n{e}");
+    }
+    assert!(
+        ship.contains("spaChainSettle_ m2 cmd update"),
+        "the push-mode `Ship` handler must settle its chain:\n{ship}"
+    );
+    assert!(
+        ship.contains("spaInterpretPublish spaBroker cmdPush_"),
+        "it publishes the settled chain's residual (the continuation's publish):\n{ship}"
+    );
+    assert!(
+        ship.contains("mFinal.note"),
+        "it answers the continuation's write from the settled model:\n{ship}"
     );
 }
 

@@ -609,6 +609,11 @@ appDef =
         , subscriptions = subscriptions
         }
         |> App.withRoutes [ App.api "GET /api/expenses" expensesApi ]
+        -- This demo has no sign-in: anyone who opens it may submit, approve
+        -- and reload claims. On a client target (`--target web:app`) each of
+        -- these arms is a server call any client can make, so the app says
+        -- so here. A real app checks the session with `App.withGuard`.
+        |> App.withPublicRpc [ "Submit", "Decide", "Changed" ]
         |> App.withNotFound ()
         |> App.withConfig (App.WebConfig { App.webDefaults | port = 8077 })
 

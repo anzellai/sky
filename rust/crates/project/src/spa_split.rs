@@ -754,6 +754,51 @@ impl ProjectShapes {
         }
     }
 
+    /// Whether `a` and `b` are the same type, exactly as the free
+    /// [`ty_matches`] decides it, except that a nominal project record
+    /// (`Expense.Expense`, no arguments) also equals its expansion (a
+    /// `Ty::Record` with the same field names and, recursively, the same
+    /// field types). A generic record's declared fields hold type variables,
+    /// which match only a variable, so it equals only an identical type.
+    fn same_ty(&self, a: &ty::Ty, b: &ty::Ty) -> bool {
+        base::ensure_stack(|| {
+            use ty::Ty;
+            match (a, b) {
+                (Ty::App(n, x), Ty::Record(fs, _)) | (Ty::Record(fs, _), Ty::App(n, x))
+                    if x.is_empty() =>
+                {
+                    self.record_key(n.as_str())
+                        .and_then(|k| self.record_field_tys.get(&k))
+                        .is_some_and(|decl| {
+                            decl.len() == fs.len()
+                                && decl.iter().all(|(dn, dt)| {
+                                    fs.iter()
+                                        .find(|(fnm, _)| fnm.as_str() == dn)
+                                        .is_some_and(|(_, ft)| self.same_ty(dt, ft))
+                                })
+                        })
+                }
+                (Ty::App(n1, a1), Ty::App(n2, a2)) => {
+                    ty::nominal::same(n1.as_str(), n2.as_str())
+                        && a1.len() == a2.len()
+                        && a1.iter().zip(a2).all(|(x, y)| self.same_ty(x, y))
+                }
+                (Ty::Tuple(x), Ty::Tuple(y)) => {
+                    x.len() == y.len() && x.iter().zip(y).all(|(p, q)| self.same_ty(p, q))
+                }
+                (Ty::Record(f1, _), Ty::Record(f2, _)) => {
+                    f1.len() == f2.len()
+                        && f1.iter().zip(f2).all(|((n1, t1), (n2, t2))| {
+                            n1.as_str() == n2.as_str() && self.same_ty(t1, t2)
+                        })
+                }
+                (Ty::Var(_), Ty::Var(_)) | (Ty::Unit, Ty::Unit) => true,
+                (Ty::Fun(a1, b1), Ty::Fun(a2, b2)) => self.same_ty(a1, a2) && self.same_ty(b1, b2),
+                _ => false,
+            }
+        })
+    }
+
     fn union_key(&self, name: &str) -> Option<String> {
         self.key_of(name)
             .filter(|k| self.unions.contains_key(*k))
@@ -930,7 +975,14 @@ impl<'a> CodecResolver<'a> {
         // the binding's DECLARED surface for the field type (aliases un-expanded).
         let registry: &'a [CodecBinding] = self.registry;
         for b in registry {
-            if ty_matches(t, &b.coded_ty) {
+            // The solver expands a record alias in the binding's `Codec <T>`
+            // (`codec : Codec Expense` types as `Codec { id : Int, … }`) but
+            // can leave the wire field's type nominal (`Expense.Expense`), so
+            // the exact structural match missed the project's own codec and
+            // fell through to `Codec.auto`, which has no blank for a `Money`
+            // field. `same_ty` also equates a nominal record with its
+            // expansion, field by field and exactly.
+            if ty_matches(t, &b.coded_ty) || self.shapes.same_ty(t, &b.coded_ty) {
                 let surface = match &b.surface {
                     Some(s) => s.clone(),
                     None => {
@@ -1070,15 +1122,40 @@ impl<'a> CodecResolver<'a> {
             // (option A). A union nested INSIDE a record is fine — that path is
             // reached via the record blank, not here.
             if let Some(key) = self.shapes.union_key(name.as_str()) {
-                let enum_only = self
-                    .shapes
-                    .unions
-                    .get(&key)
-                    .is_some_and(|ctors| ctors.iter().all(|(_, nullary)| *nullary));
+                let shapes: &'a ProjectShapes = self.shapes;
+                let ctors = shapes.unions.get(&key);
+                let enum_only = ctors.is_some_and(|ctors| {
+                    !ctors.is_empty() && ctors.iter().all(|(_, nullary)| *nullary)
+                });
+                // An ENUM (every constructor nullary) has an exact wire form
+                // the split can write itself: `Codec.enum` with each
+                // constructor's own name as its tag. Both sides of the wire
+                // use this generated codec, so the tag is never read by
+                // anything else, and a tag the decoder does not know is the
+                // codec's own `Err`, never a silent default. Before v0.32.6 a
+                // Msg-arm field of an enum type (`model.category` read by a
+                // server arm) was refused here, although the same enum inside
+                // a record crossed the wire.
+                if enum_only {
+                    if shapes.is_external(&key) {
+                        self.external_modules
+                            .insert(ProjectShapes::module_of(&key).to_string());
+                    }
+                    let pairs: Vec<String> = ctors
+                        .map(|cs| {
+                            cs.iter()
+                                .map(|(c, _)| format!("( {}, \"{c}\" )", shapes.ctor_ref(&key, c)))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    return Ok(ResolvedCodec {
+                        codec: format!("(SpaCodec_.enum [ {} ])", pairs.join(", ")),
+                        surface: shapes.type_ref(&key),
+                    });
+                }
                 return Err(bare_union_no_codec_msg(
                     &self.shapes.display(&key),
                     &render_ty(t),
-                    enum_only,
                 ));
             }
         }
@@ -1418,15 +1495,10 @@ fn no_codec_msg(surface: &str) -> String {
     )
 }
 
-/// The actionable error for a bare top-level union that `Codec.auto` cannot
-/// decode across the wire. An enum (every constructor nullary) is named as
-/// one, with the `Codec.enum` binding that carries it.
-fn bare_union_no_codec_msg(name: &str, surface: &str, enum_only: bool) -> String {
-    if enum_only {
-        return format!(
-            "no codec for a field of type `{surface}` — `Codec.auto` cannot DECODE a bare union across the Sky.Spa wire, an enum included (only a record's FIELDS decode an ADT). Define a top-level `Codec {name}` binding in the project (spa-split copies it into Shared): for an enum, `Codec.enum [ ( Ctor, \"ctor\" ), … ]`. Or carry the value inside a record."
-        );
-    }
+/// The actionable error for a bare top-level data-carrying union that
+/// `Codec.auto` cannot decode across the wire. An enum (every constructor
+/// nullary) never reaches it: the split writes its `Codec.enum` itself.
+fn bare_union_no_codec_msg(name: &str, surface: &str) -> String {
     format!(
         "no codec for a field of type `{surface}` — `Codec.auto` cannot DECODE a bare data-carrying union across the Sky.Spa wire (only a record's FIELDS decode an ADT). Define a top-level `Codec {name}` binding in the project (spa-split copies it into Shared), or carry the value inside a record."
     )
@@ -11400,10 +11472,14 @@ fn gen_backend(
     // never capture or hide a generated reference.
     // Server-internal effect chaining: a chaining branch's handler calls the
     // `Spa_settleServerChain` kernel alias, which needs `Sky.Ffi`.
-    let any_chaining = !push_mode && server.iter().any(|(n, _)| chaining.contains(n));
+    // Push mode (an app with `Cmd.publish` / `Sub.subscribeTopic`) runs both as
+    // well: before v0.32.6 it left them out, so a client-result branch's
+    // handler answered `{}` for a `{ result }` response and did not build, and
+    // a chaining branch answered its first model without running the chain.
+    let any_chaining = server.iter().any(|(n, _)| chaining.contains(n));
     // PATTERN-2: a client-result root's handler runs `spaRunPerform_`, a
     // `Sky.Ffi` kernel alias, so it needs `Sky.Ffi` too.
-    let any_client_result = !push_mode && server.iter().any(|(n, _)| client_result.contains_key(n));
+    let any_client_result = server.iter().any(|(n, _)| client_result.contains_key(n));
     let any_follow = follow
         .map(|(fc, _)| server.iter().any(|(n, _)| fc.branches.contains_key(n)))
         .unwrap_or(false);
@@ -12104,13 +12180,13 @@ fn gen_backend(
         // which already carries the UNION over every server-internal continuation
         // arm (spa_partition::compute_server_chaining). Without this the returned
         // `Cmd.perform` would run nowhere and its write silently dropped.
-        let is_chaining = !push_mode && chaining.contains(name);
+        let is_chaining = chaining.contains(name);
         // PATTERN-2 (client-result perform): this branch RUNS its server task and
         // answers with the task RESULT (`result = spaRunPerform_ cmd`); the client
         // dispatches `ResultMsg result`. The response is the single `result` field
         // (the write-set is applied by the result Msg's own client arm), so the
         // write-set model-read below is skipped.
-        let is_client_result = !push_mode && client_result.contains_key(name);
+        let is_client_result = client_result.contains_key(name);
         // SPA-3: a follow-up branch RUNS its returned command — the server
         // performs run here and the follow-up Msgs ride the response.
         let is_follow = !is_chaining
@@ -12199,11 +12275,24 @@ fn gen_backend(
         // out to SSE subscribers) BEFORE the RPC answers; a chaining branch OR a
         // client-result branch binds `cmd` (settle server-side / run the task);
         // otherwise it is discarded (`_`).
+        // A chaining branch publishes what the settled chain left (its
+        // residual command holds every publish of every continuation arm); any
+        // other branch publishes its own returned command, whose perform leaves
+        // the broker ignores (a client-result branch runs them itself).
+        let publish_cmd = if is_chaining {
+            if returned_scrolls {
+                "cmdScroll_"
+            } else {
+                "cmdPush_"
+            }
+        } else {
+            "cmd"
+        };
         let (cmd_binder, answer) = if push_mode {
             (
                 "cmd",
                 format!(
-                    "spaInterpretPublish spaBroker cmd\n\
+                    "spaInterpretPublish spaBroker {publish_cmd}\n\
                      \x20                       |> SpaTask_.andThen (\\_ -> SpaTask_.succeed ({json_resp}))"
                 ),
             )
@@ -12220,7 +12309,13 @@ fn gen_backend(
             let mut extra = if is_chaining {
                 format!(
                     "\n{indent}( mFinal, {} ) =\n{indent}    spaChainSettle_ m2 cmd update\n",
-                    if returned_scrolls { "cmdScroll_" } else { "_" }
+                    if returned_scrolls {
+                        "cmdScroll_"
+                    } else if push_mode {
+                        "cmdPush_"
+                    } else {
+                        "_"
+                    }
                 )
             } else if is_client_result {
                 format!("\n{indent}result =\n{indent}    spaRunPerform_ cmd\n")

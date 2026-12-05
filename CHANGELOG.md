@@ -871,6 +871,19 @@ one. `docs/security/README.md` lists every default.
   limits) are server only, like `Auth`. `Cmd.publishTo` / `publishToNoEcho`
   are publish commands and are no longer resolved through their bodies.
   `--check-budget` reaches both child builds of the split.
+- **`examples/77-demo-expenses` builds for `web:app` again.** Three split
+  defects stopped it, all fixed in the compiler. An enum (every constructor
+  nullary) read by a server arm crosses the wire with a generated
+  `Codec.enum` (it was refused with a hint to write one by hand). A wire field
+  of a project record now finds the project's own `Codec` for it when the
+  solver left the field nominal and expanded the codec's record alias (the
+  split fell back to `Codec.auto`, which has no blank for a `Money` field). An
+  app that publishes or subscribes (push mode) runs its client-result and
+  server-chaining arms like any other app: the backend answered `{}` for a
+  `{ result }` response (it did not build), and a chaining arm answered before
+  its chain ran, so the continuation's write was lost with no error. The
+  example now names its arms in `App.withPublicRpc`, because it has no
+  sign-in.
 
 ### Auth and crypto
 
