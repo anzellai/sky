@@ -220,13 +220,31 @@ pub fn int_width_refusal(goarch: &str) -> Option<String> {
     ))
 }
 
-/// [`int_width_refusal`] for the target of this process's `go build`s.
+/// [`int_width_refusal`] for the target of this process's `go build`s. With
+/// no `GOARCH` in the environment, `go env GOARCH` answers, so a value saved
+/// with `go env -w GOARCH=...` counts too; with no `go` on PATH, the host.
 pub fn check_int_width() -> Result<(), String> {
-    let env = std::env::var("GOARCH").ok();
+    let env = std::env::var("GOARCH")
+        .ok()
+        .filter(|a| !a.trim().is_empty())
+        .or_else(go_env_goarch);
     match int_width_refusal(&effective_goarch(env.as_deref())) {
         Some(msg) => Err(msg),
         None => Ok(()),
     }
+}
+
+/// `go env GOARCH`, or `None` when `go` does not run or prints nothing.
+fn go_env_goarch() -> Option<String> {
+    let out = std::process::Command::new("go")
+        .args(["env", "GOARCH"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let a = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!a.is_empty()).then_some(a)
 }
 
 impl GoBuild<'_> {

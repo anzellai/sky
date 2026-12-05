@@ -445,7 +445,7 @@ fn cmd_build_verb(args: &[String], check_only: bool) -> ExitCode {
     })
 }
 
-/// `sky build` / `check` / `run` / `test` refuse a Go target whose `int` is
+/// `sky build` / `check` / `run` / `test` / `watch` refuse a Go target whose `int` is
 /// 32 bits (`GOARCH=386`, `arm`, `mips`, `mipsle`, …), decided from the
 /// `GOARCH` every `go build` inherits, else the host. Sky's `Int` is Go's
 /// `int`, so such a build would overflow, or answer differently, where a
@@ -17662,6 +17662,10 @@ fn cmd_db(args: &[String]) -> ExitCode {
 fn cmd_watch(args: &[String]) -> ExitCode {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
+
+    if let Some(code) = refuse_int32_target("watch", args) {
+        return code;
+    }
 
     let opts = match WatchOpts::parse(args) {
         Ok(o) => o,
