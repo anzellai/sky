@@ -4,8 +4,8 @@ Both instances additionally carried maxRunDuration=14400s with
 instanceTerminationAction=DELETE as a backstop, verified at creation:
 
   NAME             ZONE           MACHINE_TYPE  STATUS   NETWORK_IP  NAT_IP         SECONDS  INSTANCE_TERMINATION_ACTION
-  sky-bench-micro  us-central1-a  e2-micro      RUNNING  10.128.0.3  34.71.1.67     14400    DELETE
-  sky-bench-small  us-central1-a  e2-small      RUNNING  10.128.0.4  34.59.219.179  14400    DELETE
+  sky-bench-micro  us-central1-a  e2-micro      RUNNING  10.128.0.3  203.0.113.11     14400    DELETE
+  sky-bench-small  us-central1-a  e2-small      RUNNING  10.128.0.4  203.0.113.10  14400    DELETE
 
 They were deleted explicitly rather than left to the TTL.
 

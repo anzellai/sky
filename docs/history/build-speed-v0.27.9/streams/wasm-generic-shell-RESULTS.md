@@ -1,7 +1,7 @@
 # Stream F: Sky.Spa wasm frontend `go build` (branch perf/wasm-leg)
 
 Base: perf/build-speed e5908e446. Fix commit: 1cf5c695d (runtime), plus the doc
-commit after it. Machine: 16 GB Apple Silicon Mac, go1.26.1,
+commit after it. Machine: a developer workstation (arm64), go1.26.1,
 GOCACHE=$HOME/.sky/go-build, GOFLAGS="-mod=mod -buildvcs=false", `-trimpath`,
 `-o /dev/null`, `touch main.go`, unique `-bench` path per run.
 App: grill/genwhole.py on examples/62-app-notes (N=200: 400 Model fields,

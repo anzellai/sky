@@ -10,8 +10,8 @@ measures that work, on a synthetic app, before any v0.32.4 fix.
 - **code**: branch `fix/v0324-build-memory` from `6a3532d28` (v0.32.3), with
   only the gate added (the P0 commit). The compiler code is v0.32.3's, plus one
   work counter (`ty::counters::UF_STORED_SLOTS`).
-- **machine**: Apple silicon Mac, 16 GB, macOS, go1.27.3, darwin/arm64,
-  2026-11-29. Another agent's app builds ran on the same machine at times, so
+- **machine**: a developer workstation (arm64), go1.27.3, darwin/arm64,
+  2026-11-29. Other builds ran on the same machine at times, so
   the wall times are a guide only.
 - **app**: `xtask bench-gen --spa --fields N --arms N --modules 8 --seed 1`: a
   `Std.App` app built for `web:app`, with a Model of N fields (one of each of
@@ -181,7 +181,7 @@ The gate builds N = 1400 and bounds the tree at 3300 MB, the measured peak
 plus 15%, so a rise of 20% fails. The production app of #350 peaked at
 3.6 GB with a leg `sky` at 3.5 GB: the synthetic leg `sky` processes are now
 2.2 to 2.7 GB, where the old app at N = 1000 had 0.66 to 0.99 GB. The bound
-was measured on this Mac. The release job runs on ubuntu-latest, whose
+was measured on the developer workstation. The release job runs on ubuntu-latest, whose
 figures for the same build can differ.
 
 ## v0.32.5 P0: the census counters and the emitted-Go identity gate
@@ -205,7 +205,7 @@ fields is n + 1 at its own node.
 
 `rust/crates/skydb/tests/census_counters.rs` pins each on a tiny program with
 a known count. The in-process gate prints them per phase and asserts none of
-them yet: the phase that makes one linear asserts it. The baseline on this Mac
+them yet: the phase that makes one linear asserts it. The baseline on the developer workstation
 (N = 24 / 160 / 320, fields = arms = N, 16 modules, P0 tree = v0.32.4 plus the
 counters):
 
@@ -235,7 +235,7 @@ the flag the output is byte for byte as before (a digest test in
 `xtask emit-diff` (the harness gate `emit-diff`, `docs/tooling/gate-harness.md`)
 builds every example and this app at N = 24 and 160 for `web:app` with a base
 compiler and with the tree's compiler, and fails on any byte of difference in
-the emitted Go or the `.split` Sky sources. On this Mac, against the v0.32.4
+the emitted Go or the `.split` Sky sources. On the developer workstation, against the v0.32.4
 release binary: `01-hello-world`, `09-live-counter`, `20-cli-counter` and the
 app at N = 24 are identical; with the gate's falsifying mutation applied (a Go
 comment on a line every `main.go` carries), each differs at that line.
@@ -246,7 +246,7 @@ A world's scheme channels now point into one hash-consed store per channel
 set (`ty::declstore`; the declaration channels in the core, the body-derived
 channels in the shell). The store is canonicalised as the last step of each
 build, so equal worlds have equal node arrays and backdating still holds. Same
-Mac, same sizes:
+workstation, same sizes:
 
 | Counter | parent | split | backend | frontend |
 |---|---|---|---|---|
@@ -274,7 +274,7 @@ built once per inference run, keyed by the store node. No scheme is cloned
 on the instantiation path any more. A kernel scheme's `()` parameters are
 relaxed during the walk, not by a rewritten copy.
 
-Same Mac, same sizes: every counter of P2b is unchanged (`uf_peak_slots`
+Same workstation, same sizes: every counter of P2b is unchanged (`uf_peak_slots`
 parent and backend 2144 / 95761 / 332153, frontend 4051 / 138002 / 462877;
 `sig_materialised_nodes` backend 30373 / 420159 / 1272197, frontend 17616 /
 269694 / 743862), as a change that allocates the same variables must leave
@@ -301,7 +301,7 @@ which is what v0.32.4's owned world held for them (`sigspine.rs` tests assert
 it). A def with a numeric shape rebuilds its own signature once and splits it
 without a copy. `lower_def` borrows the declared result instead of cloning it.
 
-Same Mac, same sizes:
+Same workstation, same sizes:
 
 | Counter | backend | frontend |
 |---|---|---|
@@ -326,7 +326,7 @@ identical against v0.32.4.
 A def's body table kept its result type and its full signature as owned trees
 beside the hash-consed table, so a whole-model def held its `Model` once in
 the table and again in the result. Both are now references into the def's
-own table. Same Mac, same sizes:
+own table. Same workstation, same sizes:
 
 | Counter | split | backend | frontend |
 |---|---|---|---|
@@ -354,7 +354,7 @@ node for the whole lowering. The LSP, the Sky.Spa split (which reads the
 parent's `infer` memo) and `front_half_loaded` keep the memo.
 `body_table_nodes` now counts the tables a build keeps: each memo table
 once (a def whose types were pinned used to count twice), or the one shared
-table of a one-shot lowering. Same Mac, same sizes:
+table of a one-shot lowering. Same workstation, same sizes:
 
 | Counter | split | backend | frontend |
 |---|---|---|---|
@@ -397,7 +397,7 @@ test of random ground shapes). The earlier finding (P3 froze 81-92% of the
 slots and no phase peak moved) was the frozen slots still being stored one
 per node.
 
-Same Mac, same sizes:
+Same workstation, same sizes:
 
 | Counter | parent | split | backend | frontend |
 |---|---|---|---|---|
@@ -434,7 +434,7 @@ the id space is now a diagnostic, not the id-limit panic.
 New counter `ground_shape_nodes`: cumulative payload units of the descriptor
 nodes allocated. `owned_rebuild` is split into `scheme_rebuild` (from the
 scheme store) and `body_rebuild` (from body tables). `uf_frozen` is a logical
-count (ids of frozen instances), not storage. Same Mac, same sizes:
+count (ids of frozen instances), not storage. Same workstation, same sizes:
 
 | Counter | parent | split | backend | frontend |
 |---|---|---|---|---|
@@ -479,7 +479,7 @@ signatures that name `Model` no longer intern N copies of it.
 clone, a row folded in by `normalize_record`, a frozen record thawed into a
 map) and `record_compares` (field pairs unified or linked). The interning of
 the lowerer's Go-type memo keys (`lower::goty`'s `GotyCache`) is counted apart
-as `goty_keys`: the lowerer's work, not the type layer's. Same Mac, same sizes:
+as `goty_keys`: the lowerer's work, not the type layer's. Same workstation, same sizes:
 
 | Counter | parent | split | backend | frontend |
 |---|---|---|---|---|
@@ -543,7 +543,7 @@ A frozen node stays frozen when an interior id is used (doc 06, "A frozen
 node is never thawed"), and the occurs check prunes by a bound per root
 (doc 06, "Occurs bounds"). `readback`, `record_clones`, `record_compares` and
 `occurs` are now asserted linear (bound 2.3) in every phase of the plain,
-`--distinct-types` and `--point-free` apps. Same Mac, N = 24 / 160 / 320:
+`--distinct-types` and `--point-free` apps. Same workstation, N = 24 / 160 / 320:
 
 | Counter | parent | split | backend | frontend |
 |---|---|---|---|---|
@@ -569,14 +569,14 @@ Peak heap is unchanged within 1 MB (parent 50 / 53 / 57 MB, split 1 / 12 /
 padding of `Slot::Root`, which stays 64 bytes. The whole in-process gate ran
 in 75.5 s (C3: 67.7 s). The red run of the same gate on the same tree just
 before the bounds took 73.3 s, so most of the difference is run to run
-noise on this Mac; the debug build also checks each pruned occurs answer
+noise on the developer workstation; the debug build also checks each pruned occurs answer
 against the whole walk.
 
 ## C4: the lowerer keeps Go types, not Sky types (causes 3 and 5)
 
 Wall time first. C3b reported the in-process gate at 75.5 s against 67.7 s at
 C3. The same gate built at `ec4274094` (C3) and at `46d38a649` (C3b), run three
-times each, alternating, on one Mac: medians 81.5 s and 81.6 s (71.6 / 81.5 /
+times each, alternating, on one workstation: medians 81.5 s and 81.6 s (71.6 / 81.5 /
 83.7 s and 71.7 / 83.0 / 81.6 s). There is no slowdown. Another process used
 the CPU at times, so the absolute times move between runs.
 
@@ -602,7 +602,7 @@ New counters: `body_rebuild_retained` (nodes of owned types rebuilt from a
 body table and kept for the lowering) and `body_rebuild_transient` (the rest of
 `body_rebuild`). New shape: `xtask bench-gen --tuple-results`
 (`stampK : Model -> ( Model, { outK : String } )`), in the gate with the
-`tuple-parent` ratchet. Same Mac, N = 24 / 160 / 320:
+`tuple-parent` ratchet. Same workstation, N = 24 / 160 / 320:
 
 | Counter | backend before | backend after | frontend before | frontend after |
 |---|---|---|---|---|
@@ -656,7 +656,7 @@ in the store"): the annotation gate peels and instantiates in the store
 (`World::caller_scheme_view`), the routed-page tie reads a callee's scheme only
 for a carrier, the `any` and bound-variable tests skip ground nodes, and the
 `[E2008]` scan reads an annotation per stored node with a memo for the check
-(`dictkey::unsupported_keys_sig`), which also makes `dictkey` linear. Same Mac,
+(`dictkey::unsupported_keys_sig`), which also makes `dictkey` linear. Same workstation,
 N = 24 / 160 / 320:
 
 | Counter | parent | split | backend | frontend |
@@ -787,7 +787,7 @@ split no longer holds or parses it more than once (doc 07 §3.2):
   parse in the compiler holds one token list less while it builds the tree.
 
 Peak MB at N = 24 / 160 / 320 and growth ratio, red (the new assertion on
-`0bf88ae1a`) and green, same Mac:
+`0bf88ae1a`) and green, same workstation:
 
 | Phase | Shape | red | green |
 |---|---|---|---|
@@ -895,7 +895,7 @@ allow the same 2995 pairs. Three checks hold the reading of the list:
   `spa-typing-hold` fixture and finds the grouped line in the client.
 
 Peak MB at N = 24 / 160 / 320 and growth ratio, red (`parent` and `frontend`
-added to `BYTES_ASSERTED` on `54f5cdc53`) and green, same Mac:
+added to `BYTES_ASSERTED` on `54f5cdc53`) and green, same workstation:
 
 | Phase | Shape | red | green |
 |---|---|---|---|
@@ -934,7 +934,7 @@ plan (`sky/src/leg_plan.rs`) runs them in parallel when the available memory
 holds both legs' estimates plus a 1 GB reserve, and it estimates each leg
 from its generated source. C8's grouped hold-free list shrank the frontend
 leg's source at N = 1400 from 6.0 MB to 2.0 MB (the backend's stayed at
-2.2 MB), so the plan's estimate fell, as the build prints it on this Mac:
+2.2 MB), so the plan's estimate fell, as the build prints it on the developer workstation:
 
 | Build | Plan line (estimated from sources) |
 |---|---|
@@ -951,7 +951,7 @@ says serial, so it bounds the peak that a machine short of memory, the
 runner of #350, sees. The plan's decision keeps its own unit tests
 (`leg_plan::tests`).
 
-Legs in order, `sky build --target web:app`, N = 1400, this Mac (release
+Legs in order, `sky build --target web:app`, N = 1400, the developer workstation (release
 binaries, sampled every 250 ms, `c10/sample.py` in the run's scratch, then
 the gate itself, test profile):
 
@@ -1003,7 +1003,7 @@ places, both added by 1d (a ground type is one slot per use):
   up once (`the_gap_index_finds_the_binary_searchs_gap` checks every id of
   random stores and snapshots against the binary search).
 
-User CPU of the 12 000-field case alone, debug profile, this Mac: 115 s
+User CPU of the 12 000-field case alone, debug profile, the developer workstation: 115 s
 before, 19.1 s with the spine and the gap index, 10.1 s with `class_hi`.
 v0.32.4 ran all four cases in 2.2 s. The rest is the occurs bound itself:
 a bind of a variable to a record reads the bound of every field, which
@@ -1011,7 +1011,7 @@ v0.32.4 did not keep.
 
 The `ty` unit tests are the #350 differentials, each a whole check of the
 stdlib, every corpus program and every example several ways (one test
-alone, this Mac, debug: `checker_diagnostics_match_owned_schemes` 161 s,
+alone, the developer workstation, debug: `checker_diagnostics_match_owned_schemes` 161 s,
 `world_is_the_same_with_and_without_fast_paths` 89 s,
 `table_readback_matches_owned_readback_corpora_and_generated` 55 s,
 `caller_scheme_view_keeps_the_lookup_precedence` 49 s,
@@ -1055,7 +1055,7 @@ in all with the settled move turned off (its falsifier). The thawed-id
 shards and the window list use FxHash, and the slot lookups are inlined
 (the debug oracle costs about 0.1 s of the debug figures).
 
-User CPU of each case, the minimum of 5 runs, this Mac:
+User CPU of each case, the minimum of 5 runs, the developer workstation:
 
 | Case | v0.32.4 debug | before debug | C11 debug | v0.32.4 release | before release | C11 release |
 |---|---|---|---|---|---|---|
@@ -1083,7 +1083,7 @@ reserve, each read at the top of its 0.1 GB rounding) and at most
 4490 MB, the release runner's 3904 MB parallel peak plus 15%. A parallel
 build therefore cannot use more memory than the plan believed it had. On a
 machine without the memory for both legs the default plan is serial, and
-the same bounds hold. This Mac, N = 1400, test profile:
+the same bounds hold. The developer workstation, N = 1400, test profile:
 
 | Build | Plan | Tree peak | Plan's estimate | Wall |
 |---|---|---|---|---|

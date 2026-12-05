@@ -18,7 +18,7 @@
 #    the series. The trend across run index is the answer; the first run is
 #    not.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
+BASE=<scratch>/x86bench
 WHICH="${1:?A or B}"
 export HOLD=90 RAMP=25 WARM=10 THINK=0
 

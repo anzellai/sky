@@ -949,7 +949,7 @@ Every verb takes `--format json`. The verbs run the bundled Sky program
 
 ## Measured on a Mac
 
-On an Apple M-series Mac with 16 GB, the native trainer (`sky-trainer`) on the
+On an Apple silicon developer workstation, the native trainer (`sky-trainer`) on the
 4-bit development base (rank 8 on the last 8 layers, q and v, Metal) peaked at
 these memory footprints, with these throughputs:
 

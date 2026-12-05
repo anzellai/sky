@@ -40,7 +40,7 @@ trial workload:
 > are real and were not re-run; they are not restated for SQLite.
 >
 > **A local SQLite data point for the shipped default** (same host as the run
-> below — Apple M1 Mac mini, Sky `48a6a4be`, closed-loop `load/loadgen.go`, 5 s
+> below — a developer workstation (arm64), Sky `48a6a4be`, closed-loop `load/loadgen.go`, 5 s
 > per level after a 1 s warm-up):
 >
 > | Endpoint | conc | req/s | p50 ms | p99 ms | err % |
@@ -85,7 +85,7 @@ written; the client uses a 2048-conn pool and a 10 s per-request timeout.
 
 ## The measurement
 
-**Host:** Apple M1 Mac mini, 8 cores, 16 GiB, macOS 26.5.2, Go 1.26.1, Sky
+**Host:** a developer workstation (arm64), Go 1.26.1, Sky
 `b83e9493`. 8 s per level after a 1 s warm-up. **The app, PostgreSQL, the load
 generator and `go` all shared the same 8 cores**, and the host's 5-minute load
 average was elevated (~8–10) from concurrent builds. This is a **co-located

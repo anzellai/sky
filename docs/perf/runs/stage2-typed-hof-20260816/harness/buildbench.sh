@@ -8,8 +8,8 @@
 # would measure the other arm's codegen under this arm's label.
 set -euo pipefail
 
-BASE="${BASE:-/Users/anzel/works/playground/sky-stage2-perf}"
-WT="${WT:-/Users/anzel/works/playground/sky-wt-stage2}"
+BASE="${BASE:-<workspace>/sky-stage2-perf}"
+WT="${WT:-<workspace>/sky-wt-stage2}"
 SKY="${SKY:?set SKY to the compiler binary}"
 APPDIR="${APPDIR:-$BASE/forumbench}"
 PROBE="$WT/docs/perf/runs/attribution-20260815/harness/zz_perfprobe.go.txt"

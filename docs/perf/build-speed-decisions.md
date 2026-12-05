@@ -17,7 +17,7 @@ every gain below is an estimate.
 The measurement files are in `docs/perf/runs/build-speed-deferred-20261015/`
 (the "deferred run dir" below), `docs/perf/runs/build-speed-final-20261015/`
 and `docs/perf/runs/medium-webapp-20261015/`. The machine for all of them is a
-16 GB Apple silicon Mac, 8 CPUs, go1.26.1.
+a developer workstation (arm64), go1.26.1.
 
 ## Where a build spends its time now
 

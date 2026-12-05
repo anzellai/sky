@@ -4,7 +4,7 @@ A cold build (empty Go cache) of `examples/13-skyshop`, the Stripe-SDK-scale
 FFI example, compared with v0.27.8 after commit `82c74a396` ("go build -p: plan
 the generated FFI package with only the console beside it").
 
-- **Machine**: the 16 GB Apple silicon Mac (8 CPUs) used for the rest of the
+- **Machine**: the developer workstation (arm64) used for the rest of the
   build-speed work, go1.26.1, 2026-10-15. With other work on the machine, the
   available memory read 5.8 to 7 GB.
 - **Compilers**: v0.27.8 (`03d61922f`) and the `perf/stack-release` branch at

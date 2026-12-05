@@ -174,7 +174,7 @@ Three coordinated optimisations on top of the v0.11.0 install pipeline:
 - **Chunked-multi parallelism in `regenMissingBindings`.** Split missing deps into K chunks (`K = SKY_INSTALL_PARALLEL`, default `min(numProcessors, 4)`). Run K inspector subprocesses in parallel, each in multi-mode over its chunk. Each chunk benefits from cross-pkg dedup; chunks themselves run in parallel for wall-clock speedup. Sweet spot when K matches `numProcessors / 2` (each inspector internally uses ~2 threads from Go's loader).
 - **Forward-compat fallback.** A stale in-tree `bin/sky-ffi-inspect` predating the multi-mode upgrade returns a single-pkg JSON object even when given multiple argv args. `runInspectorMulti` detects this (array decode fails + single-object decode succeeds) and falls back to a per-pkg loop. Stale dev binaries don't break `sky install`.
 
-**Skyshop benchmark** (18 Go deps including Stripe SDK + Firebase + Firestore + Google APIs, M1 Mac 8-core, warm Go module cache, cold `.skycache/ffi`):
+**Skyshop benchmark** (18 Go deps including Stripe SDK + Firebase + Firestore + Google APIs, a developer workstation, warm Go module cache, cold `.skycache/ffi`):
 
 | | Wall | User CPU | Sys |
 |---|---|---|---|

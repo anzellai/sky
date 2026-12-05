@@ -2,7 +2,7 @@
 # runone.sh — one (GOMAXPROCS, sessions, block) point of the scaling sweep.
 # usage: runone.sh <gomaxprocs> <sessions> <block> [variant] [suffix]
 set -u
-S=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gmp
+S=<scratch>/gmp
 # The repo this file is committed in, not the worktree it was measured from: an
 # archived harness has to read as wired wherever it is checked out, and this
 # line named a sibling worktree that exists on exactly one machine. Gated by

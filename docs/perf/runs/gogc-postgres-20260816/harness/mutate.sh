@@ -14,7 +14,7 @@
 #
 # A gate that stays green under its own falsifying mutation is not a gate.
 set -u
-WT=/Users/anzel/works/playground/sky-perf-gogc
+WT=<workspace>/sky-perf-gogc
 RT="$WT/runtime-go/rt"
 cd "$WT/runtime-go" || exit 1
 # Absolute, matching every other script in this harness. It was

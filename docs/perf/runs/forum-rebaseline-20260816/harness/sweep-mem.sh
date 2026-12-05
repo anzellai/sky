@@ -20,7 +20,7 @@
 # NOT do at bench timescales, and a 15 s arm establishes what it does when it
 # engages. Reporting only the first would credit an eviction that never ran.
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf
+BASE=<scratch>/forumperf
 
 DSN="${DSN:?set DSN to the postgres session-store URL}"
 SESSIONS="${SESSIONS:-100 300 500}"

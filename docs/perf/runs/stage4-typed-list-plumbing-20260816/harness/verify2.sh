@@ -9,8 +9,8 @@
 #     example this run". A third of the corpus, passing.
 #   * the Playwright e2e needs node_modules, absent in a fresh worktree.
 set -uo pipefail
-WT="${WT:-/Users/anzel/works/playground/sky-stage4}"
-LOGS="${LOGS:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/stage4/verify2}"
+WT="${WT:-<workspace>/sky-stage4}"
+LOGS="${LOGS:-<scratch>/stage4/verify2}"
 mkdir -p "$LOGS"
 source "$WT/scripts/lib/with-timeout.sh"
 SUMMARY="$LOGS/SUMMARY.txt"; : >| "$SUMMARY"

@@ -2,7 +2,7 @@
 goos: darwin
 goarch: arm64
 pkg: hamtproto
-cpu: Apple M1
+cpu: arm64
 BenchmarkSmallInsertNew/map/n=1-8         	 3336374	       108.8 ns/op	     256 B/op	       2 allocs/op
 BenchmarkSmallInsertNew/map/n=4-8         	 2517831	       142.3 ns/op	     256 B/op	       2 allocs/op
 BenchmarkSmallInsertNew/map/n=8-8         	 1558290	       227.0 ns/op	     504 B/op	       4 allocs/op

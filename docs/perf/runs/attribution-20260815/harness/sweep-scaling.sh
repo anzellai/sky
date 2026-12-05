@@ -3,7 +3,7 @@
 # throughput would be flat in GOMAXPROCS regardless of per-interaction cost.
 # Run BOTH targets so Sky.Live's scaling is read against a known-good floor.
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/perfbench
+BASE=<scratch>/perfbench
 OUTROOT="$BASE/runs/scaling"
 mkdir -p "$OUTROOT"
 : >| "$OUTROOT/scaling.tsv"

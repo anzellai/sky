@@ -13,8 +13,8 @@
 # without its conditions.
 set -euo pipefail
 
-WT=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/perfbench/wt
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/perfbench
+WT=<scratch>/perfbench/wt
+BASE=<scratch>/perfbench
 APPDIR="${APPDIR:-$WT/examples/26-ui-showcase}"
 GEN="$BASE/bin/skyliveload"
 

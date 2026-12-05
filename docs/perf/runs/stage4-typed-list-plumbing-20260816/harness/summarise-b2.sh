@@ -21,7 +21,7 @@
 # Both denominators are printed so the artefact stays visible rather than being
 # silently corrected away.
 set -euo pipefail
-S="${S:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/stage4}"
+S="${S:-<scratch>/stage4}"
 printf "run\telements\ttput\tcpu_s\twall_s\tints\tpatch_rate\tobjs_int\tkb_int\tvalid\n"
 for d in "$S"/runs-b2/p*/; do
   n=$(basename "$d")

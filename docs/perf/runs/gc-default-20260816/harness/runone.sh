@@ -20,13 +20,13 @@
 #
 # Usage: runone.sh <tag> <sessions> <binary> [GOGC] [GOMEMLIMIT]
 set -u
-MB=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gcdef
-WT=/Users/anzel/works/sky-wt-gcdefault
-GEN=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc/bin/skyliveload
+MB=<scratch>/gcdef
+WT=<workspace>/sky-wt-gcdefault
+GEN=<scratch>/gogc/bin/skyliveload
 SETUP="$WT/docs/perf/runs/gcp-x86-capacity-20260816/harness/forum-setup.json"
 PGBIN=/opt/homebrew/Cellar/postgresql@14/14.21/bin
 PORT=$(cat "$MB/PORT")
-DATA="/Users/anzel/.skyperf-gcdefault-21919/pgembed"
+DATA="~/.skyperf-gcdefault-21919/pgembed"
 ABORT_RSS_KB=${ABORT_RSS_KB:-5000000}
 RAMP=${RAMP:-20s}; WARMUP=${WARMUP:-8s}; WINDOW=${WINDOW:-45s}
 

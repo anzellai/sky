@@ -119,7 +119,7 @@ A program that reaches any of these is counted, named with the reason
 
 ## The gates
 
-| Gate | Tier | Programs | Budget | Measured (laptop, warm Go cache) |
+| Gate | Tier | Programs | Budget | Measured (developer workstation, warm Go cache) |
 |---|---|---|---|---|
 | `oracle` | T1 (release `gate-t1-2`) | 23 fixtures + 120 generated + 150 corpus = 293 | 900 s | 22 s, 20 Go builds |
 | `oracle-deep` | T3 (nightly `harness-t3`, release `gate-app`) | 23 + 3000 + 450 = 3473 | 2400 s | 135 s, 126 Go builds |

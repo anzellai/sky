@@ -12,7 +12,7 @@ default `GOGC=100`. The D2 migration was therefore not started, and the
 
 Every number below is a line of [`bench.txt`](bench.txt), produced by
 `go test -run XXX -bench . -benchmem -count=1 .` in this directory, once with
-the default `GOGC` and once with `GOGC=400`, on an Apple M-series laptop with
+the default `GOGC` and once with `GOGC=400`, on a developer workstation with
 Go 1.26.1. One run each: treat differences under about 10% as noise.
 
 | Variant | Layout | insert, 1e5 random keys (ns) GOGC 100 / 400 | 1e6 get+insert, 1e5 keys (ns per update) GOGC 100 / 400 |

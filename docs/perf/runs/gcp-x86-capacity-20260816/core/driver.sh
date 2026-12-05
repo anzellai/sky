@@ -2,7 +2,7 @@
 # driver.sh — 3 repeats of the one configuration, app restarted between each.
 # usage: driver.sh <first_rep> <last_rep>
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
+BASE=<scratch>/x86bench
 CORE="$BASE/core"
 # The repo this file is committed in, not the worktree it was measured from: an
 # archived harness has to read as wired wherever it is checked out, and this

@@ -5,7 +5,7 @@
 #
 #   usage: attrib.sh <size>       e.g. attrib.sh p5   /   attrib.sh p60
 set -euo pipefail
-S="${S:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/stage4}"
+S="${S:-<scratch>/stage4}"
 SZ="${1:?usage: attrib.sh p5|p60}"
 REPS="${REPS:-3}"
 

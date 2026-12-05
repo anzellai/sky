@@ -16,7 +16,7 @@
 # Block 1 is therefore the rested-instance number and blocks 2-3 are the
 # sustained one. Reporting the first is what overstates an e2 instance.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
+BASE=<scratch>/x86bench
 TGT="$1"
 export HOLD=90 RAMP=25 WARM=10 THINK=0
 

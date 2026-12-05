@@ -608,7 +608,7 @@ one. `docs/security/README.md` lists every default.
   test mode (`SKY_TEST_MODE` with `SKY_COERCE_REPORT=<file>`). The branches
   that stay lenient, and why, are in
   `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §9.9 (doc 14 §4.1, §4.2
-  and §4.6 floor, touched with the user's authorisation).
+  and §4.6 floor).
 - **A variadic kernel passed as a value runs.** `Task.andThen Http.request`
   (and any first-class use of a Go kernel whose Go form ends in `...any`)
   ended the program with `rt.Coerce: expected a Task, got a function ... that
@@ -1253,9 +1253,9 @@ one. `docs/security/README.md` lists every default.
   failures and the total operations. What is outside the subset (Float
   rendering, `Dict`, effects, FFI, the recursion limit, other kernels) is
   listed in `docs/tooling/oracle.md` and never compared. Gates: `oracle` (T1,
-  release `gate-t1-2`: 293 programs, budget 900 s, 22 s on a laptop) and
+  release `gate-t1-2`: 293 programs, budget 900 s, 22 s on a developer workstation) and
   `oracle-deep` (T3, nightly `harness-t3` and release `gate-app`: 3,473
-  programs, budget 2,400 s, 135 s on a laptop), one assertion per program.
+  programs, budget 2,400 s, 135 s on a developer workstation), one assertion per program.
   Falsifier: `oracle.flip-add` / `oracle-deep.flip-add` turn the first
   `rt.AddInt(` of fixture `add`'s emitted Go into `rt.SubInt(` and rebuild
   it, and the compiled program prints 38 where the oracle says 42. No
@@ -4991,7 +4991,7 @@ The full list, with old and new code, is `docs/migration/v0.29.md`.
   not with the program, and the larger `Std.Db.Store` pushed the warm build
   of the 50-field benchmark app over its peak-RSS budget. Lowering now types
   only the functions reachable from `main`, `config` and the device slots.
-  The emitted Go is unchanged. On an Apple silicon Mac the warm build of that
+  The emitted Go is unchanged. On a developer workstation the warm build of that
   app peaks at about 104 MiB instead of 136 MiB (`web`) and 164 MiB instead
   of 198 MiB (`web:app`), and its lowering phase takes half the time.
 - **Embedded PostgreSQL: a crash no longer leaks a shared-memory segment.**
@@ -5450,7 +5450,7 @@ Phase 5 (browser and device bridges) adds `Std.Ai.Device`; its guide is
 - `examples/75-ai-everywhere`: private notes whose assistant runs on the
   device, with a consent card, a badge that says where each summary was made,
   a server-only Help page and an eval self-check, for every target.
-- Measured on an Apple M-series Mac with 16 GB, the dev model and a 24-step
+- Measured on an Apple silicon developer workstation, the dev model and a 24-step
   MLX adapter, one short question: Chromium WebGPU 0.45 s, Chromium CPU 5.5 s,
   WebKit CPU 6.1 s; the WebGPU answer matched the server's word for word.
 
@@ -5881,7 +5881,7 @@ Phase 5 (browser and device bridges) adds `Std.Ai.Device`; its guide is
   at it and answers questions with it. Its test trains offline with a killed
   first trainer and checks the relaunch, the GGUF adapter, the registry and the
   served name.
-- Measured on an Apple M-series Mac with 16 GB: the native trainer on the
+- Measured on an Apple silicon developer workstation: the native trainer on the
   4-bit dev base (rank 8 on the last 8 layers, q and v, Metal) peaked at
   0.83 GB at 1 × 1024 tokens and 1.75 GB at 4 × 1024 (`docs/ai/train.md`,
   "Measured on a Mac"), and a run killed after its step-8 checkpoint resumed
@@ -6718,7 +6718,7 @@ A hand-written `Util.nullable` or `optionalField` that tests for `null` through 
 
 ### Build speed
 
-A build now reuses what an earlier build compiled, in any directory, and the compiler and the Go toolchain do much less work on a large app. Measured on the `xtask bench-gen` app (Model fields = update arms = N, 8 modules) built with `sky build --target web:app`, v0.27.8 (`03d61922f`) against v0.27.9 (`9a665f22e`, the final commit), on a 16 GB Apple silicon Mac, go1.26.1, median of 3 (`first` is the first of the 3) (`docs/perf/runs/build-speed-head-20261015/`; the v0.27.8 column is the run in `docs/perf/runs/build-speed-final-20261015/`, on the same machine the same day). On a medium production web:app whose `--target web:app` build had taken 25 to 38 min in field timings before this work (an 8-CPU VM, a Mac and a GitHub runner), a build on the same Mac took 21.8 s with peak memory 1.25 GB (a rebuild of unchanged source, `go build` and brotli cache hits; `docs/perf/runs/medium-webapp-20261015/`). The `bench-gen` app:
+A build now reuses what an earlier build compiled, in any directory, and the compiler and the Go toolchain do much less work on a large app. Measured on the `xtask bench-gen` app (Model fields = update arms = N, 8 modules) built with `sky build --target web:app`, v0.27.8 (`03d61922f`) against v0.27.9 (`9a665f22e`, the final commit), on a developer workstation (arm64), go1.26.1, median of 3 (`first` is the first of the 3) (`docs/perf/runs/build-speed-head-20261015/`; the v0.27.8 column is the run in `docs/perf/runs/build-speed-final-20261015/`, on the same machine the same day). On a medium production web:app whose `--target web:app` build had taken 25 to 38 min in field timings before this work (an 8-CPU VM, a Mac and a GitHub runner), a build on the same Mac took 21.8 s with peak memory 1.25 GB (a rebuild of unchanged source, `go build` and brotli cache hits; `docs/perf/runs/medium-webapp-20261015/`). The `bench-gen` app:
 
 | N = 200 | v0.27.8 wall | v0.27.9 wall | v0.27.8 peak RSS | v0.27.9 peak RSS |
 |---|---|---|---|---|
@@ -6836,7 +6836,7 @@ A field report said "many of the toggles/ranges aren't really working" in the Sk
 
 ### Development
 
-- **`scripts/mem-guard.sh` now watches Python.** It killed only compiler tooling at `MEM_GUARD_PROC_MB`, so a runaway Python helper (Xcode's bundled Python 3.9 behind the bare `python3` xcrun shim, process name `Python`) grew to 6.4 GB on a 16 GB Mac unnoticed. `Python`, `python`, `python3` and `python3.N` are now in the always-kill tier, matched on the basename of the full process path (`…/Python.app/Contents/MacOS/Python`). `node` and `claude` stay in the 10 GB panic tier. `scripts/test-mem-guard.sh` also exited 1 after printing `GATE PASS`: its exit trap's `kill` of the already-reaped watchdog failed under `set -e`. It now exits 0 on a pass. (`scripts/mem-guard.sh` `ALWAYS_KILL_RE`; `scripts/test-mem-guard.sh`, 37 assertions.)
+- **`scripts/mem-guard.sh` now watches Python.** It killed only compiler tooling at `MEM_GUARD_PROC_MB`, so a runaway Python helper (Xcode's bundled Python 3.9 behind the bare `python3` xcrun shim, process name `Python`) grew to 6.4 GB unnoticed. `Python`, `python`, `python3` and `python3.N` are now in the always-kill tier, matched on the basename of the full process path (`…/Python.app/Contents/MacOS/Python`). `node` and `claude` stay in the 10 GB panic tier. `scripts/test-mem-guard.sh` also exited 1 after printing `GATE PASS`: its exit trap's `kill` of the already-reaped watchdog failed under `set -e`. It now exits 0 on a pass. (`scripts/mem-guard.sh` `ALWAYS_KILL_RE`; `scripts/test-mem-guard.sh`, 37 assertions.)
 
 ## v0.27.6 — A Sky.Spa client resumes after a freeze without an error (2026-10-06)
 

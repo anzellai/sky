@@ -21,7 +21,7 @@
   "generator_possibly_saturated": false,
   "valid": false,
   "invalid_reason": "no interaction produced a single patch: the server never ran the diff path, so this measures an empty exchange",
-  "host": "Macmini",
+  "host": "workstation",
   "gomaxprocs": 8,
   "started_at": "2026-08-15T18:41:17Z"
 }

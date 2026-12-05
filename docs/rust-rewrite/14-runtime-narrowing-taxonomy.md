@@ -1135,8 +1135,8 @@ The branches that stay lenient, with the reason, and counted:
 - **Origin:** R4 / R3 (§4.1, Go FFI return and argument values narrowed by
   `rt.Coerce`), the wire decoders (§4.2: `Db.query` rows, JSON objects,
   session values rebuilt by `narrowMapToStruct`), and R10 / R11 (§4.6: the
-  open-row `rt.Field` read). All are floor; the user authorised touching them
-  for this change (2026-12-02, `CLAUDE.md` §0.3 rule 5).
+  open-row `rt.Field` read). All are floor, touched for this change under
+  `CLAUDE.md` §0.3 rule 5.
 - **Lever:** none from §5. Like §9.8 this is a soundness fix: no emission
   changes, and the narrowing that stays now fails loudly instead of answering
   a wrong value.

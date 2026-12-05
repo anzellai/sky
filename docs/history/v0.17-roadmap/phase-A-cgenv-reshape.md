@@ -926,7 +926,7 @@ infra). Both are off-the-table for Phase A's scope.
 
 > You are an INDEPENDENT adversarial Judge verifying whether Phase
 > A of the v0.17 architectural close has 100% achieved its target
-> on the Sky compiler at `/Users/anzel/works/playground/sky`,
+> on the Sky compiler at `<repo>`,
 > branch `feat/v0.17-fully-typed-codegen` @ `<SHA>`.
 >
 > The target is criterion #3 of `.claude/AUTONOMOUS_GOAL.md`,

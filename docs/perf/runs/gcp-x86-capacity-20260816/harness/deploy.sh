@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
+BASE=<scratch>/x86bench
 # The repo this file is committed in, not the worktree it was measured from: an
 # archived harness has to read as wired wherever it is checked out, and this
 # line named a sibling worktree that exists on exactly one machine. Gated by
@@ -36,7 +36,7 @@ push_target() {
 
 push_gen() {
   with_timeout 900 gcloud compute scp "$BASE/bin/skyliveload-linux-amd64.gz" \
-      /Users/anzel/works/playground/sky/docs/perf/runs/forum-rebaseline-20260816/harness/forum-setup.json \
+      <repo>/docs/perf/runs/forum-rebaseline-20260816/harness/forum-setup.json \
       skyperf-gen:/tmp/ --project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a >/dev/null || return 1
   with_timeout 300 gcloud compute ssh skyperf-gen --project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a --command \
     'set -e

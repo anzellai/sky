@@ -9,9 +9,9 @@
 # both arms equally rather than on whichever went second.
 set -uo pipefail
 
-S=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/hofdispatch
-GEN=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/perfbench/bin/skyliveload
-APPDIR=/Users/anzel/works/playground/sky/.claude/worktrees/hof-dispatch/examples/26-ui-showcase
+S=<scratch>/hofdispatch
+GEN=<scratch>/perfbench/bin/skyliveload
+APPDIR=<repo>/.claude/worktrees/hof-dispatch/examples/26-ui-showcase
 PORT=8537
 SESSIONS="${SESSIONS:-25}"
 DUR="${DUR:-20s}"

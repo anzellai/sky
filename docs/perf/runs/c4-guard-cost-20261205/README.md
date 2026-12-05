@@ -23,7 +23,7 @@ the callee differs:
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 27.0.1, arm64 |
+| Host | a developer workstation (arm64) |
 | Go | go1.27.3 darwin/arm64 |
 | Tree | `fix/v0326-security` (v0.32.6 release branch), 2026-12-05 |
 | Method | `go test -run XXX -bench HOF -count 5 .` in the emitted `sky-out/` |

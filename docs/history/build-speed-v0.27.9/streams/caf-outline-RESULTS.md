@@ -1,7 +1,7 @@
 # Stream D: CAF initialiser outlining (branch perf/caf-outline)
 
 Commit 29a89f46a on perf/caf-outline (base perf/build-speed 3feaa1c38).
-Machine: 16 GB Apple Silicon Mac, go1.26.1. GOCACHE=$HOME/.sky/go-build.
+Machine: a developer workstation (arm64), go1.26.1. GOCACHE=$HOME/.sky/go-build.
 base = sky-out/sky built at 3feaa1c38. new = sky-out/sky built from 29a89f46a.
 Raw rows: results.tsv. Logs: logs-*, ex-*, fe-*.
 

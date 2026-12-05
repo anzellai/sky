@@ -5,7 +5,7 @@
 # correct for. This one waits for load < 3.0 and re-checks between every arm,
 # so an arm never starts into someone else's build.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
+BASE=<scratch>/gogc
 wait_quiet() {
   for _ in $(seq 1 120); do
     l=$(uptime | sed -E 's/.*load averages?: ([0-9.]+).*/\1/')

@@ -14,12 +14,12 @@
 #
 # Usage: lockrun.sh <tag> <app-binary> <sessions> [gomaxprocs]
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
-WT=/Users/anzel/works/playground/sky-perf-gogc
+BASE=<scratch>/gogc
+WT=<workspace>/sky-perf-gogc
 GEN="$BASE/bin/skyliveload"
 SETUP="$WT/docs/perf/runs/gcp-x86-capacity-20260816/harness/forum-setup.json"
 PGBIN=/opt/homebrew/Cellar/postgresql@14/14.21/bin
-DATA=/Users/anzel/.skyperf-gogc/pgembed
+DATA=~/.skyperf-gogc/pgembed
 PORT=8542
 PROBE=127.0.0.1:6577
 

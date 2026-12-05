@@ -1,6 +1,6 @@
 # Stream G: run the front end once per Sky.Spa build
 
-Machine: 16 GB Mac. Release builds. Median of 3 warm runs. Parent = the `sky build`
+Machine: a developer workstation. Release builds. Median of 3 warm runs. Parent = the `sky build`
 process (its own SKY_TIMINGS table). base = perf/build-speed HEAD c4d17f467.
 
 ## Whole build, N=200

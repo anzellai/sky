@@ -484,7 +484,7 @@ Reported per the brief; no fix attempted.
 
 Named rather than left to be assumed covered.
 
-* **No GCE / x86 arm.** Everything is one Apple M1. The e2-small capacity
+* **No GCE / x86 arm.** Everything is one arm64 developer workstation. The e2-small capacity
   statement in §7 carries an INFERRED 30% memory adjustment from
   `../../skylive-remote-validation.md` and no CPU adjustment at all. The
   interaction is 5× cheaper than the figure the existing e2-small guidance

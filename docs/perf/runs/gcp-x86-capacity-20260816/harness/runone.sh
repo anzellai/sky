@@ -7,7 +7,7 @@
 # an internal ~0.2 ms hop rather than the ~111 ms UK->us-central1 RTT that
 # every earlier remote run in this corpus carried in its latency columns.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
+BASE=<scratch>/x86bench
 # The repo this file is committed in, not the worktree it was measured from: an
 # archived harness has to read as wired wherever it is checked out, and this
 # line named a sibling worktree that exists on exactly one machine. Gated by
