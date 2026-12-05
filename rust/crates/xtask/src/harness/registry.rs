@@ -626,17 +626,6 @@ pub static GATES: &[Gate] = &[
         summary: "sky fuzz --forge: forged read-sets from signed-out and low-privilege sessions on every /_rpc route",
         mutations: Mutations::new(&[
             Mutation {
-                id: "spa-forge.guard-removed",
-                description: "make the spa-forge fixture's guard let a signed-out session through; \
-                              AddNote and LoadMine then reach the database for a signed-out caller, \
-                              so the forge must go red",
-                kind: MutationKind::ReplaceOnce {
-                    path: "rust/crates/sky/tests/fixtures/spa-forge/src/Main.sky",
-                    from: "        Nothing ->\n            Err Error.permissionDenied",
-                    to: "        Nothing ->\n            Ok ()",
-                },
-            },
-            Mutation {
                 id: "spa-forge.tag-mac-ignored",
                 description: "make the Sky.Spa signed-value check accept any tag of the right \
                               source (v0.33.0 P1); a forged value under a valid tag then passes \
@@ -649,14 +638,14 @@ pub static GATES: &[Gate] = &[
             },
             Mutation {
                 id: "spa-forge.witness-ignored",
-                description: "make the Sky.Spa signed-value check pass a value with no root \
-                              (v0.33.0 P2): a Msg argument sent with no membership witness \
-                              then passes, so spa-idor's Delete of an id in no element of \
-                              its list runs and the forge must go red",
+                description: "make the Sky.Spa signed-value check read a Msg argument sent with \
+                              no membership witness as a member of init's list (v0.33.0 P2): \
+                              spa-idor's Delete of an id in no element of its list then runs on \
+                              a fresh page, so the forge must go red",
                 kind: MutationKind::ReplaceOnce {
                     path: "runtime-go/rt/spa_trust.go",
-                    from: "\t\tif !e.rootOK {",
-                    to: "\t\tif false && !e.rootOK {",
+                    from: "\t\te := spaCheckEntry{id: uint16(id)}\n",
+                    to: "\t\te := spaCheckEntry{id: uint16(id)}\n\t\tif len(f) > 2 && f[1] == \"-\" {\n\t\t\tf[1] = f[2]\n\t\t}\n",
                 },
             },
             Mutation {

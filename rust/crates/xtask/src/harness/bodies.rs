@@ -5376,15 +5376,19 @@ pub fn oracle_deep(ctx: &GateCtx) -> GateOutcome {
 /// session (62-app-notes: 4 routes x the signed-out caller x 3 rounds;
 /// 61-app-kanban has no server route), and the signed-value fixture (v0.33.0
 /// P1: 4 routes x 2 callers x 3 rounds, the genuine call of each of its 2
-/// signed fields, and 10 tag mutations, each refused).
+/// signed fields, and 10 tag mutations, each refused), and the IDOR fixture
+/// (v0.33.0 P2: its routes from the signed-out caller, its signed values'
+/// tag mutations, and the reach checks: an unsent Msg, a Delete id with no
+/// witness and with a forged one, and three values outside a literal set,
+/// one of them another constructor of its type).
 pub const SPA_FORGE_PROJECTS: &[(&str, u64)] = &[
     ("rust/crates/sky/tests/fixtures/spa-forge", 18),
     ("examples/61-app-kanban", 0),
     ("examples/62-app-notes", 12),
     ("rust/crates/sky/tests/fixtures/spa-signed-forge", 36),
-    ("rust/crates/sky/tests/fixtures/spa-idor", 0),
+    ("rust/crates/sky/tests/fixtures/spa-idor", 48),
 ];
-pub const SPA_FORGE_EXPECTED: u64 = 66;
+pub const SPA_FORGE_EXPECTED: u64 = 114;
 
 /// `sky fuzz --target web:app --forge` over [`SPA_FORGE_PROJECTS`]. Each
 /// project is copied to a fresh directory under `rust/target` and built from a

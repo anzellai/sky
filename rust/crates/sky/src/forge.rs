@@ -72,6 +72,11 @@ pub struct Facts {
     pub members: Vec<(String, String)>,
     pub literals: Vec<(String, String)>,
     pub unrendered: Vec<String>,
+    /// v0.33.0 P2: per literal-set argument, the literals the view sends
+    /// (as the report names them), and the JSON of each other constructor
+    /// of the same type, which the page never sends.
+    pub literal_values: BTreeMap<(String, String), Vec<String>>,
+    pub literal_outside: BTreeMap<(String, String), Vec<String>>,
 }
 
 fn list_after(line: &str, label: &str) -> Option<Vec<String>> {
@@ -143,6 +148,13 @@ pub fn parse_trust(text: &str) -> Facts {
                     if section == "members" {
                         f.members.push(entry);
                     } else {
+                        // "  Pick argument 0 (t): Help, Home"
+                        if let Some((_, vals)) = t.split_once("): ") {
+                            f.literal_values.insert(
+                                entry.clone(),
+                                vals.split(',').map(|v| v.trim().to_string()).collect(),
+                            );
+                        }
                         f.literals.push(entry);
                     }
                 }
@@ -366,6 +378,94 @@ fn exchange(
         page,
         tags,
     })
+}
+
+/// The `.sky` sources under `dir`, as text.
+fn sky_sources(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "sky") {
+                if let Ok(t) = std::fs::read_to_string(&p) {
+                    out.push(t);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The constructors of each custom type the sources declare (`type T = A |
+/// B x | C`), nullary ones only.
+fn nullary_ctors(sources: &[String]) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for src in sources {
+        let lines: Vec<&str> = src.lines().collect();
+        let mut i = 0;
+        while i < lines.len() {
+            let l = lines[i];
+            if l.starts_with("type ") && !l.starts_with("type alias ") {
+                let mut text = l.to_string();
+                let mut j = i + 1;
+                while j < lines.len() && (lines[j].starts_with(' ') || lines[j].is_empty()) {
+                    text.push(' ');
+                    text.push_str(lines[j]);
+                    j += 1;
+                }
+                if let Some((_, alts)) = text.split_once('=') {
+                    let ctors: Vec<String> = alts
+                        .split('|')
+                        .map(|a| a.split_whitespace().collect::<Vec<_>>())
+                        .filter(|w| w.len() == 1)
+                        .map(|w| w[0].to_string())
+                        .collect();
+                    if !ctors.is_empty() {
+                        out.push(ctors);
+                    }
+                }
+                i = j;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Per literal-set argument whose literals are constructors of one type: the
+/// JSON of that type's other nullary constructors (`"Admin"` for a view that
+/// sends `Pick Home` and `Pick Help`). The page never sends them, and they
+/// decode, so only the literal-set check can refuse them.
+fn literal_outside(facts: &Facts, sources: &[String]) -> BTreeMap<(String, String), Vec<String>> {
+    let types = nullary_ctors(sources);
+    let mut out = BTreeMap::new();
+    for (key, vals) in &facts.literal_values {
+        let names: Vec<&str> = vals
+            .iter()
+            .map(|v| v.rsplit('.').next().unwrap_or(v))
+            .collect();
+        if let Some(ctors) = types
+            .iter()
+            .find(|cs| names.iter().all(|n| cs.iter().any(|c| c == n)))
+        {
+            let others: Vec<String> = ctors
+                .iter()
+                .filter(|c| !names.contains(&c.as_str()))
+                .map(|c| serde_json::Value::String(c.clone()).to_string())
+                .collect();
+            if !others.is_empty() {
+                out.insert(key.clone(), others);
+            }
+        }
+    }
+    out
 }
 
 /// The values the caller's page holds, its page loaded first when it has none
@@ -593,6 +693,7 @@ pub fn run(
         .map_err(|e| format!("read the split's Shared.sky: {e}"))?;
     let mut facts = parse_trust(&trust);
     facts.requests = parse_requests(&shared);
+    facts.literal_outside = literal_outside(&facts, &sky_sources(&split.join("backend/src")));
 
     let run_dir = std::env::temp_dir().join(format!("sky-forge-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&run_dir);
@@ -975,7 +1076,15 @@ fn reach_checks(
         }
     }
     for (c, a) in &facts.literals {
-        for v in ["\"SkyForgeNotALiteral\"", "987654"] {
+        let mut values: Vec<String> = vec!["\"SkyForgeNotALiteral\"".into(), "987654".into()];
+        values.extend(
+            facts
+                .literal_outside
+                .get(&(c.clone(), a.clone()))
+                .cloned()
+                .unwrap_or_default(),
+        );
+        for v in &values {
             if let Some(b) = body(c, Some((a, v)), None) {
                 cases.push((
                     c.clone(),
@@ -1464,6 +1573,14 @@ Model fields shipped to the browser (the seed, the saved model and the RPC answe
         assert_eq!(f.literals, vec![("Pick".to_string(), "t".to_string())]);
         assert_eq!(f.unrendered, vec!["Wipe".to_string()]);
         assert_eq!(f.signed.get("notes"), Some(&2));
+        // A literal set of constructors: the type's other nullary
+        // constructors are values the page never sends.
+        let src = "module Main exposing (main)\n\ntype Tab\n    = Home\n    | Help\n    | Admin\n    | Open Int\n\n\ntype alias Note =\n    { id : Int }\n".to_string();
+        let out = literal_outside(&f, &[src]);
+        assert_eq!(
+            out.get(&("Pick".to_string(), "t".to_string())),
+            Some(&vec!["\"Admin\"".to_string()])
+        );
     }
 
     #[test]
