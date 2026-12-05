@@ -100,26 +100,41 @@ func SubInt(a, b int) int {
 	return c
 }
 
-// MulInt is the checked Int `a * b`. Two operands in the 32-bit range cannot
-// overflow, which is the inlined fast path; anything else goes to mulIntWide.
+// MulInt is the checked Int `a * b`. On a 64-bit target two operands in the
+// 32-bit range cannot overflow, which is the inlined fast path; anything else
+// goes to mulIntWide. On a 32-bit target (Go's int is 32 bits there) the
+// 64-bit product is exact and must fit an int. The arithmetic is written in
+// int64 so the file compiles for every GOARCH (v0.32.6 wrote `a+0x80000000`,
+// which does not compile where int is 32 bits).
 func MulInt(a, b int) int {
-	if uint64(a+0x80000000)|uint64(b+0x80000000) < 1<<32 {
-		return a * b
+	if intIs64 {
+		if uint64(int64(a)+0x80000000)|uint64(int64(b)+0x80000000) < 1<<32 {
+			return a * b
+		}
+		return mulIntWide(a, b)
 	}
-	return mulIntWide(a, b)
+	p := int64(a) * int64(b)
+	if p != int64(int(p)) {
+		intOverflow("*", a, b)
+	}
+	return int(p)
 }
 
-// mulIntWide is MulInt past the 32-bit range: the 128-bit product's high word
-// must be the sign extension of its low word.
+// intIs64 is true where Go's int has 64 bits.
+const intIs64 = ^uint(0)>>63 == 1
+
+// mulIntWide is MulInt past the 32-bit range on a 64-bit target: the 128-bit
+// product's high word must be the sign extension of its low word.
 func mulIntWide(a, b int) int {
-	hi, lo := bits.Mul64(uint64(a), uint64(b))
-	// The signed high word: subtract b when a < 0 and a when b < 0 (a>>63 is
-	// all ones exactly when a is negative), with no branch.
-	hi -= uint64(a>>63)&uint64(b) + uint64(b>>63)&uint64(a)
+	x, y := int64(a), int64(b)
+	hi, lo := bits.Mul64(uint64(x), uint64(y))
+	// The signed high word: subtract y when x < 0 and x when y < 0 (x>>63 is
+	// all ones exactly when x is negative), with no branch.
+	hi -= uint64(x>>63)&uint64(y) + uint64(y>>63)&uint64(x)
 	if hi != uint64(int64(lo)>>63) {
 		intOverflow("*", a, b)
 	}
-	return int(lo)
+	return int(int64(lo))
 }
 
 // NegInt is the checked Int `-a`: -minInt has no Int.
