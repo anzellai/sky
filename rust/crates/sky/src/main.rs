@@ -276,7 +276,7 @@ fn take_go_build_flags(
 /// user set one (`sky build --check-budget N`), else nothing, so the leg uses
 /// the default as the parent does. Without it a leg re-checked the split
 /// source with the default budget, so a raised budget the parent accepted
-/// still failed `[E2017]` in a leg (v0.32.6 P4 follow-up).
+/// still failed `[E2017]` in a leg (v0.33.0 P4 follow-up).
 fn check_budget_leg_args(budget: u64) -> Vec<String> {
     if budget == ty::DEFAULT_STEP_BUDGET {
         Vec::new()
@@ -381,7 +381,7 @@ fn dispatch(args: &[String]) -> ExitCode {
         Some("doctor") => cmd_doctor(&args[1..]),
         Some("upgrade-claude") => cmd_upgrade_claude(&args[1..]),
         Some("verify") => cmd_verify(&args[1..]),
-        // v0.32.6 P1b: known vulnerabilities in the app's generated Go.
+        // v0.33.0 P1b: known vulnerabilities in the app's generated Go.
         Some("audit") => audit::cmd_audit(&args[1..]),
         // Bundled-app verbs: build + spawn a bundled Sky/Go app from the repo
         // tree (`console`/`console-serve`/`doc --serve`/`doc --tui`).
@@ -2250,9 +2250,16 @@ fn std_app_user_errors_with(
     let front = if lower {
         project::front_half_errors(repo_root, project_dir, entry_module.as_deref())
     } else {
-        project::front_half_checked(repo_root, project_dir, entry_module.as_deref())
-            .err()
-            .unwrap_or_default()
+        match project::front_half_checked(repo_root, project_dir, entry_module.as_deref()) {
+            Ok(loaded) => {
+                // A split build builds only the generated legs, which the
+                // credential lint skips: the app's own warnings print here,
+                // once.
+                print_app_credential_warnings(&loaded);
+                Vec::new()
+            }
+            Err(front) => front,
+        }
     };
     if front.is_empty() {
         return false;
@@ -2522,7 +2529,7 @@ struct AppFields {
     /// Carried into a `spaPersistExclude_` binding the client config chain
     /// passes to `Spa.withPersistExcludeFields`.
     persist_exclude: Option<String>,
-    /// The v0.32.6 security builders (`App.withMaxBody`, `withHsts`,
+    /// The v0.33.0 security builders (`App.withMaxBody`, `withHsts`,
     /// `withCsp`, `withSession`, … — [`SPA_SECURITY_BUILDERS`]), each as one
     /// `App.<builder> <arg>` step in source order. Carried into the
     /// `spaServerConfig_` boot task as `App.applySecurity (\a -> a |> …)`, so
@@ -2576,7 +2583,7 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withSessionLifetime",
     "withAdmission",
     "withPersistExclude",
-    // The v0.32.6 security builders (SPA_SECURITY_BUILDERS).
+    // The v0.33.0 security builders (SPA_SECURITY_BUILDERS).
     "withMaxBody",
     "withMaxUpload",
     "withTrustedProxies",
@@ -2597,7 +2604,7 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withSessionState",
 ];
 
-/// The `Std.App` security builders (v0.32.6). Each is carried verbatim into
+/// The `Std.App` security builders (v0.33.0). Each is carried verbatim into
 /// the backend's `App.applySecurity` boot step ([`AppFields::security_steps`]).
 /// `withRpcErrorDetail` takes no argument besides the app; the others take one.
 const SPA_SECURITY_BUILDERS: &[&str] = &[
@@ -3701,7 +3708,7 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
     if let Some(p) = &fields.admission {
         boot_steps.push(format!("{aq}.applyAdmission {p}"));
     }
-    // The v0.32.6 security builders join it too: the backend applies them, in
+    // The v0.33.0 security builders join it too: the backend applies them, in
     // source order, to an empty app and installs what they set.
     if !fields.security_steps.is_empty() {
         boot_steps.push(format!(
@@ -6518,7 +6525,10 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
             &project_dir,
             entry_module_name(file).as_deref(),
         ) {
-            Ok(loaded) => loaded,
+            Ok(loaded) => {
+                print_app_credential_warnings(&loaded);
+                loaded
+            }
             Err(front) => {
                 for d in &front {
                     json_out::diagnostic(d);
@@ -6704,6 +6714,18 @@ fn print_notes(diags: &[project::diagnostics::Reported]) {
     for d in diags.iter().filter(|d| d.severity == Severity::Info) {
         eprintln!("\n{}\n", d.rendered);
     }
+}
+
+/// The `[E2021]` warnings of a Sky.Spa app's own modules (a `web:app` entry,
+/// direct or through `Std.App`). The build checks the app, then builds only
+/// the generated legs, which the lint skips, so they print here, once, in both
+/// output modes.
+fn print_app_credential_warnings(loaded: &project::LoadedProgram) {
+    let diags = loaded.credential_warnings();
+    for d in diags {
+        json_out::diagnostic(d);
+    }
+    print_notes(diags);
 }
 
 /// The front end's warnings and notes, printed by an image that hands its
@@ -18480,7 +18502,7 @@ fn run_all_checks(root: &Path) -> Vec<Finding> {
     out
 }
 
-/// v0.32.6 P1b: the last `sky audit` of the current build
+/// v0.33.0 P1b: the last `sky audit` of the current build
 /// (`sky-out/sky-audit.json`), read offline. Nothing to say with no build or
 /// no audit yet (`sky verify` runs it).
 fn check_audit(root: &Path) -> Vec<Finding> {
@@ -19294,7 +19316,7 @@ fn single_project_target(cwd: &Path, target: Option<&str>) -> Option<PathBuf> {
     }
 }
 
-/// How `sky verify` runs its audit step (v0.32.6 P1b).
+/// How `sky verify` runs its audit step (v0.33.0 P1b).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum VerifyAudit {
     Run,
@@ -19397,7 +19419,7 @@ fn verify_project_gate(
     //    it fails the gate here, before a deploy.
     run_verify_stores(dir, &mut failed);
 
-    // 4. audit — govulncheck + OSV over the Go the build generated (v0.32.6
+    // 4. audit — govulncheck + OSV over the Go the build generated (v0.33.0
     //    P1b). A vulnerable app, a Go toolchain with a known standard-library
     //    advisory, or an audit that could not check fails the step.
     if built {
@@ -22192,7 +22214,7 @@ echo key > "$ks"
     }
 
     /// A budget the user set reaches both Sky.Spa child legs; the default
-    /// adds no flag (v0.32.6 P4 follow-up).
+    /// adds no flag (v0.33.0 P4 follow-up).
     #[test]
     fn the_check_budget_reaches_the_spa_legs() {
         assert!(check_budget_leg_args(ty::DEFAULT_STEP_BUDGET).is_empty());
