@@ -11,6 +11,8 @@
 //   signin   Log in (a signed session), the page loads again signed in
 //   load     Load lists the user's own notes (1 and 2, never 4242)
 //   own      the page's Delete of an own note sends a witness and is 200
+//   route tags  the Delete request carries only the tags of the sources
+//            Delete checks (the page's sky-tag-routes table)
 //   forged   the same request (its token, tags and genuine witness) with the
 //            id of another user's note (4242) is refused 400
 //   nowit    a Delete of 4242 with no witness is refused 400
@@ -113,6 +115,17 @@ async function scenario(browserName, url) {
     check(`${tag} own`, log === "deleted 2" && del.endsWith(" 200"), `${JSON.stringify(log)} ${del}`);
     const wit = deleteReq ? JSON.parse(deleteReq.body || "{}") : {};
     check(`${tag} witness`, typeof wit.spaWit_ === "string" && wit.spaWit_.length > 0, (deleteReq?.body || "none").slice(0, 120));
+
+    // The page sends a route only the tags of the sources it checks
+    // (`<meta name="sky-tag-routes">`): Delete checks the notes list only.
+    const table = await page.evaluate(() => document.querySelector('meta[name="sky-tag-routes"]')?.content || "");
+    const ids = ((table.split(";").find((e) => e.startsWith("Delete=")) || "Delete=").slice(7)).split(".").filter(Boolean);
+    const sent = (deleteReq?.headers["x-sky-tags"] || "").split(",").filter(Boolean).map((t) => t.split(".")[0]);
+    check(
+      `${tag} route tags`,
+      ids.length > 0 && sent.length > 0 && sent.every((id) => ids.includes(id)),
+      JSON.stringify({ table, sent }),
+    );
 
     const honest = [...answers];
     // Forged: the page's own request (token, tags, genuine witness), with the
