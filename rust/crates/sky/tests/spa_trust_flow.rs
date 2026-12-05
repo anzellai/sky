@@ -1,4 +1,4 @@
-//! v0.32.6 P10b: the Sky.Spa authorisation and taint gates
+//! v0.33.0 P10b: the Sky.Spa authorisation and taint gates
 //! (docs/skyspa/auto-split.md §7) and the trust report.
 //!
 //! * A callable server arm that reaches the database, a server secret,
@@ -124,7 +124,7 @@ fn app(arms: &[&str], extra: &str) -> String {
         ),
         (
             "SendInvite",
-            "        SendInvite ->\n            ( model, Cmd.perform (Email.send (Email.Resend \"key\") (Email.defaultMessage { from = \"a@example.test\", to = [ model.draft ], subject = \"Hi\" })) InviteSent )\n\n        InviteSent _ ->\n            ( model, Cmd.none )\n",
+            "        SendInvite ->\n            ( model, Cmd.perform (Email.send (Email.Resend (Secret.fromEnv \"RESEND_API_KEY\")) (Email.defaultMessage { from = \"a@example.test\", to = [ model.draft ], subject = \"Hi\" })) InviteSent )\n\n        InviteSent _ ->\n            ( model, Cmd.none )\n",
         ),
         (
             "Save",
@@ -148,6 +148,7 @@ import Sky.Core.Http as Http
 import Sky.Core.System as System
 import Std.App as App
 import Std.Cmd as Cmd
+import Sky.Core.Secret as Secret
 import Std.Email as Email
 import Std.Sub as Sub
 import Std.Ui as Ui exposing (Element)
@@ -246,7 +247,7 @@ fn an_unguarded_http_arm_fails_naming_the_msg_the_effect_and_both_fixes() {
     assert!(t.contains("|> App.withPublicRpc [ \"Fetch\" ]"), "{t}");
 }
 
-/// v0.32.6 P1b part A1: server files are a guarded effect, like the
+/// v0.33.0 P1b part A1: server files are a guarded effect, like the
 /// database. Before, an unguarded arm that read or wrote a server file built
 /// with no error: any client could call it.
 #[test]
@@ -275,7 +276,7 @@ fn an_unguarded_file_arm_fails_and_a_guard_or_public_listing_builds() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// v0.32.6: the gate guarded a fixed list of families, so an arm that sends
+/// v0.33.0: the gate guarded a fixed list of families, so an arm that sends
 /// email (or starts a process, publishes, writes the cache, …) built with no
 /// guard and any client could make the server send mail. Every server effect
 /// family is now guarded unless it is a listed exemption.
@@ -528,7 +529,7 @@ fn a_field_of_the_session_type_is_an_identity_and_another_record_is_not() {
 }
 
 /// A session that only a client arm writes is not signed into the cookie: the
-/// backend reads it from the request. Before v0.32.6 P15b the report said
+/// backend reads it from the request. Before v0.33.0 P15b the report said
 /// "read from the signed cookie" and the guard trusted a forged `user`
 /// (found by `sky fuzz --forge`). The split now refuses the declaration.
 #[test]

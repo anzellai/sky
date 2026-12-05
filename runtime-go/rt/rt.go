@@ -496,7 +496,7 @@ func MaybeCoerce[A any](src any) SkyMaybe[A] {
 		}
 		return Nothing[A]()
 	}
-	// Strict (v0.32.6 P13): a value that is not a Maybe is not Nothing. It
+	// Strict (v0.33.0 P13): a value that is not a Maybe is not Nothing. It
 	// used to answer Nothing for any other value, so a wrong shape (an Ok,
 	// a bare value) read as absent. In the test-mode count-only report it
 	// still answers Nothing.
@@ -534,7 +534,7 @@ func reflectMaybeFields(src any) (tag int64, justField reflect.Value, found bool
 func coerceInner[T any](v any) T {
 	if v == nil {
 		var zero T
-		// Strict (v0.32.6 P13): nil is the answer only where it IS T's
+		// Strict (v0.33.0 P13): nil is the answer only where it IS T's
 		// zero (or Unit); for a Maybe it is Nothing (the zero SkyMaybe is
 		// `Just` of the zero value), and for any other T it is refused.
 		if r, ok := coerceInnerNil(reflect.TypeOf((*T)(nil)).Elem()); ok {
@@ -612,7 +612,7 @@ func coerceInnerSlow(v any, z any) any {
 						if innerField.IsValid() {
 							// v0.13 Stage 1 recursive narrowing for nested
 							// containers + func types (`Maybe (Maybe (Int ->
-							// Int))`), strict since v0.32.6 P13.
+							// Int))`), strict since v0.33.0 P13.
 							setContainerPayload(innerField, justField.Interface(), zt.String(), "Just")
 						}
 					}
@@ -814,7 +814,7 @@ func narrowMapToStruct(src reflect.Value, targetTy reflect.Type) reflect.Value {
 	if src.IsValid() && src.Type() == formFieldsType {
 		return mustDecodeFormRecord(src.Interface().(FormFields), targetTy)
 	}
-	// Strict (v0.32.6 P13, doc 14 §9.9): a missing or null key is Nothing for
+	// Strict (v0.33.0 P13, doc 14 §9.9): a missing or null key is Nothing for
 	// a Maybe field and a classified CoerceFailure naming the field for any
 	// other field, and a value that does not narrow fails the same way. It
 	// used to leave the field at its Go zero, and the zero SkyMaybe is
@@ -1052,7 +1052,7 @@ func narrowReflectValue(src reflect.Value, target reflect.Type) reflect.Value {
 		}
 	}
 	if target.Kind() == reflect.String {
-		// Strict (v0.32.6 P13): a value that is not a string is not
+		// Strict (v0.33.0 P13): a value that is not a string is not
 		// rendered with %v into a String slot (it used to be, so an Int,
 		// a record or a Maybe read as its Go print form).
 		coerceRefuse(coerceStringify, target.String(), "", src.Interface(), "the value is not a string")
@@ -1101,7 +1101,7 @@ func narrowStructToStruct(src reflect.Value, target reflect.Type) (reflect.Value
 	if matched == 0 {
 		return reflect.Value{}, false
 	}
-	// Strict (v0.32.6 P13, doc 14 §9.9): every target field must be in the
+	// Strict (v0.33.0 P13, doc 14 §9.9): every target field must be in the
 	// source. A missing field, a nil for a field that is not a Maybe and
 	// whose zero is not nil, or a value that does not narrow is a classified
 	// CoerceFailure naming the field. They used to be left at the Go zero
@@ -1176,7 +1176,7 @@ func narrowTupleStruct(src reflect.Value, target reflect.Type) (reflect.Value, b
 		}
 		if !sub.IsValid() {
 			// A nil element: Nothing for a Maybe slot, kept where nil is
-			// the zero, refused otherwise (v0.32.6 P13).
+			// the zero, refused otherwise (v0.33.0 P13).
 			narrowTupleField(dstF, sub, target.String(), i)
 			continue
 		}
@@ -1234,7 +1234,7 @@ func narrowSkyContainer(src reflect.Value, target reflect.Type) (reflect.Value, 
 	// Propagate per-field values, narrowing each. We iterate over the
 	// TARGET's fields so extra source fields (e.g. SkyName) are copied
 	// only when the target has a matching slot.
-	// Strict (v0.32.6 P13): the payload of the variant the tag names (the
+	// Strict (v0.33.0 P13): the payload of the variant the tag names (the
 	// JustValue of a Just, the OkValue of an Ok, the ErrValue of an Err)
 	// must narrow, and a nil payload is accepted only where nil is the
 	// slot's zero. The other variant's slot is left at its zero.
@@ -1296,7 +1296,7 @@ func coerceMapValue(src reflect.Value, target reflect.Type) reflect.Value {
 			if k.Type().ConvertibleTo(keyT) && safeReflectConvert(k.Kind(), keyT.Kind()) {
 				k = convertValue(k, keyT)
 			} else {
-				// Strict (v0.32.6 P13): an entry is never dropped.
+				// Strict (v0.33.0 P13): an entry is never dropped.
 				coerceRefuse(coerceNarrowFailed, target.String(), fmt.Sprintf("key %v", stackShallow(k.Interface())), k.Interface(), "the key does not narrow to the key type")
 				continue
 			}
@@ -2005,7 +2005,7 @@ func Basics_modByT(divisor, n int) int {
 	}
 	r := n % divisor
 	// The sign follows the divisor (Elm): move a remainder of the other sign
-	// by one divisor. Before v0.32.6 a negative remainder always took
+	// by one divisor. Before v0.33.0 a negative remainder always took
 	// `+ divisor`, so a negative divisor gave the wrong sign (`modBy -3 1`
 	// was 1, not -2) and `modBy minInt -1` wrapped past minInt. The two
 	// operands of the add have opposite signs here, so it cannot overflow.
@@ -3424,7 +3424,7 @@ func isNumeric(v any) bool {
 		return true
 	}
 	// An Ok / Just is not a number: `AsInt` / `AsFloat` refuse it since
-	// v0.32.6 (doc 14 §9.9), and a Result or Maybe is not `comparable`, so
+	// v0.33.0 (doc 14 §9.9), and a Result or Maybe is not `comparable`, so
 	// `cmpSafe` answers "cannot order" for it.
 	return false
 }
@@ -4549,7 +4549,7 @@ func runWithRecover(name string, args []any, fn func([]any) any) (result any) {
 }
 
 // runPureWithRecover is runWithRecover for Ffi.callPure: the kernel's value
-// is returned AS IT IS, never wrapped in an Ok (v0.32.6 P13).
+// is returned AS IT IS, never wrapped in an Ok (v0.33.0 P13).
 //
 // Ffi.callPure is stdlib-only and has no Sky type of its own: the stdlib
 // function around it gives the type. A Result-typed one (`Decimal.fromString
@@ -6392,7 +6392,7 @@ func fieldOrNil(record any, field string) any {
 // fieldLookup finds a field of a struct (or pointer to one) or a
 // map[string]any, and reports whether it exists.
 func fieldLookup(record any, field string) (any, bool) {
-	// Strict (v0.32.6 P13): an Ok / Just is not the record it holds.
+	// Strict (v0.33.0 P13): an Ok / Just is not the record it holds.
 	if isUnwrappableSkyContainer(record) {
 		coerceRefuse(coerceOkUnwrap, "a record", field, record, "a Result or Maybe is not the record it holds")
 		record = unwrapAny(record)
@@ -6411,7 +6411,7 @@ func fieldLookup(record any, field string) (any, bool) {
 	if m, ok := record.(map[string]any); ok {
 		// v0.16.9 made the map read case-insensitive so typed codegen's
 		// `rt.Field(req, "Path")` finds the runtime's lowercase keys
-		// ("path"). Since v0.32.6 P13 the exact key wins, and a
+		// ("path"). Since v0.33.0 P13 the exact key wins, and a
 		// case-insensitive match counts only when it is unique: a map with
 		// "path" and "PATH" and no "Path" does not say which one the field
 		// is, so the read is refused (a classified CoerceFailure), never
@@ -6575,7 +6575,7 @@ func coerceHead(v any, z any) (any, coerceStep) {
 				targetTy := reflect.TypeOf(z)
 				isResultTarget := isSkyValueContainerType(targetTy)
 				if !isResultTarget {
-					// Strict (v0.32.6 P13, doc 14 §9.9): a Result or Maybe
+					// Strict (v0.33.0 P13, doc 14 §9.9): a Result or Maybe
 					// is not its payload. Taking the Ok / Just out for a
 					// slot of another type hid a wrong shape (and an
 					// Err / Nothing then failed somewhere else). In the
@@ -6607,7 +6607,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 			return nil, coerceZero
 		}
 		// A null for a Maybe slot (a JSON null, a SQL NULL, an absent map
-		// key read through rt.Field) is Nothing (v0.32.6 P13). Any other
+		// key read through rt.Field) is Nothing (v0.33.0 P13). Any other
 		// non-nillable slot fails below.
 		if isSkyMaybeType(targetTy) {
 			coerceLenient(coerceMaybeAbsent, targetTy.String(), "", nil)
@@ -6666,7 +6666,7 @@ func coerceTail(v any, z any, exact reflect.Type) (any, coerceStep) {
 			elemTy := targetTy.Elem()
 			for i := 0; i < n; i++ {
 				elem := rv.Index(i).Interface()
-				// Strict (v0.32.6 P13): an element is narrowed as it
+				// Strict (v0.33.0 P13): an element is narrowed as it
 				// is. The Ok / Just payload is no longer taken out
 				// for an element slot that is not a container, and a
 				// nil is the element only where nil IS the element's
@@ -6908,7 +6908,7 @@ func unwrapAny(v any) any {
 // the helper's own answer for a value of the wrong shape (a classified panic
 // for AsInt / AsFloat / AsBool).
 //
-// Since v0.32.6 the unwrap is refused (doc 14 §9.9): an `Ok` / `Just` that
+// Since v0.33.0 the unwrap is refused (doc 14 §9.9): an `Ok` / `Just` that
 // reaches an As* helper is a value of the wrong shape, a classified
 // CoerceFailure naming the expected type. `Ffi.callPure` no longer wraps its
 // kernel's value in `Ok` (P13), which was the one producer the unwrap served.
@@ -9889,7 +9889,7 @@ func canonicalHeaderDict(names, values []string) SkyDict[string] {
 // Sky.Http.Middleware — handler → handler transformations
 // ═══════════════════════════════════════════════════════════
 
-// ── Rate limit (audit P1-2, v0.32.6) ─────────────────────────
+// ── Rate limit (audit P1-2, v0.33.0) ─────────────────────────
 // A per-client sliding-window limit: each client may make at most the
 // configured number of requests in a rolling minute; past it the middleware
 // answers 429 Too Many Requests with Retry-After: 60.
@@ -10007,7 +10007,7 @@ func rateLimitReset() {
 // (csrf_middleware.go); one without it gets the CSRF 403, which carries no
 // CORS headers because the handler never ran.
 //
-// v0.32.6: the explicit origins are also recorded for the API origin check
+// v0.33.0: the explicit origins are also recorded for the API origin check
 // (rpc_guard.go registerCorsOrigins), so a page on a listed origin may make a
 // cookie-carrying POST to a `Server.api` route; "*" is not. Every answer that
 // depends on the request's Origin says `Vary: Origin`, so a shared cache
@@ -10166,13 +10166,15 @@ func Middleware_withLogging(handler any) any {
 	}
 }
 
-// Middleware.withBasicAuth : String -> String -> Handler -> Handler
+// Middleware.withBasicAuth : String -> Secret -> Handler -> Handler
 // Wraps a handler with HTTP Basic authentication. user + pass are the
 // expected credentials; on mismatch returns 401 with WWW-Authenticate.
 // WARNING: requires HTTPS in production — Basic sends credentials in the clear.
 func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) any {
 	eu := fmt.Sprintf("%v", stackShallow(expectedUser))
-	ep := fmt.Sprintf("%v", stackShallow(expectedPass))
+	// The password is a Secret since v0.33.0; %v of a Secret is its redacted
+	// form, so it is unwrapped, not printed.
+	ep := secretReveal(expectedPass)
 	return func(req any) any {
 		build := innerTaskFor(handler, req)
 		return func() any {
@@ -10236,7 +10238,7 @@ func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler 
 
 			r, _ := asSkyRequest(req)
 			// The client (client_ip.go): a forwarded address counts only
-			// from a trusted proxy. Before v0.32.6 the leftmost
+			// from a trusted proxy. Before v0.33.0 the leftmost
 			// X-Forwarded-For entry was the key, so a client chose its own
 			// bucket with each request.
 			ip := "unknown"
@@ -10385,7 +10387,7 @@ func Server_formValue(key any, req any) any {
 	if r, ok := asSkyRequest(req); ok {
 		// requestFormFields (uploads.go): a typed handler's Request record
 		// has no form field, so the form is recovered from its body or its
-		// upload set (v0.32.6).
+		// upload set (v0.33.0).
 		if form := requestFormFields(r); form != nil {
 			if v, ok2 := form[fmt.Sprintf("%v", stackShallow(key))]; ok2 {
 				return v

@@ -17,14 +17,15 @@
 --
 --   token  = Jwt.encode (Jwt.hs256 secret)
 --                (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt t)
---   claims = Jwt.decode (Jwt.hs256 secret) now token
+--   claims = Jwt.decode (Jwt.hs256 secret) now (Secret.fromString token)
 --
 -- `decode` verifies the header `alg` (it must be the algorithm you pass),
 -- the signature, and the time claims against the `now` you pass (unix
 -- seconds): `exp` is REQUIRED, and `exp` / `nbf` must be integers. It
 -- hands back the verified payload JSON — decode it with
 -- `Sky.Core.Json.Decode`. `decodeWith` adds `aud` / `iss` checks and a
--- clock-skew leeway.
+-- clock-skew leeway. The token `decode` verifies is a bearer credential,
+-- so it is a `Secret` (v0.33.0): wrap it where it arrives.
 module Sky.Core.Jwt exposing
     ( Algorithm
     , hs256
@@ -305,8 +306,9 @@ type alias DecodeOptions =
 
 -- | `decode alg now token` — verify the header `alg`, the signature and
 -- the time claims against `now` (unix seconds), returning the verified
--- payload JSON. `exp` is required; `exp` / `nbf` must be integers.
-decode : Algorithm -> Int -> String -> Result Error String
+-- payload JSON. `exp` is required; `exp` / `nbf` must be integers. The
+-- token is a `Secret` (`Secret.fromString header` where it arrives).
+decode : Algorithm -> Int -> Secret -> Result Error String
 decode alg now token =
     decodeWith
         { requireExpiry = True
@@ -326,8 +328,8 @@ decode alg now token =
 --         { requireExpiry = True, audience = Just "api", issuer = Just "auth.example", leeway = 30 }
 --         (Jwt.eddsaVerify publicKey)
 --         now
---         token
-decodeWith : DecodeOptions -> Algorithm -> Int -> String -> Result Error String
+--         (Secret.fromString token)
+decodeWith : DecodeOptions -> Algorithm -> Int -> Secret -> Result Error String
 decodeWith opts alg now token =
     case alg of
 
@@ -342,7 +344,7 @@ decodeWith opts alg now token =
                     "Jwt.decode: cannot verify with a private signing key — build the algorithm with `Jwt.eddsaVerify <publicKey>` for decode")
 
         _ ->
-            case String.split "." token of
+            case String.split "." (Secret.reveal token) of
 
                 [ h, p, s ] ->
                     checkKey alg |> Result.andThen (\_ -> checkHeader alg h)

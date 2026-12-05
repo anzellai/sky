@@ -1,6 +1,6 @@
 module Auth.AuthHardeningTest exposing (tests)
 
--- Std.Auth hardening (v0.32.6), the pure surface: Argon2id by default,
+-- Std.Auth hardening (v0.33.0), the pure surface: Argon2id by default,
 -- bcrypt still verifies, hashPasswordWith only raises parameters, and
 -- verifyTokenWith checks aud / iss. The sign-in flows (login / loginWith)
 -- are covered by runtime-go/rt/auth_hardening_test.go.
@@ -19,12 +19,13 @@ secret =
     Secret.unsafeFromString "0123456789abcdef0123456789abcdef"
 
 
-password : String
+-- Every Std.Auth credential is a Secret (v0.33.0).
+password : Secret
 password =
-    "correct-horse-1"
+    Secret.unsafeFromString "correct-horse-1"
 
 
-verifies : String -> Result Error String -> Bool
+verifies : Secret -> Result Error String -> Bool
 verifies pw hash =
     case hash of
 
@@ -41,11 +42,13 @@ verifies pw hash =
             False
 
 
-tokenFor : Jwt.Claims -> String
+-- A token is a bearer credential, so verifyToken takes it as a Secret.
+tokenFor : Jwt.Claims -> Secret
 tokenFor c =
-    Result.withDefault
-        "ENCODE_FAILED"
-        (Auth.signTokenWithClaims (Jwt.hs256 secret) c)
+    Secret.fromString
+        (Result.withDefault
+            "ENCODE_FAILED"
+            (Auth.signTokenWithClaims (Jwt.hs256 secret) c))
 
 
 tests : List Test
@@ -67,7 +70,9 @@ tests =
                 "an Argon2id hash refuses a wrong password"
                 (\_ ->
                     Test.isFalse
-                        (verifies "wrong-horse-1" (Auth.hashPassword password)))
+                        (verifies
+                            (Secret.unsafeFromString "wrong-horse-1")
+                            (Auth.hashPassword password)))
           , Test.test
                 "a bcrypt hash still verifies"
                 (\_ ->

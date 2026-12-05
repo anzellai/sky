@@ -464,7 +464,7 @@ func slidingIsRevoked(cb any, sub string) (revoked bool) {
 // slidingSetterWarnOnce bounds the "no builder registered" warning to once.
 var slidingSetterWarnOnce sync.Once
 
-// Auth.setSlidingCookie : Request -> String -> Response -> Response
+// Auth.setSlidingCookie : Request -> Secret -> Response -> Response
 // (req, tokenValue, resp)
 //
 // Sets the sliding auth cookie on a response at LOGIN time with the SAME
@@ -495,7 +495,9 @@ func Auth_setSlidingCookie(req any, tokenValue any, resp any) any {
 		return resp
 	}
 	httpReq := slidingReconstructRequest(req)
-	cookie := buildSlidingAuthCookie(httpReq, cfg.cookie, slidingStringOf(tokenValue), cfg.sameSite)
+	// The token is a Secret since v0.33.0: unwrap it here, never with %v
+	// (which is the redacted form).
+	cookie := buildSlidingAuthCookie(httpReq, cfg.cookie, secretReveal(tokenValue), cfg.sameSite)
 	return addSetCookie(r, cookie.String())
 }
 

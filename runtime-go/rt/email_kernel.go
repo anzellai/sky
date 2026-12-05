@@ -73,9 +73,9 @@ func Email_send(providerArg, msgArg any) any {
 		var r any
 		switch tag {
 		case "Resend":
-			r = sendResend(strOf(args, 0), msg)
+			r = sendResend(credentialOf(args, 0), msg)
 		case "SendGrid":
-			r = sendSendGrid(strOf(args, 0), msg)
+			r = sendSendGrid(credentialOf(args, 0), msg)
 		case "Ses":
 			r = sendSes(args[0], msg)
 		default:
@@ -292,6 +292,16 @@ func emailProviderTagName(tag int) string {
 	}
 }
 
+// credentialOf reads a credential argument (an API key): a Secret since
+// v0.33.0, unwrapped here and nowhere else. `%v` of a Secret is its redacted
+// form, so strOf would send "<secret>" as the key.
+func credentialOf(args []any, i int) string {
+	if i < 0 || i >= len(args) {
+		return ""
+	}
+	return secretReveal(args[i])
+}
+
 func strOf(args []any, i int) string {
 	if i < 0 || i >= len(args) {
 		return ""
@@ -427,7 +437,7 @@ func addrList(xs []string) []map[string]string {
 func sendSes(cfgArg any, m emailMsg) any {
 	region := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Region", "region")))
 	key := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Key", "key")))
-	secret := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Secret", "secret")))
+	secret := secretReveal(recordField(cfgArg, "Secret", "secret"))
 	if region == "" || key == "" || secret == "" {
 		return Err[any, any](ErrInvalidInput("email.send/Ses: region+key+secret required"))
 	}
@@ -545,7 +555,7 @@ func sendSmtp(cfgArg any, m emailMsg) any {
 	host := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Host", "host")))
 	port := AsInt(recordField(cfgArg, "Port", "port"))
 	user := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "User", "user")))
-	pass := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Pass", "pass")))
+	pass := secretReveal(recordField(cfgArg, "Pass", "pass"))
 	if host == "" || port == 0 {
 		return Err[any, any](ErrInvalidInput("email.send/Smtp: host+port required"))
 	}

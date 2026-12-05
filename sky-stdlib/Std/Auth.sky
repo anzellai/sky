@@ -15,6 +15,13 @@
 -- Tokens are HS256 JWTs: `verifyToken` accepts only HS256, requires `exp`,
 -- allows 30 seconds of clock skew, and answers every refusal with one
 -- `PermissionDenied` text (the reason goes to the server log).
+--
+-- Every credential argument is a `Secret` (v0.33.0): the password of
+-- `register`, `login`, `loginWith`, `hashPassword*`, `verifyPassword` and
+-- `passwordStrength`, and the token of `verifyToken*` and
+-- `setSlidingCookie`. Wrap the value where it enters the program, for
+-- example the field of a `Ui.form` submit record in the server arm:
+-- `Auth.login db form.email (Secret.fromString form.password)`.
 module Std.Auth exposing
     ( register
     , login
@@ -61,14 +68,16 @@ import Sky.Core.Task as Task
 
 -- ─── DB-touching flows (Task) ──────────────────────────────────────
 -- | `register db email password` — create a new user.  Returns
--- the freshly-assigned user id.
-register : Db -> String -> String -> Task Error Int
+-- the freshly-assigned user id. The password is a `Secret`:
+--
+--     Auth.register db form.email (Secret.fromString form.password)
+register : Db -> String -> Secret -> Task Error Int
 register =
     Ffi.kernel "Auth_register"
 
 
 -- | `login db email password` — authenticate. Returns the user id on
--- success.
+-- success. The password is a `Secret` (`Secret.fromString form.password`).
 --
 -- An unknown email, a wrong password and a disabled account all fail with
 -- the same `PermissionDenied` ("invalid email or password"), in the same
@@ -81,7 +90,7 @@ register =
 -- answer is `PermissionDenied` with the domain failure `auth` /
 -- `TooManyAttempts` (retryable, `Error.retryAfter` gives the window). For
 -- the tighter per-address limits, use `loginWith`.
-login : Db -> String -> String -> Task Error Int
+login : Db -> String -> Secret -> Task Error Int
 login =
     Ffi.kernel "Auth_login"
 
@@ -135,8 +144,8 @@ withAttemptLimit attempts windowSeconds options =
 --     Auth.loginOptions
 --         |> Auth.fromClient (Server.clientIp req)
 --         |> Auth.withAttemptLimit 5 900
---         |> (\opts -> Auth.loginWith opts db email password)
-loginWith : LoginOptions -> Db -> String -> String -> Task Error Int
+--         |> (\opts -> Auth.loginWith opts db email (Secret.fromString form.password))
+loginWith : LoginOptions -> Db -> String -> Secret -> Task Error Int
 loginWith options db email password =
     case options of
 
@@ -144,7 +153,7 @@ loginWith options db email password =
             loginChecked db email password o.clientIp o.attempts o.windowSeconds
 
 
-loginChecked : Db -> String -> String -> String -> Int -> Int -> Task Error Int
+loginChecked : Db -> String -> Secret -> String -> Int -> Int -> Task Error Int
 loginChecked =
     Ffi.kernel "AuthK_loginWith"
 
@@ -159,8 +168,9 @@ setRole =
 -- | `hashPassword password` — an Argon2id hash (PHC string
 -- `$argon2id$v=19$m=19456,t=2,p=1$…`) with a fresh 16-byte salt. The
 -- password must be 8 to 72 bytes. At most 128 MiB of hashing memory is in
--- use at once across the process; more concurrent hashes wait.
-hashPassword : String -> Result Error String
+-- use at once across the process; more concurrent hashes wait. The password
+-- is a `Secret`: `Auth.hashPassword (Secret.fromString form.password)`.
+hashPassword : Secret -> Result Error String
 hashPassword =
     Ffi.kernel "Auth_hashPassword"
 
@@ -169,7 +179,7 @@ hashPassword =
 -- A cost below 10 is refused with `InvalidInput`, except in test mode
 -- (`sky test`), where a low cost keeps a suite fast. New code should use
 -- `hashPassword` (Argon2id).
-hashPasswordCost : String -> Int -> Result Error String
+hashPasswordCost : Secret -> Int -> Result Error String
 hashPasswordCost =
     Ffi.kernel "Auth_hashPasswordCost"
 
@@ -222,7 +232,7 @@ withParallelism n hasher =
 --         |> Auth.withMemoryKiB 65536
 --         |> Auth.withIterations 3
 --         |> (\h -> Auth.hashPasswordWith h password)
-hashPasswordWith : PasswordHasher -> String -> Result Error String
+hashPasswordWith : PasswordHasher -> Secret -> Result Error String
 hashPasswordWith hasher password =
     case hasher of
 
@@ -230,20 +240,21 @@ hashPasswordWith hasher password =
             hashArgon2id h.memoryKiB h.iterations h.parallelism password
 
 
-hashArgon2id : Int -> Int -> Int -> String -> Result Error String
+hashArgon2id : Int -> Int -> Int -> Secret -> Result Error String
 hashArgon2id =
     Ffi.kernel "AuthK_hashPasswordWith"
 
 
--- | `verifyPassword password hash` — does the password match a stored
--- Argon2id or bcrypt hash? A malformed or tampered hash does not match.
-verifyPassword : String -> String -> Result Error Bool
+-- | `verifyPassword password hash` — does the password (a `Secret`) match a
+-- stored Argon2id or bcrypt hash? A malformed or tampered hash does not match.
+verifyPassword : Secret -> String -> Result Error Bool
 verifyPassword =
     Ffi.kernel "Auth_verifyPassword"
 
 
--- | Categorical password strength: "weak" / "fair" / "strong".
-passwordStrength : String -> Result Error String
+-- | `passwordStrength password` — categorical strength of a password (a
+-- `Secret`): "weak" / "fair" / "strong".
+passwordStrength : Secret -> Result Error String
 passwordStrength =
     Ffi.kernel "Auth_passwordStrength"
 
@@ -257,14 +268,16 @@ signToken =
 
 
 -- | `verifyToken secret token` — verify a JWT and return its claims as a
--- JSON `Value`. Read a claim with a `Json.Decode` decoder; a claim of the wrong
--- shape is an `Err`, never a crash:
+-- JSON `Value`. The token is a bearer credential, so it is a `Secret` too:
+-- wrap it where it arrives (`Secret.fromString cookieValue`). Read a claim
+-- with a `Json.Decode` decoder; a claim of the wrong shape is an `Err`,
+-- never a crash:
 --
---     Auth.verifyToken secret token
+--     Auth.verifyToken secret (Secret.fromString token)
 --         |> Result.andThen (Decode.decodeValue (Decode.field "sub" Decode.string))
 --
 -- Numeric claims (`exp`, `iat`) decode with `Decode.int`.
-verifyToken : Secret -> String -> Result Error Value
+verifyToken : Secret -> Secret -> Result Error Value
 verifyToken =
     Ffi.kernel "Auth_verifyTokenT"
 
@@ -275,13 +288,13 @@ verifyToken =
 -- check. Sign such a token with `signTokenWithClaims` (`Jwt.audience`,
 -- `Jwt.issuer`).
 --
---     Auth.verifyTokenWith { audience = Just "api", issuer = Just "auth.example" } secret token
+--     Auth.verifyTokenWith { audience = Just "api", issuer = Just "auth.example" } secret (Secret.fromString token)
 verifyTokenWith :
     { audience : Maybe String
     , issuer : Maybe String
     }
     -> Secret
-    -> String
+    -> Secret
     -> Result Error Value
 verifyTokenWith checks secret token =
     verifyTokenChecked
@@ -291,7 +304,7 @@ verifyTokenWith checks secret token =
         token
 
 
-verifyTokenChecked : Secret -> String -> String -> String -> Result Error Value
+verifyTokenChecked : Secret -> String -> String -> Secret -> Result Error Value
 verifyTokenChecked =
     Ffi.kernel "AuthK_verifyTokenChecked"
 
@@ -322,7 +335,8 @@ signSlidingToken =
     Ffi.kernel "Auth_signSlidingToken"
 
 
--- | `setSlidingCookie req token resp` — set the sliding auth cookie on a
+-- | `setSlidingCookie req token resp` — set the sliding auth cookie (the
+-- token is a `Secret`: `Secret.fromString token` from `signSlidingToken`) on a
 -- response at LOGIN time with the SAME attributes the re-issue middleware
 -- uses (`Path=/`, HttpOnly, the builder's `SameSite`, `Secure` by the shared
 -- rule, and the sliding Max-Age). Both this and the middleware build the
@@ -332,7 +346,7 @@ signSlidingToken =
 -- The middleware cannot read cookie attributes off a later request (browsers
 -- send only `name=value`), so the login handler MUST use this setter — a
 -- hand-rolled `Server.withCookie` for the sliding cookie is unsupported.
-setSlidingCookie : Request -> String -> Response -> Response
+setSlidingCookie : Request -> Secret -> Response -> Response
 setSlidingCookie =
     Ffi.kernel "Auth_setSlidingCookie"
 
@@ -461,8 +475,8 @@ signTokenWithClaims alg claims =
 --
 -- @
 --     Auth.verifyTokenWithAlgorithm
---         (Jwt.hs256 (Secret.fromEnv "SKY_AUTH_TOKEN_SECRET")) now token
+--         (Jwt.hs256 (Secret.fromEnv "SKY_AUTH_TOKEN_SECRET")) now (Secret.fromString token)
 -- @
-verifyTokenWithAlgorithm : Jwt.Algorithm -> Int -> String -> Result Error String
+verifyTokenWithAlgorithm : Jwt.Algorithm -> Int -> Secret -> Result Error String
 verifyTokenWithAlgorithm alg now token =
     Jwt.decode alg now token

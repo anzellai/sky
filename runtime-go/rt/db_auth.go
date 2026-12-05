@@ -223,6 +223,22 @@ func mustStringTyped(v any, callerTag string) (string, any) {
 		callerTag + ": expected String"))
 }
 
+// credentialText reads a credential argument of a Std.Auth kernel (a
+// password or a token). Its Sky type is `Secret` since v0.33.0, so the value
+// is unwrapped here, inside the kernel, and nowhere in the caller. A Go
+// string still passes for the runtime's own callers (the sliding middleware,
+// tests). Anything else is a boundary leak, refused with a fixed text.
+func credentialText(v any, callerTag string) (string, any) {
+	switch x := v.(type) {
+	case Secret:
+		return x.v, nil
+	case string:
+		return x, nil
+	}
+	logAuthBoundaryLeak(callerTag, v)
+	return "", Err[any, any](ErrInvalidInput(callerTag + ": expected Secret"))
+}
+
 func mustStringDisplay(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -2258,7 +2274,7 @@ func normaliseSqlValue(v any) any {
 // raises them; nothing lowers them.
 //
 // Verification accepts Argon2id AND bcrypt by prefix, forever: every hash a
-// Sky app stored before v0.32.6 is bcrypt. Auth.login re-hashes a bcrypt hash
+// Sky app stored before v0.33.0 is bcrypt. Auth.login re-hashes a bcrypt hash
 // (or an Argon2id hash below the current defaults) with the current
 // parameters on the next successful sign-in (needsRehash).
 //
@@ -2453,10 +2469,10 @@ func checkPasswordLength(where, s string) any {
 	return nil
 }
 
-// Auth.hashPassword : String -> Result Error String
+// Auth.hashPassword : Secret -> Result Error String
 // Argon2id with the default parameters (see above).
 func Auth_hashPassword(pw any) any {
-	s, errRes := mustStringTyped(pw, "hashPassword")
+	s, errRes := credentialText(pw, "hashPassword")
 	if errRes != nil {
 		return errRes
 	}
@@ -2473,7 +2489,7 @@ func Auth_hashPassword(pw any) any {
 // AuthK_hashPasswordWith backs Auth.hashPasswordWith: Argon2id with the
 // hasher's parameters. Each must be at least the default and at most the cap.
 func AuthK_hashPasswordWith(memoryKiB any, iterations any, parallelism any, pw any) any {
-	s, errRes := mustStringTyped(pw, "hashPasswordWith")
+	s, errRes := credentialText(pw, "hashPasswordWith")
 	if errRes != nil {
 		return errRes
 	}
@@ -2502,12 +2518,12 @@ func AuthK_hashPasswordWith(memoryKiB any, iterations any, parallelism any, pw a
 	return Ok[any, any](h)
 }
 
-// Auth.hashPasswordCost : String -> Int -> Result Error String
+// Auth.hashPasswordCost : Secret -> Int -> Result Error String
 // bcrypt at an explicit cost. A cost below 10 is refused outside test mode
 // (a test suite may use 4 for speed).
 func Auth_hashPasswordCost(pw any, cost any) any {
 	StackGuard()
-	s, errRes := mustStringTyped(pw, "hashPassword")
+	s, errRes := credentialText(pw, "hashPassword")
 	if errRes != nil {
 		return errRes
 	}
@@ -2533,11 +2549,11 @@ func Auth_hashPasswordCost(pw any, cost any) any {
 	return Ok[any, any](string(hash))
 }
 
-// Auth.passwordStrength : String -> Result String ()
+// Auth.passwordStrength : Secret -> Result Error String
 // Enforces a safe baseline: ≥8 chars, ≤72 bytes, at least one letter + one digit.
 // Returns Ok () if strong enough, Err describing what's missing otherwise.
 func Auth_passwordStrength(pw any) any {
-	s, errRes := mustStringTyped(pw, "passwordStrength")
+	s, errRes := credentialText(pw, "passwordStrength")
 	if errRes != nil {
 		return errRes
 	}
@@ -2592,17 +2608,17 @@ func Auth_passwordStrength(pw any) any {
 	return Ok[any, any](category)
 }
 
-// Auth.verifyPassword : String -> String -> Result Error Bool
+// Auth.verifyPassword : Secret -> String -> Result Error Bool
 // (password, hash) — True when the password matches a stored Argon2id or
 // bcrypt hash (constant time in the hash comparison).
 //
-// It returns `Result Error Bool`, as its Sky annotation says (v0.32.6 P14:
+// It returns `Result Error Bool`, as its Sky annotation says (v0.33.0 P14:
 // it returned a bare bool, which the call site's ResultCoerceOk wrapped in
 // Ok only because that narrowing tolerates a bare value).
 func Auth_verifyPassword(pw any, hashed any) any {
-	p, ok1 := pw.(string)
+	p, notCredential := credentialText(pw, "verifyPassword")
 	h, ok2 := hashed.(string)
-	if !ok1 || !ok2 {
+	if notCredential != nil || !ok2 {
 		// Audit P3-4: non-string caller can't have signed this hash;
 		// deterministic False is safer than comparing "<nil>" bytes.
 		return Ok[any, any](false)
@@ -2771,7 +2787,7 @@ func signHS256Claims(keyBytes []byte, m map[string]any, callerTag string) any {
 	return Ok[any, any](signed)
 }
 
-// Auth.signSlidingToken : String -> a -> { windowSeconds : Int, maxLifetimeSeconds : Int } -> Result Error String
+// Auth.signSlidingToken : Secret -> a -> { windowSeconds : Int, maxLifetimeSeconds : Int } -> Result Error String
 // (secret, claims, { windowSeconds, maxLifetimeSeconds })
 //
 // Stamps a rolling-session JWT: `iat = now`, `exp = now + windowSeconds`
@@ -2813,7 +2829,7 @@ func Auth_signSlidingToken(secret any, claims any, opts any) any {
 	return signHS256Claims(keyBytes, m, "signSlidingToken")
 }
 
-// Auth.verifyToken : String -> String -> Result Error (Dict String any)
+// Auth.verifyToken : Secret -> Secret -> Result Error Value (the raw claims map here)
 //
 // The strict HS256 parser (jwt_strict.go): alg HS256 only, exp required, iat
 // not in the future, 30 s leeway. Every refusal is the same PermissionDenied
@@ -2844,12 +2860,11 @@ func authVerifyTokenChecked(secret any, token any, checks jwtStrictChecks, site 
 	if errRes != nil {
 		return errRes
 	}
-	tokStr, ok := token.(string)
-	if !ok {
-		// v0.15.12 P5 (Gap A6): fixed user-visible message; the
-		// actual Go type is logged for the server-side audit trail.
-		logAuthBoundaryLeak("verifyToken", token)
-		return Err[any, any](ErrInvalidInput("verifyToken: expected String"))
+	// The token is a Secret since v0.33.0 (a Go string from the runtime's own
+	// callers). A wrong type gets a fixed text; credentialText logs the type.
+	tokStr, errTok := credentialText(token, "verifyToken")
+	if errTok != nil {
+		return errTok
 	}
 	claims, err := parseHS256Strict(tokStr, keyBytes, checks)
 	if err != nil {
@@ -2863,7 +2878,7 @@ func authVerifyTokenChecked(secret any, token any, checks jwtStrictChecks, site 
 	return Ok[any, any](out)
 }
 
-// Auth.register : Db -> String -> String -> Task Error Int
+// Auth.register : Db -> String -> Secret -> Task Error Int
 // Creates a users table if missing, hashes password, inserts user.
 // Returns new user id. Task-shaped per the Task-everywhere doctrine
 // — wraps the whole "schema + hash + insert" atomic operation in
@@ -3119,7 +3134,7 @@ func authTooManyAttempts(lim authLimits) any {
 		"auth.login: too many failed sign-in attempts; try again later", f))
 }
 
-// Auth.login : Db -> String -> String -> Task Error Int
+// Auth.login : Db -> String -> Secret -> Task Error Int
 // Returns the user id on success. Applies the per-email ceiling only.
 func Auth_login(db any, email any, password any) any {
 	return authLoginTask(db, email, password, "", 0, 0)
@@ -3151,7 +3166,7 @@ func authLoginTask(db, email, password any, ip string, attempts, windowSeconds i
 				return Err[any, any](ErrFfi("auth.login migrate: " + err.Error()))
 			}
 			em := fmt.Sprintf("%v", stackShallow(capEmail))
-			pw, _ := capPw.(string)
+			pw, _ := credentialText(capPw, "login")
 			lim := authResolveLimits(attempts, windowSeconds)
 			keys := authAttemptKeys(em, ip, lim)
 			now := time.Now()

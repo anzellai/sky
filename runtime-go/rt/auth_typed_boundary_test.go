@@ -70,8 +70,8 @@ func assertFixedAuthError(t *testing.T, msg, callerTag string) {
 
 // assertFixedAuthErrorOfType is assertFixedAuthError parameterised by the
 // expected-type word. The secret legs of signToken/verifyToken now expect a
-// `Secret` (post the Secret-type migration); the password + token legs still
-// expect a `String`. Either way the message must NOT leak the runtime Go type.
+// `Secret` (post the Secret-type migration), and since v0.33.0 so do the
+// password and token legs. Either way the message must NOT leak the runtime Go type.
 func assertFixedAuthErrorOfType(t *testing.T, msg, callerTag, typeWord string) {
 	t.Helper()
 	want := callerTag + ": expected " + typeWord
@@ -102,19 +102,20 @@ func assertFixedAuthErrorOfType(t *testing.T, msg, callerTag, typeWord string) {
 func TestAuth_HashPassword_NonStringMessageHidesType(t *testing.T) {
 	res := Auth_hashPassword(42)
 	msg := authErrorMessage(t, res)
-	assertFixedAuthError(t, msg, "hashPassword")
+	// The password is a Secret since v0.33.0.
+	assertFixedAuthErrorOfType(t, msg, "hashPassword", "Secret")
 }
 
 func TestAuth_HashPasswordCost_NonStringMessageHidesType(t *testing.T) {
 	res := Auth_hashPasswordCost(map[string]any{"sneaky": "value"}, 12)
 	msg := authErrorMessage(t, res)
-	assertFixedAuthError(t, msg, "hashPassword")
+	assertFixedAuthErrorOfType(t, msg, "hashPassword", "Secret")
 }
 
 func TestAuth_PasswordStrength_NonStringMessageHidesType(t *testing.T) {
 	res := Auth_passwordStrength(nil)
 	msg := authErrorMessage(t, res)
-	assertFixedAuthError(t, msg, "passwordStrength")
+	assertFixedAuthErrorOfType(t, msg, "passwordStrength", "Secret")
 }
 
 func TestAuth_SignToken_NonSecretSecretMessageHidesType(t *testing.T) {
@@ -133,6 +134,7 @@ func TestAuth_VerifyToken_NonSecretSecretMessageHidesType(t *testing.T) {
 func TestAuth_VerifyToken_NonStringTokenMessageHidesType(t *testing.T) {
 	res := Auth_verifyToken(goodSecret, 99)
 	msg := authErrorMessage(t, res)
-	// The token-leg uses callerTag "verifyToken" too.
-	assertFixedAuthError(t, msg, "verifyToken")
+	// The token-leg uses callerTag "verifyToken" too; the token is a Secret
+	// since v0.33.0.
+	assertFixedAuthErrorOfType(t, msg, "verifyToken", "Secret")
 }

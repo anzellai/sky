@@ -1,6 +1,6 @@
 module Jwt.JwtStrictTest exposing (tests)
 
--- Sky.Core.Jwt strict verification (v0.32.6): the header alg must be the
+-- Sky.Core.Jwt strict verification (v0.33.0): the header alg must be the
 -- algorithm the caller passes, exp is required, exp / nbf must be integers,
 -- an HS256 secret must be at least 32 bytes, and EdDSA (Ed25519) tokens
 -- sign and verify. decodeWith adds aud / iss checks and a leeway.
@@ -71,9 +71,21 @@ edRoundTrip =
                        (Jwt.eddsa k)
                        (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt 2000)
                        |> Result.andThen
-                              (Jwt.decode
+                              (decodeTok
                                   (Jwt.eddsaVerify (Sign.publicKey k))
                                   1000))
+
+
+-- The token Jwt.decode verifies is a Secret (v0.33.0); these wrap the
+-- String tokens the tests build.
+decodeTok : Jwt.Algorithm -> Int -> String -> Result Error.Error String
+decodeTok a now tok =
+    Jwt.decode a now (Secret.fromString tok)
+
+
+decodeWithTok : Jwt.DecodeOptions -> Jwt.Algorithm -> Int -> String -> Result Error.Error String
+decodeWithTok o a now tok =
+    Jwt.decodeWith o a now (Secret.fromString tok)
 
 
 opts : Jwt.DecodeOptions
@@ -89,7 +101,7 @@ tests =
                 "a token with no exp is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (signed (Jwt.claims |> Jwt.subject "u1"))))
@@ -97,7 +109,7 @@ tests =
                 "a token with exp decodes"
                 (\_ ->
                     Test.ok
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (signed (Jwt.claims |> Jwt.expiresAt 2000))))
@@ -105,7 +117,7 @@ tests =
                 "requireExpiry = False accepts a token with no exp"
                 (\_ ->
                     Test.ok
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts | requireExpiry = False }
                             alg
                             1000
@@ -114,7 +126,7 @@ tests =
                 "a float exp is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (handMade hs256Header """{"exp":2000.5}""")))
@@ -122,7 +134,7 @@ tests =
                 "a string exp is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (handMade hs256Header """{"exp":"2000"}""")))
@@ -130,7 +142,7 @@ tests =
                 "a float nbf is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (handMade hs256Header """{"exp":2000,"nbf":10.5}""")))
@@ -138,7 +150,7 @@ tests =
                 "an integer exp in a hand-made token decodes"
                 (\_ ->
                     Test.ok
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (handMade hs256Header """{"exp":2000}""")))
@@ -146,7 +158,7 @@ tests =
                 "a header alg of HS512 is refused for hs256"
                 (\_ ->
                     Test.err
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (handMade
@@ -156,7 +168,7 @@ tests =
                 "a header alg of none is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (handMade """{"alg":"none"}""" """{"exp":2000}""")))
@@ -164,7 +176,7 @@ tests =
                 "a header with no alg is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decode
+                        (decodeTok
                             alg
                             1000
                             (handMade """{"typ":"JWT"}""" """{"exp":2000}""")))
@@ -172,7 +184,7 @@ tests =
                 "leeway accepts a token just past exp"
                 (\_ ->
                     Test.ok
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts | leeway = 30 }
                             alg
                             2010
@@ -181,7 +193,7 @@ tests =
                 "leeway does not stretch past its seconds"
                 (\_ ->
                     Test.err
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts | leeway = 30 }
                             alg
                             2031
@@ -190,7 +202,7 @@ tests =
                 "leeway is capped at 300 seconds"
                 (\_ ->
                     Test.err
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts | leeway = 100000 }
                             alg
                             2400
@@ -202,7 +214,7 @@ tests =
                 "matching aud and iss decode"
                 (\_ ->
                     Test.ok
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts
                                 | audience = Just "api"
                                 , issuer = Just "auth"
@@ -217,7 +229,7 @@ tests =
                 "aud as a list decodes when it names the audience"
                 (\_ ->
                     Test.ok
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts | audience = Just "api" }
                             alg
                             1000
@@ -228,7 +240,7 @@ tests =
                 "a wrong audience is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts | audience = Just "api" }
                             alg
                             1000
@@ -239,7 +251,7 @@ tests =
                 "a missing audience is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts | audience = Just "api" }
                             alg
                             1000
@@ -248,7 +260,7 @@ tests =
                 "a wrong issuer is refused"
                 (\_ ->
                     Test.err
-                        (Jwt.decodeWith
+                        (decodeWithTok
                             { opts | issuer = Just "auth" }
                             alg
                             1000
@@ -272,7 +284,7 @@ tests =
                 "hs256 decode refuses a 31-byte secret"
                 (\_ ->
                     Test.err
-                        (Jwt.decode
+                        (decodeTok
                             (Jwt.hs256
                                 (Secret.unsafeFromString
                                     "0123456789abcdef0123456789abcde"))
@@ -318,7 +330,7 @@ tests =
                                        Jwt.encode
                                            (Jwt.eddsa k)
                                            (Jwt.claims |> Jwt.expiresAt 2000))
-                            |> Result.andThen (Jwt.decode alg 1000)))
+                            |> Result.andThen (decodeTok alg 1000)))
           , Test.test
                 "an HS256 token is refused by an EdDSA verifier"
                 (\_ ->
@@ -326,7 +338,7 @@ tests =
                         (edKey
                             |> Result.andThen
                                    (\k ->
-                                       Jwt.decode
+                                       decodeTok
                                            (Jwt.eddsaVerify (Sign.publicKey k))
                                            1000
                                            (signed
@@ -347,7 +359,7 @@ tests =
                                                       case String.split "." tok of
 
                                                           [ h, _, s ] ->
-                                                              Jwt.decode
+                                                              decodeTok
                                                                   (Jwt.eddsaVerify
                                                                       (Sign.publicKey
                                                                           k))
@@ -371,7 +383,7 @@ tests =
                                            (Jwt.eddsa k)
                                            (Jwt.claims |> Jwt.expiresAt 500)
                                            |> Result.andThen
-                                                  (Jwt.decode
+                                                  (decodeTok
                                                       (Jwt.eddsaVerify
                                                           (Sign.publicKey k))
                                                       1000))))
@@ -381,6 +393,6 @@ tests =
                     Test.err
                         (edKey
                             |> Result.andThen
-                                   (\k -> Jwt.decode (Jwt.eddsa k) 1000 "a.b.c")))
+                                   (\k -> decodeTok (Jwt.eddsa k) 1000 "a.b.c")))
           ]
     ]

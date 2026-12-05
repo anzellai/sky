@@ -635,7 +635,8 @@ fn builder_cfg_migration_hint(message: &str) -> Option<String> {
 /// When a `String` is supplied where a `Secret` is now required (or vice
 /// versa), the caller almost certainly wrote pre-Secret code passing a raw
 /// String secret to `Auth.signToken` / `Auth.verifyToken` / `Jwt.hs256` /
-/// `signSlidingToken`. Turn the bare `type mismatch: Secret vs String` into an
+/// `signSlidingToken`, or (v0.33.0) a String password or token to
+/// `Auth.login` / `Auth.hashPassword` / `Auth.verifyToken` / `Jwt.decode`. Turn the bare `type mismatch: Secret vs String` into an
 /// actionable migration hint (rendered as `Try: …`).
 fn secret_migration_hint(message: &str) -> Option<String> {
     if message.contains("Secret") && message.contains("String") {
@@ -646,7 +647,11 @@ fn secret_migration_hint(message: &str) -> Option<String> {
              (read from the environment), or `Secret.fromString someRuntimeString` \
              when you already hold the value. `import Sky.Core.Secret as Secret \
              exposing (Secret)`; the raw bytes come back only through \
-             `Secret.reveal`. See \
+             `Secret.reveal`. Since v0.33.0 a password or a token is a `Secret` \
+             too (Std.Auth, `Jwt.decode`, `Middleware.withBasicAuth`, Std.Email): a \
+             `Ui.form` field stays a String, so wrap it where it enters, in the \
+             server arm: `Auth.login db form.email (Secret.fromString form.password)`. \
+             See docs/migration/v0.33.md and \
              https://github.com/anzellai/sky/blob/main/docs/security/secret-migration.md"
                 .to_string(),
         )

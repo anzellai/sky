@@ -29,6 +29,7 @@ import Sky.Core.Prelude exposing (..)
 import Sky.Core.Error exposing (ErrorKind(..))
 import Sky.Core.List as List
 import Sky.Core.String as String
+import Sky.Core.Secret as Secret exposing (Secret)
 import Std.Email as Email exposing (EmailProvider(..))
 import Sky.Test as Test exposing (Test)
 
@@ -138,7 +139,25 @@ fullAttachment =
 -- | A SesConfig with every field non-default (setter-isolation fixture).
 fullSes : Email.SesConfig
 fullSes =
-    { region = "eu-west-2", key = "AKIAEXAMPLE", secret = "ses-secret" }
+    { region = "eu-west-2", key = "AKIAEXAMPLE", secret = cred "ses-secret" }
+
+
+-- | Every Std.Email credential is a Secret (v0.33.0), and `==` on a shape
+-- that holds a Secret is refused, so the tests compare these views, which
+-- reveal the credential text.
+cred : String -> Secret
+cred =
+    Secret.unsafeFromString
+
+
+sesView : Email.SesConfig -> ( String, String, String )
+sesView c =
+    ( c.region, c.key, Secret.reveal c.secret )
+
+
+smtpView : Email.SmtpConfig -> { host : String, port : Int, user : String, pass : String }
+smtpView c =
+    { host = c.host, port = c.port, user = c.user, pass = Secret.reveal c.pass }
 
 
 -- | An SmtpConfig with every field non-default (setter-isolation fixture).
@@ -147,7 +166,7 @@ fullSmtp =
     { host = "smtp.example.com"
     , port = 465
     , user = "mailer"
-    , pass = "smtp-secret"
+    , pass = cred "smtp-secret"
     }
 
 
@@ -159,19 +178,20 @@ providerLabel provider =
     case provider of
 
         Resend key ->
-            "resend:" ++ key
+            "resend:" ++ Secret.reveal key
 
         Ses cfg ->
-            "ses:" ++ cfg.region ++ "/" ++ cfg.key ++ "/" ++ cfg.secret
+            "ses:" ++ cfg.region ++ "/" ++ cfg.key ++ "/"
+                ++ Secret.reveal cfg.secret
 
         SendGrid key ->
-            "sendgrid:" ++ key
+            "sendgrid:" ++ Secret.reveal key
 
         Smtp cfg ->
             "smtp:" ++ cfg.host ++ ":" ++ String.fromInt cfg.port ++ "/"
                 ++ cfg.user
                 ++ "/"
-                ++ cfg.pass
+                ++ Secret.reveal cfg.pass
 
 
 tests : List Test
@@ -397,30 +417,31 @@ tests =
     , Test.test "defaultSesConfig defaults key to \"\""
         (\_ -> Test.equal "" (Email.defaultSesConfig "us-east-1").key)
     , Test.test "defaultSesConfig defaults secret to \"\""
-        (\_ -> Test.equal "" (Email.defaultSesConfig "us-east-1").secret)
+        (\_ -> Test.equal "" (Secret.reveal (Email.defaultSesConfig "us-east-1").secret))
     , Test.test "defaultSesConfig builds the whole documented record by value"
         (\_ ->
-            Test.equal { region = "us-east-1", key = "", secret = "" }
-                (Email.defaultSesConfig "us-east-1")
+            Test.equal ( "us-east-1", "", "" )
+                (sesView (Email.defaultSesConfig "us-east-1"))
         )
     , Test.test "withSesKey writes key and preserves every other field"
         (\_ ->
-            Test.equal { fullSes | key = "AKIAROTATED" }
-                (Email.withSesKey "AKIAROTATED" fullSes)
+            Test.equal (sesView { fullSes | key = "AKIAROTATED" })
+                (sesView (Email.withSesKey "AKIAROTATED" fullSes))
         )
     , Test.test "withSesSecret writes secret and preserves every other field"
         (\_ ->
-            Test.equal { fullSes | secret = "rotated-secret" }
-                (Email.withSesSecret "rotated-secret" fullSes)
+            Test.equal ( "eu-west-2", "AKIAEXAMPLE", "rotated-secret" )
+                (sesView (Email.withSesSecret (cred "rotated-secret") fullSes))
         )
     , Test.test "withSesKey does NOT disturb the secret"
-        (\_ -> Test.equal "ses-secret" (Email.withSesKey "AKIAOTHER" fullSes).secret)
+        (\_ -> Test.equal "ses-secret" (Secret.reveal (Email.withSesKey "AKIAOTHER" fullSes).secret))
     , Test.test "defaultSesConfig |> withSesKey |> withSesSecret == fullSes shape"
         (\_ ->
-            Test.equal { region = "eu-west-2", key = "AKIAEXAMPLE", secret = "ses-secret" }
+            Test.equal ( "eu-west-2", "AKIAEXAMPLE", "ses-secret" )
                 (Email.defaultSesConfig "eu-west-2"
                     |> Email.withSesKey "AKIAEXAMPLE"
-                    |> Email.withSesSecret "ses-secret"
+                    |> Email.withSesSecret (cred "ses-secret")
+                    |> sesView
                 )
         )
 
@@ -432,26 +453,26 @@ tests =
     , Test.test "defaultSmtpConfig defaults user to \"\""
         (\_ -> Test.equal "" (Email.defaultSmtpConfig "smtp.example.com").user)
     , Test.test "defaultSmtpConfig defaults pass to \"\""
-        (\_ -> Test.equal "" (Email.defaultSmtpConfig "smtp.example.com").pass)
+        (\_ -> Test.equal "" (Secret.reveal (Email.defaultSmtpConfig "smtp.example.com").pass))
     , Test.test "defaultSmtpConfig builds the whole documented record by value"
         (\_ ->
             Test.equal { host = "smtp.example.com", port = 587, user = "", pass = "" }
-                (Email.defaultSmtpConfig "smtp.example.com")
+                (smtpView (Email.defaultSmtpConfig "smtp.example.com"))
         )
     , Test.test "withSmtpPort writes port and preserves every other field"
         (\_ ->
-            Test.equal { fullSmtp | port = 25 }
-                (Email.withSmtpPort 25 fullSmtp)
+            Test.equal (smtpView { fullSmtp | port = 25 })
+                (smtpView (Email.withSmtpPort 25 fullSmtp))
         )
     , Test.test "withSmtpUser writes user and preserves every other field"
         (\_ ->
-            Test.equal { fullSmtp | user = "postmaster" }
-                (Email.withSmtpUser "postmaster" fullSmtp)
+            Test.equal (smtpView { fullSmtp | user = "postmaster" })
+                (smtpView (Email.withSmtpUser "postmaster" fullSmtp))
         )
     , Test.test "withSmtpPass writes pass and preserves every other field"
         (\_ ->
-            Test.equal { fullSmtp | pass = "rotated" }
-                (Email.withSmtpPass "rotated" fullSmtp)
+            Test.equal { host = "smtp.example.com", port = 465, user = "mailer", pass = "rotated" }
+                (smtpView (Email.withSmtpPass (cred "rotated") fullSmtp))
         )
     , Test.test "withSmtpPort overrides the 587 default to 465 (implicit TLS)"
         (\_ ->
@@ -462,11 +483,12 @@ tests =
         )
     , Test.test "defaultSmtpConfig |> port/user/pass builds fullSmtp exactly"
         (\_ ->
-            Test.equal fullSmtp
+            Test.equal (smtpView fullSmtp)
                 (Email.defaultSmtpConfig "smtp.example.com"
                     |> Email.withSmtpPort 465
                     |> Email.withSmtpUser "mailer"
-                    |> Email.withSmtpPass "smtp-secret"
+                    |> Email.withSmtpPass (cred "smtp-secret")
+                    |> smtpView
                 )
         )
 
@@ -620,15 +642,15 @@ tests =
 
       -- ── EmailProvider ADT — all four variants marshal their payload ──
     , Test.test "Resend carries its API key through the case match"
-        (\_ -> Test.equal "resend:re_123" (providerLabel (Resend "re_123")))
+        (\_ -> Test.equal "resend:re_123" (providerLabel (Resend (cred "re_123"))))
     , Test.test "SendGrid carries its API key through the case match"
-        (\_ -> Test.equal "sendgrid:SG.abc" (providerLabel (SendGrid "SG.abc")))
+        (\_ -> Test.equal "sendgrid:SG.abc" (providerLabel (SendGrid (cred "SG.abc"))))
     , Test.test "Ses carries its full SesConfig payload through the case match"
         (\_ -> Test.equal "ses:eu-west-2/AKIAEXAMPLE/ses-secret" (providerLabel (Ses fullSes)))
     , Test.test "Smtp carries its full SmtpConfig payload through the case match"
         (\_ -> Test.equal "smtp:smtp.example.com:465/mailer/smtp-secret" (providerLabel (Smtp fullSmtp)))
     , Test.test "Resend and SendGrid with the SAME payload take different branches"
-        (\_ -> Test.notEqual (providerLabel (Resend "k")) (providerLabel (SendGrid "k")))
+        (\_ -> Test.notEqual (providerLabel (Resend (cred "k"))) (providerLabel (SendGrid (cred "k"))))
     , Test.test "Ses built from defaultSesConfig labels with empty credentials"
         (\_ -> Test.equal "ses:us-east-1//" (providerLabel (Ses (Email.defaultSesConfig "us-east-1"))))
     , Test.test "Smtp built from defaultSmtpConfig labels with port 587"
@@ -636,12 +658,10 @@ tests =
             Test.equal "smtp:smtp.example.com:587//"
                 (providerLabel (Smtp (Email.defaultSmtpConfig "smtp.example.com")))
         )
-    , Test.test "two Resend values with the same key are equal"
-        (\_ -> Test.equal (Resend "re_123") (Resend "re_123"))
-    , Test.test "two Resend values with different keys are not equal"
-        (\_ -> Test.notEqual (Resend "re_123") (Resend "re_456"))
-    , Test.test "Resend \"x\" /= SendGrid \"x\" (constructor tag distinguishes)"
-        (\_ -> Test.notEqual (Resend "x") (SendGrid "x"))
+    , Test.test "two Resend values with the same key label the same"
+        (\_ -> Test.equal (providerLabel (Resend (cred "re_123"))) (providerLabel (Resend (cred "re_123"))))
+    , Test.test "two Resend values with different keys label differently"
+        (\_ -> Test.notEqual (providerLabel (Resend (cred "re_123"))) (providerLabel (Resend (cred "re_456"))))
     ]
 
 

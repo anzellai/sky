@@ -119,7 +119,7 @@ tests =
                                       (Auth.register
                                           db
                                           "ada@example.com"
-                                          "password1"))
+                                          (Secret.unsafeFromString "password1")))
                           r2 =
                               Result.withDefault
                                   (-1)
@@ -127,7 +127,7 @@ tests =
                                       (Auth.register
                                           db
                                           "grace@example.com"
-                                          "password2"))
+                                          (Secret.unsafeFromString "password2")))
                       in
                           Test.equal ( 1, 2 ) ( r1, r2 ))
             , Test.test
@@ -135,7 +135,10 @@ tests =
                   (\_ ->
                       Test.err
                           (Task.run
-                              (Auth.register db "ada@example.com" "password1")))
+                              (Auth.register
+                                  db
+                                  "ada@example.com"
+                                  (Secret.unsafeFromString "password1"))))
             , Test.test
                   "login with the correct password returns the user id"
                   (\_ ->
@@ -144,13 +147,20 @@ tests =
                           (Result.withDefault
                               (-1)
                               (Task.run
-                                  (Auth.login db "ada@example.com" "password1"))))
+                                  (Auth.login
+                                      db
+                                      "ada@example.com"
+                                      (Secret.unsafeFromString "password1")))))
             , Test.test
                   "login with a wrong password fails with PermissionDenied"
                   (\_ ->
                       Test.expectErrorKind
                           PermissionDenied
-                          (Task.run (Auth.login db "ada@example.com" "nope")))
+                          (Task.run
+                              (Auth.login
+                                  db
+                                  "ada@example.com"
+                                  (Secret.unsafeFromString "nope"))))
             , Test.test
                   "setRole assigns the user's role"
                   (\_ ->
@@ -167,7 +177,10 @@ tests =
                           Test.expectErrorKind
                               PermissionDenied
                               (Task.run
-                                  (Auth.login db "ada@example.com" "password1")))
+                                  (Auth.login
+                                      db
+                                      "ada@example.com"
+                                      (Secret.unsafeFromString "password1"))))
             , Test.test
                   "isDisabled reports the ban"
                   (\_ ->
@@ -200,7 +213,7 @@ tests =
                                       (Auth.login
                                           db
                                           "ada@example.com"
-                                          "password1"))
+                                          (Secret.unsafeFromString "password1")))
                       in
                           Test.equal ( False, 1 ) ( stillDisabled, loginId ))
             , Test.test
@@ -264,7 +277,7 @@ tests =
                               base
                               (Auth.setSlidingCookie
                                   blankRequest
-                                  "some.jwt.token"
+                                  (Secret.unsafeFromString "some.jwt.token")
                                   base))
             ]
                         -- With no live Live app (no withAuthSliding), the setter returns the

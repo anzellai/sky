@@ -12,20 +12,21 @@
 --     import Sky.Http.Middleware as Mw
 --
 --     myAuthed : Handler -> Handler
---     myAuthed = Mw.withBasicAuth "user" "pass"
+--     myAuthed = Mw.withBasicAuth "user" (Secret.fromEnv "ADMIN_PASSWORD")
 module Sky.Http.Middleware exposing (withCors, withLogging, withBasicAuth, withRateLimit, withCsrf)
 
 import Sky.Ffi as Ffi
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Task as Task exposing (Task)
 import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Secret exposing (Secret)
 import Sky.Http.Server exposing (Request, Response, Handler)
 
 
 -- | `withCors allowedOrigins handler` — add CORS headers for the
 -- given origin allow-list. On a `Server.api` / `App.api` route a listed
 -- origin may also send a cross-site request with cookies, on this route
--- only: an origin listed on one route is refused on another (v0.32.6).
+-- only: an origin listed on one route is refused on another (v0.33.0).
 withCors : List String -> Handler -> Handler
 withCors =
     Ffi.kernel "Middleware_withCors"
@@ -39,8 +40,9 @@ withLogging =
 
 
 -- | `withBasicAuth username password handler` — require HTTP
--- Basic auth with the given credentials.
-withBasicAuth : String -> String -> Handler -> Handler
+-- Basic auth with the given credentials. The password is a `Secret`
+-- (v0.33.0): `Mw.withBasicAuth "admin" (Secret.fromEnv "ADMIN_PASSWORD")`.
+withBasicAuth : String -> Secret -> Handler -> Handler
 withBasicAuth =
     Ffi.kernel "Middleware_withBasicAuth"
 
