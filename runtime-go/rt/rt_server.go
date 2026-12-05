@@ -805,6 +805,10 @@ func serverListenRun(port any, routes any) any {
 	// other failure, and `main = Server.listen …` still exits 1 through the
 	// entry's Err path. Port 0 asks the kernel for a free port.
 	bindHost, _ := resolveBindHost()
+	if err := refuseTestModePublicBind(bindHost); err != nil {
+		fmt.Fprintln(os.Stderr, "[sky.http] "+err.Error())
+		return Err[any, any](ErrInvalidInput("Server.listen did not start: " + err.Error()))
+	}
 	ln, lerr := net.Listen("tcp", joinBindAddr(bindHost, p))
 	if lerr != nil {
 		if isAddrInUse(lerr) {

@@ -322,6 +322,10 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 	port := resolveLivePort(cfg)
 	configuredPort := port
 	bindHost, _ := resolveBindHost()
+	if err := refuseTestModePublicBind(bindHost); err != nil {
+		fmt.Fprintln(os.Stderr, "[sky.live] "+err.Error())
+		return ls, err
+	}
 	ln, lerr := net.Listen("tcp", joinBindAddr(bindHost, port))
 	if lerr != nil {
 		if isAddrInUse(lerr) {
