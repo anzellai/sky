@@ -2117,7 +2117,8 @@ jobs:
 
   gate-web-4:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    # +5 in v0.32.6 for the deep-recursion e2e (about 4 min with its build).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -2133,6 +2134,12 @@ jobs:
           scripts/spa-rpc-consistency-e2e.sh
           scripts/spa-examples-e2e.sh
           scripts/spa-client-crypto-e2e.sh
+      - name: Sky.Spa deep recursion is the classified RecursionLimit (update, view, ==, Json.encode; Chromium)
+        timeout-minutes: 12
+        # v0.32.6 C4: a compiled web:app client refuses a recursion past the
+        # stack budget through its panic net (spaReportPanic), never the JS
+        # engine's RangeError or a dead tab, and keeps the last good model.
+        run: scripts/spa-deep-recursion-e2e.sh
       - name: Sky.Spa large-model step cost and reference semantics
         timeout-minutes: 5
         run: scripts/spa-step-cost-e2e.sh

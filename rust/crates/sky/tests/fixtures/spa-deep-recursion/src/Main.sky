@@ -1,0 +1,164 @@
+module Main exposing (main)
+
+-- Sky.Spa deep-recursion e2e (v0.32.6 C4). Each button runs, in the wasm
+-- client, a recursion far deeper than the stack budget allows:
+--
+--   * "Deep update": a non-tail recursion in `update` (`sumTo`).
+--   * "Deep view": a view render of an element a fold nested deep.
+--   * "Deep equal": `==` of two values a fold nested deep.
+--   * "Deep json": `Json.Encode.encode` of a value a fold nested deep.
+--
+-- Each must end as the classified `RecursionLimit` panic, reported on the
+-- console by the client's panic net (`[sky.spa] … panicked`, live_wasm.go
+-- spaReportPanic), with the last good model kept. It must never be the JS
+-- engine's `RangeError` or a dead tab: "Ping" still counts after each one.
+--
+-- e2e: scripts/spa-deep-recursion-e2e.sh (drives
+-- scripts/spa-deep-recursion-verify.mjs).
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Sky.Core.String as String
+import Sky.Core.Json.Encode as Encode
+import Std.App as App
+import Std.Ui as Ui exposing (Element)
+
+type Nest
+    = Leaf
+    | Node Nest
+
+type alias Model =
+    { pings : Int
+    , viewDepth : Int
+    , note : String
+    }
+
+type Msg
+    = Ping
+    | DeepUpdate
+    | DeepView
+    | DeepEqual
+    | DeepJson
+
+
+-- Deeper than any budget: the guard ends each one long before.
+depth : Int
+depth =
+    3000000
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { pings = 0, viewDepth = 0, note = "ready" }, Cmd.none )
+
+
+-- Not a tail call: each level waits for the next.
+sumTo : Int -> Int
+sumTo n =
+    if n <= 0 then
+        0
+
+    else
+        n + sumTo (n - 1)
+
+
+-- A value nested `n` levels deep, built by a fold (no recursion builds it).
+nest : Int -> Nest
+nest n =
+    List.foldl (\_ acc -> Node acc) Leaf (List.range 1 n)
+
+
+nestedJson : Int -> Encode.Value
+nestedJson n =
+    List.foldl
+        (\_ acc -> Encode.list identity [ acc ])
+        Encode.null
+        (List.range 1 n)
+
+
+nestedView : Int -> Element Msg
+nestedView n =
+    List.foldl (\_ acc -> Ui.el [] acc) (Ui.text "deep") (List.range 1 n)
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Ping ->
+            ( { model | pings = model.pings + 1 }, Cmd.none )
+
+        DeepUpdate ->
+            ( { model | note = "sum " ++ String.fromInt (sumTo depth) }
+            , Cmd.none
+            )
+
+        DeepView ->
+            ( { model | viewDepth = depth }, Cmd.none )
+
+        DeepEqual ->
+            ( { model | note = "equal " ++ boolText (nest depth == nest depth) }
+            , Cmd.none
+            )
+
+        DeepJson ->
+            ( { model
+                  | note =
+                      "json "
+                          ++ String.fromInt
+                                 (String.length
+                                     (Encode.encode 0 (nestedJson depth)))
+              }
+            , Cmd.none
+            )
+
+
+boolText : Bool -> String
+boolText b =
+    if b then
+        "yes"
+
+    else
+        "no"
+
+
+button : String -> Msg -> String -> Element Msg
+button id msg label =
+    Ui.button
+        [ Ui.htmlAttribute "id" id ]
+        { onPress = Just msg, label = Ui.text label }
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.el
+              [ Ui.htmlAttribute "id" "pings" ]
+              (Ui.text ("pings " ++ String.fromInt model.pings))
+        , Ui.el [ Ui.htmlAttribute "id" "note" ] (Ui.text model.note)
+        , button "ping" Ping "Ping"
+        , button "deep-update" DeepUpdate "Deep update"
+        , button "deep-view" DeepView "Deep view"
+        , button "deep-equal" DeepEqual "Deep equal"
+        , button "deep-json" DeepJson "Deep json"
+        , if model.viewDepth > 0 then
+              nestedView model.viewDepth
+
+          else
+              Ui.none
+        ]
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound ()
+
+
+main =
+    App.run app

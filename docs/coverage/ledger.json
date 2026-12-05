@@ -1163,12 +1163,12 @@
     "units_by_role": {
       "Conformance": 1,
       "Example": 72,
-      "FlowTest": 79,
+      "FlowTest": 80,
       "Layer1": 1,
       "Layer2": 8,
       "SkySuite": 12
     },
-    "units_total": 173
+    "units_total": 174
   },
   "surfaces": [
     {
@@ -5571,6 +5571,11 @@
             "strength": 3
           },
           {
+            "by": "e2e:scripts/spa-deep-recursion-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "examples/00-standard-libs (retained; tests/ suite run by gate `sky-verify`)",
             "class": "Asserted",
             "strength": 3
@@ -5798,6 +5803,11 @@
           },
           {
             "by": "e2e:scripts/live-client-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/spa-deep-recursion-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -7685,6 +7695,11 @@
           },
           {
             "by": "e2e:scripts/session-revocation-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/spa-deep-recursion-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -12521,6 +12536,11 @@
           },
           {
             "by": "e2e:scripts/spa-client-crypto-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/spa-deep-recursion-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -18804,6 +18824,11 @@
             "strength": 3
           },
           {
+            "by": "e2e:scripts/spa-deep-recursion-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/spa-examples-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -24566,6 +24591,18 @@
     {
       "db_drivers": [],
       "gate": null,
+      "id": "e2e:scripts/spa-deep-recursion-e2e.sh",
+      "modules_imported": 5,
+      "path": "scripts/spa-deep-recursion-e2e.sh",
+      "refs_generous": 17,
+      "refs_qualified": 16,
+      "role": "FlowTest",
+      "sky_files": 1,
+      "sky_toml_sections": []
+    },
+    {
+      "db_drivers": [],
+      "gate": null,
       "id": "e2e:scripts/spa-examples-e2e.sh",
       "modules_imported": 5,
       "path": "scripts/spa-examples-e2e.sh",
@@ -25739,8 +25776,8 @@
       "id": "examples/77-demo-expenses",
       "modules_imported": 21,
       "path": "examples/77-demo-expenses",
-      "refs_generous": 115,
-      "refs_qualified": 107,
+      "refs_generous": 116,
+      "refs_qualified": 108,
       "role": "Example",
       "sky_files": 4,
       "sky_toml_sections": [
