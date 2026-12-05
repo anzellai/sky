@@ -1126,7 +1126,7 @@ jobs:
           go-cache-family: go-sweep
       - name: Falsifier verification (group 2)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only apps-ffi-scale,config-surface,analytics-retention-survives-a-panic,apps-dispatch,corpus-manifest
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only apps-ffi-scale,config-surface,analytics-retention-survives-a-panic,apps-dispatch,corpus-manifest,illtyped,oracle,spa-forge
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1145,7 +1145,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 3)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only build-growth-linear,runtime-stack-guards,kernel-members,kernel-shape,verify-cli,live-time-every-mutex-survives-a-panic,periodic-loops-recover-per-cycle,jobs-complete-failure-is-reported,config-migration
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only build-growth-linear,runtime-stack-guards,kernel-members,kernel-shape,verify-cli,live-time-every-mutex-survives-a-panic,periodic-loops-recover-per-cycle,jobs-complete-failure-is-reported,config-migration,conformance,reject,coverage-ledger
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1164,7 +1164,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 4)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only config-matrix,cli-verbs,corpus-emit-shape,sky-verify,apps-ledger,apps-bundled,config-migrate
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only config-matrix,cli-verbs,corpus-emit-shape,sky-verify,apps-ledger,apps-bundled,config-migrate,shared-world
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1193,6 +1193,13 @@ jobs:
     # illtyped-deep (~15 min under its mutation, measured on a laptop).
     # v0.32.6 P16 adds oracle (~2 min) and oracle-deep (~5.5 min) under
     # their mutation.
+    # Release run 47447478191 ran out of its 100 min here: illtyped-deep alone
+    # took 47 min under its mutation, and the group summed to about 108 min.
+    # The group now keeps illtyped-deep, oracle-deep, sky-suites, apps-relay
+    # and xwing-vectors (about 69 min at that run's speed); illtyped, oracle
+    # and spa-forge moved to group 2, conformance, reject and coverage-ledger
+    # to group 3, shared-world to group 4 and corpus-reject to group 10, the
+    # groups with the most room (16 to 29 min in that run). Same setup.
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1201,7 +1208,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 5)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only conformance,corpus-reject,sky-suites,shared-world,apps-relay,reject,coverage-ledger,illtyped,spa-forge,illtyped-deep,oracle,oracle-deep,xwing-vectors
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only illtyped-deep,oracle-deep,sky-suites,apps-relay,xwing-vectors
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1335,7 +1342,7 @@ jobs:
           postgres: 'true'
       - name: Falsifier verification (group 10 — Std.Ai and fmt-clean)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,ai-device-partition,spa-wasm-server-only,fmt-clean
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,ai-device-partition,spa-wasm-server-only,fmt-clean,corpus-reject
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
