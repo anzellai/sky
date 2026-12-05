@@ -272,25 +272,16 @@ func TestSpaTrust_PageToken(t *testing.T) {
 		},
 		"garbage": func(_, tags string) (string, string) { return "not-a-token", tags },
 	} {
-		// A value that is not init's: only a page the server answered holds it.
-		st, resp := p.callWith(vals, map[uint16]string{1: `"Pro"`}, nil, edit)
+		st, resp := p.callWith(vals, nil, nil, edit)
 		if st != http.StatusConflict || canonicalHeaders(resp.Headers)["X-Sky-Status"] != "reload" {
 			t.Fatalf("%s token: want 409 reload, got %d %v", name, st, resp.Headers)
 		}
 	}
-	// No token, and only init's values: the first RPC of a page with no
-	// server render (no answer has reached it). It starts a page, and the
-	// answer carries the token (v0.33.0 P2: before, it was told to reload,
-	// and so was the page it loaded again).
+	// No token, even with only init's values: a page that holds a signed
+	// value has its token (the server render or the shell carries it).
 	fresh := &page{e: e, client: &spaClientTrust{tags: map[string][]string{}}}
-	if st, resp := fresh.call(vals, nil, map[uint16]string{1: `"Pro"`}); st != 200 {
-		t.Fatalf("init's values with no token start a page: %d %s", st, resp.Body)
-	}
-	if tok, _ := fresh.client.headers(); tok == "" {
-		t.Fatal("the answer must carry the new page's token")
-	}
-	if st, _ := fresh.call(map[uint16]string{1: `"Pro"`}, nil, nil); st != 200 {
-		t.Fatalf("the new page's next RPC carries the tagged value: %d", st)
+	if st, _ := fresh.call(vals, nil, nil); st != http.StatusConflict {
+		t.Fatalf("no token with a signed value must reload: %d", st)
 	}
 	// Expired: a token issued 25 hours ago.
 	tok, _ := p.client.headers()

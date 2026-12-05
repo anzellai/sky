@@ -138,7 +138,8 @@ code only. Read the breaking changes below before you upgrade, and see
   carries only the tags of the values its route checks (the page's
   `sky-tag-routes` table). A refused unsent Msg or literal is logged as
   `spa.unsent` / `spa.literal` with the route. A page with no server render
-  starts with its first RPC that carries only `init`'s values. Every open page loads again once after the
+  (a hand-written `Spa.app`) takes its page token from the shell the backend
+  serves at `/`. Every open page loads again once after the
   upgrade (it has no page token). Several replicas need one shared
   `SKY_SPA_SESSION_SECRET`, also for an app with no sign-in, when the trust
   report lists a signed value. See `docs/migration/v0.33.md#spa-signed-values`.

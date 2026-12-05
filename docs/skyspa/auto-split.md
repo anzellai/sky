@@ -2233,9 +2233,9 @@ deploy that changes either makes an open page load again once.
 
 **The page token.** The server mints one per page in the server-rendered
 document (`<meta name="sky-page">`, with the first paint's tags in
-`<meta name="sky-tags">`), or, for a page with no server render, in the answer
-to its first RPC (the init RPC, or any RPC that carries only the values `init`
-gives: no answer has reached the page, so it holds nothing else). Every answer reissues it (`X-Sky-Page`). It lives 24 hours.
+`<meta name="sky-tags">`). A page with no server render takes them from the
+shell the backend serves at `/` (the tags of `init`'s values), or from the
+answer to its init RPC. Every answer reissues it (`X-Sky-Page`). It lives 24 hours.
 The client keeps the token and the tags in memory only and sends them on every
 `/_rpc/` request (`X-Sky-Page`, `X-Sky-Tags`). Two tabs are two pages. A
 route gets only the tags of the sources its handler checks: the page carries a
@@ -2257,8 +2257,7 @@ no record then accepts any version the page was sent.
 
 | What the request carries | Answer |
 |---|---|
-| no page token and only `init`'s values (a page with no server render, before its first answer) | passes, and the answer starts the page |
-| no page token with any other value, a forged one, one from another session, or one older than 24 hours | 409, `X-Sky-Status: reload`: the page loads again |
+| no page token, a forged one, one from another session, or one older than 24 hours | 409, `X-Sky-Status: reload`: the page loads again |
 | the session was signed out | 409 reload: the page's tags died with the session |
 | a signed value under its own tag, at the current version (or an older tag of the current value) | passes |
 | a value the server did not send, a tag moved to another field, a tag from another page or session | 400 `spa_forge`, logged as `spa.forge` with the route and the source, never the value |

@@ -13307,6 +13307,43 @@ fn gen_backend(
             ));
         }
     }
+    // Signed values (§30) on a page with no server render: the shell the
+    // backend serves at `/` carries the page token and the tags of `init`'s
+    // values, as a server render does. Without them the page's first RPC that
+    // carried a signed value got 409 reload, and so did the page it loaded
+    // again (v0.33.0 P2).
+    if trust && !emit_ssr {
+        let mut seeds: Vec<(u16, &String)> = signed.fields.iter().map(|(f, id)| (*id, f)).collect();
+        seeds.sort();
+        let entries: Vec<String> = seeds
+            .iter()
+            .map(|(id, f)| crate::spa_signed::entry(*id, &format!("spaInitM_.{f}")))
+            .collect();
+        handlers.push_str(&format!(
+            "-- Signed values (docs/skyspa/auto-split.md §30): a page with no server\n\
+             -- render takes its page token and the tags of `init`'s values from the\n\
+             -- shell it loads.\n\
+             spaShellRoute_ : String -> (SpaServer_.Request -> Task Error SpaServer_.Response) -> SpaServer_.Route\n\
+             spaShellRoute_ =\n\
+             \x20   SpaFfi_.kernel \"Spa_pageRoute\"\n\n\n\
+             spaShellHandler_ : SpaServer_.Handler\n\
+             spaShellHandler_ req =\n\
+             \x20   let\n\
+             \x20       ( spaInitM_, _ ) =\n\
+             \x20           init ()\n\n\
+             \x20       spaMeta_ =\n\
+             \x20           spaTrustSeed_ req [ {} ]\n\
+             \x20   in\n\
+             \x20   SpaFile_.readFile \"../frontend/dist/index.html\"\n\
+             \x20       |> SpaTask_.map (\\html_ -> SpaServer_.html (SpaString_.replace \"<meta charset=\\\"utf-8\\\" />\" (\"<meta charset=\\\"utf-8\\\" />\" ++ spaMeta_) html_))\n\
+             \x20       |> SpaTask_.onError (\\_ -> SpaTask_.succeed (SpaServer_.withStatus 404 (SpaServer_.text \"404 page not found\")))\n\n\n",
+            entries.join(", ")
+        ));
+        routes.push(format!(
+            "        , spaShellRoute_ \"/{{$}}\" {}",
+            scoped("spaShellHandler_", true)
+        ));
+    }
     if emit_ssr && has_synth_routes {
         routes.push(format!(
             "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" {}",

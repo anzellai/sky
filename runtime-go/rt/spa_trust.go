@@ -240,16 +240,6 @@ func parseSpaCheckEntries(list any) []spaCheckEntry {
 	return out
 }
 
-// spaOnlyInitValues: every entry carries the value `init` gives its field.
-func spaOnlyInitValues(entries []spaCheckEntry) bool {
-	for _, e := range entries {
-		if !e.rootOK || e.root != e.initRoot {
-			return false
-		}
-	}
-	return true
-}
-
 // Spa_trustCheck — `Spa_trustCheck : Request -> List String -> Result Response
 // String`. Each entry is "<sourceId> <root hex> <init root hex>".
 func Spa_trustCheck(req, entries any) any {
@@ -271,12 +261,11 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 	sid, sidExp := spaRequestSid(r.Cookies)
 	route := r.Path
 	tok, err := keys.verifyPageToken(sid, spaHeader(r, spaPageHeader), now)
-	if errors.Is(err, errSpaPageMissing) && spaOnlyInitValues(entries) {
-		// A request with no page yet that carries no signed value, or only
-		// the values `init` gives (the first RPC of a page with no server
-		// render: no answer has reached it, so it holds nothing else),
-		// starts a page. Any other value with no page token loads the page
-		// again.
+	if errors.Is(err, errSpaPageMissing) && len(entries) == 0 {
+		// A request that carries no signed value and has no page yet (the
+		// init RPC of a page with no server render) starts a page. A page
+		// that holds a signed value has its token: the server render, or the
+		// shell the backend serves, carries it.
 		tok = spaPageToken{pageID: newSpaPageID(), issuedAt: uint32(now.Unix())}
 		err = nil
 	}
