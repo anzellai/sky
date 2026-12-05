@@ -305,6 +305,13 @@ knot n =
     applyRec knot n
 
 
+-- The same through a closure: the call passes a lambda that calls back into
+-- Sky code, so it keeps the guarded applyRec (no leaf twin).
+knotLam : Int -> Int
+knotLam n =
+    applyRec (\k -> knotLam k) n
+
+
 type alias Ops =
     { step : Int -> Int }
 
@@ -416,6 +423,9 @@ shape name =
 
         "param" ->
             String.fromInt (knot 50000000)
+
+        "paramlam" ->
+            String.fromInt (knotLam 50000000) ++ String.fromInt (applyRec (\k -> k * 2) 3)
 
         "record" ->
             String.fromInt (viaRecord (recOps ()) 50000000)
@@ -935,6 +945,7 @@ uncounted_shapes! {
     uncounted_let_is_classified => "let", "a let-bound recursion, 50M deep";
     uncounted_map_is_classified => "map", "a render through List.map, 5M deep";
     uncounted_param_is_classified => "param", "a recursion through a function parameter";
+    uncounted_paramlam_is_classified => "paramlam", "a recursion through a closure handed to a function parameter";
     uncounted_record_is_classified => "record", "a recursion through a record of functions";
     uncounted_maybe_is_classified => "maybe", "a recursion through Maybe.map";
     uncounted_poly_is_classified => "poly", "a polymorphic non-tail recursion";

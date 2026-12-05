@@ -631,7 +631,7 @@ fn stack_guard_stmt() -> GoStmt {
 ///
 /// The guard adds no narrowing (doc 14: no origin touched; `xtask
 /// coerce-floor` does not move).
-pub(crate) fn guard_stack(items: &mut [GoItem]) {
+pub(crate) fn guard_stack(items: &mut Vec<GoItem>) {
     let mut top: HashSet<String> = HashSet::new();
     let mut func_vars: HashSet<String> = HashSet::new();
     for item in items.iter() {
@@ -659,6 +659,7 @@ pub(crate) fn guard_stack(items: &mut [GoItem]) {
         graph.insert(f.name.clone(), out);
     }
     let in_group: HashSet<String> = recursive_groups(&graph).into_iter().flatten().collect();
+    let plan = LeafPlan::new(items, &in_group, &func_vars);
     for item in items.iter_mut() {
         match item {
             GoItem::Func(f) => {
@@ -681,6 +682,247 @@ pub(crate) fn guard_stack(items: &mut [GoItem]) {
             }
             _ => {}
         }
+    }
+    plan.apply(items);
+}
+
+// ---- leaf twins (v0.32.6 C4 perf) -----------------------------------------
+//
+// `step f x = f (f x)` calls its function parameter, so it opens with
+// `rt.StackGuard()`. The guard costs about 2 ns, and the call to it makes the
+// function too costly for Go's inliner, so a call `step (\y -> y + 1) x`
+// also loses the inlining of `step` and of the closure: measured 165 µs
+// unguarded and 628 µs guarded for 100,000 calls (docs/perf/runs/
+// c4-guard-cost-20261205).
+//
+// The guard is there for a recursion through the function value. When every
+// function argument of a call is a LEAF (a closure literal or a top-level
+// function whose own frame calls no Sky function and no function value, and
+// hands no function to Go code), the function value cannot lead back into
+// Sky code, so no recursion passes through it. Such a call goes to
+// `<F>__skyleaf`, a copy of F with no guard. F qualifies when it is in no
+// recursive group and its guard is needed only because it calls its own
+// function parameters (not a field, a local, a result or Go code with a
+// function argument). A cycle through `F__skyleaf` would have to continue
+// through one of its leaf arguments, which make no Sky call, or through its
+// direct callees, which are F's and form no recursive group with F. Any other
+// call keeps the guarded F, so a deep recursion through a callback is still
+// refused.
+
+/// The suffix of a function's unguarded copy for leaf arguments.
+pub(crate) const LEAF_SUFFIX: &str = "__skyleaf";
+
+struct LeafPlan {
+    /// Function name -> which parameters have a Go func type.
+    cands: HashMap<String, Vec<bool>>,
+    /// Top-level functions whose frame is a leaf (usable as a leaf argument).
+    leaf_top: HashSet<String>,
+}
+
+impl LeafPlan {
+    fn new(items: &[GoItem], in_group: &HashSet<String>, func_vars: &HashSet<String>) -> LeafPlan {
+        let mut cands = HashMap::new();
+        let mut leaf_top = HashSet::new();
+        for item in items {
+            let GoItem::Func(f) = item else { continue };
+            if leaf_frame(&f.body) {
+                leaf_top.insert(f.name.clone());
+            }
+            if f.name == "main"
+                || in_group.contains(&f.name)
+                || f.name.contains(REC_SUFFIX)
+                || starts_with_guard(&f.body)
+            {
+                continue;
+            }
+            let locals = local_names(&f.params, &f.body);
+            if !frame_needs_guard(&f.body, &locals, func_vars) {
+                continue;
+            }
+            let fparams: HashSet<String> = f
+                .params
+                .iter()
+                .filter(|p| matches!(p.ty, GoTy::Func(..)))
+                .map(|p| p.name.clone())
+                .collect();
+            // A parameter rebound in the body is not the argument any more.
+            let mut rebound = false;
+            each_binding(&f.body, &mut |n| rebound |= fparams.contains(n));
+            if fparams.is_empty()
+                || rebound
+                || frame_needs_guard_except(&f.body, &locals, func_vars, &fparams)
+            {
+                continue;
+            }
+            cands.insert(
+                f.name.clone(),
+                f.params
+                    .iter()
+                    .map(|p| matches!(p.ty, GoTy::Func(..)))
+                    .collect(),
+            );
+        }
+        LeafPlan { cands, leaf_top }
+    }
+
+    /// Rewrite every call whose function arguments are all leaves to the
+    /// unguarded copy, then add the copies that are called.
+    fn apply(&self, items: &mut Vec<GoItem>) {
+        if self.cands.is_empty() {
+            return;
+        }
+        let mut used: BTreeSet<String> = BTreeSet::new();
+        for item in items.iter_mut() {
+            match item {
+                GoItem::Func(f) => {
+                    for s in f.body.iter_mut() {
+                        each_child_list_mut_exprs(s, &mut |e| self.rewrite(e, &mut used));
+                    }
+                }
+                GoItem::Var(_, _, Some(e)) => self.rewrite(e, &mut used),
+                GoItem::Init(stmts) => {
+                    for s in stmts.iter_mut() {
+                        each_child_list_mut_exprs(s, &mut |e| self.rewrite(e, &mut used));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut twins = Vec::new();
+        for item in items.iter() {
+            let GoItem::Func(f) = item else { continue };
+            if !used.contains(&f.name) {
+                continue;
+            }
+            let mut t = f.clone();
+            t.name = format!("{}{LEAF_SUFFIX}", f.name);
+            if starts_with_guard(&t.body) {
+                t.body.remove(0);
+            }
+            t.doc = None;
+            twins.push(GoItem::Func(t));
+        }
+        items.extend(twins);
+    }
+
+    fn leaf_arg(&self, a: &GoExpr) -> bool {
+        match &a.kind {
+            GoExprKind::FuncLit(_, _, body) => leaf_frame(body),
+            GoExprKind::Ident(n) => self.leaf_top.contains(n),
+            GoExprKind::Widen(inner) | GoExprKind::Coerce { inner, .. } => self.leaf_arg(inner),
+            _ => false,
+        }
+    }
+
+    fn qualifies(&self, name: &str, args: &[GoExpr]) -> bool {
+        let Some(shape) = self.cands.get(name) else {
+            return false;
+        };
+        shape.len() == args.len()
+            && shape
+                .iter()
+                .zip(args)
+                .all(|(is_fn, a)| !*is_fn || self.leaf_arg(a))
+    }
+
+    fn rewrite(&self, e: &mut GoExpr, used: &mut BTreeSet<String>) {
+        base::ensure_stack(|| match &mut e.kind {
+            GoExprKind::Call(c, args) => {
+                let hit = match &c.kind {
+                    GoExprKind::Ident(n) if self.qualifies(n, args) => Some(n.clone()),
+                    _ => None,
+                };
+                if let Some(n) = hit {
+                    used.insert(n.clone());
+                    c.kind = GoExprKind::Ident(format!("{n}{LEAF_SUFFIX}"));
+                } else {
+                    self.rewrite(c, used);
+                }
+                for a in args.iter_mut() {
+                    self.rewrite(a, used);
+                }
+            }
+            GoExprKind::GenericCall(n, _, args) => {
+                if self.qualifies(n, args) {
+                    used.insert(n.clone());
+                    *n = format!("{n}{LEAF_SUFFIX}");
+                }
+                for a in args.iter_mut() {
+                    self.rewrite(a, used);
+                }
+            }
+            GoExprKind::FuncLit(_, _, body) | GoExprKind::Block(body) => {
+                for s in body.iter_mut() {
+                    each_child_list_mut_exprs(s, &mut |e| self.rewrite(e, used));
+                }
+            }
+            GoExprKind::SliceLit(_, args) => {
+                for a in args.iter_mut() {
+                    self.rewrite(a, used);
+                }
+            }
+            GoExprKind::StructLit(_, fields) => {
+                for (_, v) in fields.iter_mut() {
+                    self.rewrite(v, used);
+                }
+            }
+            GoExprKind::Selector(b, _) | GoExprKind::TypeAssert(b, _) | GoExprKind::Widen(b) => {
+                self.rewrite(b, used)
+            }
+            GoExprKind::Index(b, i) | GoExprKind::Binary(_, b, i) => {
+                self.rewrite(b, used);
+                self.rewrite(i, used);
+            }
+            GoExprKind::Coerce { inner, .. } => self.rewrite(inner, used),
+            GoExprKind::Ident(_)
+            | GoExprKind::IntLit(_)
+            | GoExprKind::FloatLit(_)
+            | GoExprKind::StrLit(_)
+            | GoExprKind::BoolLit(_)
+            | GoExprKind::Nil => {}
+        })
+    }
+}
+
+/// Whether the frame that runs `stmts` is a leaf: every call it makes (IIFEs
+/// entered) is a call of a package-qualified name (`rt.AddInt`, `pkg.F`) with
+/// no function argument. It calls no Sky function, no function value and
+/// hands no function to Go code, so nothing it calls can lead back into Sky
+/// code except through a Go frame that is itself guarded (the runtime gate
+/// `TestEveryRuntimeRecursionIsStackGuarded`).
+fn leaf_frame(stmts: &[GoStmt]) -> bool {
+    let mut leaf = true;
+    each_frame_stmts(stmts, &mut |e| {
+        if !leaf {
+            return;
+        }
+        match &e.kind {
+            GoExprKind::Call(c, args) => match &c.kind {
+                GoExprKind::Ident(n) => {
+                    leaf = is_qualified(n) && n != STACK_GUARD && !args.iter().any(is_func_arg)
+                }
+                GoExprKind::FuncLit(..) => {}
+                _ => leaf = false,
+            },
+            GoExprKind::GenericCall(n, _, args) => {
+                leaf = is_qualified(n) && !args.iter().any(is_func_arg)
+            }
+            _ => {}
+        }
+    });
+    leaf
+}
+
+/// Every name the statements bind (`:=`, `=`, `var`, a type-switch binder),
+/// closures included.
+fn each_binding(stmts: &[GoStmt], f: &mut dyn FnMut(&str)) {
+    let mut l = Locals {
+        values: HashSet::new(),
+        closures: HashSet::new(),
+    };
+    collect_locals(stmts, &mut l);
+    for n in l.values.iter().chain(l.closures.iter()) {
+        f(n);
     }
 }
 
@@ -910,6 +1152,17 @@ fn is_qualified(name: &str) -> bool {
 /// Whether the frame that runs `stmts` calls a function value, or calls into
 /// Go code (runtime, FFI) with a function argument (see [`guard_stack`]).
 fn frame_needs_guard(stmts: &[GoStmt], locals: &Locals, func_vars: &HashSet<String>) -> bool {
+    frame_needs_guard_except(stmts, locals, func_vars, &HashSet::new())
+}
+
+/// [`frame_needs_guard`], except that a call of a name in `exempt` (a
+/// function-typed parameter of the frame's own function) does not count.
+fn frame_needs_guard_except(
+    stmts: &[GoStmt],
+    locals: &Locals,
+    func_vars: &HashSet<String>,
+    exempt: &HashSet<String>,
+) -> bool {
     let mut need = false;
     each_frame_stmts(stmts, &mut |e| {
         if need {
@@ -922,8 +1175,9 @@ fn frame_needs_guard(stmts: &[GoStmt], locals: &Locals, func_vars: &HashSet<Stri
                         need = args.iter().any(is_func_arg);
                     } else if n.contains(REC_SUFFIX) {
                         // A depth twin: RecGuard measures the stack in it.
-                    } else if locals.closures.contains(n) {
-                        // A non-recursive `let` function: a known callee.
+                    } else if locals.closures.contains(n) || exempt.contains(n) {
+                        // A non-recursive `let` function: a known callee. Or
+                        // an exempt parameter (see [`leaf_twins`]).
                     } else if locals.values.contains(n) || func_vars.contains(n) {
                         need = true;
                     }
@@ -1402,6 +1656,99 @@ mod tests {
             opens_with_stack_guard(b),
             "a closure that calls a function value is guarded"
         );
+    }
+
+    /// The leaf twin (C4 perf): a call of `Step f x = f (f x)` whose function
+    /// argument only computes goes to the unguarded `Step__skyleaf`; a call
+    /// whose closure calls back into Sky code (`Loop`) keeps the guarded
+    /// `Step`, so a recursion through the callback is still refused. A
+    /// function that calls a function value it did not get as a parameter
+    /// (a field) gets no twin.
+    #[test]
+    fn a_call_with_leaf_function_arguments_goes_to_an_unguarded_twin() {
+        let fparam = || GoParam {
+            name: "f".into(),
+            ty: fty(),
+        };
+        let xparam = || GoParam {
+            name: "x".into(),
+            ty: int(),
+        };
+        let leaf = lam(vec![GoStmt::Return(Some(call(
+            "rt.AddInt",
+            vec![ident("y", int()), ident("y", int())],
+        )))]);
+        let calls_back = lam(vec![GoStmt::Return(Some(call(
+            "Loop",
+            vec![ident("y", int())],
+        )))]);
+        let field_call = GoExpr::new(
+            GoExprKind::Call(
+                Box::new(GoExpr::new(
+                    GoExprKind::Selector(Box::new(ident("r", GoTy::Any)), "F".into()),
+                    fty(),
+                )),
+                vec![ident("x", int())],
+            ),
+            int(),
+        );
+        let mut items = vec![
+            func_with(
+                "Step",
+                vec![fparam(), xparam()],
+                vec![GoStmt::Return(Some(call(
+                    "f",
+                    vec![call("f", vec![ident("x", int())])],
+                )))],
+            ),
+            func_with(
+                "Fast",
+                vec![xparam()],
+                vec![GoStmt::Return(Some(call(
+                    "Step",
+                    vec![leaf, ident("x", int())],
+                )))],
+            ),
+            func_with(
+                "Loop",
+                vec![xparam()],
+                vec![GoStmt::Return(Some(call(
+                    "Step",
+                    vec![calls_back, ident("x", int())],
+                )))],
+            ),
+            func_with(
+                "ViaField",
+                vec![fparam(), xparam()],
+                vec![GoStmt::Return(Some(field_call))],
+            ),
+            func_with(
+                "UsesField",
+                vec![xparam()],
+                vec![GoStmt::Return(Some(call(
+                    "ViaField",
+                    vec![
+                        lam(vec![GoStmt::Return(Some(ident("y", int())))]),
+                        ident("x", int()),
+                    ],
+                )))],
+            ),
+        ];
+        guard_recursion(&mut items);
+        guard_stack(&mut items);
+        assert!(opens_with_stack_guard(body_of(&items, "Step")));
+        assert!(!opens_with_stack_guard(body_of(&items, "Step__skyleaf")));
+        let callee = |f: &str| calls_in(&items, f)[0].0.clone();
+        assert_eq!(callee("Fast"), "Step__skyleaf");
+        assert_eq!(
+            callee("Loop"),
+            "Step",
+            "a closure that calls Sky code keeps the guard"
+        );
+        assert_eq!(callee("UsesField"), "ViaField");
+        assert!(items
+            .iter()
+            .all(|i| !matches!(i, GoItem::Func(f) if f.name == "ViaField__skyleaf")));
     }
 
     #[test]

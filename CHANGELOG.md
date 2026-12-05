@@ -537,7 +537,14 @@ one. `docs/security/README.md` lists every default.
   pipeline over 100,000 Ints 305 / 305 µs (the list kernels stay inlinable:
   the guard is in their caller); a 20,000-insert binary tree 9.35 / 9.25 ms; a
   user function that calls its function argument once per element of 100,000
-  (`step f x = f (f x)`) 165 / 311 µs, one guard per call.
+  (`step f x = f (f x)` with `\y -> y + 1`) 165.6 µs unguarded, 629 µs with
+  the guard (the guard call pushed `step` past Go's inlining budget, so the
+  closure was no longer inlined either), and 165.9 µs with the leaf twin: a
+  call whose function arguments are all leaves (they call no Sky function and
+  no function value) goes to an unguarded copy `<F>__skyleaf`, because no
+  recursion can pass through a leaf; any other call keeps the guard, so a
+  recursion through a callback is still refused
+  (`docs/perf/runs/c4-guard-cost-20261205`).
 - **A top-level value whose computation panics is computed again on its next
   use.** The memo cell used `sync.Once`, which marks the value done even when
   its computation panics, so every later use returned the zero value (an empty

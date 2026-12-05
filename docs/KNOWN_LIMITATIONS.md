@@ -132,8 +132,11 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
 
     Cost: one `rt.StackGuard` (about 2 ns) per call of a function or closure
     that calls a function value, so a function that calls its function
-    argument once per element pays it per element (`CHANGELOG.md` v0.32.6 has
-    the measurements). The runtime's list kernels carry no guard: their
+    argument once per element pays it per element, unless every function
+    argument of the call is a leaf (a closure that calls no Sky function and
+    no function value): such a call goes to an unguarded copy and costs what
+    it did before the guard (`CHANGELOG.md` v0.32.6 and
+    `docs/perf/runs/c4-guard-cost-20261205` have the measurements). The runtime's list kernels carry no guard: their
     callers do, so they stay inlinable.
 
 ## rt.Coerce residual surface (documented sound — not a soundness gap)

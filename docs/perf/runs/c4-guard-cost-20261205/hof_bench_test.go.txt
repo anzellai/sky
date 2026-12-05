@@ -1,0 +1,41 @@
+package main
+
+import (
+	"testing"
+
+	rt "sky-app/rt"
+)
+
+// The v0.32.5 shape: `step` with no guard.
+func stepNoGuard(v_0 func(int) int, v_1 int) int {
+	return v_0(v_0(v_1))
+}
+
+var sink int
+
+// Before: the emitted call goes to the guarded Main_step.
+func BenchmarkHOFBeforeGuarded(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		sink = rt.List_foldlElemFirstT[int, int](func(v_0 int, v_1 int) int {
+			return rt.AddInt(v_1, Main_step(func(v_2 int) int { return rt.AddInt(v_2, 1) }, v_0))
+		}, 0, rt.List_rangeT(1, 100000))
+	}
+}
+
+// After: the expression exactly as the compiler now emits it (main.go:83).
+func BenchmarkHOFAfterLeafTwin(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		sink = rt.List_foldlElemFirstT[int, int](func(v_0 int, v_1 int) int {
+			return rt.AddInt(v_1, Main_step__skyleaf(func(v_2 int) int { return rt.AddInt(v_2, 1) }, v_0))
+		}, 0, rt.List_rangeT(1, 100000))
+	}
+}
+
+// v0.32.5: no guard at all.
+func BenchmarkHOFUnguardedV0325(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		sink = rt.List_foldlElemFirstT[int, int](func(v_0 int, v_1 int) int {
+			return rt.AddInt(v_1, stepNoGuard(func(v_2 int) int { return rt.AddInt(v_2, 1) }, v_0))
+		}, 0, rt.List_rangeT(1, 100000))
+	}
+}
