@@ -718,6 +718,7 @@ import Std.Codec as Codec
 import Std.Db as Db exposing (Db)
 import Std.Db.Store as Store exposing (Store)
 import Std.Auth as Auth
+import Sky.Core.Secret as Secret
 import Domain exposing (Item, Session, blankItem)
 
 
@@ -772,7 +773,7 @@ countItems _ =
 
 signIn : String -> String -> Maybe Session
 signIn email password =
-    case Task.run (Auth.login dbConn (String.toLower (String.trim email)) password) of
+    case Task.run (Auth.login dbConn (String.toLower (String.trim email)) (Secret.fromString password)) of
         Ok uid ->
             Just { userId = uid, email = email }
 
