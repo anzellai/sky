@@ -804,7 +804,7 @@
       "tier": "T1"
     },
     "reject": {
-      "expected_assertions": 134,
+      "expected_assertions": 139,
       "falsifier_mutation": "reject.neutralise-axis",
       "falsifier_proven": true,
       "summary": "every file in the reject corpus is rejected by the type checker",
@@ -858,7 +858,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1508,
+      "expected_assertions": 1513,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3516,
+    "stdlib_entries": 3518,
     "stdlib_modules": 144,
     "surfaces_covered": 201,
     "surfaces_covered_pct": 94.4,
@@ -21057,12 +21057,13 @@
           ]
         },
         "Sky.Core.Error": {
-          "count": 5,
+          "count": 6,
           "symbols": [
             "DomainFailure",
             "ErrorInfo",
             "PanicInfo",
             "TypeInfo",
+            "redactAllForClient",
             "redactForClient"
           ]
         },
@@ -22562,7 +22563,7 @@
           ]
         }
       },
-      "count": 980,
+      "count": 981,
       "pct_of_denominator": 27.9
     },
     "symbols_unreferenced_strict": {
@@ -22630,7 +22631,7 @@
           ]
         },
         "Sky.Core.Error": {
-          "count": 7,
+          "count": 8,
           "symbols": [
             "DomainFailure",
             "ErrorDetails",
@@ -22638,6 +22639,7 @@
             "ErrorKind",
             "PanicInfo",
             "TypeInfo",
+            "redactAllForClient",
             "redactForClient"
           ]
         },
@@ -24281,7 +24283,7 @@
           ]
         }
       },
-      "count": 1098,
+      "count": 1099,
       "pct_of_denominator": 31.2
     }
   },
@@ -26546,10 +26548,10 @@
       "id": "tests/Std",
       "modules_imported": 58,
       "path": "tests/Std",
-      "refs_generous": 795,
-      "refs_qualified": 764,
+      "refs_generous": 798,
+      "refs_qualified": 767,
       "role": "SkySuite",
-      "sky_files": 33,
+      "sky_files": 34,
       "sky_toml_sections": []
     },
     {
