@@ -44,91 +44,15 @@ fn have_go() -> bool {
         .unwrap_or(false)
 }
 
-const MAIN: &str = r#"module Main exposing (main)
-
-import Sky.Core.Prelude exposing (..)
-import Sky.Core.System as System
-import Std.App as App
-import Std.Cmd as Cmd
-import Std.Sub as Sub
-import Std.Ui as Ui exposing (Element)
-
-
-type Plan
-    = Basic
-    | Pro
-
-
-type alias User =
-    { id : String }
-
-
-type alias Model =
-    { plan : Plan
-    , tier : String
-    , user : Maybe User
-    , note : String
-    }
-
-
-type Msg
-    = LogIn
-    | Upgrade
-    | Downgrade
-    | Export
-
-
-init : () -> ( Model, Cmd Msg )
-init _ =
-    ( { plan = Basic, tier = "free", user = Nothing, note = "" }, Cmd.none )
-
-
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
-    case msg of
-        LogIn ->
-            ( { model | user = Just { id = System.getenvOr "SIGNED_UID" "u1" } }, Cmd.none )
-
-        Upgrade ->
-            ( { model | plan = Pro, tier = System.getenvOr "SIGNED_TIER" "gold" }, Cmd.none )
-
-        Downgrade ->
-            ( { model | plan = Basic, tier = System.getenvOr "SIGNED_TIER0" "free" }, Cmd.none )
-
-        Export ->
-            case model.plan of
-                Pro ->
-                    ( { model | note = "exported " ++ model.tier ++ System.getenvOr "SIGNED_S" "" }, Cmd.none )
-
-                Basic ->
-                    ( { model | note = "upgrade first" ++ System.getenvOr "SIGNED_S" "" }, Cmd.none )
-
-
-view : Model -> Element Msg
-view model =
-    Ui.column []
-        [ Ui.text model.note
-        , Ui.button [] { onPress = Just LogIn, label = Ui.text "log in" }
-        , Ui.button [] { onPress = Just Upgrade, label = Ui.text "upgrade" }
-        , Ui.button [] { onPress = Just Downgrade, label = Ui.text "downgrade" }
-        , Ui.button [] { onPress = Just Export, label = Ui.text "export" }
-        ]
-
-
-main =
-    App.app
-        { init = init
-        , update = update
-        , view = view
-        , subscriptions = \_ -> Sub.none
-        }
-        |> App.withNotFound ()
-        |> App.withSession "user"
-        |> App.withPublicRpc [ "LogIn", "Upgrade", "Downgrade", "Export" ]
-        -- The attack-2 shape: the build-time gate is silenced for Export.
-        |> App.withClientInput [ "Export" ]
-        |> App.run
-"#;
+/// The app (`tests/fixtures/spa-signed-forge`, also the `spa-forge` harness
+/// gate's signed-value project).
+fn main_sky() -> String {
+    std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/spa-signed-forge/src/Main.sky"),
+    )
+    .expect("read the spa-signed-forge fixture")
+}
 
 /// One HTTP answer.
 #[derive(Debug, Default)]
@@ -272,7 +196,7 @@ fn project(tag: &str) -> PathBuf {
         format!("name = \"{tag}\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n\n[source]\nroot = \"src\"\n"),
     )
     .unwrap();
-    std::fs::write(dir.join("src/Main.sky"), MAIN).unwrap();
+    std::fs::write(dir.join("src/Main.sky"), main_sky()).unwrap();
     dir
 }
 
@@ -488,4 +412,53 @@ fn run_checks(app: &App) {
         "a signed-out cookie's page must re-seed: {r:?}"
     );
     let _ = Path::new("");
+}
+
+/// `sky fuzz --forge` checks the tag mutations on the same app: each is
+/// refused and makes no effect (rust/crates/sky/src/forge.rs).
+#[test]
+fn the_forge_oracle_checks_the_tag_mutations() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = project("forge");
+    let out = Command::new(SKY)
+        .args([
+            "fuzz",
+            "--target",
+            "web:app",
+            "--forge",
+            "--iters",
+            "1",
+            "--forge-budget",
+            "300",
+            "src/Main.sky",
+        ])
+        .current_dir(&dir)
+        .env_remove("DATABASE_URL")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("spawn sky fuzz --forge");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "the forge run must pass:\n{text}");
+    let checked: usize = text
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("sky fuzz --forge: ")?
+                .strip_suffix(" signed-value tag mutation(s) checked")?
+                .parse()
+                .ok()
+        })
+        .unwrap_or_else(|| panic!("no tag mutation line:\n{text}"));
+    // plan: forged, dropped, moved, another page, another session, old tag;
+    // tier: forged, dropped, moved, old tag (its server value is init's).
+    assert!(
+        checked >= 10,
+        "every tag mutation must be checked, got {checked}:\n{text}"
+    );
 }

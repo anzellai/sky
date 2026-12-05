@@ -5372,26 +5372,37 @@ pub fn oracle_deep(ctx: &GateCtx) -> GateOutcome {
 
 /// The projects `spa-forge` sends forged RPCs to, with the (route, caller,
 /// round) checks each one makes: the fixture with a signed session and a
-/// guard (3 routes x 2 callers x 3 rounds), and two Sky.Spa examples with no
+/// guard (3 routes x 2 callers x 3 rounds), two Sky.Spa examples with no
 /// session (62-app-notes: 4 routes x the signed-out caller x 3 rounds;
-/// 61-app-kanban has no server route).
+/// 61-app-kanban has no server route), and the signed-value fixture (v0.33.0
+/// P1: 4 routes x 2 callers x 3 rounds, the genuine call of each of its 2
+/// signed fields, and 10 tag mutations, each refused).
 pub const SPA_FORGE_PROJECTS: &[(&str, u64)] = &[
     ("rust/crates/sky/tests/fixtures/spa-forge", 18),
     ("examples/61-app-kanban", 0),
     ("examples/62-app-notes", 12),
+    ("rust/crates/sky/tests/fixtures/spa-signed-forge", 36),
 ];
-pub const SPA_FORGE_EXPECTED: u64 = 30;
+pub const SPA_FORGE_EXPECTED: u64 = 66;
 
 /// `sky fuzz --target web:app --forge` over [`SPA_FORGE_PROJECTS`]. Each
-/// project is copied to a fresh directory and built from a wiped slate, so a
-/// mutation of its source is what the forge sees. The verdict is the exit
+/// project is copied to a fresh directory under `rust/target` and built from a
+/// wiped slate, so a mutation of its source, or of the tree's runtime, is what
+/// the forge sees. The verdict is the exit
 /// status; the check count read from its summary line is the assertion count.
 pub fn spa_forge(ctx: &GateCtx) -> GateOutcome {
     let sky = match super::layer2::sky_binary(&ctx.repo_root) {
         Ok(s) => s,
         Err(e) => return GateOutcome::new(false, 0, e),
     };
-    let base = std::env::temp_dir().join(format!("sky-spa-forge-{}", std::process::id()));
+    // Under the repo tree (rust/target, ignored by git), so the build reads
+    // the tree's own runtime-go and stdlib, not the copy embedded in the
+    // compiler: a runtime mutation (spa-forge.tag-mac-ignored) must reach the
+    // backend it builds.
+    let base = ctx
+        .repo_root
+        .join("rust/target")
+        .join(format!("sky-spa-forge-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let mut assertions = 0u64;
     let mut notes = Vec::new();

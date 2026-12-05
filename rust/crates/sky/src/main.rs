@@ -5982,6 +5982,12 @@ fn cmd_fuzz_forge(file: &Path, project_dir: &Path, target: Option<&str>, iters: 
                 "sky fuzz --forge: {} route(s), {} check(s), {} request(s), {} server effect(s) counted",
                 rep.routes, rep.checks, rep.requests, rep.effects
             );
+            if rep.tag_checks > 0 {
+                println!(
+                    "sky fuzz --forge: {} signed-value tag mutation(s) checked",
+                    rep.tag_checks
+                );
+            }
             for n in &rep.notes {
                 println!("  note: {n}");
             }

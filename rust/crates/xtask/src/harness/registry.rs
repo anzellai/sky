@@ -624,17 +624,30 @@ pub static GATES: &[Gate] = &[
         expected: bodies::SPA_FORGE_EXPECTED,
         expect: Expect::Falsifiable,
         summary: "sky fuzz --forge: forged read-sets from signed-out and low-privilege sessions on every /_rpc route",
-        mutations: Mutations::new(&[Mutation {
-            id: "spa-forge.guard-removed",
-            description: "make the spa-forge fixture's guard let a signed-out session through; \
-                          AddNote and LoadMine then reach the database for a signed-out caller, \
-                          so the forge must go red",
-            kind: MutationKind::ReplaceOnce {
-                path: "rust/crates/sky/tests/fixtures/spa-forge/src/Main.sky",
-                from: "        Nothing ->\n            Err Error.permissionDenied",
-                to: "        Nothing ->\n            Ok ()",
+        mutations: Mutations::new(&[
+            Mutation {
+                id: "spa-forge.guard-removed",
+                description: "make the spa-forge fixture's guard let a signed-out session through; \
+                              AddNote and LoadMine then reach the database for a signed-out caller, \
+                              so the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "rust/crates/sky/tests/fixtures/spa-forge/src/Main.sky",
+                    from: "        Nothing ->\n            Err Error.permissionDenied",
+                    to: "        Nothing ->\n            Ok ()",
+                },
             },
-        }]),
+            Mutation {
+                id: "spa-forge.tag-mac-ignored",
+                description: "make the Sky.Spa signed-value check accept any tag of the right \
+                              source (v0.33.0 P1); a forged value under a valid tag then passes \
+                              on spa-signed-forge, so the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "runtime-go/rt/spa_trust.go",
+                    from: "\t\t\tif hmac.Equal(want[:], t.mac[:]) {",
+                    to: "\t\t\tif true || hmac.Equal(want[:], t.mac[:]) {",
+                },
+            },
+        ]),
         body: bodies::spa_forge,
     },
     // ---- Layer 1: the combinatorial corpus (v2 §3) -------------------------

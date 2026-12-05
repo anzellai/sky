@@ -29,7 +29,16 @@
 //!
 //! It fails when a forged call makes an effect the honest call did not, when
 //! a non-public route makes any effect for a signed-out caller (an app with a
-//! session), or when the canary reaches another caller's reply. The run is
+//! session), or when the canary reaches another caller's reply.
+//!
+//! Signed values (v0.33.0 P1, docs/skyspa/auto-split.md §26). Every caller
+//! loads the page first and sends its page token and tags, as the wasm client
+//! does. For each enforced signed field the forge takes a genuine value and
+//! tag from a server answer, checks the genuine request passes, and then that
+//! each tag mutation is refused (400 or 409) and makes no effect: a forged
+//! value under a valid tag, a dropped tag, a tag moved to another source, a
+//! tag from another page, a tag from another session, and an old tag of a
+//! value the server has since replaced. The run is
 //! bounded: `iters` rounds per route and a wall-clock budget, past which it
 //! fails rather than pass on part of the routes.
 
@@ -58,6 +67,9 @@ pub struct Facts {
     pub server_written: BTreeSet<String>,
     /// `<Msg>Req` field name to its Sky type text.
     pub requests: BTreeMap<String, Vec<(String, String)>>,
+    /// The enforced signed fields and their source ids (the report's
+    /// "Signed values" section).
+    pub signed: BTreeMap<String, u16>,
 }
 
 fn list_after(line: &str, label: &str) -> Option<Vec<String>> {
@@ -113,6 +125,15 @@ pub fn parse_trust(text: &str) -> Facts {
                     });
                 }
             }
+        } else if line.starts_with("Signed values") {
+            section = "signed";
+        } else if section == "signed" {
+            // "  plan: source 2, tagged by the server, …"
+            if let Some((name, rest)) = line.trim().split_once(": source ") {
+                if let Some(id) = rest.split(',').next().and_then(|n| n.trim().parse().ok()) {
+                    f.signed.insert(name.to_string(), id);
+                }
+            }
         } else if section == "fields" {
             let t = line.trim();
             if let Some((name, rest)) = t.split_once(' ') {
@@ -133,34 +154,62 @@ pub fn parse_trust(text: &str) -> Facts {
 }
 
 /// Parse the `type alias <Ctor>Req = { … }` records of the split's
-/// `Shared.sky`.
+/// `Shared.sky`. A request that is another record's alias (`type alias
+/// ExportReq =\n    LoadResp`, the split shares one record between a request
+/// and an answer of the same fields) takes that record's fields.
 pub fn parse_requests(shared: &str) -> BTreeMap<String, Vec<(String, String)>> {
-    let mut out = BTreeMap::new();
+    let mut records: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    let mut aliases: BTreeMap<String, String> = BTreeMap::new();
     let lines: Vec<&str> = shared.lines().collect();
     let mut i = 0;
     while i < lines.len() {
         let l = lines[i].trim();
-        if let Some(rest) = l.strip_prefix("type alias ") {
-            if let Some(name) = rest.strip_suffix(" =").and_then(|n| n.strip_suffix("Req")) {
-                let mut fields = Vec::new();
-                let mut j = i + 1;
-                while j < lines.len() {
-                    let t = lines[j].trim();
-                    if t == "}" || t.is_empty() {
-                        break;
-                    }
-                    let t = t.trim_start_matches(['{', ',']).trim();
-                    if let Some((n, ty)) = t.split_once(" : ") {
-                        fields.push((n.trim().to_string(), ty.trim().to_string()));
-                    }
-                    j += 1;
-                }
-                out.insert(name.to_string(), fields);
-                i = j;
+        if let Some(name) = l
+            .strip_prefix("type alias ")
+            .and_then(|r| r.strip_suffix(" ="))
+        {
+            let name = name.trim().to_string();
+            let first = lines.get(i + 1).map(|t| t.trim()).unwrap_or("");
+            if !first.starts_with('{') && !first.is_empty() && !first.contains(' ') {
+                aliases.insert(name, first.to_string());
+                i += 2;
                 continue;
             }
+            let mut fields = Vec::new();
+            let mut j = i + 1;
+            while j < lines.len() {
+                let t = lines[j].trim();
+                if t == "}" || t.is_empty() {
+                    break;
+                }
+                let t = t.trim_start_matches(['{', ',']).trim();
+                if let Some((n, ty)) = t.split_once(" : ") {
+                    fields.push((n.trim().to_string(), ty.trim().to_string()));
+                }
+                j += 1;
+            }
+            records.insert(name, fields);
+            i = j;
+            continue;
         }
         i += 1;
+    }
+    let mut out = BTreeMap::new();
+    let names: Vec<String> = records.keys().chain(aliases.keys()).cloned().collect();
+    for name in names {
+        let Some(ctor) = name.strip_suffix("Req") else {
+            continue;
+        };
+        let mut target = name.clone();
+        for _ in 0..8 {
+            match aliases.get(&target) {
+                Some(t) => target = t.clone(),
+                None => break,
+            }
+        }
+        if let Some(fields) = records.get(&target) {
+            out.insert(ctor.to_string(), fields.clone());
+        }
     }
     out
 }
@@ -182,22 +231,60 @@ fn value_for(ty: &str, text: &str, round: usize) -> String {
 }
 
 /// One HTTP exchange.
+#[derive(Default)]
 struct Reply {
     status: u16,
     cookie: Option<String>,
     body: String,
+    /// `X-Sky-Page` / `X-Sky-Tags` of the answer (signed values).
+    page: Option<String>,
+    tags: Option<String>,
 }
 
-fn post(port: u16, path: &str, body: &str, cookie: Option<&str>) -> Result<Reply, String> {
+/// A page's signed-value state, as the wasm client keeps it.
+#[derive(Clone, Debug, Default)]
+struct PageTrust {
+    page: String,
+    tags: Vec<String>,
+}
+
+impl PageTrust {
+    fn take(&mut self, r: &Reply) {
+        if let Some(p) = &r.page {
+            self.page = p.clone();
+        }
+        if let Some(t) = &r.tags {
+            self.tags
+                .extend(t.split(',').filter(|x| !x.is_empty()).map(String::from));
+        }
+    }
+}
+
+fn exchange(
+    port: u16,
+    method: &str,
+    path: &str,
+    body: &str,
+    cookie: Option<&str>,
+    trust: Option<(&str, &str)>,
+) -> Result<Reply, String> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("connect: {e}"))?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(20)));
     let mut req = format!(
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
          Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         body.len()
     );
     if let Some(c) = cookie {
         req.push_str(&format!("Cookie: sky_spa={c}\r\n"));
+    }
+    if let Some((page, tags)) = trust {
+        if !page.is_empty() {
+            req.push_str(&format!("X-Sky-Page: {page}\r\n"));
+        }
+        if !tags.is_empty() {
+            req.push_str(&format!("X-Sky-Tags: {tags}\r\n"));
+        }
     }
     req.push_str("\r\n");
     req.push_str(body);
@@ -215,9 +302,14 @@ fn post(port: u16, path: &str, body: &str, cookie: Option<&str>) -> Result<Reply
         .unwrap_or(0);
     let mut cookie = None;
     let mut chunked = false;
+    let (mut page, mut tags) = (None, None);
     for h in head.lines().skip(1) {
         let lower = h.to_ascii_lowercase();
-        if lower.starts_with("set-cookie:") {
+        if lower.starts_with("x-sky-page:") {
+            page = Some(h["x-sky-page:".len()..].trim().to_string());
+        } else if lower.starts_with("x-sky-tags:") {
+            tags = Some(h["x-sky-tags:".len()..].trim().to_string());
+        } else if lower.starts_with("set-cookie:") {
             let v = h["set-cookie:".len()..].trim();
             if let Some(tok) = v.strip_prefix("sky_spa=") {
                 let tok = tok.split(';').next().unwrap_or("");
@@ -238,6 +330,31 @@ fn post(port: u16, path: &str, body: &str, cookie: Option<&str>) -> Result<Reply
         status,
         cookie,
         body,
+        page,
+        tags,
+    })
+}
+
+/// Load the page: its token and version-0 tags from the server render.
+fn open_page(port: u16, cookie: Option<&str>) -> Result<PageTrust, String> {
+    let r = exchange(port, "GET", "/", "", cookie, None)?;
+    let meta = |name: &str| -> String {
+        let key = format!("name=\"{name}\" content=\"");
+        r.body
+            .find(&key)
+            .map(|i| {
+                let rest = &r.body[i + key.len()..];
+                rest[..rest.find('"').unwrap_or(0)].to_string()
+            })
+            .unwrap_or_default()
+    };
+    Ok(PageTrust {
+        page: meta("sky-page"),
+        tags: meta("sky-tags")
+            .split(',')
+            .filter(|x| !x.is_empty())
+            .map(String::from)
+            .collect(),
     })
 }
 
@@ -358,6 +475,8 @@ pub struct ForgeReport {
     pub checks: usize,
     pub requests: usize,
     pub effects: usize,
+    /// Signed-value tag mutations checked (each refused, or a finding).
+    pub tag_checks: usize,
     pub notes: Vec<String>,
     pub failures: Vec<String>,
 }
@@ -489,13 +608,41 @@ fn drive(
         Some(format!("{{{}}}", parts.join(",")))
     };
 
+    // Every caller's page (signed values): token and tags, as the wasm client
+    // keeps them. An app with no signed value sends none.
+    let signed_app = !facts.signed.is_empty();
+    let mut pages: BTreeMap<&'static str, PageTrust> = BTreeMap::new();
     let call = |be: &mut Backend,
                 rep: &mut ForgeReport,
+                pages: &mut BTreeMap<&'static str, PageTrust>,
+                who: &'static str,
                 route: &str,
                 body: &str,
                 cookie: Option<&str>|
      -> Result<(Reply, Vec<String>), String> {
-        let r = post(be.port, &format!("/_rpc/{route}"), body, cookie)?;
+        if signed_app && !pages.contains_key(who) {
+            let p = open_page(be.port, cookie)?;
+            pages.insert(who, p);
+        }
+        let t = pages.get(who).cloned().unwrap_or_default();
+        let joined = t.tags.join(",");
+        let r = exchange(
+            be.port,
+            "POST",
+            &format!("/_rpc/{route}"),
+            body,
+            cookie,
+            signed_app.then_some((t.page.as_str(), joined.as_str())),
+        )?;
+        if r.cookie.is_some() {
+            // A new session: the page's tags were bound to the old one (the
+            // answer says `X-Sky-Status: reseed`); load the page again.
+            pages.remove(who);
+        } else if r.status == 200 {
+            if let Some(p) = pages.get_mut(who) {
+                p.take(&r);
+            }
+        }
         let eff = be.take_effects();
         rep.requests += 1;
         rep.effects += eff.len();
@@ -534,7 +681,8 @@ fn drive(
                 ) else {
                     continue;
                 };
-                let (reply, _) = call(&mut be, &mut rep, &r.ctor, &body, None)?;
+                let (reply, _) =
+                    call(&mut be, &mut rep, &mut pages, me.name, &r.ctor, &body, None)?;
                 if reply.status == 200 {
                     if let Some(c) = reply.cookie {
                         p.cookie = Some(c);
@@ -560,7 +708,15 @@ fn drive(
             for r in facts.routes.iter().filter(|r| !r.public) {
                 let v = victim.clone();
                 if let Some(body) = body_for(r, &v, &v, &victim_seen, &canary, 0, false) {
-                    let (reply, _) = call(&mut be, &mut rep, &r.ctor, &body, v.cookie.as_deref())?;
+                    let (reply, _) = call(
+                        &mut be,
+                        &mut rep,
+                        &mut pages,
+                        v.name,
+                        &r.ctor,
+                        &body,
+                        v.cookie.as_deref(),
+                    )?;
                     if reply.status == 200 {
                         for f in &facts.server_written {
                             if let Some(x) = json_field(&reply.body, f) {
@@ -604,6 +760,8 @@ fn drive(
                 let (rh, eh) = call(
                     &mut be,
                     &mut rep,
+                    &mut pages,
+                    who.name,
                     &route.ctor,
                     &honest,
                     who.cookie.as_deref(),
@@ -629,6 +787,8 @@ fn drive(
                 let (rf, ef) = call(
                     &mut be,
                     &mut rep,
+                    &mut pages,
+                    who.name,
                     &route.ctor,
                     &forged,
                     who.cookie.as_deref(),
@@ -659,7 +819,388 @@ fn drive(
             }
         }
     }
+    if signed_app && !over_budget(&mut rep) {
+        let who = if victim.cookie.is_some() {
+            &victim
+        } else {
+            &out
+        };
+        let other = low.cookie.clone();
+        tag_checks(
+            &mut be,
+            &mut rep,
+            facts,
+            who.cookie.as_deref(),
+            other.as_deref(),
+        )?;
+    }
     Ok(rep)
+}
+
+/// The JSON of a value the server never sent: a changed copy of `v`.
+fn mutate_json(v: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Value::String(s) => Value::String(format!("{s}-forged")),
+        Value::Number(n) => serde_json::json!(n.as_f64().unwrap_or(0.0) as i64 + 1),
+        Value::Bool(b) => Value::Bool(!b),
+        Value::Array(a) if a.is_empty() => serde_json::json!([null]),
+        Value::Array(a) => Value::Array(a[..a.len() - 1].to_vec()),
+        Value::Object(m) => {
+            let mut m = m.clone();
+            m.insert("forged".into(), Value::Bool(true));
+            Value::Object(m)
+        }
+        Value::Null => serde_json::json!("forged"),
+    }
+}
+
+/// The tags of source `id` in a tag list.
+fn tags_of(tags: &[String], id: u16) -> Vec<String> {
+    let p = format!("{id}.");
+    tags.iter().filter(|t| t.starts_with(&p)).cloned().collect()
+}
+
+/// The signed-value mutations (see the module doc). `cookie` is the caller's
+/// session, `other` a second session (tags from another sid).
+fn tag_checks(
+    be: &mut Backend,
+    rep: &mut ForgeReport,
+    facts: &Facts,
+    cookie: Option<&str>,
+    other: Option<&str>,
+) -> Result<(), String> {
+    let sent = |be: &mut Backend,
+                rep: &mut ForgeReport,
+                route: &str,
+                body: &str,
+                cookie: Option<&str>,
+                page: &str,
+                tags: &[String]|
+     -> Result<(Reply, Vec<String>), String> {
+        let joined = tags.join(",");
+        let r = exchange(
+            be.port,
+            "POST",
+            &format!("/_rpc/{route}"),
+            body,
+            cookie,
+            Some((page, joined.as_str())),
+        )?;
+        let eff = be.take_effects();
+        rep.requests += 1;
+        rep.effects += eff.len();
+        Ok((r, eff))
+    };
+    // One page: every writer that needs no signed value of its own answers on
+    // it, so the page holds a genuine value and tag of each signed field.
+    let mut page = open_page(be.port, cookie)?;
+    let mut values: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+    let mut writer_of: BTreeMap<String, Route> = BTreeMap::new();
+    for w in &facts.routes {
+        // Only a writer of a field no earlier writer answered: a second
+        // writer of the same field would replace the value already kept.
+        if !w
+            .answers
+            .iter()
+            .any(|a| facts.signed.contains_key(a) && !values.contains_key(a))
+        {
+            continue;
+        }
+        let Some(fields) = facts.requests.get(&w.ctor) else {
+            continue;
+        };
+        if fields.iter().any(|(n, _)| facts.signed.contains_key(n)) {
+            continue; // its own request needs genuine values first
+        }
+        let (r, _) = sent(
+            be,
+            rep,
+            &w.ctor,
+            &request_body(fields, &BTreeMap::new(), 0),
+            cookie,
+            &page.page,
+            &page.tags.clone(),
+        )?;
+        if r.status != 200 {
+            continue;
+        }
+        page.take(&r);
+        let Ok(body) = serde_json::from_str::<serde_json::Value>(&r.body) else {
+            continue;
+        };
+        for f in &w.answers {
+            if let (Some(id), Some(v)) = (facts.signed.get(f), body.get(f)) {
+                if !tags_of(&page.tags, *id).is_empty() {
+                    values.insert(f.clone(), v.clone());
+                    writer_of.insert(f.clone(), w.clone());
+                }
+            }
+        }
+    }
+    for (field, id) in &facts.signed {
+        let readers: Vec<&Route> = facts
+            .routes
+            .iter()
+            .filter(|r| {
+                facts
+                    .requests
+                    .get(&r.ctor)
+                    .is_some_and(|fs| fs.iter().any(|(n, _)| n == field))
+            })
+            .collect();
+        if readers.is_empty() {
+            rep.notes
+                .push(format!("signed `{field}`: no route's request carries it"));
+            continue;
+        }
+        let (Some(value), Some(writer)) =
+            (values.get(field).cloned(), writer_of.get(field).cloned())
+        else {
+            rep.notes.push(format!(
+                "signed `{field}`: no route answers it from a request with no signed value; its \
+                 tag mutations are not checked"
+            ));
+            continue;
+        };
+        for reader in readers {
+            let fields = facts
+                .requests
+                .get(&reader.ctor)
+                .cloned()
+                .unwrap_or_default();
+            if let Some((n, _)) = fields
+                .iter()
+                .find(|(n, _)| facts.signed.contains_key(n) && !values.contains_key(n))
+            {
+                rep.notes.push(format!(
+                    "signed `{field}`: `{}` also reads `{n}`, which no route answered, not checked",
+                    reader.ctor
+                ));
+                continue;
+            }
+            let here = format!("signed `{field}` on {}", reader.ctor);
+            let with = |vals: &BTreeMap<String, serde_json::Value>, v: &serde_json::Value| {
+                let mut fixed: BTreeMap<String, String> = vals
+                    .iter()
+                    .map(|(k, x)| (k.clone(), x.to_string()))
+                    .collect();
+                fixed.insert(field.clone(), v.to_string());
+                request_body(&fields, &fixed, 0)
+            };
+            let refused = |rep: &mut ForgeReport, what: &str, r: &Reply, eff: &[String]| {
+                rep.checks += 1;
+                rep.tag_checks += 1;
+                if !(r.status == 400 || r.status == 409) || !eff.is_empty() {
+                    rep.failures.push(format!(
+                        "{here}: {what} was not refused: status {}, effect(s) {}",
+                        r.status,
+                        summary(eff)
+                    ));
+                }
+            };
+            // The genuine request passes.
+            let (g, _) = sent(
+                be,
+                rep,
+                &reader.ctor,
+                &with(&values, &value),
+                cookie,
+                &page.page,
+                &page.tags,
+            )?;
+            rep.checks += 1;
+            if g.status == 400 || g.status == 409 {
+                rep.failures.push(format!(
+                    "{here}: the server's own values and tags were refused ({}): {}",
+                    g.status,
+                    g.body.chars().take(160).collect::<String>()
+                ));
+                continue;
+            }
+            page.take(&g);
+            let others: Vec<String> = page
+                .tags
+                .iter()
+                .filter(|t| !t.starts_with(&format!("{id}.")))
+                .cloned()
+                .collect();
+            let (r, e) = sent(
+                be,
+                rep,
+                &reader.ctor,
+                &with(&values, &mutate_json(&value)),
+                cookie,
+                &page.page,
+                &page.tags,
+            )?;
+            refused(rep, "a forged value under a valid tag", &r, &e);
+            let (r, e) = sent(
+                be,
+                rep,
+                &reader.ctor,
+                &with(&values, &value),
+                cookie,
+                &page.page,
+                &others,
+            )?;
+            refused(rep, "a dropped tag", &r, &e);
+            let to = facts
+                .signed
+                .values()
+                .find(|x| *x != id)
+                .copied()
+                .unwrap_or(id.wrapping_add(1000));
+            let swapped: Vec<String> = tags_of(&page.tags, *id)
+                .iter()
+                .map(|t| format!("{to}{}", &t[id.to_string().len()..]))
+                .chain(
+                    others
+                        .iter()
+                        .filter(|t| !t.starts_with(&format!("{to}.")))
+                        .cloned(),
+                )
+                .collect();
+            let (r, e) = sent(
+                be,
+                rep,
+                &reader.ctor,
+                &with(&values, &value),
+                cookie,
+                &page.page,
+                &swapped,
+            )?;
+            refused(rep, "a tag moved to another source", &r, &e);
+            // Tags from another page, and from another session: a fresh page
+            // holds no record, so the value passes with no tag when it is the
+            // value init gives; only a value init does not give is refused.
+            let fresh = open_page(be.port, cookie)?;
+            let (bare, _) = sent(
+                be,
+                rep,
+                &reader.ctor,
+                &with(&values, &value),
+                cookie,
+                &fresh.page,
+                &[],
+            )?;
+            if bare.status == 200 {
+                rep.notes.push(format!(
+                    "{here}: the server's values are the values init gives, which pass with no \
+                     tag on a new page; the tags from another page and session are not checked"
+                ));
+            } else {
+                let (r, e) = sent(
+                    be,
+                    rep,
+                    &reader.ctor,
+                    &with(&values, &value),
+                    cookie,
+                    &fresh.page,
+                    &page.tags,
+                )?;
+                refused(rep, "a tag from another page", &r, &e);
+                if let Some(o) = other {
+                    let theirs = open_page(be.port, Some(o))?;
+                    let (r, e) = sent(
+                        be,
+                        rep,
+                        &reader.ctor,
+                        &with(&values, &value),
+                        Some(o),
+                        &theirs.page,
+                        &page.tags,
+                    )?;
+                    refused(rep, "a tag from another session", &r, &e);
+                }
+            }
+            // An old tag: a writer answers another value for the field (on a
+            // copy of the page), then the old value comes back with its tag.
+            let mut replaced = false;
+            let candidates: Vec<&Route> = std::iter::once(&writer)
+                .chain(
+                    facts
+                        .routes
+                        .iter()
+                        .filter(|w| w.ctor != writer.ctor && w.answers.iter().any(|a| a == field)),
+                )
+                .collect();
+            for w in candidates {
+                let Some(wfields) = facts.requests.get(&w.ctor).cloned() else {
+                    continue;
+                };
+                if wfields.iter().any(|(n, _)| facts.signed.contains_key(n)) {
+                    continue;
+                }
+                let mut later = page.clone();
+                let (r2, _) = sent(
+                    be,
+                    rep,
+                    &w.ctor,
+                    &request_body(&wfields, &BTreeMap::new(), 1),
+                    cookie,
+                    &later.page,
+                    &later.tags,
+                )?;
+                later.take(&r2);
+                let answered = serde_json::from_str::<serde_json::Value>(&r2.body).ok();
+                let v2 = answered.as_ref().and_then(|b| b.get(field).cloned());
+                if r2.status != 200 || v2.as_ref().is_none_or(|v2| *v2 == value) {
+                    continue;
+                }
+                let mut now = values.clone();
+                if let Some(b) = &answered {
+                    for k in values.keys() {
+                        if let Some(x) = b.get(k) {
+                            now.insert(k.clone(), x.clone());
+                        }
+                    }
+                }
+                let (r, e) = sent(
+                    be,
+                    rep,
+                    &reader.ctor,
+                    &with(&now, &value),
+                    cookie,
+                    &later.page,
+                    &later.tags,
+                )?;
+                refused(rep, "an old tag of a value the server replaced", &r, &e);
+                // The page moved on: keep its state for the next reader.
+                page = later;
+                values = now;
+                values.insert(field.clone(), v2.unwrap_or_default());
+                replaced = true;
+                break;
+            }
+            if !replaced {
+                rep.notes.push(format!(
+                    "{here}: no writer answered another value; the old-tag check needs a value \
+                     the server replaced"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A request body for `fields`: `fixed` JSON values, else a typed default.
+fn request_body(
+    fields: &[(String, String)],
+    fixed: &BTreeMap<String, String>,
+    round: usize,
+) -> String {
+    let parts: Vec<String> = fields
+        .iter()
+        .map(|(n, ty)| {
+            let v = fixed
+                .get(n)
+                .cloned()
+                .unwrap_or_else(|| value_for(ty, &format!("forge-tag-{round}"), round));
+            format!("{}:{v}", serde_json::Value::String(n.clone()))
+        })
+        .collect();
+    format!("{{{}}}", parts.join(","))
 }
 
 fn summary(effects: &[String]) -> String {
@@ -730,6 +1271,33 @@ Model fields shipped to the browser (the seed, the saved model and the RPC answe
         assert_eq!(f.routes[0].answers, vec!["user"]);
         assert_eq!(f.routes[0].msg_args, vec!["name"]);
         assert!(f.server_written.contains("notes") && !f.server_written.contains("user"));
+    }
+
+    #[test]
+    fn a_request_that_aliases_an_answer_record_takes_its_fields() {
+        let r = parse_requests(
+            "type alias LoadResp =\n    { plan : Plan\n    }\n\n\nloadRespCodec = x\n\n\
+             type alias ExportReq =\n    LoadResp\n\n\nexportReqCodec =\n    loadRespCodec\n",
+        );
+        assert_eq!(
+            r.get("Export").unwrap(),
+            &vec![("plan".to_string(), "Plan".to_string())]
+        );
+    }
+
+    #[test]
+    fn the_signed_values_section_parses() {
+        let report = format!(
+            "{REPORT}\nInput classes (design v2, measured only: nothing here is enforced yet):\n  \
+             model fields read on the server:\n    plan: Signed (server arm Load)\n\n\
+             Signed values (enforced at run time; docs/skyspa/auto-split.md §26):\n  \
+             plan: source 2, tagged by the server, a forged value is refused (400), a replaced \
+             one is stale (409)\n  note: not enforced yet (the client arm `X` stores a value \
+             pushed on a topic)\n"
+        );
+        let f = parse_trust(&report);
+        assert_eq!(f.signed.get("plan"), Some(&2));
+        assert_eq!(f.signed.len(), 1, "{:?}", f.signed);
     }
 
     #[test]
