@@ -837,7 +837,7 @@
       "tier": "T1"
     },
     "shared-world": {
-      "expected_assertions": 208,
+      "expected_assertions": 213,
       "falsifier_mutation": "shared-world.inject-divergence",
       "falsifier_proven": true,
       "summary": "whole-program vs shared-world: identical verdicts, per item",
