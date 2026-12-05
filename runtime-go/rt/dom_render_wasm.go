@@ -440,8 +440,9 @@ func bindNodeEvents(n js.Value, el VNode) {
 			f := js.FuncOf(func(this js.Value, args []js.Value) any {
 				StackGuard()
 				// A TEA entry (spa_after_idle.go): the handler table is loop state.
+				path := spaEventPathOf(args)
 				spaAfterIdle.entry(func() {
-					if cur, ok := spaEventHandler(this, args, ek, idOf, h); ok {
+					if cur, ok := spaEventHandler(this, args, path, ek, idOf, h); ok {
 						spaReadFileAndDispatch(node, cur)
 					}
 				})
@@ -470,8 +471,9 @@ func bindNodeEvents(n js.Value, el VNode) {
 				}
 				// The key decision above reads only the event; the handler
 				// lookup and the Msg are a TEA entry (spa_after_idle.go).
+				path := spaEventPathOf(args)
 				spaAfterIdle.entry(func() {
-					if cur, ok := spaEventHandler(this, args, "enter", idOf, h); ok {
+					if cur, ok := spaEventHandler(this, args, path, "enter", idOf, h); ok {
 						dispatchEvent(cur, "")
 					}
 				})
@@ -496,7 +498,8 @@ func bindNodeEvents(n js.Value, el VNode) {
 			if e == "submit" && len(args) > 0 && args[0].Truthy() {
 				args[0].Call("preventDefault")
 			}
-			spaAfterIdle.entry(func() { spaRunDomEvent(this, args, e, idOf, h) })
+			path := spaEventPathOf(args)
+			spaAfterIdle.entry(func() { spaRunDomEvent(this, args, path, e, idOf, h) })
 			return nil
 		})
 		spaListen(n, el.SkyID, evt, f)
@@ -508,9 +511,9 @@ func bindNodeEvents(n js.Value, el VNode) {
 
 // spaRunDomEvent runs one DOM event of a bound node as a TEA entry: it finds
 // the handler the node had when the event started and dispatches its Msg.
-func spaRunDomEvent(this js.Value, args []js.Value, e string, idOf func(js.Value) string, h any) {
+func spaRunDomEvent(this js.Value, args []js.Value, path []js.Value, e string, idOf func(js.Value) string, h any) {
 	StackGuard()
-	cur, run := spaEventHandler(this, args, e, idOf, h)
+	cur, run := spaEventHandler(this, args, path, e, idOf, h)
 	if !run {
 		// This node had no handler for the event when it started
 		// (the listener was bound by a render during the event).
@@ -589,7 +592,11 @@ const spaEventViewKey = "__skyEventView"
 // key (the VNode event name: "click", "input", the synthetic "enter", …), and
 // false when it must run nothing. The first Sky listener an event reaches
 // records the view; every later one reads it (the H-2 fix).
-func spaEventHandler(this js.Value, args []js.Value, key string, idOf func(js.Value) string, fallback any) (any, bool) {
+//
+// path is the event's propagation path, read by the listener while the event
+// dispatches (spaEventPathOf): the lookup runs as a TEA entry, which may wait
+// until the event is over, and the browser empties composedPath() then.
+func spaEventHandler(this js.Value, args []js.Value, path []js.Value, key string, idOf func(js.Value) string, fallback any) (any, bool) {
 	StackGuard()
 	if this.Type() != js.TypeObject {
 		return fallback, true
@@ -604,7 +611,7 @@ func spaEventHandler(this js.Value, args []js.Value, key string, idOf func(js.Va
 	ev := args[0]
 	tok := ev.Get(spaEventViewKey)
 	if tok.Type() != js.TypeNumber {
-		t := spaEventViews.open(spaEventPath(ev), spaNodeSkyID, spaNodeHandlers)
+		t := spaEventViews.open(path, spaNodeSkyID, spaNodeHandlers)
 		ev.Set(spaEventViewKey, t)
 		tok = js.ValueOf(t)
 	}
@@ -613,6 +620,15 @@ func spaEventHandler(this js.Value, args []js.Value, key string, idOf func(js.Va
 		return spaNodeHandlers.lookup(idOf(this), key, fallback), true
 	}
 	return h, ok
+}
+
+// spaEventPathOf is the propagation path of the event in a listener's args,
+// nil when there is no event object.
+func spaEventPathOf(args []js.Value) []js.Value {
+	if len(args) == 0 || args[0].Type() != js.TypeObject {
+		return nil
+	}
+	return spaEventPath(args[0])
 }
 
 // spaEventPath is the event's propagation path (target first), fixed by the
@@ -659,8 +675,9 @@ func spaBindComposition(n js.Value, id string, h any, idOf func(js.Value) string
 		}
 		this.Set("__skyComposed", val)
 		// A TEA entry (spa_after_idle.go): the handler table is loop state.
+		path := spaEventPathOf(args)
 		spaAfterIdle.entry(func() {
-			if cur, ok := spaEventHandler(this, args, "input", idOf, h); ok {
+			if cur, ok := spaEventHandler(this, args, path, "input", idOf, h); ok {
 				dispatchFromControl(this, cur, val)
 			}
 		})
