@@ -591,7 +591,7 @@ RSA key at least 2048 bits.
 | Function | Type | Notes |
 |---|---|---|
 | `Jwt.hs256` | `Secret -> Algorithm` | HMAC-SHA256; the shared secret, at least 32 bytes |
-| `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`, at least 2048 bits. Verify with `Jwt.rs256Verify` (the public key, a `String`) |
+| `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`, at least 2048 bits (under 3072 it logs a warning once: make new keys 3072 bits). Verify with `Jwt.rs256Verify` (the public key, a `String`) |
 | `Jwt.eddsa` | `Sign.SecretKey -> Algorithm` | Ed25519; the `Std.Crypto.Sign` secret key, to `encode`. Verify with `Jwt.eddsaVerify` (a `Sign.PublicKey`) |
 | `Jwt.claims` | `Claims` | An empty claim set |
 | `Jwt.issuer` / `subject` / `audience` / `jwtId` | `String -> Claims -> Claims` | Registered string claims (`iss`/`sub`/`aud`/`jti`) |

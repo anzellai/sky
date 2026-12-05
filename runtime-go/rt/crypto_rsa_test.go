@@ -11,7 +11,7 @@ import (
 // A throwaway RSA key pair as PKCS#1 private / PKIX public PEM.
 func testRSAPEMPair(t *testing.T) (string, string) {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 3072) // the signing floor (rsaMinSignBits)
+	key, err := rsa.GenerateKey(rand.Reader, 3072) // rsaRecommendedSignBits (the floor is 2048)
 	if err != nil {
 		t.Fatalf("GenerateKey: %v", err)
 	}
