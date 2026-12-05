@@ -3481,7 +3481,12 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// 1505 + 3 = 1508: `tests/Std/SessionTest` (#374 `Std.Session`: `get`,
 /// `update` and a `withMaxBytes` state outside a web request are the typed
 /// `session` / `NoSession` error).
-pub const SKY_SUITES_EXPECTED: u64 = 1508;
+///
+/// 1508 + 4 = 1512: `tests/Std/Db/UpdateByIdOnlyTest` (v0.32.6
+/// `Db.updateByIdOnly`: an unlisted column and a case variant of an allowed
+/// name are not written, no allowed key fails, plain `updateById` writes
+/// every key).
+pub const SKY_SUITES_EXPECTED: u64 = 1512;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.
