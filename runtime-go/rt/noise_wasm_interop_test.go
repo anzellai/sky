@@ -5,6 +5,7 @@ package rt
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -188,6 +189,30 @@ func TestNoiseWasmInitiatorInteropsWithNativeResponder(t *testing.T) {
 		w.Header().Set("X-UPSTREAM-ID", "u3")
 		_, _ = io.WriteString(w, "ok")
 	})
+	// The Sky.Spa signed-value roots (noisewasm/tags_js_test.go): the wasm
+	// side sends "<text hex>\t<root>" lines; every root must equal the
+	// native one, and the texts must be the ones this build generates.
+	mux.HandleFunc("/tagroots", func(w http.ResponseWriter, r *http.Request) {
+		body, good := readHex(w, r)
+		if !good {
+			return
+		}
+		got := strings.Split(body, "\n")
+		want := SpaTagRandomRoots(7, len(got))
+		for i := range got {
+			if got[i] != want[i] {
+				http.Error(w, fmt.Sprintf("line %d: wasm %q, native %q", i, got[i], want[i]), 500)
+				return
+			}
+			text, root, _ := strings.Cut(got[i], "\t")
+			raw, _ := hex.DecodeString(text)
+			if root == "" || SpaTagRoot(string(raw)) != root {
+				http.Error(w, fmt.Sprintf("line %d: no root", i), 500)
+				return
+			}
+		}
+		_, _ = io.WriteString(w, hex.EncodeToString([]byte(fmt.Sprintf("same %d", len(got)))))
+	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -213,7 +238,7 @@ func TestNoiseWasmInitiatorInteropsWithNativeResponder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the wasm initiator failed: %v\n%s", err, out)
 	}
-	for _, name := range []string{"TestWasmKeysAreRandom", "TestWasmInitiatorTalksToNativeResponder", "TestWasmHybridInitiatorTalksToNativeResponder", "TestWasmAeadAndMacInteropWithNative", "TestWasmHttpResponseHeadersAreCanonical", "TestWasmFetchBoundary", "TestWasmFetchProgrammingPanicStaysLoud", "TestWasmFetchRejectionFormatting"} {
+	for _, name := range []string{"TestWasmKeysAreRandom", "TestWasmInitiatorTalksToNativeResponder", "TestWasmHybridInitiatorTalksToNativeResponder", "TestWasmAeadAndMacInteropWithNative", "TestWasmHttpResponseHeadersAreCanonical", "TestWasmFetchBoundary", "TestWasmFetchProgrammingPanicStaysLoud", "TestWasmFetchRejectionFormatting", "TestWasmSpaTagRootsMatchNative"} {
 		if !strings.Contains(string(out), "--- PASS: "+name) {
 			t.Fatalf("the wasm test %s did not pass:\n%s", name, out)
 		}

@@ -150,6 +150,14 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 			if k := spaRpcPageKey(); k != "" {
 				hdr.Set(spaRpcKeyHeader, k)
 			}
+			// Signed values (spa_trust.go): the page token and every tag
+			// the server sent, from memory.
+			if tok, tags := spaTrustClientHeaders(); tok != "" {
+				hdr.Set("X-Sky-Page", tok)
+				if tags != "" {
+					hdr.Set("X-Sky-Tags", tags)
+				}
+			}
 		}
 		opts.Set("headers", hdr)
 	}
@@ -219,6 +227,20 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		respHeaders = fetchResponseHeaders(hdrs)
 		if ra := hdrs.Call("get", "Retry-After"); ra.Type() == js.TypeString {
 			retryAfter = ra.String()
+		}
+		// Signed values: keep the reissued page token and the new tags.
+		if status >= 200 && status < 300 && strings.HasPrefix(url, "/_rpc/") {
+			tok, tags := "", ""
+			if v := hdrs.Call("get", "X-Sky-Page"); v.Type() == js.TypeString {
+				tok = v.String()
+			}
+			if v := hdrs.Call("get", "X-Sky-Tags"); v.Type() == js.TypeString {
+				tags = v.String()
+			}
+			spaTrustClient.answer(tok, tags)
+			if st := hdrs.Call("get", "X-Sky-Status"); st.Type() == js.TypeString && st.String() == "reseed" {
+				spaTrustReseed()
+			}
 		}
 		// E-4: the backend runs another wire schema: reload (guarded).
 		if status == 409 && strings.HasPrefix(url, "/_rpc/") {

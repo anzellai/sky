@@ -580,8 +580,11 @@ type memoryStore struct {
 	aliases map[string]memAlias
 	// states — per-session state records (session_state_store.go). Under mu.
 	states map[string]memState
-	ttl    time.Duration
-	stop   chan struct{}
+	// pageVersions — Sky.Spa signed-value version records
+	// (spa_version_record.go). Under mu.
+	pageVersions map[string]memState
+	ttl          time.Duration
+	stop         chan struct{}
 	// closeOnce guards `stop` so a second Close cannot panic. Same
 	// mechanism as jobs.Worker.Stop. See SessionStore.Close.
 	closeOnce sync.Once
@@ -750,6 +753,7 @@ func (s *memoryStore) cleanupLoop() {
 			}
 			s.reapAliasesLocked(now)
 			s.reapStatesLocked(now)
+			s.reapPageVersionsLocked(now)
 			s.mu.Unlock()
 			for _, sess := range expired {
 				sess.markDone()
@@ -790,6 +794,9 @@ type sqliteStore struct {
 	// state — the per-session state table, created on first use
 	// (session_state_store.go).
 	state stateTable
+	// pageV — the Sky.Spa signed-value version table, created on first use
+	// (spa_version_record.go).
+	pageV stateTable
 }
 
 func (s *sqliteStore) Broker() Broker { return s.broker }
@@ -1263,6 +1270,7 @@ func (s *sqliteStore) cleanupOnce(db liveStoreExecer, now time.Time) error {
 	reapErr := reapExpiredSessions(db, qSqliteReapSessions, cutoff.Unix())
 	reapErr = errors.Join(reapErr, execIgnoringRows(db, qSqliteReapAliases, now.Unix()))
 	reapErr = errors.Join(reapErr, s.state.reap(db, qSqliteReapState, now))
+	reapErr = errors.Join(reapErr, s.pageV.reap(db, qSqliteReapPageVersions, now))
 	// Cycle 3 P36 / Gap C4: also evict the matching memCache entries and
 	// signal terminal teardown. The memCache holds the LIVE pointer (the one
 	// that owns Time.every goroutines); without this, a session whose blob
@@ -1329,6 +1337,9 @@ type postgresStore struct {
 	// state — the per-session state table, created on first use
 	// (session_state_store.go).
 	state stateTable
+	// pageV — the Sky.Spa signed-value version table, created on first use
+	// (spa_version_record.go).
+	pageV stateTable
 }
 
 func (s *postgresStore) Broker() Broker { return s.broker }
@@ -1561,6 +1572,7 @@ func (s *postgresStore) cleanupOnce(db liveStoreExecer, now time.Time) error {
 	reapErr := reapExpiredSessions(db, qPostgresReapSessions, cutoff.Unix())
 	reapErr = errors.Join(reapErr, execIgnoringRows(db, qPostgresReapAliases, now.Unix()))
 	reapErr = errors.Join(reapErr, s.state.reap(db, qPostgresReapState, now))
+	reapErr = errors.Join(reapErr, s.pageV.reap(db, qPostgresReapPageVersions, now))
 	// Cycle 3 P36 / Gap C4: also evict the matching memCache entries and
 	// signal terminal teardown. See sqliteStore.cleanupOnce for the full
 	// rationale.

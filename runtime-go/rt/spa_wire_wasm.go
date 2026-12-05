@@ -155,3 +155,52 @@ func init() {
 	}
 	show()
 }
+
+// spaTrustSeedOnce reads the server render's page token and tags
+// (`<meta name="sky-page">`, `<meta name="sky-tags">`, spa_trust.go) once,
+// into memory (spa_trust_client.go).
+var spaTrustSeedOnce sync.Once
+
+func spaTrustClientHeaders() (token, tags string) {
+	StackGuard()
+	spaTrustSeedOnce.Do(func() {
+		defer func() { _ = recover() }()
+		doc := js.Global().Get("document")
+		if !doc.Truthy() {
+			return
+		}
+		read := func(name string) string {
+			m := doc.Call("querySelector", `meta[name="`+name+`"]`)
+			if m.Truthy() {
+				if v := m.Call("getAttribute", "content"); v.Type() == js.TypeString {
+					return v.String()
+				}
+			}
+			return ""
+		}
+		spaTrustClient.seed(read("sky-page"), read("sky-tags"))
+	})
+	return spaTrustClient.headers()
+}
+
+// spaTrustReseed loads the page again after an answer that changed the
+// signed session (a sign-in, a sign-out): the page's tags were bound to the
+// old session. The answer was applied; nothing is lost. Guarded like the wire
+// reload, so a misbehaving server cannot loop the tab.
+func spaTrustReseed() {
+	now := int64(js.Global().Get("Date").Call("now").Float())
+	last, _ := strconv.ParseInt(spaStorageGet("localStorage", spaWireReloadAtKey), 10, 64)
+	if !spaWireShouldReload(last, now) {
+		return
+	}
+	spaStorageSet("localStorage", spaWireReloadAtKey, strconv.FormatInt(now, 10))
+	// After the answer is applied (and the model saved): the reload runs
+	// once the current turn and its follow-ups have settled.
+	var cb js.Func
+	cb = js.FuncOf(func(this js.Value, a []js.Value) any {
+		cb.Release()
+		js.Global().Get("location").Call("reload")
+		return nil
+	})
+	js.Global().Call("setTimeout", cb, 250)
+}

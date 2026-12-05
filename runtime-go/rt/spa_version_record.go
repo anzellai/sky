@@ -1,0 +1,457 @@
+//go:build !js
+
+// spa_version_record.go — the per-page version record of Sky.Spa signed
+// values (v0.33.0, docs/skyspa/auto-split.md §26).
+//
+// A tag (spa_tags.go) carries the version of its value. The server keeps the
+// current version of each signed source per page, so a value the server has
+// since replaced is refused as stale (409) even though its tag is genuine.
+//
+// The record:
+//
+//   - key "spa-pv:<sid|anon>:<pageId hex>"; one record per (signed session,
+//     page). Two tabs are two pages: they never see each other's versions;
+//   - V, the record's own compare-and-swap counter, and per source: the
+//     version and the first 16 bytes of the current root. A tag at an older
+//     version still passes when its value is the current one (the root is
+//     equal), so an in-flight request that carries an unchanged value is not
+//     refused for a write to another value;
+//   - created on the first RPC that changes a tracked source, never on a GET
+//     (the SSR seed tags at version 0 and writes nothing);
+//   - lives 24 hours after its last write, and never past the signed
+//     session's own expiry;
+//   - kept in the session store the app already has (memory, sqlite,
+//     postgres, redis), beside the sign-out records, in its own table or key
+//     space. The interface is separate from SessionStore (as the session
+//     state is, session_state_store.go), found by type assertion.
+//
+// The load reads the record AND whether the session id was signed out in ONE
+// store round trip (one SELECT, one Lua script).
+//
+// Reserved: the pending rid, the last rids and the follow-up tickets of P3
+// (at-most-once) get their own section after the sources; the format byte
+// says which sections a record has.
+
+package rt
+
+import (
+	"database/sql"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+// spaPageRecordTTL is how long a version record lives after its last write.
+const spaPageRecordTTL = 24 * time.Hour
+
+// spaPageRecordFormat is the body's format byte: 1 = the sources only.
+const spaPageRecordFormat = 1
+
+// spaSourceVersion is one source's entry in a version record.
+type spaSourceVersion struct {
+	version uint64
+	root    [16]byte // the first 16 bytes of the current root
+}
+
+// spaPageRecord is a decoded version record.
+type spaPageRecord struct {
+	cas     int64 // the store's compare-and-swap counter (0: no record)
+	v       uint64
+	sources map[uint16]spaSourceVersion
+}
+
+// encode is the body: format (1 byte), V (u64), count (u16), then per source
+// id (u16), version (u64) and root (16 bytes), sorted by id.
+func (r spaPageRecord) encode() []byte {
+	ids := make([]int, 0, len(r.sources))
+	for id := range r.sources {
+		ids = append(ids, int(id))
+	}
+	sortInts(ids)
+	out := make([]byte, 0, 11+len(ids)*26)
+	out = append(out, spaPageRecordFormat)
+	out = binary.BigEndian.AppendUint64(out, r.v)
+	out = binary.BigEndian.AppendUint16(out, uint16(len(ids)))
+	for _, id := range ids {
+		s := r.sources[uint16(id)]
+		out = binary.BigEndian.AppendUint16(out, uint16(id))
+		out = binary.BigEndian.AppendUint64(out, s.version)
+		out = append(out, s.root[:]...)
+	}
+	return out
+}
+
+func sortInts(a []int) {
+	for i := 1; i < len(a); i++ {
+		for j := i; j > 0 && a[j] < a[j-1]; j-- {
+			a[j], a[j-1] = a[j-1], a[j]
+		}
+	}
+}
+
+var errSpaPageRecordBody = errors.New("spa version record: undecodable body")
+
+func decodeSpaPageRecord(cas int64, b []byte) (spaPageRecord, error) {
+	r := spaPageRecord{cas: cas, sources: map[uint16]spaSourceVersion{}}
+	if len(b) < 11 || b[0] != spaPageRecordFormat {
+		return r, errSpaPageRecordBody
+	}
+	r.v = binary.BigEndian.Uint64(b[1:9])
+	n := int(binary.BigEndian.Uint16(b[9:11]))
+	b = b[11:]
+	if len(b) < n*26 {
+		return r, errSpaPageRecordBody
+	}
+	for i := 0; i < n; i++ {
+		e := b[i*26 : (i+1)*26]
+		var s spaSourceVersion
+		s.version = binary.BigEndian.Uint64(e[2:10])
+		copy(s.root[:], e[10:26])
+		r.sources[binary.BigEndian.Uint16(e[:2])] = s
+	}
+	return r, nil
+}
+
+// spaPageRecordKey is the record's key.
+func spaPageRecordKey(sid string, pageID [16]byte) string {
+	who := sid
+	if who == "" {
+		who = "anon"
+	}
+	return "spa-pv:" + who + ":" + hexLower(pageID[:])
+}
+
+// spaPageVersionStore is the optional version-record interface of a
+// SessionStore (see the file comment).
+//
+//   - loadPageVersion reads the record (found false: none, or expired) and,
+//     when sid is not empty, whether that session id was signed out, in one
+//     round trip.
+//   - casPageVersion writes body when the record's counter is prev (0: no
+//     record yet; a record past its expiry counts as none) and makes it
+//     prev+1. ok false: another write won; reload and retry.
+type spaPageVersionStore interface {
+	loadPageVersion(key, endedKey string) (row sessionStateRow, found, ended bool, err error)
+	casPageVersion(key string, prev int64, body []byte, exp time.Time) (bool, error)
+}
+
+// ── SQL ─────────────────────────────────────────────────────────────
+
+const (
+	qSqliteCreatePageVersions = `CREATE TABLE IF NOT EXISTS sky_spa_page_versions (
+		key        TEXT PRIMARY KEY,
+		version    INTEGER NOT NULL,
+		body       BLOB NOT NULL,
+		expires_at INTEGER NOT NULL
+	)`
+	qPostgresCreatePageVersions = `CREATE TABLE IF NOT EXISTS sky_spa_page_versions (
+		key        TEXT PRIMARY KEY,
+		version    BIGINT NOT NULL,
+		body       BYTEA NOT NULL,
+		expires_at BIGINT NOT NULL
+	)`
+
+	// One row always: the record (or NULLs) and whether the id ended.
+	qSqliteLoadPageVersion = `SELECT v.version, v.body,
+		EXISTS (SELECT 1 FROM sky_session_aliases WHERE old_sid = ? AND expires_at >= ?)
+		FROM (SELECT 1) AS one
+		LEFT JOIN sky_spa_page_versions AS v ON v.key = ? AND v.expires_at >= ?`
+	qPostgresLoadPageVersion = `SELECT v.version, v.body,
+		EXISTS (SELECT 1 FROM sky_session_aliases WHERE old_sid = $1 AND expires_at >= $2)
+		FROM (SELECT 1) AS one
+		LEFT JOIN sky_spa_page_versions AS v ON v.key = $3 AND v.expires_at >= $2`
+
+	qSqliteInsertPageVersion = `INSERT INTO sky_spa_page_versions (key, version, body, expires_at)
+		VALUES (?, 1, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET version = 1, body = excluded.body, expires_at = excluded.expires_at
+		WHERE sky_spa_page_versions.expires_at < ?`
+	qPostgresInsertPageVersion = `INSERT INTO sky_spa_page_versions (key, version, body, expires_at)
+		VALUES ($1, 1, $2, $3)
+		ON CONFLICT (key) DO UPDATE SET version = 1, body = EXCLUDED.body, expires_at = EXCLUDED.expires_at
+		WHERE sky_spa_page_versions.expires_at < $4`
+
+	qSqliteUpdatePageVersion = `UPDATE sky_spa_page_versions SET version = version + 1, body = ?, expires_at = ?
+		WHERE key = ? AND version = ? AND expires_at >= ?`
+	qPostgresUpdatePageVersion = `UPDATE sky_spa_page_versions SET version = version + 1, body = $1, expires_at = $2
+		WHERE key = $3 AND version = $4 AND expires_at >= $5`
+
+	qSqliteReapPageVersions   = `DELETE FROM sky_spa_page_versions WHERE expires_at < ?`
+	qPostgresReapPageVersions = `DELETE FROM sky_spa_page_versions WHERE expires_at < $1`
+)
+
+type sqlPageDialect struct {
+	create, load, insert, update string
+	pg                           bool
+}
+
+var (
+	sqlitePageDialect = sqlPageDialect{
+		create: qSqliteCreatePageVersions, load: qSqliteLoadPageVersion,
+		insert: qSqliteInsertPageVersion, update: qSqliteUpdatePageVersion,
+	}
+	postgresPageDialect = sqlPageDialect{
+		create: qPostgresCreatePageVersions, load: qPostgresLoadPageVersion,
+		insert: qPostgresInsertPageVersion, update: qPostgresUpdatePageVersion, pg: true,
+	}
+)
+
+func sqlLoadPageVersion(db *sql.DB, t *stateTable, d sqlPageDialect, key, endedKey string) (sessionStateRow, bool, bool, error) {
+	StackGuard()
+	if err := t.ensure(db, d.create); err != nil {
+		return sessionStateRow{}, false, false, err
+	}
+	now := time.Now().Unix()
+	var row *sql.Row
+	if d.pg {
+		row = db.QueryRow(d.load, endedKey, now, key)
+	} else {
+		row = db.QueryRow(d.load, endedKey, now, key, now)
+	}
+	var version sql.NullInt64
+	var body []byte
+	var ended bool
+	if err := row.Scan(&version, &body, &ended); err != nil {
+		return sessionStateRow{}, false, false, err
+	}
+	if endedKey == "" {
+		ended = false
+	}
+	if !version.Valid {
+		return sessionStateRow{}, false, ended, nil
+	}
+	return sessionStateRow{version: version.Int64, body: body}, true, ended, nil
+}
+
+func sqlCasPageVersion(db *sql.DB, t *stateTable, d sqlPageDialect, key string, prev int64, body []byte, exp time.Time) (bool, error) {
+	StackGuard()
+	if err := t.ensure(db, d.create); err != nil {
+		return false, err
+	}
+	now := time.Now().Unix()
+	var res sql.Result
+	var err error
+	if prev == 0 {
+		res, err = db.Exec(d.insert, key, body, exp.Unix(), now)
+	} else if d.pg {
+		res, err = db.Exec(d.update, body, exp.Unix(), key, prev, now)
+	} else {
+		res, err = db.Exec(d.update, body, exp.Unix(), key, prev, now)
+	}
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+func (s *sqliteStore) loadPageVersion(key, endedKey string) (sessionStateRow, bool, bool, error) {
+	return sqlLoadPageVersion(s.db, &s.pageV, sqlitePageDialect, key, endedKey)
+}
+
+func (s *sqliteStore) casPageVersion(key string, prev int64, body []byte, exp time.Time) (bool, error) {
+	return sqlCasPageVersion(s.db, &s.pageV, sqlitePageDialect, key, prev, body, exp)
+}
+
+func (s *postgresStore) loadPageVersion(key, endedKey string) (sessionStateRow, bool, bool, error) {
+	return sqlLoadPageVersion(s.db, &s.pageV, postgresPageDialect, key, endedKey)
+}
+
+func (s *postgresStore) casPageVersion(key string, prev int64, body []byte, exp time.Time) (bool, error) {
+	return sqlCasPageVersion(s.db, &s.pageV, postgresPageDialect, key, prev, body, exp)
+}
+
+// ── memory ──────────────────────────────────────────────────────────
+
+func (s *memoryStore) loadPageVersion(key, endedKey string) (sessionStateRow, bool, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	now := time.Now()
+	ended := false
+	if endedKey != "" {
+		e, ok := s.aliases[endedKey]
+		ended = ok && !now.After(e.exp)
+	}
+	e, ok := s.pageVersions[key]
+	if !ok || now.After(e.exp) {
+		return sessionStateRow{}, false, ended, nil
+	}
+	return sessionStateRow{version: e.row.version, body: append([]byte(nil), e.row.body...)}, true, ended, nil
+}
+
+func (s *memoryStore) casPageVersion(key string, prev int64, body []byte, exp time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	e, ok := s.pageVersions[key]
+	var cur int64
+	if ok && !now.After(e.exp) {
+		cur = e.row.version
+	}
+	if cur != prev {
+		return false, nil
+	}
+	if s.pageVersions == nil {
+		s.pageVersions = map[string]memState{}
+	}
+	s.pageVersions[key] = memState{row: sessionStateRow{version: cur + 1, body: append([]byte(nil), body...)}, exp: exp}
+	return true, nil
+}
+
+// reapPageVersionsLocked drops expired records. Caller holds s.mu.
+func (s *memoryStore) reapPageVersionsLocked(now time.Time) {
+	for k, e := range s.pageVersions {
+		if now.After(e.exp) {
+			delete(s.pageVersions, k)
+		}
+	}
+}
+
+// ── redis ───────────────────────────────────────────────────────────
+
+const redisPageVersionPrefix = "sky:spapv:"
+
+// KEYS[1] the record (a hash: v, b), KEYS[2] the ended alias ("" key: none).
+// Returns { ended (0/1), v or false, b or false }.
+var redisLoadPageVersionScript = redis.NewScript(`
+local ended = 0
+if KEYS[2] ~= '' and redis.call('EXISTS', KEYS[2]) == 1 then ended = 1 end
+local r = redis.call('HMGET', KEYS[1], 'v', 'b')
+return { ended, r[1], r[2] }
+`)
+
+// ARGV[1] prev, ARGV[2] body, ARGV[3] expiry (unix ms). 1 written, 0 lost.
+var redisCasPageVersionScript = redis.NewScript(`
+local cur = redis.call('HGET', KEYS[1], 'v')
+local curv = 0
+if cur then curv = tonumber(cur) end
+if curv ~= tonumber(ARGV[1]) then return 0 end
+redis.call('HSET', KEYS[1], 'v', curv + 1, 'b', ARGV[2])
+redis.call('PEXPIREAT', KEYS[1], ARGV[3])
+return 1
+`)
+
+func (s *redisStore) loadPageVersion(key, endedKey string) (sessionStateRow, bool, bool, error) {
+	StackGuard()
+	ek := ""
+	if endedKey != "" {
+		ek = redisAliasKey(endedKey)
+	}
+	res, err := redisLoadPageVersionScript.Run(s.ctx, s.client,
+		[]string{redisPageVersionPrefix + key, ek}).Result()
+	if err != nil {
+		return sessionStateRow{}, false, false, err
+	}
+	vals, ok := res.([]any)
+	if !ok || len(vals) < 1 {
+		return sessionStateRow{}, false, false, errors.New("spa version record: unexpected redis reply")
+	}
+	n, _ := vals[0].(int64)
+	ended := n == 1
+	if len(vals) < 3 || vals[1] == nil || vals[2] == nil {
+		return sessionStateRow{}, false, ended, nil
+	}
+	vs, _ := vals[1].(string)
+	body, _ := vals[2].(string)
+	v, err := strconv.ParseInt(vs, 10, 64)
+	if err != nil {
+		return sessionStateRow{}, false, ended, errors.New("spa version record: undecodable version")
+	}
+	return sessionStateRow{version: v, body: []byte(body)}, true, ended, nil
+}
+
+func (s *redisStore) casPageVersion(key string, prev int64, body []byte, exp time.Time) (bool, error) {
+	StackGuard()
+	n, err := redisCasPageVersionScript.Run(s.ctx, s.client,
+		[]string{redisPageVersionPrefix + key}, prev, string(body), exp.UnixMilli()).Int64()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+// ── which store ─────────────────────────────────────────────────────
+
+// spaPageStoreState holds the version-record store of an app with no
+// signed session: the configured session store, else process memory.
+var (
+	spaPageStoreMu  sync.Mutex
+	spaPageStoreVal spaPageVersionStore
+	spaPageStoreErr error
+)
+
+// spaPageVersions returns the version-record store. An app with a signed
+// session keeps records in its sign-out record store (fail closed when that
+// store is down, like the sign-out check). An app without one uses the
+// configured session store, else process memory: a record a replica does not
+// hold then reads as a miss, and a miss accepts any version the page was sent.
+func spaPageVersions(withSession bool) (spaPageVersionStore, error) {
+	if withSession {
+		st, err := spaRevocationStore()
+		if err != nil {
+			return nil, err
+		}
+		pv, ok := st.(spaPageVersionStore)
+		if !ok {
+			return nil, errors.New("spa version record: the session store keeps no version records")
+		}
+		return pv, nil
+	}
+	spaPageStoreMu.Lock()
+	defer spaPageStoreMu.Unlock()
+	if spaPageStoreVal != nil || spaPageStoreErr != nil {
+		return spaPageStoreVal, spaPageStoreErr
+	}
+	kind := resolveStoreKind("")
+	if kind == "" || kind == "memory" {
+		spaPageStoreVal = newSpaMemoryPageStore()
+		return spaPageStoreVal, nil
+	}
+	var refusal error
+	st := selectStoreAs("[sky.spa] session store (signed value versions): ", kind, resolveStorePath(""),
+		resolveSessionTTL(), 0, func(format string, args ...any) {
+			if refusal == nil {
+				refusal = fmt.Errorf(format, stackShallowAll(args)...)
+			}
+		})
+	if refusal != nil {
+		_ = st.Close()
+		spaPageStoreErr = refusal
+		return nil, refusal
+	}
+	pv, ok := st.(spaPageVersionStore)
+	if !ok {
+		_ = st.Close()
+		spaPageStoreVal = newSpaMemoryPageStore()
+		return spaPageStoreVal, nil
+	}
+	RegisterResourceCloser("spa.pageVersions", func() { _ = st.Close() })
+	spaPageStoreVal = pv
+	return pv, nil
+}
+
+// newSpaMemoryPageStore is a process-memory record store (no session store).
+func newSpaMemoryPageStore() spaPageVersionStore {
+	return newMemoryStore(resolveSessionTTL())
+}
+
+// setSpaPageStoreForTest installs a store (anon apps) and returns a restore
+// func. Tests only.
+func setSpaPageStoreForTest(st spaPageVersionStore) func() {
+	spaPageStoreMu.Lock()
+	prev, prevErr := spaPageStoreVal, spaPageStoreErr
+	spaPageStoreVal, spaPageStoreErr = st, nil
+	spaPageStoreMu.Unlock()
+	return func() {
+		spaPageStoreMu.Lock()
+		spaPageStoreVal, spaPageStoreErr = prev, prevErr
+		spaPageStoreMu.Unlock()
+	}
+}
