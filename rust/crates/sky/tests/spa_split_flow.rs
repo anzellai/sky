@@ -322,6 +322,32 @@ fn generates_a_buildable_split_with_no_server_leak_into_the_client() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
+/// Where the backend runs `update` on the Msg `app` (constructor `ctor`) with the
+/// model `model`. A server arm whose effect set holds a guarded family passes its
+/// Msg through the forge arm marker first (`update (spaForgeArm_ "<ctor>"
+/// "<families>" (<app>)) <model>`, ea46f49d7); any other arm calls `update
+/// (<app>) <model>`. Both forms rebuild the same Msg from the same wire fields.
+fn find_backend_update(back: &str, ctor: &str, app: &str, model: &str) -> Option<usize> {
+    if let Some(i) = back.find(&format!("update ({app}) {model}")) {
+        return Some(i);
+    }
+    let head = format!("update (spaForgeArm_ \"{ctor}\" \"");
+    let tail = format!("\" ({app})) {model}");
+    let mut from = 0;
+    while let Some(rel) = back[from..].find(&head) {
+        let at = from + rel;
+        let rest = &back[at + head.len()..];
+        if let Some(q) = rest.find('"') {
+            let families = &rest[..q];
+            if !families.contains('\n') && rest[q..].starts_with(&tail) {
+                return Some(at);
+            }
+        }
+        from = at + head.len();
+    }
+    None
+}
+
 /// Read-set completeness for a model-DERIVED value threaded into a helper.
 ///
 /// The field lines of the generated wire record `name` in `shared`, following a
@@ -443,7 +469,7 @@ fn derived_model_threaded_into_helper_keeps_the_read_in_the_request() {
          (spaMsgArg_scale = scale):\n(SetScaleArg dispatch missing)"
     );
     assert!(
-        back.contains("update (SetScaleArg p.spaMsgArg_scale)"),
+        find_backend_update(&back, "SetScaleArg", "SetScaleArg p.spaMsgArg_scale", "m").is_some(),
         "the handler must construct the Msg from the renamed arg field \
          (update (SetScaleArg p.spaMsgArg_scale)), not p.scale (the old model \
          field):\n(SetScaleArg handler wrong)"
@@ -625,8 +651,10 @@ fn a_device_key_field_with_a_server_branch_builds_and_paints_nothing() {
     let front = std::fs::read_to_string(split.join("frontend/src/Main.sky")).unwrap_or_default();
     assert!(
         back.contains("spaSsrModelJson_ : Model -> String")
-            && back.contains("spaModelToJson_ ({ m_ | hs = Nothing })"),
-        "the first-paint encoder is pinned to Model and clears the key:\n{back}\n{log}"
+            && back
+                .contains("spaModelToJson_ (SpaError_.redactAllForClient ({ m_ | hs = Nothing }))"),
+        "the first-paint encoder is pinned to Model, clears the key and redacts \
+         every Error (2daff8eb8):\n{back}\n{log}"
     );
     assert!(
         front.contains("spaModelFromJson_ spaModelBlank_ jsonStr_")
@@ -945,7 +973,7 @@ fn generalises_to_a_real_app_with_msg_args_and_nonprimitive_codecs() {
     );
     // Backend RECONSTRUCTS the Msg with the wire arg, not a bare ctor.
     assert!(
-        back.contains("update (Toggle p.id) m"),
+        find_backend_update(&back, "Toggle", "Toggle p.id", "m").is_some(),
         "backend must reconstruct `update (Toggle p.id) m`:\n{back}"
     );
     // Frontend SENDS the Msg arg.
@@ -1132,7 +1160,7 @@ fn splits_a_multi_module_app_routing_pure_and_effectful_modules() {
         "backend Store must keep the File effect (it runs it server-side)"
     );
     assert!(
-        back.contains("update (Toggle p.id) m"),
+        find_backend_update(&back, "Toggle", "Toggle p.id", "m").is_some(),
         "backend must reconstruct `update (Toggle p.id) m`:\n{back}"
     );
     assert!(
@@ -3561,9 +3589,8 @@ fn spa_guard_is_enforced_server_side_on_rpc() {
     let guard_at = backend
         .find("case spaGuard_ (Save p.content) mReq of")
         .expect("guard check present");
-    let update_at = backend
-        .find("update (Save p.content) mReq")
-        .expect("update present");
+    let update_at =
+        find_backend_update(&backend, "Save", "Save p.content", "mReq").expect("update present");
     assert!(
         reseed_at < guard_at && guard_at < update_at,
         "fix 5: the request re-seed must precede the guard, and the guard must precede the update:\n{backend}"
@@ -5321,8 +5348,9 @@ fn spa_ssr_db_client_leg_excludes_the_db_caf() {
         "spaSsrResolveModel spaRoutes_ spaNotFound_ model0 req.path",
         "spaSsrSettleFull routed cmd0 update",
         // The first-paint encoder is typed with the app's model (so a field
-        // `init` leaves unconstrained still has a codec element).
-        "SpaCodec_.toJson (SpaCodec_.auto m_) m_",
+        // `init` leaves unconstrained still has a codec element), and every
+        // Error in it is redacted before it reaches the page (2daff8eb8).
+        "SpaCodec_.toJson (SpaCodec_.auto m_) (SpaError_.redactAllForClient (m_))",
         "spaSsrModelJson_ resolved",
     ] {
         assert!(
@@ -5681,7 +5709,7 @@ fn spa_stateless_signed_session_defeats_wire_forgery() {
         "the guard model must override session from the verified cookie:\n{backend}"
     );
     assert!(
-        backend.contains("update (SaveAdmin p.content) mAuth"),
+        find_backend_update(&backend, "SaveAdmin", "SaveAdmin p.content", "mAuth").is_some(),
         "the admin branch must run against the cookie-verified model mAuth, not the wire model:\n{backend}"
     );
     assert!(
