@@ -2234,9 +2234,14 @@ deploy that changes either makes an open page load again once.
 **The page token.** The server mints one per page in the server-rendered
 document (`<meta name="sky-page">`, with the first paint's tags in
 `<meta name="sky-tags">`), or, for a page with no server render, in the answer
-to the init RPC. Every answer reissues it (`X-Sky-Page`). It lives 24 hours.
+to its first RPC (the init RPC, or any RPC that carries only the values `init`
+gives: no answer has reached the page, so it holds nothing else). Every answer reissues it (`X-Sky-Page`). It lives 24 hours.
 The client keeps the token and the tags in memory only and sends them on every
-`/_rpc/` request (`X-Sky-Page`, `X-Sky-Tags`). Two tabs are two pages.
+`/_rpc/` request (`X-Sky-Page`, `X-Sky-Tags`). Two tabs are two pages. A
+route gets only the tags of the sources its handler checks: the page carries a
+per-route table (`<meta name="sky-tag-routes" content="Save=1.3;Ping=">`, in
+the server render and in the static `index.html`), and a route the table does
+not name gets every tag.
 
 **The version record.** The server keeps, per (signed session, page), the
 current version and root prefix of each signed source
@@ -2252,7 +2257,8 @@ no record then accepts any version the page was sent.
 
 | What the request carries | Answer |
 |---|---|
-| no page token, a forged one, one from another session, or one older than 24 hours | 409, `X-Sky-Status: reload`: the page loads again |
+| no page token and only `init`'s values (a page with no server render, before its first answer) | passes, and the answer starts the page |
+| no page token with any other value, a forged one, one from another session, or one older than 24 hours | 409, `X-Sky-Status: reload`: the page loads again |
 | the session was signed out | 409 reload: the page's tags died with the session |
 | a signed value under its own tag, at the current version (or an older tag of the current value) | passes |
 | a value the server did not send, a tag moved to another field, a tag from another page or session | 400 `spa_forge`, logged as `spa.forge` with the route and the source, never the value |
@@ -2270,8 +2276,9 @@ seed-wins set of the saved model): the page's tags are for the seed's values.
 signed values in and 5 out, memory store):** about 25 µs of added CPU per RPC
 (the roots of the 5 values included, the `Codec.auto` encode not). An answer
 carries 221 bytes of headers for 5 signed values (134 bytes of tags, the rest
-the page token and the header names); the request 356 bytes, since the client
-sends the last 3 tags of each source.
+the page token and the header names); the request at most 356 bytes, since the
+client sends the last 3 tags of each source the route checks, and no tag of a
+source it does not check.
 
 **Carried values: membership witnesses (P2).** A Msg argument the view
 copies out of an element of a signed list (`Delete note.id` for each `note`
@@ -2292,14 +2299,16 @@ build in the client (native; the wasm client is slower).
 
 **Literal sets (P2).** A Msg argument the view builds only from some of its
 type's literals (`Pick Home` and `Pick Help`, of `Home | Help | Admin`) is
-limited to those literals: the backend refuses any other value (`400`) before
-the guard and `update` run. A literal the generated backend cannot name (a
+limited to those literals: the backend refuses any other value (`400`,
+logged as `spa.literal` with the route, never the value) before the guard and
+`update` run. A literal the generated backend cannot name (a
 constructor of a type another module declares, a `Float`) leaves the argument
 unchecked, with `[W1101]`.
 
 **Unsent Msgs (P2).** A server Msg no expression in the app builds (in the
 view, a subscription, a hook, `init`, an arm or a helper) is never sent by the
-page. Its route answers `400` and runs no arm (`[W1106]`).
+page. Its route answers `400` (`spa_unsent`, logged as `spa.unsent` with the
+route) and runs no arm (`[W1106]`).
 
 **Promoted arms (P2).** A client arm that computes a value a server arm reads
 (`count + 1`, a literal picked from a server answer as in `if p == "pro" then
@@ -2317,7 +2326,9 @@ model to an app helper reads only the fields the helper names, unless the
 model reaches a function outside the app. A result arm that writes a literal
 or a computed value only the view shows (`busy = False`, `notice = "failed"`)
 stays in the client, and an arm whose Msg nothing in the app builds is never
-promoted.
+promoted. A write to the signed session is never trusted (the backend takes the
+session from the cookie), so it promotes nothing. `sky doc --diagram` and the
+differential fuzzer read the same promotions as the build.
 
 **What it does not do yet.** A value received from a push or a client effect
 is not tagged (`[W1108]` / `[W1101]`). A server Msg the view builds only for
@@ -2333,6 +2344,8 @@ roots), `spa_version_record_test.go` (the record on memory, sqlite, redis and
 a real PostgreSQL), `spa_trust_test.go` (each attack and each honest path),
 `rust/crates/sky/tests/spa_signed_flow.rs` (the attack-2 app built for
 `web:app` and driven over HTTP, and `sky fuzz --forge` over it),
-`scripts/spa-signed-verify.mjs` and `scripts/spa-wire-verify.mjs` (the wasm
-client in Chromium and WebKit), and the `spa-forge` harness gate with its
-falsifier `spa-forge.tag-mac-ignored`.
+`scripts/spa-signed-verify.mjs`, `scripts/spa-idor-verify.mjs` (the wasm
+client's witness: an own Delete passes, another user's id is refused) and
+`scripts/spa-wire-verify.mjs` (the wasm client in Chromium and WebKit), and the `spa-forge` harness gate with its
+falsifiers `spa-forge.tag-mac-ignored`, `spa-forge.witness-ignored`,
+`spa-forge.unsent-msg-allowed` and `spa-forge.literal-set-ignored`.

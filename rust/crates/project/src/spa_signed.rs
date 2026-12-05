@@ -459,6 +459,27 @@ spaTrustWitnessRoot_ : String -> Int -> String -> String -> String\n\
 spaTrustWitnessRoot_ =\n\
 \x20   SpaFfi_.kernel \"Spa_trustWitnessRoot\"\n\n\n";
 
+/// v0.33.0 P2: the kernels of the reach checks (auto-split §30): a server
+/// Msg nothing in the app builds, and a Msg argument outside the literals the
+/// view sends. Emitted when the app has either, with or without signed
+/// values.
+pub(crate) const REACH_KERNELS: &str = "\
+-- Sky.Spa reach checks (docs/skyspa/auto-split.md §30): the backend runs only\n\
+-- a Msg the page can send, with a value the page can send.\n\
+spaTrustUnsent_ : String -> SpaServer_.Response\n\
+spaTrustUnsent_ =\n\
+\x20   SpaFfi_.kernel \"Spa_trustUnsent\"\n\n\n\
+spaTrustLiteral_ : String -> Bool -> Bool\n\
+spaTrustLiteral_ =\n\
+\x20   SpaFfi_.kernel \"Spa_trustLiteral\"\n\n\n";
+
+impl SignedPlan {
+    /// The app has a reach check (an unsent Msg or a literal set).
+    pub(crate) fn has_reach_checks(&self) -> bool {
+        !self.unrendered.is_empty() || !self.literal_sets.is_empty()
+    }
+}
+
 fn tail(name: &str) -> String {
     name.rsplit('.').next().unwrap_or(name).to_string()
 }
@@ -471,6 +492,43 @@ pub(crate) struct PlanFacts<'a> {
     pub update_in_entry: bool,
     /// Fields that never ride the wire (device-held keys, secrets).
     pub off_wire: &'a BTreeSet<String>,
+}
+
+/// v0.33.0 P2: the source ids each route checks, as the client's
+/// per-route tag table: `<Ctor>=<id>.<id>;…`. A page sends a route only the
+/// tags of the sources that route's handler checks (the signed fields the
+/// request carries and the lists a membership witness names), so a request
+/// stays small however many signed values the page holds. A route not in the
+/// table gets every tag (the client's fallback). "" when nothing is signed.
+pub(crate) fn tag_routes(
+    plan: &SignedPlan,
+    routes: &[(String, crate::spa_partition::BranchIo)],
+    model_fields: &[String],
+) -> String {
+    if plan.fields.is_empty() {
+        return String::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (name, io) in routes {
+        let carried: Vec<String> = if io.request_whole_model() {
+            model_fields.to_vec()
+        } else {
+            io.request_fields()
+        };
+        let mut ids: BTreeSet<u16> = model_fields
+            .iter()
+            .filter(|f| carried.contains(f))
+            .filter_map(|f| plan.id(f))
+            .collect();
+        for mb in plan.members.iter().filter(|mb| &mb.ctor == name) {
+            if io.msg_args.contains(&mb.binder) {
+                ids.insert(mb.id);
+            }
+        }
+        let ids: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
+        out.push(format!("{name}={}", ids.join(".")));
+    }
+    out.join(";")
 }
 
 /// Decide the enforced fields (see the module doc).

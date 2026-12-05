@@ -161,7 +161,7 @@ func init() {
 // into memory (spa_trust_client.go).
 var spaTrustSeedOnce sync.Once
 
-func spaTrustClientHeaders() (token, tags string) {
+func spaTrustClientHeaders(url string) (token, tags string) {
 	StackGuard()
 	spaTrustSeedOnce.Do(func() {
 		defer func() { _ = recover() }()
@@ -179,8 +179,9 @@ func spaTrustClientHeaders() (token, tags string) {
 			return ""
 		}
 		spaTrustClient.seed(read("sky-page"), read("sky-tags"))
+		spaTrustClient.setRoutes(read("sky-tag-routes"))
 	})
-	return spaTrustClient.headers()
+	return spaTrustClient.headersFor(spaRpcRoute(url))
 }
 
 // spaTrustReseed loads the page again after an answer that changed the

@@ -25,7 +25,11 @@
 # (--target web:app) and checks (scripts/spa-signed-verify.mjs) that a signed
 # value the client stores from the init RPC and from a task result passes the
 # server's tag check on every later call, also after a full reload, and that
-# a value the server never sent is refused 400 (v0.33.0).
+# a value the server never sent is refused 400 (v0.33.0). A witness stage
+# builds rust/crates/sky/tests/fixtures/spa-idor and checks
+# (scripts/spa-idor-verify.mjs) that the wasm client's Delete of an own note
+# carries a membership witness and passes, and that the same request with
+# another user's id, with or without the witness, is refused 400.
 #
 # A second stage builds rust/crates/sky/tests/fixtures/spa-handled-err
 # (--target web:app) and checks the client's error reports
@@ -124,6 +128,17 @@ SIGNED="$TMP/signed/.skyapp/web-app/.split/backend/sky-out/app"
 echo "==> driving signed values (seed, init RPC, task result, reload, forged) in a browser"
 SKY_E2E_BROWSERS="${SKY_E2E_BROWSERS:-chromium,webkit}" \
   with_timeout 300 node "$ROOT/scripts/spa-signed-verify.mjs" "$SIGNED" --port "${SPA_SIGNED_PORT:-9364}"
+
+mkdir -p "$TMP/idor"
+cp -Rf "$ROOT/rust/crates/sky/tests/fixtures/spa-idor/." "$TMP/idor/"
+echo "==> building fixture spa-idor (--target web:app)"
+(cd "$TMP/idor" && with_timeout 1200 "$SKY" build --target web:app src/Main.sky) >"$TMP/build-idor.log" 2>&1 \
+  || { cat "$TMP/build-idor.log" >&2; echo "spa-rpc-order-e2e: spa-idor build failed" >&2; exit 1; }
+IDOR="$TMP/idor/.skyapp/web-app/.split/backend/sky-out/app"
+[ -x "$IDOR" ] || { echo "spa-rpc-order-e2e: backend not built at $IDOR" >&2; exit 1; }
+echo "==> driving membership witnesses (own Delete passes, a forged id is refused) in a browser"
+SKY_E2E_BROWSERS="${SKY_E2E_BROWSERS:-chromium,webkit}" \
+  with_timeout 300 node "$ROOT/scripts/spa-idor-verify.mjs" "$IDOR" --port "${SPA_IDOR_PORT:-9368}"
 
 mkdir -p "$TMP/err"
 cp -Rf "$ROOT/rust/crates/sky/tests/fixtures/spa-handled-err/." "$TMP/err/"

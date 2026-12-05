@@ -134,7 +134,11 @@ code only. Read the breaking changes below before you upgrade, and see
   field that only server code writes (or that a client arm fills with a
   server value as is) is a signed value: the server tags each value it sends
   and checks the tag before a server arm reads the value. A forged value
-  gets `400`, a value the server has since replaced gets `409`. Every open page loads again once after the
+  gets `400`, a value the server has since replaced gets `409`. A request
+  carries only the tags of the values its route checks (the page's
+  `sky-tag-routes` table). A refused unsent Msg or literal is logged as
+  `spa.unsent` / `spa.literal` with the route. A page with no server render
+  starts with its first RPC that carries only `init`'s values. Every open page loads again once after the
   upgrade (it has no page token). Several replicas need one shared
   `SKY_SPA_SESSION_SECRET`, also for an app with no sign-in, when the trust
   report lists a signed value. See `docs/migration/v0.33.md#spa-signed-values`.

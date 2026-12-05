@@ -647,6 +647,40 @@ pub static GATES: &[Gate] = &[
                     to: "\t\t\tif true || hmac.Equal(want[:], t.mac[:]) {",
                 },
             },
+            Mutation {
+                id: "spa-forge.witness-ignored",
+                description: "make the Sky.Spa signed-value check pass a value with no root \
+                              (v0.33.0 P2): a Msg argument sent with no membership witness \
+                              then passes, so spa-idor's Delete of an id in no element of \
+                              its list runs and the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "runtime-go/rt/spa_trust.go",
+                    from: "\t\tif !e.rootOK {",
+                    to: "\t\tif false && !e.rootOK {",
+                },
+            },
+            Mutation {
+                id: "spa-forge.unsent-msg-allowed",
+                description: "make the backend answer a server Msg nothing in the app builds \
+                              with 200 instead of refusing it (v0.33.0 P2); spa-idor's Wipe \
+                              then answers, so the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "runtime-go/rt/spa_trust.go",
+                    from: "return spaRefusal(400, \"spa_unsent\"",
+                    to: "return spaRefusal(200, \"spa_unsent\"",
+                },
+            },
+            Mutation {
+                id: "spa-forge.literal-set-ignored",
+                description: "make the literal-set check accept any value (v0.33.0 P2); \
+                              spa-idor's Pick of a page the view never offers then runs, \
+                              so the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "runtime-go/rt/spa_trust.go",
+                    from: "\tok, _ := member.(bool)\n",
+                    to: "\tok, _ := member.(bool)\n\tok = true\n",
+                },
+            },
         ]),
         body: bodies::spa_forge,
     },

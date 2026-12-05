@@ -272,10 +272,25 @@ func TestSpaTrust_PageToken(t *testing.T) {
 		},
 		"garbage": func(_, tags string) (string, string) { return "not-a-token", tags },
 	} {
-		st, resp := p.callWith(vals, nil, nil, edit)
+		// A value that is not init's: only a page the server answered holds it.
+		st, resp := p.callWith(vals, map[uint16]string{1: `"Pro"`}, nil, edit)
 		if st != http.StatusConflict || canonicalHeaders(resp.Headers)["X-Sky-Status"] != "reload" {
 			t.Fatalf("%s token: want 409 reload, got %d %v", name, st, resp.Headers)
 		}
+	}
+	// No token, and only init's values: the first RPC of a page with no
+	// server render (no answer has reached it). It starts a page, and the
+	// answer carries the token (v0.33.0 P2: before, it was told to reload,
+	// and so was the page it loaded again).
+	fresh := &page{e: e, client: &spaClientTrust{tags: map[string][]string{}}}
+	if st, resp := fresh.call(vals, nil, map[uint16]string{1: `"Pro"`}); st != 200 {
+		t.Fatalf("init's values with no token start a page: %d %s", st, resp.Body)
+	}
+	if tok, _ := fresh.client.headers(); tok == "" {
+		t.Fatal("the answer must carry the new page's token")
+	}
+	if st, _ := fresh.call(map[uint16]string{1: `"Pro"`}, nil, nil); st != 200 {
+		t.Fatalf("the new page's next RPC carries the tagged value: %d", st)
 	}
 	// Expired: a token issued 25 hours ago.
 	tok, _ := p.client.headers()
@@ -472,5 +487,34 @@ func BenchmarkSpaTrustRoots5(b *testing.B) {
 				b.Fatal("no root")
 			}
 		}
+	}
+}
+
+// v0.33.0 P2: a page sends each RPC route only the tags of the sources that
+// route checks (`<meta name="sky-tag-routes">`); a route the table does not
+// name, and a page with no table, get every tag.
+func TestSpaClientSendsARouteOnlyItsOwnTags(t *testing.T) {
+	c := &spaClientTrust{tags: map[string][]string{}}
+	c.seed("tok", "1.0.aaa,2.0.bbb,3.0.ccc")
+	if _, tags := c.headersFor(spaRpcRoute("/_rpc/Save?rid=1")); tags != "1.0.aaa,2.0.bbb,3.0.ccc" {
+		t.Fatalf("no table: every tag, got %q", tags)
+	}
+	c.setRoutes("Save=1.3;Ping=;Open=2")
+	cases := map[string]string{
+		"/_rpc/Save?rid=1": "1.0.aaa,3.0.ccc",
+		"/_rpc/Ping":       "",
+		"/_rpc/Open":       "2.0.bbb",
+		"/_rpc/Other":      "1.0.aaa,2.0.bbb,3.0.ccc",
+	}
+	for url, want := range cases {
+		tok, tags := c.headersFor(spaRpcRoute(url))
+		if tok != "tok" || tags != want {
+			t.Fatalf("%s: got %q %q, want %q", url, tok, tags, want)
+		}
+	}
+	// A later answer's tags of a source the route checks are sent too.
+	c.answer("tok2", "1.4.ddd")
+	if _, tags := c.headersFor("Save"); tags != "1.0.aaa,1.4.ddd,3.0.ccc" {
+		t.Fatalf("after an answer: got %q", tags)
 	}
 }

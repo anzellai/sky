@@ -240,6 +240,16 @@ func parseSpaCheckEntries(list any) []spaCheckEntry {
 	return out
 }
 
+// spaOnlyInitValues: every entry carries the value `init` gives its field.
+func spaOnlyInitValues(entries []spaCheckEntry) bool {
+	for _, e := range entries {
+		if !e.rootOK || e.root != e.initRoot {
+			return false
+		}
+	}
+	return true
+}
+
 // Spa_trustCheck — `Spa_trustCheck : Request -> List String -> Result Response
 // String`. Each entry is "<sourceId> <root hex> <init root hex>".
 func Spa_trustCheck(req, entries any) any {
@@ -261,9 +271,12 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 	sid, sidExp := spaRequestSid(r.Cookies)
 	route := r.Path
 	tok, err := keys.verifyPageToken(sid, spaHeader(r, spaPageHeader), now)
-	if errors.Is(err, errSpaPageMissing) && len(entries) == 0 {
-		// A request that carries no signed value and has no page yet (the
-		// init RPC of a page with no server render) starts a page.
+	if errors.Is(err, errSpaPageMissing) && spaOnlyInitValues(entries) {
+		// A request with no page yet that carries no signed value, or only
+		// the values `init` gives (the first RPC of a page with no server
+		// render: no answer has reached it, so it holds nothing else),
+		// starts a page. Any other value with no page token loads the page
+		// again.
 		tok = spaPageToken{pageID: newSpaPageID(), issuedAt: uint32(now.Unix())}
 		err = nil
 	}
@@ -358,6 +371,33 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 		}
 	}
 	return nil, ctx
+}
+
+// spaTrustUnsentCount counts refused unsent Msgs and literals outside the
+// view's set (tests and the forge oracle).
+var spaTrustUnsentCount atomic.Int64
+
+// Spa_trustUnsent — `Spa_trustUnsent : String -> Response`. The answer to a
+// server Msg nothing in the app builds (v0.33.0 P2, auto-split §30): the page
+// never sends it, so the backend refuses it with 400 and runs no arm. Logged
+// with the route, never the body.
+func Spa_trustUnsent(route any) any {
+	spaTrustUnsentCount.Add(1)
+	logStructured("warn", "spa.unsent", "route", AsString(route))
+	return spaRefusal(400, "spa_unsent", "this Msg is not sent by the page", false)
+}
+
+// Spa_trustLiteral — `Spa_trustLiteral : String -> Bool -> Bool`. Whether a
+// Msg argument is one of the literals the view sends (`member` is the
+// generated `List.member` test). A value outside the set is logged with the
+// route; the handler then refuses it (400) and runs no arm.
+func Spa_trustLiteral(route, member any) any {
+	ok, _ := member.(bool)
+	if !ok {
+		spaTrustUnsentCount.Add(1)
+		logStructured("warn", "spa.literal", "route", AsString(route))
+	}
+	return ok
 }
 
 // spaForge refuses a value the server did not send: 400, logged with the

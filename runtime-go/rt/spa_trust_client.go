@@ -26,6 +26,10 @@ type spaClientTrust struct {
 	// tags per source id, newest last.
 	tags  map[string][]string
 	order []string
+	// routes is the per-route tag table (`<meta name="sky-tag-routes">`):
+	// per Msg constructor, the source ids its handler checks. nil when the
+	// page has none; a route not in it gets every tag.
+	routes map[string]map[string]bool
 }
 
 var spaTrustClient = &spaClientTrust{tags: map[string][]string{}}
@@ -76,13 +80,61 @@ func (c *spaClientTrust) addLocked(tags string) {
 	}
 }
 
-// headers is the token and the tags to send ("" when there are none).
-func (c *spaClientTrust) headers() (token, tags string) {
+// setRoutes reads the per-route tag table: `<Ctor>=<id>.<id>;…`.
+func (c *spaClientTrust) setRoutes(table string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if strings.TrimSpace(table) == "" {
+		return
+	}
+	routes := map[string]map[string]bool{}
+	for _, entry := range strings.Split(table, ";") {
+		name, ids, ok := strings.Cut(strings.TrimSpace(entry), "=")
+		if !ok || name == "" {
+			continue
+		}
+		set := map[string]bool{}
+		for _, id := range strings.Split(ids, ".") {
+			if _, err := strconv.ParseUint(id, 10, 16); err == nil {
+				set[id] = true
+			}
+		}
+		routes[name] = set
+	}
+	c.routes = routes
+}
+
+// headers is the token and the tags to send ("" when there are none).
+func (c *spaClientTrust) headers() (token, tags string) {
+	return c.headersFor("")
+}
+
+// headersFor is the token and the tags to send to the RPC route `route` (a
+// Msg constructor): only the tags of the sources that route checks, when the
+// page's tag table names it, else every tag.
+func (c *spaClientTrust) headersFor(route string) (token, tags string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	want, known := c.routes[route]
 	var all []string
 	for _, id := range c.order {
+		if known && !want[id] {
+			continue
+		}
 		all = append(all, c.tags[id]...)
 	}
 	return c.token, strings.Join(all, ",")
+}
+
+// spaRpcRoute is the Msg constructor of an RPC URL (`/_rpc/Save?rid=…` is
+// `Save`), "" for any other URL.
+func spaRpcRoute(url string) string {
+	rest, ok := strings.CutPrefix(url, "/_rpc/")
+	if !ok {
+		return ""
+	}
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	return rest
 }

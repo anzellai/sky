@@ -14,7 +14,8 @@ module Main exposing (main)
 -- * A partial literal set: the view sends `Pick Home` and `Pick Help` only;
 --   `Pick Admin` is refused.
 --
--- Used by rust/crates/sky/tests/spa_idor_flow.rs.
+-- Used by rust/crates/sky/tests/spa_idor_flow.rs, the spa-forge gate and the
+-- browser e2e scripts/spa-idor-verify.mjs (the wasm client's witness).
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Error as Error exposing (Error)
@@ -160,7 +161,7 @@ noteRow n =
         []
         [ Ui.text n.title
         , Ui.button
-              []
+              [ Ui.htmlAttribute "id" ("delete-" ++ String.fromInt n.id) ]
               { onPress = Just (Delete n.id), label = Ui.text "delete" }
         ]
 
@@ -169,9 +170,13 @@ view : Model -> Element Msg
 view model =
     Ui.column
         []
-        ([ Ui.text model.log
-        , Ui.button [] { onPress = Just LogIn, label = Ui.text "log in" }
-        , Ui.button [] { onPress = Just Load, label = Ui.text "load" }
+        ([ Ui.el [ Ui.htmlAttribute "id" "log" ] (Ui.text model.log)
+        , Ui.button
+              [ Ui.htmlAttribute "id" "login" ]
+              { onPress = Just LogIn, label = Ui.text "log in" }
+        , Ui.button
+              [ Ui.htmlAttribute "id" "load" ]
+              { onPress = Just Load, label = Ui.text "load" }
         , Ui.button [] { onPress = Just Bump, label = Ui.text "bump" }
         , Ui.button [] { onPress = Just Purge, label = Ui.text "purge" }
         , Ui.button [] { onPress = Just (Pick Home), label = Ui.text "home" }

@@ -6979,6 +6979,24 @@ fn stage_web_bundle(
             1,
         );
     }
+    // v0.33.0: the per-route tag table of Sky.Spa signed values
+    // (`[spa] tagRoutes`): a route gets only the tags it checks.
+    if let Some(t) = dist
+        .parent()
+        .and_then(|p| project::sky_toml_section_key(p, "spa", "tagRoutes"))
+        .filter(|t| {
+            t.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '=' | '.' | ';'))
+        })
+    {
+        index = index.replacen(
+            "<meta charset=\"utf-8\" />",
+            &format!(
+                "<meta charset=\"utf-8\" />\n    <meta name=\"sky-tag-routes\" content=\"{t}\" />"
+            ),
+            1,
+        );
+    }
     let ai_meta = stage_ai_device(dist)?;
     if !ai_meta.is_empty() {
         index = index.replacen(

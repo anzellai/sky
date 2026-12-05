@@ -5382,6 +5382,7 @@ pub const SPA_FORGE_PROJECTS: &[(&str, u64)] = &[
     ("examples/61-app-kanban", 0),
     ("examples/62-app-notes", 12),
     ("rust/crates/sky/tests/fixtures/spa-signed-forge", 36),
+    ("rust/crates/sky/tests/fixtures/spa-idor", 0),
 ];
 pub const SPA_FORGE_EXPECTED: u64 = 66;
 

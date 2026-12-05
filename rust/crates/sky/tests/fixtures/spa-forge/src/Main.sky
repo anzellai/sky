@@ -11,7 +11,9 @@ module Main exposing (main)
 -- session with forged read-sets (the `user` field set to the victim). It
 -- fails when a forged call makes an effect the honest call did not, when a
 -- non-public route makes an effect for a signed-out session, or when the
--- canary reaches another session's reply.
+-- canary reaches another session's reply. The page renders every Msg (the
+-- text field, Sign in, Add and Load), so each route is one the page can send
+-- and reaches the guard: since v0.33.0 an unsent Msg is refused (400) first.
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Error as Error exposing (Error)
@@ -19,6 +21,7 @@ import Std.App as App
 import Std.Cmd as Cmd
 import Std.Sub as Sub
 import Std.Ui as Ui exposing (Element)
+import Std.Ui.Input as Input
 import Notes
 
 type alias User =
@@ -103,7 +106,23 @@ signedIn model =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] (List.map Ui.text model.notes)
+    Ui.column
+        []
+        (Input.text
+            []
+            { onChange = Typed
+            , text = model.draft
+            , placeholder = Nothing
+            , label = Input.labelHidden "text"
+            }
+            :: Ui.button
+                   []
+                   { onPress = Just (SignIn model.draft)
+                   , label = Ui.text "Sign in"
+                   }
+            :: Ui.button [] { onPress = Just AddNote, label = Ui.text "Add" }
+            :: Ui.button [] { onPress = Just LoadMine, label = Ui.text "Load" }
+            :: List.map Ui.text model.notes)
 
 
 app =

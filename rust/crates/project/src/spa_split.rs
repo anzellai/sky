@@ -7171,10 +7171,28 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         ),
         &mut files,
     )?;
+    // v0.33.0 P2: the per-route tag table, which the static index carries as
+    // `<meta name="sky-tag-routes">` (spa_signed::tag_routes).
+    let tag_routes = {
+        let t = crate::spa_signed::tag_routes(
+            &signed_plan,
+            &server,
+            &report
+                .model_fields
+                .iter()
+                .map(|f| f.name.clone())
+                .collect::<Vec<_>>(),
+        );
+        if t.is_empty() {
+            String::new()
+        } else {
+            format!("tagRoutes = \"{t}\"\n")
+        }
+    };
     write(
         "frontend/sky.toml",
         &format!(
-            "{}wire = \"{wire_hash}\"\n{dep_sections}{i18n_section}",
+            "{}wire = \"{wire_hash}\"\n{tag_routes}{dep_sections}{i18n_section}",
             sky_toml(&format!("{proj_name}-frontend"), "frontend", &entry_rel)
         ),
         &mut files,
@@ -12178,6 +12196,9 @@ fn gen_backend(
     } else {
         false
     };
+    if signed.has_reach_checks() {
+        handlers.push_str(crate::spa_signed::REACH_KERNELS);
+    }
     for (name, io) in server {
         let handler = format!("{}Handler", lower_first(name));
         let route_handler = scoped(&returned_scroll_route(&handler, returned_scrolls), false);
@@ -12602,7 +12623,7 @@ fn gen_backend(
             .map(|l| {
                 let collides = model_fields.iter().any(|f| f.name == l.binder);
                 format!(
-                    "SpaList_.member p.{} [ {} ]",
+                    "spaTrustLiteral_ \"{name}\" (SpaList_.member p.{} [ {} ])",
                     msg_arg_wire_name(&l.binder, collides),
                     l.values.join(", ")
                 )
@@ -12762,8 +12783,8 @@ fn gen_backend(
             "-- A server Msg nothing in the app builds (docs/skyspa/auto-split.md §30):\n\
              -- the page never sends it, so the backend refuses it and runs no arm.\n\
              spaUnrendered_ : SpaServer_.Handler\n\
-             spaUnrendered_ _ =\n\
-             \x20   SpaTask_.succeed (badRequest \"this Msg is not sent by the page\")\n\n\n",
+             spaUnrendered_ req =\n\
+             \x20   SpaTask_.succeed (spaTrustUnsent_ req.path)\n\n\n",
         );
     }
     // STATELESS SIGNED SESSION: the framework sign-out endpoint clears `sky_sid`.
@@ -13123,6 +13144,25 @@ fn gen_backend(
         }
         // Signed values (§30): the page token and the tags of the first
         // paint's signed values, at version 0 (a GET writes nothing).
+        // v0.33.0 P2: the client's per-route tag table (see
+        // `spa_signed::tag_routes`), beside the wire hash.
+        let tag_routes_meta = if trust {
+            let t = crate::spa_signed::tag_routes(
+                signed,
+                server,
+                &model_fields
+                    .iter()
+                    .map(|f| f.name.clone())
+                    .collect::<Vec<_>>(),
+            );
+            if t.is_empty() {
+                String::new()
+            } else {
+                format!("<meta name=\\\"sky-tag-routes\\\" content=\\\"{t}\\\">")
+            }
+        } else {
+            String::new()
+        };
         let trust_meta = if trust {
             let seeds: Vec<String> = model_fields
                 .iter()
@@ -13186,7 +13226,7 @@ fn gen_backend(
              \x20   SpaTask_.succeed\n\
              \x20       ({with_status}SpaServer_.html\n\
              \x20           ({with_document}{ssr_page}\n\
-             \x20               (\"<meta name=\\\"sky-wire\\\" content=\\\"{wire_hash}\\\">\"{trust_meta} ++ spaAiEngineMeta_ ++ spaSsrRenderHead spaHead_ resolved)\n\
+             \x20               (\"<meta name=\\\"sky-wire\\\" content=\\\"{wire_hash}\\\">{tag_routes_meta}\"{trust_meta} ++ spaAiEngineMeta_ ++ spaSsrRenderHead spaHead_ resolved)\n\
              \x20               (spaSsrRenderBody (spaView_ resolved))\n\
              \x20               spaWasmName\n\
              \x20               modelJson\n\
@@ -16914,6 +16954,37 @@ mod plan_tests {
 
     /// A plan whose recorded text no longer matches the source holds the arm
     /// (fail closed), with a build note naming it.
+    /// v0.33.0 P2: the analyses outside the build (`sky doc --diagram`, the
+    /// differential fuzzer) read [`analyze_project`], which promotes the same
+    /// client arms the split runs on the server. In `spa-sibling-rpcerror`,
+    /// `Saved` writes the literal `"saved"` into `note`, which the server arm
+    /// `Save` reads: it is a server arm in the report they draw from.
+    #[test]
+    fn the_analyses_outside_the_build_see_a_promoted_arm() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let fx = repo.join("rust/crates/sky/tests/fixtures/spa-sibling-rpcerror");
+        let report = analyze_project(&repo, &fx, None).expect("analyse");
+        assert_eq!(
+            report.promoted.get("Saved").map(String::as_str),
+            Some("note"),
+            "{:?}",
+            report.promoted
+        );
+        assert!(
+            report
+                .branches
+                .iter()
+                .any(|b| b.server && ctor_tail(ctor_name(&b.msg)) == "Saved"),
+            "`Saved` runs on the server"
+        );
+        // A client write to the signed session (`SignOutHere` clears
+        // `session`) promotes nothing: the backend takes the session from the
+        // cookie. The early promotion reads the same session as the gate.
+        let fx = repo.join("rust/crates/sky/tests/fixtures/spa-session-revocation");
+        let report = analyze_project(&repo, &fx, None).expect("analyse");
+        assert!(report.promoted.is_empty(), "{:?}", report.promoted);
+    }
+
     #[test]
     fn a_stale_plan_span_holds_the_arm_with_a_note() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -17748,16 +17819,45 @@ fn early_promotions(
             })
         })
         .collect();
-    let session: Vec<String> = declared_session_field(db, entry)
-        .ok()
-        .flatten()
-        .filter(|f| {
-            server_writers
-                .iter()
-                .any(|w| w.writes_whole || w.writes.contains(f))
-        })
-        .into_iter()
-        .collect();
+    // The session the gate reads (`App.withSession`, else the model field of
+    // the declared type `Session`), so the two promote the same arms: a write
+    // to the session is never trusted (the backend takes it from the signed
+    // cookie), so it promotes nothing.
+    let upd_name = report
+        .update_name
+        .clone()
+        .unwrap_or_else(|| "update".to_string());
+    let update_module: ModuleId = report
+        .update_module_name
+        .as_deref()
+        .and_then(|n| db.module_by_name(n))
+        .filter(|m| check_ids.contains(m))
+        .unwrap_or(entry);
+    let shapes = build_project_shapes(
+        db,
+        check_ids,
+        &dependency_modules(db, check_ids),
+        db.module_name(entry),
+    );
+    let session: Vec<String> = session_field_names(
+        db,
+        entry,
+        update_module,
+        &upd_name,
+        report,
+        &shapes,
+        &mut Vec::new(),
+    )
+    .unwrap_or_default()
+    .into_iter()
+    // Signed into the cookie only when a server arm writes it (the gate's
+    // `signed` projection).
+    .filter(|f| {
+        server_writers
+            .iter()
+            .any(|w| w.writes_whole || w.writes.contains(f))
+    })
+    .collect();
     let guard = match spa_partition::guard_readset(db, entry) {
         spa_partition::GuardReads::NoGuard => TrustGuard::None,
         spa_partition::GuardReads::Whole => TrustGuard::Whole,

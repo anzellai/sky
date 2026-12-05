@@ -155,7 +155,7 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 			}
 			// Signed values (spa_trust.go): the page token and every tag
 			// the server sent, from memory.
-			if tok, tags := spaTrustClientHeaders(); tok != "" {
+			if tok, tags := spaTrustClientHeaders(url); tok != "" {
 				hdr.Set("X-Sky-Page", tok)
 				if tags != "" {
 					hdr.Set("X-Sky-Tags", tags)
