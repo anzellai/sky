@@ -21,6 +21,12 @@
 # replay takes the legacy path; a 409 + X-Sky-Status: reload reloads the tab
 # once, the 30 s guard stops a second reload, and the "not sent" notice shows.
 #
+# A signed-values stage builds rust/crates/sky/tests/fixtures/spa-signed
+# (--target web:app) and checks (scripts/spa-signed-verify.mjs) that a signed
+# value the client stores from the init RPC and from a task result passes the
+# server's tag check on every later call, also after a full reload, and that
+# a value the server never sent is refused 400 (v0.33.0).
+#
 # A second stage builds rust/crates/sky/tests/fixtures/spa-handled-err
 # (--target web:app) and checks the client's error reports
 # (scripts/spa-handled-err-verify.mjs): a client-local perform's Err the app
@@ -107,6 +113,17 @@ SKY_E2E_BROWSERS="${SKY_E2E_BROWSERS:-chromium,webkit}" \
 echo "==> driving the wire handshake (X-Sky-Wire, legacy path, reload guard) in a browser"
 SKY_E2E_BROWSERS="${SKY_E2E_BROWSERS:-chromium,webkit}" \
   with_timeout 300 node "$ROOT/scripts/spa-wire-verify.mjs" "$SPA" --port "${SPA_WIRE_PORT:-9367}"
+
+mkdir -p "$TMP/signed"
+cp -Rf "$ROOT/rust/crates/sky/tests/fixtures/spa-signed/." "$TMP/signed/"
+echo "==> building fixture spa-signed (--target web:app)"
+(cd "$TMP/signed" && with_timeout 1200 "$SKY" build --target web:app src/Main.sky) >"$TMP/build-signed.log" 2>&1 \
+  || { cat "$TMP/build-signed.log" >&2; echo "spa-rpc-order-e2e: spa-signed build failed" >&2; exit 1; }
+SIGNED="$TMP/signed/.skyapp/web-app/.split/backend/sky-out/app"
+[ -x "$SIGNED" ] || { echo "spa-rpc-order-e2e: backend not built at $SIGNED" >&2; exit 1; }
+echo "==> driving signed values (seed, init RPC, task result, reload, forged) in a browser"
+SKY_E2E_BROWSERS="${SKY_E2E_BROWSERS:-chromium,webkit}" \
+  with_timeout 300 node "$ROOT/scripts/spa-signed-verify.mjs" "$SIGNED" --port "${SPA_SIGNED_PORT:-9364}"
 
 mkdir -p "$TMP/err"
 cp -Rf "$ROOT/rust/crates/sky/tests/fixtures/spa-handled-err/." "$TMP/err/"

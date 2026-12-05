@@ -15,6 +15,9 @@
 //           follow-ups inline, so the body carries none: `spaFollow_` is
 //           absent or empty, where the current path lists `Tracked`); with a different hash it is refused 409 with
 //           `X-Sky-Status: reload`
+//   signed  every `/_rpc/` request carries `X-Sky-Page`; a basket the server
+//           never sent is refused 400 (v0.33.0 signed values); the replays
+//           carry the page's token, tags and current basket
 //   reload  when every `/_rpc/` answer is a 409 + `X-Sky-Status: reload`,
 //           the tab reloads exactly once, then shows the "not sent" notice;
 //           a second refused RPC inside the 30 s guard does NOT reload again
@@ -113,18 +116,83 @@ async function scenario(browserName, url) {
     // Replay the add (it has a server follow-up) from the page, same origin.
     const add = rpcs.find((r) => /add/i.test(new URL(r.url()).pathname)) || rpcs[rpcs.length - 1];
     const addHdrs = { ...(await add.allHeaders()) };
-    const body = add.postData() || "";
     const path = new URL(add.url()).pathname;
-    const replay = (wire) =>
-      page.evaluate(
-        async ({ path, body, ct, wire }) => {
+    // v0.33.0 signed values (docs/skyspa/auto-split.md §26): `basket` is a
+    // signed value. A replay is a new call from this page: it carries the
+    // page token and the tags the page holds, and the basket as the last
+    // answer left it (the add's own request would now be a stale value, 409).
+    const addResp = await add.response();
+    const addRespHdrs = addResp ? await addResp.allHeaders() : {};
+    const addAnswer = addResp ? await addResp.text() : "{}";
+    const trust = {
+      page: addRespHdrs["x-sky-page"] || addHdrs["x-sky-page"] || "",
+      tags: [addHdrs["x-sky-tags"], addRespHdrs["x-sky-tags"]].filter(Boolean).join(","),
+      body: (() => {
+        const b = JSON.parse(add.postData() || "{}");
+        try {
+          const answered = JSON.parse(addAnswer);
+          if (answered.basket !== undefined) b.basket = answered.basket;
+        } catch {}
+        return b;
+      })(),
+    };
+    const replay = async (wire) => {
+      const out = await page.evaluate(
+        async ({ path, body, ct, wire, pageTok, tags }) => {
           const h = { "Content-Type": ct };
           if (wire !== null) h["X-Sky-Wire"] = wire;
+          if (pageTok) h["X-Sky-Page"] = pageTok;
+          if (tags) h["X-Sky-Tags"] = tags;
           const r = await fetch(path, { method: "POST", headers: h, body, credentials: "same-origin" });
-          return { status: r.status, sky: r.headers.get("X-Sky-Status") || "", body: await r.text() };
+          return {
+            status: r.status,
+            sky: r.headers.get("X-Sky-Status") || "",
+            page: r.headers.get("X-Sky-Page") || "",
+            tags: r.headers.get("X-Sky-Tags") || "",
+            body: await r.text(),
+          };
         },
-        { path, body, ct: addHdrs["content-type"] || "application/json", wire },
+        {
+          path,
+          body: JSON.stringify(trust.body),
+          ct: addHdrs["content-type"] || "application/json",
+          wire,
+          pageTok: trust.page,
+          tags: trust.tags,
+        },
       );
+      if (out.status === 200) {
+        if (out.page) trust.page = out.page;
+        if (out.tags) trust.tags = [trust.tags, out.tags].filter(Boolean).join(",");
+        try {
+          const answered = JSON.parse(out.body);
+          if (answered.basket !== undefined) trust.body.basket = answered.basket;
+        } catch {}
+      }
+      return out;
+    };
+    // Signed values: every /_rpc/ request carries the page token the server
+    // rendered or last answered (the client keeps it in memory only).
+    const pages = hdrs.map((h) => h["x-sky-page"] || "");
+    check(
+      `${tag} every /_rpc/ request carries X-Sky-Page`,
+      rpcs.length > 0 && pages.every((p) => p.length > 0),
+      JSON.stringify(rpcs.map((r, i) => `${new URL(r.url()).pathname} page=${pages[i] ? "yes" : "(none)"}`)),
+    );
+    // A basket the server never sent, under the page's own token and tags.
+    const forged = await page.evaluate(
+      async ({ path, body, wire, pageTok, tags }) => {
+        const r = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Sky-Wire": wire, "X-Sky-Page": pageTok, "X-Sky-Tags": tags },
+          body,
+          credentials: "same-origin",
+        });
+        return { status: r.status, body: await r.text() };
+      },
+      { path, body: JSON.stringify({ ...trust.body, basket: ["gold@0.01"] }), wire: meta, pageTok: trust.page, tags: trust.tags },
+    );
+    check(`${tag} a forged signed value is refused 400`, forged.status === 400, `${forged.status} ${forged.body.slice(0, 120)}`);
     const current = await replay(meta);
     const legacy = await replay(null);
     const other = await replay("0000-not-this-schema");
