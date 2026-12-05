@@ -244,8 +244,9 @@ cmd_govulncheck_generated() {
   install_govulncheck
   local ex mod dir rc=0 n=0
   for ex in "$@"; do
-    while IFS= read -r mod; do
-      dir="$(dirname "$mod")"
+    while IFS= read -r prog; do
+      dir="$(dirname "$prog")"
+      [ -f "$dir/go.mod" ] || continue
       n=$((n + 1))
       case "$dir" in
         */frontend/*|*/frontend) GOOS=js GOARCH=wasm govulncheck_dir "$dir" "${dir#"$ROOT"/} (js/wasm)" || rc=1 ;;
@@ -254,8 +255,10 @@ cmd_govulncheck_generated() {
     # A Std.App entry builds under .skyapp/<target>/ (and its Sky.Spa split
     # under .skyapp/<target>/.split/) and copies only the binary to sky-out/,
     # so every generated module under the example is found, wherever the
-    # build put it.
-    done < <(find "$ex/sky-out" "$ex/.split" "$ex/.skyapp" -name go.mod -path '*sky-out/go.mod' 2>/dev/null | sort)
+    # build put it. A generated module is a sky-out/ with the emitted
+    # main.go: `sky install` of a project with Go dependencies writes a
+    # sky-out/go.mod (the FFI resolution, no package) that is not a program.
+    done < <(find "$ex/sky-out" "$ex/.split" "$ex/.skyapp" -name main.go -path '*sky-out/main.go' 2>/dev/null | sort)
   done
   [ "$n" -gt 0 ] || die "no generated Go module under $* (was the example built?)"
   return "$rc"
