@@ -10038,6 +10038,8 @@ func Middleware_withCors(origins any, handler any) any {
 		confirmCorsHold(req, listed)
 		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, _ := asSkyRequest(req)
 			origin := ""
 			if o, ok := requestHeaderLookup(r.Headers, "Origin"); ok {
@@ -10119,6 +10121,8 @@ func Middleware_withLogging(handler any) any {
 	return func(req any) any {
 		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, _ := asSkyRequest(req)
 			start := time.Now()
 			task := build()
@@ -10172,6 +10176,8 @@ func Middleware_withBasicAuth(expectedUser any, expectedPass any, handler any) a
 	return func(req any) any {
 		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, _ := asSkyRequest(req)
 			authValue, _ := requestHeaderLookup(r.Headers, "Authorization")
 			authHeader, _ := authValue.(string)
@@ -10226,6 +10232,8 @@ func Middleware_withRateLimit(name any, capacity any, refillPerSec any, handler 
 	return func(req any) any {
 		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, _ := asSkyRequest(req)
 			// The client (client_ip.go): a forwarded address counts only
 			// from a trusted proxy. Before v0.32.6 the leftmost

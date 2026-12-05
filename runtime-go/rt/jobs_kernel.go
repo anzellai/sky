@@ -164,8 +164,8 @@ func JobsShutdown() {
 // struct gives future room for adding per-job config like queue
 // override, max attempts).
 func Jobs_define(name any, handler any) any {
-	spaForgeKernel("Jobs_define")
 	StackGuard()
+	spaForgeKernel("Jobs_define")
 	n := fmt.Sprintf("%v", stackShallow(name))
 	if n == "" {
 		return ""

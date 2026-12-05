@@ -90,6 +90,8 @@ func Error_redactDeep(redact any, value any) any {
 }
 
 func redactDeepValue(v reflect.Value, f func(any) any, depth int) (reflect.Value, bool) {
+	StackGuard()
+
 	if !v.IsValid() {
 		return v, false
 	}
@@ -213,6 +215,8 @@ func redactDeepValue(v reflect.Value, f func(any) any, depth int) (reflect.Value
 // redactDeepDict redacts the values of a Sky Dict (its keys are comparable,
 // so they hold no Error).
 func redactDeepDict(v reflect.Value, d skyDictAny, f func(any) any, depth int) (reflect.Value, bool) {
+	StackGuard()
+
 	out := d
 	changed := false
 	d.dictRangeAny(func(k string, val any) bool {

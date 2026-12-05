@@ -1022,6 +1022,8 @@ func Middleware_withCsrf(handler any) any {
 	return func(req any) any {
 		build := innerTaskFor(handler, req)
 		return func() any {
+			StackGuard()
+
 			r, ok := asSkyRequest(req)
 			if !ok {
 				// Non-request shape: defer to handler.

@@ -32,7 +32,7 @@ func numericNarrowFail(v reflect.Value, t reflect.Type, why string) {
 }
 
 func numericNarrowMessage(v reflect.Value, t reflect.Type, why string) string {
-	return fmt.Sprintf("rt.Numeric: %v (%s) does not convert to %s: %s%s", v.Interface(), v.Type(), t, why, numericNarrowHint)
+	return fmt.Sprintf("rt.Numeric: %v (%s) does not convert to %s: %s%s", stackShallow(v.Interface()), v.Type(), t, why, numericNarrowHint)
 }
 
 func isFloatKind(k reflect.Kind) bool { return k == reflect.Float32 || k == reflect.Float64 }

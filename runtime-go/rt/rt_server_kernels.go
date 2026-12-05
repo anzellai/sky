@@ -70,6 +70,8 @@ var rsaSmallSignKeyWarning sync.Once
 
 // warnSmallRsaSignKey logs once when a key under rsaRecommendedSignBits signs.
 func warnSmallRsaSignKey(bits int) {
+	StackGuard()
+
 	if bits >= rsaRecommendedSignBits {
 		return
 	}
