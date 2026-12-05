@@ -37,7 +37,8 @@ one. `docs/security/README.md` lists every default.
   `Crypto.constantTimeEqual` or `Crypto.hmacSha256Verify`. The check is
   structural: a `Secret` inside a custom type (`Creds a == Creds b` with
   `type Creds = Creds Secret`), `List.member` on a `Secret` and a helper that compares its parameter (`same a b = a == b`)
-  are refused too.
+  are refused too, also when the helper is passed as a value
+  (`List.map2 same xs ys`) or partly applied.
 - **A computed pub/sub topic is `[E2019]`.** `Cmd.publish`,
   `Cmd.publishNoEcho`, `PubSub.publish`, `PubSub.publishNoEcho` and
   `Sub.subscribeTopic` take a literal or a top-level `String` constant. Use a

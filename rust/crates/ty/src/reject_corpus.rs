@@ -183,7 +183,11 @@ pub const CORPUS_REL_DIR: &str = "rust/crates/ty/tests/reject/corpus";
 /// **139 since v0.32.6**: a `Secret` compared through a custom type, through
 /// `List.member` and a helper, in a pipeline, and ordered by `List.sort`
 /// (the four `eq_secret_*.sky` files and `ord_secret_sort.sky`).
-pub const EXPECTED_CORPUS_FILES: usize = 139;
+/// **142 since v0.32.6**: a comparing function passed as a value: a helper
+/// unapplied, a helper partly applied and a `let` helper
+/// (`eq_secret_map2_helper`, `eq_secret_partial_helper`,
+/// `eq_secret_local_helper_value`).
+pub const EXPECTED_CORPUS_FILES: usize = 142;
 
 /// The EXACT number of corpus files tagged `-- gate: known-leniency` — programs
 /// the ORACLE rejects that the Rust checker deliberately accepts for a
@@ -226,7 +230,8 @@ pub const EXPECTED_HARD_GATE_FILES: usize = EXPECTED_CORPUS_FILES - EXPECTED_KNO
 /// **84 since v0.32.6** (the two `unknown_pattern_ctor_*.sky` files).
 /// **92 since v0.32.6** (the four `eq_secret_*.sky` files and
 /// `ord_secret_sort.sky`).
-pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 92;
+/// **95 since v0.32.6** (the three value-reference `eq_secret_*.sky` files).
+pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 95;
 
 /// The EXACT number of corpus files whose expectation is DERIVED from the
 /// `-- oracle: reject [CODE…]` header, on the assumption that Rust and the

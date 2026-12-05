@@ -45,6 +45,10 @@ The check is structural:
   function, is checked at every call of the function, in a direct call and in
   a `|>` / `<|` pipeline. So `List.member secret keys` and a helper `same a b = a == b` called with a `Secret` are refused.
   The helper itself is accepted: its `==` sees a type variable.
+  A comparing function passed as a value, unapplied or partly applied
+  (`List.map2 same xs ys`, `List.map2 (sameUnder "k") xs ys`, a `let`
+  helper), is checked at the type of that use: a compared parameter it
+  leaves open must not hold a function or a secret.
 * **Ordering** a `Secret` (`compare`, `<`, `List.sort`, a `Dict` or `Set`
   key) is refused by the `comparable` bound, since an opaque type is not
   comparable.

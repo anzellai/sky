@@ -24,6 +24,10 @@
 //!   in that position, in a direct call and in a `|>` / `<|` pipeline. So
 //!   `List.member secret keys` and a helper `same a b = a == b` called with a
 //!   `Secret` are refused like `secret == other`.
+//! * A comparing function used as a value, unapplied or partly applied
+//!   (`List.map2 same xs ys`, `List.map2 (sameUnder "k") xs ys`, a `let`
+//!   helper), is checked at the type of that reference: a compared
+//!   parameter the use leaves open must not hold a function or a secret.
 //! * Ordering (`compare`, `<`, `List.sort`, a `Dict` or `Set` key) is not this
 //!   check's job: a `Secret` is an opaque stdlib type and is not `comparable`,
 //!   so the bound refuses it (`crate::obligations`).
@@ -393,6 +397,41 @@ fn callee_name(body: &Body, f: ExprId, sky: &dyn SkyDb) -> String {
     }
 }
 
+/// Which parameters of the callee `f` have a declared type that is already
+/// unsafe. Such a parameter is reported at the callee's own `==`, so a use
+/// adds nothing. Read once per def: reading a signature rebuilds its type.
+fn declared_unsafe(
+    body: &Body,
+    f: ExprId,
+    world: &World,
+    out: &mut EqScan,
+    cx: &mut Nominals<'_>,
+) -> Rc<Vec<bool>> {
+    let Expr::Var(Res::Def(d)) = &body.exprs[f] else {
+        return Rc::new(Vec::new());
+    };
+    if let Some(v) = out.declared_unsafe.get(d) {
+        return v.clone();
+    }
+    let v: Vec<bool> = world
+        .value_sigs()
+        .get(d)
+        .map(|sc| {
+            let mut ps = Vec::new();
+            let full = sc.to_ty();
+            let mut t = &full;
+            while let Ty::Fun(a, rest) = t {
+                ps.push(unsafe_part_in(a, Some(&mut *cx)).is_some());
+                t = rest;
+            }
+            ps
+        })
+        .unwrap_or_default();
+    let v = Rc::new(v);
+    out.declared_unsafe.insert(*d, v.clone());
+    v
+}
+
 /// Collect the refused comparisons of one body.
 pub fn scan_body(
     body: &Body,
@@ -437,7 +476,15 @@ pub fn scan_body(
     // Equality through a function: a call whose callee compares the argument
     // in that position.
     let (_, local_masks) = compared_locals(body, db, out);
-    for (f, args, at) in calls(body) {
+    let all_calls = calls(body);
+    // How many arguments each callee expression receives at most (a call
+    // inside a pipeline counts the piped value too).
+    let mut applied: HashMap<ExprId, usize> = HashMap::new();
+    for (f, args, _) in &all_calls {
+        let n = applied.entry(*f).or_insert(0);
+        *n = (*n).max(args.len());
+    }
+    for (f, args, at) in all_calls {
         let Some(mask) = callee_mask(body, f, db, out, &local_masks) else {
             continue;
         };
@@ -449,32 +496,7 @@ pub fn scan_body(
         let name = callee_name(body, f, sky);
         // A parameter whose declared type is already unsafe is reported at the
         // callee's own `==`; the call adds nothing.
-        let declared: Rc<Vec<bool>> = match &body.exprs[f] {
-            Expr::Var(Res::Def(d)) => {
-                if let Some(v) = out.declared_unsafe.get(d) {
-                    v.clone()
-                } else {
-                    let v: Vec<bool> = world
-                        .value_sigs()
-                        .get(d)
-                        .map(|sc| {
-                            let mut ps = Vec::new();
-                            let full = sc.to_ty();
-                            let mut t = &full;
-                            while let Ty::Fun(a, rest) = t {
-                                ps.push(unsafe_part_in(a, Some(&mut cx)).is_some());
-                                t = rest;
-                            }
-                            ps
-                        })
-                        .unwrap_or_default();
-                    let v = Rc::new(v);
-                    out.declared_unsafe.insert(*d, v.clone());
-                    v
-                }
-            }
-            _ => Rc::new(Vec::new()),
-        };
+        let declared = declared_unsafe(body, f, world, out, &mut cx);
         for (i, a) in args.iter().enumerate() {
             if !mask.get(i).copied().unwrap_or(false) {
                 continue;
@@ -488,6 +510,46 @@ pub fn scan_body(
         }
     }
     drop(check);
+    // Equality through a function passed as a value: a comparing function
+    // referenced with fewer arguments than its compared parameters need
+    // (`List.map2 same xs ys`, `List.map2 (sameUnder "k") xs ys`). The
+    // reference's own type at this use says what the open parameters are.
+    for (eid, expr) in body.exprs.iter() {
+        if !matches!(expr, Expr::Var(Res::Def(_)) | Expr::Var(Res::Local(_)))
+            && !matches!(expr, Expr::Var(res) if is_eq_kernel(res))
+        {
+            continue;
+        }
+        let n = applied.get(&eid).copied().unwrap_or(0);
+        let Some(mask) = callee_mask(body, eid, db, out, &local_masks) else {
+            continue;
+        };
+        if !mask.iter().enumerate().any(|(i, m)| *m && i >= n) {
+            continue;
+        }
+        let declared = declared_unsafe(body, eid, world, out, &mut cx);
+        let Some(t) = expr_ty.get(&eid) else {
+            continue;
+        };
+        let mut ty = &t;
+        let mut i = 0;
+        while let Ty::Fun(param, rest) = ty {
+            let open = i >= n && mask.get(i).copied().unwrap_or(false);
+            if open && !declared.get(i).copied().unwrap_or(false) {
+                if let Some(what) = unsafe_part_in(param, Some(&mut cx)) {
+                    found.push(EqFinding {
+                        def_name: def_name.to_string(),
+                        span: body.expr_span(eid),
+                        op: callee_name(body, eid, sky),
+                        what,
+                    });
+                    break;
+                }
+            }
+            ty = rest;
+            i += 1;
+        }
+    }
     out.found.extend(found);
     out.nominal_secret = memo;
 }
