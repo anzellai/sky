@@ -100,6 +100,7 @@ module Std.Spa exposing
     , scrollRpcScope
     , rpcWith
     , followUps
+    , trustWitness
     , returnedScrolls
     , readInitScrolls
     , reportError
@@ -442,6 +443,16 @@ rpcRequest bodyCodec respCodec url body rid =
     Task.andThenResult
         (decodeResponse respCodec)
         (Http.post (url ++ "?rid=" ++ rid) (Codec.toJson bodyCodec body))
+
+
+-- | Internal auto-split membership witness (docs/skyspa/auto-split.md §30,
+-- generated, you never write it): `trustWitness list path arg` proves that
+-- `arg` (its `Codec.auto` JSON) is the value at `path` of an element of
+-- `list`, a signed list the server sent. The client sends it with the RPC; the
+-- backend checks it against the list's tag. `""` when no element holds it.
+trustWitness : String -> String -> String -> String
+trustWitness =
+    Ffi.kernel "Spa_trustWitness"
 
 
 -- | Dispatch a list of Msgs, in order, through the client `update` — the

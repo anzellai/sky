@@ -213,7 +213,11 @@ type spaCheckEntry struct {
 func parseSpaCheckEntries(list any) []spaCheckEntry {
 	var out []spaCheckEntry
 	for _, x := range AsList(list) {
-		f := strings.Fields(AsString(x))
+		// Split on each space, never strings.Fields: an empty root ("", a
+		// value whose JSON did not encode) must stay in its place and be
+		// refused, not let init's root move up and pass as the value's
+		// (v0.33.0 P2).
+		f := strings.Split(AsString(x), " ")
 		if len(f) < 2 {
 			continue
 		}
@@ -279,6 +283,11 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 			ended = spaRevocationKeyPrefix + sid
 		}
 		row, found, isEnded, lerr := st.loadPageVersion(spaPageRecordKey(sid, tok.pageID), ended)
+		if lerr == nil && sid != "" {
+			// The session check of this request takes this answer
+			// instead of a second store read (spa_session_revocation.go).
+			spaNoteEnded(sid, isEnded, now)
+		}
 		switch {
 		case lerr != nil:
 			serr = lerr
@@ -378,7 +387,11 @@ func parseSpaIssueEntries(list any) []spaIssueEntry {
 	idx := map[uint16]int{}
 	var out []spaIssueEntry
 	for _, x := range AsList(list) {
-		f := strings.Fields(AsString(x))
+		// Split on each space, never strings.Fields: an empty root ("", a
+		// value whose JSON did not encode) must stay in its place and be
+		// refused, not let init's root move up and pass as the value's
+		// (v0.33.0 P2).
+		f := strings.Split(AsString(x), " ")
 		if len(f) < 2 {
 			continue
 		}

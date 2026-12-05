@@ -89,6 +89,9 @@ func init() { spaCoord.change = func() { StackGuard(); spaAfterIdle.entry(spaCon
 // transient failure once the retry budget is spent.
 func fetchBlocking(method, url, body string) SkyResult[any, any] {
 	StackGuard()
+	// Membership witnesses (spa_witness.go) ride the RPC URL's fragment from
+	// the generated client; they go into the body, never onto the wire URL.
+	url, body = spaMoveWitness(url, body)
 	if tick := spaFetchTick; tick > 0 {
 		spaFetchTick = 0
 		// The scheduler's tick accounting is loop state: each change is a

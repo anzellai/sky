@@ -288,6 +288,9 @@ func Spa_sessionBoot(withSession any) any {
 
 // spaSessionEnded reports whether a session id was signed out.
 func spaSessionEnded(sid string) (bool, error) {
+	if ended, ok := spaTakeEndedNote(sid, time.Now()); ok {
+		return ended, nil
+	}
 	st, err := spaRevocationStore()
 	if err != nil {
 		return false, err
@@ -468,4 +471,37 @@ func Spa_endSession(secret, token any) any {
 		spaDeleteSessionState(sid)
 		return Ok[any, any](struct{}{})
 	}
+}
+
+// spaEndedNotes holds the sign-out answer the signed-value check of this
+// request read with the page's version record (spa_trust.go loads both in
+// one store round trip). The session check of the same request takes it
+// once instead of reading the store a second time (v0.33.0 P2). A note is
+// used once and only within spaEndedNoteTTL, so a sign-out is seen by every
+// later request.
+var spaEndedNotes sync.Map // sid -> spaEndedNote
+
+type spaEndedNote struct {
+	ended bool
+	at    time.Time
+}
+
+const spaEndedNoteTTL = time.Second
+
+func spaNoteEnded(sid string, ended bool, now time.Time) {
+	if sid != "" {
+		spaEndedNotes.Store(sid, spaEndedNote{ended: ended, at: now})
+	}
+}
+
+func spaTakeEndedNote(sid string, now time.Time) (bool, bool) {
+	v, ok := spaEndedNotes.LoadAndDelete(sid)
+	if !ok {
+		return false, false
+	}
+	n := v.(spaEndedNote)
+	if now.Sub(n.at) > spaEndedNoteTTL || now.Before(n.at) {
+		return false, false
+	}
+	return n.ended, true
 }
