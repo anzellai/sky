@@ -870,15 +870,19 @@ jobs:
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
+      # The falsifier proof runs first: the harness step below requires a proof
+      # whose inputs match the tree, and the release carries none from the
+      # checked-in ledger. With the proof after the harness, a changed input
+      # left the harness UNPROVEN and the proof step never ran (v0.32.6).
+      - name: Falsifier verification (leak-idle)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only leak-idle
       - name: Gate harness (T1 — leak-idle, the short leak gate) with proof requirement
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only leak-idle
       - name: 'Gate — leak gate, release profile (more sessions and cycles)'
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- leak-gate --profile release
-      - name: Falsifier verification (leak-idle)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only leak-idle
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
