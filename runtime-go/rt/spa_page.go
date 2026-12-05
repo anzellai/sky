@@ -1,7 +1,7 @@
 //go:build !js
 
 // spa_page.go — the keys and the page token of Sky.Spa signed values
-// (v0.33.0, docs/skyspa/auto-split.md §26).
+// (v0.33.0, docs/skyspa/auto-split.md §30).
 //
 // Keys. K_tag and K_page come from the Sky.Spa session secret (the one
 // resolution of spa_session_secret.go: SKY_SPA_SESSION_SECRET, else the key

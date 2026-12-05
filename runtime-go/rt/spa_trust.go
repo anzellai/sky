@@ -1,7 +1,7 @@
 //go:build !js
 
 // spa_trust.go — the server kernels of Sky.Spa signed values (v0.33.0,
-// docs/skyspa/auto-split.md §26). spa_tags.go has the hash and the MAC,
+// docs/skyspa/auto-split.md §30). spa_tags.go has the hash and the MAC,
 // spa_page.go the keys and the page token, spa_version_record.go the
 // per-page versions.
 //

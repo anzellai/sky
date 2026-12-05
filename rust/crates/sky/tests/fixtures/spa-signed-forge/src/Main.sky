@@ -1,6 +1,6 @@
 module Main exposing (main)
 
--- Sky.Spa signed values (docs/skyspa/auto-split.md §26): `plan` and `tier`
+-- Sky.Spa signed values (docs/skyspa/auto-split.md §30): `plan` and `tier`
 -- are written by server arms only and read by `Export` on the server, which
 -- is listed in `App.withClientInput` (the attack-2 shape of the trust
 -- review). The backend tags each value it sends and refuses a forged one.

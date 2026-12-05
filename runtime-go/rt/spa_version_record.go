@@ -1,7 +1,7 @@
 //go:build !js
 
 // spa_version_record.go — the per-page version record of Sky.Spa signed
-// values (v0.33.0, docs/skyspa/auto-split.md §26).
+// values (v0.33.0, docs/skyspa/auto-split.md §30).
 //
 // A tag (spa_tags.go) carries the version of its value. The server keeps the
 // current version of each signed source per page, so a value the server has

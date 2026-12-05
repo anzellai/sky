@@ -1,7 +1,7 @@
 package rt
 
 // spa_tags.go — the value hash and the tag MAC of Sky.Spa signed values
-// (v0.33.0, docs/skyspa/auto-split.md §26).
+// (v0.33.0, docs/skyspa/auto-split.md §30).
 //
 // A model field that only server code writes (or that a client arm fills
 // with a server value as is) is a SIGNED field. The server answers each such

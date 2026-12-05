@@ -122,6 +122,15 @@ code only. Read the breaking changes below before you upgrade, and see
 
 #### Fails or behaves differently at run time
 
+- **A Sky.Spa server refuses a signed value it did not send.** A model
+  field that only server code writes (or that a client arm fills with a
+  server value as is) is a signed value: the server tags each value it sends
+  and checks the tag before a server arm reads the value. A forged value
+  gets `400`, a value the server has since replaced gets `409`, also for an
+  arm in `App.withClientInput`. Every open page loads again once after the
+  upgrade (it has no page token). Several replicas need one shared
+  `SKY_SPA_SESSION_SECRET`, also for an app with no sign-in, when the trust
+  report lists a signed value. See `docs/migration/v0.33.md#spa-signed-values`.
 - **Request bodies:** `App.api` and `Server` routes read at most 1 MiB (was
   32 MiB), `413` past it. Raise it with `App.withMaxBody` /
   `Server.withMaxBody`. Multipart is parsed only on a `Server.withMaxUpload`
@@ -798,6 +807,19 @@ code only. Read the breaking changes below before you upgrade, and see
 
 ### Sky.Spa
 
+- **Signed values (docs/skyspa/auto-split.md §30).** The split gives each
+  enforced signed field a source id and generates the tag code; the runtime
+  (`runtime-go/rt/spa_trust.go`) mints a page token in the server-rendered
+  page (or in the init RPC's answer), reissues it on every answer, keeps a
+  version record per page in the app's session store (memory, sqlite,
+  postgres, redis; read with the sign-out check in one round trip), and
+  refuses a forged value (400), a stale one (409), a bad token (409, the
+  page loads again). The wasm client keeps the token and tags in memory
+  only. A signed field always takes the seed on a full load. An answer that
+  signs the visitor in or out asks the page to load again
+  (`X-Sky-Status: reseed`). The trust report ends with the enforced fields
+  and why any other signed field is not enforced yet. `sky fuzz --forge`
+  checks every tag mutation. About 25 µs of CPU per RPC with 5 signed values.
 - **Server-only data for each session: `Std.Session` (#374).** Every model
   field of a client app reaches the browser. Data that must stay on the server
   now goes into one typed record per session: `App.withSessionState

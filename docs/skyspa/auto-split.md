@@ -281,7 +281,7 @@ and the prod gate carry over unchanged.
 | Effect interleaving (inline `Task.run`)? | ⚠️ needs CPS transform — **avoided by Rule 2** |
 | Reconcile concurrent/optimistic `data` writes? | ⚠️ needs per-field versioning design (§8) |
 | Enforce untrusted-client authz? | ✅ author-declared + required compile gate (§7, v0.33.0) |
-| Forgeable server-written fields in a request? | ✅ taint gate, `App.withSession` / `App.withClientInput` (§7, v0.33.0) |
+| Forgeable server-written fields in a request? | ✅ taint gate, `App.withSession` / `App.withClientInput` (§7, v0.33.0); signed values refused at run time (§30) |
 | Server-only model fields (never shipped)? | ⚠️ not yet: every field reaches the browser (§7, roadmap) |
 
 ## 10. Staging — this is v2; v1 is forward-compatible
@@ -2190,3 +2190,119 @@ legs and sends a server branch to the split backend;
 form); the `project` tests
 `two_wire_records_with_one_name_split_with_one_codec_each` and
 `one_module_under_several_aliases_splits_through_generated_aliases`.
+
+
+## 30. Signed values: the server checks what it sent you (v0.33.0)
+
+The taint gate of §7 works at build time. `App.withClientInput` silences it
+for an arm, and before v0.33.0 that arm then trusted any value the request
+carried. A client could send `{"plan":"Pro"}` to an `Export` arm that checks
+`model.plan == Pro`. Signed values close that at run time.
+
+**What the server trusts.** A server arm reads three kinds of value from a
+request:
+
+- **What the server sent you.** A model field that only server code writes,
+  or that a client arm fills with a server value as is (a follow-up, the init
+  RPC's Msgs, a task's result). The server tags each such value when it sends
+  it, and refuses the value when the tag does not match. These are the
+  *signed* values.
+- **What you typed.** Raw input (`onInput`, a form, the URL). Any value is
+  possible on Sky.Live too, so the server treats it as untrusted input, and
+  the arm (or the guard) checks it.
+- **What the server computes again.** Data the arm reads from the database,
+  `Std.Session` or the signed session cookie. It never comes from the
+  request.
+
+**Which fields are signed.** The trust report's classifier
+(`rust/crates/project/src/spa_trust.rs`, `classify`) marks a field `Signed`
+when every writer is server code or a client arm that stores a server value
+as is. The split enforces such a field when the server can tag every value
+the client can come to hold in it (`rust/crates/project/src/spa_signed.rs`):
+
+- a value a server arm writes rides the answer's write set;
+- a value `init` gives, or the server render settles, rides the page seed;
+- a value a client arm stores from a follow-up, an init RPC Msg or a task
+  result is tagged in that answer, when the arm has the exact shape
+  `Ctor pat -> ( { model | f = x, … }, cmd )` with `x` a name its pattern
+  binds (the server evaluates the same pattern on the Msg it sends);
+- a server-internal continuation writes the answer's write set.
+
+Any other writer (a pushed value, a `withRequest` continuation, a client
+effect, an arm of another shape, an `update` outside the entry module) leaves
+the field unenforced in this release. `sky-out/spa-trust.txt` ends with the
+section "Signed values", which names each enforced field with its source id,
+and each signed field that is not enforced with the reason.
+
+**The tag.** HMAC-SHA256, truncated to 16 bytes, over ("sky-spa-tag/1", the
+build id, the signed session id or nothing, the page id, the source id, the
+version, the value's root). The root is SHA-256 over the value's `Codec.auto`
+text in canonical form (object keys sorted): a list is a Merkle tree
+(RFC 6962: leaf `H(0x00 || element)`, node `H(0x01 || left || right)`, empty
+`H(0x02)`), any other value `H(0x03 || bytes)`. The same hash code runs in the
+backend and in the wasm client (`runtime-go/rt/spa_tags.go`). The keys come
+from the Sky.Spa session secret by HKDF (`sky-spa/tag/v1`, `sky-spa/page/v1`):
+there is no new setting, and replicas that share `SKY_SPA_SESSION_SECRET`
+share the keys. The build id covers the wire hash and the source table, so a
+deploy that changes either makes an open page load again once.
+
+**The page token.** The server mints one per page in the server-rendered
+document (`<meta name="sky-page">`, with the first paint's tags in
+`<meta name="sky-tags">`), or, for a page with no server render, in the answer
+to the init RPC. Every answer reissues it (`X-Sky-Page`). It lives 24 hours.
+The client keeps the token and the tags in memory only and sends them on every
+`/_rpc/` request (`X-Sky-Page`, `X-Sky-Tags`). Two tabs are two pages.
+
+**The version record.** The server keeps, per (signed session, page), the
+current version and root prefix of each signed source
+(`runtime-go/rt/spa_version_record.go`), in the session store the app already
+has (memory, sqlite, postgres, redis). The record is created by the first RPC
+that changes a signed value, never by a GET, and lives 24 hours after its last
+write, never past the session's expiry. For an app with a signed session the
+load reads the sign-out record in the same round trip. An app with no session
+uses the configured session store, else process memory: a replica that holds
+no record then accepts any version the page was sent.
+
+**Per request.** The handler checks, before the guard and the model overlay:
+
+| What the request carries | Answer |
+|---|---|
+| no page token, a forged one, one from another session, or one older than 24 hours | 409, `X-Sky-Status: reload`: the page loads again |
+| the session was signed out | 409 reload: the page's tags died with the session |
+| a signed value under its own tag, at the current version (or an older tag of the current value) | passes |
+| a value the server did not send, a tag moved to another field, a tag from another page or session | 400 `spa_forge`, logged as `spa.forge` with the route and the source, never the value |
+| a value the server has since replaced | 409 `spa_stale`, no values in the answer |
+| `init`'s value with no tag, on a page that never changed that source | passes |
+
+An answer that signs the visitor in or out, or into another account, carries
+`X-Sky-Status: reseed`: the client applies the answer and loads the page again,
+because every tag of the page is bound to the old session.
+
+**On a full load** a signed field always takes the seed's value (it is in the
+seed-wins set of the saved model): the page's tags are for the seed's values.
+
+**Cost (measured, `BenchmarkSpaTrustRPC5` in `runtime-go/rt/spa_trust_test.go`, one RPC with 5
+signed values in and 5 out, memory store):** about 25 µs of added CPU per RPC
+(the roots of the 5 values included, the `Codec.auto` encode not). An answer
+carries 221 bytes of headers for 5 signed values (134 bytes of tags, the rest
+the page token and the header names); the request 356 bytes, since the client
+sends the last 3 tags of each source.
+
+**What it does not do yet.** A value a client arm computes from a server value
+(Promoted), copies part of (Carried), or receives from a push or a client
+effect is not tagged in v0.33.0, and the build-time gate of §7 stays the
+check for those fields. Tags give integrity, not confidentiality: a signed
+value is still sent to the browser. An id the client picks from a list (a
+`Delete id` button) is not checked against the list yet; the arm or the guard
+must check that the caller owns it, as on Sky.Live.
+
+Tests: `runtime-go/rt/spa_tags_test.go` (vectors, the Merkle shape, the MAC
+binds every input, a fuzzed scanner held equal to an `encoding/json`
+reference), `noisewasm/tags_js_test.go` (the wasm build computes the same
+roots), `spa_version_record_test.go` (the record on memory, sqlite, redis and
+a real PostgreSQL), `spa_trust_test.go` (each attack and each honest path),
+`rust/crates/sky/tests/spa_signed_flow.rs` (the attack-2 app built for
+`web:app` and driven over HTTP, and `sky fuzz --forge` over it),
+`scripts/spa-signed-verify.mjs` and `scripts/spa-wire-verify.mjs` (the wasm
+client in Chromium and WebKit), and the `spa-forge` harness gate with its
+falsifier `spa-forge.tag-mac-ignored`.

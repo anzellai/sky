@@ -1,5 +1,5 @@
 //! v0.33.0 P1: Sky.Spa signed values at RUN time (docs/skyspa/auto-split.md
-//! §26, runtime-go/rt/spa_trust.go, rust/crates/project/src/spa_signed.rs).
+//! §30, runtime-go/rt/spa_trust.go, rust/crates/project/src/spa_signed.rs).
 //!
 //! The app has the attack-2 shape of the trust review: `plan` and `tier` are
 //! written by server arms only, and `Export` reads them on the server. The

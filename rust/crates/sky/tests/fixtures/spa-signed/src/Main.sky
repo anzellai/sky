@@ -1,7 +1,7 @@
 module Main exposing (main)
 
 -- Sky.Spa signed values in a browser (scripts/spa-signed-verify.mjs,
--- docs/skyspa/auto-split.md §26). `items` is a signed value that reaches the
+-- docs/skyspa/auto-split.md §30). `items` is a signed value that reaches the
 -- client only through client arms that store a server value as is: the init
 -- RPC's `Loaded`, and `Reloaded`, a follow-up of the server arm `Refresh`.
 -- `Pick` reads `items` on the server. Every step must pass the tag check:

@@ -1,7 +1,7 @@
 package rt
 
 // spa_trust_client.go — the client half of Sky.Spa signed values (v0.33.0,
-// docs/skyspa/auto-split.md §26): the page token and the tags the server
+// docs/skyspa/auto-split.md §30): the page token and the tags the server
 // sent, kept in memory only (never in storage), sent back on every RPC.
 //
 // The client does not read a tag. It keeps the last few tags of each source

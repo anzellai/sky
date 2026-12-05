@@ -31,7 +31,7 @@
 //! a non-public route makes any effect for a signed-out caller (an app with a
 //! session), or when the canary reaches another caller's reply.
 //!
-//! Signed values (v0.33.0 P1, docs/skyspa/auto-split.md §26). Every caller
+//! Signed values (v0.33.0 P1, docs/skyspa/auto-split.md §30). Every caller
 //! loads the page first and sends its page token and tags, as the wasm client
 //! does. For each enforced signed field the forge takes a genuine value and
 //! tag from a server answer, checks the genuine request passes, and then that
@@ -1290,7 +1290,7 @@ Model fields shipped to the browser (the seed, the saved model and the RPC answe
         let report = format!(
             "{REPORT}\nInput classes (design v2, measured only: nothing here is enforced yet):\n  \
              model fields read on the server:\n    plan: Signed (server arm Load)\n\n\
-             Signed values (enforced at run time; docs/skyspa/auto-split.md §26):\n  \
+             Signed values (enforced at run time; docs/skyspa/auto-split.md §30):\n  \
              plan: source 2, tagged by the server, a forged value is refused (400), a replaced \
              one is stale (409)\n  note: not enforced yet (the client arm `X` stores a value \
              pushed on a topic)\n"

@@ -117,7 +117,7 @@ async function scenario(browserName, url) {
     const add = rpcs.find((r) => /add/i.test(new URL(r.url()).pathname)) || rpcs[rpcs.length - 1];
     const addHdrs = { ...(await add.allHeaders()) };
     const path = new URL(add.url()).pathname;
-    // v0.33.0 signed values (docs/skyspa/auto-split.md §26): `basket` is a
+    // v0.33.0 signed values (docs/skyspa/auto-split.md §30): `basket` is a
     // signed value. A replay is a new call from this page: it carries the
     // page token and the tags the page holds, and the basket as the last
     // answer left it (the add's own request would now be a stale value, 409).

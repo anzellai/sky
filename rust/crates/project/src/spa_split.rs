@@ -5722,7 +5722,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     };
 
     // v0.33.0 §7: the authorisation and taint gates, and the trust report.
-    // P1: the signed values the backend enforces (§26).
+    // P1: the signed values the backend enforces (§30).
     let signed_plan = spa_trust_gate(
         &db,
         entry,
@@ -6863,7 +6863,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // the init / onNavigate fields travel per page (`data-sky-seed-fields`).
     // v0.33.0 P1: a signed value always takes the seed on a full load: the
     // page's tags are for the seed's values, and a value restored from
-    // storage carries no tag (§26).
+    // storage carries no tag (§30).
     let seed_field_names = settle_plan
         .request_fields
         .iter()
@@ -11490,7 +11490,7 @@ fn gen_backend(
     // the family counts ([`forge_arm_families`]).
     forge_arms: &BTreeMap<String, String>,
     // v0.33.0 P1: the signed values the backend tags and checks
-    // (spa_signed.rs, docs/skyspa/auto-split.md §26). Inactive: nothing is
+    // (spa_signed.rs, docs/skyspa/auto-split.md §30). Inactive: nothing is
     // emitted and the backend is unchanged.
     signed: &crate::spa_signed::SignedPlan,
 ) -> Result<String, String> {
@@ -12380,7 +12380,7 @@ fn gen_backend(
         } else {
             format!("SpaServer_.json (SpaCodec_.toJson {resp_codec} {resp_val})")
         };
-        // Signed values (§26): the answer tags each signed value it gives the
+        // Signed values (§30): the answer tags each signed value it gives the
         // client (its write set, and what the client's arms will store from
         // its follow-ups or its task's result), outside the session cookie
         // wrap so a sign-in is seen.
@@ -12536,7 +12536,7 @@ fn gen_backend(
                  \x20           {answer}\n"
             )
         };
-        // Signed values (§26): check the page token and every signed value the
+        // Signed values (§30): check the page token and every signed value the
         // request carries BEFORE the guard and `update` see the model. The
         // values are read off `m`, the request as decoded.
         let (run_setup, run_and_answer) = if trust {
@@ -12984,7 +12984,7 @@ fn gen_backend(
                 lets.push_str(&format!("        modelJson =\n            {body}\n"));
             }
         }
-        // Signed values (§26): the page token and the tags of the first
+        // Signed values (§30): the page token and the tags of the first
         // paint's signed values, at version 0 (a GET writes nothing).
         let trust_meta = if trust {
             let seeds: Vec<String> = model_fields
@@ -13262,7 +13262,7 @@ fn gen_backend(
     if session_state {
         boot.push("spaSessionStateBoot_ ()".to_string());
     }
-    // Signed values (§26): the keys, the build id (wire hash + source
+    // Signed values (§30): the keys, the build id (wire hash + source
     // table) and whether the app signs a session. After the wire hash.
     if trust {
         boot.push(format!(

@@ -1,4 +1,4 @@
-//! v0.33.0 P1: Sky.Spa signed values (docs/skyspa/auto-split.md §26).
+//! v0.33.0 P1: Sky.Spa signed values (docs/skyspa/auto-split.md §30).
 //!
 //! A model field a server arm reads arrives from the client's request. The
 //! trust report's classifier (`spa_trust::classify`) marks a field `Signed`
@@ -73,7 +73,7 @@ impl SignedPlan {
     /// The trust report section.
     pub fn render(&self) -> String {
         let mut o = String::from(
-            "\nSigned values (enforced at run time; docs/skyspa/auto-split.md §26):\n",
+            "\nSigned values (enforced at run time; docs/skyspa/auto-split.md §30):\n",
         );
         if self.fields.is_empty() {
             o.push_str("  none\n");
@@ -118,7 +118,7 @@ impl SignedPlan {
             arms.push_str("        _ ->\n            []\n\n");
         }
         Some(format!(
-            "-- Signed values (docs/skyspa/auto-split.md §26): the values the client's\n\
+            "-- Signed values (docs/skyspa/auto-split.md §30): the values the client's\n\
              -- own arms store from these Msgs, as tag entries. The patterns are the\n\
              -- arms of `update`, in order, so the first that matches is the client's.\n\
              spaFollowTags_ : List Msg -> List String\n\
@@ -156,7 +156,7 @@ pub(crate) fn check_entry(id: u16, expr: &str, init_expr: &str) -> String {
 
 /// The kernel aliases the generated backend calls.
 pub(crate) const KERNELS: &str = "\
--- Signed values (docs/skyspa/auto-split.md §26, runtime-go/rt/spa_trust.go):\n\
+-- Signed values (docs/skyspa/auto-split.md §30, runtime-go/rt/spa_trust.go):\n\
 -- the server tags each value it sends in a signed field, and checks the tag\n\
 -- of each such value a request carries before the model overlay. A value it\n\
 -- did not send is refused (400); one it has since replaced is stale (409).\n\

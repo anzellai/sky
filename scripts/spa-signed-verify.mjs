@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/spa-signed-verify.mjs
 //
-// Browser e2e for Sky.Spa signed values (docs/skyspa/auto-split.md §26,
+// Browser e2e for Sky.Spa signed values (docs/skyspa/auto-split.md §30,
 // runtime-go/rt/spa_trust.go, spa_trust_client.go). Drives the web:app
 // backend of rust/crates/sky/tests/fixtures/spa-signed under SKY_CSP=strict.
 // `items` reaches the client only through client arms that store a server
