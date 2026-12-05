@@ -97,7 +97,10 @@
 //! function, each `rt.RecGuard(__skyDepth)` statement and a recursive `let`
 //! group's twin declaration and wrapper ([`strip_rec_guard_lines`]), and reads
 //! the twin `F__skyrec(…, __skyDepth int)` and each `(__skyDepth + 1)` call
-//! back as the base's `F` ([`undo_rec_guard`]). On one changed line the rules
+//! back as the base's `F` ([`undo_rec_guard`]). The `stack-guard` rule also
+//! removes each leaf twin `F__skyleaf` declaration ([`strip_leaf_twins`]) and
+//! reads each call of one back as the call of `F` ([`undo_stack_guard`]). On
+//! one changed line the rules
 //! compose. A rule entry no
 //! compared file used fails as unused.
 //!
@@ -1526,12 +1529,63 @@ pub fn undo_security_boot(line: &str) -> Option<String> {
 /// function or closure (`lower/src/lower/rec_depth.rs`, `guard_stack`).
 const STACK_GUARD_STMT: &str = "rt.StackGuard()";
 
+/// The suffix of the unguarded copy of a function that a call with leaf
+/// function arguments goes to (`lower/src/lower/rec_depth.rs`, `LEAF_SUFFIX`).
+const LEAF_SUFFIX: &str = "__skyleaf";
+
 /// `line` without the inline stack guard of a one-line closure
-/// (`{ rt.StackGuard(); return … }`), as the base emitted it; `None` when it
-/// has none.
+/// (`{ rt.StackGuard(); return … }`) and with each call of a leaf twin
+/// (`F__skyleaf(`) read back as the call of `F`, as the base emitted it;
+/// `None` when it has neither.
 pub fn undo_stack_guard(line: &str) -> Option<String> {
     let inline = format!("{STACK_GUARD_STMT}; ");
-    line.contains(&inline).then(|| line.replace(&inline, ""))
+    let twin_call = format!("{LEAF_SUFFIX}(");
+    if !line.contains(&inline) && !line.contains(&twin_call) {
+        return None;
+    }
+    let out = line.replace(&inline, "").replace(&twin_call, "(");
+    if out.contains(LEAF_SUFFIX) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Remove each leaf twin declaration `func F__skyleaf(…) R {` … `}` (a whole
+/// block to the first line that is `}`, or one line when the declaration
+/// closes on its own line) and the empty line after it; where no empty line
+/// follows, the empty line before it goes, so the neighbours are separated as
+/// in the base. A twin is an unguarded copy of `F` the base never had. True
+/// when it removed any.
+pub fn strip_leaf_twins(lines: &mut Vec<&str>) -> bool {
+    let before = lines.len();
+    let mut i = 0;
+    while i < lines.len() {
+        let is_twin = lines[i]
+            .strip_prefix("func ")
+            .and_then(|r| r.split_once('('))
+            .is_some_and(|(n, _)| n.ends_with(LEAF_SUFFIX) && !n.contains(' '));
+        if !is_twin {
+            i += 1;
+            continue;
+        }
+        let end = if lines[i].ends_with('{') {
+            match lines[i..].iter().position(|l| *l == "}") {
+                Some(len) => i + len + 1,
+                None => break,
+            }
+        } else {
+            i + 1
+        };
+        if lines.get(end).is_some_and(|l| l.is_empty()) {
+            lines.drain(i..end + 1);
+        } else if i > 0 && lines[i - 1].is_empty() {
+            lines.drain(i - 1..end);
+            i -= 1;
+        } else {
+            lines.drain(i..end);
+        }
+    }
+    lines.len() != before
 }
 
 /// Remove every whole line that is only the stack guard statement (the entry
@@ -1764,6 +1818,9 @@ pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (Strin
                 && !base.lines().any(|l| l.contains(STACK_GUARD_STMT))
                 && strip_stack_guard_lines(&mut lines))
             || (rule == "spa-security-boot" && strip_security_boot(base, &mut lines));
+        if rule == "stack-guard" && strip_leaf_twins(&mut lines) {
+            removed = true;
+        }
         for f in funcs {
             let start = format!("func {f}(");
             if base.lines().any(|l| l.starts_with(&start)) {
@@ -2706,6 +2763,36 @@ mod tests {
         // Any other change on the line still fails.
         let tree = "x\nreturn h(func() any { rt.StackGuard(); return rt.SubInt(n, 2) })\ny\n";
         let mut used = vec![false, false, false];
+        assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_stack_guard_rule_reads_back_the_leaf_twins() {
+        // A call with leaf function arguments goes to the unguarded copy
+        // `F__skyleaf`, which the tree adds after the other functions.
+        assert_eq!(
+            undo_stack_guard("\tchecks := F__skyleaf(d, func(_ struct{}) any { return x })")
+                .as_deref(),
+            Some("\tchecks := F(d, func(_ struct{}) any { return x })")
+        );
+        assert!(!rule_accepts(
+            "stack-guard",
+            "\tchecks := F(d, g)",
+            "\tchecks := F__skyleaf(d, h)"
+        ));
+        let entry = format!(
+            "[[accept]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"*\"\nfile = \"*\"\nrule = \"stack-guard\"\nreason = \"r\"\n"
+        );
+        let l = parse_ledger(&entry).expect("parses");
+        let base = "func F(f func() int) int {\n\treturn f()\n}\n\nfunc main() {\n\t_ = F(func() int { return 1 })\n}\n";
+        let tree = "func F(f func() int) int {\n\trt.StackGuard()\n\treturn f()\n}\n\nfunc main() {\n\t_ = F__skyleaf(func() int { return 1 })\n}\n\nfunc F__skyleaf(f func() int) int {\n\treturn f()\n}\n\nfunc G__skyleaf(f func() int) int { return f() }\n";
+        let mut used = vec![false];
+        // The removed twins and the rewritten call: two accepted differences.
+        assert_eq!(accepted("p", "f", base, tree, &l, &mut used), Ok(2));
+        assert_eq!(used, vec![true]);
+        // A changed body in the caller still fails.
+        let tree = "func F(f func() int) int {\n\treturn f()\n}\n\nfunc main() {\n\t_ = F__skyleaf(func() int { return 2 })\n}\n\nfunc F__skyleaf(f func() int) int {\n\treturn f()\n}\n";
+        let mut used = vec![false];
         assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
     }
 
