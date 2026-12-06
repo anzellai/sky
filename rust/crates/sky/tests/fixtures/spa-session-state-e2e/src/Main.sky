@@ -87,6 +87,10 @@ view model =
               { onPress = Just (Add "live-sku"), label = Ui.text "add" }
         , Ui.button [] { onPress = Just Show, label = Ui.text "show" }
         , Ui.button [] { onPress = Just Bump, label = Ui.text "bump" }
+        -- Any item name may be added (raw input, a Free argument), so the
+        -- tests send their own canary items (v0.33.0 refuses a literal the
+        -- page never sends).
+        , Ui.input [ Ui.name "sku", Ui.onInput Add ]
         ]
 
 

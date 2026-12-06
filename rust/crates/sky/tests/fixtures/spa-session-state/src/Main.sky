@@ -73,7 +73,15 @@ update msg model =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] [ Ui.text (String.fromInt model.count), Ui.text model.note ]
+    Ui.column
+        []
+        [ Ui.text (String.fromInt model.count)
+        , Ui.text model.note
+        -- The page sends both server Msgs: a server Msg nothing builds is
+        -- refused with 400 (v0.33.0).
+        , Ui.button [] { onPress = Just (Add "apple"), label = Ui.text "add" }
+        , Ui.button [] { onPress = Just Show, label = Ui.text "show" }
+        ]
 
 
 app =

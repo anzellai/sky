@@ -32,6 +32,7 @@ import Sky.Core.System as SpaSystem_
 import Sky.Core.Error as SpaError_
 import Sky.Ffi as SpaFfi_
 import Sky.Core.Task as SpaTask_
+import Sky.Core.List as SpaList_
 import Sky.Core.String as SpaString_
 
 
@@ -120,7 +121,15 @@ view : Model -> Element Msg
 
 
 view model =
-    Ui.column [] [ Ui.text (String.fromInt model.count), Ui.text model.note ]
+    Ui.column
+        []
+        [ Ui.text (String.fromInt model.count)
+        , Ui.text model.note
+        -- The page sends both server Msgs: a server Msg nothing builds is
+        -- refused with 400 (v0.33.0).
+        , Ui.button [] { onPress = Just (Add "apple"), label = Ui.text "add" }
+        , Ui.button [] { onPress = Just Show, label = Ui.text "show" }
+        ]
 
 
 
@@ -242,6 +251,18 @@ spaRunPerform_ =
     SpaFfi_.kernel "Spa_runServerPerform"
 
 
+-- Sky.Spa reach checks (docs/skyspa/auto-split.md §30): the backend runs only
+-- a Msg the page can send, with a value the page can send.
+spaTrustUnsent_ : String -> SpaServer_.Response
+spaTrustUnsent_ =
+    SpaFfi_.kernel "Spa_trustUnsent"
+
+
+spaTrustLiteral_ : String -> Bool -> Bool
+spaTrustLiteral_ =
+    SpaFfi_.kernel "Spa_trustLiteral"
+
+
 -- Generated endpoint for the SERVER branch `Add`: decode the read-set,
 -- reuse the app's own init + update to run the REAL effect, encode the write-set.
 addHandler : SpaServer_.Handler
@@ -256,17 +277,21 @@ addHandler req =
                     base
 
             in
-            let
-                ( m2, cmd ) =
-                    update (Add p.sku) m
+            if spaTrustLiteral_ "Add" (SpaList_.member p.sku [ "apple" ]) then
+                let
+                    ( m2, cmd ) =
+                        update (Add p.sku) m
 
-                ( m3_, cmd3_ ) =
-                    spaLegacySettle_ req m2 cmd
+                    ( m3_, cmd3_ ) =
+                        spaLegacySettle_ req m2 cmd
 
-                follow_ =
-                    spaEncodeFollows_ (spaFollowUps_ cmd3_)
-            in
-            SpaTask_.succeed (SpaServer_.json (SpaCodec_.toJson addRespCodec { note = m3_.note, count = m3_.count, spaFollow_ = follow_ }))
+                    follow_ =
+                        spaEncodeFollows_ (spaFollowUps_ cmd3_)
+                in
+                SpaTask_.succeed (SpaServer_.json (SpaCodec_.toJson addRespCodec { note = m3_.note, count = m3_.count, spaFollow_ = follow_ }))
+
+            else
+                SpaTask_.succeed (badRequest "this value is not sent by the page")
 
         Err e ->
             SpaTask_.succeed (badRequest (SpaError_.toString e))

@@ -1,8 +1,9 @@
 //! #374 `Std.Session`: explicit server-only state for each session.
 //!
 //! * Without `App.withSessionState` the generated Sky.Spa backend is byte
-//!   for byte what it was before Std.Session existed (the golden beside the
-//!   fixture was written by the compiler of the commit before this phase).
+//!   for byte the golden beside the fixture (first written by the compiler
+//!   of the commit before Std.Session, rewritten in v0.33.0 when the backend
+//!   gained the Sky.Spa reach checks) and names no session state.
 //! * With it, every RPC, SSR page, init RPC, sign-out and `App.api` handler
 //!   runs in the request's session state scope, `main` boots the state, and
 //!   the trust report names the state and what each arm does with it.

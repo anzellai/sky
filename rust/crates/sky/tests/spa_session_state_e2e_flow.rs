@@ -702,8 +702,8 @@ fn sky_live_gives_the_same_trace() {
     let page = live_get(p, &ja);
     let ids = hids(&page);
     assert!(
-        ids.len() == 3,
-        "the page has the add, show and bump buttons:\n{page}"
+        ids.len() == 4,
+        "the page has the add, show and bump buttons and the item input:\n{page}"
     );
     let (add, show, bump) = (ids[0].clone(), ids[1].clone(), ids[2].clone());
     let a1 = live_step(p, &ja, &add, 1);
