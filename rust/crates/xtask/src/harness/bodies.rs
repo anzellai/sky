@@ -110,9 +110,11 @@ pub const VERIFY_CLI_EXPECTED: u64 = 13;
 /// 15: examples/77-demo-expenses adds tests/ExpenseTest.sky.
 pub const SKY_VERIFY_EXPECTED: u64 = 15;
 
-/// Total checkable branches across the diff-fuzz fixtures. Measured: **46** —
-/// `spa-derived-read` 4 (whole-model reads + the Msg-arg collision),
-/// `spa-diff-narrow` 2 (narrow read/write sets), `spa-partition-io` 3
+/// Total checkable branches across the diff-fuzz fixtures. Measured: **48** —
+/// `spa-derived-read` 5 (whole-model reads + the Msg-arg collision, and
+/// `Bump`, a client arm promoted to the server since v0.33.0: it computes a
+/// value a server arm reads), `spa-diff-narrow` 3 (narrow read/write sets,
+/// and `Tick`, promoted the same way), `spa-partition-io` 3
 /// (Save / SaveTagged / Bulk), `spa-guard` 2 (Stamp, and Save — a
 /// client-result root, checked by its leaf and command since v0.27.9; an
 /// App.app app, analysed via app_config_defs), `spa-readset-noneleaf` 9 (reads
@@ -121,7 +123,7 @@ pub const SKY_VERIFY_EXPECTED: u64 = 15;
 /// make their own model write in the client through `let` / `if` / `case` /
 /// helpers, 16 of them with a client leg, and 9 that hold). Exact: a fence
 /// change that drops or adds a checkable branch flips this and fails.
-pub const SPA_DIFF_FUZZ_EXPECTED: u64 = 46;
+pub const SPA_DIFF_FUZZ_EXPECTED: u64 = 48;
 
 // ---------------------------------------------------------------------------
 // In-process gates
