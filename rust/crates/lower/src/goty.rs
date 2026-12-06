@@ -117,14 +117,19 @@ pub struct TypeEnv {
     pub kernel_types: HashSet<String>,
 }
 
-/// The `go_ty` memo: `(type, cur_mod) -> GoTy`, with the type interned in a
-/// [`ty::tytable::TyTableBuilder`] so equal sub-trees share one key node. Two
-/// keys are equal exactly when the types are structurally equal (the same
-/// equality the owned-`Ty` key used), so hits and misses are unchanged.
+/// The `go_ty` memo: `(type, cur_mod, declared) -> GoTy`, with the type
+/// interned in a [`ty::tytable::TyTableBuilder`] so equal sub-trees share one
+/// key node. Two keys are equal exactly when the types are structurally equal
+/// (the same equality the owned-`Ty` key used), so hits and misses are
+/// unchanged. `declared` is true for a type computed under
+/// [`with_dict_keys`] (a Dict keeps its key, a Set its element): such a type
+/// is kept apart, so it never reaches another site, and a declared type is
+/// still resolved once per distinct type, not once per occurrence (a union
+/// with N variants whose payloads hold the same large record).
 pub struct GotyCache {
     /// Counted in `goty_keys`, not in the type layer's `intern`.
     keys: ty::tytable::TyTableBuilder,
-    map: HashMap<(ty::tytable::TyRef, Option<String>), GoTy>,
+    map: HashMap<GotyKey, GoTy>,
     /// Go type nodes the cached values hold, kept on insert and remove once
     /// [`Self::count_values`] turns it on (tests, #350 C8). Off, a build
     /// counts nothing; the map is never walked to count (a `TyRef`-keyed
@@ -146,7 +151,7 @@ impl GotyCache {
             .expect("GotyCache::count_values was not called")
     }
 
-    fn insert(&mut self, key: (ty::tytable::TyRef, Option<String>), value: GoTy) {
+    fn insert(&mut self, key: GotyKey, value: GoTy) {
         if let Some(n) = &mut self.value_nodes {
             *n += value.node_count();
         }
@@ -157,7 +162,7 @@ impl GotyCache {
         }
     }
 
-    fn remove(&mut self, key: &(ty::tytable::TyRef, Option<String>)) {
+    fn remove(&mut self, key: &GotyKey) {
         if let Some(old) = self.map.remove(key) {
             if let Some(n) = &mut self.value_nodes {
                 *n -= old.node_count();
@@ -176,9 +181,17 @@ impl Default for GotyCache {
     }
 }
 
+/// A [`GotyCache`] key: the interned type, `cur_mod`, and whether the type is
+/// a declared one ([`with_dict_keys`]).
+type GotyKey = (ty::tytable::TyRef, Option<String>, bool);
+
 impl GotyCache {
-    fn key(&mut self, t: &Ty, cur_mod: Option<&str>) -> (ty::tytable::TyRef, Option<String>) {
-        (self.keys.intern(t), cur_mod.map(str::to_string))
+    fn key(&mut self, t: &Ty, cur_mod: Option<&str>) -> GotyKey {
+        (
+            self.keys.intern(t),
+            cur_mod.map(str::to_string),
+            KEEP_DICT_KEYS.with(|k| k.get()),
+        )
     }
 }
 
@@ -432,8 +445,9 @@ fn cmp_go_ty(t: &Ty, env: &TypeEnv, cur_mod: Option<&str>, params: &HashMap<Name
 /// type is needed in one place: the declared type of a record field or a
 /// custom type's payload field (`ir::declared_ty`), which tells `Codec.auto`
 /// how to read a Dict's keys back. `codegen::render_ty` ignores the key, so a
-/// type computed here renders the same Go type. The memo is bypassed while
-/// this runs, so no key-kept type reaches any other site.
+/// type computed here renders the same Go type. The memo keeps the types
+/// computed here under keys of their own ([`GotyCache`]), so no key-kept type
+/// reaches any other site.
 pub fn with_dict_keys<R>(f: impl FnOnce() -> R) -> R {
     let saved = KEEP_DICT_KEYS.with(|k| k.replace(true));
     let out = f();
@@ -447,9 +461,6 @@ fn go_ty_guarded(
     cur_mod: Option<&str>,
     params: &HashMap<Name, GoTy>,
 ) -> GoTy {
-    if KEEP_DICT_KEYS.with(|k| k.get()) {
-        return go_ty_uncached(t, env, cur_mod, params);
-    }
     // A parametric record's Go type depends on `params`; never cache those. Guard
     // hits inside still propagate to `MIN_GUARD_HIT`, so an ancestor that DOES
     // cache correctly sees this subtree's context dependence.
