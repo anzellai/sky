@@ -23,6 +23,7 @@ import Sky.Core.Task as Task
 import Sky.Core.Time as Time
 import Std.Spa as Spa
 import Std.Html as Html
+import Std.Html.Events as Events
 import Std.Nav as Nav
 
 type alias Model = { page : String, saved : Int }
@@ -43,7 +44,13 @@ update msg model =
             ( model, Cmd.none )
 view : Model -> Html.Html Msg
 view model =
-    Html.div [] [ Html.text model.page ]
+    -- The page sends `Go` and `Save`: a server Msg nothing builds is
+    -- refused with 400 and gets no scroll wire (v0.33.0).
+    Html.div []
+        [ Html.text model.page
+        , Html.button [ Events.onClick Go ] [ Html.text "Go" ]
+        , Html.button [ Events.onClick Save ] [ Html.text "Save" ]
+        ]
 subscriptions : Model -> Sub Msg
 subscriptions _ =
     Sub.none
