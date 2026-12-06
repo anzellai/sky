@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796554439
+      "proven_at_unix": 1796555309
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -755,7 +755,7 @@
     },
     "spa-forge": {
       "inputs_files": 30,
-      "inputs_hash": "97c5634d7222befbdce26b39e8bb3213e5bd859d",
+      "inputs_hash": "f0bc6b3460807919b08e69077a60a87681608371",
       "mutation": "spa-forge.guard-dropped",
       "mutations": [
         "spa-forge.guard-dropped",
@@ -766,7 +766,7 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796554439
+      "proven_at_unix": 1796555309
     },
     "spa-wasm-server-only": {
       "inputs_files": 1820,
