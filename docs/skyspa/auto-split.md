@@ -2336,7 +2336,8 @@ model to an app helper reads only the fields the helper names, unless the
 model reaches a function outside the app. A result arm that writes a literal
 or a computed value only the view shows (`busy = False`, `notice = "failed"`)
 stays in the client, and an arm whose Msg nothing in the app builds is never
-promoted. A write to the signed session is never trusted (the backend takes the
+promoted. A server arm whose Msg nothing in the app builds is refused with 400
+before it runs, so its reads promote nothing. A write to the signed session is never trusted (the backend takes the
 session from the cookie), so it promotes nothing. `sky doc --diagram` and the
 differential fuzzer read the same promotions as the build.
 

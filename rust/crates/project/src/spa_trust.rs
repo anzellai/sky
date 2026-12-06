@@ -820,10 +820,14 @@ pub fn classify(input: &ClassInput) -> Classes {
         }
     }
 
-    // The server-read set and the promotion cascade.
+    // The server-read set and the promotion cascade. A route whose Msg
+    // nothing in the app builds is refused with 400 before its arm runs
+    // (`SignedPlan::unrendered`, the same `built` set), so its reads never
+    // happen on the server and promote nothing.
     let mut read: BTreeSet<String> = BTreeSet::new();
     let all = || input.model_fields.iter().cloned();
-    for r in &input.routes {
+    let sent = |ctor: &String| input.built.as_ref().is_none_or(|b| b.contains(ctor));
+    for r in input.routes.iter().filter(|r| sent(&r.ctor)) {
         if r.reads_whole {
             read.extend(all());
         } else {
@@ -838,7 +842,7 @@ pub fn classify(input: &ClassInput) -> Classes {
     // v0.33.0 P2: a field a callable Msg's argument is copied from is read on
     // the server too: the backend checks the argument against it (a
     // membership witness needs the field's tag).
-    for r in &input.routes {
+    for r in input.routes.iter().filter(|r| sent(&r.ctor)) {
         for site in input.sites.get(&r.ctor).into_iter().flatten() {
             for v in site {
                 for root in &v.roots {
@@ -1868,6 +1872,31 @@ mod tests {
         i.built = Some(BTreeSet::from(["Use".to_string()]));
         assert!(classify(&i).promoted.is_empty());
         i.built = Some(BTreeSet::from(["Use".to_string(), "Bump".to_string()]));
+        assert_eq!(classify(&i).promoted.len(), 1);
+    }
+
+    #[test]
+    fn a_read_by_a_route_nothing_builds_promotes_nothing() {
+        // `Reloaded` stores a server result but writes the literal "" on
+        // `Err`, so it would run on the server if a server arm read `note`.
+        // The only reader is `Use`, and nothing in the app builds `Use`: the
+        // backend refuses it with 400 before its arm runs, so no server code
+        // reads `note` and `Reloaded` stays a client arm.
+        let mut v = arg("Reloaded", 0);
+        v.join(&Val::lit("\"\"".into()));
+        let mut i = shape("note", vec![client("Reloaded", &[("note", v)])]);
+        i.storers
+            .insert("Reloaded".into(), "receives a server result".into());
+        assert_eq!(
+            classify(&i).promoted,
+            vec![("Reloaded".to_string(), "note".to_string())]
+        );
+        i.built = Some(BTreeSet::from(["Reloaded".to_string()]));
+        let c = classify(&i);
+        assert!(c.promoted.is_empty(), "{:?}", c.promoted);
+        assert!(c.fields.iter().all(|f| f.field != "note"), "{:?}", c.fields);
+        // Once the page can send `Use`, the read is real again.
+        i.built = Some(BTreeSet::from(["Reloaded".to_string(), "Use".to_string()]));
         assert_eq!(classify(&i).promoted.len(), 1);
     }
 
