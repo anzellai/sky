@@ -448,8 +448,7 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 				// A value a server push sent this session (P3): no page,
 				// no version. Pushed values are accepted as seen.
 				want := keys.tag(sid, [16]byte{}, e.id, spaPushVersion, e.root)
-				if hmac.Equal(want[:], t.mac[:]) {
-					pushed = true
+				if pushed = hmac.Equal(want[:], t.mac[:]); pushed {
 					break
 				}
 				continue

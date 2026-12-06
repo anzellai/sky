@@ -77,6 +77,35 @@ pub struct Facts {
     /// of the same type, which the page never sends.
     pub literal_values: BTreeMap<(String, String), Vec<String>>,
     pub literal_outside: BTreeMap<(String, String), Vec<String>>,
+    /// v0.33.0 P3: the routes the app's guard must refuse for a signed-out
+    /// caller, as the app states them in a source comment
+    /// (`-- sky fuzz --forge: signed-out refused AddNote, LoadMine`). The
+    /// forge cannot tell a guard that lets everyone through from an app that
+    /// means to: the app says which routes need a session, and the forge
+    /// checks each answers 403 and makes no effect.
+    pub refused_signed_out: Vec<String>,
+}
+
+/// The marker of [`Facts::refused_signed_out`].
+pub const REFUSED_MARKER: &str = "-- sky fuzz --forge: signed-out refused ";
+
+/// The routes the sources mark as refused for a signed-out caller.
+pub fn refused_signed_out(sources: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for src in sources {
+        for line in src.lines() {
+            if let Some(rest) = line.trim_start().strip_prefix(REFUSED_MARKER) {
+                out.extend(
+                    rest.split(',')
+                        .map(|c| c.trim().to_string())
+                        .filter(|c| !c.is_empty()),
+                );
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn list_after(line: &str, label: &str) -> Option<Vec<String>> {
@@ -134,6 +163,8 @@ pub fn parse_trust(text: &str) -> Facts {
             section = "literals";
         } else if line.starts_with("Server Msgs the page never sends") {
             section = "unrendered";
+        } else if line.starts_with("Server Msgs only a tick sends") {
+            section = "ticks";
         } else if matches!(section, "members" | "literals") && line.starts_with("  ") {
             // "  Delete argument 0 (id): …"
             let t = line.trim();
@@ -694,6 +725,7 @@ pub fn run(
     let mut facts = parse_trust(&trust);
     facts.requests = parse_requests(&shared);
     facts.literal_outside = literal_outside(&facts, &sky_sources(&split.join("backend/src")));
+    facts.refused_signed_out = refused_signed_out(&sky_sources(&project_dir.join("src")));
 
     let run_dir = std::env::temp_dir().join(format!("sky-forge-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&run_dir);
@@ -996,6 +1028,43 @@ fn drive(
                     ));
                 }
             }
+        }
+    }
+    // v0.33.0 P3: each route the app marks as refused for a signed-out caller
+    // answers the guard's 403 and makes no effect.
+    for ctor in &facts.refused_signed_out {
+        if over_budget(&mut rep) {
+            return Ok(rep);
+        }
+        let Some(route) = facts.routes.iter().find(|r| &r.ctor == ctor) else {
+            rep.failures.push(format!(
+                "{ctor}: marked refused for a signed-out caller, but the build has no such route"
+            ));
+            continue;
+        };
+        let own = own_values(&mut pages, be.port, out.name, None, signed_app)?;
+        let Some(body) = body_for(
+            route,
+            &out,
+            &victim,
+            &victim_seen,
+            &own,
+            "forge-guard",
+            0,
+            false,
+        ) else {
+            rep.failures
+                .push(format!("{ctor}: no request record to call it with"));
+            continue;
+        };
+        let (r, eff) = call(&mut be, &mut rep, &mut pages, out.name, ctor, &body, None)?;
+        rep.checks += 1;
+        if r.status != 403 || !eff.is_empty() {
+            rep.failures.push(format!(
+                "{ctor} as signed-out: the guard must refuse it (403, no effect), got {} with {}",
+                r.status,
+                summary(&eff)
+            ));
         }
     }
     if !over_budget(&mut rep) {

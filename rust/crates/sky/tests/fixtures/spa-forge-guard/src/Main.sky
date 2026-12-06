@@ -1,0 +1,163 @@
+module Main exposing (main)
+
+-- The guard fixture of `sky fuzz --forge` (v0.33.0 P3). A signed session
+-- (`App.withSession "user"`) and an authorisation guard on rendered Msgs:
+-- `AddNote` needs a signed-in user, `Purge` an admin. Neither arm checks the
+-- user itself: the guard is the only thing between a caller and the
+-- database. The page renders every Msg, so each route is one the page can
+-- send and reaches the guard.
+--
+-- The line below tells the forge which routes the guard must refuse for a
+-- signed-out caller (403, no effect). A guard that lets a signed-out caller
+-- through (the `spa-forge.guard-dropped` falsifier) turns the gate red.
+--
+-- sky fuzz --forge: signed-out refused AddNote, Purge
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+import Std.Ui.Input as Input
+import Notes
+
+type alias User =
+    { id : String
+    , admin : Bool
+    }
+
+type alias Model =
+    { user : Maybe User
+    , draft : String
+    , notes : List String
+    }
+
+type Msg
+    = SignIn String
+    | Typed String
+    | AddNote
+    | Purge
+
+
+idOf : Maybe User -> String
+idOf u =
+    case u of
+
+        Just x ->
+            x.id
+
+        Nothing ->
+            ""
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { user = Nothing, draft = "", notes = [] }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        SignIn name ->
+            if Notes.known name then
+                ( { model | user = Just { id = name, admin = name == "root" } }
+                , Cmd.none
+                )
+
+            else
+                ( { model | user = Nothing }, Cmd.none )
+
+        Typed s ->
+            ( { model | draft = s }, Cmd.none )
+
+        AddNote ->
+            let
+                _ = Notes.add (idOf model.user) model.draft
+            in
+                ( { model | notes = Notes.mine (idOf model.user) }, Cmd.none )
+
+        Purge ->
+            let
+                _ = Notes.add "audit" ("purge by " ++ idOf model.user)
+            in
+                ( { model | notes = [] }, Cmd.none )
+
+
+-- The guard runs before every server arm, the public ones too.
+guard : Msg -> Model -> Result Error ()
+guard msg model =
+    case msg of
+
+        SignIn _ ->
+            Ok ()
+
+        Purge ->
+            admin model
+
+        _ ->
+            signedIn model
+
+
+signedIn : Model -> Result Error ()
+signedIn model =
+    case model.user of
+
+        Just _ ->
+            Ok ()
+
+        Nothing ->
+            Err Error.permissionDenied
+
+
+admin : Model -> Result Error ()
+admin model =
+    case model.user of
+
+        Just u ->
+            if u.admin then
+                Ok ()
+
+            else
+                Err Error.permissionDenied
+
+        Nothing ->
+            Err Error.permissionDenied
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        (Input.text
+            []
+            { onChange = Typed
+            , text = model.draft
+            , placeholder = Nothing
+            , label = Input.labelHidden "text"
+            }
+            :: Ui.button
+                   []
+                   { onPress = Just (SignIn model.draft)
+                   , label = Ui.text "Sign in"
+                   }
+            :: Ui.button [] { onPress = Just AddNote, label = Ui.text "Add" }
+            :: Ui.button [] { onPress = Just Purge, label = Ui.text "Purge" }
+            :: List.map Ui.text model.notes)
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound ()
+        |> App.withGuard guard
+        |> App.withSession "user"
+
+
+main =
+    App.run app

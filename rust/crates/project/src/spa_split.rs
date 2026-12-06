@@ -3636,6 +3636,17 @@ pub(crate) fn emit_apply_delta(io: &BranchIo, model_param: &str) -> String {
 /// The request variable is fixed as `p` (matching the backend handler + the
 /// harness's reconstruct step).
 pub(crate) fn emit_ctor_app(name: &str, io: &BranchIo, model_fields: &[ModelFieldTy]) -> String {
+    emit_ctor_app_clock(name, io, model_fields, &[])
+}
+
+/// [`emit_ctor_app`], with each argument in `clock` (a tick time, v0.33.0
+/// P3) taken from the server's clock instead of the request.
+pub(crate) fn emit_ctor_app_clock(
+    name: &str,
+    io: &BranchIo,
+    model_fields: &[ModelFieldTy],
+    clock: &[String],
+) -> String {
     if io.msg_args.is_empty() {
         name.to_string()
     } else {
@@ -3643,6 +3654,9 @@ pub(crate) fn emit_ctor_app(name: &str, io: &BranchIo, model_fields: &[ModelFiel
             .msg_args
             .iter()
             .map(|a| {
+                if clock.contains(a) {
+                    return " (spaTrustClock_ ())".to_string();
+                }
                 let collides = model_fields.iter().any(|f| f.name == *a);
                 format!(" p.{}", msg_arg_wire_name(a, collides))
             })
@@ -12371,28 +12385,15 @@ fn gen_backend(
         }
         // The Msg constructor to run (args come from the wire payload). Shared
         // server-leg msg reconstruct (also emitted by the phase-2 fuzzer).
-        let ctor_app = emit_ctor_app(name, io, model_fields);
         // v0.33.0 P3: a tick time argument is the server's clock, never the
         // client's (auto-split §30).
         let tick = signed.ticks.iter().find(|t| &t.ctor == name);
-        let ctor_app = match tick {
-            Some(t) if !t.clock_binders.is_empty() && !io.msg_args.is_empty() => {
-                let args: String = io
-                    .msg_args
-                    .iter()
-                    .map(|a| {
-                        if t.clock_binders.contains(a) {
-                            " (spaTrustClock_ ())".to_string()
-                        } else {
-                            let collides = model_fields.iter().any(|f| f.name == *a);
-                            format!(" p.{}", msg_arg_wire_name(a, collides))
-                        }
-                    })
-                    .collect();
-                format!("({name}{args})")
-            }
-            _ => ctor_app,
-        };
+        let ctor_app = emit_ctor_app_clock(
+            name,
+            io,
+            model_fields,
+            tick.map(|t| t.clock_binders.as_slice()).unwrap_or(&[]),
+        );
         // The Msg `update` runs on: through the forge arm marker when the arm
         // reaches a guarded family (the guard still sees the bare Msg).
         let update_arg = match forge_arms.get(name.as_str()) {

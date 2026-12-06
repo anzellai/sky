@@ -626,6 +626,18 @@ pub static GATES: &[Gate] = &[
         summary: "sky fuzz --forge: forged read-sets from signed-out and low-privilege sessions on every /_rpc route",
         mutations: Mutations::new(&[
             Mutation {
+                id: "spa-forge.guard-dropped",
+                description: "make spa-forge-guard's guard let every non-admin Msg through \
+                              (v0.33.0 P3); the app marks AddNote as refused for a signed-out \
+                              caller, AddNote then reaches the database for one, so the forge \
+                              must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "rust/crates/sky/tests/fixtures/spa-forge-guard/src/Main.sky",
+                    from: "        _ ->\n            signedIn model",
+                    to: "        _ ->\n            Ok ()",
+                },
+            },
+            Mutation {
                 id: "spa-forge.tag-mac-ignored",
                 description: "make the Sky.Spa signed-value check accept any tag of the right \
                               source (v0.33.0 P1); a forged value under a valid tag then passes \
@@ -644,8 +656,8 @@ pub static GATES: &[Gate] = &[
                               a fresh page, so the forge must go red",
                 kind: MutationKind::ReplaceOnce {
                     path: "runtime-go/rt/spa_trust.go",
-                    from: "\t\te := spaCheckEntry{id: uint16(id)}\n",
-                    to: "\t\te := spaCheckEntry{id: uint16(id)}\n\t\tif len(f) > 2 && f[1] == \"-\" {\n\t\t\tf[1] = f[2]\n\t\t}\n",
+                    from: "\t\te := spaCheckEntry{id: uint16(id), overCap: f[1] == spaWitnessOverCap}\n",
+                    to: "\t\te := spaCheckEntry{id: uint16(id), overCap: f[1] == spaWitnessOverCap}\n\t\tif len(f) > 2 && f[1] == \"-\" {\n\t\t\tf[1] = f[2]\n\t\t}\n",
                 },
             },
             Mutation {
