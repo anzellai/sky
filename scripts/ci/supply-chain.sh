@@ -141,9 +141,22 @@ install_tool() {
 install_govulncheck() {
   [ -x "$SC_TOOLS/govulncheck" ] && [ -e "$SC_TOOLS/.govulncheck-$GOVULNCHECK_VERSION" ] && return 0
   mkdir -p "$SC_TOOLS"
-  local got
-  got="$(cd "$SC_TOOLS" && GOFLAGS=-mod=mod go mod download -json "golang.org/x/vuln@$GOVULNCHECK_VERSION" \
-    | "$PY" -I -c 'import json,sys; print(json.load(sys.stdin)["Sum"])')"
+  # `go mod download -json` exits non-zero and prints an "Error" field instead
+  # of "Sum" when the module proxy fails. Retry a few times, then fail naming
+  # the proxy's error rather than a Python KeyError.
+  local got="" out attempt
+  for attempt in 1 2 3 4; do
+    out="$(cd "$SC_TOOLS" && GOFLAGS=-mod=mod go mod download -json "golang.org/x/vuln@$GOVULNCHECK_VERSION" 2>&1 || true)"
+    got="$(printf '%s' "$out" | "$PY" -I -c 'import json,sys
+try:
+    print(json.load(sys.stdin).get("Sum", ""))
+except ValueError:
+    print("")')"
+    [ -n "$got" ] && break
+    echo "golang.org/x/vuln@$GOVULNCHECK_VERSION: download attempt $attempt failed: $out" >&2
+    sleep $((attempt * 5))
+  done
+  [ -n "$got" ] || die "golang.org/x/vuln@$GOVULNCHECK_VERSION: the module proxy gave no checksum after 4 attempts"
   [ "$got" = "$GOVULNCHECK_SUM" ] || die "golang.org/x/vuln@$GOVULNCHECK_VERSION: sum $got, pinned $GOVULNCHECK_SUM"
   (cd "$SC_TOOLS" && GOBIN="$SC_TOOLS" GOFLAGS=-mod=mod CGO_ENABLED=0 \
     go install "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION")

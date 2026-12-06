@@ -208,8 +208,32 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — ty (corpus accept/reject/infer)
-        run: cargo test -p ty --locked
+      - name: Tests — ty unit tests (readback, infer)
+        run: cargo test -p ty --locked --lib
+
+  # ── ty integration tests (corpus accept/reject/infer), split from test-ty ───
+  # test-ty ran the unit tests and the integration tests in one job, and the
+  # job was the T1 critical path: 1261 s on a slow runner against the 990 s
+  # tier budget. The unit tests walk every example and corpus, so they grow
+  # with the stdlib (238 s on v0.32.5, 383 s to 592 s on v0.33.0). The two
+  # halves are about the same size, so each job is now about half the old one.
+  test-ty-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Tests — ty integration tests (corpus accept/reject/infer)
+        run: |
+          cargo test -p ty --locked --test '*'
+          cargo test -p ty --locked --doc
 
   # ── Every other crate's tests + clippy + doctests ───────────────────────────
   test-rest:
@@ -3101,6 +3125,7 @@ jobs:
     needs:
       - setup
       - test-ty
+      - test-ty-2
       - test-rest
       - test-sky
       - test-sky-2
@@ -3200,7 +3225,7 @@ jobs:
           # REST-API name contains a space (a `matrix` leg reports as
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
-          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
+          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
           MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-runtime macos-behaviour macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail
