@@ -482,3 +482,116 @@ fn a_follow_up_msg_is_never_server_internal() {
          must keep it:\n{applied}"
     );
 }
+
+/// v0.33.0: a client arm that computes a field a server arm reads is promoted
+/// to the server, unless it reaches work only the client can run. A
+/// `Std.Native` effect returned through a HELPER counts too: before the fix
+/// only an arm's own kernels were checked, so `Clip` (which computes `note`,
+/// read by `Save`, and copies through `copyIt`) was promoted and its clipboard
+/// write ran on the server, where `Std.Native` is an `Err` stub.
+#[test]
+fn an_arm_reaching_a_client_effect_through_a_helper_is_never_promoted() {
+    let fixture = std::env::temp_dir().join(format!("sky-spa-chain-native-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&fixture);
+    std::fs::create_dir_all(fixture.join("src")).unwrap();
+    std::fs::copy(fixture_dir().join("sky.toml"), fixture.join("sky.toml")).unwrap();
+    let src = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.File as File
+import Std.Native as Native
+import Std.Spa as Spa
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+import Std.Html exposing (Html)
+
+type alias Model =
+    { note : String }
+
+type Msg
+    = Save
+    | Saved (Result Error ())
+    | Clip
+    | Clipped (Result Error ())
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { note = "" }, Cmd.none )
+
+
+copyIt : String -> Cmd Msg
+copyIt s =
+    Cmd.perform (Native.clipboardWrite s) Clipped
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Save ->
+            ( model, Cmd.perform (File.writeFile "data/note.txt" model.note) Saved )
+
+        Saved _ ->
+            ( model, Cmd.none )
+
+        Clip ->
+            ( { model | note = model.note ++ "!" }, copyIt model.note )
+
+        Clipped _ ->
+            ( model, Cmd.none )
+
+
+view : Model -> Html Msg
+view model =
+    Ui.layout
+        []
+        (Ui.column
+            []
+            [ Ui.text model.note
+            , Ui.el [ Ui.onClick Save ] (Ui.text "Save")
+            , Ui.el [ Ui.onClick Clip ] (Ui.text "Clip")
+            ])
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.none
+
+
+main : Task Error ()
+main =
+    Spa.app
+        (Spa.config
+            { init = init
+            , update = update
+            , view = view
+            , subscriptions = subscriptions
+            })
+"#;
+    std::fs::write(fixture.join("src/Main.sky"), src).unwrap();
+    let built = spa_split::analyze_project(&repo_root(), &fixture, None)
+        .unwrap_or_else(|e| panic!("analyze_project failed: {e}"));
+    let _ = std::fs::remove_dir_all(&fixture);
+    assert!(
+        built.branches.iter().any(|b| b.msg == "Save" && b.server),
+        "`Save` writes a file: it is a server arm; got {:?}",
+        built
+            .branches
+            .iter()
+            .map(|b| (b.msg.clone(), b.server))
+            .collect::<Vec<_>>()
+    );
+    let clip = built
+        .branches
+        .iter()
+        .find(|b| b.msg == "Clip")
+        .expect("no Clip branch");
+    assert!(
+        !clip.server,
+        "`Clip` reaches `Std.Native` through `copyIt`: the server cannot run it, so it \
+         must stay a client arm; got reason {:?}",
+        clip.reason
+    );
+}

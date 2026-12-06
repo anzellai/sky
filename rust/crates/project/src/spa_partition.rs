@@ -3980,6 +3980,17 @@ impl Graph {
     /// The effect families a branch reaches: its arm's OWN direct families ∪ the
     /// transitive families of every def it calls. Sorted + deduped. This is the
     /// data `BranchVerdict::effect_families` carries for the diagram.
+    /// Does a client arm with these references reach work only the client
+    /// can run: a client-only effect family ([`is_client_only_effect_family`])
+    /// or, under the client-crypto opt-in, a client-held crypto family? Such
+    /// an arm is never promoted to the server.
+    fn reaches_client_only(&self, acc: &Refs) -> bool {
+        self.families_for(acc).iter().any(|f| {
+            is_client_only_effect_family(f)
+                || (self.client_crypto && CLIENT_CRYPTO_FAMILIES.contains(&f.as_str()))
+        })
+    }
+
     fn families_for(&self, acc: &Refs) -> Vec<String> {
         let mut set: std::collections::BTreeSet<String> =
             refs_effect_families(acc).into_iter().collect();
@@ -4459,13 +4470,15 @@ fn classify_case_arms(
 
     // Direct (non-compose) server reason per arm — independent of composition.
     // v0.33.0 P2: a promoted arm (see [`Graph::promoted`]) is server too, unless
-    // it reaches a client effect, which the server cannot run.
+    // it reaches a client effect, which the server cannot run: directly or
+    // through a helper, and under `withClientCrypto` a client-held crypto
+    // family (its keys stay on the device, so the server cannot run it).
     let direct: Vec<Option<String>> = facts
         .iter()
         .map(|f| {
             arm_direct_reason(db, &f.refs, graph).or_else(|| {
                 let field = graph.promoted.get(f.key.as_deref()?)?;
-                if f.refs.client_effect_note().is_some() {
+                if f.refs.client_effect_note().is_some() || graph.reaches_client_only(&f.refs) {
                     return None;
                 }
                 Some(format!(
