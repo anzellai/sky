@@ -502,9 +502,64 @@ impl SignedPlan {
     }
 }
 
+thread_local! {
+    /// The typed root functions of the backend being generated: signed field
+    /// name -> function name (see [`TypedRoots`]).
+    static TYPED_ROOTS: std::cell::RefCell<BTreeMap<String, String>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+/// The names the generated backend gives a value of the app's model (the
+/// decoded request, the answer, the init model, the settled SSR model).
+const MODEL_VARS: &[&str] = &["m", "m2", "m3_", "mFinal", "resolved", "spaInitM_"];
+
+/// While alive, [`root`] of `<model>.<field>` calls the field's typed root
+/// function (`spaRootOf_<field>_ : <field type> -> String`) instead of
+/// writing `Codec.auto` inline. `Codec.auto` over a field read from the whole
+/// model costs the type checker the model's size at every call site, so a
+/// large app's backend checked in time quadratic in its fields; over a value
+/// of the field's own type it costs that type's size, once per field.
+pub(crate) struct TypedRoots(());
+
+impl TypedRoots {
+    /// Install the typed roots for `fields` (`(name, type text)`; a field
+    /// whose type cannot be written keeps the inline form) and return the
+    /// guard with the declarations the backend must carry.
+    pub(crate) fn install(fields: &[(String, String)]) -> (TypedRoots, String) {
+        let mut decls = String::new();
+        TYPED_ROOTS.with(|t| {
+            let mut t = t.borrow_mut();
+            t.clear();
+            for (name, ty) in fields {
+                let f = format!("spaRootOf_{name}_");
+                decls.push_str(&format!(
+                    "{f} : {ty} -> String\n\
+                     {f} v_ =\n    \
+                     spaTrustRoot_ (SpaCodec_.toJson (SpaCodec_.auto v_) (SpaError_.redactAllForClient v_))\n\n\n"
+                ));
+                t.insert(name.clone(), f);
+            }
+        });
+        (TypedRoots(()), decls)
+    }
+}
+
+impl Drop for TypedRoots {
+    fn drop(&mut self) {
+        TYPED_ROOTS.with(|t| t.borrow_mut().clear());
+    }
+}
+
 /// The canonical root of a value, as the generated code computes it: the
 /// `Codec.auto` text of the value the client receives (errors redacted).
 pub(crate) fn root(expr: &str) -> String {
+    if let Some((var, field)) = expr.split_once('.') {
+        if MODEL_VARS.contains(&var) && !field.contains('.') {
+            if let Some(f) = TYPED_ROOTS.with(|t| t.borrow().get(field).cloned()) {
+                return format!("({f} {expr})");
+            }
+        }
+    }
     format!(
         "spaTrustRoot_ (SpaCodec_.toJson (SpaCodec_.auto ({expr})) (SpaError_.redactAllForClient ({expr})))"
     )
@@ -631,6 +686,16 @@ pub(crate) fn tag_routes(
     if plan.fields.is_empty() {
         return String::new();
     }
+    // A route the table does not name gets every tag (spa_trust_client.go,
+    // headersFor). A route that checks every signed field (each whole-model
+    // arm) is left out, so the table grows with the partial routes, not
+    // with routes times fields.
+    let every: BTreeSet<u16> = plan
+        .fields
+        .values()
+        .copied()
+        .chain(plan.members.iter().map(|m| m.id))
+        .collect();
     let mut out: Vec<String> = Vec::new();
     for (name, io) in routes {
         let carried: Vec<String> = if io.request_whole_model() {
@@ -647,6 +712,9 @@ pub(crate) fn tag_routes(
             if io.msg_args.contains(&mb.binder) {
                 ids.insert(mb.id);
             }
+        }
+        if ids == every {
+            continue;
         }
         let ids: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
         out.push(format!("{name}={}", ids.join(".")));

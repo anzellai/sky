@@ -4232,9 +4232,21 @@ fn gen_shared(
     copied_exposing: &[String],
     session_proj: &[SessionProjField],
     decl_orders: DeclOrders,
+    signed_field_tys: &[(String, String)],
 ) -> String {
     let mut exposing: Vec<String> = copied_exposing.to_vec();
     let mut bodies = String::new();
+    // v0.33.0: the type of each signed field, for the backend's typed root
+    // functions (`spa_signed::TypedRoots`).
+    for (field, surface) in signed_field_tys {
+        let alias = signed_field_ty_alias(field);
+        exposing.push(alias.clone());
+        bodies.push_str(&format!(
+            "-- The type of the signed model field `{field}` (the backend's root\n\
+             -- function of the field is annotated with it).\n\
+             type alias {alias} =\n    {surface}\n\n\n"
+        ));
+    }
     // STATELESS SIGNED SESSION: a dedicated exported codec per identity field, so
     // the backend can name `spaSessionCodec<Field>_` to sign the value into the
     // `sky_sid` cookie and verify it back. It reuses the SAME resolved codec
@@ -5793,6 +5805,20 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             .collect::<Vec<_>>(),
         &mut warnings,
     )?;
+    // v0.33.0: the type of each signed field, as `Shared` names it, so the
+    // backend's root function of the field is annotated with the field's own
+    // type (`spa_signed::TypedRoots`). A field the resolver cannot name keeps
+    // the inline root.
+    let signed_field_tys: Vec<(String, String)> = report
+        .model_fields
+        .iter()
+        .filter(|f| signed_plan.id(&f.name).is_some())
+        .filter_map(|f| {
+            let t = f.ty.as_ref()?;
+            let r = resolver.resolve(t).ok()?;
+            Some((f.name.clone(), r.surface))
+        })
+        .collect();
     for mb in &signed_plan.members {
         arm_routes
             .witnesses
@@ -6755,6 +6781,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         &copied_exposing,
         &session_projection,
         wire_decl_orders(&shapes),
+        &[],
     );
     // Name each project and dependency type through its `SpaTy_` alias (and
     // import it), or bare when `Shared` declares it.
@@ -6764,6 +6791,30 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         // there are no ordinary response fields. Existing409/reload gate binds it.
         shared_src.push_str(RETURNED_SCROLL_PROTOCOL_MARKER);
     }
+    // The backend's copy of `Shared` also declares the type of each signed
+    // field (`SpaFieldTy_<f>_`, read only by the backend's typed root
+    // functions), so the client leg checks none of them.
+    let mut backend_shared_src = if signed_field_tys.is_empty() {
+        None
+    } else {
+        let mut b = finish_type_refs(
+            &gen_shared(
+                &wires,
+                &shared_imports,
+                &copied_decls,
+                &auto_codec_defs,
+                &copied_exposing,
+                &session_projection,
+                wire_decl_orders(&shapes),
+                &signed_field_tys,
+            ),
+            None,
+        );
+        if returned_scrolls {
+            b.push_str(RETURNED_SCROLL_PROTOCOL_MARKER);
+        }
+        Some(b)
+    };
     let push_mode = report.subscribes_topics || report.publishes;
     let broker_url = broker_url.map(str::trim).filter(|s| !s.is_empty());
     if push_mode {
@@ -6810,18 +6861,24 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // signs / verifies, so its clause is left unchanged — no unused import). When
     // the entry clause is the `exposing (..)` catch-all the exported codecs are
     // already in scope, so no injection is needed.
-    let backend_shared_expose =
-        if session_projection.is_empty() || entry_shared_expose.contains("exposing (..)") {
-            entry_shared_expose.clone()
-        } else {
-            let extra: Vec<String> = session_projection
-                .iter()
-                .map(|p| session_codec_name(&p.name))
-                .collect();
-            let trimmed = entry_shared_expose.trim_end();
-            let base = trimmed.strip_suffix(')').unwrap_or(trimmed);
-            format!("{base}, {})", extra.join(", "))
-        };
+    let backend_shared_expose = if (session_projection.is_empty() && signed_field_tys.is_empty())
+        || entry_shared_expose.contains("exposing (..)")
+    {
+        entry_shared_expose.clone()
+    } else {
+        let extra: Vec<String> = session_projection
+            .iter()
+            .map(|p| session_codec_name(&p.name))
+            .chain(
+                signed_field_tys
+                    .iter()
+                    .map(|(f, _)| signed_field_ty_alias(f)),
+            )
+            .collect();
+        let trimmed = entry_shared_expose.trim_end();
+        let base = trimmed.strip_suffix(')').unwrap_or(trimmed);
+        format!("{base}, {})", extra.join(", "))
+    };
     // Server-internal effect chaining: the Msgs to DROP from the frontend and the
     // server branches whose RPC handler settles a `Cmd.perform` chain server-side.
     let server_internal: HashSet<String> = report.server_internal.iter().cloned().collect();
@@ -6912,6 +6969,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         report.session_state.is_some(),
         &forge_arm_families(&report),
         &signed_plan,
+        &signed_field_tys,
     )?;
     // P2 client persistence: the SESSION projection field NAMES threaded into the
     // frontend so the client keeps them from the server-verified SSR seed on
@@ -7131,7 +7189,13 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     shared_src =
         drop_dangling_sibling_imports(&shared_src, &no_frontend_names, Some(&exposed_names));
     write("shared/Shared.sky", &shared_src, &mut files)?;
-    write("backend/src/Shared.sky", &shared_src, &mut files)?;
+    match backend_shared_src.take() {
+        Some(b) => {
+            let b = drop_dangling_sibling_imports(&b, &no_frontend_names, Some(&exposed_names));
+            write("backend/src/Shared.sky", &b, &mut files)?;
+        }
+        None => write("backend/src/Shared.sky", &shared_src, &mut files)?,
+    }
     write("frontend/src/Shared.sky", &shared_src, &mut files)?;
     // The generated entry keeps the app entry's module name and path
     // (`src/Main.sky`, or `src/Other.sky` for `module Other`), so a project
@@ -11581,6 +11645,8 @@ fn gen_backend(
     // (spa_signed.rs, docs/skyspa/auto-split.md §30). Inactive: nothing is
     // emitted and the backend is unchanged.
     signed: &crate::spa_signed::SignedPlan,
+    // The signed fields whose type `Shared` names (`SpaFieldTy_<f>_`).
+    signed_field_tys: &[(String, String)],
 ) -> Result<String, String> {
     // Imports: keep every input import EXCEPT Std.Spa (framework, main-only),
     // then add the server-side machinery.
@@ -12216,8 +12282,22 @@ fn gen_backend(
     }
     let trust = signed.active()
         && !(model_fields.len() == 1 && model_fields[0].name == spa_partition::BOXED_MODEL_FIELD);
+    // One typed root function per signed field whose type the wire writes
+    // (see `spa_signed::TypedRoots`); the guard lives until the backend is
+    // written.
+    let typed_root_fields: Vec<(String, String)> = if trust {
+        signed_field_tys
+            .iter()
+            .map(|(f, _)| (f.clone(), signed_field_ty_alias(f)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let (_typed_roots, typed_root_decls) =
+        crate::spa_signed::TypedRoots::install(&typed_root_fields);
     let follow_tags = if trust {
         handlers.push_str(crate::spa_signed::KERNELS);
+        handlers.push_str(&typed_root_decls);
         let f = signed.follow_tags_fn();
         if let Some(f) = &f {
             handlers.push_str(f);
@@ -12232,6 +12312,12 @@ fn gen_backend(
     if !signed.ticks.is_empty() {
         handlers.push_str(crate::spa_signed::TICK_KERNELS);
     }
+    // Signed values (§30): the check and answer entry lists of the signed
+    // fields, one top-level function per distinct list (see
+    // [`intern_trust_list`]). Arms that carry the same fields (every
+    // whole-model arm) share one, so the backend grows with arms plus fields,
+    // not arms times fields.
+    let mut trust_lists: HashMap<String, String> = HashMap::new();
     for (name, io) in server {
         let handler = format!("{}Handler", lower_first(name));
         let route_handler = scoped(&returned_scroll_route(&handler, returned_scrolls), false);
@@ -12530,7 +12616,20 @@ fn gen_backend(
                 }
             }
             tracked_answer = !issue.is_empty() || (follow_tags && (is_follow || is_client_result));
-            let list = format!("[ {} ]", issue.join(", "));
+            let list = match model_anno {
+                Some(anno) if issue.len() >= TRUST_LIST_SHARED_MIN => {
+                    let f = intern_trust_list(
+                        &mut trust_lists,
+                        &mut handlers,
+                        "spaTrustIssues",
+                        &format!("{anno} -> List String"),
+                        result_model,
+                        &issue,
+                    );
+                    format!("{f} {result_model}")
+                }
+                _ => format!("[ {} ]", issue.join(", ")),
+            };
             let list = if follow_tags && is_follow {
                 format!("{list} ++ spaFollowTags_ spaFollows_")
             } else if follow_tags && is_client_result {
@@ -12738,7 +12837,7 @@ fn gen_backend(
             } else {
                 io.request_fields()
             };
-            let mut checks: Vec<String> = model_fields
+            let field_checks: Vec<String> = model_fields
                 .iter()
                 .filter(|f| carried.contains(&f.name))
                 .filter_map(|f| {
@@ -12751,6 +12850,24 @@ fn gen_backend(
                     })
                 })
                 .collect();
+            let interned_checks = match model_anno {
+                Some(anno) if field_checks.len() >= TRUST_LIST_SHARED_MIN => {
+                    Some(intern_trust_list(
+                        &mut trust_lists,
+                        &mut handlers,
+                        "spaTrustChecks",
+                        &format!("{anno} -> {anno} -> List String"),
+                        "m spaInitM_",
+                        &field_checks,
+                    ))
+                }
+                _ => None,
+            };
+            let mut checks: Vec<String> = if interned_checks.is_some() {
+                Vec::new()
+            } else {
+                field_checks
+            };
             // v0.33.0 P2: each Msg argument the view copies out of a signed
             // list comes with a membership witness; its root is checked
             // against the list's tag like any signed value.
@@ -12767,14 +12884,18 @@ fn gen_backend(
                 ));
             }
             let mut trust_lines = String::new();
-            if !checks.is_empty() {
+            if !checks.is_empty() || interned_checks.is_some() {
                 trust_lines.push_str(
                     "\n                ( spaInitM_, _ ) =\n                    init ()\n",
                 );
             }
+            let check_list = match (&interned_checks, checks.is_empty()) {
+                (Some(f), true) => format!("({f} m spaInitM_)"),
+                (Some(f), false) => format!("({f} m spaInitM_ ++ [ {} ])", checks.join(", ")),
+                (None, _) => format!("[ {} ]", checks.join(", ")),
+            };
             trust_lines.push_str(&format!(
-                "\n                spaTrust_ =\n                    spaTrustCheck_ req [ {} ]\n",
-                checks.join(", ")
+                "\n                spaTrust_ =\n                    spaTrustCheck_ req {check_list}\n"
             ));
             // The check reads the page's version record and the sign-out
             // record in one store round trip; bound before the session
@@ -16145,6 +16266,48 @@ fn model_type_name(file: &SourceFile, src: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The `Shared` type alias of a signed model field's type (`gen_shared`).
+fn signed_field_ty_alias(field: &str) -> String {
+    format!("SpaFieldTy_{field}_")
+}
+
+/// The shortest entry list [`intern_trust_list`] shares. Each shared function
+/// is annotated with the model type, and checking that annotation costs the
+/// model's size, so a short list stays inline (it costs less than the
+/// annotation) and only a long one (a whole-model arm's) is shared.
+const TRUST_LIST_SHARED_MIN: usize = 16;
+
+/// Signed values (§30): one top-level function per distinct entry list of the
+/// generated backend, `<prefix><n>_ : <sig>` with parameters `params` whose
+/// body is `[ entries ]`. Returns its name; a list met before returns the
+/// same name and writes nothing. A whole-model arm lists every signed field,
+/// so inline lists made the backend grow as arms times fields (a 1400-field
+/// app's backend did not `go build` in 600 s).
+fn intern_trust_list(
+    lists: &mut HashMap<String, String>,
+    handlers: &mut String,
+    prefix: &str,
+    sig: &str,
+    params: &str,
+    entries: &[String],
+) -> String {
+    let body = format!("[ {} ]", entries.join("\n    , "));
+    let key = format!("{prefix}|{sig}|{params}|{body}");
+    if let Some(name) = lists.get(&key) {
+        return name.clone();
+    }
+    let name = format!("{prefix}{}_", lists.len() + 1);
+    handlers.push_str(&format!(
+        "-- Signed values (docs/skyspa/auto-split.md §30): entries of the signed\n\
+         -- fields, shared by every arm with the same list.\n\
+         {name} : {sig}\n\
+         {name} {params} =\n    \
+         {body}\n\n\n"
+    ));
+    lists.insert(key, name.clone());
+    name
 }
 
 /// The model's type as the ENTRY can name it, for annotating generated code:
