@@ -41,6 +41,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"hash"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -432,7 +433,14 @@ type spaTagInput struct {
 // spaTagMAC is HMAC-SHA256(key, message) truncated to spaTagLen bytes (see
 // the file comment for the message layout).
 func spaTagMAC(key []byte, in spaTagInput) [spaTagLen]byte {
-	m := hmac.New(sha256.New, key)
+	return spaTagMACWith(hmac.New(sha256.New, key), in)
+}
+
+// spaTagMACWith is spaTagMAC on a keyed HMAC the caller reuses (reset
+// first): spaTrustKeys keeps a pool of them, so a tag costs no key setup and
+// no allocation (v0.33.0 P3).
+func spaTagMACWith(m hash.Hash, in spaTagInput) [spaTagLen]byte {
+	m.Reset()
 	m.Write([]byte(spaTagDomain))
 	m.Write(in.buildID[:])
 	var n [8]byte
@@ -445,7 +453,8 @@ func spaTagMAC(key []byte, in spaTagInput) [spaTagLen]byte {
 	binary.BigEndian.PutUint64(n[:], in.version)
 	m.Write(n[:])
 	m.Write(in.root[:])
+	var sum [sha256.Size]byte
 	var out [spaTagLen]byte
-	copy(out[:], m.Sum(nil))
+	copy(out[:], m.Sum(sum[:0]))
 	return out
 }

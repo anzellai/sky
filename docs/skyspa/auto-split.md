@@ -2275,13 +2275,20 @@ because every tag of the page is bound to the old session.
 **On a full load** a signed field always takes the seed's value (it is in the
 seed-wins set of the saved model): the page's tags are for the seed's values.
 
-**Cost (measured, `BenchmarkSpaTrustRPC5` in `runtime-go/rt/spa_trust_test.go`, one RPC with 5
-signed values in and 5 out, memory store):** about 25 µs of added CPU per RPC
+**Cost (measured, `runtime-go/rt/spa_trust_test.go` and
+`spa_trust_bench_test.go`).** `BenchmarkSpaTrustRPC5` (one RPC with 5 signed
+values in and 5 out, no request id, memory store): about 18 µs of added CPU
 (the roots of the 5 values included, the `Codec.auto` encode not). An answer
 carries 221 bytes of headers for 5 signed values (134 bytes of tags, the rest
 the page token and the header names); the request at most 356 bytes, since the
 client sends the last 3 tags of each source the route checks, and no tag of a
-source it does not check.
+source it does not check. `BenchmarkSpaTrustRPC_P3` (5 signed values in, 5
+out, a membership witness into a 1,000-row signed list, and the request id
+claimed and committed: one record read and two compare-and-swaps): about
+31 µs on the memory store and about 93 µs on SQLite (the two writes are most
+of it), 134 bytes of answer tags, 890 bytes of trust data in the request. The
+context the three kernels of one RPC pass on is a compact text with the
+record body as raw bytes, and the tag MAC reuses a keyed HMAC from a pool.
 
 **Carried values: membership witnesses (P2).** A Msg argument the view
 copies out of an element of a signed list (`Delete note.id` for each `note`

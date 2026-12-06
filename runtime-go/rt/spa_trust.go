@@ -50,7 +50,6 @@ import (
 	"crypto/hmac"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/textproto"
 	"strconv"
@@ -209,19 +208,53 @@ func parseSpaTags(h string) (out []spaTagEntry, over bool) {
 	return out, false
 }
 
-// spaTrustCtx is what Spa_trustCheck hands Spa_trustIssue (as JSON text).
+// spaTrustCtx is what Spa_trustCheck hands Spa_trustClaim and
+// Spa_trustIssue, as an opaque text the generated code passes on (encode /
+// decodeSpaTrustCtx). The record body rides as its raw bytes, last, so the
+// three kernels of one RPC never re-encode it (v0.33.0 P3: it was JSON with
+// the body in hex, a third of the added cost).
 type spaTrustCtx struct {
-	Sid    string `json:"s"`
-	Page   string `json:"p"` // hex
-	V      uint64 `json:"v"`
-	Cas    int64  `json:"c"`
-	Body   string `json:"b"`           // hex of the record body ("" no record)
-	Loaded bool   `json:"l"`           // the record was read (authoritative)
-	Exp    int64  `json:"e"`           // the signed session's expiry (unix s, 0 none)
-	Rid    string `json:"r,omitempty"` // the request id (`?rid=`), "" none
+	Sid    string
+	Page   string // hex
+	V      uint64
+	Cas    int64
+	Body   string // the record body, raw bytes ("" no record)
+	Loaded bool   // the record was read (authoritative)
+	Exp    int64  // the signed session's expiry (unix s, 0 none)
+	Rid    string // the request id (`?rid=`), "" none
 	// Claimed: Spa_trustClaim holds Rid pending in the record; the answer
 	// must commit it.
-	Claimed bool `json:"k,omitempty"`
+	Claimed bool
+}
+
+const spaTrustCtxVersion = "c1"
+
+// encode is the context's text: the fields joined by NUL, the body last.
+func (c spaTrustCtx) encode() string {
+	b2s := func(b bool) string {
+		if b {
+			return "1"
+		}
+		return "0"
+	}
+	return strings.Join([]string{spaTrustCtxVersion, c.Sid, c.Page,
+		strconv.FormatUint(c.V, 10), strconv.FormatInt(c.Cas, 10), b2s(c.Loaded),
+		strconv.FormatInt(c.Exp, 10), c.Rid, b2s(c.Claimed), c.Body}, "\x00")
+}
+
+func decodeSpaTrustCtx(text string) (spaTrustCtx, bool) {
+	f := strings.SplitN(text, "\x00", 10)
+	if len(f) != 10 || f[0] != spaTrustCtxVersion {
+		return spaTrustCtx{}, false
+	}
+	v, err1 := strconv.ParseUint(f[3], 10, 64)
+	cas, err2 := strconv.ParseInt(f[4], 10, 64)
+	exp, err3 := strconv.ParseInt(f[6], 10, 64)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return spaTrustCtx{}, false
+	}
+	return spaTrustCtx{Sid: f[1], Page: f[2], V: v, Cas: cas, Loaded: f[5] == "1",
+		Exp: exp, Rid: f[7], Claimed: f[8] == "1", Body: f[9]}, true
 }
 
 // spaRequestRid is the request's id (`?rid=`), "" when it has none or it is
@@ -344,8 +377,7 @@ func Spa_trustCheck(req, entries any) any {
 	if resp != nil {
 		return Err[any, any](resp)
 	}
-	b, _ := json.Marshal(ctx)
-	return Ok[any, any](string(b))
+	return Ok[any, any](ctx.encode())
 }
 
 func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, now time.Time) (any, spaTrustCtx) {
@@ -411,7 +443,7 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 				serr = derr
 			} else {
 				rec = d
-				ctx.Cas, ctx.Body = row.version, hex.EncodeToString(row.body)
+				ctx.Cas, ctx.Body = row.version, string(row.body)
 			}
 		}
 		_, memory := st.(*memoryStore)
@@ -610,16 +642,15 @@ func spaResponseSid(resp SkyResponse, reqSid string) string {
 // comment). A request with no id claims nothing.
 func Spa_trustClaim(ctxText any) any {
 	StackGuard()
-	var ctx spaTrustCtx
-	if err := json.Unmarshal([]byte(AsString(ctxText)), &ctx); err != nil {
+	ctx, ok := decodeSpaTrustCtx(AsString(ctxText))
+	if !ok {
 		return Err[any, any](spaRefusal(409, "spa_page", "this page must load again", true))
 	}
 	resp, next := spaTrustClaimAt(ctx, "", time.Now())
 	if resp != nil {
 		return Err[any, any](resp)
 	}
-	b, _ := json.Marshal(next)
-	return Ok[any, any](string(b))
+	return Ok[any, any](next.encode())
 }
 
 func spaTrustClaimAt(ctx spaTrustCtx, route string, now time.Time) (any, spaTrustCtx) {
@@ -649,7 +680,7 @@ func spaTrustClaimAt(ctx spaTrustCtx, route string, now time.Time) (any, spaTrus
 			break
 		}
 		if won {
-			ctx.Cas, ctx.Body, ctx.Claimed = rec.cas+1, hex.EncodeToString(body), true
+			ctx.Cas, ctx.Body, ctx.Claimed = rec.cas+1, string(body), true
 			return nil, ctx
 		}
 		if attempt >= spaCasRetries {
@@ -749,10 +780,8 @@ func spaCtxPage(ctx spaTrustCtx) ([16]byte, bool) {
 func spaCtxRecord(ctx spaTrustCtx) spaPageRecord {
 	rec := spaPageRecord{cas: ctx.Cas, sources: map[uint16]spaSourceVersion{}}
 	if ctx.Body != "" {
-		if b, err := hex.DecodeString(ctx.Body); err == nil {
-			if d, err := decodeSpaPageRecord(ctx.Cas, b); err == nil {
-				rec = d
-			}
+		if d, err := decodeSpaPageRecord(ctx.Cas, []byte(ctx.Body)); err == nil {
+			rec = d
 		}
 	}
 	return rec
@@ -784,8 +813,8 @@ func Spa_trustIssue(ctxText, entries, resp any) any {
 	if keys == nil || !ok {
 		return resp
 	}
-	var ctx spaTrustCtx
-	if err := json.Unmarshal([]byte(AsString(ctxText)), &ctx); err != nil {
+	ctx, ok := decodeSpaTrustCtx(AsString(ctxText))
+	if !ok {
 		return spaRefusal(409, "spa_page", "this page must load again", true)
 	}
 	return spaTrustIssueAt(keys, ctx, parseSpaIssueEntries(entries), out, time.Now())

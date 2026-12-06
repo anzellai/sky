@@ -37,6 +37,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"hash"
 	"sync"
 	"time"
 )
@@ -53,6 +54,8 @@ const spaPageDomain = "sky-spa-page/1"
 type spaTrustKeys struct {
 	tagKey, pageKey []byte
 	buildID         [16]byte
+	// tagMACs pools keyed HMACs of tagKey (spaTagMACWith).
+	tagMACs sync.Pool
 }
 
 var (
@@ -181,8 +184,14 @@ func newSpaPageID() [16]byte {
 
 // tag computes the tag of one value.
 func (k *spaTrustKeys) tag(sid string, pageID [16]byte, sourceID uint16, version uint64, root [32]byte) [spaTagLen]byte {
-	return spaTagMAC(k.tagKey, spaTagInput{
+	m, _ := k.tagMACs.Get().(hash.Hash)
+	if m == nil {
+		m = hmac.New(sha256.New, k.tagKey)
+	}
+	out := spaTagMACWith(m, spaTagInput{
 		buildID: k.buildID, sid: sid, pageID: pageID,
 		sourceID: sourceID, version: version, root: root,
 	})
+	k.tagMACs.Put(m)
+	return out
 }

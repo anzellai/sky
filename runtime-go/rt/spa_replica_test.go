@@ -269,12 +269,16 @@ func exerciseSpaReplicas(t *testing.T, kind, path string) {
 	}
 	a := startSpaReplica(t, env)
 	b := startSpaReplica(t, env)
-	// The parent mints the session cookie with the replicas' secret.
-	t.Setenv("SKY_SPA_SESSION_SECRET", secret)
-	t.Setenv("SKY_DATA_DIR", dir)
-	t.Setenv("ENV", "development")
-	c, _ := signedCookie(t, map[string]any{"p0": "alice"})
-	cookie := "sky_spa=" + c["sky_spa"]
+	// The parent mints the session cookie with the replicas' secret (not
+	// this process's own key, which Spa_sessionSecret resolves once).
+	res := Spa_signSession(Secret{v: secret}, "", map[string]any{"p0": "alice"}).(SkyResult[any, any])
+	if res.Tag != 0 {
+		t.Fatalf("sign: %#v", res)
+	}
+	cookie := "sky_spa=" + res.OkValue.(string)
+	if _, ok := okClaims(Auth_verifyToken(Secret{v: secret}, res.OkValue.(string))); !ok {
+		t.Fatal("the cookie must verify under the replicas' secret")
+	}
 
 	tab := a.open(t, cookie)
 	if st, _, body := b.rpc(t, tab, "Export", "", "Basic", false); st != 200 {

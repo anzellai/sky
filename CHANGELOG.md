@@ -831,7 +831,8 @@ code only. Read the breaking changes below before you upgrade, and see
   signs the visitor in or out asks the page to load again
   (`X-Sky-Status: reseed`). The trust report ends with the enforced fields
   and why any other signed field is not enforced yet. `sky fuzz --forge`
-  checks every tag mutation. About 25 µs of CPU per RPC with 5 signed values.
+  checks every tag mutation. About 18 µs of CPU per RPC with 5 signed values
+  (31 µs with a 1,000-row witness and the at-most-once claim, memory store).
 - **At most once across replicas.** An RPC whose answer changes a signed
   value claims its request id in the page's version record before the arm
   runs. A retry of that id, on any replica that shares the session store,
