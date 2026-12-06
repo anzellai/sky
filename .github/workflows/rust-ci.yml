@@ -1722,14 +1722,14 @@ jobs:
             *) changed="(manual run: measure)" ;;
           esac
           if [ "$EVENT" != pull_request ] && [ "$EVENT" != push ] \
-              || printf '%s\n' "$changed" | grep -Eq "$pattern" \
-              || printf '%s\n' "$changed" | grep -q '^(no previous commit'; then
+              || grep -Eq "$pattern" <<<"$changed" \
+              || grep -q '^(no previous commit' <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "build-perf: measuring (a build-speed input changed or this is a manual run)"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "build-perf: no build-speed input changed; nothing to measure:"
-            printf '%s\n' "$changed" | head -20
+            sed -n '1,20p' <<<"$changed"
           fi
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
@@ -1836,14 +1836,14 @@ jobs:
             *) changed="(manual run: measure)" ;;
           esac
           if [ "$EVENT" != pull_request ] && [ "$EVENT" != push ] \
-              || printf '%s\n' "$changed" | grep -Eq "$pattern" \
-              || printf '%s\n' "$changed" | grep -q '^(no previous commit'; then
+              || grep -Eq "$pattern" <<<"$changed" \
+              || grep -q '^(no previous commit' <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "build-perf: measuring (a build-speed input changed or this is a manual run)"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "build-perf: no build-speed input changed; nothing to measure:"
-            printf '%s\n' "$changed" | head -20
+            sed -n '1,20p' <<<"$changed"
           fi
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:

@@ -484,14 +484,14 @@
     },
     "coverage-ledger": {
       "inputs_files": 6130,
-      "inputs_hash": "a80777dda7d10de99ab9905e55a052feba3f5e4f",
+      "inputs_hash": "31ef6a98a43f1dc767ba01ad732242a0ae6aab8b",
       "mutation": "coverage-ledger.drop-a-sole-owner-import",
       "mutations": [
         "coverage-ledger.drop-a-sole-owner-import"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796594776
+      "proven_at_unix": 1796599318
     },
     "emit-diff": {
       "inputs_files": 2527,

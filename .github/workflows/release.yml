@@ -2297,7 +2297,7 @@ jobs:
           set -euo pipefail
           mine=$(scripts/example-sweep.sh --list --shard "${{ matrix.shard }}/3")
           for ex in 19-skyforum 61-app-kanban 13-skyshop; do
-            if printf '%s\n' "$mine" | grep -qx "$ex"; then
+            if grep -qx "$ex" <<<"$mine"; then
               bash scripts/ci/supply-chain.sh govulncheck-generated "examples/$ex"
             fi
           done

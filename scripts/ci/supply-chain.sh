@@ -403,7 +403,7 @@ cmd_osv() {
   local args=() f found
   found="$(lockfiles)"
   for f in "${LOCKFILES_REQUIRED[@]}"; do
-    printf '%s\n' "$found" | grep -qxF "$f" || die "lockfile $f is not tracked (update LOCKFILES_REQUIRED)"
+    grep -qxF "$f" <<<"$found" || die "lockfile $f is not tracked (update LOCKFILES_REQUIRED)"
   done
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -448,7 +448,7 @@ DEP_FILES_RE='(^|/)(Cargo\.lock|Cargo\.toml|go\.mod|go\.sum|package-lock\.json|p
 cmd_per_commit() {
   local base="${SC_BASE:-}" full=1 rc=0
   if [ -n "${CHANGED_FILES:-}" ]; then
-    if printf '%s\n' "$CHANGED_FILES" | grep -Eq "$DEP_FILES_RE"; then
+    if grep -Eq "$DEP_FILES_RE" <<<"$CHANGED_FILES"; then
       echo "a dependency file changed: full run"
     else
       full=0
