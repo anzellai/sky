@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796510640
+      "proven_at_unix": 1796554439
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -754,10 +754,11 @@
       "proven_at_unix": 1796466397
     },
     "spa-forge": {
-      "inputs_files": 27,
-      "inputs_hash": "1656ee963ede46b40cdc2d2e1625fcd005ef70f1",
-      "mutation": "spa-forge.tag-mac-ignored",
+      "inputs_files": 30,
+      "inputs_hash": "97c5634d7222befbdce26b39e8bb3213e5bd859d",
+      "mutation": "spa-forge.guard-dropped",
       "mutations": [
+        "spa-forge.guard-dropped",
         "spa-forge.tag-mac-ignored",
         "spa-forge.witness-ignored",
         "spa-forge.unsent-msg-allowed",
@@ -765,7 +766,7 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796510640
+      "proven_at_unix": 1796554439
     },
     "spa-wasm-server-only": {
       "inputs_files": 1820,
