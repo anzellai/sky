@@ -470,9 +470,23 @@ func TestTelemetryURL_AnalyticsPageViewRedacted(t *testing.T) {
 	if !strings.Contains(out, `"referrer":"https://ref.example/p/:redacted"`) {
 		t.Errorf("page_view referrer not redacted: %s", out)
 	}
+	// Look for the raw values in the event's props only. The rest of the
+	// line holds a random hex anonymous_id, which can contain a short hex
+	// token such as "9f8e" by chance and made this check flaky.
+	line := strings.TrimSpace(out)
+	if i := strings.Index(line, "{"); i >= 0 {
+		line = line[i:]
+	}
+	var ev struct {
+		Props json.RawMessage `json:"props"`
+	}
+	if err := json.Unmarshal([]byte(line), &ev); err != nil || len(ev.Props) == 0 {
+		t.Fatalf("page_view line has no props object (%v): %s", err, out)
+	}
+	props := string(ev.Props)
 	for _, bad := range []string{"3f9a77c2", "xyz", "u:p", "9f8e", "q=me", "frag"} {
-		if strings.Contains(out, bad) {
-			t.Errorf("page_view carries %q: %s", bad, out)
+		if strings.Contains(props, bad) {
+			t.Errorf("page_view props carry %q: %s", bad, props)
 		}
 	}
 }
