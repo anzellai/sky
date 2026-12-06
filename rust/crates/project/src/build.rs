@@ -6431,7 +6431,12 @@ mod checker_report_lifetime_tests {
             .expect("split must explicitly dispose report types");
         assert!(function.find("check_phase.end();").unwrap() < release);
         assert!(release < function.find("let _partition_phase").unwrap());
-        assert!(release < function.find("spa_partition::analyze_checked(").unwrap());
+        assert!(
+            release
+                < function
+                    .find("spa_partition::analyze_checked_promoting(")
+                    .unwrap()
+        );
         assert!(
             !function.contains("def_types: Vec::new()"),
             "a partial struct update is not explicit disposal"
