@@ -72,7 +72,13 @@ update msg model =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] [ Ui.text model.status ]
+    -- The page sends `Check`: a server Msg nothing builds is refused with 400
+    -- (v0.33.0).
+    Ui.column
+        []
+        [ Ui.text model.status
+        , Ui.button [] { onPress = Just Check, label = Ui.text "check" }
+        ]
 
 
 subscriptions : Model -> Sub Msg
