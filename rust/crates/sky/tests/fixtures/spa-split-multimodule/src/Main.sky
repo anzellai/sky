@@ -93,7 +93,24 @@ view model =
         []
         (Ui.column
             [ Ui.spacing 8 ]
-            [ Ui.text ("todos: " ++ String.fromInt (List.length model.todos)) ])
+            -- The page sends every server Msg: a server Msg nothing builds
+            -- is refused with 400 (v0.33.0).
+            ([ Ui.text ("todos: " ++ String.fromInt (List.length model.todos))
+            , Ui.input [ Ui.name "draft", Ui.onInput DraftChanged ]
+            , Ui.button [] { onPress = Just Add, label = Ui.text "add" }
+            ]
+                ++ List.map todoRow model.todos))
+
+
+todoRow : Todo -> Ui.Element Msg
+todoRow t =
+    Ui.row
+        []
+        [ Ui.button [] { onPress = Just (Toggle t.id), label = Ui.text t.title }
+        , Ui.button
+              []
+              { onPress = Just (Remove t.id), label = Ui.text "remove" }
+        ]
 
 
 subscriptions : Model -> Sub Msg

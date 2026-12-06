@@ -693,6 +693,80 @@ fn a_server_msg_nothing_builds_is_refused_and_a_rendered_one_is_not() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Found on the way (v0.33.0): an argument of a server Msg nothing builds got
+/// `[W1101]` ("the backend accepts the value the request carries") next to
+/// that Msg's `[W1106]` ("the backend refuses it with 400"). The route is
+/// refused, so no value is accepted: only `[W1106]` is right.
+#[test]
+fn an_unsent_msg_argument_gets_no_unchecked_warning() {
+    let dir = project("unsent-arg", UNSENT_ARG_APP);
+    let o = split(&dir);
+    let t = text(&o);
+    assert!(o.status.success(), "{t}");
+    assert!(
+        t.contains("[W1106] the server Msg `Drop` is built nowhere"),
+        "{t}"
+    );
+    assert!(
+        !t.contains("[W1101] the server arm `Drop` reads"),
+        "an unsent Msg's argument is never accepted as sent: {t}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const UNSENT_ARG_APP: &str = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.System as System
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+
+type alias Model =
+    { note : String }
+
+
+type Msg
+    = Drop Int
+    | Typed String
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { note = "" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Drop id ->
+            ( { model | note = String.fromInt id ++ System.getenvOr "S" "" }, Cmd.none )
+
+        Typed s ->
+            ( { model | note = s }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column [] [ Ui.text model.note ]
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound "missing"
+
+
+main =
+    App.run app
+"#;
+
 /// Found on the way (v0.33.0 P2): a record built from literals
 /// (`Show { id = "x" }`) is no literal of the argument's type. The literal
 /// set check compared the record with `"x"`, and the backend did not build.

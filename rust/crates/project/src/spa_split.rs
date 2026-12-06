@@ -17945,6 +17945,9 @@ fn spa_trust_gate(
             ));
         }
     }
+    // A Msg argument the backend checks (a membership witness, a literal
+    // set), or one of a Msg the page never sends: the backend refuses that
+    // route with 400 (`[W1106]`), so it never accepts the value as sent.
     let checked_args: BTreeSet<(String, usize)> = signed_plan
         .members
         .iter()
@@ -17954,6 +17957,13 @@ fn spa_trust_gate(
                 .literal_sets
                 .iter()
                 .map(|l| (l.ctor.clone(), l.pos)),
+        )
+        .chain(
+            classes
+                .args
+                .iter()
+                .filter(|a| signed_plan.unrendered.contains(&a.ctor))
+                .map(|a| (a.ctor.clone(), a.pos)),
         )
         .collect();
     warnings.extend(spa_trust::class_warnings(

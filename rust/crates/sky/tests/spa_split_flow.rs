@@ -984,11 +984,13 @@ fn generalises_to_a_real_app_with_msg_args_and_nonprimitive_codecs() {
         "backend must reconstruct `update (Toggle p.id) m`:\n{back}"
     );
     // Frontend SENDS the Msg arg.
+    // The id is an element of the server's `todos` (v0.33.0, Carried): the
+    // client sends a witness of it in the URL fragment beside the Msg arg.
     assert!(
-        front.contains(
-            "SpaLib_.rpcHold toggleReqCodec toggleRespCodec \"/_rpc/Toggle\" { id = id } AppliedToggle"
-        ),
-        "frontend must send the Msg arg to the RPC:\n{front}"
+        front.contains("SpaLib_.rpcHold toggleReqCodec toggleRespCodec (\"/_rpc/Toggle#sky-w=\"")
+            && front.contains("SpaLib_.trustWitness")
+            && front.contains("{ id = id } AppliedToggle"),
+        "frontend must send the Msg arg and its witness to the RPC:\n{front}"
     );
 
     // --- Non-primitive field codecs: `todos : List Todo` → user codec, copied ---
@@ -1170,11 +1172,13 @@ fn splits_a_multi_module_app_routing_pure_and_effectful_modules() {
         find_backend_update(&back, "Toggle", "Toggle p.id", "m").is_some(),
         "backend must reconstruct `update (Toggle p.id) m`:\n{back}"
     );
+    // The id is an element of the server's `todos` (v0.33.0, Carried): the
+    // client sends a witness of it in the URL fragment beside the Msg arg.
     assert!(
-        front.contains(
-            "SpaLib_.rpcHold toggleReqCodec toggleRespCodec \"/_rpc/Toggle\" { id = id } AppliedToggle"
-        ),
-        "frontend must send the Msg arg to the RPC:\n{front}"
+        front.contains("SpaLib_.rpcHold toggleReqCodec toggleRespCodec (\"/_rpc/Toggle#sky-w=\"")
+            && front.contains("SpaLib_.trustWitness")
+            && front.contains("{ id = id } AppliedToggle"),
+        "frontend must send the Msg arg and its witness to the RPC:\n{front}"
     );
 
     // --- Both build (Go-gated). Backend native, frontend wasm. ---
