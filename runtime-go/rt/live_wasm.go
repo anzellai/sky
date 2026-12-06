@@ -1638,10 +1638,17 @@ func openTopic(topic string, toMsg any) {
 		// The frame is captured now; decoding it with the Sub's current
 		// decoder and dispatching it is a TEA entry (spa_after_idle.go).
 		var data js.Value
+		tags := ""
 		if len(args) > 0 {
 			data = args[0].Get("data")
+			// v0.33.0 P3: the frame's `id:` line carries the tags of the
+			// signed values the client's arms store from this push
+			// (spa_push.go, Spa_streamTopicSigned).
+			if id := args[0].Get("lastEventId"); id.Type() == js.TypeString {
+				tags = id.String()
+			}
 		}
-		spaAfterIdle.entry(func() { spaTopicFrame(topic, sub, data) })
+		spaAfterIdle.entry(func() { spaTopicFrame(topic, sub, data, tags) })
 		return nil
 	})
 	sub.es.Call("addEventListener", "message", sub.onMsg)
@@ -1649,7 +1656,7 @@ func openTopic(topic string, toMsg any) {
 }
 
 // spaTopicFrame decodes one EventSource frame of topic and dispatches its Msg.
-func spaTopicFrame(topic string, sub *spaTopicSub, data js.Value) {
+func spaTopicFrame(topic string, sub *spaTopicSub, data js.Value, tags string) {
 	defer func() {
 		if r := recover(); r != nil {
 			logEmit(logLevelError, "error",
@@ -1673,6 +1680,9 @@ func spaTopicFrame(topic string, sub *spaTopicSub, data js.Value) {
 				"reason": derr.Reason,
 			})
 		return
+	}
+	if tags != "" {
+		spaTrustClient.answer("", tags)
 	}
 	spaDispatch(msg)
 }

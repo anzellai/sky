@@ -600,3 +600,145 @@ fn a_tick_msg_takes_the_server_clock_and_is_spaced() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// v0.33.0 P3 push tags (`tests/fixtures/spa-push-counter`): `count` is
+/// written by the server arm `Increment` and by the client arm `GotCount n`
+/// from a topic push. The push frame's `id:` line carries the tag of the
+/// pushed value, so `count` is enforced: a page that got `count` only from a
+/// push may send it back; a forged value under that tag is refused.
+#[cfg(unix)]
+#[test]
+fn a_pushed_value_is_tagged_in_its_frame() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("sky-signed-flow-push-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spa-push-counter");
+    std::fs::copy(fixture.join("sky.toml"), dir.join("sky.toml")).unwrap();
+    std::fs::copy(fixture.join("src/Main.sky"), dir.join("src/Main.sky")).unwrap();
+    let out = Command::new(SKY)
+        .args(["build", "--target", "web:app"])
+        .arg(dir.join("src/Main.sky"))
+        .current_dir(&dir)
+        .output()
+        .expect("sky build --target web:app");
+    let backend = dir.join(".split/backend");
+    let bin = backend.join("sky-out/app");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success() && bin.is_file(),
+        "the build must pass:\n{text}"
+    );
+    assert!(
+        !text.contains("W1108"),
+        "a pushed value is taggable now:\n{text}"
+    );
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap_or_default();
+    assert!(
+        report.contains("count: source 1, tagged by the server"),
+        "`count` must be enforced:\n{report}"
+    );
+    let gen = std::fs::read_to_string(backend.join("src/Main.sky")).unwrap();
+    let wire = meta(&gen.replace("\\\"", "\""), "sky-wire");
+    let port = free_port();
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let log_path = dir.join("server.log");
+    let log = std::fs::File::create(&log_path).unwrap();
+    let mut child = ChildGroup::spawn(
+        Command::new(&bin)
+            .current_dir(&backend)
+            .env("PORT", port.to_string())
+            .env("ENV", "development")
+            .env("SKY_DATA_DIR", &data)
+            .env("SKY_CONSOLE_AUTH", "off")
+            .stdout(log.try_clone().unwrap())
+            .stderr(log),
+    )
+    .expect("spawn the backend");
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert!(wait_up(port), "the backend never listened");
+        let app = App {
+            port,
+            wire: wire.clone(),
+        };
+        let mut a = app.open("");
+        let b = app.open("");
+        assert!(!b.page.is_empty(), "the shell carries a page token: {b:?}");
+        // Tab B listens on the topic.
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+            s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+            let req = format!(
+                "GET /_sky/sub?topic=count HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: text/event-stream\r\n\r\n"
+            );
+            s.write_all(req.as_bytes()).unwrap();
+            let mut buf = [0u8; 4096];
+            let mut seen = String::new();
+            while let Ok(n) = s.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if let Some(i) = seen.find("\nid: ") {
+                    let rest = &seen[i + 5..];
+                    if let Some(j) = rest.find('\n') {
+                        let id = rest[..j].trim().to_string();
+                        if !id.is_empty() {
+                            let _ = tx.send(id);
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        let r = app.rpc(&mut a, "Increment", r#"{"count":0}"#);
+        assert_eq!(r.status, 200, "{r:?}");
+        let push_tag = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the push frame must carry a tag in its id line");
+        assert!(
+            push_tag.starts_with("1.18446744073709551615."),
+            "the push tag is for source 1 at the push version: {push_tag}"
+        );
+        let with_push = format!("{},{push_tag}", b.tags.join(","));
+        let ok = app.rpc_raw(&b, "Increment", r#"{"count":1}"#, &b.page, &with_push);
+        assert_eq!(
+            ok.status, 200,
+            "the pushed value with its tag passes: {ok:?}"
+        );
+        let forged = app.rpc_raw(&b, "Increment", r#"{"count":7}"#, &b.page, &with_push);
+        assert_eq!(
+            forged.status, 400,
+            "a forged value under the push tag: {forged:?}"
+        );
+        let untagged = app.rpc_raw(
+            &b,
+            "Increment",
+            r#"{"count":1}"#,
+            &b.page,
+            &b.tags.join(","),
+        );
+        assert_eq!(
+            untagged.status, 400,
+            "without the push tag the pushed value is not vouched for: {untagged:?}"
+        );
+    }));
+    child.kill();
+    if let Err(e) = result {
+        eprintln!(
+            "server log:\n{}",
+            std::fs::read_to_string(&log_path).unwrap_or_default()
+        );
+        std::panic::resume_unwind(e);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

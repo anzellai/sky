@@ -840,6 +840,12 @@ code only. Read the breaking changes below before you upgrade, and see
   never runs twice. A retry while the first run is going gets 503 with
   `Retry-After`. An RPC that changes no signed value keeps the process replay
   cache only.
+- **A pushed value is a signed value.** A topic push frame carries, in its
+  `id:` line, the tags of what the client's arms store from the pushed Msg, so
+  a field a push fills is enforced (it was `[W1108]`). A push tag is bound to
+  the session, not to a page, and has no version check. A storer arm of an
+  `update` in another module is tagged too when the entry module imports the
+  Msg constructors its pattern names.
 - **A tick Msg uses the server clock and is spaced.** A server Msg only a
   `Sub.every` / `Sub.everyWithTime` tick builds is refused (429,
   `Retry-After`) when one page sends it sooner than half the interval, and a

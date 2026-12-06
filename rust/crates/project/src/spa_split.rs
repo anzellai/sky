@@ -12005,8 +12005,24 @@ fn gen_backend(
         // is computed from `init`'s value here, so such a topic is refused —
         // the documented fail-closed trade-off (docs/skyspa/auto-split.md §16).
         let refuse = "SpaTask_.succeed (SpaServer_.withStatus 403 (SpaServer_.text \"this topic is not in the app's subscriptions for this session\"))";
+        // v0.33.0 P3: with signed values a client arm stores from a push,
+        // the stream tags each frame (Spa_streamTopicSigned).
+        let push_tags = signed.active()
+            && !(model_fields.len() == 1
+                && model_fields[0].name == spa_partition::BOXED_MODEL_FIELD)
+            && signed.follow_tags_fn().is_some();
         match subs_fn {
             Some(subs) => {
+                let stream = if push_tags {
+                    handlers.push_str(
+                        "spaStreamTopicSigned_ : any -> String -> any -> (List Msg -> List String) -> SpaServer_.Request -> (SpaStream_.StreamWriter -> Task Error ())\n\
+                         spaStreamTopicSigned_ =\n\
+                         \x20   SpaFfi_.kernel \"Spa_streamTopicSigned\"\n\n\n",
+                    );
+                    format!("spaStreamTopicSigned_ spaBroker topic_ ({subs} (spaSubModel_ req)) spaFollowTags_ req")
+                } else {
+                    "spaStreamTopic spaBroker topic_".to_string()
+                };
                 handlers.push_str(&verified_model_decl(
                     "spaSubModel_",
                     "The signed-in model the /_sky/sub authorisation runs `subscriptions` on.",
@@ -12024,7 +12040,7 @@ fn gen_backend(
                      \x20           SpaMaybe_.withDefault \"\" (SpaServer_.queryParam \"topic\" req)\n\
                      \x20   in\n\
                      \x20   if spaSubAllowsTopic_ ({subs} (spaSubModel_ req)) topic_ then\n\
-                     \x20       SpaStream_.stream \"text/event-stream\" (spaStreamTopic spaBroker topic_)\n\n\
+                     \x20       SpaStream_.stream \"text/event-stream\" ({stream})\n\n\
                      \x20   else\n\
                      \x20       {refuse}\n\n\n"
                 ));
@@ -17623,6 +17639,60 @@ fn session_store_kind(db: &SkyDatabase, check_ids: &[ModuleId]) -> String {
 /// gates, and write `sky-out/spa-trust.txt` beside the app's own project. An
 /// error lists every violation.
 #[allow(clippy::too_many_arguments)]
+/// v0.33.0 P3: the constructor and union names the entry module can write
+/// unqualified: its own unions, and each union an import exposes with
+/// `T(..)` or `exposing (..)` (the module must be one of the app's).
+fn entry_ctor_scope(db: &SkyDatabase, entry: ModuleId) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut add_unions = |m: ModuleId, only: Option<&BTreeSet<String>>| {
+        for d in db.module_parse(m).tree().decls() {
+            if !matches!(decl_kind(&d), DeclKind::Union) {
+                continue;
+            }
+            let Some(name) = decl_name(&d) else {
+                continue;
+            };
+            if only.is_some_and(|o| !o.contains(&name)) {
+                continue;
+            }
+            out.insert(name);
+            out.extend(union_variant_names(&d));
+        }
+    };
+    add_unions(entry, None);
+    let parse = db.module_parse(entry);
+    let src = parse.syntax().text().to_string();
+    for imp in collect_imports(&parse.tree(), &src) {
+        let Some(m) = db.module_by_name(&imp.module_path) else {
+            continue;
+        };
+        let Some((_, list)) = imp.text.split_once("exposing") else {
+            continue;
+        };
+        let list = list.trim();
+        let inner = list
+            .strip_prefix('(')
+            .and_then(|l| l.strip_suffix(')'))
+            .unwrap_or("");
+        if inner.trim() == ".." {
+            add_unions(m, None);
+            continue;
+        }
+        let open: BTreeSet<String> = inner
+            .split(',')
+            .filter_map(|item| {
+                item.trim()
+                    .strip_suffix("(..)")
+                    .map(|n| n.trim().to_string())
+            })
+            .collect();
+        if !open.is_empty() {
+            add_unions(m, Some(&open));
+        }
+    }
+    out
+}
+
 fn spa_trust_gate(
     db: &SkyDatabase,
     entry: ModuleId,
@@ -17825,6 +17895,7 @@ fn spa_trust_gate(
         .filter(|f| field_holds_secret(f))
         .map(|f| f.name.clone())
         .collect();
+    let entry_ctors = entry_ctor_scope(db, entry);
     let mut signed_plan = crate::spa_signed::plan(
         report,
         &classes,
@@ -17832,6 +17903,7 @@ fn spa_trust_gate(
             session: &class_input.session,
             update_in_entry: update_module == entry,
             off_wire: &off_wire,
+            entry_ctors: &entry_ctors,
         },
     );
     signed_plan.unrendered = routes

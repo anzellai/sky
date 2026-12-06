@@ -14151,8 +14151,19 @@ fn std_app_sibling_update_two_space_layout_runs_async_and_builds() {
     let logic = std::fs::read_to_string(split.join("frontend/src/Logic.sky")).unwrap_or_default();
     let backend_built = split.join("backend/sky-out/app").is_file();
     let frontend_built = dist_has_wasm(&split.join("frontend/dist"));
+    let trust = std::fs::read_to_string(proj.join("sky-out/spa-trust.txt")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&proj);
     assert!(output.status.success(), "web:app build failed:\n{log}");
+    // v0.33.0 P3: `saved` is stored by `Drafted (Ok s)` in `Logic.update`;
+    // the entry imports `Msg(..)`, so the backend tags it like an entry arm.
+    assert!(
+        trust.contains("saved: source") && !trust.contains("outside the entry module"),
+        "a storer arm in a sibling `update` is tagged:\n{trust}"
+    );
+    assert!(
+        !log.contains("[W1108]"),
+        "no signed field is left unchecked:\n{log}"
+    );
     assert!(
         backend_built && frontend_built,
         "both trees must build:\n{log}"

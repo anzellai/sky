@@ -70,6 +70,10 @@ const (
 	spaPageHeaderMax = 256
 	// spaCasRetries bounds the compare-and-swap retries of one answer.
 	spaCasRetries = 6
+	// spaPushVersion is the version of a tag a server push carries
+	// (spa_push.go, Spa_streamTopicSigned): bound to the session, not to a
+	// page, and accepted with no version check.
+	spaPushVersion = ^uint64(0)
 	// spaRidPendingFresh is how long a claimed id counts as still running.
 	// Past it the first run is taken as lost: a retry reloads the page and
 	// never runs the effect again.
@@ -434,10 +438,20 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 			return spaForge(route, e.id), spaTrustCtx{}
 		}
 		cur, changed := rec.sources[e.id]
-		matched := false
+		matched, pushed := false, false
 		var ver uint64
 		for _, t := range tags {
 			if t.id != e.id {
+				continue
+			}
+			if t.version == spaPushVersion {
+				// A value a server push sent this session (P3): no page,
+				// no version. Pushed values are accepted as seen.
+				want := keys.tag(sid, [16]byte{}, e.id, spaPushVersion, e.root)
+				if hmac.Equal(want[:], t.mac[:]) {
+					pushed = true
+					break
+				}
 				continue
 			}
 			want := keys.tag(sid, tok.pageID, e.id, t.version, e.root)
@@ -447,6 +461,9 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 					break
 				}
 			}
+		}
+		if pushed {
+			continue
 		}
 		if !matched {
 			if e.root == e.initRoot && (!changed || cur.version == 0) {

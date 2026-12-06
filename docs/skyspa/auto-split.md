@@ -2211,11 +2211,15 @@ the client can come to hold in it (`rust/crates/project/src/spa_signed.rs`):
   result is tagged in that answer, when the arm has the exact shape
   `Ctor pat -> ( { model | f = x, … }, cmd )` with `x` a name its pattern
   binds (the server evaluates the same pattern on the Msg it sends);
-- a server-internal continuation writes the answer's write set.
+- a server-internal continuation writes the answer's write set;
+- a value a client arm stores from a Msg a topic push builds is tagged in the
+  push frame (P3, below), with the same arm shape;
+- an arm of an `update` in another module is tagged when the entry module
+  imports the Msg constructors its pattern names (`import Types exposing
+  (Msg(..))`) (P3).
 
-Any other writer (a pushed value, a `withRequest` continuation, a client
-effect, an arm of another shape, an `update` outside the entry module) leaves
-the field unenforced in this release. `sky-out/spa-trust.txt` ends with the
+Any other writer (a `withRequest` continuation, a client effect, an arm of
+another shape) leaves the field unenforced in this release. `sky-out/spa-trust.txt` ends with the
 section "Signed values", which names each enforced field with its source id,
 and each signed field that is not enforced with the reason.
 
@@ -2400,8 +2404,26 @@ sends", with its spacing and the arguments the server clock fills. A model
 field a client arm fills from a tick time is still the client's clock
 (`[W1101]`).
 
-**What it does not do yet.** A value received from a push or a client effect
-is not tagged (`[W1108]` / `[W1101]`). A server Msg the view builds only for
+**Pushed values (P3).** A topic push (`Cmd.publish` in a server arm,
+`Sub.subscribeTopic` in the client) reaches the page over `GET /_sky/sub`.
+When a client arm stores a signed value from the pushed Msg, the stream tags
+it: for each frame the backend builds the Msg the client will build (the
+toMsg of the app's own `subscriptions` leaf for the topic, on the payload as
+the browser decodes it), runs the generated follow-up tag function on it, and
+sends the tags in the frame's `id:` line (`runtime-go/rt/spa_push.go`,
+`Spa_streamTopicSigned`). The client adds them to the page's tags. A push tag
+is bound to the signed session (or to no session), not to a page, because the
+stream carries no page token, and it has the push version: the check accepts
+it with no version check. So a value the server pushed to the session passes
+on every page of it, also after a later write (a page can send an older
+pushed value back), and a value the server never pushed is refused (400).
+Cost: one root and one MAC per pushed frame per subscriber. Test:
+`a_pushed_value_is_tagged_in_its_frame` in `spa_signed_flow.rs` (fixture
+`spa-push-counter`).
+
+**What it does not do yet.** A value a client effect produces (a follow-up
+of a client perform) is not tagged (`[W1108]` / `[W1101]`): the server never
+sees it, so it cannot vouch for it. A server Msg the view builds only for
 some users (an admin button) is not refused for others: the arm or the guard
 checks the caller, as on Sky.Live. Tags give integrity, not confidentiality:
 a signed value is still sent to the browser. An id from the URL or the

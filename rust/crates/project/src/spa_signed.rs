@@ -24,10 +24,13 @@
 //! * a server-internal continuation (a chain the server settles) writes the
 //!   answer's write set: the answer tags it.
 //!
-//! Any other writer (a pushed value, a `withRequest` continuation, a client
-//! effect, an arm of another shape, `update` outside the entry module) leaves
-//! the field unenforced in this release, named in the trust report with the
-//! reason, and accepted as before.
+//! * a value a client arm stores from a Msg a topic push builds is tagged in
+//!   the push frame's `id:` line, with the same arm shape (v0.33.0 P3).
+//!
+//! Any other writer (a `withRequest` continuation, a client effect, an arm of
+//! another shape, `update` outside the entry module) leaves the field
+//! unenforced in this release, named in the trust report with the reason,
+//! and accepted as before.
 
 use crate::spa_partition::SpaPartitionReport;
 use crate::spa_trust::{Classes, InputClass};
@@ -603,6 +606,13 @@ pub(crate) struct PlanFacts<'a> {
     /// `update` is in the entry module (the follow-up tag function is
     /// generated there).
     pub update_in_entry: bool,
+    /// v0.33.0 P3: the constructor names the entry module can write
+    /// unqualified (its own unions, and those an import exposes with `T(..)`
+    /// or `(..)`), and whether the Msg type name is among its names. With
+    /// `update` in another module, a storer arm is tagged when every
+    /// constructor its pattern names is here: the follow-up tag function is
+    /// generated in the entry module.
+    pub entry_ctors: &'a BTreeSet<String>,
     /// Fields that never ride the wire (device-held keys, secrets).
     pub off_wire: &'a BTreeSet<String>,
 }
@@ -709,6 +719,9 @@ pub(crate) fn plan(
     for c in report.settle.request_continuations.iter().flatten() {
         untaggable.insert(tail(c), "a `withRequest` continuation".into());
     }
+    // v0.33.0 P3: a Msg a topic push builds is tagged in the push frame
+    // (Spa_streamTopicSigned builds the same Msg from the app's own
+    // `subscriptions` and tags what the client's arms store from it).
     for (c, sites) in &report.provenance.sites {
         let pushed = sites.iter().flatten().any(|v| {
             v.roots.contains(&crate::spa_trust::Root::Event(
@@ -716,7 +729,7 @@ pub(crate) fn plan(
             ))
         });
         if pushed {
-            untaggable.insert(tail(c), "a value pushed on a topic".into());
+            answered.insert(tail(c));
         }
     }
 
@@ -803,6 +816,51 @@ pub(crate) fn plan(
     out
 }
 
+/// Constructors every module sees without an import.
+const PRELUDE_CTORS: &[&str] = &["Ok", "Err", "Just", "Nothing", "True", "False"];
+
+/// The arm's pattern names only constructors the entry module sees
+/// unqualified (and the entry sees the Msg type): the follow-up tag function
+/// in the entry can use the pattern as written.
+fn pattern_in_entry_scope(
+    report: &SpaPartitionReport,
+    index: usize,
+    entry_ctors: &BTreeSet<String>,
+) -> bool {
+    if !entry_ctors.contains("Msg") {
+        return false;
+    }
+    let Some(pat) = report
+        .branches
+        .iter()
+        .find_map(|b| b.arm.as_ref().filter(|s| s.index == index))
+        .map(|s| s.pat_src.clone())
+    else {
+        return false;
+    };
+    let mut word = String::new();
+    let mut words = Vec::new();
+    let mut in_str = false;
+    for ch in pat.chars().chain(std::iter::once(' ')) {
+        if ch == '"' {
+            in_str = !in_str;
+        }
+        if !in_str && (ch.is_alphanumeric() || ch == '_' || ch == '.') {
+            word.push(ch);
+        } else {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+        }
+    }
+    words
+        .iter()
+        .filter(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .all(|w| {
+            !w.contains('.') && (PRELUDE_CTORS.contains(&w.as_str()) || entry_ctors.contains(w))
+        })
+}
+
 /// The first writer of `field` the server cannot tag, as a reason.
 fn blocking_writer(
     report: &SpaPartitionReport,
@@ -831,9 +889,10 @@ fn blocking_writer(
                 format!("the client arm `{c}` writes it from a Msg the server does not send")
             });
         }
-        if !facts.update_in_entry {
+        if !facts.update_in_entry && !pattern_in_entry_scope(report, a.index, facts.entry_ctors) {
             return Some(format!(
-                "the client arm `{c}` stores it in an `update` outside the entry module"
+                "the client arm `{c}` stores it in an `update` outside the entry module, and \
+                 its pattern names a constructor the entry module does not import"
             ));
         }
         if !a.direct.contains_key(field) {
