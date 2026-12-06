@@ -75,7 +75,7 @@ func spaRandomWord(r *rand.Rand) string {
 // SpaTagRandomRoots is "text\troot" lines for n texts from seed: the native
 // test and the wasm test compare them.
 func SpaTagRandomRoots(seed int64, n int) []string {
-	r := rand.New(rand.NewSource(seed))
+	r := rand.New(rand.NewSource(seed)) // #nosec G404 -- a seeded generator for reproducible hash vectors, not a secret
 	out := make([]string, 0, n)
 	for i := 0; i < n; i++ {
 		txt := spaRandomJSON(r, 0)

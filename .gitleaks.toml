@@ -158,3 +158,9 @@ description = "a fixed per-page RPC key in a dedupe test, not a secret"
 condition = "AND"
 paths = ['''^runtime-go/rt/spa_rpc_dedupe_test\.go$''']
 commits = ["0a56f778a4daf688f52c9706448d1114540332da"]
+
+[[allowlists]]
+description = "a fixed Sky.Spa RPC dedupe key (X-Sky-Rpc-Key) in a flow test, not a credential"
+condition = "AND"
+paths = ['''^rust/crates/sky/tests/spa_signed_flow\.rs$''']
+commits = ["359448fd5fcda1fbf6e3fd97d3cfb80187a3f43f"]
