@@ -18,6 +18,12 @@ module Main exposing (main)
 --   deny     the guard refuses: no navigation, no error
 --   plain    `/plain` has no Sub.onFragment: a page opened at `/plain#x`
 --            keeps its first paint (the load-time fragment report is a no-op)
+--   next-part   writes `part`, which the server arm `ServerPart` reads, so
+--            Sky.Spa promotes it to a server arm (docs/skyspa/auto-split.md
+--            §30): it holds like `server-part`
+--   next-local  a client arm: it writes `local`, which no server arm reads,
+--            and scrolls to the new `local-<n>` target. Two of them while
+--            the select holds the page's patches scroll only to the latest
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Task as Task
@@ -40,6 +46,7 @@ type alias Model =
     , saved : Int
     , owner : Bool
     , error : String
+    , local : Int
     }
 
 type alias Form =
@@ -67,6 +74,7 @@ type Msg
     | Selected String
     | Open String
     | Deny
+    | NextLocal
 
 
 init : () -> ( Model, Cmd Msg )
@@ -80,6 +88,7 @@ init _ =
       , selected = "a"
       , owner = True
       , error = ""
+      , local = 0
       }
     , Cmd.none
     )
@@ -194,6 +203,11 @@ update msg model =
         Deny ->
             ( { model | owner = False }, Cmd.none )
 
+        NextLocal ->
+            ( { model | local = model.local + 1 }
+            , Nav.scrollIntoView ("local-" ++ String.fromInt (model.local + 1))
+            )
+
 
 requireOwner : Model -> (() -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
 requireOwner model proceed =
@@ -240,7 +254,9 @@ view model =
                              "1"
 
                          else
-                             "0")))
+                             "0")
+                      ++ " LOCAL="
+                      ++ String.fromInt model.local))
         , button "go" Go
         , button "home" Home
         , button "frag" Frag
@@ -259,6 +275,7 @@ view model =
         , button "missing" Missing
         , button "hidden" Hidden
         , button "top" Top
+        , button "next-local" NextLocal
         , Ui.el
               [ Ui.style "flex-shrink" "0", Ui.style "height" "120px" ]
               (Ui.text "before outer")
@@ -321,6 +338,17 @@ view model =
 
                           else
                               Ui.text "no question yet"
+                        , if model.local > 0 then
+                              Ui.el
+                                  [ Ui.htmlAttribute
+                                        "id"
+                                        ("local-" ++ String.fromInt model.local)
+                                  , Ui.style "scroll-margin-top" "18px"
+                                  ]
+                                  (Ui.text "local question")
+
+                          else
+                              Ui.none
                         , Ui.el
                               [ Ui.style "flex-shrink" "0"
                               , Ui.style
