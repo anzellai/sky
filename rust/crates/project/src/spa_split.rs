@@ -17088,7 +17088,8 @@ mod plan_tests {
     /// differential fuzzer) read [`analyze_project`], which promotes the same
     /// client arms the split runs on the server. In `spa-sibling-rpcerror`,
     /// `Saved` writes the literal `"saved"` into `note`, which the server arm
-    /// `Save` reads: it is a server arm in the report they draw from.
+    /// `Save` reads (the view sends `Save`; an unsent reader promotes
+    /// nothing): it is a server arm in the report they draw from.
     #[test]
     fn the_analyses_outside_the_build_see_a_promoted_arm() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
