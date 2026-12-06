@@ -300,12 +300,31 @@ fn the_deprecated_list_builders_build_and_have_no_effect() {
     assert!(t.contains("[W1100] the server arm `Fetch`"), "{t}");
 }
 
+/// `src` with a view that sends each of `msgs` (one button each). A server
+/// Msg nothing builds is refused with 400 before its arm runs, so its reads
+/// make no signed value (v0.33.0).
+fn sending(src: String, msgs: &[&str]) -> String {
+    let buttons: String = msgs
+        .iter()
+        .map(|m| format!(", Ui.button [] {{ onPress = Just {m}, label = Ui.text \"{m}\" }}"))
+        .collect();
+    let out = src.replace(
+        "    Ui.column [] [ Ui.text model.note ]",
+        &format!("    Ui.column [] [ Ui.text model.note{buttons} ]"),
+    );
+    assert_ne!(out, src, "the view line must be present");
+    out
+}
+
 /// `user` is written by the server (`LogIn`) and read back by `Delete` from
 /// the request. Before P2 the build failed; now the backend checks the
 /// value's tag (§30): it is a signed value.
 #[test]
 fn a_server_written_identity_read_back_is_a_signed_value() {
-    let dir = passes("forged", &app(&["LogIn", "Delete"], ""));
+    let dir = passes(
+        "forged",
+        &sending(app(&["LogIn", "Delete"], ""), &["LogIn", "Delete"]),
+    );
     let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
     assert!(
         report.contains("  user: source ") && report.contains(", tagged by the server"),
@@ -331,9 +350,25 @@ fn a_client_only_field_builds_and_is_not_a_signed_value() {
 
 #[test]
 fn a_server_written_echo_is_a_signed_value() {
-    let dir = passes("echo", &app(&["Load", "Echo"], ""));
+    let dir = passes(
+        "echo",
+        &sending(app(&["Load", "Echo"], ""), &["Load", "Echo"]),
+    );
     let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
     assert!(report.contains("  owner: source "), "{report}");
+    let _ = std::fs::remove_dir_all(&dir);
+    // The page never sends `Echo`: the backend refuses it with 400, its read
+    // of `owner` never runs, and `owner` is no signed value.
+    let dir = passes(
+        "echo-unsent",
+        &sending(app(&["Load", "Echo"], ""), &["Load"]),
+    );
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap();
+    assert!(!report.contains("  owner: source "), "{report}");
+    assert!(
+        report.contains("Server Msgs the page never sends (refused with 400):\n  Echo\n"),
+        "{report}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
