@@ -159,16 +159,16 @@ base_tag = "v0.32.4"
 project = "bench-spa-24"
 file = ".skyapp/web-app/.split/backend/sky-out/main.go"
 old_sha256 = "4bedab5ba5c4c9224838afac34480f5eb0d81980cb3a09301c43995e5f27a3c9"
-new_sha256 = "cceca46f64b279626aca130a17a6afde925eb3598ef0fe83a550b3b4348ca2e7"
-reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+new_sha256 = "4ab636d7b5dc830dccbf3519ba75c43f5e0a548621ca9a5ff6fd87bc47355b7a"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). The carry route reads the model through the kernels Spa_modelToJson and Spa_modelFromJson, so a model with a device key builds. Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
 
 [[accept_file]]
 base_tag = "v0.32.4"
 project = "bench-spa-24"
 file = ".skyapp/web-app/.split/backend/src/Main.sky"
 old_sha256 = "12f0f7d644daac7a4c6d85f4b9a31c3ce8b851a5bdaa5ba49dc558d8be7b8891"
-new_sha256 = "3100a8591051d0ecb714fff51f64bfdc8a7c7c88c879410be021d39b0eb2f1ce"
-reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+new_sha256 = "06fad5fa8464b7b10f011fceb8cb5e52ece8d55afd70f26a490c9d9f250c41a2"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). The carry route reads the model through the kernels Spa_modelToJson and Spa_modelFromJson, so a model with a device key builds. Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
 
 [[accept_file]]
 base_tag = "v0.32.4"
@@ -247,16 +247,16 @@ base_tag = "v0.32.4"
 project = "bench-spa-160"
 file = ".skyapp/web-app/.split/backend/sky-out/main.go"
 old_sha256 = "404386197d3d2b9a8cff66a288f286e429671c72bd93f2689dc3ba9dc249d276"
-new_sha256 = "b7a5343c04ca91edca8c4f60bc69d803af0e0889b938a4fefd1ffa053530ee0a"
-reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+new_sha256 = "fd07adbc6415235e6caefd253a1f0e5f9c6602e1f24a1f9866b16c69a5effc3f"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). The carry route reads the model through the kernels Spa_modelToJson and Spa_modelFromJson, so a model with a device key builds. Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
 
 [[accept_file]]
 base_tag = "v0.32.4"
 project = "bench-spa-160"
 file = ".skyapp/web-app/.split/backend/src/Main.sky"
 old_sha256 = "966046081c4a6018bafc688501eb92bcde1a55eb328a3e1793468b3b0a4cbcfc"
-new_sha256 = "62cc789364888738a94defcff1c5dbe26e956adeebdd238debbf766bb5b6d5ac"
-reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+new_sha256 = "410c6516459520ae31cf1b5db82765c12911be7d3feb74c9b8de2fff9033060f"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). The carry route reads the model through the kernels Spa_modelToJson and Spa_modelFromJson, so a model with a device key builds. Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
 
 [[accept_file]]
 base_tag = "v0.32.4"
