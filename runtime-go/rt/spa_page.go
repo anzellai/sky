@@ -65,6 +65,7 @@ var (
 
 // spaDeriveTrustKeys derives the two keys from the session secret's bytes.
 func spaDeriveTrustKeys(secret []byte, buildID [16]byte) (*spaTrustKeys, error) {
+	StackGuard()
 	tag, err := hkdf.Key(sha256.New, secret, nil, "sky-spa/tag/v1", 32)
 	if err != nil {
 		return nil, err
@@ -115,6 +116,7 @@ type spaPageToken struct {
 }
 
 func (k *spaTrustKeys) pageMAC(sid string, t spaPageToken) [16]byte {
+	StackGuard()
 	m := hmac.New(sha256.New, k.pageKey)
 	m.Write([]byte(spaPageDomain))
 	m.Write(k.buildID[:])
@@ -184,6 +186,7 @@ func newSpaPageID() [16]byte {
 
 // tag computes the tag of one value.
 func (k *spaTrustKeys) tag(sid string, pageID [16]byte, sourceID uint16, version uint64, root [32]byte) [spaTagLen]byte {
+	StackGuard()
 	m, _ := k.tagMACs.Get().(hash.Hash)
 	if m == nil {
 		m = hmac.New(sha256.New, k.tagKey)

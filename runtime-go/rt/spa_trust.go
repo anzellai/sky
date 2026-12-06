@@ -96,6 +96,7 @@ var spaTrustStaleCount atomic.Int64
 // app has a signed session. Runs after Spa_setWireHash.
 func Spa_trustBoot(table, withSession any) any {
 	return func() any {
+		StackGuard()
 		t := AsString(table)
 		ws, _ := withSession.(bool)
 		secret := secretReveal(Spa_sessionSecret(nil))
@@ -231,6 +232,7 @@ const spaTrustCtxVersion = "c1"
 
 // encode is the context's text: the fields joined by NUL, the body last.
 func (c spaTrustCtx) encode() string {
+	StackGuard()
 	b2s := func(b bool) string {
 		if b {
 			return "1"
@@ -821,6 +823,7 @@ func Spa_trustIssue(ctxText, entries, resp any) any {
 }
 
 func spaTrustIssueAt(keys *spaTrustKeys, ctx spaTrustCtx, entries []spaIssueEntry, out SkyResponse, now time.Time) any {
+	StackGuard()
 	pageID, ok := spaCtxPage(ctx)
 	if !ok {
 		return spaRefusal(409, "spa_page", "this page must load again", true)

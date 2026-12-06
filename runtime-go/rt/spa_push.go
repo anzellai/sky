@@ -193,6 +193,7 @@ func subTopicToMsg(s subT, topic string) (any, bool) {
 	var found any
 	var walk func(s subT)
 	walk = func(s subT) {
+		StackGuard()
 		switch s.kind {
 		case "subscribeTopic":
 			if s.topic == topic && topic != "" {
@@ -245,6 +246,7 @@ func spaPushPayload(data []byte) any {
 }
 
 func spaPushValue(v any) any {
+	StackGuard()
 	switch x := v.(type) {
 	case json.Number:
 		f, err := x.Float64()

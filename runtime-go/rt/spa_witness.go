@@ -120,6 +120,7 @@ func spaLargestPow2Below(n int) int {
 // spaAuditPath is RFC 6962 PATH(m, D[n]): the sibling hashes from the leaf
 // up, the top-level sibling last.
 func spaAuditPath(m int, leaves [][32]byte) [][32]byte {
+	StackGuard()
 	n := len(leaves)
 	if n <= 1 {
 		return nil
@@ -134,6 +135,7 @@ func spaAuditPath(m int, leaves [][32]byte) [][32]byte {
 // spaFoldAudit recomputes the root of n leaves from leaf m's hash and its
 // audit path; ok is false when the path does not fit (m, n).
 func spaFoldAudit(m, n int, leaf [32]byte, path [][32]byte) ([32]byte, bool) {
+	StackGuard()
 	if n < 1 || m < 0 || m >= n {
 		return [32]byte{}, false
 	}

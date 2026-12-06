@@ -2285,7 +2285,7 @@ client sends the last 3 tags of each source the route checks, and no tag of a
 source it does not check. `BenchmarkSpaTrustRPC_P3` (5 signed values in, 5
 out, a membership witness into a 1,000-row signed list, and the request id
 claimed and committed: one record read and two compare-and-swaps): about
-31 µs on the memory store and about 93 µs on SQLite (the two writes are most
+33 µs on the memory store and about 95 µs on SQLite (the two writes are most
 of it), 134 bytes of answer tags, 890 bytes of trust data in the request. The
 context the three kernels of one RPC pass on is a compact text with the
 record body as raw bytes, and the tag MAC reuses a keyed HMAC from a pool.

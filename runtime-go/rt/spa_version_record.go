@@ -556,6 +556,7 @@ func (s *memoryStore) casPageVersion(key string, prev int64, body []byte, exp ti
 // dropOldestPageVersionLocked drops the record with the earliest expiry,
 // among keys (nil: all records). Caller holds s.mu.
 func (s *memoryStore) dropOldestPageVersionLocked(keys map[string]struct{}) {
+	StackGuard()
 	oldest, first := "", true
 	var at time.Time
 	visit := func(k string) {
@@ -707,6 +708,7 @@ var (
 // configured session store, else process memory: a record a replica does not
 // hold then reads as a miss, and a miss accepts any version the page was sent.
 func spaPageVersions(withSession bool) (spaPageVersionStore, error) {
+	StackGuard()
 	if withSession {
 		st, err := spaRevocationStore()
 		if err != nil {

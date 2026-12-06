@@ -164,6 +164,7 @@ var spaTrustSeedOnce sync.Once
 func spaTrustClientHeaders(url string) (token, tags string) {
 	StackGuard()
 	spaTrustSeedOnce.Do(func() {
+		StackGuard()
 		defer func() { _ = recover() }()
 		doc := js.Global().Get("document")
 		if !doc.Truthy() {
@@ -189,6 +190,7 @@ func spaTrustClientHeaders(url string) (token, tags string) {
 // old session. The answer was applied; nothing is lost. Guarded like the wire
 // reload, so a misbehaving server cannot loop the tab.
 func spaTrustReseed() {
+	StackGuard()
 	now := int64(js.Global().Get("Date").Call("now").Float())
 	last, _ := strconv.ParseInt(spaStorageGet("localStorage", spaWireReloadAtKey), 10, 64)
 	if !spaWireShouldReload(last, now) {

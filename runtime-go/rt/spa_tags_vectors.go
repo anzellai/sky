@@ -28,6 +28,7 @@ func SpaTagRootVectors() [][2]string {
 // spaRandomJSON builds a random JSON text from r (the wasm test builds the
 // same texts from the same seed).
 func spaRandomJSON(r *rand.Rand, depth int) string {
+	StackGuard()
 	switch k := r.Intn(7); {
 	case depth > 3 || k == 0:
 		return strconv.Itoa(r.Intn(2000) - 1000)

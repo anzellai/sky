@@ -105,6 +105,7 @@ type spaMember struct {
 
 // value appends the canonical form of the value at p.i to out.
 func (p *spaCanon) value(out []byte, depth int) ([]byte, error) {
+	StackGuard()
 	if depth > spaCanonMaxDepth || p.i >= len(p.b) {
 		return nil, errSpaRootInvalid
 	}
@@ -228,6 +229,7 @@ func (p *spaCanon) lit(out []byte, word string) ([]byte, error) {
 
 // number checks the JSON number grammar at p.i and moves past it.
 func (p *spaCanon) number() error {
+	StackGuard()
 	b, i := p.b, p.i
 	digits := func() int {
 		n := 0
@@ -340,6 +342,7 @@ func spaEmptyRoot() [32]byte { return sha256.Sum256([]byte{0x02}) }
 
 // spaMerkleRoot is the RFC 6962 tree hash over the leaf hashes.
 func spaMerkleRoot(leaves [][32]byte) [32]byte {
+	StackGuard()
 	switch len(leaves) {
 	case 0:
 		return spaEmptyRoot()
@@ -433,6 +436,7 @@ type spaTagInput struct {
 // spaTagMAC is HMAC-SHA256(key, message) truncated to spaTagLen bytes (see
 // the file comment for the message layout).
 func spaTagMAC(key []byte, in spaTagInput) [spaTagLen]byte {
+	StackGuard()
 	return spaTagMACWith(hmac.New(sha256.New, key), in)
 }
 
