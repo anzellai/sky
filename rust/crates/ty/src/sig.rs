@@ -520,6 +520,63 @@ impl World {
             .collect()
     }
 
+    /// A union variant's payload type for the Go-emission path
+    /// (`lower::collect_types`), with every alias that is not a closed record
+    /// expanded, as a record alias's field types are expanded.
+    ///
+    /// `qualified` is the payload as written (`variant_arg_types_qualified`,
+    /// requalified by the lowering), `resolved` the same payload resolved in
+    /// the declaring module `cur_mod` ([`World::variant_arg_types_resolved`]).
+    /// The two have one shape. Where `resolved` names a declared alias whose
+    /// body is not a closed record (`type alias Count = Int`, `type alias Pair a
+    /// = ( a, a )`, an alias of an alias, in this module or another), the
+    /// alias is expanded through [`World::expand_ty_in_module`], so the payload
+    /// lowers to the Go type of the body (`int`), never to the erased `any` an
+    /// unknown nominal lowers to. A closed record alias stays named: it is a
+    /// nominal (`Main_Item_R`). Every other node keeps `qualified`'s name, so a
+    /// union reference resolves exactly as before.
+    pub fn expand_variant_payload(&self, qualified: &Ty, resolved: &Ty, cur_mod: &str) -> Ty {
+        // One level per level of the tree it walks: grow the stack on demand.
+        base::ensure_stack(|| match (qualified, resolved) {
+            (_, Ty::App(rn, _))
+                if self
+                    .alias_by_mod
+                    .get(rn.as_str())
+                    .is_some_and(|def| !matches!(def.body, Ty::Record(_, None))) =>
+            {
+                self.expand_ty_in_module(resolved, cur_mod)
+            }
+            (Ty::App(qn, qargs), Ty::App(_, rargs)) if qargs.len() == rargs.len() => Ty::App(
+                qn.clone(),
+                qargs
+                    .iter()
+                    .zip(rargs)
+                    .map(|(q, r)| self.expand_variant_payload(q, r, cur_mod))
+                    .collect(),
+            ),
+            (Ty::Fun(qa, qb), Ty::Fun(ra, rb)) => Ty::Fun(
+                Box::new(self.expand_variant_payload(qa, ra, cur_mod)),
+                Box::new(self.expand_variant_payload(qb, rb, cur_mod)),
+            ),
+            (Ty::Tuple(qs), Ty::Tuple(rs)) if qs.len() == rs.len() => Ty::Tuple(
+                qs.iter()
+                    .zip(rs)
+                    .map(|(q, r)| self.expand_variant_payload(q, r, cur_mod))
+                    .collect(),
+            ),
+            (Ty::Record(qfs, qext), Ty::Record(rfs, _)) if qfs.len() == rfs.len() => Ty::Record(
+                qfs.iter()
+                    .zip(rfs)
+                    .map(|((qn, q), (_, r))| {
+                        (qn.clone(), self.expand_variant_payload(q, r, cur_mod))
+                    })
+                    .collect(),
+                qext.clone(),
+            ),
+            _ => qualified.clone(),
+        })
+    }
+
     /// The two module-qualified key sets, bundled for reference resolution.
     fn type_keys(&self) -> TypeKeys<'_> {
         TypeKeys {

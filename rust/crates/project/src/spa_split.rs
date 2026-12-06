@@ -544,6 +544,9 @@ enum FieldKind {
     MaybeLike,
     /// `Dict _ _` → `Dict.empty`.
     DictLike,
+    /// `Set _` → `Set.empty` (v0.33.0: `Codec.auto` reads a Set back by its
+    /// field's declared element type, `rt.SkySet[<elem>]`).
+    SetLike,
     /// A tuple → a tuple of each element's default.
     Tuple(Vec<FieldKind>),
     /// A record with no project record name of its own (an anonymous inline
@@ -560,8 +563,7 @@ enum FieldKind {
     Union(String),
     /// Any shape with no synthesisable default (a function, `Result`,
     /// `Secret`, `Decimal`, a type parameter, an opaque type, …) or none
-    /// `Codec.auto` can carry: an `Array` (the encodable check refuses it) and
-    /// a `Set` (written as a JSON array, but not read back).
+    /// `Codec.auto` can carry: an `Array` (the encodable check refuses it).
     /// Carries the surface rendering for the actionable error.
     Unsupported(String),
 }
@@ -1483,6 +1485,7 @@ impl<'a> CodecResolver<'a> {
             FieldKind::ListLike => "[]".to_string(),
             FieldKind::MaybeLike => "Nothing".to_string(),
             FieldKind::DictLike => "SpaDict_.empty".to_string(),
+            FieldKind::SetLike => "SpaSet_.empty".to_string(),
             FieldKind::Tuple(items) => {
                 let mut parts = Vec::with_capacity(items.len());
                 for k in items {
@@ -1546,7 +1549,7 @@ impl<'a> CodecResolver<'a> {
             }
             FieldKind::Unsupported(surface) => {
                 return Err(format!(
-                    "no auto-derivable blank for field `{field}` of `{owner}`: its type `{surface}` has no synthesisable default that `Codec.auto` can write and read back (a function, a type parameter, an opaque type, a `Set` or an `Array`). Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
+                    "no auto-derivable blank for field `{field}` of `{owner}`: its type `{surface}` has no synthesisable default that `Codec.auto` can write and read back (a function, a type parameter, an opaque type or an `Array`). Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
                 ))
             }
         })
@@ -2428,15 +2431,15 @@ fn codec_auto_unencodable(f: &ModelFieldTy, db: Option<&dyn ty::TyDb>) -> Option
         name.rsplit('.').next().unwrap_or(name)
     }
     // Find a provably un-round-trippable nominal ANYWHERE in the type — top
-    // level or nested inside List / Maybe / Dict / Tuple / a record field. Two
-    // shapes qualify, and only these two (Money / Decimal / Dict / Maybe / List /
-    // Time.Posix / data-carrying ADTs all round-trip, covered by
-    // codec_auto_test.go — flagging one would be a false positive on a shipping
-    // app):
+    // level or nested inside List / Maybe / Dict / Tuple / a record field. One
+    // shape qualifies (Money / Decimal / Dict / Set / Maybe / List / Time.Posix
+    // / data-carrying ADTs all round-trip, covered by codec_auto_test.go and
+    // codec_auto_set_test.go — flagging one would be a false positive on a
+    // shipping app):
     //   * "Secret" — rt.Secret redacts itself in every JSON path.
-    //   * "Set" — it has no goty arm, so a Set field erases to Go `any`; the
-    //     encode side emits an array but `Codec.auto`'s decode has no `Set` arm
-    //     and errors ("cannot decode kind interface").
+    // A `Set` was the second until v0.33.0: its Go slot is `any` and the
+    // decode had no `Set` arm. The field's declared type now names the element
+    // (`rt.SkySet[<elem>]`) and `Codec.auto` reads the Set back by it.
     // A Std.Crypto secret key or protocol state (v0.27.0): each redacts
     // itself in every JSON path, like `Secret`. `SecretKey` is matched on its
     // tail (Std.Crypto.Sign / Std.Crypto.Kx); the protocol states by their
@@ -2477,9 +2480,6 @@ fn codec_auto_unencodable(f: &ModelFieldTy, db: Option<&dyn ty::TyDb>) -> Option
                 if let Some(kind) = resolved_kind(name.as_str()) {
                     return Some(kind);
                 }
-                if tail(name.as_str()) == "Set" {
-                    return Some("Set");
-                }
                 args.iter().find_map(scan)
             }
             ty::Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| scan(t)),
@@ -2492,16 +2492,11 @@ fn codec_auto_unencodable(f: &ModelFieldTy, db: Option<&dyn ty::TyDb>) -> Option
         if kind == "SecretKey" {
             return "a Std.Crypto secret key or protocol state (`SecretKey`, `Noise.Handshake`, `Noise.Transport`, `Cpace.Pending`) holds secret key material and redacts itself in every JSON path, so the first paint would embed a redacted value the client decodes wrong — and a secret key must never be embedded in client-readable HTML. Keep it server-side (out of the client model).".to_string();
         }
-        if kind == "Secret" {
-            "`Secret` redacts itself in every JSON path (rt.Secret.MarshalJSON), so the first paint would embed a redacted/empty value and the client would decode it back wrong — a silent SSR-embed vs client-decode divergence — and a secret must never be embedded in client-readable HTML. Keep the secret server-side (out of the client model), or model a non-secret handle the client can safely carry.".to_string()
-        } else {
-            "`Set a` has no Go representation of its own — it erases to `any`. The SSR embed encodes it as a JSON array, but `Codec.auto`'s client decode has no `Set` arm and fails (\"cannot decode kind interface\"), so the first paint falls back to `init` (empty) while Sky.Live renders the Set. Model the field as a `List a` (dedup in `update`), which round-trips.".to_string()
-        }
+        "`Secret` redacts itself in every JSON path (rt.Secret.MarshalJSON), so the first paint would embed a redacted/empty value and the client would decode it back wrong — a silent SSR-embed vs client-decode divergence — and a secret must never be embedded in client-readable HTML. Keep the secret server-side (out of the client model), or model a non-secret handle the client can safely carry.".to_string()
     };
     // The shared `Encodable` rule (B-1): the checker and the split agree on
     // which types encode (a function, a `Secret`, a crypto key, a runtime
-    // handle, ...). `Set` is the split's own extra case below: it encodes, but
-    // the first-paint decode has no `Set` arm.
+    // handle, ...).
     if let (Some(t), Some(db)) = (&f.ty, db) {
         if let Some(bad) = ty::encodable::check(t, db) {
             return Some((f.ty_name.clone(), bad.message()));
@@ -2525,7 +2520,6 @@ fn codec_auto_unencodable(f: &ModelFieldTy, db: Option<&dyn ty::TyDb>) -> Option
             }
             match tail(tok) {
                 "Secret" => return Some((f.ty_name.clone(), why("Secret"))),
-                "Set" => return Some((f.ty_name.clone(), why("Set"))),
                 _ => {}
             }
         }
@@ -4499,6 +4493,7 @@ pub(crate) const RESERVED_ALIASES: &[(&str, &str)] = &[
     ("SpaFile_", "Sky.Core.File"),
     ("SpaList_", "Sky.Core.List"),
     ("SpaDict_", "Sky.Core.Dict"),
+    ("SpaSet_", "Sky.Core.Set"),
     ("SpaMaybe_", "Sky.Core.Maybe"),
     ("SpaResult_", "Sky.Core.Result"),
     ("SpaString_", "Sky.Core.String"),
@@ -9284,6 +9279,7 @@ fn classify_field_kind_at(
                     ("List", 1) => Some(FieldKind::ListLike),
                     ("Maybe", 1) => Some(FieldKind::MaybeLike),
                     ("Dict", 2) => Some(FieldKind::DictLike),
+                    ("Set", 1) => Some(FieldKind::SetLike),
                     _ => None,
                 };
                 if let Some(kind) = kind {
@@ -16796,20 +16792,18 @@ mod fix7_tests {
     }
 
     // Fix 7 — the SSR model embed round-trips the whole model through
-    // `Codec.auto`. Two shapes provably cannot survive it and MUST be flagged at
-    // build time, ANYWHERE in a field's type (top level or nested):
-    //   * `Secret` — rt.Secret redacts itself in every JSON path.
-    //   * `Set a` — no goty arm, so it erases to `any`; the decode side has no
-    //     `Set` arm and errors ("cannot decode kind interface").
-    // Types the runtime codec DOES round-trip (Int / String / List / Maybe /
-    // Money / Decimal / Dict, per codec_auto_test.go) must NOT be flagged — that
-    // would be a false positive on a working app.
+    // `Codec.auto`. A `Secret` provably cannot survive it and MUST be flagged at
+    // build time, ANYWHERE in a field's type (top level or nested): rt.Secret
+    // redacts itself in every JSON path. Types the runtime codec DOES round-trip
+    // (Int / String / List / Maybe / Money / Decimal / Dict, per
+    // codec_auto_test.go, and Set since v0.33.0, per codec_auto_set_test.go)
+    // must NOT be flagged — that would be a false positive on a working app.
     //
     // RED before the fix: the detector matched only a TOP-LEVEL `Secret` tail, so
-    // a `Set` field and a nested `Secret` (`Maybe Secret`, a record field) both
-    // slipped through and degraded silently at runtime.
+    // a nested `Secret` (`Maybe Secret`, a record field) slipped through and
+    // degraded silently at runtime.
     #[test]
-    fn secret_and_set_are_flagged_others_are_not() {
+    fn secret_is_flagged_set_and_others_are_not() {
         let flagged = |f: &ModelFieldTy| codec_auto_unencodable(f, None).is_some();
         let reason = |f: &ModelFieldTy| {
             codec_auto_unencodable(f, None)
@@ -16830,19 +16824,15 @@ mod fix7_tests {
         )));
         assert!(flagged(&field("token", "Secret", None)));
 
-        // Set — top-level and via the surface fallback. Judge finding 2.
+        // Set — round-trips since v0.33.0 (the declared type names the
+        // element, codec_auto_set.go): not flagged, resolved or by surface.
         let set = field(
             "tags",
             "Set String",
             Some(ty::Ty::app("Set", vec![ty::Ty::app("String", vec![])])),
         );
-        assert!(flagged(&set));
-        assert!(
-            reason(&set).contains("Set"),
-            "Set reason must name Set: {}",
-            reason(&set)
-        );
-        assert!(flagged(&field("tags", "Set String", None)));
+        assert!(!flagged(&set), "a Set round-trips: {}", reason(&set));
+        assert!(!flagged(&field("tags", "Set String", None)));
 
         // Nested Secret — inside Maybe, inside List, inside a record field.
         assert!(flagged(&field(
@@ -16899,8 +16889,8 @@ mod fix7_tests {
             Some(ty::Ty::app("Std.Crypto.Sign.PublicKey", vec![]))
         )));
 
-        // Nested Set — inside Maybe.
-        assert!(flagged(&field(
+        // Nested Set — inside Maybe: round-trips too.
+        assert!(!flagged(&field(
             "m",
             "Maybe (Set Int)",
             Some(ty::Ty::app(

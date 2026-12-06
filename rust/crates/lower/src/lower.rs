@@ -2031,9 +2031,22 @@ fn collect_types(
                         // declaring module name, so a cross-module variant field
                         // (`CounterMsg Counter.Msg`) resolves to `Counter_Msg` in
                         // `sky_ty_to_go`, distinct from a same-module `Msg`.
+                        //
+                        // Then expand each alias that is not a closed record
+                        // (`type alias Count = Int`), as a record alias's field
+                        // types are expanded below: `Rect Count` lowers to an
+                        // `int` payload, never to the `any` an unknown nominal
+                        // erases to (which `Codec.auto` could not read back).
+                        let resolved =
+                            world.variant_arg_types_resolved(db.as_sky_db(), m, var.syntax());
                         let arg_tys: Vec<Ty> = ty::variant_arg_types_qualified(var.syntax())
                             .iter()
                             .map(|t| requalify_ty(t, &requal))
+                            .enumerate()
+                            .map(|(i, t)| match resolved.get(i) {
+                                Some(r) => world.expand_variant_payload(&t, r, &mname),
+                                None => t,
+                            })
                             .collect();
                         if !arg_tys.is_empty() {
                             all_nullary = false;
@@ -12501,6 +12514,8 @@ fn render_goty(t: &GoTy) -> String {
             GoTy::Bare(p) => p.go_name().to_string(),
             GoTy::Unit => "struct{}".to_string(),
             GoTy::Any => "any".to_string(),
+            // A Set's declared type names its element; its Go type is `any`.
+            GoTy::Named(n, _) if n == crate::ir::SET_DECLARED => "any".to_string(),
             GoTy::Named(n, args) if args.is_empty() => n.clone(),
             GoTy::Named(n, args) => {
                 let a: Vec<String> = args.iter().map(render_goty).collect();

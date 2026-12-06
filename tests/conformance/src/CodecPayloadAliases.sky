@@ -1,0 +1,15 @@
+module CodecPayloadAliases exposing (Count, Label, Pair, Score)
+
+-- Aliases declared in another module than the custom type whose payload
+-- uses them (CodecSetAndAliasPayloadConformanceTest).
+type alias Count =
+    Int
+
+type alias Score =
+    Count
+
+type alias Label =
+    String
+
+type alias Pair a =
+    ( a, a )

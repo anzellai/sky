@@ -257,7 +257,7 @@ fn web_app_refuses_a_secret_model_field_the_ssr_embed_would_expose() {
 // Mirrors SECRET_MODEL_APP exactly (so the SSR model embed IS emitted — a
 // server branch makes emit_ssr true), swapping the un-round-trippable field
 // from `token : Secret` to `tags : Set String`. This isolates the Set field as
-// the only variable.
+// the only variable (a Set round-trips since v0.33.0).
 const SET_MODEL_APP: &str = r#"module Main exposing (main)
 
 import Sky.Core.Prelude exposing (..)
@@ -527,19 +527,20 @@ fn web_app_without_rpc_error_keeps_the_floor() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Fix 7 completeness (Judge finding 2) — a `Set` model field ALSO cannot
-/// round-trip the SSR embed: it erases to Go `any`, so the client decode fails
-/// ("cannot decode kind interface") and the first paint falls back to `init`
-/// while Sky.Live renders the Set. It must be caught at BUILD time, not left to
-/// degrade at runtime. RED before the fix: the detector matched only a
-/// top-level `Secret` tail, so a Set field slipped through silently.
+/// A `Set` model field round-trips the SSR embed (v0.33.0). Before, its Go
+/// slot was `any` and the client decode had no `Set` arm ("cannot decode kind
+/// interface"), so the build warned and the first paint fell back to `init`.
+/// The field's declared type now names the element (`rt.SkySet[string]`) and
+/// `Codec.auto` reads the Set back by it (runtime-go/rt/codec_auto_set.go), so
+/// the build gives no warning for it.
 ///
 /// Heavy full web:app build — #[ignore]d for the T1 budget; nightly via
 /// `--ignored`. Per-commit coverage of the detector is the fast unit test
-/// `secret_and_set_are_flagged_others_are_not` in crates/project/src/spa_split.rs.
-#[ignore = "heavy web:app build; nightly via --ignored; per-commit leg: project spa_split secret_and_set_are_flagged_others_are_not"]
+/// `secret_is_flagged_set_and_others_are_not` in crates/project/src/spa_split.rs,
+/// and of the read-back `TestCodecAutoReadsBackASetField` in runtime-go/rt.
+#[ignore = "heavy web:app build; nightly via --ignored; per-commit leg: project spa_split secret_is_flagged_set_and_others_are_not"]
 #[test]
-fn web_app_warns_on_a_set_model_field_the_ssr_embed_cannot_round_trip() {
+fn web_app_builds_a_set_model_field_without_a_round_trip_warning() {
     if !required(Need::Go, have_go()) {
         return;
     }
@@ -556,8 +557,12 @@ fn web_app_warns_on_a_set_model_field_the_ssr_embed_cannot_round_trip() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        log.contains("warning [sky.spa]") && log.contains("`tags`") && log.contains("Set"),
-        "web:app build must warn about the Set model field the SSR embed cannot round-trip:\n{log}"
+        out.status.success(),
+        "web:app build with a Set model field must succeed:\n{log}"
+    );
+    assert!(
+        !(log.contains("warning [sky.spa]") && log.contains("`tags`")),
+        "a Set model field round-trips the SSR embed, so the build must not warn about it:\n{log}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

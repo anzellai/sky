@@ -1028,18 +1028,21 @@ code only. Read the breaking changes below before you upgrade, and see
   its chain ran, so the continuation's write was lost with no error. The
   example now names its arms in `App.withPublicRpc`, because it has no
   sign-in.
-- **Fixed: a follow-up Msg whose payload record holds an alias of `Int` or a
-  `Dict` crosses to the client.** The split writes a default value for each
-  field of a wire record's `Codec.auto` blank, and it had none for an alias
-  (`type alias Count = Int`) or a `Dict` ("no synthesisable default"). The
+- **Fixed: a follow-up Msg whose payload record holds an alias of `Int`, a
+  `Dict` or a `Set` crosses to the client.** The split writes a default value
+  for each field of a wire record's `Codec.auto` blank, and it had none for an
+  alias (`type alias Count = Int`), a `Dict` or a `Set` ("no synthesisable
+  default"). The
   record then had no wire codec: the follow-up ran on the server inside the
   RPC, or the backend dropped it when the split could not read the command.
   An alias now takes the default of the type it stands for (through every
-  alias and module), and a `Dict`, a `Char`, a tuple, an anonymous record
-  field, an alias of a record alias and a union with no nullary constructor
-  have one too (docs/skyspa/auto-split.md §29.1). A field with no default
-  (a function, an opaque type, a `Set`, an `Array`) is still refused with an
-  error that names the field, its type and the `Codec` binding to write.
+  alias and module), and a `Dict`, a `Set` (`Set.empty`), a `Char`, a tuple,
+  an anonymous record field, an alias of a record alias and a union with no
+  nullary constructor have one too (docs/skyspa/auto-split.md §29.1). A field
+  with no default (a function, an opaque type, an `Array`) is still refused
+  with an error that names the field, its type and the `Codec` binding to
+  write. A `Set` model field round-trips the first-paint embed, so a
+  `web:app` build no longer warns about one.
 
 ### Auth and crypto
 
@@ -1489,6 +1492,27 @@ code only. Read the breaking changes below before you upgrade, and see
 
 ### Fixed
 
+- **`Codec.auto` reads a `Set` field back.** It wrote a `Set` as a JSON array
+  but could not read it ("Codec.auto: cannot decode kind interface"), so a
+  record with a `Set` field never read back, in `Codec.fromJson`, a
+  `Std.Db.Store` row and the Sky.Spa wire. A Set is `any` in the generated
+  Go, so the field's `sky:` tag now names the element (`rt.SkySet[int]` for a
+  `Set Int`), also on a custom type's payload, and each element
+  is written and read by it: an `Int`, `Float`, `String`, `Char`, a tuple or a
+  `List` of them. A `Store.fromCodec` of such a record no longer reports a
+  builder problem for the field.
+- **A custom type's payload of an alias type reads back.** A constructor
+  argument whose type is an alias (`type alias Count = Int`, `type Shape =
+  Rect Count Item`) lowered to Go `any`, where `Rect Int Item` lowered to
+  `int`. The payload types were not expanded through aliases, as a record's
+  field types are. `Codec.auto` could not read the variant back ("cannot
+  decode kind interface (in the variant Rect)"), and each read of the payload
+  in a `case` paid a runtime narrowing. The payload now has the Go type of
+  the alias body, through an alias of an alias, a parameterised alias and an
+  alias of another module. A closed record alias stays its named struct.
+- **Two equal Sets are equal.** `==` compared the trie a Set is held in, so
+  `Set.fromList [ 3, 1, 2 ] == Set.insert 2 (Set.fromList [ 1, 3 ])` was
+  `False`. It now compares the elements.
 - **Build memory grows linearly with the size of the app (#350).** The type
   checker and the lowerer kept one copy of a large type (such as the `Model`
   record) for each signature, each use and each def that named it, so the

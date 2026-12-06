@@ -2183,27 +2183,37 @@ split writes one default for each field, from the field's declared type:
 | Field type | Default |
 |---|---|
 | `String`, `Int`, `Float`, `Bool`, `Char`, `()` | `""`, `0`, `0.0`, `False`, `' '`, `()` |
-| `List a`, `Maybe a`, `Dict k v` | `[]`, `Nothing`, `Dict.empty` |
+| `List a`, `Maybe a`, `Dict k v`, `Set a` | `[]`, `Nothing`, `Dict.empty`, `Set.empty` |
 | a tuple | a tuple of the defaults of its elements |
 | a record alias, a field of an anonymous record type | a record of the defaults of its fields |
 | a union | its first constructor with no arguments, else its first constructor whose arguments all have a default, applied to them |
 | an alias (`type alias Count = Int`) | the default of the type the alias stands for, through every alias and module |
 
-Before v0.33.0 a field of an alias of `Int` and a `Dict` field had no default
-("no synthesisable default"). A follow-up Msg whose payload record held one
-had no wire codec: it ran on the server inside the RPC that sent it, or, when
-the split could not read the command, the backend dropped it.
+Before v0.33.0 a field of an alias of `Int`, a `Dict` field and a `Set` field
+had no default ("no synthesisable default"). A follow-up Msg whose payload
+record held one had no wire codec: it ran on the server inside the RPC that
+sent it, or, when the split could not read the command, the backend dropped
+it.
+
+A `Set` field crosses because `Codec.auto` now reads a Set back. A Set is
+`any` in the generated Go, so the field's `sky:` tag names the element
+(`rt.SkySet[string]`), and the reader reads each element by it. The same tag
+lets a `Set` model field round-trip the first-paint embed, so the build no
+longer warns about one. A union payload of an alias type (`Rect Count Item`,
+`type alias Count = Int`) now has the Go type of the alias body (`int`), as a
+record field of an alias type has. It was `any`, and `Codec.auto` could not
+read the variant back.
 
 A field with no default that `Codec.auto` can write and read back is still
 refused, and the error names the field, its type and the fix (a `Codec <T>`
-binding for the record): a function, a type parameter, an opaque type, a
-`Set` (`Codec.auto` writes it but cannot read it back) and an `Array` (the
-encodable check refuses it).
+binding for the record): a function, a type parameter, an opaque type and an
+`Array` (the encodable check refuses it).
 
 Tests: the fixture `spa-followup-payload-defaults`, driven by the
 `spa_split_flow.rs` test
 `a_follow_up_payload_of_int_aliases_and_a_dict_crosses_to_the_client`, which
-builds both legs and reads each follow-up and its fields from the RPC answers.
+builds both legs and reads each follow-up and its fields from the RPC answers
+(a `Set` field and union payloads of alias types among them).
 
 
 ## 30. Signed values: the server checks what it sent you (v0.33.0)

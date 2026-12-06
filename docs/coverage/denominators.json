@@ -39,10 +39,10 @@
   "tests": {
     "_note": "a CASE is one `Test.test` leaf. An ASSERTION is one call to Test.{equal,notEqual,ok,err,expectErrorKind,isTrue,isFalse,fail}. `Test.pass` is VACUOUS and excluded from `assertions`; `assertion_calls_incl_pass` is the looser reading, reported so the two are never confused.",
     "conformance": {
-      "assertion_calls_incl_pass": 2271,
-      "assertions": 2265,
+      "assertion_calls_incl_pass": 2283,
+      "assertions": 2277,
       "by_assertion_fn": {
-        "equal": 1826,
+        "equal": 1838,
         "err": 134,
         "expectErrorKind": 62,
         "fail": 44,
@@ -51,7 +51,7 @@
         "notEqual": 24,
         "ok": 16
       },
-      "cases": 2351,
+      "cases": 2363,
       "vacuous_pass": 6
     },
     "examples": {

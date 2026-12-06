@@ -3161,6 +3161,15 @@ func deepEq(a, b any) bool {
 			return arraysEqual(x.t, y.t)
 		}
 	}
+	// Two Sets are equal when they hold the same elements. A Set's trie (its
+	// unexported field) is not part of the value: reflect.DeepEqual below
+	// compared it, so `Set.fromList [ 3, 1, 2 ] == Set.insert 2 (Set.fromList
+	// [ 1, 3 ])` answered False (v0.33.0).
+	if x, ok := a.(SkySet); ok {
+		if y, ok := b.(SkySet); ok {
+			return dictsEqual(x.items, y.items)
+		}
+	}
 	// Two Dicts are equal when they hold the same keys with equal values:
 	// the structure (flat or trie, entry order) is not part of the value.
 	if x, ok := a.(skyDictAny); ok {

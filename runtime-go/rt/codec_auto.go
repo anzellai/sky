@@ -181,6 +181,17 @@ func codecAutoEncodeValAt(rv reflect.Value, snake bool, snapshot *codecEnumRegis
 			// data-carrying encoding, which previously did not round-trip at all.)
 			obj := jsonOrderedObject{keys: []string{"tag"}, vals: []any{name}}
 			for i, f := range fields {
+				// A payload field that holds a Set is written by its declared
+				// type, which names the element (codec_auto_set.go).
+				if declared := codecVariantFieldDeclared(rv, i, len(fields)); strings.Contains(declared, "rt.SkySet[") {
+					ev, err := codecAutoEncodeTypedAt(rv.Field(i), declared, snake, snapshot)
+					if err != nil {
+						return nil, err
+					}
+					obj.keys = append(obj.keys, fmt.Sprintf("v%d", i))
+					obj.vals = append(obj.vals, ev)
+					continue
+				}
 				ev, err := codecAutoEncodeValAt(reflect.ValueOf(f), snake, snapshot)
 				if err != nil {
 					return nil, err
@@ -513,6 +524,12 @@ func codecAutoEncodeTypedMemoAt(rv reflect.Value, declaredType string, snake boo
 		return codecI18nEncode(rv, owner)
 	}
 	if declaredType != "" {
+		// A Set: each element by its declared type (codec_auto_set.go).
+		if elem, ok := codecDeclaredSet(declaredType); ok {
+			if set, ok := codecSkySetOf(rv); ok {
+				return codecAutoEncodeSetAt(set, elem, snake, snapshot)
+			}
+		}
 		if _, val, ok := codecDeclaredDict(declaredType); ok && rv.IsValid() && rv.CanInterface() {
 			if d, ok := rv.Interface().(skyDictAny); ok {
 				return codecAutoEncodeDictAt(d, val, snake, snapshot)
@@ -549,9 +566,15 @@ func codecAutoEncodeTypedMemoAt(rv reflect.Value, declaredType string, snake boo
 			}
 		}
 		if codecAutoEnumRegisteredAt(declaredType, snapshot) {
-			switch rv.Kind() {
+			// An enum in an `any` slot (an element of a tuple read back
+			// into a Set) is written by its name too.
+			ev := rv
+			for ev.IsValid() && ev.Kind() == reflect.Interface && !ev.IsNil() {
+				ev = ev.Elem()
+			}
+			switch ev.Kind() {
 			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-				if name, ok := codecAutoEnumNameAt(declaredType, int(rv.Int()), snapshot); ok {
+				if name, ok := codecAutoEnumNameAt(declaredType, int(ev.Int()), snapshot); ok {
 					return name, nil
 				}
 			}
@@ -919,6 +942,17 @@ func codecAutoDecodeTypedW(gt reflect.Type, declaredType string, raw any, snake 
 	if codecHandleDeclared(declaredType) {
 		return reflect.Value{}, codecUndecodableError("the runtime handle " + declaredType)
 	}
+	if declaredType != "" && gt.Kind() == reflect.Interface && gt.NumMethod() == 0 {
+		// A Set, whose Go slot is `any`: each element by its declared type.
+		if elem, ok := codecDeclaredSet(declaredType); ok {
+			return codecAutoDecodeSet(gt, elem, raw, snake)
+		}
+		// Another `any` slot whose declared type names the value (an element
+		// of a tuple read back into a Set) is read by that type.
+		if v, handled, err := codecAutoDecodeDeclaredAny(gt, declaredType, raw, snake); handled {
+			return v, err
+		}
+	}
 	if declaredType != "" {
 		if isRegisteredEnum(declaredType) {
 			switch gt.Kind() {
@@ -1242,7 +1276,15 @@ func codecAutoDecodeVariant(gt reflect.Type, raw any, snake bool) (reflect.Value
 			if !present && !isSkyMaybeType(f.Type) {
 				return reflect.Value{}, fmt.Errorf("Codec.auto: the variant %s has no %q", tag, key)
 			}
-			fv, err := codecAutoDecodeValW(f.Type, v, snake, reflect.Value{})
+			var fv reflect.Value
+			var err error
+			if declared := skyTagType(f); strings.Contains(declared, "rt.SkySet[") {
+				// A payload field that holds a Set is read by its declared
+				// type, which names the element (codec_auto_set.go).
+				fv, err = codecAutoDecodeTypedW(f.Type, declared, v, snake, reflect.Value{})
+			} else {
+				fv, err = codecAutoDecodeValW(f.Type, v, snake, reflect.Value{})
+			}
 			if err != nil {
 				return reflect.Value{}, fmt.Errorf("%v (in the variant %s)", err, tag)
 			}
@@ -1351,7 +1393,7 @@ func Codec_autoCols(snakeArg, witness any) any {
 		if p := codecAutoNestedDuplicateKey(f.Type, snake, 0, map[reflect.Type]bool{}); p != "" {
 			kind += "|problem=" + strings.ReplaceAll(p, "|", "/") + " (in the field \"" + skyTagName(f) + "\")"
 		}
-		if p := codecAutoBlankProblem(f.Type, wv.Field(i), 0); p != "" {
+		if p := codecAutoBlankProblemDeclared(f.Type, skyTagType(f), wv.Field(i), 0); p != "" {
 			kind += "|problem=Codec.auto: the field \"" + skyTagName(f) + "\" cannot be read back: " + strings.ReplaceAll(p, "|", "/")
 		}
 		key := skyColKey(f, snake)

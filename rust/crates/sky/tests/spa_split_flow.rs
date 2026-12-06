@@ -11892,12 +11892,13 @@ fn a_follow_up_also_reached_by_a_server_chain_crosses_and_the_write_applies() {
 /// command) and `GotVia` (sent back by a command the split cannot read) carry
 /// a record whose `Codec.auto` codec needs a default for every field: aliases
 /// of `Int` (one through a second alias, one from another module), a `Dict`,
-/// a `Char`, a tuple, an anonymous record, an alias of a record alias and a
-/// union with no nullary constructor. Before v0.33.0 the split had no default
-/// for an `Int` alias or a `Dict` ("no synthesisable default"), so the record
-/// had no wire codec: `Got` ran on the server inside the RPC and `GotVia` was
-/// dropped. Now both cross to the client, and each RPC answer carries the
-/// follow-up with every field. Go-gated.
+/// a `Set`, a `Char`, a tuple, an anonymous record, an alias of a record alias
+/// and a union with no nullary constructor whose payloads are aliases. Before
+/// v0.33.0 the split had no default for an `Int` alias, a `Dict` or a `Set`
+/// ("no synthesisable default"), so the record had no wire codec: `Got` ran on
+/// the server inside the RPC and `GotVia` was dropped. A payload of an alias
+/// type lowered to Go `any` and did not read back. Now both cross to the
+/// client, and each RPC answer carries the follow-up with every field. Go-gated.
 #[test]
 #[cfg(unix)]
 fn a_follow_up_payload_of_int_aliases_and_a_dict_crosses_to_the_client() {
@@ -11922,6 +11923,7 @@ fn a_follow_up_payload_of_int_aliases_and_a_dict_crosses_to_the_client() {
         "total = 0",
         "level = 0",
         "counts = SpaDict_.empty",
+        "tags = SpaSet_.empty",
         "letter = ' '",
         "pair = ( 0, \"\" )",
         "shape = (Circle 0.0)",
@@ -11959,6 +11961,9 @@ fn a_follow_up_payload_of_int_aliases_and_a_dict_crosses_to_the_client() {
             "\"total\":4",
             "\"level\":5",
             "\"counts\":{\"k\":6}",
+            "\"tags\":[\"a\",\"b\"]",
+            "\"shape\":{\"tag\":\"Rect\",\"v0\":14",
+            "\"ranked\":{\"tag\":\"Ranked\",\"v0\":18}",
             "\"tier\":\"Pro\"",
             "\"pos\":{\"x\":16,\"y\":17}",
         ] {

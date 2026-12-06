@@ -7686,6 +7686,11 @@
         "class": "Falsified",
         "evidence": [
           {
+            "by": "flow:spa_split_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "flow:stdlib_type_name_capture_flow (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -26596,12 +26601,12 @@
       "db_drivers": [],
       "gate": null,
       "id": "flow:spa_split_flow",
-      "modules_imported": 46,
+      "modules_imported": 47,
       "path": "rust/crates/sky/tests/spa_split_flow.rs",
-      "refs_generous": 225,
-      "refs_qualified": 210,
+      "refs_generous": 228,
+      "refs_qualified": 213,
       "role": "FlowTest",
-      "sky_files": 181,
+      "sky_files": 183,
       "sky_toml_sections": []
     },
     {

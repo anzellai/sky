@@ -30,6 +30,9 @@ func JsonUnmarshal(data []byte, v any) error {
 // contain those struct types.
 func GobRegister(value any) {
 	gob.Register(value)
+	// A generated enum: Codec.auto reads a Set element of it back as its
+	// own Go type (codec_auto_set.go).
+	codecRecordEnumGoType(value)
 }
 
 // AdtVariantFactory constructs a typed Sky ADT variant value from

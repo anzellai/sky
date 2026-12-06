@@ -6,16 +6,18 @@ module Main exposing (main)
 -- the client. `Got` carries `Summary`, whose `Codec.auto` codec needs a blank
 -- value for every field. Before v0.33.0 the split had no default for an alias
 -- of `Int` (`Count`, the alias chain `Total`, `Level` from another module)
--- nor for a `Dict`, so `Summary` had no wire codec. `Got` then ran on the
--- server inside the `Fetch` RPC, and `GotVia`, the follow-up of `FetchVia`
--- (a command the split cannot read), was dropped with a "no synthesisable
--- default" warning.
+-- nor for a `Dict` or a `Set`, so `Summary` had no wire codec. `Got` then
+-- ran on the server inside the `Fetch` RPC, and `GotVia`, the follow-up of
+-- `FetchVia` (a command the split cannot read), was dropped with a "no
+-- synthesisable default" warning. `Shape`'s payloads of alias types (`Count`,
+-- `Level`) lowered to Go `any`, which Codec.auto could not read back.
 
 import Sky.Core.Dict as Dict exposing (Dict)
 import Sky.Core.Error exposing (Error)
 import Sky.Core.File as File
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Result as Result
+import Sky.Core.Set as Set exposing (Set)
 import Sky.Core.String as String
 import Sky.Core.Task as Task
 import Std.App as App
@@ -38,16 +40,19 @@ type alias Item =
 type alias Entry =
     Item
 
--- No nullary constructor: the blank takes `Circle 0.0`.
+-- No nullary constructor: the blank takes `Circle 0.0`. `Rect` and `Ranked`
+-- carry alias payloads (this module's `Count`, `Level` from Types).
 type Shape
     = Circle Float
-    | Rect Int Item
+    | Rect Count Item
+    | Ranked Level
 
 type alias Summary =
     { count : Count
     , total : Total
     , level : Level
     , counts : Dict String Int
+    , tags : Set String
     , tier : Tier
     , name : String
     , ratio : Float
@@ -59,6 +64,7 @@ type alias Summary =
     , item : Item
     , entry : Entry
     , shape : Shape
+    , ranked : Shape
     , pos : { x : Int, y : Count }
     }
 
@@ -91,6 +97,7 @@ summarise s =
     , total = 4
     , level = 5
     , counts = Dict.fromList [ ( "k", 6 ) ]
+    , tags = Set.fromList [ "b", "a" ]
     , tier = Pro
     , name = String.left 4 s
     , ratio = 1.5
@@ -102,6 +109,7 @@ summarise s =
     , item = { id = 12, title = "j" }
     , entry = { id = 13, title = "k" }
     , shape = Rect 14 { id = 15, title = "r" }
+    , ranked = Ranked 18
     , pos = { x = 16, y = 17 }
     }
 
@@ -127,7 +135,9 @@ update msg model =
         Got (Ok s) ->
             ( { model
                   | seen =
-                      s.count + s.total + s.level + Dict.size s.counts + s.pos.y
+                      s.count + s.total + s.level + Dict.size s.counts
+                          + Set.size s.tags
+                          + s.pos.y
               }
             , Cmd.none
             )
