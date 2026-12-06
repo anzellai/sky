@@ -5,7 +5,8 @@
 //! `withCsp`, `withFrameAncestors`, `withConsoleEmbedOrigin`, `withSession`,
 //! `withPublicRpc`, `withClientInput`, `withRpcErrorDetail`, `withEventRate`,
 //! `withMaxSessions`, `withRecursionLimit`), each with a value no default
-//! has. It is built twice with the test-only runtime file
+//! has. `withPublicRpc` and `withClientInput` are deprecated no-ops since
+//! v0.33.0 (`[W1105]`): the test checks that they install nothing. It is built twice with the test-only runtime file
 //! `runtime-go/rt/app_security_config_dump.go` (build tag `sky_security_dump`,
 //! passed through `GOFLAGS`, which `sky build` keeps): once for `--target
 //! web` (Sky.Live) and once for `--target web:app` (the Sky.Spa split, whose
@@ -257,14 +258,10 @@ fn assert_every_builder(json: &str, target: &str) {
         r#""ConsoleEmbedOrigin": "https://ops.example.com""#,
         r#""Session": "user""#,
         r#""SessionSet": true"#,
-        r#""PublicRpc": [
-    "Save",
-    "Picked"
-  ]"#,
-        r#""ClientInput": [
-    "Save",
-    "Picked"
-  ]"#,
+        // Deprecated no-ops since v0.33.0 (W1105): the fixture still calls
+        // them, and they install nothing.
+        r#""PublicRpcSet": false"#,
+        r#""ClientInputSet": false"#,
         r#""RpcErrorDetail": true"#,
         r#""EventRatePerSecond": 21"#,
         r#""EventRateBurst": 61"#,
