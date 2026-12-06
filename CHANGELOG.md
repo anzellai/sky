@@ -827,7 +827,12 @@ code only. Read the breaking changes below before you upgrade, and see
   postgres, redis; read with the sign-out check in one round trip), and
   refuses a forged value (400), a stale one (409), a bad token (409, the
   page loads again). The wasm client keeps the token and tags in memory
-  only. A signed field always takes the seed on a full load. An answer that
+  only. On a full load the client offers the signed values it stored, once
+  (`POST /_rpc/__spaCarry`, with the token of the page that stored them), and
+  the server carries a value to the new page only when it is the current
+  value in the old page's version record (same session, token under 24
+  hours): a basket a server arm filled survives a reload, as on Sky.Live,
+  and an edited, replaced or other session's value takes the seed. An answer that
   signs the visitor in or out asks the page to load again
   (`X-Sky-Status: reseed`). The trust report ends with the enforced fields
   and why any other signed field is not enforced yet. `sky fuzz --forge`

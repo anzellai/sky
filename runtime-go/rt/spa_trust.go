@@ -53,6 +53,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"net/textproto"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -658,6 +659,7 @@ func Spa_trustClaim(ctxText any) any {
 }
 
 func spaTrustClaimAt(ctx spaTrustCtx, route string, now time.Time) (any, spaTrustCtx) {
+	StackGuard()
 	if ctx.Rid == "" || ctx.Claimed {
 		return nil, ctx
 	}
@@ -924,6 +926,7 @@ func spaLockRecord(key string) func() {
 // spaCommitRid closes a claimed id with no version change (best effort: a
 // failure leaves it pending, which a retry reads as "may have run").
 func spaCommitRid(ctx spaTrustCtx, slot spaRidSlot, now time.Time) {
+	StackGuard()
 	pageID, ok := spaCtxPage(ctx)
 	if !ok {
 		return
@@ -992,5 +995,18 @@ func Spa_trustSeed(req, entries any) any {
 		tags = append(tags, spaTagEntry{id: e.id, mac: mac}.String())
 	}
 	return `<meta name="sky-page" content="` + tok + `"><meta name="sky-tags" content="` +
-		strings.Join(tags, ",") + `">`
+		strings.Join(tags, ",") + `"><meta name="sky-signed" content="` + spaSignedFieldList() + `">`
+}
+
+// spaSignedFieldList is the enforced field names, space-separated, sorted:
+// the fields whose stored value a full load offers to carry
+// (spa_trust_carry.go). Names are Sky identifiers, so no escaping is needed.
+func spaSignedFieldList() string {
+	ids := spaSourceIDs()
+	names := make([]string, 0, len(ids))
+	for n := range ids {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return strings.Join(names, " ")
 }

@@ -241,6 +241,7 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 				tags = v.String()
 			}
 			spaTrustClient.answer(tok, tags)
+			spaSaveCarryToken(tok)
 			if st := hdrs.Call("get", "X-Sky-Status"); st.Type() == js.TypeString && st.String() == "reseed" {
 				spaTrustReseed()
 			}

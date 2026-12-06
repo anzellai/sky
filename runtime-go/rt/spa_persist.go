@@ -577,3 +577,82 @@ func spaPersistWinsWithExclude(wins, exclude []string) []string {
 	out = append(out, wins...)
 	return append(out, exclude...)
 }
+
+// spaCarryRequest is what the client offers on a full load
+// (spa_trust_carry.go): every signed field as the saved model spells it (the
+// stored value for a candidate that differs from the merged model's, else the
+// merged one), keyed by its JSON key, and the candidates whose stored value
+// differs (`carry`). nil carry: nothing to offer. Host side of the wasm
+// client (spa_persist_wasm.go); it never panics.
+func spaCarryRequest(mergedJSON, storedJSON string, signed, candidates []string) (values map[string]json.RawMessage, carry []string) {
+	var merged, stored map[string]json.RawMessage
+	if json.Unmarshal([]byte(mergedJSON), &merged) != nil || json.Unmarshal([]byte(storedJSON), &stored) != nil {
+		return nil, nil
+	}
+	cand := map[string]bool{}
+	for _, f := range candidates {
+		cand[f] = true
+	}
+	values = map[string]json.RawMessage{}
+	for _, f := range signed {
+		for _, k := range spaFieldKeys(f) {
+			mv, ok := merged[k]
+			if !ok {
+				continue
+			}
+			values[k] = mv
+			if sv, has := stored[k]; has && cand[f] && !spaJSONEqual(string(mv), string(sv)) {
+				values[k] = sv
+				carry = append(carry, f)
+			}
+			break
+		}
+	}
+	if len(carry) == 0 {
+		return nil, nil
+	}
+	return values, carry
+}
+
+// spaCarryApply puts the carried fields' offered values into the merged
+// model (the server re-tagged them for this page). Never panics: a blob that
+// does not parse returns mergedJSON unchanged.
+func spaCarryApply(mergedJSON string, values map[string]json.RawMessage, carried []string) string {
+	var merged map[string]json.RawMessage
+	if json.Unmarshal([]byte(mergedJSON), &merged) != nil || merged == nil {
+		return mergedJSON
+	}
+	for _, f := range carried {
+		for _, k := range spaFieldKeys(f) {
+			if v, ok := values[k]; ok {
+				merged[k] = v
+				break
+			}
+		}
+	}
+	out, err := json.Marshal(merged)
+	if err != nil {
+		return mergedJSON
+	}
+	return string(out)
+}
+
+// spaCarryCandidates are the signed fields a full load may carry: not a
+// session field, and not a field the server settled for this page (the
+// seed is fresher for those).
+func spaCarryCandidates(signed, protected, settled []string) []string {
+	skip := map[string]bool{}
+	for _, f := range protected {
+		skip[f] = true
+	}
+	for _, f := range settled {
+		skip[f] = true
+	}
+	var out []string
+	for _, f := range signed {
+		if !skip[f] {
+			out = append(out, f)
+		}
+	}
+	return out
+}

@@ -2274,8 +2274,51 @@ An answer that signs the visitor in or out, or into another account, carries
 `X-Sky-Status: reseed`: the client applies the answer and loads the page again,
 because every tag of the page is bound to the old session.
 
-**On a full load** a signed field always takes the seed's value (it is in the
-seed-wins set of the saved model): the page's tags are for the seed's values.
+**On a full load** the new page's tags are for the seed's values, and the
+seed holds `init`'s value for a field only a server arm fills (a basket). A
+Sky.Live page keeps such a value: the server holds the model. A `web:app` page
+keeps it too, through one check (`runtime-go/rt/spa_trust_carry.go`):
+
+- The client stores the token of the page that saved the model
+  (`localStorage`, key `sky:spa-page`), beside the saved model.
+- At boot, when a stored signed value differs from the seed's, the client
+  sends one request before the first render (`POST /_rpc/__spaCarry`, with
+  the new page's token and tags): `{"page": <old token>, "values": {...},
+  "carry": [<field>, ...]}`. `values` holds every signed field as the saved
+  model writes it, and `carry` names the ones whose stored value differs. The
+  server render lists the signed fields in `<meta name="sky-signed">`. A field
+  the server settled for this page (`data-sky-seed-fields`) and a session
+  field always take the seed, and are never in `carry`.
+- The backend lays `values` over `init`'s model and decodes it with the
+  model's own codec (`spaCarryRoots_`), so each value's root is computed as
+  every root of a signed value is, whatever the saved model's spelling (an
+  enum is a name in a record and an index alone). It carries a value only
+  when the old token verifies for the request's own signed session (or no
+  session), the old page's version record holds the source with the value's
+  root as its current root, and the new page never changed the source. It
+  then writes the value to the new page as a server arm would (a new version
+  and a tag), so the next full load carries it again from this page, and the
+  seed's tag of that source becomes stale. The route exists when the entry
+  names the model's type (an annotated `view` / `update`, or a `type alias
+  Model`), as the first paint's encoder does.
+- Any other value takes the seed: one the visitor edited in storage, one the
+  server has since replaced, one from another session, or one whose old record
+  is gone (a record expires 24 hours after its last write; an app with no
+  session store keeps it per process). The refusal is logged as
+  `spa.carry.refused` with the source, never the value. The answer is always
+  200 with the fields carried (`{"carried": [...]}`) and never asks for a
+  reload, so a page cannot loop on it.
+
+Two tabs share the saved model and the stored token: a full load carries
+from the tab that saved last, and a value that does not match that page's
+record takes the seed. A deploy that changes the build id makes old tokens
+invalid, so the first full load after it takes the seed. Tests:
+`runtime-go/rt/spa_trust_carry_test.go` (the value survives two full loads, a
+tampered, replaced or other session's value is not carried and the next RPC
+that sends it is refused), `signed_values_are_enforced_at_run_time` in
+`rust/crates/sky/tests/spa_signed_flow.rs` (the generated route over HTTP: an
+enum and a string carried, an edited string refused with 400 on the next RPC)
+and `scripts/spa-reload-verify.mjs` (R2a, Chromium).
 
 **Cost (measured, `runtime-go/rt/spa_trust_test.go` and
 `spa_trust_bench_test.go`).** `BenchmarkSpaTrustRPC5` (one RPC with 5 signed

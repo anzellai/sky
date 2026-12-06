@@ -511,7 +511,15 @@ thread_local! {
 
 /// The names the generated backend gives a value of the app's model (the
 /// decoded request, the answer, the init model, the settled SSR model).
-const MODEL_VARS: &[&str] = &["m", "m2", "m3_", "mFinal", "resolved", "spaInitM_"];
+const MODEL_VARS: &[&str] = &[
+    "m",
+    "m2",
+    "m3_",
+    "mFinal",
+    "resolved",
+    "spaInitM_",
+    "spaCarryM_",
+];
 
 /// While alive, [`root`] of `<model>.<field>` calls the field's typed root
 /// function (`spaRootOf_<field>_ : <field type> -> String`) instead of
@@ -628,7 +636,59 @@ spaTrustSeed_ =\n\
 \x20   SpaFfi_.kernel \"Spa_trustSeed\"\n\n\n\
 spaTrustWitnessRoot_ : String -> Int -> String -> String -> String\n\
 spaTrustWitnessRoot_ =\n\
-\x20   SpaFfi_.kernel \"Spa_trustWitnessRoot\"\n\n\n";
+\x20   SpaFfi_.kernel \"Spa_trustWitnessRoot\"\n\n\n\
+spaTrustCarry_ : SpaServer_.Request -> (String -> List String) -> SpaServer_.Response\n\
+spaTrustCarry_ =\n\
+\x20   SpaFfi_.kernel \"Spa_trustCarry\"\n\n\n\
+spaTrustCarryMerge_ : String -> String -> String\n\
+spaTrustCarryMerge_ =\n\
+\x20   SpaFfi_.kernel \"Spa_trustCarryMerge\"\n\n\n";
+
+/// The boot request that carries stored signed values to a new page.
+pub(crate) const CARRY_RPC: &str = "__spaCarry";
+
+impl SignedPlan {
+    /// `spaCarryRoots_`: the signed fields of a carry request (the saved
+    /// model's spelling: `Codec.auto` of the model, as the client saves it)
+    /// to "<sourceId> <root>" per field, computed as every root of a signed
+    /// value is ([`root`]); `[]` when the text does not decode. The fields
+    /// are laid over `init`'s model and decoded with the model's own codec,
+    /// so each value has its field's type (one `Codec.auto` of the model:
+    /// the backend grows with the fields, once). Call while the
+    /// [`TypedRoots`] guard is alive.
+    pub(crate) fn carry_roots_fn(&self, model_anno: &str) -> String {
+        let mut rows: Vec<(u16, &String)> = self.fields.iter().map(|(f, id)| (*id, f)).collect();
+        rows.sort();
+        let entries: Vec<String> = rows
+            .iter()
+            .map(|(id, f)| entry(*id, &format!("spaCarryM_.{f}")))
+            .collect();
+        format!(
+            "-- A full load offers the signed values the page stored; the server carries\n\
+             -- each one it can check against the version record of the page that stored\n\
+             -- it (docs/skyspa/auto-split.md §30, runtime-go/rt/spa_trust_carry.go).\n\
+             spaCarryHandler_ : SpaServer_.Handler\n\
+             spaCarryHandler_ req =\n\
+             \x20   SpaTask_.succeed (spaTrustCarry_ req spaCarryRoots_)\n\n\n\
+             spaCarryBlank_ : {model_anno}\n\
+             spaCarryBlank_ =\n\
+             \x20   case init () of\n\
+             \x20       ( b_, _ ) ->\n\
+             \x20           b_\n\n\n\
+             spaCarryCodec_ : SpaCodec_.Codec {model_anno}\n\
+             spaCarryCodec_ =\n\
+             \x20   SpaCodec_.auto spaCarryBlank_\n\n\n\
+             spaCarryRoots_ : String -> List String\n\
+             spaCarryRoots_ json_ =\n\
+             \x20   case SpaCodec_.fromJson spaCarryCodec_ (spaTrustCarryMerge_ (SpaCodec_.toJson spaCarryCodec_ spaCarryBlank_) json_) of\n\
+             \x20       Ok spaCarryM_ ->\n\
+             \x20           [ {} ]\n\n\
+             \x20       Err _ ->\n\
+             \x20           []\n\n\n",
+            entries.join(", ")
+        )
+    }
+}
 
 /// v0.33.0 P2: the kernels of the reach checks (auto-split §30): a server
 /// Msg nothing in the app builds, and a Msg argument outside the literals the

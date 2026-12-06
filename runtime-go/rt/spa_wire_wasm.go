@@ -180,6 +180,7 @@ func spaTrustClientHeaders(url string) (token, tags string) {
 			return ""
 		}
 		spaTrustClient.seed(read("sky-page"), read("sky-tags"))
+		spaSaveCarryToken(read("sky-page"))
 		spaTrustClient.setRoutes(read("sky-tag-routes"))
 	})
 	return spaTrustClient.headersFor(spaRpcRoute(url))

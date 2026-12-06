@@ -338,6 +338,47 @@ fn run_checks(app: &App) {
     assert_eq!(r.status, 200, "the server's own new values pass: {r:?}");
     assert!(r.body.contains("exported"), "{r:?}");
 
+    // A full load (§30): the new page's seed has init's values; the client
+    // offers the stored ones under the old page's token. The server carries
+    // them only when they are page a's current values, and tags them.
+    let tier = field(&up.body, "tier");
+    let carry = |tab: &mut Tab, tier: &str| {
+        let body = format!(
+            r#"{{"page":"{}","values":{{"plan":"Pro","tier":"{tier}"}},"carry":["plan","tier"]}}"#,
+            a.page
+        );
+        let r = app.rpc(tab, "__spaCarry", &body);
+        assert_eq!(r.status, 200, "the carry answer is always 200: {r:?}");
+        r.body
+    };
+    let mut full = app.open("");
+    let got = carry(&mut full, &tier);
+    assert!(
+        got.contains("\"plan\"") && got.contains("\"tier\""),
+        "the stored server values must be carried: {got}"
+    );
+    let r = app.rpc(&mut full, "Export", &pro);
+    assert_eq!(
+        r.status, 200,
+        "a carried value passes on the new page: {r:?}"
+    );
+    // A stored value the visitor edited is not carried, and the next RPC
+    // that sends it is refused.
+    let mut edited = app.open("");
+    let got = carry(&mut edited, "platinum");
+    assert!(
+        got.contains("\"plan\"") && !got.contains("\"tier\""),
+        "an edited value must not be carried: {got}"
+    );
+    let r = app.rpc_raw(
+        &edited,
+        "Export",
+        r#"{"plan":"Pro","tier":"platinum"}"#,
+        &edited.page,
+        &edited.tags.join(","),
+    );
+    assert_eq!(r.status, 400, "an edited carried value must get 400: {r:?}");
+
     // At most once (P3): a retry of a request id that changed a signed value
     // gets the saved answer from the page's version record and runs no arm.
     // The request has no cookie and no RPC key, so the process replay cache

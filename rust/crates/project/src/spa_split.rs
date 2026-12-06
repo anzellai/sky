@@ -12298,6 +12298,9 @@ fn gen_backend(
     let follow_tags = if trust {
         handlers.push_str(crate::spa_signed::KERNELS);
         handlers.push_str(&typed_root_decls);
+        if let Some(anno) = model_anno {
+            handlers.push_str(&signed.carry_roots_fn(anno));
+        }
         let f = signed.follow_tags_fn();
         if let Some(f) = &f {
             handlers.push_str(f);
@@ -13009,6 +13012,17 @@ fn gen_backend(
         routes.push(rpc_route_line(
             "__spaSignOut",
             &scoped("spaSignOutHandler", false),
+            None,
+        ));
+    }
+    // Signed values across a full load (§30): the boot request that carries
+    // the stored values to the new page. It decodes them with the model's
+    // codec, so it needs the model's type by name; without it a full load
+    // takes the seed.
+    if trust && model_anno.is_some() {
+        routes.push(rpc_route_line(
+            crate::spa_signed::CARRY_RPC,
+            &scoped("spaCarryHandler_", false),
             None,
         ));
     }

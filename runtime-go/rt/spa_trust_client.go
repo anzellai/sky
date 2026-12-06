@@ -16,6 +16,10 @@ import (
 	"sync"
 )
 
+// spaCarryRoute is the boot request that carries stored signed values to a
+// new page (spa_trust_carry.go).
+const spaCarryRoute = "__spaCarry"
+
 // spaClientTagsPerSource is how many tags the client keeps per source.
 const spaClientTagsPerSource = 3
 
