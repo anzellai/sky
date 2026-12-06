@@ -29,7 +29,11 @@
 # builds rust/crates/sky/tests/fixtures/spa-idor and checks
 # (scripts/spa-idor-verify.mjs) that the wasm client's Delete of an own note
 # carries a membership witness and passes, and that the same request with
-# another user's id, with or without the witness, is refused 400.
+# another user's id, with or without the witness, is refused 400. A push
+# stage builds rust/crates/sky/tests/fixtures/spa-push-counter and checks
+# (scripts/spa-push-verify.mjs) that a page that got its count from a topic
+# push sends it back with the push frame's tag and is not refused (v0.33.0
+# P3).
 #
 # A second stage builds rust/crates/sky/tests/fixtures/spa-handled-err
 # (--target web:app) and checks the client's error reports
@@ -139,6 +143,17 @@ IDOR="$TMP/idor/.skyapp/web-app/.split/backend/sky-out/app"
 echo "==> driving membership witnesses (own Delete passes, a forged id is refused) in a browser"
 SKY_E2E_BROWSERS="${SKY_E2E_BROWSERS:-chromium,webkit}" \
   with_timeout 300 node "$ROOT/scripts/spa-idor-verify.mjs" "$IDOR" --port "${SPA_IDOR_PORT:-9368}"
+
+mkdir -p "$TMP/push"
+cp -Rf "$ROOT/rust/crates/sky/tests/fixtures/spa-push-counter/." "$TMP/push/"
+echo "==> building fixture spa-push-counter (--target web:app)"
+(cd "$TMP/push" && with_timeout 1200 "$SKY" build --target web:app src/Main.sky) >"$TMP/build-push.log" 2>&1 \
+  || { cat "$TMP/build-push.log" >&2; echo "spa-rpc-order-e2e: spa-push-counter build failed" >&2; exit 1; }
+PUSH="$TMP/push/.split/backend/sky-out/app"
+[ -x "$PUSH" ] || { echo "spa-rpc-order-e2e: backend not built at $PUSH" >&2; exit 1; }
+echo "==> driving push tags (a pushed value is sent back with its tag) in a browser"
+SKY_E2E_BROWSERS="${SKY_E2E_BROWSERS:-chromium,webkit}" \
+  with_timeout 300 node "$ROOT/scripts/spa-push-verify.mjs" "$PUSH" --port "${SPA_PUSH_PORT:-9371}"
 
 mkdir -p "$TMP/err"
 cp -Rf "$ROOT/rust/crates/sky/tests/fixtures/spa-handled-err/." "$TMP/err/"

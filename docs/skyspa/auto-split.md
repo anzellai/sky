@@ -2424,9 +2424,12 @@ stream carries no page token, and it has the push version: the check accepts
 it with no version check. So a value the server pushed to the session passes
 on every page of it, also after a later write (a page can send an older
 pushed value back), and a value the server never pushed is refused (400).
-Cost: one root and one MAC per pushed frame per subscriber. Test:
+Cost: one root and one MAC per pushed frame per subscriber. Tests:
 `a_pushed_value_is_tagged_in_its_frame` in `spa_signed_flow.rs` (fixture
-`spa-push-counter`).
+`spa-push-counter`), `runtime-go/rt/spa_push_tags_test.go`, and
+`scripts/spa-push-verify.mjs` (two pages in Chromium and WebKit: the page that
+got the count from a push sends it back with the push tag, and is not
+refused).
 
 **What it does not do yet.** A value a client effect produces (a follow-up
 of a client perform) is not tagged (`[W1108]` / `[W1101]`): the server never
