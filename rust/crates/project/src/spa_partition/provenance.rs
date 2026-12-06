@@ -42,6 +42,22 @@ pub struct Provenance {
     /// A Msg built only in these is built only where the walk recorded its
     /// sites (the witness rule of `spa_signed::plan`).
     pub view_defs: BTreeSet<DefId>,
+    /// v0.33.0 P3: per Msg constructor, the sites a `Sub.every` /
+    /// `Sub.everyWithTime` handler builds it at. Equal to the count of its
+    /// `sites` when only ticks build it in the view and the subscriptions.
+    pub tick_ctors: BTreeMap<String, TickSites>,
+}
+
+/// v0.33.0 P3: how a tick builds a Msg constructor.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TickSites {
+    /// The sites the tick handlers build it at.
+    pub count: usize,
+    /// The smallest interval (ms) of those ticks; `None` when one is not a
+    /// literal.
+    pub min_ms: Option<i64>,
+    /// `false` once a tick's interval is not a literal.
+    pub literal: bool,
 }
 
 /// What one `update` arm writes.
@@ -170,12 +186,15 @@ pub(super) fn compute(
         sites: BTreeMap::new(),
         stack: Vec::new(),
         visited: BTreeSet::new(),
+        tick: None,
+        tick_ctors: BTreeMap::new(),
     };
     for d in [view_def, subs_def].into_iter().flatten() {
         walk.walk_def(d, &[Some(Bind::Model)], Some(EventKind::Input));
     }
     p.sites = walk.sites;
     p.view_defs = walk.visited;
+    p.tick_ctors = walk.tick_ctors;
     p
 }
 
@@ -1140,6 +1159,11 @@ struct ViewWalk<'a, 'b> {
     sites: BTreeMap<String, Vec<Vec<Val>>>,
     stack: Vec<DefId>,
     visited: BTreeSet<DefId>,
+    /// The tick being walked: `Some(Some(ms))` inside the handler of a
+    /// `Sub.every ms` with a literal interval, `Some(None)` for any other
+    /// interval, `None` outside a tick.
+    tick: Option<Option<i64>>,
+    tick_ctors: BTreeMap<String, TickSites>,
 }
 
 /// What a handler argument of a call with this head receives. `None` for a
@@ -1225,6 +1249,26 @@ impl<'a, 'b> ViewWalk<'a, 'b> {
 
     fn record(&mut self, ctor: &str, vals: Vec<Val>) {
         self.sites.entry(ctor.to_string()).or_default().push(vals);
+        if let Some(ms) = self.tick {
+            let t = self
+                .tick_ctors
+                .entry(ctor.to_string())
+                .or_insert(TickSites {
+                    count: 0,
+                    min_ms: None,
+                    literal: true,
+                });
+            t.count += 1;
+            match ms {
+                Some(ms) if t.literal => {
+                    t.min_ms = Some(t.min_ms.map_or(ms, |m| m.min(ms)));
+                }
+                _ => {
+                    t.literal = false;
+                    t.min_ms = None;
+                }
+            }
+        }
     }
 
     fn ctor_of(&self, body: &Body, e: ExprId) -> Option<String> {
@@ -1299,9 +1343,23 @@ impl<'a, 'b> ViewWalk<'a, 'b> {
                         .collect();
                     self.walk_def(*d, &binds, kind);
                 }
+                // `Sub.every ms Msg` / `Sub.everyWithTime ms toMsg`: the Msgs
+                // its handler builds are tick Msgs (P3: the server limits
+                // their spacing and takes the tick time from its own clock).
+                let is_tick = matches!(inner, Some(EventKind::Tick))
+                    && !matches!(kind, Some(EventKind::Tick));
+                let saved = self.tick;
+                if is_tick {
+                    let ms = args.first().and_then(|a| match &body.exprs[*a] {
+                        Expr::Int(i) => Some(*i),
+                        _ => None,
+                    });
+                    self.tick = Some(ms);
+                }
                 for a in args {
                     self.walk(body, *a, env, inner);
                 }
+                self.tick = saved;
             }
             Expr::Lambda { params, body: lb } => {
                 // A lambda in argument position is an event handler: its

@@ -58,7 +58,99 @@ pub(crate) struct SignedPlan {
     /// their type's literals (`Pick Home`, `Pick Help` of `Home | Help |
     /// Admin`). The backend refuses any other value (400).
     pub literal_sets: Vec<LiteralSet>,
+    /// v0.33.0 P3: the server Msgs only a `Sub.every` / `Sub.everyWithTime`
+    /// tick builds. The server limits their spacing per page and replaces a
+    /// tick time argument with its own clock.
+    pub ticks: Vec<TickRoute>,
 }
+
+/// v0.33.0 P3: a server Msg only a tick builds (auto-split §30).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TickRoute {
+    pub ctor: String,
+    /// The least time (ms) the server accepts between two of these Msgs
+    /// from one page: half the smallest interval, or [`TICK_FLOOR_MS`] when
+    /// an interval is not a literal.
+    pub spacing_ms: i64,
+    /// The Msg argument binders that hold the tick time as is
+    /// (`Sub.everyWithTime ms Tick`): the server puts its own clock there.
+    pub clock_binders: Vec<String>,
+}
+
+/// The spacing of a tick whose interval is not a literal.
+pub(crate) const TICK_FLOOR_MS: i64 = 50;
+
+/// The server Msgs only ticks build, with their spacing and the arguments
+/// that hold the tick time. A Msg any other place builds (a button, an arm, a
+/// helper outside the view) is not limited: a click must not wait for a tick.
+pub(crate) fn ticks(
+    report: &SpaPartitionReport,
+    classes: &Classes,
+    built: &BTreeMap<String, BTreeSet<base::DefId>>,
+) -> Vec<TickRoute> {
+    let p = &report.provenance;
+    let server: BTreeSet<String> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .map(|b| tail(b.msg.split_whitespace().next().unwrap_or(&b.msg)))
+        .collect();
+    let mut out = Vec::new();
+    for (ctor, t) in &p.tick_ctors {
+        if !server.contains(ctor) {
+            continue;
+        }
+        let Some(sites) = p.sites.get(ctor) else {
+            continue;
+        };
+        let only_view = built
+            .get(ctor)
+            .is_some_and(|ds| !ds.is_empty() && ds.iter().all(|d| p.view_defs.contains(d)));
+        if !only_view || t.count == 0 || t.count != sites.len() {
+            continue;
+        }
+        let spacing_ms = match t.min_ms {
+            Some(ms) if t.literal && ms > 0 => (ms / 2).max(1),
+            _ => TICK_FLOOR_MS,
+        };
+        let tick_root = crate::spa_trust::Root::Event(crate::spa_trust::EventKind::Tick);
+        let clock_binders: Vec<String> = classes
+            .args
+            .iter()
+            .filter(|a| &a.ctor == ctor && a.names.len() == 1)
+            .filter(|a| {
+                sites.iter().all(|site| {
+                    site.get(a.pos).is_some_and(|v| {
+                        v.lits.is_empty()
+                            && !v.carry
+                            && !v.computed
+                            && v.opaque.is_none()
+                            && v.roots.len() == 1
+                            && v.roots.contains(&tick_root)
+                    })
+                })
+            })
+            .map(|a| a.names[0].clone())
+            .collect();
+        out.push(TickRoute {
+            ctor: ctor.clone(),
+            spacing_ms,
+            clock_binders,
+        });
+    }
+    out
+}
+
+/// The kernels of the tick checks (auto-split §30, runtime-go/rt/spa_tick_server.go).
+pub(crate) const TICK_KERNELS: &str = "\
+-- Sky.Spa ticks (docs/skyspa/auto-split.md §30): a server Msg only a tick\n\
+-- builds is limited in spacing per page, and a tick time is the server's.\n\
+spaTrustTick_ : SpaServer_.Request -> String -> Int -> Result SpaServer_.Response ()\n\
+spaTrustTick_ =\n\
+\x20   SpaFfi_.kernel \"Spa_trustTick\"\n\n\n\
+spaTrustClock_ : () -> Int\n\
+spaTrustClock_ =\n\
+\x20   SpaFfi_.kernel \"Spa_trustClock\"\n\n\n";
 
 /// One Msg argument the view builds from a part of its type's literals.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -295,6 +387,7 @@ impl SignedPlan {
         let mut o = String::from(
             "\nSigned values (enforced at run time; docs/skyspa/auto-split.md §30):\n",
         );
+
         if self.fields.is_empty() {
             o.push_str("  none\n");
         }
@@ -344,6 +437,23 @@ impl SignedPlan {
         }
         for c in &self.unrendered {
             o.push_str(&format!("  {c}\n"));
+        }
+        o.push_str(
+            "\nServer Msgs only a tick sends (spacing limited per page; the tick time is the server's clock):\n",
+        );
+        if self.ticks.is_empty() {
+            o.push_str("  none\n");
+        }
+        for t in &self.ticks {
+            let clock = if t.clock_binders.is_empty() {
+                String::new()
+            } else {
+                format!(", `{}` from the server clock", t.clock_binders.join("`, `"))
+            };
+            o.push_str(&format!(
+                "  {}: at least {} ms apart{clock}\n",
+                t.ctor, t.spacing_ms
+            ));
         }
         o
     }

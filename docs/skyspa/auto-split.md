@@ -2377,6 +2377,29 @@ process keeps at most 100,000 records in memory, and at most 8,192 sign-out
 notes (the one-second note that lets the session check reuse the record
 read).
 
+**Ticks (P3).** A server Msg that only a `Sub.every` / `Sub.everyWithTime`
+tick builds (in the view and the subscriptions, nowhere else) reaches the
+server once per interval from an honest page. The backend checks two things
+before the Msg runs (`runtime-go/rt/spa_tick_server.go`):
+
+- **Spacing.** A second such Msg from one page sooner than half the smallest
+  literal interval (50 ms when an interval is not a literal) gets 429 with
+  `Retry-After` and no values, logged as `spa.cap` (`tick-spacing`). A retry
+  of the accepted request (the same `rid`) passes. The page is named by its
+  page token, else its RPC key, else the client address. The state is in
+  memory, per process, at most two generations of 16,384 keys.
+- **The clock.** A Msg argument that is the tick time as is
+  (`Sub.everyWithTime 1000 Poll`, `\t -> Poll t`) is the server's clock on
+  the server (`Spa_trustClock`, the test clock under `sky test`). The value
+  the client sent is ignored. A time the client computes from the tick
+  (`t // 1000`) is not replaced.
+
+A Msg a button or an arm also builds is not limited: a click never waits for
+a tick. The trust report lists each tick Msg under "Server Msgs only a tick
+sends", with its spacing and the arguments the server clock fills. A model
+field a client arm fills from a tick time is still the client's clock
+(`[W1101]`).
+
 **What it does not do yet.** A value received from a push or a client effect
 is not tagged (`[W1108]` / `[W1101]`). A server Msg the view builds only for
 some users (an admin button) is not refused for others: the arm or the guard

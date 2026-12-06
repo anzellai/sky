@@ -12199,6 +12199,9 @@ fn gen_backend(
     if signed.has_reach_checks() {
         handlers.push_str(crate::spa_signed::REACH_KERNELS);
     }
+    if !signed.ticks.is_empty() {
+        handlers.push_str(crate::spa_signed::TICK_KERNELS);
+    }
     for (name, io) in server {
         let handler = format!("{}Handler", lower_first(name));
         let route_handler = scoped(&returned_scroll_route(&handler, returned_scrolls), false);
@@ -12353,6 +12356,27 @@ fn gen_backend(
         // The Msg constructor to run (args come from the wire payload). Shared
         // server-leg msg reconstruct (also emitted by the phase-2 fuzzer).
         let ctor_app = emit_ctor_app(name, io, model_fields);
+        // v0.33.0 P3: a tick time argument is the server's clock, never the
+        // client's (auto-split §30).
+        let tick = signed.ticks.iter().find(|t| &t.ctor == name);
+        let ctor_app = match tick {
+            Some(t) if !t.clock_binders.is_empty() && !io.msg_args.is_empty() => {
+                let args: String = io
+                    .msg_args
+                    .iter()
+                    .map(|a| {
+                        if t.clock_binders.contains(a) {
+                            " (spaTrustClock_ ())".to_string()
+                        } else {
+                            let collides = model_fields.iter().any(|f| f.name == *a);
+                            format!(" p.{}", msg_arg_wire_name(a, collides))
+                        }
+                    })
+                    .collect();
+                format!("({name}{args})")
+            }
+            _ => ctor_app,
+        };
         // The Msg `update` runs on: through the forge arm marker when the arm
         // reaches a guarded family (the guard still sees the bare Msg).
         let update_arg = match forge_arms.get(name.as_str()) {
@@ -12801,6 +12825,21 @@ fn gen_backend(
         // route answers 400 and runs no arm.
         let route_handler = if signed.unrendered.contains(name.as_str()) {
             "spaUnrendered_".to_string()
+        } else if let Some(t) = tick {
+            // v0.33.0 P3: a Msg only a tick sends is limited in spacing per
+            // page before anything else runs (429 with Retry-After).
+            let wrapper = format!("{}Tick_", lower_first(name));
+            handlers.push_str(&format!(
+                "{wrapper} : SpaServer_.Handler\n\
+                 {wrapper} req =\n\
+                 \x20   case spaTrustTick_ req \"{name}\" {ms} of\n\
+                 \x20       Err spaTooSoon_ ->\n\
+                 \x20           SpaTask_.succeed spaTooSoon_\n\n\
+                 \x20       Ok _ ->\n\
+                 \x20           {route_handler} req\n\n\n",
+                ms = t.spacing_ms,
+            ));
+            wrapper
         } else {
             route_handler
         };
@@ -17808,6 +17847,8 @@ fn spa_trust_gate(
         &built,
         &db.module_name(entry).to_string(),
     );
+    // v0.33.0 P3: the server Msgs only a tick builds.
+    signed_plan.ticks = crate::spa_signed::ticks(report, &classes, &built);
     if std::fs::create_dir_all(&sky_out).is_ok() {
         let mut text = outcome.report.clone();
         text.push_str(&spa_trust::render_classes(&class_input, &classes));

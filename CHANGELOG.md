@@ -840,6 +840,11 @@ code only. Read the breaking changes below before you upgrade, and see
   never runs twice. A retry while the first run is going gets 503 with
   `Retry-After`. An RPC that changes no signed value keeps the process replay
   cache only.
+- **A tick Msg uses the server clock and is spaced.** A server Msg only a
+  `Sub.every` / `Sub.everyWithTime` tick builds is refused (429,
+  `Retry-After`) when one page sends it sooner than half the interval, and a
+  tick time argument is the server's clock on the server, not the value the
+  client sent. The trust report lists each tick Msg.
 - **Bounds on every signed-value input.** More than 512 tags, a tags header
   over 24 KiB, a page token over 256 bytes, or a witness over 64 KiB (element
   over 32 KiB, path deeper than 40) is refused (400 or 413, `spa_cap`) with no

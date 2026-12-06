@@ -493,3 +493,110 @@ fn the_forge_oracle_checks_the_tag_mutations() {
         "every tag mutation must be checked, got {checked}:\n{text}"
     );
 }
+
+/// v0.33.0 P3 ticks (`tests/fixtures/spa-tick-clock`): `Poll` is a server Msg
+/// only `Sub.everyWithTime 1000` builds. The backend takes the tick time from
+/// its own clock (the client's `at` is ignored) and refuses a second `Poll`
+/// from the same page sooner than 500 ms (429 with Retry-After).
+#[cfg(unix)]
+#[test]
+fn a_tick_msg_takes_the_server_clock_and_is_spaced() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("sky-signed-flow-tick-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spa-tick-clock");
+    std::fs::copy(fixture.join("sky.toml"), dir.join("sky.toml")).unwrap();
+    std::fs::copy(fixture.join("src/Main.sky"), dir.join("src/Main.sky")).unwrap();
+    let out = Command::new(SKY)
+        .args(["build", "--target", "web:app"])
+        .arg(dir.join("src/Main.sky"))
+        .current_dir(&dir)
+        .output()
+        .expect("sky build --target web:app");
+    let backend = dir.join(".skyapp/web-app/.split/backend");
+    let bin = backend.join("sky-out/app");
+    assert!(
+        out.status.success() && bin.is_file(),
+        "the web:app build must pass:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report = std::fs::read_to_string(dir.join("sky-out/spa-trust.txt")).unwrap_or_default();
+    assert!(
+        report.contains("Poll: at least 500 ms apart, `at` from the server clock"),
+        "the trust report must list the tick Msg:\n{report}"
+    );
+    let gen = std::fs::read_to_string(backend.join("src/Main.sky")).unwrap();
+    let wire = meta(&gen.replace("\\\"", "\""), "sky-wire");
+    let port = free_port();
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let log_path = dir.join("server.log");
+    let log = std::fs::File::create(&log_path).unwrap();
+    let mut child = ChildGroup::spawn(
+        Command::new(&bin)
+            .current_dir(&backend)
+            .env("PORT", port.to_string())
+            .env("ENV", "development")
+            .env("SKY_DATA_DIR", &data)
+            .env("SKY_CONSOLE_AUTH", "off")
+            .stdout(log.try_clone().unwrap())
+            .stderr(log),
+    )
+    .expect("spawn the backend");
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert!(wait_up(port), "the backend never listened");
+        let key = "0123456789abcdef0123456789abcdef";
+        let poll = |rid: &str| {
+            http(
+                port,
+                "POST",
+                &format!("/_rpc/Poll?rid={rid}"),
+                &[
+                    ("Content-Type", "application/json"),
+                    ("X-Sky-Wire", &wire),
+                    ("X-Sky-Rpc-Key", key),
+                ],
+                r#"{"at":5}"#,
+            )
+        };
+        let before = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let a = poll("t-1");
+        assert_eq!(a.status, 200, "the first tick passes: {a:?}");
+        let last: i64 = {
+            let k = "\"last\":";
+            let i = a.body.find(k).expect("the answer writes `last`") + k.len();
+            a.body[i..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .unwrap_or(0)
+        };
+        assert!(
+            last >= before,
+            "the tick time must be the server's clock, not the client's 5: {a:?}"
+        );
+        let b = poll("t-2");
+        assert_eq!(b.status, 429, "a tick sooner than 500 ms is refused: {b:?}");
+        assert!(b.headers.contains_key("retry-after"), "{b:?}");
+        std::thread::sleep(Duration::from_millis(600));
+        let c = poll("t-3");
+        assert_eq!(c.status, 200, "a tick after the spacing passes: {c:?}");
+    }));
+    child.kill();
+    if let Err(e) = result {
+        eprintln!(
+            "server log:\n{}",
+            std::fs::read_to_string(&log_path).unwrap_or_default()
+        );
+        std::panic::resume_unwind(e);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
