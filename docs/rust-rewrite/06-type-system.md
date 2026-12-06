@@ -573,26 +573,26 @@ divergence. It is closed as follows.
   (`rust/crates/xtask/src/kernel_shape.rs`, a T1 harness gate) checks it
   against the runtime. It reads every annotated stdlib kernel (an
   advertised member of a kernel module, or a def whose body is
-  `Ffi.kernel "Sym"`): 994 at v0.33.0. Two checks:
+  `Ffi.kernel "Sym"`): 1009 at v0.33.0. Two checks:
   - **Typed twins.** Each typed twin of `kernel_typed_return_twin` (doc 14
     §5.3) whose kernel has a concrete annotated result (no variable, no
     stdlib ADT) must return that result's Go type: 64 compared,
     25 not comparable.
   - **Calls.** Each pure first-order kernel (no function parameter, every
-    parameter Int, Float, String, Bool, Char, `()`, a List, Maybe, tuple or
-    `Dict String v` of those; a type variable is Int) is called with a
+    parameter Int, Float, String, Bool, Char, `Secret`, `()`, a List, Maybe,
+    tuple or `Dict String v` of those; a type variable is Int) is called with a
     typical and an edge argument set by a test generated into a temp dir and
     added to `runtime-go/rt` with `go test -overlay`. A Task is forced only
     for the read-only effects (Time, Random, Uuid, `System.getenv*`). The
     result must satisfy `rt.conformsTo` (`runtime-go/rt/shape_conform.go`)
     against the annotated result; a loud-by-design panic is accepted, any
-    other panic fails. 150 kernels are called (300 cases).
-  - **Not called**, 844, by reason: an effect the gate does not run 328, no
-    erased runtime function of that name 196 (a typed or specially lowered
+    other panic fails. 168 kernels are called (336 cases).
+  - **Not called**, 841, by reason: an effect the gate does not run 333, no
+    erased runtime function of that name 198 (a typed or specially lowered
     kernel), a result with no checkable shape (a variable or an opaque
-    type) 146, a parameter the gate cannot build 91, higher-order 82, a
+    type) 147, higher-order 85, a parameter the gate cannot build 77, a
     work-factor parameter 1 (`Auth.hashPasswordCost`).
-    The gate prints these counts on every run; the assertion count (364) is
+    The gate prints these counts on every run; the assertion count (400) is
     exact and moves with the kernel surface.
   The gate found `Auth.verifyPassword : String -> String -> Result Error
   Bool` returning a bare `Bool` (the call site's `ResultCoerceOk` wrapped it

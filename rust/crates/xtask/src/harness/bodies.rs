@@ -4156,8 +4156,12 @@ pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
 /// kernel the gate can call, one for a kernel with no parameter) and one per
 /// typed twin whose result is compared. EXACT: it moves when the kernel
 /// surface moves. Measured 2026-12-04 by running the gate (364 since
-/// P15a2: `Live.lifecycle` returns its argument and is called).
-pub const KERNEL_SHAPE_EXPECTED: u64 = 364;
+/// P15a2: `Live.lifecycle` returns its argument and is called). 400 since
+/// 2026-12-06: the gate builds a `Secret` argument, so the credential
+/// kernels that take one since v0.33.0 (`Auth.hashPassword`,
+/// `verifyPassword`, `passwordStrength`, `hashArgon2id`, and the other
+/// Secret-keyed kernels) are called again; 168 kernels, 336 cases, 64 twins.
+pub const KERNEL_SHAPE_EXPECTED: u64 = 400;
 
 /// Every stdlib kernel returns what its annotation says.
 pub fn kernel_shape(ctx: &GateCtx) -> GateOutcome {
@@ -4566,12 +4570,13 @@ pub fn strict_runtime_narrowing(ctx: &GateCtx) -> GateOutcome {
     )
 }
 
-/// Twenty-two: one per `Fuzz*` target of `runtime-go/rt` whose seed corpus
+/// Twenty-three: one per `Fuzz*` target of `runtime-go/rt` whose seed corpus
 /// (f.Add plus `testdata/fuzz/<Target>/`) ran and passed: the 21 untrusted-
-/// input decoder targets of v0.33.0 P15a1 (`rt/fuzz_*_test.go`) and
-/// `FuzzJsonTreeWriter`. The canary (`rt/fuzz_canary_test.go`, build tag
+/// input decoder targets of v0.33.0 P15a1 (`rt/fuzz_*_test.go`),
+/// `FuzzJsonTreeWriter` and `FuzzSpaTagRoot` (the Sky.Spa signed-value
+/// canonical hash, `rt/spa_tags_test.go`). The canary (`rt/fuzz_canary_test.go`, build tag
 /// `skyfuzzcanary`) is not built here; the gate's mutation builds it.
-pub const FUZZ_DECODER_SEEDS_EXPECTED: u64 = 22;
+pub const FUZZ_DECODER_SEEDS_EXPECTED: u64 = 23;
 
 /// Runs every fuzz target's seeds in `runtime-go/rt` (`go test -run '^Fuzz'`)
 /// and counts the targets that passed. A missing Go toolchain FAILS naming

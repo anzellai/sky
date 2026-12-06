@@ -17,7 +17,8 @@
 //!   stdlib ADT).
 //! * **Calls.** Each pure first-order kernel (no function parameter, every
 //!   parameter a value the gate can build: Int, Float, String, Bool, Char,
-//!   (), List, Maybe, a tuple, `Dict String v`; a type variable is Int) is
+//!   `Secret`, (), List, Maybe, a tuple, `Dict String v`; a type variable is
+//!   Int) is
 //!   called twice with generated arguments, a typical set and an edge set. A
 //!   Task it returns is forced only for the read-only effects (clock,
 //!   randomness, ids, environment). The result must conform to the annotated
@@ -257,6 +258,14 @@ fn gen(t: &Ty, edge: bool) -> Option<String> {
             }
             .into(),
             ("Bool", []) => if edge { "any(false)" } else { "any(true)" }.into(),
+            // `Sky.Core.Secret.Secret` (a credential argument since v0.33.0):
+            // the runtime's own wrapper around the String.
+            ("Secret", []) => if edge {
+                "any(Secret{v: \"\"})"
+            } else {
+                "any(Secret{v: \"héllo, wörld 42\"})"
+            }
+            .into(),
             ("Char", []) => if edge {
                 "any(rune(' '))"
             } else {
