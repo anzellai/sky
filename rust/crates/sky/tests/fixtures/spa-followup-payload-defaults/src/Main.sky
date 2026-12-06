@@ -1,0 +1,161 @@
+module Main exposing (main)
+
+-- A follow-up Msg whose payload record holds a field of each shape the split
+-- writes a default for (spa_split_flow, docs/skyspa/auto-split.md). `Fetch`
+-- reads a server file, so it is an RPC, and its command sends `Got` back to
+-- the client. `Got` carries `Summary`, whose `Codec.auto` codec needs a blank
+-- value for every field. Before v0.33.0 the split had no default for an alias
+-- of `Int` (`Count`, the alias chain `Total`, `Level` from another module)
+-- nor for a `Dict`, so `Summary` had no wire codec. `Got` then ran on the
+-- server inside the `Fetch` RPC, and `GotVia`, the follow-up of `FetchVia`
+-- (a command the split cannot read), was dropped with a "no synthesisable
+-- default" warning.
+
+import Sky.Core.Dict as Dict exposing (Dict)
+import Sky.Core.Error exposing (Error)
+import Sky.Core.File as File
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Result as Result
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+import Types exposing (Level, Tier(..))
+
+type alias Count =
+    Int
+
+type alias Total =
+    Count
+
+type alias Item =
+    { id : Int
+    , title : String
+    }
+
+type alias Entry =
+    Item
+
+-- No nullary constructor: the blank takes `Circle 0.0`.
+type Shape
+    = Circle Float
+    | Rect Int Item
+
+type alias Summary =
+    { count : Count
+    , total : Total
+    , level : Level
+    , counts : Dict String Int
+    , tier : Tier
+    , name : String
+    , ratio : Float
+    , flag : Bool
+    , letter : Char
+    , pair : ( Count, String )
+    , maybe : Maybe Count
+    , items : List Item
+    , item : Item
+    , entry : Entry
+    , shape : Shape
+    , pos : { x : Int, y : Count }
+    }
+
+type alias Model =
+    { note : String
+    , seen : Int
+    }
+
+type Msg
+    = Fetch
+    | FetchVia
+    | Got (Result Error Summary)
+    | GotVia Summary
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { note = "", seen = 0 }, Cmd.none )
+
+
+-- A server-only read: makes `Fetch` a server branch (an RPC).
+serverNote : () -> String
+serverNote _ =
+    Result.withDefault "?" (Task.run (File.readFile "sky.toml"))
+
+
+summarise : String -> Summary
+summarise s =
+    { count = 3
+    , total = 4
+    , level = 5
+    , counts = Dict.fromList [ ( "k", 6 ) ]
+    , tier = Pro
+    , name = String.left 4 s
+    , ratio = 1.5
+    , flag = True
+    , letter = 'q'
+    , pair = ( 9, "p" )
+    , maybe = Just 10
+    , items = [ { id = 11, title = "i" } ]
+    , item = { id = 12, title = "j" }
+    , entry = { id = 13, title = "k" }
+    , shape = Rect 14 { id = 15, title = "r" }
+    , pos = { x = 16, y = 17 }
+    }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Fetch ->
+            ( { model | note = String.left 4 (serverNote ()) }
+            , Cmd.perform (Task.map summarise (File.readFile "sky.toml")) Got
+            )
+
+        -- The split cannot read this command's follow-up (a lambda), so every
+        -- Msg may be its follow-up and each needs a wire codec.
+        FetchVia ->
+            ( { model | note = String.left 4 (serverNote ()) }
+            , Cmd.perform
+                  (Task.map summarise (File.readFile "sky.toml"))
+                  (\r -> GotVia (Result.withDefault (summarise "") r))
+            )
+
+        Got (Ok s) ->
+            ( { model
+                  | seen =
+                      s.count + s.total + s.level + Dict.size s.counts + s.pos.y
+              }
+            , Cmd.none
+            )
+
+        Got (Err _) ->
+            ( model, Cmd.none )
+
+        GotVia s ->
+            ( { model | seen = s.count + s.level + s.pos.x }, Cmd.none )
+
+
+view : Model -> Ui.Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.el [ Ui.onClick Fetch ] (Ui.text "fetch")
+        , Ui.el [ Ui.onClick FetchVia ] (Ui.text "fetch via")
+        , Ui.text ("seen=" ++ String.fromInt model.seen)
+        , Ui.text model.note
+        ]
+
+
+main =
+    App.run
+        (App.app
+            { init = init
+            , update = update
+            , view = view
+            , subscriptions = \_ -> Sub.none
+            }
+            |> App.withNotFound ())

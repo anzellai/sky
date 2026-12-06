@@ -2174,6 +2174,37 @@ form); the `project` tests
 `two_wire_records_with_one_name_split_with_one_codec_each` and
 `one_module_under_several_aliases_splits_through_generated_aliases`.
 
+### 29.1 Every payload field has a default (v0.33.0)
+
+A record that crosses the wire with no `Codec` binding gets a `Codec.auto`
+codec, and `Codec.auto` needs a blank value of the record (`blank<N>_`). The
+split writes one default for each field, from the field's declared type:
+
+| Field type | Default |
+|---|---|
+| `String`, `Int`, `Float`, `Bool`, `Char`, `()` | `""`, `0`, `0.0`, `False`, `' '`, `()` |
+| `List a`, `Maybe a`, `Dict k v` | `[]`, `Nothing`, `Dict.empty` |
+| a tuple | a tuple of the defaults of its elements |
+| a record alias, a field of an anonymous record type | a record of the defaults of its fields |
+| a union | its first constructor with no arguments, else its first constructor whose arguments all have a default, applied to them |
+| an alias (`type alias Count = Int`) | the default of the type the alias stands for, through every alias and module |
+
+Before v0.33.0 a field of an alias of `Int` and a `Dict` field had no default
+("no synthesisable default"). A follow-up Msg whose payload record held one
+had no wire codec: it ran on the server inside the RPC that sent it, or, when
+the split could not read the command, the backend dropped it.
+
+A field with no default that `Codec.auto` can write and read back is still
+refused, and the error names the field, its type and the fix (a `Codec <T>`
+binding for the record): a function, a type parameter, an opaque type, a
+`Set` (`Codec.auto` writes it but cannot read it back) and an `Array` (the
+encodable check refuses it).
+
+Tests: the fixture `spa-followup-payload-defaults`, driven by the
+`spa_split_flow.rs` test
+`a_follow_up_payload_of_int_aliases_and_a_dict_crosses_to_the_client`, which
+builds both legs and reads each follow-up and its fields from the RPC answers.
+
 
 ## 30. Signed values: the server checks what it sent you (v0.33.0)
 

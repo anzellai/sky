@@ -1,0 +1,10 @@
+module Types exposing (Level, Tier(..))
+
+-- An alias of `Int` and an enum another module declares, held in the
+-- follow-up payload record of Main.
+type alias Level =
+    Int
+
+type Tier
+    = Free
+    | Pro

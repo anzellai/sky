@@ -523,25 +523,46 @@ fn is_session_identity_ty(t: &ty::Ty, shapes: &ProjectShapes) -> bool {
 /// (`blank<N>_ : <N>`) that seeds an auto-derived `Codec.auto` codec: every kind
 /// here has a sound zero-value; anything else is [`FieldKind::Unsupported`] and
 /// forces the fallback error (option A — "declare a top-level `Codec <T>`").
+///
+/// A field whose type is an ALIAS (`type alias Count = Int`, through any number
+/// of aliases and modules) is classified by the type the alias stands for
+/// ([`classify_field_kind`]). v0.33.0: an alias of `Int` and a `Dict` field had
+/// no class, so a follow-up Msg whose payload record held one had no codec.
+#[derive(Clone)]
 enum FieldKind {
     Str,
     Int,
     Float,
     Bool,
+    /// `Char` → `' '`.
+    Char,
+    /// `()` → `()`.
+    Unit,
     /// `List _` → `[]` (element type is coerced by the top-level annotation).
     ListLike,
     /// `Maybe _` → `Nothing`.
     MaybeLike,
+    /// `Dict _ _` → `Dict.empty`.
+    DictLike,
+    /// A tuple → a tuple of each element's default.
+    Tuple(Vec<FieldKind>),
+    /// A record with no project record name of its own (an anonymous inline
+    /// record, or an alias of a record alias expanded to its row) → an inline
+    /// `{ … }` literal of each field's default.
+    Inline(Vec<(String, FieldKind)>),
     /// A nested project RECORD → recurse an inline `{ … }` blank. Carries
     /// the record's module-qualified key (`Main.Todo`).
     Record(String),
-    /// A project data union / enum → its FIRST nullary constructor (or the
-    /// fallback error when the union has no nullary constructor). Carries the
-    /// union's module-qualified key.
+    /// A project data union / enum → its FIRST nullary constructor, else the
+    /// first constructor whose arguments all have a default
+    /// ([`ProjectShapes::union_payloads`]). Carries the union's
+    /// module-qualified key.
     Union(String),
-    /// Any shape with no synthesisable default (a function, a tuple, `Result`,
-    /// `Dict`, `Secret`, `Set`, `Decimal`, an anonymous inline record, …). Carries
-    /// the surface rendering for the actionable error.
+    /// Any shape with no synthesisable default (a function, `Result`,
+    /// `Secret`, `Decimal`, a type parameter, an opaque type, …) or none
+    /// `Codec.auto` can carry: an `Array` (the encodable check refuses it) and
+    /// a `Set` (written as a JSON array, but not read back).
+    /// Carries the surface rendering for the actionable error.
     Unsupported(String),
 }
 
@@ -587,6 +608,11 @@ struct ProjectShapes {
     ctor_arg_records: HashMap<String, Vec<Option<String>>>,
     /// Qualified union key → its constructors `(name, is_nullary)` in declared order.
     unions: HashMap<String, Vec<(String, bool)>>,
+    /// Qualified union key → each constructor WITH arguments and the default
+    /// class of each argument, in declared order. A union field's blank takes
+    /// the first nullary constructor; a union with none takes the first of
+    /// these whose arguments all have a default.
+    union_payloads: HashMap<String, Vec<(String, Vec<FieldKind>)>>,
     /// Bare name → every record / union key declaring it. A BARE type name
     /// (declaring module unknown, see `ty::nominal`) resolves only when exactly
     /// one declaration carries it.
@@ -1438,7 +1464,9 @@ impl<'a> CodecResolver<'a> {
     }
 
     /// The default expression for one field kind (`String` → `""`, a nested
-    /// record → an inline blank, a union → its first nullary constructor).
+    /// record → an inline blank, a `Dict` → `Dict.empty`, a union → its first
+    /// nullary constructor, else its first constructor applied to the defaults
+    /// of its arguments).
     fn default_for_kind(
         &mut self,
         kind: &FieldKind,
@@ -1450,35 +1478,75 @@ impl<'a> CodecResolver<'a> {
             FieldKind::Int => "0".to_string(),
             FieldKind::Float => "0.0".to_string(),
             FieldKind::Bool => "False".to_string(),
+            FieldKind::Char => "' '".to_string(),
+            FieldKind::Unit => "()".to_string(),
             FieldKind::ListLike => "[]".to_string(),
             FieldKind::MaybeLike => "Nothing".to_string(),
+            FieldKind::DictLike => "SpaDict_.empty".to_string(),
+            FieldKind::Tuple(items) => {
+                let mut parts = Vec::with_capacity(items.len());
+                for k in items {
+                    parts.push(self.default_for_kind(k, owner, field)?);
+                }
+                format!("( {} )", parts.join(", "))
+            }
+            FieldKind::Inline(fields) => {
+                if fields.is_empty() {
+                    return Ok("{}".to_string());
+                }
+                let mut parts = Vec::with_capacity(fields.len());
+                for (n, k) in fields {
+                    parts.push(format!("{n} = {}", self.default_for_kind(k, owner, field)?));
+                }
+                render_record_literal(&parts)
+            }
             FieldKind::Record(inner) => self.synth_blank_literal(inner)?,
             FieldKind::Union(u) => {
                 let shapes: &'a ProjectShapes = self.shapes;
-                let ctor = shapes
+                if shapes.is_external(u) {
+                    self.external_modules
+                        .insert(ProjectShapes::module_of(u).to_string());
+                }
+                let nullary = shapes
                     .unions
                     .get(u)
                     .and_then(|cs| cs.iter().find(|(_, nullary)| *nullary))
                     .map(|(n, _)| n.clone());
-                match ctor {
-                    Some(c) => {
-                        if shapes.is_external(u) {
-                            self.external_modules
-                                .insert(ProjectShapes::module_of(u).to_string());
-                        }
-                        shapes.ctor_ref(u, &c)
-                    }
-                    None => {
-                        let u = ProjectShapes::bare(u);
-                        return Err(format!(
-                            "no auto-derivable blank for field `{field}` of `{owner}`: its type `{u}` is a union with no nullary constructor, so there is no default value. Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
-                        ));
-                    }
+                if let Some(c) = nullary {
+                    return Ok(shapes.ctor_ref(u, &c));
                 }
+                // No nullary constructor: the first constructor whose
+                // arguments all have a default. A union met again inside its
+                // own default (`type T = T T`) has no finite one.
+                let bare = ProjectShapes::bare(u).to_string();
+                if !self.synth_stack.iter().any(|n| n == u) && self.synth_stack.len() <= 32 {
+                    self.synth_stack.push(u.clone());
+                    for (c, args) in shapes.union_payloads.get(u).into_iter().flatten() {
+                        let mut parts = vec![shapes.ctor_ref(u, c)];
+                        let mut ok = true;
+                        for a in args {
+                            match self.default_for_kind(a, owner, field) {
+                                Ok(d) => parts.push(wrap_arg(&d)),
+                                Err(_) => {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if ok {
+                            self.synth_stack.pop();
+                            return Ok(format!("({})", parts.join(" ")));
+                        }
+                    }
+                    self.synth_stack.pop();
+                }
+                return Err(format!(
+                    "no auto-derivable blank for field `{field}` of `{owner}`: its type `{bare}` is a union with no nullary constructor and no constructor whose arguments all have a default value, so there is no default value. Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
+                ));
             }
             FieldKind::Unsupported(surface) => {
                 return Err(format!(
-                    "no auto-derivable blank for field `{field}` of `{owner}`: its type `{surface}` has no synthesisable default. Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
+                    "no auto-derivable blank for field `{field}` of `{owner}`: its type `{surface}` has no synthesisable default that `Codec.auto` can write and read back (a function, a type parameter, an opaque type, a `Set` or an `Array`). Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
                 ))
             }
         })
@@ -8807,6 +8875,7 @@ fn build_project_shapes(
     let mut external_modules: HashSet<String> = HashSet::new();
     let mut ctor_args_raw: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut external_keys: HashSet<String> = HashSet::new();
+    let mut union_modules: HashMap<String, (ModuleId, String)> = HashMap::new();
     for (&mid, external) in mods
         .iter()
         .map(|m| (m, false))
@@ -8872,6 +8941,7 @@ fn build_project_shapes(
                     if external {
                         external_keys.insert(key.clone());
                     }
+                    union_modules.insert(key.clone(), (mid, mname.clone()));
                     unions.insert(key, ctors);
                 }
                 _ => {}
@@ -8924,18 +8994,60 @@ fn build_project_shapes(
             .entry(set)
             .or_default()
             .push(raw.key.clone());
+        let expand = |t: &ty::Ty| world.expand_ty_in_module(t, &rmod);
         let classified: Vec<(String, FieldKind)> = raw
             .surfaces
             .into_iter()
             .map(|(f, surface)| {
                 let kind = match resolved.iter().find(|(n, _)| *n == f) {
-                    Some((_, t)) => classify_field_kind(t, &surface, &lookup, &record_keys),
+                    Some((_, t)) => {
+                        classify_field_kind(t, &surface, &lookup, &record_keys, &expand)
+                    }
                     None => FieldKind::Unsupported(surface),
                 };
                 (f, kind)
             })
             .collect();
         records.insert(raw.key, classified);
+    }
+    // Each union constructor with arguments, with the default class of each
+    // argument, read from the constructor's scheme (its argument types are
+    // resolved and expanded in the union's module). A union with no nullary
+    // constructor defaults to the first of these whose arguments all have a
+    // default.
+    let mut union_payloads: HashMap<String, Vec<(String, Vec<FieldKind>)>> = HashMap::new();
+    for (key, ctors) in &unions {
+        let Some((umid, umod)) = union_modules.get(key) else {
+            continue;
+        };
+        let expand = |t: &ty::Ty| world.expand_ty_in_module(t, umod);
+        let mut out = Vec::new();
+        for (cn, nullary) in ctors {
+            if *nullary {
+                continue;
+            }
+            let def = hir::SkyDb::intern_def(db, *umid, &base::Name::new(cn), hir::DefKind::Ctor);
+            let args: Vec<FieldKind> = match world.ctors_by_def().get_scheme(&def) {
+                Some(scheme) => {
+                    let mut t = &scheme.ty;
+                    let mut args = Vec::new();
+                    while let ty::Ty::Fun(a, b) = t {
+                        args.push(classify_field_kind(
+                            a,
+                            &render_ty(a),
+                            &lookup,
+                            &record_keys,
+                            &expand,
+                        ));
+                        t = b;
+                    }
+                    args
+                }
+                None => vec![FieldKind::Unsupported(cn.clone())],
+            };
+            out.push((cn.clone(), args));
+        }
+        union_payloads.insert(key.clone(), out);
     }
     // A field set held by several records keeps them all; `record_for_row`
     // tells them apart by field types. PROJECT records win over dependency
@@ -8983,6 +9095,7 @@ fn build_project_shapes(
         record_field_tys,
         ctor_arg_records,
         unions,
+        union_payloads,
         by_bare,
         external_modules,
         project_modules,
@@ -9106,28 +9219,92 @@ fn type_head_name(t: &syntax::ast::Type) -> Option<String> {
 }
 
 /// Classify one record field's RESOLVED type into its blank default class.
-/// `lookup` maps a type name to the record / union key it declares.
+/// `lookup` maps a type name to the record / union key it declares. `expand`
+/// expands a type through the alias table, in the declaring module's scope:
+/// a field of an alias type (`type alias Count = Int`, `type alias Total =
+/// Count`, an alias another module declares) takes the class of the type the
+/// aliases stand for. v0.33.0: the alias was classified by its own name, which
+/// names neither a record nor a union, so an `Int` alias (and a `Dict`, which
+/// had no class) had no default and the record had no codec.
 fn classify_field_kind(
     t: &ty::Ty,
     surface: &str,
     lookup: &dyn Fn(&str) -> Option<String>,
     records: &HashSet<String>,
+    expand: &dyn Fn(&ty::Ty) -> ty::Ty,
 ) -> FieldKind {
-    let ty::Ty::App(name, args) = t else {
+    classify_field_kind_at(t, surface, lookup, records, expand, 0)
+}
+
+fn classify_field_kind_at(
+    t: &ty::Ty,
+    surface: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    records: &HashSet<String>,
+    expand: &dyn Fn(&ty::Ty) -> ty::Ty,
+    depth: usize,
+) -> FieldKind {
+    if depth > 64 {
         return FieldKind::Unsupported(surface.to_string());
+    }
+    let inner = |t: &ty::Ty| -> FieldKind {
+        classify_field_kind_at(t, &render_ty(t), lookup, records, expand, depth + 1)
     };
-    match (name.as_str(), args.len()) {
-        ("String", 0) => FieldKind::Str,
-        ("Int", 0) => FieldKind::Int,
-        ("Float", 0) => FieldKind::Float,
-        ("Bool", 0) => FieldKind::Bool,
-        ("List", _) => FieldKind::ListLike,
-        ("Maybe", _) => FieldKind::MaybeLike,
-        (n, _) => match lookup(n) {
-            Some(k) if records.contains(&k) => FieldKind::Record(k),
-            Some(k) => FieldKind::Union(k),
-            None => FieldKind::Unsupported(surface.to_string()),
-        },
+    match t {
+        ty::Ty::Unit => FieldKind::Unit,
+        ty::Ty::Tuple(items) => FieldKind::Tuple(items.iter().map(inner).collect()),
+        ty::Ty::Record(fields, None) => FieldKind::Inline(
+            fields
+                .iter()
+                .map(|(n, t)| (n.as_str().to_string(), inner(t)))
+                .collect(),
+        ),
+        ty::Ty::App(name, args) => {
+            let full = name.as_str();
+            if let Some(k) = lookup(full) {
+                return if records.contains(&k) {
+                    FieldKind::Record(k)
+                } else {
+                    FieldKind::Union(k)
+                };
+            }
+            // A builtin or stdlib kernel type: named bare, or through its
+            // stdlib home (`Sky.Core.Maybe.Maybe`). A project alias that
+            // happens to be named `Dict` is qualified by its own module and
+            // expands below.
+            let stdlib =
+                !full.contains('.') || full.starts_with("Sky.") || full.starts_with("Std.");
+            if stdlib {
+                let kind = match (tail_seg(full), args.len()) {
+                    ("String", 0) => Some(FieldKind::Str),
+                    ("Int", 0) => Some(FieldKind::Int),
+                    ("Float", 0) => Some(FieldKind::Float),
+                    ("Bool", 0) => Some(FieldKind::Bool),
+                    ("Char", 0) => Some(FieldKind::Char),
+                    ("List", 1) => Some(FieldKind::ListLike),
+                    ("Maybe", 1) => Some(FieldKind::MaybeLike),
+                    ("Dict", 2) => Some(FieldKind::DictLike),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    return kind;
+                }
+            }
+            // An alias: classify what it stands for.
+            let expanded = expand(t);
+            if !matches!(expanded, ty::Ty::Error) && expanded != *t {
+                return classify_field_kind_at(
+                    &expanded,
+                    surface,
+                    lookup,
+                    records,
+                    expand,
+                    depth + 1,
+                );
+            }
+            FieldKind::Unsupported(surface.to_string())
+        }
+        _ => FieldKind::Unsupported(surface.to_string()),
     }
 }
 
@@ -16907,6 +17084,7 @@ mod type_identity_tests {
             record_field_tys: HashMap::new(),
             ctor_arg_records: HashMap::new(),
             unions,
+            union_payloads: HashMap::new(),
             by_bare,
             external_modules: HashSet::from(["Geo.Shape".to_string()]),
             project_modules: HashSet::from(["Main".to_string()]),

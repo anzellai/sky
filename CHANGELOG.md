@@ -1028,6 +1028,18 @@ code only. Read the breaking changes below before you upgrade, and see
   its chain ran, so the continuation's write was lost with no error. The
   example now names its arms in `App.withPublicRpc`, because it has no
   sign-in.
+- **Fixed: a follow-up Msg whose payload record holds an alias of `Int` or a
+  `Dict` crosses to the client.** The split writes a default value for each
+  field of a wire record's `Codec.auto` blank, and it had none for an alias
+  (`type alias Count = Int`) or a `Dict` ("no synthesisable default"). The
+  record then had no wire codec: the follow-up ran on the server inside the
+  RPC, or the backend dropped it when the split could not read the command.
+  An alias now takes the default of the type it stands for (through every
+  alias and module), and a `Dict`, a `Char`, a tuple, an anonymous record
+  field, an alias of a record alias and a union with no nullary constructor
+  have one too (docs/skyspa/auto-split.md §29.1). A field with no default
+  (a function, an opaque type, a `Set`, an `Array`) is still refused with an
+  error that names the field, its type and the `Codec` binding to write.
 
 ### Auth and crypto
 

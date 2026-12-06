@@ -11887,6 +11887,90 @@ fn a_follow_up_also_reached_by_a_server_chain_crosses_and_the_write_applies() {
     );
 }
 
+/// Build and RUN `tests/fixtures/spa-followup-payload-defaults` (`--target
+/// web:app`). The follow-up Msgs `Got` (sent back by the `Fetch` arm's
+/// command) and `GotVia` (sent back by a command the split cannot read) carry
+/// a record whose `Codec.auto` codec needs a default for every field: aliases
+/// of `Int` (one through a second alias, one from another module), a `Dict`,
+/// a `Char`, a tuple, an anonymous record, an alias of a record alias and a
+/// union with no nullary constructor. Before v0.33.0 the split had no default
+/// for an `Int` alias or a `Dict` ("no synthesisable default"), so the record
+/// had no wire codec: `Got` ran on the server inside the RPC and `GotVia` was
+/// dropped. Now both cross to the client, and each RPC answer carries the
+/// follow-up with every field. Go-gated.
+#[test]
+#[cfg(unix)]
+fn a_follow_up_payload_of_int_aliases_and_a_dict_crosses_to_the_client() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let (proj, out, log) = web_app_build("spa-followup-payload-defaults", &[]);
+    assert!(
+        !log.contains("no synthesisable default") && !log.contains("no auto-derivable blank"),
+        "every payload field has a default:\n{log}"
+    );
+    assert!(
+        log.contains("client branches (local): Got, GotVia"),
+        "both follow-ups run in the client:\n{log}"
+    );
+    assert!(
+        !log.contains("run on the server inside the RPC")
+            && !log.contains("do not cross to the client"),
+        "no follow-up stays on the server:\n{log}"
+    );
+    let shared = split_file(&proj, "backend/src/Shared.sky");
+    for default in [
+        "count = 0",
+        "total = 0",
+        "level = 0",
+        "counts = SpaDict_.empty",
+        "letter = ' '",
+        "pair = ( 0, \"\" )",
+        "shape = (Circle 0.0)",
+    ] {
+        assert!(
+            shared.contains(default),
+            "the blank holds `{default}`:\n{shared}"
+        );
+    }
+    if !required(Need::Go, have_go()) {
+        let _ = std::fs::remove_dir_all(&proj);
+        return;
+    }
+    assert!(out.status.success(), "the web:app build failed:\n{log}");
+    let back_dir = proj.join(".skyapp/web-app/.split/backend");
+    std::fs::copy(proj.join("sky.toml"), back_dir.join("sky.toml")).unwrap();
+    let (child, port) = start_split_backend(&proj);
+    let mut tab = open_tab(&proj, port, "/");
+    let fetch = tab.rpc("/_rpc/Fetch?rid=t-1", "{\"note\":\"\",\"seen\":0}", &[]);
+    let via = tab.rpc("/_rpc/FetchVia?rid=t-2", "{\"note\":\"\",\"seen\":0}", &[]);
+    drop(child);
+    let _ = std::fs::remove_dir_all(&proj);
+    for (name, follow, a) in [("Fetch", "Got", &fetch), ("FetchVia", "GotVia", &via)] {
+        assert_eq!(a.status, 200, "POST /_rpc/{name} must answer:\n{a:?}");
+        // The follow-up rides as JSON text inside the JSON answer: drop the
+        // escapes to read its fields.
+        let body = a.body.replace('\\', "");
+        assert!(
+            body.contains(follow),
+            "the answer of {name} carries the follow-up {follow}:\n{}",
+            a.body
+        );
+        for field in [
+            "\"count\":3",
+            "\"total\":4",
+            "\"level\":5",
+            "\"counts\":{\"k\":6}",
+            "\"tier\":\"Pro\"",
+            "\"pos\":{\"x\":16,\"y\":17}",
+        ] {
+            assert!(
+                body.contains(field),
+                "the {follow} payload carries {field}:\n{}",
+                a.body
+            );
+        }
+    }
+}
+
 /// A Sky.Spa backend with no signed session keeps no server-side session, and
 /// its boot log says so. Found in production: a Std.App `web:app` with
 /// `App.withConfig (WebConfig { App.webDefaults | … })`, `[live] store =
