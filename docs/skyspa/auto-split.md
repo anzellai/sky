@@ -2329,6 +2329,54 @@ promoted. A write to the signed session is never trusted (the backend takes the
 session from the cookie), so it promotes nothing. `sky doc --diagram` and the
 differential fuzzer read the same promotions as the build.
 
+**At most once (P3).** An RPC whose answer changes a signed value runs its
+arm's effect at most once for its request id (`?rid=`, which a client retry
+reuses), on every replica that shares the session store. After the guard and
+before `update`, the handler claims the id in the page's version record (one
+compare-and-swap); the answer's commit (the same compare-and-swap that bumps
+the versions) turns it into a done id with the answer it gave. A request whose
+id the record holds runs nothing:
+
+| The id in the record | Answer |
+|---|---|
+| done, with its answer kept | the same answer again, with `X-Sky-Rpc-Replayed: 1` |
+| done, its answer not kept | 409 `spa_done`, `X-Sky-Status: reload`: the page loads again and reads the current state |
+| pending, claimed less than 2 minutes ago | 503 `spa_running` with `Retry-After: 1`: the client tries again |
+| pending for 2 minutes or more | 409 reload: the first run may have run its effect, so it never runs again |
+
+The check comes before the value checks, so a retry is not refused as stale
+for the first run's own writes. A record keeps the last 4 done ids and at
+most 4 pending ones (a fifth gets 503). An answer is kept only when it is at
+most 4 KiB and sets no cookie (a sign-in answer is never stored): any other
+done id makes a retry reload. The record body stays within 24 KiB: kept
+answers are dropped, oldest first. An RPC that changes no signed value claims
+nothing: the process replay cache (`spa_rpc_dedupe.go`) is its only guard, as
+before. An app with no session store keeps the record in process memory, so
+its guarantee holds per replica. Tests: `runtime-go/rt/spa_trust_rid_test.go`
+and `spa_replica_test.go` (two backend processes on one PostgreSQL, redis or
+SQLite store: a tag one replica issued passes on the other, a retry on the
+other runs no effect, a replaced value is stale there, and a sign-out on one
+is refused on the other).
+
+**Bounds (P3).** Every part of a request the check reads is bounded
+(`runtime-go/rt/spa_caps.go`). A request over a bound is refused before any
+hash, with no values, and the bound is logged as `spa.cap` (once, then at
+most once a minute with a count):
+
+| Bound | Limit | Answer |
+|---|---|---|
+| tags in `X-Sky-Tags` | 512 | 400 `spa_cap` |
+| bytes of `X-Sky-Tags` | 24 KiB | 413 `spa_cap` |
+| bytes of `X-Sky-Page` | 256 | 400 `spa_cap` |
+| a witness: text, element, audit path | 64 KiB, 32 KiB, 40 levels | 413 `spa_cap` |
+
+The stores are bounded too. A signed session keeps at most 64 version
+records: a new page past it drops the session's least recently written
+records (an old page whose record is gone loads again on its next change). A
+process keeps at most 100,000 records in memory, and at most 8,192 sign-out
+notes (the one-second note that lets the session check reuse the record
+read).
+
 **What it does not do yet.** A value received from a push or a client effect
 is not tagged (`[W1108]` / `[W1101]`). A server Msg the view builds only for
 some users (an admin button) is not refused for others: the arm or the guard

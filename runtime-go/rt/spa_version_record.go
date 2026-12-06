@@ -28,9 +28,15 @@
 // The load reads the record AND whether the session id was signed out in ONE
 // store round trip (one SELECT, one Lua script).
 //
-// Reserved: the pending rid, the last rids and the follow-up tickets of P3
-// (at-most-once) get their own section after the sources; the format byte
-// says which sections a record has.
+// At-most-once (v0.33.0 P3). Format 2 adds a request section after the
+// sources: the request ids (`?rid=`) of the RPCs that changed a tracked
+// source on this page. A pending id is claimed before the arm's effect runs;
+// the commit turns it into a done id with the answer it gave. At most
+// spaRidPendingMax pending and spaRidDoneMax done ids are kept. An answer is
+// kept only when it is small (spaRidAnswerMax) and sets no cookie; a done id
+// without its answer makes a retry reload the page instead of running the
+// effect again. The whole body never passes spaPageRecordMax: the oldest
+// saved answers are dropped first.
 
 package rt
 
@@ -40,6 +46,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,8 +56,77 @@ import (
 // spaPageRecordTTL is how long a version record lives after its last write.
 const spaPageRecordTTL = 24 * time.Hour
 
-// spaPageRecordFormat is the body's format byte: 1 = the sources only.
-const spaPageRecordFormat = 1
+// spaPagesPerSid bounds the version records of one signed session. A new
+// record past it drops the session's least recently written ones: an old
+// page whose record is gone reloads on its next change (its tags past
+// version 0 read as stale), and nothing else breaks. Anonymous records have
+// no session to count by; their bound is the expiry and, in memory,
+// spaMemPageRecordsMax.
+const spaPagesPerSid = 64
+
+// spaMemPageRecordsMax bounds the version records a process keeps in memory.
+var spaMemPageRecordsMax = 100_000
+
+// spaSidOfKey is the session id of a record key, "" for an anonymous one.
+func spaSidOfKey(key string) string {
+	rest, ok := strings.CutPrefix(key, "spa-pv:")
+	if !ok {
+		return ""
+	}
+	i := strings.LastIndexByte(rest, ':')
+	if i <= 0 || rest[:i] == "anon" {
+		return ""
+	}
+	return rest[:i]
+}
+
+// spaPageRecordFormat is the body's format byte: 1 = the sources only, 2 =
+// the sources and the request section.
+const spaPageRecordFormat = 2
+
+const (
+	// spaRidDoneMax is how many done request ids a record keeps.
+	spaRidDoneMax = 4
+	// spaRidPendingMax is how many claimed, not yet done, ids a record keeps.
+	spaRidPendingMax = 4
+	// spaRidAnswerMax bounds one saved answer (body and headers).
+	spaRidAnswerMax = 4 << 10
+	// spaPageRecordMax bounds the whole record body.
+	spaPageRecordMax = 24 << 10
+	// spaRidMaxLen bounds a request id.
+	spaRidMaxLen = 64
+)
+
+// Request id states.
+const (
+	spaRidPending      = 1
+	spaRidDone         = 2 // done, its answer saved
+	spaRidDoneNoAnswer = 3 // done (or abandoned), no answer to give again
+)
+
+// spaSavedAnswer is the answer a done request gave, given again to a retry.
+type spaSavedAnswer struct {
+	status      int
+	contentType string
+	headers     [][2]string // sorted by name
+	body        string
+}
+
+func (a *spaSavedAnswer) size() int {
+	n := 8 + len(a.contentType) + len(a.body)
+	for _, h := range a.headers {
+		n += 3 + len(h[0]) + len(h[1])
+	}
+	return n
+}
+
+// spaRidSlot is one request id of a record.
+type spaRidSlot struct {
+	rid    string
+	state  uint8
+	at     uint32 // unix seconds of the claim or the commit
+	answer *spaSavedAnswer
+}
 
 // spaSourceVersion is one source's entry in a version record.
 type spaSourceVersion struct {
@@ -63,11 +139,50 @@ type spaPageRecord struct {
 	cas     int64 // the store's compare-and-swap counter (0: no record)
 	v       uint64
 	sources map[uint16]spaSourceVersion
+	rids    []spaRidSlot // oldest first
+}
+
+// rid returns the slot of a request id, or nil.
+func (r *spaPageRecord) rid(id string) *spaRidSlot {
+	for i := range r.rids {
+		if r.rids[i].rid == id {
+			return &r.rids[i]
+		}
+	}
+	return nil
 }
 
 // encode is the body: format (1 byte), V (u64), count (u16), then per source
-// id (u16), version (u64) and root (16 bytes), sorted by id.
+// id (u16), version (u64) and root (16 bytes), sorted by id; then the
+// request section (format 2): count (u8), and per id its state (u8), time
+// (u32), length (u8) and bytes, and for a done id with an answer: status
+// (u16), content type (u16 length + bytes), header count (u8), per header
+// name (u8 length + bytes) and value (u16 length + bytes), body (u32 length +
+// bytes). Saved answers are dropped, oldest first, until the body fits
+// spaPageRecordMax.
 func (r spaPageRecord) encode() []byte {
+	for {
+		b := r.encodeOnce()
+		if len(b) <= spaPageRecordMax {
+			return b
+		}
+		dropped := false
+		for i := range r.rids {
+			if r.rids[i].answer != nil {
+				r.rids = append([]spaRidSlot(nil), r.rids...)
+				r.rids[i].answer = nil
+				r.rids[i].state = spaRidDoneNoAnswer
+				dropped = true
+				break
+			}
+		}
+		if !dropped {
+			return b
+		}
+	}
+}
+
+func (r spaPageRecord) encodeOnce() []byte {
 	ids := make([]int, 0, len(r.sources))
 	for id := range r.sources {
 		ids = append(ids, int(id))
@@ -82,6 +197,29 @@ func (r spaPageRecord) encode() []byte {
 		out = binary.BigEndian.AppendUint16(out, uint16(id))
 		out = binary.BigEndian.AppendUint64(out, s.version)
 		out = append(out, s.root[:]...)
+	}
+	out = append(out, byte(len(r.rids)))
+	for _, x := range r.rids {
+		out = append(out, x.state)
+		out = binary.BigEndian.AppendUint32(out, x.at)
+		out = append(out, byte(len(x.rid)))
+		out = append(out, x.rid...)
+		if x.state != spaRidDone || x.answer == nil {
+			continue
+		}
+		a := x.answer
+		out = binary.BigEndian.AppendUint16(out, uint16(a.status))
+		out = binary.BigEndian.AppendUint16(out, uint16(len(a.contentType)))
+		out = append(out, a.contentType...)
+		out = append(out, byte(len(a.headers)))
+		for _, h := range a.headers {
+			out = append(out, byte(len(h[0])))
+			out = append(out, h[0]...)
+			out = binary.BigEndian.AppendUint16(out, uint16(len(h[1])))
+			out = append(out, h[1]...)
+		}
+		out = binary.BigEndian.AppendUint32(out, uint32(len(a.body)))
+		out = append(out, a.body...)
 	}
 	return out
 }
@@ -98,9 +236,10 @@ var errSpaPageRecordBody = errors.New("spa version record: undecodable body")
 
 func decodeSpaPageRecord(cas int64, b []byte) (spaPageRecord, error) {
 	r := spaPageRecord{cas: cas, sources: map[uint16]spaSourceVersion{}}
-	if len(b) < 11 || b[0] != spaPageRecordFormat {
+	if len(b) < 11 || (b[0] != 1 && b[0] != spaPageRecordFormat) {
 		return r, errSpaPageRecordBody
 	}
+	format := b[0]
 	r.v = binary.BigEndian.Uint64(b[1:9])
 	n := int(binary.BigEndian.Uint16(b[9:11]))
 	b = b[11:]
@@ -114,8 +253,78 @@ func decodeSpaPageRecord(cas int64, b []byte) (spaPageRecord, error) {
 		copy(s.root[:], e[10:26])
 		r.sources[binary.BigEndian.Uint16(e[:2])] = s
 	}
+	if format == 1 {
+		return r, nil
+	}
+	d := spaRecReader{b: b[n*26:], ok: true}
+	count := int(d.u8())
+	for i := 0; i < count && d.ok; i++ {
+		x := spaRidSlot{state: d.u8(), at: d.u32()}
+		x.rid = string(d.bytes(int(d.u8())))
+		if x.state == spaRidDone {
+			a := &spaSavedAnswer{status: int(d.u16())}
+			a.contentType = string(d.bytes(int(d.u16())))
+			nh := int(d.u8())
+			for j := 0; j < nh && d.ok; j++ {
+				name := string(d.bytes(int(d.u8())))
+				val := string(d.bytes(int(d.u16())))
+				a.headers = append(a.headers, [2]string{name, val})
+			}
+			a.body = string(d.bytes(int(d.u32())))
+			x.answer = a
+		}
+		if x.state < spaRidPending || x.state > spaRidDoneNoAnswer {
+			d.ok = false
+		}
+		r.rids = append(r.rids, x)
+	}
+	if !d.ok {
+		return r, errSpaPageRecordBody
+	}
 	return r, nil
 }
+
+// spaRecReader reads a record body; ok turns false past its end.
+type spaRecReader struct {
+	b  []byte
+	ok bool
+}
+
+func (d *spaRecReader) take(n int) []byte {
+	if !d.ok {
+		return nil
+	}
+	if n < 0 || len(d.b) < n {
+		d.ok = false
+		return nil
+	}
+	out := d.b[:n]
+	d.b = d.b[n:]
+	return out
+}
+
+func (d *spaRecReader) u8() uint8 {
+	if b := d.take(1); b != nil {
+		return b[0]
+	}
+	return 0
+}
+
+func (d *spaRecReader) u16() uint16 {
+	if b := d.take(2); b != nil {
+		return binary.BigEndian.Uint16(b)
+	}
+	return 0
+}
+
+func (d *spaRecReader) u32() uint32 {
+	if b := d.take(4); b != nil {
+		return binary.BigEndian.Uint32(b)
+	}
+	return 0
+}
+
+func (d *spaRecReader) bytes(n int) []byte { return d.take(n) }
 
 // spaPageRecordKey is the record's key.
 func spaPageRecordKey(sid string, pageID [16]byte) string {
@@ -180,23 +389,33 @@ const (
 	qPostgresUpdatePageVersion = `UPDATE sky_spa_page_versions SET version = version + 1, body = $1, expires_at = $2
 		WHERE key = $3 AND version = $4 AND expires_at >= $5`
 
+	// The per-session bound: keep a session's newest spaPagesPerSid records.
+	qSqliteTrimPageVersions = `DELETE FROM sky_spa_page_versions WHERE key IN (
+		SELECT key FROM sky_spa_page_versions WHERE key >= ? AND key < ?
+		ORDER BY expires_at DESC, key LIMIT -1 OFFSET ?)`
+	qPostgresTrimPageVersions = `DELETE FROM sky_spa_page_versions WHERE key IN (
+		SELECT key FROM sky_spa_page_versions WHERE key >= $1 AND key < $2
+		ORDER BY expires_at DESC, key OFFSET $3)`
+
 	qSqliteReapPageVersions   = `DELETE FROM sky_spa_page_versions WHERE expires_at < ?`
 	qPostgresReapPageVersions = `DELETE FROM sky_spa_page_versions WHERE expires_at < $1`
 )
 
 type sqlPageDialect struct {
-	create, load, insert, update string
-	pg                           bool
+	create, load, insert, update, trim string
+	pg                                 bool
 }
 
 var (
 	sqlitePageDialect = sqlPageDialect{
 		create: qSqliteCreatePageVersions, load: qSqliteLoadPageVersion,
 		insert: qSqliteInsertPageVersion, update: qSqliteUpdatePageVersion,
+		trim: qSqliteTrimPageVersions,
 	}
 	postgresPageDialect = sqlPageDialect{
 		create: qPostgresCreatePageVersions, load: qPostgresLoadPageVersion,
-		insert: qPostgresInsertPageVersion, update: qPostgresUpdatePageVersion, pg: true,
+		insert: qPostgresInsertPageVersion, update: qPostgresUpdatePageVersion,
+		trim: qPostgresTrimPageVersions, pg: true,
 	}
 )
 
@@ -248,6 +467,15 @@ func sqlCasPageVersion(db *sql.DB, t *stateTable, d sqlPageDialect, key string, 
 	n, err := res.RowsAffected()
 	if err != nil {
 		return false, err
+	}
+	if n > 0 && prev == 0 {
+		if sid := spaSidOfKey(key); sid != "" {
+			// A new page of a signed session: keep its newest records only.
+			lo := "spa-pv:" + sid + ":"
+			if _, err := db.Exec(d.trim, lo, "spa-pv:"+sid+";", spaPagesPerSid); err != nil {
+				return true, err
+			}
+		}
 	}
 	return n > 0, nil
 }
@@ -301,15 +529,77 @@ func (s *memoryStore) casPageVersion(key string, prev int64, body []byte, exp ti
 	if s.pageVersions == nil {
 		s.pageVersions = map[string]memState{}
 	}
+	if !ok && len(s.pageVersions) >= spaMemPageRecordsMax {
+		s.reapPageVersionsLocked(now)
+		for len(s.pageVersions) >= spaMemPageRecordsMax {
+			s.dropOldestPageVersionLocked(nil)
+		}
+	}
 	s.pageVersions[key] = memState{row: sessionStateRow{version: cur + 1, body: append([]byte(nil), body...)}, exp: exp}
+	if sid := spaSidOfKey(key); sid != "" && prev == 0 {
+		if s.pageSids == nil {
+			s.pageSids = map[string]map[string]struct{}{}
+		}
+		keys := s.pageSids[sid]
+		if keys == nil {
+			keys = map[string]struct{}{}
+			s.pageSids[sid] = keys
+		}
+		keys[key] = struct{}{}
+		for len(keys) > spaPagesPerSid {
+			s.dropOldestPageVersionLocked(keys)
+		}
+	}
 	return true, nil
+}
+
+// dropOldestPageVersionLocked drops the record with the earliest expiry,
+// among keys (nil: all records). Caller holds s.mu.
+func (s *memoryStore) dropOldestPageVersionLocked(keys map[string]struct{}) {
+	oldest, first := "", true
+	var at time.Time
+	visit := func(k string) {
+		e, ok := s.pageVersions[k]
+		if !ok {
+			oldest, first, at = k, false, time.Time{}
+			return
+		}
+		if first || e.exp.Before(at) {
+			oldest, first, at = k, false, e.exp
+		}
+	}
+	if keys != nil {
+		for k := range keys {
+			visit(k)
+		}
+	} else {
+		for k := range s.pageVersions {
+			visit(k)
+		}
+	}
+	if first {
+		return
+	}
+	s.deletePageVersionLocked(oldest)
+}
+
+func (s *memoryStore) deletePageVersionLocked(key string) {
+	delete(s.pageVersions, key)
+	if sid := spaSidOfKey(key); sid != "" {
+		if keys := s.pageSids[sid]; keys != nil {
+			delete(keys, key)
+			if len(keys) == 0 {
+				delete(s.pageSids, sid)
+			}
+		}
+	}
 }
 
 // reapPageVersionsLocked drops expired records. Caller holds s.mu.
 func (s *memoryStore) reapPageVersionsLocked(now time.Time) {
 	for k, e := range s.pageVersions {
 		if now.After(e.exp) {
-			delete(s.pageVersions, k)
+			s.deletePageVersionLocked(k)
 		}
 	}
 }
@@ -327,7 +617,10 @@ local r = redis.call('HMGET', KEYS[1], 'v', 'b')
 return { ended, r[1], r[2] }
 `)
 
-// ARGV[1] prev, ARGV[2] body, ARGV[3] expiry (unix ms). 1 written, 0 lost.
+// KEYS[1] the record, KEYS[2] the session's index of records ("": an
+// anonymous record). ARGV[1] prev, ARGV[2] body, ARGV[3] expiry (unix ms),
+// ARGV[4] now (unix ms), ARGV[5] spaPagesPerSid. 1 written, 0 lost. A new
+// record of a session past the bound drops the session's oldest records.
 var redisCasPageVersionScript = redis.NewScript(`
 local cur = redis.call('HGET', KEYS[1], 'v')
 local curv = 0
@@ -335,8 +628,24 @@ if cur then curv = tonumber(cur) end
 if curv ~= tonumber(ARGV[1]) then return 0 end
 redis.call('HSET', KEYS[1], 'v', curv + 1, 'b', ARGV[2])
 redis.call('PEXPIREAT', KEYS[1], ARGV[3])
+if KEYS[2] ~= '' then
+  redis.call('ZADD', KEYS[2], ARGV[3], KEYS[1])
+  redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[4])
+  local n = redis.call('ZCARD', KEYS[2])
+  local over = n - tonumber(ARGV[5])
+  if over > 0 then
+    local old = redis.call('ZRANGE', KEYS[2], 0, over - 1)
+    for _, k in ipairs(old) do
+      redis.call('DEL', k)
+      redis.call('ZREM', KEYS[2], k)
+    end
+  end
+  redis.call('PEXPIREAT', KEYS[2], redis.call('ZRANGE', KEYS[2], -1, -1, 'WITHSCORES')[2])
+end
 return 1
 `)
+
+const redisPageSidPrefix = "sky:spapvs:"
 
 func (s *redisStore) loadPageVersion(key, endedKey string) (sessionStateRow, bool, bool, error) {
 	StackGuard()
@@ -369,8 +678,13 @@ func (s *redisStore) loadPageVersion(key, endedKey string) (sessionStateRow, boo
 
 func (s *redisStore) casPageVersion(key string, prev int64, body []byte, exp time.Time) (bool, error) {
 	StackGuard()
+	idx := ""
+	if sid := spaSidOfKey(key); sid != "" {
+		idx = redisPageSidPrefix + sid
+	}
 	n, err := redisCasPageVersionScript.Run(s.ctx, s.client,
-		[]string{redisPageVersionPrefix + key}, prev, string(body), exp.UnixMilli()).Int64()
+		[]string{redisPageVersionPrefix + key, idx}, prev, string(body), exp.UnixMilli(),
+		time.Now().UnixMilli(), spaPagesPerSid).Int64()
 	if err != nil {
 		return false, err
 	}

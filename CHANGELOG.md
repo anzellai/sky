@@ -832,6 +832,20 @@ code only. Read the breaking changes below before you upgrade, and see
   (`X-Sky-Status: reseed`). The trust report ends with the enforced fields
   and why any other signed field is not enforced yet. `sky fuzz --forge`
   checks every tag mutation. About 25 µs of CPU per RPC with 5 signed values.
+- **At most once across replicas.** An RPC whose answer changes a signed
+  value claims its request id in the page's version record before the arm
+  runs. A retry of that id, on any replica that shares the session store,
+  gets the saved answer (`X-Sky-Rpc-Replayed: 1`) or, when the answer was not
+  kept (over 4 KiB, or it sets a cookie), a reload of the page. The effect
+  never runs twice. A retry while the first run is going gets 503 with
+  `Retry-After`. An RPC that changes no signed value keeps the process replay
+  cache only.
+- **Bounds on every signed-value input.** More than 512 tags, a tags header
+  over 24 KiB, a page token over 256 bytes, or a witness over 64 KiB (element
+  over 32 KiB, path deeper than 40) is refused (400 or 413, `spa_cap`) with no
+  values, and logged once a minute at most. A signed session keeps at most
+  64 version records (the oldest are dropped). A process keeps at most
+  100,000 records and 8,192 sign-out notes in memory.
 - **Server-only data for each session: `Std.Session` (#374).** Every model
   field of a client app reaches the browser. Data that must stay on the server
   now goes into one typed record per session: `App.withSessionState

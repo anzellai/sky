@@ -479,7 +479,18 @@ func Spa_endSession(secret, token any) any {
 // once instead of reading the store a second time (v0.33.0 P2). A note is
 // used once and only within spaEndedNoteTTL, so a sign-out is seen by every
 // later request.
-var spaEndedNotes sync.Map // sid -> spaEndedNote
+//
+// The map is bounded (spaEndedNotesMax, v0.33.0 P3): a note a request never
+// takes (its check refused it) is swept once expired, and when the map is
+// full of fresh notes a new one is not kept: that request's session check
+// reads the store, as it would without notes.
+var (
+	spaEndedNotesMu    sync.Mutex
+	spaEndedNotes      = map[string]spaEndedNote{}
+	spaEndedNotesSwept time.Time
+)
+
+const spaEndedNotesMax = 8192
 
 type spaEndedNote struct {
 	ended bool
@@ -489,17 +500,36 @@ type spaEndedNote struct {
 const spaEndedNoteTTL = time.Second
 
 func spaNoteEnded(sid string, ended bool, now time.Time) {
-	if sid != "" {
-		spaEndedNotes.Store(sid, spaEndedNote{ended: ended, at: now})
+	if sid == "" {
+		return
 	}
+	spaEndedNotesMu.Lock()
+	defer spaEndedNotesMu.Unlock()
+	if _, held := spaEndedNotes[sid]; !held && len(spaEndedNotes) >= spaEndedNotesMax {
+		if now.Sub(spaEndedNotesSwept) < spaEndedNoteTTL {
+			return
+		}
+		spaEndedNotesSwept = now
+		for k, n := range spaEndedNotes {
+			if now.Sub(n.at) > spaEndedNoteTTL || now.Before(n.at) {
+				delete(spaEndedNotes, k)
+			}
+		}
+		if len(spaEndedNotes) >= spaEndedNotesMax {
+			return
+		}
+	}
+	spaEndedNotes[sid] = spaEndedNote{ended: ended, at: now}
 }
 
 func spaTakeEndedNote(sid string, now time.Time) (bool, bool) {
-	v, ok := spaEndedNotes.LoadAndDelete(sid)
+	spaEndedNotesMu.Lock()
+	n, ok := spaEndedNotes[sid]
+	delete(spaEndedNotes, sid)
+	spaEndedNotesMu.Unlock()
 	if !ok {
 		return false, false
 	}
-	n := v.(spaEndedNote)
 	if now.Sub(n.at) > spaEndedNoteTTL || now.Before(n.at) {
 		return false, false
 	}

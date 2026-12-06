@@ -449,6 +449,9 @@ spaTrustRoot_ =\n\
 spaTrustCheck_ : SpaServer_.Request -> List String -> Result SpaServer_.Response String\n\
 spaTrustCheck_ =\n\
 \x20   SpaFfi_.kernel \"Spa_trustCheck\"\n\n\n\
+spaTrustClaim_ : String -> Result SpaServer_.Response String\n\
+spaTrustClaim_ =\n\
+\x20   SpaFfi_.kernel \"Spa_trustClaim\"\n\n\n\
 spaTrustIssue_ : String -> List String -> SpaServer_.Response -> SpaServer_.Response\n\
 spaTrustIssue_ =\n\
 \x20   SpaFfi_.kernel \"Spa_trustIssue\"\n\n\n\

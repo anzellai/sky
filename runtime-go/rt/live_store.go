@@ -583,8 +583,11 @@ type memoryStore struct {
 	// pageVersions — Sky.Spa signed-value version records
 	// (spa_version_record.go). Under mu.
 	pageVersions map[string]memState
-	ttl          time.Duration
-	stop         chan struct{}
+	// pageSids — per signed session, the keys of its version records
+	// (the per-session page bound, spa_version_record.go). Under mu.
+	pageSids map[string]map[string]struct{}
+	ttl      time.Duration
+	stop     chan struct{}
 	// closeOnce guards `stop` so a second Close cannot panic. Same
 	// mechanism as jobs.Worker.Stop. See SessionStore.Close.
 	closeOnce sync.Once

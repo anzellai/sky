@@ -338,6 +338,32 @@ fn run_checks(app: &App) {
     assert_eq!(r.status, 200, "the server's own new values pass: {r:?}");
     assert!(r.body.contains("exported"), "{r:?}");
 
+    // At most once (P3): a retry of a request id that changed a signed value
+    // gets the saved answer from the page's version record and runs no arm.
+    // The request has no cookie and no RPC key, so the process replay cache
+    // does not hold it: the answer comes from the record.
+    let c = app.open("");
+    let (cp, ct) = (c.page.clone(), c.tags.join(","));
+    let first = app.rpc_raw(&c, "Upgrade?rid=p3-1", "{}", &cp, &ct);
+    assert_eq!(first.status, 200, "{first:?}");
+    assert!(
+        !first.headers.contains_key("x-sky-rpc-replayed"),
+        "{first:?}"
+    );
+    let again = app.rpc_raw(&c, "Upgrade?rid=p3-1", "{}", &cp, &ct);
+    assert_eq!(again.status, 200, "{again:?}");
+    assert_eq!(again.body, first.body, "a retry gets the first answer");
+    assert_eq!(
+        again.headers.get("x-sky-rpc-replayed").map(String::as_str),
+        Some("1"),
+        "the retry must be answered from the record: {again:?}"
+    );
+    assert_eq!(
+        again.headers.get("x-sky-tags"),
+        first.headers.get("x-sky-tags"),
+        "the replay carries the first answer's tags"
+    );
+
     // Two tabs: tab B's seed values still pass after tab A's writes.
     let mut b = app.open("");
     let r = app.rpc(&mut b, "Export", honest);

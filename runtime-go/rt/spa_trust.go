@@ -17,9 +17,26 @@
 //     request carries against its tag. It answers the refusal (400 for a
 //     value the server did not send, 409 for a stale one or a bad token) or
 //     an opaque context for Spa_trustIssue.
+//   - Spa_trustClaim (an RPC that changes a tracked source, after the guard,
+//     before `update`): claims the request id (`?rid=`) in the version
+//     record, so the arm's effect runs at most once for that id on every
+//     replica that shares the store (v0.33.0 P3).
 //   - Spa_trustIssue (each RPC answer): bumps the version of each signed
-//     value the answer changes (one compare-and-swap of the record), and adds
-//     the tags and the reissued page token to the answer.
+//     value the answer changes and, for a claimed id, saves the answer (one
+//     compare-and-swap of the record), and adds the tags and the reissued
+//     page token to the answer.
+//
+// At-most-once. A request whose id the record holds runs nothing: a done id
+// gets its saved answer again (`X-Sky-Rpc-Replayed: 1`), or a reload when the
+// answer was not kept; a pending id gets 503 with `Retry-After` while the
+// first run may still be going, and a reload after spaRidPendingFresh. An RPC
+// that changes no tracked source claims nothing: the process cache of
+// spa_rpc_dedupe.go is its only replay guard.
+//
+// Caps (v0.33.0 P3, spa_caps.go): a request with more than spaTagsMax tags,
+// a tags header over spaTagsHeaderMax bytes, a page token over
+// spaPageHeaderMax bytes or a witness over its bounds is refused (400 or 413)
+// with no values, and the cap is logged.
 //
 // Wire. The page token travels in `X-Sky-Page`, the tags in `X-Sky-Tags` as
 // a comma list of `<sourceId>.<version>.<base64url tag>`, both ways. A value
@@ -47,8 +64,16 @@ const (
 	spaTagsHeader = "X-Sky-Tags"
 	// spaTagsMax bounds the tags a request may carry.
 	spaTagsMax = 512
+	// spaTagsHeaderMax bounds the bytes of the tags header.
+	spaTagsHeaderMax = 24 << 10
+	// spaPageHeaderMax bounds the bytes of the page token header.
+	spaPageHeaderMax = 256
 	// spaCasRetries bounds the compare-and-swap retries of one answer.
 	spaCasRetries = 6
+	// spaRidPendingFresh is how long a claimed id counts as still running.
+	// Past it the first run is taken as lost: a retry reloads the page and
+	// never runs the effect again.
+	spaRidPendingFresh = 2 * time.Minute
 )
 
 // spaTrustWithSession: the app signs a session (Spa_trustBoot).
@@ -151,12 +176,12 @@ func (e spaTagEntry) String() string {
 
 // parseSpaTags reads an X-Sky-Tags value. A malformed entry is dropped (its
 // value then has no tag, which the check refuses unless it is init's value).
-func parseSpaTags(h string) []spaTagEntry {
-	var out []spaTagEntry
+// over is true when the header holds more than spaTagsMax entries.
+func parseSpaTags(h string) (out []spaTagEntry, over bool) {
+	if strings.Count(h, ",") >= spaTagsMax {
+		return nil, true
+	}
 	for _, part := range strings.Split(h, ",") {
-		if len(out) >= spaTagsMax {
-			break
-		}
 		part = strings.TrimSpace(part)
 		a, rest, ok := strings.Cut(part, ".")
 		if !ok {
@@ -177,7 +202,7 @@ func parseSpaTags(h string) []spaTagEntry {
 		copy(e.mac[:], mac)
 		out = append(out, e)
 	}
-	return out
+	return out, false
 }
 
 // spaTrustCtx is what Spa_trustCheck hands Spa_trustIssue (as JSON text).
@@ -186,10 +211,70 @@ type spaTrustCtx struct {
 	Page   string `json:"p"` // hex
 	V      uint64 `json:"v"`
 	Cas    int64  `json:"c"`
-	Body   string `json:"b"` // hex of the record body ("" no record)
-	Loaded bool   `json:"l"` // the record was read (authoritative)
-	Exp    int64  `json:"e"` // the signed session's expiry (unix s, 0 none)
+	Body   string `json:"b"`           // hex of the record body ("" no record)
+	Loaded bool   `json:"l"`           // the record was read (authoritative)
+	Exp    int64  `json:"e"`           // the signed session's expiry (unix s, 0 none)
+	Rid    string `json:"r,omitempty"` // the request id (`?rid=`), "" none
+	// Claimed: Spa_trustClaim holds Rid pending in the record; the answer
+	// must commit it.
+	Claimed bool `json:"k,omitempty"`
 }
+
+// spaRequestRid is the request's id (`?rid=`), "" when it has none or it is
+// not a well-formed id.
+func spaRequestRid(r SkyRequest) string {
+	rid := strings.TrimSpace(AsString(r.Query["rid"]))
+	if rid == "" || len(rid) > spaRidMaxLen {
+		return ""
+	}
+	for _, c := range rid {
+		ok := c == '-' || c == '_' || c == '.' || (c >= '0' && c <= '9') ||
+			(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		if !ok {
+			return ""
+		}
+	}
+	return rid
+}
+
+// spaRecordExp is when a record written now expires: 24 hours, never past
+// the signed session's own expiry.
+func spaRecordExp(ctx spaTrustCtx, now time.Time) time.Time {
+	exp := now.Add(spaPageRecordTTL)
+	if ctx.Exp > 0 && time.Unix(ctx.Exp, 0).Before(exp) {
+		exp = time.Unix(ctx.Exp, 0)
+	}
+	return exp
+}
+
+// spaRidAnswer is the answer to a request whose id the record already holds:
+// the effect never runs again.
+func spaRidAnswer(route string, slot *spaRidSlot, now time.Time) any {
+	switch {
+	case slot.state == spaRidDone && slot.answer != nil:
+		spaTrustReplayCount.Add(1)
+		a := slot.answer
+		resp := SkyResponse{Status: a.status, ContentType: a.contentType, Body: a.body}
+		for _, h := range a.headers {
+			resp = withResponseHeader(resp, h[0], h[1])
+		}
+		logStructured("info", "spa.rid.replayed", "route", route)
+		return withResponseHeader(resp, "X-Sky-Rpc-Replayed", "1")
+	case slot.state == spaRidPending && now.Sub(time.Unix(int64(slot.at), 0)) < spaRidPendingFresh:
+		resp := spaRefusal(503, "spa_running", "this request is still running", false)
+		return withResponseHeader(resp.(SkyResponse), "Retry-After", "1")
+	default:
+		// Done without a saved answer, or a run that never committed: the
+		// effect may have run, so it never runs again. The page loads again
+		// and reads the current state.
+		spaTrustReplayCount.Add(1)
+		logStructured("info", "spa.rid.reload", "route", route)
+		return spaRefusal(409, "spa_done", "this request already ran; the page loads again", true)
+	}
+}
+
+// spaTrustReplayCount counts requests answered from the record (tests).
+var spaTrustReplayCount atomic.Int64
 
 // spaRefusal is an RPC refusal answer.
 func spaRefusal(status int, code, reason string, reload bool) any {
@@ -208,6 +293,8 @@ type spaCheckEntry struct {
 	id             uint16
 	root, initRoot [32]byte
 	rootOK         bool
+	// overCap: the value's witness is over its bounds (spaWitnessRoot "!").
+	overCap bool
 }
 
 func parseSpaCheckEntries(list any) []spaCheckEntry {
@@ -225,7 +312,7 @@ func parseSpaCheckEntries(list any) []spaCheckEntry {
 		if err != nil {
 			continue
 		}
-		e := spaCheckEntry{id: uint16(id)}
+		e := spaCheckEntry{id: uint16(id), overCap: f[1] == spaWitnessOverCap}
 		if b, err := hex.DecodeString(f[1]); err == nil && len(b) == 32 {
 			copy(e.root[:], b)
 			e.rootOK = true
@@ -258,9 +345,25 @@ func Spa_trustCheck(req, entries any) any {
 }
 
 func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, now time.Time) (any, spaTrustCtx) {
-	sid, sidExp := spaRequestSid(r.Cookies)
 	route := r.Path
-	tok, err := keys.verifyPageToken(sid, spaHeader(r, spaPageHeader), now)
+	pageHdr, tagsHdr := spaHeader(r, spaPageHeader), spaHeader(r, spaTagsHeader)
+	if len(pageHdr) > spaPageHeaderMax {
+		return spaCapRefusal(400, route, "page-token"), spaTrustCtx{}
+	}
+	if len(tagsHdr) > spaTagsHeaderMax {
+		return spaCapRefusal(413, route, "tags-bytes"), spaTrustCtx{}
+	}
+	tags, over := parseSpaTags(tagsHdr)
+	if over {
+		return spaCapRefusal(400, route, "tags-count"), spaTrustCtx{}
+	}
+	for _, e := range entries {
+		if e.overCap {
+			return spaCapRefusal(413, route, "witness"), spaTrustCtx{}
+		}
+	}
+	sid, sidExp := spaRequestSid(r.Cookies)
+	tok, err := keys.verifyPageToken(sid, pageHdr, now)
 	if errors.Is(err, errSpaPageMissing) && len(entries) == 0 {
 		// A request that carries no signed value and has no page yet (the
 		// init RPC of a page with no server render) starts a page. A page
@@ -273,7 +376,7 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 		logStructured("info", "spa.page.reseed", "route", route, "reason", err.Error())
 		return spaRefusal(409, "spa_page", "this page must load again: "+err.Error(), true), spaTrustCtx{}
 	}
-	ctx := spaTrustCtx{Sid: sid, Page: hexLower(tok.pageID[:]), V: tok.v}
+	ctx := spaTrustCtx{Sid: sid, Page: hexLower(tok.pageID[:]), V: tok.v, Rid: spaRequestRid(r)}
 	if !sidExp.IsZero() {
 		ctx.Exp = sidExp.Unix()
 	}
@@ -316,7 +419,14 @@ func spaTrustCheckAt(keys *spaTrustKeys, r SkyRequest, entries []spaCheckEntry, 
 			"error", serr.Error())
 		return spaRefusal(503, "spa_trust", "the session store is unavailable", false), spaTrustCtx{}
 	}
-	tags := parseSpaTags(spaHeader(r, spaTagsHeader))
+	if ctx.Rid != "" {
+		// A retry of a request this page already sent: never run again.
+		// Before the value checks, which the first run's own writes would
+		// now refuse as stale.
+		if slot := rec.rid(ctx.Rid); slot != nil {
+			return spaRidAnswer(route, slot, now), spaTrustCtx{}
+		}
+	}
 	for _, e := range entries {
 		if !e.rootOK {
 			// The value has no root (its JSON did not encode): nothing can
@@ -476,9 +586,181 @@ func spaResponseSid(resp SkyResponse, reqSid string) string {
 	return sid
 }
 
+// Spa_trustClaim — `Spa_trustClaim : String -> Result Response String`. The
+// context from Spa_trustCheck; the generated backend calls it after the guard
+// and before `update`, on a route whose answer changes a tracked source. It
+// holds the request id pending in the version record (one compare-and-swap)
+// and answers the new context, or the answer to a retry (see the file
+// comment). A request with no id claims nothing.
+func Spa_trustClaim(ctxText any) any {
+	StackGuard()
+	var ctx spaTrustCtx
+	if err := json.Unmarshal([]byte(AsString(ctxText)), &ctx); err != nil {
+		return Err[any, any](spaRefusal(409, "spa_page", "this page must load again", true))
+	}
+	resp, next := spaTrustClaimAt(ctx, "", time.Now())
+	if resp != nil {
+		return Err[any, any](resp)
+	}
+	b, _ := json.Marshal(next)
+	return Ok[any, any](string(b))
+}
+
+func spaTrustClaimAt(ctx spaTrustCtx, route string, now time.Time) (any, spaTrustCtx) {
+	if ctx.Rid == "" || ctx.Claimed {
+		return nil, ctx
+	}
+	pageID, ok := spaCtxPage(ctx)
+	if !ok {
+		return spaRefusal(409, "spa_page", "this page must load again", true), ctx
+	}
+	st, err := spaPageVersions(spaTrustWithSession.Load())
+	key := spaPageRecordKey(ctx.Sid, pageID)
+	rec := spaCtxRecord(ctx)
+	for attempt := 0; err == nil; attempt++ {
+		if slot := rec.rid(ctx.Rid); slot != nil {
+			return spaRidAnswer(route, slot, now), ctx
+		}
+		next, room := spaWithRid(rec, spaRidSlot{rid: ctx.Rid, state: spaRidPending, at: uint32(now.Unix())}, now)
+		if !room {
+			resp := spaRefusal(503, "spa_running", "too many requests of this page are running", false)
+			return withResponseHeader(resp.(SkyResponse), "Retry-After", "1"), ctx
+		}
+		body := next.encode()
+		var won bool
+		won, err = st.casPageVersion(key, rec.cas, body, spaRecordExp(ctx, now))
+		if err != nil {
+			break
+		}
+		if won {
+			ctx.Cas, ctx.Body, ctx.Claimed = rec.cas+1, hex.EncodeToString(body), true
+			return nil, ctx
+		}
+		if attempt >= spaCasRetries {
+			err = errors.New("the version record kept changing")
+			break
+		}
+		rec, err = spaReloadRecord(st, key)
+	}
+	logStructured("error", "spa.trust.store-failed",
+		"detail", "the request id could not be claimed; the request is refused (fail closed)",
+		"error", err.Error())
+	return spaRefusal(503, "spa_trust", "the session store is unavailable", false), ctx
+}
+
+// spaWithRid adds a slot to a record's request ids: a pending id past
+// spaRidPendingFresh becomes done without an answer, and only the newest
+// spaRidDoneMax done ids are kept. room is false when spaRidPendingMax ids
+// are still pending.
+func spaWithRid(rec spaPageRecord, slot spaRidSlot, now time.Time) (spaPageRecord, bool) {
+	var pending, done []spaRidSlot
+	for _, x := range rec.rids {
+		if x.rid == slot.rid {
+			continue
+		}
+		if x.state == spaRidPending && now.Sub(time.Unix(int64(x.at), 0)) >= spaRidPendingFresh {
+			x.state, x.answer = spaRidDoneNoAnswer, nil
+		}
+		if x.state == spaRidPending {
+			pending = append(pending, x)
+		} else {
+			done = append(done, x)
+		}
+	}
+	if slot.state == spaRidPending {
+		if len(pending) >= spaRidPendingMax {
+			return rec, false
+		}
+		pending = append(pending, slot)
+	} else {
+		done = append(done, slot)
+	}
+	if len(done) > spaRidDoneMax {
+		done = done[len(done)-spaRidDoneMax:]
+	}
+	out := rec
+	out.sources = rec.sources
+	out.rids = append(done, pending...)
+	return out, true
+}
+
+// spaSaveAnswer is the answer a retry of this request gets again, or nil
+// when it is not kept (it sets a cookie, streams, or is over
+// spaRidAnswerMax): the retry then reloads the page.
+func spaSaveAnswer(resp SkyResponse) *spaSavedAnswer {
+	if len(resp.Cookies) > 0 || resp.StreamHandler != nil {
+		return nil
+	}
+	a := &spaSavedAnswer{status: resp.Status, contentType: resp.ContentType, body: resp.Body}
+	if a.status == 0 {
+		a.status = 200
+	}
+	for k, v := range canonicalHeaders(resp.Headers) {
+		if k == "Set-Cookie" {
+			return nil
+		}
+		if len(k) > 255 || len(v) > 65535 {
+			return nil
+		}
+		a.headers = append(a.headers, [2]string{k, v})
+	}
+	sortHeaderPairs(a.headers)
+	if a.size() > spaRidAnswerMax || len(a.headers) > 255 {
+		return nil
+	}
+	return a
+}
+
+func sortHeaderPairs(a [][2]string) {
+	for i := 1; i < len(a); i++ {
+		for j := i; j > 0 && a[j][0] < a[j-1][0]; j-- {
+			a[j], a[j-1] = a[j-1], a[j]
+		}
+	}
+}
+
+func spaCtxPage(ctx spaTrustCtx) ([16]byte, bool) {
+	var pageID [16]byte
+	b, err := hex.DecodeString(ctx.Page)
+	if err != nil || len(b) != 16 {
+		return pageID, false
+	}
+	copy(pageID[:], b)
+	return pageID, true
+}
+
+// spaCtxRecord is the record the check read (an empty one when none).
+func spaCtxRecord(ctx spaTrustCtx) spaPageRecord {
+	rec := spaPageRecord{cas: ctx.Cas, sources: map[uint16]spaSourceVersion{}}
+	if ctx.Body != "" {
+		if b, err := hex.DecodeString(ctx.Body); err == nil {
+			if d, err := decodeSpaPageRecord(ctx.Cas, b); err == nil {
+				rec = d
+			}
+		}
+	}
+	return rec
+}
+
+func spaReloadRecord(st spaPageVersionStore, key string) (spaPageRecord, error) {
+	row, found, _, err := st.loadPageVersion(key, "")
+	if err != nil {
+		return spaPageRecord{}, err
+	}
+	rec := spaPageRecord{sources: map[uint16]spaSourceVersion{}}
+	if found {
+		d, derr := decodeSpaPageRecord(row.version, row.body)
+		if derr != nil {
+			return rec, derr
+		}
+		rec = d
+	}
+	return rec, nil
+}
+
 // Spa_trustIssue — `Spa_trustIssue : String -> List String -> Response ->
-// Response`. The context from Spa_trustCheck and, per signed value the
-// answer gives the client, "<sourceId> <root hex>".
+// Response`. The context from Spa_trustCheck (or Spa_trustClaim) and, per
+// signed value the answer gives the client, "<sourceId> <root hex>".
 func Spa_trustIssue(ctxText, entries, resp any) any {
 	StackGuard()
 	keys := currentSpaTrustKeys()
@@ -494,100 +776,108 @@ func Spa_trustIssue(ctxText, entries, resp any) any {
 }
 
 func spaTrustIssueAt(keys *spaTrustKeys, ctx spaTrustCtx, entries []spaIssueEntry, out SkyResponse, now time.Time) any {
-	var pageID [16]byte
-	if b, err := hex.DecodeString(ctx.Page); err != nil || len(b) != 16 {
+	pageID, ok := spaCtxPage(ctx)
+	if !ok {
 		return spaRefusal(409, "spa_page", "this page must load again", true)
-	} else {
-		copy(pageID[:], b)
 	}
 	sid := spaResponseSid(out, ctx.Sid)
 	if sid != ctx.Sid {
 		// The answer signed the visitor in, out, or into another account:
 		// every tag of the page is bound to the old session. The page loads
-		// again under the new one (its write set is applied first).
+		// again under the new one (its write set is applied first). A
+		// claimed id is closed in the old session's record with no answer:
+		// a retry with the old cookie reloads.
+		if ctx.Claimed {
+			spaCommitRid(ctx, spaRidSlot{rid: ctx.Rid, state: spaRidDoneNoAnswer, at: uint32(now.Unix())}, now)
+		}
 		return withResponseHeader(out, "X-Sky-Status", "reseed")
 	}
-	rec := spaPageRecord{cas: ctx.Cas, sources: map[uint16]spaSourceVersion{}}
-	if ctx.Body != "" {
-		if b, err := hex.DecodeString(ctx.Body); err == nil {
-			if d, err := decodeSpaPageRecord(ctx.Cas, b); err == nil {
-				rec = d
-			}
-		}
-	}
+	rec := spaCtxRecord(ctx)
 	if rec.v < ctx.V {
 		rec.v = ctx.V
 	}
-	versions := map[uint16]uint64{}
-	if len(entries) > 0 {
-		st, err := spaPageVersions(spaTrustWithSession.Load())
-		key := spaPageRecordKey(sid, pageID)
-		for attempt := 0; err == nil; attempt++ {
-			next, changed := spaBump(rec, entries)
-			if !changed {
-				for _, e := range entries {
-					versions[e.id] = next.sources[e.id].version
-				}
-				break
-			}
-			exp := now.Add(spaPageRecordTTL)
-			if ctx.Exp > 0 && time.Unix(ctx.Exp, 0).Before(exp) {
-				exp = time.Unix(ctx.Exp, 0)
-			}
-			var won bool
-			won, err = st.casPageVersion(key, rec.cas, next.encode(), exp)
-			if err != nil {
-				break
-			}
-			if won {
-				rec = next
-				rec.cas++
-				for _, e := range entries {
-					versions[e.id] = next.sources[e.id].version
-				}
-				break
-			}
-			if attempt >= spaCasRetries {
-				err = errors.New("the version record kept changing")
-				break
-			}
-			row, found, _, lerr := st.loadPageVersion(key, "")
-			if lerr != nil {
-				err = lerr
-				break
-			}
-			rec = spaPageRecord{sources: map[uint16]spaSourceVersion{}}
-			if found {
-				if d, derr := decodeSpaPageRecord(row.version, row.body); derr == nil {
-					rec = d
-				}
-			}
+	// answer builds the client's answer for a record state.
+	answer := func(next spaPageRecord) SkyResponse {
+		tags := make([]string, 0, len(entries))
+		for _, e := range entries {
+			ver := next.sources[e.id].version
+			mac := keys.tag(sid, pageID, e.id, ver, e.root)
+			tags = append(tags, spaTagEntry{id: e.id, version: ver, mac: mac}.String())
 		}
+		tok := keys.mintPageToken(sid, spaPageToken{pageID: pageID, v: next.v, issuedAt: uint32(now.Unix())})
+		res := withResponseHeader(out, spaPageHeader, tok)
+		if len(tags) > 0 {
+			res = withResponseHeader(res, spaTagsHeader, strings.Join(tags, ","))
+		}
+		return res
+	}
+	if len(entries) == 0 && !ctx.Claimed {
+		return answer(rec)
+	}
+	st, err := spaPageVersions(spaTrustWithSession.Load())
+	key := spaPageRecordKey(sid, pageID)
+	for attempt := 0; err == nil; attempt++ {
+		next, changed := spaBump(rec, entries)
+		res := answer(next)
+		if !changed && !ctx.Claimed {
+			return res
+		}
+		if ctx.Claimed {
+			done := spaRidSlot{rid: ctx.Rid, state: spaRidDoneNoAnswer, at: uint32(now.Unix())}
+			if saved := spaSaveAnswer(res); saved != nil {
+				done.state, done.answer = spaRidDone, saved
+			}
+			next, _ = spaWithRid(next, done, now)
+		}
+		var won bool
+		won, err = st.casPageVersion(key, rec.cas, next.encode(), spaRecordExp(ctx, now))
 		if err != nil {
-			logStructured("error", "spa.trust.store-failed",
-				"detail", "the signed-value version record could not be written; the page loads again",
-				"error", err.Error())
-			return spaRefusal(409, "spa_page", "this page must load again", true)
+			break
+		}
+		if won {
+			return res
+		}
+		if attempt >= spaCasRetries {
+			err = errors.New("the version record kept changing")
+			break
+		}
+		rec, err = spaReloadRecord(st, key)
+		if rec.v < ctx.V {
+			rec.v = ctx.V
 		}
 	}
-	tags := make([]string, 0, len(entries))
-	for _, e := range entries {
-		mac := keys.tag(sid, pageID, e.id, versions[e.id], e.root)
-		tags = append(tags, spaTagEntry{id: e.id, version: versions[e.id], mac: mac}.String())
+	logStructured("error", "spa.trust.store-failed",
+		"detail", "the signed-value version record could not be written; the page loads again",
+		"error", err.Error())
+	return spaRefusal(409, "spa_page", "this page must load again", true)
+}
+
+// spaCommitRid closes a claimed id with no version change (best effort: a
+// failure leaves it pending, which a retry reads as "may have run").
+func spaCommitRid(ctx spaTrustCtx, slot spaRidSlot, now time.Time) {
+	pageID, ok := spaCtxPage(ctx)
+	if !ok {
+		return
 	}
-	tok := keys.mintPageToken(sid, spaPageToken{pageID: pageID, v: rec.v, issuedAt: uint32(now.Unix())})
-	res := withResponseHeader(out, spaPageHeader, tok)
-	if len(tags) > 0 {
-		res = withResponseHeader(res, spaTagsHeader, strings.Join(tags, ","))
+	st, err := spaPageVersions(spaTrustWithSession.Load())
+	key := spaPageRecordKey(ctx.Sid, pageID)
+	rec := spaCtxRecord(ctx)
+	for attempt := 0; err == nil && attempt <= spaCasRetries; attempt++ {
+		next, _ := spaWithRid(rec, slot, now)
+		var won bool
+		if won, err = st.casPageVersion(key, rec.cas, next.encode(), spaRecordExp(ctx, now)); err != nil || won {
+			return
+		}
+		rec, err = spaReloadRecord(st, key)
 	}
-	return res
 }
 
 // spaBump gives each entry whose value changed a new version: V+1 for the
 // first, V+2 for the next, and so on. An entry whose root is the source's
 // current root keeps its version.
 func spaBump(rec spaPageRecord, entries []spaIssueEntry) (spaPageRecord, bool) {
-	next := spaPageRecord{cas: rec.cas, v: rec.v, sources: make(map[uint16]spaSourceVersion, len(rec.sources)+len(entries))}
+	next := spaPageRecord{cas: rec.cas, v: rec.v, rids: rec.rids,
+		sources: make(map[uint16]spaSourceVersion, len(rec.sources)+len(entries))}
 	for k, v := range rec.sources {
 		next.sources[k] = v
 	}

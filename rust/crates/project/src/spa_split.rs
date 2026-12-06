@@ -12461,6 +12461,10 @@ fn gen_backend(
         // client (its write set, and what the client's arms will store from
         // its follow-ups or its task's result), outside the session cookie
         // wrap so a sign-in is seen.
+        // The answer changes a tracked source: it tags a value (its write
+        // set, or what the client's arms store from its follow-ups or its
+        // task's result). Such a route claims its request id (P3).
+        let mut tracked_answer = false;
         let json_resp = if trust {
             let mut issue: Vec<String> = Vec::new();
             if !is_client_result {
@@ -12484,6 +12488,7 @@ fn gen_backend(
                     }
                 }
             }
+            tracked_answer = !issue.is_empty() || (follow_tags && (is_follow || is_client_result));
             let list = format!("[ {} ]", issue.join(", "));
             let list = if follow_tags && is_follow {
                 format!("{list} ++ spaFollowTags_ spaFollows_")
@@ -12581,8 +12586,6 @@ fn gen_backend(
             }
             extra
         };
-        let chain_bind_noguard = extra_bind("                ");
-        let chain_bind_guard = extra_bind("                        ");
         // Fix 5: enforce the server-side guard BEFORE `update` runs. `spaGuard_
         // <msg> m` returns `Err` to reject the message — the handler answers 403
         // and NEVER runs the effect. This is the trusted authorisation point: the
@@ -12590,28 +12593,62 @@ fn gen_backend(
         // the client. When the app declares no guard, the update runs directly as
         // before. `Result.` is imported via `Sky.Core.Prelude` in the entry, and
         // the guard body is threaded verbatim from `App.withGuard`.
+        // v0.33.0 P3 at-most-once (auto-split §30): a route whose answer
+        // changes a tracked source claims the request id in the page's
+        // version record after the guard and before `update` runs, so its
+        // effect runs at most once for that id on every replica that shares
+        // the store. A retry of a done id gets the saved answer and runs
+        // nothing. A route that changes no tracked source claims nothing (the
+        // process replay cache is its guard).
+        let claims = trust && tracked_answer;
+        let answer = if claims {
+            answer.replace("spaTrustIssue_ spaTrustCtx_", "spaTrustIssue_ spaClaimCtx_")
+        } else {
+            answer
+        };
+        // The `let ( m2, cmd ) = update … in answer` block at `col`, wrapped
+        // in the claim when the route claims.
+        let core = |col: usize| -> String {
+            let ind = " ".repeat(col);
+            let inner_col = if claims { col + 8 } else { col };
+            let i2 = " ".repeat(inner_col);
+            let block = format!(
+                "{i2}let\n\
+                 {i2}    ( m2, {cmd_binder} ) =\n\
+                 {i2}        update {update_arg} {guard_model}\n\
+                 {}\
+                 {i2}in\n\
+                 {i2}{}\n",
+                extra_bind(&" ".repeat(inner_col + 4)),
+                if claims {
+                    answer.replace('\n', "\n        ")
+                } else {
+                    answer.clone()
+                }
+            );
+            if claims {
+                format!(
+                    "{ind}case spaTrustClaim_ spaTrustCtx_ of\n\
+                     {ind}    Err spaReplay_ ->\n\
+                     {ind}        SpaTask_.succeed spaReplay_\n\n\
+                     {ind}    Ok spaClaimCtx_ ->\n\
+                     {block}"
+                )
+            } else {
+                block
+            }
+        };
         let run_and_answer = if has_synth_guard {
             format!(
                 "\x20           case spaGuard_ {ctor_app} {guard_model} of\n\
                  \x20               Err ge ->\n\
                  \x20                   SpaTask_.succeed (forbidden (SpaError_.toString (SpaError_.redactForClient ge)))\n\n\
                  \x20               Ok _ ->\n\
-                 \x20                   let\n\
-                 \x20                       ( m2, {cmd_binder} ) =\n\
-                 \x20                           update {update_arg} {guard_model}\n\
-                 {chain_bind_guard}\
-                 \x20                   in\n\
-                 \x20                   {answer}\n"
+                 {}",
+                core(20)
             )
         } else {
-            format!(
-                "\x20           let\n\
-                 \x20               ( m2, {cmd_binder} ) =\n\
-                 \x20                   update {update_arg} {guard_model}\n\
-                 {chain_bind_noguard}\
-                 \x20           in\n\
-                 \x20           {answer}\n"
-            )
+            core(12)
         };
         // v0.33.0 P2: a Msg argument the view builds from a part of its
         // type's literals only: any other value is refused before the guard

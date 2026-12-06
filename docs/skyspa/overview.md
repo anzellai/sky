@@ -673,6 +673,12 @@ on the user's machine → **untrusted**. Therefore, unavoidably:
   [session-state.md](session-state.md)), never in the model: the build refuses
   the state type in the model, a `Msg` or a topic (`[E2020]`) and refuses a
   `Secret` or a crypto key in a server-rendered model.
+- A model field only server code fills is a signed value: the server tags
+  each value it sends and refuses a forged one (400) or a replaced one (409).
+  An RPC that changes such a value runs its effect at most once for its
+  request id, on every replica that shares the session store, and every
+  input the check reads is bounded. See
+  [signed values](auto-split.md#30-signed-values-the-server-checks-what-it-sent-you-v0330).
 - `GET /_sky/sub?topic=…` streams a topic only when the app's own
   `subscriptions`, run on the visitor's verified session model, names it.
   Every other topic gets 403.

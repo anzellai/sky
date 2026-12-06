@@ -263,7 +263,7 @@ func TestSpaPageRecordBody(t *testing.T) {
 		7: {version: 9, root: [16]byte{1, 2}}, 1: {version: 3, root: [16]byte{5}},
 	}}
 	b := rec.encode()
-	if len(b) != 11+2*26 {
+	if len(b) != 11+2*26+1 {
 		t.Fatalf("body size %d", len(b))
 	}
 	got, err := decodeSpaPageRecord(4, b)

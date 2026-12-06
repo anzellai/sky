@@ -37,6 +37,19 @@ import (
 
 var spaB64 = base64.RawURLEncoding
 
+// The bounds of a witness (v0.33.0 P3, spa_caps.go).
+const (
+	// spaWitnessMax bounds one witness's text.
+	spaWitnessMax = 64 << 10
+	// spaWitnessElemMax bounds the element a witness carries.
+	spaWitnessElemMax = 32 << 10
+	// spaWitnessDepthMax bounds a witness's audit path (2^40 elements).
+	spaWitnessDepthMax = 40
+	// spaWitnessOverCap is the root Spa_trustWitnessRoot gives a witness
+	// over its bounds: the check refuses it with 413.
+	spaWitnessOverCap = "!"
+)
+
 // spaWitnessFragment marks the witnesses in an RPC URL.
 const spaWitnessFragment = "#sky-w="
 
@@ -234,6 +247,24 @@ func spaWitnessRoot(w, path, arg string) ([32]byte, bool) {
 	return spaFoldAudit(m, n, spaLeafHash(elem), sibs)
 }
 
+// spaWitnessOver is true for a witness over its bounds (spa_caps.go): its
+// text, its element or its audit path. Checked before any parse or hash.
+func spaWitnessOver(w string) bool {
+	if len(w) > spaWitnessMax {
+		return true
+	}
+	parts := strings.SplitN(w, ":", 4)
+	if len(parts) == 4 {
+		if spaB64.DecodedLen(len(parts[2])) > spaWitnessElemMax {
+			return true
+		}
+		if parts[3] != "" && strings.Count(parts[3], ",")+1 > spaWitnessDepthMax {
+			return true
+		}
+	}
+	return false
+}
+
 // spaMoveWitness moves the witnesses an RPC URL names in its fragment into
 // the body's first key (the client, before the fetch). A URL with none is
 // returned as is.
@@ -292,6 +323,9 @@ func Spa_trustWitnessRoot(body, pos, path, arg any) any {
 	w := spaBodyWitness(AsString(body), AsInt(pos))
 	if w == "" {
 		return "-"
+	}
+	if spaWitnessOver(w) {
+		return spaWitnessOverCap
 	}
 	r, ok := spaWitnessRoot(w, AsString(path), AsString(arg))
 	if !ok {
