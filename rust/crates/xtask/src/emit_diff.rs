@@ -369,16 +369,21 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
         }
         let started = Instant::now();
         match compare(&p, &base, &head, &scratch, &ledger, &mut used) {
-            Ok((files, accepted)) => {
+            Ok((files, accepted, pinned)) => {
                 rep.assertions += 1;
                 // Only a project that passed judges its entries: in a project
                 // that failed, a file can stop at an earlier line.
                 compared.push(p.label.clone());
-                let note = if accepted == 0 {
+                let mut note = if accepted == 0 {
                     String::new()
                 } else {
                     format!(", {accepted} line(s) differ as {LEDGER} accepts")
                 };
+                if pinned > 0 {
+                    note.push_str(&format!(
+                        ", {pinned} file(s) as its [[accept_file]] entries pin them"
+                    ));
+                }
                 rep.lines.push(format!(
                     "ok {}: {files} file(s) identical{note} ({:.0} s)",
                     p.label,
@@ -392,8 +397,26 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
             }
         }
     }
-    rep.failures
-        .extend(unused_entries(&ledger, &used, &compared));
+    rep.failures.extend(unused_entries(
+        &ledger,
+        &used,
+        &compared,
+        opts.only.is_empty(),
+    ));
+    if !opts.only.is_empty() {
+        for (e, _) in ledger
+            .iter()
+            .zip(&used)
+            .filter(|(e, u)| e.rule.is_some() && !**u)
+        {
+            rep.lines.push(format!(
+                "note {LEDGER}:{}: rule `{}` matched nothing in this subset (only a full run \
+                 judges a rule entry)",
+                e.line,
+                e.rule.as_deref().unwrap_or("")
+            ));
+        }
+    }
     let _ = std::fs::remove_dir_all(&scratch);
     rep
 }
@@ -521,8 +544,9 @@ fn install_surfaces(root: &Path) -> i32 {
 }
 
 /// Build `p` with `base`, then with `head`, from the same scratch path, and
-/// compare. `Ok((files compared, lines accepted))` when every file is
-/// identical but for line pairs the ledger accepts (marked in `used`).
+/// compare. `Ok((files compared, lines accepted, files pinned))` when every
+/// file is identical but for line pairs the ledger accepts and whole files
+/// its `[[accept_file]]` entries pin (marked in `used`).
 fn compare(
     p: &Project,
     base: &Path,
@@ -530,7 +554,7 @@ fn compare(
     scratch: &Path,
     ledger: &[Accept],
     used: &mut [bool],
-) -> Result<(usize, usize), String> {
+) -> Result<(usize, usize, usize), String> {
     let work = scratch.join("work").join(p.label.replace('/', "__"));
     let run = |sky: &Path,
                source: &Path|
@@ -564,27 +588,54 @@ fn compare(
     }
     let mut diffs = Vec::new();
     let mut accepted_lines = 0;
+    let mut pinned = 0;
+    // Where a failing pinnable file's two full texts are kept for review.
+    // A run starts each project's copies afresh.
+    let review = cache_root().ok().map(|r| r.join("review"));
+    if let Some(r) = &review {
+        let _ = std::fs::remove_dir_all(r.join(p.label.replace('/', "__")));
+    }
     for (k, v) in &base_files {
         match head_files.get(k) {
             None => diffs.push(format!("only the base wrote {k}")),
             Some(h) if h != v => {
+                // A whole-file pin is judged by its two hashes alone.
+                if let Some(j) = whole_file_hit(&p.label, k, Some(v), h, ledger) {
+                    used[j] = true;
+                    pinned += 1;
+                    continue;
+                }
                 let (b, t) = (String::from_utf8_lossy(v), String::from_utf8_lossy(h));
                 match accepted(&p.label, k, &b, &t, ledger, used) {
                     Ok(n) => accepted_lines += n,
-                    Err(e) => diffs.push(format!("{k} differs{e}")),
+                    Err(e) => diffs.push(format!(
+                        "{k} differs{e}{}",
+                        pin_hint(&p.label, k, Some(v), h, ledger, review.as_deref())
+                    )),
                 }
             }
             _ => {}
         }
     }
     for k in head_files.keys().filter(|k| !base_files.contains_key(*k)) {
-        match added_file(&p.label, k, ledger) {
-            Some(j) => used[j] = true,
-            None => diffs.push(format!("only the tree wrote {k}")),
+        let h = &head_files[k];
+        match added_file(&p.label, k, ledger)
+            .or_else(|| whole_file_hit(&p.label, k, None, h, ledger))
+        {
+            Some(j) => {
+                used[j] = true;
+                if ledger[j].whole_file {
+                    pinned += 1;
+                }
+            }
+            None => diffs.push(format!(
+                "only the tree wrote {k}{}",
+                pin_hint(&p.label, k, None, h, ledger, review.as_deref())
+            )),
         }
     }
     if diffs.is_empty() {
-        return Ok((head_files.len(), accepted_lines));
+        return Ok((head_files.len(), accepted_lines, pinned));
     }
     let n = diffs.len();
     let runtime = diffs.iter().any(|d| d.contains("/rt/"));
@@ -601,6 +652,59 @@ fn compare(
         );
     }
     Err(msg)
+}
+
+/// What a failing pinnable file adds to the report: the ready-to-paste
+/// `[[accept_file]]` entry (for a reviewer who has read the diff), where the
+/// full base and tree texts were kept for that reading, and the entry that
+/// names the file with other hashes, if any. Nothing for a file that may not
+/// be pinned whole.
+fn pin_hint(
+    project: &str,
+    file: &str,
+    base: Option<&[u8]>,
+    head: &[u8],
+    ledger: &[Accept],
+    review: Option<&Path>,
+) -> String {
+    if !file_pinnable(file) {
+        return String::new();
+    }
+    let mut out = String::new();
+    if let Some(e) = ledger
+        .iter()
+        .find(|e| e.whole_file && e.project == project && e.file == file)
+    {
+        out.push_str(&format!(
+            "\n    {LEDGER}:{} pins this file with other hashes",
+            e.line
+        ));
+    }
+    if let Some(dir) = review.map(|r| r.join(project.replace('/', "__"))) {
+        let kept = |side: &str, bytes: &[u8]| -> Option<PathBuf> {
+            let to = dir.join(side).join(file);
+            std::fs::create_dir_all(to.parent()?).ok()?;
+            std::fs::write(&to, bytes).ok()?;
+            Some(to)
+        };
+        let b = base.and_then(|b| kept("base", b));
+        if let Some(t) = kept("tree", head) {
+            out.push_str(&format!(
+                "\n    the full texts: {} and {} (diff them before pinning)",
+                b.map(|b| b.display().to_string())
+                    .unwrap_or_else(|| "(no base file)".to_string()),
+                t.display()
+            ));
+        }
+    }
+    out.push_str("\n    once the diff is read and owned by a test, pin it:\n");
+    for l in accept_file_block(project, file, base, head).lines() {
+        out.push_str("      ");
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.truncate(out.trim_end().len());
+    out
 }
 
 /// The first differing line of two texts, for the report.
@@ -1232,9 +1336,7 @@ impl LineMatch {
 
 /// The SHA-256 of `text`, lower-case hex.
 pub fn sha256_text(text: &str) -> String {
-    let mut h = project::sha256::Sha256::new();
-    h.update(text.as_bytes());
-    h.finish().iter().map(|b| format!("{b:02x}")).collect()
+    sha256_bytes(text.as_bytes())
 }
 
 /// One `[[accept]]` entry of [`LEDGER`]: in `project`'s `file`, the base's
@@ -1256,6 +1358,72 @@ pub struct Accept {
     /// output of the tree's compiler). `old` / `new` are unused, `project`
     /// names one project.
     pub added: bool,
+    /// An `[[accept_file]]` entry: the whole compared text of `file` in
+    /// `project` may change from the text whose SHA-256 is `old` (or from no
+    /// file at all, `old_sha256 = "absent"`) to the text whose SHA-256 is
+    /// `new`. `old` / `new` are [`LineMatch::Sha256`] of the whole text
+    /// ([`ABSENT`] as `LineMatch::Text` for no base file). Only a Sky.Spa
+    /// split output may be pinned this way ([`file_pinnable`]).
+    pub whole_file: bool,
+}
+
+/// `old_sha256` of an `[[accept_file]]` entry whose base writes no such file.
+pub const ABSENT: &str = "absent";
+
+/// May an `[[accept_file]]` entry pin `file` (a path relative to the
+/// project)? Only a file the Sky.Spa split writes: one under a `.split/`
+/// directory (the generated frontend, backend and shared sources and their
+/// Go), or the split's trust report `spa-trust.json`. Any other file, the Go
+/// of an ordinary example above all, is compared line by line.
+pub fn file_pinnable(file: &str) -> bool {
+    let parts: Vec<&str> = file.split('/').collect();
+    let name = parts.last().copied().unwrap_or("");
+    parts[..parts.len().saturating_sub(1)].contains(&".split") || name == "spa-trust.json"
+}
+
+/// The SHA-256 of `bytes`, lower-case hex.
+pub fn sha256_bytes(bytes: &[u8]) -> String {
+    let mut h = project::sha256::Sha256::new();
+    h.update(bytes);
+    h.finish().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The `[[accept_file]]` entry that accepts `file` of `project` changing from
+/// `base` (`None`: the base writes no such file) to `head`: both whole-text
+/// hashes must match exactly.
+pub fn whole_file_hit(
+    project: &str,
+    file: &str,
+    base: Option<&[u8]>,
+    head: &[u8],
+    ledger: &[Accept],
+) -> Option<usize> {
+    let old = base.map(sha256_bytes);
+    let new = sha256_bytes(head);
+    ledger.iter().position(|e| {
+        e.whole_file
+            && e.base_tag == BASE_TAG
+            && e.project == project
+            && e.file == file
+            && match (&e.old, &old) {
+                (LineMatch::Sha256(h), Some(o)) => h == o,
+                (LineMatch::Text(t), None) => t == ABSENT,
+                _ => false,
+            }
+            && e.new == LineMatch::Sha256(new.clone())
+    })
+}
+
+/// The ready-to-paste `[[accept_file]]` entry for a pinnable file that
+/// differs and that no entry accepts, for a reviewer who has read the diff.
+pub fn accept_file_block(project: &str, file: &str, base: Option<&[u8]>, head: &[u8]) -> String {
+    format!(
+        "[[accept_file]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"{project}\"\nfile = \"{file}\"\n\
+         old_sha256 = \"{}\"\nnew_sha256 = \"{}\"\nreason = \"<release + what changed + \
+         which tests own the behaviour>\"",
+        base.map(sha256_bytes).unwrap_or_else(|| ABSENT.to_string()),
+        sha256_bytes(head)
+    )
 }
 
 /// The rules an `[[accept]]` entry may name.
@@ -2498,14 +2666,98 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
         "added",
     ];
     const REQUIRED: &[&str] = &["base_tag", "project", "file", "reason"];
+    const FILE_KEYS: &[&str] = &[
+        "base_tag",
+        "project",
+        "file",
+        "old_sha256",
+        "new_sha256",
+        "reason",
+    ];
     let mut out = Vec::new();
-    let mut cur: Option<(usize, BTreeMap<String, String>)> = None;
-    let finish = |cur: Option<(usize, BTreeMap<String, String>)>,
-                  out: &mut Vec<Accept>|
-     -> Result<(), String> {
-        let Some((line, mut m)) = cur else {
+    // (header line, is `[[accept_file]]`, keys)
+    type Cur = Option<(usize, bool, BTreeMap<String, String>)>;
+    let mut cur: Cur = None;
+    let finish = |cur: Cur, out: &mut Vec<Accept>| -> Result<(), String> {
+        let Some((line, whole_file, mut m)) = cur else {
             return Ok(());
         };
+        if whole_file {
+            for k in FILE_KEYS {
+                if !m.contains_key(*k) {
+                    return Err(format!("{LEDGER}:{line}: the entry has no `{k}`"));
+                }
+            }
+            if let Some(k) = m.keys().find(|k| !FILE_KEYS.contains(&k.as_str())) {
+                return Err(format!(
+                    "{LEDGER}:{line}: an `[[accept_file]]` entry has no `{k}` (the keys: {})",
+                    FILE_KEYS.join(", ")
+                ));
+            }
+            let mut take = |k: &str| m.remove(k).unwrap_or_default();
+            let (base_tag, project, file) = (take("base_tag"), take("project"), take("file"));
+            let (old_h, new_h, reason) = (take("old_sha256"), take("new_sha256"), take("reason"));
+            for (k, v) in [
+                ("base_tag", &base_tag),
+                ("project", &project),
+                ("file", &file),
+                ("reason", &reason),
+            ] {
+                if v.trim().is_empty() {
+                    return Err(format!("{LEDGER}:{line}: `{k}` is empty"));
+                }
+            }
+            if project == "*" || file.contains('*') {
+                return Err(format!(
+                    "{LEDGER}:{line}: an `[[accept_file]]` entry names one project and one file"
+                ));
+            }
+            if !file_pinnable(&file) {
+                return Err(format!(
+                    "{LEDGER}:{line}: `{file}` is not a Sky.Spa split output (under `.split/`, \
+                     or `spa-trust.json`): only those may be pinned whole; any other file is \
+                     accepted line by line with `[[accept]]`"
+                ));
+            }
+            let hex = |h: &str| {
+                h.len() == 64
+                    && h.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            };
+            let old = if old_h == ABSENT {
+                LineMatch::Text(ABSENT.to_string())
+            } else if hex(&old_h) {
+                LineMatch::Sha256(old_h)
+            } else {
+                return Err(format!(
+                    "{LEDGER}:{line}: `old_sha256` is not 64 lower-case hex digits or \"{ABSENT}\""
+                ));
+            };
+            if !hex(&new_h) {
+                return Err(format!(
+                    "{LEDGER}:{line}: `new_sha256` is not 64 lower-case hex digits"
+                ));
+            }
+            let new = LineMatch::Sha256(new_h);
+            if old == new {
+                return Err(format!(
+                    "{LEDGER}:{line}: `old_sha256` and `new_sha256` are the same"
+                ));
+            }
+            out.push(Accept {
+                line,
+                base_tag,
+                project,
+                file,
+                old,
+                new,
+                reason,
+                rule: None,
+                added: false,
+                whole_file: true,
+            });
+            return Ok(());
+        }
         for k in REQUIRED {
             if !m.contains_key(*k) {
                 return Err(format!("{LEDGER}:{line}: the entry has no `{k}`"));
@@ -2596,6 +2848,7 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
             reason: take("reason"),
             rule,
             added,
+            whole_file: false,
         };
         for (k, v) in [
             ("base_tag", &e.base_tag),
@@ -2621,18 +2874,18 @@ pub fn parse_ledger(text: &str) -> Result<Vec<Accept>, String> {
         if l.is_empty() || l.starts_with('#') {
             continue;
         }
-        if l == "[[accept]]" {
+        if l == "[[accept]]" || l == "[[accept_file]]" {
             finish(cur.take(), &mut out)?;
-            cur = Some((n, BTreeMap::new()));
+            cur = Some((n, l == "[[accept_file]]", BTreeMap::new()));
             continue;
         }
         let Some((k, v)) = l.split_once('=') else {
             return Err(format!(
-                "{LEDGER}:{n}: not `[[accept]]` and not `key = value`"
+                "{LEDGER}:{n}: not `[[accept]]`, `[[accept_file]]` or `key = value`"
             ));
         };
         let k = k.trim();
-        let Some((_, m)) = cur.as_mut() else {
+        let Some((_, _, m)) = cur.as_mut() else {
             return Err(format!("{LEDGER}:{n}: `{k}` before the first `[[accept]]`"));
         };
         if !KEYS.contains(&k) {
@@ -2717,10 +2970,10 @@ pub fn ledger_problems(ledger: &[Accept], labels: &[String]) -> Vec<String> {
                 e.line, e.project
             ));
         }
-        if ledger[..i]
-            .iter()
-            .any(|o| (&o.project, &o.file, &o.old, &o.new) == (&e.project, &e.file, &e.old, &e.new))
-        {
+        if ledger[..i].iter().any(|o| {
+            (o.whole_file, &o.project, &o.file, &o.old, &o.new)
+                == (e.whole_file, &e.project, &e.file, &e.old, &e.new)
+        }) {
             out.push(format!("{LEDGER}:{}: the same entry two times", e.line));
         }
     }
@@ -2756,6 +3009,7 @@ pub fn accepted(
             e.base_tag == BASE_TAG
                 && e.rule.is_none()
                 && !e.added
+                && !e.whole_file
                 && e.project == project
                 && e.file == file
                 && e.old.matches(x)
@@ -2856,6 +3110,7 @@ fn exact_under_rules(
             e.base_tag == BASE_TAG
                 && e.rule.is_none()
                 && !e.added
+                && !e.whole_file
                 && e.project == project
                 && e.file == file
                 && e.old.matches(x)
@@ -2897,14 +3152,20 @@ pub fn added_file(project: &str, file: &str, ledger: &[Accept]) -> Option<usize>
 
 /// The entries of the `compared` (passed) projects that matched nothing: each
 /// one FAILS (an accepted difference that no longer happens is a stale
-/// claim).
-pub fn unused_entries(ledger: &[Accept], used: &[bool], compared: &[String]) -> Vec<String> {
+/// claim). A rule entry names no project, so only a `full` run (no `--only`
+/// subset) judges it: a subset can leave out every project the rule is for.
+pub fn unused_entries(
+    ledger: &[Accept],
+    used: &[bool],
+    compared: &[String],
+    full: bool,
+) -> Vec<String> {
     ledger
         .iter()
         .zip(used)
         .filter(|(e, u)| {
             !**u && (compared.iter().any(|c| *c == e.project)
-                || (e.rule.is_some() && !compared.is_empty()))
+                || (e.rule.is_some() && full && !compared.is_empty()))
         })
         .map(|(e, _)| {
             format!(
@@ -3228,6 +3489,195 @@ mod tests {
         }
     }
 
+    const SPLIT_GO: &str = ".skyapp/web-app/.split/frontend/sky-out/main.go";
+
+    fn file_entry(project: &str, file: &str, old: &str, new: &str) -> String {
+        format!(
+            "[[accept_file]]\nbase_tag = \"{BASE_TAG}\"\nproject = \"{project}\"\nfile = \"{file}\"\n\
+             old_sha256 = \"{old}\"\nnew_sha256 = \"{new}\"\nreason = \"proved by a test\"\n"
+        )
+    }
+
+    #[test]
+    fn a_whole_file_pair_passes_only_on_both_exact_hashes() {
+        let (base, head) = (
+            b"package main\nfunc a() {}\n",
+            b"package main\nfunc b() {}\n",
+        );
+        let l = parse_ledger(&file_entry(
+            "bench-spa-24",
+            SPLIT_GO,
+            &sha256_bytes(base),
+            &sha256_bytes(head),
+        ))
+        .expect("parses");
+        assert!(l[0].whole_file);
+        assert_eq!(
+            whole_file_hit("bench-spa-24", SPLIT_GO, Some(base), head, &l),
+            Some(0)
+        );
+        // One changed byte on either side, another file, another project.
+        let mut head2 = head.to_vec();
+        head2[14] ^= 1;
+        let mut base2 = base.to_vec();
+        base2[14] ^= 1;
+        assert_eq!(
+            whole_file_hit("bench-spa-24", SPLIT_GO, Some(base), &head2, &l),
+            None
+        );
+        assert_eq!(
+            whole_file_hit("bench-spa-24", SPLIT_GO, Some(&base2), head, &l),
+            None
+        );
+        assert_eq!(
+            whole_file_hit("bench-spa-24", SPLIT_GO, None, head, &l),
+            None
+        );
+        let other = ".skyapp/web-app/.split/backend/sky-out/main.go";
+        assert_eq!(
+            whole_file_hit("bench-spa-24", other, Some(base), head, &l),
+            None
+        );
+        assert_eq!(
+            whole_file_hit("bench-spa-160", SPLIT_GO, Some(base), head, &l),
+            None
+        );
+        // A whole-file entry never accepts a line pair.
+        let (b, h) = (String::from_utf8_lossy(base), String::from_utf8_lossy(head));
+        assert!(accepted("bench-spa-24", SPLIT_GO, &b, &h, &l, &mut [false]).is_err());
+        // A stale base_tag fails and never matches.
+        let stale = parse_ledger(
+            &file_entry(
+                "bench-spa-24",
+                SPLIT_GO,
+                &sha256_bytes(base),
+                &sha256_bytes(head),
+            )
+            .replace(BASE_TAG, "v0.0.1"),
+        )
+        .unwrap();
+        assert_eq!(
+            whole_file_hit("bench-spa-24", SPLIT_GO, Some(base), head, &stale),
+            None
+        );
+        let probs = ledger_problems(&stale, &["bench-spa-24".to_string()]);
+        assert!(probs.iter().any(|p| p.contains("stale entry")), "{probs:?}");
+    }
+
+    #[test]
+    fn a_whole_file_entry_for_an_added_trust_report_needs_its_exact_hash() {
+        let head = b"{\"arms\":[]}\n";
+        let l = parse_ledger(&file_entry(
+            "p",
+            "sky-out/spa-trust.json",
+            ABSENT,
+            &sha256_bytes(head),
+        ))
+        .unwrap();
+        assert_eq!(
+            whole_file_hit("p", "sky-out/spa-trust.json", None, head, &l),
+            Some(0)
+        );
+        assert_eq!(
+            whole_file_hit("p", "sky-out/spa-trust.json", None, b"{}\n", &l),
+            None
+        );
+        // "absent" never matches a base that writes the file.
+        assert_eq!(
+            whole_file_hit("p", "sky-out/spa-trust.json", Some(b"x"), head, &l),
+            None
+        );
+    }
+
+    #[test]
+    fn an_unused_whole_file_entry_fails() {
+        let l = parse_ledger(&file_entry(
+            "p",
+            SPLIT_GO,
+            &sha256_text("a"),
+            &sha256_text("b"),
+        ))
+        .unwrap();
+        let un = unused_entries(&l, &[false], &["p".to_string()], true);
+        assert_eq!(un.len(), 1);
+        assert!(un[0].contains("unused entry"), "{}", un[0]);
+        assert!(unused_entries(&l, &[true], &["p".to_string()], true).is_empty());
+        // Also in a subset run that compared its project.
+        assert_eq!(
+            unused_entries(&l, &[false], &["p".to_string()], false).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_whole_file_entry_is_refused_outside_the_spa_split() {
+        let (a, b) = (sha256_text("a"), sha256_text("b"));
+        for file in [
+            "sky-out/main.go",
+            ".skyapp/web/sky-out/main.go",
+            ".skyapp/web-app/sky-out/main.go",
+            "client/sky-out/main.go",
+            "src/Main.sky",
+            ".split",
+            "sky-out/spa-trust.json.bak",
+        ] {
+            let got = parse_ledger(&file_entry("examples/09-live-counter", file, &a, &b));
+            assert!(
+                got.as_ref()
+                    .is_err_and(|e| e.contains("not a Sky.Spa split output")),
+                "{file}: {got:?}"
+            );
+        }
+        for file in [
+            SPLIT_GO,
+            ".split/shared/Shared.sky",
+            "client/sky-out/spa-trust.json",
+        ] {
+            assert!(file_pinnable(file), "{file}");
+        }
+        // One project, both hashes, no line keys, hex digests.
+        for bad in [
+            file_entry("*", SPLIT_GO, &a, &b),
+            file_entry("p", SPLIT_GO, &a, &a),
+            file_entry("p", SPLIT_GO, "ABC", &b),
+            file_entry("p", SPLIT_GO, &a, ABSENT),
+            file_entry("p", SPLIT_GO, &a, &b).replace("new_sha256", "new"),
+            file_entry("p", SPLIT_GO, &a, &b).replace("reason", "rule = \"stack-guard\"\nreason"),
+            file_entry("p", SPLIT_GO, &a, &b)
+                .replace("old_sha256 = ", "added = \"true\"\nold_sha256 = "),
+        ] {
+            assert!(parse_ledger(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_failing_pinnable_file_prints_its_ready_entry() {
+        let (base, head) = (b"a\n", b"b\n");
+        let hint = pin_hint("bench-spa-24", SPLIT_GO, Some(base), head, &[], None);
+        assert!(hint.contains("[[accept_file]]"), "{hint}");
+        assert!(hint.contains(&sha256_bytes(base)), "{hint}");
+        assert!(hint.contains(&sha256_bytes(head)), "{hint}");
+        // The printed block parses once its reason is written.
+        let block = accept_file_block("bench-spa-24", SPLIT_GO, Some(base), head);
+        let l = parse_ledger(&block).expect("parses");
+        assert_eq!(
+            whole_file_hit("bench-spa-24", SPLIT_GO, Some(base), head, &l),
+            Some(0)
+        );
+        let added = accept_file_block("p", "sky-out/spa-trust.json", None, head);
+        assert!(added.contains("old_sha256 = \"absent\""), "{added}");
+        // An ordinary example's file gets no block: it is compared line by line.
+        assert!(pin_hint(
+            "examples/09-live-counter",
+            "sky-out/main.go",
+            Some(base),
+            head,
+            &[],
+            None
+        )
+        .is_empty());
+    }
+
     #[test]
     fn the_hashed_wasm_name_is_normalised_and_nothing_else() {
         assert_eq!(
@@ -3332,7 +3782,7 @@ mod tests {
         let got = accepted("p", "main.go", "a\nold\nc\n", "a\nnew\nc\n", &l, &mut used);
         assert_eq!(got, Ok(1));
         assert!(used[0]);
-        assert!(unused_entries(&l, &used, &["p".to_string()]).is_empty());
+        assert!(unused_entries(&l, &used, &["p".to_string()], true).is_empty());
         assert!(ledger_problems(&l, &["p".to_string()]).is_empty());
     }
 
@@ -3357,11 +3807,11 @@ mod tests {
     fn an_unused_entry_fails_when_its_project_was_compared() {
         let l = parse_ledger(&entry("p", "main.go", "old", "new")).unwrap();
         let used = vec![false];
-        let un = unused_entries(&l, &used, &["p".to_string()]);
+        let un = unused_entries(&l, &used, &["p".to_string()], true);
         assert_eq!(un.len(), 1);
         assert!(un[0].contains("unused entry"), "{}", un[0]);
         // A subset run that did not build `p` does not judge its entries.
-        assert!(unused_entries(&l, &used, &["q".to_string()]).is_empty());
+        assert!(unused_entries(&l, &used, &["q".to_string()], true).is_empty());
     }
 
     #[test]
@@ -3433,8 +3883,11 @@ mod tests {
         let other = "a\nreturn rt.AddInt(x, z)\nz := rt.NegInt(w)\n";
         assert!(accepted("p", "main.go", base, other, &l, &mut used).is_err());
         // An unused rule entry fails when anything was compared.
-        assert_eq!(unused_entries(&l, &[false], &["p".to_string()]).len(), 1);
-        assert!(unused_entries(&l, &[false], &[]).is_empty());
+        assert_eq!(
+            unused_entries(&l, &[false], &["p".to_string()], true).len(),
+            1
+        );
+        assert!(unused_entries(&l, &[false], &[], true).is_empty());
         // A rule entry must be `*` / `*` with no lines, and a known rule.
         for bad in [
             rule_entry("no-such-rule"),

@@ -7,50 +7,18 @@
 # to keep here is named by the SHA-256 of the exact line (`old_sha256`,
 # `new_sha256`); the comment above the entry shows its first characters.
 #
+# `[[accept_file]]` pins a whole file instead: the SHA-256 of the base's whole
+# compared text (`old_sha256`, or "absent" when the base writes no such file)
+# and of the tree's (`new_sha256`). It accepts that file only when both match
+# exactly. Only a Sky.Spa split output may be pinned whole (a file under a
+# `.split/` directory, or `spa-trust.json`); every other file, the Go of an
+# ordinary example above all, is compared line by line. A failing run prints
+# the ready entry and keeps both texts for review.
+#
 # Every entry names `base_tag`. An entry whose base_tag is not
 # emit_diff::BASE_TAG fails the gate (stale), and so does an entry no compared
 # project uses. When BASE_TAG moves to a release that has these changes,
 # remove every entry here.
-
-# 24: old _skyEntry := rt.AnyTaskRun(/* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]...
-#     new _skyEntry := rt.AnyTaskRun(/* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]...
-[[accept]]
-base_tag = "v0.32.4"
-project = "bench-spa-24"
-file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
-old_sha256 = "eca8ce1d2ecd95af569013760b581c2b165d3d69b7d2c2e407720db75224d42e"
-new_sha256 = "d0dc5ec7ee8d05f77fe6514c792542f6671924ab5783ebea2031d987f2ee55aa"
-reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
-
-# 24: old |> SpaLib_.withHoldFree [ "Add22 Bill14", "Add22 Edit19", "Add22 Edit2", "Add22 Inc23", "A...
-#     new |> SpaLib_.withHoldFree [ "Add22 Add5 Audit17 Jump12 Jump21 | Bill14 Edit19 Edit2 Inc23 In...
-[[accept]]
-base_tag = "v0.32.4"
-project = "bench-spa-24"
-file = ".skyapp/web-app/.split/frontend/src/Main.sky"
-old_sha256 = "d91f97063878a4114a0fb2e24e9aa184d3d10b143579648565fa877dab8850b7"
-new_sha256 = "79620758bd1e973878094babc38f830ee8cf141b58e383085baa82ee77e1c80f"
-reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
-
-# 160: old _skyEntry := rt.AnyTaskRun(/* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]...
-#     new _skyEntry := rt.AnyTaskRun(/* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]...
-[[accept]]
-base_tag = "v0.32.4"
-project = "bench-spa-160"
-file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
-old_sha256 = "9162ea478f9e70a4bb559c8b126dd2ff61ebc53a9347e8135f76bc10d5aa3cba"
-new_sha256 = "4bbdfb201d67a512f39514db59b260220379c2baa23211902fdb3fc2f1526ea6"
-reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
-
-# 160: old |> SpaLib_.withHoldFree [ "Add117 Bill105", "Add117 Bill124", "Add117 Bill14", "Add117 Bil...
-#     new |> SpaLib_.withHoldFree [ "Add117 Add136 Add22 Add41 Add5 Add60 Add79 Add98 Audit111 Audit...
-[[accept]]
-base_tag = "v0.32.4"
-project = "bench-spa-160"
-file = ".skyapp/web-app/.split/frontend/src/Main.sky"
-old_sha256 = "2a526b84a7c8be7c50e162ccd0668af6541ea49eddc7b97cb9cb8ec3a7d240b3"
-new_sha256 = "a1bb1a5ef5608088b22b593f2d95d2b687435e310a475654fd8f75fbaadbd814"
-reason = "v0.32.5 (#350): the split writes one Spa.withHoldFree entry per group of holds with the same inputs, not one per pair. The same table: rust/crates/sky/tests/spa_hold_free_table.rs, project spa_split::the_client_reads_grouped_and_pair_entries, Go TestSetHoldFreeEntries (runtime-go/rt/spa_typing_test.go)"
 
 # v0.33.0 P6: Int `+`, `-`, `*` and unary minus over Go ints emit the checked
 # helpers rt.AddInt / rt.SubInt / rt.MulInt / rt.NegInt where the base emitted
@@ -63,37 +31,6 @@ project = "*"
 file = "*"
 rule = "checked-int-ops"
 reason = "v0.33.0 P6 checked Int arithmetic (classified NumericOverflow): runtime-go/rt/int_overflow_test.go, the int* cases of rust/crates/sky/tests/numeric_overflow_flow.rs, tests/Core/IntOverflowTest.sky; the rule itself: emit_diff::tests::a_rule_entry_accepts_only_its_rewrite_and_is_used"
-
-# v0.33.0 PB: the Sky.Spa split gives every generated `/_rpc/<Msg>` route its
-# request limit (`|> SpaServer_.withMaxBody 3000000`, or `withMaxUpload` for a
-# Msg an upload fills). The rule reads each such route, in the generated Sky
-# and in the emitted Go (`rt.Server_withMaxBody(any(n), rt.Server_rpc(...))`),
-# back as the bare route the base emitted; any other change on the line still
-# fails.
-[[accept]]
-base_tag = "v0.32.4"
-project = "*"
-file = "*"
-rule = "spa-rpc-route-limit"
-reason = "v0.33.0 PB per-route request limits on Sky.Spa RPC routes (eda6959b9): rust/crates/sky/tests/app_builders_reach_web_app.rs and the spa_split route-limit tests; the rule itself: emit_diff::tests::the_route_limit_rule_reads_back_only_the_added_limit_on_an_rpc_route, the_route_limit_rule_entry_accepts_only_its_rewrite"
-
-# v0.33.0 P10a: an `Error` on the Sky.Spa wire is encoded through
-# `Error.redactForClient` (`Codec.map identity redactForClient Codec.error`),
-# and a guard refusal too. The rule reads the redaction back as the base's
-# `Codec.error` / `ge`, compares the Sky.Spa wire hash (a digest of the wire
-# codecs) as one placeholder, and allows the added declarations of
-# `redactForClient`, its helpers, `Codec.map` and the `SpaError_` import where
-# the base has none. 2daff8eb8 also wraps a record codec on the wire
-# (`SpaCodec_.map (\spaV_ -> spaV_) SpaError_.redactAllForClient (X)`) and the
-# first paint (`SpaError_.redactAllForClient (m_)`); the rule reads both back
-# as `X` / `m_` and allows the added `redactAllForClient` declaration. Any
-# other change still fails.
-[[accept]]
-base_tag = "v0.32.4"
-project = "*"
-file = "*"
-rule = "spa-error-redact"
-reason = "v0.33.0 P10a Error redaction for the Sky.Spa client, and (2daff8eb8) Error.redactAllForClient on record codecs and the first paint: rust/crates/sky/tests/spa_error_redaction_flow.rs, runtime-go/rt/spa_error_redact_test.go; the rule itself: emit_diff::tests::the_error_redact_rule_reads_back_the_redaction_and_the_wire_hash, the_error_redact_rule_adds_only_its_declarations, the_error_redact_rule_reads_back_the_record_redaction"
 
 # v0.33.0 P6b: every recursive call group gets a depth twin (`F__skyrec` with
 # a trailing `__skyDepth int` and `rt.RecGuard(__skyDepth)` first), a public
@@ -204,16 +141,191 @@ file = "*"
 rule = "spa-security-boot"
 reason = "v0.33.0 P10b Sky.Spa trust gate and PB security builders: rust/crates/sky/tests/app_builders_reach_web_app.rs, the spa_trust flow (flow:spa_trust_flow); the rule itself: emit_diff::tests::the_security_boot_rule_strips_only_its_declarations"
 
-# v0.33.0 (ea46f49d7): the split passes the Msg of a server arm that reaches a
-# guarded effect family through the forge arm marker before `update`
-# (`update (spaForgeArm_ "<Msg>" "<families>" (<Msg> ...)) m`, in Go
-# `rt.Coerce[T](rt.Spa_forgeArm(any("<Msg>"), any("<families>"), any(X)))`).
-# The rule removes the marker's Sky declaration where the base has none and
-# reads each wrapped Msg back as the bare Msg; the marker must name the Msg
-# it wraps, and any other change still fails.
-[[accept]]
+# v0.33.0 Sky.Spa trust redesign v2. Promotion and signed values change the
+# generated .split sources and their Go in many places at once, so each such
+# file is pinned whole by the SHA-256 of its base and tree texts (and
+# spa-trust.json, which the base does not write, by `old_sha256 = "absent"`).
+# Each diff was read before it was pinned.
+[[accept_file]]
 base_tag = "v0.32.4"
-project = "*"
-file = "*"
-rule = "spa-forge-arm"
-reason = "v0.33.0 forge arm marker: rust/crates/sky/tests/fuzz_verb_flow.rs forge_counts_an_arm_that_reaches_a_server_secret, runtime-go/rt/spa_forge_families_test.go TestForgeArmMarkerRecordsTheArmAndReturnsTheMsg; the rule itself: emit_diff::tests::the_forge_arm_rule_reads_back_only_the_marker"
+project = "examples/60-spa-todos/client"
+file = "client/sky-out/spa-trust.json"
+old_sha256 = "absent"
+new_sha256 = "14c2a8a9b42ef34f47d10c0d4343ecbe08648a8b196110285fd933d76dde8d67"
+reason = "v0.33.0 Sky.Spa trust redesign v2: every Sky.Spa build writes the machine-readable trust report spa-trust.json (field classes, promoted arms, routes). Tests: rust/crates/project/src/spa_trust.rs and its tests, rust/crates/sky/tests/spa_trust_flow.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/backend/sky-out/main.go"
+old_sha256 = "4bedab5ba5c4c9224838afac34480f5eb0d81980cb3a09301c43995e5f27a3c9"
+new_sha256 = "cceca46f64b279626aca130a17a6afde925eb3598ef0fe83a550b3b4348ca2e7"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/backend/src/Main.sky"
+old_sha256 = "12f0f7d644daac7a4c6d85f4b9a31c3ce8b851a5bdaa5ba49dc558d8be7b8891"
+new_sha256 = "3100a8591051d0ecb714fff51f64bfdc8a7c7c88c879410be021d39b0eb2f1ce"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/backend/src/Shared.sky"
+old_sha256 = "5a64317bcf39e77bd767e40f1b834f0b88c8db937f4bc6f684d98193e106acd3"
+new_sha256 = "7a5040ef283d9370d6177373146259d8e8be2a403e4d1cd71981328ce890abfc"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/frontend/dist/index.html"
+old_sha256 = "89cd11e40d66928c90cc6c33b02fc76612a69a86d9e79fa5a58bf4043fe73e29"
+new_sha256 = "b545db86ec903034b3a7867cd24c38b8de2dde72e6ffc79f579726a0920abb5b"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
+old_sha256 = "4efd13abb3fdf2720a9a64a6be3791d9a79e340e2ce349bca965e9fa2bd43ce9"
+new_sha256 = "5d50acd21e98437ecd54b85baba567ff4744066cf1260e16c79f1464e4da7188"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/frontend/sky.toml"
+old_sha256 = "62f5230215655edd232a9683e6ed2b86312a489f0d33b21b49752ce2423280ba"
+new_sha256 = "01e7a07876683bd5fb32bc0cc0cd61c7e751e7520a93f7ceda073c37332c143c"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/frontend/src/Main.sky"
+old_sha256 = "88300b8725527dfffabad2c6e528f1e84e34356691327e968ba97f4aef24a87f"
+new_sha256 = "d18214b3825627b7318d60302ae52ae259e82c2177716948f2ccec9feeb2f917"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/frontend/src/Shared.sky"
+old_sha256 = "5a64317bcf39e77bd767e40f1b834f0b88c8db937f4bc6f684d98193e106acd3"
+new_sha256 = "0bca8c4bfbd9b2240fc1eb72f43dc8fb796ec9f26c3148c0adadb72e750da7b8"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/frontend/src/State.sky"
+old_sha256 = "deafb915cdc5f0b619f690e3161ca273af89b8805fabc650150c91aebd51687a"
+new_sha256 = "b602f5802c4d07fd5ba1e9bad79f2b2d376b573f03b5be8b67ef1d1737daccf9"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/shared/Shared.sky"
+old_sha256 = "5a64317bcf39e77bd767e40f1b834f0b88c8db937f4bc6f684d98193e106acd3"
+new_sha256 = "0bca8c4bfbd9b2240fc1eb72f43dc8fb796ec9f26c3148c0adadb72e750da7b8"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = "sky-out/spa-trust.json"
+old_sha256 = "absent"
+new_sha256 = "62aad9758c3bb8126de1ee7be92dea8b85d93dc662745ff70687e85bc8ab3bde"
+reason = "v0.33.0 Sky.Spa trust redesign v2: every Sky.Spa build writes the machine-readable trust report spa-trust.json (field classes, promoted arms, routes). Tests: rust/crates/project/src/spa_trust.rs and its tests, rust/crates/sky/tests/spa_trust_flow.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/backend/sky-out/main.go"
+old_sha256 = "404386197d3d2b9a8cff66a288f286e429671c72bd93f2689dc3ba9dc249d276"
+new_sha256 = "b7a5343c04ca91edca8c4f60bc69d803af0e0889b938a4fefd1ffa053530ee0a"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/backend/src/Main.sky"
+old_sha256 = "966046081c4a6018bafc688501eb92bcde1a55eb328a3e1793468b3b0a4cbcfc"
+new_sha256 = "62cc789364888738a94defcff1c5dbe26e956adeebdd238debbf766bb5b6d5ac"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/backend/src/Shared.sky"
+old_sha256 = "b7b06eb78f72c78f42e7c47465b7be7da2fe406b2b9c402f45cd5bb515eed5c2"
+new_sha256 = "dd9e1052d34356f3770f6848372d711f0518546d3dda1d33c25d152603123221"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/frontend/dist/index.html"
+old_sha256 = "b6ff844395a2ca48d0f03e434f1f26a40437048915ea0d508292f59c129629cc"
+new_sha256 = "aba75d3d76d6f5e978e54a1fe167498cf7edb82bed4373f5a98ffc377f949d18"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
+old_sha256 = "b099979966218c53cc22892a7b50731dd9694c39788e67bd87fb2e25e137bae3"
+new_sha256 = "f980c021674aece1824d20c4e5e785ff051165faa26b640faf3469d0b687b739"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/frontend/sky.toml"
+old_sha256 = "d869c8974669b389ffa62f1596b703224e6eb05abe49d196e13f84d470961e31"
+new_sha256 = "97c068930d902dd1792169c213423f8766eec01f01cf44227034680f2a7e36d5"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/frontend/src/Main.sky"
+old_sha256 = "15370b6bc1abb882f940a2a840ffc77d616ade831142526c4dbff93525fcb63e"
+new_sha256 = "6e23cdebbda194586ee75f9005115b52f15bc5f6db5c43c629c30f5d363e1c87"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/frontend/src/Shared.sky"
+old_sha256 = "b7b06eb78f72c78f42e7c47465b7be7da2fe406b2b9c402f45cd5bb515eed5c2"
+new_sha256 = "03a4aeceeed708a2517d90a22029c1627af42853360bb7d8289cbbcbc115dd43"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/frontend/src/State.sky"
+old_sha256 = "cd5201715e72e1b66e3b7c4944c50762c67f5cc9aeb1248a22f7708f862333e1"
+new_sha256 = "f861ffd4180d6d312d105f2e2de8d229472b9d26055859377612b10acae6284d"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/shared/Shared.sky"
+old_sha256 = "b7b06eb78f72c78f42e7c47465b7be7da2fe406b2b9c402f45cd5bb515eed5c2"
+new_sha256 = "03a4aeceeed708a2517d90a22029c1627af42853360bb7d8289cbbcbc115dd43"
+reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = "sky-out/spa-trust.json"
+old_sha256 = "absent"
+new_sha256 = "7764eca42e96da5d34c0089483b87ab1a7df78a72e257daec04f1fda3c769279"
+reason = "v0.33.0 Sky.Spa trust redesign v2: every Sky.Spa build writes the machine-readable trust report spa-trust.json (field classes, promoted arms, routes). Tests: rust/crates/project/src/spa_trust.rs and its tests, rust/crates/sky/tests/spa_trust_flow.rs"
