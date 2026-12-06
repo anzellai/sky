@@ -131,7 +131,27 @@ view model =
         []
         (Ui.column
             [ Ui.spacing 8 ]
-            [ Ui.text ("todos: " ++ String.fromInt (List.length model.todos)) ])
+            ([ Ui.text ("todos: " ++ String.fromInt (List.length model.todos))
+            , Ui.input [ Ui.name "draft", Ui.onInput DraftChanged ]
+            , Ui.button [] { onPress = Just Add, label = Ui.text "add" }
+            ]
+                ++ List.map viewTodo model.todos))
+
+
+-- Each todo sends its own id (v0.33.0: the page sends every server Msg, and
+-- the id is an element of the server's `todos`).
+viewTodo : Todo -> Ui.Element Msg
+viewTodo todo =
+    Ui.row
+        []
+        [ Ui.text todo.title
+        , Ui.button
+              []
+              { onPress = Just (Toggle todo.id), label = Ui.text "toggle" }
+        , Ui.button
+              []
+              { onPress = Just (Remove todo.id), label = Ui.text "remove" }
+        ]
 
 
 subscriptions : Model -> Sub Msg
