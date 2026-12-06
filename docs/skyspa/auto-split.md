@@ -2245,7 +2245,9 @@ The client keeps the token and the tags in memory only and sends them on every
 route gets only the tags of the sources its handler checks: the page carries a
 per-route table (`<meta name="sky-tag-routes" content="Save=1.3;Ping=">`, in
 the server render and in the static `index.html`), and a route the table does
-not name gets every tag.
+not name gets every tag. A route that checks every signed source (a
+whole-model arm) is left out of the table, so the table grows with the routes
+that check only some sources, not with routes times sources.
 
 **The version record.** The server keeps, per (signed session, page), the
 current version and root prefix of each signed source
