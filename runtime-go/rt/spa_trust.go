@@ -51,9 +51,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"hash/fnv"
 	"net/textproto"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -665,6 +667,7 @@ func spaTrustClaimAt(ctx spaTrustCtx, route string, now time.Time) (any, spaTrus
 	}
 	st, err := spaPageVersions(spaTrustWithSession.Load())
 	key := spaPageRecordKey(ctx.Sid, pageID)
+	defer spaLockRecord(key)()
 	rec := spaCtxRecord(ctx)
 	for attempt := 0; err == nil; attempt++ {
 		if slot := rec.rid(ctx.Rid); slot != nil {
@@ -864,6 +867,7 @@ func spaTrustIssueAt(keys *spaTrustKeys, ctx spaTrustCtx, entries []spaIssueEntr
 	}
 	st, err := spaPageVersions(spaTrustWithSession.Load())
 	key := spaPageRecordKey(sid, pageID)
+	defer spaLockRecord(key)()
 	for attempt := 0; err == nil; attempt++ {
 		next, changed := spaBump(rec, entries)
 		res := answer(next)
@@ -900,6 +904,23 @@ func spaTrustIssueAt(keys *spaTrustKeys, ctx spaTrustCtx, entries []spaIssueEntr
 	return spaRefusal(409, "spa_page", "this page must load again", true)
 }
 
+// spaRecordLocks serialise the compare-and-swap writes of one version record
+// inside this process. Without them, concurrent answers of one page (async
+// RPCs in flight together) race on the same record and one of them can lose
+// every bounded retry, which reloads the page. The compare and swap still
+// orders writers on other replicas. The locks are striped: two records may
+// share a stripe, which costs only waiting, never a wrong answer.
+var spaRecordLocks [256]sync.Mutex
+
+// spaLockRecord locks the stripe of a record key and returns its unlock.
+func spaLockRecord(key string) func() {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	mu := &spaRecordLocks[h.Sum32()%uint32(len(spaRecordLocks))]
+	mu.Lock()
+	return mu.Unlock
+}
+
 // spaCommitRid closes a claimed id with no version change (best effort: a
 // failure leaves it pending, which a retry reads as "may have run").
 func spaCommitRid(ctx spaTrustCtx, slot spaRidSlot, now time.Time) {
@@ -909,6 +930,7 @@ func spaCommitRid(ctx spaTrustCtx, slot spaRidSlot, now time.Time) {
 	}
 	st, err := spaPageVersions(spaTrustWithSession.Load())
 	key := spaPageRecordKey(ctx.Sid, pageID)
+	defer spaLockRecord(key)()
 	rec := spaCtxRecord(ctx)
 	for attempt := 0; err == nil && attempt <= spaCasRetries; attempt++ {
 		next, _ := spaWithRid(rec, slot, now)

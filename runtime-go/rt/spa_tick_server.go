@@ -86,7 +86,7 @@ func spaTickPageKey(r SkyRequest) string {
 	if k := spaHeader(r, spaRpcKeyHeader); spaRpcKeyValid(k) {
 		return "k:" + k
 	}
-	return "a:" + r.RemoteAddr
+	return "a:" + rateLimitKeyOfSky(r)
 }
 
 // Spa_trustTick — `Spa_trustTick : Request -> String -> Int -> Result
