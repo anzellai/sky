@@ -783,3 +783,146 @@ fn a_pushed_value_is_tagged_in_its_frame() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The carry route of a full load (§30) on a model with a device key. It
+/// once decoded the stored values with `Codec.auto` of the whole model, so
+/// a model with a field `Codec.auto` refuses (here a Noise transport under
+/// `App.withClientCrypto`, which is never signed) gave a backend that did not
+/// type-check (`spaCarryCodec_`, E2001). It now reads the model with the
+/// kernels the client's saved model uses. The fixture has a signed field of
+/// each shape: a record alias, an alias of `Int`, a `Maybe`, a `List`, a
+/// `Dict`, a record and an enum of another module, and an enum. The test
+/// builds it for `web:app`, has the server write every field, and checks
+/// that a new page carries each one and that the next RPC passes with them.
+#[cfg(unix)]
+#[test]
+fn a_carry_reads_each_signed_field_shape_beside_a_field_with_no_codec() {
+    let fixture =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spa-signed-carry-shapes");
+    let dir = std::env::temp_dir().join(format!("sky-signed-flow-carry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    for f in ["sky.toml", "src/Main.sky", "src/Types.sky"] {
+        std::fs::copy(fixture.join(f), dir.join(f)).unwrap();
+    }
+    let out = Command::new(SKY)
+        .args(["build", "--target", "web:app", "src/Main.sky"])
+        .current_dir(&dir)
+        .output()
+        .expect("sky build --target web:app");
+    let backend = dir.join(".skyapp/web-app/.split/backend");
+    let gen = std::fs::read_to_string(backend.join("src/Main.sky")).unwrap_or_default();
+    assert!(
+        gen.contains("spaCarryRoots_") && !gen.contains("SpaCodec_.auto spaCarryBlank_"),
+        "the carry decodes each signed field, never the whole model:\n{gen}"
+    );
+    if !required(Need::Go, have_go()) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    let bin = backend.join("sky-out/app");
+    assert!(
+        out.status.success() && bin.is_file(),
+        "the web:app build must pass:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let wire = meta(&gen.replace("\\\"", "\""), "sky-wire");
+    assert!(!wire.is_empty(), "no wire hash in the backend");
+    let port = free_port();
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let log_path = dir.join("server.log");
+    let log = std::fs::File::create(&log_path).unwrap();
+    let mut child = ChildGroup::spawn(
+        Command::new(&bin)
+            .current_dir(&backend)
+            .env("PORT", port.to_string())
+            .env("ENV", "development")
+            .env("SKY_DATA_DIR", &data)
+            .env("SKY_CONSOLE_AUTH", "off")
+            .stdout(log.try_clone().unwrap())
+            .stderr(log),
+    )
+    .expect("spawn the backend");
+    let signed = [
+        "colour",
+        "counts",
+        "item",
+        "items",
+        "maybeTitle",
+        "pair",
+        "profile",
+        "score",
+        "tier",
+    ];
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert!(wait_up(port), "the backend never listened");
+        let app = App { port, wire };
+        let mut a = app.open("");
+        let load = app.rpc(&mut a, "Load", "{}");
+        assert_eq!(load.status, 200, "{load:?}");
+        let written: serde_json::Value =
+            serde_json::from_str(&load.body).expect("the Load answer is JSON");
+        // The RPC body names a field as the wire does (`maybeTitle`); the
+        // saved model, which a carry request quotes, as `Codec.auto` of the
+        // model does (`maybe_title`).
+        let mut wire_values = serde_json::Map::new();
+        let mut saved_values = serde_json::Map::new();
+        for f in signed {
+            let v = written
+                .get(f)
+                .unwrap_or_else(|| panic!("the Load answer must write `{f}`: {}", load.body));
+            wire_values.insert(f.to_string(), v.clone());
+            let saved_key: String = f
+                .chars()
+                .flat_map(|c| {
+                    if c.is_ascii_uppercase() {
+                        vec!['_', c.to_ascii_lowercase()]
+                    } else {
+                        vec![c]
+                    }
+                })
+                .collect();
+            saved_values.insert(saved_key, v.clone());
+        }
+        let pick = serde_json::Value::Object(wire_values).to_string();
+        let r = app.rpc(&mut a, "Pick", &pick);
+        assert_eq!(r.status, 200, "the server's own values pass: {r:?}");
+        // A full load: a new page offers every stored signed value.
+        let mut full = app.open("");
+        let body = serde_json::json!({
+            "page": a.page,
+            "values": serde_json::Value::Object(saved_values),
+            "carry": signed,
+        })
+        .to_string();
+        let r = app.rpc(&mut full, "__spaCarry", &body);
+        assert_eq!(r.status, 200, "the carry answer is always 200: {r:?}");
+        for f in signed {
+            assert!(
+                r.body.contains(&format!("\"{f}\"")),
+                "the stored value of `{f}` must be carried: {}",
+                r.body
+            );
+        }
+        let r = app.rpc(&mut full, "Pick", &pick);
+        assert_eq!(
+            r.status, 200,
+            "the carried values pass on the new page: {r:?}"
+        );
+        assert!(
+            r.body.contains("tea,tea,3,tea,1,1,tea,pro,pro,green"),
+            "{r:?}"
+        );
+    }));
+    child.kill();
+    if let Err(e) = result {
+        eprintln!(
+            "server log:\n{}",
+            std::fs::read_to_string(&log_path).unwrap_or_default()
+        );
+        std::panic::resume_unwind(e);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

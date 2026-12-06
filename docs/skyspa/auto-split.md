@@ -2292,7 +2292,11 @@ keeps it too, through one check (`runtime-go/rt/spa_trust_carry.go`):
 - The backend lays `values` over `init`'s model and decodes it with the
   model's own codec (`spaCarryRoots_`), so each value's root is computed as
   every root of a signed value is, whatever the saved model's spelling (an
-  enum is a name in a record and an index alone). It carries a value only
+  enum is a name in a record and an index alone). It reads the model through
+  the kernels the client's saved model uses (`Spa_modelToJson` /
+  `Spa_modelFromJson`, `Codec.auto` of the model byte for byte), with the
+  device-held keys cleared, so a `withClientCrypto` model, whose key field
+  `Codec.auto` refuses, builds too. It carries a value only
   when the old token verifies for the request's own signed session (or no
   session), the old page's version record holds the source with the value's
   root as its current root, and the new page never changed the source. It

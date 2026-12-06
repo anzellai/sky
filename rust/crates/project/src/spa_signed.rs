@@ -652,11 +652,18 @@ impl SignedPlan {
     /// model's spelling: `Codec.auto` of the model, as the client saves it)
     /// to "<sourceId> <root>" per field, computed as every root of a signed
     /// value is ([`root`]); `[]` when the text does not decode. The fields
-    /// are laid over `init`'s model and decoded with the model's own codec,
-    /// so each value has its field's type (one `Codec.auto` of the model:
-    /// the backend grows with the fields, once). Call while the
+    /// are laid over `init`'s model and decoded as the client decodes its
+    /// saved model, so each value has its field's type and the client's
+    /// spelling (the backend grows with the fields, once). The model is
+    /// read through the kernels `Spa_modelToJson` / `Spa_modelFromJson`
+    /// (`Codec.auto` of the model, byte for byte), not through `Codec.auto`
+    /// itself: a `withClientCrypto` model holds a device key in a field that
+    /// is never signed, and the `Encodable` bound of `Codec.auto` refuses the
+    /// whole model type, so the backend did not type-check. Call while the
     /// [`TypedRoots`] guard is alive.
-    pub(crate) fn carry_roots_fn(&self, model_anno: &str) -> String {
+    /// `blank` is `init`'s model with its device-held keys cleared (the
+    /// client clears them in its saved model too).
+    pub(crate) fn carry_roots_fn(&self, model_anno: &str, blank: &str) -> String {
         let mut rows: Vec<(u16, &String)> = self.fields.iter().map(|(f, id)| (*id, f)).collect();
         rows.sort();
         let entries: Vec<String> = rows
@@ -674,13 +681,16 @@ impl SignedPlan {
              spaCarryBlank_ =\n\
              \x20   case init () of\n\
              \x20       ( b_, _ ) ->\n\
-             \x20           b_\n\n\n\
-             spaCarryCodec_ : SpaCodec_.Codec {model_anno}\n\
-             spaCarryCodec_ =\n\
-             \x20   SpaCodec_.auto spaCarryBlank_\n\n\n\
+             \x20           {blank}\n\n\n\
+             spaCarryToJson_ : {model_anno} -> String\n\
+             spaCarryToJson_ =\n\
+             \x20   SpaFfi_.kernel \"Spa_modelToJson\"\n\n\n\
+             spaCarryFromJson_ : {model_anno} -> String -> Result Error {model_anno}\n\
+             spaCarryFromJson_ =\n\
+             \x20   SpaFfi_.kernel \"Spa_modelFromJson\"\n\n\n\
              spaCarryRoots_ : String -> List String\n\
              spaCarryRoots_ json_ =\n\
-             \x20   case SpaCodec_.fromJson spaCarryCodec_ (spaTrustCarryMerge_ (SpaCodec_.toJson spaCarryCodec_ spaCarryBlank_) json_) of\n\
+             \x20   case spaCarryFromJson_ spaCarryBlank_ (spaTrustCarryMerge_ (spaCarryToJson_ spaCarryBlank_) json_) of\n\
              \x20       Ok spaCarryM_ ->\n\
              \x20           [ {} ]\n\n\
              \x20       Err _ ->\n\

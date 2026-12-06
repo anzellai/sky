@@ -12299,7 +12299,7 @@ fn gen_backend(
         handlers.push_str(crate::spa_signed::KERNELS);
         handlers.push_str(&typed_root_decls);
         if let Some(anno) = model_anno {
-            handlers.push_str(&signed.carry_roots_fn(anno));
+            handlers.push_str(&signed.carry_roots_fn(anno, &clear_device_only("b_", device_only)));
         }
         let f = signed.follow_tags_fn();
         if let Some(f) = &f {
