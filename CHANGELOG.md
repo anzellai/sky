@@ -159,6 +159,8 @@ code only. Read the breaking changes below before you upgrade, and see
   list the origin in `Middleware.withCors`.
 - **Behind a proxy, name it.** `X-Forwarded-For` / `X-Real-Ip` count only from
   a proxy you name with `App.withTrustedProxies` / `App.withTrustedProxyHops`.
+  `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` alone are refused (they
+  may only narrow what the code names).
 - **The dev console and `/_sky/metrics` lock on a bind off loopback**,
   whatever `ENV` says. A Sky.Spa backend with no `ENV` off loopback refuses
   its development session key.
@@ -170,7 +172,8 @@ code only. Read the breaking changes below before you upgrade, and see
   (`SKY_MAX_BODY_BYTES`, `SKY_MAX_UPLOAD_BYTES`, `SKY_LIVE_MAX_BODY_BYTES`,
   `SKY_ADMISSION_*`, `SKY_RECURSION_LIMIT`, `SKY_AUTH_LOGIN_MAX_ATTEMPTS`,
   `SKY_LIVE_REVOCATION_CACHE_TTL`, `SKY_SPA_SESSION_LIFETIME`) may only lower. `SKY_PUBLIC_URL` must be one
-  exact https origin. `SKY_HTTP_*_TIMEOUT=0` no longer turns a timeout off.
+  exact https origin. `SKY_HTTP_*_TIMEOUT` may only shorten a server timeout
+  (a longer one is `App.withServerTimeouts`), and `0` no longer turns one off.
 - **HSTS is on** for production responses over HTTPS (`max-age=31536000`).
 - **Int arithmetic is checked.** A result outside the 64-bit range is the
   classified `NumericOverflow`, not a wrapped number. Use `Math.wrapAdd` and
@@ -244,7 +247,7 @@ code only. Read the breaking changes below before you upgrade, and see
   each: `withMaxBody`, `withMaxUpload`, `withTrustedProxies`,
   `withTrustedProxyHops`, `withHsts`, `withCsp`, `withFrameAncestors`,
   `withConsoleEmbedOrigin`, `withSession`, `withRpcErrorDetail`,
-  `withPublicEgress`, `withEventRate`,
+  `withPublicEgress`, `withServerTimeouts`, `withEventRate`,
   `withMaxSessions` and `withRecursionLimit`. `Std.Live` has a twin of each
   for `Live.config`. Two new modules build the header values: `Std.Hsts`
   (`on`, `subdomains`, `off`) and `Std.Csp` (`policy`, the strict policy, then
@@ -255,7 +258,8 @@ code only. Read the breaking changes below before you upgrade, and see
   `redirectLocal` (a 302 that stays on the site) and `clearLiveSession`, and
   `listenWith` with server-wide `Settings` (`settings`, `withDefaultMaxBody`,
   `withDefaultMaxUpload`, `withTrustedProxies`, `withTrustedProxyHops`,
-  `withHsts`, `withCsp`, `withFrameAncestors`, `withConsoleEmbedOrigin`).
+  `withHsts`, `withCsp`, `withFrameAncestors`, `withConsoleEmbedOrigin`,
+  `withPublicEgress`, `withServerTimeouts`).
   Configuration is code: each setting is a builder, and no setting has a
   `sky.toml` key.
 - **Every value is checked at start.** A negative limit, an address that is
@@ -266,9 +270,12 @@ code only. Read the breaking changes below before you upgrade, and see
 - **The client address comes from one rule.** With no setting the client is
   the peer, and `X-Forwarded-For` / `X-Real-Ip` are ignored. Name the proxies
   with `App.withTrustedProxies` / `App.withTrustedProxyHops` (`Live.` and
-  `Server.` too). `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` are an env
-  fallback in narrow form (`0.0.0.0/0` and `::/0` refused, and the env may only
-  narrow the code). The client is the rightmost untrusted hop over every
+  `Server.` too). `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` may only
+  narrow what the code names: an entry outside the code's list and a hop
+  count above the code's are refused, and with neither builder both variables
+  are refused and no peer is trusted (the env alone opens nothing). Each
+  refusal is logged and printed under `proxies` in the start-up report.
+  `0.0.0.0/0` and `::/0` are refused in code and env. The client is the rightmost untrusted hop over every
   `X-Forwarded-For` line joined. `Server.clientIp` and `Server.headerValues`
   read it; repeated list headers reach `req.headers` joined with `, `. The rate
   limiters, telemetry, Std.Analytics, the console audit log and the Std.Ai
@@ -393,14 +400,29 @@ code only. Read the breaking changes below before you upgrade, and see
   with `Retry-After` before any session work. `App.withMaxSessions` is
   enforced, default 100,000 sessions in the memory store: sessions idle for
   60 s with no stream go first, then a new visitor gets `503`.
-- **Timeouts cannot be turned off.** `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`,
-  `_WRITE_` and `_IDLE_TIMEOUT` refuse `0`, a negative value and a value that
-  does not parse (the default stays), and raise a value under 1 s to 1 s.
+- **Server timeouts are code, and the env may only shorten them.**
+  `App.withServerTimeouts { readHeader, read, write, idle }` (milliseconds,
+  each 1000 or more; also `Live.` and `Server.withServerTimeouts`) sets the
+  listener's timeouts. The defaults stay 10 s, 30 s, 30 s and 120 s. A longer
+  timeout, for a handler that streams or waits on a slow upstream, is set
+  there. `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`, `_WRITE_` and
+  `_IDLE_TIMEOUT` may only shorten the code-or-default value: a longer value
+  is refused and logged once (before, `SKY_HTTP_READ_HEADER_TIMEOUT=24h`
+  turned the slow-header guard off in all but name). They also refuse `0`, a
+  negative value and a value that does not parse, and raise a value under
+  1 s to 1 s. `Server.listen` (and a `web:app` backend) uses all four. The
+  Sky.Live listener (`web`, `tablet`, `desktop`, with its `App.api` routes)
+  now uses the same `readHeader` and `idle` values, and the env shortens them
+  there too. It has no read or write timeout, because its event stream stays
+  open as long as the page.
 - **The session transport is code only.** `SKY_LIVE_SESSION_TRANSPORT` is
   ignored and logged: use `App.withSessionTransport HeaderToken`.
 - **Other env vars that weakened a default are code only or refused:**
   `SKY_CONSOLE_EMBED_ORIGIN` (use `App.withConsoleEmbedOrigin`),
-  `SKY_ALLOWED_HOSTS=*`, `SKY_HSTS=off`. `SKY_LIVE_REVOCATION_CACHE_TTL` may
+  `SKY_ALLOWED_HOSTS=*`, `SKY_HSTS=off`, `SKY_TRUSTED_PROXIES` and
+  `SKY_TRUSTED_PROXY_HOPS` with no code builder (use
+  `App.withTrustedProxies` / `withTrustedProxyHops`), and a
+  `SKY_HTTP_*_TIMEOUT` longer than the app's (use `App.withServerTimeouts`). `SKY_LIVE_REVOCATION_CACHE_TTL` may
   only lower the window (default 0, so a positive value is ignored).
   `SKY_WEBVIEW_DEBUG` opens the desktop web inspector only when `1` and not in
   production. `SKY_CONSOLE_HUB_TLS_INSECURE` is deleted (it never disabled TLS

@@ -2600,6 +2600,7 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withMaxSessions",
     "withRecursionLimit",
     "withPublicEgress",
+    "withServerTimeouts",
     // #374: Std.Session state. The backend boot step and the request scope
     // come from the split (gen_backend); the builder itself sets the switch.
     "withSessionState",
@@ -2626,6 +2627,7 @@ const SPA_SECURITY_BUILDERS: &[&str] = &[
     "withMaxSessions",
     "withRecursionLimit",
     "withPublicEgress",
+    "withServerTimeouts",
     "withSessionState",
 ];
 

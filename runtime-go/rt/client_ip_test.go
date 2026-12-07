@@ -79,7 +79,9 @@ func TestResolveClientIP_Table(t *testing.T) {
 
 func TestResolveProxyTrust_RefusesEveryAddress(t *testing.T) {
 	for _, all := range []string{"0.0.0.0/0", "::/0"} {
-		tr := resolveProxyTrust(nil, false, 0, false, all, "")
+		// Under a code list, so the env entry itself is read (alone it is
+		// refused before that: TestResolveProxyTrust_EnvAloneOpensNothing).
+		tr := resolveProxyTrust([]string{"10.0.0.0/8"}, true, 0, false, all, "")
 		if tr.configured() {
 			t.Errorf("SKY_TRUSTED_PROXIES=%s must be refused, got a trust set %s", all, tr.describe())
 		}
@@ -108,15 +110,53 @@ func TestResolveProxyTrust_EnvOnlyNarrowsCode(t *testing.T) {
 	if tr.source != "code, narrowed by env" {
 		t.Errorf("source: got %q", tr.source)
 	}
-	// Env alone, no code: the narrow fallback is accepted.
-	tr = resolveProxyTrust(nil, false, 0, false, "10.0.0.0/8", "")
-	if !tr.configured() || tr.source != "env" {
-		t.Errorf("env fallback without code should be accepted, got %s", tr.describe())
+	// A code hop count alone trusts every peer as the first proxy; an env
+	// list narrows that to the listed peers.
+	tr = resolveProxyTrust(nil, false, 1, true, "10.0.0.0/8", "")
+	if len(tr.nets) != 1 || tr.hops != 1 || tr.source != "code, narrowed by env" {
+		t.Errorf("env list under a code hop count should narrow it, got %s", tr.describe())
+	}
+	// A code list alone skips every listed hop; an env hop count caps that.
+	tr = resolveProxyTrust([]string{"10.0.0.0/8"}, true, 0, false, "", "1")
+	if tr.hops != 1 || len(tr.nets) != 1 {
+		t.Errorf("env hops under a code list should cap the skipped hops, got %s", tr.describe())
 	}
 	// Env lowers the code's hops.
 	tr = resolveProxyTrust(nil, false, 2, true, "", "1")
 	if tr.hops != 1 {
 		t.Errorf("env may lower hops 2 to 1, got %d", tr.hops)
+	}
+}
+
+// The env alone opens nothing (v0.33.0): with no App.withTrustedProxies and
+// no App.withTrustedProxyHops, SKY_TRUSTED_PROXIES and SKY_TRUSTED_PROXY_HOPS
+// are refused, named in the start-up report, and no peer is trusted. Before,
+// SKY_TRUSTED_PROXIES=10.0.0.0/8 alone let any peer in 10/8 name the client.
+func TestResolveProxyTrust_EnvAloneOpensNothing(t *testing.T) {
+	tr := resolveProxyTrust(nil, false, 0, false, "10.0.0.0/8", "")
+	if tr.configured() {
+		t.Errorf("SKY_TRUSTED_PROXIES with no code builder must trust nothing, got %s", tr.describe())
+	}
+	if len(tr.refused) != 1 || !strings.Contains(tr.refused[0], "App.withTrustedProxies") {
+		t.Errorf("want one refusal naming App.withTrustedProxies, got %v", tr.refused)
+	}
+	tr = resolveProxyTrust(nil, false, 0, false, "", "2")
+	if tr.configured() {
+		t.Errorf("SKY_TRUSTED_PROXY_HOPS with no code builder must trust nothing, got %s", tr.describe())
+	}
+	if len(tr.refused) != 1 || !strings.Contains(tr.refused[0], "App.withTrustedProxyHops") {
+		t.Errorf("want one refusal naming App.withTrustedProxyHops, got %v", tr.refused)
+	}
+	if tr.source != "" {
+		t.Errorf("source: got %q, want none", tr.source)
+	}
+
+	// The start-up report names the refusal beside the set in force.
+	withTestAppSecurity(t, AppSecurity{})
+	t.Setenv("SKY_TRUSTED_PROXIES", "10.0.0.0/8")
+	t.Setenv("SKY_TRUSTED_PROXY_HOPS", "")
+	if got := currentProxyTrust(); got.configured() || len(got.refused) != 1 {
+		t.Errorf("SKY_TRUSTED_PROXIES alone at run time: want no trust and one refusal, got %s %v", got.describe(), got.refused)
 	}
 }
 

@@ -66,6 +66,7 @@ module Sky.Http.Server exposing
     , withFrameAncestors
     , withConsoleEmbedOrigin
     , withPublicEgress
+    , withServerTimeouts
     )
 
 import Sky.Ffi as Ffi
@@ -601,6 +602,27 @@ withConsoleEmbedOrigin origin s =
 withPublicEgress : Settings -> Settings
 withPublicEgress s =
     setting_ "publicEgress" "on" s
+
+
+-- | The listener's timeouts, in milliseconds (`App.withServerTimeouts`):
+-- `readHeader` (default 10000), `read` (30000), `write` (30000) and `idle`
+-- (120000), each 1000 or more. A route that streams or waits on a slow
+-- upstream needs a longer `write`. The `SKY_HTTP_*_TIMEOUT` env may only
+-- shorten them.
+--
+--     Server.settings |> Server.withServerTimeouts { readHeader = 10000, read = 30000, write = 600000, idle = 120000 }
+withServerTimeouts : { readHeader : Int, read : Int, write : Int, idle : Int } -> Settings -> Settings
+withServerTimeouts t s =
+    setting_
+        "serverTimeouts"
+        (String.join
+            " "
+            [ String.fromInt t.readHeader
+            , String.fromInt t.read
+            , String.fromInt t.write
+            , String.fromInt t.idle
+            ])
+        s
 
 
 setting_ : String -> String -> Settings -> Settings

@@ -58,6 +58,7 @@ const EXPECTED_COLLISIONS: &[&str] = &[
     "value withPublicRpc",
     "value withRecursionLimit",
     "value withRpcErrorDetail",
+    "value withServerTimeouts",
     "value withSession",
     // #374: App.withSessionState beside its Std.Live twin, like the
     // builders above. Write `App.withSessionState`.

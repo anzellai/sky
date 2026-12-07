@@ -90,6 +90,15 @@ type AppSecurity struct {
 	// does (http_egress.go). The env var may only turn it on as well.
 	PublicEgress bool
 
+	// ServerTimeouts: App.withServerTimeouts / Live.withServerTimeouts /
+	// Server.withServerTimeouts, in milliseconds, each 1000 or more. The
+	// SKY_HTTP_*_TIMEOUT env may only shorten them (server_timeouts.go).
+	ServerReadHeaderTimeoutMs int
+	ServerReadTimeoutMs       int
+	ServerWriteTimeoutMs      int
+	ServerIdleTimeoutMs       int
+	ServerTimeoutsSet         bool
+
 	// SessionState: App.withSessionState / Live.withSessionState is present
 	// (Std.Session, session_state.go). Without it no Session call has a
 	// session in scope.
@@ -174,6 +183,7 @@ var securityBuilder = map[string]string{
 	"recursionLimit":     "withRecursionLimit",
 	"sessionState":       "withSessionState",
 	"publicEgress":       "withPublicEgress",
+	"serverTimeouts":     "withServerTimeouts",
 }
 
 // parseAppSecurity folds the pairs, in order, onto the zero value: a later
@@ -269,6 +279,23 @@ func parseAppSecurity(pairs []securityPair) (AppSecurity, error) {
 				return AppSecurity{}, fail("not a public egress setting: " + strconv.Quote(p.value))
 			}
 			s.PublicEgress = true
+		case "serverTimeouts":
+			parts := strings.Fields(p.value)
+			if len(parts) != 4 {
+				return AppSecurity{}, fail("bad timeouts " + strconv.Quote(p.value))
+			}
+			// 1000 ms is the floor (serverTimeoutFloor, server_timeouts.go).
+			var ms [4]int
+			for i, part := range parts {
+				n, err := strconv.Atoi(part)
+				if err != nil || n < 1000 {
+					return AppSecurity{}, fail("each timeout must be a whole number of milliseconds, 1000 or more, not " + strconv.Quote(p.value))
+				}
+				ms[i] = n
+			}
+			s.ServerReadHeaderTimeoutMs, s.ServerReadTimeoutMs = ms[0], ms[1]
+			s.ServerWriteTimeoutMs, s.ServerIdleTimeoutMs = ms[2], ms[3]
+			s.ServerTimeoutsSet = true
 		case "sessionState":
 			if p.value != "on" {
 				return AppSecurity{}, fail("not a session state setting: " + strconv.Quote(p.value))
@@ -525,9 +552,9 @@ func Server_crossSitePost(route any) any {
 // Server_clientIp : Request -> String
 //
 // The client's address (client_ip.go): the peer, without its port, unless the
-// peer is a trusted proxy (App.withTrustedProxies / withTrustedProxyHops, or
-// SKY_TRUSTED_PROXIES / SKY_TRUSTED_PROXY_HOPS), in which case it is the
-// rightmost untrusted X-Forwarded-For hop.
+// peer is a trusted proxy (App.withTrustedProxies / withTrustedProxyHops;
+// SKY_TRUSTED_PROXIES / SKY_TRUSTED_PROXY_HOPS may only narrow them), in
+// which case it is the rightmost untrusted X-Forwarded-For hop.
 func Server_clientIp(req any) any {
 	r, ok := asSkyRequest(req)
 	if !ok {

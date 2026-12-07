@@ -374,8 +374,9 @@ func csrfMiddlewareWithPages(next http.Handler, isPage func(*http.Request) bool)
 		// guards.
 		//
 		// SameSite policy: Strict by default (its own purpose). When
-		// SKY_LIVE_FRAME_ANCESTORS opts this deploy into cross-origin embedding,
-		// browsers silently drop a Strict cookie on every iframe request — POSTs
+		// App.withFrameAncestors names another origin (crossOriginIframeMode;
+		// code only, the SKY_LIVE_FRAME_ANCESTORS env is ignored,
+		// security_headers.go), the app is embedded cross-origin, and browsers silently drop a Strict cookie on every iframe request — POSTs
 		// from the iframed app's own JS would 403 with "csrf_missing" because the
 		// cookie never arrives. None+Secure lets the cookie ride; the X-Sky-Csrf
 		// header-vs-cookie check (set by the SAME-ORIGIN iframed JS) remains the

@@ -412,8 +412,8 @@ Each security setting is a builder in code (v0.33.0). No setting has a
 |---|---|
 | `App.withMaxBody bytes` | The largest request body: 1 MiB by default for an `App.api` route or a form post, 3,000,000 bytes for a Sky.Spa RPC (which it can raise, never lower). A larger one gets `413`. `SKY_MAX_BODY_BYTES` may only lower it. |
 | `App.withMaxUpload bytes` | The largest upload (a file in a Msg or a multipart form). Default 25 MiB for a Sky.Spa upload Msg. `SKY_MAX_UPLOAD_BYTES` may only lower it. |
-| `App.withTrustedProxies [ "10.0.0.0/8" ]` | The proxies (IP or CIDR) whose `X-Forwarded-For` / `X-Real-Ip` name the client (`Server.clientIp`). Other peers' headers are ignored. `0.0.0.0/0` and `::/0` are refused. `SKY_TRUSTED_PROXIES` may only narrow it. |
-| `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range (Cloud Run: 1). `SKY_TRUSTED_PROXY_HOPS` may only lower it. |
+| `App.withTrustedProxies [ "10.0.0.0/8" ]` | The proxies (IP or CIDR) whose `X-Forwarded-For` / `X-Real-Ip` name the client (`Server.clientIp`). Other peers' headers are ignored. `0.0.0.0/0` and `::/0` are refused. `SKY_TRUSTED_PROXIES` may only narrow it, and without this builder or `withTrustedProxyHops` it is refused. |
+| `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range (Cloud Run: 1). `SKY_TRUSTED_PROXY_HOPS` may only lower it, and without this builder or `withTrustedProxies` it is refused. |
 | `App.withHsts (Hsts.on 31536000)` | `Strict-Transport-Security` on production responses over HTTPS. Default without it: `max-age=31536000`. `Hsts.off` (code only) sends none. `SKY_HSTS=subdomains` adds `includeSubDomains`. |
 | `App.withCsp Csp.policy` | `Content-Security-Policy` (`Std.Csp`: `policy` is strict and is sent by default, in every mode; `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`, `allowFormAction` add sources; `off` sends none, code only). |
 | `App.withFrameAncestors [ "'self'" ]` | Who may show the app in a frame (default `'self'`). `[]` allows no frame. Another origin also makes the session cookies `SameSite=None`. Code only. |
@@ -425,6 +425,7 @@ Each security setting is a builder in code (v0.33.0). No setting has a
 | `App.withMaxSessions n` | The most live sessions in the memory store (default 100000). At the limit a new visitor takes the place of the session idle the longest, and gets `503` only when no session is idle. |
 | `App.withRecursionLimit n` | Raises the stack budget (default min(448 MiB, GOMEMLIMIT / 4), 112 MiB on wasm) past which a recursion is `RecursionLimit`, to n levels of 792 bytes, up to 448 MiB. A lower value changes nothing. `SKY_RECURSION_LIMIT` may only lower the depth limit. |
 | `App.withPublicEgress` | Every outbound HTTP request of the process refuses private, loopback and reserved addresses, as `Http.publicOnly` does for one request. `Http.allowPrivate` opens one request. Metadata addresses stay refused. `SKY_HTTP_EGRESS=public` may only turn it on. |
+| `App.withServerTimeouts { readHeader = 10000, read = 30000, write = 600000, idle = 120000 }` | The listener's timeouts in milliseconds (defaults 10000, 30000, 30000, 120000; each 1000 or more). A `web:app` backend uses all four; the Sky.Live listener uses `readHeader` and `idle`. `SKY_HTTP_*_TIMEOUT` may only shorten them. |
 
 ```elm
 appDef
@@ -441,7 +442,9 @@ limit, an address that is not an IP or CIDR range, a CSP source that is not a
 source expression) stops the app at start with an `InvalidInput` error that
 names the builder. A later call of the same builder wins. The environment
 may only make a setting safer: `SKY_CSP=off`, `SKY_LIVE_FRAME_ANCESTORS` and
-`SKY_CSRF=off` are logged and ignored. A `POST` to an `App.api` route that
+`SKY_CSRF=off` are logged and ignored, `SKY_TRUSTED_PROXIES` /
+`SKY_TRUSTED_PROXY_HOPS` with no proxy builder are refused, and a
+`SKY_HTTP_*_TIMEOUT` longer than the app's timeout is refused. A `POST` to an `App.api` route that
 carries cookies and no `Authorization` header must come from the app's own
 origin (403 otherwise); `App.api "POST /auth/callback" handler |>
 App.crossSitePost` marks a route that takes a cross-site callback (on the

@@ -198,7 +198,14 @@ func printStartupReportConsole(port int, consoleHere bool) {
 	// Who may name the client (client_ip.go) and the public origin
 	// (host_guard.go), in every mode: an operator checks here that the
 	// deploy's proxy and origin settings were accepted.
-	lines = append(lines, fmt.Sprintf("  %-11s  %s", "proxies", currentProxyTrust().describe()))
+	trust := currentProxyTrust()
+	lines = append(lines, fmt.Sprintf("  %-11s  %s", "proxies", trust.describe()))
+	// A proxy setting that was not accepted (SKY_TRUSTED_PROXIES with no
+	// App.withTrustedProxies, an entry outside the code's list, ...), one
+	// line each, so the operator sees it beside the set in force.
+	for _, r := range trust.refused {
+		lines = append(lines, fmt.Sprintf("  %-11s  %s", "refused", r))
+	}
 	if l := publicOriginReportLine(); l != "" {
 		lines = append(lines, fmt.Sprintf("  %-11s  %s", "origin", strings.TrimPrefix(l, "public origin: ")))
 	}

@@ -2719,6 +2719,7 @@ needs a name, because its port changes each run.
 | `App.withName` | `String -> App … -> App …` | The session namespace of an app started with `App.serve` (v0.27) |
 | `App.withEmbedded` | `App … -> App …` | Run inside a Task program: no signal handler, no process exit; a failure to start is the Task's `Err` |
 | `App.withConsoleAuth` | `(Request -> model -> Task Error (Maybe Console.Identity)) -> App … -> App …` | `SKY_CONSOLE_AUTH=app`: the app's own signed-in admins open the Sky Console; everyone else gets 403 |
+| `App.withServerTimeouts` | `{ readHeader : Int, read : Int, write : Int, idle : Int } -> App … -> App …` | v0.33.0. The listener's timeouts in milliseconds (defaults 10000, 30000, 30000, 120000; each 1000 or more). A `web:app` backend uses all four, the Sky.Live listener `readHeader` and `idle`. `SKY_HTTP_*_TIMEOUT` may only shorten them. Also `Live.` and `Server.withServerTimeouts` |
 | `App.withClientCrypto` | `App … -> App …` | A Sky.Spa client target holds its own end-to-end keys; the build refuses a flow that would send a key to the server |
 | `Live.endSession` | `() -> Task Error ()` | Sign-out / "start over": deletes the session's server state, durable snapshot and binding; its tabs reload into a fresh session |
 | `Spa.serverRoute` | `String -> Route` | A server path beside the client routes: a link to it is a full page load (v0.27) |

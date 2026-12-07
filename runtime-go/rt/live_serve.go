@@ -489,12 +489,16 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 	// header-session guard, sliding auth, the mux) is built by
 	// liveListenerHandlerFor so a test can drive the same handler the
 	// listener serves.
+	// The header and idle timeouts are Server.listen's setting
+	// (App.withServerTimeouts, else the default; the SKY_HTTP_*_TIMEOUT env
+	// may only shorten them; server_timeouts.go).
+	readHeaderTimeout, idleTimeout := liveListenerTimeouts()
 	ls.srv = &http.Server{
 		Handler:           liveListenerHandlerFor(app, mux, bindHost),
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: readHeaderTimeout,
 		// IMPORTANT: do not set ReadTimeout or WriteTimeout here — the SSE
 		// endpoint needs to stream indefinitely.
-		IdleTimeout:    120 * time.Second,
+		IdleTimeout:    idleTimeout,
 		MaxHeaderBytes: 1 << 20,
 	}
 	// Under `--embed` the supervisor in pg_embed.go owns the shutdown

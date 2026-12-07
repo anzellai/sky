@@ -300,11 +300,19 @@ depth limit: a higher value, `0` and a value
 that is not a whole number are ignored and logged once
 (`docs/KNOWN_LIMITATIONS.md` #11).
 
-**Server timeouts (v0.33.0).** `SKY_HTTP_READ_HEADER_TIMEOUT`,
+**Server timeouts (v0.33.0).** The code sets them:
+`App.withServerTimeouts { readHeader = 10000, read = 30000, write = 600000, idle = 120000 }`
+(milliseconds, each 1000 or more; `Live.withServerTimeouts` and
+`Server.withServerTimeouts` are the same setting). The defaults are 10 s,
+30 s, 30 s and 120 s. `Server.listen` (and a `web:app` backend) uses all four;
+the Sky.Live listener (`web`, `tablet`, `desktop`, with its `App.api` routes)
+uses the header and idle timeouts, and has no read or write timeout because
+its event stream stays open as long as the page. `SKY_HTTP_READ_HEADER_TIMEOUT`,
 `SKY_HTTP_READ_TIMEOUT`, `SKY_HTTP_WRITE_TIMEOUT` and `SKY_HTTP_IDLE_TIMEOUT`
-(Go durations) set the `Server.listen` timeouts. `0`, a negative value and a
-value that does not parse are refused (logged, the default kept), and a value
-under 1 s is raised to 1 s. A request body must also arrive at 8 KiB/s on
+(Go durations) may only shorten the code-or-default value: a longer value is
+refused (logged once, the value kept). `0`, a negative value and a value that
+does not parse are refused the same way, and a value under 1 s is raised to
+1 s. A request body must also arrive at 8 KiB/s on
 average after a 10 s grace, else `408`.
 
 **Cross-instance pub/sub broker.** `<PREFIX>_LIVE_BROKER_URL` (unset →
@@ -1144,10 +1152,13 @@ proxy, name it in code first:
 | `App.withTrustedProxies [ "10.0.0.0/8" ]` (`Live.` / `Server.withTrustedProxies`): addresses or CIDR ranges | `<PREFIX>_TRUSTED_PROXIES` (comma list) | none |
 | `App.withTrustedProxyHops 1` (`Live.` / `Server.`): how many proxies stand in front, for a platform whose proxy addresses change | `<PREFIX>_TRUSTED_PROXY_HOPS` | 0 |
 
-The env fallback is accepted in narrow form only: `0.0.0.0/0` and `::/0` are
-refused (the builder refuses them too), and when the code names a set the env
-may only narrow it (an entry outside the code's set, or a hop count above the
-code's, is refused and logged). The start-up report prints the resolved set
+The env may only narrow what the code names; alone it opens nothing. With
+neither builder, both variables are refused (logged, and printed under
+`proxies` in the start-up report) and no peer is trusted. With a builder, an
+entry outside the code's list or a hop count above the code's is refused and
+logged; under a code hop count with no list an env list narrows "every peer"
+to the listed peers, and under a code list with no hop count an env hop count
+caps the hops skipped. `0.0.0.0/0` and `::/0` are refused in code and env. The start-up report prints the resolved set
 on the `proxies` line.
 
 From a trusted proxy the client is the rightmost `X-Forwarded-For` address
@@ -1363,10 +1374,10 @@ There are no `sky.toml` keys for these settings.
 | `<PREFIX>_ALLOWED_HOSTS` | `*` is refused. Names and `*.domain` patterns still add hosts. |
 | `<PREFIX>_PUBLIC_URL` | One exact `https` origin. A list, `http://`, a path or a wildcard is refused. |
 | `<PREFIX>_HSTS` | `subdomains` adds `includeSubDomains`. Any other value, `off` included, is ignored. |
-| `<PREFIX>_TRUSTED_PROXIES`, `<PREFIX>_TRUSTED_PROXY_HOPS` | May only narrow the code value. `0.0.0.0/0` and `::/0` are refused. |
+| `<PREFIX>_TRUSTED_PROXIES`, `<PREFIX>_TRUSTED_PROXY_HOPS` | May only narrow the code value. Refused when the code names no proxies (`App.withTrustedProxies` / `withTrustedProxyHops`). `0.0.0.0/0` and `::/0` are refused. |
 | `<PREFIX>_MAX_BODY_BYTES`, `<PREFIX>_MAX_UPLOAD_BYTES`, `<PREFIX>_LIVE_MAX_BODY_BYTES` | May only lower the limit. |
 | `<PREFIX>_ADMISSION_RPC_LIMIT`, `<PREFIX>_ADMISSION_API_LIMIT` | May only lower the code limit, or set one where the code sets none. |
-| `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_TIMEOUT`, `_WRITE_TIMEOUT`, `_IDLE_TIMEOUT` | `0` and a negative value are refused. A value under 1 s is raised to 1 s. |
+| `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_TIMEOUT`, `_WRITE_TIMEOUT`, `_IDLE_TIMEOUT` | May only shorten the timeout. A longer value, `0` and a negative value are refused. A value under 1 s is raised to 1 s. `App.withServerTimeouts` sets a longer one. |
 | `<PREFIX>_RECURSION_LIMIT` | May only lower the depth limit. `App.withRecursionLimit` raises the stack budget. |
 | `SKY_HTTP_EGRESS` | `public` turns the outbound address check on. Nothing turns it off. |
 | `<PREFIX>_TELEMETRY_URL`, `<PREFIX>_TELEMETRY_CLIENT_IP`, `<PREFIX>_TELEMETRY_QUERY_KEYS` | May only narrow the code value. |

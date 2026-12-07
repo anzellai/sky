@@ -83,6 +83,7 @@ module Std.Live exposing
     , withMaxSessions
     , withRecursionLimit
     , withPublicEgress
+    , withServerTimeouts
     )
 
 import Sky.Ffi as Ffi
@@ -696,6 +697,25 @@ withRecursionLimit n cfg =
 withPublicEgress : AppConfig model msg -> AppConfig model msg
 withPublicEgress cfg =
     withSecuritySetting_ "publicEgress" "on" cfg
+
+
+-- | The listener's timeouts, in milliseconds (`App.withServerTimeouts`). The
+-- Sky.Live listener uses `readHeader` and `idle` (its event stream has no
+-- read or write timeout). The `SKY_HTTP_*_TIMEOUT` env may only shorten them.
+--
+--     cfg |> Live.withServerTimeouts { readHeader = 10000, read = 30000, write = 30000, idle = 300000 }
+withServerTimeouts : { readHeader : Int, read : Int, write : Int, idle : Int } -> AppConfig model msg -> AppConfig model msg
+withServerTimeouts t cfg =
+    withSecuritySetting_
+        "serverTimeouts"
+        (String.join
+            " "
+            [ String.fromInt t.readHeader
+            , String.fromInt t.read
+            , String.fromInt t.write
+            , String.fromInt t.idle
+            ])
+        cfg
 
 
 withSecuritySetting_ : String -> String -> AppConfig model msg -> AppConfig model msg

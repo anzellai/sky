@@ -100,6 +100,7 @@ module Std.App exposing
     , withMaxSessions
     , withRecursionLimit
     , withPublicEgress
+    , withServerTimeouts
     , DurableWiring
     , baseDefaults
     , webDefaults
@@ -1385,7 +1386,9 @@ withMaxUpload n appVal =
 -- ignored, so a client cannot choose its own address. The client is then the
 -- rightmost address in `X-Forwarded-For` that is not one of these proxies
 -- (`Server.clientIp`). `0.0.0.0/0` and `::/0` are refused. The operator's
--- `SKY_TRUSTED_PROXIES` may only narrow this list.
+-- `SKY_TRUSTED_PROXIES` may only narrow this list (an entry outside it is
+-- refused). Without this builder or `withTrustedProxyHops`, the env var is
+-- refused and no peer is trusted: the env alone opens nothing.
 --
 --     app |> App.withTrustedProxies [ "10.0.0.0/8", "127.0.0.1" ]
 withTrustedProxies : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
@@ -1397,7 +1400,8 @@ withTrustedProxies addresses appVal =
 -- proxy addresses change (a load balancer that gives no fixed range). The
 -- client address is then the one that many entries from the right of
 -- `X-Forwarded-For` (Cloud Run: 1). The operator's `SKY_TRUSTED_PROXY_HOPS`
--- may only lower it.
+-- may only lower it. Without this builder or `withTrustedProxies`, the env
+-- var is refused: the env alone opens nothing.
 --
 --     app |> App.withTrustedProxyHops 1
 withTrustedProxyHops : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
@@ -1575,6 +1579,39 @@ withRecursionLimit n appVal =
 withPublicEgress : App fallback seed page model msg key -> App fallback seed page model msg key
 withPublicEgress appVal =
     withSecurity_ "publicEgress" "on" appVal
+
+
+-- | The server's timeouts, in milliseconds: `readHeader` (the time a client
+-- has to send the request headers: the slow-header, or Slowloris, guard),
+-- `read` (the whole request), `write` (the whole response) and `idle` (how
+-- long a keep-alive connection waits for its next request). The defaults are
+-- 10000, 30000, 30000 and 120000. Give all four; each must be 1000 or more,
+-- or the app does not start. Use it for a longer timeout a handler needs (a
+-- slow upstream, a long download).
+--
+--     app |> App.withServerTimeouts { readHeader = 10000, read = 30000, write = 600000, idle = 120000 }
+--
+-- A `web:app` backend (and `Server.listen`) uses all four. The Sky.Live
+-- listener (`web`, `tablet`, `desktop`) uses `readHeader` and `idle` only:
+-- its event stream stays open as long as the page, so it has no read or
+-- write timeout. The operator's `SKY_HTTP_READ_HEADER_TIMEOUT`,
+-- `SKY_HTTP_READ_TIMEOUT`, `SKY_HTTP_WRITE_TIMEOUT` and `SKY_HTTP_IDLE_TIMEOUT`
+-- may only shorten a timeout: a longer value is refused and logged.
+withServerTimeouts : { readHeader : Int, read : Int, write : Int, idle : Int } -> App fallback seed page model msg key -> App fallback seed page model msg key
+withServerTimeouts t appVal =
+    withSecurity_ "serverTimeouts" (serverTimeoutsText_ t) appVal
+
+
+-- The four timeouts as the runtime reads them: "readHeader read write idle".
+serverTimeoutsText_ : { readHeader : Int, read : Int, write : Int, idle : Int } -> String
+serverTimeoutsText_ t =
+    String.join
+        " "
+        [ String.fromInt t.readHeader
+        , String.fromInt t.read
+        , String.fromInt t.write
+        , String.fromInt t.idle
+        ]
 
 
 -- Append one encoded security setting. Like withPersistExclude it goes in the

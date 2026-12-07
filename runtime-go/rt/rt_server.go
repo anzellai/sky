@@ -894,16 +894,19 @@ func serverListenRun(port any, routes any) any {
 	// drive the same handler the listener serves.
 	listenerHandler := serverListenerHandler(mux, rootFiles, bindHost)
 
+	timeouts := resolveServerTimeouts(AppSecurityConfig())
 	srv := &http.Server{
 		// bindAddr → 127.0.0.1:port in dev, :port (all interfaces) in
 		// prod, SKY_HOST:port when set. Shared with Sky.Live so the two
 		// listeners cannot drift. See resolveBindHost (live.go).
-		Addr:              joinBindAddr(bindHost, p),
-		Handler:           listenerHandler,
-		ReadHeaderTimeout: serverTimeout("SKY_HTTP_READ_HEADER_TIMEOUT", serverReadHeaderTimeout),
-		ReadTimeout:       serverTimeout("SKY_HTTP_READ_TIMEOUT", serverReadTimeout),
-		WriteTimeout:      serverTimeout("SKY_HTTP_WRITE_TIMEOUT", serverWriteTimeout),
-		IdleTimeout:       serverTimeout("SKY_HTTP_IDLE_TIMEOUT", serverIdleTimeout),
+		Addr:    joinBindAddr(bindHost, p),
+		Handler: listenerHandler,
+		// App.withServerTimeouts (code) > default; the SKY_HTTP_*_TIMEOUT
+		// env may only shorten them (server_timeouts.go).
+		ReadHeaderTimeout: timeouts.readHeader,
+		ReadTimeout:       timeouts.read,
+		WriteTimeout:      timeouts.write,
+		IdleTimeout:       timeouts.idle,
 		MaxHeaderBytes:    serverMaxHeaderBytes,
 	}
 	// Under `--embed` the supervisor in pg_embed.go owns the shutdown

@@ -24,12 +24,23 @@ package rt
 //	                                                        -- proxy addresses change
 //
 // (`Live.withTrustedProxies` / `Server.withTrustedProxies` are the same
-// settings.) The operator may set `SKY_TRUSTED_PROXIES` (comma list) and
-// `SKY_TRUSTED_PROXY_HOPS` as a fallback, in narrow form only: `0.0.0.0/0`
-// and `::/0` (trust every peer) are refused. When the code names a set, the
-// env may only narrow it: an env entry outside the code's set is refused, and
-// the env hop count may only lower the code's. The resolved set is printed in
-// the start-up report.
+// settings.) The operator's `SKY_TRUSTED_PROXIES` (comma list) and
+// `SKY_TRUSTED_PROXY_HOPS` may only NARROW what the code opened; alone they
+// open nothing:
+//
+//   - With neither builder, both variables are refused (named in the start-up
+//     report, with the builder to use) and no peer is trusted. Before v0.33.0
+//     `SKY_TRUSTED_PROXIES=10.0.0.0/8` alone let any peer in 10/8 name the
+//     client.
+//   - An env entry must lie inside the code's list; one outside it is
+//     refused. Under a code hop count with no list (which trusts every peer
+//     as the first proxy), an env list narrows that to the listed peers.
+//   - The env hop count may only lower the code's. Under a code list with no
+//     hop count (which skips every listed hop), an env hop count caps the
+//     hops skipped.
+//   - `0.0.0.0/0` and `::/0` (trust every peer) are refused in code and env.
+//
+// The resolved set is printed in the start-up report.
 //
 // # The client
 //
@@ -142,6 +153,7 @@ func netWithin(inner, outer *net.IPNet) bool {
 }
 
 // resolveProxyTrust applies the precedence code > env (narrow only) > none.
+// The env alone opens nothing: with neither builder it is refused.
 // codeList / codeHops come from the builders (codeListSet / codeHopsSet say
 // whether the builder was called); envList / envHops are the raw env values.
 func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHopsSet bool, envList, envHops string) proxyTrust {
@@ -157,8 +169,17 @@ func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHo
 			codeNets = append(codeNets, n)
 		}
 	}
+	codeSet := codeListSet || codeHopsSet
 	var envNets []*net.IPNet
 	envListSet := strings.TrimSpace(envList) != ""
+	if envListSet && !codeSet {
+		// The env may only narrow what the code opened; alone it opens
+		// nothing.
+		t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+strconv.Quote(strings.TrimSpace(envList))+
+			": refused, the app names no trusted proxies (the env may only narrow them; "+
+			"name the proxies in code with App.withTrustedProxies)")
+		envList, envListSet = "", false
+	}
 	for _, e := range strings.Split(envList, ",") {
 		n, why := parseTrustEntry(e)
 		if why != "" {
@@ -193,15 +214,21 @@ func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHo
 	case codeListSet:
 		t.nets = codeNets
 	case envListSet:
-		t.nets = envNets
+		// Only under a code hop count with no list: the env narrows "every
+		// peer is the first proxy" to the listed peers.
+		t.nets, narrowed = envNets, true
 	}
 
 	envHopsN := -1
 	if v := strings.TrimSpace(envHops); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			envHopsN = n
-		} else {
+		if n, err := strconv.Atoi(v); err != nil || n < 0 {
 			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+": not a count of 0 or more")
+		} else if !codeSet {
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+
+				": refused, the app names no trusted proxies (the env may only lower the hop count; "+
+				"set it in code with App.withTrustedProxyHops)")
+		} else {
+			envHopsN = n
 		}
 	}
 	switch {
@@ -216,18 +243,16 @@ func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHo
 	case codeHopsSet:
 		t.hops = codeHops
 	case envHopsN >= 0:
-		t.hops = envHopsN
+		// Only under a code list with no hop count: the env caps the listed
+		// hops skipped.
+		t.hops, narrowed = envHopsN, true
 	}
 
-	fromCode := codeListSet || codeHopsSet
-	fromEnv := envListSet || envHopsN >= 0
 	switch {
-	case fromCode && narrowed:
+	case codeSet && narrowed:
 		t.source = "code, narrowed by env"
-	case fromCode:
+	case codeSet:
 		t.source = "code"
-	case fromEnv:
-		t.source = "env"
 	}
 	return t
 }

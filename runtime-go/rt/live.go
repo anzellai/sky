@@ -5789,8 +5789,10 @@ func sessionIDNamed(r *http.Request, w http.ResponseWriter, ttl time.Duration, c
 // the env-derived answer.
 func writeSessionCookie(r *http.Request, w http.ResponseWriter, cookieName, sid string, ttl time.Duration) {
 	maxAge := slidingCookieMaxAgeSeconds(ttl)
-	// SameSite: when SKY_LIVE_FRAME_ANCESTORS opts this deploy into being iframed
-	// cross-origin (e.g. a control plane's preview pane), the browser would
+	// SameSite: when App.withFrameAncestors names another origin
+	// (crossOriginIframeMode; code only, the SKY_LIVE_FRAME_ANCESTORS env is
+	// ignored, security_headers.go) the app is iframed cross-origin (e.g. a
+	// control plane's preview pane), and the browser would
 	// silently drop a Lax-default cookie on every iframe request — Sky.Live's
 	// SSE + POST loop would reconnect-and-reset every few seconds. None+Secure
 	// lets the cookie ride along, and the CSRF check still gates state-mutating

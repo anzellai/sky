@@ -1,11 +1,11 @@
 //! v0.33.0: every `Std.App` security builder reaches the server it configures.
 //!
-//! A `Std.App` fixture sets all sixteen builders (`withMaxBody`,
+//! A `Std.App` fixture sets all seventeen builders (`withMaxBody`,
 //! `withMaxUpload`, `withTrustedProxies`, `withTrustedProxyHops`, `withHsts`,
 //! `withCsp`, `withFrameAncestors`, `withConsoleEmbedOrigin`, `withSession`,
 //! `withPublicRpc`, `withClientInput`, `withRpcErrorDetail`, `withEventRate`,
-//! `withMaxSessions`, `withRecursionLimit`, `withPublicEgress`), each with a
-//! value no default has. `withPublicEgress` is the process-wide public-only
+//! `withMaxSessions`, `withRecursionLimit`, `withPublicEgress`,
+//! `withServerTimeouts`), each with a value no default has. `withPublicEgress` is the process-wide public-only
 //! outbound HTTP check: the runtime test `runtime-go/rt/http_egress_test.go`
 //! proves the installed setting refuses a private address. `withPublicRpc` and `withClientInput` are deprecated no-ops since
 //! v0.33.0 (`[W1105]`): the test checks that they install nothing. It is built twice with the test-only runtime file
@@ -126,6 +126,7 @@ main =
             |> App.withMaxSessions 1234
             |> App.withRecursionLimit 65
             |> App.withPublicEgress
+            |> App.withServerTimeouts { readHeader = 11001, read = 31001, write = 600001, idle = 121001 }
         )
 "#;
 
@@ -271,6 +272,11 @@ fn assert_every_builder(json: &str, target: &str) {
         r#""MaxSessions": 1234"#,
         r#""RecursionLimit": 65"#,
         r#""PublicEgress": true"#,
+        r#""ServerReadHeaderTimeoutMs": 11001"#,
+        r#""ServerReadTimeoutMs": 31001"#,
+        r#""ServerWriteTimeoutMs": 600001"#,
+        r#""ServerIdleTimeoutMs": 121001"#,
+        r#""ServerTimeoutsSet": true"#,
     ] {
         assert!(
             json.contains(want),

@@ -276,8 +276,8 @@ many-tab usage. A TLS front (Cloud Run, nginx, Caddy) gives you this for free.
 
 **A stream is not cut by the server's request deadlines.** `Server.listen`
 (a `Sky.Http.Server` app, and every `Sky.Spa` backend) builds its HTTP server
-with 30 s read and write deadlines (`SKY_HTTP_READ_TIMEOUT` /
-`SKY_HTTP_WRITE_TIMEOUT`). Every long-lived response lifts them for its own
+with 30 s read and write deadlines (`App.withServerTimeouts` sets them;
+`SKY_HTTP_READ_TIMEOUT` / `SKY_HTTP_WRITE_TIMEOUT` may only shorten them). Every long-lived response lifts them for its own
 connection before it writes (`runtime-go/rt/stream_deadline.go`): the Sky.Live
 SSE (the embedded console mounted in such a host included), a
 `Sky.Http.Server.Stream` response (the `Sky.Spa` push topic rides on it), and a
@@ -288,6 +288,12 @@ browser saw `net::ERR_HTTP2_PROTOCOL_ERROR` on a 200, and the page showed
 "Reconnecting" about every 33 s. A middleware that wraps the `ResponseWriter`
 must implement `Unwrap() http.ResponseWriter`, or the deadline cannot be
 reached through it (the runtime logs `stream.deadline_not_released` once).
+
+The Sky.Live listener itself has no read or write deadline (its SSE stays
+open as long as the page). It takes the header and idle timeouts of
+`App.withServerTimeouts` (default 10 s and 120 s; `Live.withServerTimeouts`
+too), and `SKY_HTTP_READ_HEADER_TIMEOUT` / `SKY_HTTP_IDLE_TIMEOUT` may only
+shorten them (v0.33.0).
 
 **A lost session gets one classified answer, and the page recovers.** The
 server can lose a page's session while the page stays open: a restart with the
@@ -687,7 +693,7 @@ Commands (`Cmd.perform`) run their `Task` outside the session lock, then re-acqu
   `Sky.Http.Middleware.withRateLimit key capacity refillPerSecond` is a token
   bucket per client address, on a route you wrap yourself. The address is
   `Server.clientIp`: the peer that connected, or, behind a trusted proxy
-  (`App.withTrustedProxies` / `SKY_TRUSTED_PROXIES`), the rightmost
+  (`App.withTrustedProxies`; `SKY_TRUSTED_PROXIES` may only narrow it), the rightmost
   `X-Forwarded-For` hop the proxy did not add. A client cannot choose it with
   a header of its own. Bursts of `/_rpc` and `App.api` requests are bounded
   with `App.withAdmission` (`Std.Admission`).

@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3522,
+    "stdlib_entries": 3525,
     "stdlib_modules": 144,
     "surfaces_covered": 201,
     "surfaces_covered_pct": 94.4,
@@ -21451,7 +21451,7 @@
           ]
         },
         "Sky.Http.Server": {
-          "count": 26,
+          "count": 27,
           "symbols": [
             "Cookie",
             "Server",
@@ -21477,6 +21477,7 @@
             "withMaxBody",
             "withMaxUpload",
             "withPublicEgress",
+            "withServerTimeouts",
             "withTrustedProxies",
             "withTrustedProxyHops"
           ]
@@ -21825,7 +21826,7 @@
           ]
         },
         "Std.App": {
-          "count": 39,
+          "count": 40,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
@@ -21863,6 +21864,7 @@
             "withPublicRpc",
             "withRecursionLimit",
             "withRpcErrorDetail",
+            "withServerTimeouts",
             "withSessionLifetime",
             "withTrustedProxies",
             "withTrustedProxyHops"
@@ -22341,7 +22343,7 @@
           ]
         },
         "Std.Live": {
-          "count": 53,
+          "count": 54,
           "symbols": [
             "AppConfig",
             "Route",
@@ -22385,6 +22387,7 @@
             "withRefreshOnLoad",
             "withRevocation",
             "withRpcErrorDetail",
+            "withServerTimeouts",
             "withSession",
             "withSessionState",
             "withSessionTransport",
@@ -22793,8 +22796,8 @@
           ]
         }
       },
-      "count": 986,
-      "pct_of_denominator": 28.0
+      "count": 989,
+      "pct_of_denominator": 28.1
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23055,7 +23058,7 @@
           ]
         },
         "Sky.Http.Server": {
-          "count": 27,
+          "count": 28,
           "symbols": [
             "Cookie",
             "Handler",
@@ -23082,6 +23085,7 @@
             "withMaxBody",
             "withMaxUpload",
             "withPublicEgress",
+            "withServerTimeouts",
             "withTrustedProxies",
             "withTrustedProxyHops"
           ]
@@ -23451,7 +23455,7 @@
           ]
         },
         "Std.App": {
-          "count": 42,
+          "count": 43,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -23492,6 +23496,7 @@
             "withPublicRpc",
             "withRecursionLimit",
             "withRpcErrorDetail",
+            "withServerTimeouts",
             "withSessionLifetime",
             "withTrustedProxies",
             "withTrustedProxyHops"
@@ -24027,7 +24032,7 @@
           ]
         },
         "Std.Live": {
-          "count": 56,
+          "count": 57,
           "symbols": [
             "AppConfig",
             "Route",
@@ -24074,6 +24079,7 @@
             "withRefreshOnLoad",
             "withRevocation",
             "withRpcErrorDetail",
+            "withServerTimeouts",
             "withSession",
             "withSessionState",
             "withSessionTransport",
@@ -24512,8 +24518,8 @@
           ]
         }
       },
-      "count": 1103,
-      "pct_of_denominator": 31.3
+      "count": 1106,
+      "pct_of_denominator": 31.4
     }
   },
   "units": [

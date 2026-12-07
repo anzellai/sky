@@ -107,7 +107,7 @@ is ignored and logged).
 | Who may frame the app | `App.withFrameAncestors [ … ]` (code only, `[]` is `'none'`) | none (`SKY_LIVE_FRAME_ANCESTORS` ignored) | `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` |
 | `X-Content-Type-Options`, `Referrer-Policy` | the app's own header wins | none | `nosniff`, `strict-origin-when-cross-origin` on every response |
 | HSTS | `App.withHsts` (`Std.Hsts`: `on`, `subdomains`). `Hsts.off` code only | strengthen-only: `SKY_HSTS=subdomains` adds `includeSubDomains`. `off` ignored | `max-age=31536000` on production responses over HTTPS |
-| Trusted proxies (who may name the client in `X-Forwarded-For`) | `App.withTrustedProxies [ cidr ]`, `App.withTrustedProxyHops n` (`Live.` / `Server.` too) | lower-only: `SKY_TRUSTED_PROXIES`, `SKY_TRUSTED_PROXY_HOPS` (`0.0.0.0/0` and `::/0` refused, with a builder may only narrow) | none: the client is the peer. `X-Forwarded-Proto` is read from any peer |
+| Trusted proxies (who may name the client in `X-Forwarded-For`) | `App.withTrustedProxies [ cidr ]`, `App.withTrustedProxyHops n` (`Live.` / `Server.` too) | narrow-only: `SKY_TRUSTED_PROXIES`, `SKY_TRUSTED_PROXY_HOPS` (refused with no builder: the env alone trusts no peer; with a builder may only narrow; `0.0.0.0/0` and `::/0` refused) | none: the client is the peer. `X-Forwarded-Proto` is read from any peer |
 | Cross-site cookie request to `Server.api` / `App.api` | `Server.crossSitePost`, `App.crossSitePost` (per route, code only). `Middleware.withCors [ origin ]` lets a listed origin through on the route it wraps, and only there | none | a mutating request with a cookie and no `Authorization` must come from the app's origin, else 403 before the body is read |
 | Global CSRF middleware | `Sky.Config.withCsrf False` (code only) | strengthen-only: `SKY_CSRF=on`. `off` and `[security] csrf` ignored | on |
 | Public origin | none | `SKY_PUBLIC_URL` (one exact https origin, else refused) | the request's own origin |
@@ -137,7 +137,7 @@ is ignored and logged).
 | Open streams per client address | none | none | 64 (global cap only behind an untrusted proxy) |
 | Live sessions in the memory store | `App.withMaxSessions` / `Live.withMaxSessions` | none | 100,000. Sessions idle for 60 s with no stream go first, then 503 |
 | Rate-limit keys | none | none | the client address, at most 100 000 keys per limiter. Global only behind an untrusted private proxy |
-| `Server.listen` timeouts | none | lower-only: `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`, `_WRITE_`, `_IDLE_` (0 refused, 1 s floor) | 10 s, 30 s, 30 s, 120 s |
+| Server timeouts (`Server.listen` and a `web:app` backend: all four; the Sky.Live listener: header and idle) | `App.withServerTimeouts { readHeader, read, write, idle }` in ms, each 1000 or more (`Live.` / `Server.` too) | lower-only: `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`, `_WRITE_`, `_IDLE_` (a value longer than the code-or-default one refused, 0 refused, 1 s floor) | 10 s, 30 s, 30 s, 120 s |
 | Decompressed output (`gunzip`, `zstdDecompress`) | `Compression.gunzipWith { maxBytes }` | none | 64 MiB (`TooLarge`, domain `"compression"`) |
 
 ### Sessions, cookies and the console

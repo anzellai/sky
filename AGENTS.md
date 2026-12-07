@@ -658,11 +658,16 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   `Sky.Http.Server` has the server-wide ones in `listenWith settings`). Behind
   a proxy: `App.withTrustedProxies [ "10.0.0.0/8" ]` (or
   `withTrustedProxyHops 1` on Cloud Run), else `X-Forwarded-For` is ignored
-  and every client has the proxy's address. HSTS (`max-age=31536000`) is on
+  and every client has the proxy's address (`SKY_TRUSTED_PROXIES` /
+  `SKY_TRUSTED_PROXY_HOPS` may only narrow the builder, and alone are
+  refused). HSTS (`max-age=31536000`) is on
   for production responses over HTTPS; `App.withHsts` changes it (`Std.Hsts`:
   `on`, `subdomains`, `off`, the last code only).
   Limits: `withMaxBody`, `withMaxUpload`, `withEventRate { perSecond, burst }`,
-  `withMaxSessions`, `withRecursionLimit`. Outbound: `withPublicEgress`
+  `withMaxSessions`, `withRecursionLimit`, and
+  `withServerTimeouts { readHeader, read, write, idle }` (milliseconds; a
+  longer timeout is code only, `SKY_HTTP_*_TIMEOUT` may only shorten it).
+  Outbound: `withPublicEgress`
   refuses private addresses for every request (`Http.allowPrivate` opens
   one). A `web:app` server: `withSession
   "session"`; `withRpcErrorDetail` only while you debug. `withConsoleEmbedOrigin` names the

@@ -484,8 +484,10 @@ func newStreamHttpClient() *http.Client {
 		// initial transaction (connect + first response header). The 30s
 		// default is too short for a slow local LLM whose first token waits
 		// on a cold model load; raise it (e.g. "180s") for such backends.
-		// Matches the SKY_HTTP_CLIENT_TIMEOUT / SKY_HTTP_READ_HEADER_TIMEOUT
-		// env pattern.
+		// Matches the SKY_HTTP_CLIENT_TIMEOUT env pattern. It is an OUTBOUND
+		// client timeout, so the env may raise it; the inbound server
+		// timeouts (SKY_HTTP_READ_HEADER_TIMEOUT and its siblings) may only
+		// be shortened by the env (server_timeouts.go).
 		t.ResponseHeaderTimeout = httpEnvTimeout("SKY_HTTP_STREAM_HEADER_TIMEOUT", streamHeaderTimeout)
 		// DisableKeepAlives: prevents the chunked-transfer EOF
 		// from being deferred to keep-alive idle timeout. Without
