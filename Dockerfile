@@ -28,7 +28,7 @@
 # 2026-12-03), so a rebuild cannot silently take a different image. Dependabot
 # (docker, /) proposes each new digest. gate-image in release.yml builds this
 # file and scans the result with Trivy before a release is published.
-FROM golang:1.26.11-trixie@sha256:9d04cecbc3a5e9781700b86e19d52cb120f13a4bd201f5efb35de29e4c25ba1d
+FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28
 
 # Debian's default locale is POSIX/C (ASCII). Set a UTF-8 locale so the Go
 # toolchain and any locale-sensitive IO handle .sky source files containing
