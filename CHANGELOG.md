@@ -241,8 +241,8 @@ code only. Read the breaking changes below before you upgrade, and see
 - **The security builder surface.** New `Std.App` builders, one setting
   each: `withMaxBody`, `withMaxUpload`, `withTrustedProxies`,
   `withTrustedProxyHops`, `withHsts`, `withCsp`, `withFrameAncestors`,
-  `withConsoleEmbedOrigin`, `withSession`, `withPublicRpc`,
-  `withClientInput`, `withRpcErrorDetail`, `withEventRate`,
+  `withConsoleEmbedOrigin`, `withSession`, `withRpcErrorDetail`,
+  `withEventRate`,
   `withMaxSessions` and `withRecursionLimit`. `Std.Live` has a twin of each
   for `Live.config`. Two new modules build the header values: `Std.Hsts`
   (`on`, `subdomains`, `off`) and `Std.Csp` (`policy`, the strict policy, then
@@ -941,61 +941,40 @@ code only. Read the breaking changes below before you upgrade, and see
   session, or the real `session` field missed, by the aliases' alphabetical
   order. When the model's declared type cannot be found and a field looks like
   a session, the build fails and asks for an annotation or `App.withSession`.
-- **A server arm that reaches any server effect needs `App.withGuard`, or
-  its Msg in `App.withPublicRpc`.** Every server arm is a `POST /_rpc/<Msg>`
-  route that any client can call. Before, an app with no guard built, and the
-  arm ran for anyone. The gate first listed eight families (the database, a
-  secret, `Std.Auth`, server-side `Http`, a server file), so an arm that sent
-  email, started a process, published to a topic, wrote the cache or
-  `Std.Sync` state still built with no guard. The guarded set is now every
-  family the split runs on the server (`spa_partition`), a new server module
-  included, less a short reviewed list that is safe for anyone: `Std.Log`,
-  `Std.Trace`, the clock, random numbers, UUIDs, the request's deadline, the
-  caller's own `Std.Session` state, and `Std.Xml` / `Std.Zip` / `Std.Office`
-  work on the request's own data. The `sky fuzz --forge` effect counter
-  counts the same set. The build error names the Msg, what it reaches and both
-  fixes. The init RPC (`SpaInit_`) and the sign-out route are exempt.
-- **A model field a server arm reads from the request must not be one a
-  client can forge.** When a server arm writes the field, or the field has the
-  session's identity type, it must be the session (`App.withSession`, read
-  from the signed cookie) or the reading arm must be in `App.withClientInput`.
-  A field only client arms write passes. The guard's own reads are checked
-  too. Before, a value the server wrote (a loaded owner id, a role) came back
-  in the next request and the server trusted it. The error names the arm and
-  each field with the arms that write it, and ends with the builder lines that
-  accept every listed arm. A name in either list that is not a Msg
-  constructor is an error. A hand-written `Spa.app` entry gets one warning
-  (its backend runs no guard).
-- **A field a client arm stores from the server is server data too.** The
-  taint check counted only server arms as writers. A client arm that stores
-  a server value (the result arm of a server task, a follow-up, a
-  continuation of the init RPC or of the server-rendered settle, a topic push
-  handler) wrote a field the check called client only, so a server arm that
-  read it back trusted any value the client sent (a plan loaded through
-  `Loaded` and checked by `Export`). Such a field now needs
-  `App.withSession` or `App.withClientInput` like a field a server arm
-  writes, and the error names the storing arm.
+- **A server arm with no guard is a warning, not a build error.** Every
+  server arm is a `POST /_rpc/<Msg>` route. The backend runs it only for a
+  Msg the page can send, with values the server sent (§30 above), as Sky.Live
+  runs an event. An arm that reaches a server effect in an app with no
+  `App.withGuard` gets `[W1100]`, naming the Msg, what it reaches and how to
+  check the session in the arm. The guarded set is every family the split
+  runs on the server (`spa_partition`), less a short reviewed list that is
+  safe for anyone: `Std.Log`, `Std.Trace`, the clock, random numbers, UUIDs,
+  the request's deadline, the caller's own `Std.Session` state, and
+  `Std.Xml` / `Std.Zip` / `Std.Office` work on the request's own data. The
+  `sky fuzz --forge` effect counter counts the same set.
+- **A model field a server arm reads is checked at run time.** A field a
+  server arm writes, or a client arm fills with a server value, is a signed
+  value: a forged one gets `400`, a stale one `409`. A field whose identity
+  type is the session's and that only the client writes is `[W1102]`. A
+  field whose origin the build cannot trace is `[W1101]`: the backend accepts
+  it as sent, so check it in the arm as you would a form value.
 - **The trust report shows input classes.** `sky-out/spa-trust.txt` ends
   with the class of every model field a server arm reads and of every Msg
   argument: Free (raw input, the URL, every literal of the type), Signed,
   Carried, Promoted or Unchecked, each with why, the arms a client
-  computation would turn into hold arms, and a size estimate.
-  `sky-out/spa-trust.json` holds the same facts. Nothing is enforced yet.
-- **A session that only client arms write is refused when the server reads
-  it.** The split signs the `App.withSession` field into the cookie only when
-  a server arm writes it. Before, a session written only in the browser rode
-  every request, the trust report said "read from the signed cookie", and the
-  guard trusted a forged value: any client could act as any user. The build
-  now fails with the fix (write it in a server arm). Found by
-  `sky fuzz --forge`.
+  computation turns into hold arms, and a size estimate.
+  `sky-out/spa-trust.json` holds the same facts.
+- **A declared session that no server arm writes is a warning.** The split
+  signs the `App.withSession` field into the cookie only when a server arm
+  writes it. A session written only in the browser is never trusted as the
+  session, and the build warns (`[W1104]`) with the fix (write it in a server
+  arm, after a sign-in checked on the server). Found by `sky fuzz --forge`.
 - **`sky-out/spa-trust.txt`.** Every split writes the trust report: the guard
-  and its reads, the session, the two lists, each callable Msg with who may
-  call it, what it reaches, the client fields it reads, its Msg arguments and
-  its answer, and every model field marked session, server-written or client
-  only. A public Msg in an app with a guard reads "allowed by: anyone
-  (App.withPublicRpc, the guard still runs)": the backend runs the guard
-  before every arm. Every model field still reaches the browser. Fields that
-  stay on the server are #374.
+  and its reads, the session, each callable Msg with what it reaches, the
+  client fields it reads, its Msg arguments and its answer, and every model
+  field marked session, server-written or client only. Every model field
+  reaches the browser. Data that must stay on the server goes in
+  `Std.Session` (above).
 - **`sky fuzz --target web:app --forge`.** Builds the app, runs its backend
   with a throwaway database and counts every database statement, `Std.Auth`
   operation, outbound HTTP call and file operation each request makes, and
@@ -1026,8 +1005,7 @@ code only. Read the breaking changes below before you upgrade, and see
   server-chaining arms like any other app: the backend answered `{}` for a
   `{ result }` response (it did not build), and a chaining arm answered before
   its chain ran, so the continuation's write was lost with no error. The
-  example now names its arms in `App.withPublicRpc`, because it has no
-  sign-in.
+  example builds with no trust builder.
 - **Fixed: a follow-up Msg whose payload record holds an alias of `Int`, a
   `Dict` or a `Set` crosses to the client.** The split writes a default value
   for each field of a wire record's `Codec.auto` blank, and it had none for an
@@ -1438,11 +1416,10 @@ code only. Read the breaking changes below before you upgrade, and see
   `coerce-floor` golden moved twice, each bisected by source and blessed with
   a header note, with no adapter or dispatch site: eleven rows moved with the
   rewritten `Sky.Core.Jwt` (which calls more kernels) and the `Crypto.sha1` /
-  `md5` aliases, and the examples that now call `App.withPublicRpc` /
-  `App.withClientInput` reach `Std.App.withSecurity_`, which unwraps the
-  stdlib `App` record like every `withX` builder (R6, doc 14 §4.5): +8
-  `narrow` each in 62-app-notes, 63-app-chat, 72-ai-support-desk and
-  75-ai-everywhere. An app that sends an `Error` over the Sky.Spa wire or has
+  `md5` aliases. The examples that called `App.withPublicRpc` /
+  `App.withClientInput` for a time reached `Std.App.withSecurity_` (+8
+  `narrow` each, R6, doc 14 §4.5), and the golden came back down by the same
+  8 in each when the calls were removed. An app that sends an `Error` over the Sky.Spa wire or has
   a guard now emits `redactForClient`, whose reads of the `Error` payload are
   the stdlib-ADT narrowing of doc 14 §4 (R6), as every `Sky.Core.Error` helper
   written in Sky (`toString`, `withMessage`), plus the two erased `Codec.map`
