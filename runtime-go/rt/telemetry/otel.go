@@ -358,27 +358,21 @@ func Propagator() propagation.TextMapPropagator {
 //
 // Deployments behind a trusted head-sampling gateway — where the
 // parent decision is made by infrastructure the operator controls,
-// not by the public client — opt back in with
-// SKY_TRACE_HONOR_REMOTE_PARENT=1. Documented in
-// docs/observability.md.
+// not by the public client — opt back in IN CODE with
+// `Sky.Config.withTelemetryTrustRemoteSampling` (v0.33.0), which
+// ApplyConfig hands to SetTrustRemoteParentSampling before the
+// tracer starts. There is no env switch: SKY_TRACE_HONOR_REMOTE_PARENT
+// used to turn this protection off from the environment alone, and
+// is no longer read. Documented in docs/observability.md.
 func skySampler(rate float64) sdktrace.Sampler {
 	ratio := sdktrace.TraceIDRatioBased(rate)
-	if honorRemoteParentSampling() {
+	if TrustRemoteParentSampling() {
 		return sdktrace.ParentBased(ratio)
 	}
 	return sdktrace.ParentBased(ratio,
 		sdktrace.WithRemoteParentSampled(ratio),
 		sdktrace.WithRemoteParentNotSampled(ratio),
 	)
-}
-
-// honorRemoteParentSampling reads the trusted-gateway opt-in.
-func honorRemoteParentSampling() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("SKY_TRACE_HONOR_REMOTE_PARENT"))) {
-	case "1", "true", "yes", "on":
-		return true
-	}
-	return false
 }
 
 // ─── Helpers ──────────────────────────────────────────────────

@@ -287,9 +287,11 @@ code only. Read the breaking changes below before you upgrade, and see
   narrow what the code opens. The code opens trust only with a non-empty list
   or a hop count above 0; when it opens none, both variables are refused and
   no peer is trusted (the env alone opens nothing). Otherwise an entry
-  outside the code's list is refused, env hops may only lower a code hop
-  count above 0 (with none they are refused), and an env list whose every
-  entry is refused trusts nothing. Each
+  outside the code's list is refused, and `SKY_TRUSTED_PROXY_HOPS` must be a
+  whole number from 1 to the code's hop count (it is refused when the code
+  sets no hop count above 0, and `0` is refused because a hop count of 0
+  means "skip every listed proxy, no limit"). An env list whose every entry
+  is refused trusts nothing. Each
   refusal is logged and printed under `proxies` in the start-up report.
   `0.0.0.0/0` and `::/0` are refused in code and env. The client is the rightmost untrusted hop over every
   `X-Forwarded-For` line joined. `Server.clientIp` and `Server.headerValues`
@@ -447,6 +449,11 @@ code only. Read the breaking changes below before you upgrade, and see
   `SKY_WEBVIEW_DEBUG` opens the desktop web inspector only when `1` and not in
   production. `SKY_CONSOLE_HUB_TLS_INSECURE` is deleted (it never disabled TLS
   checks).
+- **Trusting a client's trace sampling is code only.**
+  `Sky.Config.withTelemetryTrustRemoteSampling` lets an inbound
+  `traceparent` decide sampling, for a deployment behind a trusted
+  head-sampling gateway. `SKY_TRACE_HONOR_REMOTE_PARENT` is no longer read:
+  it turned that protection off from the environment alone.
 - **Telemetry widening has a builder, and the env narrows it.**
   `Sky.Config.withTelemetryUrl` (`UrlRedacted` / `UrlPath` / `UrlFull`) and
   `Sky.Config.withTelemetryClientIp` (`IpAnonymised` / `IpFull`) set what

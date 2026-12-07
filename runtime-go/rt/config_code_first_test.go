@@ -14,6 +14,8 @@ package rt
 import (
 	"os"
 	"testing"
+
+	"sky-app/rt/telemetry"
 )
 
 func TestCodeFirst_QueryKeysEnvNarrowsCodeValue(t *testing.T) {
@@ -100,5 +102,20 @@ func TestCodeFirst_TelemetryEnvNeverWidens(t *testing.T) {
 	}
 	if telemetryClientIPFull() {
 		t.Fatal("SKY_TELEMETRY_CLIENT_IP=full widened the anonymised default")
+	}
+}
+
+// Sky.Config.withTelemetryTrustRemoteSampling reaches the sampler (v0.33.0).
+// It is code only: there is no env name for it.
+func TestCodeFirst_WithTelemetryTrustRemoteSampling(t *testing.T) {
+	telemetry.SetTrustRemoteParentSampling(false)
+	t.Cleanup(func() { telemetry.SetTrustRemoteParentSampling(false) })
+	ApplyConfig(Config_default())
+	if telemetry.TrustRemoteParentSampling() {
+		t.Fatal("a config without the builder turned remote-parent sampling on")
+	}
+	ApplyConfig(Config_withTelemetryTrustRemoteSampling(Config_default()))
+	if !telemetry.TrustRemoteParentSampling() {
+		t.Fatal("withTelemetryTrustRemoteSampling did not reach the sampler")
 	}
 }

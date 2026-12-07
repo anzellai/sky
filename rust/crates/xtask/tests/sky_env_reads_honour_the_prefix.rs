@@ -214,10 +214,6 @@ const FIXED_NAME_READS: &[(&str, Weakens, &str)] = &[
     ("SKY_TELEMETRY_SYNCHRONOUS_COMMIT", NO, "telemetry durability knob, read in rt/telemetry which CANNOT import rt \
          (import cycle) and so has no access to skyGetenv",
     ),
-    ("SKY_TRACE_HONOR_REMOTE_PARENT", NO, "trusted-gateway sampling opt-in; a deployment property set by the \
-         operator, and read in rt/telemetry which cannot import rt's skyGetenv \
-         (import cycle) — same situation as SKY_TELEMETRY_SYNCHRONOUS_COMMIT",
-    ),
     ("SKY_TUI_LOG", NO, "developer trace switch"),
     ("SKY_TUI_QUIET", NO, "developer trace switch"),
     ("SKY_WEBVIEW_DEBUG", Weakens::Refused("rt/webview.go::webviewInspectorOnFor"), "developer switch for the web inspector; on only when exactly 1 and not in production"),

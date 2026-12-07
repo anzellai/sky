@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3525,
+    "stdlib_entries": 3526,
     "stdlib_modules": 144,
     "surfaces_covered": 201,
     "surfaces_covered_pct": 94.4,
@@ -21222,7 +21222,7 @@
     "symbols_unreferenced_generous": {
       "by_module": {
         "Sky.Config": {
-          "count": 19,
+          "count": 20,
           "symbols": [
             "Capacity",
             "JobStore",
@@ -21242,6 +21242,7 @@
             "withTelemetryHistogramWindow",
             "withTelemetryQueryKeys",
             "withTelemetrySynchronousCommit",
+            "withTelemetryTrustRemoteSampling",
             "withTelemetryUrl"
           ]
         },
@@ -22796,13 +22797,13 @@
           ]
         }
       },
-      "count": 989,
+      "count": 990,
       "pct_of_denominator": 28.1
     },
     "symbols_unreferenced_strict": {
       "by_module": {
         "Sky.Config": {
-          "count": 21,
+          "count": 22,
           "symbols": [
             "Capacity",
             "Database",
@@ -22824,6 +22825,7 @@
             "withTelemetryHistogramWindow",
             "withTelemetryQueryKeys",
             "withTelemetrySynchronousCommit",
+            "withTelemetryTrustRemoteSampling",
             "withTelemetryUrl"
           ]
         },
@@ -24518,7 +24520,7 @@
           ]
         }
       },
-      "count": 1106,
+      "count": 1107,
       "pct_of_denominator": 31.4
     }
   },

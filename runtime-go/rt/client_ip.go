@@ -39,8 +39,11 @@ package rt
 //     (which trusts every peer as the first proxy), an env list narrows that
 //     to the listed peers. An env list whose every entry is refused trusts
 //     nothing.
-//   - Env hops may only lower a code hop count above 0; with no such count
-//     they are refused.
+//   - Env hops must be 1 or more and no higher than a code hop count above
+//     0; with no such count they are refused. 0 is refused: a hop count of 0
+//     means "skip every trusted hop, no limit", so it would remove the
+//     code's cap. Only the code's `withTrustedProxyHops 0` (or no hop
+//     count) beside a list means that.
 //   - `0.0.0.0/0` and `::/0` (trust every peer) are refused in code and env.
 //
 // The resolved set is printed in the start-up report.
@@ -163,8 +166,8 @@ func netWithin(inner, outer *net.IPNet) bool {
 // env value is refused, naming the builder. When it opens trust, the env may
 // only narrow it: an env list must lie inside the code's list (under a hop
 // count with no list, which trusts every peer as the first proxy, any list
-// narrows it), and env hops may only lower a code hop count above 0 (with no
-// such count they are refused). An env list whose every entry is refused
+// narrows it), and env hops must be 1 or more and no higher than a code hop
+// count above 0 (with no such count they are refused). An env list whose every entry is refused
 // trusts nothing.
 func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHopsSet bool, envList, envHops string) proxyTrust {
 	var t proxyTrust
@@ -239,8 +242,12 @@ func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHo
 			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+
 				": refused, the app names no trusted proxies (the env may only lower the hop count; "+
 				"set it in code with App.withTrustedProxyHops)")
-		case err != nil || n < 0:
-			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+": not a count of 0 or more")
+		case err != nil || n < 1:
+			// 0 is refused: a hop count of 0 means "skip every trusted hop,
+			// no limit", which would remove the code's cap, not lower it.
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+
+				": not a count of 1 or more (the env may only lower App.withTrustedProxyHops, "+
+				"and 0 would remove its limit)")
 		case !hopsOpen:
 			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+
 				": refused, the app sets no hop count (the env may only lower App.withTrustedProxyHops)")

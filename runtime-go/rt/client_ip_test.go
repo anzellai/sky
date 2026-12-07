@@ -400,7 +400,7 @@ func TestResolveProxyTrust_EnvNeverWidensTheCode(t *testing.T) {
 		set  bool
 	}
 	lists := []codeList{{"absent", nil, false}, {"empty", []string{}, true}, {"10/8", []string{"10.0.0.0/8"}, true}}
-	hopsAll := []codeHops{{"absent", 0, false}, {"0", 0, true}, {"2", 2, true}}
+	hopsAll := []codeHops{{"absent", 0, false}, {"0", 0, true}, {"1", 1, true}, {"2", 2, true}}
 	envLists := []string{"", "10.1.0.0/16", "192.168.0.0/16", "10.1.0.0/16,192.168.0.0/16", "nonsense"}
 	envHopsAll := []string{"", "0", "1", "5"}
 	peers := []string{"10.1.2.3", "10.200.0.1", "192.168.1.1", "8.8.8.8"}
@@ -423,6 +423,16 @@ func TestResolveProxyTrust_EnvNeverWidensTheCode(t *testing.T) {
 						if a, b := resolveClientIP(got, p+":1", xff, ""), resolveClientIP(code, p+":1", xff, ""); a != b && a != peerIPString(p+":1") {
 							if !(code.configured() && code.trusts(ip)) {
 								t.Errorf("%s: peer %s names client %s, the code alone gives %s", name, p, a, b)
+							}
+						}
+						// From a peer the code DOES trust, over multi-entry
+						// chains: the client resolved with the env is never
+						// further left in the chain than the code-only client.
+						for _, chain := range proxyTestChains {
+							a := resolveClientIP(got, p+":1", []string{chain}, "")
+							b := resolveClientIP(code, p+":1", []string{chain}, "")
+							if ca, cb := chainIndex(chain, p, a), chainIndex(chain, p, b); ca < cb {
+								t.Errorf("%s: peer %s, XFF %q: client %s is left of the code-only client %s", name, p, chain, a, b)
 							}
 						}
 					}
@@ -456,7 +466,16 @@ func TestResolveProxyTrust_EnvNeverWidensTheCode(t *testing.T) {
 			}
 		}
 	}
-	// The two reported repros.
+	// The reported repros.
+	capped := []string{"10.0.0.0/8"}
+	code := resolveProxyTrust(capped, true, 1, true, "", "")
+	withEnv0 := resolveProxyTrust(capped, true, 1, true, "", "0")
+	if a, b := resolveClientIP(withEnv0, "10.0.0.1:1", []string{"1.2.3.4, 10.0.0.9"}, ""), resolveClientIP(code, "10.0.0.1:1", []string{"1.2.3.4, 10.0.0.9"}, ""); a != b || b != "10.0.0.9" {
+		t.Errorf("SKY_TRUSTED_PROXY_HOPS=0 under a code hop count of 1: client %s, the code alone gives %s (want 10.0.0.9)", a, b)
+	}
+	if len(withEnv0.refused) != 1 || !strings.Contains(withEnv0.refused[0], "SKY_TRUSTED_PROXY_HOPS") {
+		t.Errorf("SKY_TRUSTED_PROXY_HOPS=0 must be refused with a message, got %v", withEnv0.refused)
+	}
 	if tr := resolveProxyTrust(nil, false, 0, true, "10.0.0.0/8", ""); tr.configured() {
 		t.Errorf("withTrustedProxyHops 0 + SKY_TRUSTED_PROXIES: %s", tr.describe())
 	}
@@ -467,4 +486,27 @@ func TestResolveProxyTrust_EnvNeverWidensTheCode(t *testing.T) {
 	if got := resolveClientIP(tr, "8.8.8.8:1", []string{"6.6.6.6"}, ""); got != "8.8.8.8" {
 		t.Errorf("withTrustedProxies [] + SKY_TRUSTED_PROXY_HOPS=1: client %s, want the peer", got)
 	}
+}
+
+// proxyTestChains are X-Forwarded-For values with trusted and untrusted
+// hops, each address once and none of them a test peer, so a client's
+// position in the chain is unambiguous.
+var proxyTestChains = []string{
+	"1.2.3.4, 10.0.0.9",
+	"1.2.3.4, 10.1.0.5, 10.0.0.9",
+	"6.6.6.6, 10.200.0.2, 10.1.9.9",
+	"6.6.6.6, 192.168.7.7, 10.1.0.5",
+	"5.5.5.5, 6.6.6.6, 10.1.0.5, 10.1.0.6, 10.1.0.7",
+}
+
+// chainIndex is the position of client in the chain followed by the peer
+// (the peer is the rightmost entry); -1 when it is not there.
+func chainIndex(chain, peer, client string) int {
+	all := append(splitForwardedFor([]string{chain}), peer)
+	for i := len(all) - 1; i >= 0; i-- {
+		if all[i] == client {
+			return i
+		}
+	}
+	return -1
 }

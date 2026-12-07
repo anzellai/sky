@@ -197,7 +197,6 @@
     "SKY_TEST_MOCKS_DIR",
     "SKY_TEST_MODE",
     "SKY_TEST_SEED",
-    "SKY_TRACE_HONOR_REMOTE_PARENT",
     "SKY_TUI_LOG",
     "SKY_TUI_QUIET",
     "SKY_WEBVIEW_DEBUG"
@@ -316,7 +315,7 @@
     "documented_without_reader": 19,
     "pre_binary_surfaces": 21,
     "read_without_doc": 24,
-    "runtime_read_literal_sky_names": 50,
+    "runtime_read_literal_sky_names": 49,
     "runtime_read_suffixes": 84,
     "seeded_suffixes": 19,
     "seeded_without_reader": 0,

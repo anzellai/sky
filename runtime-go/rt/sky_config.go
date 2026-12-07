@@ -33,6 +33,7 @@ package rt
 import (
 	"fmt"
 	"sky-app/rt/procenv"
+	"sky-app/rt/telemetry"
 	"sort"
 	"strings"
 )
@@ -429,6 +430,13 @@ func ApplyConfig(cfg any) {
 			changed = true
 		}
 	}
+	// Sky.Config.withTelemetryTrustRemoteSampling (v0.33.0): code only, with
+	// no env name. It lets an inbound traceparent decide sampling, which only a
+	// trusted head-sampling gateway may do, so no operator variable can turn
+	// it on (SKY_TRACE_HONOR_REMOTE_PARENT is no longer read).
+	if v, _ := m["TelemetryTrustRemoteSampling"].(string); v == "on" {
+		telemetry.SetTrustRemoteParentSampling(true)
+	}
 	// Literal names — written verbatim (DATABASE_URL / OTEL_…). Never seeded, so
 	// the seed branch of applyConfigValue is simply never taken for these.
 	for key, name := range configKeyToLiteralEnv {
@@ -503,6 +511,14 @@ func applyConfigValue(name, value string) bool {
 // value may narrow it, never widen it (telemetry_url.go).
 func Config_withTelemetryUrl(mode, cfg any) any {
 	return configSetStr(cfg, "TelemetryUrl", mode)
+}
+
+// Config_withTelemetryTrustRemoteSampling lets an inbound W3C traceparent's
+// sampled flag decide sampling (parent-based) for a deployment behind a
+// trusted head-sampling gateway. Backs
+// `Sky.Config.withTelemetryTrustRemoteSampling`. Code only (no env name).
+func Config_withTelemetryTrustRemoteSampling(cfg any) any {
+	return configSetStr(cfg, "TelemetryTrustRemoteSampling", "on")
 }
 
 // Config_withTelemetryClientIp sets what telemetry records of a client

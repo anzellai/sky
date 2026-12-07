@@ -406,7 +406,16 @@ inheriting, so trace trees never fragment inside one process.
 
 Deployments behind a trusted head-sampling gateway — where the parent decision
 is made by infrastructure the operator controls, not by the public client —
-opt back in with `SKY_TRACE_HONOR_REMOTE_PARENT=1`.
+opt back in in code, in the app's `config`:
+
+```elm
+config =
+    Config.default |> Config.withTelemetryTrustRemoteSampling
+```
+
+There is no environment variable for it (v0.33.0): `SKY_TRACE_HONOR_REMOTE_PARENT`
+is no longer read, because it turned this protection off from the
+environment alone.
 
 ## Environment variables
 
@@ -416,7 +425,6 @@ opt back in with `SKY_TRACE_HONOR_REMOTE_PARENT=1`.
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | (unset) | The full URL for one signal, used as given. Wins over the base. Metrics are the GPU tier signals only. |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | (unset) | `grpc` disables OTLP export with a warning: Sky sends HTTP/protobuf only. An endpoint on port 4317 does the same. |
 | `OTEL_TRACES_SAMPLER_ARG` | (mode default) | Fixed sample fraction `0.0–1.0`. |
-| `SKY_TRACE_HONOR_REMOTE_PARENT` | (unset) | `1` restores parent-based inheritance for *remote* `traceparent` sampling decisions. Set only behind a trusted head-sampling gateway — the default treats the inbound flag as untrusted and ratio-samples instead. |
 | `SKY_SERVICE_NAME` / `OTEL_SERVICE_NAME` / `K_SERVICE` | `sky-app` | `service.name` the backend groups by, first set wins. Traces, the GPU tier metrics and the console hub envelope carry the same one. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | (unset) | Comma-separated `k=v` headers (auth tokens for managed collectors). `OTEL_EXPORTER_OTLP_TRACES_HEADERS` / `_METRICS_HEADERS` add per-signal headers that win on a clash. |
 | `SKY_CONSOLE_DB_PATH` | (unset) | When set, dual-writes every log / metric / span to the SQLite file at this path so the bundled console mini-app can render history beyond the 10 k-line / 1 k-span in-RAM caps. WAL mode, 24 h log/span retention, 7 d metric retention. Unset keeps the pure in-RAM path. |

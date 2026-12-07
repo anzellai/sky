@@ -1157,8 +1157,9 @@ The env may only narrow what the code opens; alone it opens nothing. The code op
 both variables are refused (logged, and printed under `proxies` in the
 start-up report) and no peer is trusted. When it opens trust, an env entry
 outside the code's list is refused (under a code hop count with no list, an
-env list narrows "every peer" to the listed peers), and env hops may only
-lower a code hop count above 0 (with no such count they are refused). An env
+env list narrows "every peer" to the listed peers), and env hops must be
+a whole number from 1 to a code hop count above 0 (with no such count they
+are refused; `0` is refused because it means "no limit"). An env
 list whose every entry is refused trusts nothing. `0.0.0.0/0` and `::/0` are
 refused in code and env. The start-up report prints the resolved set
 on the `proxies` line.
@@ -1376,7 +1377,7 @@ There are no `sky.toml` keys for these settings.
 | `<PREFIX>_ALLOWED_HOSTS` | `*` is refused. Names and `*.domain` patterns still add hosts. |
 | `<PREFIX>_PUBLIC_URL` | One exact `https` origin. A list, `http://`, a path or a wildcard is refused. |
 | `<PREFIX>_HSTS` | `subdomains` adds `includeSubDomains`. Any other value, `off` included, is ignored. |
-| `<PREFIX>_TRUSTED_PROXIES`, `<PREFIX>_TRUSTED_PROXY_HOPS` | May only narrow the code value. Refused when the code opens no trust (no non-empty `App.withTrustedProxies` and no `withTrustedProxyHops` above 0). Env hops need a code hop count above 0. `0.0.0.0/0` and `::/0` are refused. |
+| `<PREFIX>_TRUSTED_PROXIES`, `<PREFIX>_TRUSTED_PROXY_HOPS` | May only narrow the code value. Refused when the code opens no trust (no non-empty `App.withTrustedProxies` and no `withTrustedProxyHops` above 0). Env hops must be 1 to the code's hop count (above 0); `0` is refused. `0.0.0.0/0` and `::/0` are refused. |
 | `<PREFIX>_LIVE_TTL` | May only shorten the session TTL (`Live.withTtl` or the `WebConfig` `ttl` field, else `[live] ttl`, else 30 min). A longer value, `0` and a value that does not parse are refused and logged. |
 | `<PREFIX>_LIVE_IDLE_EVICT` | May only shorten the idle window (`Live.withIdleEvict`, else 5 min). `0` / `off` and a longer window are refused; turning it off is code only. |
 | `SKY_HTTP_CLIENT_TIMEOUT` | May only shorten the outbound timeout (`Http.withTimeout`, else 30 s). A longer value, `0` and a negative value are refused. |
