@@ -70,6 +70,25 @@ func hasLine(want string) func([]string) bool {
 	}
 }
 
+// promptAfter waits for a row holding a command's output (as hasLine) and a
+// later row that is only the shell's prompt: the shell has finished the
+// command and is waiting for input, so no more output follows.
+func promptAfter(want string) func([]string) bool {
+	return func(text []string) bool {
+		for i, l := range text {
+			if !hasLine(want)([]string{l}) {
+				continue
+			}
+			for _, later := range text[i+1:] {
+				if strings.TrimRight(later, " ") == "$" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+}
+
 func screenOf(t *testing.T, id int) *vtScreen {
 	t.Helper()
 	sc := handleOf(t, id).scr.Load()
@@ -94,7 +113,12 @@ func TestTerminalScreenFollowsAShellAndRepaintsARemount(t *testing.T) {
 		t.Fatal(err)
 	}
 	procOk(t, procTask(t, Subprocess_write(id, "for i in 1 2 3 4 5 6 7 8; do echo line$i; done; echo hi\n")))
-	follow(t, id, "t", 1, cl, hasLine("hi"))
+	// Wait for the prompt the shell prints AFTER the last output, not only
+	// for the output: the shell is idle from then on. Waiting for "hi" alone
+	// let the prompt arrive between the comparison below and the generation
+	// switch, so the screen showed "$" that the widget did not have yet, and
+	// the old generation's read returned that frame (seen on a macOS runner).
+	follow(t, id, "t", 1, cl, promptAfter("hi"))
 	sc := handleOf(t, id).scr.Load()
 	sc.mu.Lock()
 	cl.matches(t, sc.vt, "the live widget")
