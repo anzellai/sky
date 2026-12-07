@@ -164,3 +164,15 @@ description = "a fixed Sky.Spa RPC dedupe key (X-Sky-Rpc-Key) in a flow test, no
 condition = "AND"
 paths = ['''^rust/crates/sky/tests/spa_signed_flow\.rs$''']
 commits = ["359448fd5fcda1fbf6e3fd97d3cfb80187a3f43f"]
+
+[[allowlists]]
+description = "a fixed 32-byte test token (0123456789abcdef twice) that the production length check must accept, not a secret"
+condition = "AND"
+paths = ['''^runtime-go/rt/hub/hub_envset_test\.go$''']
+commits = ["e491dd9bab6c876ca5be82fbdf3e761a07f5b4d6"]
+
+[[allowlists]]
+description = "fixed short and 32-byte test tokens for the production shared-secret check, not secrets"
+condition = "AND"
+paths = ['''^runtime-go/rt/prod_refusals_test\.go$''']
+commits = ["e491dd9bab6c876ca5be82fbdf3e761a07f5b4d6"]
