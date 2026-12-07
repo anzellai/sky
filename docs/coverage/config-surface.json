@@ -61,7 +61,7 @@
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:18730 (sky_toml_flag)"
+      "rust/crates/sky/src/main.rs:18733 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
       "rust/crates/sky/src/db_pool_sizing.rs:151 (toml_value)"
@@ -84,7 +84,7 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:18605 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:18608 (sky_toml_section_key)"
     ],
     "go.dependencies": [
       "structural: rust/crates/project/src/ffi_ops.rs fn read_dependencies — same reader, same verbs; materialises the go.mod pins a build needs before it can start."
@@ -108,20 +108,20 @@
       "structural: rust/crates/sky/src/main.rs fn check_auth_secret — `sky doctor` tests for the `[live]` / `[auth]` section HEADERS inline, with no key read at all, to decide whether to check for an auth secret. Neither section is a key the scan can see."
     ],
     "name": [
-      "rust/crates/sky/src/main.rs:14619 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:14739 (sky_toml_project_key)"
+      "rust/crates/sky/src/main.rs:14622 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14742 (sky_toml_project_key)"
     ],
     "root": [
       "rust/crates/project/src/build.rs:3360 (sky_toml_project_key)"
     ],
     "spa.tagRoutes": [
-      "rust/crates/sky/src/main.rs:6986 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:6989 (sky_toml_section_key)"
     ],
     "spa.wire": [
-      "rust/crates/sky/src/main.rs:6971 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:6974 (sky_toml_section_key)"
     ],
     "version": [
-      "rust/crates/sky/src/main.rs:14626 (sky_toml_project_key)"
+      "rust/crates/sky/src/main.rs:14629 (sky_toml_project_key)"
     ]
   },
   "read_without_doc": [

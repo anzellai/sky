@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // AppSecurity is one app's security settings. A field is meaningful only
@@ -83,6 +84,12 @@ type AppSecurity struct {
 	RecursionLimit    int // App.withRecursionLimit
 	RecursionLimitSet bool
 
+	// PublicEgress: App.withPublicEgress / Live.withPublicEgress /
+	// Server.withPublicEgress. Outbound HTTP refuses private, loopback and
+	// reserved addresses for the whole process, as SKY_HTTP_EGRESS=public
+	// does (http_egress.go). The env var may only turn it on as well.
+	PublicEgress bool
+
 	// SessionState: App.withSessionState / Live.withSessionState is present
 	// (Std.Session, session_state.go). Without it no Session call has a
 	// session in scope.
@@ -106,6 +113,9 @@ var (
 	// value. Only the test-only dump (app_security_config_dump.go, build tag
 	// sky_security_dump) sets it.
 	appSecurityInstalled func(AppSecurity)
+	// egressPublicOn mirrors AppSecurity.PublicEgress for the outbound
+	// dialer (http_egress.go), which reads it on every request.
+	egressPublicOn atomic.Bool
 )
 
 // AppSecurityConfig returns the process-wide settings (a copy).
@@ -121,6 +131,7 @@ func setAppSecurity(s AppSecurity) {
 	appSecurityMu.Lock()
 	appSecurity = s.clone()
 	sessionStateOn.Store(s.SessionState)
+	egressPublicOn.Store(s.PublicEgress)
 	hook := appSecurityInstalled
 	appSecurityMu.Unlock()
 	// App.withRecursionLimit raises the stack byte budget (stack_guard.go).
@@ -162,6 +173,7 @@ var securityBuilder = map[string]string{
 	"maxSessions":        "withMaxSessions",
 	"recursionLimit":     "withRecursionLimit",
 	"sessionState":       "withSessionState",
+	"publicEgress":       "withPublicEgress",
 }
 
 // parseAppSecurity folds the pairs, in order, onto the zero value: a later
@@ -252,6 +264,11 @@ func parseAppSecurity(pairs []securityPair) (AppSecurity, error) {
 			}
 		case "rpcErrorDetail":
 			s.RpcErrorDetail = p.value == "on"
+		case "publicEgress":
+			if p.value != "on" {
+				return AppSecurity{}, fail("not a public egress setting: " + strconv.Quote(p.value))
+			}
+			s.PublicEgress = true
 		case "sessionState":
 			if p.value != "on" {
 				return AppSecurity{}, fail("not a session state setting: " + strconv.Quote(p.value))

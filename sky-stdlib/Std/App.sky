@@ -99,6 +99,7 @@ module Std.App exposing
     , withEventRate
     , withMaxSessions
     , withRecursionLimit
+    , withPublicEgress
     , DurableWiring
     , baseDefaults
     , webDefaults
@@ -1554,6 +1555,26 @@ withMaxSessions n appVal =
 withRecursionLimit : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
 withRecursionLimit n appVal =
     withSecurity_ "recursionLimit" (String.fromInt n) appVal
+
+
+-- | Refuse private, loopback and reserved addresses (10/8, 172.16/12,
+-- 192.168/16, 127/8, 100.64/10, fc00::/7, ::1 and the reserved blocks) for
+-- every outbound HTTP request of the process: `Sky.Core.Http`, `Http.Stream`,
+-- `WebSocket.connect`, `Std.Email`'s HTTP providers and remote `Std.Ai`
+-- slots. It is `Http.publicOnly` on every request, checked after DNS, at
+-- connect time. Use it for an app that fetches URLs its users give (webhooks,
+-- link previews, imports).
+--
+--     app |> App.withPublicEgress
+--
+-- A request to a service on your own network opts out with
+-- `Http.allowPrivate`. Cloud metadata addresses stay refused in every case.
+-- Targets the operator configures (a telemetry collector, a model engine)
+-- are not affected. The operator's `SKY_HTTP_EGRESS=public` turns the same
+-- check on, and never turns off what this builder set.
+withPublicEgress : App fallback seed page model msg key -> App fallback seed page model msg key
+withPublicEgress appVal =
+    withSecurity_ "publicEgress" "on" appVal
 
 
 -- Append one encoded security setting. Like withPersistExclude it goes in the

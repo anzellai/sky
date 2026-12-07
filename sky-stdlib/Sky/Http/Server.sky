@@ -65,6 +65,7 @@ module Sky.Http.Server exposing
     , withCsp
     , withFrameAncestors
     , withConsoleEmbedOrigin
+    , withPublicEgress
     )
 
 import Sky.Ffi as Ffi
@@ -590,6 +591,16 @@ withFrameAncestors origins s =
 withConsoleEmbedOrigin : String -> Settings -> Settings
 withConsoleEmbedOrigin origin s =
     setting_ "consoleEmbedOrigin" origin s
+
+
+-- | Refuse private, loopback and reserved addresses for every outbound HTTP
+-- request of the process (`App.withPublicEgress`). `Http.allowPrivate` opens
+-- one request; `SKY_HTTP_EGRESS=public` can only turn it on.
+--
+--     Server.settings |> Server.withPublicEgress
+withPublicEgress : Settings -> Settings
+withPublicEgress s =
+    setting_ "publicEgress" "on" s
 
 
 setting_ : String -> String -> Settings -> Settings

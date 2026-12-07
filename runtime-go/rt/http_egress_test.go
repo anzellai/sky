@@ -370,3 +370,73 @@ func TestEgressPoolsArePerPolicy(t *testing.T) {
 		t.Fatal("a request with allowMetadata shares a connection pool with one without it")
 	}
 }
+
+// App.withPublicEgress (and its Std.Live / Sky.Http.Server twins) turns the
+// public-only check on for the whole process, as SKY_HTTP_EGRESS=public does.
+// The env var can only add to it: "default" or "" never turns off what the
+// builder set. Http.allowPrivate keeps opening private ranges per request,
+// and metadata addresses stay refused.
+func TestEgressAppBuilderTurnsPublicOnForTheProcess(t *testing.T) {
+	saved := AppSecurityConfig()
+	t.Cleanup(func() { setAppSecurity(saved) })
+	setAppSecurity(AppSecurity{})
+	t.Setenv("SKY_HTTP_EGRESS", "")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) }))
+	defer srv.Close()
+	if r := anyTaskInvoke(Http_request(egressRecord(srv.URL, nil))); r.Tag != 0 {
+		t.Fatalf("the default policy refused loopback: %v", r.ErrValue)
+	}
+
+	// The Sky.Spa split backend's boot step (App.applySecurity).
+	if r, _ := Std_App_installSecurity(secPairs("publicEgress", "on")).(func() any)().(SkyResult[any, any]); r.Tag != 0 {
+		t.Fatalf("install publicEgress: %v", r.ErrValue)
+	}
+	if !AppSecurityConfig().PublicEgress {
+		t.Fatalf("the setting was not stored: %+v", AppSecurityConfig())
+	}
+	egressRefusal(t, "App.withPublicEgress loopback", anyTaskInvoke(Http_request(egressRecord(srv.URL, nil))))
+	if !(egressPolicy{}).rule().publicOnly {
+		t.Fatal("the default policy's dial rule is not public-only under App.withPublicEgress")
+	}
+
+	// The env var cannot turn it off.
+	for _, v := range []string{"", "default", "DEFAULT"} {
+		t.Setenv("SKY_HTTP_EGRESS", v)
+		egressRefusal(t, "App.withPublicEgress with SKY_HTTP_EGRESS="+v, anyTaskInvoke(Http_request(egressRecord(srv.URL, nil))))
+	}
+	t.Setenv("SKY_HTTP_EGRESS", "")
+
+	// Http.allowPrivate still opens a private range for one request.
+	if r := anyTaskInvoke(Http_request(egressRecord(srv.URL, map[string]any{"allowPrivate": true}))); r.Tag != 0 {
+		t.Fatalf("allowPrivate did not open loopback under App.withPublicEgress: %v", r.ErrValue)
+	}
+	// Metadata stays refused, allowPrivate or not.
+	if err := (egressPolicy{mode: egressModePrivate}).rule().check(netip.MustParseAddr("169.254.169.254")); err == nil {
+		t.Fatal("allowPrivate opened the metadata address under App.withPublicEgress")
+	}
+	// The managed engine's client stays pinned to loopback.
+	resp, err := aiEngineClient.Get(srv.URL)
+	if err != nil {
+		t.Fatalf("the engine client was cut off from loopback by App.withPublicEgress: %v", err)
+	}
+	resp.Body.Close()
+
+	// The Sky.Live path (Live.app / Std.App web targets) and Server.listenWith
+	// install it the same way.
+	setAppSecurity(AppSecurity{})
+	if err := installLiveSecurity(Std_App_liveWithSecurity(secPairs("publicEgress", "on"), map[string]any{})); err != nil {
+		t.Fatal(err)
+	}
+	egressRefusal(t, "Live.withPublicEgress loopback", anyTaskInvoke(Http_request(egressRecord(srv.URL, nil))))
+	setAppSecurity(AppSecurity{})
+	if r, _ := Std_Server_installSecurity(secPairs("publicEgress", "on")).(func() any)().(SkyResult[any, any]); r.Tag != 0 {
+		t.Fatalf("Server install publicEgress: %v", r.ErrValue)
+	}
+	egressRefusal(t, "Server.withPublicEgress loopback", anyTaskInvoke(Http_request(egressRecord(srv.URL, nil))))
+
+	// A value other than "on" is refused, naming the builder.
+	if _, err := parseAppSecurity([]securityPair{{"publicEgress", "off"}}); err == nil || !strings.Contains(err.Error(), "withPublicEgress") {
+		t.Fatalf("publicEgress=off: got %v, want an error naming withPublicEgress", err)
+	}
+}

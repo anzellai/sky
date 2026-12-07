@@ -82,6 +82,7 @@ module Std.Live exposing
     , withEventRate
     , withMaxSessions
     , withRecursionLimit
+    , withPublicEgress
     )
 
 import Sky.Ffi as Ffi
@@ -687,6 +688,14 @@ withMaxSessions n cfg =
 withRecursionLimit : Int -> AppConfig model msg -> AppConfig model msg
 withRecursionLimit n cfg =
     withSecuritySetting_ "recursionLimit" (String.fromInt n) cfg
+
+
+-- | Refuse private, loopback and reserved addresses for every outbound HTTP
+-- request of the process (`App.withPublicEgress`). `Http.allowPrivate` opens
+-- one request; `SKY_HTTP_EGRESS=public` can only turn it on.
+withPublicEgress : AppConfig model msg -> AppConfig model msg
+withPublicEgress cfg =
+    withSecuritySetting_ "publicEgress" "on" cfg
 
 
 withSecuritySetting_ : String -> String -> AppConfig model msg -> AppConfig model msg

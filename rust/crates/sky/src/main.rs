@@ -2599,6 +2599,7 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withEventRate",
     "withMaxSessions",
     "withRecursionLimit",
+    "withPublicEgress",
     // #374: Std.Session state. The backend boot step and the request scope
     // come from the split (gen_backend); the builder itself sets the switch.
     "withSessionState",
@@ -2606,7 +2607,8 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
 
 /// The `Std.App` security builders (v0.33.0). Each is carried verbatim into
 /// the backend's `App.applySecurity` boot step ([`AppFields::security_steps`]).
-/// `withRpcErrorDetail` takes no argument besides the app; the others take one.
+/// `withRpcErrorDetail` and `withPublicEgress` take no argument besides the
+/// app; the others take one.
 const SPA_SECURITY_BUILDERS: &[&str] = &[
     "withMaxBody",
     "withMaxUpload",
@@ -2623,6 +2625,7 @@ const SPA_SECURITY_BUILDERS: &[&str] = &[
     "withEventRate",
     "withMaxSessions",
     "withRecursionLimit",
+    "withPublicEgress",
     "withSessionState",
 ];
 
@@ -2733,15 +2736,15 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
             client_crypto = true;
             continue;
         }
-        if name == "withRpcErrorDetail" {
-            // The security builder that takes no argument besides the app.
+        if name == "withRpcErrorDetail" || name == "withPublicEgress" {
+            // The security builders that take no argument besides the app.
             if step.arity != 0 {
                 return Err(format!(
-                    "`{q}.withRpcErrorDetail` takes no argument besides the app, but is applied to {}",
+                    "`{q}.{name}` takes no argument besides the app, but is applied to {}",
                     step.arity
                 ));
             }
-            security_steps.push(format!("{q}.withRpcErrorDetail"));
+            security_steps.push(format!("{q}.{name}"));
             continue;
         }
         if name == "withSessionTransport" {

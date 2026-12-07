@@ -1,11 +1,13 @@
 //! v0.33.0: every `Std.App` security builder reaches the server it configures.
 //!
-//! A `Std.App` fixture sets all fifteen builders (`withMaxBody`,
+//! A `Std.App` fixture sets all sixteen builders (`withMaxBody`,
 //! `withMaxUpload`, `withTrustedProxies`, `withTrustedProxyHops`, `withHsts`,
 //! `withCsp`, `withFrameAncestors`, `withConsoleEmbedOrigin`, `withSession`,
 //! `withPublicRpc`, `withClientInput`, `withRpcErrorDetail`, `withEventRate`,
-//! `withMaxSessions`, `withRecursionLimit`), each with a value no default
-//! has. `withPublicRpc` and `withClientInput` are deprecated no-ops since
+//! `withMaxSessions`, `withRecursionLimit`, `withPublicEgress`), each with a
+//! value no default has. `withPublicEgress` is the process-wide public-only
+//! outbound HTTP check: the runtime test `runtime-go/rt/http_egress_test.go`
+//! proves the installed setting refuses a private address. `withPublicRpc` and `withClientInput` are deprecated no-ops since
 //! v0.33.0 (`[W1105]`): the test checks that they install nothing. It is built twice with the test-only runtime file
 //! `runtime-go/rt/app_security_config_dump.go` (build tag `sky_security_dump`,
 //! passed through `GOFLAGS`, which `sky build` keeps): once for `--target
@@ -123,6 +125,7 @@ main =
             |> App.withEventRate { perSecond = 21, burst = 61 }
             |> App.withMaxSessions 1234
             |> App.withRecursionLimit 65
+            |> App.withPublicEgress
         )
 "#;
 
@@ -267,6 +270,7 @@ fn assert_every_builder(json: &str, target: &str) {
         r#""EventRateBurst": 61"#,
         r#""MaxSessions": 1234"#,
         r#""RecursionLimit": 65"#,
+        r#""PublicEgress": true"#,
     ] {
         assert!(
             json.contains(want),

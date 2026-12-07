@@ -1180,9 +1180,12 @@ deadline of the task that reads it.
 connects to, after DNS, at connect time and after each redirect. A cloud
 metadata or link-local address (169.254.0.0/16, fe80::/10, fd00:ec2::254,
 100.100.100.200) is always refused, with no opt-out.
-Private addresses are allowed, unless the request has `Http.publicOnly` or the
-operator set `SKY_HTTP_EGRESS=public`; `Http.allowPrivate` keeps them open
-under that variable. A refusal is `PermissionDenied` with the domain failure
+Private addresses are allowed, unless the request has `Http.publicOnly`, the
+app has `App.withPublicEgress` (every request of the process; also
+`Live.withPublicEgress` and `Server.withPublicEgress`), or the operator set
+`SKY_HTTP_EGRESS=public` (which can only turn the check on).
+`Http.allowPrivate` keeps them open for one request under the builder or the
+variable. A refusal is `PermissionDenied` with the domain failure
 `"http"` / `"EgressRefused"`. A redirect to another origin drops
 `Authorization`, `Cookie`, `Proxy-Authorization` and the headers `withBearer`
 and `withApiKey` set. Use `publicOnly` for a URL a user gives you:

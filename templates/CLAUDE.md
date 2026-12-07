@@ -121,7 +121,8 @@ When the user asks for a body limit, a trusted proxy, HSTS, a CSP or who may
 frame the app, add the `Std.App` builder: `withMaxBody`, `withMaxUpload`,
 `withTrustedProxies` / `withTrustedProxyHops`, `withHsts` (`Std.Hsts`),
 `withCsp` (`Std.Csp`), `withFrameAncestors`, `withEventRate`,
-`withMaxSessions`, `withRecursionLimit`, and for a `web:app` server
+`withMaxSessions`, `withRecursionLimit`, `withPublicEgress` (refuse private
+addresses for every outbound request), and for a `web:app` server
 `withSession`. Do not look for a
 `sky.toml` key: there is none. Do not add `withRpcErrorDetail` to a production
 build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
@@ -165,8 +166,8 @@ text. Since v0.33.0 the stdlib takes every password and token as a `Secret`
 Hash passwords with `Std.Auth`, store a session token as its SHA-256, and seal
 other stored secrets with `Crypto.xchachaSeal`. Keep personal data out of logs.
 
-For data from outside, use the safe path: `Http.publicOnly` for a URL a user
-gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
+For data from outside, use the safe path: `Http.publicOnly` (or
+`App.withPublicEgress` for every request) for a URL a user gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
 signature covers, `Csv.encodeSafe` for a spreadsheet export,
 `Db.insertRowOnly` / `Db.updateByIdOnly` for request data, and `Crypto.constantTimeEqual` for two
 secrets (`==` on a `Secret` is `[E2018]`). Run `sky audit` before a release.

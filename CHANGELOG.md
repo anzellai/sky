@@ -107,11 +107,13 @@ code only. Read the breaking changes below before you upgrade, and see
 
 #### Fails or behaves differently at run time
 
-- **An app that builds for Sky.Live builds for `web:app`, with the same
-  safety and no extra builder.** No trust check fails a `web:app` build. The
-  backend checks what each `/_rpc/<Msg>` request carries at run time, as
-  Sky.Live checks each event against the view it rendered
-  (`docs/skyspa/auto-split.md` §30):
+- **An app that builds for Sky.Live builds for `web:app` with no extra
+  builder, and the backend checks each request at run time.** No trust
+  check fails a `web:app` build. The backend checks what each
+  `/_rpc/<Msg>` request carries, as Sky.Live checks each event against the
+  view it rendered (`docs/skyspa/auto-split.md` §30). It is not yet the
+  same safety as Sky.Live in every case: the cases the build cannot check,
+  listed below, are accepted as sent and named by a warning. Closes #374.
   - a Msg argument the view copies out of an element of a server list
     (`Delete note.id` for each note) comes with a membership witness, and an
     id in no element the server sent is refused (`400`): no IDOR;
@@ -242,7 +244,7 @@ code only. Read the breaking changes below before you upgrade, and see
   each: `withMaxBody`, `withMaxUpload`, `withTrustedProxies`,
   `withTrustedProxyHops`, `withHsts`, `withCsp`, `withFrameAncestors`,
   `withConsoleEmbedOrigin`, `withSession`, `withRpcErrorDetail`,
-  `withEventRate`,
+  `withPublicEgress`, `withEventRate`,
   `withMaxSessions` and `withRecursionLimit`. `Std.Live` has a twin of each
   for `Live.config`. Two new modules build the header values: `Std.Hsts`
   (`on`, `subdomains`, `off`) and `Std.Csp` (`policy`, the strict policy, then
@@ -473,7 +475,8 @@ code only. Read the breaking changes below before you upgrade, and see
   templates (`examples/13-skyshop`, 24 178). `sky check | build | run
   --check-budget <steps>` changes it (no environment variable), and a Sky.Spa
   build passes it to its two child builds. `SKY_TIMINGS=1` prints the run's
-  peak as `infer_peak_steps`. Closes `docs/KNOWN_LIMITATIONS.md` #5.
+  peak as `infer_peak_steps`. Closes `docs/KNOWN_LIMITATIONS.md` #5 and
+  #228.
 - **`==` / `/=` on a function or a secret is `[E2018]`.** A function has no
   equality, and an ordinary comparison of a `Secret`, `Sign.SecretKey` or
   `Kx.SecretKey` leaks through its timing how much of a guess is right. The
@@ -725,9 +728,11 @@ code only. Read the breaking changes below before you upgrade, and see
   The error is `PermissionDenied` with the domain failure `http` /
   `EgressRefused`.
 - **`Http.publicOnly`** refuses loopback, RFC 1918, CGNAT, ULA and reserved
-  addresses for one request. `SKY_HTTP_EGRESS=public` turns it on for every
-  request (it can only turn the check on). `Http.allowPrivate` (code only)
-  keeps private addresses open under it. The managed local AI engine client is
+  addresses for one request. `App.withPublicEgress` (also `Live.` and
+  `Server.withPublicEgress`) turns it on for every request of the app, and
+  `SKY_HTTP_EGRESS=public` does the same from the environment (it can only
+  turn the check on, never off what the builder set). `Http.allowPrivate`
+  (code only) keeps private addresses open for one request under either. The managed local AI engine client is
   pinned to loopback. Operator targets (telemetry hub, OTLP collector, model
   store, serving engine) keep private addresses open. `HttpRequest` gains
   `egress : HttpEgress`, with `Http.defaultEgress`.

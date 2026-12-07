@@ -35,7 +35,8 @@ default configuration of a web app is the safe one.
   bounded per route.
 - **Places the app connects to.** A URL a user gives you can point at the
   cloud metadata service or a private address. Outbound clients refuse
-  metadata and link-local addresses, `Http.publicOnly` refuses private ones,
+  metadata and link-local addresses, `Http.publicOnly` (one request) or
+  `App.withPublicEgress` (every request) refuses private ones,
   and a redirect to another origin drops credentials.
 - **Dependencies.** A Go module or crate with a known vulnerability. The
   release gate scans every lockfile, and `sky audit` scans your app.
@@ -115,7 +116,7 @@ is ignored and logged).
 | Static mounts (`Server.static`, the Live static dir) | none | none | the real path stays inside the directory (symlinks followed), no dotfile except `/.well-known/`, no listing |
 | `Server.redirectLocal` | the target | none | a path on this site only, anything else goes to `/` |
 | Outbound metadata and link-local addresses | none (no opt-out) | none | always refused for every outbound client, at dial time on the resolved address |
-| Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `Http.publicOnly` refuses. `Http.allowPrivate` keeps them open (code only) | strengthen-only: `SKY_HTTP_EGRESS=public` | allowed |
+| Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `App.withPublicEgress` refuses them for the whole process (`Live.` / `Server.` too), `Http.publicOnly` for one request. `Http.allowPrivate` keeps them open for one request (code only) | strengthen-only: `SKY_HTTP_EGRESS=public` (never turns off what the builder set) | allowed |
 | Credentials on a cross-origin redirect | none | none | `Authorization`, `Cookie`, `Proxy-Authorization` and `withBearer` / `withApiKey` headers dropped |
 
 ### Request limits
@@ -201,7 +202,9 @@ is ignored and logged).
   table fields` and `Db.updateByIdOnly [ "name", "email" ] db table id
   fields` drop every column you did not list. `Db.insertRow` and
   `Db.updateById` write every key: never give them request data.
-- **A URL a user gives you.** Fetch it with `Http.publicOnly`.
+- **A URL a user gives you.** Fetch it with `Http.publicOnly`, or add
+  `App.withPublicEgress` so every outbound request refuses private addresses
+  (`Http.allowPrivate` opens one request to your own network).
 
 ## Cryptography
 

@@ -23,11 +23,14 @@ package rt
 //     kernel, which only stdlib code can bind (Sky.Ffi is stdlib-only,
 //     [E1011]). IPv4-mapped and NAT64 (64:ff9b::/96) forms of those
 //     addresses are refused the same way.
-//   - Private ranges are allowed by default. Http.publicOnly (code) or
-//     SKY_HTTP_EGRESS=public (environment; it can only turn the check ON)
-//     refuses loopback, RFC 1918, CGNAT (100.64.0.0/10), ULA (fc00::/7),
-//     unspecified, multicast and reserved addresses. Http.allowPrivate (code
-//     only, no environment form) keeps private ranges open under the env.
+//   - Private ranges are allowed by default. Http.publicOnly (code, one
+//     request), App.withPublicEgress (code, the whole process; also
+//     Live.withPublicEgress and Server.withPublicEgress) or
+//     SKY_HTTP_EGRESS=public (environment; it can only turn the check ON,
+//     never off what the builder set) refuses loopback, RFC 1918, CGNAT
+//     (100.64.0.0/10), ULA (fc00::/7), unspecified, multicast and reserved
+//     addresses. Http.allowPrivate (code only, no environment form) keeps
+//     private ranges open for one request under the builder or the env.
 //
 // The check runs at dial time, in the dialer, on the resolved IP: the
 // hostname is resolved once, each resolved address is checked, and the
@@ -69,12 +72,13 @@ import (
 type egressMode uint8
 
 const (
-	// egressModeDefault: private ranges allowed, unless SKY_HTTP_EGRESS=public.
+	// egressModeDefault: private ranges allowed, unless App.withPublicEgress
+	// or SKY_HTTP_EGRESS=public.
 	egressModeDefault egressMode = iota
 	// egressModePublic: Http.publicOnly — private ranges refused.
 	egressModePublic
 	// egressModePrivate: Http.allowPrivate — private ranges allowed even under
-	// SKY_HTTP_EGRESS=public. Code only.
+	// App.withPublicEgress or SKY_HTTP_EGRESS=public. Code only.
 	egressModePrivate
 )
 
@@ -130,13 +134,19 @@ func egressEnvPublic() bool {
 	return true
 }
 
-// publicOnlyNow resolves the private-range rule: code builder > env > default.
+// publicOnlyNow resolves the private-range rule: the request's own builder
+// (Http.publicOnly / Http.allowPrivate) > the app's builder
+// (App.withPublicEgress) > env > default. The env var can only add the check:
+// it never turns off what App.withPublicEgress set.
 func (p egressPolicy) publicOnlyNow() bool {
 	switch p.mode {
 	case egressModePublic:
 		return true
 	case egressModePrivate:
 		return false
+	}
+	if egressPublicOn.Load() {
+		return true
 	}
 	return egressEnvPublic()
 }
@@ -224,7 +234,7 @@ func (e *EgressRefusedError) Error() string {
 	case "metadata":
 		return "outbound connection to " + e.Addr + " refused: a cloud metadata or link-local address (always refused for application requests)"
 	case "private":
-		return "outbound connection to " + e.Addr + " refused: a private, loopback or reserved address under the public-only policy (Http.publicOnly or SKY_HTTP_EGRESS=public; Http.allowPrivate opens it)"
+		return "outbound connection to " + e.Addr + " refused: a private, loopback or reserved address under the public-only policy (Http.publicOnly, App.withPublicEgress or SKY_HTTP_EGRESS=public; Http.allowPrivate opens it)"
 	default:
 		return "outbound connection to " + e.Addr + " refused: this client only connects to loopback"
 	}
@@ -375,7 +385,8 @@ func newSkyFixedTransport(rule egressDialRule, configure func(*http.Transport)) 
 
 // egressRuleOperator is the rule of a target an operator configures (a
 // telemetry hub, an OTLP collector, a model-serving engine URL, the app's
-// own server): private ranges allowed whatever SKY_HTTP_EGRESS says, metadata
+// own server): private ranges allowed whatever App.withPublicEgress or
+// SKY_HTTP_EGRESS says, metadata
 // still refused.
 var egressRuleOperator = egressDialRule{}
 

@@ -54,6 +54,7 @@ const EXPECTED_COLLISIONS: &[&str] = &[
     "value withMaxBody",
     "value withMaxSessions",
     "value withMaxUpload",
+    "value withPublicEgress",
     "value withPublicRpc",
     "value withRecursionLimit",
     "value withRpcErrorDetail",

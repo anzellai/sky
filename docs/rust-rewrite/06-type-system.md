@@ -619,10 +619,9 @@ divergence. It is closed as follows.
 > over `hir::db::SourceDb`, not as memoised salsa queries"; that stopped being
 > true when the resolve/infer/lower stages landed.
 >
-> Three things in this section are still **not** what the code does, and each is
+> Two things in this section are still **not** what the code does, and each is
 > marked where it appears rather than covered by a blanket disclaimer:
 >
-> - the **solver budget** (see "Budget" below) — not built at all;
 > - the **`RegionTable`** shape (see "The per-region type table") — the real
 >   table is `HashMap<ExprId, Ty>`, not `BTreeMap<Span, Ty>`;
 > - **`exhaustiveness(DefId)` is not a separate tracked query**, and the
@@ -700,32 +699,22 @@ struct InferCtx<'db> {
 emission site keyed by hashmap order. Same source ⇒ same `TyVarId`s ⇒ same read-
 back ⇒ byte-identical Go (the reproducibility gate).
 
-### Budget — NOT BUILT
+### Budget (v0.33.0)
 
-> **This is the one section here that is target, not description, and it is
-> called out because the rest of this doc is not.** The section header used to
-> read "Keep the structural budget verbatim" in the imperative-plan voice, next
-> to a `budget: u64` field in the `InferCtx` sketch above, under a status note
-> (`:219-227`) saying the inference logic described here "is what the code
-> does". A reader could reasonably conclude the fence exists. It does not:
->
-> ```bash
-> $ grep -rn 'bump_step\|budget' rust/crates/ty/src
-> $                                # nothing
-> ```
->
-> No `budget` field, no `bump_step`, and neither `SKY_SOLVER_BUDGET` nor
-> `SKY_SOLVER_BUDGET_FACTOR` is read anywhere in `rust/`. A
-> constraint-explosion module OOMs the host rather than aborting with a
-> diagnostic. See `docs/KNOWN_LIMITATIONS.md` #5.
-
-The intended design, carried over from the retired Haskell solver
-(`Solve.hs:708-746`): `max(5_000_000, constraint_count × 200)`,
-env-overridable via `SKY_SOLVER_BUDGET` / `SKY_SOLVER_BUDGET_FACTOR`, `0`
-disables. It is the fence against constraint-explosion OOM (Limitation #17).
-`bump_step()` returns `Err(budget_msg)` past the cap; the caller
-short-circuits with a diagnostic. Per-`DefId` inference would make the
-per-query budget naturally smaller than the old whole-module one.
+Each checker run (one definition) counts its steps: type variables made,
+unify calls, instantiation nodes and read-back frames
+(`rust/crates/ty/src/infer.rs`, `Infer::over_budget`). The budget is
+`DEFAULT_STEP_BUDGET` (250 000) plus `STEPS_PER_EXPR` (64) for each
+expression of the definition, so a definition that is only large (a
+12 000-field record codec) checks. Past it the definition is `[E2017]` "too
+complex to type-check", naming the binding, and the run stops in bounded time
+and memory. `sky check | build | run --check-budget <steps>` changes it for
+one run. There is no environment variable: the `SKY_SOLVER_BUDGET` /
+`SKY_SOLVER_BUDGET_FACTOR` design of the retired Haskell solver
+(`Solve.hs:708-746`) was not carried over. The `budget: u64` field in the
+`InferCtx` sketch above is the sketch, not the code. `SKY_TIMINGS=1` prints
+the run's peak as `infer_peak_steps`. See `docs/KNOWN_LIMITATIONS.md` #5
+and issue #228.
 
 ## Unification (the soundness core)
 

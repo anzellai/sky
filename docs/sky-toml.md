@@ -1181,7 +1181,7 @@ another origin frame the console (`SKY_CONSOLE_EMBED_ORIGIN` is no longer
 read). A Sky.Spa backend with no `ENV` on such a bind refuses its development
 session key: set `SKY_SPA_SESSION_SECRET` and `ENV`.
 
-### Outbound egress — `Http.publicOnly` / `SKY_HTTP_EGRESS` *(v0.33.0+)*
+### Outbound egress — `App.withPublicEgress` / `Http.publicOnly` / `SKY_HTTP_EGRESS` *(v0.33.0+)*
 
 Every outbound connection (`Sky.Core.Http`, `Http.Stream`, `WebSocket.connect`,
 `Std.Email`, `Std.Ai`) is checked on the address it really connects to, after
@@ -1190,8 +1190,8 @@ refused. There is no builder and no variable that opens them.
 
 | Setting | Builder (first) | Environment | Default |
 |---|---|---|---|
-| Refuse private, loopback and reserved addresses | `Http.publicOnly` per request | `SKY_HTTP_EGRESS=public` for every request (it can only turn the check on; any value other than `public` or `default` also turns it on) | off |
-| Keep private addresses open under `SKY_HTTP_EGRESS=public` | `Http.allowPrivate` per request | none (code only) | — |
+| Refuse private, loopback and reserved addresses | `App.withPublicEgress` for every request of the process (`Live.withPublicEgress`, `Server.withPublicEgress` in `listenWith` settings); `Http.publicOnly` per request | `SKY_HTTP_EGRESS=public` for every request (it can only turn the check on, never off what the builder set; any value other than `public` or `default` also turns it on) | off |
+| Keep private addresses open under `App.withPublicEgress` or `SKY_HTTP_EGRESS=public` | `Http.allowPrivate` per request | none (code only) | — |
 | Reach a metadata address | none | none | always refused |
 
 The variable is not moved by `[env] prefix`. Operator-set targets (the console

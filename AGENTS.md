@@ -662,7 +662,9 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   for production responses over HTTPS; `App.withHsts` changes it (`Std.Hsts`:
   `on`, `subdomains`, `off`, the last code only).
   Limits: `withMaxBody`, `withMaxUpload`, `withEventRate { perSecond, burst }`,
-  `withMaxSessions`, `withRecursionLimit`. A `web:app` server: `withSession
+  `withMaxSessions`, `withRecursionLimit`. Outbound: `withPublicEgress`
+  refuses private addresses for every request (`Http.allowPrivate` opens
+  one). A `web:app` server: `withSession
   "session"`; `withRpcErrorDetail` only while you debug. `withConsoleEmbedOrigin` names the
   one origin that may frame the console. A bad value stops the app at start
   with an `InvalidInput` error naming the builder. See
@@ -705,8 +707,8 @@ rules an agent must follow:
   `App.withPublicRpc` / `App.withClientInput`: deprecated no-ops. The build
   writes `sky-out/spa-trust.txt` (`docs/skyspa/auto-split.md` §30). Never put
   a secret in the model: every field reaches the browser.
-- **Untrusted data.** Fetch a URL a user gives with `Http.publicOnly`
-  (metadata and link-local addresses are always refused, with no opt-out). Check an XML signature over `Xml.sourceOf` the element you read
+- **Untrusted data.** Fetch a URL a user gives with `Http.publicOnly`, or
+  set `App.withPublicEgress` for every request (metadata and link-local addresses are always refused, with no opt-out). Check an XML signature over `Xml.sourceOf` the element you read
   (`Xml.parseWithSource`). Export user text to a spreadsheet with
   `Csv.encodeSafe`. Insert request data with `Db.insertRowOnly [ columns ]`
   and update with `Db.updateByIdOnly [ columns ]`.

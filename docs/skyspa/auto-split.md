@@ -263,9 +263,9 @@ and the prod gate carry over unchanged.
 | Generate the server-effect RPC + `data` delta? | ✅ mechanical **given the dialect** |
 | Effect interleaving (inline `Task.run`)? | ⚠️ needs CPS transform — **avoided by Rule 2** |
 | Reconcile concurrent/optimistic `data` writes? | ⚠️ needs per-field versioning design (§8) |
-| Enforce untrusted-client authz? | ✅ author-declared + required compile gate (§7, v0.33.0) |
+| Enforce untrusted-client authz? | ✅ checked at run time, no build fails on it; authority is `withGuard` or the arm, as on Sky.Live (§30, v0.33.0) |
 | Forgeable server-written fields in a request? | ✅ signed values, membership witnesses, promoted arms and refused unsent Msgs, all at run time (§30, v0.33.0) |
-| Server-only model fields (never shipped)? | ⚠️ not yet: every field reaches the browser (§7, roadmap) |
+| Server-only data (never shipped)? | ✅ session state (`App.withSessionState`, v0.33.0); every model field still reaches the browser (§7) |
 
 ## 10. Staging — this is v2; v1 is forward-compatible
 

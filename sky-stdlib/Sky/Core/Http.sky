@@ -102,9 +102,11 @@ type alias HttpRequest =
 --   credential lookups reach the metadata server through a path a program
 --   cannot call.)
 -- * Private addresses (loopback, 10/8, 172.16/12, 192.168/16, 100.64/10,
---   fc00::/7) are allowed, unless `publicOnly` is `True` or the operator set
---   `SKY_HTTP_EGRESS=public`. `allowPrivate` keeps them allowed under that
---   variable.
+--   fc00::/7) are allowed, unless `publicOnly` is `True`, the app has
+--   `App.withPublicEgress` (every request of the process), or the operator
+--   set `SKY_HTTP_EGRESS=public` (which can only turn the check on).
+--   `allowPrivate` keeps them allowed for one request under the builder or
+--   the variable.
 -- * A redirect to another origin drops `Authorization`, `Cookie`,
 --   `Proxy-Authorization` and every header in `secretHeaders`.
 --
@@ -118,7 +120,8 @@ type alias HttpEgress =
 
 
 -- | The default egress policy: metadata refused, private addresses allowed
--- (unless `SKY_HTTP_EGRESS=public`), no secret headers.
+-- (unless the app has `App.withPublicEgress`, or the operator set
+-- `SKY_HTTP_EGRESS=public`), no secret headers.
 defaultEgress : HttpEgress
 defaultEgress =
     { publicOnly = False, allowPrivate = False, secretHeaders = [] }
@@ -203,8 +206,10 @@ markSecretHeader name req =
 -- | `publicOnly req` — refuse a private, loopback or reserved address for
 -- this request (10/8, 172.16/12, 192.168/16, 127/8, 100.64/10, fc00::/7, ::1
 -- and the reserved blocks), checked after DNS, at connect time. Use it for a
--- URL that comes from a user (a webhook, a link preview, an import). The
--- operator can turn it on for every request with `SKY_HTTP_EGRESS=public`.
+-- URL that comes from a user (a webhook, a link preview, an import). To turn
+-- it on for every request of the process, use `App.withPublicEgress` (or
+-- `Live.withPublicEgress`, `Server.withPublicEgress`). The operator's
+-- `SKY_HTTP_EGRESS=public` turns it on too, and never off.
 publicOnly : HttpRequest -> HttpRequest
 publicOnly req =
     let
@@ -214,7 +219,7 @@ publicOnly req =
 
 
 -- | `allowPrivate req` — keep private addresses allowed for this request
--- even when the operator set `SKY_HTTP_EGRESS=public` (a call to a service
+-- even under `App.withPublicEgress` or `SKY_HTTP_EGRESS=public` (a call to a service
 -- on your own network). It has no environment form. `publicOnly` wins when
 -- both are set. Metadata addresses stay refused.
 allowPrivate : HttpRequest -> HttpRequest
