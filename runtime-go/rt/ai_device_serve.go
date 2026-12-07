@@ -838,6 +838,10 @@ func AiDevice_streamOpen(backendArg, slotArg, _, _, _ any) any {
 func AiDevice_streamServer(slotArg, pathArg, bodyArg any) any {
 	slot, path, body := AsString(slotArg), AsString(pathArg), AsString(bodyArg)
 	return func() any {
+		// The caller's Task.timeout bounds the open, as for Ai.stream.
+		if r := skyDeadlineRefusal("Ai.stream"); r != nil {
+			return r
+		}
 		e, err := aiDeviceEntryFor(slot)
 		if err != nil {
 			return aiTaskErr(err)
@@ -848,7 +852,7 @@ func AiDevice_streamServer(slotArg, pathArg, bodyArg any) any {
 		}
 		id, err := s.openStream(path, body)
 		if err != nil {
-			return aiTaskErr(err)
+			return aiDeadlineTaskErr("Ai.stream", err)
 		}
 		return Ok[any, any](id)
 	}
