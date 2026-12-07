@@ -479,7 +479,7 @@ type streamTimer interface{ Stop() bool }
 // streamHeaderAfterFunc starts the first-header timer. A test replaces it to
 // make Stop return false while the callback is still pending, the window in
 // which the timer has fired but has not yet cancelled the request.
-var streamHeaderAfterFunc = func(d time.Duration, f func()) streamTimer { return time.AfterFunc(d, f) }
+var streamHeaderAfterFunc = func(d time.Duration, f func()) streamTimer { StackGuard(); return time.AfterFunc(d, f) }
 
 func streamHTTPClient() *http.Client { StackGuard(); return streamHTTPClientOnce() }
 
@@ -583,6 +583,8 @@ func HttpStream_open(reqArg any) any {
 		var headerTimer streamTimer
 		if wait > 0 {
 			headerTimer = streamHeaderAfterFunc(wait, func() {
+				StackGuard()
+
 				headerTimedOut.Store(true)
 				cancel()
 			})

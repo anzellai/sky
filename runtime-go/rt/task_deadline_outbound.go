@@ -89,6 +89,8 @@ func skyCancelAtDeadline(cancel context.CancelFunc) (disarm func()) {
 	}
 	t := deadlineAfterFunc(left, cancel)
 	return func() {
+		StackGuard()
+
 		// Stop returns false when the timer has fired: its cancel has run or
 		// is about to run in its own goroutine. Cancel here as well, so the
 		// caller sees ctx.Err() once disarm returns and fails the open,
@@ -102,7 +104,7 @@ func skyCancelAtDeadline(cancel context.CancelFunc) (disarm func()) {
 // deadlineAfterFunc starts the deadline timer of skyCancelAtDeadline. A test
 // replaces it to hold the window in which the timer has fired but its
 // callback has not yet run.
-var deadlineAfterFunc = func(d time.Duration, f func()) streamTimer { return time.AfterFunc(d, f) }
+var deadlineAfterFunc = func(d time.Duration, f func()) streamTimer { StackGuard(); return time.AfterFunc(d, f) }
 
 // skyDeadlineTimer is a channel that fires at the calling goroutine's Sky
 // deadline, for a read that waits on a select, and its stop function. With no

@@ -148,6 +148,8 @@ func SharedSecretTooShort(v string) bool {
 // productionShortTokens returns the shared-secret variables that are set but
 // shorter than sharedSecretMinBytes, in production, sorted.
 func productionShortTokens(getenv func(string) string, production bool) []string {
+	StackGuard()
+
 	return shortSecrets(prodSharedSecretVars, getenv, production)
 }
 
@@ -187,6 +189,8 @@ func prefixedSecretNames(envName func(string) string) []string {
 // prefix, so `FENCE_ENV=production` reads as non-production there; every
 // listener start runs it again (RefuseProductionMisconfig).
 func productionStartProblems() (seams, short []string) {
+	StackGuard()
+
 	production := productionFromEnv()
 	seams = productionTestSeams(os.Getenv, production)
 	names := append(append([]string{}, prodSharedSecretVars...), prefixedSecretNames(skyEnvName)...)
@@ -239,6 +243,8 @@ func RefuseProductionMisconfig() {
 // covers a value set after start (Process.loadEnv) and any ordering the
 // start-up checks could miss.
 func usableSecret(name, v string) bool {
+	StackGuard()
+
 	if !SharedSecretTooShort(v) {
 		return true
 	}
