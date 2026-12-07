@@ -89,18 +89,20 @@ const (
 	// crashed must not pin its body connection forever.
 	streamConsumerTimeout = 30 * time.Second
 
-	// streamHeaderTimeout — applied to the initial HTTP transaction
-	// (DNS + connect + TLS + header read). Mirrors the existing
-	// SKY_HTTP_CLIENT_TIMEOUT default. Body read is UN-timed at the
-	// client level — long-lived streams are the use case.
-	streamHeaderTimeout = 30 * time.Second
-
 	// streamDrainBatchMax — locked default #3. Up to N events per
 	// drain pass per stream. Caps the dispatch + render burst per
 	// subscriber iteration so one fast stream can't starve the
 	// session's other Subs.
 	streamDrainBatchMax = 8
 )
+
+// streamHeaderTimeout — the default first-header wait of Http.Stream.open
+// (DNS + connect + TLS + response headers) for a request record with no
+// `timeout` field. A request built with Http.defaultRequest carries its own
+// (`timeout`, 30000 ms; Http.withTimeout), which is used instead
+// (streamHeaderWait). The body is never timed by it: long-lived streams are
+// the use case. A var so a test can scale it down.
+var streamHeaderTimeout = 30 * time.Second
 
 // ═════════════════════════════════════════════════════════════════════
 // streamEvent — the value that flows from the spool goroutine to the
@@ -467,10 +469,8 @@ func (sh *streamHandle) deliver(ev streamEvent) bool {
 // streamHttpClient — purpose-built client for streaming. Distinguished
 // from skyHttpClient by `Timeout: 0` — the whole-request deadline
 // would cap a long-lived stream (LLM completions routinely run 30s+).
-// The header-stage timeout is enforced separately on the Transport.
-// Built ONCE on first use, not at package init, so a SKY_HTTP_STREAM_HEADER_TIMEOUT
-// from a late-loaded .env is honoured (mirrors skyHTTPClientOnce) and the env-init
-// audit stays satisfied.
+// The header-stage timeout is per request (streamHeaderWait, armed in
+// HttpStream_open), not on this shared Transport. Built ONCE on first use.
 var streamHTTPClientOnce = sync.OnceValue(newStreamHttpClient)
 
 func streamHTTPClient() *http.Client { StackGuard(); return streamHTTPClientOnce() }
@@ -480,11 +480,8 @@ func newStreamHttpClient() *http.Client {
 	// (http_egress.go), as every outbound client.
 	tr := newSkyEgressTransport(func(t *http.Transport) {
 		t.Proxy = http.ProxyFromEnvironment
-		// SKY_HTTP_STREAM_HEADER_TIMEOUT may only SHORTEN the time allowed for
-		// the initial transaction (connect + first response header), 30s by
-		// default; 0, a negative and an unparsable value are refused
-		// (v0.33.0, httpEnvTimeout). No code builder sets it.
-		t.ResponseHeaderTimeout = httpEnvTimeout("SKY_HTTP_STREAM_HEADER_TIMEOUT", streamHeaderTimeout)
+		// No ResponseHeaderTimeout here: the first-header wait is the
+		// request's own (streamHeaderWait), armed per open.
 		// DisableKeepAlives: prevents the chunked-transfer EOF
 		// from being deferred to keep-alive idle timeout. Without
 		// this, Go's http.Transport may hold the body Reader
@@ -536,6 +533,10 @@ func HttpStream_open(reqArg any) any {
 		minRemainingMs = AsInt(m)
 	}
 	egress := httpEgressFromRecord(reqArg) // Http.allowMetadata / publicOnly / allowPrivate
+	timeoutMs := -1                        // Http.withTimeout; -1 = the field is absent
+	if v := recordField(reqArg, "Timeout", "timeout"); v != nil {
+		timeoutMs = AsInt(v)
+	}
 
 	return func() any {
 		StackGuard()
@@ -566,8 +567,32 @@ func HttpStream_open(reqArg any) any {
 		InjectTraceHeaders(req)
 
 		disarm := skyCancelAtDeadline(cancel)
+		// The first-header wait: cancels the request if the response
+		// headers have not arrived in time, and is stopped once they have,
+		// so the body is never cut by it.
+		wait := streamHeaderWait(timeoutMs)
+		var headerTimedOut atomic.Bool
+		var headerTimer *time.Timer
+		if wait > 0 {
+			headerTimer = time.AfterFunc(wait, func() {
+				headerTimedOut.Store(true)
+				cancel()
+			})
+		}
 		resp, err := streamHTTPClient().Do(req)
+		if headerTimer != nil {
+			headerTimer.Stop()
+		}
 		disarm()
+		if headerTimedOut.Load() {
+			if err == nil {
+				resp.Body.Close()
+			}
+			cancel()
+			return Err[any, any](makeError(4, "Timeout", fmt.Sprintf(
+				"http.stream.open: no response headers within %s (Http.withTimeout sets the wait; "+
+					"SKY_HTTP_STREAM_HEADER_TIMEOUT may only shorten it)", wait)))
+		}
 		if err != nil {
 			cancel()
 			if r := httpDeadlinePassed("Http.Stream.open"); r != nil {
@@ -604,6 +629,24 @@ func HttpStream_open(reqArg any) any {
 		go sh.runSpool()
 		return Ok[any, any](sh.id)
 	}
+}
+
+// streamHeaderWait is the first-header wait of one Http.Stream.open: the
+// request's `timeout` (Http.withTimeout, in ms; 30000 from
+// Http.defaultRequest), else streamHeaderTimeout when the record has none.
+// `withTimeout 0` is no bound, as for Http.request. The operator's
+// SKY_HTTP_STREAM_HEADER_TIMEOUT may only shorten it (and may set one under
+// `withTimeout 0`); 0, a negative and an unparsable value are refused
+// (httpEnvTimeout). 0 means no wait is armed.
+func streamHeaderWait(timeoutMs int) time.Duration {
+	code := streamHeaderTimeout
+	switch {
+	case timeoutMs == 0:
+		code = 0
+	case timeoutMs > 0:
+		code = time.Duration(timeoutMs) * time.Millisecond
+	}
+	return httpEnvTimeout("SKY_HTTP_STREAM_HEADER_TIMEOUT", code)
 }
 
 // HttpStream_forEachChunk implements:

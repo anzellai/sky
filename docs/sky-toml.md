@@ -1387,7 +1387,7 @@ There are no `sky.toml` keys for these settings.
 | `SKY_CONSOLE_HUB_MAX_PAYLOAD` | May only lower the hub's payload cap (`sky console-serve --max-payload BYTES`, else 4 MiB). A larger value is refused and logged. |
 | `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` (`SKY_METRICS_TOKEN`, `SKY_CONSOLE_TOKEN_SECRET`), `SKY_CONSOLE_HUB_TOKEN`, `SKY_INGEST_TOKEN`, `SKY_CONSOLE_INTERNAL_TOKEN`, `SKY_AI_SERVE_TOKEN` | A value under 32 bytes stops a production process at start (the message names the variable, never the value; a custom `[env]` prefix is checked too). The `sky console-serve` hub refuses a short hub token. Unset, the ingest and internal tokens are minted per boot. Make one with `openssl rand -hex 32`. |
 | `SKY_EMAIL_ENDPOINT_RESEND`, `_SENDGRID`, `_SES` | Test overrides. A production process refuses to start with one set, and ignores them. |
-| `SKY_HTTP_STREAM_HEADER_TIMEOUT` | May only shorten the 30 s first-header wait of `Http.Stream` (no code builder sets it). A longer value, `0` and a negative value are refused. |
+| `SKY_HTTP_STREAM_HEADER_TIMEOUT` | May only shorten the first-header wait of `Http.Stream.open`, which is the request's `Http.withTimeout` (30 s from `defaultRequest`). A longer value, `0` and a negative value are refused. |
 | `<PREFIX>_MAX_BODY_BYTES`, `<PREFIX>_MAX_UPLOAD_BYTES`, `<PREFIX>_LIVE_MAX_BODY_BYTES` | May only lower the limit. |
 | `<PREFIX>_ADMISSION_RPC_LIMIT`, `<PREFIX>_ADMISSION_API_LIMIT` | May only lower the code limit, or set one where the code sets none. |
 | `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_TIMEOUT`, `_WRITE_TIMEOUT`, `_IDLE_TIMEOUT` | May only shorten the timeout. A longer value, `0` and a negative value are refused. A value under 1 s is raised to 1 s. `App.withServerTimeouts` sets a longer one. |

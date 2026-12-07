@@ -67,9 +67,16 @@ openRaw =
 
 -- | `open req` — start streaming the response body of `req`. The
 -- returned Task completes once the response HEADERS arrive — body
--- bytes flow via `chunks sid` after that. The 30s header timeout
--- mirrors `Http.request`; the body itself has no upper time bound
--- (LLM completions routinely run for minutes).
+-- bytes flow via `chunks sid` after that. The wait for the headers is
+-- the request's own `timeout` (`Http.withTimeout ms`; 30000 from
+-- `Http.defaultRequest`; `0` is no bound, as for `Http.request`). A cold
+-- local model that needs longer gets a longer one in code:
+--
+--     Http.defaultRequest url |> Http.withTimeout 180000 |> Stream.open
+--
+-- The operator's `SKY_HTTP_STREAM_HEADER_TIMEOUT` may only shorten it. The
+-- body itself has no upper time bound (LLM completions routinely run for
+-- minutes).
 --
 -- The `req` shape is identical to `Http.request`'s — a method,
 -- URL, body, and headers — so an existing Http.request call site

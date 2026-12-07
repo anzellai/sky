@@ -175,7 +175,10 @@ code only. Read the breaking changes below before you upgrade, and see
   `SKY_HTTP_CLIENT_TIMEOUT` and `SKY_HTTP_STREAM_HEADER_TIMEOUT` refuse `0`,
   a negative value and a value that does not parse, and may only shorten the
   timeout (`Http.withTimeout`, else 30 s). Set a longer one per request with
-  `Http.withTimeout`.
+  `Http.withTimeout`. `Http.Stream.open` now waits for the response headers
+  as long as its request's `Http.withTimeout` (30 s from `defaultRequest`,
+  `0` no bound), per request, so a cold local model can be given longer in
+  code; the body is never timed by it.
 - **The dev console and `/_sky/metrics` lock on a bind off loopback**,
   whatever `ENV` says. A Sky.Spa backend with no `ENV` off loopback refuses
   its development session key.
@@ -232,7 +235,9 @@ code only. Read the breaking changes below before you upgrade, and see
 - **Per-IP rate limits count an IPv6 client by its /64**, the same as
   `Auth.login`, so a client cannot rotate addresses inside its /64 for a new
   bucket.
-- **HTML sinks.** `on…` attributes and `srcdoc` are not written, an invalid
+- **HTML sinks.** `on…` attributes and `srcdoc` are not written (preview
+  app-made HTML in an iframe whose `src` is a same-origin route answering
+  with `Content-Security-Policy: sandbox`; see below), an invalid
   attribute or tag name is dropped, and `</script` / `</style` inside such a
   body is escaped. The SVG animation attributes `values`, `to`, `from` and
   `by` are URL attributes, so `<animate attributeName="href"
@@ -771,7 +776,13 @@ code only. Read the breaking changes below before you upgrade, and see
   dropped the same way.
 - **`on…` attributes and `srcdoc` are refused.** An inline event handler
   (`onclick`, `OnError`, any case) and an inline iframe document are not
-  written. Bind events with `Std.Html.Events` / `Ui.on…`.
+  written. Bind events with `Std.Html.Events` / `Ui.on…`. For an iframe that
+  showed app-made HTML (an email preview), serve it from a same-origin route
+  (`App.api "GET /preview" …`) that answers `Server.html doc |>
+  Server.withHeader "Content-Security-Policy" "sandbox" |> Server.withHeader
+  "X-Content-Type-Options" "nosniff"`, and use `Html.iframe [ Attr.src
+  "/preview?id=42", Attr.attribute "sandbox" "" ] []`
+  (`docs/migration/v0.33.md` has the full example).
   `examples/13-skyshop`'s sign-in buttons use a `data-skyshop-signin` marker
   instead of `onclick`.
 - **URL checks ignore case, and an SVG document is refused where it runs.**

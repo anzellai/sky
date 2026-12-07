@@ -116,8 +116,10 @@ const (
 	// see consistent traffic shape.
 	wsDefaultPingInterval = 30 * time.Second
 
-	// wsDefaultDialTimeout — header / handshake timeout. Mirrors
-	// streamHeaderTimeout (Sky.Core.Http.Stream).
+	// wsDefaultDialTimeout — header / handshake timeout. The same 30 s as
+	// the default first-header wait of Sky.Core.Http.Stream
+	// (streamHeaderTimeout; a stream open uses its request's own
+	// Http.withTimeout instead).
 	wsDefaultDialTimeout = 30 * time.Second
 
 	// wsDefaultMaxMessageBytes — server-side default upper bound on

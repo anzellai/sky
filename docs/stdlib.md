@@ -1170,7 +1170,11 @@ retryable and carries the attributes `minRemainingMs` and `remainingMs`. The
 default (`minRemaining = 0` in `defaultRequest`) refuses only once the
 deadline has passed. Outside a `Task.timeout` it has no effect. `HttpRequest`
 gained the `minRemaining : Int` field in v0.30.0, so a request written as a
-full record literal adds `minRemaining = 0`. `Http.Stream.open` reads the
+full record literal adds `minRemaining = 0`. `Http.Stream.open` waits for
+the response headers as long as the request's `timeout` (`Http.withTimeout`;
+30000 ms from `defaultRequest`; `0` is no bound), and the operator's
+`SKY_HTTP_STREAM_HEADER_TIMEOUT` may only shorten that wait (v0.33.0); the
+body is never timed by it. `Http.Stream.open` reads the
 deadline and `minRemaining` the same way for its open; the stream it returns
 is not bound by the deadline, and `Http.Stream.forEachChunk` stops at the
 deadline of the task that reads it.

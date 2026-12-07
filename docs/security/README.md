@@ -138,7 +138,7 @@ is ignored and logged).
 | Live sessions in the memory store | `App.withMaxSessions` / `Live.withMaxSessions` | none | 100,000. Sessions idle for 60 s with no stream go first, then 503 |
 | Rate-limit keys | none | none | the client address, at most 100 000 keys per limiter. Global only behind an untrusted private proxy |
 | Server timeouts (`Server.listen` and a `web:app` backend: all four; the Sky.Live listener: header and idle) | `App.withServerTimeouts { readHeader, read, write, idle }` in ms, each 1000 or more (`Live.` / `Server.` too) | lower-only: `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`, `_WRITE_`, `_IDLE_` (a value longer than the code-or-default one refused, 0 refused, 1 s floor) | 10 s, 30 s, 30 s, 120 s |
-| Outbound HTTP timeout | `Http.withTimeout ms` per request | lower-only: `SKY_HTTP_CLIENT_TIMEOUT`, `SKY_HTTP_STREAM_HEADER_TIMEOUT` (the stream's first-header wait has no builder; a longer value, `0` and a negative value refused) | 30 s |
+| Outbound HTTP timeout | `Http.withTimeout ms` per request | lower-only: `SKY_HTTP_CLIENT_TIMEOUT`, `SKY_HTTP_STREAM_HEADER_TIMEOUT` (the stream's first-header wait is its request's `Http.withTimeout`; a longer value, `0` and a negative value refused) | 30 s |
 | Decompressed output (`gunzip`, `zstdDecompress`) | `Compression.gunzipWith { maxBytes }` | none | 64 MiB (`TooLarge`, domain `"compression"`) |
 
 ### Sessions, cookies and the console
