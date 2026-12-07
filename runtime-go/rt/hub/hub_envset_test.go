@@ -61,3 +61,32 @@ func TestRun_SetsHubDbEnvForConsole(t *testing.T) {
 		t.Errorf("operator override clobbered: got %q, want %q", got, operatorPath)
 	}
 }
+
+// SKY_CONSOLE_HUB_MAX_PAYLOAD may only LOWER the payload cap (v0.33.0). The
+// cap is the `--max-payload` flag (`sky console-serve --max-payload`), else
+// 4 MiB. Before, the env could raise it with no flag.
+func TestMaxPayloadEnvOnlyLowers(t *testing.T) {
+	for _, c := range []struct {
+		flag int64
+		env  string
+		want int64
+	}{
+		{0, "", DefaultMaxPayloadBytes},
+		{0, "8388608", DefaultMaxPayloadBytes},
+		{0, "1048576", 1048576},
+		{16 << 20, "8388608", 8 << 20},
+		{16 << 20, "", 16 << 20},
+		{0, "0", DefaultMaxPayloadBytes},
+		{0, "lots", DefaultMaxPayloadBytes},
+	} {
+		t.Setenv("SKY_CONSOLE_HUB_MAX_PAYLOAD", c.env)
+		cfg := ConfigFromEnv()
+		if c.flag > 0 {
+			cfg.MaxPayloadBytes = c.flag
+		}
+		ApplyMaxPayloadEnv(&cfg)
+		if cfg.MaxPayloadBytes != c.want {
+			t.Errorf("flag %d, env %q: %d, want %d", c.flag, c.env, cfg.MaxPayloadBytes, c.want)
+		}
+	}
+}

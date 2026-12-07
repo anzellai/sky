@@ -87,10 +87,58 @@ func envForMessage(getenv func(string) string) string {
 	return skyGetenv("ENV")
 }
 
+// sharedSecretMinBytes is the shortest shared secret the runtime accepts in
+// production, as for the hub's SKY_CONSOLE_HUB_TOKEN (telemetry/exporter.go).
+const sharedSecretMinBytes = 32
+
+// prodSharedSecretVars are the operator-set shared secrets that authenticate
+// a runtime endpoint: the observability ingest bearer and the console's
+// internal API token. The runtime mints a 32-byte random one when unset.
+var prodSharedSecretVars = []string{"SKY_INGEST_TOKEN", "SKY_CONSOLE_INTERNAL_TOKEN"}
+
+// productionShortTokens returns the shared-secret variables that are set but
+// shorter than sharedSecretMinBytes, in production, sorted.
+func productionShortTokens(getenv func(string) string, production bool) []string {
+	if !production {
+		return nil
+	}
+	var short []string
+	for _, name := range prodSharedSecretVars {
+		if v := strings.TrimSpace(getenv(name)); v != "" && len(v) < sharedSecretMinBytes {
+			short = append(short, name)
+		}
+	}
+	sort.Strings(short)
+	return short
+}
+
+// refuseShortTokensInProduction writes the refusal and exits when a shared
+// secret is too short in production. It names the variable, never its value.
+func refuseShortTokensInProduction(getenv func(string) string, production bool, w io.Writer, exit func(int)) {
+	StackGuard()
+	short := productionShortTokens(getenv, production)
+	if len(short) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "sky: refusing to start: this is a production process (ENV=%s) and %s %s shorter "+
+		"than %d bytes. A short shared secret can be guessed. Set at least %d random bytes "+
+		"(for example `openssl rand -hex 32`), or unset it and the runtime mints one per boot.\n",
+		envForMessage(getenv), strings.Join(short, ", "), isAre(len(short)), sharedSecretMinBytes, sharedSecretMinBytes)
+	exit(1)
+}
+
+func isAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
+}
+
 func init() {
 	StackGuard()
 	if testing.Testing() {
 		return
 	}
 	refuseTestSeamsInProduction(os.Getenv, productionFromEnv(), os.Stderr, ExitProcess)
+	refuseShortTokensInProduction(os.Getenv, productionFromEnv(), os.Stderr, ExitProcess)
 }

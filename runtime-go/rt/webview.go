@@ -754,7 +754,16 @@ func startWebviewLoopback(staticDir string, state *webviewState) (*http.Server, 
 	// The Host guard (host_guard.go) refuses a DNS-rebinding page: the
 	// loopback bind keeps other machines out, not other websites. It stays
 	// on in production too (webviewLoopbackGuard).
-	srv := &http.Server{Handler: webviewLoopbackGuard(mux)}
+	// The Sky.Live listener's header and idle timeouts (liveListenerTimeouts:
+	// App.withServerTimeouts, else 10 s and 120 s; the env may only shorten
+	// them). No read or write timeout: the page's event stream is long-lived.
+	readHeaderTimeout, idleTimeout := liveListenerTimeouts()
+	srv := &http.Server{
+		Handler:           webviewLoopbackGuard(mux),
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    1 << 20,
+	}
 	safeGo("Webview.app loopback server", func() {
 		// http.Serve returns ErrServerClosed on graceful Close —
 		// suppress that one. Any other error gets logged.

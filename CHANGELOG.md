@@ -454,6 +454,17 @@ code only. Read the breaking changes below before you upgrade, and see
   `SKY_WEBVIEW_DEBUG` opens the desktop web inspector only when `1` and not in
   production. `SKY_CONSOLE_HUB_TLS_INSECURE` is deleted (it never disabled TLS
   checks).
+- **Shared secrets are at least 32 bytes in production.** A production
+  process with `SKY_INGEST_TOKEN` or `SKY_CONSOLE_INTERNAL_TOKEN` set to fewer
+  than 32 bytes refuses to start, naming the variable (never its value), as
+  the hub's `SKY_CONSOLE_HUB_TOKEN` already did. Unset, each is minted per
+  boot.
+- **The hub's payload cap is a flag.** `sky console-serve --max-payload BYTES`
+  sets it (default 4 MiB). `SKY_CONSOLE_HUB_MAX_PAYLOAD` may only lower it; a
+  larger value is refused and logged.
+- **The desktop window's loopback server has timeouts.** It takes the
+  Sky.Live listener's header and idle timeouts (10 s and 120 s, or
+  `App.withServerTimeouts`); before, it had none.
 - **Trusting a client's trace sampling is code only.**
   `Sky.Config.withTelemetryTrustRemoteSampling` lets an inbound
   `traceparent` decide sampling, for a deployment behind a trusted

@@ -657,11 +657,11 @@ callers and the gate never disagree.
 The gate reads `revoked_at` / `disabled_at` **fresh from the shared table on
 every evaluation** by default, so a revoke on replica A stops a dispatch on
 replica B immediately — the verdict is **never** stored on the session blob. If
-that read is too hot for your scale, set **`SKY_LIVE_REVOCATION_CACHE_TTL`** to a
-whole number of seconds: each replica then caches a user's verdict for up to
-that window, trading **≤TTL of revocation latency** for fewer reads. The default
-(`0`) is a fresh read every time — instant, at the cost of one indexed
-point-lookup per interaction. A same-replica `revokeUser` / `disableUser`
+The window is `0`: a fresh read every time — instant, at the cost of one
+indexed point-lookup per interaction. Since v0.33.0 no setting raises it: a
+cache window would let a revoked session act for up to that long on another
+replica, no code builder sets one, and **`SKY_LIVE_REVOCATION_CACHE_TTL`** may
+only lower the window, so a positive value is logged once and ignored. A same-replica `revokeUser` / `disableUser`
 invalidates that user's cache entry immediately regardless of the TTL.
 
 ## See also

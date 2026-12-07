@@ -3163,8 +3163,10 @@ endpoint from a non-browser client:
   and a browser never auto-attaches `Authorization`, so it can't be a
   CSRF vector. This is the recommended path for token-authenticated
   JSON APIs — no config needed.
-- **`SKY_CSRF=off`** — disables CSRF for the whole server (pure-API
-  services with their own auth).
+- **`Sky.Config.withCsrf False`** in the app's `config` — turns CSRF off
+  for the whole server (pure-API services with their own auth). Code only
+  since v0.33.0: `SKY_CSRF=off` is logged and ignored, and `SKY_CSRF=on`
+  turns CSRF back on over the code.
 - **`Server.api "POST /webhooks/stripe" handler`** — register the route
   as an API route. It is exempt for the method its spec names only:
   `Server.api "GET /report"` does not exempt `POST /report`. A spec with

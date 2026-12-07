@@ -1384,6 +1384,8 @@ There are no `sky.toml` keys for these settings.
 | `<PREFIX>_LIVE_TTL` | May only shorten the session TTL (`Live.withTtl` or the `WebConfig` `ttl` field, else `[live] ttl`, else 30 min). A longer value, `0` and a value that does not parse are refused and logged. |
 | `<PREFIX>_LIVE_IDLE_EVICT` | May only shorten the idle window (`Live.withIdleEvict`, else 5 min). `0` / `off` and a longer window are refused; turning it off is code only. |
 | `SKY_HTTP_CLIENT_TIMEOUT` | May only shorten the outbound timeout (`Http.withTimeout`, else 30 s). A longer value, `0` and a negative value are refused. |
+| `SKY_CONSOLE_HUB_MAX_PAYLOAD` | May only lower the hub's payload cap (`sky console-serve --max-payload BYTES`, else 4 MiB). A larger value is refused and logged. |
+| `SKY_INGEST_TOKEN`, `SKY_CONSOLE_INTERNAL_TOKEN` | A value under 32 bytes stops a production process at start (the message names the variable, never the value). Unset, the runtime mints a 32-byte token per boot. |
 | `SKY_HTTP_STREAM_HEADER_TIMEOUT` | May only shorten the 30 s first-header wait of `Http.Stream` (no code builder sets it). A longer value, `0` and a negative value are refused. |
 | `<PREFIX>_MAX_BODY_BYTES`, `<PREFIX>_MAX_UPLOAD_BYTES`, `<PREFIX>_LIVE_MAX_BODY_BYTES` | May only lower the limit. |
 | `<PREFIX>_ADMISSION_RPC_LIMIT`, `<PREFIX>_ADMISSION_API_LIMIT` | May only lower the code limit, or set one where the code sets none. |

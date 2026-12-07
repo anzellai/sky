@@ -15307,14 +15307,25 @@ fn cmd_console(args: &[String]) -> ExitCode {
 
 /// `sky console-serve` builds and spawns the standalone Sky Console Hub daemon
 /// (OTLP receivers plus a SQLite hot store) from `runtime-go/cmd/sky-hub` (pure
-/// Go, `CGO_ENABLED=0`). Flags: `--port N`, `--data-dir DIR`, `--auth MODE`, and
-/// an optional `--tls-cert F` / `--tls-key F` pair. Mirrors `runConsoleServe`.
+/// Go, `CGO_ENABLED=0`). Flags: `--port N`, `--data-dir DIR`, `--auth MODE`,
+/// `--max-payload BYTES` (the largest POST body; `SKY_CONSOLE_HUB_MAX_PAYLOAD`
+/// may only lower it), and an optional `--tls-cert F` / `--tls-key F` pair.
+/// Mirrors `runConsoleServe`.
 fn cmd_console_serve(args: &[String]) -> ExitCode {
     let port = parse_port(args, 4000);
     let data_dir = flag_value(args, "--data-dir").unwrap_or_else(|| "./skyhub-data".to_string());
     let auth = flag_value(args, "--auth").unwrap_or_else(|| "token".to_string());
     let tls_cert = flag_value(args, "--tls-cert");
     let tls_key = flag_value(args, "--tls-key");
+    let max_payload = flag_value(args, "--max-payload");
+    if let Some(m) = &max_payload {
+        if !m.parse::<i64>().map(|n| n > 0).unwrap_or(false) {
+            eprintln!(
+                "sky console-serve: --max-payload must be a whole number of bytes, 1 or more"
+            );
+            return ExitCode::from(2);
+        }
+    }
 
     // Validate flag combinations up front (fail fast), mirroring the oracle.
     match (&tls_cert, &tls_key) {
@@ -15409,6 +15420,9 @@ fn cmd_console_serve(args: &[String]) -> ExitCode {
     ];
     if let (Some(c), Some(k)) = (tls_cert, tls_key) {
         child_args.extend(["--tls-cert".to_string(), c, "--tls-key".to_string(), k]);
+    }
+    if let Some(m) = max_payload {
+        child_args.extend(["--max-payload".to_string(), m]);
     }
     // On Unix the hub REPLACES this process (exec), so it is the process a
     // supervisor starts and signals. As a child, a SIGTERM to

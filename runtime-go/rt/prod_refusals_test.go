@@ -141,3 +141,41 @@ func TestTestVarGateFindsAPlantedRead(t *testing.T) {
 		t.Fatalf("the gate missed a planted SKY_TEST_* read: %v", m)
 	}
 }
+
+// A shared secret shorter than 32 bytes is refused in production at start
+// (v0.33.0): SKY_INGEST_TOKEN and SKY_CONSOLE_INTERNAL_TOKEN, like the hub's
+// SKY_CONSOLE_HUB_TOKEN. The message names the variable, never its value.
+func TestProductionShortTokensRefused(t *testing.T) {
+	short := "tok-short-secret-value"
+	long := "0123456789abcdef0123456789abcdef"
+	env := map[string]string{"SKY_INGEST_TOKEN": short, "SKY_CONSOLE_INTERNAL_TOKEN": long, "ENV": "production"}
+	getenv := func(k string) string { return env[k] }
+	if got := productionShortTokens(getenv, true); len(got) != 1 || got[0] != "SKY_INGEST_TOKEN" {
+		t.Fatalf("want SKY_INGEST_TOKEN refused, got %v", got)
+	}
+	if got := productionShortTokens(getenv, false); got != nil {
+		t.Errorf("outside production nothing is refused, got %v", got)
+	}
+	env["SKY_CONSOLE_INTERNAL_TOKEN"] = "x"
+	var b strings.Builder
+	code := -1
+	refuseShortTokensInProduction(getenv, true, &b, func(c int) { code = c })
+	if code != 1 {
+		t.Fatalf("exit code %d, want 1", code)
+	}
+	out := b.String()
+	for _, want := range []string{"SKY_INGEST_TOKEN", "SKY_CONSOLE_INTERNAL_TOKEN", "32 bytes"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the refusal must name %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, short) {
+		t.Errorf("the refusal printed a token value: %s", out)
+	}
+	env["SKY_INGEST_TOKEN"], env["SKY_CONSOLE_INTERNAL_TOKEN"] = long, ""
+	code = -1
+	refuseShortTokensInProduction(getenv, true, &b, func(c int) { code = c })
+	if code != -1 {
+		t.Errorf("a 32-byte token must start")
+	}
+}

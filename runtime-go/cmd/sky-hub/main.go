@@ -31,7 +31,10 @@ func main() {
 	flag.StringVar(&cfg.AuthMode, "auth", cfg.AuthMode, "auth mode: token | app | off")
 	flag.StringVar(&cfg.TLSCert, "tls-cert", cfg.TLSCert, "TLS certificate file (paired with --tls-key)")
 	flag.StringVar(&cfg.TLSKey, "tls-key", cfg.TLSKey, "TLS key file (paired with --tls-cert)")
+	flag.Int64Var(&cfg.MaxPayloadBytes, "max-payload", cfg.MaxPayloadBytes, "largest POST body in bytes (default 4 MiB)")
 	flag.Parse()
+	// SKY_CONSOLE_HUB_MAX_PAYLOAD may only lower the flag's (or the default) cap.
+	hub.ApplyMaxPayloadEnv(&cfg)
 
 	if err := hub.Run(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "sky-hub: %v\n", err)

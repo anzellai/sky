@@ -61,7 +61,7 @@
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:18735 (sky_toml_flag)"
+      "rust/crates/sky/src/main.rs:18749 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
       "rust/crates/sky/src/db_pool_sizing.rs:151 (toml_value)"
@@ -84,7 +84,7 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:18610 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:18624 (sky_toml_section_key)"
     ],
     "go.dependencies": [
       "structural: rust/crates/project/src/ffi_ops.rs fn read_dependencies — same reader, same verbs; materialises the go.mod pins a build needs before it can start."
@@ -127,7 +127,6 @@
   "read_without_doc": [
     "SKY_CONSOLE_DISABLED",
     "SKY_CONSOLE_HUB_DB",
-    "SKY_CONSOLE_HUB_MAX_PAYLOAD",
     "SKY_CONSOLE_HUB_PRUNE_INTERVAL_SECONDS",
     "SKY_CONSOLE_HUB_QUIET",
     "SKY_CONSOLE_HUB_RETENTION_HOURS",
@@ -311,10 +310,10 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 206,
+    "documented_names": 207,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 21,
-    "read_without_doc": 24,
+    "read_without_doc": 23,
     "runtime_read_literal_sky_names": 49,
     "runtime_read_suffixes": 84,
     "seeded_suffixes": 19,

@@ -39,6 +39,7 @@ import (
 	"sky-app/rt/procenv"
 	"sky-app/rt/stackhi"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -68,8 +69,9 @@ type HubConfig struct {
 	// Token is the expected bearer (SKY_CONSOLE_HUB_TOKEN). Empty +
 	// AuthMode == "token" is rejected at Run().
 	Token string
-	// MaxPayloadBytes caps each POST body. Default 4 MiB; env-
-	// overridable via SKY_CONSOLE_HUB_MAX_PAYLOAD.
+	// MaxPayloadBytes caps each POST body. Default 4 MiB; the
+	// `--max-payload` flag sets it, and SKY_CONSOLE_HUB_MAX_PAYLOAD may
+	// only lower it (ApplyMaxPayloadEnv, v0.33.0).
 	MaxPayloadBytes int64
 	// RetentionHours is the SQLite prune window. Default 24 h. Set
 	// to 0 to prune everything older than `now` (testing).
@@ -108,11 +110,6 @@ func ConfigFromEnv() HubConfig {
 		PruneInterval:   DefaultPruneInterval,
 		Token:           os.Getenv("SKY_CONSOLE_HUB_TOKEN"),
 	}
-	if v := os.Getenv("SKY_CONSOLE_HUB_MAX_PAYLOAD"); v != "" {
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
-			cfg.MaxPayloadBytes = n
-		}
-	}
 	if v := os.Getenv("SKY_CONSOLE_HUB_RETENTION_HOURS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			cfg.RetentionHours = n
@@ -124,6 +121,26 @@ func ConfigFromEnv() HubConfig {
 		}
 	}
 	return cfg
+}
+
+// ApplyMaxPayloadEnv applies SKY_CONSOLE_HUB_MAX_PAYLOAD after the flags:
+// it may only LOWER the cap the flag (`--max-payload`) or the 4 MiB default
+// set. A larger value, 0, a negative value or one that is not a whole number
+// is refused (logged) and the cap stays. Before v0.33.0 the variable could
+// raise the cap with no flag.
+func ApplyMaxPayloadEnv(cfg *HubConfig) {
+	v := strings.TrimSpace(os.Getenv("SKY_CONSOLE_HUB_MAX_PAYLOAD"))
+	if v == "" {
+		return
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err == nil && n > 0 && n <= cfg.MaxPayloadBytes {
+		cfg.MaxPayloadBytes = n
+		return
+	}
+	fmt.Fprintf(os.Stderr, "[sky-hub] WARNING: SKY_CONSOLE_HUB_MAX_PAYLOAD=%s is refused: it may only "+
+		"lower the payload cap of %d bytes to a whole number of 1 or more (raise it with "+
+		"--max-payload)\n", v, cfg.MaxPayloadBytes)
 }
 
 // Validate checks fundamental config invariants. Called by Run

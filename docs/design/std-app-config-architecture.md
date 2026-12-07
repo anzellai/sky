@@ -309,6 +309,12 @@ target that doesn't need a thing doesn't see it.
 | Log format + level | `App.withLog` (exists) | `SKY_LOG` | see §5 |
 | Env gate (dev/prod) | — | `ENV` | deploy-only by design (an artifact is promoted dev→prod; a compile-time answer can't be right for all three — this one STAYS env-only) |
 
+> **v0.33.0 correction.** For a SECURITY setting the env column is not an
+> override: it may only make the setting stricter. `SKY_CSRF` may only turn
+> CSRF on, the session TTL and idle window env may only shorten them, and the
+> limits, timeouts and trusted proxies may only be lowered or narrowed. See
+> the table under "The rule above has one exception" in `docs/sky-toml.md`.
+
 Most of the `withX` column already exists in `Sky.Config`; the work is (a)
 surfacing it through `Std.App`, (b) giving each deploy-relevant one a documented
 `SKY_*` twin with the env-wins rule, (c) folding the `sky.toml` sections into it.

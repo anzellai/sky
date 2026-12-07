@@ -801,8 +801,8 @@ an old `sky_sid` cookie moves over and a pre-v0.27.0 token is converted once), a
 token with a session id: sign-out (the client
 clearing its `Session` field, or a server branch that changes it) ends that id
 in the session store, so a copy of the cookie from before sign-out is refused.
-The cookie lives as long as the token (30 days; `App.withSessionLifetime` /
-`SKY_SPA_SESSION_LIFETIME`), and `App.withPersistExclude [ … ]` names model
+The cookie lives as long as the token (30 days; `App.withSessionLifetime`
+sets it, and `SKY_SPA_SESSION_LIFETIME` may only shorten it), and `App.withPersistExclude [ … ]` names model
 fields a reload never takes from an earlier page (server-owned values). The
 client keeps a saved model of up to 3,000,000 bytes of JSON (v0.29.9). A write
 the browser refuses keeps the copy saved before, warns once on the console and
