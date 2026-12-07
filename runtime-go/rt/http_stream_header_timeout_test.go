@@ -108,3 +108,34 @@ func TestStreamHeaderTimeout_PerRequest(t *testing.T) {
 		t.Error("withTimeout 0 with SKY_HTTP_STREAM_HEADER_TIMEOUT=100ms must time out")
 	}
 }
+
+// A header timer that fires as the headers arrive must not cut a stream the
+// open already returned as Ok. time.AfterFunc runs its callback in its own
+// goroutine, so Stop can return false before the callback has cancelled the
+// request. The fake timer below reproduces that window every time: Stop
+// returns false and the callback runs 50 ms later. The open must report the
+// timeout, never Ok followed by a read the late callback cancels.
+type pendingStreamTimer struct{}
+
+func (pendingStreamTimer) Stop() bool { return false }
+
+func TestStreamHeaderTimeout_FiredTimerFailsTheOpen(t *testing.T) {
+	t.Setenv("SKY_HTTP_STREAM_HEADER_TIMEOUT", "")
+	prev := streamHeaderAfterFunc
+	streamHeaderAfterFunc = func(d time.Duration, f func()) streamTimer {
+		go func() { time.Sleep(50 * time.Millisecond); f() }()
+		return pendingStreamTimer{}
+	}
+	t.Cleanup(func() { streamHeaderAfterFunc = prev })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		f := w.(http.Flusher)
+		f.Flush()
+		time.Sleep(150 * time.Millisecond)
+		_, _ = fmt.Fprint(w, "abc")
+	}))
+	t.Cleanup(srv.Close)
+	if body, ok := openAndRead(t, srv.URL, 600); ok {
+		t.Fatalf("the header timer fired (Stop returned false), but the open returned Ok (body %q): the late callback cuts that stream", body)
+	}
+}

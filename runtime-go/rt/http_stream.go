@@ -473,6 +473,14 @@ func (sh *streamHandle) deliver(ev streamEvent) bool {
 // HttpStream_open), not on this shared Transport. Built ONCE on first use.
 var streamHTTPClientOnce = sync.OnceValue(newStreamHttpClient)
 
+// streamTimer is the part of *time.Timer the first-header wait uses.
+type streamTimer interface{ Stop() bool }
+
+// streamHeaderAfterFunc starts the first-header timer. A test replaces it to
+// make Stop return false while the callback is still pending, the window in
+// which the timer has fired but has not yet cancelled the request.
+var streamHeaderAfterFunc = func(d time.Duration, f func()) streamTimer { return time.AfterFunc(d, f) }
+
 func streamHTTPClient() *http.Client { StackGuard(); return streamHTTPClientOnce() }
 
 func newStreamHttpClient() *http.Client {
@@ -572,16 +580,20 @@ func HttpStream_open(reqArg any) any {
 		// so the body is never cut by it.
 		wait := streamHeaderWait(timeoutMs)
 		var headerTimedOut atomic.Bool
-		var headerTimer *time.Timer
+		var headerTimer streamTimer
 		if wait > 0 {
-			headerTimer = time.AfterFunc(wait, func() {
+			headerTimer = streamHeaderAfterFunc(wait, func() {
 				headerTimedOut.Store(true)
 				cancel()
 			})
 		}
 		resp, err := streamHTTPClient().Do(req)
-		if headerTimer != nil {
-			headerTimer.Stop()
+		// Stop returns false when the callback has already run OR is about
+		// to run in its own goroutine. In both cases it cancels the request,
+		// so the open must report the timeout: returning Ok here would hand
+		// back a stream the late callback then cuts.
+		if headerTimer != nil && !headerTimer.Stop() {
+			headerTimedOut.Store(true)
 		}
 		disarm()
 		if headerTimedOut.Load() {
