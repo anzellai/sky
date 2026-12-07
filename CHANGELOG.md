@@ -455,10 +455,17 @@ code only. Read the breaking changes below before you upgrade, and see
   production. `SKY_CONSOLE_HUB_TLS_INSECURE` is deleted (it never disabled TLS
   checks).
 - **Shared secrets are at least 32 bytes in production.** A production
-  process with `SKY_INGEST_TOKEN` or `SKY_CONSOLE_INTERNAL_TOKEN` set to fewer
-  than 32 bytes refuses to start, naming the variable (never its value), as
-  the hub's `SKY_CONSOLE_HUB_TOKEN` already did. Unset, each is minted per
-  boot.
+  process refuses to start, naming the variable (never its value), when one of
+  `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` (and its aliases `SKY_METRICS_TOKEN` / `SKY_CONSOLE_TOKEN_SECRET`), `SKY_CONSOLE_HUB_TOKEN`, `SKY_INGEST_TOKEN`, `SKY_CONSOLE_INTERNAL_TOKEN` and `SKY_AI_SERVE_TOKEN` is set to fewer than 32 bytes. The hub daemon
+  (`sky console-serve`) refuses a short `SKY_CONSOLE_HUB_TOKEN` too, and the GPU
+  tier refuses a short `Serve.withToken` value. Before, only the app-side hub
+  exporter checked the length, so `ENV=production SKY_CONSOLE_TOKEN=a` started
+  and `a` opened the console. Outside production a short token still works.
+  The development console token in `.sky/console-token` is 32 bytes or more.
+- **Email endpoint overrides are refused in production.**
+  `SKY_EMAIL_ENDPOINT_RESEND` / `_SENDGRID` / `_SES` (a test override that
+  sends the provider call, API key included, to another host) stop a
+  production start and are ignored in production.
 - **The hub's payload cap is a flag.** `sky console-serve --max-payload BYTES`
   sets it (default 4 MiB). `SKY_CONSOLE_HUB_MAX_PAYLOAD` may only lower it; a
   larger value is refused and logged.

@@ -143,6 +143,17 @@ func ApplyMaxPayloadEnv(cfg *HubConfig) {
 		"--max-payload)\n", v, cfg.MaxPayloadBytes)
 }
 
+// hubTokenStrength refuses, in production, a SKY_CONSOLE_HUB_TOKEN under 32
+// bytes (v0.33.0; the exporter side already refused one). The message names
+// the variable, never the value.
+func hubTokenStrength(tok string) error {
+	if rt.SharedSecretTooShort(tok) {
+		return fmt.Errorf("hub: SKY_CONSOLE_HUB_TOKEN is shorter than 32 bytes; a production hub refuses it " +
+			"(set 32 random bytes or more, for example `openssl rand -hex 32`)")
+	}
+	return nil
+}
+
 // Validate checks fundamental config invariants. Called by Run
 // before binding the port. Token-mode without a token is rejected
 // hard so an operator doesn't accidentally expose a public ingest.
@@ -158,6 +169,9 @@ func (c *HubConfig) Validate() error {
 		if c.Token == "" {
 			return fmt.Errorf("hub: auth=token requires SKY_CONSOLE_HUB_TOKEN")
 		}
+		if err := hubTokenStrength(c.Token); err != nil {
+			return err
+		}
 	case "off":
 		// permitted — operator deliberately disables auth (local
 		// dev / behind a trusted reverse proxy).
@@ -168,6 +182,9 @@ func (c *HubConfig) Validate() error {
 		// not the surface app-auth is designed for.
 		if c.Token == "" {
 			return fmt.Errorf("hub: auth=app requires SKY_CONSOLE_HUB_TOKEN for OTLP receivers (app-mode covers the UI; receivers stay bearer)")
+		}
+		if err := hubTokenStrength(c.Token); err != nil {
+			return err
 		}
 	default:
 		return fmt.Errorf("hub: unknown auth mode %q (want token|off|app)", c.AuthMode)

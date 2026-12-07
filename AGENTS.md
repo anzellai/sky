@@ -594,6 +594,11 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 - `SKY_ADMIN_TOKEN` for the `/_sky/metrics` bearer. (`SKY_METRICS_TOKEN` and
   `SKY_CONSOLE_TOKEN_SECRET` are back-compat aliases for it, not separate
   settings.)
+- Every shared secret is **32 bytes or more** in production, or the app
+  refuses to start naming the variable: `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN`
+  and its aliases, `SKY_CONSOLE_HUB_TOKEN`, `SKY_INGEST_TOKEN`,
+  `SKY_CONSOLE_INTERNAL_TOKEN`, `SKY_AI_SERVE_TOKEN`. Make one with
+  `openssl rand -hex 32`.
 - Multi-replica → a **shared** session store (`redis`/`postgres`), sticky
   sessions (a proxy-issued affinity cookie; the session cookie is `sky_sid`,
   `__Host-sky_sid` over HTTPS, and its value changes at sign-in), and

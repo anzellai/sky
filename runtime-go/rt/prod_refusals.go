@@ -45,6 +45,12 @@ var prodRefusedOtherVars = []string{
 	"SKY_EMAIL_DRY_RUN",
 	"SKY_LEAK_PROBE_TOKEN",
 	"SKY_SPA_FORGE_EFFECTS",
+	// The email providers' endpoint overrides (emailEndpoint): a test points
+	// a provider call at a local server. In production one would send the
+	// call, API key included, to another host.
+	"SKY_EMAIL_ENDPOINT_RESEND",
+	"SKY_EMAIL_ENDPOINT_SENDGRID",
+	"SKY_EMAIL_ENDPOINT_SES",
 }
 
 // productionTestSeams returns the refused variables that are set (non-empty)
@@ -91,25 +97,106 @@ func envForMessage(getenv func(string) string) string {
 // production, as for the hub's SKY_CONSOLE_HUB_TOKEN (telemetry/exporter.go).
 const sharedSecretMinBytes = 32
 
-// prodSharedSecretVars are the operator-set shared secrets that authenticate
-// a runtime endpoint: the observability ingest bearer and the console's
-// internal API token. The runtime mints a 32-byte random one when unset.
-var prodSharedSecretVars = []string{"SKY_INGEST_TOKEN", "SKY_CONSOLE_INTERNAL_TOKEN"}
+// prodSharedSecretVars are the operator-set shared secrets the runtime
+// compares a request's credential with, or derives a key from. In production
+// each must be sharedSecretMinBytes or more, or the process does not start:
+//
+//   - SKY_CONSOLE_TOKEN: the console login token, and the HKDF key of the
+//     console cookie (console_auth_v2.go).
+//   - SKY_ADMIN_TOKEN and its aliases SKY_METRICS_TOKEN /
+//     SKY_CONSOLE_TOKEN_SECRET: the /_sky/metrics and console API bearer
+//     (console_auth.go adminTokenSecret).
+//   - SKY_CONSOLE_HUB_TOKEN: the hub's bearer, on the app (exporter) side and
+//     in the hub daemon, which imports this package (and checks it again in
+//     HubConfig.Validate).
+//   - SKY_INGEST_TOKEN, SKY_CONSOLE_INTERNAL_TOKEN: the observability ingest
+//     bearer and the console's internal API token (minted per boot when
+//     unset).
+//   - SKY_AI_SERVE_TOKEN: the GPU tier's service token (also checked, with a
+//     custom [env] prefix or a Serve.withToken code value, when the tier
+//     starts: aiServeTokenCheck).
+//
+// SKY_SPA_SESSION_SECRET has its own 32-byte rule (spa_session_secret.go).
+// This init runs before the generated program applies a custom `[env]`
+// prefix, so the list holds the default SKY_ names; a prefixed
+// `<PREFIX>_ADMIN_TOKEN` is checked where it is read.
+var prodSharedSecretVars = []string{
+	"SKY_CONSOLE_TOKEN",
+	"SKY_ADMIN_TOKEN",
+	"SKY_METRICS_TOKEN",
+	"SKY_CONSOLE_TOKEN_SECRET",
+	"SKY_CONSOLE_HUB_TOKEN",
+	"SKY_INGEST_TOKEN",
+	"SKY_CONSOLE_INTERNAL_TOKEN",
+	"SKY_AI_SERVE_TOKEN",
+}
+
+// SharedSecretTooShortInProduction reports whether a shared secret is too
+// short for a production process: set, and under sharedSecretMinBytes.
+// Outside production a short secret keeps working (tests, local runs).
+func SharedSecretTooShortInProduction(v string, production bool) bool {
+	v = strings.TrimSpace(v)
+	return production && v != "" && len(v) < sharedSecretMinBytes
+}
+
+// SharedSecretTooShort is SharedSecretTooShortInProduction for this process
+// (productionFromEnv). The hub daemon's HubConfig.Validate calls it.
+func SharedSecretTooShort(v string) bool {
+	return SharedSecretTooShortInProduction(v, productionFromEnv())
+}
 
 // productionShortTokens returns the shared-secret variables that are set but
 // shorter than sharedSecretMinBytes, in production, sorted.
 func productionShortTokens(getenv func(string) string, production bool) []string {
+	return shortSecrets(prodSharedSecretVars, getenv, production)
+}
+
+// shortSecrets returns the names among `names` whose value is too short for
+// production, sorted; nil outside production.
+func shortSecrets(names []string, getenv func(string) string, production bool) []string {
 	if !production {
 		return nil
 	}
 	var short []string
-	for _, name := range prodSharedSecretVars {
-		if v := strings.TrimSpace(getenv(name)); v != "" && len(v) < sharedSecretMinBytes {
+	for _, name := range names {
+		if SharedSecretTooShortInProduction(getenv(name), production) {
 			short = append(short, name)
 		}
 	}
 	sort.Strings(short)
 	return short
+}
+
+// prefixedSecretNames are the shared secrets read through the `[env]`
+// prefix, under a custom prefix (the default SKY_ names are checked at init).
+// envName is skyEnvName, injected for tests.
+func prefixedSecretNames(envName func(string) string) []string {
+	var out []string
+	for _, suffix := range []string{"ADMIN_TOKEN", "AI_SERVE_TOKEN"} {
+		if n := envName(suffix); !strings.HasPrefix(n, "SKY_") {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// refusePrefixedShortSecrets checks the prefixed shared secrets when a
+// listener starts (Server.listen, Sky.Live), after the program applied its
+// `[env]` prefix, which the package init runs before.
+func refusePrefixedShortSecrets() {
+	StackGuard()
+	if testing.Testing() {
+		return
+	}
+	short := shortSecrets(prefixedSecretNames(skyEnvName), os.Getenv, productionFromEnv())
+	if len(short) == 0 {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "sky: refusing to start: this is a production process and %s %s shorter "+
+		"than %d bytes. A short shared secret can be guessed. Set at least %d random bytes "+
+		"(for example `openssl rand -hex 32`).\n",
+		strings.Join(short, ", "), isAre(len(short)), sharedSecretMinBytes, sharedSecretMinBytes)
+	ExitProcess(1)
 }
 
 // refuseShortTokensInProduction writes the refusal and exits when a shared

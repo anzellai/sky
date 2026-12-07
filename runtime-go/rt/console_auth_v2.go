@@ -509,8 +509,13 @@ func deriveConsoleSigningKey() []byte {
 // config dev access.
 func ensureDevConsoleToken() string {
 	const fileName = ".sky/console-token"
-	if b, err := os.ReadFile(fileName); err == nil && len(b) >= 32 {
-		return strings.TrimSpace(string(b))
+	// The length is checked AFTER trimming: the token is the trimmed text,
+	// and it must be 32 bytes or more (the shared-secret rule,
+	// prod_refusals.go). A shorter file is replaced.
+	if b, err := os.ReadFile(fileName); err == nil {
+		if tok := strings.TrimSpace(string(b)); len(tok) >= 32 {
+			return tok
+		}
 	}
 	tok := randomDevToken()
 	_ = os.MkdirAll(filepath.Dir(fileName), 0o700)

@@ -133,6 +133,9 @@ and `SKY_HTTP_CLIENT_TIMEOUT` may only shorten. A longer session is the
 `sky.toml` key: there is none. Do not add `withRpcErrorDetail` to a production
 build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
 Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".
+In production every shared secret (`SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN`,
+`SKY_CONSOLE_HUB_TOKEN`, …) must be 32 bytes or more (`openssl rand -hex 32`),
+or the app refuses to start.
 
 The rule is code first: a `withX` builder sets a security value, and an
 environment variable is a fallback that may only lower a limit or turn a check

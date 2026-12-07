@@ -154,6 +154,8 @@ is ignored and logged).
 | Cookie name and value (`Server.withCookie`, `addCookie`) | none | none | name an RFC 9110 token, value RFC 6265 cookie-octets, else a 500 logged as `http.invalid-cookie` |
 | Revocation read cache | none | lower-only: `SKY_LIVE_REVOCATION_CACHE_TTL` | 0 s: every check reads the shared store |
 | Console and `/_sky/metrics` | `App.withConsoleAuth`, `App.withConsoleEmbedOrigin` (code only) | `SKY_CONSOLE_AUTH`, `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` (`SKY_CONSOLE_EMBED_ORIGIN` ignored) | open only on a loopback bind outside production. Locked on a bind off loopback whatever `ENV` says |
+| Shared secrets (`SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` and aliases, `SKY_CONSOLE_HUB_TOKEN`, `SKY_INGEST_TOKEN`, `SKY_CONSOLE_INTERNAL_TOKEN`, `SKY_AI_SERVE_TOKEN`) | `Serve.withToken` (the GPU tier) | the variables themselves | 32 bytes or more in production, else the process (or the hub, or the tier) refuses to start, naming the variable. Short values work outside production |
+| Email provider endpoint overrides (`SKY_EMAIL_ENDPOINT_*`) | none | test only | a production process refuses to start with one set, and ignores them |
 | Desktop web inspector | none | `SKY_WEBVIEW_DEBUG=1` opens it, outside production only | off |
 | Test seams in production | none | none (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, `SKY_LEAK_PROBE_TOKEN`, `SKY_SPA_FORGE_EFFECTS` stop the start) | refused |
 | Remote `traceparent` decides sampling | `Sky.Config.withTelemetryTrustRemoteSampling` (code only) | none (`SKY_TRACE_HONOR_REMOTE_PARENT` is not read) | off: the sample rate decides, whatever the client sends |

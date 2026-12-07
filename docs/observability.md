@@ -81,7 +81,10 @@ policy itself. It never replaces a policy that the app already set. See
 Under a production `ENV` the Console needs a login, chosen by
 `SKY_CONSOLE_AUTH`:
 
-- `token`: a login form that takes `SKY_CONSOLE_TOKEN`.
+- `token`: a login form that takes `SKY_CONSOLE_TOKEN`. In production it must
+  be 32 bytes or more (`openssl rand -hex 32`), as must `SKY_ADMIN_TOKEN`,
+  `SKY_CONSOLE_HUB_TOKEN` and `SKY_INGEST_TOKEN`, or the process refuses to
+  start, naming the variable.
 - `app`: the app decides. `App.withConsoleAuth check` (or
   `Server.setConsoleAuth check` in a hand-written `Sky.Http.Server` app) reads
   the app's own session from the request and returns `Just` an identity for a

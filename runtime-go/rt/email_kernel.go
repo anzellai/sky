@@ -629,7 +629,14 @@ func emailDoJSONRaw(method, url string, headers map[string]string, payload []byt
 // emailEndpoint allows tests to override per-provider URLs via env.
 //
 //	SKY_EMAIL_ENDPOINT_RESEND=http://127.0.0.1:9000/emails
+//
+// Never in production (v0.33.0): the override would send the provider call,
+// API key included, to another host. A production process refuses to start
+// with one set (prod_refusals.go), and this ignores it for any provider.
 func emailEndpoint(provider, def string) string {
+	if productionFromEnv() {
+		return def
+	}
 	env := "SKY_EMAIL_ENDPOINT_" + strings.ToUpper(provider)
 	if v := os.Getenv(env); v != "" {
 		return v

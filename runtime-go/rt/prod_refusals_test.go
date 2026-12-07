@@ -179,3 +179,111 @@ func TestProductionShortTokensRefused(t *testing.T) {
 		t.Errorf("a 32-byte token must start")
 	}
 }
+
+// Every operator shared secret is 32 bytes or more in production (v0.33.0):
+// the console login token (also the console cookie's HKDF key), the admin /
+// metrics token and its aliases, the hub token, the ingest and console
+// internal tokens, and the GPU tier's service token. Before, only the ingest
+// and internal tokens were checked, so ENV=production SKY_CONSOLE_TOKEN=a
+// started and `a` opened the console.
+func TestProductionShortTokensCoverEveryOperatorSecret(t *testing.T) {
+	for _, name := range []string{
+		"SKY_CONSOLE_TOKEN", "SKY_ADMIN_TOKEN", "SKY_METRICS_TOKEN", "SKY_CONSOLE_TOKEN_SECRET",
+		"SKY_CONSOLE_HUB_TOKEN", "SKY_INGEST_TOKEN", "SKY_CONSOLE_INTERNAL_TOKEN", "SKY_AI_SERVE_TOKEN",
+	} {
+		getenv := envOf(map[string]string{name: "a", "ENV": "production"})
+		if got := productionShortTokens(getenv, true); len(got) != 1 || got[0] != name {
+			t.Errorf("%s=a in production: want it refused, got %v", name, got)
+		}
+		if got := productionShortTokens(getenv, false); got != nil {
+			t.Errorf("%s=a outside production must keep working, got %v", name, got)
+		}
+	}
+	if !SharedSecretTooShortInProduction("a", true) || SharedSecretTooShortInProduction("a", false) ||
+		SharedSecretTooShortInProduction("0123456789abcdef0123456789abcdef", true) {
+		t.Error("SharedSecretTooShortInProduction: want true only for a short value in production")
+	}
+}
+
+// SKY_EMAIL_ENDPOINT_<PROVIDER> is a test override that sends a provider
+// call, API key included, to another host. Production refuses it at start,
+// and emailEndpoint ignores it in production whatever the provider name.
+func TestEmailEndpointOverrideRefusedInProduction(t *testing.T) {
+	for _, name := range []string{"SKY_EMAIL_ENDPOINT_RESEND", "SKY_EMAIL_ENDPOINT_SENDGRID", "SKY_EMAIL_ENDPOINT_SES"} {
+		code := -1
+		var out bytes.Buffer
+		refuseTestSeamsInProduction(envOf(map[string]string{name: "http://127.0.0.1:9/x", "ENV": "production"}), true, &out, func(c int) { code = c })
+		if code != 1 || !strings.Contains(out.String(), name) {
+			t.Errorf("%s in production: want a refusal naming it, got %d %q", name, code, out.String())
+		}
+	}
+	t.Setenv("SKY_EMAIL_ENDPOINT_RESEND", "http://127.0.0.1:9/x")
+	t.Setenv("ENV", "production")
+	if got := emailEndpoint("resend", "https://api.resend.com/emails"); got != "https://api.resend.com/emails" {
+		t.Errorf("production must ignore the endpoint override, got %s", got)
+	}
+	t.Setenv("ENV", "development")
+	if got := emailEndpoint("resend", "https://api.resend.com/emails"); got != "http://127.0.0.1:9/x" {
+		t.Errorf("outside production the override still works for tests, got %s", got)
+	}
+}
+
+// The GPU tier's service token (Serve.withToken or <PREFIX>_AI_SERVE_TOKEN)
+// is checked when the tier starts, so a code value and a custom [env] prefix
+// are covered too.
+func TestAiServeTokenCheck(t *testing.T) {
+	t.Setenv("ENV", "production")
+	cfg := aiTierConfig{bind: "0.0.0.0:8080", token: "a"}
+	if err := aiServeTokenCheck(cfg); err == nil || strings.Contains(err.Error(), `"a"`) {
+		t.Errorf("a 1-byte service token in production: want a refusal without the value, got %v", err)
+	}
+	cfg.token = "0123456789abcdef0123456789abcdef"
+	if err := aiServeTokenCheck(cfg); err != nil {
+		t.Errorf("a 32-byte token must pass: %v", err)
+	}
+	cfg.token = ""
+	if err := aiServeTokenCheck(cfg); err == nil {
+		t.Error("no token on a public bind must still be refused")
+	}
+	t.Setenv("ENV", "development")
+	cfg.token = "a"
+	if err := aiServeTokenCheck(cfg); err != nil {
+		t.Errorf("outside production a short token keeps working: %v", err)
+	}
+}
+
+// A custom [env] prefix: <PREFIX>_ADMIN_TOKEN and <PREFIX>_AI_SERVE_TOKEN are
+// checked when a listener starts, after the prefix is known.
+func TestPrefixedShortSecrets(t *testing.T) {
+	got := shortSecrets([]string{"FENCE_ADMIN_TOKEN", "FENCE_AI_SERVE_TOKEN"},
+		envOf(map[string]string{"FENCE_ADMIN_TOKEN": "a", "FENCE_AI_SERVE_TOKEN": "0123456789abcdef0123456789abcdef"}), true)
+	if len(got) != 1 || got[0] != "FENCE_ADMIN_TOKEN" {
+		t.Errorf("want FENCE_ADMIN_TOKEN refused, got %v", got)
+	}
+	if names := prefixedSecretNames(func(s string) string { return "FENCE_" + s }); len(names) != 2 {
+		t.Errorf("a custom prefix names two secrets, got %v", names)
+	}
+	if names := prefixedSecretNames(func(s string) string { return "SKY_" + s }); len(names) != 0 {
+		t.Errorf("the default prefix is checked at init already, got %v", names)
+	}
+}
+
+// The auto-generated console token in .sky/console-token is 32 bytes or
+// more: a file whose trimmed content is shorter is replaced, not used.
+// Before, the length was checked before trimming, so 31 characters and a
+// newline passed.
+func TestDevConsoleTokenFileIsAtLeast32Bytes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(".sky", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".sky/console-token", []byte(strings.Repeat("a", 31)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok := ensureDevConsoleToken(); len(tok) < 32 {
+		t.Errorf("a 31-byte token file was used: %d bytes", len(tok))
+	}
+	if tok := ensureDevConsoleToken(); len(tok) < 32 {
+		t.Errorf("the replacement token is %d bytes", len(tok))
+	}
+}

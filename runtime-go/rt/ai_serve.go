@@ -251,6 +251,24 @@ func aiServeSettings(b aiTierConfig, codeToken string) ([]aiSetting, aiTierConfi
 	return out, c, nil
 }
 
+// aiServeTokenCheck refuses a tier with no service token on a public bind,
+// and, in production, a service token under 32 bytes (v0.33.0, the shared
+// secret rule of prod_refusals.go), from code (Serve.withToken) or env. The
+// message names the setting, never the value.
+func aiServeTokenCheck(cfg aiTierConfig) *aiFailure {
+	if cfg.token == "" && !aiLoopbackBind(cfg.bind) {
+		return aiFailf(aiNotConfigured,
+			"the GPU tier binds %s and has no service token; set %s (a Secret Manager reference on Cloud Run), or Serve.withToken in code, or bind it to loopback",
+			cfg.bind, skyEnvName("AI_SERVE_TOKEN")).with("setting", skyEnvName("AI_SERVE_TOKEN"))
+	}
+	if SharedSecretTooShort(cfg.token) {
+		return aiFailf(aiInvalidSetting,
+			"the GPU tier's service token (%s or Serve.withToken) is shorter than 32 bytes; a production tier refuses it (set 32 random bytes or more, for example `openssl rand -hex 32`)",
+			skyEnvName("AI_SERVE_TOKEN")).with("setting", skyEnvName("AI_SERVE_TOKEN"))
+	}
+	return nil
+}
+
 func aiLoopbackBind(bind string) bool {
 	host, _, err := net.SplitHostPort(bind)
 	if err != nil {
@@ -277,10 +295,8 @@ func Ai_serveRun(tierArg any) any {
 			return aiTaskErr(err)
 		}
 		cfg.resolve = b.resolve
-		if cfg.token == "" && !aiLoopbackBind(cfg.bind) {
-			return aiTaskErr(aiFailf(aiNotConfigured,
-				"the GPU tier binds %s and has no service token; set %s (a Secret Manager reference on Cloud Run), or Serve.withToken in code, or bind it to loopback",
-				cfg.bind, skyEnvName("AI_SERVE_TOKEN")).with("setting", skyEnvName("AI_SERVE_TOKEN")))
+		if err := aiServeTokenCheck(cfg); err != nil {
+			return aiTaskErr(err)
 		}
 		t := newAiTier(cfg)
 		if err := t.serve(); err != nil {
