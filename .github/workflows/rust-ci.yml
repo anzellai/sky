@@ -328,13 +328,61 @@ jobs:
         # parallel drops the chain under the ceiling without weakening coverage
         # (every sky test still runs, in test-sky). Postgres stays provisioned
         # here as a safety net for any non-sky live test.
-        run: cargo test --workspace --exclude ty --exclude sky --locked
+        # `project` runs in test-rest-2 (T1 critical-path trim, v0.33.0).
+        run: cargo test --workspace --exclude ty --exclude sky --exclude project --locked
       - name: Doctests
         run: cargo test --workspace --locked --doc
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
+
+  # ── The `project` crate, split off test-rest (T1 critical-path trim) ────────
+  # test-rest took 831s to 1051s against the T1 ceiling of 990s. Most of it is
+  # compiling test binaries, and `project` owns 60 of them plus the real
+  # `go build` integration tests (#164 / #166 codegen class). They run here in
+  # parallel, with the same Go pin and live environment as test-rest. Clippy and
+  # the workspace doctests stay in test-rest, so nothing runs twice.
+  test-rest-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Cache Go build + module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - name: PostgreSQL + sqlite3 for the live tests
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Tests — project crate
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo test -p project --locked --lib --bins --tests
 
   # ── The `sky` crate, split off test-rest (T1 critical-path trim) ────────────
   # The sky crate owns the postgres-live shared-cluster tests + the db_*_flow
@@ -3168,6 +3216,7 @@ jobs:
       - test-ty
       - test-ty-2
       - config-gates-2
+      - test-rest-2
       - test-rest
       - test-sky
       - test-sky-2
@@ -3267,7 +3316,7 @@ jobs:
           # REST-API name contains a space (a `matrix` leg reports as
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
-          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
+          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest test-rest-2 parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 runtime-rt licence-gate-linux'
           MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-runtime macos-behaviour macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail
