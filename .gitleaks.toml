@@ -176,3 +176,9 @@ description = "fixed short and 32-byte test tokens for the production shared-sec
 condition = "AND"
 paths = ['''^runtime-go/rt/prod_refusals_test\.go$''']
 commits = ["e491dd9bab6c876ca5be82fbdf3e761a07f5b4d6"]
+
+[[allowlists]]
+description = "the v0.33.0 squash merge: the same test fixtures and false positives listed above for their branch commits, reviewed again by hand on 2026-12-07"
+condition = "AND"
+paths = ['''^runtime-go/rt/(conn_caps_test|fuzz_text_test|fuzz_wire_test|jwt_strict_test|prod_refusals_test|db_auth)\.go$''', '''^runtime-go/rt/hub/hub_envset_test\.go$''', '''^rust/crates/sky/tests/spa_signed_flow\.rs$''']
+commits = ["d9f4fce1a0d60433fa2fa9e1a1f632c1983d62b5"]

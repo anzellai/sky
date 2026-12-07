@@ -56,6 +56,7 @@ func TestShortSecretsDeniedAtPointOfUse(t *testing.T) {
 	t.Setenv("SKY_CONSOLE_TOKEN", "a")
 	t.Setenv("SKY_ADMIN_TOKEN", "a")
 	t.Setenv("FENCE_ADMIN_TOKEN", "a")
+	forgetLogOnceKeys(t)
 	logs := captureLogLines(t)
 	if tok, ok := consoleLoginToken(); ok || tok != "" {
 		t.Errorf("console login with SKY_CONSOLE_TOKEN=a in production: want no usable token, got %q %v", tok, ok)
