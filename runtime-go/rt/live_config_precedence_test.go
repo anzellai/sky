@@ -111,6 +111,55 @@ func TestTTL_OperatorEnvBeatsBuilder(t *testing.T) {
 // No builder: the seeded default is exactly what should apply. This is the
 // "preserve the effective value" half of the rule — an app that never called
 // the builder must observe what it observes today.
+// v0.33.0: the operator may only SHORTEN the session TTL (and the CSRF window
+// that follows it). Before, SKY_LIVE_TTL=8760h gave a one-year session over
+// both the 30-minute default and Live.withTtl.
+func TestTTL_OperatorEnvMayOnlyShorten(t *testing.T) {
+	withCleanEnv(t, "LIVE_TTL")
+	SetSkyDefault("LIVE_TTL", "1800") // what every generated init() does
+	for _, c := range []struct {
+		env, builder string
+		want         time.Duration
+	}{
+		{"8760h", "", 30 * time.Minute},
+		{"8760h", "41m", 41 * time.Minute},
+		{"45m", "", 30 * time.Minute},
+		{"20m", "", 20 * time.Minute},
+		{"20m", "41m", 20 * time.Minute},
+		{"0", "41m", 41 * time.Minute},
+		{"-5m", "", 30 * time.Minute},
+	} {
+		name := skyEnvName("LIVE_TTL")
+		setEnvRaw(name, c.env)
+		if got := resolveTTL(c.builder, defaultSessionTTL); got != c.want {
+			t.Errorf("SKY_LIVE_TTL=%s with withTtl %q: got %s want %s", c.env, c.builder, got, c.want)
+		}
+		unsetEnvRaw(name)
+		clearSeededDefault(name)
+		SetSkyDefault("LIVE_TTL", "1800")
+	}
+	// The operator set the variable BEFORE the prologue seeded sky.toml's
+	// `[live] ttl = "38m"` (a .env is loaded first): the seeded value is still
+	// the ceiling, so 37m is taken and 45m refused.
+	for _, c := range []struct {
+		env  string
+		want time.Duration
+	}{{"37m", 37 * time.Minute}, {"45m", 38 * time.Minute}} {
+		name := skyEnvName("LIVE_TTL")
+		unsetEnvRaw(name)
+		clearSeededDefault(name)
+		setEnvRaw(name, c.env)
+		SetSkyDefault("LIVE_TTL", "38m")
+		if got := resolveTTL("", defaultSessionTTL); got != c.want {
+			t.Errorf("SKY_LIVE_TTL=%s over [live] ttl = 38m: got %s want %s", c.env, got, c.want)
+		}
+	}
+	setEnvRaw(skyEnvName("LIVE_TTL"), "8760h")
+	if got := resolveSessionTTL(); got != defaultSessionTTL {
+		t.Errorf("the CSRF window under SKY_LIVE_TTL=8760h: got %s want %s", got, defaultSessionTTL)
+	}
+}
+
 func TestTTL_SeededDefaultAppliesWithoutBuilder(t *testing.T) {
 	withCleanEnv(t, "LIVE_TTL")
 	SetSkyDefault("LIVE_TTL", "1800")
@@ -218,13 +267,28 @@ func TestIdleEvict_OperatorEnvBeatsBuilder(t *testing.T) {
 	}
 }
 
-// The explicit-off escape hatch must survive the reordering: an operator
-// turning the tiered cache off with `=0` still turns it off.
-func TestIdleEvict_OperatorCanStillDisable(t *testing.T) {
+// v0.33.0: the operator may only SHORTEN the idle window. `=0` / `off` (keep
+// every idle session in memory until its TTL) and a longer window are
+// refused; turning the cache off is code only (`Live.withIdleEvict "off"`).
+func TestIdleEvict_OperatorMayOnlyShorten(t *testing.T) {
 	withCleanEnv(t, "LIVE_IDLE_EVICT")
-	setEnvRaw(skyEnvName("LIVE_IDLE_EVICT"), "0")
-	if got := resolveIdleEvict("11m", defaultIdleEvict); got != 0 {
-		t.Fatalf("SKY_LIVE_IDLE_EVICT=0 with withIdleEvict \"11m\": got %s want 0s", got)
+	for _, c := range []struct {
+		env, builder string
+		want         time.Duration
+	}{
+		{"0", "11m", 11 * time.Minute},
+		{"off", "", defaultIdleEvict},
+		{"20m", "11m", 11 * time.Minute},
+		{"20m", "", defaultIdleEvict},
+		{"6m", "11m", 6 * time.Minute},
+		{"4m", "", 4 * time.Minute},
+		{"6m", "off", 6 * time.Minute}, // the code turned it off; the env may turn it on
+		{"not-a-duration", "11m", 11 * time.Minute},
+	} {
+		setEnvRaw(skyEnvName("LIVE_IDLE_EVICT"), c.env)
+		if got := resolveIdleEvict(c.builder, defaultIdleEvict); got != c.want {
+			t.Errorf("SKY_LIVE_IDLE_EVICT=%s with withIdleEvict %q: got %s want %s", c.env, c.builder, got, c.want)
+		}
 	}
 }
 

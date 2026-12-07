@@ -255,7 +255,7 @@ maxBodyBytes = 5242880           # cap for /_sky/event POST body (5 MiB)
 | `port`         | `<PREFIX>_LIVE_PORT`          | `8000`      | HTTP listener port                                         |
 | `store`        | `<PREFIX>_LIVE_STORE`         | `memory`    | `memory` / `sqlite` / `redis` / `postgres`   |
 | `storePath`    | `<PREFIX>_LIVE_STORE_PATH`    | (empty)     | sqlite file path, or `host:port` / `redis://…` / `postgres://…` URL |
-| `ttl`          | `<PREFIX>_LIVE_TTL`           | `1800`      | Session TTL in seconds                                     |
+| `ttl`          | `<PREFIX>_LIVE_TTL` (may only shorten) | `1800`      | Session TTL in seconds. `Live.withTtl` or the `WebConfig` `ttl` field sets it in code |
 | `static`       | `<PREFIX>_LIVE_STATIC_DIR`    | (empty)     | Static asset directory served at `/static`                 |
 | `maxBodyBytes` | `<PREFIX>_LIVE_MAX_BODY_BYTES` (may only lower) | `5242880`   | Max `/_sky/event` POST body. Legacy key: prefer `Live.withMaxBodyBytes` |
 
@@ -1152,13 +1152,15 @@ proxy, name it in code first:
 | `App.withTrustedProxies [ "10.0.0.0/8" ]` (`Live.` / `Server.withTrustedProxies`): addresses or CIDR ranges | `<PREFIX>_TRUSTED_PROXIES` (comma list) | none |
 | `App.withTrustedProxyHops 1` (`Live.` / `Server.`): how many proxies stand in front, for a platform whose proxy addresses change | `<PREFIX>_TRUSTED_PROXY_HOPS` | 0 |
 
-The env may only narrow what the code names; alone it opens nothing. With
-neither builder, both variables are refused (logged, and printed under
-`proxies` in the start-up report) and no peer is trusted. With a builder, an
-entry outside the code's list or a hop count above the code's is refused and
-logged; under a code hop count with no list an env list narrows "every peer"
-to the listed peers, and under a code list with no hop count an env hop count
-caps the hops skipped. `0.0.0.0/0` and `::/0` are refused in code and env. The start-up report prints the resolved set
+The env may only narrow what the code opens; alone it opens nothing. The code opens trust only with a non-empty list or a hop count above 0
+(`withTrustedProxies []` and `withTrustedProxyHops 0` open nothing). When the code opens nothing,
+both variables are refused (logged, and printed under `proxies` in the
+start-up report) and no peer is trusted. When it opens trust, an env entry
+outside the code's list is refused (under a code hop count with no list, an
+env list narrows "every peer" to the listed peers), and env hops may only
+lower a code hop count above 0 (with no such count they are refused). An env
+list whose every entry is refused trusts nothing. `0.0.0.0/0` and `::/0` are
+refused in code and env. The start-up report prints the resolved set
 on the `proxies` line.
 
 From a trusted proxy the client is the rightmost `X-Forwarded-For` address
@@ -1374,7 +1376,11 @@ There are no `sky.toml` keys for these settings.
 | `<PREFIX>_ALLOWED_HOSTS` | `*` is refused. Names and `*.domain` patterns still add hosts. |
 | `<PREFIX>_PUBLIC_URL` | One exact `https` origin. A list, `http://`, a path or a wildcard is refused. |
 | `<PREFIX>_HSTS` | `subdomains` adds `includeSubDomains`. Any other value, `off` included, is ignored. |
-| `<PREFIX>_TRUSTED_PROXIES`, `<PREFIX>_TRUSTED_PROXY_HOPS` | May only narrow the code value. Refused when the code names no proxies (`App.withTrustedProxies` / `withTrustedProxyHops`). `0.0.0.0/0` and `::/0` are refused. |
+| `<PREFIX>_TRUSTED_PROXIES`, `<PREFIX>_TRUSTED_PROXY_HOPS` | May only narrow the code value. Refused when the code opens no trust (no non-empty `App.withTrustedProxies` and no `withTrustedProxyHops` above 0). Env hops need a code hop count above 0. `0.0.0.0/0` and `::/0` are refused. |
+| `<PREFIX>_LIVE_TTL` | May only shorten the session TTL (`Live.withTtl` or the `WebConfig` `ttl` field, else `[live] ttl`, else 30 min). A longer value, `0` and a value that does not parse are refused and logged. |
+| `<PREFIX>_LIVE_IDLE_EVICT` | May only shorten the idle window (`Live.withIdleEvict`, else 5 min). `0` / `off` and a longer window are refused; turning it off is code only. |
+| `SKY_HTTP_CLIENT_TIMEOUT` | May only shorten the outbound timeout (`Http.withTimeout`, else 30 s). A longer value, `0` and a negative value are refused. |
+| `SKY_HTTP_STREAM_HEADER_TIMEOUT` | May only shorten the 30 s first-header wait of `Http.Stream` (no code builder sets it). A longer value, `0` and a negative value are refused. |
 | `<PREFIX>_MAX_BODY_BYTES`, `<PREFIX>_MAX_UPLOAD_BYTES`, `<PREFIX>_LIVE_MAX_BODY_BYTES` | May only lower the limit. |
 | `<PREFIX>_ADMISSION_RPC_LIMIT`, `<PREFIX>_ADMISSION_API_LIMIT` | May only lower the code limit, or set one where the code sets none. |
 | `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_TIMEOUT`, `_WRITE_TIMEOUT`, `_IDLE_TIMEOUT` | May only shorten the timeout. A longer value, `0` and a negative value are refused. A value under 1 s is raised to 1 s. `App.withServerTimeouts` sets a longer one. |

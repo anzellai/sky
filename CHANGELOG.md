@@ -160,7 +160,20 @@ code only. Read the breaking changes below before you upgrade, and see
 - **Behind a proxy, name it.** `X-Forwarded-For` / `X-Real-Ip` count only from
   a proxy you name with `App.withTrustedProxies` / `App.withTrustedProxyHops`.
   `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` alone are refused (they
-  may only narrow what the code names).
+  may only narrow what the code names). `withTrustedProxies []` and
+  `withTrustedProxyHops 0` open no trust, so they do not let the env in.
+- **The Sky.Live session TTL and idle window are code, and the env may only
+  shorten them.** `SKY_LIVE_TTL` and `SKY_LIVE_IDLE_EVICT` won over
+  `Live.withTtl` / `withIdleEvict` and the defaults, so `SKY_LIVE_TTL=8760h`
+  gave a one-year session and CSRF window. A longer value is now refused and
+  logged; lengthen it in code (the `ttl` field of `App.withConfig (WebConfig …)`, `Live.withTtl`,
+  `Live.withIdleEvict`, `[live] ttl`). `SKY_LIVE_IDLE_EVICT=0` / `off` no
+  longer turns the idle eviction off.
+- **Outbound timeouts cannot be turned off by the env.**
+  `SKY_HTTP_CLIENT_TIMEOUT` and `SKY_HTTP_STREAM_HEADER_TIMEOUT` refuse `0`,
+  a negative value and a value that does not parse, and may only shorten the
+  timeout (`Http.withTimeout`, else 30 s). Set a longer one per request with
+  `Http.withTimeout`.
 - **The dev console and `/_sky/metrics` lock on a bind off loopback**,
   whatever `ENV` says. A Sky.Spa backend with no `ENV` off loopback refuses
   its development session key.
@@ -271,9 +284,12 @@ code only. Read the breaking changes below before you upgrade, and see
   the peer, and `X-Forwarded-For` / `X-Real-Ip` are ignored. Name the proxies
   with `App.withTrustedProxies` / `App.withTrustedProxyHops` (`Live.` and
   `Server.` too). `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` may only
-  narrow what the code names: an entry outside the code's list and a hop
-  count above the code's are refused, and with neither builder both variables
-  are refused and no peer is trusted (the env alone opens nothing). Each
+  narrow what the code opens. The code opens trust only with a non-empty list
+  or a hop count above 0; when it opens none, both variables are refused and
+  no peer is trusted (the env alone opens nothing). Otherwise an entry
+  outside the code's list is refused, env hops may only lower a code hop
+  count above 0 (with none they are refused), and an env list whose every
+  entry is refused trusts nothing. Each
   refusal is logged and printed under `proxies` in the start-up report.
   `0.0.0.0/0` and `::/0` are refused in code and env. The client is the rightmost untrusted hop over every
   `X-Forwarded-For` line joined. `Server.clientIp` and `Server.headerValues`
@@ -420,9 +436,13 @@ code only. Read the breaking changes below before you upgrade, and see
 - **Other env vars that weakened a default are code only or refused:**
   `SKY_CONSOLE_EMBED_ORIGIN` (use `App.withConsoleEmbedOrigin`),
   `SKY_ALLOWED_HOSTS=*`, `SKY_HSTS=off`, `SKY_TRUSTED_PROXIES` and
-  `SKY_TRUSTED_PROXY_HOPS` with no code builder (use
-  `App.withTrustedProxies` / `withTrustedProxyHops`), and a
-  `SKY_HTTP_*_TIMEOUT` longer than the app's (use `App.withServerTimeouts`). `SKY_LIVE_REVOCATION_CACHE_TTL` may
+  `SKY_TRUSTED_PROXY_HOPS` when the code opens no trust (use
+  `App.withTrustedProxies` / `withTrustedProxyHops`), a
+  `SKY_HTTP_*_TIMEOUT` longer than the app's (use `App.withServerTimeouts`),
+  a `SKY_LIVE_TTL` or `SKY_LIVE_IDLE_EVICT` longer than the app's (use
+  `Live.withTtl` / `withIdleEvict`), and a `SKY_HTTP_CLIENT_TIMEOUT` or
+  `SKY_HTTP_STREAM_HEADER_TIMEOUT` that is `0` or longer than the app's (use
+  `Http.withTimeout`). `SKY_LIVE_REVOCATION_CACHE_TTL` may
   only lower the window (default 0, so a positive value is ignored).
   `SKY_WEBVIEW_DEBUG` opens the desktop web inspector only when `1` and not in
   production. `SKY_CONSOLE_HUB_TLS_INSECURE` is deleted (it never disabled TLS

@@ -119,3 +119,42 @@ func serverTimeout(key string, eff time.Duration) time.Duration {
 	}
 	return d
 }
+
+// httpEnvTimeout is an OUTBOUND timeout (SKY_HTTP_CLIENT_TIMEOUT,
+// SKY_HTTP_STREAM_HEADER_TIMEOUT) under the same rule as the server ones:
+// the env may only shorten `eff`, the code-or-default value, and 0, a
+// negative value and a value that does not parse are refused (logged once,
+// `eff` kept). Before v0.33.0 "0" turned the timeout off and any longer value
+// was taken. An `eff` of 0 is a code value of "no timeout" (Http.withTimeout
+// 0): any valid env value is shorter and is taken.
+func httpEnvTimeout(key string, eff time.Duration) time.Duration {
+	StackGuard()
+	v := procenv.Getenv(key)
+	if v == "" {
+		return eff
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		logOnce("timeout-"+key, func() {
+			fmt.Printf("[sky.http] WARNING: %s=%q is refused: a timeout must be a duration above 0 "+
+				"(a timeout cannot be turned off); %s stays\n", key, v, timeoutText(eff))
+		})
+		return eff
+	}
+	if eff > 0 && d > eff {
+		logOnce("timeout-longer-"+key, func() {
+			fmt.Printf("[sky.http] WARNING: %s=%s is refused: the environment may only shorten an "+
+				"outbound timeout, and the app's is %s (set a longer one in code with "+
+				"Http.withTimeout); %s stays\n", key, d, eff, eff)
+		})
+		return eff
+	}
+	return d
+}
+
+func timeoutText(d time.Duration) string {
+	if d == 0 {
+		return "no timeout"
+	}
+	return d.String()
+}

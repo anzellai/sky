@@ -207,7 +207,7 @@ func streamRefuse(w http.ResponseWriter, k streamKind, by string, limit int) {
 //
 // The cap holds for a store that keeps every session in memory (the memory
 // store). A durable store (sqlite, postgres, redis) keeps its sessions in the
-// database, and App.withIdleEvict bounds the memory it uses.
+// database, and Live.withIdleEvict (the WebConfig idleEvict of App.withConfig) bounds the memory it uses.
 
 const (
 	// sessionCapDefault is the cap when the app sets none: room for a large

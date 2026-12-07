@@ -24,10 +24,19 @@ package rt
 
 import (
 	"time"
+
+	"sky-app/rt/procenv"
 )
 
 // configLayers returns the candidate raw values for a setting, in precedence
 // order, skipping layers that supplied nothing.
+//
+// Operator-first holds for the settings that are deployment facts, not
+// security settings: the port (live.go resolveLivePort), the store kind and
+// its path or DSN, the input-report mode, and the Std.Ai slot and training
+// settings. A security setting (the session TTL, the idle window) reads its
+// ceiling from codeLayers and lets the operator only shorten it (resolveTTL,
+// resolveIdleEvict).
 //
 //  1. the environment, set by the OPERATOR (shell or .env)
 //  2. an explicit `withX` builder call in the app's own code
@@ -106,8 +115,61 @@ const defaultSessionTTL = 30 * time.Minute
 // `builderVal` is `Live.withTtl`'s value, absent as "". Each layer accepts
 // either a Go-duration string ("30m", "24h", "1h30m") or a bare integer read
 // as seconds; empty or unparseable values fall through to the next layer.
+//
+// v0.33.0: the operator's `<PREFIX>_LIVE_TTL` may only SHORTEN it. The code's
+// value (`Live.withTtl`, the `WebConfig` `ttl` of `App.withConfig`, a `Sky.Config` value, the seeded
+// sky.toml or compiler default), else `def`, is the ceiling: a longer
+// operator value, or one that is not a positive duration, is refused, logged
+// once, and the code's value stays. A longer session is a weaker one (a
+// stolen cookie and its CSRF token work for longer); before v0.33.0
+// SKY_LIVE_TTL=8760h gave a one-year session. The rule mirrors
+// SKY_SPA_SESSION_LIFETIME (spa_session_revocation.go).
 func resolveTTL(builderVal string, def time.Duration) time.Duration {
-	return parseTTL(configLayers("LIVE_TTL", builderVal), def)
+	StackGuard()
+	code := parseTTL(codeLayers("LIVE_TTL", builderVal), def)
+	name := skyEnvName("LIVE_TTL")
+	raw, ok := operatorLimit(name)
+	if !ok {
+		return code
+	}
+	if env := parseTTL([]string{raw}, 0); env > 0 && env <= code {
+		return env
+	}
+	logOnce("env-raise-"+name+"="+raw, func() {
+		logEmit(logLevelWarn, "warn", name+"="+raw+" is ignored: an operator variable may only "+
+			"shorten the session TTL, and the app's is "+code.String()+" (a positive duration no "+
+			"longer than that is taken). Lengthen it in code with Live.withTtl or the ttl field of App.withConfig (WebConfig …)", nil)
+	})
+	return code
+}
+
+// codeLayers is configLayers without the operator layer: the values the
+// app's code and project files supply (the builder, a Sky.Config value, the
+// seeded sky.toml or compiler default), in precedence order. A setting the
+// operator may only make stricter resolves its ceiling from these.
+//
+// It reads the Sky.Config value and the seeded default from procenv directly,
+// because an operator value under the same name hides them from Lookup (and
+// so from configLayers): the code's ceiling must not fall to the hardcoded
+// default just because the operator also set the variable.
+func codeLayers(suffix, builderVal string) []string {
+	name := skyEnvName(suffix)
+	out := make([]string, 0, 3)
+	if builderVal != "" {
+		out = append(out, builderVal)
+	}
+	// A web:app backend's code value (the WebConfig ttl / idleEvict of App.withConfig, through
+	// Spa_applyServerSettings), recorded even when an operator value is set.
+	if v := serverSettingCode(name); v != "" {
+		out = append(out, v)
+	}
+	if v, ok := procenv.AppliedValue(name); ok && v != "" {
+		out = append(out, v)
+	}
+	if v, ok := procenv.SeededValue(name); ok && v != "" {
+		out = append(out, v)
+	}
+	return out
 }
 
 // resolveSessionTTL resolves the sliding session TTL through the shared
@@ -126,8 +188,38 @@ func resolveSessionTTL() time.Duration {
 }
 
 // resolveIdleEvict — the tiered-session-cache idle-evict window.
+//
+// v0.33.0: the operator's `<PREFIX>_LIVE_IDLE_EVICT` may only SHORTEN the
+// window (how long an idle session stays in memory). `0` / `off` (keep every
+// idle session in memory until its TTL) and a longer window are refused,
+// logged once, and the code's value stays: turning the cache off is code
+// only (`Live.withIdleEvict "off"`). Under a code value of off, any positive
+// operator window is shorter and is taken.
 func resolveIdleEvict(builderVal string, def time.Duration) time.Duration {
-	return parseIdleEvict(configLayers("LIVE_IDLE_EVICT", builderVal), def)
+	StackGuard()
+	code := parseIdleEvict(codeLayers("LIVE_IDLE_EVICT", builderVal), def)
+	name := skyEnvName("LIVE_IDLE_EVICT")
+	raw, ok := operatorLimit(name)
+	if !ok {
+		return code
+	}
+	if env := parseIdleEvict([]string{raw}, -1); env > 0 && (code == 0 || env <= code) {
+		return env
+	}
+	logOnce("env-raise-"+name+"="+raw, func() {
+		logEmit(logLevelWarn, "warn", name+"="+raw+" is ignored: an operator variable may only "+
+			"shorten the idle window, and the app's is "+idleEvictText(code)+". Turn it off or "+
+			"lengthen it in code with Live.withIdleEvict", nil)
+	})
+	return code
+}
+
+// idleEvictText renders an idle window for a log line ("off" for 0).
+func idleEvictText(d time.Duration) string {
+	if d == 0 {
+		return "off"
+	}
+	return d.String()
 }
 
 // resolveStoreKind — the session store backend name ("memory" / "sqlite" /

@@ -480,14 +480,10 @@ func newStreamHttpClient() *http.Client {
 	// (http_egress.go), as every outbound client.
 	tr := newSkyEgressTransport(func(t *http.Transport) {
 		t.Proxy = http.ProxyFromEnvironment
-		// SKY_HTTP_STREAM_HEADER_TIMEOUT overrides the time allowed for the
-		// initial transaction (connect + first response header). The 30s
-		// default is too short for a slow local LLM whose first token waits
-		// on a cold model load; raise it (e.g. "180s") for such backends.
-		// Matches the SKY_HTTP_CLIENT_TIMEOUT env pattern. It is an OUTBOUND
-		// client timeout, so the env may raise it; the inbound server
-		// timeouts (SKY_HTTP_READ_HEADER_TIMEOUT and its siblings) may only
-		// be shortened by the env (server_timeouts.go).
+		// SKY_HTTP_STREAM_HEADER_TIMEOUT may only SHORTEN the time allowed for
+		// the initial transaction (connect + first response header), 30s by
+		// default; 0, a negative and an unparsable value are refused
+		// (v0.33.0, httpEnvTimeout). No code builder sets it.
 		t.ResponseHeaderTimeout = httpEnvTimeout("SKY_HTTP_STREAM_HEADER_TIMEOUT", streamHeaderTimeout)
 		// DisableKeepAlives: prevents the chunked-transfer EOF
 		// from being deferred to keep-alive idle timeout. Without

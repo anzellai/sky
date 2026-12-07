@@ -107,7 +107,7 @@ is ignored and logged).
 | Who may frame the app | `App.withFrameAncestors [ … ]` (code only, `[]` is `'none'`) | none (`SKY_LIVE_FRAME_ANCESTORS` ignored) | `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` |
 | `X-Content-Type-Options`, `Referrer-Policy` | the app's own header wins | none | `nosniff`, `strict-origin-when-cross-origin` on every response |
 | HSTS | `App.withHsts` (`Std.Hsts`: `on`, `subdomains`). `Hsts.off` code only | strengthen-only: `SKY_HSTS=subdomains` adds `includeSubDomains`. `off` ignored | `max-age=31536000` on production responses over HTTPS |
-| Trusted proxies (who may name the client in `X-Forwarded-For`) | `App.withTrustedProxies [ cidr ]`, `App.withTrustedProxyHops n` (`Live.` / `Server.` too) | narrow-only: `SKY_TRUSTED_PROXIES`, `SKY_TRUSTED_PROXY_HOPS` (refused with no builder: the env alone trusts no peer; with a builder may only narrow; `0.0.0.0/0` and `::/0` refused) | none: the client is the peer. `X-Forwarded-Proto` is read from any peer |
+| Trusted proxies (who may name the client in `X-Forwarded-For`) | `App.withTrustedProxies [ cidr ]`, `App.withTrustedProxyHops n` (`Live.` / `Server.` too) | narrow-only: `SKY_TRUSTED_PROXIES`, `SKY_TRUSTED_PROXY_HOPS` (refused when the code opens no trust, that is no non-empty list and no hop count above 0; otherwise may only narrow, and env hops need a code hop count above 0; `0.0.0.0/0` and `::/0` refused) | none: the client is the peer. `X-Forwarded-Proto` is read from any peer |
 | Cross-site cookie request to `Server.api` / `App.api` | `Server.crossSitePost`, `App.crossSitePost` (per route, code only). `Middleware.withCors [ origin ]` lets a listed origin through on the route it wraps, and only there | none | a mutating request with a cookie and no `Authorization` must come from the app's origin, else 403 before the body is read |
 | Global CSRF middleware | `Sky.Config.withCsrf False` (code only) | strengthen-only: `SKY_CSRF=on`. `off` and `[security] csrf` ignored | on |
 | Public origin | none | `SKY_PUBLIC_URL` (one exact https origin, else refused) | the request's own origin |
@@ -138,12 +138,15 @@ is ignored and logged).
 | Live sessions in the memory store | `App.withMaxSessions` / `Live.withMaxSessions` | none | 100,000. Sessions idle for 60 s with no stream go first, then 503 |
 | Rate-limit keys | none | none | the client address, at most 100 000 keys per limiter. Global only behind an untrusted private proxy |
 | Server timeouts (`Server.listen` and a `web:app` backend: all four; the Sky.Live listener: header and idle) | `App.withServerTimeouts { readHeader, read, write, idle }` in ms, each 1000 or more (`Live.` / `Server.` too) | lower-only: `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_`, `_WRITE_`, `_IDLE_` (a value longer than the code-or-default one refused, 0 refused, 1 s floor) | 10 s, 30 s, 30 s, 120 s |
+| Outbound HTTP timeout | `Http.withTimeout ms` per request | lower-only: `SKY_HTTP_CLIENT_TIMEOUT`, `SKY_HTTP_STREAM_HEADER_TIMEOUT` (the stream's first-header wait has no builder; a longer value, `0` and a negative value refused) | 30 s |
 | Decompressed output (`gunzip`, `zstdDecompress`) | `Compression.gunzipWith { maxBytes }` | none | 64 MiB (`TooLarge`, domain `"compression"`) |
 
 ### Sessions, cookies and the console
 
 | Setting | Builder | Env fallback | Default |
 |---|---|---|---|
+| Sky.Live session TTL (and the CSRF window) | `Live.withTtl`, the `ttl` field of `App.withConfig (WebConfig …)` | lower-only: `SKY_LIVE_TTL` (a longer value, `0` and an unparsable value refused) | 30 min |
+| Sky.Live idle window (memory cache of a durable store) | `Live.withIdleEvict` (`"off"` is code only) | lower-only: `SKY_LIVE_IDLE_EVICT` (`0` / `off` and a longer window refused) | 5 min |
 | Session transport | `App.withSessionTransport`, `Live.withSessionTransport` (code only) | none (`SKY_LIVE_SESSION_TRANSPORT` ignored) | cookie |
 | Sky.Spa session cookie | `App.withSessionLifetime` | lower-only: `SKY_SPA_SESSION_LIFETIME` (it may only shorten the builder or the default) | `__Host-sky_spa` over HTTPS (the plain `sky_spa` is refused there), `sky_spa` over HTTP. 30 days |
 | Sky.Spa session key | none | `SKY_SPA_SESSION_SECRET` (32 bytes or more) | production refuses to start without it. The development key is refused with no `ENV` on a bind off loopback |

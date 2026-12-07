@@ -193,7 +193,7 @@ the question most often asked by users coming from Elm or React.
 |-------|------------------|--------------------|
 | First request from a browser with no session cookie | ✅ yes | Fresh Model, first render |
 | Browser reload while session is alive (session cookie present, TTL not expired, store entry intact) | ❌ no | Existing Model restored from session store, view re-renders |
-| Reload after TTL expiry (`SKY_LIVE_TTL`, default `30m`) | ✅ yes | Fresh Model |
+| Reload after TTL expiry (`Live.withTtl`, default `30m`; `SKY_LIVE_TTL` may only shorten it) | ✅ yes | Fresh Model |
 | Reload after the session store evicted the row (e.g. server restart with `memory` store, manual DB wipe) | ✅ yes | Fresh Model |
 | User opens the same URL in a second browser / incognito window | ✅ yes (for the new session) | Each browser gets its own Model |
 | Sky-nav link click (`<a sky-nav>`) | ❌ no | Same Model, new page routed via `update` |

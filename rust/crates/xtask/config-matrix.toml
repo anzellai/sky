@@ -89,7 +89,7 @@ probe_key     = "sqlite"
 field_after   = "ttl="
 field_until   = ",)"
 expect_unset  = "30m0s"
-set_env       = "37m"
+set_env       = "27m"
 set_toml      = "38m"
 set_builder   = "41m"
 builder_reaches_runtime = true
@@ -125,7 +125,7 @@ probe_key     = "sqlite"
 field_after   = "idleEvict="
 field_until   = ",)"
 expect_unset  = "5m0s"
-set_env       = "6m"
+set_env       = "4m"
 set_builder   = "11m"
 builder_reaches_runtime = true
 note = "In NEITHER census list — no `sky.toml` key accepts it and the prologue seeds no suffix for it, so it is env-and-builder only and `config-surface` cannot see it at all. It is in the matrix because §1.8 names it alongside `withTtl` as sharing `parseTTL`'s env-first order, and it is the control that shows the order is not the cause: same helper, live builder, because nothing seeds `LIVE_IDLE_EVICT`."
@@ -293,3 +293,86 @@ from   = "cfgmx_builder.db"
 to     = "cfgmx_env.db"
 reason = "The three-layer form of the row above, and it moves for the same reason and only that reason: the operator's environment now outranks the builder. The toml arm is inert in this cell either way — it was already losing to both — so this cell is not independent evidence, and is listed separately only because the gate compares cells rather than settings and an unlisted cell is the failure the whole sequence exists to prevent."
 commit = "935c68e1"
+
+# ## v0.33.0 — the operator may only shorten the session TTL and idle window
+#
+# `SKY_LIVE_TTL` and `SKY_LIVE_IDLE_EVICT` are security settings: a longer
+# session keeps a stolen cookie and its CSRF token valid for longer. Since
+# v0.33.0 the code's value (the builder, a Sky.Config value, the seeded
+# sky.toml or compiler default) is the ceiling and the operator's value is
+# taken only when it is shorter (resolveTTL / resolveIdleEvict in
+# runtime-go/rt/live_config_precedence.go). The old env sentinels (37m, 6m)
+# are longer than the defaults (30m, 5m), so under the new rule the env arm
+# would observe the default and say nothing about which layer won. The env
+# sentinels are now 27m and 4m, shorter than every other arm, so each env cell
+# still shows the env winning, and the rows below record the move.
+
+[[default-changed]]
+cell   = "live.idleEvict/env"
+from   = "6m0s"
+to     = "4m0s"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "live.idleEvict/env+builder"
+from   = "6m0s"
+to     = "4m0s"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "live.ttl/env"
+from   = "37m0s"
+to     = "27m0s"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "live.ttl/env+builder"
+from   = "37m0s"
+to     = "27m0s"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "live.ttl/env+toml"
+from   = "37m0s"
+to     = "27m0s"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "live.ttl/env+toml+builder"
+from   = "37m0s"
+to     = "27m0s"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "console_subapp_store/base/env"
+from   = "memory (ttl=37m0s)"
+to     = "memory (ttl=27m0s)"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "console_subapp_store/builder/env"
+from   = "memory (ttl=37m0s)"
+to     = "memory (ttl=27m0s)"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "console_subapp_store/toml/env"
+from   = "memory (ttl=37m0s)"
+to     = "memory (ttl=27m0s)"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"
+
+[[default-changed]]
+cell   = "console_subapp_store/toml_builder/env"
+from   = "memory (ttl=37m0s)"
+to     = "memory (ttl=27m0s)"
+reason = "v0.33.0: the operator's LIVE_TTL / LIVE_IDLE_EVICT may only shorten the code's value, so the env sentinel moved from a value longer than the default (37m / 6m) to one shorter than every arm (27m / 4m). The env still wins in this cell; the observed value is the new sentinel. A longer operator value is refused and logged (TestTTL_OperatorEnvMayOnlyShorten, TestIdleEvict_OperatorMayOnlyShorten)."
+commit = "v0.33.0"

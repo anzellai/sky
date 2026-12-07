@@ -312,7 +312,7 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 205,
+    "documented_names": 206,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 21,
     "read_without_doc": 24,

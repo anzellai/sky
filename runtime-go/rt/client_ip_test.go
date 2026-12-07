@@ -6,6 +6,7 @@ package rt
 // client-address rule, the joined header lists and the bounded rate limiters.
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -116,10 +117,11 @@ func TestResolveProxyTrust_EnvOnlyNarrowsCode(t *testing.T) {
 	if len(tr.nets) != 1 || tr.hops != 1 || tr.source != "code, narrowed by env" {
 		t.Errorf("env list under a code hop count should narrow it, got %s", tr.describe())
 	}
-	// A code list alone skips every listed hop; an env hop count caps that.
+	// Env hops need a code hop count above 0: under a code list alone they
+	// are refused (one rule, TestResolveProxyTrust_EnvNeverWidensTheCode).
 	tr = resolveProxyTrust([]string{"10.0.0.0/8"}, true, 0, false, "", "1")
-	if tr.hops != 1 || len(tr.nets) != 1 {
-		t.Errorf("env hops under a code list should cap the skipped hops, got %s", tr.describe())
+	if tr.hops != 0 || len(tr.nets) != 1 || len(tr.refused) != 1 {
+		t.Errorf("env hops under a code list alone should be refused, got %s %v", tr.describe(), tr.refused)
 	}
 	// Env lowers the code's hops.
 	tr = resolveProxyTrust(nil, false, 2, true, "", "1")
@@ -378,5 +380,91 @@ func TestRateLimitKeyGroupsIPv6ByPrefix64(t *testing.T) {
 	}
 	if allowed != 3 {
 		t.Fatalf("rotating addresses inside one /64 should share a bucket of 3, %d were allowed", allowed)
+	}
+}
+
+// One rule for the env (v0.33.0): the code opens trust only with a non-empty
+// list or a hop count above 0. When it opens nothing, every env value is
+// refused. When it opens trust, the env may only narrow it, and env hops need
+// a code hop count above 0. Every combination is checked: the trusted set is
+// never wider than the code's own.
+func TestResolveProxyTrust_EnvNeverWidensTheCode(t *testing.T) {
+	type codeList struct {
+		name string
+		list []string
+		set  bool
+	}
+	type codeHops struct {
+		name string
+		n    int
+		set  bool
+	}
+	lists := []codeList{{"absent", nil, false}, {"empty", []string{}, true}, {"10/8", []string{"10.0.0.0/8"}, true}}
+	hopsAll := []codeHops{{"absent", 0, false}, {"0", 0, true}, {"2", 2, true}}
+	envLists := []string{"", "10.1.0.0/16", "192.168.0.0/16", "10.1.0.0/16,192.168.0.0/16", "nonsense"}
+	envHopsAll := []string{"", "0", "1", "5"}
+	peers := []string{"10.1.2.3", "10.200.0.1", "192.168.1.1", "8.8.8.8"}
+	for _, cl := range lists {
+		for _, ch := range hopsAll {
+			code := resolveProxyTrust(cl.list, cl.set, ch.n, ch.set, "", "")
+			codeOpens := len(cl.list) > 0 || ch.n > 0
+			for _, el := range envLists {
+				for _, eh := range envHopsAll {
+					name := "code list " + cl.name + ", code hops " + ch.name + ", env list " + strconv.Quote(el) + ", env hops " + strconv.Quote(eh)
+					got := resolveProxyTrust(cl.list, cl.set, ch.n, ch.set, el, eh)
+					for _, p := range peers {
+						ip := net.ParseIP(p)
+						if got.configured() && got.trusts(ip) && !(code.configured() && code.trusts(ip)) {
+							t.Errorf("%s: trusts %s, which the code does not (%s)", name, p, got.describe())
+						}
+						// The client a spoofing peer could name: never one the
+						// code alone would not give.
+						xff := []string{"6.6.6.6, 10.9.9.9"}
+						if a, b := resolveClientIP(got, p+":1", xff, ""), resolveClientIP(code, p+":1", xff, ""); a != b && a != peerIPString(p+":1") {
+							if !(code.configured() && code.trusts(ip)) {
+								t.Errorf("%s: peer %s names client %s, the code alone gives %s", name, p, a, b)
+							}
+						}
+					}
+					if code.hops == 0 && got.hops != 0 {
+						t.Errorf("%s: env hops %d where the code has none", name, got.hops)
+					}
+					if code.hops > 0 && got.hops > code.hops {
+						t.Errorf("%s: hops %d above the code's %d", name, got.hops, code.hops)
+					}
+					if !codeOpens {
+						if got.configured() {
+							t.Errorf("%s: the code opens nothing, yet %s", name, got.describe())
+						}
+						want := 0
+						if el != "" {
+							want++
+						}
+						if eh != "" {
+							want++
+						}
+						if len(got.refused) != want {
+							t.Errorf("%s: want %d refusals, got %v", name, want, got.refused)
+						}
+						for _, r := range got.refused {
+							if !strings.Contains(r, "App.withTrustedProx") {
+								t.Errorf("%s: refusal %q does not name the builder", name, r)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// The two reported repros.
+	if tr := resolveProxyTrust(nil, false, 0, true, "10.0.0.0/8", ""); tr.configured() {
+		t.Errorf("withTrustedProxyHops 0 + SKY_TRUSTED_PROXIES: %s", tr.describe())
+	}
+	tr := resolveProxyTrust([]string{}, true, 0, false, "", "1")
+	if tr.configured() {
+		t.Errorf("withTrustedProxies [] + SKY_TRUSTED_PROXY_HOPS=1: %s", tr.describe())
+	}
+	if got := resolveClientIP(tr, "8.8.8.8:1", []string{"6.6.6.6"}, ""); got != "8.8.8.8" {
+		t.Errorf("withTrustedProxies [] + SKY_TRUSTED_PROXY_HOPS=1: client %s, want the peer", got)
 	}
 }

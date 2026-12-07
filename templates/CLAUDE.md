@@ -127,7 +127,9 @@ read, write, idle }` (milliseconds, for a handler that needs a longer
 timeout), and for a `web:app` server `withSession`. An env var may only make
 a setting stricter: `SKY_HTTP_*_TIMEOUT` may only shorten a timeout, and
 `SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` only narrow the proxies the
-code names (alone they are refused). Do not look for a
+code names (alone they are refused), and `SKY_LIVE_TTL`, `SKY_LIVE_IDLE_EVICT`
+and `SKY_HTTP_CLIENT_TIMEOUT` may only shorten. A longer session is the
+`ttl` field of `App.withConfig (WebConfig …)`; a longer outbound timeout is `Http.withTimeout`. Do not look for a
 `sky.toml` key: there is none. Do not add `withRpcErrorDetail` to a production
 build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
 Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".

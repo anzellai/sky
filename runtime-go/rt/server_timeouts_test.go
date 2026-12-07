@@ -160,3 +160,49 @@ func startServerForTimeouts(t *testing.T) *http.Server {
 	t.Cleanup(func() { _ = srv.Close(); wg.Wait() })
 	return srv
 }
+
+// The outbound timeouts follow the same rule (v0.33.0): "0" no longer turns
+// SKY_HTTP_CLIENT_TIMEOUT or SKY_HTTP_STREAM_HEADER_TIMEOUT off, a negative
+// or unparsable value is refused, and the env may only shorten the code value
+// (Http.withTimeout) or the default.
+func TestOutboundTimeouts_EnvOnlyShortens(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		want time.Duration
+	}{
+		{"", 30 * time.Second},
+		{"0", 30 * time.Second},
+		{"-1s", 30 * time.Second},
+		{"soon", 30 * time.Second},
+		{"180s", 30 * time.Second},
+		{"10s", 10 * time.Second},
+	} {
+		t.Setenv("SKY_HTTP_CLIENT_TIMEOUT", c.env)
+		if got := skyHTTPClientTimeout(); got != c.want {
+			t.Errorf("SKY_HTTP_CLIENT_TIMEOUT=%q: %v, want %v", c.env, got, c.want)
+		}
+		t.Setenv("SKY_HTTP_STREAM_HEADER_TIMEOUT", c.env)
+		if got := httpEnvTimeout("SKY_HTTP_STREAM_HEADER_TIMEOUT", streamHeaderTimeout); got != c.want {
+			t.Errorf("SKY_HTTP_STREAM_HEADER_TIMEOUT=%q: %v, want %v", c.env, got, c.want)
+		}
+	}
+
+	// Http.withTimeout is the code value: the env may only shorten it.
+	for _, c := range []struct {
+		env  string
+		ms   int
+		want time.Duration
+	}{
+		{"", 60000, time.Minute},
+		{"90s", 60000, time.Minute},
+		{"10s", 60000, 10 * time.Second},
+		{"0", 60000, time.Minute},
+		{"", 0, 0},                   // withTimeout 0: no timeout, as the code chose
+		{"10s", 0, 10 * time.Second}, // the env may still set a shorter one
+	} {
+		t.Setenv("SKY_HTTP_CLIENT_TIMEOUT", c.env)
+		if got := httpClientFor(c.ms, true, 10).Timeout; got != c.want {
+			t.Errorf("withTimeout %d, SKY_HTTP_CLIENT_TIMEOUT=%q: %v, want %v", c.ms, c.env, got, c.want)
+		}
+	}
+}

@@ -45,7 +45,7 @@ Technical reference for how Sky.Live dispatches events, renders, and diffs. For 
 **Header session transport (no cookies).** An app that opts in (`App.withSessionTransport HeaderToken` or `Live.withSessionTransport "header"`, code only since v0.33.0) carries the session in the `X-Sky-Session` header instead of a cookie. See [Sessions without cookies](#sessions-without-cookies-the-header-transport) below.
 
 4. **Cmd dispatch** — if `update` returned a non-none `cmd`, server spawns a goroutine per command. Each goroutine holds the session lock only to apply the resulting `Msg`, not while the task runs — so long-running HTTP requests don't block other events.
-5. **TTL expiry** — sessions expire after `[live] ttl` seconds of inactivity. The store sweeps expired rows periodically. A request from the client and the heartbeat of an open SSE stream are activity. A model change the server makes on its own (a `Sub.every` tick, a topic message, a `Cmd.perform` result) is not. The heartbeat runs every 15 s, or every third of the TTL when the TTL is shorter than 45 s, so an open tab keeps its session alive whatever the TTL.
+5. **TTL expiry** — sessions expire after the session TTL of inactivity (`Live.withTtl` or the `ttl` field of `App.withConfig (WebConfig …)`, else `[live] ttl`, else 30 minutes). Since v0.33.0 the operator's `SKY_LIVE_TTL` may only shorten it: a longer value is refused and logged, because a longer session keeps a stolen cookie and its CSRF token valid for longer. `SKY_LIVE_IDLE_EVICT` may likewise only shorten the idle window (`Live.withIdleEvict`). The store sweeps expired rows periodically. A request from the client and the heartbeat of an open SSE stream are activity. A model change the server makes on its own (a `Sub.every` tick, a topic message, a `Cmd.perform` result) is not. The heartbeat runs every 15 s, or every third of the TTL when the TTL is shorter than 45 s, so an open tab keeps its session alive whatever the TTL.
 
 ## Runtime location
 
@@ -693,7 +693,8 @@ Commands (`Cmd.perform`) run their `Task` outside the session lock, then re-acqu
   `Sky.Http.Middleware.withRateLimit key capacity refillPerSecond` is a token
   bucket per client address, on a route you wrap yourself. The address is
   `Server.clientIp`: the peer that connected, or, behind a trusted proxy
-  (`App.withTrustedProxies`; `SKY_TRUSTED_PROXIES` may only narrow it), the rightmost
+  (`App.withTrustedProxies`; `SKY_TRUSTED_PROXIES` may only narrow it and is
+  refused when the code opens no trust), the rightmost
   `X-Forwarded-For` hop the proxy did not add. A client cannot choose it with
   a header of its own. Bursts of `/_rpc` and `App.api` requests are bounded
   with `App.withAdmission` (`Std.Admission`).

@@ -413,7 +413,7 @@ Each security setting is a builder in code (v0.33.0). No setting has a
 | `App.withMaxBody bytes` | The largest request body: 1 MiB by default for an `App.api` route or a form post, 3,000,000 bytes for a Sky.Spa RPC (which it can raise, never lower). A larger one gets `413`. `SKY_MAX_BODY_BYTES` may only lower it. |
 | `App.withMaxUpload bytes` | The largest upload (a file in a Msg or a multipart form). Default 25 MiB for a Sky.Spa upload Msg. `SKY_MAX_UPLOAD_BYTES` may only lower it. |
 | `App.withTrustedProxies [ "10.0.0.0/8" ]` | The proxies (IP or CIDR) whose `X-Forwarded-For` / `X-Real-Ip` name the client (`Server.clientIp`). Other peers' headers are ignored. `0.0.0.0/0` and `::/0` are refused. `SKY_TRUSTED_PROXIES` may only narrow it, and without this builder or `withTrustedProxyHops` it is refused. |
-| `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range (Cloud Run: 1). `SKY_TRUSTED_PROXY_HOPS` may only lower it, and without this builder or `withTrustedProxies` it is refused. |
+| `App.withTrustedProxyHops n` | The number of proxies in front, for a platform with no fixed proxy range (Cloud Run: 1). `SKY_TRUSTED_PROXY_HOPS` may only lower it, and is refused unless this builder sets a count above 0. `withTrustedProxies []` and `withTrustedProxyHops 0` trust no peer, and then every proxy variable is refused. |
 | `App.withHsts (Hsts.on 31536000)` | `Strict-Transport-Security` on production responses over HTTPS. Default without it: `max-age=31536000`. `Hsts.off` (code only) sends none. `SKY_HSTS=subdomains` adds `includeSubDomains`. |
 | `App.withCsp Csp.policy` | `Content-Security-Policy` (`Std.Csp`: `policy` is strict and is sent by default, in every mode; `allowImages`, `allowFrames`, `allowScripts`, `allowStyles`, `allowFonts`, `allowConnect`, `allowFormAction` add sources; `off` sends none, code only). |
 | `App.withFrameAncestors [ "'self'" ]` | Who may show the app in a frame (default `'self'`). `[]` allows no frame. Another origin also makes the session cookies `SameSite=None`. Code only. |
@@ -570,7 +570,8 @@ app =
   (`web:app` and the other Sky.Spa targets): the signed token's lifetime and the
   `Max-Age` of its `sky_spa` cookie. The default is 30 days, and
   `SKY_SPA_SESSION_LIFETIME` may only shorten it. Sky.Live keeps its session on the
-  server and ignores it (its length is `Live.withTtl` / `SKY_LIVE_TTL`).
+  server and ignores it (its length is `Live.withTtl`; `SKY_LIVE_TTL` may only
+  shorten it).
 - `withPersistExclude fields` names model fields that never come back from an
   earlier page: values the server owns, such as site settings or a feature
   flag. On a client target they are left out of the model kept in

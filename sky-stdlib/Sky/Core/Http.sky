@@ -231,7 +231,9 @@ allowPrivate req =
 
 
 -- | `withTimeout ms req` — replace the per-request timeout
--- (milliseconds).  Pass `0` to disable.
+-- (milliseconds), default 30000. Pass `0` for no timeout. Set a longer one
+-- here for a slow upstream: the operator's `SKY_HTTP_CLIENT_TIMEOUT` may only
+-- shorten it (v0.33.0), and never turns it off.
 withTimeout : Int -> HttpRequest -> HttpRequest
 withTimeout ms req =
     { req | timeout = ms }

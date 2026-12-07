@@ -62,6 +62,12 @@ type entry struct {
 var (
 	mu    sync.RWMutex
 	table = map[string]entry{}
+	// shadowed keeps a [Seeded] default that [SetDefault] did not set because
+	// the operator's value was already there. [Lookup] never returns it (the
+	// operator's value wins); [SeededValue] does, so a setting the operator
+	// may only make STRICTER (the Sky.Live session TTL) can still read its
+	// ceiling from sky.toml when the operator also set the variable.
+	shadowed = map[string]string{}
 )
 
 // Lookup is the in-process view of an environment variable: the operator's
@@ -107,6 +113,13 @@ func Set(name, value string, src Source) {
 // relies on (sky.toml values are seeded before the compiler's fallbacks).
 func SetDefault(name, value string, src Source) bool {
 	if _, ok := os.LookupEnv(name); ok {
+		if src == Seeded {
+			mu.Lock()
+			if _, had := shadowed[name]; !had {
+				shadowed[name] = value
+			}
+			mu.Unlock()
+		}
 		return false
 	}
 	mu.Lock()
@@ -137,6 +150,9 @@ func Clear(name string, src Source) {
 	if e, ok := table[name]; ok && e.source == src {
 		delete(table, name)
 	}
+	if src == Seeded {
+		delete(shadowed, name)
+	}
 	mu.Unlock()
 }
 
@@ -144,7 +160,21 @@ func Clear(name string, src Source) {
 func Delete(name string) {
 	mu.Lock()
 	delete(table, name)
+	delete(shadowed, name)
 	mu.Unlock()
+}
+
+// SeededValue returns the [Seeded] default recorded for name, whether or not
+// an operator value hides it: the table entry, else the default [SetDefault]
+// kept aside because the operator had already set the variable.
+func SeededValue(name string) (string, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	if e, ok := table[name]; ok && e.source == Seeded {
+		return e.value, true
+	}
+	v, ok := shadowed[name]
+	return v, ok
 }
 
 // AppliedValue returns the value a `Sky.Config.withX` builder recorded for

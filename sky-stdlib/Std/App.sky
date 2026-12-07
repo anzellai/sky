@@ -1200,8 +1200,8 @@ withSessionTransport transport (App a) =
 -- The build reads the argument and sets it in the generated backend at boot,
 -- so the argument must be a value the backend can compute (a literal or a
 -- top-level constant). Sky.Live (`web`, `tablet`) keeps its session on the
--- server and sets its length with the session TTL (`Live.withTtl` /
--- `SKY_LIVE_TTL`); it ignores this builder.
+-- server and sets its length with the session TTL (`Live.withTtl`, which
+-- `SKY_LIVE_TTL` may only shorten); it ignores this builder.
 withSessionLifetime : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
 withSessionLifetime _ appVal =
     appVal
@@ -1540,7 +1540,7 @@ withEventRate rate appVal =
 -- no session is idle, the new visitor is refused with `503` and a
 -- `Retry-After`. A visitor who has a session is never refused. The limit
 -- holds for the memory session store; a database store keeps its sessions in
--- the database (`withIdleEvict` bounds its memory).
+-- the database (the `WebConfig` `idleEvict` field bounds its memory).
 --
 --     app |> App.withMaxSessions 10000
 withMaxSessions : Int -> App fallback seed page model msg key -> App fallback seed page model msg key

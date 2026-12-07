@@ -659,8 +659,11 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   a proxy: `App.withTrustedProxies [ "10.0.0.0/8" ]` (or
   `withTrustedProxyHops 1` on Cloud Run), else `X-Forwarded-For` is ignored
   and every client has the proxy's address (`SKY_TRUSTED_PROXIES` /
-  `SKY_TRUSTED_PROXY_HOPS` may only narrow the builder, and alone are
-  refused). HSTS (`max-age=31536000`) is on
+  `SKY_TRUSTED_PROXY_HOPS` may only narrow the builder, and are refused when
+  the code opens no trust: no non-empty list and no hop count above 0).
+  Session length is code: the `ttl` field of `App.withConfig (WebConfig …)` or `Live.withTtl`; `SKY_LIVE_TTL` and
+  `SKY_LIVE_IDLE_EVICT` may only shorten it. A slow upstream gets a longer
+  `Http.withTimeout`; `SKY_HTTP_CLIENT_TIMEOUT` may only shorten it. HSTS (`max-age=31536000`) is on
   for production responses over HTTPS; `App.withHsts` changes it (`Std.Hsts`:
   `on`, `subdomains`, `off`, the last code only).
   Limits: `withMaxBody`, `withMaxUpload`, `withEventRate { perSecond, burst }`,

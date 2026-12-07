@@ -41,9 +41,9 @@ func skyHTTPClient() *http.Client { StackGuard(); return skyHTTPClientOnce() }
 // skyHTTPClientTimeout — the whole-request deadline for outbound HTTP,
 // resolved from the environment at the moment it is asked for.
 func skyHTTPClientTimeout() time.Duration {
-	// 30s default; overridable via SKY_HTTP_CLIENT_TIMEOUT (e.g. "180s",
-	// "5m", or "0" to disable). Apps that call slow upstreams — LLM APIs
-	// especially — routinely need more than 30s.
+	// 30s default. SKY_HTTP_CLIENT_TIMEOUT may only shorten it (v0.33.0;
+	// "0" no longer turns it off). A request to a slow upstream (an LLM API)
+	// sets a longer one in code with Http.withTimeout.
 	return httpEnvTimeout("SKY_HTTP_CLIENT_TIMEOUT", 30*time.Second)
 }
 
@@ -301,14 +301,16 @@ func httpDeadlinePassed(op string) any {
 
 // httpClientFor returns a *http.Client that honours per-request
 // overrides on top of the shared skyHttpClient transport. timeoutMs<0
-// inherits the env default; ==0 disables. followRedirects=false
-// returns the first response (resp.Body must still be read & closed).
+// inherits the default; ==0 is no timeout; >0 is the code's timeout
+// (Http.withTimeout). SKY_HTTP_CLIENT_TIMEOUT may only shorten the code's
+// value (v0.33.0, httpEnvTimeout). followRedirects=false returns the first
+// response (resp.Body must still be read & closed).
 func httpClientFor(timeoutMs int, followRedirects bool, maxRedirects int) *http.Client {
 	timeout := skyHTTPClient().Timeout
 	if timeoutMs == 0 {
-		timeout = 0
+		timeout = httpEnvTimeout("SKY_HTTP_CLIENT_TIMEOUT", 0)
 	} else if timeoutMs > 0 {
-		timeout = time.Duration(timeoutMs) * time.Millisecond
+		timeout = httpEnvTimeout("SKY_HTTP_CLIENT_TIMEOUT", time.Duration(timeoutMs)*time.Millisecond)
 	}
 	return newSkyClient(skyClientOptions{
 		Transport:    skyHTTPClient().Transport,

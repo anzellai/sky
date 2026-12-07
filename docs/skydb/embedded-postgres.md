@@ -1408,7 +1408,8 @@ Three things that bite, in the order they bite:
    does not get one. "I lost everything" is the failure mode of exactly this
    setup, and it is not one the tooling currently prevents.
 2. **Idle sessions evict after 5 minutes** (`defaultIdleEvict`, disableable
-   with `SKY_LIVE_IDLE_EVICT=0`). Active SSE-connected sessions do not evict and
+   in code with `Live.withIdleEvict "off"`; since v0.33.0 `SKY_LIVE_IDLE_EVICT`
+   may only shorten it). Active SSE-connected sessions do not evict and
    there is **no hard count or byte cap**. For typical Models that is ~10 MB at
    200 concurrent and irrelevant; an app whose Model carries a large list or a
    cached dataset is the one way many active sessions exhaust a small host.

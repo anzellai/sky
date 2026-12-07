@@ -342,9 +342,10 @@ withStorePath =
 
 -- | Session TTL ("30m" / "24h" / bare seconds).
 --
--- Same precedence order as `withPort`: operator env `SKY_LIVE_TTL` (shell or
--- `.env`) → this call → `[live] ttl` in `sky.toml` → 30 minutes. An empty or
--- unparseable value at one layer falls through to the next.
+-- This call → `[live] ttl` in `sky.toml` → 30 minutes. The CSRF cookie's
+-- window follows it. The operator's `SKY_LIVE_TTL` (shell or `.env`) may only
+-- shorten it (v0.33.0): a longer value, or one that is not a positive
+-- duration, is refused and logged, and this value stays.
 withTtl : String -> AppConfig model msg -> AppConfig model msg
 withTtl =
     Ffi.kernel "Live_withTtl"
@@ -352,8 +353,9 @@ withTtl =
 
 -- | Tiered-session-cache idle-evict window ("5m" / "0"/"off" to disable).
 --
--- Same precedence order as `withPort`: operator env `SKY_LIVE_IDLE_EVICT`
--- (shell or `.env`) → this call → 5 minutes.
+-- This call → 5 minutes. The operator's `SKY_LIVE_IDLE_EVICT` may only
+-- shorten it (v0.33.0): `0` / `off` and a longer window are refused and
+-- logged; turning the cache off is this call only.
 -- On a durable store (sqlite / postgres / redis)
 -- a session with no active SSE that's been idle this long drops its live
 -- pointer from RAM while its blob stays on disk to the full TTL, resurrecting

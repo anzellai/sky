@@ -9613,11 +9613,10 @@ func mapToStringMap(m reflect.Value) map[string]string {
 }
 
 // HTTP server safety limits — the DEFAULTS. They exist to prevent
-// trivial resource-exhaustion DoS. The four timeouts are each
-// overridable via env (see httpEnvTimeout) so an app with
-// legitimately long-running handlers (LLM proxying, large
-// downloads, streaming) can extend or disable them without a
-// per-handler workaround.
+// trivial resource-exhaustion DoS. An app with legitimately long-running
+// handlers (LLM proxying, large downloads) sets longer timeouts in code with
+// App.withServerTimeouts. The SKY_HTTP_*_TIMEOUT env may only SHORTEN them,
+// and can never turn one off (server_timeouts.go).
 const (
 	serverReadHeaderTimeout = 10 * time.Second
 	serverReadTimeout       = 30 * time.Second
@@ -9626,19 +9625,6 @@ const (
 	serverMaxHeaderBytes    = 1 << 20 // 1 MiB
 	serverMaxBodyBytes      = 1 << 25 // 32 MiB; users can override per-handler
 )
-
-// httpEnvTimeout reads a Go duration from env var `key` (e.g.
-// "45s", "5m", "2h", or "0" to disable that timeout entirely).
-// Unset or unparseable → `def`. Shared by the HTTP server timeouts
-// and the HTTP client timeout so timeout config is uniform.
-func httpEnvTimeout(key string, def time.Duration) time.Duration {
-	if v := procenv.Getenv(key); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
-			return d
-		}
-	}
-	return def
-}
 
 // colonToMuxPattern translates Sky's documented `:name` path-parameter
 // syntax into Go 1.22+ ServeMux's `{name}` wildcard syntax, returning the

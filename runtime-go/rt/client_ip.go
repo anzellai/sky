@@ -26,18 +26,21 @@ package rt
 // (`Live.withTrustedProxies` / `Server.withTrustedProxies` are the same
 // settings.) The operator's `SKY_TRUSTED_PROXIES` (comma list) and
 // `SKY_TRUSTED_PROXY_HOPS` may only NARROW what the code opened; alone they
-// open nothing:
+// open nothing. One rule covers every combination:
 //
-//   - With neither builder, both variables are refused (named in the start-up
-//     report, with the builder to use) and no peer is trusted. Before v0.33.0
-//     `SKY_TRUSTED_PROXIES=10.0.0.0/8` alone let any peer in 10/8 name the
-//     client.
-//   - An env entry must lie inside the code's list; one outside it is
-//     refused. Under a code hop count with no list (which trusts every peer
-//     as the first proxy), an env list narrows that to the listed peers.
-//   - The env hop count may only lower the code's. Under a code list with no
-//     hop count (which skips every listed hop), an env hop count caps the
-//     hops skipped.
+//   - The code opens trust only with a non-empty list or a hop count above 0.
+//     `withTrustedProxies []` and `withTrustedProxyHops 0` open nothing.
+//   - When the code opens nothing, both variables are refused (named in the
+//     start-up report, with the builder to use) and no peer is trusted.
+//     Before v0.33.0 `SKY_TRUSTED_PROXIES=10.0.0.0/8` alone let any peer in
+//     10/8 name the client.
+//   - When the code opens trust, an env list must lie inside the code's list
+//     (an entry outside it is refused); under a code hop count with no list
+//     (which trusts every peer as the first proxy), an env list narrows that
+//     to the listed peers. An env list whose every entry is refused trusts
+//     nothing.
+//   - Env hops may only lower a code hop count above 0; with no such count
+//     they are refused.
 //   - `0.0.0.0/0` and `::/0` (trust every peer) are refused in code and env.
 //
 // The resolved set is printed in the start-up report.
@@ -153,9 +156,16 @@ func netWithin(inner, outer *net.IPNet) bool {
 }
 
 // resolveProxyTrust applies the precedence code > env (narrow only) > none.
-// The env alone opens nothing: with neither builder it is refused.
-// codeList / codeHops come from the builders (codeListSet / codeHopsSet say
-// whether the builder was called); envList / envHops are the raw env values.
+//
+// One rule decides every combination. The code OPENS trust only with a
+// non-empty list or a hop count above 0 (`withTrustedProxies []` and
+// `withTrustedProxyHops 0` open nothing). When the code opens nothing, every
+// env value is refused, naming the builder. When it opens trust, the env may
+// only narrow it: an env list must lie inside the code's list (under a hop
+// count with no list, which trusts every peer as the first proxy, any list
+// narrows it), and env hops may only lower a code hop count above 0 (with no
+// such count they are refused). An env list whose every entry is refused
+// trusts nothing.
 func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHopsSet bool, envList, envHops string) proxyTrust {
 	var t proxyTrust
 	var codeNets []*net.IPNet
@@ -169,90 +179,84 @@ func resolveProxyTrust(codeList []string, codeListSet bool, codeHops int, codeHo
 			codeNets = append(codeNets, n)
 		}
 	}
-	codeSet := codeListSet || codeHopsSet
-	var envNets []*net.IPNet
-	envListSet := strings.TrimSpace(envList) != ""
-	if envListSet && !codeSet {
-		// The env may only narrow what the code opened; alone it opens
-		// nothing.
-		t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+strconv.Quote(strings.TrimSpace(envList))+
-			": refused, the app names no trusted proxies (the env may only narrow them; "+
-			"name the proxies in code with App.withTrustedProxies)")
-		envList, envListSet = "", false
+	if !codeHopsSet || codeHops < 0 {
+		codeHops = 0
 	}
-	for _, e := range strings.Split(envList, ",") {
-		n, why := parseTrustEntry(e)
-		if why != "" {
-			t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+why)
-			continue
-		}
-		if n == nil {
-			continue
-		}
-		if codeListSet {
-			inside := false
-			for _, c := range codeNets {
-				if netWithin(n, c) {
-					inside = true
-					break
-				}
-			}
-			if !inside {
-				t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+n.String()+
-					": outside the proxies the code names (the env may only narrow App.withTrustedProxies)")
-				continue
-			}
-		}
-		envNets = append(envNets, n)
+	listOpens := len(codeNets) > 0
+	hopsOpen := codeHops > 0
+	codeOpens := listOpens || hopsOpen
+	if codeOpens {
+		t.nets, t.hops, t.source = codeNets, codeHops, "code"
 	}
 	narrowed := false
-	switch {
-	case codeListSet && envListSet:
-		// The env narrows the code's set; an env list whose every entry was
-		// refused trusts nothing (narrowest), never the wider code set.
-		t.nets, narrowed = envNets, true
-	case codeListSet:
-		t.nets = codeNets
-	case envListSet:
-		// Only under a code hop count with no list: the env narrows "every
-		// peer is the first proxy" to the listed peers.
-		t.nets, narrowed = envNets, true
+
+	if v := strings.TrimSpace(envList); v != "" {
+		if !codeOpens {
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+strconv.Quote(v)+
+				": refused, the app names no trusted proxies (the env may only narrow them; "+
+				"name the proxies in code with App.withTrustedProxies)")
+		} else {
+			var envNets []*net.IPNet
+			for _, e := range strings.Split(v, ",") {
+				n, why := parseTrustEntry(e)
+				if why != "" {
+					t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+why)
+					continue
+				}
+				if n == nil {
+					continue
+				}
+				if listOpens {
+					inside := false
+					for _, c := range codeNets {
+						if netWithin(n, c) {
+							inside = true
+							break
+						}
+					}
+					if !inside {
+						t.refused = append(t.refused, "SKY_TRUSTED_PROXIES "+n.String()+
+							": outside the proxies the code names (the env may only narrow App.withTrustedProxies)")
+						continue
+					}
+				}
+				envNets = append(envNets, n)
+			}
+			narrowed = true
+			if len(envNets) == 0 {
+				// Every entry refused: the narrowest reading, trust nothing.
+				t.nets, t.hops = nil, 0
+			} else {
+				t.nets = envNets
+			}
+		}
 	}
 
-	envHopsN := -1
 	if v := strings.TrimSpace(envHops); v != "" {
-		if n, err := strconv.Atoi(v); err != nil || n < 0 {
-			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+": not a count of 0 or more")
-		} else if !codeSet {
+		n, err := strconv.Atoi(v)
+		switch {
+		case !codeOpens:
 			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+
 				": refused, the app names no trusted proxies (the env may only lower the hop count; "+
 				"set it in code with App.withTrustedProxyHops)")
-		} else {
-			envHopsN = n
-		}
-	}
-	switch {
-	case codeHopsSet && envHopsN >= 0:
-		if envHopsN <= codeHops {
-			t.hops, narrowed = envHopsN, true
-		} else {
-			t.hops = codeHops
-			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Itoa(envHopsN)+
+		case err != nil || n < 0:
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+": not a count of 0 or more")
+		case !hopsOpen:
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Quote(v)+
+				": refused, the app sets no hop count (the env may only lower App.withTrustedProxyHops)")
+		case n > codeHops:
+			t.refused = append(t.refused, "SKY_TRUSTED_PROXY_HOPS "+strconv.Itoa(n)+
 				": higher than App.withTrustedProxyHops "+strconv.Itoa(codeHops)+" (the env may only lower it)")
+		case t.configured():
+			t.hops, narrowed = n, true
 		}
-	case codeHopsSet:
-		t.hops = codeHops
-	case envHopsN >= 0:
-		// Only under a code list with no hop count: the env caps the listed
-		// hops skipped.
-		t.hops, narrowed = envHopsN, true
 	}
 
-	switch {
-	case codeSet && narrowed:
+	if !t.configured() {
+		t.nets, t.hops = nil, 0
+	}
+	if codeOpens && narrowed {
 		t.source = "code, narrowed by env"
-	case codeSet:
-		t.source = "code"
 	}
 	return t
 }
