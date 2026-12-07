@@ -44,7 +44,10 @@ package rt
 //     means "skip every trusted hop, no limit", so it would remove the
 //     code's cap. Only the code's `withTrustedProxyHops 0` (or no hop
 //     count) beside a list means that.
-//   - `0.0.0.0/0` and `::/0` (trust every peer) are refused in code and env.
+//   - A range wider than /8 (IPv4) or /16 (IPv6) is refused in code and env:
+//     `0.0.0.0/0`, `::/0`, `::ffff:0.0.0.0/96` and a split into halves all
+//     trust addresses no proxy holds. An IPv4-mapped range is read as its
+//     IPv4 range (parseTrustEntry).
 //
 // The resolved set is printed in the start-up report.
 //
@@ -124,31 +127,69 @@ func (t proxyTrust) describe() string {
 	return strings.Join(parts, "; ") + " (" + t.source + ")"
 }
 
-// parseTrustEntry reads one address or CIDR. A bare address is its own /32
-// or /128. A range that trusts every address (prefix length 0) is refused.
+// The narrowest a trusted range may be is not limited; the WIDEST is. No real
+// proxy range is wider than a /8 (IPv4) or a /16 (IPv6), and a wider one, or
+// two halves of the address space (`0.0.0.0/1` + `128.0.0.0/1`), trusts
+// addresses no proxy holds, so any client there could name its own address.
+const (
+	trustMinPrefixV4 = 8
+	trustMinPrefixV6 = 16
+)
+
+// parseTrustEntry reads one address or CIDR range. It is the ONE parser of a
+// trusted range: the code builder (validProxyAddress, at install), the code
+// list and the env list (resolveProxyTrust) all call it, so one rule holds:
+//
+//   - A bare address is its own /32 or /128.
+//   - An IPv4-mapped IPv6 address or range (`::ffff:10.0.0.0/104`) is read as
+//     its IPv4 form (`10.0.0.0/8`), so it matches an IPv4 peer and a peer in
+//     mapped form alike. An IPv6 range with a prefix under 96 that holds the
+//     whole mapped block (every IPv4 address) is refused.
+//   - A range wider than /8 (IPv4) or /16 (IPv6) is refused, naming the
+//     minimum. That covers `0.0.0.0/0`, `::/0`, `::ffff:0.0.0.0/96` (every
+//     IPv4 address) and the two-halves split.
 func parseTrustEntry(e string) (*net.IPNet, string) {
 	e = strings.TrimSpace(e)
 	if e == "" {
 		return nil, ""
 	}
-	if strings.Contains(e, "/") {
-		_, n, err := net.ParseCIDR(e)
-		if err != nil {
+	if !strings.Contains(e, "/") {
+		ip := net.ParseIP(e)
+		if ip == nil {
 			return nil, e + ": not an IP address or CIDR range"
 		}
-		if ones, _ := n.Mask.Size(); ones == 0 {
-			return nil, e + ": trusts every address (refused; name the proxies' range)"
+		if v4 := ip.To4(); v4 != nil {
+			return &net.IPNet{IP: v4, Mask: net.CIDRMask(32, 32)}, ""
 		}
-		return n, ""
+		return &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)}, ""
 	}
-	ip := net.ParseIP(e)
-	if ip == nil {
+	_, n, err := net.ParseCIDR(e)
+	if err != nil {
 		return nil, e + ": not an IP address or CIDR range"
 	}
-	if v4 := ip.To4(); v4 != nil {
-		return &net.IPNet{IP: v4, Mask: net.CIDRMask(32, 32)}, ""
+	ones, bits := n.Mask.Size()
+	if bits == 128 && n.IP.To4() != nil {
+		n = &net.IPNet{IP: n.IP.To4(), Mask: net.CIDRMask(ones-96, 32)}
+		ones, bits = ones-96, 32
 	}
-	return &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)}, ""
+	every := ""
+	if ones == 0 {
+		every = "trusts every address; "
+	}
+	if bits == 32 && ones < trustMinPrefixV4 {
+		return nil, e + ": " + every + "too wide (refused; an IPv4 range must be /" +
+			strconv.Itoa(trustMinPrefixV4) + " or longer: name the proxies' range)"
+	}
+	if bits == 128 && ones < trustMinPrefixV6 {
+		return nil, e + ": " + every + "too wide (refused; an IPv6 range must be /" +
+			strconv.Itoa(trustMinPrefixV6) + " or longer: name the proxies' range)"
+	}
+	// An IPv6 range that holds the whole IPv4-mapped block (::ffff:0:0/96)
+	// with a prefix under 96 is refused: its IPv4 part is every IPv4 address.
+	if bits == 128 && ones < 96 && net.ParseIP("::ffff:0:0").Mask(n.Mask).Equal(n.IP) {
+		return nil, e + ": holds every IPv4-mapped address (refused; name the proxies' IPv4 range)"
+	}
+	return n, ""
 }
 
 // netWithin reports whether every address of inner is in outer.

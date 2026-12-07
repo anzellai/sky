@@ -47,6 +47,7 @@ package rt
 // it fails.
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -337,5 +338,52 @@ func TestAllFourSettingsShareOneResolver(t *testing.T) {
 		}
 		unsetEnvRaw(skyEnvName(sfx))
 		clearSeededDefault(skyEnvName(sfx))
+	}
+}
+
+// ONE resolved session TTL (v0.33.0): the host app's session store, the CSRF
+// cookie and the sliding-auth cookie read the same value, computed once from
+// the code (Live.withTtl) and the operator env, and a value that is taken is
+// never reported as ignored. Before, the CSRF and auth paths resolved with no
+// builder, so Live.withTtl "24h" + SKY_LIVE_TTL=2h used 2h for the session
+// but logged that 2h was ignored and keyed the cookies to 30m. The console
+// sub-app keeps its own TTL and is never longer than the app's.
+func TestSessionTTL_OneValueForEveryConsumer(t *testing.T) {
+	withCleanEnv(t, "LIVE_TTL")
+	t.Cleanup(func() { recordHostSessionTTLBuilder("") })
+	for _, c := range []struct {
+		builder, env string
+		want         time.Duration
+		warn         bool
+	}{
+		{"24h", "2h", 2 * time.Hour, false},
+		{"24h", "48h", 24 * time.Hour, true},
+		{"", "10m", 10 * time.Minute, false},
+		{"", "2h", 30 * time.Minute, true},
+	} {
+		name := skyEnvName("LIVE_TTL")
+		setEnvRaw(name, c.env)
+		logs := captureLogLines(t)
+		host := resolveHostSessionTTL(c.builder)
+		if host != c.want {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: session %s want %s", c.builder, c.env, host, c.want)
+		}
+		if got := resolveSessionTTL(); got != host {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: the CSRF/auth TTL is %s, the session's %s", c.builder, c.env, got, host)
+		}
+		want := slidingCookieMaxAgeSeconds(host)
+		if got := csrfCookieMaxAgeSeconds(); got != want {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: CSRF Max-Age %d want %d", c.builder, c.env, got, want)
+		}
+		if got := buildSlidingAuthCookie(nil, "sky_auth", "v", "").MaxAge; got != want {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: auth Max-Age %d want %d", c.builder, c.env, got, want)
+		}
+		if got, cap := subAppSessionTTL("30m"), host; got > cap || got > 30*time.Minute {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: the console sub-app TTL %s is longer than the app's %s or its own 30m", c.builder, c.env, got, cap)
+		}
+		if !c.warn && strings.Contains(logs(), name+"="+c.env+" is ignored") {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: the value was taken, yet a warning says it is ignored", c.builder, c.env)
+		}
+		unsetEnvRaw(name)
 	}
 }

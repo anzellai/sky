@@ -168,7 +168,9 @@ code only. Read the breaking changes below before you upgrade, and see
   gave a one-year session and CSRF window. A longer value is now refused and
   logged; lengthen it in code (the `ttl` field of `App.withConfig (WebConfig …)`, `Live.withTtl`,
   `Live.withIdleEvict`, `[live] ttl`). `SKY_LIVE_IDLE_EVICT=0` / `off` no
-  longer turns the idle eviction off.
+  longer turns the idle eviction off. The session store, the CSRF cookie, the sign-in
+  cookie and the Sky.Spa stores read ONE resolved TTL, and the Sky Console's
+  sessions are never longer than it.
 - **Outbound timeouts cannot be turned off by the env.**
   `SKY_HTTP_CLIENT_TIMEOUT` and `SKY_HTTP_STREAM_HEADER_TIMEOUT` refuse `0`,
   a negative value and a value that does not parse, and may only shorten the
@@ -293,7 +295,10 @@ code only. Read the breaking changes below before you upgrade, and see
   means "skip every listed proxy, no limit"). An env list whose every entry
   is refused trusts nothing. Each
   refusal is logged and printed under `proxies` in the start-up report.
-  `0.0.0.0/0` and `::/0` are refused in code and env. The client is the rightmost untrusted hop over every
+  A range wider than /8 (IPv4) or /16 (IPv6) is refused in code and env
+  (`0.0.0.0/0`, `::/0`, `::ffff:0.0.0.0/96`, a split into halves such as
+  `0.0.0.0/1` + `128.0.0.0/1`), and an IPv4-mapped range is read as its IPv4
+  range. The client is the rightmost untrusted hop over every
   `X-Forwarded-For` line joined. `Server.clientIp` and `Server.headerValues`
   read it; repeated list headers reach `req.headers` joined with `, `. The rate
   limiters, telemetry, Std.Analytics, the console audit log and the Std.Ai

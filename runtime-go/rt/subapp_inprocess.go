@@ -434,11 +434,12 @@ func newLiveAppFromCfg(cfg any, opts liveMountOpts) *liveApp {
 	// reach here. `selectStore` no longer falls back to the environment
 	// either, so the sub-app now gets exactly its own cfg on both axes.
 	//
-	// ttl and idleEvict DO read the host environment, deliberately: this is
-	// §1.7's third `LIVE_TTL` reader, and an operator lengthening sessions
-	// means the console's too. They resolve through the shared rule so the
-	// sub-app cannot drift into a fourth precedence order.
-	ttl := resolveTTL(stringField(cfg, "Ttl"), defaultSubAppSessionTTL())
+	// ttl follows the app's ONE resolved session TTL (resolveSessionTTL), and
+	// is never longer than the sub-app's own configured TTL: an operator's
+	// SKY_LIVE_TTL may only shorten sessions (v0.33.0), the console's
+	// included, and cannot lengthen them. idleEvict resolves through the
+	// shared rule, under which the env may likewise only shorten it.
+	ttl := subAppSessionTTL(stringField(cfg, "Ttl"))
 	idleEvict := resolveIdleEvict(stringField(cfg, "IdleEvict"), defaultIdleEvict)
 	// maxBodyBytes / inputMode resolve through the shared rule like ttl above —
 	// the sub-app honours the host's operator env (the pre-refactor behaviour,

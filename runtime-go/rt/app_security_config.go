@@ -29,7 +29,6 @@ package rt
 
 import (
 	"fmt"
-	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -341,19 +340,12 @@ func securityList(v string) []string {
 	return out
 }
 
-// validProxyAddress accepts an address or a CIDR range. A range that trusts
-// every address (`0.0.0.0/0`, `::/0`) is refused: it lets any client name
-// its own address (client_ip.go).
+// validProxyAddress accepts an address or a CIDR range by the ONE rule of
+// parseTrustEntry (client_ip.go): an IPv4-mapped range is read as IPv4, and a
+// range wider than /8 (IPv4) or /16 (IPv6) is refused.
 func validProxyAddress(a string) bool {
-	if strings.Contains(a, "/") {
-		_, n, err := net.ParseCIDR(a)
-		if err != nil {
-			return false
-		}
-		ones, _ := n.Mask.Size()
-		return ones > 0
-	}
-	return net.ParseIP(a) != nil
+	n, why := parseTrustEntry(a)
+	return n != nil && why == ""
 }
 
 func validHstsValue(v string) bool {

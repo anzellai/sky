@@ -510,3 +510,62 @@ func chainIndex(chain, peer, client string) int {
 	}
 	return -1
 }
+
+// One rule for a trusted range (v0.33.0), in code and env: an IPv4-mapped
+// IPv6 range is read as its IPv4 range, and a range wider than /8 (IPv4) or
+// /16 (IPv6) is refused. Before, only a prefix of 0 was refused, so
+// `::ffff:0.0.0.0/96` (every IPv4 address) or the two halves `0.0.0.0/1` and
+// `128.0.0.0/1` trusted every peer.
+func TestTrustRange_MinimumPrefixAndMappedRanges(t *testing.T) {
+	for _, wide := range []string{
+		"0.0.0.0/0", "::/0", "::ffff:0.0.0.0/96", "::ffff:0.0.0.0/95", "::ffff:0:0/100",
+		"0.0.0.0/1", "128.0.0.0/1", "10.0.0.0/7", "::/1", "8000::/1", "2001::/15",
+	} {
+		if validProxyAddress(wide) {
+			t.Errorf("App.withTrustedProxies [%q] must be refused", wide)
+		}
+		if n, why := parseTrustEntry(wide); n != nil || why == "" {
+			t.Errorf("SKY_TRUSTED_PROXIES=%s must be refused, got %v", wide, n)
+		}
+		tr := resolveProxyTrust([]string{wide}, true, 0, false, "", "")
+		if tr.configured() {
+			t.Errorf("code list [%q] trusts %s", wide, tr.describe())
+		}
+		tr = resolveProxyTrust([]string{"10.0.0.0/8", "2001:db8::/32"}, true, 0, false, wide, "")
+		if tr.trusts(net.ParseIP("10.1.2.3")) || tr.trusts(net.ParseIP("8.8.8.8")) {
+			t.Errorf("env list %q under a code list widened trust: %s", wide, tr.describe())
+		}
+	}
+	if n, why := parseTrustEntry("::/0"); n != nil || !strings.Contains(why, "/16") {
+		t.Errorf("the refusal must name the minimum prefix, got %q", why)
+	}
+	for _, ok := range []string{"10.0.0.0/8", "35.191.0.0/16", "2001:db8::/32", "fd00::/16", "127.0.0.1", "::1"} {
+		if !validProxyAddress(ok) {
+			t.Errorf("%q is a real proxy range and must be accepted", ok)
+		}
+	}
+	// A mapped range is read as its IPv4 range, so it matches an IPv4 peer
+	// and a peer that arrives in mapped form alike.
+	n, why := parseTrustEntry("::ffff:10.0.0.0/104")
+	if n == nil || n.String() != "10.0.0.0/8" {
+		t.Fatalf("::ffff:10.0.0.0/104 should read as 10.0.0.0/8, got %v %q", n, why)
+	}
+	tr := resolveProxyTrust([]string{"::ffff:10.0.0.0/104"}, true, 0, false, "", "")
+	for _, peer := range []string{"10.1.2.3", "::ffff:10.1.2.3"} {
+		if !tr.trusts(net.ParseIP(peer)) {
+			t.Errorf("a mapped range must trust the peer %s", peer)
+		}
+	}
+	tr = resolveProxyTrust([]string{"10.0.0.0/8"}, true, 0, false, "", "")
+	if got := resolveClientIP(tr, "[::ffff:10.1.2.3]:1", []string{"198.51.100.7"}, ""); got != "198.51.100.7" {
+		t.Errorf("an IPv4 range must match a peer in mapped form, got client %s", got)
+	}
+	if tr.trusts(net.ParseIP("::ffff:11.1.2.3")) {
+		t.Error("a mapped peer outside the range must not be trusted")
+	}
+	// An env range in mapped form narrows a code IPv4 list.
+	tr = resolveProxyTrust([]string{"10.0.0.0/8"}, true, 0, false, "::ffff:10.1.0.0/112", "")
+	if len(tr.nets) != 1 || tr.nets[0].String() != "10.1.0.0/16" {
+		t.Errorf("a mapped env range inside the code list should narrow it, got %s %v", tr.describe(), tr.refused)
+	}
+}

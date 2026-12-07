@@ -226,12 +226,13 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 	//
 	//	operator env > withX builder > seeded sky.toml default > fallback
 	//
-	// Each accepts a Go-duration string ("30m", "24h", "1h30m", "45s") or a
+	// except the session TTL and the idle window, whose operator env may only
+	// shorten the code's value (resolveTTL / resolveIdleEvict). Each accepts a Go-duration string ("30m", "24h", "1h30m", "45s") or a
 	// bare integer read as SECONDS, at every layer; an empty or unparseable
 	// value falls through to the next layer rather than to the fallback.
 	storeKind := resolveStoreKind(stringField(cfg, "Store"))
 	storePath := resolveStorePath(stringField(cfg, "StorePath"))
-	ttl := resolveTTL(stringField(cfg, "Ttl"), defaultSessionTTL)
+	ttl := resolveHostSessionTTL(stringField(cfg, "Ttl"))
 	// "0"/"off"/"none"/"disable(d)" disables idle-evict outright, which is the
 	// one way it differs from ttl. Bounds a durable store's RAM to the ACTIVE
 	// working set. See docs/skylive/tiered-session-cache.md.

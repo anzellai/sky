@@ -23,6 +23,7 @@ package rt
 // only one of it.
 
 import (
+	"sync/atomic"
 	"time"
 
 	"sky-app/rt/procenv"
@@ -172,19 +173,52 @@ func codeLayers(suffix, builderVal string) []string {
 	return out
 }
 
-// resolveSessionTTL resolves the sliding session TTL through the shared
-// precedence with no per-cookie builder override — the value the CSRF cookie's
-// Max-Age derives from. It is deliberately the SAME resolution live.go applies
-// to the session itself (default `defaultSessionTTL`), so the CSRF window tracks
-// the resolved session it guards rather than a second, independent LIVE_TTL
-// default.
-//
-// It is NOT a THIRD LIVE_TTL reader: the CSRF path already resolved LIVE_TTL
-// here (via `resolveTTL("", …)`); this only names that read and aligns its
-// default with the session's. Every LIVE_TTL read still funnels through the one
-// `configLayers("LIVE_TTL", …)` above.
+// hostSessionTTLBuilder is the host Sky.Live app's `Live.withTtl` value (the
+// `WebConfig` `ttl` of `App.withConfig`), recorded when the app is built
+// (resolveHostSessionTTL). The last app to start wins, as for the
+// process-wide security settings.
+var hostSessionTTLBuilder atomic.Pointer[string]
+
+// recordHostSessionTTLBuilder records the host app's TTL builder value.
+func recordHostSessionTTLBuilder(builderVal string) { hostSessionTTLBuilder.Store(&builderVal) }
+
+// resolveHostSessionTTL is the host app's session TTL, resolved from its
+// builder value and the env, and records the builder so every other consumer
+// (resolveSessionTTL) resolves the SAME inputs to the same value.
+func resolveHostSessionTTL(builderVal string) time.Duration {
+	recordHostSessionTTLBuilder(builderVal)
+	return resolveTTL(builderVal, defaultSessionTTL)
+}
+
+// resolveSessionTTL is THE session TTL every consumer reads: the session
+// store (live_serve.go, via resolveHostSessionTTL), the CSRF cookie
+// (csrf_middleware.go), the sliding-auth cookie (auth_sliding.go) and the
+// Sky.Spa stores. It resolves the host app's recorded builder value with the
+// env, so the session and its cookies cannot disagree. Before v0.33.0's fix
+// the cookie paths resolved with no builder: `Live.withTtl "24h"` with
+// SKY_LIVE_TTL=2h used 2h for the session but keyed the cookies to 30m and
+// logged that 2h was ignored. With no host Sky.Live app (a Server.listen or
+// Sky.Spa backend) the builder value is empty and the code layers (a web:app
+// server setting, a Sky.Config value, sky.toml) supply the ceiling.
 func resolveSessionTTL() time.Duration {
-	return resolveTTL("", defaultSessionTTL)
+	b := ""
+	if p := hostSessionTTLBuilder.Load(); p != nil {
+		b = *p
+	}
+	return resolveTTL(b, defaultSessionTTL)
+}
+
+// subAppSessionTTL is an in-process sub-app's (the Sky Console's) session
+// TTL: its own configured TTL (`own`, else the default), never longer than
+// the app's resolved one. It reads no env of its own, so it logs nothing:
+// the operator's SKY_LIVE_TTL reaches it through resolveSessionTTL, and may
+// only shorten it there.
+func subAppSessionTTL(own string) time.Duration {
+	d := parseTTL([]string{own}, defaultSubAppSessionTTL())
+	if h := resolveSessionTTL(); h < d {
+		return h
+	}
+	return d
 }
 
 // resolveIdleEvict — the tiered-session-cache idle-evict window.

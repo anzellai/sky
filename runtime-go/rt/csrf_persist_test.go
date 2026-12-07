@@ -73,6 +73,9 @@ func TestCsrfCookieMaxAgeOutlivesShortIdleTTL(t *testing.T) {
 // TRACK once the floor no longer masks them.
 func TestCsrfCookieDerivesFromResolvedSessionTTL(t *testing.T) {
 	name := skyEnvName("LIVE_TTL")
+	// No host app's Live.withTtl left behind by another test.
+	recordHostSessionTTLBuilder("")
+	t.Cleanup(func() { recordHostSessionTTLBuilder("") })
 
 	// Case A — LIVE_TTL unset: the CSRF cookie derives its TTL from the session
 	// default (30m), NOT a second 30-day default. This is the mutation-catcher.

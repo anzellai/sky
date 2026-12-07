@@ -131,8 +131,8 @@ const PREFIXED_READS: &[(&str, Weakens, &str)] = &[
     ("TELEMETRY_CLIENT_IP", Weakens::Refused("rt/telemetry_url.go::telemetryCodeSetting"), "full client IPs in telemetry; code only (Sky.Config.withTelemetryClientIp), the env value may only narrow it"),
     ("TELEMETRY_QUERY_KEYS", Weakens::Refused("rt/telemetry_url.go::telemetryCodeSetting"), "query values kept in telemetry; code only (Sky.Config.withTelemetryQueryKeys), the env value narrows it to the intersection"),
     ("TELEMETRY_URL", Weakens::Refused("rt/telemetry_url.go::telemetryCodeSetting"), "raw paths / queries in telemetry; code only (Sky.Config.withTelemetryUrl), the env value may only narrow it"),
-    ("TRUSTED_PROXIES", Weakens::Refused("rt/client_ip.go::parseTrustEntry"), "trusted proxies, a deployment fact; 0.0.0.0/0 and ::/0 are refused, and with App.withTrustedProxies the env may only narrow"),
-    ("TRUSTED_PROXY_HOPS", Weakens::Refused("rt/client_ip.go::resolveProxyTrust"), "proxy hop count; with App.withTrustedProxyHops the env may only lower it"),
+    ("TRUSTED_PROXIES", Weakens::Refused("rt/client_ip.go::parseTrustEntry"), "trusted proxies; refused unless the code opens trust, then it may only narrow; a range wider than /8 (IPv4) or /16 (IPv6) is refused"),
+    ("TRUSTED_PROXY_HOPS", Weakens::Refused("rt/client_ip.go::resolveProxyTrust"), "proxy hop count; 1 up to App.withTrustedProxyHops (above 0), else refused"),
 ];
 
 /// Reads that are deliberately fixed-name, each with the reason.

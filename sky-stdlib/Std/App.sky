@@ -1385,7 +1385,9 @@ withMaxUpload n appVal =
 -- (`X-Forwarded-For`, `X-Real-Ip`); from any other peer those headers are
 -- ignored, so a client cannot choose its own address. The client is then the
 -- rightmost address in `X-Forwarded-For` that is not one of these proxies
--- (`Server.clientIp`). `0.0.0.0/0` and `::/0` are refused. The operator's
+-- (`Server.clientIp`). A range wider than /8 (IPv4) or /16 (IPv6) is refused
+-- (`0.0.0.0/0`, `::ffff:0.0.0.0/96`, `0.0.0.0/1`): it trusts addresses no
+-- proxy holds. An IPv4-mapped range is read as its IPv4 range. The operator's
 -- `SKY_TRUSTED_PROXIES` may only narrow this list (an entry outside it is
 -- refused). Without this builder or `withTrustedProxyHops`, the env var is
 -- refused and no peer is trusted: the env alone opens nothing.
