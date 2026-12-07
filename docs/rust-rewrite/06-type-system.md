@@ -682,8 +682,9 @@ struct InferCtx<'db> {
     /// input, not a mutable global (replaces `_ffiImplements`, Solve.hs:509
     /// + the deleted `ffiImplementsRef`).
     ffi_implements: &'db ImplementsMap,
-    /// NOT BUILT — see "Budget" below. The Rust `ty` crate has no step
-    /// counter and no cap; these two fields do not exist.
+    /// Built in v0.33.0 — see "Budget" below. The real counter is
+    /// `Infer.steps`, bounded per run by `Infer::over_budget`; only the
+    /// field layout of this sketch differs (no stored `budget` field).
     steps: u64,
     budget: u64,
     diagnostics: Vec<Diagnostic>,
