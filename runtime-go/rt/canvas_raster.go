@@ -125,6 +125,7 @@ func (l *canvasExactLayer) apply(dst *image.RGBA) image.Image {
 
 // canvasRender replays the list that ends at top.
 func canvasRender(op string, top *canvasNode, nesting int) (*image.RGBA, any) {
+	StackGuard()
 	dst, _, bad := canvasRenderExact(op, top, nesting)
 	return dst, bad
 }
@@ -132,6 +133,7 @@ func canvasRender(op string, top *canvasNode, nesting int) (*image.RGBA, any) {
 // canvasRenderExact replays the list that ends at top, with the exact colours
 // of the pixels pasteExact wrote (nil when it wrote none).
 func canvasRenderExact(op string, top *canvasNode, nesting int) (*image.RGBA, *canvasExactLayer, any) {
+	StackGuard()
 	if nesting > canvasMaxNesting {
 		return nil, nil, Err[any, any](ErrInvalidInput(op + ": pasteCanvas is nested too deep"))
 	}
@@ -253,6 +255,7 @@ func (c cvContour) reversed() cvContour {
 }
 
 func (c cvContour) bounds() (minX, minY, maxX, maxY float64) {
+	StackGuard()
 	minX, minY, maxX, maxY = c.start.x, c.start.y, c.start.x, c.start.y
 	grow := func(p cvPt) {
 		minX, minY = math.Min(minX, p.x), math.Min(minY, p.y)
@@ -271,6 +274,7 @@ func (c cvContour) bounds() (minX, minY, maxX, maxY float64) {
 // cvFill draws the contours (non-zero coverage, so an inner contour run the
 // other way is a hole) in `src` over dst, rasterising their bounding box only.
 func cvFill(dst draw.Image, src image.Image, contours ...cvContour) {
+	StackGuard()
 	if len(contours) == 0 {
 		return
 	}
@@ -369,6 +373,7 @@ func cvArcTo(c *cvContour, cx, cy, r, a, b float64) {
 
 // canvasShape draws one rect, roundedRect, ellipse, arc or line op.
 func canvasShape(op string, dst *image.RGBA, n *canvasNode) any {
+	StackGuard()
 	col, bad := canvasColour(op, n.colour)
 	if bad != nil {
 		return bad
@@ -603,6 +608,7 @@ func canvasBlur(dst *image.RGBA, sigma float64) {
 // canvasBoxPass blurs `lines` lines of `n` pixels: pixel i of line l is at
 // l*lineStep + i*step. Edges repeat the edge pixel.
 func canvasBoxPass(src, dst []uint8, n, lines, step, lineStep, r int) {
+	StackGuard()
 	div := 2*r + 1
 	for l := 0; l < lines; l++ {
 		base := l * lineStep

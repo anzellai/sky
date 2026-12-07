@@ -49,6 +49,7 @@ func xmlCharsetReader(bad *string) func(string, io.Reader) (io.Reader, error) {
 // the same as the tree's: an element is one node, and a run of text in one
 // parent is one node however many tokens (or comments) split it.
 func xmlStreamSafe(src string, htmlEntities bool, lim xmlLimits, ev xmlEvents) *xmlFailure {
+	StackGuard()
 	if len(src) > lim.maxBytes {
 		return xmlFail(xmlCodeTooLarge,
 			"Xml.parse: the document is "+strconv.Itoa(len(src))+" bytes, more than the limit of "+strconv.Itoa(lim.maxBytes),
@@ -61,7 +62,17 @@ func xmlStreamSafe(src string, htmlEntities bool, lim xmlLimits, ev xmlEvents) *
 		d.Entity = xml.HTMLEntity
 	}
 	badCharset := ""
-	d.CharsetReader = xmlCharsetReader(&badCharset)
+	transcoded := false // a CharsetReader replaced the byte stream
+	charset := xmlCharsetReader(&badCharset)
+	d.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		StackGuard()
+		r, err := charset(label, input)
+		if err == nil && r != input {
+			transcoded = true
+		}
+		return r, err
+	}
+	wantOffsets := ev.startAt != nil || ev.endAt != nil
 
 	var open []string // the names of the open elements
 	seenRoot := false
@@ -79,6 +90,7 @@ func xmlStreamSafe(src string, htmlEntities bool, lim xmlLimits, ev xmlEvents) *
 			[2]string{"limit", strconv.Itoa(lim.maxNodes)})
 	}
 	for {
+		before := int(d.InputOffset()) // where the next token starts
 		tok, err := d.Token()
 		if err == io.EOF {
 			break
@@ -124,11 +136,18 @@ func xmlStreamSafe(src string, htmlEntities bool, lim xmlLimits, ev xmlEvents) *
 				}
 				attrs = append(attrs, xmlAttr{name: a.Name.Local, space: a.Name.Space, value: a.Value})
 			}
+			if wantOffsets && transcoded {
+				return xmlFail(xmlCodeCharset,
+					"Xml.parseWithSource: the document is not UTF-8, so its bytes are not the bytes the parser reads (UTF-8 and US-ASCII only)")
+			}
 			seenRoot = true
 			open = append(open, t.Name.Local)
 			lastText = false
 			if f := ev.start(t.Name.Local, t.Name.Space, attrs); f != nil {
 				return f
+			}
+			if ev.startAt != nil {
+				ev.startAt(before)
 			}
 		case xml.EndElement:
 			if len(open) == 0 {
@@ -136,6 +155,9 @@ func xmlStreamSafe(src string, htmlEntities bool, lim xmlLimits, ev xmlEvents) *
 			}
 			open = open[:len(open)-1]
 			lastText = false
+			if ev.endAt != nil {
+				ev.endAt(int(d.InputOffset()))
+			}
 			if f := ev.end(); f != nil {
 				return f
 			}

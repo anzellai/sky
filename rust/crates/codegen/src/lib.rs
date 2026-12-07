@@ -347,13 +347,17 @@ fn emit_type(w: &mut Writer, name: &str, def: &GoTypeDef) {
                     // A payload field that holds a Dict with a non-String key
                     // carries a `sky:"v<i>,<declared>"` tag naming the key kind
                     // (`lower::ir::declared_ty`), so `Codec.auto` reads the keys
-                    // back as that kind. Other payload fields stay untagged.
+                    // back as that kind. A field that holds a Set carries one
+                    // naming the element, so `Codec.auto` reads it back. Other
+                    // payload fields stay untagged.
                     let fs: Vec<String> = fields
                         .iter()
                         .enumerate()
                         .map(|(i, t)| {
                             let declared = declared_ty(t);
-                            if declared.contains("rt.SkyDict[@") {
+                            if declared.contains("rt.SkyDict[@")
+                                || declared.contains(lower::ir::SET_DECLARED)
+                            {
                                 format!("V{i} {} `sky:\"v{i},{declared}\"`", render_ty(t))
                             } else {
                                 format!("V{i} {}", render_ty(t))
@@ -715,6 +719,9 @@ pub fn render_ty(t: &GoTy) -> String {
         GoTy::Bare(p) => p.go_name().to_string(),
         GoTy::Unit => "struct{}".to_string(),
         GoTy::Any => "any".to_string(),
+        // A Set's declared type names its element (`lower::ir::SET_DECLARED`);
+        // its Go type is `any`, the runtime's SkySet.
+        GoTy::Named(n, _) if n == lower::ir::SET_DECLARED => "any".to_string(),
         GoTy::Named(n, args) if args.is_empty() => n.clone(),
         GoTy::Named(n, args) => {
             let a: Vec<String> = args.iter().map(render_ty).collect();

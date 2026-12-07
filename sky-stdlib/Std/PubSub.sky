@@ -37,11 +37,42 @@
 --                        rides the wire envelope so a receiving
 --                        instance self-suppresses without a
 --                        local-registry roundtrip.
-module Std.PubSub exposing (publish, publishNoEcho)
+--
+-- Typed topics (v0.33.0). A `Topic a` names a topic and the codec of its
+-- payload, so the type checker links every publisher to every subscriber:
+--
+--     chat : Topic ChatLine
+--     chat =
+--         PubSub.topic "chat" chatLineCodec
+--
+--     Cmd.publishTo chat line            -- or PubSub.publishTo chat line
+--     Sub.subscribeTo chat GotLine       -- GotLine : Result Error ChatLine -> Msg
+--
+-- A topic whose name is computed at run time (a room, a user) is a member of a
+-- `TopicFamily`: `PubSub.topicOf roomId rooms`. The payload travels as the
+-- codec's JSON text, so it crosses the Redis broker and the Sky.Spa push
+-- stream unchanged. The string API (`publish`, `Cmd.publish`,
+-- `Sub.subscribeTopic`) still takes a literal topic or a top-level `String`
+-- constant. A topic computed at run time is `[E2019]`: use a family.
+module Std.PubSub exposing
+    ( publish
+    , publishNoEcho
+    , Topic
+    , TopicFamily
+    , topic
+    , topicFamily
+    , topicOf
+    , topicName
+    , publishTo
+    , publishToNoEcho
+    , encodePayload
+    , decodePayload
+    )
 
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
 import Sky.Core.Task as Task
+import Std.Codec as Codec exposing (Codec)
 
 
 -- | `publish topic payload` — broadcast `payload` on `topic` to
@@ -80,3 +111,87 @@ publish =
 publishNoEcho : String -> any -> Task Error Int
 publishNoEcho =
     Ffi.kernel "PubSub_publishNoEcho"
+
+-- | A pub/sub topic whose payload is an `a`: its name and the codec of the
+-- payload. Make one with `topic`, or with `topicOf` of a `TopicFamily`.
+type Topic a
+    = Topic_ String (Codec a)
+
+-- | A family of topics that share a payload type, one per key (a room, a
+-- user, a tenant). `topicOf key family` is the topic of one key.
+type TopicFamily a
+    = TopicFamily_ String (Codec a)
+
+
+-- | `topic name codec` — the topic `name`, whose payload the codec writes
+-- and reads. Declare it once, at the top level, and use it on both sides:
+--
+--     chat : Topic ChatLine
+--     chat =
+--         PubSub.topic "chat" chatLineCodec
+topic : String -> Codec a -> Topic a
+topic name codec =
+    Topic_ name codec
+
+
+-- | `topicFamily prefix codec` — the topics `prefix:<key>`, one per key,
+-- with one payload type.
+--
+--     rooms : TopicFamily ChatLine
+--     rooms =
+--         PubSub.topicFamily "room" chatLineCodec
+topicFamily : String -> Codec a -> TopicFamily a
+topicFamily prefix codec =
+    TopicFamily_ prefix codec
+
+
+-- | `topicOf key family` — the topic of one key: `prefix:key`.
+--
+--     Sub.subscribeTo (PubSub.topicOf model.room rooms) GotLine
+topicOf : String -> TopicFamily a -> Topic a
+topicOf key family =
+    case family of
+
+        TopicFamily_ prefix codec ->
+            Topic_ (prefix ++ ":" ++ key) codec
+
+
+-- | The topic's name on the broker.
+topicName : Topic a -> String
+topicName t =
+    case t of
+
+        Topic_ name _ ->
+            name
+
+
+-- | The payload as it travels: the codec's JSON text.
+encodePayload : Topic a -> a -> String
+encodePayload t value =
+    case t of
+
+        Topic_ _ codec ->
+            Codec.toJson codec value
+
+
+-- | Read a payload with the topic's codec. A payload another version of the
+-- program wrote in another shape is an `Err`, never a wrong value.
+decodePayload : Topic a -> String -> Result Error a
+decodePayload t raw =
+    case t of
+
+        Topic_ _ codec ->
+            Codec.fromJson codec raw
+
+
+-- | `publishTo topic value` — `publish` of a typed topic: the value is
+-- written with the topic's codec. Returns the count of subscribers reached.
+publishTo : Topic a -> a -> Task Error Int
+publishTo t value =
+    publish (topicName t) (encodePayload t value)
+
+
+-- | `publishToNoEcho topic value` — `publishNoEcho` of a typed topic.
+publishToNoEcho : Topic a -> a -> Task Error Int
+publishToNoEcho t value =
+    publishNoEcho (topicName t) (encodePayload t value)

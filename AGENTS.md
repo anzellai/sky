@@ -29,13 +29,24 @@ silently.** A well-typed `10.0 / 0.0` has no answer Sky can represent (there is
 no `Inf`/`NaN` shape), so it raises a *classified* `DivisionByZero` — recovered
 per-request to a 500 in a server, or exit(1) + a structured log in a CLI — and
 is caught by the whole-app panic net (`docs/architecture/sky-stdlib-correctness.md`
-§2.9; `classifyPanic` in `runtime-go/rt/panic_recover.go` names the eleven panic
+§2.9; `classifyPanic` in `runtime-go/rt/panic_recover.go` names the twelve panic
 classes). It is never a silent wrong value (integer `//`/`%` by zero *are* total
 and return 0, matching Elm). `Json.Encode.encode` of a NaN or infinite `Float`
 fails the same way, as a classified `JsonEncodeFailure`, never an empty
 string, and `Decimal.toInt` / `toMinor` / `Money.toMinor` past the 64-bit Int
 range (or `Decimal.toFloat` past the Float range) fails as a classified
-`NumericOverflow`, never a wrapped number. Code that divides by a value it does not control should zero-guard the
+`NumericOverflow`, never a wrapped number. Int arithmetic is checked the same
+way (v0.33.0): `+`, `-`, `*`, `^`, negation, `minInt // -1` and `abs minInt`
+past the 64-bit range, and `round` / `floor` / `ceil` / `trunc` of NaN, an
+infinity or an out-of-range Float, fail as `NumericOverflow`; code that wants
+wrap-around (a hash, a seed) says so with `Math.wrapAdd` / `wrapSub` /
+`wrapMul` / `wrapNegate`. A recursion that uses
+more stack than its budget (min(448 MiB, GOMEMLIMIT / 4); a non-tail call, a
+recursion through a callback such as `List.map render children`, or a walk of a
+deep value by `==`, `Json.encode` or a view render; `App.withRecursionLimit`
+raises the budget in code) fails as a classified `RecursionLimit`, never a
+fatal Go stack overflow that ends the process (`docs/KNOWN_LIMITATIONS.md`
+#11). Code that divides by a value it does not control should zero-guard the
 divisor; a fallible `Maybe`-returning division is an offered convenience, not a
 soundness requirement. "No runtime panic" therefore means *no UNCLASSIFIED panic and no
 silent corruption* — the property a service actually needs.
@@ -43,7 +54,7 @@ silent corruption* — the property a service actually needs.
 The compiler is the **Rust rewrite** (cargo workspace at `rust/`). The retired
 Haskell compiler, once its byte-for-byte differential oracle, was removed from
 the tree in v0.29.0 (`docs/history/legacy-compilers.md`; tag `v0.28.1` is the
-last that has it). Current line: **v0.32.x**.
+last that has it). Current line: **v0.33.x**.
 
 Decimal places and computed exponents are bounded to -100000 through 100000.
 Outside this range they fail as `NumericOverflow`. `Money.allocate` requires
@@ -83,7 +94,10 @@ Core syntax you must get right:
 
 - **Pipelines**: `x |> f |> g` (left-to-right), `f <| x` (right-to-left).
 - **Lambdas**: `\x -> x + 1`. **Cons**: `head :: tail`. **Lists**: `[ 1, 2, 3 ]`.
-- **`let … in`** for locals; **`case … of`** for pattern matching (must be exhaustive).
+- **`let … in`** for locals; **`case … of`** for pattern matching (must be exhaustive
+  at every depth: `Ok (Just v)` with `Err e` misses `Ok Nothing`, and a
+  `case ( msg, page )` must cover every pair; `[E3001]` shows a missing value,
+  add that branch or a `_ ->`).
   A let-bound function is polymorphic, like a top-level one (let-generalisation
   under the value restriction, `docs/language/types.md`). Local functions of one
   `let` may call each other (mutual recursion), in any source order.
@@ -170,6 +184,19 @@ keeps its `int` / `float` / `bool` key type; a callback is typed from the Go
 signature, result included; an integer out of range across the boundary is an
 `Err`; and a Sky value where Go wants an interface is `[E2013]`. See
 `docs/ffi/boundary-philosophy.md`.
+
+**Upgrading a v0.32 project?** `docs/migration/v0.33.md` lists every change.
+v0.33.0 is a security release with breaking changes. Among them: every
+password and token argument of `Std.Auth`, `Jwt.decode`,
+`Middleware.withBasicAuth` and `Std.Email` is a `Secret` (`[E2001]`: write
+`Auth.login db form.email (Secret.fromString form.password)` in the server
+arm); a Sky.Spa (`web:app`) backend refuses a request value the page could
+not have sent (no builder needed; `App.withPublicRpc` / `withClientInput` are
+deprecated no-ops, `[W1105]`); a 32-bit Go target is
+refused; `==` on a shape that holds a `Secret` or a key is `[E2018]`; a number
+that does not fit its typed slot at a call or decode boundary is
+`NumericOverflow`, not a wrapped value; a `Middleware.withCors` origin counts
+on its own route only; and test mode refuses a public bind.
 
 **Upgrading a v0.31 project?** `docs/migration/v0.32.md` lists every change.
 Among them: `Std.Db.Decode` has its own `Decoder` type, and the bare `Decoder`
@@ -355,7 +382,7 @@ answers binary data byte for byte, and `File.writeBytes path bytes` writes it
 
 **A host that cannot keep cookies** (a native shell whose custom scheme drops
 `Set-Cookie`, some embedded web views) uses `App.withSessionTransport
-HeaderToken` (or `SKY_LIVE_SESSION_TRANSPORT=header`): the Sky.Live session id
+HeaderToken` (code only since v0.33.0): the Sky.Live session id
 travels in the `X-Sky-Session` header, the server stores only its hash, and the
 header is the CSRF defence. Sky.Live only (a `web:app` build refuses it), and a
 full page reload starts a new session (`docs/skylive/architecture.md`).
@@ -515,7 +542,7 @@ for UX/DX/security/scalability, not by accident.
 |---|---|
 | **View layer** | `Std.Ui` — the typed, no-CSS layout DSL — **not** `Std.Html`. The same `Element` view renders across **Sky.Live (web), Sky.Tui (terminal), and Sky.Webview (desktop)**, so one view function is cross-platform; `Std.Ui` also HTML-escapes everything. Reach for `Std.Html` *only* to wrap raw markup `Std.Ui` can't express. `Ui.text` outside a paragraph is its own wrapping box (`Ui.textNoWrap` keeps one line). **`Std.Ui.Canvas`** draws typed 2D scenes (SVG on Sky.Live, a batched `<canvas>` on the Sky.Spa client, Braille cells on a terminal; pointer events in scene units; `label` required). **`Std.Ui.Terminal`** binds a `Process.withPty` child to a built-in terminal widget (Sky.Live and desktop; a `web:app` build refuses it) — gate it behind sign-in. See `docs/skyui/overview.md`. |
 | **Database** | **Tier-driven.** Pet / prototype / simple / single-instance → **SQLite** (embeds, single file, zero ops). Production / multi-instance → **PostgreSQL**. (Future: **BlueDB** — the Sky-native reactive data layer, WIP — will become the default once it lands; prefer it when it ships.) Always model records through **`Std.Db.Store` + `Std.Codec`** (one codec drives JSON + dialect-safe DB); grouped aggregates (`groupBy` + `aggregate`), projections (`select`), the newest row per key (`latestPer`), escaped text match (`contains` / `startsWith` / `endsWith` / `eqCi`), JSON keys (`jsonText`), joins of two stores (`join` / `leftJoin` → `toPairs` / `toPairsMaybe`) and subquery conditions (`inQuery` / `notInQuery` with `column`, `exists` / `notExists` with `correlate`), the atomic "claim once" (`insertOrIgnore`), counter and partial upserts (`upsertWith` with `addExcluded` / `keepMin` / `keepMax` / `setExcluded`), expression updates (`updateSet` with `setCol` / `setWhen`), insert from a query (`copyInto`) and RETURNING (`insertReturning` / `updateFieldsReturning` / `deleteWhereReturning`) are Store builders with checked names; indexes are builders (`index`, `uniqueOn`, `uniqueWhere`), and `Store.migrate` and `sky db migrate --gen` follow one rule (a `Maybe` field is nullable, any other field `NOT NULL DEFAULT` its declared default else zero, an existing column is never altered); `defaultWith` / `defaultNow` / `touchOnUpdate` / `default*` / `generated` may name an external column (one the table has and the codec does not carry, such as `created_at`), which the Store writes and never creates, adds or drops; a builder problem fails every verb, is logged at ERROR level and fails `sky verify`, and `sky check` warns about a literal column name the codec does not have (v0.29.2); a JSON field on a `BYTEA` / `BLOB` column (`Schema.blob` through `createSchema`) is refused by `migrate`, and so is a `Codec.decimal` / `Codec.moneyIn` field on a `Codec.auto` JSON-text column (convert the column with the statement the error names, then switch the codec); a column named with an SQL keyword (`order`) is refused, since the Store writes names unquoted: map it with `Codec.field "sort_order" .order Codec.int`; drop to raw `Std.Db` only for transactions / SQL the builders do not model (a join of three tables, a CTE). A time column read as text (a `String` field, `Db.getField`, no `::text` in the SQL) is PostgreSQL's own text on a UTC server, on every host (v0.29.1): `timestamptz` as `2026-11-01 02:13:48.987333+00`, `timestamp` without the offset, `date` as `2026-11-01`; SQLite gives the same shapes, and the text writes back unchanged as a parameter. The *same app code* works on SQLite and Postgres — only the driver differs. |
-| **Auth** | The internal **`Std.Auth`** module by default (bcrypt + HS256 JWT cookies — you own the users). OAuth (Google/GitHub) or external (Auth0/Clerk) only when the user needs them. Never `fmt.Sprintf("%v", secret)` — secrets are typed. |
+| **Auth** | The internal **`Std.Auth`** module by default (Argon2id passwords + HS256 JWT cookies — you own the users). New hashes are Argon2id (19 MiB, 2 passes; `Auth.hashPasswordWith (Auth.argon2id \|> Auth.withMemoryKiB n)` only raises it); old bcrypt hashes verify and are re-hashed at the next sign-in. Sign in with **`Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit 5 900)`** (per-address, per-email limits in the app's DB; plain `login` has only the per-email ceiling); unknown email, wrong password and disabled account get one refusal. `verifyToken` takes HS256 only, needs `exp` (30 s skew); `verifyTokenWith { audience, issuer }` checks `aud` / `iss`. HS256 secrets are at least 32 bytes. Every password and token argument is a `Secret` (v0.33.0): `Auth.login db form.email (Secret.fromString form.password)` in the server arm (a `Ui.form` field stays a `String`), and `verifyToken` / `Jwt.decode` take the token as a `Secret`. OAuth (Google/GitHub) or external (Auth0/Clerk) only when the user needs them. Never `fmt.Sprintf("%v", secret)` — secrets are typed. |
 | **Serialization** | `Std.Codec` (`Codec.auto blank`) for record↔JSON+DB from one definition. Raw `Json.Encode/Decode` only for a shape a codec can't express (legacy/third-party wire formats). The same codec reads and writes XML: `Codec.toXml "root" codec value` / `Codec.fromXml "root" codec text` (server side). |
 | **XML / ZIP** | Read XML with **`Std.Xml`** (`parse` → a `Node`; safe by default: no DOCTYPE, no entities, bounded size / depth / nodes / attributes, UTF-8 / Latin-1 / Windows-1252) and decode it with **`Std.Xml.Decode`** (`Json.Decode` style, by local name, errors carry a path such as `/feed/entry[3]`); write it with **`Std.Xml.Encode`** (`element` / `text` / `cdata`, `encode` is total, `encodeStrict` refuses). Read and write archives with **`Std.Zip`** (`read` / `readEntry` / `list` / `write`, `Result` not `Task`; refuses zip-slip names, symlinks, encrypted entries and zip bombs under `Limits`; `write` is deterministic). All run on the server (a Sky.Spa split sends them to the backend). Failures are `InvalidInput` with the domain `"xml"` / `"zip"` and a code. |
 | **Excel / Word files** | **`Std.Office.Xlsx`** reads a workbook (`read` → sheets of `Cell`: `Text` / `Number` / `Boolean` / `Date` / `Formula` with its cached value / `Failure` / `Empty`; rows keep their index; hidden sheets, merges, frozen panes, column widths and list validations read back; dates from the number format, 1904 workbooks) and writes one (`write` of `SheetSpec`s built from `text` / `number` / `date` / `formula` cells styled with `bold` / `fill` / `numberFormat` / …; formulas carry no cached value and ask to be computed on open, which LibreOffice does (tested); deterministic bytes). **`Std.Office.Docx`** reads and writes a document as `Block`s (`Heading` / `Paragraph` / `ListItem` / `Table`, runs with bold, italic and links; `toText` for search). Both are `Result`s on the ZIP and XML readers above, bounded by `Limits` (sheets, rows, cells, columns; blocks, depth), never read macros or embedded objects, and refuse an unsafe link or a sheet name Excel would refuse. Server side. Failures are `InvalidInput` with the domain `"office"` and a code. Bytes come from `File.readFile` or an upload. |
@@ -524,17 +551,19 @@ for UX/DX/security/scalability, not by accident.
 | **Dates, times and zones** | **`Std.Time`** has the full IANA time zone database, embedded in every Sky binary, on the server and in the Sky.Spa client. Use it, and never write your own table of zones or offsets. `zones` lists the canonical zone names, `isZone` checks a name (case-sensitive, links such as `"Asia/Calcutta"` accepted), `toParts zone ms` gives every part of a local time (`weekday` 1 Monday to 7 Sunday, `offsetMinutes`, `abbreviation`). `fromParts` refuses 31 April and the local times that do not exist or exist twice when the clocks change (v0.31.0). `fromPartsWith Compatible|Earlier|Later|Reject` chooses an instant, with the meaning of JavaScript Temporal. A scheduler finds when "09:00 local" moves with `nextTransition` / `previousTransition`. Errors are `InvalidInput`, domain `"time"`. |
 | **Translated text / locales** | **`Std.I18n`** + **`Std.I18n.Format`** (v0.31.0). List the locales in `sky.toml` (`[i18n] locales = ["en-GB", "zh-Hans"]`, `default = "en-GB"`, `catalogues = "i18n"`) and keep messages in `i18n/<locale>/*.json` (a JSON object of key to message; nested objects make dotted keys; an object of plural categories selects by `count`). `sky check` checks every catalogue (E5001 to E5008, `docs/errors/i18n-catalogues.md`): bad JSON, a key twice, a message that does not parse, an unknown MF2 function, a key or placeholder the default locale lacks, plural forms that do not fit CLDR. Messages are a subset of MessageFormat 2.0 (`{name}` = `{$name}`, `:number`, `:integer`, `:string`, `.match`). Render with `I18n.t loc "key" [ ( "count", I18n.int n ) ]`; store a `Text` (`I18n.text key args`), never a sentence, in a model or a server refusal. `I18n.negotiate` reads `Accept-Language`; `I18n.tag` and `I18n.direction` give `lang` and `dir`. Format numbers, money, dates, lists and relative time with `Std.I18n.Format` (CLDR 49, half-even rounding); the binary carries the CLDR data of the listed locales only, and another locale is an `Err` naming the `sky.toml` fix. Never the browser `Intl` API, never hand-written plural `if`s. `en-XA` in `locales` adds the pseudo-locale. See `docs/i18n.md`. |
 | **Regex / text patterns** | `Sky.Core.Regex` (v0.29.0): compile once with `Regex.fromString` (`Result Error Regex`; `import Sky.Core.Regex as Regex exposing (Regex)`), then `Regex.contains re s` / `find` / `findAll` / `replace` / `split`. Write the pattern triple-quoted so a backslash stays (`"""\d+"""`); a literal pattern is checked at compile time (`[E2014]`). There is no String-pattern form. |
-| **Encryption / signatures** | Encrypt with **`Crypto.xchachaSeal`** / `xchachaOpen` (XChaCha20-Poly1305, 24-byte random nonce; seal is a `Task`, open is pure). Only when a protocol fixes the nonce: `Crypto.chacha20Poly1305Seal` / `xchacha20Poly1305Seal` (caller nonce, pure; never reuse a nonce under one key). Keys are 32-byte `Secret`s: `Crypto.keyFromPasswordStrong { iterations, salt }` from a password (PBKDF2, at least 600 000 iterations and a 16-byte salt; `aesKeyFromPassword` is the older fixed-cost form), `Kdf.derive` (`Std.Crypto.Kdf`, HKDF) from key material. Sign with `Std.Crypto.Sign` (Ed25519), agree keys with `Std.Crypto.Kx` (X25519; refuses a low-order peer key). An encrypted session with a pinned server key: `Std.Crypto.Noise` (IK). A short pairing code: `Std.Crypto.Cpace` (a PAKE, **experimental: awaiting external review**, not for production data yet). A QR code for a pairing URL: `Std.Qr`. Never a `String` secret key. |
+| **Secrets and sensitive values** | Any value that grants access is a `Secret` (`import Sky.Core.Secret as Secret exposing (Secret)`), never a `String`, from the moment it enters the program: a password, an API key or token, a signing or encryption key, a session or webhook secret, a database password. Read it with `Secret.fromEnv "VAR"`, `Cli.readPassword` or `Native.secureGet`, or wrap a request value at the server boundary with `Secret.fromString`. Keep it a `Secret` in records, arguments and `Ref`s, and pass it to the stdlib functions that take one (`Http.withBearer`, `Http.withApiKey`, `Auth.signToken`, the `Crypto` keys). Call `Secret.reveal` only at the one call that needs the text, never to log, compare or store it. A `Secret` redacts itself in logs and JSON, and the build refuses it in a `Codec`, a `web:app` model, a Msg or a topic. Compare two secrets with `Crypto.constantTimeEqual`. To store one: hash a password with `Std.Auth` (Argon2id), and seal any other secret with `Crypto.xchachaSeal` before it reaches the database. Other personal data (email, phone, address) is not a `Secret`, but keep it out of logs, and in a `web:app` keep it in `Session` state unless the page shows it. `sky check` warns (`[E2021]`) on a record field or a function parameter of type `String` whose name is a credential (`apiKey`, `password`, `token`). |
+| **Encryption / signatures** | Encrypt with **`Crypto.xchachaSeal`** / `xchachaOpen` (XChaCha20-Poly1305, 24-byte random nonce; seal is a `Task`, open is pure). Only when a protocol fixes the nonce: `Crypto.chacha20Poly1305Seal` / `xchacha20Poly1305Seal` (caller nonce, pure; never reuse a nonce under one key). Keys are 32-byte `Secret`s: `Crypto.keyFromPasswordStrong { iterations, salt }` from a password (PBKDF2, at least 600 000 iterations and a 16-byte salt; `aesKeyFromPassword` is the older fixed-cost form), `Kdf.derive` (`Std.Crypto.Kdf`, HKDF) from key material. Sign with `Std.Crypto.Sign` (Ed25519), agree keys with `Std.Crypto.Kx` (X25519; refuses a low-order peer key). A key that must stay secret for years, also against a future quantum computer ("harvest now, decrypt later"): `Std.Crypto.Kx.Hybrid` (the X-Wing KEM, ML-KEM-768 + X25519; `keypair ()`, `encapsulate pub` gives `{ ciphertext, shared }`, `decapsulate sk ciphertext`; public key 1216 bytes, ciphertext 1120; feed `shared` to `Kdf.derive`). TLS already uses the hybrid `X25519MLKEM768`. An encrypted session with a pinned server key: `Std.Crypto.Noise` (IK; `Noise.initiatorHybrid` / `responderHybrid` add the X-Wing KEM with the Noise `hfs` modifier, for a session that must stay secret against a future quantum computer; both sides must choose it). A short pairing code: `Std.Crypto.Cpace` (a PAKE, **experimental: awaiting external review**, not for production data yet). A QR code for a pairing URL: `Std.Qr`. JWTs: `Sky.Core.Jwt` (`Jwt.eddsa` / `eddsaVerify` Ed25519 preferred for a token another service verifies; `hs256` needs a 32-byte secret; `rs256` signs and verifies with a 2048-bit key or more; make new keys 3072-bit or use `eddsa`); `Jwt.decode` checks the header `alg` and needs an integer `exp` (`decodeWith` for `aud` / `iss` / leeway). Check a MAC with `Crypto.hmacSha256Verify` (constant time). `Crypto.legacySha1` / `legacyMd5` are for protocols that need them, never for security (`sha1` / `md5` are deprecated aliases). `Sky.Core.Random` draws from `crypto/rand`. Never a `String` secret key. |
 | **Child processes / file watching** | Run a command to completion: `Process.run`, or `Process.runCommand` for `{ code, stdout, stderr }` with `withStdin` text (a non-zero exit is a result, not an `Err`). Talk to a long-running child: **`Process.spawn`** (`Process.command "x" \|> Process.withArgs [...]`, `withPty { cols, rows }` on Linux/macOS) with output in an offset-addressed ring (`readFrom` from a Task, or the `Process.events` Sub in a TEA app, never both), `write` / `closeStdin` / `resize` / `kill` (whole process group) / `wait` / `close`. Children are reaped, closed with their Sky.Live session, and killed on exit (a program with a child also ends them on SIGINT / SIGTERM / SIGHUP, exiting 130 / 143 / 129); `close` ends the child's whole tree (a descendant that clears its environment, leaves the session and double-forks is not found; on macOS, where an Apple program's environment cannot be read, such a descendant is found while it holds the child's output or terminal; on the BSDs close ends the process group only). A handle belongs to the Sky.Live session that opened it (another session gets `Err PermissionDenied`; open it in the session that uses it). PTY sizes are 1-500 columns by 1-200 rows. Watch files with **`Std.Watch`** (`watch` / `next` / `changes` Sub / `close`; coalesced batches, `Overflow` means rescan). |
 | **Errors** | `Result Error a` / `Task Error a`. **Never** `String` as an error type. A domain's failure travels inside `Error` as the one open variant `Domain DomainFailure` (v0.28.0; domain, code, retryable flag, retry delay, string attributes, always with an `ErrorKind`): react generically with `Error.domain` / `Error.isRetryable` (the domain's flag wins) / `Error.retryAfter`, or through a domain's typed view (`Std.Ai.Failure.fromError`) with a `_ ->` branch. A `case` over `ErrorDetails` without `_ ->` is `[E3001]` with a hint. An app's own domain: `Error.failure "myapp.billing" "CardDeclined" \|> Error.withAttr "reason" r \|> Error.fromDomain Error.InvalidInput "…"`. See `docs/errors/error-system.md#domain-failures`. |
-| **Concurrency** | `Cmd.batch` / `Task.parallel`; **`Task.parallelN limit tasks`** for bounded fan-out under load (`parallel` is unbounded — a goroutine/connection storm at scale); in-process pub/sub via `Cmd.publish` + `Sub.subscribeTopic`. Shared state between concurrent Tasks: **`Std.Sync`** (`Ref` with atomic `update` / `compareAndSwap`, `Mutex` + `withLock`, a bounded `Queue` with `push` / `pop` / `popWithin`); pure code needs none of it. A deadline: **`Task.timeout ms task`** fails with `Timeout` (domain `"task"`, code `"DeadlineExceeded"`) when the task is not done in time; the deadline travels into `parallel` / `spawn` / nested timeouts (the earliest wins), every outbound network call stops at it and refuses once it has passed (`Http`, an `Http.Stream` open, `WebSocket.connect`, `Email.send`, `Std.Ai` calls, `Std.Ai.Store`; `Http.withMinRemaining ms` refuses earlier, `"http"` / `"DeadlineTooShort"`), a stream or socket outlives its opener and each read (`forEachChunk`, `WebSocket.receive`) stops at its reader's deadline, `Sync.pop` / `popWithin` stop waiting at it, and `Task.remaining` reads it. A timed-out task is abandoned, not stopped: an effect already running finishes in the background. A port to another service: **`Std.Breaker`** (`Breaker.new "payments" Breaker.defaults`, then `Breaker.call breaker task`) opens after `failures` retryable failures within `windowMs`, refuses at once while open (`Unavailable`, domain `"breaker"`, code `"Open"`, `Error.retryAfter` until a trial; `Breaker.isOpenRefusal`), then lets `halfOpenProbes` trials through; its state is a per-process `Std.Sync.Ref` (not in a Sky.Live model, not shared between replicas). A path a client sends is kept inside a directory with `File.resolveWithin root path` (follows symlinks and `..`). |
+| **Concurrency** | `Cmd.batch` / `Task.parallel`; **`Task.parallelN limit tasks`** for bounded fan-out under load (`parallel` is unbounded — a goroutine/connection storm at scale); in-process pub/sub via typed topics (`PubSub.topic name codec`, `PubSub.topicOf key family`, `Cmd.publishTo` / `PubSub.publishTo` + `Sub.subscribeTo`; the string `Cmd.publish` / `Sub.subscribeTopic` take only a literal or top-level constant topic, a computed one is `[E2019]`). `==` on a function or a `Secret` is `[E2018]` (use `Crypto.constantTimeEqual`). Shared state between concurrent Tasks: **`Std.Sync`** (`Ref` with atomic `update` / `compareAndSwap`, `Mutex` + `withLock`, a bounded `Queue` with `push` / `pop` / `popWithin`); pure code needs none of it. A deadline: **`Task.timeout ms task`** fails with `Timeout` (domain `"task"`, code `"DeadlineExceeded"`) when the task is not done in time; the deadline travels into `parallel` / `spawn` / nested timeouts (the earliest wins), every outbound network call stops at it and refuses once it has passed (`Http`, an `Http.Stream` open, `WebSocket.connect`, `Email.send`, `Std.Ai` calls, `Std.Ai.Store`; `Http.withMinRemaining ms` refuses earlier, `"http"` / `"DeadlineTooShort"`), a stream or socket outlives its opener and each read (`forEachChunk`, `WebSocket.receive`) stops at its reader's deadline, `Sync.pop` / `popWithin` stop waiting at it, and `Task.remaining` reads it. A timed-out task is abandoned, not stopped: an effect already running finishes in the background. A port to another service: **`Std.Breaker`** (`Breaker.new "payments" Breaker.defaults`, then `Breaker.call breaker task`) opens after `failures` retryable failures within `windowMs`, refuses at once while open (`Unavailable`, domain `"breaker"`, code `"Open"`, `Error.retryAfter` until a trial; `Breaker.isOpenRefusal`), then lets `halfOpenProbes` trials through; its state is a per-process `Std.Sync.Ref` (not in a Sky.Live model, not shared between replicas). A path a client sends is kept inside a directory with `File.resolveWithin root path` (follows symlinks and `..`). |
 | **Durable workflows** | **`Std.Durable`** for a multi-step process that must survive a restart (checkout / payment sagas, order fulfilment, onboarding, approvals). Mark side-effect boundaries with `Durable.step`; each step's result is journalled, so a resumed run replays completed steps instead of re-running them. `Durable.sleep` / `awaitSignal` suspend passively (a waiting run holds no process); a worker `Durable.poll` claims + advances due runs. **Worker versioning:** `registerVersioned` stamps a run's version at `start`, and `pollWith` reconciles a resumed run against the registered defs (`FailSafe` / `PinToStart`) for rolling deploys. **History compaction:** `Durable.compact db retentionMs` collapses terminal runs' journals while keeping their summary. **Zero-annotation durable TEA:** `App.withDurable db modelCodec` (or `App.withDurableId "<id>" db modelCodec`) makes any `Std.App` app durable with NO change to `model` / `msg` / `update` — the backend loop restores the Model on start and snapshots it after each update (Cli / Tui key by run id; Live keys by session id, covering a memory session store across a restart). The Model must be a `Codec`-serialisable data value (no function fields). The Model snapshot is at-most-once for an in-flight effect; use `Durable.step` when an effect needs exactly-once. (Substrate: `Durable.saveSnapshot`/`loadSnapshot`.) Postgres or SQLite; the code between steps must be deterministic. See `docs/design/durable-execution.md` + `docs/skyapp/overview.md`. |
 | **LLM / agents** | **`Std.Ai`** (v1). `Std.Ai.Provider` — a swappable chat backend over `Sky.Core.Http`: `openai` and `compatible` (any OpenAI-compatible endpoint — a gateway, vLLM, or a local llama.cpp), a `router` (a `Provider` that picks a backend per call by a pure policy, and composes), typed `Message`/`Usage`/`ChatResponse`, and `cost` pricing a usage in `Std.Money`. `Std.Ai.Agent.oneShot` and `Agent.toolLoop` run an agent as a `Std.Durable` workflow, so every model call and tool call is a journalled step and is EXACTLY-ONCE across a resume (a crashed run does not re-call the paid model). `Std.Ai.Tool` is the prompt-based tool protocol; native OpenAI function-calling is also available (`Provider.chatTools` + `Agent.nativeToolLoop`). **Typed tools and structured answers:** `Tool.typed name desc codec exec` sends `Codec.jsonSchema codec` as the tool's parameters and decodes the model's arguments with the codec (bad arguments are handed back to the model, never run); `Provider.chatStructured (Provider.responseShape "name" codec) opts provider messages` sends an OpenAI-compatible `response_format` json_schema and decodes the answer into the codec's type (a mismatch is a `Decode` error; a `custom` provider refuses with `InvalidSetting`); `Agent.structuredToolLoop shape …` is the durable native loop with a typed final answer. **`Std.Ai.Policy` is the action firewall** — the model proposes a typed `Action`, a pure `Policy` returns a `Decision`, and only `Allow` runs the effect, so the LLM is never the authorisation boundary (`NeedsApproval` pairs with `Durable.awaitSignal` for human approval). **`Std.Ai.Trace`** is the lifecycle ledger: `Trace.tracedChat db (Trace.ledger run |> Trace.priced book) opts provider messages` records each model call (tokens, cost in `Std.Money` as an exact decimal, never a float, and what the call did: slot, tier `local`/`remote`, adapter, queue wait, start, latency, time to first token, tokens per second, draft acceptance, outcome `ok` or the `Failure` code; a failed call is a row too); `Agent.oneShotWith { trace = Just book }` (and `toolLoopWith` / `nativeToolLoopWith`) records an agent's calls once across a resume; an `Eval` run records its candidate and judge calls under `report.traceRun` (`Eval.withJudgePriceBook`); a `Train` run records its steps (`Trace.trainingSteps`) and one cost row (a Vertex run's measured spend, a local run unpriced). `totalCost` adds a run's priced rows and refuses to add two currencies, `runSummary` gives totals per currency, `costs` the whole ledger by kind. `Provider.measure` / `measureStream` / `measureTools` give the facts without recording them. See `docs/ai/trace.md`. **`Std.Ai.Memory.Pg`** is long-term memory on PostgreSQL + pgvector — `search` (vector nearest-neighbour) and `hybridSearch` (vector blended with a keyword score). **`Std.Ai.Endpoint`** (v0.28.0) names a model **slot** (`Endpoint.endpoint "chat"`) whose `withX` builders hold the local default and fall back to `<PREFIX>_AI_<SLOT>_<KEY>` (operator env > code > default; no `sky.toml` keys): a `URL` makes it remote, `withLocal` makes it a **managed local engine**, `MODE=local` with a `URL` is an error, a down remote never falls back to local, and each slot has a bounded queue (`Overloaded` / `Timeout`). **`Std.Ai.Local`** runs that engine: a pinned `llama-server` build and a pinned GGUF model (`Local.devModel` is Qwen2.5 0.5B, Apache-2.0), both verified by SHA-256 into one per-user AI home, a memory fit planned before loading (`ModelTooLarge`), `127.0.0.1` plus a per-run key file, a cleared environment, restart in development, idle unload, stopped with the app; `Local.withDraft` adds a pinned draft model (speculative decoding; a draft of another vocabulary is `InvalidSetting`), and `Local.withAdapters` loads several named LoRA adapters that each call picks with `Provider.Options`' `adapter` (an unknown name is `NotRegistered`, never a base-model answer). An AI variable that does not parse is `InvalidSetting` naming it (never skipped, never its secret value); a server refuses to start on one. Both yield an ordinary `Provider`; `Provider.chatWith` adds temperature / seed / max tokens / adapter and `Provider.embed` embeddings; `Provider.openStream` + `Provider.readStream` read an answer one piece per update (a TEA app), `Provider.chatStream` hands each piece to a callback (a Task program), on server slots, the built-in backends and device slots alike. `sky ai provision | pull | ps | start | stop` drive engines. See `docs/ai/local.md`. Every AI failure is typed: **`Std.Ai.Failure`** (`fromError` / `toError`; `NotConfigured`, `Unreachable`, `Overloaded`, `TimedOut`, `EngineCrashed`, `ModelTooLarge`, `NoAccelerator`, `NotProvisioned`, `ChecksumMismatch`, `RemoteRejected`, `BudgetExceeded`, `GateFailed`, …) inside the ordinary `Error`, each with an existing `ErrorKind` and a retryable flag. **`Std.Ai.Eval`** evaluates a model with Sky values: a `Suite` of `Case`s, scorers (`Exact`, `Contains`, `Matches`, `JsonShape` of a codec's shape, `CallsTool`, `Refuses`, `Rubric` by a judge, `Custom`, `AllOf`), the judge is the slot `"judge"` (a local pinned model by default, `SKY_AI_JUDGE_*` switches it), runs are seeded and repeatable (temperature 0, `seed + sample`), the `Report` has per-case results, scorer means, p95 latency and mean cost, `compare` pairs a baseline and a candidate (exact McNemar, a seeded bootstrap interval), and `check` / `gate` apply thresholds and return an opaque `Passed` or a `GateFailed` error; `toJunit` / `toMarkdown` for CI. Runs are kept in the database (`Eval.history`) and shown, with the slots, engines and recent calls, in the Sky Console's **AI** tab. Judge calls are journalled in the run's database (an unchanged verdict is asked once), `withCalibration` measures the judge's agreement with human labels (the gate refuses a judge below it) and `pairwise` asks the judge in both orders. See `docs/ai/eval.md`. **`Std.Ai.Registry`** holds fine-tuned adapters (LoRA / QLoRA, each pinned to its base model's digest) with their lineage and attached eval reports: records in the app's own database (`Std.Db`, SQLite or PostgreSQL), files in a `Std.Ai.Store` (local dir, GCS or S3, by SHA-256). `promote` needs an `Eval.Passed` for the version, every alias move is a logged compare-and-swap, `rollback` pops the alias's log, and a slot with `Endpoint.fromRegistry` + `withAdapter "registry:<name>@<alias>"` serves the alias and follows it. `sky ai promote | rollback | lineage`. See `docs/ai/registry.md` and `examples/71-ai-registry`. **`Std.Ai.Dataset`** is training and eval data as Sky values: typed rows (`Chat`, `Instruction`, `Preference` and their codecs) from `fromJsonl` (read in chunks), `fromCsv`, `fromStore` or `fromList`; steps `map` / `filter` / `dedupeBy` / `scrub` / `upTo`; `split` puts each row in `Train` / `Eval` / `Test` by a seeded SHA-256 of its key, so a row never moves between parts; `validate` checks chats (empty turns, role order, tokens, turns, duplicates) and fails with the typed `DatasetInvalid`; `freeze` writes canonical JSONL named by its SHA-256 plus a manifest (sources, steps, counts per split, scrub report, schema, consent basis, retention) and the same rows give the same digest, `load` re-checks it (`ChecksumMismatch`); `sky ai data freeze <file.jsonl>` does it from the CLI. **`Std.Ai.Dataset.Scrub`** replaces secrets, email, IBAN (mod 97), card numbers (Luhn), US SSN, UK NINO and phone numbers with placeholders and counts them (never the text). **`Std.Ai.Dataset.Synthetic`** generates rows with a teacher slot (`"teacher"`, the local pinned model by default, `SKY_AI_TEACHER_*` moves it): a pure seeded `plan` over topics and personas, dedupe, filters, the eval judge (`Eval.judgeAnswer`), a call limit and a cost budget, and a typed `Report`. See `docs/ai/dataset.md`; examples `68-ai-dataset`, `69-ai-scrub`, `70-ai-synthetic`. `dedupeBy` spills its key digests to disk past a bound, `withEngineTokenizer` counts tokens with the engine's `/tokenize` route (falling back offline), `Synthetic.withJournal db` makes a re-run with unchanged inputs call no model, and `Registry.registerDataset` records a frozen version as `<name>@<n>`. **`Std.Ai.Pipeline`** is the project's AI lifecycle in one value, `pipeline` in `src/Ai.sky` (`module Ai exposing (pipeline)`): `withSlot`, `withDataset` (`datasetOf codec build`, `withRegistered`), `withSuite` (`suiteOn slot suite`, `forModel`, `withThresholds`), `withTask`. The CLI builds it and runs it: `sky ai eval <suite> --candidate <model>@v<n> --against prod --promote-to prod` (compare with production, gate, JUnit, exit 1 on failure, promote only on a pass), `sky ai data freeze <dataset>`, `sky ai run <task>`, `sky ai start <slot>`; `sky ai promote` compares the evidence with the alias's version; `--test-mode` answers model calls from `tests/mocks/`. **`sky ai eval` is the merge gate for a model change; never `--promote-to` or `--force` past a red gate.** See `docs/ai/pipeline.md` and the full-stack flagship `examples/72-ai-support-desk`. **`Std.Ai.Train`** fine-tunes a LoRA / QLoRA adapter on a frozen `Dataset.Version` (`Train.lora Train.devBase version |> Train.withX …`). The backend is not in code: `Mlx` on Apple silicon, `Unsloth` on Linux + NVIDIA, `SKY_AI_TRAIN_BACKEND=mlx|unsloth|fake` overrides `withBackend` and detection, and a host that cannot run it is `NoAccelerator`. The trainer needs no Python: `Mlx` trains with `sky-trainer` (Sky's native LoRA trainer, C on MLX through mlx-c, a pinned and hash-checked bundle from `sky ai provision --train mlx`, or `SKY_AI_TRAINER_BIN`), `Fake` trains in the runtime itself (the program starts itself again as the trainer), and only `Unsloth` / `Vertex` run the Sky driver in a managed Python (pinned uv + CPython + hash-locked wheels). The run is a `Std.Durable` workflow (`drive` / `start` + `poll`): a detached trainer that outlives the program, relaunch from the newest verified safetensors checkpoint, `cancel` / `resume`, a Go GGUF converter (`withGgufExport`, adapter bound to its serving model, else `AdapterMismatch`), `withRegistry` registration with lineage, and `Local.withAdapter` to serve it. Test mode simulates the trainer (no Python, no model). `sky ai train | train status | runs | resume | cancel | export`. See `docs/ai/train.md` and `examples/73-ai-train`. **`Train.Vertex`** runs the same job on Google Cloud Vertex AI on one L4 under a `Std.Money` budget (`withBudget`, a dated price book, exactly-once launch, the budget as the job's hard runtime ceiling); **`Std.Ai.Serve`** runs one base and many LoRA adapters on one GPU behind vLLM, hot-loads each registry promotion with no failed request, and `Serve.deploy` puts it on Cloud Run (one L4, scales to zero, never public). Test both offline with `SKY_AI_GCP_ENDPOINT=http://sky-gcp.invalid` in `.env.test` (an emulator in the runtime). See `docs/ai/serve.md`, `docs/ai/deploy-gcp.md` and `examples/74-ai-cloud`. **`Std.Ai.Device`** (v0.28.0) runs a slot on the user's own device: the server's slot gets `Endpoint.withDevice (Device.spec Device.Auto)` (placement `Auto` / `DeviceOnly` / `ServerOnly` is required; `SKY_AI_<SLOT>_PLACEMENT`, `_DEVICE_MODEL`, `_DEVICE_ADAPTER`, `_DEVICE_THREADS`, `_DEVICE_GPU_LAYERS` override it; `Device.withThreads` / `withGpuLayers` are the expert engine settings, and GPU layers above 0 skip a backend with no GPU, typed, never silently), and a Sky.Spa client asks `Device.provider "<slot>"`, an ordinary `Provider` that answers on the device when it holds the model and can run it, else from the server (a `DeviceOnly` slot fails typed and never reaches the server). One engine everywhere, llama.cpp b11200 with Sky's core: WebGPU and CPU WebAssembly in a same-origin Web Worker (strict CSP; WebGPU only with JSPI and `shader-f16`, never a silent CPU run: `DeviceUnsupported`), `SkyLlama.xcframework` in the iOS app, `libskyllama.so` in the Android app, the managed `llama-server` in the Mac app; the same GGUF model and LoRA adapter (a `Std.Ai.Train` adapter included). Nothing downloads before the app calls `Device.prepare` after the user's consent (`Device.status` gives the size, then the progress); files come from the app's own server (`/_sky/ai/device/<slot>`, an allow-listed `/_sky/ai/blob/<sha256>`), checked by SHA-256 chunk and file. A call on the device sends nothing to the server, no prompt is stored and nothing is reported; a registry adapter runs on devices only after `Registry.allowOnDevice` (a scrubbed, registered dataset). `Device.recordPrompts` + `Eval.prompts` + `Device.replay` score one eval suite on the device and the server. Engines: `sky ai provision --device web|ios|android`; build flags `--ai-web-engine webgpu|cpu|both|none` and `--ai-embed <slot>`. See `docs/ai/device.md` and `examples/75-ai-everywhere`. Test it all offline with mock-by-default HTTP. The end-to-end capstone is `examples/66-slack-agent` (a durable Slack bot: @mention → durable run → firewall-gated threaded reply); `examples/72-ai-support-desk` shows a typed tool and a structured answer (`Assist.triage`, `Assist.ask`). |
-| **Observability** | `Std.Log` structured logs; the dev console auto-mounts at `/_sky/console`; `OTEL_EXPORTER_OTLP_ENDPOINT` for an external collector. Telemetry **storage** is tunable via `Sky.Config.withTelemetry*` builders (or `SKY_TELEMETRY_*` env, which overrides them): counter/histogram coalescing windows to cut DB rows, and `withTelemetryDbCapacity` for the hourly size-report "near full" flag. Telemetry never records a raw request path, a query string, URL userinfo or a full client IP: paths are route templates (else data segments become `:redacted`), outbound spans drop the query, client IPs are anonymised. Keep safe query keys with `Sky.Config.withTelemetryQueryKeys [ "page" ]`; `SKY_TELEMETRY_URL=path\|full` and `SKY_TELEMETRY_CLIENT_IP=full` widen it for a trusted collector. See `docs/observability.md` + `sky doc Sky.Config`. |
+| **Observability** | `Std.Log` structured logs; the dev console auto-mounts at `/_sky/console`; `OTEL_EXPORTER_OTLP_ENDPOINT` for an external collector. Telemetry **storage** is tunable via `Sky.Config.withTelemetry*` builders (or `SKY_TELEMETRY_*` env, which overrides them): counter/histogram coalescing windows to cut DB rows, and `withTelemetryDbCapacity` for the hourly size-report "near full" flag. Telemetry never records a raw request path, a query string, URL userinfo or a full client IP: paths are route templates (else data segments become `:redacted`), outbound spans drop the query, client IPs are anonymised. Keep safe query keys with `Sky.Config.withTelemetryQueryKeys [ "page" ]`; `Sky.Config.withTelemetryUrl UrlPath\|UrlFull` and `withTelemetryClientIp IpFull` widen it for a trusted collector. Widening is code only: `SKY_TELEMETRY_URL` / `_CLIENT_IP` / `_QUERY_KEYS` may only narrow it. See `docs/observability.md` + `sky doc Sky.Config`. |
 | **Sky.Live navigation** | Every internal link is `sky-nav` (one persistent SSE per session). Bare `<a href>` only to deliberately leave the app. The URL fragment (`#…`) never reaches the server: read it with `Sub.onFragment toMsg` (at load and on every change; Sky.Live, Sky.Spa and the `Std.App` web targets). The query string is `Sub.onQuery toMsg` (a `Dict String String`, at load and on every change, untrusted input). A view that switches between a table and cards uses `Sub.onBreakpoint [ 600, 900 ] toMsg`: the largest listed width the viewport is at least (0 below all), at load and only when a resize crosses one. `Sub.viewport toMsg` gives the width itself in CSS pixels, at load and after a resize settles (on Sky.Live one server request per settled resize). To move the address bar from `update`, return `Nav.pushUrl "/path"` / `Nav.replaceUrl "/path"` / `Nav.clearFragment` (`Std.Nav`, same-origin only): it routes like a `sky-nav` link, with no reload. For an update-driven scroll, return `Nav.scrollIntoView "target-id"` (or `scrollIntoViewIfNeeded` / `scrollToTop`). It runs after the corresponding DOM commit, including a server answer. Use `Ui.htmlAttribute "id" "target-id"` on the target. No app JavaScript is needed. |
 | **Document language** | Set `lang` and `dir` of the root `<html>` element from the model with `App.withDocument (\model -> [ Document.lang model.locale, Document.dir Document.Ltr ])` (`import Std.Html.Document as Document`; also `Document.class`, `Document.data`, `Document.translate`). Screen readers, browser translation, hyphenation and `:lang()` CSS read the language from `<html>`, not from an element in the view, so do not put `lang` on the root view element. Every web target writes the attributes on the first page and follows a change with no reload (Sky.Live sends the new set with the update that changed it, the Sky.Spa client sets it after the render). A `lang` that is not a well-formed BCP 47 tag, or a `data` name that starts with `sky-`, is not written and is logged once. The last value of a repeated attribute wins. A Sky.Spa page with no `lang` keeps `lang="en"`. Terminal targets ignore it. |
 | **Password forms** | `Ui.form [Ui.onSubmit DoSignIn]` with a typed record; never per-keystroke `onInput` on a password field. The record's fields must be `String`/`Int`/`Float`/`Bool`/`Maybe` of those (`[E2010]`); each is decoded strictly from the control with the same `Ui.name`. |
-| **No raw HTML/JS** | `Std.Ui` HTML-escapes everything. `data-sky-eval` is gone (no runtime path evaluates a string); use `data-sky-path` for URL sync. |
+| **Server-only data (Sky.Spa)** | Every model field of a client app reaches the browser (the seed, the saved model, the RPC answers). Data only the server may hold (a server-side price, a token of another service, a score) goes in **`Std.Session`**: one typed record per session, `App.withSessionState (Session.state codec fresh)` (or `Live.withSessionState`), read with `Session.get st` and changed with `Session.update f st` (atomic) in server arms, mapped to what the page shows before it reaches a Msg. It lives in the session store (`[live] store`), is keyed by the signed `sky_spa` cookie (Sky.Live: the server-side session), has no record before a server write, is at most 16 KiB (`Session.withMaxBytes`; `SKY_SESSION_STATE_MAX_BYTES` may only lower it) and ends at sign-out or a change of user. Errors (domain `"session"`): `StoreUnavailable` (fails closed), `TooLarge` (nothing written), `Contended`, `NoSession`. The state type in the model, a Msg or a topic is `[E2020]`; a `Secret` or a key in a server-rendered model stops the build. See `docs/skyspa/session-state.md`. |
+| **No raw HTML/JS** | `Std.Ui` HTML-escapes everything. `data-sky-eval` is gone (no runtime path evaluates a string); use `data-sky-path` for URL sync. An attribute or tag name that is not a valid name, an inline `on…` handler and `srcdoc` are never written (v0.33.0): bind events with `Std.Html.Events` / `Ui.on…`. |
 | **Third-party JS widgets** | A widget island: `Ui.island { name, id, props } attrs` (or `Html.island`) is an element the widget owns; the server never patches inside it and the client keeps it across re-renders. The widget registers from a same-origin file loaded with `<script defer>` (`window.Sky.island name { mount, update, command, destroy }`; no inline script, strict CSP). Its events arrive as typed Msgs through `Ui.onIslandEvent type decoder toMsg` (a rejected payload is logged and dropped); `Cmd.toIsland id name payload` sends it commands. Its state lives in the browser, so report what matters and feed it back through `props`: a remount starts from `props`. See `docs/skyui/overview.md` (Widget islands). |
 
 The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
@@ -549,7 +578,9 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 
 - `ENV` set to anything that is **not** `dev` / `development` / `local` (the
   runtime tests for the dev spellings, not for the literal `production`). Locks
-  the dev console + banner + metrics.
+  the dev console + banner + metrics. A bind off loopback locks the console and
+  `/_sky/metrics` whatever `ENV` says (v0.33.0), and a production app refuses
+  to start with a test seam set (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, …).
 - `SKY_CONSOLE_AUTH` = `token` \| `app` \| `off`. With `token`, also set
   **`SKY_CONSOLE_TOKEN`** — without it the console falls back to an
   auto-generated `.sky/console-token`, which a container regenerates every boot
@@ -563,6 +594,11 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 - `SKY_ADMIN_TOKEN` for the `/_sky/metrics` bearer. (`SKY_METRICS_TOKEN` and
   `SKY_CONSOLE_TOKEN_SECRET` are back-compat aliases for it, not separate
   settings.)
+- Every shared secret is **32 bytes or more** in production, or the app
+  refuses to start naming the variable: `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN`
+  and its aliases, `SKY_CONSOLE_HUB_TOKEN`, `SKY_INGEST_TOKEN`,
+  `SKY_CONSOLE_INTERNAL_TOKEN`, `SKY_AI_SERVE_TOKEN`. Make one with
+  `openssl rand -hex 32`.
 - Multi-replica → a **shared** session store (`redis`/`postgres`), sticky
   sessions (a proxy-issued affinity cookie; the session cookie is `sky_sid`,
   `__Host-sky_sid` over HTTPS, and its value changes at sign-in), and
@@ -572,9 +608,13 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   inside the process. Bound them with `App.withAdmission (Admission.policy |>
   Admission.withLimit Admission.Rpc 64)` (`Std.Admission`; a hook can also
   answer 429 / 503 per request, keyed on the verified `load.session`, never
-  a raw cookie) or `SKY_ADMISSION_RPC_LIMIT` /
-  `SKY_ADMISSION_API_LIMIT`. A request over the limit gets 503 with
-  `Retry-After` at once, and the Sky.Spa client re-sends it by itself.
+  a raw cookie); `SKY_ADMISSION_RPC_LIMIT` /
+  `SKY_ADMISSION_API_LIMIT` may only lower the code's limit. A request over
+  the limit gets 503 with `Retry-After` at once, and the Sky.Spa client
+  re-sends it by itself. Request bodies have a limit per route kind (1 MiB
+  for `App.api`, `App.withMaxBody` / `withMaxUpload` raise it; 413 names
+  the builder), and a multipart body is parsed only on a
+  `Server.withMaxUpload` route.
 - Health checks: probe **`/_sky/healthz`** (liveness, always 200) or
   **`/_sky/readyz`** (503 until the store and database answer, and while
   draining). Never probe a path the app does not declare (`/healthz`,
@@ -597,14 +637,51 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   `Host` is not `localhost` / `*.localhost` / a loopback IP / `10.0.2.2` / the
   `SKY_APP_URL` host / a `SKY_PUBLIC_URL` host (anti DNS rebinding). A dev
   proxy name, a Codespaces URL or a LAN name needs `SKY_ALLOWED_HOSTS` (comma
-  list, `*.app.github.dev` wildcards, `*` turns the check off) or
-  `SKY_PUBLIC_URL`.
+  list, `*.app.github.dev` wildcards; `*` is refused since v0.33.0) or
+  `SKY_PUBLIC_URL` (one exact https origin).
 - Content-Security-Policy: every page Sky serves (Sky.Live, the Sky Console,
   Sky.Spa) works under `script-src 'self' 'wasm-unsafe-eval'` with **no hashes
   and no `'unsafe-inline'`** — the scripts are same-origin files
-  (`/_sky/live.<hash>.js`, `spa-boot.<hash>.js`). Send the policy from the
-  proxy, or set `SKY_CSP=strict` to have the runtime send it (it never
-  overwrites a policy the app set). See `docs/sky-toml.md`.
+  (`/_sky/live.<hash>.js`, `spa-boot.<hash>.js`). Since v0.33.0 the runtime
+  sends that strict policy by default, in every mode, with `nosniff`,
+  `Referrer-Policy` and `frame-ancestors 'self'` (it never overwrites a header
+  the app set). An inline `<script>` or a third-party host is blocked: put
+  script in a same-origin file and add hosts in code,
+  `App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])`
+  (`Std.Csp`: `allowImages` / `allowFrames` / `allowScripts` / `allowStyles` /
+  `allowFonts` / `allowConnect` / `allowFormAction` add sources, `off` sends
+  none, code only) and `App.withFrameAncestors [ "'self'" ]` for who may frame
+  the app (code only; `SKY_CSP=off` and `SKY_LIVE_FRAME_ANCESTORS` are
+  ignored). See `docs/sky-toml.md`.
+- A POST, PUT, PATCH or DELETE to `Server.api` / `App.api` that carries a
+  cookie and no `Authorization` header must come from the app's own origin,
+  else 403. A browser origin the route serves is listed in
+  `Middleware.withCors`; a cross-site callback route is marked
+  `Server.crossSitePost`. CSRF is turned off only in code
+  (`Sky.Config.withCsrf False`); `SKY_CSRF=off` is ignored.
+- Security builders (v0.33.0, `Std.App`; `Std.Live` has a twin of each, and
+  `Sky.Http.Server` has the server-wide ones in `listenWith settings`). Behind
+  a proxy: `App.withTrustedProxies [ "10.0.0.0/8" ]` (or
+  `withTrustedProxyHops 1` on Cloud Run), else `X-Forwarded-For` is ignored
+  and every client has the proxy's address (`SKY_TRUSTED_PROXIES` /
+  `SKY_TRUSTED_PROXY_HOPS` may only narrow the builder, and are refused when
+  the code opens no trust: no non-empty list and no hop count above 0).
+  Session length is code: the `ttl` field of `App.withConfig (WebConfig …)` or `Live.withTtl`; `SKY_LIVE_TTL` and
+  `SKY_LIVE_IDLE_EVICT` may only shorten it. A slow upstream gets a longer
+  `Http.withTimeout`; `SKY_HTTP_CLIENT_TIMEOUT` may only shorten it. HSTS (`max-age=31536000`) is on
+  for production responses over HTTPS; `App.withHsts` changes it (`Std.Hsts`:
+  `on`, `subdomains`, `off`, the last code only).
+  Limits: `withMaxBody`, `withMaxUpload`, `withEventRate { perSecond, burst }`,
+  `withMaxSessions`, `withRecursionLimit`, and
+  `withServerTimeouts { readHeader, read, write, idle }` (milliseconds; a
+  longer timeout is code only, `SKY_HTTP_*_TIMEOUT` may only shorten it).
+  Outbound: `withPublicEgress`
+  refuses private addresses for every request (`Http.allowPrivate` opens
+  one). A `web:app` server: `withSession
+  "session"`; `withRpcErrorDetail` only while you debug. `withConsoleEmbedOrigin` names the
+  one origin that may frame the console. A bad value stops the app at start
+  with an `InvalidInput` error naming the builder. See
+  `docs/skyapp/overview.md`, "Security builders".
 
 > **`SKY_AUTH_TOKEN_SECRET` is not a runtime setting, and this gate used to say
 > it was.** Nothing in `runtime-go/` reads it: `sky_sid` is unsigned random hex,
@@ -616,6 +693,44 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 
 Env var reference: `docs/sky-toml.md` + `docs/skylive/architecture.md`.
 
+### Security rules (v0.33.0)
+
+Every default and the threat model are in **`docs/security/README.md`**. The
+rules an agent must follow:
+
+- **Configuration is code first.** In the maintainer's words: "remember we use
+  withX pattern by default with fallback + env var at last or not at all. so
+  code discovery is explicit rather than implicit". A setting is a `withX`
+  builder. An env var is a fallback that only lowers a limit or turns
+  security on. Weakening (`Csp.off`, `Hsts.off`, `withCsrf False`,
+  `withFrameAncestors`, `withRpcErrorDetail`, `Http.allowPrivate`,
+  `crossSitePost`, a higher limit) is code only. No `sky.toml` key. The
+  exception: the telemetry exporter env (`OTEL_*`) and the `Std.Ai` endpoint
+  env (`<PREFIX>_AI_<SLOT>_<KEY>`).
+- **Sky.Spa trust checks.** An app that builds for Sky.Live builds for
+  `web:app` with no extra builder. Every server arm is a `POST /_rpc/<Msg>`
+  route, and the backend refuses what the page could not have sent: a signed
+  value it did not send, an id in no element of a list it sent, a literal the
+  view never sends, a Msg nothing builds. A client arm that computes a value
+  a server arm reads runs on the server. What the build cannot check is a
+  warning (`[W1100]`–`[W1108]`), never an error: read each one. Check who may
+  run an arm (the session, an admin role) in the arm or with
+  `App.withGuard guard`, as on Sky.Live. Name the signed session with
+  `App.withSession "user"` (a server arm must write it). Do not write
+  `App.withPublicRpc` / `App.withClientInput`: deprecated no-ops. The build
+  writes `sky-out/spa-trust.txt` (`docs/skyspa/auto-split.md` §30). Never put
+  a secret in the model: every field reaches the browser.
+- **Untrusted data.** Fetch a URL a user gives with `Http.publicOnly`, or
+  set `App.withPublicEgress` for every request (metadata and link-local addresses are always refused, with no opt-out). Check an XML signature over `Xml.sourceOf` the element you read
+  (`Xml.parseWithSource`). Export user text to a spreadsheet with
+  `Csv.encodeSafe`. Insert request data with `Db.insertRowOnly [ columns ]`
+  and update with `Db.updateByIdOnly [ columns ]`.
+  Compare secrets with `Crypto.constantTimeEqual` / `hmacSha256Verify` (`==`
+  on a `Secret` is `[E2018]`).
+- **Dependencies.** `sky audit` (and `sky verify`) checks the app's Go for
+  known vulnerabilities. Fix what it names. Do not `--ignore` a finding
+  without a reason and a near date.
+
 ## Build & test
 
 ```bash
@@ -625,12 +740,13 @@ sky run src/Main.sky [-- args]   # build + run; args after -- reach System.args 
 sky check src/Main.sky           # type-check + go build  (≡ sky build)
 sky check --format json src/Main.sky   # NDJSON diagnostics on stdout (also build / test / fmt --check)
 sky watch src/Main.sky           # file-watch rebuild + restart
-sky verify                       # project pre-release gate: fmt + check + build + stores + tests
+sky verify                       # project pre-release gate: fmt + check + build + stores + audit + tests
+sky audit [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]   # govulncheck + OSV (pinned, SHA-256 checked) over the app's generated Go; refuses a Go toolchain with a stdlib advisory
 sky fmt src/Main.sky             # opinionated formatter (idempotent)
 sky test tests/MyTest.sky        # Sky.Test runner (SKY_TEST_JSON=<path> → per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage[=dir]   # + function and case-arm coverage → .sky-coverage/
 sky coverage report [dir] [--by-module] [--format json|text] [--all]   # per Sky module, function, case arm
-sky fuzz src/Main.sky [--target web:app]   # coverage-guided no-panic model fuzz of update (any TEA app; --unguided, --coverage[=dir]); a Sky.Spa target adds the differential split oracle
+sky fuzz src/Main.sky [--target web:app]   # coverage-guided no-panic model fuzz of update (any TEA app; --unguided, --coverage[=dir]); a Sky.Spa target adds the differential split oracle; --forge sends forged RPCs to the built backend
 sky doc <Module>                 # stdlib docs (--serve / --tui / --list / --export <dir>)
 sky doc --diagram <kind>         # audit-grade diagram: journey (behaviour+DFD) | components (C4) | wire (API & call-paths) | telemetry | audit (whole SOC2/ISO pack → --out <dir>); --format puml|md|svg
 sky doc --api openapi            # OpenAPI 3.1 spec of the app's HTTP API, generated from the typed source; --format yaml|json, --no-rpc for declared routes only (proto/grpc/asyncapi planned)
@@ -684,13 +800,14 @@ Each `/_rpc/<Msg>` is a `Server.rpc` route: it takes only same-origin
 set `SKY_PUBLIC_URL`), and `GET /_sky/sub` streams a topic only when the app's
 own `subscriptions`, run on the verified session model, names it. A topic keyed
 on a non-session model field is refused: key per-user topics on the session.
-The split's session cookie is `sky_spa` (it was `sky_sid`; an old cookie moves
-over on the next request, and a pre-v0.27.0 token is converted once), a signed
+The split's session cookie is `sky_spa`, `__Host-sky_spa` over HTTPS (v0.33.0:
+the plain one is refused on HTTPS, so a visitor signs in again once; over HTTP
+an old `sky_sid` cookie moves over and a pre-v0.27.0 token is converted once), a signed
 token with a session id: sign-out (the client
 clearing its `Session` field, or a server branch that changes it) ends that id
 in the session store, so a copy of the cookie from before sign-out is refused.
-The cookie lives as long as the token (30 days; `App.withSessionLifetime` /
-`SKY_SPA_SESSION_LIFETIME`), and `App.withPersistExclude [ … ]` names model
+The cookie lives as long as the token (30 days; `App.withSessionLifetime`
+sets it, and `SKY_SPA_SESSION_LIFETIME` may only shorten it), and `App.withPersistExclude [ … ]` names model
 fields a reload never takes from an earlier page (server-owned values). The
 client keeps a saved model of up to 3,000,000 bytes of JSON (v0.29.9). A write
 the browser refuses keeps the copy saved before, warns once on the console and
@@ -876,8 +993,12 @@ These apply to any Sky code you write or any compiler change you make:
   `signSlidingToken`, `Jwt.hs256` and `Jwt.rs256` (the RSA *signing* key; the
   public verify key is `Jwt.rs256Verify : String`), the `Crypto` AEAD keys
   (`aesGcmEncrypt`/`Decrypt`, `chacha20*`, `aesKeyFromPassword` — which also
-  *returns* a `Secret`), and `Http.withBearer`/`withApiKey`. `Cli.readPassword`
-  *returns* a `Secret`. A `Secret` redacts itself in every print/log/JSON path;
+  *returns* a `Secret`), and `Http.withBearer`/`withApiKey`. Since v0.33.0 so
+  is every password and token: `Auth.register`/`login`/`loginWith`/
+  `hashPassword*`/`verifyPassword`/`passwordStrength`, the token of
+  `Auth.verifyToken*`/`setSlidingCookie` and `Jwt.decode`/`decodeWith`, the
+  password of `Middleware.withBasicAuth`, and the `Std.Email` keys and
+  passwords. `Cli.readPassword` *returns* a `Secret`. A `Secret` redacts itself in every print/log/JSON path;
   wrap at the boundary (`Secret.fromEnv "VAR"` / `Secret.fromString runtimeStr`)
   and unwrap only via the greppable `Secret.reveal`. `Crypto.hmacSha256` stays a
   general `String`-keyed primitive (its key is not always a secret). The
@@ -1045,7 +1166,7 @@ before assuming a limitation still holds.
 | Runtime narrowing — origins, levers, **the floor authority** | `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` |
 | Stdlib correctness (algebraic laws, invariants) | `docs/architecture/sky-stdlib-correctness.md` |
 | Sky.Live runtime + architecture | `docs/skylive/overview.md`, `docs/skylive/architecture.md` |
-| Sky.Spa — client-side TEA in wasm | `docs/skyspa/overview.md` (design: `docs/skyspa/design.md`, `docs/skyspa/auto-split.md`) |
+| Sky.Spa — client-side TEA in wasm | `docs/skyspa/overview.md` (design: `docs/skyspa/design.md`, `docs/skyspa/auto-split.md`); server-only data for each session: `docs/skyspa/session-state.md` |
 | `Std.App` — one builder, one `--target` | `docs/skyapp/overview.md` (design: `docs/design/unified-app-builder.md`) |
 | `Std.Ui` layout DSL | `docs/skyui/overview.md` |
 | Sky.Tui / Sky.Webview | `docs/skytui/`, `docs/skywebview/` |
@@ -1069,7 +1190,7 @@ before assuming a limitation still holds.
 | Internationalisation — `Std.I18n`, `Std.I18n.Format`, catalogues, CLDR data | `docs/i18n.md`, `docs/errors/i18n-catalogues.md` (`sky doc Std.I18n`); example `examples/78-i18n-booking` |
 | Observability / console | `docs/observability.md` |
 | Getting started | `docs/getting-started.md`, `README.md` |
-| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md` (loud / loud at run time / silent) |
+| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md` (loud / loud at run time / silent) |
 | Sizing: memory, CPU, sessions | `docs/perf/sizing.md` |
 
 ## The test corpus — two layers, and where `examples/` now sits

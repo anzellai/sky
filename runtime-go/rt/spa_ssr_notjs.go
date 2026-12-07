@@ -76,7 +76,7 @@ func Spa_ssrWithDocument(doc, model, page any) string {
 // to the page with 303 to the same URL (pagePostRedirect), unless another
 // route on the path takes POST (an `App.api "POST /form"`), which then keeps it.
 func Spa_pageRoute(pattern any, handler any) any {
-	return SkyRoute{Method: "GET", Path: fmt.Sprintf("%v", pattern), Handler: handler, SpaPage: true}
+	return SkyRoute{Method: "GET", Path: fmt.Sprintf("%v", stackShallow(pattern)), Handler: handler, SpaPage: true}
 }
 
 // Spa_ssrRenderBody is the `Ffi.kernel "Spa_ssrRenderBody"` alias: it renders
@@ -228,6 +228,7 @@ func spaSsrSettleRound(model, cmd, update any) any {
 // leaf the settle does not run (a publish, an unrecognised value) is left
 // undone, so either makes the result false.
 func spaSsrSettleRoundFull(model, cmd, update any) (any, bool) {
+	StackGuard()
 	c, ok := cmd.(cmdT)
 	if !ok {
 		return model, false
@@ -275,6 +276,7 @@ func spaSsrSettleRoundFull(model, cmd, update any) (any, bool) {
 // spaCmdIsNone reports whether a command has nothing to run: Cmd.none, or a
 // batch whose every member is none.
 func spaCmdIsNone(cmd any) bool {
+	StackGuard()
 	c, ok := cmd.(cmdT)
 	if !ok {
 		return false

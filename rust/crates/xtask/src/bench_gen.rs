@@ -394,8 +394,18 @@ mod tests {
         );
     }
 
-    const PLAIN_DIGEST: u64 = 0x69f8_3a8e_2354_f178;
-    const SPA_DIGEST: u64 = 0x5b33_cf2d_6b6b_844b;
+    // v0.33.0 P10b (38c351888): the generated `app` now ends with
+    // `App.withPublicRpc [ … ]` and `App.withClientInput [ … ]` (the trust
+    // gate, docs/skyspa/auto-split.md §7). Those two lines are the whole
+    // difference against the previous digests (0x69f8_3a8e_2354_f178 and
+    // 0x5b33_cf2d_6b6b_844b), checked by diffing both outputs (P15b).
+    // v0.33.0 (8740cc0cc): `Auth.login` takes the password as a `Secret`,
+    // so the generated `signIn` wraps it with `Secret.fromString` and the
+    // module imports `Sky.Core.Secret`. That change is the whole difference
+    // against the previous digests (0x83cd_3c49_29ec_60b9 and
+    // 0xd39e_cb9e_cce1_52a7): with it reverted, both match again.
+    const PLAIN_DIGEST: u64 = 0xa6e3_c38b_7061_b1e2;
+    const SPA_DIGEST: u64 = 0xfe92_d37b_e637_396c;
 
     #[test]
     fn small_inputs_are_refused() {

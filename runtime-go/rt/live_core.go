@@ -67,6 +67,7 @@ func asList(v any) []any {
 // actual VNode is passed through unchanged (Std.Ui's `Raw` escape
 // hatch, and any value already in VNode form).
 func HtmlToVNode(node any) VNode {
+	StackGuard()
 	node = unwrapAny(node)
 	if vn, ok := node.(VNode); ok {
 		return vn
@@ -82,7 +83,7 @@ func HtmlToVNode(node any) VNode {
 	if !ok {
 		// Defensive: a non-Html value reached the converter — render
 		// it as text rather than panicking.
-		return vtext(fmt.Sprintf("%v", node))
+		return vtext(fmt.Sprintf("%v", stackShallow(node)))
 	}
 	return htmlShapeToVNode(name, fields)
 }
@@ -91,6 +92,7 @@ func HtmlToVNode(node any) VNode {
 // name + fields) into a VNode. Shared by HtmlToVNode's fast and reflect
 // paths so both produce byte-identical output.
 func htmlShapeToVNode(name string, fields []any) VNode {
+	StackGuard()
 	switch name {
 	case "HText":
 		if len(fields) > 0 {
@@ -120,9 +122,16 @@ func htmlShapeToVNode(name string, fields []any) VNode {
 		// since `vtext` was written, so the nil case is not a new one.
 		// The only nil-unsafe operation is a map ASSIGN, and every
 		// assign lives in applyHtmlAttr below.
+		tag := AsString(fields[0])
+		// A tag is written into markup and handed to createElement as it
+		// is, so a bad one is refused here, before any renderer sees it
+		// (html_names.go): the element and its children are dropped.
+		if !checkTagName(tag) {
+			return vtext("")
+		}
 		vn := VNode{
 			Kind: "element",
-			Tag:  AsString(fields[0]),
+			Tag:  tag,
 		}
 		appendHtmlAttrs(&vn, fields[1])
 		appendHtmlChildren(&vn, fields[2])
@@ -163,6 +172,7 @@ func appendHtmlAttrs(vn *VNode, attrsField any) {
 // boxing, and pre-sizes Children (each child yields exactly one VNode) so
 // the slice does not grow through repeated reallocation.
 func appendHtmlChildren(vn *VNode, kidsField any) {
+	StackGuard()
 	switch kids := kidsField.(type) {
 	case []SkyADT:
 		if len(kids) == 0 {
@@ -231,12 +241,17 @@ func applyHtmlAttrShape(vn *VNode, name string, fields []any) {
 	case "Attr":
 		if len(fields) >= 2 {
 			k := AsString(fields[0])
-			// A URL-bearing attribute whose scheme executes script is
-			// neutralised HERE, the one place every attribute enters a VNode —
-			// so `Std.Ui`, `Std.Html` and `Std.Markdown` are all covered by one
-			// guard, on the server-render path and the diff/patch path alike.
-			// See `SafeAttrURL`.
-			v := SafeAttrURL(k, AsString(fields[1]))
+			// The name is checked and the value made safe HERE, the one place
+			// every attribute enters a VNode — so `Std.Ui`, `Std.Html` and
+			// `Std.Markdown` are all covered by one guard, on the server-render
+			// path, the diff/patch path and the Sky.Spa wasm renderer alike.
+			// A bad name, an `on…` handler or `srcdoc` is dropped
+			// (html_names.go); a URL whose scheme executes script is
+			// neutralised (`SafeAttrURL`, `safeAttrValue`).
+			if !checkAttrName(k) {
+				return
+			}
+			v := safeAttrValue(vn.Tag, k, AsString(fields[1]))
 			// `class` and `style` are HTML's space- and
 			// semicolon-separated multi-valued attributes — multiple
 			// `class "foo bar"` + `class "baz"` calls on the same
@@ -266,6 +281,9 @@ func applyHtmlAttrShape(vn *VNode, name string, fields []any) {
 	case "BoolAttr":
 		if len(fields) >= 2 && AsBool(fields[1]) {
 			k := AsString(fields[0])
+			if !checkAttrName(k) {
+				return
+			}
 			vn.setAttr(k, k)
 		}
 	case "EventAttr":
@@ -277,6 +295,12 @@ func applyHtmlAttrShape(vn *VNode, name string, fields []any) {
 				// event's handler is wrapped so dispatch reads its Result
 				// (island_core.go).
 				evName := AsString(evFields[0])
+				// The name is written as the attribute `sky-<name>` (SSR)
+				// and passed to addEventListener (Sky.Spa), so it must be an
+				// attribute name too.
+				if !checkAttrName("sky-" + evName) {
+					return
+				}
 				vn.setEvent(evName, wrapIslandHandler(evName, evFields[1]))
 			}
 		}
@@ -351,28 +375,38 @@ func init() {
 		if len(args) < 1 {
 			return ""
 		}
-		a := unwrapAny(args[0])
-		name, _, fields, ok := unwrapADTShape(a)
-		if !ok {
-			return ""
-		}
-		switch name {
-		case "Attr":
-			if len(fields) >= 2 {
-				// `Html.attrToString` is a second, independent path from an
-				// `Attribute` to markup, so it needs the same guard — a check
-				// applied on only one of two renderers is not a check.
-				k := AsString(fields[0])
-				return k + "=\"" +
-					htmlEscapeAttr(SafeAttrURL(k, AsString(fields[1]))) + "\""
-			}
-		case "BoolAttr":
-			if len(fields) >= 2 && AsBool(fields[1]) {
-				return AsString(fields[0])
-			}
-		}
-		return ""
+		return htmlAttrToString(args[0])
 	})
+}
+
+// htmlAttrToString is `Html.attrToString`: one Attribute as markup.
+func htmlAttrToString(attr any) string {
+	a := unwrapAny(attr)
+	name, _, fields, ok := unwrapADTShape(a)
+	if !ok {
+		return ""
+	}
+	switch name {
+	case "Attr":
+		if len(fields) >= 2 {
+			// `Html.attrToString` is a second, independent path from an
+			// `Attribute` to markup, so it needs the same guard — a check
+			// applied on only one of two renderers is not a check.
+			k := AsString(fields[0])
+			if !checkAttrName(k) {
+				return ""
+			}
+			return k + "=\"" +
+				htmlEscapeAttr(safeAttrValue("", k, AsString(fields[1]))) + "\""
+		}
+	case "BoolAttr":
+		if len(fields) >= 2 && AsBool(fields[1]) {
+			if k := AsString(fields[0]); checkAttrName(k) {
+				return k
+			}
+		}
+	}
+	return ""
 }
 
 // renderVNode serialises a VNode subtree to HTML and, as it goes,
@@ -387,7 +421,7 @@ func init() {
 // elements of a reference page paid its own allocation series.
 //
 // Measured on the 389-element gate fixture (`live_alloc_gate_test.go`),
-// Apple M1, go1.26.1: 2,632 -> 692 allocations and 380 kB -> 176 kB per
+// arm64, go1.26.1: 2,632 -> 692 allocations and 380 kB -> 176 kB per
 // render for the builder change, then 692 -> 212 and 176 kB -> 162 kB once
 // the per-event-binding fmt.Sprintf below went with it. Output is
 // byte-identical: the walk order, the escaping and the emission order are
@@ -464,6 +498,7 @@ func renderChildHTMLOf(parent, c *VNode) string {
 
 // renderChildInto renders one child of parent with its parent context.
 func renderChildInto(sb *strings.Builder, parent, c *VNode, handlers map[string]any) {
+	StackGuard()
 	// <script> and <style> bodies are raw text in HTML (CDATA-like):
 	// escaping `'` to `&#39;` breaks the JS at parse time. Sky users
 	// pass the body as a plain string (`script [] "code here"`), which
@@ -471,8 +506,14 @@ func renderChildInto(sb *strings.Builder, parent, c *VNode, handlers map[string]
 	// tags; sub-elements still render normally (rare but valid for
 	// <style> @import chains). Matches html/template's behaviour for
 	// JSStr / CSSText contexts.
-	if (parent.Tag == "script" || parent.Tag == "style") && c.Kind == "text" {
-		sb.WriteString(c.Text)
+	//
+	// Raw text cannot hold its own end tag: `</script` / `</style` in the
+	// body is written as `<\/script` / `<\/style` (rawTextFor), so a body
+	// built from data cannot end the element and start markup.
+	// A raw child (`Html.styleNode` writes its CSS as one) gets the same
+	// rule: its text can only end the element by mistake or by attack.
+	if (parent.Tag == "script" || parent.Tag == "style") && (c.Kind == "text" || c.Kind == "raw") {
+		sb.WriteString(rawTextFor(parent.Tag, c.Text))
 		return
 	}
 	// <select> uses child <option selected> to indicate the chosen
@@ -497,6 +538,7 @@ func renderChildInto(sb *strings.Builder, parent, c *VNode, handlers map[string]
 }
 
 func renderVNodeInto(sb *strings.Builder, n VNode, handlers map[string]any) {
+	StackGuard()
 	if n.Kind == "text" {
 		sb.WriteString(html.EscapeString(n.Text))
 		return
@@ -512,6 +554,11 @@ func renderVNodeInto(sb *strings.Builder, n VNode, handlers map[string]any) {
 		for _, c := range n.Children {
 			renderVNodeInto(sb, c, handlers)
 		}
+		return
+	}
+	// A VNode built in Go (not through htmlShapeToVNode) meets the same tag
+	// check before its name is written.
+	if !checkTagName(n.Tag) {
 		return
 	}
 	sb.WriteString("<")
@@ -723,7 +770,7 @@ func msgDisplayName(msg any) string {
 	// reflect.ValueOf + FieldByName("SkyName") path below — a by-name field
 	// search, on a function the render loop calls once per event binding
 	// and the diff calls twice more. Measured 46 ns -> 3 ns per call on an
-	// Apple M1. The reflect path stays for struct shapes that are neither
+	// arm64 workstation. The reflect path stays for struct shapes that are neither
 	// (rt-side builders that embed SkyName in a bespoke struct).
 	if adt, ok := msg.(SkyADT); ok {
 		return adt.SkyName
@@ -819,6 +866,7 @@ func isDOMEventName(ev string) bool {
 // key shared by several siblings (a radio group's common `name`) cannot
 // identify one of them, so those keep the index: `.<index>#<tag>:<key>`.
 func assignSkyIDs(n *VNode, path string) {
+	StackGuard()
 	if n.Kind != "element" {
 		return
 	}
@@ -1099,6 +1147,7 @@ func canHoldInjectedStyle(tag string) bool {
 // injectStyleMarkerEscaping runs the pass over n and returns the styles n
 // could not hold, in document order, for the parent to place after n.
 func injectStyleMarkerEscaping(n *VNode, spec styleMarkerSpec) []VNode {
+	StackGuard()
 	if n.Kind != "element" {
 		return nil
 	}
@@ -1120,6 +1169,7 @@ func injectStyleMarkerEscaping(n *VNode, spec styleMarkerSpec) []VNode {
 // marker, or a marker that builds no CSS. The markers are stripped in every
 // case, so an empty marker does not leak as an inert data-* attribute.
 func buildMarkerStyle(n *VNode, spec styleMarkerSpec) *VNode {
+	StackGuard()
 	hasAny := false
 	for _, ma := range spec.markerAttrs {
 		if v, ok := n.Attrs[ma]; ok && v != "" {
@@ -1174,6 +1224,7 @@ func injectedStyleID(owner string, spec styleMarkerSpec) string {
 // its style. The recursive call mutates through the pointer either way, so
 // when nothing is placed the input slice already holds the result.
 func placeChildStyles(children []VNode, spec styleMarkerSpec, hosts bool, escaped []VNode) ([]VNode, []VNode) {
+	StackGuard()
 	var out []VNode // nil until the first placement forces a rebuild
 	for i := range children {
 		child := &children[i]
@@ -1427,6 +1478,7 @@ const liveBaseResetID = "sky-base-reset"
 const liveBaseStyleTag = `<style id="` + liveBaseResetID + `">` + liveBaseCSS + `</style>`
 
 func applyStyleInjections(n *VNode) {
+	StackGuard()
 	applyRadioGroupNames(n, "")
 	present := scanStyleMarkers(n)
 	if present == 0 {
@@ -1501,6 +1553,7 @@ func scanStyleMarkers(n *VNode) int {
 }
 
 func scanStyleMarkersInto(n *VNode, found *int) {
+	StackGuard()
 	if n.Kind == "element" {
 		for k := range n.Attrs {
 			// Every marker starts with this prefix and almost no ordinary
@@ -1890,6 +1943,9 @@ type batchedEvent struct {
 	// View — content id of the render the entry's handler id belongs to
 	// (captured when the keystroke happened). See live_view_version.go.
 	View string `json:"view,omitempty"`
+	// currentCookie — set by handleEvent, never from JSON: the request was
+	// bound by the session's current cookie (resolveHandlerFor).
+	currentCookie bool
 }
 
 // diffTrees: produce patches to transform `old` into `new_`. If either
@@ -1912,6 +1968,7 @@ func diffTrees(old, new_ *VNode, clientState map[string]string) []Patch {
 }
 
 func diffNodes(old, new_ *VNode, clientState map[string]string, out *[]Patch) {
+	StackGuard()
 	if old == nil || new_ == nil {
 		return
 	}
@@ -2116,6 +2173,7 @@ func handlerIdentity(h any) string {
 // (a raw string may parse to any number of nodes), and <style>/<script>/
 // <textarea> children are text, so those parents still get one HTML patch.
 func diffChildren(old, new_ *VNode, clientState map[string]string, out *[]Patch) {
+	StackGuard()
 	if childrenSameSlots(old.Children, new_.Children) {
 		for i := range old.Children {
 			if old.Children[i].Kind == "element" {
@@ -2260,6 +2318,7 @@ const alignChildrenLCSLimit = 1 << 18
 // keeps, or -1. Only elements are ever matched, only to elements of the same
 // tag, and each old child at most once.
 func alignChildren(old, new_ *VNode) []int {
+	StackGuard()
 	oc, nc := old.Children, new_.Children
 	match := make([]int, len(nc))
 	for i := range match {
@@ -2421,6 +2480,7 @@ func alignChildren(old, new_ *VNode) []int {
 // from, or starting with from+".", starts with to instead — the diff-side
 // twin of the applier's rename of a kept node (see KidOp).
 func renameSubtreeIDs(n VNode, from, to string) VNode {
+	StackGuard()
 	out := n
 	if n.SkyID == from {
 		out.SkyID = to
@@ -2627,7 +2687,7 @@ func Time_every(ms any, to any) SkySub { return Sub_every(ms, to) }
 func Cmd_publish(topic, payload any) SkyCmd {
 	return cmdT{
 		kind:    "publish",
-		topic:   fmt.Sprintf("%v", topic),
+		topic:   fmt.Sprintf("%v", stackShallow(topic)),
 		payload: payload,
 	}
 }
@@ -2648,7 +2708,7 @@ func Cmd_publish(topic, payload any) SkyCmd {
 func Cmd_publishNoEcho(topic, payload any) SkyCmd {
 	return cmdT{
 		kind:    "publishNoEcho",
-		topic:   fmt.Sprintf("%v", topic),
+		topic:   fmt.Sprintf("%v", stackShallow(topic)),
 		payload: payload,
 	}
 }
@@ -2664,7 +2724,7 @@ func Sub_subscribeTopic(topic, toMsg any) SkySub {
 	fn, kind := topicDecoderParts(toMsg)
 	return subT{
 		kind:        "subscribeTopic",
-		topic:       fmt.Sprintf("%v", topic),
+		topic:       fmt.Sprintf("%v", stackShallow(topic)),
 		toMsg:       fn,
 		payloadKind: kind,
 	}
@@ -3052,7 +3112,7 @@ func safeSkyCall(fn any, arg any) (result any) {
 			fmt.Fprintf(os.Stderr,
 				"[sky.live] Msg dispatch recovered from panic: %v "+
 					"(fn kind=%s, arg=%T %v)\n",
-				r, reflect.ValueOf(fn).Kind(), arg, arg)
+				stackShallow(r), reflect.ValueOf(fn).Kind(), stackShallow(arg), stackShallow(arg))
 			result = msgDecodeError{}
 		}
 	}()
@@ -3126,6 +3186,7 @@ func isFunc(v any) bool {
 // by name so Tag, OkValue, ErrValue, JustValue, Fields, SkyName all
 // transfer regardless of the generic parameters.
 func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
+	StackGuard()
 	if !av.IsValid() {
 		return reflect.Zero(want)
 	}
@@ -3147,8 +3208,10 @@ func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
 		}
 		return reflect.Zero(want)
 	}
+	// A numeric conversion is exact or the classified NumericOverflow
+	// (convertValue): sky_call(func(n int64) int64, 1.5) must not run with 1.
 	if av.Type().ConvertibleTo(want) {
-		return av.Convert(want)
+		return convertValue(av, want)
 	}
 	// Struct-to-struct: copy fields by name (handles cross-generic SkyResult, SkyMaybe, SkyADT)
 	if av.Kind() == reflect.Struct && want.Kind() == reflect.Struct {
@@ -3172,7 +3235,7 @@ func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
 				df.Set(coerceReflectArg(sf, df.Type()))
 			} else {
 				// Last resort: set via interface boxing
-				df.Set(reflect.ValueOf(sf.Interface()).Convert(df.Type()))
+				df.Set(convertValue(reflect.ValueOf(sf.Interface()), df.Type()))
 			}
 		}
 		return dst
@@ -3248,14 +3311,16 @@ func coerceReflectArg(av reflect.Value, want reflect.Type) reflect.Value {
 	if want.Kind() == reflect.Interface {
 		return av
 	}
-	// Concrete target from interface value: try direct conversion
+	// Concrete target from interface value: try direct conversion (exact
+	// for numbers, as above).
 	if av.Type().ConvertibleTo(want) {
-		return av.Convert(want)
+		return convertValue(av, want)
 	}
 	return av
 }
 
 func sky_call(f any, arg any) any {
+	StackGuard()
 	if f == nil {
 		return nil
 	}
@@ -3301,6 +3366,7 @@ func sky_call(f any, arg any) any {
 }
 
 func sky_call2(f any, a, b any) any {
+	StackGuard()
 	// v0.17 Phase 4 Stage 6 — typed-arm CONSUMPTION at sky_call2.
 	//
 	// Stage 5 shipped a pure probe (lookup + counters; always fell
@@ -3394,6 +3460,7 @@ func sky_call2(f any, a, b any) any {
 // a `name` is left alone. It runs after assignSkyIDs, from
 // applyStyleInjections, on every render path (Sky.Live, Sky.Spa, webview).
 func applyRadioGroupNames(n *VNode, group string) {
+	StackGuard()
 	if n == nil || n.Kind != "element" {
 		return
 	}

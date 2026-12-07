@@ -1,0 +1,37 @@
+-- gate: accept
+-- pairs: reject/corpus/topic_computed_string.sky
+--
+-- The string pub/sub API with a literal topic and with a top-level `String`
+-- constant is still accepted (v0.33.0 refuses only a computed topic).
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Log exposing (println)
+
+type Msg
+    = Got String
+
+
+chat : String
+chat =
+    "chat"
+
+
+send : String -> Cmd Msg
+send text =
+    Cmd.batch [ Cmd.publish chat text, Cmd.publish "news" text ]
+
+
+listen : Sub Msg
+listen =
+    Sub.batch [ Sub.subscribeTopic chat Got, Sub.subscribeTopic "news" Got ]
+
+
+main =
+    let
+        _ = send "hi"
+        _ = listen
+    in
+        println "x"

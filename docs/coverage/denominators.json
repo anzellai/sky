@@ -9,11 +9,11 @@
   "removals_accounted": 95,
   "stdlib": {
     "_source": "api/symbols.json, via project::render_doc_site_export (the `sky doc --export` code path)",
-    "entries": 3372,
+    "entries": 3526,
     "explicit_exposing": {
-      "entries": 3194,
-      "modules": 137,
-      "unfiltered_entries": 5172
+      "entries": 3348,
+      "modules": 141,
+      "unfiltered_entries": 5371
     },
     "exposing_all": {
       "_note": "modules whose header is `exposing (..)`: no public-API curation exists, so their filtered count IS their unfiltered count — every top-level declaration, including helpers never intended as API. Migrating these to explicit `exposing` lists is a tracked task.",
@@ -25,24 +25,24 @@
       ],
       "modules": 3
     },
-    "modules": 140,
-    "types": 455,
+    "modules": 144,
+    "types": 472,
     "unfiltered": {
       "_note": "every top-level declaration, ignoring `exposing` lists. NEVER average these with the filtered counts — they answer a different question.",
-      "entries": 5350,
-      "hidden_by_exposing": 1978,
-      "types": 625,
-      "values": 4725
+      "entries": 5549,
+      "hidden_by_exposing": 2023,
+      "types": 644,
+      "values": 4905
     },
-    "values": 2917
+    "values": 3054
   },
   "tests": {
     "_note": "a CASE is one `Test.test` leaf. An ASSERTION is one call to Test.{equal,notEqual,ok,err,expectErrorKind,isTrue,isFalse,fail}. `Test.pass` is VACUOUS and excluded from `assertions`; `assertion_calls_incl_pass` is the looser reading, reported so the two are never confused.",
     "conformance": {
-      "assertion_calls_incl_pass": 2270,
-      "assertions": 2264,
+      "assertion_calls_incl_pass": 2283,
+      "assertions": 2277,
       "by_assertion_fn": {
-        "equal": 1825,
+        "equal": 1838,
         "err": 134,
         "expectErrorKind": 62,
         "fail": 44,
@@ -51,7 +51,7 @@
         "notEqual": 24,
         "ok": 16
       },
-      "cases": 2350,
+      "cases": 2363,
       "vacuous_pass": 6
     },
     "examples": {

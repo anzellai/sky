@@ -89,6 +89,7 @@ func emailBoundary(tag string) string {
 // The SAME bytes go to SMTP (`smtp.SendMail`) and to SES's `Content.Raw.Data`,
 // so the two transports cannot drift apart in what they carry.
 func buildEmailMIME(m emailMsg) []byte {
+	StackGuard()
 	var b strings.Builder
 	writeHeader := func(name, value string) {
 		if value == "" {

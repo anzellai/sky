@@ -187,7 +187,8 @@ func (s *aiDedupeSet) inRuns(d aiDedupeKey) (uint64, bool, error) {
 
 // aiDedupeSearch binary-searches one sorted run file.
 func aiDedupeSearch(path string, d aiDedupeKey) (uint64, bool, error) {
-	f, err := os.Open(path)
+	StackGuard()
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return 0, false, err
 	}
@@ -227,6 +228,7 @@ func aiDedupeSearch(path string, d aiDedupeKey) (uint64, bool, error) {
 // spill writes the in-memory digests to a new sorted run and empties the
 // map, merging the runs when there are too many.
 func (s *aiDedupeSet) spill() error {
+	StackGuard()
 	keys := make([]aiDedupeKey, 0, len(s.mem))
 	for k := range s.mem {
 		keys = append(keys, k)
@@ -234,7 +236,7 @@ func (s *aiDedupeSet) spill() error {
 	sort.Slice(keys, func(i, j int) bool { return bytes.Compare(keys[i][:], keys[j][:]) < 0 })
 	path := filepath.Join(s.dir, fmt.Sprintf("run-%06d", s.seq))
 	s.seq++
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return err
 	}
@@ -266,6 +268,7 @@ func (s *aiDedupeSet) spill() error {
 // merge combines every run into one sorted run, streaming: it holds one
 // buffered reader per run, never the runs' contents.
 func (s *aiDedupeSet) merge() error {
+	StackGuard()
 	type head struct {
 		r   *bufio.Reader
 		f   *os.File
@@ -291,7 +294,7 @@ func (s *aiDedupeSet) merge() error {
 		return nil
 	}
 	for _, p := range s.runs {
-		f, err := os.Open(p)
+		f, err := os.Open(p) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			return err
 		}
@@ -303,7 +306,7 @@ func (s *aiDedupeSet) merge() error {
 	}
 	path := filepath.Join(s.dir, fmt.Sprintf("run-%06d", s.seq))
 	s.seq++
-	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return err
 	}

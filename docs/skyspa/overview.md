@@ -129,6 +129,14 @@ wrapper.
 > auto-split ([auto-split.md](auto-split.md)). v1 apps follow the discipline by
 > hand, which keeps them forward-compatible with the v2 mechanism.
 
+**Data the browser must not see goes in session state, not the model.** Every
+model field reaches the browser (the seed, the saved model, the RPC answers).
+A value that only server code uses (a server-side price, a fraud score, a
+token of another service) goes into one typed record per session:
+`App.withSessionState (Session.state codec fresh)`, read with `Session.get`
+and changed with `Session.update` in server arms (v0.33.0). See
+[session-state.md](session-state.md).
+
 ## The server boundary — generated, with an explicit low-level form
 
 Under a client `--target` the auto-split derives the boundary for you: an
@@ -289,7 +297,7 @@ the split picks the kind from the arm (`runtime-go/rt/spa_rpcqueue.go`):
 - **Hold** (`Spa.rpcHold`) — the arm's own model write needs server data (an
   inline `Task.run`, a server-tainted value in the model, a condition or a
   `let`), its continuation arms settle on the server (a server-internal chain),
-  it reads or writes the signed identity (a `Session` / `Maybe Session` field,
+  it reads or writes the signed identity (the session field, see "Client persistence and identity",
   whose trusted value only the server holds), or the client cannot read its
   shape (a tuple bound to a name, a guard wrapper with a lambda, a recursive
   or partly applied helper, `update X model`). The build prints a note for
@@ -449,7 +457,7 @@ retry code and no network banner (v0.27.3, `runtime-go/rt/spa_retry.go`).
   client treats it as transient and re-sends it after the `Retry-After`. The
   build carries the policy into the backend's boot (the argument must be a
   value the backend can compute). `SKY_ADMISSION_RPC_LIMIT` /
-  `SKY_ADMISSION_API_LIMIT` override the limits. The limits are fixed: an
+  `SKY_ADMISSION_API_LIMIT` may only lower the limits (v0.33.0). The limits are fixed: an
   adaptive limit is not provided.
 - **Protecting a recovering server.** A retry token bucket per origin (10
   tokens; a failure costs 1, a success refunds 0.1; below 5 no automatic
@@ -576,10 +584,9 @@ smaller one is saved. The update itself always runs. Keep large or
 fast-changing data on the server, or name it in `App.withPersistExclude`.
 
 **A stored model restores only for the identity it was stored under.** The
-identity is the value of the session field(s): the model fields of type
-`Session` / `Maybe Session` that a server branch writes, which the backend signs
-into the `sky_spa` cookie and the SSR seed carries. On a full load the client
-compares the identity of the stored model with the identity of the seed:
+identity is the value of the session field(s), which the backend signs into the
+`sky_spa` cookie and the SSR seed carries. On a full load the client compares
+the identity of the stored model with the identity of the seed:
 
 | Stored model → seed | Result |
 |---|---|
@@ -604,6 +611,26 @@ identity. A user who closes the tab without signing out leaves their last model
 in `localStorage`, where the next user of that browser profile can read it with
 the developer tools (the app never shows it to them). Keep sensitive data in
 server state, not in client scratch fields, if the app runs on shared machines.
+
+**Which field is the session (v0.33.0).** Name it in code:
+
+```elm
+app
+    |> App.withSession "user"
+```
+
+The named field (here `user : Maybe User`) may have any type. The backend signs
+it into the `sky_spa` cookie when a server branch writes it, and every RPC
+reads it from the verified cookie, never from the request. A name the model
+does not have fails the build. Without `App.withSession`, the session is every
+model field whose declared type is `Session` or `Maybe Session`, where
+`Session` is the type the compiler resolves that name to (your own or a
+dependency's), and the build prints a note that names the field. The split
+reads the declared type from the annotation of `update` (or `init`), so it is
+never confused by another record alias with the same fields. If the split cannot
+find the model's declared type and a field looks like a session, the build fails
+and asks you to annotate `update` or to add `App.withSession`. A named field
+that no server branch writes signs nothing, and the build warns.
 
 Before v0.25.18 the model was stored under `sky:spa:model` with no identity
 check. The client deletes that key on the first load and restores it only for an
@@ -642,11 +669,52 @@ on the user's machine → **untrusted**. Therefore, unavoidably:
   the cookie taken before sign-out is refused afterwards. Give the replicas a
   shared store (`[live] store` / `SKY_LIVE_STORE` = `postgres` or `redis`). See
   [Sign-out ends the signed session](auto-split.md#25-sign-out-ends-the-signed-session-v0270).
+- Server-only data lives in session state (`App.withSessionState`,
+  [session-state.md](session-state.md)), never in the model: the build refuses
+  the state type in the model, a `Msg` or a topic (`[E2020]`) and refuses a
+  `Secret` or a crypto key in a server-rendered model.
+- A model field only server code fills is a signed value: the server tags
+  each value it sends and refuses a forged one (400) or a replaced one (409).
+  An RPC that changes such a value runs its effect at most once for its
+  request id, on every replica that shares the session store, and every
+  input the check reads is bounded. See
+  [signed values](auto-split.md#30-signed-values-the-server-checks-what-it-sent-you-v0330).
 - `GET /_sky/sub?topic=…` streams a topic only when the app's own
   `subscriptions`, run on the visitor's verified session model, names it.
   Every other topic gets 403.
 - Sky's typed secrets (`Auth.signToken` takes `String`, never `any`) and the
   production gate carry over unchanged.
+
+### Errors the server sends to the client (v0.33.0)
+
+An `Error` that a server branch sends to the client (a `Result Error a` in a
+Msg, an `Error` field the branch writes, an `Error` inside a record the
+branch answers with), an `Error` anywhere in the first-paint model the page
+HTML carries (a `lastError : Maybe Error` field that `init` sets), and the
+text of a guard refusal go through `Error.redactForClient`. In production (`ENV` set, and not `dev`,
+`development` or `local`):
+
+| Kind | What the client gets |
+|---|---|
+| `Io`, `Network`, `Ffi`, `Decode`, `Timeout`, `Unavailable`, `Unexpected` | the message `internal error (ref 3f9a01c27b4e)`; the details keep only a domain failure and an HTTP status |
+| `NotFound`, `PermissionDenied`, `InvalidInput`, `Conflict` | the message the app wrote; the details lose the text of `FfiPanic`, `TypeMismatch` and `JsonDecode` |
+
+The kind, the domain failure (domain, code, retryable flag, retry delay, the
+attributes) and an HTTP status are always kept, so a `case` on the kind,
+`Error.isRetryable` and `Error.retryAfter` give the same answer on the client.
+For each redacted error the server writes one ERROR log line with the same
+reference and the full text, so an operator can find it.
+
+Development keeps the full text. To send the full text from a production
+server, for example while you debug, add `App.withRpcErrorDetail`. It is code
+only: no environment variable turns it on. Write a message for the user with
+one of the four user-facing kinds (`Error.Error Error.PermissionDenied
+{ message = "Only an admin can do this", details = Nothing }`).
+
+The page the server renders shows what the view shows: an error the view
+writes into the page is not redacted. A request body that does not decode is
+answered 400 with the decoder's message, which describes the request the
+client sent.
 
 ### Content-Security-Policy
 
@@ -842,6 +910,8 @@ These are real, current scope boundaries — not roadmap optimism:
   computability), the staged plan, and the measured evidence.
 - [auto-split.md](auto-split.md) — the v2 compiler-derived split (`Task`-body
   tracing + the effects-via-`Cmd` dialect).
+- [session-state.md](session-state.md) — server-only data for each session
+  (`Std.Session`).
 - [`examples/60-spa-todos`](../../examples/60-spa-todos) — the worked full-stack
   example.
 - `sky doc Std.App` — the live front-door API (the low-level transport is

@@ -24,6 +24,7 @@ mod db_shared;
 #[cfg(not(unix))]
 #[path = "db_shared_windows.rs"]
 mod db_shared;
+mod forge;
 /// Test-only: the one place a live test is allowed to not run. Also `#[path]`-
 /// included by the integration tests under `tests/`, which cannot import from a
 /// binary crate.
@@ -47,6 +48,7 @@ mod ai_device;
 mod ai_doctor;
 mod ai_project;
 mod app_url;
+mod audit;
 mod bundled;
 mod json_out;
 mod leg_plan;
@@ -250,11 +252,37 @@ fn take_go_build_flags(
             env.push((project::ENV_GO_BUILD_TIMEOUT, t));
         } else if a == "--no-trimpath" {
             env.push((project::go_cmd::ENV_TRIMPATH, "0".to_string()));
+        } else if let Some(n) = (a == "--check-budget")
+            .then(|| it.next().cloned())
+            .flatten()
+            .or_else(|| a.strip_prefix("--check-budget=").map(str::to_string))
+        {
+            // `[E2017]`: the checker step budget for this process.
+            ty::set_step_budget(
+                n.parse::<u64>().map_err(|_| {
+                    format!("--check-budget needs a whole number of steps, not `{n}`")
+                })?,
+            );
+        } else if a == "--check-budget" {
+            return Err("--check-budget needs a value: a whole number of steps".into());
         } else {
             rest.push(a.clone());
         }
     }
     Ok((rest, env))
+}
+
+/// The `--check-budget` a Sky.Spa child leg gets: the parent's budget when the
+/// user set one (`sky build --check-budget N`), else nothing, so the leg uses
+/// the default as the parent does. Without it a leg re-checked the split
+/// source with the default budget, so a raised budget the parent accepted
+/// still failed `[E2017]` in a leg (v0.33.0 P4 follow-up).
+fn check_budget_leg_args(budget: u64) -> Vec<String> {
+    if budget == ty::DEFAULT_STEP_BUDGET {
+        Vec::new()
+    } else {
+        vec!["--check-budget".to_string(), budget.to_string()]
+    }
 }
 
 /// Remove the internal wasm-name handoff flag a Sky.Spa parent passes its
@@ -353,6 +381,8 @@ fn dispatch(args: &[String]) -> ExitCode {
         Some("doctor") => cmd_doctor(&args[1..]),
         Some("upgrade-claude") => cmd_upgrade_claude(&args[1..]),
         Some("verify") => cmd_verify(&args[1..]),
+        // v0.33.0 P1b: known vulnerabilities in the app's generated Go.
+        Some("audit") => audit::cmd_audit(&args[1..]),
         // Bundled-app verbs: build + spawn a bundled Sky/Go app from the repo
         // tree (`console`/`console-serve`/`doc --serve`/`doc --tui`).
         Some("console") => cmd_console(&args[1..]),
@@ -410,7 +440,28 @@ fn with_format(
 
 /// `sky build` / `sky check`, with `--format` handled ([`with_format`]).
 fn cmd_build_verb(args: &[String], check_only: bool) -> ExitCode {
-    with_format(args, verb(check_only), |a| cmd_build(a, check_only))
+    with_format(args, verb(check_only), |a| {
+        refuse_int32_target(verb(check_only), a).unwrap_or_else(|| cmd_build(a, check_only))
+    })
+}
+
+/// `sky build` / `check` / `run` / `test` / `watch` refuse a Go target whose `int` is
+/// 32 bits (`GOARCH=386`, `arm`, `mips`, `mipsle`, …), decided from the
+/// `GOARCH` every `go build` inherits, else the host. Sky's `Int` is Go's
+/// `int`, so such a build would overflow, or answer differently, where a
+/// 64-bit build does not. `GOARCH=wasm` passes: its `int` is 64 bits.
+/// `--help` still prints help.
+fn refuse_int32_target(command: &str, args: &[String]) -> Option<ExitCode> {
+    if wants_help(args) {
+        return None;
+    }
+    match project::go_cmd::check_int_width() {
+        Ok(()) => None,
+        Err(msg) => {
+            eprintln!("sky {command}: {msg}");
+            Some(ExitCode::FAILURE)
+        }
+    }
 }
 
 const PACKAGE_USAGE: &str = r#"usage: sky package --release --target <mobile:ios | mobile:android | desktop:mac> [src/Main.sky]
@@ -820,7 +871,9 @@ fn cmd_fmt_verb(args: &[String]) -> ExitCode {
 
 /// `sky test`, with `--format` handled ([`with_format`]).
 fn cmd_test_verb(args: &[String]) -> ExitCode {
-    with_format(args, "test", cmd_test)
+    with_format(args, "test", |a| {
+        refuse_int32_target("test", a).unwrap_or_else(|| cmd_test(a))
+    })
 }
 
 /// `sky upgrade [--force]` — self-update the `sky` binary from the latest GitHub
@@ -1711,6 +1764,46 @@ fn rewrite_app_run(src: &str, runner: &str) -> String {
 /// answers the AI ops, so a device slot could never run on the device there.
 /// An app that uses `Std.Ai.Device` (`uses_device`) is refused with the
 /// reason; every other desktop app builds exactly as before.
+/// Why a terminal target (`terminal:cli`, `terminal:tui`) cannot build an app
+/// that uses `Std.Session` (#374), or `None`. The session state belongs to a
+/// web request (a Sky.Spa or Sky.Live session); a terminal app has none, so
+/// every `Session.get` / `Session.update` would fail with `NoSession`.
+fn terminal_target_session_refused(tgt: target::Target, uses_session: bool) -> Option<String> {
+    if !uses_session || !matches!(tgt, target::Target::Terminal(_)) {
+        return None;
+    }
+    Some(format!(
+        "`--target {}` cannot build an app that uses `Std.Session`: session state belongs \
+         to a web session (Sky.Live or Sky.Spa), and a terminal app has none, so every \
+         `Session.get` / `Session.update` would fail with `NoSession`. Build it for a web \
+         target (`web`, `web:app`), or keep the terminal app's state in its model",
+        tgt.canonical()
+    ))
+}
+
+/// Whether a project's sources import `Std.Session` (#374).
+fn project_uses_session_state(project: &Path) -> bool {
+    fn walk(d: &Path) -> bool {
+        let Ok(rd) = std::fs::read_dir(d) else {
+            return false;
+        };
+        rd.flatten().any(|e| {
+            let p = e.path();
+            if p.is_dir() {
+                return !e.file_name().to_string_lossy().starts_with('.') && walk(&p);
+            }
+            p.extension().is_some_and(|x| x == "sky")
+                && std::fs::read_to_string(&p)
+                    .map(|s| {
+                        s.lines()
+                            .any(|l| l.trim_start().starts_with("import Std.Session"))
+                    })
+                    .unwrap_or(false)
+        })
+    }
+    walk(&project.join("src"))
+}
+
 fn desktop_target_refused(tgt: target::Target, uses_device: bool) -> Option<String> {
     use target::{DesktopOs, Target};
     if !uses_device {
@@ -2157,9 +2250,16 @@ fn std_app_user_errors_with(
     let front = if lower {
         project::front_half_errors(repo_root, project_dir, entry_module.as_deref())
     } else {
-        project::front_half_checked(repo_root, project_dir, entry_module.as_deref())
-            .err()
-            .unwrap_or_default()
+        match project::front_half_checked(repo_root, project_dir, entry_module.as_deref()) {
+            Ok(loaded) => {
+                // A split build builds only the generated legs, which the
+                // credential lint skips: the app's own warnings print here,
+                // once.
+                print_app_credential_warnings(&loaded);
+                Vec::new()
+            }
+            Err(front) => front,
+        }
     };
     if front.is_empty() {
         return false;
@@ -2429,6 +2529,17 @@ struct AppFields {
     /// Carried into a `spaPersistExclude_` binding the client config chain
     /// passes to `Spa.withPersistExcludeFields`.
     persist_exclude: Option<String>,
+    /// The v0.33.0 security builders (`App.withMaxBody`, `withHsts`,
+    /// `withCsp`, `withSession`, … — [`SPA_SECURITY_BUILDERS`]), each as one
+    /// `App.<builder> <arg>` step in source order. Carried into the
+    /// `spaServerConfig_` boot task as `App.applySecurity (\a -> a |> …)`, so
+    /// the backend installs the same settings a Sky.Live build would, before
+    /// it listens. Server-only: the client never sees them.
+    security_steps: Vec<String>,
+    /// `App.withMaxUpload <bytes>`: also carried into a `spaMaxUpload_`
+    /// binding, the body limit of every `/_rpc/<Msg>` route whose Msg a
+    /// `Ui.onFile` / `Ui.onImage` fills (spa_split.rs).
+    max_upload: Option<String>,
     /// `App.withClientCrypto` — the typed opt-in that keeps end-to-end key
     /// material (Std.Crypto.Noise / Cpace / Kx / Sign / Kdf) in the wasm client.
     /// It takes no argument; the synthesis carries it as
@@ -2472,6 +2583,52 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withSessionLifetime",
     "withAdmission",
     "withPersistExclude",
+    // The v0.33.0 security builders (SPA_SECURITY_BUILDERS).
+    "withMaxBody",
+    "withMaxUpload",
+    "withTrustedProxies",
+    "withTrustedProxyHops",
+    "withHsts",
+    "withCsp",
+    "withFrameAncestors",
+    "withConsoleEmbedOrigin",
+    "withSession",
+    "withPublicRpc",
+    "withClientInput",
+    "withRpcErrorDetail",
+    "withEventRate",
+    "withMaxSessions",
+    "withRecursionLimit",
+    "withPublicEgress",
+    "withServerTimeouts",
+    // #374: Std.Session state. The backend boot step and the request scope
+    // come from the split (gen_backend); the builder itself sets the switch.
+    "withSessionState",
+];
+
+/// The `Std.App` security builders (v0.33.0). Each is carried verbatim into
+/// the backend's `App.applySecurity` boot step ([`AppFields::security_steps`]).
+/// `withRpcErrorDetail` and `withPublicEgress` take no argument besides the
+/// app; the others take one.
+const SPA_SECURITY_BUILDERS: &[&str] = &[
+    "withMaxBody",
+    "withMaxUpload",
+    "withTrustedProxies",
+    "withTrustedProxyHops",
+    "withHsts",
+    "withCsp",
+    "withFrameAncestors",
+    "withConsoleEmbedOrigin",
+    "withSession",
+    "withPublicRpc",
+    "withClientInput",
+    "withRpcErrorDetail",
+    "withEventRate",
+    "withMaxSessions",
+    "withRecursionLimit",
+    "withPublicEgress",
+    "withServerTimeouts",
+    "withSessionState",
 ];
 
 /// `Std.App` builders that do not apply to a Sky.Spa client build: terminal /
@@ -2555,6 +2712,8 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
     let mut session_lifetime: Option<String> = None;
     let mut admission: Option<String> = None;
     let mut persist_exclude: Option<String> = None;
+    let mut security_steps: Vec<String> = Vec::new();
+    let mut max_upload: Option<String> = None;
     let mut client_crypto = false;
     let mut dropped_builders: Vec<String> = Vec::new();
     for step in &value.steps {
@@ -2577,6 +2736,17 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
                 ));
             }
             client_crypto = true;
+            continue;
+        }
+        if name == "withRpcErrorDetail" || name == "withPublicEgress" {
+            // The security builders that take no argument besides the app.
+            if step.arity != 0 {
+                return Err(format!(
+                    "`{q}.{name}` takes no argument besides the app, but is applied to {}",
+                    step.arity
+                ));
+            }
+            security_steps.push(format!("{q}.{name}"));
             continue;
         }
         if name == "withSessionTransport" {
@@ -2625,6 +2795,16 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
             "withSessionLifetime" => session_lifetime = Some(place("sessionLifetime", arg)),
             "withAdmission" => admission = Some(place("admission", arg)),
             "withPersistExclude" => persist_exclude = Some(place("persistExclude", arg)),
+            // Security builders: every call is kept, in order (a later call of
+            // the same builder wins at install, as at run time).
+            n if SPA_SECURITY_BUILDERS.contains(&n) => {
+                let slot = format!("security{}", security_steps.len());
+                let placed = place(&slot, arg);
+                if n == "withMaxUpload" {
+                    max_upload = Some(placed.clone());
+                }
+                security_steps.push(format!("{q}.{n} {placed}"));
+            }
             _ => unreachable!("carried builder list and match disagree: {name}"),
         }
     }
@@ -2647,6 +2827,8 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
         session_lifetime,
         admission,
         persist_exclude,
+        security_steps,
+        max_upload,
         client_crypto,
         dropped_builders,
         hoisted,
@@ -3531,6 +3713,14 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
     if let Some(p) = &fields.admission {
         boot_steps.push(format!("{aq}.applyAdmission {p}"));
     }
+    // The v0.33.0 security builders join it too: the backend applies them, in
+    // source order, to an empty app and installs what they set.
+    if !fields.security_steps.is_empty() {
+        boot_steps.push(format!(
+            "{aq}.applySecurity (\\spaSecurityApp_ -> spaSecurityApp_ |> {})",
+            fields.security_steps.join(" |> ")
+        ));
+    }
     let server_config_binding = if config_task.is_none() && boot_steps.is_empty() {
         String::new()
     } else {
@@ -3550,6 +3740,12 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
             "\n            |> Spa.withPersistExcludeFields spaPersistExclude_".to_string(),
         ),
         None => (String::new(), String::new()),
+    };
+    // `App.withMaxUpload`: the body limit of each upload Msg's `/_rpc` route
+    // (spa_split.rs reads the binding by name).
+    let max_upload_binding = match &fields.max_upload {
+        Some(n) => format!("spaMaxUpload_ : Int\nspaMaxUpload_ =\n    {n}\n\n\n"),
+        None => String::new(),
     };
     let rpc_error_binding = match &fields.rpc_error {
         Some(f) => format!("spaRpcError_ =\n    ({f})\n\n\n"),
@@ -3631,6 +3827,7 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
          {console_auth_binding}\
          {server_config_binding}\
          {persist_exclude_binding}\
+         {max_upload_binding}\
          spaSubscriptions_ model_ =\n    ({subscriptions}) model_\n\n\n\
          spaView_ model_ =\n    \
          {spa_view_body}\n\n\n\
@@ -4992,6 +5189,7 @@ fn build_split_legs(
         if let Some(n) = leg_go_jobs {
             c.env(project::go_jobs::ENV_JOBS, n.to_string());
         }
+        c.args(check_budget_leg_args(ty::step_budget()));
         let t = project::timings::phase("backend leg (child sky build, native)");
         c.arg(&backend_entry).current_dir(&backend_dir);
         let out = match tx {
@@ -5029,6 +5227,7 @@ fn build_split_legs(
         if let Some(n) = leg_go_jobs {
             c.env(project::go_jobs::ENV_JOBS, n.to_string());
         }
+        c.args(check_budget_leg_args(ty::step_budget()));
         let out = leg_output(c.current_dir(&frontend_dir));
         t.end();
         out
@@ -5489,7 +5688,7 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
     if wants_help(args) {
         println!(
             "usage: sky fuzz <file.sky> [--target family[:variant]] [--iters N] [--seed S] \
-             [--unguided] [--coverage[=dir]]  (or run inside a Sky app project)"
+             [--unguided] [--coverage[=dir]] [--forge [--forge-budget S]]  (or run inside a Sky app project)"
         );
         return ExitCode::SUCCESS;
     }
@@ -5512,7 +5711,7 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--target" | "--iters" | "--seed" => {
+            "--target" | "--iters" | "--seed" | "--forge-budget" => {
                 it.next();
             }
             // `--coverage` takes its directory only as `--coverage=<dir>`.
@@ -5522,7 +5721,7 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
     }
     let file = match resolve_entry_arg(
         &positional,
-        "usage: sky fuzz <file.sky> [--target family[:variant]] [--iters N] [--seed S] [--unguided] [--coverage[=dir]]  (or run inside a Sky app project)",
+        "usage: sky fuzz <file.sky> [--target family[:variant]] [--iters N] [--seed S] [--unguided] [--coverage[=dir]] [--forge [--forge-budget S]]  (or run inside a Sky app project)",
     ) {
         Ok(f) => f,
         Err(code) => return code,
@@ -5535,6 +5734,11 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
     // decides ONLY whether the differential split oracle also runs — the model
     // net is target-independent (`update` is `update` on every shape).
     let target = flag_value(args, "--target").or_else(|| sky_toml_app_target(&project_dir));
+
+    // --- `--forge`: forged RPCs against the built Sky.Spa backend (P15b) ---
+    if args.iter().any(|a| a == "--forge") {
+        return cmd_fuzz_forge(file, &project_dir, target.as_deref(), iters);
+    }
 
     // --- 1. Model no-panic net (always) ---
     // Guided by default: the harness counts each `case` arm it reaches in
@@ -5734,6 +5938,77 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
                  diverged the split leg from the direct update. Re-run reproduces it with --seed {seed}."
             );
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// `sky fuzz --target web:app --forge` (`forge.rs`): build the app for the
+/// client target and send forged requests to every `/_rpc/<Msg>` route of
+/// its backend. Bounded by `--iters` rounds per route (default 3 here) and
+/// `--forge-budget <seconds>` (default 300).
+fn cmd_fuzz_forge(file: &Path, project_dir: &Path, target: Option<&str>, iters: usize) -> ExitCode {
+    let spa = target
+        .map(project::diagram::target_is_spa_client)
+        .unwrap_or(false);
+    if !spa {
+        eprintln!(
+            "sky fuzz --forge: needs a Sky.Spa client target (`--target web:app`); the forged \
+             requests go to the routes the split makes"
+        );
+        return ExitCode::FAILURE;
+    }
+    let args: Vec<String> = std::env::args().collect();
+    let budget = flag_value(&args, "--forge-budget")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(300);
+    let iters = if args.iter().any(|a| a == "--iters") {
+        iters
+    } else {
+        3
+    };
+    let sky = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("sky fuzz --forge: cannot find this compiler: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let opts = forge::ForgeOpts {
+        iters,
+        budget: std::time::Duration::from_secs(budget),
+    };
+    match forge::run(&sky, project_dir, file, &opts) {
+        Err(e) => {
+            eprintln!("sky fuzz --forge: {e}");
+            ExitCode::FAILURE
+        }
+        Ok(rep) => {
+            println!(
+                "sky fuzz --forge: {} route(s), {} check(s), {} request(s), {} server effect(s) counted",
+                rep.routes, rep.checks, rep.requests, rep.effects
+            );
+            if rep.tag_checks > 0 {
+                println!(
+                    "sky fuzz --forge: {} signed-value tag mutation(s) checked",
+                    rep.tag_checks
+                );
+            }
+            for n in &rep.notes {
+                println!("  note: {n}");
+            }
+            if rep.failures.is_empty() {
+                println!(
+                    "sky fuzz --forge: PASS (no forged request made an effect the honest one did \
+                     not, no signed-out effect on a guarded route, no canary in another reply)"
+                );
+                ExitCode::SUCCESS
+            } else {
+                for f in &rep.failures {
+                    eprintln!("  FAIL {f}");
+                }
+                eprintln!("sky fuzz --forge: FAIL ({} finding(s))", rep.failures.len());
+                ExitCode::FAILURE
+            }
         }
     }
 }
@@ -6090,6 +6365,12 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
         eprintln!("sky {}: {msg}", verb(check_only));
         return ExitCode::FAILURE;
     }
+    if let Some(msg) = parsed_target
+        .and_then(|t| terminal_target_session_refused(t, project_uses_session_state(&project_dir)))
+    {
+        eprintln!("sky {}: {msg}", verb(check_only));
+        return ExitCode::FAILURE;
+    }
     // Repo-root guard: refuse to write sky-out/ into the compiler repo root,
     // which would overwrite the oracle binary kept there.
     if is_compiler_repo_root(&project_dir) && out_override.is_none() {
@@ -6255,7 +6536,10 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
             &project_dir,
             entry_module_name(file).as_deref(),
         ) {
-            Ok(loaded) => loaded,
+            Ok(loaded) => {
+                print_app_credential_warnings(&loaded);
+                loaded
+            }
             Err(front) => {
                 for d in &front {
                     json_out::diagnostic(d);
@@ -6441,6 +6725,18 @@ fn print_notes(diags: &[project::diagnostics::Reported]) {
     for d in diags.iter().filter(|d| d.severity == Severity::Info) {
         eprintln!("\n{}\n", d.rendered);
     }
+}
+
+/// The `[E2021]` warnings of a Sky.Spa app's own modules (a `web:app` entry,
+/// direct or through `Std.App`). The build checks the app, then builds only
+/// the generated legs, which the lint skips, so they print here, once, in both
+/// output modes.
+fn print_app_credential_warnings(loaded: &project::LoadedProgram) {
+    let diags = loaded.credential_warnings();
+    for d in diags {
+        json_out::diagnostic(d);
+    }
+    print_notes(diags);
 }
 
 /// The front end's warnings and notes, printed by an image that hands its
@@ -6684,6 +6980,24 @@ fn stage_web_bundle(
             "<meta charset=\"utf-8\" />",
             &format!(
                 "<meta charset=\"utf-8\" />\n    <meta name=\"sky-wire\" content=\"{wire}\" />"
+            ),
+            1,
+        );
+    }
+    // v0.33.0: the per-route tag table of Sky.Spa signed values
+    // (`[spa] tagRoutes`): a route gets only the tags it checks.
+    if let Some(t) = dist
+        .parent()
+        .and_then(|p| project::sky_toml_section_key(p, "spa", "tagRoutes"))
+        .filter(|t| {
+            t.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '=' | '.' | ';'))
+        })
+    {
+        index = index.replacen(
+            "<meta charset=\"utf-8\" />",
+            &format!(
+                "<meta charset=\"utf-8\" />\n    <meta name=\"sky-tag-routes\" content=\"{t}\" />"
             ),
             1,
         );
@@ -12703,6 +13017,9 @@ fn cmd_run(args: &[String]) -> ExitCode {
         println!("{RUN_USAGE}");
         return ExitCode::SUCCESS;
     }
+    if let Some(code) = refuse_int32_target("run", &args) {
+        return code;
+    }
     let _ = RUN_PROGRAM_ARGS.set(program_args);
     let args = args.as_slice();
     // Pre-run DB steps (composed by re-invoking this binary's own `db`
@@ -14052,6 +14369,9 @@ main =
         println!();
         println!("One DATABASE_URL wires app data + sessions + analytics + telemetry into");
         println!("one Postgres. For a quick run without Docker, switch to sqlite in sky.toml.");
+        println!();
+        println!("Before each deploy: sky verify   # fmt, check, stores, tests and `sky audit`");
+        println!("(`sky audit` checks the app's Go for known vulnerabilities: govulncheck + OSV)");
     } else {
         println!("Next: cd {name} && sky run src/Main.sky   # SQLite + in-memory, zero setup");
         println!();
@@ -14987,14 +15307,25 @@ fn cmd_console(args: &[String]) -> ExitCode {
 
 /// `sky console-serve` builds and spawns the standalone Sky Console Hub daemon
 /// (OTLP receivers plus a SQLite hot store) from `runtime-go/cmd/sky-hub` (pure
-/// Go, `CGO_ENABLED=0`). Flags: `--port N`, `--data-dir DIR`, `--auth MODE`, and
-/// an optional `--tls-cert F` / `--tls-key F` pair. Mirrors `runConsoleServe`.
+/// Go, `CGO_ENABLED=0`). Flags: `--port N`, `--data-dir DIR`, `--auth MODE`,
+/// `--max-payload BYTES` (the largest POST body; `SKY_CONSOLE_HUB_MAX_PAYLOAD`
+/// may only lower it), and an optional `--tls-cert F` / `--tls-key F` pair.
+/// Mirrors `runConsoleServe`.
 fn cmd_console_serve(args: &[String]) -> ExitCode {
     let port = parse_port(args, 4000);
     let data_dir = flag_value(args, "--data-dir").unwrap_or_else(|| "./skyhub-data".to_string());
     let auth = flag_value(args, "--auth").unwrap_or_else(|| "token".to_string());
     let tls_cert = flag_value(args, "--tls-cert");
     let tls_key = flag_value(args, "--tls-key");
+    let max_payload = flag_value(args, "--max-payload");
+    if let Some(m) = &max_payload {
+        if !m.parse::<i64>().map(|n| n > 0).unwrap_or(false) {
+            eprintln!(
+                "sky console-serve: --max-payload must be a whole number of bytes, 1 or more"
+            );
+            return ExitCode::from(2);
+        }
+    }
 
     // Validate flag combinations up front (fail fast), mirroring the oracle.
     match (&tls_cert, &tls_key) {
@@ -15089,6 +15420,9 @@ fn cmd_console_serve(args: &[String]) -> ExitCode {
     ];
     if let (Some(c), Some(k)) = (tls_cert, tls_key) {
         child_args.extend(["--tls-cert".to_string(), c, "--tls-key".to_string(), k]);
+    }
+    if let Some(m) = max_payload {
+        child_args.extend(["--max-payload".to_string(), m]);
     }
     // On Unix the hub REPLACES this process (exec), so it is the process a
     // supervisor starts and signals. As a child, a SIGTERM to
@@ -17394,6 +17728,10 @@ fn cmd_watch(args: &[String]) -> ExitCode {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
 
+    if let Some(code) = refuse_int32_target("watch", args) {
+        return code;
+    }
+
     let opts = match WatchOpts::parse(args) {
         Ok(o) => o,
         Err(msg) => {
@@ -18203,7 +18541,36 @@ fn run_all_checks(root: &Path) -> Vec<Finding> {
     out.extend(check_path_deps(root));
     out.extend(check_ignore_hygiene(root));
     out.extend(check_ai(root));
+    out.extend(check_audit(root));
     out
+}
+
+/// v0.33.0 P1b: the last `sky audit` of the current build
+/// (`sky-out/sky-audit.json`), read offline. Nothing to say with no build or
+/// no audit yet (`sky verify` runs it).
+fn check_audit(root: &Path) -> Vec<Finding> {
+    match audit::doctor_status(root) {
+        None | Some(audit::DoctorStatus::Passed) => Vec::new(),
+        Some(audit::DoctorStatus::Stale(why)) => vec![Finding {
+            check: "audit-stale",
+            severity: Severity::Warn,
+            message: format!("the last `sky audit` does not cover this build ({why})"),
+            hint: "run `sky audit` (govulncheck + OSV over the app's Go modules); \
+                   `sky verify` runs it too"
+                .to_string(),
+            fix: None,
+        }],
+        Some(audit::DoctorStatus::Failed(lines)) => vec![Finding {
+            check: "audit-failed",
+            severity: Severity::Error,
+            message: format!(
+                "the last `sky audit` of this build did not pass:\n     {}",
+                lines.join("\n     ")
+            ),
+            hint: "apply the fix each line names, then run `sky audit` again".to_string(),
+            fix: None,
+        }],
+    }
 }
 
 /// A project under git must ignore `.sky/` (the dev console writes
@@ -18847,7 +19214,13 @@ fn cmd_verify(args: &[String]) -> ExitCode {
              1. fmt     — every .sky file is already `sky fmt`-clean\n  \
              2. check   — type-checks + `go build`s (the production build)\n  \
              3. stores  — when the entry exposes `db`, no Store builder problem\n  \
-             4. test    — every tests/*.sky suite passes\n\n\
+             4. audit   — `sky audit`: no known vulnerability in the generated Go\n  \
+             \x20           (govulncheck + OSV, and the Go toolchain's own advisories)\n  \
+             5. test    — every tests/*.sky suite passes\n\n\
+             --offline     the audit checks nothing and fails (\"not checked\")\n\
+             --skip-audit  leave the audit out, said in the output (not a release gate)\n\
+             --ignore <ID>=<YYYY-MM-DD>:<reason>\n\
+             \x20             set an audit finding aside until that day, as `sky audit --ignore`\n\n\
              In the compiler repo, build AND run every example.\n\
              Non-zero exit if any phase fails."
         );
@@ -18860,7 +19233,21 @@ fn cmd_verify(args: &[String]) -> ExitCode {
     // project and there's no examples/ sweep to run. (A named example, or the
     // compiler repo's examples/ dir, keeps the build+run sweep below.)
     if let Some(dir) = single_project_target(&cwd, positional.first().map(String::as_str)) {
-        return verify_project_gate(&dir, out_override);
+        let ignores = match audit::ignore_args(args) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("sky verify: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let audit = if args.iter().any(|a| a == "--skip-audit") {
+            VerifyAudit::Skip
+        } else if args.iter().any(|a| a == "--offline") {
+            VerifyAudit::Offline
+        } else {
+            VerifyAudit::Run
+        };
+        return verify_project_gate(&dir, out_override, audit, &ignores);
     }
 
     let out_dir_name = out_override.unwrap_or_else(|| "sky-out-rust".to_string());
@@ -18972,14 +19359,30 @@ fn single_project_target(cwd: &Path, target: Option<&str>) -> Option<PathBuf> {
     }
 }
 
-/// The full project pre-release gate (#11): fmt-clean, type-check + build, tests.
-fn verify_project_gate(dir: &Path, out_override: Option<String>) -> ExitCode {
+/// How `sky verify` runs its audit step (v0.33.0 P1b).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VerifyAudit {
+    Run,
+    /// `--offline`: report "not checked" and fail the step.
+    Offline,
+    /// `--skip-audit`: leave it out, and say so.
+    Skip,
+}
+
+/// The full project pre-release gate (#11): fmt-clean, type-check + build,
+/// stores, audit, tests.
+fn verify_project_gate(
+    dir: &Path,
+    out_override: Option<String>,
+    audit: VerifyAudit,
+    ignores: &[audit::Ignore],
+) -> ExitCode {
     let out_dir_name = out_override.unwrap_or_else(|| "sky-out".to_string());
     let name = dir
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("project");
-    println!("Verifying {name} — fmt, type-check, build, stores, tests\n");
+    println!("Verifying {name} — fmt, type-check, build, stores, audit, tests\n");
 
     let Some(repo_root) = assets_root_for(dir) else {
         eprintln!("  ✗ could not locate the Sky stdlib + runtime");
@@ -19040,7 +19443,8 @@ fn verify_project_gate(dir: &Path, out_override: Option<String>) -> ExitCode {
         wasm: false,
     };
     let report = build_example(&opts);
-    if report.emitted && report.go_build_ok {
+    let built = report.emitted && report.go_build_ok;
+    if built {
         println!("  ✓ check    (type-checks + builds → {out_dir_name}/)");
     } else if !report.emitted {
         println!("  ✗ check    {}", report.note.trim());
@@ -19058,10 +19462,63 @@ fn verify_project_gate(dir: &Path, out_override: Option<String>) -> ExitCode {
     //    it fails the gate here, before a deploy.
     run_verify_stores(dir, &mut failed);
 
-    // 4. tests — run every tests/*.sky suite (only when a build succeeded, so a
+    // 4. audit — govulncheck + OSV over the Go the build generated (v0.33.0
+    //    P1b). A vulnerable app, a Go toolchain with a known standard-library
+    //    advisory, or an audit that could not check fails the step.
+    if built {
+        run_verify_audit(dir, &out_dir_name, audit, ignores, &mut failed);
+    }
+
+    // 5. tests — run every tests/*.sky suite (only when a build succeeded, so a
     //    type error isn't reported twice).
     run_verify_tests(dir, &out_dir_name, &mut failed);
     verify_verdict(&failed)
+}
+
+/// `sky verify`'s audit step: [`audit::audit_modules`] over the modules the
+/// check step's build wrote, and the record `sky doctor` reads.
+fn run_verify_audit(
+    dir: &Path,
+    out_dir_name: &str,
+    mode: VerifyAudit,
+    ignores: &[audit::Ignore],
+    failed: &mut Vec<&str>,
+) {
+    if mode == VerifyAudit::Skip {
+        println!("  – audit    NOT CHECKED (--skip-audit): run `sky audit` before a release");
+        return;
+    }
+    let modules = audit::generated_modules(dir, &[out_dir_name]);
+    let mut r = audit::audit_modules(dir, &modules, mode == VerifyAudit::Offline);
+    audit::apply_ignores(&mut r, ignores, &project::diagram::today_utc());
+    if out_dir_name == "sky-out" {
+        audit::write_record(dir, &modules, &r);
+    }
+    if r.passed() {
+        println!(
+            "  ✓ audit    ({} Go module(s): no known vulnerability{})",
+            r.modules,
+            audit::ignored_suffix(&r)
+        );
+        for i in &r.ignored {
+            println!("             {i}");
+        }
+    } else {
+        println!(
+            "  ✗ audit    {}",
+            if r.problems.is_empty() {
+                "NOT CHECKED (a gate that could not check has not passed)".to_string()
+            } else {
+                format!(
+                    "{} known vulnerabilit{}",
+                    r.problems.len(),
+                    if r.problems.len() == 1 { "y" } else { "ies" }
+                )
+            }
+        );
+        audit::print_report(&r, "             ");
+        failed.push("audit");
+    }
 }
 
 /// Whether the module header of `src` exposes `name`: listed in its
@@ -19945,6 +20402,11 @@ fn parse_out(args: &[String]) -> (Vec<String>, Option<String>) {
             "--upload" | "--ipa" => {
                 it.next();
             }
+            // `--ignore <ID>=<date>:<reason>` (sky verify, for its audit
+            // step): consume the value. audit::ignore_args reads it.
+            "--ignore" => {
+                it.next();
+            }
             // `--precompress <level>` (sky build / spa-split): consume the
             // level. precompress::Level::from_args reads it from `args`.
             // `--ai-web-engine <engine>` / `--ai-embed <slot>` (sky build): the
@@ -20030,9 +20492,10 @@ fn print_help() {
          \x20 doctor [--fix] [-v]  diagnose project / environment health\n\
          \x20 upgrade-claude       refresh ./AGENTS.md + ./CLAUDE.md from the templates\n\
          \x20 verify [target]      build + run each example / the project\n\
+         \x20 audit [project] [--offline] [--no-build]  govulncheck + OSV over the app's generated Go\n\
          \x20 spa-partition <file>  infer Sky.Spa client/server update split (read-only)\n\
          \x20 spa-split <file> --out <dir> [--build|--target <t>] [--broker <url>]  auto-split: generate (+build) the wasm frontend + native backend\n\
-         \x20 fuzz  <file> [--target <t>] [--unguided] [--coverage[=dir]]  coverage-guided no-panic model fuzz of update; --target web:app etc. adds the differential split oracle\n\
+         \x20 fuzz  <file> [--target <t>] [--unguided] [--coverage[=dir]] [--forge]  coverage-guided no-panic model fuzz of update; --target web:app etc. adds the differential split oracle; --forge sends forged RPCs to the built backend\n\
          \x20 doc   --diagram <kind> [--format puml|md|svg] [--out <path>]  architecture diagram (journey|components|wire|telemetry|audit)\n\
          \x20 doc   --api <format> [--format yaml|json] [--out <path>]  machine-readable API contract (openapi; proto/grpc/asyncapi planned)\n\
          \x20 version          print the version\n\n\
@@ -20433,6 +20896,33 @@ mod tests {
                 "{t} must build"
             );
         }
+    }
+
+    /// #374: an app that uses `Std.Session` is refused on a terminal target
+    /// (no web session there), and builds on every web target.
+    #[test]
+    fn a_session_state_app_is_refused_on_a_terminal_target() {
+        for t in ["terminal:cli", "terminal:tui", "terminal"] {
+            let msg = terminal_target_session_refused(target::Target::parse(t).unwrap(), true)
+                .unwrap_or_else(|| panic!("{t} must refuse Std.Session"));
+            assert!(
+                msg.contains("NoSession") && msg.contains("web:app"),
+                "{msg}"
+            );
+            assert!(
+                terminal_target_session_refused(target::Target::parse(t).unwrap(), false).is_none()
+            );
+        }
+        for t in ["web", "web:app", "tablet", "desktop", "mobile:ios"] {
+            assert!(
+                terminal_target_session_refused(target::Target::parse(t).unwrap(), true).is_none(),
+                "{t} must build"
+            );
+        }
+        // The Sky.Spa synthesis carries the builder to the backend's
+        // `App.applySecurity` step.
+        assert!(SPA_CARRIED_BUILDERS.contains(&"withSessionState"));
+        assert!(SPA_SECURITY_BUILDERS.contains(&"withSessionState"));
     }
 
     /// A desktop app with no `Std.Ai.Device` slot builds on every desktop
@@ -21764,6 +22254,25 @@ echo key > "$ks"
         assert_eq!(build(&u2), 2, "a missing executable rebuilds");
         assert_eq!(build(&u2), 0);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A budget the user set reaches both Sky.Spa child legs; the default
+    /// adds no flag (v0.33.0 P4 follow-up).
+    #[test]
+    fn the_check_budget_reaches_the_spa_legs() {
+        assert!(check_budget_leg_args(ty::DEFAULT_STEP_BUDGET).is_empty());
+        assert_eq!(check_budget_leg_args(600_000), ["--check-budget", "600000"]);
+        // Both legs (backend and frontend) of `build_split_legs` pass it.
+        let src = include_str!("main.rs");
+        let start = src.find("fn build_split_legs(").expect("build_split_legs");
+        let end = start + src[start..].find("\nfn ").expect("next fn");
+        let calls = src[start..end]
+            .matches("c.args(check_budget_leg_args(ty::step_budget()))")
+            .count();
+        assert_eq!(
+            calls, 2,
+            "both child legs carry the parent's --check-budget"
+        );
     }
 
     #[test]

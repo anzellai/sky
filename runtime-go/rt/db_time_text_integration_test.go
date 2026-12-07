@@ -49,8 +49,12 @@ var pgTimeTextWant = map[string]string{
 }
 
 func TestPostgresTimeColumnsReadAsStableText(t *testing.T) {
+	inEveryProcessZone(t, postgresTimeColumnsReadAsStableText)
+}
+
+func postgresTimeColumnsReadAsStableText(t *testing.T, zone string) {
 	d := openTimeTextPostgres(t)
-	assertQueryTimeText(t, d, pgTimeTextSelect, pgTimeTextWant)
+	assertQueryTimeText(t, zone, d, pgTimeTextSelect, pgTimeTextWant)
 
 	// The same text as PostgreSQL's own `::text` on a UTC session.
 	tx, err := d.conn.Begin()
@@ -75,6 +79,10 @@ func TestPostgresTimeColumnsReadAsStableText(t *testing.T) {
 }
 
 func TestPostgresStoreTimeStringFieldsRoundTrip(t *testing.T) {
+	inEveryProcessZone(t, postgresStoreTimeStringFieldsRoundTrip)
+}
+
+func postgresStoreTimeStringFieldsRoundTrip(t *testing.T, loc string) {
 	d := openTimeTextPostgres(t)
 	const table = "ev_time_text_pg"
 	for _, stmt := range []string{
@@ -90,38 +98,36 @@ func TestPostgresStoreTimeStringFieldsRoundTrip(t *testing.T) {
 	t.Cleanup(func() { _, _ = d.conn.Exec("DROP TABLE IF EXISTS " + table) })
 
 	const sel = "SELECT id, tz, ts, d, tm FROM " + table + " WHERE id = 'e1'"
-	assertStoreTimeText(t, d, sel, []string{"id", "tz", "ts", "d", "tm"},
+	assertStoreTimeText(t, loc, d, sel, []string{"id", "tz", "ts", "d", "tm"},
 		`{"id":"e1","tz":"2026-11-01 02:13:48.987333+00","ts":"2026-11-01 02:13:48.5",`+
 			`"d":"2026-11-01","tm":"02:13:48"}`)
 
 	// The text read back is a valid parameter: written as a new row, it
 	// stores the same values, under a non-UTC process zone too.
-	for _, loc := range timeTextZones {
-		withProcessZone(t, loc, func() {
-			res := runTask(t, Db_query(d, "SELECT tz, ts, d, tm FROM "+table+" WHERE id = 'e1'", []any{}))
-			if res.Tag != 0 {
-				t.Fatalf("[TZ %s] query: %v", loc, res.ErrValue)
-			}
-			row := AsList(res.OkValue)[0]
-			args := []any{}
-			for _, c := range []string{"tz", "ts", "d", "tm"} {
-				args = append(args, Db_getField(c, row))
-			}
-			if r := runTask(t, Db_exec(d, "INSERT INTO "+table+" VALUES ('e2', $1, $2, $3, $4)", args)); r.Tag != 0 {
-				t.Fatalf("[TZ %s] write back: %v", loc, r.ErrValue)
-			}
-			var same bool
-			if err := d.conn.QueryRow("SELECT a.tz = b.tz AND a.ts = b.ts AND a.d = b.d AND a.tm = b.tm FROM " +
-				table + " a, " + table + " b WHERE a.id = 'e1' AND b.id = 'e2'").Scan(&same); err != nil {
-				t.Fatalf("[TZ %s] compare: %v", loc, err)
-			}
-			if !same {
-				t.Errorf("[TZ %s] the written-back row differs from the original", loc)
-			}
-			if _, err := d.conn.Exec("DELETE FROM " + table + " WHERE id = 'e2'"); err != nil {
-				t.Fatalf("delete: %v", err)
-			}
-		})
+	{
+		res := runTask(t, Db_query(d, "SELECT tz, ts, d, tm FROM "+table+" WHERE id = 'e1'", []any{}))
+		if res.Tag != 0 {
+			t.Fatalf("[TZ %s] query: %v", loc, res.ErrValue)
+		}
+		row := AsList(res.OkValue)[0]
+		args := []any{}
+		for _, c := range []string{"tz", "ts", "d", "tm"} {
+			args = append(args, Db_getField(c, row))
+		}
+		if r := runTask(t, Db_exec(d, "INSERT INTO "+table+" VALUES ('e2', $1, $2, $3, $4)", args)); r.Tag != 0 {
+			t.Fatalf("[TZ %s] write back: %v", loc, r.ErrValue)
+		}
+		var same bool
+		if err := d.conn.QueryRow("SELECT a.tz = b.tz AND a.ts = b.ts AND a.d = b.d AND a.tm = b.tm FROM " +
+			table + " a, " + table + " b WHERE a.id = 'e1' AND b.id = 'e2'").Scan(&same); err != nil {
+			t.Fatalf("[TZ %s] compare: %v", loc, err)
+		}
+		if !same {
+			t.Errorf("[TZ %s] the written-back row differs from the original", loc)
+		}
+		if _, err := d.conn.Exec("DELETE FROM " + table + " WHERE id = 'e2'"); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
 	}
 
 	// An Int field over a time column stays a decode error.

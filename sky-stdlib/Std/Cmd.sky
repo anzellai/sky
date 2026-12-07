@@ -20,10 +20,20 @@
 --                        broker round-trip (v0.16+ cross-process
 --                        broker tiers turn that hop into 10-100ms+
 --                        of network latency).
-module Std.Cmd exposing (none, batch, perform, publish, publishNoEcho, toIsland)
+module Std.Cmd exposing
+    ( none
+    , batch
+    , perform
+    , publish
+    , publishNoEcho
+    , publishTo
+    , publishToNoEcho
+    , toIsland
+    )
 
 import Sky.Ffi as Ffi
 import Sky.Core.Json.Encode exposing (Value)
+import Std.PubSub as PubSub exposing (Topic)
 
 
 -- | No outbound effect.
@@ -82,6 +92,21 @@ publish =
 publishNoEcho : String -> any -> Cmd msg
 publishNoEcho =
     Ffi.kernel "Cmd_publishNoEcho"
+
+
+-- | `publishTo topic value` — `publish` of a typed topic (`Std.PubSub.topic`,
+-- `PubSub.topicOf`): the value is written with the topic's codec, and every
+-- `Sub.subscribeTo` of the same topic reads it with that codec, so a
+-- publisher and a subscriber cannot disagree on the payload type.
+publishTo : Topic a -> a -> Cmd msg
+publishTo t value =
+    publish (PubSub.topicName t) (PubSub.encodePayload t value)
+
+
+-- | `publishToNoEcho topic value` — `publishNoEcho` of a typed topic.
+publishToNoEcho : Topic a -> a -> Cmd msg
+publishToNoEcho t value =
+    publishNoEcho (PubSub.topicName t) (PubSub.encodePayload t value)
 
 
 -- | `toIsland id name payload` — send a command to the widget island with

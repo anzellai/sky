@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/perfbench
+BASE=<scratch>/perfbench
 for spec in "sky 100 1" "sky 100 2" "sky 100 3" "sky 25 1" "sky 50 1" "control 100 1"; do
   set -- $spec
   t=$1; n=$2; r=$3

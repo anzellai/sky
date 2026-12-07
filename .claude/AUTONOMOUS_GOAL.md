@@ -1,34 +1,26 @@
-# Autonomous goal: Sky v0.32.3, v0.32.4 and the leak gate (verbatim, set 2026-11-29)
+# Autonomous goal: Sky v0.32.6 security release (set 2026-12-02; the verbatim request is in the private companion)
 
-Branch `fix/v0323-build-memory` (v0.32.3, merged as 6a3532d28), then `fix/v0324-build-memory` from that main. The previous mandate (v0.32.0) is complete.
+Branch `fix/v0326-security`, cut from main 8533b8fe0 (v0.32.5).
 
-> please handle everything throuhg 0.32.3 + then work on the remaining tasks + this leak check/test completely e2e, in 100% unattended + autonmous + PIV loops.
-> and after 0.32.4 (or whichever the e2e completes with outstanding tasks) + verified, redeploy all my private apps -- you have my permissions to do pr merges + redeploy etc. including [one private app, see the private companion] qa deploy.
-> you could also make repo/code migrations if needed, nothing requires my actions... unless you're genuinely blocked.
->
-> you have my full permissions, go
+Goal: plan and run v0.32.6. Fix every recommended security finding and whatever else the audit found, and build the CI with all the suggested security tools in the Sky repo.
+
+Added 2026-12-03, after news of AI-found weaknesses in encryption:
+
+> i think we need to reassess the algo or encryption what we use today, and minimise vulns as much as possible, like using crypto lib + highly/complex/harder to crack algo
+
+Configuration rule (user, binding):
+
+> remember we use withX pattern by default with fallback + env var at last or not at all. so code discovery is explicit rather than implicit
+
+Private context for this goal is in the gitignored companion `.claude/AUTONOMOUS_GOAL.private.md`.
 
 ## The agreed scope
 
-1. **v0.32.3** (issue #350, the faster release):
-   - The declaration world is no longer deep-copied (`Arc::make_mut` through `DerefMut for World`).
-   - No front-end `sky` process stays alive while `go build` runs.
-   - Every Rust compiler warning is removed.
-   - Release suite green, then tag, then roll out.
-2. **The remaining build-memory fixes** (#350):
-   - Cause 1: ground types are shared in the union-find, not copied at each instantiation.
-   - Cause 3: schemes are stored as shared sub-trees, not owned expanded trees.
-   - Cause 5: one type table for all defs in the lowerer.
-   - Cause 6: the parent does not lower and emit the unsplit app before the split.
-   - A build-memory regression gate.
-3. **A memory-leak gate for compiled Sky programs:**
-   - About six representative built apps: Sky.Live, a Sky.Spa backend, an HTTP API, WebSocket plus SSE, a Task worker, and `Std.Cache` plus pub/sub.
-   - Each is driven through many session open and close cycles, with traffic and reconnects.
-   - After a forced GC, goroutines and file descriptors return to baseline, and the live heap reaches a plateau (allowing for the documented fixed-size rings).
-   - A short form runs in the release suite, and a long soak runs in the nightly.
-   - Every leak the gate finds is fixed in the same release.
-4. **After the final release** (v0.32.4, or whichever release completes the scope) is verified:
-   - Bump all the private apps, migrate them where needed, merge, and redeploy them all. One private app (named in the private companion) gets a QA deploy only, never a `v*` tag.
-   - The private app list is in the gitignored companion file.
+1. Fix every confirmed finding of the security audit (compiler, runtime, Sky.Spa trust, HTTP edge, DoS, HTML sinks, outbound HTTP, XML, supply chain), each with a red-green test.
+2. User decisions: strict record narrowing at the floor (authorised); Sky.Spa `Error` text redacted in production; checked Int overflow with explicit wrap functions; SSRF guard (metadata and link-local always refused, private ranges refused with `Http.publicOnly`).
+3. Security tooling in the Sky repo CI: govulncheck, cargo-audit, cargo-deny, CodeQL, secret scanning, Dependabot for Go modules and Cargo, fuzzing, a route attack matrix, a Sky.Spa forged-RPC fuzz, a production-defaults boot test, nested exhaustiveness.
+4. Crypto reassessment: keep hybrid post-quantum TLS, an opt-in hybrid X25519 + ML-KEM-768 for `Kx` / `Noise`, Argon2id for new password hashes, weak hashes marked legacy, EdDSA tokens, minimum key sizes.
+5. Every Dependabot alert closed; minimum Go 1.26.
+6. One tag, v0.32.6. A bug found during the work ships in it.
 
 Done is decided only by an independent Judge against the words above.

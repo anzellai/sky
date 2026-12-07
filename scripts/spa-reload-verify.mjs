@@ -123,7 +123,10 @@ try {
   rpcs = [];
   await load("/admin");
   check("R2b: a reload of an SSR-loaded page takes the seed", await line("products"), "products=p1,p2,p3");
-  check("R2b: the settled page makes no second load", rpcs.length, 0);
+  // The boot request that carries the stored basket to the new page
+  // (/_rpc/__spaCarry, auto-split §30) is not a load of the page's data.
+  check("R2b: the settled page makes no second load", rpcs.filter((u) => !u.includes("/_rpc/__spaCarry")).length, 0);
+  check("R2a: the full load carried the basket once", rpcs.filter((u) => u.includes("/_rpc/__spaCarry")).length, 1);
 
   // R3: a wrong password keeps the page.
   await load("/signin");

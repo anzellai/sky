@@ -175,76 +175,98 @@ pub fn is_new_import_member(path: &str, name: &str) -> bool {
 }
 
 /// Stdlib values a release removed, with what to write instead:
-/// `(module, name, migration sentence)`. A use of one is an `[E1001]` /
-/// `[E1011]` that carries the sentence, so the error names the new API.
-pub const REMOVED_STDLIB_NAMES: &[(&str, &str, &str)] = &[
+/// `(module, name, migration sentence, migration guide anchor)`. A use of one
+/// is an `[E1001]` / `[E1011]` that carries the sentence and the guide, so the
+/// error names the new API.
+pub const REMOVED_STDLIB_NAMES: &[(&str, &str, &str, &str)] = &[
     (
         "Std.Money",
         "addChecked",
         "`Money.add` returns `Result Error Money` since v0.29.2; use it in place of `addChecked`",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "subChecked",
         "`Money.sub` returns `Result Error Money` since v0.29.2; use it in place of `subChecked`",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "sumOf",
         "`sumOf` is `Money.sum : Currency -> List Money -> Result Error Money` since v0.29.2",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "zeroOf",
         "`zeroOf m` is `Money.zero (Money.currency m)` since v0.29.2",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "setRate",
         "exchange rates are an explicit value since v0.29.2: build one with \
          `Money.rates [ ( from, to, rate ) ]` and pass it to `Money.convert rates to m`",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "getRate",
         "`getRate from to` is `Money.rate from to rates` (a `Maybe Decimal`) since v0.29.2, \
          reading an explicit `Money.rates` value",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "hasRate",
         "use `Money.rate from to rates /= Nothing` since v0.29.2 (rates are an explicit \
          `Money.rates` value)",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "clearRates",
         "there is no global rate table since v0.29.2: build a new `Money.rates` value",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "parseCurrency",
         "`parseCurrency` is `Money.currencyFromCode : String -> Maybe Currency` since v0.29.2",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "isKnownCode",
         "use `Money.currencyFromCode code` (a `Maybe Currency`; `CurrencyRaw` for a code Sky \
          does not name) since v0.29.2",
+        MONEY_GUIDE,
     ),
     (
         "Std.Money",
         "knownCurrency",
         "match on `CurrencyRaw _` (a code Sky does not name) since v0.29.2",
+        MONEY_GUIDE,
+    ),
+    (
+        "Sky.Core.Http",
+        "allowMetadata",
+        "cloud metadata and link-local addresses are always refused since v0.33.0, with no \
+         opt-out; remove `Http.allowMetadata` (a request to a metadata server is not possible \
+         from application code: read credentials from the environment or a key file instead)",
+        "docs/migration/v0.33.md#metadata-always-refused",
     ),
 ];
+
+const MONEY_GUIDE: &str = "docs/migration/v0.29.md#money-results";
 
 /// The migration sentence for a stdlib value a release removed, or `None`.
 pub fn removed_name_hint(module: &str, name: &str) -> Option<String> {
     REMOVED_STDLIB_NAMES
         .iter()
-        .find(|(m, n, _)| *m == module && *n == name)
-        .map(|(_, _, h)| format!("{h} (see docs/migration/v0.29.md#money-results)"))
+        .find(|(m, n, _, _)| *m == module && *n == name)
+        .map(|(_, _, h, guide)| format!("{h} (see {guide})"))
 }
 
 /// The stdlib handle types whose constructors v0.27.0 stopped exporting

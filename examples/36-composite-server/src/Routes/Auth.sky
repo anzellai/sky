@@ -20,6 +20,7 @@ import Sky.Core.Error as Error exposing (Error)
 import Sky.Core.Json.Decode as JsonDec
 import Sky.Core.Json.Encode as JsonEnc
 import Sky.Core.Crypto as Crypto
+import Sky.Core.Secret as Secret
 import Sky.Http.Server as Server
 import Sky.Http.Server exposing (Request, Response)
 import Std.Db as Db
@@ -33,7 +34,7 @@ credentialsDecoder =
     JsonDec.map2
         (\email password -> { email = email, password = password })
         (JsonDec.field "email" JsonDec.string)
-        (JsonDec.field "password" JsonDec.string)
+        (JsonDec.field "password" (JsonDec.map Secret.fromString JsonDec.string))
 
 
 handleRegister : Config -> Db -> Request -> Task Error Response

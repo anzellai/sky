@@ -1,0 +1,109 @@
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Task as Task
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Codec as Codec exposing (Codec)
+import Std.Session as Session
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+-- #374 P6 end-to-end fixture: the same source runs as a Sky.Spa app
+-- (`--target web:app`, the split backend) and as a Sky.Live app
+-- (`--target web`). The basket is server session state. The model holds
+-- only a count and a note, so no answer may ever carry an item name.
+type alias Basket =
+    { items : List String
+    , coupon : String
+    }
+
+
+basketCodec : Codec Basket
+basketCodec =
+    Codec.auto { items = [], coupon = "" }
+
+
+basket : Session.State Basket
+basket =
+    Session.state basketCodec { items = [], coupon = "" }
+        |> Session.withMaxBytes 512
+
+type alias Model =
+    { count : Int
+    , note : String
+    }
+
+type Msg
+    = Add String
+    | Show
+    | Counted (Result Error Int)
+    | Bump
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { count = 0, note = "" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Add sku ->
+            ( model
+            , Cmd.perform
+                  (Session.update (\b -> { b | items = sku :: b.items }) basket
+                      |> Task.map (\b -> List.length b.items))
+                  Counted
+            )
+
+        Show ->
+            ( model
+            , Cmd.perform
+                  (Session.get basket |> Task.map (\b -> List.length b.items))
+                  Counted
+            )
+
+        Counted (Ok n) ->
+            ( { model | count = n, note = "" }, Cmd.none )
+
+        Counted (Err e) ->
+            ( { model | note = Error.toString e }, Cmd.none )
+
+        Bump ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.text ("COUNT=" ++ String.fromInt model.count)
+        , Ui.text ("NOTE=" ++ model.note)
+        , Ui.button
+              []
+              { onPress = Just (Add "live-sku"), label = Ui.text "add" }
+        , Ui.button [] { onPress = Just Show, label = Ui.text "show" }
+        , Ui.button [] { onPress = Just Bump, label = Ui.text "bump" }
+        -- Any item name may be added (raw input, a Free argument), so the
+        -- tests send their own canary items (v0.33.0 refuses a literal the
+        -- page never sends).
+        , Ui.input [ Ui.name "sku", Ui.onInput Add ]
+        ]
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withSessionState basket
+        |> App.withNotFound "missing"
+
+
+main =
+    App.run app

@@ -8,7 +8,7 @@
 # ESTABLISHMENT is not — a saturated host fails to establish, and an arm that
 # established 380 of 500 measures a different workload.
 set -u
-MB=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gcdef
+MB=<scratch>/gcdef
 BIN="$MB/bin/forumbench-gcdefault"
 LOADCAP=${LOADCAP:-10}
 
@@ -26,9 +26,9 @@ waitquiet() {
 
 run() { echo "--- $* ---"; waitquiet; "$MB/runone.sh" "$@"; }
 
-# A. The shipped default, nothing in the environment. On this 16GB host the
+# A. The shipped default, nothing in the environment. On the measuring host the
 #    derived limit is ~9.7GB and will NOT bind — that is the correct outcome
-#    for a 16GB machine and it is what the arm records.
+#    for that host and it is what the arm records.
 for n in 100 300 500; do run "default-n$n" "$n" "$BIN"; done
 
 # B. The e2-small simulation: the EXACT figures the rule derives for a

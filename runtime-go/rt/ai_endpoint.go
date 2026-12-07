@@ -26,7 +26,6 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -99,7 +98,7 @@ type aiResolvedAdapter struct {
 // Go code unchanged, so the caller sees exactly what the registry said.
 type aiSkyError struct{ v any }
 
-func (e *aiSkyError) Error() string { return fmt.Sprintf("%v", e.v) }
+func (e *aiSkyError) Error() string { return fmt.Sprintf("%v", stackShallow(e.v)) }
 
 var (
 	aiSlotsMu sync.Mutex
@@ -142,12 +141,15 @@ func aiShortHash(s string) string {
 // aiCallTransport carries model calls. It is wrapped in the test-mode
 // transport, so under SKY_TEST_MODE a call is answered by a fixture under
 // tests/mocks/ (or fails closed) and never reaches a network or an engine.
-var aiCallClient = &http.Client{Transport: &testHttpTransport{base: &http.Transport{
-	Proxy:               http.ProxyFromEnvironment,
-	DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-	MaxIdleConnsPerHost: 64,
-	IdleConnTimeout:     90 * time.Second,
-}}}
+//
+// Its connections come from skyDialer (http_egress.go): a remote slot URL on
+// a cloud metadata or link-local address is refused, and SKY_HTTP_EGRESS=public
+// applies to remote slots as to Http.
+var aiCallClient = newSkyClient(skyClientOptions{Transport: &testHttpTransport{base: newSkyEgressTransport(func(t *http.Transport) {
+	t.Proxy = http.ProxyFromEnvironment
+	t.MaxIdleConnsPerHost = 64
+	t.IdleConnTimeout = 90 * time.Second
+})}})
 
 // aiTestLocalBase is where a local slot's calls go under test mode: a URL
 // no network can answer, so only a fixture can (match it with
@@ -328,6 +330,7 @@ func (s *aiSlot) post(path, body string) (string, error) {
 
 // postWith is post with the call's facts recorded in f (ai_call_facts.go).
 func (s *aiSlot) postWith(path, body string, f *aiCallFacts) (string, error) {
+	StackGuard()
 	release, waited, err := s.q.acquire()
 	f.setQueueWait(waited)
 	if err != nil {
@@ -475,7 +478,7 @@ func aiBackoff(attempt int, retryAfter time.Duration) time.Duration {
 	if base > 10*time.Second {
 		base = 10 * time.Second
 	}
-	return base/2 + time.Duration(rand.Int63n(int64(base)))
+	return base/2 + time.Duration(rand.Int63n(int64(base))) // #nosec G404 -- retry jitter, not a secret
 }
 
 // aiPostOnce makes one POST and classifies the outcome.
@@ -696,6 +699,7 @@ func Ai_endpointInspect(cfgArg any) any {
 func Ai_endpointWarm(cfgArg any) any {
 	b := parseAiEndpointBuilder(cfgArg)
 	return func() any {
+		StackGuard()
 		s, err := aiSlotFor(b)
 		if err != nil {
 			return aiTaskErr(err)

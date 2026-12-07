@@ -306,9 +306,12 @@ try {
     if (asUser.status() !== 403) fail(`signed in as a user (model): the console answered ${asUser.status()}, want 403`);
     else info("signed in as a user (model): 403");
     await signIn("admin");
-    await page.goto(ORIGIN + "/_sky/console/", { waitUntil: "domcontentloaded" });
+    const adminResp = await page.goto(ORIGIN + "/_sky/console/", { waitUntil: "domcontentloaded" });
     if ((await page.locator("input[name=token]").count()) > 0) fail("an admin was shown the token login form");
-    if (!/Sky Console/.test(await bodyText(page))) fail("signed in as an admin (model): the console did not open");
+    // The 403 page is titled "Sky Console — 403", so the text alone does not
+    // show the console opened: the status must be 200 as well.
+    if (!adminResp || adminResp.status() !== 200) fail(`signed in as an admin (model): the console answered ${adminResp ? adminResp.status() : "nothing"}, want 200`);
+    else if (!/Sky Console/.test(await bodyText(page))) fail("signed in as an admin (model): the console did not open");
     else info("signed in as an admin (model): the console opens with no token");
   } else {
     await page.goto(ORIGIN + "/_sky/console/", { waitUntil: "domcontentloaded" });

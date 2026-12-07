@@ -8,7 +8,7 @@ the v0.27.9 notes had landed. It supersedes the part-way run in
   `scripts/build.sh` in a separate worktree and target directory.
 - **after**: branch `perf/build-speed` at `94c57af01` (`after.json`), which
   reports itself as `sky v0.27.9 (94c57af01)`.
-- **machine**: Apple silicon Mac, 8 CPUs, 16 GB, macOS, go1.26.1. The two
+- **machine**: a developer workstation (arm64), go1.26.1. The two
   compilers ran back to back on the same machine state (before, then after),
   2026-10-15, 09:03 to 10:27 BST, with no other heavy job running.
 

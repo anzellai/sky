@@ -1,5 +1,5 @@
---- /private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/wt/examples/19-skyforum/src/Main.sky	2026-08-16 00:12:49.331294320 +0100
-+++ /private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf/forumbench/src/Main.sky	2026-08-16 00:41:53.877202191 +0100
+--- <scratch>/forumperf/wt/examples/19-skyforum/src/Main.sky	2026-08-16 00:12:49.331294320 +0100
++++ <scratch>/forumperf/forumbench/src/Main.sky	2026-08-16 00:41:53.877202191 +0100
 @@ -11,6 +11,10 @@
  -- pending compiler fix.
  

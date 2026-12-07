@@ -193,7 +193,7 @@ the question most often asked by users coming from Elm or React.
 |-------|------------------|--------------------|
 | First request from a browser with no session cookie | ✅ yes | Fresh Model, first render |
 | Browser reload while session is alive (session cookie present, TTL not expired, store entry intact) | ❌ no | Existing Model restored from session store, view re-renders |
-| Reload after TTL expiry (`SKY_LIVE_TTL`, default `30m`) | ✅ yes | Fresh Model |
+| Reload after TTL expiry (`Live.withTtl`, default `30m`; `SKY_LIVE_TTL` may only shorten it) | ✅ yes | Fresh Model |
 | Reload after the session store evicted the row (e.g. server restart with `memory` store, manual DB wipe) | ✅ yes | Fresh Model |
 | User opens the same URL in a second browser / incognito window | ✅ yes (for the new session) | Each browser gets its own Model |
 | Sky-nav link click (`<a sky-nav>`) | ❌ no | Same Model, new page routed via `update` |
@@ -386,7 +386,7 @@ These rules play together. **For password / secret fields specifically**: don't 
 
 ### Env-var namespace prefix
 
-Sky.Live reads its config from env vars under the `SKY_` prefix by default — `SKY_LIVE_PORT`, `SKY_LIVE_STORE`, `SKY_LIVE_TTL`, etc. Two Sky binaries running on the same host share that namespace, which is fine for most setups but causes collision when each binary needs a different port/store/TTL.
+Sky.Live reads its config from env vars under the `SKY_` prefix by default — `SKY_LIVE_PORT`, `SKY_LIVE_STORE`, `SKY_LIVE_TTL` (which may only shorten the session), etc. Two Sky binaries running on the same host share that namespace, which is fine for most setups but causes collision when each binary needs a different port/store/TTL.
 
 Switch the binary's namespace via `sky.toml`:
 

@@ -111,6 +111,7 @@ func identityKey(v any) string {
 }
 
 func writeIdentityKey(b *strings.Builder, rv reflect.Value, depth int) {
+	StackGuard()
 	if rv.IsValid() && rv.Kind() != reflect.Interface && rv.CanInterface() {
 		if handle, ok := rv.Interface().(ffiGoFuncHandle); ok {
 			rv = handle.function
@@ -191,7 +192,7 @@ func writeIdentityKey(b *strings.Builder, rv reflect.Value, depth int) {
 			case rv.CanInterface():
 				d = rv.Interface().(skyDictAny)
 			case rv.CanAddr():
-				d = reflect.NewAt(rv.Type(), unsafe.Pointer(rv.UnsafeAddr())).Elem().Interface().(skyDictAny)
+				d = reflect.NewAt(rv.Type(), unsafe.Pointer(rv.UnsafeAddr())).Elem().Interface().(skyDictAny) // #nosec G103 -- reads an unexported field through reflect; the value is not written
 			default:
 				d = SkyDict[any]{}
 			}
@@ -242,6 +243,7 @@ func writeIdentityKey(b *strings.Builder, rv reflect.Value, depth int) {
 // `N` for Maybe / Result. Only the ACTIVE payload is written, so a Nothing keys
 // alike at every instantiation of `SkyMaybe`.
 func writeUnionKey(b *strings.Builder, rv reflect.Value, shape unionShape, depth int) {
+	StackGuard()
 	tag, name, hasName := unionCtor(rv, shape)
 	payload := unionPayloadValues(rv, shape, tag)
 	b.WriteByte('U')
@@ -289,6 +291,7 @@ func writeFloatKey(b *strings.Builder, f float64, is32 bool) {
 // `Std.Ui.Lazy` render would miss its cache and a `Set` of dictionaries would
 // hold duplicates.
 func writeMapKey(b *strings.Builder, rv reflect.Value, depth int) {
+	StackGuard()
 	n := rv.Len()
 	pairs := make([]string, 0, n)
 	for iter := rv.MapRange(); iter.Next(); {
@@ -307,6 +310,7 @@ func writeMapKey(b *strings.Builder, rv reflect.Value, depth int) {
 }
 
 func writeSkySetKey(b *strings.Builder, s SkySet) {
+	StackGuard()
 	keys := make([]string, 0, s.items.Len())
 	s.items.Range(func(k string, _ any) bool {
 		keys = append(keys, k)
@@ -335,7 +339,7 @@ func skySetValue(rv reflect.Value) (SkySet, bool) {
 		if !rv.CanAddr() {
 			return SkySet{}, true
 		}
-		return *(*SkySet)(unsafe.Pointer(rv.UnsafeAddr())), true
+		return *(*SkySet)(unsafe.Pointer(rv.UnsafeAddr())), true // #nosec G103 -- reads an unexported field through reflect; the value is not written
 	}
 	return rv.Interface().(SkySet), true
 }
@@ -343,6 +347,7 @@ func skySetValue(rv reflect.Value) (SkySet, bool) {
 // writeDictKey keys a Dict by its entries, like a map: two equal Dicts built
 // in a different order key alike.
 func writeDictKey(b *strings.Builder, d skyDictAny, depth int) {
+	StackGuard()
 	pairs := make([]string, 0, d.dictLen())
 	d.dictRangeAny(func(k string, v any) bool {
 		var kb strings.Builder

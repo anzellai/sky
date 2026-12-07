@@ -203,6 +203,7 @@ func (app *liveApp) msgAdtFor(sess *liveSession) string {
 // learnMsgAdt records the ADT of msg when it is a sealed variant of a
 // registered ADT and no ADT is known yet. It returns the ADT it found, or "".
 func (app *liveApp) learnMsgAdt(msg any) string {
+	StackGuard()
 	if app.expectedMsgAdt() != "" {
 		return ""
 	}
@@ -228,6 +229,7 @@ var adtOfVariantCache sync.Map // reflect.Type -> string
 // constructor name, keeps two ADTs that share a constructor name apart
 // (`Tick` in a user `State_Msg` and in the console's).
 func adtOfVariant(v any) string {
+	StackGuard()
 	sv, ok := v.(SkyVariant)
 	if !ok {
 		return ""

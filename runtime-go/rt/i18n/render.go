@@ -3,6 +3,7 @@ package i18n
 import (
 	"encoding/json"
 	"fmt"
+	"sky-app/rt/stackhi"
 	"strconv"
 	"strings"
 	"sync"
@@ -159,11 +160,16 @@ func (r *renderer) resolve(e *Expr) value {
 	return v
 }
 
-func atoiOr(s string, def int) int {
-	if n, err := strconv.Atoi(s); err == nil {
-		return n
+// digitOption reads a digit option (minimumFractionDigits and the like). A
+// literal is checked at parse time (checkFunc: 0 to 20); a value from a
+// variable is checked here against the same bound, and one outside it, like a
+// malformed one, is -1 (the pattern's own digits).
+func digitOption(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 || n > maxDigitOption {
+		return -1
 	}
-	return def
+	return n
 }
 
 // numberOf gives the rounded value of a :number / :integer value and its
@@ -179,13 +185,13 @@ func numberOf(v value) (decimal.Decimal, numOptions, bool) {
 		opt.maxFrac, opt.minFrac = 0, 0
 	}
 	if s, ok := v.opts["minimumFractionDigits"]; ok && v.fn == "number" {
-		opt.minFrac = atoiOr(s, -1)
+		opt.minFrac = digitOption(s)
 	}
 	if s, ok := v.opts["maximumFractionDigits"]; ok && v.fn == "number" {
-		opt.maxFrac = atoiOr(s, -1)
+		opt.maxFrac = digitOption(s)
 	}
 	if s, ok := v.opts["minimumIntegerDigits"]; ok {
-		opt.minInt = atoiOr(s, -1)
+		opt.minInt = digitOption(s)
 	}
 	if s, ok := v.opts["useGrouping"]; ok {
 		opt.grouping = s
@@ -407,6 +413,7 @@ func SetLogger(f func(string)) { logf.Store(&f) }
 func SetProduction(p bool) { production.Store(p) }
 
 func logOnce(key, msg string) {
+	stackhi.Guard()
 	loggedMu.Lock()
 	seen := logged[key]
 	if !seen {

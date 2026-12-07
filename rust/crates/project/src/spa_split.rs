@@ -191,8 +191,312 @@ fn verified_model_decl(
     )
 }
 
-/// True when a model field's resolved type is nominally `Session` or
-/// `Maybe Session` — the identity projection the signed session carries. Mirrors
+/// The `App.withSession "<field>"` of the synthesised entry (v0.33.0): the
+/// model field that holds the signed-in session. The App→Spa synthesis carries
+/// the builder into the `spaServerConfig_` boot task as written
+/// (`… |> App.withSession "session"`). `Ok(None)` when the app does not call
+/// it; an `Err` when its argument is not a string literal (the split must
+/// know the field when it generates the backend).
+fn declared_session_field(db: &SkyDatabase, entry: ModuleId) -> Result<Option<String>, String> {
+    let file = db.module_parse(entry).tree();
+    let Some(cfg) = file
+        .decls()
+        .find(|d| decl_name(d).as_deref() == Some("spaServerConfig_"))
+    else {
+        return Ok(None);
+    };
+    let text = cfg.syntax().text().to_string();
+    let mut found: Option<String> = None;
+    let mut from = 0;
+    while let Some(off) = text[from..].find(".withSession") {
+        let at = from + off + ".withSession".len();
+        from = at;
+        // `.withSessionLifetime` and the like are other builders.
+        if text[at..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        // The synthesis parenthesises a one-line argument (`("session")`).
+        let mut rest = text[at..].trim_start();
+        while let Some(r) = rest.strip_prefix('(') {
+            rest = r.trim_start();
+        }
+        let lit = rest
+            .strip_prefix('"')
+            .and_then(|r| r.split_once('"'))
+            .map(|(name, _)| name.to_string())
+            .filter(|n| {
+                n.starts_with(|c: char| c.is_ascii_lowercase())
+                    && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+        match lit {
+            // The last call wins, as at run time.
+            Some(n) => found = Some(n),
+            None => {
+                return Err(
+                    "`App.withSession` needs the model field's name as a string literal \
+                     (`App.withSession \"session\"`) in a client (Sky.Spa) build: the split \
+                     reads it when it generates the backend"
+                        .to_string(),
+                )
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The declared type of the model: the alias `update`'s annotation names for
+/// its model parameter (`update : Msg -> Model -> …`), else the first element
+/// of `init`'s result (`init : … -> ( Model, Cmd Msg )`), resolved by the HIR
+/// resolver to its declaration (`(module, alias name)`). `None` when neither is
+/// annotated or the type is not a declared alias.
+fn model_alias_decl(
+    db: &SkyDatabase,
+    update_module: ModuleId,
+    upd_name: &str,
+    entry: ModuleId,
+) -> Option<(ModuleId, String)> {
+    // The report may qualify the name (`Main.update`); the annotation is bare.
+    let upd_name = upd_name.rsplit('.').next().unwrap_or(upd_name);
+    // (module, annotated name, which `->` segment, from the end?)
+    let tries: [(ModuleId, &str, usize, bool); 3] = [
+        (update_module, upd_name, 1, false),
+        (update_module, "init", 0, true),
+        (entry, "init", 0, true),
+    ];
+    for (m, name, seg, from_end) in tries {
+        let src = db.module_parse(m).syntax().text().to_string();
+        let Some(anno) =
+            db.module_parse(m).tree().decls().find(|d| {
+                decl_kind(d) == DeclKind::TypeAnno && decl_name(d).as_deref() == Some(name)
+            })
+        else {
+            continue;
+        };
+        let r = anno.syntax().text_range();
+        let (a, b) = (usize::from(r.start()), usize::from(r.end()));
+        let Some(colon) = src[a..b].find(':') else {
+            continue;
+        };
+        let segs = top_level_arrow_segments(&src, a + colon + 1, b);
+        let pick = if from_end {
+            segs.len().checked_sub(1 + seg).and_then(|i| segs.get(i))
+        } else {
+            segs.get(seg)
+        };
+        let Some(&(sa, sb)) = pick else { continue };
+        if let Some(found) = first_type_def_in(db, m, sa, sb).and_then(|d| alias_decl_of(db, d, 0))
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// The byte ranges of the top-level `->`-separated parts of `src[from..to]`.
+fn top_level_arrow_segments(src: &str, from: usize, to: usize) -> Vec<(usize, usize)> {
+    let b = src.as_bytes();
+    let mut out = Vec::new();
+    let (mut depth, mut start, mut i) = (0i32, from, from);
+    while i < to {
+        match b[i] {
+            b'(' | b'{' | b'[' => depth += 1,
+            b')' | b'}' | b']' => depth -= 1,
+            b'-' if depth == 0 && b.get(i + 1) == Some(&b'>') => {
+                out.push((start, i));
+                start = i + 2;
+                i += 2;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push((start, to));
+    out
+}
+
+/// The declaration of the first type name written in `src[a..b]` of module
+/// `m`, by the resolver's type occurrences (never by bare name).
+fn first_type_def_in(db: &SkyDatabase, m: ModuleId, a: usize, b: usize) -> Option<DefId> {
+    db.resolve(m)
+        .type_occs
+        .iter()
+        .filter(|o| (o.span.range.0 as usize) >= a && (o.span.range.1 as usize) <= b)
+        .min_by_key(|o| o.span.range.0)
+        .map(|o| o.con)
+}
+
+/// The record alias `def` names, following an alias of an alias
+/// (`type alias Model = State.Model`).
+fn alias_decl_of(db: &SkyDatabase, def: DefId, depth: usize) -> Option<(ModuleId, String)> {
+    if depth > 8 {
+        return None;
+    }
+    let loc = db.def_loc(def)?;
+    if loc.module.index() == u32::MAX {
+        return None;
+    }
+    let name = loc.name.as_str().to_string();
+    let res = db.resolve(loc.module);
+    if res.field_decls.iter().any(|f| f.alias.as_str() == name) {
+        return Some((loc.module, name));
+    }
+    // An alias of another alias: the one type its body names.
+    let file = db.module_parse(loc.module).tree();
+    let d = file.decls().find(|d| {
+        decl_kind(d) == DeclKind::Alias && decl_name(d).as_deref() == Some(name.as_str())
+    })?;
+    let r = d.syntax().text_range();
+    let src = db.module_parse(loc.module).syntax().text().to_string();
+    let (a, b) = (usize::from(r.start()), usize::from(r.end()));
+    let eq = a + src[a..b].find('=')?;
+    let next = first_type_def_in(db, loc.module, eq, b)?;
+    alias_decl_of(db, next, depth + 1)
+}
+
+/// For each field of the record alias `(m, alias)`: its name and the
+/// declaration of its head type, `Maybe` unwrapped (`session : Maybe Session`
+/// gives the `Session` declaration), by the resolver's type occurrences. The
+/// head is `None` for a field whose type is not one plain type name (`List
+/// Session`, a record, a function, `Maybe (Dict …)`).
+fn declared_field_heads(
+    db: &SkyDatabase,
+    m: ModuleId,
+    alias: &str,
+) -> Vec<(String, Option<DefId>)> {
+    let src = db.module_parse(m).syntax().text().to_string();
+    let res = db.resolve(m);
+    let mut out = Vec::new();
+    for f in res.field_decls.iter().filter(|f| f.alias.as_str() == alias) {
+        let head = f.ty_span.and_then(|sp| {
+            let (a, b) = (sp.range.0 as usize, sp.range.1 as usize);
+            let text = src.get(a..b)?;
+            // Skip one leading `Maybe`, then any `(`.
+            let mut at = text.len() - text.trim_start().len();
+            let after_maybe = text[at..].strip_prefix("Maybe");
+            if let Some(rest) = after_maybe {
+                if rest.starts_with(|c: char| c.is_whitespace() || c == '(') {
+                    at = text.len() - rest.len();
+                }
+            }
+            while text[at..].starts_with(|c: char| c.is_whitespace() || c == '(') {
+                at += 1;
+            }
+            let start = a + at;
+            let occ = res
+                .type_occs
+                .iter()
+                .filter(|o| (o.span.range.0 as usize) >= start && (o.span.range.1 as usize) <= b)
+                .min_by_key(|o| o.span.range.0)?;
+            let (oa, ob) = (occ.span.range.0 as usize, occ.span.range.1 as usize);
+            // Only a qualifier may sit before the name, and only closing
+            // parentheses after it: one plain type name.
+            let before = src.get(start..oa)?;
+            let after = src.get(ob..b)?;
+            let plain = before
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+                && after.chars().all(|c| c.is_whitespace() || c == ')');
+            plain.then_some(occ.con)
+        });
+        out.push((f.field.as_str().to_string(), head));
+    }
+    out
+}
+
+/// The model fields that hold the signed-in session (v0.33.0), by declaration
+/// identity, never by field set:
+///
+/// * `App.withSession "<field>"` names the field. Its type may be any type
+///   (`user : Maybe User`). A field the model does not have fails the build.
+/// * Without it, every field of the model alias whose declared type is
+///   `Session` / `Maybe Session`, where `Session` is the declaration the
+///   resolver binds (a project or dependency type of that name). A note names
+///   the fields found and the builder that makes the choice explicit.
+///
+/// Before v0.33.0 the split matched a structural row back to an alias by its
+/// field set, so a model field of another alias with the same fields
+/// (`profile : Maybe Profile`, `type alias Profile = { name : String }` beside
+/// `type alias Session = { name : String }`) could be signed as the session,
+/// and the real session field could be missed.
+fn session_field_names(
+    db: &SkyDatabase,
+    entry: ModuleId,
+    update_module: ModuleId,
+    upd_name: &str,
+    report: &SpaPartitionReport,
+    shapes: &ProjectShapes,
+    notes: &mut Vec<String>,
+) -> Result<Vec<String>, String> {
+    let model_names: Vec<&str> = report
+        .model_fields
+        .iter()
+        .map(|f| f.name.as_str())
+        .collect();
+    if let Some(field) = declared_session_field(db, entry)? {
+        if !model_names.contains(&field.as_str()) {
+            return Err(format!(
+                "`App.withSession \"{field}\"` names a field the model does not have. \
+                 The model's fields: {}",
+                model_names.join(", ")
+            ));
+        }
+        return Ok(vec![field]);
+    }
+    let Some((m, alias)) = model_alias_decl(db, update_module, upd_name, entry) else {
+        let bare = upd_name.rsplit('.').next().unwrap_or(upd_name);
+        // Fail closed: a field that looks like a session must not lose its
+        // signature because the model's declaration cannot be found.
+        if let Some(f) = report.model_fields.iter().find(|f| {
+            f.ty.as_ref()
+                .is_some_and(|t| is_session_identity_ty(t, shapes))
+        }) {
+            return Err(format!(
+                "the model field `{}` looks like the signed-in session, but the split cannot \
+                 find the model's declared type. Annotate `{bare}` \
+                 (`{bare} : Msg -> Model -> ( Model, Cmd Msg )`), or name the field with \
+                 `App.withSession \"{}\"`",
+                f.name, f.name
+            ));
+        }
+        return Ok(Vec::new());
+    };
+    let found: Vec<String> = declared_field_heads(db, m, &alias)
+        .into_iter()
+        .filter(|(name, head)| {
+            model_names.contains(&name.as_str())
+                && head.and_then(|d| db.def_loc(d)).is_some_and(|loc| {
+                    loc.name.as_str() == "Session"
+                        && loc.module.index() != u32::MAX
+                        && !hir::is_reserved_sky_namespace(db.module_name(loc.module))
+                })
+        })
+        .map(|(name, _)| name)
+        .collect();
+    if !found.is_empty() {
+        notes.push(format!(
+            "session: the model field(s) {} hold the signed-in session (declared type \
+             `Session`). Name the field with `App.withSession \"{}\"` to make the choice explicit.",
+            found
+                .iter()
+                .map(|f| format!("`{f}`"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            found[0]
+        ));
+    }
+    Ok(found)
+}
+
+/// True when a model field's resolved type LOOKS like `Session` or
+/// `Maybe Session`. Since v0.33.0 it does not choose the session fields
+/// ([`session_field_names`] does, by declaration identity): it only makes the
+/// split fail closed when the model's declaration cannot be found and a field
+/// looks like a session. Mirrors
 /// [`field_ty_codec`]'s nominal-tail match; a structural record row (the solver
 /// expands a record alias to an un-named row) is recovered back to its nominal
 /// name via the project shapes, so `session : Maybe Session` matches whether the
@@ -219,25 +523,48 @@ fn is_session_identity_ty(t: &ty::Ty, shapes: &ProjectShapes) -> bool {
 /// (`blank<N>_ : <N>`) that seeds an auto-derived `Codec.auto` codec: every kind
 /// here has a sound zero-value; anything else is [`FieldKind::Unsupported`] and
 /// forces the fallback error (option A — "declare a top-level `Codec <T>`").
+///
+/// A field whose type is an ALIAS (`type alias Count = Int`, through any number
+/// of aliases and modules) is classified by the type the alias stands for
+/// ([`classify_field_kind`]). v0.33.0: an alias of `Int` and a `Dict` field had
+/// no class, so a follow-up Msg whose payload record held one had no codec.
+#[derive(Clone)]
 enum FieldKind {
     Str,
     Int,
     Float,
     Bool,
+    /// `Char` → `' '`.
+    Char,
+    /// `()` → `()`.
+    Unit,
     /// `List _` → `[]` (element type is coerced by the top-level annotation).
     ListLike,
     /// `Maybe _` → `Nothing`.
     MaybeLike,
+    /// `Dict _ _` → `Dict.empty`.
+    DictLike,
+    /// `Set _` → `Set.empty` (v0.33.0: `Codec.auto` reads a Set back by its
+    /// field's declared element type, `rt.SkySet[<elem>]`).
+    SetLike,
+    /// A tuple → a tuple of each element's default.
+    Tuple(Vec<FieldKind>),
+    /// A record with no project record name of its own (an anonymous inline
+    /// record, or an alias of a record alias expanded to its row) → an inline
+    /// `{ … }` literal of each field's default.
+    Inline(Vec<(String, FieldKind)>),
     /// A nested project RECORD → recurse an inline `{ … }` blank. Carries
     /// the record's module-qualified key (`Main.Todo`).
     Record(String),
-    /// A project data union / enum → its FIRST nullary constructor (or the
-    /// fallback error when the union has no nullary constructor). Carries the
-    /// union's module-qualified key.
+    /// A project data union / enum → its FIRST nullary constructor, else the
+    /// first constructor whose arguments all have a default
+    /// ([`ProjectShapes::union_payloads`]). Carries the union's
+    /// module-qualified key.
     Union(String),
-    /// Any shape with no synthesisable default (a function, a tuple, `Result`,
-    /// `Dict`, `Secret`, `Set`, `Decimal`, an anonymous inline record, …). Carries
-    /// the surface rendering for the actionable error.
+    /// Any shape with no synthesisable default (a function, `Result`,
+    /// `Secret`, `Decimal`, a type parameter, an opaque type, …) or none
+    /// `Codec.auto` can carry: an `Array` (the encodable check refuses it).
+    /// Carries the surface rendering for the actionable error.
     Unsupported(String),
 }
 
@@ -283,6 +610,11 @@ struct ProjectShapes {
     ctor_arg_records: HashMap<String, Vec<Option<String>>>,
     /// Qualified union key → its constructors `(name, is_nullary)` in declared order.
     unions: HashMap<String, Vec<(String, bool)>>,
+    /// Qualified union key → each constructor WITH arguments and the default
+    /// class of each argument, in declared order. A union field's blank takes
+    /// the first nullary constructor; a union with none takes the first of
+    /// these whose arguments all have a default.
+    union_payloads: HashMap<String, Vec<(String, Vec<FieldKind>)>>,
     /// Bare name → every record / union key declaring it. A BARE type name
     /// (declaring module unknown, see `ty::nominal`) resolves only when exactly
     /// one declaration carries it.
@@ -450,6 +782,51 @@ impl ProjectShapes {
         }
     }
 
+    /// Whether `a` and `b` are the same type, exactly as the free
+    /// [`ty_matches`] decides it, except that a nominal project record
+    /// (`Expense.Expense`, no arguments) also equals its expansion (a
+    /// `Ty::Record` with the same field names and, recursively, the same
+    /// field types). A generic record's declared fields hold type variables,
+    /// which match only a variable, so it equals only an identical type.
+    fn same_ty(&self, a: &ty::Ty, b: &ty::Ty) -> bool {
+        base::ensure_stack(|| {
+            use ty::Ty;
+            match (a, b) {
+                (Ty::App(n, x), Ty::Record(fs, _)) | (Ty::Record(fs, _), Ty::App(n, x))
+                    if x.is_empty() =>
+                {
+                    self.record_key(n.as_str())
+                        .and_then(|k| self.record_field_tys.get(&k))
+                        .is_some_and(|decl| {
+                            decl.len() == fs.len()
+                                && decl.iter().all(|(dn, dt)| {
+                                    fs.iter()
+                                        .find(|(fnm, _)| fnm.as_str() == dn)
+                                        .is_some_and(|(_, ft)| self.same_ty(dt, ft))
+                                })
+                        })
+                }
+                (Ty::App(n1, a1), Ty::App(n2, a2)) => {
+                    ty::nominal::same(n1.as_str(), n2.as_str())
+                        && a1.len() == a2.len()
+                        && a1.iter().zip(a2).all(|(x, y)| self.same_ty(x, y))
+                }
+                (Ty::Tuple(x), Ty::Tuple(y)) => {
+                    x.len() == y.len() && x.iter().zip(y).all(|(p, q)| self.same_ty(p, q))
+                }
+                (Ty::Record(f1, _), Ty::Record(f2, _)) => {
+                    f1.len() == f2.len()
+                        && f1.iter().zip(f2).all(|((n1, t1), (n2, t2))| {
+                            n1.as_str() == n2.as_str() && self.same_ty(t1, t2)
+                        })
+                }
+                (Ty::Var(_), Ty::Var(_)) | (Ty::Unit, Ty::Unit) => true,
+                (Ty::Fun(a1, b1), Ty::Fun(a2, b2)) => self.same_ty(a1, a2) && self.same_ty(b1, b2),
+                _ => false,
+            }
+        })
+    }
+
     fn union_key(&self, name: &str) -> Option<String> {
         self.key_of(name)
             .filter(|k| self.unions.contains_key(*k))
@@ -564,6 +941,10 @@ struct CodecResolver<'a> {
     /// The app opted in to client-held crypto: a device key type is refused on
     /// every wire this resolver builds a codec for.
     device_keys: bool,
+    /// The app's `Std.Session` state type (`App.withSessionState`, #374): it
+    /// never gets a wire codec either. One never-on-wire set with the device
+    /// keys ([`never_on_wire_in`]).
+    session_state: Option<ty::Ty>,
     /// Each user union's constructor payloads, so a key held inside a union
     /// (`type KeyBox = KeyBox Noise.Handshake`) is found (B-2).
     unions: UnionPayloads,
@@ -599,6 +980,7 @@ impl<'a> CodecResolver<'a> {
             synth_stack: Vec::new(),
             external_modules: BTreeSet::new(),
             device_keys: false,
+            session_state: None,
             unions: UnionPayloads::new(),
             named_types: BTreeSet::new(),
             prefer: None,
@@ -606,18 +988,29 @@ impl<'a> CodecResolver<'a> {
     }
 
     fn resolve(&mut self, t: &ty::Ty) -> Result<ResolvedCodec, String> {
-        // `withClientCrypto`: a device-held key never gets a wire codec, whatever
-        // codec binding the project declares for it.
-        if self.device_keys {
-            if let Some(key) = device_key_in(t, &self.unions) {
-                return Err(device_key_wire_error(&key));
-            }
+        // The never-on-wire set: a device-held key (`withClientCrypto`) and the
+        // session state (`withSessionState`) never get a wire codec, whatever
+        // codec binding the project declares for them.
+        if let Some(r) = never_on_wire_in(
+            t,
+            &self.unions,
+            self.device_keys,
+            self.session_state.as_ref(),
+        ) {
+            return Err(r.wire_error());
         }
         // (a) A project-defined `Codec <T>` binding for exactly this type. Use
         // the binding's DECLARED surface for the field type (aliases un-expanded).
         let registry: &'a [CodecBinding] = self.registry;
         for b in registry {
-            if ty_matches(t, &b.coded_ty) {
+            // The solver expands a record alias in the binding's `Codec <T>`
+            // (`codec : Codec Expense` types as `Codec { id : Int, … }`) but
+            // can leave the wire field's type nominal (`Expense.Expense`), so
+            // the exact structural match missed the project's own codec and
+            // fell through to `Codec.auto`, which has no blank for a `Money`
+            // field. `same_ty` also equates a nominal record with its
+            // expansion, field by field and exactly.
+            if ty_matches(t, &b.coded_ty) || self.shapes.same_ty(t, &b.coded_ty) {
                 let surface = match &b.surface {
                     Some(s) => s.clone(),
                     None => {
@@ -693,12 +1086,17 @@ impl<'a> CodecResolver<'a> {
                 });
             }
             // (b'') The stdlib `Error` type — the canonical `Std.Codec.error`
-            // codec. `Error` is a globally auto-imported kernel type, so the
-            // generated field type needs no import; `Codec.error` rides the same
-            // `import Std.Codec as Codec` the primitive codecs assume.
+            // codec, mapped so that every ENCODE passes the value through
+            // `Error.redactForClient` (v0.33.0): a production backend sends an
+            // internal error's kind and a reference id, never its text (the text
+            // goes to the server log). The decode side is unchanged, and the
+            // wasm client never redacts (it is never production). `Error` is a
+            // globally auto-imported kernel type, so the generated field type
+            // needs no import; the codec names `Std.Codec` and `Sky.Core.Error`
+            // through the reserved aliases.
             if tail == "Error" && args.is_empty() {
                 return Ok(ResolvedCodec {
-                    codec: "SpaCodec_.error".to_string(),
+                    codec: SPA_ERROR_WIRE_CODEC.to_string(),
                     surface: "Error".to_string(),
                 });
             }
@@ -752,15 +1150,40 @@ impl<'a> CodecResolver<'a> {
             // (option A). A union nested INSIDE a record is fine — that path is
             // reached via the record blank, not here.
             if let Some(key) = self.shapes.union_key(name.as_str()) {
-                let enum_only = self
-                    .shapes
-                    .unions
-                    .get(&key)
-                    .is_some_and(|ctors| ctors.iter().all(|(_, nullary)| *nullary));
+                let shapes: &'a ProjectShapes = self.shapes;
+                let ctors = shapes.unions.get(&key);
+                let enum_only = ctors.is_some_and(|ctors| {
+                    !ctors.is_empty() && ctors.iter().all(|(_, nullary)| *nullary)
+                });
+                // An ENUM (every constructor nullary) has an exact wire form
+                // the split can write itself: `Codec.enum` with each
+                // constructor's own name as its tag. Both sides of the wire
+                // use this generated codec, so the tag is never read by
+                // anything else, and a tag the decoder does not know is the
+                // codec's own `Err`, never a silent default. Before v0.33.0 a
+                // Msg-arm field of an enum type (`model.category` read by a
+                // server arm) was refused here, although the same enum inside
+                // a record crossed the wire.
+                if enum_only {
+                    if shapes.is_external(&key) {
+                        self.external_modules
+                            .insert(ProjectShapes::module_of(&key).to_string());
+                    }
+                    let pairs: Vec<String> = ctors
+                        .map(|cs| {
+                            cs.iter()
+                                .map(|(c, _)| format!("( {}, \"{c}\" )", shapes.ctor_ref(&key, c)))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    return Ok(ResolvedCodec {
+                        codec: format!("(SpaCodec_.enum [ {} ])", pairs.join(", ")),
+                        surface: shapes.type_ref(&key),
+                    });
+                }
                 return Err(bare_union_no_codec_msg(
                     &self.shapes.display(&key),
                     &render_ty(t),
-                    enum_only,
                 ));
             }
         }
@@ -1043,7 +1466,9 @@ impl<'a> CodecResolver<'a> {
     }
 
     /// The default expression for one field kind (`String` → `""`, a nested
-    /// record → an inline blank, a union → its first nullary constructor).
+    /// record → an inline blank, a `Dict` → `Dict.empty`, a union → its first
+    /// nullary constructor, else its first constructor applied to the defaults
+    /// of its arguments).
     fn default_for_kind(
         &mut self,
         kind: &FieldKind,
@@ -1055,35 +1480,76 @@ impl<'a> CodecResolver<'a> {
             FieldKind::Int => "0".to_string(),
             FieldKind::Float => "0.0".to_string(),
             FieldKind::Bool => "False".to_string(),
+            FieldKind::Char => "' '".to_string(),
+            FieldKind::Unit => "()".to_string(),
             FieldKind::ListLike => "[]".to_string(),
             FieldKind::MaybeLike => "Nothing".to_string(),
+            FieldKind::DictLike => "SpaDict_.empty".to_string(),
+            FieldKind::SetLike => "SpaSet_.empty".to_string(),
+            FieldKind::Tuple(items) => {
+                let mut parts = Vec::with_capacity(items.len());
+                for k in items {
+                    parts.push(self.default_for_kind(k, owner, field)?);
+                }
+                format!("( {} )", parts.join(", "))
+            }
+            FieldKind::Inline(fields) => {
+                if fields.is_empty() {
+                    return Ok("{}".to_string());
+                }
+                let mut parts = Vec::with_capacity(fields.len());
+                for (n, k) in fields {
+                    parts.push(format!("{n} = {}", self.default_for_kind(k, owner, field)?));
+                }
+                render_record_literal(&parts)
+            }
             FieldKind::Record(inner) => self.synth_blank_literal(inner)?,
             FieldKind::Union(u) => {
                 let shapes: &'a ProjectShapes = self.shapes;
-                let ctor = shapes
+                if shapes.is_external(u) {
+                    self.external_modules
+                        .insert(ProjectShapes::module_of(u).to_string());
+                }
+                let nullary = shapes
                     .unions
                     .get(u)
                     .and_then(|cs| cs.iter().find(|(_, nullary)| *nullary))
                     .map(|(n, _)| n.clone());
-                match ctor {
-                    Some(c) => {
-                        if shapes.is_external(u) {
-                            self.external_modules
-                                .insert(ProjectShapes::module_of(u).to_string());
-                        }
-                        shapes.ctor_ref(u, &c)
-                    }
-                    None => {
-                        let u = ProjectShapes::bare(u);
-                        return Err(format!(
-                            "no auto-derivable blank for field `{field}` of `{owner}`: its type `{u}` is a union with no nullary constructor, so there is no default value. Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
-                        ));
-                    }
+                if let Some(c) = nullary {
+                    return Ok(shapes.ctor_ref(u, &c));
                 }
+                // No nullary constructor: the first constructor whose
+                // arguments all have a default. A union met again inside its
+                // own default (`type T = T T`) has no finite one.
+                let bare = ProjectShapes::bare(u).to_string();
+                if !self.synth_stack.iter().any(|n| n == u) && self.synth_stack.len() <= 32 {
+                    self.synth_stack.push(u.clone());
+                    for (c, args) in shapes.union_payloads.get(u).into_iter().flatten() {
+                        let mut parts = vec![shapes.ctor_ref(u, c)];
+                        let mut ok = true;
+                        for a in args {
+                            match self.default_for_kind(a, owner, field) {
+                                Ok(d) => parts.push(wrap_arg(&d)),
+                                Err(_) => {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if ok {
+                            self.synth_stack.pop();
+                            return Ok(format!("({})", parts.join(" ")));
+                        }
+                    }
+                    self.synth_stack.pop();
+                }
+                return Err(format!(
+                    "no auto-derivable blank for field `{field}` of `{owner}`: its type `{bare}` is a union with no nullary constructor and no constructor whose arguments all have a default value, so there is no default value. Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
+                ));
             }
             FieldKind::Unsupported(surface) => {
                 return Err(format!(
-                    "no auto-derivable blank for field `{field}` of `{owner}`: its type `{surface}` has no synthesisable default. Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
+                    "no auto-derivable blank for field `{field}` of `{owner}`: its type `{surface}` has no synthesisable default that `Codec.auto` can write and read back (a function, a type parameter, an opaque type or an `Array`). Define a top-level `Codec {owner}` binding in the project (spa-split copies it into Shared)."
                 ))
             }
         })
@@ -1100,15 +1566,10 @@ fn no_codec_msg(surface: &str) -> String {
     )
 }
 
-/// The actionable error for a bare top-level union that `Codec.auto` cannot
-/// decode across the wire. An enum (every constructor nullary) is named as
-/// one, with the `Codec.enum` binding that carries it.
-fn bare_union_no_codec_msg(name: &str, surface: &str, enum_only: bool) -> String {
-    if enum_only {
-        return format!(
-            "no codec for a field of type `{surface}` — `Codec.auto` cannot DECODE a bare union across the Sky.Spa wire, an enum included (only a record's FIELDS decode an ADT). Define a top-level `Codec {name}` binding in the project (spa-split copies it into Shared): for an enum, `Codec.enum [ ( Ctor, \"ctor\" ), … ]`. Or carry the value inside a record."
-        );
-    }
+/// The actionable error for a bare top-level data-carrying union that
+/// `Codec.auto` cannot decode across the wire. An enum (every constructor
+/// nullary) never reaches it: the split writes its `Codec.enum` itself.
+fn bare_union_no_codec_msg(name: &str, surface: &str) -> String {
     format!(
         "no codec for a field of type `{surface}` — `Codec.auto` cannot DECODE a bare data-carrying union across the Sky.Spa wire (only a record's FIELDS decode an ADT). Define a top-level `Codec {name}` binding in the project (spa-split copies it into Shared), or carry the value inside a record."
     )
@@ -1616,6 +2077,7 @@ pub(crate) fn embeds_whole_model_response(
 /// `Sky.Core.Secret`.
 const DEVICE_KEY_TYPES: &[&str] = &[
     "Std.Crypto.Kx.SecretKey",
+    "Std.Crypto.Kx.Hybrid.SecretKey",
     "Std.Crypto.Sign.SecretKey",
     "Std.Crypto.Noise.Handshake",
     "Std.Crypto.Noise.Transport",
@@ -1657,31 +2119,124 @@ fn union_payloads(db: &SkyDatabase) -> UnionPayloads {
 /// payload types; a union already on the walk is not entered again, so a
 /// recursive type terminates.
 fn device_key_in(t: &ty::Ty, unions: &UnionPayloads) -> Option<String> {
-    fn walk(t: &ty::Ty, unions: &UnionPayloads, seen: &mut Vec<String>) -> Option<String> {
-        // One level per level of the tree it walks: grow the stack on demand.
+    match never_on_wire_in(t, unions, true, None)? {
+        WireRefusal::DeviceKey(k) => Some(k),
+        WireRefusal::SessionState(_) => None,
+    }
+}
+
+/// A type in the never-on-wire set: what it is, and its name.
+enum WireRefusal {
+    /// A device-held key type (`withClientCrypto`).
+    DeviceKey(String),
+    /// The app's session state (`withSessionState`, #374).
+    SessionState(String),
+}
+
+impl WireRefusal {
+    fn wire_error(&self) -> String {
+        match self {
+            WireRefusal::DeviceKey(k) => device_key_wire_error(k),
+            WireRefusal::SessionState(s) => format!(
+                "`{s}` is the app's session state (`App.withSessionState`), and it never \
+                 crosses between client and server. Read it in a server branch with \
+                 `Session.get` and send only what the page needs"
+            ),
+        }
+    }
+}
+
+/// The ONE never-on-wire set of the split: the first part of `t` that may
+/// never cross between client and server, or `None`. `device_keys`: the
+/// app's device key types (`withClientCrypto`); `session_state`: the app's
+/// `Std.Session` state type (`withSessionState`). The walk goes through
+/// records, tuples, functions, type arguments and the payloads of the
+/// program's own unions (a key or the state inside `type Box = Box K` is
+/// found too).
+fn never_on_wire_in(
+    t: &ty::Ty,
+    unions: &UnionPayloads,
+    device_keys: bool,
+    session_state: Option<&ty::Ty>,
+) -> Option<WireRefusal> {
+    struct Walk<'a> {
+        unions: &'a UnionPayloads,
+        device_keys: bool,
+        session_state: Option<&'a ty::Ty>,
+    }
+    impl Walk<'_> {
+        fn go(&self, t: &ty::Ty, seen: &mut Vec<String>) -> Option<WireRefusal> {
+            // One level per level of the tree it walks: grow the stack on demand.
+            base::ensure_stack(|| {
+                if let Some(s) = self.session_state {
+                    if ty::session_state::is_state_type(t, s) {
+                        return Some(WireRefusal::SessionState(t.render_pretty()));
+                    }
+                }
+                match t {
+                    ty::Ty::App(name, args) => {
+                        let n = name.as_str();
+                        if self.device_keys && DEVICE_KEY_TYPES.contains(&n) {
+                            return Some(WireRefusal::DeviceKey(n.to_string()));
+                        }
+                        if let Some(k) = args.iter().find_map(|a| self.go(a, seen)) {
+                            return Some(k);
+                        }
+                        if seen.iter().any(|s| s == n) {
+                            return None;
+                        }
+                        let payloads = self.unions.get(n)?;
+                        seen.push(n.to_string());
+                        payloads.iter().find_map(|p| self.go(p, seen))
+                    }
+                    ty::Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| self.go(t, seen)),
+                    ty::Ty::Tuple(items) => items.iter().find_map(|t| self.go(t, seen)),
+                    ty::Ty::Fun(a, b) => self.go(a, seen).or_else(|| self.go(b, seen)),
+                    _ => None,
+                }
+            })
+        }
+    }
+    if !device_keys && session_state.is_none() {
+        return None;
+    }
+    Walk {
+        unions,
+        device_keys,
+        session_state,
+    }
+    .go(t, &mut Vec::new())
+}
+
+/// Does a model field hold a `Secret` or a `Std.Crypto` secret key or
+/// protocol state anywhere in its type (resolved type, else the surface
+/// name)? Such a field is refused from the model of a client app (#374).
+fn field_holds_secret(f: &ModelFieldTy) -> bool {
+    fn secret_name(n: &str) -> bool {
+        let tail = n.rsplit('.').next().unwrap_or(n);
+        n == "Sky.Core.Secret.Secret"
+            || (n == "Secret")
+            || DEVICE_KEY_TYPES.contains(&n)
+            || tail == "SecretKey"
+            || ["Noise.Handshake", "Noise.Transport", "Cpace.Pending"]
+                .iter()
+                .any(|q| n == *q || n.ends_with(&format!(".{q}")))
+    }
+    fn walk(t: &ty::Ty) -> bool {
         base::ensure_stack(|| match t {
-            ty::Ty::App(name, args) => {
-                let n = name.as_str();
-                if DEVICE_KEY_TYPES.contains(&n) {
-                    return Some(n.to_string());
-                }
-                if let Some(k) = args.iter().find_map(|a| walk(a, unions, seen)) {
-                    return Some(k);
-                }
-                if seen.iter().any(|s| s == n) {
-                    return None;
-                }
-                let payloads = unions.get(n)?;
-                seen.push(n.to_string());
-                payloads.iter().find_map(|p| walk(p, unions, seen))
-            }
-            ty::Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| walk(t, unions, seen)),
-            ty::Ty::Tuple(items) => items.iter().find_map(|t| walk(t, unions, seen)),
-            ty::Ty::Fun(a, b) => walk(a, unions, seen).or_else(|| walk(b, unions, seen)),
-            _ => None,
+            ty::Ty::App(n, args) => secret_name(n.as_str()) || args.iter().any(walk),
+            ty::Ty::Record(fs, _) => fs.iter().any(|(_, x)| walk(x)),
+            ty::Ty::Tuple(xs) => xs.iter().any(walk),
+            _ => false,
         })
     }
-    walk(t, unions, &mut Vec::new())
+    match &f.ty {
+        Some(t) => walk(t),
+        None => f
+            .ty_name
+            .split(|c: char| !c.is_alphanumeric() && c != '.' && c != '_')
+            .any(secret_name),
+    }
 }
 
 /// The refusal for a device-held key on the client/server wire.
@@ -1876,15 +2431,15 @@ fn codec_auto_unencodable(f: &ModelFieldTy, db: Option<&dyn ty::TyDb>) -> Option
         name.rsplit('.').next().unwrap_or(name)
     }
     // Find a provably un-round-trippable nominal ANYWHERE in the type — top
-    // level or nested inside List / Maybe / Dict / Tuple / a record field. Two
-    // shapes qualify, and only these two (Money / Decimal / Dict / Maybe / List /
-    // Time.Posix / data-carrying ADTs all round-trip, covered by
-    // codec_auto_test.go — flagging one would be a false positive on a shipping
-    // app):
+    // level or nested inside List / Maybe / Dict / Tuple / a record field. One
+    // shape qualifies (Money / Decimal / Dict / Set / Maybe / List / Time.Posix
+    // / data-carrying ADTs all round-trip, covered by codec_auto_test.go and
+    // codec_auto_set_test.go — flagging one would be a false positive on a
+    // shipping app):
     //   * "Secret" — rt.Secret redacts itself in every JSON path.
-    //   * "Set" — it has no goty arm, so a Set field erases to Go `any`; the
-    //     encode side emits an array but `Codec.auto`'s decode has no `Set` arm
-    //     and errors ("cannot decode kind interface").
+    // A `Set` was the second until v0.33.0: its Go slot is `any` and the
+    // decode had no `Set` arm. The field's declared type now names the element
+    // (`rt.SkySet[<elem>]`) and `Codec.auto` reads the Set back by it.
     // A Std.Crypto secret key or protocol state (v0.27.0): each redacts
     // itself in every JSON path, like `Secret`. `SecretKey` is matched on its
     // tail (Std.Crypto.Sign / Std.Crypto.Kx); the protocol states by their
@@ -1925,9 +2480,6 @@ fn codec_auto_unencodable(f: &ModelFieldTy, db: Option<&dyn ty::TyDb>) -> Option
                 if let Some(kind) = resolved_kind(name.as_str()) {
                     return Some(kind);
                 }
-                if tail(name.as_str()) == "Set" {
-                    return Some("Set");
-                }
                 args.iter().find_map(scan)
             }
             ty::Ty::Record(fields, _) => fields.iter().find_map(|(_, t)| scan(t)),
@@ -1940,16 +2492,11 @@ fn codec_auto_unencodable(f: &ModelFieldTy, db: Option<&dyn ty::TyDb>) -> Option
         if kind == "SecretKey" {
             return "a Std.Crypto secret key or protocol state (`SecretKey`, `Noise.Handshake`, `Noise.Transport`, `Cpace.Pending`) holds secret key material and redacts itself in every JSON path, so the first paint would embed a redacted value the client decodes wrong — and a secret key must never be embedded in client-readable HTML. Keep it server-side (out of the client model).".to_string();
         }
-        if kind == "Secret" {
-            "`Secret` redacts itself in every JSON path (rt.Secret.MarshalJSON), so the first paint would embed a redacted/empty value and the client would decode it back wrong — a silent SSR-embed vs client-decode divergence — and a secret must never be embedded in client-readable HTML. Keep the secret server-side (out of the client model), or model a non-secret handle the client can safely carry.".to_string()
-        } else {
-            "`Set a` has no Go representation of its own — it erases to `any`. The SSR embed encodes it as a JSON array, but `Codec.auto`'s client decode has no `Set` arm and fails (\"cannot decode kind interface\"), so the first paint falls back to `init` (empty) while Sky.Live renders the Set. Model the field as a `List a` (dedup in `update`), which round-trips.".to_string()
-        }
+        "`Secret` redacts itself in every JSON path (rt.Secret.MarshalJSON), so the first paint would embed a redacted/empty value and the client would decode it back wrong — a silent SSR-embed vs client-decode divergence — and a secret must never be embedded in client-readable HTML. Keep the secret server-side (out of the client model), or model a non-secret handle the client can safely carry.".to_string()
     };
     // The shared `Encodable` rule (B-1): the checker and the split agree on
     // which types encode (a function, a `Secret`, a crypto key, a runtime
-    // handle, ...). `Set` is the split's own extra case below: it encodes, but
-    // the first-paint decode has no `Set` arm.
+    // handle, ...).
     if let (Some(t), Some(db)) = (&f.ty, db) {
         if let Some(bad) = ty::encodable::check(t, db) {
             return Some((f.ty_name.clone(), bad.message()));
@@ -1973,7 +2520,6 @@ fn codec_auto_unencodable(f: &ModelFieldTy, db: Option<&dyn ty::TyDb>) -> Option
             }
             match tail(tok) {
                 "Secret" => return Some((f.ty_name.clone(), why("Secret"))),
-                "Set" => return Some((f.ty_name.clone(), why("Set"))),
                 _ => {}
             }
         }
@@ -3152,6 +3698,17 @@ pub(crate) fn emit_apply_delta(io: &BranchIo, model_param: &str) -> String {
 /// The request variable is fixed as `p` (matching the backend handler + the
 /// harness's reconstruct step).
 pub(crate) fn emit_ctor_app(name: &str, io: &BranchIo, model_fields: &[ModelFieldTy]) -> String {
+    emit_ctor_app_clock(name, io, model_fields, &[])
+}
+
+/// [`emit_ctor_app`], with each argument in `clock` (a tick time, v0.33.0
+/// P3) taken from the server's clock instead of the request.
+pub(crate) fn emit_ctor_app_clock(
+    name: &str,
+    io: &BranchIo,
+    model_fields: &[ModelFieldTy],
+    clock: &[String],
+) -> String {
     if io.msg_args.is_empty() {
         name.to_string()
     } else {
@@ -3159,6 +3716,9 @@ pub(crate) fn emit_ctor_app(name: &str, io: &BranchIo, model_fields: &[ModelFiel
             .msg_args
             .iter()
             .map(|a| {
+                if clock.contains(a) {
+                    return " (spaTrustClock_ ())".to_string();
+                }
                 let collides = model_fields.iter().any(|f| f.name == *a);
                 format!(" p.{}", msg_arg_wire_name(a, collides))
             })
@@ -3326,17 +3886,19 @@ fn resolve_wire_field(
     resolver: &mut CodecResolver,
     arg_prefer: &HashMap<String, String>,
 ) -> Result<(), String> {
-    if resolver.device_keys {
-        if let Some(key) =
-            f.ty.as_ref()
-                .and_then(|t| device_key_in(t, &resolver.unions))
-        {
-            return Err(format!(
-                "branch `{name}`, field `{}`: {}",
-                f.name,
-                device_key_wire_error(&key)
-            ));
-        }
+    if let Some(r) = f.ty.as_ref().and_then(|t| {
+        never_on_wire_in(
+            t,
+            &resolver.unions,
+            resolver.device_keys,
+            resolver.session_state.as_ref(),
+        )
+    }) {
+        return Err(format!(
+            "branch `{name}`, field `{}`: {}",
+            f.name,
+            r.wire_error()
+        ));
     }
     if f.codec.is_none() {
         let t = f.ty.clone().ok_or_else(|| {
@@ -3717,7 +4279,8 @@ fn render_auto_codec_defs(auto_records: &BTreeMap<String, AutoRecord>) -> String
              {blank}\n\n\n\
              auto{name}Codec_ : SpaCodec_.Codec {coded}\n\
              auto{name}Codec_ =\n    \
-             SpaCodec_.auto blank{name}_\n\n\n"
+             {redacting}\n\n\n",
+            redacting = redacting_codec(&format!("(SpaCodec_.auto blank{name}_)"))
         ));
     }
     out
@@ -3731,9 +4294,21 @@ fn gen_shared(
     copied_exposing: &[String],
     session_proj: &[SessionProjField],
     decl_orders: DeclOrders,
+    signed_field_tys: &[(String, String)],
 ) -> String {
     let mut exposing: Vec<String> = copied_exposing.to_vec();
     let mut bodies = String::new();
+    // v0.33.0: the type of each signed field, for the backend's typed root
+    // functions (`spa_signed::TypedRoots`).
+    for (field, surface) in signed_field_tys {
+        let alias = signed_field_ty_alias(field);
+        exposing.push(alias.clone());
+        bodies.push_str(&format!(
+            "-- The type of the signed model field `{field}` (the backend's root\n\
+             -- function of the field is annotated with it).\n\
+             type alias {alias} =\n    {surface}\n\n\n"
+        ));
+    }
     // STATELESS SIGNED SESSION: a dedicated exported codec per identity field, so
     // the backend can name `spaSessionCodec<Field>_` to sign the value into the
     // `sky_sid` cookie and verify it back. It reuses the SAME resolved codec
@@ -3918,6 +4493,7 @@ pub(crate) const RESERVED_ALIASES: &[(&str, &str)] = &[
     ("SpaFile_", "Sky.Core.File"),
     ("SpaList_", "Sky.Core.List"),
     ("SpaDict_", "Sky.Core.Dict"),
+    ("SpaSet_", "Sky.Core.Set"),
     ("SpaMaybe_", "Sky.Core.Maybe"),
     ("SpaResult_", "Sky.Core.Result"),
     ("SpaString_", "Sky.Core.String"),
@@ -4326,19 +4902,45 @@ fn generate_split(
     static_mount_override: Option<(String, String)>,
 ) -> Result<SpaSplitReport, String> {
     let mut loaded = loaded;
+    // v0.33.0 P2: the promoted arms, found by the trust classes. A generation
+    // that finds a new one asks (with [`SPA_PROMOTE`]) to be run again with it
+    // on the server; the set only grows, so this ends.
+    let mut promote: BTreeMap<String, String> = BTreeMap::new();
     generate_checked(
         out_dir,
         |policy| {
-            generate_inner(
-                repo_root,
-                project_dir,
-                entry_module,
-                loaded.take(),
-                out_dir,
-                broker_url,
-                static_mount_override.clone(),
-                policy,
-            )
+            for _ in 0..8 {
+                let mut p = policy.clone();
+                p.promote = promote.clone();
+                match generate_inner(
+                    repo_root,
+                    project_dir,
+                    entry_module,
+                    loaded.take(),
+                    out_dir,
+                    broker_url,
+                    static_mount_override.clone(),
+                    &p,
+                ) {
+                    Err(e) if e.starts_with(SPA_PROMOTE) => {
+                        let before = promote.len();
+                        for pair in e[SPA_PROMOTE.len()..].split(';') {
+                            if let Some((c, f)) = pair.split_once('=') {
+                                promote.entry(c.to_string()).or_insert_with(|| f.to_string());
+                            }
+                        }
+                        if promote.len() == before {
+                            return Err(
+                                "sky.spa: internal error: the promotion of client arms did not \
+                                 settle. Please report this."
+                                    .to_string(),
+                            );
+                        }
+                    }
+                    r => return r,
+                }
+            }
+            Err("sky.spa: internal error: the promotion of client arms did not settle. Please report this.".to_string())
         },
         |frontend| {
             crate::build::front_half_errors(repo_root, frontend, None)
@@ -4349,6 +4951,12 @@ fn generate_split(
     )
     .map_err(refusal_link_last)
 }
+
+/// v0.33.0 P2: the start of the error a generation returns when the trust
+/// classes promote a client arm it ran in the client: `<ctor>=<field>;…`.
+/// [`generate_split`] runs the generation again with those arms on the
+/// server. It never reaches the user.
+const SPA_PROMOTE: &str = "\u{0}spa-promote:";
 
 /// One generation: the report, the constructors that run from a planned
 /// client body, and the ones that would if the policy allowed it.
@@ -4423,6 +5031,7 @@ fn generate_checked(
             all_off: false,
             off,
             why: HashMap::new(),
+            ..PlanPolicy::default()
         };
         match check(gen(&policy)) {
             Ok(_) => {
@@ -4437,6 +5046,7 @@ fn generate_checked(
         all_off: false,
         off: failed.keys().cloned().collect(),
         why: failed,
+        ..PlanPolicy::default()
     };
     check(gen(&policy)).map(|(rep, _, _)| rep)
 }
@@ -4486,8 +5096,14 @@ fn generate_inner(
     // itself is refused before anything is written.
     refuse_reserved_alias_use(&db, &check_ids)?;
     refuse_generated_module_names(&db, &check_ids)?;
-    let (report, chain_notes) =
-        analyze_for_split(&db, entry, &check_ids, proj_name.clone(), checked)?;
+    let (report, chain_notes) = analyze_for_split(
+        &db,
+        entry,
+        &check_ids,
+        proj_name.clone(),
+        checked,
+        &policy.promote,
+    )?;
 
     // The generator needs a per-branch `case msg of` split — EXCEPT for an
     // `update` with no `case` that is entirely PURE: every Msg then runs in the
@@ -5026,7 +5642,8 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     let client_result_map = build_client_result_map(&db, &check_ids, &report.client_result);
     let mut resolver = CodecResolver::new(&registry, &shapes);
     resolver.device_keys = report.client_crypto;
-    if report.client_crypto {
+    resolver.session_state = report.session_state.as_ref().map(|d| d.ty.clone());
+    if report.client_crypto || report.session_state.is_some() {
         resolver.unions = union_payloads(&db);
     }
     // `withClientCrypto`: the model fields the first paint and the saved model
@@ -5196,12 +5813,26 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             .flat_map(|(_, io)| io.write_fields.iter().cloned())
             .collect();
         let mut out: Vec<SessionProjField> = Vec::new();
+        let session_names = session_field_names(
+            &db,
+            entry,
+            update_module,
+            &upd_name,
+            &report,
+            &shapes,
+            &mut notes,
+        )?;
         for f in &report.model_fields {
             let Some(t) = &f.ty else { continue };
-            if !is_session_identity_ty(t, &shapes) {
+            if !session_names.contains(&f.name) {
                 continue;
             }
             if !(any_writes_whole || written.contains(&f.name)) {
+                warnings.push(format!(
+                    "session: the model field `{}` holds the session, but no server branch \
+                     writes it, so the build signs no session cookie for it",
+                    f.name
+                ));
                 continue;
             }
             let r = resolver.resolve(t).map_err(|e| {
@@ -5218,6 +5849,46 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         }
         out
     };
+
+    // v0.33.0 §7: the authorisation and taint gates, and the trust report.
+    // P1: the signed values the backend enforces (§30).
+    let signed_plan = spa_trust_gate(
+        &db,
+        entry,
+        &check_ids,
+        update_module,
+        &upd_name,
+        project_dir,
+        &report,
+        &routes,
+        &shapes,
+        &session_projection
+            .iter()
+            .map(|f| f.name.clone())
+            .collect::<Vec<_>>(),
+        &mut warnings,
+    )?;
+    // v0.33.0: the type of each signed field, as `Shared` names it, so the
+    // backend's root function of the field is annotated with the field's own
+    // type (`spa_signed::TypedRoots`). A field the resolver cannot name keeps
+    // the inline root.
+    let signed_field_tys: Vec<(String, String)> = report
+        .model_fields
+        .iter()
+        .filter(|f| signed_plan.id(&f.name).is_some())
+        .filter_map(|f| {
+            let t = f.ty.as_ref()?;
+            let r = resolver.resolve(t).ok()?;
+            Some((f.name.clone(), r.surface))
+        })
+        .collect();
+    for mb in &signed_plan.members {
+        arm_routes
+            .witnesses
+            .entry(mb.ctor.clone())
+            .or_default()
+            .push(mb.clone());
+    }
 
     // The synthesised blank + `Codec.auto` bodies for every auto-derived record,
     // rendered once here and emitted into `Shared` after the copied types.
@@ -6173,6 +6844,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         &copied_exposing,
         &session_projection,
         wire_decl_orders(&shapes),
+        &[],
     );
     // Name each project and dependency type through its `SpaTy_` alias (and
     // import it), or bare when `Shared` declares it.
@@ -6182,6 +6854,30 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         // there are no ordinary response fields. Existing409/reload gate binds it.
         shared_src.push_str(RETURNED_SCROLL_PROTOCOL_MARKER);
     }
+    // The backend's copy of `Shared` also declares the type of each signed
+    // field (`SpaFieldTy_<f>_`, read only by the backend's typed root
+    // functions), so the client leg checks none of them.
+    let mut backend_shared_src = if signed_field_tys.is_empty() {
+        None
+    } else {
+        let mut b = finish_type_refs(
+            &gen_shared(
+                &wires,
+                &shared_imports,
+                &copied_decls,
+                &auto_codec_defs,
+                &copied_exposing,
+                &session_projection,
+                wire_decl_orders(&shapes),
+                &signed_field_tys,
+            ),
+            None,
+        );
+        if returned_scrolls {
+            b.push_str(RETURNED_SCROLL_PROTOCOL_MARKER);
+        }
+        Some(b)
+    };
     let push_mode = report.subscribes_topics || report.publishes;
     let broker_url = broker_url.map(str::trim).filter(|s| !s.is_empty());
     if push_mode {
@@ -6228,18 +6924,24 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // signs / verifies, so its clause is left unchanged — no unused import). When
     // the entry clause is the `exposing (..)` catch-all the exported codecs are
     // already in scope, so no injection is needed.
-    let backend_shared_expose =
-        if session_projection.is_empty() || entry_shared_expose.contains("exposing (..)") {
-            entry_shared_expose.clone()
-        } else {
-            let extra: Vec<String> = session_projection
-                .iter()
-                .map(|p| session_codec_name(&p.name))
-                .collect();
-            let trimmed = entry_shared_expose.trim_end();
-            let base = trimmed.strip_suffix(')').unwrap_or(trimmed);
-            format!("{base}, {})", extra.join(", "))
-        };
+    let backend_shared_expose = if (session_projection.is_empty() && signed_field_tys.is_empty())
+        || entry_shared_expose.contains("exposing (..)")
+    {
+        entry_shared_expose.clone()
+    } else {
+        let extra: Vec<String> = session_projection
+            .iter()
+            .map(|p| session_codec_name(&p.name))
+            .chain(
+                signed_field_tys
+                    .iter()
+                    .map(|(f, _)| signed_field_ty_alias(f)),
+            )
+            .collect();
+        let trimmed = entry_shared_expose.trim_end();
+        let base = trimmed.strip_suffix(')').unwrap_or(trimmed);
+        format!("{base}, {})", extra.join(", "))
+    };
     // Server-internal effect chaining: the Msgs to DROP from the frontend and the
     // server branches whose RPC handler settles a `Cmd.perform` chain server-side.
     let server_internal: HashSet<String> = report.server_internal.iter().cloned().collect();
@@ -6288,6 +6990,16 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     };
     let settle_plan = build_settle_plan(&db, &check_ids, entry, &report, &model_field_names);
     let wire_hash = wire_schema_hash(&shared_src, &server);
+    // v0.33.0: the server branches a `Ui.onFile` / `Ui.onImage` fills, so
+    // their `/_rpc` routes take the upload limit (see [`rpc_route_line`]).
+    let upload_msgs = {
+        let texts: Vec<String> = check_ids
+            .iter()
+            .map(|m| db.module_parse(*m).syntax().text().to_string())
+            .collect();
+        let names: HashSet<&str> = server.iter().map(|(n, _)| n.as_str()).collect();
+        upload_msg_ctors(&texts, &names)
+    };
     let mut backend_src = gen_backend(
         &file,
         &src,
@@ -6315,7 +7027,12 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         ssr_model_anno(&file, &src).as_deref(),
         &wire_hash,
         returned_scrolls,
+        &upload_msgs,
         &db,
+        report.session_state.is_some(),
+        &forge_arm_families(&report),
+        &signed_plan,
+        &signed_field_tys,
     )?;
     // P2 client persistence: the SESSION projection field NAMES threaded into the
     // frontend so the client keeps them from the server-verified SSR seed on
@@ -6326,12 +7043,20 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // server settled for the page. The `withRequest` hook runs on EVERY SSR
     // request, so its fields are a constant list (`Spa.withPersistSeedFields`);
     // the init / onNavigate fields travel per page (`data-sky-seed-fields`).
-    let seed_field_names = settle_plan
+    // v0.33.0 P1: a signed value always takes the seed on a full load: the
+    // page's tags are for the seed's values, and a value restored from
+    // storage carries no tag (§30).
+    let mut seed_field_names = settle_plan
         .request_fields
         .iter()
         .filter(|f| !session_field_names.contains(f))
         .cloned()
         .collect::<Vec<_>>();
+    for f in signed_plan.fields.keys() {
+        if !session_field_names.contains(f) && !seed_field_names.contains(f) {
+            seed_field_names.push(f.clone());
+        }
+    }
     // v0.27.9: which server arms run ASYNC from a planned client body (their
     // own model write runs in the client), and a build note for every arm that
     // holds later Msgs while its request runs.
@@ -6527,7 +7252,13 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     shared_src =
         drop_dangling_sibling_imports(&shared_src, &no_frontend_names, Some(&exposed_names));
     write("shared/Shared.sky", &shared_src, &mut files)?;
-    write("backend/src/Shared.sky", &shared_src, &mut files)?;
+    match backend_shared_src.take() {
+        Some(b) => {
+            let b = drop_dangling_sibling_imports(&b, &no_frontend_names, Some(&exposed_names));
+            write("backend/src/Shared.sky", &b, &mut files)?;
+        }
+        None => write("backend/src/Shared.sky", &shared_src, &mut files)?,
+    }
     write("frontend/src/Shared.sky", &shared_src, &mut files)?;
     // The generated entry keeps the app entry's module name and path
     // (`src/Main.sky`, or `src/Other.sky` for `module Other`), so a project
@@ -6581,10 +7312,28 @@ The command runs server-side during SSR and the client hydrates from it; a read 
         ),
         &mut files,
     )?;
+    // v0.33.0 P2: the per-route tag table, which the static index carries as
+    // `<meta name="sky-tag-routes">` (spa_signed::tag_routes).
+    let tag_routes = {
+        let t = crate::spa_signed::tag_routes(
+            &signed_plan,
+            &server,
+            &report
+                .model_fields
+                .iter()
+                .map(|f| f.name.clone())
+                .collect::<Vec<_>>(),
+        );
+        if t.is_empty() {
+            String::new()
+        } else {
+            format!("tagRoutes = \"{t}\"\n")
+        }
+    };
     write(
         "frontend/sky.toml",
         &format!(
-            "{}wire = \"{wire_hash}\"\n{dep_sections}{i18n_section}",
+            "{}wire = \"{wire_hash}\"\n{tag_routes}{dep_sections}{i18n_section}",
             sky_toml(&format!("{proj_name}-frontend"), "frontend", &entry_rel)
         ),
         &mut files,
@@ -7135,7 +7884,14 @@ pub fn generate_diff_fuzz(
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "app".to_string());
-    let (report, _) = analyze_for_split(&db, entry, &check_ids, proj_name.clone(), None)?;
+    let (report, _) = analyze_for_split(
+        &db,
+        entry,
+        &check_ids,
+        proj_name.clone(),
+        None,
+        &BTreeMap::new(),
+    )?;
     if report.whole_update.is_some() || report.branches.is_empty() {
         return Err(
             "cannot fuzz: `update` has no resolvable `case msg of` (per-branch analysis unavailable)".into(),
@@ -8114,6 +8870,7 @@ fn build_project_shapes(
     let mut external_modules: HashSet<String> = HashSet::new();
     let mut ctor_args_raw: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut external_keys: HashSet<String> = HashSet::new();
+    let mut union_modules: HashMap<String, (ModuleId, String)> = HashMap::new();
     for (&mid, external) in mods
         .iter()
         .map(|m| (m, false))
@@ -8179,6 +8936,7 @@ fn build_project_shapes(
                     if external {
                         external_keys.insert(key.clone());
                     }
+                    union_modules.insert(key.clone(), (mid, mname.clone()));
                     unions.insert(key, ctors);
                 }
                 _ => {}
@@ -8231,18 +8989,60 @@ fn build_project_shapes(
             .entry(set)
             .or_default()
             .push(raw.key.clone());
+        let expand = |t: &ty::Ty| world.expand_ty_in_module(t, &rmod);
         let classified: Vec<(String, FieldKind)> = raw
             .surfaces
             .into_iter()
             .map(|(f, surface)| {
                 let kind = match resolved.iter().find(|(n, _)| *n == f) {
-                    Some((_, t)) => classify_field_kind(t, &surface, &lookup, &record_keys),
+                    Some((_, t)) => {
+                        classify_field_kind(t, &surface, &lookup, &record_keys, &expand)
+                    }
                     None => FieldKind::Unsupported(surface),
                 };
                 (f, kind)
             })
             .collect();
         records.insert(raw.key, classified);
+    }
+    // Each union constructor with arguments, with the default class of each
+    // argument, read from the constructor's scheme (its argument types are
+    // resolved and expanded in the union's module). A union with no nullary
+    // constructor defaults to the first of these whose arguments all have a
+    // default.
+    let mut union_payloads: HashMap<String, Vec<(String, Vec<FieldKind>)>> = HashMap::new();
+    for (key, ctors) in &unions {
+        let Some((umid, umod)) = union_modules.get(key) else {
+            continue;
+        };
+        let expand = |t: &ty::Ty| world.expand_ty_in_module(t, umod);
+        let mut out = Vec::new();
+        for (cn, nullary) in ctors {
+            if *nullary {
+                continue;
+            }
+            let def = hir::SkyDb::intern_def(db, *umid, &base::Name::new(cn), hir::DefKind::Ctor);
+            let args: Vec<FieldKind> = match world.ctors_by_def().get_scheme(&def) {
+                Some(scheme) => {
+                    let mut t = &scheme.ty;
+                    let mut args = Vec::new();
+                    while let ty::Ty::Fun(a, b) = t {
+                        args.push(classify_field_kind(
+                            a,
+                            &render_ty(a),
+                            &lookup,
+                            &record_keys,
+                            &expand,
+                        ));
+                        t = b;
+                    }
+                    args
+                }
+                None => vec![FieldKind::Unsupported(cn.clone())],
+            };
+            out.push((cn.clone(), args));
+        }
+        union_payloads.insert(key.clone(), out);
     }
     // A field set held by several records keeps them all; `record_for_row`
     // tells them apart by field types. PROJECT records win over dependency
@@ -8290,6 +9090,7 @@ fn build_project_shapes(
         record_field_tys,
         ctor_arg_records,
         unions,
+        union_payloads,
         by_bare,
         external_modules,
         project_modules,
@@ -8413,28 +9214,93 @@ fn type_head_name(t: &syntax::ast::Type) -> Option<String> {
 }
 
 /// Classify one record field's RESOLVED type into its blank default class.
-/// `lookup` maps a type name to the record / union key it declares.
+/// `lookup` maps a type name to the record / union key it declares. `expand`
+/// expands a type through the alias table, in the declaring module's scope:
+/// a field of an alias type (`type alias Count = Int`, `type alias Total =
+/// Count`, an alias another module declares) takes the class of the type the
+/// aliases stand for. v0.33.0: the alias was classified by its own name, which
+/// names neither a record nor a union, so an `Int` alias (and a `Dict`, which
+/// had no class) had no default and the record had no codec.
 fn classify_field_kind(
     t: &ty::Ty,
     surface: &str,
     lookup: &dyn Fn(&str) -> Option<String>,
     records: &HashSet<String>,
+    expand: &dyn Fn(&ty::Ty) -> ty::Ty,
 ) -> FieldKind {
-    let ty::Ty::App(name, args) = t else {
+    classify_field_kind_at(t, surface, lookup, records, expand, 0)
+}
+
+fn classify_field_kind_at(
+    t: &ty::Ty,
+    surface: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    records: &HashSet<String>,
+    expand: &dyn Fn(&ty::Ty) -> ty::Ty,
+    depth: usize,
+) -> FieldKind {
+    if depth > 64 {
         return FieldKind::Unsupported(surface.to_string());
+    }
+    let inner = |t: &ty::Ty| -> FieldKind {
+        classify_field_kind_at(t, &render_ty(t), lookup, records, expand, depth + 1)
     };
-    match (name.as_str(), args.len()) {
-        ("String", 0) => FieldKind::Str,
-        ("Int", 0) => FieldKind::Int,
-        ("Float", 0) => FieldKind::Float,
-        ("Bool", 0) => FieldKind::Bool,
-        ("List", _) => FieldKind::ListLike,
-        ("Maybe", _) => FieldKind::MaybeLike,
-        (n, _) => match lookup(n) {
-            Some(k) if records.contains(&k) => FieldKind::Record(k),
-            Some(k) => FieldKind::Union(k),
-            None => FieldKind::Unsupported(surface.to_string()),
-        },
+    match t {
+        ty::Ty::Unit => FieldKind::Unit,
+        ty::Ty::Tuple(items) => FieldKind::Tuple(items.iter().map(inner).collect()),
+        ty::Ty::Record(fields, None) => FieldKind::Inline(
+            fields
+                .iter()
+                .map(|(n, t)| (n.as_str().to_string(), inner(t)))
+                .collect(),
+        ),
+        ty::Ty::App(name, args) => {
+            let full = name.as_str();
+            if let Some(k) = lookup(full) {
+                return if records.contains(&k) {
+                    FieldKind::Record(k)
+                } else {
+                    FieldKind::Union(k)
+                };
+            }
+            // A builtin or stdlib kernel type: named bare, or through its
+            // stdlib home (`Sky.Core.Maybe.Maybe`). A project alias that
+            // happens to be named `Dict` is qualified by its own module and
+            // expands below.
+            let stdlib =
+                !full.contains('.') || full.starts_with("Sky.") || full.starts_with("Std.");
+            if stdlib {
+                let kind = match (tail_seg(full), args.len()) {
+                    ("String", 0) => Some(FieldKind::Str),
+                    ("Int", 0) => Some(FieldKind::Int),
+                    ("Float", 0) => Some(FieldKind::Float),
+                    ("Bool", 0) => Some(FieldKind::Bool),
+                    ("Char", 0) => Some(FieldKind::Char),
+                    ("List", 1) => Some(FieldKind::ListLike),
+                    ("Maybe", 1) => Some(FieldKind::MaybeLike),
+                    ("Dict", 2) => Some(FieldKind::DictLike),
+                    ("Set", 1) => Some(FieldKind::SetLike),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    return kind;
+                }
+            }
+            // An alias: classify what it stands for.
+            let expanded = expand(t);
+            if !matches!(expanded, ty::Ty::Error) && expanded != *t {
+                return classify_field_kind_at(
+                    &expanded,
+                    surface,
+                    lookup,
+                    records,
+                    expand,
+                    depth + 1,
+                );
+            }
+            FieldKind::Unsupported(surface.to_string())
+        }
+        _ => FieldKind::Unsupported(surface.to_string()),
     }
 }
 
@@ -10738,6 +11604,150 @@ fn routeless_not_found_handler(emit_ssr: bool) -> String {
     )
 }
 
+/// The wire codec of an `Error` in a Sky.Spa RPC answer: `Codec.error`, with
+/// `Error.redactForClient` on the encode side (v0.33.0). In production the
+/// client gets an internal error's kind and a reference id; the server log
+/// gets the full text under the same id. Dev, and `App.withRpcErrorDetail`,
+/// keep the full text (sky-stdlib/Sky/Core/Error.sky).
+pub(crate) const SPA_ERROR_WIRE_CODEC: &str =
+    "(SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error)";
+
+/// Redacts every `Error` inside a value the backend sends to the client
+/// through a codec that does not redact by itself (v0.33.0): the first-paint
+/// model seed and an auto-derived record codec, both `Codec.auto`, whose
+/// reflective encoder wrote an `Error`'s text as it was. Same policy as
+/// [`SPA_ERROR_WIRE_CODEC`] (`Error.redactAllForClient` applies
+/// `Error.redactForClient` at every depth).
+pub(crate) const SPA_REDACT_ALL: &str = "SpaError_.redactAllForClient";
+
+/// `codec` with [`SPA_REDACT_ALL`] on its encode side.
+fn redacting_codec(codec: &str) -> String {
+    format!("SpaCodec_.map (\\spaV_ -> spaV_) {SPA_REDACT_ALL} {codec}")
+}
+
+/// The session state machinery of a backend whose app declares
+/// `App.withSessionState` (#374, runtime-go/rt/session_state.go). Emitted only
+/// then: an app without it gets none of it.
+const SESSION_STATE_SCOPE_DECLS: &str = "\
+-- SESSION STATE (#374, App.withSessionState). Each handler runs in the\n\
+-- request's session state scope: `Session.get` / `Session.update` find the\n\
+-- session of the signed `sky_spa` cookie (verified on the first Session call\n\
+-- only), and a request with no valid cookie gets an anonymous one when it\n\
+-- writes (a page response mints it up front). The handler's task is built\n\
+-- inside the scope (`Task.lazy`).\n\
+spaSessionStateScopeK_ : Bool -> SpaSecret_.Secret -> SpaServer_.Request -> Task Error SpaServer_.Response -> Task Error SpaServer_.Response\n\
+spaSessionStateScopeK_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionStateScope\"\n\n\n\
+spaStateSecretK_ : () -> SpaSecret_.Secret\n\
+spaStateSecretK_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionSecret\"\n\n\n\
+spaStateSecret_ : SpaSecret_.Secret\n\
+spaStateSecret_ =\n\
+\x20   spaStateSecretK_ ()\n\n\n\
+spaStateScope_ : Bool -> SpaServer_.Handler -> SpaServer_.Request -> Task Error SpaServer_.Response\n\
+spaStateScope_ page handler req =\n\
+\x20   spaSessionStateScopeK_ page spaStateSecret_ req (SpaTask_.lazy (\\_ -> handler req) |> SpaTask_.andThen (\\spaInner_ -> spaInner_))\n\n\n\
+-- Boot: opens the session store and turns the state on. In production it\n\
+-- refuses a `memory` store shared by several replicas.\n\
+spaSessionStateBoot_ : () -> Task Error ()\n\
+spaSessionStateBoot_ =\n\
+\x20   SpaFfi_.kernel \"Spa_sessionStateBoot\"\n\n\n";
+
+/// The body limit of a generated `/_rpc/<Msg>` route that carries no file:
+/// max(1 MiB, the 3,000,000-byte saved-model ceiling), so a whole-model
+/// request always fits (v0.33.0).
+pub(crate) const SPA_RPC_MAX_BODY: u64 = 3_000_000;
+
+/// The upload limit of an upload Msg's route when the app sets no
+/// `App.withMaxUpload` (v0.33.0): 25 MiB.
+pub(crate) const SPA_DEFAULT_MAX_UPLOAD: u64 = 25 * 1024 * 1024;
+
+/// One generated `/_rpc/<Msg>` route of the backend's route list, with its
+/// request limit: `upload` (an Int expression) for a Msg a `Ui.onFile` /
+/// `Ui.onImage` fills, else [`SPA_RPC_MAX_BODY`]. Config only: the
+/// request-limit phase enforces it (`rt.RouteSecurityConfig`).
+fn rpc_route_line(name: &str, handler: &str, upload: Option<&str>) -> String {
+    let limit = match upload {
+        Some(n) => format!("SpaServer_.withMaxUpload ({n})"),
+        None => format!("SpaServer_.withMaxBody {SPA_RPC_MAX_BODY}"),
+    };
+    format!("        , SpaServer_.rpc \"POST /_rpc/{name}\" {handler} |> {limit}")
+}
+
+/// The server branches whose payload a `Ui.onFile` / `Ui.onImage` fills: each
+/// constructor in `server` named in the argument of an `onFile` / `onImage`
+/// (a constructor, a lambda that applies one, a qualified name) in `texts`.
+/// A Msg built through a helper the scan cannot see keeps the plain body
+/// limit; an app that uploads through one sets `App.withMaxBody`.
+pub(crate) fn upload_msg_ctors(texts: &[String], server: &HashSet<&str>) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for text in texts {
+        let b = text.as_bytes();
+        for kw in ["onFile", "onImage"] {
+            let mut from = 0;
+            while let Some(off) = text[from..].find(kw) {
+                let at = from + off;
+                from = at + kw.len();
+                let before_ok = at == 0 || {
+                    let c = b[at - 1];
+                    !(c.is_ascii_alphanumeric() || c == b'_')
+                };
+                let after_ok = b
+                    .get(from)
+                    .is_none_or(|c| !(c.is_ascii_alphanumeric() || *c == b'_'));
+                if !before_ok || !after_ok {
+                    continue;
+                }
+                // The argument: up to a top-level `,` `]` `)` or the line end.
+                let mut depth = 0i32;
+                let mut end = from;
+                while end < b.len() {
+                    match b[end] {
+                        b'(' | b'[' | b'{' => depth += 1,
+                        b')' | b']' | b'}' if depth == 0 => break,
+                        b')' | b']' | b'}' => depth -= 1,
+                        b',' if depth == 0 => break,
+                        b'\n' if depth == 0 => break,
+                        _ => {}
+                    }
+                    end += 1;
+                }
+                for word in text[from..end]
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+                {
+                    let last = word.rsplit('.').next().unwrap_or("");
+                    if server.contains(last) {
+                        out.insert(last.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Each server arm whose static effect set (the partition's transitive
+/// families, the set the trust gate reads) holds a family
+/// [`crate::spa_trust::is_guarded_effect`] guards, mapped to those families,
+/// sorted and comma separated. Several branches of one constructor merge.
+fn forge_arm_families(report: &SpaPartitionReport) -> BTreeMap<String, String> {
+    let mut by_ctor: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for b in report.branches.iter().filter(|b| b.server) {
+        for f in &b.effect_families {
+            if crate::spa_trust::is_guarded_effect(f) {
+                by_ctor
+                    .entry(ctor_name(&b.msg).to_string())
+                    .or_default()
+                    .insert(f.clone());
+            }
+        }
+    }
+    by_ctor
+        .into_iter()
+        .map(|(c, fs)| (c, fs.into_iter().collect::<Vec<_>>().join(",")))
+        .collect()
+}
+
 fn gen_backend(
     file: &SourceFile,
     src: &str,
@@ -10788,8 +11798,28 @@ fn gen_backend(
     // told to reload instead of sending a request the backend cannot read.
     wire_hash: &str,
     returned_scrolls: bool,
+    // v0.33.0: the server branches whose payload a `Ui.onFile` / `Ui.onImage`
+    // fills ([`upload_msg_ctors`]); their routes take the upload limit.
+    upload_msgs: &HashSet<String>,
     // The type world, for the shared `Encodable` check on the first-paint model.
     db: &dyn ty::TyDb,
+    // #374: the app declares `App.withSessionState`. Each RPC, SSR page, init
+    // RPC, sign-out and `App.api` handler then runs in the request's session
+    // state scope, and `main` boots the state. `false`: the backend is
+    // byte-identical to one built before Std.Session existed.
+    session_state: bool,
+    // v0.33.0: each server arm whose static effect set holds a family the
+    // trust gate guards, with those families (sorted, comma separated). Its
+    // handler passes the Msg through `spaForgeArm_` before `update`, so the
+    // `sky fuzz --forge` counter sees the arm even when no span or kernel of
+    // the family counts ([`forge_arm_families`]).
+    forge_arms: &BTreeMap<String, String>,
+    // v0.33.0 P1: the signed values the backend tags and checks
+    // (spa_signed.rs, docs/skyspa/auto-split.md §30). Inactive: nothing is
+    // emitted and the backend is unchanged.
+    signed: &crate::spa_signed::SignedPlan,
+    // The signed fields whose type `Shared` names (`SpaFieldTy_<f>_`).
+    signed_field_tys: &[(String, String)],
 ) -> Result<String, String> {
     // Imports: keep every input import EXCEPT Std.Spa (framework, main-only),
     // then add the server-side machinery.
@@ -10810,10 +11840,14 @@ fn gen_backend(
     // never capture or hide a generated reference.
     // Server-internal effect chaining: a chaining branch's handler calls the
     // `Spa_settleServerChain` kernel alias, which needs `Sky.Ffi`.
-    let any_chaining = !push_mode && server.iter().any(|(n, _)| chaining.contains(n));
+    // Push mode (an app with `Cmd.publish` / `Sub.subscribeTopic`) runs both as
+    // well: before v0.33.0 it left them out, so a client-result branch's
+    // handler answered `{}` for a `{ result }` response and did not build, and
+    // a chaining branch answered its first model without running the chain.
+    let any_chaining = server.iter().any(|(n, _)| chaining.contains(n));
     // PATTERN-2: a client-result root's handler runs `spaRunPerform_`, a
     // `Sky.Ffi` kernel alias, so it needs `Sky.Ffi` too.
-    let any_client_result = !push_mode && server.iter().any(|(n, _)| client_result.contains_key(n));
+    let any_client_result = server.iter().any(|(n, _)| client_result.contains_key(n));
     let any_follow = follow
         .map(|(fc, _)| server.iter().any(|(n, _)| fc.branches.contains_key(n)))
         .unwrap_or(false);
@@ -10995,6 +12029,18 @@ fn gen_backend(
                 continue;
             }
             if let Some((ty_label, why)) = codec_auto_unencodable(f, Some(db)) {
+                // A secret in the model is an error (#374): the first paint
+                // would put it in the page. It belongs in the session state.
+                if field_holds_secret(f) {
+                    return Err(format!(
+                        "sky.spa: model field `{}` has type `{}`, which holds a secret. The \
+                         model goes to the browser: the first paint writes it into the page. \
+                         Keep it in `App.withSessionState` (server-only state for each \
+                         session, read with `Session.get` in a server branch), never in the \
+                         model. {}",
+                        f.name, ty_label, why
+                    ));
+                }
                 warnings.push(format!(
                     "model field `{}` has type `{}`, which `Codec.auto` cannot round-trip through the Sky.Spa SSR model embed. {}",
                     f.name, ty_label, why
@@ -11059,6 +12105,33 @@ fn gen_backend(
     // The generated handlers + serverPort + main.
     let mut handlers = String::new();
     let mut routes: Vec<String> = Vec::new();
+    // #374: a handler in the request's session state scope (`page`: a page
+    // response, which mints the anonymous `sky_spa` id up front). Without
+    // `App.withSessionState` the handler is written as before.
+    let scoped = |handler: &str, page: bool| -> String {
+        if session_state {
+            format!(
+                "(spaStateScope_ {} {handler})",
+                if page { "True" } else { "False" }
+            )
+        } else {
+            handler.to_string()
+        }
+    };
+    if session_state {
+        handlers.push_str(SESSION_STATE_SCOPE_DECLS);
+    }
+    // v0.33.0 per-Msg request limits (config only; the request-limit phase
+    // enforces them): an upload Msg's route takes `App.withMaxUpload`'s value
+    // (`spaMaxUpload_`, main.rs synthesize_spa_source), else the default.
+    let upload_limit = if file
+        .decls()
+        .any(|d| decl_name(&d).as_deref() == Some("spaMaxUpload_"))
+    {
+        "spaMaxUpload_".to_string()
+    } else {
+        SPA_DEFAULT_MAX_UPLOAD.to_string()
+    };
     handlers.push_str("badRequest : String -> SpaServer_.Response\nbadRequest msg =\n    SpaServer_.withStatus 400 (SpaServer_.text msg)\n\n\n");
     // Fix 5: the 403 the server-side guard returns when it DENIES a message. A
     // denied `/_rpc/<Msg>` never runs `update` (no effect fires); a denied SSR
@@ -11121,6 +12194,19 @@ fn gen_backend(
             handlers.push_str(&render_follow_backend(fc, q));
         }
     }
+    if server
+        .iter()
+        .any(|(n, _)| forge_arms.contains_key(n.as_str()))
+    {
+        handlers.push_str(
+            "-- The `sky fuzz --forge` arm marker (runtime-go/rt/spa_fuzz.go): returns\n\
+             -- the Msg unchanged and, when the forge counter is on, records that an\n\
+             -- arm reaching a guarded effect family ran past the guard.\n\
+             spaForgeArm_ : String -> String -> msg -> msg\n\
+             spaForgeArm_ =\n\
+             \x20   SpaFfi_.kernel \"Spa_forgeArm\"\n\n\n",
+        );
+    }
     if any_client_result {
         handlers.push_str(
             "-- Client-result perform: run the server task in the branch's command\n\
@@ -11172,8 +12258,24 @@ fn gen_backend(
         // is computed from `init`'s value here, so such a topic is refused —
         // the documented fail-closed trade-off (docs/skyspa/auto-split.md §16).
         let refuse = "SpaTask_.succeed (SpaServer_.withStatus 403 (SpaServer_.text \"this topic is not in the app's subscriptions for this session\"))";
+        // v0.33.0 P3: with signed values a client arm stores from a push,
+        // the stream tags each frame (Spa_streamTopicSigned).
+        let push_tags = signed.active()
+            && !(model_fields.len() == 1
+                && model_fields[0].name == spa_partition::BOXED_MODEL_FIELD)
+            && signed.follow_tags_fn().is_some();
         match subs_fn {
             Some(subs) => {
+                let stream = if push_tags {
+                    handlers.push_str(
+                        "spaStreamTopicSigned_ : any -> String -> any -> (List Msg -> List String) -> SpaServer_.Request -> (SpaStream_.StreamWriter -> Task Error ())\n\
+                         spaStreamTopicSigned_ =\n\
+                         \x20   SpaFfi_.kernel \"Spa_streamTopicSigned\"\n\n\n",
+                    );
+                    format!("spaStreamTopicSigned_ spaBroker topic_ ({subs} (spaSubModel_ req)) spaFollowTags_ req")
+                } else {
+                    "spaStreamTopic spaBroker topic_".to_string()
+                };
                 handlers.push_str(&verified_model_decl(
                     "spaSubModel_",
                     "The signed-in model the /_sky/sub authorisation runs `subscriptions` on.",
@@ -11191,7 +12293,7 @@ fn gen_backend(
                      \x20           SpaMaybe_.withDefault \"\" (SpaServer_.queryParam \"topic\" req)\n\
                      \x20   in\n\
                      \x20   if spaSubAllowsTopic_ ({subs} (spaSubModel_ req)) topic_ then\n\
-                     \x20       SpaStream_.stream \"text/event-stream\" (spaStreamTopic spaBroker topic_)\n\n\
+                     \x20       SpaStream_.stream \"text/event-stream\" ({stream})\n\n\
                      \x20   else\n\
                      \x20       {refuse}\n\n\n"
                 ));
@@ -11351,9 +12453,50 @@ fn gen_backend(
              \x20       |> SpaTask_.onError (\\_ -> SpaTask_.succeed (SpaServer_.withStatus 503 cleared_))\n\n\n",
         );
     }
+    let trust = signed.active()
+        && !(model_fields.len() == 1 && model_fields[0].name == spa_partition::BOXED_MODEL_FIELD);
+    // One typed root function per signed field whose type the wire writes
+    // (see `spa_signed::TypedRoots`); the guard lives until the backend is
+    // written.
+    let typed_root_fields: Vec<(String, String)> = if trust {
+        signed_field_tys
+            .iter()
+            .map(|(f, _)| (f.clone(), signed_field_ty_alias(f)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let (_typed_roots, typed_root_decls) =
+        crate::spa_signed::TypedRoots::install(&typed_root_fields);
+    let follow_tags = if trust {
+        handlers.push_str(crate::spa_signed::KERNELS);
+        handlers.push_str(&typed_root_decls);
+        if let Some(anno) = model_anno {
+            handlers.push_str(&signed.carry_roots_fn(anno, &clear_device_only("b_", device_only)));
+        }
+        let f = signed.follow_tags_fn();
+        if let Some(f) = &f {
+            handlers.push_str(f);
+        }
+        f.is_some()
+    } else {
+        false
+    };
+    if signed.has_reach_checks() {
+        handlers.push_str(crate::spa_signed::REACH_KERNELS);
+    }
+    if !signed.ticks.is_empty() {
+        handlers.push_str(crate::spa_signed::TICK_KERNELS);
+    }
+    // Signed values (§30): the check and answer entry lists of the signed
+    // fields, one top-level function per distinct list (see
+    // [`intern_trust_list`]). Arms that carry the same fields (every
+    // whole-model arm) share one, so the backend grows with arms plus fields,
+    // not arms times fields.
+    let mut trust_lists: HashMap<String, String> = HashMap::new();
     for (name, io) in server {
         let handler = format!("{}Handler", lower_first(name));
-        let route_handler = returned_scroll_route(&handler, returned_scrolls);
+        let route_handler = scoped(&returned_scroll_route(&handler, returned_scrolls), false);
         if name == INIT_RPC {
             // `init`'s command, run on the server (see `plan_init_rpc`): the
             // client `init` asks once, the backend runs `init ()`'s command
@@ -11367,14 +12510,29 @@ fn gen_backend(
                 ));
                 format!("{handler}Inner_")
             };
-            let init_json = "spaEncodeFollows_ (spaFollowUps_ spaInitCmd_)";
+            let init_json = if trust {
+                "spaEncodeFollows_ spaFollows_"
+            } else {
+                "spaEncodeFollows_ (spaFollowUps_ spaInitCmd_)"
+            };
             let init_json = if returned_scrolls {
                 format!("spaInitScrollResponse_ spaInitCmd_ ({init_json})")
             } else {
                 init_json.to_string()
             };
-            let answer =
-                format!("SpaTask_.succeed (SpaServer_.json (SpaCodec_.toJson SpaCodec_.string ({init_json})))");
+            let answer = if trust {
+                // Signed values: the init RPC starts a page with no server
+                // render (or checks the render's token) and tags what the
+                // client's arms will store from its Msgs.
+                let tags = if follow_tags {
+                    "spaFollowTags_ spaFollows_"
+                } else {
+                    "[]"
+                };
+                format!("SpaTask_.succeed (spaTrustIssue_ spaTrustCtx_ ({tags}) (SpaServer_.json (SpaCodec_.toJson SpaCodec_.string ({init_json}))))")
+            } else {
+                format!("SpaTask_.succeed (SpaServer_.json (SpaCodec_.toJson SpaCodec_.string ({init_json})))")
+            };
             let answer = if push_mode {
                 format!(
                     "spaInterpretPublish spaBroker spaInitCmd_\n\
@@ -11383,21 +12541,41 @@ fn gen_backend(
             } else {
                 answer.to_string()
             };
-            handlers.push_str(&format!(
-                "-- Generated endpoint for `init`'s command: the client `init` cannot run\n\
-                 -- it (it reaches server-only bindings), so the backend runs it here and\n\
-                 -- answers the follow-up Msgs for the client to dispatch through `update`.\n\
-                 {handler_body_name} : SpaServer_.Handler\n\
-                 {handler_body_name} _ =\n\
-                 \x20   let\n\
-                 \x20       ( _, spaInitCmd_ ) =\n\
-                 \x20           init ()\n\
-                 \x20   in\n\
-                 \x20   {answer}\n\n\n"
-            ));
-            routes.push(format!(
-                "        , SpaServer_.rpc \"POST /_rpc/{name}\" {route_handler}"
-            ));
+            if trust {
+                let answer = answer.replace('\n', "\n        ");
+                handlers.push_str(&format!(
+                    "-- Generated endpoint for `init`'s command: the client `init` cannot run\n\
+                     -- it (it reaches server-only bindings), so the backend runs it here and\n\
+                     -- answers the follow-up Msgs for the client to dispatch through `update`.\n\
+                     {handler_body_name} : SpaServer_.Handler\n\
+                     {handler_body_name} req =\n\
+                     \x20   case spaTrustCheck_ req [] of\n\
+                     \x20       Err spaRefused_ ->\n\
+                     \x20           SpaTask_.succeed spaRefused_\n\n\
+                     \x20       Ok spaTrustCtx_ ->\n\
+                     \x20           let\n\
+                     \x20               ( _, spaInitCmd_ ) =\n\
+                     \x20                   init ()\n\n\
+                     \x20               spaFollows_ =\n\
+                     \x20                   spaFollowUps_ spaInitCmd_\n\
+                     \x20           in\n\
+                     \x20           {answer}\n\n\n"
+                ));
+            } else {
+                handlers.push_str(&format!(
+                    "-- Generated endpoint for `init`'s command: the client `init` cannot run\n\
+                     -- it (it reaches server-only bindings), so the backend runs it here and\n\
+                     -- answers the follow-up Msgs for the client to dispatch through `update`.\n\
+                     {handler_body_name} : SpaServer_.Handler\n\
+                     {handler_body_name} _ =\n\
+                     \x20   let\n\
+                     \x20       ( _, spaInitCmd_ ) =\n\
+                     \x20           init ()\n\
+                     \x20   in\n\
+                     \x20   {answer}\n\n\n"
+                ));
+            }
+            routes.push(rpc_route_line(name, &route_handler, None));
             continue;
         }
         let req_codec = format!("{}ReqCodec", lower_first(name));
@@ -11469,7 +12647,21 @@ fn gen_backend(
         }
         // The Msg constructor to run (args come from the wire payload). Shared
         // server-leg msg reconstruct (also emitted by the phase-2 fuzzer).
-        let ctor_app = emit_ctor_app(name, io, model_fields);
+        // v0.33.0 P3: a tick time argument is the server's clock, never the
+        // client's (auto-split §30).
+        let tick = signed.ticks.iter().find(|t| &t.ctor == name);
+        let ctor_app = emit_ctor_app_clock(
+            name,
+            io,
+            model_fields,
+            tick.map(|t| t.clock_binders.as_slice()).unwrap_or(&[]),
+        );
+        // The Msg `update` runs on: through the forge arm marker when the arm
+        // reaches a guarded family (the guard still sees the bare Msg).
+        let update_arg = match forge_arms.get(name.as_str()) {
+            Some(families) => format!("(spaForgeArm_ \"{name}\" \"{families}\" {ctor_app})"),
+            None => ctor_app.clone(),
+        };
         // Server-internal effect chaining: this branch returns a `Cmd.perform`
         // chain that the analysis proved is settle-able server-side. Bind the
         // returned command (not `_`), settle it to a fixpoint via
@@ -11477,13 +12669,13 @@ fn gen_backend(
         // which already carries the UNION over every server-internal continuation
         // arm (spa_partition::compute_server_chaining). Without this the returned
         // `Cmd.perform` would run nowhere and its write silently dropped.
-        let is_chaining = !push_mode && chaining.contains(name);
+        let is_chaining = chaining.contains(name);
         // PATTERN-2 (client-result perform): this branch RUNS its server task and
         // answers with the task RESULT (`result = spaRunPerform_ cmd`); the client
         // dispatches `ResultMsg result`. The response is the single `result` field
         // (the write-set is applied by the result Msg's own client arm), so the
         // write-set model-read below is skipped.
-        let is_client_result = !push_mode && client_result.contains_key(name);
+        let is_client_result = client_result.contains_key(name);
         // SPA-3: a follow-up branch RUNS its returned command — the server
         // performs run here and the follow-up Msgs ride the response.
         let is_follow = !is_chaining
@@ -11568,15 +12760,89 @@ fn gen_backend(
         } else {
             format!("SpaServer_.json (SpaCodec_.toJson {resp_codec} {resp_val})")
         };
+        // Signed values (§30): the answer tags each signed value it gives the
+        // client (its write set, and what the client's arms will store from
+        // its follow-ups or its task's result), outside the session cookie
+        // wrap so a sign-in is seen.
+        // The answer changes a tracked source: it tags a value (its write
+        // set, or what the client's arms store from its follow-ups or its
+        // task's result). Such a route claims its request id (P3).
+        let mut tracked_answer = false;
+        let json_resp = if trust {
+            let mut issue: Vec<String> = Vec::new();
+            if !is_client_result {
+                let answered: Vec<String> = if io.writes_whole_model {
+                    model_fields.iter().map(|f| f.name.clone()).collect()
+                } else {
+                    let mut v = io.write_fields.clone();
+                    if let Some(extra) = follow.and_then(|(fc, _)| fc.legacy_writes.get(name)) {
+                        v.extend(extra.iter().cloned());
+                    }
+                    v
+                };
+                for f in model_fields {
+                    if let Some(id) = signed.id(&f.name) {
+                        if answered.contains(&f.name) {
+                            issue.push(crate::spa_signed::entry(
+                                id,
+                                &format!("{result_model}.{}", f.name),
+                            ));
+                        }
+                    }
+                }
+            }
+            tracked_answer = !issue.is_empty() || (follow_tags && (is_follow || is_client_result));
+            let list = match model_anno {
+                Some(anno) if issue.len() >= TRUST_LIST_SHARED_MIN => {
+                    let f = intern_trust_list(
+                        &mut trust_lists,
+                        &mut handlers,
+                        "spaTrustIssues",
+                        &format!("{anno} -> List String"),
+                        result_model,
+                        &issue,
+                    );
+                    format!("{f} {result_model}")
+                }
+                _ => format!("[ {} ]", issue.join(", ")),
+            };
+            let list = if follow_tags && is_follow {
+                format!("{list} ++ spaFollowTags_ spaFollows_")
+            } else if follow_tags && is_client_result {
+                let rm = client_result
+                    .get(name.as_str())
+                    .map(|i| i.result_msg.clone())
+                    .unwrap_or_default();
+                format!("{list} ++ spaFollowTags_ (SpaList_.map {rm} result)")
+            } else {
+                list
+            };
+            format!("spaTrustIssue_ spaTrustCtx_ ({list}) ({json_resp})")
+        } else {
+            json_resp
+        };
         // In push mode the returned Cmd is fed to the broker (a Cmd.publish fans
         // out to SSE subscribers) BEFORE the RPC answers; a chaining branch OR a
         // client-result branch binds `cmd` (settle server-side / run the task);
         // otherwise it is discarded (`_`).
+        // A chaining branch publishes what the settled chain left (its
+        // residual command holds every publish of every continuation arm); any
+        // other branch publishes its own returned command, whose perform leaves
+        // the broker ignores (a client-result branch runs them itself).
+        let publish_cmd = if is_chaining {
+            if returned_scrolls {
+                "cmdScroll_"
+            } else {
+                "cmdPush_"
+            }
+        } else {
+            "cmd"
+        };
         let (cmd_binder, answer) = if push_mode {
             (
                 "cmd",
                 format!(
-                    "spaInterpretPublish spaBroker cmd\n\
+                    "spaInterpretPublish spaBroker {publish_cmd}\n\
                      \x20                       |> SpaTask_.andThen (\\_ -> SpaTask_.succeed ({json_resp}))"
                 ),
             )
@@ -11593,7 +12859,13 @@ fn gen_backend(
             let mut extra = if is_chaining {
                 format!(
                     "\n{indent}( mFinal, {} ) =\n{indent}    spaChainSettle_ m2 cmd update\n",
-                    if returned_scrolls { "cmdScroll_" } else { "_" }
+                    if returned_scrolls {
+                        "cmdScroll_"
+                    } else if push_mode {
+                        "cmdPush_"
+                    } else {
+                        "_"
+                    }
                 )
             } else if is_client_result {
                 format!("\n{indent}result =\n{indent}    spaRunPerform_ cmd\n")
@@ -11601,10 +12873,18 @@ fn gen_backend(
                 // E-4: a request from a pre-v0.27 page (no `X-Sky-Wire`) runs the
                 // server-runnable follow-ups inline, as v0.26.1 did, and answers
                 // only what is left, so nothing runs twice.
-                format!(
-                    "\n{indent}( m3_, cmd3_ ) =\n{indent}    spaLegacySettle_ req m2 cmd\n\
-                     \n{indent}follow_ =\n{indent}    spaEncodeFollows_ (spaFollowUps_ cmd3_)\n"
-                )
+                if trust {
+                    format!(
+                        "\n{indent}( m3_, cmd3_ ) =\n{indent}    spaLegacySettle_ req m2 cmd\n\
+                         \n{indent}spaFollows_ =\n{indent}    spaFollowUps_ cmd3_\n\
+                         \n{indent}follow_ =\n{indent}    spaEncodeFollows_ spaFollows_\n"
+                    )
+                } else {
+                    format!(
+                        "\n{indent}( m3_, cmd3_ ) =\n{indent}    spaLegacySettle_ req m2 cmd\n\
+                         \n{indent}follow_ =\n{indent}    spaEncodeFollows_ (spaFollowUps_ cmd3_)\n"
+                    )
+                }
             } else {
                 String::new()
             };
@@ -11622,8 +12902,6 @@ fn gen_backend(
             }
             extra
         };
-        let chain_bind_noguard = extra_bind("                ");
-        let chain_bind_guard = extra_bind("                        ");
         // Fix 5: enforce the server-side guard BEFORE `update` runs. `spaGuard_
         // <msg> m` returns `Err` to reject the message — the handler answers 403
         // and NEVER runs the effect. This is the trusted authorisation point: the
@@ -11631,28 +12909,201 @@ fn gen_backend(
         // the client. When the app declares no guard, the update runs directly as
         // before. `Result.` is imported via `Sky.Core.Prelude` in the entry, and
         // the guard body is threaded verbatim from `App.withGuard`.
+        // v0.33.0 P3 at-most-once (auto-split §30): a route whose answer
+        // changes a tracked source claims the request id in the page's
+        // version record after the guard and before `update` runs, so its
+        // effect runs at most once for that id on every replica that shares
+        // the store. A retry of a done id gets the saved answer and runs
+        // nothing. A route that changes no tracked source claims nothing (the
+        // process replay cache is its guard).
+        let claims = trust && tracked_answer;
+        let answer = if claims {
+            answer.replace("spaTrustIssue_ spaTrustCtx_", "spaTrustIssue_ spaClaimCtx_")
+        } else {
+            answer
+        };
+        // The `let ( m2, cmd ) = update … in answer` block at `col`, wrapped
+        // in the claim when the route claims.
+        let core = |col: usize| -> String {
+            let ind = " ".repeat(col);
+            let inner_col = if claims { col + 8 } else { col };
+            let i2 = " ".repeat(inner_col);
+            let block = format!(
+                "{i2}let\n\
+                 {i2}    ( m2, {cmd_binder} ) =\n\
+                 {i2}        update {update_arg} {guard_model}\n\
+                 {}\
+                 {i2}in\n\
+                 {i2}{}\n",
+                extra_bind(&" ".repeat(inner_col + 4)),
+                if claims {
+                    answer.replace('\n', "\n        ")
+                } else {
+                    answer.clone()
+                }
+            );
+            if claims {
+                format!(
+                    "{ind}case spaTrustClaim_ spaTrustCtx_ of\n\
+                     {ind}    Err spaReplay_ ->\n\
+                     {ind}        SpaTask_.succeed spaReplay_\n\n\
+                     {ind}    Ok spaClaimCtx_ ->\n\
+                     {block}"
+                )
+            } else {
+                block
+            }
+        };
         let run_and_answer = if has_synth_guard {
             format!(
                 "\x20           case spaGuard_ {ctor_app} {guard_model} of\n\
                  \x20               Err ge ->\n\
-                 \x20                   SpaTask_.succeed (forbidden (SpaError_.toString ge))\n\n\
+                 \x20                   SpaTask_.succeed (forbidden (SpaError_.toString (SpaError_.redactForClient ge)))\n\n\
                  \x20               Ok _ ->\n\
-                 \x20                   let\n\
-                 \x20                       ( m2, {cmd_binder} ) =\n\
-                 \x20                           update {ctor_app} {guard_model}\n\
-                 {chain_bind_guard}\
-                 \x20                   in\n\
-                 \x20                   {answer}\n"
+                 {}",
+                core(20)
             )
         } else {
+            core(12)
+        };
+        // v0.33.0 P2: a Msg argument the view builds from a part of its
+        // type's literals only: any other value is refused before the guard
+        // and `update` run (Sky.Live never runs a handler it did not render).
+        let lit_checks: Vec<String> = signed
+            .literal_sets
+            .iter()
+            .filter(|l| &l.ctor == name && io.msg_args.contains(&l.binder))
+            .map(|l| {
+                let collides = model_fields.iter().any(|f| f.name == l.binder);
+                format!(
+                    "spaTrustLiteral_ \"{name}\" (SpaList_.member p.{} [ {} ])",
+                    msg_arg_wire_name(&l.binder, collides),
+                    l.values.join(", ")
+                )
+            })
+            .collect();
+        let run_and_answer = if lit_checks.is_empty() {
+            run_and_answer
+        } else {
+            let inner: String = run_and_answer
+                .split('\n')
+                .map(|l| {
+                    if l.is_empty() {
+                        String::new()
+                    } else {
+                        format!("    {l}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
             format!(
-                "\x20           let\n\
-                 \x20               ( m2, {cmd_binder} ) =\n\
-                 \x20                   update {ctor_app} {guard_model}\n\
-                 {chain_bind_noguard}\
-                 \x20           in\n\
-                 \x20           {answer}\n"
+                "\x20           if {} then\n\
+                 {inner}\n\
+                 \x20           else\n\
+                 \x20               SpaTask_.succeed (badRequest \"this value is not sent by the page\")\n",
+                lit_checks.join(" && ")
             )
+        };
+        // Signed values (§30): check the page token and every signed value the
+        // request carries BEFORE the guard and `update` see the model. The
+        // values are read off `m`, the request as decoded.
+        let (run_setup, run_and_answer) = if trust {
+            let carried: Vec<String> = if io.request_whole_model() {
+                model_fields.iter().map(|f| f.name.clone()).collect()
+            } else {
+                io.request_fields()
+            };
+            let field_checks: Vec<String> = model_fields
+                .iter()
+                .filter(|f| carried.contains(&f.name))
+                .filter_map(|f| {
+                    signed.id(&f.name).map(|id| {
+                        crate::spa_signed::check_entry(
+                            id,
+                            &format!("m.{}", f.name),
+                            &format!("spaInitM_.{}", f.name),
+                        )
+                    })
+                })
+                .collect();
+            let interned_checks = match model_anno {
+                Some(anno) if field_checks.len() >= TRUST_LIST_SHARED_MIN => {
+                    Some(intern_trust_list(
+                        &mut trust_lists,
+                        &mut handlers,
+                        "spaTrustChecks",
+                        &format!("{anno} -> {anno} -> List String"),
+                        "m spaInitM_",
+                        &field_checks,
+                    ))
+                }
+                _ => None,
+            };
+            let mut checks: Vec<String> = if interned_checks.is_some() {
+                Vec::new()
+            } else {
+                field_checks
+            };
+            // v0.33.0 P2: each Msg argument the view copies out of a signed
+            // list comes with a membership witness; its root is checked
+            // against the list's tag like any signed value.
+            for mb in signed.members.iter().filter(|mb| &mb.ctor == name) {
+                if !io.msg_args.contains(&mb.binder) {
+                    continue;
+                }
+                let collides = model_fields.iter().any(|f| f.name == mb.binder);
+                let arg = format!("p.{}", msg_arg_wire_name(&mb.binder, collides));
+                checks.push(crate::spa_signed::witness_entry(
+                    mb,
+                    &arg,
+                    &format!("spaInitM_.{}", mb.field),
+                ));
+            }
+            let mut trust_lines = String::new();
+            if !checks.is_empty() || interned_checks.is_some() {
+                trust_lines.push_str(
+                    "\n                ( spaInitM_, _ ) =\n                    init ()\n",
+                );
+            }
+            let check_list = match (&interned_checks, checks.is_empty()) {
+                (Some(f), true) => format!("({f} m spaInitM_)"),
+                (Some(f), false) => format!("({f} m spaInitM_ ++ [ {} ])", checks.join(", ")),
+                (None, _) => format!("[ {} ]", checks.join(", ")),
+            };
+            trust_lines.push_str(&format!(
+                "\n                spaTrust_ =\n                    spaTrustCheck_ req {check_list}\n"
+            ));
+            // The check reads the page's version record and the sign-out
+            // record in one store round trip; bound before the session
+            // check (`mAuth`), which then takes that answer instead of a
+            // second read (spa_session_revocation.go, v0.33.0 P2).
+            let setup = match run_setup.find("\n                mAuth =\n") {
+                Some(at) => format!("{}{trust_lines}{}", &run_setup[..at], &run_setup[at..]),
+                None => format!("{run_setup}{trust_lines}"),
+            };
+            let inner: String = run_and_answer
+                .split('\n')
+                .map(|l| {
+                    if l.is_empty() {
+                        String::new()
+                    } else {
+                        format!("        {l}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            (
+                setup,
+                format!(
+                    "\x20           case spaTrust_ of\n\
+                     \x20               Err spaRefused_ ->\n\
+                     \x20                   SpaTask_.succeed spaRefused_\n\n\
+                     \x20               Ok spaTrustCtx_ ->\n\
+                     {inner}"
+                ),
+            )
+        } else {
+            (run_setup, run_and_answer)
         };
         // A-2b/E-3: with a session projection every answer passes through
         // `spaWithSession_`, which moves a legacy `sky_sid` to `sky_spa`.
@@ -11683,18 +13134,70 @@ fn gen_backend(
              \x20       Err e ->\n\
              \x20           SpaTask_.succeed (badRequest (SpaError_.toString e))\n\n\n"
         ));
-        routes.push(format!(
-            "        , SpaServer_.rpc \"POST /_rpc/{name}\" {route_handler}"
+        // v0.33.0 P2: a server Msg nothing in the app builds is never sent by
+        // the page, as Sky.Live never runs a handler it did not render. The
+        // route answers 400 and runs no arm.
+        let route_handler = if signed.unrendered.contains(name.as_str()) {
+            "spaUnrendered_".to_string()
+        } else if let Some(t) = tick {
+            // v0.33.0 P3: a Msg only a tick sends is limited in spacing per
+            // page before anything else runs (429 with Retry-After).
+            let wrapper = format!("{}Tick_", lower_first(name));
+            handlers.push_str(&format!(
+                "{wrapper} : SpaServer_.Handler\n\
+                 {wrapper} req =\n\
+                 \x20   case spaTrustTick_ req \"{name}\" {ms} of\n\
+                 \x20       Err spaTooSoon_ ->\n\
+                 \x20           SpaTask_.succeed spaTooSoon_\n\n\
+                 \x20       Ok _ ->\n\
+                 \x20           {route_handler} req\n\n\n",
+                ms = t.spacing_ms,
+            ));
+            wrapper
+        } else {
+            route_handler
+        };
+        routes.push(rpc_route_line(
+            name,
+            &route_handler,
+            upload_msgs
+                .contains(name.as_str())
+                .then_some(upload_limit.as_str()),
         ));
+    }
+    if server
+        .iter()
+        .any(|(n, _)| signed.unrendered.contains(n.as_str()))
+    {
+        handlers.push_str(
+            "-- A server Msg nothing in the app builds (docs/skyspa/auto-split.md §30):\n\
+             -- the page never sends it, so the backend refuses it and runs no arm.\n\
+             spaUnrendered_ : SpaServer_.Handler\n\
+             spaUnrendered_ req =\n\
+             \x20   SpaTask_.succeed (spaTrustUnsent_ req.path)\n\n\n",
+        );
     }
     // STATELESS SIGNED SESSION: the framework sign-out endpoint clears `sky_sid`.
     // Registered only when the projection is non-empty (its handler is emitted
     // under the same guard above), so an app with no server-trusted session gains
     // no extra route.
     if !session_proj.is_empty() {
-        routes.push(
-            "        , SpaServer_.rpc \"POST /_rpc/__spaSignOut\" spaSignOutHandler".to_string(),
-        );
+        routes.push(rpc_route_line(
+            "__spaSignOut",
+            &scoped("spaSignOutHandler", false),
+            None,
+        ));
+    }
+    // Signed values across a full load (§30): the boot request that carries
+    // the stored values to the new page. It decodes them with the model's
+    // codec, so it needs the model's type by name; without it a full load
+    // takes the seed.
+    if trust && model_anno.is_some() {
+        routes.push(rpc_route_line(
+            crate::spa_signed::CARRY_RPC,
+            &scoped("spaCarryHandler_", false),
+            None,
+        ));
     }
     if push_mode {
         // The SSE push endpoint (topic from the query string, authorised against
@@ -11835,7 +13338,7 @@ fn gen_backend(
         }
         // The request param is needed for route resolution (`req.path`), the
         // `withRequest` seed (`req`), AND the STATELESS SIGNED SESSION cookie read.
-        let req_param = if has_synth_routes || seed_req || !session_proj.is_empty() {
+        let req_param = if has_synth_routes || seed_req || !session_proj.is_empty() || trust {
             "req"
         } else {
             "_"
@@ -12014,10 +13517,10 @@ fn gen_backend(
             Some(anno) => {
                 let cleared = clear_device_only("m_", device_only);
                 let body = if device_only.is_empty() {
-                    format!("SpaCodec_.toJson (SpaCodec_.auto m_) {cleared}")
+                    format!("SpaCodec_.toJson (SpaCodec_.auto m_) ({SPA_REDACT_ALL} ({cleared}))")
                 } else {
                     handlers.push_str(DEVICE_MODEL_TO_JSON);
-                    format!("spaModelToJson_ ({cleared})")
+                    format!("spaModelToJson_ ({SPA_REDACT_ALL} ({cleared}))")
                 };
                 handlers.push_str(&format!(
                     "-- The first-paint model as JSON (device-held keys written `Nothing`).\n\
@@ -12030,14 +13533,54 @@ fn gen_backend(
             None => {
                 let embedded = clear_device_only("resolved", device_only);
                 let body = if device_only.is_empty() {
-                    format!("SpaCodec_.toJson (SpaCodec_.auto resolved) {embedded}")
+                    format!(
+                        "SpaCodec_.toJson (SpaCodec_.auto resolved) ({SPA_REDACT_ALL} ({embedded}))"
+                    )
                 } else {
                     handlers.push_str(DEVICE_MODEL_TO_JSON);
-                    format!("spaModelToJson_ ({embedded})")
+                    format!("spaModelToJson_ ({SPA_REDACT_ALL} ({embedded}))")
                 };
                 lets.push_str(&format!("        modelJson =\n            {body}\n"));
             }
         }
+        // Signed values (§30): the page token and the tags of the first
+        // paint's signed values, at version 0 (a GET writes nothing).
+        // v0.33.0 P2: the client's per-route tag table (see
+        // `spa_signed::tag_routes`), beside the wire hash.
+        let tag_routes_meta = if trust {
+            let t = crate::spa_signed::tag_routes(
+                signed,
+                server,
+                &model_fields
+                    .iter()
+                    .map(|f| f.name.clone())
+                    .collect::<Vec<_>>(),
+            );
+            if t.is_empty() {
+                String::new()
+            } else {
+                format!("<meta name=\\\"sky-tag-routes\\\" content=\\\"{t}\\\">")
+            }
+        } else {
+            String::new()
+        };
+        let trust_meta = if trust {
+            let seeds: Vec<String> = model_fields
+                .iter()
+                .filter_map(|f| {
+                    signed
+                        .id(&f.name)
+                        .map(|id| crate::spa_signed::entry(id, &format!("resolved.{}", f.name)))
+                })
+                .collect();
+            lets.push_str(&format!(
+                "\n        spaTrustMeta_ =\n            spaTrustSeed_ req [ {} ]\n",
+                seeds.join(", ")
+            ));
+            " ++ spaTrustMeta_"
+        } else {
+            ""
+        };
         // A-2b/E-3: with a session projection the page answer passes through
         // `spaWithSession_` too (the legacy cookie moves to `sky_spa`).
         let (ssr_head_decl, ssr_name) = if session_proj.is_empty() {
@@ -12084,7 +13627,7 @@ fn gen_backend(
              \x20   SpaTask_.succeed\n\
              \x20       ({with_status}SpaServer_.html\n\
              \x20           ({with_document}{ssr_page}\n\
-             \x20               (\"<meta name=\\\"sky-wire\\\" content=\\\"{wire_hash}\\\">\" ++ spaAiEngineMeta_ ++ spaSsrRenderHead spaHead_ resolved)\n\
+             \x20               (\"<meta name=\\\"sky-wire\\\" content=\\\"{wire_hash}\\\">{tag_routes_meta}\"{trust_meta} ++ spaAiEngineMeta_ ++ spaSsrRenderHead spaHead_ resolved)\n\
              \x20               (spaSsrRenderBody (spaView_ resolved))\n\
              \x20               spaWasmName\n\
              \x20               modelJson\n\
@@ -12105,7 +13648,10 @@ fn gen_backend(
         // form submitted before hydration ended on a 403 JSON page (v0.29.1).
         // The runtime also answers a native POST to the page with 303, and
         // leaves the POST to any app route on the same path (serverRouteMux).
-        routes.push("        , spaPageRoute_ \"/{$}\" ssrHandler".to_string());
+        routes.push(format!(
+            "        , spaPageRoute_ \"/{{$}}\" {}",
+            scoped("ssrHandler", true)
+        ));
         if has_synth_routes {
             // Per-route SSR registration. The patterns are collected by the
             // caller across EVERY project module (spa_split::generate), so a
@@ -12117,7 +13663,10 @@ fn gen_backend(
             // segment is translated to Go's `{param}` by the runtime's
             // `colonToMuxPattern`, so a `routeParam "/blog/:slug"` resolves.
             for pat in ssr_route_patterns {
-                routes.push(format!("        , spaPageRoute_ \"{pat}\" ssrHandler"));
+                routes.push(format!(
+                    "        , spaPageRoute_ \"{pat}\" {}",
+                    scoped("ssrHandler", true)
+                ));
             }
         }
     }
@@ -12159,10 +13708,48 @@ fn gen_backend(
             ));
         }
     }
+    // Signed values (§30) on a page with no server render: the shell the
+    // backend serves at `/` carries the page token and the tags of `init`'s
+    // values, as a server render does. Without them the page's first RPC that
+    // carried a signed value got 409 reload, and so did the page it loaded
+    // again (v0.33.0 P2).
+    if trust && !emit_ssr {
+        let mut seeds: Vec<(u16, &String)> = signed.fields.iter().map(|(f, id)| (*id, f)).collect();
+        seeds.sort();
+        let entries: Vec<String> = seeds
+            .iter()
+            .map(|(id, f)| crate::spa_signed::entry(*id, &format!("spaInitM_.{f}")))
+            .collect();
+        handlers.push_str(&format!(
+            "-- Signed values (docs/skyspa/auto-split.md §30): a page with no server\n\
+             -- render takes its page token and the tags of `init`'s values from the\n\
+             -- shell it loads.\n\
+             spaShellRoute_ : String -> (SpaServer_.Request -> Task Error SpaServer_.Response) -> SpaServer_.Route\n\
+             spaShellRoute_ =\n\
+             \x20   SpaFfi_.kernel \"Spa_pageRoute\"\n\n\n\
+             spaShellHandler_ : SpaServer_.Handler\n\
+             spaShellHandler_ req =\n\
+             \x20   let\n\
+             \x20       ( spaInitM_, _ ) =\n\
+             \x20           init ()\n\n\
+             \x20       spaMeta_ =\n\
+             \x20           spaTrustSeed_ req [ {} ]\n\
+             \x20   in\n\
+             \x20   SpaFile_.readFile \"../frontend/dist/index.html\"\n\
+             \x20       |> SpaTask_.map (\\html_ -> SpaServer_.html (SpaString_.replace \"<meta charset=\\\"utf-8\\\" />\" (\"<meta charset=\\\"utf-8\\\" />\" ++ spaMeta_) html_))\n\
+             \x20       |> SpaTask_.onError (\\_ -> SpaTask_.succeed (SpaServer_.withStatus 404 (SpaServer_.text \"404 page not found\")))\n\n\n",
+            entries.join(", ")
+        ));
+        routes.push(format!(
+            "        , spaShellRoute_ \"/{{$}}\" {}",
+            scoped("spaShellHandler_", true)
+        ));
+    }
     if emit_ssr && has_synth_routes {
-        routes.push(
-            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" ssrHandler".to_string(),
-        );
+        routes.push(format!(
+            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" {}",
+            scoped("ssrHandler", true)
+        ));
     } else if !has_synth_routes && has_synth_view && has_synth_head {
         // F8 (v0.30.0): a route-less Std.App app shows its view for every
         // path, as Sky.Live does, so an unknown path is the page `/` serves
@@ -12170,10 +13757,10 @@ fn gen_backend(
         // server's plain 404. A missing asset stays a plain 404: Sky-owned
         // names never reach this fallback (runtime_assets.go skyAssetGuard).
         handlers.push_str(&routeless_not_found_handler(emit_ssr));
-        routes.push(
-            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" spaRoutelessNotFound_"
-                .to_string(),
-        );
+        routes.push(format!(
+            "        , SpaServer_.staticNotFound \"/\" \"../frontend/dist\" {}",
+            scoped("spaRoutelessNotFound_", true)
+        ));
     } else {
         routes.push("        , SpaServer_.static \"/\" \"../frontend/dist\"".to_string());
     }
@@ -12205,7 +13792,13 @@ fn gen_backend(
     let listen_arg = if has_synth_api_routes {
         // Inside the grouping parens, layout is free, so the list literal keeps its
         // own indentation and the `++` appends the api mounts.
-        format!("        (\n{route_block}\n        ]\n            ++ SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_\n        )")
+        let api = if session_state {
+            // #374: every `App.api` handler runs in the session state scope.
+            "SpaServer_.use (spaStateScope_ False) (SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_)"
+        } else {
+            "SpaList_.concatMap SpaApp_.apiServerRoute spaApiRoutes_"
+        };
+        format!("        (\n{route_block}\n        ]\n            ++ {api}\n        )")
     } else {
         format!("{route_block}\n        ]")
     };
@@ -12269,14 +13862,34 @@ fn gen_backend(
         boot.push("spaServerConfig_".to_string());
     }
     boot.push(format!("spaSetWireHash_ \"{wire_hash}\""));
+    // #374: with session state the store is needed even without a signed
+    // session projection, so the boot opens it (`True`) and then turns the
+    // state on (`Spa_sessionStateBoot`: refuses a per-replica memory store in
+    // production).
     boot.push(format!(
         "spaSessionBoot_ {}",
-        if session_proj.is_empty() {
+        if session_proj.is_empty() && !session_state {
             "False"
         } else {
             "True"
         }
     ));
+    if session_state {
+        boot.push("spaSessionStateBoot_ ()".to_string());
+    }
+    // Signed values (§30): the keys, the build id (wire hash + source
+    // table) and whether the app signs a session. After the wire hash.
+    if trust {
+        boot.push(format!(
+            "spaTrustBoot_ {} {}",
+            sky_string_literal(&signed.table()),
+            if session_proj.is_empty() {
+                "False"
+            } else {
+                "True"
+            }
+        ));
+    }
     handlers.push_str(
         "-- A-6: `True` (the app has a signed session) opens the sign-out store at\n\
          -- boot; an Err (production, no store, an unwritable data dir) stops start-up\n\
@@ -12868,12 +14481,19 @@ pub(crate) struct ArmRoutes {
     /// The constructors that WOULD run from a planned body if the plan policy
     /// allowed it (the oracle's candidates).
     plan_candidates: BTreeSet<String>,
+    /// v0.33.0 P2: per server constructor, the arguments the client proves
+    /// members of a signed list (spa_signed::Member). Its RPC URL carries a
+    /// witness per argument.
+    witnesses: HashMap<String, Vec<crate::spa_signed::Member>>,
 }
 
 /// Which constructors may run from a planned client body (see [`generate`]):
 /// the oracle turns a plan off when the frontend it produces does not compile.
 #[derive(Default, Clone)]
 pub(crate) struct PlanPolicy {
+    /// v0.33.0 P2: the client arms promoted to the server (Msg constructor to
+    /// the server-read field it computes; see [`SPA_PROMOTE`]).
+    promote: BTreeMap<String, String>,
     /// Every planned body is off (the arms hold as before v0.27.9).
     all_off: bool,
     /// These constructors' planned bodies are off.
@@ -13257,10 +14877,16 @@ impl ArmRoutes {
                         ),
                     }
                 };
-                notes.push(format!(
-                    "Sky.Spa: `{pat}` holds later Msgs while its request runs: {reason}. To run \
-                     it async, as Sky.Live does: {suggestion}."
-                ));
+                if suggestion.is_empty() {
+                    notes.push(format!(
+                        "Sky.Spa: `{pat}` holds later Msgs while its request runs: {reason}."
+                    ));
+                } else {
+                    notes.push(format!(
+                        "Sky.Spa: `{pat}` holds later Msgs while its request runs: {reason}. To \
+                         run it async, as Sky.Live does: {suggestion}."
+                    ));
+                }
             }
         }
         notes
@@ -13850,11 +15476,27 @@ fn gen_frontend_update(
                     &m,
                 )?);
             }
+            // v0.33.0 P2: an argument copied out of a signed list carries
+            // its membership witness in the URL's fragment (spa_witness.go
+            // moves it into the body; the browser never sends a fragment).
+            let wits: Vec<String> = arm_routes
+                .witnesses
+                .get(&m)
+                .into_iter()
+                .flatten()
+                .filter(|mb| io.msg_args.contains(&mb.binder))
+                .map(|mb| crate::spa_signed::witness_url_part(mb, model_param, &mb.binder))
+                .collect();
+            let url = if wits.is_empty() {
+                format!("\"/_rpc/{m}\"")
+            } else {
+                format!("(\"/_rpc/{m}#sky-w=\" ++ {})", wits.join(" ++ \";\" ++ "))
+            };
             let call = if residual.is_empty() {
-                format!("{rpc_fn} {req_codec} {resp_codec} \"/_rpc/{m}\" {payload} Applied{m}")
+                format!("{rpc_fn} {req_codec} {resp_codec} {url} {payload} Applied{m}")
             } else {
                 format!(
-                    "SpaCmd_.batch [ {}, {rpc_fn} {req_codec} {resp_codec} \"/_rpc/{m}\" {payload} Applied{m} ]",
+                    "SpaCmd_.batch [ {}, {rpc_fn} {req_codec} {resp_codec} {url} {payload} Applied{m} ]",
                     residual.join(", ")
                 )
             };
@@ -14423,7 +16065,8 @@ pub fn analyze_project(
         .unwrap_or(project_dir)
         .to_string_lossy()
         .to_string();
-    analyze_for_split(&db, entry, &check_ids, project, None).map(|(report, _)| report)
+    analyze_for_split(&db, entry, &check_ids, project, None, &BTreeMap::new())
+        .map(|(report, _)| report)
 }
 
 /// The partition the split generates from. A continuation whose arm is client
@@ -14439,6 +16082,8 @@ fn analyze_for_split(
     // `spa_partition::check_program(db, check_ids)` when the caller has it
     // already (the build's own front half, over this same db).
     checked: Option<ty::CheckOutput>,
+    // v0.33.0 P2: the client arms promoted to the server.
+    promote: &BTreeMap<String, String>,
 ) -> Result<(SpaPartitionReport, Vec<String>), String> {
     // One check serves both analyses: the db is not written between them, so
     // a second `check_modules` over the same modules returns the same value.
@@ -14454,14 +16099,53 @@ fn analyze_for_split(
     crate::build::release_checker_report_types(&mut checked);
     let _partition_phase = crate::timings::phase("split analysis");
     let none = BTreeSet::new();
-    let report =
-        spa_partition::analyze_checked(db, entry, check_ids, project.clone(), &none, &checked)?;
+    let report = spa_partition::analyze_checked_promoting(
+        db,
+        entry,
+        check_ids,
+        project.clone(),
+        &none,
+        &checked,
+        promote,
+    )?;
+    // v0.33.0 P2: promote the client arms that compute a value a server arm
+    // reads, here, over the one checked program (the gate's own check is the
+    // backstop, see `SPA_PROMOTE`).
+    let mut promote = promote.clone();
+    let mut report = report;
+    for _ in 0..8 {
+        let more: Vec<(String, String)> = early_promotions(db, entry, check_ids, &report)
+            .into_iter()
+            .filter(|(c, _)| !promote.contains_key(c))
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        promote.extend(more);
+        report = spa_partition::analyze_checked_promoting(
+            db,
+            entry,
+            check_ids,
+            project.clone(),
+            &none,
+            &checked,
+            &promote,
+        )?;
+    }
+    let promote = &promote;
     let keep_on_server = unwireable_continuations(db, check_ids, &report);
     if keep_on_server.is_empty() {
         return Ok((report, Vec::new()));
     }
-    let report =
-        spa_partition::analyze_checked(db, entry, check_ids, project, &keep_on_server, &checked)?;
+    let report = spa_partition::analyze_checked_promoting(
+        db,
+        entry,
+        check_ids,
+        project,
+        &keep_on_server,
+        &checked,
+        promote,
+    )?;
     let note = format!(
         "continuation(s) {:?} run on the server inside the RPC that performs them: their argument has no wire codec, so they cannot run in the client. That RPC holds later Msgs until it answers; declare a `Codec` for the argument to run them in the client.",
         keep_on_server.iter().collect::<Vec<_>>()
@@ -14489,6 +16173,7 @@ fn unwireable_continuations(
     );
     let mut resolver = CodecResolver::new(&registry, &shapes);
     resolver.device_keys = report.client_crypto;
+    resolver.session_state = report.session_state.as_ref().map(|d| d.ty.clone());
     let arg_tys = |name: &str| -> Option<Vec<ty::Ty>> {
         for m in check_ids {
             for d in db.module_parse(*m).tree().decls() {
@@ -14770,6 +16455,48 @@ fn model_type_name(file: &SourceFile, src: &str) -> Option<String> {
     None
 }
 
+/// The `Shared` type alias of a signed model field's type (`gen_shared`).
+fn signed_field_ty_alias(field: &str) -> String {
+    format!("SpaFieldTy_{field}_")
+}
+
+/// The shortest entry list [`intern_trust_list`] shares. Each shared function
+/// is annotated with the model type, and checking that annotation costs the
+/// model's size, so a short list stays inline (it costs less than the
+/// annotation) and only a long one (a whole-model arm's) is shared.
+const TRUST_LIST_SHARED_MIN: usize = 16;
+
+/// Signed values (§30): one top-level function per distinct entry list of the
+/// generated backend, `<prefix><n>_ : <sig>` with parameters `params` whose
+/// body is `[ entries ]`. Returns its name; a list met before returns the
+/// same name and writes nothing. A whole-model arm lists every signed field,
+/// so inline lists made the backend grow as arms times fields (a 1400-field
+/// app's backend did not `go build` in 600 s).
+fn intern_trust_list(
+    lists: &mut HashMap<String, String>,
+    handlers: &mut String,
+    prefix: &str,
+    sig: &str,
+    params: &str,
+    entries: &[String],
+) -> String {
+    let body = format!("[ {} ]", entries.join("\n    , "));
+    let key = format!("{prefix}|{sig}|{params}|{body}");
+    if let Some(name) = lists.get(&key) {
+        return name.clone();
+    }
+    let name = format!("{prefix}{}_", lists.len() + 1);
+    handlers.push_str(&format!(
+        "-- Signed values (docs/skyspa/auto-split.md §30): entries of the signed\n\
+         -- fields, shared by every arm with the same list.\n\
+         {name} : {sig}\n\
+         {name} {params} =\n    \
+         {body}\n\n\n"
+    ));
+    lists.insert(key, name.clone());
+    name
+}
+
 /// The model's type as the ENTRY can name it, for annotating generated code:
 /// the type the entry's own `view` / `update` annotation names, else `Model`
 /// when the entry declares a `type alias Model`. `None` when neither holds
@@ -14830,6 +16557,56 @@ fn nth_arrow_segment(anno: &str, n: usize) -> Option<String> {
 #[cfg(test)]
 mod fix7_tests {
     use super::*;
+
+    /// #374: the session state type is in the one never-on-wire set with the
+    /// device keys: refused at the top, inside a container, a record and a
+    /// union of the program's own; a plain state type refuses only the handle.
+    #[test]
+    fn the_session_state_is_never_on_the_wire() {
+        let s = |n: &str| ty::Ty::App(base::Name::new(n), vec![]);
+        let basket = ty::Ty::Record(
+            vec![
+                (
+                    base::Name::new("items"),
+                    ty::Ty::App(base::Name::new("List"), vec![s("String")]),
+                ),
+                (base::Name::new("coupon"), s("String")),
+            ],
+            None,
+        );
+        let mut unions: UnionPayloads = HashMap::new();
+        unions.insert("Main.Wrapped".into(), vec![basket.clone()]);
+        let maybe = ty::Ty::App(base::Name::new("Maybe"), vec![basket.clone()]);
+        let wrapped = s("Main.Wrapped");
+        let handle = ty::Ty::App(base::Name::new("Std.Session.State"), vec![basket.clone()]);
+        for t in [&basket, &maybe, &wrapped, &handle] {
+            let r = never_on_wire_in(t, &unions, false, Some(&basket))
+                .expect("the state must be refused");
+            assert!(matches!(r, WireRefusal::SessionState(_)));
+            assert!(
+                r.wire_error().contains("App.withSessionState"),
+                "{}",
+                r.wire_error()
+            );
+        }
+        // Without the builder nothing is refused.
+        assert!(never_on_wire_in(&basket, &unions, false, None).is_none());
+        // A plain `Int` state: an `Int` field is fine, the handle is not.
+        let int = s("Int");
+        assert!(never_on_wire_in(&int, &unions, false, Some(&int)).is_none());
+        let int_handle = ty::Ty::App(base::Name::new("Std.Session.State"), vec![int.clone()]);
+        assert!(never_on_wire_in(&int_handle, &unions, false, Some(&int)).is_some());
+        // The device keys are still in the set.
+        let key = s(DEVICE_KEY_TYPES[0]);
+        assert!(matches!(
+            never_on_wire_in(&key, &unions, true, Some(&basket)),
+            Some(WireRefusal::DeviceKey(_))
+        ));
+        assert_eq!(
+            device_key_in(&key, &unions).as_deref(),
+            Some(DEVICE_KEY_TYPES[0])
+        );
+    }
 
     /// C-10: the no-codec hint suggests a binding that parses. An applied type
     /// is parenthesised (`Codec (Set String)`); a bare name is not.
@@ -15015,20 +16792,18 @@ mod fix7_tests {
     }
 
     // Fix 7 — the SSR model embed round-trips the whole model through
-    // `Codec.auto`. Two shapes provably cannot survive it and MUST be flagged at
-    // build time, ANYWHERE in a field's type (top level or nested):
-    //   * `Secret` — rt.Secret redacts itself in every JSON path.
-    //   * `Set a` — no goty arm, so it erases to `any`; the decode side has no
-    //     `Set` arm and errors ("cannot decode kind interface").
-    // Types the runtime codec DOES round-trip (Int / String / List / Maybe /
-    // Money / Decimal / Dict, per codec_auto_test.go) must NOT be flagged — that
-    // would be a false positive on a working app.
+    // `Codec.auto`. A `Secret` provably cannot survive it and MUST be flagged at
+    // build time, ANYWHERE in a field's type (top level or nested): rt.Secret
+    // redacts itself in every JSON path. Types the runtime codec DOES round-trip
+    // (Int / String / List / Maybe / Money / Decimal / Dict, per
+    // codec_auto_test.go, and Set since v0.33.0, per codec_auto_set_test.go)
+    // must NOT be flagged — that would be a false positive on a working app.
     //
     // RED before the fix: the detector matched only a TOP-LEVEL `Secret` tail, so
-    // a `Set` field and a nested `Secret` (`Maybe Secret`, a record field) both
-    // slipped through and degraded silently at runtime.
+    // a nested `Secret` (`Maybe Secret`, a record field) slipped through and
+    // degraded silently at runtime.
     #[test]
-    fn secret_and_set_are_flagged_others_are_not() {
+    fn secret_is_flagged_set_and_others_are_not() {
         let flagged = |f: &ModelFieldTy| codec_auto_unencodable(f, None).is_some();
         let reason = |f: &ModelFieldTy| {
             codec_auto_unencodable(f, None)
@@ -15049,19 +16824,15 @@ mod fix7_tests {
         )));
         assert!(flagged(&field("token", "Secret", None)));
 
-        // Set — top-level and via the surface fallback. Judge finding 2.
+        // Set — round-trips since v0.33.0 (the declared type names the
+        // element, codec_auto_set.go): not flagged, resolved or by surface.
         let set = field(
             "tags",
             "Set String",
             Some(ty::Ty::app("Set", vec![ty::Ty::app("String", vec![])])),
         );
-        assert!(flagged(&set));
-        assert!(
-            reason(&set).contains("Set"),
-            "Set reason must name Set: {}",
-            reason(&set)
-        );
-        assert!(flagged(&field("tags", "Set String", None)));
+        assert!(!flagged(&set), "a Set round-trips: {}", reason(&set));
+        assert!(!flagged(&field("tags", "Set String", None)));
 
         // Nested Secret — inside Maybe, inside List, inside a record field.
         assert!(flagged(&field(
@@ -15118,8 +16889,8 @@ mod fix7_tests {
             Some(ty::Ty::app("Std.Crypto.Sign.PublicKey", vec![]))
         )));
 
-        // Nested Set — inside Maybe.
-        assert!(flagged(&field(
+        // Nested Set — inside Maybe: round-trips too.
+        assert!(!flagged(&field(
             "m",
             "Maybe (Set Int)",
             Some(ty::Ty::app(
@@ -15303,6 +17074,7 @@ mod type_identity_tests {
             record_field_tys: HashMap::new(),
             ctor_arg_records: HashMap::new(),
             unions,
+            union_payloads: HashMap::new(),
             by_bare,
             external_modules: HashSet::from(["Geo.Shape".to_string()]),
             project_modules: HashSet::from(["Main".to_string()]),
@@ -15657,6 +17429,38 @@ mod plan_tests {
 
     /// A plan whose recorded text no longer matches the source holds the arm
     /// (fail closed), with a build note naming it.
+    /// v0.33.0 P2: the analyses outside the build (`sky doc --diagram`, the
+    /// differential fuzzer) read [`analyze_project`], which promotes the same
+    /// client arms the split runs on the server. In `spa-sibling-rpcerror`,
+    /// `Saved` writes the literal `"saved"` into `note`, which the server arm
+    /// `Save` reads (the view sends `Save`; an unsent reader promotes
+    /// nothing): it is a server arm in the report they draw from.
+    #[test]
+    fn the_analyses_outside_the_build_see_a_promoted_arm() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let fx = repo.join("rust/crates/sky/tests/fixtures/spa-sibling-rpcerror");
+        let report = analyze_project(&repo, &fx, None).expect("analyse");
+        assert_eq!(
+            report.promoted.get("Saved").map(String::as_str),
+            Some("note"),
+            "{:?}",
+            report.promoted
+        );
+        assert!(
+            report
+                .branches
+                .iter()
+                .any(|b| b.server && ctor_tail(ctor_name(&b.msg)) == "Saved"),
+            "`Saved` runs on the server"
+        );
+        // A client write to the signed session (`SignOutHere` clears
+        // `session`) promotes nothing: the backend takes the session from the
+        // cookie. The early promotion reads the same session as the gate.
+        let fx = repo.join("rust/crates/sky/tests/fixtures/spa-session-revocation");
+        let report = analyze_project(&repo, &fx, None).expect("analyse");
+        assert!(report.promoted.is_empty(), "{:?}", report.promoted);
+    }
+
     #[test]
     fn a_stale_plan_span_holds_the_arm_with_a_note() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -15664,7 +17468,8 @@ mod plan_tests {
         let (db, entry, check_ids) =
             crate::build::load_source_db(&repo, &fx, None).expect("load fixture");
         let (mut report, _) =
-            analyze_for_split(&db, entry, &check_ids, "fx".into(), None).expect("analyse");
+            analyze_for_split(&db, entry, &check_ids, "fx".into(), None, &BTreeMap::new())
+                .expect("analyse");
         for b in report.branches.iter_mut() {
             if ctor_name(&b.msg) == "IfWrap" {
                 if let Ok(plan) = &mut b.client_model {
@@ -16145,5 +17950,710 @@ mod let_binder_tests {
         let mut names: Vec<_> = names.into_iter().collect();
         names.sort();
         assert_eq!(names, ["first", "row", "same", "second", "step", "x"]);
+    }
+}
+
+/// The session store the app names in code (`Sky.Config.withSessions`), as
+/// far as the build can read it: `memory`, `sqlite`, `postgres` or `redis`.
+/// Otherwise the run time chooses it (`SKY_LIVE_STORE`; unset, the Sky.Spa
+/// backend opens `spa-sessions.db` in its data dir, spa_session_revocation.go).
+fn session_store_kind(db: &SkyDatabase, check_ids: &[ModuleId]) -> String {
+    for m in check_ids {
+        let src = db.module_parse(*m).syntax().text().to_string();
+        let Some(at) = src.find("withSessions") else {
+            continue;
+        };
+        let rest = src[at + "withSessions".len()..].trim_start();
+        let rest = rest.trim_start_matches('(').trim_start();
+        let word: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+            .collect();
+        let kind = match word.rsplit('.').next().unwrap_or("") {
+            "Memory" => "memory",
+            "SessionsSqlite" => "sqlite",
+            "SharedWithDatabase" => "postgres",
+            "Redis" => "redis",
+            _ => continue,
+        };
+        return kind.to_string();
+    }
+    "set at run time (SKY_LIVE_STORE; a SQLite file in the data dir when unset)".to_string()
+}
+
+/// The v0.33.0 trust gates (`crate::spa_trust`, docs/skyspa/auto-split.md §7):
+/// collect the facts the split derived, run the authorisation and taint
+/// gates, and write `sky-out/spa-trust.txt` beside the app's own project. An
+/// error lists every violation.
+#[allow(clippy::too_many_arguments)]
+/// v0.33.0 P3: the constructor and union names the entry module can write
+/// unqualified: its own unions, and each union an import exposes with
+/// `T(..)` or `exposing (..)` (the module must be one of the app's).
+fn entry_ctor_scope(db: &SkyDatabase, entry: ModuleId) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut add_unions = |m: ModuleId, only: Option<&BTreeSet<String>>| {
+        for d in db.module_parse(m).tree().decls() {
+            if !matches!(decl_kind(&d), DeclKind::Union) {
+                continue;
+            }
+            let Some(name) = decl_name(&d) else {
+                continue;
+            };
+            if only.is_some_and(|o| !o.contains(&name)) {
+                continue;
+            }
+            out.insert(name);
+            out.extend(union_variant_names(&d));
+        }
+    };
+    add_unions(entry, None);
+    let parse = db.module_parse(entry);
+    let src = parse.syntax().text().to_string();
+    for imp in collect_imports(&parse.tree(), &src) {
+        let Some(m) = db.module_by_name(&imp.module_path) else {
+            continue;
+        };
+        let Some((_, list)) = imp.text.split_once("exposing") else {
+            continue;
+        };
+        let list = list.trim();
+        let inner = list
+            .strip_prefix('(')
+            .and_then(|l| l.strip_suffix(')'))
+            .unwrap_or("");
+        if inner.trim() == ".." {
+            add_unions(m, None);
+            continue;
+        }
+        let open: BTreeSet<String> = inner
+            .split(',')
+            .filter_map(|item| {
+                item.trim()
+                    .strip_suffix("(..)")
+                    .map(|n| n.trim().to_string())
+            })
+            .collect();
+        if !open.is_empty() {
+            add_unions(m, Some(&open));
+        }
+    }
+    out
+}
+
+fn spa_trust_gate(
+    db: &SkyDatabase,
+    entry: ModuleId,
+    check_ids: &[ModuleId],
+    update_module: ModuleId,
+    upd_name: &str,
+    project_dir: &Path,
+    report: &SpaPartitionReport,
+    routes: &[spa_partition::ServerRoute],
+    shapes: &ProjectShapes,
+    signed: &[String],
+    warnings: &mut Vec<String>,
+) -> Result<crate::spa_signed::SignedPlan, String> {
+    use crate::spa_trust::{self, TrustArm, TrustGuard, TrustInput, TrustWriter};
+    let file = db.module_parse(entry).tree();
+    let synthesised = file
+        .decls()
+        .any(|d| decl_name(&d).as_deref() == Some("spaView_"));
+    let mut scratch_notes = Vec::new();
+    let session = session_field_names(
+        db,
+        entry,
+        update_module,
+        upd_name,
+        report,
+        shapes,
+        &mut scratch_notes,
+    )?;
+    // The declared session's own solved type (`user : Maybe User`). Compared
+    // as a whole type: the display name renders an expanded record as `any`,
+    // so `Maybe Product` and `Maybe User` would both read `Maybe any`.
+    let session_ty: Vec<&ty::Ty> = report
+        .model_fields
+        .iter()
+        .filter(|f| session.contains(&f.name))
+        .filter_map(|f| f.ty.as_deref())
+        .collect();
+    let identity_fields: BTreeSet<String> = report
+        .model_fields
+        .iter()
+        .filter(|f| {
+            f.ty.as_ref().is_some_and(|t| {
+                is_session_identity_ty(t, shapes) || session_ty.iter().any(|s| **s == **t)
+            })
+        })
+        .map(|f| f.name.clone())
+        .collect();
+    // A session field is read from the signed cookie only when the build
+    // signs it, which needs a server arm that writes it (`session_projection`
+    // above). A declared session that only client arms write rides every
+    // request like any other field, so it is not trusted here: its reads are
+    // checked as identity reads, and the declaration itself is an error
+    // (found by `sky fuzz --forge`, v0.33.0 P15b: the guard read a forged
+    // `user` from the request while the report said "signed cookie").
+    let declared = declared_session_field(db, entry)?;
+    let unsigned: Vec<String> = session
+        .iter()
+        .filter(|f| !signed.contains(f) && declared.as_deref() == Some(f.as_str()))
+        .cloned()
+        .collect();
+    let session: Vec<String> = session.into_iter().filter(|f| signed.contains(f)).collect();
+    let guard = match spa_partition::guard_readset(db, entry) {
+        spa_partition::GuardReads::NoGuard => TrustGuard::None,
+        spa_partition::GuardReads::Whole => TrustGuard::Whole,
+        spa_partition::GuardReads::Fields(f) => TrustGuard::Fields(f),
+    };
+    let arms: Vec<TrustArm> = routes
+        .iter()
+        .filter(|r| r.ctor != INIT_RPC)
+        .map(|r| TrustArm {
+            ctor: r.ctor.clone(),
+            reads_whole: r.io.reads_whole_model,
+            reads: r.io.read_fields.clone(),
+            msg_args: r.io.msg_args.clone(),
+            writes_whole: r.io.writes_whole_model,
+            writes: r.io.write_fields.clone(),
+            effects: r.effect_families.clone(),
+            session_state: r.session_state,
+        })
+        .collect();
+    let server_writers: Vec<TrustWriter> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .filter_map(|b| {
+            b.io.as_ref().map(|io| TrustWriter {
+                ctor: ctor_name(&b.msg).to_string(),
+                writes_whole: io.writes_whole_model,
+                writes: io.write_fields.clone(),
+                stores: None,
+            })
+        })
+        .collect();
+    // v0.33.0 P0 (gap 3): a CLIENT arm that stores a server value writes
+    // server data as surely as a server arm: the result arm of a server task
+    // (§19), a follow-up (§20), a continuation of the init RPC or of the SSR
+    // settle, and a push handler (§16). Before, only server branches counted,
+    // so a field loaded through a result arm and read back by a server arm
+    // passed the taint gate with a forged value.
+    let storers = trust_storers(report);
+    let mut writers = server_writers.clone();
+    for b in report.branches.iter().filter(|b| !b.server) {
+        let ctor = ctor_tail(ctor_name(&b.msg));
+        let Some(why) = storers.get(&ctor) else {
+            continue;
+        };
+        // A client arm whose write set is unknown writes any field.
+        let (writes_whole, writes) = match &b.client_io {
+            Some(io) => (io.writes_whole_model, io.write_fields.clone()),
+            None => (true, Vec::new()),
+        };
+        writers.push(TrustWriter {
+            ctor,
+            writes_whole,
+            writes,
+            stores: Some(why.clone()),
+        });
+    }
+    // Only a session the server reads is a hole: a declaration nothing on
+    // the server reads keeps the existing warning.
+    let unsigned: Vec<String> = unsigned
+        .into_iter()
+        .filter(|f| {
+            arms.iter()
+                .any(|a| a.reads_whole || a.reads.iter().any(|r| r == f))
+                || match &guard {
+                    TrustGuard::None => false,
+                    TrustGuard::Whole => true,
+                    TrustGuard::Fields(g) => g.contains(f),
+                }
+        })
+        .collect();
+    let mut class_input =
+        trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
+    class_input.promoted_now = report.promoted.clone();
+    // v0.33.0 P2: a server Msg nothing in the app builds is refused, and a
+    // client arm nothing builds never runs (so it is never promoted).
+    let built = spa_partition::constructed_anywhere(db, check_ids);
+    class_input.built = Some(built.keys().cloned().collect());
+    let promote = &report.promoted;
+    let outcome = spa_trust::check(&TrustInput {
+        synthesised,
+        arms,
+        writers,
+        model_fields: report.model_fields.iter().map(|f| f.name.clone()).collect(),
+        session,
+        identity_fields,
+        guard,
+        session_state: report
+            .session_state
+            .as_ref()
+            .map(|d| spa_trust::TrustSessionState {
+                type_name: d.type_name.clone(),
+                store: session_store_kind(db, check_ids),
+            }),
+        client_reads: report.client_model_use.as_ref().map(|u| u.reads.clone()),
+        client_writes: report.client_model_use.as_ref().map(|u| u.writes.clone()),
+    });
+    // The report goes to the app's own `sky-out/`: a synthesised entry is
+    // staged under `<app>/.skyapp/<target>/`.
+    let comps: Vec<_> = project_dir.components().collect();
+    let app_root = match comps
+        .iter()
+        .rposition(|c| c.as_os_str() == std::ffi::OsStr::new(".skyapp"))
+    {
+        Some(i) => comps[..i].iter().collect::<std::path::PathBuf>(),
+        None => project_dir.to_path_buf(),
+    };
+    let sky_out = app_root.join("sky-out");
+    // v0.33.0 P0: the design v2 input classes.
+    let classes = spa_trust::classify(&class_input);
+    // v0.33.0 P2: a client arm that computes a value a server arm reads runs
+    // on the server. One the server cannot run (it reaches a client effect)
+    // stays, and its value is checked as the request carries it.
+    let fresh: Vec<(String, String)> = classes
+        .promoted
+        .iter()
+        .filter(|(c, _)| !promote.contains_key(c))
+        .filter(|(c, _)| {
+            report.branches.iter().any(|b| {
+                !b.server && ctor_tail(ctor_name(&b.msg)) == *c && !b.reason.starts_with("client —")
+            })
+        })
+        .cloned()
+        .collect();
+    if !fresh.is_empty() {
+        return Err(format!(
+            "{SPA_PROMOTE}{}",
+            fresh
+                .iter()
+                .map(|(c, f)| format!("{c}={f}"))
+                .collect::<Vec<_>>()
+                .join(";")
+        ));
+    }
+    // v0.33.0 P1: the Signed fields the backend enforces (spa_signed.rs).
+    let off_wire: BTreeSet<String> = report
+        .model_fields
+        .iter()
+        .filter(|f| field_holds_secret(f))
+        .map(|f| f.name.clone())
+        .collect();
+    let entry_ctors = entry_ctor_scope(db, entry);
+    let mut signed_plan = crate::spa_signed::plan(
+        report,
+        &classes,
+        &crate::spa_signed::PlanFacts {
+            session: &class_input.session,
+            update_in_entry: update_module == entry,
+            off_wire: &off_wire,
+            entry_ctors: &entry_ctors,
+        },
+    );
+    signed_plan.unrendered = routes
+        .iter()
+        .filter(|r| r.ctor != INIT_RPC && !built.contains_key(&r.ctor))
+        .map(|r| r.ctor.clone())
+        .collect();
+    // v0.33.0 P2: the Msg arguments a membership witness checks.
+    signed_plan.members = crate::spa_signed::members(report, &classes, &signed_plan, &built);
+    signed_plan.literal_sets = crate::spa_signed::literal_sets(
+        report,
+        &classes,
+        &built,
+        &db.module_name(entry).to_string(),
+    );
+    // v0.33.0 P3: the server Msgs only a tick builds.
+    signed_plan.ticks = crate::spa_signed::ticks(report, &classes, &built);
+    if std::fs::create_dir_all(&sky_out).is_ok() {
+        let mut text = outcome.report.clone();
+        text.push_str(&spa_trust::render_classes(&class_input, &classes));
+        text.push_str(&signed_plan.render());
+        let _ = std::fs::write(sky_out.join("spa-trust.txt"), text);
+        let json = spa_trust::classes_json(&class_input, &classes);
+        if let Ok(s) = serde_json::to_string_pretty(&json) {
+            let _ = std::fs::write(sky_out.join("spa-trust.json"), s + "\n");
+        }
+    }
+    let mut outcome = outcome;
+    warnings.append(&mut outcome.warnings);
+    if synthesised {
+        for f in &unsigned {
+            warnings.push(format!(
+                "[W1104] `App.withSession \"{f}\"` names the session, but no server arm writes \
+                 `{f}`, so no signed cookie carries it and the server cannot vouch for it. The \
+                 server reads it as a value the user chose. Write `{f}` in a server arm (a \
+                 sign-in Msg that checks the user with the database or Std.Auth)"
+            ));
+        }
+    }
+    // A Msg argument the backend checks (a membership witness, a literal
+    // set), or one of a Msg the page never sends: the backend refuses that
+    // route with 400 (`[W1106]`), so it never accepts the value as sent.
+    let checked_args: BTreeSet<(String, usize)> = signed_plan
+        .members
+        .iter()
+        .map(|m| (m.ctor.clone(), m.pos))
+        .chain(
+            signed_plan
+                .literal_sets
+                .iter()
+                .map(|l| (l.ctor.clone(), l.pos)),
+        )
+        .chain(
+            classes
+                .args
+                .iter()
+                .filter(|a| signed_plan.unrendered.contains(&a.ctor))
+                .map(|a| (a.ctor.clone(), a.pos)),
+        )
+        .collect();
+    warnings.extend(spa_trust::class_warnings(
+        &class_input,
+        &classes,
+        &checked_args,
+    ));
+    warnings.extend(signed_plan.warnings());
+    Ok(signed_plan)
+}
+
+/// v0.33.0 P2: the client arms the trust classes promote, read from the
+/// analysis alone (the session is the declared one that a server arm writes).
+/// The gate computes the same classes with the full session projection; a
+/// promotion it finds that this missed restarts the generation
+/// (`SPA_PROMOTE`).
+fn early_promotions(
+    db: &SkyDatabase,
+    entry: ModuleId,
+    check_ids: &[ModuleId],
+    report: &SpaPartitionReport,
+) -> Vec<(String, String)> {
+    use crate::spa_trust::{TrustArm, TrustGuard, TrustWriter};
+    let internal: HashSet<String> = report.server_internal.iter().cloned().collect();
+    let Ok(routes) = spa_partition::server_routes(&report.branches, &internal) else {
+        return Vec::new();
+    };
+    let arms: Vec<TrustArm> = routes
+        .iter()
+        .filter(|r| r.ctor != INIT_RPC)
+        .map(|r| TrustArm {
+            ctor: r.ctor.clone(),
+            reads_whole: r.io.reads_whole_model,
+            reads: r.io.read_fields.clone(),
+            msg_args: r.io.msg_args.clone(),
+            writes_whole: r.io.writes_whole_model,
+            writes: r.io.write_fields.clone(),
+            effects: r.effect_families.clone(),
+            session_state: r.session_state,
+        })
+        .collect();
+    let server_writers: Vec<TrustWriter> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .filter_map(|b| {
+            b.io.as_ref().map(|io| TrustWriter {
+                ctor: ctor_name(&b.msg).to_string(),
+                writes_whole: io.writes_whole_model,
+                writes: io.write_fields.clone(),
+                stores: None,
+            })
+        })
+        .collect();
+    // The session the gate reads (`App.withSession`, else the model field of
+    // the declared type `Session`), so the two promote the same arms: a write
+    // to the session is never trusted (the backend takes it from the signed
+    // cookie), so it promotes nothing.
+    let upd_name = report
+        .update_name
+        .clone()
+        .unwrap_or_else(|| "update".to_string());
+    let update_module: ModuleId = report
+        .update_module_name
+        .as_deref()
+        .and_then(|n| db.module_by_name(n))
+        .filter(|m| check_ids.contains(m))
+        .unwrap_or(entry);
+    let shapes = build_project_shapes(
+        db,
+        check_ids,
+        &dependency_modules(db, check_ids),
+        db.module_name(entry),
+    );
+    let session: Vec<String> = session_field_names(
+        db,
+        entry,
+        update_module,
+        &upd_name,
+        report,
+        &shapes,
+        &mut Vec::new(),
+    )
+    .unwrap_or_default()
+    .into_iter()
+    // Signed into the cookie only when a server arm writes it (the gate's
+    // `signed` projection).
+    .filter(|f| {
+        server_writers
+            .iter()
+            .any(|w| w.writes_whole || w.writes.contains(f))
+    })
+    .collect();
+    let guard = match spa_partition::guard_readset(db, entry) {
+        spa_partition::GuardReads::NoGuard => TrustGuard::None,
+        spa_partition::GuardReads::Whole => TrustGuard::Whole,
+        spa_partition::GuardReads::Fields(f) => TrustGuard::Fields(f),
+    };
+    let storers = trust_storers(report);
+    let mut input = trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
+    input.built = Some(
+        spa_partition::constructed_anywhere(db, check_ids)
+            .into_keys()
+            .collect(),
+    );
+    crate::spa_trust::classify(&input)
+        .promoted
+        .into_iter()
+        .filter(|(c, _)| {
+            report.branches.iter().any(|b| {
+                !b.server && ctor_tail(ctor_name(&b.msg)) == *c && !b.reason.starts_with("client —")
+            })
+        })
+        .collect()
+}
+
+/// The last segment of a constructor name (`Msg.Saved` → `Saved`).
+fn ctor_tail(name: &str) -> String {
+    name.rsplit('.').next().unwrap_or(name).to_string()
+}
+
+/// v0.33.0 P0 (gap 3): the Msg constructors whose arguments are server values
+/// the runtime hands to the client, each with why. A client arm of one of
+/// them stores server data (see [`spa_trust::TrustWriter::stores`]).
+///
+/// * the result Msg of a server task (§19, `client_result`);
+/// * a follow-up Msg of a server arm (§20, `follow_up`), and any Msg a server
+///   arm's command dispatches (`settle.continuations`);
+/// * a Msg `init`'s command dispatches (the init RPC) or the `withRequest`
+///   hook dispatches (the SSR settle);
+/// * a Msg a topic push builds (§16, `Sub.subscribeTopic`'s handler).
+///
+/// A follow-up whose constructors the analysis could not read makes every
+/// client arm a storer (fail closed: it may be any Msg).
+fn trust_storers(report: &SpaPartitionReport) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut add = |c: &str, why: String| {
+        out.entry(ctor_tail(c)).or_insert(why);
+    };
+    for (root, rm) in &report.client_result {
+        add(
+            rm,
+            format!("receives the result of the server task of `{root}`"),
+        );
+    }
+    let server_heads: BTreeSet<String> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .map(|b| ctor_tail(ctor_name(&b.msg)))
+        .collect();
+    let mut unknown_follow: Vec<String> = Vec::new();
+    for fu in &report.follow_up {
+        match &fu.ctors {
+            Some(cs) => {
+                for c in cs {
+                    add(
+                        c,
+                        format!("is a follow-up of the server arm `{}`", fu.branch),
+                    );
+                }
+            }
+            None => unknown_follow.push(fu.branch.clone()),
+        }
+    }
+    for (head, conts) in &report.settle.continuations {
+        if !server_heads.contains(&ctor_tail(head)) {
+            continue;
+        }
+        for c in conts.iter().flatten() {
+            add(
+                c,
+                format!("is dispatched by the server arm `{head}`'s command"),
+            );
+        }
+    }
+    for c in report.settle.init_continuations.iter().flatten() {
+        add(c, "is dispatched by `init`'s command (the init RPC)".into());
+    }
+    for c in report.settle.request_continuations.iter().flatten() {
+        add(
+            c,
+            "is dispatched by the `withRequest` hook (the SSR settle)".into(),
+        );
+    }
+    for (c, sites) in &report.provenance.sites {
+        let pushed = sites.iter().flatten().any(|v| {
+            v.roots.contains(&crate::spa_trust::Root::Event(
+                crate::spa_trust::EventKind::Push,
+            ))
+        });
+        if pushed {
+            add(c, "receives a value a server pushed on a topic".into());
+        }
+    }
+    for branch in unknown_follow {
+        // The follow-up Msgs could not be read: every Msg the arm's body
+        // builds may be one. If the pass could not read the arm, any Msg may.
+        let built: Option<BTreeSet<String>> = report
+            .provenance
+            .arms
+            .iter()
+            .filter(|a| a.server && a.ctor == ctor_tail(&branch))
+            .map(|a| Some(a.built.clone()))
+            .reduce(|x, y| match (x, y) {
+                (Some(mut x), Some(y)) => {
+                    x.extend(y);
+                    Some(x)
+                }
+                _ => None,
+            })
+            .flatten();
+        for b in report.branches.iter().filter(|b| !b.server) {
+            let c = ctor_tail(ctor_name(&b.msg));
+            if built.as_ref().is_none_or(|s| s.contains(&c)) {
+                add(
+                    &c,
+                    format!(
+                        "may be a follow-up of the server arm `{branch}` (its follow-up Msgs \
+                         could not be read)"
+                    ),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// v0.33.0 P0: the classifier input of the trust report's input classes.
+fn trust_class_input(
+    report: &SpaPartitionReport,
+    routes: &[crate::spa_trust::TrustArm],
+    guard: &crate::spa_trust::TrustGuard,
+    session: &[String],
+    server_writers: &[crate::spa_trust::TrustWriter],
+    storers: &BTreeMap<String, String>,
+) -> crate::spa_trust::ClassInput {
+    let p = &report.provenance;
+    let model_names: BTreeSet<String> =
+        report.model_fields.iter().map(|f| f.name.clone()).collect();
+    // v0.33.0 P2: a whole-model read narrows to the model fields the arm (and
+    // the app helpers it calls) name, for the classes only: an arm that hands
+    // `model` to a helper reads what the helper reads.
+    let narrow = |names: Option<&BTreeSet<String>>| -> Option<Vec<String>> {
+        names.map(|n| n.intersection(&model_names).cloned().collect())
+    };
+    let arms = p
+        .arms
+        .iter()
+        .map(|a| {
+            let io = report
+                .branches
+                .iter()
+                .find(|b| b.arm.as_ref().is_some_and(|s| s.index == a.index))
+                .and_then(|b| b.client_io.as_ref());
+            let whole = io.is_none_or(|io| io.reads_whole_model);
+            let (reads_whole, reads) = match (whole, narrow(a.names.as_ref())) {
+                (true, Some(n)) => (false, n),
+                _ => (
+                    whole,
+                    io.map(|io| io.read_fields.clone()).unwrap_or_default(),
+                ),
+            };
+            crate::spa_trust::ClassArm {
+                ctor: a.ctor.clone(),
+                server: a.server,
+                opaque: a.opaque.clone(),
+                fields: a.fields.clone(),
+                reads_whole,
+                reads,
+                arg_names: a.arg_names.clone(),
+            }
+        })
+        .collect();
+    let routes: Vec<crate::spa_trust::TrustArm> = routes
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            if r.reads_whole {
+                let mut all: Option<BTreeSet<String>> = Some(BTreeSet::new());
+                let mut any = false;
+                for a in p.arms.iter().filter(|a| a.server && a.ctor == r.ctor) {
+                    any = true;
+                    match (&mut all, &a.names) {
+                        (Some(acc), Some(n)) => acc.extend(n.iter().cloned()),
+                        _ => all = None,
+                    }
+                }
+                if let (true, Some(n)) = (any, narrow(all.as_ref())) {
+                    r.reads_whole = false;
+                    r.reads = n;
+                }
+            }
+            r
+        })
+        .collect();
+    let server_heads: BTreeSet<String> = report
+        .branches
+        .iter()
+        .filter(|b| b.server)
+        .map(|b| ctor_tail(ctor_name(&b.msg)))
+        .collect();
+    let mut client_effect: BTreeMap<String, String> = BTreeMap::new();
+    for (head, conts) in &report.settle.continuations {
+        if server_heads.contains(&ctor_tail(head)) {
+            continue;
+        }
+        for c in conts.iter().flatten() {
+            client_effect.insert(
+                ctor_tail(c),
+                format!("is the result of a client effect of `{head}`"),
+            );
+        }
+    }
+    let hold_today: BTreeSet<String> = report
+        .branches
+        .iter()
+        .filter(|b| {
+            b.server
+                && (!b.own_model_client || report.chaining_branches.iter().any(|c| c == &b.msg))
+        })
+        .map(|b| ctor_tail(ctor_name(&b.msg)))
+        .collect();
+    crate::spa_trust::ClassInput {
+        model_fields: report.model_fields.iter().map(|f| f.name.clone()).collect(),
+        session: session.to_vec(),
+        routes,
+        guard: Some(guard.clone()),
+        server_writers: server_writers.to_vec(),
+        arms,
+        sites: p.sites.clone(),
+        arity: p.arity.clone(),
+        covers: p.covers.clone(),
+        storers: storers.clone(),
+        promoted_now: BTreeMap::new(),
+        nav: report
+            .settle
+            .nav_ctors
+            .iter()
+            .flatten()
+            .map(|c| ctor_tail(c))
+            .collect(),
+        client_effect,
+        hold_today,
+        read: p.read,
+        built: None,
     }
 }

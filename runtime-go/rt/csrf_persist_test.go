@@ -73,6 +73,9 @@ func TestCsrfCookieMaxAgeOutlivesShortIdleTTL(t *testing.T) {
 // TRACK once the floor no longer masks them.
 func TestCsrfCookieDerivesFromResolvedSessionTTL(t *testing.T) {
 	name := skyEnvName("LIVE_TTL")
+	// No host app's Live.withTtl left behind by another test.
+	recordHostSessionTTLBuilder("")
+	t.Cleanup(func() { recordHostSessionTTLBuilder("") })
 
 	// Case A — LIVE_TTL unset: the CSRF cookie derives its TTL from the session
 	// default (30m), NOT a second 30-day default. This is the mutation-catcher.
@@ -102,15 +105,18 @@ func TestCsrfCookieDerivesFromResolvedSessionTTL(t *testing.T) {
 		os.Unsetenv(name)
 	}
 
-	// Case B — an operator sets SKY_LIVE_TTL longer than the sliding floor. The
-	// CSRF cookie must then key to that SAME resolved TTL as the session, above
-	// the floor — proving the window TRACKS the session rather than pinning to a
-	// fixed default. 1000h (~41d) exceeds the 30-day floor, so the two must equal
+	// Case B — the project sets a TTL longer than the sliding floor
+	// (`[live] ttl = "1000h"`, seeded like the compiler's default; since
+	// v0.33.0 an operator's SKY_LIVE_TTL may only shorten it). The CSRF cookie
+	// must then key to that SAME resolved TTL as the session, above the floor —
+	// proving the window TRACKS the session rather than pinning to a fixed
+	// default. 1000h (~41d) exceeds the 30-day floor, so the two must equal
 	// 1000h in seconds, NOT the 30-day floor.
-	t.Setenv(name, "1000h")
+	withCleanEnv(t, "LIVE_TTL")
+	SetSkyDefault("LIVE_TTL", "1000h")
 	sessionTTL := resolveSessionTTL()
 	if sessionTTL != 1000*time.Hour {
-		t.Fatalf("operator SKY_LIVE_TTL=1000h must win: resolveSessionTTL()=%v", sessionTTL)
+		t.Fatalf("[live] ttl = 1000h must win: resolveSessionTTL()=%v", sessionTTL)
 	}
 	if got, want := csrfCookieMaxAgeSeconds(), slidingCookieMaxAgeSeconds(sessionTTL); got != want {
 		t.Fatalf("with SKY_LIVE_TTL=1000h the CSRF Max-Age=%d must equal the session's %d (tracking, not 30 days)", got, want)

@@ -115,6 +115,73 @@ When the user asks for a page language or a right-to-left layout, set it with
 root view element: assistive technology and browser translation do not read
 it as the document language. See AGENTS.md "Document language".
 
+### Security settings are builders in code
+
+When the user asks for a body limit, a trusted proxy, HSTS, a CSP or who may
+frame the app, add the `Std.App` builder: `withMaxBody`, `withMaxUpload`,
+`withTrustedProxies` / `withTrustedProxyHops`, `withHsts` (`Std.Hsts`),
+`withCsp` (`Std.Csp`), `withFrameAncestors`, `withEventRate`,
+`withMaxSessions`, `withRecursionLimit`, `withPublicEgress` (refuse private
+addresses for every outbound request), `withServerTimeouts { readHeader,
+read, write, idle }` (milliseconds, for a handler that needs a longer
+timeout), and for a `web:app` server `withSession`. An env var may only make
+a setting stricter: `SKY_HTTP_*_TIMEOUT` may only shorten a timeout, and
+`SKY_TRUSTED_PROXIES` / `SKY_TRUSTED_PROXY_HOPS` only narrow the proxies the
+code names (alone they are refused), and `SKY_LIVE_TTL`, `SKY_LIVE_IDLE_EVICT`
+and `SKY_HTTP_CLIENT_TIMEOUT` may only shorten. A longer session is the
+`ttl` field of `App.withConfig (WebConfig …)`; a longer outbound timeout is `Http.withTimeout`. Do not look for a
+`sky.toml` key: there is none. Do not add `withRpcErrorDetail` to a production
+build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
+Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".
+In production every shared secret (`SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN`,
+`SKY_CONSOLE_HUB_TOKEN`, …) must be 32 bytes or more (`openssl rand -hex 32`),
+or the app refuses to start.
+
+The rule is code first: a `withX` builder sets a security value, and an
+environment variable is a fallback that may only lower a limit or turn a check
+on. A weaker setting (`Csp.off`, `Hsts.off`, `Sky.Config.withCsrf False`,
+`Http.allowPrivate`, `crossSitePost`, a higher limit) is code only. Do not
+tell the user to set an env var to switch a check off: it is ignored.
+
+A `web:app` build needs no trust builder. The backend refuses what the page
+could not have sent (a forged server value, an id in no element of a list it
+sent, a literal the view never sends, a Msg nothing builds), and a client arm
+that computes a value a server arm reads runs on the server. What the build
+cannot check is a warning (`[W1100]`–`[W1108]`): read each one. Check who may
+run an arm (the session, a role) in the arm or with `App.withGuard`, as on
+Sky.Live. Do not write `App.withPublicRpc` or `App.withClientInput`: they are
+deprecated and do nothing (`[W1105]`). Write the
+session in a server arm (a sign-in checked on the server): a session set only
+in the browser is refused. Read `sky-out/spa-trust.txt` to see what each Msg
+trusts.
+
+Every model field of a `web:app` app reaches the browser. When the user has
+data that must stay on the server (a server-side price, a token of another
+service, a score), do not put it in the model: declare one record with
+`App.withSessionState (Session.state codec fresh)` and use `Session.get` /
+`Session.update` in server arms, mapping the result to what the page shows
+(`Task.map summary`). The state type in the model, a `Msg` or a topic is
+`[E2020]`, and a `Secret` or a key in a server-rendered model stops the build.
+See `docs/skyspa/session-state.md`.
+
+A password, API key, token, signing key or other credential is a `Secret`, never
+a `String`, from where it enters (`Secret.fromEnv`, `Cli.readPassword`,
+`Native.secureGet`, or `Secret.fromString` at the server boundary) to the
+stdlib call that uses it. `Secret.reveal` only at the one call that needs the
+text. Since v0.33.0 the stdlib takes every password and token as a `Secret`
+(`Std.Auth`, `Jwt.decode`, `Middleware.withBasicAuth`, `Std.Email`): a
+`Ui.form` field stays a `String`, so write
+`Auth.login db form.email (Secret.fromString form.password)` in the server arm.
+Hash passwords with `Std.Auth`, store a session token as its SHA-256, and seal
+other stored secrets with `Crypto.xchachaSeal`. Keep personal data out of logs.
+
+For data from outside, use the safe path: `Http.publicOnly` (or
+`App.withPublicEgress` for every request) for a URL a user gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
+signature covers, `Csv.encodeSafe` for a spreadsheet export,
+`Db.insertRowOnly` / `Db.updateByIdOnly` for request data, and `Crypto.constantTimeEqual` for two
+secrets (`==` on a `Secret` is `[E2018]`). Run `sky audit` before a release.
+A `case` must cover nested shapes: `[E3001]` shows the missing value.
+
 ### A slow build in CI is usually a cold cache
 
 When a CI build of this project is slow, check the cache first, not the code:
@@ -217,6 +284,16 @@ decoder rejects (it used to return the default). Run `sky test` and exercise
 each JSON input once after the upgrade. Where a lenient fallback is intended,
 write it out (`Decode.oneOf [ dec, Decode.succeed default ]`); do not loosen a
 decoder only to make a test pass. See AGENTS.md "JSON decoding is strict".
+
+### After an upgrade to v0.33.0, wrap passwords and tokens in a Secret
+
+v0.33.0 is a security release with breaking changes. Every password and token
+argument of `Std.Auth`, `Jwt.decode`, `Middleware.withBasicAuth` and
+`Std.Email` is a `Secret`: a `String` there is `[E2001]`. A `Ui.form` field
+stays a `String`, so wrap it in the server arm:
+`Auth.login db form.email (Secret.fromString form.password)`. A Sky.Spa app
+needs no trust builder: `App.withPublicRpc` / `App.withClientInput` are
+deprecated no-ops. `docs/migration/v0.33.md` lists every change.
 
 ### After an upgrade to v0.32.0, write effect chains with bind lines
 
@@ -348,8 +425,9 @@ make a test pass.
   its POST.
 - Telemetry records route templates, no query string and an anonymised client
   IP by default. Name the query keys it may keep with
-  `Config.withTelemetryQueryKeys [ "page" ]`. `SKY_TELEMETRY_URL` and
-  `SKY_TELEMETRY_CLIENT_IP` widen it.
+  `Config.withTelemetryQueryKeys [ "page" ]`; widen paths or client IPs with
+  `Config.withTelemetryUrl Config.UrlPath` / `Config.withTelemetryClientIp
+  Config.IpFull`. Code only: `SKY_TELEMETRY_*` may only narrow them.
 - `Store.defaultWith`, `defaultNow`, `touchOnUpdate`, `default*` and
   `generated` may name an external column (one the table has and the codec
   does not carry, such as `created_at`). The Store writes it and never
@@ -417,6 +495,14 @@ cells and use `ListFromRange`. A `Docx` link must be http, https, mailto or an
 internal `#anchor`. Bound a read of an upload with `readWith` and `Limits`
 that fit the files you expect.
 
+Int arithmetic is checked: `+`, `-`, `*`, `^` or negation past the 64-bit
+range fails as `NumericOverflow`. Use `Math.wrapAdd` / `wrapSub` / `wrapMul` /
+`wrapNegate` for a hash or a seed.
 Decimal places and computed exponents range from -100000 to 100000. Values
 outside this range fail as `NumericOverflow`. `Money.allocate` takes 1 to
 10000000 parts. Fewer parts fail as `DivisionByZero`, more as `NumericOverflow`.
+A recursion that uses more stack than its budget (min(448 MiB, GOMEMLIMIT /
+4)) fails as `RecursionLimit` (a 500 in a server, exit 1 in a CLI). This holds
+for a non-tail call, a recursion through a callback (`List.map render
+children`) and a walk of a deep value (`==`, `Json.encode`, a view render). Use
+an accumulator, a fold or `Task.loop` for deep data.

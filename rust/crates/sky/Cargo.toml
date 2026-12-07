@@ -1,6 +1,7 @@
 [package]
 name = "sky"
 version.workspace = true
+publish.workspace = true
 edition = "2021"
 
 [lints]
@@ -15,6 +16,8 @@ project = { path = "../project" }
 fmt = { path = "../fmt" }
 testrunner = { path = "../testrunner" }
 sky-lsp = { path = "../sky-lsp" }
+# `--check-budget` sets the checker step budget (`ty::set_step_budget`).
+ty = { path = "../ty" }
 notify = "8"
 # In-process brotli for the web bundle's `.br` (src/precompress.rs): its
 # parallel encoder writes quality-11 output at about a third of the time of the
@@ -26,8 +29,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 base = { path = "../base" }
-# `spa_split_front_end_memory` reads the type layer's work counters.
-ty = { path = "../ty" }
 # `spa_split_front_end_memory` reads the lowering-mode counters.
 lower = { path = "../lower" }
 # `db_cluster_flow` reads back ~/.sky/clusters.json to assert what `sky db start`

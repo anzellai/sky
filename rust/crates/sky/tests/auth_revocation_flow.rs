@@ -79,6 +79,7 @@ import Std.Cmd as Cmd
 import Std.Sub as Sub
 import Std.Live as Live exposing (app, config, route, api, withRevocation, bindSessionUser)
 import Std.Auth as Auth
+import Sky.Core.Secret as Secret
 import Std.Db as Db
 import Sky.Http.Server as Server
 import Sky.Http.Server exposing (Request, Response)
@@ -134,7 +135,7 @@ view _model =
 
 setup : Request -> Task Error Response
 setup _req =
-    Auth.register conn "u@x.y" "correct-horse-battery"
+    Auth.register conn "u@x.y" (Secret.unsafeFromString "correct-horse-battery")
         |> Task.andThen (\uid -> Task.succeed (Server.text (String.fromInt uid)))
         |> Task.onError (\_ -> Task.succeed (Server.text "exists"))
 

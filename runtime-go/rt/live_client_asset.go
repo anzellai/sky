@@ -524,6 +524,16 @@ function __skyPlaceholderUncontrolled(placeholder) {
   return true;
 }
 
+// __skyCssStr — a value placed inside a quoted CSS attribute selector
+// ([sky-id="…"]). CSS.escape where the browser has it; otherwise escape the
+// backslash and the quote (a trailing \ must not escape the closing quote)
+// and write line breaks as hex escapes.
+function __skyCssStr(v) {
+  v = String(v);
+  if (typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function") return CSS.escape(v);
+  return v.replace(/["\\]/g, "\\$&").replace(/[\n\r\f]/g, function (c) { return "\\" + c.charCodeAt(0).toString(16) + " "; });
+}
+
 // __skyFindPlaceholder — locate a live input's slot in the new tree.
 // Prefer sky-id (structurally stable + uniquely keyed). Fall back to
 // tag+name only when the live element has no sky-id AND the new tree
@@ -532,13 +542,13 @@ function __skyPlaceholderUncontrolled(placeholder) {
 function __skyFindPlaceholder(tmp, live) {
   var sid = live.getAttribute && live.getAttribute("sky-id");
   if (sid) {
-    var bySid = tmp.querySelector('[sky-id="' + sid.replace(/"/g, '\\"') + '"]');
+    var bySid = tmp.querySelector('[sky-id="' + __skyCssStr(sid) + '"]');
     if (bySid) return bySid;
   }
   var name = live.getAttribute && live.getAttribute("name");
   if (!name) return null;
   var tag = live.tagName.toLowerCase();
-  var matches = tmp.querySelectorAll(tag + '[name="' + name.replace(/"/g, '\\"') + '"]');
+  var matches = tmp.querySelectorAll(tag + '[name="' + __skyCssStr(name) + '"]');
   if (matches.length === 1) return matches[0];
   return null;
 }
@@ -1551,7 +1561,7 @@ function __skyApplyPatches(patches) {
   for (var i = 0; i < patches.length; i++) {
     var p = patches[i];
     if (__skyHeld && __skyHeldTakes(p)) continue;
-    var el = document.querySelector('[sky-id="' + p.id.replace(/"/g, '\\"') + '"]');
+    var el = document.querySelector('[sky-id="' + __skyCssStr(p.id) + '"]');
     if (el && openSel && (el === openSel.el || el.contains(openSel.el) || openSel.el.contains(el))) {
       __skyHold(p, openSel.el);
       continue;

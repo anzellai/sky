@@ -162,7 +162,7 @@ func Sub_subscribeWebSocket(socketID, kindArg, toMsg any) SkySub {
 	return subT{
 		kind:     "subscribeWebSocket",
 		socketID: asInt64(socketID),
-		wsKind:   fmt.Sprintf("%v", kindArg),
+		wsKind:   fmt.Sprintf("%v", stackShallow(kindArg)),
 		toMsg:    toMsg,
 	}
 }

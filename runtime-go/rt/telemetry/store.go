@@ -33,6 +33,7 @@
 package telemetry
 
 import (
+	"sky-app/rt/stackhi"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,7 +95,7 @@ type Store struct {
 	startedAt time.Time
 
 	// Optional write-through persistence to SQLite (console.db).
-	// Enabled when SKY_CONSOLE_DB_PATH is set — SkyDeploy injects it
+	// Enabled when SKY_CONSOLE_DB_PATH is set — a private deploy platform injects it
 	// on Pro+ tenants.  Nil = in-RAM only.  See persist.go.
 	persistMu           sync.RWMutex
 	persist             *persistence
@@ -142,6 +143,7 @@ var (
 // first call. Tests that want isolation use `NewStore()` directly
 // and inject it via the relevant middleware constructor.
 func Default() *Store {
+	stackhi.Guard()
 	defaultStoreOnce.Do(func() {
 		defaultStore = NewStore()
 	})
@@ -408,7 +410,7 @@ func (s *Store) Observe(name string, labels map[string]string, v float64) {
 		ns := float64FromBits(old) + v
 		if ser.sumBits.CompareAndSwap(old, bitsFromFloat64(ns)) {
 			// Enqueue the raw observation. By DEFAULT the flusher persists
-			// it verbatim (full precision) — the out-of-repo SkyDeploy
+			// it verbatim (full precision) — the out-of-repo deploy platform
 			// console rebuilds histograms from per-observation rows. Only
 			// when SKY_TELEMETRY_HISTOGRAM_AGGREGATION_WINDOW is set does the
 			// flusher instead coalesce this series into cumulative bucket
@@ -575,6 +577,7 @@ type MetricSample struct {
 // Returns sorted by (name, labels) for deterministic exposition —
 // makes Prometheus diffing on the scraper side stable.
 func (s *Store) Snapshot() []MetricSample {
+	stackhi.Guard()
 	s.metricsMu.RLock()
 	defer s.metricsMu.RUnlock()
 	out := make([]MetricSample, 0, len(s.counters)+len(s.gauges)+len(s.hists))

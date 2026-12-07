@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/perfbench
+BASE=<scratch>/perfbench
 for rep in 1 2 3; do
   o="$BASE/runs/cpuprof/closed-r$rep"; rm -rf "$o"
   MODE=cpu TARGET=sky N=50 THINK=0 DUR=45s RAMP=3s WARMUP=3s GOMAXPROCS_SET=1 \

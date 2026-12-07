@@ -70,5 +70,5 @@ why the category was filed as irreducible.
   `AGENTS.md` and the unpushed sky-lang.org blog post are **downstream of the
   perf work** and still quote figures the profiling falsified. They must not
   ship until the codegen result settles.
-- Host: 16 GB, hard-killed once today by concurrent builds. One heavy job at a
+- Host: one heavy job at a
   time. `mem-guard.sh` runs detached (ppid 1) and survives a session restart.

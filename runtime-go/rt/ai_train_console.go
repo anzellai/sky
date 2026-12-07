@@ -197,6 +197,7 @@ func aiFailureCode(msg string) string {
 
 // aiTrainConsoleRuns lists the panel's training runs, newest first.
 func aiTrainConsoleRuns() []aiTrainRun {
+	StackGuard()
 	dirs := map[string]bool{}
 	aiTrainSeen.Lock()
 	for d := range aiTrainSeen.dirs {

@@ -43,6 +43,7 @@ import Sky.Core.Task as Task
 import Sky.Core.Time as Time
 import Sky.Core.Http as Http
 import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Secret as Secret exposing (Secret)
 import Sky.Http.Server as Server
 import Sky.Http.Server exposing (Request, Response)
 import Sky.Http.Server.Stream as Stream
@@ -51,7 +52,8 @@ import Sky.Http.RateLimit as RateLimit
 import Std.Cache as Cache
 import Std.Csv as Csv
 import Std.Log as Log
-import Std.PubSub as PubSub
+import Std.Codec as Codec
+import Std.PubSub as PubSub exposing (TopicFamily)
 import Std.Trace as Trace
 import Config exposing (Config)
 import Tokens
@@ -251,7 +253,7 @@ me cfg req =
             nowSeconds () |> Task.andThen (\now -> meVerified cfg now token)
 
 
-meVerified : Config -> Int -> String -> Task Error Response
+meVerified : Config -> Int -> Secret -> Task Error Response
 meVerified cfg now token =
     case Tokens.verify cfg.jwtSecret now token of
 
@@ -280,7 +282,7 @@ unauthorized reason =
 adminToken : Config -> String -> Request -> Task Error Response
 adminToken cfg passwordHash req =
     let
-        candidate = String.trim req.body
+        candidate = Secret.fromString (String.trim req.body)
     in
         case Tokens.checkAdminPassword candidate passwordHash of
 
@@ -522,16 +524,26 @@ importFromFile path =
 -- `Sky.Http.Server` binary like Relay is.  Both the success and the
 -- documented-failure arms are live here; the endpoint reports which
 -- one it took rather than pretending the publish landed.
+--
+-- The topic comes from the request, so it is a member of a typed topic
+-- family (`relay:<topic>` on the broker, a `String` payload): a topic computed
+-- at run time is refused by the string API (`[E2019]`).
+relayTopics : TopicFamily String
+relayTopics =
+    PubSub.topicFamily "relay" Codec.string
+
+
 broadcast : Request -> Task Error Response
 broadcast req =
     let
         topic =
             Maybe.withDefault "relay.events" (Server.queryParam "topic" req)
+        typed = PubSub.topicOf topic relayTopics
         payload = String.trim req.body
     in
         (let
-            n <- PubSub.publish topic payload
-            m <- PubSub.publishNoEcho topic payload
+            n <- PubSub.publishTo typed payload
+            m <- PubSub.publishToNoEcho typed payload
         in
             broadcastOk topic (n + m))
             |> Task.onError (\e -> broadcastUnavailable topic e)

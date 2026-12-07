@@ -642,12 +642,14 @@ jwtClaimSet =
 
 jwtHsToken : Result Error String
 jwtHsToken =
-    Jwt.encode (Jwt.hs256 (Secret.unsafeFromString "topsecret")) jwtClaimSet
+    Jwt.encode
+        (Jwt.hs256 (Secret.unsafeFromString "topsecret-hs256-key-of-32-bytes!"))
+        jwtClaimSet
 
 
 jwtDecodeOk : Secret -> Int -> String -> Bool
 jwtDecodeOk secret now tok =
-    case Jwt.decode (Jwt.hs256 secret) now tok of
+    case Jwt.decode (Jwt.hs256 secret) now (Secret.fromString tok) of
 
         Ok _ ->
             True
@@ -717,7 +719,8 @@ jwtSuite =
                       Ok tok ->
                           Test.isTrue
                               (jwtDecodeOk
-                                  (Secret.unsafeFromString "topsecret")
+                                  (Secret.unsafeFromString
+                                      "topsecret-hs256-key-of-32-bytes!")
                                   1000
                                   tok)
 
@@ -731,7 +734,8 @@ jwtSuite =
                       Ok tok ->
                           Test.isFalse
                               (jwtDecodeOk
-                                  (Secret.unsafeFromString "wrong-key")
+                                  (Secret.unsafeFromString
+                                      "wrong-key-hs256-key-of-32-bytes!")
                                   1000
                                   tok)
 
@@ -745,7 +749,8 @@ jwtSuite =
                       Ok tok ->
                           Test.isFalse
                               (jwtDecodeOk
-                                  (Secret.unsafeFromString "topsecret")
+                                  (Secret.unsafeFromString
+                                      "topsecret-hs256-key-of-32-bytes!")
                                   99999999999
                                   tok)
 

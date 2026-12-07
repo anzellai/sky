@@ -33,7 +33,7 @@ rm -rf sky-out .skycache .skydeps   # clean slate
 sky build src/Main.sky
 SKY_LIVE_PORT=8034 \
 SKY_CONSOLE_AUTH=token \
-SKY_CONSOLE_TOKEN=local-dev-token \
+SKY_CONSOLE_TOKEN=local-dev-token-at-least-32-bytes-long \
 SKY_CONSOLE_TOKEN_SECRET=$(openssl rand -hex 32) \
   ./sky-out/app
 ```

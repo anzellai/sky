@@ -19,6 +19,7 @@ var bridgeSeq int
 // MUST be called from a perform goroutine so the block yields to the browser
 // event loop that settles the Promise — same contract as fetchBlocking.
 func blockOnJsPromise(promise js.Value, onResolve func(a []js.Value) SkyResult[any, any]) SkyResult[any, any] {
+	StackGuard()
 	if !promise.Truthy() || promise.Type() != js.TypeObject {
 		return Err[any, any](ErrFfi("native: call did not return a promise"))
 	}
@@ -29,11 +30,13 @@ func blockOnJsPromise(promise js.Value, onResolve func(a []js.Value) SkyResult[a
 		onErr.Release()
 	}
 	onOk = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		ch <- onResolve(a)
 		cleanup()
 		return nil
 	})
 	onErr = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		msg := "native call rejected"
 		if len(a) > 0 && a[0].Truthy() {
 			if m := a[0].Get("message"); m.Truthy() {
@@ -70,7 +73,7 @@ func nativeInt(v any) int {
 func safeJsCall(recv js.Value, method string, args ...any) (res js.Value, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("%v", r)
+			err = fmt.Errorf("%v", stackShallow(r))
 		}
 	}()
 	res = recv.Call(method, args...)
@@ -85,6 +88,7 @@ func safeJsCall(recv js.Value, method string, args ...any) (res js.Value, err er
 // they fill, release them, return the settled Sky Result.
 func Native_geolocation(_ any) any {
 	return func() any {
+		StackGuard()
 		nav := js.Global().Get("navigator")
 		if !nav.Truthy() {
 			return Err[any, any](ErrNetwork("geolocation: no navigator"))
@@ -100,6 +104,7 @@ func Native_geolocation(_ any) any {
 			onErr.Release()
 		}
 		onOk = js.FuncOf(func(this js.Value, a []js.Value) any {
+			StackGuard()
 			c := a[0].Get("coords")
 			ch <- Ok[any, any](NativeCoords{
 				Lat:      c.Get("latitude").Float(),
@@ -110,6 +115,7 @@ func Native_geolocation(_ any) any {
 			return nil
 		})
 		onErr = js.FuncOf(func(this js.Value, a []js.Value) any {
+			StackGuard()
 			msg := "geolocation request failed"
 			if len(a) > 0 && a[0].Truthy() {
 				if m := a[0].Get("message"); m.Truthy() {
@@ -129,7 +135,7 @@ func Native_geolocation(_ any) any {
 // (`String -> Task Error ()`). It writes the text via navigator.clipboard and
 // blocks until the write settles.
 func Native_clipboardWrite(text any) any {
-	s := fmt.Sprintf("%v", text)
+	s := fmt.Sprintf("%v", stackShallow(text))
 	return func() any {
 		clip := js.Global().Get("navigator").Get("clipboard")
 		if !clip.Truthy() {
@@ -209,8 +215,8 @@ func Native_share(content any) any {
 // (`String -> String -> Task Error ()`). Writes to localStorage; a quota /
 // private-mode throw becomes Err (via safeJsCall), never a crash.
 func Native_storageSet(key any, val any) any {
-	k := fmt.Sprintf("%v", key)
-	v := fmt.Sprintf("%v", val)
+	k := fmt.Sprintf("%v", stackShallow(key))
+	v := fmt.Sprintf("%v", stackShallow(val))
 	return func() any {
 		ls := js.Global().Get("localStorage")
 		if !ls.Truthy() {
@@ -227,7 +233,7 @@ func Native_storageSet(key any, val any) any {
 // (`String -> Task Error (Maybe String)`). A missing key is Ok(Nothing), NOT an
 // error; only a storage failure is Err.
 func Native_storageGet(key any) any {
-	k := fmt.Sprintf("%v", key)
+	k := fmt.Sprintf("%v", stackShallow(key))
 	return func() any {
 		ls := js.Global().Get("localStorage")
 		if !ls.Truthy() {
@@ -248,7 +254,7 @@ func Native_storageGet(key any) any {
 // Native_storageRemove is the Std.Native.storageRemove kernel
 // (`String -> Task Error ()`). Removing an absent key is a no-op Ok.
 func Native_storageRemove(key any) any {
-	k := fmt.Sprintf("%v", key)
+	k := fmt.Sprintf("%v", stackShallow(key))
 	return func() any {
 		ls := js.Global().Get("localStorage")
 		if !ls.Truthy() {
@@ -289,7 +295,7 @@ func Native_language(_ any) any {
 
 // Native_setTitle is the Std.Native.setTitle kernel (`String -> Task Error ()`).
 func Native_setTitle(title any) any {
-	t := fmt.Sprintf("%v", title)
+	t := fmt.Sprintf("%v", stackShallow(title))
 	return func() any {
 		doc := js.Global().Get("document")
 		if !doc.Truthy() {
@@ -321,7 +327,7 @@ func Native_prefersDarkMode(_ any) any {
 // opens the URL in a new tab / the system browser. A suppressed popup (null
 // return) is Err.
 func Native_openUrl(url any) any {
-	u := fmt.Sprintf("%v", url)
+	u := fmt.Sprintf("%v", stackShallow(url))
 	return func() any {
 		win := js.Global()
 		if win.Get("open").Type() != js.TypeFunction {
@@ -346,9 +352,10 @@ func Native_openUrl(url any) any {
 // answered the notification prompt. In a browser, and in the desktop window,
 // it uses the Web Notification API (webNotify).
 func Native_notify(title any, body any) any {
-	t := fmt.Sprintf("%v", title)
-	b := fmt.Sprintf("%v", body)
+	t := fmt.Sprintf("%v", stackShallow(title))
+	b := fmt.Sprintf("%v", stackShallow(body))
 	return func() any {
+		StackGuard()
 		return nativeNotifyWith(nativeShellJS, legacyShellNotify, func() SkyResult[any, any] { return webNotify(t, b) }, t, b)
 	}
 }
@@ -395,6 +402,7 @@ func legacyShellNotify(t, b string) (res SkyResult[any, any], ok bool) {
 // (requestPermission, then `new Notification`). MUST run on the perform
 // goroutine: the permission request blocks until the user answers.
 func webNotify(t, b string) SkyResult[any, any] {
+	StackGuard()
 	win := js.Global()
 	ctor := win.Get("Notification")
 	if !ctor.Truthy() {
@@ -429,6 +437,7 @@ func webNotify(t, b string) SkyResult[any, any] {
 			return Err[any, any](ErrFfi("notifications: cannot request permission"))
 		}
 		return blockOnJsPromise(ctor.Call("requestPermission"), func(a []js.Value) SkyResult[any, any] {
+			StackGuard()
 			if len(a) > 0 && a[0].Type() == js.TypeString && a[0].String() == "granted" {
 				return show()
 			}
@@ -445,6 +454,7 @@ func webNotify(t, b string) SkyResult[any, any] {
 // event loop, like fetchBlocking. NOTE: opening a file picker needs a user
 // gesture; whether the TEA perform path preserves one is exercised e2e.
 func nativePickFile(accept string, capture bool) SkyResult[any, any] {
+	StackGuard()
 	global := js.Global()
 	doc := global.Get("document")
 	if !doc.Truthy() {
@@ -473,7 +483,9 @@ func nativePickFile(accept string, capture bool) SkyResult[any, any] {
 	}
 	var funcs []js.Func
 	addFunc := func(fn func(args []js.Value)) js.Func {
+		StackGuard()
 		f := js.FuncOf(func(this js.Value, args []js.Value) any {
+			StackGuard()
 			fn(args)
 			return nil
 		})
@@ -482,6 +494,7 @@ func nativePickFile(accept string, capture bool) SkyResult[any, any] {
 	}
 
 	onChange := addFunc(func(args []js.Value) {
+		StackGuard()
 		files := input.Get("files")
 		if !files.Truthy() || files.Get("length").Int() == 0 {
 			finish(Err[any, any](ErrFfi("file picker: no file chosen")))
@@ -490,6 +503,7 @@ func nativePickFile(accept string, capture bool) SkyResult[any, any] {
 		file := files.Index(0)
 		reader := global.Get("FileReader").New()
 		onLoad := addFunc(func(a []js.Value) {
+			StackGuard()
 			finish(Ok[any, any](PickedFile{
 				Name:    file.Get("name").String(),
 				Mime:    file.Get("type").String(),
@@ -497,6 +511,7 @@ func nativePickFile(accept string, capture bool) SkyResult[any, any] {
 			}))
 		})
 		onLoadErr := addFunc(func(a []js.Value) {
+			StackGuard()
 			finish(Err[any, any](ErrFfi("file picker: could not read the file")))
 		})
 		reader.Set("onload", onLoad)
@@ -504,6 +519,7 @@ func nativePickFile(accept string, capture bool) SkyResult[any, any] {
 		reader.Call("readAsDataURL", file)
 	})
 	onCancel := addFunc(func(args []js.Value) {
+		StackGuard()
 		finish(Err[any, any](ErrPermissionDenied("file picker: cancelled")))
 	})
 	input.Call("addEventListener", "change", onChange)
@@ -575,9 +591,10 @@ func Native_batteryStatus(_ any) any {
 //
 // `Err` when no handler is registered for `name` — never a hang.
 func Native_bridge(name any, payload any) any {
-	n := fmt.Sprintf("%v", name)
-	p := fmt.Sprintf("%v", payload)
+	n := fmt.Sprintf("%v", stackShallow(name))
+	p := fmt.Sprintf("%v", stackShallow(payload))
 	return func() any {
+		StackGuard()
 		global := js.Global()
 
 		// 1. Web / desktop JS handler (app-registered; wins everywhere).
@@ -694,6 +711,7 @@ func jsRejectionText(v js.Value) string {
 // blockOnJsPromise, but it keeps the rejection TEXT (the "<kind>: <message>"
 // the protocol carries) instead of mapping every rejection to one kind.
 func awaitShellPromise(p js.Value) nativeShellReply {
+	StackGuard()
 	if !p.Truthy() || p.Type() != js.TypeObject || p.Get("then").Type() != js.TypeFunction {
 		return nativeShellReply{Present: true, Ok: false, Data: "the shell bridge returned no promise"}
 	}
@@ -704,6 +722,7 @@ func awaitShellPromise(p js.Value) nativeShellReply {
 		onErr.Release()
 	}
 	onOk = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		s := ""
 		if len(a) > 0 {
 			switch {
@@ -724,6 +743,7 @@ func awaitShellPromise(p js.Value) nativeShellReply {
 		return nil
 	})
 	onErr = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		msg := "rejected"
 		if len(a) > 0 {
 			msg = jsRejectionText(a[0])
@@ -744,9 +764,11 @@ func nativeShellJS(op string, payload string) (reply nativeShellReply) {
 	defer func() {
 		// syscall/js turns a thrown JS exception into a Go panic.
 		if r := recover(); r != nil {
-			reply = nativeShellReply{Present: true, Ok: false, Data: fmt.Sprintf("%v", r)}
+			reply = nativeShellReply{Present: true, Ok: false, Data: fmt.Sprintf("%v", stackShallow(r))}
 		}
 	}()
+	StackGuard()
+
 	global := js.Global()
 
 	// iOS: postMessage returns a Promise settled by the Swift replyHandler.
@@ -802,27 +824,27 @@ func nativeShellJS(op string, payload string) (reply nativeShellReply) {
 // the bridge, and only into the shell's secure store.
 func Native_secureSet(key any, value any) any {
 	k, v := AsString(key), secretReveal(value)
-	return func() any { return nativeSecureSetVia(nativeShellJS, k, v) }
+	return func() any { StackGuard(); return nativeSecureSetVia(nativeShellJS, k, v) }
 }
 
 // Native_secureGet is the Std.Native.secureGet kernel
 // (`String -> Task Error (Maybe Secret)`).
 func Native_secureGet(key any) any {
 	k := AsString(key)
-	return func() any { return nativeSecureGetVia(nativeShellJS, k) }
+	return func() any { StackGuard(); return nativeSecureGetVia(nativeShellJS, k) }
 }
 
 // Native_secureRemove is the Std.Native.secureRemove kernel.
 func Native_secureRemove(key any) any {
 	k := AsString(key)
-	return func() any { return nativeSecureRemoveVia(nativeShellJS, k) }
+	return func() any { StackGuard(); return nativeSecureRemoveVia(nativeShellJS, k) }
 }
 
 // Native_authenticate is the Std.Native.authenticate kernel
 // (`String -> Task Error Bool`).
 func Native_authenticate(reason any) any {
 	r := AsString(reason)
-	return func() any { return nativeAuthenticateVia(nativeShellJS, r) }
+	return func() any { StackGuard(); return nativeAuthenticateVia(nativeShellJS, r) }
 }
 
 // Native_scanCode is the kernel behind Std.Native.scanCode
@@ -831,5 +853,5 @@ func Native_authenticate(reason any) any {
 // Android). A plain browser has none: Err Unavailable (use a widget island).
 func Native_scanCode(formats any, prompt any) any {
 	fs, pr := nativeFormatArgs(formats), AsString(prompt)
-	return func() any { return nativeScanCodeVia(nativeShellJS, fs, pr) }
+	return func() any { StackGuard(); return nativeScanCodeVia(nativeShellJS, fs, pr) }
 }

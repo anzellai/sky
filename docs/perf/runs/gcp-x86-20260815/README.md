@@ -5,7 +5,7 @@ Analysis and every stated condition live in
 "The active result". These are the files it was derived from.
 
 Targets were `sky-bench-micro` (e2-micro) and `sky-bench-small`
-(e2-small), `us-central1-a`, project `settleby`, both running
+(e2-small), `us-central1-a`, project `<gcp-project>`, both running
 `examples/26-ui-showcase` at commit `ba3c3b1d`. Both instances were
 deleted; see `teardown.txt`.
 

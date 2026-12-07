@@ -106,6 +106,7 @@ func (r *sourceRunner) isFinished() bool {
 // called from inside a delivery (a Sky.Live update that drops its own
 // subscription runs on the runner's goroutine).
 func (r *sourceRunner) cancel() {
+	StackGuard()
 	r.stopOnce.Do(func() { close(r.stop) })
 }
 
@@ -192,6 +193,7 @@ func (r *sourceRunner) ended() bool {
 var testHookSourceBeforeRelease atomic.Pointer[func(key string)]
 
 func (r *sourceRunner) run(predecessor <-chan struct{}, deliver func(msg any, stop <-chan struct{}) bool, onEnd func()) {
+	defer recoverGoroutine("subscription source")
 	defer close(r.done)
 	defer func() {
 		if onEnd != nil {
@@ -199,6 +201,8 @@ func (r *sourceRunner) run(predecessor <-chan struct{}, deliver func(msg any, st
 		}
 	}()
 	defer r.forgetClaim()
+	StackGuard()
+
 	if predecessor != nil {
 		// Handover: the previous runner still holds the claim. It has
 		// stopped reading, so this wait is short and bounded by its exit.
@@ -226,6 +230,7 @@ func (r *sourceRunner) run(predecessor <-chan struct{}, deliver func(msg any, st
 		}
 	}()
 	r.src.pump(r.stop, func(ev any) bool {
+		StackGuard()
 		select {
 		case <-r.stop:
 			return false
@@ -273,9 +278,11 @@ func subSourceOf(leaf subT) (subSource, bool) {
 // and the pump continues after a short pause; it does not take the
 // subscription down with it. cycle reports true when the pump is finished.
 func runSourceCycles(name string, stop <-chan struct{}, cycle func() bool) {
+	StackGuard()
 	for {
 		done, completed := false, false
 		periodic.Guard(name, periodicReport, func() error {
+			StackGuard()
 			done = cycle()
 			completed = true
 			return nil

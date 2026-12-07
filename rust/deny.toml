@@ -1,0 +1,81 @@
+# cargo-deny configuration for the Sky compiler workspace (v0.33.0, P1a).
+# scripts/ci/supply-chain.sh runs `cargo deny check advisories bans licenses
+# sources` with it: per commit when a dependency file changes, and always in
+# the release gate (gate-supply-chain) and the nightly sweep.
+
+[graph]
+# Every target a release builds for, so a platform-only dependency is checked.
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+[advisories]
+# The RustSec advisory database. A vulnerability, a yanked crate and an
+# unmaintained or unsound notice all fail the check.
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# Each entry: { id = "RUSTSEC-YYYY-NNNN", reason = "expires YYYY-MM-DD: why" }.
+# The reason MUST start with an expiry date; scripts/ci/advisory-expiry-check.sh
+# fails once it has passed (and fails an entry with no date).
+ignore = []
+
+[licenses]
+# The same rule as the bundle licence gate (scripts/skydb/scan-bundle-licences.sh):
+# Sky is Apache-2.0, so only permissive licences may be linked into the
+# compiler. No GPL, LGPL, AGPL, MPL or other copyleft licence is allowed, and a
+# licence not on this list fails until a person has classified it.
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+confidence-threshold = 0.93
+# The workspace's own crates carry no `license` field (the repository's
+# LICENSE file covers them); they are clarified as Apache-2.0 below.
+clarify = [
+  { crate = "base", expression = "Apache-2.0", license-files = [] },
+  { crate = "codegen", expression = "Apache-2.0", license-files = [] },
+  { crate = "diagnostics", expression = "Apache-2.0", license-files = [] },
+  { crate = "ffi", expression = "Apache-2.0", license-files = [] },
+  { crate = "fmt", expression = "Apache-2.0", license-files = [] },
+  { crate = "hir", expression = "Apache-2.0", license-files = [] },
+  { crate = "lower", expression = "Apache-2.0", license-files = [] },
+  { crate = "project", expression = "Apache-2.0", license-files = [] },
+  { crate = "sky", expression = "Apache-2.0", license-files = [] },
+  { crate = "sky-lsp", expression = "Apache-2.0", license-files = [] },
+  { crate = "skydb", expression = "Apache-2.0", license-files = [] },
+  { crate = "syntax", expression = "Apache-2.0", license-files = [] },
+  { crate = "testrunner", expression = "Apache-2.0", license-files = [] },
+  { crate = "ty", expression = "Apache-2.0", license-files = [] },
+  { crate = "xtask", expression = "Apache-2.0", license-files = [] },
+]
+
+[bans]
+multiple-versions = "allow"
+# No wildcard version requirement. The workspace's own path dependencies
+# (`base = { path = "../base" }`) carry no version; every workspace crate is
+# `publish = false` (rust/Cargo.toml [workspace.package]), so
+# `allow-wildcard-paths` accepts them. A registry dependency written `*`, or
+# a path dependency of a publishable crate, fails (falsifier: `cargo-deny-
+# wildcard` in scripts/ci/supply-chain-falsify.sh).
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# crates.io only: no git dependency, no other registry.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

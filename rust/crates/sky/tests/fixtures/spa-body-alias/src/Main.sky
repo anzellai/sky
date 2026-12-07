@@ -91,7 +91,11 @@ view model =
         []
         (Ui.column
             [ Ui.spacing 8 ]
-            [ Ui.text model.note, Ui.text emptyNote.body ])
+            [ Ui.text model.note
+            , Ui.text emptyNote.body
+            , Ui.el [ Ui.onClick LogIn ] (Ui.text "Log in")
+            , Ui.el [ Ui.onClick (SaveAdmin "signed-in") ] (Ui.text "Save")
+            ])
 
 
 subscriptions : Model -> Sub Msg

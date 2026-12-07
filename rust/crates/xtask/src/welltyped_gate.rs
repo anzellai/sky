@@ -94,7 +94,7 @@ impl SplitMix64 {
 // ---- the typed AST the builder constructs --------------------------------
 
 #[derive(Clone, PartialEq, Eq)]
-enum Ty {
+pub(crate) enum Ty {
     Int,
     Float,
     Str,
@@ -108,7 +108,7 @@ enum Ty {
 
 impl Ty {
     /// Render as a standalone type (annotation head position).
-    fn render(&self) -> String {
+    pub(crate) fn render(&self) -> String {
         match self {
             Ty::Int => "Int".into(),
             Ty::Float => "Float".into(),
@@ -141,30 +141,30 @@ impl Ty {
 
 /// A top-level ADT declaration + its constructors.
 #[derive(Clone)]
-struct Adt {
-    name: String,
-    ctors: Vec<(String, Vec<Ty>)>, // (ctor name, arg types)
+pub(crate) struct Adt {
+    pub(crate) name: String,
+    pub(crate) ctors: Vec<(String, Vec<Ty>)>, // (ctor name, arg types)
 }
 
 /// A top-level helper function: `name : p0 -> p1 -> ret`.
 #[derive(Clone)]
-struct Helper {
-    name: String,
-    params: Vec<Ty>,
-    ret: Ty,
+pub(crate) struct Helper {
+    pub(crate) name: String,
+    pub(crate) params: Vec<Ty>,
+    pub(crate) ret: Ty,
 }
 
 // ---- the generator -------------------------------------------------------
 
-struct Gen {
+pub(crate) struct Gen {
     rng: SplitMix64,
     fresh: usize,
-    adts: Vec<Adt>,
-    helpers: Vec<Helper>,
+    pub(crate) adts: Vec<Adt>,
+    pub(crate) helpers: Vec<Helper>,
 }
 
 impl Gen {
-    fn new(seed: u64) -> Self {
+    pub(crate) fn new(seed: u64) -> Self {
         Gen {
             rng: SplitMix64::new(seed),
             fresh: 0,
@@ -233,7 +233,7 @@ impl Gen {
     }
 
     /// Generate a whole `Main` module as source text.
-    fn gen_program(&mut self) -> String {
+    pub(crate) fn gen_program(&mut self) -> String {
         // 0..2 ADTs.
         let n_adts = self.rng.below(3);
         for i in 0..n_adts {
@@ -322,7 +322,7 @@ impl Gen {
 
     /// Type-directed expression generator: returns source for an expression of
     /// type `ty` valid in `env`. Guaranteed well-typed by construction.
-    fn gen_expr(&mut self, ty: &Ty, depth: u32, env: &[(String, Ty)]) -> String {
+    pub(crate) fn gen_expr(&mut self, ty: &Ty, depth: u32, env: &[(String, Ty)]) -> String {
         // Prefer an in-scope variable of exactly this type sometimes (variable use
         // coverage) — always available even at depth 0.
         let in_scope: Vec<&String> = env
@@ -504,7 +504,7 @@ impl Gen {
         }
     }
 
-    fn gen_str(&mut self, depth: u32, env: &[(String, Ty)]) -> String {
+    pub(crate) fn gen_str(&mut self, depth: u32, env: &[(String, Ty)]) -> String {
         if depth == 0 {
             return string_lit(self.rng.below(1000));
         }
@@ -750,7 +750,7 @@ fn string_lit(n: usize) -> String {
 /// Parenthesise an expression if it is a bare application/operator that would
 /// mis-parse as an argument. Cheap heuristic: wrap when it contains a space and
 /// is not already fully bracketed.
-fn paren_if_app(e: &str) -> String {
+pub(crate) fn paren_if_app(e: &str) -> String {
     let t = e.trim();
     if !t.contains(' ') {
         return t.to_string();
@@ -1098,7 +1098,7 @@ pub fn run(args: &[String], root: &Path) -> i32 {
 
 /// Per-program seed: a pure function of the index (so program `i` is identical
 /// across runs). Mixed through splitmix64 so consecutive indices don't correlate.
-fn prog_seed(i: usize) -> u64 {
+pub(crate) fn prog_seed(i: usize) -> u64 {
     let mut m = SplitMix64::new(BASE_SEED ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     m.next_u64()
 }

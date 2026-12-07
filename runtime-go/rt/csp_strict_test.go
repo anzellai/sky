@@ -238,17 +238,9 @@ func TestRuntimeJSHasNoEval(t *testing.T) {
 }
 
 func TestStrictCSPHeader(t *testing.T) {
-	t.Run("off by default", func(t *testing.T) {
+	withTestAppSecurity(t, AppSecurity{})
+	t.Run("on by default (v0.33.0)", func(t *testing.T) {
 		t.Setenv("SKY_CSP", "")
-		t.Setenv("SKY_LIVE_FRAME_ANCESTORS", "")
-		h := http.Header{}
-		setSecurityHeaders(h)
-		if h.Get("Content-Security-Policy") != "" || h.Get("X-Frame-Options") != "SAMEORIGIN" {
-			t.Fatalf("default headers changed: %v", h)
-		}
-	})
-	t.Run("strict sets the policy", func(t *testing.T) {
-		t.Setenv("SKY_CSP", "strict")
 		t.Setenv("SKY_LIVE_FRAME_ANCESTORS", "")
 		h := http.Header{}
 		setSecurityHeaders(h)
@@ -268,23 +260,18 @@ func TestStrictCSPHeader(t *testing.T) {
 			t.Fatalf("strict script-src is not strict: %q", scriptSrc)
 		}
 		if h.Get("X-Frame-Options") != "SAMEORIGIN" {
-			t.Fatalf("X-Frame-Options dropped under strict: %v", h)
+			t.Fatalf("X-Frame-Options dropped: %v", h)
 		}
 	})
-	t.Run("strict honours frame ancestors", func(t *testing.T) {
+	t.Run("SKY_CSP=strict is the same policy", func(t *testing.T) {
 		t.Setenv("SKY_CSP", "strict")
-		t.Setenv("SKY_LIVE_FRAME_ANCESTORS", "https://cp.example")
 		h := http.Header{}
 		setSecurityHeaders(h)
-		if csp := h.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors https://cp.example") {
-			t.Fatalf("frame ancestors lost: %q", csp)
-		}
-		if h.Get("X-Frame-Options") != "" {
-			t.Fatal("X-Frame-Options would forbid the allowed cross-origin framer")
+		if h.Get("Content-Security-Policy") != strictCSPBase+"; frame-ancestors 'self'" {
+			t.Fatalf("SKY_CSP=strict: %v", h)
 		}
 	})
 	t.Run("never overwrites an app policy", func(t *testing.T) {
-		t.Setenv("SKY_CSP", "strict")
 		h := http.Header{}
 		h.Set("Content-Security-Policy", "default-src 'none'")
 		setSecurityHeaders(h)
@@ -293,29 +280,32 @@ func TestStrictCSPHeader(t *testing.T) {
 		}
 	})
 	t.Run("static files get it too, without overwriting", func(t *testing.T) {
-		t.Setenv("SKY_CSP", "strict")
 		inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("<!doctype html>")) })
 		rec := httptest.NewRecorder()
 		withStrictCSP(inner).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/index.html", nil))
 		if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src 'self' 'wasm-unsafe-eval'") {
 			t.Fatalf("static response lacks the strict policy: %v", rec.Header())
 		}
-		t.Setenv("SKY_CSP", "")
+		own := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", "default-src 'none'")
+			w.Write([]byte("x"))
+		})
 		rec = httptest.NewRecorder()
-		withStrictCSP(inner).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/index.html", nil))
-		if rec.Header().Get("Content-Security-Policy") != "" {
-			t.Fatal("static response got a policy with SKY_CSP unset")
+		withStrictCSP(own).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/index.html", nil))
+		if rec.Header().Get("Content-Security-Policy") != "default-src 'none'" {
+			t.Fatalf("a handler's own policy was replaced: %v", rec.Header())
 		}
 	})
 }
 
 func TestStrictCSPOnLivePage(t *testing.T) {
-	t.Setenv("SKY_CSP", "strict")
+	withTestAppSecurity(t, AppSecurity{})
+	t.Setenv("SKY_CSP", "")
 	app := newBindingTestApp("sky_sid")
 	defer app.store.Close()
 	rr := httptest.NewRecorder()
 	app.handleInitial(rr, httptest.NewRequest(http.MethodGet, "/", nil))
 	if !strings.Contains(rr.Header().Get("Content-Security-Policy"), "script-src 'self' 'wasm-unsafe-eval'") {
-		t.Fatalf("Live page under SKY_CSP=strict lacks the policy: %v", rr.Header())
+		t.Fatalf("Live page lacks the default strict policy: %v", rr.Header())
 	}
 }

@@ -70,6 +70,7 @@ func knownZone(name string) bool {
 
 // zoneFoldIndex maps the lower-case form of every known name to the name.
 func zoneFoldIndex() map[string]string {
+	StackGuard()
 	zoneFoldOnce.Do(func() {
 		zoneFold = make(map[string]string, len(timeZoneNames)+len(timeZoneLinks))
 		for _, n := range timeZoneNames {
@@ -200,7 +201,8 @@ func formatInstant(loc *time.Location, ms int64) string {
 // timeFromParts implements fromParts and fromPartsWith. parts holds year,
 // month, day, hour, minute, second.
 func timeFromParts(fn string, mode int, zoneArg any, parts []any) any {
-	zone := fmt.Sprintf("%v", zoneArg)
+	StackGuard()
+	zone := fmt.Sprintf("%v", stackShallow(zoneArg))
 	loc, err := loadZone(zone)
 	if err != nil {
 		return zoneError(zone, err)
@@ -349,6 +351,7 @@ func init() {
 
 	// toParts : String -> Int -> Result Error Parts
 	RegisterPure("Time_toParts", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.toParts: missing args"))
 		}
@@ -373,7 +376,7 @@ func init() {
 		if len(args) < 1 {
 			return false
 		}
-		name := fmt.Sprintf("%v", args[0])
+		name := fmt.Sprintf("%v", stackShallow(args[0]))
 		if name == "" {
 			return false
 		}
@@ -392,6 +395,7 @@ func init() {
 
 	// nextTransition / previousTransition : String -> Int -> Result Error (Maybe Int)
 	RegisterPure("Time_nextTransition", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.nextTransition: missing args"))
 		}
@@ -404,6 +408,7 @@ func init() {
 		})
 	})
 	RegisterPure("Time_previousTransition", func(args []any) any {
+		StackGuard()
 		if len(args) < 2 {
 			return Err[any, any](ErrInvalidInput("Time.previousTransition: missing args"))
 		}

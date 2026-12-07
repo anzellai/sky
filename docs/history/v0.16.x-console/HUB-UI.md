@@ -135,7 +135,7 @@ Quick filter: "live" toggle — bypasses time range, shows everything as SSE-str
 
 ## Multi-tenant ACL
 
-When the hub runs in `app` auth mode (e.g., SkyDeploy hosting customer hubs), the identity returned by `consoleAuth` carries:
+When the hub runs in `app` auth mode (e.g., a private deploy platform hosting customer hubs), the identity returned by `consoleAuth` carries:
 
 ```elm
 Identity { claims = Dict.fromList [("tenant", "customer-42")] }
@@ -147,7 +147,7 @@ The UI enforces:
 - "all services" view scoped to tenant only
 - Audit log of every dashboard access by `(user, tenant, query)`
 
-This is the same shape SkyDeploy currently uses for per-tenant data isolation; the hub layer just inherits the pattern.
+This is the same shape a private deploy platform currently uses for per-tenant data isolation; the hub layer just inherits the pattern.
 
 ## Multi-instance drill-down
 
@@ -158,12 +158,12 @@ When a single service has multiple replicas (Cloud Run autoscale), all instances
 - Useful when one replica is misbehaving while others are healthy
 - Implicit: the hub knows from `service.instance.id` how many replicas are pushing; renders a "instances: 5" badge
 
-## Embed in SkyDeploy control plane
+## Embed in a private control plane
 
-SkyDeploy already iframes the per-tenant console via JWT-in-URL handshake (in v0.15.x). Post-v0.16.x:
+a private deploy platform already iframes the per-tenant console via JWT-in-URL handshake (in v0.15.x). Post-v0.16.x:
 
 ```
-SkyDeploy control plane           Hub
+a private control plane           Hub
 ┌─────────────────────────┐      ┌────────────────┐
 │ Customer dashboard      │      │ DuckDB store   │
 │  ┌──────────────────┐  │      │                │

@@ -107,6 +107,7 @@ func claimAuthSlidingConfig(cfg *authSlidingConfig) (release func(), err error) 
 	slidingClaimCount++
 	var once sync.Once
 	return func() {
+		StackGuard()
 		once.Do(func() {
 			slidingClaimMu.Lock()
 			defer slidingClaimMu.Unlock()
@@ -158,7 +159,7 @@ func slidingStringOf(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // slidingUnwrapMaybe turns a Sky `Maybe f` into the wrapped `f` (Just) or nil
@@ -269,6 +270,7 @@ var slidingSecretWarnOnce sync.Once
 // when the token does NOT re-issue (auto-bind must work on every authenticated
 // request, not only past half-life), and is derived only from VERIFIED claims.
 func maybeSlideAuthToken(w http.ResponseWriter, r *http.Request, cfg *authSlidingConfig) (verifiedSub string) {
+	StackGuard()
 	// 1. Auth cookie present? Absent ⇒ unauthenticated; not our job to mint.
 	c, err := r.Cookie(cfg.cookie)
 	if err != nil || c.Value == "" {
@@ -462,7 +464,7 @@ func slidingIsRevoked(cb any, sub string) (revoked bool) {
 // slidingSetterWarnOnce bounds the "no builder registered" warning to once.
 var slidingSetterWarnOnce sync.Once
 
-// Auth.setSlidingCookie : Request -> String -> Response -> Response
+// Auth.setSlidingCookie : Request -> Secret -> Response -> Response
 // (req, tokenValue, resp)
 //
 // Sets the sliding auth cookie on a response at LOGIN time with the SAME
@@ -477,6 +479,7 @@ var slidingSetterWarnOnce sync.Once
 // answered, exactly as every other Sky-set cookie is — so it matches the
 // middleware's cookieSecureFor decision for the same deployment.
 func Auth_setSlidingCookie(req any, tokenValue any, resp any) any {
+	StackGuard()
 	r, ok := asSkyResponse(resp)
 	if !ok {
 		return resp
@@ -492,7 +495,9 @@ func Auth_setSlidingCookie(req any, tokenValue any, resp any) any {
 		return resp
 	}
 	httpReq := slidingReconstructRequest(req)
-	cookie := buildSlidingAuthCookie(httpReq, cfg.cookie, slidingStringOf(tokenValue), cfg.sameSite)
+	// The token is a Secret since v0.33.0: unwrap it here, never with %v
+	// (which is the redacted form).
+	cookie := buildSlidingAuthCookie(httpReq, cfg.cookie, secretReveal(tokenValue), cfg.sameSite)
 	return addSetCookie(r, cookie.String())
 }
 

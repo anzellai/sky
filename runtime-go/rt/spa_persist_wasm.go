@@ -12,6 +12,7 @@ package rt
 // localStorage falls back to the SSR seed and never breaks the app.
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -125,6 +126,8 @@ func (spaLocalKV) Set(key, value string) (err error) {
 			err = spaClassifyStorageError(r)
 		}
 	}()
+	StackGuard()
+
 	ls := spaLocalStorage()
 	if !ls.Truthy() {
 		return errors.New("localStorage unavailable")
@@ -166,7 +169,7 @@ func spaClassifyStorageError(r any) error {
 			return errors.New(name)
 		}
 	}
-	return fmt.Errorf("localStorage.setItem failed: %v", r)
+	return fmt.Errorf("localStorage.setItem failed: %v", stackShallow(r))
 }
 
 // spaPersistWarnDefault (wasm) is one console.warn.
@@ -248,6 +251,7 @@ func spaRestoreFromStorage(cfg any, doc js.Value) bool {
 	if !useIt {
 		return false
 	}
+	merged = spaCarryRestored(doc, merged, seed, initJSON, wins)
 	model, ok := spaDecodeModelBlob(merged, decoder)
 	if !ok {
 		return false
@@ -279,6 +283,7 @@ func spaFirstPaintNeedsTwoStep(seed, restored any) (twoStep bool) {
 // clear the httpOnly `sky_sid` cookie. All js access is guarded; a codec panic or
 // a storage throw never kills the instance.
 func spaPersistAfterStep(prevModel, nextModel any) {
+	StackGuard()
 	spaPersistBridgeBytes = 0
 	if spaModelEncoder == nil {
 		return
@@ -361,4 +366,106 @@ func spaPageSeedFields(doc js.Value) (fields []string) {
 		return nil
 	}
 	return strings.Fields(v.String())
+}
+
+// spaCarryPageKey holds the token of the page that last saved its state
+// (localStorage): a full load offers the stored signed values under it
+// (spa_trust_carry.go). The token is integrity, not a secret beyond what the
+// stored model already is.
+const spaCarryPageKey = "sky:spa-page"
+
+// spaSaveCarryToken records the page token a page now holds.
+func spaSaveCarryToken(tok string) {
+	if tok != "" {
+		spaStorageSet("localStorage", spaCarryPageKey, tok)
+	}
+}
+
+// spaCarryRestored offers the stored values of the signed fields to the
+// server (POST /_rpc/__spaCarry, once, at boot) and takes those it carries:
+// the server re-tagged them for this page after it checked them against the
+// version record of the page that stored them. Any other signed field keeps
+// the seed's value. A page with no signed field, no stored token, or no
+// stored value that differs from the seed sends nothing. Blocks the boot for
+// one request (the boot runs on the main goroutine, which yields to the
+// browser while the fetch runs).
+func spaCarryRestored(doc js.Value, merged, seed, initJSON string, wins []string) (out string) {
+	StackGuard()
+	out = merged
+	defer func() {
+		if recover() != nil {
+			out = merged
+		}
+	}()
+	signed := strings.Fields(spaMetaContent(doc, "sky-signed"))
+	cands := spaCarryCandidates(signed, spaPersistProt, spaPageSeedFields(doc))
+	oldTok := spaStorageGet("localStorage", spaCarryPageKey)
+	if len(cands) == 0 || oldTok == "" {
+		return merged
+	}
+	skip := map[string]bool{}
+	for _, f := range cands {
+		skip[f] = true
+	}
+	var keep []string
+	for _, f := range wins {
+		if !skip[f] {
+			keep = append(keep, f)
+		}
+	}
+	stored, ok, _ := spaRestoreStoredWithInit(spaLocalKV{}, seed, initJSON, spaPersistProt, keep, spaPersistExclude, spaPersistMaxBytes)
+	if !ok {
+		return merged
+	}
+	values, carry := spaCarryRequest(merged, stored, signed, cands)
+	if len(carry) == 0 {
+		return merged
+	}
+	body, err := json.Marshal(spaCarryOffer{Page: oldTok, Values: values, Carry: carry})
+	if err != nil {
+		return merged
+	}
+	res := fetchBlocking("POST", "/_rpc/"+spaCarryRoute, string(body))
+	if res.Tag != 0 {
+		return merged
+	}
+	resp, ok := res.OkValue.(HttpResponse)
+	if !ok || resp.Status != 200 {
+		return merged
+	}
+	var ans struct {
+		Carried []string `json:"carried"`
+	}
+	if json.Unmarshal([]byte(resp.Body), &ans) != nil || len(ans.Carried) == 0 {
+		return merged
+	}
+	return spaCarryApply(merged, values, ans.Carried)
+}
+
+// spaCarryOffer is the body of POST /_rpc/__spaCarry (spa_trust_carry.go).
+type spaCarryOffer struct {
+	Page   string                     `json:"page"`
+	Values map[string]json.RawMessage `json:"values"`
+	Carry  []string                   `json:"carry"`
+}
+
+// spaMetaContent reads `<meta name="…" content="…">`, "" when absent.
+func spaMetaContent(doc js.Value, name string) (v string) {
+	defer func() {
+		if recover() != nil {
+			v = ""
+		}
+	}()
+	if !doc.Truthy() {
+		return ""
+	}
+	m := doc.Call("querySelector", `meta[name="`+name+`"]`)
+	if !m.Truthy() {
+		return ""
+	}
+	c := m.Call("getAttribute", "content")
+	if c.Type() != js.TypeString {
+		return ""
+	}
+	return c.String()
 }

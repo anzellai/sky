@@ -32,6 +32,7 @@ var routedPageFatal = routedPageStop
 // writeRoutedPage returns model with its `page` field set to page, or model
 // unchanged (after the one report) when the field cannot hold page.
 func writeRoutedPage(model, page any) any {
+	StackGuard()
 	if msg := routedPageMismatch(model, page); msg != "" {
 		if routedPageFailed.CompareAndSwap(false, true) {
 			routedPageFatal(msg)

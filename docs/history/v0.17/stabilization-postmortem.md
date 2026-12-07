@@ -279,7 +279,7 @@ What v0.17.0 ships:
   pre-installed), bundled-console drift check
 - Two-week soak on `feat/v0.17-pure-sound-codegen` before tag (no new commits, just user
   testing)
-- `sky-lang.org` + `skydeploy` rebuild against the rc1 binary; user verifies their dogfood
+- `sky-lang.org` + `a private deploy platform` rebuild against the rc1 binary; user verifies their dogfood
 
 **Risk**: tagging without architectural completion. Mitigation: the CHANGELOG narrates the
 honest scope. v0.17.0 is "v0.17 begins" not "v0.17 done".

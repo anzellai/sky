@@ -11,7 +11,7 @@
 # sizing table costs at ~36 MB base -- so the app's RSS is measured beside a
 # realistically-sized database rather than a default 128MB one.
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/forumperf
+BASE=<scratch>/forumperf
 PGDATA="$BASE/pgdata"
 PGPORT="${PGPORT:-55433}"
 PGBIN=/opt/homebrew/opt/postgresql@14/bin

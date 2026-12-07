@@ -38,7 +38,7 @@ Each law is a scar. Violating it is how we got here.
 | **L7 — Errors are values, diagnostics are data.** No exceptions for control flow; every phase returns partial results + diagnostics. | Cryptic Go errors instead of Sky-level diagnostics; recovery-hostile parser. |
 | **L8 — Lossless syntax tree + error recovery.** Parse always produces a tree; the LSP works on broken code. | Fragile CPS parser with rank-N types + manual column tracking; no recovery. |
 | **L9 — A typed lowering IR; coercion is the exception.** | `rt.Coerce` residual surface + Go-generics-on-record-alias gymnastics from an untyped impedance layer. |
-| **L10 — The Go backend + runtime is an asset; keep it.** Rewrite the *compiler*, not the runtime. | Losing goroutine-Tasks, the deploy story, the SkyDeploy moat would be self-inflicted. |
+| **L10 — The Go backend + runtime is an asset; keep it.** Rewrite the *compiler*, not the runtime. | Losing goroutine-Tasks, the deploy story, the private deploy platform moat would be self-inflicted. |
 
 ## Non-negotiables (checked by CI)
 

@@ -36,7 +36,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -47,12 +46,16 @@ import (
 // aiStoreClient carries artefact transfers. There is no overall timeout (an
 // adapter can be hundreds of megabytes); a request's own deadline bounds it,
 // and the dial and header timeouts bound a dead server.
-var aiStoreClient = &http.Client{Transport: &testHttpTransport{base: &http.Transport{
-	Proxy:                 http.ProxyFromEnvironment,
-	DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
-	ResponseHeaderTimeout: 120 * time.Second,
-	IdleConnTimeout:       60 * time.Second,
-}}}
+//
+// Connections come from skyDialer (http_egress.go). A store is operator
+// configuration (a bucket, MinIO on a private network, an emulator), so its
+// transfers keep private ranges open whatever SKY_HTTP_EGRESS says; metadata
+// addresses stay refused.
+var aiStoreClient = newSkyClient(skyClientOptions{Transport: &testHttpTransport{base: newSkyFixedTransport(egressRuleOperator, func(t *http.Transport) {
+	t.Proxy = http.ProxyFromEnvironment
+	t.ResponseHeaderTimeout = 120 * time.Second
+	t.IdleConnTimeout = 60 * time.Second
+})}})
 
 // aiStoreDefaultTimeout bounds one transfer when the request names none.
 const aiStoreDefaultTimeout = 30 * time.Minute
@@ -81,7 +84,7 @@ func aiStoreLocalErr(format string, args ...any) *aiFailure {
 
 // aiHashFile hashes a file and returns its digest and size.
 func aiHashFile(path string) (string, int64, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return "", 0, err
 	}
@@ -159,7 +162,7 @@ func Ai_storeLocalPut(rootArg, srcArg any) any {
 		if aiVerifiedBlob(dest, sum) {
 			return Ok[any, any](aiDigestValue(sum, size))
 		}
-		f, err := os.Open(src)
+		f, err := os.Open(src) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			return aiTaskErr(aiStoreLocalErr("cannot read %s: %v", src, err))
 		}
@@ -281,7 +284,8 @@ func aiStoreTransportErr(r aiStoreRequest, ctx context.Context, err error) error
 func Ai_storeHttpPut(reqArg, srcArg any) any {
 	r, src := parseAiStoreRequest(reqArg), AsString(srcArg)
 	return func() any {
-		f, err := os.Open(src)
+		StackGuard()
+		f, err := os.Open(src) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			return aiTaskErr(aiStoreLocalErr("cannot read %s: %v", src, err))
 		}
@@ -319,6 +323,7 @@ func Ai_storeHttpPut(reqArg, srcArg any) any {
 func Ai_storeHttpGet(reqArg, digestArg any) any {
 	r, sum := parseAiStoreRequest(reqArg), AsString(digestArg)
 	return func() any {
+		StackGuard()
 		if !aiValidSha256(sum) {
 			return aiTaskErr(aiFailf(aiInvalidSetting, "%q is not a sha256 digest (64 lower-case hex digits)", sum).with("setting", "digest"))
 		}
@@ -393,7 +398,7 @@ func Ai_registryLocation(codeArg any) any {
 // header parses. A full model, a pickle checkpoint or a damaged file is
 // refused before it is stored, so the registry holds adapters only.
 func aiAdapterInfo(path string) (format, kind, arch string, err error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return "", "", "", aiStoreLocalErr("cannot read %s: %v", path, err)
 	}

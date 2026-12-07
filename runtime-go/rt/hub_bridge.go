@@ -477,7 +477,7 @@ func encodeQueryJSON(scopeArg, filterArg any, traceQuery string) string {
 		out["showWarn"] = hubBoolField(filterArg, "ShowWarn", "showWarn")
 		out["showError"] = hubBoolField(filterArg, "ShowError", "showError")
 	}
-	b, err := json.Marshal(out)
+	b, err := json.Marshal(stackShallow(out))
 	if err != nil {
 		return "{}"
 	}
@@ -552,7 +552,7 @@ func hubStringArg(v any) string {
 // the prefix, the kernel always applies the session's claim.
 //
 // v0.16.6 #493 part 2c-defense.  Convention matches Std.Auth /
-// SkyDeploy: the tenant identifier lives on `claims["tenant"]`.
+// a private deploy platform: the tenant identifier lives on `claims["tenant"]`.
 func tenantPrefixForSession() string {
 	sess := currentLiveSession()
 	if sess == nil {

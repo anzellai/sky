@@ -326,6 +326,7 @@ func (c *spaRetryCoord) queued() int {
 // outage is how long the current outage has been observed: from its first
 // transient failure to its latest one (0 when nothing is being re-sent).
 func (c *spaRetryCoord) outage() time.Duration {
+	StackGuard()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.queue) == 0 || c.outageStart.IsZero() {
@@ -353,6 +354,7 @@ func (c *spaRetryCoord) tokensLocked(origin string) float64 {
 }
 
 func (c *spaRetryCoord) begin(origin string) *spaRetryReq {
+	StackGuard()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	r := &spaRetryReq{origin: origin, start: c.now(), wake: make(chan struct{}, 1)}
@@ -403,6 +405,7 @@ func (c *spaRetryCoord) resumeLocked(now time.Time) {
 // starts a fresh budget and the head of the queue is re-sent now. It reports
 // whether anything was waiting.
 func (c *spaRetryCoord) setHidden(hidden bool) bool {
+	StackGuard()
 	c.mu.Lock()
 	was := c.hidden
 	c.hidden = hidden
@@ -458,6 +461,7 @@ func (c *spaRetryCoord) recordLocked(e spaThrottleEvent) {
 // admit decides whether the next attempt goes to the network. false means the
 // adaptive throttle refused it locally (the attempt counts as transient).
 func (c *spaRetryCoord) admit(r *spaRetryReq) bool {
+	StackGuard()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
@@ -481,6 +485,7 @@ func (c *spaRetryCoord) admit(r *spaRetryReq) bool {
 // retried: the caller then waits (c.wait) and asks c.proceed before the next
 // attempt. false means deliver this attempt's result now.
 func (c *spaRetryCoord) done(r *spaRetryReq, o spaOutcome) bool {
+	StackGuard()
 	c.mu.Lock()
 	now := c.now()
 	// A wake that arrived while this attempt was on the wire (a recovery
@@ -555,6 +560,7 @@ func (c *spaRetryCoord) done(r *spaRetryReq, o spaOutcome) bool {
 // proceed is called after a woken request's wait: false means the budget ran
 // out while it waited, and its last result is delivered as FINAL.
 func (c *spaRetryCoord) proceed(r *spaRetryReq) bool {
+	StackGuard()
 	c.mu.Lock()
 	if !r.giveUp {
 		c.mu.Unlock()
@@ -570,6 +576,7 @@ func (c *spaRetryCoord) proceed(r *spaRetryReq) bool {
 // becomes the head: at once after a success (the server is back, so the queue
 // drains in order), on its own schedule otherwise.
 func (c *spaRetryCoord) removeLocked(r *spaRetryReq, succeeded bool) {
+	StackGuard()
 	if !r.queued {
 		return
 	}
@@ -615,11 +622,13 @@ func (c *spaRetryCoord) removeLocked(r *spaRetryReq, succeeded bool) {
 // re-sent now. If it fails the outage is proven and the indicator shows; if it
 // succeeds the blip is over, nothing shows, and the queue drains at once.
 func (c *spaRetryCoord) armGraceLocked(start time.Time) {
+	StackGuard()
 	if c.graceCancel != nil {
 		c.graceCancel()
 	}
 	due := c.now().Add(spaReconnectGrace)
 	c.graceCancel = c.arm(spaReconnectGrace, func() {
+		StackGuard()
 		c.mu.Lock()
 		if !c.outageStart.Equal(start) || len(c.queue) == 0 {
 			c.mu.Unlock()
@@ -658,6 +667,7 @@ func (c *spaRetryCoord) armGraceLocked(start time.Time) {
 
 // endOutageLocked forgets the current outage (the queue drained).
 func (c *spaRetryCoord) endOutageLocked() {
+	StackGuard()
 	c.outageStart, c.lastFail = time.Time{}, time.Time{}
 	c.graceProven = false
 	if c.graceCancel != nil {
@@ -668,6 +678,7 @@ func (c *spaRetryCoord) endOutageLocked() {
 
 // scheduleLocked arms the head's next try.
 func (c *spaRetryCoord) scheduleLocked(h *spaRetryReq, last spaOutcome) {
+	StackGuard()
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil
@@ -706,6 +717,7 @@ func (c *spaRetryCoord) scheduleLocked(h *spaRetryReq, last spaOutcome) {
 	}
 	due := now.Add(delay)
 	c.cancel = c.arm(delay, func() {
+		StackGuard()
 		c.mu.Lock()
 		if len(c.queue) > 0 && c.queue[0] == h {
 			if now := c.now(); !c.hidden && now.Sub(due) >= spaSuspendGap {
@@ -735,6 +747,7 @@ func (c *spaRetryCoord) wakeLocked(r *spaRetryReq) {
 // tracked request (queued, or on the wire) starts a fresh budget and the head
 // is re-sent now, whatever the bucket holds. It reports whether anything was waiting.
 func (c *spaRetryCoord) recover() bool {
+	StackGuard()
 	c.mu.Lock()
 	if len(c.queue) == 0 {
 		c.mu.Unlock()
@@ -759,6 +772,7 @@ func (c *spaRetryCoord) recover() bool {
 // returns the result of the last attempt. `refused` is the result delivered
 // for an attempt the adaptive throttle refused locally.
 func spaRetryLoop[R any](c *spaRetryCoord, origin string, attempt func() (R, spaOutcome), refused func() R) R {
+	StackGuard()
 	r := c.begin(origin)
 	defer c.end(r)
 	for {
@@ -815,6 +829,7 @@ type spaIndicator struct {
 // update takes the connection state and how long the current outage has been
 // observed (its first failure to its latest failure).
 func (in *spaIndicator) update(code int, outage time.Duration) {
+	StackGuard()
 	if code == spaConnReconnecting {
 		if !in.shown && outage >= spaReconnectGrace {
 			in.shown = true

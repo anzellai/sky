@@ -53,6 +53,7 @@ const ownedReleaseBound = 3 * time.Second
 // bounded (D-2): one release stuck behind a child that does not exit must
 // not stall the others, or stop every later session expiry in the app.
 func (s *liveSession) releaseOwned() {
+	StackGuard()
 	s.ownedMu.Lock()
 	list := make([]func(), 0, len(s.owned))
 	for _, fn := range s.owned {
@@ -78,6 +79,7 @@ func (s *liveSession) releaseOwned() {
 	}
 	done := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("session-owned release wait")
 		wg.Wait()
 		close(done)
 	}()
@@ -121,6 +123,7 @@ func (s *liveSession) stopAllSourceSubs() {
 // latest toMsg, a new key claims its source and starts a runner. A nil map
 // cancels everything.
 func (app *liveApp) applySourceSubsDiff(sess *liveSession, desired map[string]subT) {
+	StackGuard()
 	sess.activeSourceSubsMu.Lock()
 	var cancel []*sourceRunner
 	for key, r := range sess.activeSourceSubs {
@@ -189,6 +192,7 @@ func (app *liveApp) applySourceSubsDiff(sess *liveSession, desired map[string]su
 // deliverSourceMsg runs one Msg from a source subscription through the
 // session's update and ships the resulting frame.
 func (app *liveApp) deliverSourceMsg(sess *liveSession, msg any, stop <-chan struct{}, parentCtx context.Context) bool {
+	StackGuard()
 	select {
 	case <-stop:
 		return false
@@ -198,6 +202,7 @@ func (app *liveApp) deliverSourceMsg(sess *liveSession, msg any, stop <-chan str
 		return false
 	}
 	RunWithTraceContext(parentCtx, func() {
+		StackGuard()
 		runWithLiveSession(sess, func() {
 			app.deliverSubMsg(sess, msg)
 		})

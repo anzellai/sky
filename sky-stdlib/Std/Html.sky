@@ -15,6 +15,27 @@ module Std.Html exposing (..)
 --   * `HRaw s`                      — raw, un-escaped HTML (trusted content)
 --
 -- Attributes/events come from Std.Html.Attributes / Std.Html.Events.
+--
+-- Names are checked on every renderer (server render, update patches,
+-- the Sky.Spa client, `attrToString`, `App.withDocument`):
+--   * an attribute name must be ASCII letters, digits, `-`, `_`, `.`
+--     and `:` (first a letter or `_`). Any `on…` attribute (an inline
+--     event handler) and `srcdoc` are refused too. A refused attribute
+--     is not written, and a warning is logged once per name.
+--   * a tag name must be an ASCII letter, then letters, digits, `-`,
+--     `_` and `.`. An element with another tag is not rendered (with its
+--     children), and an error is logged once per tag.
+--   * a URL attribute (`href`, `src`, `action`, …, any case) with a
+--     `javascript:`, `vbscript:` or non-image `data:` URL is written as
+--     `about:blank`, and so is an SVG document (`data:image/svg+xml`) in
+--     `data` (an <object>) or the `src` of an <embed> or <iframe>.
+-- Bind events with Std.Html.Events, never with an `on…` attribute.
+--
+-- The text of a <script> is written as it is (not HTML-escaped), except
+-- that `</script` becomes `<\/script`, so the text cannot end the
+-- element. In JavaScript and JSON (JSON-LD) strings `\/` is `/`, so a
+-- body keeps its meaning. Under a strict Content-Security-Policy an
+-- inline body does not run: use a `src` file for code.
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Ffi as Ffi
@@ -35,6 +56,8 @@ text s =
 
 
 -- Raw, un-escaped HTML — for trusted pre-rendered content only.
+-- Under a strict Content-Security-Policy an inline <script> in raw
+-- HTML does not run: load scripts from a same-origin file (`src`).
 raw : String -> Html msg
 raw s =
     HRaw s
@@ -42,6 +65,8 @@ raw s =
 
 -- ─── Generic element builders ───────────────────────────────────
 -- Build an element of an arbitrary tag (custom elements, SVG, …).
+-- A tag that is not a valid name (see the module comment) is not
+-- rendered, and an error is logged once per tag.
 node : String -> List (Attribute msg) -> List (Html msg) -> Html msg
 node tag attrs children =
     HElement tag attrs children
@@ -468,7 +493,9 @@ linkNode attrs =
 -- ─── Special nodes ──────────────────────────────────────────────
 -- styleNode embeds a CSS stylesheet string inside a <style> tag.
 -- The CSS body is a raw text child — the browser's CSS engine does
--- not HTML-decode it, so it must NOT be escaped.
+-- not HTML-decode it, so it must NOT be escaped. A `</style` in it is
+-- written as `<\/style` (an escaped `/` in CSS), so the text cannot
+-- end the element.
 styleNode : List (Attribute msg) -> String -> Html msg
 styleNode attrs css =
     HElement "style" attrs [ HRaw css ]
@@ -512,6 +539,9 @@ escapeAttr s =
 
 
 -- Serialise a single attribute to its `key="value"` string form.
+-- The same name and URL checks apply: a refused attribute gives "".
+-- The element is not known here, so an SVG document URL is refused
+-- in any `src`.
 attrToString : Attribute msg -> String
 attrToString attr =
     Ffi.callPure "htmlAttrToString" [ attr ]

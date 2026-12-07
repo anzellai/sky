@@ -128,7 +128,7 @@ login req =
         Ok token ->
             Task.succeed
                 (Server.json "{\"ok\":true}"
-                    |> Auth.setSlidingCookie req token
+                    |> Auth.setSlidingCookie req (Secret.fromString token)
                 )
 
         Err _ ->

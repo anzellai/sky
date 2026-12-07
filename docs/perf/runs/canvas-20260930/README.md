@@ -19,7 +19,7 @@ Sky.Spa, then records the decision.
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 27.0, arm64; other agents' work on the machine at the same time |
+| Host | a developer workstation (arm64); other agents' work on the machine at the same time |
 | Node / Playwright | 26.3.1 / 1.59.1 |
 | Browsers | **headed** Google Chrome 154 (`--channel chrome`) and Playwright WebKit (Safari 26.4 engine, the engine of the macOS desktop window), one at a time |
 | Page | viewport 1000 x 800, devicePixelRatio 2, `SKY_CSP=strict` (`script-src 'self' 'wasm-unsafe-eval'`), `ENV=development` |

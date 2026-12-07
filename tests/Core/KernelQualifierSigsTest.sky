@@ -9,7 +9,7 @@ module Core.KernelQualifierSigsTest exposing (tests)
 -- `.([]any)`, and `String.fromBytes (String.toBytes s)` silently became `""`
 -- for every input.  It built clean.  Only running it showed the defect.
 --
--- The `map5` case is the exact shape of `skydeploy/control-plane`'s
+-- The `map5` case is the exact shape of a private control plane's
 -- `reportDecoder` — the ONE place in three real apps where this change altered
 -- emission.  Declaring `JsonDec.map5` concretised the lambda's parameters
 -- (`func(v_0 int, v_1 string, …)` instead of five `any`s) and removed five

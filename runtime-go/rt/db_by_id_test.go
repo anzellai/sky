@@ -100,6 +100,26 @@ func TestDb_updateById_StringId(t *testing.T) {
 	}
 }
 
+// updateById with an empty Dict has nothing to write. It used to send
+// "UPDATE items SET  WHERE id = ?" to the database and surface the driver's
+// syntax error as an Io error. It must fail with InvalidInput before any SQL
+// is sent, the same as updateByIdOnly with no allowed key, and leave the
+// rows unchanged.
+func TestDb_updateById_EmptyFields_InvalidInputBeforeSql(t *testing.T) {
+	db := openByIdTestDb(t)
+	res := runTask(t, Db_updateById(db, "items", "1", map[string]any{}))
+	if res.Tag == 0 {
+		t.Fatalf("updateById with no fields returned Ok(%v), want Err InvalidInput", res.OkValue)
+	}
+	if k := errKindOf(res.ErrValue); k != "InvalidInput" {
+		t.Fatalf("updateById with no fields: error kind %q (%+v), want InvalidInput", k, res.ErrValue)
+	}
+	rows := mustRows(t, db, "SELECT id, qty FROM items ORDER BY id")
+	if got, _ := rows[0]["qty"].(int64); got != 10 {
+		t.Errorf("row 1 qty must be untouched: got %v want 10", rows[0]["qty"])
+	}
+}
+
 // deleteById with a String id removes exactly the addressed row.
 func TestDb_deleteById_StringId(t *testing.T) {
 	db := openByIdTestDb(t)

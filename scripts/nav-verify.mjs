@@ -523,20 +523,42 @@ async function scrollScenario(browserName, target, url) {
         await page.waitForFunction(() => /MOVED=1/.test(document.getElementById('state').textContent));
         check(`${tag} native anchoring disabled`, await page.evaluate(y => document.getElementById('sheet').scrollTop === y, rpc.after.sheetY), 'later layout cannot repair order');
         if (target === 'web:app') {
-          const held = await page.evaluate(() => {
+          // `NextPart` writes `part`, which the server arm `ServerPart` reads,
+          // so v0.33.0 promotes it to a server arm (auto-split.md §30). Two of
+          // them while the select holds the page's patches run as two holds:
+          // the second waits for the first answer's DOM commit, and each
+          // commit runs its own scroll, in order.
+          const promoted = await page.evaluate(() => {
             const n = __navScrollTraces.length;
             document.getElementById('held-select').focus();
             document.getElementById('next-part').click();
             document.getElementById('next-part').click();
             return n;
           });
+          await page.waitForTimeout(1500);
+          check(`${tag} held select defers a promoted arm's commit`, await page.locator('#part-3').count() === 0 && await page.evaluate(n => __navScrollTraces.length === n, promoted), 'no precommit scroll');
+          await page.evaluate(() => document.getElementById('held-select').blur());
+          await page.waitForFunction(n => __navScrollTraces.length >= n + 2, promoted);
+          const promotedTraces = await page.evaluate(n => __navScrollTraces.slice(n), promoted);
+          check(`${tag} promoted holds commit then scroll in order`, promotedTraces.length === 2 && promotedTraces[0].target === 'part-3' && /PART=3 /.test(promotedTraces[0].after.state) && promotedTraces[1].target === 'part-4' && promotedTraces.every(aligned), `ordered postcommit commands (${JSON.stringify(promotedTraces.map(t => t.target))})`);
+          // `NextLocal` is a client arm. Two of them while the select holds
+          // the page's patches render one frame: only its scroll runs.
+          const held = await page.evaluate(() => {
+            const n = __navScrollTraces.length;
+            document.getElementById('held-select').focus();
+            document.getElementById('next-local').click();
+            document.getElementById('next-local').click();
+            return n;
+          });
           // Two messages are processed while the select holds ancestor patches.
-          await waitState(page, s => /PART=4/.test(s), 10000);
-          check(`${tag} held select defers target commit`, await page.locator('#part-4').count() === 0 && await page.evaluate(n => __navScrollTraces.length === n, held), 'no precommit scroll');
+          await waitState(page, s => /LOCAL=2/.test(s), 10000);
+          check(`${tag} held select defers target commit`, await page.locator('#local-2').count() === 0 && await page.evaluate(n => __navScrollTraces.length === n, held), 'no precommit scroll');
           await page.evaluate(() => document.getElementById('held-select').blur());
           await page.waitForFunction(n => __navScrollTraces.length > n, held);
+          // A superseded frame's scroll would arrive after the first: wait for it.
+          await page.waitForTimeout(1000);
           const heldTraces = await page.evaluate(n => __navScrollTraces.slice(n), held);
-          check(`${tag} select supersession scrolls only committed latest target`, heldTraces.length === 1 && heldTraces[0].target === 'part-4' && aligned(heldTraces[0]), 'latest frame only');
+          check(`${tag} select supersession scrolls only committed latest target`, heldTraces.length === 1 && heldTraces[0].target === 'local-2' && aligned(heldTraces[0]), `latest frame only (${JSON.stringify(heldTraces.map(t => t.target))})`);
           const serverHeld = await page.evaluate(() => {
             const n = __navScrollTraces.length;
             document.getElementById('held-select').focus();
@@ -545,11 +567,11 @@ async function scrollScenario(browserName, target, url) {
             return n;
           });
           const heldState = await waitState(page, s => /PART=5/.test(s), 10000);
-          check(`${tag} RPC hold retains later message until actual DOM commit`, /PART=5/.test(heldState) && await page.evaluate(n => __navScrollTraces.length === n, serverHeld), 'server result staged, next not released');
+          check(`${tag} RPC hold retains later message until actual DOM commit`, /PART=5/.test(heldState) && await page.evaluate(n => __navScrollTraces.length === n, serverHeld), `server result staged, next not released (${heldState})`);
           await page.evaluate(() => document.getElementById('held-select').blur());
           await page.waitForFunction(n => __navScrollTraces.length >= n + 2, serverHeld);
           const committed = await page.evaluate(n => __navScrollTraces.slice(n), serverHeld);
-          check(`${tag} RPC select release commits then processes next`, committed.length === 2 && committed[0].target === 'part-5' && committed[1].target === 'part-6' && committed.every(aligned), 'ordered postcommit commands');
+          check(`${tag} RPC select release commits then processes next`, committed.length === 2 && committed[0].target === 'part-5' && committed[1].target === 'part-6' && committed.every(aligned), `ordered postcommit commands (${JSON.stringify(committed.map(t => t.target))})`);
         }
         const top = await fire('top', t => t.top && t.after.y === 0 && t.after.x === t.before.x && t.after.sheetY === t.before.sheetY && t.after.outerY === t.before.outerY);
         check(`${tag} explicit top is instant with CSS smooth`, top.after.y === 0, 'synchronous result');

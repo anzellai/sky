@@ -54,7 +54,7 @@ run, so `sky run` alone works too. It then waits for the downloads before the
 first step.
 
 How long a run takes: a direct MLX run of 12 steps of 2 rows of 256 tokens,
-rank 4 on 4 layers, took 8.5 s on an Apple M-series Mac with 16 GB, with a
+rank 4 on 4 layers, took 8.5 s on an Apple silicon developer workstation, with a
 peak memory footprint of 2.24 GB ([`docs/ai/train.md`](../../docs/ai/train.md#measured-on-a-mac)).
 This job has five times the steps, longer rows and more layers, so it takes
 longer.

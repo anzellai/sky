@@ -6,7 +6,9 @@ module Main exposing (main)
 -- 403 and NEVER run the write. The guard is enforced SERVER-side — the wasm
 -- client is untrusted, so a client that skips its own guard cannot fire the
 -- effect. `withOnNavigate` / `withRequest` are also carried (fix 5) so the drop
--- warning never names them.
+-- warning never names them. The page renders `Save` (the text field's draft),
+-- so the request the test sends is one the page can send: since v0.33.0 an
+-- unrendered Msg is refused (400) before the guard runs.
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Error as Error exposing (Error)
@@ -15,6 +17,7 @@ import Sky.Core.System as System
 import Sky.Http.Server as Server
 import Std.App as App
 import Std.Ui as Ui exposing (Element)
+import Std.Ui.Input as Input
 
 
 -- A server-only value: `Stamp` reads it with no command, so `Stamp` is a PLAIN
@@ -33,6 +36,7 @@ type Page
 type alias Model =
     { page : Page
     , saved : String
+    , draft : String
     }
 
 type Msg
@@ -40,11 +44,12 @@ type Msg
     | Saved (Result Error ())
     | Nav Page
     | Stamp
+    | Edit String
 
 
 init : () -> ( Model, Cmd Msg )
 init () =
-    ( { page = Home, saved = "" }, Cmd.none )
+    ( { page = Home, saved = "", draft = "" }, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -62,6 +67,9 @@ update msg model =
 
         Stamp ->
             ( { model | saved = serverStamp }, Cmd.none )
+
+        Edit text ->
+            ( { model | draft = text }, Cmd.none )
 
 
 -- The trusted authorisation guard: DENY every `Save` (writes disabled here).
@@ -95,6 +103,19 @@ view model =
                 []
                 [ Ui.text "Home"
                 , Ui.link [] { url = "/admin", label = Ui.text "Admin" }
+                , Input.text
+                      []
+                      { onChange = Edit
+                      , text = model.draft
+                      , placeholder = Nothing
+                      , label = Input.labelHidden "note"
+                      }
+                , Ui.button
+                      []
+                      { onPress = Just (Save model.draft)
+                      , label = Ui.text "Save"
+                      }
+                , Ui.button [] { onPress = Just Stamp, label = Ui.text "Stamp" }
                 ]
 
         Admin ->

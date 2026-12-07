@@ -27,11 +27,11 @@ import Sky.Test as Test exposing (Test)
 
 
 -- ─── Jwt fixtures ──────────────────────────────────────────────────
--- Sky.Core.Jwt.hs256 imposes no minimum secret length (it just HMACs),
--- so any string works for the raw-JWT tests.
+-- Sky.Core.Jwt.hs256 needs a secret of at least 32 bytes (RFC 7518 §3.2,
+-- enforced since v0.33.0), so this one is 33 bytes.
 jwtSecret : Secret
 jwtSecret =
-    Secret.unsafeFromString "the-hs256-signing-secret"
+    Secret.unsafeFromString "the-hs256-signing-secret-32-bytes"
 
 
 jwtAlg : Jwt.Algorithm
@@ -113,13 +113,20 @@ authClaims =
 -- constructor is inspected by the BYPASS tests below.
 verifyAuth : Secret -> String -> Result Error JsonEnc.Value
 verifyAuth secret tok =
-    Auth.verifyToken secret tok
+    Auth.verifyToken secret (Secret.fromString tok)
 
 
 -- A password that satisfies passwordStrength's rules (>=8, letter, digit).
-goodPassword : String
+-- Every Std.Auth credential is a Secret (v0.33.0).
+goodPassword : Secret
 goodPassword =
-    "correct-horse-battery-staple-9"
+    Secret.unsafeFromString "correct-horse-battery-staple-9"
+
+
+-- The token Jwt.decode verifies is a Secret (v0.33.0).
+decodeTok : Jwt.Algorithm -> Int -> String -> Result Error String
+decodeTok alg now tok =
+    Jwt.decode alg now (Secret.fromString tok)
 
 
 tests : List Test
@@ -132,11 +139,11 @@ tests =
         (\_ ->
             Test.equal
                 (Ok "u1")
-                (Jwt.decode jwtAlg 1000 (signWith jwtSecret validClaims)
+                (decodeTok jwtAlg 1000 (signWith jwtSecret validClaims)
                     |> Result.andThen subOf))
 
     , Test.test "Jwt: valid HS256 token verifies (Ok)"
-        (\_ -> Test.ok (Jwt.decode jwtAlg 1000 (signWith jwtSecret validClaims)))
+        (\_ -> Test.ok (decodeTok jwtAlg 1000 (signWith jwtSecret validClaims)))
 
       -- BYPASS CLASS: tampered signature. Reverse the signature segment
       -- (guaranteed different for an HMAC) and re-attach it. MUST reject.
@@ -146,7 +153,7 @@ tests =
                 tok = signWith jwtSecret validClaims
                 forged = headPayloadOf tok ++ "." ++ String.reverse (sigOf tok)
             in
-                Test.err (Jwt.decode jwtAlg 1000 forged))
+                Test.err (decodeTok jwtAlg 1000 forged))
 
       -- BYPASS CLASS: signature forged with a DIFFERENT secret spliced
       -- onto the genuine header.payload. MUST reject under the real secret.
@@ -157,13 +164,13 @@ tests =
                 forgedSig = sigOf (signWith (Secret.unsafeFromString "a-totally-different-secret") validClaims)
                 forged = headPayloadOf genuine ++ "." ++ forgedSig
             in
-                Test.err (Jwt.decode jwtAlg 1000 forged))
+                Test.err (decodeTok jwtAlg 1000 forged))
 
       -- BYPASS CLASS: right token, WRONG verifying secret. MUST reject.
     , Test.test "Jwt: wrong secret -> Err [BYPASS]"
         (\_ ->
             Test.err
-                (Jwt.decode (Jwt.hs256 (Secret.unsafeFromString "wrong-secret")) 1000
+                (decodeTok (Jwt.hs256 (Secret.unsafeFromString "wrong-secret")) 1000
                     (signWith jwtSecret validClaims)))
 
       -- BYPASS CLASS: the classic `alg:none` unsigned-token attack. A
@@ -178,7 +185,7 @@ tests =
                         ++ b64u "{\"sub\":\"admin\",\"exp\":9999999999}"
                         ++ "."
             in
-                Test.err (Jwt.decode jwtAlg 1000 noneToken))
+                Test.err (decodeTok jwtAlg 1000 noneToken))
 
       -- ══════════════ Sky.Core.Jwt — time-window checks ══════════════
 
@@ -190,7 +197,7 @@ tests =
                     signWith jwtSecret
                         (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt 100)
             in
-                Test.err (Jwt.decode jwtAlg 200 expired))
+                Test.err (decodeTok jwtAlg 200 expired))
 
       -- Same token, evaluated BEFORE its expiry, must verify — proves the
       -- rejection above is the time check, not a broken signature path.
@@ -201,7 +208,7 @@ tests =
                     signWith jwtSecret
                         (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt 100)
             in
-                Test.ok (Jwt.decode jwtAlg 50 tok))
+                Test.ok (decodeTok jwtAlg 50 tok))
 
       -- BYPASS CLASS: a not-before (nbf) claim in the future.
     , Test.test "Jwt: nbf in the future (now < nbf) -> Err [BYPASS]"
@@ -214,7 +221,7 @@ tests =
                             |> Jwt.notBefore 5000
                             |> Jwt.expiresAt 9999999999)
             in
-                Test.err (Jwt.decode jwtAlg 1000 future))
+                Test.err (decodeTok jwtAlg 1000 future))
 
       -- Once now >= nbf, the same token becomes valid.
     , Test.test "Jwt: nbf satisfied (now >= nbf) -> Ok"
@@ -227,24 +234,24 @@ tests =
                             |> Jwt.notBefore 5000
                             |> Jwt.expiresAt 9999999999)
             in
-                Test.ok (Jwt.decode jwtAlg 6000 tok))
+                Test.ok (decodeTok jwtAlg 6000 tok))
 
       -- ══════════════ Sky.Core.Jwt — malformed input (never panic) ══════
 
     , Test.test "Jwt: no dots -> Err (not panic)"
-        (\_ -> Test.err (Jwt.decode jwtAlg 1000 "not-a-jwt"))
+        (\_ -> Test.err (decodeTok jwtAlg 1000 "not-a-jwt"))
 
     , Test.test "Jwt: two segments -> Err (not panic)"
-        (\_ -> Test.err (Jwt.decode jwtAlg 1000 "only.two"))
+        (\_ -> Test.err (decodeTok jwtAlg 1000 "only.two"))
 
     , Test.test "Jwt: four segments -> Err (not panic)"
-        (\_ -> Test.err (Jwt.decode jwtAlg 1000 "a.b.c.d"))
+        (\_ -> Test.err (decodeTok jwtAlg 1000 "a.b.c.d"))
 
     , Test.test "Jwt: empty string -> Err (not panic)"
-        (\_ -> Test.err (Jwt.decode jwtAlg 1000 ""))
+        (\_ -> Test.err (decodeTok jwtAlg 1000 ""))
 
     , Test.test "Jwt: non-base64 segments -> Err (not panic)"
-        (\_ -> Test.err (Jwt.decode jwtAlg 1000 "!!!.@@@.###"))
+        (\_ -> Test.err (decodeTok jwtAlg 1000 "!!!.@@@.###"))
 
       -- RS256 key-DIRECTION guards: the private signing key is a Secret
       -- (rs256), the public verifying key a String (rs256Verify). Handing
@@ -256,7 +263,7 @@ tests =
     , Test.test "Jwt: decode with a private signing key -> Err [DIRECTION]"
         (\_ ->
             Test.err
-                (Jwt.decode
+                (decodeTok
                     (Jwt.rs256 (Secret.unsafeFromString "-----PRIVATE-----"))
                     1000
                     "a.b.c"))
@@ -344,7 +351,7 @@ tests =
             Test.equal
                 (Ok False)
                 (Auth.hashPasswordCost goodPassword 10
-                    |> Result.andThen (\h -> Auth.verifyPassword "not-the-password" h)))
+                    |> Result.andThen (\h -> Auth.verifyPassword (Secret.unsafeFromString "not-the-password") h)))
 
       -- Salt: two hashes of the SAME password differ (no static salt).
     , Test.test "Auth: two hashes of same password differ (salted)"
@@ -368,25 +375,25 @@ tests =
       -- Now it returns the documented category. These assertions lock the
       -- accept path (no panic) AND the category thresholds (classes + length).
     , Test.test "Auth: passwordStrength accept path returns Ok category (no panic)"
-        (\_ -> Test.ok (Auth.passwordStrength "password123"))
+        (\_ -> Test.ok (Auth.passwordStrength (Secret.unsafeFromString "password123")))
     , Test.test "Auth: passwordStrength weak (8 chars, 2 classes)"
-        (\_ -> Test.equal (Ok "weak") (Auth.passwordStrength "abcdefg1"))
+        (\_ -> Test.equal (Ok "weak") (Auth.passwordStrength (Secret.unsafeFromString "abcdefg1")))
     , Test.test "Auth: passwordStrength fair (>=10 chars, >=2 classes)"
-        (\_ -> Test.equal (Ok "fair") (Auth.passwordStrength "password123"))
+        (\_ -> Test.equal (Ok "fair") (Auth.passwordStrength (Secret.unsafeFromString "password123")))
     , Test.test "Auth: passwordStrength strong (>=12 chars, >=3 classes)"
-        (\_ -> Test.equal (Ok "strong") (Auth.passwordStrength "Password123!"))
+        (\_ -> Test.equal (Ok "strong") (Auth.passwordStrength (Secret.unsafeFromString "Password123!")))
 
       -- Too short (<8) rejected.
     , Test.test "Auth: passwordStrength rejects short password -> Err"
-        (\_ -> Test.err (Auth.passwordStrength "ab1"))
+        (\_ -> Test.err (Auth.passwordStrength (Secret.unsafeFromString "ab1")))
 
       -- No digit rejected.
     , Test.test "Auth: passwordStrength rejects letters-only -> Err"
-        (\_ -> Test.err (Auth.passwordStrength "onlyletters"))
+        (\_ -> Test.err (Auth.passwordStrength (Secret.unsafeFromString "onlyletters")))
 
       -- No letter rejected.
     , Test.test "Auth: passwordStrength rejects digits-only -> Err"
-        (\_ -> Test.err (Auth.passwordStrength "12345678"))
+        (\_ -> Test.err (Auth.passwordStrength (Secret.unsafeFromString "12345678")))
     ]
 
 

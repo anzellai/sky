@@ -58,7 +58,7 @@ check_inspector() {
   shift 2
   local out
   out="$("$@" "$link/bin/sky-ffi-inspect strings")"
-  printf '%s' "$out" | grep -q '"ToUpper"' ||
+  grep -q '"ToUpper"' <<<"$out" ||
     fail "$label: sky-ffi-inspect strings did not describe strings.ToUpper: $(printf '%s' "$out" | head -c 300)"
   echo "$label: sky-ffi-inspect strings -> $(printf '%s' "$out" | wc -c | tr -d ' ') bytes of JSON"
 }

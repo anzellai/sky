@@ -103,9 +103,11 @@ func spaScrollWireKey(key string) bool {
 	return false
 }
 func spaScrollJSON(data string, target any) error {
+	StackGuard()
 	d := json.NewDecoder(bytes.NewBufferString(data))
 	var walk func(int) error
 	walk = func(depth int) error {
+		StackGuard()
 		if depth > 16 {
 			return errors.New(spaScrollWireProblem)
 		}
@@ -325,6 +327,7 @@ func spaReturnedHasNav(leaves []cmdT) bool {
 // navigation advances the authority by exactly one step, which the batch then
 // owns; a larger change means something else intervened, so the rest stop.
 func spaRunReturnedInOrder(leaves []cmdT, expected uint64, current func() uint64, run func(cmdT)) {
+	defer recoverGoroutine("Sky.Spa returned commands")
 	for _, c := range leaves {
 		if current() != expected {
 			return

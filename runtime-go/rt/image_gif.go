@@ -90,6 +90,7 @@ func gifSkipSubBlocks(data []byte, p int) (int, error) {
 
 // gifScan walks a GIF's blocks. It decodes no image data.
 func gifScan(op string, data []byte, lim gifScanLimits) (*gifScanResult, any) {
+	StackGuard()
 	bad := func(msg string) (*gifScanResult, any) {
 		return nil, Err[any, any](ErrInvalidInput(op + ": not a decodable GIF: " + msg))
 	}
@@ -318,6 +319,7 @@ func gifEachFrame(op string, data []byte, s *gifScanResult, fn func(i int, compo
 // gifFirstFrame is the first frame composed on the logical screen: what a
 // still output (JPEG, PNG, WebP) of a GIF shows.
 func gifFirstFrame(op string, data []byte) (image.Image, any) {
+	StackGuard()
 	s, bad := gifScan(op, data, gifScanLimits{stopAfter: 1})
 	if bad != nil {
 		return nil, bad
@@ -525,7 +527,10 @@ type gifBucket struct {
 
 // gifMedianCut picks up to `limit` colours from the opaque pixels.
 func gifMedianCut(src *image.NRGBA, limit int) [][3]uint8 {
-	var hist [32768]gifBucket
+	StackGuard()
+	// On the heap: a 1.3 MB array in the frame broke the 64 KiB frame cap
+	// the stack guard relies on (tools/stackguard-lint, frames).
+	hist := make([]gifBucket, 32768)
 	w, h := src.Rect.Dx(), src.Rect.Dy()
 	for y := 0; y < h; y++ {
 		row := src.Pix[y*src.Stride:]
@@ -587,7 +592,7 @@ func gifMedianCut(src *image.NRGBA, limit int) [][3]uint8 {
 				ch, span = c, hi-lo
 			}
 		}
-		gifSortBuckets(seg, func(b gifBucket) int { return chanOf(b, ch) })
+		gifSortBuckets(seg, func(b gifBucket) int { StackGuard(); return chanOf(b, ch) })
 		half, acc, cut := bx.count/2, 0, 1
 		for i, b := range seg {
 			acc += b.count
@@ -647,6 +652,7 @@ func gifSortBuckets(seg []gifBucket, key func(gifBucket) int) {
 // gifDither maps src onto pal with Floyd-Steinberg error diffusion over the
 // opaque pixels; a pixel with alpha under 128 gets index `transparent`.
 func gifDither(src *image.NRGBA, out *image.Paletted, pal [][3]uint8, transparent int) {
+	StackGuard()
 	w, h := src.Rect.Dx(), src.Rect.Dy()
 	var cache [1 << 18]int16 // 6 bits per channel; 0 = not yet looked up
 	nearest := func(r, g, b int) int {
@@ -722,6 +728,7 @@ func gifStill(img image.Image) (string, error) {
 // pictures that may be transparent where an earlier frame was not.
 func gifAnimate(op string, data []byte, s *gifScanResult,
 	fn func(image.Image) (image.Image, any), keep func(i int) bool, forceBackground bool) any {
+	StackGuard()
 	var g *gifWriter
 	var pending *image.Paletted
 	pendingT, pendingDelay := -1, 0
@@ -737,6 +744,7 @@ func gifAnimate(op string, data []byte, s *gifScanResult,
 		return nil
 	}
 	bad := gifEachFrame(op, data, s, func(i int, composed *image.NRGBA) any {
+		StackGuard()
 		f := s.frames[i]
 		if keep != nil && !keep(i) {
 			pendingDelay += f.delay

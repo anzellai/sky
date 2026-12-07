@@ -91,7 +91,22 @@ impl salsa::Database for SkyDatabase {}
 /// scheme, but no consumer keys emitted output off the raw int (audited: codegen
 /// never sees a `DefId`; every output ordering keys off names/spans/`Ty`). The
 /// `repro` gate is the byte-stability guard for this change.
-#[salsa::interned(no_lifetime)]
+///
+/// SAFETY (`unsafe(no_lifetime)`, required since salsa 0.28.5, RUSTSEC-2026-0308):
+/// the attribute drops the `'db` lifetime that would stop a `DefKey` outliving
+/// the database or naming a reclaimed slot. Both hazards are closed here:
+/// * `revisions = usize::MAX` means salsa never reclaims or reuses a `DefKey`
+///   slot, so an id minted in an earlier revision still names the same
+///   `(module, name, kind)` in every later one (the use-after-free of the
+///   advisory needs a reclaimed slot).
+/// * A `DefKey` never escapes this module: [`intern_def_id`] turns it into a
+///   bare `DefId` index at once, and [`def_id_loc`] is the only reader. Both
+///   take the `SkyDatabase` that holds the interning table, and every `DefId`
+///   reaches `def_id_loc` through the same `SkyDb` (the `ty` callers hold the
+///   db that minted it). A clone of the database shares the storage, so it
+///   reads the same table. The slot count grows with the distinct
+///   `(module, name, kind)` keys only, so keeping every slot is bounded.
+#[salsa::interned(unsafe(no_lifetime), revisions = usize::MAX)]
 pub struct DefKey {
     #[returns(copy)]
     pub module: u32,

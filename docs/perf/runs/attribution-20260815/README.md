@@ -12,7 +12,7 @@ numbers mean something.
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 26.5.2 — **arm64** |
+| Host | a developer workstation (arm64) |
 | Commit | `4f3da18e` on `perf/skylive-benchmark` |
 | Go | 1.26.1 |
 | App | `examples/26-ui-showcase` (384 elements) unless stated; `examples/19-skyforum` (94) for the view-size comparison |

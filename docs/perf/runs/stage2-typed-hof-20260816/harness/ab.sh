@@ -8,7 +8,7 @@
 # "all the befores, then all the afters" ordering charges any drift entirely to
 # the second arm.
 set -euo pipefail
-B="${BASE:-/Users/anzel/works/playground/sky-stage2-perf}"
+B="${BASE:-<workspace>/sky-stage2-perf}"
 OUTROOT="${OUTROOT:?set OUTROOT}"
 SIZES="${SIZES:-5 60}"
 REPS="${REPS:-3}"

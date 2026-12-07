@@ -635,7 +635,8 @@ fn builder_cfg_migration_hint(message: &str) -> Option<String> {
 /// When a `String` is supplied where a `Secret` is now required (or vice
 /// versa), the caller almost certainly wrote pre-Secret code passing a raw
 /// String secret to `Auth.signToken` / `Auth.verifyToken` / `Jwt.hs256` /
-/// `signSlidingToken`. Turn the bare `type mismatch: Secret vs String` into an
+/// `signSlidingToken`, or (v0.33.0) a String password or token to
+/// `Auth.login` / `Auth.hashPassword` / `Auth.verifyToken` / `Jwt.decode`. Turn the bare `type mismatch: Secret vs String` into an
 /// actionable migration hint (rendered as `Try: …`).
 fn secret_migration_hint(message: &str) -> Option<String> {
     if message.contains("Secret") && message.contains("String") {
@@ -646,7 +647,11 @@ fn secret_migration_hint(message: &str) -> Option<String> {
              (read from the environment), or `Secret.fromString someRuntimeString` \
              when you already hold the value. `import Sky.Core.Secret as Secret \
              exposing (Secret)`; the raw bytes come back only through \
-             `Secret.reveal`. See \
+             `Secret.reveal`. Since v0.33.0 a password or a token is a `Secret` \
+             too (Std.Auth, `Jwt.decode`, `Middleware.withBasicAuth`, Std.Email): a \
+             `Ui.form` field stays a String, so wrap it where it enters, in the \
+             server arm: `Auth.login db form.email (Secret.fromString form.password)`. \
+             See docs/migration/v0.33.md and \
              https://github.com/anzellai/sky/blob/main/docs/security/secret-migration.md"
                 .to_string(),
         )
@@ -1293,7 +1298,10 @@ fn check_modules_with_world_reporting(
     // `[E2011]` sites from every module under check, with the source text of
     // their module (for the label span trim).
     let mut topic_sites: Vec<crate::pubsub_topic::TopicSite> = Vec::new();
+    let mut computed_topics: Vec<crate::pubsub_topic::ComputedTopic> = Vec::new();
     let mut topic_src: HashMap<String, String> = HashMap::new();
+    // `[E2020]` session state sites, across every module under check.
+    let mut session_scan = crate::session_state::SessionScan::default();
     let recursive_alias_declared = to_check.iter().any(|m| {
         sky.resolve(*m)
             .diagnostics
@@ -1369,6 +1377,7 @@ fn check_modules_with_world_reporting(
         let mut form_submits = crate::form_submit::FormSubmitScan::default();
         // `[E2013]` state (per module, one diagnostic per offending argument).
         let mut ffi_ifaces = crate::ffi_iface::IfaceScan::default();
+        let mut eq_scan = crate::eq_check::EqScan::default();
 
         // `[E1011]` — `Sky.Ffi` is stdlib-only. `Ffi.call` / `Ffi.callPure` /
         // `Ffi.callTask` reach a registered Go binding by NAME and infer to a
@@ -1719,6 +1728,9 @@ fn check_modules_with_world_reporting(
             // ---- [E2013] a Sky value where a Go interface is required ---
             crate::ffi_iface::scan_body(post, &expr_ty, sky, &dname, &mut ffi_ifaces);
 
+            // ---- [E2018] `==` / `/=` on a function or a secret ----------
+            crate::eq_check::scan_body(post, &expr_ty, &world, db, &dname, &mut eq_scan);
+
             // ---- [E2011] literal pub/sub topic (collected; compared below,
             // across every module under check) --------------------------
             crate::pubsub_topic::scan_body(
@@ -1729,7 +1741,11 @@ fn check_modules_with_world_reporting(
                 &module_src,
                 &dname,
                 &mut topic_sites,
+                &mut computed_topics,
             );
+
+            // ---- [E2020] session state (collected; decided below) --------
+            crate::session_state::scan_body(post, &expr_ty, sky, &mname, &dname, &mut session_scan);
 
             // exhaustiveness (warnings, not type errors)
             let mut warns = exhaustive::check_body(body, &world, &module_src);
@@ -1824,6 +1840,26 @@ fn check_modules_with_world_reporting(
             });
         }
 
+        // One `[E2018]` per `==` / `/=` on a function or a secret.
+        for f in &eq_scan.found {
+            out.type_errors += 1;
+            out.diagnostics.push(Diagnostic {
+                severity: Severity::Error,
+                code: Code("E2018".to_string()),
+                message: format!("[{}] {}", f.def_name, crate::eq_check::message(f)),
+                labels: f
+                    .span
+                    .map(|s| {
+                        vec![diagnostics::Label {
+                            span: trim_leading_ws(&module_src, s),
+                            message: "this comparison".into(),
+                        }]
+                    })
+                    .unwrap_or_default(),
+                suggestion: Some(crate::eq_check::suggestion()),
+            });
+        }
+
         // One `[E2010]` per offending `onSubmit` call in this module.
         for f in &form_submits.found {
             out.type_errors += 1;
@@ -1848,6 +1884,30 @@ fn check_modules_with_world_reporting(
             });
         }
         topic_src.insert(mname.clone(), module_src.clone());
+
+        // One `[E2019]` per string-API pub/sub call with a computed topic.
+        for c in computed_topics.drain(..) {
+            out.type_errors += 1;
+            out.diagnostics.push(Diagnostic {
+                severity: Severity::Error,
+                code: Code("E2019".to_string()),
+                message: format!(
+                    "[{}] {}",
+                    c.def_name,
+                    crate::pubsub_topic::computed_message(&c)
+                ),
+                labels: c
+                    .span
+                    .map(|s| {
+                        vec![diagnostics::Label {
+                            span: trim_leading_ws(&module_src, s),
+                            message: "this topic is computed at run time".into(),
+                        }]
+                    })
+                    .unwrap_or_default(),
+                suggestion: Some(crate::pubsub_topic::computed_suggestion()),
+            });
+        }
 
         // One `[E2009]` per offending `Codec.auto`-family call in this module.
         for f in &codec_elems.found {
@@ -1898,6 +1958,27 @@ fn check_modules_with_world_reporting(
                 })
                 .unwrap_or_default(),
             suggestion: Some(crate::pubsub_topic::suggestion()),
+        });
+    }
+    // `[E2020]`: the session state is declared once, used through its own
+    // handle, and never in the model, a Msg payload or a topic payload.
+    for f in crate::session_state::findings(&session_scan, &topic_sites, &world, sky) {
+        let src = topic_src.get(&f.module).map(String::as_str).unwrap_or("");
+        out.type_errors += 1;
+        out.diagnostics.push(Diagnostic {
+            severity: Severity::Error,
+            code: Code("E2020".to_string()),
+            message: f.message,
+            labels: f
+                .span
+                .map(|s| {
+                    vec![diagnostics::Label {
+                        span: trim_leading_ws(src, s),
+                        message: f.label.into(),
+                    }]
+                })
+                .unwrap_or_default(),
+            suggestion: None,
         });
     }
     // A served routed page mismatch that follows from a per-use one is not

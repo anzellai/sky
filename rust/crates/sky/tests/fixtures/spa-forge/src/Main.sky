@@ -1,0 +1,141 @@
+module Main exposing (main)
+
+-- The `sky fuzz --forge` fixture (v0.33.0 P15b). A signed session
+-- (`App.withSession "user"`) and a guard that refuses every non-public Msg
+-- to a signed-out session. `AddNote` and `LoadMine` key the database on the
+-- session's user id, and do not check the user themselves: the guard is the
+-- only thing between a signed-out caller and the database. `SignIn` is public.
+--
+-- `sky fuzz --target web:app --forge` signs a victim in, plants a canary note
+-- for it, then calls every route from a signed-out and a low-privilege
+-- session with forged read-sets (the `user` field set to the victim). It
+-- fails when a forged call makes an effect the honest call did not, when a
+-- non-public route makes an effect for a signed-out session, or when the
+-- canary reaches another session's reply. The page renders every Msg (the
+-- text field, Sign in, Add and Load), so each route is one the page can send
+-- and reaches the guard: since v0.33.0 an unsent Msg is refused (400) first.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+import Std.Ui.Input as Input
+import Notes
+
+type alias User =
+    { id : String }
+
+type alias Model =
+    { user : Maybe User
+    , draft : String
+    , notes : List String
+    }
+
+type Msg
+    = SignIn String
+    | Typed String
+    | AddNote
+    | LoadMine
+
+
+idOf : Maybe User -> String
+idOf u =
+    case u of
+
+        Just x ->
+            x.id
+
+        Nothing ->
+            ""
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { user = Nothing, draft = "", notes = [] }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        SignIn name ->
+            if Notes.known name then
+                ( { model | user = Just { id = name } }, Cmd.none )
+
+            else
+                ( { model | user = Nothing }, Cmd.none )
+
+        Typed s ->
+            ( { model | draft = s }, Cmd.none )
+
+        AddNote ->
+            let
+                _ = Notes.add (idOf model.user) model.draft
+            in
+                ( { model | notes = Notes.mine (idOf model.user) }, Cmd.none )
+
+        LoadMine ->
+            ( { model | notes = Notes.mine (idOf model.user) }, Cmd.none )
+
+
+-- The guard runs before every server arm, the public ones too, so it lets
+-- `SignIn` through itself.
+guard : Msg -> Model -> Result Error ()
+guard msg model =
+    case msg of
+
+        SignIn _ ->
+            Ok ()
+
+        _ ->
+            signedIn model
+
+
+signedIn : Model -> Result Error ()
+signedIn model =
+    case model.user of
+
+        Just _ ->
+            Ok ()
+
+        Nothing ->
+            Err Error.permissionDenied
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        (Input.text
+            []
+            { onChange = Typed
+            , text = model.draft
+            , placeholder = Nothing
+            , label = Input.labelHidden "text"
+            }
+            :: Ui.button
+                   []
+                   { onPress = Just (SignIn model.draft)
+                   , label = Ui.text "Sign in"
+                   }
+            :: Ui.button [] { onPress = Just AddNote, label = Ui.text "Add" }
+            :: Ui.button [] { onPress = Just LoadMine, label = Ui.text "Load" }
+            :: List.map Ui.text model.notes)
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound ()
+        |> App.withGuard guard
+        |> App.withSession "user"
+
+
+main =
+    App.run app

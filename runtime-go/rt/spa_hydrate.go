@@ -130,6 +130,7 @@ func spaValuedTextareaLeaf(v *VNode) bool {
 // nodes); the client builds such a list from the same serialisation
 // (spaSetChildren), so the server's nodes are already the client's.
 func spaHydrationParity(node spaDOM, v *VNode) (bool, string) {
+	StackGuard()
 	if node == nil || node.NodeType() != 1 {
 		return false, "server DOM has no element for " + v.SkyID
 	}
@@ -189,6 +190,7 @@ func spaHydrationParity(node spaDOM, v *VNode) (bool, string) {
 // build. The first part stays the ORIGINAL server node. It runs only after
 // spaCanHydrate accepted the same trees, so every slot lines up.
 func spaHydrateTextRuns(node spaDOM, v *VNode) {
+	StackGuard()
 	if node == nil || spaChildrenContainRaw(v.Children) || spaValuedTextareaLeaf(v) || isIsland(v) {
 		return
 	}

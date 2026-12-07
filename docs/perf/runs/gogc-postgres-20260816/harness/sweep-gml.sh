@@ -19,7 +19,7 @@
 # an e2-small is 1.93 GiB and an e2-medium 3.83 GiB, and the app is not alone on
 # the box — PostgreSQL and the OS want their share.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
+BASE=<scratch>/gogc
 
 # tag-suffix : sessions : gogc : gomemlimit
 ARMS=(

@@ -12,73 +12,98 @@ package rt
 
 import (
 	"database/sql"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
-// timeTextZones are the process zones every case runs under: UTC, a zone
-// ahead of UTC with a half-hour part, and a zone behind UTC.
-var timeTextZones = []*time.Location{
-	time.UTC,
-	time.FixedZone("ACST", 9*3600+1800),
-	time.FixedZone("EST", -5*3600),
+// timeTextZones are the process zones every case runs under, as IANA names
+// with no daylight saving and their fixed offsets: UTC, a zone ahead of UTC
+// with a half-hour part, and a zone behind UTC.
+var timeTextZones = []struct {
+	name   string
+	offset int
+}{
+	{"UTC", 0},
+	{"Australia/Darwin", 9*3600 + 1800},
+	{"America/Panama", -5 * 3600},
 }
 
-// withProcessZone runs f with time.Local set to loc.
-func withProcessZone(t *testing.T, loc *time.Location, f func()) {
+// timeTextZoneEnv names the zone a child test process runs under.
+const timeTextZoneEnv = "SKY_TEST_TIME_TEXT_ZONE"
+
+// inEveryProcessZone runs body once per zone in timeTextZones, each time in
+// a child process of this test binary whose time.Local comes from TZ.
+//
+// It used to set time.Local in this process. Every goroutine that calls
+// time.Now reads time.Local, and other tests leave goroutines behind (a
+// sqliteStore cleanup loop, a periodic job), so the write was a data race
+// under -race (v0.33.0, found by the config follow-up). A child process has
+// its own time.Local, set once at start, so nothing here writes it.
+func inEveryProcessZone(t *testing.T, body func(t *testing.T, zone string)) {
 	t.Helper()
-	saved := time.Local
-	time.Local = loc
-	defer func() { time.Local = saved }()
-	f()
+	if zone := os.Getenv(timeTextZoneEnv); zone != "" {
+		want := -1
+		for _, z := range timeTextZones {
+			if z.name == zone {
+				want = z.offset
+			}
+		}
+		if _, off := time.Date(2026, 11, 1, 2, 0, 0, 0, time.Local).Zone(); off != want {
+			t.Fatalf("[TZ %s] the child process runs at offset %d, want %d: the zone database is missing", zone, off, want)
+		}
+		body(t, zone)
+		return
+	}
+	for _, z := range timeTextZones {
+		cmd := exec.Command(os.Args[0], "-test.run", "^"+t.Name()+"$", "-test.count=1", "-test.v")
+		cmd.Env = append(os.Environ(), timeTextZoneEnv+"="+z.name, "TZ="+z.name)
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+			t.Errorf("[TZ %s] child run failed (%v):\n%s", z.name, err, out)
+		}
+	}
 }
 
 // assertQueryTimeText checks every column of the single row `q` returns
-// reads as want[col] through Db.query + Db.getField, under every zone in
-// timeTextZones.
-func assertQueryTimeText(t *testing.T, db *SkyDb, q string, want map[string]string) {
+// reads as want[col] through Db.query + Db.getField.
+func assertQueryTimeText(t *testing.T, zone string, db *SkyDb, q string, want map[string]string) {
 	t.Helper()
-	for _, loc := range timeTextZones {
-		withProcessZone(t, loc, func() {
-			res := runTask(t, Db_query(db, q, []any{}))
-			if res.Tag != 0 {
-				t.Fatalf("[TZ %s] query failed: %v", loc, res.ErrValue)
-			}
-			rows := AsList(res.OkValue)
-			if len(rows) != 1 {
-				t.Fatalf("[TZ %s] want 1 row, got %d", loc, len(rows))
-			}
-			for col, w := range want {
-				if got := Db_getField(col, rows[0]); got != w {
-					t.Errorf("[TZ %s] Db.getField %q = %q, want %q", loc, col, got, w)
-				}
-			}
-		})
+	res := runTask(t, Db_query(db, q, []any{}))
+	if res.Tag != 0 {
+		t.Fatalf("[TZ %s] query failed: %v", zone, res.ErrValue)
+	}
+	rows := AsList(res.OkValue)
+	if len(rows) != 1 {
+		t.Fatalf("[TZ %s] want 1 row, got %d", zone, len(rows))
+	}
+	for col, w := range want {
+		if got := Db_getField(col, rows[0]); got != w {
+			t.Errorf("[TZ %s] Db.getField %q = %q, want %q", zone, col, got, w)
+		}
 	}
 }
 
 // assertStoreTimeText checks a Store read with every column as a `String`
-// field gives wantJSON, under every zone in timeTextZones.
-func assertStoreTimeText(t *testing.T, db *SkyDb, q string, cols []string, wantJSON string) {
+// field gives wantJSON.
+func assertStoreTimeText(t *testing.T, zone string, db *SkyDb, q string, cols []string, wantJSON string) {
 	t.Helper()
 	specs := make([][2]string, len(cols))
 	for i, c := range cols {
 		specs[i] = [2]string{c, "text"}
 	}
 	cs := colspec(specs...)
-	for _, loc := range timeTextZones {
-		withProcessZone(t, loc, func() {
-			res, _ := AnyTaskRun(Db_queryObjects(db, q, []any{}, cs)).(SkyResult[any, any])
-			if res.Tag != 0 {
-				t.Fatalf("[TZ %s] Store query failed: %v", loc, res.ErrValue)
-			}
-			rows := AsList(res.OkValue)
-			if len(rows) != 1 || AsString(rows[0]) != wantJSON {
-				t.Errorf("[TZ %s] Store rows = %v, want [%s]", loc, rows, wantJSON)
-			}
-		})
+	res, _ := AnyTaskRun(Db_queryObjects(db, q, []any{}, cs)).(SkyResult[any, any])
+	if res.Tag != 0 {
+		t.Fatalf("[TZ %s] Store query failed: %v", zone, res.ErrValue)
+	}
+	rows := AsList(res.OkValue)
+	if len(rows) != 1 || AsString(rows[0]) != wantJSON {
+		t.Errorf("[TZ %s] Store rows = %v, want [%s]", zone, rows, wantJSON)
 	}
 }
 
@@ -97,6 +122,28 @@ func openTimeTextSqlite(t *testing.T) *SkyDb {
 // value in a DATE, DATETIME or TIMESTAMP column into a time.Time, and Sky
 // renders it back in SQLite's own text form.
 func TestSqliteTimeColumnsReadAsStableText(t *testing.T) {
+	// A goroutine that reads the clock while the zones are checked, as a
+	// session cleanup loop left by another test does. Under -race this is
+	// red for any version that writes time.Local in this process.
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = time.Now()
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}()
+	t.Cleanup(func() { close(stop); <-done })
+	inEveryProcessZone(t, sqliteTimeColumnsReadAsStableText)
+}
+
+func sqliteTimeColumnsReadAsStableText(t *testing.T, zone string) {
 	d := openTimeTextSqlite(t)
 	for _, stmt := range []string{
 		"CREATE TABLE ev (id TEXT, d DATE, dt DATETIME, ts TIMESTAMP, tz TIMESTAMP, tm TIME, dc DATE)",
@@ -115,8 +162,8 @@ func TestSqliteTimeColumnsReadAsStableText(t *testing.T) {
 		"tm": "02:13:48",
 		"dc": "2026-11-01 07:30:00",
 	}
-	assertQueryTimeText(t, d, "SELECT d, dt, ts, tz, tm, dc FROM ev", want)
-	assertStoreTimeText(t, d, "SELECT id, d, dt, ts, tz, tm, dc FROM ev",
+	assertQueryTimeText(t, zone, d, "SELECT d, dt, ts, tz, tm, dc FROM ev", want)
+	assertStoreTimeText(t, zone, d, "SELECT id, d, dt, ts, tz, tm, dc FROM ev",
 		[]string{"id", "d", "dt", "ts", "tz", "tm", "dc"},
 		`{"id":"e1","d":"2026-11-01","dt":"2026-11-01 02:13:48.5","ts":"2026-11-01 02:13:48",`+
 			`"tz":"2026-11-01 10:00:00+02:00","tm":"02:13:48","dc":"2026-11-01 07:30:00"}`)
@@ -135,7 +182,7 @@ func TestSqliteTimeColumnsReadAsStableText(t *testing.T) {
 	if r := runTask(t, Db_exec(d, "INSERT INTO ev VALUES ('e2', ?, ?, ?, ?, ?, ?)", args)); r.Tag != 0 {
 		t.Fatalf("write back: %v", r.ErrValue)
 	}
-	assertQueryTimeText(t, d, "SELECT d, dt, ts, tz, tm, dc FROM ev WHERE id = 'e2'", want)
+	assertQueryTimeText(t, zone, d, "SELECT d, dt, ts, tz, tm, dc FROM ev WHERE id = 'e2'", want)
 }
 
 // The rendering itself, for the shapes no driver test above reaches: a

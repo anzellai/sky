@@ -3,7 +3,7 @@
 //! v0.25.18: building a 22k-line Sky.Spa app, one `go tool compile` of its
 //! generated `main` package peaked at 5.6 GB, and the embedded console's package
 //! at 4.8 GB unless inlining was turned off for it. Two such compiles at once
-//! crashed a 16 GB Mac. Two generated shapes drove it, both closure nests:
+//! could exhaust a build host. Two generated shapes drove it, both closure nests:
 //!
 //!   * every `if` / `case` / `let` in tail position was an immediately-called
 //!     closure (`return func() T { … }()`), so an `else if` chain or a `case`

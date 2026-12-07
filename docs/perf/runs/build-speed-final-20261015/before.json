@@ -2,7 +2,7 @@
   "machine": {
     "platform": "darwin-arm64",
     "cpus": 8,
-    "mem_bytes": 17179869184,
+    "mem_bytes": null,
     "go": "go version go1.26.1 darwin/arm64",
     "sky": "sky v0.27.8 (03d61922f)"
   },

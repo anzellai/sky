@@ -1,6 +1,6 @@
 # Auth
 
-When you own the users, `Std.Auth` is the default: bcrypt password hashing, JWT
+When you own the users, `Std.Auth` is the default: Argon2id password hashing, JWT
 cookies, and database-backed register/login — no separate auth service, no
 hand-rolled crypto.
 
@@ -14,11 +14,19 @@ import Std.Auth as Auth
 users table, `register` creates one (`id`, `email`, `password_hash`, `role`,
 `created_at`):
 
+The password is a `Secret` (since v0.33.0). Wrap the submitted text where it
+enters the program, with `Secret.fromString`:
+
 ```elm
-signUp : Db -> Task Error String
-signUp db =
-    Auth.register db "alice@example.com" "correct horse battery staple"
-        |> Task.andThen (\_ -> Auth.login db "alice@example.com" "correct horse battery staple")
+import Sky.Core.Secret as Secret exposing (Secret)
+
+signUp : Db -> String -> String -> Task Error String
+signUp db email submitted =
+    let
+        password = Secret.fromString submitted
+    in
+    Auth.register db email password
+        |> Task.andThen (\_ -> Auth.login db email password)
         |> Task.andThen
             (\user ->
                 -- issue a signed session token, valid 24h
@@ -34,10 +42,10 @@ If you manage your own user rows, the primitives are pure-fallible (`Result`), s
 they're easy to test:
 
 ```elm
--- Auth.hashPassword   : String -> Result Error String       (bcrypt)
--- Auth.verifyPassword : String -> String -> Result Error Bool (constant-time)
+-- Auth.hashPassword   : Secret -> Result Error String       (Argon2id)
+-- Auth.verifyPassword : Secret -> String -> Result Error Bool (Argon2id or bcrypt, constant-time)
 
-checkLogin : String -> String -> Bool
+checkLogin : Secret -> String -> Bool
 checkLogin password storedHash =
     Result.withDefault False (Auth.verifyPassword password storedHash)
 ```
@@ -47,14 +55,15 @@ checkLogin password storedHash =
 `signToken` and `verifyToken` are an HMAC-SHA256 JWT pair. `signToken` takes the
 secret, your claims (a record or dict), and an expiry in seconds; `verifyToken`
 returns the verified claims as a `Json.Value`, which you decode with
-`Json.Decode`:
+`Json.Decode`. The token to verify is a `Secret` too: wrap the cookie value with
+`Secret.fromString`.
 
 ```elm
 -- Auth.signToken   : Secret -> a -> Int -> Result Error String
--- Auth.verifyToken : Secret -> String -> Result Error Value
+-- Auth.verifyToken : Secret -> Secret -> Result Error Value
 --
 -- userId =
---     Auth.verifyToken secret token
+--     Auth.verifyToken secret (Secret.fromString token)
 --         |> Result.andThen (Decode.decodeValue (Decode.field "sub" Decode.int))
 ```
 
@@ -63,7 +72,8 @@ returns the verified claims as a `Json.Value`, which you decode with
 - **Secrets are typed `Secret`, and never interpolated.** The signing key comes
   from an environment variable (`Secret.fromEnv "SKY_AUTH_TOKEN_SECRET"`), never
   a literal in source, and a `Secret` redacts itself in every log and JSON
-  path. Unwrap it only with `Secret.reveal`.
+  path. Unwrap it only with `Secret.reveal`. Passwords and tokens are `Secret`s
+  too. In a test, `Secret.unsafeFromString "literal"` makes one.
 - **Gate at the view, not per route.** Let routing pick the page as usual, then in
   your view outer-`case` on `model.session`: signed-out always renders the sign-in
   surface, whatever page was requested. One `currentPath` function keeps the URL

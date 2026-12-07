@@ -94,7 +94,25 @@ update msg model =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] [ Ui.text model.log, Ui.text model.tip.text ]
+    Ui.column
+        []
+        [ Ui.text model.log
+        , Ui.text model.tip.text
+        -- Each Msg is a form the page submits (v0.33.0: the backend runs only a
+        -- Msg the page can send, auto-split §30).
+        , Ui.form
+              [ Ui.onSubmit DoTip ]
+              [ Ui.el [ Ui.name "text" ] (Ui.text "tip") ]
+        , Ui.form
+              [ Ui.onSubmit DoPaste ]
+              [ Ui.el [ Ui.name "text" ] (Ui.text "paste") ]
+        , Ui.form
+              [ Ui.onSubmit DoFlag ]
+              [ Ui.el [ Ui.name "label" ] (Ui.text "flag") ]
+        , Ui.form
+              [ Ui.onSubmit DoToggle ]
+              [ Ui.el [ Ui.name "label" ] (Ui.text "toggle") ]
+        ]
 
 
 subscriptions : Model -> Sub Msg

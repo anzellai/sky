@@ -48,6 +48,7 @@ func (s spaHandlerSlots) drop(id string) {
 // runs after the patches for that tree are applied, when the DOM node carrying a
 // given sky-id corresponds to the new tree's node with that sky-id.
 func (s spaHandlerSlots) refresh(root *VNode) {
+	StackGuard()
 	if root == nil {
 		return
 	}

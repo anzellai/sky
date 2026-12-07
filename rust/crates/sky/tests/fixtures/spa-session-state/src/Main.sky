@@ -1,0 +1,99 @@
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Task as Task
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Codec as Codec exposing (Codec)
+import Std.Session as Session
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+type alias Basket =
+    { items : List String
+    , coupon : String
+    }
+
+
+basketCodec : Codec Basket
+basketCodec =
+    Codec.auto { items = [], coupon = "" }
+
+
+basket : Session.State Basket
+basket =
+    Session.state basketCodec { items = [], coupon = "" }
+
+type alias Model =
+    { count : Int
+    , note : String
+    }
+
+type Msg
+    = Add String
+    | Show
+    | Counted (Result Error Int)
+    | Bump
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { count = 0, note = "" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Add sku ->
+            ( { model | note = "adding" }
+            , Cmd.perform
+                  (Session.update (\b -> { b | items = sku :: b.items }) basket
+                      |> Task.map (\b -> List.length b.items))
+                  Counted
+            )
+
+        Show ->
+            ( model
+            , Cmd.perform
+                  (Session.get basket |> Task.map (\b -> List.length b.items))
+                  Counted
+            )
+
+        Counted (Ok n) ->
+            ( { model | count = n }, Cmd.none )
+
+        Counted (Err _) ->
+            ( model, Cmd.none )
+
+        Bump ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.text (String.fromInt model.count)
+        , Ui.text model.note
+        -- The page sends both server Msgs: a server Msg nothing builds is
+        -- refused with 400 (v0.33.0).
+        , Ui.button [] { onPress = Just (Add "apple"), label = Ui.text "add" }
+        , Ui.button [] { onPress = Just Show, label = Ui.text "show" }
+        ]
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withSessionState basket
+        |> App.withNotFound "missing"
+
+
+main =
+    App.run app

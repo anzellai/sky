@@ -15,17 +15,21 @@ package rt
 // next: it reads the request (its session cookie, a header) and the load
 // (`inFlight`, `limit`) and answers Admit, Throttle (429) or Shed (503).
 //
-// The default is no limit and no hook: behaviour unchanged. One policy per
-// process: the last `install` wins (an App runs it at boot). The operator's
-// SKY_ADMISSION_RPC_LIMIT / SKY_ADMISSION_API_LIMIT win over the code's limit
-// (operator env > code > default). Adaptive limiting (a limit that moves with
-// latency) is not provided.
+// The default is no limit and no hook. One policy per process: the last
+// `install` wins (an App runs it at boot). The operator's
+// SKY_ADMISSION_RPC_LIMIT / SKY_ADMISSION_API_LIMIT may only lower the code's
+// limit, or set one where the code set none (code > env > default, env only
+// lowers; v0.33.0). Adaptive limiting (a limit that moves with latency) is not
+// provided. The bytes of request bodies in flight have their own bound, from
+// the Go memory limit (body_limits.go), which holds on every route.
 //
 // This file has no build tag: the policy state is plain atomics, so a wasm
 // client that links Std.App still builds. The HTTP half is admission_http.go.
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -86,29 +90,62 @@ func newAdmissionGate() *admissionGate {
 	return g
 }
 
-// resolveLimits recomputes the effective limits: an operator variable that
-// is a whole number of 0 or more wins (0 turns the limit off), anything else
-// leaves the code's limit.
+// resolveLimits recomputes the effective limits. The operator variable may
+// only LOWER the code's limit, or set one where the code set none (v0.33.0):
+// the effective limit is min(code, env). A value of 0, "off", anything that
+// is not a whole number of 1 or more, and a value above the code's limit are
+// ignored and logged once. (Before v0.33.0 the variable won outright: it
+// could raise the code's limit, and 0 turned the gate off.)
 func (g *admissionGate) resolveLimits() {
 	for c := admissionClass(0); c < admissionClasses; c++ {
 		lim := g.codeLimit[c].Load()
 		if v, ok := c.envLimit(); ok {
-			if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-				lim = int64(n)
-			}
+			lim = admissionEnvLimit(lim, v, "SKY_ADMISSION_"+strings.ToUpper(c.String())+"_LIMIT")
 		}
 		g.limit[c].Store(lim)
 	}
 }
 
+// admissionEnvLimit applies an operator value to the code's limit (0: none):
+// it may only lower the limit, or set one where there is none. 0, "off", a
+// value that is not a whole number of 1 or more, and a value above the
+// code's limit leave the code's limit, logged once.
+func admissionEnvLimit(code int64, v, name string) int64 {
+	if strings.TrimSpace(v) == "" {
+		return code
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	switch {
+	case err != nil || n < 1:
+		admissionWarnOnce(name+"-bad", fmt.Sprintf("[sky.admission] WARNING: %s=%q is ignored: it must be a whole number of 1 or more. "+
+			"An operator variable may only lower the limit; it cannot turn the gate off.", name, v))
+		return code
+	case code > 0 && n > code:
+		admissionWarnOnce(name+"-raise", fmt.Sprintf("[sky.admission] WARNING: %s=%d would raise the code's limit of %d; it is ignored "+
+			"(an operator variable may only lower it). Raise it in code with Admission.withLimit.", name, n, code))
+		return code
+	}
+	return n
+}
+
+var admissionWarned sync.Map
+
+func admissionWarnOnce(key, msg string) {
+	if _, dup := admissionWarned.LoadOrStore(key, true); !dup {
+		fmt.Println(msg)
+	}
+}
+
 // effectiveLimit is the class's limit, 0 when there is none.
 func (g *admissionGate) effectiveLimit(c admissionClass) int64 {
+	StackGuard()
 	g.envOnce.Do(g.resolveLimits)
 	return g.limit[c].Load()
 }
 
 // install sets the policy (the Sky `install`, and the tests).
 func (g *admissionGate) install(rpcLimit, apiLimit, retryAfterMs int, hook any) {
+	StackGuard()
 	if rpcLimit < 0 {
 		rpcLimit = 0
 	}

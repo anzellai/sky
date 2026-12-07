@@ -66,7 +66,7 @@ func analyticsEmit(name string, props map[string]any) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(payload); err != nil {
+	if err := enc.Encode(stackShallow(payload)); err != nil {
 		return
 	}
 	analyticsStoreInsert(payload) // persist (console DB / override) — no-op if unconfigured
@@ -122,7 +122,7 @@ func analyticsFanOut(line string) {
 func analyticsWriteFile(path, line string) {
 	analyticsFileMu.Lock()
 	defer analyticsFileMu.Unlock()
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 	if err != nil {
 		return
 	}
@@ -137,6 +137,7 @@ func analyticsWriteFile(path, line string) {
 // Sets the process-global sink list. Called once at startup, before track
 // calls; an empty / unparseable list falls back to [StderrSink].
 func Analytics_configure(sinksArg any) any {
+	spaForgeKernel("Analytics_configure")
 	return func() any {
 		var out []analyticsSinkT
 		rv := reflect.ValueOf(derefPointer(unwrapAny(sinksArg)))
@@ -151,7 +152,7 @@ func Analytics_configure(sinksArg any) any {
 					out = append(out, analyticsSinkT{kind: "stderr"})
 				case "FileSink":
 					if len(fields) == 1 {
-						out = append(out, analyticsSinkT{kind: "file", path: fmt.Sprintf("%v", fields[0])})
+						out = append(out, analyticsSinkT{kind: "file", path: fmt.Sprintf("%v", stackShallow(fields[0]))})
 					}
 				case "Custom":
 					if len(fields) == 1 {
@@ -207,7 +208,7 @@ func analyticsApplyIdentity(resolver, model any) {
 	}
 	uid := ""
 	if tag, payload := anyMaybeView(SkyCall(resolver, model)); tag == 0 { // Just id
-		uid = fmt.Sprintf("%v", unwrapAny(payload))
+		uid = fmt.Sprintf("%v", stackShallow(unwrapAny(payload)))
 	}
 	currentAnalyticsState().setUserID(uid)
 }
@@ -411,6 +412,7 @@ type analyticsRequestVisitor struct {
 // request with no visitor cookie, a state of this request alone (a fresh
 // anonymous id; nothing it sets reaches another visitor).
 func (v *analyticsRequestVisitor) state() *analyticsSessionState {
+	StackGuard()
 	v.once.Do(func() {
 		key := analyticsVisitorKey(v.req)
 		if key == "" {
@@ -517,8 +519,9 @@ func analyticsNewAnonID() string {
 // the traits. Identity is NEVER attached automatically — this explicit call is
 // the only way user id enters analytics.
 func Analytics_identify(userIDArg, traitsArg any) any {
+	spaForgeKernel("Analytics_identify")
 	return func() any {
-		uid := fmt.Sprintf("%v", unwrapAny(userIDArg))
+		uid := fmt.Sprintf("%v", stackShallow(unwrapAny(userIDArg)))
 		st := currentAnalyticsState()
 		st.setUserID(uid)
 		if consent, _, _ := st.snapshot(); consent == consentGranted {
@@ -535,6 +538,7 @@ func Analytics_identify(userIDArg, traitsArg any) any {
 // Sets the session's consent posture. `Anonymous` (default) captures
 // anonymously; `Granted` attaches identity; `Denied` drops all capture.
 func Analytics_setConsent(consentArg any) any {
+	spaForgeKernel("Analytics_setConsent")
 	return func() any {
 		// `Consent = Anonymous | Granted | Denied` is an all-nullary enum, so the
 		// Can.Enum optimisation lowers it to a bare int TAG (Anonymous=0,
@@ -560,8 +564,9 @@ func Analytics_setConsent(consentArg any) any {
 // The event is `{ name : String, props : List Prop }`, each `Prop` a
 // `{ key : String, value : PropValue }`. PII props are redacted to their kind.
 func Analytics_track(eventArg any) any {
+	spaForgeKernel("Analytics_track")
 	return func() any {
-		name := fmt.Sprintf("%v", recordField(eventArg, "Name", "name"))
+		name := fmt.Sprintf("%v", stackShallow(recordField(eventArg, "Name", "name")))
 		analyticsEmit(name, analyticsReadProps(recordField(eventArg, "Props", "props")))
 		return Ok[any, any](struct{}{})
 	}
@@ -579,6 +584,7 @@ func Analytics_track(eventArg any) any {
 // value redacts). No encoder needed for the common case; reach for
 // `track`+`event` to shape the payload by hand.
 func Analytics_trackEvent(ev any) any {
+	spaForgeKernel("Analytics_trackEvent")
 	return func() any {
 		name, _, fields, ok := unwrapADTShape(unwrapAny(ev))
 		if !ok {
@@ -616,7 +622,7 @@ func analyticsReadProps(v any) map[string]any {
 	}
 	for i := 0; i < rv.Len(); i++ {
 		p := rv.Index(i).Interface()
-		key := fmt.Sprintf("%v", recordField(p, "Key", "key"))
+		key := fmt.Sprintf("%v", stackShallow(recordField(p, "Key", "key")))
 		out[key] = analyticsRenderValue(recordField(p, "Value", "value"))
 	}
 	return out
@@ -631,7 +637,7 @@ func analyticsRenderValue(v any) any {
 	}
 	switch tag {
 	case "VString":
-		return fmt.Sprintf("%v", fields[0])
+		return fmt.Sprintf("%v", stackShallow(fields[0]))
 	case "VInt":
 		return AsInt(fields[0])
 	case "VFloat":
@@ -646,7 +652,7 @@ func analyticsRenderValue(v any) any {
 		pTag, _ := reflectExtractCtor(fields[0])
 		return "<pii:" + analyticsPiiKind(pTag) + ">"
 	default:
-		return fmt.Sprintf("%v", fields[0])
+		return fmt.Sprintf("%v", stackShallow(fields[0]))
 	}
 }
 
@@ -704,6 +710,7 @@ func analyticsDeriveProps(v any) map[string]any {
 // runtime type: Money lossless, Pii redacted, scalars as-is, other ADTs by
 // their constructor name, everything else via %v.
 func analyticsRenderGoValue(v any) any {
+	StackGuard()
 	u := derefPointer(unwrapAny(v))
 	if name, _, fields, isADT := unwrapADTShape(u); isADT {
 		switch name {
@@ -733,7 +740,7 @@ func analyticsRenderGoValue(v any) any {
 	case reflect.Float32, reflect.Float64:
 		return rv.Float()
 	default:
-		return fmt.Sprintf("%v", u)
+		return fmt.Sprintf("%v", stackShallow(u))
 	}
 }
 

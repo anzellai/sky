@@ -19,6 +19,16 @@
 //! decode error (`runtime-go/rt/live.go`, `runSubscriberDispatch`).
 //!
 //! Type variables match anything (fail-open, like `[E2010]`).
+//!
+//! **`[E2019]` — a topic computed at run time (v0.33.0).** A topic the checker
+//! cannot read at compile time cannot be linked, so the string API refuses it:
+//! the topic argument must be a string literal or a top-level `String`
+//! constant. A topic computed at run time is a member of a typed
+//! `PubSub.topicFamily`, published with `Cmd.publishTo` / `PubSub.publishTo`
+//! and read with `Sub.subscribeTo`: the payload type is then part of the
+//! topic's type (`Topic a`), and the codec writes and reads the payload. The
+//! stdlib's own bodies (the typed API is built on the string API) are not
+//! checked.
 
 use crate::Ty;
 use base::Span;
@@ -80,7 +90,20 @@ fn literal_topic(body: &Body, e: ExprId, sky: &dyn SkyDb) -> Option<String> {
     }
 }
 
-/// Collect the literal-topic sites of one body.
+/// A string-API call whose topic is computed at run time (`[E2019]`).
+#[derive(Clone, Debug)]
+pub struct ComputedTopic {
+    pub def_name: String,
+    /// `Cmd.publish`, `PubSub.publishNoEcho`, `Sub.subscribeTopic`, as the
+    /// program spells the module's last segment.
+    pub call: String,
+    pub role: Role,
+    pub span: Option<Span>,
+}
+
+/// Collect the literal-topic sites of one body, and the string-API calls
+/// whose topic is computed at run time (`[E2019]`).
+#[allow(clippy::too_many_arguments)]
 pub fn scan_body(
     body: &Body,
     expr_ty: &crate::tytable::ExprTypes<'_>,
@@ -89,7 +112,9 @@ pub fn scan_body(
     module_src: &str,
     def_name: &str,
     out: &mut Vec<TopicSite>,
+    computed: &mut Vec<ComputedTopic>,
 ) {
+    let stdlib = module.starts_with("Std.") || module.starts_with("Sky.");
     for (eid, expr) in body.exprs.iter() {
         let Expr::Call(callee, args) = expr else {
             continue;
@@ -98,12 +123,23 @@ pub fn scan_body(
             continue;
         };
         let Some(role) = role(&m, &f) else { continue };
+        let Some(&topic_arg) = args.first() else {
+            continue;
+        };
+        let Some(topic) = literal_topic(body, topic_arg, sky) else {
+            if !stdlib {
+                computed.push(ComputedTopic {
+                    def_name: def_name.to_string(),
+                    call: format!("{}.{f}", crate::nominal::base(&m)),
+                    role,
+                    span: body.expr_span(topic_arg).or_else(|| body.expr_span(eid)),
+                });
+            }
+            continue;
+        };
         if args.len() < 2 {
             continue;
         }
-        let Some(topic) = literal_topic(body, args[0], sky) else {
-            continue;
-        };
         let Some(t) = expr_ty.get(&args[1]) else {
             continue;
         };
@@ -182,5 +218,36 @@ pub fn message(this: &TopicSite, other: &TopicSite) -> String {
 pub fn suggestion() -> String {
     "give each payload type its own topic, or convert the payload to one shared type \
      (for example a record, or a String you decode in the subscriber)."
+        .to_string()
+}
+
+/// The `[E2019]` message: the call, and the typed form that replaces it.
+pub fn computed_message(c: &ComputedTopic) -> String {
+    let typed = match c.role {
+        Role::Publish => {
+            let to = c.call.replace("publishNoEcho", "publishToNoEcho");
+            let to = if to == c.call {
+                c.call.replace("publish", "publishTo")
+            } else {
+                to
+            };
+            format!("`{to} (PubSub.topicOf key rooms) value`")
+        }
+        Role::Subscribe => "`Sub.subscribeTo (PubSub.topicOf key rooms) GotValue`".to_string(),
+    };
+    format!(
+        "`{}` is given a topic computed at run time. The checker links a publisher to \
+         its subscribers only through a topic it can read, so a computed topic could \
+         carry a payload its subscriber cannot decode. Declare the topics once with \
+         their payload codec, `rooms = PubSub.topicFamily \"room\" valueCodec`, and \
+         write {typed}. A string literal or a top-level `String` constant is still \
+         accepted. See docs/errors/E2019-computed-topic.md",
+        c.call
+    )
+}
+
+pub fn computed_suggestion() -> String {
+    "use a typed topic: `PubSub.topic` / `PubSub.topicFamily` + `PubSub.topicOf`, with \
+     `Cmd.publishTo` / `PubSub.publishTo` and `Sub.subscribeTo`."
         .to_string()
 }

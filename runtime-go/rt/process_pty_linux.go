@@ -23,12 +23,12 @@ func procOpenPTY(cols, rows int) (master, slave *os.File, err error) {
 		return nil, nil, err
 	}
 	unlock := int32(0)
-	if err = ptyFileIoctl(master, syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)); err != nil {
+	if err = ptyFileIoctl(master, syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)); err != nil { // #nosec G103 -- the PTY ioctl argument, as the syscall needs it
 		master.Close()
 		return nil, nil, fmt.Errorf("unlockpt: %w", err)
 	}
 	var n uint32
-	if err = ptyFileIoctl(master, syscall.TIOCGPTN, unsafe.Pointer(&n)); err != nil {
+	if err = ptyFileIoctl(master, syscall.TIOCGPTN, unsafe.Pointer(&n)); err != nil { // #nosec G103 -- the PTY ioctl argument, as the syscall needs it
 		master.Close()
 		return nil, nil, fmt.Errorf("ptsname: %w", err)
 	}

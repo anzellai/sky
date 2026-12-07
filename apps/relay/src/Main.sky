@@ -31,6 +31,7 @@ import Sky.Core.System as System
 import Sky.Core.Task as Task
 import Sky.Core.Time as Time
 import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Secret as Secret
 import Sky.Http.Server as Server
 import Sky.Http.Middleware as Mw
 import Std.Cache as Cache

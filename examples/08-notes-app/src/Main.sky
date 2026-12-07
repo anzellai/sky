@@ -8,6 +8,8 @@ import Sky.Core.String as String
 import Sky.Http.Server as Server
 import Sky.Http.Server exposing (Request, Response)
 import Std.Log exposing (println)
+import Sky.Core.Secret as Secret
+import Std.Csp as Csp
 import Std.Db exposing (SqlValue(..))
 import Std.Db.Store as Store
 import Lib.Db as Db
@@ -67,7 +69,7 @@ requireAuth req onUser =
             Server.redirect "/auth/sign-in"
 
         else
-            case Auth.getSessionUser token of
+            case Auth.getSessionUser (Secret.fromString token) of
 
                 Err e ->
                     let
@@ -117,7 +119,7 @@ handleSignIn req =
             email = Server.formValue "email" req
             password = Server.formValue "password" req
         in
-            case Auth.authenticateUser email password of
+            case Auth.authenticateUser email (Secret.fromString password) of
 
                 Ok user ->
                     let
@@ -189,7 +191,7 @@ handleSignUp req =
                             "Password must be at least 8 characters."))
 
             else
-                case Auth.createUser email password of
+                case Auth.createUser email (Secret.fromString password) of
 
                     Ok _ ->
                         Task.succeed (Server.html (View.signUpSuccessPage ()))
@@ -238,7 +240,7 @@ handleVerify req =
                     (View.verifyResultPage False "Missing verification token."))
 
         else
-            case Auth.verifyEmail token of
+            case Auth.verifyEmail (Secret.fromString token) of
 
                 Ok msg ->
                     Task.succeed (Server.html (View.verifyResultPage True msg))
@@ -265,7 +267,10 @@ handleSignOut req =
                      (Store.deleteWhere
                          Db.conn
                          Db.sessionStore
-                         (Store.eq "token" (SqlString token))) of
+                         (Store.eq
+                             "tokenHash"
+                             (SqlString
+                                 (Auth.tokenDigest (Secret.fromString token))))) of
 
                 Ok _ ->
                     ()
@@ -481,6 +486,17 @@ handleDeleteNote req =
 -- ============================================================
 -- Server entry point
 -- ============================================================
+-- Sky sends a strict Content-Security-Policy by default: scripts only from
+-- this origin, no inline script. The Markdown renderer comes from
+-- cdn.jsdelivr.net, so the policy allows that one script host; the page's own
+-- script is the same-origin file static/notes.js.
+serverSettings : Server.Settings
+serverSettings =
+    Server.settings
+        |> Server.withCsp
+               (Csp.policy |> Csp.allowScripts [ "https://cdn.jsdelivr.net" ])
+
+
 main =
     let
         _ = initDb ()
@@ -491,9 +507,11 @@ main =
         _ = println "==========================================="
         _ = println ""
     in
-        Server.listen
+        Server.listenWith
+            serverSettings
             8000
-            [ Server.any "/" handleLanding
+            [ Server.static "/static" "static"
+            , Server.any "/" handleLanding
             , Server.any "/auth/sign-in" handleSignIn
             , Server.any "/auth/sign-up" handleSignUp
             , Server.any "/auth/forgot-password" handleForgotPassword

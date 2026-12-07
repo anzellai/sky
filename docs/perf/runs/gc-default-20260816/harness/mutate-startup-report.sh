@@ -5,7 +5,7 @@
 set -uo pipefail
 # The worktree this was run from; absolute, matching the convention of
 # gogc-postgres-20260816/harness. Point WT at a checkout to re-run.
-WT=/Users/anzel/works/sky-wt-gcdefault
+WT=<workspace>/sky-wt-gcdefault
 cd "$WT" || exit 1
 SRC=runtime-go/rt/startup_report.go
 GATE='TestNoAddedStartupLineLooksLikeAListeningLine|TestProductionPrintsNoConsoleLineAndNoScolding|TestTheDevBlockNamesOnlyVariablesTheRuntimeReads|TestEveryVariableTheDevBlockNamesHasAReaderInThisPackage|TestTheDevBlockStaysShort|TestAnOperatorsOwnGCSettingIsVisiblyHonoured|TestNoConsoleMountedMeansNoConsoleLine|TestSkyGcQuietDropsOnlyTheGcLine'

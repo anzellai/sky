@@ -111,7 +111,19 @@ const MODULES: usize = 16;
 /// A counter passes when its growth ratio is at most `BOUND`. Linear work
 /// has the ratio `(2N - N0) / (N - N0)` = 2.18 at these sizes, quadratic work
 /// about 4.
-const BOUND: f64 = 2.3;
+///
+/// 2.4 since v0.33.0 (it was 2.3). The ratio of three sizes reads the arm
+/// families of `xtask bench-gen` as they fall at N0: a family with 2 arms at
+/// N0, 8 at N and 16 at 2N (`Inc`) has the ratio 2.33 on its own, so a cost
+/// that is linear per arm of that family reads as up to 2.33. v0.33.0
+/// promotes the `Inc` and `Toggle` arms (they compute a field a server arm
+/// reads, auto-split §30), which moves their cost into the legs' wire types:
+/// `decl_nodes`, `dictkey` and `ground_shape_nodes` of the shapes read 2.30
+/// to 2.35. Measured at six sizes (point-free, N = 24, 160, 240, 320, 480,
+/// 640), the cost per added arm does not grow: frontend `decl_nodes` 12.0,
+/// 12.7, 11.2, 8.7 and `dictkey` 20.8, 21.5, 19.3, 14.5 per arm. A quadratic
+/// cost still reads about 4.
+const BOUND: f64 = 2.4;
 
 /// The counters asserted linear in every phase. The others are printed.
 /// `decl_nodes` since the world's schemes live in a hash-consed store (#350,

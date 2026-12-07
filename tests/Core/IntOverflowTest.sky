@@ -1,0 +1,113 @@
+module Core.IntOverflowTest exposing (tests)
+
+-- v0.33.0 P6: Int arithmetic is checked. A result outside the 64-bit Int
+-- range fails as the classified NumericOverflow (the conformance fixture
+-- tests/conformance/int-overflow checks that failure); these cases pin the
+-- values just inside the range, the wrap* functions that keep wrap-around on
+-- purpose, and the Float-to-Int and String.toInt edges.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Char as Char
+import Sky.Core.List as List
+import Sky.Core.Math as Math
+import Sky.Core.String as String
+import Sky.Core.Maybe as Maybe exposing (Maybe(..))
+import Sky.Test as Test exposing (Test)
+
+
+maxInt : Int
+maxInt =
+    9223372036854775807
+
+
+minInt : Int
+minInt =
+    -9223372036854775807 - 1
+
+
+-- | A hash that relies on wrap-around (djb2): with wrapMul / wrapAdd it runs
+-- past the Int range and gives the same answer every time.
+djb2 : String -> Int
+djb2 s =
+    String.foldl
+        (\c h -> Math.wrapAdd (Math.wrapMul h 33) (Char.toCode c))
+        5381
+        s
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "checked Int arithmetic (v0.33.0)"
+          [ Test.test
+                "the edges of the range are exact"
+                (\_ ->
+                    Test.equal
+                        ( maxInt, minInt )
+                        ( (maxInt - 1) + 1, (minInt + 1) - 1 ))
+          , Test.test
+                "minInt is a product in range"
+                (\_ -> Test.equal minInt (-4294967296 * 2147483648))
+          , Test.test
+                "minInt // 2 and minInt modulo -1"
+                (\_ ->
+                    Test.equal
+                        ( -4611686018427387904, 0 )
+                        ( minInt // 2, modBy (-1) minInt ))
+          , Test.test
+                "abs and negate just inside the range"
+                (\_ ->
+                    Test.equal
+                        ( maxInt, minInt + 1 )
+                        ( abs (minInt + 1), negate maxInt ))
+          , Test.test
+                "2 ^ 62 is an Int"
+                (\_ -> Test.equal 4611686018427387904 (2 ^ 62))
+          , Test.test
+                "wrapAdd and wrapSub wrap at the edges"
+                (\_ ->
+                    Test.equal
+                        ( minInt, maxInt )
+                        ( Math.wrapAdd maxInt 1, Math.wrapSub minInt 1 ))
+          , Test.test
+                "wrapMul keeps the low 64 bits"
+                (\_ -> Test.equal (-2) (Math.wrapMul maxInt 2))
+          , Test.test
+                "wrapNegate minInt is minInt"
+                (\_ -> Test.equal minInt (Math.wrapNegate minInt))
+          , Test.test
+                "a wrap-around hash is stable"
+                (\_ ->
+                    Test.equal
+                        (djb2 "the quick brown fox jumps over the lazy dog")
+                        (djb2 "the quick brown fox jumps over the lazy dog"))
+          , Test.test
+                "String.toInt past the range is Nothing, the edge is Just"
+                (\_ ->
+                    Test.equal
+                        [ Nothing, Nothing, Just maxInt, Just minInt ]
+                        (List.map
+                            String.toInt
+                            [ "9223372036854775808"
+                            , "-9223372036854775809"
+                            , "9223372036854775807"
+                            , "-9223372036854775808"
+                            ]))
+          , Test.test
+                "round, floor, ceil and trunc inside the range"
+                (\_ ->
+                    Test.equal
+                        [ -3, 2, -2, 2 ]
+                        [ Math.round (-2.6)
+                        , Math.floor 2.9
+                        , Math.ceil (-2.9)
+                        , Math.trunc 2.9
+                        ])
+          , Test.test
+                "List.range up to maxInt stops at maxInt"
+                (\_ ->
+                    Test.equal
+                        [ maxInt - 1, maxInt ]
+                        (List.range (maxInt - 1) maxInt))
+          ]
+    ]

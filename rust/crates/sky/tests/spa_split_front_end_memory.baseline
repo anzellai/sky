@@ -10,24 +10,32 @@
 # `parent`, `backend`, `frontend` and the shape parents: lowered by C8 (a
 # record alias's field declarations share one name list, a Go type memo keeps
 # one copy of a large Go type, the hold-free list is grouped by input set).
-parent 24 52124152
-parent 160 55015872
-parent 320 57990939
-split 24 1196835
-split 160 4344909
-split 320 8201145
-backend 24 68729990
-backend 160 87614723
-backend 320 108572242
-frontend 24 61749213
-frontend 160 76701434
-frontend 320 93501331
-distinct-parent 24 52140390
-distinct-parent 160 55133304
-distinct-parent 320 58152683
-pointfree-parent 24 52137602
-pointfree-parent 160 55150292
-pointfree-parent 320 58185831
-tuple-parent 24 52144163
-tuple-parent 160 55198945
-tuple-parent 320 58307924
+# v0.33.0 (Sky.Spa signed values, docs/skyspa/auto-split.md §30): re-blessed.
+# The split computes the trust analysis (provenance, input classes, the
+# promotion fixpoint, the signed plan) and writes the check, claim and issue
+# lists of each server arm and the carry roots; promoted arms become server
+# arms with their own wire types. Every growth ratio stays linear (split
+# 2.19, backend 2.19, frontend 2.11, linear 2.18); with the trust code of the
+# backend turned off the backend was 89 / 114 MB at N = 160 / 320, so the
+# backend trust code is 6 / 14 MB of it.
+parent 24 53065708
+parent 160 55930881
+parent 320 58696070
+split 24 1563166
+split 160 7655360
+split 320 14908240
+backend 24 72445148
+backend 160 100659556
+backend 320 134285231
+frontend 24 63674432
+frontend 160 80890223
+frontend 320 100007751
+distinct-parent 24 53081946
+distinct-parent 160 56048313
+distinct-parent 320 58857814
+pointfree-parent 24 53079158
+pointfree-parent 160 56065301
+pointfree-parent 320 58890962
+tuple-parent 24 53085719
+tuple-parent 160 56113954
+tuple-parent 320 59013055

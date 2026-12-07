@@ -158,7 +158,6 @@ type HubExporter struct {
 	batchBytes   int   // bytes per batch (1 MiB target)
 	ringCap      int   // entries the bounded channel can hold
 	ringBytesCap int64 // approx in-memory bytes cap
-	insecureTLS  bool
 
 	// Hot-path state. We accept on this channel; drainer consumes.
 	queue chan telemetryItem
@@ -297,7 +296,11 @@ func envInt64OrDefault(key string, def int64) int64 {
 //	SKY_CONSOLE_BATCH_INTERVAL_MS  batch flush cadence (default 2000
 //	                            VM / 200 serverless)
 //	SKY_TELEMETRY_RING_BYTES    in-memory ring cap (default 5 MiB)
-//	SKY_CONSOLE_HUB_TLS_INSECURE skip TLS verify (dev only)
+//
+// SKY_CONSOLE_HUB_TLS_INSECURE is gone (v0.33.0): it never turned TLS
+// verification off (defaultHubTransport ignored it) and its warning claimed it
+// did. A hub with a private CA is reached over http:// on a private network,
+// or with the CA in the system trust store.
 //
 // Defaults follow EXPORTER.md §"Two reliability profiles". The
 // serverless cadence override happens automatically when
@@ -330,17 +333,10 @@ func NewHubExporter() *HubExporter {
 	if ringCap < 1024 {
 		ringCap = 1024
 	}
-	insecure := envOrDefault("SKY_CONSOLE_HUB_TLS_INSECURE", "0") == "1"
-	if insecure {
-		fmt.Fprintln(os.Stderr,
-			"[sky.hub-exporter] SKY_CONSOLE_HUB_TLS_INSECURE=1 — TLS "+
-				"verification disabled; use only in dev")
-	}
-
-	httpC := &http.Client{
+	httpC := newSkyClient(skyClientOptions{
 		Timeout:   5 * time.Second,
-		Transport: defaultHubTransport(insecure),
-	}
+		Transport: defaultHubTransport(),
+	})
 
 	exp := &HubExporter{
 		hubURL:            strings.TrimRight(hub, "/"),
@@ -351,7 +347,6 @@ func NewHubExporter() *HubExporter {
 		batchBytes:        1024 * 1024,
 		ringCap:           ringCap,
 		ringBytesCap:      ringBytes,
-		insecureTLS:       insecure,
 		queue:             make(chan telemetryItem, ringCap),
 		circuitOpenWindow: 30 * time.Second,
 		stopCh:            make(chan struct{}),
@@ -549,6 +544,7 @@ func severityFromLevel(level string) Severity {
 // exits — see shutdown.go for the registry, live.go/rt.go for the
 // signal-handler call sites.
 func (e *HubExporter) Start(ctx context.Context) {
+	StackGuard()
 	if e == nil {
 		return
 	}
@@ -575,7 +571,7 @@ func (e *HubExporter) Start(ctx context.Context) {
 			defer func() {
 				if r := recover(); r != nil {
 					fmt.Fprintf(os.Stderr,
-						"[sky.hub-exporter] drainer exit path panicked: %v\n", r)
+						"[sky.hub-exporter] drainer exit path panicked: %v\n", stackShallow(r))
 				}
 				// Before doneCh, so a Stop that returns on doneCh cannot
 				// observe a queue that still looks live. Ordered after the
@@ -631,6 +627,7 @@ const defaultStopWait = 5 * time.Second
 // Stop signals the drainer to exit and WAITS for its final drain, bounded by
 // defaultStopWait.
 func (e *HubExporter) Stop() {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), defaultStopWait)
 	defer cancel()
 	e.StopContext(ctx)
@@ -653,6 +650,7 @@ func (e *HubExporter) Stop() {
 // shutdown path could drop the very batches the durability layer exists to
 // preserve.
 func (e *HubExporter) StopContext(ctx context.Context) {
+	StackGuard()
 	if e == nil {
 		return
 	}
@@ -809,6 +807,7 @@ func (e *HubExporter) Metrics() map[string]int64 {
 // drain — pulls batches off the channel, OTLP-encodes, pushes. Runs
 // until stopCh closes.
 func (e *HubExporter) drain(ctx context.Context) {
+	StackGuard()
 	// One-time replay of any batches the previous process left
 	// unacked in the spool. Idempotent at the hub: replays carry
 	// the same payload as the original attempt; the hub
@@ -870,6 +869,7 @@ func (e *HubExporter) drain(ctx context.Context) {
 	// the body shared by the shutdown drain and the synchronous Flush, so the
 	// two cannot drift apart.
 	drainAll := func() {
+		StackGuard()
 		for {
 			coalesce()
 			flushBatch()
@@ -891,7 +891,7 @@ func (e *HubExporter) drain(ctx context.Context) {
 			// not skip the exit bookkeeping that closes doneCh, or Stop blocks
 			// for its whole budget and reports a lost tail it did not lose.
 			periodic.Guard("hub-exporter.drain-final", exporterPeriodicReport,
-				func() error { drainAll(); return nil })
+				func() error { StackGuard(); drainAll(); return nil })
 			return
 
 		case done := <-e.flushReq:
@@ -906,20 +906,22 @@ func (e *HubExporter) drain(ctx context.Context) {
 			// release whoever is waiting on this cycle.
 			periodic.Guard("hub-exporter.drain-flush", exporterPeriodicReport, func() error {
 				defer close(done)
+				StackGuard()
+
 				drainAll()
 				return nil
 			})
 
 		case <-tick.C:
 			periodic.Guard("hub-exporter.drain-tick", exporterPeriodicReport,
-				func() error { flushBatch(); return nil })
+				func() error { StackGuard(); flushBatch(); return nil })
 
 		case it := <-e.queue:
 			batch = append(batch, it)
 			batchBytes += len(it.payload)
 			if len(batch) >= e.batchMax || batchBytes >= e.batchBytes {
 				periodic.Guard("hub-exporter.drain-full-batch", exporterPeriodicReport,
-					func() error { flushBatch(); return nil })
+					func() error { StackGuard(); flushBatch(); return nil })
 			}
 		}
 	}
@@ -938,7 +940,7 @@ func exporterPeriodicReport(r periodic.Report) {
 		// than putting internal frames in a production log.
 		LogRecoveredPanic("sky.hub-exporter", r.Loop, r.Recovered)
 		fmt.Fprintf(os.Stderr, "[sky.hub-exporter] %s: cycle panicked: %v — "+
-			"this cycle is lost, the exporter continues\n", r.Loop, r.Recovered)
+			"this cycle is lost, the exporter continues\n", r.Loop, stackShallow(r.Recovered))
 	case r.Err != nil:
 		fmt.Fprintf(os.Stderr, "[sky.hub-exporter] %s: %v\n", r.Loop, r.Err)
 	}
@@ -1019,6 +1021,7 @@ func (e *HubExporter) transitionCircuit(to CircuitState) {
 // ResourceMetrics / ResourceSpans envelope and POSTs. Returns true
 // on 2xx; updates the appropriate failure counter otherwise.
 func (e *HubExporter) pushOneKind(ctx context.Context, kind TelemetryKind, payloads [][]byte) bool {
+	StackGuard()
 	body, err := encodeOtlpEnvelope(kind, payloads)
 	if err != nil {
 		e.pushFailNet.Add(1) // classify as network bucket; rare path
@@ -1417,23 +1420,19 @@ func otlpSpanStatus(code, msg string) *otlpStatus {
 // ─── transport helpers ───────────────────────────────────────────
 
 // defaultHubTransport returns the http.RoundTripper used by the hub
-// client. Stdlib http.Transport with sane keep-alive settings + the
-// optional InsecureSkipVerify flag (dev only).
-func defaultHubTransport(insecure bool) http.RoundTripper {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConns = 4
-	t.MaxIdleConnsPerHost = 2
-	t.IdleConnTimeout = 90 * time.Second
-	t.DisableCompression = false
-	if insecure {
-		if t.TLSClientConfig == nil {
-			t.TLSClientConfig = nil // leaves stdlib's default
-		}
-		// We don't import crypto/tls just for this knob. Users who
-		// genuinely need TLS-insecure point at http:// instead.
-		// Documented in CLAUDE.md / EXPORTER.md.
-	}
-	return t
+// client. Stdlib http.Transport with sane keep-alive settings. TLS is always
+// verified.
+//
+// The hub is an operator-set target, often on a private network: its
+// connections come from skyDialer (http_egress.go) with private ranges open
+// whatever SKY_HTTP_EGRESS says, and metadata addresses refused.
+func defaultHubTransport() http.RoundTripper {
+	return newSkyFixedTransport(egressRuleOperator, func(t *http.Transport) {
+		t.MaxIdleConns = 4
+		t.MaxIdleConnsPerHost = 2
+		t.IdleConnTimeout = 90 * time.Second
+		t.DisableCompression = false
+	})
 }
 
 // ─── opaque helpers used by tests ────────────────────────────────

@@ -335,6 +335,17 @@ pub const SURFACES: &[Surface] = &[
             "Sky.Core.Task as Task",
         ],
     ),
+    // v0.33.0: the X-Wing hybrid KEM, against the draft-11 vector 1.
+    sf2(
+        "hybrid",
+        "Std.Crypto.Kx.Hybrid",
+        &[
+            "Sky.Core.Secret as Secret",
+            "Sky.Core.Bytes as Bytes",
+            "Sky.Core.Crypto as Crypto",
+            "Sky.Core.Task as Task",
+        ],
+    ),
     sf2(
         "kdf",
         "Std.Crypto.Kdf",
@@ -895,6 +906,8 @@ pub const ASSERTED_MODULES: &[&str] = &[
     "Std.Crypto.Cpace",
     "Std.Crypto.Kdf",
     "Std.Crypto.Kx",
+    // v0.33.0: the X-Wing hybrid KEM lands covered, not dark.
+    "Std.Crypto.Kx.Hybrid",
     "Std.Crypto.Noise",
     "Std.Crypto.Sign",
     "Std.Csv",
@@ -1105,7 +1118,27 @@ pub const ASSERTED_MODULES: &[&str] = &[
 /// last-wins, escaping), `live_document_test.go`, `spa_ssr_document_test.go`,
 /// `webview_document_test.go`, `live_doc_client_test.go` and the browser
 /// gate `scripts/document-e2e.sh` (Sky.Live and web:app), not here.
-pub const DARK_MODULE_CEILING: usize = 76;
+///
+/// Raised 76 -> 78 (v0.33.0, measured 2026-12-03): the new `Std.Csp` and
+/// `Std.Hsts`. Each builds an opaque header value that only `App.withCsp` /
+/// `App.withHsts` (and the `Std.Live` / `Sky.Http.Server` twins) read, and
+/// the header is observable only on a served response. It is covered where
+/// it happens: `runtime-go/rt/app_security_config_test.go` (source checks,
+/// header text) and `rust/crates/sky/tests/app_builders_reach_web_app.rs`
+/// (the installed `Hsts` / `Csp` settings on `web` and `web:app`), not here.
+///
+/// Raised 78 -> 79 (v0.33.0): the new
+/// `Std.Session`. Its state exists only inside a served web request: `[E2020]`
+/// refuses a `Session` call in a program that declares no state, and outside a
+/// request `get` / `update` give `NoSession`, so a plain Family S program has
+/// no normal path to assert. It is covered where it happens:
+/// `runtime-go/rt/session_state_test.go`, `session_state_store_test.go` and
+/// `session_state_p6_test.go` (store contract on every backend, CAS,
+/// concurrency, sign-out, rotation, size limit), and
+/// `rust/crates/sky/tests/spa_session_state_flow.rs` and
+/// `spa_session_state_e2e_flow.rs` (served Sky.Spa and Sky.Live, wire canary,
+/// replicas), not here.
+pub const DARK_MODULE_CEILING: usize = 79;
 
 /// The five modules item 3 named, with the EXACT number of their public symbols
 /// Family S asserts. **Exact, never `>=`** (registry.rs: *"`ty/tests/reject.rs`
@@ -1119,7 +1152,7 @@ pub const ITEM3_ASSERTED_COUNTS: &[(&str, usize)] = &[
     ("Sky.Core.Bytes", 11),
     ("Sky.Core.Jwt", 13),
     ("Std.Codec", 18),
-    ("Std.Compression", 4),
+    ("Std.Compression", 5),
     ("Std.Markdown", 2),
 ];
 
@@ -1594,6 +1627,7 @@ pub fn battery(slug: &str, edge: &str) -> Vec<Check> {
         "imagecanvas" => imagecanvas_battery(edge),
         "sign" => sign_battery(edge),
         "kx" => kx_battery(edge),
+        "hybrid" => hybrid_battery(edge),
         "kdf" => kdf_battery(edge),
         "noise" => noise_battery(edge),
         "cpace" => cpace_battery(edge),
@@ -1755,11 +1789,17 @@ fn bytes_battery(edge: &str) -> Vec<Check> {
 //
 //   header  = {"alg":"HS256","typ":"JWT"}      (the shape `Jwt.encode` builds)
 //   payload = {"sub":"u1"}                     (the shape `Jwt.subject` builds)
-//   token   = b64url(header) "." b64url(payload) "." b64url(HMAC-SHA256(k, …))
+//   token   = b64url(header) "." b64url(payload) "." b64url(HMAC-SHA256(key, …))
 //
-// computed with `openssl dgst -sha256 -hmac k`. That makes it a genuine
-// third-party oracle for `encode` — RFC 7515's algorithm, not the compiler's
-// answer — which is the strongest form of expectation this corpus admits.
+// computed with `openssl dgst -sha256 -hmac sky-corpus-hs256-key-32-bytes-ok`.
+// That makes it a genuine third-party oracle for `encode` — RFC 7515's
+// algorithm, not the compiler's answer — which is the strongest form of
+// expectation this corpus admits.
+//
+// The key is 32 bytes: since v0.33.0 `Jwt.hs256` refuses a shorter secret
+// (RFC 7518 §3.2), and `Jwt.decode` refuses a token with no `exp`. So every
+// token a decode item verifies carries `exp = 2000000000` (far past the `now`
+// the items pass), and the short-key and no-`exp` cases are failure items.
 //
 // `decode`'s time checks are asserted AT their boundaries, because the module's
 // own source fixes which side of each is inclusive: `exp` fails when
@@ -1768,21 +1808,21 @@ fn bytes_battery(edge: &str) -> Vec<Check> {
 /// The token the generator predicts, computed from RFC 7515 + RFC 4648 outside
 /// this repository. See the battery's note.
 const JWT_HS256_TOKEN: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSJ9.\
-                               _EcUsalm3HB8fiInqvnvLgcAJUDMbPwG8idbTrQ9n_0";
+                               odr_wZgScGcF25GOXiKo5y6EYJmmAztIkVSUqmlSrpY";
 
 fn jwt_battery(edge: &str) -> Vec<Check> {
     match edge {
         "nominal" => vec![
             rs(
                 &["Jwt.encode", "Jwt.hs256", "Jwt.claims", "Jwt.subject"],
-                "Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"k\")) (Jwt.subject \"u1\" Jwt.claims)",
+                "Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) (Jwt.subject \"u1\" Jwt.claims)",
                 Some(JWT_HS256_TOKEN),
             ),
             // `decode` hands back the VERIFIED payload JSON.
             rs(
                 &["Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 tok",
-                Some("{\"sub\":\"u1\"}"),
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (Secret.fromString tok)",
+                Some("{\"sub\":\"u1\",\"exp\":2000000000}"),
             ),
             // The registered-claim builders, in the order `withClaim` appends.
             rs(
@@ -1793,25 +1833,24 @@ fn jwt_battery(edge: &str) -> Vec<Check> {
                     "Jwt.jwtId",
                     "Jwt.withClaim",
                 ],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 (signed (Jwt.claims |> Jwt.issuer \"iss1\" \
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (Secret.fromString (signed (Jwt.claims |> Jwt.issuer \"iss1\" \
                  |> Jwt.audience \"aud1\" |> Jwt.issuedAt 5 |> Jwt.jwtId \"id1\" \
-                 |> Jwt.withClaim \"role\" (Encode.string \"admin\")))",
-                Some("{\"iss\":\"iss1\",\"aud\":\"aud1\",\"iat\":5,\"jti\":\"id1\",\"role\":\"admin\"}"),
+                 |> Jwt.withClaim \"role\" (Encode.string \"admin\") |> Jwt.expiresAt 2000000000)))",
+                Some("{\"iss\":\"iss1\",\"aud\":\"aud1\",\"iat\":5,\"jti\":\"id1\",\"role\":\"admin\",\"exp\":2000000000}"),
             ),
         ],
         "empty" => vec![
-            // No claims at all is a valid token with an empty JSON object
-            // payload — not an error, and not `null`.
+            // The smallest token `decode` accepts: `exp` and nothing else.
+            rs(
+                &["Jwt.encode", "Jwt.claims", "Jwt.expiresAt"],
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (Secret.fromString (signed (Jwt.expiresAt 2000000000 Jwt.claims)))",
+                Some("{\"exp\":2000000000}"),
+            ),
+            // No claims at all still encodes: `encode` does not require `exp`.
             rs(
                 &["Jwt.encode", "Jwt.claims"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 (signed Jwt.claims)",
-                Some("{}"),
-            ),
-            // An empty secret is a legal HMAC key.
-            rs(
-                &["Jwt.hs256"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"\")) 0 (rok (Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"\")) Jwt.claims))",
-                Some("{}"),
+                "Result.map (\\_ -> \"encoded\") (Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) Jwt.claims)",
+                Some("encoded"),
             ),
         ],
         "boundary" => vec![
@@ -1820,23 +1859,29 @@ fn jwt_battery(edge: &str) -> Vec<Check> {
             // the first.
             rs(
                 &["Jwt.expiresAt", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 99 (signed (Jwt.expiresAt 100 Jwt.claims))",
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 99 (Secret.fromString (signed (Jwt.expiresAt 100 Jwt.claims)))",
                 Some("{\"exp\":100}"),
             ),
             rs(
                 &["Jwt.expiresAt", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 100 (signed (Jwt.expiresAt 100 Jwt.claims))",
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 100 (Secret.fromString (signed (Jwt.expiresAt 100 Jwt.claims)))",
                 None,
             ),
             // `nbf`: `now < nbf` is NOT-YET-VALID, so equality PASSES.
             rs(
                 &["Jwt.notBefore", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 100 (signed (Jwt.notBefore 100 Jwt.claims))",
-                Some("{\"nbf\":100}"),
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 100 (Secret.fromString (signed (Jwt.notBefore 100 Jwt.claims |> Jwt.expiresAt 2000000000)))",
+                Some("{\"nbf\":100,\"exp\":2000000000}"),
             ),
             rs(
                 &["Jwt.notBefore", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 99 (signed (Jwt.notBefore 100 Jwt.claims))",
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 99 (Secret.fromString (signed (Jwt.notBefore 100 Jwt.claims |> Jwt.expiresAt 2000000000)))",
+                None,
+            ),
+            // The key length boundary: 31 bytes is refused, 32 signs (nominal).
+            rs(
+                &["Jwt.hs256", "Jwt.encode"],
+                "Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-31-bytes-n\")) Jwt.claims",
                 None,
             ),
         ],
@@ -1845,18 +1890,22 @@ fn jwt_battery(edge: &str) -> Vec<Check> {
             // survive the round trip exactly.
             rs(
                 &["Jwt.subject", "Jwt.decode"],
-                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 (signed (Jwt.subject \"世界\" Jwt.claims))",
-                Some("{\"sub\":\"世界\"}"),
+                "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (Secret.fromString (signed (Jwt.subject \"世界\" Jwt.claims |> Jwt.expiresAt 2000000000)))",
+                Some("{\"sub\":\"世界\",\"exp\":2000000000}"),
             ),
         ],
         "failure" => vec![
             // The security-relevant branches. Each must be `Err`, and a token
             // verifier that returned `Ok` on any of them is a vulnerability
             // rather than a bug.
-            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"wrong\")) 0 tok", None),
-            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 (tok ++ \"x\")", None),
-            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 \"abc\"", None),
-            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"k\")) 0 \"\"", None),
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"another-32-byte-key-for-corpus!!\")) 0 (Secret.fromString tok)", None),
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (Secret.fromString (tok ++ \"x\"))", None),
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (Secret.unsafeFromString \"abc\")", None),
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (Secret.unsafeFromString \"\")", None),
+            // A correctly signed token with no `exp` is refused by `decode`.
+            rs(&["Jwt.decode"], "Jwt.decode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) 0 (Secret.fromString (signed Jwt.claims))", None),
+            // An empty secret cannot sign (RFC 7518 §3.2: at least 32 bytes).
+            rs(&["Jwt.hs256", "Jwt.encode"], "Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"\")) Jwt.claims", None),
             // RS256 with a key that is not a PEM cannot sign.
             rs(&["Jwt.encode", "Jwt.rs256"], "Jwt.encode (Jwt.rs256 (Secret.unsafeFromString \"not-a-pem\")) Jwt.claims", None),
         ],
@@ -2265,6 +2314,11 @@ fn compression_battery(edge: &str) -> Vec<Check> {
                 &["Compression.zstdCompress", "Compression.zstdDecompress"],
                 "runOf (Task.andThen Compression.zstdDecompress (Compression.zstdCompress (String.repeat 500 \"ab\")))",
                 "1000",
+            ),            // v0.33.0: an output exactly at `maxBytes` passes.
+            s(
+                &["Compression.gzip", "Compression.gunzipWith"],
+                "runOf (Task.andThen (Compression.gunzipWith { maxBytes = 1000 }) (Compression.gzip (String.repeat 500 \"ab\")))",
+                "1000",
             ),
         ],
         "unicode" => vec![
@@ -2287,6 +2341,18 @@ fn compression_battery(edge: &str) -> Vec<Check> {
             s(&["Compression.gunzip"], "runOf (Compression.gunzip \"not gzip at all\")", "E"),
             s(&["Compression.zstdDecompress"], "runOf (Compression.zstdDecompress \"nope\")", "E"),
             s(&["Compression.gunzip"], "runOf (Compression.gunzip \"\")", "E"),
+            // v0.33.0: an output one byte over `maxBytes` fails (TooLarge), and
+            // a limit below 1 is refused.
+            s(
+                &["Compression.gzip", "Compression.gunzipWith"],
+                "runOf (Task.andThen (Compression.gunzipWith { maxBytes = 999 }) (Compression.gzip (String.repeat 500 \"ab\")))",
+                "E",
+            ),
+            s(
+                &["Compression.gzip", "Compression.gunzipWith"],
+                "runOf (Task.andThen (Compression.gunzipWith { maxBytes = 0 }) (Compression.gzip \"hi\"))",
+                "E",
+            ),
             // A TRUNCATED gzip stream — a real header, then nothing. The
             // docstring promises `gunzip` "fails on truncated" input, and a
             // decoder that stopped at the header would return "" instead.
@@ -4314,6 +4380,68 @@ fn kx_battery(edge: &str) -> Vec<Check> {
     }
 }
 
+// X-Wing (draft-connolly-cfrg-xwing-kem-11, vector 1 of its appendix, also
+// runtime-go/rt/testdata/xwing). Every byte string is the draft's; the public
+// key is asserted by its SHA-256 (it is 1216 bytes).
+fn hybrid_battery(edge: &str) -> Vec<Check> {
+    match edge {
+        "nominal" => vec![
+            s(
+                &["Hybrid.secretKeyFromBytes", "Hybrid.publicKey", "Hybrid.publicKeyToBytes"],
+                "hyOr vecKey (\\k -> Crypto.sha256 (Hybrid.publicKeyToBytes (Hybrid.publicKey k)))",
+                "2e816deebcd76c5c80d0cd2d174478871658e8e2ff42bc9d4a6e486372e856bb",
+            ),
+            s(
+                &["Hybrid.decapsulate"],
+                "hyOr vecKey (\\k -> sharedHex (Hybrid.decapsulate k (hexOf vecCt)))",
+                "d2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384",
+            ),
+            s(
+                &["Hybrid.secretKeyToBytes"],
+                "hyOr vecKey (\\k -> Bytes.toHex (Secret.reveal (Hybrid.secretKeyToBytes k)))",
+                "7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26",
+            ),
+            s(
+                &["Hybrid.publicKeyToBase64", "Hybrid.publicKeyFromBase64"],
+                "hyOr vecKey (\\k -> Hybrid.publicKeyToBase64 (Hybrid.publicKey k) |> Hybrid.publicKeyFromBase64 |> Result.map (\\p -> Crypto.sha256 (Hybrid.publicKeyToBytes p)) |> Result.withDefault \"E\")",
+                "2e816deebcd76c5c80d0cd2d174478871658e8e2ff42bc9d4a6e486372e856bb",
+            ),
+            s(&["Hybrid.keypair", "Hybrid.encapsulate"], "hyRoundTrip", "T"),
+        ],
+        // Refusals, and implicit rejection: a changed ciphertext decapsulates
+        // to a different secret, never an Err.
+        "failure" => vec![
+            rs(
+                &["Hybrid.publicKeyFromBytes"],
+                "Hybrid.publicKeyFromBytes \"short\" |> Result.map (\\_ -> \"ok\")",
+                None,
+            ),
+            rs(
+                &["Hybrid.publicKeyFromBase64"],
+                "Hybrid.publicKeyFromBase64 \"!!\" |> Result.map (\\_ -> \"ok\")",
+                None,
+            ),
+            rs(
+                &["Hybrid.secretKeyFromBytes"],
+                "Hybrid.secretKeyFromBytes (Secret.unsafeFromString \"short\") |> Result.map (\\_ -> \"ok\")",
+                None,
+            ),
+            s(
+                &["Hybrid.decapsulate"],
+                "hyOr vecKey (\\k -> sharedHex (Hybrid.decapsulate k (hexOf vecSeed)))",
+                "E",
+            ),
+            s(
+                &["Hybrid.decapsulate"],
+                "hyOr vecKey (\\k -> tf (sharedHex (Hybrid.decapsulate k (hexOf (\"00\" ++ String.dropLeft 2 vecCt))) /= sharedHex (Hybrid.decapsulate k (hexOf vecCt))))",
+                "T",
+            ),
+            s(&["Hybrid.encapsulate"], "hyLowOrder", "E"),
+        ],
+        _ => vec![],
+    }
+}
+
 fn kdf_battery(edge: &str) -> Vec<Check> {
     match edge {
         "nominal" => vec![
@@ -5423,8 +5551,43 @@ fn math_battery(edge: &str) -> Vec<Check> {
             i(&["Math.atanh"], "Math.round (Math.atanh 0.0)", 0),
             i(&["Math.exp2"], "Math.round (Math.exp2 3.0)", 8),
             bo(&["Math.isNaN"], "Math.isNaN 1.0", false),
+            i(&["Math.wrapAdd"], "Math.wrapAdd 2 3", 5),
+            i(&["Math.wrapSub"], "Math.wrapSub 2 3", -1),
+            i(&["Math.wrapMul"], "Math.wrapMul -4 5", -20),
+            i(&["Math.wrapNegate"], "Math.wrapNegate 7", -7),
         ],
         "boundary" => vec![
+            // v0.33.0: Int arithmetic is checked, and the wrap* functions are
+            // the explicit two's-complement wrap-around. Expectations are the
+            // 64-bit two's-complement results, stated by the arithmetic.
+            i(
+                &["Math.wrapAdd"],
+                "Math.wrapAdd 9223372036854775807 1",
+                i64::MIN,
+            ),
+            i(
+                &["Math.wrapSub"],
+                "Math.wrapSub (-9223372036854775807 - 1) 1",
+                i64::MAX,
+            ),
+            i(&["Math.wrapMul"], "Math.wrapMul 9223372036854775807 2", -2),
+            i(
+                &["Math.wrapMul"],
+                "Math.wrapMul 1099511628211 -3750763034362895579",
+                1099511628211_i64.wrapping_mul(-3750763034362895579),
+            ),
+            i(
+                &["Math.wrapNegate"],
+                "Math.wrapNegate (-9223372036854775807 - 1)",
+                i64::MIN,
+            ),
+            // The checked operations just inside the range.
+            i(&["Math.abs"], "Math.abs -9223372036854775807", i64::MAX),
+            i(
+                &["Math.floor"],
+                "Math.floor -9223372036854775808.0",
+                i64::MIN,
+            ),
             i(&["Math.abs"], "Math.abs 0", 0),
             i(&["Math.abs"], "Math.abs -5", 5),
             // Rounding DIRECTION at the half and on negatives — Elm's `round`
@@ -6516,8 +6679,8 @@ fn fixtures(slug: &str) -> &'static str {
         // decode assertions are about DECODE, so an encode failure must not be
         // laundered into a decode `Err` that would pass a `None` expectation.
         "jwt" => {
-            "tok : String\ntok =\n    signed (Jwt.subject \"u1\" Jwt.claims)\n\n\n\
-             signed : Jwt.Claims -> String\nsigned c =\n    rok (Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"k\")) c)\n\n\n\
+            "tok : String\ntok =\n    signed (Jwt.subject \"u1\" Jwt.claims |> Jwt.expiresAt 2000000000)\n\n\n\
+             signed : Jwt.Claims -> String\nsigned c =\n    rok (Jwt.encode (Jwt.hs256 (Secret.unsafeFromString \"sky-corpus-hs256-key-32-bytes-ok\")) c)\n\n\n\
              rok : Result Error String -> String\nrok r =\n    case r of\n\
              \x20       Ok v ->\n            v\n\n        Err _ ->\n            \"ENCODE-FAILED\"\n"
         }
@@ -6783,6 +6946,87 @@ kxGenerated =
 
         Err _ ->
             "E"
+"#
+        }
+        // X-Wing against draft-connolly-cfrg-xwing-kem-11 vector 1.
+        "hybrid" => {
+            r#"hexOf : String -> String
+hexOf h =
+    Maybe.withDefault "" (Bytes.fromHex h)
+
+
+tf : Bool -> String
+tf b =
+    if b then
+        "T"
+
+    else
+        "F"
+
+
+vecSeed : String
+vecSeed =
+    "7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26"
+
+
+vecCt : String
+vecCt =
+    "b83aa828d4d62b9a83ceffe1d3d3bb1ef31264643c070c5798927e41fb07914a273f8f96e7826cd5375a283d7da885304c5de0516a0f0654243dc5b97f8bfeb831f68251219aabdd723bc6512041acbaef8af44265524942b902e68ffd23221cda70b1b55d776a92d1143ea3a0c475f63ee6890157c7116dae3f62bf72f60acd2bb8cc31ce2ba0de364f52b8ed38c79d719715963a5dd3842d8e8b43ab704e4759b5327bf027c63c8fa857c4908d5a8a7b88ac7f2be394d93c3706ddd4e698cc6ce370101f4d0213254238b4a2e8821b6e414a1cf20f6c1244b699046f5a01caa0a1a55516300b40d2048c77cc73afba79afeea9d2c0118bdf2adb8870dc328c5516cc45b1a2058141039e2c90a110a9e16b318dfb53bd49a126d6b73f215787517b8917cc01cabd107d06859854ee8b4f9861c226d3764c87339ab16c3667d2f49384e55456dd40414b70a6af841585f4c90c68725d57704ee8ee7ce6e2f9be582dbee985e038ffc346ebfb4e22158b6c84374a9ab4a44e1f91de5aac5197f89bc5e5442f51f9a5937b102ba3beaebf6e1c58380a4a5fedce4a4e5026f88f528f59ffd2db41752b3a3d90efabe463899b7d40870c530c8841e8712b733668ed033adbfafb2d49d37a44d4064e5863eb0af0a08d47b3cc888373bc05f7a33b841bc2587c57eb69554e8a3767b7506917b6b70498727f16eac1a36ec8d8cfaf751549f2277db277e8a55a9a5106b23a0206b4721fa9b3048552c5bd5b594d6e247f38c18c591aea7f56249c72ce7b117afcc3a8621582f9cf71787e183dee09367976e98409ad9217a497df888042384d7707a6b78f5f7fb8409e3b535175373461b776002d799cbad62860be70573ecbe13b246e0da7e93a52168e0fb6a9756b895ef7f0147a0dc81bfa644b088a9228160c0f9acf1379a2941cd28c06ebc80e44e17aa2f8177010afd78a97ce0868d1629ebb294c5151812c583daeb88685220f4da9118112e07041fcc24d5564a99fdbde28869fe0722387d7a9a4d16e1cc8555917e09944aa5ebaaaec2cf62693afad42a3f518fce67d273cc6c9fb5472b380e8573ec7de06a3ba2fd5f931d725b493026cb0acbd3fe62d00e4c790d965d7a03a3c0b4222ba8c2a9a16e2ac658f572ae0e746eafc4feba023576f08942278a041fb82a70a595d5bacbf297ce2029898a71e5c3b0d1c6228b485b1ade509b35fbca7eca97b2132e7cb6bc465375146b7dceac969308ac0c2ac89e7863eb8943015b24314cafb9c7c0e85fe543d56658c213632599efabfc1ec49dd8c88547bb2cc40c9d38cbd3099b4547840560531d0188cd1e9c23a0ebee0a03d5577d66b1d2bcb4baaf21cc7fef1e03806ca96299df0dfbc56e1b2b43e4fc20c37f834c4af62127e7dae86c3c25a2f696ac8b589dec71d595bfbe94b5ed4bc07d800b330796fda89edb77be0294136139354eb8cd37591578f9c600dd9be8ec6219fdd507adf3397ed4d68707b8d13b24ce4cd8fb22851bfe9d632407f31ed6f7cb1600de56f17576740ce2a32fc5145030145cfb97e63e0e41d354274a079d3e6fb2e15"
+
+
+vecKey : Result Error Hybrid.SecretKey
+vecKey =
+    Hybrid.secretKeyFromBytes (Secret.unsafeFromString (hexOf vecSeed))
+
+
+hyOr : Result Error Hybrid.SecretKey -> (Hybrid.SecretKey -> String) -> String
+hyOr r f =
+    case r of
+        Ok k ->
+            f k
+
+        Err _ ->
+            "E"
+
+
+sharedHex : Result Error Secret -> String
+sharedHex r =
+    case r of
+        Ok s ->
+            Bytes.toHex (Secret.reveal s)
+
+        Err _ ->
+            "E"
+
+
+hyRoundTrip : String
+hyRoundTrip =
+    case Task.run (Hybrid.keypair () |> Task.andThen (\pair -> Task.map (\sent -> ( pair, sent )) (Hybrid.encapsulate pair.publicKey))) of
+        Ok ( pair, sent ) ->
+            tf (sharedHex (Hybrid.decapsulate pair.secretKey sent.ciphertext) == Bytes.toHex (Secret.reveal sent.shared) && Bytes.length sent.ciphertext == 1120)
+
+        Err _ ->
+            "E"
+
+
+hyLowOrder : String
+hyLowOrder =
+    case vecKey of
+        Ok k ->
+            case Hybrid.publicKeyFromBytes (hexOf (String.left 2368 (Bytes.toHex (Hybrid.publicKeyToBytes (Hybrid.publicKey k))) ++ String.repeat 64 "0")) of
+                Ok bad ->
+                    case Task.run (Hybrid.encapsulate bad) of
+                        Ok _ ->
+                            "ok"
+
+                        Err _ ->
+                            "E"
+
+                Err _ ->
+                    "SETUP"
+
+        Err _ ->
+            "SETUP"
 "#
         }
         // HKDF-SHA256 against RFC 5869 A.1 / A.3.

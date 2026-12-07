@@ -23,7 +23,7 @@
 # Every phase records RSS *and* HeapInuse *and* HeapAlloc *and* StackInuse,
 # because the RSS-vs-HeapInuse divergence IS the headroom term.
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/perfbench
+BASE=<scratch>/perfbench
 WT="$BASE/wt"
 APPDIR="$WT/examples/26-ui-showcase"
 GEN="$BASE/bin/skyliveload"

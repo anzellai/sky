@@ -28,6 +28,7 @@ pub mod config_migrate;
 /// its migration entry.
 pub mod config_migration;
 pub mod coverage;
+mod credential_lint;
 mod cst_names;
 /// `sky doc --diagram components` — a read-only architecture/component diagram
 /// of a Sky app (module nodes + capability buckets + edges, with the Sky.Spa
@@ -77,7 +78,9 @@ pub mod spa_diff_harness;
 /// `sky spa-partition` — read-only Sky.Spa client/server partition analysis
 /// (Phase 1 of the auto-split; no codegen). See the module docstring.
 pub mod spa_partition;
+mod spa_signed;
 pub mod spa_split;
+pub mod spa_trust;
 /// The frontend wasm name handed to a Sky.Spa backend leg that is already building.
 pub mod spa_wasm_handoff;
 /// `SKY_TIMINGS=1` / `sky build --timings` — the per-phase wall-clock report.

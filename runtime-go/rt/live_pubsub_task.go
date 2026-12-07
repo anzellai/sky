@@ -107,6 +107,7 @@ func publishToProcessApps(topic string, ev SessionEvent) (int, bool) {
 // target. (Subscribers' Origin checks against their own sid will
 // naturally not match "".)
 func PubSub_publish(topicArg, payloadArg any) any {
+	spaForgeKernel("PubSub_publish")
 	topic := AsString(topicArg)
 	return func() any {
 		delivered, ok := publishToProcessApps(topic, SessionEvent{
@@ -140,6 +141,7 @@ func PubSub_publish(topicArg, payloadArg any) any {
 // migrates from PubSub.publish to PubSub.publishNoEcho doesn't need
 // a re-deploy at the v0.15 → v0.16 transition.
 func PubSub_publishNoEcho(topicArg, payloadArg any) any {
+	spaForgeKernel("PubSub_publishNoEcho")
 	topic := AsString(topicArg)
 	return func() any {
 		delivered, ok := publishToProcessApps(topic, SessionEvent{

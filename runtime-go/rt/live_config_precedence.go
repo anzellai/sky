@@ -23,13 +23,21 @@ package rt
 // only one of it.
 
 import (
-	"strconv"
-	"strings"
+	"sync/atomic"
 	"time"
+
+	"sky-app/rt/procenv"
 )
 
 // configLayers returns the candidate raw values for a setting, in precedence
 // order, skipping layers that supplied nothing.
+//
+// Operator-first holds for the settings that are deployment facts, not
+// security settings: the port (live.go resolveLivePort), the store kind and
+// its path or DSN, the input-report mode, and the Std.Ai slot and training
+// settings. A security setting (the session TTL, the idle window) reads its
+// ceiling from codeLayers and lets the operator only shorten it (resolveTTL,
+// resolveIdleEvict).
 //
 //  1. the environment, set by the OPERATOR (shell or .env)
 //  2. an explicit `withX` builder call in the app's own code
@@ -108,28 +116,144 @@ const defaultSessionTTL = 30 * time.Minute
 // `builderVal` is `Live.withTtl`'s value, absent as "". Each layer accepts
 // either a Go-duration string ("30m", "24h", "1h30m") or a bare integer read
 // as seconds; empty or unparseable values fall through to the next layer.
+//
+// v0.33.0: the operator's `<PREFIX>_LIVE_TTL` may only SHORTEN it. The code's
+// value (`Live.withTtl`, the `WebConfig` `ttl` of `App.withConfig`, a `Sky.Config` value, the seeded
+// sky.toml or compiler default), else `def`, is the ceiling: a longer
+// operator value, or one that is not a positive duration, is refused, logged
+// once, and the code's value stays. A longer session is a weaker one (a
+// stolen cookie and its CSRF token work for longer); before v0.33.0
+// SKY_LIVE_TTL=8760h gave a one-year session. The rule mirrors
+// SKY_SPA_SESSION_LIFETIME (spa_session_revocation.go).
 func resolveTTL(builderVal string, def time.Duration) time.Duration {
-	return parseTTL(configLayers("LIVE_TTL", builderVal), def)
+	StackGuard()
+	code := parseTTL(codeLayers("LIVE_TTL", builderVal), def)
+	name := skyEnvName("LIVE_TTL")
+	raw, ok := operatorLimit(name)
+	if !ok {
+		return code
+	}
+	if env := parseTTL([]string{raw}, 0); env > 0 && env <= code {
+		return env
+	}
+	logOnce("env-raise-"+name+"="+raw, func() {
+		logEmit(logLevelWarn, "warn", name+"="+raw+" is ignored: an operator variable may only "+
+			"shorten the session TTL, and the app's is "+code.String()+" (a positive duration no "+
+			"longer than that is taken). Lengthen it in code with Live.withTtl or the ttl field of App.withConfig (WebConfig …)", nil)
+	})
+	return code
 }
 
-// resolveSessionTTL resolves the sliding session TTL through the shared
-// precedence with no per-cookie builder override — the value the CSRF cookie's
-// Max-Age derives from. It is deliberately the SAME resolution live.go applies
-// to the session itself (default `defaultSessionTTL`), so the CSRF window tracks
-// the resolved session it guards rather than a second, independent LIVE_TTL
-// default.
+// codeLayers is configLayers without the operator layer: the values the
+// app's code and project files supply (the builder, a Sky.Config value, the
+// seeded sky.toml or compiler default), in precedence order. A setting the
+// operator may only make stricter resolves its ceiling from these.
 //
-// It is NOT a THIRD LIVE_TTL reader: the CSRF path already resolved LIVE_TTL
-// here (via `resolveTTL("", …)`); this only names that read and aligns its
-// default with the session's. Every LIVE_TTL read still funnels through the one
-// `configLayers("LIVE_TTL", …)` above.
+// It reads the Sky.Config value and the seeded default from procenv directly,
+// because an operator value under the same name hides them from Lookup (and
+// so from configLayers): the code's ceiling must not fall to the hardcoded
+// default just because the operator also set the variable.
+func codeLayers(suffix, builderVal string) []string {
+	name := skyEnvName(suffix)
+	out := make([]string, 0, 3)
+	if builderVal != "" {
+		out = append(out, builderVal)
+	}
+	// A web:app backend's code value (the WebConfig ttl / idleEvict of App.withConfig, through
+	// Spa_applyServerSettings), recorded even when an operator value is set.
+	if v := serverSettingCode(name); v != "" {
+		out = append(out, v)
+	}
+	if v, ok := procenv.AppliedValue(name); ok && v != "" {
+		out = append(out, v)
+	}
+	if v, ok := procenv.SeededValue(name); ok && v != "" {
+		out = append(out, v)
+	}
+	return out
+}
+
+// hostSessionTTLBuilder is the host Sky.Live app's `Live.withTtl` value (the
+// `WebConfig` `ttl` of `App.withConfig`), recorded when the app is built
+// (resolveHostSessionTTL). The last app to start wins, as for the
+// process-wide security settings.
+var hostSessionTTLBuilder atomic.Pointer[string]
+
+// recordHostSessionTTLBuilder records the host app's TTL builder value.
+func recordHostSessionTTLBuilder(builderVal string) { hostSessionTTLBuilder.Store(&builderVal) }
+
+// resolveHostSessionTTL is the host app's session TTL, resolved from its
+// builder value and the env, and records the builder so every other consumer
+// (resolveSessionTTL) resolves the SAME inputs to the same value.
+func resolveHostSessionTTL(builderVal string) time.Duration {
+	recordHostSessionTTLBuilder(builderVal)
+	return resolveTTL(builderVal, defaultSessionTTL)
+}
+
+// resolveSessionTTL is THE session TTL every consumer reads: the session
+// store (live_serve.go, via resolveHostSessionTTL), the CSRF cookie
+// (csrf_middleware.go), the sliding-auth cookie (auth_sliding.go) and the
+// Sky.Spa stores. It resolves the host app's recorded builder value with the
+// env, so the session and its cookies cannot disagree. Before v0.33.0's fix
+// the cookie paths resolved with no builder: `Live.withTtl "24h"` with
+// SKY_LIVE_TTL=2h used 2h for the session but keyed the cookies to 30m and
+// logged that 2h was ignored. With no host Sky.Live app (a Server.listen or
+// Sky.Spa backend) the builder value is empty and the code layers (a web:app
+// server setting, a Sky.Config value, sky.toml) supply the ceiling.
 func resolveSessionTTL() time.Duration {
-	return resolveTTL("", defaultSessionTTL)
+	b := ""
+	if p := hostSessionTTLBuilder.Load(); p != nil {
+		b = *p
+	}
+	return resolveTTL(b, defaultSessionTTL)
+}
+
+// subAppSessionTTL is an in-process sub-app's (the Sky Console's) session
+// TTL: its own configured TTL (`own`, else the default), never longer than
+// the app's resolved one. It reads no env of its own, so it logs nothing:
+// the operator's SKY_LIVE_TTL reaches it through resolveSessionTTL, and may
+// only shorten it there.
+func subAppSessionTTL(own string) time.Duration {
+	d := parseTTL([]string{own}, defaultSubAppSessionTTL())
+	if h := resolveSessionTTL(); h < d {
+		return h
+	}
+	return d
 }
 
 // resolveIdleEvict — the tiered-session-cache idle-evict window.
+//
+// v0.33.0: the operator's `<PREFIX>_LIVE_IDLE_EVICT` may only SHORTEN the
+// window (how long an idle session stays in memory). `0` / `off` (keep every
+// idle session in memory until its TTL) and a longer window are refused,
+// logged once, and the code's value stays: turning the cache off is code
+// only (`Live.withIdleEvict "off"`). Under a code value of off, any positive
+// operator window is shorter and is taken.
 func resolveIdleEvict(builderVal string, def time.Duration) time.Duration {
-	return parseIdleEvict(configLayers("LIVE_IDLE_EVICT", builderVal), def)
+	StackGuard()
+	code := parseIdleEvict(codeLayers("LIVE_IDLE_EVICT", builderVal), def)
+	name := skyEnvName("LIVE_IDLE_EVICT")
+	raw, ok := operatorLimit(name)
+	if !ok {
+		return code
+	}
+	if env := parseIdleEvict([]string{raw}, -1); env > 0 && (code == 0 || env <= code) {
+		return env
+	}
+	logOnce("env-raise-"+name+"="+raw, func() {
+		logEmit(logLevelWarn, "warn", name+"="+raw+" is ignored: an operator variable may only "+
+			"shorten the idle window, and the app's is "+idleEvictText(code)+". Turn it off or "+
+			"lengthen it in code with Live.withIdleEvict", nil)
+	})
+	return code
+}
+
+// idleEvictText renders an idle window for a log line ("off" for 0).
+func idleEvictText(d time.Duration) string {
+	if d == 0 {
+		return "off"
+	}
+	return d.String()
 }
 
 // resolveStoreKind — the session store backend name ("memory" / "sqlite" /
@@ -189,13 +313,3 @@ func resolveStorePath(builderVal string) string {
 // unreachable copy of the rule that a reader would reasonably edit. Deleted
 // rather than wired: wiring it would add indirection to reach the same
 // `configLayers` call, and a decoy in this file is worse than no file.
-
-// parsePortLayers returns the first candidate that is a positive integer, or 0.
-func parsePortLayers(vals []string) int {
-	for _, raw := range vals {
-		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > 0 {
-			return n
-		}
-	}
-	return 0
-}

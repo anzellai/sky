@@ -612,6 +612,7 @@ func Db_dialect(connArg any) any {
 // ran (empty when up to date).
 func Db_autoMigrate(connArg, tableArg, colspecArg, pkArg, indexesArg any) any {
 	return func() any {
+		StackGuard()
 		d, ok := connArg.(*SkyDb)
 		if !ok {
 			return Err[any, any](ErrInvalidInput("Store.migrate: first argument is not a Db"))
@@ -768,6 +769,7 @@ func jsonObjFields(v any) (map[string]any, bool) {
 // codec's encoder writes the kind its shape declares, so the error means a
 // codec whose encoder and shape disagree.
 func rawToSqlArg(raw any, kind, col string) (any, error) {
+	StackGuard()
 	if raw == nil {
 		return nil, nil
 	}
@@ -842,9 +844,9 @@ func rawToSqlArg(raw any, kind, col string) (any, error) {
 
 // codecShortJSON is a value for an error message: its JSON, cut at 40 bytes.
 func codecShortJSON(v any) string {
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(stackShallow(v))
 	if err != nil {
-		return fmt.Sprintf("%T", v)
+		return fmt.Sprintf("%T", stackShallow(v))
 	}
 	return codecShortText(string(b))
 }
@@ -1074,6 +1076,7 @@ func Db_upsertObject(connArg, tableArg, colspecArg, pkArg, objArg, pkKindArg, ex
 // Sky for that row, appended as Db_execObjectWith appends them.
 func Db_execObjectMany(connArg, tableArg, colspecArg, objsArg, extrasArg any) any {
 	return func() any {
+		StackGuard()
 		objs := AsList(objsArg)
 		if len(objs) == 0 {
 			return Ok[any, any](0)
@@ -1493,8 +1496,8 @@ func Db_dumpProject(tablesArg any) any {
 		}{Tables: []jtable{}}
 		for _, t := range AsList(tablesArg) {
 			jt := jtable{
-				Name: fmt.Sprintf("%v", fieldOrNil(t, "Name")),
-				Pk:   fmt.Sprintf("%v", fieldOrNil(t, "Pk")),
+				Name: fmt.Sprintf("%v", stackShallow(fieldOrNil(t, "Name"))),
+				Pk:   fmt.Sprintf("%v", stackShallow(fieldOrNil(t, "Pk"))),
 			}
 			for _, c := range AsList(fieldOrNil(t, "Cols")) {
 				tup := AsTuple2(c)
@@ -1619,7 +1622,7 @@ func codecSetClause(verb, driver, table string, setColspecArg any, fields map[st
 func Db_sqlOfValue(valueArg any) any {
 	jv, ok := valueArg.(JsonValue)
 	if !ok {
-		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{fmt.Sprintf("%v", valueArg)}}
+		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{fmt.Sprintf("%v", stackShallow(valueArg))}}
 	}
 	switch r := jv.raw.(type) {
 	case string:
@@ -1661,30 +1664,38 @@ func Db_objectSqlValues(colspecArg, objArg any) any {
 		if err != nil {
 			return Err[any, any](ErrInvalidInput(err.Error()))
 		}
-		out = append(out, codecSqlValueOf(arg))
+		sv, err := codecSqlValueOf(arg)
+		if err != nil {
+			return Err[any, any](ErrInvalidInput(err.Error()))
+		}
+		out = append(out, sv)
 	}
 	return Ok[any, any](out)
 }
 
 // codecSqlValueOf wraps a driver value from rawToSqlArg as a Std.Db.SqlValue.
-func codecSqlValueOf(v any) any {
+func codecSqlValueOf(v any) (any, error) {
 	switch x := v.(type) {
 	case nil:
 		return SkyADT{Tag: 8, SkyName: "SqlNull", Fields: []any{
 			SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{""}},
-		}}
+		}}, nil
 	case string:
-		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{x}}
+		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{x}}, nil
 	case int64:
-		return SkyADT{Tag: 1, SkyName: "SqlInt", Fields: []any{int(x)}}
+		i, ok := intFromInt64(x)
+		if !ok {
+			return nil, fmt.Errorf("Store: the integer %d is out of the Int range", x)
+		}
+		return SkyADT{Tag: 1, SkyName: "SqlInt", Fields: []any{i}}, nil
 	case int:
-		return SkyADT{Tag: 1, SkyName: "SqlInt", Fields: []any{x}}
+		return SkyADT{Tag: 1, SkyName: "SqlInt", Fields: []any{x}}, nil
 	case float64:
-		return SkyADT{Tag: 2, SkyName: "SqlFloat", Fields: []any{x}}
+		return SkyADT{Tag: 2, SkyName: "SqlFloat", Fields: []any{x}}, nil
 	case bool:
-		return SkyADT{Tag: 3, SkyName: "SqlBool", Fields: []any{x}}
+		return SkyADT{Tag: 3, SkyName: "SqlBool", Fields: []any{x}}, nil
 	default:
-		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{fmt.Sprintf("%v", x)}}
+		return SkyADT{Tag: 0, SkyName: "SqlString", Fields: []any{fmt.Sprintf("%v", stackShallow(x))}}, nil
 	}
 }
 
@@ -2085,7 +2096,7 @@ func Db_checkProjectData(connArg, tablesArg any) any {
 		}
 		out := []finding{}
 		for _, t := range AsList(tablesArg) {
-			table := fmt.Sprintf("%v", fieldOrNil(t, "Name"))
+			table := fmt.Sprintf("%v", stackShallow(fieldOrNil(t, "Name")))
 			if !codecValidIdent(table) {
 				continue
 			}
@@ -2118,6 +2129,7 @@ func Db_checkProjectData(connArg, tablesArg any) any {
 // the Nothing a query row holds for NULL (printed with %v it read
 // `{1 <nil>}`, which a refusal once showed as a currency).
 func dbCellText(v any) (string, bool) {
+	StackGuard()
 	switch m := v.(type) {
 	case nil:
 		return "", false

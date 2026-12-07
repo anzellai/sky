@@ -507,6 +507,14 @@ pub enum GoTypeDef {
 /// reads the kind here to turn a plain key back into the stored key, so a
 /// decoded `Dict Int v` holds Int keys at every depth (a key-generic helper
 /// hands back an `Int`, never a `String`). The Go field type is unchanged.
+/// The declared type of a Sky `Set a`: `GoTy::Named(SET_DECLARED, [a])`.
+///
+/// A Set is the runtime's `rt.SkySet` at every Go slot, so its Go type is
+/// `any`. Only a declared type (`goty::with_dict_keys`) keeps the element:
+/// `declared_ty` gives `rt.SkySet[<elem>]`, the field tag `Codec.auto` reads
+/// a Set's elements back by, and both renderers give `any`.
+pub const SET_DECLARED: &str = "rt.SkySet";
+
 pub fn declared_ty(t: &GoTy) -> String {
     // One level per level of the tree it walks: grow the stack on demand.
     base::ensure_stack(|| match t {

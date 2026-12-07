@@ -155,7 +155,10 @@ func aiRetireEngine(e *aiEngine) {
 	}
 	e.mu.Unlock()
 	if !busy {
-		go e.stop()
+		go func() {
+			defer recoverGoroutine("Std.Ai.Local engine stop")
+			e.stop()
+		}()
 	}
 }
 
@@ -185,6 +188,7 @@ func aiEngineKey(spec aiLocalSpec) string {
 
 // aiEngineFor returns this process's engine for spec, creating it (stopped).
 func aiEngineFor(slot string, spec aiLocalSpec) *aiEngine {
+	StackGuard()
 	key := aiEngineKey(spec)
 	aiEnginesMu.Lock()
 	defer aiEnginesMu.Unlock()
@@ -411,6 +415,12 @@ func (e *aiEngine) start(ctx context.Context) error {
 	}
 	done := make(chan spawned, 1)
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logClassifiedPanic("sky.goroutine", "Std.Ai.Local engine spawn", r)
+				done <- spawned{nil, fmt.Errorf("the engine spawn panicked: %v", stackShallow(r))}
+			}
+		}()
 		h, perr := spawnProcess(spec)
 		done <- spawned{h, perr}
 	}()
@@ -475,6 +485,7 @@ func aiFitFor(modelPath string, spec aiLocalSpec, variant string) (aiFit, error)
 // the base model, compares the draft's vocabulary with the base's, and
 // returns their paths and the bytes they add to the engine's memory.
 func aiEnsureDraftAndAdapters(ctx context.Context, slot string, spec aiLocalSpec, modelPath string) (draftPath string, adapterPaths []string, extra int64, err error) {
+	StackGuard()
 	if len(spec.adapters) > 0 && spec.adapter.sha256 != "" {
 		return "", nil, 0, aiFailf(aiInvalidSetting,
 			"the engine has a single adapter applied to every call (Local.withAdapter or a registry adapter) and named adapters (Local.withAdapters); one engine does one or the other").
@@ -521,6 +532,7 @@ func aiEnsureDraftAndAdapters(ctx context.Context, slot string, spec aiLocalSpec
 // aiFitForWith is aiFitFor with extra bytes the engine loads besides the
 // model (a draft model, adapters), counted as weights.
 func aiFitForWith(modelPath string, extra int64, spec aiLocalSpec, variant string) (aiFit, error) {
+	StackGuard()
 	meta, err := readGGUFMeta(modelPath)
 	if err != nil {
 		return aiFit{}, aiFailf(aiInvalidSetting, "model %s: %v", modelPath, err).with("setting", "model")
@@ -545,14 +557,19 @@ func aiFreePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-var aiEngineClient = &http.Client{Transport: &http.Transport{
-	DialContext:         (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-	MaxIdleConnsPerHost: 64,
-	IdleConnTimeout:     90 * time.Second,
-}}
+// aiEngineClient talks to the managed local engine, which always listens on
+// 127.0.0.1 (aiFreePort). Its dialer is pinned to loopback (egressRuleLoopback,
+// http_egress.go): it connects to nothing else, and SKY_HTTP_EGRESS=public
+// does not cut the app off from its own engine.
+var aiEngineClient = newSkyClient(skyClientOptions{Transport: newSkyFixedTransport(egressRuleLoopback, func(t *http.Transport) {
+	t.Proxy = nil // the engine is on this machine: never through a proxy
+	t.MaxIdleConnsPerHost = 64
+	t.IdleConnTimeout = 90 * time.Second
+})})
 
 // aiHealthy asks an engine's /health once.
 func aiHealthy(port int, key string) bool {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://127.0.0.1:%d/health", port), nil)
@@ -584,6 +601,7 @@ func aiEngineOwnsPort(port int, key string) (bool, error) {
 }
 
 func aiPropsStatus(port int, key string) int {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://127.0.0.1:%d/props", port), nil)
@@ -686,6 +704,9 @@ func (h *procHandle) logTail(n int) string {
 
 // supervise waits for the child to exit and decides what an exit means.
 func (e *aiEngine) supervise(h *procHandle) {
+	defer recoverGoroutine("Std.Ai.Local engine supervisor")
+	StackGuard()
+
 	<-h.exited
 	code, sig := h.exitInfo()
 	e.mu.Lock()
@@ -743,6 +764,7 @@ func (e *aiEngine) supervise(h *procHandle) {
 		return
 	}
 	go func() {
+		defer recoverGoroutine("Std.Ai.Local engine restart")
 		time.Sleep(k.restartBackoff << (n - 1))
 		e.mu.Lock()
 		if e.state != "down" || e.gaveUp {
@@ -771,6 +793,7 @@ func (e *aiEngine) startIdleLoop() {
 	e.idleOn = true
 	e.mu.Unlock()
 	go func() {
+		defer recoverGoroutine("Std.Ai.Local idle loop")
 		t := time.NewTicker(aiK().idleTick)
 		defer t.Stop()
 		for range t.C {
@@ -866,7 +889,10 @@ func (e *aiEngine) post(ctx context.Context, timeout time.Duration, path, body s
 		}
 		e.mu.Unlock()
 		if retire {
-			go e.stop()
+			go func() {
+				defer recoverGoroutine("Std.Ai.Local engine stop")
+				e.stop()
+			}()
 		}
 	}()
 	url := aiJoinPath(fmt.Sprintf("http://127.0.0.1:%d/v1", port), path)
@@ -966,6 +992,7 @@ func aiStopAllEngines() {
 	for _, e := range es {
 		wg.Add(1)
 		go func(e *aiEngine) {
+			defer recoverGoroutine("Std.Ai.Local engine stop")
 			defer wg.Done()
 			e.stop()
 		}(e)

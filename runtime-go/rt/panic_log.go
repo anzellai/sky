@@ -64,7 +64,7 @@ func debugStack() string { return string(capturePanicStack()) }
 // recovered panic into a crash.
 func writePanicFrameFile(tag, context string, rec any, stack []byte) bool {
 	full := fmt.Sprintf("[%s] %s %s (%T): %v\n%s\n",
-		time.Now().UTC().Format(time.RFC3339), tag, context, rec, rec, stack)
+		time.Now().UTC().Format(time.RFC3339), tag, context, stackShallow(rec), stackShallow(rec), stack)
 	if err := os.MkdirAll(".skylog", 0o750); err != nil {
 		return false
 	}
@@ -122,8 +122,8 @@ func logRecoveredPanicStack(tag, context string, rec any, stack []byte) {
 		if !writePanicFrameFile(tag, context, rec, stack) {
 			writtenTo = " (frame not persisted: .skylog/panic.log not writable)"
 		}
-		fmt.Fprintf(os.Stderr, "[%s] panic %s (%T)%s\n", tag, context, panicValue(rec), writtenTo)
+		fmt.Fprintf(os.Stderr, "[%s] panic %s (%T)%s\n", tag, context, stackShallow(panicValue(rec)), writtenTo)
 		return
 	}
-	fmt.Fprintf(os.Stderr, "[%s] panic %s: %v\n%s\n", tag, context, rec, stack)
+	fmt.Fprintf(os.Stderr, "[%s] panic %s: %v\n%s\n", tag, context, stackShallow(rec), stack)
 }

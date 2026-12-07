@@ -10,7 +10,7 @@ cost went. This one says what removing it actually bought.
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 26.5.2 — arm64 |
+| Host | a developer workstation (arm64) |
 | Base | `50c8dcee` on `feat/embedded-postgres` |
 | Go | 1.26.1 |
 | Fixture | `live_alloc_gate_test.go`'s `buildHtmlPage(96)` — 389 elements, 290 texts, 96 event bindings, renders to **37,538 bytes** |

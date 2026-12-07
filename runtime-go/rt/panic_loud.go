@@ -8,8 +8,8 @@ import (
 
 // loudPanicClass is the class and hint of a panic the runtime raises on
 // purpose as one of the classified LOUD failures of well-typed code
-// (AGENTS.md, "the one honest carve-out"): DivisionByZero, NumericOverflow
-// and JsonEncodeFailure. It returns "" for any other panic. classifyPanic
+// (AGENTS.md, "the one honest carve-out"): DivisionByZero, NumericOverflow,
+// RecursionLimit and JsonEncodeFailure. It returns "" for any other panic. classifyPanic
 // asks it first, so the markers live in one place, and it is built for every
 // target (an Ffi boundary in a wasm client re-raises these too).
 func loudPanicClass(msg string) (kind, hint string) {
@@ -27,6 +27,15 @@ func loudPanicClass(msg string) (kind, hint string) {
 		strings.Contains(msg, "rt.Decimal.range: "):
 		return "NumericOverflow",
 			"A Decimal too large for an Int (64 bits) or a Float was given to Decimal.toInt, Decimal.toMinor, Money.toMinor or Decimal.toFloat, or a Decimal operation left the Decimal range: a `places` argument outside -100000 to 100000, a result whose exponent is outside that range, or a Money.allocate into more than 10000000 parts. There is no value of the result type. Compare the Decimal with the bound first, or keep it as a Decimal (store it with Codec.decimal or Codec.moneyIn)."
+	case strings.Contains(msg, "rt.Int: "):
+		return "NumericOverflow",
+			"Int arithmetic left the 64-bit Int range (-9223372036854775808 to 9223372036854775807): `+`, `-`, `*`, `^`, unary minus, `//` of minInt by -1, `abs` of minInt, a List.range span, or a Float with no Int (NaN, Infinity or out of range) given to round, floor, ceil or trunc. There is no Int answer. Check the operands first, or use Math.wrapAdd / wrapSub / wrapMul / wrapNegate where wrap-around is intended (a hash, a seed)."
+	case strings.Contains(msg, "rt.Numeric: "):
+		return "NumericOverflow",
+			"A number reached a typed slot whose type cannot hold it exactly: a Float with a fractional part, NaN or Infinity where an Int is expected, or a number outside the range of the slot's type. Before v0.33.0 it was truncated or wrapped silently. There is no exact value. Convert on purpose with round, floor, ceiling or truncate, or check the range first."
+	case strings.Contains(msg, "rt.RecursionLimit: "):
+		return "RecursionLimit",
+			"A recursion used more stack than its budget (min(448 MiB, GOMEMLIMIT / 4)), where Go would otherwise stop the whole process with a stack overflow. A recursive call not in tail position (`x + sum rest`), a recursion through a callback (`List.map render children`), or a value nested too deep for ==, Json.encode or a view render keeps one stack frame per level. Make the recursion tail-recursive with an accumulator (`go (acc + x) rest`), use a List / Dict fold, or loop with Task.loop. App.withRecursionLimit raises the budget in code; SKY_RECURSION_LIMIT can only lower the depth limit."
 	case strings.Contains(msg, "Codec.auto: cannot encode"):
 		return "JsonEncodeFailure",
 			"Codec.auto was given a value with no JSON form: a function, a Secret, a key, a crypto state or a runtime handle (Process, WebSocket, Cache, ...). Keep it out of records you save or send, or write the field's codec by hand."
@@ -42,7 +51,7 @@ func loudPanicClass(msg string) (kind, hint string) {
 // and is never turned into an `Err` by an Ffi call boundary (runWithRecover)
 // or a transaction body (Db.withTransaction rolls back, then re-raises it).
 func isLoudByDesignPanic(r any) bool {
-	kind, _ := loudPanicClass(fmt.Sprintf("%v", r))
+	kind, _ := loudPanicClass(fmt.Sprintf("%v", stackShallow(r)))
 	return kind != ""
 }
 
@@ -59,7 +68,7 @@ func skyErrorMessage(v any) string {
 			}
 		}
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // failOnValuelessContainer panics when v is an `Err` or a `Nothing`: a Sky

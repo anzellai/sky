@@ -471,9 +471,12 @@ async function scenarioConsole(browser) {
     if (changed) prev = changed;
   }
   // The Logs tab's filter input is a real Live input binding.
+  // The tab renders over the Live wire, so wait for the input rather than a
+  // fixed pause: a fixed 800 ms lost the race on a loaded runner (release run
+  // 47528311404, console/proxy) while the same build passed console/strict.
   await page.locator("text=Logs").first().click({ timeout: 10000 });
-  await page.waitForTimeout(800);
-  check("the Logs tab shows its search filter", (await page.locator('input[type="search"]').count()) > 0);
+  const filter = await waitFor(async () => (await page.locator('input[type="search"]').count()) > 0, 10000, "the Logs search filter").catch(() => false);
+  check("the Logs tab shows its search filter", !!filter);
 }
 
 async function scenarioForum(browser) {

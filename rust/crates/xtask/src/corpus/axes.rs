@@ -186,6 +186,7 @@ pub const SURFACE: Axis = Axis::new(
         "array",
         "sign",
         "kx",
+        "hybrid",
         "kdf",
         "noise",
         "cpace",
@@ -314,9 +315,10 @@ pub const NESTED_PAYLOAD: Axis = Axis::new("nested_payload", &["result", "maybe"
 
 /// **How the union is represented.** `bag` adds a constructor whose field type
 /// names a type two stdlib modules both define (`Kx.SecretKey` /
-/// `Sign.SecretKey`), which keeps the union on the `rt.SkyADT` bag with `any`
-/// payload fields; `sealed` has only unambiguous field types. The defect needed
-/// the bag.
+/// `Sign.SecretKey`; `adt_equality` uses `Kx.PublicKey` / `Sign.PublicKey`,
+/// because `==` refuses a type that can hold a secret key, E2018), which keeps
+/// the union on the `rt.SkyADT` bag with `any` payload fields; `sealed` has
+/// only unambiguous field types. The defect needed the bag.
 pub const UNION_REP: Axis = Axis::new("union_rep", &["bag", "sealed"]);
 
 /// **Which two constructor values `==` compares** (v0.27.7). With

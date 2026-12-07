@@ -26,7 +26,7 @@ targets — each of which defeats the per-branch one-target-one-RPC partition.
 """
 import re, sys, os
 
-ROOT = "/Users/anzel/works/playground/sky"
+ROOT = "<repo>"
 
 # (app, file, update-fn start line 1-based, end line or None=EOF-ish)
 TARGETS = [

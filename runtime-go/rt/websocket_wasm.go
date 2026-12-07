@@ -53,6 +53,7 @@ func wsJsLookup(id int64) *wsJs { return wsJsSockets[id] }
 
 // wsJsDispatch routes a Sub's Msg into the client's TEA loop.
 func wsJsDispatch(msg any) {
+	StackGuard()
 	if spaDispatch != nil {
 		spaDispatch(msg)
 	}
@@ -60,14 +61,14 @@ func wsJsDispatch(msg any) {
 
 // WebSocket_connect implements `Sky.Core.WebSocket.connect : String -> Task Error Int`.
 func WebSocket_connect(urlArg any) any {
-	u := fmt.Sprintf("%v", urlArg)
+	u := fmt.Sprintf("%v", stackShallow(urlArg))
 	return func() any { return wsJsConnect(u, 30*time.Second) }
 }
 
 // WebSocket_connectWith implements the typed-record form. Request headers are
 // refused: the browser WebSocket API cannot send them.
 func WebSocket_connectWith(cfgArg any) any {
-	u := fmt.Sprintf("%v", recordField(cfgArg, "Url", "url"))
+	u := fmt.Sprintf("%v", stackShallow(recordField(cfgArg, "Url", "url")))
 	timeout := 30 * time.Second
 	if t := AsInt(recordField(cfgArg, "Timeout", "timeout")); t > 0 {
 		timeout = time.Duration(t) * time.Millisecond
@@ -86,6 +87,7 @@ func WebSocket_connectWith(cfgArg any) any {
 // or the timeout). It runs on the Task's goroutine, so the wait yields to the
 // browser event loop that delivers the socket's events.
 func wsJsConnect(raw string, timeout time.Duration) (result any) {
+	StackGuard()
 	href := js.Global().Get("location").Get("href")
 	page := ""
 	if href.Type() == js.TypeString {
@@ -99,7 +101,7 @@ func wsJsConnect(raw string, timeout time.Duration) (result any) {
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				result = Err[any, any](ErrInvalidInput(fmt.Sprintf("websocket.connect %s: %v", target, r)))
+				result = Err[any, any](ErrInvalidInput(fmt.Sprintf("websocket.connect %s: %v", target, stackShallow(r))))
 			}
 		}()
 		ws = js.Global().Get("WebSocket").New(target)
@@ -119,6 +121,7 @@ func wsJsConnect(raw string, timeout time.Duration) (result any) {
 		}
 	}
 	onOpen := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		// The handshake completed: the Open event is the first one a reader
 		// sees (an onOpen Sub dispatches it), as on the native client.
 		s.peer.push(wsEvent{kind: wsOpenEv}, wsJsDispatch)
@@ -144,6 +147,7 @@ func wsJsConnect(raw string, timeout time.Duration) (result any) {
 		return nil
 	})
 	onClose := js.FuncOf(func(this js.Value, args []js.Value) any {
+		StackGuard()
 		code := 1006
 		if len(args) > 0 {
 			if c := args[0].Get("code"); c.Type() == js.TypeNumber {
@@ -212,7 +216,7 @@ func (s *wsJs) wsJsOpen() bool {
 // WebSocket_send implements `send : Int -> String -> Task Error ()`.
 func WebSocket_send(sidArg any, msgArg any) any {
 	id := asInt64(sidArg)
-	msg := fmt.Sprintf("%v", msgArg)
+	msg := fmt.Sprintf("%v", stackShallow(msgArg))
 	return func() any {
 		s := wsJsLookup(id)
 		if s == nil || !s.wsJsOpen() {
@@ -227,7 +231,7 @@ func WebSocket_send(sidArg any, msgArg any) any {
 // (the String carries raw bytes).
 func WebSocket_sendBinary(sidArg any, msgArg any) any {
 	id := asInt64(sidArg)
-	msg := fmt.Sprintf("%v", msgArg)
+	msg := fmt.Sprintf("%v", stackShallow(msgArg))
 	return func() any {
 		s := wsJsLookup(id)
 		if s == nil || !s.wsJsOpen() {
@@ -256,7 +260,7 @@ func WebSocket_close(sidArg any) any {
 // Task Error ()`. A browser accepts 1000 and 3000-4999 only.
 func WebSocket_closeWithCode(codeArg, reasonArg, sidArg any) any {
 	code := AsInt(codeArg)
-	reason := fmt.Sprintf("%v", reasonArg)
+	reason := fmt.Sprintf("%v", stackShallow(reasonArg))
 	id := asInt64(sidArg)
 	return func() any {
 		if !wsBrowserCloseCodeOK(code) {

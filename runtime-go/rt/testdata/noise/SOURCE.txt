@@ -1,0 +1,17 @@
+Noise_IKhfs_25519+XWing_ChaChaPoly_{SHA256,BLAKE2s} vectors (Sky's own).
+
+Pattern: IKhfs from "KEM-based Hybrid Forward Secrecy for Noise" (Trevor
+Perrin, revision 1, 2018-11-17, github.com/noiseprotocol/noise_hfs_spec),
+with the KEM X-Wing (draft-connolly-cfrg-xwing-kem-11):
+
+    <- s
+    ...
+    -> e, es, e1, s, ss
+    <- e, ee, ekem1, se
+
+No published IKhfs vector set uses X-Wing (the cacophony hfs vectors use the
+pre-standard Kyber1024), so these are NOT interop vectors. They pin Sky's
+transcript byte for byte so a change to it is seen. The keys are the
+cacophony IK keys, the e1 seed and the KEM randomness are fixed, and the ML-KEM
+encapsulation is derandomised with crypto/mlkem/mlkemtest (the X-Wing
+EncapsulateDerand of the draft). Generated 2026-12-04 by Sky v0.33.0.

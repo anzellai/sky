@@ -1,7 +1,7 @@
 package rt
 
 // Regression test for #544 — String.dropLeft + String.dropRight
-// were used in v0.17.2 SkyDeploy control-plane code but not
+// were used in v0.17.2 a private control plane code but not
 // registered as kernels (and therefore no runtime fn existed).
 // Closing the gap: add both kernels with Elm-shaped semantics —
 // rune-based, negative n returns s unchanged, n >= length returns "".

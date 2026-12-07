@@ -1,0 +1,11 @@
+module Types exposing (Profile, Tier(..))
+
+-- A record and an enum another module owns, held in signed fields of Main.
+type Tier
+    = Free
+    | Pro
+
+type alias Profile =
+    { name : String
+    , tier : Tier
+    }

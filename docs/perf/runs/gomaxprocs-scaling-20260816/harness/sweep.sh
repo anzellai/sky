@@ -7,7 +7,7 @@
 # thermal/neighbour state all drift over a sweep, and a fixed 1,2,4,8 order
 # would charge every one of those drifts to GOMAXPROCS.
 set -u
-S=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gmp
+S=<scratch>/gmp
 N="${N:-100}"
 run() { bash "$S/harness/runone.sh" "$1" "$N" "$2" plain "${3:-}"; }
 for a in 1 2 4 8; do run "$a" 1; done

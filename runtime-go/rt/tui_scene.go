@@ -169,6 +169,7 @@ func sceneViewBox(vn VNode) (float64, float64) {
 }
 
 func (r *sceneRaster) draw(n VNode, m sceneMatrix, inherited scenePaint) {
+	StackGuard()
 	if n.Kind != "element" {
 		return
 	}
@@ -405,6 +406,7 @@ func ellipsePoints(cx, cy, rx, ry float64) [][2]float64 {
 }
 
 func sceneNumbers(s string) []float64 {
+	StackGuard()
 	f := strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	out := make([]float64, 0, len(f))
 	for _, x := range f {
@@ -425,6 +427,7 @@ func parseScenePoints(s string) [][2]float64 {
 // parseSceneTransform reads an SVG transform list into one matrix; the
 // transforms apply right to left to a point, as in SVG.
 func parseSceneTransform(s string) sceneMatrix {
+	StackGuard()
 	m := sceneIdentity
 	for {
 		open := strings.IndexByte(s, '(')
@@ -475,6 +478,7 @@ func parseSceneTransform(s string) sceneMatrix {
 // parseScenePath flattens a path to point runs (curves and arcs sampled),
 // with each run's closed flag.
 func parseScenePath(d string) ([][][2]float64, []bool) {
+	StackGuard()
 	var runs [][][2]float64
 	var closed []bool
 	var cur [][2]float64
@@ -581,6 +585,7 @@ func isPathLetter(c byte) bool {
 }
 
 func scenePathTokens(d string) []string {
+	StackGuard()
 	var out []string
 	var b strings.Builder
 	emit := func() {
@@ -611,6 +616,7 @@ func scenePathTokens(d string) []string {
 // sceneArc samples an SVG elliptical arc (endpoint parameterisation,
 // SVG 1.1 Appendix F.6) as points after the start point.
 func sceneArc(x1, y1, rx, ry, rotDeg float64, large, sweep bool, x2, y2 float64) [][2]float64 {
+	StackGuard()
 	if rx == 0 || ry == 0 || (x1 == x2 && y1 == y2) {
 		return [][2]float64{{x2, y2}}
 	}

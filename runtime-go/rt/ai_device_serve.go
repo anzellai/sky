@@ -28,9 +28,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -131,6 +131,7 @@ func aiDeviceReset() {
 }
 
 func aiDeviceEntryFor(slot string) (*aiDeviceEntry, error) {
+	StackGuard()
 	aiDeviceMu.Lock()
 	e := aiDeviceEntries[slot]
 	aiDeviceMu.Unlock()
@@ -140,6 +141,7 @@ func aiDeviceEntryFor(slot string) (*aiDeviceEntry, error) {
 			with("setting", "Endpoint.withDevice for slot "+slot)
 	}
 	e.loadOnce.Do(func() {
+		StackGuard()
 		v := e.thunk()
 		cfg := v
 		if adt, ok := unwrapAny(derefPointer(v)).(SkyADT); ok && len(adt.Fields) == 1 {
@@ -361,6 +363,7 @@ func aiDeviceRoutesRegistered() bool {
 // registerAiDeviceRoutes adds the device routes to a server's mux when the
 // program has a device slot.
 func registerAiDeviceRoutes(mux *http.ServeMux) {
+	StackGuard()
 	if !aiDeviceRoutesRegistered() {
 		return
 	}
@@ -449,7 +452,7 @@ func aiDeviceBlobHandler(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(body)
 		return
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -502,10 +505,10 @@ func aiDeviceChunkList(path, sum string) ([]byte, error) {
 	aiDeviceChunkMu.Lock()
 	defer aiDeviceChunkMu.Unlock()
 	cache := filepath.Join(aiHome(), "device", "chunks", sum+".json")
-	if b, err := os.ReadFile(cache); err == nil {
+	if b, err := os.ReadFile(cache); err == nil { // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 		return b, nil
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 	if err != nil {
 		return nil, err
 	}
@@ -551,65 +554,61 @@ const aiDeviceCallMaxBody = 64 << 10
 // aiDeviceCallsPerMinute is the fallback calls one session may make a minute.
 const aiDeviceCallsPerMinute = 30
 
-// aiDeviceCallPaths are the requests a device provider sends.
-var aiDeviceCallPaths = map[string]bool{"/chat/completions": true, "/@root/tokenize": true}
+// aiDeviceCallPath is the server's own spelling of a request a device
+// provider sends, or "" for any other path. The caller forwards the returned
+// constant, never the client's string, to the slot's URL.
+func aiDeviceCallPath(p string) string {
+	switch p {
+	case "/chat/completions":
+		return "/chat/completions"
+	case "/@root/tokenize":
+		return "/@root/tokenize"
+	}
+	return ""
+}
 
+// aiDeviceRate is the device fallback call limit: aiDeviceCallsPerMinute
+// calls per key in a sliding minute. The keys are a bounded LRU (rate_keys.go)
+// with an idle sweep: before v0.33.0 every call walked the whole map to
+// expire old keys, which a flood of new keys made slow as well as large.
 type aiDeviceRate struct {
-	mu   sync.Mutex
-	hits map[string][]time.Time
+	hits *boundedKeys[[]time.Time]
 }
 
-var aiDeviceLimiter = &aiDeviceRate{hits: map[string][]time.Time{}}
+var aiDeviceLimiter = &aiDeviceRate{hits: newBoundedKeys[[]time.Time](rateLimitMaxKeys, time.Minute)}
 
-func (l *aiDeviceRate) reset() {
-	l.mu.Lock()
-	l.hits = map[string][]time.Time{}
-	l.mu.Unlock()
-}
+func (l *aiDeviceRate) reset() { l.hits.reset() }
 
-// allow records one call for key and reports whether it is within the
-// limit. Expired entries are dropped on the way, so the map stays bounded by
-// the sessions active in the last minute.
+// allow records one call for key and reports whether it is within the limit.
 func (l *aiDeviceRate) allow(key string, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	StackGuard()
 	cut := now.Add(-time.Minute)
-	for k, hs := range l.hits {
-		if len(hs) == 0 || hs[len(hs)-1].Before(cut) {
-			delete(l.hits, k)
+	return l.hits.with(key, now, func(hs *[]time.Time, _ bool) bool {
+		kept := (*hs)[:0]
+		for _, t := range *hs {
+			if t.After(cut) {
+				kept = append(kept, t)
+			}
 		}
-	}
-	hs := l.hits[key]
-	kept := hs[:0]
-	for _, t := range hs {
-		if t.After(cut) {
-			kept = append(kept, t)
+		if len(kept) >= aiDeviceCallsPerMinute {
+			*hs = kept
+			return false
 		}
-	}
-	if len(kept) >= aiDeviceCallsPerMinute {
-		l.hits[key] = kept
-		return false
-	}
-	l.hits[key] = append(kept, now)
-	return true
+		*hs = append(kept, now)
+		return true
+	})
 }
 
-// aiDeviceCallKey is the session a fallback call counts against: the Sky
-// session cookie or header, else the client's address.
+// aiDeviceCallKey is the key a fallback call counts against: the VERIFIED
+// session id (a Sky.Spa token whose signature, expiry and sign-out checks
+// pass), else the client's address (client_ip.go). An unverified cookie or
+// header value is never a key: a client that sent a new one each time got a
+// new bucket.
 func aiDeviceCallKey(r *http.Request) string {
-	for _, name := range []string{"__Host-sky_sid", "sky_sid"} {
-		if c, err := r.Cookie(name); err == nil && c.Value != "" {
-			return "sid:" + aiShortHash(c.Value)
-		}
+	if sid := verifiedSpaSessionOf(r); sid != "" {
+		return "sid:" + aiShortHash(sid)
 	}
-	if h := r.Header.Get(skySessionHeader); h != "" {
-		return "sid:" + aiShortHash(h)
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	return "addr:" + host
+	return "addr:" + rateLimitKeyOf(r)
 }
 
 type aiDeviceCallBody struct {
@@ -652,17 +651,30 @@ func aiDeviceCallGuard(w http.ResponseWriter, r *http.Request) (e *aiDeviceEntry
 		aiDeviceWriteFailure(w, http.StatusTooManyRequests, f)
 		return nil, call, false
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, aiDeviceCallMaxBody))
+	raw, err := readRuntimeBodyRaw(w, r, aiDeviceCallMaxBody)
+	if errors.Is(err, errBodySlow) {
+		aiDeviceWriteFailure(w, http.StatusRequestTimeout,
+			aiFailf(aiRemoteRejected, "the call body arrived below the minimum throughput of %d bytes per second", bodyMinBytesPerSecond).withInt("status", 408))
+		return nil, call, false
+	}
 	if err != nil {
 		aiDeviceWriteFailure(w, http.StatusRequestEntityTooLarge,
 			aiFailf(aiRemoteRejected, "the call body is larger than %d bytes", aiDeviceCallMaxBody).withInt("status", 413))
 		return nil, call, false
 	}
-	if json.Unmarshal(raw, &call) != nil || !aiDeviceCallPaths[call.Path] {
+	var sent aiDeviceCallBody
+	if json.Unmarshal(raw, &sent) != nil {
 		aiDeviceWriteFailure(w, http.StatusBadRequest, aiFailf(aiRemoteRejected, "not a device call").withInt("status", 400))
 		return nil, call, false
 	}
-	return e, call, true
+	// The call carries the server's own path constant, never the client's
+	// string: the path is joined to the slot's URL.
+	path := aiDeviceCallPath(sent.Path)
+	if path == "" {
+		aiDeviceWriteFailure(w, http.StatusBadRequest, aiFailf(aiRemoteRejected, "not a device call").withInt("status", 400))
+		return nil, call, false
+	}
+	return e, aiDeviceCallBody{Path: path, Body: sent.Body}, true
 }
 
 func aiDeviceCallHandler(w http.ResponseWriter, r *http.Request) {
@@ -690,6 +702,7 @@ const aiDeviceStreamIdle = 2 * time.Minute
 // server-sent events, each `data: <event>` with the event as
 // `Ai_streamNext` gives it, or `data: {"failure":<the typed failure>}`.
 func aiDeviceStreamHandler(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	e, call, ok := aiDeviceCallGuard(w, r)
 	if !ok {
 		return
@@ -755,7 +768,7 @@ func aiDeviceServerCall(e *aiDeviceEntry, path, body string) (string, error) {
 // ─── kernels (server side) ──────────────────────────────────────────────
 
 func aiDeviceJSON(v any) any {
-	b, _ := json.Marshal(v)
+	b, _ := json.Marshal(stackShallow(v))
 	return Ok[any, any](string(b))
 }
 
@@ -825,6 +838,10 @@ func AiDevice_streamOpen(backendArg, slotArg, _, _, _ any) any {
 func AiDevice_streamServer(slotArg, pathArg, bodyArg any) any {
 	slot, path, body := AsString(slotArg), AsString(pathArg), AsString(bodyArg)
 	return func() any {
+		// The caller's Task.timeout bounds the open, as for Ai.stream.
+		if r := skyDeadlineRefusal("Ai.stream"); r != nil {
+			return r
+		}
 		e, err := aiDeviceEntryFor(slot)
 		if err != nil {
 			return aiTaskErr(err)
@@ -835,7 +852,7 @@ func AiDevice_streamServer(slotArg, pathArg, bodyArg any) any {
 		}
 		id, err := s.openStream(path, body)
 		if err != nil {
-			return aiTaskErr(err)
+			return aiDeadlineTaskErr("Ai.stream", err)
 		}
 		return Ok[any, any](id)
 	}
@@ -921,7 +938,7 @@ func aiDeviceExport(slot, dir string) error {
 }
 
 func aiCopyFile(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 	if err != nil {
 		return err
 	}
@@ -931,7 +948,7 @@ func aiCopyFile(src, dst string) error {
 		return err
 	}
 	tmp := dst + ".tmp-" + rnd
-	out, err := os.Create(tmp)
+	out, err := os.Create(tmp) // #nosec G304 -- the path comes from the allow-listed blob table, not the request
 	if err != nil {
 		return err
 	}

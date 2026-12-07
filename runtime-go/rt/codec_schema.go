@@ -60,6 +60,7 @@ func codecObjectSchema(names []string, fields []codecSchema) codecSchema {
 // codecSchemaTyped is the schema of a field with its declared Sky type (from
 // the `sky:"name,type"` tag): a registered enum is its names.
 func codecSchemaTyped(t reflect.Type, declared string, snake bool, depth int) codecSchema {
+	StackGuard()
 	if depth > 32 {
 		return codecOpenSchema
 	}
@@ -126,6 +127,7 @@ func codecSchemaTyped(t reflect.Type, declared string, snake bool, depth int) co
 }
 
 func codecSchemaType(t reflect.Type, snake bool, depth int) codecSchema {
+	StackGuard()
 	if depth > 32 {
 		return codecOpenSchema
 	}

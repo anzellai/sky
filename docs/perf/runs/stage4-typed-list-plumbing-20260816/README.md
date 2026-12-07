@@ -73,7 +73,7 @@ first, `TestListAppendT_doesNotAliasItsLeftOperand` reproduced the aliasing, and
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 26.5.2 — arm64 |
+| Host | a developer workstation (arm64) |
 | Branch | `perf/stage4-rendernode-lists`, off `feat/embedded-postgres` @ `4234ca05` |
 | App | `forumbench` — `examples/19-skyforum` plus the `init`-only view-size lever, byte-identical to `../stage3-generic-defs-20260816/`'s |
 | Arms | the same app source, compiled by two `sky` binaries differing by exactly this change (`sky-before` md5 `a10851ab…`, `sky-after` md5 `02951418…`) |

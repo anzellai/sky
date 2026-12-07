@@ -520,7 +520,7 @@ plan (Generator g) =
                 { index = i
                 , persona = persona
                 , topic = topic
-                , seed = g.seed + i
+                , seed = Math.wrapAdd g.seed i
                 , messages =
                     [ Provider.system g.system
                     , Provider.user (render g topic persona)

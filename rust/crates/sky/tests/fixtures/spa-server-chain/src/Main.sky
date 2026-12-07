@@ -112,6 +112,7 @@ view model =
             [ Ui.spacing 8 ]
             [ Ui.text ("note=" ++ model.note)
             , Ui.text ("count=" ++ String.fromInt model.count)
+            , Ui.el [ Ui.onClick Reload ] (Ui.text "Reload")
             , Ui.el [ Ui.onClick Ship ] (Ui.text "Ship it")
             ])
 

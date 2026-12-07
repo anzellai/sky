@@ -213,6 +213,7 @@ func collapseListArgs(marks map[int]listMark, args []any, build func(listMark, [
 // pgListArgs collapses each list placeholder's arguments into the text of a
 // PostgreSQL array literal.
 func pgListArgs(query string, args []any) []any {
+	StackGuard()
 	if !strings.Contains(query, listMarkOpen) {
 		return args
 	}
@@ -271,6 +272,7 @@ func pgArrayLiteral(vals []any) (string, bool) {
 // array (sqliteListJSON), reading whether a named column is a v0.28 TEXT
 // column through the declared-type cache of db_sqlite_legacy.go.
 func sqliteListArgs(ex dbExecutor, pool *sql.DB, query string, args []any) []any {
+	StackGuard()
 	if !strings.Contains(query, listMarkOpen) {
 		return args
 	}

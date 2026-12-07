@@ -198,7 +198,7 @@ meta that names them. Nothing evaluates a string, so the strict policy
 (`SKY_CSP=strict`: `script-src 'self' 'wasm-unsafe-eval'`) runs them with no
 violation.
 
-Measured on an Apple M-series Mac (16 GB) with the development model (Qwen2.5
+Measured on an Apple silicon developer workstation with the development model (Qwen2.5
 0.5B, Q4_0, 430 MB) and a 24-step `Std.Ai.Train` MLX adapter, asking one short
 question: Chromium WebGPU (a Metal adapter) answered in 0.45 s, Chromium CPU in
 5.5 s, WebKit CPU in 6.1 s. A local download of the model took 7 s in

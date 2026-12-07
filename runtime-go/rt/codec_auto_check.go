@@ -77,6 +77,7 @@ func codecAutoTypePartial(t reflect.Type, declared string, depth int) bool {
 }
 
 func codecAutoTypePartialAt(t reflect.Type, declared string, depth int, seen map[reflect.Type]bool) bool {
+	StackGuard()
 	if codecAutoDeclaresPartial(declared) {
 		return true
 	}
@@ -305,6 +306,7 @@ func codecAutoTypeProblem(t reflect.Type, declared string) string {
 }
 
 func codecAutoTypeProblemAt(t reflect.Type, declared string, inVariant bool, depth int, seen map[reflect.Type]bool) string {
+	StackGuard()
 	if t == nil {
 		return ""
 	}
@@ -320,7 +322,7 @@ func codecAutoTypeProblemAt(t reflect.Type, declared string, inVariant bool, dep
 		return codecAutoTypeProblemAt(t.Elem(), codecDeclaredElem(declared), inVariant, depth+1, seen)
 	case reflect.Interface:
 		if t.NumMethod() == 0 {
-			if inVariant {
+			if inVariant && !codecDeclaredReadable(declared) {
 				return "a variant carries a value whose type the generated code does not keep (a type variable or a Json.Value)"
 			}
 			return ""
@@ -378,6 +380,7 @@ func codecAutoTypeProblemAt(t reflect.Type, declared string, inVariant bool, dep
 
 // codecAutoVariantsProblem walks every variant of the sealed custom type t.
 func codecAutoVariantsProblem(t reflect.Type, depth int, seen map[reflect.Type]bool) string {
+	StackGuard()
 	if seen[t] {
 		return ""
 	}
@@ -392,7 +395,14 @@ func codecAutoVariantsProblem(t reflect.Type, depth int, seen map[reflect.Type]b
 			if f.PkgPath != "" {
 				continue
 			}
-			if p := codecAutoTypeProblemAt(f.Type, "", true, depth+1, seen); p != "" {
+			// A payload that holds a Set is read by its declared type
+			// (codec_auto_set.go), so the walk takes that type. Every other
+			// payload is read by its Go type alone.
+			declared := ""
+			if d := skyTagType(f); strings.Contains(d, "rt.SkySet[") {
+				declared = d
+			}
+			if p := codecAutoTypeProblemAt(f.Type, declared, true, depth+1, seen); p != "" {
 				if sv, ok := z.(SkyVariant); ok && !strings.Contains(p, "(in the variant ") {
 					return p + " (in the variant " + sv.SkyVariantName() + " of " + codecAutoShortName(t.Name()) + ")"
 				}
@@ -475,6 +485,7 @@ func codecAutoRecordDuplicateKeyUncached(t reflect.Type, snake bool) string {
 // an Array, a Maybe, a Dict, a tuple and a variant's payload) and returns the
 // first duplicate key, or "".
 func codecAutoNestedDuplicateKey(t reflect.Type, snake bool, depth int, seen map[reflect.Type]bool) string {
+	StackGuard()
 	if t == nil {
 		return ""
 	}
@@ -550,10 +561,20 @@ func codecAutoNestedDuplicateKey(t reflect.Type, snake bool, depth int, seen map
 // List, an Array, a Maybe, a Dict, a record and a tuple; a variant has its own
 // problem (codecAutoTypeProblem).
 func codecAutoBlankProblem(t reflect.Type, w reflect.Value, depth int) string {
-	return codecAutoBlankProblemAt(t, w, depth, map[reflect.Type]bool{})
+	return codecAutoBlankProblemAt(t, "", w, depth, map[reflect.Type]bool{})
 }
 
-func codecAutoBlankProblemAt(t reflect.Type, w reflect.Value, depth int, seen map[reflect.Type]bool) string {
+// codecAutoBlankProblemDeclared is codecAutoBlankProblem for a field declared
+// as `declared` (its `sky:` tag). An `any` slot whose declared type names
+// what it holds is read back by that type, whatever the blank: a Set
+// (`rt.SkySet[int]`, also inside a List, a Maybe, a Dict or a tuple) has no
+// problem (codec_auto_set.go).
+func codecAutoBlankProblemDeclared(t reflect.Type, declared string, w reflect.Value, depth int) string {
+	return codecAutoBlankProblemAt(t, declared, w, depth, map[reflect.Type]bool{})
+}
+
+func codecAutoBlankProblemAt(t reflect.Type, declared string, w reflect.Value, depth int, seen map[reflect.Type]bool) string {
+	StackGuard()
 	if t == nil {
 		return ""
 	}
@@ -564,25 +585,25 @@ func codecAutoBlankProblemAt(t reflect.Type, w reflect.Value, depth int, seen ma
 	defer delete(seen, t)
 	switch t.Kind() {
 	case reflect.Interface:
-		if t.NumMethod() == 0 && !codecWitnessIsJSON(w) {
+		if t.NumMethod() == 0 && !codecWitnessIsJSON(w) && !codecDeclaredReadable(declared) {
 			return "its blank has no JSON value where the field holds a Json.Value (or a type variable), so a value written there cannot be read back. " +
 				"Put one JSON value in the blank (`[ Json.Encode.null ]`, `Just Json.Encode.null`, `Dict.fromList [ ( \"k\", Json.Encode.null ) ]`), or give the field Codec.value through Codec.autoWith"
 		}
 		return ""
 	case reflect.Slice, reflect.Array:
-		return codecAutoBlankProblemAt(t.Elem(), codecWitnessElem(w), depth+1, seen)
+		return codecAutoBlankProblemAt(t.Elem(), codecDeclaredElem(declared), codecWitnessElem(w), depth+1, seen)
 	case reflect.Map, reflect.Pointer:
-		return codecAutoBlankProblemAt(t.Elem(), reflect.Value{}, depth+1, seen)
+		return codecAutoBlankProblemAt(t.Elem(), codecDeclaredElem(declared), reflect.Value{}, depth+1, seen)
 	case reflect.Struct:
 		if isSkyMaybeType(t) {
 			if jv, ok := t.FieldByName("JustValue"); ok {
-				return codecAutoBlankProblemAt(jv.Type, codecWitnessJust(w), depth+1, seen)
+				return codecAutoBlankProblemAt(jv.Type, codecDeclaredElem(declared), codecWitnessJust(w), depth+1, seen)
 			}
 			return ""
 		}
 		if isSkyDictType(t) {
 			vt := reflect.Zero(t).Interface().(skyDictAny).dictValueType()
-			return codecAutoBlankProblemAt(vt, codecWitnessDictValue(w), depth+1, seen)
+			return codecAutoBlankProblemAt(vt, codecDeclaredElem(declared), codecWitnessDictValue(w), depth+1, seen)
 		}
 		if !isRecordType(t) || t == reflect.TypeOf(JsonValue{}) || codecOpaqueStruct(t) || t == reflect.TypeOf(SkySet{}) {
 			return ""
@@ -592,7 +613,7 @@ func codecAutoBlankProblemAt(t reflect.Type, w reflect.Value, depth int, seen ma
 			if f.PkgPath != "" {
 				continue
 			}
-			if p := codecAutoBlankProblemAt(f.Type, codecWitnessField(w, t, i), depth+1, seen); p != "" {
+			if p := codecAutoBlankProblemAt(f.Type, codecTupleFieldDeclared(t, i, declared), codecWitnessField(w, t, i), depth+1, seen); p != "" {
 				return p
 			}
 		}
@@ -636,6 +657,7 @@ func Codec_plainNull(v any) any {
 }
 
 func codecPlainNull(raw any) any {
+	StackGuard()
 	switch x := raw.(type) {
 	case codecJustNull:
 		return nil
@@ -663,6 +685,7 @@ func codecPlainNull(raw any) any {
 
 // codecWitnessDictValue is one value of a Dict blank, or the zero Value.
 func codecWitnessDictValue(w reflect.Value) reflect.Value {
+	StackGuard()
 	for w.IsValid() && w.Kind() == reflect.Interface && !w.IsNil() {
 		w = w.Elem()
 	}

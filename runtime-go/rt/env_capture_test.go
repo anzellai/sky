@@ -71,10 +71,11 @@ func TestStreamDebug_OffByDefault(t *testing.T) {
 // is the thing that has to see `.env`, and it is what the client is built
 // from (stdlib_extra.go, `newSkyHttpClient`).
 func TestHTTPClientTimeout_HonoursEnvSetAfterPackageInit(t *testing.T) {
-	t.Setenv("SKY_HTTP_CLIENT_TIMEOUT", "180s")
-	if got := skyHTTPClientTimeout(); got != 180*time.Second {
-		t.Fatalf("SKY_HTTP_CLIENT_TIMEOUT=180s set after package init: "+
-			"resolved timeout = %s, want 3m0s — every outbound Http.get stays "+
+	// v0.33.0: the env may only shorten it, so the probe value is below 30s.
+	t.Setenv("SKY_HTTP_CLIENT_TIMEOUT", "18s")
+	if got := skyHTTPClientTimeout(); got != 18*time.Second {
+		t.Fatalf("SKY_HTTP_CLIENT_TIMEOUT=18s set after package init: "+
+			"resolved timeout = %s, want 18s — every outbound Http.get stays "+
 			"pinned at the 30s default no matter what the .env says", got)
 	}
 }
@@ -91,8 +92,8 @@ func TestHTTPClientTimeout_DefaultsTo30s(t *testing.T) {
 // order-independence reason. This is what makes the two tests above a claim
 // about outbound HTTP rather than about an unused function.
 func TestHTTPClientTimeout_IsWhatTheClientIsBuiltWith(t *testing.T) {
-	t.Setenv("SKY_HTTP_CLIENT_TIMEOUT", "90s")
-	if got := newSkyHttpClient().Timeout; got != 90*time.Second {
-		t.Fatalf("client built with SKY_HTTP_CLIENT_TIMEOUT=90s: timeout = %s, want 1m30s", got)
+	t.Setenv("SKY_HTTP_CLIENT_TIMEOUT", "9s")
+	if got := newSkyHttpClient().Timeout; got != 9*time.Second {
+		t.Fatalf("client built with SKY_HTTP_CLIENT_TIMEOUT=9s: timeout = %s, want 9s", got)
 	}
 }

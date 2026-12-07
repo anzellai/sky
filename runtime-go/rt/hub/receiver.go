@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sky-app/rt/stackhi"
 	"strings"
 
 	rt "sky-app/rt"
@@ -48,6 +49,7 @@ func newReceiver(cfg HubConfig, store *Store) *receiver {
 // in authMiddleware + recoverMiddleware so neither auth nor a bad
 // payload can crash the daemon.
 func (r *receiver) attach(mux *http.ServeMux) {
+	stackhi.Guard()
 	tracesH := r.recoverMiddleware(http.HandlerFunc(r.handleTraces))
 	metricsH := r.recoverMiddleware(http.HandlerFunc(r.handleMetrics))
 	logsH := r.recoverMiddleware(http.HandlerFunc(r.handleLogs))
@@ -57,7 +59,7 @@ func (r *receiver) attach(mux *http.ServeMux) {
 	mux.Handle("/v1/logs", authMiddleware(r.cfg, logsH))
 
 	// Health + readiness probes are intentionally NOT auth-gated:
-	// load balancers / k8s probes / SkyDeploy uptime checks need
+	// load balancers / k8s probes / a private deploy platform uptime checks need
 	// to reach them without a token. They reveal nothing beyond
 	// "server is up".
 	mux.HandleFunc("/_hub/healthz", func(w http.ResponseWriter, _ *http.Request) {

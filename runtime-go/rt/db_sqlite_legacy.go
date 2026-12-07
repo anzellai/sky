@@ -123,6 +123,7 @@ func sqliteTextAffinity(declared string) bool {
 
 // sqliteSchemaVersion reads `PRAGMA schema_version` on `ex`.
 func sqliteSchemaVersion(ex dbExecutor) (int64, bool) {
+	StackGuard()
 	var v int64
 	if err := ex.QueryRow("PRAGMA schema_version").Scan(&v); err != nil {
 		return 0, false
@@ -136,6 +137,7 @@ func sqliteSchemaVersion(ex dbExecutor) (int64, bool) {
 // `ex`, so inside a transaction it uses the transaction's connection and sees
 // its uncommitted DDL.
 func (c *sqliteDeclCache) textColumns(ex dbExecutor, table string, version int64, versionOk bool) map[string]bool {
+	StackGuard()
 	if !versionOk {
 		cols, _ := sqliteReadTextColumns(ex, table)
 		return cols // not cached: the next statement asks again
@@ -166,6 +168,7 @@ func (c *sqliteDeclCache) textColumns(ex dbExecutor, table string, version int64
 // reports which columns have TEXT affinity. The caller has checked that
 // `table` is an identifier. A table that does not exist has no columns.
 func sqliteReadTextColumns(ex dbExecutor, table string) (map[string]bool, error) {
+	StackGuard()
 	cols := map[string]bool{}
 	rows, err := ex.Query(`PRAGMA table_info("` + table + `")`)
 	if err != nil {
@@ -273,6 +276,7 @@ func sqliteLegacyText(v any) any {
 // sqliteArgs binds the v0.28 text for each marked argument whose column is
 // TEXT. Without a mark it returns `args` as they are.
 func sqliteArgs(ex dbExecutor, pool *sql.DB, query string, args []any) []any {
+	StackGuard()
 	// A list placeholder takes its values as one JSON parameter first
 	// (db_list_param.go), so every placeholder below has one argument.
 	args = sqliteListArgs(ex, pool, query, args)
@@ -332,6 +336,7 @@ type sqliteArgExecutor struct {
 }
 
 func (e sqliteArgExecutor) Exec(query string, args ...any) (sql.Result, error) {
+	StackGuard()
 	res, err := e.inner.Exec(query, sqliteArgs(e.inner, e.pool, query, args)...)
 	if sqliteIsSchemaStatement(query) {
 		sqliteDeclCacheReset(e.pool)
@@ -340,10 +345,12 @@ func (e sqliteArgExecutor) Exec(query string, args ...any) (sql.Result, error) {
 }
 
 func (e sqliteArgExecutor) Query(query string, args ...any) (*sql.Rows, error) {
+	StackGuard()
 	return e.inner.Query(query, sqliteArgs(e.inner, e.pool, query, args)...)
 }
 
 func (e sqliteArgExecutor) QueryRow(query string, args ...any) *sql.Row {
+	StackGuard()
 	return e.inner.QueryRow(query, sqliteArgs(e.inner, e.pool, query, args)...)
 }
 
@@ -434,12 +441,15 @@ type sqlitePredTok struct {
 // sqlitePredTokens splits an index predicate into tokens. A string literal
 // is one token, so text inside it is never read as a column.
 func sqlitePredTokens(s string) []sqlitePredTok {
+	StackGuard()
 	var out []sqlitePredTok
 	isDigit := func(b byte) bool { return b >= '0' && b <= '9' }
 	isIdent := func(b byte) bool {
+		StackGuard()
 		return b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || isDigit(b)
 	}
 	startsNumber := func(i int) bool {
+		StackGuard()
 		if i >= len(s) {
 			return false
 		}
@@ -525,6 +535,7 @@ func sqlitePredTokens(s string) []sqlitePredTok {
 // `col op lit`, `lit op col`, or `col [NOT] IN (…)` with such a literal in the
 // list. It returns the column as written and the literal, or "", "".
 func sqlitePredicateTextVsLiteral(where string, text map[string]bool) (string, string) {
+	StackGuard()
 	toks := sqlitePredTokens(where)
 	isLit := func(k int) bool { return k < len(toks) && (toks[k].kind == "num" || toks[k].kind == "bool") }
 	isTextCol := func(k int) bool {

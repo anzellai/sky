@@ -15,15 +15,15 @@
 # and it aborts the arm if app RSS crosses ABORT_RSS_KB, so a relaxed pacer
 # cannot take the host down. An aborted arm is recorded as aborted, not dropped.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
-WT=/Users/anzel/works/playground/sky-perf-gogc
+BASE=<scratch>/gogc
+WT=<workspace>/sky-perf-gogc
 APP="${APP_BIN:-$BASE/bin/forumbench}"
 GEN="$BASE/bin/skyliveload"
 SETUP="$WT/docs/perf/runs/gcp-x86-capacity-20260816/harness/forum-setup.json"
 PGBIN=/opt/homebrew/Cellar/postgresql@14/14.21/bin
-DATA=/Users/anzel/.skyperf-gogc/pgembed
+DATA=~/.skyperf-gogc/pgembed
 PORT=8541
-ABORT_RSS_KB=${ABORT_RSS_KB:-5000000}     # 5 GB — protects a 16 GB host
+ABORT_RSS_KB=${ABORT_RSS_KB:-5000000}     # 5 GB — protects the host
 RAMP=${RAMP:-20s}; WARMUP=${WARMUP:-8s}; WINDOW=${WINDOW:-45s}
 
 TAG="$1"; SESSIONS="$2"; GOGC_V="$3"; GML_V="$4"

@@ -1,0 +1,71 @@
+-- | Std.Hsts — the `Strict-Transport-Security` setting of a web app.
+--
+-- A browser that has seen the header uses HTTPS only for the site, for
+-- `max-age` seconds, and refuses to let the visitor click through a
+-- certificate error.
+--
+--     app
+--         |> App.withHsts (Hsts.on 31536000 |> Hsts.subdomains)
+--
+-- `on seconds` sends `max-age=<seconds>`. `subdomains` adds
+-- `includeSubDomains`: every subdomain must serve HTTPS too, so add it only
+-- when that is true. `off` sends no header.
+--
+-- The header is sent only on a production response over HTTPS (TLS, or
+-- `X-Forwarded-Proto: https` from any peer: a browser ignores HSTS over plain
+-- HTTP).
+module Std.Hsts exposing (Hsts, on, subdomains, off, header)
+
+import Sky.Core.String as String
+
+-- | A `Strict-Transport-Security` setting. Build it with [`on`] or [`off`].
+type Hsts
+    = HstsOn Int Bool
+    | HstsOff
+
+
+-- | Send the header with `max-age=<seconds>`. A negative number counts as
+-- `0`, which tells a browser to forget the setting.
+on : Int -> Hsts
+on seconds =
+    if seconds < 0 then
+        HstsOn 0 False
+
+    else
+        HstsOn seconds False
+
+
+-- | Add `includeSubDomains`. It has no effect on [`off`].
+subdomains : Hsts -> Hsts
+subdomains h =
+    case h of
+
+        HstsOn seconds _ ->
+            HstsOn seconds True
+
+        HstsOff ->
+            HstsOff
+
+
+-- | Send no `Strict-Transport-Security` header.
+off : Hsts
+off =
+    HstsOff
+
+
+-- | The header value the setting sends, or `Nothing` for [`off`]:
+--
+--     Hsts.header (Hsts.on 600 |> Hsts.subdomains)
+--         == Just "max-age=600; includeSubDomains"
+header : Hsts -> Maybe String
+header h =
+    case h of
+
+        HstsOn seconds True ->
+            Just ("max-age=" ++ String.fromInt seconds ++ "; includeSubDomains")
+
+        HstsOn seconds False ->
+            Just ("max-age=" ++ String.fromInt seconds)
+
+        HstsOff ->
+            Nothing

@@ -1,0 +1,184 @@
+module Main exposing (main)
+
+{-|
+fuzz-markdown — `sky fuzz` drives Std.Markdown with untrusted text
+(v0.33.0 P15a1). Std.Markdown is Sky source, so the Go decoder fuzz targets
+in runtime-go/rt cannot reach it; this app is its coverage-guided fuzz
+target instead.
+
+Every Msg grows a markdown document by a piece of syntax or by free text,
+and update renders the whole document again (Markdown.render) and every
+line on its own (Markdown.renderInline). `sky fuzz` folds random Msg sequences through
+update and fails on an unclassified panic; the guided search keeps the
+sequences that reach a new parser arm, so it builds headings, fences,
+tables, lists and links piece by piece.
+
+    sky fuzz src/Main.sky --iters 20000 --seed 1
+-}
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Sky.Core.String as String
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Markdown as Markdown
+import Std.Sub as Sub
+import Std.Ui exposing (Element)
+
+type Piece
+    = Hash
+    | Star
+    | Underscore
+    | Backtick
+    | Fence
+    | Pipe
+    | Dash
+    | Plus
+    | Digit
+    | Dot
+    | Gt
+    | OpenBracket
+    | CloseBracket
+    | OpenParen
+    | CloseParen
+    | Bang
+    | Space
+    | Tab
+    | Newline
+    | Colon
+    | Backslash
+    | Wide
+
+type Msg
+    = Add Piece
+    | AddText String
+    | Line String
+    | Clear
+
+type alias Model =
+    { doc : String
+    , rendered : Element Msg
+    , lines : List (Element Msg)
+    }
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( reparse "", Cmd.none )
+
+
+pieceText : Piece -> String
+pieceText p =
+    case p of
+
+        Hash ->
+            "#"
+
+        Star ->
+            "*"
+
+        Underscore ->
+            "_"
+
+        Backtick ->
+            "`"
+
+        Fence ->
+            "```"
+
+        Pipe ->
+            "|"
+
+        Dash ->
+            "-"
+
+        Plus ->
+            "+"
+
+        Digit ->
+            "1"
+
+        Dot ->
+            "."
+
+        Gt ->
+            ">"
+
+        OpenBracket ->
+            "["
+
+        CloseBracket ->
+            "]"
+
+        OpenParen ->
+            "("
+
+        CloseParen ->
+            ")"
+
+        Bang ->
+            "!"
+
+        Space ->
+            " "
+
+        Tab ->
+            "\t"
+
+        Newline ->
+            "\n"
+
+        Colon ->
+            ":"
+
+        Backslash ->
+            "\\"
+
+        Wide ->
+            "é中😀"
+
+
+-- The whole document is rendered (blocks), and so is every line on its own
+-- (inline spans), and both are kept in the model.
+reparse : String -> Model
+reparse doc =
+    { doc = doc
+    , rendered = Markdown.render doc
+    , lines = List.map Markdown.renderInline (String.lines doc)
+    }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Add p ->
+            ( reparse (String.left 4000 (model.doc ++ pieceText p)), Cmd.none )
+
+        AddText s ->
+            ( reparse (String.left 4000 (model.doc ++ s)), Cmd.none )
+
+        Line s ->
+            ( reparse (String.left 4000 (model.doc ++ "\n" ++ s ++ "\n"))
+            , Cmd.none
+            )
+
+        Clear ->
+            ( reparse "", Cmd.none )
+
+
+view : Model -> String
+view model =
+    String.fromInt (String.length model.doc) ++ " characters, "
+        ++ String.fromInt (List.length model.lines)
+        ++ " lines"
+
+
+main =
+    App.cli
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.run

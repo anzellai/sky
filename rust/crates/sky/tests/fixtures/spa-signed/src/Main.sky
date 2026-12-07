@@ -1,0 +1,104 @@
+module Main exposing (main)
+
+-- Sky.Spa signed values in a browser (scripts/spa-signed-verify.mjs,
+-- docs/skyspa/auto-split.md §30). `items` is a signed value that reaches the
+-- client only through client arms that store a server value as is: the init
+-- RPC's `Loaded`, and `Reloaded`, a follow-up of the server arm `Refresh`.
+-- `Pick` reads `items` on the server. Every step must pass the tag check:
+-- the client keeps the tags of each answer and sends them back.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Sky.Core.Task as Task
+import Std.App as App
+import Std.Ui as Ui exposing (Element)
+
+type alias Item =
+    { id : Int
+    , title : String
+    }
+
+type alias Model =
+    { items : List Item
+    , note : String
+    , round : Int
+    }
+
+type Msg
+    = Loaded (Result Error (List Item))
+    | Pick
+    | Refresh
+    | Reloaded (Result Error (List Item))
+
+
+load : Int -> Task Error (List Item)
+load n =
+    Task.succeed ()
+        |> Task.map
+               (\_ ->
+                   [ { id = 1, title = System.getenvOr "SIGNED_TITLE" "tea" }
+                   , { id = n + 1, title = "round " ++ String.fromInt n }
+                   ])
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { items = [], note = "-", round = 1 }, Cmd.perform (load 1) Loaded )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Loaded (Ok xs) ->
+            ( { model | items = xs }, Cmd.none )
+
+        Loaded (Err _) ->
+            ( { model | note = "load failed" }, Cmd.none )
+
+        Pick ->
+            ( { model
+                  | note =
+                      "picked " ++ String.fromInt (List.length model.items)
+                          ++ System.getenvOr "SIGNED_S" ""
+              }
+            , Cmd.none
+            )
+
+        Refresh ->
+            ( model, Cmd.perform (load (List.length model.items + 1)) Reloaded )
+
+        Reloaded (Ok xs) ->
+            ( { model | items = xs }, Cmd.none )
+
+        Reloaded (Err _) ->
+            ( { model | note = "reload failed" }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.el
+              [ Ui.htmlAttribute "id" "items" ]
+              (Ui.text (String.join "," (List.map .title model.items)))
+        , Ui.el [ Ui.htmlAttribute "id" "note" ] (Ui.text model.note)
+        , Ui.button
+              [ Ui.htmlAttribute "id" "pick" ]
+              { onPress = Just Pick, label = Ui.text "pick" }
+        , Ui.button
+              [ Ui.htmlAttribute "id" "refresh" ]
+              { onPress = Just Refresh, label = Ui.text "refresh" }
+        ]
+
+
+main =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound ()
+        |> App.run

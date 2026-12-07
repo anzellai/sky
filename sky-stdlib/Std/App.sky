@@ -55,6 +55,7 @@ module Std.App exposing
     , route
     , routeParam
     , api
+    , crossSitePost
     , spaRoute
     , apiServerRoute
     , withRoutes
@@ -82,6 +83,24 @@ module Std.App exposing
     , withPersistExclude
     , withDirectSend
     , withName
+    , withMaxBody
+    , withMaxUpload
+    , withTrustedProxies
+    , withTrustedProxyHops
+    , withHsts
+    , withCsp
+    , withFrameAncestors
+    , withConsoleEmbedOrigin
+    , withSession
+    , withSessionState
+    , withPublicRpc
+    , withClientInput
+    , withRpcErrorDetail
+    , withEventRate
+    , withMaxSessions
+    , withRecursionLimit
+    , withPublicEgress
+    , withServerTimeouts
     , DurableWiring
     , baseDefaults
     , webDefaults
@@ -99,6 +118,7 @@ module Std.App exposing
     , applyServerConfig
     , applySessionLifetime
     , applyAdmission
+    , applySecurity
     , runTui
     , runCli
     , runWebview
@@ -118,13 +138,16 @@ import Std.Admission as Admission
 import Std.Cli as Cli
 import Std.Cmd as Cmd
 import Std.Codec as Codec exposing (Codec)
+import Std.Csp as Csp
 import Std.Db as Db exposing (Db)
 import Std.Durable as Durable
 import Std.Html as Html exposing (Html)
 import Std.Html.Document as Document
+import Std.Hsts as Hsts exposing (Hsts)
 import Std.Live as Live
 import Std.Live.Console as Console
 import Std.Log as Log
+import Std.Session as Session
 import Std.Spa as Spa
 import Std.Tui as Tui
 import Std.Ui as Ui exposing (Element(..))
@@ -195,10 +218,10 @@ type Config
 -- port ([`serve`] + [`address`]). The field stays an `Int` (a sentinel, not a
 -- `Maybe Int`) so every existing `{ webDefaults | port = 9000 }` keeps its type.
 --
--- `csrf` is `True` in [`webDefaults`], which leaves the CSRF switch to
--- `<PREFIX>_CSRF` / `sky.toml` (on by default). `csrf = False` turns the
--- global CSRF middleware off, as `Sky.Config.withCsrf False` does; the
--- operator's env var still wins. `store` is the session store
+-- `csrf` is `True` in [`webDefaults`]: CSRF protection is on. `csrf = False`
+-- turns the global CSRF middleware off, as `Sky.Config.withCsrf False` does.
+-- That is code only: an operator `<PREFIX>_CSRF=off` is ignored, and an
+-- operator `<PREFIX>_CSRF=on` turns it back on. `store` is the session store
 -- (`"memory"` / `"sqlite:path"` / `"redis:url"` / `"postgres"`). Maps to
 -- `Live.withPort` / `withStore` / `withStatic` / `withStaticUrl` / `withTtl` /
 -- `withIdleEvict` / `withMaxBodyBytes` / `withInput` (`inputMode`). `embedded`
@@ -207,7 +230,9 @@ type Config
 -- [`withSessionTransport`]; it maps to `Live.withSessionTransport`.
 -- `persistExclude` (default `Nothing`) is set by [`withPersistExclude`]; it
 -- maps to `Live.withRefreshOnLoad`. `directSend` (default `Nothing`) is set by
--- [`withDirectSend`]; it maps to `Live.withDirectSendAllowed`.
+-- [`withDirectSend`]; it maps to `Live.withDirectSendAllowed`. `security`
+-- (default `[]`) is written by the security builders ([`withMaxBody`],
+-- [`withHsts`], [`withCsp`] and the others); leave it `[]`.
 type alias WebOpts =
     { port : Int
     , store : Maybe String
@@ -224,6 +249,7 @@ type alias WebOpts =
     , name : Maybe String
     , persistExclude : Maybe (List String)
     , directSend : Maybe (List String)
+    , security : List ( String, String )
     }
 
 -- | How a Sky.Live session id travels between the browser and the server.
@@ -256,6 +282,7 @@ webDefaults =
     , name = Nothing
     , persistExclude = Nothing
     , directSend = Nothing
+    , security = []
     }
 
 -- | Tablet-target config — same Live-backed shape as [`WebOpts`].
@@ -316,6 +343,7 @@ type Route page
     = RouteStatic String page
     | RouteParam String (String -> page)
     | RouteApi String (Request -> Task Error Response)
+    | RouteApiCrossSite String (Request -> Task Error Response)
 
 
 -- | A static route: `route "/about" AboutPage`.
@@ -342,6 +370,29 @@ routeParam path make =
 api : String -> (Request -> Task Error Response) -> Route page
 api path handler =
     RouteApi path handler
+
+
+-- | `crossSitePost route` — let an [`api`] route take a POST from another
+-- site that carries the visitor's cookies, such as an identity provider's
+-- `form_post` callback. An `api` route refuses a POST, PUT, PATCH or DELETE
+-- that carries a cookie, no `Authorization` header, and comes from another
+-- origin (403, `api_origin`). Mark only a route that checks its own proof
+-- (a signed `state`, an HMAC):
+--
+--     App.api "POST /auth/callback" handleCallback |> App.crossSitePost
+--
+-- Code only; no environment variable turns the check off. A page route is
+-- returned as it is. The Sky.Live targets and the Sky.Spa backend
+-- (`Server.crossSitePost`) both honour it.
+crossSitePost : Route page -> Route page
+crossSitePost r =
+    case r of
+
+        RouteApi path handler ->
+            RouteApiCrossSite path handler
+
+        _ ->
+            r
 
 -- | The app's view, held as one of two shapes so both a `Std.Ui` view and a
 -- `Std.Html` view can flow through the same `App`. [`app`] wraps a
@@ -1115,8 +1166,8 @@ withEmbedded (App a) =
 -- request (and reads the live stream with `fetch`), no session cookie is set,
 -- and the server stores only a hash of the token. The header is also the CSRF
 -- defence. A full page reload starts a new session, because a navigation
--- cannot carry a header. The operator variable `SKY_LIVE_SESSION_TRANSPORT`
--- (`cookie` / `header`) overrides the builder.
+-- cannot carry a header. It is set in code only: since v0.33.0 the operator
+-- variable `SKY_LIVE_SESSION_TRANSPORT` is ignored (and logged).
 --
 -- Only the `web` / `tablet` targets (Sky.Live) read this. The `web:app`
 -- (Sky.Spa) build refuses it: its RPC and subscription endpoints authenticate
@@ -1143,13 +1194,14 @@ withSessionTransport transport (App a) =
 -- It is the lifetime of the signed session token and the `Max-Age` of the
 -- `sky_spa` cookie that carries it, so the cookie and the token end together.
 -- The default is 30 days. The operator variable `SKY_SPA_SESSION_LIFETIME` (a
--- Go duration such as `336h`, or whole seconds) overrides the builder.
+-- Go duration such as `336h`, or whole seconds) may only shorten it: a longer
+-- value is logged and ignored.
 --
 -- The build reads the argument and sets it in the generated backend at boot,
 -- so the argument must be a value the backend can compute (a literal or a
 -- top-level constant). Sky.Live (`web`, `tablet`) keeps its session on the
--- server and sets its length with the session TTL (`Live.withTtl` /
--- `SKY_LIVE_TTL`); it ignores this builder.
+-- server and sets its length with the session TTL (`Live.withTtl`, which
+-- `SKY_LIVE_TTL` may only shorten); it ignores this builder.
 withSessionLifetime : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
 withSessionLifetime _ appVal =
     appVal
@@ -1289,9 +1341,356 @@ directSendOf_ o =
             []
 
 
+-- ─── Security builders (v0.33.0) ──────────────────────────────────────
+--
+-- Each builder below sets one security setting of the server. They hold for
+-- every web target: Sky.Live (`web`, `tablet`, `desktop`) and the backend of
+-- a `web:app` split, where the build carries each one into the backend's
+-- boot. There the argument must be a value the backend can compute (a
+-- literal, or a top-level value). Terminal targets ignore them. A value that
+-- is not valid (a negative limit, a bad address, a CSP source that is not a
+-- source expression) stops the app at start with an `InvalidInput` error that
+-- names the builder. A later call of the same builder wins.
+-- | The largest request body, in bytes, the server reads for the app: an
+-- `App.api` route, a form post (default 1 MiB), and a Sky.Spa `/_rpc/<Msg>`
+-- call (default 3,000,000 bytes, which this can raise, never lower). A larger
+-- body is refused with `413` before any of your code runs; the answer names
+-- the route and this builder. The operator's `SKY_MAX_BODY_BYTES` may only
+-- lower it.
+--
+--     app |> App.withMaxBody (2 * 1024 * 1024)
+--
+-- A route that takes a file ([`withMaxUpload`]) has its own limit. The Sky.Live
+-- event limit stays `WebConfig`'s `maxBodyBytes` (5 MiB).
+withMaxBody : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withMaxBody n appVal =
+    withSecurity_ "maxBody" (String.fromInt n) appVal
+
+
+-- | The largest upload, in bytes: a request that carries a file (a Sky.Spa
+-- Msg filled by `Ui.onFile` / `Ui.onImage`, a multipart form to a route with
+-- `Server.withMaxUpload`). Default 25 MiB for a Sky.Spa upload Msg. A larger
+-- one is refused with `413`. The operator's `SKY_MAX_UPLOAD_BYTES` may only
+-- lower it. A multipart body to any other route is read as a plain body of at
+-- most 1 MiB and no file is parsed.
+--
+--     app |> App.withMaxUpload (20 * 1024 * 1024)
+withMaxUpload : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withMaxUpload n appVal =
+    withSecurity_ "maxUpload" (String.fromInt n) appVal
+
+
+-- | The reverse proxies the app trusts, as IP addresses or CIDR ranges.
+-- Only a request from one of them may say who the client is
+-- (`X-Forwarded-For`, `X-Real-Ip`); from any other peer those headers are
+-- ignored, so a client cannot choose its own address. The client is then the
+-- rightmost address in `X-Forwarded-For` that is not one of these proxies
+-- (`Server.clientIp`). A range wider than /8 (IPv4) or /16 (IPv6) is refused
+-- (`0.0.0.0/0`, `::ffff:0.0.0.0/96`, `0.0.0.0/1`): it trusts addresses no
+-- proxy holds. An IPv4-mapped range is read as its IPv4 range. The operator's
+-- `SKY_TRUSTED_PROXIES` may only narrow this list (an entry outside it is
+-- refused). Without this builder or `withTrustedProxyHops`, the env var is
+-- refused and no peer is trusted: the env alone opens nothing.
+--
+--     app |> App.withTrustedProxies [ "10.0.0.0/8", "127.0.0.1" ]
+withTrustedProxies : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withTrustedProxies addresses appVal =
+    withSecurity_ "trustedProxies" (String.join "\n" addresses) appVal
+
+
+-- | How many trusted proxies stand in front of the app, for a platform whose
+-- proxy addresses change (a load balancer that gives no fixed range). The
+-- client address is then the one that many entries from the right of
+-- `X-Forwarded-For` (Cloud Run: 1). The operator's `SKY_TRUSTED_PROXY_HOPS`
+-- may only lower it. Without this builder or `withTrustedProxies`, the env
+-- var is refused: the env alone opens nothing.
+--
+--     app |> App.withTrustedProxyHops 1
+withTrustedProxyHops : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withTrustedProxyHops n appVal =
+    withSecurity_ "trustedProxyHops" (String.fromInt n) appVal
+
+
+-- | The `Strict-Transport-Security` header (`Std.Hsts`):
+--
+--     app |> App.withHsts (Hsts.on 31536000 |> Hsts.subdomains)
+--
+-- `Hsts.off` sends none. It is sent only on a production response over HTTPS
+-- (TLS, or `X-Forwarded-Proto: https`). Without this builder a production
+-- app sends `max-age=31536000`; `SKY_HSTS=subdomains` may only add
+-- `includeSubDomains`.
+withHsts : Hsts -> App fallback seed page model msg key -> App fallback seed page model msg key
+withHsts h appVal =
+    withSecurity_ "hsts" (Maybe.withDefault "off" (Hsts.header h)) appVal
+
+
+-- | The `Content-Security-Policy` of every response (`Std.Csp`). Without it
+-- the app sends the strict `Csp.policy`, in every mode (v0.33.0). Add the
+-- hosts the app loads from:
+--
+--     app |> App.withCsp (Csp.policy |> Csp.allowImages [ "https://img.example.com" ])
+--
+-- `Csp.off` sends none (for a proxy that sends its own). It is code only:
+-- `SKY_CSP=off` is ignored. A policy the app sets on a response itself wins.
+withCsp : Csp.Policy -> App fallback seed page model msg key -> App fallback seed page model msg key
+withCsp p appVal =
+    withSecurity_ "csp" (Maybe.withDefault "off" (Csp.header p)) appVal
+
+
+-- | The origins that may show the app in a frame (`frame-ancestors`), as CSP
+-- source expressions. `[]` allows no frame at all. Without it only the app's
+-- own origin may (`'self'`, and `X-Frame-Options: SAMEORIGIN`). Another
+-- origin also makes the session and CSRF cookies `SameSite=None; Secure`, so
+-- the framed app keeps its session. Code only: `SKY_LIVE_FRAME_ANCESTORS` is
+-- ignored.
+--
+--     app |> App.withFrameAncestors [ "'self'", "https://portal.example.com" ]
+withFrameAncestors : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withFrameAncestors origins appVal =
+    withSecurity_ "frameAncestors" (String.join "\n" origins) appVal
+
+
+-- | The one origin that may show the Sky Console in a frame
+-- (`scheme://host[:port]`). Without it the console may not be framed. It is
+-- code only: `SKY_CONSOLE_EMBED_ORIGIN` is not read (v0.33.0).
+--
+--     app |> App.withConsoleEmbedOrigin "https://ops.example.com"
+withConsoleEmbedOrigin : String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withConsoleEmbedOrigin origin appVal =
+    withSecurity_ "consoleEmbedOrigin" origin appVal
+
+
+-- | The model field that holds the signed-in session, named so the server
+-- can trust it and keep it out of what a client may write:
+--
+--     app |> App.withSession "session"
+withSession : String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withSession field appVal =
+    withSecurity_ "session" field appVal
+
+
+-- | Keep a typed record for each session on the server, never in the model
+-- (`Std.Session`):
+--
+--     basket : Session.State Basket
+--     basket =
+--         Session.state basketCodec { items = [], coupon = Nothing }
+--
+--
+--     app |> App.withSessionState basket
+--
+-- Server code reads it with `Session.get basket` and changes it with
+-- `Session.update f basket`. The record never goes to the browser. It lives
+-- in the session store (`[live] store`), ends with the session, and is at
+-- most 16 KiB of JSON unless `Session.withMaxBytes` sets another limit. On a
+-- client target (`web:app` and the other Sky.Spa targets) the state is keyed
+-- by the signed `sky_spa` cookie; on Sky.Live (`web`, `tablet`) it is kept
+-- with the server-side session. Declare it once. Without it, `Session.get`
+-- and `Session.update` fail with `NoSession`.
+withSessionState : Session.State s -> App fallback seed page model msg key -> App fallback seed page model msg key
+withSessionState _ appVal =
+    -- The record's codec, fresh value and limit travel with each Session
+    -- call (Session.get / Session.update take the State), so the runtime
+    -- needs only the switch. The build reads the argument.
+    withSecurity_ "sessionState" "on" appVal
+
+
+-- | Deprecated since v0.33.0, and it has no effect: the build warns
+-- `[W1105]`. A `web:app` build checks every value a server arm reads at run
+-- time (docs/skyspa/auto-split.md §30), as Sky.Live does, so no list of
+-- public Msgs is needed. Remove the call.
+withPublicRpc : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withPublicRpc _ appVal =
+    appVal
+
+
+-- | Deprecated since v0.33.0, and it has no effect: the build warns
+-- `[W1105]`. A `web:app` build checks every value a server arm reads at run
+-- time (docs/skyspa/auto-split.md §30), so no list of client input is needed.
+-- Remove the call.
+withClientInput : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withClientInput _ appVal =
+    appVal
+
+
+-- | Send the full text of a server error to the client. Without it, a
+-- production server sends a short error and keeps the detail in its log.
+-- Use it only while you debug.
+withRpcErrorDetail : App fallback seed page model msg key -> App fallback seed page model msg key
+withRpcErrorDetail appVal =
+    withSecurity_ "rpcErrorDetail" "on" appVal
+
+
+-- | The rate of events one session may send: `perSecond` on average, with
+-- bursts up to `burst`. Events over it are refused with `429` and
+-- `Retry-After`, and the client drops them. The default, 300 per second with
+-- bursts of 600, sits above what the client sends at most (a Canvas
+-- `pointermove` once per animation frame, `onInput` every 150 ms).
+--
+--     app |> App.withEventRate { perSecond = 20, burst = 60 }
+withEventRate : { perSecond : Int, burst : Int } -> App fallback seed page model msg key -> App fallback seed page model msg key
+withEventRate rate appVal =
+    withSecurity_
+        "eventRate"
+        (String.fromInt rate.perSecond ++ " " ++ String.fromInt rate.burst)
+        appVal
+
+
+-- | The largest number of live sessions the server keeps in memory
+-- (default 100000). At the limit a new visitor first takes the place of the
+-- session idle the longest (no open stream, no request for 60 seconds). When
+-- no session is idle, the new visitor is refused with `503` and a
+-- `Retry-After`. A visitor who has a session is never refused. The limit
+-- holds for the memory session store; a database store keeps its sessions in
+-- the database (the `WebConfig` `idleEvict` field bounds its memory).
+--
+--     app |> App.withMaxSessions 10000
+withMaxSessions : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withMaxSessions n appVal =
+    withSecurity_ "maxSessions" (String.fromInt n) appVal
+
+
+-- | Raise the recursion limit: the stack a recursion may use before it fails
+-- as the classified `RecursionLimit` (a 500 for the request, never a fatal
+-- stack overflow). The default budget is min(448 MiB, GOMEMLIMIT / 4); `n`
+-- raises it to n levels of 792 bytes, up to 448 MiB. A value below the
+-- default changes nothing, and `SKY_RECURSION_LIMIT` may only lower the depth
+-- limit (docs/KNOWN_LIMITATIONS.md #11).
+--
+--     app |> App.withRecursionLimit 2000000
+withRecursionLimit : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withRecursionLimit n appVal =
+    withSecurity_ "recursionLimit" (String.fromInt n) appVal
+
+
+-- | Refuse private, loopback and reserved addresses (10/8, 172.16/12,
+-- 192.168/16, 127/8, 100.64/10, fc00::/7, ::1 and the reserved blocks) for
+-- every outbound HTTP request of the process: `Sky.Core.Http`, `Http.Stream`,
+-- `WebSocket.connect`, `Std.Email`'s HTTP providers and remote `Std.Ai`
+-- slots. It is `Http.publicOnly` on every request, checked after DNS, at
+-- connect time. Use it for an app that fetches URLs its users give (webhooks,
+-- link previews, imports).
+--
+--     app |> App.withPublicEgress
+--
+-- A request to a service on your own network opts out with
+-- `Http.allowPrivate`. Cloud metadata addresses stay refused in every case.
+-- Targets the operator configures (a telemetry collector, a model engine)
+-- are not affected. The operator's `SKY_HTTP_EGRESS=public` turns the same
+-- check on, and never turns off what this builder set.
+withPublicEgress : App fallback seed page model msg key -> App fallback seed page model msg key
+withPublicEgress appVal =
+    withSecurity_ "publicEgress" "on" appVal
+
+
+-- | The server's timeouts, in milliseconds: `readHeader` (the time a client
+-- has to send the request headers: the slow-header, or Slowloris, guard),
+-- `read` (the whole request), `write` (the whole response) and `idle` (how
+-- long a keep-alive connection waits for its next request). The defaults are
+-- 10000, 30000, 30000 and 120000. Give all four; each must be 1000 or more,
+-- or the app does not start. Use it for a longer timeout a handler needs (a
+-- slow upstream, a long download).
+--
+--     app |> App.withServerTimeouts { readHeader = 10000, read = 30000, write = 600000, idle = 120000 }
+--
+-- A `web:app` backend (and `Server.listen`) uses all four. The Sky.Live
+-- listener (`web`, `tablet`, `desktop`) uses `readHeader` and `idle` only:
+-- its event stream stays open as long as the page, so it has no read or
+-- write timeout. The operator's `SKY_HTTP_READ_HEADER_TIMEOUT`,
+-- `SKY_HTTP_READ_TIMEOUT`, `SKY_HTTP_WRITE_TIMEOUT` and `SKY_HTTP_IDLE_TIMEOUT`
+-- may only shorten a timeout: a longer value is refused and logged.
+withServerTimeouts : { readHeader : Int, read : Int, write : Int, idle : Int } -> App fallback seed page model msg key -> App fallback seed page model msg key
+withServerTimeouts t appVal =
+    withSecurity_ "serverTimeouts" (serverTimeoutsText_ t) appVal
+
+
+-- The four timeouts as the runtime reads them: "readHeader read write idle".
+serverTimeoutsText_ : { readHeader : Int, read : Int, write : Int, idle : Int } -> String
+serverTimeoutsText_ t =
+    String.join
+        " "
+        [ String.fromInt t.readHeader
+        , String.fromInt t.read
+        , String.fromInt t.write
+        , String.fromInt t.idle
+        ]
+
+
+-- Append one encoded security setting. Like withPersistExclude it goes in the
+-- config list (a field of the App record costs a narrowing per builder in
+-- every app), read in order by securityIn_.
+withSecurity_ : String -> String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withSecurity_ key value (App a) =
+    App
+        { a
+            | configs =
+                a.configs
+                    ++ [ WebConfig
+                             { webDefaults | security = [ ( key, value ) ] }
+                       ]
+        }
+
+
+-- | Every security setting in the config list, in the order the builders ran.
+securityIn_ : List Config -> List ( String, String )
+securityIn_ configs =
+    case configs of
+
+        [] ->
+            []
+
+        (WebConfig o) :: rest ->
+            o.security ++ securityIn_ rest
+
+        (TabletConfig o) :: rest ->
+            o.security ++ securityIn_ rest
+
+        _ :: rest ->
+            securityIn_ rest
+
+
+-- | The client build's boot step for the security builders: the generated
+-- backend applies the app's builders to an empty app and installs what they
+-- set, before it listens. Called by the generated backend; app code does not
+-- need it.
+applySecurity : (App NoFallback () () () () () -> App NoFallback () () () () ()) -> Task Error ()
+applySecurity builders =
+    case builders securityBlank_ of
+
+        App a ->
+            installSecurity_ (securityIn_ a.configs)
+
+
+securityBlank_ : App NoFallback () () () () ()
+securityBlank_ =
+    cli
+        { init = \_ -> ( (), Cmd.none )
+        , update = \_ m -> ( m, Cmd.none )
+        , view = \_ -> ""
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+installSecurity_ : List ( String, String ) -> Task Error ()
+installSecurity_ =
+    Ffi.kernel "Std_App_installSecurity"
+
+
+-- Mark a Live api route as taking a cross-site cookie POST (`crossSitePost`).
+liveCrossSitePost_ : Live.Route page -> Live.Route page
+liveCrossSitePost_ =
+    Ffi.kernel "Std_App_liveCrossSitePost"
+
+
+-- Hand the app's security settings to the Live config it runs as.
+liveWithSecurity_ : List ( String, String ) -> Live.AppConfig model msg -> Live.AppConfig model msg
+liveWithSecurity_ =
+    Ffi.kernel "Std_App_liveWithSecurity"
+
+
 -- | The client build's boot step for [`withSessionLifetime`]: the lifetime
--- becomes the `SPA_SESSION_LIFETIME` server setting (operator env still
--- wins). Called by the generated backend; app code does not need it.
+-- becomes the `SPA_SESSION_LIFETIME` server setting (the operator's variable
+-- may only shorten it). Called by the generated backend; app code does not need it.
 applySessionLifetime : Int -> Task Error ()
 applySessionLifetime seconds =
     applyServerSettings_ [ ( "SPA_SESSION_LIFETIME", String.fromInt seconds ) ]
@@ -1469,6 +1868,9 @@ liveRoute_ r =
         RouteApi path handler ->
             Live.api path handler
 
+        RouteApiCrossSite path handler ->
+            liveCrossSitePost_ (Live.api path handler)
+
 
 -- | Lower an [`App`] [`Route`] to a `Sky.Spa` route (same erasure as Live).
 -- Exposed because the `--target <spa>` build synthesises a `Sky.Spa` entry that
@@ -1486,6 +1888,9 @@ spaRoute r =
             [ Spa.routeParam path make ]
 
         RouteApi path _ ->
+            [ Spa.serverRoute path ]
+
+        RouteApiCrossSite path _ ->
             [ Spa.serverRoute path ]
 
 
@@ -1510,6 +1915,9 @@ apiServerRoute r =
 
         RouteApi path handler ->
             [ Server.api path handler ]
+
+        RouteApiCrossSite path handler ->
+            [ Server.api path handler |> Server.crossSitePost ]
 
 
 -- Build a `Sky.Http.Server.Request` from the request-shaped seed record the
@@ -1558,8 +1966,7 @@ applyBase_ base boot =
 
 -- | [`applyBase_`] for the Sky.Live runners: also folds the web config's
 -- process-wide switches into the applied config. Only a NON-default value is
--- applied (`csrf = False`), so the default leaves `sky.toml` and the env to
--- decide, the same rule as `port`. Private.
+-- applied (`csrf = False`), so the default leaves CSRF on. Private.
 applyWebBase_ : WebOpts -> BaseConfig -> Task Error () -> Task Error ()
 applyWebBase_ w base boot =
     Task.andThen (\_ -> boot) (Config.apply (webBaseToConfig_ w base))
@@ -1875,8 +2282,15 @@ liveConfig_ (App a) =
 
                     else
                         Live.withDirectSendAllowed directSend_ withExclude_
+                security_ = securityIn_ a.configs
+                withSec_ =
+                    if List.isEmpty security_ then
+                        withDirectSend_
+
+                    else
+                        liveWithSecurity_ security_ withDirectSend_
             in
-                Just withDirectSend_
+                Just withSec_
 
         Nothing ->
             Nothing

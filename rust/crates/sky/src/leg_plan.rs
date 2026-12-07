@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn both_legs_plus_reserve_decide_parallel() {
         // The target app after v0.25.18, measured: backend 737 MB + 2.2 GB,
-        // frontend 690 MB + 1.1 GB = 4.7 GB + 1 GB reserve. A 16 GB Mac with
+        // frontend 690 MB + 1.1 GB = 4.7 GB + 1 GB reserve. A machine with
         // 10 GB available runs the legs in parallel.
         let b = leg(737 * MB, 2200 * MB);
         let f = leg(690 * MB, 1100 * MB);

@@ -49,18 +49,20 @@ func TestCoerceShellZeroResults(t *testing.T) {
 }
 
 func TestCoerceShellUnwrapThenAssert(t *testing.T) {
-	// A Result/Maybe source into a non-container target is unwrapped; the
-	// shell's assertion of the unwrapped value returns it.
-	if got := Coerce[int](SkyResult[any, any]{Tag: 0, OkValue: 5}); got != 5 {
-		t.Fatalf("Coerce[int](Ok 5) = %v, want 5", got)
-	}
-	if got := Coerce[string](SkyMaybe[any]{Tag: 0, JustValue: "j"}); got != "j" {
-		t.Fatalf("Coerce[string](Just j) = %v, want j", got)
-	}
-	// Unwrapped but still not T: the tail continues with the unwrapped value
-	// (numeric widening here).
-	if got := Coerce[int64](SkyResult[any, any]{Tag: 0, OkValue: 7}); got != 7 {
-		t.Fatalf("Coerce[int64](Ok 7) = %v, want 7", got)
+	// A Result/Maybe source into a non-container target is refused since
+	// v0.33.0 P13 (it was unwrapped): an Ok / Just is not its payload.
+	for label, run := range map[string]func(){
+		"Coerce[int](Ok 5)":      func() { _ = Coerce[int](SkyResult[any, any]{Tag: 0, OkValue: 5}) },
+		"Coerce[string](Just j)": func() { _ = Coerce[string](SkyMaybe[any]{Tag: 0, JustValue: "j"}) },
+		"Coerce[int64](Ok 7)":    func() { _ = Coerce[int64](SkyResult[any, any]{Tag: 0, OkValue: 7}) },
+	} {
+		msg, panicked := recoverMsg(run)
+		if !panicked {
+			t.Fatalf("%s returned; it must fail", label)
+		}
+		if kind, _ := classifyPanic(msg); kind != "CoerceFailure" {
+			t.Fatalf("%s: %q is %s, want CoerceFailure", label, msg, kind)
+		}
 	}
 	// A Result target keeps the container (no unwrap).
 	r := Coerce[SkyResult[any, any]](SkyResult[any, any]{Tag: 1, ErrValue: "e"})
@@ -170,8 +172,12 @@ func TestResultAndMaybeCoerceReflectFallback(t *testing.T) {
 	if m.Tag != 1 {
 		t.Fatalf("MaybeCoerce Nothing = %+v", m)
 	}
-	m = MaybeCoerce[int]("not a maybe")
-	if m.Tag != 1 {
-		t.Fatalf("MaybeCoerce non-Maybe = %+v", m)
+	// A non-Maybe source is refused since v0.33.0 P13 (it read as Nothing).
+	msg, panicked := recoverMsg(func() { _ = MaybeCoerce[int]("not a maybe") })
+	if !panicked {
+		t.Fatal("MaybeCoerce of a non-Maybe returned; it must fail")
+	}
+	if kind, _ := classifyPanic(msg); kind != "CoerceFailure" {
+		t.Fatalf("MaybeCoerce non-Maybe: %q is %s, want CoerceFailure", msg, kind)
 	}
 }

@@ -139,7 +139,7 @@ type aiFailure struct {
 func (f *aiFailure) Error() string { return string(f.code) + ": " + f.msg }
 
 func aiFailf(code aiFailCode, format string, args ...any) *aiFailure {
-	f := &aiFailure{code: code, msg: fmt.Sprintf(format, args...)}
+	f := &aiFailure{code: code, msg: fmt.Sprintf(format, stackShallowAll(args)...)}
 	switch code {
 	case aiOverloaded, aiUnreachable:
 		f.retryable = true

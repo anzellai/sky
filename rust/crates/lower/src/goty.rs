@@ -117,14 +117,19 @@ pub struct TypeEnv {
     pub kernel_types: HashSet<String>,
 }
 
-/// The `go_ty` memo: `(type, cur_mod) -> GoTy`, with the type interned in a
-/// [`ty::tytable::TyTableBuilder`] so equal sub-trees share one key node. Two
-/// keys are equal exactly when the types are structurally equal (the same
-/// equality the owned-`Ty` key used), so hits and misses are unchanged.
+/// The `go_ty` memo: `(type, cur_mod, declared) -> GoTy`, with the type
+/// interned in a [`ty::tytable::TyTableBuilder`] so equal sub-trees share one
+/// key node. Two keys are equal exactly when the types are structurally equal
+/// (the same equality the owned-`Ty` key used), so hits and misses are
+/// unchanged. `declared` is true for a type computed under
+/// [`with_dict_keys`] (a Dict keeps its key, a Set its element): such a type
+/// is kept apart, so it never reaches another site, and a declared type is
+/// still resolved once per distinct type, not once per occurrence (a union
+/// with N variants whose payloads hold the same large record).
 pub struct GotyCache {
     /// Counted in `goty_keys`, not in the type layer's `intern`.
     keys: ty::tytable::TyTableBuilder,
-    map: HashMap<(ty::tytable::TyRef, Option<String>), GoTy>,
+    map: HashMap<GotyKey, GoTy>,
     /// Go type nodes the cached values hold, kept on insert and remove once
     /// [`Self::count_values`] turns it on (tests, #350 C8). Off, a build
     /// counts nothing; the map is never walked to count (a `TyRef`-keyed
@@ -146,7 +151,7 @@ impl GotyCache {
             .expect("GotyCache::count_values was not called")
     }
 
-    fn insert(&mut self, key: (ty::tytable::TyRef, Option<String>), value: GoTy) {
+    fn insert(&mut self, key: GotyKey, value: GoTy) {
         if let Some(n) = &mut self.value_nodes {
             *n += value.node_count();
         }
@@ -157,7 +162,7 @@ impl GotyCache {
         }
     }
 
-    fn remove(&mut self, key: &(ty::tytable::TyRef, Option<String>)) {
+    fn remove(&mut self, key: &GotyKey) {
         if let Some(old) = self.map.remove(key) {
             if let Some(n) = &mut self.value_nodes {
                 *n -= old.node_count();
@@ -176,9 +181,17 @@ impl Default for GotyCache {
     }
 }
 
+/// A [`GotyCache`] key: the interned type, `cur_mod`, and whether the type is
+/// a declared one ([`with_dict_keys`]).
+type GotyKey = (ty::tytable::TyRef, Option<String>, bool);
+
 impl GotyCache {
-    fn key(&mut self, t: &Ty, cur_mod: Option<&str>) -> (ty::tytable::TyRef, Option<String>) {
-        (self.keys.intern(t), cur_mod.map(str::to_string))
+    fn key(&mut self, t: &Ty, cur_mod: Option<&str>) -> GotyKey {
+        (
+            self.keys.intern(t),
+            cur_mod.map(str::to_string),
+            KEEP_DICT_KEYS.with(|k| k.get()),
+        )
     }
 }
 
@@ -397,15 +410,44 @@ fn go_ty(t: &Ty, env: &TypeEnv, cur_mod: Option<&str>, params: &HashMap<Name, Go
     base::ensure_stack(|| go_ty_guarded(t, env, cur_mod, params))
 }
 
-/// Run `f` with each `Dict k v` lowered to `GoTy::Map(<k's Go type>, V)`.
+/// [`go_ty`] for comparing two field types while a record is resolved: a Set's
+/// element (kept only for a declared type, see [`with_dict_keys`]) is `any`
+/// here, as at every other site, so a declared type resolves a record to the
+/// same nominal as the Go type it renders.
+fn cmp_go_ty(t: &Ty, env: &TypeEnv, cur_mod: Option<&str>, params: &HashMap<Name, GoTy>) -> GoTy {
+    fn strip(g: &GoTy) -> GoTy {
+        base::ensure_stack(|| match g {
+            GoTy::Named(n, _) if n == crate::ir::SET_DECLARED => GoTy::Any,
+            GoTy::Named(n, args) => GoTy::Named(n.clone(), args.iter().map(strip).collect()),
+            GoTy::Slice(e) => GoTy::Slice(Box::new(strip(e))),
+            GoTy::Map(k, v) => GoTy::Map(Box::new(strip(k)), Box::new(strip(v))),
+            GoTy::Func(ps, r) => GoTy::Func(ps.iter().map(strip).collect(), Box::new(strip(r))),
+            GoTy::Tuple(xs) => GoTy::Tuple(xs.iter().map(strip).collect()),
+            GoTy::Struct(fs) => {
+                GoTy::Struct(fs.iter().map(|(n, t)| (n.clone(), strip(t))).collect())
+            }
+            other => other.clone(),
+        })
+    }
+    let g = go_ty(t, env, cur_mod, params);
+    if KEEP_DICT_KEYS.with(|k| k.get()) {
+        strip(&g)
+    } else {
+        g
+    }
+}
+
+/// Run `f` with each `Dict k v` lowered to `GoTy::Map(<k's Go type>, V)`, and
+/// each `Set a` to `GoTy::Named(ir::SET_DECLARED, [a])`.
 ///
 /// A Dict's Go type is `rt.SkyDict[V]` whatever its key, so the lowerer keeps
 /// the key pinned to `Str` (see the `Dict` arm of `app_to_go_with`). The key
 /// type is needed in one place: the declared type of a record field or a
 /// custom type's payload field (`ir::declared_ty`), which tells `Codec.auto`
 /// how to read a Dict's keys back. `codegen::render_ty` ignores the key, so a
-/// type computed here renders the same Go type. The memo is bypassed while
-/// this runs, so no key-kept type reaches any other site.
+/// type computed here renders the same Go type. The memo keeps the types
+/// computed here under keys of their own ([`GotyCache`]), so no key-kept type
+/// reaches any other site.
 pub fn with_dict_keys<R>(f: impl FnOnce() -> R) -> R {
     let saved = KEEP_DICT_KEYS.with(|k| k.replace(true));
     let out = f();
@@ -419,9 +461,6 @@ fn go_ty_guarded(
     cur_mod: Option<&str>,
     params: &HashMap<Name, GoTy>,
 ) -> GoTy {
-    if KEEP_DICT_KEYS.with(|k| k.get()) {
-        return go_ty_uncached(t, env, cur_mod, params);
-    }
     // A parametric record's Go type depends on `params`; never cache those. Guard
     // hits inside still propagate to `MIN_GUARD_HIT`, so an ancestor that DOES
     // cache correctly sees this subtree's context dependence.
@@ -727,7 +766,8 @@ fn has_unresolved(t: &Ty, params: &HashMap<Name, GoTy>) -> bool {
 
 thread_local! {
     /// Set while [`with_dict_keys`] runs: a `Dict k v` then lowers to
-    /// `GoTy::Map(<k's Go type>, V)` instead of `GoTy::Map(Str, V)`.
+    /// `GoTy::Map(<k's Go type>, V)` instead of `GoTy::Map(Str, V)`, and a
+    /// `Set a` to `GoTy::Named(ir::SET_DECLARED, [a])` instead of `GoTy::Any`.
     static KEEP_DICT_KEYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 
     /// Field-NAME sets currently being resolved on the stack. A nested record
@@ -791,14 +831,14 @@ fn model_subset_resolves(
             if matches!(t, Ty::Var(_)) {
                 continue;
             }
-            let tg = go_ty(t, env, cur_mod, params);
+            let tg = cmp_go_ty(t, env, cur_mod, params);
             if tg == GoTy::Any {
                 continue;
             }
-            if has_unresolved(ct, params) || go_ty(ct, env, cur_mod, params) == GoTy::Any {
+            if has_unresolved(ct, params) || cmp_go_ty(ct, env, cur_mod, params) == GoTy::Any {
                 continue;
             }
-            if go_ty(ct, env, cur_mod, params) != tg {
+            if cmp_go_ty(ct, env, cur_mod, params) != tg {
                 return false;
             }
         }
@@ -900,8 +940,8 @@ fn wider_nominal_could_carry(
             if matches!(ot, Ty::Var(_)) || has_unresolved(rt, params) {
                 return false;
             }
-            let og = go_ty(ot, env, cur_mod, params);
-            let rg = go_ty(rt, env, cur_mod, params);
+            let og = cmp_go_ty(ot, env, cur_mod, params);
+            let rg = cmp_go_ty(rt, env, cur_mod, params);
             og != GoTy::Any && rg != GoTy::Any && og != rg
         })
     })
@@ -959,7 +999,7 @@ fn select_record_candidate_inner<'a>(
     // they are simply not resolved yet. Treating them as refutations refused the
     // alias, erased the record, and `Codec.auto` then saw a bare `interface{}`.
     let uninformative = |ct: &Ty| -> bool {
-        has_unresolved(ct, params) || go_ty(ct, env, cur_mod, params) == GoTy::Any
+        has_unresolved(ct, params) || cmp_go_ty(ct, env, cur_mod, params) == GoTy::Any
     };
 
     // (viable, unknown_count) — `None` when the candidate is refuted outright.
@@ -980,7 +1020,7 @@ fn select_record_candidate_inner<'a>(
             if matches!(tmpl, Ty::Var(_)) {
                 continue;
             }
-            let tg = go_ty(tmpl, env, cur_mod, params);
+            let tg = cmp_go_ty(tmpl, env, cur_mod, params);
             // an `any`-typed template slot cannot refute anything
             if tg == GoTy::Any {
                 continue;
@@ -989,7 +1029,7 @@ fn select_record_candidate_inner<'a>(
                 unknown += 1;
                 continue;
             }
-            if go_ty(ct, env, cur_mod, params) != tg {
+            if cmp_go_ty(ct, env, cur_mod, params) != tg {
                 return None; // definite contradiction
             }
         }
@@ -1302,6 +1342,17 @@ fn app_to_go_with(
                 GoTy::Bare(Prim::Str)
             };
             GoTy::Map(Box::new(key), Box::new(go_arg(1)))
+        }
+        // A Sky `Set a` is the runtime's SkySet, held as `any`. A declared
+        // type (`with_dict_keys`) keeps its element, so `Codec.auto` reads the
+        // Set back (`ir::SET_DECLARED`); every other site gets `any`, below.
+        // A bare `Set` is the kernel type unless a declaration of the program
+        // answers the name (the `_` arm below decides it the same way).
+        ("Set", 1)
+            if KEEP_DICT_KEYS.with(|k| k.get())
+                && (env.kernel_types.contains("Set") || !env.nominal.contains_key("Set")) =>
+        {
+            GoTy::Named(crate::ir::SET_DECLARED.into(), vec![go_arg(0)])
         }
         // `Cmd` / `Sub` / `Decoder` / `Value` are handled by the kernel-opaque
         // pre-check at the top of this function, which fires for the qualified

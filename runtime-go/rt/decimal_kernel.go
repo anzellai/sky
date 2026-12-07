@@ -106,7 +106,7 @@ func init() {
 		if len(args) < 1 {
 			return Err[any, any](ErrDecode("Decimal.fromString: missing arg"))
 		}
-		str := fmt.Sprintf("%v", args[0])
+		str := fmt.Sprintf("%v", stackShallow(args[0]))
 		d, err := decimalParseBounded(str)
 		if err != nil {
 			return Err[any, any](ErrDecode("Decimal.fromString: " + err.Error()))
@@ -455,8 +455,8 @@ func init() {
 		if len(args) < 4 {
 			return ""
 		}
-		thousandsSep := fmt.Sprintf("%v", args[0])
-		decimalSep := fmt.Sprintf("%v", args[1])
+		thousandsSep := fmt.Sprintf("%v", stackShallow(args[0]))
+		decimalSep := fmt.Sprintf("%v", stackShallow(args[1]))
 		places := decimalPlaces("Decimal.formatWith", args[2])
 		d := decimalUnbox(args[3])
 		fixed := d.StringFixed(places)

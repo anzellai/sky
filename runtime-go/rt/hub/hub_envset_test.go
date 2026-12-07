@@ -19,6 +19,7 @@ package hub
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +60,56 @@ func TestRun_SetsHubDbEnvForConsole(t *testing.T) {
 	got = os.Getenv("SKY_CONSOLE_HUB_DB")
 	if got != operatorPath {
 		t.Errorf("operator override clobbered: got %q, want %q", got, operatorPath)
+	}
+}
+
+// SKY_CONSOLE_HUB_MAX_PAYLOAD may only LOWER the payload cap (v0.33.0). The
+// cap is the `--max-payload` flag (`sky console-serve --max-payload`), else
+// 4 MiB. Before, the env could raise it with no flag.
+func TestMaxPayloadEnvOnlyLowers(t *testing.T) {
+	for _, c := range []struct {
+		flag int64
+		env  string
+		want int64
+	}{
+		{0, "", DefaultMaxPayloadBytes},
+		{0, "8388608", DefaultMaxPayloadBytes},
+		{0, "1048576", 1048576},
+		{16 << 20, "8388608", 8 << 20},
+		{16 << 20, "", 16 << 20},
+		{0, "0", DefaultMaxPayloadBytes},
+		{0, "lots", DefaultMaxPayloadBytes},
+	} {
+		t.Setenv("SKY_CONSOLE_HUB_MAX_PAYLOAD", c.env)
+		cfg := ConfigFromEnv()
+		if c.flag > 0 {
+			cfg.MaxPayloadBytes = c.flag
+		}
+		ApplyMaxPayloadEnv(&cfg)
+		if cfg.MaxPayloadBytes != c.want {
+			t.Errorf("flag %d, env %q: %d, want %d", c.flag, c.env, cfg.MaxPayloadBytes, c.want)
+		}
+	}
+}
+
+// A production hub refuses a SKY_CONSOLE_HUB_TOKEN shorter than 32 bytes
+// (v0.33.0), as the exporter side already did. A development hub keeps a
+// short token working.
+func TestValidateRefusesShortTokenInProduction(t *testing.T) {
+	cfg := HubConfig{Port: 4000, DataDir: t.TempDir(), AuthMode: "token", Token: "tiny-x",
+		MaxPayloadBytes: DefaultMaxPayloadBytes, PruneInterval: DefaultPruneInterval}
+	t.Setenv("ENV", "production")
+	err := cfg.Validate()
+	if err == nil || !strings.Contains(err.Error(), "SKY_CONSOLE_HUB_TOKEN") || strings.Contains(err.Error(), "tiny-x") {
+		t.Errorf("production hub with a short token: want an error naming the variable (not the value), got %v", err)
+	}
+	cfg.Token = "0123456789abcdef0123456789abcdef"
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("a 32-byte token must pass: %v", err)
+	}
+	t.Setenv("ENV", "development")
+	cfg.Token = "tiny-x"
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("a development hub keeps a short token: %v", err)
 	}
 }

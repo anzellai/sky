@@ -89,6 +89,7 @@ func codecAutoEncodeVal(rv reflect.Value, snake bool) (any, error) {
 }
 
 func codecAutoEncodeValAt(rv reflect.Value, snake bool, snapshot *codecEnumRegistrySnapshot) (any, error) {
+	StackGuard()
 	switch rv.Kind() {
 	case reflect.String:
 		return rv.String(), nil
@@ -121,7 +122,7 @@ func codecAutoEncodeValAt(rv reflect.Value, snake bool, snapshot *codecEnumRegis
 		}
 		pairs := make([]kvpair, 0, rv.Len())
 		for _, mk := range rv.MapKeys() {
-			pairs = append(pairs, kvpair{fmt.Sprintf("%v", mk.Interface()), rv.MapIndex(mk)})
+			pairs = append(pairs, kvpair{fmt.Sprintf("%v", stackShallow(mk.Interface())), rv.MapIndex(mk)})
 		}
 		sort.Slice(pairs, func(i, j int) bool { return pairs[i].k < pairs[j].k })
 		obj := jsonOrderedObject{}
@@ -180,6 +181,17 @@ func codecAutoEncodeValAt(rv reflect.Value, snake bool, snapshot *codecEnumRegis
 			// data-carrying encoding, which previously did not round-trip at all.)
 			obj := jsonOrderedObject{keys: []string{"tag"}, vals: []any{name}}
 			for i, f := range fields {
+				// A payload field that holds a Set is written by its declared
+				// type, which names the element (codec_auto_set.go).
+				if declared := codecVariantFieldDeclared(rv, i, len(fields)); strings.Contains(declared, "rt.SkySet[") {
+					ev, err := codecAutoEncodeTypedAt(rv.Field(i), declared, snake, snapshot)
+					if err != nil {
+						return nil, err
+					}
+					obj.keys = append(obj.keys, fmt.Sprintf("v%d", i))
+					obj.vals = append(obj.vals, ev)
+					continue
+				}
 				ev, err := codecAutoEncodeValAt(reflect.ValueOf(f), snake, snapshot)
 				if err != nil {
 					return nil, err
@@ -307,6 +319,7 @@ func Codec_autoDecoderOverrides(snakeArg, decsArg, witness any) any {
 		wv = wv.Elem()
 	}
 	return JsonDecoder{run: func(raw any) any {
+		StackGuard()
 		m, ok := raw.(map[string]any)
 		if !ok || wt == nil || wt.Kind() != reflect.Struct || isSkyAdtType(wt) {
 			return Err[any, any](ErrDecode("Codec.autoWith: expected object"))
@@ -360,6 +373,7 @@ func Codec_autoDecoderOverrides(snakeArg, decsArg, witness any) any {
 // so the decoder returns an Err. Before v0.29.1 the field silently kept its
 // zero value (`Just 0`), so 3000 and NULL both read as `Just 0`.
 func codecNarrowOverride(v reflect.Value, target reflect.Type) (reflect.Value, bool) {
+	StackGuard()
 	for v.IsValid() && v.Kind() == reflect.Interface {
 		if v.IsNil() {
 			v = reflect.Value{}
@@ -388,12 +402,19 @@ func codecNarrowOverride(v reflect.Value, target reflect.Type) (reflect.Value, b
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		switch v.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			// Exact or false (an Err): 300 into an int8 field is not 44.
+			if numericNarrowingLoss(v, target) != "" {
+				return reflect.Value{}, false
+			}
 			return v.Convert(target), true
 		}
 		return reflect.Value{}, false
 	case reflect.Float32, reflect.Float64:
 		switch v.Kind() {
 		case reflect.Float32, reflect.Float64:
+			if numericNarrowingLoss(v, target) != "" {
+				return reflect.Value{}, false
+			}
 			return v.Convert(target), true
 		}
 		return reflect.Value{}, false
@@ -446,6 +467,7 @@ func codecAutoEncodeStruct(rv reflect.Value, snake bool) (any, error) {
 }
 
 func codecAutoEncodeStructAt(rv reflect.Value, snake bool, snapshot *codecEnumRegistrySnapshot) (any, error) {
+	StackGuard()
 	plan := codecAutoFields(rv.Type(), snake)
 	obj := plan.newObject()
 	for ordinal, field := range plan.fields {
@@ -469,6 +491,7 @@ func codecAutoEncodeTyped(rv reflect.Value, declaredType string, snake bool) (an
 }
 
 func codecAutoEncodeTypedAt(rv reflect.Value, declaredType string, snake bool, snapshot *codecEnumRegistrySnapshot) (any, error) {
+	StackGuard()
 	return codecAutoEncodeTypedTupleArgsAt(rv, declaredType, snake, snapshot, nil)
 }
 
@@ -476,10 +499,12 @@ func codecAutoEncodeTypedAt(rv reflect.Value, declaredType string, snake bool, s
 // The full canonical dispatch prefix remains below and executes per value.
 // Direct callers and supplied mutable TupleAt args retain their original paths.
 func codecAutoEncodeTypedTupleArgsAt(rv reflect.Value, declaredType string, snake bool, snapshot *codecEnumRegistrySnapshot, tupleArgs []string) (any, error) {
+	StackGuard()
 	return codecAutoEncodeTypedMemoAt(rv, declaredType, snake, snapshot, tupleArgs, nil, nil)
 }
 
 func codecAutoEncodeTypedMemoAt(rv reflect.Value, declaredType string, snake bool, snapshot *codecEnumRegistrySnapshot, tupleArgs []string, ownerMemo *codecDeclaredOwnerMemo, fieldMemo *codecTupleFieldMemo) (any, error) {
+	StackGuard()
 	if err := codecAutoCheckDeclaredOwner(rv, codecAutoDeclaredOwnerMemoAt(declaredType, snapshot, ownerMemo)); err != nil {
 		return nil, err
 	}
@@ -499,6 +524,12 @@ func codecAutoEncodeTypedMemoAt(rv reflect.Value, declaredType string, snake boo
 		return codecI18nEncode(rv, owner)
 	}
 	if declaredType != "" {
+		// A Set: each element by its declared type (codec_auto_set.go).
+		if elem, ok := codecDeclaredSet(declaredType); ok {
+			if set, ok := codecSkySetOf(rv); ok {
+				return codecAutoEncodeSetAt(set, elem, snake, snapshot)
+			}
+		}
 		if _, val, ok := codecDeclaredDict(declaredType); ok && rv.IsValid() && rv.CanInterface() {
 			if d, ok := rv.Interface().(skyDictAny); ok {
 				return codecAutoEncodeDictAt(d, val, snake, snapshot)
@@ -519,7 +550,7 @@ func codecAutoEncodeTypedMemoAt(rv reflect.Value, declaredType string, snake boo
 					if err != nil {
 						return nil, err
 					}
-					wireKey := fmt.Sprint(k)
+					wireKey := fmt.Sprint(stackShallow(k))
 					if _, exists := values[wireKey]; exists {
 						return nil, fmt.Errorf("duplicate encoded map key %q", wireKey)
 					}
@@ -535,9 +566,15 @@ func codecAutoEncodeTypedMemoAt(rv reflect.Value, declaredType string, snake boo
 			}
 		}
 		if codecAutoEnumRegisteredAt(declaredType, snapshot) {
-			switch rv.Kind() {
+			// An enum in an `any` slot (an element of a tuple read back
+			// into a Set) is written by its name too.
+			ev := rv
+			for ev.IsValid() && ev.Kind() == reflect.Interface && !ev.IsNil() {
+				ev = ev.Elem()
+			}
+			switch ev.Kind() {
 			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-				if name, ok := codecAutoEnumNameAt(declaredType, int(rv.Int()), snapshot); ok {
+				if name, ok := codecAutoEnumNameAt(declaredType, int(ev.Int()), snapshot); ok {
 					return name, nil
 				}
 			}
@@ -630,6 +667,7 @@ var currencyTags = func() map[string]int {
 
 // Codec_autoEnc : a -> Value. Reflects the record into a JSON object Value.
 func Codec_autoEnc(snakeArg, record any) any {
+	StackGuard()
 	snake := AsBool(snakeArg)
 	// A compiler-generated codec for this record type gives the same tree
 	// without reflection (codec_auto_gen.go).
@@ -675,6 +713,7 @@ func codecStrictInt(raw any) (int64, error) {
 }
 
 func codecAutoDecodeVal(rt reflect.Type, raw any, snake bool) (reflect.Value, error) {
+	StackGuard()
 	return codecAutoDecodeValW(rt, raw, snake, reflect.Value{})
 }
 
@@ -723,7 +762,19 @@ func codecWitnessJust(w reflect.Value) reflect.Value {
 
 // codecAutoDecodeValW is codecAutoDecodeVal with the blank's value at this
 // slot (`w`, possibly the zero Value), see codecWitnessIsJSON.
+// codecExactNumber converts a decoded number to the field's Go type when the
+// conversion is exact, else it is a decode error: an int8 field does not take
+// 300 as 44, a uint field does not take -1 as 2^64-1, and a float32 field does
+// not take 1e300 as +Inf (numericNarrowingLoss, v0.33.0).
+func codecExactNumber(v reflect.Value, rt reflect.Type) (reflect.Value, error) {
+	if why := numericNarrowingLoss(v, rt); why != "" {
+		return reflect.Value{}, fmt.Errorf("Codec.auto: %v does not fit %s: %s", stackShallow(v.Interface()), rt, why)
+	}
+	return v.Convert(rt), nil
+}
+
 func codecAutoDecodeValW(rt reflect.Type, raw any, snake bool, w reflect.Value) (reflect.Value, error) {
+	StackGuard()
 	switch rt.Kind() {
 	case reflect.Interface:
 		if rt.NumMethod() == 0 && codecWitnessIsJSON(w) {
@@ -752,19 +803,20 @@ func codecAutoDecodeValW(rt reflect.Type, raw any, snake bool, w reflect.Value) 
 		if err != nil {
 			return reflect.Value{}, err
 		}
-		return reflect.ValueOf(n).Convert(rt), nil
+		return codecExactNumber(reflect.ValueOf(n), rt)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		n, err := AutoDecInt(raw)
 		if err != nil {
 			return reflect.Value{}, err
 		}
-		return reflect.ValueOf(uint64(n)).Convert(rt), nil
+		// From the signed value: -1 is an Err, not 2^64-1.
+		return codecExactNumber(reflect.ValueOf(n), rt)
 	case reflect.Float32, reflect.Float64:
 		f, err := AutoDecFloat(raw)
 		if err != nil {
 			return reflect.Value{}, err
 		}
-		return reflect.ValueOf(f).Convert(rt), nil
+		return codecExactNumber(reflect.ValueOf(f), rt)
 	case reflect.Slice:
 		items, err := AutoDecList(raw)
 		if err != nil {
@@ -840,6 +892,7 @@ func codecFieldOptional(f reflect.StructField) bool {
 }
 
 func codecAutoDecodeStruct(rt reflect.Type, raw any, snake bool, w reflect.Value) (reflect.Value, error) {
+	StackGuard()
 	if rt == reflect.TypeOf(JsonValue{}) {
 		return reflect.ValueOf(JsonValue{raw: raw}), nil
 	}
@@ -875,17 +928,30 @@ func codecAutoDecodeStruct(rt reflect.Type, raw any, snake bool, w reflect.Value
 // codecAutoDecodeTyped decodes using the declared Sky type (from the field tag):
 // a registered enum decodes its name back to the ordinal; Maybe[T]/[]T unwrap.
 func codecAutoDecodeTyped(gt reflect.Type, declaredType string, raw any, snake bool) (reflect.Value, error) {
+	StackGuard()
 	return codecAutoDecodeTypedW(gt, declaredType, raw, snake, reflect.Value{})
 }
 
 // codecAutoDecodeTypedW is codecAutoDecodeTyped with the blank's value at
 // this slot (`w`, possibly the zero Value), see codecWitnessIsJSON.
 func codecAutoDecodeTypedW(gt reflect.Type, declaredType string, raw any, snake bool, w reflect.Value) (reflect.Value, error) {
+	StackGuard()
 	if gt.Kind() == reflect.Interface && gt.NumMethod() == 0 && codecWitnessIsJSON(w) {
 		return codecAutoDecodeValW(gt, raw, snake, w)
 	}
 	if codecHandleDeclared(declaredType) {
 		return reflect.Value{}, codecUndecodableError("the runtime handle " + declaredType)
+	}
+	if declaredType != "" && gt.Kind() == reflect.Interface && gt.NumMethod() == 0 {
+		// A Set, whose Go slot is `any`: each element by its declared type.
+		if elem, ok := codecDeclaredSet(declaredType); ok {
+			return codecAutoDecodeSet(gt, elem, raw, snake)
+		}
+		// Another `any` slot whose declared type names the value (an element
+		// of a tuple read back into a Set) is read by that type.
+		if v, handled, err := codecAutoDecodeDeclaredAny(gt, declaredType, raw, snake); handled {
+			return v, err
+		}
 	}
 	if declaredType != "" {
 		if isRegisteredEnum(declaredType) {
@@ -1113,6 +1179,7 @@ func codecAutoEncodeTupleAt(rv reflect.Value, args []string, snake bool, snapsho
 }
 
 func codecAutoEncodeTupleMemoAt(rv reflect.Value, args []string, snake bool, snapshot *codecEnumRegistrySnapshot, memo *codecTupleFieldMemo) (any, error) {
+	StackGuard()
 	if isSkyAdtType(rv.Type()) {
 		return nil, fmt.Errorf("Codec.auto: an ADT is not a tuple")
 	}
@@ -1134,6 +1201,7 @@ func codecAutoEncodeTupleMemoAt(rv reflect.Value, args []string, snake bool, sna
 // codecAutoDecodeTuple reads what codecAutoEncodeTuple writes, each element by
 // its declared type.
 func codecAutoDecodeTuple(gt reflect.Type, args []string, raw any, snake bool, w reflect.Value) (reflect.Value, error) {
+	StackGuard()
 	if isSkyAdtType(gt) {
 		return reflect.Value{}, fmt.Errorf("Codec.auto: an ADT is not a tuple")
 	}
@@ -1178,6 +1246,7 @@ func codecAutoNameOr(declared, fallback string) string {
 // (a Decimal, a type variable) is refused by codecAutoDecodeValW, and is a
 // builder problem of the field (codecAutoTypeProblem).
 func codecAutoDecodeVariant(gt reflect.Type, raw any, snake bool) (reflect.Value, error) {
+	StackGuard()
 	obj, ok := jsonObjectMap(raw)
 	if !ok {
 		return reflect.Value{}, fmt.Errorf("Codec.auto: expected a tagged object for %s, got %s", codecAutoShortName(gt.Name()), jsonValueKind(raw))
@@ -1207,7 +1276,15 @@ func codecAutoDecodeVariant(gt reflect.Type, raw any, snake bool) (reflect.Value
 			if !present && !isSkyMaybeType(f.Type) {
 				return reflect.Value{}, fmt.Errorf("Codec.auto: the variant %s has no %q", tag, key)
 			}
-			fv, err := codecAutoDecodeValW(f.Type, v, snake, reflect.Value{})
+			var fv reflect.Value
+			var err error
+			if declared := skyTagType(f); strings.Contains(declared, "rt.SkySet[") {
+				// A payload field that holds a Set is read by its declared
+				// type, which names the element (codec_auto_set.go).
+				fv, err = codecAutoDecodeTypedW(f.Type, declared, v, snake, reflect.Value{})
+			} else {
+				fv, err = codecAutoDecodeValW(f.Type, v, snake, reflect.Value{})
+			}
 			if err != nil {
 				return reflect.Value{}, fmt.Errorf("%v (in the variant %s)", err, tag)
 			}
@@ -1254,6 +1331,7 @@ func Codec_autoDecoder(snakeArg, witness any) any {
 	// Json.Value slot, which a generated codec never has.
 	if gen, _ := autoCodecFor(wt, snake); gen != nil {
 		return JsonDecoder{run: func(raw any) any {
+			StackGuard()
 			if gen, ctx := autoCodecFor(wt, snake); gen != nil {
 				v, err := gen.dec(raw, ctx)
 				if err != nil {
@@ -1315,7 +1393,7 @@ func Codec_autoCols(snakeArg, witness any) any {
 		if p := codecAutoNestedDuplicateKey(f.Type, snake, 0, map[reflect.Type]bool{}); p != "" {
 			kind += "|problem=" + strings.ReplaceAll(p, "|", "/") + " (in the field \"" + skyTagName(f) + "\")"
 		}
-		if p := codecAutoBlankProblem(f.Type, wv.Field(i), 0); p != "" {
+		if p := codecAutoBlankProblemDeclared(f.Type, skyTagType(f), wv.Field(i), 0); p != "" {
 			kind += "|problem=Codec.auto: the field \"" + skyTagName(f) + "\" cannot be read back: " + strings.ReplaceAll(p, "|", "/")
 		}
 		key := skyColKey(f, snake)
@@ -1346,6 +1424,7 @@ func codecColKindTyped(t reflect.Type, declaredType string) string {
 }
 
 func codecColKind(t reflect.Type) string {
+	StackGuard()
 	switch t.Kind() {
 	case reflect.String:
 		return "text"
@@ -1377,7 +1456,7 @@ func codecRawStr(raw any) string {
 	if s, ok := raw.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", raw)
+	return fmt.Sprintf("%v", stackShallow(raw))
 }
 
 func codecRawInt(raw any) int64 {
@@ -1546,7 +1625,7 @@ func codecAutoDecodeUnion(adt string, raw any, snake bool) (any, error) {
 		if !present {
 			break
 		}
-		b, err := json.Marshal(v)
+		b, err := json.Marshal(stackShallow(v))
 		if err != nil {
 			return nil, fmt.Errorf("Codec.auto: %s argument %d: %v", tag, i, err)
 		}
@@ -1569,8 +1648,9 @@ func codecAutoDecodeUnion(adt string, raw any, snake bool) (any, error) {
 // codecSameJSON reports whether two JSON-shaped values are the same JSON
 // (object key order and number representation aside).
 func codecSameJSON(a, b any) bool {
+	StackGuard()
 	norm := func(v any) (any, bool) {
-		bs, err := json.Marshal(v)
+		bs, err := json.Marshal(stackShallow(v))
 		if err != nil {
 			return nil, false
 		}
@@ -1582,7 +1662,7 @@ func codecSameJSON(a, b any) bool {
 	}
 	na, okA := norm(a)
 	nb, okB := norm(b)
-	return okA && okB && reflect.DeepEqual(na, nb)
+	return okA && okB && reflect.DeepEqual(stackShallow(na), stackShallow(nb))
 }
 
 // codecAutoEncodeDict writes a Dict as a JSON object keyed by its encoded
@@ -1592,6 +1672,7 @@ func codecAutoEncodeDict(d skyDictAny, valType string, snake bool) (any, error) 
 }
 
 func codecAutoEncodeDictAt(d skyDictAny, valType string, snake bool, snapshot *codecEnumRegistrySnapshot) (any, error) {
+	StackGuard()
 	type kv struct {
 		k string
 		v any
@@ -1626,6 +1707,7 @@ func codecAutoEncodeDictAt(d skyDictAny, valType string, snake bool, snapshot *c
 // the declared value type when the caller has one ("" decodes by the Go
 // value type alone).
 func codecAutoDecodeDict(gt reflect.Type, valType string, raw any, snake bool, w reflect.Value) (reflect.Value, error) {
+	StackGuard()
 	return codecAutoDecodeDictKeyed(gt, 0, valType, raw, snake, w)
 }
 
@@ -1633,6 +1715,7 @@ func codecAutoDecodeDict(gt reflect.Type, valType string, raw any, snake bool, w
 // the declared type names (codecDeclaredDict): each object key becomes the
 // stored key of that kind (dictKeysFromJSON).
 func codecAutoDecodeDictKeyed(gt reflect.Type, kind byte, valType string, raw any, snake bool, w reflect.Value) (reflect.Value, error) {
+	StackGuard()
 	// A value of the blank Dict is each value's blank: a `Dict String
 	// Json.Value` with a JSON blank value reads its values as JSON (v0.29.2
 	// sixth Judge).

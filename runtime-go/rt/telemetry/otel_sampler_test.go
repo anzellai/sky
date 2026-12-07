@@ -7,9 +7,10 @@ package telemetry
 // the client), and sampled=00 suppressed sampling of the attacker's
 // own requests. Sky's sampler applies the configured ratio to
 // REMOTE parents in both directions; in-process (local) parenting
-// keeps inheriting, so trace trees stay whole. The escape hatch for
-// deployments behind a trusted head-sampling gateway is
-// SKY_TRACE_HONOR_REMOTE_PARENT=1.
+// keeps inheriting, so trace trees stay whole. The opt-in for
+// deployments behind a trusted head-sampling gateway is code only,
+// `Sky.Config.withTelemetryTrustRemoteSampling` (v0.33.0); the old
+// SKY_TRACE_HONOR_REMOTE_PARENT env switch is not read.
 
 import (
 	"context"
@@ -83,10 +84,25 @@ func TestSampler_LocalParentStillInherits(t *testing.T) {
 	}
 }
 
-func TestSampler_EnvOptInHonoursRemoteParent(t *testing.T) {
+// The env alone no longer turns the protection off (v0.33.0): before,
+// SKY_TRACE_HONOR_REMOTE_PARENT=1 let any client's traceparent decide
+// sampling with no change in code.
+func TestSampler_EnvAloneDoesNotHonourRemoteParent(t *testing.T) {
+	SetTrustRemoteParentSampling(false)
 	t.Setenv("SKY_TRACE_HONOR_REMOTE_PARENT", "1")
 	span := startWith(t, skySampler(0), remoteParentCtx(true))
+	if span.SpanContext().IsSampled() {
+		t.Fatal("SKY_TRACE_HONOR_REMOTE_PARENT=1 alone made a remote traceparent decide sampling; it is code only")
+	}
+}
+
+// The code opt-in (Sky.Config.withTelemetryTrustRemoteSampling) restores
+// parent-based inheritance for a trusted head-sampling gateway.
+func TestSampler_CodeOptInHonoursRemoteParent(t *testing.T) {
+	SetTrustRemoteParentSampling(true)
+	t.Cleanup(func() { SetTrustRemoteParentSampling(false) })
+	span := startWith(t, skySampler(0), remoteParentCtx(true))
 	if !span.SpanContext().IsSampled() {
-		t.Fatal("SKY_TRACE_HONOR_REMOTE_PARENT=1 must restore parent-based inheritance for trusted gateways")
+		t.Fatal("withTelemetryTrustRemoteSampling must restore parent-based inheritance for trusted gateways")
 	}
 }

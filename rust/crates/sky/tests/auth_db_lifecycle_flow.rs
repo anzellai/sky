@@ -148,7 +148,7 @@ verifyOk r =
             False
 
 
-loginSucceeds : Db -> String -> String -> Task Error Bool
+loginSucceeds : Db -> String -> Secret -> Task Error Bool
 loginSucceeds db email pw =
     Auth.login db email pw
         |> Task.map (\_ -> True)
@@ -170,12 +170,12 @@ tokenChecks uid =
                             |> Task.andThen
                                 (\_ ->
                                     check "token_verified_with_correct_secret"
-                                        (verifyOk (Auth.verifyTokenWithAlgorithm (Jwt.hs256 secret) now tok))
+                                        (verifyOk (Auth.verifyTokenWithAlgorithm (Jwt.hs256 secret) now (Secret.fromString tok)))
                                 )
                             |> Task.andThen
                                 (\_ ->
                                     check "token_rejected_with_wrong_secret"
-                                        (not (verifyOk (Auth.verifyTokenWithAlgorithm (Jwt.hs256 wrongSecret) now tok)))
+                                        (not (verifyOk (Auth.verifyTokenWithAlgorithm (Jwt.hs256 wrongSecret) now (Secret.fromString tok))))
                                 )
 
                     Err _ ->
@@ -185,9 +185,9 @@ tokenChecks uid =
 
 runChecks : Db -> Int -> Int -> Task Error ()
 runChecks db adminId memberId =
-    loginSucceeds db "admin@example.com" "correct-horse-battery-staple"
+    loginSucceeds db "admin@example.com" (Secret.unsafeFromString "correct-horse-battery-staple")
         |> Task.andThen (\ok -> check "login_correct_password_granted" ok)
-        |> Task.andThen (\_ -> loginSucceeds db "admin@example.com" "wrong-password")
+        |> Task.andThen (\_ -> loginSucceeds db "admin@example.com" (Secret.unsafeFromString "wrong-password"))
         |> Task.andThen (\ok -> check "login_wrong_password_denied" (not ok))
         |> Task.andThen (\_ -> roleOf db memberId)
         |> Task.andThen (\r -> check "member_default_role_denied_admin_action" (not (isAllowed (adminOnly r))))
@@ -207,7 +207,7 @@ runChecks db adminId memberId =
         |> Task.andThen (\_ -> Auth.disableUser db (String.fromInt adminId))
         |> Task.andThen (\_ -> Auth.isDisabled db (String.fromInt adminId))
         |> Task.andThen (\dis -> check "isDisabled_true_after_disableUser" dis)
-        |> Task.andThen (\_ -> loginSucceeds db "admin@example.com" "correct-horse-battery-staple")
+        |> Task.andThen (\_ -> loginSucceeds db "admin@example.com" (Secret.unsafeFromString "correct-horse-battery-staple"))
         |> Task.andThen (\ok -> check "disabled_user_login_denied" (not ok))
         |> Task.andThen (\_ -> Auth.userAccessState db (String.fromInt adminId) 1)
         |> Task.andThen (\st -> check "access_state_disabled" (st == Auth.Disabled))
@@ -226,10 +226,10 @@ main =
     Db.connect ()
         |> Task.andThen
             (\db ->
-                Auth.register db "admin@example.com" "correct-horse-battery-staple"
+                Auth.register db "admin@example.com" (Secret.unsafeFromString "correct-horse-battery-staple")
                     |> Task.andThen
                         (\adminId ->
-                            Auth.register db "member@example.com" "another-solid-passphrase"
+                            Auth.register db "member@example.com" (Secret.unsafeFromString "another-solid-passphrase")
                                 |> Task.andThen (\memberId -> runChecks db adminId memberId)
                         )
             )

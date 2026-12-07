@@ -277,15 +277,13 @@ type skyRec struct {
 }
 type submitV struct{ V0 skyRec }
 
-// The typed codegen wraps the constructor as func(any) any narrowing its
-// argument; the record type is probed from the Msg, so "42" decodes as the
-// Int 42 and a non-Int is an error — never the zero the narrowing of a
-// string map would produce.
-func TestTuiForm_AnyTypedHandlerDecodesIntoProbedRecord(t *testing.T) {
-	handler := func(p any) any {
-		r, _ := p.(skyRec) // what rt.Coerce of a string map would zero-fill
-		return submitV{V0: r}
-	}
+// The typed codegen wraps the constructor as func(any) any whose body narrows
+// its argument with rt.Coerce[Rec] (strict since v0.33.0 P13: a missing key or
+// a string where an Int goes is refused). The form fields go in as FormFields,
+// which that narrowing decodes with the shared form decoder, as on Sky.Live:
+// "42" is the Int 42 and a non-Int is a form error, never a panic or a zero.
+func TestTuiForm_AnyTypedHandlerDecodesIntoTheRecord(t *testing.T) {
+	handler := func(p any) any { return submitV{V0: Coerce[skyRec](p)} }
 	msg, err := tuiDecodeFormSubmit(handler, map[string]string{"email": "a@b", "age": "42"})
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +293,9 @@ func TestTuiForm_AnyTypedHandlerDecodesIntoProbedRecord(t *testing.T) {
 	}
 	if _, err := tuiDecodeFormSubmit(handler, map[string]string{"email": "a@b", "age": "x"}); err == nil {
 		t.Fatalf("age \"x\" decoded without an error")
+	}
+	if _, err := tuiDecodeFormSubmit(handler, map[string]string{"email": "a@b"}); err == nil {
+		t.Fatalf("a missing Int field decoded without an error")
 	}
 }
 

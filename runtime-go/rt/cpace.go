@@ -219,6 +219,7 @@ func (st CpaceState) finish(msgB []byte) ([]byte, error) {
 }
 
 func cpaceScalar() ([]byte, error) {
+	StackGuard()
 	r := Kx_generate(nil).(func() any)().(SkyResult[any, any])
 	if r.Tag != 0 {
 		return nil, errors.New("could not draw a scalar")

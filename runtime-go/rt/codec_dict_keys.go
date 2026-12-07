@@ -38,7 +38,7 @@ func Codec_floatKeyText(v any) any {
 			return dictFloatKeyText(f)
 		}
 	}
-	b, err := json.Marshal(raw)
+	b, err := json.Marshal(stackShallow(raw))
 	if err != nil {
 		return "null"
 	}

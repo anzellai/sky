@@ -1,0 +1,82 @@
+module Crypto.CryptoPolicyTest exposing (tests)
+
+-- Sky.Core.Crypto naming and MAC checks (v0.33.0): legacySha1 / legacyMd5
+-- are the honest names (sha1 / md5 stay as deprecated aliases), and
+-- hmacSha256Verify compares a MAC in constant time.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.Crypto as Crypto
+import Sky.Test as Test exposing (Test)
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Crypto legacy hashes"
+          [ Test.test
+                "legacySha1 is SHA-1"
+                (\_ ->
+                    Test.equal
+                        "a9993e364706816aba3e25717850c26c9cd0d89d"
+                        (Crypto.legacySha1 "abc"))
+          , Test.test
+                "legacyMd5 is MD5"
+                (\_ ->
+                    Test.equal
+                        "900150983cd24fb0d6963f7d28e17f72"
+                        (Crypto.legacyMd5 "abc"))
+          , Test.test
+                "sha1 is still SHA-1 (deprecated alias)"
+                (\_ -> Test.equal (Crypto.legacySha1 "abc") (Crypto.sha1 "abc"))
+          , Test.test
+                "md5 is still MD5 (deprecated alias)"
+                (\_ -> Test.equal (Crypto.legacyMd5 "abc") (Crypto.md5 "abc"))
+          ]
+    , Test.suite
+          "Crypto hmacSha256Verify"
+          [ Test.test
+                "the right MAC verifies"
+                (\_ ->
+                    Test.isTrue
+                        (Crypto.hmacSha256Verify
+                            "key"
+                            "message"
+                            (Crypto.hmacSha256 "key" "message")))
+          , Test.test
+                "an upper-case hex MAC verifies"
+                (\_ ->
+                    Test.isTrue
+                        (Crypto.hmacSha256Verify
+                            "key"
+                            "message"
+                            (String.toUpper (Crypto.hmacSha256 "key" "message"))))
+          , Test.test
+                "a MAC under another key is refused"
+                (\_ ->
+                    Test.isFalse
+                        (Crypto.hmacSha256Verify
+                            "key"
+                            "message"
+                            (Crypto.hmacSha256 "other" "message")))
+          , Test.test
+                "a MAC of another message is refused"
+                (\_ ->
+                    Test.isFalse
+                        (Crypto.hmacSha256Verify
+                            "key"
+                            "message"
+                            (Crypto.hmacSha256 "key" "messagf")))
+          , Test.test
+                "a truncated MAC is refused"
+                (\_ ->
+                    Test.isFalse
+                        (Crypto.hmacSha256Verify
+                            "key"
+                            "message"
+                            (String.left 63 (Crypto.hmacSha256 "key" "message"))))
+          , Test.test
+                "an empty MAC is refused"
+                (\_ -> Test.isFalse (Crypto.hmacSha256Verify "key" "message" ""))
+          ]
+    ]

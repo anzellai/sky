@@ -133,6 +133,7 @@ var procEnvLookup = procEnvValue
 // form newProcTreeCookie makes (32 lowercase hex digits) is a torn read, not
 // another cookie, so it is procEnvUnsure.
 func procCookieOf(pid int) (string, procEnvState) {
+	StackGuard()
 	v, st := procEnvLookup(pid, procTreeCookieEnv)
 	if st != procEnvFound {
 		return "", st
@@ -167,6 +168,7 @@ func newProcTreeCookie() string {
 // procTreeSweepNow ends every descendant of the roots (and the roots). See
 // the file comment for the rules.
 func procTreeSweepNow(roots []procTreeRoot) {
+	StackGuard()
 	if len(roots) == 0 {
 		return
 	}
@@ -361,6 +363,7 @@ func procSweep(root procTreeRoot) {
 }
 
 func procSweepLoop() {
+	defer recoverGoroutine("process tree sweep")
 	// A short gather window, so the shutdowns one App.stop or one exit drain
 	// starts together land in the same sweep.
 	time.Sleep(5 * time.Millisecond)

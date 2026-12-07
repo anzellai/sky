@@ -73,7 +73,7 @@ Future (v0.17+): UI for editing rules; for v0.16.5, edit YAML + SIGHUP the hub.
 
 ## RBAC
 
-Goal: in multi-tenant deploys (SkyDeploy hosting customer hubs), each user sees only their data.
+Goal: in multi-tenant deploys (a private deploy platform hosting customer hubs), each user sees only their data.
 
 ### Identity → Role → Permission model
 
@@ -112,7 +112,7 @@ mappings:
   - if: { claim: "role", value: "ops" }
     role: ops-on-call
 
-  - if: { email_domain: "settleby.com" }       # internal users
+  - if: { email_domain: "example.com" }       # internal users
     role: admin
 ```
 
@@ -177,7 +177,7 @@ Recovery from disaster:
 5. Apps reconnect to the new hub — telemetry flow resumes
 6. Recovery RPO: ~1 minute hot, ~24 hours warm (typically)
 
-Existing pattern in SkyDeploy (Phase 3d in CLAUDE.md); v0.16.5 generalises to the hub.
+Existing pattern in a private deploy platform (Phase 3d in CLAUDE.md); v0.16.5 generalises to the hub.
 
 ## Query keyword filters (v0.16.5)
 
@@ -237,7 +237,7 @@ v0.16.x stays single-VM. Sharding the hub across multiple instances (by `service
 | 2 | Retention config — replace hardcoded defaults with YAML-driven. Per-service overrides. |
 | 3 | Litestream integration for hot store. DuckDB scheduled snapshot for warm. Restore CLI command (`sky console restore`). |
 | 4 | Keyword query DSL — tokenizer + SQL builder. Hook into hub UI's filter inputs. |
-| 5 | Self-observability — hub pushes own metrics to itself. Polish. End-to-end validation on sky-lang.org + skydeploy + partner-app. |
+| 5 | Self-observability — hub pushes own metrics to itself. Polish. End-to-end validation on sky-lang.org + a private deploy platform + partner-app. |
 
 ## Operational checklist for v0.16.5 hub
 

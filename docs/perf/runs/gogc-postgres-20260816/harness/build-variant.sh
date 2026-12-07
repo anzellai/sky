@@ -10,8 +10,8 @@
 # is why the control compiler was copied aside before any rt edit and verified
 # by symbol grep rather than by timestamp.
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
-WT=/Users/anzel/works/playground/sky-perf-gogc
+BASE=<scratch>/gogc
+WT=<workspace>/sky-perf-gogc
 SKY="$1"; NAME="$2"
 APP="$BASE/src-$NAME"
 PATCH="$WT/docs/perf/runs/forum-rebaseline-20260816/harness/forumbench-Main.sky.patch"

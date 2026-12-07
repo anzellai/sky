@@ -1,0 +1,8 @@
+{
+  "full_name": "anzellai/sky",
+  "security_and_analysis": {
+    "secret_scanning": { "status": "disabled" },
+    "secret_scanning_push_protection": { "status": "disabled" },
+    "dependabot_security_updates": { "status": "enabled" }
+  }
+}

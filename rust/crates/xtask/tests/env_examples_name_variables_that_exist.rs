@@ -76,7 +76,9 @@ fn repo_root() -> PathBuf {
 // 18 -> 26: examples/74-ai-cloud/.env.test sets the emulator's host, the
 // Vertex and Cloud Run targets' placeholders and the support slot's URL and
 // key (v0.28.0 phase 4), measured by this test.
-const EXPECTED_ASSIGNMENTS: usize = 26;
+// 26 -> 25: examples/13-skyshop/.env.example no longer sets SKY_LIVE_TTL,
+// which may now only shorten the code value (v0.33.0).
+const EXPECTED_ASSIGNMENTS: usize = 25;
 
 /// Names that legitimately appear in a `.env` while nothing in `runtime-go/`,
 /// `rust/` or the project's own Sky source reads them. Each needs a reason,

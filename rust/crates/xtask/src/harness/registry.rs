@@ -346,6 +346,18 @@ pub static GATES: &[Gate] = &[
                 from: "add 1 2 3",
                 to: "add 1 2",
             },
+        }, Mutation {
+            // v0.33.0: the head-only check counted a tuple head as covering,
+            // so `( True, _ ) | ( _, True )` passed. Restore that in the
+            // usefulness engine; the `case_*.sky` tuple fixtures go unrejected.
+            id: "reject.tuple-covers",
+            description: "lower every tuple pattern to a wildcard in the usefulness \
+                          engine; the rejected-count assertion must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "rust/crates/ty/src/usefulness.rs",
+                from: "            Pattern::Tuple(xs) => Pat::Con {",
+                to: "            Pattern::Tuple(_) => Pat::Wild,\n            #[allow(unreachable_patterns)]\n            Pattern::Tuple(xs) => Pat::Con {",
+            },
         }]),
         body: bodies::reject,
     },
@@ -512,6 +524,167 @@ pub static GATES: &[Gate] = &[
         ]),
         body: bodies::spa_diff_fuzz,
     },
+    // v0.33.0 P15b: the ill-typed generator. Each welltyped program and one
+    // by-construction ill-typed mutation of it; the program must be accepted
+    // and the mutant rejected with the class's code (`crate::illtyped`).
+    Gate {
+        name: "illtyped",
+        tier: Tier::T1,
+        platforms: ALL_PLATFORMS,
+        budget_s: 900,
+        expected: bodies::ILLTYPED_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "ill-typed generator: each generated program accepted, its mutant rejected with the expected code",
+        mutations: Mutations::new(&[Mutation {
+            id: "illtyped.int-is-string",
+            description: "make the checker unify the nominal types Int and String; the \
+                          wrong-literal and wrong-ctor-arg mutants are then accepted, so \
+                          the rejection assertion must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "rust/crates/ty/src/unify.rs",
+                    from: "if crate::nominal::same(n1.as_str(), n2.as_str()) && a1.len() == a2.len() {",
+                    to: "if (crate::nominal::same(n1.as_str(), n2.as_str()) || [n1.as_str(), n2.as_str()].iter().all(|n| [\"Int\", \"String\"].iter().any(|t| n == t || n.ends_with(&format!(\".{t}\"))))) && a1.len() == a2.len() {",
+                },
+        }]),
+        body: bodies::illtyped,
+    },
+    Gate {
+        name: "illtyped-deep",
+        tier: Tier::T3,
+        platforms: ALL_PLATFORMS,
+        budget_s: 3600,
+        expected: bodies::ILLTYPED_DEEP_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "ill-typed generator, 1400 programs (nightly and release)",
+        mutations: Mutations::new(&[Mutation {
+            id: "illtyped-deep.int-is-string",
+            description: "make the checker unify the nominal types Int and String; the \
+                          wrong-literal and wrong-ctor-arg mutants are then accepted, so \
+                          the rejection assertion must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "rust/crates/ty/src/unify.rs",
+                    from: "if crate::nominal::same(n1.as_str(), n2.as_str()) && a1.len() == a2.len() {",
+                    to: "if (crate::nominal::same(n1.as_str(), n2.as_str()) || [n1.as_str(), n2.as_str()].iter().all(|n| [\"Int\", \"String\"].iter().any(|t| n == t || n.ends_with(&format!(\".{t}\"))))) && a1.len() == a2.len() {",
+                },
+        }]),
+        body: bodies::illtyped_deep,
+    },
+    // v0.33.0 P16: the partial reference oracle for the pure core
+    // (`crate::oracle`, docs/tooling/oracle.md). A small-step HIR evaluator
+    // states each in-subset program's value or classified failure; the gate
+    // builds the same module with the compiler and runs the Go.
+    Gate {
+        name: "oracle",
+        tier: Tier::T1,
+        platforms: UNIX,
+        budget_s: 900,
+        expected: bodies::ORACLE_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "partial reference oracle: the HIR evaluator and the compiled Go agree on every in-subset program",
+        mutations: Mutations::new(&[Mutation {
+            id: "oracle.flip-add",
+            description: "turn the first checked Int + (rt.AddInt) of fixture add's emitted Go \
+                          into a - (rt.SubInt) and rebuild it; the compiled program prints 38 \
+                          where the oracle says 42, so the comparison must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "rust/crates/xtask/src/oracle/mod.rs",
+                from: "const FLIP_ADD_IN_EMITTED_GO: bool = false;",
+                to: "const FLIP_ADD_IN_EMITTED_GO: bool = true;",
+            },
+        }]),
+        body: bodies::oracle,
+    },
+    Gate {
+        name: "oracle-deep",
+        tier: Tier::T3,
+        platforms: UNIX,
+        budget_s: 2400,
+        expected: bodies::ORACLE_DEEP_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "partial reference oracle, 3000 generated programs and 450 corpus cases (nightly and release)",
+        mutations: Mutations::new(&[Mutation {
+            id: "oracle-deep.flip-add",
+            description: "turn the first checked Int + (rt.AddInt) of fixture add's emitted Go \
+                          into a - (rt.SubInt) and rebuild it; the compiled program prints 38 \
+                          where the oracle says 42, so the comparison must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "rust/crates/xtask/src/oracle/mod.rs",
+                from: "const FLIP_ADD_IN_EMITTED_GO: bool = false;",
+                to: "const FLIP_ADD_IN_EMITTED_GO: bool = true;",
+            },
+        }]),
+        body: bodies::oracle_deep,
+    },
+    // v0.33.0 P15b: forged RPCs against the built Sky.Spa backend.
+    Gate {
+        name: "spa-forge",
+        tier: Tier::T1,
+        platforms: UNIX,
+        budget_s: 1200,
+        expected: bodies::SPA_FORGE_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "sky fuzz --forge: forged read-sets from signed-out and low-privilege sessions on every /_rpc route",
+        mutations: Mutations::new(&[
+            Mutation {
+                id: "spa-forge.guard-dropped",
+                description: "make spa-forge-guard's guard let every non-admin Msg through \
+                              (v0.33.0 P3); the app marks AddNote as refused for a signed-out \
+                              caller, AddNote then reaches the database for one, so the forge \
+                              must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "rust/crates/sky/tests/fixtures/spa-forge-guard/src/Main.sky",
+                    from: "        _ ->\n            signedIn model",
+                    to: "        _ ->\n            Ok ()",
+                },
+            },
+            Mutation {
+                id: "spa-forge.tag-mac-ignored",
+                description: "make the Sky.Spa signed-value check accept any tag of the right \
+                              source (v0.33.0 P1); a forged value under a valid tag then passes \
+                              on spa-signed-forge, so the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "runtime-go/rt/spa_trust.go",
+                    from: "\t\t\tif hmac.Equal(want[:], t.mac[:]) {",
+                    to: "\t\t\tif true || hmac.Equal(want[:], t.mac[:]) {",
+                },
+            },
+            Mutation {
+                id: "spa-forge.witness-ignored",
+                description: "make the Sky.Spa signed-value check read a Msg argument sent with \
+                              no membership witness as a member of init's list (v0.33.0 P2): \
+                              spa-idor's Delete of an id in no element of its list then runs on \
+                              a fresh page, so the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "runtime-go/rt/spa_trust.go",
+                    from: "\t\te := spaCheckEntry{id: uint16(id), overCap: f[1] == spaWitnessOverCap}\n",
+                    to: "\t\te := spaCheckEntry{id: uint16(id), overCap: f[1] == spaWitnessOverCap}\n\t\tif len(f) > 2 && f[1] == \"-\" {\n\t\t\tf[1] = f[2]\n\t\t}\n",
+                },
+            },
+            Mutation {
+                id: "spa-forge.unsent-msg-allowed",
+                description: "make the backend answer a server Msg nothing in the app builds \
+                              with 200 instead of refusing it (v0.33.0 P2); spa-idor's Wipe \
+                              then answers, so the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "runtime-go/rt/spa_trust.go",
+                    from: "return spaRefusal(400, \"spa_unsent\"",
+                    to: "return spaRefusal(200, \"spa_unsent\"",
+                },
+            },
+            Mutation {
+                id: "spa-forge.literal-set-ignored",
+                description: "make the literal-set check accept any value (v0.33.0 P2); \
+                              spa-idor's Pick of a page the view never offers then runs, \
+                              so the forge must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "runtime-go/rt/spa_trust.go",
+                    from: "\tok, _ := member.(bool)\n",
+                    to: "\tok, _ := member.(bool)\n\tok = true\n",
+                },
+            },
+        ]),
+        body: bodies::spa_forge,
+    },
     // ---- Layer 1: the combinatorial corpus (v2 §3) -------------------------
     Gate {
         name: "shared-world",
@@ -585,9 +758,10 @@ pub static GATES: &[Gate] = &[
                 // and the v0.30.0 breaker surface (+2 cases, 894 → 896),
                 // and the v0.31.0 i18n surface (+2 cases, 896 → 898),
                 // and the v0.32.0 let_bind stratum and bind-line defects
-                // (+150 cases, 898 → 1048).
-                from: "n_min = 1048",
-                to: "n_min = 1049",
+                // (+150 cases, 898 → 1048), and the v0.33.0 X-Wing hybrid KEM
+                // surface (+2 cases, 1048 → 1050).
+                from: "n_min = 1050",
+                to: "n_min = 1051",
             },
         }]),
         body: bodies::corpus_manifest,
@@ -1397,6 +1571,83 @@ pub static GATES: &[Gate] = &[
         }]),
         body: bodies::periodic_loops_recover_per_cycle,
     },
+    // ---- v0.33.0 C4: the runtime's stack guards are complete --------------
+    Gate {
+        name: "runtime-stack-guards",
+        tier: Tier::T1,
+        platforms: ALL_PLATFORMS,
+        // About 30 s warm (four targets type-checked in parallel, one -S
+        // compile for the frame sizes); the ceiling is for a cold `go list
+        // -export` of the runtime's dependencies.
+        budget_s: 900,
+        expected: bodies::STACK_GUARD_LINT_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "every runtime function that can take part in a recursion opens with a stack guard, every unbounded stdlib walk checks its value's depth, and no runtime frame passes 64 KiB",
+        // Removing the guard of the view renderer is the shipped defect's
+        // shape: a deep view stopped the process with a Go stack overflow.
+        mutations: Mutations::new(&[Mutation {
+            id: "runtime-stack-guards.unguarded-view-render",
+            description: "remove the stack guard of renderVNodeInto, the recursive \
+                          view renderer: a 10M-deep view then overflows the Go stack, \
+                          and the lint must name the function",
+            kind: MutationKind::ReplaceOnce {
+                path: "runtime-go/rt/live_core.go",
+                from: "func renderVNodeInto(sb *strings.Builder, n VNode, handlers map[string]any) {\n\tStackGuard()\n",
+                to: "func renderVNodeInto(sb *strings.Builder, n VNode, handlers map[string]any) {\n",
+            },
+        }]),
+        body: bodies::stack_guard_lint,
+    },
+    // ---- v0.33.0 P15a1: the untrusted-input decoder fuzz targets ----------
+    Gate {
+        name: "fuzz-decoder-seeds",
+        tier: Tier::T1,
+        platforms: ALL_PLATFORMS,
+        // The seeds run in under a minute; the ceiling is for a cold `go test`
+        // compile of `rt`.
+        budget_s: 900,
+        expected: bodies::FUZZ_DECODER_SEEDS_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "every decoder of untrusted input answers (Ok or Err, never a panic) on its fuzz seeds and every crash input found before",
+        mutations: Mutations::new(&[Mutation {
+            id: "fuzz-seeds.build-the-canary-decoder",
+            description: "build the canary decoder (rt/fuzz_canary_test.go) into the \
+                          ordinary test run by inverting its build tag: its seed `SKY!` \
+                          indexes past a slice, and a gate that stays green with it is \
+                          not running the fuzz targets",
+            kind: MutationKind::ReplaceOnce {
+                path: "runtime-go/rt/fuzz_canary_test.go",
+                from: "//go:build skyfuzzcanary\n",
+                to: "//go:build !skyfuzzcanary\n",
+            },
+        }]),
+        body: bodies::fuzz_decoder_seeds,
+    },
+    // ---- v0.33.0 P13: strict runtime narrowing at the floor (doc 14 §9.9) ----
+    Gate {
+        name: "strict-runtime-narrowing",
+        tier: Tier::T1,
+        platforms: ALL_PLATFORMS,
+        // The subtests run in well under a second; the ceiling is for a cold
+        // `go test` compile of `rt`.
+        budget_s: 600,
+        expected: bodies::STRICT_NARROWING_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "the runtime narrowers refuse a value that does not fit its slot (a classified CoerceFailure naming the field), and a missing Maybe field is Nothing",
+        mutations: Mutations::new(&[Mutation {
+            id: "strict-narrowing.missing-maybe-field-left-at-zero",
+            description: "restore the old `continue` on a missing Maybe field in the \
+                          record rebuild, so the field stays the zero SkyMaybe (`Just` of \
+                          the zero value) and an absent optional field reads as present; \
+                          the Maybe-is-Nothing subtest must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "runtime-go/rt/rt.go",
+                from: "\t\t\t\tout.Field(i).Set(nothingValue(fld.Type))\n\t\t\t\tcontinue",
+                to: "\t\t\t\tcontinue",
+            },
+        }]),
+        body: bodies::strict_runtime_narrowing,
+    },
     // ---- Std.Ai.Train: a relaunched trainer resumes from the newest
     // verified checkpoint ---------------------------------------------------
     Gate {
@@ -1573,6 +1824,26 @@ pub static GATES: &[Gate] = &[
             },
         }]),
         body: bodies::spa_wasm_server_only,
+    },
+    Gate {
+        name: "xwing-vectors",
+        tier: Tier::T1,
+        platforms: UNIX,
+        budget_s: 180,
+        expected: bodies::XWING_VECTORS_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "Std.Crypto.Kx.Hybrid matches the X-Wing draft's vectors byte for byte",
+        mutations: Mutations::new(&[Mutation {
+            id: "xwing-vectors.swap-the-combiner-inputs",
+            description: "hash the X25519 shared secret before the ML-KEM one in the \
+                          X-Wing combiner; every shared-secret assertion must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "runtime-go/rt/crypto_xwing.go",
+                from: "\t_, _ = h.Write(ssM)\n\t_, _ = h.Write(ssX)\n",
+                to: "\t_, _ = h.Write(ssX)\n\t_, _ = h.Write(ssM)\n",
+            },
+        }]),
+        body: bodies::xwing_vectors,
     },
     Gate {
         name: "ai-device-blob-allowlist",
@@ -1940,6 +2211,32 @@ pub static GATES: &[Gate] = &[
             },
         }]),
         body: bodies::kernel_members,
+    },
+    Gate {
+        name: "kernel-shape",
+        tier: Tier::T1,
+        // Runs `go test` on the runtime package with a generated test.
+        platforms: UNIX,
+        budget_s: 900,
+        expected: bodies::KERNEL_SHAPE_EXPECTED,
+        expect: Expect::Falsifiable,
+        summary: "every stdlib kernel returns the shape its Sky annotation says, and each \
+                  typed twin's Go result is the annotation's Go type",
+        // The defect the gate exists to catch: an annotation that disagrees
+        // with the runtime. `String.length` annotated `String -> String`
+        // returns a Go int, and its typed twin `rt.String_lengthT` returns
+        // `int`, so both halves of the gate must go red.
+        mutations: Mutations::new(&[Mutation {
+            id: "kernel-shape.flip-string-length",
+            description: "annotate `String.length` as `String -> String`; the runtime \
+                          returns an Int, so the call check and the twin check must go red",
+            kind: MutationKind::ReplaceOnce {
+                path: "sky-stdlib/Sky/Core/String.sky",
+                from: "length : String -> Int\n",
+                to: "length : String -> String\n",
+            },
+        }]),
+        body: bodies::kernel_shape,
     },
     Gate {
         name: "config-matrix",

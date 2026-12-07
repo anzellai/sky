@@ -249,7 +249,7 @@ rather than trusted from the driver.
 | | |
 |---|---|
 | Commit | `573ae3e2` on `feat/embedded-postgres`, worktree branch `perf/gomaxprocs-sweep` |
-| App box | `skygmp-app` — **e2-standard-8**, us-central1-a, project `settleby` |
+| App box | `skygmp-app` — **e2-standard-8**, us-central1-a, project `<gcp-project>` |
 | Generator box | `skygmp-gen` — **e2-standard-8**, same zone, internal IP |
 | Both | created with `--max-run-duration=4h --instance-termination-action=DELETE` **at creation**, verified by `describe` (`maxRunDuration: 14400s`), and **both confirmed deleted** at teardown |
 | CPU | **AMD EPYC 7B12** — 4 cores / 8 threads, 1 NUMA node, `cpu.max` **absent** (no cgroup quota) |

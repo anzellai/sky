@@ -7,7 +7,7 @@
 # arm that established fewer sessions than it requested measured a different
 # workload and is marked invalid rather than quietly averaged in.
 set -u
-MB=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gcdef
+MB=<scratch>/gcdef
 OUT="$MB/results.tsv"
 
 printf 'tag\tsessions\tgogc\tgomemlimit\twin_peak_rss_kb\tpg_peak_kb\ttput\testab\terr\tpatch\tload1\tgc_banner\tvalid\tverdict\n' >| "$OUT"

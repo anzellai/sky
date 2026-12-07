@@ -6,11 +6,11 @@
 # (no cgo in this app), so the ONLY thing that differs from a native build on
 # the box is the Go toolchain's target, which is the point.
 set -euo pipefail
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
-WT=/Users/anzel/works/playground/sky-bench-x86
+BASE=<scratch>/x86bench
+WT=<workspace>/sky-bench-x86
 SKY="$WT/rust/target/release/sky"
 APP="$BASE/forumbench"
-PATCH=/Users/anzel/works/playground/sky/docs/perf/runs/forum-rebaseline-20260816/harness/forumbench-Main.sky.patch
+PATCH=<repo>/docs/perf/runs/forum-rebaseline-20260816/harness/forumbench-Main.sky.patch
 
 source "$WT/scripts/lib/with-timeout.sh"
 

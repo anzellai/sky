@@ -15,7 +15,10 @@ If you upgrade Sky and your existing project stops compiling with
 ```
 
 on a call to `Auth.signToken`, `Auth.verifyToken`, `Auth.signSlidingToken`, or
-`Jwt.hs256`, this page is the fix.
+`Jwt.hs256`, this page is the fix. Since v0.33.0 the same error can come from a
+call that takes a password or a token to verify: `Auth.register`,
+`Auth.login`, `Auth.hashPassword`, `Auth.verifyPassword`, `Jwt.decode`,
+`Middleware.withBasicAuth`, or a `Std.Email` provider.
 
 ## What changed
 
@@ -30,6 +33,35 @@ on a call to `Auth.signToken`, `Auth.verifyToken`, `Auth.signSlidingToken`, or
 | `Crypto.aesGcmEncrypt`/`Decrypt`, `chacha20*` | `String -> String -> …` | `Secret -> String -> …` (key) |
 | `Crypto.aesKeyFromPassword`/`chachaKeyFromPassword` | `String -> String -> String` | `Secret -> String -> Secret` |
 | `Std.Cli.readPassword` | `() -> Task Error String` | `() -> Task Error Secret` |
+| `Std.Auth.register` / `login` (v0.33.0) | `Db -> String -> String -> Task Error Int` | `Db -> String -> Secret -> Task Error Int` (the password) |
+| `Std.Auth.loginWith` (v0.33.0) | `LoginOptions -> Db -> String -> String -> Task Error Int` | `LoginOptions -> Db -> String -> Secret -> Task Error Int` |
+| `Std.Auth.hashPassword` (v0.33.0) | `String -> Result Error String` | `Secret -> Result Error String` |
+| `Std.Auth.hashPasswordCost` (v0.33.0) | `String -> Int -> Result Error String` | `Secret -> Int -> Result Error String` |
+| `Std.Auth.hashPasswordWith` (v0.33.0) | `PasswordHasher -> String -> Result Error String` | `PasswordHasher -> Secret -> Result Error String` |
+| `Std.Auth.verifyPassword` (v0.33.0) | `String -> String -> Result Error Bool` | `Secret -> String -> Result Error Bool` (the stored hash stays a `String`) |
+| `Std.Auth.passwordStrength` (v0.33.0) | `String -> Result Error String` | `Secret -> Result Error String` |
+| `Std.Auth.verifyToken` (v0.33.0) | `Secret -> String -> Result Error Value` | `Secret -> Secret -> Result Error Value` (the token) |
+| `Std.Auth.verifyTokenWith` (v0.33.0) | `{…} -> Secret -> String -> Result Error Value` | `{…} -> Secret -> Secret -> Result Error Value` |
+| `Std.Auth.verifyTokenWithAlgorithm` (v0.33.0) | `Jwt.Algorithm -> Int -> String -> Result Error String` | `Jwt.Algorithm -> Int -> Secret -> Result Error String` |
+| `Std.Auth.setSlidingCookie` (v0.33.0) | `Request -> String -> Response -> Response` | `Request -> Secret -> Response -> Response` |
+| `Sky.Core.Jwt.decode` (v0.33.0) | `Algorithm -> Int -> String -> Result Error String` | `Algorithm -> Int -> Secret -> Result Error String` |
+| `Sky.Core.Jwt.decodeWith` (v0.33.0) | `DecodeOptions -> Algorithm -> Int -> String -> …` | `DecodeOptions -> Algorithm -> Int -> Secret -> …` |
+| `Sky.Http.Middleware.withBasicAuth` (v0.33.0) | `String -> String -> Handler -> Handler` | `String -> Secret -> Handler -> Handler` (the username stays a `String`) |
+| `Std.Email` `Resend` / `SendGrid` (v0.33.0) | `Resend String`, `SendGrid String` | `Resend Secret`, `SendGrid Secret` |
+| `Std.Email` `SesConfig.secret`, `withSesSecret` (v0.33.0) | `String` | `Secret` |
+| `Std.Email` `SmtpConfig.pass`, `withSmtpPass` (v0.33.0) | `String` | `Secret` |
+
+`signToken` and `signSlidingToken` still return the token as a `String`.
+
+**A password or a token from a request (v0.33.0).** Wrap it with
+`Secret.fromString` where it enters the program, in the handler or the server
+arm of `update`. A `Ui.form` submit record field stays a `String`
+(`[E2010]`), so wrap `form.password` there:
+`Auth.login db form.email (Secret.fromString form.password)`.
+`Secret.fromString` with a string literal is a compile error. A test uses
+`Secret.unsafeFromString "literal"`. A session token that you keep in a
+database is stored as its SHA-256 (`Crypto.sha256 (Secret.reveal token)`),
+and you look it up by that digest.
 
 **RSA (`RS256`) splits by direction.** Signing uses the PEM *private* key (a
 secret) → `Jwt.rs256 : Secret -> Algorithm`, passed to `encode`. Verifying uses

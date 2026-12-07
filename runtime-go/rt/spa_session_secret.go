@@ -5,10 +5,14 @@ package rt
 import (
 	crand "crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // Transparent, STATELESS session signing for the Sky.Spa auto-split.
@@ -30,7 +34,7 @@ import (
 // replicas. A horizontally-scaled deployment MUST set it (every replica must
 // verify with the same key). When unset, a single node mints and persists a
 // secret, so a lone VM works with no configuration.
-const spaSessionSecretEnv = "SKY_SPA_SESSION_SECRET"
+const spaSessionSecretEnv = "SKY_SPA_SESSION_SECRET" // #nosec G101 -- a name or a fixture value, not a credential
 
 // The minimum key length Std.Auth enforces (db_auth.go coerceAuthSecret). A
 // shorter operator-supplied secret is refused rather than silently accepted.
@@ -60,8 +64,83 @@ var (
 // generated backend hands it straight to Auth.signToken / verifyToken and never
 // reveals it.
 func Spa_sessionSecret(_ any) any {
-	spaSessionSecretOnce.Do(func() { spaSessionSecretVal = resolveSpaSessionSecret() })
+	StackGuard()
+	spaSessionSecretOnce.Do(func() {
+		spaSessionSecretVal = resolveSpaSessionSecret()
+		spaSessionSecretResolved.Store(true)
+	})
 	return Secret{v: spaSessionSecretVal}
+}
+
+// spaSessionSecretResolved is true once this process resolved the key: it is
+// a Sky.Spa backend.
+var spaSessionSecretResolved atomic.Bool
+
+// verifiedSpaSessionOf is the session id of the request's Sky.Spa token after
+// the signature, expiry and sign-out checks (Spa_verifySession), or "" when
+// the process is not a Sky.Spa backend or the token does not verify. It never
+// resolves the key itself: a request to another kind of app must not mint one.
+func verifiedSpaSessionOf(r *http.Request) string {
+	StackGuard()
+	if r == nil {
+		return ""
+	}
+	secret, ok := verifiedSpaSecret()
+	if !ok {
+		return ""
+	}
+	tok, _ := spaEffectiveToken(secret, requestCookieMap(r))
+	if tok == "" {
+		return ""
+	}
+	claims, ok := okClaims(Spa_verifySession(secret, tok))
+	if !ok {
+		return ""
+	}
+	return claimString(claims, "sid")
+}
+
+// verifiedSpaSecret is the key verifiedSpaSessionOf checks with, once this
+// process is a Sky.Spa backend. A variable so tests can give their own key.
+var verifiedSpaSecret = func() (any, bool) {
+	if !spaSessionSecretResolved.Load() {
+		return nil, false
+	}
+	return Spa_sessionSecret(nil), true
+}
+
+// spaDevKeyRefusal is the reason a development key may not be used, or nil.
+// A process with no ENV at all that listens off this machine (SKY_HOST=0.0.0.0,
+// a LAN address) is not a development run anyone can vouch for: a key minted
+// there signs sessions every visitor on the network relies on, and it is the
+// key an image built on a laptop carries. Such a process must either say what
+// it is (ENV) or set SKY_SPA_SESSION_SECRET.
+func spaDevKeyRefusal(production, envNamed bool, bindHost string) error {
+	if production || envNamed || isLoopbackBindHost(bindHost) {
+		return nil
+	}
+	shown := bindHost
+	if shown == "" {
+		shown = "all interfaces"
+	}
+	return fmt.Errorf("refusing to sign Sky.Spa sessions with a development key: ENV is not set and the server "+
+		"listens off this machine (%s). Set ENV=production and %s (32 bytes or more) for a deployment, "+
+		"or ENV=development for a development run; see docs/migration/v0.33.md#spa-dev-key", shown, spaSessionSecretEnv)
+}
+
+// envIsNamed reports whether ENV (or <PREFIX>_ENV) is set at all.
+func envIsNamed() bool {
+	return strings.TrimSpace(os.Getenv("ENV")) != "" || strings.TrimSpace(skyGetenv("ENV")) != ""
+}
+
+// spaIntendedBindHost is the interface the server binds: the recorded bind
+// when a listener has started, else the one resolveBindHost will choose.
+func spaIntendedBindHost() string {
+	if host, ok := servingBindHost(); ok {
+		return host
+	}
+	host, _ := resolveBindHost()
+	return host
 }
 
 func resolveSpaSessionSecret() string {
@@ -91,6 +170,11 @@ func resolveSpaSessionSecret() string {
 	// renames anything.
 	dir := spaSecretDataDir()
 	prod := productionFromEnv()
+	if err := spaDevKeyRefusal(prod, envIsNamed(), spaIntendedBindHost()); err != nil {
+		// Classified as a startup error by the top-level recover, like the
+		// short-secret refusal above.
+		panic(err.Error())
+	}
 	legacyPath := filepath.Join(dir, "spa-session-secret")
 	path := legacyPath
 	if !prod {
@@ -104,7 +188,7 @@ func resolveSpaSessionSecret() string {
 			}
 		}
 	}
-	if b, err := os.ReadFile(path); err == nil && len(b) >= spaSessionSecretMinBytes {
+	if b, err := os.ReadFile(path); err == nil && len(b) >= spaSessionSecretMinBytes { // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
 		return string(b)
 	}
 	raw := make([]byte, 32)

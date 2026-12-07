@@ -42,14 +42,14 @@ type alias User =
     , email : String
     , passwordHash : String
     , verified : Int
-    , verificationToken : String
+    , verificationTokenHash : String
     , createdAt : String
     }
 
 type alias Session =
     { id : Int
     , userId : Int
-    , token : String
+    , tokenHash : String
     , createdAt : String
     }
 
@@ -73,7 +73,7 @@ userStore =
             , email = ""
             , passwordHash = ""
             , verified = 0
-            , verificationToken = ""
+            , verificationTokenHash = ""
             , createdAt = ""
             })
         |> Store.serial "id"
@@ -86,9 +86,9 @@ sessionStore : Store Session
 sessionStore =
     Store.fromCodec
         "sessions"
-        (Codec.auto { id = 0, userId = 0, token = "", createdAt = "" })
+        (Codec.auto { id = 0, userId = 0, tokenHash = "", createdAt = "" })
         |> Store.serial "id"
-        |> Store.unique "token"
+        |> Store.unique "tokenHash"
         |> Store.defaultNow "createdAt"
 
 

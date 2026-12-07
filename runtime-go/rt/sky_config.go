@@ -33,6 +33,7 @@ package rt
 import (
 	"fmt"
 	"sky-app/rt/procenv"
+	"sky-app/rt/telemetry"
 	"sort"
 	"strings"
 )
@@ -234,6 +235,25 @@ var configKeyToEnvSuffix = map[string]string{
 	// read through skyGetenv (telemetry_url.go): the query keys telemetry may
 	// keep with their values.
 	"TelemetryQueryKeys": "TELEMETRY_QUERY_KEYS",
+	// TELEMETRY_URL / TELEMETRY_CLIENT_IP widen what telemetry records; like
+	// the query keys they have no sky.toml key and are code only
+	// (configCodeFirst).
+	"TelemetryUrl":      "TELEMETRY_URL",
+	"TelemetryClientIp": "TELEMETRY_CLIENT_IP",
+}
+
+// configCodeFirst names the settings whose weakening value is code only
+// (v0.33.0): CSRF off and what telemetry records. ApplyConfig records the code
+// value even when the operator set the variable, and the reader
+// (csrfOffInCode, telemetryCodeSetting) combines the two: the env may narrow
+// the code value or turn security on, never weaken it. Without this an
+// operator `SKY_CSRF=off` hid `withCsrf False` (CSRF stayed on) and an
+// operator `SKY_TELEMETRY_QUERY_KEYS` hid `withTelemetryQueryKeys`.
+var configCodeFirst = map[string]bool{
+	"Csrf":               true,
+	"TelemetryQueryKeys": true,
+	"TelemetryUrl":       true,
+	"TelemetryClientIp":  true,
 }
 
 // configKeyToLiteralEnv maps a Sky.Config map key to a LITERAL env var name
@@ -273,6 +293,8 @@ var configKeyToBuilder = map[string]string{
 	"Csrf":               "Sky.Config.withCsrf",
 	"LiveBroker":         "Sky.Config.withLiveBroker",
 	"TelemetryQueryKeys": "Sky.Config.withTelemetryQueryKeys",
+	"TelemetryUrl":       "Sky.Config.withTelemetryUrl",
+	"TelemetryClientIp":  "Sky.Config.withTelemetryClientIp",
 }
 
 // legacyMigrationNotices lists the legacy `sky.toml` runtime settings that
@@ -305,6 +327,7 @@ var configKeyToBuilder = map[string]string{
 // Returns nil when nothing legacy is seeded — the common, fully-configured
 // case, and the reason a clean app's startup output is unchanged.
 func legacyMigrationNotices() []string {
+	StackGuard()
 	type notice struct{ env, builder string }
 	var found []notice
 	for key, suffix := range configKeyToEnvSuffix {
@@ -383,6 +406,7 @@ func Config_apply(cfg any) any {
 }
 
 func ApplyConfig(cfg any) {
+	StackGuard()
 	m, ok := cfg.(map[string]any)
 	if !ok || m == nil {
 		// A missing/empty config applies nothing — every setting keeps its
@@ -396,9 +420,22 @@ func ApplyConfig(cfg any) {
 	// already a seeded default, so applyConfigValue clears-and-overrides the seed
 	// while deferring to an operator override.
 	for key, suffix := range configKeyToEnvSuffix {
+		if configCodeFirst[key] {
+			if applyCodeFirstKey(m, key, skyEnvName(suffix)) {
+				changed = true
+			}
+			continue
+		}
 		if applyConfigKey(m, key, skyEnvName(suffix)) {
 			changed = true
 		}
+	}
+	// Sky.Config.withTelemetryTrustRemoteSampling (v0.33.0): code only, with
+	// no env name. It lets an inbound traceparent decide sampling, which only a
+	// trusted head-sampling gateway may do, so no operator variable can turn
+	// it on (SKY_TRACE_HONOR_REMOTE_PARENT is no longer read).
+	if v, _ := m["TelemetryTrustRemoteSampling"].(string); v == "on" {
+		telemetry.SetTrustRemoteParentSampling(true)
 	}
 	// Literal names — written verbatim (DATABASE_URL / OTEL_…). Never seeded, so
 	// the seed branch of applyConfigValue is simply never taken for these.
@@ -429,6 +466,22 @@ func applyConfigKey(m map[string]any, key, name string) bool {
 	return applyConfigValue(name, s)
 }
 
+// applyCodeFirstKey records a code-first setting (configCodeFirst) as the
+// builder's value even when the operator set the same variable: the reader
+// decides how the two combine, so the operator value can no longer hide it.
+func applyCodeFirstKey(m map[string]any, key, name string) bool {
+	v, present := m[key]
+	if !present {
+		return false
+	}
+	s, ok := v.(string)
+	if !ok || s == "" {
+		return false
+	}
+	procenv.Set(name, s, procenv.Applied)
+	return true
+}
+
 // applyConfigValue records a single `withX` value under the shared precedence,
 // returning true when it actually wrote.
 //
@@ -450,4 +503,28 @@ func applyConfigValue(name, value string) bool {
 	}
 	procenv.Set(name, value, procenv.Applied)
 	return true
+}
+
+// Config_withTelemetryUrl sets what telemetry records of a URL (the
+// `<PREFIX>_TELEMETRY_URL` suffix): "redacted" (the default), "path" or
+// "full". Backs `Sky.Config.withTelemetryUrl`. Code only: an operator env
+// value may narrow it, never widen it (telemetry_url.go).
+func Config_withTelemetryUrl(mode, cfg any) any {
+	return configSetStr(cfg, "TelemetryUrl", mode)
+}
+
+// Config_withTelemetryTrustRemoteSampling lets an inbound W3C traceparent's
+// sampled flag decide sampling (parent-based) for a deployment behind a
+// trusted head-sampling gateway. Backs
+// `Sky.Config.withTelemetryTrustRemoteSampling`. Code only (no env name).
+func Config_withTelemetryTrustRemoteSampling(cfg any) any {
+	return configSetStr(cfg, "TelemetryTrustRemoteSampling", "on")
+}
+
+// Config_withTelemetryClientIp sets what telemetry records of a client
+// address (the `<PREFIX>_TELEMETRY_CLIENT_IP` suffix): "anonymised" (the
+// default) or "full". Backs `Sky.Config.withTelemetryClientIp`. Code only, as
+// above.
+func Config_withTelemetryClientIp(mode, cfg any) any {
+	return configSetStr(cfg, "TelemetryClientIp", mode)
 }

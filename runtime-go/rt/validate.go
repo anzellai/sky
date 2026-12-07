@@ -32,14 +32,14 @@ func atoi(s string) (int, error)          { return strconv.Atoi(s) }
 // String.isEmail : String -> Bool
 // RFC 5322 syntactic check via net/mail. Does not verify the mailbox exists.
 func String_isEmail(s any) any {
-	addr, err := mail.ParseAddress(fmt.Sprintf("%v", s))
+	addr, err := mail.ParseAddress(fmt.Sprintf("%v", stackShallow(s)))
 	if err != nil {
 		return false
 	}
 	// Reject inputs that parsed but included a name component or extras.
 	// e.g. "foo <bar@baz.com>" parses to address bar@baz.com — we only want
 	// plain "user@host" forms.
-	return addr.Address == fmt.Sprintf("%v", s) && strings.Contains(addr.Address, "@")
+	return addr.Address == fmt.Sprintf("%v", stackShallow(s)) && strings.Contains(addr.Address, "@")
 }
 
 // String.isUrl : String -> Bool
@@ -47,7 +47,7 @@ func String_isEmail(s any) any {
 // Reject relative paths and javascript: / data: URLs to prevent common XSS
 // footguns when displaying user-submitted links.
 func String_isUrl(s any) any {
-	u, err := url.Parse(fmt.Sprintf("%v", s))
+	u, err := url.Parse(fmt.Sprintf("%v", stackShallow(s)))
 	if err != nil {
 		return false
 	}
@@ -73,7 +73,7 @@ func String_isUrl(s any) any {
 // Use for blog-post slugs, file names, etc. Unicode-aware: "Café con leche" →
 // "café-con-leche"  (retains "é" — SEO-friendly and URL-legal per RFC 3987).
 func String_slugify(s any) any {
-	in := fmt.Sprintf("%v", s)
+	in := fmt.Sprintf("%v", stackShallow(s))
 	var b strings.Builder
 	b.Grow(len(in))
 	lastDash := true // so leading punctuation doesn't emit a dash
@@ -99,7 +99,7 @@ func String_slugify(s any) any {
 // helper is for code that builds HTML manually (Sky.Http.Server handlers
 // returning Server.html, templating into an email body, etc.).
 func String_htmlEscape(s any) any {
-	return html.EscapeString(fmt.Sprintf("%v", s))
+	return html.EscapeString(fmt.Sprintf("%v", stackShallow(s)))
 }
 
 // String.truncate : Int -> String -> String
@@ -107,7 +107,7 @@ func String_htmlEscape(s any) any {
 // of a multi-byte character or emoji ZWJ sequence. Preserves visual width for
 // UI display purposes. If s is already ≤ n graphemes, returns it unchanged.
 func String_truncate(n any, s any) any {
-	str := fmt.Sprintf("%v", s)
+	str := fmt.Sprintf("%v", stackShallow(s))
 	limit := AsInt(n)
 	if limit <= 0 {
 		return ""
@@ -129,7 +129,7 @@ func String_truncate(n any, s any) any {
 // String.ellipsize : Int -> String -> String
 // Like truncate but appends "…" when truncation occurs. For UI text.
 func String_ellipsize(n any, s any) any {
-	str := fmt.Sprintf("%v", s)
+	str := fmt.Sprintf("%v", stackShallow(s))
 	limit := AsInt(n)
 	if limit <= 0 {
 		return ""
@@ -183,7 +183,7 @@ func Uuid_v7() any {
 // previously returned Ok/Err (a SkyResult), so a Maybe read tagged EVERY outcome
 // as Nothing and parse could never surface a parsed UUID (non-functional).
 func Uuid_parse(s any) any {
-	u, err := uuid.Parse(fmt.Sprintf("%v", s))
+	u, err := uuid.Parse(fmt.Sprintf("%v", stackShallow(s)))
 	if err != nil {
 		return Nothing[any]()
 	}
@@ -199,7 +199,7 @@ func Uuid_parse(s any) any {
 // Unlike os.Getenv (which collapses missing and empty), this distinguishes
 // them: SOMETHING= (empty) → Just "", unset → Nothing.
 func Env_get(key any) any {
-	k := fmt.Sprintf("%v", key)
+	k := fmt.Sprintf("%v", stackShallow(key))
 	if v, ok := envLookup(k); ok {
 		return Just[any](v)
 	}
@@ -209,11 +209,11 @@ func Env_get(key any) any {
 // Env.getOrDefault : String -> String -> String
 // Returns the env var if set, otherwise the default.
 func Env_getOrDefault(key any, def any) any {
-	k := fmt.Sprintf("%v", key)
+	k := fmt.Sprintf("%v", stackShallow(key))
 	if v, ok := envLookup(k); ok {
 		return v
 	}
-	return fmt.Sprintf("%v", def)
+	return fmt.Sprintf("%v", stackShallow(def))
 }
 
 // Env.require : String -> Task String String
@@ -222,7 +222,7 @@ func Env_getOrDefault(key any, def any) any {
 // silently falling back to defaults that could be insecure.
 func Env_require(key any) any {
 	return func() any {
-		k := fmt.Sprintf("%v", key)
+		k := fmt.Sprintf("%v", stackShallow(key))
 		v, ok := envLookup(k)
 		if !ok {
 			return Err[any, any](ErrNotFound())
@@ -235,7 +235,7 @@ func Env_require(key any) any {
 // (key, default) — returns parsed int if env var is set and parseable,
 // otherwise default.
 func Env_getInt(key any, def any) any {
-	k := fmt.Sprintf("%v", key)
+	k := fmt.Sprintf("%v", stackShallow(key))
 	if v, ok := envLookup(k); ok {
 		if n, err := parseIntStrict(v); err == nil {
 			return n
@@ -247,7 +247,7 @@ func Env_getInt(key any, def any) any {
 // Env.getBool : String -> Bool -> Bool
 // Accepts: true/false, yes/no, 1/0, on/off (case-insensitive).
 func Env_getBool(key any, def any) any {
-	k := fmt.Sprintf("%v", key)
+	k := fmt.Sprintf("%v", stackShallow(key))
 	d, _ := def.(bool)
 	if v, ok := envLookup(k); ok {
 		switch strings.ToLower(strings.TrimSpace(v)) {
@@ -262,6 +262,7 @@ func Env_getBool(key any, def any) any {
 
 // envLookup wraps os.LookupEnv so we can unit-test.
 func envLookup(key string) (string, bool) {
+	StackGuard()
 	return lookupEnvFunc(key)
 }
 
@@ -292,9 +293,12 @@ type tokenBucket struct {
 	// capacity + refill rate are captured in the keying struct
 }
 
+// rateLimiter is one named limiter. Its buckets are a bounded LRU
+// (rate_keys.go): at most rateLimitMaxKeys keys, and a key idle long enough
+// to have refilled is swept (a fresh bucket is full, so dropping it changes
+// no answer). Before v0.33.0 the map kept every key it ever saw.
 type rateLimiter struct {
-	mu         sync.Mutex
-	buckets    map[string]*tokenBucket
+	buckets    *boundedKeys[tokenBucket]
 	capacity   float64
 	refillRate float64 // tokens per second
 }
@@ -304,13 +308,24 @@ var rateLimiterRegistry = struct {
 	items map[string]*rateLimiter
 }{items: map[string]*rateLimiter{}}
 
+// rateLimiterIdle is how long a bucket takes to refill from empty, at least
+// one second: past it an idle bucket is the same as a new one.
+func rateLimiterIdle(capacity, rate float64) time.Duration {
+	d := time.Duration(capacity / rate * float64(time.Second))
+	if d < time.Second {
+		d = time.Second
+	}
+	return d
+}
+
 // RateLimit.allow : String -> String -> Int -> Int -> Bool
 // (name, key, capacity, refillPerSec) → True if the request is allowed.
 // Registers a named limiter the first time it's called; subsequent calls with
 // the same name reuse the same configuration and bucket store.
 func RateLimit_allow(name any, key any, capacity any, refillPerSec any) any {
-	n := fmt.Sprintf("%v", name)
-	k := fmt.Sprintf("%v", key)
+	StackGuard()
+	n := fmt.Sprintf("%v", stackShallow(name))
+	k := fmt.Sprintf("%v", stackShallow(key))
 	cap := float64(AsInt(capacity))
 	rate := float64(AsInt(refillPerSec))
 	if cap <= 0 || rate <= 0 {
@@ -321,7 +336,7 @@ func RateLimit_allow(name any, key any, capacity any, refillPerSec any) any {
 	rl, ok := rateLimiterRegistry.items[n]
 	if !ok {
 		rl = &rateLimiter{
-			buckets:    map[string]*tokenBucket{},
+			buckets:    newBoundedKeys[tokenBucket](rateLimitMaxKeys, rateLimiterIdle(cap, rate)),
 			capacity:   cap,
 			refillRate: rate,
 		}
@@ -329,24 +344,22 @@ func RateLimit_allow(name any, key any, capacity any, refillPerSec any) any {
 	}
 	rateLimiterRegistry.Unlock()
 
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-	b, ok := rl.buckets[k]
 	now := time.Now()
-	if !ok {
-		b = &tokenBucket{tokens: rl.capacity, lastRefill: now}
-		rl.buckets[k] = b
-	}
-	// Refill based on elapsed time.
-	elapsed := now.Sub(b.lastRefill).Seconds()
-	b.tokens += elapsed * rl.refillRate
-	if b.tokens > rl.capacity {
-		b.tokens = rl.capacity
-	}
-	b.lastRefill = now
-	if b.tokens < 1.0 {
-		return false
-	}
-	b.tokens--
-	return true
+	return rl.buckets.with(k, now, func(b *tokenBucket, fresh bool) bool {
+		if fresh {
+			b.tokens, b.lastRefill = rl.capacity, now
+		}
+		// Refill based on elapsed time.
+		elapsed := now.Sub(b.lastRefill).Seconds()
+		b.tokens += elapsed * rl.refillRate
+		if b.tokens > rl.capacity {
+			b.tokens = rl.capacity
+		}
+		b.lastRefill = now
+		if b.tokens < 1.0 {
+			return false
+		}
+		b.tokens--
+		return true
+	})
 }

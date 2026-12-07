@@ -13,6 +13,7 @@ func Codec_colTypeKind(ct any) any {
 }
 
 func codecColTypeKind(ct any) string {
+	StackGuard()
 	var adt SkyADT
 	switch v := ct.(type) {
 	case SkyADT:

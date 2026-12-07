@@ -9,7 +9,7 @@
 -- `Live.app` takes a typed builder config: `Live.config { init, update,
 -- view, subscriptions, routes, notFound }` produces an opaque `AppConfig`,
 -- and optional fields (head / guard / static / analytics / …) are attached
--- with the `withX` builders. Every binding is an `Ffi.kernel` alias carrying
+-- with the `withX` builders. Nearly every binding is an `Ffi.kernel` alias carrying
 -- its real HM signature, so the type-checker, LSP hover, and `sky doc` all
 -- read this ONE file.
 --
@@ -65,12 +65,35 @@ module Std.Live exposing
     , bindSessionUser
     , sessionKey
     , endSession
+    , sessionCookieNames
+    , withMaxBody
+    , withMaxUpload
+    , withTrustedProxies
+    , withTrustedProxyHops
+    , withHsts
+    , withCsp
+    , withFrameAncestors
+    , withConsoleEmbedOrigin
+    , withSession
+    , withSessionState
+    , withPublicRpc
+    , withClientInput
+    , withRpcErrorDetail
+    , withEventRate
+    , withMaxSessions
+    , withRecursionLimit
+    , withPublicEgress
+    , withServerTimeouts
     )
 
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
+import Sky.Core.String as String
+import Std.Csp as Csp
+import Std.Hsts as Hsts exposing (Hsts)
 import Std.Html exposing (Html)
 import Std.Html.Document as Document
+import Std.Session as Session
 
 -- | The built Sky.Live app configuration. Opaque — produced by `config`,
 -- refined by the `withX` builders, consumed by `app`. Phantom `model` /
@@ -124,9 +147,11 @@ config =
 
 
 -- | Open the HTTP listener and run the TEA loop. Sits at the top of `main`.
+-- The security settings (`withMaxBody`, `withHsts`, …) are checked first: a
+-- value that is not valid is the Task's `Err`, and nothing listens.
 app : AppConfig model msg -> Task Error ()
 app =
-    Ffi.kernel "Live_app"
+    Ffi.kernel "Live_appSecured"
 
 
 -- | Start the app and return once its listener is bound, with a handle to
@@ -143,7 +168,7 @@ app =
 --             Live.stop running
 serve : AppConfig model msg -> Task Error Running
 serve =
-    Ffi.kernel "Live_serve"
+    Ffi.kernel "Live_serveSecured"
 
 
 -- | The address a [`serve`]d app is bound to, as `host:port`
@@ -317,9 +342,10 @@ withStorePath =
 
 -- | Session TTL ("30m" / "24h" / bare seconds).
 --
--- Same precedence order as `withPort`: operator env `SKY_LIVE_TTL` (shell or
--- `.env`) → this call → `[live] ttl` in `sky.toml` → 30 minutes. An empty or
--- unparseable value at one layer falls through to the next.
+-- This call → `[live] ttl` in `sky.toml` → 30 minutes. The CSRF cookie's
+-- window follows it. The operator's `SKY_LIVE_TTL` (shell or `.env`) may only
+-- shorten it (v0.33.0): a longer value, or one that is not a positive
+-- duration, is refused and logged, and this value stays.
 withTtl : String -> AppConfig model msg -> AppConfig model msg
 withTtl =
     Ffi.kernel "Live_withTtl"
@@ -327,8 +353,9 @@ withTtl =
 
 -- | Tiered-session-cache idle-evict window ("5m" / "0"/"off" to disable).
 --
--- Same precedence order as `withPort`: operator env `SKY_LIVE_IDLE_EVICT`
--- (shell or `.env`) → this call → 5 minutes.
+-- This call → 5 minutes. The operator's `SKY_LIVE_IDLE_EVICT` may only
+-- shorten it (v0.33.0): `0` / `off` and a longer window are refused and
+-- logged; turning the cache off is this call only.
 -- On a durable store (sqlite / postgres / redis)
 -- a session with no active SSE that's been idle this long drops its live
 -- pointer from RAM while its blob stays on disk to the full TTL, resurrecting
@@ -342,9 +369,11 @@ withIdleEvict =
 -- | Maximum bytes accepted on a single TEA event request (the channel that
 -- also carries `Event.onFile` / `Event.onImage` base64 uploads). Default 5 MiB.
 --
--- Same precedence order as `withPort`: operator env `SKY_LIVE_MAX_BODY_BYTES`
--- (shell or `.env`) → this call → `[live] maxBodyBytes` in `sky.toml` → 5 MiB.
--- A non-positive or unparseable value at one layer falls through to the next.
+-- This call → the legacy `[live] maxBodyBytes` in `sky.toml` → 5 MiB. The
+-- operator's `SKY_LIVE_MAX_BODY_BYTES` (shell or `.env`) may only LOWER the
+-- result (v0.33.0). A larger body is refused with `413` before it is read, and
+-- the body must arrive at a minimum throughput (8 KiB/s after 10 s), else
+-- `408`.
 withMaxBodyBytes : Int -> AppConfig model msg -> AppConfig model msg
 withMaxBodyBytes =
     Ffi.kernel "Live_withMaxBodyBytes"
@@ -410,8 +439,9 @@ withEmbedded =
 -- page carries a session token; the client sends it in the `X-Sky-Session`
 -- header on every request and reads the SSE stream with `fetch`. No session
 -- cookie is set, the store keeps only a hash of the token, and the header is
--- the CSRF defence. A full page reload starts a new session. The operator
--- variable `SKY_LIVE_SESSION_TRANSPORT` overrides this. See
+-- the CSRF defence. A full page reload starts a new session. It is set in
+-- code only: the operator variable `SKY_LIVE_SESSION_TRANSPORT` is ignored
+-- since v0.33.0. See
 -- docs/skylive/architecture.md.
 withSessionTransport : String -> AppConfig model msg -> AppConfig model msg
 withSessionTransport =
@@ -536,3 +566,161 @@ sessionKey =
 endSession : () -> Task Error ()
 endSession =
     Ffi.kernel "Live_endSession"
+
+
+-- | The cookies a Sky.Live session id can travel in: `sky_sid` over HTTP and
+-- `__Host-sky_sid` over HTTPS, plus `sky_sid_<name>` and
+-- `__Host-sky_sid_<name>` for each served app this process runs (named with
+-- `App.withName`, else `port-<N>`). Read when called, so a served app's names
+-- appear once it listens. `Server.clearLiveSession` expires all of them.
+sessionCookieNames : () -> List String
+sessionCookieNames =
+    Ffi.kernel "Live_sessionCookieNames"
+
+
+-- ─── Security settings (v0.33.0) ──────────────────────────────────────
+--
+-- The `Live.config` twins of the `Std.App` security builders. Each stores one
+-- setting in the config; [`app`] / [`serve`] check them before the server
+-- starts. See `App.withMaxBody` and the builders after it for what each one
+-- does; prefer `Std.App`.
+-- | The largest request body the server reads, in bytes (`App.withMaxBody`).
+withMaxBody : Int -> AppConfig model msg -> AppConfig model msg
+withMaxBody n cfg =
+    withSecuritySetting_ "maxBody" (String.fromInt n) cfg
+
+
+-- | The largest upload, in bytes (`App.withMaxUpload`).
+withMaxUpload : Int -> AppConfig model msg -> AppConfig model msg
+withMaxUpload n cfg =
+    withSecuritySetting_ "maxUpload" (String.fromInt n) cfg
+
+
+-- | The trusted reverse proxies, as addresses or CIDR ranges
+-- (`App.withTrustedProxies`). A range wider than /8 (IPv4) or /16 (IPv6) is
+-- refused; `SKY_TRUSTED_PROXIES` may only narrow the list.
+withTrustedProxies : List String -> AppConfig model msg -> AppConfig model msg
+withTrustedProxies addresses cfg =
+    withSecuritySetting_ "trustedProxies" (String.join "\n" addresses) cfg
+
+
+-- | How many trusted proxies stand in front of the app
+-- (`App.withTrustedProxyHops`).
+withTrustedProxyHops : Int -> AppConfig model msg -> AppConfig model msg
+withTrustedProxyHops n cfg =
+    withSecuritySetting_ "trustedProxyHops" (String.fromInt n) cfg
+
+
+-- | The `Strict-Transport-Security` header (`App.withHsts`).
+withHsts : Hsts -> AppConfig model msg -> AppConfig model msg
+withHsts h cfg =
+    withSecuritySetting_ "hsts" (Maybe.withDefault "off" (Hsts.header h)) cfg
+
+
+-- | The `Content-Security-Policy` of every response (`App.withCsp`). Without
+-- it the strict `Csp.policy` is sent; `Csp.off` (code only) sends none.
+withCsp : Csp.Policy -> AppConfig model msg -> AppConfig model msg
+withCsp p cfg =
+    withSecuritySetting_ "csp" (Maybe.withDefault "off" (Csp.header p)) cfg
+
+
+-- | The origins that may frame the app (`App.withFrameAncestors`). Without it
+-- only the app's own origin may. Code only.
+withFrameAncestors : List String -> AppConfig model msg -> AppConfig model msg
+withFrameAncestors origins cfg =
+    withSecuritySetting_ "frameAncestors" (String.join "\n" origins) cfg
+
+
+-- | The one origin that may frame the Sky Console
+-- (`App.withConsoleEmbedOrigin`).
+withConsoleEmbedOrigin : String -> AppConfig model msg -> AppConfig model msg
+withConsoleEmbedOrigin origin cfg =
+    withSecuritySetting_ "consoleEmbedOrigin" origin cfg
+
+
+-- | The model field that holds the signed-in session (`App.withSession`).
+withSession : String -> AppConfig model msg -> AppConfig model msg
+withSession field cfg =
+    withSecuritySetting_ "session" field cfg
+
+
+-- | Keep a typed record for each session on the server (`Std.Session`,
+-- `App.withSessionState`). The record is saved with the session.
+withSessionState : Session.State s -> AppConfig model msg -> AppConfig model msg
+withSessionState _ cfg =
+    withSecuritySetting_ "sessionState" "on" cfg
+
+
+-- | Deprecated since v0.33.0, no effect (`App.withPublicRpc`, `[W1105]`).
+withPublicRpc : List String -> AppConfig model msg -> AppConfig model msg
+withPublicRpc _ cfg =
+    cfg
+
+
+-- | Deprecated since v0.33.0, no effect (`App.withClientInput`, `[W1105]`).
+withClientInput : List String -> AppConfig model msg -> AppConfig model msg
+withClientInput _ cfg =
+    cfg
+
+
+-- | Send the full text of a server error to the client
+-- (`App.withRpcErrorDetail`).
+withRpcErrorDetail : AppConfig model msg -> AppConfig model msg
+withRpcErrorDetail cfg =
+    withSecuritySetting_ "rpcErrorDetail" "on" cfg
+
+
+-- | The event rate one session may send (`App.withEventRate`). Default 300
+-- per second, bursts of 600.
+withEventRate : { perSecond : Int, burst : Int } -> AppConfig model msg -> AppConfig model msg
+withEventRate rate cfg =
+    withSecuritySetting_
+        "eventRate"
+        (String.fromInt rate.perSecond ++ " " ++ String.fromInt rate.burst)
+        cfg
+
+
+-- | The largest number of live sessions in memory (`App.withMaxSessions`,
+-- default 100000). At the limit the session idle the longest is evicted for
+-- a new visitor; with none idle, the new visitor gets `503`.
+withMaxSessions : Int -> AppConfig model msg -> AppConfig model msg
+withMaxSessions n cfg =
+    withSecuritySetting_ "maxSessions" (String.fromInt n) cfg
+
+
+-- | Raise the recursion limit (`App.withRecursionLimit`).
+withRecursionLimit : Int -> AppConfig model msg -> AppConfig model msg
+withRecursionLimit n cfg =
+    withSecuritySetting_ "recursionLimit" (String.fromInt n) cfg
+
+
+-- | Refuse private, loopback and reserved addresses for every outbound HTTP
+-- request of the process (`App.withPublicEgress`). `Http.allowPrivate` opens
+-- one request; `SKY_HTTP_EGRESS=public` can only turn it on.
+withPublicEgress : AppConfig model msg -> AppConfig model msg
+withPublicEgress cfg =
+    withSecuritySetting_ "publicEgress" "on" cfg
+
+
+-- | The listener's timeouts, in milliseconds (`App.withServerTimeouts`). The
+-- Sky.Live listener uses `readHeader` and `idle` (its event stream has no
+-- read or write timeout). The `SKY_HTTP_*_TIMEOUT` env may only shorten them.
+--
+--     cfg |> Live.withServerTimeouts { readHeader = 10000, read = 30000, write = 30000, idle = 300000 }
+withServerTimeouts : { readHeader : Int, read : Int, write : Int, idle : Int } -> AppConfig model msg -> AppConfig model msg
+withServerTimeouts t cfg =
+    withSecuritySetting_
+        "serverTimeouts"
+        (String.join
+            " "
+            [ String.fromInt t.readHeader
+            , String.fromInt t.read
+            , String.fromInt t.write
+            , String.fromInt t.idle
+            ])
+        cfg
+
+
+withSecuritySetting_ : String -> String -> AppConfig model msg -> AppConfig model msg
+withSecuritySetting_ =
+    Ffi.kernel "Live_withSecuritySetting"

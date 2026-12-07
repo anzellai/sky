@@ -10,6 +10,7 @@ module Middleware exposing (withCors, withLogging, withRateLimit, withBasicAuth)
 -- annotation with the kernel's real signature.
 
 import Sky.Core.Error exposing (Error)
+import Sky.Core.Secret exposing (Secret)
 import Sky.Http.Middleware as Mw
 import Sky.Http.Server exposing (Request, Response)
 
@@ -32,6 +33,6 @@ withRateLimit name capacity refillPerSec handler =
     Mw.withRateLimit name capacity refillPerSec handler
 
 
-withBasicAuth : String -> String -> Handler -> Handler
+withBasicAuth : String -> Secret -> Handler -> Handler
 withBasicAuth user password handler =
     Mw.withBasicAuth user password handler

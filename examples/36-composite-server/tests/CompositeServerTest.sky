@@ -207,7 +207,9 @@ passwordSuite =
         [ Test.test
               "hash + verify accepts correct password"
               (\_ ->
-                  case Auth.hashPassword "correct horse battery staple" of
+                  case Auth.hashPassword
+                           (Secret.unsafeFromString
+                               "correct horse battery staple") of
 
                       Err _ ->
                           Test.fail "hash should succeed"
@@ -215,17 +217,21 @@ passwordSuite =
                       Ok hash ->
                           Test.isTrue
                               (Auth.verifyPassword
-                                  "correct horse battery staple"
+                                  (Secret.unsafeFromString
+                                      "correct horse battery staple")
                                   hash))
         , Test.test
               "verify rejects wrong password"
               (\_ ->
-                  case Auth.hashPassword "secret-alpha-1" of
+                  case Auth.hashPassword
+                           (Secret.unsafeFromString "secret-alpha-1") of
 
                       Err _ ->
                           Test.fail "hash should succeed"
 
                       Ok hash ->
                           Test.isFalse
-                              (Auth.verifyPassword "secret-bravo-2" hash))
+                              (Auth.verifyPassword
+                                  (Secret.unsafeFromString "secret-bravo-2")
+                                  hash))
         ]

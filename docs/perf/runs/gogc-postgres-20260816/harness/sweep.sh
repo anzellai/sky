@@ -5,7 +5,7 @@
 # sequence position twice and the (gogc=100, n=100) control cell is measured at
 # position 1 and position 24 — a drift check that costs no extra arms.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
+BASE=<scratch>/gogc
 CELLS=()
 for N in 100 300 500; do for G in 100 200 400 800; do CELLS+=("$N:$G"); done; done
 

@@ -8,7 +8,7 @@
 # valid=false, fewer sessions established than requested, or an RSS abort is
 # marked BAD in the last column rather than silently averaged in.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gogc
+BASE=<scratch>/gogc
 OUT="${1:-$BASE/results.tsv}"
 
 printf 'tag\tsessions\tgogc\tgoml\ttput\twin_peak_rss_kb\twin_mean_rss_kb\tidle_rss_kb\tpg_peak_kb\tapp_cpu_s\testab\terr\tpatch\tvalid\tverdict\n' >| "$OUT"

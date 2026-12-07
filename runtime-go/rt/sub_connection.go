@@ -28,6 +28,7 @@ func Sub_connectionCodes(toMsg any) SkySub {
 // connectionToMsg is the `toMsg` of the "connection" leaf of a Sub tree, or nil
 // when the tree has none. Several leaves: the last one wins.
 func connectionToMsg(sub any) any {
+	StackGuard()
 	s, ok := sub.(subT)
 	if !ok {
 		return nil

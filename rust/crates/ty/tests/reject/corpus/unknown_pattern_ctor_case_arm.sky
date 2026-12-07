@@ -1,0 +1,34 @@
+-- gate: reject
+-- defect: a `case` arm whose head names no constructor (`LT`, as in Elm)
+-- rust: reject [E1001] the pattern head `LT` is an undefined name
+--
+-- Sky has no `Order` type: `compare` returns an `Int`. Before v0.33.0 an
+-- unqualified pattern head that named no constructor resolved to nothing in
+-- silence, and the program was refused only by the exhaustiveness check
+-- (`[E3001]`), whose message spoke of missing branches, not of the name.
+-- The resolver now says the name is undefined, at the name.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.Error exposing (Error)
+import Std.Log exposing (println)
+
+
+describe : Int -> String
+describe n =
+    case compare n 0 of
+
+        LT ->
+            "negative"
+
+        EQ ->
+            "zero"
+
+        GT ->
+            "positive"
+
+
+main : Task Error ()
+main =
+    println (describe 3)

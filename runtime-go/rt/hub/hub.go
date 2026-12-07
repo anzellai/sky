@@ -37,7 +37,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sky-app/rt/procenv"
+	"sky-app/rt/stackhi"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -67,8 +69,9 @@ type HubConfig struct {
 	// Token is the expected bearer (SKY_CONSOLE_HUB_TOKEN). Empty +
 	// AuthMode == "token" is rejected at Run().
 	Token string
-	// MaxPayloadBytes caps each POST body. Default 4 MiB; env-
-	// overridable via SKY_CONSOLE_HUB_MAX_PAYLOAD.
+	// MaxPayloadBytes caps each POST body. Default 4 MiB; the
+	// `--max-payload` flag sets it, and SKY_CONSOLE_HUB_MAX_PAYLOAD may
+	// only lower it (ApplyMaxPayloadEnv, v0.33.0).
 	MaxPayloadBytes int64
 	// RetentionHours is the SQLite prune window. Default 24 h. Set
 	// to 0 to prune everything older than `now` (testing).
@@ -107,11 +110,6 @@ func ConfigFromEnv() HubConfig {
 		PruneInterval:   DefaultPruneInterval,
 		Token:           os.Getenv("SKY_CONSOLE_HUB_TOKEN"),
 	}
-	if v := os.Getenv("SKY_CONSOLE_HUB_MAX_PAYLOAD"); v != "" {
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
-			cfg.MaxPayloadBytes = n
-		}
-	}
 	if v := os.Getenv("SKY_CONSOLE_HUB_RETENTION_HOURS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			cfg.RetentionHours = n
@@ -123,6 +121,37 @@ func ConfigFromEnv() HubConfig {
 		}
 	}
 	return cfg
+}
+
+// ApplyMaxPayloadEnv applies SKY_CONSOLE_HUB_MAX_PAYLOAD after the flags:
+// it may only LOWER the cap the flag (`--max-payload`) or the 4 MiB default
+// set. A larger value, 0, a negative value or one that is not a whole number
+// is refused (logged) and the cap stays. Before v0.33.0 the variable could
+// raise the cap with no flag.
+func ApplyMaxPayloadEnv(cfg *HubConfig) {
+	v := strings.TrimSpace(os.Getenv("SKY_CONSOLE_HUB_MAX_PAYLOAD"))
+	if v == "" {
+		return
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err == nil && n > 0 && n <= cfg.MaxPayloadBytes {
+		cfg.MaxPayloadBytes = n
+		return
+	}
+	fmt.Fprintf(os.Stderr, "[sky-hub] WARNING: SKY_CONSOLE_HUB_MAX_PAYLOAD=%s is refused: it may only "+
+		"lower the payload cap of %d bytes to a whole number of 1 or more (raise it with "+
+		"--max-payload)\n", v, cfg.MaxPayloadBytes)
+}
+
+// hubTokenStrength refuses, in production, a SKY_CONSOLE_HUB_TOKEN under 32
+// bytes (v0.33.0; the exporter side already refused one). The message names
+// the variable, never the value.
+func hubTokenStrength(tok string) error {
+	if rt.SharedSecretTooShort(tok) {
+		return fmt.Errorf("hub: SKY_CONSOLE_HUB_TOKEN is shorter than 32 bytes; a production hub refuses it " +
+			"(set 32 random bytes or more, for example `openssl rand -hex 32`)")
+	}
+	return nil
 }
 
 // Validate checks fundamental config invariants. Called by Run
@@ -140,6 +169,9 @@ func (c *HubConfig) Validate() error {
 		if c.Token == "" {
 			return fmt.Errorf("hub: auth=token requires SKY_CONSOLE_HUB_TOKEN")
 		}
+		if err := hubTokenStrength(c.Token); err != nil {
+			return err
+		}
 	case "off":
 		// permitted — operator deliberately disables auth (local
 		// dev / behind a trusted reverse proxy).
@@ -150,6 +182,9 @@ func (c *HubConfig) Validate() error {
 		// not the surface app-auth is designed for.
 		if c.Token == "" {
 			return fmt.Errorf("hub: auth=app requires SKY_CONSOLE_HUB_TOKEN for OTLP receivers (app-mode covers the UI; receivers stay bearer)")
+		}
+		if err := hubTokenStrength(c.Token); err != nil {
+			return err
 		}
 	default:
 		return fmt.Errorf("hub: unknown auth mode %q (want token|off|app)", c.AuthMode)
@@ -189,6 +224,7 @@ func (c *HubConfig) Validate() error {
 // nil — skip the mount + redirect with a stderr breadcrumb so the
 // OTLP ingest side still works headlessly.
 func buildMux(cfg HubConfig, store *Store) *http.ServeMux {
+	stackhi.Guard()
 	recv := newReceiver(cfg, store)
 	mux := http.NewServeMux()
 	recv.attach(mux)
@@ -197,7 +233,7 @@ func buildMux(cfg HubConfig, store *Store) *http.ServeMux {
 		switch cfg.AuthMode {
 		case "app":
 			// v0.16.4 B8: console gated by registered Go-side callback.
-			// Operators (SkyDeploy hub-host, etc.) wire the callback via
+			// Operators (a private deploy platform hub-host, etc.) wire the callback via
 			// RegisterAppAuthCallback before Run(). consoleGateApp
 			// returns 503 if no callback is registered (fail closed).
 			rt.MountLiveSubAppInProcessWithGate(mux, "/console", consoleCfg, consoleGateApp)
@@ -236,6 +272,10 @@ func buildMux(cfg HubConfig, store *Store) *http.ServeMux {
 //  7. Graceful shutdown: close listener (Server.Shutdown), close
 //     store (which drains its batcher).
 func Run(cfg HubConfig) error {
+	stackhi.Guard()
+	// The runtime's full production check (test seams, short shared
+	// secrets), as every Sky server runs it when it starts serving.
+	rt.RefuseProductionMisconfig()
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
@@ -299,6 +339,13 @@ func Run(cfg HubConfig) error {
 
 	serveErr := make(chan error, 1)
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[sky.hub] serve goroutine panicked: %v", r)
+				serveErr <- fmt.Errorf("serve goroutine panicked: %v", stackhi.Shallow(r))
+				close(serveErr)
+			}
+		}()
 		var e error
 		if cfg.TLSCert != "" && cfg.TLSKey != "" {
 			e = srv.ServeTLS(listener, cfg.TLSCert, cfg.TLSKey)

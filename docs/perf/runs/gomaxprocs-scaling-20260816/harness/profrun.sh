@@ -8,15 +8,15 @@
 #
 # usage: profrun.sh <gomaxprocs> <sessions> <tag-suffix>
 set -u
-S=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/gmp
+S=<scratch>/gmp
 # The repo this file is committed in, not the worktree it was measured from: an
 # archived harness has to read as wired wherever it is checked out, and this
 # line named a sibling worktree that exists on exactly one machine. Gated by
 # xtask's `every_lib_source_line_names_a_file_that_exists`.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
 source "$REPO_ROOT/scripts/lib/with-timeout.sh"
-GP=(--project settleby --zone us-central1-a)
-APPIP=10.128.0.11
+GP=(--project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a)
+APPIP=192.0.2.11
 GMP="$1"; N="$2"; SUF="$3"
 DUR=60; RAMP=15; WARM=8
 TAG="prof-g${GMP}-n${N}${SUF}"

@@ -269,7 +269,7 @@ function startFakeModel() {
 let tlsFront = null;
 function startTlsFront() {
   const key = join(WORK, "tls-key.pem"), cert = join(WORK, "tls-cert.pem");
-  const gen = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
+  const gen = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:3072", "-nodes", "-subj", "/CN=localhost",
     "-days", "1", "-keyout", key, "-out", cert], { encoding: "utf8" });
   expect(gen.status === 0, `openssl could not make the test certificate: ${gen.stderr}`);
   tlsFront = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {

@@ -90,6 +90,7 @@ func unsetEnvRaw(name string) {
 }
 
 func init() {
+	StackGuard()
 	// Best-effort load of .env; failures are silent.
 	loadStartupDotEnv(".env", os.Getenv)
 }
@@ -114,6 +115,7 @@ func loadStartupDotEnv(path string, getenv func(string) string) {
 // Cmd.perform / Task.run. Returns Ok(()) on success, Err on I/O
 // failure. `override = false` by default (matches godotenv semantics).
 func Process_loadEnv(path any) any {
+	spaForgeKernel("Process_loadEnv")
 	captured := path
 	return func() any {
 		// Audit P3-4: path must be a String. Non-string input is a
@@ -124,7 +126,7 @@ func Process_loadEnv(path any) any {
 			s, ok := captured.(string)
 			if !ok {
 				return Err[any, any](ErrInvalidInput(
-					fmt.Sprintf("loadEnv: path must be a String, got %T", captured)))
+					fmt.Sprintf("loadEnv: path must be a String, got %T", stackShallow(captured))))
 			}
 			p = s
 		}
@@ -145,7 +147,7 @@ func Process_loadEnv(path any) any {
 }
 
 func loadDotEnvFile(path string, override bool) error {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a path the Sky program or the project named on purpose
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil

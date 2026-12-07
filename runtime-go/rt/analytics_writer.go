@@ -277,6 +277,7 @@ func newAnalyticsWriter(db *sql.DB, driver string, pool *dbshare.Handle) *analyt
 // and it has to hold for the shutdown window as much as for a full queue,
 // because the shutdown window is the one that recurs on a schedule.
 func (w *analyticsWriter) enqueue(r analyticsRow) bool {
+	StackGuard()
 	if w.stopped.Load() {
 		n := w.dropped.Add(1)
 		w.lateWarnOnce.Do(func() {
@@ -313,7 +314,10 @@ func (w *analyticsWriter) enqueue(r analyticsRow) bool {
 // comes first, plus an explicit synchronous flush for readers and a final
 // drain on shutdown.
 func (w *analyticsWriter) run() {
+	defer recoverGoroutine("analytics writer")
 	defer w.wg.Done()
+	StackGuard()
+
 	tick := time.NewTicker(analyticsFlushInterval)
 	defer tick.Stop()
 
@@ -391,6 +395,7 @@ func (w *analyticsWriter) run() {
 // One statement, one transaction, one fsync — for up to `analyticsBatchSize`
 // events. The per-row shape this replaces paid all three per event.
 func (w *analyticsWriter) writeBatch(batch []analyticsRow) {
+	StackGuard()
 	if len(batch) == 0 {
 		return
 	}
@@ -483,6 +488,7 @@ func (w *analyticsWriter) execSyncCommitOff(stmt string, args []any) error {
 // `rate()` means something on. Called once per flush rather than once per
 // event, so reporting an overload does not add load proportional to it.
 func (w *analyticsWriter) publishMetrics() {
+	StackGuard()
 	s := telemetry.Default()
 	if s == nil {
 		return
@@ -524,6 +530,7 @@ func (w *analyticsWriter) flushNow() {
 // shutdown drains the queue and stops the writer, inside whatever budget the
 // shutdown chain has left.
 func (w *analyticsWriter) shutdown(ctx context.Context) {
+	StackGuard()
 	w.stopOnce.Do(func() {
 		// Stop ACCEPTING before stopping the writer, so the window in which a
 		// row can be taken by a queue nothing will read is as small as the
@@ -533,6 +540,7 @@ func (w *analyticsWriter) shutdown(ctx context.Context) {
 	})
 	drained := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("analytics writer shutdown")
 		w.wg.Wait()
 		close(drained)
 	}()

@@ -38,7 +38,9 @@
 package rt
 
 import (
+	"bytes"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -117,6 +119,7 @@ func Spa_interpretPublish(brokerArg, cmdArg any) any {
 // each publish through the broker. Handles `Cmd.batch` by recursing. Fields of
 // `cmdT` are unexported, which is why this interpreter lives in package rt.
 func spaInterpretCmd(broker Broker, cmdArg any) {
+	StackGuard()
 	cmd, ok := cmdArg.(cmdT)
 	if !ok {
 		return
@@ -153,8 +156,125 @@ func spaInterpretCmd(broker Broker, cmdArg any) {
 // `data: <json>\n\n` frame until the client disconnects (a failed write) — then
 // cancel the subscription and finish.
 func Spa_streamTopic(brokerArg, topicArg any) any {
+	return spaStreamTopicWith(brokerArg, topicArg, nil)
+}
+
+// Spa_streamTopicSigned — `Spa_streamTopicSigned : any -> String -> Sub msg ->
+// (List msg -> List String) -> Request -> (StreamWriter -> Task Error ())`
+// (v0.33.0 P3, docs/skyspa/auto-split.md §30). Spa_streamTopic, plus the tags
+// of the signed values the client's arms store from each pushed Msg: the
+// backend builds the Msg the client will build (the app's own
+// `subscriptions` leaf for the topic, on the payload as the browser decodes
+// it), asks the generated tag function for its entries, and sends the tags
+// in the frame's `id:` line. A pushed tag is bound to the signed session (or
+// to no session), never to a page (the stream has no page token), and
+// carries the push version: the check accepts it as "the server sent this
+// value to this session", with no version check.
+func Spa_streamTopicSigned(brokerArg, topicArg, subArg, tagFn, req any) any {
+	topic := AsString(topicArg)
+	sub, _ := subArg.(subT)
+	toMsg, ok := subTopicToMsg(sub, topic)
+	keys := currentSpaTrustKeys()
+	r, rok := asSkyRequest(req)
+	if !ok || keys == nil || !rok {
+		return spaStreamTopicWith(brokerArg, topicArg, nil)
+	}
+	sid, _ := spaRequestSid(r.Cookies)
+	return spaStreamTopicWith(brokerArg, topicArg, func(data []byte) string {
+		return spaPushTags(keys, sid, topic, toMsg, tagFn, data)
+	})
+}
+
+// subTopicToMsg is the decoder of the Sub leaf that subscribes to topic, as
+// the client picks it (collectTopics in live_wasm.go: the last leaf wins, the
+// decoder keeps its payload-kind tag).
+func subTopicToMsg(s subT, topic string) (any, bool) {
+	StackGuard()
+	var found any
+	var walk func(s subT)
+	walk = func(s subT) {
+		StackGuard()
+		switch s.kind {
+		case "subscribeTopic":
+			if s.topic == topic && topic != "" {
+				found = TypedTopicDecoder(s.payloadKind, s.toMsg)
+			}
+		case "batch":
+			for _, c := range s.batch {
+				if cs, ok := c.(subT); ok {
+					walk(cs)
+				}
+			}
+		}
+	}
+	walk(s)
+	return found, found != nil
+}
+
+// spaPushTags is the `id:` value of one pushed frame: the tags of what the
+// client's arms store from the Msg the payload makes, "" when none.
+func spaPushTags(keys *spaTrustKeys, sid, topic string, leaf any, tagFn any, data []byte) (out string) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = ""
+		}
+	}()
+	msg, derr := decodeTopicPayload(topic, leaf, spaPushPayload(data))
+	if derr != nil {
+		return ""
+	}
+	entries := parseSpaIssueEntries(sky_call(tagFn, []any{msg}))
+	tags := make([]string, 0, len(entries))
+	for _, e := range entries {
+		mac := keys.tag(sid, [16]byte{}, e.id, spaPushVersion, e.root)
+		tags = append(tags, spaTagEntry{id: e.id, version: spaPushVersion, mac: mac}.String())
+	}
+	return strings.Join(tags, ",")
+}
+
+// spaPushPayload decodes a frame's JSON the way the browser does
+// (spaDecodeSSEData in live_wasm.go): an integral number is an Int, an
+// object a map, an array a list, null nothing.
+func spaPushPayload(data []byte) any {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return string(data)
+	}
+	return spaPushValue(v)
+}
+
+func spaPushValue(v any) any {
+	StackGuard()
+	switch x := v.(type) {
+	case json.Number:
+		f, err := x.Float64()
+		if err != nil {
+			return x.String()
+		}
+		if f == float64(int(f)) {
+			return int(f)
+		}
+		return f
+	case []any:
+		for i := range x {
+			x[i] = spaPushValue(x[i])
+		}
+		return x
+	case map[string]any:
+		for k := range x {
+			x[k] = spaPushValue(x[k])
+		}
+		return x
+	}
+	return v
+}
+
+func spaStreamTopicWith(brokerArg, topicArg any, tagger func(data []byte) string) any {
 	return func(writerArg any) any {
 		return func() any {
+			StackGuard()
 			broker, ok := brokerArg.(Broker)
 			if !ok {
 				return Err[any, any](ErrUnavailable("Sky.Spa topic stream: no pub/sub broker is configured for the SSE endpoint"))
@@ -182,13 +302,19 @@ func Spa_streamTopic(brokerArg, topicArg any) any {
 					if !open {
 						return Ok[any, any](skyUnit())
 					}
-					data, err := json.Marshal(ev.Payload)
+					data, err := json.Marshal(stackShallow(ev.Payload))
 					if err != nil {
 						// A payload that will not marshal is skipped rather than
 						// killing the stream — the next publish supersedes it.
 						continue
 					}
-					if !spaSSEWrite(sh, "data: "+string(data)+"\n\n") {
+					frame := "data: " + string(data) + "\n\n"
+					if tagger != nil {
+						// Always an `id:` line, so a frame with no tags
+						// clears the last one the browser holds.
+						frame = "id: " + tagger(data) + "\n" + frame
+					}
+					if !spaSSEWrite(sh, frame) {
 						return Ok[any, any](skyUnit()) // client gone
 					}
 				case <-ping.C:
@@ -259,6 +385,7 @@ func Spa_subAllowsTopic(subArg, topicArg any) bool {
 }
 
 func subNamesTopic(s subT, topic string) bool {
+	StackGuard()
 	switch s.kind {
 	case "subscribeTopic":
 		return s.topic == topic

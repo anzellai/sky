@@ -319,6 +319,22 @@ project.
   compared project uses FAILS, an entry whose `base_tag` is not `BASE_TAG`
   FAILS (so the ledger empties when `BASE_TAG` moves to a release that has the
   change), and so does an entry for a project the gate does not build.
+  A rule entry (`project = "*"`) is judged only by a run over every project:
+  an `--only` subset notes a rule it did not use and does not fail on it.
+- A Sky.Spa split output that changes in many places at once (promotion and
+  signed values rewrite the generated `.split` sources and their Go) is pinned
+  whole by `[[accept_file]]`: `base_tag`, `project`, `file`, `old_sha256` (the
+  SHA-256 of the base's whole compared text, or `"absent"` when the base writes
+  no such file), `new_sha256` (the tree's) and `reason`. It accepts the file
+  only when both hashes match exactly, so one changed byte fails. Only a file
+  under a `.split/` directory, or `spa-trust.json`, may be pinned this way; the
+  ledger refuses any other path, so the Go of an ordinary example is always
+  compared line by line. A stale or unused `[[accept_file]]` entry fails as an
+  `[[accept]]` entry does. When such a file differs and no entry accepts it,
+  the gate prints its first differing line, keeps both full texts under
+  `~/.cache/sky/emit-diff/review/<project>/{base,tree}/` and prints the
+  ready-to-paste `[[accept_file]]` entry with both hashes: read the diff, check
+  each change is owned by a test, then pin it with a reason that names them.
 - An FFI example with no generated surface FAILS, naming `(cd <dir> && sky
   install)`; `xtask emit-diff --install` installs every one.
   `SKY_LIVE_TESTS=skip` reports such a project as UNMEASURED, and the gate then

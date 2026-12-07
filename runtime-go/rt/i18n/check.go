@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sky-app/rt/stackhi"
 	"sort"
 	"strings"
 )
@@ -67,7 +68,7 @@ type checker struct {
 }
 
 func (c *checker) diag(code, file, format string, args ...any) {
-	c.res.Diagnostics = append(c.res.Diagnostics, Diagnostic{Code: code, File: file, Message: fmt.Sprintf(format, args...)})
+	c.res.Diagnostics = append(c.res.Diagnostics, Diagnostic{Code: code, File: file, Message: fmt.Sprintf(format, stackhi.ShallowAll(args)...)})
 }
 
 // Check validates the catalogues of a project. It never panics on bad input:
@@ -338,7 +339,7 @@ func (c *checker) readLocale(l Locale, dir, rel string) {
 		if !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		data, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- a path the Sky program or the project named on purpose
 		if err != nil {
 			c.diag(CodeFile, frel, "cannot read: %v", err)
 			continue
@@ -350,6 +351,7 @@ func (c *checker) readLocale(l Locale, dir, rel string) {
 // readFile reads one catalogue file: a JSON object whose values are message
 // strings, plural objects or nested objects (whose keys join with ".").
 func (c *checker) readFile(l Locale, rel string, data []byte) {
+	stackhi.Guard()
 	// lineOf gives file:line of the next token after an offset (the decoder's
 	// offset is the end of the previous token).
 	lineOf := func(off int64) string {
@@ -442,6 +444,7 @@ func (c *checker) readObject(l Locale, dec *json.Decoder, prefix string, lineOf 
 }
 
 func (c *checker) readNested(l Locale, kv member, prefix, at string) {
+	stackhi.Guard()
 	if kv.plural {
 		src, problem := pluralToMF2(kv.obj)
 		if problem != "" {
@@ -475,6 +478,7 @@ type member struct {
 // readMaybePlural reads a whole object after its "{". The object is a plural
 // object when every key is a plural category or "=<number>".
 func readMaybePlural(dec *json.Decoder) ([]member, bool, error) {
+	stackhi.Guard()
 	var out []member
 	seen := map[string]bool{}
 	allPlural := true
@@ -551,6 +555,7 @@ func skip(dec *json.Decoder, open json.Delim) error {
 // pluralToMF2 converts a plural object to a .match on $count. "other" is the
 // catch-all; "=N" is the exact number N.
 func pluralToMF2(obj []member) (string, string) {
+	stackhi.Guard()
 	var b strings.Builder
 	b.WriteString(".input {$count :number}\n.match $count")
 	hasOther := false

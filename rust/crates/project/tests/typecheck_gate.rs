@@ -1135,7 +1135,7 @@ fn diagnostic_names_correct_file_across_skydep_module_id_shift() {
 /// qualifier is neither the module name nor a path segment (`import Wrap as
 /// Repo` → `Repo.RepoInfo`), the exact shape that a syntactic last-segment
 /// heuristic (the reverted v0.18.2 attempt) mis-resolved and that regressed the
-/// skydeploy control-plane. Correct resolution routes through HIR's resolver, so
+/// a private control plane. Correct resolution routes through HIR's resolver, so
 /// all three references land on their own module's alias and the project builds.
 #[test]
 fn issue164_same_named_aliases_in_different_modules_not_conflated() {

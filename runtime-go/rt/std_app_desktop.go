@@ -42,3 +42,29 @@ func Std_App_desktopWindowMode(_ any) any {
 		return Ok[any, any](struct{}{})
 	}
 }
+
+// desktopWindowClose ends the native window's event loop. webviewURLRun
+// registers it while the window is open; a desktop app's Live server calls
+// closeDesktopWindow when it stops (liveServe), so a SIGTERM / SIGINT /
+// SIGHUP drains the server AND closes the window, and the process exits.
+// Before v0.33.0 the server drained and the window stayed open on a dead
+// page, and only a second signal or SIGKILL ended the process.
+var desktopWindowClose atomic.Pointer[func()]
+
+// setDesktopWindowClose registers (or, with nil, clears) the window close.
+func setDesktopWindowClose(f func()) {
+	if f == nil {
+		desktopWindowClose.Store(nil)
+		return
+	}
+	desktopWindowClose.Store(&f)
+}
+
+// closeDesktopWindow closes the registered window once. No window (a plain
+// Sky.Live server, or one already closed) is a no-op.
+func closeDesktopWindow() {
+	StackGuard()
+	if p := desktopWindowClose.Swap(nil); p != nil {
+		(*p)()
+	}
+}

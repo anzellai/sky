@@ -901,3 +901,17 @@ environment variable can change them: a deployed binary cannot gain a locale
 whose data it lacks, or a catalogue the build did not check."""
 owner  = "anzel"
 commit = "92416604b"
+
+[[config-surface-rise]]
+metric = "pre_binary_surfaces"
+from   = 20
+to     = 21
+reason = """surface, by design, and not a user setting, as `[spa] wire` is: \
+`[spa] tagRoutes` is written by the Sky.Spa split into the GENERATED frontend \
+project's sky.toml (spa_signed::tag_routes, the per-route table of the signed \
+values each route checks) and read at build time to stamp \
+`<meta name="sky-tag-routes">` into the static index.html \
+(rust/crates/sky/src/main.rs, sky_toml_section_key(p, "spa", "tagRoutes")). \
+The client then sends a route only the tags it checks. No user writes it."""
+owner  = "anzel"
+commit = "4495310b2"

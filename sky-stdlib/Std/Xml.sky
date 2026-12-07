@@ -50,6 +50,8 @@ module Std.Xml exposing
     , defaultLimits
     , parse
     , parseWith
+    , parseWithSource
+    , sourceOf
     , name
     , namespace
     , attributes
@@ -124,6 +126,35 @@ parseWith mode limits src =
         limits.maxNodes
         limits.maxAttributes
         src
+
+
+-- | Parse like `parse`, and keep the input so `sourceOf` can give the exact
+-- bytes of each element. Use it where the bytes matter more than the tree:
+-- a signed fragment (XML-DSig, SAML), where the signature covers the bytes
+-- of one element. Check the signature over `sourceOf` the element you then
+-- read, never over text found by searching the document: a comment or
+-- another element can hold a copy that differs from the one the parser read
+-- (signature wrapping).
+--
+-- The document must be UTF-8 (or US-ASCII); another declared encoding is an
+-- `Err` with the code `charset`, because the bytes of a transcoded document
+-- are not the bytes that were signed. Cost: as `parse`, and the input is
+-- kept for as long as a node of the tree is.
+parseWithSource : String -> Result Error Node
+parseWithSource =
+    Ffi.kernel "Xml_parseWithSource"
+
+
+-- | The exact bytes of an element as they appear in the input, from its
+-- start tag to its end tag (a comment in the document is never returned in
+-- its place). `Nothing` for a text node and for a node from `parse` or
+-- `parseWith`, which do not keep the input.
+--
+--     Xml.parseWithSource doc
+--         |> Result.map (\root -> Xml.elementsNamed "Assertion" root |> List.head |> Maybe.andThen Xml.sourceOf)
+sourceOf : Node -> Maybe String
+sourceOf =
+    Ffi.kernel "Xml_sourceOf"
 
 
 -- | The local name of an element (`"entry"` for `<atom:entry>`); `""` for a

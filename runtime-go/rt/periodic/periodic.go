@@ -54,6 +54,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sky-app/rt/stackhi"
 	"time"
 )
 
@@ -88,7 +89,7 @@ type Report struct {
 func (r Report) String() string {
 	switch {
 	case r.Recovered != nil:
-		return fmt.Sprintf("%s: cycle panicked: %v — this cycle is lost, the loop continues", r.Loop, r.Recovered)
+		return fmt.Sprintf("%s: cycle panicked: %v — this cycle is lost, the loop continues", r.Loop, stackhi.Shallow(r.Recovered))
 	case r.Err != nil:
 		return fmt.Sprintf("%s: cycle failed: %v", r.Loop, r.Err)
 	default:
@@ -104,6 +105,7 @@ func (r Report) String() string {
 type Reporter func(Report)
 
 func (r Reporter) emit(rep Report) {
+	stackhi.Guard()
 	if r == nil {
 		log.Printf("[sky.periodic] %s (no Reporter was supplied to this loop)", rep)
 		return
@@ -202,6 +204,7 @@ type Config struct {
 // unusable. It does not return because a cycle failed; that is the whole
 // point.
 func Every(cfg Config) {
+	stackhi.Guard()
 	// A misconfigured loop must be LOUD. Returning quietly here would produce
 	// a goroutine that never runs and never says so — the same silence, at
 	// startup instead of at the first panic.
@@ -224,7 +227,7 @@ func Every(cfg Config) {
 		case <-cfg.AlsoStop:
 			return
 		case now := <-t.C:
-			Guard(cfg.Name, cfg.Report, func() error { return cfg.Work(now) })
+			Guard(cfg.Name, cfg.Report, func() error { stackhi.Guard(); return cfg.Work(now) })
 		}
 	}
 }

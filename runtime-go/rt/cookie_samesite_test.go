@@ -32,13 +32,14 @@ func TestSkySidCookieSameSiteDefault(t *testing.T) {
 	}
 }
 
-// TestSkySidCookieCrossOriginIframe — with SKY_LIVE_FRAME_ANCESTORS
-// set, the cookie MUST be SameSite=None; Secure or the browser drops
+// TestSkySidCookieCrossOriginIframe — with App.withFrameAncestors naming
+// another origin, the cookie MUST be SameSite=None; Secure or the browser drops
 // it on every iframe-driven SSE/POST, sending the app into an endless
-// reconnect loop. This is the regression #15 from the dev.skydeploy
+// reconnect loop. This is the regression #15 from the deploy dashboard
 // preview-iframe disconnection bug.
 func TestSkySidCookieCrossOriginIframe(t *testing.T) {
-	t.Setenv("SKY_LIVE_FRAME_ANCESTORS", "https://dev.skydeploy.app")
+	// v0.33.0: App.withFrameAncestors, code only (the env is ignored).
+	withTestAppSecurity(t, AppSecurity{FrameAncestors: []string{"https://dashboard.example.test"}, FrameAncestorsSet: true})
 	r := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()
 	sessionID(r, w, 30*time.Minute)
@@ -82,7 +83,7 @@ func TestCsrfCookieSameSiteDefault(t *testing.T) {
 // through, and the X-Sky-Csrf header set by same-origin JS in the
 // iframed app remains the actual CSRF gate.
 func TestCsrfCookieCrossOriginIframe(t *testing.T) {
-	t.Setenv("SKY_LIVE_FRAME_ANCESTORS", "https://dev.skydeploy.app")
+	withTestAppSecurity(t, AppSecurity{FrameAncestors: []string{"https://dashboard.example.test"}, FrameAncestorsSet: true})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	h := CSRFMiddleware(mux)

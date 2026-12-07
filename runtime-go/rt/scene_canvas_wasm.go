@@ -77,41 +77,54 @@ func spaBuildSceneCanvas(el VNode) js.Value {
 // calls with (scene sky-id, record index, event type, x, y) when a pointer
 // event hits a shape that listens for it.
 func spaSceneHookDispatch() {
+	StackGuard()
 	if spaSceneDispatchSet {
 		return
 	}
 	spaSceneDispatchSet = true
 	spaSceneDispatchFn = js.FuncOf(func(this js.Value, args []js.Value) any {
-		if len(args) < 5 || spaPrev == nil {
+		StackGuard()
+		if len(args) < 5 {
 			return nil
 		}
-		scene := findVNode(spaPrev, args[0].String())
-		if !isSceneVNode(scene) {
-			return nil
-		}
-		typ := args[2].String()
-		key := sceneEventKey(typ)
-		detail := sceneDetailJSON(args[3].Float(), args[4].Float())
-		// The shape, then each group around it: the order the SVG's DOM
-		// bubbling gives. The handlers are taken before the first dispatch
-		// re-renders.
-		var hs []any
-		for _, n := range sceneChainAt(scene, args[1].Int()) {
-			if h, ok := n.Events[key]; ok {
-				hs = append(hs, h)
-			}
-		}
-		for _, h := range hs {
-			if typ == "click" {
-				dispatchEvent(h, "")
-			} else {
-				dispatchEvent(h, detail)
-			}
-		}
+		// The arguments are read now; finding the shape in the rendered tree
+		// and dispatching is a TEA entry (spa_after_idle.go).
+		id, index, typ, x, y := args[0].String(), args[1].Int(), args[2].String(), args[3].Float(), args[4].Float()
+		spaAfterIdle.entry(func() { spaSceneEvent(id, index, typ, x, y) })
 		return nil
 	})
 	if sky := js.Global().Get("Sky"); sky.Truthy() {
 		sky.Set("__sceneDispatch", spaSceneDispatchFn)
+	}
+}
+
+// spaSceneEvent dispatches a painter pointer event to the handlers of the
+// shape it hit and the groups around it.
+func spaSceneEvent(id string, index int, typ string, x, y float64) {
+	if spaPrev == nil {
+		return
+	}
+	scene := findVNode(spaPrev, id)
+	if !isSceneVNode(scene) {
+		return
+	}
+	key := sceneEventKey(typ)
+	detail := sceneDetailJSON(x, y)
+	// The shape, then each group around it: the order the SVG's DOM
+	// bubbling gives. The handlers are taken before the first dispatch
+	// re-renders.
+	var hs []any
+	for _, n := range sceneChainAt(scene, index) {
+		if h, ok := n.Events[key]; ok {
+			hs = append(hs, h)
+		}
+	}
+	for _, h := range hs {
+		if typ == "click" {
+			dispatchEvent(h, "")
+		} else {
+			dispatchEvent(h, detail)
+		}
 	}
 }
 
@@ -212,6 +225,7 @@ func (sp *spaScenePass) take(p *Patch) bool {
 // its update: the changed shapes alone, or the whole list when the structure
 // changed or most shapes did.
 func (sp *spaScenePass) finish(newRoot *VNode) {
+	StackGuard()
 	for sid := range sp.replace {
 		if el := spaQueryID(sid); el.Truthy() {
 			spaReplaceNode(el, sid, newRoot)

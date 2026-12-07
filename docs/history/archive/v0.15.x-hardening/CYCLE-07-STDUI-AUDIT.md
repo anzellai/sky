@@ -594,7 +594,7 @@ TMPDIR=/tmp timeout 180 /tmp/audit-sky-bin/sky build src/Main.sky
 SKY_LIVE_PORT=8780 ./sky-out/app &
 
 # 3. Measure + analyze.
-NODE_PATH=/Users/anzel/works/playground/sky/node_modules \
+NODE_PATH=<repo>/node_modules \
     node /tmp/cycle07-rig/measure.mjs
 node /tmp/cycle07-rig/analyze.mjs   # prints PASS / FAIL summary
 
@@ -604,11 +604,11 @@ for z in z1 z2 z3; do
     TMPDIR=/tmp timeout 90 /tmp/audit-sky-bin/sky build src/Main.sky
     SKY_LIVE_PORT=878X ./sky-out/app &
 done
-NODE_PATH=/Users/anzel/works/playground/sky/node_modules \
+NODE_PATH=<repo>/node_modules \
     node /tmp/cycle07-rig/measure-z.mjs   # Z1
-NODE_PATH=/Users/anzel/works/playground/sky/node_modules \
+NODE_PATH=<repo>/node_modules \
     node /tmp/cycle07-rig/measure-z2.mjs  # Z2 (chain dump)
-NODE_PATH=/Users/anzel/works/playground/sky/node_modules \
+NODE_PATH=<repo>/node_modules \
     node /tmp/cycle07-rig/measure-z3.mjs  # Z3
 ```
 

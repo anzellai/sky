@@ -87,7 +87,7 @@ func Image_canvasLoadFont(path, index any) any {
 	return func() any {
 		return imageGuard("canvas.loadFont", func() any {
 			p := AsString(path)
-			b, err := os.ReadFile(p)
+			b, err := os.ReadFile(p) // #nosec G304 -- a path the Sky program or the project named on purpose
 			if err != nil {
 				if errors.Is(err, fs.ErrNotExist) {
 					return Err[any, any](makeError(5, "NotFound", "canvas.loadFont: no font file at "+p))

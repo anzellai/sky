@@ -568,6 +568,39 @@ divergence. It is closed as follows.
   `hir::FfiTrust` grants the only exceptions (`project::ffi_trust`): modules
   whose text is the compiler's bundled-app source, and `Spa_*` kernels in a
   Sky.Spa-generated project.
+- **The kernel shape gate (v0.33.0).** The checker cannot compare a kernel's
+  annotation with its Go function, so `xtask kernel-shape`
+  (`rust/crates/xtask/src/kernel_shape.rs`, a T1 harness gate) checks it
+  against the runtime. It reads every annotated stdlib kernel (an
+  advertised member of a kernel module, or a def whose body is
+  `Ffi.kernel "Sym"`): 1009 at v0.33.0. Two checks:
+  - **Typed twins.** Each typed twin of `kernel_typed_return_twin` (doc 14
+    §5.3) whose kernel has a concrete annotated result (no variable, no
+    stdlib ADT) must return that result's Go type: 64 compared,
+    25 not comparable.
+  - **Calls.** Each pure first-order kernel (no function parameter, every
+    parameter Int, Float, String, Bool, Char, `Secret`, `()`, a List, Maybe,
+    tuple or `Dict String v` of those; a type variable is Int) is called with a
+    typical and an edge argument set by a test generated into a temp dir and
+    added to `runtime-go/rt` with `go test -overlay`. A Task is forced only
+    for the read-only effects (Time, Random, Uuid, `System.getenv*`). The
+    result must satisfy `rt.conformsTo` (`runtime-go/rt/shape_conform.go`)
+    against the annotated result; a loud-by-design panic is accepted, any
+    other panic fails. 168 kernels are called (336 cases).
+  - **Not called**, 841, by reason: an effect the gate does not run 333, no
+    erased runtime function of that name 198 (a typed or specially lowered
+    kernel), a result with no checkable shape (a variable or an opaque
+    type) 147, higher-order 85, a parameter the gate cannot build 77, a
+    work-factor parameter 1 (`Auth.hashPasswordCost`).
+    The gate prints these counts on every run; the assertion count (400) is
+    exact and moves with the kernel surface.
+  The gate found `Auth.verifyPassword : String -> String -> Result Error
+  Bool` returning a bare `Bool` (the call site's `ResultCoerceOk` wrapped it
+  in `Ok` only because that narrowing tolerates a bare value); the runtime now
+  returns `Ok`. It also found `Live.lifecycle : msg -> msg` returning a
+  runtime wrapper; since P15a2 it returns its argument (the marker is the
+  constructor name, `msg_logging.go`) and the gate calls it. Its falsifier annotates
+  `String.length` as `String -> String`, which both checks refuse.
 - **Lowering.** A partially applied FFI function eta-expands into a closure
   (`ffi_partial`), and a fully applied call whose type is neither `any` nor
   `SkyResult` is a hard lowering error (the backstop).
@@ -586,10 +619,9 @@ divergence. It is closed as follows.
 > over `hir::db::SourceDb`, not as memoised salsa queries"; that stopped being
 > true when the resolve/infer/lower stages landed.
 >
-> Three things in this section are still **not** what the code does, and each is
+> Two things in this section are still **not** what the code does, and each is
 > marked where it appears rather than covered by a blanket disclaimer:
 >
-> - the **solver budget** (see "Budget" below) — not built at all;
 > - the **`RegionTable`** shape (see "The per-region type table") — the real
 >   table is `HashMap<ExprId, Ty>`, not `BTreeMap<Span, Ty>`;
 > - **`exhaustiveness(DefId)` is not a separate tracked query**, and the
@@ -650,8 +682,9 @@ struct InferCtx<'db> {
     /// input, not a mutable global (replaces `_ffiImplements`, Solve.hs:509
     /// + the deleted `ffiImplementsRef`).
     ffi_implements: &'db ImplementsMap,
-    /// NOT BUILT — see "Budget" below. The Rust `ty` crate has no step
-    /// counter and no cap; these two fields do not exist.
+    /// Built in v0.33.0 — see "Budget" below. The real counter is
+    /// `Infer.steps`, bounded per run by `Infer::over_budget`; only the
+    /// field layout of this sketch differs (no stored `budget` field).
     steps: u64,
     budget: u64,
     diagnostics: Vec<Diagnostic>,
@@ -667,32 +700,22 @@ struct InferCtx<'db> {
 emission site keyed by hashmap order. Same source ⇒ same `TyVarId`s ⇒ same read-
 back ⇒ byte-identical Go (the reproducibility gate).
 
-### Budget — NOT BUILT
+### Budget (v0.33.0)
 
-> **This is the one section here that is target, not description, and it is
-> called out because the rest of this doc is not.** The section header used to
-> read "Keep the structural budget verbatim" in the imperative-plan voice, next
-> to a `budget: u64` field in the `InferCtx` sketch above, under a status note
-> (`:219-227`) saying the inference logic described here "is what the code
-> does". A reader could reasonably conclude the fence exists. It does not:
->
-> ```bash
-> $ grep -rn 'bump_step\|budget' rust/crates/ty/src
-> $                                # nothing
-> ```
->
-> No `budget` field, no `bump_step`, and neither `SKY_SOLVER_BUDGET` nor
-> `SKY_SOLVER_BUDGET_FACTOR` is read anywhere in `rust/`. A
-> constraint-explosion module OOMs the host rather than aborting with a
-> diagnostic. See `docs/KNOWN_LIMITATIONS.md` #5.
-
-The intended design, carried over from the retired Haskell solver
-(`Solve.hs:708-746`): `max(5_000_000, constraint_count × 200)`,
-env-overridable via `SKY_SOLVER_BUDGET` / `SKY_SOLVER_BUDGET_FACTOR`, `0`
-disables. It is the fence against constraint-explosion OOM (Limitation #17).
-`bump_step()` returns `Err(budget_msg)` past the cap; the caller
-short-circuits with a diagnostic. Per-`DefId` inference would make the
-per-query budget naturally smaller than the old whole-module one.
+Each checker run (one definition) counts its steps: type variables made,
+unify calls, instantiation nodes and read-back frames
+(`rust/crates/ty/src/infer.rs`, `Infer::over_budget`). The budget is
+`DEFAULT_STEP_BUDGET` (250 000) plus `STEPS_PER_EXPR` (64) for each
+expression of the definition, so a definition that is only large (a
+12 000-field record codec) checks. Past it the definition is `[E2017]` "too
+complex to type-check", naming the binding, and the run stops in bounded time
+and memory. `sky check | build | run --check-budget <steps>` changes it for
+one run. There is no environment variable: the `SKY_SOLVER_BUDGET` /
+`SKY_SOLVER_BUDGET_FACTOR` design of the retired Haskell solver
+(`Solve.hs:708-746`) was not carried over. The `budget: u64` field in the
+`InferCtx` sketch above is the sketch, not the code. `SKY_TIMINGS=1` prints
+the run's peak as `infer_peak_steps`. See `docs/KNOWN_LIMITATIONS.md` #5
+and issue #228.
 
 ## Unification (the soundness core)
 
@@ -914,24 +937,104 @@ constraint (`Type.hs:104` `CArityMismatch`), solved to a `Diagnostic` with code
 
 ## Exhaustiveness — keep it strong (L6)
 
-`Exhaustiveness.hs` is deliberately conservative-but-real: for an ADT `case` it
-requires every constructor of the subject's union to appear (or a
+`Exhaustiveness.hs` was deliberately conservative-but-real: for an ADT `case` it
+required every constructor of the subject's union to appear (or a
 wildcard/var/alias head), warning `E3001` (`Diagnostic.hs:211`) on any miss
-(`Exhaustiveness.hs:100-119`). Bool needs both `True`/`False`; unit is trivially
-covered; infinite-domain literals (Int/String/Float/Char) require a wildcard arm.
-This is **stronger than GHC-as-configured** and it is a keeper.
+(`Exhaustiveness.hs:100-119`), and it looked only at the arm heads. The first
+Rust port copied that (`classify` + a head set). **Since v0.33.0 the check is
+Maranget usefulness over the whole pattern matrix** (L. Maranget, "Warnings
+for pattern matching", JFP 2007), in `rust/crates/ty/src/usefulness.rs`. It is
+the upgrade this section always planned, and it never weakens the head check:
+every program the head check refused is still refused.
 
-Port `checkBranches` (`:100`) + `classify` (`:129`) verbatim into `ty` as a query
-`exhaustiveness(DefId) -> Vec<Diagnostic>` fed by resolved constructor sets from
-`hir`. Two upgrades the Rust setting affords:
+**One algorithm.** `exhaustive::check_case` gives the arms of a `case` to
+`usefulness::check_arms`. `exhaustive::check_binder` (function and lambda
+parameters, `let` destructures, bind lines) gives the single pattern to the
+same function: a binder is a one-row matrix. `first_refutable` asks the engine
+whether the pattern is total and only scans the pattern to place the label.
 
-- Run it over a **column matrix** (Maranget-style) so nested patterns and
-  literal ranges get the same rigor without false positives — the current checker
-  analyses only top-level arm heads (`Exhaustiveness.hs:8-13`); widening it is
-  additive and never *weakens* the guarantee.
-- **L6 turned inward:** the compiler's own IR/AST enums carry
-  `#![deny(non_exhaustive_omitted_patterns)]`; no `_ =>` catch-alls on our own
-  types. The self-host's `getDeclName` panic (33-gap audit) is unrepresentable.
+**The column signature.** HIR patterns are lowered to a small tree: a
+wildcard (`_`, a variable, a record pattern, `()`, a recovered error pattern)
+or a constructor with a kind and arguments. A `List` pattern becomes a cons
+chain ending in `[]`, and an alias pattern is its inner pattern. The kind of
+a column decides its complete constructor set:
+
+| Column | Complete set |
+|---|---|
+| a union | the members of the union the constructor's `CtorRef::type_` names, from `World::union_members_by_def` (doc 13 D1: identity from the resolver, never a bare name). Only a constructor with no resolved union (a builtin known by name) falls back to `ctor_union` / `union_ctors` |
+| `Bool` | `True`, `False` |
+| a list | `[]`, `::` (two arguments) |
+| a tuple of n | one constructor of n arguments (a product) |
+| Int, Float, String, Char literals | none: an infinite domain, complete only with a wildcard row |
+| a constructor whose union is unknown | none: infinite, like a literal |
+
+A column of wildcards alone needs no signature: it is dropped. A column with
+heads of two kinds is a type error that the type checker reports, and the
+column is not forced.
+
+**The search.** `missing(P, n)` returns value vectors of width `n` that no row
+of `P` matches. No rows: the all-wildcard vector. Width 0, or a row of
+wildcards only: none. Otherwise, when the heads of the first column name the
+complete set, the matrix is specialised by each constructor in turn (rows
+with that head give their arguments, wildcard rows give that many wildcards)
+and the witnesses are rebuilt. When the set is incomplete, only the wildcard
+rows can match a constructor no head names (the default matrix); a witness
+there takes a constructor that no head names (`Nothing`, `[]`, `Domain _`), or
+`_` for an infinite column. At most five witnesses are kept. The diagnostic
+prints them as Sky patterns (`Ok Nothing`, `( Save, Settings )`, `[]`,
+`_ :: _ :: _`) in the message and the label, anchored on the subject, so the
+rendered header names the file, a `.skydeps` package's file included.
+
+**The `ErrorDetails` hint stays.** When a witness takes `Domain` from a union
+whose members are `Sky.Core.Error.ErrorDetails`' (matched as a set, so a
+same-named user union is not taken for it), the suggestion is the v0.28.0
+open-union hint: a `_ ->` branch or the generic `Error.*` helpers.
+
+**The step budget.** The search can grow exponentially with the number of
+columns (each complete column multiplies the branches). Rows are grouped by
+head once per column, so a union of k members with one arm each costs O(k),
+not O(k²). One step is one call plus one per row of each specialised matrix,
+and a matrix may take `usefulness::STEP_BUDGET` = 2,000,000 steps. The
+calibration (v0.33.0): the largest `case` in `apps/ledger` takes 51 steps,
+`apps/fieldbook` 71, `apps/relay` 22, the largest in any example or
+`sky-bundled` app 303 (`64-app-native`), the largest in the 1400-arm Sky.Spa
+app of the build-memory gate (`xtask bench-gen --spa`) 18,211, and a
+synthetic `case ( msg, model.page )` that names all 100 x 30 pairs explicitly
+27,203 (the unit test `a_100_by_30_message_page_match_fits_the_budget`).
+Past the budget the check **fails closed**: `E3001` "too complex to prove
+exhaustive, add `_ ->`" (`tests/reject/corpus/case_budget.sky`: 10^6 search
+leaves). A row of wildcards ends the search at once, so a `_ ->` branch always
+settles it.
+
+**Redundant arms are not reported.** Usefulness can also find an arm that no
+value reaches (the arm is not useful against the rows above it). We do not
+report it, on purpose: (1) an unreachable arm is never unsound, it is dead
+code, while a missing arm is a run-time hole, and this check exists for the
+second; (2) Sky has no warning channel that stops nothing, `E3001` is a hard
+error in every build, so a redundancy report would refuse programs that
+compile and run correctly today, which the v0.33.0 security release does not
+intend; (3) the common redundant shape is a defensive `_ ->` after a complete
+match, which reads as intent and survives a new union member. A future lint
+may report it as advice.
+
+**Runtime narrowing is not involved.** The check reads patterns and the
+resolver's union identities; it changes no lowering and no Go shape, so doc 14
+(R1 to R11) is not touched.
+
+**Verification.** The reject corpus holds the six `case_*.sky` programs
+(a tuple pair, `[]`, `Ok Nothing`, a `( msg, page )` pair, a union inside a
+tuple with a record, the budget); the accept corpus holds four exhaustive
+`case_*.sky` programs (`Step`, a user `Order`, `Just _` and lists, literals
+with a default and a `case` in a lambda in a `let`);
+`ty/tests/exhaustive_usefulness.rs` asserts the witness text and two
+same-named unions in two modules; `project/tests/exhaustive_witness.rs`
+asserts the `.skydeps` file name. The reject gate's falsifier
+`reject.tuple-covers` lowers every tuple to a wildcard (the old head-only
+rule) and must turn the gate red.
+
+**L6 turned inward:** the compiler's own IR/AST enums carry no `_ =>`
+catch-alls on our own types where a new variant must be handled
+(`exhaustive::walk_guarded` lists every leaf `Expr` explicitly).
 
 ## The per-region type table (the output that drives lowering)
 

@@ -95,6 +95,7 @@ func aiHostTool(assets []aiToolAsset) (aiToolAsset, bool) {
 
 // aiDriverFiles are the driver's files, path → bytes (relative to driver/).
 func aiDriverFiles() (map[string][]byte, error) {
+	StackGuard()
 	out := map[string][]byte{}
 	err := fs.WalkDir(aiTrainAssets, "ai_train_assets/driver", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -232,7 +233,7 @@ func aiToolchainPython(dir string) string {
 // aiInstalledToolchain reads a complete toolchain (its ok.json).
 func aiInstalledToolchain(d aiToolchainDef) (aiToolchainInfo, bool) {
 	dir := d.dir()
-	b, err := os.ReadFile(filepath.Join(dir, "ok.json"))
+	b, err := os.ReadFile(filepath.Join(dir, "ok.json")) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return aiToolchainInfo{}, false
 	}
@@ -294,7 +295,7 @@ func aiEnsureToolchainDef(ctx context.Context, d aiToolchainDef) (aiToolchainInf
 }
 
 func aiToolFail(tool string, format string, args ...any) *aiFailure {
-	msg := fmt.Sprintf(format, args...)
+	msg := fmt.Sprintf(format, stackShallowAll(args)...)
 	return aiFailf(aiToolchainFailed, "%s: %s", tool, msg).with("tool", tool).with("logTail", aiTail(msg, 1500))
 }
 
@@ -319,7 +320,7 @@ func aiEnsureTool(ctx context.Context, tool string, a aiToolAsset, url, final, e
 		return "", aiToolFail(tool, "cannot create a staging directory: %v", err)
 	}
 	defer os.RemoveAll(tmp)
-	f, err := os.Open(archive)
+	f, err := os.Open(archive) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return "", aiToolFail(tool, "cannot open %s: %v", archive, err)
 	}
@@ -345,7 +346,7 @@ func aiEnsureTool(ctx context.Context, tool string, a aiToolAsset, url, final, e
 }
 
 func aiRunTool(ctx context.Context, tool string, env []string, dir string, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- a pinned, hash-checked tool or the program itself, with arguments the runtime built
 	cmd.Env = env
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
@@ -356,6 +357,7 @@ func aiRunTool(ctx context.Context, tool string, env []string, dir string, name 
 }
 
 func aiEnsureUv(ctx context.Context, env []string) (string, error) {
+	StackGuard()
 	a, ok := aiHostTool(aiUvAssets)
 	if !ok {
 		return "", aiFailf(aiNotProvisioned, "there is no pinned uv for %s/%s", runtime.GOOS, runtime.GOARCH).with("what", "uv").with("command", "train on darwin/arm64, linux/amd64 or linux/arm64")
@@ -374,6 +376,7 @@ func aiEnsureUv(ctx context.Context, env []string) (string, error) {
 }
 
 func aiEnsurePython(ctx context.Context, env []string) (string, error) {
+	StackGuard()
 	a, ok := aiHostTool(aiPythonAssets)
 	if !ok {
 		return "", aiFailf(aiNotProvisioned, "there is no pinned CPython for %s/%s", runtime.GOOS, runtime.GOARCH).with("what", "python").with("command", "train on darwin/arm64, linux/amd64 or linux/arm64")
@@ -399,6 +402,7 @@ func aiEnsurePython(ctx context.Context, env []string) (string, error) {
 // into place. Two programs provisioning at once take turns on a lock file;
 // the second finds the first's toolchain and returns it.
 func aiInstallToolchain(ctx context.Context, d aiToolchainDef) (aiToolchainInfo, error) {
+	StackGuard()
 	home := aiHome()
 	parent := filepath.Join(home, "toolchains", d.name)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -492,7 +496,7 @@ func aiInstallToolchain(ctx context.Context, d aiToolchainDef) (aiToolchainInfo,
 		pkgs = append(pkgs, map[string]any{"name": p.name, "version": p.version, "hashes": p.hashes})
 	}
 	sbom["packages"] = pkgs
-	sb, _ := json.MarshalIndent(sbom, "", "  ")
+	sb, _ := json.MarshalIndent(stackShallow(sbom), "", "  ")
 	if err := os.WriteFile(filepath.Join(staging, "sbom.json"), sb, 0o644); err != nil {
 		return aiToolchainInfo{}, aiToolFail(d.name, "cannot write sbom.json: %v", err)
 	}
@@ -542,6 +546,7 @@ func aiTestToolchain(name string) map[string]any {
 func Ai_toolchainEnsure(nameArg any) any {
 	name := strings.ToLower(strings.TrimSpace(AsString(nameArg)))
 	return func() any {
+		StackGuard()
 		if testModeActive() {
 			if _, err := aiToolchainFor(name); err != nil {
 				return aiTaskErr(err)
@@ -612,6 +617,7 @@ func Ai_trainBaseEnsure(snapArg any) any {
 }
 
 func aiTrainBaseEnsure(snap string) (string, error) {
+	StackGuard()
 	var s aiBaseSnapshot
 	if err := json.Unmarshal([]byte(snap), &s); err != nil || s.Repo == "" {
 		return "", aiFailf(aiInvalidSetting, "the base snapshot is not {repo, revision, files}").with("setting", "base")

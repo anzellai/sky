@@ -30,6 +30,9 @@ func JsonUnmarshal(data []byte, v any) error {
 // contain those struct types.
 func GobRegister(value any) {
 	gob.Register(value)
+	// A generated enum: Codec.auto reads a Set element of it back as its
+	// own Go type (codec_auto_set.go).
+	codecRecordEnumGoType(value)
 }
 
 // AdtVariantFactory constructs a typed Sky ADT variant value from
@@ -119,6 +122,7 @@ func LookupAdtVariant(adtName, ctorName string) (AdtVariantFactory, bool) {
 // named adtName (its Go type name, `main.Main_Box`), in declaration order:
 // the variant structs whose exported fields are the payload types.
 func adtVariantZeros(adtName string) []any {
+	StackGuard()
 	adtVariantRegistryMu.RLock()
 	ctors := append([]string(nil), adtVariantCtors[adtName]...)
 	adtVariantRegistryMu.RUnlock()
@@ -153,6 +157,7 @@ func adtVariantZeros(adtName string) []any {
 //
 // localTag is that per-app fallback; pass -1 if unavailable.
 func BuildAdtFromWire(adtName, msgName string, rawArgs []json.RawMessage, localTag int) (any, bool) {
+	StackGuard()
 	tag := -1
 	owner := ""
 	if adtName != "" {

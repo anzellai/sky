@@ -540,16 +540,16 @@ func TestPrecompressManifestIsNotServed(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "br" || !bytes.Equal(rec.Body.Bytes(), f.br) {
 		t.Fatalf("the manifest must still drive the sidecar: %d %q", rec.Code, rec.Header().Get("Content-Encoding"))
 	}
-	// A directory listing leaves it out.
+	// No directory is listed (v0.33.0), so the manifest cannot show in one.
 	sub := filepath.Join(f.dir, "assets")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeAt(t, filepath.Join(sub, "x.css"), []byte("a{}"), f.modTime)
 	writeManifest(t, sub, "x.css")
-	if rec := serveStatic(h, "GET", "/assets/", nil); rec.Code != http.StatusOK ||
-		strings.Contains(rec.Body.String(), "sky-precompress") || !strings.Contains(rec.Body.String(), "x.css") {
-		t.Fatalf("listing: %d %q", rec.Code, rec.Body.String())
+	if rec := serveStatic(h, "GET", "/assets/", nil); rec.Code != http.StatusNotFound ||
+		strings.Contains(rec.Body.String(), "sky-precompress") || strings.Contains(rec.Body.String(), "x.css") {
+		t.Fatalf("listing: %d %q, want 404 (no directory listing)", rec.Code, rec.Body.String())
 	}
 	if rec := serveStatic(h, "GET", "/assets/sky-precompress.json", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("a nested manifest = %d, want 404", rec.Code)

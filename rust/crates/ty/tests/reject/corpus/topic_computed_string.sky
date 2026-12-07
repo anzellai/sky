@@ -1,0 +1,41 @@
+-- gate: reject
+-- defect: a pub/sub topic computed at run time escapes the payload check
+-- rust: reject [E2019] the string API with a computed topic
+--
+-- `[E2011]` links the publishers and the subscribers of a topic it can read
+-- at compile time. A computed topic (`"room:" ++ id`) is invisible to it, so
+-- an Int published where a subscriber decodes a String built clean. v0.33.0
+-- refuses the string API with a computed topic; the message shows the typed
+-- form (`PubSub.topicFamily`, `Cmd.publishTo`, `Sub.subscribeTo`).
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Log exposing (println)
+
+type Msg
+    = Got String
+
+
+roomTopic : String -> String
+roomTopic id =
+    "room:" ++ id
+
+
+send : String -> Cmd Msg
+send id =
+    Cmd.publish (roomTopic id) 42
+
+
+listen : String -> Sub Msg
+listen id =
+    Sub.subscribeTopic (roomTopic id) Got
+
+
+main =
+    let
+        _ = send "a"
+        _ = listen "a"
+    in
+        println "x"

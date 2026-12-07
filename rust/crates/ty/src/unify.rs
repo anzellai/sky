@@ -1223,6 +1223,15 @@ enum Kind {
 }
 
 impl UnionFind {
+    /// The variables this union-find holds: the allocation half of a checker
+    /// run's step count (`Infer::over_budget`, `[E2017]`). The slots it
+    /// stores, not its logical length: a frozen ground type is one slot
+    /// however many interior IDs it reserves, so a large ground type (an
+    /// alias up to the `[E2001]` size limit) costs one step, not its size.
+    pub(crate) fn slot_count(&self) -> usize {
+        self.slots.stored_len()
+    }
+
     pub fn new() -> Self {
         UnionFind::default()
     }

@@ -202,6 +202,7 @@ func registerBeforeChildKill(name string, fn func()) {
 // runBeforeChildKill runs the registered owners, LIFO. A panicking one is
 // contained: the process is exiting, and the children must still end.
 func runBeforeChildKill() {
+	StackGuard()
 	procBeforeExitKillMu.Lock()
 	list := append([]namedStopper(nil), procBeforeExitKill...)
 	procBeforeExitKillMu.Unlock()
@@ -209,7 +210,7 @@ func runBeforeChildKill() {
 		func(s namedStopper) {
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Fprintf(os.Stderr, "[sky.shutdown] child owner %q panicked: %v\n", s.name, r)
+					fmt.Fprintf(os.Stderr, "[sky.shutdown] child owner %q panicked: %v\n", s.name, stackShallow(r))
 				}
 			}()
 			s.fn()
@@ -313,6 +314,7 @@ func procStartErrorFor(fn, program string, err error) any {
 
 // spawnProcess starts the child and its pump + reaper goroutines.
 func spawnProcess(s procSpec) (*procHandle, any) {
+	StackGuard()
 	if s.program == "" {
 		return nil, ErrInvalidInput("Process.spawn: the program name is empty")
 	}
@@ -324,7 +326,7 @@ func spawnProcess(s procSpec) (*procHandle, any) {
 	if s.pty && s.stdinSet {
 		return nil, ErrInvalidInput("Process.spawn: withStdin needs plain pipes, not a PTY: write to a PTY child with Process.write")
 	}
-	cmd := exec.Command(s.program, s.args...)
+	cmd := exec.Command(s.program, s.args...) // #nosec G204 -- Process.run / spawn: the program and arguments the Sky program chose, no shell
 	cmd.Dir = s.cwd
 	cmd.Env = procEnviron(s)
 	// The tree cookie (process_tree.go) lets close find a descendant that
@@ -436,18 +438,21 @@ func spawnProcess(s procSpec) (*procHandle, any) {
 		}
 		pumps.Add(1)
 		go func(src *os.File, ring *outRing, stdout bool) {
+			defer recoverGoroutine("process output pump")
 			defer pumps.Done()
 			h.pumpStream(src, ring, stdout)
 		}(src, ring, i == procStreamStdout)
 	}
 	pumpsDone := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("process output pumps wait")
 		pumps.Wait()
 		close(pumpsDone)
 	}()
 
 	// The reaper: Wait at once so the child never stays a zombie.
 	go func() {
+		defer recoverGoroutine("process reaper")
 		err := cmd.Wait()
 		code, sig, signaled := procExitInfo(cmd.ProcessState)
 		if cmd.ProcessState == nil && err != nil {
@@ -489,6 +494,7 @@ func spawnProcess(s procSpec) (*procHandle, any) {
 		// Feed the text and close the pipe off this goroutine: a child that
 		// reads slowly (or not at all) never blocks the spawn.
 		go func(data string) {
+			defer recoverGoroutine("process stdin feed")
 			h.stdinMu.Lock()
 			defer h.stdinMu.Unlock()
 			if h.stdinClosed.Load() {
@@ -516,6 +522,7 @@ func spawnProcess(s procSpec) (*procHandle, any) {
 // wait for). The deferred close runs on every path, so the slave is never
 // leaked and the master always reaches EOF.
 func (h *procHandle) releasePtySlave() {
+	StackGuard()
 	if h.ptySlave == nil {
 		return
 	}
@@ -528,6 +535,7 @@ func (h *procHandle) releasePtySlave() {
 	for time.Now().Before(deadline) {
 		queued := 0
 		periodic.Guard("process.pty-drain", periodicReport, func() error {
+			StackGuard()
 			queued = probe(h.ptySlave)
 			return nil
 		})
@@ -544,6 +552,7 @@ func (h *procHandle) releasePtySlave() {
 
 // closePtySlave closes the parent's PTY slave once. Idempotent.
 func (h *procHandle) closePtySlave() {
+	StackGuard()
 	if h.ptySlave == nil {
 		return
 	}
@@ -575,6 +584,7 @@ func (h *procHandle) isClosed() bool {
 // Idempotent. Bounded: a child that ignores SIGKILL cannot exist, but the
 // wait is still capped so a stuck kernel cannot hang the caller.
 func (h *procHandle) shutdown() {
+	StackGuard()
 	h.closeOnce.Do(func() {
 		h.mu.Lock()
 		h.closed = true
@@ -621,6 +631,7 @@ func (h *procHandle) shutdown() {
 // every runtime exit path (ExitProcess, LogPanicAndExit, the shutdown drain).
 // The owners registered with registerBeforeChildKill end theirs first.
 func killAllChildProcesses() {
+	StackGuard()
 	runBeforeChildKill()
 	var hs []*procHandle
 	procRegistry.Range(func(_, v any) bool {
@@ -631,12 +642,14 @@ func killAllChildProcesses() {
 	for _, h := range hs {
 		wg.Add(1)
 		go func(h *procHandle) {
+			defer recoverGoroutine("child process shutdown")
 			defer wg.Done()
 			h.shutdown()
 		}(h)
 	}
 	done := make(chan struct{})
 	go func() {
+		defer recoverGoroutine("child process shutdown wait")
 		wg.Wait()
 		close(done)
 	}()
@@ -689,6 +702,7 @@ func (h *procHandle) claimTask() any {
 
 // Subprocess_spawn : Command -> Task Error Int   (Sky wraps the id)
 func Subprocess_spawn(cfg any) any {
+	spaForgeKernel("Subprocess_spawn")
 	spec := parseProcSpec(cfg)
 	return func() any {
 		h, err := spawnProcess(spec)
@@ -747,11 +761,13 @@ func readProc(idArg, streamArg, offsetArg any, timeout time.Duration) any {
 
 // Subprocess_readFrom : Int -> Int -> Int -> Task Error Chunk
 func Subprocess_readFrom(idArg, streamArg, offsetArg any) any {
+	spaForgeKernel("Subprocess_readFrom")
 	return func() any { return readProc(idArg, streamArg, offsetArg, -1) }
 }
 
 // Subprocess_readWithin : Int -> Int -> Int -> Int -> Task Error Chunk
 func Subprocess_readWithin(msArg, idArg, streamArg, offsetArg any) any {
+	spaForgeKernel("Subprocess_readWithin")
 	return func() any {
 		ms := AsInt(msArg)
 		if ms < 0 {
@@ -763,6 +779,7 @@ func Subprocess_readWithin(msArg, idArg, streamArg, offsetArg any) any {
 
 // Subprocess_write : Int -> String -> Task Error ()
 func Subprocess_write(idArg, dataArg any) any {
+	spaForgeKernel("Subprocess_write")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -787,6 +804,7 @@ func Subprocess_write(idArg, dataArg any) any {
 // PTY there is no separate stdin to close: the runtime writes the terminal's
 // end-of-file character (Ctrl-D), which a line-mode reader sees as EOF.
 func Subprocess_closeStdin(idArg any) any {
+	spaForgeKernel("Subprocess_closeStdin")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -815,6 +833,7 @@ func Subprocess_closeStdin(idArg any) any {
 
 // Subprocess_resize : Int -> Int -> Int -> Task Error ()
 func Subprocess_resize(idArg, colsArg, rowsArg any) any {
+	spaForgeKernel("Subprocess_resize")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -841,6 +860,7 @@ func Subprocess_resize(idArg, colsArg, rowsArg any) any {
 
 // Subprocess_kill : Int -> Int -> Task Error ()
 func Subprocess_kill(idArg, sigArg any) any {
+	spaForgeKernel("Subprocess_kill")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -864,6 +884,7 @@ func Subprocess_kill(idArg, sigArg any) any {
 
 // Subprocess_wait : Int -> Task Error ExitStatus
 func Subprocess_wait(idArg any) any {
+	spaForgeKernel("Subprocess_wait")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -879,6 +900,7 @@ func Subprocess_wait(idArg any) any {
 
 // Subprocess_pid : Int -> Task Error Int
 func Subprocess_pid(idArg any) any {
+	spaForgeKernel("Subprocess_pid")
 	return func() any {
 		h, e := lookupProc(idArg)
 		if e != nil {
@@ -891,6 +913,7 @@ func Subprocess_pid(idArg any) any {
 // Subprocess_close : Int -> Task Error ()   (idempotent: an unknown id is Ok;
 // a process another session owns is refused, not closed)
 func Subprocess_close(idArg any) any {
+	spaForgeKernel("Subprocess_close")
 	return func() any {
 		if v, ok := procRegistry.Load(int64(AsInt(idArg))); ok {
 			h := v.(*procHandle)
@@ -942,7 +965,7 @@ func (h *procHandle) releaseSub() {
 // pump emits Output events in order, then Exited once the child exited and
 // its output is drained. Resumes from the cursor a previous Sub left.
 func (h *procHandle) pump(stop <-chan struct{}, emit func(ev any) bool) {
-	runSourceCycles("process.events", stop, func() bool { return h.pumpCycle(stop, emit) })
+	runSourceCycles("process.events", stop, func() bool { StackGuard(); return h.pumpCycle(stop, emit) })
 }
 
 // pumpCycle emits what is available, or waits for a change. It reports true
@@ -1021,6 +1044,7 @@ func (deadSource) pump(stop <-chan struct{}, emit func(ev any) bool) {}
 
 // procLiveHandles lists live handle ids, for tests.
 func procLiveHandles() []int64 {
+	StackGuard()
 	var ids []int64
 	procRegistry.Range(func(k, _ any) bool {
 		ids = append(ids, k.(int64))

@@ -137,10 +137,13 @@ fn a_record_update_lambda_at_an_anonymous_record_slot_builds_and_runs() {
     );
     let go = std::fs::read_to_string(dir.join("sky-out").join("main.go")).unwrap();
     // The lambda is retyped at the slot's anonymous-struct shape.
+    // The call may go to the leaf twin `Main_update__skyleaf` (9b2b9aeb1): the
+    // lambda argument is a leaf, so the call skips the stack guard. The slot
+    // shape of the lambda is the same in both.
+    let lam = "(func(_e0 struct{ Name string; Rank int }) struct{ Name string; Rank int }";
     assert!(
-        go.contains(
-            "Main_update(func(_e0 struct{ Name string; Rank int }) struct{ Name string; Rank int }"
-        ),
+        go.contains(&format!("Main_update{lam}"))
+            || go.contains(&format!("Main_update__skyleaf{lam}")),
         "the update lambda takes the slot's record shape:\n{go}"
     );
     let out = Command::new(&bin)

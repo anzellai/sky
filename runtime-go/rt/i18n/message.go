@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"fmt"
+	"sky-app/rt/stackhi"
 	"sort"
 	"strconv"
 	"strings"
@@ -131,7 +132,7 @@ func (p *parser) next() rune {
 }
 
 func (p *parser) errf(format string, args ...any) error {
-	return &SyntaxError{Pos: utf8.RuneCountInString(p.src[:min(p.pos, len(p.src))]), Msg: fmt.Sprintf(format, args...)}
+	return &SyntaxError{Pos: utf8.RuneCountInString(p.src[:min(p.pos, len(p.src))]), Msg: fmt.Sprintf(format, stackhi.ShallowAll(args)...)}
 }
 
 func isSpace(r rune) bool {
@@ -149,6 +150,7 @@ func (p *parser) skipSpace() bool {
 func (p *parser) hasPrefix(s string) bool { return strings.HasPrefix(p.src[p.pos:], s) }
 
 func (p *parser) message() (*Message, error) {
+	stackhi.Guard()
 	trimmed := strings.TrimLeftFunc(p.src, isSpace)
 	complex := false
 	for _, kw := range []string{".input", ".local", ".match", "{{"} {
@@ -310,6 +312,7 @@ func (p *parser) quotedPattern() (Pattern, error) {
 
 // pattern reads text and placeholders up to the end (or "}}" when quoted).
 func (p *parser) pattern(quoted bool) (Pattern, error) {
+	stackhi.Guard()
 	var pat Pattern
 	var text strings.Builder
 	flush := func() {
@@ -505,6 +508,7 @@ func (p *parser) expression() (*Expr, error) {
 
 // validate checks functions, options, declarations and the matcher.
 func (m *Message) validate() error {
+	stackhi.Guard()
 	declared := map[string]*Expr{}
 	locals := map[string]bool{}
 	for i := range m.Decls {
@@ -569,6 +573,10 @@ func (m *Message) validate() error {
 	return nil
 }
 
+// maxDigitOption bounds minimumFractionDigits, maximumFractionDigits and
+// minimumIntegerDigits, literal or from a variable.
+const maxDigitOption = 20
+
 func (e *Expr) checkFunc() error {
 	if e.Func == "" {
 		return nil
@@ -601,8 +609,8 @@ func (e *Expr) checkFunc() error {
 		switch o.Name {
 		case "minimumFractionDigits", "maximumFractionDigits", "minimumIntegerDigits":
 			n, err := strconv.Atoi(o.Value)
-			if err != nil || n < 0 || n > 20 {
-				return &FunctionError{Msg: fmt.Sprintf("option %s must be a whole number from 0 to 20, not %q", o.Name, o.Value)}
+			if err != nil || n < 0 || n > maxDigitOption {
+				return &FunctionError{Msg: fmt.Sprintf("option %s must be a whole number from 0 to %d, not %q", o.Name, maxDigitOption, o.Value)}
 			}
 		case "useGrouping":
 			if o.Value != "auto" && o.Value != "always" && o.Value != "never" && o.Value != "min2" {
@@ -620,6 +628,7 @@ func (e *Expr) checkFunc() error {
 // Variables gives the variables a message reads from its arguments: every
 // variable it names, less the ones a .local defines.
 func (m *Message) Variables() []string {
+	stackhi.Guard()
 	set := map[string]bool{}
 	locals := map[string]bool{}
 	addExpr := func(e *Expr) {
@@ -642,6 +651,7 @@ func (m *Message) Variables() []string {
 		}
 	}
 	addPat := func(pat Pattern) {
+		stackhi.Guard()
 		for _, part := range pat {
 			if part.Expr != nil {
 				addExpr(part.Expr)

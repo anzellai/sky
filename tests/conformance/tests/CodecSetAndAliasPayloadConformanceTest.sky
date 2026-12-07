@@ -1,0 +1,237 @@
+module CodecSetAndAliasPayloadConformanceTest exposing (main, tests)
+
+-- Codec.auto writes and reads back a record with a Set field, and a custom
+-- type whose constructor payload is an alias (v0.33.0).
+--
+-- A Set field was written as a JSON array and never read back ("cannot
+-- decode kind interface"). A payload of an alias type (`Rect Count Item`,
+-- `type alias Count = Int`) lowered to Go `any`, and Codec.auto could not
+-- read that variant back ("cannot decode kind interface (in the variant
+-- Rect)").
+
+import CodecPayloadAliases as Aliases exposing (Count, Label, Pair, Score)
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Result as Result
+import Sky.Core.Set as Set exposing (Set)
+import Sky.Core.Task as Task
+import Sky.Test as Test exposing (Test)
+import Std.Codec as Codec exposing (Codec)
+import Std.Db as Db
+import Std.Db.Store as Store exposing (Store)
+
+type alias Local =
+    Int
+
+type alias Item =
+    { name : String }
+
+type alias Items =
+    List Item
+
+type Shape
+    = Rect Count Item
+    | Labelled Label Score
+    | Twin (Pair Local)
+    | Many Items (Maybe Aliases.Count)
+    | Tagged (Set String)
+    | Dot
+
+type alias Rec =
+    { tags : Set String
+    , nums : Set Int
+    , letters : Set Char
+    , pairs : Set ( Int, String )
+    , statuses : Set String
+    , shape : Shape
+    , shapes : List Shape
+    }
+
+
+blank : Rec
+blank =
+    { tags = Set.empty
+    , nums = Set.empty
+    , letters = Set.empty
+    , pairs = Set.empty
+    , statuses = Set.empty
+    , shape = Dot
+    , shapes = []
+    }
+
+
+codec : Codec Rec
+codec =
+    Codec.auto blank
+
+
+value : Rec
+value =
+    { tags = Set.fromList [ "b", "a", "c" ]
+    , nums = Set.fromList [ 3, -1, 10 ]
+    , letters = Set.fromList [ 'z', 'a' ]
+    , pairs = Set.fromList [ ( 2, "b" ), ( 1, "a" ) ]
+    , statuses = Set.fromList [ "on" ]
+    , shape = Rect 4 { name = "x" }
+    , shapes =
+        [ Labelled "l" 7
+        , Twin ( 1, 2 )
+        , Many [ { name = "m" } ] (Just 5)
+        , Tagged (Set.fromList [ "t", "s" ])
+        , Dot
+        ]
+    }
+
+
+roundTrip : Result Error Rec
+roundTrip =
+    Codec.fromJson codec (Codec.toJson codec value)
+
+-- A Std.Db.Store whose codec is a Codec.auto: the Set fields and the custom
+-- type are JSON text columns.
+type alias Row =
+    { id : String
+    , tags : Set String
+    , nums : Set Int
+    , shape : Shape
+    }
+
+
+rows : Store Row
+rows =
+    Store.fromCodec
+        "codec_set_alias_rows"
+        (Codec.auto { id = "", tags = Set.empty, nums = Set.empty, shape = Dot })
+        |> Store.primaryKey "id"
+
+
+row : Row
+row =
+    { id = "r1"
+    , tags = Set.fromList [ "y", "x" ]
+    , nums = Set.fromList [ 2, 1 ]
+    , shape = Rect 3 { name = "s" }
+    }
+
+
+storeRoundTrip : () -> Result Error (List Row)
+storeRoundTrip _ =
+    Task.run
+        (Db.open "sqlite" "/tmp/sky-codec-set-alias-conformance.db"
+            |> Task.andThen
+                   (\db ->
+                       Db.exec db "DROP TABLE IF EXISTS codec_set_alias_rows" []
+                           |> Task.andThen (\_ -> Store.migrate db rows)
+                           |> Task.andThen (\_ -> Store.insert db rows row)
+                           |> Task.andThen
+                                  (\_ -> Store.toList db (Store.query rows))))
+
+
+area : Shape -> Int
+area shape =
+    case shape of
+
+        Rect n _ ->
+            n * 10
+
+        Labelled _ s ->
+            s + 1
+
+        Twin ( a, b ) ->
+            a + b
+
+        Many items count ->
+            List.length items + Maybe.withDefault 0 count
+
+        Tagged set ->
+            Set.size set
+
+        Dot ->
+            0
+
+
+tests : List Test
+tests =
+    [ Test.test
+          "a Set field is written as a sorted JSON array"
+          (\_ ->
+              Test.equal
+                  True
+                  (String.contains
+                      "\"tags\":[\"a\",\"b\",\"c\"]"
+                      (Codec.toJson codec value)))
+    , Test.test
+          "a record with Set fields reads back equal"
+          (\_ -> Test.equal (Ok value) roundTrip)
+    , Test.test
+          "a Set of Int reads back with its Int elements"
+          (\_ ->
+              Test.equal
+                  (Ok [ -1, 3, 10 ])
+                  (Result.map (\r -> Set.toList r.nums) roundTrip))
+    , Test.test
+          "a Set of Char reads back with its Char elements"
+          (\_ ->
+              Test.equal
+                  (Ok [ 'a', 'z' ])
+                  (Result.map (\r -> Set.toList r.letters) roundTrip))
+    , Test.test
+          "a Set of tuples reads back with its tuple elements"
+          (\_ ->
+              Test.equal
+                  (Ok [ ( 1, "a" ), ( 2, "b" ) ])
+                  (Result.map (\r -> Set.toList r.pairs) roundTrip))
+    , Test.test
+          "membership holds after the read"
+          (\_ ->
+              Test.equal
+                  (Ok True)
+                  (Result.map (\r -> Set.member 10 r.nums) roundTrip))
+    , Test.test
+          "two equal Sets built in different ways are equal"
+          (\_ ->
+              Test.equal
+                  True
+                  (Set.fromList [ 3, 1, 2 ]
+                      == Set.insert 2 (Set.fromList [ 1, 3 ])))
+    , Test.test
+          "a payload of an Int alias reads back"
+          (\_ ->
+              Test.equal
+                  (Ok (Rect 4 { name = "x" }))
+                  (Result.map .shape roundTrip))
+    , Test.test
+          "payloads of aliases from another module, of an alias of an alias, of a parameterised alias and of a List alias read back"
+          (\_ -> Test.equal (Ok value.shapes) (Result.map .shapes roundTrip))
+    , Test.test
+          "a payload of an alias is read by a case"
+          (\_ ->
+              Test.equal
+                  (Ok [ 40, 8, 3, 6, 2, 0 ])
+                  (Result.map
+                      (\r -> List.map area (r.shape :: r.shapes))
+                      roundTrip))
+    , Test.test
+          "a Std.Db.Store row with Set fields and an alias payload reads back"
+          (\_ -> Test.equal (Ok [ row ]) (storeRoundTrip ()))
+    , Test.test
+          "a JSON string for an Int alias payload is refused"
+          (\_ ->
+              Test.equal
+                  True
+                  (case Codec.fromJson
+                           codec
+                           (String.replace
+                               "\"v0\":4"
+                               "\"v0\":\"4\""
+                               (Codec.toJson codec value)) of
+
+                      Ok _ ->
+                          False
+
+                      Err _ ->
+                          True))
+    ]
+
+
+main =
+    Test.runMain tests

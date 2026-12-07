@@ -1,0 +1,92 @@
+name: CodeQL
+
+# CodeQL code scanning on every push and pull request to main, uploaded to the
+# repository's Security tab (v0.33.0, P1a). Go (runtime-go and tools/), Rust
+# (the compiler, build-mode none), JavaScript (the repository's JS plus the
+# browser client the Go runtime carries as string constants, written out by
+# scripts/ci/extract-embedded-js.sh) and the Actions workflows.
+#
+# NON-BLOCKING PER COMMIT, by declaration: rust-ci.yml's `ci-green` does not
+# wait on this workflow (workflows_parse.rs, NON_BLOCKING_PER_COMMIT_WORKFLOWS
+# states why). The BLOCKING CodeQL gate is `gate-codeql` in release.yml, which
+# fails a release on any HIGH or CRITICAL result and runs the CodeQL
+# falsifier. Here every result is uploaded for review, nothing is swallowed:
+# no job or step is continue-on-error (no_security_gate_is_continue_on_error).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1' # Mondays 04:17 UTC: new queries meet unchanged code
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    # Reasoned estimates (no run measured yet), about 1.5x: actions ~5 min,
+    # javascript ~12, go ~25, rust ~45. The same numbers as gate-codeql.
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: manual
+            timeout: 40
+          - language: rust
+            build-mode: none
+            timeout: 70
+          - language: javascript-typescript
+            build-mode: none
+            timeout: 20
+          - language: actions
+            build-mode: none
+            timeout: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: matrix.language == 'go' || matrix.language == 'javascript-typescript'
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Write the runtime's embedded browser JavaScript out for analysis
+        if: matrix.language == 'javascript-typescript'
+        run: bash scripts/ci/extract-embedded-js.sh codeql-embedded-js
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config: |
+            paths-ignore:
+              - tests/security-fixtures
+              - docs/history
+              - '**/node_modules'
+              - '**/sky-out'
+              - '**/.skycache'
+              - '**/.skydeps'
+      - name: Build the Go code CodeQL analyses (runtime-go, tools/)
+        if: matrix.language == 'go'
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          (cd runtime-go && go build -o "$RUNNER_TEMP/codeql-bin/" ./...)
+          for t in cldr-gen gen-time-zones sky-ffi-inspect skyliveload; do
+            (cd "tools/$t" && go build -o "$RUNNER_TEMP/codeql-bin/" ./...)
+          done
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

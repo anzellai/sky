@@ -21,7 +21,7 @@ type persistMetric struct {
 	// tells the flusher which rows are safe to window-coalesce. Counters
 	// persist a cumulative value, so all but the last row per (name,labels)
 	// window are redundant — losslessly droppable. Gauges (spiky) and
-	// histograms (per-observation, rebuilt by the out-of-repo SkyDeploy
+	// histograms (per-observation, rebuilt by the out-of-repo deploy platform
 	// reader) are never coalesced.
 	mtype string
 	// hist — for a histogram observation, the live in-RAM series (source of

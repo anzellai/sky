@@ -1,6 +1,6 @@
 {
   "label": "C-n25-r2",
-  "url": "http://34.59.219.179:8000",
+  "url": "http://203.0.113.10:8000",
   "sessions_requested": 25,
   "sessions_established": 25,
   "duration": "1m0s",
@@ -20,7 +20,7 @@
   "generator_cpu_percent_of_machine": 0.18549640216022162,
   "generator_possibly_saturated": false,
   "valid": true,
-  "host": "Macmini",
+  "host": "workstation",
   "gomaxprocs": 8,
   "started_at": "2026-08-15T15:26:51Z"
 }

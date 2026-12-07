@@ -260,6 +260,7 @@ func safeGo(name string, fn func()) {
 // raw mode still set on the (now-orphaned) tty — leaks into the
 // next session that opens that tty.
 func installCleanShutdown() chan struct{} {
+	StackGuard()
 	done := make(chan struct{})
 	// ExitProcess below ends the children, so this handler owns the
 	// termination sequence while it is installed (child_signal.go).
@@ -273,7 +274,7 @@ func installCleanShutdown() chan struct{} {
 		defer func() {
 			if r := recover(); r != nil {
 				tuiTeardown()
-				fmt.Fprintf(os.Stderr, "\nSky signal handler panic: %v\n", r)
+				fmt.Fprintf(os.Stderr, "\nSky signal handler panic: %v\n", stackShallow(r))
 				ExitProcess(2)
 			}
 		}()

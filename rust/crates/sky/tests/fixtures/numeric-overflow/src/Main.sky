@@ -15,6 +15,9 @@ import Sky.Core.System as System
 import Sky.Core.Task as Task
 import Sky.Http.Server as Server
 import Std.Decimal as Decimal exposing (Decimal)
+import Sky.Core.List as List
+import Sky.Core.Math as Math
+import Sky.Core.Maybe as Maybe
 import Std.Log exposing (println)
 import Std.Money as Money exposing (Currency(..))
 
@@ -28,6 +31,18 @@ port =
 d : String -> Decimal
 d s =
     Result.withDefault Decimal.zero (Decimal.fromString s)
+
+
+-- The largest Int, read at run time so no case folds to a constant.
+big : String -> Int
+big _ =
+    String.toInt "9223372036854775807" |> Maybe.withDefault 0
+
+
+-- The smallest Int, also read at run time.
+small : String -> Int
+small w =
+    negate (big w) - 1
 
 
 -- Each case's text. The argument keeps the work inside the call, so it runs
@@ -72,6 +87,49 @@ caseText which =
             String.fromInt
                 (List.length (Money.allocate 0 (Money.fromMajor USD 1)))
 
+        -- v0.33.0 P6: checked Int arithmetic. Each is the classified
+        -- NumericOverflow, never a wrapped number.
+        "intadd" ->
+            String.fromInt (big which + 1)
+
+        "intsub" ->
+            String.fromInt (small which - 1)
+
+        "intmul" ->
+            String.fromInt (big which * 2)
+
+        "intneg" ->
+            String.fromInt (negate (small which))
+
+        "intunary" ->
+            let
+                m = small which
+            in
+                String.fromInt (-m)
+
+        "intdiv" ->
+            String.fromInt (small which // -1)
+
+        "intabs" ->
+            String.fromInt (abs (small which))
+
+        "intpow" ->
+            String.fromInt (2 ^ (big which // 144115188075855871))
+
+        "intround" ->
+            String.fromInt
+                (Math.round (1.0e300 * toFloat (String.length which)))
+
+        "intnan" ->
+            String.fromInt
+                (Math.floor (Math.sqrt (-1.0 * toFloat (String.length which))))
+
+        "intrange" ->
+            String.fromInt (List.length (List.range (small which) (big which)))
+
+        "intwrap" ->
+            String.fromInt (Math.wrapAdd (big which) 1)
+
         "kernelpanic" ->
             Decimal.toString (d "1.5")
 
@@ -105,6 +163,18 @@ main =
                     , "exponent"
                     , "parts"
                     , "noparts"
+                    , "intadd"
+                    , "intsub"
+                    , "intmul"
+                    , "intneg"
+                    , "intunary"
+                    , "intdiv"
+                    , "intabs"
+                    , "intpow"
+                    , "intround"
+                    , "intnan"
+                    , "intrange"
+                    , "intwrap"
                     ])
 
         which ->

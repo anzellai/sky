@@ -1,0 +1,59 @@
+module Main exposing (main)
+
+-- Sky.Spa ticks (docs/skyspa/auto-split.md §30, v0.33.0 P3): `Poll` is a
+-- server Msg only `Sub.everyWithTime` builds. The server takes the tick time
+-- from its own clock (a client cannot send any time it likes) and refuses a
+-- `Poll` from one page sooner than half the interval (429).
+-- Used by rust/crates/sky/tests/spa_signed_flow.rs.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+type alias Model =
+    { last : Int
+    , note : String
+    }
+
+type Msg
+    = Poll Int
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { last = 0, note = "" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Poll at ->
+            ( { model | last = at, note = System.getenvOr "TICK_NOTE" "polled" }
+            , Cmd.none
+            )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column [] [ Ui.text (String.fromInt model.last), Ui.text model.note ]
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.everyWithTime 1000 Poll
+
+
+main =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = subscriptions
+        }
+        |> App.withNotFound ()
+        |> App.run

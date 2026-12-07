@@ -8,7 +8,7 @@ where a rule looks quirky, it is relied upon by the 42 examples and reproduced
 verbatim (goal 00 §"Compat first").
 
 Citations are `file:line` into the current Haskell tree at
-`/Users/anzel/works/playground/sky`. They pin the exact behaviour; a
+`<repo>`. They pin the exact behaviour; a
 parser/typer author should not need to re-read the Haskell.
 
 Two AST layers are referenced throughout:

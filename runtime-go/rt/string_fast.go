@@ -55,7 +55,7 @@ func skyStr(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }
 
 // runeIndex is the sparse index of one large string.
@@ -73,7 +73,8 @@ var (
 )
 
 func sameString(a, b string) bool {
-	return len(a) == len(b) && unsafe.StringData(a) == unsafe.StringData(b)
+	StackGuard()
+	return len(a) == len(b) && unsafe.StringData(a) == unsafe.StringData(b) // #nosec G103 -- pointer identity of two strings as a fast equality path; nothing is written
 }
 
 // indexFor returns the cached index for s, building it on the second call

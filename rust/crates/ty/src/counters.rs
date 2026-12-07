@@ -154,6 +154,12 @@ pub static INFER_RUNS: Counter = Counter::new();
 /// The most union-find slots one store has held: the peak per-def
 /// union-find size. A gauge, cleared by [`reset_peaks`].
 pub static UF_PEAK_SLOTS: Peak = Peak::new();
+/// The most steps one checker run (one `Infer`) has taken: read-back frames,
+/// unify calls, instantiation nodes and union-find variables
+/// (`Infer::over_budget`). The default `[E2017]` budget is ten times the
+/// largest value measured over the corpus and the Layer-2 apps. A gauge,
+/// cleared by [`reset_peaks`].
+pub static INFER_PEAK_STEPS: Peak = Peak::new();
 
 /// A process-wide maximum, cleared by [`reset_peaks`].
 pub struct Peak(AtomicU64);
@@ -211,6 +217,7 @@ fn infer_max_per_def() -> u64 {
 /// so the next [`snapshot`] reports the peaks of the work since.
 pub fn reset_peaks() {
     UF_PEAK_SLOTS.clear();
+    INFER_PEAK_STEPS.clear();
     let mut t = INFER_TALLY.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(map) = t.as_mut() {
         map.clear();
@@ -285,11 +292,12 @@ pub struct Snapshot {
     /// A gauge: the most executions of one def's body inference since the
     /// last [`reset_peaks`] (0 unless [`track_infer_per_def`] is on).
     pub infer_max_per_def: u64,
+    pub infer_peak_steps: u64,
 }
 
 impl Snapshot {
     /// The counters as `(name, value)` pairs, in a fixed order.
-    pub fn fields(&self) -> [(&'static str, u64); 29] {
+    pub fn fields(&self) -> [(&'static str, u64); 30] {
         [
             ("readback", self.readback_nodes),
             ("occurs", self.occurs_nodes),
@@ -328,6 +336,7 @@ impl Snapshot {
             ("infer_runs", self.infer_runs),
             ("uf_peak_slots", self.uf_peak_slots),
             ("infer_max_per_def", self.infer_max_per_def),
+            ("infer_peak_steps", self.infer_peak_steps),
         ]
     }
 
@@ -363,6 +372,7 @@ impl Snapshot {
             infer_runs: self.infer_runs - earlier.infer_runs,
             uf_peak_slots: self.uf_peak_slots,
             infer_max_per_def: self.infer_max_per_def,
+            infer_peak_steps: self.infer_peak_steps,
         }
     }
 }
@@ -408,5 +418,6 @@ pub fn snapshot() -> Snapshot {
         infer_runs: INFER_RUNS.get(),
         uf_peak_slots: UF_PEAK_SLOTS.get(),
         infer_max_per_def: infer_max_per_def(),
+        infer_peak_steps: INFER_PEAK_STEPS.get(),
     }
 }

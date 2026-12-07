@@ -152,6 +152,7 @@ func (w *xmlWriter) newline(depth int) {
 }
 
 func (w *xmlWriter) node(x *xmlOut, depth int) {
+	StackGuard()
 	switch x.kind {
 	case xmlOutText:
 		w.escape(x.text, false)
@@ -163,6 +164,7 @@ func (w *xmlWriter) node(x *xmlOut, depth int) {
 }
 
 func (w *xmlWriter) element(x *xmlOut, depth int) {
+	StackGuard()
 	name := w.name(x.name)
 	w.b.WriteByte('<')
 	w.b.WriteString(name)

@@ -137,7 +137,9 @@ func applySkyResponseHeaders(h http.Header, r *http.Request, resp SkyResponse) {
 		}
 		h.Set(k, v)
 	}
-	for _, line := range setCookieLines(resp) {
+	// The Sky.Spa session cookie is `__Host-sky_spa` on HTTPS
+	// (request_cookies.go spaSessionCookieLines).
+	for _, line := range spaSessionCookieLines(r, setCookieLines(resp)) {
 		h.Add("Set-Cookie", securifyCookieLine(r, line))
 	}
 }
@@ -161,4 +163,79 @@ func securifyCookieLine(r *http.Request, line string) string {
 		return line
 	}
 	return line + "; Secure"
+}
+
+// ── Cookie name and value rules (v0.33.0) ─────────────────────────────
+//
+// `Server.withCookie` / `addCookie` used to put the name and value into the
+// Set-Cookie line as they came. A value with `;` added attributes of the
+// caller's choosing (`x; Domain=evil.example`), a space or a comma split the
+// cookie in some clients, and a bad name made a line no browser stores. So the
+// name must be an RFC 9110 token and the value RFC 6265 cookie-octets
+// (printable ASCII less space, `"`, `,`, `;` and `\`), optionally in double
+// quotes. A response that sets a cookie that breaks a rule is replaced by a
+// 500 and the error is logged, classified as `http.invalid-cookie`
+// (InvalidInput), naming the cookie and the rule, never its value. Encode a
+// value that is not one (Encoding.urlEncode).
+
+// validCookieName reports whether n is an RFC 9110 token.
+func validCookieName(n string) bool {
+	if n == "" {
+		return false
+	}
+	for i := 0; i < len(n); i++ {
+		c := n[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validCookieValue reports whether v is RFC 6265 cookie-octets, optionally in
+// double quotes. The empty value is valid (it clears a cookie).
+func validCookieValue(v string) bool {
+	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+		v = v[1 : len(v)-1]
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c < 0x21 || c > 0x7e || c == '"' || c == ',' || c == ';' || c == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+// cookieRuleBroken names the rule a cookie breaks, or "" when it breaks none.
+func cookieRuleBroken(name, value string) string {
+	if !validCookieName(name) {
+		return "the name must be a token (letters, digits and !#$%&'*+-.^_`|~)"
+	}
+	if !validCookieValue(value) {
+		return "the value must be printable ASCII without space, double quote, comma, semicolon or backslash; encode it first (Encoding.urlEncode)"
+	}
+	return ""
+}
+
+// invalidCookieResponse is the response that replaces one setting a cookie
+// that breaks a rule: a 500, with the error logged.
+func invalidCookieResponse(name, rule string) SkyResponse {
+	shown := name
+	if !validCookieName(name) {
+		shown = "(not a token)"
+	}
+	logStructured("error", "http.invalid-cookie",
+		"kind", "InvalidInput",
+		"cookie", shown,
+		"detail", "Server.withCookie refused the cookie: "+rule+". The response is a 500")
+	return SkyResponse{
+		Status:      http.StatusInternalServerError,
+		Body:        "Internal Server Error",
+		ContentType: "text/plain; charset=utf-8",
+		Headers:     map[string]string{},
+	}
 }

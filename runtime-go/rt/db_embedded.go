@@ -58,7 +58,7 @@ func MaybeApplyEmbeddedMigrationsAndExit() {
 		// SKY_DB_OP; an error it returns (a file that does not render) is
 		// reported here.
 		if rtag, _, e := anyResultView(AnyTaskRun(Db_migrateOps(conn, SkyEmbeddedMigrations))); rtag != 0 {
-			fmt.Fprintf(os.Stderr, "db: could not apply embedded migrations: %v\n", e)
+			fmt.Fprintf(os.Stderr, "db: could not apply embedded migrations: %v\n", stackShallow(e))
 			ExitProcess(1)
 		}
 		ExitProcess(0)

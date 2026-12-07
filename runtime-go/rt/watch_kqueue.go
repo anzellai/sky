@@ -213,6 +213,7 @@ func (b *kqueueBackend) addFile(path string) error {
 // (recursive) every subdirectory. With report, every entry found is reported
 // Created (a directory that just appeared may already hold files).
 func (b *kqueueBackend) addTree(dir string, report bool) error {
+	StackGuard()
 	if err := b.addDirOnly(dir); err != nil {
 		return err
 	}
@@ -316,6 +317,7 @@ func (b *kqueueBackend) close() {
 }
 
 func (b *kqueueBackend) loop() {
+	defer recoverGoroutine("Std.Watch kqueue reader")
 	defer close(b.done)
 	events := make([]syscall.Kevent_t, 64)
 	for {

@@ -127,6 +127,7 @@ update msg model =
                             , followRedirects = True
                             , maxRedirects = 10
                             , minRemaining = 0
+                            , egress = Http.defaultEgress
                             }
                     in
                         ( { model

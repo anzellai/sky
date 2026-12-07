@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sky-app/rt/stackhi"
 	"sort"
 	"strings"
 	"time"
@@ -654,6 +655,7 @@ func (r *storeReader) QueryFilteredErrorsJSON(serviceName, queryJSON string) (st
 // QueryFilteredErrorsJSONWithTenant is the tenant-scoped variant
 // (v0.16.6 #493 part 2c-defense).
 func (r *storeReader) QueryFilteredErrorsJSONWithTenant(serviceName, tenantPrefix, queryJSON string) (string, error) {
+	stackhi.Guard()
 	f, err := parseHubQuery(queryJSON)
 	if err != nil {
 		return "", err

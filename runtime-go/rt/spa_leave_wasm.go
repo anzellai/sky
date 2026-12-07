@@ -15,6 +15,7 @@ func init() { spaInstallLeaveGate() }
 // listens for the page's later events. Reading the time and adding the
 // listeners happen in one turn of the event loop, so no event falls between.
 func spaInstallLeaveGate() {
+	StackGuard()
 	win := js.Global()
 	if win.Get("addEventListener").Type() != js.TypeFunction {
 		return // not a browser page

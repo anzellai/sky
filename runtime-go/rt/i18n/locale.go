@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"fmt"
+	"sky-app/rt/stackhi"
 	"strings"
 
 	"golang.org/x/text/language"
@@ -144,6 +145,7 @@ func parentTag(tag string) string {
 // zh-Hant-HK, zh-Hant. zh-Hant-HK gives zh-Hant-HK, zh-Hant (CLDR does not
 // fall back from Traditional to Simplified Chinese).
 func Chain(l Locale) []Locale {
+	stackhi.Guard()
 	var out []Locale
 	seen := map[string]bool{}
 	add := func(tag string) bool {

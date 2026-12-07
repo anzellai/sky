@@ -5,7 +5,7 @@ package telemetry
 // coalescing to cumulative bucket rows trades exact quantiles for a fixed row
 // count per window. Gated by its OWN knob
 // (SKY_TELEMETRY_HISTOGRAM_AGGREGATION_WINDOW, default off) because it is a
-// breaking representation change for the out-of-repo SkyDeploy reader.
+// breaking representation change for the out-of-repo deploy platform reader.
 //
 // These tests pin: (1) exploded rows equal a reference cumulative bucketing +
 // exact sum/count, and are monotonic; (2) exactly boundaries+3 rows per window,

@@ -105,14 +105,10 @@ func TestCsrfIssue_FreshTokenEachCall(t *testing.T) {
 	}
 }
 
-// TestCsrfEnvVarOff — SKY_CSRF=off disables the middleware before
-// the first request. Mirrors the path that pure-API services like
-// skydeploy's sky-tools take to authenticate via Bearer alone.
-//
-// init() reads SKY_CSRF at process start, so we can't toggle env
-// post-hoc and re-trigger init in a test. We test the equivalent
-// effect: SetCsrfEnabled(false) should make CSRF behave as if the
-// env var was set.
+// TestCsrfEnvVarOff — the switch can be turned off (in code:
+// Sky.Config.withCsrf False; v0.33.0 ignores SKY_CSRF=off, see
+// TestCsrfOff_EnvIgnoredCodeHonoured). SetCsrfEnabled(false) is the Go-side
+// equivalent tests use.
 func TestCsrfEnvVarOff(t *testing.T) {
 	// preserve current state for other tests
 	prior := IsCsrfEnabled()

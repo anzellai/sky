@@ -72,13 +72,14 @@ func syncUnbox[T any](v any, name string) (*T, any) {
 			return p, nil
 		}
 	}
-	return nil, ErrInvalidInput(fmt.Sprintf("Std.Sync: expected a %s, got %T", name, v))
+	return nil, ErrInvalidInput(fmt.Sprintf("Std.Sync: expected a %s, got %T", name, stackShallow(v)))
 }
 
 // ── Ref ─────────────────────────────────────────────────────────────
 
 // Sync_newRef : a -> Task Error (Ref a)
 func Sync_newRef(initial any) any {
+	spaForgeKernel("Sync_newRef")
 	return func() any {
 		return Ok[any, any](syncBox("Ref__Internal", &syncRef{v: initial}))
 	}
@@ -86,6 +87,7 @@ func Sync_newRef(initial any) any {
 
 // Sync_get : Ref a -> Task Error a
 func Sync_get(refArg any) any {
+	spaForgeKernel("Sync_get")
 	return func() any {
 		r, e := syncUnbox[syncRef](refArg, "Ref__Internal")
 		if e != nil {
@@ -99,6 +101,7 @@ func Sync_get(refArg any) any {
 
 // Sync_set : a -> Ref a -> Task Error ()
 func Sync_set(v, refArg any) any {
+	spaForgeKernel("Sync_set")
 	return func() any {
 		r, e := syncUnbox[syncRef](refArg, "Ref__Internal")
 		if e != nil {
@@ -118,6 +121,7 @@ func Sync_set(v, refArg any) any {
 // the read and the write. Returns the new value. `f` is pure Sky, so holding
 // the lock while it runs cannot deadlock on another Sync value.
 func Sync_update(f, refArg any) any {
+	spaForgeKernel("Sync_update")
 	return func() any {
 		r, e := syncUnbox[syncRef](refArg, "Ref__Internal")
 		if e != nil {
@@ -136,6 +140,7 @@ func Sync_update(f, refArg any) any {
 // `compareAndSwap expected new ref` stores `new` only when the current value
 // equals `expected` (Sky `==`), and reports whether it did.
 func Sync_compareAndSwap(expected, nv, refArg any) any {
+	spaForgeKernel("Sync_compareAndSwap")
 	return func() any {
 		r, e := syncUnbox[syncRef](refArg, "Ref__Internal")
 		if e != nil {
@@ -155,6 +160,7 @@ func Sync_compareAndSwap(expected, nv, refArg any) any {
 
 // Sync_newMutex : () -> Task Error Mutex
 func Sync_newMutex(_ any) any {
+	spaForgeKernel("Sync_newMutex")
 	return func() any {
 		return Ok[any, any](syncBox("Mutex__Internal", &syncMutex{}))
 	}
@@ -166,6 +172,7 @@ func Sync_newMutex(_ any) any {
 // Err, or a recovered panic). Not re-entrant: a `withLock m` inside a
 // `withLock m` on the same mutex waits for itself.
 func Sync_withLock(mArg, task any) any {
+	spaForgeKernel("Sync_withLock")
 	return func() any {
 		m, e := syncUnbox[syncMutex](mArg, "Mutex__Internal")
 		if e != nil {
@@ -181,6 +188,7 @@ func Sync_withLock(mArg, task any) any {
 
 // Sync_newQueue : Int -> Task Error (Queue a)
 func Sync_newQueue(capArg any) any {
+	spaForgeKernel("Sync_newQueue")
 	return func() any {
 		c := AsInt(capArg)
 		if c < 1 {
@@ -197,6 +205,7 @@ func Sync_newQueue(capArg any) any {
 // Appends `v`, waiting while the queue is full. `Err Unavailable` when the
 // queue is closed (also when it closes while this push waits).
 func Sync_push(v, qArg any) any {
+	spaForgeKernel("Sync_push")
 	return func() any {
 		q, e := syncUnbox[syncQueue](qArg, "Queue__Internal")
 		if e != nil {
@@ -276,6 +285,7 @@ func syncPop(qArg any, timeout time.Duration, op string) any {
 // The oldest item, waiting until one arrives: `Just item`, or `Nothing`
 // once the queue is closed and empty.
 func Sync_pop(qArg any) any {
+	spaForgeKernel("Sync_pop")
 	return func() any { return syncPop(qArg, -1, "Sync.pop") }
 }
 
@@ -284,6 +294,7 @@ func Sync_pop(qArg any) any {
 // `pop`, waiting at most `ms` milliseconds: `Err Timeout` when nothing
 // arrived in time.
 func Sync_popWithin(msArg, qArg any) any {
+	spaForgeKernel("Sync_popWithin")
 	return func() any {
 		ms := AsInt(msArg)
 		if ms < 0 {
@@ -295,6 +306,7 @@ func Sync_popWithin(msArg, qArg any) any {
 
 // Sync_close : Queue a -> Task Error ()   (idempotent)
 func Sync_close(qArg any) any {
+	spaForgeKernel("Sync_close")
 	return func() any {
 		q, e := syncUnbox[syncQueue](qArg, "Queue__Internal")
 		if e != nil {
@@ -312,6 +324,7 @@ func Sync_close(qArg any) any {
 
 // Sync_size : Queue a -> Task Error Int   (items waiting now)
 func Sync_size(qArg any) any {
+	spaForgeKernel("Sync_size")
 	return func() any {
 		q, e := syncUnbox[syncQueue](qArg, "Queue__Internal")
 		if e != nil {

@@ -7,6 +7,7 @@ import Sky.Core.Result as Result
 import Sky.Core.String as String
 import Std.Log exposing (println)
 import Sky.Core.Crypto as Crypto
+import Sky.Core.Secret exposing (Secret)
 import Sky.Core.Task as Task
 import Std.Auth as Auth
 import Std.Db exposing (SqlValue(..))
@@ -15,7 +16,9 @@ import Lib.Db as Db exposing (User)
 import Sky.Core.Error as Error exposing (Error)
 
 
-hashPassword : String -> String
+-- A password is a Secret from where it enters (the form handler), and
+-- Std.Auth takes it as one.
+hashPassword : Secret -> String
 hashPassword password =
     case Auth.hashPassword password of
 
@@ -26,14 +29,14 @@ hashPassword password =
             ""
 
 
-verifyPassword : String -> String -> Bool
+verifyPassword : Secret -> String -> Bool
 verifyPassword password storedHash =
     Result.withDefault False (Auth.verifyPassword password storedHash)
 
 
 -- createUser : Result Error UserId. The UNIQUE username/email constraints turn
 -- a duplicate into a driver error, surfaced as InvalidInput for the form.
-createUser : String -> String -> String -> Result Error String
+createUser : String -> String -> Secret -> Result Error String
 createUser username email password =
     let
         id = String.slice 0 12 (Crypto.sha256 (username ++ ":" ++ email))
@@ -64,7 +67,7 @@ createUser username email password =
 -- authenticateUser : Result Error User. Wrong password / unknown email both
 -- Unauthorised (same UI text — no user-enumeration leak). The password check is
 -- SEPARATE from `Ok user` so subset-record inference doesn't narrow the Ok.
-authenticateUser : String -> String -> Result Error User
+authenticateUser : String -> Secret -> Result Error User
 authenticateUser email password =
     case Task.run (Store.findBy Db.conn Db.userStore "email" email) of
 
@@ -97,7 +100,7 @@ authenticateUser email password =
                             |> Error.withMessage "Invalid email or password.")
 
 
-passwordOk : String -> User -> Bool
+passwordOk : Secret -> User -> Bool
 passwordOk password user =
     verifyPassword password user.passwordHash
 

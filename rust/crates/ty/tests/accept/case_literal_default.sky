@@ -1,0 +1,59 @@
+-- gate: accept
+-- pairs: reject/corpus/case_budget.sky
+--
+-- Literal arms with a default arm, inside a tuple and alone; and a `case`
+-- in a lambda inside a `let`.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+name : Int -> String
+name n =
+    case n of
+
+        1 ->
+            "one"
+
+        2 ->
+            "two"
+
+        _ ->
+            "many"
+
+
+greet : ( String, Bool ) -> String
+greet p =
+    case p of
+
+        ( "en", True ) ->
+            "Hello!"
+
+        ( "en", False ) ->
+            "Hello"
+
+        ( _, _ ) ->
+            "Hi"
+
+
+labels : List (Maybe Int) -> List String
+labels xs =
+    let
+        show =
+            \m ->
+                case m of
+
+                    Just v ->
+                        name v
+
+                    Nothing ->
+                        "-"
+    in
+        List.map show xs
+
+
+main =
+    println
+        (name 1 ++ greet ( "en", True )
+            ++ String.concat (labels [ Just 2, Nothing ]))

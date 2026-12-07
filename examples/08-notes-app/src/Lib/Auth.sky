@@ -7,6 +7,7 @@ module Lib.Auth exposing
     , createSession
     , getSessionUser
     , verifyEmail
+    , tokenDigest
     )
 
 import Sky.Core.Prelude exposing (..)
@@ -16,6 +17,8 @@ import Sky.Core.List as List
 import Sky.Core.String as String
 import Sky.Core.Task as Task
 import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Crypto as Crypto
+import Sky.Core.Secret as Secret exposing (Secret)
 import Std.Log exposing (println)
 import Github.Com.Google.Uuid as Uuid
 import Std.Auth as Auth
@@ -24,7 +27,9 @@ import Std.Db.Store as Store
 import Lib.Db as Db exposing (User, SessionUser)
 
 
-hashPassword : String -> String
+-- A password is a Secret from where it enters (the form handler in Main), and
+-- Std.Auth takes it as one.
+hashPassword : Secret -> String
 hashPassword password =
     case Auth.hashPassword password of
 
@@ -35,7 +40,7 @@ hashPassword password =
             ""
 
 
-verifyPassword : String -> String -> Bool
+verifyPassword : Secret -> String -> Bool
 verifyPassword password storedHash =
     Result.withDefault False (Auth.verifyPassword password storedHash)
 
@@ -44,10 +49,18 @@ generateToken _ =
     Result.withDefault "" (Uuid.newString ())
 
 
+-- A session or verification token is a credential: the database keeps only
+-- its SHA-256, so a copy of the database signs no one in. The handlers look a
+-- token up by this digest.
+tokenDigest : Secret -> String
+tokenDigest token =
+    Crypto.sha256 (Secret.reveal token)
+
+
 -- createUser : Result Error String (verification token). The UNIQUE email
 -- constraint (Store.unique "email") turns a duplicate into a driver error,
 -- which we present as InvalidInput so the form renders it inline.
-createUser : String -> String -> Result Error String
+createUser : String -> Secret -> Result Error String
 createUser email password =
     let
         passHash = hashPassword password
@@ -65,7 +78,7 @@ createUser email password =
             , email = email
             , passwordHash = passHash
             , verified = 0
-            , verificationToken = token
+            , verificationTokenHash = tokenDigest (Secret.fromString token)
             , createdAt = ""
             }
     in
@@ -81,7 +94,7 @@ createUser email password =
 
 
 -- Verifies the password + verified flag, returning the whole user on success.
-checkCredentials : String -> User -> Result Error User
+checkCredentials : Secret -> User -> Result Error User
 checkCredentials password user =
     if verifyPassword password user.passwordHash then
         if user.verified == 1 then
@@ -101,7 +114,7 @@ checkCredentials password user =
 
 -- authenticateUser : Result Error User. Wrong email / wrong password both
 -- PermissionDenied; DB errors surface upstream.
-authenticateUser : String -> String -> Result Error User
+authenticateUser : String -> Secret -> Result Error User
 authenticateUser email password =
     let
         found <- Task.run (Store.findBy Db.conn Db.userStore "email" email)
@@ -124,7 +137,11 @@ createSession userId =
     let
         token = generateToken ()
         newSession =
-            { id = 0, userId = userId, token = token, createdAt = "" }
+            { id = 0
+            , userId = userId
+            , tokenHash = tokenDigest (Secret.fromString token)
+            , createdAt = ""
+            }
         _ <- Task.run (Store.insert Db.conn Db.sessionStore newSession)
     in
         Ok token
@@ -133,20 +150,20 @@ createSession userId =
 -- getSessionUser : Result Error (Maybe SessionUser). A JOIN (users ⋈
 -- sessions) — a single-table Store can't express it, so `Store.selectRaw`
 -- runs the SQL and decodes each row into the typed `SessionUser` projection.
-getSessionUser : String -> Result Error (Maybe SessionUser)
+getSessionUser : Secret -> Result Error (Maybe SessionUser)
 getSessionUser sessionToken =
     Task.run
         (Store.selectRaw
             Db.conn
             Db.sessionUserCodec
-            "SELECT u.id, u.email, u.created_at FROM users u INNER JOIN sessions s ON u.id = s.user_id WHERE s.token = ? LIMIT 1"
-            [ SqlString sessionToken ])
+            "SELECT u.id, u.email, u.created_at FROM users u INNER JOIN sessions s ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1"
+            [ SqlString (tokenDigest sessionToken) ])
         |> Result.map List.head
 
 
 -- verifyEmail : Result Error String — flip verified=1 for the row matching the
 -- verification token (only while still unverified), via a typed read-write.
-verifyEmail : String -> Result Error String
+verifyEmail : Secret -> Result Error String
 verifyEmail token =
     let
         found <- Task.run (findByToken token)
@@ -168,9 +185,10 @@ verifyEmail token =
                     Ok "Your email has been verified! You can now sign in."
 
 
-findByToken : String -> Task Error (Maybe User)
+findByToken : Secret -> Task Error (Maybe User)
 findByToken token =
     Store.query Db.userStore
-        |> Store.where_ (Store.eq "verificationToken" (SqlString token))
+        |> Store.where_
+               (Store.eq "verificationTokenHash" (SqlString (tokenDigest token)))
         |> Store.where_ (Store.eq "verified" (SqlInt 0))
         |> Store.toMaybe Db.conn

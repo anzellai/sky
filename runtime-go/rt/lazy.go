@@ -72,6 +72,7 @@ func newLazyLRU(cap int) *lazyLRU {
 }
 
 func lazyCacheInit() {
+	StackGuard()
 	lazyCacheOnce.Do(func() {
 		// Honour SKY_UI_LAZY_CAP; fall back to default on unset /
 		// malformed.
@@ -147,7 +148,7 @@ func (c *lazyLRU) store(k string, v any) {
 // separator is needed and none can be forged.
 func lazyKey(fn any, args ...any) string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("%p", fn))
+	b.WriteString(fmt.Sprintf("%p", stackShallow(fn)))
 	for _, a := range args {
 		b.WriteByte('|')
 		b.WriteString(identityKey(a))

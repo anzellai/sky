@@ -62,7 +62,7 @@ interactions bore one` and exits non-zero.
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 26.5.2 — **arm64** |
+| Host | a developer workstation (arm64) |
 | Commit | `50c8dcee` on `feat/embedded-postgres` (worktree branch `perf/forum-rebaseline`) |
 | Go | 1.26.1 |
 | App | `forumbench` — `examples/19-skyforum` plus one `init`-only view-size lever (`harness/forumbench-Main.sky.patch`, 85 lines) |

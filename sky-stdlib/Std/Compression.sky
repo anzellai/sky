@@ -8,8 +8,14 @@
 -- goroutine.  Failures (corrupt input on decompress, OOM-class
 -- workload) surface as `Err Error`.
 --
+-- Decompression is bounded (v0.33.0): `gunzip` and `zstdDecompress` stop
+-- once the output passes 64 MiB, so a small input that expands without
+-- bound (a "decompression bomb") cannot fill the server's memory. Over the
+-- limit the Task fails with `InvalidInput`, domain `"compression"`, code
+-- `"TooLarge"`. `gunzipWith { maxBytes = n }` names another limit.
+--
 -- v0.15.47.
-module Std.Compression exposing (gzip, gunzip, zstdCompress, zstdDecompress)
+module Std.Compression exposing (gzip, gunzip, gunzipWith, zstdCompress, zstdDecompress)
 
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
@@ -27,10 +33,28 @@ gzip =
 
 
 -- | `gunzip bytes` — RFC 1952 gzip-decompress.  Fails on truncated
--- or corrupt input.
+-- or corrupt input, and on an output larger than 64 MiB (`InvalidInput`,
+-- domain `"compression"`, code `"TooLarge"`); use [`gunzipWith`] for
+-- another limit.
 gunzip : String -> Task Error String
 gunzip =
     Ffi.kernel "Compression_gunzip"
+
+
+-- | `gunzipWith { maxBytes = n } bytes` — [`gunzip`] with an output limit
+-- of `n` bytes. An output larger than `n` fails with `InvalidInput`, domain
+-- `"compression"`, code `"TooLarge"`; a limit below 1 fails with
+-- `InvalidInput`.
+--
+--     Compression.gunzipWith { maxBytes = 256 * 1024 * 1024 } archive
+gunzipWith : { maxBytes : Int } -> String -> Task Error String
+gunzipWith limits bytes =
+    gunzipWith_ limits.maxBytes bytes
+
+
+gunzipWith_ : Int -> String -> Task Error String
+gunzipWith_ =
+    Ffi.kernel "Compression_gunzipWith"
 
 
 -- | `zstdCompress bytes` — Zstandard (RFC 8478) compress at the

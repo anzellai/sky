@@ -268,7 +268,7 @@ See §1.1.
 one-module `sky.toml` + `src/`. The one harness that points at a real codebase,
 `scripts/lsp-test-skyshop.lua`, is wired to nothing. And
 `scripts/lsp-fleet-sweep.cjs:7` hardcodes
-`const ROOT = "/Users/anzel/works/playground/sky/examples"` — an absolute path to
+`const ROOT = "<repo>/examples"` — an absolute path to
 one developer's machine, so it can never run in CI or a worktree. The surface
 where import aliases and cross-module resolution matter most (#164 regressed the
 control-plane through exactly that path) is tested against a single file with no

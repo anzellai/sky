@@ -10,11 +10,14 @@
 //           `X-Sky-Wire`, equal to the page's `<meta name="sky-wire">`
 //           (if the client stops sending it, every RPC silently takes the
 //           legacy path; this check is what goes red)
-//   legacy  the server side: the same request replayed WITHOUT the header
+//   legacy  the server side: the `Ping` request replayed WITHOUT the header
 //           is answered on the legacy path (200; the server ran the
 //           follow-ups inline, so the body carries none: `spaFollow_` is
-//           absent or empty, where the current path lists `Tracked`); with a different hash it is refused 409 with
-//           `X-Sky-Status: reload`
+//           absent or empty, where the current path lists `Ponged`); with a
+//           different hash it is refused 409 with `X-Sky-Status: reload`
+//   signed  every `/_rpc/` request carries `X-Sky-Page`; a basket the server
+//           never sent is refused 400 (v0.33.0 signed values); the replays
+//           carry the page token and the tags of the newest answers
 //   reload  when every `/_rpc/` answer is a 409 + `X-Sky-Status: reload`,
 //           the tab reloads exactly once, then shows the "not sent" notice;
 //           a second refused RPC inside the 30 s guard does NOT reload again
@@ -101,6 +104,10 @@ async function scenario(browserName, url) {
     await waitFor(page, "pair", (v) => v === "A=a B=b", 15000);
     await page.click("#addbtn");
     await waitFor(page, "basket", (v) => v.includes("TRACKS=1"), 15000);
+    // `Ping` answers with the follow-up `Ponged` (the fixture's ping
+    // scenario): the replays below use it.
+    await page.click("#pingbtn");
+    await waitFor(page, "ping", (v) => v === "PONG=pong", 15000);
     const hdrs = await Promise.all(rpcs.map((r) => r.allHeaders()));
     const wires = hdrs.map((h) => h["x-sky-wire"] || "");
     check(`${tag} the client sent RPCs`, rpcs.length >= 3, `${rpcs.length} /_rpc/ requests`);
@@ -113,18 +120,99 @@ async function scenario(browserName, url) {
     // Replay the add (it has a server follow-up) from the page, same origin.
     const add = rpcs.find((r) => /add/i.test(new URL(r.url()).pathname)) || rpcs[rpcs.length - 1];
     const addHdrs = { ...(await add.allHeaders()) };
-    const body = add.postData() || "";
     const path = new URL(add.url()).pathname;
-    const replay = (wire) =>
-      page.evaluate(
-        async ({ path, body, ct, wire }) => {
+    // Since v0.33.0 the add's follow-up `Tracked` computes a signed value and
+    // settles on the server, so the add sends no follow-up back. `Ping`'s
+    // follow-up `Ponged` still crosses: the replays use `Ping`.
+    const ping = rpcs.find((r) => new URL(r.url()).pathname === "/_rpc/Ping");
+    check(`${tag} the client sent Ping`, ping !== undefined, `${rpcs.length} /_rpc/ requests`);
+    const pingPath = "/_rpc/Ping";
+    const pingBody = ping ? ping.postData() || "{}" : "{}";
+    // v0.33.0 signed values (docs/skyspa/auto-split.md §30): `basket` is a
+    // signed value. A replay is a new call from this page: it carries the
+    // page token and the tags the page holds, and the basket as the last
+    // answer left it (the add's own request would now be a stale value, 409).
+    // The add's follow-up (`Tracked`) is its own RPC, and its answer changes
+    // `tracks`, another signed value the add carries: the replay takes every
+    // field the add carries from the newest answer that wrote it, and the page
+    // token and tags from every answer since, as the client does.
+    const trust = {
+      page: addHdrs["x-sky-page"] || "",
+      tags: addHdrs["x-sky-tags"] || "",
+      body: JSON.parse(add.postData() || "{}"),
+    };
+    for (const r of rpcs.slice(rpcs.indexOf(add))) {
+      const resp = await r.response();
+      if (!resp || resp.status() !== 200) continue;
+      const h = await resp.allHeaders();
+      if (h["x-sky-page"]) trust.page = h["x-sky-page"];
+      if (h["x-sky-tags"]) trust.tags = [trust.tags, h["x-sky-tags"]].filter(Boolean).join(",");
+      try {
+        const answered = JSON.parse(await resp.text());
+        for (const k of Object.keys(trust.body)) {
+          if (answered[k] !== undefined) trust.body[k] = answered[k];
+        }
+      } catch {}
+    }
+    const replay = async (wire) => {
+      const out = await page.evaluate(
+        async ({ path, body, ct, wire, pageTok, tags }) => {
           const h = { "Content-Type": ct };
           if (wire !== null) h["X-Sky-Wire"] = wire;
+          if (pageTok) h["X-Sky-Page"] = pageTok;
+          if (tags) h["X-Sky-Tags"] = tags;
           const r = await fetch(path, { method: "POST", headers: h, body, credentials: "same-origin" });
-          return { status: r.status, sky: r.headers.get("X-Sky-Status") || "", body: await r.text() };
+          return {
+            status: r.status,
+            sky: r.headers.get("X-Sky-Status") || "",
+            page: r.headers.get("X-Sky-Page") || "",
+            tags: r.headers.get("X-Sky-Tags") || "",
+            body: await r.text(),
+          };
         },
-        { path, body, ct: addHdrs["content-type"] || "application/json", wire },
+        {
+          path: pingPath,
+          body: pingBody,
+          ct: addHdrs["content-type"] || "application/json",
+          wire,
+          pageTok: trust.page,
+          tags: trust.tags,
+        },
       );
+      if (out.status === 200) {
+        if (out.page) trust.page = out.page;
+        if (out.tags) trust.tags = [trust.tags, out.tags].filter(Boolean).join(",");
+        try {
+          const answered = JSON.parse(out.body);
+          for (const k of Object.keys(trust.body)) {
+            if (answered[k] !== undefined) trust.body[k] = answered[k];
+          }
+        } catch {}
+      }
+      return out;
+    };
+    // Signed values: every /_rpc/ request carries the page token the server
+    // rendered or last answered (the client keeps it in memory only).
+    const pages = hdrs.map((h) => h["x-sky-page"] || "");
+    check(
+      `${tag} every /_rpc/ request carries X-Sky-Page`,
+      rpcs.length > 0 && pages.every((p) => p.length > 0),
+      JSON.stringify(rpcs.map((r, i) => `${new URL(r.url()).pathname} page=${pages[i] ? "yes" : "(none)"}`)),
+    );
+    // A basket the server never sent, under the page's own token and tags.
+    const forged = await page.evaluate(
+      async ({ path, body, wire, pageTok, tags }) => {
+        const r = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Sky-Wire": wire, "X-Sky-Page": pageTok, "X-Sky-Tags": tags },
+          body,
+          credentials: "same-origin",
+        });
+        return { status: r.status, body: await r.text() };
+      },
+      { path, body: JSON.stringify({ ...trust.body, basket: ["gold@0.01"] }), wire: meta, pageTok: trust.page, tags: trust.tags },
+    );
+    check(`${tag} a forged signed value is refused 400`, forged.status === 400, `${forged.status} ${forged.body.slice(0, 120)}`);
     const current = await replay(meta);
     const legacy = await replay(null);
     const other = await replay("0000-not-this-schema");

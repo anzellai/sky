@@ -2,7 +2,7 @@
 
 A `type alias Cfg msg = { ..., onX : ... -> msg, ... }` exposes a
 family of Sky compiler issues that all relate to monomorphisation
-+ lowering of parametric record types. Hit during skydeploy's
++ lowering of parametric record types. Hit during a private deploy platform's
 sky-editor package extraction; will hit every future Sky widget
 package that uses a Cfg-style API.
 
@@ -54,7 +54,7 @@ The `makeFuncAdapter` fallback in `rt.Coerce` (line 4553 of
 types the fast path is wrong — should always go via
 `makeFuncAdapter` when target/source signatures differ.
 
-**Workaround in skydeploy:** widget exposes Msg callbacks as
+**Workaround in a private deploy platform:** widget exposes Msg callbacks as
 positional args (not record fields). See
 `packages/sky-editor/src/Editor.sky`.
 
@@ -93,7 +93,7 @@ Bites when one module declares the form shape (the widget's
 declaration becomes the wire decoder's target) but the consumer
 expects its own aliased shape on the Msg constructor.
 
-**Workaround in skydeploy:** consumer re-aliases the widget's
+**Workaround in a private deploy platform:** consumer re-aliases the widget's
 type. `State.FileForm = Editor.Form`.
 
 ## Proposed fixes (in priority order)
@@ -171,6 +171,6 @@ constraint.
 
 **Combined: ~1 working week** for a clean solution to all three.
 
-Pre-fix, skydeploy continues with the workarounds documented in
+Pre-fix, a private deploy platform continues with the workarounds documented in
 each module. They're well-isolated and reverting them once the
 compiler fix lands is mechanical.

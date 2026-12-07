@@ -29,6 +29,12 @@ mod child_group;
 #[cfg(unix)]
 use child_group::ChildGroup;
 
+// A Sky.Spa client that sends what a real page sends: the cookie, the page
+// token, the tags and the wire hash (docs/skyspa/auto-split.md §30).
+#[path = "support/spa_client.rs"]
+mod spa_client;
+use spa_client::SpaTab;
+
 const SKY: &str = env!("CARGO_BIN_EXE_sky");
 
 // Each test in this file generates + `go build`s two projects (backend native +
@@ -322,6 +328,32 @@ fn generates_a_buildable_split_with_no_server_leak_into_the_client() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
+/// Where the backend runs `update` on the Msg `app` (constructor `ctor`) with the
+/// model `model`. A server arm whose effect set holds a guarded family passes its
+/// Msg through the forge arm marker first (`update (spaForgeArm_ "<ctor>"
+/// "<families>" (<app>)) <model>`, ea46f49d7); any other arm calls `update
+/// (<app>) <model>`. Both forms rebuild the same Msg from the same wire fields.
+fn find_backend_update(back: &str, ctor: &str, app: &str, model: &str) -> Option<usize> {
+    if let Some(i) = back.find(&format!("update ({app}) {model}")) {
+        return Some(i);
+    }
+    let head = format!("update (spaForgeArm_ \"{ctor}\" \"");
+    let tail = format!("\" ({app})) {model}");
+    let mut from = 0;
+    while let Some(rel) = back[from..].find(&head) {
+        let at = from + rel;
+        let rest = &back[at + head.len()..];
+        if let Some(q) = rest.find('"') {
+            let families = &rest[..q];
+            if !families.contains('\n') && rest[q..].starts_with(&tail) {
+                return Some(at);
+            }
+        }
+        from = at + head.len();
+    }
+    None
+}
+
 /// Read-set completeness for a model-DERIVED value threaded into a helper.
 ///
 /// The field lines of the generated wire record `name` in `shared`, following a
@@ -443,7 +475,7 @@ fn derived_model_threaded_into_helper_keeps_the_read_in_the_request() {
          (spaMsgArg_scale = scale):\n(SetScaleArg dispatch missing)"
     );
     assert!(
-        back.contains("update (SetScaleArg p.spaMsgArg_scale)"),
+        find_backend_update(&back, "SetScaleArg", "SetScaleArg p.spaMsgArg_scale", "m").is_some(),
         "the handler must construct the Msg from the renamed arg field \
          (update (SetScaleArg p.spaMsgArg_scale)), not p.scale (the old model \
          field):\n(SetScaleArg handler wrong)"
@@ -575,8 +607,9 @@ fn client_crypto_std_app_builds_and_leaves_keys_out_of_the_first_paint() {
         "the backend must have no RPC for a key operation:\n{back}"
     );
     assert!(
-        back.contains("spaModelToJson_ ({ m_ | handshake = Nothing })")
-            && back.contains("SpaFfi_.kernel \"Spa_modelToJson\""),
+        back.contains(
+            "spaModelToJson_ (SpaError_.redactAllForClient ({ m_ | handshake = Nothing }))"
+        ) && back.contains("SpaFfi_.kernel \"Spa_modelToJson\""),
         "the SSR first paint must write the device handshake as Nothing (through \
          `Spa_modelToJson`: `Codec.auto`'s Encodable bound refuses a key type):\n{back}"
     );
@@ -625,8 +658,10 @@ fn a_device_key_field_with_a_server_branch_builds_and_paints_nothing() {
     let front = std::fs::read_to_string(split.join("frontend/src/Main.sky")).unwrap_or_default();
     assert!(
         back.contains("spaSsrModelJson_ : Model -> String")
-            && back.contains("spaModelToJson_ ({ m_ | hs = Nothing })"),
-        "the first-paint encoder is pinned to Model and clears the key:\n{back}\n{log}"
+            && back
+                .contains("spaModelToJson_ (SpaError_.redactAllForClient ({ m_ | hs = Nothing }))"),
+        "the first-paint encoder is pinned to Model, clears the key and redacts \
+         every Error (2daff8eb8):\n{back}\n{log}"
     );
     assert!(
         front.contains("spaModelFromJson_ spaModelBlank_ jsonStr_")
@@ -945,15 +980,17 @@ fn generalises_to_a_real_app_with_msg_args_and_nonprimitive_codecs() {
     );
     // Backend RECONSTRUCTS the Msg with the wire arg, not a bare ctor.
     assert!(
-        back.contains("update (Toggle p.id) m"),
+        find_backend_update(&back, "Toggle", "Toggle p.id", "m").is_some(),
         "backend must reconstruct `update (Toggle p.id) m`:\n{back}"
     );
     // Frontend SENDS the Msg arg.
+    // The id is an element of the server's `todos` (v0.33.0, Carried): the
+    // client sends a witness of it in the URL fragment beside the Msg arg.
     assert!(
-        front.contains(
-            "SpaLib_.rpcHold toggleReqCodec toggleRespCodec \"/_rpc/Toggle\" { id = id } AppliedToggle"
-        ),
-        "frontend must send the Msg arg to the RPC:\n{front}"
+        front.contains("SpaLib_.rpcHold toggleReqCodec toggleRespCodec (\"/_rpc/Toggle#sky-w=\"")
+            && front.contains("SpaLib_.trustWitness")
+            && front.contains("{ id = id } AppliedToggle"),
+        "frontend must send the Msg arg and its witness to the RPC:\n{front}"
     );
 
     // --- Non-primitive field codecs: `todos : List Todo` → user codec, copied ---
@@ -1132,14 +1169,16 @@ fn splits_a_multi_module_app_routing_pure_and_effectful_modules() {
         "backend Store must keep the File effect (it runs it server-side)"
     );
     assert!(
-        back.contains("update (Toggle p.id) m"),
+        find_backend_update(&back, "Toggle", "Toggle p.id", "m").is_some(),
         "backend must reconstruct `update (Toggle p.id) m`:\n{back}"
     );
+    // The id is an element of the server's `todos` (v0.33.0, Carried): the
+    // client sends a witness of it in the URL fragment beside the Msg arg.
     assert!(
-        front.contains(
-            "SpaLib_.rpcHold toggleReqCodec toggleRespCodec \"/_rpc/Toggle\" { id = id } AppliedToggle"
-        ),
-        "frontend must send the Msg arg to the RPC:\n{front}"
+        front.contains("SpaLib_.rpcHold toggleReqCodec toggleRespCodec (\"/_rpc/Toggle#sky-w=\"")
+            && front.contains("SpaLib_.trustWitness")
+            && front.contains("{ id = id } AppliedToggle"),
+        "frontend must send the Msg arg and its witness to the RPC:\n{front}"
     );
 
     // --- Both build (Go-gated). Backend native, frontend wasm. ---
@@ -1631,7 +1670,7 @@ fn wires_a_result_error_payload_through_the_stdlib_error_codec() {
         "the RPC field keeps its `Result Error String` surface type:\n{shared}"
     );
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error SpaCodec_.string)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string)"),
         "the `Result Error String` field must wire to `Codec.result Codec.error Codec.string`:\n{shared}"
     );
     // --- No hand-written codec was needed / copied (the stdlib provides it). ---
@@ -1719,7 +1758,7 @@ fn a_typed_ai_failure_crosses_the_wire_and_is_read_on_the_client() {
     let front = std::fs::read_to_string(out.join("frontend/src/Main.sky")).unwrap();
     let front_shared = std::fs::read_to_string(out.join("frontend/src/Shared.sky")).unwrap();
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error SpaCodec_.string)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string)"),
         "the answer's `Result Error String` must wire through the stdlib Error codec:\n{shared}"
     );
     assert!(
@@ -1812,7 +1851,7 @@ fn auto_derives_a_record_codec_for_a_plain_record_wire_field() {
     );
     // --- The wire field wires through the derived codec (wrapped by Result). ---
     assert!(
-        shared.contains("(SpaCodec_.result SpaCodec_.error autoReceiptCodec_)"),
+        shared.contains("(SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) autoReceiptCodec_)"),
         "the `Result Error Receipt` field must wire `Codec.result Codec.error autoReceiptCodec_`:\n{shared}"
     );
     // --- The mixed field defaults are sound (String/Int/Maybe/List/nested). ---
@@ -3559,9 +3598,8 @@ fn spa_guard_is_enforced_server_side_on_rpc() {
     let guard_at = backend
         .find("case spaGuard_ (Save p.content) mReq of")
         .expect("guard check present");
-    let update_at = backend
-        .find("update (Save p.content) mReq")
-        .expect("update present");
+    let update_at =
+        find_backend_update(&backend, "Save", "Save p.content", "mReq").expect("update present");
     assert!(
         reseed_at < guard_at && guard_at < update_at,
         "fix 5: the request re-seed must precede the guard, and the guard must precede the update:\n{backend}"
@@ -3600,14 +3638,17 @@ fn spa_guard_is_enforced_server_side_on_rpc() {
         let _ = std::fs::remove_dir_all(&proj);
         panic!("spa-guard backend never reported listening on :{port}");
     }
-    // A VALID request body (decodes to SaveReq) so the handler reaches the guard,
-    // not the 400 decode-error path. The guard DENIES Save → 403.
-    let posted = curl_post_status_body(port, "/_rpc/Save", r#"{"content":"pwned"}"#);
+    // A VALID request the page can send (the Save button, with the text the
+    // user typed, a raw input), so the handler passes the run-time checks and
+    // reaches the guard, not the 400 decode or unsent-Msg path. The guard
+    // DENIES Save → 403.
+    let mut tab = open_tab(&proj, port, "/");
+    let a = tab.rpc("Save", r#"{"content":"pwned"}"#, &[]);
     let after = std::fs::read_to_string(backend_dir.join("data/out.txt")).unwrap_or_default();
     child.kill();
     let _ = std::fs::remove_dir_all(&proj);
 
-    let (code, _body) = posted.expect("POST /_rpc/Save should return");
+    let code = a.status;
     assert_eq!(
         code, 403,
         "fix 5: a guard-denied /_rpc/Save must return 403 (the trusted server-side enforcement)"
@@ -3971,14 +4012,21 @@ fn spa_split_request_carries_a_preserved_write_field_round_trip() {
         panic!("spa-writeset-roundtrip backend never reported listening on :{port}");
     }
     // `counter=3` takes the else-path (3 > 5 is false): bump `counter` to 4 and
-    // PRESERVE `note`. The client sends a non-default `note`, which must ride the
-    // request and return unchanged. On the pre-fix code the response held
-    // `"note":""` (rebuilt default).
-    let posted = curl_post_status_body(port, "/_rpc/Act", r#"{"counter":3,"note":"keep"}"#);
+    // PRESERVE `note`. The client sends a non-default `note` (typed in its text
+    // field), which must ride the request and return unchanged. On the pre-fix
+    // code the response held `"note":""` (rebuilt default). Only the server
+    // writes `counter`: the page reaches 3 by pressing Act three times, each
+    // answer tagging the new value (§30).
+    let mut tab = open_tab(&proj, port, "/");
+    for i in 0..3 {
+        let a = tab.rpc("Act", &format!(r#"{{"counter":{i},"note":"keep"}}"#), &[]);
+        assert_eq!(a.status, 200, "Act with counter {i}: {a:?}");
+    }
+    let a = tab.rpc("Act", r#"{"counter":3,"note":"keep"}"#, &[]);
     child.kill();
     let _ = std::fs::remove_dir_all(&proj);
 
-    let (code, body) = posted.expect("POST /_rpc/Act should return");
+    let (code, body) = (a.status, a.body);
     assert_eq!(
         code, 200,
         "bug #1: a valid /_rpc/Act must return 200; body {body:?}"
@@ -4082,16 +4130,16 @@ fn spa_split_wires_two_aliases_with_the_same_field_names() {
             "\"toggle:y=yes\"",
         ),
     ];
+    // Each Msg is a form the page submits; one page sends them all.
+    let mut tab = open_tab(&proj, port, "/");
     let mut results = Vec::new();
     for (path, body, _) in &calls {
-        results.push(curl_post_status_body(port, path, body));
+        let a = tab.rpc(path, body, &[]);
+        results.push(Some((a.status, a.body)));
     }
     // A value of the wrong field type is refused: `on` is a Bool for DoToggle.
-    let wrong = curl_post_status_body(
-        port,
-        "/_rpc/DoToggle",
-        r#"{"toggle":{"label":"y","on":"up"}}"#,
-    );
+    let a = tab.rpc("DoToggle", r#"{"toggle":{"label":"y","on":"up"}}"#, &[]);
+    let wrong = Some((a.status, a.body));
     child.kill();
     let server_log = std::fs::read_to_string(&log_path).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&proj);
@@ -5319,8 +5367,9 @@ fn spa_ssr_db_client_leg_excludes_the_db_caf() {
         "spaSsrResolveModel spaRoutes_ spaNotFound_ model0 req.path",
         "spaSsrSettleFull routed cmd0 update",
         // The first-paint encoder is typed with the app's model (so a field
-        // `init` leaves unconstrained still has a codec element).
-        "SpaCodec_.toJson (SpaCodec_.auto m_) m_",
+        // `init` leaves unconstrained still has a codec element), and every
+        // Error in it is redacted before it reaches the page (2daff8eb8).
+        "SpaCodec_.toJson (SpaCodec_.auto m_) (SpaError_.redactAllForClient (m_))",
         "spaSsrModelJson_ resolved",
     ] {
         assert!(
@@ -5679,7 +5728,7 @@ fn spa_stateless_signed_session_defeats_wire_forgery() {
         "the guard model must override session from the verified cookie:\n{backend}"
     );
     assert!(
-        backend.contains("update (SaveAdmin p.content) mAuth"),
+        find_backend_update(&backend, "SaveAdmin", "SaveAdmin p.content", "mAuth").is_some(),
         "the admin branch must run against the cookie-verified model mAuth, not the wire model:\n{backend}"
     );
     assert!(
@@ -5779,25 +5828,31 @@ fn spa_stateless_signed_session_defeats_wire_forgery() {
     // It is a well-formed `Session` (`Codec.auto` keys are snake_case): since
     // v0.29 `Codec.maybe` reads only `null` as `Nothing`, so a malformed one is
     // a 400 before the handler, and only a valid forgery tests the override.
-    let forged = curl_post_full(
-        port,
-        "/_rpc/SaveAdmin",
-        r#"{"session":{"user_id":"x","role":"admin"},"content":"pwned","note":"keep"}"#,
-        None,
+    // The requests come from a page (§30): its token, its tags and the text
+    // typed in its field. Only the wire `session` is forged.
+    let wire = split_dir_wire(&proj.join(".split"));
+    let (mut anon, _) = SpaTab::open(port, "/", &wire);
+    let a = anon.rpc(
+        "SaveAdmin",
+        r#"{"session":{"user_id":"x","role":"admin"},"content":"pwned","note":""}"#,
+        &[],
     );
+    let forged = Some((a.status, a.head(), a.body));
     let admin_after_forge =
         std::fs::read_to_string(backend_dir.join("admin.txt")).unwrap_or_default();
-    // (b) login → a signed sky_sid Set-Cookie.
-    let login = curl_post_full(port, "/_rpc/LogIn", "{}", None);
-    let cookie = login.as_ref().and_then(|(_, _, c)| c.clone());
+    // (b) login → a signed sky_sid Set-Cookie; the page loads again signed in.
+    let (mut tab, _) = SpaTab::open(port, "/", &wire);
+    tab.rpc("LogIn", "{}", &[]);
+    let cookie = Some(tab.cookie.clone()).filter(|c| c.starts_with("sky_spa="));
+    tab.reload("/");
     // (c) admin WITH the cookie → the admin effect runs.
-    let admin_ok = cookie.as_deref().and_then(|c| {
-        curl_post_full(
-            port,
-            "/_rpc/SaveAdmin",
-            r#"{"session":null,"content":"legit","note":"keep"}"#,
-            Some(c),
-        )
+    let admin_ok = cookie.as_ref().map(|_| {
+        let a = tab.rpc(
+            "SaveAdmin",
+            r#"{"session":null,"content":"legit","note":""}"#,
+            &[],
+        );
+        (a.status, a.head(), a.body)
     });
     let admin_after_ok = std::fs::read_to_string(backend_dir.join("admin.txt")).unwrap_or_default();
 
@@ -5892,15 +5947,19 @@ fn spa_rpc_keeps_its_cookie_when_an_alias_is_exactly_body() {
         let _ = std::fs::remove_dir_all(&proj);
         panic!("spa-body-alias backend never reported listening on :{port}");
     }
-    let login = curl_post_full(port, "/_rpc/LogIn", "{}", None);
-    let cookie = login.as_ref().and_then(|(_, _, c)| c.clone());
-    let admin = cookie.as_deref().and_then(|c| {
-        curl_post_full(
-            port,
-            "/_rpc/SaveAdmin",
-            r#"{"session":null,"content":"signed-in","note":"keep"}"#,
-            Some(c),
-        )
+    // The page's Log in, then (the page loads again with the signed session,
+    // as the client does after a sign-in) its Save.
+    let (mut tab, _) = SpaTab::open(port, "/", &split_dir_wire(&proj.join(".split")));
+    tab.rpc("LogIn", "{}", &[]);
+    let cookie = Some(tab.cookie.clone()).filter(|c| c.starts_with("sky_spa="));
+    tab.reload("/");
+    let admin = cookie.as_ref().map(|_| {
+        let a = tab.rpc(
+            "SaveAdmin",
+            r#"{"session":null,"content":"signed-in","note":""}"#,
+            &[],
+        );
+        (a.status, a.head(), a.body)
     });
     let admin_txt = std::fs::read_to_string(backend_dir.join("admin.txt")).unwrap_or_default();
     child.kill();
@@ -6294,15 +6353,35 @@ fn spa_sign_out_revokes_the_signed_session_cookie() {
         "revocation fixture: --target web:app must build end-to-end:\n{log}"
     );
     let backend_dir = proj.join(".split/backend");
+    let wire = split_dir_wire(&proj.join(".split"));
     let admin = || std::fs::read_to_string(backend_dir.join("admin.txt")).unwrap_or_default();
+    // Each request comes from a page loaded with the cookie under test, as a
+    // browser holding that cookie sends it (§30: the page token and tags).
+    // The page saves the text in its draft field, so any text is one it sends.
+    let page = |port: u16, cookie: &str| {
+        let mut tab = SpaTab::blank(port, &wire);
+        tab.cookie = cookie.to_string();
+        tab.reload("/");
+        tab
+    };
+    let sky_spa = |a: &spa_client::Answer| -> Option<String> {
+        a.header("set-cookie")?
+            .lines()
+            .find(|l| l.starts_with("sky_spa="))
+            .map(|l| l.split(';').next().unwrap_or("").to_string())
+    };
+    let call = |port: u16, msg: &str, body: &str, cookie: &str| {
+        let a = page(port, cookie).rpc(msg, body, &[]);
+        let c = sky_spa(&a);
+        (a.status, a.body, c)
+    };
     let save = |port: u16, content: &str, cookie: &str| {
-        curl_post_full(
+        call(
             port,
-            "/_rpc/SaveAdmin",
+            "SaveAdmin",
             &format!(r#"{{"session":null,"content":"{content}","note":""}}"#),
-            Some(cookie),
+            cookie,
         )
-        .expect("SaveAdmin should answer")
     };
 
     // ── Phase 1: two replicas sharing one sqlite session store. ──
@@ -6318,25 +6397,23 @@ fn spa_sign_out_revokes_the_signed_session_cookie() {
     let mut a = spawn_spa_backend(&backend_dir, pa, "replica-a.log", &store_env);
     let mut b = spawn_spa_backend(&backend_dir, pb, "replica-b.log", &store_env);
 
-    let login = curl_post_full(pa, "/_rpc/LogIn", "{}", None).expect("LogIn answers");
+    let login = call(pa, "LogIn", "{}", "");
     let c1 = login.2.clone().expect("LogIn must issue a sky_sid cookie");
     let r_one = save(pb, "one", &c1);
     let after_one = admin();
-    let signout =
-        curl_post_full(pa, "/_rpc/__spaSignOut", "{}", Some(&c1)).expect("sign-out answers");
+    let signout = call(pa, "__spaSignOut", "{}", &c1);
     let r_two = save(pa, "two", &c1);
     let after_two = admin();
     let r_three = save(pb, "three", &c1);
     let after_three = admin();
-    let login2 = curl_post_full(pb, "/_rpc/LogIn", "{}", None).expect("LogIn answers");
+    let login2 = call(pb, "LogIn", "{}", "");
     let c2 = login2
         .2
         .clone()
         .expect("a second LogIn must issue a cookie");
     let r_four = save(pa, "four", &c2);
     let after_four = admin();
-    let logout =
-        curl_post_full(pa, "/_rpc/LogOut", r#"{"note":""}"#, Some(&c2)).expect("LogOut answers");
+    let logout = call(pa, "LogOut", r#"{"note":""}"#, &c2);
     let r_five = save(pb, "five", &c2);
     let after_five = admin();
 
@@ -6352,14 +6429,13 @@ fn spa_sign_out_revokes_the_signed_session_cookie() {
     let _ = std::fs::remove_file(backend_dir.join("admin.txt"));
     let pc = 8988u16;
     let mut c = spawn_spa_backend(&backend_dir, pc, "default-1.log", &[]);
-    let c4 = curl_post_full(pc, "/_rpc/LogIn", "{}", None)
-        .and_then(|r| r.2)
+    let c4 = call(pc, "LogIn", "{}", "")
+        .2
         .expect("LogIn on the default store must issue a cookie");
-    let c5 = curl_post_full(pc, "/_rpc/LogIn", "{}", None)
-        .and_then(|r| r.2)
+    let c5 = call(pc, "LogIn", "{}", "")
+        .2
         .expect("a second LogIn on the default store must issue a cookie");
-    let signout4 =
-        curl_post_full(pc, "/_rpc/__spaSignOut", "{}", Some(&c4)).expect("sign-out answers");
+    let signout4 = call(pc, "__spaSignOut", "{}", &c4);
     c.kill();
     let mut c = spawn_spa_backend(&backend_dir, pc, "default-2.log", &[]);
     let r_six = save(pc, "six", &c4);
@@ -7248,14 +7324,14 @@ fn server_internal_chain_e2e_post_reload_returns_file_note() {
         panic!("backend never reported listening on :{port}\nlog:\n{buf}");
     }
 
-    // 5. POST /_rpc/Reload with an empty read-set body; the response must carry
-    // the file's contents in `note`.
-    let body = curl_post(port, "/_rpc/Reload", "{}");
+    // 5. POST /_rpc/Reload (the page's Reload button) with an empty read-set
+    // body; the response must carry the file's contents in `note`.
+    let (mut tab, _) = SpaTab::open(port, "/", &split_dir_wire(&out));
+    let body = tab.rpc("Reload", "{}", &[]).body;
 
     child.kill();
     let _ = std::fs::remove_dir_all(&out);
 
-    let body = body.expect("POST /_rpc/Reload should return a body");
     assert!(
         body.contains(note_body),
         "POST /_rpc/Reload must run the File read server-side and return its result \
@@ -7517,7 +7593,7 @@ fn client_result_perform_wires_task_result_to_client() {
     );
     assert!(
         shared.contains("result : List (Result Error String)")
-            && shared.contains("SpaCodec_.result SpaCodec_.error SpaCodec_.string"),
+            && shared.contains("SpaCodec_.result (SpaCodec_.map (\\spaErr_ -> spaErr_) SpaError_.redactForClient SpaCodec_.error) SpaCodec_.string"),
         "the `Upload` response wire must carry the task RESULT as `result : List (Result Error String)` via `Codec.result`:\n{shared}"
     );
     // The backend RUNS the task and returns its result (never drops the perform).
@@ -7660,32 +7736,33 @@ fn client_result_e2e_post_upload_returns_task_result() {
         panic!("backend never reported listening on :{port}\nlog:\n{buf}");
     }
 
-    // POST /_rpc/Upload. An `Authorization` header exempts the call from the CSRF
-    // guard (the documented API-client path); the response must carry the task
-    // RESULT `Ok "blob.txt"`.
-    let url = format!("http://127.0.0.1:{port}/_rpc/Upload");
-    let body = Command::new("curl")
-        .args([
-            "-s",
-            "-X",
-            "POST",
-            "-H",
-            "Content-Type: application/json",
-            "-H",
-            "Authorization: Bearer test",
-            "-d",
-            "{\"data\":\"hello-blob\"}",
-            &url,
-        ])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+    // POST /_rpc/Upload with the value the page's Upload button sends. An
+    // `Authorization` header exempts the call from the CSRF guard (the
+    // documented API-client path); the response must carry the task RESULT
+    // `Ok "blob.txt"`.
+    let (mut tab, _) = SpaTab::open(port, "/", &split_dir_wire(&out));
+    // A value the page never sends is refused before the arm runs (§30).
+    let forged = tab.rpc(
+        "Upload",
+        "{\"data\":\"hello-blob\"}",
+        &[("Authorization", "Bearer test")],
+    );
+    assert_eq!(forged.status, 400, "{forged:?}");
+    assert!(
+        !backend_dir.join("blob.txt").exists(),
+        "the refused arm ran"
+    );
+    let a = tab.rpc(
+        "Upload",
+        "{\"data\":\"data:xyz\"}",
+        &[("Authorization", "Bearer test")],
+    );
 
     let blob = std::fs::read_to_string(backend_dir.join("blob.txt")).ok();
 
     child.kill();
 
-    let body = body.expect("POST /_rpc/Upload should return a body");
+    let body = a.body;
     assert!(
         body.contains("\"result\"") && body.contains("blob.txt"),
         "POST /_rpc/Upload must return the task RESULT (`result` = Ok \"blob.txt\"), was:\n{body}"
@@ -7693,7 +7770,7 @@ fn client_result_e2e_post_upload_returns_task_result() {
     // The server task ran SERVER-side (never handed to the client).
     assert_eq!(
         blob.as_deref(),
-        Some("hello-blob"),
+        Some("data:xyz"),
         "saveBlob must have run server-side inside the RPC (blob.txt should carry the posted data)"
     );
 
@@ -8873,7 +8950,8 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
         let _ = std::fs::remove_dir_all(&proj);
         panic!("spa-sub-auth backend never reported listening on :{port}");
     }
-    let host = format!("Origin: http://127.0.0.1:{port}");
+    // The app has a guard (v0.33.0), so every request carries the read-set the
+    // guard needs: `session`, which the backend replaces with the verified cookie.
 
     // (1) the live probe that found the defect: text/plain + foreign Origin.
     let forged = curl_req(
@@ -8881,7 +8959,7 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
         "POST",
         "/_rpc/LogIn",
         &["Content-Type: text/plain", "Origin: https://evil.example"],
-        Some(r#"{"uid":"u1"}"#),
+        Some(r#"{"session":null,"uid":"u1"}"#),
         "5",
     );
     let last_after_forge =
@@ -8896,30 +8974,20 @@ fn spa_rpc_origin_guard_and_sub_topic_authorisation() {
             "Origin: https://evil.example",
             "Sec-Fetch-Site: cross-site",
         ],
-        Some(r#"{"uid":"u1"}"#),
+        Some(r#"{"session":null,"uid":"u1"}"#),
         "5",
     );
-    // (3) same-origin JSON: works and signs the cookie.
-    let login = curl_req(
-        port,
-        "POST",
-        "/_rpc/LogIn",
-        &[
-            "Content-Type: application/json",
-            &host,
-            "Sec-Fetch-Site: same-origin",
-        ],
-        Some(r#"{"uid":"u1"}"#),
-        "5",
+    // (3) same-origin JSON from the page (its Log in button): works and signs
+    // the cookie.
+    let mut tab = open_tab(&proj, port, "/");
+    let origin = format!("http://127.0.0.1:{port}");
+    let a = tab.rpc(
+        "LogIn",
+        r#"{"session":null,"uid":"u1"}"#,
+        &[("Origin", &origin), ("Sec-Fetch-Site", "same-origin")],
     );
-    let cookie = login
-        .1
-        .lines()
-        .find(|l| l.to_ascii_lowercase().starts_with("set-cookie: sky_spa="))
-        .map(|l| {
-            let v = l[l.find(':').unwrap() + 1..].trim();
-            v.split(';').next().unwrap().to_string()
-        });
+    let login = (a.status, a.head(), a.body);
+    let cookie = Some(tab.cookie.clone()).filter(|c| c.starts_with("sky_spa="));
     let ck = format!("Cookie: {}", cookie.clone().unwrap_or_default());
     // (4) the sub endpoint.
     let pub_anon = curl_req(port, "GET", "/_sky/sub?topic=public", &[], None, "2");
@@ -9307,13 +9375,15 @@ fn rpc_order_fixture_sends_async_rpcs_whose_results_run_in_the_client() {
         );
     }
     // The basket steps write a server price: they hold. `Tracked` is both a
-    // follow-up of `AddToBasket` and reached inside the `SignIn` chain: it
-    // crosses under its own tag, never as an empty one.
+    // follow-up of `AddToBasket` and reached inside the `SignIn` chain, which
+    // reads `tracks` on the server. `Tracked` computes `tracks + 1`, so since
+    // v0.33.0 it is promoted (§30): it runs on the server in both chains and
+    // never crosses the wire, under an empty tag or any other.
     assert!(
         front.contains("SpaLib_.rpcHold addToBasketReqCodec")
             && front.contains("SpaLib_.rpcHold signInReqCodec")
-            && front.contains("\"Tracked\" ->"),
-        "the basket steps hold and `Tracked` decodes in the client:\n{front}"
+            && !front.contains("\"Tracked\" ->"),
+        "the basket steps hold and `Tracked` runs on the server:\n{front}"
     );
     assert!(
         !back.contains("[ \"\", \"\" ]"),
@@ -9492,13 +9562,32 @@ fn split_file(proj: &std::path::Path, rel: &str) -> String {
 /// page: its follow-up branch runs the follow-ups on the server and answers
 /// none, so a test of the follow-up a current client runs must send it.
 fn split_wire_header(proj: &std::path::Path) -> String {
-    let toml = split_file(proj, "frontend/sky.toml");
-    let wire = toml
-        .lines()
+    format!("X-Sky-Wire: {}", split_wire(proj))
+}
+
+/// The wire hash the split recorded for `proj` (the `X-Sky-Wire` value).
+fn split_wire(proj: &std::path::Path) -> String {
+    split_dir_wire(&proj.join(".skyapp/web-app/.split"))
+}
+
+/// The wire hash of the split in `split_dir` (`sky spa-split --out <dir>`).
+fn split_dir_wire(split_dir: &std::path::Path) -> String {
+    let toml = std::fs::read_to_string(split_dir.join("frontend/sky.toml")).unwrap_or_default();
+    toml.lines()
         .find_map(|l| l.trim().strip_prefix("wire = \""))
         .map(|w| w.trim_end_matches('"').to_string())
-        .unwrap_or_else(|| panic!("the frontend records its wire hash:\n{toml}"));
-    format!("X-Sky-Wire: {wire}")
+        .unwrap_or_else(|| panic!("the frontend records its wire hash:\n{toml}"))
+}
+
+/// A page of `proj`'s running backend, opened as the browser opens it.
+#[cfg(unix)]
+fn open_tab(proj: &std::path::Path, port: u16, path: &str) -> SpaTab {
+    let (tab, a) = SpaTab::open(port, path, &split_wire(proj));
+    assert!(
+        a.status == 200 || a.status == 404,
+        "the page {path} must load: {a:?}"
+    );
+    tab
 }
 
 /// Start the split backend of `proj` on a free port.
@@ -9658,6 +9747,7 @@ fn client_crypto_seals_and_macs_in_the_client_under_the_opt_in() {
         &[(
             "src/Main.sky",
             "\n            |> App.withClientCrypto)",
+            // Without the opt-in.
             ")",
         )],
     );
@@ -9716,7 +9806,9 @@ fn a_server_only_function_excludes_only_itself_not_a_same_named_client_function(
     let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let (proj, out, log) = web_app_build("spa-tainted-name-scope", &[]);
     assert!(
-        log.contains("excluded from frontend (server-tainted): Net.send"),
+        log.lines()
+            .any(|l| l.contains("excluded from frontend (server-tainted):")
+                && l.split([':', ',']).any(|n| n.trim() == "Net.send")),
         "the excluded binding is named with its module:\n{log}"
     );
     let front = split_file(&proj, "frontend/src/Main.sky");
@@ -10587,11 +10679,13 @@ fn an_admission_policy_gates_api_routes_on_live_and_on_the_split_backend() {
     // The split backend: SignIn is a server arm that writes the session, so
     // its answer sets the signed `sky_spa` cookie, as the wasm client's first
     // sign-in does. The id is the token's `sid` claim.
-    let login = curl_post_full(port, "/_rpc/SignIn", r#"{"session":null,"uid":"u1"}"#, None);
-    let cookie = login
-        .as_ref()
-        .and_then(|(_, _, c)| c.clone())
-        .unwrap_or_else(|| panic!("SignIn set no sky_spa cookie: {login:?}"));
+    let mut tab = open_tab(&proj, port, "/");
+    let login = tab.rpc("SignIn", r#"{"session":null,"uid":"u1"}"#, &[]);
+    let cookie = tab.cookie.clone();
+    assert!(
+        cookie.starts_with("sky_spa="),
+        "SignIn set no sky_spa cookie: {login:?}"
+    );
     let token = cookie.strip_prefix("sky_spa=").unwrap_or_default();
     let sid = jwt_claim(token, "sid");
     real_session(port, "split backend", &cookie, &sid);
@@ -11072,9 +11166,13 @@ fn a_record_alias_from_a_path_dependency_crosses_the_split() {
         !log.contains("type mismatch") && !log.contains("anonymous record"),
         "the split must type-check the dependency's record alias:\n{log}"
     );
+    // `Move`, `Place` and `Landed` compute `at` or `log`, which `Jump` reads
+    // on the server, so they are promoted (v0.33.0, auto-split §30): `Move`
+    // and `Place` are RPCs, and `Landed` settles inside `Jump`'s request.
     assert!(
-        log.contains("server branches (→ RPC): Jump")
-            && log.contains("client branches (local): Move, Place, Landed"),
+        log.contains("server branches (→ RPC): Move, Place, Jump")
+            && log.contains("client branches (local): (none)")
+            && log.contains("Msg(s) [Landed] are server-internal"),
         "{log}"
     );
     let shared = split_file(&proj, "shared/Shared.sky");
@@ -11098,30 +11196,20 @@ fn a_record_alias_from_a_path_dependency_crosses_the_split() {
     assert!(out.status.success(), "the web:app build failed:\n{log}");
     let (back, back_port) = start_split_backend(&proj);
     // A current client (E-4 wire header): the follow-up comes back for it.
-    let wire = split_wire_header(&proj);
-    let (code, _, body) = curl_post_with_headers(
-        back_port,
-        "/_rpc/Jump",
-        r#"{"at":{"x":1,"y":2},"log":""}"#,
-        &[&wire],
-    );
-    let posted = (code, body);
+    let mut tab = open_tab(&proj, back_port, "/");
+    let a = tab.rpc("Jump", r#"{"at":{"x":1,"y":2},"log":""}"#, &[]);
+    let posted = (a.status, a.body);
     drop(back);
     assert_eq!(posted.0, 200, "{posted:?}");
-    // `Jump` writes `log` and returns `Landed`, which the client dispatches:
-    // the RPC answers the write-set and the follow-up Msg, whose `Point`
-    // crossed through the codec derived from the dependency.
+    // `Jump` writes `log`, and `Landed` (promoted) runs in the same request:
+    // the answer carries both writes, and `at`, a `Point`, crosses through
+    // the codec derived from the dependency.
     let v: serde_json::Value = serde_json::from_str(&posted.1).unwrap();
-    assert_eq!(v["log"], "J", "{posted:?}");
-    let follow: serde_json::Value =
-        serde_json::from_str(v["spaFollow_"].as_str().unwrap_or("null")).unwrap();
-    assert_eq!(follow[0][0], "Landed", "{posted:?}");
-    let body: serde_json::Value =
-        serde_json::from_str(follow[0][1].as_str().unwrap_or("null")).unwrap();
+    assert_eq!(v["log"], "JL", "{posted:?}");
     assert_eq!(
-        body["a0"],
-        serde_json::json!(["Ok", { "x": 11, "y": 2 }]),
-        "the follow-up carries `Shape.shift 10 model.at`: {posted:?}"
+        v["at"],
+        serde_json::json!({ "x": 11, "y": 2 }),
+        "the answer carries `Shape.shift 10 model.at`: {posted:?}"
     );
     let (live, live_port) = start_live_app(&proj);
     let jar = proj.join("jar.txt");
@@ -11391,12 +11479,16 @@ fn the_wire_hash_and_legacy_follow_ups_are_generated() {
     );
     let (_child, port) = start_split_backend(&proj);
     let body = r#"{"draft":"","notice":"","text":"hi"}"#;
-    let (code, head, _) =
-        curl_post_with_headers(port, "/_rpc/Ask", body, &["X-Sky-Wire: 0000000000000000"]);
+    // One open page; only the wire hash it sends differs.
+    let mut tab = open_tab(&proj, port, "/");
+    tab.wire = "0000000000000000".into();
+    let a = tab.rpc("Ask", body, &[]);
+    let (code, head) = (a.status, a.head());
     assert_eq!(code, 409, "another wire hash is told to reload:\n{head}");
     assert!(head.contains("x-sky-status: reload"), "{head}");
-    let wire_header = format!("X-Sky-Wire: {wire}");
-    let (code, _, current) = curl_post_with_headers(port, "/_rpc/Ask", body, &[&wire_header]);
+    tab.wire = wire.clone();
+    let a = tab.rpc("Ask", body, &[]);
+    let (code, current) = (a.status, a.body);
     assert_eq!(code, 200, "{current}");
     let v: serde_json::Value = serde_json::from_str(&current).expect("json");
     assert!(
@@ -11405,7 +11497,12 @@ fn the_wire_hash_and_legacy_follow_ups_are_generated() {
             .is_some_and(|f| f.contains("Submitted")),
         "a current client runs the follow-up itself: {current}"
     );
-    let (code, _, legacy) = curl_post_with_headers(port, "/_rpc/Ask", body, &[]);
+    // A page that sends no wire hash (a pre-v0.27 client), with the page's
+    // token and tags.
+    let mut legacy_tab = open_tab(&proj, port, "/");
+    legacy_tab.wire = String::new();
+    let a = legacy_tab.rpc("Ask", body, &[]);
+    let (code, legacy) = (a.status, a.body);
     assert_eq!(code, 200, "{legacy}");
     let v: serde_json::Value = serde_json::from_str(&legacy).expect("json");
     assert_eq!(
@@ -11449,7 +11546,11 @@ fn a_legacy_follow_up_answer_carries_the_follow_up_writes() {
     );
     let (_child, port) = start_split_backend(&proj);
     let body = r#"{"draft":"","notice":""}"#;
-    let (code, _, legacy) = curl_post_with_headers(port, "/_rpc/AskServer", body, &[]);
+    // A page that sends no wire hash, with the page's token and tags.
+    let mut tab = open_tab(&proj, port, "/");
+    tab.wire = String::new();
+    let a = tab.rpc("AskServer", body, &[]);
+    let (code, legacy) = (a.status, a.body);
     assert_eq!(code, 200, "{legacy}");
     let v: serde_json::Value = serde_json::from_str(&legacy).expect("json");
     assert_eq!(v["spaFollow_"].as_str(), Some("[]"), "{legacy}");
@@ -11770,9 +11871,9 @@ fn a_follow_up_also_reached_by_a_server_chain_crosses_and_the_write_applies() {
         "the backend did not start"
     );
     // A current client (E-4 wire header): the follow-up comes back for it.
-    let wire = split_wire_header(&proj);
-    let (code, _, body) =
-        curl_post_with_headers(port, "/_rpc/Bump?rid=t-1", "{\"count\":0}", &[&wire]);
+    let mut tab = open_tab(&proj, port, "/");
+    let a = tab.rpc("/_rpc/Bump?rid=t-1", "{\"count\":0}", &[]);
+    let (code, body) = (a.status, a.body);
     drop(child);
     let _ = std::fs::remove_dir_all(&proj);
     assert_eq!(code, 200, "POST /_rpc/Bump must answer:\n{body}");
@@ -11784,6 +11885,95 @@ fn a_follow_up_also_reached_by_a_server_chain_crosses_and_the_write_applies() {
         body.contains("Tracked") && !body.contains("[\\\"\\\",\\\"\\\"]"),
         "the follow-up must carry its own tag, never an empty one:\n{body}"
     );
+}
+
+/// Build and RUN `tests/fixtures/spa-followup-payload-defaults` (`--target
+/// web:app`). The follow-up Msgs `Got` (sent back by the `Fetch` arm's
+/// command) and `GotVia` (sent back by a command the split cannot read) carry
+/// a record whose `Codec.auto` codec needs a default for every field: aliases
+/// of `Int` (one through a second alias, one from another module), a `Dict`,
+/// a `Set`, a `Char`, a tuple, an anonymous record, an alias of a record alias
+/// and a union with no nullary constructor whose payloads are aliases. Before
+/// v0.33.0 the split had no default for an `Int` alias, a `Dict` or a `Set`
+/// ("no synthesisable default"), so the record had no wire codec: `Got` ran on
+/// the server inside the RPC and `GotVia` was dropped. A payload of an alias
+/// type lowered to Go `any` and did not read back. Now both cross to the
+/// client, and each RPC answer carries the follow-up with every field. Go-gated.
+#[test]
+#[cfg(unix)]
+fn a_follow_up_payload_of_int_aliases_and_a_dict_crosses_to_the_client() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let (proj, out, log) = web_app_build("spa-followup-payload-defaults", &[]);
+    assert!(
+        !log.contains("no synthesisable default") && !log.contains("no auto-derivable blank"),
+        "every payload field has a default:\n{log}"
+    );
+    assert!(
+        log.contains("client branches (local): Got, GotVia"),
+        "both follow-ups run in the client:\n{log}"
+    );
+    assert!(
+        !log.contains("run on the server inside the RPC")
+            && !log.contains("do not cross to the client"),
+        "no follow-up stays on the server:\n{log}"
+    );
+    let shared = split_file(&proj, "backend/src/Shared.sky");
+    for default in [
+        "count = 0",
+        "total = 0",
+        "level = 0",
+        "counts = SpaDict_.empty",
+        "tags = SpaSet_.empty",
+        "letter = ' '",
+        "pair = ( 0, \"\" )",
+        "shape = (Circle 0.0)",
+    ] {
+        assert!(
+            shared.contains(default),
+            "the blank holds `{default}`:\n{shared}"
+        );
+    }
+    if !required(Need::Go, have_go()) {
+        let _ = std::fs::remove_dir_all(&proj);
+        return;
+    }
+    assert!(out.status.success(), "the web:app build failed:\n{log}");
+    let back_dir = proj.join(".skyapp/web-app/.split/backend");
+    std::fs::copy(proj.join("sky.toml"), back_dir.join("sky.toml")).unwrap();
+    let (child, port) = start_split_backend(&proj);
+    let mut tab = open_tab(&proj, port, "/");
+    let fetch = tab.rpc("/_rpc/Fetch?rid=t-1", "{\"note\":\"\",\"seen\":0}", &[]);
+    let via = tab.rpc("/_rpc/FetchVia?rid=t-2", "{\"note\":\"\",\"seen\":0}", &[]);
+    drop(child);
+    let _ = std::fs::remove_dir_all(&proj);
+    for (name, follow, a) in [("Fetch", "Got", &fetch), ("FetchVia", "GotVia", &via)] {
+        assert_eq!(a.status, 200, "POST /_rpc/{name} must answer:\n{a:?}");
+        // The follow-up rides as JSON text inside the JSON answer: drop the
+        // escapes to read its fields.
+        let body = a.body.replace('\\', "");
+        assert!(
+            body.contains(follow),
+            "the answer of {name} carries the follow-up {follow}:\n{}",
+            a.body
+        );
+        for field in [
+            "\"count\":3",
+            "\"total\":4",
+            "\"level\":5",
+            "\"counts\":{\"k\":6}",
+            "\"tags\":[\"a\",\"b\"]",
+            "\"shape\":{\"tag\":\"Rect\",\"v0\":14",
+            "\"ranked\":{\"tag\":\"Ranked\",\"v0\":18}",
+            "\"tier\":\"Pro\"",
+            "\"pos\":{\"x\":16,\"y\":17}",
+        ] {
+            assert!(
+                body.contains(field),
+                "the {follow} payload carries {field}:\n{}",
+                a.body
+            );
+        }
+    }
 }
 
 /// A Sky.Spa backend with no signed session keeps no server-side session, and
@@ -12318,42 +12508,60 @@ fn whole_model_branches_share_one_model_wire_codec() {
         wait_for_spa_backend(&log_path, 80),
         "backend never reported listening on :{port}"
     );
+    // One page presses its buttons in turn: each request carries the values
+    // the server sent the page (§30: `n`, `scale` and `log` are written only by
+    // server code, so they are signed values) and the Msg arguments the view
+    // builds. Two Bumps and a SetScale reach n = 2, scale = 3, log = "6".
+    let mut tab = SpaTab::open(port, "/", &split_dir_wire(&out)).0;
+    for (path, req) in [
+        ("/_rpc/Bump", r#"{"log":"","n":0,"scale":1}"#),
+        ("/_rpc/Bump", r#"{"log":"","n":1,"scale":1}"#),
+        (
+            "/_rpc/SetScale",
+            r#"{"log":"","n":2,"scale":1,"spaMsgArg_scale":3}"#,
+        ),
+    ] {
+        let a = tab.rpc(path, req, &[]);
+        assert_eq!(a.status, 200, "POST {path} {req}: {}", a.body);
+    }
     // (path, flat request JSON as the previous compiler's client wrote it, the
     // exact flat response JSON).
     let cases = [
         (
             "/_rpc/Save2",
-            r#"{"log":"z","n":2,"scale":3}"#,
+            r#"{"log":"6","n":2,"scale":3}"#,
             r#"{"log":"9","n":3}"#,
         ),
         (
             "/_rpc/Save3",
-            r#"{"log":"z","n":2,"scale":3}"#,
-            r#"{"log":"6"}"#,
+            r#"{"log":"9","n":3,"scale":3}"#,
+            r#"{"log":"9"}"#,
         ),
         (
             "/_rpc/Tag1",
-            r#"{"log":"","n":2,"scale":3,"k":5}"#,
-            r#"{"log":"15","n":5}"#,
+            r#"{"log":"9","n":3,"scale":3,"k":4}"#,
+            r#"{"log":"12","n":4}"#,
         ),
         (
             "/_rpc/Tag2",
-            r#"{"log":"","n":2,"scale":3,"k":5}"#,
-            r#"{"log":"18","n":6}"#,
+            r#"{"log":"12","n":4,"scale":3,"k":4}"#,
+            r#"{"log":"15","n":5}"#,
         ),
-        ("/_rpc/Label", r#"{"n":2,"s":"a"}"#, r#"{"log":"a2"}"#),
+        ("/_rpc/Label", r#"{"n":5,"s":"x"}"#, r#"{"log":"x5"}"#),
         (
             "/_rpc/SetScale",
-            r#"{"log":"","n":2,"scale":3,"spaMsgArg_scale":7}"#,
-            r#"{"log":"14","scale":7}"#,
+            r#"{"log":"x5","n":5,"scale":3,"spaMsgArg_scale":3}"#,
+            r#"{"log":"15","scale":3}"#,
         ),
     ];
     let mut results = Vec::new();
     for (path, req, _) in &cases {
-        results.push(curl_post_status_body(port, path, req));
+        let a = tab.rpc(path, req, &[]);
+        results.push(Some((a.status, a.body)));
     }
     // A request without a Model field is refused, not defaulted.
-    let missing = curl_post_status_body(port, "/_rpc/Tag1", r#"{"log":"","n":2,"k":5}"#);
+    let a = tab.rpc("/_rpc/Tag1", r#"{"log":"15","n":5,"k":4}"#, &[]);
+    let missing = Some((a.status, a.body));
     drop(child);
     let _ = std::fs::remove_dir_all(&proj);
     for ((path, _, want), got) in cases.iter().zip(results) {
@@ -12505,11 +12713,13 @@ fn a_std_app_entry_splits_into_projects_that_compile() {
 }
 
 /// A whole-model server branch whose Model holds an ENUM (a union of nullary
-/// constructors) with no `Codec` is refused, and the refusal names it as an
-/// enum with the `Codec.enum` binding that fixes it. It used to call every bare
-/// union "data-carrying", which an enum is not, and gave no enum codec.
+/// constructors) with no `Codec` crosses the wire: the split writes the
+/// enum's `Codec.enum` itself, each constructor named by its own name. Before
+/// v0.33.0 it was refused with a hint to write that codec by hand, so
+/// `examples/77-demo-expenses` (a server arm reading `model.category`) did not
+/// build for `web:app`, although the same enum inside a record crossed.
 #[test]
-fn a_bare_enum_wire_field_is_refused_as_an_enum() {
+fn a_bare_enum_wire_field_gets_a_generated_enum_codec() {
     let src = "module Main exposing (main)\n\n\
          import Sky.Core.Prelude exposing (..)\n\
          import Sky.Core.Task as Task\n\
@@ -12543,18 +12753,155 @@ fn a_bare_enum_wire_field_is_refused_as_an_enum() {
         .output()
         .expect("run sky spa-split");
     let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        out.status.success(),
+        "a bare enum on the wire must get a generated Codec.enum, not a refusal:\n{err}"
+    );
+    let sources = split_sources(&proj.join(".split"));
+    assert!(
+        sources.values().any(
+            |s| s.contains("SpaCodec_.enum [ ( Home, \"Home\" ), ( Settings, \"Settings\" ) ]")
+        ),
+        "the generated wire module must carry the enum codec with every constructor"
+    );
+    for leg in ["backend", "frontend"] {
+        if let Err(e) = project::emit_example_source(&repo_root(), &proj.join(".split").join(leg)) {
+            let _ = std::fs::remove_dir_all(&proj);
+            panic!("the split's {leg} must compile:\n{e}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&proj);
+}
+
+/// `examples/77-demo-expenses` builds for `--target web:app`, as its docs say.
+/// It failed on three split defects, each fixed in v0.33.0:
+///   1. the server arm `Submit` reads `model.category`, an enum with no
+///      `Codec`: refused (now a generated `Codec.enum`, see
+///      `a_bare_enum_wire_field_gets_a_generated_enum_codec`);
+///   2. the follow-up `Changed` carries `List Expense`, and the project's own
+///      `Expense.codec` was not matched, because the solver expands the record
+///      alias in `Codec Expense` but leaves the wire field nominal: the split
+///      fell back to `Codec.auto`, which has no blank for the `Money` field;
+///   3. the app publishes (push mode), and a push-mode backend left out the
+///      client-result branches (`Decide`, `Changed`): the handler answered
+///      `{}` for a `{ result }` response, so the backend did not build, and the
+///      branch's `Cmd.perform` task would not have run.
+#[test]
+fn demo_expenses_builds_for_web_app() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let proj = scratch();
+    let _ = std::fs::remove_dir_all(&proj);
+    copy_tree(&repo_root().join("examples/77-demo-expenses"), &proj);
+    let out = Command::new(SKY)
+        .args(["check", "--target", "web:app", "src/Main.sky"])
+        .current_dir(&proj)
+        .output()
+        .expect("run sky check");
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let split = proj.join(".skyapp/check-web-app/.split/backend/src");
+    let shared = std::fs::read_to_string(split.join("Shared.sky")).unwrap_or_default();
+    let backend = std::fs::read_to_string(split.join("Main.sky")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&proj);
     assert!(
-        !out.status.success(),
-        "a bare enum on the wire must be refused"
+        out.status.success(),
+        "77-demo-expenses must build for web:app:\n{log}"
     );
     assert!(
-        err.contains("an enum included") && err.contains("Codec.enum"),
-        "the refusal must name the enum and its codec:\n{err}"
+        shared.contains("SpaCodec_.enum [ ( SpaTy_Expense_.Travel, \"Travel\" )"),
+        "the enum field `category` gets a generated Codec.enum"
     );
     assert!(
-        !err.contains("data-carrying"),
-        "an enum is not a data-carrying union:\n{err}"
+        shared.contains("(SpaCodec_.list SpaTy_Expense_.codec)"),
+        "a `List Expense` wire field uses the project's own `Expense.codec`"
+    );
+    let decide = backend
+        .split("\ndecideHandler req =")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n\n").next())
+        .unwrap_or("");
+    assert!(
+        decide.contains("spaRunPerform_ cmd") && decide.contains("{ result = result }"),
+        "the push-mode client-result handler runs the task and answers its result:\n{decide}"
+    );
+}
+
+/// A push-mode app (one arm publishes, the app subscribes) settles a
+/// server-internal chain inside the RPC, as an app without push does, and
+/// hands what the settled chain left to the broker. Before v0.33.0 push mode
+/// left chaining out: `Ship`'s handler never ran its `Cmd.perform` (the broker
+/// ignores a perform), so the server-internal `Shipped` never ran and its
+/// write (`note`) was lost with no error.
+#[test]
+fn a_push_mode_chain_settles_and_publishes_its_residual() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let proj = scratch();
+    let _ = std::fs::remove_dir_all(&proj);
+    copy_tree(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spa-server-chain"),
+        &proj,
+    );
+    let main = proj.join("src/Main.sky");
+    let src = std::fs::read_to_string(&main).unwrap();
+    let src = src
+        .replace(
+            "( { model | count = model.count + 1 }, Cmd.none )",
+            "( { model | count = model.count + 1 }, Cmd.publish \"notes\" \"bump\" )",
+        )
+        .replace(
+            "subscriptions _ =\n    Sub.none",
+            "subscriptions _ =\n    Sub.subscribeTopic \"notes\" (\\_ -> Bump)",
+        );
+    assert!(
+        src.contains("Cmd.publish \"notes\" \"bump\"") && src.contains("Sub.subscribeTopic"),
+        "the fixture edit must apply"
+    );
+    std::fs::write(&main, src).unwrap();
+    let out = Command::new(SKY)
+        .args(["spa-split", "src/Main.sky", "--out", ".split"])
+        .current_dir(&proj)
+        .output()
+        .expect("run sky spa-split");
+    let backend =
+        std::fs::read_to_string(proj.join(".split/backend/src/Main.sky")).unwrap_or_default();
+    let ship = backend
+        .split("\nshipHandler req =")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n\n").next())
+        .unwrap_or("")
+        .to_string();
+    let built = if out.status.success() {
+        ["backend", "frontend"]
+            .iter()
+            .map(|leg| project::emit_example_source(&repo_root(), &proj.join(".split").join(leg)))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|_| ())
+    } else {
+        Ok(())
+    };
+    let _ = std::fs::remove_dir_all(&proj);
+    assert!(
+        out.status.success(),
+        "spa-split must succeed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if let Err(e) = built {
+        panic!("the split must compile:\n{e}");
+    }
+    assert!(
+        ship.contains("spaChainSettle_ m2 cmd update"),
+        "the push-mode `Ship` handler must settle its chain:\n{ship}"
+    );
+    assert!(
+        ship.contains("spaInterpretPublish spaBroker cmdPush_"),
+        "it publishes the settled chain's residual (the continuation's publish):\n{ship}"
+    );
+    assert!(
+        ship.contains("mFinal.note"),
+        "it answers the continuation's write from the settled model:\n{ship}"
     );
 }
 
@@ -13420,10 +13767,13 @@ fn readset_noneleaf_backend_takes_the_live_branch_and_sends_no_false_err() {
         panic!("the split backend never reported listening on :{port}");
     }
 
-    // The client model a request is built from, as JSON values per field.
+    // The client model a request is built from, as JSON values per field. The
+    // page sets `flag`, `mode` and `log` with its own controls; `n` is only
+    // ever written by the server, so a page holds `init`'s value until a
+    // server answer tags a new one (§30).
     let model = |flag: bool, mode: Option<&str>| -> Vec<(&'static str, String)> {
         vec![
-            ("n", "7".to_string()),
+            ("n", "0".to_string()),
             ("flag", flag.to_string()),
             (
                 "mode",
@@ -13446,31 +13796,15 @@ fn readset_noneleaf_backend_takes_the_live_branch_and_sends_no_false_err() {
             })
             .collect::<Vec<_>>()
             .join(",");
-        let out = Command::new("curl")
-            .args([
-                "-s",
-                "-w",
-                "\n%{http_code}",
-                "-X",
-                "POST",
-                "-H",
-                "Content-Type: application/json",
-                "-H",
-                &format!("X-Sky-Wire: {wire}"),
-                "-d",
-                &format!("{{{body}}}"),
-                &format!("http://127.0.0.1:{port}/_rpc/{ctor}"),
-            ])
-            .output()
-            .expect("run curl");
-        let s = String::from_utf8_lossy(&out.stdout).to_string();
-        let (resp, code) = s
-            .rsplit_once('\n')
-            .unwrap_or_else(|| panic!("POST /_rpc/{ctor} did not answer: {s}"));
-        let code: u32 = code.trim().parse().unwrap_or(0);
-        let resp = resp.to_string();
-        assert_eq!(code, 200, "POST /_rpc/{ctor} must answer 200: {resp}");
-        resp
+        // A fresh page each time: its token, its tags and the wire hash.
+        let (mut tab, _) = SpaTab::open(port, "/", &wire);
+        let a = tab.rpc(ctor, &format!("{{{body}}}"), &[]);
+        assert_eq!(
+            a.status, 200,
+            "POST /_rpc/{ctor} must answer 200: {}",
+            a.body
+        );
+        a.body
     };
 
     let mut failures: Vec<String> = Vec::new();
@@ -13754,11 +14088,16 @@ fn async_leaves_run_their_model_write_in_the_client() {
     );
 }
 
-/// examples/72-ai-support-desk: `Select` (a helper), `Redraft` (a `case`) and
-/// `Send` (a `case` with an `if`) show their selection and busy label at once
-/// on `--target web:app`, as on Sky.Live: their RPCs are async, and the build
-/// prints no hold note for them. The example is an `App.app`, so this is the
-/// real `--target web:app` build (the App -> Spa synthesis, then the split).
+/// examples/72-ai-support-desk: `Select` (a helper) and `Redraft` (a `case`)
+/// show their selection and busy label at once on `--target web:app`, as on
+/// Sky.Live: their RPCs are async, and the build prints no hold note for them.
+/// The result arms `Drafted`, `Loaded` and `StatusRead` write only fields the
+/// view reads (`busy`, `notice`, `ai`), so they stay in the client (v0.33.0:
+/// they were promoted when a whole-model read did not narrow). `Sent` writes
+/// `selected = 0`, which `Send` and `Redraft` read on the server, so it is
+/// promoted (§30) and `Send`, whose result it is, holds. The example is an
+/// `App.app`, so this is the real `--target web:app` build (the App -> Spa
+/// synthesis, then the split).
 #[test]
 #[cfg(unix)]
 fn example_72_select_redraft_send_are_async() {
@@ -13787,7 +14126,7 @@ fn example_72_select_redraft_send_are_async() {
         .or_else(|_| std::fs::read_to_string(proj.join(".split/frontend/src/Main.sky")))
         .expect("generated frontend module");
     let _ = std::fs::remove_dir_all(&proj);
-    for ctor in ["Select id", "Redraft", "Send"] {
+    for ctor in ["Select id", "Redraft"] {
         let arm = frontend_arm(&front, ctor);
         assert_eq!(
             arm_rpc_kind(arm),
@@ -13799,6 +14138,16 @@ fn example_72_select_redraft_send_are_async() {
             "`{ctor}` must have no hold note:\n{log}"
         );
     }
+    for ctor in ["Drafted", "Loaded", "StatusRead"] {
+        assert!(
+            !log.contains(&format!("`{ctor} (")),
+            "`{ctor}` writes only what the view reads: no promotion:\n{log}"
+        );
+    }
+    assert!(
+        log.contains("`Send` holds later Msgs while its request runs"),
+        "`Sent` computes `selected`, which a server arm reads, so `Send` holds:\n{log}"
+    );
 }
 
 fn async_identity_fixture_dir() -> PathBuf {
@@ -13895,8 +14244,19 @@ fn std_app_sibling_update_two_space_layout_runs_async_and_builds() {
     let logic = std::fs::read_to_string(split.join("frontend/src/Logic.sky")).unwrap_or_default();
     let backend_built = split.join("backend/sky-out/app").is_file();
     let frontend_built = dist_has_wasm(&split.join("frontend/dist"));
+    let trust = std::fs::read_to_string(proj.join("sky-out/spa-trust.txt")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&proj);
     assert!(output.status.success(), "web:app build failed:\n{log}");
+    // v0.33.0 P3: `saved` is stored by `Drafted (Ok s)` in `Logic.update`;
+    // the entry imports `Msg(..)`, so the backend tags it like an entry arm.
+    assert!(
+        trust.contains("saved: source") && !trust.contains("outside the entry module"),
+        "a storer arm in a sibling `update` is tagged:\n{trust}"
+    );
+    assert!(
+        !log.contains("[W1108]"),
+        "no signed field is left unchecked:\n{log}"
+    );
     assert!(
         backend_built && frontend_built,
         "both trees must build:\n{log}"
@@ -14369,12 +14729,14 @@ fn a_breaker_call_in_update_splits_to_a_server_rpc_and_answers() {
         let _ = std::fs::remove_dir_all(&proj);
         panic!("spa-breaker-port backend never reported listening on :{port}:\n{server}");
     }
-    let posted = curl_post_status_body(port, "/_rpc/Check", "{}");
+    // The page renders the Check button: an honest page sends it.
+    let mut tab = open_tab(&proj, port, "/");
+    let a = tab.rpc("Check", "{}", &[]);
     child.kill();
     let server = std::fs::read_to_string(&log_path).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&proj);
 
-    let (code, body) = posted.expect("POST /_rpc/Check should return");
+    let (code, body) = (a.status, a.body);
     assert_eq!(
         code, 200,
         "/_rpc/Check must answer 200; body {body:?}\n{server}"

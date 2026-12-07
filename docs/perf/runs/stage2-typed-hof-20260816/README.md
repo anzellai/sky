@@ -49,7 +49,7 @@ the 19th keeps the erased call because its result element type is `any`.
 
 | | |
 |---|---|
-| Host | Apple M1, 8 cores, 16 GB, macOS 26.5.2 — arm64 |
+| Host | a developer workstation (arm64) |
 | Branch | `perf/stage2-typed-hof-loop`, off `feat/embedded-postgres` @ `40402294` |
 | Go | 1.26.1 |
 | App | `forumbench` — `examples/19-skyforum` plus the `init`-only view-size lever, byte-identical to `../forum-rebaseline-20260816/`'s |

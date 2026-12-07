@@ -28,6 +28,17 @@ import (
 // split (auto-split.md §16), which keeps a client's retry on the same replica.
 // The key includes the session cookies (`sky_spa`, and the legacy `sky_sid`),
 // so one client cannot read another's cached answer by replaying its id.
+//
+// A request with NO session cookie is keyed on the page's RPC key (v0.33.0).
+// Its key was the path and rid alone, so for ten minutes anyone who sent that
+// rid (the rid is in the URL, which a proxy may log) got the first client's
+// answer, Set-Cookie included: a session minted for someone else. The page's
+// RPC key (spaRpcKeyHeader, 128 random bits drawn once per page load, sent in
+// a header and never in the URL) is the one thing only the original page
+// holds, so a cookieless answer is bound to it. A cookieless request without a
+// well-formed key is not cached. Running it again is not a safe default: a
+// guest's server call (a counter, an order, an email) has an effect whether or
+// not a session exists.
 
 const (
 	spaRpcDedupeCap = 4096
@@ -68,6 +79,7 @@ func newSpaRpcDedupeCache(capacity int, ttl time.Duration) *spaRpcDedupeCache {
 // claim returns the entry for key and whether the caller is the FIRST request
 // with it (and so must run the handler and fill the entry).
 func (c *spaRpcDedupeCache) claim(key string) (*spaRpcDedupeEntry, bool) {
+	StackGuard()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
@@ -96,6 +108,7 @@ type spaRpcDedupeSlot struct {
 // below the entry cap, so every answer stayed in memory until 4096 newer ones
 // pushed it out (H-7).
 func (c *spaRpcDedupeCache) evict() {
+	StackGuard()
 	now := c.now()
 	kept := c.order[:0]
 	over := len(c.order) - c.cap
@@ -142,7 +155,8 @@ func (c *spaRpcDedupeCache) fill(e *spaRpcDedupeEntry, status int, header http.H
 }
 
 // spaRpcDedupeKey returns the cache key for a request, or "" when the request
-// is not a tagged auto-split RPC (it then bypasses the cache entirely).
+// is not a tagged auto-split RPC, or carries neither a session cookie nor a
+// well-formed page RPC key (it then bypasses the cache entirely).
 func spaRpcDedupeKey(r *http.Request) string {
 	if r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, "/_rpc/") {
 		return ""
@@ -151,13 +165,25 @@ func spaRpcDedupeKey(r *http.Request) string {
 	if rid == "" || len(rid) > 128 {
 		return ""
 	}
-	// Both session cookies (spa_session_legacy.go): `sky_spa`, and the legacy
-	// `sky_sid` a pre-v0.27 browser still sends.
+	// Every session cookie (spa_session_legacy.go, request_cookies.go):
+	// `__Host-sky_spa` on HTTPS, `sky_spa`, and the legacy `sky_sid` a
+	// pre-v0.27 browser still sends.
 	sid := ""
-	for _, name := range []string{spaSessionCookieName, spaLegacySessionCookieName} {
-		if ck, err := r.Cookie(name); err == nil {
-			sid += ck.Value + "\x00"
+	for _, name := range []string{hostCookiePrefix + spaSessionCookieName, spaSessionCookieName, spaLegacySessionCookieName} {
+		if ck, err := r.Cookie(name); err == nil && ck.Value != "" {
+			sid += name + "=" + ck.Value + "\x00"
 		}
+	}
+	if sid == "" {
+		// No session cookie: the answer may carry a freshly minted
+		// Set-Cookie, so a replay is tied to the page that sent the request
+		// by its RPC key. With no well-formed key nothing ties it, and the
+		// request bypasses the cache.
+		k := r.Header.Get(spaRpcKeyHeader)
+		if !spaRpcKeyValid(k) {
+			return ""
+		}
+		sid = spaRpcKeyHeader + "=" + k + "\x00"
 	}
 	return sid + "\x00" + r.URL.Path + "\x00" + rid
 }
@@ -170,6 +196,7 @@ type spaRpcRecorder struct {
 }
 
 func (w *spaRpcRecorder) WriteHeader(code int) {
+	StackGuard()
 	if w.status == 0 {
 		w.status = code
 	}
@@ -177,6 +204,7 @@ func (w *spaRpcRecorder) WriteHeader(code int) {
 }
 
 func (w *spaRpcRecorder) Write(p []byte) (int, error) {
+	StackGuard()
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}

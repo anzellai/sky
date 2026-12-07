@@ -76,6 +76,11 @@ type xmlNode struct {
 	children []*xmlNode
 	text     string
 	sb       *strings.Builder // text being collected while parsing
+	// src is the parsed input, kept by Xml.parseWithSource only (nil
+	// otherwise). An element's bytes are (*src)[start:end]: from the '<' of
+	// its start tag to the '>' of its end tag, as the tokeniser read them.
+	src        *string
+	start, end int
 }
 
 // xmlFailure is a parse failure before it becomes a Sky Error.
@@ -126,12 +131,40 @@ type xmlEvents struct {
 	start func(name, space string, attrs []xmlAttr) *xmlFailure
 	end   func() *xmlFailure
 	text  func(t []byte) *xmlFailure
+	// startAt / endAt, when set, receive the byte offsets in src of the
+	// element whose start (before ev.start's element is pushed: the offset of
+	// its '<') or end (the offset just after its end tag's '>') was just
+	// reported. Setting either makes xmlStreamSafe refuse a document it would
+	// transcode (ISO-8859-1, Windows-1252): the offsets of a transcoded
+	// stream are not offsets in src.
+	startAt func(off int)
+	endAt   func(off int)
 }
 
 // xmlParseSafe parses src into its root element under lim. htmlEntities adds
 // the HTML named entity table (&nbsp; and the rest), still with no DTD. It is
 // a tree built on the events of xmlStreamSafe.
 func xmlParseSafe(src string, htmlEntities bool, lim xmlLimits) (*xmlNode, *xmlFailure) {
+	return xmlParseTree(src, htmlEntities, lim, false)
+}
+
+// xmlParseWithSource is xmlParseSafe that keeps src and records each
+// element's byte span in it (Std.Xml.parseWithSource / sourceOf). The spans
+// are the tokeniser's own offsets for the very tokens the tree is built from,
+// so an element's source is never text found by searching the document.
+func xmlParseWithSource(src string, lim xmlLimits) (*xmlNode, *xmlFailure) {
+	return xmlParseTree(src, false, lim, true)
+}
+
+func xmlParseTree(src string, htmlEntities bool, lim xmlLimits, keepSource bool) (*xmlNode, *xmlFailure) {
+	var kept *string
+	if keepSource {
+		// The tokeniser reads src without its byte order mark; the offsets
+		// are into that string.
+		s := strings.TrimPrefix(src, "\xEF\xBB\xBF")
+		src = s
+		kept = &s
+	}
 	var root *xmlNode
 	var stack []*xmlNode
 	ev := xmlEvents{
@@ -163,10 +196,28 @@ func xmlParseSafe(src string, htmlEntities bool, lim xmlLimits) (*xmlNode, *xmlF
 			return nil
 		},
 	}
+	if keepSource {
+		ev.startAt = func(off int) {
+			n := stack[len(stack)-1]
+			n.src = kept
+			n.start = off
+		}
+		// endAt runs before ev.end pops the element.
+		ev.endAt = func(off int) { stack[len(stack)-1].end = off }
+	}
 	if f := xmlStreamSafe(src, htmlEntities, lim, ev); f != nil {
 		return nil, f
 	}
 	return root, nil
+}
+
+// xmlSourceOf is the exact input bytes of an element parsed with source, and
+// false for a text node or a node parsed without it.
+func xmlSourceOf(n *xmlNode) (string, bool) {
+	if n == nil || n.isText || n.src == nil || n.start < 0 || n.end < n.start || n.end > len(*n.src) {
+		return "", false
+	}
+	return (*n.src)[n.start:n.end], true
 }
 
 // xmlFinishText moves the collected text of n's text children into place.
@@ -193,6 +244,7 @@ func xmlTextOf(n *xmlNode) string {
 }
 
 func xmlWriteText(b *strings.Builder, n *xmlNode) {
+	StackGuard()
 	for _, c := range n.children {
 		if c.isText {
 			b.WriteString(c.text)

@@ -9,8 +9,11 @@ package rt
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -34,22 +37,79 @@ func Compression_gzip(inputArg any) any {
 	}
 }
 
+// compressionDefaultMaxBytes bounds what gunzip and zstdDecompress write
+// out (v0.33.0): 64 MiB. A small input can expand without bound (a
+// "decompression bomb"), so the reader stops one byte past the cap and the
+// call fails with InvalidInput, domain "compression", code "TooLarge".
+// `Compression.gunzipWith { maxBytes }` names another cap.
+const compressionDefaultMaxBytes = 64 << 20
+
+// compressionTooLarge is the refusal of an output over the cap.
+func compressionTooLarge(op string, limit int64) any {
+	f := DomainFailure{Domain: "compression", Code: "TooLarge", RetryAfterMs: -1}.
+		With("op", op).
+		With("maxBytes", strconv.FormatInt(limit, 10))
+	return Err[any, any](ErrDomain(errKindInvalidInput, fmt.Sprintf(
+		"compression.%s: the output is larger than %d bytes. "+
+			"Use Compression.gunzipWith { maxBytes = n } to name a higher limit", op, limit), f))
+}
+
+// readBounded reads r up to limit bytes. over is true when r holds more.
+// It reads limit+1 bytes at most, so a bomb never grows past the cap.
+func readBounded(r io.Reader, limit int64) (out []byte, over bool, err error) {
+	var buf bytes.Buffer
+	n, err := buf.ReadFrom(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if n > limit {
+		return nil, true, nil
+	}
+	return buf.Bytes(), false, nil
+}
+
+// gunzipBounded is gunzip with an output cap.
+func gunzipBounded(op, in string, limit int64) any {
+	r, err := gzip.NewReader(strings.NewReader(in))
+	if err != nil {
+		return Err[any, any](ErrInvalidInput("compression." + op + ": " + err.Error()))
+	}
+	defer r.Close()
+	out, over, err := readBounded(r, limit)
+	if err != nil {
+		return Err[any, any](ErrInvalidInput("compression." + op + ": " + err.Error()))
+	}
+	if over {
+		return compressionTooLarge(op, limit)
+	}
+	return Ok[any, any](string(out))
+}
+
 // Compression_gunzip implements:
 //
 //	Std.Compression.gunzip : Bytes -> Task Error Bytes
+//
+// The output is capped at compressionDefaultMaxBytes.
 func Compression_gunzip(inputArg any) any {
 	return func() any {
-		in := asBytesString(inputArg)
-		r, err := gzip.NewReader(bytes.NewReader([]byte(in)))
-		if err != nil {
-			return Err[any, any](ErrInvalidInput("compression.gunzip: " + err.Error()))
+		return gunzipBounded("gunzip", asBytesString(inputArg), compressionDefaultMaxBytes)
+	}
+}
+
+// Compression_gunzipWith implements the kernel of:
+//
+//	Std.Compression.gunzipWith : { maxBytes : Int } -> Bytes -> Task Error Bytes
+//
+// The Sky wrapper passes `maxBytes` as a plain Int. A limit below 1 is
+// InvalidInput.
+func Compression_gunzipWith(maxBytesArg, inputArg any) any {
+	return func() any {
+		limit := int64(AsInt(maxBytesArg))
+		if limit < 1 {
+			return Err[any, any](ErrInvalidInput(fmt.Sprintf(
+				"Compression.gunzipWith: maxBytes must be 1 or more, got %d", limit)))
 		}
-		defer r.Close()
-		out, err := io.ReadAll(r)
-		if err != nil {
-			return Err[any, any](ErrInvalidInput("compression.gunzip: " + err.Error()))
-		}
-		return Ok[any, any](string(out))
+		return gunzipBounded("gunzipWith", asBytesString(inputArg), limit)
 	}
 }
 
@@ -72,23 +132,39 @@ func Compression_zstdCompress(inputArg any) any {
 // Compression_zstdDecompress implements:
 //
 //	Std.Compression.zstdDecompress : Bytes -> Task Error Bytes
+//
+// The output is capped at compressionDefaultMaxBytes, and the decoder's own
+// memory and window are bounded by the same value, so a frame that declares a
+// huge window is refused before it allocates one.
 func Compression_zstdDecompress(inputArg any) any {
 	return func() any {
+		StackGuard()
 		in := asBytesString(inputArg)
-		// NB: empty input decodes to "" (klauspost zstd DecodeAll treats it as a
-		// zero-frame). This is REQUIRED for the empty round-trip: zstdCompress ""
-		// returns "" (EncodeAll of empty is empty), so zstdDecompress "" must be
-		// Ok "" for `zstdDecompress (zstdCompress "")` to hold. gunzip "" -> Err
-		// only because gzip has a mandatory frame header (gzipCompress "" is
-		// ~20 non-empty bytes) — the codecs differ by construction, not by bug.
-		dec, err := zstd.NewReader(nil)
+		// NB: empty input decodes to "" (a zero-frame stream). This is
+		// REQUIRED for the empty round-trip: zstdCompress "" returns ""
+		// (EncodeAll of empty is empty), so zstdDecompress "" must be Ok "".
+		// gunzip "" -> Err only because gzip has a mandatory frame header.
+		if in == "" {
+			return Ok[any, any]("")
+		}
+		limit := int64(compressionDefaultMaxBytes)
+		dec, err := zstd.NewReader(strings.NewReader(in),
+			zstd.WithDecoderMaxMemory(uint64(limit)),
+			zstd.WithDecoderMaxWindow(uint64(limit)),
+			zstd.WithDecoderConcurrency(1))
 		if err != nil {
 			return Err[any, any](ErrFfi("compression.zstd decoder: " + err.Error()))
 		}
 		defer dec.Close()
-		out, err := dec.DecodeAll([]byte(in), nil)
+		out, over, err := readBounded(dec, limit)
 		if err != nil {
+			if errors.Is(err, zstd.ErrDecoderSizeExceeded) || errors.Is(err, zstd.ErrWindowSizeExceeded) {
+				return compressionTooLarge("zstdDecompress", limit)
+			}
 			return Err[any, any](ErrInvalidInput("compression.zstd: " + err.Error()))
+		}
+		if over {
+			return compressionTooLarge("zstdDecompress", limit)
 		}
 		return Ok[any, any](string(out))
 	}
@@ -104,5 +180,5 @@ func asBytesString(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", stackShallow(v))
 }

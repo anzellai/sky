@@ -86,6 +86,7 @@ func (f *zipFailure) skyError() any {
 // zipCleanName checks one entry name and returns its normal form (no "./",
 // no trailing "/"). A directory entry keeps isDir.
 func zipCleanName(name string) (string, *zipFailure) {
+	StackGuard()
 	unsafe := func(why string) (string, *zipFailure) {
 		return "", zipFail(zipCodeUnsafePath, "Zip: the entry name "+strconv.Quote(name)+" is not safe: "+why,
 			[2]string{"path", name})

@@ -85,6 +85,9 @@ view model =
         []
         [ Ui.text model.notice
         , Ui.button [] { onPress = Just (Ask "hi"), label = Ui.text "Ask" }
+        , Ui.button
+              []
+              { onPress = Just AskServer, label = Ui.text "Ask the server" }
         ]
 
 

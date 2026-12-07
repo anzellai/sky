@@ -360,9 +360,13 @@ fn a_named_suite_is_built_without_the_other_suites() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `sky verify` with its audit step left out (`--skip-audit`): these tests
+/// are about fmt, check, stores and tests. The audit step (it fetches the
+/// pinned scanners and asks the vulnerability databases) is tested in
+/// `audit_flow.rs`.
 fn run_verify(dir: &Path) -> (i32, String) {
     let out = Command::new(SKY)
-        .arg("verify")
+        .args(["verify", "--skip-audit"])
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .output()
@@ -610,7 +614,7 @@ fn verify_stores_fails_on_a_scratch_build_failure() {
     let gotmp = dir.join("gotmp");
     std::fs::create_dir_all(&gotmp).unwrap();
     let o = Command::new(SKY)
-        .arg("verify")
+        .args(["verify", "--skip-audit"])
         .current_dir(&dir)
         .env("TMPDIR", blocker.join("tmp"))
         .env("GOTMPDIR", &gotmp)

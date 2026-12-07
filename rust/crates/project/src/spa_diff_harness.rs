@@ -941,6 +941,7 @@ mod tests {
             msg_arg_tys: vec![],
             forces_effect: forces,
             effect_families: vec![],
+            session_state: Default::default(),
             arm: None,
             own_model_client: false,
             client_model: Err(crate::spa_partition::ClientModelHold {
@@ -970,6 +971,10 @@ mod tests {
             follow_up: vec![],
             settle: Default::default(),
             client_crypto: false,
+            session_state: None,
+            client_model_use: None,
+            provenance: Default::default(),
+            promoted: Default::default(),
         }
     }
     fn io_args(args: &[&str]) -> BranchIo {

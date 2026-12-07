@@ -704,13 +704,15 @@ fn probe(port: u16, token: &str, pid: u32) -> Result<Sample, String> {
 /// Fill the telemetry log and span rings (fixed size, `telemetry.NewStore`)
 /// with the app's own kind of request, so the rings' full size is in the
 /// baseline. A ring that is still filling would read as heap growth.
+///
+/// A Sky.Live app gets each batch of clicks from a fresh session: one session
+/// is limited to 300 events per second with bursts of 600
+/// (`live_event_limits.go`, v0.33.0 P7), and a batch of [`RING_FILL_BATCH`]
+/// back-to-back clicks stays inside one session's burst. Before v0.33.0 one
+/// session sent every click, faster than any real client, and the event
+/// limiter answered 429.
 fn fill_rings(kind: Kind, port: u16, token: &str) -> Result<(), String> {
     let t0 = Instant::now();
-    let live = if matches!(kind, Kind::Live | Kind::CachePubsub) {
-        Some(live_open(port)?)
-    } else {
-        None
-    };
     loop {
         let v = probe_json(port, token, "")?;
         let get = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(-1);
@@ -731,7 +733,12 @@ fn fill_rings(kind: Kind, port: u16, token: &str) -> Result<(), String> {
                 "the telemetry rings did not fill in 120 s: logs {logs}/{log_cap}, spans {spans}/{span_cap}"
             ));
         }
-        for _ in 0..250 {
+        let live = if matches!(kind, Kind::Live | Kind::CachePubsub) {
+            Some(live_open(port)?)
+        } else {
+            None
+        };
+        for _ in 0..RING_FILL_BATCH {
             match (kind, &live) {
                 (Kind::Live | Kind::CachePubsub, Some((jar, csrf, hid, _))) => {
                     live_click(port, jar, csrf, hid)?
@@ -755,6 +762,10 @@ fn fill_rings(kind: Kind, port: u16, token: &str) -> Result<(), String> {
         }
     }
 }
+
+/// Requests per ring-fill round; for Sky.Live, clicks per fresh session (well
+/// under the 600-event burst of one session).
+const RING_FILL_BATCH: usize = 250;
 
 fn expect(port: u16, method: &str, path: &str, want: u16) -> Result<(), String> {
     let r = http(port, method, path, &[], None)?;

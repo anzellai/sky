@@ -109,7 +109,7 @@ type spaRoute struct {
 // Mirrors Live_route (live.go) but returns the portable spaRoute so the js
 // driver can read it without depending on any //go:build !js type.
 func Spa_route(path any, page any) any {
-	return spaRoute{path: fmt.Sprintf("%v", path), page: page}
+	return spaRoute{path: fmt.Sprintf("%v", stackShallow(path)), page: page}
 }
 
 // Spa_routeInt builds a route whose captured `:param` segments are Ints: the
@@ -119,7 +119,7 @@ func Spa_route(path any, page any) any {
 // param — the runtime cannot introspect the constructor's expected type under
 // the erased ABI, so the Int-ness is declared at the route, not inferred.
 func Spa_routeInt(path any, page any) any {
-	return spaRoute{path: fmt.Sprintf("%v", path), page: page, intParam: true}
+	return spaRoute{path: fmt.Sprintf("%v", stackShallow(path)), page: page, intParam: true}
 }
 
 // spaCfgSet returns a shallow clone of the AppConfig map with key=val set. It

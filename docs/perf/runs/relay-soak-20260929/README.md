@@ -30,7 +30,7 @@ sees only the start of the rise.
 
 ## Runs
 
-Machine: MacBook, 16 GB, macOS 27. The relay copy was built by the Sky
+Machine: a developer workstation (arm64). The relay copy was built by the Sky
 compiler at release/v0.27.0 `4f20dfab` (runtime unchanged by this branch for
 these paths), dev mode, no `ENV`. The runtime derived `GOMEMLIMIT 11.8GB,
 GOGC 400`. Only for these runs, the copy's emitted Go got one extra file that

@@ -43,10 +43,11 @@ type spaTopObject struct {
 // reads its argument and keeps no reference to it, so a read-only view of
 // the string's bytes is safe.
 func jsonValidString(s string) bool {
+	StackGuard()
 	if s == "" {
 		return false
 	}
-	return json.Valid(unsafe.Slice(unsafe.StringData(s), len(s)))
+	return json.Valid(unsafe.Slice(unsafe.StringData(s), len(s))) // #nosec G103 -- read-only zero-copy view of an immutable string
 }
 
 // spaIndexTop indexes s. ok is false exactly when json.Unmarshal into a
@@ -209,7 +210,7 @@ func (x *spaTopObject) identity(protected []string) (string, bool) {
 	if len(out) == 0 {
 		return "", true
 	}
-	b, err := json.Marshal(out)
+	b, err := json.Marshal(stackShallow(out))
 	if err != nil {
 		return "", false
 	}

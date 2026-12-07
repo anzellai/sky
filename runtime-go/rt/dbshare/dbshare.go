@@ -54,6 +54,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sky-app/rt/stackhi"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -230,6 +231,7 @@ func (h *Handle) acquire(ctx context.Context) (func(), error) {
 
 // ExecContext runs a statement inside this consumer's share.
 func (h *Handle) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	stackhi.Guard()
 	release, err := h.acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -249,6 +251,7 @@ func (h *Handle) Exec(query string, args ...any) (sql.Result, error) {
 // Rollback, because a transaction pins its connection for its lifetime — a
 // cap that released at BeginTx would bound nothing.
 func (h *Handle) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) {
+	stackhi.Guard()
 	release, err := h.acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -273,11 +276,15 @@ type Tx struct {
 
 func (t *Tx) Commit() error {
 	defer t.once.Do(t.release)
+	stackhi.Guard()
+
 	return t.Tx.Commit()
 }
 
 func (t *Tx) Rollback() error {
 	defer t.once.Do(t.release)
+	stackhi.Guard()
+
 	return t.Tx.Rollback()
 }
 

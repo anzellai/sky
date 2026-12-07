@@ -2,7 +2,7 @@
 goos: darwin
 goarch: arm64
 pkg: sky-app/rt
-cpu: Apple M1
+cpu: arm64
 BenchmarkDictKernelInsert/int/n=1-8         	 3157320	       112.9 ns/op	     160 B/op	       5 allocs/op
 BenchmarkDictKernelInsert/int/n=1-8         	 3123163	       113.9 ns/op	     160 B/op	       5 allocs/op
 BenchmarkDictKernelInsert/int/n=1-8         	 3171639	       114.5 ns/op	     160 B/op	       5 allocs/op

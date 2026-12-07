@@ -18,11 +18,14 @@ func call(name string, args ...any) any {
 	return rt.Ffi_callPure(name, args)
 }
 
-// plain unwraps the Ok that Ffi.callPure puts around a kernel's plain
-// value (Bool, List). The compiled Sky call unwraps it the same way.
+// plain is a kernel's plain value (Bool, List). Ffi.callPure returns it as
+// it is since v0.33.0 (it wrapped it in an Ok); an Err is a failure.
 func plain(t *testing.T, r any) any {
 	t.Helper()
-	return ok(t, r)
+	if sr, isResult := r.(rt.SkyResult[any, any]); isResult {
+		t.Fatalf("want a plain value, got %#v", sr)
+	}
+	return r
 }
 
 func ok(t *testing.T, r any) any {

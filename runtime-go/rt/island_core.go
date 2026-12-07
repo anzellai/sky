@@ -135,14 +135,16 @@ func islandLogDropLimited(reason string) {
 func (h islandEventHandler) decode(detail string) (msg any, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			islandLogDrop(fmt.Sprintf("the handler panicked: %v", r))
+			islandLogDrop(fmt.Sprintf("the handler panicked: %v", stackShallow(r)))
 			msg, ok = nil, false
 		}
 	}()
+	StackGuard()
+
 	res := sky_call(h.fn, detail)
 	tag, okV, errV, isResult := islandResultParts(res)
 	if !isResult {
-		islandLogDrop(fmt.Sprintf("the handler returned %T, not a Result", res))
+		islandLogDrop(fmt.Sprintf("the handler returned %T, not a Result", stackShallow(res)))
 		return nil, false
 	}
 	if tag != 0 {
@@ -155,6 +157,7 @@ func (h islandEventHandler) decode(detail string) (msg any, ok bool) {
 // applyWire decodes the wire args of an island event: exactly one JSON string
 // (the detail as JSON text). Anything else is dropped as msgDecodeError.
 func (h islandEventHandler) applyWire(args []json.RawMessage) any {
+	StackGuard()
 	if len(args) == 0 {
 		islandLogDrop("the event carried no payload")
 		return msgDecodeError{}

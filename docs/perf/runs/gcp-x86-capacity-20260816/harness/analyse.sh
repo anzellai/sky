@@ -22,7 +22,7 @@
 # machine_busy_cores is still reported, from the same /proc/stat, precisely so
 # the discrepancy stays visible rather than being quietly normalised away.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
+BASE=<scratch>/x86bench
 OUT="$BASE/out"
 TCK=100
 

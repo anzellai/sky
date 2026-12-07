@@ -59,7 +59,7 @@ func (jsonMarshalerTypeProbe) MarshalJSON() ([]byte, error) {
 }
 
 func jsonMarshalerErrorType(t reflect.Type) reflect.Type {
-	_, err := json.Marshal([]any{jsonMarshalerTypeProbe{}})
+	_, err := json.Marshal(stackShallow([]any{jsonMarshalerTypeProbe{}}))
 	var me *json.MarshalerError
 	if errors.As(err, &me) && me.Type != nil && me.Type.Kind() == reflect.Pointer {
 		return reflect.PointerTo(t)
@@ -172,6 +172,7 @@ func (w *jsonTreeWriter) appendBytes(b []byte, s []byte) []byte {
 }
 
 func (w *jsonTreeWriter) appendValue(b []byte, v any, sliceDepth int) ([]byte, error) {
+	StackGuard()
 	switch x := v.(type) {
 	case jsonOrderedObject:
 		out, err := w.appendObject(b, x)
@@ -216,7 +217,7 @@ func (w *jsonTreeWriter) appendValue(b []byte, v any, sliceDepth int) ([]byte, e
 		}
 	}
 	// Every other value: exactly json.Marshal at this position, as before.
-	vb, err := json.Marshal(v)
+	vb, err := json.Marshal(stackShallow(v))
 	if err != nil {
 		return nil, err
 	}
@@ -226,6 +227,7 @@ func (w *jsonTreeWriter) appendValue(b []byte, v any, sliceDepth int) ([]byte, e
 // appendObject writes one object. Errors are returned unwrapped; the caller
 // adds the MarshalerError layer encoding/json added around MarshalJSON.
 func (w *jsonTreeWriter) appendObject(b []byte, o jsonOrderedObject) ([]byte, error) {
+	StackGuard()
 	b = w.appendByte(b, '{')
 	for i, k := range o.keys {
 		if i > 0 {

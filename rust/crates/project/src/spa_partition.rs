@@ -28,6 +28,9 @@
 //! (`ty::Typer::body_types`, whose `BodyTypes.exprs` is the same table the
 //! lowerer consumes) — it never re-implements resolution or inference.
 
+mod provenance;
+pub use provenance::{ArmWrites, Provenance};
+
 use base::{DefId, FileId, ModuleId};
 use hir::{Body, Expr, ExprId, LocalDef, LocalId, PatId, Pattern, Res, SkyDb};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -132,6 +135,9 @@ const EFFECT_KERNELS: &[&str] = &[
     "RateLimit",
     "Middleware",
     "Http",
+    // v0.33.0: `Egress_requestMetadata`, the stdlib-only path to a cloud
+    // metadata server (Std.Ai.Cloud.Google, Std.Ai.Store). Server only.
+    "Egress",
     "Random",
     "Uuid",
     "Log",
@@ -196,6 +202,15 @@ const EFFECT_KERNELS: &[&str] = &[
     // v0.30.0 Std.Admission: the server's admission gate (a per-process
     // limit and hook in front of `/_rpc` and api routes). Server only.
     "Admission",
+    // v0.33.0 Std.Auth kernels (Argon2id hashing, `loginWith`, login limits,
+    // checked token verify), prefix `AuthK_`: server-only, like `Auth`.
+    "AuthK",
+    // v0.33.0 Std.Session (#374): `Session.get` / `Session.update` read and
+    // write the session's server-only state in the session store. An arm
+    // that calls one runs on the server, so the state never reaches the
+    // client. Exempt from the authorisation gate (spa_trust UNGUARDED_EFFECTS):
+    // the state is the caller's own session.
+    "Session",
 ];
 
 /// **KNOWN-PURE** kernel pseudo-modules — pure computation / pure TEA plumbing
@@ -304,7 +319,15 @@ const MIXED_KERNELS: &[(&str, &[&str])] = &[
         "Sign",
         &["verify", "publicKeyFromBytes", "publicKeyToBytes"],
     ),
-    ("Kx", &["publicKeyFromBytes", "publicKeyToBytes"]),
+    (
+        "Kx",
+        &[
+            "publicKeyFromBytes",
+            "publicKeyToBytes",
+            "hybridPublicKeyFromBytes",
+            "hybridPublicKeyToBytes",
+        ],
+    ),
     // `Sky.Core.Secret`: wrapping a string the client already holds
     // (`fromString` / `unsafeFromString`, both `Secret_fromString`) and
     // revealing a Secret the client already holds are pure and work in wasm.
@@ -457,6 +480,9 @@ const CLIENT_CRYPTO_MEMBERS: &[(&str, &[&str])] = &[
             "responder",
             "initiatorSuite",
             "responderSuite",
+            // The hybrid IKhfs handshake (v0.33.0, #375).
+            "initiatorHybrid",
+            "responderHybrid",
             "writeMessage",
             "readMessage",
             "isComplete",
@@ -481,6 +507,13 @@ const CLIENT_CRYPTO_MEMBERS: &[(&str, &[&str])] = &[
             "secretKeyToBytes",
             "secretKeyFromBase64",
             "secretKeyToBase64",
+            // Std.Crypto.Kx.Hybrid (X-Wing, v0.33.0).
+            "hybridGenerate",
+            "hybridPublicKey",
+            "hybridEncapsulate",
+            "hybridDecapsulate",
+            "hybridSecretKeyFromBytes",
+            "hybridSecretKeyToBytes",
         ],
     ),
     (
@@ -602,6 +635,33 @@ const CLIENT_EFFECT_KERNELS: &[&str] = &["Native", "WebSocket", "Nav", "AiDevice
 /// runs on the server ([`task_refs_client_effect`]). A task that reaches only
 /// them stays a client effect.
 const SERVER_CAPABLE_CLIENT_EFFECTS: &[&str] = &["AiDevice"];
+
+/// `true` when `family` (an entry of `BranchVerdict::effect_families`) runs
+/// in the wasm client only, never as server work: a [`CLIENT_EFFECT_KERNELS`]
+/// family whose server side is an `Err` stub. Every other family a branch
+/// reaches is server work. The Sky.Spa trust gate (`spa_trust`) guards
+/// every server family by default, so this is the one place that decides
+/// what a server effect is.
+pub fn is_client_only_effect_family(family: &str) -> bool {
+    CLIENT_EFFECT_KERNELS.contains(&family) && !SERVER_CAPABLE_CLIENT_EFFECTS.contains(&family)
+}
+
+/// Every effect family the split classifies as server work: the
+/// [`EFFECT_KERNELS`], the [`MIXED_KERNELS`] families (their members outside
+/// the client-safe list are server), and the
+/// [`SERVER_CAPABLE_CLIENT_EFFECTS`]. An unknown family is server too
+/// (fail-closed, [`classify_kernel`]). Sorted.
+pub fn server_effect_families() -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = EFFECT_KERNELS
+        .iter()
+        .copied()
+        .chain(MIXED_KERNELS.iter().map(|(m, _)| *m))
+        .chain(SERVER_CAPABLE_CLIENT_EFFECTS.iter().copied())
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
 
 /// Classify a kernel pseudo-module + function. `module` is the pseudo name
 /// (`Db`, `Http`, `System`, …) as produced by the resolver's `Res::Kernel`, or
@@ -1287,6 +1347,35 @@ fn refs_effect_families(acc: &Refs) -> Vec<String> {
     fams
 }
 
+/// What a branch does with the `Std.Session` state (#374).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SessionUse {
+    /// It reaches `Session.get`.
+    pub reads: bool,
+    /// It reaches `Session.update`.
+    pub writes: bool,
+}
+
+impl SessionUse {
+    /// Both uses together.
+    pub fn or(self, other: SessionUse) -> SessionUse {
+        SessionUse {
+            reads: self.reads || other.reads,
+            writes: self.writes || other.writes,
+        }
+    }
+
+    /// `reads`, `writes`, `reads and writes` or `none`, for the trust report.
+    pub fn words(self) -> &'static str {
+        match (self.reads, self.writes) {
+            (true, true) => "reads and writes",
+            (true, false) => "reads",
+            (false, true) => "writes",
+            (false, false) => "none",
+        }
+    }
+}
+
 /// One `update` branch's verdict.
 pub struct BranchVerdict {
     pub msg: String,
@@ -1331,6 +1420,10 @@ pub struct BranchVerdict {
     /// it, and so does the client-crypto refusal (a server branch that reaches a
     /// client-held crypto family); the split and the fuzzer never do.
     pub effect_families: Vec<String>,
+    /// What the branch does with the `Std.Session` state (#374): reads it
+    /// (`Session.get`), writes it (`Session.update`), both or neither. The
+    /// trust report prints it per arm.
+    pub session_state: SessionUse,
     /// Where this arm sits in `update`'s `case msg of` and how its Msg pattern
     /// reads. `None` for a verdict that is not a case arm (a whole-`update`
     /// verdict). The split routes each ARM, not each constructor: see
@@ -1595,6 +1688,8 @@ pub struct ServerRoute {
     /// server arm.
     pub positional: bool,
     pub effect_families: Vec<String>,
+    /// The `Std.Session` state use of the route's server arms, together.
+    pub session_state: SessionUse,
     pub forces_effect: bool,
     /// Every arm of the constructor, client and server, in `case` order.
     pub arms: Vec<RouteArm>,
@@ -1720,6 +1815,9 @@ pub fn server_routes(
                 }
             })
             .collect();
+        let session_state = servers
+            .iter()
+            .fold(SessionUse::default(), |a, b| a.or(b.session_state));
         routes.push(ServerRoute {
             forces_effect: servers.iter().any(|b| b.forces_effect),
             ctor,
@@ -1727,6 +1825,7 @@ pub fn server_routes(
             msg_arg_tys,
             positional,
             effect_families,
+            session_state,
             arms,
         });
     }
@@ -2004,6 +2103,38 @@ pub struct SpaPartitionReport {
     /// `App.withClientCrypto`, [`detect_client_crypto`]). The split reads it to
     /// refuse every flow that would move a device-held key to the server.
     pub client_crypto: bool,
+    /// The app's `Std.Session` state (`App.withSessionState st`), when it
+    /// declares one (#374). The split then scopes each server handler to the
+    /// request's session and refuses the state type on every wire.
+    pub session_state: Option<SessionStateDecl>,
+    /// The model fields the CLIENT reads (the configured `view`, `head`,
+    /// `document`, `subscriptions` and every client arm) and writes (every
+    /// client arm). `None` when any of them uses the model opaquely. Feeds
+    /// the server-only field warning of the trust gate (#374).
+    pub client_model_use: Option<ClientModelUse>,
+    /// v0.33.0 P0: the provenance facts the trust report classifies input
+    /// classes from (design v2).
+    pub provenance: Provenance,
+    /// v0.33.0 P2: the client arms this analysis ran on the server
+    /// (promoted), each with the server-read field it computes.
+    pub promoted: BTreeMap<String, String>,
+}
+
+/// The model fields client code reads and writes (see
+/// [`SpaPartitionReport::client_model_use`]).
+#[derive(Clone, Debug, Default)]
+pub struct ClientModelUse {
+    pub reads: BTreeSet<String>,
+    pub writes: BTreeSet<String>,
+}
+
+/// The session state an app declares with `App.withSessionState st` (#374).
+#[derive(Clone, Debug)]
+pub struct SessionStateDecl {
+    /// `s` of `Session.State s`, as the typer solved it.
+    pub ty: ty::Ty,
+    /// The type as the program names it (`Basket`), for the trust report.
+    pub type_name: String,
 }
 
 /// The static facts the reload rule (R2) is built from. A `None` list means
@@ -2222,6 +2353,29 @@ pub fn analyze_checked(
     keep_on_server: &BTreeSet<String>,
     checked: &ty::CheckOutput,
 ) -> Result<SpaPartitionReport, String> {
+    analyze_checked_promoting(
+        db,
+        entry,
+        check_ids,
+        project,
+        keep_on_server,
+        checked,
+        &BTreeMap::new(),
+    )
+}
+
+/// [`analyze_checked`] with the client arms the trust classes promote
+/// (v0.33.0 P2, `promoted`: Msg constructor to the server-read field the arm
+/// computes). Each promoted arm is a server arm that holds later Msgs.
+pub fn analyze_checked_promoting(
+    db: &skydb::SkyDatabase,
+    entry: ModuleId,
+    check_ids: &[ModuleId],
+    project: String,
+    keep_on_server: &BTreeSet<String>,
+    checked: &ty::CheckOutput,
+    promoted: &BTreeMap<String, String>,
+) -> Result<SpaPartitionReport, String> {
     let check_ids = check_ids.to_vec();
     let entry_module_name = db.module_name(entry).to_string();
 
@@ -2272,7 +2426,8 @@ pub fn analyze_checked(
     // caller of the analysis (the split, the fuzzer, `sky doc --diagram`) sees
     // the same policy.
     let client_crypto = detect_client_crypto(db, entry, &check_ids);
-    let graph = build_graph(db, &check_ids, client_crypto);
+    let mut graph = build_graph(db, &check_ids, client_crypto);
+    graph.promoted = promoted.clone();
     if let Some(err) = spa_unsupported_module(db, &graph) {
         return Err(err);
     }
@@ -2344,6 +2499,7 @@ pub fn analyze_checked(
     let mut msg_continuations: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
     let mut quiet_heads: BTreeSet<String> = BTreeSet::new();
     let mut subscriptions_reads: Option<BTreeSet<String>> = None;
+    let mut provenance = Provenance::default();
 
     match update_field {
         UpdateField::Def(update_def) => {
@@ -2400,6 +2556,13 @@ pub fn analyze_checked(
                 msg_continuations = chaining.continuations;
                 quiet_heads = chaining.quiet;
                 subscriptions_reads = subs_def.and_then(|d| helper_readset(db, d, 0, 0));
+                let case_expr = body.root.and_then(|r| {
+                    find_top_case(body, r, &mut Refs::default(), &CollectCtx::default())
+                });
+                let src = db.module_parse(umod).syntax().text().to_string();
+                provenance = provenance::compute(
+                    db, body, &src, case_expr, &branches, view_def, subs_def, &check_ids,
+                );
                 if boxed.is_some() {
                     for b in branches.iter_mut() {
                         if let Some(io) = b.io.as_mut() {
@@ -2488,6 +2651,18 @@ pub fn analyze_checked(
     if !crypto_refusals.is_empty() {
         return Err(crypto_refusals.join("\n\n"));
     }
+    let session_state = detect_session_state(db, entry, &check_ids);
+    let client_model_use = client_model_use(
+        db,
+        &check_ids,
+        entry,
+        &branches,
+        subscriptions_reads.as_ref(),
+    );
+    let state_refusals = session_state_client_refusals(db, &graph, &check_ids, entry);
+    if !state_refusals.is_empty() {
+        return Err(state_refusals.join("\n\n"));
+    }
 
     Ok(SpaPartitionReport {
         project,
@@ -2514,7 +2689,243 @@ pub fn analyze_checked(
             ..settle_hook_facts(db, &check_ids, entry)
         },
         client_crypto,
+        session_state,
+        client_model_use,
+        provenance,
+        promoted: graph.promoted.clone(),
     })
+}
+
+/// The model fields client code reads and writes, or `None` when a part of
+/// it uses the model opaquely (or cannot be read).
+fn client_model_use(
+    db: &skydb::SkyDatabase,
+    check_ids: &[ModuleId],
+    entry: ModuleId,
+    branches: &[BranchVerdict],
+    subscriptions_reads: Option<&BTreeSet<String>>,
+) -> Option<ClientModelUse> {
+    let mut out = ClientModelUse::default();
+    let view = find_config_field_def(db, check_ids, entry, "view")?;
+    out.reads.extend(helper_readset(db, view, 0, 0)?);
+    for name in ["spaHead_", "spaDocument_"] {
+        if let Some(d) = def_by_name(db, entry, name) {
+            out.reads.extend(helper_readset(db, d, 0, 0)?);
+        }
+    }
+    if find_config_field_def(db, check_ids, entry, "subscriptions").is_some() {
+        out.reads.extend(subscriptions_reads?.iter().cloned());
+    }
+    for b in branches.iter().filter(|b| !b.server) {
+        let io = b.client_io.as_ref()?;
+        if io.reads_whole_model || io.writes_whole_model {
+            return None;
+        }
+        out.reads.extend(io.read_fields.iter().cloned());
+        out.writes.extend(io.write_fields.iter().cloned());
+    }
+    Some(out)
+}
+
+/// The project defs reachable from the entry's `main` (through project defs
+/// only), with the first one whose body names a marker def. Dead code and
+/// dependencies do not count, as for [`detect_client_crypto`]. The Std.App
+/// synthesis of a client build carries the app's server builders in the
+/// `spaServerConfig_` boot task, which the backend's `main` runs: it is a
+/// root too.
+fn reachable_marker_user(
+    db: &dyn TyDb,
+    entry: ModuleId,
+    check_ids: &[ModuleId],
+    markers: &HashSet<DefId>,
+) -> Option<(DefId, DefId)> {
+    let project: HashSet<ModuleId> = check_ids.iter().copied().collect();
+    let mut seen: HashSet<DefId> = HashSet::new();
+    let mut work: Vec<DefId> = ["main", "spaServerConfig_"]
+        .iter()
+        .filter_map(|n| def_by_name(db, entry, n))
+        .collect();
+    while let Some(d) = work.pop() {
+        if !seen.insert(d) {
+            continue;
+        }
+        let Some(loc) = db.def_loc(d) else {
+            continue;
+        };
+        if !project.contains(&loc.module) {
+            continue;
+        }
+        for c in body_def_callees(db, loc.module, d) {
+            if markers.contains(&c) {
+                return Some((d, c));
+            }
+            work.push(c);
+        }
+    }
+    None
+}
+
+/// The app's session state (#374): `Some` when a `withSessionState` builder
+/// of `Std.App` or `Std.Live` (matched by `DefId`) is reachable from the
+/// entry's `main` through the project's own defs. The type is read from the
+/// builder's solved type at that use (`Session.State s -> …`).
+pub fn detect_session_state(
+    db: &dyn TyDb,
+    entry: ModuleId,
+    check_ids: &[ModuleId],
+) -> Option<SessionStateDecl> {
+    let mut markers: HashSet<DefId> = HashSet::new();
+    for m in ["Std.App", "Std.Live"] {
+        if let Some(mid) = db.module_by_name(m) {
+            if let Some(d) = def_by_name(db, mid, "withSessionState") {
+                markers.insert(d);
+            }
+        }
+    }
+    if markers.is_empty() {
+        return None;
+    }
+    let (user, marker) = reachable_marker_user(db, entry, check_ids, &markers)?;
+    let loc = db.def_loc(user)?;
+    let body = db.elaborated_body_of(loc.module, user)?;
+    let body: &Body = &body;
+    let types = ty::Typer::new(db).body_types(loc.module, user, body);
+    let mut found: Option<ty::Ty> = None;
+    let mut handle: Option<DefId> = None;
+    for (eid, e) in body.exprs.iter() {
+        match e {
+            Expr::Var(Res::Def(d)) if *d == marker && found.is_none() => {
+                if let Some(ty::Ty::Fun(a, _)) = &types.expr(eid) {
+                    if let ty::Ty::App(_, args) = &**a {
+                        found = args.first().cloned();
+                    }
+                }
+            }
+            Expr::Call(f, args) if matches!(&body.exprs[*f], Expr::Var(Res::Def(d)) if *d == marker) => {
+                if let Some(Expr::Var(Res::Def(h))) = args.first().map(|a| &body.exprs[*a]) {
+                    handle = Some(*h);
+                }
+            }
+            _ => {}
+        }
+    }
+    let ty = found.unwrap_or(ty::Ty::Error);
+    let type_name = handle
+        .and_then(|h| annotated_state_name(db, h))
+        .unwrap_or_else(|| ty.render_pretty());
+    Some(SessionStateDecl { ty, type_name })
+}
+
+/// `Basket` from the annotation `basket : Session.State Basket` of the
+/// top-level handle `h`, as written.
+fn annotated_state_name(db: &dyn TyDb, h: DefId) -> Option<String> {
+    let loc = db.def_loc(h)?;
+    let src = db.module_parse(loc.module).syntax().text().to_string();
+    let head = format!("{} :", loc.name.as_str());
+    let line = src.lines().find(|l| l.starts_with(&head))?;
+    let t = line[head.len()..].trim();
+    let rest = t
+        .strip_prefix("Session.State ")
+        .or_else(|| t.strip_prefix("Std.Session.State "))
+        .or_else(|| t.strip_prefix("State "))?;
+    Some(rest.trim().to_string())
+}
+
+/// `src/Foo/Bar.sky:12` for a top-level def, for refusals that name a place.
+/// The entry of a `Std.App` client build is the synthesised copy of the
+/// app's entry (it adds import lines, so its line numbers are not the
+/// user's): there the place is the file and the definition's name.
+fn def_place(db: &dyn TyDb, d: DefId) -> String {
+    let Some(loc) = db.def_loc(d) else {
+        return "the app".to_string();
+    };
+    let path = format!("src/{}.sky", db.module_name(loc.module).replace('.', "/"));
+    if def_by_name(db, loc.module, "spaView_").is_some() {
+        return format!("{path}, the definition `{}`", loc.name.as_str());
+    }
+    let resolved = db.resolve(loc.module);
+    let line = resolved
+        .def_spans
+        .iter()
+        .find(|(x, _)| *x == d)
+        .map(|(_, sp)| {
+            let src = db.module_parse(loc.module).syntax().text().to_string();
+            let at = (sp.range.0 as usize).min(src.len());
+            src[..at].matches('\n').count() + 1
+        });
+    match line {
+        Some(l) => format!("{path}:{l}"),
+        None => path,
+    }
+}
+
+/// The client-side refusals for `Std.Session` (#374). The configured `view`
+/// and `subscriptions` run in the wasm client, which has no session state
+/// (the client build answers `NoSession`): one that reaches `Session.get` or
+/// `Session.update` is refused, naming the place. A branch of `update` that
+/// reaches it runs on the server (Session is an effect family), so it is
+/// not refused.
+fn session_state_client_refusals(
+    db: &skydb::SkyDatabase,
+    graph: &Graph,
+    check_ids: &[ModuleId],
+    entry: ModuleId,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for field in ["view", "subscriptions"] {
+        let Some(d) = find_config_field_def(db, check_ids, entry, field) else {
+            continue;
+        };
+        let reaches = graph
+            .trans_fams
+            .get(&d)
+            .is_some_and(|fs| fs.iter().any(|f| f == "Session"));
+        if !reaches {
+            continue;
+        }
+        // Name the program's own def: from a generated wrapper (`spaView_`)
+        // down to the first project def whose callees no longer reach it.
+        let project: HashSet<ModuleId> = check_ids.iter().copied().collect();
+        let reaches_state = |c: &DefId| {
+            graph
+                .trans_fams
+                .get(c)
+                .is_some_and(|fs| fs.iter().any(|f| f == "Session"))
+        };
+        let mut d = d;
+        let mut seen: HashSet<DefId> = HashSet::new();
+        while seen.insert(d) {
+            let next = graph.nodes.get(&d).and_then(|n| {
+                let mut cs: Vec<DefId> = n
+                    .callees
+                    .iter()
+                    .copied()
+                    .filter(|c| {
+                        db.def_loc(*c).is_some_and(|l| project.contains(&l.module))
+                            && reaches_state(c)
+                    })
+                    .collect();
+                cs.sort();
+                cs.into_iter().next()
+            });
+            match next {
+                Some(c) => d = c,
+                None => break,
+            }
+        }
+        let name = db
+            .def_loc(d)
+            .map(|l| l.name.as_str().to_string())
+            .unwrap_or_else(|| field.to_string());
+        out.push(format!(
+            "sky.spa: `{name}` ({}) is used by the app's `{field}` and reaches `Session.get` \
+             or `Session.update`. It runs in the browser, which never holds the session state. \
+             Read the state in a server branch of `update` and put what the page shows in the \
+             model.",
+            def_place(db, d)
+        ));
+    }
+    out
 }
 
 /// Did the app opt in to client-held crypto? True when a `withClientCrypto`
@@ -3554,6 +3965,10 @@ struct Graph {
     trans_fams: HashMap<DefId, Vec<String>>,
     /// The client-crypto opt-in the graph was built under.
     client_crypto: bool,
+    /// v0.33.0 P2: the client arms the trust classes promote (Msg constructor
+    /// to the server-read field it computes). Each runs on the server, as a
+    /// hold arm, on verified inputs (docs/skyspa/auto-split.md §30).
+    promoted: BTreeMap<String, String>,
 }
 
 impl Graph {
@@ -3565,6 +3980,17 @@ impl Graph {
     /// The effect families a branch reaches: its arm's OWN direct families ∪ the
     /// transitive families of every def it calls. Sorted + deduped. This is the
     /// data `BranchVerdict::effect_families` carries for the diagram.
+    /// Does a client arm with these references reach work only the client
+    /// can run: a client-only effect family ([`is_client_only_effect_family`])
+    /// or, under the client-crypto opt-in, a client-held crypto family? Such
+    /// an arm is never promoted to the server.
+    fn reaches_client_only(&self, acc: &Refs) -> bool {
+        self.families_for(acc).iter().any(|f| {
+            is_client_only_effect_family(f)
+                || (self.client_crypto && CLIENT_CRYPTO_FAMILIES.contains(&f.as_str()))
+        })
+    }
+
     fn families_for(&self, acc: &Refs) -> Vec<String> {
         let mut set: std::collections::BTreeSet<String> =
             refs_effect_families(acc).into_iter().collect();
@@ -3574,6 +4000,42 @@ impl Graph {
             }
         }
         set.into_iter().collect()
+    }
+
+    /// What a branch does with the `Std.Session` state: the
+    /// `Session_get` / `Session_update` kernel aliases it reaches through its
+    /// callees. No walk unless the branch reaches the `Session` family.
+    fn session_use(&self, db: &dyn TyDb, acc: &Refs) -> SessionUse {
+        let mut out = SessionUse::default();
+        for (m, f, _) in &acc.server_kernels {
+            if m == "Session" {
+                out.reads |= f == "get";
+                out.writes |= f == "update";
+            }
+        }
+        if !self.families_for(acc).iter().any(|f| f == "Session") {
+            return out;
+        }
+        let mut seen: HashSet<DefId> = HashSet::new();
+        let mut work: Vec<DefId> = acc.callees.iter().copied().collect();
+        while let Some(d) = work.pop() {
+            if !seen.insert(d) {
+                continue;
+            }
+            if !self
+                .trans_fams
+                .get(&d)
+                .is_some_and(|fs| fs.iter().any(|f| f == "Session"))
+            {
+                continue;
+            }
+            out.reads |= def_is_kernel_alias_to(db, d, &["Session_get"]);
+            out.writes |= def_is_kernel_alias_to(db, d, &["Session_update"]);
+            if let Some(n) = self.nodes.get(&d) {
+                work.extend(n.callees.iter().copied());
+            }
+        }
+        out
     }
 
     /// A human reason for why `d` is server-tainted.
@@ -3844,6 +4306,7 @@ fn build_graph(db: &dyn TyDb, check_ids: &[ModuleId], client_crypto: bool) -> Gr
     }
 
     Graph {
+        promoted: BTreeMap::new(),
         nodes,
         server,
         root_reason,
@@ -4006,9 +4469,34 @@ fn classify_case_arms(
     }
 
     // Direct (non-compose) server reason per arm — independent of composition.
+    // v0.33.0 P2: a promoted arm (see [`Graph::promoted`]) is server too, unless
+    // it reaches a client effect, which the server cannot run: directly or
+    // through a helper, and under `withClientCrypto` a client-held crypto
+    // family (its keys stay on the device, so the server cannot run it).
     let direct: Vec<Option<String>> = facts
         .iter()
-        .map(|f| arm_direct_reason(db, &f.refs, graph))
+        .map(|f| {
+            arm_direct_reason(db, &f.refs, graph).or_else(|| {
+                let field = graph.promoted.get(f.key.as_deref()?)?;
+                if f.refs.client_effect_note().is_some() || graph.reaches_client_only(&f.refs) {
+                    return None;
+                }
+                Some(format!(
+                    "promoted: it computes `{field}`, which a server arm reads, so it runs on \
+                     the server on verified values (docs/skyspa/auto-split.md §30)"
+                ))
+            })
+        })
+        .collect();
+    let promoted_arm: Vec<bool> = facts
+        .iter()
+        .zip(&direct)
+        .map(|(f, d)| {
+            d.as_deref().is_some_and(|r| r.starts_with("promoted:"))
+                && f.key
+                    .as_ref()
+                    .is_some_and(|k| graph.promoted.contains_key(k))
+        })
         .collect();
 
     // Fixpoint: seed with direct-server arms, then propagate scoped composition.
@@ -4078,7 +4566,15 @@ fn classify_case_arms(
     // cannot): computed once per arm.
     let plans: Vec<Result<ClientModelPlan, ClientModelHold>> = (0..n)
         .map(|i| {
-            if direct[i].is_some() || server[i] {
+            if promoted_arm[i] {
+                // The point of the promotion: the model write runs on the
+                // server, never in the client.
+                Err(ClientModelHold::new(
+                    "it is promoted: it computes a value a server arm reads, so the server \
+                     computes it from verified values (docs/skyspa/auto-split.md §30)",
+                    "",
+                ))
+            } else if direct[i].is_some() || server[i] {
                 client_model_plan(db, graph, body, arms[i].body, shared, ctx, src)
             } else {
                 Err(ClientModelHold::new("a client arm", ""))
@@ -4107,6 +4603,7 @@ fn classify_case_arms(
                 client_io: None,
                 forces_effect: forces[i],
                 effect_families: graph.families_for(&f.refs),
+                session_state: graph.session_use(db, &f.refs),
                 arm: Some(arm_shape(body, i, arms[i].pat, actx, true)),
                 own_model_client: plans[i].is_ok(),
                 client_model: plans[i].clone(),
@@ -4128,6 +4625,7 @@ fn classify_case_arms(
                 client_io: None,
                 forces_effect: forces[i],
                 effect_families: graph.families_for(&f.refs),
+                session_state: graph.session_use(db, &f.refs),
                 arm: Some(arm_shape(body, i, arms[i].pat, actx, true)),
                 own_model_client: plans[i].is_ok(),
                 client_model: plans[i].clone(),
@@ -4153,6 +4651,7 @@ fn classify_case_arms(
                 msg_arg_tys: Vec::new(),
                 forces_effect: forces[i],
                 effect_families: graph.families_for(&f.refs),
+                session_state: graph.session_use(db, &f.refs),
                 arm: Some(arm_shape(body, i, arms[i].pat, actx, false)),
                 own_model_client: false,
                 client_model: Err(ClientModelHold::new("a client arm", "")),
@@ -4274,18 +4773,31 @@ fn cmd_def_kind(db: &dyn TyDb, d: DefId) -> CmdDefKind {
         CmdDefKind::NoneCmd
     } else if def_is_kernel_alias_to(db, d, &["Cmd_publish", "Cmd_publishNoEcho"]) {
         CmdDefKind::Publish
-    } else if db.def_loc(d).is_some_and(|loc| {
-        db.module_name(loc.module) == "Std.Nav"
-            && matches!(
-                loc.name.as_str(),
-                "pushUrl" | "replaceUrl" | "clearFragment"
-            )
-    }) {
-        // URL operations only (`clearFragment` is `replaceUrl "#"`, not a
-        // kernel alias). Scroll constructors were classified above.
-        CmdDefKind::Nav
+    } else if let Some(kind) = db
+        .def_loc(d)
+        .and_then(|loc| cmd_named_def_kind(db.module_name(loc.module), loc.name.as_str()))
+    {
+        kind
     } else {
         CmdDefKind::Other
+    }
+}
+
+/// The `Cmd` kind of a stdlib definition that is not a kernel alias, by its
+/// module and name:
+///
+/// * `Cmd.publishTo` / `publishToNoEcho` (v0.33.0 typed topics) publish, like
+///   `Cmd.publish`: a server→client push leaf. They are Sky definitions over
+///   `publish`, so they used to read as `Other` and were resolved through
+///   their body, spending resolution depth on every typed publish.
+/// * `Nav.pushUrl` / `replaceUrl` / `clearFragment`: URL operations only
+///   (`clearFragment` is `replaceUrl "#"`, not a kernel alias). Scroll
+///   constructors are classified before this.
+fn cmd_named_def_kind(module: &str, name: &str) -> Option<CmdDefKind> {
+    match (module, name) {
+        ("Std.Cmd", "publishTo" | "publishToNoEcho") => Some(CmdDefKind::Publish),
+        ("Std.Nav", "pushUrl" | "replaceUrl" | "clearFragment") => Some(CmdDefKind::Nav),
+        _ => None,
     }
 }
 
@@ -4929,6 +5441,38 @@ fn def_reaches_client_effect(db: &dyn TyDb, d: DefId, visited: &mut HashSet<DefI
     acc.callees
         .iter()
         .any(|c| def_reaches_client_effect(db, *c, visited))
+}
+
+/// v0.33.0 P2: every constructor name an app definition builds, with the
+/// definitions that build it: an
+/// expression that names it (`Delete id`, `onClick Save`, `List.map Pick xs`,
+/// `Cmd.perform t Loaded`), anywhere in the app's modules (the view, the
+/// subscriptions, `init`, the hooks, every `update` arm and every helper).
+/// A pattern is not a use. A server Msg outside this set is sent by nothing
+/// the page runs, so the backend refuses it (docs/skyspa/auto-split.md §30).
+pub fn constructed_anywhere(
+    db: &dyn TyDb,
+    check_ids: &[ModuleId],
+) -> BTreeMap<String, BTreeSet<DefId>> {
+    let mut out: BTreeMap<String, BTreeSet<DefId>> = BTreeMap::new();
+    for m in check_ids {
+        let resolved = db.resolve(*m);
+        for td in &resolved.top_defs {
+            let Some(body) = db.elaborated_body_of(*m, td.def) else {
+                continue;
+            };
+            for (_, x) in body.exprs.iter() {
+                if let Expr::Var(Res::Ctor(c)) = x {
+                    if let Some(l) = db.def_loc(c.def) {
+                        out.entry(l.name.as_str().to_string())
+                            .or_default()
+                            .insert(td.def);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Record every constructor NAME (`Res::Ctor`) built directly in `e`'s subtree.
@@ -8193,6 +8737,7 @@ fn verdict(db: &dyn TyDb, label: &str, acc: &Refs, graph: &Graph) -> BranchVerdi
             // Whole-update path: io is None → never phase-2 checkable regardless.
             forces_effect: acc.inline_force,
             effect_families: graph.families_for(acc),
+            session_state: graph.session_use(db, acc),
             arm: None,
             own_model_client: false,
             client_model: Err(ClientModelHold::new("not a `case msg of` arm", "")),
@@ -8225,6 +8770,7 @@ fn verdict(db: &dyn TyDb, label: &str, acc: &Refs, graph: &Graph) -> BranchVerdi
             msg_arg_tys: Vec::new(),
             forces_effect: acc.inline_force || acc.callees.iter().any(|c| graph.forces(*c)),
             effect_families: graph.families_for(acc),
+            session_state: graph.session_use(db, acc),
             arm: None,
             own_model_client: false,
             client_model: Err(ClientModelHold::new("not a `case msg of` arm", "")),
@@ -8244,6 +8790,7 @@ fn verdict(db: &dyn TyDb, label: &str, acc: &Refs, graph: &Graph) -> BranchVerdi
         msg_arg_tys: Vec::new(),
         forces_effect: acc.inline_force || acc.callees.iter().any(|c| graph.forces(*c)),
         effect_families: graph.families_for(acc),
+        session_state: graph.session_use(db, acc),
         arm: None,
         own_model_client: false,
         client_model: Err(ClientModelHold::new("not a `case msg of` arm", "")),
@@ -8627,6 +9174,41 @@ mod tests {
     }
 
     #[test]
+    fn session_state_kernels_run_on_the_server() {
+        // #374: an arm that calls `Session.get` / `Session.update` moves to the
+        // server, and the per-arm use names the kernel it reaches.
+        for (sym, reads, writes) in [
+            ("Session_get", true, false),
+            ("Session_update", false, true),
+        ] {
+            let mut acc = Refs::default();
+            record_ffi_symbol(sym, &mut acc, false);
+            assert_eq!(acc.server_kernels.len(), 1, "`{sym}` is server-only");
+            assert!(acc.client_kernels.is_empty());
+            assert!(
+                acc.direct_server_reason().is_some(),
+                "`{sym}` moves the arm"
+            );
+            let mut use_ = SessionUse::default();
+            for (m, f, _) in &acc.server_kernels {
+                assert_eq!(m, "Session");
+                use_.reads |= f == "get";
+                use_.writes |= f == "update";
+            }
+            assert_eq!((use_.reads, use_.writes), (reads, writes));
+        }
+        assert_eq!(SessionUse::default().words(), "none");
+        assert_eq!(
+            SessionUse {
+                reads: true,
+                writes: true
+            }
+            .words(),
+            "reads and writes"
+        );
+    }
+
+    #[test]
     fn ffi_symbol_families_are_all_decided() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../sky-stdlib");
         let mut syms: BTreeSet<String> = BTreeSet::new();
@@ -8765,7 +9347,7 @@ mod tests {
         let root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../sky-stdlib/Std/Crypto");
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        for module in ["Noise", "Cpace", "Kx", "Sign", "Kdf"] {
+        for module in ["Noise", "Cpace", "Kx", "Sign", "Kdf", "Kx/Hybrid"] {
             let src = std::fs::read_to_string(root.join(format!("{module}.sky")))
                 .unwrap_or_else(|e| panic!("read {module}.sky: {e}"));
             for part in src.split("Ffi.kernel \"").skip(1) {
@@ -8938,6 +9520,26 @@ mod tests {
                 "mixed kernel `{m}` is also classified as a whole family"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod typed_publish_classification_tests {
+    use super::*;
+    #[test]
+    fn typed_topic_publishes_are_publish_leaves() {
+        for name in ["publishTo", "publishToNoEcho"] {
+            assert!(matches!(
+                cmd_named_def_kind("Std.Cmd", name),
+                Some(CmdDefKind::Publish)
+            ));
+        }
+        assert!(matches!(
+            cmd_named_def_kind("Std.Nav", "pushUrl"),
+            Some(CmdDefKind::Nav)
+        ));
+        assert!(cmd_named_def_kind("Std.Cmd", "toIsland").is_none());
+        assert!(cmd_named_def_kind("Main", "publishTo").is_none());
     }
 }
 

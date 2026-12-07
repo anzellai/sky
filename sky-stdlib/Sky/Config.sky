@@ -45,6 +45,12 @@
 -- the session store — `withSessions` vs `Live.withStore`/`withStorePath`), the
 -- app-shape `Live.withX` wins the shared builder layer (see
 -- `rt.configLayers`).
+--
+-- The exception is a setting that weakens a security default: `withCsrf
+-- False`, `withTelemetryUrl`, `withTelemetryClientIp`,
+-- `withTelemetryQueryKeys` and `withTelemetryTrustRemoteSampling`. There the
+-- code value is the one that counts, and the operator's environment may only
+-- narrow it or turn security back on (the last has no environment variable).
 module Sky.Config exposing
     ( Config
     , default
@@ -67,6 +73,11 @@ module Sky.Config exposing
     , withTelemetryDbCapacity
     , withTelemetrySynchronousCommit
     , withTelemetryQueryKeys
+    , TelemetryUrl(..)
+    , withTelemetryUrl
+    , TelemetryClientIp(..)
+    , withTelemetryClientIp
+    , withTelemetryTrustRemoteSampling
     , withLiveBroker
     )
 
@@ -159,6 +170,29 @@ type Capacity
     | Megabytes Int
     | Gigabytes Int
 
+-- | What telemetry records of a request or outbound URL. See
+-- [`withTelemetryUrl`].
+--
+--   * `UrlRedacted` — the route template, or the path with data segments
+--     replaced by `:redacted`, and no query (the default).
+--   * `UrlPath` — the raw path, no query.
+--   * `UrlFull` — the raw path and query. Userinfo and the fragment are never
+--     recorded.
+type TelemetryUrl
+    = UrlRedacted
+    | UrlPath
+    | UrlFull
+
+-- | What telemetry records of a client address. See
+-- [`withTelemetryClientIp`].
+--
+--   * `IpAnonymised` — the last IPv4 octet and the last 80 bits of an IPv6
+--     address are zeroed (the default).
+--   * `IpFull` — the full address.
+type TelemetryClientIp
+    = IpAnonymised
+    | IpFull
+
 
 -- | The empty config — every setting takes its runtime default. An app that
 -- writes no `config` binding gets exactly this.
@@ -213,7 +247,9 @@ withJobs store cfg =
 
 -- | Enable or disable the global CSRF middleware (`<PREFIX>_CSRF`). Default is
 -- ON; pass `False` for a pure Bearer-authenticated API where the request
--- header itself is the cross-origin defence. Operator env still wins.
+-- header itself is the cross-origin defence. Turning CSRF off is code only:
+-- an operator `SKY_CSRF=off` is ignored, and an operator `SKY_CSRF=on` turns
+-- it back on over `withCsrf False`.
 withCsrf : Bool -> Config -> Config
 withCsrf enabled cfg =
     setCsrf (csrfValue enabled) cfg
@@ -268,11 +304,57 @@ withTelemetrySynchronousCommit durable cfg =
 --
 --     Config.default |> Config.withTelemetryQueryKeys [ "page", "sort" ]
 --
--- The same list applies to outbound `Http` client spans. Operator env still
--- wins. See `docs/observability.md`, "What is captured".
+-- The same list applies to outbound `Http` client spans. This is code only:
+-- an operator `SKY_TELEMETRY_QUERY_KEYS` may only narrow the list (telemetry
+-- keeps the keys both name), and is ignored when the code names none. See
+-- `docs/observability.md`, "What is captured".
 withTelemetryQueryKeys : List String -> Config -> Config
 withTelemetryQueryKeys keys cfg =
     setTelemetryQueryKeys keys cfg
+
+
+-- | What telemetry records of a request or outbound URL
+-- (`SKY_TELEMETRY_URL`). The default, `UrlRedacted`, keeps no data a path or a
+-- query may carry. Widen it only when the URLs hold no tokens or personal
+-- data:
+--
+--     Config.default |> Config.withTelemetryUrl Config.UrlPath
+--
+-- Code only: an operator `SKY_TELEMETRY_URL` may narrow the value (the
+-- narrower of the two wins) and never widens it. See `docs/observability.md`,
+-- "What is captured".
+withTelemetryUrl : TelemetryUrl -> Config -> Config
+withTelemetryUrl mode cfg =
+    setTelemetryUrl (telemetryUrlValue mode) cfg
+
+
+-- | What telemetry records of a client address (`SKY_TELEMETRY_CLIENT_IP`).
+-- The default, `IpAnonymised`, zeroes the host part:
+--
+--     Config.default |> Config.withTelemetryClientIp Config.IpFull
+--
+-- Code only: an operator `SKY_TELEMETRY_CLIENT_IP=anonymised` narrows
+-- `IpFull`, and an operator `full` is ignored. See `docs/observability.md`,
+-- "What is captured".
+withTelemetryClientIp : TelemetryClientIp -> Config -> Config
+withTelemetryClientIp mode cfg =
+    setTelemetryClientIp (telemetryClientIpValue mode) cfg
+
+
+-- | Let an inbound W3C `traceparent` decide whether a request is traced.
+-- By default its sampled flag is untrusted client input, and the configured
+-- sample rate decides (a client cannot force or hide its own traces). Use
+-- this only behind a trusted head-sampling gateway that makes the sampling
+-- decision and strips a client's own header:
+--
+--     Config.default |> Config.withTelemetryTrustRemoteSampling
+--
+-- Code only: there is no environment variable for it (v0.33.0;
+-- `SKY_TRACE_HONOR_REMOTE_PARENT` is no longer read). See
+-- `docs/observability.md`.
+withTelemetryTrustRemoteSampling : Config -> Config
+withTelemetryTrustRemoteSampling cfg =
+    setTelemetryTrustRemoteSampling cfg
 
 
 -- | Set the Sky.Live cross-instance pub/sub broker URL — e.g.
@@ -508,3 +590,43 @@ telemetryEndpoint telemetry =
 setTelemetryQueryKeys : List String -> Config -> Config
 setTelemetryQueryKeys =
     Ffi.kernel "Config_withTelemetryQueryKeys"
+
+
+setTelemetryUrl : String -> Config -> Config
+setTelemetryUrl =
+    Ffi.kernel "Config_withTelemetryUrl"
+
+
+setTelemetryClientIp : String -> Config -> Config
+setTelemetryClientIp =
+    Ffi.kernel "Config_withTelemetryClientIp"
+
+
+setTelemetryTrustRemoteSampling : Config -> Config
+setTelemetryTrustRemoteSampling =
+    Ffi.kernel "Config_withTelemetryTrustRemoteSampling"
+
+
+telemetryUrlValue : TelemetryUrl -> String
+telemetryUrlValue mode =
+    case mode of
+
+        UrlRedacted ->
+            "redacted"
+
+        UrlPath ->
+            "path"
+
+        UrlFull ->
+            "full"
+
+
+telemetryClientIpValue : TelemetryClientIp -> String
+telemetryClientIpValue mode =
+    case mode of
+
+        IpAnonymised ->
+            "anonymised"
+
+        IpFull ->
+            "full"

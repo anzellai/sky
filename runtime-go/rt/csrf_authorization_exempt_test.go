@@ -44,7 +44,7 @@ func TestCsrfAuthorizationHeaderExempt(t *testing.T) {
 	}
 	// The 403 body must name the escape hatches.
 	body := rec2.Body.String()
-	if !strings.Contains(body, "Authorization") || !strings.Contains(body, "SKY_CSRF=off") {
+	if !strings.Contains(body, "Authorization") || !strings.Contains(body, "Sky.Config.withCsrf False") {
 		t.Fatalf("403 body should hint at the escape hatches, got: %s", body)
 	}
 }

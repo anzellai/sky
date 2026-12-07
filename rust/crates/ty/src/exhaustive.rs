@@ -1,13 +1,14 @@
-//! Exhaustiveness (doc 06 §"Exhaustiveness"; doc 03 §8). Deliberately
-//! conservative-but-real: **only ADT-constructor and Bool heads force
-//! coverage** — a wildcard/var/irrefutable head covers the rest, and
-//! infinite-domain literal (Int/String/…) and list heads are NOT forced (we do
-//! not over-report). Warns `E3001` on a genuine missing constructor, and on a
-//! refutable pattern in a binder position ([`check_binder`], v0.32.0).
+//! Exhaustiveness (doc 06 §"Exhaustiveness"; doc 03 §8). Every `case` and
+//! every binder pattern goes through ONE algorithm, Maranget usefulness over
+//! the whole pattern matrix ([`crate::usefulness`]), so nested shapes are
+//! checked at every depth: `Ok (Just v)` with `Err e` misses `Ok Nothing`, a
+//! `case ( msg, page )` misses the pairs no arm names, `x :: xs` alone misses
+//! `[]`. `E3001` names a missing value (a witness). A match the step budget
+//! cannot prove fails closed with `E3001` and asks for a `_ ->` branch.
 
 use crate::sig::World;
+use crate::usefulness::{self, Outcome};
 use hir::{Body, Expr, ExprId, PatId, Pattern};
-use std::collections::BTreeSet;
 
 /// Walk every `case` in a body, returning one `E3001` diagnostic per
 /// non-exhaustive ADT/Bool match, and one per refutable pattern in a binder
@@ -58,18 +59,31 @@ impl Binder {
 /// constructor that did not resolve. `Pattern::Error` counts as total, so a
 /// parse error is not reported a second time.
 pub fn first_refutable(body: &Body, world: &World, p: PatId) -> Option<PatId> {
+    // The decision is the usefulness engine's (one algorithm for `case` and
+    // binders); the scan below only locates the sub-pattern to point at.
+    if matches!(
+        usefulness::check_arms(body, world, &[p]),
+        Outcome::Exhaustive
+    ) {
+        return None;
+    }
+    Some(locate_refutable(body, world, p).unwrap_or(p))
+}
+
+/// The first sub-pattern of `p` that can fail on its own, for the label.
+fn locate_refutable(body: &Body, world: &World, p: PatId) -> Option<PatId> {
     match &body.pats[p] {
         Pattern::Anything | Pattern::Var(_) | Pattern::Unit | Pattern::Record(_) => None,
         Pattern::Error => None,
-        Pattern::Alias(inner, _) => first_refutable(body, world, *inner),
-        Pattern::Tuple(xs) => xs.iter().find_map(|&x| first_refutable(body, world, x)),
+        Pattern::Alias(inner, _) => locate_refutable(body, world, *inner),
+        Pattern::Tuple(xs) => xs.iter().find_map(|&x| locate_refutable(body, world, x)),
         Pattern::Ctor { ctor, args, .. } => {
             let one_variant = ctor
                 .as_ref()
                 .and_then(|cr| world.union_members_by_def.get(&cr.type_))
                 .is_some_and(|members| members.len() == 1);
             if one_variant {
-                args.iter().find_map(|&a| first_refutable(body, world, a))
+                args.iter().find_map(|&a| locate_refutable(body, world, a))
             } else {
                 Some(p)
             }
@@ -94,9 +108,12 @@ pub fn check_binder(
     at: Binder,
     out: &mut Vec<diagnostics::Diagnostic>,
 ) {
-    let Some(bad) = first_refutable(body, world, p) else {
-        return;
+    let witnesses = match usefulness::check_arms(body, world, &[p]) {
+        Outcome::Exhaustive => return,
+        Outcome::Missing { witnesses, .. } => witnesses,
+        Outcome::TooComplex => Vec::new(),
     };
+    let bad = locate_refutable(body, world, p).unwrap_or(p);
     let labels = body
         .pat_span(bad)
         .or_else(|| body.pat_span(p))
@@ -107,12 +124,17 @@ pub fn check_binder(
             }]
         })
         .unwrap_or_default();
+    let missed = if witnesses.is_empty() {
+        String::new()
+    } else {
+        format!(" (it does not match {})", quote_all(&witnesses))
+    };
     out.push(diagnostics::Diagnostic {
         severity: diagnostics::Severity::Warning,
         code: diagnostics::Code("E3001".to_string()),
         message: format!(
-            "This pattern in {} does not match every value, and there is no other branch \
-             to take. Use a `case` with a branch for each shape instead.",
+            "This pattern in {} does not match every value{missed}, and there is no other \
+             branch to take. Use a `case` with a branch for each shape instead.",
             at.describe()
         ),
         labels,
@@ -121,6 +143,14 @@ pub fn check_binder(
                 .to_string(),
         ),
     });
+}
+
+/// The witnesses as "`A` or `B`".
+fn quote_all(ws: &[String]) -> String {
+    ws.iter()
+        .map(|w| format!("`{w}`"))
+        .collect::<Vec<_>>()
+        .join(" or ")
 }
 
 /// `[E3001]` for a refutable bind-line pattern ([`Binder::BindLine`]), with
@@ -142,32 +172,9 @@ fn check_bind_line(
         .map(str::trim)
         .filter(|t| !t.is_empty() && t.len() <= 40 && !t.contains('\n'))
         .unwrap_or("…");
-    let bad = first_refutable(body, world, p).unwrap_or(p);
-    let missing: Vec<String> = match &body.pats[bad] {
-        Pattern::Ctor { ctor, name, .. } => ctor
-            .as_ref()
-            .and_then(|cr| world.union_members_by_def.get(&cr.type_))
-            // A builtin constructor (`Just`, `Ok`) is known by name only.
-            .or_else(|| {
-                world
-                    .ctor_union
-                    .get(name.as_str())
-                    .and_then(|u| world.union_ctors.get(u))
-            })
-            .map(|ms| {
-                ms.iter()
-                    .filter(|m| m.as_str() != name.as_str())
-                    .map(|m| format!("`{m}`"))
-                    .collect()
-            })
-            .unwrap_or_default(),
-        Pattern::Bool(b) => vec![format!("`{}`", if *b { "False" } else { "True" })],
-        _ => Vec::new(),
-    };
-    let what = if missing.is_empty() {
-        "every value".to_string()
-    } else {
-        missing.join(" or ")
+    let what = match usefulness::check_arms(body, world, &[p]) {
+        Outcome::Missing { witnesses, .. } if !witnesses.is_empty() => quote_all(&witnesses),
+        _ => "every value".to_string(),
     };
     d.message = format!(
         "The bind line `{text} <- …` does not match {what}, and a bind line has no other \
@@ -280,37 +287,6 @@ fn walk_guarded(
     }
 }
 
-/// A branch's head classified for exhaustiveness (`classify`, Exhaustiveness.hs).
-enum Head {
-    /// Covers everything: var / wildcard / alias-of-cover / irrefutable shape.
-    Cover,
-    /// A named constructor (ADT or Bool True/False) + the union's `DefId` when
-    /// the ctor resolved (disambiguates same-named unions across modules).
-    Ctor(String, Option<base::DefId>),
-    /// An infinite-domain literal head (Int / String / Char / Float). A match
-    /// built only from these — with no covering `_`/var arm — can NEVER be
-    /// exhaustive (the domain is unbounded), so the oracle rejects it
-    /// ("Non-exhaustive patterns"). We force coverage the same way.
-    Literal,
-    /// A list/cons head (or anything else) that does NOT force coverage here —
-    /// `[] | x :: xs` is a legitimately-exhaustive shape we don't over-report.
-    Other,
-}
-
-fn classify(body: &Body, p: PatId) -> Head {
-    match &body.pats[p] {
-        Pattern::Anything | Pattern::Var(_) => Head::Cover,
-        Pattern::Record(_) | Pattern::Tuple(_) | Pattern::Unit => Head::Cover,
-        Pattern::Alias(inner, _) => classify(body, *inner),
-        Pattern::Ctor { name, ctor, .. } => {
-            Head::Ctor(name.as_str().to_string(), ctor.as_ref().map(|cr| cr.type_))
-        }
-        Pattern::Bool(b) => Head::Ctor(if *b { "True".into() } else { "False".into() }, None),
-        Pattern::Int(_) | Pattern::Str(_) | Pattern::Chr(_) => Head::Literal,
-        _ => Head::Other,
-    }
-}
-
 fn check_case(
     body: &Body,
     world: &World,
@@ -318,111 +294,62 @@ fn check_case(
     branches: &[hir::CaseBranch],
     out: &mut Vec<diagnostics::Diagnostic>,
 ) {
-    // The `case` subject's span anchors any non-exhaustiveness diagnostic —
-    // `body.expr_span` is populated by the resolver (Phase 1). `None` (recovery
-    // node) → empty labels, matching the pre-span behaviour.
-    let subject_label = |msg: &str| {
+    // The `case` subject's span anchors the diagnostic, so the rendered
+    // header names the file (a `.skydeps` package's file included).
+    let subject_label = |msg: String| {
         body.expr_span(subject)
             .map(|s| {
                 vec![diagnostics::Label {
                     span: s,
-                    message: msg.to_string(),
+                    message: msg,
                 }]
             })
             .unwrap_or_default()
     };
-    let mut covered: BTreeSet<String> = BTreeSet::new();
-    let mut union_def: Option<base::DefId> = None;
-    let mut has_literal = false;
-    for br in branches {
-        match classify(body, br.pat) {
-            Head::Cover => return, // a covering head makes the match exhaustive
-            Head::Ctor(c, def) => {
-                covered.insert(c);
-                union_def = union_def.or(def);
-            }
-            Head::Literal => has_literal = true,
-            Head::Other => {}
+    let arms: Vec<PatId> = branches.iter().map(|b| b.pat).collect();
+    match usefulness::check_arms(body, world, &arms) {
+        Outcome::Exhaustive => {}
+        Outcome::Missing {
+            witnesses,
+            open_union_hint,
+        } => {
+            let first = witnesses.first().cloned().unwrap_or_else(|| "_".into());
+            out.push(diagnostics::Diagnostic {
+                severity: diagnostics::Severity::Warning,
+                code: diagnostics::Code("E3001".to_string()),
+                message: format!(
+                    "This `case` does not cover all cases — missing: {}. Add a branch for it, \
+                     or a last `_ ->` branch.",
+                    witnesses.join(", ")
+                ),
+                labels: subject_label(format!("this `case` does not match `{first}`")),
+                // The witness and the fix are in the message; the suggestion
+                // is kept for the `ErrorDetails` open-union hint.
+                suggestion: open_union_hint.then(|| OPEN_UNION_HINT.to_string()),
+            });
         }
-    }
-    // A match built only from infinite-domain literals (no ADT/Bool head, no
-    // covering arm — we'd have returned above) can never be exhaustive: the
-    // oracle rejects it, so we must too. Requires a catch-all `_`/var arm.
-    if covered.is_empty() && has_literal {
-        out.push(diagnostics::Diagnostic {
+        Outcome::TooComplex => out.push(diagnostics::Diagnostic {
             severity: diagnostics::Severity::Warning,
             code: diagnostics::Code("E3001".to_string()),
-            message:
-                "This `case` does not cover all cases — literal patterns need a catch-all `_` arm"
-                    .to_string(),
-            labels: subject_label("this `case` is not exhaustive"),
-            suggestion: None,
-        });
-        return;
-    }
-    if covered.is_empty() {
-        return; // no ADT/Bool heads to force coverage
-    }
-    // Prefer the DefId-identified union's member set (robust to same-named
-    // unions across modules); fall back to the by-name set for builtins.
-    let all: Option<&Vec<String>> = union_def
-        .and_then(|d| world.union_members_by_def.get(&d))
-        .or_else(|| {
-            covered
-                .iter()
-                .next()
-                .and_then(|first| world.ctor_union.get(first))
-                .and_then(|u| world.union_ctors.get(u))
-        });
-    let Some(all) = all else {
-        return; // unknown union — don't over-report (lenient)
-    };
-    let missing: Vec<&String> = all.iter().filter(|c| !covered.contains(*c)).collect();
-    if !missing.is_empty() {
-        let names: Vec<&str> = missing.iter().map(|s| s.as_str()).collect();
-        out.push(diagnostics::Diagnostic {
-            severity: diagnostics::Severity::Warning,
-            code: diagnostics::Code("E3001".to_string()),
-            message: format!(
-                "This `case` does not cover all cases — missing: {}",
-                names.join(", ")
+            message: "This `case` is too complex to prove exhaustive. Add a `_ ->` branch."
+                .to_string(),
+            labels: subject_label("this `case` could not be proved exhaustive".to_string()),
+            suggestion: Some(
+                "Add a last `_ ->` branch, or split the match into smaller `case`s.".to_string(),
             ),
-            labels: subject_label("this `case` is not exhaustive"),
-            suggestion: open_union_hint(all, &missing),
-        });
+        }),
     }
 }
 
-/// The constructor members of `Sky.Core.Error.ErrorDetails`, before `Domain`.
-/// Matched as a set (with `Domain`) so a same-named user union is not taken for
-/// the stdlib one.
-const ERROR_DETAILS_CORE: &[&str] = &[
-    "FfiPanic",
-    "TypeMismatch",
-    "HttpStatus",
-    "JsonDecode",
-    "Custom",
-];
-
-/// A hint for a match that misses `Sky.Core.Error.Domain`. `ErrorDetails` is
+/// The hint for a match that misses `Sky.Core.Error.Domain`. `ErrorDetails` is
 /// the one stdlib union designed to stay open to domains (v0.28.0): a program
 /// that matched every variant before `Domain` existed stops compiling, and the
 /// fix that never breaks again is a generic helper or a `_ ->` branch, not a
-/// `Domain` arm that a later domain's failures then reach unhandled.
-fn open_union_hint(all: &[String], missing: &[&String]) -> Option<String> {
-    let is_error_details = all.iter().any(|c| c == "Domain")
-        && ERROR_DETAILS_CORE
-            .iter()
-            .all(|c| all.iter().any(|a| a == c));
-    if !is_error_details || !missing.iter().any(|m| m.as_str() == "Domain") {
-        return None;
-    }
-    Some(
-        "`Sky.Core.Error.ErrorDetails` gained `Domain DomainFailure` in v0.28.0: the failures of a \
-         stdlib domain (for example Std.Ai) or of your app. Add a `_ ->` branch, or use the \
-         generic helpers `Error.domain`, `Error.isRetryable` and `Error.retryAfter` (or a \
-         domain's typed view, such as `Std.Ai.Failure.fromError`), so later domains need no \
-         change here. See docs/migration/v0.28.md#a-new-errordetails-variant."
-            .to_string(),
-    )
-}
+/// `Domain` arm that a later domain's failures then reach unhandled. The
+/// union is recognised by its member set (`usefulness::is_error_details`), so
+/// a same-named user union is not taken for the stdlib one.
+const OPEN_UNION_HINT: &str = "`Sky.Core.Error.ErrorDetails` gained `Domain DomainFailure` in \
+     v0.28.0: the failures of a stdlib domain (for example Std.Ai) or of your app. Add a `_ ->` \
+     branch, or use the generic helpers `Error.domain`, `Error.isRetryable` and \
+     `Error.retryAfter` (or a domain's typed view, such as `Std.Ai.Failure.fromError`), so later \
+     domains need no change here. See docs/migration/v0.28.md#a-new-errordetails-variant.";

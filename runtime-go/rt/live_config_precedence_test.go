@@ -47,6 +47,7 @@ package rt
 // it fails.
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -111,6 +112,55 @@ func TestTTL_OperatorEnvBeatsBuilder(t *testing.T) {
 // No builder: the seeded default is exactly what should apply. This is the
 // "preserve the effective value" half of the rule — an app that never called
 // the builder must observe what it observes today.
+// v0.33.0: the operator may only SHORTEN the session TTL (and the CSRF window
+// that follows it). Before, SKY_LIVE_TTL=8760h gave a one-year session over
+// both the 30-minute default and Live.withTtl.
+func TestTTL_OperatorEnvMayOnlyShorten(t *testing.T) {
+	withCleanEnv(t, "LIVE_TTL")
+	SetSkyDefault("LIVE_TTL", "1800") // what every generated init() does
+	for _, c := range []struct {
+		env, builder string
+		want         time.Duration
+	}{
+		{"8760h", "", 30 * time.Minute},
+		{"8760h", "41m", 41 * time.Minute},
+		{"45m", "", 30 * time.Minute},
+		{"20m", "", 20 * time.Minute},
+		{"20m", "41m", 20 * time.Minute},
+		{"0", "41m", 41 * time.Minute},
+		{"-5m", "", 30 * time.Minute},
+	} {
+		name := skyEnvName("LIVE_TTL")
+		setEnvRaw(name, c.env)
+		if got := resolveTTL(c.builder, defaultSessionTTL); got != c.want {
+			t.Errorf("SKY_LIVE_TTL=%s with withTtl %q: got %s want %s", c.env, c.builder, got, c.want)
+		}
+		unsetEnvRaw(name)
+		clearSeededDefault(name)
+		SetSkyDefault("LIVE_TTL", "1800")
+	}
+	// The operator set the variable BEFORE the prologue seeded sky.toml's
+	// `[live] ttl = "38m"` (a .env is loaded first): the seeded value is still
+	// the ceiling, so 37m is taken and 45m refused.
+	for _, c := range []struct {
+		env  string
+		want time.Duration
+	}{{"37m", 37 * time.Minute}, {"45m", 38 * time.Minute}} {
+		name := skyEnvName("LIVE_TTL")
+		unsetEnvRaw(name)
+		clearSeededDefault(name)
+		setEnvRaw(name, c.env)
+		SetSkyDefault("LIVE_TTL", "38m")
+		if got := resolveTTL("", defaultSessionTTL); got != c.want {
+			t.Errorf("SKY_LIVE_TTL=%s over [live] ttl = 38m: got %s want %s", c.env, got, c.want)
+		}
+	}
+	setEnvRaw(skyEnvName("LIVE_TTL"), "8760h")
+	if got := resolveSessionTTL(); got != defaultSessionTTL {
+		t.Errorf("the CSRF window under SKY_LIVE_TTL=8760h: got %s want %s", got, defaultSessionTTL)
+	}
+}
+
 func TestTTL_SeededDefaultAppliesWithoutBuilder(t *testing.T) {
 	withCleanEnv(t, "LIVE_TTL")
 	SetSkyDefault("LIVE_TTL", "1800")
@@ -218,13 +268,28 @@ func TestIdleEvict_OperatorEnvBeatsBuilder(t *testing.T) {
 	}
 }
 
-// The explicit-off escape hatch must survive the reordering: an operator
-// turning the tiered cache off with `=0` still turns it off.
-func TestIdleEvict_OperatorCanStillDisable(t *testing.T) {
+// v0.33.0: the operator may only SHORTEN the idle window. `=0` / `off` (keep
+// every idle session in memory until its TTL) and a longer window are
+// refused; turning the cache off is code only (`Live.withIdleEvict "off"`).
+func TestIdleEvict_OperatorMayOnlyShorten(t *testing.T) {
 	withCleanEnv(t, "LIVE_IDLE_EVICT")
-	setEnvRaw(skyEnvName("LIVE_IDLE_EVICT"), "0")
-	if got := resolveIdleEvict("11m", defaultIdleEvict); got != 0 {
-		t.Fatalf("SKY_LIVE_IDLE_EVICT=0 with withIdleEvict \"11m\": got %s want 0s", got)
+	for _, c := range []struct {
+		env, builder string
+		want         time.Duration
+	}{
+		{"0", "11m", 11 * time.Minute},
+		{"off", "", defaultIdleEvict},
+		{"20m", "11m", 11 * time.Minute},
+		{"20m", "", defaultIdleEvict},
+		{"6m", "11m", 6 * time.Minute},
+		{"4m", "", 4 * time.Minute},
+		{"6m", "off", 6 * time.Minute}, // the code turned it off; the env may turn it on
+		{"not-a-duration", "11m", 11 * time.Minute},
+	} {
+		setEnvRaw(skyEnvName("LIVE_IDLE_EVICT"), c.env)
+		if got := resolveIdleEvict(c.builder, defaultIdleEvict); got != c.want {
+			t.Errorf("SKY_LIVE_IDLE_EVICT=%s with withIdleEvict %q: got %s want %s", c.env, c.builder, got, c.want)
+		}
 	}
 }
 
@@ -273,5 +338,52 @@ func TestAllFourSettingsShareOneResolver(t *testing.T) {
 		}
 		unsetEnvRaw(skyEnvName(sfx))
 		clearSeededDefault(skyEnvName(sfx))
+	}
+}
+
+// ONE resolved session TTL (v0.33.0): the host app's session store, the CSRF
+// cookie and the sliding-auth cookie read the same value, computed once from
+// the code (Live.withTtl) and the operator env, and a value that is taken is
+// never reported as ignored. Before, the CSRF and auth paths resolved with no
+// builder, so Live.withTtl "24h" + SKY_LIVE_TTL=2h used 2h for the session
+// but logged that 2h was ignored and keyed the cookies to 30m. The console
+// sub-app keeps its own TTL and is never longer than the app's.
+func TestSessionTTL_OneValueForEveryConsumer(t *testing.T) {
+	withCleanEnv(t, "LIVE_TTL")
+	t.Cleanup(func() { recordHostSessionTTLBuilder("") })
+	for _, c := range []struct {
+		builder, env string
+		want         time.Duration
+		warn         bool
+	}{
+		{"24h", "2h", 2 * time.Hour, false},
+		{"24h", "48h", 24 * time.Hour, true},
+		{"", "10m", 10 * time.Minute, false},
+		{"", "2h", 30 * time.Minute, true},
+	} {
+		name := skyEnvName("LIVE_TTL")
+		setEnvRaw(name, c.env)
+		logs := captureLogLines(t)
+		host := resolveHostSessionTTL(c.builder)
+		if host != c.want {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: session %s want %s", c.builder, c.env, host, c.want)
+		}
+		if got := resolveSessionTTL(); got != host {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: the CSRF/auth TTL is %s, the session's %s", c.builder, c.env, got, host)
+		}
+		want := slidingCookieMaxAgeSeconds(host)
+		if got := csrfCookieMaxAgeSeconds(); got != want {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: CSRF Max-Age %d want %d", c.builder, c.env, got, want)
+		}
+		if got := buildSlidingAuthCookie(nil, "sky_auth", "v", "").MaxAge; got != want {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: auth Max-Age %d want %d", c.builder, c.env, got, want)
+		}
+		if got, cap := subAppSessionTTL("30m"), host; got > cap || got > 30*time.Minute {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: the console sub-app TTL %s is longer than the app's %s or its own 30m", c.builder, c.env, got, cap)
+		}
+		if !c.warn && strings.Contains(logs(), name+"="+c.env+" is ignored") {
+			t.Errorf("withTtl %q + SKY_LIVE_TTL=%s: the value was taken, yet a warning says it is ignored", c.builder, c.env)
+		}
+		unsetEnvRaw(name)
 	}
 }

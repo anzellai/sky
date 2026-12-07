@@ -54,10 +54,55 @@ doesn't deprecate polling for use cases that genuinely need it.
 
 ## API
 
-Three primitives — one per side of the TEA loop, plus a Task-shaped
-escape hatch for non-Live contexts, each with an echo-by-default form
-and a `publishNoEcho` variant that opts the publisher's own session
-out of delivery:
+Prefer **typed topics** (v0.33.0). A `Topic a` names a topic and the codec of
+its payload, so the payload type is part of the topic's type and a publisher
+and a subscriber cannot disagree on it:
+
+```elm
+-- Std.PubSub
+topic           : String -> Codec a -> Topic a
+topicFamily     : String -> Codec a -> TopicFamily a
+member          : String -> TopicFamily a -> Topic a     -- "prefix:key"
+publishTo       : Topic a -> a -> Task Error Int
+publishToNoEcho : Topic a -> a -> Task Error Int
+-- Std.Cmd
+publishTo       : Topic a -> a -> Cmd msg
+publishToNoEcho : Topic a -> a -> Cmd msg
+-- Std.Sub
+subscribeTo     : Topic a -> (Result Error a -> msg) -> Sub msg
+```
+
+```elm
+import Std.PubSub as PubSub exposing (TopicFamily)
+
+rooms : TopicFamily ChatLine
+rooms =
+    PubSub.topicFamily "chat:room" chatLineCodec
+
+-- update
+SendChat line ->
+    ( model, Cmd.publishTo (PubSub.topicOf model.room rooms) line )
+
+-- subscriptions
+subscriptions model =
+    Sub.subscribeTo (PubSub.topicOf model.room rooms) MessageReceived
+
+-- MessageReceived : Result Error ChatLine -> Msg
+```
+
+The codec writes the payload as JSON text on publish and reads it on delivery,
+so it crosses the Redis broker and the Sky.Spa push stream unchanged. A
+payload the codec cannot read (another version of the program wrote it)
+arrives as an `Err`, never as a wrong value. `examples/27-multi-session-chat`
+(a family, one topic per room) and `examples/63-app-chat` (one topic, Sky.Spa)
+use them.
+
+The string API below stays. Its topic must be a string literal or a top-level
+`String` constant: a topic computed at run time is `[E2019]`, and the message
+shows the typed form. Three primitives — one per side of the TEA loop, plus a
+Task-shaped escape hatch for non-Live contexts, each with an echo-by-default
+form and a `publishNoEcho` variant that opts the publisher's own session out
+of delivery:
 
 ```elm
 -- Std.Cmd            (update-return tuple side)
@@ -104,7 +149,7 @@ update msg model =
         SendChat text ->
             ( { model | draft = "" }
             , Cmd.publish
-                ("chat:room-" ++ model.room)
+                "chat:lobby"
                 (encodeChatMessage { author = model.me, text = text })
             )
 ```
@@ -127,8 +172,13 @@ subscriber by itself. Two checks close the gap:
   every `Cmd.publish` / `Cmd.publishNoEcho` / `PubSub.publish` /
   `PubSub.publishNoEcho` payload type and every `Sub.subscribeTopic` decoder
   argument type for that topic across the WHOLE program. If two disagree, the
-  build fails and the message names both sites. A computed topic
-  (`"chat:room-" ++ room`) is not seen here.
+  build fails and the message names both sites.
+* **A computed topic is refused (`[E2019]`, v0.33.0).** A topic the checker
+  cannot read (`"chat:room-" ++ room`, a parameter, a local) given to the
+  string API is a compile error that shows the typed form: a
+  `PubSub.topicFamily` with `PubSub.topicOf`, `Cmd.publishTo` /
+  `PubSub.publishTo` and `Sub.subscribeTo`. See
+  [`docs/errors/E2019-computed-topic.md`](../errors/E2019-computed-topic.md).
 * **Run time.** A payload the subscriber's decoder cannot take is a classified
   `TopicDecode` error: the event is dropped, `update` does not run, and one line
   names the topic and the reason (Sky.Live: stderr,
@@ -145,10 +195,8 @@ Receive every payload broadcast to `topic`, decoded into a Msg via
 ```elm
 subscriptions model =
     case model.page of
-        ChatPage room ->
-            Sub.subscribeTopic
-                ("chat:room-" ++ room)
-                MessageReceived
+        ChatPage _ ->
+            Sub.subscribeTopic "chat:lobby" MessageReceived
         _ ->
             Sub.none
 
@@ -163,8 +211,9 @@ update msg model =
                 )
 ```
 
-Topics are exact-match strings (no wildcards in v0.15.x). Compose
-per-room / per-user topics by string concatenation.
+Topics are exact-match strings (no wildcards). A per-room or per-user topic
+is a member of a typed family (`PubSub.topicOf room rooms`), not a string you
+concatenate: the string API refuses a computed topic (`[E2019]`).
 
 **Sub.batch composes pub/sub with everything else** — mix
 `Sub.subscribeTopic` with `Sub.every`, `Sub.none`, or other
@@ -173,8 +222,8 @@ subscriptions in the same `subscriptions` evaluation:
 ```elm
 subscriptions model =
     Sub.batch
-        [ Sub.subscribeTopic ("chat:room-" ++ model.room) MessageReceived
-        , Sub.subscribeTopic ("presence:" ++ model.room) PresenceChanged
+        [ Sub.subscribeTo (PubSub.topicOf model.room rooms) MessageReceived
+        , Sub.subscribeTo (PubSub.topicOf model.room presence) PresenceChanged
         , Sub.every 30000 KeepAliveTick
         ]
 ```
@@ -257,9 +306,9 @@ SendMessage text ->
             [ Cmd.perform                                  -- 1. DB write
                   (persistMessage model.room chatMsg)
                   PersistResult
-            , Cmd.publish                                  -- 2. broadcast
-                  ("chat:room-" ++ model.room)
-                  (chatMessageToDict chatMsg)
+            , Cmd.publishTo                                -- 2. broadcast
+                  (PubSub.topicOf model.room rooms)
+                  chatMsg
             ]
         )
 ```
@@ -339,9 +388,9 @@ update msg model =
                       Cmd.perform (persistMessage model.room chatMsg) PersistResult
                     , -- 3) Broadcast to OTHER sessions only — broker suppresses
                       --    delivery back to this session.
-                      Cmd.publishNoEcho
-                        ("chat:room-" ++ model.room)
-                        (chatMessageToDict chatMsg)
+                      Cmd.publishToNoEcho
+                        (PubSub.topicOf model.room rooms)
+                        chatMsg
                     ]
                 )
 
@@ -451,25 +500,31 @@ interval — up to 10 s.
 ### After — pub/sub
 
 ```elm
+games : TopicFamily Move
+games =
+    PubSub.topicFamily "game" moveCodec
+
+
 subscriptions model =
     if model.gameInProgress then
-        Sub.subscribeTopic ("game-" ++ model.gameId) MoveReceived
+        Sub.subscribeTo (PubSub.topicOf model.gameId games) MoveReceived
     else
         Sub.none
 
 
 update msg model =
     case msg of
-        MoveReceived payload ->
-            case decodeMove payload of
-                Ok move -> ( { model | board = applyMove move model.board }, Cmd.none )
-                Err _ -> ( model, Cmd.none )
+        MoveReceived (Ok move) ->
+            ( { model | board = applyMove move model.board }, Cmd.none )
+
+        MoveReceived (Err _) ->
+            ( model, Cmd.none )
 
         SubmitMove move ->
             ( { model | board = applyMove move model.board }
             , Cmd.batch
                 [ Cmd.perform (saveMove model.gameId move) MoveSaved
-                , Cmd.publish ("game-" ++ model.gameId) (encodeMove move)
+                , Cmd.publishTo (PubSub.topicOf model.gameId games) move
                 ]
             )
 ```

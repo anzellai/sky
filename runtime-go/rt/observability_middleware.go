@@ -275,6 +275,7 @@ func newStatusCapture(w http.ResponseWriter) *statusCapture {
 }
 
 func (s *statusCapture) WriteHeader(code int) {
+	StackGuard()
 	if s.wroteHeader {
 		// http.ResponseWriter docs say second WriteHeader is a no-op
 		// (with a stdlib log warning). Match that.
@@ -286,6 +287,7 @@ func (s *statusCapture) WriteHeader(code int) {
 }
 
 func (s *statusCapture) Write(b []byte) (int, error) {
+	StackGuard()
 	if !s.wroteHeader {
 		s.wroteHeader = true
 		// Status stays at the default 200.
@@ -300,6 +302,7 @@ func (s *statusCapture) Write(b []byte) (int, error) {
 // being able to flush per chunk; without this method Sky.Live's
 // SSE goes silent through the middleware.
 func (s *statusCapture) Flush() {
+	StackGuard()
 	if f, ok := s.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
@@ -316,6 +319,7 @@ func (s *statusCapture) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 // streams). Without this method, hijackable handlers panic when
 // wrapped.
 func (s *statusCapture) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	StackGuard()
 	if h, ok := s.ResponseWriter.(http.Hijacker); ok {
 		// Once hijacked we lose status capture — that's correct
 		// (hijacked connections don't have a single response status).

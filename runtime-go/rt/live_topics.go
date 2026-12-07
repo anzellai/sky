@@ -228,6 +228,7 @@ func (r *topicRegistry) SubscribeWithOwner(topic, ownerSid string) (<-chan Sessi
 
 	var cancelOnce sync.Once
 	cancel := func() {
+		StackGuard()
 		cancelOnce.Do(func() {
 			r.mu.Lock()
 			defer r.mu.Unlock()

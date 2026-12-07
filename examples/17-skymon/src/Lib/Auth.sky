@@ -8,6 +8,7 @@ import Sky.Core.Http as Http
 import Sky.Core.Task as Task
 import Sky.Core.Crypto as Crypto
 import Sky.Core.Process as Process
+import Sky.Core.Secret as Secret exposing (Secret)
 import Std.Db exposing (SqlValue(..))
 import Std.Db.Store as Store
 import Std.Log exposing (println)
@@ -38,7 +39,8 @@ getGitHubAuthUrl =
 
 -- Typed boundary: transport failures surface as NetworkError so callers
 -- can distinguish "GitHub unreachable" from "GitHub returned invalid data".
-exchangeCodeForToken : String -> Result Error String
+-- The access token is a credential: it is a Secret from the response on.
+exchangeCodeForToken : String -> Result Error Secret
 exchangeCodeForToken code =
     let
         body =
@@ -52,17 +54,20 @@ exchangeCodeForToken code =
             Task.run
                 (Http.post "https://github.com/login/oauth/access_token" body)
     in
-        Ok (extractParam "access_token" resp.body)
+        Ok (Secret.fromString (extractParam "access_token" resp.body))
 
 
 -- getGitHubUser returns a small typed record (from the GitHub JSON), consumed
--- by the sign-in handler — not a DB row.
-getGitHubUser : String -> Result Error { username : String, avatarUrl : String }
+-- by the sign-in handler — not a DB row. The token goes in the Authorization
+-- header (`Http.withBearer`), never in the URL.
+getGitHubUser : Secret -> Result Error { username : String, avatarUrl : String }
 getGitHubUser token =
     let
         resp <-
             Task.run
-                (Http.get ("https://api.github.com/user?access_token=" ++ token))
+                (Http.defaultRequest "https://api.github.com/user"
+                    |> Http.withBearer token
+                    |> Http.request)
     in
         Ok
             { username = extractJsonSimple "login" resp.body

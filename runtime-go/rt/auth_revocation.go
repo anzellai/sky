@@ -33,10 +33,12 @@ package rt
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +61,7 @@ import (
 // A "" return is the "cannot identify the subject" signal; callers treat it as
 // a no-op (never a silent match).
 func canonicalSub(v any) string {
+	StackGuard()
 	switch s := v.(type) {
 	case nil:
 		return ""
@@ -91,17 +94,80 @@ func canonicalSub(v any) string {
 
 // ─── DDL: self-create + idempotent migrate ─────────────────────────
 
+// ddlOnce runs a schema statement at most once per database handle
+// (v0.33.0). The revocation gate reads on every request, and before this it
+// ran `CREATE TABLE IF NOT EXISTS` (and, on PostgreSQL, an `ALTER TABLE`
+// that takes an ACCESS EXCLUSIVE lock) on every read. A success is kept; a
+// refusal because the role has no DDL right is kept too and logged once, so
+// a read-only role does not retry the DDL on every request (the read then
+// runs against whatever schema exists). Any other failure is not kept: the
+// next call tries again.
+var ddlOnce = struct {
+	mu   sync.Mutex
+	done map[ddlOnceKey]error
+}{done: map[ddlOnceKey]error{}}
+
+type ddlOnceKey struct {
+	conn *sql.DB
+	name string
+}
+
+// ddlDenied is the kept outcome of a DDL the role may not run.
+type ddlDenied struct{ err error }
+
+func (d ddlDenied) Error() string { StackGuard(); return d.err.Error() }
+
+// runDDLOnce runs fn once per (handle, name). It returns nil once fn has
+// succeeded, a ddlDenied when the role has no DDL right, else fn's error.
+func runDDLOnce(conn *sql.DB, name string, fn func() error) error {
+	k := ddlOnceKey{conn, name}
+	ddlOnce.mu.Lock()
+	defer ddlOnce.mu.Unlock()
+	if err, ok := ddlOnce.done[k]; ok {
+		return err
+	}
+	err := fn()
+	switch {
+	case err == nil:
+		ddlOnce.done[k] = nil
+	case isDDLPermissionErr(err):
+		denied := ddlDenied{err}
+		ddlOnce.done[k] = denied
+		fmt.Fprintf(os.Stderr, "[sky.auth] WARN the database role may not run the %s schema "+
+			"change (%v); the revocation gate reads the schema that exists. Run the "+
+			"change once as an owner role.\n", name, err)
+		return denied
+	}
+	return err
+}
+
+// isDDLPermissionErr recognises "this role may not change the schema":
+// PostgreSQL 42501 insufficient_privilege / "must be owner", SQLite's
+// read-only database.
+func isDDLPermissionErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return containsFold(msg, "permission denied") || containsFold(msg, "42501") ||
+		containsFold(msg, "must be owner") || containsFold(msg, "readonly database") ||
+		containsFold(msg, "read-only database") || containsFold(msg, "attempt to write a readonly")
+}
+
 // ensureRevocationsTable self-creates sky_revocations on first use, exactly as
 // Auth_register self-creates users. Dialect-safe (no dialect-specific column
 // types). No auto-prune — the row count is bounded by the number of revoked
 // users, and a TTL-parameterised prune is a footgun (a short app-side TTL would
-// resurrect a still-revoked user).
+// resurrect a still-revoked user). Once per handle (runDDLOnce).
 func ensureRevocationsTable(d *SkyDb) error {
-	_, err := d.conn.Exec(`CREATE TABLE IF NOT EXISTS sky_revocations (
+	StackGuard()
+	return runDDLOnce(d.conn, "sky_revocations", func() error {
+		_, err := d.conn.Exec(`CREATE TABLE IF NOT EXISTS sky_revocations (
 		user_id TEXT PRIMARY KEY,
 		revoked_at BIGINT NOT NULL
 	)`)
-	return err
+		return err
+	})
 }
 
 // ensureUsersDisabledColumn adds users.disabled_at idempotently to a table that
@@ -111,17 +177,21 @@ func ensureRevocationsTable(d *SkyDb) error {
 //     "duplicate column" error a second call raises.
 //
 // A users table created AFTER this feature already carries the column (see
-// Auth_register), so this is a no-op there.
+// Auth_register), so this is a no-op there. Once per handle (runDDLOnce); a
+// missing users table is not kept, so a table created later is migrated.
 func ensureUsersDisabledColumn(d *SkyDb) error {
-	if d.driver == "pgx" {
-		_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at BIGINT`)
+	StackGuard()
+	return runDDLOnce(d.conn, "users.disabled_at", func() error {
+		if d.driver == "pgx" {
+			_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at BIGINT`)
+			return err
+		}
+		_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN disabled_at BIGINT`)
+		if err != nil && isDuplicateColumnErr(err) {
+			return nil // already present — idempotent
+		}
 		return err
-	}
-	_, err := d.conn.Exec(`ALTER TABLE users ADD COLUMN disabled_at BIGINT`)
-	if err != nil && isDuplicateColumnErr(err) {
-		return nil // already present — idempotent
-	}
-	return err
+	})
 }
 
 // isDuplicateColumnErr recognises the SQLite "duplicate column name" error so a
@@ -137,6 +207,7 @@ func isDuplicateColumnErr(err error) bool {
 // containsFold is a tiny case-insensitive substring test (avoids importing
 // strings.Contains + strings.ToLower churn at every call).
 func containsFold(haystack, needle string) bool {
+	StackGuard()
 	h := []byte(haystack)
 	n := []byte(needle)
 	if len(n) == 0 {
@@ -169,13 +240,18 @@ func containsFold(haystack, needle string) bool {
 // shared table, or (0, false) when the user has no revocation row. FRESH read —
 // no session-blob copy.
 func authRevokedAt(d *SkyDb, uid string) (int64, bool, error) {
-	if err := ensureRevocationsTable(d); err != nil {
+	if err := ensureRevocationsTable(d); err != nil && !isDDLDenied(err) {
 		return 0, false, err
 	}
 	var revokedAt int64
-	q := fmt.Sprintf("SELECT revoked_at FROM sky_revocations WHERE user_id = %s", d.placeholder(1))
+	q := fmt.Sprintf("SELECT revoked_at FROM sky_revocations WHERE user_id = %s", d.placeholder(1)) // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 	err := d.conn.QueryRow(q, uid).Scan(&revokedAt)
 	if err == sql.ErrNoRows {
+		return 0, false, nil
+	}
+	if err != nil && isMissingRevocationsErr(err) {
+		// The role could not create the table and nobody else did: no
+		// revocation was ever written through this database.
 		return 0, false, nil
 	}
 	if err != nil {
@@ -202,7 +278,7 @@ func authIsRevoked(d *SkyDb, uid string, iat int64) (bool, error) {
 // `users` table at all — that is "not banned via this mechanism", NOT an error,
 // so a missing table reads false.
 func authIsDisabled(d *SkyDb, uid string) (bool, error) {
-	if err := ensureUsersDisabledColumn(d); err != nil {
+	if err := ensureUsersDisabledColumn(d); err != nil && !isDDLDenied(err) {
 		if isMissingTableErr(err) {
 			return false, nil // no built-in users table → disable-ban not in play
 		}
@@ -212,18 +288,34 @@ func authIsDisabled(d *SkyDb, uid string) (bool, error) {
 	// CAST(id AS TEXT) makes the integer built-in users.id comparable to the
 	// canonical STRING uid on BOTH dialects (Postgres would reject
 	// `integer = text` directly; SQLite is loose but we stay explicit).
-	q := fmt.Sprintf("SELECT disabled_at FROM users WHERE CAST(id AS TEXT) = %s", d.placeholder(1))
+	q := fmt.Sprintf("SELECT disabled_at FROM users WHERE CAST(id AS TEXT) = %s", d.placeholder(1)) // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 	err := d.conn.QueryRow(q, uid).Scan(&disabledAt)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
 	if err != nil {
-		if isMissingTableErr(err) {
+		// A missing users table, or (for a role that may not add it) a
+		// missing disabled_at column: nobody was disabled through it.
+		if isMissingTableErr(err) || containsFold(err.Error(), "no such column") ||
+			(containsFold(err.Error(), "disabled_at") && containsFold(err.Error(), "does not exist")) {
 			return false, nil
 		}
 		return false, err
 	}
 	return disabledAt.Valid && disabledAt.Int64 > 0, nil
+}
+
+// isDDLDenied reports a kept "the role may not change the schema" outcome.
+func isDDLDenied(err error) bool {
+	var d ddlDenied
+	return errors.As(err, &d)
+}
+
+// isMissingRevocationsErr recognises "sky_revocations does not exist".
+func isMissingRevocationsErr(err error) bool {
+	msg := err.Error()
+	return containsFold(msg, "no such table") || containsFold(msg, "undefined table") ||
+		(containsFold(msg, "does not exist") && containsFold(msg, "sky_revocations"))
 }
 
 // isMissingTableErr recognises "no users table exists" across SQLite
@@ -260,7 +352,7 @@ func Auth_revokeUser(db any, userId any) any {
 				return Err[any, any](ErrFfi("auth.revokeUser create: " + err.Error()))
 			}
 			now := time.Now().Unix()
-			q := fmt.Sprintf(
+			q := fmt.Sprintf( // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 				"INSERT INTO sky_revocations (user_id, revoked_at) VALUES (%s, %s) "+
 					"ON CONFLICT (user_id) DO UPDATE SET revoked_at = excluded.revoked_at",
 				d.placeholder(1), d.placeholder(2))
@@ -294,7 +386,7 @@ func Auth_disableUser(db any, userId any) any {
 				return Err[any, any](ErrFfi("auth.disableUser migrate: " + err.Error()))
 			}
 			now := time.Now().Unix()
-			q := fmt.Sprintf(
+			q := fmt.Sprintf( // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 				"UPDATE users SET disabled_at = %s WHERE CAST(id AS TEXT) = %s",
 				d.placeholder(1), d.placeholder(2))
 			if _, err := d.conn.Exec(q, now, uid); err != nil {
@@ -326,7 +418,7 @@ func Auth_enableUser(db any, userId any) any {
 			if err := ensureUsersDisabledColumn(d); err != nil {
 				return Err[any, any](ErrFfi("auth.enableUser migrate: " + err.Error()))
 			}
-			q := fmt.Sprintf(
+			q := fmt.Sprintf( // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
 				"UPDATE users SET disabled_at = NULL WHERE CAST(id AS TEXT) = %s",
 				d.placeholder(1))
 			if _, err := d.conn.Exec(q, uid); err != nil {
@@ -445,6 +537,7 @@ func setRevocationGate(db *SkyDb, ttl time.Duration) {
 
 // ResetRevocationGate clears the gate. Test-only.
 func ResetRevocationGate() {
+	StackGuard()
 	revocationGateCfg.Store(nil)
 	accessCache.Range(func(k, _ any) bool { accessCache.Delete(k); return true })
 	revocationUsed.Store(false)
@@ -538,6 +631,7 @@ func (g *revocationGateConfig) accessStateCached(uid string, boundAt int64) (int
 // invalidateAccessCache drops a user's cached verdict so a same-replica
 // revoke/disable takes effect immediately even under a positive TTL.
 func invalidateAccessCache(uid string) {
+	StackGuard()
 	accessCache.Range(func(k, _ any) bool {
 		if key, ok := k.(accessCacheKey); ok && key.uid == uid {
 			accessCache.Delete(k)
@@ -546,21 +640,43 @@ func invalidateAccessCache(uid string) {
 	})
 }
 
-// revocationCacheTTLFromEnv reads the optional per-replica cache window from
-// SKY_LIVE_REVOCATION_CACHE_TTL (whole seconds). Default 0 = a fresh shared-DB
-// read on every gate eval (instant cross-replica revocation, the safe default).
-// A positive value trades ≤TTL of revocation latency for fewer reads on the hot
-// path — document that latency to operators who set it.
+// revocationCacheTTLFromEnv is the per-replica cache window of the
+// revocation gate. The default is 0: a fresh shared-DB read on every gate
+// eval, so a revocation reaches every replica at once (the safe default). A
+// positive window would let a revoked session act for up to that long on
+// another replica, so the env may only LOWER it (v0.33.0): no code builder
+// sets a window today, the default is already the lowest, and
+// SKY_LIVE_REVOCATION_CACHE_TTL is logged once and ignored when it would
+// raise it (revocationCacheTTLLowerOnly).
 func revocationCacheTTLFromEnv() time.Duration {
 	// skyGetenv applies the project's `[env] prefix`, so an app with a custom
 	// prefix reaches this setting (SKY_LIVE_REVOCATION_CACHE_TTL by default).
-	raw := skyGetenv("LIVE_REVOCATION_CACHE_TTL")
+	return revocationCacheTTLLowerOnly(0, skyGetenv("LIVE_REVOCATION_CACHE_TTL"))
+}
+
+var revocationTTLEnvLogged sync.Once
+
+// revocationCacheTTLLowerOnly applies the env value raw (whole seconds) to
+// the code's window: the smaller wins, a value that would raise the window,
+// is not a number, or is negative is logged once and ignored.
+func revocationCacheTTLLowerOnly(code time.Duration, raw string) time.Duration {
+	StackGuard()
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return 0
+		return code
 	}
 	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return 0
+	if err == nil && n >= 0 {
+		if env := time.Duration(n) * time.Second; env <= code {
+			return env
+		}
 	}
-	return time.Duration(n) * time.Second
+	revocationTTLEnvLogged.Do(func() {
+		logEmit(logLevelWarn, "warn",
+			skyEnvName("LIVE_REVOCATION_CACHE_TTL")+"="+raw+" is ignored: the environment may only lower "+
+				"the revocation cache window, and the default is 0 (every check reads the shared store, "+
+				"so a revoked session ends on every replica at once)",
+			nil)
+	})
+	return code
 }

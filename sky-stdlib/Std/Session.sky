@@ -1,0 +1,122 @@
+-- | Std.Session — server-only state for each session.
+--
+-- The model of a client app (`web:app` and the other Sky.Spa targets) lives
+-- in the browser, and the browser can read every field of it. Data that
+-- must stay on the server (a cart's server prices, a fraud score, a token of
+-- a third-party service) goes into the session state instead: one typed
+-- record per session, kept on the server, read and written by server code
+-- only.
+--
+--     type alias Basket =
+--         { items : List String, coupon : Maybe String }
+--
+--
+--     basket : Session.State Basket
+--     basket =
+--         Session.state basketCodec { items = [], coupon = Nothing }
+--
+--
+--     app =
+--         App.app { init = init, update = update, view = view, subscriptions = subs }
+--             |> App.withSessionState basket
+--
+-- A server branch of `update` reads it with [`get`] and changes it with
+-- [`update`]:
+--
+--     AddItem sku ->
+--         ( model
+--         , Cmd.perform
+--             (Session.update (\b -> { b | items = sku :: b.items }) basket
+--                 |> Task.map (\b -> List.length b.items)
+--             )
+--             Added
+--         )
+--
+-- The rules:
+--
+--   - The state never goes to the browser. Keep it out of the model, out of
+--     every `Msg` (map the task to what the page needs, as above) and out of
+--     every pub/sub topic. The build refuses each of these (`[E2020]`).
+--   - A session has no record until a server write. [`get`] gives the fresh
+--     value (the second argument of [`state`]) until then, and a write of
+--     the fresh value deletes the record.
+--   - [`update`] is atomic: updates of one session in one backend take
+--     turns, and between replicas a lost compare and swap is retried (at
+--     most 8 times, with a short random wait) before it fails with the
+--     retryable `Contended` error. No write is lost in silence. The function
+--     must be pure: it can run more than once.
+--   - The record lives in the app's session store (`[live] store`), so
+--     several replicas that share the store see the same state. It ends
+--     with the session: at sign-out, at a change of the signed-in user, and
+--     when the session expires.
+--   - One record is at most 16 KiB of JSON by default ([`withMaxBytes`]).
+--     The operator variable `SKY_SESSION_STATE_MAX_BYTES` may only lower the
+--     limit.
+--
+-- Errors are in the domain `"session"`: `StoreUnavailable` (the store did
+-- not answer, retryable; the call fails closed), `TooLarge` (nothing was
+-- written), `Contended` (retryable) and `NoSession` (no web request is in
+-- scope, such as a CLI or a background job).
+--
+-- On Sky.Live (`web`, `tablet`) the state is kept with the server-side
+-- session, and the same functions work.
+--
+-- The guide: docs/skyspa/session-state.md.
+module Std.Session exposing (State, state, withMaxBytes, get, update)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Sky.Ffi as Ffi
+import Std.Codec as Codec exposing (Codec)
+
+-- | The session state of an app: its codec, its fresh value and its size
+-- limit. Opaque. Make it with [`state`] and give it to
+-- `App.withSessionState`.
+type State s
+    = State__Internal { codec : Codec s, fresh : s, maxBytes : Int }
+
+
+-- | `state codec fresh` — a session state of type `s`, stored as the
+-- codec's JSON. `fresh` is the value of a session with no record.
+state : Codec s -> s -> State s
+state codec fresh =
+    State__Internal { codec = codec, fresh = fresh, maxBytes = 16384 }
+
+
+-- | `withMaxBytes n st` — the largest record, in bytes of JSON (default
+-- 16384). An [`update`] whose new value is larger fails with `TooLarge` and
+-- writes nothing. Code only: `SKY_SESSION_STATE_MAX_BYTES` may lower it,
+-- never raise it.
+withMaxBytes : Int -> State s -> State s
+withMaxBytes n (State__Internal r) =
+    State__Internal { r | maxBytes = n }
+
+
+-- | The session's state, or the fresh value when it has none. Within one
+-- request the store is read once.
+get : State s -> Task Error s
+get (State__Internal r) =
+    getKernel_ (Codec.fromJson r.codec) r.fresh
+
+
+-- | `update f st` — apply `f` to the session's state and store the result,
+-- atomically. Returns the new state. `get` then `update` in one request is
+-- one read and one write.
+update : (s -> s) -> State s -> Task Error s
+update f (State__Internal r) =
+    updateKernel_
+        (Codec.fromJson r.codec)
+        (Codec.toJson r.codec)
+        r.fresh
+        r.maxBytes
+        f
+
+
+getKernel_ : (String -> Result Error s) -> s -> Task Error s
+getKernel_ =
+    Ffi.kernel "Session_get"
+
+
+updateKernel_ : (String -> Result Error s) -> (s -> String) -> s -> Int -> (s -> s) -> Task Error s
+updateKernel_ =
+    Ffi.kernel "Session_update"

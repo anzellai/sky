@@ -76,11 +76,47 @@ Supported arbitrarily deep — `caseDepth` in the lowerer generates unique `__su
 
 ## Exhaustiveness
 
-`Sky.Type.Exhaustiveness` runs after type-check. It reports:
+The exhaustiveness check (`ty::usefulness`, Maranget usefulness over the whole
+pattern matrix) runs after type-check. A `case` must cover every value of its
+subject, at every depth, not only every head. It reports:
 
 - Missing ADT constructors in case expressions.
 - Missing `True` / `False` in boolean matches.
 - Literal-only patterns (e.g. matching `0`, `1`, `2` without a wildcard).
+- Missing nested shapes (since v0.33.0). Every arm head can be present and a
+  value inside one can still be missed:
+
+```elm
+describe result =
+    case result of
+        Ok (Just v) ->
+            v
+
+        Err _ ->
+            ""
+```
+
+This is `[E3001]`, and the error shows a value that no arm takes:
+
+```text
+This `case` does not cover all cases — missing: Ok Nothing. Add a branch for
+it, or a last `_ ->` branch.
+```
+
+Other nested shapes the check refuses: `( True, _ )` with `( _, True )`
+(misses `( False, False )`), `x :: xs` alone (misses `[]`), and a
+`case ( msg, model.page )` that names every message and every page but not
+every pair. Fix it with a branch for the value the error shows, or with a last
+`_ ->` branch for every value the other branches do not match. A binder
+pattern (a function or lambda parameter, a `let` destructure, a bind line)
+names the value it misses in the same way. A match too large to prove within
+the checker's step budget is also `[E3001]` ("too complex to prove
+exhaustive"): add a `_ ->` branch.
+
+A pattern head must name a constructor in scope. A head that names none
+(`LT`, a misspelt `Wrapp`) is `[E1001]` from the resolver, in every pattern
+position, with the nearest constructor when there is one. Sky has no `Order`
+type: `compare` returns an `Int`.
 
 These are build errors. If you genuinely want to panic on an unmatched case, pattern-match a wildcard:
 

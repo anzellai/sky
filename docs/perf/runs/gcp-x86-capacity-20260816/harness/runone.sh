@@ -7,7 +7,7 @@
 # an internal ~0.2 ms hop rather than the ~111 ms UK->us-central1 RTT that
 # every earlier remote run in this corpus carried in its latency columns.
 set -u
-BASE=/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/x86bench
+BASE=<scratch>/x86bench
 # The repo this file is committed in, not the worktree it was measured from: an
 # archived harness has to read as wired wherever it is checked out, and this
 # line named a sibling worktree that exists on exactly one machine. Gated by
@@ -32,7 +32,7 @@ TSV="$BASE/out/results.tsv"
 echo "=== $TAG ==="
 
 # ---- 1. bring the app up in this configuration, store ASSERTED -----------
-IDLE=$(with_timeout 300 gcloud compute ssh "$INST" --project settleby --zone us-central1-a \
+IDLE=$(with_timeout 300 gcloud compute ssh "$INST" --project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a \
    --command "FORUM_POSTS=$POSTS bash /tmp/remote_app.sh $CFG" 2>/dev/null | grep -E '^(IDLE|FAIL)')
 echo "$IDLE" >| "$OUT/idle.txt"
 case "$IDLE" in
@@ -45,7 +45,7 @@ ST=$(g store); IA=$(g app_rss_kb); IP_=$(g pg_pss_kb); MA=$(g mem_avail_kb)
 ELS=$(g elements); FS=$(g fsync); SB=$(g shared_buffers); MC=$(g max_connections)
 
 # ---- 2. PRECONDITION: this handler patches on every press -----------------
-if ! with_timeout 180 gcloud compute ssh skyperf-gen --project settleby --zone us-central1-a \
+if ! with_timeout 180 gcloud compute ssh skyperf-gen --project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a \
    --command "ulimit -n 65535; /opt/gen/skyliveload -url http://$TIP:8000 -remote-load -assume-yes -self-check -setup /opt/gen/forum-setup.json -hid-suffix .click -hid-context '>▲<'" \
    >| "$OUT/selfcheck.txt" 2>&1; then
   echo "  SELF-CHECK FAILED"; tail -20 "$OUT/selfcheck.txt"
@@ -54,12 +54,12 @@ fi
 
 # ---- 3. sampler on the target, then the load from the generator ----------
 SECS=$(( RAMP + HOLD + 40 ))
-with_timeout 90 gcloud compute ssh "$INST" --project settleby --zone us-central1-a \
+with_timeout 90 gcloud compute ssh "$INST" --project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a \
    --command "setsid bash /tmp/remote_sampler.sh $SECS /tmp/s.tsv </dev/null >/dev/null 2>&1 & echo started" >/dev/null 2>&1
 sleep 3
 
 GEN_RC=0
-with_timeout 900 gcloud compute ssh skyperf-gen --project settleby --zone us-central1-a \
+with_timeout 900 gcloud compute ssh skyperf-gen --project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a \
   --command "ulimit -n 65535; /opt/gen/skyliveload -url http://$TIP:8000 -remote-load -assume-yes \
      -sessions $N -duration ${HOLD}s -ramp ${RAMP}s -warmup ${WARM}s -think $THINK \
      -max-error-rate 1.0 -min-patch-rate 0.9 \
@@ -73,7 +73,7 @@ RC_LINE=$(grep -o 'GEN_RC=[0-9]*' "$OUT/load.txt" | head -1 | cut -d= -f2)
 
 sleep 6
 with_timeout 180 gcloud compute scp "$INST":/tmp/s.tsv "$OUT/sample.tsv" \
-   --project settleby --zone us-central1-a >/dev/null 2>&1
+   --project ${GCP_PROJECT:?set GCP_PROJECT} --zone us-central1-a >/dev/null 2>&1
 
 J="$OUT/load.json"
 jg() { grep -o "\"$1\": *[0-9.eE+-]*" "$J" 2>/dev/null | head -1 | sed 's/.*: *//'; }

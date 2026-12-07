@@ -19,9 +19,23 @@ type alias Model =
     , submitCategory : String
     , authEmail : String
     , authUsername : String
-    , authPassword : String
     , authError : String
     , notification : String
+    }
+
+-- The sign-in and sign-up forms submit typed records (the `onSubmit DoSignIn`
+-- pattern): the password is read from the control once, on submit, and never
+-- sits in the model. Its fields are Strings by the form contract ([E2010]);
+-- the handler wraps the password with Secret.fromString.
+type alias SignInForm =
+    { email : String
+    , password : String
+    }
+
+type alias SignUpForm =
+    { username : String
+    , email : String
+    , password : String
     }
 
 type Page
@@ -48,10 +62,7 @@ type Msg
     | UpdateDescription String
     | UpdateCategory String
     | SubmitIdea
-    | UpdateEmail String
-    | UpdateUsername String
-    | UpdatePassword String
-    | DoSignIn
-    | DoSignUp
+    | DoSignIn SignInForm
+    | DoSignUp SignUpForm
     | DoSignOut
     | Tick

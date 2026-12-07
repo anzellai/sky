@@ -271,6 +271,7 @@ func nativeScanCodeVia(t nativeShellTransport, formats []string, prompt string) 
 // ("unavailable:", the macOS desktop window), `web` shows it with the Web
 // Notification API.
 func nativeNotifyVia(t nativeShellTransport, web func() SkyResult[any, any], title, body string) SkyResult[any, any] {
+	StackGuard()
 	return nativeNotifyWith(t, nil, web, title, body)
 }
 

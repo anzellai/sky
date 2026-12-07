@@ -26,6 +26,22 @@
 -- sides must pass the same `prologue` (for example a protocol version);
 -- different prologues fail the handshake.
 --
+-- **Hybrid post-quantum mode (v0.33.0).** `initiatorHybrid` /
+-- `responderHybrid` speak `Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256` (or
+-- `_BLAKE2s`): the IK handshake with the "hfs" modifier of the Noise
+-- extension "KEM-based Hybrid Forward Secrecy for Noise" (revision 1), and
+-- X-Wing (`Std.Crypto.Kx.Hybrid`: ML-KEM-768 + X25519) as the KEM. The
+-- initiator sends a fresh X-Wing public key inside message 1, the responder
+-- encapsulates to it in message 2, and the X-Wing secret is mixed into the
+-- session keys. A recorded session then stays secret while X25519 OR
+-- ML-KEM-768 holds, also against a future quantum computer ("harvest now,
+-- decrypt later"). Authentication is still the X25519 static keys, so keys,
+-- `peer` and the rest of the API are the same. Both sides must choose hybrid
+-- mode and the same suite: a hybrid side and a classical side never complete
+-- a handshake (the first `readMessage` fails). The cost is size: message 1 is
+-- 1232 bytes longer and message 2 1136 bytes longer. The classical
+-- `initiator` / `responder` are unchanged, byte for byte.
+--
 -- **Every state value is single-use.** Each step returns the next
 -- `Handshake` or `Transport`; always continue from the value the last step
 -- returned. Using an older value again returns an `Err` — reusing one would
@@ -55,7 +71,10 @@ module Std.Crypto.Noise exposing
     , responder
     , initiatorWith
     , responderWith
+    , initiatorHybrid
+    , responderHybrid
     , protocolName
+    , hybridProtocolName
     , writeMessage
     , readMessage
     , isComplete
@@ -104,6 +123,19 @@ protocolName suite =
             "Noise_IK_25519_ChaChaPoly_BLAKE2s"
 
 
+-- | The Noise protocol name of the hybrid handshake on a suite:
+-- `hybridProtocolName Sha256 == "Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256"`.
+hybridProtocolName : Suite -> String
+hybridProtocolName suite =
+    case suite of
+
+        Sha256 ->
+            "Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256"
+
+        Blake2s ->
+            "Noise_IKhfs_25519+XWing_ChaChaPoly_BLAKE2s"
+
+
 -- | `initiator myStaticKey responderPublicKey prologue` — start a handshake
 -- as the side that sends the first message.
 initiator : Kx.SecretKey -> Kx.PublicKey -> String -> Task Error Handshake
@@ -132,6 +164,23 @@ responderWith suite =
     responderSuite_ (suiteName_ suite)
 
 
+-- | `initiatorHybrid suite myStaticKey responderPublicKey prologue` —
+-- [`initiatorWith`] in hybrid post-quantum mode (IKhfs with X-Wing, see the
+-- module notes). The responder must use [`responderHybrid`] with the same
+-- suite. Works in a Sky.Spa client with `App.withClientCrypto`.
+initiatorHybrid : Suite -> Kx.SecretKey -> Kx.PublicKey -> String -> Task Error Handshake
+initiatorHybrid suite =
+    initiatorHybrid_ (suiteName_ suite)
+
+
+-- | `responderHybrid suite myStaticKey prologue` — [`responderWith`] in
+-- hybrid post-quantum mode. It completes a handshake only with an
+-- [`initiatorHybrid`] on the same suite.
+responderHybrid : Suite -> Kx.SecretKey -> String -> Task Error Handshake
+responderHybrid suite =
+    responderHybrid_ (suiteName_ suite)
+
+
 -- The suite crosses into the runtime as its name, so the runtime never reads
 -- a constructor tag. Private.
 suiteName_ : Suite -> String
@@ -153,6 +202,16 @@ initiatorSuite_ =
 responderSuite_ : String -> Kx.SecretKey -> String -> Task Error Handshake
 responderSuite_ =
     Ffi.kernel "Noise_responderSuite"
+
+
+initiatorHybrid_ : String -> Kx.SecretKey -> Kx.PublicKey -> String -> Task Error Handshake
+initiatorHybrid_ =
+    Ffi.kernel "Noise_initiatorHybrid"
+
+
+responderHybrid_ : String -> Kx.SecretKey -> String -> Task Error Handshake
+responderHybrid_ =
+    Ffi.kernel "Noise_responderHybrid"
 
 
 -- | `writeMessage payload handshake` — the next handshake message to send

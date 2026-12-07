@@ -1,0 +1,37 @@
+# OSV-Scanner configuration (v0.33.0, P1a). scripts/ci/supply-chain.sh passes
+# it to osv-scanner, and govulncheck reads the same [[IgnoredVulns]] list (Go
+# advisories carry their GO- id in OSV), so one file holds every Go and OSV
+# exception.
+#
+# Each [[IgnoredVulns]] entry needs an `id`, a `reason` and an `effectiveUntil`
+# date. scripts/ci/advisory-expiry-check.sh fails an entry with no date or a
+# date that has passed, and the scanners stop honouring it on that date.
+#
+# [[IgnoredVulns]]
+# id = "GO-2026-0000"
+# effectiveUntil = 2027-01-31
+# reason = "why it does not reach Sky, and what removes it"
+
+# The Go standard library is scanned by govulncheck against the toolchain CI
+# really uses (setup-go with check-latest). OSV-Scanner can only read the
+# `go 1.26.0` line of a go.mod, which names the minimum version, not the
+# toolchain, so it would report every advisory fixed since 1.26.0.
+[[PackageOverrides]]
+name = "stdlib"
+ecosystem = "Go"
+ignore = true
+reason = "covered by govulncheck against the real toolchain; a go.mod `go` line is a minimum, not the toolchain"
+
+# The Std.Ai.Train Unsloth lock (runtime-go/rt/ai_train_assets/locks/). Both
+# packages come in through Unsloth and TRL; unsloth 2026.11.13 (the newest)
+# requires datasets < 5.0.0, which pins fsspec <= 2026.2.0. Removed when an
+# Unsloth release allows datasets >= 5.0.1 (scripts/ai/lock-toolchains.sh).
+[[IgnoredVulns]]
+id = "GHSA-379c-qx7v-6h59"
+effectiveUntil = 2027-01-31
+reason = "datasets 4.8.5 (PYSEC-2026-3716): path traversal in the folder-based builders' file_name metadata. The Sky driver never calls load_dataset or a folder builder: it reads the rows of a frozen Std.Ai.Dataset version that Sky wrote itself (driver/sky_rows.py). Fixed in 5.0.1, which unsloth 2026.11.13 excludes (datasets < 5.0.0)."
+
+[[IgnoredVulns]]
+id = "GHSA-27vj-qcqg-25rc"
+effectiveUntil = 2027-01-31
+reason = "fsspec 2026.2.0 (PYSEC-2026-4217): template injection in ReferenceFileSystem when it opens an attacker's references document. The Sky driver opens no reference:// file system and passes no URL to fsspec; the trainer reads local files Sky staged. Fixed in 2026.6.0, held back by datasets 4.8.5 (fsspec <= 2026.2.0)."

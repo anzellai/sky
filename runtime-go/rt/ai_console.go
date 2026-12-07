@@ -212,6 +212,7 @@ type AiConsoleResponse struct {
 // "failed"; slot is "" (every slot) or one slot's name. The newest call and
 // the newest eval run come first.
 func aiConsoleSnapshot(outcome, slot string) AiConsoleResponse {
+	StackGuard()
 	aiConsoleMu.Lock()
 	calls := append([]aiCallRecord(nil), aiCallRing...)
 	evals := append([]aiEvalRecord(nil), aiEvalRing...)
@@ -297,6 +298,7 @@ func aiConsoleSnapshot(outcome, slot string) AiConsoleResponse {
 
 // aiPercentile is the nearest-rank percentile of latencies (0 for none).
 func aiPercentile(xs []int64, p int) int64 {
+	StackGuard()
 	if len(xs) == 0 {
 		return 0
 	}
@@ -322,7 +324,7 @@ func HandleConsoleAI(w http.ResponseWriter, r *http.Request) {
 	resp := aiConsoleSnapshot(outcome, strings.TrimSpace(q.Get("slot")))
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(resp)
+	_ = json.NewEncoder(w).Encode(stackShallow(resp))
 }
 
 // aiConsoleModel is the model a slot's calls name, for the panel: the

@@ -164,6 +164,78 @@ Auto-generation gives *plumbing*, never *trust*. The generated server endpoint:
   reaches `Db`/secrets without passing through the authz combinator. The trust rule
   is author-declared and compiler-**required**, not prose.
 
+**The trust checks (v0.33.0, `rust/crates/project/src/spa_trust.rs`).** An
+app that builds for Sky.Live builds for `web:app` with no extra builder: no
+trust check fails the build. The backend checks each request at run time
+(§30), and what the build cannot check is a warning. The checks run in the
+split, over the facts the partition already derives (each server route's
+transitive effect families and its own read and write sets), so they cannot
+disagree with what goes on the wire.
+
+- **Authorisation (`[W1100]`).** A callable server arm (`POST /_rpc/<Msg>`)
+  that reaches a server effect with no `App.withGuard` builds with a warning.
+  A server effect is every family the split runs on the server (the
+  database, server files, a server secret, `Std.Auth`, server-side `Http`,
+  email, child processes, pub/sub, the cache, `Std.Sync`, jobs, crypto with a
+  server key, and a module the split does not know); the exemptions are a
+  short, reviewed list (`spa_trust::UNGUARDED_EFFECTS`). As on Sky.Live, the
+  backend runs the arm only for a Msg the page can send (§30): a server Msg
+  nothing builds is refused (`[W1106]`), and a Msg argument is checked
+  against what the view sends. Who may send it (a signed-in user, an admin)
+  is the app's own check, in the arm or in the guard.
+- **Values a server arm reads.** A model field only server code writes is a
+  signed value (§30). A client arm that computes a value a server arm reads
+  is promoted: it runs on the server on checked values. A value whose origin
+  the build cannot trace is accepted as sent (`[W1101]`). A field of the
+  session's identity type that only client code writes warns `[W1102]`.
+- **The session is trusted only when it is signed.** The split signs the
+  `App.withSession` field into the `sky_spa` cookie only when a server arm
+  writes it (a sign-in that reaches the database or `Std.Auth`). A declared
+  session no server arm writes warns `[W1104]`, and the backend reads it as a
+  value the client chose. `sky fuzz --target web:app --forge`
+  (`docs/tooling/testing.md`) checks the built backend against the report.
+- **`App.withPublicRpc` and `App.withClientInput`** were the v0.33.0
+  pre-release lists that silenced the two former build errors. They are
+  deprecated no-ops (`[W1105]`).
+
+A hand-written `Spa.app` entry cannot declare a guard (its backend runs
+none): it gets one warning that asks for `App.app`.
+
+**The trust report.** Every split writes `sky-out/spa-trust.txt` in the app's
+project (beside the build output, also for a `--target web:app` build staged
+under `.skyapp/`): the guard and what it reads, the session field, the two
+lists, and per callable Msg who may call it, what it reaches, the client model
+fields it reads, its Msg arguments and the fields it answers with; then every
+model field, marked session, server-written or client only. The report ends
+with the input class of every model field a server arm reads and of every
+Msg argument: Free (raw input, the URL, or every literal of the type),
+Signed (written by server code, or a server value stored as is), Carried
+(client arms only copy or rearrange server values), Promoted (a client arm
+computes it, so that arm would become a hold arm) or Unchecked (the origin
+cannot be traced, or a client effect wrote it), each with the reason, the
+arms that would become hold arms, and an estimate of the tag and witness
+bytes. `sky-out/spa-trust.json` holds the same facts for tools. The classes
+are measured only: no build fails on them yet. Every model field
+reaches the browser (the server-rendered seed, the saved model and the RPC
+answers). Data that must never leave the server goes into session state
+(`App.withSessionState`, [session-state.md](session-state.md), v0.33.0): the
+report names the state type and its store, and says for each callable Msg
+whether it reads or writes the state.
+
+**Session state (v0.33.0).** `Session.get` / `Session.update` are server
+effects, so an arm that calls them is a server arm. The state type never
+crosses the wire: the checker refuses it in the model, in a `Msg` payload and in
+a topic (`[E2020]`), and the split's codec resolver refuses it on every wire
+type (one never-on-wire set with the device keys of
+`App.withClientCrypto`). Client code (`view`, `subscriptions`, a client arm)
+that reaches `Session` is a build error naming the definition. A `Secret` or a
+crypto key in the model of a server-rendered client app (other than a device
+key) is a build error whose fix is session state. Session state is not an authorisation effect (it is not in the guarded
+set): a caller reaches only its own session's record. The report warns about a
+model field only server arms write and no client code reads (a candidate for
+session state), and about an arm that changes the signed session and writes
+the state in the same step.
+
 Sky's typed secrets (`Auth.signToken` takes `String`, never `any`), `Std.Auth`,
 and the prod gate carry over unchanged.
 
@@ -191,7 +263,9 @@ and the prod gate carry over unchanged.
 | Generate the server-effect RPC + `data` delta? | ✅ mechanical **given the dialect** |
 | Effect interleaving (inline `Task.run`)? | ⚠️ needs CPS transform — **avoided by Rule 2** |
 | Reconcile concurrent/optimistic `data` writes? | ⚠️ needs per-field versioning design (§8) |
-| Enforce untrusted-client authz? | ⚠️ author-declared + required compile gate (§7) |
+| Enforce untrusted-client authz? | ✅ checked at run time, no build fails on it; authority is `withGuard` or the arm, as on Sky.Live (§30, v0.33.0) |
+| Forgeable server-written fields in a request? | ✅ signed values, membership witnesses, promoted arms and refused unsent Msgs, all at run time (§30, v0.33.0) |
+| Server-only data (never shipped)? | ✅ session state (`App.withSessionState`, v0.33.0); every model field still reaches the browser (§7) |
 
 ## 10. Staging — this is v2; v1 is forward-compatible
 
@@ -1150,7 +1224,12 @@ Sky.Live in Chromium and WebKit. The contract is documented for app authors in
 **Retry without a second effect.** Each request carries `?rid=<id>`; a retry
 re-sends the same id. The backend answers a repeated id from the response it
 already produced (`spa_rpc_dedupe.go`: bounded cache, keyed by the session cookie + path
-+ id), so a request whose response was lost is never run twice. A network
++ id), so a request whose response was lost is never run twice. A request with
+no session cookie (a guest's call) is keyed by the page's RPC key instead: the
+`X-Sky-Rpc-Key` header, 128 random bits the page draws once and never puts in
+the URL. Its answer can carry a newly minted `Set-Cookie`, and the key ties a
+replay to the page it was minted for. A cookieless request without a
+well-formed key is not cached. A network
 failure keeps the RPC in flight (a hold RPC keeps later Msgs waiting) and is
 reported to the app at once; the Retry overlay re-runs every failed perform in
 failure order (`spaRetryQueue`).
@@ -1291,6 +1370,19 @@ command that reaches server-only bindings runs through the init RPC (§20).
 **`update` without `case msg of`.** A wholly pure `update` with no `case` runs in
 the client as written. One that reaches a server effect fails with a message
 naming the change (write `update msg model = case msg of …`).
+
+**Session state in RPCs (v0.33.0).** With `App.withSessionState` the backend
+runs every RPC, the init RPC, the sign-out route, every server-rendered page
+and every `App.api` handler inside the request's session state scope
+(`Spa_sessionStateScope`). Without the builder the backend is byte for byte
+what it was. An arm that uses session state follows the rules above unchanged:
+no new hold rule, and its model write needs the answer like any server arm. A
+retried request id that carries the session cookie is answered from the dedupe
+cache, so `Session.update` runs once. During the SSR settle `Session.get` runs and `Session.update` is
+suppressed (a GET never writes), so that command runs once on the client. The
+scope verifies the cookie only at the first `Session` call, reads the store at
+most once per request and writes once per `update`. See
+[session-state.md](session-state.md).
 
 ## 21. RPC and push security
 
@@ -1641,8 +1733,10 @@ Tests: the fixtures `spa-path-dep-record` (with its `lib/` package),
 ## 25. Sign-out ends the signed session (v0.27.0)
 
 The split backend keeps no session object. It signs the session projection
-(the model fields of type `Session` / `Maybe Session` that a server branch
-writes) into the httpOnly `sky_spa` cookie (named `sky_sid` before v0.27.0,
+(the model field `App.withSession` names, else the fields declared `Session`
+/ `Maybe Session`, that a server branch writes; v0.33.0 finds them by
+declaration, see [overview.md](overview.md), "Client persistence and
+identity") into the httpOnly `sky_spa` cookie (named `sky_sid` before v0.27.0,
 which it shared with Sky.Live; see "The cookie and old sessions" below), and
 verifies that cookie on every
 RPC, SSR render, console check and `/_sky/sub` request (§21). Before v0.27.0
@@ -1698,8 +1792,7 @@ still keep them; settings belong in code.
 **The boot log names the store, or says there is none.** A backend with a
 signed session opens the store at boot and logs
 `[sky.spa] session store (sign-out records): postgres (…)`. A backend with no
-signed session (no server branch writes a `Session` / `Maybe Session` model
-field) keeps no server-side session at all: the model lives in the browser. It
+signed session (no server branch writes a session field) keeps no server-side session at all: the model lives in the browser. It
 opens no store and logs `[sky.spa] session store: none.` When a store is
 configured, the line names it and says which of three places set it:
 
@@ -1744,7 +1837,8 @@ cookie and the token end together; before v0.29.0 the cookie had no Max-Age and
 a browser that clears session cookies on quit dropped a valid sign-in. The
 lifetime is 30 days. `App.withSessionLifetime <seconds>` sets it in code (the
 build carries it into the backend's boot task), and `SKY_SPA_SESSION_LIFETIME`
-(a Go duration such as `336h`, or whole seconds) overrides both. The sign-out
+(a Go duration such as `336h`, or whole seconds) may only shorten it (since
+v0.33.0, a longer value is logged and ignored). The sign-out
 and legacy-clear writes keep `Max-Age=0`.
 
 **The signing key.** A key minted in development is stored as
@@ -1778,6 +1872,20 @@ in-memory fallback with a warning.
 **Cost.** One store read per verified request (a primary-key lookup on sqlite
 or postgres, a `GET` on redis). A request with no session cookie reads
 nothing.
+
+**Session state ends with the session (v0.33.0).** An app with
+`App.withSessionState` keeps one state record per session id in the same store
+(table `sky_session_state` on sqlite and postgres, hash `sky:state:<sid>` on
+redis). Sign-out writes the ended alias first, then deletes the record. The
+store's read and first write both refuse an ended id, so a copy of the cookie
+taken before sign-out cannot read or recreate it (that request starts a new
+anonymous session). A change of signed identity deletes the old id's record.
+A visitor with no cookie gets an anonymous `sky_spa` (an id, no claims) at the
+first `Session.update` or on the first page, sent with `Cache-Control: private,
+no-store`. In production, an explicit `memory` store together with a shared
+`SKY_SPA_SESSION_SECRET` (several replicas) refuses to start, because each
+replica would keep its own state. A single `sqlite` instance is accepted. See
+[session-state.md](session-state.md).
 
 Tests: the Go unit tests in `runtime-go/rt/spa_session_revocation_test.go`
 (sign-out refuses the copied cookie, the id is kept for the same projection and
@@ -2065,3 +2173,372 @@ legs and sends a server branch to the split backend;
 form); the `project` tests
 `two_wire_records_with_one_name_split_with_one_codec_each` and
 `one_module_under_several_aliases_splits_through_generated_aliases`.
+
+### 29.1 Every payload field has a default (v0.33.0)
+
+A record that crosses the wire with no `Codec` binding gets a `Codec.auto`
+codec, and `Codec.auto` needs a blank value of the record (`blank<N>_`). The
+split writes one default for each field, from the field's declared type:
+
+| Field type | Default |
+|---|---|
+| `String`, `Int`, `Float`, `Bool`, `Char`, `()` | `""`, `0`, `0.0`, `False`, `' '`, `()` |
+| `List a`, `Maybe a`, `Dict k v`, `Set a` | `[]`, `Nothing`, `Dict.empty`, `Set.empty` |
+| a tuple | a tuple of the defaults of its elements |
+| a record alias, a field of an anonymous record type | a record of the defaults of its fields |
+| a union | its first constructor with no arguments, else its first constructor whose arguments all have a default, applied to them |
+| an alias (`type alias Count = Int`) | the default of the type the alias stands for, through every alias and module |
+
+Before v0.33.0 a field of an alias of `Int`, a `Dict` field and a `Set` field
+had no default ("no synthesisable default"). A follow-up Msg whose payload
+record held one had no wire codec: it ran on the server inside the RPC that
+sent it, or, when the split could not read the command, the backend dropped
+it.
+
+A `Set` field crosses because `Codec.auto` now reads a Set back. A Set is
+`any` in the generated Go, so the field's `sky:` tag names the element
+(`rt.SkySet[string]`), and the reader reads each element by it. The same tag
+lets a `Set` model field round-trip the first-paint embed, so the build no
+longer warns about one. A union payload of an alias type (`Rect Count Item`,
+`type alias Count = Int`) now has the Go type of the alias body (`int`), as a
+record field of an alias type has. It was `any`, and `Codec.auto` could not
+read the variant back.
+
+A field with no default that `Codec.auto` can write and read back is still
+refused, and the error names the field, its type and the fix (a `Codec <T>`
+binding for the record): a function, a type parameter, an opaque type and an
+`Array` (the encodable check refuses it).
+
+Tests: the fixture `spa-followup-payload-defaults`, driven by the
+`spa_split_flow.rs` test
+`a_follow_up_payload_of_int_aliases_and_a_dict_crosses_to_the_client`, which
+builds both legs and reads each follow-up and its fields from the RPC answers
+(a `Set` field and union payloads of alias types among them).
+
+
+## 30. Signed values: the server checks what it sent you (v0.33.0)
+
+Before v0.33.0 a server arm trusted any value the request carried. A client
+could send `{"plan":"Pro"}` to an `Export` arm that checks `model.plan ==
+Pro`, or `Delete 4242` for a note the view never showed it. Sky.Live never had
+that hole: the server holds the model and runs only the handlers it rendered.
+The checks of this section give a `web:app` build the same property at run
+time, with no builder.
+
+**What the server trusts.** A server arm reads three kinds of value from a
+request:
+
+- **What the server sent you.** A model field that only server code writes,
+  or that a client arm fills with a server value as is (a follow-up, the init
+  RPC's Msgs, a task's result). The server tags each such value when it sends
+  it, and refuses the value when the tag does not match. These are the
+  *signed* values.
+- **What you typed.** Raw input (`onInput`, a form, the URL). Any value is
+  possible on Sky.Live too, so the server treats it as untrusted input, and
+  the arm (or the guard) checks it.
+- **What the server computes again.** Data the arm reads from the database,
+  `Std.Session` or the signed session cookie. It never comes from the
+  request.
+
+**Which fields are signed.** The trust report's classifier
+(`rust/crates/project/src/spa_trust.rs`, `classify`) marks a field `Signed`
+when every writer is server code or a client arm that stores a server value
+as is. The split enforces such a field when the server can tag every value
+the client can come to hold in it (`rust/crates/project/src/spa_signed.rs`):
+
+- a value a server arm writes rides the answer's write set;
+- a value `init` gives, or the server render settles, rides the page seed;
+- a value a client arm stores from a follow-up, an init RPC Msg or a task
+  result is tagged in that answer, when the arm has the exact shape
+  `Ctor pat -> ( { model | f = x, … }, cmd )` with `x` a name its pattern
+  binds (the server evaluates the same pattern on the Msg it sends);
+- a server-internal continuation writes the answer's write set;
+- a value a client arm stores from a Msg a topic push builds is tagged in the
+  push frame (P3, below), with the same arm shape;
+- an arm of an `update` in another module is tagged when the entry module
+  imports the Msg constructors its pattern names (`import Types exposing
+  (Msg(..))`) (P3).
+
+Any other writer (a `withRequest` continuation, a client effect, an arm of
+another shape) leaves the field unenforced in this release. `sky-out/spa-trust.txt` ends with the
+section "Signed values", which names each enforced field with its source id,
+and each signed field that is not enforced with the reason.
+
+**The tag.** HMAC-SHA256, truncated to 16 bytes, over ("sky-spa-tag/1", the
+build id, the signed session id or nothing, the page id, the source id, the
+version, the value's root). The root is SHA-256 over the value's `Codec.auto`
+text in canonical form (object keys sorted): a list is a Merkle tree
+(RFC 6962: leaf `H(0x00 || element)`, node `H(0x01 || left || right)`, empty
+`H(0x02)`), any other value `H(0x03 || bytes)`. The same hash code runs in the
+backend and in the wasm client (`runtime-go/rt/spa_tags.go`). The keys come
+from the Sky.Spa session secret by HKDF (`sky-spa/tag/v1`, `sky-spa/page/v1`):
+there is no new setting, and replicas that share `SKY_SPA_SESSION_SECRET`
+share the keys. The build id covers the wire hash and the source table, so a
+deploy that changes either makes an open page load again once.
+
+**The page token.** The server mints one per page in the server-rendered
+document (`<meta name="sky-page">`, with the first paint's tags in
+`<meta name="sky-tags">`). A page with no server render takes them from the
+shell the backend serves at `/` (the tags of `init`'s values), or from the
+answer to its init RPC. Every answer reissues it (`X-Sky-Page`). It lives 24 hours.
+The client keeps the token and the tags in memory only and sends them on every
+`/_rpc/` request (`X-Sky-Page`, `X-Sky-Tags`). Two tabs are two pages. A
+route gets only the tags of the sources its handler checks: the page carries a
+per-route table (`<meta name="sky-tag-routes" content="Save=1.3;Ping=">`, in
+the server render and in the static `index.html`), and a route the table does
+not name gets every tag. A route that checks every signed source (a
+whole-model arm) is left out of the table, so the table grows with the routes
+that check only some sources, not with routes times sources.
+
+**The version record.** The server keeps, per (signed session, page), the
+current version and root prefix of each signed source
+(`runtime-go/rt/spa_version_record.go`), in the session store the app already
+has (memory, sqlite, postgres, redis). The record is created by the first RPC
+that changes a signed value, never by a GET, and lives 24 hours after its last
+write, never past the session's expiry. For an app with a signed session the
+load reads the sign-out record in the same round trip. An app with no session
+uses the configured session store, else process memory: a replica that holds
+no record then accepts any version the page was sent.
+
+**Per request.** The handler checks, before the guard and the model overlay:
+
+| What the request carries | Answer |
+|---|---|
+| no page token, a forged one, one from another session, or one older than 24 hours | 409, `X-Sky-Status: reload`: the page loads again |
+| the session was signed out | 409 reload: the page's tags died with the session |
+| a signed value under its own tag, at the current version (or an older tag of the current value) | passes |
+| a value the server did not send, a tag moved to another field, a tag from another page or session | 400 `spa_forge`, logged as `spa.forge` with the route and the source, never the value |
+| a value the server has since replaced | 409 `spa_stale`, no values in the answer |
+| `init`'s value with no tag, on a page that never changed that source | passes |
+
+An answer that signs the visitor in or out, or into another account, carries
+`X-Sky-Status: reseed`: the client applies the answer and loads the page again,
+because every tag of the page is bound to the old session.
+
+**On a full load** the new page's tags are for the seed's values, and the
+seed holds `init`'s value for a field only a server arm fills (a basket). A
+Sky.Live page keeps such a value: the server holds the model. A `web:app` page
+keeps it too, through one check (`runtime-go/rt/spa_trust_carry.go`):
+
+- The client stores the token of the page that saved the model
+  (`localStorage`, key `sky:spa-page`), beside the saved model.
+- At boot, when a stored signed value differs from the seed's, the client
+  sends one request before the first render (`POST /_rpc/__spaCarry`, with
+  the new page's token and tags): `{"page": <old token>, "values": {...},
+  "carry": [<field>, ...]}`. `values` holds every signed field as the saved
+  model writes it, and `carry` names the ones whose stored value differs. The
+  server render lists the signed fields in `<meta name="sky-signed">`. A field
+  the server settled for this page (`data-sky-seed-fields`) and a session
+  field always take the seed, and are never in `carry`.
+- The backend lays `values` over `init`'s model and decodes it with the
+  model's own codec (`spaCarryRoots_`), so each value's root is computed as
+  every root of a signed value is, whatever the saved model's spelling (an
+  enum is a name in a record and an index alone). It reads the model through
+  the kernels the client's saved model uses (`Spa_modelToJson` /
+  `Spa_modelFromJson`, `Codec.auto` of the model byte for byte), with the
+  device-held keys cleared, so a `withClientCrypto` model, whose key field
+  `Codec.auto` refuses, builds too. It carries a value only
+  when the old token verifies for the request's own signed session (or no
+  session), the old page's version record holds the source with the value's
+  root as its current root, and the new page never changed the source. It
+  then writes the value to the new page as a server arm would (a new version
+  and a tag), so the next full load carries it again from this page, and the
+  seed's tag of that source becomes stale. The route exists when the entry
+  names the model's type (an annotated `view` / `update`, or a `type alias
+  Model`), as the first paint's encoder does.
+- Any other value takes the seed: one the visitor edited in storage, one the
+  server has since replaced, one from another session, or one whose old record
+  is gone (a record expires 24 hours after its last write; an app with no
+  session store keeps it per process). The refusal is logged as
+  `spa.carry.refused` with the source, never the value. The answer is always
+  200 with the fields carried (`{"carried": [...]}`) and never asks for a
+  reload, so a page cannot loop on it.
+
+Two tabs share the saved model and the stored token: a full load carries
+from the tab that saved last, and a value that does not match that page's
+record takes the seed. A deploy that changes the build id makes old tokens
+invalid, so the first full load after it takes the seed. Tests:
+`runtime-go/rt/spa_trust_carry_test.go` (the value survives two full loads, a
+tampered, replaced or other session's value is not carried and the next RPC
+that sends it is refused), `signed_values_are_enforced_at_run_time` in
+`rust/crates/sky/tests/spa_signed_flow.rs` (the generated route over HTTP: an
+enum and a string carried, an edited string refused with 400 on the next RPC)
+and `scripts/spa-reload-verify.mjs` (R2a, Chromium).
+
+**Cost (measured, `runtime-go/rt/spa_trust_test.go` and
+`spa_trust_bench_test.go`).** `BenchmarkSpaTrustRPC5` (one RPC with 5 signed
+values in and 5 out, no request id, memory store): about 18 µs of added CPU
+(the roots of the 5 values included, the `Codec.auto` encode not). An answer
+carries 221 bytes of headers for 5 signed values (134 bytes of tags, the rest
+the page token and the header names); the request at most 356 bytes, since the
+client sends the last 3 tags of each source the route checks, and no tag of a
+source it does not check. `BenchmarkSpaTrustRPC_P3` (5 signed values in, 5
+out, a membership witness into a 1,000-row signed list, and the request id
+claimed and committed: one record read and two compare-and-swaps): about
+33 µs on the memory store and about 95 µs on SQLite (the two writes are most
+of it), 134 bytes of answer tags, 890 bytes of trust data in the request. The
+context the three kernels of one RPC pass on is a compact text with the
+record body as raw bytes, and the tag MAC reuses a keyed HMAC from a pool.
+
+**Carried values: membership witnesses (P2).** A Msg argument the view
+copies out of an element of a signed list (`Delete note.id` for each `note`
+of `model.notes`, through helpers, `List.map`, `filter`, `sortBy`, `take`) is
+carried. The provenance pass records the argument's path (`notes`, `*`,
+`id`). When every place that builds the Msg is in the view or the
+subscriptions and copies the argument at that one path, the client sends a
+witness with the RPC: the element (canonical JSON) and its RFC 6962 audit path
+(`runtime-go/rt/spa_witness.go`; the generated client names it in the RPC
+URL's fragment, and the fetch moves it into the body's first key,
+`spaWit_`). The server checks the argument is the element's value at the
+path, folds the leaf up the audit path to a root, and checks that root's tag
+as it checks any signed value. An id in no element the server sent, a forged
+element, a forged path or a missing witness is `400`. The server keeps no copy
+of the list. Cost (`BenchmarkSpaWitness_1000Rows`): a witness for one row of
+1,000 is about 505 bytes, about 3 µs to check on the server and about 1.1 ms to
+build in the client (native; the wasm client is slower).
+
+**Literal sets (P2).** A Msg argument the view builds only from some of its
+type's literals (`Pick Home` and `Pick Help`, of `Home | Help | Admin`) is
+limited to those literals: the backend refuses any other value (`400`,
+logged as `spa.literal` with the route, never the value) before the guard and
+`update` run. A literal the generated backend cannot name (a
+constructor of a type another module declares, a `Float`) leaves the argument
+unchecked, with `[W1101]`.
+
+**Unsent Msgs (P2).** A server Msg no expression in the app builds (in the
+view, a subscription, a hook, `init`, an arm or a helper) is never sent by the
+page. Its route answers `400` (`spa_unsent`, logged as `spa.unsent` with the
+route) and runs no arm (`[W1106]`).
+
+**Promoted arms (P2).** A client arm that computes a value a server arm reads
+(`count + 1`, a literal picked from a server answer as in `if p == "pro" then
+Pro else Basic`, a partial literal set) would let a client send any value. The
+split runs such an arm on the server instead, as Sky.Live runs it: it becomes
+a hold arm, the field it writes is written only by server code and is a
+signed value. The promotion is a fixpoint (a promoted arm's own reads are
+server reads), and the trust report lists each promoted arm. An arm that
+reaches a client effect (`Std.Native`) stays in the client, and its value is
+accepted as sent.
+
+Only a field server code reads promotes an arm: a server arm's read set, the
+guard, or the list a membership witness checks. An arm that hands the whole
+model to an app helper reads only the fields the helper names, unless the
+model reaches a function outside the app. A result arm that writes a literal
+or a computed value only the view shows (`busy = False`, `notice = "failed"`)
+stays in the client, and an arm whose Msg nothing in the app builds is never
+promoted. A server arm whose Msg nothing in the app builds is refused with 400
+before it runs, so its reads promote nothing. A write to the signed session is never trusted (the backend takes the
+session from the cookie), so it promotes nothing. `sky doc --diagram` and the
+differential fuzzer read the same promotions as the build.
+
+**At most once (P3).** An RPC whose answer changes a signed value runs its
+arm's effect at most once for its request id (`?rid=`, which a client retry
+reuses), on every replica that shares the session store. After the guard and
+before `update`, the handler claims the id in the page's version record (one
+compare-and-swap); the answer's commit (the same compare-and-swap that bumps
+the versions) turns it into a done id with the answer it gave. A request whose
+id the record holds runs nothing:
+
+| The id in the record | Answer |
+|---|---|
+| done, with its answer kept | the same answer again, with `X-Sky-Rpc-Replayed: 1` |
+| done, its answer not kept | 409 `spa_done`, `X-Sky-Status: reload`: the page loads again and reads the current state |
+| pending, claimed less than 2 minutes ago | 503 `spa_running` with `Retry-After: 1`: the client tries again |
+| pending for 2 minutes or more | 409 reload: the first run may have run its effect, so it never runs again |
+
+The check comes before the value checks, so a retry is not refused as stale
+for the first run's own writes. A record keeps the last 4 done ids and at
+most 4 pending ones (a fifth gets 503). An answer is kept only when it is at
+most 4 KiB and sets no cookie (a sign-in answer is never stored): any other
+done id makes a retry reload. The record body stays within 24 KiB: kept
+answers are dropped, oldest first. An RPC that changes no signed value claims
+nothing: the process replay cache (`spa_rpc_dedupe.go`) is its only guard, as
+before. An app with no session store keeps the record in process memory, so
+its guarantee holds per replica. Tests: `runtime-go/rt/spa_trust_rid_test.go`
+and `spa_replica_test.go` (two backend processes on one PostgreSQL, redis or
+SQLite store: a tag one replica issued passes on the other, a retry on the
+other runs no effect, a replaced value is stale there, and a sign-out on one
+is refused on the other).
+
+**Bounds (P3).** Every part of a request the check reads is bounded
+(`runtime-go/rt/spa_caps.go`). A request over a bound is refused before any
+hash, with no values, and the bound is logged as `spa.cap` (once, then at
+most once a minute with a count):
+
+| Bound | Limit | Answer |
+|---|---|---|
+| tags in `X-Sky-Tags` | 512 | 400 `spa_cap` |
+| bytes of `X-Sky-Tags` | 24 KiB | 413 `spa_cap` |
+| bytes of `X-Sky-Page` | 256 | 400 `spa_cap` |
+| a witness: text, element, audit path | 64 KiB, 32 KiB, 40 levels | 413 `spa_cap` |
+
+The stores are bounded too. A signed session keeps at most 64 version
+records: a new page past it drops the session's least recently written
+records (an old page whose record is gone loads again on its next change). A
+process keeps at most 100,000 records in memory, and at most 8,192 sign-out
+notes (the one-second note that lets the session check reuse the record
+read).
+
+**Ticks (P3).** A server Msg that only a `Sub.every` / `Sub.everyWithTime`
+tick builds (in the view and the subscriptions, nowhere else) reaches the
+server once per interval from an honest page. The backend checks two things
+before the Msg runs (`runtime-go/rt/spa_tick_server.go`):
+
+- **Spacing.** A second such Msg from one page sooner than half the smallest
+  literal interval (50 ms when an interval is not a literal) gets 429 with
+  `Retry-After` and no values, logged as `spa.cap` (`tick-spacing`). A retry
+  of the accepted request (the same `rid`) passes. The page is named by its
+  page token, else its RPC key, else the client address. The state is in
+  memory, per process, at most two generations of 16,384 keys.
+- **The clock.** A Msg argument that is the tick time as is
+  (`Sub.everyWithTime 1000 Poll`, `\t -> Poll t`) is the server's clock on
+  the server (`Spa_trustClock`, the test clock under `sky test`). The value
+  the client sent is ignored. A time the client computes from the tick
+  (`t // 1000`) is not replaced.
+
+A Msg a button or an arm also builds is not limited: a click never waits for
+a tick. The trust report lists each tick Msg under "Server Msgs only a tick
+sends", with its spacing and the arguments the server clock fills. A model
+field a client arm fills from a tick time is still the client's clock
+(`[W1101]`).
+
+**Pushed values (P3).** A topic push (`Cmd.publish` in a server arm,
+`Sub.subscribeTopic` in the client) reaches the page over `GET /_sky/sub`.
+When a client arm stores a signed value from the pushed Msg, the stream tags
+it: for each frame the backend builds the Msg the client will build (the
+toMsg of the app's own `subscriptions` leaf for the topic, on the payload as
+the browser decodes it), runs the generated follow-up tag function on it, and
+sends the tags in the frame's `id:` line (`runtime-go/rt/spa_push.go`,
+`Spa_streamTopicSigned`). The client adds them to the page's tags. A push tag
+is bound to the signed session (or to no session), not to a page, because the
+stream carries no page token, and it has the push version: the check accepts
+it with no version check. So a value the server pushed to the session passes
+on every page of it, also after a later write (a page can send an older
+pushed value back), and a value the server never pushed is refused (400).
+Cost: one root and one MAC per pushed frame per subscriber. Tests:
+`a_pushed_value_is_tagged_in_its_frame` in `spa_signed_flow.rs` (fixture
+`spa-push-counter`), `runtime-go/rt/spa_push_tags_test.go`, and
+`scripts/spa-push-verify.mjs` (two pages in Chromium and WebKit: the page that
+got the count from a push sends it back with the push tag, and is not
+refused).
+
+**What it does not do yet.** A value a client effect produces (a follow-up
+of a client perform) is not tagged (`[W1108]` / `[W1101]`): the server never
+sees it, so it cannot vouch for it. A server Msg the view builds only for
+some users (an admin button) is not refused for others: the arm or the guard
+checks the caller, as on Sky.Live. Tags give integrity, not confidentiality:
+a signed value is still sent to the browser. An id from the URL or the
+database still needs an ownership check in the arm, as on Sky.Live.
+
+Tests: `runtime-go/rt/spa_tags_test.go` (vectors, the Merkle shape, the MAC
+binds every input, a fuzzed scanner held equal to an `encoding/json`
+reference), `noisewasm/tags_js_test.go` (the wasm build computes the same
+roots), `spa_version_record_test.go` (the record on memory, sqlite, redis and
+a real PostgreSQL), `spa_trust_test.go` (each attack and each honest path),
+`rust/crates/sky/tests/spa_signed_flow.rs` (the attack-2 app built for
+`web:app` and driven over HTTP, and `sky fuzz --forge` over it),
+`scripts/spa-signed-verify.mjs`, `scripts/spa-idor-verify.mjs` (the wasm
+client's witness: an own Delete passes, another user's id is refused) and
+`scripts/spa-wire-verify.mjs` (the wasm client in Chromium and WebKit), and the `spa-forge` harness gate with its
+falsifiers `spa-forge.tag-mac-ignored`, `spa-forge.witness-ignored`,
+`spa-forge.unsent-msg-allowed` and `spa-forge.literal-set-ignored`.

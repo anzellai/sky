@@ -1,0 +1,54 @@
+-- gate: accept
+-- pairs: reject/corpus/case_cons_only.sky
+--
+-- `Just _` with `Nothing`, a list matched with `[]`, `[ x ]` and
+-- `x :: y :: rest`, and a nested tuple of `Maybe`s: all exhaustive.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+some : Maybe Int -> String
+some m =
+    case m of
+
+        Just _ ->
+            "some"
+
+        Nothing ->
+            "none"
+
+
+count : List Int -> String
+count xs =
+    case xs of
+
+        [] ->
+            "none"
+
+        [ _ ] ->
+            "one"
+
+        _ :: _ :: _ ->
+            "many"
+
+
+pair : ( Maybe Int, Maybe Int ) -> Int
+pair p =
+    case p of
+
+        ( Just a, Just b ) ->
+            a + b
+
+        ( Just a, Nothing ) ->
+            a
+
+        ( Nothing, _ ) ->
+            0
+
+
+main =
+    println
+        (some (Just 1) ++ count [ 1 ]
+            ++ String.fromInt (pair ( Nothing, Just 2 )))

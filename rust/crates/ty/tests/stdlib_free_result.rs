@@ -596,7 +596,7 @@ fn scroll_phantom_contract_rejects_general_free_results_and_inputs() {
     }
 }
 
-// ---- Auth.verifyToken : Secret -> String -> Result Error Json.Value ---------
+// ---- Auth.verifyToken : Secret -> Secret -> Result Error Json.Value ---------
 
 fn load_stdlib_db() -> hir::SourceDb {
     let mut files = Vec::new();
@@ -642,7 +642,7 @@ fn verify_token_claims_can_no_longer_be_cast_at_the_call_site() {
     // The old cast: the caller chose the claims type. Now a type error that
     // says what changed, with the decoder form and the migration anchor.
     let main = format!(
-        "{AUTH_HEAD}verify : Secret -> String -> Result Error (Dict String String)\n\
+        "{AUTH_HEAD}verify : Secret -> Secret -> Result Error (Dict String String)\n\
          verify s t =\n    Auth.verifyToken s t\n\n\
          main =\n    println \"x\"\n"
     );
@@ -663,9 +663,9 @@ fn verify_token_claims_can_no_longer_be_cast_at_the_call_site() {
 fn verify_token_claims_read_through_a_decoder_check_clean() {
     // The accepted twin: the claims are a Value, read with a decoder.
     let main = format!(
-        "{AUTH_HEAD}verify : Secret -> String -> Result Error Value\n\
+        "{AUTH_HEAD}verify : Secret -> Secret -> Result Error Value\n\
          verify s t =\n    Auth.verifyToken s t\n\n\
-         subject : Secret -> String -> Result Error String\n\
+         subject : Secret -> Secret -> Result Error String\n\
          subject s t =\n    Auth.verifyToken s t\n        |> Result.andThen (Decode.decodeValue (Decode.field \"sub\" Decode.string))\n\n\
          main =\n    println \"x\"\n"
     );

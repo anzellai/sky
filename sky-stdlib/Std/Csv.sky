@@ -17,6 +17,7 @@ module Std.Csv exposing
     , parse
     , parseWithDelimiter
     , encode
+    , encodeSafe
     , encodeWithDelimiter
     , parseStreamFromFile
     )
@@ -80,6 +81,18 @@ parseWithDelimiter =
 encode : Csv -> String
 encode =
     Ffi.kernel "Csv_encode"
+
+
+-- | `encodeSafe csv` — `encode` for a file a person opens in a spreadsheet.
+-- A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is
+-- written with a `'` in front, so Excel, LibreOffice and Google Sheets show
+-- it as text and never run it as a formula (CSV injection, OWASP). The
+-- header is treated the same way. Use it for every export that holds text a
+-- user typed. A negative number such as `-5` is written as `'-5`: write
+-- numbers you want to stay numeric with `encode`.
+encodeSafe : Csv -> String
+encodeSafe =
+    Ffi.kernel "Csv_encodeSafe"
 
 
 -- | `encodeWithDelimiter delim csv` — like `encode` but with a

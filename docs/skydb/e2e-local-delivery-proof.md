@@ -7,7 +7,7 @@ assertion below taken from the running system, not from build logs.
 
 **Harness:** `scripts/skydb/e2e-local-delivery.sh` (committed with this
 document; it reproduces everything below from a built bundle in one
-invocation). Run on macOS 26.5.2 / arm64, branch `feat/embedded-postgres`,
+invocation). Run on a developer workstation (macOS, arm64), branch `feat/embedded-postgres`,
 base `82a5add2`.
 
 ## Why a local bundle proves the delivery path
@@ -107,7 +107,7 @@ still start a cluster and look green. The embedded branch is proven by:
   fetch sites, but the hop count, asset naming under `softprops`, and the
   redirect behaviour are unexercised.
 - The **other three platforms** (linux-amd64, linux-arm64, darwin-amd64):
-  this Mac cannot build them; their relocation arms (`patchelf`,
+  a darwin-arm64 workstation cannot build them; their relocation arms (`patchelf`,
   `$ORIGIN/../lib`) have never run against a real bundle.
 - The workflow file itself (matrix, artifact plumbing, release assembly) —
   only its archive/manifest **format** was reproduced, not its execution.

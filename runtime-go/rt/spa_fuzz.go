@@ -148,7 +148,7 @@ func fuzzPair(pair any) (any, any) {
 			return a.Interface(), b.Interface()
 		}
 	}
-	panic(fmt.Sprintf("sky fuzz: expected a pair, got %T", pair))
+	panic(fmt.Sprintf("sky fuzz: expected a pair, got %T", stackShallow(pair)))
 }
 
 // The longest fresh sequence, and the longest a mutation may grow one to.
@@ -188,9 +188,10 @@ type fuzzEntry struct {
 // program's panic net reports and classifies it as before. Returns the
 // summary line.
 func Spa_fuzzGreybox(budget, seed, model0, gen, update, guided any) any {
+	StackGuard()
 	steps := AsInt(budget)
 	g := AsBool(guided)
-	rng := rand.New(rand.NewSource(int64(AsInt(seed))))
+	rng := rand.New(rand.NewSource(int64(AsInt(seed)))) // #nosec G404 -- a seeded generator for a reproducible fixture, not a secret
 	s := seed
 	fresh := func(n int) []any {
 		out := make([]any, 0, n)
@@ -248,6 +249,7 @@ func Spa_fuzzGreybox(budget, seed, model0, gen, update, guided any) any {
 		return pool[len(pool)-1].seq
 	}
 	mutate := func() []any {
+		StackGuard()
 		seq := append([]any(nil), pick()...)
 		switch op := rng.Intn(6); {
 		case op <= 2:
@@ -282,7 +284,7 @@ func Spa_fuzzGreybox(budget, seed, model0, gen, update, guided any) any {
 		seqs++
 		if at >= 0 {
 			covTake(true)
-			fuzzReportPanic(seq[:at+1], func(c []any) int { a, _, _ := run(c); return a })
+			fuzzReportPanic(seq[:at+1], func(c []any) int { StackGuard(); a, _, _ := run(c); return a })
 			covTake(true)
 			covWriteSeen()
 			panic(r)
@@ -326,4 +328,164 @@ func fuzzReportPanic(seq []any, run func([]any) int) {
 		names[i] = Basics_toString(m)
 	}
 	fmt.Fprintf(os.Stderr, "sky fuzz: panicking sequence (%d Msg(s) from init): %s\n", len(cur), strings.Join(names, ", "))
+}
+
+// The effect counter of `sky fuzz --forge` (rust/crates/sky/src/forge.rs,
+// docs/tooling/testing.md). The forge driver runs the Sky.Spa backend with
+// SKY_SPA_FORGE_EFFECTS naming a file, sends one forged request at a time,
+// and reads the lines each request added. A database statement appends
+// `db.statement` (spa_forge.go records it in the driver, which sees every
+// statement; only some database kernels open a span). A Std.Auth operation
+// (`auth.*`), an outbound HTTP call (`http <METHOD>`) and a file operation
+// (`file.*`) append their span name, and a Std.Session store read or write
+// appends `session.state-read` / `session.state-write` (session_state.go).
+// A kernel of a family in forgeKernelFamilies appends `kernel <Symbol>` when
+// an arm calls it (spaForgeKernel). Unset, as in every deployment, the cost
+// is one atomic load per span or kernel call.
+//
+// Every server arm whose static effect set (the split's partition, the same
+// set the trust gate reads) holds a guarded family also appends
+// `arm <Msg> <Families>` when it runs past the guard: the split passes the
+// arm's Msg through Spa_forgeArm before `update` (spa_split.rs, v0.33.0). So
+// an arm that reaches a family no span or kernel counts (Secret, Crypto,
+// System, Image, …) is still an effect the forge sees, and a signed-out caller
+// that reaches it, or a forged read-set that reaches it when the honest one
+// does not, fails the run.
+//
+// The families mirror the Sky.Spa trust gate (rust/crates/project/src/
+// spa_trust.rs, every server family less UNGUARDED_EFFECTS): each guarded
+// family is in forgeSpanFamilies, forgeKernelFamilies or forgeArmFamilies,
+// and `forge_counter_covers_every_guarded_family` (rust/crates/project/tests)
+// fails when a guarded family is in none.
+
+// forgeSpanFamilies are counted through a span (or the driver's statement
+// hook) their kernels already open, by the span name prefix.
+var forgeSpanFamilies = map[string]string{
+	"Db":         "db.statement",
+	"Schema":     "db.statement",
+	"Table":      "db.statement",
+	"Auth":       "auth.",
+	"AuthK":      "auth.",
+	"Http":       "http ",
+	"HttpStream": "http ",
+	"Ai":         "http ",
+	"File":       "file.",
+}
+
+// forgeKernelFamilies are counted at the kernel: every exported kernel of
+// the family calls spaForgeKernel first.
+var forgeKernelFamilies = []string{
+	"Analytics", "Cache", "Egress", "Email", "Jobs", "Process", "PubSub",
+	"Subprocess", "Sync", "Watch",
+}
+
+// forgeArmFamilies are counted only by the arm marker (Spa_forgeArm), each
+// with the reason a span or kernel count cannot see them: the backend's own
+// plumbing calls them on every request, or they are pure.
+var forgeArmFamilies = map[string]string{
+	"AiDevice":        "the server side of a device slot answers through the Ai slot's HTTP call",
+	"Admission":       "the admission gate the backend runs for every request",
+	"Cli":             "a terminal host loop; not reachable from a Sky.Spa backend request",
+	"Config":          "configuration read at start-up",
+	"Cpace":           "a pure key exchange step over the arm's own values",
+	"Crypto":          "a pure computation; the key it uses comes from a counted family or the source",
+	"Csv":             "reads a server file through the File kernels' span",
+	"Image":           "a pure computation over the request's bytes (fonts load through a file read)",
+	"Io":              "standard input and output of the server process",
+	"Kdf":             "a pure key derivation over the arm's own values",
+	"Kx":              "a pure key agreement over the arm's own values",
+	"Live":            "the Sky.Live host loop; not reachable from a Sky.Spa backend request",
+	"Middleware":      "the backend's own request plumbing, run for every request",
+	"Money":           "a pure computation",
+	"Noise":           "a pure handshake step over the arm's own values",
+	"RateLimit":       "the backend's own request plumbing, run for every request",
+	"Secret":          "an environment read the backend's plumbing also makes per request",
+	"Server":          "the backend's own request plumbing, run for every request",
+	"ServerStream":    "the server side of a response stream the route itself answers",
+	"ServerWebSocket": "the server side of a WebSocket the route itself answers",
+	"Sign":            "a pure signature over the arm's own values",
+	"Std":             "the backend's own security plumbing, run for every request",
+	"System":          "an environment read the backend's plumbing also makes per request",
+	"Tui":             "a terminal host loop; not reachable from a Sky.Spa backend request",
+	"Webview":         "a desktop host loop; not reachable from a Sky.Spa backend request",
+}
+
+var (
+	forgeOn   atomic.Bool
+	forgeMu   sync.Mutex
+	forgeFile *os.File
+)
+
+func init() {
+	path := os.Getenv("SKY_SPA_FORGE_EFFECTS")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) // #nosec G304 -- a runtime-owned path (project directory or an operator setting)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sky fuzz --forge: cannot open the effect log: %v\n", err)
+		return
+	}
+	forgeFile = f
+	forgeOn.Store(true)
+}
+
+// forgeEffectFamily reports whether span `name` is a server effect the forge
+// driver counts.
+func forgeEffectFamily(name string) bool {
+	if name == "db.statement" ||
+		strings.HasPrefix(name, "auth.") ||
+		strings.HasPrefix(name, "http ") ||
+		strings.HasPrefix(name, "file.") ||
+		strings.HasPrefix(name, "session.state-") ||
+		strings.HasPrefix(name, "arm ") {
+		return true
+	}
+	if sym, ok := strings.CutPrefix(name, "kernel "); ok {
+		family, _, _ := strings.Cut(sym, "_")
+		for _, f := range forgeKernelFamilies {
+			if f == family {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// forgeActive reports whether the forge counter is on. Never in production
+// (v0.33.0): the variable is a test seam, refused at start, and ignored here
+// too for a production flag the start-up check could not see yet.
+func forgeActive() bool {
+	return forgeOn.Load() && !productionFromEnv()
+}
+
+// spaForgeKernel records a call of the kernel `sym` (`Email_send`) when the
+// forge counter is on.
+func spaForgeKernel(sym string) {
+	if !forgeActive() {
+		return
+	}
+	spaForgeEffect("kernel " + sym)
+}
+
+// spaForgeEffect records span `name` when the forge counter is on.
+func spaForgeEffect(name string) {
+	if !forgeActive() || !forgeEffectFamily(name) {
+		return
+	}
+	forgeMu.Lock()
+	_, _ = forgeFile.WriteString(name + "\n")
+	forgeMu.Unlock()
+}
+
+// Spa_forgeArm is the `Ffi.kernel "Spa_forgeArm"` alias the split's backend
+// wraps a server arm's Msg in, before `update`, when the arm's static effect
+// set holds a guarded family: `update (spaForgeArm_ "Save" "Crypto,Secret"
+// (Save p.x)) m`. It returns the Msg unchanged and, when the forge counter is
+// on, records `arm <Msg> <Families>`.
+func Spa_forgeArm(name, families, msg any) any {
+	if forgeActive() {
+		spaForgeEffect("arm " + AsString(name) + " " + AsString(families))
+	}
+	return msg
 }

@@ -315,8 +315,9 @@ to miss: the file next door does it correctly.
 > ```
 >
 > — so nothing at the declaration site looks like a capture. It is also the more
-> damaging of the two: `SKY_HTTP_CLIENT_TIMEOUT` is the documented escape hatch
-> for slow upstreams (the comment beside it says "LLM APIs especially"), and
+> damaging of the two: `SKY_HTTP_CLIENT_TIMEOUT` was the documented escape hatch
+> for slow upstreams (since v0.33.0 it may only shorten the timeout; a longer
+> one is `Http.withTimeout`) (the comment beside it says "LLM APIs especially"), and
 > setting it the documented way, in a `.env`, did nothing. Every outbound
 > `Http.get` stayed pinned at 30s, and `stdlib_extra.go:1562` copied the stale
 > value into per-request derived clients, so it fanned out.

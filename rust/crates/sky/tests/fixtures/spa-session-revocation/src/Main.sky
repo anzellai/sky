@@ -17,6 +17,10 @@ module Main exposing (main)
 --
 -- The property under test: a copy of the `sky_sid` cookie taken BEFORE sign-out
 -- must not act as the signed-in user AFTER sign-out, by either path.
+--
+-- `SaveAdmin` sends the text in the page's `draft` field (it starts as
+-- "saved"), so a test can save any text through a request the page can send
+-- (v0.33.0, auto-split §30).
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Task as Task
@@ -26,6 +30,7 @@ import Std.Spa as Spa
 import Std.Cmd as Cmd
 import Std.Sub as Sub
 import Std.Ui as Ui
+import Std.Ui.Input as Input
 import Std.Html exposing (Html)
 
 type alias Session =
@@ -36,6 +41,7 @@ type alias Session =
 type alias Model =
     { session : Maybe Session
     , note : String
+    , draft : String
     }
 
 type Msg
@@ -43,11 +49,12 @@ type Msg
     | LogOut
     | SignOutHere
     | SaveAdmin String
+    | SetDraft String
 
 
 init : () -> ( Model, Cmd Msg )
 init _ =
-    ( { session = Nothing, note = "" }, Cmd.none )
+    ( { session = Nothing, note = "", draft = "saved" }, Cmd.none )
 
 
 -- A SERVER effect (File): forcing it makes a branch a server branch.
@@ -76,6 +83,9 @@ update msg model =
 
         SignOutHere ->
             ( { model | session = Nothing, note = "" }, Cmd.none )
+
+        SetDraft s ->
+            ( { model | draft = s }, Cmd.none )
 
         SaveAdmin content ->
             case model.session of
@@ -122,7 +132,14 @@ view model =
                   [ Ui.htmlAttribute "id" "state" ]
                   (Ui.text (status model ++ " | note: " ++ model.note))
             , button "signin" "Sign in" LogIn
-            , button "save" "Save" (SaveAdmin "saved")
+            , Input.text
+                  [ Ui.htmlAttribute "id" "draft" ]
+                  { onChange = SetDraft
+                  , text = model.draft
+                  , placeholder = Nothing
+                  , label = Input.labelHidden "draft"
+                  }
+            , button "save" "Save" (SaveAdmin model.draft)
             , button "signout" "Sign out" SignOutHere
             , button "serversignout" "Server sign out" LogOut
             ])

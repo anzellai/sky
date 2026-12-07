@@ -54,8 +54,8 @@ measures exactly how much of it gets used.
 | **`e2small-n500`** | 500 | 400 | 996 MiB | **973 MB** | 2,454 | 500/500 | 0 | 12.94 |
 | `overbound-n300` | 300 | 400 | **192 MiB** | 218 MB | 1,727 | 300/300 | 0 | **16.14** |
 
-`default-*` is the shipped binary with nothing in the environment; on this
-16 GB host the derived bound is ~9.9 GB and does not bind, so those arms are the
+`default-*` is the shipped binary with nothing in the environment; on the
+measuring host the derived bound is ~9.9 GB and does not bind, so those arms are the
 `GOGC=400`-unbounded case. `e2small-*` supplies the exact figures the rule
 derives for a 1.93 GiB instance under `--embed`.
 

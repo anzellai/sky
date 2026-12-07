@@ -31,6 +31,8 @@ package rt
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -129,6 +131,7 @@ func RegisterReadinessProbe(name string, probe func() error) {
 		old := readinessProbes.Load()
 		new_ := append([]func() error{}, *old...)
 		new_ = append(new_, func() error {
+			StackGuard()
 			if err := probe(); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
@@ -158,6 +161,7 @@ func registerReadinessProbeScoped(name string, probe func() error) (unregister f
 	id := registryIDs.Add(1)
 	scopedProbesMu.Lock()
 	scopedProbes[id] = func() error {
+		StackGuard()
 		if err := probe(); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
@@ -173,6 +177,7 @@ func registerReadinessProbeScoped(name string, probe func() error) (unregister f
 
 // scopedProbeList snapshots the scoped probes in registration order.
 func scopedProbeList() []func() error {
+	StackGuard()
 	scopedProbesMu.Lock()
 	defer scopedProbesMu.Unlock()
 	ids := make([]uint64, 0, len(scopedProbes))
@@ -271,6 +276,7 @@ func HandleHealthz(w http.ResponseWriter, r *http.Request) {
 // JSON body explaining the state. In-flight requests continue
 // being served until the server shuts down naturally.
 func HandleReadyz(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
 	w.Header().Set("Content-Type", "application/json")
 	if !readinessReady.Load() {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -303,10 +309,11 @@ func HandleReadyz(w http.ResponseWriter, r *http.Request) {
 //     scrapes, so the scraper sees empty data or fails to connect.
 //     We return 503 + a hint pointing at the OTLP push path the
 //     user should configure instead.
-//   - VM mode + production (env=production OR binding to 0.0.0.0):
-//     gated behind admin auth (admin role or SKY_METRICS_TOKEN
-//     bearer). Returns 401 otherwise.
-//   - Dev mode (default): open.
+//   - Production, or a listener bound off loopback whatever ENV says
+//     (consoleMustGate): gated behind the SKY_ADMIN_TOKEN bearer.
+//     Returns 401 otherwise. (Before v0.33.0 the comment claimed the
+//     0.0.0.0 rule and the code did not apply it.)
+//   - Dev mode on a loopback bind: open.
 //
 // The 401 path uses Basic Auth challenge for orchestrator-side
 // scrapers that DO want to push credentials (k8s service-account
@@ -318,14 +325,14 @@ func HandleMetrics(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"status":"unavailable","hint":"pull-based metrics are incompatible with request-billed serverless; configure OTEL_EXPORTER_OTLP_ENDPOINT for push-based delivery"}`))
 		return
 	}
-	if isProductionMode() && !hasAdminAuth(r) {
+	if consoleMustGateNow() && !hasAdminAuth(r) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="sky-metrics"`)
 		w.WriteHeader(http.StatusUnauthorized)
 		// The hint must name something that WORKS. It used to say "set
 		// [security] env", a sky.toml key no version of the compiler has
 		// ever parsed — telling an operator already locked out of their
 		// own metrics endpoint to do a thing that could not help.
-		w.Write([]byte(`{"status":"unauthorized","hint":"set SKY_ADMIN_TOKEN and send it as 'Authorization: Bearer <token>', or set ENV=dev to open metrics locally"}`))
+		w.Write([]byte(`{"status":"unauthorized","hint":"set SKY_ADMIN_TOKEN and send it as 'Authorization: Bearer <token>', or run with ENV=dev on a loopback bind to open metrics locally"}`))
 		return
 	}
 	w.Header().Set("Content-Type", telemetry.ContentType)
@@ -392,6 +399,8 @@ func safeMount(mux *http.ServeMux, pattern string, handler http.HandlerFunc) {
 			})
 		}
 	}()
+	StackGuard()
+
 	mux.HandleFunc(pattern, handler)
 }
 
@@ -512,6 +521,13 @@ func productionFromEnv() bool {
 	return true
 }
 
+// System_isProduction : () -> Bool
+//
+// The production predicate as a Sky function (`System.isProduction ()`):
+// productionFromEnv, unchanged, so an app tests the same thing the runtime
+// does instead of writing its own `ENV == "production"`.
+func System_isProduction(_ any) any { return productionFromEnv() }
+
 // hasAdminAuth checks for a valid Std.Auth admin session on the
 // request. v1.0 implementation: looks for a session cookie holding
 // an admin-role token. Stub for v1.0 — full Std.Auth integration
@@ -554,17 +570,78 @@ func hasAdminAuth(r *http.Request) bool {
 	return safeStringEqual(provided, token)
 }
 
-// safeStringEqual — constant-time string compare to defeat timing
-// attacks on the metrics token check.
+// safeStringEqual is the constant-time compare for every secret token (the
+// metrics bearer, the console token, the admin and internal tokens). It
+// compares the SHA-256 digests of the two values, so neither the length of
+// the expected token nor the position of the first difference shows in the
+// time it takes (a plain byte compare returned early on a length mismatch).
+// Callers refuse an empty expected token before they compare.
 func safeStringEqual(a, b string) bool {
-	if len(a) != len(b) {
-		return false
+	da := sha256.Sum256([]byte(a))
+	db := sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(da[:], db[:]) == 1
+}
+
+// ─── The serving bind and the console / metrics gate ──────────
+
+// servingBind records the interfaces the process's listeners bound. Every
+// real serving path calls recordServingBind right after its listen
+// (rt_server.go Server.listen, live_serve.go Sky.Live). One listener off
+// loopback is enough to count the process as reachable off this machine.
+var servingBind struct {
+	mu        sync.Mutex
+	known     bool
+	host      string // the last non-loopback bind, else the last bind
+	offLoopbk bool
+}
+
+// recordServingBind notes one listener's bind host ("" = all interfaces).
+func recordServingBind(host string) {
+	servingBind.mu.Lock()
+	defer servingBind.mu.Unlock()
+	off := !isLoopbackBindHost(host)
+	if !servingBind.known || off || !servingBind.offLoopbk {
+		servingBind.host = host
 	}
-	var v byte
-	for i := 0; i < len(a); i++ {
-		v |= a[i] ^ b[i]
+	servingBind.known = true
+	servingBind.offLoopbk = servingBind.offLoopbk || off
+}
+
+// servingBindHost is the recorded bind (ok false before any listener).
+func servingBindHost() (string, bool) {
+	servingBind.mu.Lock()
+	defer servingBind.mu.Unlock()
+	return servingBind.host, servingBind.known
+}
+
+// resetServingBind is for tests.
+func resetServingBind() {
+	servingBind.mu.Lock()
+	servingBind.known, servingBind.host, servingBind.offLoopbk = false, "", false
+	servingBind.mu.Unlock()
+}
+
+// consoleMustGate reports whether the console and /_sky/metrics require a
+// login for a process bound to bindAddr (bindKnown false: no listener has
+// recorded one). It is true in production, and ALSO on any bind that is not
+// loopback whatever ENV says: a development ENV names how the app behaves,
+// not who can reach it, and a dev console reachable from the network is a
+// console anyone on that network can read (logs, traces, analytics). Only a
+// loopback bind outside production serves the open dev console.
+//
+// productionFromEnv is unchanged; this predicate is used for the console and
+// metrics only.
+func consoleMustGate(bindAddr string, bindKnown bool) bool {
+	if isProductionMode() {
+		return true
 	}
-	return v == 0
+	return bindKnown && !isLoopbackBindHost(bindAddr)
+}
+
+// consoleMustGateNow is consoleMustGate for this process's recorded bind.
+func consoleMustGateNow() bool {
+	host, known := servingBindHost()
+	return consoleMustGate(host, known)
 }
 
 // ─── Startup hook ──────────────────────────────────────────────

@@ -120,6 +120,46 @@ func TestExtractRefusesToEscapeTheDestination(t *testing.T) {
 	}
 }
 
+// A symlink is checked against the destination where it lands, but the OS
+// resolves a `..` AFTER the link before it: `d/up -> ..` is the destination
+// itself, so `d/esc -> up/../..` reads as inside (lexically `d/..`) and is two
+// levels above it on disk. A file member under `d/esc/` then lands outside.
+// Before v0.33.0 both links were accepted and the file was written outside.
+func TestExtractRefusesASymlinkThatEscapesThroughAnotherSymlink(t *testing.T) {
+	root := t.TempDir()
+	dest := filepath.Join(root, "a", "runtime")
+	archive := makeTarGz(t, []tarEntry{
+		{name: "d/", mode: 0o755, typeflag: tar.TypeDir},
+		{name: "d/up", mode: 0o777, typeflag: tar.TypeSymlink, link: ".."},
+		{name: "d/esc", mode: 0o777, typeflag: tar.TypeSymlink, link: "up/../.."},
+		{name: "d/esc/pwned", body: "x", mode: 0o644},
+	})
+	err := extractTarGz(bytes.NewReader(archive), dest)
+	if _, statErr := os.Lstat(filepath.Join(root, "pwned")); statErr == nil {
+		t.Fatal("a member was written outside the destination")
+	}
+	if err == nil || !strings.Contains(err.Error(), "escapes") {
+		t.Fatalf("want an escape refusal, got %v", err)
+	}
+}
+
+// A member written through a symlinked directory is refused when the link's
+// real target leaves the destination, and accepted when it stays inside.
+func TestExtractWritesThroughAnInsideSymlinkOnly(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "runtime")
+	archive := makeTarGz(t, []tarEntry{
+		{name: "lib/", mode: 0o755, typeflag: tar.TypeDir},
+		{name: "lib64", mode: 0o777, typeflag: tar.TypeSymlink, link: "./lib"},
+		{name: "lib64/libx.so", body: "x", mode: 0o644},
+	})
+	if err := extractTarGz(bytes.NewReader(archive), dest); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "lib", "libx.so")); err != nil || string(b) != "x" {
+		t.Fatalf("the member under the inside symlink was not written: %v", err)
+	}
+}
+
 func TestExtractRejectsSomethingThatIsNotAnArchive(t *testing.T) {
 	err := extractTarGz(strings.NewReader("this is not a gzip stream"), filepath.Join(t.TempDir(), "x"))
 	if err == nil || !strings.Contains(err.Error(), "gzip") {
@@ -377,5 +417,40 @@ func TestTheProvisionCacheIsSearchedNewestMajorFirst(t *testing.T) {
 	want := []string{"18.6", "16", "14", "9.6"}
 	if strings.Join(versions, ",") != strings.Join(want, ",") {
 		t.Fatalf("cache order = %v, want %v (9.6 must not sort above 14)", versions, want)
+	}
+}
+
+// A regular-file member whose path already holds a symlink replaces the link;
+// it is never written THROUGH it (GNU tar's unlink-and-retry). Two published
+// archives the runtime pins depend on it: the Linux python-build-standalone
+// tarballs carry `terminfo/N/NCR260VT300WPP -> ../n/ncr260vt300wpp` next to
+// the file itself, and on a case-insensitive file system (macOS) the link and
+// the file are the same path, so the link points at itself and opening it
+// fails with "too many levels of symbolic links".
+func TestExtractReplacesASymlinkWithALaterFileMember(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "runtime")
+	archive := makeTarGz(t, []tarEntry{
+		{name: "d/", mode: 0o755, typeflag: tar.TypeDir},
+		{name: "d/f", body: "original", mode: 0o644},
+		{name: "d/l", mode: 0o777, typeflag: tar.TypeSymlink, link: "f"},
+		{name: "d/l", body: "replacement", mode: 0o644},
+		{name: "d/self", mode: 0o777, typeflag: tar.TypeSymlink, link: "self"},
+		{name: "d/self", body: "file", mode: 0o644},
+	})
+	if err := extractTarGz(bytes.NewReader(archive), dest); err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "d", "f")); string(b) != "original" {
+		t.Fatalf("a file member was written through a symlink: d/f is %q", b)
+	}
+	for name, want := range map[string]string{"l": "replacement", "self": "file"} {
+		p := filepath.Join(dest, "d", name)
+		fi, err := os.Lstat(p)
+		if err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("d/%s should be a regular file now: %v %v", name, fi, err)
+		}
+		if b, _ := os.ReadFile(p); string(b) != want {
+			t.Fatalf("d/%s = %q, want %q", name, b, want)
+		}
 	}
 }

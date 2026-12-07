@@ -12,7 +12,7 @@
 # parallel: this host hard-locked once already and a co-scheduled build would
 # also contaminate the very throughput number being read.
 set -euo pipefail
-S="${S:-/private/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad/stage4}"
+S="${S:-<scratch>/stage4}"
 OUTROOT="${OUTROOT:-$S/runs}"
 SIZES="${SIZES:-5 60}"
 REPS="${REPS:-3}"

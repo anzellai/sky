@@ -42,7 +42,9 @@ memory-only has no backing.
 1. **New knob** `SKY_LIVE_IDLE_EVICT` (default ~5m), mirrors `SKY_LIVE_TTL`
    plumbing; `idleEvict time.Duration` field on each durable store + a
    `Live_withIdleEvict` kernel. `0`/unset-in-dev may disable (keep current
-   behaviour) — decide in grill.
+   behaviour) — decide in grill. (v0.33.0: disabling is code only,
+   `Live.withIdleEvict "off"`; `SKY_LIVE_IDLE_EVICT` may only shorten the
+   window.)
 2. **Idle-evict pass in `reap`** (runs each 60s tick, alongside the existing TTL
    reap): for a memCache entry where `now - lastSeenTime() > idleEvict` AND
    `!hasSSEConnOtherThan("")` AND still within the full TTL (not reap-expired):

@@ -108,7 +108,7 @@ The root cause is that `goExprGoType` returns Nothing for a polymorphic-call res
 
 **Total: 26 items, 24 distinct PRs, v0.15.7 → v0.15.30, 121-178 hours focused work.**
 
-Full per-item content (architectural diagnosis, sequenced steps, file lists, tests, gates, risks) is recorded verbatim in the Planner agent's output transcript at `/private/tmp/claude-501/-Users-anzel-works-playground-sky/f0f468dc-466c-4c96-bd19-85dfb01a1908/tasks/aace0836e3c8b7e70.output` and will be referenced inline by each Developer cycle. The Developer agent for Cycle N copies the corresponding item's full content into its own working file before starting.
+Full per-item content (architectural diagnosis, sequenced steps, file lists, tests, gates, risks) is recorded verbatim in the Planner agent's output transcript at `<scratch>/tasks/aace0836e3c8b7e70.output` and will be referenced inline by each Developer cycle. The Developer agent for Cycle N copies the corresponding item's full content into its own working file before starting.
 
 ---
 

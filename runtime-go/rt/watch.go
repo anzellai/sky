@@ -377,7 +377,10 @@ func (p *pendingSet) batch() []change {
 // coalesce runs until stop. It never blocks the backend (send is
 // non-blocking) and never blocks on a consumer (batches are queued, bounded).
 func (w *watcher) coalesce() {
+	defer recoverGoroutine("Std.Watch coalescer")
 	defer close(w.stopped)
+	StackGuard()
+
 	pending := newPendingSet()
 	vanished := vanishedSet{}
 	var quiet, cap *time.Timer
@@ -394,6 +397,7 @@ func (w *watcher) coalesce() {
 	defer flushTimersOff()
 	maxLatency := 10 * w.opts.debounce
 	flush := func() {
+		StackGuard()
 		flushTimersOff()
 		if pending.empty() {
 			return
@@ -502,6 +506,7 @@ func parseWatchOptions(opts any) watchOptions {
 }
 
 func startWatcher(paths []string, opts watchOptions) (*watcher, any) {
+	StackGuard()
 	if len(paths) == 0 {
 		return nil, ErrInvalidInput("Watch.watch: no paths given")
 	}
@@ -551,6 +556,7 @@ var errWatchUnsupported = errors.New("file watching is supported on Linux and ma
 // shutdown stops the backend and the coalescer, wakes every waiter and
 // forgets the watcher. Idempotent.
 func (w *watcher) shutdown() {
+	StackGuard()
 	w.closeOnce.Do(func() {
 		w.backend.close()
 		close(w.stop)
@@ -592,6 +598,7 @@ func changesValue(b []change) []any {
 
 // Watch_watch : List String -> Options -> Task Error Int
 func Watch_watch(pathsArg, optsArg any) any {
+	spaForgeKernel("Watch_watch")
 	var paths []string
 	for _, p := range AsList(pathsArg) {
 		paths = append(paths, asBytesString(p))
@@ -610,6 +617,7 @@ func Watch_watch(pathsArg, optsArg any) any {
 //
 // Waits for the next batch. Returns [] once the watcher is closed.
 func Watch_next(idArg any) any {
+	spaForgeKernel("Watch_next")
 	return func() any {
 		w, e := lookupWatcher(idArg)
 		if e != nil {
@@ -635,6 +643,7 @@ func Watch_next(idArg any) any {
 // Watch_close : Int -> Task Error ()   (idempotent: an unknown id is Ok; a
 // watcher another session owns is refused, not closed)
 func Watch_close(idArg any) any {
+	spaForgeKernel("Watch_close")
 	return func() any {
 		if v, ok := watchRegistry.Load(int64(AsInt(idArg))); ok {
 			w := v.(*watcher)
@@ -680,7 +689,7 @@ func (w *watcher) releaseSub() {
 
 // pump delivers each batch as one List Change until the watcher closes.
 func (w *watcher) pump(stop <-chan struct{}, emit func(ev any) bool) {
-	runSourceCycles("watch.changes", stop, func() bool { return w.pumpCycle(stop, emit) })
+	runSourceCycles("watch.changes", stop, func() bool { StackGuard(); return w.pumpCycle(stop, emit) })
 }
 
 // pumpCycle delivers one batch, or waits for one. True: the pump is done.

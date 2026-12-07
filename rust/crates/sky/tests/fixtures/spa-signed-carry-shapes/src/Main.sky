@@ -1,0 +1,169 @@
+module Main exposing (main)
+
+-- Sky.Spa signed values of every field shape, next to a field with no codec
+-- (spa_signed_flow, docs/skyspa/auto-split.md §30). `tr` holds a Noise
+-- transport (`App.withClientCrypto`), which `Codec.auto` refuses. The carry
+-- route of a full load reads the model as the client's saved model does, so
+-- the backend builds. Each signed field is written only by the server arm
+-- `Load`, and `Pick` reads every one of them on the server.
+
+import Sky.Core.Dict as Dict exposing (Dict)
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Std.App as App
+import Std.Crypto.Noise as Noise
+import Std.Ui as Ui exposing (Element)
+import Types exposing (Profile, Tier(..))
+
+type alias Item =
+    { id : Int
+    , title : String
+    }
+
+type alias Pair =
+    { a : Int
+    , b : String
+    }
+
+type alias Score =
+    Int
+
+type Colour
+    = Red
+    | Green
+
+type alias Model =
+    { tr : Maybe Noise.Transport
+    , item : Item
+    , pair : Pair
+    , score : Score
+    , maybeTitle : Maybe String
+    , items : List Item
+    , counts : Dict String Int
+    , profile : Profile
+    , tier : Tier
+    , colour : Colour
+    , note : String
+    }
+
+type Msg
+    = Load
+    | Pick
+    | Forget
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { tr = Nothing
+      , item = { id = 0, title = "" }
+      , pair = { a = 0, b = "" }
+      , score = 0
+      , maybeTitle = Nothing
+      , items = []
+      , counts = Dict.empty
+      , profile = { name = "", tier = Free }
+      , tier = Free
+      , colour = Red
+      , note = "-"
+      }
+    , Cmd.none
+    )
+
+
+tierName : Tier -> String
+tierName t =
+    case t of
+
+        Free ->
+            "free"
+
+        Pro ->
+            "pro"
+
+
+colourName : Colour -> String
+colourName c =
+    case c of
+
+        Red ->
+            "red"
+
+        Green ->
+            "green"
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Load ->
+            let
+                title = System.getenvOr "CARRY_TITLE" "tea"
+            in
+                ( { model
+                      | item = { id = 1, title = title }
+                      , pair = { a = 2, b = title }
+                      , score = 3
+                      , maybeTitle = Just title
+                      , items = [ { id = 4, title = title } ]
+                      , counts = Dict.fromList [ ( title, 5 ) ]
+                      , profile = { name = title, tier = Pro }
+                      , tier = Pro
+                      , colour = Green
+                  }
+                , Cmd.none
+                )
+
+        Pick ->
+            ( { model
+                  | note =
+                      String.join
+                          ","
+                          [ model.item.title
+                          , model.pair.b
+                          , String.fromInt model.score
+                          , Maybe.withDefault "" model.maybeTitle
+                          , String.fromInt (List.length model.items)
+                          , String.fromInt (Dict.size model.counts)
+                          , model.profile.name
+                          , tierName model.profile.tier
+                          , tierName model.tier
+                          , colourName model.colour
+                          , System.getenvOr "CARRY_S" ""
+                          ]
+              }
+            , Cmd.none
+            )
+
+        Forget ->
+            ( { model | tr = Nothing }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.el [ Ui.htmlAttribute "id" "note" ] (Ui.text model.note)
+        , Ui.button
+              [ Ui.htmlAttribute "id" "load" ]
+              { onPress = Just Load, label = Ui.text "load" }
+        , Ui.button
+              [ Ui.htmlAttribute "id" "pick" ]
+              { onPress = Just Pick, label = Ui.text "pick" }
+        , Ui.button
+              [ Ui.htmlAttribute "id" "forget" ]
+              { onPress = Just Forget, label = Ui.text "forget" }
+        ]
+
+
+main =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound ()
+        |> App.withClientCrypto
+        |> App.run

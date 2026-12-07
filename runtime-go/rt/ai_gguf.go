@@ -48,7 +48,7 @@ const (
 
 // readGGUFMeta reads the metadata of the GGUF file at path.
 func readGGUFMeta(path string) (ggufMeta, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 	if err != nil {
 		return ggufMeta{}, err
 	}
@@ -110,6 +110,7 @@ func parseGGUFKV(r io.Reader) (map[string]any, error) {
 }
 
 func ggufMetaFromKV(kv map[string]any) (ggufMeta, error) {
+	StackGuard()
 	m := ggufMeta{}
 	m.arch, _ = kv["general.architecture"].(string)
 	if m.arch == "" {
@@ -169,6 +170,7 @@ func ggufString(r io.Reader) (string, error) {
 // int64, strings as string; arrays are read and dropped (nil), because the
 // plan needs none of them and the tokenizer arrays are large.
 func ggufValue(r io.Reader, typ uint32, depth int) (any, error) {
+	StackGuard()
 	read := func(v any) error { return binary.Read(r, binary.LittleEndian, v) }
 	switch typ {
 	case 0, 7: // uint8, bool
@@ -298,6 +300,7 @@ func aiKVBytesPerToken(m ggufMeta) int64 {
 // value is honoured or refused, never silently cut). gpu is "auto", "cpu",
 // "all" or a layer count. accel is the accelerator the engine drives.
 func aiPlanFit(m ggufMeta, weights int64, ctx int, gpu, accel string, avail int64) (aiFit, error) {
+	StackGuard()
 	fit := aiFit{accelerator: accel, weightsBytes: weights, availableBytes: avail}
 	explicit := ctx > 0
 	if !explicit {
@@ -385,8 +388,9 @@ func aiAccelerator(variant string) (string, error) {
 // silicon the GPU shares memory with the system and Metal works within about
 // three quarters of it. On Linux it is what the kernel reports available now.
 func aiHostAvailableBytes() int64 {
-	total := int64(detectRAMBytes())
-	if limit := int64(cgroupMemoryLimitFrom(os.ReadFile)); limit > 0 {
+	StackGuard()
+	total := int64FromUint64Sat(detectRAMBytes())
+	if limit := int64FromUint64Sat(cgroupMemoryLimitFrom(os.ReadFile)); limit > 0 {
 		return limit * 9 / 10
 	}
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {

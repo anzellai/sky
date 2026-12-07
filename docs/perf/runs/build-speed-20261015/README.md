@@ -8,7 +8,7 @@ built with `sky build --target web:app`, by `scripts/bench-build.sh --cases app
 - **after**: branch `perf/build-speed`, compiler at commit `44770d5cd`
   (`after.json`; the `-dirty` in its version is the uncommitted benchmark
   script, not compiler source).
-- **machine**: Apple silicon Mac, 8 CPUs, 16 GB, macOS, go1.26.1. One run of
+- **machine**: a developer workstation (arm64), go1.26.1. One run of
   each. The two compilers ran back to back on the same machine state.
 
 Scenarios: `first` is a fresh directory with the normal Sky Go cache; `warm`
@@ -58,7 +58,7 @@ compares against; see its `note`.
 ## The budget run (`ci-shape.json`)
 
 `scripts/bench-build.sh --reps 3 --cases "app skyshop" --write-budget
-docs/perf/build-budget.json` on the same Mac, branch compiler: the shape the
+docs/perf/build-budget.json` on the same workstation, branch compiler: the shape the
 `build-perf` CI job runs (generated app at N=50 and N=100 for `web:app` and
 `web`, and `examples/13-skyshop`). Its medians (the `prime` scenario
 excluded) are the `darwin-arm64` entry of `docs/perf/build-budget.json`.

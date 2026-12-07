@@ -504,7 +504,7 @@ IORefs as their consumers move to `LowerCtx`.
 - 27/27 example clean-slate sweep
 - 120/120 Sky.Test assertions
 - 306/0 cabal specs
-- skydeploy clean build + remove `State.FileForm = Editor.Form`
+- a private deploy platform clean build + remove `State.FileForm = Editor.Form`
   workaround as a real-world validation
 - Sky.Live session-store gob round-trip across upgrade
 - Sub-app federation IPC stability test
@@ -559,7 +559,7 @@ on `feat/v0.15-typed-lowering`.
 2. **Cross-alias call without workaround** — Sky source can declare
    structurally-equal records and pass them across module
    boundaries without the alias-chain `= Editor.Form` workaround.
-   skydeploy's `State.FileForm = Editor.Form` is now optional;
+   a private deploy platform's `State.FileForm = Editor.Form` is now optional;
    verified by removing it and rebuilding. (Stage E)
 3. **Same-module polymorphic call** — annotated TypedDef like
    `f : Cfg msg -> msg` called twice with different concrete `msg`
@@ -659,7 +659,7 @@ For the immediate window (NOT on the v0.15 branch):
 
 4. **This doc as the v0.15 charter.**
 
-skydeploy: keep `State.FileForm = Editor.Form` workaround.  Stage E
+a private deploy platform: keep `State.FileForm = Editor.Form` workaround.  Stage E
 makes it unnecessary AND gob-stable.
 
 ## 10. Risk register
@@ -707,8 +707,8 @@ Verified:
 - 120/120 stdlib Sky.Test assertions
 - 21/21 v0.15 stress test (including S6d same-module poly +
   recursive Tree)
-- skydeploy clean WITH workaround
-- skydeploy clean WITHOUT cross-alias workaround (verified by
+- a private deploy platform clean WITH workaround
+- a private deploy platform clean WITHOUT cross-alias workaround (verified by
   removing `type alias FileForm = Editor.Form` and rebuilding)
 
 ## 10.5 Stage E attempts — two blockers identified (2026-05-24)
@@ -842,8 +842,8 @@ remain the idiomatic v0.14/v0.15 patterns.
 - **Regression set**: the existing 27 examples + 120 Sky.Test +
   306 cabal specs + the parametric-alias grill tests from this
   session.  All must pass at each stage.
-- **skydeploy as production validation**: deploy a v0.15 build to
-  skydeploy's staging and verify session-store + editor flows
+- **a private deploy platform as production validation**: deploy a v0.15 build to
+  a private deploy platform's staging and verify session-store + editor flows
   end-to-end.
 - **Sub-app federation test**: cross-spawn two Sky.Live apps with
   shared parametric record types; verify wire interop.

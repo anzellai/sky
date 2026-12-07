@@ -18,6 +18,7 @@ import Std.Db as Db
 import Std.Codec as Codec
 import Std.Db.Store as Store exposing (Store)
 import Std.Auth as Auth
+import Sky.Core.Secret as Secret exposing (Secret)
 import Std.Analytics as Analytics
 import Std.Money as Money
 import Std.Money exposing (Money, Currency(..))
@@ -148,7 +149,9 @@ loadPost slug =
 -- ─── Admin auth (bcrypt) ───────────────────────────────────────────
 adminHash : String
 adminHash =
-    case Auth.hashPassword (System.getenvOr "BLOG_ADMIN_PASSWORD" "admin123") of
+    case Auth.hashPassword
+             (Secret.fromString
+                 (System.getenvOr "BLOG_ADMIN_PASSWORD" "admin123")) of
 
         Ok h ->
             h
@@ -157,7 +160,7 @@ adminHash =
             ""
 
 
-checkAdmin : String -> Bool
+checkAdmin : Secret -> Bool
 checkAdmin pw =
     case Auth.verifyPassword pw adminHash of
 
@@ -244,7 +247,7 @@ update msg model =
             )
 
         DoSignIn creds ->
-            if checkAdmin creds.password then
+            if checkAdmin (Secret.fromString creds.password) then
                 ( withDashboard
                       { model
                           | isAdmin = True

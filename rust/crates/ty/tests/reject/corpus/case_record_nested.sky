@@ -1,0 +1,34 @@
+-- gate: reject
+-- defect: a `case` on a record field's nested union misses a member
+-- rust: reject [E3001] missing: ( _, Just Blue )
+--
+-- A record pattern matches every record, but the union inside the tuple
+-- next to it must still be covered at every depth.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+type Colour
+    = Red
+    | Blue
+
+type alias Item =
+    { name : String
+    , colour : Maybe Colour
+    }
+
+
+label : Item -> String
+label item =
+    case ( item, item.colour ) of
+
+        ( { name }, Just Red ) ->
+            name ++ " (red)"
+
+        ( { name }, Nothing ) ->
+            name
+
+
+main =
+    println (label { name = "x", colour = Just Blue })

@@ -93,7 +93,7 @@ Three closure phases, all ADDITIVE (no Compile.hs structural change):
    - 2 newly closed criteria (#1 reframe + #3 contract) from Phase 1-2
    - Documented limitations (open umbrellas as known-issues with v0.17.x/v0.18.0 roadmap)
 5. Tag `v0.17.0` (USER-EXECUTED — per CLAUDE.md `feedback_no_auto_tag_release`, I never tag without explicit ask).
-6. SkyDeploy redeploy per CLAUDE.md §5.
+6. a private deploy platform redeploy per CLAUDE.md §5.
 
 **Session budget:** 1 hour wall-clock + verify-script wait.
 

@@ -2,7 +2,7 @@
 
 These files are the measurements that `docs/perf/build-speed-decisions.md`
 cites. They were taken during the v0.27.9 build-speed work on 2026-10-15, on a
-16 GB Apple silicon Mac (8 CPUs), go1.26.1. They are copies of the working
+a developer workstation (arm64), go1.26.1. They are copies of the working
 notes and raw outputs of each work stream. A results file sometimes names a
 log or a script that stayed in the session's scratch directory; those logs are
 not in the repository.

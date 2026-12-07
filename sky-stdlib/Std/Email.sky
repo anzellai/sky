@@ -14,7 +14,7 @@
 --
 --     provider : EmailProvider
 --     provider =
---         Resend (System.getenvOr "RESEND_API_KEY" "")
+--         Resend (Secret.fromEnv "RESEND_API_KEY")
 --
 --     msg : EmailMessage
 --     msg =
@@ -41,6 +41,10 @@
 --                 , mailto = Just "unsubscribe@example.com"
 --                 , oneClick = True
 --                 })
+--
+-- Every credential is a `Secret` (v0.33.0): the API key of `Resend` and
+-- `SendGrid`, the SES secret key and the SMTP password. Read it with
+-- `Secret.fromEnv` where the program starts.
 module Std.Email exposing
     ( EmailMessage
     , Attachment
@@ -76,6 +80,7 @@ import Sky.Ffi as Ffi
 import Sky.Core.Char as Char
 import Sky.Core.Encoding as Encoding
 import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Secret as Secret exposing (Secret)
 import Sky.Core.List as List
 import Sky.Core.String as String
 
@@ -127,7 +132,7 @@ type alias Attachment =
 type alias SesConfig =
     { region : String
     , key : String
-    , secret : String
+    , secret : Secret
     }
 
 -- | SMTP transport: host + port + creds.
@@ -135,14 +140,14 @@ type alias SmtpConfig =
     { host : String
     , port : Int
     , user : String
-    , pass : String
+    , pass : Secret
     }
 
 -- | The provider to send through.  Pick at boot; pass to `send`.
 type EmailProvider
-    = Resend String
+    = Resend Secret
     | Ses SesConfig
-    | SendGrid String
+    | SendGrid Secret
     | Smtp SmtpConfig
 
 
@@ -443,7 +448,7 @@ withContent bytes att =
 -- pair with `withSesKey` + `withSesSecret` to provision credentials.
 defaultSesConfig : String -> SesConfig
 defaultSesConfig region =
-    { region = region, key = "", secret = "" }
+    { region = region, key = "", secret = Secret.fromString "" }
 
 
 -- | `withSesKey "AKIA..." cfg` — replace the SES access key.
@@ -452,9 +457,9 @@ withSesKey key cfg =
     { cfg | key = key }
 
 
--- | `withSesSecret "..." cfg` — replace the SES secret key.  Never
--- log this — `Std.Auth`'s typed-secret hygiene applies.
-withSesSecret : String -> SesConfig -> SesConfig
+-- | `withSesSecret (Secret.fromEnv "AWS_SECRET_ACCESS_KEY") cfg` — replace
+-- the SES secret key (a `Secret`, which redacts itself in logs).
+withSesSecret : Secret -> SesConfig -> SesConfig
 withSesSecret secret cfg =
     { cfg | secret = secret }
 
@@ -465,7 +470,7 @@ withSesSecret secret cfg =
 -- (implicit TLS) or 25 (legacy, no TLS).
 defaultSmtpConfig : String -> SmtpConfig
 defaultSmtpConfig host =
-    { host = host, port = 587, user = "", pass = "" }
+    { host = host, port = 587, user = "", pass = Secret.fromString "" }
 
 
 -- | `withSmtpPort 465 cfg` — replace the SMTP port.
@@ -480,9 +485,9 @@ withSmtpUser user cfg =
     { cfg | user = user }
 
 
--- | `withSmtpPass "..." cfg` — replace the SMTP password.  Never
--- log this — `Std.Auth`'s typed-secret hygiene applies.
-withSmtpPass : String -> SmtpConfig -> SmtpConfig
+-- | `withSmtpPass (Secret.fromEnv "SMTP_PASSWORD") cfg` — replace the SMTP
+-- password (a `Secret`, which redacts itself in logs).
+withSmtpPass : Secret -> SmtpConfig -> SmtpConfig
 withSmtpPass pass cfg =
     { cfg | pass = pass }
 

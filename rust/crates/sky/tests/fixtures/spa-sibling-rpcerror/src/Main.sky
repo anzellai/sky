@@ -20,7 +20,14 @@ onRpcError _ =
 
 view : Model -> Element Msg
 view model =
-    Ui.column [] [ Ui.text model.note, Ui.text model.error ]
+    -- The page sends `Save`: a server Msg nothing builds is refused with 400
+    -- and its reads promote nothing (v0.33.0).
+    Ui.column
+        []
+        [ Ui.text model.note
+        , Ui.text model.error
+        , Ui.el [ Ui.onClick Save ] (Ui.text "Save")
+        ]
 
 
 subscriptions : Model -> Sub Msg
@@ -36,6 +43,8 @@ app =
         , subscriptions = subscriptions
         }
         |> App.withRpcError onRpcError
+        -- `Saved` stores a server result in `note`, and `Save` writes `note`
+        -- to a file: the arm treats it as untrusted input (v0.33.0 P0).
 
 
 main : Task Error ()

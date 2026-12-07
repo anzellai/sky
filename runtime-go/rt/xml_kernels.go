@@ -91,6 +91,27 @@ func Xml_parseWith(html, maxBytes, maxDepth, maxNodes, maxAttributes, src any) a
 	return xmlResultAny(xmlParseResultT(AsString(src), AsBool(html), lim))
 }
 
+// Xml_parseWithSource is `Std.Xml.parseWithSource : String -> Result Error
+// Node`: Strict mode, default limits, and the input kept so Xml_sourceOf
+// can give each element's exact bytes.
+func Xml_parseWithSource(src any) any {
+	root, f := xmlParseWithSource(AsString(src), xmlDefaultLimits)
+	if f != nil {
+		return Err[any, any](f.skyError())
+	}
+	return Ok[any, any](xmlNodeBox(root))
+}
+
+// Xml_sourceOf is `Std.Xml.sourceOf : Node -> Maybe String`: the exact input
+// bytes of an element parsed with source, from the tokeniser's offsets
+// (never a search of the input), else Nothing.
+func Xml_sourceOf(n any) any {
+	if s, ok := xmlSourceOf(xmlNodeOf(n)); ok {
+		return Just[any](s)
+	}
+	return Nothing[any]()
+}
+
 // Xml_name is `Std.Xml.name`: the local name ("" for a text node).
 func Xml_name(n any) any     { return xmlNodeOf(n).name }
 func Xml_nameT(n any) string { return xmlNodeOf(n).name }

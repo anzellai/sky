@@ -12,10 +12,10 @@
 # pattern matched nothing, an aliased `cp` that prompted instead of copying,
 # and `noclobber` swallowing a redirect. Confirm, never assume.
 set -euo pipefail
-WT="${WT:-/Users/anzel/works/playground/sky-wt-stage2}"
+WT="${WT:-<workspace>/sky-wt-stage2}"
 LOWER="$WT/rust/crates/lower/src/lower.rs"
 RT="$WT/runtime-go/rt/rt.go"
-LOG="${LOG:-/tmp/claude-501/-Users-anzel-works-playground-sky/ba286308-b681-4813-93c0-d314aeae3cc9/scratchpad}"
+LOG="${LOG:-<scratch>}"
 
 source "$WT/scripts/lib/with-timeout.sh"
 

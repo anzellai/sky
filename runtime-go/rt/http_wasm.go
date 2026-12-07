@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand"
 	"strings"
+	"sync"
 	"syscall/js"
 	"time"
 )
@@ -36,15 +37,15 @@ import (
 
 // Http.get : String -> Task Error HttpResponse
 func Http_get(url any) any {
-	u := fmt.Sprintf("%v", url)
+	u := fmt.Sprintf("%v", stackShallow(url))
 	return func() any { return fetchBlocking("GET", u, "") }
 }
 
 // Http.post : String -> String -> Task Error HttpResponse
 // (url, body) — JSON content type, matching the host build.
 func Http_post(url any, body any) any {
-	u := fmt.Sprintf("%v", url)
-	b := fmt.Sprintf("%v", body)
+	u := fmt.Sprintf("%v", stackShallow(url))
+	b := fmt.Sprintf("%v", stackShallow(body))
 	return func() any { return fetchBlocking("POST", u, b) }
 }
 
@@ -61,6 +62,7 @@ var spaFetchTick int
 // connection state (spaConnNotify, spa_neterror_wasm.go).
 var spaCoord = func() *spaRetryCoord {
 	c := newSpaRetryCoord(time.Now, rand.Float64, func(d time.Duration, f func()) func() {
+		StackGuard()
 		t := time.AfterFunc(d, f)
 		return func() { t.Stop() }
 	})
@@ -69,7 +71,11 @@ var spaCoord = func() *spaRetryCoord {
 
 // The coordinator repaints the connection state on every change of its queue
 // (set in init: spaConnNotify reads spaCoord).
-func init() { spaCoord.change = spaConnNotify }
+//
+// The coordinator calls change from a request goroutine or its own timer,
+// which may get the thread at a guard's yield inside a step: the repaint (it
+// dispatches the Sub.connection Msg) is a TEA entry (spa_after_idle.go).
+func init() { spaCoord.change = func() { StackGuard(); spaAfterIdle.entry(spaConnNotify) } }
 
 // fetchBlocking issues globalThis.fetch(url, opts) and blocks until the
 // response (and its body text) settle, returning the Sky Result. It MUST be
@@ -82,10 +88,16 @@ func init() { spaCoord.change = spaConnNotify }
 // the caller sees only the final result: a success, a FINAL answer, or the last
 // transient failure once the retry budget is spent.
 func fetchBlocking(method, url, body string) SkyResult[any, any] {
+	StackGuard()
+	// Membership witnesses (spa_witness.go) ride the RPC URL's fragment from
+	// the generated client; they go into the body, never onto the wire URL.
+	url, body = spaMoveWitness(url, body)
 	if tick := spaFetchTick; tick > 0 {
 		spaFetchTick = 0
-		spaSch.tickNetBegin(tick)
-		defer spaSch.tickNetEnd(tick)
+		// The scheduler's tick accounting is loop state: each change is a
+		// TEA entry (this runs on a perform goroutine).
+		spaAfterIdle.entry(func() { spaSch.tickNetBegin(tick) })
+		defer spaAfterIdle.entry(func() { spaSch.tickNetEnd(tick) })
 	}
 	if !spaRetryable(method, url) {
 		r, _ := fetchOnce(method, url, body, false)
@@ -111,6 +123,7 @@ func fetchBlocking(method, url, body string) SkyResult[any, any] {
 // attempt outlived its timeout, takes that as a resume and re-sends it at once
 // with a fresh budget (spaRetryCoord.done).
 func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaOutcome) {
+	StackGuard()
 	lower := strings.ToLower(method)
 	// A page that is leaving starts no attempt (spa_leave.go): the request is
 	// held until the page goes away (nothing sent) or stays (it proceeds).
@@ -133,6 +146,20 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		if strings.HasPrefix(url, "/_rpc/") {
 			if h := spaPageWireHash(); h != "" {
 				hdr.Set(spaWireHeader, h)
+			}
+			// The page's RPC key binds a re-send of a cookieless RPC to
+			// this page (spa_rpc_dedupe.go): a retry of a guest's call is
+			// answered from its first run, and nobody else gets that answer.
+			if k := spaRpcPageKey(); k != "" {
+				hdr.Set(spaRpcKeyHeader, k)
+			}
+			// Signed values (spa_trust.go): the page token and every tag
+			// the server sent, from memory.
+			if tok, tags := spaTrustClientHeaders(url); tok != "" {
+				hdr.Set("X-Sky-Page", tok)
+				if tags != "" {
+					hdr.Set("X-Sky-Tags", tags)
+				}
 			}
 		}
 		opts.Set("headers", hdr)
@@ -166,6 +193,7 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 	respHeaders := SkyDict[string]{}
 
 	onText = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		b := ""
 		if len(a) > 0 && a[0].Type() == js.TypeString {
 			b = a[0].String()
@@ -178,6 +206,7 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		return nil
 	})
 	failed := func(what string, a []js.Value) {
+		StackGuard()
 		if timedOut {
 			finish(Err[any, any](ErrTimeout()), spaNetworkOutcome())
 			return
@@ -185,6 +214,7 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		finish(Err[any, any](ErrNetwork("http."+lower+": "+what+rejectReason(a))), spaNetworkOutcome())
 	}
 	onTextErr = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		failed("read failed: ", a)
 		return nil
 	})
@@ -201,6 +231,21 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		if ra := hdrs.Call("get", "Retry-After"); ra.Type() == js.TypeString {
 			retryAfter = ra.String()
 		}
+		// Signed values: keep the reissued page token and the new tags.
+		if status >= 200 && status < 300 && strings.HasPrefix(url, "/_rpc/") {
+			tok, tags := "", ""
+			if v := hdrs.Call("get", "X-Sky-Page"); v.Type() == js.TypeString {
+				tok = v.String()
+			}
+			if v := hdrs.Call("get", "X-Sky-Tags"); v.Type() == js.TypeString {
+				tags = v.String()
+			}
+			spaTrustClient.answer(tok, tags)
+			spaSaveCarryToken(tok)
+			if st := hdrs.Call("get", "X-Sky-Status"); st.Type() == js.TypeString && st.String() == "reseed" {
+				spaTrustReseed()
+			}
+		}
 		// E-4: the backend runs another wire schema: reload (guarded).
 		if status == 409 && strings.HasPrefix(url, "/_rpc/") {
 			if st := hdrs.Call("get", "X-Sky-Status"); st.Type() == js.TypeString && st.String() == "reload" {
@@ -212,10 +257,12 @@ func fetchOnce(method, url, body string, resend bool) (SkyResult[any, any], spaO
 		return nil
 	})
 	onErr = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		failed("", a)
 		return nil
 	})
 	onTimeout = js.FuncOf(func(this js.Value, a []js.Value) any {
+		StackGuard()
 		if done {
 			return nil
 		}
@@ -321,6 +368,7 @@ func rejectReason(a []js.Value) (reason string) {
 // A repeated header arrives as one value joined with ", " (the Fetch rule).
 // Before v0.29.1 the client Dict was always empty.
 func fetchResponseHeaders(hdrs js.Value) SkyDict[string] {
+	StackGuard()
 	if hdrs.Type() != js.TypeObject {
 		return SkyDict[string]{}
 	}
@@ -338,4 +386,31 @@ func fetchResponseHeaders(hdrs js.Value) SkyDict[string] {
 	defer cb.Release()
 	hdrs.Call("forEach", cb)
 	return canonicalHeaderDict(names, values)
+}
+
+// spaRpcPageKeyOnce draws the page's RPC key once (spaRpcKeyHeader).
+var (
+	spaRpcPageKeyOnce sync.Once
+	spaRpcPageKeyVal  string
+)
+
+// spaRpcPageKey is the page's RPC key: 16 bytes from crypto.getRandomValues as
+// 32 lowercase hex characters, or "" when the browser has no
+// crypto.getRandomValues (the server then does not cache a cookieless RPC: a
+// guessable key would not bind anything).
+func spaRpcPageKey() string {
+	StackGuard()
+	spaRpcPageKeyOnce.Do(func() {
+		StackGuard()
+		c := js.Global().Get("crypto")
+		if !c.Truthy() || c.Get("getRandomValues").Type() != js.TypeFunction {
+			return
+		}
+		buf := js.Global().Get("Uint8Array").New(16)
+		c.Call("getRandomValues", buf)
+		b := make([]byte, 16)
+		js.CopyBytesToGo(b, buf)
+		spaRpcPageKeyVal = fmt.Sprintf("%x", b)
+	})
+	return spaRpcPageKeyVal
 }

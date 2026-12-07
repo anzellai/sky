@@ -165,8 +165,12 @@ fn a_curried_def_value_is_applied_with_every_argument() {
         !go.contains("CoerceFuncSlot[func(int, Main_Job) Main_Job](_s)"),
         "a curried def must be bridged statically, not by the runtime adapter:\n{go}"
     );
+    // The bridge body may open with the emitted stack guard
+    // (`rt.StackGuard(); `, v0.33.0), so match the application itself.
     assert!(
-        go.contains("Main_Job) Main_Job { return Main_withRank(_e"),
+        go.lines().any(|l| l.contains("Main_Job) Main_Job {")
+            && l.contains("return Main_withRank(_e")
+            && l.contains(")(_e")),
         "the bridge applies each parameter group in turn:\n{go}"
     );
     let out = Command::new(&bin)

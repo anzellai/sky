@@ -428,7 +428,7 @@ Root cause B.3 cannot be "sorted away". Two options, and the design commits to
 one with an escape hatch:
 
 - **Default (committed, platform-pinned).** The surface is generated for **one
-  canonical target** — `linux/amd64`, the deploy target (SkyDeploy / Cloud Run)
+  canonical target** — `linux/amd64`, the deploy target (a private deploy platform / Cloud Run)
   and the CI platform — and **committed**. `sky add` on a macOS dev machine
   cross-inspects for the pinned target by invoking the inspector with
   `GOOS=linux GOARCH=amd64` (Go's `go/packages` honours these for pure-Go

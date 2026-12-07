@@ -199,6 +199,7 @@ func Ai_serveResolve(rawArg any) any {
 }
 
 func aiServeSettings(b aiTierConfig, codeToken string) ([]aiSetting, aiTierConfig, error) {
+	StackGuard()
 	var out []aiSetting
 	c := b
 	var firstErr error
@@ -250,6 +251,24 @@ func aiServeSettings(b aiTierConfig, codeToken string) ([]aiSetting, aiTierConfi
 	return out, c, nil
 }
 
+// aiServeTokenCheck refuses a tier with no service token on a public bind,
+// and, in production, a service token under 32 bytes (v0.33.0, the shared
+// secret rule of prod_refusals.go), from code (Serve.withToken) or env. The
+// message names the setting, never the value.
+func aiServeTokenCheck(cfg aiTierConfig) *aiFailure {
+	if cfg.token == "" && !aiLoopbackBind(cfg.bind) {
+		return aiFailf(aiNotConfigured,
+			"the GPU tier binds %s and has no service token; set %s (a Secret Manager reference on Cloud Run), or Serve.withToken in code, or bind it to loopback",
+			cfg.bind, skyEnvName("AI_SERVE_TOKEN")).with("setting", skyEnvName("AI_SERVE_TOKEN"))
+	}
+	if SharedSecretTooShort(cfg.token) {
+		return aiFailf(aiInvalidSetting,
+			"the GPU tier's service token (%s or Serve.withToken) is shorter than 32 bytes; a production tier refuses it (set 32 random bytes or more, for example `openssl rand -hex 32`)",
+			skyEnvName("AI_SERVE_TOKEN")).with("setting", skyEnvName("AI_SERVE_TOKEN"))
+	}
+	return nil
+}
+
 func aiLoopbackBind(bind string) bool {
 	host, _, err := net.SplitHostPort(bind)
 	if err != nil {
@@ -276,10 +295,10 @@ func Ai_serveRun(tierArg any) any {
 			return aiTaskErr(err)
 		}
 		cfg.resolve = b.resolve
-		if cfg.token == "" && !aiLoopbackBind(cfg.bind) {
-			return aiTaskErr(aiFailf(aiNotConfigured,
-				"the GPU tier binds %s and has no service token; set %s (a Secret Manager reference on Cloud Run), or Serve.withToken in code, or bind it to loopback",
-				cfg.bind, skyEnvName("AI_SERVE_TOKEN")).with("setting", skyEnvName("AI_SERVE_TOKEN")))
+		// The full production check, as every server runs it when it starts.
+		RefuseProductionMisconfig()
+		if err := aiServeTokenCheck(cfg); err != nil {
+			return aiTaskErr(err)
 		}
 		t := newAiTier(cfg)
 		if err := t.serve(); err != nil {
@@ -290,9 +309,10 @@ func Ai_serveRun(tierArg any) any {
 }
 
 func newAiTier(cfg aiTierConfig) *aiTier {
+	StackGuard()
 	return &aiTier{
 		cfg:       cfg,
-		client:    &http.Client{Timeout: 0},
+		client:    newSkyClient(skyClientOptions{Transport: aiServeEngineTransport()}),
 		resident:  map[string]*aiResident{},
 		aliases:   map[string]string{},
 		aliasErr:  map[string]string{},
@@ -350,6 +370,9 @@ func (t *aiTier) close() {
 // loops: wait for the engine, then keep the aliases and the engine's
 // signals current.
 func (t *aiTier) loops() {
+	defer recoverGoroutine("Std.Ai.Serve tier loops")
+	StackGuard()
+
 	for !t.isEngineUp() {
 		select {
 		case <-t.stop:
@@ -389,6 +412,7 @@ func (t *aiTier) isEngineUp() bool {
 }
 
 func (t *aiTier) engineHealthy() bool {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", t.cfg.engineURL+"/health", nil)
@@ -474,7 +498,7 @@ func (t *aiTier) load(a aiTierAdapter) error {
 		return aiFailf(aiEngineFailed, "cannot write %s: %v", dir, err)
 	}
 	for src, name := range map[string]string{a.peft: "adapter_model.safetensors", a.config: "adapter_config.json"} {
-		data, err := os.ReadFile(src)
+		data, err := os.ReadFile(src) // #nosec G304 -- a file under the AI home or a run directory the runtime owns
 		if err != nil {
 			return aiFailf(aiEngineFailed, "cannot read %s's %s: %v", a.label, name, err)
 		}
@@ -497,6 +521,7 @@ func (t *aiTier) load(a aiTierAdapter) error {
 }
 
 func (t *aiTier) enginePost(path string, body []byte) (int, string, error) {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", t.cfg.engineURL+path, bytes.NewReader(body))
@@ -540,7 +565,11 @@ func (t *aiTier) makeRoomLocked() error {
 	}
 	delete(t.resident, victim.served)
 	t.evictions++
-	go t.unload(victim.served)
+	served := victim.served
+	go func() {
+		defer recoverGoroutine("Std.Ai.Serve adapter unload")
+		t.unload(served)
+	}()
 	return nil
 }
 
@@ -671,10 +700,14 @@ func (t *aiTier) authorised(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
+// aiServeJSON writes v as JSON. An error message can carry the model name
+// the request sent; json.Encoder escapes < > & in it, and nosniff keeps a
+// browser from reading the body as anything but JSON.
 func aiServeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	json.NewEncoder(w).Encode(stackShallow(v))
 }
 
 func aiServeError(w http.ResponseWriter, status int, typ, msg string) {
@@ -868,6 +901,7 @@ var aiEngineQueueRaw = map[string]int{
 }
 
 func (t *aiTier) scrapeEngine() {
+	StackGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", t.cfg.engineURL+"/metrics", nil)
@@ -940,22 +974,37 @@ func (t *aiTier) scrapeEngine() {
 // retries: the next scrape pushes fresh values.
 const aiOTelPushTimeout = 5 * time.Second
 
-var aiOTelClient = &http.Client{Timeout: aiOTelPushTimeout}
+// aiOTelClient pushes to the operator's OTLP collector through skyDialer
+// (http_egress.go); a collector on a private network stays reachable.
+var aiOTelClient = newSkyClient(skyClientOptions{
+	Timeout:   aiOTelPushTimeout,
+	Transport: newSkyFixedTransport(egressRuleOperator, nil),
+})
+
+// aiServeEngineTransport reaches the tier's vLLM engine (engineURL, set by the
+// operator, usually loopback in the same container) through skyDialer:
+// private ranges open, metadata refused.
+var aiServeEngineTransport = sync.OnceValue(func() http.RoundTripper {
+	return newSkyFixedTransport(egressRuleOperator, nil)
+})
 
 // pushOTel sends the tier's signals to the OTLP collector when an endpoint
 // is configured. It runs in the background so the scrape loop, drain and
 // shutdown never wait for a slow collector, and it skips a tick while the
 // previous push is still in flight.
 func (t *aiTier) pushOTel() {
+	StackGuard()
 	target, ok := telemetry.OTLPMetricsTargetFromEnv()
 	if !ok || !t.otelPushing.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
+		defer recoverGoroutine("Std.Ai.Serve OTel push")
 		defer t.otelPushing.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), aiOTelPushTimeout)
 		defer cancel()
 		go func() {
+			defer recoverGoroutine("Std.Ai.Serve OTel push cancel")
 			select {
 			case <-t.stop:
 				cancel()
@@ -1165,6 +1214,7 @@ func aiServeSuffix(key string) string { return "AI_SERVE_" + key }
 // loaded at run time (seen on Cloud Run, 2026-10-14), and a client finds the
 // adapter names it may ask for here.
 func (t *aiTier) models(w http.ResponseWriter) {
+	StackGuard()
 	var list struct {
 		Object string           `json:"object"`
 		Data   []map[string]any `json:"data"`
@@ -1172,7 +1222,7 @@ func (t *aiTier) models(w http.ResponseWriter) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", t.cfg.engineURL+"/v1/models", nil)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := t.client.Do(req)
 	if err != nil {
 		aiServeError(w, 503, "engine_unavailable", "the engine does not answer: "+err.Error())
 		return

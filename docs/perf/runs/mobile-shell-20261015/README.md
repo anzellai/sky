@@ -5,7 +5,7 @@
 when one of its inputs changes (commit `0a796e090`, merged into
 `perf/build-speed` at `d68e0d99d`).
 
-- **Machine**: 16 GB Apple silicon Mac, Xcode in `/Applications`, Android SDK
+- **Machine**: a developer workstation (arm64), Xcode in `/Applications`, Android SDK
   (build-tools 34.0.0, 35.0.0, 36.0.0-rc1; platforms 33 to 36), Homebrew
   openjdk 25, 2026-10-15.
 - Build only. Nothing was installed or launched on a simulator or a device.

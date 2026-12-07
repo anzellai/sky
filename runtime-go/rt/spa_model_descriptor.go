@@ -45,6 +45,7 @@ var spaProjectionVariantType = reflect.TypeOf((*SkyVariant)(nil)).Elem()
 // any instance data. Back-edges are rejected, not assumed safe: foreign code can
 // construct a cyclic slice graph even for Node{children: []Node}.
 func spaProjectionTypeClosed(t reflect.Type, states map[reflect.Type]uint8, depth int) (ok bool) {
+	StackGuard()
 	// Named Go containers are opaque FFI references, not immutable Sky data.
 	if t.Name() != "" && t.PkgPath() != "" &&
 		(t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
@@ -97,6 +98,7 @@ func spaProjectionTypeClosed(t reflect.Type, states map[reflect.Type]uint8, dept
 // representations, excessive depth and large session graphs retain reference
 // execution. This inspects SELECTED fields only, never unrelated model fields.
 func spaProjectionClosed(v reflect.Value, depth int, budget *int) bool {
+	StackGuard()
 	if v.IsValid() && v.Type().Name() != "" && v.Type().PkgPath() != "" &&
 		(v.Kind() == reflect.Slice || v.Kind() == reflect.Array || v.Kind() == reflect.Map) {
 		return false
@@ -205,7 +207,7 @@ func spaAutoSessionProjection(model any, protected []string) (out string, ok boo
 		}
 		fields[key] = value
 	}
-	b, err := json.Marshal(fields)
+	b, err := json.Marshal(stackShallow(fields))
 	return string(b), err == nil, visited
 }
 

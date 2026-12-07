@@ -1,0 +1,3 @@
+module example.com/sky-falsifier/codeql
+
+go 1.26.0

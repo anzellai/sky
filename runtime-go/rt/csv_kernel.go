@@ -15,7 +15,7 @@ import (
 // csvDelimiterRune extracts the single-rune delimiter from a Sky string.
 // Empty string OR non-ASCII multi-rune input → ','.
 func csvDelimiterRune(delim any) rune {
-	s := fmt.Sprintf("%v", delim)
+	s := fmt.Sprintf("%v", stackShallow(delim))
 	if s == "" {
 		return ','
 	}
@@ -92,12 +92,50 @@ func Csv_encodeWithDelimiter(delim, csvArg any) any {
 	return csvEncodeImpl(csvArg, csvDelimiterRune(delim))
 }
 
+// Csv_encodeSafe implements:
+//
+//	Std.Csv.encodeSafe : Csv -> String
+//
+// encode with every cell (header included) that a spreadsheet would read as
+// a formula prefixed with a single quote (csvFormulaGuard).
+func Csv_encodeSafe(csvArg any) any {
+	return csvEncodeWith(csvArg, ',', true)
+}
+
+// csvFormulaGuard prefixes a cell that starts with = + - @, a tab or a
+// carriage return with ' so a spreadsheet shows it as text and never runs
+// it (OWASP, CSV injection).
+func csvFormulaGuard(cell string) string {
+	if cell == "" {
+		return cell
+	}
+	switch cell[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + cell
+	}
+	return cell
+}
+
 func csvEncodeImpl(csvArg any, delim rune) string {
+	return csvEncodeWith(csvArg, delim, false)
+}
+
+func csvEncodeWith(csvArg any, delim rune, guard bool) string {
 	header := csvExtractStringList(recordField(csvArg, "Header", "header"))
 	rowsRaw := AsList(recordField(csvArg, "Rows", "rows"))
 	rows := make([][]string, 0, len(rowsRaw))
 	for _, r := range rowsRaw {
 		rows = append(rows, csvExtractStringList(r))
+	}
+	if guard {
+		for i := range header {
+			header[i] = csvFormulaGuard(header[i])
+		}
+		for _, row := range rows {
+			for j := range row {
+				row[j] = csvFormulaGuard(row[j])
+			}
+		}
 	}
 	var buf strings.Builder
 	w := csv.NewWriter(&buf)
@@ -122,7 +160,7 @@ func csvExtractStringList(v any) []string {
 		if s, ok := it.(string); ok {
 			out[i] = s
 		} else {
-			out[i] = fmt.Sprintf("%v", it)
+			out[i] = fmt.Sprintf("%v", stackShallow(it))
 		}
 	}
 	return out
@@ -135,9 +173,9 @@ func csvExtractStringList(v any) []string {
 // Returns every row (including header) as `List (List String)`.
 // Buffered reader; doesn't materialise the whole file in memory.
 func Csv_parseStreamFromFile(pathArg any) any {
-	path := fmt.Sprintf("%v", pathArg)
+	path := fmt.Sprintf("%v", stackShallow(pathArg))
 	return func() any {
-		f, err := os.Open(path)
+		f, err := os.Open(path) // #nosec G304 -- a path the Sky program or the project named on purpose
 		if err != nil {
 			return Err[any, any](ErrInvalidInput("csv.parseStream: " + err.Error()))
 		}

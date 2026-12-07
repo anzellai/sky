@@ -47,8 +47,8 @@ type migDefault struct {
 // migOpsChecksum, a checksum of the ops themselves, so a later change to the
 // renderer never makes an applied file look edited.
 const (
-	migNowToken       = "'__sky_now_at_apply__'"
-	migNowMsToken     = "'__sky_now_ms_at_apply__'"
+	migNowToken       = "'__sky_now_at_apply__'"    // #nosec G101 -- a name or a fixture value, not a credential
+	migNowMsToken     = "'__sky_now_ms_at_apply__'" // #nosec G101 -- a name or a fixture value, not a credential
 	sqliteNowLayout   = "2006-01-02 15:04:05"
 	migIndexHashChars = 8
 )
@@ -598,7 +598,7 @@ func migOpsChecksum(ops json.RawMessage) (string, error) {
 			delete(m, "v")
 		}
 	}
-	canon, err := json.Marshal(list)
+	canon, err := json.Marshal(stackShallow(list))
 	if err != nil {
 		return "", err
 	}

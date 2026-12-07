@@ -1,6 +1,14 @@
 # Every action in .github is pinned to a commit SHA (workflows_parse.rs,
 # every_action_is_pinned_to_a_commit_sha). Dependabot proposes each new
 # release as a PR that moves the SHA and the `# vN` comment together.
+#
+# v0.33.0 (P1a) adds the dependency ecosystems the release ships: the Go
+# runtime and tools, the Rust compiler's Cargo.lock, the npm lock of the
+# browser test tooling, and both Dockerfiles' base images (pinned by digest).
+# Dependabot security updates are switched on in the repository settings
+# (scripts/ci/repo-settings-check.sh fails the release when they are off);
+# these entries add the weekly version updates. Security fixes are not held
+# by the weekly schedule or by the open-PR limit.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -13,3 +21,47 @@ updates:
       actions:
         patterns:
           - '*'
+
+  # runtime-go/go.mod is copied into every app Sky builds, so a bump here
+  # reaches every Sky user on their next upgrade.
+  - package-ecosystem: gomod
+    directories:
+      - /runtime-go
+      - /tools/*
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      go-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: cargo
+    directory: /rust
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cargo-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /runtime-go/rt/ai_train_assets/image
+    schedule:
+      interval: weekly
