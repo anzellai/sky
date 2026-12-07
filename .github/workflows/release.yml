@@ -1141,7 +1141,8 @@ jobs:
 
   gate-falsifiers-3:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Measured 2026-12-07 over 6 release runs: max 41 min. 60 keeps ~1.45x, as group 5.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -1160,7 +1161,8 @@ jobs:
 
   gate-falsifiers-4:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Measured 2026-12-07 over 6 release runs: 45.2 min, cut at 45 on 2026-12-07. 66 keeps ~1.45x, as group 5.
+    timeout-minutes: 66
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
@@ -1338,7 +1340,8 @@ jobs:
   # device browser and simulator gates are proven in their own jobs.
   gate-falsifiers-10:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Measured 2026-12-07 over 6 release runs: max 42 min. 60 keeps ~1.45x, as group 5.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
