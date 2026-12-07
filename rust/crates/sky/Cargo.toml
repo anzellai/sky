@@ -23,7 +23,7 @@ notify = "8"
 # parallel encoder writes quality-11 output at about a third of the time of the
 # `brotli` tool. BSD-3-Clause AND MIT. Pinned exactly: the cache key names this
 # version (precompress::BROTLI_CRATE, checked by a test).
-brotli = "=9.0.0"
+brotli = "=9.1.5"
 serde.workspace = true
 serde_json.workspace = true
 
