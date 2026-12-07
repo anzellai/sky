@@ -180,30 +180,84 @@ func prefixedSecretNames(envName func(string) string) []string {
 	return out
 }
 
-// refusePrefixedShortSecrets checks the prefixed shared secrets when a
-// listener starts (Server.listen, Sky.Live), after the program applied its
-// `[env]` prefix, which the package init runs before.
-func refusePrefixedShortSecrets() {
+// productionStartProblems is the FULL production check, read under the
+// program's real `[env]` prefix: the test seams that are set and the shared
+// secrets (the SKY_ names and the prefixed ones) that are too short. The
+// package init runs it too, but before the generated program sets a custom
+// prefix, so `FENCE_ENV=production` reads as non-production there; every
+// listener start runs it again (RefuseProductionMisconfig).
+func productionStartProblems() (seams, short []string) {
+	production := productionFromEnv()
+	seams = productionTestSeams(os.Getenv, production)
+	names := append(append([]string{}, prodSharedSecretVars...), prefixedSecretNames(skyEnvName)...)
+	short = shortSecrets(names, func(n string) string { return lookupEnvValue(n) }, production)
+	return seams, short
+}
+
+// lookupEnvValue is the in-process value of a variable (the operator's, else
+// the program's own), as the runtime's readers see it.
+func lookupEnvValue(name string) string {
+	v, _ := lookupEnvRaw(name)
+	return v
+}
+
+// RefuseProductionMisconfig runs productionStartProblems when a server starts
+// serving (Sky.Live, Server.listen and so a Sky.Spa backend and the console
+// sub-app it mounts, the console hub daemon, the GPU tier) and exits 1 naming
+// every problem, never a value. A `go test` binary is exempt.
+func RefuseProductionMisconfig() {
 	StackGuard()
 	if testing.Testing() {
 		return
 	}
-	short := shortSecrets(prefixedSecretNames(skyEnvName), os.Getenv, productionFromEnv())
-	if len(short) == 0 {
-		return
+	seams, short := productionStartProblems()
+	if len(seams) > 0 {
+		refuseTestSeamsInProduction(func(n string) string {
+			for _, s := range seams {
+				if s == n {
+					return "1"
+				}
+			}
+			return ""
+		}, true, os.Stderr, ExitProcess)
 	}
-	fmt.Fprintf(os.Stderr, "sky: refusing to start: this is a production process and %s %s shorter "+
-		"than %d bytes. A short shared secret can be guessed. Set at least %d random bytes "+
-		"(for example `openssl rand -hex 32`).\n",
-		strings.Join(short, ", "), isAre(len(short)), sharedSecretMinBytes, sharedSecretMinBytes)
-	ExitProcess(1)
+	if len(short) > 0 {
+		refuseShortTokensInProduction(func(n string) string {
+			for _, s := range short {
+				if s == n {
+					return "x"
+				}
+			}
+			return ""
+		}, true, os.Stderr, ExitProcess, short)
+	}
+}
+
+// usableSecret reports whether a shared secret read at its point of use may
+// authenticate: not too short for production. A short one is logged once,
+// naming the variable and never the value, and the caller denies. This
+// covers a value set after start (Process.loadEnv) and any ordering the
+// start-up checks could miss.
+func usableSecret(name, v string) bool {
+	if !SharedSecretTooShort(v) {
+		return true
+	}
+	logOnce("short-secret-"+name, func() {
+		logEmit(logLevelError, "error", name+" is shorter than 32 bytes in a production process; "+
+			"it authenticates nothing until it is 32 bytes or more (openssl rand -hex 32)", nil)
+	})
+	return false
 }
 
 // refuseShortTokensInProduction writes the refusal and exits when a shared
 // secret is too short in production. It names the variable, never its value.
-func refuseShortTokensInProduction(getenv func(string) string, production bool, w io.Writer, exit func(int)) {
+func refuseShortTokensInProduction(getenv func(string) string, production bool, w io.Writer, exit func(int), names ...[]string) {
 	StackGuard()
-	short := productionShortTokens(getenv, production)
+	list := prodSharedSecretVars
+	if len(names) > 0 {
+		list = names[0]
+	}
+	short := shortSecrets(list, getenv, production)
 	if len(short) == 0 {
 		return
 	}

@@ -149,7 +149,6 @@
     "SKY_STATIC_DIR"
   ],
   "runtime_read_literal_sky_names": [
-    "SKY_ADMIN_TOKEN",
     "SKY_APP_URL",
     "SKY_CONSOLE_AUTH",
     "SKY_CONSOLE_DB_PATH",
@@ -162,7 +161,6 @@
     "SKY_CONSOLE_HUB_TOKEN",
     "SKY_CONSOLE_INTERNAL_TOKEN",
     "SKY_CONSOLE_TOKEN",
-    "SKY_CONSOLE_TOKEN_SECRET",
     "SKY_CONSOLE_URL",
     "SKY_DATA_DIR",
     "SKY_DEV_BANNER",
@@ -172,7 +170,6 @@
     "SKY_HOME",
     "SKY_HTTP_EGRESS",
     "SKY_INGEST_TOKEN",
-    "SKY_METRICS_TOKEN",
     "SKY_OBSERVABILITY_BUFFER",
     "SKY_OBSERVABILITY_PUSH_INTERVAL_MS",
     "SKY_PARENT_URL",
@@ -313,7 +310,7 @@
     "documented_without_reader": 19,
     "pre_binary_surfaces": 21,
     "read_without_doc": 22,
-    "runtime_read_literal_sky_names": 49,
+    "runtime_read_literal_sky_names": 46,
     "runtime_read_suffixes": 84,
     "seeded_suffixes": 19,
     "seeded_without_reader": 0,

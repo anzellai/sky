@@ -160,6 +160,12 @@ func IngestTokenInit() string {
 	return tok
 }
 
+// ingestTokenUsable reports whether the ingest token may authenticate: set,
+// and not too short for production (usableSecret).
+func ingestTokenUsable(tok string) bool {
+	return tok != "" && usableSecret("SKY_INGEST_TOKEN", tok)
+}
+
 // CurrentIngestToken returns the active token for sub-app spawn
 // (so SpawnBinary can pass it to children). Returns empty if
 // IngestTokenInit hasn't been called yet.
@@ -227,7 +233,7 @@ func HandleObservabilityIngest(w http.ResponseWriter, r *http.Request) {
 	// side-channels.
 	expected := CurrentIngestToken()
 	got := r.Header.Get("X-Sky-Ingest-Token")
-	if expected == "" || got == "" ||
+	if !ingestTokenUsable(expected) || got == "" ||
 		subtle.ConstantTimeCompare([]byte(expected), []byte(got)) != 1 {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

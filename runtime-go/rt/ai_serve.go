@@ -295,6 +295,8 @@ func Ai_serveRun(tierArg any) any {
 			return aiTaskErr(err)
 		}
 		cfg.resolve = b.resolve
+		// The full production check, as every server runs it when it starts.
+		RefuseProductionMisconfig()
 		if err := aiServeTokenCheck(cfg); err != nil {
 			return aiTaskErr(err)
 		}

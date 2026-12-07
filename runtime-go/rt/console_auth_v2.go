@@ -462,9 +462,25 @@ func ResetConsoleAuthStateForTesting() {
 // .sky/console-token. In token mode the user-supplied env var. App
 // mode reuses the same signing key for its post-callback session
 // cookie (no second secret to provision).
+// consoleLoginToken is the operator's SKY_CONSOLE_TOKEN when it may
+// authenticate. ok is false when it is unset, or too short for production
+// (usableSecret logs that once, naming the variable).
+func consoleLoginToken() (string, bool) {
+	v := strings.TrimSpace(os.Getenv("SKY_CONSOLE_TOKEN"))
+	if v == "" || !usableSecret("SKY_CONSOLE_TOKEN", v) {
+		return "", false
+	}
+	return v, true
+}
+
 func deriveConsoleSigningKey() []byte {
 	StackGuard()
 	secret := strings.TrimSpace(os.Getenv("SKY_CONSOLE_TOKEN"))
+	if secret != "" && !usableSecret("SKY_CONSOLE_TOKEN", secret) {
+		// Too short for production: derive the cookie key from fresh random
+		// bytes, so no cookie made with the short token verifies.
+		secret = randomDevToken()
+	}
 	// An operator-set SKY_CONSOLE_TOKEN is the shared secret of the whole
 	// deployment. Every process that holds it must accept the cookie any of
 	// them issued: two upstream slots behind one proxy, the old and the new
@@ -1207,8 +1223,8 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 		return
 	}
 	supplied := strings.TrimSpace(r.PostForm.Get("token"))
-	expected := strings.TrimSpace(os.Getenv("SKY_CONSOLE_TOKEN"))
-	if expected == "" {
+	expected, ok := consoleLoginToken()
+	if !ok && strings.TrimSpace(os.Getenv("SKY_CONSOLE_TOKEN")) == "" {
 		// Dev-token path
 		expected = ensureDevConsoleToken()
 	}

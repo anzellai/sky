@@ -460,8 +460,16 @@ code only. Read the breaking changes below before you upgrade, and see
   (`sky console-serve`) refuses a short `SKY_CONSOLE_HUB_TOKEN` too, and the GPU
   tier refuses a short `Serve.withToken` value. Before, only the app-side hub
   exporter checked the length, so `ENV=production SKY_CONSOLE_TOKEN=a` started
-  and `a` opened the console. Outside production a short token still works.
-  The development console token in `.sky/console-token` is 32 bytes or more.
+  and `a` opened the console. The check runs at package start and again when
+  each server starts serving (Sky.Live, `Server.listen`, the hub, the GPU
+  tier), so a custom `[env]` prefix (`FENCE_ENV=production`) is covered, and
+  every place that compares one of these secrets also refuses a short one in
+  production (the request is denied and the variable named in the log), which
+  covers a value set later by `Process.loadEnv`. Test seams (`SKY_TEST_MODE`,
+  the fuzz forge counter, the email endpoint overrides) are checked at server
+  start too and ignored in production where they are read. Outside production
+  a short token still works. The development console token in
+  `.sky/console-token` is 32 bytes or more.
 - **Email endpoint overrides are refused in production.**
   `SKY_EMAIL_ENDPOINT_RESEND` / `_SENDGRID` / `_SES` (a test override that
   sends the provider call, API key included, to another host) stop a

@@ -273,6 +273,9 @@ func buildMux(cfg HubConfig, store *Store) *http.ServeMux {
 //     store (which drains its batcher).
 func Run(cfg HubConfig) error {
 	stackhi.Guard()
+	// The runtime's full production check (test seams, short shared
+	// secrets), as every Sky server runs it when it starts serving.
+	rt.RefuseProductionMisconfig()
 	if err := cfg.Validate(); err != nil {
 		return err
 	}

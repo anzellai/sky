@@ -519,15 +519,28 @@ func HandleConsoleShellJS(w http.ResponseWriter, r *http.Request) {
 // Returns true when the request may proceed; false when a response
 // (401 / 403 / 503) has been written.
 func consoleAccessAllowed(w http.ResponseWriter, r *http.Request) bool {
-	if tok := bearerToken(r); tok != "" {
-		if it := currentConsoleInternalToken(); it != "" && safeStringEqual(tok, it) {
-			return true
-		}
-		if admin := skyGetenv("ADMIN_TOKEN"); admin != "" && safeStringEqual(tok, admin) {
-			return true
-		}
+	if consoleBearerAllowed(r) {
+		return true
 	}
 	return evaluateConsoleAuth(w, r)
+}
+
+// consoleBearerAllowed reports whether the request's bearer is the console
+// internal token or the admin token. A token too short for production
+// authenticates nothing (usableSecret).
+func consoleBearerAllowed(r *http.Request) bool {
+	tok := bearerToken(r)
+	if tok == "" {
+		return false
+	}
+	if it := currentConsoleInternalToken(); it != "" && usableSecret("SKY_CONSOLE_INTERNAL_TOKEN", it) && safeStringEqual(tok, it) {
+		return true
+	}
+	name := skyEnvName("ADMIN_TOKEN")
+	if admin := skyGetenv("ADMIN_TOKEN"); admin != "" && usableSecret(name, admin) && safeStringEqual(tok, admin) {
+		return true
+	}
+	return false
 }
 
 // ─── API handlers (JSON) ──────────────────────────────────────

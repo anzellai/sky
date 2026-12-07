@@ -122,7 +122,7 @@ func TestMetricsRequireAuthUnderProductionWithoutBoot(t *testing.T) {
 	resetReadiness(t)
 	clearEnvFlags(t)
 	t.Setenv("ENV", "production")
-	t.Setenv("SKY_ADMIN_TOKEN", "supersecret")
+	t.Setenv("SKY_ADMIN_TOKEN", "supersecret-admin-token-of-32-bytes-or-more")
 	// No SetProductionMode call — that is the whole point.
 	clearProductionMode()
 	defer clearProductionMode()
@@ -141,7 +141,7 @@ func TestMetricsRequireAuthUnderProductionWithoutBoot(t *testing.T) {
 	// CONTROL: with the right bearer the same request is served, so the
 	// assertion above is about AUTH and not about the endpoint being broken.
 	req := httptest.NewRequest(http.MethodGet, "/_sky/metrics", nil)
-	req.Header.Set("Authorization", "Bearer supersecret")
+	req.Header.Set("Authorization", "Bearer supersecret-admin-token-of-32-bytes-or-more")
 	rr := httptest.NewRecorder()
 	HandleMetrics(rr, req)
 	if rr.Code != http.StatusOK {

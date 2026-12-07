@@ -72,14 +72,30 @@ import (
 // adminTokenSecret stays here because every caller is part of
 // the admin-auth surface (this file + observability.go metrics
 // gate).
+//
+// A value too short for production (prod_refusals.go) authenticates nothing:
+// "" is returned, which every caller treats as "no admin token" (deny).
 func adminTokenSecret() string {
+	// Each name is read with its own literal, which the env census
+	// (sky_env_reads_honour_the_prefix.rs) scans for.
 	if s := os.Getenv("SKY_ADMIN_TOKEN"); s != "" {
-		return s
+		return usableAdminToken("SKY_ADMIN_TOKEN", s)
 	}
 	if s := os.Getenv("SKY_METRICS_TOKEN"); s != "" {
-		return s
+		return usableAdminToken("SKY_METRICS_TOKEN", s)
 	}
-	return os.Getenv("SKY_CONSOLE_TOKEN_SECRET")
+	if s := os.Getenv("SKY_CONSOLE_TOKEN_SECRET"); s != "" {
+		return usableAdminToken("SKY_CONSOLE_TOKEN_SECRET", s)
+	}
+	return ""
+}
+
+// usableAdminToken is s when it may authenticate, else "" (usableSecret).
+func usableAdminToken(name, s string) string {
+	if !usableSecret(name, s) {
+		return ""
+	}
+	return s
 }
 
 // consoleAdminSecret is a thin alias kept so callers that imported

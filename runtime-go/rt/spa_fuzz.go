@@ -452,10 +452,17 @@ func forgeEffectFamily(name string) bool {
 	return false
 }
 
+// forgeActive reports whether the forge counter is on. Never in production
+// (v0.33.0): the variable is a test seam, refused at start, and ignored here
+// too for a production flag the start-up check could not see yet.
+func forgeActive() bool {
+	return forgeOn.Load() && !productionFromEnv()
+}
+
 // spaForgeKernel records a call of the kernel `sym` (`Email_send`) when the
 // forge counter is on.
 func spaForgeKernel(sym string) {
-	if !forgeOn.Load() {
+	if !forgeActive() {
 		return
 	}
 	spaForgeEffect("kernel " + sym)
@@ -463,7 +470,7 @@ func spaForgeKernel(sym string) {
 
 // spaForgeEffect records span `name` when the forge counter is on.
 func spaForgeEffect(name string) {
-	if !forgeOn.Load() || !forgeEffectFamily(name) {
+	if !forgeActive() || !forgeEffectFamily(name) {
 		return
 	}
 	forgeMu.Lock()
@@ -477,7 +484,7 @@ func spaForgeEffect(name string) {
 // (Save p.x)) m`. It returns the Msg unchanged and, when the forge counter is
 // on, records `arm <Msg> <Families>`.
 func Spa_forgeArm(name, families, msg any) any {
-	if forgeOn.Load() {
+	if forgeActive() {
 		spaForgeEffect("arm " + AsString(name) + " " + AsString(families))
 	}
 	return msg

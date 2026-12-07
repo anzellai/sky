@@ -479,9 +479,9 @@ func buildLiveServerFor(cfg any, embedded, served bool) (ls *liveServer, err err
 	// env-based (productionFromEnv); the bind HOST is a separate decision
 	// made by resolveBindHost.
 	SetProductionMode(productionFromEnv())
-	// A prefixed shared secret under 32 bytes stops a production start
-	// (prod_refusals.go; the SKY_ names are checked at init).
-	refusePrefixedShortSecrets()
+	// The full production check again, now under the real [env] prefix:
+	// test seams and short shared secrets stop the start (prod_refusals.go).
+	RefuseProductionMisconfig()
 
 	// Step 7 — OTel tracer init. Honours OTEL_EXPORTER_OTLP_ENDPOINT.
 	// Non-fatal: any failure logs + falls back to noop tracer.

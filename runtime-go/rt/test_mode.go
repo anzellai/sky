@@ -93,9 +93,13 @@ func initTestMode() {
 // testModeActive reports whether test mode is on (lazy env read). It gates the
 // offline HTTP mock — always safe to have on in a test, since no test should
 // reach the real network.
+//
+// Never in production (v0.33.0): a production process refuses to start with
+// SKY_TEST_MODE set, and this check also covers a value set after start or
+// a production flag the start-up check could not see yet.
 func testModeActive() bool {
 	initTestMode()
-	return testModeOn
+	return testModeOn && !productionFromEnv()
 }
 
 // testClockActive reports whether the FIXED test clock should replace wall time —
@@ -103,7 +107,7 @@ func testModeActive() bool {
 // runs even in test mode.
 func testClockActive() bool {
 	initTestMode()
-	return testModeOn && testClockSet
+	return testModeOn && testClockSet && !productionFromEnv()
 }
 
 // testSeedActive reports whether Random/Uuid should draw from the SEEDED stream —
@@ -111,7 +115,7 @@ func testClockActive() bool {
 // even in test mode, so `Data.newId ()` stays unique across runs.
 func testSeedActive() bool {
 	initTestMode()
-	return testModeOn && testSeedSet
+	return testModeOn && testSeedSet && !productionFromEnv()
 }
 
 // testNowMillis returns the current test clock in ms (does not advance it).

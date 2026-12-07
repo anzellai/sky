@@ -18,7 +18,7 @@ import (
 // forgeSQLOpen opens the app database, counting statements when the forge
 // counter is on.
 func forgeSQLOpen(driverName, dsn string) (*sql.DB, error) {
-	if !forgeOn.Load() {
+	if !forgeActive() {
 		return sql.Open(driverName, dsn)
 	}
 	probe, err := sql.Open(driverName, "")

@@ -882,9 +882,9 @@ func serverListenRun(port any, routes any) any {
 	// `productionFromEnv`: any ENV / SKY_ENV value EXCEPT
 	// {"dev", "development", "local"} gates. Unset → open.
 	SetProductionMode(productionFromEnv())
-	// A prefixed shared secret under 32 bytes stops a production start
-	// (prod_refusals.go; the SKY_ names are checked at init).
-	refusePrefixedShortSecrets()
+	// The full production check again, now under the real [env] prefix:
+	// test seams and short shared secrets stop the start (prod_refusals.go).
+	RefuseProductionMisconfig()
 
 	// Step 7 — OTel tracer init. Same shape as Sky.Live; non-fatal
 	// on failure (logs + continues with noop tracer).
