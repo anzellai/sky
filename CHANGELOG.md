@@ -11,6 +11,20 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.33.1 — a field the request hook writes is server data (2026-12-08)
+
+### Fixed
+
+- **`[W1102]` no longer warns about a field the `App.withRequest` hook
+  writes.** On a `web:app` build the backend runs the hook on the request
+  before every server arm, so a field it sets (for example a signed-in admin
+  read from a signed cookie) holds the server's value, never the one the
+  client sent. v0.33.0 counted only server arms as writers, so a server arm
+  that read such a field got a `[W1102]` warning that said the user chose its
+  value. The hook's own model write now counts as a server write, and the
+  `sky-out/spa-trust.txt` report names it as a writer. A hook whose write set
+  the build cannot read still leaves the warning.
+
 ## v0.33.0 — security release (2026-12-07)
 
 A minor release, not a patch, because it has breaking security changes. It

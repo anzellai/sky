@@ -510,6 +510,31 @@ fn a_field_of_the_session_type_is_an_identity_and_another_record_is_not() {
     assert!(!t.contains("[W1102]"), "{t}");
 }
 
+/// A field the `App.withRequest` hook writes is server data: the backend runs
+/// the hook on the request before every server arm (`spaOnRequest_ req m`),
+/// so a value the client sent for it is replaced. v0.33.0 counted only server
+/// arms as writers and warned `[W1102]` for an identity field the hook sets
+/// from a signed cookie.
+#[test]
+fn a_field_the_request_hook_writes_is_not_a_client_identity() {
+    let src = identity_app("nameOf model.viewer")
+        .replace(
+            "import Sky.Core.System as System\n",
+            "import Sky.Core.System as System\nimport Sky.Http.Server as Server\n",
+        )
+        .replace(
+            "        |> App.withSession \"user\"\n",
+            "        |> App.withSession \"user\"\n        |> App.withRequest onRequest\n",
+        )
+        .replace(
+            "\nmain =\n",
+            "\nonRequest : Server.Request -> Model -> ( Model, Cmd Msg )\nonRequest req model =\n    ( { model | viewer = Maybe.map (\\v -> { id = v }) (Server.header \"X-Viewer\" req) }, Cmd.none )\n\n\nmain =\n",
+        );
+    assert!(src.contains("App.withRequest onRequest"), "{src}");
+    let t = warns("request-hook", &src);
+    assert!(!t.contains("[W1102]"), "{t}");
+}
+
 /// A session that only a client arm writes is not signed into the cookie: the
 /// backend reads it from the request. Before v0.33.0 P15b the report said
 /// "read from the signed cookie" and the guard trusted a forged `user`

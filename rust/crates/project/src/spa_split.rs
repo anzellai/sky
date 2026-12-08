@@ -18141,6 +18141,22 @@ fn spa_trust_gate(
     // passed the taint gate with a forged value.
     let storers = trust_storers(report);
     let mut writers = server_writers.clone();
+    // v0.33.1: the backend runs the `App.withRequest` hook on the request
+    // before every server arm (`spaOnRequest_ req m` in the RPC handler),
+    // so a field the hook writes holds the server's value, never the one the
+    // client sent. Only the hook's own model write counts: its command is
+    // dropped there. An unknown write set (`None`) adds nothing, so the
+    // warning stays.
+    if let Some(fields) = &report.settle.request_writes {
+        if report.settle.has_request_hook && !fields.is_empty() {
+            writers.push(TrustWriter {
+                ctor: "the request hook (withRequest)".to_string(),
+                writes_whole: false,
+                writes: fields.clone(),
+                stores: None,
+            });
+        }
+    }
     for b in report.branches.iter().filter(|b| !b.server) {
         let ctor = ctor_tail(ctor_name(&b.msg));
         let Some(why) = storers.get(&ctor) else {
