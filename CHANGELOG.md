@@ -52,10 +52,18 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   unchanged. The build-memory gate budget for the legs in order moves to 3434 MB
   from these measurements (`docs/perf/runs/build-memory-20261208`). The
   default plan keeps 4490 MB. A machine short of memory can
-  build with Go 1.26.11, which passes the floor.
+  build with Go 1.26.11, which passes the floor. The same compile is slower
+  too: a Sky.Spa rebuild after an edit takes about 16% longer on the CI
+  runner (1.84 against 1.58 times the reference build), so the build-speed
+  budget is re-seeded from three Go 1.27.4 runs.
 
 ### Fixed
 
+- **A Sky.Live session cap no longer refuses a visitor while a slot is free.**
+  A new session counted twice for a short time, as a stored session and as
+  its reserved slot, so a burst of new visitors under `App.withMaxSessions`
+  could get 503 with the store one session under the cap. The store write
+  that holds the new session now gives its slot back under the same lock.
 - **A slow host no longer fails the local AI engine install.** The check
   that runs `llama-server --version` once before the engine counts as
   installed had a 60 s limit, and the engine sets up its GPU backends before

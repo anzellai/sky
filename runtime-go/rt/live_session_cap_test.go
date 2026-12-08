@@ -164,3 +164,34 @@ func TestLiveSessionCapDefault(t *testing.T) {
 		t.Fatalf("default session cap = %d, want %d", got, sessionCapDefault)
 	}
 }
+
+// A new session's slot is given back in the same store write that holds the
+// session. The handler released the slot only when it returned, so between
+// the write and the return one visitor counted twice (a session and a
+// reservation), and a flood saw the store full with a slot free: 2 admitted
+// under a cap of 3 (integration-postgres, run 48155673773).
+func TestLiveSessionCapStoredSessionFreesItsSlot(t *testing.T) {
+	s := newMemoryStore(30 * time.Minute)
+	defer s.Close()
+	slot, ok := s.reserveSession(2, sessionIdleMin, time.Now())
+	if !ok {
+		t.Fatal("first slot refused under a cap of 2")
+	}
+	sess := &liveSession{done: make(chan struct{})}
+	sess.capSlot.Store(slot)
+	s.Set("first", sess)
+	// The first handler has not returned yet. The store holds one session
+	// and no reservation, so a second visitor fits under a cap of 2.
+	slot2, ok := s.reserveSession(2, sessionIdleMin, time.Now())
+	if !ok {
+		t.Fatal("a stored session still held its reservation: second visitor refused under a cap of 2")
+	}
+	slot.release()
+	slot2.release()
+	s.mu.Lock()
+	reserved := s.reserved
+	s.mu.Unlock()
+	if reserved != 0 {
+		t.Fatalf("reserved = %d after both releases, want 0 (a consumed slot was given back twice)", reserved)
+	}
+}
