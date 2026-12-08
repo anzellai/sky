@@ -189,7 +189,8 @@ disagree with what goes on the wire.
   the build cannot trace is accepted as sent (`[W1101]`). A field of the
   session's identity type that only client code writes warns `[W1102]`. A
   field the `App.withRequest` hook writes is server data: the backend runs
-  the hook on the request before every server arm.
+  the hook on the request before every server arm. The routed `page` field
+  is client input, since the client's router sets it from the URL.
 - **The session is trusted only when it is signed.** The split signs the
   `App.withSession` field into the `sky_spa` cookie only when a server arm
   writes it (a sign-in that reaches the database or `Std.Auth`). A declared
