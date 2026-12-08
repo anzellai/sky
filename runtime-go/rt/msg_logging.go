@@ -383,8 +383,9 @@ func cmdIsNone(cmd any) bool {
 
 // ─── Model hashing ────────────────────────────────────────────
 
-// hashAny returns a 64-bit structural hash of an arbitrary Sky
-// value. Used to detect "model didn't change" after a Msg dispatch.
+// hashAnyResult returns a 64-bit structural hash of an arbitrary Sky
+// value and whether the walk was complete. Used to detect "model didn't
+// change" after a Msg dispatch.
 //
 // Implementation: walk the value via reflect, feed every primitive
 // + map-entry-sorted-key + slice-element into a SHA-256 digest,
@@ -404,11 +405,11 @@ func cmdIsNone(cmd any) bool {
 // Observe never treats an incomplete digest as proof of no change. The
 // budget does not preempt a single reflection/sort/conversion/write. No
 // digest is reused across dispatches.
-func hashAny(v any) uint64 {
-	value, _ := hashAnyResult(v, time.Time{})
-	return value
-}
-
+//
+// No production form drops the complete flag: a digest cut short by
+// the budget is a prefix, and two prefixes of equal values can differ, so
+// a caller that compares digests must check the flag.
+//
 // hashAnyResult keeps truncation separate from the digest. A partial prefix
 // may equal another partial or complete digest; it never proves equality.
 // The time budget is cooperative: individual reflection, sorting, Dict
