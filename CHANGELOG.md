@@ -42,6 +42,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### Docs
 
+- `docs/migration/v0.33.md`: a symlinked upload folder inside a static
+  directory answers 404 since v0.33.0; mount the folder or bind-mount it.
 - `docs/migration/v0.33.md`: `ENV=test` is a production value, so a
   `.env.test` or a CI script that sets it beside `SKY_TEST_MODE` stops the
   test run. Set `ENV=development` there.
