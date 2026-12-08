@@ -54,6 +54,18 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   default plan keeps 4490 MB. A machine short of memory can
   build with Go 1.26.11, which passes the floor.
 
+### Fixed
+
+- **A slow host no longer fails the local AI engine install.** The check
+  that runs `llama-server --version` once before the engine counts as
+  installed had a 60 s limit, and the engine sets up its GPU backends before
+  it answers. A slow or busy Mac ran past it and got `EngineFailed`, worded
+  as a build that "failed on this host". The limit is now 5 minutes, and a
+  check that runs out of time says so.
+- A runtime test hashed two equal values with a 1 ms budget and could see
+  two different digests on a slow runner. The test hash now fails loudly
+  when its walk is cut short. The app's own model hash was not affected.
+
 ### Docs
 
 - README, `docs/getting-started.md`, `docs/tooling/cli.md`, AGENTS.md and
