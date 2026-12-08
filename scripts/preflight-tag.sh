@@ -36,6 +36,12 @@ for arg in "$@"; do
             # tag. Read with the maintainer's own gh login; no stored token.
             bash "$REPO_ROOT/scripts/ci/repo-settings-check.sh" \
                 || { echo "tag preflight refused: repository security settings" >&2; exit 1; }
+            # The squash merge is a new commit that no branch run scanned,
+            # and the tag's release gate scans the whole history. Scan it
+            # here, so a reviewed test fixture that needs its allowlist entry
+            # for the merge commit refuses the tag before it is pushed.
+            bash "$REPO_ROOT/scripts/ci/supply-chain.sh" gitleaks-history \
+                || { echo "tag preflight refused: gitleaks over the full history" >&2; exit 1; }
             exec python3 -I -B "$REPO_ROOT/scripts/preflight-ci.py" "$@" ;;
     esac
 done

@@ -96,16 +96,47 @@ if [ -z "$selected" ]; then
   exit 1
 fi
 
+# run_target <target> <log>: one time-bounded search, its output also in <log>.
+run_target() {
+  # The outer bound is the fuzz time plus the compile and the seed run; a run
+  # past it is a hang, not a search.
+  (cd "$ROOT/runtime-go" && with_timeout "$((secs + 600))" \
+      go test -tags "$TAGS" -count=1 -run '^$' -fuzz "^${1}\$" -fuzztime "$fuzztime" \
+        -fuzzminimizetime 200x -parallel "$PARALLEL" ./rt/) 2>&1 | tee "$2"
+  return "${PIPESTATUS[0]}"
+}
+
+# corpus_files <target>: the saved inputs of a target, one per line.
+corpus_files() {
+  local dir="$ROOT/runtime-go/rt/testdata/fuzz/$1"
+  [ -d "$dir" ] && (cd "$dir" && LC_ALL=C ls) || true
+}
+
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
 failed=()
 for target in $selected; do
   echo "==> $target for $fuzztime"
-  # The outer bound is the fuzz time plus the compile and the seed run; a run
-  # past it is a hang, not a search.
-  if ! (cd "$ROOT/runtime-go" && with_timeout "$((secs + 600))" \
-      go test -tags "$TAGS" -count=1 -run '^$' -fuzz "^${target}\$" -fuzztime "$fuzztime" \
-        -fuzzminimizetime 200x -parallel "$PARALLEL" ./rt/); then
-    failed+=("$target")
+  before="$(corpus_files "$target")"
+  if run_target "$target" "$log"; then
+    continue
   fi
+  # Go's fuzz coordinator can fail a search at the end of -fuzztime with only
+  # "context deadline exceeded" when a worker is slow to stop on a loaded
+  # runner. That is a shutdown race, not a finding: Go saves no input for it.
+  # Only that exact shape (no new saved input, the failure names nothing
+  # else) runs the target once more, and the second run is the verdict. A
+  # crash, a hang or any other failure saves an input or names it, and fails.
+  after="$(corpus_files "$target")"
+  if [ "$before" = "$after" ] \
+      && grep -qx '    context deadline exceeded' "$log" \
+      && ! grep -qE 'Failing input written|panic:|fuzzing process hung|_test\.go:[0-9]+:' "$log"; then
+    echo "==> $target: the search ended with Go's shutdown race (no input saved); running it once more"
+    if run_target "$target" "$log"; then
+      continue
+    fi
+  fi
+  failed+=("$target")
 done
 
 if [ "${#failed[@]}" -gt 0 ]; then

@@ -88,13 +88,17 @@ func Test_CommitRender_Atomic(t *testing.T) {
 		}
 	}()
 
-	// Writer: oscillates between the two valid pairs for 200ms,
-	// always under sess.mu — so the reader's lock-held observation
-	// must never catch an intermediate (prevTree updated but body
-	// not, or vice versa).
-	deadline := time.Now().Add(200 * time.Millisecond)
+	// Writer: oscillates between the two valid pairs, always under
+	// sess.mu — so the reader's lock-held observation must never catch
+	// an intermediate (prevTree updated but body not, or vice versa).
+	// It runs for at least 200ms AND until the reader has made 100
+	// observations: on a loaded runner the reader goroutine can start
+	// late, and a fixed 200ms once ended before it ran at all. The 10 s
+	// cap keeps a reader that never runs a failure, not a hang.
+	minEnd := time.Now().Add(200 * time.Millisecond)
+	hardEnd := time.Now().Add(10 * time.Second)
 	useB := true
-	for time.Now().Before(deadline) {
+	for now := time.Now(); now.Before(hardEnd) && (now.Before(minEnd) || iters.Load() < 100); now = time.Now() {
 		sess.mu.Lock()
 		if useB {
 			sess.commitRender(&treeB, bodyB)

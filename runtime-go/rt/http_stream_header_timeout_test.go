@@ -18,7 +18,14 @@ import (
 // set it, on the shared Transport, so a cold local model that answers after
 // 30 s could not be reached. Durations here are scaled down: the server
 // waits `delay` before its headers, then streams three chunks 150 ms apart.
+// Each case keeps a wide margin (several hundred ms or more) between the
+// bound and the server's delay, so a loaded runner cannot flip its verdict.
 func streamAfter(t *testing.T, delay time.Duration) *httptest.Server {
+	t.Helper()
+	return streamAfterGap(t, delay, 150*time.Millisecond)
+}
+
+func streamAfterGap(t *testing.T, delay, gap time.Duration) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -32,7 +39,7 @@ func streamAfter(t *testing.T, delay time.Duration) *httptest.Server {
 		for _, c := range []string{"one", "two", "three"} {
 			_, _ = fmt.Fprint(w, c)
 			f.Flush()
-			time.Sleep(150 * time.Millisecond)
+			time.Sleep(gap)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -74,27 +81,27 @@ func openAndRead(t *testing.T, url string, timeoutMs int) (string, bool) {
 
 func TestStreamHeaderTimeout_PerRequest(t *testing.T) {
 	t.Setenv("SKY_HTTP_STREAM_HEADER_TIMEOUT", "")
-	// Code 600 ms, headers after 350 ms: the open succeeds, and the body
-	// keeps streaming for 450 ms after the headers (past the 600 ms mark of
-	// the open): the bound covers the headers only.
-	if body, ok := openAndRead(t, streamAfter(t, 350*time.Millisecond).URL, 600); !ok || body != "onetwothree" {
-		t.Errorf("withTimeout 600 ms, headers at 350 ms: open %v body %q, want the whole body", ok, body)
+	// Code 1500 ms, headers after 100 ms: the open succeeds, and the body
+	// keeps streaming for 2400 ms after the headers (past the 1500 ms mark
+	// of the open): the bound covers the headers only.
+	if body, ok := openAndRead(t, streamAfterGap(t, 100*time.Millisecond, 800*time.Millisecond).URL, 1500); !ok || body != "onetwothree" {
+		t.Errorf("withTimeout 1500 ms, headers at 100 ms: open %v body %q, want the whole body", ok, body)
 	}
 	// The default: a request without a timeout waits streamHeaderTimeout.
 	prev := streamHeaderTimeout
 	streamHeaderTimeout = 200 * time.Millisecond
 	t.Cleanup(func() { streamHeaderTimeout = prev })
-	if _, ok := openAndRead(t, streamAfter(t, 500*time.Millisecond).URL, -1); ok {
+	if _, ok := openAndRead(t, streamAfter(t, 3*time.Second).URL, -1); ok {
 		t.Error("the default first-header wait must time the open out")
 	}
 	// The env shortens the code value.
 	t.Setenv("SKY_HTTP_STREAM_HEADER_TIMEOUT", "100ms")
-	if _, ok := openAndRead(t, streamAfter(t, 350*time.Millisecond).URL, 600); ok {
-		t.Error("SKY_HTTP_STREAM_HEADER_TIMEOUT=100ms must shorten withTimeout 600")
+	if _, ok := openAndRead(t, streamAfter(t, 1500*time.Millisecond).URL, 5000); ok {
+		t.Error("SKY_HTTP_STREAM_HEADER_TIMEOUT=100ms must shorten withTimeout 5000")
 	}
 	// An env value longer than the code is refused: the code's 300 ms holds.
 	t.Setenv("SKY_HTTP_STREAM_HEADER_TIMEOUT", "5s")
-	if _, ok := openAndRead(t, streamAfter(t, 600*time.Millisecond).URL, 300); ok {
+	if _, ok := openAndRead(t, streamAfter(t, 3*time.Second).URL, 300); ok {
 		t.Error("SKY_HTTP_STREAM_HEADER_TIMEOUT=5s must not lengthen withTimeout 300")
 	}
 	// withTimeout 0 is no first-header bound, as for Http.request; the env
@@ -104,7 +111,7 @@ func TestStreamHeaderTimeout_PerRequest(t *testing.T) {
 		t.Errorf("withTimeout 0: open %v body %q, want no bound", ok, body)
 	}
 	t.Setenv("SKY_HTTP_STREAM_HEADER_TIMEOUT", "100ms")
-	if _, ok := openAndRead(t, streamAfter(t, 400*time.Millisecond).URL, 0); ok {
+	if _, ok := openAndRead(t, streamAfter(t, 3*time.Second).URL, 0); ok {
 		t.Error("withTimeout 0 with SKY_HTTP_STREAM_HEADER_TIMEOUT=100ms must time out")
 	}
 }

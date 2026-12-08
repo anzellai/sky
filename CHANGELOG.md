@@ -11,7 +11,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
-## v0.33.0 — security release (2026-12-04)
+## v0.33.0 — security release (2026-12-07)
 
 A minor release, not a patch, because it has breaking security changes. It
 was prepared as v0.32.6.
