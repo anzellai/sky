@@ -232,6 +232,16 @@ pub use project::sha256::Sha256;
 /// the published NIST vectors, which is the only way to know the comparison the
 /// checksum gate makes is a comparison of the right thing.
 #[allow(dead_code)]
+/// The retry policy of every pinned download `sky` makes with curl (a
+/// PostgreSQL bundle, the osv-scanner binary, the Android ZXing jar). curl
+/// retries a timeout and HTTP 408, 429, 500, 502, 503 and 504, waits 1 s then
+/// doubles, and honours a `Retry-After` header. Two quick retries were not
+/// enough: Maven Central answered a CI build 429 three times within seconds
+/// and the build failed (release run 48171439396). Six retries inside a
+/// three-minute window wait out a short rate limit. The file is still checked
+/// against its pinned SHA-256 after the download.
+pub const CURL_RETRY_ARGS: [&str; 4] = ["--retry", "6", "--retry-max-time", "180"];
+
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut s = Sha256::new();
     s.update(data);
@@ -302,7 +312,8 @@ fn fetch(url: &str, dest: &Path, quiet: bool) -> Result<(), String> {
     if !quiet {
         cmd.arg("--progress-bar");
     }
-    cmd.args(["--retry", "2", "--max-time", "900", "-o"])
+    cmd.args(CURL_RETRY_ARGS)
+        .args(["--max-time", "900", "-o"])
         .arg(dest)
         .arg(url);
     let status = cmd
@@ -936,6 +947,44 @@ impl Drop for Scratch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A pinned download waits out a short rate limit (HTTP 429 from Maven
+    // Central failed release run 48171439396 after two quick retries), and
+    // every curl download in the crate uses the one policy.
+    #[test]
+    fn pinned_downloads_wait_out_a_rate_limit() {
+        let n: u32 = CURL_RETRY_ARGS[1].parse().unwrap();
+        let window: u32 = CURL_RETRY_ARGS[3].parse().unwrap();
+        assert_eq!(CURL_RETRY_ARGS[0], "--retry");
+        assert_eq!(CURL_RETRY_ARGS[2], "--retry-max-time");
+        assert!(n >= 5, "{n} retries end within about 30 s of backoff");
+        assert!(
+            window >= 120,
+            "a {window} s window is shorter than a typical Retry-After"
+        );
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![src];
+        let mut own_policy = Vec::new();
+        // Built from parts, so this test's own source does not match.
+        let needle = ["\"--retry\"", "\"2\""].join(", ");
+        while let Some(dir) = stack.pop() {
+            for e in std::fs::read_dir(&dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let text = std::fs::read_to_string(&p).unwrap();
+                    if text.contains(&needle) {
+                        own_policy.push(p.display().to_string());
+                    }
+                }
+            }
+        }
+        assert!(
+            own_policy.is_empty(),
+            "curl downloads with their own retry count: {own_policy:?}"
+        );
+    }
 
     // --- naming: consumed from P2b, not invented ---
 

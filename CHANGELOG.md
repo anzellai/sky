@@ -64,6 +64,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   its reserved slot, so a burst of new visitors under `App.withMaxSessions`
   could get 503 with the store one session under the cap. The store write
   that holds the new session now gives its slot back under the same lock.
+- **A pinned download waits out a short rate limit.** `sky` fetches the
+  PostgreSQL bundle, the osv-scanner binary for `sky audit` and the ZXing jar
+  for the Android scanner with curl, with two quick retries. Maven Central
+  answered HTTP 429 three times within seconds and the Android build failed.
+  All three now retry up to six times within three minutes, with a growing
+  wait, and honour `Retry-After`. Each file is still checked against its
+  pinned SHA-256.
 - **A slow host no longer fails the local AI engine install.** The check
   that runs `llama-server --version` once before the engine counts as
   installed had a 60 s limit, and the engine sets up its GPU backends before

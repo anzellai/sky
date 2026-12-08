@@ -182,7 +182,9 @@ pub fn ensure_osv() -> Result<PathBuf, String> {
         dir.display()
     );
     let mut cmd = Command::new("curl");
-    cmd.args(["-fsSL", "--retry", "2", "--max-time", "300", "-o"])
+    cmd.arg("-fsSL")
+        .args(crate::db_provision::CURL_RETRY_ARGS)
+        .args(["--max-time", "300", "-o"])
         .arg(&part)
         .arg(&url)
         .stdin(Stdio::null());
