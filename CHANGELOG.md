@@ -25,6 +25,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `sky-out/spa-trust.txt` report names it as a writer. A hook whose write set
   the build cannot read still leaves the warning.
 
+### Docs
+
+- `docs/migration/v0.33.md`: `ENV=test` is a production value, so a
+  `.env.test` or a CI script that sets it beside `SKY_TEST_MODE` stops the
+  test run. Set `ENV=development` there.
+
 ## v0.33.0 — security release (2026-12-07)
 
 A minor release, not a patch, because it has breaking security changes. It
