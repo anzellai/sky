@@ -18141,6 +18141,22 @@ fn spa_trust_gate(
     // passed the taint gate with a forged value.
     let storers = trust_storers(report);
     let mut writers = server_writers.clone();
+    // v0.33.1: the backend runs the `App.withRequest` hook on the request
+    // before every server arm (`spaOnRequest_ req m` in the RPC handler),
+    // so a field the hook writes holds the server's value, never the one the
+    // client sent. Only the hook's own model write counts: its command is
+    // dropped there. An unknown write set (`None`) adds nothing, so the
+    // warning stays.
+    if let Some(fields) = &report.settle.request_writes {
+        if report.settle.has_request_hook && !fields.is_empty() {
+            writers.push(TrustWriter {
+                ctor: "the request hook (withRequest)".to_string(),
+                writes_whole: false,
+                writes: fields.clone(),
+                stores: None,
+            });
+        }
+    }
     for b in report.branches.iter().filter(|b| !b.server) {
         let ctor = ctor_tail(ctor_name(&b.msg));
         let Some(why) = storers.get(&ctor) else {
@@ -18175,6 +18191,21 @@ fn spa_trust_gate(
     let mut class_input =
         trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
     class_input.promoted_now = report.promoted.clone();
+    // v0.33.1: in a routed app the client's router writes `page` from the URL
+    // on every navigation. Signing it made the next RPC after a link click a
+    // `spa_forge` (the client's page did not match the server's tag).
+    let routed = file
+        .decls()
+        .any(|d| decl_name(&d).as_deref() == Some("spaRoutes_"))
+        || db
+            .module_parse(entry)
+            .syntax()
+            .text()
+            .to_string()
+            .contains("withRoutes");
+    if routed && report.model_fields.iter().any(|f| f.name == "page") {
+        class_input.routed_page = Some("page".to_string());
+    }
     // v0.33.0 P2: a server Msg nothing in the app builds is refused, and a
     // client arm nothing builds never runs (so it is never promoted).
     let built = spa_partition::constructed_anywhere(db, check_ids);
@@ -18655,5 +18686,6 @@ fn trust_class_input(
         hold_today,
         read: p.read,
         built: None,
+        routed_page: None,
     }
 }

@@ -62,12 +62,29 @@ func productionTestSeams(getenv func(string) string, production bool) []string {
 	}
 	var set []string
 	for _, name := range append(append([]string{}, prodRefusedTestVars...), prodRefusedOtherVars...) {
-		if strings.TrimSpace(getenv(name)) != "" {
-			set = append(set, name)
+		v := strings.TrimSpace(getenv(name))
+		if v == "" || prodSwitchOff(name, v) {
+			continue
 		}
+		set = append(set, name)
 	}
 	sort.Strings(set)
 	return set
+}
+
+// prodSwitchOff reports whether an on/off switch holds a value the runtime
+// reads as off: SKY_TEST_MODE as testModeValueOn reads it, SKY_EMAIL_DRY_RUN
+// as emailDryRun does (only "1" is on). Such a value changes nothing, so it is
+// not a test seam: a CI script may keep a process out of test mode with
+// SKY_TEST_MODE=0. Every other variable counts when it is set at all.
+func prodSwitchOff(name, v string) bool {
+	switch name {
+	case "SKY_TEST_MODE":
+		return !testModeValueOn(v)
+	case "SKY_EMAIL_DRY_RUN":
+		return v != "1"
+	}
+	return false
 }
 
 // refuseTestSeamsInProduction writes the refusal and exits when a test seam

@@ -11,6 +11,43 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.33.1 — web:app trust fixes found in the v0.33.0 rollout (2026-12-08)
+
+### Fixed
+
+- **`[W1102]` no longer warns about a field the `App.withRequest` hook
+  writes.** On a `web:app` build the backend runs the hook on the request
+  before every server arm, so a field it sets (for example a signed-in admin
+  read from a signed cookie) holds the server's value, never the one the
+  client sent. v0.33.0 counted only server arms as writers, so a server arm
+  that read such a field got a `[W1102]` warning that said the user chose its
+  value. The hook's own model write now counts as a server write, and the
+  `sky-out/spa-trust.txt` report names it as a writer. A hook whose write set
+  the build cannot read still leaves the warning.
+- **Navigation works again in a routed `web:app` whose server arms write
+  `page`.** v0.33.0 signed every model field that only server code writes,
+  and it did not count the client's router, which sets `page` from the URL on
+  every navigation. When a server arm also wrote `page`, the field was
+  signed, so the first server call after a link click was refused as
+  `spa_forge` ("a signed value does not match its tag") and the page did not
+  change. The routed `page` field is now client input (Free in
+  `sky-out/spa-trust.txt`), like the URL it comes from.
+- **`SKY_TEST_MODE=0` no longer stops a production process.** v0.33.0
+  refused to start a production process when a test-only variable was set,
+  and counted any value, so a CI script that kept a process out of test mode
+  with `SKY_TEST_MODE=0` (or `false`) was refused. A switch that is off
+  changes nothing, so it is no longer named: `SKY_TEST_MODE` counts when test
+  mode is on, and `SKY_EMAIL_DRY_RUN` when it is `1`. Every other test-only
+  variable still counts when it is set.
+
+### Docs
+
+- `docs/migration/v0.33.md`: a symlinked upload folder inside a static
+  directory answers 404 since v0.33.0; mount the folder or bind-mount it.
+- `docs/migration/v0.33.md`: `ENV=test` is a production value, so a
+  `.env.test` or a CI script that sets it beside `SKY_TEST_MODE` stops the
+  test run. Set `ENV=development` there.
+
 ## v0.33.0 — security release (2026-12-07)
 
 A minor release, not a patch, because it has breaking security changes. It
