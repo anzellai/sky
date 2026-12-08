@@ -1136,18 +1136,50 @@ fn ensure_tag(root: &Path, notes: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// Why the base drops the runtime's `toolchain` line when it writes an app
+/// go.mod (the last three [`BASE_PATCHES`]).
+const GO_MOD_TOOLCHAIN_PATCH: &str =
+    "v0.33.2: runtime-go/go.mod carries `toolchain go1.27.4`, the Go CI builds with \
+     (project::go_floor). The tree drops that line and its blank separator when it \
+     writes an app go.mod (project::go_floor::app_go_mod, test \
+     go_floor::tests::an_app_go_mod_drops_only_the_toolchain_line). The base copies \
+     the runtime go.mod as is and would put the line in every app; the patch makes it \
+     write the app go.mod it wrote before the runtime had the line.";
+
 /// Patches to the [`BASE_TAG`] compiler's source that let it carry `HEAD`'s
 /// runtime at all. Each is `(file, old, new, reason)`; `old` must occur
 /// exactly once in the base, or the build fails naming it. None may change
-/// what the base emits: they change only which runtime files it copies.
-pub const BASE_PATCHES: &[(&str, &str, &str, &str)] = &[(
-    "rust/crates/project/src/build.rs",
-    "} else if name_s.ends_with(\".go\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
-    "} else if name_s.ends_with(\".go\") || name_s.ends_with(\".s\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
-    "v0.33.0 C4: rt/stackhi reads the stack bound in Go assembly (stackhi_<arch>.s). \
-     The base copies only .go runtime files, so every app it built failed with \
-     `missing function body`. The tree copies both (project::build::is_rt_source).",
-)];
+/// what the base emits: they change only which runtime files it copies, and
+/// how (the v0.33.2 go.mod patches drop the runtime's CI-only `toolchain`
+/// line, so the base writes the app go.mod it wrote before that line).
+pub const BASE_PATCHES: &[(&str, &str, &str, &str)] = &[
+    (
+        "rust/crates/project/src/build.rs",
+        "} else if name_s.ends_with(\".go\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
+        "} else if name_s.ends_with(\".go\") || name_s.ends_with(\".s\") {\n            std::fs::copy(&path, dst.join(&name_s))?;",
+        "v0.33.0 C4: rt/stackhi reads the stack bound in Go assembly (stackhi_<arch>.s). \
+         The base copies only .go runtime files, so every app it built failed with \
+         `missing function body`. The tree copies both (project::build::is_rt_source).",
+    ),
+    (
+        "rust/crates/project/src/build.rs",
+        "std::fs::copy(rt_src.join(\"go.mod\"), out_dir.join(\"go.mod\"))?;",
+        "std::fs::read_to_string(rt_src.join(\"go.mod\")).and_then(|t| std::fs::write(out_dir.join(\"go.mod\"), t.lines().filter(|l| !l.starts_with(\"toolchain \")).map(|l| format!(\"{l}\\n\")).collect::<String>().replace(\"\\n\\n\\n\", \"\\n\\n\")))?;",
+        GO_MOD_TOOLCHAIN_PATCH,
+    ),
+    (
+        "rust/crates/project/src/ffi_ops.rs",
+        "std::fs::copy(rt.join(\"go.mod\"), &go_mod).map_err(|e| format!(\"copy go.mod: {e}\"))?;",
+        "std::fs::read_to_string(rt.join(\"go.mod\")).and_then(|t| std::fs::write(&go_mod, t.lines().filter(|l| !l.starts_with(\"toolchain \")).map(|l| format!(\"{l}\\n\")).collect::<String>().replace(\"\\n\\n\\n\", \"\\n\\n\"))).map_err(|e| format!(\"copy go.mod: {e}\"))?;",
+        GO_MOD_TOOLCHAIN_PATCH,
+    ),
+    (
+        "rust/crates/project/src/go_graph.rs",
+        "std::fs::copy(rt.join(\"go.mod\"), dir.join(\"go.mod\"))",
+        "std::fs::read_to_string(rt.join(\"go.mod\")).and_then(|t| std::fs::write(dir.join(\"go.mod\"), t.lines().filter(|l| !l.starts_with(\"toolchain \")).map(|l| format!(\"{l}\\n\")).collect::<String>().replace(\"\\n\\n\\n\", \"\\n\\n\")))",
+        GO_MOD_TOOLCHAIN_PATCH,
+    ),
+];
 
 /// Apply [`BASE_PATCHES`] to the base worktree at `src`.
 fn apply_base_patches(src: &Path) -> Result<(), String> {

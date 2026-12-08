@@ -43,13 +43,23 @@ pub fn stub_go_mod() -> String {
 /// The `go.mod` a generated app gets from the runtime's: the same text with
 /// the `toolchain` line dropped. That line pins CI to the newest secure Go;
 /// in an app it would make a Go on an older supported minor download a newer
-/// toolchain (and fail offline).
+/// toolchain (and fail offline). The blank line that separated it goes too,
+/// so the result is the `go.mod` an app got before the runtime had the line.
 pub fn app_go_mod(runtime_go_mod: &str) -> String {
     let mut out = String::with_capacity(runtime_go_mod.len());
+    let mut dropped = false;
     for line in runtime_go_mod.split_inclusive('\n') {
         if line.trim_start().starts_with("toolchain ") || line.trim() == "toolchain" {
+            dropped = true;
             continue;
         }
+        // The blank line after a dropped toolchain line, when one is
+        // already before it.
+        if dropped && line.trim().is_empty() && out.ends_with("\n\n") {
+            dropped = false;
+            continue;
+        }
+        dropped = false;
         out.push_str(line);
     }
     out
@@ -355,8 +365,15 @@ mod tests {
         let rt = "module sky-app\n\ngo 1.26.0\n\ntoolchain go1.27.4\n\nrequire x v1\n";
         assert_eq!(
             app_go_mod(rt),
-            "module sky-app\n\ngo 1.26.0\n\n\nrequire x v1\n"
+            "module sky-app\n\ngo 1.26.0\n\nrequire x v1\n"
         );
+        // Byte for byte the go.mod a v0.33.1 app got: the runtime's go.mod
+        // with the toolchain line and its blank separator removed (the
+        // emit-diff gate compares generated go.mod files across releases).
+        let real_rt = include_str!("../../../../runtime-go/go.mod");
+        let before = real_rt.replace("\ntoolchain go1.27.4\n", "");
+        assert_ne!(before, real_rt, "runtime-go/go.mod has the toolchain line");
+        assert_eq!(app_go_mod(real_rt), before);
         let real = app_go_mod(include_str!("../../../../runtime-go/go.mod"));
         assert!(!real.contains("toolchain"), "{real}");
         assert!(real.contains(&format!("go {GO_MOD_DIRECTIVE}\n")));
