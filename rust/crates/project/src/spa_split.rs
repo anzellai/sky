@@ -18191,6 +18191,21 @@ fn spa_trust_gate(
     let mut class_input =
         trust_class_input(report, &arms, &guard, &session, &server_writers, &storers);
     class_input.promoted_now = report.promoted.clone();
+    // v0.33.1: in a routed app the client's router writes `page` from the URL
+    // on every navigation. Signing it made the next RPC after a link click a
+    // `spa_forge` (the client's page did not match the server's tag).
+    let routed = file
+        .decls()
+        .any(|d| decl_name(&d).as_deref() == Some("spaRoutes_"))
+        || db
+            .module_parse(entry)
+            .syntax()
+            .text()
+            .to_string()
+            .contains("withRoutes");
+    if routed && report.model_fields.iter().any(|f| f.name == "page") {
+        class_input.routed_page = Some("page".to_string());
+    }
     // v0.33.0 P2: a server Msg nothing in the app builds is refused, and a
     // client arm nothing builds never runs (so it is never promoted).
     let built = spa_partition::constructed_anywhere(db, check_ids);
@@ -18671,5 +18686,6 @@ fn trust_class_input(
         hold_today,
         read: p.read,
         built: None,
+        routed_page: None,
     }
 }

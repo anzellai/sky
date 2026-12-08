@@ -11,7 +11,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
-## v0.33.1 — a field the request hook writes is server data (2026-12-08)
+## v0.33.1 — web:app trust fixes found in the v0.33.0 rollout (2026-12-08)
 
 ### Fixed
 
@@ -24,6 +24,14 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   value. The hook's own model write now counts as a server write, and the
   `sky-out/spa-trust.txt` report names it as a writer. A hook whose write set
   the build cannot read still leaves the warning.
+- **Navigation works again in a routed `web:app` whose server arms write
+  `page`.** v0.33.0 signed every model field that only server code writes,
+  and it did not count the client's router, which sets `page` from the URL on
+  every navigation. When a server arm also wrote `page`, the field was
+  signed, so the first server call after a link click was refused as
+  `spa_forge` ("a signed value does not match its tag") and the page did not
+  change. The routed `page` field is now client input (Free in
+  `sky-out/spa-trust.txt`), like the URL it comes from.
 - **`SKY_TEST_MODE=0` no longer stops a production process.** v0.33.0
   refused to start a production process when a test-only variable was set,
   and counted any value, so a CI script that kept a process out of test mode

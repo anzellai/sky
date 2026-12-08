@@ -733,6 +733,10 @@ pub struct ClassInput {
     pub promoted_now: BTreeMap<String, String>,
     /// Msg constructors the navigation hook builds from the URL.
     pub nav: BTreeSet<String>,
+    /// v0.33.1: the routed page field (`page`) when the app has routes. The
+    /// client's router sets it from the URL on every navigation (Std.Spa
+    /// `withRoutes`), so it is client input, never a signed value.
+    pub routed_page: Option<String>,
     /// Msg constructors a client effect produces (a `Std.Native` result).
     pub client_effect: BTreeMap<String, String>,
     /// Routes whose RPC holds later Msgs today.
@@ -993,6 +997,12 @@ fn field_class(
         );
     }
     let mut cs: Vec<Contrib> = Vec::new();
+    if input.routed_page.as_deref() == Some(f) {
+        cs.push(Contrib {
+            class: InputClass::Free,
+            why: "the client's router sets it from the URL".into(),
+        });
+    }
     for w in &input.server_writers {
         if w.writes_whole || w.writes.iter().any(|x| x == f) {
             cs.push(Contrib {
@@ -1730,6 +1740,19 @@ mod tests {
 
     fn class_of(c: &Classes, field: &str) -> InputClass {
         c.fields.iter().find(|f| f.field == field).unwrap().class
+    }
+
+    /// v0.33.1: the client's router sets the routed `page` field from the URL,
+    /// so a server arm that also writes `page` does not make it a signed
+    /// value. v0.33.0 signed it, and the first RPC after a link click was a
+    /// `spa_forge` (sky-lang.org: /_rpc/Navigate refused, navigation broken).
+    #[test]
+    fn the_routed_page_field_is_free_even_when_a_server_arm_writes_it() {
+        let mut i = shape("page", vec![]);
+        i.server_writers[0].writes = vec!["page".into()];
+        assert_eq!(class_of(&classify(&i), "page"), InputClass::Signed);
+        i.routed_page = Some("page".into());
+        assert_eq!(class_of(&classify(&i), "page"), InputClass::Free);
     }
 
     #[test]
