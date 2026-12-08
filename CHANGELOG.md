@@ -50,8 +50,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   1400-field Sky.Spa gate app its wasm `main` compile peaks about 16% higher
   than on Go 1.26.11 (2763 MB against 2386 MB). Sky's own build steps are
   unchanged. The build-memory gate budget for the legs in order moves to 3434 MB
-  from these measurements. The default plan keeps 4490 MB.
-  (`docs/perf/runs/build-memory-20261208`). A machine short of memory can
+  from these measurements (`docs/perf/runs/build-memory-20261208`). The
+  default plan keeps 4490 MB. A machine short of memory can
   build with Go 1.26.11, which passes the floor.
 
 ### Docs
