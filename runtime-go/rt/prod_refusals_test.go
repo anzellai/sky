@@ -54,6 +54,26 @@ func TestProductionRefusesEveryTestSeam(t *testing.T) {
 	}
 }
 
+// A switch whose value turns it off is not a test seam. A CI script that
+// keeps a production-like process out of test mode with SKY_TEST_MODE=0 (or
+// SKY_EMAIL_DRY_RUN=0) was refused by v0.33.0, although the runtime reads
+// both values as off (testModeValueOn, emailDryRun).
+func TestProductionAcceptsAnOffSwitch(t *testing.T) {
+	for _, v := range []string{"0", "false", " 0 "} {
+		got := productionTestSeams(envOf(map[string]string{"SKY_TEST_MODE": v}), true)
+		if len(got) != 0 {
+			t.Fatalf("SKY_TEST_MODE=%q is off and must not refuse: %v", v, got)
+		}
+	}
+	if got := productionTestSeams(envOf(map[string]string{"SKY_EMAIL_DRY_RUN": "0"}), true); len(got) != 0 {
+		t.Fatalf("SKY_EMAIL_DRY_RUN=0 is off and must not refuse: %v", got)
+	}
+	got := productionTestSeams(envOf(map[string]string{"SKY_TEST_MODE": "true", "SKY_EMAIL_DRY_RUN": "1"}), true)
+	if strings.Join(got, ",") != "SKY_EMAIL_DRY_RUN,SKY_TEST_MODE" {
+		t.Fatalf("a switch that is on must still refuse: %v", got)
+	}
+}
+
 func TestEmailDryRunNeverRunsInProduction(t *testing.T) {
 	t.Setenv("SKY_EMAIL_DRY_RUN", "1")
 	t.Setenv("ENV", "production")

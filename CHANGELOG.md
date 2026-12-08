@@ -24,6 +24,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   value. The hook's own model write now counts as a server write, and the
   `sky-out/spa-trust.txt` report names it as a writer. A hook whose write set
   the build cannot read still leaves the warning.
+- **`SKY_TEST_MODE=0` no longer stops a production process.** v0.33.0
+  refused to start a production process when a test-only variable was set,
+  and counted any value, so a CI script that kept a process out of test mode
+  with `SKY_TEST_MODE=0` (or `false`) was refused. A switch that is off
+  changes nothing, so it is no longer named: `SKY_TEST_MODE` counts when test
+  mode is on, and `SKY_EMAIL_DRY_RUN` when it is `1`. Every other test-only
+  variable still counts when it is set.
 
 ### Docs
 
