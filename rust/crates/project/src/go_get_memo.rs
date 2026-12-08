@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_result_counts_only_when_go_mod_requires_every_pin() {
-        let gm = "module sky-app\n\ngo 1.25.0\n\nrequire (\n\ta.io/x v1.0.0\n\tb.io/y v2.0.0 // indirect\n)\n\nrequire c.io/z v0.1.0\n";
+        let gm = "module sky-app\n\ngo 1.26.0\n\nrequire (\n\ta.io/x v1.0.0\n\tb.io/y v2.0.0 // indirect\n)\n\nrequire c.io/z v0.1.0\n";
         assert!(requires_all(
             gm,
             &pins(&[

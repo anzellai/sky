@@ -844,7 +844,7 @@ additions:
 |---|---|---|
 | `entry-missing` | error | the `entry` file (default `src/Main.sky`) exists. A library (`[lib]` in sky.toml) with no `entry` has no entry file and is not asked for one |
 | `library-no-modules` | error | a library has at least one `.sky` module under its source root |
-| `go-toolchain` | error | Go ≥ 1.25 on PATH (the `go` directive of `runtime-go/go.mod`) |
+| `go-toolchain` | error | Go on PATH at or above the secure floor: 1.26.11 on the 1.26 line, 1.27.4 on the 1.27 line, any newer minor (`rust/crates/project/src/go_floor.rs`). The same refusal `sky build` / `check` / `run` / `test` give |
 | `ffi-cache-orphan` | warn | `.skycache/ffi/*.skyi` with no `.skydeps/` source |
 | `missing-lockfile` | info | `.skydeps/` populated but no `sky.lock` |
 | `auth-secret-short` / `auth-secret-missing` | error / warn | `SKY_AUTH_TOKEN_SECRET` ≥ 32 bytes when `[live]` / `[auth]` set |
@@ -913,7 +913,7 @@ checkout path does not matter: every `go build` Sky runs passes `-trimpath`.
 ```yaml
 - uses: actions/setup-go@v5
   with:
-    go-version: "1.26"   # the Go your app builds with
+    go-version: "1.27.4"   # the Go your app builds with (at or above Sky's secure floor)
     cache: false
 - uses: actions/cache@v4
   with:

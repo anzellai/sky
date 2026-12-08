@@ -43,6 +43,8 @@ mod ffi_ops;
 pub mod go_cache;
 /// The one `go build` command builder (`-trimpath`, GOFLAGS, cache).
 pub mod go_cmd;
+/// The Go toolchain floor: supported minors, their secure patch, the `go` line.
+pub mod go_floor;
 /// Reuse of the `go get` result for exactly pinned Go FFI modules.
 pub mod go_get_memo;
 /// The Go module graph `sky install` prepares and every build uses.

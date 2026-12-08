@@ -184,7 +184,7 @@ pub fn prepare(project_root: &Path, repo_root: &Path) -> Result<String, String> 
 
     // 1. The go.mod / go.sum a build starts from, and the runtime it compiles.
     let rt = repo_root.join("runtime-go");
-    std::fs::copy(rt.join("go.mod"), dir.join("go.mod"))
+    crate::go_floor::copy_runtime_go_mod(&rt.join("go.mod"), &dir.join("go.mod"))
         .map_err(|e| format!("copy runtime go.mod: {e}"))?;
     if rt.join("go.sum").is_file() {
         std::fs::copy(rt.join("go.sum"), dir.join("go.sum"))
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn recorded_version_takes_the_longest_owning_module() {
-        let go_mod = "module sky-app\n\ngo 1.25.0\n\nrequire (\n\tgoogle.golang.org/api v0.311.0\n\
+        let go_mod = "module sky-app\n\ngo 1.26.0\n\nrequire (\n\tgoogle.golang.org/api v0.311.0\n\
                       \tgoogle.golang.org/api/extra v0.2.0 // indirect\n)\n\
                       require github.com/google/uuid v1.6.0\n";
         assert_eq!(
@@ -323,7 +323,7 @@ mod tests {
             Some("v1.6.0")
         );
         assert_eq!(recorded_version(go_mod, "github.com/google/uuidx"), None);
-        // `go 1.25.0` and `module sky-app` are not requirements.
+        // `go 1.26.0` and `module sky-app` are not requirements.
         assert_eq!(recorded_version(go_mod, "go"), None);
     }
 

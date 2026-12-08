@@ -11,6 +11,48 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.33.2 — Go toolchain floor (2026-12-08)
+
+### Security
+
+- **Sky refuses a Go toolchain with a known `net/http` crash.**
+  GO-2026-6859 (CVE-2026-97054): any client can crash an HTTP/1 server
+  built with Go before 1.26.11 (or 1.27 before 1.27.4) through a header race
+  in `MaxBytesReader`. Every Sky server caps request bodies with
+  `MaxBytesReader` since v0.33.0, so every Sky server built with such a Go
+  could be crashed remotely. `sky build`, `check`, `run`, `test` and `watch`
+  now refuse a Go older than 1.26, a 1.26 below 1.26.11 and a 1.27 below
+  1.27.4, and `sky doctor` reports the same error. The message names the
+  advisory, the installed Go, the minimum and the fix (upgrade Go:
+  https://go.dev/dl). A newer minor (1.28 and later) passes. No variable or
+  flag weakens the check.
+- The secure floor has one source, `rust/crates/project/src/go_floor.rs`: a
+  table of the supported Go minors and the first patched release of each.
+  Its newest entry is the `toolchain go1.27.4` line of `runtime-go/go.mod`,
+  and a test keeps the two equal.
+
+### Changed
+
+- **CI builds with the pinned Go.** Every `actions/setup-go` step reads
+  `runtime-go/go.mod` (`go-version-file`), so CI builds with exactly Go
+  1.27.4. A floating `go-version: '1.26'` could use an older 1.26 release
+  cached on the runner. One leg, release.yml `gate-stress`, runs on Go 1.26.11
+  with `GOTOOLCHAIN=local` to prove the older supported minor still works.
+  `tests/workflows_parse.rs` holds both rules.
+- A generated app's `go.mod` drops the runtime's `toolchain` line, so a Go
+  on the 1.26 line builds the app itself and never downloads a newer
+  toolchain. The `go` line stays `go 1.26.0`.
+- The release image is `golang:1.27.4-trixie`, pinned by its multi-arch index
+  digest.
+- The Nix package puts Go 1.26.11 on `PATH` (the `nixpkgs-unstable` pin moved
+  from Go 1.26.10), so a Nix install with no other Go passes the floor.
+
+### Docs
+
+- README, `docs/getting-started.md`, `docs/tooling/cli.md`, AGENTS.md and
+  `templates/AGENTS.md` state the new minimum.
+  `docs/migration/v0.33.md` has a v0.33.2 entry.
+
 ## v0.33.1 — web:app trust fixes found in the v0.33.0 rollout (2026-12-08)
 
 ### Fixed

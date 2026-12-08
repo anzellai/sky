@@ -3850,7 +3850,7 @@ fn write_out(
     std::fs::write(out_dir.join("main.go"), source)?;
     // go.mod / go.sum from the runtime module (module `sky-app`).
     let rt_src = repo_root.join("runtime-go");
-    std::fs::copy(rt_src.join("go.mod"), out_dir.join("go.mod"))?;
+    crate::go_floor::copy_runtime_go_mod(&rt_src.join("go.mod"), &out_dir.join("go.mod"))?;
     let sum = rt_src.join("go.sum");
     if sum.exists() {
         std::fs::copy(sum, out_dir.join("go.sum"))?;

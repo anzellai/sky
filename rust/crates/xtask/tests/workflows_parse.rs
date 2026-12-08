@@ -5285,3 +5285,89 @@ fn the_production_defaults_gates_run_at_release() {
          gate would run nowhere per commit"
     );
 }
+
+/// The `(major, minor, patch)` entries of `SECURE_FLOOR` in
+/// rust/crates/project/src/go_floor.rs, read from its source.
+fn secure_go_floor() -> Vec<(u32, u32, u32)> {
+    let src = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../project/src/go_floor.rs"
+    ))
+    .expect("read go_floor.rs");
+    let line = src
+        .lines()
+        .find(|l| l.starts_with("pub const SECURE_FLOOR"))
+        .expect("go_floor.rs declares SECURE_FLOOR on one line");
+    let body = &line[line.rfind("&[").expect("a slice literal") + 2..];
+    body.split('(')
+        .skip(1)
+        .map(|t| {
+            let nums: Vec<u32> = t
+                .split(')')
+                .next()
+                .unwrap()
+                .split(',')
+                .map(|n| n.trim().parse().expect("a number"))
+                .collect();
+            (nums[0], nums[1], nums[2])
+        })
+        .collect()
+}
+
+/// Every `actions/setup-go` step builds with exactly the Go that
+/// `runtime-go/go.mod` pins (`go-version-file`, which reads its `toolchain`
+/// line: the newest secure Go, GO-2026-6859). The one exception is
+/// release.yml `gate-stress`, which proves the older supported minor at its
+/// secure floor (the first `SECURE_FLOOR` entry) with `GOTOOLCHAIN: local`.
+/// A floating `go-version: '1.26'` let a runner's cached, vulnerable 1.26.x
+/// pass for the pinned toolchain.
+#[test]
+fn setup_go_builds_with_the_pinned_secure_toolchain() {
+    let floor = secure_go_floor();
+    assert!(floor.len() >= 2, "SECURE_FLOOR parsed as {floor:?}");
+    let oldest = floor[0];
+    let oldest = format!("{}.{}.{}", oldest.0, oldest.1, oldest.2);
+    let mut problems = Vec::new();
+    let mut older_legs = 0;
+    for path in workflows_and_actions() {
+        let text = std::fs::read_to_string(&path).expect("read");
+        let doc: serde_json::Value = yaml::parse(&text).expect("parses");
+        let file = path.display().to_string();
+        let is_release = path.ends_with(".github/workflows/release.yml");
+        for (job, s) in all_steps(&doc) {
+            if !s["uses"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("actions/setup-go@")
+            {
+                continue;
+            }
+            let with = &s["with"];
+            if is_release && job == "gate-stress" {
+                older_legs += 1;
+                if with["go-version"].as_str() != Some(oldest.as_str()) {
+                    problems.push(format!(
+                        "{file} `{job}`: the older-minor leg must use go-version '{oldest}'"
+                    ));
+                }
+                if doc["jobs"][&job]["env"]["GOTOOLCHAIN"].as_str() != Some("local") {
+                    problems.push(format!("{file} `{job}`: needs env GOTOOLCHAIN: local"));
+                }
+                continue;
+            }
+            if with["go-version-file"].as_str() != Some("runtime-go/go.mod")
+                || !with["go-version"].is_null()
+            {
+                problems.push(format!(
+                    "{file} `{job}`: setup-go must use `go-version-file: runtime-go/go.mod` \
+                     and no go-version"
+                ));
+            }
+        }
+    }
+    assert_eq!(
+        older_legs, 1,
+        "release.yml gate-stress has one setup-go step"
+    );
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}

@@ -332,7 +332,7 @@ pub fn prime() -> String {
 /// The warm-up's `go build ./rt/...` for one target, from the project build's
 /// command builder.
 pub fn prime_command(runtime_dir: &Path, target: crate::go_cmd::Target) -> Command {
-    crate::go_cmd::GoBuild {
+    let mut cmd = crate::go_cmd::GoBuild {
         dir: runtime_dir,
         target,
         jobs: None,
@@ -340,7 +340,9 @@ pub fn prime_command(runtime_dir: &Path, target: crate::go_cmd::Target) -> Comma
         packages: &["./rt/..."],
         extra: &[],
     }
-    .command()
+    .command();
+    crate::go_floor::use_installed_go(&mut cmd);
+    cmd
 }
 
 #[cfg(test)]
