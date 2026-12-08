@@ -83,11 +83,11 @@ const TREE_BUDGET_BYTES: u64 = 3434 << 20;
 /// parallel on a developer workstation peaked at 3075 MB (its two `main` compiles
 /// overlapped less). A machine that builds in order stays near
 /// [`TREE_BUDGET_BYTES`]. The plan's own estimate is the other bound, and
-/// it is far above both (7987 MB on that workstation). Those figures are
-/// go1.26: for go1.27.4 the bound adds the 377 MB its wasm `main` compile
-/// measured above go1.26.11 (`docs/perf/runs/build-memory-20261208`), then 15%:
-/// 4924 MB. v0.33.1 had 4490 MB.
-const PARALLEL_TREE_BUDGET_BYTES: u64 = 4924 << 20;
+/// it is far above both (7987 MB on that workstation). On go1.27.4 the
+/// release runner measured 3663 MB with the legs beside each other (release
+/// run 48086826587), under the go1.26 figure, so the bound stays
+/// (`docs/perf/runs/build-memory-20261208`).
+const PARALLEL_TREE_BUDGET_BYTES: u64 = 4490 << 20;
 
 fn have_go() -> bool {
     Command::new("go")

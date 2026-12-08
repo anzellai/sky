@@ -35,11 +35,10 @@ about 16% more memory than Go 1.26.11 on the same generated package.
 ## The new budgets
 
 - With the legs in order: the runner's 2986 MB plus 15%, which is 3434 MB.
-- The default plan: the parallel figure of 3904 MB (release run 46975970320,
-  go1.26) plus the increase measured here for the largest compile
-  (2763 - 2386 = 377 MB), plus 15%: 4924 MB. The legs of the default plan
-  ran in order on this workstation, so the parallel figure on go1.27.4 comes
-  from the next release run, which prints it.
+- The default plan: no change, 4490 MB. Release run 48086826587 (go1.27.4)
+  measured 3663 MB with the legs beside each other, under the go1.26 figure
+  of 3904 MB (release run 46975970320). The same run measured 2764 MB with
+  the legs in order, so the runner's figures vary by about 8% from run to run.
 
 A machine that must keep the old peak builds with Go 1.26.11, which passes
 Sky's toolchain floor.

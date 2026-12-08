@@ -49,8 +49,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 - **Go 1.27.4 needs more memory to build a large wasm client.** On the
   1400-field Sky.Spa gate app its wasm `main` compile peaks about 16% higher
   than on Go 1.26.11 (2763 MB against 2386 MB). Sky's own build steps are
-  unchanged. The build-memory gate budgets move to 3434 MB (legs in order) and
-  4924 MB (default plan) from these measurements
+  unchanged. The build-memory gate budget for the legs in order moves to 3434 MB
+  from these measurements. The default plan keeps 4490 MB.
   (`docs/perf/runs/build-memory-20261208`). A machine short of memory can
   build with Go 1.26.11, which passes the floor.
 
