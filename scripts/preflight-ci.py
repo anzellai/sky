@@ -21,6 +21,11 @@ WORKFLOW = ".github/workflows/release.yml"
 PUBLISHERS = {"release", "docker"}
 EXPECTED_SUCCESS = 79
 MAX_ATTEMPTS = 20
+# GitHub answers HTTP 502, every time, for one page of 100 jobs of a large
+# release run (run 48187186237, 81 jobs, v0.33.2), while pages of 30 and 50
+# answer. The default page size is the API's own default, so the job list
+# never depends on the largest page GitHub can build.
+JOB_PAGE_SIZE = 30
 
 
 class Refused(Exception):
@@ -135,7 +140,7 @@ class GitHub:
         return result
 
 
-def pages(fetch, endpoint, page_size=100):
+def pages(fetch, endpoint, page_size=JOB_PAGE_SIZE):
     rows, total, page = [], None, 1
     while total is None or len(rows) < total:
         d = fetch(f"{endpoint}?per_page={page_size}&page={page}")
