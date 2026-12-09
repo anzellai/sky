@@ -1291,12 +1291,13 @@ fn ensure_go_mod(repo_root: &Path, sky_out: &Path) -> Result<(), String> {
     }
     let rt = repo_root.join("runtime-go");
     if rt.join("go.mod").is_file() {
-        std::fs::copy(rt.join("go.mod"), &go_mod).map_err(|e| format!("copy go.mod: {e}"))?;
+        crate::go_floor::copy_runtime_go_mod(&rt.join("go.mod"), &go_mod)
+            .map_err(|e| format!("copy go.mod: {e}"))?;
         if rt.join("go.sum").is_file() {
             let _ = std::fs::copy(rt.join("go.sum"), sky_out.join("go.sum"));
         }
     } else {
-        std::fs::write(&go_mod, "module sky-app\n\ngo 1.26.0\n")
+        std::fs::write(&go_mod, crate::go_floor::stub_go_mod())
             .map_err(|e| format!("write go.mod stub: {e}"))?;
     }
     Ok(())

@@ -270,7 +270,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -357,7 +357,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -438,7 +438,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -492,7 +492,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -542,7 +542,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -597,7 +597,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -657,7 +657,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -708,7 +708,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -759,7 +759,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -817,7 +817,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -868,7 +868,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -920,7 +920,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -972,7 +972,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1024,7 +1024,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1175,7 +1175,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1268,7 +1268,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1366,7 +1366,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1442,7 +1442,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1496,7 +1496,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1579,7 +1579,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1631,7 +1631,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1686,7 +1686,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1812,7 +1812,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -1890,7 +1890,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -1990,7 +1990,7 @@ jobs:
         id: setup-go
         if: steps.paths.outputs.run == 'true'
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # Sky's own Go build cache (~/.sky/go-build, used when GOCACHE is unset),
       # the module cache and Sky's precompress cache: the state a user's
@@ -2104,7 +2104,7 @@ jobs:
         id: setup-go
         if: steps.paths.outputs.run == 'true'
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # Sky's own Go build cache (~/.sky/go-build, used when GOCACHE is unset),
       # the module cache and Sky's precompress cache: the state a user's
@@ -2280,7 +2280,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # A -race build shares nothing with the non-race caches, so it gets its
       # own family.
@@ -2404,7 +2404,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # A -race build shares nothing with the non-race caches, so it gets its
       # own family.
@@ -2526,7 +2526,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # A -race build shares nothing with the non-race caches, so it gets its
       # own family.
@@ -2646,7 +2646,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -2719,7 +2719,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -2777,7 +2777,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -2837,7 +2837,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -2904,7 +2904,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -2950,7 +2950,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -3008,7 +3008,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Restore the Go build + module cache (saved on main only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -3084,7 +3084,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Restore the Go build + module cache (saved on main only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -3168,7 +3168,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # Only main writes a cache (restore everywhere): a branch saving its
       # own copy evicts main's entries from the repository budget.
@@ -3235,7 +3235,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -3296,7 +3296,7 @@ jobs:
       # Go patch release, and a runner's cached 1.26.x can lag the newest.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           check-latest: true
           cache: false
       - name: Which files does this change touch?

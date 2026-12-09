@@ -679,6 +679,11 @@ func (s *memoryStore) Set(sid string, sess *liveSession) {
 	}
 	touchUnlessQuiet(sess)
 	s.sessions[sid] = sess
+	// A new session gives back its cap slot under the lock that inserts it,
+	// so it never counts as a session and a reservation at once.
+	if slot := sess.capSlot.Swap(nil); slot != nil && slot.s == s {
+		slot.consumeLocked()
+	}
 }
 
 // touchUnlessQuiet slides the session's TTL on a store write, unless the write

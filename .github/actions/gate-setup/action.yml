@@ -80,7 +80,7 @@ runs:
     - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
       id: setup-go
       with:
-        go-version: '1.26'
+        go-version-file: runtime-go/go.mod
         cache: false
 
     # Point GOCACHE / GOMODCACHE at workspace dirs and keep them warm across

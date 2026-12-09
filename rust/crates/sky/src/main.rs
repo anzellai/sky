@@ -441,7 +441,7 @@ fn with_format(
 /// `sky build` / `sky check`, with `--format` handled ([`with_format`]).
 fn cmd_build_verb(args: &[String], check_only: bool) -> ExitCode {
     with_format(args, verb(check_only), |a| {
-        refuse_int32_target(verb(check_only), a).unwrap_or_else(|| cmd_build(a, check_only))
+        refuse_unsafe_go(verb(check_only), a).unwrap_or_else(|| cmd_build(a, check_only))
     })
 }
 
@@ -451,11 +451,16 @@ fn cmd_build_verb(args: &[String], check_only: bool) -> ExitCode {
 /// `int`, so such a build would overflow, or answer differently, where a
 /// 64-bit build does not. `GOARCH=wasm` passes: its `int` is 64 bits.
 /// `--help` still prints help.
-fn refuse_int32_target(command: &str, args: &[String]) -> Option<ExitCode> {
+///
+/// They also refuse a Go toolchain below the secure floor
+/// (`project::go_floor`): a Go with a known stdlib flaw in what a Sky app
+/// uses (v0.33.2: GO-2026-6859, a remote crash of the HTTP/1 server). No
+/// environment variable or flag weakens it.
+fn refuse_unsafe_go(command: &str, args: &[String]) -> Option<ExitCode> {
     if wants_help(args) {
         return None;
     }
-    match project::go_cmd::check_int_width() {
+    match project::go_floor::check_installed().and_then(|()| project::go_cmd::check_int_width()) {
         Ok(()) => None,
         Err(msg) => {
             eprintln!("sky {command}: {msg}");
@@ -872,7 +877,7 @@ fn cmd_fmt_verb(args: &[String]) -> ExitCode {
 /// `sky test`, with `--format` handled ([`with_format`]).
 fn cmd_test_verb(args: &[String]) -> ExitCode {
     with_format(args, "test", |a| {
-        refuse_int32_target("test", a).unwrap_or_else(|| cmd_test(a))
+        refuse_unsafe_go("test", a).unwrap_or_else(|| cmd_test(a))
     })
 }
 
@@ -13017,7 +13022,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
         println!("{RUN_USAGE}");
         return ExitCode::SUCCESS;
     }
-    if let Some(code) = refuse_int32_target("run", &args) {
+    if let Some(code) = refuse_unsafe_go("run", &args) {
         return code;
     }
     let _ = RUN_PROGRAM_ARGS.set(program_args);
@@ -15384,7 +15389,7 @@ fn cmd_console_serve(args: &[String]) -> ExitCode {
         let _cache = project::go_cache::hold_shared();
         // Read-only module: `runtime-go/` is not generated, and in a source
         // checkout its go.mod / go.sum are the repository's own files.
-        let status = project::go_cmd::GoBuild {
+        let mut hub_build = project::go_cmd::GoBuild {
             dir: &runtime_go,
             target: project::go_cmd::Target::Native { cgo: false },
             jobs: None,
@@ -15392,8 +15397,9 @@ fn cmd_console_serve(args: &[String]) -> ExitCode {
             packages: &["./cmd/sky-hub"],
             extra: &[],
         }
-        .command_readonly()
-        .status();
+        .command_readonly();
+        project::go_floor::use_installed_go(&mut hub_build);
+        let status = hub_build.status();
         match status {
             Ok(s) if s.success() => {}
             Ok(s) => {
@@ -17728,7 +17734,7 @@ fn cmd_watch(args: &[String]) -> ExitCode {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
 
-    if let Some(code) = refuse_int32_target("watch", args) {
+    if let Some(code) = refuse_unsafe_go("watch", args) {
         return code;
     }
 
@@ -18427,7 +18433,7 @@ enum Fix {
 
 /// `sky doctor [--fix] [--verbose|-v]` — port of `Sky.Cli.Doctor.runDoctor`.
 /// Runs the tractable subset of the oracle's checks against the nearest project
-/// root: sky.toml present + non-empty, entry file exists, Go toolchain ≥ 1.25,
+/// root: sky.toml present + non-empty, entry file exists, Go toolchain at or above the secure floor,
 /// stdlib/runtime assets resolvable, stale `.skycache`/`sky-out`, missing FFI
 /// bindings for domain-style imports, and the `SKY_AUTH_TOKEN_SECRET` gate when
 /// `[live]`/`[auth]` is configured. Exit 0 = clean, 1 = at least one finding,
@@ -18849,17 +18855,19 @@ fn check_library_sources(root: &Path) -> Vec<Finding> {
     }
 }
 
-/// The oldest Go the generated projects build with. `runtime-go/go.mod` and
-/// every generated `go.mod` say `go 1.26.0`; an older Go only builds them by
-/// downloading a newer toolchain, which an offline machine cannot do.
-const GO_FLOOR: (u32, u32) = (1, 26);
+/// The oldest Go minor the generated projects build with
+/// (`project::go_floor::LANGUAGE_FLOOR`). `runtime-go/go.mod` and every
+/// generated `go.mod` say `go 1.26.0`.
+const GO_FLOOR: (u32, u32) = project::go_floor::LANGUAGE_FLOOR;
 
 /// Does Go `maj.minor` meet [`GO_FLOOR`]?
+#[cfg(test)]
 fn go_meets_floor(maj: u32, minor: u32) -> bool {
     (maj, minor) >= GO_FLOOR
 }
 
-/// Go toolchain present + at or above [`GO_FLOOR`].
+/// Go toolchain present + at or above the secure floor
+/// (`project::go_floor`): the same refusal `sky build` gives.
 fn check_go_toolchain() -> Vec<Finding> {
     match Command::new("go").arg("version").output() {
         Err(_) => vec![Finding {
@@ -18874,20 +18882,7 @@ fn check_go_toolchain() -> Vec<Finding> {
         }],
         Ok(o) if o.status.success() => {
             let out = String::from_utf8_lossy(&o.stdout);
-            match parse_go_version(&out) {
-                Some((maj, minor)) if go_meets_floor(maj, minor) => Vec::new(),
-                Some((maj, minor)) => vec![Finding {
-                    check: "go-toolchain",
-                    severity: Severity::Error,
-                    message: format!(
-                        "Go {maj}.{minor} is too old — Sky's runtime needs ≥ {}.{}",
-                        GO_FLOOR.0, GO_FLOOR.1
-                    ),
-                    hint: "upgrade Go: https://go.dev/dl/".into(),
-                    fix: None,
-                }],
-                None => Vec::new(), // couldn't parse — don't false-positive.
-            }
+            go_toolchain_findings(&out)
         }
         Ok(o) => vec![Finding {
             check: "go-toolchain",
@@ -18905,17 +18900,35 @@ fn check_go_toolchain() -> Vec<Finding> {
     }
 }
 
+/// The doctor's findings for the text `go version` printed.
+fn go_toolchain_findings(go_version_output: &str) -> Vec<Finding> {
+    let Some(token) = go_version_token(go_version_output) else {
+        return Vec::new(); // couldn't parse — don't false-positive.
+    };
+    match project::go_floor::check_version(token) {
+        Ok(()) => Vec::new(),
+        Err(msg) => vec![Finding {
+            check: "go-toolchain",
+            severity: Severity::Error,
+            message: msg,
+            hint: "upgrade Go: https://go.dev/dl".into(),
+            fix: None,
+        }],
+    }
+}
+
+/// The version word of `go version` output: `go1.26.11` from
+/// `go version go1.26.11 darwin/arm64`.
+fn go_version_token(s: &str) -> Option<&str> {
+    let idx = s.find("go version ")? + "go version ".len();
+    s[idx..].split_whitespace().next()
+}
+
 /// Parse the leading "go1.X.Y" from `go version` output → (major, minor).
+#[cfg(test)]
 fn parse_go_version(s: &str) -> Option<(u32, u32)> {
-    let idx = s.find("go version go")? + "go version go".len();
-    let rest = &s[idx..];
-    let maj_str: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    let rest2 = &rest[maj_str.len()..];
-    let min_str: String = rest2
-        .strip_prefix('.')
-        .map(|r| r.chars().take_while(|c| c.is_ascii_digit()).collect())
-        .unwrap_or_default();
-    Some((maj_str.parse().ok()?, min_str.parse().ok()?))
+    let (maj, minor, _) = project::go_floor::parse_release(go_version_token(s)?)?;
+    Some((maj, minor))
 }
 
 /// The stdlib + Go runtime asset root must be resolvable (repo tree or embedded).
@@ -22438,6 +22451,37 @@ echo key > "$ks"
         );
         assert_eq!(parse_go_version("go version go2.0.1 x"), Some((2, 0)));
         assert_eq!(parse_go_version("garbage"), None);
+    }
+
+    /// `sky doctor` reports a Go below the secure floor (GO-2026-6859) as an
+    /// error, with the same refusal `sky build` prints.
+    #[test]
+    fn doctor_reports_a_go_below_the_secure_floor() {
+        for refused in [
+            "go version go1.25.9 linux/amd64",
+            "go version go1.26.10 darwin/arm64",
+            "go version go1.27.3 linux/arm64",
+        ] {
+            let f = go_toolchain_findings(refused);
+            assert_eq!(f.len(), 1, "{refused}");
+            assert!(matches!(f[0].severity, Severity::Error), "{refused}");
+            assert!(f[0].message.contains("GO-2026-6859"), "{}", f[0].message);
+            assert!(
+                f[0].message.contains("https://go.dev/dl"),
+                "{}",
+                f[0].message
+            );
+        }
+        for ok in [
+            "go version go1.26.11 linux/amd64",
+            "go version go1.27.4 darwin/arm64",
+            "go version go1.28.0 linux/amd64",
+            "go version devel go1.28-abc123 linux/amd64",
+            "garbage",
+            "",
+        ] {
+            assert!(go_toolchain_findings(ok).is_empty(), "{ok}");
+        }
     }
 
     /// The doctor's Go floor is the one `runtime-go/go.mod` declares. It said

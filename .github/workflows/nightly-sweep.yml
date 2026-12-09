@@ -76,7 +76,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -192,7 +192,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -480,7 +480,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -593,7 +593,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
         id: go-cache
@@ -700,7 +700,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # `lsp` is a T1 gate; its body drives a REAL headless Neovim LSP client, so
       # the falsifier's baseline + mutated runs both need it. Absent, that gate
@@ -883,7 +883,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Free disk for the CUDA wheels
         run: |
@@ -943,7 +943,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache the Sky Go build cache
         id: go-cache
@@ -997,7 +997,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Build and install the compiler (sky-out/sky)
         run: bash scripts/build.sh
@@ -1023,7 +1023,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           check-latest: true
           cache: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -1057,7 +1057,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Fuzz the decoders of untrusted input (part ${{ matrix.part }}/3)
         run: bash scripts/ci/fuzz-targets.sh ${{ matrix.part }}/3

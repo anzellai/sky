@@ -224,9 +224,37 @@ const (
 type sessionCapStore interface {
 	// reserveSession takes a slot for a new session when the store holds
 	// fewer than max sessions (live and reserved), evicting the idlest
-	// session idle for at least minIdle when it is full. release gives the
-	// slot back; call it after the session is stored (or not created).
-	reserveSession(max int, minIdle time.Duration, now time.Time) (release func(), ok bool)
+	// session idle for at least minIdle when it is full. The store write
+	// of a session that carries the slot (liveSession.capSlot) gives it
+	// back under the same lock that inserts the session; release gives it
+	// back when the session is not stored. Both together give it back once.
+	reserveSession(max int, minIdle time.Duration, now time.Time) (slot *sessionCapSlot, ok bool)
+}
+
+// sessionCapSlot is one reserved slot of the memory store's session cap.
+// done is guarded by the store's mu.
+type sessionCapSlot struct {
+	s    *memoryStore
+	done bool
+}
+
+// release gives the slot back unless the session's store write already did.
+// Safe on a nil slot (an uncapped store).
+func (c *sessionCapSlot) release() {
+	if c == nil {
+		return
+	}
+	c.s.mu.Lock()
+	c.consumeLocked()
+	c.s.mu.Unlock()
+}
+
+// consumeLocked gives the slot back once. Under c.s.mu.
+func (c *sessionCapSlot) consumeLocked() {
+	if !c.done {
+		c.done = true
+		c.s.reserved--
+	}
 }
 
 // sessionCap is the cap in force: the app's App.withMaxSessions, else the
@@ -239,16 +267,16 @@ func sessionCap() int {
 }
 
 // reserveSessionSlot takes a slot for a new session. When ok is false the
-// 503 has been written.
-func (app *liveApp) reserveSessionSlot(w http.ResponseWriter) (release func(), ok bool) {
+// 503 has been written. The slot is nil for a store with no cap.
+func (app *liveApp) reserveSessionSlot(w http.ResponseWriter) (slot *sessionCapSlot, ok bool) {
 	cs, capped := app.store.(sessionCapStore)
 	if !capped {
-		return func() {}, true
+		return nil, true
 	}
 	limit := sessionCap()
-	release, ok = cs.reserveSession(limit, sessionIdleMin, time.Now())
+	slot, ok = cs.reserveSession(limit, sessionIdleMin, time.Now())
 	if ok {
-		return release, true
+		return slot, true
 	}
 	h := w.Header()
 	h.Set("Retry-After", strconv.Itoa(sessionCapRetryAfterSeconds))
@@ -260,11 +288,11 @@ func (app *liveApp) reserveSessionSlot(w http.ResponseWriter) (release func(), o
 		fmt.Sprintf("the server holds its limit of %d sessions and none is idle", limit),
 		"Retry after the Retry-After interval. The operator raises the limit with App.withMaxSessions.")
 	telemetry.Default().Inc("sky_session_refused_total", map[string]string{"cap": "sessions"})
-	return func() {}, false
+	return nil, false
 }
 
 // reserveSession implements sessionCapStore for the memory store.
-func (s *memoryStore) reserveSession(max int, minIdle time.Duration, now time.Time) (func(), bool) {
+func (s *memoryStore) reserveSession(max int, minIdle time.Duration, now time.Time) (*sessionCapSlot, bool) {
 	var evicted []*liveSession
 	s.mu.Lock()
 	ok := true
@@ -289,15 +317,7 @@ func (s *memoryStore) reserveSession(max int, minIdle time.Duration, now time.Ti
 	if !ok {
 		return nil, false
 	}
-	var once sync.Once
-	return func() {
-		StackGuard()
-		once.Do(func() {
-			s.mu.Lock()
-			s.reserved--
-			s.mu.Unlock()
-		})
-	}, true
+	return &sessionCapSlot{s: s}, true
 }
 
 // idlestLocked is the session idle the longest, idle for at least minIdle and

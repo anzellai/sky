@@ -1836,7 +1836,9 @@ pub fn zxing_jar() -> Result<PathBuf, String> {
     let _ = std::fs::remove_file(&part);
     eprintln!("  Native.scanCode: fetching the ZXing {ZXING_VERSION} decoder (Apache-2.0) from Maven Central");
     let st = std::process::Command::new("curl")
-        .args(["-fsSL", "--retry", "2", "--max-time", "300", "-o"])
+        .arg("-fsSL")
+        .args(crate::db_provision::CURL_RETRY_ARGS)
+        .args(["--max-time", "300", "-o"])
         .arg(&part)
         .arg(ZXING_URL)
         .status()

@@ -107,7 +107,7 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           # No setup-go cache: these legs run on a tag, and a cache saved on a
           # tag ref is visible to that tag alone, so it only filled the 10 GB
           # repository budget. The one Go compile here is tools/sky-ffi-inspect.
@@ -1470,7 +1470,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -1590,7 +1590,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # Restore only: main writes these. See gate-native.
       - name: Restore the Go build + module cache (saved on main only)
@@ -1663,7 +1663,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # Restore only: main writes these. See gate-native.
       - name: Restore the Go build + module cache (saved on main only)
@@ -1747,7 +1747,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Restore the race-build Go cache (saved on main only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -1823,7 +1823,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Restore the race-build Go cache (saved on main only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -1871,6 +1871,12 @@ jobs:
   # macos-determinism does per commit), so a release is gated on the Go
   # runtime on the second platform too. SKY_LIVE_TESTS=skip there covers only
   # the embedded-PostgreSQL live tests, which gate-race-1/2 run on Linux.
+  # gate-stress is the one leg on the OLDER supported Go minor: every other
+  # leg builds with the `toolchain` line of runtime-go/go.mod (the newest
+  # secure Go, go-version-file), and this one proves the runtime still builds
+  # and passes on the 1.26 line at its secure floor (rust/crates/project/src/
+  # go_floor.rs SECURE_FLOOR). GOTOOLCHAIN=local keeps Go from switching to the
+  # toolchain line's release. tests/workflows_parse.rs holds both rules.
   gate-stress:
     strategy:
       fail-fast: false
@@ -1878,11 +1884,13 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version: '1.26.11'
           cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -1920,7 +1928,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Fuzz the decoders of untrusted input (shard 1/3)
         run: bash scripts/ci/fuzz-targets.sh 1/3
@@ -1943,7 +1951,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Fuzz the decoders of untrusted input (shard 2/3)
         run: bash scripts/ci/fuzz-targets.sh 2/3
@@ -2338,7 +2346,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # Restore only: main writes these (rust-ci macos-determinism). A tag or a
       # dispatched branch saving its own copy evicted main's entries.
@@ -2399,7 +2407,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # Restore only: main writes these (rust-ci). See gate-native.
       - name: Restore the Go build + module cache (saved on main only)
@@ -2586,7 +2594,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Free disk for the CUDA wheels
         run: |
@@ -2702,7 +2710,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         id: setup-go
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache the Sky Go build cache
         id: go-cache
@@ -2766,7 +2774,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         if: matrix.leg == 'js-wasm'
@@ -2853,7 +2861,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       # Ubuntu 26.04 has no qemu-user-static package (it is a virtual name
       # there, apt refuses it); qemu-user-binfmt installs qemu-user and its
@@ -2968,7 +2976,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           check-latest: true
           cache: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -3034,7 +3042,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         if: matrix.language == 'go' || matrix.language == 'javascript-typescript'
         with:
-          go-version: '1.26'
+          go-version-file: runtime-go/go.mod
           cache: false
       - name: Write the runtime's embedded browser JavaScript out for analysis
         if: matrix.language == 'javascript-typescript'

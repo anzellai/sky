@@ -67,11 +67,13 @@ const SKY: &str = env!("CARGO_BIN_EXE_sky");
 /// (2473 MB), each leg `sky` under 0.6 GB.
 const FIELDS: usize = 1400;
 
-/// The bound on the process-tree peak with the legs in order: the measured 2556 MB (v0.32.5,
-/// legs in order, a cold Go cache, a developer workstation) plus 15%, so a regression of
-/// 20% fails. A change that lowers the peak lowers this bound in the same
-/// commit. v0.32.4 had 3300 MB (2876 MB plus 15%).
-const TREE_BUDGET_BYTES: u64 = 2940 << 20;
+/// The bound on the process-tree peak with the legs in order: the 2986 MB the
+/// release runner measured on go1.27.4 (release run 48067334465) plus 15%, so a
+/// regression of 20% fails. A change that lowers the peak lowers this bound in
+/// the same commit. Go 1.27.4 needs about 16% more than go1.26.11 for the wasm
+/// `main` compile, with the same `sky` legs (`docs/perf/runs/build-memory-20261208`).
+/// v0.32.5 had 2940 MB (2556 MB on go1.26 plus 15%), v0.32.4 3300 MB.
+const TREE_BUDGET_BYTES: u64 = 3434 << 20;
 
 /// The bound on the process-tree peak of the default plan: the 3904 MB the
 /// release runner measured with the legs beside each other (ubuntu-latest,
@@ -81,7 +83,10 @@ const TREE_BUDGET_BYTES: u64 = 2940 << 20;
 /// parallel on a developer workstation peaked at 3075 MB (its two `main` compiles
 /// overlapped less). A machine that builds in order stays near
 /// [`TREE_BUDGET_BYTES`]. The plan's own estimate is the other bound, and
-/// it is far above both (7987 MB on that workstation).
+/// it is far above both (7987 MB on that workstation). On go1.27.4 the
+/// release runner measured 3663 MB with the legs beside each other (release
+/// run 48086826587), under the go1.26 figure, so the bound stays
+/// (`docs/perf/runs/build-memory-20261208`).
 const PARALLEL_TREE_BUDGET_BYTES: u64 = 4490 << 20;
 
 fn have_go() -> bool {

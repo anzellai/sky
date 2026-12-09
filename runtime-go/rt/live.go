@@ -146,6 +146,9 @@ type liveSession struct {
 	// between goroutines by then.
 	sid    string
 	rotSid atomic.Pointer[string]
+	// capSlot is the session cap's slot of a new session until the memory
+	// store's write that holds it gives the slot back (conn_caps.go).
+	capSlot atomic.Pointer[sessionCapSlot]
 	// storeMu serialises every store write of this session against a
 	// rotation's re-key, so no write lands under the retired id. Lock order:
 	// sess.mu (when held) before storeMu before the store's own locks.
@@ -2576,6 +2579,7 @@ func (app *liveApp) handleInitial(w http.ResponseWriter, r *http.Request) {
 
 	var model any
 	var cmd any
+	var newSlot *sessionCapSlot // the session cap's slot of a new session
 	fromSession := existing && sess != nil && sess.model != nil
 	if fromSession {
 		model = sess.model
@@ -2587,11 +2591,12 @@ func (app *liveApp) handleInitial(w http.ResponseWriter, r *http.Request) {
 		// session takes a slot first. At the cap an idle session is evicted;
 		// with none to evict the visitor gets 503 before init runs.
 		if !existing {
-			releaseSlot, admitted := app.reserveSessionSlot(w)
+			slot, admitted := app.reserveSessionSlot(w)
 			if !admitted {
 				return
 			}
-			defer releaseSlot()
+			newSlot = slot
+			defer slot.release()
 		}
 		// v0.16.7 #417 — extend init's `req` with `params : Dict
 		// String String`, keyed by the route pattern's `:name`
@@ -2648,6 +2653,8 @@ func (app *liveApp) handleInitial(w http.ResponseWriter, r *http.Request) {
 		}
 		sess.sid = sid
 		sess.setStableKey(sessKey)
+		// The store write that holds this session gives the slot back.
+		sess.capSlot.Store(newSlot)
 		// A restored snapshot carries no user binding. When the revocation
 		// gate is on, re-bind from the gate's own table, so the gate below
 		// checks the user (and evicts a revoked one) instead of letting the

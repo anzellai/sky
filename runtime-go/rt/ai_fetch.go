@@ -390,16 +390,27 @@ func aiInstallArchive(archive, final string) error {
 	return nil
 }
 
+// aiEngineProbeTimeout bounds `llama-server --version`. The engine sets up
+// its GPU backends before it answers, and on a slow or busy host (a cold
+// Metal cache, a shared CI runner) that took longer than the 60 s this bound
+// once had. The probe runs once per install, so the bound is generous. A test
+// lowers it.
+var aiEngineProbeTimeout = 5 * time.Minute
+
 // aiCheckEngineRuns runs `llama-server --version` once: a build that cannot
 // run on this host (wrong architecture, a missing library) is refused before
-// it counts as installed.
+// it counts as installed. A probe that runs out of time says so, and is not
+// reported as a build that cannot run here.
 func aiCheckEngineRuns(bin string) error {
 	StackGuard()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), aiEngineProbeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
 	cmd.Env = aiEngineEnv()
 	out, err := cmd.CombinedOutput()
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return aiFailf(aiEngineFailed, "%s --version did not finish within %s (the host may be slow or busy; try again): %s", bin, aiEngineProbeTimeout, aiTail(string(out), 600))
+	}
 	if err != nil {
 		return aiFailf(aiEngineFailed, "%s --version failed on this host: %v: %s", bin, err, aiTail(string(out), 600))
 	}

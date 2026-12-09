@@ -11,6 +11,82 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.33.2 — Go toolchain floor (2026-12-08)
+
+### Security
+
+- **Sky refuses a Go toolchain with a known `net/http` crash.**
+  GO-2026-6859 (CVE-2026-97054): any client can crash an HTTP/1 server
+  built with Go before 1.26.11 (or 1.27 before 1.27.4) through a header race
+  in `MaxBytesReader`. Every Sky server caps request bodies with
+  `MaxBytesReader` since v0.33.0, so every Sky server built with such a Go
+  could be crashed remotely. `sky build`, `check`, `run`, `test` and `watch`
+  now refuse a Go older than 1.26, a 1.26 below 1.26.11 and a 1.27 below
+  1.27.4, and `sky doctor` reports the same error. The message names the
+  advisory, the installed Go, the minimum and the fix (upgrade Go:
+  https://go.dev/dl). A newer minor (1.28 and later) passes. No variable or
+  flag weakens the check.
+- The secure floor has one source, `rust/crates/project/src/go_floor.rs`: a
+  table of the supported Go minors and the first patched release of each.
+  Its newest entry is the `toolchain go1.27.4` line of `runtime-go/go.mod`,
+  and a test keeps the two equal.
+
+### Changed
+
+- **CI builds with the pinned Go.** Every `actions/setup-go` step reads
+  `runtime-go/go.mod` (`go-version-file`), so CI builds with exactly Go
+  1.27.4. A floating `go-version: '1.26'` could use an older 1.26 release
+  cached on the runner. One leg, release.yml `gate-stress`, runs on Go 1.26.11
+  with `GOTOOLCHAIN=local` to prove the older supported minor still works.
+  `tests/workflows_parse.rs` holds both rules.
+- A generated app's `go.mod` drops the runtime's `toolchain` line, so a Go
+  on the 1.26 line builds the app itself and never downloads a newer
+  toolchain. The `go` line stays `go 1.26.0`.
+- The release image is `golang:1.27.4-trixie`, pinned by its multi-arch index
+  digest.
+- The Nix package puts Go 1.26.11 on `PATH` (the `nixpkgs-unstable` pin moved
+  from Go 1.26.10), so a Nix install with no other Go passes the floor.
+- **Go 1.27.4 needs more memory to build a large wasm client.** On the
+  1400-field Sky.Spa gate app its wasm `main` compile peaks about 16% higher
+  than on Go 1.26.11 (2763 MB against 2386 MB). Sky's own build steps are
+  unchanged. The build-memory gate budget for the legs in order moves to 3434 MB
+  from these measurements (`docs/perf/runs/build-memory-20261208`). The
+  default plan keeps 4490 MB. A machine short of memory can
+  build with Go 1.26.11, which passes the floor. The same compile is slower
+  too: a Sky.Spa rebuild after an edit takes about 16% longer on the CI
+  runner (1.84 against 1.58 times the reference build), so the build-speed
+  budget is re-seeded from three Go 1.27.4 runs.
+
+### Fixed
+
+- **A Sky.Live session cap no longer refuses a visitor while a slot is free.**
+  A new session counted twice for a short time, as a stored session and as
+  its reserved slot, so a burst of new visitors under `App.withMaxSessions`
+  could get 503 with the store one session under the cap. The store write
+  that holds the new session now gives its slot back under the same lock.
+- **A pinned download waits out a short rate limit.** `sky` fetches the
+  PostgreSQL bundle, the osv-scanner binary for `sky audit` and the ZXing jar
+  for the Android scanner with curl, with two quick retries. Maven Central
+  answered HTTP 429 three times within seconds and the Android build failed.
+  All three now retry up to six times within three minutes, with a growing
+  wait, and honour `Retry-After`. Each file is still checked against its
+  pinned SHA-256.
+- **A slow host no longer fails the local AI engine install.** The check
+  that runs `llama-server --version` once before the engine counts as
+  installed had a 60 s limit, and the engine sets up its GPU backends before
+  it answers. A slow or busy Mac ran past it and got `EngineFailed`, worded
+  as a build that "failed on this host". The limit is now 5 minutes, and a
+  check that runs out of time says so.
+- A runtime test hashed two equal values with a 1 ms budget and could see
+  two different digests on a slow runner. The test hash now fails loudly
+  when its walk is cut short. The app's own model hash was not affected.
+
+### Docs
+
+- README, `docs/getting-started.md`, `docs/tooling/cli.md`, AGENTS.md and
+  `templates/AGENTS.md` state the new minimum.
+  `docs/migration/v0.33.md` has a v0.33.2 entry.
+
 ## v0.33.1 — web:app trust fixes found in the v0.33.0 rollout (2026-12-08)
 
 ### Fixed
