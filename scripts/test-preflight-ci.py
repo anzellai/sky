@@ -46,7 +46,7 @@ class Admission(unittest.TestCase):
             self.base + "/git/commits/" + self.head: {"sha": self.head, "tree": {"sha": self.tree}},
             self.base + "/git/ref/heads/main": {"ref": "refs/heads/main", "object": {"sha": self.head}},
             self.rpath + "/attempts/1": copy.deepcopy(self.run),
-            self.rpath + "/attempts/1/jobs?per_page=100&page=1": {"total_count": len(self.jobs), "jobs": self.jobs},
+            self.rpath + "/attempts/1/jobs": self.jobs,
         }
         self.calls = []
 
@@ -61,6 +61,14 @@ class Admission(unittest.TestCase):
 
     def fetch(self, endpoint):
         self.calls.append(endpoint)
+        path, _, query = endpoint.partition("?")
+        if query:
+            # A job list is served in real pages, as GitHub serves it.
+            jobs = self.responses[path]
+            args = dict(kv.split("=") for kv in query.split("&"))
+            size, page = int(args["per_page"]), int(args["page"])
+            chunk = jobs[(page - 1) * size:page * size]
+            return copy.deepcopy({"total_count": len(jobs), "jobs": chunk})
         return copy.deepcopy(self.responses[endpoint])
 
     def verify(self):
@@ -125,7 +133,7 @@ class Admission(unittest.TestCase):
                 self.refused()
 
     def test_partial_job_set(self):
-        self.responses[self.rpath + "/attempts/1/jobs?per_page=100&page=1"] = {"total_count": len(self.jobs) - 1, "jobs": self.jobs[:-1]}
+        self.responses[self.rpath + "/attempts/1/jobs"] = self.jobs[:-1]
         self.refused()
 
     def test_unapproved_skip_or_failure(self):
@@ -226,7 +234,7 @@ class Admission(unittest.TestCase):
         self.run["run_attempt"] = 2
         self.responses[self.rpath + "/attempts/2"] = copy.deepcopy(self.run)
         retry = {**self.jobs[0], "id": 999, "run_attempt": 2, "conclusion": "success"}
-        self.responses[self.rpath + "/attempts/2/jobs?per_page=100&page=1"] = {"total_count": 1, "jobs": [retry]}
+        self.responses[self.rpath + "/attempts/2/jobs"] = [retry]
         proof = self.verify()
         self.assertEqual(proof["jobAttempts"]["gate-0"]["attempt"], 2)
         self.assertEqual(proof["jobAttempts"]["gate-1"]["attempt"], 1)
@@ -236,7 +244,7 @@ class Admission(unittest.TestCase):
         self.jobs[0]["conclusion"] = "failure"
         self.run["run_attempt"] = 2
         self.responses[self.rpath + "/attempts/2"] = copy.deepcopy(self.run)
-        self.responses[self.rpath + "/attempts/2/jobs?per_page=100&page=1"] = {"total_count": 0, "jobs": []}
+        self.responses[self.rpath + "/attempts/2/jobs"] = []
         self.refused()
 
     def test_pagination_complete_and_truncated(self):
@@ -246,6 +254,21 @@ class Admission(unittest.TestCase):
         chunks["jobs?per_page=2&page=2"]["jobs"] = []
         with self.assertRaises(ci.Refused):
             ci.pages(chunks.__getitem__, "jobs", page_size=2)
+
+    def test_job_pages_stay_below_the_size_github_refuses(self):
+        asked = []
+
+        def fetch(endpoint):
+            asked.append(endpoint)
+            size = int(endpoint.split("per_page=")[1].split("&")[0])
+            page = int(endpoint.split("page=")[-1])
+            if size > 50:
+                raise ci.Refused("server-error")
+            start = (page - 1) * size
+            return {"total_count": 81, "jobs": [{"id": i + 1} for i in range(start, min(start + size, 81))]}
+
+        self.assertEqual(len(ci.pages(fetch, "jobs")), 81)
+        self.assertTrue(all(f"per_page={ci.JOB_PAGE_SIZE}&" in e for e in asked))
 
     def test_pagination_changed_count_or_duplicate(self):
         for second in [{"total_count": 4, "jobs": [{"id": 3}, {"id": 4}]},
