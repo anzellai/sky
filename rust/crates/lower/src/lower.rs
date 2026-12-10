@@ -2508,7 +2508,8 @@ fn emit_type_decl(
             (items, more)
         }
         TypeDeclKind::Adt(variants) => {
-            let mut items = vec![GoItem::Type(decl.go_name.clone(), GoTypeDef::AdtAlias)];
+            let mut payload_tys: Vec<GoTy> = Vec::new();
+            let mut items: Vec<GoItem> = Vec::new();
             let mut reg = format!(
                 "func init() {{ rt.RegisterAdtOwner(\"main.{}\", \"{}\", {owner}); ",
                 decl.go_name, decl.go_name
@@ -2520,11 +2521,13 @@ fn emit_type_decl(
                 // to the exact variant arg type, e.g. `Claims []T2` fed a
                 // `rt.Concat` result of type `any`). `collect(t)` still runs for
                 // its reachability side effect on the arg types.
+                // The payload's Go type is also kept for the boot gob list:
+                // the value sits in `Fields []any`, behind an interface.
                 let params: Vec<String> = args
                     .iter()
                     .enumerate()
                     .map(|(j, t)| {
-                        let _ = collect(t);
+                        payload_tys.push(collect(t));
                         format!("v{j} any")
                     })
                     .collect();
@@ -2553,6 +2556,10 @@ fn emit_type_decl(
             }
             reg.push('}');
             items.push(GoItem::Raw(reg));
+            items.insert(
+                0,
+                GoItem::Type(decl.go_name.clone(), GoTypeDef::AdtAlias(payload_tys)),
+            );
             (items, more)
         }
     }

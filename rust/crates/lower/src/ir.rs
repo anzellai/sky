@@ -472,7 +472,11 @@ pub struct GoFuncDecl {
 #[derive(Clone, PartialEq, Debug)]
 pub enum GoTypeDef {
     /// `type Name = rt.SkyADT` alias + the ctor machinery is emitted as Raw items.
-    AdtAlias,
+    /// Carries the Go type of every constructor payload field, in declaration
+    /// order: a `rt.SkyADT` keeps its payload in `Fields []any`, so each of
+    /// these sits behind an interface and codegen lists it in the boot gob
+    /// registration (`rt.RegisterSkyGobTypes`).
+    AdtAlias(Vec<GoTy>),
     /// A sealed-interface ADT: `type Name interface { SkyVariantTag() int;
     /// SkyVariantName() string }` + one concrete `Name_<Ctor>_V` struct per
     /// variant (with typed `V0..Vn` payload fields) implementing the interface.

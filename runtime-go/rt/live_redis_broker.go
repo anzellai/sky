@@ -71,7 +71,6 @@ import (
 	"encoding/gob"
 	"fmt"
 	"log"
-	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -347,13 +346,13 @@ func (b *redisBroker) SubscriberCount(topic string) int { return b.local.Subscri
 // gobRegisterCommonWireTypes eagerly registers the typed-container shapes
 // that Sky's Dict/List compile to, so a receiving instance can DECODE
 // them from startup — before it has itself ever published one. The
-// store's value-walkers (gobRegisterAll / GobRegisterTypeGraph) only
-// register NAMED struct types; unnamed composites like map[string]string
-// (== `Dict String String`) fall through, and a pub/sub payload's type is
-// `any`-erased in the Msg so the Model type graph never surfaces it.
+// publisher's gobRegisterAll registers an unnamed composite like
+// map[string]string (== `Dict String String`) only in the PUBLISHING
+// process, and a pub/sub payload's type is `any`-erased in the Msg so the
+// Model type graph never surfaces it to a receiver's boot.
 // Registering the primitive-valued Dict/List shapes here closes that gap
 // for the overwhelmingly common cases; anything exotic is still covered
-// on the publish side by registerWirePayloadTypes and degrades gracefully
+// on the publish side by gobRegisterAll and degrades gracefully
 // (logged, local-only) if a decoder somewhere lacks it.
 func init() {
 	gob.Register(map[string]string{})
@@ -367,111 +366,17 @@ func init() {
 }
 
 func encodePubSubPayload(v any) ([]byte, error) {
-	// gobRegisterAll covers named struct + Sky-wrapper types (the store's
-	// proven walker); registerWirePayloadTypes additionally registers
-	// UNNAMED composite types at interface boundaries (map[string]string,
-	// []T, nested), which gob needs to encode a value behind an interface.
+	// gobRegisterAll is the store's walker: it registers every named struct
+	// and every concrete type found behind an interface, the top-level value
+	// included, whatever its kind (an unnamed map[string]string or []T as
+	// much as a struct). A failed registration is not cached as done.
 	gobRegisterAll(v)
-	registerWirePayloadTypes(v)
 	var buf bytes.Buffer
 	// Encode a POINTER to the interface so gob records the dynamic type.
 	if err := gob.NewEncoder(&buf).Encode(stackShallow(&v)); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
-}
-
-// registerWirePayloadTypes walks a value and gob-registers every concrete
-// type sitting at an interface boundary — the top-level value, `any`
-// map-values, `any` slice-elements, `any` struct fields — INCLUDING
-// unnamed composites like map[string]string that the store's walkGob
-// skips (it registers only PkgPath'd structs). Walks every instance of a
-// type that can hold an interface (two SkyADTs nested in each other carry
-// different payloads; see walkGobSeen) and visits each pointer / map /
-// slice backing array once, so opaque FFI handles with pointer cycles
-// can't overflow the stack.
-func registerWirePayloadTypes(v any) {
-	gobRegMu.Lock()
-	defer gobRegMu.Unlock()
-	registerWireVal(reflect.ValueOf(v), make(map[uintptr]bool, 16), 0)
-}
-
-func registerWireVal(rv reflect.Value, seenRefs map[uintptr]bool, depth int) {
-	StackGuard()
-	if !rv.IsValid() || depth > 64 {
-		return
-	}
-	t := rv.Type()
-	if shouldGobRegisterWire(t) && !gobRegistered[t] {
-		gobRegistered[t] = true
-		func() {
-			defer func() { _ = recover() }()
-			gob.Register(reflect.Zero(t).Interface())
-		}()
-	}
-	if rv.Kind() != reflect.Interface && !gobTypeHoldsInterface(t) {
-		// Static inside: nothing below needs registering.
-		return
-	}
-	switch rv.Kind() {
-	case reflect.Interface:
-		if !rv.IsNil() {
-			registerWireVal(rv.Elem(), seenRefs, depth+1)
-		}
-	case reflect.Ptr:
-		if rv.IsNil() || seenRefs[rv.Pointer()] {
-			return
-		}
-		seenRefs[rv.Pointer()] = true
-		registerWireVal(rv.Elem(), seenRefs, depth+1)
-	case reflect.Struct:
-		// A Dict or a Set encodes itself; the values it holds are what
-		// gob needs registered.
-		if d, ok := reflectDictOf(rv); ok {
-			d.dictRangeAny(func(_ string, x any) bool {
-				registerWireVal(reflect.ValueOf(x), seenRefs, depth+1)
-				return true
-			})
-			return
-		}
-		for i := 0; i < rv.NumField(); i++ {
-			registerWireVal(rv.Field(i), seenRefs, depth+1)
-		}
-	case reflect.Slice:
-		if rv.Len() == 0 || seenRefs[rv.Pointer()] {
-			return
-		}
-		seenRefs[rv.Pointer()] = true
-		for i := 0; i < rv.Len(); i++ {
-			registerWireVal(rv.Index(i), seenRefs, depth+1)
-		}
-	case reflect.Array:
-		for i := 0; i < rv.Len(); i++ {
-			registerWireVal(rv.Index(i), seenRefs, depth+1)
-		}
-	case reflect.Map:
-		if rv.IsNil() || seenRefs[rv.Pointer()] {
-			return
-		}
-		seenRefs[rv.Pointer()] = true
-		it := rv.MapRange()
-		for it.Next() {
-			registerWireVal(it.Value(), seenRefs, depth+1)
-		}
-	}
-}
-
-// shouldGobRegisterWire reports whether t needs gob registration to cross
-// an interface boundary. Composite types (map/slice/array/struct/ptr)
-// always do; named primitives (`type Kind int`) do; unnamed primitives
-// (int/string/bool/float64/…) are handled by gob natively and are skipped.
-func shouldGobRegisterWire(t reflect.Type) bool {
-	switch t.Kind() {
-	case reflect.Map, reflect.Slice, reflect.Array, reflect.Struct, reflect.Ptr:
-		return true
-	default:
-		return t.PkgPath() != ""
-	}
 }
 
 func decodePubSubPayload(data []byte) (any, error) {

@@ -11,6 +11,38 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.33.3 — Session store keeps translated text (2026-12-10)
+
+### Fixed
+
+- **A DB session store saves a model that holds a `Std.I18n.Text`.** A
+  Sky.Live model with a `Std.I18n.Text`, `Std.I18n.Overrides` or
+  `Std.Money.Rates` field could not be saved by the sqlite, postgres or redis
+  session store. The log showed `session <id> not persistable (gob: type not
+  registered for interface: []rt.T3[string,string,string])`, and the session
+  stayed in memory only, so a restart or another replica lost it. A stdlib
+  type keeps its data behind an interface, and the store registered only
+  named record types there, not a list or a `Dict`. Now the store registers
+  every type it finds behind an interface, and every program registers the
+  data types of its stdlib values at start, so a restarted process reads the
+  saved session back. A generated enum behind an interface is registered the
+  same way. No change to your code is necessary.
+- **A `web:app` build of an entry in a subfolder keeps one copy of the
+  entry.** For an entry such as `src/Apps/Portal.sky` (`module Apps.Portal`),
+  the build wrote the generated entry as `src/Portal.sky` beside the copied
+  original, so two files declared the module. An app with
+  `App.withSessionState` then failed with a false `[E2020]` ("declares its
+  session state more than once"), and other apps could build the wrong copy.
+  `sky build`, `sky check`, `sky spa-split`, `sky fuzz` and the diagrams now
+  stage the entry at its own path. No change to your code is necessary.
+- **Two files of a project that declare one module are refused.** The
+  program got one of them by load order. `Main` is exempt, because
+  alternate entry files (`Main.sky`, `MainTui.sky`) each declare it. The error names both files. Give
+  each file its own module name, matching its path under the source root.
+- The Redis pub/sub payload encoder uses the same registration as the
+  session store. Its own copy marked a failed registration as done, so a
+  type that failed once was never registered again.
+
 ## v0.33.2 — Go toolchain floor (2026-12-08)
 
 ### Security

@@ -1467,6 +1467,7 @@ pub const RULES: &[&str] = &[
     "stack-guard",
     "spa-security-boot",
     "spa-forge-arm",
+    "gob-boot-containers",
 ];
 
 /// The Go declarations the v0.33.0 Sky.Spa security boot step brings into a
@@ -1726,6 +1727,40 @@ pub fn undo_security_boot(line: &str) -> Option<String> {
     (out != line).then_some(out)
 }
 
+/// `line` without the v0.33.3 boot entries of the `rt.RegisterSkyGobTypes`
+/// line: a nil pointer per container type a stdlib value holds behind an
+/// interface, and per generated enum (`(*[]rt.T3[string, string,
+/// string])(nil)`). The list is split at its top-level commas only, since an
+/// entry's type has commas of its own. `None` when the line has none.
+pub fn undo_gob_boot_containers(line: &str) -> Option<String> {
+    const HEAD: &str = "func init() { rt.RegisterSkyGobTypes([]any{";
+    const TAIL: &str = "}) }";
+    let body = line.strip_prefix(HEAD)?.strip_suffix(TAIL)?;
+    let mut entries: Vec<&str> = Vec::new();
+    let (mut depth, mut start) = (0i32, 0usize);
+    for (i, c) in body.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                entries.push(body[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    entries.push(body[start..].trim());
+    let kept: Vec<&str> = entries
+        .iter()
+        .copied()
+        .filter(|e| !(e.starts_with("(*") && e.ends_with(")(nil)")))
+        .collect();
+    if kept.len() == entries.len() || kept.is_empty() {
+        return None;
+    }
+    Some(format!("{HEAD}{}{TAIL}", kept.join(", ")))
+}
+
 /// The statement the v0.33.0 C4 stack byte guard puts at the entry of a
 /// function or closure (`lower/src/lower/rec_depth.rs`, `guard_stack`).
 const STACK_GUARD_STMT: &str = "rt.StackGuard()";
@@ -1806,6 +1841,7 @@ pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
         "stack-guard" => undo_stack_guard(new).is_some_and(|u| u == old),
         "spa-security-boot" => undo_security_boot(new).is_some_and(|u| u == old),
         "spa-forge-arm" => undo_spa_forge_arm(new).is_some_and(|u| u == old),
+        "gob-boot-containers" => undo_gob_boot_containers(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
             match undone {
@@ -1831,6 +1867,7 @@ fn rule_undo(rule: &str, line: &str) -> Option<String> {
         "stack-guard" => undo_stack_guard(line),
         "spa-security-boot" => undo_security_boot(line),
         "spa-forge-arm" => undo_spa_forge_arm(line),
+        "gob-boot-containers" => undo_gob_boot_containers(line),
         _ => None,
     }
 }
@@ -3276,6 +3313,31 @@ mod tests {
             .as_deref(),
             Some("func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}, Std_App_WebOpts_RX{}}) }")
         );
+    }
+
+    #[test]
+    fn the_gob_boot_rule_strips_only_nil_pointer_entries() {
+        let tree = "func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}, (*[]rt.T3[string, string, string])(nil), (*map[string]rt.T2[int, string])(nil), (*Sky_Core_Error_ErrorKind)(nil)}) }";
+        assert_eq!(
+            undo_gob_boot_containers(tree).as_deref(),
+            Some("func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}}) }")
+        );
+        assert!(rule_accepts(
+            "gob-boot-containers",
+            "func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}}) }",
+            tree
+        ));
+        // A line with no such entry, or any other change, is not accepted.
+        assert_eq!(
+            undo_gob_boot_containers("func init() { rt.RegisterSkyGobTypes([]any{A_R{}}) }"),
+            None
+        );
+        assert!(!rule_accepts(
+            "gob-boot-containers",
+            "func init() { rt.RegisterSkyGobTypes([]any{A_R{}}) }",
+            tree
+        ));
+        assert_eq!(undo_gob_boot_containers("x := (*T)(nil)"), None);
     }
 
     #[test]

@@ -50,7 +50,8 @@ import (
 // Go struct type for every record-alias (`Model_R`, `Shape_R`, …) and
 // every ADT constructor (`Msg_Increment`, …), so we can't statically
 // list them at runtime-link time. gobRegisterAll walks a value and
-// registers every concrete struct / slice / map element type it sees.
+// registers every named struct it sees and every concrete type it finds
+// behind an interface (gobRegisterBoundaryType).
 var (
 	gobRegMu      sync.Mutex
 	gobRegistered = map[reflect.Type]bool{}
@@ -59,7 +60,44 @@ var (
 func gobRegisterAll(v any) {
 	gobRegMu.Lock()
 	defer gobRegMu.Unlock()
-	walkGob(reflect.ValueOf(v))
+	rv := reflect.ValueOf(v)
+	// The value itself is encoded behind an interface (a session's Model, a
+	// pub/sub payload), so its own type is a boundary too.
+	if rv.IsValid() {
+		gobRegisterBoundaryType(rv.Type())
+	}
+	walkGob(rv)
+}
+
+// gobBoundaryNeedsRegister reports whether a value of type t, found behind an
+// interface, needs its type registered with gob. Every kind gob can encode
+// does, named or not: a struct, an unnamed slice / map / array
+// (`[]rt.T3[string,string,string]` in a Std.I18n.Text payload), a named basic
+// kind (a generated enum). An unnamed basic kind (int, string, …) gob already
+// knows. A pointer, func, chan or interface is never registered here: Sky
+// data holds none, gob cannot encode the last three, and registering `*T`
+// next to `T` makes gob.Register panic on every encode.
+func gobBoundaryNeedsRegister(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Struct, reflect.Slice, reflect.Map, reflect.Array:
+		return true
+	case reflect.Ptr, reflect.Func, reflect.Chan, reflect.UnsafePointer, reflect.Interface, reflect.Invalid:
+		return false
+	default:
+		return t.PkgPath() != ""
+	}
+}
+
+// gobRegisterBoundaryType registers t if a value of it behind an interface
+// needs it. A failed registration is NOT cached as done (see
+// tryGobRegisterVal). Called under gobRegMu.
+func gobRegisterBoundaryType(t reflect.Type) {
+	if gobRegistered[t] || !gobBoundaryNeedsRegister(t) {
+		return
+	}
+	if tryGobRegisterVal(reflect.Zero(t).Interface()) {
+		gobRegistered[t] = true
+	}
 }
 
 // GobRegisterTypeGraph walks a TYPE definition tree (not a value) and
@@ -74,7 +112,13 @@ func GobRegisterTypeGraph(root reflect.Type) {
 }
 
 // RegisterSkyGobTypes registers a whole-binary list of Sky-minted zero-values
-// (every record-alias struct + ADT constructor struct) with gob, so a session
+// (every record-alias struct + ADT constructor struct + generated enum) with
+// gob, and the Go type of every payload field of a `rt.SkyADT` constructor the
+// program has (given as a nil pointer, `(*[]rt.T3[string, string, string])(nil)`,
+// because an enum or an interface has no `T{}` form). A SkyADT keeps its payload
+// in `Fields []any`, so that payload is behind an interface and its static type
+// is not on the model's type graph. Each entry's own type (pointer removed) is
+// registered whatever its kind, then its type graph is walked. So a session
 // that stores one of these in an `any`-typed Model field both ENCODES and, after
 // a process restart, DECODES. The compiler emits this into main.go's boot so
 // EVERY process has the registration independent of the init value's reachable
@@ -92,7 +136,12 @@ func RegisterSkyGobTypes(vals []any) {
 		if v == nil {
 			continue
 		}
-		walkGobType(reflect.TypeOf(v), seen)
+		t := reflect.TypeOf(v)
+		for t.Kind() == reflect.Ptr {
+			t = t.Elem()
+		}
+		gobRegisterBoundaryType(t)
+		walkGobType(t, seen)
 	}
 }
 
@@ -206,6 +255,10 @@ func walkGobSeen(v reflect.Value, seenRefs map[uintptr]bool, depth int) {
 	switch v.Kind() {
 	case reflect.Interface:
 		if !v.IsNil() {
+			// The dynamic type behind the interface is what gob must know,
+			// whatever its kind: an unnamed slice or map in a SkyADT's
+			// Fields as much as a named struct.
+			gobRegisterBoundaryType(v.Elem().Type())
 			walkGobSeen(v.Elem(), seenRefs, depth+1)
 		}
 	case reflect.Ptr:
@@ -225,6 +278,10 @@ func walkGobSeen(v reflect.Value, seenRefs map[uintptr]bool, depth int) {
 		// registered are the values it holds.
 		if d, ok := reflectDictOf(v); ok {
 			d.dictRangeAny(func(_ string, x any) bool {
+				// A `SkyDict[any]` value is behind an interface.
+				if x != nil {
+					gobRegisterBoundaryType(reflect.TypeOf(x))
+				}
 				walkGobSeen(reflect.ValueOf(x), seenRefs, depth+1)
 				return true
 			})
