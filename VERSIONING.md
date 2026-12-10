@@ -28,10 +28,12 @@ Sky has **not reached 1.0**. During the 0.x line:
 - **A minor bump (`0.X` → `0.(X+1)`) MAY contain breaking changes.** It is not
   a promise of purely-additive change. The 0.x series is where the language,
   stdlib, and tooling are still being shaped toward the v1 design.
-- **A patch bump (`0.X.Y` → `0.X.(Y+1)`) is intended to be additive and
-  bug-fix only** — no source-breaking API changes. (A security fix that must
-  change behaviour is the rare exception, and is always called out under
-  `⚠ Breaking` / `Security` in the changelog.)
+- **A patch bump (`0.X.Y` → `0.X.(Y+1)`) is additive and bug-fix only**, with
+  no source-breaking API changes. The release workflow enforces it: `xtask
+  patch-semver` refuses a patch tag whose `CHANGELOG.md` section has a heading
+  that says "Breaking", before anything builds. A soundness or security fix
+  that must change behaviour goes under a `Migration` heading that says why the
+  old behaviour was a bug.
 - **Every breaking change is documented and migratable.** It appears in
   [`CHANGELOG.md`](CHANGELOG.md) under a heading containing the word
   **"Breaking"** or **"Migration"**, with concrete, copy-pasteable migration

@@ -5371,3 +5371,44 @@ fn setup_go_builds_with_the_pinned_secure_toolchain() {
     );
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
+
+/// #418: a patch release carries no breaking change. `xtask patch-semver`
+/// refuses a patch whose CHANGELOG section has a Breaking heading (its unit
+/// tests are the falsifier). This keeps it wired: release.yml has a job that
+/// runs it on every run (no `if:`), and `build` needs that job, so a refused
+/// patch builds and publishes nothing.
+#[test]
+fn the_release_refuses_a_breaking_patch_before_any_build() {
+    let doc = read_workflow("release.yml");
+    let jobs = doc
+        .get("jobs")
+        .and_then(|j| j.as_object())
+        .expect("release.yml has jobs");
+    let checkers: Vec<&String> = jobs
+        .iter()
+        .filter(|(_, j)| job_runs(j).contains("xtask -- patch-semver"))
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(
+        checkers.len(),
+        1,
+        "release.yml must have one job that runs `xtask -- patch-semver`, found {checkers:?}"
+    );
+    let checker = checkers[0];
+    assert!(
+        jobs[checker.as_str()].get("if").is_none(),
+        "`{checker}` must run on every release run; an `if:` can skip it"
+    );
+    let needs: Vec<String> = match jobs["build"].get("needs") {
+        Some(serde_json::Value::String(s)) => vec![s.clone()],
+        Some(serde_json::Value::Array(a)) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert!(
+        needs.iter().any(|n| n == checker),
+        "`build` must need `{checker}`, so a patch with a Breaking heading builds nothing"
+    );
+}

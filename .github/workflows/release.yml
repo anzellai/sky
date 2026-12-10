@@ -28,12 +28,45 @@ concurrency:
 
 jobs:
   # ────────────────────────────────────────────────────────────────
+  # A patch release carries no breaking change (#418,
+  # docs/policy/stability.md). Before any build, `xtask patch-semver` reads
+  # the CHANGELOG.md section of the version being released and refuses a
+  # patch (X.Y.Z, Z > 0) whose section has a heading that says "Breaking".
+  # A tag names the version; a dispatched run checks the workspace version.
+  # `build` needs this job, so a refused patch builds and publishes nothing.
+  # ────────────────────────────────────────────────────────────────
+  patch-semver:
+    runs-on: ubuntu-latest
+    # A cold debug build of xtask is ~6 min on the runner; 1.5x, rounded up.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          save-if: 'false'
+      - name: A patch's CHANGELOG section has no Breaking heading
+        working-directory: rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            cargo run --locked -q -p xtask -- patch-semver --tag "$GITHUB_REF_NAME"
+          else
+            cargo run --locked -q -p xtask -- patch-semver
+          fi
+
+  # ────────────────────────────────────────────────────────────────
   # Cross-platform build. Each target is built on a runner of its own
   # architecture (provides Go per-runner for the sky-ffi-inspect asset). The
   # Linux legs pin their glibc with cargo-zigbuild rather than with an old
   # runner image (see SKY_GLIBC_FLOOR above).
   # ────────────────────────────────────────────────────────────────
   build:
+    needs: patch-semver
     strategy:
       fail-fast: false
       matrix:
