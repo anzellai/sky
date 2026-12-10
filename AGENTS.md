@@ -1102,6 +1102,14 @@ These apply to any Sky code you write or any compiler change you make:
   the gate build cache (`scripts/lib/gate-build-cache.sh`) is bounded by
   `SKY_GATE_CACHE_MAX_MB` (default 8192). Reclaim manually (`go clean -cache`,
   worktree cleanup) when under 5 GB free.
+- **CLI shape: group by job, choose a kind with a flag argument.** A new CLI
+  capability joins the command that owns its job (`sky doc` makes files,
+  `sky audit` gates, `sky db` / `sky ai` act on their resource). A kind of output
+  is the argument of a flag (`sky doc --diagram <kind>`, `--api <kind>`,
+  `--evidence <kind>`, `sky build --target <kind>`), never a new top-level
+  command. A command that makes files never also gates. Read "How the commands
+  are grouped" in `docs/tooling/cli.md` before you add or rename a command or
+  flag.
 - **Template + doc sync (non-negotiable).** When stdlib / syntax / Sky.Live APIs /
   CLI verbs change, update **this file**, `templates/CLAUDE.md` (+ `templates/AGENTS.md`),
   and the matching `docs/*` in the **same commit** (see the [Deep dives](#deep-dives)

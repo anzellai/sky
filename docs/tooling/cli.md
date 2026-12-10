@@ -9,6 +9,44 @@
 
 Every `sky` subcommand. Run `sky --help` for the authoritative list.
 
+## How the commands are grouped
+
+The CLI has a small, fixed set of top-level commands. Each command owns one
+job. A new capability joins the command that owns its job. It does not get a
+new top-level command. These rules keep the CLI simple to learn, to script and
+to reason about.
+
+1. **One command per job.**
+   - `sky doc` makes files from the source and changes nothing: API docs,
+     diagrams, API specs and compliance evidence.
+   - `sky audit` is a gate. It checks the project and exits 1 on a finding.
+   - `sky db` works on a database. `sky ai` works on the AI lifecycle.
+2. **A flag names the family, its argument names the kind.** When a command
+   makes several kinds of one thing, the kind is the argument of a flag:
+   `sky doc --diagram journey`, `sky doc --api openapi`,
+   `sky build --target mobile:ios`. A new kind is a new argument value. It is
+   never a new flag and never a new command. The compliance evidence of #398
+   follows this rule: `sky doc --evidence sbom|posture|controls|timeline|pack`.
+3. **Actions on one resource are subcommands.** `sky db migrate`,
+   `sky db check` and `sky ai eval` do different things to one resource, so
+   they are subcommands of it. Rule 2 is for choosing a kind of output, rule 3
+   for choosing an action.
+4. **Make and gate stay apart.** A command that makes files exits 0 unless it
+   cannot make them. A command that judges exits 1 on a finding. One command
+   never does both, so a CI step shows its intent by the command it runs.
+5. **Shared flags mean the same thing everywhere.** `--format` picks the output
+   format, `--out` the output path, `--check` compares without writing and
+   exits 1 on a difference, `--offline` uses no network.
+6. **An unknown kind fails with the valid list.** The error names every valid
+   kind and suggests the closest one (`--target web:ios` suggests
+   `mobile:ios`).
+7. **A rename keeps the old spelling for one minor release.** The old form
+   still works, and it prints a warning that names the new form.
+
+Before you add or rename a command or a flag, check it against these rules. A
+proposal for a new top-level command states which existing command cannot own
+the job, and why.
+
 ## Build & run
 
 ### `sky init [name] [--production]`
