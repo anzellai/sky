@@ -156,13 +156,19 @@ pub(crate) fn check(
                 crate::migration_see("stdlib-module-names-are-reserved")
             ));
         }
-        if app.len() >= 2 {
-            // Two project files with one module header: which one the program
-            // gets depended on load order. The App→Spa staging once wrote a
-            // subfolder entry under its bare file name beside the original copy
-            // (v0.33.2), and the build then saw both.
-            let mut files: Vec<String> = app.iter().map(|(_, f)| shown(f)).collect();
-            files.sort();
+        // Two project FILES with one module header: which one the program gets
+        // depended on load order. The App→Spa staging once wrote a subfolder
+        // entry under its bare file name beside the original copy (v0.33.2),
+        // and the build then saw both. One file reached by two roots (a
+        // `sky test` suite under the source root and the test dir) is one file.
+        // `Main` is exempt: alternate entry files (`Main.sky`, `MainTui.sky`)
+        // each declare it, and the build names the one it compiles.
+        let distinct: BTreeSet<PathBuf> = app
+            .iter()
+            .map(|(_, f)| std::fs::canonicalize(f).unwrap_or_else(|_| (*f).clone()))
+            .collect();
+        if distinct.len() >= 2 && *name != "Main" {
+            let files: Vec<String> = distinct.iter().map(|f| shown(f)).collect();
             errors.insert(format!(
                 "module {name} is declared by more than one file of this project: {}. \
                  Which one the program gets would depend on load order. Fix: give each \
@@ -338,6 +344,13 @@ mod tests {
                 && err.contains("src/Portal.sky"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn alternate_main_entry_files_still_load() {
+        let tui = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\nmain =\n    println \"tui\"\n";
+        let dir = project("mainalt", &[("MainTui.sky", tui)], &[], &[]);
+        load(&dir).expect("Main.sky and MainTui.sky may both declare module Main");
     }
 
     #[test]

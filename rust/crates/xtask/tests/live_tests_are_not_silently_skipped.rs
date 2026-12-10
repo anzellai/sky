@@ -804,6 +804,11 @@ const GO_SKIPS_ALLOWED: &[(&str, &str, &str)] = &[
         "an explicit -short run asked for the re-exec test to be left out",
     ),
     (
+        "live_store_adt_container_gob_test.go",
+        "skipped under -short",
+        "an explicit -short run asked for the re-exec test to be left out",
+    ),
+    (
         "live_store_restart_test.go",
         "skipped under -short",
         "an explicit -short run asked for the re-exec test to be left out",

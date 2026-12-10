@@ -36,7 +36,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `sky build`, `sky check`, `sky spa-split`, `sky fuzz` and the diagrams now
   stage the entry at its own path. No change to your code is necessary.
 - **Two files of a project that declare one module are refused.** The
-  program got one of them by load order. The error names both files. Give
+  program got one of them by load order. `Main` is exempt, because
+  alternate entry files (`Main.sky`, `MainTui.sky`) each declare it. The error names both files. Give
   each file its own module name, matching its path under the source root.
 - The Redis pub/sub payload encoder uses the same registration as the
   session store. Its own copy marked a failed registration as done, so a

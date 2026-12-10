@@ -329,3 +329,16 @@ file = "sky-out/spa-trust.json"
 old_sha256 = "absent"
 new_sha256 = "3afa32370c9594673976ad5ca612b2cfe1db990afed191729cfdb5d3901c5928"
 reason = "v0.33.0 Sky.Spa trust redesign v2: every Sky.Spa build writes the machine-readable trust report spa-trust.json (field classes, promoted arms, routes). Tests: rust/crates/project/src/spa_trust.rs and its tests, rust/crates/sky/tests/spa_trust_flow.rs v0.33.1: the routed page field is Free (the client router sets it from the URL), so it has no tag check and no signed type. Test: spa_trust::tests::the_routed_page_field_is_free_even_when_a_server_arm_writes_it"
+
+# v0.33.3: the boot gob registration lists, after the record and variant
+# structs, a nil pointer for each container type a stdlib value holds behind an
+# interface (Std.I18n.Text, Std.I18n.Overrides, Std.Money.Rates) and for each
+# generated enum, so a restarted process can read a saved session. The rule
+# removes only those `(*T)(nil)` entries from the `rt.RegisterSkyGobTypes`
+# line; any other change still fails.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "gob-boot-containers"
+reason = "v0.33.3 session store keeps stdlib values: runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/codegen/tests/gob_registration.rs, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs; the rule itself: emit_diff::tests::the_gob_boot_rule_strips_only_nil_pointer_entries"
