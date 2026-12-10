@@ -156,6 +156,20 @@ pub(crate) fn check(
                 crate::migration_see("stdlib-module-names-are-reserved")
             ));
         }
+        if app.len() >= 2 {
+            // Two project files with one module header: which one the program
+            // gets depended on load order. The App→Spa staging once wrote a
+            // subfolder entry under its bare file name beside the original copy
+            // (v0.33.2), and the build then saw both.
+            let mut files: Vec<String> = app.iter().map(|(_, f)| shown(f)).collect();
+            files.sort();
+            errors.insert(format!(
+                "module {name} is declared by more than one file of this project: {}. \
+                 Which one the program gets would depend on load order. Fix: give each \
+                 file its own module name, matching its path under the source root.",
+                files.join(", ")
+            ));
+        }
         if !deps.is_empty() && !app.is_empty() {
             errors.insert(format!(
                 "module {name} ({}) has the same name as a module of {} ({}). \
@@ -304,6 +318,24 @@ mod tests {
         let err = load(&dir).expect_err("two packages defining Geo");
         assert!(
             err.contains("module Geo is defined more than once"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn two_project_files_may_not_declare_one_module() {
+        let portal = "module Apps.Portal exposing (x)\n\n\nx : Int\nx =\n    1\n";
+        let dir = project(
+            "appdup",
+            &[("Apps/Portal.sky", portal), ("Portal.sky", portal)],
+            &[],
+            &[],
+        );
+        let err = load(&dir).expect_err("two project files declare Apps.Portal");
+        assert!(
+            err.contains("module Apps.Portal is declared by more than one file")
+                && err.contains("src/Apps/Portal.sky")
+                && err.contains("src/Portal.sky"),
             "{err}"
         );
     }

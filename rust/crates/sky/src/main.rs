@@ -2013,6 +2013,24 @@ fn remove_all_except(dir: &Path, rel: &Path, keep: &[&str]) -> std::io::Result<(
 
 /// The derived entry is always built by explicit path, so the copied `sky.toml`
 /// `entry` field is left untouched.
+/// Where the staged copy of the app entry lives under `src_to` (the staged
+/// copy of `<project>/src`, [`stage_std_app_derived`]). The path relative to
+/// `src/` is kept, so an entry in a subfolder (`src/Apps/Member.sky`, `module
+/// Apps.Member`) replaces its own copy. Joining only the file name wrote a
+/// second file (`src/Member.sky`) that declared the same module beside the
+/// unchanged copy, and the session-state check then saw two declarations
+/// ([E2020]). An entry outside `src/` keeps the file-name form.
+fn staged_entry_path(project_dir: &Path, entry_file: &Path, src_to: &Path) -> PathBuf {
+    let src = std::fs::canonicalize(project_dir.join("src")).ok();
+    let entry = std::fs::canonicalize(entry_file).ok();
+    if let (Some(src), Some(entry)) = (src, entry) {
+        if let Ok(rel) = entry.strip_prefix(&src) {
+            return src_to.join(rel);
+        }
+    }
+    src_to.join(entry_file.file_name().unwrap_or_default())
+}
+
 fn stage_std_app_derived(project_dir: &Path, out_root: &Path) -> Result<PathBuf, ExitCode> {
     // Clean the staged tree, but keep the Go build outputs (`sky-out/`) of the
     // derived project and of the two split legs. They are regenerated in full by
@@ -2146,8 +2164,8 @@ fn stage_diagram_spa(
             .unwrap_or(0)
     ));
     let src_to = stage_std_app_derived(project_dir, &out_root).ok()?;
-    let entry_name = entry_file.file_name()?;
-    let synth_entry = src_to.join(entry_name);
+    entry_file.file_name()?;
+    let synth_entry = staged_entry_path(project_dir, &entry_file, &src_to);
     std::fs::write(&synth_entry, synthesized).ok()?;
     // Mark the staged tree generated so it is never a re-split candidate.
     let toml_path = out_root.join("sky.toml");
@@ -2336,8 +2354,7 @@ fn check_std_app(
         // the bare `App.run` in the COPIED entry to the check runner and check it.
         // A target checks exactly its runner; bare check uses `runTui` (any flag).
         let check_runner = std_app_runner(tgt).0;
-        let entry_name = entry_file.file_name().unwrap_or_default();
-        let copied = src_to.join(entry_name);
+        let copied = staged_entry_path(project_dir, entry_file, &src_to);
         let rewritten = rewrite_app_run(&entry_src, check_runner);
         if let Err(e) = std::fs::write(&copied, rewritten) {
             eprintln!("sky check: rewrite derived check entry: {e}");
@@ -4051,8 +4068,7 @@ fn build_std_app(
             Ok(p) => p,
             Err(code) => return code,
         };
-        let entry_name = entry_file.file_name().unwrap_or_default();
-        let synth_entry = src_to.join(entry_name);
+        let synth_entry = staged_entry_path(project_dir, entry_file, &src_to);
         if let Err(e) = std::fs::write(&synth_entry, synthesized) {
             eprintln!("sky build: write synthesised Spa entry: {e}");
             return ExitCode::FAILURE;
@@ -4201,8 +4217,7 @@ fn build_std_app(
     let derived_entry = if uses_app_run(&entry_src) {
         // Explicit `main = App.run app` form: rewrite the bare `App.run` → the
         // target's `run<Backend>` in the COPIED entry file and build it directly.
-        let entry_name = entry_file.file_name().unwrap_or_default();
-        let copied = src_to.join(entry_name);
+        let copied = staged_entry_path(project_dir, entry_file, &src_to);
         let rewritten = rewrite_app_run(&entry_src, runner);
         if let Err(e) = std::fs::write(&copied, rewritten) {
             eprintln!("sky build: rewrite derived entry: {e}");
@@ -5883,8 +5898,7 @@ fn cmd_fuzz(args: &[String]) -> ExitCode {
                     Ok(p) => p,
                     Err(code) => return code,
                 };
-                let entry_name = file.file_name().unwrap_or_default();
-                let synth_entry = src_to.join(entry_name);
+                let synth_entry = staged_entry_path(&project_dir, file, &src_to);
                 if let Err(e) = std::fs::write(&synth_entry, synth) {
                     eprintln!("sky fuzz: write synthesised Spa entry: {e}");
                     return ExitCode::FAILURE;
@@ -6063,7 +6077,7 @@ fn std_app_split_input(
     };
     let staged = project_dir.join(".skyapp").join("spa-split");
     let src_to = stage_std_app_derived(project_dir, &staged)?;
-    let synth_entry = src_to.join(entry_file.file_name().unwrap_or_default());
+    let synth_entry = staged_entry_path(project_dir, entry_file, &src_to);
     if let Err(e) = std::fs::write(&synth_entry, synthesized) {
         eprintln!("sky spa-split: write synthesised Spa entry: {e}");
         return Err(ExitCode::FAILURE);
@@ -20909,6 +20923,43 @@ mod tests {
                 "{t} must build"
             );
         }
+    }
+
+    /// An entry in a subfolder (`src/Apps/Portal.sky`, `module Apps.Portal`)
+    /// is staged at its own path, so the synthesised entry replaces its copy.
+    /// Joining only the file name wrote `src/Portal.sky` beside the copy, two
+    /// files declared `Apps.Portal`, and a `withSessionState` app failed its
+    /// `web:app` build with a false [E2020].
+    #[test]
+    fn a_subfolder_entry_is_staged_at_its_own_path() {
+        let base = std::env::temp_dir().join(format!(
+            "sky-staged-entry-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project = base.join("app");
+        std::fs::create_dir_all(project.join("src/Apps")).unwrap();
+        std::fs::write(project.join("src/Apps/Portal.sky"), "module Apps.Portal\n").unwrap();
+        std::fs::write(project.join("src/Main.sky"), "module Main\n").unwrap();
+        let stage = base.join("stage/src");
+        assert_eq!(
+            staged_entry_path(&project, &project.join("src/Apps/Portal.sky"), &stage),
+            stage.join("Apps/Portal.sky")
+        );
+        assert_eq!(
+            staged_entry_path(&project, &project.join("src/Main.sky"), &stage),
+            stage.join("Main.sky")
+        );
+        // An entry outside `src/` keeps the file-name form.
+        std::fs::write(project.join("Other.sky"), "module Other\n").unwrap();
+        assert_eq!(
+            staged_entry_path(&project, &project.join("Other.sky"), &stage),
+            stage.join("Other.sky")
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// #374: an app that uses `Std.Session` is refused on a terminal target

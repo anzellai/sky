@@ -27,6 +27,17 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   data types of its stdlib values at start, so a restarted process reads the
   saved session back. A generated enum behind an interface is registered the
   same way. No change to your code is necessary.
+- **A `web:app` build of an entry in a subfolder keeps one copy of the
+  entry.** For an entry such as `src/Apps/Portal.sky` (`module Apps.Portal`),
+  the build wrote the generated entry as `src/Portal.sky` beside the copied
+  original, so two files declared the module. An app with
+  `App.withSessionState` then failed with a false `[E2020]` ("declares its
+  session state more than once"), and other apps could build the wrong copy.
+  `sky build`, `sky check`, `sky spa-split`, `sky fuzz` and the diagrams now
+  stage the entry at its own path. No change to your code is necessary.
+- **Two files of a project that declare one module are refused.** The
+  program got one of them by load order. The error names both files. Give
+  each file its own module name, matching its path under the source root.
 - The Redis pub/sub payload encoder uses the same registration as the
   session store. Its own copy marked a failed registration as done, so a
   type that failed once was never registered again.
