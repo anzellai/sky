@@ -750,15 +750,18 @@ compile-growth checks must also measure the actual compiler work and time.
 starts with `defer rt.LogPanicAndExit()`. A panic in synchronous
 Sky (Sky.Cli / batch / non-server `main`) is recovered, classified
 (DivisionByZero / NumericOverflow / RecursionLimit / TypeMismatch /
-CoerceFailure / etc., the twelve classes of `classifyPanic`), logged with
+CoerceFailure / etc., the thirteen panic classes of `classifyPanic`), logged with
 a 4-byte errId, and the process exits 1. Server handlers have a
 per-request defer/recover. The Cmd.perform goroutine wraps
 `rt.SafeGo`.
 
 **The panic classes (v0.33.0)**: `classifyPanic`
-(`runtime-go/rt/panic_recover.go`) names twelve classes. It asks
+(`runtime-go/rt/panic_recover.go`) names thirteen panic classes. It asks
 `loudPanicClass` (`runtime-go/rt/panic_loud.go`) first. A panic that matches
-no class is logged as `Unexpected`, with the raw message.
+no other class is logged as `Unexpected`, with the raw message. The table is
+checked against the code: `rust/crates/xtask/tests/panic_classes_match_the_runtime.rs`
+reads the classes from the two functions and fails when a class has no row
+here or a doc states another count.
 
 | Class | Raised when |
 |---|---|
@@ -774,6 +777,7 @@ no class is logged as `Unexpected`, with the raw message.
 | `NilDereference` | A nil Go FFI value is used. |
 | `FfiConversion` | A Go FFI value cannot convert, in a callback Go runs outside the binding call. |
 | `CompilerBug` | An unreachable path or an unrewritten `Ffi.kernel` sentinel runs. |
+| `Unexpected` | A panic matches no other class. The log keeps the raw message and the stack frame. |
 
 The first four are the loud failures of well-typed code (AGENTS.md, "the one
 honest carve-out"). An FFI call boundary and a transaction body never turn
