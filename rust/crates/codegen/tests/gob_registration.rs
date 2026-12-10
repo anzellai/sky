@@ -72,3 +72,70 @@ fn skips_generic_record_structs_in_gob_list() {
         "with only a generic struct, no gob init line should be emitted; got:\n{out}"
     );
 }
+
+/// A `rt.SkyADT` ADT (every stdlib ADT) keeps its payload in `Fields []any`, so
+/// the payload's Go type is behind an interface. `Std.I18n.Text`'s
+/// `[]rt.T3[string, string, string]` is an unnamed slice: without a boot entry
+/// a restarted process cannot decode a stored session that holds one
+/// (runtime-go/rt/live_store_adt_container_gob_test.go).
+#[test]
+fn emits_register_for_sky_adt_container_payloads() {
+    let s = || GoTy::Bare(Prim::Str);
+    let items = vec![
+        GoItem::Type(
+            "Main_Model_R".into(),
+            GoTypeDef::Struct(vec![(
+                "T".into(),
+                GoTy::Named("Std_I18n_Text".into(), vec![]),
+            )]),
+        ),
+        // Std.I18n.Text = Text__Message String (List ( String, String, String ))
+        //               | Text__Verbatim String
+        GoItem::Type(
+            "Std_I18n_Text".into(),
+            GoTypeDef::AdtAlias(vec![
+                s(),
+                GoTy::Slice(Box::new(GoTy::Tuple(vec![s(), s(), s()]))),
+                s(),
+            ]),
+        ),
+        // Std.I18n.Overrides = Overrides__Internal (List ( String, String, String ))
+        GoItem::Type(
+            "Std_I18n_Overrides".into(),
+            GoTypeDef::AdtAlias(vec![GoTy::Slice(Box::new(GoTy::Tuple(vec![
+                s(),
+                s(),
+                s(),
+            ])))]),
+        ),
+        // A Dict payload (`rt.SkyDict[V]`), an rt generic, and payloads that are NOT listed: a
+        // type parameter, a function, a plain named type, any.
+        GoItem::Type(
+            "Std_Other".into(),
+            GoTypeDef::AdtAlias(vec![
+                GoTy::Map(Box::new(s()), Box::new(GoTy::Bare(Prim::Int))),
+                GoTy::Named("rt.SkyMaybe".into(), vec![s()]),
+                GoTy::Slice(Box::new(GoTy::TyVar("T1".into()))),
+                GoTy::Func(vec![s()], Box::new(s())),
+                GoTy::Named("Std_Decimal_Decimal".into(), vec![]),
+                GoTy::Any,
+            ]),
+        ),
+        GoItem::Type(
+            "Main_Color".into(),
+            GoTypeDef::IotaEnum(vec!["Red".into(), "Green".into()]),
+        ),
+    ];
+    let out = emit_program(&items, false);
+    let line = out
+        .lines()
+        .find(|l| l.contains("rt.RegisterSkyGobTypes("))
+        .unwrap_or_else(|| panic!("missing boot registration:\n{out}"));
+    assert_eq!(
+        line,
+        "func init() { rt.RegisterSkyGobTypes([]any{Main_Model_R{}, \
+         (*Main_Color)(nil), (*[]rt.T3[string, string, string])(nil), \
+         (*rt.SkyDict[int])(nil), (*rt.SkyMaybe[string])(nil)}) }",
+        "the SkyADT payload containers (deduped), the enum, and nothing else"
+    );
+}

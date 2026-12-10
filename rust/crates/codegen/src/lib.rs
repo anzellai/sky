@@ -172,6 +172,36 @@ fn strip_marks(src: &str) -> (String, Vec<MarkPos>) {
     (text, marks)
 }
 
+/// Whether a `rt.SkyADT` payload field of Go type `t` is listed in the boot gob
+/// registration: a type gob must be told about when a value of it sits behind
+/// an interface. A basic type (gob knows it), `any`, `struct{}` and a
+/// non-generic named type are not listed (the last is covered by its own
+/// entry: a record struct, a sealed variant, an enum, or the runtime's own
+/// registration of `rt.SkyADT` and its kernel types). A type
+/// with a generic parameter or a function anywhere in it is not listed (no
+/// concrete Go type, or nothing gob can encode).
+fn gob_boundary_type(t: &GoTy) -> bool {
+    fn concrete(t: &GoTy) -> bool {
+        base::ensure_stack(|| match t {
+            GoTy::Bare(_) | GoTy::Unit | GoTy::Any => true,
+            GoTy::Func(..) | GoTy::TyVar(_) => false,
+            GoTy::Named(_, args) => args.iter().all(concrete),
+            GoTy::Slice(e) => concrete(e),
+            GoTy::Map(k, v) => concrete(k) && concrete(v),
+            GoTy::Struct(fs) => fs.iter().all(|(_, ft)| concrete(ft)),
+            GoTy::Tuple(xs) => xs.iter().all(concrete),
+        })
+    }
+    let listed = match t {
+        GoTy::Slice(_) | GoTy::Map(..) | GoTy::Struct(_) | GoTy::Tuple(_) => true,
+        // An instantiation of a generic type (`rt.SkyMaybe[T]`,
+        // `rt.SkyDict[V]`, a generic record): no entry of its own names it.
+        GoTy::Named(_, args) => !args.is_empty(),
+        GoTy::Bare(_) | GoTy::Unit | GoTy::Any | GoTy::Func(..) | GoTy::TyVar(_) => false,
+    };
+    listed && concrete(t)
+}
+
 fn emit_program_raw(items: &[GoItem], console_needed: bool) -> String {
     // Emit the body (items + gob registration) into a buffer FIRST, so the import
     // block can be decided from what the body actually references: FFI wrappers
@@ -194,7 +224,20 @@ fn emit_program_raw(items: &[GoItem], console_needed: bool) -> String {
     // be zero-valued without type args, and their concrete instantiations are
     // reachable from the Model's static type (covered by the boot walk). Sorted +
     // deduped for byte-stable (repro-safe) output. See rt.RegisterSkyGobTypes.
+    //
+    // A `rt.SkyADT` ADT (every stdlib ADT, `GoTypeDef::AdtAlias`) keeps its
+    // payload in `Fields []any`, so each payload value is ALSO behind an
+    // interface, and its Go type is on no static type graph the runtime can
+    // walk: `Std.I18n.Text`'s `[]rt.T3[string, string, string]` is an unnamed
+    // slice, which neither the record list above nor a boot walk of the model
+    // registers. Each such payload type (and each generated enum, a named int
+    // that an `any` slot can hold) is listed too, as a nil pointer: a nil
+    // pointer is a valid Go expression for every type, and the runtime removes
+    // the pointer and registers the type itself. They follow the struct
+    // entries, sorted + deduped, so a program with none emits the same line as
+    // before.
     let mut gob_types: Vec<String> = Vec::new();
+    let mut boundary_types: Vec<String> = Vec::new();
     for it in items {
         if let GoItem::Type(name, def) = it {
             if name.contains('[') {
@@ -207,14 +250,28 @@ fn emit_program_raw(items: &[GoItem], console_needed: bool) -> String {
                         gob_types.push(format!("{name}_{ctor}_V"));
                     }
                 }
+                GoTypeDef::AdtAlias(payload) => {
+                    for t in payload {
+                        if gob_boundary_type(t) {
+                            boundary_types.push(format!("(*{})(nil)", render_ty(t)));
+                        }
+                    }
+                }
+                GoTypeDef::IotaEnum(_) => boundary_types.push(format!("(*{name})(nil)")),
                 _ => {}
             }
         }
     }
     gob_types.sort();
     gob_types.dedup();
-    if !gob_types.is_empty() {
-        let list: Vec<String> = gob_types.iter().map(|n| format!("{n}{{}}")).collect();
+    boundary_types.sort();
+    boundary_types.dedup();
+    if !gob_types.is_empty() || !boundary_types.is_empty() {
+        let list: Vec<String> = gob_types
+            .iter()
+            .map(|n| format!("{n}{{}}"))
+            .chain(boundary_types.iter().cloned())
+            .collect();
         w.line(&format!(
             "func init() {{ rt.RegisterSkyGobTypes([]any{{{}}}) }}",
             list.join(", ")
@@ -324,7 +381,7 @@ fn render_params(params: &[GoParam]) -> String {
 
 fn emit_type(w: &mut Writer, name: &str, def: &GoTypeDef) {
     match def {
-        GoTypeDef::AdtAlias => {
+        GoTypeDef::AdtAlias(_) => {
             w.line(&format!("type {name} = rt.SkyADT"));
         }
         GoTypeDef::RuntimeAlias(rt_ty) => {
