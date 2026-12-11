@@ -13,6 +13,7 @@ sky audit --offline  # check nothing: report "not checked" and exit 1
 sky audit --ignore GO-2025-3553=2027-01-31:"no fixed release; the parser is not reachable"
 sky audit --vex app.vex.json   # also write the findings as VEX statements
 sky audit --licences           # a separate check: licences against a policy
+sky audit --posture --env-file prod.env   # a separate check: the production posture
 ```
 
 `sky verify` runs the audit as a step after the build, and `sky doctor`
@@ -147,6 +148,85 @@ A key the file does not know, or a line it cannot read, is a usage error
 (exit 2), so a policy is never applied half read. A module whose source is
 not in the module cache is "NOT CHECKED" and fails the check: run
 `sky install` and check again. `--no-build` checks the last build.
+
+## Production posture: `sky audit --posture`
+
+Most production incidents come from configuration, not code. Sky's secure
+defaults can be changed in code and by the operator's environment.
+`sky audit --posture` reads both, without running the app, and exits 1 on a
+finding. `sky doc --evidence posture` writes the same report as a file
+(Markdown, or `--format json`) and exits 0.
+
+```sh
+sky audit --posture                                # the builders in code
+sky audit --posture --env-file deploy/prod.env     # and the deploy environment's names
+sky audit --posture --policy policy.toml           # and stricter requirements
+sky doc --evidence posture --env-file deploy/prod.env --out posture.md
+```
+
+- **Code.** The project's Sky source is lexed, and each `with…` builder that
+  sets a control is read with its argument: `withCsp`, `withHsts`,
+  `withFrameAncestors`, `withSessionTransport`, `Config.withCsrf`,
+  `withConsoleAuth`, `withAdmission`, the request limits, `Config.withSessions`,
+  `withPublicEgress`, the telemetry builders, `withRpcErrorDetail` and the
+  trusted proxies. A comment, a string or an `import` line is not a builder.
+  A PostgreSQL or Redis URL literal gives the TLS facts, and its text is never
+  printed, because it can hold a password.
+- **`sky.toml`.** `[database]` `url`, `path` and `embedded`, and `[app] target` (a
+  terminal app serves no HTTP, so the web controls are "not applicable").
+- **The environment, names only.** `--env-file` reads the NAMES of a deploy
+  environment file (`NAME=value`, `export NAME=value`). Each value is dropped
+  as its line is read, so no value can reach the report. A control that the
+  environment sets says "value not read". Without `--env-file` those
+  controls are "not known", and they give no finding.
+
+Each control has a state and a source (`default`, `code`, `sky.toml`,
+`environment`):
+
+| Control | What it reports |
+|---|---|
+| `env` | the production gate: `ENV` (or `<PREFIX>_ENV`) in the deploy environment |
+| `csp` | the Content-Security-Policy: the strict default, a policy from code, or off |
+| `hsts` | Strict-Transport-Security on production HTTPS responses |
+| `frame_ancestors` | which origins may frame the app |
+| `cookies` | the session cookie's flags, or the header session transport |
+| `csrf` | CSRF protection, on unless `Config.withCsrf False` |
+| `console_auth` | the Sky Console mode: `SKY_CONSOLE_AUTH`, `SKY_CONSOLE_TOKEN`, `App.withConsoleAuth` |
+| `metrics_token` | the bearer token of `/_sky/metrics` (`SKY_ADMIN_TOKEN`) |
+| `admission` | admission limits (`App.withAdmission`, `SKY_ADMISSION_*_LIMIT`) |
+| `request_limits` | body, upload, event-rate and timeout limits |
+| `session_store` | the session store kind, and whether several replicas can share it |
+| `database_tls` | TLS to PostgreSQL (`sslmode` of a URL in code, the embedded cluster) |
+| `redis_tls` | TLS to Redis (`rediss://`) |
+| `egress` | the outbound HTTP guard (`App.withPublicEgress`, `SKY_HTTP_EGRESS`) |
+| `telemetry` | what telemetry keeps of URLs and client addresses |
+| `error_detail` | whether server errors reach clients in full |
+| `trusted_proxies` | which proxies may set `X-Forwarded-For` |
+| `health` | the `/_sky/healthz` and `/_sky/readyz` probes |
+
+A finding has a severity (`high`, `medium`, `low`) and a fix. For example,
+`Config.withCsrf False` is high, `App.withRpcErrorDetail` is medium, and a
+deploy environment without `ENV` is high. A new `sky init` project, with or
+without `--production`, has no finding.
+
+A policy file can require a stricter state. Each requirement the build
+cannot show is a high finding:
+
+```toml
+[posture]
+console_auth = "app"        # or "token"
+session_store = "shared"    # postgres or redis, stated in code or sky.toml
+egress = "public"           # App.withPublicEgress
+admission = "bounded"       # App.withAdmission or SKY_ADMISSION_*_LIMIT
+csp = "on"
+hsts = "on"
+database_tls = "required"   # sslmode=verify-full in code, or embedded PostgreSQL
+env = "required"            # --env-file with ENV in it
+```
+
+The same file can hold the `[licences]` table of `sky audit --licences`.
+`--check` is accepted, for CI scripts that pass it: the gate writes nothing
+either way.
 
 ## It never passes without checking
 

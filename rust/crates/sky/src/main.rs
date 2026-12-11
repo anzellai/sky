@@ -14623,6 +14623,9 @@ Evidence kinds:
                its SHA-256, the embedded PostgreSQL bundle and .skydeps
                packages. --build builds first. No time is written unless
                --timestamp, so the same build gives the same bytes.
+  posture      the production security posture (the checks of `sky audit
+               --posture`) as Markdown, or --format json; --env-file <file>
+               reads the NAMES of a deploy environment file, never a value.
                controls / timeline / pack are planned.
 "
     .to_string()
@@ -20556,12 +20559,13 @@ fn print_help() {
          \x20 upgrade-claude       refresh ./AGENTS.md + ./CLAUDE.md from the templates\n\
          \x20 verify [target]      build + run each example / the project\n\
          \x20 audit [project] [--offline] [--no-build]  govulncheck + OSV over the app's generated Go\n\
+         \x20 audit --vex <file> | --licences | --posture [--env-file <file>]  VEX statements, licence policy, production posture\n\
          \x20 spa-partition <file>  infer Sky.Spa client/server update split (read-only)\n\
          \x20 spa-split <file> --out <dir> [--build|--target <t>] [--broker <url>]  auto-split: generate (+build) the wasm frontend + native backend\n\
          \x20 fuzz  <file> [--target <t>] [--unguided] [--coverage[=dir]] [--forge]  coverage-guided no-panic model fuzz of update; --target web:app etc. adds the differential split oracle; --forge sends forged RPCs to the built backend\n\
          \x20 doc   --diagram <kind> [--format puml|md|svg] [--out <path>]  architecture diagram (journey|components|wire|telemetry|audit)\n\
          \x20 doc   --api <format> [--format yaml|json] [--out <path>]  machine-readable API contract (openapi; proto/grpc/asyncapi planned)\n\
-         \x20 doc   --evidence <kind> [--format <f>] [--out <path>]  compliance evidence file (sbom; controls/timeline/pack planned)\n\
+         \x20 doc   --evidence <kind> [--format <f>] [--out <path>]  compliance evidence file (sbom|posture; controls/timeline/pack planned)\n\
          \x20 version          print the version\n\n\
          DEFERRED (bring-up): upgrade"
     );

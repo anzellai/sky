@@ -14,8 +14,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-pub const AVAILABLE: &[&str] = &["sbom"];
-pub const PLANNED: &[&str] = &["posture", "controls", "timeline", "pack"];
+pub const AVAILABLE: &[&str] = &["sbom", "posture"];
+pub const PLANNED: &[&str] = &["controls", "timeline", "pack"];
 
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     let eq = format!("{flag}=");
@@ -111,6 +111,7 @@ pub fn cmd(
     let out = flag_value(args, "--out");
     match kind {
         "sbom" => cmd_sbom(project_dir, args, out.as_deref(), sky_version, commit),
+        "posture" => crate::posture::cmd_doc(project_dir, args, out.as_deref()),
         _ => unreachable!("AVAILABLE and the match disagree"),
     }
 }

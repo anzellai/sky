@@ -1445,6 +1445,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sky-lsp",
+ "syntax",
  "testrunner",
  "ty",
 ]

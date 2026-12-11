@@ -28,6 +28,8 @@ serde.workspace = true
 serde_json.workspace = true
 # `sky doc --evidence sbom` reads the embedded runtime `go.mod` (sbom.rs).
 ffi = { path = "../ffi" }
+# `sky audit --posture` lexes the project source for its builders (posture.rs).
+syntax = { path = "../syntax" }
 
 [dev-dependencies]
 base = { path = "../base" }

@@ -565,6 +565,9 @@ both modes.
 
 ### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]... [--vex <file>]`
 
+Also `sky audit --licences [--policy <file>]` and `sky audit --posture [--env-file <file>] [--policy <file>]`, each a separate check.
+
+
 Builds the app, then checks each Go module the build generated (`sky-out/`,
 or `.skyapp/<target>/`, and a Sky.Spa app's backend and `js/wasm` frontend)
 with pinned govulncheck v1.10.0 and OSV-Scanner 2.7.1. It fails on a
@@ -596,6 +599,15 @@ every Go module the build links, against a policy (permissive licences and
 MPL-2.0 by default, no GPL family, and no module without a licence unless the
 policy allows it). It exits 1 on a refused module. See
 [`audit.md`](audit.md#licences-sky-audit---licences).
+
+`sky audit --posture [--env-file <file>] [--policy <file>] [--check]` is the
+production posture gate: it reads the app's security builders in code and,
+with `--env-file`, only the NAMES of a deploy environment file, and reports
+each control (CSP, cookies, CSRF, console auth, metrics token, admission and
+request limits, session store, TLS to PostgreSQL and Redis, outbound HTTP,
+telemetry redaction, health probes, `ENV`) with its state and source. It
+exits 1 on a finding. `sky doc --evidence posture` writes the same report.
+See [`audit.md`](audit.md#production-posture-sky-audit---posture).
 
 ### `sky check [path]`
 
@@ -888,8 +900,8 @@ The remaining kind — `callpath` — is planned and exits non-zero with a
 Writes a compliance evidence file about the project. It makes the file and
 exits 0, or exits 1 when it cannot make it. The gates that judge the same
 facts are in `sky audit` (rule 4 above). An unknown kind exits 2, lists the
-valid kinds and suggests the closest one. `controls`, `timeline` and `pack`
-are planned kinds.
+valid kinds and suggests the closest one. The kinds are `sbom` and
+`posture`. `controls`, `timeline` and `pack` are planned kinds.
 
 `sbom` (#399) writes a Software Bill of Materials of the app's last build:
 
@@ -921,6 +933,15 @@ sky doc --evidence sbom --build                            # build first
   serial number and the SPDX namespace come from the content. No time is
   written unless you pass `--timestamp`. SPDX 2.3 requires a creation time:
   it is the modification time of the build's main binary.
+
+`posture` (#401) writes the app's production security posture, the same
+checks `sky audit --posture` gates on, as Markdown (default) or `--format
+json`. It takes `--env-file <file>` (names only, never values) and
+`--policy <file>`, and exits 0 whatever it finds:
+
+```bash
+sky doc --evidence posture --env-file deploy/prod.env --out posture.md
+```
 
 Each Sky release attaches the SBOM of `examples/01-hello-world` in both
 formats (`sbom-reference-app.cdx.json`, `sbom-reference-app.spdx.json`), made

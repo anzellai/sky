@@ -574,7 +574,9 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 
 **This is the same checklist the app prints on every dev start**, under its
 `listening` line. One list, in two places, deliberately — see
-`runtime-go/rt/startup_report.go`.
+`runtime-go/rt/startup_report.go`. `sky audit --posture --env-file <deploy env>`
+checks most of it in CI, from the builders in code and the names (never the
+values) of the deploy environment file.
 
 - `ENV` set to anything that is **not** `dev` / `development` / `local` (the
   runtime tests for the dev spellings, not for the literal `production`). Locks
@@ -744,6 +746,7 @@ sky verify                       # project pre-release gate: fmt + check + build
 sky audit [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]   # govulncheck + OSV (pinned, SHA-256 checked) over the app's generated Go; refuses a Go toolchain with a stdlib advisory
 sky audit --vex FILE [--format openvex|cyclonedx]   # also write the findings as VEX: affected (called) | not_affected (no call path) | under_investigation | fixed
 sky audit --licences [--policy FILE]   # licence of every linked Go module vs a policy (permissive + MPL-2.0 by default; no licence = refused); exit 1 on a refusal
+sky audit --posture [--env-file FILE] [--policy FILE]   # production security posture from the builders in code + the NAMES (never values) of a deploy env file; exit 1 on a finding
 sky fmt src/Main.sky             # opinionated formatter (idempotent)
 sky test tests/MyTest.sky        # Sky.Test runner (SKY_TEST_JSON=<path> → per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage[=dir]   # + function and case-arm coverage → .sky-coverage/
@@ -753,6 +756,7 @@ sky doc <Module>                 # stdlib docs (--serve / --tui / --list / --exp
 sky doc --diagram <kind>         # audit-grade diagram: journey (behaviour+DFD) | components (C4) | wire (API & call-paths) | telemetry | audit (whole SOC2/ISO pack → --out <dir>); --format puml|md|svg
 sky doc --api openapi            # OpenAPI 3.1 spec of the app's HTTP API, generated from the typed source; --format yaml|json, --no-rpc for declared routes only (proto/grpc/asyncapi planned)
 sky doc --evidence sbom [--format cyclonedx|spdx] [--out FILE]   # SBOM of the last build (CycloneDX 1.6 / SPDX 2.3): every linked Go module, Go + Sky toolchains, SHA-256 of each output; same build, same bytes
+sky doc --evidence posture [--env-file FILE] [--format md|json]   # the `sky audit --posture` report as a file (exit 0)
 sky db init | migrate --gen | migrate | seed | status | push   # file-based migrations
 sky db check [--sql [--write] | --code]                      # live DB vs the code (read-only; exit 1 on drift)
 sky db start | stop [--all] | ps [--all]                       # local PostgreSQL cluster

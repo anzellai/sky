@@ -773,6 +773,7 @@ sky audit                    # known vulnerabilities in the app's generated Go (
                              #   --ignore <ID>=<YYYY-MM-DD>:<reason> sets one finding aside until that day
                              #   --vex FILE also writes the findings as OpenVEX (--format cyclonedx for CycloneDX)
 sky audit --licences         # the licence of every linked Go module against a policy (--policy FILE); exit 1 on a refusal
+sky audit --posture --env-file prod.env   # production security posture: builders in code + env NAMES (never values); exit 1 on a finding
 sky test tests/MyTest.sky    # Sky.Test runner (SKY_TEST_JSON=<path> also writes a per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage   # + which functions and case arms ran → .sky-coverage/
 sky coverage report [--by-module] [--format json] [--all]   # the coverage per Sky module, function, case arm
@@ -781,6 +782,7 @@ sky fmt src/Main.sky         # format (always run after editing .sky)
 sky doc <Module> | --list    # API docs (the source of truth for signatures)
 sky doc --diagram <kind>     # architecture diagram from the typed IR: components (C4) | wire (DFD) | journey | telemetry; --format puml|md|svg
 sky doc --evidence sbom      # SBOM of the last build: CycloneDX 1.6, or --format spdx for SPDX 2.3; --out FILE
+sky doc --evidence posture   # the posture report as Markdown (--format json); --env-file FILE reads names only
 sky watch src/Main.sky       # rebuild + restart on save
 sky add <go/pkg> | remove | install | update   # Go FFI deps
 sky add ./local/dir          # a local Go module (go.mod) or Sky package (type-checked with your code), by path

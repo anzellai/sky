@@ -179,7 +179,8 @@ For data from outside, use the safe path: `Http.publicOnly` (or
 `App.withPublicEgress` for every request) for a URL a user gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
 signature covers, `Csv.encodeSafe` for a spreadsheet export,
 `Db.insertRowOnly` / `Db.updateByIdOnly` for request data, and `Crypto.constantTimeEqual` for two
-secrets (`==` on a `Secret` is `[E2018]`). Run `sky audit` before a release.
+secrets (`==` on a `Secret` is `[E2018]`). Run `sky audit` before a release, and
+`sky audit --posture --env-file <deploy env>` before a production deploy.
 A `case` must cover nested shapes: `[E3001]` shows the missing value.
 
 ### A slow build in CI is usually a cold cache
