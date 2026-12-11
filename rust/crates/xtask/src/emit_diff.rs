@@ -3,8 +3,14 @@
 //!
 //! ```text
 //! cargo run --release -p xtask -- emit-diff [--base <sky>] [--only <label,...>]
+//!                                          [--propose <file>]
 //!                                          [--install | --prepare-base]
 //! ```
+//!
+//! `--propose <file>` compares every project (no stop after
+//! [`STOP_AFTER_FAILING`]) and writes a ready entry for each changed line no
+//! entry accepts ([`propose_lines`]); the run still fails, and a reviewer
+//! writes each reason before copying an entry into [`LEDGER`].
 //!
 //! The v0.32.5 memory work changes how the type layer stores types (shared
 //! scheme trees, one type table in the lowerer). None of it may change one
@@ -179,6 +185,12 @@ pub struct Options {
     pub base: Option<PathBuf>,
     /// Only the projects whose label contains one of these.
     pub only: Vec<String>,
+    /// `--propose <file>`: write a ready `[[accept]]` (or `[[accept_file]]`)
+    /// entry for every changed line no entry accepts, to `<file>`, and compare
+    /// every project instead of stopping after [`STOP_AFTER_FAILING`]. The run
+    /// still FAILS: a proposal is for a reviewer to read, give its reason and
+    /// copy into [`LEDGER`], never an acceptance.
+    pub propose: Option<PathBuf>,
 }
 
 pub fn run(args: &[String], root: &Path) -> i32 {
@@ -195,6 +207,10 @@ pub fn run(args: &[String], root: &Path) -> i32 {
             "--only" => match it.next() {
                 Some(v) => opts.only = v.split(',').map(str::to_string).collect(),
                 None => return usage("--only needs a list"),
+            },
+            "--propose" => match it.next() {
+                Some(v) => opts.propose = Some(PathBuf::from(v)),
+                None => return usage("--propose needs a file"),
             },
             "--install" => install = true,
             "--prepare-base" => prepare = true,
@@ -248,7 +264,8 @@ pub fn run(args: &[String], root: &Path) -> i32 {
 fn usage(msg: &str) -> i32 {
     eprintln!("emit-diff: {msg}");
     eprintln!(
-        "usage: xtask emit-diff [--base <sky>] [--only <label,...>] [--install | --prepare-base]"
+        "usage: xtask emit-diff [--base <sky>] [--only <label,...>] [--propose <file>] \
+         [--install | --prepare-base]"
     );
     2
 }
@@ -340,8 +357,9 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
         ));
     }
     let mut failing = 0usize;
+    let mut proposals: Option<String> = opts.propose.as_ref().map(|_| String::new());
     for p in projects {
-        if failing >= STOP_AFTER_FAILING {
+        if failing >= STOP_AFTER_FAILING && proposals.is_none() {
             rep.lines.push(format!(
                 "stopped after {STOP_AFTER_FAILING} projects that differ from the base"
             ));
@@ -371,7 +389,15 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
             continue;
         }
         let started = Instant::now();
-        match compare(&p, &base, &head, &scratch, &ledger, &mut used) {
+        match compare(
+            &p,
+            &base,
+            &head,
+            &scratch,
+            &ledger,
+            &mut used,
+            &mut proposals,
+        ) {
             Ok((files, accepted, pinned)) => {
                 rep.assertions += 1;
                 // Only a project that passed judges its entries: in a project
@@ -418,6 +444,18 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
                 e.line,
                 e.rule.as_deref().unwrap_or("")
             ));
+        }
+    }
+    if let (Some(path), Some(text)) = (&opts.propose, &proposals) {
+        match std::fs::write(path, text) {
+            Ok(()) => rep.lines.push(format!(
+                "emit-diff: proposed entries written to {} (read each before copying it \
+                 into {LEDGER})",
+                path.display()
+            )),
+            Err(e) => rep
+                .failures
+                .push(format!("--propose {}: {e}", path.display())),
         }
     }
     let _ = std::fs::remove_dir_all(&scratch);
@@ -557,6 +595,7 @@ fn compare(
     scratch: &Path,
     ledger: &[Accept],
     used: &mut [bool],
+    proposals: &mut Option<String>,
 ) -> Result<(usize, usize, usize), String> {
     let work = scratch.join("work").join(p.label.replace('/', "__"));
     let run = |sky: &Path,
@@ -611,6 +650,22 @@ fn compare(
                 let (b, t) = (String::from_utf8_lossy(v), String::from_utf8_lossy(h));
                 match accepted(&p.label, k, &b, &t, ledger, used) {
                     Ok(n) => accepted_lines += n,
+                    Err(e) if proposals.is_some() => {
+                        let out = proposals.as_mut().expect("checked");
+                        if file_pinnable(k) {
+                            out.push_str(&accept_file_block(&p.label, k, Some(v), h));
+                            out.push('\n');
+                        } else {
+                            match propose_lines(&p.label, k, &b, &t, ledger) {
+                                Ok(text) => out.push_str(&text),
+                                Err(why) => out.push_str(&format!(
+                                    "# {} {k}: no line proposal ({why})\n\n",
+                                    p.label
+                                )),
+                            }
+                        }
+                        diffs.push(format!("{k} differs{e}"));
+                    }
                     Err(e) => diffs.push(format!(
                         "{k} differs{e}{}",
                         pin_hint(&p.label, k, Some(v), h, ledger, review.as_deref())
@@ -655,6 +710,57 @@ fn compare(
         );
     }
     Err(msg)
+}
+
+/// The `[[accept]]` entries (`--propose`) that would accept every changed
+/// line of `file` no entry accepts: one per distinct line pair, named by the
+/// SHA-256 of both lines, with the first characters of each in a comment and
+/// a `reason` for the reviewer to write. `Err` when the two texts do not line
+/// up once the rule additions are stripped (no line entry can accept that).
+pub fn propose_lines(
+    project: &str,
+    file: &str,
+    base: &str,
+    head: &str,
+    ledger: &[Accept],
+) -> Result<String, String> {
+    let (stripped, _) = strip_rule_additions(base, head, ledger);
+    let (b, h): (Vec<&str>, Vec<&str>) = (base.lines().collect(), stripped.lines().collect());
+    if b.len() != h.len() {
+        return Err(format!("{} base lines, {} tree lines", b.len(), h.len()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = String::new();
+    for (x, y) in b.iter().zip(&h) {
+        if x == y || !seen.insert((*x, *y)) {
+            continue;
+        }
+        let mut scratch = vec![false; ledger.len()];
+        if accepted(
+            project,
+            file,
+            &format!("{x}\n"),
+            &format!("{y}\n"),
+            ledger,
+            &mut scratch,
+        )
+        .is_ok()
+        {
+            continue;
+        }
+        let cut = |s: &str| s.trim_start().chars().take(100).collect::<String>();
+        let label = project.rsplit('/').next().unwrap_or(project);
+        out.push_str(&format!(
+            "# {label}: old {}...\n#     new {}...\n[[accept]]\nbase_tag = \"{BASE_TAG}\"\n\
+             project = \"{project}\"\nfile = \"{file}\"\nold_sha256 = \"{}\"\n\
+             new_sha256 = \"{}\"\nreason = \"<the change, and the tests that own it>\"\n\n",
+            cut(x),
+            cut(y),
+            sha256_text(x),
+            sha256_text(y)
+        ));
+    }
+    Ok(out)
 }
 
 /// What a failing pinnable file adds to the report: the ready-to-paste
@@ -3459,6 +3565,22 @@ mod tests {
         let mut lines: Vec<&str> = tree.lines().collect();
         assert!(strip_forge_arm_decl(base, &mut lines));
         assert_eq!(lines.join("\n") + "\n", base);
+    }
+
+    #[test]
+    fn propose_writes_one_entry_per_unaccepted_line_pair() {
+        let ledger = parse_ledger(
+            "[[accept]]\nbase_tag = \"v0.32.4\"\nproject = \"*\"\nfile = \"*\"\n\
+             rule = \"kernel-return-reason\"\nreason = \"r\"\n",
+        )
+        .unwrap();
+        let base = "a\nx := /* FFI return */ rt.AsInt(k)\nf(1)\nf(1)\n";
+        let head = "a\nx := /* kernel return */ rt.AsInt(k)\ng(1)\ng(1)\n";
+        let out = propose_lines("examples/p", "sky-out/main.go", base, head, &ledger).unwrap();
+        // The comment-only line is the rule's; the repeated pair is one entry.
+        assert_eq!(out.matches("[[accept]]").count(), 1, "{out}");
+        assert!(out.contains(&sha256_text("f(1)")) && out.contains(&sha256_text("g(1)")));
+        assert!(propose_lines("p", "f", "a\n", "a\nb\n", &ledger).is_err());
     }
 
     #[test]
