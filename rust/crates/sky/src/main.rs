@@ -388,9 +388,7 @@ fn dispatch(args: &[String]) -> ExitCode {
         // health, template refresh, and build+run verification.
         Some("doctor") => cmd_doctor(&args[1..]),
         Some("upgrade-claude") => cmd_upgrade_claude(&args[1..]),
-        Some("verify") => {
-            refuse_unsafe_go("verify", &args[1..]).unwrap_or_else(|| cmd_verify(&args[1..]))
-        }
+        Some("verify") => cmd_verify_verb(&args[1..]),
         // v0.33.0 P1b: known vulnerabilities in the app's generated Go.
         Some("audit") => audit::cmd_audit(&args[1..]),
         // Bundled-app verbs: build + spawn a bundled Sky/Go app from the repo
@@ -888,6 +886,12 @@ fn run_testflight_upload(canonical: &str, plan: &TestflightPlan, ipa: &Path) -> 
 /// `sky fmt`, with `--format` handled ([`with_format`]).
 fn cmd_fmt_verb(args: &[String]) -> ExitCode {
     with_format(args, "fmt", cmd_fmt)
+}
+
+/// `sky verify`, refused on a Go below the secure floor like `check` and
+/// `build` ([`refuse_unsafe_go`]).
+fn cmd_verify_verb(args: &[String]) -> ExitCode {
+    refuse_unsafe_go("verify", args).unwrap_or_else(|| cmd_verify(args))
 }
 
 /// `sky test`, with `--format` handled ([`with_format`]).

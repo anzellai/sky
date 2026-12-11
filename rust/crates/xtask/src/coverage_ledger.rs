@@ -1960,14 +1960,15 @@ fn derive_cli_verbs(repo_root: &Path) -> Result<CliVerbs, String> {
     let src = std::fs::read_to_string(&main_rs)
         .map_err(|e| format!("cannot read {}: {e}", main_rs.display()))?;
     let mut dispatched: BTreeSet<String> = BTreeSet::new();
-    for line in src.lines() {
+    let lines: Vec<&str> = src.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
         let t = line.trim();
         let Some(rest) = t.strip_prefix("Some(\"") else {
             continue;
         };
         let Some(end) = rest.find('"') else { continue };
         let verb = &rest[..end];
-        if !t.contains("=> cmd_") {
+        if !dispatch_arm_calls_a_cmd(&lines, i) {
             continue;
         }
         if verb.is_empty()
@@ -4516,13 +4517,58 @@ fn enclosing_fn(src: &str, at: usize) -> Option<(String, Vec<String>)> {
     Some((name, names))
 }
 
+/// Whether the match arm that opens on `lines[i]` (`Some("verb") => …`) calls a
+/// `cmd_` function. `cargo fmt` may put the arm's body on the following lines
+/// (`=> {` and a block), so the arm runs until the next arm or its closing
+/// brace, not to the end of its first line: a layout change must not drop a
+/// verb from the ledger.
+fn dispatch_arm_calls_a_cmd(lines: &[&str], i: usize) -> bool {
+    let first = lines[i].trim();
+    let Some((_, body)) = first.split_once("=>") else {
+        return false;
+    };
+    if calls_a_local_cmd(body) {
+        return true;
+    }
+    let body = body.trim();
+    if !(body.is_empty() || body.ends_with('{')) {
+        return false;
+    }
+    for next in &lines[i + 1..] {
+        let t = next.trim();
+        if t.starts_with("Some(\"") || t.starts_with("None") || t.starts_with("_ =>") {
+            return false;
+        }
+        if calls_a_local_cmd(t) {
+            return true;
+        }
+        if t == "}" || t == "}," {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether `text` calls a `cmd_` function of `main.rs` itself: a `cmd_` that
+/// starts a word, not a path into another module (`db_cluster::cmd_stop` is a
+/// subcommand's handler, not a top-level verb).
+fn calls_a_local_cmd(text: &str) -> bool {
+    text.match_indices("cmd_").any(|(at, _)| {
+        text[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == ':'))
+    })
+}
+
 /// Verbs that [`derive_cli_verbs`] reads from a dispatch arm OUTSIDE the
 /// top-level `fn dispatch` — a subcommand of another verb, such as `migrate`
 /// in `fn cmd_config` (`sky config migrate`) — mapped to that parent verb.
 fn cli_verb_parents(main_src: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut current_fn = String::new();
-    for line in main_src.lines() {
+    let lines: Vec<&str> = main_src.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
         if let Some(rest) = line.strip_prefix("fn ") {
             current_fn = rest
                 .chars()
@@ -4535,7 +4581,7 @@ fn cli_verb_parents(main_src: &str) -> BTreeMap<String, String> {
             continue;
         };
         let Some(end) = rest.find('"') else { continue };
-        if !t.contains("=> cmd_") || current_fn == "dispatch" {
+        if !dispatch_arm_calls_a_cmd(&lines, i) || current_fn == "dispatch" {
             continue;
         }
         if let Some(parent) = current_fn.strip_prefix("cmd_") {
@@ -4685,6 +4731,26 @@ pub(crate) fn flow_invoked_verbs(raw: &str) -> BTreeSet<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dispatch_arm_split_over_lines_still_names_its_verb() {
+        let src = "fn dispatch() {\n    match v {\n        Some(\"one\") => cmd_one(a),\n        Some(\"two\") => {\n            refuse(a).unwrap_or_else(|| cmd_two(a))\n        }\n        Some(\"three\") =>\n            cmd_three(a),\n        Some(\"other\") => other(a),\n        Some(\"stop\") => return db::cmd_stop(a),\n    }\n}\nfn cmd_config() {\n    match s {\n        Some(\"migrate\") => {\n            cmd_config_migrate(a)\n        }\n    }\n}\n";
+        let lines: Vec<&str> = src.lines().collect();
+        let found: Vec<&str> = lines
+            .iter()
+            .enumerate()
+            .filter(|(i, l)| {
+                l.trim().starts_with("Some(\"") && dispatch_arm_calls_a_cmd(&lines, *i)
+            })
+            .map(|(_, l)| l.trim())
+            .collect();
+        assert_eq!(found.len(), 4, "{found:?}");
+        assert!(!found
+            .iter()
+            .any(|l| l.contains("other") || l.contains("stop")));
+        let parents = cli_verb_parents(src);
+        assert_eq!(parents.get("migrate").map(String::as_str), Some("config"));
+    }
+
     /// The CLI-verb detector counts an invocation of the `sky` binary, not a
     /// quoted token. A verb handed to another program (`apksigner verify`), in
     /// a message, or in a commented-out line is not a test of `sky verify`.
