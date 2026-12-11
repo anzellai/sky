@@ -10710,14 +10710,37 @@ impl<'a> Ctx<'a> {
                     .collect();
             }
         }
+        // The declared field types are over the record's OWN type variables;
+        // the field `_u.F` has the type of the BASE'S instantiation
+        // (`Holder_R[T1]` in a generic def, `Holder_R[int]` at `Holder Int`).
+        // Map each record parameter to the base's type argument, as a record
+        // literal does (`lower_record`), so a field mentioning a parameter is
+        // written at its instantiated type, never at the erased one (#229: a
+        // `struct{ Held Wiring_R[any] }` assigned to a `Wiring_R[T1]` field
+        // failed `go build`).
+        let inst: HashMap<Name, GoTy> = match &uty {
+            GoTy::Named(n, args) if !args.is_empty() => self
+                .env
+                .record_params
+                .get(n)
+                .map(|params| params.iter().cloned().zip(args.iter().cloned()).collect())
+                .unwrap_or_default(),
+            _ => HashMap::new(),
+        };
         let mut stmts = vec![GoStmt::Short("_u".into(), b)];
         let uref = GoExpr::new(GoExprKind::Ident("_u".into()), uty.clone());
         for (n, v) in fields {
             let cap = capitalize(n.as_str());
-            let expected = field_tys
-                .get(&cap)
-                .map(|t| self.goty(t))
-                .unwrap_or(GoTy::Any);
+            let expected = match field_tys.get(&cap) {
+                Some(t) if !inst.is_empty() => {
+                    let m = self.cur_module.clone();
+                    let gt = sky_ty_to_go_params(t, self.env, Some(&m), &inst);
+                    self.register_used(std::slice::from_ref(&gt));
+                    gt
+                }
+                Some(t) => self.goty(t),
+                None => GoTy::Any,
+            };
             let lowered = self.lower_expr(*v, &expected);
             stmts.push(GoStmt::AssignField(uref.clone(), cap, lowered));
         }

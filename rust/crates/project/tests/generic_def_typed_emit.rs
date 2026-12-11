@@ -415,3 +415,52 @@ main =
         "onFirst stays erased:\n{first}"
     );
 }
+
+/// A record update writes each field at the field's Go type IN THE BASE'S
+/// INSTANTIATION. The base `h : Holder model` lowers to `Main_Holder_R[T1]`
+/// in a generic def (`Main_Holder_R[int]` at `Holder Int`), so the field
+/// `slot : { held : Wiring model }` is `struct{ Held Main_Wiring_R[T1] }`.
+/// The update used to map the DECLARED field type with its variables erased
+/// (`struct{ Held Main_Wiring_R[any] }`) and assign that literal to the `T1`
+/// field: `sky check` passed and `go build` failed (corpus
+/// `generic_fn_record_slot/annotated-poly_update-field`). The concrete
+/// `setInt` is the same class outside a generic def.
+#[test]
+fn record_update_writes_the_field_at_the_base_instantiation() {
+    let src = program(
+        r#"type alias Wiring model =
+    { restore : String -> Maybe model
+    , persist : model -> String
+    }
+
+
+type alias Holder model =
+    { name : String, slot : { held : Wiring model } }
+
+
+useW : Wiring Int -> String
+useW w =
+    w.persist 41 ++ "/" ++ Maybe.withDefault "none" (Maybe.map String.fromInt (w.restore "7"))
+
+
+withIt : (model -> String) -> (String -> Maybe model) -> Holder model -> Holder model
+withIt p r h =
+    { h | slot = { held = { restore = r, persist = p } } }
+
+
+setInt : Holder Int -> Holder Int
+setInt h =
+    { h | slot = { held = { restore = String.toInt, persist = String.fromInt } } }
+
+
+start : Holder Int
+start =
+    { name = "h", slot = { held = { restore = \_ -> Nothing, persist = \_ -> "0" } } }
+
+
+main =
+    println (useW (withIt String.fromInt String.toInt start).slot.held ++ " " ++ useW (setInt start).slot.held)
+"#,
+    );
+    build_run("update-field", &[("Main.sky", &src)], &["41/7 41/7"]);
+}
