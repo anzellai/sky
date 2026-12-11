@@ -10,6 +10,11 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > subsection a heading containing the word **"Breaking"** or **"Migration"**
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
+>
+> **A patch carries no breaking change.** The release workflow refuses a patch
+> tag (`vX.Y.Z`, `Z > 0`) whose section has a heading with the word "Breaking"
+> (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
+> fix that must change behaviour in a patch goes under `### Migration`.
 
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 
