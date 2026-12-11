@@ -280,7 +280,7 @@ func (s *auditStoreSink) writeOnce(evs []auditEvent) (err error) {
 		}
 	}()
 	if s.db.driver == "pgx" {
-		if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(` + strconv.FormatInt(auditPgLockKey, 10) + `)`); err != nil {
+		if _, err = tx.Exec(`SELECT pg_advisory_xact_lock($1)`, int64(auditPgLockKey)); err != nil {
 			return err
 		}
 	}

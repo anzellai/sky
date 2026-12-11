@@ -18,6 +18,18 @@
 #   (scripts/ci/install-zigbuild.sh). The embedded assets are fingerprinted by
 #   content (rust/crates/ffi/build.rs). lld writes the build id from the
 #   content.
+# - The C and assembly that zig compiles at link time get the same mapping
+#   (CCC_OVERRIDE_OPTIONS, below). zig builds the glibc start files and
+#   libunwind for the target itself, with the linker's working directory
+#   (rust/ in the checkout) as DW_AT_comp_dir and its own lib/ directory in
+#   DW_AT_name. --remap-path-prefix is a rustc flag and never reaches them, and
+#   neither do CFLAGS or a -C link-arg (zig passes neither to those files).
+#   Release run 48781804221 failed gate-reproducible-build on exactly this: the
+#   rebuilt binary was 80 bytes longer, five comp_dir strings each carrying
+#   the extra `second-checkout/`. clang's driver reads CCC_OVERRIDE_OPTIONS in
+#   every clang zig runs (`#` silences its notes), so it covers the files zig
+#   builds and the C a build script compiles (psm, stacker). A fresh zig cache
+#   per build keeps a cached start file compiled elsewhere out of the binary.
 #
 # The cargo target directory is inside the checkout, so it is remapped too.
 set -euo pipefail
@@ -28,9 +40,23 @@ out="$2"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+zig_bin="$(command -v zig || true)"
+[ -n "$zig_bin" ] || { echo "::error::zig is not on PATH: run scripts/ci/install-zigbuild.sh first" >&2; exit 1; }
+zig_dir="$(cd "$(dirname "$zig_bin")" && pwd -P)"
+
+# CCC_OVERRIDE_OPTIONS splits on spaces, so a mapped path may not hold one.
+for p in "$ROOT" "$cargo_home" "$zig_dir"; do
+  case "$p" in
+    *" "*) echo "::error::build-release-sky.sh: '$p' contains a space; the C path mapping cannot name it" >&2; exit 1 ;;
+  esac
+done
 
 export SKY_GIT_REV=""
 export RUSTFLAGS="--remap-path-prefix=$ROOT=/build/sky --remap-path-prefix=$cargo_home=/build/cargo --remap-path-prefix=$rustup_home=/build/rustup"
+export CCC_OVERRIDE_OPTIONS="# +-fdebug-compilation-dir=/build/sky/rust +-ffile-prefix-map=$ROOT=/build/sky +-ffile-prefix-map=$cargo_home=/build/cargo +-ffile-prefix-map=$zig_dir=/build/zig"
+ZIG_GLOBAL_CACHE_DIR="$(mktemp -d)"
+export ZIG_GLOBAL_CACHE_DIR
+trap 'rm -rf "$ZIG_GLOBAL_CACHE_DIR"' EXIT
 unset CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR
 
 cd "$ROOT/rust"

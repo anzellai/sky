@@ -5421,3 +5421,94 @@ fn the_release_refuses_a_breaking_patch_before_any_build() {
         "`build` must need `{checker}`, so a patch with a Breaking heading builds nothing"
     );
 }
+
+/// gate-emit-diff measures every example, examples/11-fyne-stopwatch included,
+/// and that example builds Fyne with cgo against the Linux desktop headers
+/// (GLFW 3.4's X11 and Wayland back ends, OpenGL). Release run 48781804221
+/// failed the gate on `wayland-client-core.h: No such file or directory`
+/// because the job installed none of them. The job must run
+/// scripts/ci/install-desktop-build-deps.sh, and before the first step that
+/// runs `emit-diff` (its `--install` already inspects the Fyne packages).
+#[test]
+fn the_emit_diff_job_installs_the_desktop_headers_first() {
+    let path = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../.github/workflows/release.yml"
+    ));
+    let text = std::fs::read_to_string(&path).expect("read release.yml");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
+    let steps = doc
+        .pointer("/jobs/gate-emit-diff/steps")
+        .and_then(|s| s.as_array())
+        .expect("release.yml has a gate-emit-diff job with steps");
+    let runs: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s.get("run").and_then(|r| r.as_str()))
+        .collect();
+    let install = runs
+        .iter()
+        .position(|r| r.contains("scripts/ci/install-desktop-build-deps.sh"))
+        .expect(
+            "gate-emit-diff does not run scripts/ci/install-desktop-build-deps.sh: \
+             examples/11-fyne-stopwatch cannot build on the runner without it",
+        );
+    let first_gate = runs
+        .iter()
+        .position(|r| r.contains("emit-diff"))
+        .expect("gate-emit-diff runs no `emit-diff` step");
+    assert!(
+        install < first_gate,
+        "gate-emit-diff installs the desktop headers after its first emit-diff step"
+    );
+    let script = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../scripts/ci/install-desktop-build-deps.sh"
+    ));
+    assert!(script.is_file(), "{} is missing", script.display());
+}
+
+/// gate-reproducible-build (#409) rebuilds sky-linux-x64 from another checkout
+/// path and requires the shipped bytes. Release run 48781804221 failed it: zig
+/// compiles the glibc start files and libunwind at link time with the
+/// linker's working directory as DW_AT_comp_dir, and rustc's
+/// `--remap-path-prefix` never reaches those C and assembly files, so the
+/// rebuilt binary carried `.../second-checkout/sky/rust` five times (80 bytes
+/// longer). build-release-sky.sh must map them through clang's
+/// CCC_OVERRIDE_OPTIONS (the one input every clang zig runs reads), fix the
+/// compilation directory, map the checkout, CARGO_HOME and zig's own lib
+/// directory, and start from an empty zig cache.
+#[test]
+fn the_release_build_maps_the_paths_zig_compiles_into_c_debug_info() {
+    let script = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../scripts/ci/build-release-sky.sh"),
+    )
+    .expect("read scripts/ci/build-release-sky.sh");
+    let line = script
+        .lines()
+        .find(|l| l.starts_with("export CCC_OVERRIDE_OPTIONS="))
+        .expect("build-release-sky.sh exports CCC_OVERRIDE_OPTIONS");
+    for want in [
+        "\"# ",
+        "+-fdebug-compilation-dir=/build/sky/rust",
+        "+-ffile-prefix-map=$ROOT=/build/sky",
+        "+-ffile-prefix-map=$cargo_home=/build/cargo",
+        "+-ffile-prefix-map=$zig_dir=/build/zig",
+    ] {
+        assert!(
+            line.contains(want),
+            "CCC_OVERRIDE_OPTIONS in build-release-sky.sh lacks `{want}`: {line}"
+        );
+    }
+    assert!(
+        script.contains("--remap-path-prefix=$ROOT=/build/sky"),
+        "the rustc mapping and the C mapping must name the same /build/sky"
+    );
+    assert!(
+        script
+            .lines()
+            .any(|l| l.starts_with("ZIG_GLOBAL_CACHE_DIR=\"$(mktemp -d)\"")),
+        "build-release-sky.sh must give zig an empty cache, so a start file cached by an \
+         earlier build at another path cannot reach the binary"
+    );
+}

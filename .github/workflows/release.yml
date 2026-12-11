@@ -2708,6 +2708,13 @@ jobs:
       - uses: ./.github/actions/gate-setup
         with:
           go-cache-family: go-sweep
+      # examples/11-fyne-stopwatch builds Fyne (cgo: GLFW 3.4 with its X11 and
+      # Wayland back ends, and OpenGL). The gate measures it, so the runner
+      # needs those headers before `sky install` inspects it and before either
+      # compiler builds it. The script fails naming the package of any
+      # pkg-config module still missing.
+      - name: Install the Linux desktop headers the Fyne example builds against
+        run: bash scripts/ci/install-desktop-build-deps.sh
       - name: Generate the FFI surface of every example that declares a dependency (sky install)
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- emit-diff --install
