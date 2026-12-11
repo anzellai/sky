@@ -464,3 +464,93 @@ main =
     );
     build_run("update-field", &[("Main.sky", &src)], &["41/7 41/7"]);
 }
+
+/// A type parameter is never instantiated at a FUNCTION type. `Ui.onSubmit :
+/// a -> Attribute b` stores its handler in the `any` payload of `OnRaw`, and
+/// the runtime calls it reflectively there (doc 14 §4.3): the Sky.Spa
+/// client's `dispatchSubmit` takes the erased `func(any) any` and hands it
+/// the submitted `rt.FormFields`, whose narrowing to the record inside that
+/// adapter (`rt.Coerce`) is the strict form decode. Instantiated as
+/// `Std_Ui_onSubmit[func(Main_Typed_R) Main_Msg]`, the typed handler reached
+/// the runtime instead: `sky_call` converted the fields by reflection, which
+/// zero-fills (`age=1 agree=F note=just:` in `scripts/ui-forms-e2e-verify.mjs`
+/// on the `web:app` leg), and a form whose Int did not parse was delivered
+/// instead of dropped. The function's Go shape at that boundary is the
+/// runtime's, not the call's, so it is not a provable type argument (B4):
+/// the call names `any` and the handler is the erased adapter.
+#[test]
+fn a_function_value_never_instantiates_a_type_parameter() {
+    let dir = std::env::temp_dir().join(format!("sky-generic-def-fn-targ-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("sky.toml"),
+        "name = \"fn-targ\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src").join("Main.sky"),
+        r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Cmd as Cmd exposing (Cmd)
+import Std.Sub as Sub exposing (Sub)
+import Std.App as App
+import Std.Ui as Ui exposing (Element)
+
+
+type alias Typed =
+    { title : String, age : Int }
+
+
+type alias Model =
+    { got : String }
+
+
+type Msg
+    = SubmitTyped Typed
+
+
+init : () -> ( Model, Cmd Msg )
+init () =
+    ( { got = "none" }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        SubmitTyped r ->
+            ( { model | got = r.title }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.form [ Ui.onSubmit SubmitTyped ] [ Ui.text model.got ]
+
+
+app =
+    App.app { init = init, update = update, view = view, subscriptions = \_ -> Sub.none }
+        |> App.withNotFound (\_ -> Ui.text "not found")
+
+
+main =
+    App.run app
+"#,
+    )
+    .unwrap();
+    let out = project::emit_example_source(&repo_root(), &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    let go = out.unwrap_or_else(|e| panic!("emit failed: {e}"));
+    let at = go
+        .find("Std_Ui_onSubmit[")
+        .unwrap_or_else(|| panic!("the view calls Std_Ui_onSubmit:\n{go}"));
+    let call = &go[at..go[at..].find('\n').map_or(go.len(), |i| at + i)];
+    assert!(
+        call.starts_with("Std_Ui_onSubmit[any](") && !call.starts_with("Std_Ui_onSubmit[func("),
+        "onSubmit is instantiated at any, never at the handler's function type:\n{call}"
+    );
+    assert!(
+        call.contains("func(_e1 any) any") || call.contains(" any) any {"),
+        "the handler is the erased func(any) any adapter the runtime dispatches:\n{call}"
+    );
+}

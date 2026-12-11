@@ -3090,19 +3090,23 @@ impl<'a> Ctx<'a> {
 
     /// A Go type argument a call may name (B4): a proven type, or a type
     /// parameter of the generic def being lowered. Never `any`, an
-    /// anonymous struct (#166 D2) or a foreign type parameter.
+    /// anonymous struct (#166 D2), a foreign type parameter, or a type that
+    /// holds a FUNCTION: a value of a bare type parameter can only be passed
+    /// on, and where it reaches an `any` slot (`OnRaw`'s payload,
+    /// `Ui.onSubmit`) the runtime calls it by reflection against the erased
+    /// `func(any) any` shape (doc 14 §4.3). A typed function there skipped
+    /// the strict form decode in that adapter and was zero-filled by
+    /// `sky_call` (the Sky.Spa typed onSubmit). The function's Go shape at
+    /// that boundary is the runtime's, so it is not proven at the call.
     fn generic_arg_ok(&self, t: &GoTy) -> bool {
         base::ensure_stack(|| match t {
-            GoTy::Any | GoTy::Struct(_) => false,
+            GoTy::Any | GoTy::Struct(_) | GoTy::Func(..) => false,
             GoTy::TyVar(n) => self.generic.is_some_and(|g| g.tparams.contains(n)),
             GoTy::Bare(_) | GoTy::Unit => true,
             GoTy::Slice(e) => self.generic_arg_ok(e),
             GoTy::Map(k, v) => self.generic_arg_ok(k) && self.generic_arg_ok(v),
             GoTy::Tuple(es) => es.iter().all(|e| self.generic_arg_ok(e)),
             GoTy::Named(_, args) => args.iter().all(|a| self.generic_arg_ok(a)),
-            GoTy::Func(ps, r) => {
-                ps.iter().all(|p| self.generic_arg_ok(p)) && self.generic_arg_ok(r)
-            }
         })
     }
 

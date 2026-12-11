@@ -7183,7 +7183,7 @@ base_tag = "v0.32.4"
 project = "examples/12-skyvote"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "4e7592939c14c04fefaa4c8e3a57c391599c3938f0c6c82305366bc21cd962d8"
-new_sha256 = "2e023c407d88b5ce132d5d537e735ba90782aa84e5b948769d57db79705d23ae"
+new_sha256 = "9a7089bad8b3c519ca26def327e2029f63ac641e71fa95e244e12952787edd30"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 12-skyvote: old func Std_Html_Events_onSubmit(v_0 any) Std_Html_Attributes_Attribute {...
@@ -7203,7 +7203,7 @@ base_tag = "v0.32.4"
 project = "examples/12-skyvote"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "765b1c511c33eecb757c8b4a07a7dcea4e79347f5a0eb66216bbd19413fe8d98"
-new_sha256 = "386077e57876ffeb06346d369d57545ed73189656dd8587ad6f9ed65fa43484b"
+new_sha256 = "ebc259ce931cdfe098d139c7ae7ac9aa5b042c92744e42c5649ecfb877a50842"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 12-skyvote: old return Ui_Layout_pageWithAuth(v_0, Std_Html_div([]Std_Html_Attributes_Attribute{Std_Html_Attributes_...
@@ -8057,13 +8057,13 @@ new_sha256 = "b2eada785b2a0449b07541b04ba274f9f5bb04b5cfc8b987f071d6265e60c819"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 19-skyforum: old return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit(func(_p0 any) any { return any(State_Msg_DoSig...
-#     new return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit[func(State_LoginForm_R) State_Msg](func(_e1 St...
+#     new return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit[any](func(_p0 any) any { return any(State_Msg_...
 [[accept]]
 base_tag = "v0.32.4"
 project = "examples/19-skyforum"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "17b2291abe24f922076ae814e60eed59e030bbc093137aa6972effda3268b437"
-new_sha256 = "c35567f77192da410c8fa9cf4cdbad6b83badc055545ad0376138379e10780b8"
+new_sha256 = "27c8d5c82e8fba3a347ea00a30e258cfc33a314e59460c100550e7bd7057bddf"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 19-skyforum: old func Std_Ui_onSubmit(v_0 any) Std_Ui_Attribute {...
@@ -8543,7 +8543,7 @@ base_tag = "v0.32.4"
 project = "examples/24-tui-kitchen-sink"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "66ec3895fa17559f54ee7d8e4e5e1d6e1d3665479ccf6e0a3a4776571adc4c91"
-new_sha256 = "0d87e109105c111f5a85620da0822bcf2768c582779fc8748676db8d880f9e3b"
+new_sha256 = "1d6c278d8f5d6a98707ae964aec0453767853d8253bfc68791851743d62a37e2"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 24-tui-kitchen-sink: old return Std_Ui_Attribute_AttrEvent(Std_Html_Events_onInput(v_0))...
@@ -8963,7 +8963,7 @@ base_tag = "v0.32.4"
 project = "examples/27-multi-session-chat"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "613f009fe1eabd3d261c2758171b91f9a72830c5275d61e41ea2ddb492e572af"
-new_sha256 = "7ac5b9ffb1f8cbce773b100122a9f1c159e9efd569ca0d1db5aa6ea4aa1a3cc7"
+new_sha256 = "549075650e242ac93f426d05aaea770e7950f1d3235841a37dc201e948a36e53"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 27-multi-session-chat: old func Std_Html_Events_onSubmit(v_0 any) Std_Html_Attributes_Attribute {...
@@ -8983,7 +8983,7 @@ base_tag = "v0.32.4"
 project = "examples/27-multi-session-chat"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "04244350f86bc910fb4e2647248ca0725cc0d6e2b371083b0f369a1a3263884a"
-new_sha256 = "0020c9935389640a84f3b096f45f5bf69b9c832b3c2d7bdd263d80eeff9a0fb8"
+new_sha256 = "853673d2da057f66ecb31d8b2abba8a5ac8d1200dfb62cadc8a8f6de90866395"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 27-multi-session-chat: old return rt.T2[Main_Model_R, any]{V0: v_1, V1: rt.Cmd_batch(any([]any{rt.Cmd_perform(any(Main_persistM...
@@ -9203,7 +9203,7 @@ base_tag = "v0.32.4"
 project = "examples/28-streaming-chat"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "2b3883a06baf7e34530a8dedb4ae9f0bf8410b628da17075636fbb205d74cf0b"
-new_sha256 = "b737c53700081ffde0ac08eb14b3edaf5907a5bfa0e4d79fcfbf65cab7171989"
+new_sha256 = "41fe54c702292a2b9f412dfaf1c9dd986002caa69ad22cff5df8f56a63652d25"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 28-streaming-chat: old func Std_Html_Events_onSubmit(v_0 any) Std_Html_Attributes_Attribute {...
@@ -9703,7 +9703,7 @@ base_tag = "v0.32.4"
 project = "examples/37-composite-live-shop"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "35a08d4ae17d818ff5dffff09cceef9ad402a5879f1e2a963c0ae2896f780ad9"
-new_sha256 = "8556fa2a5be83a487c6241521e1d786909cff91f9d7e7f83fe93ce0dba90ba37"
+new_sha256 = "0eb244fdf83752f8888cab7ba4c1a079cd34cb49e3cb9c4a4d674df6b0bf9456"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 37-composite-live-shop: old func Sky_Core_List_foldl(v_0 func(any) func(any) any, v_1 any, v_2 []any) any {...
@@ -10277,13 +10277,13 @@ new_sha256 = "50453ea330d20443a12aa8501a2d48dfafeb36fa1b8dc5598b714ff9148c507b"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 52-blog-analytics: old return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit(func(_p0 any) any { return any(Main_Msg_DoSign...
-#     new return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit[func(Main_Creds_R) Main_Msg](func(_e1 Main_Cre...
+#     new return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit[any](func(_p0 any) any { return any(Main_Msg_D...
 [[accept]]
 base_tag = "v0.32.4"
 project = "examples/52-blog-analytics"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "6b9479e39056ddd333460cde3b48d0462b5692d72085308b2c0603a01171486d"
-new_sha256 = "3b14aa85d6d3bc3ee4e9b919209bc48bb4773a65a3497890e4dba286d3d01f7b"
+new_sha256 = "af22a22f34ce9311f86f160774eae5edbd5970349c8209256874a39bf5239640"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 52-blog-analytics: old func Std_Ui_onSubmit(v_0 any) Std_Ui_Attribute {...
@@ -14377,13 +14377,13 @@ new_sha256 = "50453ea330d20443a12aa8501a2d48dfafeb36fa1b8dc5598b714ff9148c507b"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 77-demo-expenses: old return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit(func(_p0 any) any { return any(Main_Msg_Submit...
-#     new return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit[func(Expense_Claim_R) Main_Msg](func(_e1 Expen...
+#     new return Std_Ui_form([]Std_Ui_Attribute{Std_Ui_onSubmit[any](func(_p0 any) any { return any(Main_Msg_S...
 [[accept]]
 base_tag = "v0.32.4"
 project = "examples/77-demo-expenses"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "2783d4249238e74bd452334c0c9268f53a1b700144b6d64857e196c9b724b283"
-new_sha256 = "27b73e4d2aee8aaefd3d93fa03e45e8ee619075e9f1d4b9f077c8f31e340e42c"
+new_sha256 = "c1fcf722cd81a7aca3a7f2d262d9fbe2ab9139c97fd7b9287d746aa50161288c"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 77-demo-expenses: old func Std_Ui_onSubmit(v_0 any) Std_Ui_Attribute {...
@@ -14938,28 +14938,28 @@ base_tag = "v0.32.4"
 project = "bench-spa-24"
 file = ".skyapp/web-app/.split/backend/sky-out/main.go"
 old_sha256 = "4bedab5ba5c4c9224838afac34480f5eb0d81980cb3a09301c43995e5f27a3c9"
-new_sha256 = "471750381d11d58d6429cb87a2fe1763007e24d84a34f784f560159d098c10c0"
+new_sha256 = "048ea0d5f807a5c62751f24d246a3fe242091bd04915f8b70b370620d1c47958"
 reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). The carry route reads the model through the kernels Spa_modelToJson and Spa_modelFromJson, so a model with a device key builds. Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs v0.33.1: the routed page field is Free (the client router sets it from the URL), so it has no tag check and no signed type. Test: spa_trust::tests::the_routed_page_field_is_free_even_when_a_server_arm_writes_it v0.33.3: the gob boot line also registers each stdlib-ADT container type as a nil pointer ((*T)(nil)), so a Sky.Live session store keeps translated text. Read diff: only that line changes, and it only gains (*T)(nil) entries. Tests: rust/crates/codegen/tests/gob_registration.rs, runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs #230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour>"
 [[accept_file]]
 base_tag = "v0.32.4"
 project = "bench-spa-24"
 file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
 old_sha256 = "4efd13abb3fdf2720a9a64a6be3791d9a79e340e2ce349bca965e9fa2bd43ce9"
-new_sha256 = "8a2a30ad7480a1938bc0a0169d99974eaf6aa7f8dd810ca45490b10cb462aec9"
+new_sha256 = "92237c79903047570abea2cf7048da8657a0cf5358d780f3894f98f0e461954e"
 reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Each Applied arm's union payload of a Resp alias that aliases another Resp record lowers to that record's Go type (rt.SkyResult[Sky_Core_Error_Error, Shared_Save3Resp_R]), not any (World::expand_variant_payload). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs, rust/crates/codegen/tests/variant_alias_payload_and_set_declared.rs, tests/conformance/tests/CodecSetAndAliasPayloadConformanceTest.sky v0.33.1: the routed page field is Free (the client router sets it from the URL), so it has no tag check and no signed type. Test: spa_trust::tests::the_routed_page_field_is_free_even_when_a_server_arm_writes_it v0.33.3: the gob boot line also registers each stdlib-ADT container type as a nil pointer ((*T)(nil)), so a Sky.Live session store keeps translated text. Read diff: only that line changes, and it only gains (*T)(nil) entries. Tests: rust/crates/codegen/tests/gob_registration.rs, runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs #230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour>"
 [[accept_file]]
 base_tag = "v0.32.4"
 project = "bench-spa-160"
 file = ".skyapp/web-app/.split/backend/sky-out/main.go"
 old_sha256 = "404386197d3d2b9a8cff66a288f286e429671c72bd93f2689dc3ba9dc249d276"
-new_sha256 = "71d7df9a46b09c3b242a03076717fcaf63ce359f852cb83cb4c615ac0602acbb"
+new_sha256 = "9a214c236c3c1d49aea1e2d61beec7771d868a5ecbee5236cad56adfb920fc80"
 reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). The carry route reads the model through the kernels Spa_modelToJson and Spa_modelFromJson, so a model with a device key builds. Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs v0.33.1: the routed page field is Free (the client router sets it from the URL), so it has no tag check and no signed type. Test: spa_trust::tests::the_routed_page_field_is_free_even_when_a_server_arm_writes_it v0.33.3: the gob boot line also registers each stdlib-ADT container type as a nil pointer ((*T)(nil)), so a Sky.Live session store keeps translated text. Read diff: only that line changes, and it only gains (*T)(nil) entries. Tests: rust/crates/codegen/tests/gob_registration.rs, runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs #230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour>"
 [[accept_file]]
 base_tag = "v0.32.4"
 project = "bench-spa-160"
 file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
 old_sha256 = "b099979966218c53cc22892a7b50731dd9694c39788e67bd87fb2e25e137bae3"
-new_sha256 = "323e44c7504c72a4297ae0b0909838db02a1fc9eabf64c8792ce6f48ed3f0d01"
+new_sha256 = "df96acdbeca1ec31aaa2d1e87de42ee6ce10353ac4a0b898e59034ddb1b9871c"
 reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Each Applied arm's union payload of a Resp alias that aliases another Resp record lowers to that record's Go type (rt.SkyResult[Sky_Core_Error_Error, Shared_Save3Resp_R]), not any (World::expand_variant_payload). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs, rust/crates/codegen/tests/variant_alias_payload_and_set_declared.rs, tests/conformance/tests/CodecSetAndAliasPayloadConformanceTest.sky v0.33.1: the routed page field is Free (the client router sets it from the URL), so it has no tag check and no signed type. Test: spa_trust::tests::the_routed_page_field_is_free_even_when_a_server_arm_writes_it v0.33.3: the gob boot line also registers each stdlib-ADT container type as a nil pointer ((*T)(nil)), so a Sky.Live session store keeps translated text. Read diff: only that line changes, and it only gains (*T)(nil) entries. Tests: rust/crates/codegen/tests/gob_registration.rs, runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs #230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour>"
 
 # 07-todo-cli: old return Std_Db_Store_serial("id", Std_Db_Store_fromCodec("todos", Std_Codec_auto(Main_Todo_R{Id: 0, T...
