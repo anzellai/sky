@@ -317,6 +317,8 @@ var jobsStoreFatalf = fatalfAndExit
 // `memory` (and an unset kind) stay a memory store in production on purpose —
 // that is the deliberate opt-in to a volatile queue, not a degradation.
 func chooseJobsStore() jobs.Store {
+	StackGuard()
+
 	kind := skyGetenv("JOBS_STORE")
 	if kind == "" {
 		kind = "memory"

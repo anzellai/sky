@@ -119,6 +119,8 @@ func isDataTlsError(err error) bool {
 // verified TLS everywhere. A value the program set itself (a builder) is not
 // the operator's.
 func (t dataTlsTarget) operatorStrict() bool {
+	StackGuard()
+
 	name := t.env()
 	v, ok := procenv.Lookup(name)
 	if !ok {
@@ -145,6 +147,8 @@ func (t dataTlsTarget) operatorStrict() bool {
 
 // codePolicy is the value the builder recorded, else the default.
 func (t dataTlsTarget) codePolicy() string {
+	StackGuard()
+
 	if v, ok := procenv.AppliedValue(t.env()); ok {
 		switch v {
 		case tlsPolicyAlways, tlsPolicyOff, tlsPolicyInProduction:
@@ -158,6 +162,8 @@ func (t dataTlsTarget) codePolicy() string {
 // hosts, and why (for the error). hosts are the TCP hosts the connection may
 // reach; a unix socket is left out by the caller.
 func (t dataTlsTarget) requirement(hosts []string) (bool, string) {
+	StackGuard()
+
 	if len(hosts) == 0 {
 		return false, ""
 	}
@@ -240,6 +246,8 @@ func pgWithVerifyFull(dsn string) string {
 // pgTcpHosts returns the TCP hosts a parsed config may reach (the main host
 // and every fallback), leaving out unix sockets.
 func pgTcpHosts(cfg *pgconn.Config) []string {
+	StackGuard()
+
 	var hosts []string
 	add := func(h string) {
 		if h == "" || strings.HasPrefix(h, "/") {
@@ -262,6 +270,8 @@ func pgTcpHosts(cfg *pgconn.Config) []string {
 // pgVerified reports whether every path of a parsed config uses TLS with the
 // certificate and the host name verified (sslmode=verify-full).
 func pgVerified(cfg *pgconn.Config) bool {
+	StackGuard()
+
 	ok := func(c *tls.Config, host string) bool {
 		if strings.HasPrefix(host, "/") {
 			return true

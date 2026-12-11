@@ -165,6 +165,8 @@ var ErrClosed = errors.New("dbshare: handle is closed")
 // direction that matters — the server's budget is checked when the cluster is
 // sized (see the pool-demand arithmetic in rt/db_pool.go), not here.
 func Acquire(consumer, driver, dsn string, cfg Config, cap int) (*Handle, error) {
+	stackhi.Guard()
+
 	if PrepareDSN != nil {
 		prepared, err := PrepareDSN(driver, dsn)
 		if err != nil {
