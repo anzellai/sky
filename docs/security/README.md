@@ -161,7 +161,9 @@ is ignored and logged).
 | Duplicate session cookies (`sky_sid`, `sky_spa`) | none | none | over HTTPS the `__Host-` cookie decides. Over HTTP the first is used, logged once, and set again |
 | Cookie name and value (`Server.withCookie`, `addCookie`) | none | none | name an RFC 9110 token, value RFC 6265 cookie-octets, else a 500 logged as `http.invalid-cookie` |
 | Revocation read cache | none | lower-only: `SKY_LIVE_REVOCATION_CACHE_TTL` | 0 s: every check reads the shared store |
-| Console and `/_sky/metrics` | `App.withConsoleAuth`, `App.withConsoleEmbedOrigin` (code only) | `SKY_CONSOLE_AUTH`, `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` (`SKY_CONSOLE_EMBED_ORIGIN` ignored) | open only on a loopback bind outside production. Locked on a bind off loopback whatever `ENV` says |
+| Console and `/_sky/metrics` | `App.withConsoleAuth`, `App.withConsoleOidc`, `App.withConsoleOperators`, `App.withConsoleEmbedOrigin` (code only) | `SKY_CONSOLE_AUTH` (`token`, `app`, `oidc`, `off`), `SKY_CONSOLE_TOKEN`, `SKY_CONSOLE_TOTP_SECRET`, `SKY_ADMIN_TOKEN` (`SKY_CONSOLE_EMBED_ORIGIN` ignored) | open only on a loopback bind outside production. Locked on a bind off loopback whatever `ENV` says. In production the token sign-in needs a TOTP code too |
+| Console roles and actions | `App.withConsoleOperators` (OIDC), `role = "operator"` in an `App.withConsoleAuth` identity | `SKY_CONSOLE_OPERATORS` (when the code names none) | read-only, except the token sign-in, the admin token and dev mode. Every operator action checks the role, and every console action writes a `Std.Audit` event |
+| Console idle timeout | none | lower-only: `SKY_CONSOLE_IDLE_TIMEOUT` (minutes) | 15 minutes with no page view, Msg or API read |
 | Shared secrets (`SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` and aliases, `SKY_CONSOLE_HUB_TOKEN`, `SKY_INGEST_TOKEN`, `SKY_CONSOLE_INTERNAL_TOKEN`, `SKY_AI_SERVE_TOKEN`) | `Serve.withToken` (the GPU tier) | the variables themselves | 32 bytes or more in production, else the process (or the hub, or the tier) refuses to start, naming the variable. Short values work outside production |
 | Email provider endpoint overrides (`SKY_EMAIL_ENDPOINT_*`) | none | test only | a production process refuses to start with one set, and ignores them |
 | Desktop web inspector | none | `SKY_WEBVIEW_DEBUG=1` opens it, outside production only | off |
@@ -193,6 +195,20 @@ is ignored and logged).
 | RSA key minimum (`Jwt.rs256`, `Crypto.rsaSha256*`) | none | none | 2048 bits to sign and verify (new keys: 3072 or Ed25519; a signing key under 3072 bits logs a warning once), odd exponent of 3 or more |
 | `Jwt.decode` | `Jwt.decodeWith { requireExpiry, audience, issuer, leeway }` | none | header `alg` must match, integer `exp` required, no leeway (`decodeWith` allows 0 to 300 s) |
 | `Middleware.withBasicAuth` compare | none | none | constant time over SHA-256 digests |
+| TOTP (`Std.Auth.Totp`) | `Totp.totp db key issuer \|> Totp.withWindow n` | none | RFC 6238, HMAC-SHA-1, 6 digits, 30 s, window 1 step (0 to 3). A code works once. The secret is sealed with XChaCha20-Poly1305 under a key derived from `key` (32 bytes or more). Ten single-use recovery codes, stored as SHA-256 hashes |
+| Passkeys (`Std.Auth.Passkey`, experimental) | `Passkey.relyingParty id name origins` | none | go-webauthn. User verification required, resident key preferred, a ceremony works once and expires in 5 minutes, a sign count that goes back is refused |
+| Second-factor tries | none | none | 5 failures per user per 15 minutes across TOTP, recovery codes and passkeys, then `"auth"` / `"TooManyAttempts"` |
+
+### Audit trail
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Where audit events go | `Audit.config sink \|> Audit.withSink …`, then `Audit.install log` | `SKY_AUDIT_PATH` (the console's default file only) | Std.Auth: the table `sky_audit_events` in its own database. The Sky Console: `.sky/audit/audit.jsonl` |
+| Chain hash | `Audit.withKey secret` (32 bytes or more) | none | SHA-256 |
+| A full audit queue | `Audit.withPressure action (FailAfter ms \| Wait)`, `Audit.withDefaultPressure`, `Audit.withQueue n` | none | 1024 events. `FailAfter 2000`: the action fails with `"audit"` / `"Backpressure"`, the event is never dropped |
+| Sampling | none | none | never: every event is written, or the action gets an `Err` |
+
+See [audit-log.md](audit-log.md).
 
 ### Language and runtime
 

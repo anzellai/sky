@@ -2098,6 +2098,11 @@ jobs:
       - name: Widget islands e2e (Sky.Live + Sky.Spa, strict CSP)
         timeout-minutes: 5
         run: scripts/islands-e2e.sh
+      - name: Second factors e2e (TOTP + passkey, Sky.Live + Sky.Spa, strict CSP)
+        timeout-minutes: 8
+        # Std.Auth.Totp with codes from the shown secret and Std.Auth.Passkey
+        # with a virtual WebAuthn authenticator (#411).
+        run: scripts/mfa-e2e.sh
       - name: Upload failure evidence (diffs, server logs, build logs)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

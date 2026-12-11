@@ -67,6 +67,7 @@ init _ =
       -- value (View.sky renders Ui.none for it), the same value the
       -- standalone hub uses.
       , logoutUrl = ""
+      , actionsUrl = ""
       , ai = emptyAiData
       , aiFilter = emptyAiFilter
       }

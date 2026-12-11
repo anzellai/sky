@@ -1,0 +1,85 @@
+module Auth.PasskeyTest exposing (tests)
+
+-- Std.Auth.Passkey (#411): the Sky surface. The full ceremony with a
+-- software authenticator is runtime-go/rt/auth_passkey_test.go; the browser
+-- half with a virtual authenticator is scripts/passkey-e2e.sh.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.File as File
+import Sky.Core.Json.Decode as Decode
+import Sky.Core.List as List
+import Sky.Core.Result as Result
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Std.Auth.Passkey as Passkey
+import Std.Db as Db
+import Sky.Test as Test exposing (Test)
+
+
+rp : Passkey.RelyingParty
+rp =
+    Passkey.relyingParty
+        "app.example.test"
+        "Acme"
+        [ "https://app.example.test" ]
+
+
+dbPath : String
+dbPath =
+    "/tmp/sky-passkey-test.db"
+
+
+begin : Task Error ( Bool, Int )
+begin =
+    let
+        _ <- File.remove dbPath |> Task.onError (\_ -> Task.succeed ())
+        db <- Db.open "sqlite" dbPath
+        challenge <- Passkey.beginRegistration db rp "7" "ada@example.com"
+        keys <- Passkey.list db "7"
+    in
+        Task.succeed
+            ( String.contains "\"publicKey\"" challenge.options
+                  && String.contains "app.example.test" challenge.options
+            , List.length keys
+            )
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Std.Auth.Passkey"
+          [ Test.test
+                "beginRegistration gives browser options for the relying party"
+                (\_ -> begin |> Task.run |> Test.equal (Ok ( True, 0 )))
+          , Test.test
+                "an unknown ceremony does not finish"
+                (\_ ->
+                    Db.open "sqlite" dbPath
+                        |> Task.andThen
+                               (\db ->
+                                   Passkey.finishSignIn
+                                       db
+                                       rp
+                                       "no-such-ceremony"
+                                       "{}")
+                        |> Task.map (\_ -> "signed in")
+                        |> Task.onError (\_ -> Task.succeed "refused")
+                        |> Task.run
+                        |> Test.equal (Ok "refused"))
+          , Test.test
+                "the answer decoder reads the island event"
+                (\_ ->
+                    Decode.decodeString
+                        Passkey.answerDecoder
+                        "{\"challenge\":\"c1\",\"ok\":false,\"error\":\"NotAllowedError\"}"
+                        |> Result.map (\a -> ( a.challenge, a.ok, a.error ))
+                        |> Test.equal (Ok ( "c1", False, "NotAllowedError" )))
+          , Test.test
+                "the script and the island name"
+                (\_ ->
+                    Test.equal
+                        ( "/_sky/passkey.js", "sky-passkey" )
+                        ( Passkey.scriptUrl, Passkey.islandName ))
+          ]
+    ]

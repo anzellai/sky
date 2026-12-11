@@ -664,6 +664,133 @@ replica, no code builder sets one, and **`SKY_LIVE_REVOCATION_CACHE_TTL`** may
 only lower the window, so a positive value is logged once and ignored. A same-replica `revokeUser` / `disableUser`
 invalidates that user's cache entry immediately regardless of the TTL.
 
+## Second factors: TOTP and passkeys (v0.34.0)
+
+PCI DSS 8.4 asks for multi-factor authentication for administrative access.
+Two modules add a second factor after the password sign-in. Both keep their
+data in the app's database (tables `sky_auth_totp`, `sky_auth_recovery`,
+`sky_auth_passkeys`, `sky_auth_passkey_users`,
+`sky_auth_webauthn_challenges`, created on first use), count failed tries
+against the user (5 per 15 minutes, then `PermissionDenied` with
+`"auth"` / `"TooManyAttempts"`, shared by both factors and by every
+replica), and write a `Std.Audit` event for every change and every use.
+
+### `Std.Auth.Totp`: an authenticator app (RFC 6238)
+
+```elm
+import Std.Auth.Totp as Totp
+
+factor : Db -> Totp.Totp
+factor db =
+    Totp.totp db (Secret.fromEnv "TOTP_KEY") "Acme"
+```
+
+1. `Totp.enrol (factor db) userId user.email` starts an enrolment and returns
+   `{ secret, uri }`. Show `uri` as a QR code (`Std.Qr`) and `secret` for
+   manual entry, once. A user with a confirmed authenticator gets
+   `Conflict`: `Totp.remove` it first.
+2. `Totp.confirm (factor db) userId code` turns the factor on with the first
+   code from the app (within 15 minutes) and returns ten recovery codes
+   (`ABCDE-FGHIJ`). Show them once.
+3. At sign-in, after `Auth.loginWith`, call `Totp.verify (factor db) userId code`.
+   `Totp.useRecoveryCode` takes a recovery code in its place.
+
+Codes are 6 digits for 30 seconds (HMAC-SHA-1), which every authenticator app
+reads. `verify` accepts one step of clock drift either side
+(`Totp.withWindow` sets 0 to 3), and a code works once: a step at or before
+the last accepted step is refused, also when two requests race. The secret
+(20 random bytes) is stored sealed with XChaCha20-Poly1305 under a key
+derived from the `Secret` you pass (32 bytes or more, keep it out of the
+database). Recovery codes are stored only as SHA-256 hashes, and each works
+once. `Totp.recoveryCodes` makes a new set and ends the old one.
+`Totp.code` gives the RFC 6238 code for a raw key at a time (the RFC test
+vectors pass for SHA-1, SHA-256 and SHA-512).
+
+Audit actions: `auth.totp.enrolStart`, `auth.totp.enrol`,
+`auth.totp.verify`, `auth.totp.remove`, `auth.recovery.use`,
+`auth.recovery.regenerate`.
+
+### `Std.Auth.Passkey`: WebAuthn passkeys (experimental)
+
+A passkey is a key pair on the user's device. The browser signs a challenge
+from the server, and the signature names the site, so a phishing page cannot
+use it. The server half checks the answer with
+[go-webauthn](https://github.com/go-webauthn/webauthn): the challenge, the
+origin, the relying party, user verification, the signature and the sign
+count. The browser half is a script the runtime serves at
+`/_sky/passkey.js` (`Passkey.scriptUrl`), a widget island named
+`"sky-passkey"` (`Passkey.islandName`). It runs under the strict
+Content-Security-Policy on Sky.Live and Sky.Spa.
+
+```elm
+import Std.Auth.Passkey as Passkey
+
+rp : Passkey.RelyingParty
+rp =
+    Passkey.relyingParty "app.example.com" "Acme" [ "https://app.example.com" ]
+
+-- In the view, once:
+Ui.island { name = Passkey.islandName, id = "passkey", props = Encode.object [] }
+    [ Ui.onIslandEvent "passkey" Passkey.answerDecoder
+        (\a -> PasskeyAnswer a.challenge a.ok a.response a.error)
+    ]
+
+-- In the head: the script, after the Sky client.
+Html.node "script" [ HA.src Passkey.scriptUrl, HA.attribute "defer" "" ] []
+```
+
+The flow, in `update`:
+
+1. Begin on the server: `Passkey.beginRegistration db rp userId user.email`
+   (a signed-in user adds a passkey) or `Passkey.beginSignIn db rp Nothing`
+   (a sign-in with no user name; `Just userId` for a second factor). Each
+   returns a `Challenge { id, options }`.
+2. Ask the browser: return `Passkey.create "passkey" challenge` or
+   `Passkey.get "passkey" challenge` from the arm that gets the challenge.
+3. The answer arrives as the island event `"passkey"`. When `ok`, pass the
+   `response` to `Passkey.finishRegistration db rp challengeId "Laptop" response`
+   (returns the credential id) or `Passkey.finishSignIn db rp challengeId response`
+   (returns the user id). When not `ok`, `error` is the browser's error name
+   (`NotAllowedError` when the user cancelled).
+
+A ceremony works once and expires after 5 minutes. A credential whose sign
+count goes backwards (a cloned authenticator) is refused. `Passkey.list` and
+`Passkey.remove` manage a user's passkeys. Audit actions:
+`auth.passkey.register`, `auth.passkey.signIn`, `auth.passkey.remove`.
+
+**Sky.Spa.** A Msg that crosses the wire needs a codec, and the split has no
+codec for the stdlib records `Challenge` and `Answer`. Carry their fields
+instead: map the challenge to `( ch.id, ch.options )` in the server task, and
+the answer to `PasskeyAnswer a.challenge a.ok a.response a.error` as above.
+`rust/crates/sky/tests/fixtures/mfa-e2e` is a full app that does this, on
+both targets.
+
+**Tests.** `runtime-go/rt/auth_passkey_test.go` registers and signs in with
+a software authenticator (P-256, `none` attestation) and checks the
+refusals (another origin, a used ceremony, a sign count that goes back, an
+expired ceremony). `scripts/mfa-e2e.sh` signs in with TOTP and with a
+passkey in Chromium with a virtual authenticator, on Sky.Live and Sky.Spa.
+
+## Audit events (v0.34.0)
+
+Every sign-in, sign-out and account change writes a `Std.Audit` event, so
+the app has an audit trail with no extra code:
+
+| Call | Action | Outcome |
+|---|---|---|
+| `Auth.login`, `Auth.loginWith` | `auth.signIn` | `Success`, or `Denied` for a wrong password, an unknown email, a locked account and too many attempts |
+| `Auth.signOut db userId` | `auth.signOut` | `Success` |
+| `Auth.register` | `auth.register` | `Success`, or `Failure` (the email is taken) |
+| `Auth.setRole`, `revokeUser`, `disableUser`, `enableUser` | `auth.roleChange`, `auth.revoke`, `auth.disable`, `auth.enable` | the result of the change |
+
+The events go to the log `Audit.install` names, else to the hash-chained
+table `sky_audit_events` in the same database. The action takes its place in
+the audit queue before it runs: a full queue refuses the sign-in or the
+change with `"audit"` / `"Backpressure"`, and a sign-in returns the user id
+only after its event is written. `Auth.signOut` only writes the event: end
+the session as the table above shows. See
+[security/audit-log.md](../security/audit-log.md).
+
 ## See also
 
 - [`examples/12-skyvote`](../../examples/12-skyvote/) — full Sky.Live voting app with email + password auth

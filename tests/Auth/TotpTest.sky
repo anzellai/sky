@@ -1,0 +1,168 @@
+module Auth.TotpTest exposing (tests)
+
+-- Std.Auth.Totp (#411): RFC 6238 vectors through the Sky surface, and a
+-- full enrolment: enrol, confirm with a code from the secret, verify, a
+-- replayed code refused, a recovery code used once.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Encoding as Encoding
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.File as File
+import Sky.Core.List as List
+import Sky.Core.Maybe as Maybe
+import Sky.Core.Result as Result
+import Sky.Core.Secret as Secret exposing (Secret)
+import Sky.Core.Task as Task
+import Sky.Core.Time as Time
+import Std.Auth.Totp as Totp exposing (Algorithm(..))
+import Std.Db as Db
+import Sky.Test as Test exposing (Test)
+
+
+vector : Algorithm -> String -> Int -> Result Error String
+vector alg seed t =
+    Totp.code alg 8 30 (Secret.fromString seed) t
+
+
+seed20 : String
+seed20 =
+    "12345678901234567890"
+
+
+seed32 : String
+seed32 =
+    "12345678901234567890123456789012"
+
+
+seed64 : String
+seed64 =
+    "1234567890123456789012345678901234567890123456789012345678901234"
+
+
+dbPath : String
+dbPath =
+    "/tmp/sky-totp-test.db"
+
+
+-- The current code for a base32 secret.
+currentCode : Secret -> Task Error String
+currentCode b32 =
+    let
+        raw <-
+            Task.fromResult (Encoding.base32DecodeNoPad (Secret.reveal b32))
+        nowMs <- Time.now ()
+    in
+        Task.fromResult
+            (Totp.code Sha1 6 30 (Secret.fromString raw) (nowMs // 1000))
+
+
+-- Enrol, confirm, verify again with the same code (refused), use a
+-- recovery code twice (the second refused).
+flow : Task Error ( String, String, String )
+flow =
+    let
+        _ <- File.remove dbPath |> Task.onError (\_ -> Task.succeed ())
+        db <- Db.open "sqlite" dbPath
+        factor =
+            Totp.totp
+                db
+                (Secret.fromString "an app key of thirty-two bytes!!")
+                "Acme"
+        enrolment <- Totp.enrol factor "7" "ada@example.com"
+        c <- currentCode enrolment.secret
+        codes <- Totp.confirm factor "7" c
+        replay <- Totp.verify factor "7" c |> Task.toResult
+        first = List.head codes |> Maybe.withDefault (Secret.fromString "")
+        used <- Totp.useRecoveryCode factor "7" first |> Task.toResult
+        again <- Totp.useRecoveryCode factor "7" first |> Task.toResult
+    in
+        Task.succeed ( outcome replay, outcome used, outcome again )
+
+
+outcome : Result Error () -> String
+outcome r =
+    case r of
+
+        Ok _ ->
+            "ok"
+
+        Err (Error.Error kind _) ->
+            Error.kindLabel kind
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Std.Auth.Totp"
+          [ Test.test
+                "RFC 6238 vectors, SHA-1"
+                (\_ ->
+                    Test.equal
+                        [ Ok "94287082"
+                        , Ok "07081804"
+                        , Ok "14050471"
+                        , Ok "89005924"
+                        , Ok "69279037"
+                        , Ok "65353130"
+                        ]
+                        (List.map
+                            (vector Sha1 seed20)
+                            [ 59
+                            , 1111111109
+                            , 1111111111
+                            , 1234567890
+                            , 2000000000
+                            , 20000000000
+                            ]))
+          , Test.test
+                "RFC 6238 vectors, SHA-256"
+                (\_ ->
+                    Test.equal
+                        [ Ok "46119246"
+                        , Ok "68084774"
+                        , Ok "67062674"
+                        , Ok "91819424"
+                        , Ok "90698825"
+                        , Ok "77737706"
+                        ]
+                        (List.map
+                            (vector Sha256 seed32)
+                            [ 59
+                            , 1111111109
+                            , 1111111111
+                            , 1234567890
+                            , 2000000000
+                            , 20000000000
+                            ]))
+          , Test.test
+                "RFC 6238 vectors, SHA-512"
+                (\_ ->
+                    Test.equal
+                        [ Ok "90693936"
+                        , Ok "25091201"
+                        , Ok "99943326"
+                        , Ok "93441116"
+                        , Ok "38618901"
+                        , Ok "47863826"
+                        ]
+                        (List.map
+                            (vector Sha512 seed64)
+                            [ 59
+                            , 1111111109
+                            , 1111111111
+                            , 1234567890
+                            , 2000000000
+                            , 20000000000
+                            ]))
+          , Test.test
+                "enrol, confirm, a replayed code refused, a recovery code used once"
+                (\_ ->
+                    flow |> Task.run
+                        |> Test.equal
+                               (Ok
+                                   ( "PermissionDenied"
+                                   , "ok"
+                                   , "PermissionDenied"
+                                   )))
+          ]
+    ]

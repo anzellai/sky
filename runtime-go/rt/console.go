@@ -412,10 +412,12 @@ func mountEmbeddedConsoleFor(mux *http.ServeMux, owner any, onClaim func()) *liv
 	// The program's own table (procenv), read by the console's System.getenvOr:
 	// a child process must not inherit it.
 	logoutURL := ""
-	if st.mode == consoleAuthModeToken {
+	if st.mode == consoleAuthModeToken || st.mode == consoleAuthModeOidc {
 		logoutURL = "/_sky/console/_logout"
 	}
 	procenv.Set("SKY_CONSOLE_LOGOUT_URL", logoutURL, procenv.Runtime)
+	// #412: the operator actions page, in every embedded mode.
+	procenv.Set("SKY_CONSOLE_ACTIONS_URL", "/_sky/console/_actions", procenv.Runtime)
 
 	// F1 — mint + publish the per-boot internal token BEFORE the sub-app inits,
 	// so its loopback fetches to /_sky/console/api/* authenticate by that token,
@@ -459,6 +461,10 @@ func mountEmbeddedConsoleFor(mux *http.ServeMux, owner any, onClaim func()) *liv
 		onClaim()
 	}
 	app := MountLiveSubAppInProcessWithGate(mux, "/_sky/console", cfg, ConsoleGate)
+	if app != nil {
+		// Every Msg a person sends the console is an audited action (#412).
+		app.userMsgHook = consoleUserMsg
+	}
 	consoleClaimMu.Lock()
 	consoleClaimApp = app
 	consoleClaimMu.Unlock()
@@ -519,10 +525,26 @@ func HandleConsoleShellJS(w http.ResponseWriter, r *http.Request) {
 // Returns true when the request may proceed; false when a response
 // (401 / 403 / 503) has been written.
 func consoleAccessAllowed(w http.ResponseWriter, r *http.Request) bool {
-	if consoleBearerAllowed(r) {
+	// The in-process console reads on behalf of a person whose Msgs are
+	// audited one by one (consoleUserMsg), so its reads write no event.
+	if consoleInternalBearer(r) {
 		return true
 	}
-	return evaluateConsoleAuth(w, r)
+	if !consoleBearerAllowed(r) && !evaluateConsoleAuth(w, r) {
+		return false
+	}
+	// A read by an operator tool (SKY_ADMIN_TOKEN) or a browser (#412).
+	sub, role := consoleIdentityOf(r)
+	if c, err := r.Cookie(consoleAuthCookieV2Name); err == nil {
+		if claims, ok := parseConsoleCookie(c.Value); ok {
+			consoleMarkActive(claims)
+		}
+	}
+	if !consoleAudit(r, "console.api.read", sub, "success", [][2]string{{"role", role}}) {
+		writeConsoleAuditUnavailable(w)
+		return false
+	}
+	return true
 }
 
 // consoleBearerAllowed reports whether the request's bearer is the console

@@ -20,23 +20,23 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 
 | metric | value |
 |---|---|
-| surfaces | 213 |
-| covered by the new corpus (>= Asserted) | 201 |
-| verdict `stronger` | 197 |
+| surfaces | 216 |
+| covered by the new corpus (>= Asserted) | 204 |
+| verdict `stronger` | 200 |
 | verdict `equal` | 16 |
 | verdict `weaker` | 0 |
-| corpus units | 176 |
-| stdlib modules (denominator) | 144 |
-| stdlib entries (denominator) | 3526 |
+| corpus units | 177 |
+| stdlib modules (denominator) | 147 |
+| stdlib entries (denominator) | 3589 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 9 | 6.3% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1107 | 31.4% |
-| symbols unreferenced under the generous rule | 990 | 28.1% |
-| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 1 | — |
+| stdlib modules imported by nothing | 9 | 6.1% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1137 | 31.7% |
+| symbols unreferenced under the generous rule | 1016 | 28.3% |
+| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 2 | — |
 
 ### Surfaces with zero new cover
 
@@ -58,7 +58,7 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 | table | entries |
 |---|---|
 | stdlib modules owned by exactly one `examples/*` | 28 |
-| stdlib modules owned by exactly one unit of any role | 19 |
+| stdlib modules owned by exactly one unit of any role | 20 |
 | sky.toml sections owned by exactly one unit | 3 |
 | **lost if `examples/` retired** — modules | **1** |
 | **lost if `examples/` retired** — config sections | **2** |
@@ -219,7 +219,10 @@ None.
 | `stdlib.Std.Ai.Train` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Analytics` | stdlib | Runs | Asserted | stronger |
 | `stdlib.Std.App` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Std.Audit` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Auth` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Std.Auth.Passkey` | stdlib | None | Falsified | stronger |
+| `stdlib.Std.Auth.Totp` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Breaker` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Bundle` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Cache` | stdlib | Asserted | Falsified | stronger |

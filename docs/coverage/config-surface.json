@@ -61,7 +61,7 @@
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:18808 (sky_toml_flag)",
+      "rust/crates/sky/src/main.rs:18812 (sky_toml_flag)",
       "rust/crates/sky/src/posture.rs:369 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
@@ -87,7 +87,7 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:18683 (sky_toml_section_key)",
+      "rust/crates/sky/src/main.rs:18687 (sky_toml_section_key)",
       "rust/crates/sky/src/posture.rs:350 (sky_toml_section_key)"
     ],
     "go.dependencies": [
@@ -113,8 +113,8 @@
     ],
     "name": [
       "rust/crates/sky/src/audit.rs:1591 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:14682 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:14802 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14686 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14806 (sky_toml_project_key)",
       "rust/crates/sky/src/posture.rs:1237 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:307 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:419 (sky_toml_project_key)"
@@ -123,14 +123,14 @@
       "rust/crates/project/src/build.rs:3404 (sky_toml_project_key)"
     ],
     "spa.tagRoutes": [
-      "rust/crates/sky/src/main.rs:7017 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:7021 (sky_toml_section_key)"
     ],
     "spa.wire": [
-      "rust/crates/sky/src/main.rs:7002 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:7006 (sky_toml_section_key)"
     ],
     "version": [
       "rust/crates/sky/src/audit.rs:1592 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:14689 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14693 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:308 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:420 (sky_toml_project_key)"
     ]
@@ -162,6 +162,7 @@
   "runtime_read_literal_sky_names": [
     "SKY_ADMIN_TOKEN",
     "SKY_APP_URL",
+    "SKY_AUDIT_PATH",
     "SKY_CONSOLE_AUTH",
     "SKY_CONSOLE_DB_PATH",
     "SKY_CONSOLE_EMBED",
@@ -171,9 +172,15 @@
     "SKY_CONSOLE_HUB_QUIET",
     "SKY_CONSOLE_HUB_RETENTION_HOURS",
     "SKY_CONSOLE_HUB_TOKEN",
+    "SKY_CONSOLE_IDLE_TIMEOUT",
     "SKY_CONSOLE_INTERNAL_TOKEN",
+    "SKY_CONSOLE_OIDC_CLIENT_ID",
+    "SKY_CONSOLE_OIDC_CLIENT_SECRET",
+    "SKY_CONSOLE_OIDC_ISSUER",
+    "SKY_CONSOLE_OPERATORS",
     "SKY_CONSOLE_TOKEN",
     "SKY_CONSOLE_TOKEN_SECRET",
+    "SKY_CONSOLE_TOTP_SECRET",
     "SKY_CONSOLE_URL",
     "SKY_DATA_DIR",
     "SKY_DEV_BANNER",
@@ -190,6 +197,7 @@
     "SKY_POSTGRES_BIN",
     "SKY_PROFILE_DIR",
     "SKY_PROFILE_TIMEOUT",
+    "SKY_PUBLIC_URL",
     "SKY_READ_ONLY_DB",
     "SKY_RT_MEMSTATS_ON_EXIT",
     "SKY_RUNTIME_MODE",
@@ -322,11 +330,11 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 211,
+    "documented_names": 218,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 21,
     "read_without_doc": 22,
-    "runtime_read_literal_sky_names": 49,
+    "runtime_read_literal_sky_names": 57,
     "runtime_read_suffixes": 86,
     "seeded_suffixes": 19,
     "seeded_without_reader": 0,

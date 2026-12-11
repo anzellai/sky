@@ -145,3 +145,4 @@ Every stdlib module not in this table is stable.
 | Module | Why it is experimental |
 |---|---|
 | `Std.Crypto.Cpace` | An implementation of an Internet-Draft (CPace, draft-irtf-cfrg-cpace-21), not an RFC, with no independent security review yet. |
+| `Std.Auth.Passkey` | WebAuthn passkeys (v0.34.0). The server half is tested with a software authenticator and the browser half with a virtual authenticator in Chromium, not yet with hardware authenticators on every platform. |

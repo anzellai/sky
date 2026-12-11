@@ -433,6 +433,8 @@ initWith rawQuery =
         -- route exist. Empty otherwise (dev-open, app auth, hub), and the
         -- header renders no "Sign out" link.
         logoutUrl = System.getenvOr "SKY_CONSOLE_LOGOUT_URL" ""
+        -- The operator actions page (#412), set by the embedded mount.
+        actionsUrl = System.getenvOr "SKY_CONSOLE_ACTIONS_URL" ""
         params = Http.parseQuery rawQuery
         param name = Maybe.withDefault "" (Dict.get name params)
         -- v0.16.4 Option B B4: when SKY_CONSOLE_HUB_DB is set the
@@ -491,6 +493,7 @@ initWith rawQuery =
             , globalQuery = param "q"
             , analytics = emptyAnalytics
             , logoutUrl = logoutUrl
+            , actionsUrl = actionsUrl
             , ai = emptyAiData
             , aiFilter =
                 { failedOnly = param "calls" == "failed"

@@ -84,7 +84,14 @@ Under a production `ENV` the Console needs a login, chosen by
 - `token`: a login form that takes `SKY_CONSOLE_TOKEN`. In production it must
   be 32 bytes or more (`openssl rand -hex 32`), as must `SKY_ADMIN_TOKEN`,
   `SKY_CONSOLE_HUB_TOKEN` and `SKY_INGEST_TOKEN`, or the process refuses to
-  start, naming the variable.
+  start, naming the variable. In production the token is followed by a
+  second factor (v0.34.0): a 6-digit code from an authenticator app for the
+  base32 secret `SKY_CONSOLE_TOTP_SECRET`. Without that secret a production
+  console refuses every token sign-in, and the page names the fix.
+- `oidc` (v0.34.0): sign in through an OpenID Connect provider. See
+  [Sky Console access, roles and audit](#sky-console-access-roles-and-audit).
+  `App.withConsoleOidc` in the code chooses it when `SKY_CONSOLE_AUTH` is
+  unset.
 - `app`: the app decides. `App.withConsoleAuth check` (or
   `Server.setConsoleAuth check` in a hand-written `Sky.Http.Server` app) reads
   the app's own session from the request and returns `Just` an identity for a
@@ -98,6 +105,75 @@ typed `Nothing` and `Err` as "allow", and a real check never ran because the
 request it was given could not be converted to `Request`. An app that set
 `SKY_CONSOLE_AUTH=app` on an earlier version had an open Console. Upgrade, or
 switch to `token` until you do.
+
+### Sky Console access, roles and audit
+
+**OpenID Connect sign-in (v0.34.0).** The console signs people in through any
+OpenID Connect provider with discovery (Google, Microsoft Entra ID, Okta,
+Auth0, Keycloak):
+
+```elm
+app
+    |> App.withConsoleOidc { issuer = "https://login.example.com", clientId = "sky-console" }
+    |> App.withConsoleOperators [ "ops@example.com" ]
+```
+
+Register the redirect URI `https://<your host>/_sky/console/_oidc/callback`
+at the provider (`SKY_PUBLIC_URL` names the host behind a proxy). A
+confidential client's secret is `SKY_CONSOLE_OIDC_CLIENT_SECRET`; a public
+client needs none. The hub, which has no code, reads
+`SKY_CONSOLE_OIDC_ISSUER`, `SKY_CONSOLE_OIDC_CLIENT_ID` and
+`SKY_CONSOLE_OPERATORS` (comma list). The flow is the authorization code
+flow with PKCE (S256), with a random state and nonce in a signed cookie that
+lives 10 minutes and works once. The console issues its cookie only after it
+checks the ID token: the signature with a key from the issuer's JWKS
+(RS256, RS384, RS512, PS256 to PS512, ES256, ES384; never `none` or an
+HMAC), the issuer exactly, the audience (and `azp` when there are several),
+the expiry and the issue time (60 s of skew), and the nonce. In production
+the issuer must be `https`. Require MFA at the provider: the console trusts
+the provider's sign-in.
+
+**Roles.** A console identity is `operator` or `read-only`. A read-only
+identity reads every tab, filter and search. An operator action needs the
+operator role, checked on the request itself:
+
+| Sign-in | Role |
+|---|---|
+| `token` (with its second factor) | operator |
+| `SKY_ADMIN_TOKEN` as a bearer, dev mode on loopback | operator |
+| `app` (`App.withConsoleAuth`) | operator when the identity's `claims` has `role` = `operator`, else read-only |
+| `oidc` | operator when the subject or the email is in `App.withConsoleOperators` (`SKY_CONSOLE_OPERATORS` when the code names none), else read-only |
+
+**Operator actions.** The header's **Actions** link opens
+`/_sky/console/_actions`: the identity, its role and the actions, each a
+form. An action is a `POST /_sky/console/_action/<name>` with a form token
+bound to the console cookie, from the same origin. A read-only identity gets
+403 and a `Denied` audit event, and the action does not run. The actions:
+
+| Action | What it does |
+|---|---|
+| `sessions.revokeAll` | ends every console cookie issued before now on this replica (yours too) |
+| `ai.train.cancel` | cancels a `Std.Ai.Train` run (field `run`) |
+
+**An audit event for every action.** Every console action writes a
+`Std.Audit` event (`docs/security/audit-log.md`): `console.signIn` (with
+the method, and `Denied` with the reason for a refused one),
+`console.signOut`, `console.sessionEnded`, `console.view` for every page
+view (with the query), `console.<Msg>` for every Msg a person sends the
+console (`console.SelectTab`, `console.GlobalQuery`, with the arguments),
+`console.api.read` for every API read by a browser or an operator tool, and
+`console.action.<name>` for every operator action, allowed or denied. The
+console's own loopback reads write no event: they read on behalf of the
+person whose Msgs are recorded. The events go to the log `Audit.install`
+names, else to `.sky/audit/audit.jsonl` (`SKY_AUDIT_PATH`). A sign-in, a
+page view or an operator action whose event cannot be written does not go
+ahead (503).
+
+**Idle timeout.** A console session with no page view, Msg or API read for
+15 minutes ends, and the next request signs in again (PCI DSS 8.2.8).
+`SKY_CONSOLE_IDLE_TIMEOUT` (whole minutes) may only shorten it. The
+activity is kept per replica: a replica that has not seen the session counts
+from the sign-in, so it fails closed.
 
 ### Where the Console's numbers come from
 
@@ -194,7 +270,8 @@ missed everything older.
 | Outcome chips (All, Failed) | AI, recent model calls | shows every call, or only the failed ones, and puts `calls=failed` in the URL | `AiShowFailed` | `calls=failed` on `/ai` |
 | Slot chip (`slot <name>`), All slots | AI, slots | shows only that slot's calls (the slots stay listed), puts `slot=` in the URL; All slots clears it | `AiPickSlot` | `slot=` on `/ai` |
 | Eval run row (`eval <suite>`) | AI, eval runs | opens the run's cases (each verdict and reason) and its gate failures, puts `eval=<digest>` in the URL; a second click closes them | `AiOpenEval` | none (the run is already read) |
-| Sign out | header, token mode only | ends the console session (`/_sky/console/_logout`) and shows the sign-in form | link | |
+| Sign out | header, token and OIDC modes | ends the console session (`/_sky/console/_logout`) and shows the sign-in form (OIDC: a signed-out page) | link | |
+| Actions | header, embedded console | opens the operator actions page (`/_sky/console/_actions`), which shows the identity and its role | link | |
 
 A failed read shows a red "Telemetry read failed: …" bar under the header; the
 next good answer from the same read clears it. Every list has an empty state
