@@ -2901,8 +2901,13 @@ func authVerifyTokenChecked(secret any, token any, checks jwtStrictChecks, site 
 func Auth_register(db any, email any, password any) any {
 	capDb, capEmail, capPw := db, email, password
 	return func() any {
-		return WithAuthSpan("register", func() any {
-			return authRegisterBody(capDb, capEmail, capPw)
+		return authAudited(capDb, "auth.register", func() any {
+			return WithAuthSpan("register", func() any {
+				return authRegisterBody(capDb, capEmail, capPw)
+			})
+		}, func(res any) auditFields {
+			_, id, _ := anyResultView(res)
+			return auditFields{actor: AsString(capEmail), target: authUserTarget(id), outcome: auditOutcomeOf(res)}
 		})
 	}
 }
@@ -3152,7 +3157,7 @@ func authTooManyAttempts(lim authLimits) any {
 // Auth.login : Db -> String -> Secret -> Task Error Int
 // Returns the user id on success. Applies the per-email ceiling only.
 func Auth_login(db any, email any, password any) any {
-	return authLoginTask(db, email, password, "", 0, 0)
+	return authLoginTask(db, email, password, "", "", 0, 0)
 }
 
 // AuthK_loginWith backs Auth.loginWith (the LoginOptions builder): the
@@ -3160,7 +3165,7 @@ func Auth_login(db any, email any, password any) any {
 // mean "not set in code".
 func AuthK_loginWith(db any, email any, password any, clientIp any, attempts any, windowSeconds any) any {
 	ip, _ := clientIp.(string)
-	return authLoginTask(db, email, password, authClientKey(ip), AsInt(attempts), AsInt(windowSeconds))
+	return authLoginTask(db, email, password, authClientKey(ip), ip, AsInt(attempts), AsInt(windowSeconds))
 }
 
 // authClientKey turns a client address into the key the limits count. It is
@@ -3168,9 +3173,21 @@ func AuthK_loginWith(db any, email any, password any, clientIp any, attempts any
 // an IPv6 address counts by its /64.
 func authClientKey(addr string) string { return clientBucketKey(addr) }
 
-func authLoginTask(db, email, password any, ip string, attempts, windowSeconds int) any {
+func authLoginTask(db, email, password any, ip, rawIP string, attempts, windowSeconds int) any {
 	capDb, capEmail, capPw := db, email, password
 	return func() any {
+		return authAudited(capDb, "auth.signIn", func() any {
+			return authLoginBody(capDb, capEmail, capPw, ip, attempts, windowSeconds)
+		}, func(res any) auditFields {
+			_, id, _ := anyResultView(res)
+			return auditFields{actor: fmt.Sprintf("%v", stackShallow(capEmail)), target: authUserTarget(id),
+				outcome: auditOutcomeOf(res), source: rawIP}
+		})
+	}
+}
+
+func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSeconds int) any {
+	{
 		return WithAuthSpan("login", func() any {
 			StackGuard()
 			d, ok := capDb.(*SkyDb)
@@ -3249,13 +3266,16 @@ func authRehash(d *SkyDb, id int, pw string) {
 // ("source int cannot be cast to target struct {}") at the Task boundary.
 func Auth_setRole(db any, userId any, role any) any {
 	capDb, capUid, capRole := db, userId, role
+	roleText := fmt.Sprintf("%v", stackShallow(capRole))
 	return func() any {
-		res := AnyTaskRun(Db_updateById(capDb, "users", capUid, map[string]any{"role": fmt.Sprintf("%v", stackShallow(capRole))}))
-		r, ok := res.(SkyResult[any, any])
-		if !ok || r.Tag != 0 {
-			return res
-		}
-		return Ok[any, any](struct{}{})
+		return authAudited(capDb, "auth.roleChange", func() any {
+			res := AnyTaskRun(Db_updateById(capDb, "users", capUid, map[string]any{"role": roleText}))
+			r, ok := res.(SkyResult[any, any])
+			if !ok || r.Tag != 0 {
+				return res
+			}
+			return Ok[any, any](struct{}{})
+		}, authAccountChange(capUid, [][2]string{{"role", roleText}}))
 	}
 }
 

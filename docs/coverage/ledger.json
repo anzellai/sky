@@ -1152,13 +1152,13 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3526,
-    "stdlib_modules": 144,
+    "stdlib_entries": 3554,
+    "stdlib_modules": 145,
     "surfaces_covered": 201,
-    "surfaces_covered_pct": 94.4,
-    "surfaces_equal": 16,
+    "surfaces_covered_pct": 93.9,
+    "surfaces_equal": 17,
     "surfaces_stronger": 197,
-    "surfaces_total": 213,
+    "surfaces_total": 214,
     "surfaces_weaker": 0,
     "units_by_role": {
       "Conformance": 1,
@@ -13200,6 +13200,22 @@
     {
       "category": "stdlib",
       "cover_new": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "cover_today": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "description": "the Std.Audit public API",
+      "id": "stdlib.Std.Audit",
+      "verdict": "equal"
+    },
+    {
+      "category": "stdlib",
+      "cover_new": {
         "class": "Falsified",
         "evidence": [
           {
@@ -21183,11 +21199,12 @@
   "surfaces_weaker": [],
   "uncovered": {
     "modules_imported_by_nothing": {
-      "count": 9,
+      "count": 10,
       "modules": [
         "Sky.Core.Basics",
         "Sky.Core.Io",
         "Sky.Core.Path",
+        "Std.Audit",
         "Std.Cli",
         "Std.Db.Migrate",
         "Std.Db.Table",
@@ -21195,7 +21212,7 @@
         "Std.Tui",
         "Std.Webview"
       ],
-      "pct_of_denominator": 6.3
+      "pct_of_denominator": 6.9
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
@@ -21205,13 +21222,14 @@
       ]
     },
     "surfaces_with_zero_new_cover": {
-      "count": 10,
+      "count": 11,
       "surfaces": [
         "cli.console",
         "cli.console-serve",
         "cli.spa-partition",
         "cli.upgrade-claude",
         "stdlib.Sky.Core.Io",
+        "stdlib.Std.Audit",
         "stdlib.Std.Cli",
         "stdlib.Std.Db.Table",
         "stdlib.Std.Hsts",
@@ -21222,7 +21240,7 @@
     "symbols_unreferenced_generous": {
       "by_module": {
         "Sky.Config": {
-          "count": 20,
+          "count": 23,
           "symbols": [
             "Capacity",
             "JobStore",
@@ -21231,10 +21249,13 @@
             "Telemetry",
             "TelemetryClientIp",
             "TelemetryUrl",
+            "Tls",
             "withCsrf",
+            "withDatabaseTls",
             "withJobs",
             "withLiveBroker",
             "withLog",
+            "withRedisTls",
             "withTelemetry",
             "withTelemetryAggregationWindow",
             "withTelemetryClientIp",
@@ -21871,14 +21892,44 @@
             "withTrustedProxyHops"
           ]
         },
+        "Std.Audit": {
+          "count": 24,
+          "symbols": [
+            "Config",
+            "Event",
+            "Log",
+            "Outcome",
+            "Pressure",
+            "Sink",
+            "Verification",
+            "config",
+            "event",
+            "install",
+            "isBackpressure",
+            "jsonLines",
+            "open",
+            "record",
+            "store",
+            "verify",
+            "withDefaultPressure",
+            "withDetail",
+            "withKey",
+            "withPressure",
+            "withQueue",
+            "withRequestId",
+            "withSink",
+            "withSource"
+          ]
+        },
         "Std.Auth": {
-          "count": 6,
+          "count": 7,
           "symbols": [
             "LoginOptions",
             "PasswordHasher",
             "fromClient",
             "loginOptions",
             "loginWith",
+            "signOut",
             "withAttemptLimit"
           ]
         },
@@ -22797,13 +22848,13 @@
           ]
         }
       },
-      "count": 990,
-      "pct_of_denominator": 28.1
+      "count": 1018,
+      "pct_of_denominator": 28.6
     },
     "symbols_unreferenced_strict": {
       "by_module": {
         "Sky.Config": {
-          "count": 22,
+          "count": 25,
           "symbols": [
             "Capacity",
             "Database",
@@ -22814,10 +22865,13 @@
             "Telemetry",
             "TelemetryClientIp",
             "TelemetryUrl",
+            "Tls",
             "withCsrf",
+            "withDatabaseTls",
             "withJobs",
             "withLiveBroker",
             "withLog",
+            "withRedisTls",
             "withTelemetry",
             "withTelemetryAggregationWindow",
             "withTelemetryClientIp",
@@ -23504,14 +23558,44 @@
             "withTrustedProxyHops"
           ]
         },
+        "Std.Audit": {
+          "count": 24,
+          "symbols": [
+            "Config",
+            "Event",
+            "Log",
+            "Outcome",
+            "Pressure",
+            "Sink",
+            "Verification",
+            "config",
+            "event",
+            "install",
+            "isBackpressure",
+            "jsonLines",
+            "open",
+            "record",
+            "store",
+            "verify",
+            "withDefaultPressure",
+            "withDetail",
+            "withKey",
+            "withPressure",
+            "withQueue",
+            "withRequestId",
+            "withSink",
+            "withSource"
+          ]
+        },
         "Std.Auth": {
-          "count": 6,
+          "count": 7,
           "symbols": [
             "LoginOptions",
             "PasswordHasher",
             "fromClient",
             "loginOptions",
             "loginWith",
+            "signOut",
             "withAttemptLimit"
           ]
         },
@@ -24520,8 +24604,8 @@
           ]
         }
       },
-      "count": 1107,
-      "pct_of_denominator": 31.4
+      "count": 1135,
+      "pct_of_denominator": 31.9
     }
   },
   "units": [

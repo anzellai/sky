@@ -20,22 +20,22 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 
 | metric | value |
 |---|---|
-| surfaces | 213 |
+| surfaces | 214 |
 | covered by the new corpus (>= Asserted) | 201 |
 | verdict `stronger` | 197 |
-| verdict `equal` | 16 |
+| verdict `equal` | 17 |
 | verdict `weaker` | 0 |
 | corpus units | 176 |
-| stdlib modules (denominator) | 144 |
-| stdlib entries (denominator) | 3526 |
+| stdlib modules (denominator) | 145 |
+| stdlib entries (denominator) | 3554 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 9 | 6.3% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1107 | 31.4% |
-| symbols unreferenced under the generous rule | 990 | 28.1% |
+| stdlib modules imported by nothing | 10 | 6.9% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1135 | 31.9% |
+| symbols unreferenced under the generous rule | 1018 | 28.6% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 1 | — |
 
 ### Surfaces with zero new cover
@@ -45,6 +45,7 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 - `cli.spa-partition`
 - `cli.upgrade-claude`
 - `stdlib.Sky.Core.Io`
+- `stdlib.Std.Audit`
 - `stdlib.Std.Cli`
 - `stdlib.Std.Db.Table`
 - `stdlib.Std.Hsts`
@@ -219,6 +220,7 @@ None.
 | `stdlib.Std.Ai.Train` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Analytics` | stdlib | Runs | Asserted | stronger |
 | `stdlib.Std.App` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Std.Audit` | stdlib | None | None | equal |
 | `stdlib.Std.Auth` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Breaker` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Bundle` | stdlib | Asserted | Falsified | stronger |

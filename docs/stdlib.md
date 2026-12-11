@@ -3534,6 +3534,18 @@ session store and ends with the session. Errors are in the domain `"session"`:
 the model, a `Msg` or a topic is `[E2020]`. See
 [skyspa/session-state.md](skyspa/session-state.md) and `sky doc Std.Session`.
 
+### `Std.Audit` — typed, tamper-evident audit events (v0.34.0)
+
+`Audit.record log event` writes one audit event (actor, action, target,
+outcome, source, request id, detail; the runtime sets the time) to every
+sink of a log and returns when all of them have it. `Audit.store db` is the
+hash-chained table `sky_audit_events`, `Audit.jsonLines path` a synced JSON
+Lines file. `Audit.verify sink` checks the chain. A full queue fails the
+record after `FailAfter ms`, or waits (`Wait`), so an action never goes
+ahead without its event. `Audit.install log` sends the events of Std.Auth
+and the Sky Console to the same log. See
+[security/audit-log.md](security/audit-log.md) and `sky doc Std.Audit`.
+
 ### `Std.Breaker` — a circuit breaker for calls to another service (v0.30.0)
 
 A breaker counts the failures of the calls it wraps. When `failures` of them

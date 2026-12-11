@@ -940,6 +940,7 @@ func evaluateAppMode(w http.ResponseWriter, r *http.Request, st *consoleAuthStat
 			revokeConsoleCookie(claims)
 			writeConsoleAuthDenied(w, "consoleAuth callback no longer admits this session; sign in to the app again")
 			recordConsoleAuthEvent(r, "revoked", claims.subject)
+			consoleAudit(r, "console.sessionEnded", claims.subject, "denied", [][2]string{{"method", "app"}})
 			return false
 		}
 	}
@@ -950,6 +951,11 @@ func evaluateAppMode(w http.ResponseWriter, r *http.Request, st *consoleAuthStat
 	if !ok {
 		writeConsoleAuthDenied(w, "consoleAuth callback returned Nothing")
 		recordConsoleAuthEvent(r, "denied", "")
+		consoleAudit(r, "console.signIn", "", "denied", [][2]string{{"method", "app"}})
+		return false
+	}
+	if !consoleAudit(r, "console.signIn", identity.Subject, "success", [][2]string{{"method", "app"}}) {
+		writeConsoleAuditUnavailable(w)
 		return false
 	}
 	// Mint a cookie so the next requests inside the re-check window skip
@@ -1163,6 +1169,39 @@ func writeConsoleAuthDenied(w http.ResponseWriter, hint string) {
 	_, _ = io.WriteString(w, body)
 }
 
+// consoleAudit writes one Std.Audit event for a console action (#410,
+// #412): to the installed audit log, else to the JSON Lines file
+// .sky/audit/audit.jsonl (SKY_AUDIT_PATH). It reports whether the event was
+// written; a caller that grants something (a session, an operator action)
+// does not go ahead when it was not.
+func consoleAudit(r *http.Request, action, subject, outcome string, detail [][2]string) bool {
+	StackGuard()
+	actor := subject
+	if strings.TrimSpace(actor) == "" {
+		actor = "anonymous"
+	}
+	ev, e := newAuditEvent(actor, action, consoleAuditPath(r), outcome, clientIPOf(r),
+		RequestIDFromContext(r.Context()), detail)
+	if e == nil {
+		e = auditLogFor(nil).record(ev)
+	}
+	if e != nil {
+		logStructured("error", "console.audit", "event", "console.audit.failed", "action", action,
+			"error", fmt.Sprintf("%v", stackShallow(e)))
+		return false
+	}
+	return true
+}
+
+// writeConsoleAuditUnavailable answers a request whose audit event could not
+// be written: the action does not go ahead.
+func writeConsoleAuditUnavailable(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = io.WriteString(w, "Sky Console: the audit event for this action could not be written, so the action did not run. See the server log.\n")
+}
+
 // recordConsoleAuthEvent emits a structured warn / info log so the
 // audit trail captures every callback verdict.
 func recordConsoleAuthEvent(r *http.Request, verdict, subject string) {
@@ -1230,10 +1269,15 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 	}
 	if expected == "" || !safeStringEqual(supplied, expected) {
 		recordConsoleAuthEvent(r, "denied", "")
+		consoleAudit(r, "console.signIn", "", "denied", [][2]string{{"method", "token"}})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(renderConsoleLoginPage(st.mode, consoleLoginDest(r.PostForm.Get("redirect")))))
+		return
+	}
+	if !consoleAudit(r, "console.signIn", "token-auth", "success", [][2]string{{"method", "token"}}) {
+		writeConsoleAuditUnavailable(w)
 		return
 	}
 	setConsoleV2Cookie(w, st.signKey, "token-auth")
@@ -1429,6 +1473,7 @@ func mountConsoleAuthRoutes(mux *http.ServeMux) {
 		if c, err := r.Cookie(consoleAuthCookieV2Name); err == nil {
 			if claims, ok := verifyConsoleCookie(loadConsoleAuthState().signKey, c.Value); ok {
 				revokeConsoleCookie(claims)
+				consoleAudit(r, "console.signOut", claims.subject, "success", nil)
 			}
 		}
 		clearConsoleV2Cookie(w)

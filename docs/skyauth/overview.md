@@ -664,6 +664,26 @@ replica, no code builder sets one, and **`SKY_LIVE_REVOCATION_CACHE_TTL`** may
 only lower the window, so a positive value is logged once and ignored. A same-replica `revokeUser` / `disableUser`
 invalidates that user's cache entry immediately regardless of the TTL.
 
+## Audit events (v0.34.0)
+
+Every sign-in, sign-out and account change writes a `Std.Audit` event, so
+the app has an audit trail with no extra code:
+
+| Call | Action | Outcome |
+|---|---|---|
+| `Auth.login`, `Auth.loginWith` | `auth.signIn` | `Success`, or `Denied` for a wrong password, an unknown email, a locked account and too many attempts |
+| `Auth.signOut db userId` | `auth.signOut` | `Success` |
+| `Auth.register` | `auth.register` | `Success`, or `Failure` (the email is taken) |
+| `Auth.setRole`, `revokeUser`, `disableUser`, `enableUser` | `auth.roleChange`, `auth.revoke`, `auth.disable`, `auth.enable` | the result of the change |
+
+The events go to the log `Audit.install` names, else to the hash-chained
+table `sky_audit_events` in the same database. The action takes its place in
+the audit queue before it runs: a full queue refuses the sign-in or the
+change with `"audit"` / `"Backpressure"`, and a sign-in returns the user id
+only after its event is written. `Auth.signOut` only writes the event: end
+the session as the table above shows. See
+[security/audit-log.md](../security/audit-log.md).
+
 ## See also
 
 - [`examples/12-skyvote`](../../examples/12-skyvote/) — full Sky.Live voting app with email + password auth

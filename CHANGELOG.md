@@ -34,6 +34,26 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   may only make the policy stricter. Tests run a real TLS PostgreSQL and a TLS
   Redis with a throwaway CA. See `docs/migration/v0.34.md`.
 
+### Added
+
+- **`Std.Audit`: typed, tamper-evident audit events (#410).** An event has
+  an actor, an action, a target, an outcome (`Success`, `Failure`,
+  `Denied`), a source, a request id and detail, and the runtime sets its
+  time. `Audit.record log event` writes it to every sink of the log:
+  `Audit.store db` (the hash-chained table `sky_audit_events`, SQLite or
+  PostgreSQL, one chain across replicas) and `Audit.jsonLines path` (synced
+  before it counts). Each sink is a hash chain (HMAC-SHA256 with
+  `Audit.withKey`), and `Audit.verify sink` returns `Intact count head` or
+  `Broken seq reason`. Events are never sampled and never dropped: a full
+  queue fails the record, and so the action, after `FailAfter ms` (default
+  2000) or waits (`Wait`), per action (`Audit.withPressure "payment.*"`).
+  Std.Auth (sign-in, the new `Auth.signOut`, register, role and account
+  changes) and the Sky Console (sign-in, sign-out) write events too, to the
+  log `Audit.install` names. Tests: a changed, removed or reordered event is
+  found on SQLite, PostgreSQL and in a file; a load test with 32 writers
+  against a slow sink and a queue of 4 loses no event. See
+  `docs/security/audit-log.md`.
+
 ### Fixed
 
 - **`sky lsp` picks up a library's changed exports without a restart

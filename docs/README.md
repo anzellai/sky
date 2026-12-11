@@ -66,7 +66,8 @@ database, and XML through `Codec.toXml` / `Codec.fromXml`); `Std.Csv`,
 lossless WebP, decode limits), `Std.Image.Canvas` (draw shapes, text and pasted
 images on the server, v0.29.0) and `Std.Qr`.
 
-**Security and money.** `Std.Auth`; `Std.Csp` (the Content-Security-Policy
+**Security and money.** `Std.Auth`; `Std.Audit` (typed, hash-chained audit
+events, v0.34.0, see [security/audit-log.md](security/audit-log.md)); `Std.Csp` (the Content-Security-Policy
 for `App.withCsp`) and `Std.Hsts` (the Strict-Transport-Security header for
 `App.withHsts`), v0.33.0; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
 `Std.Crypto.Kx.Hybrid` (the post-quantum hybrid X-Wing KEM, v0.33.0, see
@@ -124,6 +125,8 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   `Std.App` and the diagrams.
 * [`security/soundness.md`](security/soundness.md): every place a well-typed
   program can still fail at run time, its class, its guard and its gate.
+* [`security/audit-log.md`](security/audit-log.md): `Std.Audit`, the
+  tamper-evident audit trail, its sinks, the chain check and back-pressure.
 * [`security/README.md`](security/README.md): the threat model, every
   security default with its builder, the cryptography, and how to verify a
   release (`gh attestation verify`, `sky audit`). [`security/`](security/)

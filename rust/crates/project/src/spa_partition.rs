@@ -211,6 +211,9 @@ const EFFECT_KERNELS: &[&str] = &[
     // client. Exempt from the authorisation gate (spa_trust UNGUARDED_EFFECTS):
     // the state is the caller's own session.
     "Session",
+    // v0.34.0 Std.Audit (#410): an audit log writes to the server's database
+    // or a file on the server, and its queue is per process. Server only.
+    "Audit",
 ];
 
 /// **KNOWN-PURE** kernel pseudo-modules — pure computation / pure TEA plumbing
@@ -9394,6 +9397,9 @@ mod tests {
             ("Watch", "next"),
             ("Watch", "changes"),
             ("Watch", "close"),
+            ("Audit", "record"),
+            ("Audit", "newLog"),
+            ("Audit", "verifyStore"),
             ("Process", "run"),
             ("File", "stat"),
             ("File", "lstat"),

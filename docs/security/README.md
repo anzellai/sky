@@ -194,6 +194,17 @@ is ignored and logged).
 | `Jwt.decode` | `Jwt.decodeWith { requireExpiry, audience, issuer, leeway }` | none | header `alg` must match, integer `exp` required, no leeway (`decodeWith` allows 0 to 300 s) |
 | `Middleware.withBasicAuth` compare | none | none | constant time over SHA-256 digests |
 
+### Audit trail
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Where audit events go | `Audit.config sink \|> Audit.withSink …`, then `Audit.install log` | `SKY_AUDIT_PATH` (the console's default file only) | Std.Auth: the table `sky_audit_events` in its own database. The Sky Console: `.sky/audit/audit.jsonl` |
+| Chain hash | `Audit.withKey secret` (32 bytes or more) | none | SHA-256 |
+| A full audit queue | `Audit.withPressure action (FailAfter ms \| Wait)`, `Audit.withDefaultPressure`, `Audit.withQueue n` | none | 1024 events. `FailAfter 2000`: the action fails with `"audit"` / `"Backpressure"`, the event is never dropped |
+| Sampling | none | none | never: every event is written, or the action gets an `Err` |
+
+See [audit-log.md](audit-log.md).
+
 ### Language and runtime
 
 | Setting | Builder | Env fallback | Default |
