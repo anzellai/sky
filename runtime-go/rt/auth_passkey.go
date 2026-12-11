@@ -183,8 +183,12 @@ func passkeyStoreChallenge(d *SkyDb, uid, kind string, s *webauthn.SessionData) 
 		return "", err
 	}
 	now := totpNow()
-	// Expired ceremonies are removed as new ones begin.
-	_, _ = d.conn.Exec(fmt.Sprintf("DELETE FROM sky_auth_webauthn_challenges WHERE expires_at < %s", d.placeholder(1)), now.Unix())
+	// Expired ceremonies are removed as new ones begin. A failed sweep does
+	// not stop this ceremony (an expired row is refused when taken), but it
+	// is logged: a table that never sweeps grows without bound.
+	if _, err := d.conn.Exec(fmt.Sprintf("DELETE FROM sky_auth_webauthn_challenges WHERE expires_at < %s", d.placeholder(1)), now.Unix()); err != nil {
+		logStructured("warn", "auth.passkey-challenge-sweep-failed", "error", err.Error())
+	}
 	_, err = d.conn.Exec(fmt.Sprintf("INSERT INTO sky_auth_webauthn_challenges (id, user_id, kind, data, expires_at) VALUES (%s, %s, %s, %s, %s)", // #nosec G201 -- dialect placeholders only
 		d.placeholder(1), d.placeholder(2), d.placeholder(3), d.placeholder(4), d.placeholder(5)),
 		id, uid, kind, string(data), now.Add(passkeyChallengeTTL).Unix())
