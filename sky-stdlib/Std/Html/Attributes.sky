@@ -1,4 +1,5 @@
 -- | Std.Html.Attributes — the typed attribute surface for Std.Html (Layer 3 Sky source).
+-- @stability stable
 module Std.Html.Attributes exposing (..)
 
 -- | Std.Html.Attributes — the typed attribute surface for Std.Html.

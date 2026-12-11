@@ -34,6 +34,7 @@
 -- --         T.update conn products "id" p.id p
 -- --         T.delete conn products "id" p.id
 -- ```
+-- @stability stable
 module Std.Db.Table exposing
     ( Table
     , table

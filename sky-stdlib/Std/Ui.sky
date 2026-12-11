@@ -13,6 +13,7 @@
 -- with sensitive inputs (passwords, API keys) MUST use `Ui.form`
 -- with `onSubmit DoSignIn`, not `onInput` per keystroke — see the
 -- password-pattern docs in the Sky.Live overview.
+-- @stability stable
 module Std.Ui exposing
     ( Element(..)
     , Attribute(..)

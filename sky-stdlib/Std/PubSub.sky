@@ -54,6 +54,7 @@
 -- stream unchanged. The string API (`publish`, `Cmd.publish`,
 -- `Sub.subscribeTopic`) still takes a literal topic or a top-level `String`
 -- constant. A topic computed at run time is `[E2019]`: use a family.
+-- @stability stable
 module Std.PubSub exposing
     ( publish
     , publishNoEcho

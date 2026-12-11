@@ -25,6 +25,7 @@
 -- bit users most often).  Non-zero-arg helpers like `Random.int`,
 -- `Crypto.randomToken`, `System.exit`, `Process.run` are NOT
 -- candidates — their argument list carries semantic information.
+-- @stability stable
 module Sky.Core.Pure exposing
     ( uuidV4
     , uuidV7

@@ -36,6 +36,7 @@
 -- (MinIO, a fake GCS server), and `withToken` / `withAwsKeys` give it
 -- credentials for that case. Under `sky test` in test mode every request is
 -- answered by a fixture under `tests/mocks/`.
+-- @stability stable
 module Std.Ai.Store exposing
     ( Store
     , Blob

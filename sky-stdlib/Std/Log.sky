@@ -4,6 +4,7 @@
 -- stdout/stderr is the effectful step.  Pair the `*With` variants
 -- with a `[key, value, key, value, …]` list for structured output
 -- (JSON when `SKY_LOG_FORMAT=json`, plain text otherwise).
+-- @stability stable
 module Std.Log exposing
     ( println
     , debug

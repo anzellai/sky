@@ -8,6 +8,7 @@
 --
 -- All row results come back as `Dict String String` — read
 -- typed values via `getInt` / `getBool` / `getField`.
+-- @stability stable
 module Std.Db exposing
     ( open
     , connect

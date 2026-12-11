@@ -15,6 +15,7 @@
 -- `"TooLarge"`. `gunzipWith { maxBytes = n }` names another limit.
 --
 -- v0.15.47.
+-- @stability stable
 module Std.Compression exposing (gzip, gunzip, gunzipWith, zstdCompress, zstdDecompress)
 
 import Sky.Ffi as Ffi

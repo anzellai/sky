@@ -28,6 +28,7 @@
 -- / `recentEvents`), shown in the Sky Console's Analytics tab. Not yet
 -- shipped: per-sink Pii clearance and first-class provider wrappers — see
 -- docs/rfcs/std-analytics.md. PII stays redacted across every sink.
+-- @stability stable
 module Std.Analytics exposing
     ( Event
     , EventProp

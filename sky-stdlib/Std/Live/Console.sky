@@ -1,5 +1,6 @@
 -- | Std.Live.Console — the identity an app's console check returns, for
 -- `SKY_CONSOLE_AUTH=app` (see `Std.App.withConsoleAuth`).
+-- @stability stable
 module Std.Live.Console exposing (Identity, defaultIdentity, withEmail, withClaim, withClaims)
 
 -- With `SKY_CONSOLE_AUTH=app`, the app's own check decides who opens the

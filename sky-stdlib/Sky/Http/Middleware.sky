@@ -13,6 +13,7 @@
 --
 --     myAuthed : Handler -> Handler
 --     myAuthed = Mw.withBasicAuth "user" (Secret.fromEnv "ADMIN_PASSWORD")
+-- @stability stable
 module Sky.Http.Middleware exposing (withCors, withLogging, withBasicAuth, withRateLimit, withCsrf)
 
 import Sky.Ffi as Ffi

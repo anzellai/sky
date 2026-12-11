@@ -6,6 +6,7 @@
 -- N` (auto-fill) is too coarse — sidebar layouts (`[fr 1, px 200,
 -- fr 1]`), content-aware columns (`[auto, fr 1]`), responsive card
 -- grids (`[repeatAutoFit (minmax (px 240) (fr 1))]`).
+-- @stability stable
 module Std.Ui.Grid exposing
     ( Track
     , fr

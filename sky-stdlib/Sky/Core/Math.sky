@@ -3,6 +3,7 @@
 -- Every function aliased to its runtime kernel via Stage 4
 -- `Ffi.kernel`.  See `sky-stdlib/Sky/Core/String.sky` for the
 -- migration pattern.
+-- @stability stable
 module Sky.Core.Math exposing
     ( abs
     , min

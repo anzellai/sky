@@ -24,6 +24,7 @@
 --             |> Live.withHead headFor
 --         )
 -- ```
+-- @stability stable
 module Std.Live exposing
     ( AppConfig
     , Route

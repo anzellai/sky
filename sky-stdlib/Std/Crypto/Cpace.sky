@@ -37,6 +37,7 @@
 -- it through `Std.Crypto.Kdf` before you use it (the draft recommends it).
 -- The `Pending` value holds the secret scalar: it redacts itself, is never
 -- saved to a session store, and can be finished once.
+-- @stability experimental
 module Std.Crypto.Cpace exposing (Pending, start, respond, finish, messageData)
 
 import Sky.Ffi as Ffi

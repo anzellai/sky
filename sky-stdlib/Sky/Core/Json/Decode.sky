@@ -3,6 +3,7 @@
 -- A `Decoder a` describes how to extract a value of type `a` from
 -- a JSON string.  Compose with `field` / `at` / `index` / `map` /
 -- `andThen`; run via `decodeString`.
+-- @stability stable
 module Sky.Core.Json.Decode exposing
     ( Decoder
     , string

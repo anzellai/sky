@@ -56,6 +56,7 @@
 -- the source's codec, and a stored value that does not read as its column's
 -- kind is an `Err` naming the table and the column, never `Nothing` (see
 -- `valueKindError` below and "Value kinds" in docs/skydb/overview.md).
+-- @stability stable
 module Std.Db.Store exposing
     ( Store
     , fromCodec

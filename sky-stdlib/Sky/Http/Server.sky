@@ -8,6 +8,7 @@
 -- dispatcher — so `sky doc Server.get` returns the real type, LSP
 -- hover surfaces `String -> (Request -> Task Error Response) ->
 -- Route`, and consumers can annotate their handlers exactly.
+-- @stability stable
 module Sky.Http.Server exposing
     ( Request
     , Response

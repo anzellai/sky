@@ -39,6 +39,7 @@
 -- stays accepted (it now also decodes correctly — see the kind tag
 -- above), while a call site that instantiates its `k` to a composite
 -- is rejected at that call site. See `docs/KNOWN_LIMITATIONS.md`.
+-- @stability stable
 module Sky.Core.Dict exposing
     ( empty
     , isEmpty

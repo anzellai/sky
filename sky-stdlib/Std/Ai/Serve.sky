@@ -46,6 +46,7 @@
 -- the service and waits until it is ready; `teardown` deletes it. `sky ai
 -- serve --image`, `sky ai deploy` and `sky ai teardown` run them. See
 -- `docs/ai/serve.md` and `docs/ai/deploy-gcp.md`.
+-- @stability stable
 module Std.Ai.Serve exposing
     ( Engine(..)
     , Tier

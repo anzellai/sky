@@ -44,6 +44,7 @@
 -- itself in every print, log and JSON path, and its bytes leave only as a
 -- `Secret`. `keypair` and `encapsulate` are `Task`s (they draw randomness);
 -- the rest is pure.
+-- @stability stable
 module Std.Crypto.Kx.Hybrid exposing
     ( SecretKey
     , PublicKey

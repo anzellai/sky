@@ -26,6 +26,7 @@
 -- all); a loop of `slice i (i + 1)` is O(n) per call except on the one
 -- large string the runtime's index cache holds
 -- (`runtime-go/rt/string_fast.go` states its limits).
+-- @stability stable
 module Sky.Core.String exposing
     ( fromInt
     , fromFloat

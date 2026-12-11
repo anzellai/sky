@@ -21,6 +21,7 @@
 --
 -- declared-gaps: not-yet: footnotes, math, mermaid, hard-line-break
 -- declared-gaps: by-design: raw-html
+-- @stability stable
 module Std.Markdown exposing (render, renderInline)
 
 -- Std.Markdown — render markdown source to Std.Ui Element trees.

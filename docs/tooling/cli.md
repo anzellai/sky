@@ -718,6 +718,14 @@ sky doc --serve --port 8081      # custom port
 sky doc --tui                    # interactive terminal doc browser (Sky.Tui)
 ```
 
+A stdlib module's page prints its stability tier under its name: `stable`
+(the semver policy covers it) or `EXPERIMENTAL` (it can change in any release).
+`sky doc --list` lists the experimental modules in their own group, and a
+build of an app that imports an experimental module prints a one-line note at
+the import. The tier is
+the `-- @stability` line above the module's `module` header
+([`docs/policy/stability.md`](../policy/stability.md)).
+
 `--serve` and `--tui` are mutually exclusive — `--serve` runs the
 Sky.Http.Server bundle; `--tui` runs the Sky.Tui bundle. Both
 consume the same on-disk catalogue rendered to `.skycache/doc-out/`

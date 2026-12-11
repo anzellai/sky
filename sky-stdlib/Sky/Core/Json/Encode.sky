@@ -2,6 +2,7 @@
 --
 -- Builds a `Value` (opaque JSON tree) one piece at a time.  Call
 -- `encode indent value` at the end to serialise to a `String`.
+-- @stability stable
 module Sky.Core.Json.Encode exposing
     ( string
     , int

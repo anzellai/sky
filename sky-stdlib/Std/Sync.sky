@@ -20,6 +20,7 @@
 -- restart, it is not shared between replicas, and it cannot be stored in a
 -- Sky.Live model (the session store cannot save it). Two values are equal
 -- only when they are the same `Ref` / `Mutex` / `Queue`.
+-- @stability stable
 module Std.Sync exposing
     ( Ref
     , newRef

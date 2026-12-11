@@ -3,6 +3,7 @@
 -- Encoders return plain `String` (the operation can't fail on
 -- well-formed UTF-8 input).  Decoders return `Result Error String`
 -- because malformed input is recoverable at the user level.
+-- @stability stable
 module Sky.Core.Encoding exposing
     ( base64Encode
     , base64Decode

@@ -185,6 +185,16 @@ signature, result included; an integer out of range across the boundary is an
 `Err`; and a Sky value where Go wants an interface is `[E2013]`. See
 `docs/ffi/boundary-philosophy.md`.
 
+**Stability and semver.** `docs/policy/stability.md` says what a version
+number promises: a patch never needs a code change (the release refuses a patch
+whose CHANGELOG section says "Breaking"), and a minor only adds, from v1. Each
+stdlib module is **stable** or **experimental** (a `-- @stability` line above
+its `module` header; `sky doc` and the LSP hover on an import show it,
+`sky doc --list` groups the experimental ones, and a build that imports one
+prints a one-line note). An experimental module (today `Std.Crypto.Cpace`) can
+change in any release. A new stdlib module states its tier, or `cargo test`
+fails.
+
 **Upgrading a v0.32 project?** `docs/migration/v0.33.md` lists every change.
 v0.33.0 is a security release with breaking changes. Among them: every
 password and token argument of `Std.Auth`, `Jwt.decode`,

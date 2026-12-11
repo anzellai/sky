@@ -24,6 +24,7 @@
 --     -- ...
 --     Cache.get cache "alice"           -- Task Error (Maybe User)
 --     Cache.put cache "alice" newUser   -- Task Error ()
+-- @stability stable
 module Std.Cache exposing
     ( Cache
     , CacheCfg

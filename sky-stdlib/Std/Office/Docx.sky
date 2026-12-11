@@ -65,6 +65,7 @@
 -- **Where it runs.** On the server (and in a CLI). A Sky.Spa app reads and
 -- writes documents in its backend: the split sends every `Std.Office` call to
 -- the server. `toText` is pure Sky and runs on both sides.
+-- @stability stable
 module Std.Office.Docx exposing
     ( Run
     , ListKind(..)

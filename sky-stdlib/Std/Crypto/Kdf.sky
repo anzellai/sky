@@ -13,6 +13,7 @@
 -- HKDF is for key material, NOT for passwords: to turn a password into a
 -- key use `Crypto.aesKeyFromPassword` (PBKDF2), and to store a password use
 -- `Std.Auth.hashPassword`.
+-- @stability stable
 module Std.Crypto.Kdf exposing (extract, expand, derive)
 
 import Sky.Ffi as Ffi

@@ -10,6 +10,7 @@
 -- forcing explicit `any(e)` widening for positions that substitute
 -- to `any` — keeps Go's generic-inference consistent across all
 -- arg positions in one call.
+-- @stability stable
 module Sky.Core.Result exposing
     ( withDefault
     , map

@@ -3,6 +3,7 @@
 -- `Char` is a single Unicode code point.  At runtime the value is
 -- the integer rune (`int32`); functions are aliased to the runtime
 -- kernel via Stage 4 `Ffi.kernel`.
+-- @stability stable
 module Sky.Core.Char exposing
     ( isAlpha
     , isDigit

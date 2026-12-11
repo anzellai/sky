@@ -13,6 +13,7 @@
 -- password best-practice pattern"). Use the two password controls
 -- only when you need the value on every keystroke (a strength
 -- meter, live validation).
+-- @stability stable
 module Std.Ui.Input exposing
     ( button
     , text

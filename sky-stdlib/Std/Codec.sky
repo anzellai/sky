@@ -25,6 +25,7 @@
 --
 -- Covers records (`object`/`field`), ADTs (`taggedUnion`/`varN`, `enum`),
 -- primitives, `Maybe`, `List`, and `map`.
+-- @stability stable
 module Std.Codec exposing
     ( Codec
     , ColType(..)

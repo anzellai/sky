@@ -43,6 +43,7 @@
 -- reg)` lets a slot name an adapter as `registry:<name>@<alias>` (in code with
 -- `Endpoint.withAdapter`, or with `SKY_AI_<SLOT>_ADAPTER`), and the slot
 -- resolves it when it starts and again as the alias moves.
+-- @stability stable
 module Std.Ai.Registry exposing
     ( Registry
     , Format(..)

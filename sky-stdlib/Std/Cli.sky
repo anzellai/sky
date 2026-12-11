@@ -25,6 +25,7 @@
 --         )
 --         |> Task.run
 -- ```
+-- @stability stable
 module Std.Cli exposing
     ( AppConfig
     , program

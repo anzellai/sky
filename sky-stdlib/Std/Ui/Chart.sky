@@ -7,6 +7,7 @@
 -- HTML-escape through the same renderer as text content; no
 -- innerHTML, no `data-sky-eval`.  Used by the bundled Sky Console
 -- + `examples/26-ui-showcase`.
+-- @stability stable
 module Std.Ui.Chart exposing
     ( Cfg
     , defaultCfg

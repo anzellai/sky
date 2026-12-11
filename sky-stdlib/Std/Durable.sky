@@ -1,3 +1,4 @@
+-- @stability stable
 module Std.Durable exposing
     ( Ctx
     , WorkflowDef

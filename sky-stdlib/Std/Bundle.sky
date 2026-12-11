@@ -1,3 +1,4 @@
+-- @stability stable
 module Std.Bundle exposing
     ( Bundle
     , default

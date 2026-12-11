@@ -17,6 +17,7 @@
 -- **Key types and effects** follow `Std.Crypto.Sign`: `SecretKey` is opaque
 -- and self-redacting, exports return a `Secret`, and `generate` is the only
 -- `Task`.
+-- @stability stable
 module Std.Crypto.Kx exposing
     ( SecretKey
     , PublicKey

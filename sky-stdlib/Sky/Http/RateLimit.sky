@@ -1,5 +1,6 @@
 -- | Sky.Http.RateLimit — token-bucket rate limiting (Layer 3
 -- Sky source).
+-- @stability stable
 module Sky.Http.RateLimit exposing (allow)
 
 import Sky.Ffi as Ffi

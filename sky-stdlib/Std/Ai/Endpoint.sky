@@ -1,3 +1,4 @@
+-- @stability stable
 module Std.Ai.Endpoint exposing
     ( Endpoint
     , Mode(..)

@@ -1,4 +1,5 @@
 -- | Std.Html — the typed HTML element surface (Layer 3 Sky source).
+-- @stability stable
 module Std.Html exposing (..)
 
 -- | Std.Html — the typed HTML element surface.

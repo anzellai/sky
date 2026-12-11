@@ -22,6 +22,7 @@
 -- `setSlidingCookie`. Wrap the value where it enters the program, for
 -- example the field of a `Ui.form` submit record in the server arm:
 -- `Auth.login db form.email (Secret.fromString form.password)`.
+-- @stability stable
 module Std.Auth exposing
     ( register
     , login

@@ -27,6 +27,7 @@
 --
 -- See `docs/skylive/http-streaming.md` for the design write-up and
 -- `examples/28-streaming-chat` for the canonical pattern.
+-- @stability stable
 module Sky.Core.Http.Stream exposing (StreamId, ChunkEvent(..), open, chunks, close, forEachChunk)
 
 import Sky.Ffi as Ffi

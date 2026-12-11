@@ -1,3 +1,4 @@
+-- @stability stable
 module Std.Ai.Dataset.Scrub exposing
     ( Rule
     , Report

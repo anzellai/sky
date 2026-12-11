@@ -1,6 +1,7 @@
 -- | Sky.Core.Io — standard input / output (Layer 3 Sky source).
 --
 -- Effectful by nature — every function returns `Task Error _`.
+-- @stability stable
 module Sky.Core.Io exposing (readLine, writeStdout, writeStderr)
 
 import Sky.Ffi as Ffi

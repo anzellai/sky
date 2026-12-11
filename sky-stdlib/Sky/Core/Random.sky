@@ -16,6 +16,7 @@
 --      content generation that must reproduce across runs.
 --
 -- v0.15.47 added range / weighted / shuffle / seeded helpers.
+-- @stability stable
 module Sky.Core.Random exposing
     ( int
     , float

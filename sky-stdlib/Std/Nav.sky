@@ -27,6 +27,7 @@
 -- the wasm client; in a server branch the client runs the navigation when it
 -- sends the request, as Sky.Live does. A terminal target has no address bar
 -- and ignores it.
+-- @stability stable
 module Std.Nav exposing
     ( pushUrl
     , replaceUrl

@@ -60,6 +60,7 @@
 -- See `docs/skylive/http-streaming.md` (§"Server-side") for the
 -- architectural write-up and `examples/30-sse-server-demo` for a
 -- runnable SSE counter.
+-- @stability stable
 module Sky.Http.Server.Stream exposing (StreamWriter, stream, emit, finish, withContentType)
 
 import Sky.Ffi as Ffi

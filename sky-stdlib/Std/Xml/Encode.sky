@@ -24,6 +24,7 @@
 -- text from outside the program.
 --
 -- **Where it runs.** On the server (and in a CLI), like `Std.Xml`.
+-- @stability stable
 module Std.Xml.Encode exposing
     ( Xml
     , Attribute

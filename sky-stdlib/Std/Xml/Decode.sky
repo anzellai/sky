@@ -30,6 +30,7 @@
 --
 -- Every decoder is pure Sky over `Std.Xml`, so it runs where `Std.Xml` runs:
 -- on the server. Cost: an `element` step is O(children of the element).
+-- @stability stable
 module Std.Xml.Decode exposing
     ( Decoder
     , decodeString

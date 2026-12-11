@@ -9,6 +9,7 @@
 -- `parseWithDelimiter` / `encodeWithDelimiter` for ';', '\\t', etc.
 --
 -- v0.15.47.
+-- @stability stable
 module Std.Csv exposing
     ( Csv
     , defaultCsv

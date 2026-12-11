@@ -35,6 +35,7 @@
 -- unconstrained until a handler is attached.
 --
 -- See docs/design/unified-app-builder.md + docs/design/std-app-config-dx.md.
+-- @stability stable
 module Std.App exposing
     ( App
     , NoFallback

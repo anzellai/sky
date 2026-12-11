@@ -51,6 +51,7 @@
 --
 -- An engine crash is not retryable: the engine's supervisor restarts it, and a
 -- crash loop must not be retried blindly.
+-- @stability stable
 module Std.Ai.Failure exposing (Failure(..), fromError, toError, toErrorWith, code, kind, retryable)
 
 import Sky.Core.Prelude exposing (..)

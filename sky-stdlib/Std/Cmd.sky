@@ -20,6 +20,7 @@
 --                        broker round-trip (v0.16+ cross-process
 --                        broker tiers turn that hop into 10-100ms+
 --                        of network latency).
+-- @stability stable
 module Std.Cmd exposing
     ( none
     , batch

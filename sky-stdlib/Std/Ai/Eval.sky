@@ -44,6 +44,7 @@
 -- `pairwise` compares two reports' answers case by case and asks the judge
 -- in both orders, so a judge that prefers the first (or second) position
 -- cannot decide the result.
+-- @stability stable
 module Std.Ai.Eval exposing
     ( Suite
     , Case

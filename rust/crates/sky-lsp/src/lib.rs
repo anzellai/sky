@@ -464,6 +464,16 @@ impl Analysis {
         let module = ModuleId(idx as u32);
         let resolved = db.resolve(module);
         let typer = Typer::new(db);
+        // The module name of an import: its stability tier (#292).
+        if let Some(md) = import_tier_markdown(db, &self.docs[idx].parse, off) {
+            return Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: md,
+                }),
+                range: None,
+            });
+        }
         let md = if let Some(b) = bind_at(&resolved, off) {
             self.hover_bind(&typer, db, module, b)
         } else {
@@ -3365,6 +3375,30 @@ fn stdlib_dir(root: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// The bind line whose `<-` is at `off` (docs/design/let-bind-lines.md §7).
+/// Hover text for the module name of an `import` at `off`: the module and its
+/// stability tier (`docs/policy/stability.md`, #292). `None` off an import
+/// name, and for a module that states no tier (a project module).
+fn import_tier_markdown(db: &dyn SkyDb, parse: &syntax::Parse, off: u32) -> Option<String> {
+    for imp in parse.tree().imports() {
+        let Some(n) = imp.name() else {
+            continue;
+        };
+        let r = n.syntax().text_range();
+        if off < u32::from(r.start()) || off > u32::from(r.end()) {
+            continue;
+        }
+        let name = n.text();
+        let id = db.module_by_name(&name)?;
+        let src = db.module_parse(id).syntax().to_string();
+        let tier = project::module_tier(&src)?;
+        return Some(format!(
+            "```sky\nmodule {name}\n```\n\n{}",
+            project::tier_note(tier)
+        ));
+    }
+    None
+}
+
 fn bind_at(resolved: &ResolveResult, off: u32) -> Option<&hir::BindOcc> {
     resolved.bind_occs.iter().find(|b| contains(b.span, off))
 }

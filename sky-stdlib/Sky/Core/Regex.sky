@@ -30,6 +30,7 @@
 -- a Sky.Spa client. A Regex is not data: it cannot be stored in a session or
 -- encoded with a Codec. Keep the pattern, or the compiled value at the top
 -- level, instead.
+-- @stability stable
 module Sky.Core.Regex exposing
     ( Regex
     , Match

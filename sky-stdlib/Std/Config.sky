@@ -26,6 +26,7 @@
 --
 --     loadDb : Task Error DbCfg
 --     loadDb = Config.loadFromFile "config/database.toml" dbDecoder
+-- @stability stable
 module Std.Config exposing
     ( Decoder
     , string

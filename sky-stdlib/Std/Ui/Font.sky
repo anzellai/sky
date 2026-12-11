@@ -9,6 +9,7 @@
 -- variants (`hoverColor`, `focusColor`, `activeColor`,
 -- `disabledColor`, `hoverSize`) emit sky-id-scoped `<style>` blocks
 -- so transitions work without JavaScript.
+-- @stability stable
 module Std.Ui.Font exposing
     ( color
     , size

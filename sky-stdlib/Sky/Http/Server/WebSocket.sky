@@ -45,6 +45,7 @@
 -- doesn't poison the others).
 --
 -- See `examples/33-websocket-echo` for the canonical pattern.
+-- @stability stable
 module Sky.Http.Server.WebSocket exposing
     ( WebSocketServer
     , WebSocketServerCfg
