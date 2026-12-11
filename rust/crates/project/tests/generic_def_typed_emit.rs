@@ -1,0 +1,362 @@
+//! #229: typed instantiation of a polymorphic Sky def (doc 14 origin R12,
+//! lever §5.5, Go generics).
+//!
+//! A qualifying annotated polymorphic def is emitted once as a Go generic
+//! function (`func Main_count[T1 any](v_0 []T1) int`) and a call site whose
+//! arguments prove the type arguments instantiates it (`Main_count[Main_Item_R]
+//! (items)`), so the caller no longer rebuilds its typed slice as `[]any`
+//! (`rt.AsListT[any]`, R12 surfacing as R1). A def whose generic body would
+//! narrow or widen a type-parameter value (the B3 check in
+//! `lower.rs::generic_body_refused`), a constrained def (`number`,
+//! `comparable`, `appendable`), a row-polymorphic def and a def with hidden
+//! numeric parameters stay erased. Every non-call reference (a partial
+//! application, a value reference, a cross-module reference) names the
+//! instantiation `F[any, …]`, which has the erased signature.
+//!
+//! Every case here must `go build` and run with the expected output: the
+//! failure mode of this lever is a build error, and a fallback to the erased
+//! form is always allowed.
+
+use project::{build_example, BuildOptions};
+use std::path::{Path, PathBuf};
+
+fn repo_root() -> PathBuf {
+    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    loop {
+        if dir.join("sky-stdlib").is_dir() {
+            return dir;
+        }
+        assert!(
+            dir.pop(),
+            "could not locate repo root (no sky-stdlib ancestor)"
+        );
+    }
+}
+
+/// A throwaway project with the given modules (`(file name, source)`).
+fn scratch_project(tag: &str, modules: &[(&str, &str)]) -> PathBuf {
+    let uniq = format!(
+        "sky-generic-def-{tag}-{}-{}",
+        (u64::from(std::process::id()) << 32) | {
+            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        },
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let dir = std::env::temp_dir().join(uniq);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("sky.toml"),
+        "name = \"generic-def\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n",
+    )
+    .unwrap();
+    for (file, src) in modules {
+        std::fs::write(dir.join("src").join(file), src).unwrap();
+    }
+    dir
+}
+
+fn opts_for(repo: &Path, project: &Path, out: &Path) -> BuildOptions {
+    BuildOptions {
+        repo_root: repo.to_path_buf(),
+        example_dir: project.to_path_buf(),
+        out_dir_name: "sky-out-test".to_string(),
+        out_dir_abs: Some(out.to_path_buf()),
+        run: true,
+        stdin: None,
+        entry_module: None,
+        progress: false,
+        embed_bundle: None,
+        wasm: false,
+    }
+}
+
+/// Build and run the project; assert it builds, runs and prints `expected`.
+/// Returns the emitted `main.go`.
+fn build_run(tag: &str, modules: &[(&str, &str)], expected: &[&str]) -> String {
+    let repo = repo_root();
+    let project = scratch_project(tag, modules);
+    let out = project.join("sky-out-test");
+    let report = build_example(&opts_for(&repo, &project, &out));
+    let main_go = std::fs::read_to_string(out.join("main.go")).unwrap_or_default();
+    let stdout = report.run_stdout.clone().unwrap_or_default();
+    let ok = report.go_build_ok && report.run_ok == Some(true);
+    let _ = std::fs::remove_dir_all(&project);
+    assert!(
+        ok,
+        "[{tag}] must go build and run; note: {}\ngo build stderr: {}\nrun stderr: {:?}\n{main_go}",
+        report.note, report.go_build_stderr, report.run_stderr
+    );
+    assert_eq!(
+        stdout.lines().collect::<Vec<_>>(),
+        expected,
+        "[{tag}] wrong output"
+    );
+    main_go
+}
+
+/// The emitted Go function `name` (generic or not), from its `func` line to
+/// the next top-level declaration.
+fn func_body<'a>(src: &'a str, name: &str) -> &'a str {
+    let start = src
+        .find(&format!("func {name}("))
+        .or_else(|| src.find(&format!("func {name}[")))
+        .unwrap_or_else(|| panic!("{name} is emitted:\n{src}"));
+    let rest = &src[start..];
+    let end = rest[1..]
+        .find("\nfunc ")
+        .or_else(|| rest[1..].find("\nvar "))
+        .or_else(|| rest[1..].find("\ntype "))
+        .map(|i| i + 1)
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+const HEADER: &str = "module Main exposing (main)\n\n\
+import Sky.Core.Prelude exposing (..)\n\
+import Sky.Core.List as List\n\
+import Sky.Core.Maybe as Maybe\n\
+import Std.Log exposing (println)\n\n\n\
+type alias Item =\n    { name : String, qty : Int }\n\n\n";
+
+fn program(body: &str) -> String {
+    format!("{HEADER}{body}")
+}
+
+/// The headline case: `count : List a -> Int` is a Go generic, the call with a
+/// typed record list instantiates it, and the caller rebuilds no slice.
+/// `count` is recursive, so it carries `rt.StackGuard()` (a generic function
+/// has no depth twin, `rec_depth.rs::guard_recursion`).
+#[test]
+fn annotated_list_def_is_generic_and_the_call_is_typed() {
+    let src = program(
+        "count : List a -> Int\n\
+count xs =\n    \
+case xs of\n        \
+[] ->\n            0\n\n        \
+_ :: rest ->\n            1 + count rest\n\n\n\
+firstOr : a -> List a -> a\n\
+firstOr d xs =\n    \
+case xs of\n        \
+[] ->\n            d\n\n        \
+x :: _ ->\n            x\n\n\n\
+pair : a -> b -> ( a, b )\n\
+pair x y =\n    ( x, y )\n\n\n\
+main =\n    \
+let\n        \
+items =\n            [ { name = \"a\", qty = 1 }, { name = \"b\", qty = 2 } ]\n\n        \
+it =\n            firstOr { name = \"z\", qty = 0 } items\n    \
+in\n    \
+println (String.fromInt (count items) ++ it.name ++ Tuple.first (pair \"p\" 3))\n",
+    );
+    let go = build_run("headline", &[("Main.sky", &src)], &["2ap"]);
+    let count = func_body(&go, "Main_count");
+    assert!(
+        count.starts_with("func Main_count[T1 any]("),
+        "count is a Go generic:\n{count}"
+    );
+    assert!(
+        count.contains("rt.StackGuard()"),
+        "a recursive generic def is stack-guarded:\n{count}"
+    );
+    let main = func_body(&go, "main");
+    assert!(
+        main.contains("Main_count[Main_Item_R](items_"),
+        "the call instantiates count at the record type:\n{main}"
+    );
+    assert!(
+        main.contains("Main_firstOr[Main_Item_R]("),
+        "the call instantiates firstOr at the record type:\n{main}"
+    );
+    assert!(
+        !main.contains("rt.AsListT[any](items_"),
+        "the caller rebuilds no slice as []any:\n{main}"
+    );
+}
+
+/// Partial application and a value reference name the `any` instantiation.
+#[test]
+fn partial_application_and_value_reference() {
+    let src = program(
+        "count : List a -> Int\n\
+count xs =\n    List.length xs\n\n\n\
+firstOr : a -> List a -> a\n\
+firstOr d xs =\n    \
+case xs of\n        \
+[] ->\n            d\n\n        \
+x :: _ ->\n            x\n\n\n\
+main =\n    \
+let\n        \
+lists =\n            [ [ 1, 2 ], [], [ 3 ] ]\n\n        \
+counts =\n            List.map count lists\n\n        \
+firsts =\n            List.map (firstOr 0) lists\n    \
+in\n    \
+println (String.join \",\" (List.map String.fromInt (counts ++ firsts)))\n",
+    );
+    build_run("partial", &[("Main.sky", &src)], &["2,0,1,1,0,3"]);
+}
+
+/// A generic pair of mutually recursive defs.
+#[test]
+fn mutually_recursive_generic_pair() {
+    let src = program(
+        "evens : List a -> List a\n\
+evens xs =\n    \
+case xs of\n        \
+[] ->\n            []\n\n        \
+x :: rest ->\n            x :: odds rest\n\n\n\
+odds : List a -> List a\n\
+odds xs =\n    \
+case xs of\n        \
+[] ->\n            []\n\n        \
+_ :: rest ->\n            evens rest\n\n\n\
+main =\n    \
+let\n        \
+items =\n            [ { name = \"a\", qty = 1 }, { name = \"b\", qty = 2 }, { name = \"c\", qty = 3 } ]\n    \
+in\n    \
+println (String.join \"\" (List.map .name (evens items)))\n",
+    );
+    build_run("mutual", &[("Main.sky", &src)], &["ac"]);
+}
+
+/// `==` on a type variable, `List.member`, `List.head`, a `comparable` def
+/// and a `number` def: each builds and runs (erased where the generic body
+/// would narrow or needs a constraint).
+#[test]
+fn equality_member_head_comparable_and_number() {
+    let src = program(
+        r#"same : a -> a -> Bool
+same x y =
+    x == y
+
+
+has : a -> List a -> Bool
+has x xs =
+    List.member x xs
+
+
+firstOf : List a -> Maybe a
+firstOf xs =
+    List.head xs
+
+
+bigger : comparable -> comparable -> comparable
+bigger x y =
+    if x > y then
+        x
+
+    else
+        y
+
+
+total : List number -> number
+total xs =
+    List.foldl (\x acc -> x + acc) 0 xs
+
+
+label : Bool -> String -> String -> String
+label c yes no =
+    if c then
+        yes
+
+    else
+        no
+
+
+main =
+    let
+        a =
+            { name = "a", qty = 1 }
+
+        items =
+            [ a, { name = "b", qty = 2 } ]
+    in
+    println
+        (String.join ","
+            [ label (same a a) "eq" "ne"
+            , label (has a items) "in" "out"
+            , Maybe.withDefault "none" (Maybe.map .name (firstOf items))
+            , String.fromInt (bigger 3 7)
+            , String.fromInt (total [ 1, 2, 3 ])
+            ]
+        )
+"#,
+    );
+    build_run("constrained", &[("Main.sky", &src)], &["eq,in,a,7,6"]);
+}
+
+/// An anonymous record argument (no alias) is not a provable type argument
+/// (#166 D2): the call takes `F[any]`. A result-only type variable takes
+/// `any` too.
+#[test]
+fn anonymous_struct_argument_and_result_only_variable() {
+    let src = program(
+        "count : List a -> Int\n\
+count xs =\n    List.length xs\n\n\n\
+none : Int -> List a\n\
+none _ =\n    []\n\n\n\
+main =\n    \
+let\n        \
+points =\n            [ { x = 1, y = 2 }, { x = 3, y = 4 } ]\n\n        \
+empty =\n            none 0\n    \
+in\n    \
+println (String.fromInt (count points + List.length (empty ++ [ \"q\" ])))\n",
+    );
+    build_run("anon", &[("Main.sky", &src)], &["3"]);
+}
+
+/// A `case` on a type-parameter container (`Maybe a`) inside a generic body,
+/// and a tuple result.
+#[test]
+fn case_on_a_type_parameter_container() {
+    let src = program(
+        "orElse : a -> Maybe a -> a\n\
+orElse d m =\n    \
+case m of\n        \
+Just x ->\n            x\n\n        \
+Nothing ->\n            d\n\n\n\
+swap : ( a, b ) -> ( b, a )\n\
+swap ( x, y ) =\n    ( y, x )\n\n\n\
+main =\n    \
+let\n        \
+it =\n            orElse { name = \"z\", qty = 0 } (Just { name = \"j\", qty = 1 })\n\n        \
+s =\n            swap ( it, 5 )\n    \
+in\n    \
+println (it.name ++ String.fromInt (Tuple.first s))\n",
+    );
+    build_run("case", &[("Main.sky", &src)], &["j5"]);
+}
+
+/// A generic def in another module, called directly and referenced as a
+/// value from `Main`.
+#[test]
+fn cross_module_call_and_value_reference() {
+    let util = "module Util exposing (count, wrap)\n\n\
+import Sky.Core.Prelude exposing (..)\n\
+import Sky.Core.List as List\n\n\n\
+count : List a -> Int\n\
+count xs =\n    List.length xs\n\n\n\
+wrap : a -> List a\n\
+wrap x =\n    [ x ]\n";
+    let main = program(
+        "main =\n    \
+let\n        \
+items =\n            [ { name = \"a\", qty = 1 } ]\n\n        \
+wrapped =\n            List.map Util.wrap items\n    \
+in\n    \
+println (String.fromInt (Util.count items + List.length wrapped) ++ String.join \"\" (List.map .name (List.concat wrapped)))\n",
+    )
+    .replace(
+        "import Std.Log exposing (println)\n",
+        "import Std.Log exposing (println)\nimport Util\n",
+    );
+    let go = build_run("cross", &[("Main.sky", &main), ("Util.sky", util)], &["2a"]);
+    let m = func_body(&go, "main");
+    assert!(
+        m.contains("Util_count[Main_Item_R](items_"),
+        "the cross-module call instantiates count at the record type:\n{m}"
+    );
+}
