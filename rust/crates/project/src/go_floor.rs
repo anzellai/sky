@@ -18,16 +18,16 @@
 use std::ffi::OsStr;
 
 /// The advisory that set the current secure floor.
-pub const ADVISORY: &str = "GO-2026-6859 (CVE-2026-97054)";
+pub const ADVISORY: &str = "GO-2026-7037 (CVE-2026-97048)";
 
 /// What the advisory is, in a few words, for the refusal.
 pub const ADVISORY_SUMMARY: &str =
-    "any client can crash an HTTP/1 server (MaxBytesReader header race in net/http)";
+    "any client can make an HTTP server allocate without bound (media type parsing in net/http and mime/multipart)";
 
 /// Each supported Go minor and its first secure patch: `(major, minor,
 /// patch)`, oldest minor first. A Go older than the first minor is refused.
 /// A Go newer than the last minor is allowed.
-pub const SECURE_FLOOR: &[(u32, u32, u32)] = &[(1, 26, 11), (1, 27, 4)];
+pub const SECURE_FLOOR: &[(u32, u32, u32)] = &[(1, 26, 12), (1, 27, 5)];
 
 /// The oldest Go minor Sky supports: the first entry of [`SECURE_FLOOR`].
 pub const LANGUAGE_FLOOR: (u32, u32) = (SECURE_FLOOR[0].0, SECURE_FLOOR[0].1);
@@ -158,7 +158,7 @@ fn dotted(v: (u32, u32, u32)) -> String {
     format!("{}.{}.{}", v.0, v.1, v.2)
 }
 
-/// The list of minimums, e.g. `1.26.11 (on Go 1.26) or 1.27.4 (on Go 1.27)`.
+/// The list of minimums, e.g. `1.26.12 (on Go 1.26) or 1.27.5 (on Go 1.27)`.
 fn minimums() -> String {
     SECURE_FLOOR
         .iter()
@@ -222,8 +222,10 @@ mod tests {
             "go1.24.0",
             "go1.26.0",
             "go1.26.10",
+            "go1.26.11",
             "go1.27.0",
             "go1.27.3",
+            "go1.27.4",
             "go1.27rc1",
             "go1.26",
             "go1.0.1",
@@ -235,9 +237,9 @@ mod tests {
             assert!(check_version(refused).is_err(), "{refused}");
         }
         for ok in [
-            "go1.26.11",
             "go1.26.12",
-            "go1.27.4",
+            "go1.26.13",
+            "go1.27.5",
             "go1.27.10",
             "go1.28.0",
             "go1.28rc1",
@@ -254,21 +256,21 @@ mod tests {
             verdict("go1.27.3"),
             Verdict::Refused {
                 installed: (1, 27, 3),
-                minimum: (1, 27, 4)
+                minimum: (1, 27, 5)
             }
         );
         assert_eq!(
             verdict("go1.26.10"),
             Verdict::Refused {
                 installed: (1, 26, 10),
-                minimum: (1, 26, 11)
+                minimum: (1, 26, 12)
             }
         );
         assert_eq!(
             verdict("go1.25.9"),
             Verdict::Refused {
                 installed: (1, 25, 9),
-                minimum: (1, 26, 11)
+                minimum: (1, 26, 12)
             }
         );
     }
@@ -299,18 +301,18 @@ mod tests {
     fn the_refusal_names_the_advisory_the_versions_and_the_fix() {
         let msg = check_version("go1.26.10").unwrap_err();
         for part in [
-            "GO-2026-6859",
-            "CVE-2026-97054",
+            "GO-2026-7037",
+            "CVE-2026-97048",
             "1.26.10",
-            "1.26.11",
-            "1.27.4",
+            "1.26.12",
+            "1.27.5",
             "https://go.dev/dl",
         ] {
             assert!(msg.contains(part), "missing {part}: {msg}");
         }
         let old = check_version("go1.25.9").unwrap_err();
         assert!(old.contains("no longer supported"), "{old}");
-        assert!(old.contains("1.25.9") && old.contains("1.26.11"), "{old}");
+        assert!(old.contains("1.25.9") && old.contains("1.26.12"), "{old}");
     }
 
     /// CI builds with the `toolchain` line of `runtime-go/go.mod`
@@ -362,7 +364,7 @@ mod tests {
 
     #[test]
     fn an_app_go_mod_drops_only_the_toolchain_line() {
-        let rt = "module sky-app\n\ngo 1.26.0\n\ntoolchain go1.27.4\n\nrequire x v1\n";
+        let rt = "module sky-app\n\ngo 1.26.0\n\ntoolchain go1.27.5\n\nrequire x v1\n";
         assert_eq!(
             app_go_mod(rt),
             "module sky-app\n\ngo 1.26.0\n\nrequire x v1\n"
@@ -371,7 +373,7 @@ mod tests {
         // with the toolchain line and its blank separator removed (the
         // emit-diff gate compares generated go.mod files across releases).
         let real_rt = include_str!("../../../../runtime-go/go.mod");
-        let before = real_rt.replace("\ntoolchain go1.27.4\n", "");
+        let before = real_rt.replace("\ntoolchain go1.27.5\n", "");
         assert_ne!(before, real_rt, "runtime-go/go.mod has the toolchain line");
         assert_eq!(app_go_mod(real_rt), before);
         let real = app_go_mod(include_str!("../../../../runtime-go/go.mod"));

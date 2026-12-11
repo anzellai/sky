@@ -5325,7 +5325,7 @@ fn secure_go_floor() -> Vec<(u32, u32, u32)> {
 
 /// Every `actions/setup-go` step builds with exactly the Go that
 /// `runtime-go/go.mod` pins (`go-version-file`, which reads its `toolchain`
-/// line: the newest secure Go, GO-2026-6859). The one exception is
+/// line: the newest secure Go, GO-2026-7037). The one exception is
 /// release.yml `gate-stress`, which proves the older supported minor at its
 /// secure floor (the first `SECURE_FLOOR` entry) with `GOTOOLCHAIN: local`.
 /// A floating `go-version: '1.26'` let a runner's cached, vulnerable 1.26.x

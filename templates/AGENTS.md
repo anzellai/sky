@@ -2,7 +2,7 @@
 
 This is a [Sky](https://github.com/anzellai/sky) project: a pure functional,
 Elm-family language that compiles to typed Go and ships as a single `sky` binary
-(you also need Go 1.27.4 or later, or 1.26.11 or later on the 1.26 line, on `PATH`; Sky refuses an older Go). **If it compiles, it works** —
+(you also need Go 1.27.5 or later, or 1.26.12 or later on the 1.26 line, on `PATH`; Sky refuses an older Go). **If it compiles, it works** —
 every side effect returns `Task Error a`, every fallible value returns `Result
 Error a`, and `sky check` runs `go build` on the emitted Go, so shape mismatches
 surface at check time. No runtime panics from well-typed code, no nil leakage,

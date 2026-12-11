@@ -11,7 +11,7 @@
 
 ## Install
 
-You need [Go 1.27.4 or later, or Go 1.26.11 or later on the 1.26 line](https://go.dev/dl/) on your `PATH`, because Sky compiles to Go. Sky refuses an older Go, which has a known remote crash in its HTTP server (GO-2026-6859).
+You need [Go 1.27.5 or later, or Go 1.26.12 or later on the 1.26 line](https://go.dev/dl/) on your `PATH`, because Sky compiles to Go. Sky refuses an older Go, which has known flaws that let any client crash or exhaust its HTTP server (GO-2026-6859, GO-2026-7037).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/anzellai/sky/main/install.sh | sh

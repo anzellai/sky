@@ -18,6 +18,26 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ## v0.34.0 (unreleased)
 
+### Security
+
+- **Sky needs Go 1.27.5 or 1.26.12.** The Go standard library before those
+  releases has six advisories that a Sky server reaches: GO-2026-7037
+  (CVE-2026-97048, allocations in media type parsing), GO-2026-7039
+  (CVE-2026-97049, `mime/multipart` headers pinned in memory), GO-2026-7038
+  (CVE-2026-97050, `encoding/json` error values, 1.27 only), GO-2026-7049
+  (CVE-2026-97053, an HTTPS proxy connection pooled under the wrong
+  authority), GO-2026-7051 (CVE-2026-97044, IDNA CPU use) and GO-2026-7052
+  (CVE-2026-97047, `ReverseProxy` HTTP/2 trailers). `sky build`, `check`,
+  `run`, `test`, `watch` and `sky doctor` now refuse a 1.26 below 1.26.12
+  and a 1.27 below 1.27.5; the secure floor table
+  (`rust/crates/project/src/go_floor.rs`), the `toolchain go1.27.5` line of
+  `runtime-go/go.mod`, the older-minor release leg (1.26.12) and the
+  `Dockerfile` base (`golang:1.27.5-trixie`, pinned by digest) move together.
+- **`golang.org/x/net` v0.64.0** (from v0.63.0) in the Go runtime, for
+  GO-2026-7051 and GO-2026-7052; `golang.org/x/crypto` follows to v0.60.0.
+  `sky audit` (and the `sky verify` audit step) reported these on every
+  generated app.
+
 ### ⚠ Breaking changes
 
 - **The Sky Console's token sign-in needs a second factor in production
