@@ -37,6 +37,25 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   GO-2026-7051 and GO-2026-7052; `golang.org/x/crypto` follows to v0.60.0.
   `sky audit` (and the `sky verify` audit step) reported these on every
   generated app.
+- **`sky upgrade`, `install.sh` and the `Dockerfile` check the release
+  signature (#408).** Each one checks the Sigstore signature bundle
+  (`checksums.txt.sigstore.json`) of `checksums.txt` before it installs
+  anything, and refuses a release that has none or whose signature does not
+  verify. The signature must come from the release workflow for the tag that
+  is installed. `install.sh` uses `cosign`, `gh` or `openssl`
+  (`SKY_INSTALL_VERIFIER` picks one). `--insecure-skip-signature` (a flag
+  only, never an environment variable) installs with the checksum check only
+  and warns. A release from before v0.34.0 has no signature, so `install.sh
+  --version 0.33.3` and `SKY_VERSION=0.33.3` now fail. See
+  `docs/migration/v0.34.md` and `docs/security/README.md`.
+- **Release archives are signed with cosign keyless signing (#409).** The
+  release job signs every asset and publishes `<asset>.sigstore.json` next to
+  it, then checks every signature before it publishes. A new release gate,
+  `gate-reproducible-build`, rebuilds `sky-linux-x64` from another path and
+  requires the bytes of the shipped archive. `docs/security/slsa.md` states
+  that Sky meets SLSA Build Level 2 and does not meet Level 3. Apple
+  notarisation of the macOS binaries and Authenticode signing of the Windows
+  binary are not in this release.
 
 ### ⚠ Breaking changes
 
@@ -130,6 +149,43 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   production token sign-in with no TOTP secret signs in with the token
   alone, and with the secret it needs the code.
 
+- **Stability tiers for stdlib modules (#292).** Each stdlib module states
+  its tier in a `-- @stability` line above its module header: `stable` or
+  `experimental`. `Std.Crypto.Cpace` is the one experimental module. `sky
+  doc` prints the tier, `sky doc --list` groups the experimental modules, and
+  the LSP hover on an import name shows the tier. A build that imports an
+  experimental module prints a one-line note at the import. Tests fail when a
+  stdlib module has no tier or the policy table disagrees with the sources.
+  See `docs/policy/stability.md`.
+
+- **`sky doc --evidence sbom`: an SBOM of the build (#399).** It writes a
+  CycloneDX 1.6 (default) or SPDX 2.3 (`--format spdx`) Software Bill of
+  Materials. The modules come from the build information of each built Go
+  binary, and `sky` cross-checks them with `go version -m` before it writes
+  the file. It names the Sky toolchain and runtime, the Go toolchain and
+  standard library, and each output file with its SHA-256. Each release
+  attaches the SBOM of the reference app (`examples/01-hello-world`, in both
+  formats), made by the released `sky`. See `docs/tooling/cli.md`.
+
+- **`sky audit --vex` and `--licences` (#400).** `--vex <file>` writes the
+  findings of the audit as VEX statements (OpenVEX 0.2.0, or CycloneDX 1.6
+  VEX with `--format cyclonedx`), so a reviewer sees which advisories affect
+  the app. `--licences` checks the licence of every Go module the build links
+  against a policy (the default policy, or `--policy policy.toml`). A module
+  with a licence on neither list, or with no known licence, fails the check.
+  See `docs/tooling/audit.md`.
+
+- **`sky audit --posture` and `sky doc --evidence posture` (#401).**
+  `sky audit --posture` reads the production security settings from the
+  type-checked program, `sky.toml` and, with `--env-file`, the names (never the
+  values) of a deploy environment. It reports the state and source of each
+  control (CSP, HSTS, framing, cookies, CSRF, console authentication, the
+  metrics token, admission limits, request limits, the session store,
+  PostgreSQL and Redis TLS, egress, telemetry, error detail, trusted proxies
+  and health probes) and exits 1 on a finding. A `--policy` file can require a
+  stricter state. `sky doc --evidence posture` writes the same report as
+  Markdown or JSON and exits 0. See `docs/tooling/audit.md`.
+
 ### Fixed
 
 - **A stdlib record alias crosses the Sky.Spa wire in a Msg.** A Msg that
@@ -205,6 +261,26 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   and +1,241 (wasm); the `go build` of the main package stays within 3% (3.05
   to 3.15 s, 4.32 to 4.35 s, 4.94 to 5.01 s). The budget, 1% of binary size
   and 5% of `go build` time, holds.
+- **The patch-semver release gate (#418).** `xtask patch-semver` runs in the
+  release workflow before anything builds. It refuses a patch tag (`vX.Y.Z`,
+  `Z > 0`) whose `CHANGELOG.md` section has a heading with the word
+  "Breaking". A soundness or security fix that must change behaviour in a
+  patch goes under `### Migration`. The CHANGELOG preamble states the rule.
+- **The stability and semver policy is adopted (#284).**
+  `docs/policy/stability.md` says what a version number promises, which parts
+  of Sky are public, and how a public item changes (a deprecation, one minor
+  release with both forms, and a migration note).
+- **A soundness statement (#419).** `docs/security/soundness.md` lists every
+  place where a well-typed program can still fail at run time, with the panic
+  class, how an app guards it and the gate for it. A test checks the origin
+  table against `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §3 and
+  `rust/crates/xtask/coerce_floor.golden`.
+- **The panic class list is checked against the runtime (#422).** The docs
+  said eleven and twelve panic classes. `loudPanicClass` and `classifyPanic`
+  name thirteen, `Unexpected` included. A test reads the classes from the two
+  Go functions and fails when a live doc states another count or a class table
+  misses a row.
+
 
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 

@@ -55,9 +55,9 @@ near-identical prose and were therefore filed together:
 
 * A `func(Attr) bool` flowing into a `func(any) bool` slot: **both shapes are
   `GoTy`s in hand** at `Ctx::coerce_if_needed`
-  (`rust/crates/lower/src/lower.rs:2723`). Closeable — and closed, by
-  `func_shape_eta` (`lower.rs:2823`).
-* `sky_call(app.view, model)` (`runtime-go/rt/live.go:5436`): the runtime holds
+  (`rust/crates/lower/src/lower.rs:4666`). Closeable — and closed, by
+  `func_shape_eta` (`lower.rs:4776`).
+* `sky_call(app.view, model)` (`runtime-go/rt/live.go:4143`): the runtime holds
   `app.view` as `any` and cannot name the user's `Model`. Floor.
 
 Corollary, and the reason the legacy floor estimate was ~10× too large: **a
@@ -147,24 +147,24 @@ grep -rn 'CoerceReason::' rust/crates/lower/src/lower.rs
 
 | # | Site | Origin | Reason stamped | Closeable? |
 |---|---|---|---|---|
-| **R1** | `lower.rs:2736-2749` (`coerce_if_needed`) | value's `GoTy` ≠ slot's `GoTy`, after `func_shape_eta` declined | `FfiReturn` if source is `any`, else `PrimitiveJoin` | **case-by-case** — this is a fall-through, not an origin |
-| **R2** | `lower.rs:2771-2779` (`eta_narrow`) | inside an eta wrapper: the erased HOF slot being un-erased at the boundary the wrapper exists to create | `GenericErase` | **already the closed form** — this is the *replacement* for an adapter, not a defect |
-| **R3** | `lower.rs:4352-4364` | narrowing an argument into a typed Go FFI parameter slot (`rt.FfiT_*`) | `FfiReturn` | **floor** — the Go signature is the authority |
-| **R4** | `lower.rs:4386-4396` | **genuine Go FFI return**, `any → actual` | `FfiReturn` | **floor** (§4.1) |
-| **R5** | `lower.rs:4429-4439` (`kernel_call_lowered`) | **runtime kernel** call return, `any → actual` | `KernelReturn` (since #230; `FfiReturn` for an `rt.Ffi_*` call, which is R4) | **closeable** (§4.4) |
-| **R6** | `lower.rs:6506-6519`; since v0.27.0 also `narrow_erased` via `narrow_ctor_subject` / the `Pattern::Alias` arm of `pattern_test` | ADT payload: `SkyADT.Fields[i]` is `any`, narrowed to the sub-pattern's type — including a sub-pattern under an `as` binding, and any ctor pattern whose subject reaches it erased | `GenericErase` | **closeable for app ADTs (already), blocked for stdlib ADTs** (§4.5) |
-| **R7** | `lower.rs:6591-6600` | tuple pattern: `rt.T2.V{i}` erased field | `GenericErase` | **closeable** — `GoTy::Tuple` already renders `rt.T2[A,B]` when both are known |
-| **R8** | `lower.rs:6674-6683` | record / `Maybe` field pattern on an erased named field | `GenericErase` | **closeable** where the nominal is known |
-| **R9** | `lower.rs:6966-6980` (`coerce_to_str`) | operand of a Go string `+` that is not statically `string` | `FfiReturn` ← **mislabelled** | **closeable** — it is downstream of whatever produced the `any` |
+| **R1** | `lower.rs:4666-4703` (`coerce_if_needed`) | value's `GoTy` ≠ slot's `GoTy`, after `func_shape_eta` declined | `FfiReturn` if source is `any`, else `PrimitiveJoin` | **case-by-case** — this is a fall-through, not an origin |
+| **R2** | `lower.rs:4720-4731` (`eta_narrow`) | inside an eta wrapper: the erased HOF slot being un-erased at the boundary the wrapper exists to create | `GenericErase` | **already the closed form** — this is the *replacement* for an adapter, not a defect |
+| **R3** | `lower.rs:7589-7612` (`ffi_coerce_arg`) | narrowing an argument into a typed Go FFI parameter slot (`rt.FfiT_*`) | `FfiReturn` | **floor** — the Go signature is the authority |
+| **R4** | `lower.rs:7627-7648` (`ffi_emit_call`) | **genuine Go FFI return**, `any → actual` | `FfiReturn` | **floor** (§4.1) |
+| **R5** | `lower.rs:9118-9147` (`kernel_call_lowered`) | **runtime kernel** call return, `any → actual` | `KernelReturn` (since #230; `FfiReturn` for an `rt.Ffi_*` call, which is R4) | **closeable** (§4.4) |
+| **R6** | `lower.rs:11755-11767` (the `rt.SkyADT` `Fields[i]` arm of `pattern_test`) and `:11843-11859` (the sealed-variant arm); since v0.27.0 also `narrow_erased` via `narrow_ctor_subject` / the `Pattern::Alias` arm of `pattern_test` | ADT payload: `SkyADT.Fields[i]` is `any`, narrowed to the sub-pattern's type — including a sub-pattern under an `as` binding, and any ctor pattern whose subject reaches it erased | `GenericErase` | **closeable for app ADTs (already), blocked for stdlib ADTs** (§4.5) |
+| **R7** | `lower.rs:11461-11527` (the tuple arm of `pattern_test`) | tuple pattern: `rt.T2.V{i}` erased field | `GenericErase` | **closeable** — `GoTy::Tuple` already renders `rt.T2[A,B]` when both are known |
+| **R8** | `lower.rs:11938-11987` (`bind_field_pat`) | record / `Maybe` field pattern on an erased named field | `GenericErase` | **closeable** where the nominal is known |
+| **R9** | `lower.rs:13089-13104` (`coerce_to_str`) | operand of a Go string `+` that is not statically `string` | `FfiReturn` ← **mislabelled** | **closeable** — it is downstream of whatever produced the `any` |
 
 Two further **narrowing emissions that are not `Coerce` nodes**, and therefore do
 not appear in that grep:
 
 | # | Site | Origin | Emits |
 |---|---|---|---|
-| **R10** | `rust/crates/lower/src/goty.rs:226-228` | a genuinely OPEN record row (`ext = Some(ρ)`) that matched no nominal — lowered to `GoTy::Any` deliberately, so field reads route reflectively | `rt.Field` / `rt.RecordUpdate` |
-| **R11** | `lower.rs:2995-3005`, `:3085`, `:6345` | field read on a value whose Go type is `any` (the R10 consequence, plus the row-poly param→result erasure at `lower.rs:2057-2106`) | `rt.Field` |
-| **R12** | `lower.rs:3562` (`lower_def`) | **polymorphic-def signature erasure.** A top-level Sky def's type variables erase to `any`. Before #229 `GoFuncDecl.type_params` was empty at every construction site of `lower_def` (the CAF initialiser `lower.rs:3880`, the CAF accessor `:3930`, the function `:3948`). Since #229 (lever §5.5) a qualifying annotated def is a Go generic (`lower/generic_sig.rs:92`, `qualify`) and a direct call instantiates it (`lower.rs:6959`, `:7175`). The residual (§7) still erases: the def's own signature carries no narrowing, the cost lands on the CALLER, which widens a typed slice element-by-element at **R1**. Hidden numeric params are a separate case (`number_params`, `lower/numeric.rs:36`). | surfaces as R1: `rt.AsListT[any]` on the argument, `rt.Coerce` per element inside the `func_shape_eta` wrapper, `rt.Coerce` on the result |
+| **R10** | `rust/crates/lower/src/goty.rs:632-649` | a genuinely OPEN record row (`ext = Some(ρ)`) that matched no nominal — lowered to `GoTy::Any` deliberately, so field reads route reflectively | `rt.Field` / `rt.RecordUpdate` |
+| **R11** | `lower.rs:5197-5212` (`Expr::Access` on an `any` base), `:5307-5312` (`Expr::Accessor`), `:11555-11573` (record pattern) | field read on a value whose Go type is `any` (the R10 consequence, plus the row-poly param→result erasure in `lower_def`, `lower.rs:3585-3592`) | `rt.Field` |
+| **R12** | `lower.rs:3566` (`lower_def`) | **polymorphic-def signature erasure.** A top-level Sky def's type variables erase to `any`. Before #229 `GoFuncDecl.type_params` was empty at every construction site of `lower_def` (the CAF initialiser `lower.rs:3884`, the CAF accessor `:3934`, the function `:3952-3963`). Since #229 (lever §5.5) a qualifying annotated def is a Go generic (`lower/generic_sig.rs:92`, `qualify`) and a direct call instantiates it (`lower.rs:6977`, `generic_call_targs` at `:3138`). The residual (§7) still erases: the def's own signature carries no narrowing, the cost lands on the CALLER, which widens a typed slice element-by-element at **R1**. Hidden numeric params are a separate case (`number_params`, `lower/numeric.rs:36`). | surfaces as R1: `rt.AsListT[any]` on the argument, `rt.Coerce` per element inside the `func_shape_eta` wrapper, `rt.Coerce` on the result |
 
 `rt.RecordUpdate` (`rt.go:3760`) is a reflective record rebuild and is **not** in
 `TRACKED` — see §8.
@@ -185,13 +185,13 @@ The lever is §5.5.
 **Read this before censusing origins by the emitted comment.**
 
 `coerce_if_needed` infers the reason from the *shape alone* — any `any → T` it
-sees is stamped `FfiReturn` (`lower.rs:2736-2740`). The overwhelming majority of
+sees is stamped `FfiReturn` (`lower.rs:4688-4692`). The overwhelming majority of
 `/* FFI return */` comments in emitted Go therefore have **nothing to do with Go
 FFI**. A kernel returning `any` (R5), a string-concat operand (R9), and a genuine
 `Ffi.callPure` result (R4) all render the same comment.
 
 The codebase already knows this. `eta_narrow`'s doc comment
-(`lower.rs:2752-2762`) says so in as many words:
+(`lower.rs:4708-4719`) says so in as many words:
 
 > Reusing the generic inference here would file every one of these under "FFI
 > return" and quietly corrupt the doc-08 §6 origin catalogue — the same catalogue
@@ -221,7 +221,7 @@ Two consequences a reader must not get wrong:
 
 ### 4.1 Go FFI return (R3 + R4) — **FLOOR**
 
-`lower.rs:4386-4396` wraps a foreign call whose Go result is `any` in a narrowing
+`lower.rs:7627-7648` wraps a foreign call whose Go result is `any` in a narrowing
 to the Sky-side type. The Go function's signature is the authority on the value's
 shape and the compiler reads it through the FFI surface, but the *value* arrives
 as `interface{}` at run time. The slot's shape is known; the value's is not.
@@ -248,7 +248,7 @@ Two things follow, and they matter for how a claim is worded:
   wire-decode tokens in the golden is not evidence the category is closed.
 * The emitted side is not entirely absent from the picture: for a **sealed** ADT
   the lowerer emits a per-variant typed JSON factory into `init()`
-  (`lower.rs:1647-1661`, `rt.RegisterAdtVariant` with `rt.JsonUnmarshal` per
+  (`lower.rs:2551`, `rt.RegisterAdtVariant` with `rt.JsonUnmarshal` per
   field). That is a generated typed decoder for exactly the shape the legacy §8.2
   said would require "code-generated per-Msg decoder (large compile-time cost)".
   It exists, for app-module ADTs. **How much of the wire-decode floor it actually
@@ -257,8 +257,8 @@ Two things follow, and they matter for how a claim is worded:
 ### 4.3 TEA dispatch (R = none) — **FLOOR, and it is not one call**
 
 The runtime holds the user's `view` / `update` / `subscriptions` as `any` and
-cannot name their types. `sky_call` (`live.go:9405`) does
-`reflect.ValueOf(f).Call(...)`; `sky_call2` (`live.go:9432`) the two-argument
+cannot name their types. `sky_call` (`live_core.go:3325`) does
+`reflect.ValueOf(f).Call(...)`; `sky_call2` (`live_core.go:3371`) the two-argument
 form.
 
 The often-repeated summary — "the ONE `sky_call(app.view, model)` per interaction"
@@ -267,15 +267,15 @@ boundary in `runtime-go/rt/live.go` is:
 
 | Call | Line | When |
 |---|---|---|
-| `sky_call2(app.update, msg, model)` | `live.go:5315` (also `:3712`) | per interaction |
-| `sky_call(app.view, model)` | `live.go:5436` | per interaction |
-| `sky_call(app.view, model)` again | `live.go:5447` | dev-only, opt-in `SKY_LIVE_VIEW_DETERMINISM_CHECK` |
-| `sky_call2(app.guard, msg, model)` | `live.go:5281` | per interaction, when a guard is configured |
-| `sky_call(app.subscriptions, model)` | `live.go:5840` | per subscription recompute |
-| `sky_call(app.init, req)` | `live.go:4104`, `:4426` | per session |
-| `sky_call(app.onNavigate, page)` | `live.go:3703` | per navigation |
-| `safeSkyCall(msg, value)` / curried walk | `live.go:1991`, `:2000`, `:2295`, `:3779` | per event-handler application |
-| `sky_call(task, nil)` / `sky_call(toMsg, result)` | `live.go:5703`, `:5705` | per `Cmd.perform` |
+| `sky_call2(app.update, msg, model)` | `live.go:4013` (also `:1979`, `:2004`) | per interaction |
+| `sky_call(app.view, model)` | `live.go:4143` | per interaction |
+| `sky_call(app.view, model)` again | `live.go:4154` | dev-only, opt-in `SKY_LIVE_VIEW_DETERMINISM_CHECK` |
+| `sky_call2(app.guard, msg, model)` | `live.go:3976` | per interaction, when a guard is configured |
+| `sky_call(app.subscriptions, model)` | `live.go:4708` | per subscription recompute |
+| `sky_call(app.init, req)` | `live.go:2641`, `:1423` | per session |
+| `sky_call(app.onNavigate, page)` | `live.go:1970` | per navigation |
+| `safeSkyCall(msg, value)` / curried walk | `live_core.go:2779`, `:2791` (`safeSkyCall`), `live.go:2071` | per event-handler application |
+| `sky_call(task, nil)` / `sky_call(toMsg, result)` | `live.go:4536`, `:4538` | per `Cmd.perform` |
 
 All of these are floor **as calls**: the callee's shape exists only at run time.
 
@@ -289,12 +289,12 @@ reflect call; it does not remove the reflect call. Its measured effect is
 ### 4.4 NOT floor: the kernel return (R5)
 
 Every runtime kernel is `any`-based by ABI (`func String_append(a, b any) any`),
-so `kernel_call` narrows the result at `lower.rs:4429-4439` and stamps
+so `kernel_call` narrows the result at `lower.rs:9118-9147` and stamps
 `FfiReturn`. It is not an FFI return and it is not floor: the kernel's real
 result type is known to the compiler — `kernel_runtime_arity`
-(`lower.rs:4449`) already reads a per-symbol table, and
-`dict_typed_key_specialised` (defined `lower.rs:1986`, applied at
-`lower.rs:4399`) already re-targets a kernel call
+(`lower.rs:9155`) already reads a per-symbol table, and
+`dict_typed_key_specialised` (defined `lower.rs:3441`, applied at
+`lower.rs:7848`) already re-targets a kernel call
 at a typed entry point (`rt.Dict_toListIntKey`) when the key type is known. The
 same lever — a typed kernel entry point selected at emit time — applies to
 returns.
@@ -316,19 +316,19 @@ file, not this paragraph, for the current numbers.
 An ADT lowered as the erased bag (`type Name = rt.SkyADT`,
 `codegen/src/lib.rs:184`; `SkyADT{Tag int; SkyName string; Fields []any}`,
 `rt.go:4153`) forces a narrowing on every payload read. An ADT lowered as a
-**sealed interface** (`GoTypeDef::SealedIface`, constructed at `lower.rs:1666`)
+**sealed interface** (`GoTypeDef::SealedIface`, constructed at `lower.rs:2559`)
 does not — the variant struct has typed `V{i}` fields.
 
-Which one you get is decided by `sealed_unions` (`lower.rs:376-389`), and the
+Which one you get is decided by `sealed_unions` (`lower.rs:732-760`), and the
 predicate has two clauses:
 
-1. `should_seal_prefix` (`lower.rs:1774-1778`) — **excludes every `Sky_Core_*`,
+1. `should_seal_prefix` (`lower.rs:2683-2687`) — **excludes every `Sky_Core_*`,
    `Std_*` and `Sky_Http_*` ADT.**
 2. every variant field type must resolve unambiguously.
 
 So `Main_Msg` is sealed; **`Std_Ui_Element`, `Std_Ui_Attribute`,
 `Sky_Core_Error`, `Std_Money` are not.** The stated reason is a runtime contract,
-not a type-system limit (`lower.rs:1760-1768`): the runtime constructs those
+not a type-system limit (`lower.rs:2670-2682`): the runtime constructs those
 values directly as `rt.SkyADT`, and `rt.SkyADT` does not implement the
 `SkyVariant` interface, so sealing them would make runtime-produced values fail
 the user-side variant assertion.
@@ -347,7 +347,7 @@ satisfy the sealed representation. That is a floor-touching tactic under
 
 ### 4.6 NOT floor by the test, but floor today: open rows (R10 / R11)
 
-`goty.rs:226-228` erases a genuinely open record row to `GoTy::Any` **on
+`goty.rs:632-649` erases a genuinely open record row to `GoTy::Any` **on
 purpose**, and its comment calls the consequence "the documented irreducible
 floor". The reasoning is sound and worth preserving: lowering an open row to a
 closed anonymous struct physically DROPS the fields not named in the row, so a
@@ -368,21 +368,21 @@ R4's **contract floor**.
 
 ### 5.1 Eta-expansion at the slot's shape — the primary lever
 
-`func_shape_eta` (`lower.rs:2823-2929`) replaces a func-shaped `rt.Coerce` with a
+`func_shape_eta` (`lower.rs:4776-4873`) replaces a func-shaped `rt.Coerce` with a
 closure **at the slot's shape** whose parameters narrow inward and whose result
 widens back. Two forms:
 
 * **Source is a func literal** — retype it *in place*: declare the params at the
   slot's types under fresh names, bind the body's original names to the narrowed
-  values (`lower.rs:2857-2899`). Preferred because wrapping a literal in a second
+  values (`lower.rs:4806-4850`). Preferred because wrapping a literal in a second
   closure rebuilds the inner closure per call unless Go's inliner folds it.
   Measured on M1 / Go 1.26, six probes × six attributes: in-place ~1.8–4.2 µs/op
   vs ~4.3–9.0 µs/op for the wrapper form, **at identical allocation counts**
-  (`lower.rs:2854-2856`).
-* **Source is an identifier or selector** — wrap it (`lower.rs:2902-2929`).
+  (`lower.rs:4799-4805`).
+* **Source is an identifier or selector** — wrap it (`lower.rs:4851-4873`).
 
 It returns `None` — leaving the runtime coerce — in exactly four documented
-cases (`lower.rs:2807-2822`, `:2832-2847`):
+cases (`lower.rs:4776-4798`, and `func_shape_eta_applies`, `:4888`):
 
 1. the source is not itself a Go func (an `any`-typed thunk in a func slot is a
    genuine runtime narrowing);
@@ -395,8 +395,8 @@ cases (`lower.rs:2807-2822`, `:2832-2847`):
    with a `Dict` accumulator would go O(n·k) where the reflect adapter is O(1).
    *Never trade an O(1) reflect box for an O(n) copy.*
 
-The same eta-expansion is what `kernel_value_eta` (`lower.rs:3349-3361`) and
-`lower_ctor_value` (`lower.rs:3363-3419`) already do for their own shape
+The same eta-expansion is what `kernel_value_eta` (`lower.rs:5758-5830`) and
+`lower_ctor_value` (`lower.rs:5874-5978`) already do for their own shape
 mismatches.
 
 **The lever's discipline, learned the expensive way:** the decision is driven by
@@ -404,7 +404,7 @@ the SLOT (`expected`), never by the reference's own inferred type. The first
 version of `kernel_value_eta` keyed on the inferred type and eta-expanded
 `List.map String.toUpper xs`, where `any(rt.String_toUpper)` was already valid Go
 — *widening* the floor across 13 examples, caught by `coerce-floor`
-(`lower.rs:3332-3339`).
+(`lower.rs:5758-5766`).
 
 ### 5.2 Slot-typed construction
 
@@ -413,13 +413,13 @@ authoritative rather than narrowing back into it:
 
 * **Record literals** — `lower_expr` adopts the slot's nominal when the slot is a
   named record carrying exactly this literal's field names
-  (`lower.rs:2699-2714`), so `{ key = k, value = v }` is built AS `Main_Kv_R{…}`
+  (`lower_expr_at`, `lower.rs:4508`), so `{ key = k, value = v }` is built AS `Main_Kv_R{…}`
   instead of built anonymously and narrowed with `rt.Coerce`.
-* **`if` / `case` / `let`** — the same principle, `lower.rs:2678-2684`.
+* **`if` / `case` / `let`** — the same principle, `lower_expr_at`, `lower.rs:4508`.
 
 ### 5.3 Typed kernel entry points
 
-`dict_typed_key_specialised` (`lower.rs:1986`, applied at `lower.rs:4399`)
+`dict_typed_key_specialised` (`lower.rs:3441`, applied at `lower.rs:7848`)
 re-targets a kernel call at a typed entry point when the key type is known.
 Generalising this to kernel
 *returns* is the R5 lever (§4.4).
@@ -724,25 +724,25 @@ each direct call instantiates it from the arguments' own lowered Go types
   parameters, so it bypasses every shared memo (`GoMemo`'s record nodes, the
   env's `goty_cache`); a `T1` never reaches another def. Inside the body the
   def's own type parameters are provable type arguments (`Ctx::proven`,
-  `lower.rs:3115`), so a list twin takes them (`rt.List_reverseT[T1]`).
-* **The B3 check** (`Ctx::generic_body_refused`, `lower.rs:3164`) refuses a
+  `lower.rs:3119`), so a list twin takes them (`rt.List_reverseT[T1]`).
+* **The B3 check** (`Ctx::generic_body_refused`, `lower.rs:3168`) refuses a
   generic body that narrows (`Coerce`) or widens (`Widen`) a value whose Go
   type holds a type parameter, compares one, asserts one, or types a `nil` as
   one. A refused def is lowered erased. The verdict is taken once per def
   (`Ctx::generic_verdict`, `lower.rs:2982`) on a throwaway lowering whose
   records are dropped; a def that meets another def still being decided (a
   mutual recursion) is erased, so a verdict never rests on an undecided one.
-* **Type arguments** (`Ctx::generic_call_targs`, `lower.rs:3134`) come only
+* **Type arguments** (`Ctx::generic_call_targs`, `lower.rs:3138`) come only
   from an argument type that is proven (no `any`, no anonymous struct, #166
   D2; a type parameter only of the enclosing generic def). A parameter no
   argument proves takes `any`.
 * **No escape.** After lowering, every emitted function is checked to use
-  only the type parameters it declares (`lower.rs:1209`,
+  only the type parameters it declares (`lower.rs:1217`,
   `generic_sig::escaped_tyvar`); a violation is a hard lowering error.
 
 Properties that decide soundness:
 
-* **The body must not re-narrow.** `destructure_ops` (`lower.rs:12424`) keys
+* **The body must not re-narrow.** `destructure_ops` (`lower.rs:12461`) keys
   on `GoTy::Slice(_)`, including `Slice(TyVar)`, and selects `rt.SkyLenT` /
   `rt.SkyElemT` / `rt.SkyTailSliceT`, which compile to `len(xs)` / `xs[i]` /
   `xs[1:]`. Anything else that would narrow is refused by B3.
@@ -791,21 +791,21 @@ not that the problem was solved.
 | 2 | Primitive helper (`rt.CoerceString/Int/…`) | **R1** with `PrimitiveJoin` → renders `rt.AsInt` / `rt.AsString` (`render_shapes.rs:189-192`) | **transfers, renamed.** The `rt.Coerce*` primitive tokens remain in `TRACKED` but the Rust lowerer's primitive path renders `rt.As*`. |
 | 3 | Map→struct narrowing for Db rows | no emission site — the narrowing lives inside `rt.Coerce`'s reflect path (`rt.go:5887` onward) and `db_decoder.go` | **moves into the runtime.** Not visible to an emitted-Go census. |
 | 4 | TEA dispatch return narrowing (*legacy: FLOOR*) | **no emitted analogue** — `runtime-go/rt/live.go` `sky_call`/`sky_call2` | **transfers as a runtime floor.** Never appears in `main.go`. See §4.3. |
-| 5 | Ctor partial-application adapter | `lower_ctor_value` (`lower.rs:3363`) eta-expands by construction | **closed by construction.** |
-| 6 | Polymorphic kernel-fn arg | `func_shape_eta` (`lower.rs:2823`) | **closed for the statically-shaped majority**; 35 residual `adapter` tokens across 9 of 61 projects (§7). |
-| 7 | Record-update / RecordExt narrowing | **R10 / R11** — `goty.rs:226-228` open-row erasure → `rt.Field` / `rt.RecordUpdate` | **transfers, with a different justification** — a deliberate correctness trade, not a missing context. See §4.6. |
-| 8 | Cross-module dep-ctx fallback | **no analogue.** There is no dep-emission context: lowering is one whole-program pass from a single `main` root with one worklist (`lower.rs:591-613`, `07-lowering-and-ir.md` §5.2). | **gone by construction.** |
-| 9 | Go FFI return (*legacy: FLOOR*) | **R4** `lower.rs:4386-4396`, plus **R3** on the argument side | **transfers, still floor.** |
-| 10 | gob/JSON wire decode (*legacy: FLOOR*) | **no emitted analogue** — `db_decoder.go`, session-store gob, Sky.Live decode | **transfers as a runtime floor**, partially met on the emitted side by generated per-variant JSON factories for **sealed** ADTs (`lower.rs:1647-1661`). |
-| 11 | Element / Attribute / Msg sealed-iface walker | **R6** `lower.rs:6506-6519`, gated by `sealed_unions` (`lower.rs:376-389`) | **splits.** `Msg` (app ADT) → closed. `Element` / `Attribute` (`Std_*`) → **still open**, excluded by `should_seal_prefix`. |
-| 12 | Anonymous-record narrowing | `GoTy::Struct` anon structs (`goty.rs:229-251`); narrowing falls to **R1** | **transfers, much reduced** — a CLOSED record keeps its precise anon struct. |
-| — | *(new in Rust)* | **R5** kernel return, `lower.rs:4429-4439` | **new category.** No legacy number; the Haskell pipeline did not have an all-`any` kernel ABI narrowed at one enumerated site. |
-| — | *(new in Rust)* | **R9** string-concat operand, `lower.rs:6966-6980` | **new category.** |
-| — | *(new in Rust)* | **R2** `eta_narrow`, `lower.rs:2771-2779` | **new, and it is the CLOSED form** — an R2 token is what an adapter *became*. Counting it as a regression is the misreading the golden's header warns about. |
+| 5 | Ctor partial-application adapter | `lower_ctor_value` (`lower.rs:5874`) eta-expands by construction | **closed by construction.** |
+| 6 | Polymorphic kernel-fn arg | `func_shape_eta` (`lower.rs:4776`) | **closed for the statically-shaped majority**; 35 residual `adapter` tokens across 9 of 61 projects (§7). |
+| 7 | Record-update / RecordExt narrowing | **R10 / R11** — `goty.rs:632-649` open-row erasure → `rt.Field` / `rt.RecordUpdate` | **transfers, with a different justification** — a deliberate correctness trade, not a missing context. See §4.6. |
+| 8 | Cross-module dep-ctx fallback | **no analogue.** There is no dep-emission context: lowering is one whole-program pass from a single `main` root with one worklist (`lower.rs:1031-1036`, `07-lowering-and-ir.md` §5.2). | **gone by construction.** |
+| 9 | Go FFI return (*legacy: FLOOR*) | **R4** `lower.rs:7627-7648`, plus **R3** on the argument side | **transfers, still floor.** |
+| 10 | gob/JSON wire decode (*legacy: FLOOR*) | **no emitted analogue** — `db_decoder.go`, session-store gob, Sky.Live decode | **transfers as a runtime floor**, partially met on the emitted side by generated per-variant JSON factories for **sealed** ADTs (`lower.rs:2551`). |
+| 11 | Element / Attribute / Msg sealed-iface walker | **R6** `lower.rs:11755-11767`, gated by `sealed_unions` (`lower.rs:732-760`) | **splits.** `Msg` (app ADT) → closed. `Element` / `Attribute` (`Std_*`) → **still open**, excluded by `should_seal_prefix`. |
+| 12 | Anonymous-record narrowing | `GoTy::Struct` anon structs (`goty.rs:651-675`); narrowing falls to **R1** | **transfers, much reduced** — a CLOSED record keeps its precise anon struct. |
+| — | *(new in Rust)* | **R5** kernel return, `lower.rs:9118-9147` | **new category.** No legacy number; the Haskell pipeline did not have an all-`any` kernel ABI narrowed at one enumerated site. |
+| — | *(new in Rust)* | **R9** string-concat operand, `lower.rs:13089-13104` | **new category.** |
+| — | *(new in Rust)* | **R2** `eta_narrow`, `lower.rs:4720-4731` | **new, and it is the CLOSED form** — an R2 token is what an adapter *became*. Counting it as a regression is the misreading the golden's header warns about. |
 
 Legacy §7 levers 7.1 (LowerCtx propagation), 7.2 (σ-recovery into dep ctx), 7.5
 (IORef → reader threading) describe Haskell plumbing with **no Rust analogue**:
-lowering carries `expected` as a parameter (`lower.rs:2719`), there is no dep
+lowering carries `expected` as a parameter (`lower_expr`, `lower.rs:4459`), there is no dep
 context, and there are no compiler globals to thread. Legacy §7.3 (sealed-iface)
 maps to §5.4; legacy §7.4 (per-instance kernel σ) is
 **superseded** — it proposed monomorphisation, and §5.1 is the cheaper mechanism.
