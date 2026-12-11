@@ -9,7 +9,8 @@ authority the README status banner points at.
 > [`CHANGELOG.md`](CHANGELOG.md) under a **`⚠ Breaking`** heading with a
 > concrete migration, and surfaced on `sky upgrade`. Semantic-versioning
 > guarantees (breaking changes only in a new major) begin at **1.0.0** — not
-> before.
+> before. The v1 contract, what is public, and the stable and experimental
+> modules are in [`docs/policy/stability.md`](docs/policy/stability.md).
 
 ## Where the version lives
 

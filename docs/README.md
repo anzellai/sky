@@ -18,6 +18,8 @@ plans, audits, the retired compilers) is in [`history/`](history/).
   `direct-send.md` is the unreleased change to Sky.Live direct-send
   (`App.withDirectSend`).
 * [`sky-toml.md`](sky-toml.md): every `sky.toml` key and environment variable.
+* [`policy/stability.md`](policy/stability.md): the stability and semver
+  policy, what is public, and the stable and experimental modules.
 
 ## One entry point: `Std.App`
 

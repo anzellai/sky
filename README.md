@@ -184,9 +184,11 @@ There are 75 projects in [`examples/`](examples/). Start with these:
 
 > **Status: v0.33.x, pre-1.0.** A minor version can include breaking changes.
 > Each one is listed in the [CHANGELOG](CHANGELOG.md) with a migration guide
-> under [`docs/migration/`](docs/migration/), and `sky upgrade` shows it. See
-> [VERSIONING.md](VERSIONING.md) and the
-> [known limitations](docs/KNOWN_LIMITATIONS.md).
+> under [`docs/migration/`](docs/migration/), and `sky upgrade` shows it. A
+> patch release never carries a breaking change. See
+> [VERSIONING.md](VERSIONING.md), the
+> [stability and semver policy](docs/policy/stability.md) (stable and
+> experimental modules) and the [known limitations](docs/KNOWN_LIMITATIONS.md).
 
 The compiler is a single Rust binary that embeds the Go runtime, the stdlib and the Sky Console. The earlier compilers are in [docs/history/legacy-compilers.md](docs/history/legacy-compilers.md).
 
