@@ -36,7 +36,8 @@
 //! hashed wasm file name (`main.<hash>.wasm`) is read as `main.<hash>.wasm`
 //! wherever it appears. The build identity is pinned (`SKY_BUILD_COMMIT`,
 //! `SKY_BUILD_EPOCH`) and the precompression is off, the same for both
-//! compilers. Both builds must also end with the same exit status, and the
+//! compilers. Both builds must also end with the same exit status, the tree's
+//! build must succeed (two failed builds are not a match), and the
 //! tree's build must have emitted Go.
 //!
 //! **The base.** The gate prints which base it uses and why, first. There is
@@ -619,6 +620,18 @@ fn compare(
             "the base build exited {base_code:?}, the tree's build {head_code:?}\n\
              --- base log tail ---\n{}\n--- tree log tail ---\n{}",
             tail(&base_log),
+            tail(&head_log)
+        ));
+    }
+    // Both builds failing the same way is not a match: a runtime that no
+    // longer builds for one target (#230: a `!js` kernel called from a file
+    // every target builds) fails the base too, because the base embeds this
+    // tree's runtime, and the files the failed step would write are then
+    // missing on both sides. The tree's build must succeed.
+    if head_code != Some(0) {
+        return Err(format!(
+            "the tree's build exited {head_code:?} (the base's too): a project neither \
+             compiler builds is not a match\n{}",
             tail(&head_log)
         ));
     }
