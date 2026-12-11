@@ -394,8 +394,19 @@ func TestConsoleIdleTimeout(t *testing.T) {
 	}
 }
 
-// In production the token sign-in needs a TOTP code as well.
-func TestConsoleTokenSignInNeedsASecondFactorInProduction(t *testing.T) {
+// consoleTokenLogin posts the console sign-in form in production token mode.
+func consoleTokenLogin(form url.Values) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", "/_sky/console/_login", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	handleConsoleLogin(w, r, loadConsoleAuthState())
+	return w
+}
+
+// The TOTP second factor is optional: in production, with no
+// SKY_CONSOLE_TOTP_SECRET, the token alone signs in, as before #412.
+// `sky audit --posture` and the startup report name the missing factor.
+func TestConsoleTokenSignInWithoutATotpSecretUsesTheTokenAlone(t *testing.T) {
 	consoleAuditTo(t)
 	tok := strings.Repeat("t", 40)
 	t.Setenv("ENV", "production")
@@ -405,16 +416,28 @@ func TestConsoleTokenSignInNeedsASecondFactorInProduction(t *testing.T) {
 	ResetConsoleAuthStateForTesting()
 	defer ResetConsoleAuthStateForTesting()
 
-	login := func(form url.Values) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/_sky/console/_login", strings.NewReader(form.Encode()))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		w := httptest.NewRecorder()
-		handleConsoleLogin(w, r, loadConsoleAuthState())
-		return w
+	w := consoleTokenLogin(url.Values{"token": {tok}, "redirect": {"/_sky/console/?tab=errors"}})
+	if w.Code != http.StatusSeeOther || len(w.Result().Cookies()) == 0 {
+		t.Fatalf("production with no TOTP secret must sign in with the token alone: %d %s", w.Code, w.Body.String())
 	}
-	if w := login(url.Values{"token": {tok}}); w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
-		t.Fatalf("production with no TOTP secret must refuse: %d", w.Code)
+	if strings.Contains(w.Body.String(), `name="pending"`) {
+		t.Fatal("no code form without a TOTP secret")
 	}
+	if w := consoleTokenLogin(url.Values{"token": {"wrong"}}); w.Code != http.StatusUnauthorized || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("a wrong token must still be refused: %d", w.Code)
+	}
+}
+
+// With SKY_CONSOLE_TOTP_SECRET set, the token sign-in needs the code too.
+func TestConsoleTokenSignInNeedsTheCodeWhenATotpSecretIsSet(t *testing.T) {
+	consoleAuditTo(t)
+	tok := strings.Repeat("t", 40)
+	t.Setenv("ENV", "production")
+	t.Setenv("SKY_CONSOLE_AUTH", "token")
+	t.Setenv("SKY_CONSOLE_TOKEN", tok)
+	ResetConsoleAuthStateForTesting()
+	defer ResetConsoleAuthStateForTesting()
+	login := consoleTokenLogin
 
 	secret := "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 	t.Setenv("SKY_CONSOLE_TOTP_SECRET", secret)

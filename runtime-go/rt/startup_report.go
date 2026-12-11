@@ -97,7 +97,7 @@ func startupReportLines(consoleURL string, bind listenerBind, production bool, g
 		out = append(out,
 			fmt.Sprintf("  %-11s  ENV=production  SKY_CONSOLE_AUTH=token", "to deploy"),
 			fmt.Sprintf("  %-11s  SKY_CONSOLE_TOKEN=$(openssl rand -base64 32)  · SKY_ADMIN_TOKEN for /_sky/metrics", ""),
-			fmt.Sprintf("  %-11s  SKY_CONSOLE_TOTP_SECRET=$(head -c 20 /dev/urandom | base32)  (the console's second factor)", ""))
+			fmt.Sprintf("  %-11s  SKY_CONSOLE_TOTP_SECRET=$(head -c 20 /dev/urandom | base32)  (optional; or oidc)", ""))
 	}
 	return out
 }
@@ -211,6 +211,10 @@ func printStartupReportConsole(port int, consoleHere bool) {
 		lines = append(lines, fmt.Sprintf("  %-11s  %s", "origin", strings.TrimPrefix(l, "public origin: ")))
 	}
 	lines = append(lines, retiredEnvLines(os.LookupEnv)...)
+	// A production token console with no second factor (#412): optional,
+	// so named here rather than refused.
+	_, hasTotp, _ := consoleTotpSecret()
+	lines = append(lines, consoleSecondFactorLines(productionFromEnv(), consoleHere, resolveConsoleAuthMode(), hasTotp)...)
 	// Deployment problems a subsystem found before the listener started
 	// (startup_warnings.go). Printed in production too.
 	lines = append(lines, startupWarningLines()...)
@@ -237,4 +241,16 @@ func retiredEnvLines(lookup func(string) (string, bool)) []string {
 		}
 	}
 	return out
+}
+
+// consoleSecondFactorLines names a production console whose token sign-in
+// has no second factor (#412). The TOTP factor is optional: without
+// SKY_CONSOLE_TOTP_SECRET the token alone signs in. This line, and the
+// `console_auth` finding of `sky audit --posture`, are where an operator
+// learns it. Pure, so the wording is testable.
+func consoleSecondFactorLines(production, consoleHere bool, mode consoleAuthMode, hasTotp bool) []string {
+	if !production || !consoleHere || mode != consoleAuthModeToken || hasTotp {
+		return nil
+	}
+	return []string{fmt.Sprintf("  %-11s  token sign-in, no second factor: set SKY_CONSOLE_TOTP_SECRET, or SKY_CONSOLE_AUTH=oidc", "console")}
 }

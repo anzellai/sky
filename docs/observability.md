@@ -84,10 +84,19 @@ Under a production `ENV` the Console needs a login, chosen by
 - `token`: a login form that takes `SKY_CONSOLE_TOKEN`. In production it must
   be 32 bytes or more (`openssl rand -hex 32`), as must `SKY_ADMIN_TOKEN`,
   `SKY_CONSOLE_HUB_TOKEN` and `SKY_INGEST_TOKEN`, or the process refuses to
-  start, naming the variable. In production the token is followed by a
-  second factor (v0.34.0): a 6-digit code from an authenticator app for the
-  base32 secret `SKY_CONSOLE_TOTP_SECRET`. Without that secret a production
-  console refuses every token sign-in, and the page names the fix.
+  start, naming the variable. A second factor is optional (v0.34.0): when
+  the base32 secret `SKY_CONSOLE_TOTP_SECRET` is set, the token is followed
+  by a 6-digit code from an authenticator app for that secret. Without the
+  secret the token alone signs in. In production, a token console with no
+  second factor is named under the `listening` line and is a low finding of
+  `sky audit --posture`. We recommend `oidc` (below) or the TOTP secret:
+
+  ```sh
+  head -c 20 /dev/urandom | base32   # set this as SKY_CONSOLE_TOTP_SECRET
+  ```
+
+  Add the same secret to an authenticator app (most apps take it as a
+  "setup key"), then restart.
 - `oidc` (v0.34.0): sign in through an OpenID Connect provider. See
   [Sky Console access, roles and audit](#sky-console-access-roles-and-audit).
   `App.withConsoleOidc` in the code chooses it when `SKY_CONSOLE_AUTH` is
@@ -139,7 +148,7 @@ operator role, checked on the request itself:
 
 | Sign-in | Role |
 |---|---|
-| `token` (with its second factor) | operator |
+| `token` (with its second factor when `SKY_CONSOLE_TOTP_SECRET` is set) | operator |
 | `SKY_ADMIN_TOKEN` as a bearer, dev mode on loopback | operator |
 | `app` (`App.withConsoleAuth`) | operator when the identity's `claims` has `role` = `operator`, else read-only |
 | `oidc` | operator when the subject or the email is in `App.withConsoleOperators` (`SKY_CONSOLE_OPERATORS` when the code names none), else read-only |

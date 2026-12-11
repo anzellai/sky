@@ -89,6 +89,7 @@ pub const BUILDERS: &[&str] = &[
     "withCsrf",
     "withConsoleAuth",
     "withConsoleAuthModel",
+    "withConsoleOidc",
     "withAdmission",
     "withMaxBody",
     "withMaxUpload",
@@ -590,6 +591,29 @@ pub fn analyse(inp: &Inputs, require: &[(String, String)]) -> Report {
         }
     };
     control("console_auth", "Sky Console access", state, src);
+    // The second factor of the token sign-in (#412). It is optional: without
+    // SKY_CONSOLE_TOTP_SECRET the token alone signs in. A production deploy
+    // whose names show token mode (SKY_CONSOLE_TOKEN, no `app` or OIDC
+    // evidence in code or names) and no TOTP secret gets a low finding. The
+    // value of SKY_CONSOLE_AUTH is never read, so token mode is read from the
+    // names around it.
+    let oidc = inp.has("withConsoleOidc")
+        || inp.named(&["SKY_CONSOLE_OIDC_ISSUER", "SKY_CONSOLE_OIDC_CLIENT_ID"]) == Some(true);
+    if inp.web
+        && !app_mode
+        && !oidc
+        && inp.named(&["ENV", &env_key]) == Some(true)
+        && inp.named(&["SKY_CONSOLE_AUTH"]) == Some(true)
+        && inp.named(&["SKY_CONSOLE_TOKEN"]) == Some(true)
+        && inp.named(&["SKY_CONSOLE_TOTP_SECRET"]) == Some(false)
+    {
+        find(
+            "console_auth",
+            Severity::Low,
+            "the Sky Console signs in with the token alone in production: the token sign-in has no second factor",
+            "sign in through your identity provider (SKY_CONSOLE_AUTH=oidc, or App.withConsoleOidc), or set SKY_CONSOLE_TOTP_SECRET to a base32 secret (head -c 20 /dev/urandom | base32) so the sign-in asks for an authenticator code",
+        );
+    }
     match required("console_auth") {
         Some("app") if !app_mode => find(
             "console_auth",
@@ -1225,7 +1249,7 @@ mod tests {
     }
 
     /// A full production env file: every control the environment sets.
-    const PROD_ENV: &str = "ENV=production\nSKY_CONSOLE_AUTH=token\nSKY_CONSOLE_TOKEN=x\nSKY_ADMIN_TOKEN=y\nSKY_LIVE_STORE=postgres\nDATABASE_URL=postgres://db/app?sslmode=verify-full\n";
+    const PROD_ENV: &str = "ENV=production\nSKY_CONSOLE_AUTH=token\nSKY_CONSOLE_TOKEN=x\nSKY_CONSOLE_TOTP_SECRET=z\nSKY_ADMIN_TOKEN=y\nSKY_LIVE_STORE=postgres\nDATABASE_URL=postgres://db/app?sslmode=verify-full\n";
 
     #[test]
     fn a_default_app_has_no_finding() {
@@ -1312,6 +1336,52 @@ mod tests {
             has_finding(&r, "console_auth"),
             "token mode without a token"
         );
+    }
+
+    /// A production console in token mode with no second factor is a
+    /// finding that recommends OIDC or the TOTP secret (#412). The factor is
+    /// optional at run time, so the posture report is where it is named.
+    #[test]
+    fn console_second_factor_flips() {
+        let mfa = |r: &Report| {
+            r.findings
+                .iter()
+                .any(|f| f.control == "console_auth" && f.message.contains("second factor"))
+        };
+        let token = "ENV=production\nSKY_CONSOLE_AUTH=token\nSKY_CONSOLE_TOKEN=x\n";
+        let r = report(&[], Some(token));
+        assert!(
+            mfa(&r),
+            "token mode with no second factor: {:?}",
+            r.findings
+        );
+        let f = r
+            .findings
+            .iter()
+            .find(|f| f.message.contains("second factor"))
+            .unwrap();
+        assert_eq!(f.severity, Severity::Low);
+        assert!(f.fix.contains("SKY_CONSOLE_TOTP_SECRET") && f.fix.contains("oidc"));
+        // The TOTP secret is the second factor.
+        let r = report(&[], Some(&format!("{token}SKY_CONSOLE_TOTP_SECRET=z\n")));
+        assert!(!mfa(&r), "{:?}", r.findings);
+        // OIDC, in code or in the environment, is not token mode.
+        let r = report(&["withConsoleOidc cfg"], Some(token));
+        assert!(!mfa(&r), "{:?}", r.findings);
+        let r = report(
+            &[],
+            Some(&format!(
+                "{token}SKY_CONSOLE_OIDC_ISSUER=i\nSKY_CONSOLE_OIDC_CLIENT_ID=c\n"
+            )),
+        );
+        assert!(!mfa(&r), "{:?}", r.findings);
+        // `app` mode is the app's own sign-in.
+        let r = report(&["withConsoleAuth admins"], Some(token));
+        assert!(!mfa(&r), "{:?}", r.findings);
+        // Not production, or no env file: nothing is known.
+        let r = report(&[], Some("SKY_CONSOLE_AUTH=token\nSKY_CONSOLE_TOKEN=x\n"));
+        assert!(!mfa(&r), "{:?}", r.findings);
+        assert!(!mfa(&report(&[], None)));
     }
 
     #[test]

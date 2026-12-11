@@ -1,8 +1,9 @@
 // scripts/lib/console-totp.mjs — the Sky Console's second factor in e2e
-// drivers (#412). In production the console's token sign-in asks for a TOTP
-// code (SKY_CONSOLE_TOTP_SECRET). A driver that runs the console in
-// production sets CONSOLE_TOTP_SECRET in the app's environment and calls
-// submitConsoleCode after it submits the token.
+// drivers (#412). With SKY_CONSOLE_TOTP_SECRET set, the console's token
+// sign-in asks for a TOTP code (the factor is optional; without the secret
+// the token alone signs in). These drivers keep the second-factor path
+// covered: they set CONSOLE_TOTP_SECRET in the app's environment and call
+// submitConsoleCode after they submit the token.
 import { createHmac } from "node:crypto";
 
 // A fixed test secret (base32), never a real one.

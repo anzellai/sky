@@ -606,9 +606,11 @@ values) of the deploy environment file.
   OpenID Connect provider (PKCE, checked ID token); `App.withConsoleOperators`
   names the operators, everyone else is read-only. Every console action
   writes a `Std.Audit` event, and a session idle for 15 minutes ends. With
-  `token` in production, also set **`SKY_CONSOLE_TOTP_SECRET`** (a base32
-  authenticator secret: the token sign-in asks for its code, and refuses
-  every sign-in without it). With `token`, also set
+  `token`, a second factor is optional: set **`SKY_CONSOLE_TOTP_SECRET`** (a
+  base32 authenticator secret) and the token sign-in asks for its code.
+  Without it the token alone signs in, and in production the startup report
+  and `sky audit --posture` (a low finding) recommend `oidc` or the secret.
+  With `token`, also set
   **`SKY_CONSOLE_TOKEN`** — without it the console falls back to an
   auto-generated `.sky/console-token`, which a container regenerates every boot
   and no operator can read. With `app`, the app's own signed-in admins open the

@@ -1330,8 +1330,10 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 		return
 	}
 	// The token was right. A second factor follows when the console has
-	// one; production requires it (#412).
-	totpKey, hasTotp, totpErr := consoleTotpSecret()
+	// one (SKY_CONSOLE_TOTP_SECRET, #412). It is optional: without it the
+	// token alone signs in, and `sky audit --posture` and the startup report
+	// name the missing factor in production.
+	_, hasTotp, totpErr := consoleTotpSecret()
 	if totpErr != nil {
 		consoleAudit(r, "console.signIn", "token-auth", "denied", [][2]string{{"method", "token"}, {"reason", "bad TOTP secret"}})
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -1339,17 +1341,7 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 		_, _ = io.WriteString(w, "Sky Console: "+totpErr.Error()+"\n")
 		return
 	}
-	if !hasTotp && productionFromEnv() && st.mode == consoleAuthModeToken {
-		consoleAudit(r, "console.signIn", "token-auth", "denied", [][2]string{{"method", "token"}, {"reason", "no second factor"}})
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = io.WriteString(w, consolePage("Sky Console — Second factor required",
-			`<h1>Sky Console</h1><p>In production the console's token sign-in needs a second factor. Set <code>SKY_CONSOLE_TOTP_SECRET</code> to a base32 secret (for example <code>head -c 20 /dev/urandom | base32</code>), add it to an authenticator app, and restart. Or sign in through your identity provider: <code>App.withConsoleOidc</code>.</p>`))
-		return
-	}
 	if hasTotp {
-		_ = totpKey
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = io.WriteString(w, renderConsoleCodePage(consolePendingToken(st.signKey, consoleLoginDest(r.PostForm.Get("redirect"))), ""))

@@ -36,8 +36,11 @@ package rt
 // the sign-in, so it fails closed.
 //
 // SECOND FACTOR. In token mode a TOTP code (RFC 6238, SKY_CONSOLE_TOTP_SECRET
-// in base32) follows the token. In production token mode refuses every
-// sign-in until the secret is set.
+// in base32) follows the token when the secret is set. The factor is
+// optional: without the secret the token alone signs in. In production
+// the startup report (consoleSecondFactorLines) and `sky audit --posture`
+// name a token-mode console with no second factor, and recommend OIDC or
+// the TOTP secret.
 
 import (
 	"crypto/hmac"

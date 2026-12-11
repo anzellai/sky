@@ -200,7 +200,7 @@ Each control has a state and a source (`default`, `code`, `sky.toml`,
 | `frame_ancestors` | which origins may frame the app |
 | `cookies` | the session cookie's flags, or the header session transport |
 | `csrf` | CSRF protection, on unless `Config.withCsrf False` |
-| `console_auth` | the Sky Console mode: `SKY_CONSOLE_AUTH`, `SKY_CONSOLE_TOKEN`, `App.withConsoleAuth` |
+| `console_auth` | the Sky Console mode: `SKY_CONSOLE_AUTH`, `SKY_CONSOLE_TOKEN`, `App.withConsoleAuth`, `App.withConsoleOidc`. A production token console with no second factor (no `SKY_CONSOLE_TOTP_SECRET`, no OIDC) is a low finding |
 | `metrics_token` | the bearer token of `/_sky/metrics` (`SKY_ADMIN_TOKEN`) |
 | `admission` | admission limits (`App.withAdmission`, `SKY_ADMISSION_*_LIMIT`) |
 | `request_limits` | body, upload, event-rate and timeout limits |

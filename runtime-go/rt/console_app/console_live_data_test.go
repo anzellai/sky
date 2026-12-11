@@ -69,7 +69,7 @@ func consoleHost(t *testing.T) string {
 		os.Setenv("SKY_CONSOLE_AUTH", "token")
 		os.Setenv("SKY_CONSOLE_TOKEN", "console-live-data-test-token-0123456789")
 		os.Unsetenv("SKY_CONSOLE_INTERNAL_TOKEN")
-		// Production token sign-in needs a second factor (#412), and the
+		// The token sign-in takes the optional second factor (#412), and the
 		// console writes an audit event per sign-in: into a temporary file.
 		os.Setenv("SKY_CONSOLE_TOTP_SECRET", consoleTestTotpSecret)
 		if dir, err := os.MkdirTemp("", "sky-console-audit-"); err == nil {
@@ -165,7 +165,7 @@ func TestConsoleSSE_PushesLiveHeaderAfterLogin(t *testing.T) {
 	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	// The first step: the token. Production asks for the TOTP code next.
+	// The first step: the token. With the TOTP secret set, the code is next.
 	resp, err := client.PostForm(base+"/_sky/console/_login", url.Values{"token": {os.Getenv("SKY_CONSOLE_TOKEN")}})
 	if err != nil {
 		t.Fatalf("login: %v", err)

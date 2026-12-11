@@ -40,15 +40,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### ⚠ Breaking changes
 
-- **The Sky Console's token sign-in needs a second factor in production
-  (#412).** With `SKY_CONSOLE_AUTH=token` and a production `ENV`, the console
-  asks for a 6-digit code from an authenticator app after the token, for the
-  base32 secret `SKY_CONSOLE_TOTP_SECRET`. Without that secret it refuses
-  every token sign-in, and the page names the fix:
-  `SKY_CONSOLE_TOTP_SECRET=$(head -c 20 /dev/urandom | base32)`, added to an
-  authenticator app. Or sign in through your identity provider with
-  `App.withConsoleOidc`. A console session now ends after 15 minutes with no
-  activity, and every console cookie from before the upgrade signs in once
+- **Sky Console sessions and roles (#412).** A console session now ends
+  after 15 minutes with no activity, and every console cookie from before the upgrade signs in once
   again (the cookie now carries the role). An `App.withConsoleAuth` identity
   is read-only unless its claims say `role` = `operator`; only the new
   operator actions need that role. See `docs/migration/v0.34.md`.
@@ -122,9 +115,20 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   cancel a training run). Every console action writes a `Std.Audit` event:
   sign-in, sign-out, every page view, every Msg a person sends, every API
   read and every operator action, allowed or denied. A session idle for 15
-  minutes ends (`SKY_CONSOLE_IDLE_TIMEOUT` may only shorten it). Tests: an
+  minutes ends (`SKY_CONSOLE_IDLE_TIMEOUT` may only shorten it).
+  The token sign-in can have a second factor: with the base32 secret
+  `SKY_CONSOLE_TOTP_SECRET` set
+  (`head -c 20 /dev/urandom | base32`, added to an authenticator app), a
+  right token shows a code form, and the console signs in only with the
+  6-digit code. The factor is optional: without the secret the token alone
+  signs in, as before, so a deploy that worked on v0.33 keeps working. In
+  production, a token console with no second factor is named under the
+  `listening` line, and `sky audit --posture` reports it as a low
+  `console_auth` finding that recommends OIDC or the TOTP secret. Tests: an
   in-process OIDC provider (the happy path and eleven refusals), a read-only
-  identity cannot run an operator action, and every action writes an event.
+  identity cannot run an operator action, every action writes an event, a
+  production token sign-in with no TOTP secret signs in with the token
+  alone, and with the secret it needs the code.
 
 ### Fixed
 
