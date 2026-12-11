@@ -36,10 +36,10 @@ syntax = { path = "../syntax" }
 # signing certificate. RustCrypto, Apache-2.0 OR MIT, no C code and no TLS
 # stack. The sigstore crate was not taken: it pulls an async HTTP client, a TLS
 # stack and a TUF client into the compiler for one offline check.
-p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
-p384 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
-sha2 = "0.10"
-x509-cert = { version = "0.2", default-features = false, features = ["std"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+sha2 = "0.11"
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 base64 = "0.22"
 
 [dev-dependencies]

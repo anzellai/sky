@@ -283,7 +283,7 @@ fn parse_cert(der: &[u8], what: &str) -> Result<Cert, String> {
 
 /// The curve of an EC public key and its SEC1 point.
 fn ec_key(cert: &Cert) -> Result<(String, Vec<u8>), String> {
-    let spki = &cert.tbs_certificate.subject_public_key_info;
+    let spki = &cert.tbs_certificate().subject_public_key_info();
     if spki.algorithm.oid.to_string() != OID_EC_PUBLIC_KEY {
         return Err("the certificate key is not an EC key".to_string());
     }
@@ -300,10 +300,10 @@ fn ec_key(cert: &Cert) -> Result<(String, Vec<u8>), String> {
 /// Check that `issuer` (a P-384 CA key) signed `cert_der` with ECDSA SHA-384.
 fn check_issued_by(cert_der: &[u8], cert: &Cert, issuer: &Cert) -> Result<(), String> {
     use p384::ecdsa::signature::Verifier as _;
-    if cert.signature_algorithm.oid.to_string() != OID_ECDSA_SHA384 {
+    if cert.signature_algorithm().oid.to_string() != OID_ECDSA_SHA384 {
         return Err("the certificate is not signed with ECDSA SHA-384".to_string());
     }
-    if cert.tbs_certificate.issuer != issuer.tbs_certificate.subject {
+    if cert.tbs_certificate().issuer() != issuer.tbs_certificate().subject() {
         return Err("the certificate was not issued by the pinned Fulcio CA".to_string());
     }
     let (curve, point) = ec_key(issuer)?;
@@ -312,7 +312,7 @@ fn check_issued_by(cert_der: &[u8], cert: &Cert, issuer: &Cert) -> Result<(), St
     }
     let key = p384::ecdsa::VerifyingKey::from_sec1_bytes(&point)
         .map_err(|_| "the Fulcio CA key does not parse".to_string())?;
-    let sig = p384::ecdsa::Signature::from_der(cert.signature.raw_bytes())
+    let sig = p384::ecdsa::Signature::from_der(cert.signature().raw_bytes())
         .map_err(|_| "the certificate signature does not parse".to_string())?;
     key.verify(tbs_bytes(cert_der)?, &sig).map_err(|_| {
         "the certificate signature does not verify against the pinned Fulcio CA".to_string()
@@ -337,9 +337,8 @@ fn p256_verify(spki_der: &[u8], msg: &[u8], sig_der: &[u8]) -> bool {
 }
 
 fn extension<'a>(cert: &'a Cert, oid: &str) -> Option<&'a x509_cert::ext::Extension> {
-    cert.tbs_certificate
-        .extensions
-        .as_ref()?
+    cert.tbs_certificate()
+        .extensions()?
         .iter()
         .find(|e| e.extn_id.to_string() == oid)
 }
@@ -643,7 +642,7 @@ fn check_time_and_identity(
     trust: &TrustRoot,
     t: u64,
 ) -> Result<(), String> {
-    let v = &leaf.tbs_certificate.validity;
+    let v = leaf.tbs_certificate().validity();
     let (nb, na) = (
         v.not_before.to_unix_duration().as_secs(),
         v.not_after.to_unix_duration().as_secs(),
