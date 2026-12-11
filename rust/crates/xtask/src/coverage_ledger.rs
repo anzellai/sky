@@ -896,6 +896,9 @@ static CI_SURFACES: &[(&str, &[&str])] = &[
     // anti-drift test stays total; they claim nothing.
     ("xtask:denominators", &[]),
     ("xtask:coverage-ledger", &[]),
+    // A release rule (#418), not product surface: a patch tag's CHANGELOG
+    // section has no Breaking heading. It claims nothing.
+    ("xtask:patch-semver", &[]),
     // Likewise accounting: `config-surface --check` measures how much
     // configuration surface EXISTS and ratchets its defect counts. The
     // effective-value coverage that reads from it is scored through
