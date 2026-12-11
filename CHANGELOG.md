@@ -61,6 +61,11 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   census falls from 14454 to 13839 narrowings over 86 projects. Behaviour is
   unchanged; the runtime tests compare each typed entry point with its
   erased kernel.
+- **A `[]any` list takes the typed list twins (#230).** `List.reverse`,
+  `take`, `drop`, `length`, `isEmpty`, and `List.map` / `filter` /
+  `filterMap` / `indexedMap` with a callback over the same element type, run
+  the typed runtime helpers on a list whose Go type is `[]any`. The census
+  falls from 13839 to 13748.
 
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 

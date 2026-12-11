@@ -623,6 +623,31 @@ helpers. Each returns a Go primitive, so none moves cost into
 kernels over an erased element type (`List.map` 60, `List.reverse` 38,
 `List.concatMap` 32), whose result is a container a twin would rebuild.
 
+**#230: lists whose element type holds `any`.** A list whose Go type is
+`[]any` (a `List Json.Encode.Value`, or the list of an erased def, R12) has
+an exact Go type, so `List.reverse` / `take` / `drop` / `length` /
+`isEmpty` go to their typed twins instantiated at it (`slice_elem_exact`),
+and `List.map` / `filter` / `filterMap` / `indexedMap` do so when the
+callback already takes that element type (`list_hof_typed`). The negative
+control is a list read from an open record (R10 / R11): its Go type is
+`any`, not a slice, so the erased call stays
+(`project/tests/any_element_list_emit.rs`; the twins at `any` are checked in
+`TestListTwinsAtAnyElementMatchErased`). Measured: narrow 13839 -> 13748,
+`kernel return` 427 -> 339, adapter 0, no row above its golden. What R5 has
+left is the R12 residual and kernels with no typed twin: `List.map` over a
+list typed `any` or with a callback of another element type (44),
+`List.concatMap` (32) and `List.concat` (16) with no typed twin,
+`Codec_autoCols` (24, a reflective `[]any` by design), `Math.max` (14,
+`number`-constrained), `List.sort` / `sortBy` (13 each, `comparable`). These
+wait for #229 (typed instantiation of a polymorphic def, §5.5).
+
+**Decoder callbacks stay floor.** The argument of a `Json.Decode.map` /
+`andThen` / `mapN` callback is the decoded value, which the runtime decoder
+produces as `any` (§4.2): its Go shape exists only at run time, so by §1 the
+`rt.AsInt(_w0)` in the callback's eta wrapper is the wire-decode floor,
+seen from the emitted side. A typed callback twin would move that assertion
+into the runtime, where the census cannot see it, and remove nothing.
+
 **The new negative control is `List.head`.** It stays off every twin table for
 the reason given above: `rt.List_headT` returns `rt.SkyMaybe[A]` where its
 consumers take `rt.SkyMaybe[any]`, so routing it relocates the cost into a

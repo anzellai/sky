@@ -7488,7 +7488,7 @@ impl<'a> Ctx<'a> {
         if args.len() == 1 && go == "rt.List_reverseAny" {
             let xs = Self::kernel_to_kernel(self.lower_expr(args[0], &GoTy::Any));
             if let GoTy::Slice(e) = &xs.ty {
-                if provable(e) {
+                if slice_elem_exact(e) {
                     let elem = (**e).clone();
                     let ret = xs.ty.clone();
                     let call = GoExpr::new(
@@ -7639,7 +7639,7 @@ impl<'a> Ctx<'a> {
             let k = self.lower_expr(args[0], &GoTy::Any);
             let xs = Self::kernel_to_kernel(self.lower_expr(args[1], &GoTy::Any));
             if let (GoTy::Bare(Prim::Int), GoTy::Slice(e)) = (&k.ty, &xs.ty) {
-                if provable(e) {
+                if slice_elem_exact(e) {
                     let elem = (**e).clone();
                     let ret = xs.ty.clone();
                     let typed = if go == "rt.List_take" {
@@ -7661,7 +7661,7 @@ impl<'a> Ctx<'a> {
             if let Some((typed, ret)) = list_unary_prim_twin(go) {
                 let xs = self.lower_expr(args[0], &GoTy::Any);
                 if let GoTy::Slice(e) = &xs.ty {
-                    if provable(e) {
+                    if slice_elem_exact(e) {
                         let elem = (**e).clone();
                         let call = GoExpr::new(
                             GoExprKind::GenericCall(typed.to_string(), vec![elem], vec![xs]),
@@ -8473,7 +8473,17 @@ impl<'a> Ctx<'a> {
         let Ok((f_ps, f_r)) = f.ty.clone().into_func() else {
             return erased(self, f, xs);
         };
-        if !provable(&elem) {
+        // #230: an element type that holds `any` (`[]any`, the list of an
+        // erased def, doc 14 R12) is still the list's exact Go type. The typed
+        // twin instantiated at it is exact when the callback already takes
+        // that very type, so nothing is narrowed per element; the result slice
+        // is then built at the callback's own result type, and the call site
+        // no longer narrows the erased `[]any` back (R5).
+        let elem_param = match hof {
+            ListHof::IndexedMap => f_ps.get(1),
+            _ => f_ps.first(),
+        };
+        if !provable(&elem) && !(provable_or_any(&elem) && elem_param == Some(&elem)) {
             return erased(self, f, xs);
         }
         // A KERNEL referenced as a VALUE is the one node whose `GoTy` does not
@@ -12585,6 +12595,15 @@ fn provable(t: &GoTy) -> bool {
         GoTy::Named(_, args) => args.iter().all(provable),
         GoTy::Func(ps, r) => ps.iter().all(provable) && provable(r),
     })
+}
+
+/// The element type of a list a STRUCTURAL list twin (`reverse`, `take`,
+/// `drop`, `length`, `isEmpty`) may be instantiated at: the twin only moves
+/// or counts elements, so any Go type the list really has is exact, `any`
+/// included (`[]any`, #230). A type parameter and an anonymous struct are
+/// still refused (`provable_or_any`).
+fn slice_elem_exact(e: &GoTy) -> bool {
+    provable_or_any(e)
 }
 
 /// `provable`, with `any` accepted at any depth: the Go type of a value whose
