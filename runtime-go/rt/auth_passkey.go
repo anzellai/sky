@@ -1,4 +1,4 @@
-//go:build !js
+//go:build sky_passkey && !js
 
 package rt
 
@@ -22,6 +22,10 @@ package rt
 // with the TOTP limit), and every registration, sign-in and removal writes
 // a Std.Audit event (auth.passkey.*). A credential whose sign count goes
 // backwards (a cloned authenticator) is refused.
+//
+// Built only with the `sky_passkey` tag, which the build sets when the
+// program calls a Passkey kernel (project/src/i18n.rs, FEATURE_TAGS): a
+// program that does not use passkeys links no WebAuthn code.
 //
 // The browser half is a same-origin script, /_sky/passkey.js (passkey_client.go),
 // that registers the widget island "sky-passkey". It runs under the strict

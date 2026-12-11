@@ -1,4 +1,4 @@
-//go:build !js
+//go:build sky_passkey && !js
 
 package rt
 

@@ -446,13 +446,14 @@ fn run_checker(
 /// A `-tags` on the command line replaces one in `GOFLAGS`, so the user's own
 /// `GOFLAGS` tags are kept in it.
 pub fn tags_arg(out_dir: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(out_dir.join(TAGS_FILE)).ok()?;
+    let text = std::fs::read_to_string(out_dir.join(TAGS_FILE)).unwrap_or_default();
     let mut tags: Vec<String> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .map(str::to_string)
         .collect();
+    tags.extend(feature_tags(out_dir).into_iter().map(str::to_string));
     if tags.is_empty() {
         return None;
     }
@@ -468,6 +469,40 @@ pub fn tags_arg(out_dir: &Path) -> Option<String> {
     tags.sort();
     tags.dedup();
     Some(format!("-tags={}", tags.join(",")))
+}
+
+/// Optional runtime parts with Go dependencies of their own, keyed by the
+/// kernel prefix that uses them, and the build tag that compiles them in. A
+/// program that calls none of a part's kernels gets no tag, so the part and
+/// its modules are not in its binary (the `sky_i18n` rule, applied to Go
+/// dependencies):
+///
+///   * `Passkey_` (Std.Auth.Passkey) links github.com/go-webauthn/webauthn
+///     and its CBOR, TPM and msgp dependencies.
+pub const FEATURE_TAGS: &[(&str, &str)] = &[("rt.Passkey_", "sky_passkey")];
+
+/// The feature tags the generated Go in `out_dir` needs: the package-main
+/// files beside `main.go` (not the materialised runtime under `rt/`).
+pub fn feature_tags(out_dir: &Path) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir(out_dir) else {
+        return found;
+    };
+    let mut sources = Vec::new();
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "go") {
+            if let Ok(t) = std::fs::read_to_string(&p) {
+                sources.push(t);
+            }
+        }
+    }
+    for (prefix, tag) in FEATURE_TAGS {
+        if sources.iter().any(|t| t.contains(prefix)) {
+            found.push(*tag);
+        }
+    }
+    found
 }
 
 /// The `[i18n]` section for a generated Sky.Spa half, with the catalogue
@@ -614,6 +649,25 @@ mod tests {
         let d = project("[i18n]\ndefault = \"en\"\n");
         let e = read_config(d.path()).unwrap_err();
         assert!(e.contains("needs locales"), "{e}");
+    }
+
+    #[test]
+    fn a_passkey_kernel_call_adds_the_sky_passkey_tag_and_nothing_else_does() {
+        let d = scratch();
+        std::fs::write(
+            d.path().join("main.go"),
+            "package main\nfunc main() { rt.Log_println(1) }\n",
+        )
+        .unwrap();
+        assert_eq!(feature_tags(d.path()), Vec::<&str>::new());
+        assert_eq!(tags_arg(d.path()), None);
+        std::fs::write(
+            d.path().join("main.go"),
+            "package main\nfunc f() any { return rt.Passkey_list(nil, \"1\") }\n",
+        )
+        .unwrap();
+        assert_eq!(feature_tags(d.path()), vec!["sky_passkey"]);
+        assert!(tags_arg(d.path()).unwrap().contains("sky_passkey"));
     }
 
     #[test]

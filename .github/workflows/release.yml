@@ -1819,6 +1819,14 @@ jobs:
           (cd "$GITHUB_WORKSPACE/tools/sky-ffi-inspect" && CGO_ENABLED=0 go test ./... -count=1)
           (cd "$GITHUB_WORKSPACE/tools/skyliveload" && CGO_ENABLED=0 go test ./... -count=1)
           (cd "$GITHUB_WORKSPACE/tools/cldr-gen" && CGO_ENABLED=0 go test ./... -count=1)
+      # Std.Auth.Passkey is built only with the sky_passkey tag (a program
+      # that calls no Passkey kernel links no go-webauthn), so its tests run
+      # with the tag here.
+      - name: rt passkey tests (sky_passkey)
+        working-directory: runtime-go
+        env:
+          SKY_LIVE_TESTS: skip
+        run: CGO_ENABLED=1 go test -race -tags sky_passkey ./rt -run 'Passkey|WebAuthn' -count=1
       # Std.I18n with every CLDR locale compiled in (sky_cldr_all), under the
       # race detector, with the js/wasm parity test (node is set up above).
       - name: rt/i18n with every CLDR locale
