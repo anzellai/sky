@@ -524,7 +524,7 @@ func newRecoveryCodes(d *SkyDb, uid string) any {
 	if _, err := tx.Exec(fmt.Sprintf("DELETE FROM sky_auth_recovery WHERE user_id = %s", d.placeholder(1)), uid); err != nil {
 		return Err[any, any](ErrFfi("recovery codes: " + err.Error()))
 	}
-	ins := fmt.Sprintf("INSERT INTO sky_auth_recovery (user_id, code_hash, used_at) VALUES (%s, %s, NULL)", d.placeholder(1), d.placeholder(2))
+	ins := fmt.Sprintf("INSERT INTO sky_auth_recovery (user_id, code_hash, used_at) VALUES (%s, %s, NULL)", d.placeholder(1), d.placeholder(2)) // #nosec G201 -- only dialect placeholders are formatted; values are bound parameters
 	for _, h := range hashes {
 		if _, err := tx.Exec(ins, uid, h); err != nil {
 			return Err[any, any](ErrFfi("recovery codes: " + err.Error()))
