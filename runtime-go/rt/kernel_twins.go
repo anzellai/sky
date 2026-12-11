@@ -72,8 +72,6 @@ func Crypto_hmacSha256T(key, msg any) string  { return Crypto_hmacSha256(key, ms
 func Crypto_constantTimeEqualT(a, b any) bool { return Crypto_constantTimeEqual(a, b).(bool) }
 func Time_formatT(layout, ms any) string      { return Time_format(layout, ms).(string) }
 func Db_snakeNameT(s any) string              { return Db_snakeName(s).(string) }
-func Db_dialectT(conn any) string             { return Db_dialect(conn).(string) }
-func Db_storeProblemT(table, msg any) string  { return Db_storeProblem(table, msg).(string) }
 func Codec_autoSchemaT(snake, witness any) string {
 	return Codec_autoSchema(snake, witness).(string)
 }
