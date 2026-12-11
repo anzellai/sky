@@ -380,3 +380,38 @@ println (String.fromInt (Util.count items + List.length wrapped) ++ String.join 
         "the cross-module call instantiates count at the record type:\n{m}"
     );
 }
+
+/// Inside a generic body the def's own type parameters are provable type
+/// arguments, so `List.map f` takes the typed twin at `T1`. A body that hands
+/// a `func(T1) …` callback to an erased slot (`Maybe.map`, a Sky def with
+/// `func(any) any`) would need an adapter closure, a widening of a
+/// type-parameter value: B3 refuses it and the def stays erased.
+#[test]
+fn a_callback_into_an_erased_slot_keeps_the_def_erased() {
+    let src = program(
+        r#"onEach : (String -> a) -> List String -> List a
+onEach f xs =
+    List.map f (List.reverse xs)
+
+
+onFirst : (String -> a) -> Maybe String -> Maybe a
+onFirst f m =
+    Maybe.map f m
+
+
+main =
+    println (String.join "," (onEach String.toUpper [ "a", "b" ]) ++ Maybe.withDefault "" (onFirst String.toUpper (Just "c")))
+"#,
+    );
+    let go = build_run("eta", &[("Main.sky", &src)], &["B,AC"]);
+    let each = func_body(&go, "Main_onEach");
+    assert!(
+        each.starts_with("func Main_onEach[T1 any](") && each.contains("rt.List_mapT[string, T1]("),
+        "onEach is generic and maps with the typed twin:\n{each}"
+    );
+    let first = func_body(&go, "Main_onFirst");
+    assert!(
+        first.starts_with("func Main_onFirst("),
+        "onFirst stays erased:\n{first}"
+    );
+}

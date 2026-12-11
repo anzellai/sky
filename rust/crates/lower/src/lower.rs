@@ -4666,6 +4666,16 @@ impl<'a> Ctx<'a> {
         if &x.ty == expected || *expected == GoTy::Any {
             return x;
         }
+        // B3 (#229): in a generic def, any conversion between two different
+        // Go types of which one holds a type parameter (a narrowing, a
+        // container rebuild, or a `func_shape_eta` adapter from `func(T1) …`
+        // to `func(any) …`) refuses the generic emit: the def is lowered
+        // erased, which never needs it.
+        if self.generic.is_some()
+            && (generic_sig::has_tyvar(&x.ty) || generic_sig::has_tyvar(expected))
+        {
+            self.generic_refused = true;
+        }
         // A func VALUE landing in a func SLOT of a different shape is not a
         // narrowing at all — it is an ADAPTATION, and it has a static answer.
         // See `func_shape_eta`.

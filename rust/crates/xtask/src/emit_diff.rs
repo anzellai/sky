@@ -1934,9 +1934,11 @@ pub fn strip_leaf_twins(lines: &mut Vec<&str>) -> bool {
     let before = lines.len();
     let mut i = 0;
     while i < lines.len() {
+        // The name ends at `(`, or at `[` for a Go generic twin (#229:
+        // `func F__skyleaf[T1 any](…)`).
         let is_twin = lines[i]
             .strip_prefix("func ")
-            .and_then(|r| r.split_once('('))
+            .and_then(|r| r.split_once(['(', '[']))
             .is_some_and(|(n, _)| n.ends_with(LEAF_SUFFIX) && !n.contains(' '));
         if !is_twin {
             i += 1;
@@ -3701,6 +3703,34 @@ mod tests {
         let tree = "func F(f func() int) int {\n\treturn f()\n}\n\nfunc main() {\n\t_ = F__skyleaf(func() int { return 2 })\n}\n\nfunc F__skyleaf(f func() int) int {\n\treturn f()\n}\n";
         let mut used = vec![false];
         assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_leaf_twin_of_a_go_generic_is_removed_too() {
+        // #229: a generic def's leaf twin has type parameters before its
+        // parameter list; it is removed like any other twin.
+        let mut lines = vec![
+            "func F[T1 any](f func() T1) T1 {",
+            "\treturn f()",
+            "}",
+            "",
+            "func F__skyleaf[T1 any](f func() T1) T1 {",
+            "\treturn f()",
+            "}",
+            "",
+            "func G[T1 any](x T1) T1 { return x }",
+        ];
+        assert!(strip_leaf_twins(&mut lines));
+        assert_eq!(
+            lines,
+            vec![
+                "func F[T1 any](f func() T1) T1 {",
+                "\treturn f()",
+                "}",
+                "",
+                "func G[T1 any](x T1) T1 { return x }",
+            ]
+        );
     }
 
     #[test]
