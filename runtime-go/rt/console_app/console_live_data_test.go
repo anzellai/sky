@@ -47,7 +47,18 @@ import (
 var (
 	consoleHostOnce sync.Once
 	consoleHostURL  string
+	// consoleAuditDir holds the shared host's audit file. The host lives for
+	// the whole package run, so TestMain removes it after every test.
+	consoleAuditDir string
 )
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if consoleAuditDir != "" {
+		os.RemoveAll(consoleAuditDir)
+	}
+	os.Exit(code)
+}
 
 // consoleHost starts ONE host server with the embedded console mounted the
 // way an app mounts it (a sub-app mount can happen once per process).
@@ -62,6 +73,7 @@ func consoleHost(t *testing.T) string {
 		// console writes an audit event per sign-in: into a temporary file.
 		os.Setenv("SKY_CONSOLE_TOTP_SECRET", consoleTestTotpSecret)
 		if dir, err := os.MkdirTemp("", "sky-console-audit-"); err == nil {
+			consoleAuditDir = dir
 			os.Setenv("SKY_AUDIT_PATH", filepath.Join(dir, "audit.jsonl"))
 		}
 		rt.SetProductionMode(true)
