@@ -133,7 +133,7 @@ func (t dataTlsTarget) operatorStrict() bool {
 	switch v {
 	case "":
 		return false
-	case "verify-full", "always", "on", "true", "1":
+	case "verify-full":
 		return true
 	}
 	t.warned.Do(func() {

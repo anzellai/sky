@@ -134,6 +134,15 @@ func TestDataTls_OperatorMayOnlyStrengthen(t *testing.T) {
 	_, err = pgEnforceTls("postgres://app@localhost/app?sslmode=disable")
 	mustRefuse(t, err, "SKY_DB_TLS=verify-full")
 
+	// Only the one documented spelling counts: another value is ignored, so
+	// a loopback plaintext DSN in development stays allowed.
+	for _, v := range []string{"always", "on", "true", "1", "verify_full"} {
+		_ = os.Setenv(skyEnvName("DB_TLS"), v)
+		if _, err := pgEnforceTls("postgres://app@localhost/app?sslmode=disable"); err != nil {
+			t.Fatalf("SKY_DB_TLS=%s must be ignored (only verify-full counts), got %v", v, err)
+		}
+	}
+
 	// The operator cannot weaken the code value, nor the production default.
 	_ = os.Setenv(skyEnvName("DB_TLS"), "off")
 	t.Setenv("ENV", "production")
