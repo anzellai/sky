@@ -140,3 +140,26 @@ design and an explicit decision, not a patch inside this issue.
    app, a `lower` change, no ABI change for persisted data.
 
 Options 2 and 3 combine with 1.
+
+## What v0.34.0 ships, and what moves
+
+v0.34.0 ships option 2, without an ABI change:
+
+- **An adaptive Go memory limit, with no setting.** `GoBuild::command`
+  (`rust/crates/project/src/go_cmd.rs`) estimates the `main` compile from the
+  size of `main.go`: 500 bytes per byte for a wasm client (2744 MB / 5.5 MB in
+  the build above) and 300 for a native build (2325 MB / 8.0 MB). When the
+  available memory (`project::memory::available_memory`, the helper the
+  precompress level and the leg plan use) holds less than that plus the 1 GB
+  reserve, the `go build` gets `GOMEMLIMIT` at the available memory less the
+  reserve, at least 1000 MiB (the lowest limit measured above), and `sky`
+  prints one line. A machine with enough memory, unknown memory, and a
+  `GOMEMLIMIT` or `GOGC` the user set get no limit.
+- **The build-memory gate bounds the Go leg.** `spa_build_tree_peak` runs
+  the build with the legs in order under a `-toolexec` wrapper (the method
+  above) and bounds the largest `main` compile of either leg at 3356 MB: the
+  2918 MB `compile` of release run 48067334465 plus 15%.
+
+What moves to a later item: option 1, one Go package per Sky module (the full
+fix of #373, with the gob name aliases, module attribution in `lower` and a
+migration note), and option 3, the outlined `case` arms.

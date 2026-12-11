@@ -351,6 +351,18 @@ sets `-p <n>` yourself (`auto` decides as above), and a `-p` already in
 `GOFLAGS` is kept. The decision is printed under the `--timings` table as
 `go build: -p …`.
 
+Go memory limit (v0.34.0). For a large app the Go compile of the generated
+`main` package is the largest process of the build. `sky build` estimates it
+from the size of `main.go` (about 500 bytes per byte for a wasm client, 300 for
+a native build, measured in `docs/perf/runs/build-memory-20261211`). When the
+available memory is known and holds less than that estimate plus the 1 GB
+reserve, the `go build` runs with `GOMEMLIMIT` set to the available memory less
+the reserve (at least 1000 MiB), and `sky` prints one line saying so. The
+compile then peaks about 30% lower and takes 1.2 to 1.8 times as long; the
+emitted code is the same. A machine with enough memory gets no limit and
+today's speed, and unknown memory sets none. A `GOMEMLIMIT` or `GOGC` you set
+yourself always wins: Sky then sets neither.
+
 Further build-speed changes were studied and not made in v0.27.9: one Go
 package per Sky module, a parallel front end with a cached stdlib world, a
 linear unifier, one front-end load on the `--target web:app` path, and `fast`
