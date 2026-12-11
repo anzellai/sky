@@ -3495,7 +3495,10 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// 1513 + 3 = 1516: `tests/Sky/Core/SecretEqualityTest` (v0.33.0: a Secret
 /// compared through an unannotated generic wrapper that [E2018] cannot see
 /// gives the right answer, by the runtime's constant-time `secretEq`).
-pub const SKY_SUITES_EXPECTED: u64 = 1516;
+///
+/// 1516 + 13 = 1529: the Std.Audit, Std.Auth.Totp and Std.Auth.Passkey
+/// cases (#410, #411), measured by the `sky-suites` gate on 2026-12-11.
+pub const SKY_SUITES_EXPECTED: u64 = 1529;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.
@@ -4078,7 +4081,9 @@ pub fn lsp(ctx: &GateCtx) -> GateOutcome {
 /// `stdlib.Std.Hsts` and `stdlib.Std.Crypto.Kx.Hybrid`.
 /// 216 -> 217 in v0.33.0, measured by the `coverage-ledger` gate on
 /// 2026-12-04 (`surfaces_total` 212 -> 213): `stdlib.Std.Session`.
-pub const COVERAGE_LEDGER_EXPECTED: u64 = 217;
+/// 217 -> 220 in v0.34.0 (`surfaces_total` 213 -> 216): `stdlib.Std.Audit`,
+/// `stdlib.Std.Auth.Totp` and `stdlib.Std.Auth.Passkey` (#410, #411).
+pub const COVERAGE_LEDGER_EXPECTED: u64 = 220;
 
 /// `xtask coverage-ledger --check`, run in-process.
 ///
@@ -4145,7 +4150,7 @@ pub const KERNEL_MEMBERS_EXPECTED: u64 = 116;
 /// `sky-stdlib/Std/Office/Xlsx.sky` and `Std/Office/Docx.sky`. 402 -> 403:
 /// `sky-stdlib/Std/Image/Canvas.sky`. 403 -> 401: `examples/simple` and
 /// `examples/test_pkg` removed in the v0.29.0 repo tidy.
-pub const FMT_CLEAN_EXPECTED: u64 = 415; // 414 -> 415 in v0.33.0 (measured 2026-12-04): sky-stdlib/Std/Session.sky; 413 -> 414 in v0.33.0 (measured 2026-12-04): sky-stdlib/Std/Crypto/Kx/Hybrid.sky; 411 -> 413 in v0.33.0 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
+pub const FMT_CLEAN_EXPECTED: u64 = 418; // 415 -> 418 in v0.34.0 (measured 2026-12-11): sky-stdlib/Std/Audit.sky, Std/Auth/Totp.sky, Std/Auth/Passkey.sky; 414 -> 415 in v0.33.0 (measured 2026-12-04): sky-stdlib/Std/Session.sky; 413 -> 414 in v0.33.0 (measured 2026-12-04): sky-stdlib/Std/Crypto/Kx/Hybrid.sky; 411 -> 413 in v0.33.0 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
 
 /// Every tracked `.sky` file in scope is already `sky fmt`-clean.
 pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {

@@ -24,8 +24,10 @@ use std::path::Path;
 /// 142 with Std.Csp and Std.Hsts (v0.33.0, measured 2026-12-03). 143 with
 /// Std.Crypto.Kx.Hybrid (v0.33.0, measured 2026-12-04 by the `stdlib-bodies`
 /// gate). 144 with Std.Session (v0.33.0, measured 2026-12-04 by the
+/// `stdlib-bodies` gate). 147 with Std.Audit (#410), Std.Auth.Totp and
+/// Std.Auth.Passkey (#411) (v0.34.0, measured 2026-12-11 by the
 /// `stdlib-bodies` gate).
-pub const EXPECTED_MODULES: u64 = 144;
+pub const EXPECTED_MODULES: u64 = 147;
 
 /// `(passed, assertions, detail)`. One assertion per module checked.
 pub fn check_body(root: &Path) -> (bool, u64, String) {
