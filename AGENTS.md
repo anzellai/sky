@@ -750,6 +750,7 @@ sky fuzz src/Main.sky [--target web:app]   # coverage-guided no-panic model fuzz
 sky doc <Module>                 # stdlib docs (--serve / --tui / --list / --export <dir>)
 sky doc --diagram <kind>         # audit-grade diagram: journey (behaviour+DFD) | components (C4) | wire (API & call-paths) | telemetry | audit (whole SOC2/ISO pack → --out <dir>); --format puml|md|svg
 sky doc --api openapi            # OpenAPI 3.1 spec of the app's HTTP API, generated from the typed source; --format yaml|json, --no-rpc for declared routes only (proto/grpc/asyncapi planned)
+sky doc --evidence sbom [--format cyclonedx|spdx] [--out FILE]   # SBOM of the last build (CycloneDX 1.6 / SPDX 2.3): every linked Go module, Go + Sky toolchains, SHA-256 of each output; same build, same bytes
 sky db init | migrate --gen | migrate | seed | status | push   # file-based migrations
 sky db check [--sql [--write] | --code]                      # live DB vs the code (read-only; exit 1 on drift)
 sky db start | stop [--all] | ps [--all]                       # local PostgreSQL cluster

@@ -50,12 +50,16 @@ mod ai_project;
 mod app_url;
 mod audit;
 mod bundled;
+mod evidence;
+mod goinfo;
 mod json_out;
 mod leg_plan;
+mod licences;
 mod native_pkg;
 mod plist;
 mod precompress;
 mod private_fs;
+mod sbom;
 mod shell_inputs;
 mod split_diag;
 mod store_upload;
@@ -14502,6 +14506,22 @@ fn cmd_doc(args: &[String]) -> ExitCode {
     let list = args.iter().any(|a| a == "--list");
     let target = args.iter().find(|a| !a.starts_with('-')).cloned();
 
+    // `sky doc --evidence <kind>` — compliance evidence files (#398): `sbom`
+    // (#399) and `posture` (#401). The gates for the same facts are in
+    // `sky audit`. Reads the project and its last build; needs no stdlib.
+    if let Some(kind) = flag_value(args, "--evidence") {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let project_dir = project::project_dir_for(&cwd.join("_"));
+        return evidence::cmd(&project_dir, &kind, args, SKY_VERSION, BUILD_GIT_REV);
+    }
+    if args.iter().any(|a| a == "--evidence") {
+        eprintln!(
+            "sky doc --evidence needs a kind: {}.",
+            evidence::AVAILABLE.join(", ")
+        );
+        return ExitCode::from(2);
+    }
+
     // Resolve the project + repo root from cwd (doc reads stdlib + src/).
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let Some(repo_root) = assets_root_for(&cwd) else {
@@ -14588,6 +14608,19 @@ API formats:
   openapi      an OpenAPI 3.1 spec of the app's HTTP API (declared routes +
                the /_rpc transport, tagged `rpc`; --no-rpc for routes only).
                proto / grpc / asyncapi are planned.
+
+  sky doc --evidence <kind> [--format <f>] [--out <path>]
+                                a compliance evidence file. It makes the file and
+                                exits 0; the gates are in `sky audit`
+Evidence kinds:
+  sbom         a CycloneDX 1.6 (--format cyclonedx, default) or SPDX 2.3
+               (--format spdx) SBOM of the last build: the Sky toolchain and
+               runtime, every Go module the binaries link (runtime, `sky add`,
+               transitive), the Go toolchain and stdlib, each output file with
+               its SHA-256, the embedded PostgreSQL bundle and .skydeps
+               packages. --build builds first. No time is written unless
+               --timestamp, so the same build gives the same bytes.
+               controls / timeline / pack are planned.
 "
     .to_string()
 }
@@ -20525,6 +20558,7 @@ fn print_help() {
          \x20 fuzz  <file> [--target <t>] [--unguided] [--coverage[=dir]] [--forge]  coverage-guided no-panic model fuzz of update; --target web:app etc. adds the differential split oracle; --forge sends forged RPCs to the built backend\n\
          \x20 doc   --diagram <kind> [--format puml|md|svg] [--out <path>]  architecture diagram (journey|components|wire|telemetry|audit)\n\
          \x20 doc   --api <format> [--format yaml|json] [--out <path>]  machine-readable API contract (openapi; proto/grpc/asyncapi planned)\n\
+         \x20 doc   --evidence <kind> [--format <f>] [--out <path>]  compliance evidence file (sbom; controls/timeline/pack planned)\n\
          \x20 version          print the version\n\n\
          DEFERRED (bring-up): upgrade"
     );

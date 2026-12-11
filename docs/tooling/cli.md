@@ -871,6 +871,51 @@ writes.
 The remaining kind — `callpath` — is planned and exits non-zero with a
 "not yet implemented" note today.
 
+#### `sky doc --evidence <kind> [--format <f>] [--out <path>]`
+
+Writes a compliance evidence file about the project. It makes the file and
+exits 0, or exits 1 when it cannot make it. The gates that judge the same
+facts are in `sky audit` (rule 4 above). An unknown kind exits 2, lists the
+valid kinds and suggests the closest one. `controls`, `timeline` and `pack`
+are planned kinds.
+
+`sbom` (#399) writes a Software Bill of Materials of the app's last build:
+
+```bash
+sky build
+sky doc --evidence sbom --out app.cdx.json                 # CycloneDX 1.6 (default)
+sky doc --evidence sbom --format spdx --out app.spdx.json  # SPDX 2.3
+sky doc --evidence sbom --build                            # build first
+```
+
+- **Components.** The Sky toolchain (version, and the commit of a source
+  build) and the Sky runtime, every Go module the built binaries link, the Go
+  toolchain and its standard library, each file the build wrote (the binary,
+  and for a Sky.Spa app the backend, the wasm client and its JS and CSS), the
+  embedded PostgreSQL bundle with a link to its own SBOM when `sky build
+  --embed` staged one, and each `.skydeps` Sky package.
+- **Where the module list comes from.** Each Go binary carries the list of
+  modules its linker used. `sky` reads it from the binary, so the SBOM lists
+  what the app ships, not what `go.mod` might allow. Each Go module says
+  where it comes from: the Sky runtime, a `sky add` module, or a module
+  those bring in (`sky:origin`). Before it writes the file, `sky` compares
+  the SBOM with `go version -m` on each binary and refuses an SBOM that
+  misses a module.
+- **Hashes and licences.** Each file has its SHA-256. A Go module has the
+  SPDX licence id of the licence file at its root (read from the Go module
+  cache). A module with no licence file, or with a text `sky` does not know,
+  has none (`NOASSERTION` in SPDX).
+- **The same build gives the same bytes.** Components are sorted, and the
+  serial number and the SPDX namespace come from the content. No time is
+  written unless you pass `--timestamp`. SPDX 2.3 requires a creation time:
+  it is the modification time of the build's main binary.
+
+Each Sky release attaches the SBOM of `examples/01-hello-world` in both
+formats (`sbom-reference-app.cdx.json`, `sbom-reference-app.spdx.json`), made
+by the released `sky`. The SBOMs of the `sky` compiler and the Go runtime
+module are attached as `sbom-sky-compiler.cdx.json` and
+`sbom-sky-runtime.cdx.json`.
+
 ### `sky doctor [--fix] [--verbose]`
 
 Project + environment health checks. v0.15.48 shipped **15 checks**

@@ -23,6 +23,7 @@ sky doc --list            # every module (stdlib + your project), incl. Std.Live
 sky doc Std.Ui            # one module's exported bindings, with types + summaries
 sky doc --serve           # browsable HTML API at http://localhost:8080
 sky doc --api openapi     # OpenAPI 3.1 spec of the app's HTTP API
+sky doc --evidence sbom   # CycloneDX SBOM of the last build (--format spdx for SPDX 2.3)
 ```
 
 Reach for `sky doc <Module>` whenever you need an exact signature. Do not
@@ -777,6 +778,7 @@ sky fuzz src/Main.sky [--target web:app]   # coverage-guided no-panic model fuzz
 sky fmt src/Main.sky         # format (always run after editing .sky)
 sky doc <Module> | --list    # API docs (the source of truth for signatures)
 sky doc --diagram <kind>     # architecture diagram from the typed IR: components (C4) | wire (DFD) | journey | telemetry; --format puml|md|svg
+sky doc --evidence sbom      # SBOM of the last build: CycloneDX 1.6, or --format spdx for SPDX 2.3; --out FILE
 sky watch src/Main.sky       # rebuild + restart on save
 sky add <go/pkg> | remove | install | update   # Go FFI deps
 sky add ./local/dir          # a local Go module (go.mod) or Sky package (type-checked with your code), by path

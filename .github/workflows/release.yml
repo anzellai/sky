@@ -358,6 +358,34 @@ jobs:
             dist/${{ matrix.artifact }}.zip
           if-no-files-found: error
 
+      # #399: the released `sky` writes the SBOM of one reference app
+      # (examples/01-hello-world), in both formats, and the release attaches
+      # them. A leg whose `sky doc --evidence sbom` fails, or that writes an
+      # empty file, fails here. The command cross-checks its own output with
+      # `go version -m` and refuses an SBOM that misses a linked module.
+      - name: Reference app SBOM (sky doc --evidence sbom)
+        if: matrix.artifact == 'sky-linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SKY="$PWD/dist/${{ matrix.artifact }}${{ matrix.ext }}"
+          cd examples/01-hello-world
+          "$SKY" build
+          "$SKY" doc --evidence sbom --format cyclonedx --out "$GITHUB_WORKSPACE/dist/sbom-reference-app.cdx.json"
+          "$SKY" doc --evidence sbom --format spdx --out "$GITHUB_WORKSPACE/dist/sbom-reference-app.spdx.json"
+          for f in sbom-reference-app.cdx.json sbom-reference-app.spdx.json; do
+            [ -s "$GITHUB_WORKSPACE/dist/$f" ] || { echo "::error::$f is empty" >&2; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.artifact == 'sky-linux-x64'
+        with:
+          name: sbom-reference-app
+          path: |
+            dist/sbom-reference-app.cdx.json
+            dist/sbom-reference-app.spdx.json
+          if-no-files-found: error
+
   # ════════════════════════════════════════════════════════════════════════
   # THE RELEASE TEST GATE — fanned out into independent jobs that run
   # CONCURRENTLY.
@@ -3239,7 +3267,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'sbom-sky-*.cdx.json' \) -exec cp -f {} release/ \;
+          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'sbom-sky-*.cdx.json' -o -name 'sbom-reference-app.*.json' \) -exec cp -f {} release/ \;
           ls -la release/
 
       # ── The gate: the asset set is asserted, not assumed ──────────────────
@@ -3261,6 +3289,8 @@ jobs:
             sky-windows-x64.zip
             sbom-sky-compiler.cdx.json
             sbom-sky-runtime.cdx.json
+            sbom-reference-app.cdx.json
+            sbom-reference-app.spdx.json
           )
           missing=()
           for f in "${EXPECTED[@]}"; do

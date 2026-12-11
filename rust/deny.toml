@@ -37,6 +37,10 @@ allow = [
   "CC0-1.0",
   "ISC",
   "MIT",
+  # MIT without the attribution clause (OSI approved, no conditions):
+  # borrow-or-share, through boon, the JSON schema validator the evidence
+  # tests of #399 and #400 use (a dev-dependency of the sky crate).
+  "MIT-0",
   "Unicode-3.0",
   "Unlicense",
   "Zlib",

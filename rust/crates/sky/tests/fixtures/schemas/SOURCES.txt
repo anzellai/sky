@@ -1,0 +1,8 @@
+The published JSON schemas the evidence tests validate Sky's output against
+(evidence_sbom_flow.rs, audit_vex_flow.rs). Copied unchanged.
+
+bom-1.6.schema.json        https://raw.githubusercontent.com/CycloneDX/specification/1.6/schema/bom-1.6.schema.json   (Apache-2.0)
+spdx.schema.json           https://raw.githubusercontent.com/CycloneDX/specification/1.6/schema/spdx.schema.json      (Apache-2.0)
+jsf-0.82.schema.json       https://raw.githubusercontent.com/CycloneDX/specification/1.6/schema/jsf-0.82.schema.json  (Apache-2.0)
+spdx-schema.json           https://raw.githubusercontent.com/spdx/spdx-spec/v2.3/schemas/spdx-schema.json            (SPDX 2.3, CC-BY-3.0)
+openvex_json_schema.json   https://raw.githubusercontent.com/openvex/spec/main/openvex_json_schema.json             (OpenVEX 0.2.0, Apache-2.0)
