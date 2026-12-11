@@ -122,6 +122,8 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   serving, device). Test it with [`ai/testing-guide.md`](ai/testing-guide.md).
 * [`design/`](design/): design notes for durable execution, `Std.Ai`,
   `Std.App` and the diagrams.
+* [`security/soundness.md`](security/soundness.md): every place a well-typed
+  program can still fail at run time, its class, its guard and its gate.
 * [`security/README.md`](security/README.md): the threat model, every
   security default with its builder, the cryptography, and how to verify a
   release (`gh attestation verify`, `sky audit`). [`security/`](security/)

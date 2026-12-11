@@ -780,7 +780,9 @@ here or a doc states another count.
 | `Unexpected` | A panic matches no other class. The log keeps the raw message and the stack frame. |
 
 The first four are the loud failures of well-typed code (AGENTS.md, "the one
-honest carve-out"). An FFI call boundary and a transaction body never turn
+honest carve-out"). Every place a well-typed program can still fail at run
+time, with its class, its guard and its gate, is in the soundness statement,
+[`docs/security/soundness.md`](../security/soundness.md). An FFI call boundary and a transaction body never turn
 them into an `Err` (`isLoudByDesignPanic`).
 
 **Strict runtime narrowing (v0.33.0)**: `rt.Coerce` and the record, list,

@@ -22,13 +22,20 @@ mod panic_classes;
 use panic_classes::*;
 
 /// The files that carry the full class table, and the line the table follows.
-const TABLE_SITES: &[(&str, &str)] = &[(
-    "docs/architecture/sky-stdlib-correctness.md",
-    "**The panic classes",
-)];
+const TABLE_SITES: &[(&str, &str)] = &[
+    (
+        "docs/architecture/sky-stdlib-correctness.md",
+        "**The panic classes",
+    ),
+    ("docs/security/soundness.md", "## Panic classes"),
+];
 
 /// The files that must state the count (not only avoid a wrong one).
-const COUNT_SITES: &[&str] = &["AGENTS.md", "docs/architecture/sky-stdlib-correctness.md"];
+const COUNT_SITES: &[&str] = &[
+    "AGENTS.md",
+    "docs/architecture/sky-stdlib-correctness.md",
+    "docs/security/soundness.md",
+];
 
 #[test]
 fn every_class_table_lists_exactly_the_runtime_classes() {

@@ -53,6 +53,12 @@ default configuration of a web app is the safe one.
   `sky add`: it runs with the app's rights, and Sky reports its failures as an
   `Err` but cannot contain what it does.
 
+**Where well-typed code can still fail.** The
+[soundness statement](soundness.md) lists every place a well-typed Sky program
+can fail at run time (each panic class, Go FFI, wire decoding, rows and
+sessions written by an older version), how an app guards it, and the gate that
+covers it.
+
 **What Sky does not do for you.** Authorisation rules of your domain (who may
 read which record), validation of business input, and the safety of raw SQL
 text you build at run time (`sky check` warns about it). Every model field of

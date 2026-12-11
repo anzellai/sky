@@ -30,7 +30,8 @@ no `Inf`/`NaN` shape), so it raises a *classified* `DivisionByZero` — recovere
 per-request to a 500 in a server, or exit(1) + a structured log in a CLI — and
 is caught by the whole-app panic net (`docs/architecture/sky-stdlib-correctness.md`
 §2.9; `classifyPanic` in `runtime-go/rt/panic_recover.go` names the thirteen panic
-classes, `Unexpected` included). It is never a silent wrong value (integer `//`/`%` by zero *are* total
+classes, `Unexpected` included; `docs/security/soundness.md` lists every place
+well-typed code can still fail, with its guard and its gate). It is never a silent wrong value (integer `//`/`%` by zero *are* total
 and return 0, matching Elm). `Json.Encode.encode` of a NaN or infinite `Float`
 fails the same way, as a classified `JsonEncodeFailure`, never an empty
 string, and `Decimal.toInt` / `toMinor` / `Money.toMinor` past the 64-bit Int
