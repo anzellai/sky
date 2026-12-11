@@ -2291,7 +2291,7 @@ func init() {
 var Main_appDef__caf rt.LazyCaf[Std_App_App]
 
 func Main_appDef__cafInit() Std_App_App {
-	return Std_App_withConfig(Std_App_Config_WebConfig(func() Std_App_WebOpts_R { _u := Std_App_webDefaults(); _u.Port = 8025; return _u }()), Std_App_withNotFound(struct{}{}, Std_App_withRoutes([]Std_App_Route{Std_App_route("/", struct{}{})}, rt.AppWithLiveMsgType(Std_App_web( /* primitive join */ func(_s any) struct {
+	return Std_App_withConfig(Std_App_Config_WebConfig(func() Std_App_WebOpts_R { _u := Std_App_webDefaults(); _u.Port = 8025; return _u }()), Std_App_withNotFound(struct{}{}, Std_App_withRoutes([]Std_App_Route{Std_App_route[struct{}]("/", struct{}{})}, rt.AppWithLiveMsgType(Std_App_web[any, any]( /* primitive join */ func(_s any) struct {
 		Init          func(struct{}) rt.T2[any, any]
 		Subscriptions func(any) any
 		Update        func(any) func(any) rt.T2[any, any]
@@ -2941,10 +2941,10 @@ func Std_Ui_borderWidth(v_0 int) Std_Ui_Attribute {
 }
 
 func Std_Ui_onClick(v_0 any) Std_Ui_Attribute {
-	return Std_Ui_Attribute_AttrEvent(Std_Html_Events_onClick(v_0))
+	return Std_Ui_Attribute_AttrEvent(Std_Html_Events_onClick[any](v_0))
 }
 
-func Std_Html_Events_onClick(v_0 any) Std_Html_Attributes_Attribute {
+func Std_Html_Events_onClick[T1 any](v_0 T1) Std_Html_Attributes_Attribute {
 	return Std_Html_Attributes_Attribute_EventAttr(Std_Html_Attributes_Event_OnMsg("click", v_0))
 }
 
@@ -3293,7 +3293,7 @@ func Std_Ui_Chart_appendLineSeg(v_0 rt.T2[float64, float64], v_1 string) string 
 	}
 }
 
-func Sky_Core_List_foldl(v_0 func(any) func(any) any, v_1 any, v_2 []any) any {
+func Sky_Core_List_foldl[T1 any, T2 any](v_0 func(T1) func(T2) T2, v_1 T2, v_2 []T1) T2 {
 	rt.StackGuard()
 	for {
 		_subj0 := v_2
@@ -4239,33 +4239,18 @@ func View_tracesView(v_0 string, v_1 bool, v_2 []State_TraceRow_R) []Std_Ui_Elem
 }
 
 func View_distinctTraceIds(v_0 []State_TraceRow_R) []string {
-	return /* FFI return */ rt.AsListT[string](Sky_Core_List_foldl( /* primitive join */ func() func(any) func(any) any {
-		_s := any(func(v_1 any, v_2 []string) []string {
-			if /* FFI return */ rt.AsBool(rt.Eq(rt.Field(v_1, "TraceId"), any(""))) || Sky_Core_List_member(rt.Field(v_1, "TraceId") /* primitive join */, rt.AsListT[any](v_2)) {
+	return Sky_Core_List_foldl[State_TraceRow_R, []string](func() func(State_TraceRow_R) func([]string) []string {
+		_t0 := func(v_1 State_TraceRow_R, v_2 []string) []string {
+			if (v_1.TraceId == "") || Sky_Core_List_member(v_1.TraceId /* primitive join */, rt.AsListT[any](v_2)) {
 				return v_2
 			} else {
-				return rt.List_appendT[string](v_2, []string{ /* FFI return */ rt.AsString(rt.Field(v_1, "TraceId"))})
-			}
-		})
-		if _f, _ok := _s.(func(any) func(any) any); _ok {
-			return _f
-		}
-		if _g, _ok := _s.(func(any) any); _ok {
-			return func(_a0 any) func(any) any {
-				return func() func(any) any {
-					_s := any(_g(any(_a0)))
-					if _f, _ok := _s.(func(any) any); _ok {
-						return _f
-					}
-					if _g, _ok := _s.(func(any) any); _ok {
-						return func(_a0 any) any { return any(_g(any(_a0))) }
-					}
-					return rt.CoerceFuncSlot[func(any) any](_s)
-				}()
+				return rt.List_appendT[string](v_2, []string{v_1.TraceId})
 			}
 		}
-		return rt.CoerceFuncSlot[func(any) func(any) any](_s)
-	}(), []string{} /* primitive join */, rt.AsListT[any](v_0)))
+		return func(_e1 State_TraceRow_R) func([]string) []string {
+			return func(_e2 []string) []string { return _t0(_e1, _e2) }
+		}
+	}(), []string{}, v_0)
 }
 
 func Sky_Core_List_member(v_0 any, v_1 []any) bool {
@@ -4531,10 +4516,10 @@ func View_tracesFilterPanel(v_0 string) Std_Ui_Element {
 }
 
 func Std_Ui_onInput(v_0 func(string) any) Std_Ui_Attribute {
-	return Std_Ui_Attribute_AttrEvent(Std_Html_Events_onInput(v_0))
+	return Std_Ui_Attribute_AttrEvent(Std_Html_Events_onInput[any](v_0))
 }
 
-func Std_Html_Events_onInput(v_0 func(string) any) Std_Html_Attributes_Attribute {
+func Std_Html_Events_onInput[T1 any](v_0 func(string) T1) Std_Html_Attributes_Attribute {
 	return Std_Html_Attributes_Attribute_EventAttr(Std_Html_Attributes_Event_OnString("input", v_0))
 }
 
@@ -4564,33 +4549,18 @@ func TracesTab_tracesPanel(v_0 string, v_1 []State_TraceRow_R) Std_Ui_Element {
 }
 
 func TracesTab_distinctTraceIds(v_0 []State_TraceRow_R) []string {
-	return /* FFI return */ rt.AsListT[string](Sky_Core_List_foldl( /* primitive join */ func() func(any) func(any) any {
-		_s := any(func(v_1 any, v_2 []string) []string {
-			if /* FFI return */ rt.AsBool(rt.Eq(rt.Field(v_1, "TraceId"), any(""))) || Sky_Core_List_member(rt.Field(v_1, "TraceId") /* primitive join */, rt.AsListT[any](v_2)) {
+	return Sky_Core_List_foldl[State_TraceRow_R, []string](func() func(State_TraceRow_R) func([]string) []string {
+		_t0 := func(v_1 State_TraceRow_R, v_2 []string) []string {
+			if (v_1.TraceId == "") || Sky_Core_List_member(v_1.TraceId /* primitive join */, rt.AsListT[any](v_2)) {
 				return v_2
 			} else {
-				return rt.List_appendT[string](v_2, []string{ /* FFI return */ rt.AsString(rt.Field(v_1, "TraceId"))})
-			}
-		})
-		if _f, _ok := _s.(func(any) func(any) any); _ok {
-			return _f
-		}
-		if _g, _ok := _s.(func(any) any); _ok {
-			return func(_a0 any) func(any) any {
-				return func() func(any) any {
-					_s := any(_g(any(_a0)))
-					if _f, _ok := _s.(func(any) any); _ok {
-						return _f
-					}
-					if _g, _ok := _s.(func(any) any); _ok {
-						return func(_a0 any) any { return any(_g(any(_a0))) }
-					}
-					return rt.CoerceFuncSlot[func(any) any](_s)
-				}()
+				return rt.List_appendT[string](v_2, []string{v_1.TraceId})
 			}
 		}
-		return rt.CoerceFuncSlot[func(any) func(any) any](_s)
-	}(), []string{} /* primitive join */, rt.AsListT[any](v_0)))
+		return func(_e1 State_TraceRow_R) func([]string) []string {
+			return func(_e2 []string) []string { return _t0(_e1, _e2) }
+		}
+	}(), []string{}, v_0)
 }
 
 func TracesTab_traceGroupView(v_0 []State_TraceRow_R, v_1 string) Std_Ui_Element {
@@ -7737,7 +7707,7 @@ func Std_Ui_isTransitionOptOut(v_0 Std_Ui_Attribute) bool {
 	}
 }
 
-func Sky_Core_List_any_(v_0 func(any) bool, v_1 []any) bool {
+func Sky_Core_List_any_[T1 any](v_0 func(T1) bool, v_1 []T1) bool {
 	rt.StackGuard()
 	for {
 		_subj0 := v_1
@@ -10889,11 +10859,11 @@ func HubStore_hubStore(v_0 string) State_Store_R {
 	}}
 }
 
-func Std_App_web(v_0 struct {
-	Init          func(struct{}) rt.T2[any, any]
-	Subscriptions func(any) any
-	Update        func(any) func(any) rt.T2[any, any]
-	View          func(any) Std_Html_Html
+func Std_App_web[T1 any, T2 any](v_0 struct {
+	Init          func(struct{}) rt.T2[T1, any]
+	Subscriptions func(T1) any
+	Update        func(T2) func(T1) rt.T2[T1, any]
+	View          func(T1) Std_Html_Html
 }) Std_App_App {
 	return Std_App_App_App(struct {
 		Admission     any
@@ -10916,7 +10886,7 @@ func Std_App_web(v_0 struct {
 		Subscriptions any
 		Update        any
 		ViewImpl      any
-	}{Init: v_0.Init, Update: v_0.Update, ViewImpl: Std_App_ViewImpl_ViewHtml(v_0.View), Subscriptions: v_0.Subscriptions, Routes: []Std_App_Route{}, NotFound: rt.Nothing[any](), OnInput: rt.Nothing[func(string) any](), Base: Std_App_baseDefaults(), Configs: []Std_App_Config{}, Head: rt.Nothing[func(any) []Std_Html_Html](), Document: rt.Nothing[func(any) []Std_Html_Document_Attribute](), Guard: rt.Nothing[func(any) func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]](), OnKey: rt.Nothing[func(any) any](), OnNavigate: rt.Nothing[func(any) any](), OnRequest: rt.Nothing[func(Sky_Http_Server_Request_R) func(any) rt.T2[any, any]](), ConsoleAuth: rt.Nothing[func(Sky_Http_Server_Request_R) func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](), Admission: rt.Nothing[Std_Admission_Policy](), RpcError: rt.Nothing[func(Sky_Core_Error_Error) any](), Durable: Std_App_noDurableWiring(), LiveMsgType: rt.Std_App_noLiveMsgType(any(struct{}{}))})
+	}{Init: v_0.Init, Update: v_0.Update, ViewImpl: Std_App_ViewImpl_ViewHtml(v_0.View), Subscriptions: v_0.Subscriptions, Routes: []Std_App_Route{}, NotFound: rt.Nothing[any](), OnInput: rt.Nothing[func(string) T2](), Base: Std_App_baseDefaults(), Configs: []Std_App_Config{}, Head: rt.Nothing[func(T1) []Std_Html_Html](), Document: rt.Nothing[func(T1) []Std_Html_Document_Attribute](), Guard: rt.Nothing[func(T2) func(T1) rt.SkyResult[Sky_Core_Error_Error, struct{}]](), OnKey: rt.Nothing[func(any) T2](), OnNavigate: rt.Nothing[func(any) T2](), OnRequest: rt.Nothing[func(Sky_Http_Server_Request_R) func(T1) rt.T2[T1, any]](), ConsoleAuth: rt.Nothing[func(Sky_Http_Server_Request_R) func(T1) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](), Admission: rt.Nothing[Std_Admission_Policy](), RpcError: rt.Nothing[func(Sky_Core_Error_Error) T2](), Durable: Std_App_noDurableWiring(), LiveMsgType: rt.Std_App_noLiveMsgType(any(struct{}{}))})
 }
 
 var Std_App_noDurableWiring__caf rt.LazyCaf[Std_App_DurableWiring_R[any]]
@@ -10955,7 +10925,7 @@ func Std_App_baseDefaults() Std_App_BaseConfig_R {
 	return Std_App_baseDefaults__caf.Get(Std_App_baseDefaults__cafInit)
 }
 
-func Std_App_route(v_0 string, v_1 any) Std_App_Route {
+func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {
 	return Std_App_Route_RouteStatic(v_0, v_1)
 }
 
