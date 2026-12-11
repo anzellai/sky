@@ -563,7 +563,10 @@ In the **compiler repo** (a dir with `examples/`), `sky verify` instead builds
 AND runs every example — the runtime smoke sweep. `sky verify --help` documents
 both modes.
 
-### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]...`
+### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]... [--vex <file>]`
+
+Also `sky audit --licences [--policy <file>]` and `sky audit --posture [--env-file <file>] [--policy <file>]`, each a separate check.
+
 
 Builds the app, then checks each Go module the build generated (`sky-out/`,
 or `.skyapp/<target>/`, and a Sky.Spa app's backend and `js/wasm` frontend)
@@ -584,6 +587,27 @@ into `~/.cache/sky/audit/`, verified against the release gate's pins. See
 ```sh
 sky install && sky audit     # an app with `sky add` modules
 ```
+
+`--vex <file>` also writes the findings as OpenVEX 0.2.0 statements
+(`--format cyclonedx` for CycloneDX 1.6 VEX): `affected` when the app calls
+the vulnerable code, `not_affected` when govulncheck finds no call path,
+`under_investigation` when only osv-scanner reports it, and `fixed` for an
+`--ignore` whose advisory no scanner reports any more.
+
+`sky audit --licences [--policy <file>]` is a separate check: the licence of
+every Go module the build links, against a policy (permissive licences and
+MPL-2.0 by default, no GPL family, and no module without a licence unless the
+policy allows it). It exits 1 on a refused module. See
+[`audit.md`](audit.md#licences-sky-audit---licences).
+
+`sky audit --posture [--env-file <file>] [--policy <file>] [--check]` is the
+production posture gate: it reads the app's security builders in code and,
+with `--env-file`, only the NAMES of a deploy environment file, and reports
+each control (CSP, cookies, CSRF, console auth, metrics token, admission and
+request limits, session store, TLS to PostgreSQL and Redis, outbound HTTP,
+telemetry redaction, health probes, `ENV`) with its state and source. It
+exits 1 on a finding. `sky doc --evidence posture` writes the same report.
+See [`audit.md`](audit.md#production-posture-sky-audit---posture).
 
 ### `sky check [path]`
 
@@ -878,6 +902,60 @@ writes.
 
 The remaining kind — `callpath` — is planned and exits non-zero with a
 "not yet implemented" note today.
+
+#### `sky doc --evidence <kind> [--format <f>] [--out <path>]`
+
+Writes a compliance evidence file about the project. It makes the file and
+exits 0, or exits 1 when it cannot make it. The gates that judge the same
+facts are in `sky audit` (rule 4 above). An unknown kind exits 2, lists the
+valid kinds and suggests the closest one. The kinds are `sbom` and
+`posture`. `controls`, `timeline` and `pack` are planned kinds.
+
+`sbom` (#399) writes a Software Bill of Materials of the app's last build:
+
+```bash
+sky build
+sky doc --evidence sbom --out app.cdx.json                 # CycloneDX 1.6 (default)
+sky doc --evidence sbom --format spdx --out app.spdx.json  # SPDX 2.3
+sky doc --evidence sbom --build                            # build first
+```
+
+- **Components.** The Sky toolchain (version, and the commit of a source
+  build) and the Sky runtime, every Go module the built binaries link, the Go
+  toolchain and its standard library, each file the build wrote (the binary,
+  and for a Sky.Spa app the backend, the wasm client and its JS and CSS), the
+  embedded PostgreSQL bundle with a link to its own SBOM when `sky build
+  --embed` staged one, and each `.skydeps` Sky package.
+- **Where the module list comes from.** Each Go binary carries the list of
+  modules its linker used. `sky` reads it from the binary, so the SBOM lists
+  what the app ships, not what `go.mod` might allow. Each Go module says
+  where it comes from: the Sky runtime, a `sky add` module, or a module
+  those bring in (`sky:origin`). Before it writes the file, `sky` compares
+  the SBOM with `go version -m` on each binary and refuses an SBOM that
+  misses a module.
+- **Hashes and licences.** Each file has its SHA-256. A Go module has the
+  SPDX licence id of the licence file at its root (read from the Go module
+  cache). A module with no licence file, or with a text `sky` does not know,
+  has none (`NOASSERTION` in SPDX).
+- **The same build gives the same bytes.** Components are sorted, and the
+  serial number and the SPDX namespace come from the content. No time is
+  written unless you pass `--timestamp`. SPDX 2.3 requires a creation time:
+  it is the modification time of the build's main binary.
+
+`posture` (#401) writes the app's production security posture, the same
+checks `sky audit --posture` gates on, as Markdown (default) or `--format
+json`. It takes `--env-file <file>` (names only, never values) and
+`--policy <file>`, and exits 0 whatever it finds:
+
+```bash
+sky doc --evidence posture --env-file deploy/prod.env --out posture.md
+```
+
+Each Sky release attaches the SBOM of `examples/01-hello-world` in both
+formats (`sbom-reference-app.cdx.json`, `sbom-reference-app.spdx.json`), made
+by the released `sky`. The SBOMs of the `sky` compiler and the Go runtime
+module are attached as `sbom-sky-compiler.cdx.json` and
+`sbom-sky-runtime.cdx.json`.
 
 ### `sky doctor [--fix] [--verbose]`
 

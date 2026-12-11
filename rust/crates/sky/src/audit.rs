@@ -87,6 +87,9 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub const USAGE: &str =
     "sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]...
+          [--vex <file> [--format openvex|cyclonedx]]
+sky audit [project] --licences [--policy <file>] [--no-build]
+sky audit [project] --posture [--env-file <file>] [--policy <file>] [--check]
 
 Checks the Go a Sky app builds into for known vulnerabilities:
   govulncheck   (pinned v1.10.0) on each generated Go module: a vulnerability
@@ -108,6 +111,28 @@ module. `sky audit` builds the app first.
                 printed as \"ignored until <date>: <reason>\". Past the date
                 the ignore no longer applies and the audit fails, naming it.
                 Repeat it for each advisory. `sky verify` takes it too.
+
+  --vex <file>  also write the findings as VEX statements: OpenVEX 0.2.0, or
+                CycloneDX 1.6 VEX with --format cyclonedx. A finding the app
+                calls is `affected`; one govulncheck finds no call path to is
+                `not_affected` (vulnerable_code_not_in_execute_path); one only
+                osv-scanner reports is `under_investigation`; an --ignore whose
+                advisory no scanner reports is `fixed`. An ignore never changes
+                a status: its date and reason go into the statement.
+
+Other checks (one per run; each exits 1 on a finding):
+  --licences    the licence of every Go module the build links, from the
+                licence file in the Go module cache, against a policy: the
+                default allows permissive licences and MPL-2.0, refuses GPL,
+                LGPL, AGPL and SSPL, and refuses a module with no licence
+  --posture     the app's production security posture, from its builders
+                in code and, with --env-file, the NAMES (never the values) in
+                a deploy environment file. `sky doc --evidence posture` writes
+                the same report as a file. --check is accepted (the gate
+                writes nothing either way)
+  --policy <file>
+                a TOML policy: [licences] allow / deny / unknown, and
+                [posture] requirements (console_auth = \"app\", …)
 
 The scanners are fetched once into the Sky cache (~/.cache/sky/audit) and
 need network access, as does the vulnerability database. When either cannot
@@ -511,8 +536,13 @@ pub fn govuln_verdict(stream: &str) -> Result<GoVerdict, String> {
         } else {
             &mut v.present
         };
-        if !bucket.iter().any(|b| b.id == id) {
-            bucket.push(finding);
+        match bucket.iter_mut().find(|b| b.id == id) {
+            None => bucket.push(finding),
+            // Keep the call path when a later line of the same advisory has
+            // one (a standard-library advisory is reported at module,
+            // package and symbol level): VEX needs to know it is reached.
+            Some(b) if b.symbol.is_none() && finding.symbol.is_some() => *b = finding,
+            Some(_) => {}
         }
     }
     // A called finding is also reported at module and package level.
@@ -673,6 +703,34 @@ pub struct Report {
     /// `ignored until <date>: <reason>: <finding>`.
     pub ignored: Vec<String>,
     pub modules: usize,
+    /// Every advisory the scanners reported, with what is known of its
+    /// reach, for `--vex` (#400). Ignores do not remove facts.
+    pub facts: Vec<Fact>,
+}
+
+/// What a scanner knows of whether the app reaches an advisory's code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reach {
+    /// govulncheck found a call path from the app to a vulnerable symbol.
+    Called,
+    /// govulncheck found the module or package, and no call path.
+    NotCalled,
+    /// Only osv-scanner reported it (module level, no call analysis).
+    Unknown,
+}
+
+/// One advisory one scanner reported for one module of one generated module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fact {
+    /// The advisory and its aliases, the GO- id first.
+    pub ids: Vec<String>,
+    /// `stdlib` for the Go standard library.
+    pub module: String,
+    pub version: String,
+    pub fixed: Option<String>,
+    pub summary: String,
+    pub reach: Reach,
+    pub symbol: Option<String>,
 }
 
 /// A finding the audit fails on, and the advisories it is about.
@@ -783,6 +841,36 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
                     Ok(o) => match govuln_verdict(&String::from_utf8_lossy(&o.stdout)) {
                         Err(e) => r.unchecked.push(format!("{label}: {e}")),
                         Ok(v) => {
+                            for (f, reach) in v
+                                .stdlib
+                                .iter()
+                                .map(|f| {
+                                    (
+                                        f,
+                                        if f.symbol.is_some() {
+                                            Reach::Called
+                                        } else {
+                                            Reach::NotCalled
+                                        },
+                                    )
+                                })
+                                .chain(v.called.iter().map(|f| (f, Reach::Called)))
+                                .chain(v.present.iter().map(|f| (f, Reach::NotCalled)))
+                            {
+                                r.facts.push(Fact {
+                                    ids: vec![f.id.clone()],
+                                    module: f.module.clone(),
+                                    version: if f.module == "stdlib" && f.version.is_empty() {
+                                        v.go_version.clone()
+                                    } else {
+                                        f.version.clone()
+                                    },
+                                    fixed: f.fixed.clone(),
+                                    summary: f.summary.clone(),
+                                    reach,
+                                    symbol: f.symbol.clone(),
+                                });
+                            }
                             if !v.stdlib.is_empty() {
                                 let ids: Vec<&str> =
                                     v.stdlib.iter().map(|f| f.id.as_str()).collect();
@@ -876,6 +964,15 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
                                 ));
                             }
                             for f in fs {
+                                r.facts.push(Fact {
+                                    ids: f.ids.clone(),
+                                    module: f.module.clone(),
+                                    version: f.version.clone(),
+                                    fixed: f.fixed.clone(),
+                                    summary: f.summary.clone(),
+                                    reach: Reach::Unknown,
+                                    symbol: None,
+                                });
                                 r.problems.push(Problem {
                                     text: format!(
                                         "{label}: {} {} has {} ({}): {}",
@@ -1182,38 +1279,221 @@ pub fn doctor_status(root: &Path) -> Option<DoctorStatus> {
 
 // ── The verb ────────────────────────────────────────────────────────────────
 
+/// The flags of `sky audit`, read once.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Flags {
+    pub offline: bool,
+    pub no_build: bool,
+    pub ignores: Vec<Ignore>,
+    /// `--vex <file>`.
+    pub vex: Option<String>,
+    /// `--format openvex|cyclonedx` (VEX only).
+    pub format: Option<String>,
+    pub licences: bool,
+    pub posture: bool,
+    pub policy: Option<String>,
+    pub env_file: Option<String>,
+    pub check: bool,
+    pub project: Option<String>,
+}
+
+/// Read the arguments of `sky audit`. `Err` is a usage error (exit 2).
+pub fn parse_flags(args: &[String]) -> Result<Flags, String> {
+    let mut f = Flags {
+        ignores: ignore_args(args)?,
+        ..Flags::default()
+    };
+    let mut it = args.iter();
+    let value = |it: &mut std::slice::Iter<'_, String>, flag: &str| -> Result<String, String> {
+        match it.next() {
+            Some(v) if !v.starts_with("--") => Ok(v.clone()),
+            _ => Err(format!("`{flag}` needs a value")),
+        }
+    };
+    while let Some(a) = it.next() {
+        let (name, inline) = match a.split_once('=') {
+            Some((n, v)) if n.starts_with("--") => (n, Some(v.to_string())),
+            _ => (a.as_str(), None),
+        };
+        let take = |flag: &str, it: &mut std::slice::Iter<'_, String>| -> Result<String, String> {
+            match &inline {
+                Some(v) => Ok(v.clone()),
+                None => value(it, flag),
+            }
+        };
+        match name {
+            "--offline" => f.offline = true,
+            "--no-build" => f.no_build = true,
+            "--check" => f.check = true,
+            "--licences" | "--licenses" => f.licences = true,
+            "--posture" => f.posture = true,
+            "--ignore" => {
+                if inline.is_none() {
+                    it.next();
+                }
+            }
+            "--vex" => f.vex = Some(take("--vex", &mut it)?),
+            "--format" => f.format = Some(take("--format", &mut it)?),
+            "--policy" => f.policy = Some(take("--policy", &mut it)?),
+            "--env-file" => f.env_file = Some(take("--env-file", &mut it)?),
+            s if s.starts_with('-') => return Err(format!("unknown flag `{s}`")),
+            _ => {
+                if f.project.is_some() {
+                    return Err(format!("one project only, not also `{a}`"));
+                }
+                f.project = Some(a.clone());
+            }
+        }
+    }
+    if f.licences && f.posture {
+        return Err("--licences and --posture are separate checks: run them one at a time".into());
+    }
+    if (f.licences || f.posture) && (f.vex.is_some() || !f.ignores.is_empty()) {
+        return Err(
+            "--vex and --ignore belong to the vulnerability audit, not to --licences or --posture"
+                .into(),
+        );
+    }
+    if f.env_file.is_some() && !f.posture {
+        return Err("--env-file is read by --posture only".into());
+    }
+    if f.policy.is_some() && !f.licences && !f.posture {
+        return Err("--policy is read by --licences and --posture".into());
+    }
+    match f.format.as_deref() {
+        None => {}
+        Some("openvex") | Some("cyclonedx") if f.vex.is_some() => {}
+        Some(other) if f.vex.is_some() => {
+            return Err(format!(
+                "--format {other}: a VEX file is `openvex` (default) or `cyclonedx`"
+            ))
+        }
+        Some(_) => return Err("--format picks the format of the --vex file".into()),
+    }
+    Ok(f)
+}
+
+fn build_app(root: &Path) -> Result<(), String> {
+    let sky = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("sky"));
+    let mut c = Command::new(sky);
+    c.arg("build").current_dir(root).stdin(Stdio::null());
+    match run_output(c, Duration::from_secs(3600)) {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => Err(format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        )),
+        Err(e) => Err(e),
+    }
+}
+
+/// The licence check of `sky audit --licences` (#400).
+#[derive(Clone, Debug, Default)]
+pub struct LicenceReport {
+    pub lines: Vec<String>,
+    pub problems: Vec<String>,
+    pub unchecked: Vec<String>,
+    pub modules: usize,
+}
+
+/// Judge every Go module the last build links, plus the Sky runtime and the
+/// Go standard library, with `policy`. A module whose source is not in the
+/// module cache is not checked (and the check fails): it never passes on a
+/// licence it did not read.
+pub fn licence_report(
+    root: &Path,
+    policy: &crate::licences::Policy,
+    modcache: Option<&Path>,
+) -> LicenceReport {
+    use crate::licences::Verdict;
+    let mut r = LicenceReport::default();
+    let Some(mc) = modcache else {
+        r.unchecked.push(
+            "the Go module cache was not found (`go env GOMODCACHE` did not answer): \
+             install Go, then run the check again"
+                .into(),
+        );
+        return r;
+    };
+    let inv = match crate::sbom::collect(root, env!("CARGO_PKG_VERSION"), "", Some(mc), None) {
+        Ok(i) => i,
+        Err(e) => {
+            r.unchecked.push(e);
+            return r;
+        }
+    };
+    let mut judged: Vec<(String, Option<String>)> = vec![
+        ("sky-runtime".into(), Some(crate::licences::SKY.into())),
+        (
+            "std (the Go standard library)".into(),
+            Some(crate::licences::GO_STDLIB.into()),
+        ),
+    ];
+    for m in &inv.modules {
+        let dir = match &m.replaced_by {
+            Some(rb) => {
+                let mut parts = rb.split_whitespace();
+                let p = parts.next().unwrap_or_default();
+                match parts.next() {
+                    Some(v) if v != "(devel)" => crate::licences::module_dir(mc, p, v),
+                    _ => root.join("sky-out").join(p),
+                }
+            }
+            None => crate::licences::module_dir(mc, &m.path, &m.version),
+        };
+        if !dir.is_dir() {
+            r.unchecked.push(format!(
+                "{}@{}: its source is not in the Go module cache, so its licence was not read: \
+                 run `sky install` (or `go mod download` in sky-out) and check again",
+                m.path, m.version
+            ));
+            continue;
+        }
+        judged.push((format!("{}@{}", m.path, m.version), m.licence.clone()));
+    }
+    r.modules = judged.len();
+    let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+    for (name, lic) in &judged {
+        let module = name.split('@').next().unwrap_or(name);
+        *counts
+            .entry(lic.clone().unwrap_or_else(|| "no licence found".into()))
+            .or_default() += 1;
+        match policy.judge(module, lic.as_deref()) {
+            Verdict::Allowed => {}
+            Verdict::Denied(id) => r.problems.push(format!(
+                "{name}: {id} is on the deny list: remove or replace the module"
+            )),
+            Verdict::NotAllowed(id) => r.problems.push(format!(
+                "{name}: {id} is not on the allow list: add it to [licences] allow in the \
+                 policy if your organisation accepts it, or replace the module"
+            )),
+            Verdict::Unknown => r.problems.push(format!(
+                "{name}: no licence file with a known licence text: read the module's terms, \
+                 then list it under [licences] unknown in the policy, or replace it"
+            )),
+        }
+    }
+    for (lic, n) in counts {
+        r.lines.push(format!("{n} module(s): {lic}"));
+    }
+    r
+}
+
 pub fn cmd_audit(args: &[String]) -> ExitCode {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         print!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    let offline = args.iter().any(|a| a == "--offline");
-    let no_build = args.iter().any(|a| a == "--no-build");
-    let ignores = match ignore_args(args) {
-        Ok(i) => i,
+    let flags = match parse_flags(args) {
+        Ok(f) => f,
         Err(e) => {
-            eprintln!("sky audit: {e}");
+            eprintln!("sky audit: {e}\n\n{USAGE}");
             return ExitCode::from(2);
         }
     };
-    let mut positional: Vec<&String> = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--offline" | "--no-build" => {}
-            "--ignore" => {
-                it.next();
-            }
-            s if s.starts_with("--ignore=") => {}
-            s if s.starts_with('-') => {
-                eprintln!("sky audit: unknown flag `{s}`\n\n{USAGE}");
-                return ExitCode::from(2);
-            }
-            _ => positional.push(a),
-        }
-    }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let root = match positional.first() {
+    let root = match &flags.project {
         Some(p) => PathBuf::from(p),
         None => cwd.clone(),
     };
@@ -1225,31 +1505,110 @@ pub fn cmd_audit(args: &[String]) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    println!("sky audit — {}", root.display());
-    if !no_build && !offline {
-        let sky = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("sky"));
-        println!("  building the app (the audit checks the Go it generates)…");
-        let mut c = Command::new(sky);
-        c.arg("build").current_dir(&root).stdin(Stdio::null());
-        match run_output(c, Duration::from_secs(3600)) {
-            Ok(o) if o.status.success() => {}
-            Ok(o) => {
-                println!("{}", String::from_utf8_lossy(&o.stdout));
-                eprintln!("{}", String::from_utf8_lossy(&o.stderr));
-                println!("\n✗ audit: the app does not build, so nothing was checked");
+    let policy = match crate::policy::load(flags.policy.as_deref()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("sky audit: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if flags.posture {
+        return crate::posture::cmd_audit(&root, flags.env_file.as_deref(), policy.as_ref());
+    }
+    if flags.licences {
+        let lp = match policy.as_ref().map(crate::licences::Policy::from_tables) {
+            None => crate::licences::Policy::default(),
+            Some(Ok(p)) => p,
+            Some(Err(e)) => {
+                eprintln!("sky audit: --policy: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        println!("sky audit --licences — {}", root.display());
+        if !flags.no_build && !flags.offline {
+            println!("  building the app (the check reads the modules its binaries link)…");
+            if let Err(e) = build_app(&root) {
+                println!("{e}");
+                println!("\n✗ licences: the app does not build, so nothing was checked");
                 return ExitCode::FAILURE;
             }
+        }
+        let r = licence_report(&root, &lp, crate::licences::go_modcache().as_deref());
+        for l in &r.lines {
+            println!("  {l}");
+        }
+        for p in &r.problems {
+            println!("  REFUSED: {p}");
+        }
+        for u in &r.unchecked {
+            println!("  NOT CHECKED: {u}");
+        }
+        println!();
+        return if !r.problems.is_empty() {
+            println!(
+                "✗ licences: {} module(s) refused by the policy",
+                r.problems.len()
+            );
+            ExitCode::FAILURE
+        } else if !r.unchecked.is_empty() || r.modules == 0 {
+            println!(
+                "✗ licences: NOT CHECKED ({} item(s) above)",
+                r.unchecked.len()
+            );
+            ExitCode::FAILURE
+        } else {
+            println!(
+                "✓ licences: {} module(s), every licence allowed by the policy",
+                r.modules
+            );
+            ExitCode::SUCCESS
+        };
+    }
+    println!("sky audit — {}", root.display());
+    if !flags.no_build && !flags.offline {
+        println!("  building the app (the audit checks the Go it generates)…");
+        if let Err(e) = build_app(&root) {
+            println!("{e}");
+            println!("\n✗ audit: the app does not build, so nothing was checked");
+            return ExitCode::FAILURE;
+        }
+    }
+    let modules = generated_modules(&root, &["sky-out"]);
+    let mut r = audit_modules(&root, &modules, flags.offline);
+    let today = project::diagram::today_utc();
+    let checked_everything = r.unchecked.is_empty() && r.modules > 0;
+    apply_ignores(&mut r, &flags.ignores, &today);
+    write_record(&root, &modules, &r);
+    print_report(&r, "  ");
+    if let Some(path) = &flags.vex {
+        let st = crate::vex::statements(&r.facts, &flags.ignores, &today, checked_everything);
+        let dir_base = root
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("app")
+            .to_string();
+        let product = crate::vex::Product {
+            name: project::sky_toml_project_key(&root, "name", &dir_base),
+            version: project::sky_toml_project_key(&root, "version", "0.0.0"),
+        };
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let ts = project::build_stamp::rfc3339_utc(secs);
+        let text = if flags.format.as_deref() == Some("cyclonedx") {
+            crate::vex::cyclonedx(&st, &product, env!("CARGO_PKG_VERSION"), &ts)
+        } else {
+            crate::vex::openvex(&st, &product, env!("CARGO_PKG_VERSION"), &ts)
+        };
+        match std::fs::write(path, &text) {
+            Ok(()) => println!("  wrote {} VEX statement(s) to {path}", st.len()),
             Err(e) => {
-                println!("\n✗ audit: could not build the app ({e}), so nothing was checked");
+                eprintln!("sky audit: could not write {path}: {e}");
                 return ExitCode::FAILURE;
             }
         }
     }
-    let modules = generated_modules(&root, &["sky-out"]);
-    let mut r = audit_modules(&root, &modules, offline);
-    apply_ignores(&mut r, &ignores, &project::diagram::today_utc());
-    write_record(&root, &modules, &r);
-    print_report(&r, "  ");
     println!();
     if r.passed() {
         println!(
@@ -1277,6 +1636,37 @@ pub fn cmd_audit(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn flags(a: &[&str]) -> Result<Flags, String> {
+        parse_flags(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    /// #400 / #401: the checks are chosen by one flag each, their own flags
+    /// belong to them, and a misplaced flag is a usage error, not ignored.
+    #[test]
+    fn audit_flags_choose_one_check_and_refuse_misplaced_flags() {
+        let f = flags(&["--vex", "v.json", "--format=cyclonedx", "--no-build"]).unwrap();
+        assert_eq!(f.vex.as_deref(), Some("v.json"));
+        assert_eq!(f.format.as_deref(), Some("cyclonedx"));
+        let f = flags(&["--licences", "--policy", "p.toml", "app"]).unwrap();
+        assert!(f.licences && f.project.as_deref() == Some("app"));
+        assert!(flags(&["--licenses"]).unwrap().licences);
+        let f = flags(&["--posture", "--env-file", ".env.prod", "--check"]).unwrap();
+        assert!(f.posture && f.check && f.env_file.as_deref() == Some(".env.prod"));
+        for bad in [
+            &["--licences", "--posture"][..],
+            &["--vex"],
+            &["--format", "cyclonedx"],
+            &["--vex", "v.json", "--format", "spdx"],
+            &["--env-file", ".env"],
+            &["--policy", "p.toml"],
+            &["--licences", "--vex", "v.json"],
+            &["--posture", "--ignore", "GO-1=2027-01-01:x"],
+            &["--vexx", "v.json"],
+        ] {
+            assert!(flags(bad).is_err(), "{bad:?} must be a usage error");
+        }
+    }
 
     /// The pins are the release gate's: a bump of one without the other is a
     /// test failure, not a silent split between what CI and `sky audit` trust.
