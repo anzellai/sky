@@ -12,7 +12,8 @@
 > Upgrading a project to a new Sky minor? Each migration guide lists every
 > change, old code and new code, as loud, loud at run time or silent:
 > https://github.com/anzellai/sky/tree/main/docs/migration (`v0.27.md`,
-> `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`).
+> `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`,
+> `v0.34.md`).
 > What a version number promises, and which modules are experimental:
 > https://github.com/anzellai/sky/blob/main/docs/policy/stability.md.
 > Numeric instantiation and function application follow the rules in
