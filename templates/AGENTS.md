@@ -31,8 +31,8 @@ memorise or inline signatures here — they drift; `sky doc` doesn't.
 
 `sky doc <Module>` also prints the module's stability tier. A **stable** module
 follows the semver policy (a patch never needs a code change). An
-**experimental** one (`sky doc --list` groups them; today `Std.Crypto.Cpace`)
-can change in any release. See
+**experimental** one (`sky doc --list` names them) can change in any
+release. See
 https://github.com/anzellai/sky/blob/main/docs/policy/stability.md.
 
 ## `Std.App` is the app builder — the per-shape modules are deprecated

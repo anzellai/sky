@@ -151,7 +151,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 - **Stability tiers for stdlib modules (#292).** Each stdlib module states
   its tier in a `-- @stability` line above its module header: `stable` or
-  `experimental`. `Std.Crypto.Cpace` is the one experimental module. `sky
+  `experimental`. `Std.Crypto.Cpace` and `Std.Auth.Passkey` are
+  experimental. `sky
   doc` prints the tier, `sky doc --list` groups the experimental modules, and
   the LSP hover on an import name shows the tier. A build that imports an
   experimental module prints a one-line note at the import. Tests fail when a

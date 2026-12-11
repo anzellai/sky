@@ -192,8 +192,9 @@ whose CHANGELOG section says "Breaking"), and a minor only adds, from v1. Each
 stdlib module is **stable** or **experimental** (a `-- @stability` line above
 its `module` header; `sky doc` and the LSP hover on an import show it,
 `sky doc --list` groups the experimental ones, and a build that imports one
-prints a one-line note). An experimental module (today `Std.Crypto.Cpace`) can
-change in any release. A new stdlib module states its tier, or `cargo test`
+prints a one-line note). An experimental module (`sky doc --list` names them, and the table in
+`docs/policy/stability.md` lists each with its reason) can change in any
+release. A new stdlib module states its tier, or `cargo test`
 fails.
 
 **Upgrading a v0.33 project?** `docs/migration/v0.34.md` lists every change.
