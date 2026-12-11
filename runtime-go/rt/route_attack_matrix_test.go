@@ -109,6 +109,10 @@ var routeKindSites = map[string]string{
 	"console.go:MountConsoleEndpoints:\"/_sky/console/api/ai\"":                               "obs.console",
 	"console_auth_v2.go:mountConsoleAuthRoutes:\"/_sky/console/_login\"":                      "obs.console-login",
 	"console_auth_v2.go:mountConsoleAuthRoutes:\"/_sky/console/_logout\"":                     "obs.console-login",
+	"console_auth_v2.go:mountConsoleAuthRoutes:\"/_sky/console/_actions\"":                    "obs.console-actions",
+	"console_auth_v2.go:mountConsoleAuthRoutes:\"/_sky/console/_action/\"":                    "obs.console-action",
+	"console_auth_v2.go:mountConsoleAuthRoutes:consoleOidcCallbackPath":                       "obs.console-oidc",
+	"passkey_client.go:mountPasskeyClient:passkeyClientPath":                                  "asset.script",
 	// Sky.Live (buildLiveServerFor).
 	"live_serve.go:buildLiveServerFor:\"/_sky/event\"":      "live.event",
 	"live_serve.go:buildLiveServerFor:\"/_sky/sse\"":        "live.sse",
@@ -408,6 +412,9 @@ func randHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
+// matrixConsoleAction is the console action the matrix registers.
+const matrixConsoleAction = "matrix.noop"
+
 const matrixCsrf = "matrixcsrftoken0123456789abcdef0"
 
 func jsonPost(url string, body string) *matrixReq {
@@ -494,7 +501,7 @@ func attackMatrixRows() []matrixRow {
 				r.header.Set("Access-Control-Request-Method", "GET")
 				return r
 			}, nil),
-		getRow("asset.script", "a runtime script (Sky.Live client, Sky.Spa boot loader, device worker, console shell)",
+		getRow("asset.script", "a runtime script (Sky.Live client, Sky.Spa boot loader, device worker, console shell, passkey client)",
 			func(t *testing.T, e *matrixEnv) *matrixReq { return getReq(e.server + SpaBootPath) }, nil),
 		getRow("ai.device-get", "Std.Ai.Device offer and blob",
 			func(t *testing.T, e *matrixEnv) *matrixReq { return getReq(e.server + "/_sky/ai/device/matrix") }, nil),
@@ -537,6 +544,41 @@ func attackMatrixRows() []matrixRow {
 				// The token is read from a form body only.
 				colTextPlain: code(401),
 			}),
+		getRow("obs.console-actions", "/_sky/console/_actions (the operator actions page, #412)",
+			func(t *testing.T, e *matrixEnv) *matrixReq {
+				r := getReq(e.server + "/_sky/console/_actions")
+				r.header.Set("Authorization", "Bearer "+e.adminToken)
+				r.credential = "Authorization"
+				return r
+			}, map[atkCol]cellWant{colNoCookie: code(401)}),
+		postRow("obs.console-action", "/_sky/console/_action/<name> (an operator action, form token, #412)",
+			func(t *testing.T, e *matrixEnv) *matrixReq {
+				// The form token of a request with no console cookie (the
+				// admin bearer is the credential).
+				tok := consoleActionToken(httptest.NewRequest(http.MethodPost, "/", nil))
+				h := http.Header{}
+				h.Set("Content-Type", "application/x-www-form-urlencoded")
+				h.Set("Authorization", "Bearer "+e.adminToken)
+				r := sameOrigin(&matrixReq{method: http.MethodPost, url: e.server + "/_sky/console/_action/" + matrixConsoleAction,
+					header: h, body: []byte("token=" + tok)})
+				r.credential = "Authorization"
+				r.limit = consoleLoginMaxBody
+				return r
+			}, map[atkCol]cellWant{
+				colBaseline: code(303),
+				// The form token and the admin bearer are the gate: a page
+				// on another site can send neither, and the body is read
+				// as a form whatever its declared type.
+				colTextPlain: pass(),
+				// With no bearer the request is a cookie-less browser POST,
+				// which the CSRF guard refuses before the console gate.
+				colNoCookie: code(403),
+			}),
+		getRow("obs.console-oidc", "/_sky/console/_oidc/callback (OIDC mode only, #412)",
+			func(t *testing.T, e *matrixEnv) *matrixReq { return getReq(e.server + consoleOidcCallbackPath) },
+			// The matrix runs the console in token mode, where the callback
+			// is not found; its OIDC checks are console_access_test.go's.
+			map[atkCol]cellWant{colBaseline: code(404)}),
 		postRow("obs.ingest", "/_sky/observability/ingest (X-Sky-Ingest-Token)",
 			func(t *testing.T, e *matrixEnv) *matrixReq {
 				r := jsonPost(e.server+"/_sky/observability/ingest", `{"namespace":"matrix"}`)
@@ -863,6 +905,14 @@ func newMatrixEnv(t *testing.T) *matrixEnv {
 		Spa_pageRoute("/m/spa", ok),
 	}
 	mux, root := serverRouteMux(routes)
+	// The console writes an audit event per action: into a temporary file.
+	consoleAuditTo(t)
+	registerConsoleAction(consoleAction{name: matrixConsoleAction, title: "Matrix", run: func(*http.Request, string) error { return nil }})
+	t.Cleanup(func() {
+		consoleActionsMu.Lock()
+		delete(consoleActions, matrixConsoleAction)
+		consoleActionsMu.Unlock()
+	})
 	// The console's login routes, which the inline console mounts.
 	mountConsoleAuthRoutes(mux)
 	MountObservabilityEndpoints(mux)
