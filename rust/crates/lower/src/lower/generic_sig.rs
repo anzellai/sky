@@ -113,6 +113,18 @@ fn qualify(
             return None;
         }
     }
+    // A monomorphic signature has nothing to pair: stop before reading the
+    // body table, whose owned rebuild of every parameter and result type
+    // (a whole `Model` record per def) made the table's build grow with
+    // defs × type size (`spa_split_front_end_memory`, backend
+    // `body_rebuild`).
+    let mut vars: Vec<Name> = Vec::new();
+    for t in sig_params.iter().chain(std::iter::once(&sig_ret)) {
+        collect_vars(t, &mut vars);
+    }
+    if vars.is_empty() {
+        return None;
+    }
     // Each signature variable ↔ one body variable.
     let mut to_body: HashMap<Name, Name> = HashMap::new();
     let mut from_body: HashMap<Name, Name> = HashMap::new();
@@ -130,11 +142,7 @@ fn qualify(
             return None;
         }
     }
-    let mut vars: Vec<Name> = Vec::new();
-    for t in sig_params.iter().chain(std::iter::once(&sig_ret)) {
-        collect_vars(t, &mut vars);
-    }
-    if vars.is_empty() || vars.iter().any(|v| !to_body.contains_key(v)) {
+    if vars.iter().any(|v| !to_body.contains_key(v)) {
         return None;
     }
     // The Go types over provisional names, then keep only the variables a Go
