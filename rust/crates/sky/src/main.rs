@@ -57,6 +57,8 @@ mod leg_plan;
 mod licences;
 mod native_pkg;
 mod plist;
+mod policy;
+mod posture;
 mod precompress;
 mod private_fs;
 mod sbom;
@@ -65,6 +67,7 @@ mod split_diag;
 mod store_upload;
 mod target;
 mod version_notice;
+mod vex;
 mod xmlmini;
 
 /// The compiler runs on the main thread. A deep expression (a long `|>`

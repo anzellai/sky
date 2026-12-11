@@ -161,9 +161,175 @@ pub const GO_STDLIB: &str = "BSD-3-Clause";
 /// The licence Sky (the compiler and its runtime) is under (`LICENSE`).
 pub const SKY: &str = "Apache-2.0";
 
+// ── The licence policy of `sky audit --licences` (#400) ─────────────────────
+
+/// The licences the default policy allows: permissive ones, and MPL-2.0
+/// (file-level copyleft; the Sky runtime links a MPL-2.0 module).
+pub const DEFAULT_ALLOW: &[&str] = &[
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "PostgreSQL",
+    "Unlicense",
+    "Zlib",
+];
+
+/// The licences the default policy refuses: strong copyleft and
+/// source-available licences.
+pub const DEFAULT_DENY: &[&str] = &[
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later",
+    "GPL-2.0-only",
+    "GPL-2.0-or-later",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "LGPL-2.1-only",
+    "LGPL-3.0-only",
+    "SSPL-1.0",
+];
+
+/// What the policy says about one module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Allowed,
+    /// A licence on the deny list.
+    Denied(String),
+    /// A licence on neither list: refused until a person classifies it.
+    NotAllowed(String),
+    /// No licence was found, and the policy does not allow that.
+    Unknown,
+}
+
+/// An allow list, a deny list, and the modules allowed with no licence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Policy {
+    pub allow: Vec<String>,
+    pub deny: Vec<String>,
+    /// Every module may have no licence (`unknown = true`).
+    pub unknown_all: bool,
+    /// These module paths may have no licence (`unknown = [ … ]`).
+    pub unknown_modules: Vec<String>,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Policy {
+            allow: DEFAULT_ALLOW.iter().map(|s| s.to_string()).collect(),
+            deny: DEFAULT_DENY.iter().map(|s| s.to_string()).collect(),
+            unknown_all: false,
+            unknown_modules: Vec::new(),
+        }
+    }
+}
+
+impl Policy {
+    /// The `[licences]` table of a policy file over the default policy.
+    pub fn from_tables(t: &crate::policy::Tables) -> Result<Policy, String> {
+        use crate::policy::{check_keys, get, Value};
+        check_keys(t, "licences", &["allow", "deny", "unknown"])?;
+        let mut p = Policy::default();
+        let list = |k: &str| -> Result<Option<Vec<String>>, String> {
+            match get(t, "licences", k) {
+                None => Ok(None),
+                Some(Value::List(v)) => Ok(Some(v.clone())),
+                Some(_) => Err(format!("[licences] {k} must be a list of strings")),
+            }
+        };
+        if let Some(a) = list("allow")? {
+            p.allow = a;
+        }
+        if let Some(d) = list("deny")? {
+            p.deny = d;
+        }
+        match get(t, "licences", "unknown") {
+            None => {}
+            Some(Value::Bool(b)) => p.unknown_all = *b,
+            Some(Value::List(v)) => p.unknown_modules = v.clone(),
+            Some(_) => {
+                return Err(
+                    "[licences] unknown must be true/false or a list of module paths".into(),
+                )
+            }
+        }
+        Ok(p)
+    }
+
+    /// Judge `module` with licence expression `licence` (`None`: none found).
+    /// `A AND B` needs both allowed; `A OR B` needs one alternative allowed.
+    /// A denied id refuses its alternative.
+    pub fn judge(&self, module: &str, licence: Option<&str>) -> Verdict {
+        let Some(expr) = licence else {
+            return if self.unknown_all || self.unknown_modules.iter().any(|m| m == module) {
+                Verdict::Allowed
+            } else {
+                Verdict::Unknown
+            };
+        };
+        let mut first_refusal: Option<Verdict> = None;
+        for alt in expr.split(" OR ") {
+            let ids: Vec<&str> = alt
+                .split(" AND ")
+                .map(|s| s.trim().trim_matches(|c| c == '(' || c == ')'))
+                .collect();
+            if let Some(d) = ids.iter().find(|i| self.deny.iter().any(|x| x == *i)) {
+                first_refusal.get_or_insert(Verdict::Denied(d.to_string()));
+                continue;
+            }
+            if let Some(n) = ids.iter().find(|i| !self.allow.iter().any(|x| x == *i)) {
+                first_refusal.get_or_insert(Verdict::NotAllowed(n.to_string()));
+                continue;
+            }
+            return Verdict::Allowed;
+        }
+        first_refusal.unwrap_or(Verdict::Unknown)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_policy_allows_denies_and_refuses_the_unknown() {
+        let p = Policy::default();
+        assert_eq!(p.judge("a", Some("MIT")), Verdict::Allowed);
+        assert_eq!(p.judge("a", Some("Apache-2.0 AND MIT")), Verdict::Allowed);
+        assert_eq!(
+            p.judge("a", Some("GPL-3.0-only")),
+            Verdict::Denied("GPL-3.0-only".into())
+        );
+        assert_eq!(
+            p.judge("a", Some("MIT AND AGPL-3.0-only")),
+            Verdict::Denied("AGPL-3.0-only".into())
+        );
+        assert_eq!(p.judge("a", Some("GPL-3.0-only OR MIT")), Verdict::Allowed);
+        assert_eq!(
+            p.judge("a", Some("EUPL-1.2")),
+            Verdict::NotAllowed("EUPL-1.2".into())
+        );
+        // A module with no licence is refused unless the policy allows it.
+        assert_eq!(p.judge("example.com/x", None), Verdict::Unknown);
+        let t = crate::policy::parse("[licences]\nunknown = [\"example.com/x\"]\n").unwrap();
+        let q = Policy::from_tables(&t).unwrap();
+        assert_eq!(q.judge("example.com/x", None), Verdict::Allowed);
+        assert_eq!(q.judge("example.com/y", None), Verdict::Unknown);
+        let t = crate::policy::parse("[licences]\nunknown = true\nallow = [\"MIT\"]\ndeny = []\n")
+            .unwrap();
+        let r = Policy::from_tables(&t).unwrap();
+        assert_eq!(r.judge("example.com/y", None), Verdict::Allowed);
+        assert_eq!(
+            r.judge("a", Some("Apache-2.0")),
+            Verdict::NotAllowed("Apache-2.0".into())
+        );
+        let t = crate::policy::parse("[licences]\nallow = \"MIT\"\n").unwrap();
+        assert!(Policy::from_tables(&t).is_err());
+    }
 
     #[test]
     fn known_texts_are_named() {

@@ -563,7 +563,7 @@ In the **compiler repo** (a dir with `examples/`), `sky verify` instead builds
 AND runs every example — the runtime smoke sweep. `sky verify --help` documents
 both modes.
 
-### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]...`
+### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]... [--vex <file>]`
 
 Builds the app, then checks each Go module the build generated (`sky-out/`,
 or `.skyapp/<target>/`, and a Sky.Spa app's backend and `js/wasm` frontend)
@@ -584,6 +584,18 @@ into `~/.cache/sky/audit/`, verified against the release gate's pins. See
 ```sh
 sky install && sky audit     # an app with `sky add` modules
 ```
+
+`--vex <file>` also writes the findings as OpenVEX 0.2.0 statements
+(`--format cyclonedx` for CycloneDX 1.6 VEX): `affected` when the app calls
+the vulnerable code, `not_affected` when govulncheck finds no call path,
+`under_investigation` when only osv-scanner reports it, and `fixed` for an
+`--ignore` whose advisory no scanner reports any more.
+
+`sky audit --licences [--policy <file>]` is a separate check: the licence of
+every Go module the build links, against a policy (permissive licences and
+MPL-2.0 by default, no GPL family, and no module without a licence unless the
+policy allows it). It exits 1 on a refused module. See
+[`audit.md`](audit.md#licences-sky-audit---licences).
 
 ### `sky check [path]`
 

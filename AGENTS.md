@@ -742,6 +742,8 @@ sky check --format json src/Main.sky   # NDJSON diagnostics on stdout (also buil
 sky watch src/Main.sky           # file-watch rebuild + restart
 sky verify                       # project pre-release gate: fmt + check + build + stores + audit + tests
 sky audit [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]   # govulncheck + OSV (pinned, SHA-256 checked) over the app's generated Go; refuses a Go toolchain with a stdlib advisory
+sky audit --vex FILE [--format openvex|cyclonedx]   # also write the findings as VEX: affected (called) | not_affected (no call path) | under_investigation | fixed
+sky audit --licences [--policy FILE]   # licence of every linked Go module vs a policy (permissive + MPL-2.0 by default; no licence = refused); exit 1 on a refusal
 sky fmt src/Main.sky             # opinionated formatter (idempotent)
 sky test tests/MyTest.sky        # Sky.Test runner (SKY_TEST_JSON=<path> → per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage[=dir]   # + function and case-arm coverage → .sky-coverage/

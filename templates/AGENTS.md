@@ -771,6 +771,8 @@ sky check --format json src/Main.sky   # NDJSON diagnostics on stdout, for CI an
 sky verify                   # one-shot project gate: fmt + check + build + stores + audit + tests
 sky audit                    # known vulnerabilities in the app's generated Go (govulncheck + OSV); names the fix
                              #   --ignore <ID>=<YYYY-MM-DD>:<reason> sets one finding aside until that day
+                             #   --vex FILE also writes the findings as OpenVEX (--format cyclonedx for CycloneDX)
+sky audit --licences         # the licence of every linked Go module against a policy (--policy FILE); exit 1 on a refusal
 sky test tests/MyTest.sky    # Sky.Test runner (SKY_TEST_JSON=<path> also writes a per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage   # + which functions and case arms ran → .sky-coverage/
 sky coverage report [--by-module] [--format json] [--all]   # the coverage per Sky module, function, case arm
