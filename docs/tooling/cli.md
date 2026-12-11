@@ -1954,7 +1954,27 @@ binary, flagging any release with breaking changes or a migration section.
 sky upgrade           # upgrade, then print the notes for each version jumped
 sky upgrade --notes   # preview the notes for (current, latest] WITHOUT upgrading
 sky upgrade --force    # install the latest release even from a dev build
+sky upgrade --insecure-skip-signature   # install without the signature check (warns)
 ```
+
+**The release is checked before it is installed.** `sky upgrade` downloads
+`checksums.txt` and its Sigstore bundle `checksums.txt.sigstore.json`, and
+checks, with no extra tool and no network beyond the download, that
+`checksums.txt` was signed by the release workflow of `anzellai/sky` for the
+tag it installs. Only then does it read the archive's SHA-256 from
+`checksums.txt` and compare it with the archive. A changed archive with a
+`checksums.txt` changed to match it is refused, and so is a genuine release of
+another tag. The trust root (Sigstore's Fulcio CA and Rekor key) is pinned in
+the binary. What is checked, and why, is in
+[`../security/README.md`](../security/README.md#upgrades-and-installs-check-the-signature).
+
+A refusal names the reason and changes nothing. A release published before
+releases were signed has no bundle and is refused. `--insecure-skip-signature`
+installs it with the checksum check only, and prints a warning each time it is
+used. It is a flag, not an environment variable, and an unknown argument
+(a misspelt flag) is refused, so the check is never skipped by accident.
+`install.sh` makes the same check (`install.sh --insecure-skip-signature` is its
+override).
 
 Notes come from the GitHub Release body (mirrored from
 [`CHANGELOG.md`](../../CHANGELOG.md)); the fetch is best-effort and never fails

@@ -2922,11 +2922,20 @@ fn linux_release_binaries_link_against_the_glibc_floor_and_prove_it() {
     let compile = idx(
         &|s| {
             let r = run_of(s);
-            r.contains("cargo zigbuild")
-                && r.contains("--target \"$target\"")
+            r.contains("scripts/ci/build-release-sky.sh \"$target\"")
                 && r.contains("${{ matrix.rust-target }}.${SKY_GLIBC_FLOOR}")
         },
-        "`cargo zigbuild --target <rust-target>.$SKY_GLIBC_FLOOR`",
+        "`build-release-sky.sh <rust-target>.$SKY_GLIBC_FLOOR` (cargo zigbuild)",
+    );
+    // The script the build step runs links with zigbuild at that target.
+    let script = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../scripts/ci/build-release-sky.sh"),
+    )
+    .expect("read scripts/ci/build-release-sky.sh");
+    assert!(
+        script.contains("cargo zigbuild --release --locked -p sky --target \"$target\""),
+        "build-release-sky.sh must build with `cargo zigbuild --target \"$target\"`"
     );
     let symbols = idx(
         &|s| {
