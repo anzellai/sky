@@ -12,6 +12,11 @@
 //! The `Dockerfile` cannot be built here (no docker in the gate), so its check
 //! is asserted on the text: the manifest is fetched and `sha256sum -c` runs
 //! before the archive is unpacked.
+//!
+//! The openssl checker of `install.sh` is also run on its own, with LibreSSL
+//! and OpenSSL 3, on the real public-good bundles: a changed Rekor signed
+//! entry timestamp, a moved log time and a certificate expired at the log time
+//! are refused.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -355,6 +360,276 @@ fn install_sh_openssl_checker_accepts_a_real_public_good_bundle() {
     assert!(!ok && why.contains("is not from"), "{why}");
     let (ok, why) = run("cosign-checksums.txt", "goreleaser/goreleaser", "2.20.6");
     assert!(!ok && why.contains("does not match the file"), "{why}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The openssl programs to run install.sh's checker with: OpenSSL 3 always
+/// (the one on Linux, `brew install openssl@3` on macOS), and on macOS also
+/// the system LibreSSL (`/usr/bin/openssl`), which a plain macOS install.sh
+/// run uses. Each comes back as a directory holding an `openssl` link to it,
+/// for the front of PATH. A missing one fails, naming what to install.
+fn openssl_variants(base: &Path) -> Vec<(String, PathBuf)> {
+    let candidates = [
+        "/usr/bin/openssl",
+        "/opt/homebrew/opt/openssl@3/bin/openssl",
+        "/usr/local/opt/openssl@3/bin/openssl",
+        "/usr/local/bin/openssl",
+        "/opt/homebrew/bin/openssl",
+    ];
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
+    for c in candidates {
+        let Ok(out) = Command::new(c).arg("version").output() else {
+            continue;
+        };
+        let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let kind = if v.starts_with("LibreSSL") {
+            "LibreSSL"
+        } else if v.starts_with("OpenSSL 3") {
+            "OpenSSL 3"
+        } else {
+            continue;
+        };
+        if found.iter().any(|(k, _)| k.starts_with(kind)) {
+            continue;
+        }
+        let dir = base.join(format!("openssl-{}", found.len()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(c, dir.join("openssl")).unwrap();
+        found.push((format!("{kind} ({v}, {c})"), dir));
+    }
+    assert!(
+        found.iter().any(|(k, _)| k.starts_with("OpenSSL 3")),
+        "OpenSSL 3 is needed for this test: install it (macOS: `brew install openssl@3`; \
+         Debian/Ubuntu: `apt-get install openssl`). Found: {found:?}"
+    );
+    if cfg!(target_os = "macos") {
+        assert!(
+            found.iter().any(|(k, _)| k.starts_with("LibreSSL")),
+            "macOS ships LibreSSL at /usr/bin/openssl; it was not found: {found:?}"
+        );
+    }
+    found
+}
+
+/// Run install.sh's `verify_bundle_openssl` on its own (the script's
+/// definitions, then the call) for `file` and `bundle`, as `repo` at
+/// `version`, with the openssl in `openssl_dir` first on PATH. Returns
+/// whether it accepted, and its reason.
+fn run_openssl_checker(
+    work: &Path,
+    openssl_dir: &Path,
+    file: &Path,
+    bundle: &Path,
+    repo: &str,
+    version: &str,
+) -> (bool, String) {
+    let sh = std::fs::read_to_string(repo_root().join("install.sh")).unwrap();
+    let lib = &sh[..sh.rfind("main \"$@\"").unwrap()];
+    let lib = lib.replace("\nset -e\n", "\n");
+    let tmp = work.join(format!(
+        "t-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let script = format!(
+        "{lib}\nREPO={repo}\nVERSION={version}\nTMPDIR=\"{}\"\n\
+         verify_bundle_openssl \"{}\" \"{}\"\n",
+        tmp.display(),
+        file.display(),
+        bundle.display()
+    );
+    let path = format!(
+        "{}:{}",
+        openssl_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let out = Command::new("sh")
+        .args(["-c", &script, "sh"])
+        .env("PATH", path)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+/// `bundle` with its Rekor signed entry timestamp (the SET) changed by
+/// `edit`, written to `out`.
+fn with_set(bundle: &Path, out: &Path, edit: impl Fn(&mut Vec<u8>)) -> PathBuf {
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let text = std::fs::read_to_string(bundle).unwrap();
+    let key = "\"signedEntryTimestamp\":\"";
+    let at = text.find(key).expect("the bundle has a SET") + key.len();
+    let end = at + text[at..].find('"').unwrap();
+    let mut set = b64.decode(&text[at..end]).unwrap();
+    edit(&mut set);
+    let mut t = text.clone();
+    t.replace_range(at..end, &b64.encode(&set));
+    assert_ne!(t, text, "the SET is unchanged");
+    std::fs::write(out, t).unwrap();
+    out.to_path_buf()
+}
+
+/// `bundle` with its Rekor `integratedTime` moved by `delta` seconds.
+fn with_integrated_time(bundle: &Path, out: &Path, delta: i64) -> PathBuf {
+    let text = std::fs::read_to_string(bundle).unwrap();
+    let key = "\"integratedTime\":\"";
+    let at = text.find(key).expect("the bundle has an integratedTime") + key.len();
+    let end = at + text[at..].find('"').unwrap();
+    let t0: i64 = text[at..end].parse().unwrap();
+    let mut t = text.clone();
+    t.replace_range(at..end, &(t0 + delta).to_string());
+    std::fs::write(out, t).unwrap();
+    out.to_path_buf()
+}
+
+/// install.sh's openssl checker verifies the Rekor log's signed entry
+/// timestamp (SET) with the pinned Rekor key and checks the Fulcio
+/// certificate at the logged time, with LibreSSL and with OpenSSL 3, on the
+/// real public-good bundles the Rust verifier's tests use (goreleaser and
+/// cosign, both made in GitHub Actions):
+///
+/// * the genuine bundle verifies (goreleaser), or passes every check before
+///   the identity check (cosign, whose identity is not a workflow);
+/// * a SET with one byte changed, or with its signature replaced by another
+///   valid-looking DER signature, is refused;
+/// * an `integratedTime` moved by one second is refused: the SET covers it,
+///   so the time the certificate is checked at cannot be chosen;
+/// * a time moved to after the certificate expired is refused as well.
+#[test]
+fn install_sh_openssl_checker_verifies_the_rekor_set_and_the_logged_time() {
+    let base = scratch("rekorset");
+    let real = fixture_dir().join("real");
+    for (label, dir) in openssl_variants(&base) {
+        for (name, repo, version, identity_ok) in [
+            ("goreleaser", "goreleaser/goreleaser", "2.20.6", true),
+            ("cosign", "sigstore/cosign", "3.0.0", false),
+        ] {
+            let file = real.join(format!("{name}-checksums.txt"));
+            let bundle = real.join(format!("{name}-checksums.txt.sigstore.json"));
+            let (ok, why) = run_openssl_checker(&base, &dir, &file, &bundle, repo, version);
+            if identity_ok {
+                assert!(ok, "{label}: {name}: the genuine bundle: {why}");
+            } else {
+                assert!(
+                    !ok && why.contains("is not from"),
+                    "{label}: {name}: the SET and the chain pass, the identity is not a workflow: {why}"
+                );
+            }
+            let refused = |b: PathBuf, want: &str, what: &str| {
+                let (ok, why) = run_openssl_checker(&base, &dir, &file, &b, repo, version);
+                assert!(!ok, "{label}: {name}: {what} was accepted");
+                assert!(why.contains(want), "{label}: {name}: {what}: {why}");
+            };
+            let set_fails = "signed timestamp does not verify with the pinned Rekor key";
+            // One byte of the ECDSA signature's s value (the last byte).
+            refused(
+                with_set(&bundle, &base.join("flip.json"), |s| {
+                    let n = s.len() - 1;
+                    s[n] ^= 0x01;
+                }),
+                set_fails,
+                "a SET with a changed byte",
+            );
+            // The SET of the OTHER real bundle: a valid Rekor signature, over
+            // another entry.
+            let other = if name == "cosign" {
+                "goreleaser"
+            } else {
+                "cosign"
+            };
+            let other_text =
+                std::fs::read_to_string(real.join(format!("{other}-checksums.txt.sigstore.json")))
+                    .unwrap();
+            let key = "\"signedEntryTimestamp\":\"";
+            let at = other_text.find(key).unwrap() + key.len();
+            let other_set = other_text[at..at + other_text[at..].find('"').unwrap()].to_string();
+            {
+                use base64::Engine as _;
+                let b64 = base64::engine::general_purpose::STANDARD;
+                let other_der = b64.decode(&other_set).unwrap();
+                refused(
+                    with_set(&bundle, &base.join("swap.json"), |s| {
+                        *s = other_der.clone();
+                    }),
+                    set_fails,
+                    "another entry's SET",
+                );
+            }
+            refused(
+                with_integrated_time(&bundle, &base.join("time.json"), 1),
+                set_fails,
+                "an integratedTime moved by one second",
+            );
+            refused(
+                with_integrated_time(&bundle, &base.join("late.json"), 3600),
+                set_fails,
+                "an integratedTime after the certificate expired",
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The certificate must be valid at the time Rekor logged the signature: the
+/// fixture's `expired.sigstore.json` carries a genuine SET (signed by the
+/// test Rekor) for a time after its certificate expired. The checker refuses
+/// it with LibreSSL and OpenSSL 3, and accepts the same file's genuine bundle.
+#[test]
+fn install_sh_openssl_checker_refuses_a_certificate_expired_at_the_logged_time() {
+    let base = scratch("expired");
+    let sh = install_sh_with_test_root(&base);
+    let file = fixture_dir().join("release/v9.9.9/checksums.txt");
+    let good = fixture_dir().join("release/v9.9.9/checksums.txt.sigstore.json");
+    let expired = fixture_dir().join("expired.sigstore.json");
+    let text = std::fs::read_to_string(&sh).unwrap();
+    let lib = &text[..text.rfind("main \"$@\"").unwrap()];
+    let lib = lib.replace("\nset -e\n", "\n");
+    for (label, dir) in openssl_variants(&base) {
+        for (bundle, accept) in [(&good, true), (&expired, false)] {
+            let tmp = base.join(format!("t-{accept}"));
+            std::fs::create_dir_all(&tmp).unwrap();
+            let script = format!(
+                "{lib}\nREPO=anzellai/sky\nVERSION=9.9.9\nTMPDIR=\"{}\"\n\
+                 verify_bundle_openssl \"{}\" \"{}\"\n",
+                tmp.display(),
+                file.display(),
+                bundle.display()
+            );
+            let out = Command::new("sh")
+                .args(["-c", &script, "sh"])
+                .env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        dir.display(),
+                        std::env::var("PATH").unwrap_or_default()
+                    ),
+                )
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            let why = String::from_utf8_lossy(&out.stdout).into_owned();
+            if accept {
+                assert!(out.status.success(), "{label}: the genuine bundle: {why}");
+            } else {
+                assert!(
+                    !out.status.success(),
+                    "{label}: an expired certificate was accepted"
+                );
+                assert!(
+                    why.contains("at the logged time"),
+                    "{label}: the refusal names the logged time: {why}"
+                );
+            }
+        }
+    }
     let _ = std::fs::remove_dir_all(&base);
 }
 

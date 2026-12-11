@@ -59,7 +59,10 @@ identity with `cosign verify-blob`, checks `checksums.txt` with the checkers
 `checksums.txt` and the identity of another tag to be refused.
 `sky upgrade` and `install.sh` check the signature of `checksums.txt` before
 they install anything (#408, see
-[README.md](README.md#upgrades-and-installs-check-the-signature)).
+[README.md](README.md#upgrades-and-installs-check-the-signature)). The
+`openssl` path of `install.sh` verifies Rekor's signed entry timestamp with the
+pinned Rekor key and checks the Fulcio certificate at the time Rekor logged
+the signature.
 
 **The pinned tools.** cosign 3.1.6 is pinned by version and SHA-256 in
 `scripts/ci/supply-chain.sh`, like every scanner. Every action in the release
