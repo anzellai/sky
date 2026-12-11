@@ -52,8 +52,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
 const (
@@ -294,23 +292,11 @@ func oidcVerifyIDToken(ctx context.Context, p *oidcProvider, conf consoleOidcCon
 			}
 		}
 	}
-	tok, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
-		kid, _ := t.Header["kid"].(string)
-		return oidcKey(ctx, p, kid)
-	},
-		jwt.WithValidMethods(allowed),
-		jwt.WithIssuer(conf.issuer),
-		jwt.WithAudience(conf.clientID),
-		jwt.WithExpirationRequired(),
-		jwt.WithIssuedAt(),
-		jwt.WithLeeway(60*time.Second),
-	)
+	claims, err := parseOIDCStrict(raw,
+		oidcStrictChecks{issuer: conf.issuer, audience: conf.clientID, algs: allowed},
+		func(kid string) (any, error) { return oidcKey(ctx, p, kid) })
 	if err != nil {
 		return oidcIdentity{}, err
-	}
-	claims, ok := tok.Claims.(jwt.MapClaims)
-	if !ok {
-		return oidcIdentity{}, errors.New("the claims do not read")
 	}
 	got, _ := claims["nonce"].(string)
 	if nonce == "" || !hmac.Equal([]byte(got), []byte(nonce)) {
@@ -364,6 +350,8 @@ func oidcRandom() string {
 }
 
 func oidcSignPending(key []byte, p oidcPending) string {
+	StackGuard()
+
 	b, _ := json.Marshal(p)
 	body := base64.RawURLEncoding.EncodeToString(b)
 	m := hmac.New(sha256.New, key)
@@ -372,6 +360,8 @@ func oidcSignPending(key []byte, p oidcPending) string {
 }
 
 func oidcReadPending(key []byte, v string) (oidcPending, bool) {
+	StackGuard()
+
 	parts := strings.Split(v, ".")
 	if len(parts) != 2 {
 		return oidcPending{}, false
@@ -429,6 +419,8 @@ func setOidcCookie(w http.ResponseWriter, value string, maxAge int) {
 // evaluateOidcMode is the gate in oidc mode: a console cookie admits; a
 // page view without one starts a sign-in at the provider.
 func evaluateOidcMode(w http.ResponseWriter, r *http.Request, st *consoleAuthState) bool {
+	StackGuard()
+
 	if c, err := r.Cookie(consoleAuthCookieV2Name); err == nil {
 		if _, ok := verifyConsoleCookie(st.signKey, c.Value); ok {
 			return true
@@ -522,6 +514,8 @@ func oidcExchange(ctx context.Context, p *oidcProvider, conf consoleOidcConf, co
 
 // handleConsoleOidcCallback finishes the sign-in.
 func handleConsoleOidcCallback(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
+
 	st := loadConsoleAuthState()
 	if st.mode != consoleAuthModeOidc {
 		http.NotFound(w, r)
