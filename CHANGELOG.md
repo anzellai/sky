@@ -16,6 +16,35 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.34.0 (unreleased)
+
+### ⚠ Breaking changes
+
+- **Verified TLS to a remote PostgreSQL or Redis in production (#415).** A
+  new policy, `Sky.Config.withDatabaseTls` / `Sky.Config.withRedisTls`
+  (`TlsInProduction` by default, `TlsAlways`, `TlsNotRequired`), covers every
+  network path to PostgreSQL (`Db.connect`, the session store, `Std.Jobs`,
+  analytics, telemetry) and to Redis (the session store, the broker). In
+  production a host that is not loopback needs verified TLS: a PostgreSQL
+  string with no `sslmode` gets `sslmode=verify-full`, a weaker `sslmode` is
+  refused, Redis needs `rediss://` with certificate checks on, and a server
+  that does not offer TLS is refused. The app refuses to start, and the
+  message names the builder and the fix. `sslrootcert=/path/ca.pem` names a
+  private CA for both. `SKY_DB_TLS=verify-full` / `SKY_REDIS_TLS=verify-full`
+  may only make the policy stricter. Tests run a real TLS PostgreSQL and a TLS
+  Redis with a throwaway CA. See `docs/migration/v0.34.md`.
+
+### Fixed
+
+- **`sky lsp` picks up a library's changed exports without a restart
+  (#206).** The LSP read the project's modules, `.skydeps/` packages and local
+  path dependencies once. It now compares them with the disk once a second
+  and on `didSave`, `didClose` and `workspace/didChangeWatchedFiles`, reads a
+  changed file, loads a new one, and publishes the diagnostics of every open
+  document again. An edit to an open module republishes the documents that
+  import it. A module added to a library resolves at once: the salsa module
+  registry is now tracked.
+
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 
 ### Fixed
