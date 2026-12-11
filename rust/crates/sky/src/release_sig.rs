@@ -414,7 +414,7 @@ fn check_leaf_usage(cert: &Cert) -> Result<(), String> {
 /// Check that `cert` names `signer`.
 fn check_signer(cert: &Cert, signer: &Signer) -> Result<(), String> {
     let uris = san_uris(cert)?;
-    if !uris.iter().any(|u| *u == signer.identity) {
+    if !uris.contains(&signer.identity) {
         return Err(format!(
             "the signature is not from the expected signer.\n  expected: {}\n  found:    {}",
             signer.identity,
@@ -622,11 +622,7 @@ pub fn verify_blob(
     for entry in entries {
         match check_tlog_entry(entry, &leaf_der, &sig, &digest, trust) {
             Ok(v) => {
-                if let Err(e) =
-                    check_time_and_identity(&leaf_der, &leaf, signer, trust, v.integrated_time)
-                {
-                    return Err(e);
-                }
+                check_time_and_identity(&leaf_der, &leaf, signer, trust, v.integrated_time)?;
                 return Ok(v);
             }
             Err(e) => last_err = e,
