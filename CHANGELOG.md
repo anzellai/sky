@@ -155,6 +155,19 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### Internal
 
+- **A build short of memory gives the Go compile a memory limit (#373).**
+  `sky build` estimates the Go compile of the generated `main` package from
+  the size of `main.go` (500 bytes per byte for a wasm client, 300 for a
+  native build, from `docs/perf/runs/build-memory-20261211`). When the
+  available memory does not hold that plus the 1 GB reserve, the `go build`
+  runs with `GOMEMLIMIT` at the available memory less the reserve (at least
+  1000 MiB), and `sky` prints one line. On the build-memory gate's app this
+  takes the wasm `main` compile from 2578 MB to 1829 MB, at 1.2 to 1.8 times
+  the compile time. A machine with enough memory is unchanged, and a
+  `GOMEMLIMIT` or `GOGC` you set always wins. The build-memory gate
+  (`spa_build_tree_peak`) now also bounds the Go `compile` of `main` in either
+  leg, measured with a `-toolexec` wrapper, at 3356 MB (the release runner's
+  2918 MB plus 15%).
 - **The kernel return has its own narrowing reason (#230).** A runtime
   kernel's `any` result narrowed at the call site says `/* kernel return */`
   in the emitted Go (doc 14 origin R5), not `/* FFI return */`, and

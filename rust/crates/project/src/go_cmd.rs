@@ -174,6 +174,71 @@ pub fn rt_backend_cap_for(goflags: &str) -> bool {
         .any(|f| f.starts_with("-gcflags") || f.starts_with("--gcflags"))
 }
 
+/// The peak of the `main` compile per byte of generated `main.go`, for a
+/// wasm client (Sky.Spa frontend). Measured on the build-memory gate's app
+/// (`docs/perf/runs/build-memory-20261211`, go1.27.5, darwin/arm64): a 5.5 MB
+/// frontend `main.go` compiled in 2744 MB in the build (2744 / 5.5 ≈ 499).
+pub const MAIN_BYTES_PER_GO_BYTE_WASM: u64 = 500;
+
+/// [`MAIN_BYTES_PER_GO_BYTE_WASM`] for a native build. Same run: the 8.0 MB
+/// backend `main.go` compiled in 2325 MB (2325 / 8.0 ≈ 291).
+pub const MAIN_BYTES_PER_GO_BYTE_NATIVE: u64 = 300;
+
+/// The lowest `GOMEMLIMIT` Sky sets. The same run measured the frontend
+/// `main` compile at `GOMEMLIMIT=1000MiB`: 1828 MB, 32.3 s (from 2578 MB,
+/// 14.6 s). A limit below the live heap does not lower the peak further, it
+/// only makes the collector run more, so a lower one would cost time for
+/// nothing.
+pub const MIN_MEMORY_LIMIT_BYTES: u64 = 1000 << 20;
+
+/// The estimate of the `main` compile's peak from the size of `main.go`.
+pub fn main_compile_need(main_go_bytes: u64, target: Target) -> u64 {
+    let per_byte = match target {
+        Target::Wasm => MAIN_BYTES_PER_GO_BYTE_WASM,
+        Target::Native { .. } => MAIN_BYTES_PER_GO_BYTE_NATIVE,
+    };
+    main_go_bytes.saturating_mul(per_byte)
+}
+
+/// Whether the user set the Go collector themselves: a non-empty `GOMEMLIMIT`
+/// or `GOGC` in the environment. Sky never overrides either.
+pub fn user_sets_gc(gomemlimit: Option<&str>, gogc: Option<&str>) -> bool {
+    [gomemlimit, gogc]
+        .iter()
+        .any(|v| v.is_some_and(|s| !s.trim().is_empty()))
+}
+
+/// The `GOMEMLIMIT` for a `go build` whose `main` compile needs about `need`
+/// bytes, in `available` bytes of memory (issue #373). `None` (no limit, Go's
+/// default collector and today's speed) when the user set `GOMEMLIMIT` or
+/// `GOGC`, when the available memory is unknown, or when it holds `need` plus
+/// [`crate::memory::RESERVE_BYTES`]. Else the available memory less the
+/// reserve, at least [`MIN_MEMORY_LIMIT_BYTES`]. A memory limit lowers the
+/// compile's peak toward its live heap (29 to 30% lower on the gate's app)
+/// and makes the compile 1.2 to 1.8 times slower; it changes no emitted code.
+/// Pure.
+pub fn memory_limit_within(need: u64, available: Option<u64>, user_set: bool) -> Option<u64> {
+    if user_set || need == 0 {
+        return None;
+    }
+    let reserve = crate::memory::RESERVE_BYTES;
+    match available {
+        Some(a) if a < need.saturating_add(reserve) => {
+            Some(a.saturating_sub(reserve).max(MIN_MEMORY_LIMIT_BYTES))
+        }
+        _ => None,
+    }
+}
+
+/// `GOMEMLIMIT`'s value for `limit` bytes, in whole MiB.
+pub fn memory_limit_value(limit: u64) -> String {
+    format!("{}MiB", limit >> 20)
+}
+
+/// The note is printed once per `sky` process (a cgo retry builds again).
+static MEMORY_LIMIT_NOTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Every `GOARCH` whose Go `int` is 32 bits (Go's `internal/syslist`, the
 /// 32-bit entries). `wasm` is not one: Go's `int` is 64 bits there.
 pub const INT32_GOARCHES: [&str; 10] = [
@@ -312,11 +377,61 @@ impl GoBuild<'_> {
     }
 
     fn command_with_goflags(&self, goflags: &str) -> Command {
+        let user_set = user_sets_gc(
+            std::env::var("GOMEMLIMIT").ok().as_deref(),
+            std::env::var("GOGC").ok().as_deref(),
+        );
+        // Read the machine's memory only for a build that compiles `main`
+        // and leaves the collector to Sky.
+        let limit = if user_set || self.main_go_bytes() == 0 {
+            None
+        } else {
+            self.memory_limit(crate::memory::available_memory(), false)
+        };
+        if let Some((need, available, limit)) = limit {
+            if !MEMORY_LIMIT_NOTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                let msg = format!(
+                    "the Go compile of the generated program needs about {} MB of memory and {} MB \
+                     is available: `go build` runs with GOMEMLIMIT={} (a lower peak, a slower \
+                     build). Free memory for a faster build, or set GOMEMLIMIT or GOGC yourself.",
+                    need >> 20,
+                    available >> 20,
+                    memory_limit_value(limit)
+                );
+                eprintln!("sky: {msg}");
+                crate::timings::note(format!("go build: {msg}"));
+            }
+        }
+        self.command_for(goflags, limit.map(|(_, _, l)| l))
+    }
+
+    /// The size of the `main.go` this build compiles, or 0 when it builds no
+    /// `.` package (the cache warm-up's `./rt/...`) or has no `main.go`.
+    fn main_go_bytes(&self) -> u64 {
+        if !self.packages.contains(&".") {
+            return 0;
+        }
+        std::fs::metadata(self.dir.join("main.go")).map_or(0, |m| m.len())
+    }
+
+    /// The memory limit for this build ([`memory_limit_within`]) with its
+    /// inputs, `(need, available, limit)`, or `None` for no limit.
+    fn memory_limit(&self, available: Option<u64>, user_set: bool) -> Option<(u64, u64, u64)> {
+        let need = main_compile_need(self.main_go_bytes(), self.target);
+        let limit = memory_limit_within(need, available, user_set)?;
+        Some((need, available.unwrap_or(0), limit))
+    }
+
+    /// The command with an explicit memory limit (`None`: Go's default).
+    fn command_for(&self, goflags: &str, memory_limit: Option<u64>) -> Command {
         let mut cmd = Command::new("go");
         cmd.current_dir(self.dir)
             .args(self.args_for(trimpath(), goflags));
         for (k, v) in self.env(goflags) {
             cmd.env(k, v);
+        }
+        if let Some(l) = memory_limit {
+            cmd.env("GOMEMLIMIT", memory_limit_value(l));
         }
         crate::go_cache::apply(&mut cmd);
         cmd
@@ -497,6 +612,104 @@ mod tests {
             !flags.iter().any(|a| a.starts_with("-gcflags")),
             "{flags:?}"
         );
+    }
+
+    const MB: u64 = 1 << 20;
+    const GB: u64 = 1 << 30;
+
+    /// #373: enough memory for the `main` compile plus the reserve → no limit,
+    /// so a normal machine keeps today's speed.
+    #[test]
+    fn enough_memory_sets_no_memory_limit() {
+        let need = main_compile_need(5_500_000, Target::Wasm);
+        assert_eq!(need, 5_500_000 * MAIN_BYTES_PER_GO_BYTE_WASM);
+        assert_eq!(memory_limit_within(need, Some(12 * GB), false), None);
+        assert_eq!(
+            memory_limit_within(need, Some(need + crate::memory::RESERVE_BYTES), false),
+            None
+        );
+        // Unknown memory keeps Go's default, like the precompress level.
+        assert_eq!(memory_limit_within(need, None, false), None);
+        // A build that compiles no `main` sets none.
+        assert_eq!(memory_limit_within(0, Some(MB), false), None);
+    }
+
+    /// #373: short of memory → the available memory less the reserve, never
+    /// below the floor.
+    #[test]
+    fn low_memory_sets_a_memory_limit() {
+        let need = main_compile_need(5_500_000, Target::Wasm); // ~2.6 GB
+        assert_eq!(
+            memory_limit_within(need, Some(3 * GB), false),
+            Some(2 * GB),
+            "3 GB available, 1 GB reserve"
+        );
+        assert_eq!(
+            memory_limit_within(need, Some(GB + 200 * MB), false),
+            Some(MIN_MEMORY_LIMIT_BYTES)
+        );
+        assert_eq!(memory_limit_value(2 * GB), "2048MiB");
+        // The native ratio is the lower one.
+        let native = main_compile_need(8_000_000, Target::Native { cgo: false });
+        assert_eq!(native, 8_000_000 * MAIN_BYTES_PER_GO_BYTE_NATIVE);
+        assert!(native < main_compile_need(8_000_000, Target::Wasm));
+    }
+
+    /// #373: a GOMEMLIMIT or GOGC the user set always wins.
+    #[test]
+    fn a_user_set_gomemlimit_or_gogc_is_never_overridden() {
+        assert!(user_sets_gc(Some("3GiB"), None));
+        assert!(user_sets_gc(None, Some("50")));
+        assert!(user_sets_gc(None, Some("off")));
+        assert!(!user_sets_gc(None, None));
+        assert!(!user_sets_gc(Some(""), Some(" ")));
+        let need = main_compile_need(5_500_000, Target::Wasm);
+        assert_eq!(memory_limit_within(need, Some(2 * GB), true), None);
+    }
+
+    /// #373: the `go` command carries GOMEMLIMIT only in the low-memory case,
+    /// sized from the `main.go` it compiles.
+    #[test]
+    fn the_go_command_gets_gomemlimit_only_when_memory_is_short() {
+        let d = std::env::temp_dir().join(format!("sky-gocmd-memlimit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("main.go"), vec![b'x'; 5_500_000]).unwrap();
+        let gomemlimit = |c: &Command| {
+            c.get_envs()
+                .find(|(k, _)| *k == "GOMEMLIMIT")
+                .and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+        };
+        let b = GoBuild {
+            dir: &d,
+            target: Target::Wasm,
+            jobs: None,
+            output: Some(OsStr::new("main.wasm")),
+            packages: &["."],
+            extra: &[],
+        };
+        let short = b.memory_limit(Some(3 * GB), false);
+        assert_eq!(
+            short,
+            Some((5_500_000 * MAIN_BYTES_PER_GO_BYTE_WASM, 3 * GB, 2 * GB))
+        );
+        let cmd = b.command_for("", short.map(|(_, _, l)| l));
+        assert_eq!(gomemlimit(&cmd).as_deref(), Some("2048MiB"));
+
+        let roomy = b.memory_limit(Some(12 * GB), false);
+        assert_eq!(roomy, None);
+        assert_eq!(gomemlimit(&b.command_for("", None)), None);
+
+        assert_eq!(b.memory_limit(Some(3 * GB), true), None, "user-set");
+
+        // The cache warm-up compiles no `main`: never a limit.
+        let warm = GoBuild {
+            packages: &["./rt/..."],
+            output: None,
+            ..b
+        };
+        assert_eq!(warm.memory_limit(Some(GB), false), None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

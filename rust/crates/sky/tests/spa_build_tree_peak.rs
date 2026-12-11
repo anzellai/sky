@@ -31,6 +31,14 @@
 //!    [`PARALLEL_TREE_BUDGET_BYTES`]. On a machine without the memory for both
 //!    legs the default plan is serial, and the same two bounds hold.
 //!
+//! The Go leg is bounded on its own as well (#373). For a large app the Go
+//! compile of the generated `main` package, not a `sky` process, sets the
+//! peak. The build with the legs in order runs `go build` under a
+//! `-toolexec` wrapper (passed in `GOFLAGS`, which `sky` keeps) that records
+//! the maximum RSS of every `compile` from its `wait4` resource usage, the
+//! method of `docs/perf/runs/build-memory-20261211`. The test bounds the
+//! largest `main` compile of either leg by [`GO_MAIN_COMPILE_BUDGET_BYTES`].
+//!
 //! Heavy (two cold builds of a large app, minutes and several GB), so it is
 //! `#[ignore]`d and runs alone in the release workflow's `gate-build-memory`
 //! job on ubuntu-latest. The `--ignored` sweeps of the sky crate skip it by
@@ -88,6 +96,109 @@ const TREE_BUDGET_BYTES: u64 = 3434 << 20;
 /// run 48086826587), under the go1.26 figure, so the bound stays
 /// (`docs/perf/runs/build-memory-20261208`).
 const PARALLEL_TREE_BUDGET_BYTES: u64 = 4490 << 20;
+
+/// The bound on the largest Go `compile` of the `main` package, either leg,
+/// with the legs in order (#373): the 2918 MB `compile` the release runner
+/// recorded as the build's largest process (ubuntu, 16 GB, go1.27.4, release
+/// run 48067334465, `docs/perf/runs/build-memory-20261208`) plus 15%, the
+/// margin of [`TREE_BUDGET_BYTES`]. A change that lowers the Go leg lowers
+/// this bound in the same commit.
+const GO_MAIN_COMPILE_BUDGET_BYTES: u64 = 3356 << 20;
+
+/// The `-toolexec` wrapper: runs the Go tool, then appends
+/// `<tool> <package> <max RSS bytes>` for every `compile` and `link` to the
+/// file `SKY_TEXEC_LOG` names. Go, so it needs nothing the test does not
+/// already need (`/usr/bin/time` differs between macOS and Linux).
+const TOOLEXEC_GO: &str = r#"package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"syscall"
+)
+
+func main() {
+	tool, args := os.Args[1], os.Args[2:]
+	cmd := exec.Command(tool, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err := cmd.Run()
+	name := filepath.Base(tool)
+	if (name == "compile" || name == "link") && cmd.ProcessState != nil {
+		pkg := ""
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "-p" {
+				pkg = args[i+1]
+			}
+		}
+		if ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
+			rss := int64(ru.Maxrss)
+			if runtime.GOOS != "darwin" {
+				rss *= 1024 // Linux reports kilobytes, macOS bytes.
+			}
+			f, e := os.OpenFile(os.Getenv("SKY_TEXEC_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			if e == nil {
+				fmt.Fprintf(f, "%s %s %d\n", name, pkg, rss)
+				f.Close()
+			}
+		}
+	}
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			os.Exit(ee.ExitCode())
+		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+"#;
+
+/// Build the `-toolexec` wrapper into `dir/texec/texec` for the host.
+fn build_toolexec(dir: &std::path::Path) -> PathBuf {
+    let src = dir.join("texec");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("main.go"), TOOLEXEC_GO).unwrap();
+    std::fs::write(src.join("go.mod"), "module skytexec\n\ngo 1.22\n").unwrap();
+    let bin = src.join("texec");
+    let out = Command::new("go")
+        .args(["build", "-o"])
+        .arg(&bin)
+        .arg(".")
+        .current_dir(&src)
+        .env("GOCACHE", dir.join("gocache-texec"))
+        .env_remove("GOFLAGS")
+        .env_remove("GOOS")
+        .env_remove("GOARCH")
+        .output()
+        .expect("run go build for the toolexec wrapper");
+    assert!(
+        out.status.success(),
+        "could not build the toolexec wrapper:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    bin
+}
+
+/// The max RSS of every `compile` of package `main` in a wrapper log.
+fn main_compile_peaks(log: &str) -> Vec<u64> {
+    log.lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            (f.next()? == "compile" && f.next()? == "main")
+                .then(|| f.next()?.parse().ok())
+                .flatten()
+        })
+        .collect()
+}
+
+#[test]
+fn the_wrapper_log_yields_the_main_compiles() {
+    let log = "compile sky-app/rt 648000000\ncompile main 2900000000\n\
+               link main 900000000\ncompile main 2300000000\ncompile  \n";
+    assert_eq!(main_compile_peaks(log), vec![2_900_000_000, 2_300_000_000]);
+}
 
 fn have_go() -> bool {
     Command::new("go")
@@ -162,7 +273,13 @@ struct Measured {
 /// Each build gets its own app and Go cache, so the second build of the test
 /// compiles everything the first one did, and its plan reads no peak the
 /// first one recorded.
-fn build_and_sample(dir: &std::path::Path, serial: bool) -> Measured {
+/// `toolexec`: `(wrapper, log)`, run every Go tool under the `-toolexec`
+/// wrapper, which appends each `compile` / `link` peak to `log`.
+fn build_and_sample(
+    dir: &std::path::Path,
+    serial: bool,
+    toolexec: Option<(&std::path::Path, &std::path::Path)>,
+) -> Measured {
     let app = dir.join("app");
     bench_app::write(
         bench_app::Params {
@@ -192,6 +309,12 @@ fn build_and_sample(dir: &std::path::Path, serial: bool) -> Measured {
     if serial {
         // The legs in order, whatever this machine's memory (module docs).
         cmd.env("SKY_BUILD_SERIAL", "1");
+    }
+    if let Some((wrapper, log)) = toolexec {
+        // `sky` keeps the user's GOFLAGS, so every `go build` of both legs
+        // runs its tools under the wrapper.
+        cmd.env("GOFLAGS", format!("-toolexec={}", wrapper.display()))
+            .env("SKY_TEXEC_LOG", log);
     }
     let child = cmd.spawn().expect("start sky build");
     let root = child.id();
@@ -327,7 +450,37 @@ fn spa_build_tree_peak_stays_under_budget() {
     ));
 
     // 1. The legs in order: the peak a machine short of memory sees.
-    let serial = build_and_sample(&dir.join("serial"), true);
+    // Its Go tools run under the `-toolexec` wrapper, which records the peak
+    // of each leg's `main` compile (#373).
+    std::fs::create_dir_all(&dir).unwrap();
+    let wrapper = build_toolexec(&dir);
+    let go_log = dir.join("go-tools.log");
+    let serial = build_and_sample(&dir.join("serial"), true, Some((&wrapper, &go_log)));
+    let mains = main_compile_peaks(&std::fs::read_to_string(&go_log).unwrap_or_default());
+    eprintln!(
+        "[legs in order] Go `main` compiles: {} MB (budget {} MB)",
+        mains
+            .iter()
+            .map(|b| (b >> 20).to_string())
+            .collect::<Vec<_>>()
+            .join(" MB, "),
+        GO_MAIN_COMPILE_BUDGET_BYTES >> 20
+    );
+    assert!(
+        mains.len() >= 2,
+        "the toolexec wrapper recorded {} `main` compiles, not one per leg, so the Go leg \
+         was not measured (log {})",
+        mains.len(),
+        go_log.display()
+    );
+    let go_main = mains.iter().copied().max().unwrap_or(0);
+    assert!(
+        go_main <= GO_MAIN_COMPILE_BUDGET_BYTES,
+        "the Go compile of the generated `main` package peaked at {} MB (budget {} MB) on \
+         the {FIELDS}-field synthetic Sky.Spa app (#373)",
+        go_main >> 20,
+        GO_MAIN_COMPILE_BUDGET_BYTES >> 20
+    );
     assert!(
         serial.plan.contains("serial (SKY_BUILD_SERIAL is set)"),
         "the legs of the {FIELDS}-field build did not run in order, so the tree peak \
@@ -348,7 +501,7 @@ fn spa_build_tree_peak_stays_under_budget() {
     // must stay within what the plan believed the legs need, so a parallel
     // build cannot overrun the memory it decided it had, and within the
     // fixed budget.
-    let default = build_and_sample(&dir.join("default"), false);
+    let default = build_and_sample(&dir.join("default"), false, None);
     let estimate = plan_estimate(&default.plan).unwrap_or_else(|| {
         panic!(
             "the default plan line carries no estimate: {:?}",
