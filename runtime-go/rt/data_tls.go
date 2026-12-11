@@ -1,3 +1,5 @@
+//go:build !js
+
 // data_tls.go — verified TLS on the network paths to PostgreSQL and Redis
 // (#415: PCI DSS 4.2, SOC 2 CC6.7 — encryption in transit on every network
 // path).
