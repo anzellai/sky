@@ -3278,14 +3278,21 @@ jobs:
     # `id-token` + `attestations` let the job sign a build-provenance
     # attestation for every published asset (F-9): `gh attestation verify
     # <file> -R anzellai/sky` then proves the file came from this workflow.
-    # `sky upgrade`, install.sh and the Dockerfile verify checksums.txt.
+    # `id-token` also signs every asset with cosign keyless signing (#409):
+    # Fulcio issues a certificate for this workflow's identity, and the
+    # Sigstore bundle `<asset>.sigstore.json` is published next to the asset.
+    # `sky upgrade` and install.sh check the bundle of checksums.txt before
+    # they believe a line of it (#408); the Dockerfile checks checksums.txt.
     permissions:
       contents: write
       id-token: write
       attestations: write
     # No compilation: download 4 artifacts, checksum, extract CHANGELOG notes,
-    # create the Release (asset upload dominates) ≈ 3 min. 1.5x ≈ 5.
-    timeout-minutes: 5
+    # create the Release (asset upload dominates) ≈ 3 min. Signing adds one
+    # Fulcio certificate and one Rekor entry per asset (9 assets, ~5 s each)
+    # and the check adds cosign verify-blob per asset plus the falsifiers,
+    # ≈ 2 min, so ≈ 5 min. 1.5x, rounded up: 10.
+    timeout-minutes: 10
     steps:
       # Checkout is required so the CHANGELOG + release-notes extractor are on
       # disk — `sky upgrade` prints the Release body verbatim, so it MUST be the
@@ -3370,6 +3377,26 @@ jobs:
         with:
           subject-path: 'release/sky-*'
           sbom-path: release/sbom-sky-runtime.cdx.json
+
+      # Sigstore keyless signing of every asset (#409), after the
+      # attestations so their subjects are the assets alone. cosign is pinned
+      # by version and SHA-256 (scripts/ci/supply-chain.sh), the signing
+      # config by file (.github/sigstore/signing-config.json).
+      - name: Sign every release asset (cosign keyless, Sigstore)
+        run: bash scripts/ci/release-signatures.sh sign release
+
+      # Every signature is checked before anything is published: cosign
+      # verify-blob of each asset against the identity release.yml@<tag ref>
+      # and the GitHub Actions issuer, then the checks `sky upgrade` and
+      # install.sh make on checksums.txt (the sky binary is the one this run
+      # built), then the falsifiers (a tampered archive, a tampered
+      # checksums.txt and another tag's identity are refused by each).
+      - name: 'Gate — every release signature verifies, and a tampered archive does not'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sky-bin"
+          tar -xzf release/sky-linux-x64.tar.gz -C "$RUNNER_TEMP/sky-bin" sky-linux-x64
+          bash scripts/ci/release-signatures.sh verify release "$GITHUB_REF_NAME" "$RUNNER_TEMP/sky-bin/sky-linux-x64"
 
       - name: Extract release notes from CHANGELOG
         run: |

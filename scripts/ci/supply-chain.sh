@@ -2,7 +2,8 @@
 #
 # The supply-chain gates of the Sky repository (v0.33.0, P1a).
 #
-#   supply-chain.sh tools <tool>...        install pinned scanners, print their dir
+#   supply-chain.sh tools <tool>...        install pinned scanners (and cosign, which
+#                                          the release job signs with), print their dir
 #   supply-chain.sh govulncheck <dir>...   govulncheck each Go module (symbol level)
 #   supply-chain.sh govulncheck-generated <example>...
 #                                          govulncheck the Go modules a `sky build`
@@ -86,6 +87,8 @@ cargo-audit 0.23.0 darwin-arm64 https://github.com/rustsec/rustsec/releases/down
 gosec 2.30.0 linux-x64 https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_amd64.tar.gz 3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb gosec
 gosec 2.30.0 darwin-arm64 https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_darwin_arm64.tar.gz cac8c480673fc179798402b6d86efc12b6bcf11c18bcf377fda02cc55846dd97 gosec
 cyclonedx-gomod 1.12.0 darwin-arm64 https://github.com/CycloneDX/cyclonedx-gomod/releases/download/v1.12.0/cyclonedx-gomod_1.12.0_darwin_arm64.tar.gz 43dcd58b7a7ef9d84a2d21df9c6eeeb907d5b4ee2b1fe6c1330e5bc9b478281e cyclonedx-gomod
+cosign 3.1.6 linux-x64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6 -
+cosign 3.1.6 darwin-arm64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-darwin-arm64 0ce6045c42e9f21427b3a8b70d54b130ca35cdd88a38358cc303fc6fec7366ba -
 EOF
 )
 GOVULNCHECK_VERSION=v1.10.0
