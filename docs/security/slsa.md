@@ -136,6 +136,13 @@ equal:
 - `--remap-path-prefix` maps the checkout, `CARGO_HOME` and `RUSTUP_HOME` to
   fixed names, so no path of the build machine reaches the panic messages or
   the DWARF debug information;
+- the C and assembly that zig compiles while it links (the glibc start files
+  and libunwind) get the same mapping through clang's `CCC_OVERRIDE_OPTIONS`:
+  a fixed compilation directory (`/build/sky/rust`) and `-ffile-prefix-map`
+  for the checkout, `CARGO_HOME` and zig's own directory. rustc's flag does
+  not reach those files, and before this mapping their `DW_AT_comp_dir` was
+  the checkout path (release run 48781804221: the rebuild was 80 bytes
+  longer). Each build starts with an empty zig cache;
 - lld writes the build id from the content.
 
 **What is not checked, and why.**
