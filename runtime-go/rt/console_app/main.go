@@ -2675,7 +2675,7 @@ func AiTab_modelRow(v_0 State_AiFilter_R, v_1 State_AiModel_R) Std_Ui_Element {
 			}
 		}())}))), func() []Std_Ui_Element {
 			if open_2 {
-				return /* FFI return */ rt.AsListT[Std_Ui_Element](rt.List_concat(any([][]Std_Ui_Element{rt.List_consT[Std_Ui_Element](AiTab_sectionTitle("versions"), rt.List_mapT[State_AiVersion_R, Std_Ui_Element](AiTab_versionRow, v_1.Versions)), rt.List_consT[Std_Ui_Element](AiTab_sectionTitle("alias log"), rt.List_mapT[State_AiAliasEvent_R, Std_Ui_Element](AiTab_eventRow, v_1.Events)), rt.List_consT[Std_Ui_Element](AiTab_sectionTitle("eval history"), rt.List_mapT[State_AiReportLink_R, Std_Ui_Element](AiTab_reportRow, v_1.Reports))})))
+				return /* kernel return */ rt.AsListT[Std_Ui_Element](rt.List_concat(any([][]Std_Ui_Element{rt.List_consT[Std_Ui_Element](AiTab_sectionTitle("versions"), rt.List_mapT[State_AiVersion_R, Std_Ui_Element](AiTab_versionRow, v_1.Versions)), rt.List_consT[Std_Ui_Element](AiTab_sectionTitle("alias log"), rt.List_mapT[State_AiAliasEvent_R, Std_Ui_Element](AiTab_eventRow, v_1.Events)), rt.List_consT[Std_Ui_Element](AiTab_sectionTitle("eval history"), rt.List_mapT[State_AiReportLink_R, Std_Ui_Element](AiTab_reportRow, v_1.Reports))})))
 			} else {
 				return []Std_Ui_Element{}
 			}
@@ -2770,7 +2770,7 @@ func Std_Ui_fontWeight(v_0 int) Std_Ui_Attribute {
 }
 
 func AiTab_percent(v_0 float64) string {
-	return ( /* FFI return */ rt.AsString(rt.String_fromInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))) + "%")
+	return ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))) + "%")
 }
 
 func Std_Ui_paddingXY(v_0 int, v_1 int) Std_Ui_Attribute {
@@ -3099,7 +3099,7 @@ func AiTab_tierRow(v_0 State_AiTier_R) Std_Ui_Element {
 		} else {
 			return ("not ready: " + v_0.Reason)
 		}
-	}()))}), Std_Ui_row([]Std_Ui_Attribute{Std_Ui_spacing(12)}, []Std_Ui_Element{AiTab_muted(("adapters " + rt.String_joinT(", ", v_0.Resident))), AiTab_muted(("in flight " + rt.String_fromIntT(v_0.InFlight))), AiTab_muted(("engine running " + (rt.String_fromFloatAnyT(any(v_0.Running)) + (", waiting " + rt.String_fromFloatAnyT(any(v_0.Waiting)))))), AiTab_muted(("KV cache " + ( /* FFI return */ rt.AsString(rt.String_fromInt(rt.Math_round(rt.Mul(any(100.0), any(v_0.KvCache))))) + " %"))), AiTab_muted(("loads " + (rt.String_fromIntT(v_0.Loads) + (", unloads " + rt.String_fromIntT(v_0.Unloads)))))})})
+	}()))}), Std_Ui_row([]Std_Ui_Attribute{Std_Ui_spacing(12)}, []Std_Ui_Element{AiTab_muted(("adapters " + rt.String_joinT(", ", v_0.Resident))), AiTab_muted(("in flight " + rt.String_fromIntT(v_0.InFlight))), AiTab_muted(("engine running " + (rt.String_fromFloatAnyT(any(v_0.Running)) + (", waiting " + rt.String_fromFloatAnyT(any(v_0.Waiting)))))), AiTab_muted(("KV cache " + ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.Math_round(rt.Mul(any(100.0), any(v_0.KvCache))))) + " %"))), AiTab_muted(("loads " + (rt.String_fromIntT(v_0.Loads) + (", unloads " + rt.String_fromIntT(v_0.Unloads)))))})})
 }
 
 func AiTab_trainingPanel(v_0 []State_AiTrainingRun_R) Std_Ui_Element {
@@ -3318,7 +3318,7 @@ func Sky_Core_List_foldl(v_0 func(any) func(any) any, v_1 any, v_2 []any) any {
 
 func Std_Ui_Chart_intToFloat(v_0 int) float64 {
 	{
-		_subj := /* FFI return */ rt.MaybeCoerce[float64](rt.String_toFloat(any(rt.String_fromIntT(v_0))))
+		_subj := /* kernel return */ rt.MaybeCoerce[float64](rt.String_toFloat(any(rt.String_fromIntT(v_0))))
 		if _subj.Tag == 0 {
 			v_1 := _subj.JustValue
 			_ = v_1
@@ -3457,7 +3457,7 @@ func AiTab_bytesText(v_0 int) string {
 
 func AiTab_fixed(v_0 int, v_1 float64) string {
 	{
-		scaled_2 := /* FFI return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_1), any(rt.Basics_toFloatT(v_0)))))
+		scaled_2 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_1), any(rt.Basics_toFloatT(v_0)))))
 		_ = scaled_2
 		width_3 := func() int {
 			if v_0 == 100 {
@@ -3467,7 +3467,7 @@ func AiTab_fixed(v_0 int, v_1 float64) string {
 			}
 		}()
 		_ = width_3
-		return ( /* FFI return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(scaled_2), any(v_0)))) + ("." + /* FFI return */ rt.AsString(rt.String_padLeft(any(width_3), any(rune(48)), any(rt.String_fromIntT(rt.Basics_modByT(v_0, scaled_2)))))))
+		return ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(scaled_2), any(v_0)))) + ("." + /* kernel return */ rt.AsString(rt.String_padLeft(any(width_3), any(rune(48)), any(rt.String_fromIntT(rt.Basics_modByT(v_0, scaled_2)))))))
 	}
 }
 
@@ -3502,13 +3502,13 @@ func AiTab_maybeLoss(v_0 rt.SkyMaybe[float64]) string {
 
 func AiTab_lossText(v_0 float64) string {
 	{
-		scaled_1 := /* FFI return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
+		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(10000)))
 		_ = whole_2
 		frac_3 := rt.Basics_modByT(10000, scaled_1)
 		_ = frac_3
-		return (rt.String_fromIntT(whole_2) + ("." + /* FFI return */ rt.AsString(rt.String_padLeft(any(4), any(rune(48)), any(rt.String_fromIntT(frac_3))))))
+		return (rt.String_fromIntT(whole_2) + ("." + /* kernel return */ rt.AsString(rt.String_padLeft(any(4), any(rune(48)), any(rt.String_fromIntT(frac_3))))))
 	}
 }
 
@@ -4377,7 +4377,7 @@ func View_spanRowView(v_0 []State_TraceRow_R, v_1 State_TraceRow_R) Std_Ui_Eleme
 
 func View_formatFloat(v_0 float64) string {
 	{
-		scaled_1 := /* FFI return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
+		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -4677,7 +4677,7 @@ func TracesTab_spanRowView(v_0 []State_TraceRow_R, v_1 State_TraceRow_R) Std_Ui_
 
 func TracesTab_formatFloat(v_0 float64) string {
 	{
-		scaled_1 := /* FFI return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
+		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -5461,7 +5461,7 @@ func MetricsTab_borderSoft() Std_Ui_Color {
 
 func MetricsTab_formatFloat(v_0 float64) string {
 	{
-		scaled_1 := /* FFI return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
+		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -5618,9 +5618,9 @@ func View_formatUptime(v_0 int) string {
 		return (rt.String_fromIntT(v_0) + "s")
 	} else {
 		if v_0 < 3600 {
-			return ( /* FFI return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0), any(60)))) + "m")
+			return ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0), any(60)))) + "m")
 		} else {
-			return ( /* FFI return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0), any(3600)))) + "h")
+			return ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0), any(3600)))) + "h")
 		}
 	}
 }
@@ -5635,7 +5635,7 @@ func View_kpiCard(v_0 string, v_1 string) Std_Ui_Element {
 
 func View_formatPercent(v_0 float64) string {
 	{
-		scaled_1 := /* FFI return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
+		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -5770,7 +5770,7 @@ func Overview_pairIndex(v_0 int, v_1 float64) rt.T2[float64, float64] {
 
 func Overview_intToFloat(v_0 int) float64 {
 	{
-		_subj := /* FFI return */ rt.MaybeCoerce[float64](rt.String_toFloat(any(rt.String_fromIntT(v_0))))
+		_subj := /* kernel return */ rt.MaybeCoerce[float64](rt.String_toFloat(any(rt.String_fromIntT(v_0))))
 		if _subj.Tag == 0 {
 			v_1 := _subj.JustValue
 			_ = v_1
@@ -5826,7 +5826,7 @@ func Std_Ui_Chart_line(v_0 Std_Ui_Chart_Cfg_R, v_1 []Std_Ui_Chart_Series_R) Std_
 		_ = xR_2
 		yR_3 := Std_Ui_Chart_effectiveYRange(v_0, v_1)
 		_ = yR_3
-		seriesPaths_4 := /* FFI return */ rt.AsListT[Std_Html_Html](rt.List_concatMap(any(func(_t5 func(Std_Ui_Chart_Series_R) []Std_Html_Html) func(any) any {
+		seriesPaths_4 := /* kernel return */ rt.AsListT[Std_Html_Html](rt.List_concatMap(any(func(_t5 func(Std_Ui_Chart_Series_R) []Std_Html_Html) func(any) any {
 			return func(_w6 any) any {
 				rt.StackGuard()
 				return any(_t5( /* FFI return */ rt.Coerce[Std_Ui_Chart_Series_R](_w6)))
@@ -5856,7 +5856,7 @@ func Std_Ui_Chart_titleNode(v_0 Std_Ui_Chart_Cfg_R) rt.SkyMaybe[Std_Html_Html] {
 		if _subj.Tag == 0 {
 			v_1 := _subj.JustValue
 			_ = v_1
-			return rt.Just[Std_Html_Html](Std_Html_node("text", []Std_Html_Attributes_Attribute{Std_Html_Attributes_attribute("x" /* FFI return */, rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0.Width), any(2))))), Std_Html_Attributes_attribute("y", "14"), Std_Html_Attributes_attribute("text-anchor", "middle"), Std_Html_Attributes_attribute("fill", "#1a1a2e"), Std_Html_Attributes_attribute("font-size", "12"), Std_Html_Attributes_attribute("font-weight", "600")}, []Std_Html_Html{Std_Html_text(v_1)}))
+			return rt.Just[Std_Html_Html](Std_Html_node("text", []Std_Html_Attributes_Attribute{Std_Html_Attributes_attribute("x" /* kernel return */, rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0.Width), any(2))))), Std_Html_Attributes_attribute("y", "14"), Std_Html_Attributes_attribute("text-anchor", "middle"), Std_Html_Attributes_attribute("fill", "#1a1a2e"), Std_Html_Attributes_attribute("font-size", "12"), Std_Html_Attributes_attribute("font-weight", "600")}, []Std_Html_Html{Std_Html_text(v_1)}))
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -6362,7 +6362,7 @@ func Overview_focusedHeader(v_0 State_ServiceStat_R) Std_Ui_Element {
 
 func Overview_formatPercent(v_0 float64) string {
 	{
-		scaled_1 := /* FFI return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
+		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -6397,7 +6397,7 @@ func Overview_textPrimary() Std_Ui_Color {
 
 func Overview_formatFloat(v_0 float64) string {
 	{
-		scaled_1 := /* FFI return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
+		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -10012,7 +10012,7 @@ func Main_scopeOf(v_0 State_Model_R) State_Scope_R {
 func Main_failed(v_0 string, v_1 Sky_Core_Error_Error, v_2 State_Model_R) State_Model_R {
 	{
 		_u := v_2
-		_u.LastError = /* FFI return */ rt.AsString(rt.Basics_errorToString(any(v_1)))
+		_u.LastError = /* kernel return */ rt.AsString(rt.Basics_errorToString(any(v_1)))
 		_u.ErrorFrom = v_0
 		return _u
 	}
@@ -10070,7 +10070,7 @@ func Main_initWith(v_0 string) rt.T2[State_Model_R, any] {
 		_ = hubDbPath_2
 		logoutUrl_3 := rt.System_getenvOrT(any("SKY_CONSOLE_LOGOUT_URL"), any(""))
 		_ = logoutUrl_3
-		params_4 := /* FFI return */ rt.AsMapT[string](rt.Http_parseQuery(any(v_0)))
+		params_4 := /* kernel return */ rt.AsMapT[string](rt.Http_parseQuery(any(v_0)))
 		_ = params_4
 		param_5 := func(v_10 string) string {
 			return /* FFI return */ rt.AsString(Sky_Core_Maybe_withDefault("" /* primitive join */, rt.MaybeCoerce[any](rt.Dict_getStrT[string](v_10, params_4))))
@@ -10238,7 +10238,7 @@ func Main_httpStore(v_0 string) State_Store_R {
 	}(), ReadErrors: func(v_5 State_Scope_R) rt.SkyTask[Sky_Core_Error_Error, []State_ErrorRow_R] {
 		return Main_fetchErrors(v_0, v_5)
 	}, ReadServiceStats: func(_ struct{}) rt.SkyTask[Sky_Core_Error_Error, []State_ServiceStat_R] {
-		return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_ServiceStat_R]( /* FFI return */ rt.TaskCoerceT[any, []any](rt.AnyTaskSucceed(any([]any{}))))
+		return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_ServiceStat_R]( /* kernel return */ rt.TaskCoerceT[any, []any](rt.AnyTaskSucceed(any([]any{}))))
 	}, ReadAnalytics: func(v_6 State_Scope_R) rt.SkyTask[Sky_Core_Error_Error, State_Analytics_R] {
 		return Main_fetchAnalytics(v_0, v_6)
 	}, ReadAi: func(v_7 State_AiFilter_R) rt.SkyTask[Sky_Core_Error_Error, State_AiData_R] {
@@ -10499,7 +10499,7 @@ func Main_aiTierDecoder() any {
 
 func Main_apiGet(v_0 string, v_1 string, v_2 any) rt.SkyTask[Sky_Core_Error_Error, any] {
 	rt.StackGuard()
-	return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.Task_andThenResult(any(func(_w0 any) any {
+	return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.Task_andThenResult(any(func(_w0 any) any {
 		return any(func(v_3 Sky_Core_Http_HttpResponse_R) rt.SkyResult[Sky_Core_Error_Error, any] {
 			return Main_decodeApiResponse(v_1, v_2, v_3)
 		}( /* FFI return */ rt.Coerce[Sky_Core_Http_HttpResponse_R](_w0)))
@@ -10567,7 +10567,7 @@ func Sky_Core_Http_withTimeout(v_0 int, v_1 Sky_Core_Http_HttpRequest_R) Sky_Cor
 
 func Main_decodeApiResponse(v_0 string, v_1 any, v_2 Sky_Core_Http_HttpResponse_R) rt.SkyResult[Sky_Core_Error_Error, any] {
 	if v_2.Status == 200 {
-		return /* FFI return */ rt.ResultCoerce[Sky_Core_Error_Error, any](rt.JsonDec_decodeString(v_1, any(v_2.Body)))
+		return /* kernel return */ rt.ResultCoerce[Sky_Core_Error_Error, any](rt.JsonDec_decodeString(v_1, any(v_2.Body)))
 	} else {
 		return rt.Err[Sky_Core_Error_Error, any](Sky_Core_Error_unavailable(("console API " + (v_0 + (" answered HTTP " + rt.String_fromIntT(v_2.Status))))))
 	}
@@ -10849,31 +10849,31 @@ func Main_overviewDecoder() any {
 
 func HubStore_hubStore(v_0 string) State_Store_R {
 	return State_Store_R{ReadOverview: func(_ struct{}) rt.SkyTask[Sky_Core_Error_Error, State_Overview_R] {
-		return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, State_Overview_R](rt.Hub_readOverview(any(v_0)))
+		return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, State_Overview_R](rt.Hub_readOverview(any(v_0)))
 	}, ReadLogs: func() func(State_Scope_R) func(State_LogFilter_R) rt.SkyTask[Sky_Core_Error_Error, []State_LogEntry_R] {
 		_t0 := func(v_1 State_Scope_R, v_2 State_LogFilter_R) rt.SkyTask[Sky_Core_Error_Error, []State_LogEntry_R] {
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_LogEntry_R](rt.Hub_readFilteredLogs(any(v_0), any(v_1), any(v_2)))
+			return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_LogEntry_R](rt.Hub_readFilteredLogs(any(v_0), any(v_1), any(v_2)))
 		}
 		return func(_e1 State_Scope_R) func(State_LogFilter_R) rt.SkyTask[Sky_Core_Error_Error, []State_LogEntry_R] {
 			return func(_e2 State_LogFilter_R) rt.SkyTask[Sky_Core_Error_Error, []State_LogEntry_R] { return _t0(_e1, _e2) }
 		}
 	}(), ReadMetrics: func(v_3 State_Scope_R) rt.SkyTask[Sky_Core_Error_Error, []State_MetricRow_R] {
-		return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_MetricRow_R](rt.Hub_readFilteredMetrics(any(v_0), any(v_3)))
+		return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_MetricRow_R](rt.Hub_readFilteredMetrics(any(v_0), any(v_3)))
 	}, ReadTraces: func() func(State_Scope_R) func(string) rt.SkyTask[Sky_Core_Error_Error, []State_TraceRow_R] {
 		_t3 := func(v_4 State_Scope_R, v_5 string) rt.SkyTask[Sky_Core_Error_Error, []State_TraceRow_R] {
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_TraceRow_R](rt.Hub_readFilteredTraces(any(v_0), any(v_4), any(v_5)))
+			return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_TraceRow_R](rt.Hub_readFilteredTraces(any(v_0), any(v_4), any(v_5)))
 		}
 		return func(_e4 State_Scope_R) func(string) rt.SkyTask[Sky_Core_Error_Error, []State_TraceRow_R] {
 			return func(_e5 string) rt.SkyTask[Sky_Core_Error_Error, []State_TraceRow_R] { return _t3(_e4, _e5) }
 		}
 	}(), ReadErrors: func(v_6 State_Scope_R) rt.SkyTask[Sky_Core_Error_Error, []State_ErrorRow_R] {
-		return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_ErrorRow_R](rt.Hub_readFilteredErrors(any(v_0), any(v_6)))
+		return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_ErrorRow_R](rt.Hub_readFilteredErrors(any(v_0), any(v_6)))
 	}, ReadServiceStats: func(_ struct{}) rt.SkyTask[Sky_Core_Error_Error, []State_ServiceStat_R] {
-		return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_ServiceStat_R](rt.Hub_readServiceStats(any(v_0)))
+		return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, []State_ServiceStat_R](rt.Hub_readServiceStats(any(v_0)))
 	}, ReadAnalytics: func(_ State_Scope_R) rt.SkyTask[Sky_Core_Error_Error, State_Analytics_R] {
-		return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, State_Analytics_R]( /* FFI return */ rt.TaskCoerceT[any, State_Analytics_R](rt.AnyTaskSucceed(any(State_emptyAnalytics()))))
+		return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, State_Analytics_R]( /* kernel return */ rt.TaskCoerceT[any, State_Analytics_R](rt.AnyTaskSucceed(any(State_emptyAnalytics()))))
 	}, ReadAi: func(_ State_AiFilter_R) rt.SkyTask[Sky_Core_Error_Error, State_AiData_R] {
-		return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, State_AiData_R]( /* FFI return */ rt.TaskCoerceT[any, State_AiData_R](rt.AnyTaskSucceed(any(State_emptyAiData()))))
+		return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, State_AiData_R]( /* kernel return */ rt.TaskCoerceT[any, State_AiData_R](rt.AnyTaskSucceed(any(State_emptyAiData()))))
 	}}
 }
 
@@ -10918,12 +10918,12 @@ func Std_App_noDurableWiring__cafInit() Std_App_DurableWiring_R[any] {
 		Restore      any
 		RunId        any
 		Setup        any
-	}{Enabled: false, Setup: /* FFI return */ rt.TaskCoerceT[any, struct{}](rt.AnyTaskSucceed(any(struct{}{}))), Restore: func(_ any) rt.SkyTask[any, rt.SkyMaybe[any]] {
-		return /* FFI return */ rt.TaskCoerceT[any, rt.SkyMaybe[any]](rt.AnyTaskSucceed(any(rt.Nothing[any]())))
+	}{Enabled: false, Setup: /* kernel return */ rt.TaskCoerceT[any, struct{}](rt.AnyTaskSucceed(any(struct{}{}))), Restore: func(_ any) rt.SkyTask[any, rt.SkyMaybe[any]] {
+		return /* kernel return */ rt.TaskCoerceT[any, rt.SkyMaybe[any]](rt.AnyTaskSucceed(any(rt.Nothing[any]())))
 	}, Persist: func(_ any, _ any) rt.SkyTask[any, struct{}] {
-		return /* FFI return */ rt.TaskCoerceT[any, struct{}](rt.AnyTaskSucceed(any(struct{}{})))
+		return /* kernel return */ rt.TaskCoerceT[any, struct{}](rt.AnyTaskSucceed(any(struct{}{})))
 	}, Discard: func(_ any) rt.SkyTask[any, struct{}] {
-		return /* FFI return */ rt.TaskCoerceT[any, struct{}](rt.AnyTaskSucceed(any(struct{}{})))
+		return /* kernel return */ rt.TaskCoerceT[any, struct{}](rt.AnyTaskSucceed(any(struct{}{})))
 	}, ApplyRestore: func(_ any, v_0 any) any { return v_0 }, RunId: ""})
 }
 
@@ -11571,10 +11571,10 @@ func Std_App_runLiveBoot_(v_0 Std_App_App) rt.SkyTask[Sky_Core_Error_Error, stru
 		if _subj.Tag == 0 {
 			v_1 := _subj.JustValue
 			_ = v_1
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Live_appSecured(v_1))
+			return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Live_appSecured(v_1))
 		}
 		if _subj.Tag == 1 {
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskFail(any(Sky_Core_Error_invalidInput("target 'web' requires a fallback page — add `|> App.withNotFound <page>`"))))
+			return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskFail(any(Sky_Core_Error_invalidInput("target 'web' requires a fallback page — add `|> App.withNotFound <page>`"))))
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -11816,7 +11816,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 						}
 						panic(rt.Unreachable("case"))
 					}
-				}, Subscriptions: v_0.Subscriptions, Routes: /* FFI return */ rt.AsListT[any](rt.List_mapAny(any(func(_w3 any) any { return Std_App_liveRoute_( /* FFI return */ rt.Coerce[Std_App_Route](_w3)) }), any(v_0.Routes))), NotFound: v_1}))
+				}, Subscriptions: v_0.Subscriptions, Routes: /* kernel return */ rt.AsListT[any](rt.List_mapAny(any(func(_w3 any) any { return Std_App_liveRoute_( /* FFI return */ rt.Coerce[Std_App_Route](_w3)) }), any(v_0.Routes))), NotFound: v_1}))
 				_ = tea_3
 				base_4 := rt.Std_App_liveWithMsgType(v_0.LiveMsgType, tea_3)
 				_ = base_4
@@ -12407,7 +12407,7 @@ func Std_App_requestFromSeed_(v_0 struct {
 	Path    string
 	Query   string
 }) Sky_Http_Server_Request_R {
-	return Sky_Http_Server_Request_R{Method: v_0.Method, Path: v_0.Path, Body: "", Headers: v_0.Headers, Params: v_0.Params, Query: /* FFI return */ rt.AsMapT[string](rt.Http_parseQuery(any(v_0.Query))), Cookies: v_0.Cookies, RemoteAddr: "", Host: v_0.Host}
+	return Sky_Http_Server_Request_R{Method: v_0.Method, Path: v_0.Path, Body: "", Headers: v_0.Headers, Params: v_0.Params, Query: /* kernel return */ rt.AsMapT[string](rt.Http_parseQuery(any(v_0.Query))), Cookies: v_0.Cookies, RemoteAddr: "", Host: v_0.Host}
 }
 
 func Std_App_liveDurable_(v_0 func(any) Sky_Http_Server_Request_R, v_1 rt.SkyMaybe[func(Sky_Http_Server_Request_R) func(any) rt.T2[any, any]], v_2 Std_App_DurableWiring_R[any]) struct {
@@ -12671,11 +12671,11 @@ func Std_App_liveRoute_(v_0 Std_App_Route) any {
 }
 
 func Std_App_renderHtmlRoot_(v_0 Std_Html_Html) Std_Html_Html {
-	return Std_App_renderUiRoot_( /* FFI return */ rt.Coerce[Std_Ui_Element](rt.Std_App_asElement(any(v_0))))
+	return Std_App_renderUiRoot_( /* kernel return */ rt.Coerce[Std_Ui_Element](rt.Std_App_asElement(any(v_0))))
 }
 
 func Std_App_renderUiRoot_(v_0 Std_Ui_Element) Std_Html_Html {
-	return /* FFI return */ rt.Coerce[Std_Html_Html](rt.Std_App_htmlDocOrDefault(any(v_0), any(Std_Ui_layout([]Std_Ui_Attribute{}, v_0))))
+	return /* kernel return */ rt.Coerce[Std_Html_Html](rt.Std_App_htmlDocOrDefault(any(v_0), any(Std_Ui_layout([]Std_Ui_Attribute{}, v_0))))
 }
 
 func Std_App_findWeb(v_0 []Std_App_Config) Std_App_WebOpts_R {
@@ -12712,7 +12712,7 @@ func Std_App_withAdmissionBoot_(v_0 rt.SkyMaybe[Std_Admission_Policy], v_1 rt.Sk
 		if _subj.Tag == 0 {
 			v_2 := _subj.JustValue
 			_ = v_2
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskAndThen(any(func(_w0 any) any { return any(func(_ any) rt.SkyTask[Sky_Core_Error_Error, any] { return v_1 }(_w0)) }), any(Std_Admission_install(v_2))))
+			return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskAndThen(any(func(_w0 any) any { return any(func(_ any) rt.SkyTask[Sky_Core_Error_Error, any] { return v_1 }(_w0)) }), any(Std_Admission_install(v_2))))
 		}
 		if _subj.Tag == 1 {
 			return v_1
@@ -12755,7 +12755,7 @@ func Std_Admission_install(_t0 Std_Admission_Policy) rt.SkyTask[Sky_Core_Error_E
 		if _subj.Tag == 0 {
 			v_1 := _subj.JustValue
 			_ = v_1
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Admission_install(any(v_0.RpcLimit), any(v_0.ApiLimit), any(v_0.RetryAfterMs), any(true), any(func(_t9 func(Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int]) func(any) any {
+			return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Admission_install(any(v_0.RpcLimit), any(v_0.ApiLimit), any(v_0.RetryAfterMs), any(true), any(func(_t9 func(Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int]) func(any) any {
 				return rt.CurryN(6, func(_ps10 []any) any {
 					rt.StackGuard()
 					return any(_t9( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_ps10[0]) /* FFI return */, rt.AsString(_ps10[1]) /* FFI return */, rt.AsString(_ps10[2]) /* FFI return */, rt.AsString(_ps10[3]) /* FFI return */, rt.AsInt(_ps10[4]) /* FFI return */, rt.AsInt(_ps10[5])))
@@ -12768,7 +12768,7 @@ func Std_Admission_install(_t0 Std_Admission_Policy) rt.SkyTask[Sky_Core_Error_E
 			}(Std_Admission_hookAdapter, v_1)))))
 		}
 		if _subj.Tag == 1 {
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Admission_install(any(v_0.RpcLimit), any(v_0.ApiLimit), any(v_0.RetryAfterMs), any(false), any(func(_t21 func(Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int]) func(any) any {
+			return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.Admission_install(any(v_0.RpcLimit), any(v_0.ApiLimit), any(v_0.RetryAfterMs), any(false), any(func(_t21 func(Sky_Http_Server_Request_R, string, string, string, int, int) rt.SkyTask[Sky_Core_Error_Error, int]) func(any) any {
 				return rt.CurryN(6, func(_ps22 []any) any {
 					rt.StackGuard()
 					return any(_t21( /* FFI return */ rt.Coerce[Sky_Http_Server_Request_R](_ps22[0]) /* FFI return */, rt.AsString(_ps22[1]) /* FFI return */, rt.AsString(_ps22[2]) /* FFI return */, rt.AsString(_ps22[3]) /* FFI return */, rt.AsInt(_ps22[4]) /* FFI return */, rt.AsInt(_ps22[5])))
@@ -12789,12 +12789,12 @@ func Std_Admission_install(_t0 Std_Admission_Policy) rt.SkyTask[Sky_Core_Error_E
 }
 
 func Std_Admission_admitAll(_ Sky_Http_Server_Request_R, _ Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision] {
-	return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, Std_Admission_Decision]( /* FFI return */ rt.TaskCoerceT[any, Std_Admission_Decision](rt.AnyTaskSucceed(any(Std_Admission_Decision_Admit()))))
+	return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, Std_Admission_Decision]( /* kernel return */ rt.TaskCoerceT[any, Std_Admission_Decision](rt.AnyTaskSucceed(any(Std_Admission_Decision_Admit()))))
 }
 
 func Std_Admission_hookAdapter(v_0 func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision], v_1 Sky_Http_Server_Request_R, v_2 string, v_3 string, v_4 string, v_5 int, v_6 int) rt.SkyTask[Sky_Core_Error_Error, int] {
 	rt.StackGuard()
-	return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, int](rt.Task_map(any(func(_w0 any) any {
+	return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, int](rt.Task_map(any(func(_w0 any) any {
 		return any(Std_Admission_decisionCode( /* FFI return */ rt.Coerce[Std_Admission_Decision](_w0)))
 	}), any(v_0(v_1)(Std_Admission_Load_R{RouteClass: Std_Admission_classOf(v_3), Route: v_4, InFlight: v_5, Limit: v_6, Session: func() rt.SkyMaybe[string] {
 		if v_2 == "" {
@@ -12845,7 +12845,7 @@ func Std_App_guardTerminalView_(v_0 Std_App_ViewImpl, v_1 rt.SkyTask[Sky_Core_Er
 	{
 		_subj := v_0
 		if _subj.Tag == 2 {
-			return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskFail(any(Sky_Core_Error_invalidInput("this app has a String view (App.cli / App.tui) — build it with --target terminal:cli or terminal:tui; use App.app for a cross-platform Std.Ui view that also renders on the web"))))
+			return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskFail(any(Sky_Core_Error_invalidInput("this app has a String view (App.cli / App.tui) — build it with --target terminal:cli or terminal:tui; use App.app for a cross-platform Std.Ui view that also renders on the web"))))
 		}
 		return v_1
 		panic(rt.Unreachable("case"))
@@ -12854,7 +12854,7 @@ func Std_App_guardTerminalView_(v_0 Std_App_ViewImpl, v_1 rt.SkyTask[Sky_Core_Er
 
 func Std_App_applyWebBase_(v_0 Std_App_WebOpts_R, v_1 Std_App_BaseConfig_R, v_2 rt.SkyTask[Sky_Core_Error_Error, struct{}]) rt.SkyTask[Sky_Core_Error_Error, struct{}] {
 	rt.StackGuard()
-	return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]( /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskAndThen(any(func(_w0 any) any {
+	return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}]( /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, any](rt.AnyTaskAndThen(any(func(_w0 any) any {
 		return any(func(_ any) rt.SkyTask[Sky_Core_Error_Error, any] {
 			return /* primitive join */ rt.TaskCoerceT[Sky_Core_Error_Error, any](v_2)
 		}(_w0))

@@ -151,7 +151,7 @@ grep -rn 'CoerceReason::' rust/crates/lower/src/lower.rs
 | **R2** | `lower.rs:2771-2779` (`eta_narrow`) | inside an eta wrapper: the erased HOF slot being un-erased at the boundary the wrapper exists to create | `GenericErase` | **already the closed form** — this is the *replacement* for an adapter, not a defect |
 | **R3** | `lower.rs:4352-4364` | narrowing an argument into a typed Go FFI parameter slot (`rt.FfiT_*`) | `FfiReturn` | **floor** — the Go signature is the authority |
 | **R4** | `lower.rs:4386-4396` | **genuine Go FFI return**, `any → actual` | `FfiReturn` | **floor** (§4.1) |
-| **R5** | `lower.rs:4429-4439` | **runtime kernel** call return, `any → actual` | `FfiReturn` ← **mislabelled** | **closeable** (§4.4) |
+| **R5** | `lower.rs:4429-4439` (`kernel_call_lowered`) | **runtime kernel** call return, `any → actual` | `KernelReturn` (since #230; `FfiReturn` for an `rt.Ffi_*` call, which is R4) | **closeable** (§4.4) |
 | **R6** | `lower.rs:6506-6519`; since v0.27.0 also `narrow_erased` via `narrow_ctor_subject` / the `Pattern::Alias` arm of `pattern_test` | ADT payload: `SkyADT.Fields[i]` is `any`, narrowed to the sub-pattern's type — including a sub-pattern under an `as` binding, and any ctor pattern whose subject reaches it erased | `GenericErase` | **closeable for app ADTs (already), blocked for stdlib ADTs** (§4.5) |
 | **R7** | `lower.rs:6591-6600` | tuple pattern: `rt.T2.V{i}` erased field | `GenericErase` | **closeable** — `GoTy::Tuple` already renders `rt.T2[A,B]` when both are known |
 | **R8** | `lower.rs:6674-6683` | record / `Maybe` field pattern on an erased named field | `GenericErase` | **closeable** where the nominal is known |
@@ -197,8 +197,10 @@ The codebase already knows this. `eta_narrow`'s doc comment
 > return" and quietly corrupt the doc-08 §6 origin catalogue — the same catalogue
 > that decides which categories are lowering-closeable and which are floor.
 
-That fix was applied **only inside eta wrappers**. Sites R1, R5 and R9 still
-stamp `FfiReturn` for non-FFI origins.
+That fix was applied **only inside eta wrappers**. Sites R1 and R9 still
+stamp `FfiReturn` for non-FFI origins. R5 stamps `KernelReturn` since #230
+(`/* kernel return */`), so a kernel return is no longer counted as an FFI
+return.
 
 Two consequences a reader must not get wrong:
 
@@ -297,9 +299,17 @@ at a typed entry point (`rt.Dict_toListIntKey`) when the key type is known. The
 same lever — a typed kernel entry point selected at emit time — applies to
 returns.
 
-**What is not established:** how many `narrow` tokens this accounts for. The
-per-family breakdown exists (`xtask coerce-floor -v`) but is not committed, so
-the number is **UNMEASURED**.
+**Measured (#230).** Since #230 the R5 narrowing carries its own comment,
+`/* kernel return */` (`CoerceReason::KernelReturn`), and `xtask coerce-floor
+--write-reasons` commits the census by reason comment and, for R5, by kernel
+to `docs/coverage/coerce-floor-reasons.tsv` (generated, never hand-typed).
+Before any #230 routing, over all 86 rows (narrow 14454, adapter 0): `kernel
+return` 800, `FFI return` 4862, `generic erase` 3652, `primitive join` 936,
+no comment 4204. R5 is therefore about 5.5% of the narrow tokens; the largest
+R5 families are `List.map` (60), `Char.toCode` (45), `String.fromInt` (43),
+`List.reverse` (38) and `Db_storeProblem` (36), each on a path the existing
+twins do not reach (an erased argument or an erased result type). Read the
+file, not this paragraph, for the current numbers.
 
 ### 4.5 NOT floor, but blocked: stdlib ADT payloads (R6)
 
@@ -778,9 +788,12 @@ round trip §9.2 is about, and the one still open after the adapter half closed.
 Stated plainly, because a reference whose blind spots are undocumented gets cited
 for things it never checked.
 
-* **Per-category token counts.** `xtask coerce-floor -v` prints a per-family
-  breakdown; it is not committed. Which of R1/R5/R6/R7/R8 dominates the 9,479
-  `narrow` tokens is **UNMEASURED**. Do not assert a ranking.
+* **Per-origin token counts, except R5.** `docs/coverage/coerce-floor-reasons.tsv`
+  (`xtask coerce-floor --write-reasons`, #230) counts the tokens by the reason
+  comment. `kernel return` is R5 alone. `FFI return` still mixes R1, R3, R4
+  and R9, `generic erase` mixes R2, R6, R7 and R8, and a token with no comment
+  (`rt.Field`, R11, and runtime helper calls) is counted apart. A ranking
+  among those mixed origins stays **UNMEASURED**.
 * **`rt.RecordUpdate` is not counted anywhere.** It is a reflective record
   rebuild (`rt.go:3760`) and is absent from `TRACKED`
   (`coerce_floor_gate.rs:116-150`). R10/R11's cost is invisible to the census.

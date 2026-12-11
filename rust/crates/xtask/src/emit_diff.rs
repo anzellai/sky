@@ -99,7 +99,10 @@
 //! the twin `F__skyrec(…, __skyDepth int)` and each `(__skyDepth + 1)` call
 //! back as the base's `F` ([`undo_rec_guard`]). The `stack-guard` rule also
 //! removes each leaf twin `F__skyleaf` declaration ([`strip_leaf_twins`]) and
-//! reads each call of one back as the call of `F` ([`undo_stack_guard`]). On
+//! reads each call of one back as the call of `F` ([`undo_stack_guard`]). The
+//! `kernel-return-reason` rule (#230) reads the `/* kernel return */` comment
+//! of a kernel's result narrowing back as the base's `/* FFI return */`
+//! ([`undo_kernel_return_reason`]). On
 //! one changed line the rules
 //! compose. A rule entry no
 //! compared file used fails as unused.
@@ -1468,6 +1471,7 @@ pub const RULES: &[&str] = &[
     "spa-security-boot",
     "spa-forge-arm",
     "gob-boot-containers",
+    "kernel-return-reason",
 ];
 
 /// The Go declarations the v0.33.0 Sky.Spa security boot step brings into a
@@ -1761,6 +1765,21 @@ pub fn undo_gob_boot_containers(line: &str) -> Option<String> {
     Some(format!("{HEAD}{}{TAIL}", kept.join(", ")))
 }
 
+/// The comment the lowering puts on the narrowing of a runtime kernel's `any`
+/// result since #230 (`CoerceReason::KernelReturn`, doc 14 origin R5).
+const KERNEL_RETURN: &str = "/* kernel return */ ";
+
+/// The comment the base put on the same narrowing (`CoerceReason::FfiReturn`).
+const FFI_RETURN: &str = "/* FFI return */ ";
+
+/// `line` with each `/* kernel return */` comment read back as the base's
+/// `/* FFI return */` (#230: the kernel return has its own reason, the
+/// narrowing itself is unchanged); `None` when it has none.
+pub fn undo_kernel_return_reason(line: &str) -> Option<String> {
+    line.contains(KERNEL_RETURN)
+        .then(|| line.replace(KERNEL_RETURN, FFI_RETURN))
+}
+
 /// The statement the v0.33.0 C4 stack byte guard puts at the entry of a
 /// function or closure (`lower/src/lower/rec_depth.rs`, `guard_stack`).
 const STACK_GUARD_STMT: &str = "rt.StackGuard()";
@@ -1842,6 +1861,7 @@ pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
         "spa-security-boot" => undo_security_boot(new).is_some_and(|u| u == old),
         "spa-forge-arm" => undo_spa_forge_arm(new).is_some_and(|u| u == old),
         "gob-boot-containers" => undo_gob_boot_containers(new).is_some_and(|u| u == old),
+        "kernel-return-reason" => undo_kernel_return_reason(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
             match undone {
@@ -1868,6 +1888,7 @@ fn rule_undo(rule: &str, line: &str) -> Option<String> {
         "spa-security-boot" => undo_security_boot(line),
         "spa-forge-arm" => undo_spa_forge_arm(line),
         "gob-boot-containers" => undo_gob_boot_containers(line),
+        "kernel-return-reason" => undo_kernel_return_reason(line),
         _ => None,
     }
 }
@@ -2139,7 +2160,7 @@ pub fn strip_forge_arm_decl(base: &str, lines: &mut Vec<&str>) -> bool {
 ///
 /// * Sky: `(spaForgeArm_ "N" "F" (N args))` is `(N args)` and
 ///   `(spaForgeArm_ "N" "F" N)` is `N`.
-/// * Go: `/* FFI return */ rt.Coerce[T](rt.Spa_forgeArm(any("N"), any("F"),
+/// * Go: `/* kernel return */ rt.Coerce[T](rt.Spa_forgeArm(any("N"), any("F"),
 ///   any(X)))` is `X`, where `X` calls the constructor `…_N(`.
 pub fn undo_spa_forge_arm(line: &str) -> Option<String> {
     if !line.contains("spaForgeArm_ \"") && !line.contains("rt.Spa_forgeArm(") {
@@ -2160,15 +2181,24 @@ pub fn undo_spa_forge_arm(line: &str) -> Option<String> {
         let msg = msg.to_string();
         out.replace_range(at..=close, &msg);
     }
-    const GO: &str = "/* FFI return */ rt.Coerce[";
+    // The narrowing is a kernel return: `/* kernel return */` since #230,
+    // `/* FFI return */` before it.
+    const GO_ALL: [&str; 2] = [
+        "/* kernel return */ rt.Coerce[",
+        "/* FFI return */ rt.Coerce[",
+    ];
     let mut from = 0;
-    while let Some(off) = out[from..].find(GO) {
+    while let Some((off, go)) = GO_ALL
+        .iter()
+        .filter_map(|g| out[from..].find(g).map(|o| (o, *g)))
+        .min_by_key(|(o, _)| *o)
+    {
         let at = from + off;
-        let Some(ty_end) = out[at + GO.len()..].find("](rt.Spa_forgeArm(") else {
-            from = at + GO.len();
+        let Some(ty_end) = out[at + go.len()..].find("](rt.Spa_forgeArm(") else {
+            from = at + go.len();
             continue;
         };
-        let call_open = at + GO.len() + ty_end + "](rt.Spa_forgeArm(".len();
+        let call_open = at + go.len() + ty_end + "](rt.Spa_forgeArm(".len();
         let (args, close) = split_call_args(&out, call_open)?;
         if args.len() != 3 || out.as_bytes().get(close + 1) != Some(&b')') {
             return None;
@@ -3416,6 +3446,12 @@ mod tests {
         );
         let go_wrong = "\t_t1 := Main_update(/* FFI return */ rt.Coerce[State_Msg](rt.Spa_forgeArm(any(\"Add22\"), any(\"Db\"), any(State_Msg_Save3()))), mAuth_3)";
         assert_eq!(undo_spa_forge_arm(go_wrong), None);
+        // Since #230 the same narrowing says `/* kernel return */`.
+        let go_kernel = go.replace("/* FFI return */", "/* kernel return */");
+        assert_eq!(
+            undo_spa_forge_arm(&go_kernel).as_deref(),
+            Some("\t_t1 := Main_update(State_Msg_Add22(v_1.S), mAuth_3)")
+        );
         assert_eq!(undo_spa_forge_arm("update (Add5 p.s) mAuth"), None);
         // The declaration goes where the base has none, with its two empty lines.
         let base = "a\n\n\nb\n";
@@ -3423,6 +3459,19 @@ mod tests {
         let mut lines: Vec<&str> = tree.lines().collect();
         assert!(strip_forge_arm_decl(base, &mut lines));
         assert_eq!(lines.join("\n") + "\n", base);
+    }
+
+    #[test]
+    fn the_kernel_return_rule_changes_only_the_comment() {
+        let base = "\tx := /* FFI return */ rt.AsString(rt.String_append(any(a), any(b))) + /* FFI return */ rt.AsString(y)";
+        let tree = "\tx := /* kernel return */ rt.AsString(rt.String_append(any(a), any(b))) + /* FFI return */ rt.AsString(y)";
+        assert_eq!(undo_kernel_return_reason(tree).as_deref(), Some(base));
+        assert!(rule_accepts("kernel-return-reason", base, tree));
+        // A line with no kernel return comment is not the rule's.
+        assert_eq!(undo_kernel_return_reason(base), None);
+        // Any other change on the line still fails.
+        let other = tree.replace("rt.String_append", "rt.String_appendT");
+        assert!(!rule_accepts("kernel-return-reason", base, &other));
     }
 
     #[test]

@@ -342,3 +342,15 @@ project = "*"
 file = "*"
 rule = "gob-boot-containers"
 reason = "v0.33.3 session store keeps stdlib values: runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/codegen/tests/gob_registration.rs, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs; the rule itself: emit_diff::tests::the_gob_boot_rule_strips_only_nil_pointer_entries"
+
+# #230 (doc 14 R5): the narrowing of a runtime kernel's `any` result says
+# `/* kernel return */` where the base said `/* FFI return */`, so
+# `xtask coerce-floor -v` counts the kernel return apart from the Go FFI
+# floor. The rule reads the comment back; the narrowing itself and any other
+# change on the line still fail.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "kernel-return-reason"
+reason = "#230 phase 0 CoerceReason::KernelReturn: rust/crates/codegen/tests/render_shapes.rs; the rule itself: emit_diff::tests::the_kernel_return_rule_changes_only_the_comment"

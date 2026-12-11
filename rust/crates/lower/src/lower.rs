@@ -7752,14 +7752,16 @@ impl<'a> Ctx<'a> {
     /// generalised to a kernel-to-kernel edge, floor check §1: the slot is `any`,
     /// so no narrowing is required at all. Only an R5 narrowing of a DIRECT
     /// kernel call is dropped; a narrowing of any other value (a user def, a
-    /// literal, an FFI return) is kept.
+    /// literal, an FFI return) is kept. The `rt.`-call test decides that, not
+    /// the reason: a direct kernel call narrowed by `coerce_if_needed` (R1)
+    /// carries `FfiReturn`, and dropping it is the same edge.
     fn kernel_to_kernel(e: GoExpr) -> GoExpr {
         let (kind, ty) = e.into_parts();
         match kind {
             GoExprKind::Coerce {
                 inner,
                 from: GoTy::Any,
-                reason: CoerceReason::FfiReturn,
+                reason: CoerceReason::KernelReturn | CoerceReason::FfiReturn,
                 ..
             } if matches!(&inner.kind, GoExprKind::Call(f, _)
                 if matches!(&f.kind, GoExprKind::Ident(n) if n.starts_with("rt.")))
@@ -8558,6 +8560,14 @@ impl<'a> Ctx<'a> {
             ),
             GoTy::Any,
         );
+        // `rt.Ffi_call` / `Ffi_callPure` / `Ffi_callTask` (the stdlib's own
+        // `Sky.Ffi` calls) return whatever the Go function returns: a genuine
+        // Go FFI return (doc 14 R4, floor), not a kernel return (R5).
+        let reason = if go.starts_with("rt.Ffi_") {
+            CoerceReason::FfiReturn
+        } else {
+            CoerceReason::KernelReturn
+        };
         if *actual == GoTy::Any {
             call
         } else {
@@ -8566,7 +8576,7 @@ impl<'a> Ctx<'a> {
                     inner: Box::new(call),
                     from: GoTy::Any,
                     to: actual.clone(),
-                    reason: CoerceReason::FfiReturn,
+                    reason,
                 },
                 actual.clone(),
             )

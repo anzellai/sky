@@ -45,6 +45,15 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   import it. A module added to a library resolves at once: the salsa module
   registry is now tracked.
 
+### Internal
+
+- **The kernel return has its own narrowing reason (#230).** A runtime
+  kernel's `any` result narrowed at the call site says `/* kernel return */`
+  in the emitted Go (doc 14 origin R5), not `/* FFI return */`, and
+  `xtask coerce-floor --write-reasons` writes the census by reason and, for
+  R5, by kernel to `docs/coverage/coerce-floor-reasons.tsv`. The emitted
+  narrowing itself is unchanged.
+
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 
 ### Fixed
