@@ -285,7 +285,18 @@ main =
         )
 "#,
     );
-    build_run("constrained", &[("Main.sky", &src)], &["eq,in,a,7,6"]);
+    let go = build_run("constrained", &[("Main.sky", &src)], &["eq,in,a,7,6"]);
+    // B3 and the constraint rule keep each of these erased: `==` on a type
+    // parameter, `List.member` and `List.head` (their erased kernels would
+    // widen or narrow a type-parameter value), `comparable` and `number`.
+    for f in ["same", "has", "firstOf", "bigger", "total"] {
+        let name = format!("Main_{f}");
+        assert!(
+            func_body(&go, &name).starts_with(&format!("func {name}(")),
+            "{name} stays erased:\n{}",
+            func_body(&go, &name)
+        );
+    }
 }
 
 /// An anonymous record argument (no alias) is not a provable type argument
@@ -327,7 +338,16 @@ s =\n            swap ( it, 5 )\n    \
 in\n    \
 println (it.name ++ String.fromInt (Tuple.first s))\n",
     );
-    build_run("case", &[("Main.sky", &src)], &["j5"]);
+    let go = build_run("case", &[("Main.sky", &src)], &["j5"]);
+    assert!(
+        func_body(&go, "Main_orElse").starts_with("func Main_orElse[T1 any]("),
+        "a case on Maybe a stays generic"
+    );
+    let main = func_body(&go, "main");
+    assert!(
+        main.contains("Main_swap[Main_Item_R, int]("),
+        "the tuple def instantiates at both types:\n{main}"
+    );
 }
 
 /// A generic def in another module, called directly and referenced as a

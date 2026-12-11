@@ -144,9 +144,10 @@ fn tuple_discard_task_data_has_no_force_but_root_discard_does() {
     .unwrap();
     let emitted = project::emit_example_source(&root(), &dir).unwrap();
     let function = |name: &str| {
-        let marker = format!("func Main_{name}(");
+        // A polymorphic helper is a Go generic since #229 (`func F[T1 any](`).
         let start = emitted
-            .find(&marker)
+            .find(&format!("func Main_{name}("))
+            .or_else(|| emitted.find(&format!("func Main_{name}[")))
             .expect("actual typed helper must be emitted");
         let mut body = String::new();
         for line in emitted[start..].lines() {

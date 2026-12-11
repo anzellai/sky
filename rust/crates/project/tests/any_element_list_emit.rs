@@ -4,7 +4,9 @@
 //! `List.length` go to their typed twins instantiated at `any`
 //! (`rt.List_mapT[any, B]`, `rt.List_reverseT[any]`, `rt.List_lengthT[any]`)
 //! and the call site no longer narrows the erased result back (doc 14 R5,
-//! lever §5.3, `slice_elem_exact` and `list_hof_typed`).
+//! lever §5.3, `slice_elem_exact` and `list_hof_typed`). Since #229 the
+//! annotated `polyRev : List a -> List a` is a Go generic (R12, lever §5.5)
+//! and its twin is instantiated at its own type parameter, `[T1]`.
 //! `runtime-go/rt/kernel_twins_test.go` (TestListTwinsAtAnyElementMatchErased)
 //! checks each twin at `any` against its erased kernel. The negative control
 //! is a list read from an open record (`openItems`, R10 / R11): its Go type is
@@ -54,9 +56,9 @@ fn emit(tag: &str, main: &str) -> String {
 /// The emitted Go function `name`, from its `func` line to the next top-level
 /// declaration.
 fn func_body<'a>(src: &'a str, name: &str) -> &'a str {
-    let head = format!("func {name}(");
     let start = src
-        .find(&head)
+        .find(&format!("func {name}("))
+        .or_else(|| src.find(&format!("func {name}[")))
         .unwrap_or_else(|| panic!("{name} is emitted:\n{src}"));
     let rest = &src[start..];
     let end = rest[1..]
@@ -119,7 +121,9 @@ fn any_element_lists_use_their_typed_twins() {
         ("Main_texts", "rt.List_mapT[any, string]("),
         ("Main_backwards", "rt.List_reverseT[any]("),
         ("Main_count", "rt.List_lengthT[any]("),
-        ("Main_polyRev", "rt.List_reverseT[any]("),
+        // #229: the annotated polymorphic def is a Go generic now (doc 14
+        // R12, lever §5.5), so the twin takes its own type parameter.
+        ("Main_polyRev", "rt.List_reverseT[T1]("),
     ] {
         let body = func_body(&src, f);
         assert!(body.contains(twin), "{f} calls {twin}:\n{body}");

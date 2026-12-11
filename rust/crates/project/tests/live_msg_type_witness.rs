@@ -95,7 +95,9 @@ main =
     );
     let go = emit("app", &src);
     assert!(
-        go.contains("rt.AppWithLiveMsgType(Std_App_app(")
+        // `App.app` is a Go generic since #229 (doc 14 R12); a record
+        // literal argument proves no type argument, so it is `[any, any]`.
+        go.contains("rt.AppWithLiveMsgType(Std_App_app[any, any](")
             && go.contains("rt.LiveMsgTypeOf[Main_Msg]()"),
         "App.app must carry the Msg type witness:\n{go}"
     );
@@ -166,7 +168,7 @@ main =
             );
             let go = emit(&format!("pipe-{ctor}-{form}"), &src);
             assert!(
-                go.contains(&format!("rt.AppWithLiveMsgType(Std_App_{ctor}("))
+                go.contains(&format!("rt.AppWithLiveMsgType(Std_App_{ctor}[any, any]("))
                     && go.contains("rt.LiveMsgTypeOf[Main_Msg]()"),
                 "App.{ctor} in the {form} pipe form must carry the Msg type witness:\n{go}"
             );
