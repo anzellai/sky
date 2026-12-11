@@ -4,12 +4,12 @@ This page says what a Sky version number promises, which parts of Sky are
 public, how a public part changes, and which modules the promise does not
 cover yet. It is the policy the v1 lock (#227) enforces. Until v1.0.0,
 [`VERSIONING.md`](../../VERSIONING.md) states the 0.x rules that apply today,
-and this page is the contract the project moves toward.
+and the 1.x promises on this page apply from v1.0.0.
 
-**Status: proposed.** The maintainer approves this policy before a gate
-enforces more of it. One rule is enforced today because `VERSIONING.md`
+**Status: adopted (2026-12-11).** This is the project's stability and semver
+policy (#284). One rule is enforced by a gate today because `VERSIONING.md`
 already stated it for the 0.x line: a patch release carries no breaking change
-(see [Patch](#2-semver-policy)).
+(see [Patch](#2-semver-policy)). The v1 lock (#227) adds gates for the rest.
 
 ## 1. No public change without a deprecation path and a migration note
 
