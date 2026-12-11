@@ -51,8 +51,8 @@ type Msg
     | SignedIn (Result Error String)
     | RegisterPasskey
     | SignInPasskey
-    | GotChallenge (Result Error ( String, String ))
-    | PasskeyAnswer String Bool String String
+    | GotChallenge (Result Error Passkey.Challenge)
+    | PasskeyAnswer Passkey.Answer
 
 
 email : String
@@ -184,37 +184,30 @@ update msg model =
         RegisterPasskey ->
             ( { model | pkMode = "register" }
             , Cmd.perform
-                  (withDb
-                      (\db ->
-                          Passkey.beginRegistration db rp "1" email
-                              |> Task.map pair))
+                  (withDb (\db -> Passkey.beginRegistration db rp "1" email))
                   GotChallenge
             )
 
         SignInPasskey ->
             ( { model | pkMode = "signin" }
             , Cmd.perform
-                  (withDb
-                      (\db -> Passkey.beginSignIn db rp Nothing |> Task.map pair))
+                  (withDb (\db -> Passkey.beginSignIn db rp Nothing))
                   GotChallenge
             )
 
-        GotChallenge (Ok ( id, options )) ->
-            let
-                ch = { id = id, options = options }
-            in
-                if model.pkMode == "register" then
-                    ( model, Passkey.create "pk" ch )
+        GotChallenge (Ok ch) ->
+            if model.pkMode == "register" then
+                ( model, Passkey.create "pk" ch )
 
-                else
-                    ( model, Passkey.get "pk" ch )
+            else
+                ( model, Passkey.get "pk" ch )
 
         GotChallenge (Err e) ->
             ( { model | status = errorText e }, Cmd.none )
 
-        PasskeyAnswer challenge ok response error ->
-            if not ok then
-                ( { model | status = "browser " ++ error }, Cmd.none )
+        PasskeyAnswer a ->
+            if not a.ok then
+                ( { model | status = "browser " ++ a.error }, Cmd.none )
 
             else if model.pkMode == "register" then
                 ( model
@@ -224,9 +217,9 @@ update msg model =
                               Passkey.finishRegistration
                                   db
                                   rp
-                                  challenge
+                                  a.challenge
                                   "Test key"
-                                  response
+                                  a.response
                                   |> Task.map (\_ -> "passkey registered")))
                       SignedIn
                 )
@@ -236,18 +229,12 @@ update msg model =
                 , Cmd.perform
                       (withDb
                           (\db ->
-                              Passkey.finishSignIn db rp challenge response
+                              Passkey.finishSignIn db rp a.challenge a.response
                                   |> Task.map
                                          (\uid ->
                                              "signed in with passkey as " ++ uid)))
                       SignedIn
                 )
-
-
--- A Challenge crosses the Sky.Spa wire as a pair of Strings.
-pair : Passkey.Challenge -> ( String, String )
-pair ch =
-    ( ch.id, ch.options )
 
 
 button : String -> Msg -> Element Msg
@@ -276,11 +263,7 @@ view model =
         , button "signin-passkey" SignInPasskey
         , Ui.island
               { name = Passkey.islandName, id = "pk", props = Encode.object [] }
-              [ Ui.onIslandEvent
-                    "passkey"
-                    Passkey.answerDecoder
-                    (\a -> PasskeyAnswer a.challenge a.ok a.response a.error)
-              ]
+              [ Ui.onIslandEvent "passkey" Passkey.answerDecoder PasskeyAnswer ]
         ]
 
 

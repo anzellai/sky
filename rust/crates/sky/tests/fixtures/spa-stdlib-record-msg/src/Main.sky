@@ -1,0 +1,96 @@
+module Main exposing (main)
+
+{-| A stdlib record alias in a Msg crosses the Sky.Spa wire (v0.34.0).
+`GotChallenge` carries `Result Error Passkey.Challenge` (a server task's
+result, read by a client arm) and `PasskeyAnswer` carries `Passkey.Answer`
+(an island event, read by a server arm). Both are records declared in
+`Std.Auth.Passkey`, not in the project.
+-}
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Sky.Core.Json.Encode as Encode
+import Sky.Core.Task as Task
+import Std.App as App
+import Std.Auth.Passkey as Passkey
+import Std.Cmd as Cmd exposing (Cmd)
+import Std.Db as Db
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+type alias Model =
+    { status : String }
+
+type Msg
+    = Begin
+    | GotChallenge (Result Error Passkey.Challenge)
+    | PasskeyAnswer Passkey.Answer
+    | Finished (Result Error String)
+
+
+rp : Passkey.RelyingParty
+rp =
+    Passkey.relyingParty "localhost" "Fixture" [ "http://localhost:9584" ]
+
+
+withDb : (Db -> Task Error a) -> Task Error a
+withDb run =
+    Db.open "sqlite" "fixture.db" |> Task.andThen run
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Begin ->
+            ( model
+            , Cmd.perform
+                  (withDb (\db -> Passkey.beginSignIn db rp Nothing))
+                  GotChallenge
+            )
+
+        GotChallenge (Ok ch) ->
+            ( { model | status = "challenge " ++ ch.id }, Passkey.get "pk" ch )
+
+        GotChallenge (Err _) ->
+            ( { model | status = "no challenge" }, Cmd.none )
+
+        PasskeyAnswer a ->
+            ( model
+            , Cmd.perform
+                  (withDb
+                      (\db -> Passkey.finishSignIn db rp a.challenge a.response))
+                  Finished
+            )
+
+        Finished (Ok uid) ->
+            ( { model | status = "signed in as " ++ uid }, Cmd.none )
+
+        Finished (Err _) ->
+            ( { model | status = "refused" }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        []
+        [ Ui.text model.status
+        , Ui.button [] { onPress = Just Begin, label = Ui.text "begin" }
+        , Ui.island
+              { name = Passkey.islandName, id = "pk", props = Encode.object [] }
+              [ Ui.onIslandEvent "passkey" Passkey.answerDecoder PasskeyAnswer ]
+        ]
+
+
+app =
+    App.app
+        { init = \_ -> ( { status = "ready" }, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound ()
+
+
+main =
+    App.run app

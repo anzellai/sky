@@ -712,6 +712,10 @@ Audit actions: `auth.totp.enrolStart`, `auth.totp.enrol`,
 
 ### `Std.Auth.Passkey`: WebAuthn passkeys (experimental)
 
+Only a program that calls a `Passkey` function links go-webauthn: the build
+sets the Go tag `sky_passkey` for it, and every other binary carries none of
+it.
+
 A passkey is a key pair on the user's device. The browser signs a challenge
 from the server, and the signature names the site, so a phishing page cannot
 use it. The server half checks the answer with
@@ -731,9 +735,7 @@ rp =
 
 -- In the view, once:
 Ui.island { name = Passkey.islandName, id = "passkey", props = Encode.object [] }
-    [ Ui.onIslandEvent "passkey" Passkey.answerDecoder
-        (\a -> PasskeyAnswer a.challenge a.ok a.response a.error)
-    ]
+    [ Ui.onIslandEvent "passkey" Passkey.answerDecoder PasskeyAnswer ]
 
 -- In the head: the script, after the Sky client.
 Html.node "script" [ HA.src Passkey.scriptUrl, HA.attribute "defer" "" ] []
@@ -758,12 +760,9 @@ count goes backwards (a cloned authenticator) is refused. `Passkey.list` and
 `Passkey.remove` manage a user's passkeys. Audit actions:
 `auth.passkey.register`, `auth.passkey.signIn`, `auth.passkey.remove`.
 
-**Sky.Spa.** A Msg that crosses the wire needs a codec, and the split has no
-codec for the stdlib records `Challenge` and `Answer`. Carry their fields
-instead: map the challenge to `( ch.id, ch.options )` in the server task, and
-the answer to `PasskeyAnswer a.challenge a.ok a.response a.error` as above.
-`rust/crates/sky/tests/fixtures/mfa-e2e` is a full app that does this, on
-both targets.
+**Sky.Spa.** `Challenge` and `Answer` cross the wire in a Msg like a
+project record (the split derives their codecs).
+`rust/crates/sky/tests/fixtures/mfa-e2e` is a full app, on both targets.
 
 **Tests.** `runtime-go/rt/auth_passkey_test.go` registers and signs in with
 a software authenticator (P-256, `none` attestation) and checks the
