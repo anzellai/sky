@@ -47,6 +47,7 @@
 import pw from "playwright";
 import { spawn, spawnSync } from "node:child_process";
 import { guardChild } from "./lib/child-guard.mjs";
+import { CONSOLE_TOTP_SECRET, submitConsoleCode } from "./lib/console-totp.mjs";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import http from "node:http";
@@ -194,6 +195,8 @@ function startServer() {
       env.ENV = "production";
       env.SKY_CONSOLE_AUTH = "token";
       env.SKY_CONSOLE_TOKEN = TOKEN;
+      // In production the token sign-in asks for a TOTP code too (#412).
+      env.SKY_CONSOLE_TOTP_SECRET = CONSOLE_TOTP_SECRET;
       env.SKY_ADMIN_TOKEN = "console-controls-e2e-admin-0123456789";
       env.SKY_CSP = "strict";
     }
@@ -585,6 +588,8 @@ async function runEmbedded() {
     await form.fill(TOKEN);
     navigating();
     await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator("button[type=submit]").click()]);
+    navigating();
+    expect(await submitConsoleCode(page), "production token sign-in did not ask for the TOTP code");
     await waitFor("the console", async () => ({ ok: /Sky Console/.test(await bodyText()) && /REQUESTS TOTAL/i.test(await bodyText()) }));
   });
   await check("header: shows the live process (version · prod · uptime)", async () => {
@@ -972,6 +977,7 @@ async function runEmbedded() {
       await p2.goto(PAGE_ORIGIN + BASE + "?tab=logs&range=7d&q=seedlog-3d", { waitUntil: "domcontentloaded" });
       await p2.locator("input[name=token]").fill(TOKEN);
       await Promise.all([p2.waitForNavigation({ waitUntil: "domcontentloaded" }), p2.locator("button[type=submit]").click()]);
+      expect(await submitConsoleCode(p2), "production token sign-in did not ask for the TOTP code");
       await waitFor("link state", async () => {
         const u = new URL(p2.url()).searchParams;
         const got = logSeeds(await bodyText(p2));

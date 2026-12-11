@@ -5631,7 +5631,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     let shapes = build_project_shapes(
         &db,
         &codec_scan_mods,
-        &dependency_modules(&db, &check_ids),
+        &shape_modules(&db, &check_ids),
         &entry_name,
     );
     // PATTERN-2 (client-result perform): map each server root to its result Msg +
@@ -6521,6 +6521,15 @@ The command runs server-side during SSR and the client hydrates from it; a read 
                     crate::migration_see(SPLIT_REFUSALS)
                 ));
             }
+        }
+    }
+    // A stdlib module whose record crosses the wire (shape_modules) is named
+    // through its alias as well. It is imported, never copied: every leg has
+    // the stdlib.
+    for m in shape_modules(&db, &check_ids) {
+        let name = db.module_name(m).to_string();
+        if hir::is_reserved_sky_namespace(&name) {
+            spaty_modules.entry(external_alias(&name)).or_insert(name);
         }
     }
     let owned_aliases: Vec<String> = copy_mods
@@ -8837,6 +8846,32 @@ fn propagate_deps(project_dir: &Path, gen_dir: &Path) -> Result<(), String> {
 /// The Sky DEPENDENCY modules in `db` (`[dependencies]` packages, path or
 /// registry): every loaded module that is neither one of the project's own
 /// (`check_ids`) nor in the reserved stdlib namespaces.
+/// The modules whose record and union shapes the codec resolver may name: the
+/// Sky dependency packages, and every stdlib module a project module imports.
+/// A stdlib record alias (`Std.Auth.Passkey.Challenge`) in a Msg then crosses
+/// the wire with an auto-derived codec, as a dependency's record does. Before
+/// v0.34.0 the stdlib was left out, so its records reached the resolver as an
+/// anonymous row and the split refused them ("no codec for an anonymous
+/// record").
+fn shape_modules(db: &SkyDatabase, check_ids: &[ModuleId]) -> Vec<ModuleId> {
+    let mut out = dependency_modules(db, check_ids);
+    let mut seen: HashSet<ModuleId> = out.iter().copied().collect();
+    for m in check_ids {
+        let p = db.module_parse(*m);
+        for imp in collect_imports(&p.tree(), &p.syntax().text().to_string()) {
+            if !hir::is_reserved_sky_namespace(&imp.module_path) {
+                continue;
+            }
+            if let Some(id) = db.module_by_name(&imp.module_path) {
+                if seen.insert(id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn dependency_modules(db: &SkyDatabase, check_ids: &[ModuleId]) -> Vec<ModuleId> {
     let own: HashSet<ModuleId> = check_ids.iter().copied().collect();
     db.module_ids()
@@ -8877,6 +8912,15 @@ fn build_project_shapes(
         .chain(deps.iter().map(|m| (m, true)))
     {
         let mname = db.module_name(mid).to_string();
+        // A stdlib module (shape_modules) adds its types under their
+        // qualified keys only: its bare names and constructor names never
+        // make a project's own bare name or constructor ambiguous.
+        let stdlib = hir::is_reserved_sky_namespace(&mname);
+        let add_bare = |by_bare: &mut HashMap<String, Vec<String>>, name: String, key: String| {
+            if !stdlib || !by_bare.contains_key(&name) {
+                by_bare.entry(name).or_default().push(key);
+            }
+        };
         if external {
             external_modules.insert(mname.clone());
         } else {
@@ -8895,7 +8939,7 @@ fn build_project_shapes(
                         continue; // not a record alias (e.g. `type alias Id = Int`)
                     };
                     let key = ty::nominal::qualify(&mname, &name);
-                    by_bare.entry(name).or_default().push(key.clone());
+                    add_bare(&mut by_bare, name, key.clone());
                     if external {
                         external_keys.insert(key.clone());
                     }
@@ -8921,7 +8965,9 @@ fn build_project_shapes(
                                 .filter_map(syntax::ast::Type::cast)
                                 .map(|t| t.syntax().text().to_string().trim().to_string())
                                 .collect();
-                            ctor_args_raw.push((cn.clone(), mname.clone(), arg_texts));
+                            if !stdlib {
+                                ctor_args_raw.push((cn.clone(), mname.clone(), arg_texts));
+                            }
                             let nullary = v
                                 .syntax()
                                 .children()
@@ -8932,7 +8978,7 @@ fn build_project_shapes(
                         })
                         .collect();
                     let key = ty::nominal::qualify(&mname, &name);
-                    by_bare.entry(name).or_default().push(key.clone());
+                    add_bare(&mut by_bare, name, key.clone());
                     if external {
                         external_keys.insert(key.clone());
                     }
@@ -16168,7 +16214,7 @@ fn unwireable_continuations(
     let shapes = build_project_shapes(
         db,
         check_ids,
-        &dependency_modules(db, check_ids),
+        &shape_modules(db, check_ids),
         db.module_name(first),
     );
     let mut resolver = CodecResolver::new(&registry, &shapes);
@@ -18411,7 +18457,7 @@ fn early_promotions(
     let shapes = build_project_shapes(
         db,
         check_ids,
-        &dependency_modules(db, check_ids),
+        &shape_modules(db, check_ids),
         db.module_name(entry),
     );
     let session: Vec<String> = session_field_names(

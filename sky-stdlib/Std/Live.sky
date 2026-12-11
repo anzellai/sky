@@ -75,6 +75,8 @@ module Std.Live exposing
     , withCsp
     , withFrameAncestors
     , withConsoleEmbedOrigin
+    , withConsoleOidc
+    , withConsoleOperators
     , withSession
     , withSessionState
     , withPublicRpc
@@ -637,6 +639,22 @@ withFrameAncestors origins cfg =
 withConsoleEmbedOrigin : String -> AppConfig model msg -> AppConfig model msg
 withConsoleEmbedOrigin origin cfg =
     withSecuritySetting_ "consoleEmbedOrigin" origin cfg
+
+
+-- | Sign in to the Sky Console through OpenID Connect
+-- (`App.withConsoleOidc`).
+withConsoleOidc : { issuer : String, clientId : String } -> AppConfig model msg -> AppConfig model msg
+withConsoleOidc oidc cfg =
+    withSecuritySetting_
+        "consoleOidc"
+        (oidc.issuer ++ "\n" ++ oidc.clientId)
+        cfg
+
+
+-- | The console's operators under OIDC (`App.withConsoleOperators`).
+withConsoleOperators : List String -> AppConfig model msg -> AppConfig model msg
+withConsoleOperators subjects cfg =
+    withSecuritySetting_ "consoleOperators" (String.join "\n" subjects) cfg
 
 
 -- | The model field that holds the signed-in session (`App.withSession`).

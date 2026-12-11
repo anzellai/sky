@@ -1819,6 +1819,14 @@ jobs:
           (cd "$GITHUB_WORKSPACE/tools/sky-ffi-inspect" && CGO_ENABLED=0 go test ./... -count=1)
           (cd "$GITHUB_WORKSPACE/tools/skyliveload" && CGO_ENABLED=0 go test ./... -count=1)
           (cd "$GITHUB_WORKSPACE/tools/cldr-gen" && CGO_ENABLED=0 go test ./... -count=1)
+      # Std.Auth.Passkey is built only with the sky_passkey tag (a program
+      # that calls no Passkey kernel links no go-webauthn), so its tests run
+      # with the tag here.
+      - name: rt passkey tests (sky_passkey)
+        working-directory: runtime-go
+        env:
+          SKY_LIVE_TESTS: skip
+        run: CGO_ENABLED=1 go test -race -tags sky_passkey ./rt -run 'Passkey|WebAuthn' -count=1
       # Std.I18n with every CLDR locale compiled in (sky_cldr_all), under the
       # race detector, with the js/wasm parity test (node is set up above).
       - name: rt/i18n with every CLDR locale
@@ -2098,6 +2106,11 @@ jobs:
       - name: Widget islands e2e (Sky.Live + Sky.Spa, strict CSP)
         timeout-minutes: 5
         run: scripts/islands-e2e.sh
+      - name: Second factors e2e (TOTP + passkey, Sky.Live + Sky.Spa, strict CSP)
+        timeout-minutes: 8
+        # Std.Auth.Totp with codes from the shown secret and Std.Auth.Passkey
+        # with a virtual WebAuthn authenticator (#411).
+        run: scripts/mfa-e2e.sh
       - name: Upload failure evidence (diffs, server logs, build logs)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

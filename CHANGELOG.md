@@ -20,6 +20,23 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### ⚠ Breaking changes
 
+- **The Sky Console's token sign-in needs a second factor in production
+  (#412).** With `SKY_CONSOLE_AUTH=token` and a production `ENV`, the console
+  asks for a 6-digit code from an authenticator app after the token, for the
+  base32 secret `SKY_CONSOLE_TOTP_SECRET`. Without that secret it refuses
+  every token sign-in, and the page names the fix:
+  `SKY_CONSOLE_TOTP_SECRET=$(head -c 20 /dev/urandom | base32)`, added to an
+  authenticator app. Or sign in through your identity provider with
+  `App.withConsoleOidc`. A console session now ends after 15 minutes with no
+  activity, and every console cookie from before the upgrade signs in once
+  again (the cookie now carries the role). An `App.withConsoleAuth` identity
+  is read-only unless its claims say `role` = `operator`; only the new
+  operator actions need that role. See `docs/migration/v0.34.md`.
+- **New names that two `exposing (..)` imports can share (#412).**
+  `withConsoleOidc` and `withConsoleOperators` are in `Std.App`, `Std.Live`
+  and `Sky.Http.Server`. A program that exposes two of them with `(..)` and
+  uses the bare name gets `[E1012]`: write `App.withConsoleOidc`.
+
 - **Verified TLS to a remote PostgreSQL or Redis in production (#415).** A
   new policy, `Sky.Config.withDatabaseTls` / `Sky.Config.withRedisTls`
   (`TlsInProduction` by default, `TlsAlways`, `TlsNotRequired`), covers every
@@ -34,8 +51,75 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   may only make the policy stricter. Tests run a real TLS PostgreSQL and a TLS
   Redis with a throwaway CA. See `docs/migration/v0.34.md`.
 
+### Added
+
+- **`Std.Audit`: typed, tamper-evident audit events (#410).** An event has
+  an actor, an action, a target, an outcome (`Success`, `Failure`,
+  `Denied`), a source, a request id and detail, and the runtime sets its
+  time. `Audit.record log event` writes it to every sink of the log:
+  `Audit.store db` (the hash-chained table `sky_audit_events`, SQLite or
+  PostgreSQL, one chain across replicas) and `Audit.jsonLines path` (synced
+  before it counts). Each sink is a hash chain (HMAC-SHA256 with
+  `Audit.withKey`), and `Audit.verify sink` returns `Intact count head` or
+  `Broken seq reason`. Events are never sampled and never dropped: a full
+  queue fails the record, and so the action, after `FailAfter ms` (default
+  2000) or waits (`Wait`), per action (`Audit.withPressure "payment.*"`).
+  Std.Auth (sign-in, the new `Auth.signOut`, register, role and account
+  changes) and the Sky Console (sign-in, sign-out) write events too, to the
+  log `Audit.install` names. Tests: a changed, removed or reordered event is
+  found on SQLite, PostgreSQL and in a file; a load test with 32 writers
+  against a slow sink and a queue of 4 loses no event. See
+  `docs/security/audit-log.md`.
+
+- **`Std.Auth.Totp` and `Std.Auth.Passkey`: second factors (#411).**
+  `Std.Auth.Totp` is an authenticator-app factor (RFC 6238, HMAC-SHA-1, 6
+  digits, 30 s): `enrol` gives the secret and the `otpauth://` URI, `confirm`
+  turns it on and returns ten single-use recovery codes (stored as SHA-256
+  hashes), `verify` checks a code with a window of one step either side and
+  refuses a code used before. The secret is sealed with XChaCha20-Poly1305.
+  `Std.Auth.Passkey` (experimental) is WebAuthn on go-webauthn
+  (BSD-3-Clause): registration and sign-in, with or without a user name; the
+  browser half is the widget island `"sky-passkey"` from `/_sky/passkey.js`,
+  on Sky.Live and Sky.Spa under the strict CSP. Five failed tries per user
+  in 15 minutes refuse with `"auth"` / `"TooManyAttempts"`, and every factor
+  change and use writes a `Std.Audit` event. Tests: the RFC 6238 and RFC 4226
+  vectors, a software authenticator in Go, and `scripts/mfa-e2e.sh`, which
+  signs in with each factor in Chromium (a virtual authenticator) on both
+  targets. Only a program that calls a `Passkey` function links
+  `github.com/go-webauthn/webauthn` and its dependencies (the build sets the
+  Go tag `sky_passkey` for it); every other binary carries none of it.
+
+- **Sky Console: OpenID Connect sign-in, roles, an audit line per action,
+  idle timeout (#412).** `App.withConsoleOidc { issuer, clientId }` (or
+  `SKY_CONSOLE_AUTH=oidc` with `SKY_CONSOLE_OIDC_ISSUER` /
+  `SKY_CONSOLE_OIDC_CLIENT_ID`) signs people in through any OpenID Connect
+  provider: the code flow with PKCE (S256), state and nonce in a one-use
+  signed cookie, and the ID token's signature (JWKS, asymmetric algorithms
+  only), issuer, audience, `azp`, expiry and nonce checked. Roles:
+  `operator` or `read-only` (`App.withConsoleOperators` for OIDC,
+  `role = "operator"` in an `App.withConsoleAuth` identity), checked on
+  every operator action (the new Actions page: end every console session,
+  cancel a training run). Every console action writes a `Std.Audit` event:
+  sign-in, sign-out, every page view, every Msg a person sends, every API
+  read and every operator action, allowed or denied. A session idle for 15
+  minutes ends (`SKY_CONSOLE_IDLE_TIMEOUT` may only shorten it). Tests: an
+  in-process OIDC provider (the happy path and eleven refusals), a read-only
+  identity cannot run an operator action, and every action writes an event.
+
 ### Fixed
 
+- **A stdlib record alias crosses the Sky.Spa wire in a Msg.** A Msg that
+  carried a record declared in the stdlib (`Std.Auth.Passkey.Challenge`, a
+  server task's result; `Std.Auth.Passkey.Answer`, an island event) failed
+  the `web:app` build with "no codec for an anonymous record": the split's
+  shape table held only project and dependency records. It now holds the
+  records and unions of every stdlib module the project imports (a project
+  type of the same name or shape still wins), names them by their module in
+  `Shared` and derives their codecs.
+- **A Sky.Spa client builds again (#415).** `runtime-go/rt/data_tls.go` had no
+  build constraint and called a server-only function, so every `web:app`
+  wasm client failed with `undefined: detectDriver`. It is now built for the
+  server only.
 - **`sky lsp` picks up a library's changed exports without a restart
   (#206).** The LSP read the project's modules, `.skydeps/` packages and local
   path dependencies once. It now compares them with the disk once a second

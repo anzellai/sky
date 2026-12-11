@@ -216,6 +216,9 @@ pub const SURFACE: Axis = Axis::new(
         "deadline",
         "breaker",
         "i18n",
+        "audit",
+        "totp",
+        "passkey",
     ],
 );
 

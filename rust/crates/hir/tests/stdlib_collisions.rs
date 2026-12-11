@@ -65,6 +65,11 @@ const EXPECTED_COLLISIONS: &[&str] = &[
     "value withSessionState",
     "value withTrustedProxies",
     "value withTrustedProxyHops",
+    // v0.34.0 (#412): App.withConsoleOidc / withConsoleOperators beside
+    // their Std.Live and Sky.Http.Server twins, like the builders above.
+    // Write `App.withConsoleOidc`. Breaking line in the v0.34.0 CHANGELOG.
+    "value withConsoleOidc",
+    "value withConsoleOperators",
     // v0.33.0: Std.Auth.withIterations (the Argon2id time cost, P3), beside
     // Std.Ui.Animation.withIterations. A program that exposes both modules
     // with `(..)` and uses the bare name gets `[E1012]`: write
@@ -208,6 +213,26 @@ const EXPECTED_COLLISIONS: &[&str] = &[
 /// qualifies it. Listed so the set is reviewed, and so a rename that would
 /// avoid a clash is considered before the release rather than after.
 const EXPECTED_NEW_MODULE_OVERLAPS: &[&str] = &[
+    // v0.34.0: Std.Audit (#410), Std.Auth.Totp and Std.Auth.Passkey (#411).
+    // New modules, read qualified (`Audit.record`, `Totp.verify`,
+    // `Passkey.remove`). The audit words (`event`, `record`, `Outcome`,
+    // `Denied`, `Sink`, `config`) are the ones Analytics, Trace and the AI
+    // policy use for their own events; `verify`, `remove`, `create`, `code`
+    // and `Sha256` say what they do.
+    "ctor Denied",
+    "ctor Sha256",
+    "type Algorithm",
+    "type Config",
+    "type Outcome",
+    "type Sink",
+    "value Event",
+    "value config",
+    "value create",
+    "value event",
+    "value record",
+    "value remove",
+    "value verify",
+    "value withWindow",
     // #374: Std.Session. `Session.update f st` is named like `Sync.update`
     // and the Store / Table updates (it changes the value it holds), and
     // `Session.withMaxBytes` like `Cache.withMaxBytes`. A new module: a

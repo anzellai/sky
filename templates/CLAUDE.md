@@ -180,6 +180,13 @@ text. Since v0.33.0 the stdlib takes every password and token as a `Secret`
 `Auth.login db form.email (Secret.fromString form.password)` in the server arm.
 Hash passwords with `Std.Auth`, store a session token as its SHA-256, and seal
 other stored secrets with `Crypto.xchachaSeal`. Keep personal data out of logs.
+Record who did what with `Std.Audit` (`Audit.record log event` before the
+action counts as done), not with logs: an audit event is never sampled or
+dropped, and each sink is a hash chain that `Audit.verify` checks. Call
+`Audit.install log` once so Std.Auth sign-ins and the Sky Console write to it.
+For a second factor after the password, use `Std.Auth.Totp` (an
+authenticator app) or `Std.Auth.Passkey` (WebAuthn): never write your own
+one-time codes.
 
 For data from outside, use the safe path: `Http.publicOnly` (or
 `App.withPublicEgress` for every request) for a URL a user gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML

@@ -1,0 +1,384 @@
+-- | Std.Audit — typed, tamper-evident audit events.
+--
+-- An audit event says who did what, to what, with what outcome, from where
+-- and in which request. The runtime sets the time. Telemetry is sampled and
+-- redacted, so it is not an audit trail: these events are never sampled and
+-- never dropped (PCI DSS 10.2, SOC 2 CC7.2).
+--
+--     auditLog : Task Error Audit.Log
+--     auditLog =
+--         Audit.config (Audit.store db)
+--             |> Audit.withSink (Audit.jsonLines "/var/log/app/audit.jsonl")
+--             |> Audit.open
+--
+--     Audit.event user.email "invoice.void" ("invoice:" ++ id) Audit.Success
+--         |> Audit.withSource (Server.clientIp req)
+--         |> Audit.record log
+--
+-- The chain. Each sink keeps a hash chain: every event holds the SHA-256
+-- hash of the event before it, and its own hash covers its fields, its
+-- sequence number and that link. A changed, removed, reordered or inserted
+-- event breaks the chain, and `verify` names the first event that does not
+-- check. With `withKey` the hash is an HMAC-SHA256 under your key, so a
+-- person who can rewrite the table but does not hold the key cannot make a
+-- new chain that checks. Keep the head hash `verify` returns somewhere else
+-- (a ticket, another system) to show that events were not cut from the end.
+--
+-- Sinks. `store db` appends to the table `sky_audit_events` (SQLite or
+-- PostgreSQL; several replicas share one chain). `jsonLines path` appends
+-- one JSON object per line and syncs the file before the event counts as
+-- written; one process writes one file.
+--
+-- Back-pressure. `record` returns only when every sink of the log has
+-- written the event. A log has a bounded queue (1024 events by default).
+-- When the queue is full, the action's `Pressure` decides: `FailAfter ms`
+-- waits at most that long for room and then fails the record, and so the
+-- action, with the domain failure `"audit"` / `"Backpressure"`
+-- (`isBackpressure`); `Wait` waits for room without a bound. The default is
+-- `FailAfter 2000`. A sink that fails to write fails the record with
+-- `"audit"` / `"SinkFailed"`. So an action never goes ahead without its
+-- event.
+--
+-- The runtime's own events. `install log` sends the events the runtime
+-- writes itself to your log: Std.Auth sign-in, sign-out, registration, role
+-- and account changes and every second-factor change, and every Sky Console
+-- action. Without `install`, Std.Auth writes to `sky_audit_events` in the
+-- database it was given, and the console to the JSON Lines file
+-- `.sky/audit/audit.jsonl` (`SKY_AUDIT_PATH` names another file).
+--
+-- It runs on the server: a Sky.Spa client calls it through the backend.
+-- @stability stable
+module Std.Audit exposing
+    ( Event
+    , Outcome(..)
+    , event
+    , withSource
+    , withRequestId
+    , withDetail
+    , Sink
+    , store
+    , jsonLines
+    , withKey
+    , Pressure(..)
+    , Config
+    , config
+    , withSink
+    , withQueue
+    , withPressure
+    , withDefaultPressure
+    , Log
+    , open
+    , record
+    , install
+    , Verification(..)
+    , verify
+    , isBackpressure
+    )
+
+import Sky.Ffi as Ffi
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.List as List
+import Sky.Core.Maybe as Maybe exposing (Maybe(..))
+import Sky.Core.Secret exposing (Secret)
+import Sky.Core.Task as Task
+
+-- | How an action ended. `Denied` is a refusal by a rule (a role, a
+-- limit); `Failure` is an action that was allowed and did not complete.
+type Outcome
+    = Success
+    | Failure
+    | Denied
+
+-- | One audit event. `actor` and `action` must not be empty. `source` is
+-- where the request came from (a client address, a job name). `requestId`
+-- empty means the id of the request the record runs in, when there is one.
+-- `detail` is extra text; one entry per key (the last one wins). The time is
+-- set by the runtime when the event is recorded.
+type alias Event =
+    { actor : String
+    , action : String
+    , target : String
+    , outcome : Outcome
+    , source : String
+    , requestId : String
+    , detail : List ( String, String )
+    }
+
+
+-- | `event actor action target outcome` — an event with no source, no
+-- request id and no detail.
+--
+--     Audit.event "ada@example.com" "invoice.void" "invoice:42" Audit.Success
+event : String -> String -> String -> Outcome -> Event
+event actor action target outcome =
+    { actor = actor
+    , action = action
+    , target = target
+    , outcome = outcome
+    , source = ""
+    , requestId = ""
+    , detail = []
+    }
+
+
+-- | Where the request came from, for example `Server.clientIp req`.
+withSource : String -> Event -> Event
+withSource source e =
+    { e | source = source }
+
+
+-- | The id of the request the action belongs to.
+withRequestId : String -> Event -> Event
+withRequestId requestId e =
+    { e | requestId = requestId }
+
+
+-- | One more detail entry, for example `withDetail "reason" "duplicate"`.
+-- A later entry with the same key wins.
+withDetail : String -> String -> Event -> Event
+withDetail key value e =
+    { e | detail = e.detail ++ [ ( key, value ) ] }
+
+-- | Where events are written. Build one with `store` or `jsonLines`.
+type Sink
+    = StoreSink Db (Maybe Secret)
+    | FileSink String (Maybe Secret)
+
+
+-- | The hash-chained table `sky_audit_events` in a database (created on
+-- first use).
+store : Db -> Sink
+store db =
+    StoreSink db Nothing
+
+
+-- | A JSON Lines file (created with mode 0600, directories with 0700).
+jsonLines : String -> Sink
+jsonLines path =
+    FileSink path Nothing
+
+
+-- | Chain with HMAC-SHA256 under this key (32 bytes or more) instead of
+-- SHA-256. `verify` then needs the same key.
+withKey : Secret -> Sink -> Sink
+withKey key sink =
+    case sink of
+
+        StoreSink db _ ->
+            StoreSink db (Just key)
+
+        FileSink path _ ->
+            FileSink path (Just key)
+
+-- | What `record` does when the log's queue is full: `FailAfter ms` waits
+-- at most `ms` milliseconds for room, then fails; `Wait` waits for room
+-- without a bound. Neither drops the event.
+type Pressure
+    = FailAfter Int
+    | Wait
+
+-- | The settings of a log. Build them with `config` and the `with*`
+-- helpers, then `open`.
+type Config
+    = Config { sinks : List Sink, queue : Int, pressures : List ( String, Pressure ) }
+
+
+-- | A log that writes to one sink, with a queue of 1024 events and
+-- `FailAfter 2000` for every action.
+config : Sink -> Config
+config sink =
+    Config { sinks = [ sink ], queue = 1024, pressures = [] }
+
+
+-- | Write every event to this sink as well. A record waits for every sink.
+withSink : Sink -> Config -> Config
+withSink sink cfg =
+    case cfg of
+
+        Config c ->
+            Config { c | sinks = c.sinks ++ [ sink ] }
+
+
+-- | The number of events that may wait for the writer (1 to 1048576).
+withQueue : Int -> Config -> Config
+withQueue n cfg =
+    case cfg of
+
+        Config c ->
+            Config { c | queue = n }
+
+
+-- | The `Pressure` for one action (`"invoice.void"`) or for every action
+-- that starts with a prefix (`"auth.*"`). An exact name wins over a prefix,
+-- and a longer prefix over a shorter one.
+withPressure : String -> Pressure -> Config -> Config
+withPressure action pressure cfg =
+    case cfg of
+
+        Config c ->
+            Config { c | pressures = c.pressures ++ [ ( action, pressure ) ] }
+
+
+-- | The `Pressure` for every action that `withPressure` does not name.
+withDefaultPressure : Pressure -> Config -> Config
+withDefaultPressure pressure cfg =
+    withPressure "*" pressure cfg
+
+-- | A running log. Opaque. Open it once, at the top level, and share it.
+type Log
+    = Log__Internal Int
+
+
+newLog : Int -> Task Error Log
+newLog =
+    Ffi.kernel "Audit_newLog"
+
+
+addStore : Log -> Db -> Maybe Secret -> Task Error Log
+addStore =
+    Ffi.kernel "Audit_addStore"
+
+
+addFile : Log -> String -> Maybe Secret -> Task Error Log
+addFile =
+    Ffi.kernel "Audit_addFile"
+
+
+setPressure : Log -> String -> Bool -> Int -> Task Error Log
+setPressure =
+    Ffi.kernel "Audit_setPressure"
+
+
+addSinks : List Sink -> Log -> Task Error Log
+addSinks sinks log =
+    case sinks of
+
+        [] ->
+            Task.succeed log
+
+        sink :: rest ->
+            let
+                added =
+                    case sink of
+
+                        StoreSink db key ->
+                            addStore log db key
+
+                        FileSink path key ->
+                            addFile log path key
+            in
+                added |> Task.andThen (addSinks rest)
+
+
+addPressures : List ( String, Pressure ) -> Log -> Task Error Log
+addPressures pressures log =
+    case pressures of
+
+        [] ->
+            Task.succeed log
+
+        ( action, pressure ) :: rest ->
+            let
+                set =
+                    case pressure of
+
+                        FailAfter ms ->
+                            setPressure log action False ms
+
+                        Wait ->
+                            setPressure log action True 0
+            in
+                set |> Task.andThen (addPressures rest)
+
+
+-- | Open a log: check the settings, create the table or the file, and read
+-- the head of each chain. Fails with `InvalidInput` for a bad setting (a
+-- key shorter than 32 bytes, a pattern that is not an action, `prefix.*` or
+-- `*`) and `"audit"` / `"SinkFailed"` when a sink cannot open.
+open : Config -> Task Error Log
+open cfg =
+    case cfg of
+
+        Config c ->
+            newLog c.queue |> Task.andThen (addSinks c.sinks)
+                |> Task.andThen (addPressures c.pressures)
+
+
+recordRaw : Log -> String -> String -> String -> Int -> String -> String -> List ( String, String ) -> Task Error ()
+recordRaw =
+    Ffi.kernel "Audit_record"
+
+
+outcomeTag : Outcome -> Int
+outcomeTag outcome =
+    case outcome of
+
+        Success ->
+            0
+
+        Failure ->
+            1
+
+        Denied ->
+            2
+
+
+-- | Write one event to every sink of the log, and succeed when all of them
+-- have it. Run it before you report the action as done: when it fails, the
+-- action must not go ahead.
+record : Log -> Event -> Task Error ()
+record log e =
+    recordRaw
+        log
+        e.actor
+        e.action
+        e.target
+        (outcomeTag e.outcome)
+        e.source
+        e.requestId
+        e.detail
+
+
+-- | Send the events the runtime writes itself (Std.Auth, the Sky Console)
+-- to this log.
+install : Log -> Task Error ()
+install =
+    Ffi.kernel "Audit_install"
+
+-- | The result of `verify`: `Intact count head` (the number of events and
+-- the hash of the last one), or `Broken seq reason` (the first event that
+-- does not check, and why).
+type Verification
+    = Intact Int String
+    | Broken Int String
+
+
+verifyStore : Db -> Maybe Secret -> Task Error Verification
+verifyStore =
+    Ffi.kernel "Audit_verifyStore"
+
+
+verifyFile : String -> Maybe Secret -> Task Error Verification
+verifyFile =
+    Ffi.kernel "Audit_verifyFile"
+
+
+-- | Check a sink's whole chain, from the first event to the last.
+verify : Sink -> Task Error Verification
+verify sink =
+    case sink of
+
+        StoreSink db key ->
+            verifyStore db key
+
+        FileSink path key ->
+            verifyFile path key
+
+
+-- | Is this the error `record` returns when the queue stayed full?
+isBackpressure : Error -> Bool
+isBackpressure e =
+    Error.domain e == Just "audit"
+        && (Error.failureOf e |> Maybe.map Error.failureCode)
+               == Just "Backpressure"

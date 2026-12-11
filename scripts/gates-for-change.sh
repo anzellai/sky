@@ -117,6 +117,7 @@ web_e2e() {
     add 60 "e2e: Sky.Live client" "scripts/live-client-e2e.sh"
     add 60 "e2e: Sky.Spa + Sky.Live DOM identity" "scripts/spa-vdom-identity-e2e.sh"
     add 60 "e2e: widget islands (Sky.Live + Sky.Spa)" "scripts/islands-e2e.sh"
+    add 60 "e2e: second factors, TOTP + passkey (Sky.Live + Sky.Spa)" "scripts/mfa-e2e.sh"
     add 60 "e2e: Sky.Live without cookies (header sessions)" "scripts/header-session-e2e.sh"
     add 60 "e2e: Std.Ui canvas, text wrapping + terminal (Sky.Live + Sky.Spa)" "scripts/ui-canvas-terminal-e2e.sh"
 }
@@ -224,6 +225,12 @@ while IFS= read -r f; do
         rust/Cargo.toml | rust/Cargo.lock | rust/rust-toolchain.toml)
             add 20 "cargo test --workspace" "(cd rust && cargo test --workspace)"
             needs_compiler ;;
+        runtime-go/rt/auth_passkey* | runtime-go/rt/passkey_*)
+            add 20 "go test -tags sky_passkey (Std.Auth.Passkey)" \
+                "(cd runtime-go && go test -count=1 -tags sky_passkey -run 'Passkey|WebAuthn' ./rt)"
+            add 20 "go test ./rt/... (-p 1)" "(cd runtime-go && go test -p 1 -count=1 ./rt/...)"
+            needs_compiler
+            web_e2e ;;
         runtime-go/rt/i18n/* | runtime-go/rt/i18n_* | runtime-go/rt/codec_i18n*)
             # Std.I18n: every CLDR locale (sky_cldr_all), the js/wasm parity
             # test, the race detector; then the runtime as a whole.
