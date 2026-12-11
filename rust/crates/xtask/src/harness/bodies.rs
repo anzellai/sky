@@ -4163,7 +4163,11 @@ pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
 /// kernels that take one since v0.33.0 (`Auth.hashPassword`,
 /// `verifyPassword`, `passwordStrength`, `hashArgon2id`, and the other
 /// Secret-keyed kernels) are called again; 168 kernels, 336 cases, 64 twins.
-pub const KERNEL_SHAPE_EXPECTED: u64 = 400;
+/// 415 since 2026-12-11, measured by the gate (169 kernels, 338 cases, 77
+/// twins): `Std.Auth.Totp.codeRaw` (#411) is a pure kernel the gate calls (+2
+/// cases), and the typed runtime entry points of #230 (d55a1a367) add 13
+/// typed twins.
+pub const KERNEL_SHAPE_EXPECTED: u64 = 415;
 
 /// Every stdlib kernel returns what its annotation says.
 pub fn kernel_shape(ctx: &GateCtx) -> GateOutcome {
@@ -4231,7 +4235,11 @@ pub fn config_matrix(ctx: &GateCtx) -> GateOutcome {
 /// `withTelemetryClientIp` add two migration-covered suffixes
 /// (`TELEMETRY_URL`, `TELEMETRY_CLIENT_IP`), +3 each: 12 suffixes + 6
 /// literals covered, 12 builder labels matched, 18 legacy keys classified.
-pub const CONFIG_MIGRATION_EXPECTED: u64 = 60;
+/// **66 since 2026-12-11** (measured by the gate): the #415 TLS builders
+/// `Sky.Config.withDatabaseTls` and `withRedisTls` add two migration-covered
+/// suffixes (`DB_TLS`, `REDIS_TLS`), +3 each: 14 suffixes + 6 literals
+/// covered, 14 builder labels matched, 18 legacy keys classified.
+pub const CONFIG_MIGRATION_EXPECTED: u64 = 66;
 
 /// `xtask config-migration`, run in-process. In-process for the same reason
 /// `config_surface` is: it recomputes the cross-language coverage from THIS
