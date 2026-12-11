@@ -71,6 +71,19 @@ env:
   # truth: `ci-green` reads these, nothing hard-codes a number.
   T1_CEILING_SECONDS: '900'
   T1_GRACE_PERCENT: '10'
+  # Ceiling for a Linux job whose Go cache restore was NOT an exact key hit
+  # (the job's `go-cache` output is `cold:<key>`). Only main saves a cache, so
+  # a branch that changes runtime-go/go.mod, go.sum or the Go version restores
+  # an older entry by prefix and recompiles every Go package. That run can
+  # never meet the warm ceiling, and main can never warm the key, because a
+  # merge needs ci-green first: every Go security bump deadlocked. Measured:
+  # rust-ci run 48829974710 (Go 1.27.4 -> 1.27.5) took 1159 s on `test-sky`,
+  # against 881 s for the slowest Linux job on main (run 48492582069). 1200 s
+  # plus the same 10 % grace is 1320 s, 14 % over that cold figure. Cold jobs
+  # are named in a ::warning:: on every run; a WARM job is still held to
+  # T1_CEILING_SECONDS. Raise this only from a new measured cold run, with its
+  # run id here; `workflows_parse` pins the value.
+  T1_COLD_CEILING_SECONDS: '1200'
   # macOS jobs are budgeted SEPARATELY from the Linux T1 latency tier — GitHub's
   # macOS runners vary 2-3x for identical work (a determinism shard measured
   # 690s and 1534s in the SAME run), which is runner availability, not test
@@ -238,6 +251,10 @@ jobs:
   # ── Every other crate's tests + clippy + doctests ───────────────────────────
   test-rest:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     # Not separately measured. Reasoned: clippy --all-targets (~6 min debug) +
     # workspace-minus-ty tests incl. `project`'s real `go build` integration
     # tests (~10 min) + doctests (~2 min) ≈ 20 min. 1.5x = 30.
@@ -345,6 +362,10 @@ jobs:
   # the workspace doctests stay in test-rest, so nothing runs twice.
   test-rest-2:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -360,6 +381,7 @@ jobs:
           go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
+        id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -426,6 +448,10 @@ jobs:
   # SETUP_INDEPENDENT_JOBS.
   test-sky:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -480,6 +506,10 @@ jobs:
 
   test-sky-2:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -530,6 +560,10 @@ jobs:
 
   test-sky-3:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -585,6 +619,10 @@ jobs:
   # SETUP_INDEPENDENT_JOBS + ci-green `needs` below, exactly like the other three.
   test-sky-4:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -645,6 +683,10 @@ jobs:
   # change. Registered in SETUP_INDEPENDENT_JOBS + ci-green `needs` below.
   test-sky-5:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -696,6 +738,10 @@ jobs:
   # test-sky shard 6/12 (see test-sky-5 for why the shard count grew).
   test-sky-6:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -747,6 +793,10 @@ jobs:
   # test-sky shard 7/12 (see test-sky-5 for why the shard count grew).
   test-sky-7:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -805,6 +855,10 @@ jobs:
   # Registered in SETUP_INDEPENDENT_JOBS + ci-green `needs` below.
   test-sky-8:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -856,6 +910,10 @@ jobs:
   # test-sky shard 9/12 (see test-sky-10 for why the shard count grew to twelve).
   test-sky-9:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -908,6 +966,10 @@ jobs:
   # 996s against the T1 ceiling of 990s.
   test-sky-10:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -960,6 +1022,10 @@ jobs:
   # 996s against the T1 ceiling of 990s.
   test-sky-11:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -1012,6 +1078,10 @@ jobs:
   # 996s against the T1 ceiling of 990s.
   test-sky-12:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -1159,6 +1229,10 @@ jobs:
   # ── Codegen emit + go build + runtime (needs Go; cached) ────────────────────
   codegen-build:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     # Now: workspace build + coerce-floor + the console drift check (run
     # 36615007321: 129 s + 131 s + 49 s of 630 s, the rest was the rt tests that
     # moved to `runtime-rt`). The 45 min bound is kept only as a runaway
@@ -1257,6 +1331,10 @@ jobs:
   # (`go test -race ./rt/...` in its gate jobs).
   runtime-rt:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     # ~320 s measured as a step (plus checkout + cache restore). 1.5x ≈ 9;
     # 15 leaves room for a Go-cache-cold run.
     timeout-minutes: 15
@@ -1347,6 +1425,10 @@ jobs:
     # It is listed in `SETUP_INDEPENDENT_JOBS` so the budget assertion accounts
     # for it correctly.
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     # SHARD 0 of 3. The whole corpus was ~76s workspace build + ~59s cache restore
     # + ~544s build-run + the four runtime gates (~90s WARM) ≈ 13 min — the slowest
     # setup-independent job, and the one whose per-example `go build` variance kept
@@ -1435,6 +1517,10 @@ jobs:
   # space) — the same reason repro/repro-2 + macos-determinism/-2 are separate.
   build-corpus-2:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     # 18, matching build-corpus: a shard is ~600-730s (the fixed costs do not
     # shard), and 12 killed a 729s run.
     # Measured 2026-12-03 over 15 runs: median 11.3, max 15.8 min. 22 keeps 1.4x the max.
@@ -1492,6 +1578,10 @@ jobs:
   # `matrix` leg, for the SETUP_INDEPENDENT_JOBS exact-match reason above.
   build-corpus-3:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 18
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -1572,6 +1662,10 @@ jobs:
   # they execute exactly once.
   erasure-fuzz:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     # ~90s workspace build + ~60s cache restore + HALF the case sweep + the two
     # std_app render gates (~80s). ~1.5x margin like the corpus jobs.
     timeout-minutes: 20
@@ -1626,6 +1720,10 @@ jobs:
   # a space. Does NOT re-run the two std_app render gates (shard 0 owns them).
   erasure-fuzz-2:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 20
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -1678,6 +1776,10 @@ jobs:
   # push, and `ci-green` requires this job like any other.
   behaviour-docs:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     # ~81s workspace build + ~167s conformance (incl. the release sky build) +
     # ~48s doc-examples + ~3 min for the release-mode deep-expression tests
     # (the 12,000-field LSP codec alone is ~45 s) ≈ 8 min. 1.5x = 12, rounded
@@ -1802,6 +1904,10 @@ jobs:
   # `coverage-ledger --check` step below.
   config-gates:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     # Measured (run 47022223633, after a Go dependency bump): ~35s setup +
     # ~150s release `sky` + ~105s config-surface + ~105s config-matrix + over
     # 330s for cli-verbs, analytics, roundtrip, shared-world (~95s alone) and
@@ -1886,6 +1992,10 @@ jobs:
   # ceiling of 990s. Split, each job sits well under it.
   config-gates-2:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 20
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -1901,6 +2011,7 @@ jobs:
           go-version-file: runtime-go/go.mod
           cache: false
       - name: Cache Go build + module cache
+        id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -3005,6 +3116,10 @@ jobs:
   # cached run is under 10 s; ×1.5 and the build ≈ 25 min.
   ai-local-live:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 25
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -3019,6 +3134,7 @@ jobs:
           go-version-file: runtime-go/go.mod
           cache: false
       - name: Restore the Go build + module cache (saved on main only)
+        id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -3078,6 +3194,10 @@ jobs:
   # from the sliced runs (rust/.config/nextest.toml).
   ai-train-live:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -3095,6 +3215,7 @@ jobs:
           go-version-file: runtime-go/go.mod
           cache: false
       - name: Restore the Go build + module cache (saved on main only)
+        id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -3231,6 +3352,10 @@ jobs:
   # builds the apps with). 167 s of gate on the dev host plus the build.
   leak-gate:
     runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 25
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
@@ -3462,6 +3587,10 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
+          # Each Go-restoring Linux job reports `go-cache` as `warm` (exact key
+          # hit) or `cold:<key>`. The cold ones are budgeted against
+          # T1_COLD_CEILING_SECONDS, never silently: the script prints them.
+          NEEDS_JSON: ${{ toJSON(needs) }}
           # These do NOT `needs: setup` — `integration-postgres` builds no Rust
           # at all, `build-corpus` consumes none of setup's OUTPUT (it runs its
           # own `cargo build --workspace`, restoring the shared cargo cache by
@@ -3491,4 +3620,11 @@ jobs:
             --paginate \
             "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
             > jobs.json
+          # `name<TAB>key` for every job whose Go cache restore missed the
+          # exact key. A job with no `go-cache` output restores no Go cache.
+          COLD_JOBS=$(printf '%s' "$NEEDS_JSON" | jq -r '
+            to_entries[]
+            | select((.value.outputs["go-cache"] // "") | startswith("cold"))
+            | "\(.key)\t\(.value.outputs["go-cache"] | ltrimstr("cold:"))"')
+          export COLD_JOBS
           bash scripts/ci/assert-tier-budget.sh jobs.json

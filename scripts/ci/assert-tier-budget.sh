@@ -32,6 +32,21 @@
 #      IGNORE_JOBS — space-separated job names excluded from max() (the fan-in
 #      job itself, which is still running and has no completed_at).
 #      SETUP_INDEPENDENT_JOBS — space-separated jobs that do not `needs: setup`.
+#      COLD_JOBS — one `name<TAB>go-cache-key` line per job whose Go cache
+#      restore was not an exact key hit (see COLD BELOW). Empty = all warm.
+#      T1_COLD_CEILING_SECONDS — the ceiling for those jobs; required when
+#      COLD_JOBS is not empty.
+#
+# COLD JOBS. Only main saves a cache. A branch that changes runtime-go/go.mod,
+# go.sum or the Go version restores an older entry by prefix and recompiles
+# every Go package, so its run cannot meet the warm ceiling — and main cannot
+# warm the new key, because a merge needs ci-green first. A job that reports a
+# cold restore is therefore budgeted against T1_COLD_CEILING_SECONDS (measured,
+# see rust-ci.yml), and named in a ::warning:: so the condition is never
+# silent. Every other job, setup included, stays on the warm ceiling: one cold
+# job does not loosen the budget of a warm one. The cold set comes from each
+# job's own `go-cache` output (the restore step's `cache-hit`), not from
+# anything this script infers.
 set -euo pipefail
 
 ceiling="${T1_CEILING_SECONDS:?T1_CEILING_SECONDS required}"
@@ -50,6 +65,24 @@ independent="${SETUP_INDEPENDENT_JOBS:-}"
 macos_jobs="${MACOS_JOBS:-}"
 macos_ceiling="${MACOS_CEILING_SECONDS:-0}"
 macos_grace="${MACOS_GRACE_PERCENT:-0}"
+
+cold_ceiling="${T1_COLD_CEILING_SECONDS:-}"
+cold_rows="${COLD_JOBS:-}"
+cold_names=""
+while IFS=$'\t' read -r cname ckey; do
+  [ -n "$cname" ] || continue
+  cold_names="$cold_names $cname"
+done <<< "$cold_rows"
+if [ -n "$cold_names" ]; then
+  if [ -z "$cold_ceiling" ]; then
+    echo "::error::tier budget: COLD_JOBS names${cold_names} but T1_COLD_CEILING_SECONDS is not set — refusing to guess a ceiling" >&2
+    exit 1
+  fi
+  if [ "$cold_ceiling" -le "$ceiling" ]; then
+    echo "::error::tier budget: T1_COLD_CEILING_SECONDS (${cold_ceiling}) must be above T1_CEILING_SECONDS (${ceiling})" >&2
+    exit 1
+  fi
+fi
 
 payload="${1:-}"
 if [ -n "$payload" ] && [ -f "$payload" ]; then
@@ -76,6 +109,8 @@ fi
 setup_elapsed=""
 dep_max=0;   dep_name="(none)"
 indep_max=0; indep_name="(none)"
+cdep_max=0;   cdep_name="(none)"
+cindep_max=0; cindep_name="(none)"
 macos_max=0; macos_name="(none)"
 
 is_in() { # is_in <needle> <space-separated haystack>
@@ -96,6 +131,13 @@ while IFS=$'\t' read -r name secs; do
     if [ "$secs" -gt "$macos_max" ]; then macos_max="$secs"; macos_name="$name"; fi
   elif [ "$name" = "$setup_name" ]; then
     setup_elapsed="$secs"
+  elif is_in "$name" "$cold_names"; then
+    # Budgeted against the cold ceiling below, never the warm one.
+    if is_in "$name" "$independent"; then
+      if [ "$secs" -gt "$cindep_max" ]; then cindep_max="$secs"; cindep_name="$name"; fi
+    else
+      if [ "$secs" -gt "$cdep_max" ]; then cdep_max="$secs"; cdep_name="$name"; fi
+    fi
   elif is_in "$name" "$independent"; then
     if [ "$secs" -gt "$indep_max" ]; then indep_max="$secs"; indep_name="$name"; fi
   else
@@ -131,6 +173,30 @@ if [ "$total" -gt "$allowed" ]; then
   fail=1
 else
   echo "T1 tier budget OK: ${total}s <= ${allowed}s"
+fi
+
+# Cold jobs (see COLD JOBS above): loud, and held to their own measured ceiling.
+if [ -n "$cold_names" ]; then
+  echo
+  while IFS=$'\t' read -r cname ckey; do
+    [ -n "$cname" ] || continue
+    echo "::warning::COLD: Go cache key ${ckey:-(unknown)} not on main — ${cname} recompiled the Go packages and is held to the cold ceiling, not the warm one"
+  done <<< "$cold_rows"
+  cchain=$(( setup_elapsed + cdep_max ))
+  ctotal="$cchain"
+  if [ "$cindep_max" -gt "$ctotal" ]; then ctotal="$cindep_max"; fi
+  cold_allowed=$(( cold_ceiling + (cold_ceiling * grace / 100) ))
+  echo "  COLD: slowest setup-dependent (${cdep_name})  ${cdep_max}s, chain ${cchain}s"
+  echo "  COLD: slowest setup-independent (${cindep_name})  ${cindep_max}s"
+  echo "  COLD: tier total                      ${ctotal}s"
+  echo "  COLD: ceiling ${cold_ceiling}s + ${grace}% grace = ${cold_allowed}s"
+  if [ "$ctotal" -gt "$cold_allowed" ]; then
+    echo "::error::T1 COLD TIER BUDGET EXCEEDED: ${ctotal}s > ${cold_allowed}s (chain: setup ${setup_elapsed}s + ${cdep_name} ${cdep_max}s; independent: ${cindep_name} ${cindep_max}s)." >&2
+    echo "::error::A cache-cold run is slower than the measured cold ceiling allows. Find what grew. Raise T1_COLD_CEILING_SECONDS only from a new measured cold run, with its run id." >&2
+    fail=1
+  else
+    echo "T1 cold tier budget OK: ${ctotal}s <= ${cold_allowed}s (COLD run; the warm ceiling still applied to every warm job)"
+  fi
 fi
 
 # macOS jobs, budgeted separately (see macos_jobs comment). Only enforced when a

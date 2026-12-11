@@ -3301,6 +3301,263 @@ fn the_tier_budget_lists_match_the_job_graph() {
     assert_eq!(macos, want_macos, "MACOS_JOBS");
 }
 
+/// The exact `go-cache` job output every Go-restoring Linux job in rust-ci.yml
+/// declares, which `ci-green` turns into COLD_JOBS.
+const GO_CACHE_OUTPUT: &str = "${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}";
+
+/// Every Linux job in rust-ci.yml that restores the `go-linux-` cache reports
+/// whether that restore was an exact key hit, and `ci-green` hands the cold
+/// ones to the tier budget with a pinned, measured cold ceiling.
+///
+/// # Why this exists
+///
+/// Only main saves a cache. A branch that bumped the Go toolchain (1.27.4 to
+/// 1.27.5) restored the old entry by prefix, recompiled every Go package, and
+/// `test-sky` took 1159 s against the 990 s warm ceiling (rust-ci run
+/// 48829974710). Main could not warm the new key, because a merge needs
+/// ci-green first, so every Go security bump deadlocked. A job missing from
+/// this wiring would be held to the warm ceiling on a cold run (the deadlock
+/// again); a job that claimed `cold` without a restore step would loosen a
+/// warm budget. Both values are pinned here so a change to either is a
+/// visible edit to this test, never silent drift.
+#[test]
+fn every_go_restoring_linux_job_reports_its_cache_state() {
+    let doc = read_workflow("rust-ci.yml");
+    assert_eq!(
+        doc["env"]["T1_CEILING_SECONDS"].as_str(),
+        Some("900"),
+        "the warm T1 ceiling moved; it is the budget this gate exists to hold"
+    );
+    assert_eq!(
+        doc["env"]["T1_COLD_CEILING_SECONDS"].as_str(),
+        Some("1200"),
+        "the cold ceiling moved; take it from a new measured cold run and cite its run id in rust-ci.yml"
+    );
+    let jobs = doc["jobs"].as_object().expect("jobs");
+    let mut problems = Vec::new();
+    let mut seen = 0;
+    for (name, job) in jobs {
+        let name = name.as_str();
+        let restores: Vec<&serde_json::Value> = job["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| {
+                s["uses"]
+                    .as_str()
+                    .is_some_and(|u| u.starts_with("actions/cache/restore@"))
+                    && s["with"]["key"]
+                        .as_str()
+                        .is_some_and(|k| k.starts_with("go-linux-"))
+            })
+            .collect();
+        let output = job["outputs"]["go-cache"].as_str();
+        if restores.is_empty() {
+            if output.is_some() {
+                problems.push(format!(
+                    "`{name}` reports `go-cache` but restores no go-linux cache"
+                ));
+            }
+            continue;
+        }
+        seen += 1;
+        if restores.len() != 1 || restores[0]["id"].as_str() != Some("go-cache") {
+            problems.push(format!(
+                "`{name}`: expected one go-linux restore step with `id: go-cache`"
+            ));
+        }
+        if output != Some(GO_CACHE_OUTPUT) {
+            problems.push(format!(
+                "`{name}`: `outputs.go-cache` must be `{GO_CACHE_OUTPUT}`, found {output:?}"
+            ));
+        }
+        let needs = doc["jobs"]["ci-green"]["needs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|n| n.as_str() == Some(name));
+        if !needs {
+            problems.push(format!(
+                "`{name}` is not in ci-green `needs`, so its output is unread"
+            ));
+        }
+    }
+    assert!(
+        seen >= 20,
+        "found {seen} go-linux restoring jobs; the parse is wrong"
+    );
+    let step = doc["jobs"]["ci-green"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| s["name"].as_str() == Some("Assert the T1 tier budget"))
+        .expect("ci-green has the T1 tier budget step");
+    let run = step["run"].as_str().unwrap_or("");
+    if step["env"]["NEEDS_JSON"].as_str() != Some("${{ toJSON(needs) }}") {
+        problems.push("the tier budget step does not read NEEDS_JSON from `needs`".into());
+    }
+    for want in [
+        "outputs[\"go-cache\"]",
+        "export COLD_JOBS",
+        "assert-tier-budget.sh",
+    ] {
+        if !run.contains(want) {
+            problems.push(format!("the tier budget step does not contain `{want}`"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// `scripts/ci/assert-tier-budget.sh` on synthetic payloads: a warm run over
+/// the warm ceiling is red, a cold run under the cold ceiling is green and
+/// says COLD, a cold run over the cold ceiling is red, a warm job is never
+/// covered by another job being cold, and COLD_JOBS with no cold ceiling is
+/// refused. The ceilings are read from rust-ci.yml, so this tests the numbers
+/// the workflow actually uses.
+#[test]
+fn the_tier_budget_script_holds_warm_jobs_to_the_warm_ceiling() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let script = root.join("scripts/ci/assert-tier-budget.sh");
+    let jq_ok = std::process::Command::new("jq")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    assert!(
+        jq_ok,
+        "jq is not installed; assert-tier-budget.sh needs it (install jq: `brew install jq` / `apt-get install jq`)"
+    );
+    let doc = read_workflow("rust-ci.yml");
+    let env = |k: &str| {
+        doc["env"][k]
+            .as_str()
+            .unwrap_or_else(|| panic!("rust-ci.yml env {k}"))
+            .to_string()
+    };
+    let (warm, grace, cold) = (
+        env("T1_CEILING_SECONDS"),
+        env("T1_GRACE_PERCENT"),
+        env("T1_COLD_CEILING_SECONDS"),
+    );
+    let warm_allowed: u64 =
+        warm.parse::<u64>().unwrap() * (100 + grace.parse::<u64>().unwrap()) / 100;
+    let cold_allowed: u64 =
+        cold.parse::<u64>().unwrap() * (100 + grace.parse::<u64>().unwrap()) / 100;
+    let dir = std::env::temp_dir().join(format!("sky-tier-budget-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let iso = |s: u64| {
+        format!(
+            "2026-01-01T{:02}:{:02}:{:02}Z",
+            s / 3600,
+            (s / 60) % 60,
+            s % 60
+        )
+    };
+    // (job, elapsed seconds); every job starts at 00:00:00.
+    let run = |label: &str, jobs: &[(&str, u64)], cold_jobs: &str, cold_ceiling: Option<&str>| {
+        let payload = serde_json::json!({
+            "jobs": jobs.iter().map(|(n, s)| serde_json::json!({
+                "name": n, "started_at": iso(0), "completed_at": iso(*s)
+            })).collect::<Vec<_>>()
+        });
+        let path = dir.join(format!("{label}.json"));
+        std::fs::write(&path, payload.to_string()).unwrap();
+        let mut cmd = std::process::Command::new("bash");
+        cmd.arg(&script)
+            .arg(&path)
+            .env("T1_CEILING_SECONDS", &warm)
+            .env("T1_GRACE_PERCENT", &grace)
+            .env("SETUP_INDEPENDENT_JOBS", "test-sky test-rest")
+            .env("COLD_JOBS", cold_jobs)
+            .env_remove("T1_COLD_CEILING_SECONDS")
+            .env_remove("MACOS_JOBS");
+        if let Some(c) = cold_ceiling {
+            cmd.env("T1_COLD_CEILING_SECONDS", c);
+        }
+        let out = cmd.output().expect("run bash");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), text)
+    };
+    let cold_key = "test-sky\tgo-linux-abc-1.27.5";
+
+    let (ok, text) = run(
+        "warm-under",
+        &[("setup", 20), ("test-sky", warm_allowed - 20)],
+        "",
+        Some(&cold),
+    );
+    assert!(ok, "warm run under the warm ceiling must pass:\n{text}");
+    assert!(
+        !text.contains("COLD"),
+        "a warm run must not report COLD:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "warm-over",
+        &[("setup", 20), ("test-sky", warm_allowed + 1)],
+        "",
+        Some(&cold),
+    );
+    assert!(
+        !ok && text.contains("T1 TIER BUDGET EXCEEDED"),
+        "warm run over the warm ceiling must fail:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "cold-under",
+        &[("setup", 20), ("test-sky", cold_allowed - 1)],
+        cold_key,
+        Some(&cold),
+    );
+    assert!(ok, "cold run under the cold ceiling must pass:\n{text}");
+    assert!(
+        text.contains("COLD: Go cache key go-linux-abc-1.27.5 not on main"),
+        "a cold run must name its key:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "cold-over",
+        &[("setup", 20), ("test-sky", cold_allowed + 1)],
+        cold_key,
+        Some(&cold),
+    );
+    assert!(
+        !ok && text.contains("T1 COLD TIER BUDGET EXCEEDED"),
+        "cold run over the cold ceiling must fail:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "warm-over-beside-cold",
+        &[
+            ("setup", 20),
+            ("test-sky", cold_allowed - 1),
+            ("test-rest", warm_allowed + 1),
+        ],
+        cold_key,
+        Some(&cold),
+    );
+    assert!(
+        !ok && text.contains("T1 TIER BUDGET EXCEEDED: "),
+        "a warm job over the warm ceiling must fail even when another job is cold:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "cold-no-ceiling",
+        &[("setup", 20), ("test-sky", 100)],
+        cold_key,
+        None,
+    );
+    assert!(
+        !ok && text.contains("T1_COLD_CEILING_SECONDS is not set"),
+        "COLD_JOBS without a cold ceiling must be refused:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What breaks the "pin every action to a commit" rule in one parsed file.
 fn unpinned_actions(file: &str, doc: &serde_json::Value) -> Vec<String> {
     let pinned = |uses: &str| {
