@@ -23,6 +23,14 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 /// changes — diagnostic content is exactly what a synchronous publish produced.
 const DEBOUNCE_MS: u64 = 200;
 
+/// How often the server compares the files it read from disk (project modules,
+/// `.skydeps/` packages, local path dependencies, `sky-ffi/`) with the disk.
+/// An edit made outside the editor (another editor, `sky update`, `git pull`)
+/// reaches hover, completion and diagnostics within this time, with no restart
+/// and no editor support needed (#206). A client that supports
+/// `workspace/didChangeWatchedFiles` is told at once as well.
+const DISK_POLL_MS: u64 = 1000;
+
 struct Backend {
     client: Client,
     /// The one piece of state: the analysis engine (source db + open docs).
@@ -32,15 +40,47 @@ struct Backend {
     /// captured generation is STILL the latest — so a stale (superseded) publish
     /// for an older edit is dropped, and a keystroke burst yields one publish.
     gens: Arc<StdMutex<HashMap<Url, u64>>>,
+    /// Whether the client can register file watchers for us
+    /// (`workspace.didChangeWatchedFiles.dynamicRegistration`).
+    watch_files: AtomicBool,
+    /// Set once the disk poll task runs, so a second `initialized` starts none.
+    polling: AtomicBool,
+}
+
+/// Publish the diagnostics of EVERY open document. An edit to one module can
+/// change the diagnostics of every module that imports it, so a change never
+/// republishes only the edited document (#206).
+async fn publish_open(client: &Client, analysis: &Mutex<Analysis>) {
+    let batch: Vec<(Url, Vec<Diagnostic>)> = {
+        let a = analysis.lock().await;
+        a.open_urls()
+            .into_iter()
+            .map(|u| {
+                let d = a.diagnostics(&u);
+                (u, d)
+            })
+            .collect()
+    };
+    for (uri, diags) in batch {
+        client.publish_diagnostics(uri, diags, None).await;
+    }
 }
 
 impl Backend {
-    async fn publish(&self, uri: Url) {
-        let diags = {
-            let a = self.analysis.lock().await;
-            a.diagnostics(&uri)
+    async fn publish_all(&self) {
+        publish_open(&self.client, &self.analysis).await;
+    }
+
+    /// Compare the files read from disk with the disk, and republish when one
+    /// changed.
+    async fn refresh(&self) {
+        let changed = {
+            let mut a = self.analysis.lock().await;
+            a.refresh_from_disk()
         };
-        self.client.publish_diagnostics(uri, diags, None).await;
+        if changed {
+            self.publish_all().await;
+        }
     }
 }
 
@@ -61,6 +101,14 @@ impl LanguageServer for Backend {
                     .and_then(|fs| fs.first())
                     .and_then(|f| f.uri.to_file_path().ok())
             });
+        let dynamic_watch = params
+            .capabilities
+            .workspace
+            .as_ref()
+            .and_then(|w| w.did_change_watched_files.as_ref())
+            .and_then(|c| c.dynamic_registration)
+            .unwrap_or(false);
+        self.watch_files.store(dynamic_watch, Ordering::SeqCst);
         {
             let mut a = self.analysis.lock().await;
             a.load_stdlib(root.as_deref());
@@ -74,8 +122,13 @@ impl LanguageServer for Backend {
                 version: Some("1.0.0".into()),
             }),
             capabilities: ServerCapabilities {
-                text_document_sync: Some(TextDocumentSyncCapability::Kind(
-                    TextDocumentSyncKind::FULL,
+                text_document_sync: Some(TextDocumentSyncCapability::Options(
+                    TextDocumentSyncOptions {
+                        open_close: Some(true),
+                        change: Some(TextDocumentSyncKind::FULL),
+                        save: Some(TextDocumentSyncSaveOptions::Supported(true)),
+                        ..Default::default()
+                    },
                 )),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 definition_provider: Some(OneOf::Left(true)),
@@ -128,6 +181,45 @@ impl LanguageServer for Backend {
         self.client
             .log_message(MessageType::INFO, "sky-lsp ready")
             .await;
+        if self.watch_files.load(Ordering::SeqCst) {
+            let watchers = ["**/*.sky", "**/sky.toml", "**/*.kernel.json"]
+                .into_iter()
+                .map(|g| FileSystemWatcher {
+                    glob_pattern: GlobPattern::String(g.into()),
+                    kind: None,
+                })
+                .collect();
+            let options = DidChangeWatchedFilesRegistrationOptions { watchers };
+            if let Ok(opts) = serde_json::to_value(options) {
+                let _ = self
+                    .client
+                    .register_capability(vec![Registration {
+                        id: "sky-watched-files".into(),
+                        method: "workspace/didChangeWatchedFiles".into(),
+                        register_options: Some(opts),
+                    }])
+                    .await;
+            }
+        }
+        // The disk poll: a library edited outside the editor needs no restart,
+        // whatever the client supports (#206). Files watched outside the
+        // workspace (a path dependency in a sibling directory) are covered too.
+        if !self.polling.swap(true, Ordering::SeqCst) {
+            let client = self.client.clone();
+            let analysis = self.analysis.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(DISK_POLL_MS)).await;
+                    let changed = {
+                        let mut a = analysis.lock().await;
+                        a.refresh_from_disk()
+                    };
+                    if changed {
+                        publish_open(&client, &analysis).await;
+                    }
+                }
+            });
+        }
     }
 
     async fn shutdown(&self) -> Result<()> {
@@ -145,9 +237,31 @@ impl LanguageServer for Backend {
             if let Ok(path) = uri.to_file_path() {
                 a.ensure_project_for(&path);
             }
-            a.set_document(uri.clone(), params.text_document.text);
+            a.open_document(uri, params.text_document.text);
         }
-        self.publish(uri).await;
+        self.publish_all().await;
+    }
+
+    async fn did_save(&self, _: DidSaveTextDocumentParams) {
+        // The saved file is open (its text is already current); a save often
+        // comes with other files written (a formatter, a code generator).
+        self.refresh().await;
+    }
+
+    async fn did_close(&self, params: DidCloseTextDocumentParams) {
+        let uri = params.text_document.uri;
+        {
+            let mut a = self.analysis.lock().await;
+            a.close_document(&uri);
+        }
+        // A closed document's diagnostics are no longer kept up to date, so
+        // they are cleared rather than left to go stale.
+        self.client.publish_diagnostics(uri, Vec::new(), None).await;
+        self.publish_all().await;
+    }
+
+    async fn did_change_watched_files(&self, _: DidChangeWatchedFilesParams) {
+        self.refresh().await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -163,7 +277,7 @@ impl LanguageServer for Backend {
             if let Ok(path) = uri.to_file_path() {
                 a.activate_ffi_for(&path);
             }
-            a.set_document(uri.clone(), change.text);
+            a.open_document(uri.clone(), change.text);
         }
         // Bump this document's generation and capture it for the delayed publish.
         let my_gen = {
@@ -185,11 +299,8 @@ impl LanguageServer for Backend {
             if gens.lock().unwrap().get(&uri).copied() != Some(my_gen) {
                 return;
             }
-            let diags = {
-                let a = analysis.lock().await;
-                a.diagnostics(&uri)
-            };
-            client.publish_diagnostics(uri, diags, None).await;
+            // Every open document: the edited module may be imported by them.
+            publish_open(&client, &analysis).await;
         });
     }
 
@@ -379,6 +490,8 @@ pub fn run() -> i32 {
             client,
             analysis: Arc::new(Mutex::new(Analysis::new())),
             gens: Arc::new(StdMutex::new(HashMap::new())),
+            watch_files: AtomicBool::new(false),
+            polling: AtomicBool::new(false),
         });
         let service = ExitWatch {
             inner: service,
