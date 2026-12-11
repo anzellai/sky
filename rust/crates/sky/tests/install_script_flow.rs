@@ -9,9 +9,12 @@
 //! TEST Fulcio and Rekor, so the tests run a copy of `install.sh` whose pinned
 //! trust root is replaced by the test one, with the openssl checker
 //! (`SKY_INSTALL_VERIFIER=openssl`). The real `install.sh` refuses the fixture.
-//! The `Dockerfile` cannot be built here (no docker in the gate), so its check
-//! is asserted on the text: the manifest is fetched and `sha256sum -c` runs
-//! before the archive is unpacked.
+//! The `Dockerfile` cannot be built here (no docker in the gate), so its
+//! checks are asserted on the text: in its build stage a cosign pinned by
+//! SHA-256 (the pin of `scripts/ci/supply-chain.sh`) checks the Sigstore
+//! signature of `checksums.txt` against the release workflow at the tag, then
+//! `sha256sum -c` runs, then the archive is unpacked. Its one exception, the
+//! local release gate, is run with sh.
 //!
 //! The openssl checker of `install.sh` is also run on its own, with LibreSSL
 //! and OpenSSL 3, on the real public-good bundles: a changed Rekor signed
@@ -651,20 +654,220 @@ fn install_sh_refuses_an_unknown_argument() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// The Dockerfile's build stage (`AS fetch`) and the image stage after it.
+fn dockerfile_stages() -> (String, String) {
+    let text = std::fs::read_to_string(repo_root().join("Dockerfile")).unwrap();
+    let fetch = text
+        .find(" AS fetch\n")
+        .expect("the Dockerfile has a build stage named fetch");
+    let image = fetch
+        + text[fetch..]
+            .find("\nFROM ")
+            .expect("an image stage follows the build stage");
+    (text[fetch..image].to_string(), text[image..].to_string())
+}
+
 #[test]
 fn the_dockerfile_checks_the_archive_before_unpacking_it() {
-    let text = std::fs::read_to_string(repo_root().join("Dockerfile")).unwrap();
-    let sums = text
-        .find("$BASE/checksums.txt")
-        .expect("the Dockerfile fetches checksums.txt");
-    let check = text
-        .find("sha256sum -c want.sha256")
-        .expect("the Dockerfile runs sha256sum -c");
-    let unpack = text
-        .find("tar xzf")
-        .expect("the Dockerfile unpacks the archive");
+    let (fetch, image) = dockerfile_stages();
+    let at = |needle: &str| {
+        fetch
+            .find(needle)
+            .unwrap_or_else(|| panic!("the build stage has no `{needle}`"))
+    };
+    let sums = at("$BASE/checksums.txt\"");
+    let check = at("sha256sum -c want.sha256");
+    let unpack = at("tar xzf");
     assert!(
         sums < check && check < unpack,
         "manifest, then sha256sum -c, then tar"
     );
+    // Only the build stage downloads; the image copies what it checked.
+    assert!(
+        image.contains("COPY --from=fetch /out/ /usr/local/bin/"),
+        "{image}"
+    );
+    assert!(!image.contains("curl -fsSL \"$BASE"), "{image}");
+}
+
+/// The Dockerfile checks the Sigstore signature of checksums.txt as
+/// install.sh does (#408): cosign, pinned by SHA-256 and checked before it
+/// runs, verifies checksums.txt.sigstore.json against the release workflow
+/// at the tag and the GitHub Actions issuer, before the checksum check and
+/// before anything is unpacked. cosign stays in the build stage.
+#[test]
+fn the_dockerfile_checks_the_release_signature_with_a_pinned_cosign() {
+    let (fetch, image) = dockerfile_stages();
+    let at = |needle: &str| {
+        fetch
+            .find(needle)
+            .unwrap_or_else(|| panic!("the build stage has no `{needle}`"))
+    };
+    let pin_check = at("echo \"${COSIGN_SHA256}  cosign\" | sha256sum -c -");
+    let bundle = at("$BASE/checksums.txt.sigstore.json\"");
+    let verify = at("./cosign verify-blob checksums.txt");
+    let sums = at("sha256sum -c want.sha256");
+    let unpack = at("tar xzf");
+    assert!(
+        pin_check < verify && bundle < verify && verify < sums && sums < unpack,
+        "the cosign pin, the bundle, cosign verify-blob, sha256sum -c, then tar"
+    );
+    let call = &fetch[verify..fetch[verify..].find("|| {").unwrap() + verify];
+    for arg in [
+        "--bundle checksums.txt.sigstore.json",
+        "--certificate-identity \"https://github.com/anzellai/sky/.github/workflows/release.yml@refs/tags/v${SKY_VERSION}\"",
+        "--certificate-oidc-issuer https://token.actions.githubusercontent.com",
+    ] {
+        assert!(call.contains(arg), "cosign verify-blob lacks {arg}: {call}");
+    }
+    assert!(
+        !call.contains("regexp"),
+        "the identity is exact, not a pattern: {call}"
+    );
+    assert!(
+        !image.contains("cosign"),
+        "cosign is not in the image: {image}"
+    );
+}
+
+/// The Dockerfile's cosign is the one scripts/ci/supply-chain.sh pins (the
+/// one source): the same version, URL and SHA-256 for linux amd64 and arm64.
+#[test]
+fn the_dockerfile_pins_the_same_cosign_as_the_supply_chain_script() {
+    let (fetch, _) = dockerfile_stages();
+    let sc = std::fs::read_to_string(repo_root().join("scripts/ci/supply-chain.sh")).unwrap();
+    let arg = |name: &str| -> String {
+        let key = format!("ARG {name}=");
+        let at = fetch
+            .find(&key)
+            .unwrap_or_else(|| panic!("the build stage has no {key}"))
+            + key.len();
+        fetch[at..].lines().next().unwrap().trim().to_string()
+    };
+    let version = arg("COSIGN_VERSION");
+    for (plat, goarch, sha_arg) in [
+        ("linux-x64", "amd64", "COSIGN_SHA256_AMD64"),
+        ("linux-arm64", "arm64", "COSIGN_SHA256_ARM64"),
+    ] {
+        let row: Vec<&str> = sc
+            .lines()
+            .find(|l| l.starts_with("cosign ") && l.split_whitespace().nth(2) == Some(plat))
+            .unwrap_or_else(|| panic!("supply-chain.sh pins no cosign for {plat}"))
+            .split_whitespace()
+            .collect();
+        assert_eq!(row[1], version, "cosign version ({plat})");
+        assert_eq!(row[4], arg(sha_arg), "cosign SHA-256 ({plat})");
+        let url = format!(
+            "https://github.com/sigstore/cosign/releases/download/v{version}/cosign-linux-{goarch}"
+        );
+        assert_eq!(row[3], url, "cosign URL ({plat})");
+    }
+    assert!(fetch.contains(
+        "\"https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-${BUILDARCH:-amd64}\""
+    ));
+}
+
+/// `SKY_INSECURE_SKIP_SIGNATURE` turns the signature check off only for a
+/// loopback base URL (the release gate's local server, which builds the image
+/// before the assets are signed). The guard is run with sh: any other base
+/// URL, or none, fails the build. Only gate-image passes it; the published
+/// image's jobs never do.
+#[test]
+fn the_dockerfile_skips_the_signature_only_for_the_local_release_gate() {
+    let (fetch, _) = dockerfile_stages();
+    let start = fetch
+        .find("    verify_sig=1; \\\n")
+        .expect("the guard starts");
+    let end = start
+        + fetch[start..]
+            .find("    mkdir -p /tmp/sky-dl")
+            .expect("the guard ends");
+    let guard: String = fetch[start..end]
+        .lines()
+        .map(|l| l.trim_end().trim_end_matches('\\'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let run = |skip: &str, base: &str| -> (bool, String) {
+        let script = format!(
+            "set -e\nSKY_INSECURE_SKIP_SIGNATURE='{skip}'\nSKY_BASE_URL='{base}'\n{guard}\n\
+             echo \"verify=$verify_sig\"\n"
+        );
+        let out = Command::new("sh")
+            .args(["-c", &script])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    assert_eq!(run("", ""), (true, "verify=1\n".into()));
+    assert_eq!(
+        run("", "http://127.0.0.1:8765"),
+        (true, "verify=1\n".into())
+    );
+    let (ok, out) = run("1", "http://127.0.0.1:8765");
+    assert!(ok && out.ends_with("verify=\n"), "{out}");
+    let (ok, out) = run("1", "http://localhost:9000/assets");
+    assert!(ok && out.ends_with("verify=\n"), "{out}");
+    for base in [
+        "",
+        "https://github.com/anzellai/sky/releases/download/v1.0.0",
+        "http://mirror.example/sky",
+        "http://127.0.0.1:8765@mirror.example/sky",
+        "http://127.0.0.1.mirror.example/sky",
+        "https://127.0.0.1:8765",
+    ] {
+        let (ok, out) = run("1", base);
+        assert!(
+            !ok,
+            "the skip was accepted with SKY_BASE_URL={base:?}: {out}"
+        );
+    }
+
+    let release =
+        std::fs::read_to_string(repo_root().join(".github/workflows/release.yml")).unwrap();
+    // A job of release.yml: its header line `  <name>:` up to the next one.
+    let job = |name: &str| -> String {
+        let header = format!("  {name}:");
+        let is_header = |l: &str| {
+            l.len() > 3
+                && l.starts_with("  ")
+                && !l.starts_with("   ")
+                && l.ends_with(':')
+                && !l[2..].contains(' ')
+        };
+        let mut out = String::new();
+        let mut inside = false;
+        for l in release.lines() {
+            if inside && is_header(l) {
+                break;
+            }
+            if l == header {
+                inside = true;
+            }
+            if inside {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+        assert!(!out.is_empty(), "release.yml has no job {name}");
+        out
+    };
+    let gate = job("gate-image");
+    assert!(
+        gate.contains("--build-arg SKY_BASE_URL=http://127.0.0.1:8765")
+            && gate.contains("--build-arg SKY_INSECURE_SKIP_SIGNATURE=1"),
+        "{gate}"
+    );
+    let docker = job("docker");
+    assert!(docker.contains("file: Dockerfile"), "{docker}");
+    assert!(!docker.contains("SKY_INSECURE_SKIP_SIGNATURE"), "{docker}");
+    assert!(!docker.contains("SKY_BASE_URL"), "{docker}");
+    let publish =
+        std::fs::read_to_string(repo_root().join(".github/workflows/docker-publish.yml")).unwrap();
+    assert!(publish.contains("file: Dockerfile"));
+    assert!(!publish.contains("SKY_INSECURE_SKIP_SIGNATURE"));
+    assert!(!publish.contains("SKY_BASE_URL"));
 }

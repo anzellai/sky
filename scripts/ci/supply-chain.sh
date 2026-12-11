@@ -69,7 +69,10 @@ source "$ROOT/scripts/lib/with-timeout.sh"
 
 # ── Pins ────────────────────────────────────────────────────────────────────
 # name version platform url sha256 member
-# platform is linux-x64 (CI) or darwin-arm64 (a maintainer's Mac).
+# platform is linux-x64 (CI) or darwin-arm64 (a maintainer's Mac). The
+# cosign linux-x64 and linux-arm64 rows are also the Dockerfile's pins (the
+# Dockerfile checks the release signature with cosign in its build stage);
+# rust/crates/sky/tests/install_script_flow.rs keeps the two equal.
 PINS=$(cat <<'EOF'
 gitleaks 8.30.1 linux-x64 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb gitleaks
 gitleaks 8.30.1 darwin-arm64 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 gitleaks
@@ -89,6 +92,7 @@ gosec 2.30.0 darwin-arm64 https://github.com/securego/gosec/releases/download/v2
 cyclonedx-gomod 1.12.0 darwin-arm64 https://github.com/CycloneDX/cyclonedx-gomod/releases/download/v1.12.0/cyclonedx-gomod_1.12.0_darwin_arm64.tar.gz 43dcd58b7a7ef9d84a2d21df9c6eeeb907d5b4ee2b1fe6c1330e5bc9b478281e cyclonedx-gomod
 cosign 3.1.6 linux-x64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6 -
 cosign 3.1.6 darwin-arm64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-darwin-arm64 0ce6045c42e9f21427b3a8b70d54b130ca35cdd88a38358cc303fc6fec7366ba -
+cosign 3.1.6 linux-arm64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64 bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334 -
 EOF
 )
 GOVULNCHECK_VERSION=v1.10.0

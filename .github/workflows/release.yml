@@ -3153,9 +3153,15 @@ jobs:
           echo "$!" > "$RUNNER_TEMP/http.pid"
           cd ..
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
+          # The assets are signed later, in the release job, so there is no
+          # Sigstore bundle yet: SKY_INSECURE_SKIP_SIGNATURE skips the
+          # Dockerfile's signature check, which it accepts only with this
+          # loopback base URL. The checksum check runs. The published image
+          # (the `docker` job, after the release) checks the signature.
           docker build --network host \
             --build-arg SKY_VERSION="$version" \
             --build-arg SKY_BASE_URL=http://127.0.0.1:8765 \
+            --build-arg SKY_INSECURE_SKIP_SIGNATURE=1 \
             -t sky-gate-image:local .
           kill "$(cat "$RUNNER_TEMP/http.pid")"
       - name: 'Gate — Trivy: no fixed HIGH or CRITICAL vulnerability in the image'

@@ -322,7 +322,8 @@ sha256sum -c checksums.txt --ignore-missing
 
 ### Upgrades and installs check the signature
 
-`sky upgrade` and `install.sh` install a release only when both checks pass:
+`sky upgrade`, `install.sh` and the Docker image's build install a release
+only when both checks pass:
 
 1. `checksums.txt` carries the release workflow's signature for the tag being
    installed (its bundle `checksums.txt.sigstore.json`), and
@@ -396,6 +397,21 @@ A rotation of the Fulcio CA or the Rekor key needs a Sky release that carries
 the new key, published before the old one stops signing. The release job
 checks the bundle it has just made with the new `sky` binary, so a release that
 the published checkers would refuse is not published.
+
+**The Docker image checks the signature when it is built.** The
+`Dockerfile` downloads the release archive in a build stage, which also
+downloads cosign 3.1.6 and checks its SHA-256 (the pin of
+`scripts/ci/supply-chain.sh`, which a test keeps equal). cosign then checks
+`checksums.txt.sigstore.json` against the identity of the release workflow at
+the tag and the GitHub Actions issuer, and only then is the archive checked
+against `checksums.txt` and unpacked. A refusal fails the build. cosign stays in
+the build stage, so the image does not carry it. The release gate
+(`gate-image`) builds the image before the release job has signed the assets,
+so it passes `SKY_INSECURE_SKIP_SIGNATURE=1`. The `Dockerfile` accepts that
+only with a loopback `SKY_BASE_URL` (the gate's local server) and refuses it
+for any other build. The published image (the `docker` job, after the release)
+and `docker-publish.yml` check the signature. A version released before
+signing has no bundle and cannot be built from this `Dockerfile`.
 
 **Verify the Docker image.** The image `anzel/sky` has a provenance and a
 CycloneDX SBOM attestation for its pushed digest. Its base image is pinned by

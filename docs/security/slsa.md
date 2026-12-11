@@ -62,7 +62,12 @@ they install anything (#408, see
 [README.md](README.md#upgrades-and-installs-check-the-signature)). The
 `openssl` path of `install.sh` verifies Rekor's signed entry timestamp with the
 pinned Rekor key and checks the Fulcio certificate at the time Rekor logged
-the signature.
+the signature. The `Dockerfile` checks the same signature with a pinned cosign
+in its build stage before it unpacks the archive. The one exception is the
+release gate's image build (`gate-image`), which runs before the assets are
+signed: it skips the signature check through a build argument that the
+`Dockerfile` accepts only with a loopback base URL, and keeps the checksum
+check.
 
 **The pinned tools.** cosign 3.1.6 is pinned by version and SHA-256 in
 `scripts/ci/supply-chain.sh`, like every scanner. Every action in the release
