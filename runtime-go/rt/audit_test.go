@@ -46,6 +46,10 @@ func auditOpenSqliteFile(t *testing.T) *SkyDb {
 }
 
 func auditResetFiles() {
+	// The default log's file is among them: forget it as well.
+	auditFileDefaultMu.Lock()
+	auditFileDefaultLog = nil
+	auditFileDefaultMu.Unlock()
 	auditFiles.mu.Lock()
 	for k, s := range auditFiles.m {
 		if s.f != nil {

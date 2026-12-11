@@ -96,7 +96,8 @@ func startupReportLines(consoleURL string, bind listenerBind, production bool, g
 		// every no-auth app to set a variable that changes nothing.
 		out = append(out,
 			fmt.Sprintf("  %-11s  ENV=production  SKY_CONSOLE_AUTH=token", "to deploy"),
-			fmt.Sprintf("  %-11s  SKY_CONSOLE_TOKEN=$(openssl rand -base64 32)  · SKY_ADMIN_TOKEN for /_sky/metrics", ""))
+			fmt.Sprintf("  %-11s  SKY_CONSOLE_TOKEN=$(openssl rand -base64 32)  · SKY_ADMIN_TOKEN for /_sky/metrics", ""),
+			fmt.Sprintf("  %-11s  SKY_CONSOLE_TOTP_SECRET=$(head -c 20 /dev/urandom | base32)  (the console's second factor)", ""))
 	}
 	return out
 }

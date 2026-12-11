@@ -20,6 +20,23 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### ⚠ Breaking changes
 
+- **The Sky Console's token sign-in needs a second factor in production
+  (#412).** With `SKY_CONSOLE_AUTH=token` and a production `ENV`, the console
+  asks for a 6-digit code from an authenticator app after the token, for the
+  base32 secret `SKY_CONSOLE_TOTP_SECRET`. Without that secret it refuses
+  every token sign-in, and the page names the fix:
+  `SKY_CONSOLE_TOTP_SECRET=$(head -c 20 /dev/urandom | base32)`, added to an
+  authenticator app. Or sign in through your identity provider with
+  `App.withConsoleOidc`. A console session now ends after 15 minutes with no
+  activity, and every console cookie from before the upgrade signs in once
+  again (the cookie now carries the role). An `App.withConsoleAuth` identity
+  is read-only unless its claims say `role` = `operator`; only the new
+  operator actions need that role. See `docs/migration/v0.34.md`.
+- **New names that two `exposing (..)` imports can share (#412).**
+  `withConsoleOidc` and `withConsoleOperators` are in `Std.App`, `Std.Live`
+  and `Sky.Http.Server`. A program that exposes two of them with `(..)` and
+  uses the bare name gets `[E1012]`: write `App.withConsoleOidc`.
+
 - **Verified TLS to a remote PostgreSQL or Redis in production (#415).** A
   new policy, `Sky.Config.withDatabaseTls` / `Sky.Config.withRedisTls`
   (`TlsInProduction` by default, `TlsAlways`, `TlsNotRequired`), covers every
@@ -71,6 +88,23 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   targets. The runtime now depends on `github.com/go-webauthn/webauthn`, so
   the first build of an app after the upgrade downloads it and its
   dependencies.
+
+- **Sky Console: OpenID Connect sign-in, roles, an audit line per action,
+  idle timeout (#412).** `App.withConsoleOidc { issuer, clientId }` (or
+  `SKY_CONSOLE_AUTH=oidc` with `SKY_CONSOLE_OIDC_ISSUER` /
+  `SKY_CONSOLE_OIDC_CLIENT_ID`) signs people in through any OpenID Connect
+  provider: the code flow with PKCE (S256), state and nonce in a one-use
+  signed cookie, and the ID token's signature (JWKS, asymmetric algorithms
+  only), issuer, audience, `azp`, expiry and nonce checked. Roles:
+  `operator` or `read-only` (`App.withConsoleOperators` for OIDC,
+  `role = "operator"` in an `App.withConsoleAuth` identity), checked on
+  every operator action (the new Actions page: end every console session,
+  cancel a training run). Every console action writes a `Std.Audit` event:
+  sign-in, sign-out, every page view, every Msg a person sends, every API
+  read and every operator action, allowed or denied. A session idle for 15
+  minutes ends (`SKY_CONSOLE_IDLE_TIMEOUT` may only shorten it). Tests: an
+  in-process OIDC provider (the happy path and eleven refusals), a read-only
+  identity cannot run an operator action, and every action writes an event.
 
 ### Fixed
 

@@ -1121,6 +1121,13 @@ func chooseSSEFrame(snap frameSnapshot, prevTreeBeforeDispatch *VNode, patches [
 }
 
 type liveApp struct {
+	// userMsgHook, when set, sees every Msg a request dispatches (an event
+	// POST, a batched beacon entry), with that request, before update runs.
+	// The Sky Console sets it to write an audit event per action (#412).
+	// When it answers false the Msg does not run (503): an action whose
+	// audit event cannot be written does not go ahead.
+	userMsgHook func(r *http.Request, msg any) bool
+
 	// quietTelemetry: this app's own Msg dispatches, Cmd.perform tasks and
 	// the spans they open are not recorded (no msg_dispatch log line, no
 	// sky_live_msg_* metric, no span). Set for the Sky Console sub-app
@@ -3220,6 +3227,7 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 		sess.mu.Unlock()
 		for _, ev := range req.Batch {
 			ev.currentCookie = !bs.setCookie
+			ev.req = r
 			app.dispatchBatched(sess, ev)
 		}
 		// L7: the beacon batch mutates the model like any event; persist
@@ -3455,6 +3463,14 @@ func (app *liveApp) handleEvent(w http.ResponseWriter, r *http.Request) {
 	prev := sess.prevTree
 	baseView := sess.viewID
 	var body2 string
+	if app.userMsgHook != nil {
+		if (preMsg != nil && !app.userMsgHook(r, preMsg)) || !app.userMsgHook(r, msg) {
+			sess.mu.Unlock()
+			w.Header().Set("X-Sky-Live", "1")
+			http.Error(w, "the audit event for this action could not be written, so it did not run", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	if preMsg != nil {
 		// One viewport report changed both the breakpoint and the width:
 		// run both Msgs, keep the scrolls of both, and answer with the
@@ -3750,6 +3766,10 @@ func (app *liveApp) dispatchBatched(sess *liveSession, ev batchedEvent) {
 	// Cycle 3 P50a / Gap C11: capture prevTree BEFORE dispatch so the
 	// SSE producer can diff against the tree the client last saw.
 	prevTreeBeforeDispatch := sess.prevTree
+	if app.userMsgHook != nil && ev.req != nil && !app.userMsgHook(ev.req, msg) {
+		sess.mu.Unlock()
+		return
+	}
 	body2 := app.dispatch(sess, msg)
 	newTreeAfterDispatch := sess.prevTree
 	// Bump localSeq once per batched entry so any SSE frame pushed as a

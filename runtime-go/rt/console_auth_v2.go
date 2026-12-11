@@ -71,6 +71,7 @@ const (
 	consoleAuthModeApp                              // Sky-side callback
 	consoleAuthModeDevOpen                          // dev: auto-token + zero-config
 	consoleAuthModeUnsetProd                        // ENV=prod + SKY_CONSOLE_AUTH unset → decline
+	consoleAuthModeOidc                             // OpenID Connect sign-in (#412)
 )
 
 // consoleAuthCookieV2Name is the v0.16.0 token-mode session cookie.
@@ -368,7 +369,13 @@ func resolveConsoleAuthMode() consoleAuthMode {
 		return consoleAuthModeToken
 	case "app":
 		return consoleAuthModeApp
+	case "oidc":
+		return consoleAuthModeOidc
 	case "":
+		// App.withConsoleOidc in the code chooses OIDC (#412).
+		if consoleOidcCodeConfigured() {
+			return consoleAuthModeOidc
+		}
 		// A desktop window (std_app_desktop.go) never mounts the dev-open
 		// console: any local process could read it on the loopback port.
 		// An explicit SKY_CONSOLE_AUTH still chooses a mode.
@@ -403,6 +410,8 @@ func describeConsoleAuthMode(m consoleAuthMode) string {
 		return "dev-open"
 	case consoleAuthModeUnsetProd:
 		return "unset-prod"
+	case consoleAuthModeOidc:
+		return "oidc"
 	}
 	return "unknown"
 }
@@ -436,7 +445,7 @@ func loadConsoleAuthState() *consoleAuthState {
 	}
 	mode := resolveConsoleAuthMode()
 	st := &consoleAuthState{mode: mode}
-	if mode == consoleAuthModeToken || mode == consoleAuthModeDevOpen || mode == consoleAuthModeApp {
+	if mode == consoleAuthModeToken || mode == consoleAuthModeDevOpen || mode == consoleAuthModeApp || mode == consoleAuthModeOidc {
 		st.signKey = deriveConsoleSigningKey()
 	}
 	consoleAuthStateCached = st
@@ -452,6 +461,15 @@ func ResetConsoleAuthStateForTesting() {
 	consoleAuthStateMu.Unlock()
 	consoleRevokedIDs.reset()
 	consoleCheckedIDs.reset()
+	consoleActivity.reset()
+	consolePendingUsed.reset()
+	consoleRevokedBefore.Store(0)
+	consoleTotpMu.Lock()
+	consoleTotpLast, consoleTotpFails = -1, nil
+	consoleTotpMu.Unlock()
+	oidcProvidersMu.Lock()
+	oidcProviders = map[string]*oidcProvider{}
+	oidcProvidersMu.Unlock()
 }
 
 // deriveConsoleSigningKey derives a 32-byte HMAC-SHA256 signing key
@@ -606,7 +624,8 @@ func randomDevToken() string {
 type consoleCookieClaims struct {
 	id      string // random per issued cookie; the revocation key
 	subject string
-	exp     int64 // unix seconds
+	exp     int64  // unix seconds
+	role    string // consoleRoleOperator or consoleRoleReadOnly (#412)
 }
 
 // newConsoleCookieID returns 16 random bytes, base64url. A failing
@@ -626,16 +645,22 @@ func newConsoleCookieID() string {
 // request. The id is what `_logout` and the app re-check revoke.
 func signCookieValue(key []byte, subject string, ttl time.Duration) string {
 	StackGuard()
-	return signConsoleCookie(key, consoleCookieClaims{
+	c := consoleCookieClaims{
 		id:      newConsoleCookieID(),
 		subject: subject,
 		exp:     consoleNow().Add(ttl).Unix(),
-	})
+		role:    consoleRoleOperator,
+	}
+	consoleMarkActive(c)
+	return signConsoleCookie(key, c)
 }
 
+// signConsoleCookie formats <id>.<subjectB64>.<exp>.<role>.<hmac> (v0.34.0:
+// the role is signed in; a cookie of the older four-part form does not
+// verify, so the browser signs in once again).
 func signConsoleCookie(key []byte, c consoleCookieClaims) string {
 	StackGuard()
-	payload := fmt.Sprintf("%s.%s.%d", c.id, base64.RawURLEncoding.EncodeToString([]byte(c.subject)), c.exp)
+	payload := fmt.Sprintf("%s.%s.%d.%s", c.id, base64.RawURLEncoding.EncodeToString([]byte(c.subject)), c.exp, consoleRoleCode(c.role))
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(payload))
 	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
@@ -646,7 +671,11 @@ func signConsoleCookie(key []byte, c consoleCookieClaims) string {
 // signature. Only for looking an id up in the revocation table.
 func parseConsoleCookie(value string) (consoleCookieClaims, bool) {
 	parts := strings.Split(value, ".")
-	if len(parts) != 4 || parts[0] == "" {
+	if len(parts) != 5 || parts[0] == "" {
+		return consoleCookieClaims{}, false
+	}
+	role, ok := consoleRoleFromCode(parts[3])
+	if !ok {
 		return consoleCookieClaims{}, false
 	}
 	var exp int64
@@ -657,7 +686,7 @@ func parseConsoleCookie(value string) (consoleCookieClaims, bool) {
 	if err != nil {
 		return consoleCookieClaims{}, false
 	}
-	return consoleCookieClaims{id: parts[0], subject: string(sub), exp: exp}, true
+	return consoleCookieClaims{id: parts[0], subject: string(sub), exp: exp, role: role}, true
 }
 
 // verifyConsoleCookie checks signature, expiry and revocation. The
@@ -665,13 +694,13 @@ func parseConsoleCookie(value string) (consoleCookieClaims, bool) {
 func verifyConsoleCookie(key []byte, value string) (consoleCookieClaims, bool) {
 	StackGuard()
 	parts := strings.Split(value, ".")
-	if len(parts) != 4 {
+	if len(parts) != 5 {
 		return consoleCookieClaims{}, false
 	}
 	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(parts[0] + "." + parts[1] + "." + parts[2]))
+	mac.Write([]byte(parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3]))
 	want := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	if subtle.ConstantTimeCompare([]byte(want), []byte(parts[3])) != 1 {
+	if subtle.ConstantTimeCompare([]byte(want), []byte(parts[4])) != 1 {
 		return consoleCookieClaims{}, false
 	}
 	c, ok := parseConsoleCookie(value)
@@ -682,6 +711,14 @@ func verifyConsoleCookie(key []byte, value string) (consoleCookieClaims, bool) {
 		return consoleCookieClaims{}, false
 	}
 	if _, revoked := consoleRevokedIDs.get(c.id); revoked {
+		return consoleCookieClaims{}, false
+	}
+	// "End every console session" (#412): a cookie issued before it.
+	if c.exp-int64(consoleAuthCookieV2MaxAge.Seconds()) < consoleRevokedBefore.Load() {
+		return consoleCookieClaims{}, false
+	}
+	// Idle timeout (#412): no activity for consoleIdleTimeout ends it.
+	if consoleIdleExpired(c, consoleNow()) {
 		return consoleCookieClaims{}, false
 	}
 	return c, true
@@ -704,12 +741,20 @@ func verifyCookieValue(key []byte, value string) (string, bool) {
 // is safe; the cookie can't leak via cross-site nav or non-Secure
 // traffic.
 func setConsoleV2Cookie(w http.ResponseWriter, key []byte, subject string) consoleCookieClaims {
+	return setConsoleCookieRole(w, key, subject, consoleRoleOperator)
+}
+
+// setConsoleCookieRole writes a console cookie for subject with role, and
+// counts the sign-in as activity.
+func setConsoleCookieRole(w http.ResponseWriter, key []byte, subject, role string) consoleCookieClaims {
 	StackGuard()
 	claims := consoleCookieClaims{
 		id:      newConsoleCookieID(),
 		subject: subject,
 		exp:     consoleNow().Add(consoleAuthCookieV2MaxAge).Unix(),
+		role:    role,
 	}
+	consoleMarkActive(claims)
 	value := signConsoleCookie(key, claims)
 	// `__Host-` mandates Secure (RFC 6265bis §4.1.3.2) — a client
 	// rejects the cookie outright without it. The shared predicate
@@ -852,6 +897,9 @@ func evaluateConsoleAuth(w http.ResponseWriter, r *http.Request) bool {
 
 	case consoleAuthModeToken:
 		return evaluateTokenMode(w, r, st)
+
+	case consoleAuthModeOidc:
+		return evaluateOidcMode(w, r, st)
 	}
 	http.NotFound(w, r)
 	return false
@@ -960,7 +1008,7 @@ func evaluateAppMode(w http.ResponseWriter, r *http.Request, st *consoleAuthStat
 	}
 	// Mint a cookie so the next requests inside the re-check window skip
 	// the callback.
-	claims := setConsoleV2Cookie(w, st.signKey, identity.Subject)
+	claims := setConsoleCookieRole(w, st.signKey, identity.Subject, consoleAppRole(identity))
 	consoleCheckedIDs.put(claims.id, consoleNow().Unix(), checkedExpiry)
 	recordConsoleAuthEvent(r, "allowed", identity.Subject)
 	return true
@@ -1261,6 +1309,11 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
+	// The second step (#412): the TOTP code after a right token.
+	if pending := r.PostForm.Get("pending"); pending != "" {
+		handleConsoleCode(w, r, st, pending)
+		return
+	}
 	supplied := strings.TrimSpace(r.PostForm.Get("token"))
 	expected, ok := consoleLoginToken()
 	if !ok && strings.TrimSpace(os.Getenv("SKY_CONSOLE_TOKEN")) == "" {
@@ -1276,6 +1329,32 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 		_, _ = w.Write([]byte(renderConsoleLoginPage(st.mode, consoleLoginDest(r.PostForm.Get("redirect")))))
 		return
 	}
+	// The token was right. A second factor follows when the console has
+	// one; production requires it (#412).
+	totpKey, hasTotp, totpErr := consoleTotpSecret()
+	if totpErr != nil {
+		consoleAudit(r, "console.signIn", "token-auth", "denied", [][2]string{{"method", "token"}, {"reason", "bad TOTP secret"}})
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, "Sky Console: "+totpErr.Error()+"\n")
+		return
+	}
+	if !hasTotp && productionFromEnv() && st.mode == consoleAuthModeToken {
+		consoleAudit(r, "console.signIn", "token-auth", "denied", [][2]string{{"method", "token"}, {"reason", "no second factor"}})
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, consolePage("Sky Console — Second factor required",
+			`<h1>Sky Console</h1><p>In production the console's token sign-in needs a second factor. Set <code>SKY_CONSOLE_TOTP_SECRET</code> to a base32 secret (for example <code>head -c 20 /dev/urandom | base32</code>), add it to an authenticator app, and restart. Or sign in through your identity provider: <code>App.withConsoleOidc</code>.</p>`))
+		return
+	}
+	if hasTotp {
+		_ = totpKey
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, renderConsoleCodePage(consolePendingToken(st.signKey, consoleLoginDest(r.PostForm.Get("redirect"))), ""))
+		return
+	}
 	if !consoleAudit(r, "console.signIn", "token-auth", "success", [][2]string{{"method", "token"}}) {
 		writeConsoleAuditUnavailable(w)
 		return
@@ -1288,6 +1367,36 @@ func handleConsoleLogin(w http.ResponseWriter, r *http.Request, st *consoleAuthS
 	// console path so the form can't be turned into an open
 	// redirector.
 	http.Redirect(w, r, consoleLoginDest(r.PostForm.Get("redirect")), http.StatusSeeOther)
+}
+
+// handleConsoleCode is the second step of the token sign-in: a TOTP code
+// with the pending token the first step signed.
+func handleConsoleCode(w http.ResponseWriter, r *http.Request, st *consoleAuthState, pending string) {
+	key, has, err := consoleTotpSecret()
+	redirect, ok := consoleCheckPending(st.signKey, pending)
+	if !has || err != nil || !ok {
+		consoleAudit(r, "console.signIn", "token-auth", "denied", [][2]string{{"method", "token+totp"}, {"reason", "the sign-in expired"}})
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(renderConsoleLoginPage(st.mode, "")))
+		return
+	}
+	if good, why := consoleTotpVerify(key, r.PostForm.Get("code")); !good {
+		consoleAudit(r, "console.signIn", "token-auth", "denied", [][2]string{{"method", "token+totp"}, {"reason", why}})
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, renderConsoleCodePage(consolePendingToken(st.signKey, redirect), why))
+		return
+	}
+	if !consoleAudit(r, "console.signIn", "token-auth", "success", [][2]string{{"method", "token+totp"}}) {
+		writeConsoleAuditUnavailable(w)
+		return
+	}
+	setConsoleV2Cookie(w, st.signKey, "token-auth")
+	recordConsoleAuthEvent(r, "allowed", "token-auth")
+	http.Redirect(w, r, consoleLoginDest(redirect), http.StatusSeeOther)
 }
 
 // consoleLoginMaxBody is the largest console login form.
@@ -1469,6 +1578,10 @@ func mountConsoleAuthRoutes(mux *http.ServeMux) {
 	// auth cookie is idempotent and safe, and a CSRF-triggered logout is at
 	// worst a re-login. Only an HMAC-valid cookie is revoked, so the table
 	// cannot be filled with made-up ids.
+	// #412: the operator actions, and the OIDC callback.
+	safeMount(mux, "/_sky/console/_actions", handleConsoleActions)
+	safeMount(mux, "/_sky/console/_action/", handleConsoleAction)
+	safeMount(mux, consoleOidcCallbackPath, handleConsoleOidcCallback)
 	safeMount(mux, "/_sky/console/_logout", func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(consoleAuthCookieV2Name); err == nil {
 			if claims, ok := verifyConsoleCookie(loadConsoleAuthState().signKey, c.Value); ok {
@@ -1477,6 +1590,14 @@ func mountConsoleAuthRoutes(mux *http.ServeMux) {
 			}
 		}
 		clearConsoleV2Cookie(w)
+		if loadConsoleAuthState().mode == consoleAuthModeOidc {
+			// The provider would sign the browser in again at once: show
+			// that the console session ended instead.
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = io.WriteString(w, consolePage("Sky Console — Signed out", `<h1>Sky Console</h1><p>You are signed out of the console.</p><p><a href="/_sky/console/">Sign in again</a></p>`))
+			return
+		}
 		http.Redirect(w, r, "/_sky/console/", http.StatusSeeOther)
 	})
 }
@@ -1498,7 +1619,10 @@ func ConsoleAuthModeDescription() string {
 // Returns true on pass; false when a response (401 / 403 / 503) has
 // been written to w. Public API (stable from v0.16.0).
 func ConsoleGate(w http.ResponseWriter, r *http.Request) bool {
-	return evaluateConsoleAuth(w, r)
+	if !evaluateConsoleAuth(w, r) {
+		return false
+	}
+	return consoleAfterGate(w, r)
 }
 
 // stripURLToken removes the `token` query param from u — used by

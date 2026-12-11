@@ -1138,7 +1138,20 @@ pub const ASSERTED_MODULES: &[&str] = &[
 /// `rust/crates/sky/tests/spa_session_state_flow.rs` and
 /// `spa_session_state_e2e_flow.rs` (served Sky.Spa and Sky.Live, wire canary,
 /// replicas), not here.
-pub const DARK_MODULE_CEILING: usize = 79;
+///
+/// Raised 79 -> 82 (v0.34.0): `Std.Audit` (#410), `Std.Auth.Totp` and
+/// `Std.Auth.Passkey` (#411). All three keep their state in a database or a
+/// file (an audit chain, a sealed TOTP secret with its last used step, a
+/// WebAuthn credential and a one-use ceremony), so a plain Family S program
+/// has no value to assert without an effect. `Totp.code` is pure, and its
+/// published RFC 6238 vectors are asserted in `tests/Auth/TotpTest.sky` and
+/// `runtime-go/rt/auth_totp_test.go` (with the RFC 4226 HOTP vectors). They
+/// are covered where they happen: `runtime-go/rt/audit_test.go` (chain
+/// breaks on SQLite, PostgreSQL and a file; the back-pressure load test),
+/// `auth_audit_test.go`, `auth_totp_test.go`, `auth_passkey_test.go` (a
+/// software authenticator), `tests/Std/AuditTest.sky`, `tests/Auth/*.sky`,
+/// and `scripts/mfa-e2e.sh` (each factor signs in, Sky.Live and Sky.Spa).
+pub const DARK_MODULE_CEILING: usize = 82;
 
 /// The five modules item 3 named, with the EXACT number of their public symbols
 /// Family S asserts. **Exact, never `>=`** (registry.rs: *"`ty/tests/reject.rs`

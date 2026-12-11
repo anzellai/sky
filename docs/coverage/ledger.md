@@ -21,21 +21,21 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | metric | value |
 |---|---|
 | surfaces | 216 |
-| covered by the new corpus (>= Asserted) | 202 |
-| verdict `stronger` | 198 |
-| verdict `equal` | 18 |
+| covered by the new corpus (>= Asserted) | 204 |
+| verdict `stronger` | 200 |
+| verdict `equal` | 16 |
 | verdict `weaker` | 0 |
-| corpus units | 176 |
+| corpus units | 177 |
 | stdlib modules (denominator) | 147 |
-| stdlib entries (denominator) | 3583 |
+| stdlib entries (denominator) | 3589 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 11 | 7.5% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1151 | 32.1% |
-| symbols unreferenced under the generous rule | 1031 | 28.8% |
+| stdlib modules imported by nothing | 9 | 6.1% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1137 | 31.7% |
+| symbols unreferenced under the generous rule | 1016 | 28.3% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 2 | — |
 
 ### Surfaces with zero new cover
@@ -45,8 +45,6 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 - `cli.spa-partition`
 - `cli.upgrade-claude`
 - `stdlib.Sky.Core.Io`
-- `stdlib.Std.Auth.Passkey`
-- `stdlib.Std.Auth.Totp`
 - `stdlib.Std.Cli`
 - `stdlib.Std.Db.Table`
 - `stdlib.Std.Hsts`
@@ -223,8 +221,8 @@ None.
 | `stdlib.Std.App` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Audit` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Auth` | stdlib | Asserted | Falsified | stronger |
-| `stdlib.Std.Auth.Passkey` | stdlib | None | None | equal |
-| `stdlib.Std.Auth.Totp` | stdlib | None | None | equal |
+| `stdlib.Std.Auth.Passkey` | stdlib | None | Falsified | stronger |
+| `stdlib.Std.Auth.Totp` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Breaker` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Bundle` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Cache` | stdlib | Asserted | Falsified | stronger |

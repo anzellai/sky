@@ -601,7 +601,14 @@ values) of the deploy environment file.
   the dev console + banner + metrics. A bind off loopback locks the console and
   `/_sky/metrics` whatever `ENV` says (v0.33.0), and a production app refuses
   to start with a test seam set (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, …).
-- `SKY_CONSOLE_AUTH` = `token` \| `app` \| `off`. With `token`, also set
+- `SKY_CONSOLE_AUTH` = `token` \| `app` \| `oidc` \| `off`. `oidc` (v0.34.0, or
+  `App.withConsoleOidc { issuer, clientId }` in code) signs in through an
+  OpenID Connect provider (PKCE, checked ID token); `App.withConsoleOperators`
+  names the operators, everyone else is read-only. Every console action
+  writes a `Std.Audit` event, and a session idle for 15 minutes ends. With
+  `token` in production, also set **`SKY_CONSOLE_TOTP_SECRET`** (a base32
+  authenticator secret: the token sign-in asks for its code, and refuses
+  every sign-in without it). With `token`, also set
   **`SKY_CONSOLE_TOKEN`** — without it the console falls back to an
   auto-generated `.sky/console-token`, which a container regenerates every boot
   and no operator can read. With `app`, the app's own signed-in admins open the

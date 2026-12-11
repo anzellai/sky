@@ -719,14 +719,15 @@ type State_Model_R struct {
 	GlobalQuery     string                                   `sky:"globalQuery,string"`
 	Analytics       State_Analytics_R                        `sky:"analytics,State_Analytics_R"`
 	LogoutUrl       string                                   `sky:"logoutUrl,string"`
+	ActionsUrl      string                                   `sky:"actionsUrl,string"`
 	Ai              State_AiData_R                           `sky:"ai,State_AiData_R"`
 	AiFilter        State_AiFilter_R                         `sky:"aiFilter,State_AiFilter_R"`
 }
 
 func init() { rt.RegisterGobType(State_Model_R{}) }
 
-func State_Model(p0 State_Tab, p1 string, p2 string, p3 State_Store_R, p4 State_Overview_R, p5 []State_LogEntry_R, p6 []State_MetricRow_R, p7 []State_TraceRow_R, p8 []State_ErrorRow_R, p9 string, p10 string, p11 State_LogFilter_R, p12 string, p13 string, p14 []State_ServiceStat_R, p15 rt.SkyMaybe[Std_Live_Console_Identity_R], p16 string, p17 State_Range, p18 int, p19 string, p20 State_Analytics_R, p21 string, p22 State_AiData_R, p23 State_AiFilter_R) State_Model_R {
-	return State_Model_R{Tab: p0, ParentUrl: p1, HubDbPath: p2, Store: p3, Overview: p4, Logs: p5, Metrics: p6, Traces: p7, Errors: p8, LastError: p9, ErrorFrom: p10, LogFilter: p11, TraceQuery: p12, SelectedService: p13, ServiceStats: p14, Identity: p15, TenantPrefix: p16, Range: p17, Gen: p18, GlobalQuery: p19, Analytics: p20, LogoutUrl: p21, Ai: p22, AiFilter: p23}
+func State_Model(p0 State_Tab, p1 string, p2 string, p3 State_Store_R, p4 State_Overview_R, p5 []State_LogEntry_R, p6 []State_MetricRow_R, p7 []State_TraceRow_R, p8 []State_ErrorRow_R, p9 string, p10 string, p11 State_LogFilter_R, p12 string, p13 string, p14 []State_ServiceStat_R, p15 rt.SkyMaybe[Std_Live_Console_Identity_R], p16 string, p17 State_Range, p18 int, p19 string, p20 State_Analytics_R, p21 string, p22 string, p23 State_AiData_R, p24 State_AiFilter_R) State_Model_R {
+	return State_Model_R{Tab: p0, ParentUrl: p1, HubDbPath: p2, Store: p3, Overview: p4, Logs: p5, Metrics: p6, Traces: p7, Errors: p8, LastError: p9, ErrorFrom: p10, LogFilter: p11, TraceQuery: p12, SelectedService: p13, ServiceStats: p14, Identity: p15, TenantPrefix: p16, Range: p17, Gen: p18, GlobalQuery: p19, Analytics: p20, LogoutUrl: p21, ActionsUrl: p22, Ai: p23, AiFilter: p24}
 }
 
 type State_Msg interface {
@@ -6944,6 +6945,15 @@ func View_header(v_0 State_Model_R) Std_Ui_Element {
 		Right  int
 		Top    int
 	}{Top: 0, Right: 0, Bottom: 1, Left: 0}), Std_Ui_Border_color(View_border_())}, []Std_Ui_Element{Std_Ui_el([]Std_Ui_Attribute{Std_Ui_width(Std_Ui_fill()), Std_Ui_Font_size(16), Std_Ui_Font_bold()}, Std_Ui_text("Sky Console")), Std_Ui_el([]Std_Ui_Attribute{Std_Ui_Font_color(View_textSecondary()), Std_Ui_Font_size(12), Std_Ui_Font_family("ui-monospace, Menlo, monospace")}, Std_Ui_text(View_headerMeta(v_0.Overview))), func() Std_Ui_Element {
+		if v_0.ActionsUrl == "" {
+			return Std_Ui_none()
+		} else {
+			return Std_Ui_link([]Std_Ui_Attribute{Std_Ui_Font_color(View_textSecondary()), Std_Ui_Font_size(12), Std_Ui_pointer()}, struct {
+				Label Std_Ui_Element
+				Url   string
+			}{Url: v_0.ActionsUrl, Label: Std_Ui_text("Actions")})
+		}
+	}(), func() Std_Ui_Element {
 		if v_0.LogoutUrl == "" {
 			return Std_Ui_none()
 		} else {
@@ -10070,37 +10080,39 @@ func Main_initWith(v_0 string) rt.T2[State_Model_R, any] {
 		_ = hubDbPath_2
 		logoutUrl_3 := rt.System_getenvOrT(any("SKY_CONSOLE_LOGOUT_URL"), any(""))
 		_ = logoutUrl_3
-		params_4 := /* FFI return */ rt.AsMapT[string](rt.Http_parseQuery(any(v_0)))
-		_ = params_4
-		param_5 := func(v_10 string) string {
-			return /* FFI return */ rt.AsString(Sky_Core_Maybe_withDefault("" /* primitive join */, rt.MaybeCoerce[any](rt.Dict_getStrT[string](v_10, params_4))))
+		actionsUrl_4 := rt.System_getenvOrT(any("SKY_CONSOLE_ACTIONS_URL"), any(""))
+		_ = actionsUrl_4
+		params_5 := /* FFI return */ rt.AsMapT[string](rt.Http_parseQuery(any(v_0)))
+		_ = params_5
+		param_6 := func(v_11 string) string {
+			return /* FFI return */ rt.AsString(Sky_Core_Maybe_withDefault("" /* primitive join */, rt.MaybeCoerce[any](rt.Dict_getStrT[string](v_11, params_5))))
 		}
-		_ = param_5
-		chosenStore_6 := func() State_Store_R {
+		_ = param_6
+		chosenStore_7 := func() State_Store_R {
 			if hubDbPath_2 != "" {
 				return HubStore_hubStore(hubDbPath_2)
 			} else {
 				return Main_httpStore(parent_1)
 			}
 		}()
-		_ = chosenStore_6
-		isStandalone_7 := ((parent_1 == "") && (hubDbPath_2 == ""))
-		_ = isStandalone_7
-		startModel_8 := State_Model_R{Tab: State_parseTab(param_5("tab")), ParentUrl: parent_1, HubDbPath: hubDbPath_2, Store: chosenStore_6, Overview: func() State_Overview_R {
-			if isStandalone_7 {
+		_ = chosenStore_7
+		isStandalone_8 := ((parent_1 == "") && (hubDbPath_2 == ""))
+		_ = isStandalone_8
+		startModel_9 := State_Model_R{Tab: State_parseTab(param_6("tab")), ParentUrl: parent_1, HubDbPath: hubDbPath_2, Store: chosenStore_7, Overview: func() State_Overview_R {
+			if isStandalone_8 {
 				return State_mockOverview()
 			} else {
 				return State_emptyOverview()
 			}
 		}(), Logs: func() []State_LogEntry_R {
-			if isStandalone_7 {
+			if isStandalone_8 {
 				return State_mockLogs()
 			} else {
 				return []State_LogEntry_R{}
 			}
-		}(), Metrics: []State_MetricRow_R{}, Traces: []State_TraceRow_R{}, Errors: []State_ErrorRow_R{}, LastError: "", ErrorFrom: "", LogFilter: State_emptyLogFilter(), TraceQuery: "", SelectedService: param_5("service"), ServiceStats: []State_ServiceStat_R{}, Identity: rt.Nothing[Std_Live_Console_Identity_R](), TenantPrefix: "", Range: State_parseRange(param_5("range")), Gen: 0, GlobalQuery: param_5("q"), Analytics: State_emptyAnalytics(), LogoutUrl: logoutUrl_3, Ai: State_emptyAiData(), AiFilter: State_AiFilter_R{FailedOnly: (param_5("calls") == "failed"), Slot: param_5("slot"), OpenEval: param_5("eval"), OpenModel: param_5("model")}}
-		_ = startModel_8
-		identityCmd_9 := func() any {
+		}(), Metrics: []State_MetricRow_R{}, Traces: []State_TraceRow_R{}, Errors: []State_ErrorRow_R{}, LastError: "", ErrorFrom: "", LogFilter: State_emptyLogFilter(), TraceQuery: "", SelectedService: param_6("service"), ServiceStats: []State_ServiceStat_R{}, Identity: rt.Nothing[Std_Live_Console_Identity_R](), TenantPrefix: "", Range: State_parseRange(param_6("range")), Gen: 0, GlobalQuery: param_6("q"), Analytics: State_emptyAnalytics(), LogoutUrl: logoutUrl_3, ActionsUrl: actionsUrl_4, Ai: State_emptyAiData(), AiFilter: State_AiFilter_R{FailedOnly: (param_6("calls") == "failed"), Slot: param_6("slot"), OpenEval: param_6("eval"), OpenModel: param_6("model")}}
+		_ = startModel_9
+		identityCmd_10 := func() any {
 			if hubDbPath_2 != "" {
 				return rt.Cmd_perform(rt.Hub_currentIdentity(any(hubDbPath_2)), any(func(_p0 any) any {
 					return any(State_Msg_GotIdentity( /* FFI return */ rt.ResultCoerceOk[Sky_Core_Error_Error, State_Identity_R](_p0, func(_v any) State_Identity_R { return rt.Coerce[State_Identity_R](_v) })))
@@ -10109,8 +10121,8 @@ func Main_initWith(v_0 string) rt.T2[State_Model_R, any] {
 				return rt.Cmd_none()
 			}
 		}()
-		_ = identityCmd_9
-		return rt.T2[State_Model_R, any]{V0: startModel_8, V1: rt.Cmd_batch(any([]any{Main_fetchForTab(startModel_8, startModel_8.Tab), identityCmd_9}))}
+		_ = identityCmd_10
+		return rt.T2[State_Model_R, any]{V0: startModel_9, V1: rt.Cmd_batch(any([]any{Main_fetchForTab(startModel_9, startModel_9.Tab), identityCmd_10}))}
 	}
 }
 

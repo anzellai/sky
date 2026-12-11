@@ -1396,6 +1396,12 @@ There are no `sky.toml` keys for these settings.
 | `<PREFIX>_LIVE_FRAME_ANCESTORS` | Ignored. Use `App.withFrameAncestors`. |
 | `<PREFIX>_LIVE_SESSION_TRANSPORT` | Ignored. Use `App.withSessionTransport`. |
 | `SKY_CONSOLE_EMBED_ORIGIN` | Not read. Use `App.withConsoleEmbedOrigin`. |
+| `SKY_CONSOLE_TOTP_SECRET` | The base32 TOTP secret of the console's token sign-in (v0.34.0). In production the token sign-in is refused without it. |
+| `SKY_CONSOLE_OIDC_ISSUER`, `SKY_CONSOLE_OIDC_CLIENT_ID` | The console's OpenID Connect provider when the code has no `App.withConsoleOidc` (the hub). |
+| `SKY_CONSOLE_OIDC_CLIENT_SECRET` | The client secret of a confidential OIDC client. Optional. |
+| `SKY_CONSOLE_OPERATORS` | Comma list of OIDC subjects or emails with the operator role, when the code has no `App.withConsoleOperators`. |
+| `SKY_CONSOLE_IDLE_TIMEOUT` | May only shorten the console's 15-minute idle timeout (whole minutes). |
+| `SKY_AUDIT_PATH` | The JSON Lines file of the console's audit events when no `Audit.install` names a log (default `.sky/audit/audit.jsonl`). |
 | `SKY_CONSOLE_HUB_TLS_INSECURE` | Deleted. A set value is named in the start-up report. |
 | `<PREFIX>_ALLOWED_HOSTS` | `*` is refused. Names and `*.domain` patterns still add hosts. |
 | `<PREFIX>_PUBLIC_URL` | One exact `https` origin. A list, `http://`, a path or a wildcard is refused. |

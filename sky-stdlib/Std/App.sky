@@ -92,6 +92,8 @@ module Std.App exposing
     , withCsp
     , withFrameAncestors
     , withConsoleEmbedOrigin
+    , withConsoleOidc
+    , withConsoleOperators
     , withSession
     , withSessionState
     , withPublicRpc
@@ -1459,6 +1461,29 @@ withFrameAncestors origins appVal =
 withConsoleEmbedOrigin : String -> App fallback seed page model msg key -> App fallback seed page model msg key
 withConsoleEmbedOrigin origin appVal =
     withSecurity_ "consoleEmbedOrigin" origin appVal
+
+
+-- | Sign in to the Sky Console through an OpenID Connect provider (v0.34.0):
+-- the authorization code flow with PKCE, and the ID token's signature,
+-- issuer, audience, expiry and nonce checked. With it, the console uses
+-- OIDC when `SKY_CONSOLE_AUTH` is unset. The client secret, when the
+-- provider wants one, is `SKY_CONSOLE_OIDC_CLIENT_SECRET`. Register the
+-- redirect URI `https://<your host>/_sky/console/_oidc/callback`.
+--
+--     app |> App.withConsoleOidc { issuer = "https://login.example.com", clientId = "sky-console" }
+withConsoleOidc : { issuer : String, clientId : String } -> App fallback seed page model msg key -> App fallback seed page model msg key
+withConsoleOidc oidc appVal =
+    withSecurity_ "consoleOidc" (oidc.issuer ++ "\n" ++ oidc.clientId) appVal
+
+
+-- | The OIDC subjects or emails with the console's operator role (v0.34.0).
+-- Everyone else the provider signs in is read-only: they can read every
+-- tab, and no operator action runs for them.
+--
+--     app |> App.withConsoleOperators [ "ops@example.com" ]
+withConsoleOperators : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withConsoleOperators subjects appVal =
+    withSecurity_ "consoleOperators" (String.join "\n" subjects) appVal
 
 
 -- | The model field that holds the signed-in session, named so the server

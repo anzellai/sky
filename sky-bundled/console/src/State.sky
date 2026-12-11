@@ -684,6 +684,7 @@ type alias Model =
     , globalQuery : String
     , analytics : Analytics
     , logoutUrl : String
+    , actionsUrl : String
     , ai : AiData
     , aiFilter : AiFilter
     }
