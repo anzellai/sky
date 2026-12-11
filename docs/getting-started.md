@@ -13,6 +13,11 @@
 curl -fsSL https://raw.githubusercontent.com/anzellai/sky/main/install.sh | sh
 ```
 
+The installer checks that the release was signed by Sky's release workflow
+before it installs anything (with `cosign`, `gh` or the system `openssl`, see
+[`security/README.md`](security/README.md#upgrades-and-installs-check-the-signature)).
+`sky upgrade` makes the same check.
+
 **Prerequisite:** [Go](https://go.dev/dl) 1.27.4 or later (or 1.26.11 or later on the 1.26 line) must be on your `PATH`. Sky compiles to Go source and invokes `go build`. `sky build`, `check`, `run` and `test` refuse an older Go, because it has a known remote crash in its HTTP server (GO-2026-6859).
 
 Verify:

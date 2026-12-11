@@ -126,8 +126,12 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   program can still fail at run time, its class, its guard and its gate.
 * [`security/README.md`](security/README.md): the threat model, every
   security default with its builder, the cryptography, and how to verify a
-  release (`gh attestation verify`, `sky audit`). [`security/`](security/)
-  also has the typed `Secret` notes.
+  release (`cosign verify-blob`, `gh attestation verify`, `sky audit`; `sky
+  upgrade` and `install.sh` check the release signature themselves).
+  [`security/`](security/) also has the typed `Secret` notes.
+* [`security/slsa.md`](security/slsa.md): the SLSA build level Sky releases
+  meet (Build L2), its evidence, what is not met, and the reproducible build
+  check.
 
 ## Toolchain
 

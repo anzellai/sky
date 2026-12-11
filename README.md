@@ -19,7 +19,7 @@ sky init hello && cd hello
 sky run src/Main.sky
 ```
 
-macOS and Linux. Windows through WSL. `sky upgrade` keeps it current and shows the migration notes for each release.
+macOS and Linux. Windows through WSL. `sky upgrade` keeps it current and shows the migration notes for each release. The installer and `sky upgrade` check that the release was signed by Sky's release workflow before they install it ([how](docs/security/README.md#upgrades-and-installs-check-the-signature)).
 
 **Showing Sky to your team?** [`examples/77-demo-expenses`](examples/77-demo-expenses) has a 15-minute talk, slides and a live demo script.
 

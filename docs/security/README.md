@@ -286,17 +286,114 @@ sky audit                 # build, then scan; exit 1 on a finding or when not ch
 sky verify                # fmt, check (with the build), stores, audit, tests
 ```
 
-**Verify a release archive.** Each archive has a build provenance attestation
-and two CycloneDX SBOM attestations (the compiler's Rust crates and the Go
-runtime). Both SBOMs are also release assets (`sbom-sky-compiler.cdx.json`,
-`sbom-sky-runtime.cdx.json`).
+**Every release asset is signed** (from the first release after v0.33.3). The release job signs each asset (the
+four archives, the SBOMs and `checksums.txt`) with Sigstore keyless signing
+(cosign 3.1.6, pinned by version and SHA-256 in `scripts/ci/supply-chain.sh`).
+The job's GitHub OIDC token gets a short-lived Fulcio certificate for the
+identity `https://github.com/anzellai/sky/.github/workflows/release.yml@refs/tags/<tag>`,
+and the signature is recorded in the Rekor transparency log. No signing key is
+stored anywhere. Each asset has its Sigstore bundle next to it as a release
+asset, `<asset>.sigstore.json`. Before the release is published, the job
+checks every bundle with `cosign verify-blob` against that identity and the
+issuer `https://token.actions.githubusercontent.com`, checks `checksums.txt`
+with the checkers `sky upgrade` and `install.sh` use, and requires a tampered
+archive, a tampered `checksums.txt` and the identity of another tag to be
+refused (`scripts/ci/release-signatures.sh`). The SLSA build level this gives,
+with its evidence and its gaps, is in [`slsa.md`](slsa.md).
+
+**Verify a release archive.** Each archive has a Sigstore signature, a build
+provenance attestation and two CycloneDX SBOM attestations (the compiler's
+Rust crates and the Go runtime). Both SBOMs are also release assets
+(`sbom-sky-compiler.cdx.json`, `sbom-sky-runtime.cdx.json`).
 
 ```bash
+tag=vX.Y.Z   # the tag of the release you downloaded
+cosign verify-blob sky-linux-x64.tar.gz \
+  --bundle sky-linux-x64.tar.gz.sigstore.json \
+  --certificate-identity "https://github.com/anzellai/sky/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 gh attestation verify sky-linux-x64.tar.gz -R anzellai/sky
 gh attestation verify sky-linux-x64.tar.gz -R anzellai/sky \
   --predicate-type https://cyclonedx.org/bom
 sha256sum -c checksums.txt --ignore-missing
 ```
+
+### Upgrades and installs check the signature
+
+`sky upgrade` and `install.sh` install a release only when both checks pass:
+
+1. `checksums.txt` carries the release workflow's signature for the tag being
+   installed (its bundle `checksums.txt.sigstore.json`), and
+2. the archive's SHA-256 is the one `checksums.txt` lists.
+
+Before this, both checked step 2 only. `checksums.txt` comes from the same
+release as the archive, so whoever could change the archive could change
+`checksums.txt` to match it. Step 1 closes that: to sign a changed
+`checksums.txt`, they would need a Fulcio certificate for the release
+workflow's identity at that tag, and Fulcio issues one only for an OIDC token
+GitHub signs for a run of `release.yml` in `anzellai/sky` on that tag. A
+genuine signature of another tag is refused too, so an older release cannot be
+served as a newer one.
+
+**`sky upgrade` needs no extra tool.** It checks the bundle in the binary
+(`rust/crates/sky/src/release_sig.rs`), offline, against a Sigstore trust root
+pinned in the binary (the public-good Fulcio root and intermediate, and the
+Rekor log key, from `sigstore/root-signing`):
+
+- the certificate chains to the pinned Fulcio root, and was valid at the time
+  Rekor recorded the signature;
+- it is a code-signing certificate, not a CA;
+- its identity is exactly the release workflow at the tag, its OIDC issuer is
+  GitHub Actions, and its source repository and ref extensions name
+  `anzellai/sky` and the tag;
+- the signature is over the bytes of `checksums.txt`;
+- the Rekor entry records this file, this signature and this certificate, its
+  signed entry timestamp verifies with the pinned Rekor key, and its inclusion
+  proof leads to a checkpoint signed by that key.
+
+It does not check the certificate transparency SCT or the RFC 3161 timestamps
+(the Rekor time is the time it uses). The release job runs `cosign
+verify-blob`, which checks both, on every asset.
+
+Why not the `sigstore` crate: it brings an async HTTP client, a TLS stack and a
+TUF client into the compiler for one offline check of one file format. The
+check uses RustCrypto's `p256`, `p384`, `sha2` and `x509-cert` (Apache-2.0 OR
+MIT, no C code). Why not the GitHub attestations API: it is rate-limited
+without a token, and the bundle as a release asset needs no second service.
+
+**`install.sh` uses what the machine has.** The script cannot trust a `sky`
+binary it has just downloaded to check itself, so it checks `checksums.txt`
+before it reads it, with the first of:
+
+| Checker | How |
+|---|---|
+| `cosign` | `cosign verify-blob` on `checksums.txt.sigstore.json`, with the identity and issuer above |
+| `gh` (signed in) | `gh attestation verify checksums.txt --cert-identity <identity>` (the build provenance attestation) |
+| `openssl` | the same checks as `sky upgrade`, in the script, against the same pinned trust root (a test keeps the two copies equal): the chain at the Rekor time (`openssl verify -attime -trusted`, so the system trust store is not used), the identity and issuer, the signature over the file, the Rekor entry and its signed entry timestamp. It does not check the inclusion proof. macOS (LibreSSL) and Linux (OpenSSL) ship `openssl`, so no extra tool is needed |
+
+`SKY_INSTALL_VERIFIER=cosign|gh|openssl` picks one. Every choice checks the
+signature. The trust argument of the `openssl` path: the script is fetched
+over TLS from the repository, the trust root is in its text, and the check
+uses only the host's `openssl`, so neither the release assets nor the
+downloaded binary take part in deciding whether they are genuine.
+
+**A refusal says why and stops.** Nothing is installed when the bundle is
+missing, the signature does not verify, the signer is not the release workflow
+at that tag, or the archive's checksum differs.
+
+**Releases from before signing.** A release published before this change has
+no bundle. `sky upgrade` and `install.sh` refuse it by default, with a message
+that names the override. `sky upgrade --insecure-skip-signature` and `install.sh
+--insecure-skip-signature` install it with the checksum check only, and print
+a warning every time. `install.sh` takes the override as a flag only: an
+environment variable cannot turn the check off. `gh attestation verify` can
+still check an older archive that carries a build provenance attestation.
+
+**When the trust root changes.** The pinned Fulcio root expires on 2031-10-05.
+A rotation of the Fulcio CA or the Rekor key needs a Sky release that carries
+the new key, published before the old one stops signing. The release job
+checks the bundle it has just made with the new `sky` binary, so a release that
+the published checkers would refuse is not published.
 
 **Verify the Docker image.** The image `anzel/sky` has a provenance and a
 CycloneDX SBOM attestation for its pushed digest. Its base image is pinned by
