@@ -28,7 +28,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   (CVE-2026-97053, an HTTPS proxy connection pooled under the wrong
   authority), GO-2026-7051 (CVE-2026-97044, IDNA CPU use) and GO-2026-7052
   (CVE-2026-97047, `ReverseProxy` HTTP/2 trailers). `sky build`, `check`,
-  `run`, `test`, `watch` and `sky doctor` now refuse a 1.26 below 1.26.12
+  `run`, `test`, `watch`, `verify` and `sky doctor` now refuse a 1.26 below 1.26.12
   and a 1.27 below 1.27.5; the secure floor table
   (`rust/crates/project/src/go_floor.rs`), the `toolchain go1.27.5` line of
   `runtime-go/go.mod`, the older-minor release leg (1.26.12) and the

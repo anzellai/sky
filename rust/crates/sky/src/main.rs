@@ -388,7 +388,9 @@ fn dispatch(args: &[String]) -> ExitCode {
         // health, template refresh, and build+run verification.
         Some("doctor") => cmd_doctor(&args[1..]),
         Some("upgrade-claude") => cmd_upgrade_claude(&args[1..]),
-        Some("verify") => cmd_verify(&args[1..]),
+        Some("verify") => {
+            refuse_unsafe_go("verify", &args[1..]).unwrap_or_else(|| cmd_verify(&args[1..]))
+        }
         // v0.33.0 P1b: known vulnerabilities in the app's generated Go.
         Some("audit") => audit::cmd_audit(&args[1..]),
         // Bundled-app verbs: build + spawn a bundled Sky/Go app from the repo
@@ -458,7 +460,7 @@ fn cmd_build_verb(args: &[String], check_only: bool) -> ExitCode {
     })
 }
 
-/// `sky build` / `check` / `run` / `test` / `watch` refuse a Go target whose `int` is
+/// `sky build` / `check` / `run` / `test` / `watch` / `verify` refuse a Go target whose `int` is
 /// 32 bits (`GOARCH=386`, `arm`, `mips`, `mipsle`, …), decided from the
 /// `GOARCH` every `go build` inherits, else the host. Sky's `Int` is Go's
 /// `int`, so such a build would overflow, or answer differently, where a
