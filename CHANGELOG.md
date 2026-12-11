@@ -53,6 +53,14 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `xtask coerce-floor --write-reasons` writes the census by reason and, for
   R5, by kernel to `docs/coverage/coerce-floor-reasons.tsv`. The emitted
   narrowing itself is unchanged.
+- **`Task.map`, `Task.sequence` and 20 more kernels call typed runtime
+  entry points (#230).** A `Task.map` with a typed callback no longer wraps
+  the callback in an eta wrapper that narrows its argument, and the call
+  site of `String.fromInt`, `Char.toCode`, `Math.round`, `String.join` and
+  the other kernels with one result type narrows nothing. The coerce-floor
+  census falls from 14454 to 13839 narrowings over 86 projects. Behaviour is
+  unchanged; the runtime tests compare each typed entry point with its
+  erased kernel.
 
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 

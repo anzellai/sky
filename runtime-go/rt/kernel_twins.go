@@ -50,3 +50,31 @@ func Crypto_sha256T(s any) string           { return Crypto_sha256(s).(string) }
 
 // String_linesT is String_lines over a proven string: the same split on "\n".
 func String_linesT(s string) []string { return strings.Split(s, "\n") }
+
+// #230: erased-argument twins for the largest kernel-return families of the
+// coerce-floor census (docs/coverage/coerce-floor-reasons.tsv, the KERNEL
+// rows). Each calls the erased kernel and asserts its one result type, as the
+// twins above do, so a call whose argument is erased no longer narrows the
+// result at the call site. Checked against the erased kernels in
+// kernel_twins_test.go (TestErasedArgumentTwinsMatchErased).
+func Char_toCodeAnyT(c any) int               { return Char_toCode(c).(int) }
+func String_fromIntAnyT(n any) string         { return String_fromInt(n).(string) }
+func String_joinAnyT(sep, list any) string    { return String_join(sep, list).(string) }
+func String_padLeftT(n, ch, s any) string     { return String_padLeft(n, ch, s).(string) }
+func String_padRightT(n, ch, s any) string    { return String_padRight(n, ch, s).(string) }
+func String_repeatT(n, s any) string          { return String_repeat(n, s).(string) }
+func Encoding_base64EncodeAnyT(s any) string  { return Encoding_base64Encode(s).(string) }
+func Math_roundAnyT(n any) int                { return Math_round(n).(int) }
+func Basics_modByAnyT(d, n any) int           { return Basics_modBy(d, n).(int) }
+func Basics_notAnyT(b any) bool               { return Basics_not(b).(bool) }
+func Bytes_lengthT(b any) int                 { return Bytes_length(b).(int) }
+func Crypto_hmacSha256T(key, msg any) string  { return Crypto_hmacSha256(key, msg).(string) }
+func Crypto_constantTimeEqualT(a, b any) bool { return Crypto_constantTimeEqual(a, b).(bool) }
+func Time_formatT(layout, ms any) string      { return Time_format(layout, ms).(string) }
+func Db_snakeNameT(s any) string              { return Db_snakeName(s).(string) }
+func Db_dialectT(conn any) string             { return Db_dialect(conn).(string) }
+func Db_storeProblemT(table, msg any) string  { return Db_storeProblem(table, msg).(string) }
+func Codec_autoSchemaT(snake, witness any) string {
+	return Codec_autoSchema(snake, witness).(string)
+}
+func Codec_colTypeKindT(ct any) string { return Codec_colTypeKind(ct).(string) }

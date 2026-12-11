@@ -593,6 +593,36 @@ rest) that return the handle ADT itself, so a step narrows nothing (R5, §5.3;
 kernel). The `Paint` payload read in the wrappers stays the stdlib-ADT floor
 (R6). No coerce-floor row imports the module.
 
+**#230: `Task.map`, `Task.sequence`, and the largest R5 families.** A
+fully applied `Task.map f t` whose task lowers to a proven
+`rt.SkyTask[E, A]` and whose callback lowers to `func(A) B` goes to
+`rt.Task_mapT[E, A, B]` (`task_map_plan`), and `Task.sequence ts` over a
+proven `[]rt.SkyTask[E, A]` to `rt.Task_sequenceT[E, A]`
+(`task_sequence_plan`). Both twins existed with no caller.
+`runtime-go/rt/task_twins_test.go` runs each against its erased kernel: the
+same result, the same effects in the same order, the same short circuit and
+the same result on a second run, and 200,000 chained typed maps at a constant
+Go stack. The callback is lowered at its typed slot, so the eta wrapper that
+narrowed its argument (`rt.AsInt(_w0)`) is gone. A task result narrowing is
+`rt.TaskCoerceT`, a phantom pointer copy, so no cost moves into a rebuild.
+The negative controls: a kernel callback (`Task.map String.fromInt t`) keeps
+the erased call, because in the erased slot it narrows nothing and in a typed
+slot it would gain an `rt.AsString` eta wrapper (measured: +1 narrow); a func
+payload keeps the erased call too (`project/tests/task_typed_emit.rs`). The
+same change adds erased-argument twins (`runtime-go/rt/kernel_twins.go`,
+`TestErasedArgumentTwinsMatchErased`) for the largest single-result families
+of the R5 census: `Char.toCode`, `String.fromInt` / `join` / `padLeft` /
+`padRight` / `repeat`, `Math.round`, `modBy`, `not`, `Bytes.length`,
+`Encoding.base64Encode`, `Crypto.hmacSha256` / `constantTimeEqual`,
+`Time.format`, `Basics.errorToString` and five `Std.Db` / `Std.Codec`
+helpers. Each returns a Go primitive, so none moves cost into
+`rt.MaybeCoerce` or `rt.Eq`. Measured over all 86 rows: narrow 14454 ->
+13839, adapter 0, no row above its golden; by reason, `kernel return` 800 ->
+427, `FFI return` 4862 -> 4596, `generic erase` 3652 -> 3673, no comment
+4204 -> 4207, `primitive join` 936. The remaining R5 families are list
+kernels over an erased element type (`List.map` 60, `List.reverse` 38,
+`List.concatMap` 32), whose result is a container a twin would rebuild.
+
 **The new negative control is `List.head`.** It stays off every twin table for
 the reason given above: `rt.List_headT` returns `rt.SkyMaybe[A]` where its
 consumers take `rt.SkyMaybe[any]`, so routing it relocates the cost into a

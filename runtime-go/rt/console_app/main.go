@@ -2770,7 +2770,7 @@ func Std_Ui_fontWeight(v_0 int) Std_Ui_Attribute {
 }
 
 func AiTab_percent(v_0 float64) string {
-	return ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))) + "%")
+	return (rt.String_fromIntT(rt.Math_roundAnyT(rt.Mul(any(v_0), any(100.0)))) + "%")
 }
 
 func Std_Ui_paddingXY(v_0 int, v_1 int) Std_Ui_Attribute {
@@ -3099,7 +3099,7 @@ func AiTab_tierRow(v_0 State_AiTier_R) Std_Ui_Element {
 		} else {
 			return ("not ready: " + v_0.Reason)
 		}
-	}()))}), Std_Ui_row([]Std_Ui_Attribute{Std_Ui_spacing(12)}, []Std_Ui_Element{AiTab_muted(("adapters " + rt.String_joinT(", ", v_0.Resident))), AiTab_muted(("in flight " + rt.String_fromIntT(v_0.InFlight))), AiTab_muted(("engine running " + (rt.String_fromFloatAnyT(any(v_0.Running)) + (", waiting " + rt.String_fromFloatAnyT(any(v_0.Waiting)))))), AiTab_muted(("KV cache " + ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.Math_round(rt.Mul(any(100.0), any(v_0.KvCache))))) + " %"))), AiTab_muted(("loads " + (rt.String_fromIntT(v_0.Loads) + (", unloads " + rt.String_fromIntT(v_0.Unloads)))))})})
+	}()))}), Std_Ui_row([]Std_Ui_Attribute{Std_Ui_spacing(12)}, []Std_Ui_Element{AiTab_muted(("adapters " + rt.String_joinT(", ", v_0.Resident))), AiTab_muted(("in flight " + rt.String_fromIntT(v_0.InFlight))), AiTab_muted(("engine running " + (rt.String_fromFloatAnyT(any(v_0.Running)) + (", waiting " + rt.String_fromFloatAnyT(any(v_0.Waiting)))))), AiTab_muted(("KV cache " + (rt.String_fromIntT(rt.Math_roundAnyT(rt.Mul(any(100.0), any(v_0.KvCache)))) + " %"))), AiTab_muted(("loads " + (rt.String_fromIntT(v_0.Loads) + (", unloads " + rt.String_fromIntT(v_0.Unloads)))))})})
 }
 
 func AiTab_trainingPanel(v_0 []State_AiTrainingRun_R) Std_Ui_Element {
@@ -3457,7 +3457,7 @@ func AiTab_bytesText(v_0 int) string {
 
 func AiTab_fixed(v_0 int, v_1 float64) string {
 	{
-		scaled_2 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_1), any(rt.Basics_toFloatT(v_0)))))
+		scaled_2 := rt.Math_roundAnyT(rt.Mul(any(v_1), any(rt.Basics_toFloatT(v_0))))
 		_ = scaled_2
 		width_3 := func() int {
 			if v_0 == 100 {
@@ -3467,7 +3467,7 @@ func AiTab_fixed(v_0 int, v_1 float64) string {
 			}
 		}()
 		_ = width_3
-		return ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(scaled_2), any(v_0)))) + ("." + /* kernel return */ rt.AsString(rt.String_padLeft(any(width_3), any(rune(48)), any(rt.String_fromIntT(rt.Basics_modByT(v_0, scaled_2)))))))
+		return (rt.String_fromIntAnyT(rt.IntDiv(any(scaled_2), any(v_0))) + ("." + rt.String_padLeftT(any(width_3), any(rune(48)), any(rt.String_fromIntT(rt.Basics_modByT(v_0, scaled_2))))))
 	}
 }
 
@@ -3502,13 +3502,13 @@ func AiTab_maybeLoss(v_0 rt.SkyMaybe[float64]) string {
 
 func AiTab_lossText(v_0 float64) string {
 	{
-		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
+		scaled_1 := rt.Math_roundAnyT(rt.Mul(any(v_0), any(10000.0)))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(10000)))
 		_ = whole_2
 		frac_3 := rt.Basics_modByT(10000, scaled_1)
 		_ = frac_3
-		return (rt.String_fromIntT(whole_2) + ("." + /* kernel return */ rt.AsString(rt.String_padLeft(any(4), any(rune(48)), any(rt.String_fromIntT(frac_3))))))
+		return (rt.String_fromIntT(whole_2) + ("." + rt.String_padLeftT(any(4), any(rune(48)), any(rt.String_fromIntT(frac_3)))))
 	}
 }
 
@@ -4377,7 +4377,7 @@ func View_spanRowView(v_0 []State_TraceRow_R, v_1 State_TraceRow_R) Std_Ui_Eleme
 
 func View_formatFloat(v_0 float64) string {
 	{
-		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
+		scaled_1 := rt.Math_roundAnyT(rt.Mul(any(v_0), any(100.0)))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -4677,7 +4677,7 @@ func TracesTab_spanRowView(v_0 []State_TraceRow_R, v_1 State_TraceRow_R) Std_Ui_
 
 func TracesTab_formatFloat(v_0 float64) string {
 	{
-		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
+		scaled_1 := rt.Math_roundAnyT(rt.Mul(any(v_0), any(100.0)))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -5461,7 +5461,7 @@ func MetricsTab_borderSoft() Std_Ui_Color {
 
 func MetricsTab_formatFloat(v_0 float64) string {
 	{
-		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
+		scaled_1 := rt.Math_roundAnyT(rt.Mul(any(v_0), any(100.0)))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -5618,9 +5618,9 @@ func View_formatUptime(v_0 int) string {
 		return (rt.String_fromIntT(v_0) + "s")
 	} else {
 		if v_0 < 3600 {
-			return ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0), any(60)))) + "m")
+			return (rt.String_fromIntAnyT(rt.IntDiv(any(v_0), any(60))) + "m")
 		} else {
-			return ( /* kernel return */ rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0), any(3600)))) + "h")
+			return (rt.String_fromIntAnyT(rt.IntDiv(any(v_0), any(3600))) + "h")
 		}
 	}
 }
@@ -5635,7 +5635,7 @@ func View_kpiCard(v_0 string, v_1 string) Std_Ui_Element {
 
 func View_formatPercent(v_0 float64) string {
 	{
-		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
+		scaled_1 := rt.Math_roundAnyT(rt.Mul(any(v_0), any(10000.0)))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -5856,7 +5856,7 @@ func Std_Ui_Chart_titleNode(v_0 Std_Ui_Chart_Cfg_R) rt.SkyMaybe[Std_Html_Html] {
 		if _subj.Tag == 0 {
 			v_1 := _subj.JustValue
 			_ = v_1
-			return rt.Just[Std_Html_Html](Std_Html_node("text", []Std_Html_Attributes_Attribute{Std_Html_Attributes_attribute("x" /* kernel return */, rt.AsString(rt.String_fromInt(rt.IntDiv(any(v_0.Width), any(2))))), Std_Html_Attributes_attribute("y", "14"), Std_Html_Attributes_attribute("text-anchor", "middle"), Std_Html_Attributes_attribute("fill", "#1a1a2e"), Std_Html_Attributes_attribute("font-size", "12"), Std_Html_Attributes_attribute("font-weight", "600")}, []Std_Html_Html{Std_Html_text(v_1)}))
+			return rt.Just[Std_Html_Html](Std_Html_node("text", []Std_Html_Attributes_Attribute{Std_Html_Attributes_attribute("x", rt.String_fromIntAnyT(rt.IntDiv(any(v_0.Width), any(2)))), Std_Html_Attributes_attribute("y", "14"), Std_Html_Attributes_attribute("text-anchor", "middle"), Std_Html_Attributes_attribute("fill", "#1a1a2e"), Std_Html_Attributes_attribute("font-size", "12"), Std_Html_Attributes_attribute("font-weight", "600")}, []Std_Html_Html{Std_Html_text(v_1)}))
 		}
 		panic(rt.Unreachable("case"))
 	}
@@ -6362,7 +6362,7 @@ func Overview_focusedHeader(v_0 State_ServiceStat_R) Std_Ui_Element {
 
 func Overview_formatPercent(v_0 float64) string {
 	{
-		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(10000.0))))
+		scaled_1 := rt.Math_roundAnyT(rt.Mul(any(v_0), any(10000.0)))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -6397,7 +6397,7 @@ func Overview_textPrimary() Std_Ui_Color {
 
 func Overview_formatFloat(v_0 float64) string {
 	{
-		scaled_1 := /* kernel return */ rt.AsInt(rt.Math_round(rt.Mul(any(v_0), any(100.0))))
+		scaled_1 := rt.Math_roundAnyT(rt.Mul(any(v_0), any(100.0)))
 		_ = scaled_1
 		whole_2 := /* FFI return */ rt.AsInt(rt.IntDiv(any(scaled_1), any(100)))
 		_ = whole_2
@@ -10012,7 +10012,7 @@ func Main_scopeOf(v_0 State_Model_R) State_Scope_R {
 func Main_failed(v_0 string, v_1 Sky_Core_Error_Error, v_2 State_Model_R) State_Model_R {
 	{
 		_u := v_2
-		_u.LastError = /* kernel return */ rt.AsString(rt.Basics_errorToString(any(v_1)))
+		_u.LastError = rt.Basics_errorToStringT(any(v_1))
 		_u.ErrorFrom = v_0
 		return _u
 	}
@@ -12794,15 +12794,13 @@ func Std_Admission_admitAll(_ Sky_Http_Server_Request_R, _ Std_Admission_Load_R)
 
 func Std_Admission_hookAdapter(v_0 func(Sky_Http_Server_Request_R) func(Std_Admission_Load_R) rt.SkyTask[Sky_Core_Error_Error, Std_Admission_Decision], v_1 Sky_Http_Server_Request_R, v_2 string, v_3 string, v_4 string, v_5 int, v_6 int) rt.SkyTask[Sky_Core_Error_Error, int] {
 	rt.StackGuard()
-	return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, int](rt.Task_map(any(func(_w0 any) any {
-		return any(Std_Admission_decisionCode( /* FFI return */ rt.Coerce[Std_Admission_Decision](_w0)))
-	}), any(v_0(v_1)(Std_Admission_Load_R{RouteClass: Std_Admission_classOf(v_3), Route: v_4, InFlight: v_5, Limit: v_6, Session: func() rt.SkyMaybe[string] {
+	return rt.Task_mapT[Sky_Core_Error_Error, Std_Admission_Decision, int](Std_Admission_decisionCode, v_0(v_1)(Std_Admission_Load_R{RouteClass: Std_Admission_classOf(v_3), Route: v_4, InFlight: v_5, Limit: v_6, Session: func() rt.SkyMaybe[string] {
 		if v_2 == "" {
 			return rt.Nothing[string]()
 		} else {
 			return rt.Just[string](v_2)
 		}
-	}()}))))
+	}()}))
 }
 
 func Std_Admission_classOf(v_0 string) Std_Admission_RouteClass {

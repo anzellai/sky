@@ -7676,6 +7676,42 @@ impl<'a> Ctx<'a> {
                 return self.kernel_call_lowered(go, vec![wxs], actual);
             }
         }
+        // `Task.map f t` / `Task.sequence ts` over proven Go types: the typed
+        // twins `rt.Task_mapT[E, A, B]` / `rt.Task_sequenceT[E, A]`
+        // (`runtime-go/rt/rt.go`), see `task_map_plan` / `task_sequence_plan`.
+        // Unproven: the erased call, as before.
+        if args.len() == 2 && go == "rt.Task_map" {
+            if let Some((targs, slots, ret)) = self.task_map_plan(args) {
+                let f = self.lower_expr(args[0], &slots[0]);
+                let t = self.lower_expr(args[1], &slots[1]);
+                if f.ty == slots[0] && t.ty == slots[1] {
+                    self.register_used(&targs);
+                    let call = GoExpr::new(
+                        GoExprKind::GenericCall("rt.Task_mapT".into(), targs, vec![f, t]),
+                        ret,
+                    );
+                    return self.coerce_if_needed(call, actual);
+                }
+                let wf = self.widen(f);
+                let wt = self.widen(Self::kernel_to_kernel(t));
+                return self.kernel_call_lowered(go, vec![wf, wt], actual);
+            }
+        }
+        if args.len() == 1 && go == "rt.Task_sequence" {
+            if let Some((targs, slot, ret)) = self.task_sequence_plan(args[0]) {
+                let ts = self.lower_expr(args[0], &slot);
+                if ts.ty == slot {
+                    self.register_used(&targs);
+                    let call = GoExpr::new(
+                        GoExprKind::GenericCall("rt.Task_sequenceT".into(), targs, vec![ts]),
+                        ret,
+                    );
+                    return self.coerce_if_needed(call, actual);
+                }
+                let wts = self.widen(ts);
+                return self.kernel_call_lowered(go, vec![wts], actual);
+            }
+        }
         let lowered: Vec<GoExpr> = args
             .iter()
             .map(|a| {
@@ -8312,6 +8348,92 @@ impl<'a> Ctx<'a> {
         let out = GoTy::Named("rt.SkyResult".into(), vec![f.clone(), a.clone()]);
         let cb = GoTy::Func(vec![e.clone()], Box::new(f.clone()));
         Some((vec![e, f, a], vec![cb, r], out))
+    }
+
+    /// `Task.map f t` whose task and callback lower to proven Go types: the
+    /// typed generic `rt.Task_mapT[E, A, B]` (`rt.go`), with `f` lowered at
+    /// `func(A) B` and `t` at `rt.SkyTask[E, A]`.
+    ///
+    /// Doc 14: origin R5 (`rt.Task_map` is `func(any, any) any`, so the call
+    /// site narrows its result, `kernel_call_lowered`) and, for the callback,
+    /// R2: a typed callback in the erased `any` slot gets an eta wrapper that
+    /// narrows its argument (`eta_narrow`, an `rt.As*` / `rt.Coerce` per
+    /// call). Lever §5.3, a typed kernel entry point. Floor check (§1): `E`
+    /// and `A` are read off the Go type the task lowers to, `B` off the
+    /// callback's, and `provable` refuses `any`, a type parameter and an
+    /// anonymous struct, so every shape is known at emit time. A lambda
+    /// callback may bind an `any`-represented value (as `and_then_plan`). A
+    /// func payload and a kernel callback keep the erased call. The result is a `rt.SkyTask`,
+    /// whose narrowing between instantiations is a phantom pointer copy
+    /// (`TaskCoerceT`), so no cost moves into a rebuild. Semantics:
+    /// `runtime-go/rt/task_twins_test.go`. Gate: `coerce-floor` and
+    /// `project/tests/task_typed_emit.rs`.
+    fn task_map_plan(&mut self, args: &[ExprId]) -> Option<(Vec<GoTy>, Vec<GoTy>, GoTy)> {
+        if args.len() != 2 {
+            return None;
+        }
+        let t = self.probe_goty(args[1]);
+        let GoTy::Named(n, ta) = &t else {
+            return None;
+        };
+        if n != "rt.SkyTask" || ta.len() != 2 {
+            return None;
+        }
+        let (e, a) = (ta[0].clone(), ta[1].clone());
+        let lambda = matches!(&self.body.exprs[args[0]], Expr::Lambda { .. });
+        // A kernel callback (`Task.map String.fromInt t`) stays erased: in the
+        // erased slot it is the bare `rt.String_fromInt` and narrows nothing at
+        // the call site, where a typed slot gives it an eta wrapper with an
+        // `rt.AsString` per call (measured: one more `narrow` token). The twin
+        // would move the cost, not remove it.
+        let kernel_cb = match &self.body.exprs[args[0]] {
+            Expr::Var(Res::Kernel { .. }) => true,
+            Expr::Var(Res::Def(d)) => self.kernel_alias.contains_key(d),
+            _ => false,
+        };
+        let proven = |t: &GoTy| provable(t) || (lambda && provable_or_any(t));
+        if kernel_cb || !provable(&e) || !proven(&a) || matches!(a, GoTy::Func(..)) {
+            return None;
+        }
+        let (ps, b) = closure::split_function_type(&self.probe_goty(args[0]), 1)?;
+        if ps != vec![a.clone()] || !proven(&b) || matches!(b, GoTy::Func(..)) {
+            return None;
+        }
+        if !self.monad_callback_reaches_slot(args[0], &[a.clone()], &b) {
+            return None;
+        }
+        let cb = GoTy::Func(vec![a.clone()], Box::new(b.clone()));
+        let ret = GoTy::Named("rt.SkyTask".into(), vec![e.clone(), b.clone()]);
+        Some((vec![e, a, b], vec![cb, t], ret))
+    }
+
+    /// `Task.sequence ts` over a proven `[]rt.SkyTask[E, A]`: the typed
+    /// generic `rt.Task_sequenceT[E, A]` (`rt.go`), which returns
+    /// `rt.SkyTask[E, []A]`. Doc 14: origin R5 (`rt.Task_sequence` returns
+    /// `any`), lever §5.3. Floor check (§1): `E` and `A` are read off the Go
+    /// type the list lowers to and `provable` refuses `any`, a type parameter
+    /// and an anonymous struct. A func payload keeps the erased call.
+    /// Semantics: `runtime-go/rt/task_twins_test.go`.
+    fn task_sequence_plan(&mut self, list: ExprId) -> Option<(Vec<GoTy>, GoTy, GoTy)> {
+        let ts = self.probe_goty(list);
+        let GoTy::Slice(el) = &ts else {
+            return None;
+        };
+        let GoTy::Named(n, ta) = &**el else {
+            return None;
+        };
+        if n != "rt.SkyTask" || ta.len() != 2 || !provable(el) {
+            return None;
+        }
+        let (e, a) = (ta[0].clone(), ta[1].clone());
+        if matches!(a, GoTy::Func(..)) {
+            return None;
+        }
+        let ret = GoTy::Named(
+            "rt.SkyTask".into(),
+            vec![e.clone(), GoTy::Slice(Box::new(a.clone()))],
+        );
+        Some((vec![e, a], ts, ret))
     }
 
     /// Keep the declarations of the named types in `targs` past the
@@ -12305,6 +12427,28 @@ fn kernel_typed_return_twin(go: &str, nargs: usize) -> Option<TypedTwin> {
             vec![None],
             GoTy::Named(CANVAS_FONT_GO.into(), vec![]),
         ),
+        // #230: the largest kernel-return families of the coerce-floor census
+        // (docs/coverage/coerce-floor-reasons.tsv) with one result type and
+        // no typed-parameter twin: erased-argument twins that assert it
+        // (runtime-go/rt/kernel_twins.go, TestErasedArgumentTwinsMatchErased).
+        // `Basics_errorToStringT` is the pre-existing twin, the same body.
+        ("rt.Char_toCode", 1) => twin("rt.Char_toCodeAnyT", vec![None], int()),
+        ("rt.Basics_errorToString", 1) => twin("rt.Basics_errorToStringT", vec![None], str_()),
+        ("rt.Encoding_base64Encode", 1) => twin("rt.Encoding_base64EncodeAnyT", vec![None], str_()),
+        ("rt.Bytes_length", 1) => twin("rt.Bytes_lengthT", vec![None], int()),
+        ("rt.String_padLeft", 3) => twin("rt.String_padLeftT", vec![None, None, None], str_()),
+        ("rt.String_padRight", 3) => twin("rt.String_padRightT", vec![None, None, None], str_()),
+        ("rt.String_repeat", 2) => twin("rt.String_repeatT", vec![None, None], str_()),
+        ("rt.Crypto_hmacSha256", 2) => twin("rt.Crypto_hmacSha256T", vec![None, None], str_()),
+        ("rt.Crypto_constantTimeEqual", 2) => {
+            twin("rt.Crypto_constantTimeEqualT", vec![None, None], bool_())
+        }
+        ("rt.Time_format", 2) => twin("rt.Time_formatT", vec![None, None], str_()),
+        ("rt.Db_snakeName", 1) => twin("rt.Db_snakeNameT", vec![None], str_()),
+        ("rt.Db_dialect", 1) => twin("rt.Db_dialectT", vec![None], str_()),
+        ("rt.Db_storeProblem", 2) => twin("rt.Db_storeProblemT", vec![None, None], str_()),
+        ("rt.Codec_autoSchema", 2) => twin("rt.Codec_autoSchemaT", vec![None, None], str_()),
+        ("rt.Codec_colTypeKind", 1) => twin("rt.Codec_colTypeKindT", vec![None], str_()),
         _ => None,
     }
 }
@@ -12330,6 +12474,13 @@ fn kernel_typed_return_alt(go: &str, nargs: usize) -> Option<TypedTwin> {
             ret: GoTy::Bare(Prim::Str),
         })
     };
+    let erased = |symbol: &'static str, n: usize, ret: GoTy| {
+        Some(TypedTwin {
+            symbol,
+            params: vec![None; n],
+            ret,
+        })
+    };
     match (go, nargs) {
         ("rt.Math_min", 2) => twin("rt.Math_minFloatT", float()),
         ("rt.Math_max", 2) => twin("rt.Math_maxFloatT", float()),
@@ -12337,6 +12488,13 @@ fn kernel_typed_return_alt(go: &str, nargs: usize) -> Option<TypedTwin> {
         ("rt.String_right", 2) => erased2("rt.String_rightT"),
         ("rt.String_dropLeft", 2) => erased2("rt.String_dropLeftT"),
         ("rt.String_dropRight", 2) => erased2("rt.String_dropRightT"),
+        // #230: the erased-argument form of a twin whose primary takes typed
+        // parameters, for a call whose argument lowers to `any`.
+        ("rt.String_fromInt", 1) => erased("rt.String_fromIntAnyT", 1, GoTy::Bare(Prim::Str)),
+        ("rt.String_join", 2) => erased("rt.String_joinAnyT", 2, GoTy::Bare(Prim::Str)),
+        ("rt.Math_round", 1) => erased("rt.Math_roundAnyT", 1, GoTy::Bare(Prim::Int)),
+        ("rt.Basics_modBy", 2) => erased("rt.Basics_modByAnyT", 2, GoTy::Bare(Prim::Int)),
+        ("rt.Basics_not", 1) => erased("rt.Basics_notAnyT", 1, GoTy::Bare(Prim::Bool)),
         _ => None,
     }
 }

@@ -1,6 +1,7 @@
 package rt
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -283,5 +284,105 @@ func TestAndThenTwinsChainAndShortCircuit(t *testing.T) {
 	before = calls
 	if got := Result_andThenT(inc, Err[string, int]("no")); got.Tag != 1 || got.ErrValue != "no" || calls != before {
 		t.Fatalf("Result_andThenT Err: %#v, calls %d -> %d", got, before, calls)
+	}
+}
+
+// #230: each erased-argument twin returns exactly what its erased kernel
+// returns, on typed and erased inputs.
+func TestErasedArgumentTwinsMatchErased(t *testing.T) {
+	type rec struct {
+		Name  string
+		Count int
+	}
+	for _, s := range twinStrings {
+		for _, n := range []any{-2, 0, 1, 3, 7} {
+			if got, want := String_padLeftT(n, '·', s), String_padLeft(n, '·', s); got != want {
+				t.Errorf("padLeft %v %q", n, s)
+			}
+			if got, want := String_padRightT(n, "x", s), String_padRight(n, "x", s); got != want {
+				t.Errorf("padRight %v %q", n, s)
+			}
+			if got, want := String_repeatT(n, s), String_repeat(n, s); got != want {
+				t.Errorf("repeat %v %q", n, s)
+			}
+			if got, want := Time_formatT(s, n), Time_format(s, n); got != want {
+				t.Errorf("format %q %v", s, n)
+			}
+		}
+		if got, want := Char_toCodeAnyT(s), Char_toCode(s); got != want {
+			t.Errorf("toCode %q", s)
+		}
+		if got, want := Encoding_base64EncodeAnyT(s), Encoding_base64Encode(s); got != want {
+			t.Errorf("base64Encode %q", s)
+		}
+		if got, want := Bytes_lengthT(s), Bytes_length(s); got != want {
+			t.Errorf("Bytes.length %q", s)
+		}
+		if got, want := Db_snakeNameT(s+"FieldName"), Db_snakeName(s+"FieldName"); got != want {
+			t.Errorf("snakeName %q", s)
+		}
+		for _, k := range []string{"", "k", "ÀÉÎ"} {
+			if got, want := Crypto_hmacSha256T(k, s), Crypto_hmacSha256(k, s); got != want {
+				t.Errorf("hmac %q %q", k, s)
+			}
+			if got, want := Crypto_constantTimeEqualT(k, s), Crypto_constantTimeEqual(k, s); got != want {
+				t.Errorf("constantTimeEqual %q %q", k, s)
+			}
+		}
+	}
+	for _, c := range []any{'a', 'é', '日', rune(0)} {
+		if got, want := Char_toCodeAnyT(c), Char_toCode(c); got != want {
+			t.Errorf("toCode %v", c)
+		}
+	}
+	for _, n := range []any{0, -1, 42, math.MaxInt64, math.MinInt64} {
+		if got, want := String_fromIntAnyT(n), String_fromInt(n); got != want {
+			t.Errorf("fromInt %v", n)
+		}
+		for _, d := range []any{1, 3, -3, 0} {
+			if got, want := Basics_modByAnyT(d, n), Basics_modBy(d, n); got != want {
+				t.Errorf("modBy %v %v", d, n)
+			}
+		}
+	}
+	for _, f := range []any{0.0, 1.5, -1.5, 2.4999, -0.5} {
+		if got, want := Math_roundAnyT(f), Math_round(f); got != want {
+			t.Errorf("round %v", f)
+		}
+	}
+	for _, b := range []any{true, false} {
+		if got, want := Basics_notAnyT(b), Basics_not(b); got != want {
+			t.Errorf("not %v", b)
+		}
+	}
+	for _, parts := range []any{[]string{}, []string{"a", "b"}, []any{"x", "y"}} {
+		if got, want := String_joinAnyT(", ", parts), String_join(", ", parts); got != want {
+			t.Errorf("join %v", parts)
+		}
+	}
+	for _, conn := range []any{nil, &SkyDb{driver: "pgx"}, &SkyDb{driver: "sqlite"}} {
+		if got, want := Db_dialectT(conn), Db_dialect(conn); got != want {
+			t.Errorf("dialect %v", conn)
+		}
+	}
+	if got, want := Db_storeProblemT("twin_t", "twin problem"), "twin problem"; got != want {
+		t.Errorf("storeProblem %q", got)
+	}
+	for _, w := range []any{nil, rec{}, 3} {
+		for _, snake := range []any{true, false} {
+			if got, want := Codec_autoSchemaT(snake, w), Codec_autoSchema(snake, w); got != want {
+				t.Errorf("autoSchema %v %v", snake, w)
+			}
+		}
+	}
+	for _, ct := range []any{nil, SkyADT{SkyName: "CText"}, SkyADT{SkyName: "CInt"}, &SkyADT{SkyName: "CBool"}, 5} {
+		if got, want := Codec_colTypeKindT(ct), Codec_colTypeKind(ct); got != want {
+			t.Errorf("colTypeKind %v", ct)
+		}
+	}
+	for _, e := range []any{"plain", fmt.Errorf("go error"), 3} {
+		if got, want := Basics_errorToStringT(e), Basics_errorToString(e); got != want {
+			t.Errorf("errorToString %v", e)
+		}
 	}
 }

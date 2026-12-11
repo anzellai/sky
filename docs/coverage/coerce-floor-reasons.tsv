@@ -7,30 +7,26 @@ project	reason	adapter	dispatch	narrow
 00-standard-libs	(no reason comment)	0	0	30
 00-standard-libs	FFI return	0	0	29
 00-standard-libs	generic erase	0	0	17
-00-standard-libs	kernel return	0	0	26
+00-standard-libs	kernel return	0	0	17
 00-standard-libs	primitive join	0	0	7
 01-hello-world	(no reason comment)	0	0	1
 02-go-stdlib	(no reason comment)	0	0	4
-02-go-stdlib	kernel return	0	0	1
 03-tea-external	(no reason comment)	0	0	2
-03-tea-external	kernel return	0	0	1
 04-local-pkg	(no reason comment)	0	0	1
 05-mux-server	(no reason comment)	0	0	2
-05-mux-server	kernel return	0	0	1
 06-json	(no reason comment)	0	0	17
 06-json	FFI return	0	0	24
 06-json	generic erase	0	0	3
-06-json	kernel return	0	0	2
 06-json	primitive join	0	0	1
 07-todo-cli	(no reason comment)	0	0	7
-07-todo-cli	FFI return	0	0	13
+07-todo-cli	FFI return	0	0	12
 07-todo-cli	generic erase	0	0	34
-07-todo-cli	kernel return	0	0	10
+07-todo-cli	kernel return	0	0	2
 07-todo-cli	primitive join	0	0	4
 08-notes-app	(no reason comment)	0	0	33
 08-notes-app	FFI return	0	0	39
 08-notes-app	generic erase	0	0	89
-08-notes-app	kernel return	0	0	48
+08-notes-app	kernel return	0	0	37
 08-notes-app	primitive join	0	0	5
 09-live-counter	(no reason comment)	0	0	47
 09-live-counter	FFI return	0	0	2
@@ -43,12 +39,12 @@ project	reason	adapter	dispatch	narrow
 12-skyvote	(no reason comment)	0	0	96
 12-skyvote	FFI return	0	0	67
 12-skyvote	generic erase	0	0	84
-12-skyvote	kernel return	0	0	13
+12-skyvote	kernel return	0	0	4
 12-skyvote	primitive join	0	0	9
 13-skyshop	(no reason comment)	0	0	128
 13-skyshop	FFI return	0	0	471
 13-skyshop	generic erase	0	0	61
-13-skyshop	kernel return	0	0	68
+13-skyshop	kernel return	0	0	36
 13-skyshop	primitive join	0	0	408
 14-task-demo	(no reason comment)	0	0	4
 14-task-demo	FFI return	0	0	2
@@ -59,17 +55,17 @@ project	reason	adapter	dispatch	narrow
 16-skychess	(no reason comment)	0	0	72
 16-skychess	FFI return	0	0	102
 16-skychess	generic erase	0	0	81
-16-skychess	kernel return	0	0	28
+16-skychess	kernel return	0	0	12
 16-skychess	primitive join	0	0	22
 17-skymon	(no reason comment)	0	0	89
 17-skymon	FFI return	0	0	82
 17-skymon	generic erase	0	0	35
-17-skymon	kernel return	0	0	14
+17-skymon	kernel return	0	0	6
 17-skymon	primitive join	0	0	11
 18-job-queue	(no reason comment)	0	0	59
 18-job-queue	FFI return	0	0	17
 18-job-queue	generic erase	0	0	35
-18-job-queue	kernel return	0	0	13
+18-job-queue	kernel return	0	0	5
 18-job-queue	primitive join	0	0	10
 19-skyforum	(no reason comment)	0	0	40
 19-skyforum	FFI return	0	0	7
@@ -82,17 +78,15 @@ project	reason	adapter	dispatch	narrow
 21-tui-stopwatch	(no reason comment)	0	0	31
 21-tui-stopwatch	FFI return	0	0	5
 21-tui-stopwatch	generic erase	0	0	2
-21-tui-stopwatch	kernel return	0	0	1
 21-tui-stopwatch	primitive join	0	0	1
 22-tui-stopwatch-ui	(no reason comment)	0	0	31
 22-tui-stopwatch-ui	FFI return	0	0	5
 22-tui-stopwatch-ui	generic erase	0	0	2
-22-tui-stopwatch-ui	kernel return	0	0	1
 22-tui-stopwatch-ui	primitive join	0	0	1
 23-tui-todo	(no reason comment)	0	0	33
 23-tui-todo	FFI return	0	0	5
 23-tui-todo	generic erase	0	0	2
-23-tui-todo	kernel return	0	0	3
+23-tui-todo	kernel return	0	0	2
 23-tui-todo	primitive join	0	0	3
 24-tui-kitchen-sink	(no reason comment)	0	0	47
 24-tui-kitchen-sink	FFI return	0	0	6
@@ -101,17 +95,16 @@ project	reason	adapter	dispatch	narrow
 25-sky-console	(no reason comment)	0	0	47
 25-sky-console	FFI return	0	0	4
 25-sky-console	generic erase	0	0	1
-25-sky-console	kernel return	0	0	4
 25-sky-console	primitive join	0	0	1
 26-ui-showcase	(no reason comment)	0	0	43
 26-ui-showcase	FFI return	0	0	34
 26-ui-showcase	generic erase	0	0	95
-26-ui-showcase	kernel return	0	0	6
+26-ui-showcase	kernel return	0	0	5
 26-ui-showcase	primitive join	0	0	3
 27-multi-session-chat	(no reason comment)	0	0	56
 27-multi-session-chat	FFI return	0	0	13
 27-multi-session-chat	generic erase	0	0	40
-27-multi-session-chat	kernel return	0	0	12
+27-multi-session-chat	kernel return	0	0	4
 27-multi-session-chat	primitive join	0	0	5
 28-streaming-chat	(no reason comment)	0	0	50
 28-streaming-chat	FFI return	0	0	5
@@ -128,7 +121,6 @@ project	reason	adapter	dispatch	narrow
 31-webview-stopwatch-ui	(no reason comment)	0	0	39
 31-webview-stopwatch-ui	FFI return	0	0	5
 31-webview-stopwatch-ui	generic erase	0	0	1
-31-webview-stopwatch-ui	kernel return	0	0	1
 31-webview-stopwatch-ui	primitive join	0	0	1
 32-sse-relay	(no reason comment)	0	0	1
 32-sse-relay	FFI return	0	0	6
@@ -143,22 +135,22 @@ project	reason	adapter	dispatch	narrow
 35-composite-generics	(no reason comment)	0	0	17
 35-composite-generics	FFI return	0	0	42
 35-composite-generics	generic erase	0	0	10
-35-composite-generics	kernel return	0	0	17
+35-composite-generics	kernel return	0	0	12
 35-composite-generics	primitive join	0	0	14
 36-composite-server	(no reason comment)	0	0	22
 36-composite-server	FFI return	0	0	52
 36-composite-server	generic erase	0	0	48
-36-composite-server	kernel return	0	0	25
+36-composite-server	kernel return	0	0	11
 36-composite-server	primitive join	0	0	7
 37-composite-live-shop	(no reason comment)	0	0	79
 37-composite-live-shop	FFI return	0	0	50
 37-composite-live-shop	generic erase	0	0	86
-37-composite-live-shop	kernel return	0	0	4
+37-composite-live-shop	kernel return	0	0	2
 37-composite-live-shop	primitive join	0	0	12
 38-composite-ui-multibackend	(no reason comment)	0	0	81
 38-composite-ui-multibackend	FFI return	0	0	20
 38-composite-ui-multibackend	generic erase	0	0	81
-38-composite-ui-multibackend	kernel return	0	0	4
+38-composite-ui-multibackend	kernel return	0	0	3
 38-composite-ui-multibackend	primitive join	0	0	5
 40-generic-adt-field	(no reason comment)	0	0	1
 40-generic-adt-field	FFI return	0	0	1
@@ -181,17 +173,17 @@ project	reason	adapter	dispatch	narrow
 52-blog-analytics	(no reason comment)	0	0	66
 52-blog-analytics	FFI return	0	0	21
 52-blog-analytics	generic erase	0	0	146
-52-blog-analytics	kernel return	0	0	11
+52-blog-analytics	kernel return	0	0	2
 52-blog-analytics	primitive join	0	0	7
 53-record-update-map	(no reason comment)	0	0	10
 53-record-update-map	FFI return	0	0	2
-53-record-update-map	kernel return	0	0	7
+53-record-update-map	kernel return	0	0	6
 53-record-update-map	primitive join	0	0	1
 54-record-fieldset-collision	(no reason comment)	0	0	1
 55-store-partial-update	(no reason comment)	0	0	5
 55-store-partial-update	FFI return	0	0	10
 55-store-partial-update	generic erase	0	0	34
-55-store-partial-update	kernel return	0	0	12
+55-store-partial-update	kernel return	0	0	4
 55-store-partial-update	primitive join	0	0	4
 61-app-kanban	(no reason comment)	0	0	34
 61-app-kanban	FFI return	0	0	6
@@ -201,75 +193,74 @@ project	reason	adapter	dispatch	narrow
 62-app-notes	(no reason comment)	0	0	47
 62-app-notes	FFI return	0	0	16
 62-app-notes	generic erase	0	0	147
-62-app-notes	kernel return	0	0	10
+62-app-notes	kernel return	0	0	2
 62-app-notes	primitive join	0	0	10
 63-app-chat	(no reason comment)	0	0	50
 63-app-chat	FFI return	0	0	18
 63-app-chat	generic erase	0	0	159
-63-app-chat	kernel return	0	0	11
+63-app-chat	kernel return	0	0	2
 63-app-chat	primitive join	0	0	7
 64-app-native	(no reason comment)	0	0	52
 64-app-native	FFI return	0	0	4
 64-app-native	generic erase	0	0	115
-64-app-native	kernel return	0	0	1
 64-app-native	primitive join	0	0	3
 65-metadata-service	(no reason comment)	0	0	1
-65-metadata-service	FFI return	0	0	6
-65-metadata-service	kernel return	0	0	4
+65-metadata-service	FFI return	0	0	5
+65-metadata-service	kernel return	0	0	3
 66-slack-agent	(no reason comment)	0	0	32
-66-slack-agent	FFI return	0	0	36
+66-slack-agent	FFI return	0	0	33
 66-slack-agent	generic erase	0	0	18
-66-slack-agent	kernel return	0	0	7
+66-slack-agent	kernel return	0	0	5
 66-slack-agent	primitive join	0	0	4
 67-durable-counter	(no reason comment)	0	0	39
 67-durable-counter	FFI return	0	0	5
 67-durable-counter	generic erase	0	0	5
-67-durable-counter	kernel return	0	0	2
+67-durable-counter	kernel return	0	0	1
 67-durable-counter	primitive join	0	0	3
 68-ai-dataset	(no reason comment)	0	0	126
-68-ai-dataset	FFI return	0	0	87
+68-ai-dataset	FFI return	0	0	80
 68-ai-dataset	generic erase	0	0	95
-68-ai-dataset	kernel return	0	0	25
+68-ai-dataset	kernel return	0	0	19
 68-ai-dataset	primitive join	0	0	12
 69-ai-scrub	(no reason comment)	0	0	14
 69-ai-scrub	FFI return	0	0	15
 69-ai-scrub	generic erase	0	0	6
-69-ai-scrub	kernel return	0	0	6
+69-ai-scrub	kernel return	0	0	5
 69-ai-scrub	primitive join	0	0	7
 70-ai-synthetic	(no reason comment)	0	0	87
-70-ai-synthetic	FFI return	0	0	121
-70-ai-synthetic	generic erase	0	0	108
-70-ai-synthetic	kernel return	0	0	25
+70-ai-synthetic	FFI return	0	0	109
+70-ai-synthetic	generic erase	0	0	107
+70-ai-synthetic	kernel return	0	0	15
 70-ai-synthetic	primitive join	0	0	13
 71-ai-registry	(no reason comment)	0	0	201
-71-ai-registry	FFI return	0	0	330
+71-ai-registry	FFI return	0	0	310
 71-ai-registry	generic erase	0	0	124
-71-ai-registry	kernel return	0	0	42
+71-ai-registry	kernel return	0	0	24
 71-ai-registry	primitive join	0	0	30
 72-ai-support-desk	(no reason comment)	0	0	156
-72-ai-support-desk	FFI return	0	0	200
-72-ai-support-desk	generic erase	0	0	143
-72-ai-support-desk	kernel return	0	0	24
+72-ai-support-desk	FFI return	0	0	180
+72-ai-support-desk	generic erase	0	0	144
+72-ai-support-desk	kernel return	0	0	11
 72-ai-support-desk	primitive join	0	0	20
-73-ai-train	(no reason comment)	0	0	296
-73-ai-train	FFI return	0	0	540
-73-ai-train	generic erase	0	0	188
-73-ai-train	kernel return	0	0	31
+73-ai-train	(no reason comment)	0	0	297
+73-ai-train	FFI return	0	0	493
+73-ai-train	generic erase	0	0	195
+73-ai-train	kernel return	0	0	19
 73-ai-train	primitive join	0	0	35
-74-ai-cloud	(no reason comment)	0	0	306
-74-ai-cloud	FFI return	0	0	599
-74-ai-cloud	generic erase	0	0	199
-74-ai-cloud	kernel return	0	0	34
+74-ai-cloud	(no reason comment)	0	0	307
+74-ai-cloud	FFI return	0	0	547
+74-ai-cloud	generic erase	0	0	206
+74-ai-cloud	kernel return	0	0	23
 74-ai-cloud	primitive join	0	0	38
 75-ai-everywhere	(no reason comment)	0	0	287
-75-ai-everywhere	FFI return	0	0	229
-75-ai-everywhere	generic erase	0	0	169
-75-ai-everywhere	kernel return	0	0	46
+75-ai-everywhere	FFI return	0	0	207
+75-ai-everywhere	generic erase	0	0	170
+75-ai-everywhere	kernel return	0	0	22
 75-ai-everywhere	primitive join	0	0	23
 77-demo-expenses	(no reason comment)	0	0	61
-77-demo-expenses	FFI return	0	0	36
+77-demo-expenses	FFI return	0	0	35
 77-demo-expenses	generic erase	0	0	115
-77-demo-expenses	kernel return	0	0	13
+77-demo-expenses	kernel return	0	0	6
 77-demo-expenses	primitive join	0	0	9
 78-i18n-booking	(no reason comment)	0	0	59
 78-i18n-booking	FFI return	0	0	9
@@ -278,24 +269,24 @@ project	reason	adapter	dispatch	narrow
 apps/dispatch	(no reason comment)	0	0	67
 apps/dispatch	FFI return	0	0	17
 apps/dispatch	generic erase	0	0	53
-apps/dispatch	kernel return	0	0	12
+apps/dispatch	kernel return	0	0	4
 apps/dispatch	primitive join	0	0	10
 apps/fieldbook	(no reason comment)	0	0	104
 apps/fieldbook	FFI return	0	0	57
 apps/fieldbook	generic erase	0	0	166
-apps/fieldbook	kernel return	0	0	15
+apps/fieldbook	kernel return	0	0	12
 apps/fieldbook	primitive join	0	0	14
 apps/fieldbook/probe	(no reason comment)	0	0	1
 apps/fieldbook/probe	FFI return	0	0	1
 apps/ledger	(no reason comment)	0	0	100
 apps/ledger	FFI return	0	0	50
 apps/ledger	generic erase	0	0	107
-apps/ledger	kernel return	0	0	24
+apps/ledger	kernel return	0	0	14
 apps/ledger	primitive join	0	0	11
 apps/relay	(no reason comment)	0	0	23
-apps/relay	FFI return	0	0	49
+apps/relay	FFI return	0	0	48
 apps/relay	generic erase	0	0	23
-apps/relay	kernel return	0	0	19
+apps/relay	kernel return	0	0	14
 apps/relay	primitive join	0	0	2
 examples/39-hub-demo/billing-app	(no reason comment)	0	0	48
 examples/39-hub-demo/billing-app	FFI return	0	0	3
@@ -308,86 +299,66 @@ examples/39-hub-demo/frontend-app	primitive join	0	0	1
 examples/60-spa-todos/client	(no reason comment)	0	0	16
 examples/60-spa-todos/client	FFI return	0	0	16
 examples/60-spa-todos/client	generic erase	0	0	115
-examples/60-spa-todos/client	kernel return	0	0	3
+examples/60-spa-todos/client	kernel return	0	0	1
 examples/60-spa-todos/client	primitive join	0	0	7
 examples/60-spa-todos/desktop	(no reason comment)	0	0	1
 examples/60-spa-todos/server	(no reason comment)	0	0	18
 examples/60-spa-todos/server	FFI return	0	0	26
 examples/60-spa-todos/server	generic erase	0	0	39
-examples/60-spa-todos/server	kernel return	0	0	12
+examples/60-spa-todos/server	kernel return	0	0	4
 examples/60-spa-todos/server	primitive join	0	0	4
 sky-bundled/ai	(no reason comment)	0	0	90
-sky-bundled/ai	FFI return	0	0	320
+sky-bundled/ai	FFI return	0	0	307
 sky-bundled/ai	generic erase	0	0	95
-sky-bundled/ai	kernel return	0	0	28
+sky-bundled/ai	kernel return	0	0	10
 sky-bundled/ai	primitive join	0	0	24
 sky-bundled/ai-cloud	(no reason comment)	0	0	30
-sky-bundled/ai-cloud	FFI return	0	0	296
+sky-bundled/ai-cloud	FFI return	0	0	276
 sky-bundled/ai-cloud	generic erase	0	0	75
-sky-bundled/ai-cloud	kernel return	0	0	14
+sky-bundled/ai-cloud	kernel return	0	0	8
 sky-bundled/ai-cloud	primitive join	0	0	27
-sky-bundled/ai-train	(no reason comment)	0	0	252
-sky-bundled/ai-train	FFI return	0	0	533
-sky-bundled/ai-train	generic erase	0	0	163
-sky-bundled/ai-train	kernel return	0	0	33
+sky-bundled/ai-train	(no reason comment)	0	0	253
+sky-bundled/ai-train	FFI return	0	0	487
+sky-bundled/ai-train	generic erase	0	0	169
+sky-bundled/ai-train	kernel return	0	0	23
 sky-bundled/ai-train	primitive join	0	0	39
 sky-bundled/console	(no reason comment)	0	0	45
 sky-bundled/console	FFI return	0	0	61
 sky-bundled/console	generic erase	0	0	5
-sky-bundled/console	kernel return	0	0	18
+sky-bundled/console	kernel return	0	0	2
 sky-bundled/console	primitive join	0	0	14
 sky-bundled/doc	(no reason comment)	0	0	32
 sky-bundled/doc	FFI return	0	0	3
 sky-bundled/doc	generic erase	0	0	2
 sky-bundled/doc	kernel return	0	0	3
 sky-bundled/doc	primitive join	0	0	1
-TOTAL	(no reason comment)	0	0	4204
-TOTAL	FFI return	0	0	4862
-TOTAL	generic erase	0	0	3652
-TOTAL	kernel return	0	0	800
+TOTAL	(no reason comment)	0	0	4207
+TOTAL	FFI return	0	0	4596
+TOTAL	generic erase	0	0	3673
+TOTAL	kernel return	0	0	427
 TOTAL	primitive join	0	0	936
 # kernel return tokens by kernel, all projects
 kernel	symbol	tokens
 KERNEL	rt.List_mapAny	60
-KERNEL	rt.Char_toCode	45
-KERNEL	rt.String_fromInt	43
 KERNEL	rt.List_reverseAny	38
-KERNEL	rt.Db_storeProblem	36
 KERNEL	rt.List_concatMap	32
-KERNEL	rt.Basics_errorToString	30
 KERNEL	rt.Codec_autoCols	24
-KERNEL	rt.Codec_autoSchema	24
-KERNEL	rt.Codec_colTypeKind	22
 KERNEL	rt.List_length	21
-KERNEL	rt.String_join	20
-KERNEL	rt.Db_dialect	18
-KERNEL	rt.Db_snakeName	18
-KERNEL	rt.Basics_not	16
 KERNEL	rt.List_concat	16
-KERNEL	rt.Math_max	15
-KERNEL	rt.Encoding_base64Encode	14
-KERNEL	rt.Math_round	14
+KERNEL	rt.Math_max	14
 KERNEL	rt.List_sort	13
 KERNEL	rt.List_sortBy	13
-KERNEL	rt.Bytes_length	12
 KERNEL	rt.Server_html	12
 KERNEL	rt.Sign_sign	12
-KERNEL	rt.String_padLeft	12
-KERNEL	rt.String_repeat	12
 KERNEL	rt.Dict_fromList	11
 KERNEL	rt.Server_json	11
 KERNEL	rt.List_append	10
 KERNEL	rt.List_isEmpty	10
 KERNEL	rt.Maybe_withDefault	10
 KERNEL	rt.Server_formValue	10
-KERNEL	rt.Crypto_hmacSha256	8
 KERNEL	rt.Dict_foldl	8
 KERNEL	rt.List_filterMap	8
-KERNEL	rt.Time_format	8
-KERNEL	rt.Basics_modBy	7
-KERNEL	rt.String_padRight	7
 KERNEL	rt.List_filterAny	6
-KERNEL	rt.Crypto_constantTimeEqual	5
 KERNEL	rt.List_indexedMap	5
 KERNEL	rt.Server_method	5
 KERNEL	rt.Server_redirect	5
@@ -408,7 +379,6 @@ KERNEL	rt.String_fromList	3
 KERNEL	rt.Dict_insert	2
 KERNEL	rt.List_drop	2
 KERNEL	rt.Math_min	2
-KERNEL	rt.String_length	2
 KERNEL	rt.Csv_encodeWithDelimiter	1
 KERNEL	rt.Debug_show	1
 KERNEL	rt.Dict_map	1
@@ -426,6 +396,7 @@ KERNEL	rt.Server_body	1
 KERNEL	rt.Server_withCookie	1
 KERNEL	rt.Set_member	1
 KERNEL	rt.String_fromChar	1
+KERNEL	rt.String_length	1
 KERNEL	rt.String_replace	1
 KERNEL	rt.String_reverse	1
 KERNEL	rt.Time_timeString	1
