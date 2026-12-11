@@ -66,7 +66,10 @@ database, and XML through `Codec.toXml` / `Codec.fromXml`); `Std.Csv`,
 lossless WebP, decode limits), `Std.Image.Canvas` (draw shapes, text and pasted
 images on the server, v0.29.0) and `Std.Qr`.
 
-**Security and money.** `Std.Auth`; `Std.Audit` (typed, hash-chained audit
+**Security and money.** `Std.Auth` with `Std.Auth.Totp` and
+`Std.Auth.Passkey` (second factors, v0.34.0, see
+[skyauth/overview.md](skyauth/overview.md#second-factors-totp-and-passkeys-v0340));
+`Std.Audit` (typed, hash-chained audit
 events, v0.34.0, see [security/audit-log.md](security/audit-log.md)); `Std.Csp` (the Content-Security-Policy
 for `App.withCsp`) and `Std.Hsts` (the Strict-Transport-Security header for
 `App.withHsts`), v0.33.0; `Std.Crypto.Sign`, `Std.Crypto.Kx`,

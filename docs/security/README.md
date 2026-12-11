@@ -193,6 +193,9 @@ is ignored and logged).
 | RSA key minimum (`Jwt.rs256`, `Crypto.rsaSha256*`) | none | none | 2048 bits to sign and verify (new keys: 3072 or Ed25519; a signing key under 3072 bits logs a warning once), odd exponent of 3 or more |
 | `Jwt.decode` | `Jwt.decodeWith { requireExpiry, audience, issuer, leeway }` | none | header `alg` must match, integer `exp` required, no leeway (`decodeWith` allows 0 to 300 s) |
 | `Middleware.withBasicAuth` compare | none | none | constant time over SHA-256 digests |
+| TOTP (`Std.Auth.Totp`) | `Totp.totp db key issuer \|> Totp.withWindow n` | none | RFC 6238, HMAC-SHA-1, 6 digits, 30 s, window 1 step (0 to 3). A code works once. The secret is sealed with XChaCha20-Poly1305 under a key derived from `key` (32 bytes or more). Ten single-use recovery codes, stored as SHA-256 hashes |
+| Passkeys (`Std.Auth.Passkey`, experimental) | `Passkey.relyingParty id name origins` | none | go-webauthn. User verification required, resident key preferred, a ceremony works once and expires in 5 minutes, a sign count that goes back is refused |
+| Second-factor tries | none | none | 5 failures per user per 15 minutes across TOTP, recovery codes and passkeys, then `"auth"` / `"TooManyAttempts"` |
 
 ### Audit trail
 

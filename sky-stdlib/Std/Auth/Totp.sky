@@ -1,0 +1,231 @@
+-- | Std.Auth.Totp — a second factor from an authenticator app (RFC 6238).
+--
+--     factor : Totp
+--     factor =
+--         Totp.totp db (Secret.fromEnv "TOTP_KEY") "Acme"
+--
+--     -- 1. Start: show `enrolment.uri` as a QR code (Std.Qr), once.
+--     Totp.enrol factor userId user.email
+--
+--     -- 2. The user types the first code: the factor is on, and the
+--     --    recovery codes come back (show them once).
+--     Totp.confirm factor userId form.code
+--
+--     -- 3. At every sign-in, after the password:
+--     Totp.verify factor userId form.code
+--
+-- Codes are 6 digits for 30 seconds with HMAC-SHA-1, which every
+-- authenticator app reads. `verify` accepts the step before and after the
+-- current one (`withWindow`), and refuses a code whose step was already
+-- accepted, so a code works once. The secret is 20 random bytes, stored
+-- sealed (XChaCha20-Poly1305) under a key derived from the `Secret` you
+-- pass (32 bytes or more), with the user id bound in.
+--
+-- Recovery codes: ten single-use codes (`ABCDE-FGHIJ`), stored only as
+-- SHA-256 hashes. `recoveryCodes` makes a new set and ends the old one.
+--
+-- Limits: 5 failed codes (verify, confirm or recovery) for one user in 15
+-- minutes refuse every code with `PermissionDenied` and the domain failure
+-- `"auth"` / `"TooManyAttempts"` until the window passes. The limit is
+-- shared with `Std.Auth.Passkey` and counted in the database, so every
+-- replica sees it.
+--
+-- Audit: every enrolment, confirmation, verification, removal and every
+-- recovery code use writes a `Std.Audit` event (`auth.totp.*`,
+-- `auth.recovery.*`).
+--
+-- It runs on the server: a Sky.Spa client calls it through the backend.
+-- @stability stable
+module Std.Auth.Totp exposing
+    ( Totp
+    , totp
+    , withWindow
+    , Enrolment
+    , enrol
+    , confirm
+    , verify
+    , remove
+    , isEnrolled
+    , recoveryCodes
+    , useRecoveryCode
+    , Algorithm(..)
+    , code
+    )
+
+import Sky.Ffi as Ffi
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Sky.Core.Secret exposing (Secret)
+import Sky.Core.Task as Task
+
+-- | The second factor of an app: the database, the sealing key (a
+-- `Secret` of 32 bytes or more; keep it out of the database), the issuer
+-- name the authenticator app shows, and the verify window.
+type Totp
+    = Totp { db : Db, key : Secret, issuer : String, window : Int }
+
+
+-- | `totp db key issuer` — window 1 (one step of drift either side).
+totp : Db -> Secret -> String -> Totp
+totp db key issuer =
+    Totp { db = db, key = key, issuer = issuer, window = 1 }
+
+
+-- | How many 30-second steps before and after now a code may be from (0 to
+-- 3). A wider window gives a guesser more codes to hit.
+withWindow : Int -> Totp -> Totp
+withWindow window t =
+    case t of
+
+        Totp c ->
+            Totp { c | window = window }
+
+-- | A started enrolment. `secret` is the base32 secret (for manual entry)
+-- and `uri` the `otpauth://` URI to show as a QR code. Show them once and
+-- keep neither.
+type alias Enrolment =
+    { secret : Secret
+    , uri : Secret
+    }
+
+
+enrolRaw : Db -> Secret -> String -> String -> String -> Task Error ( Secret, Secret )
+enrolRaw =
+    Ffi.kernel "Totp_enrol"
+
+
+-- | `enrol factor userId accountName` — start an enrolment (a pending
+-- factor; a pending one from before is replaced). Fails with `Conflict`
+-- when the user already has a confirmed authenticator: `remove` it first.
+enrol : Totp -> String -> String -> Task Error Enrolment
+enrol t userId accountName =
+    case t of
+
+        Totp c ->
+            enrolRaw c.db c.key userId c.issuer accountName
+                |> Task.map (\( s, u ) -> { secret = s, uri = u })
+
+
+confirmRaw : Db -> Secret -> String -> String -> Int -> Task Error (List Secret)
+confirmRaw =
+    Ffi.kernel "Totp_confirm"
+
+
+-- | `confirm factor userId code` — turn the pending factor on with one
+-- code from the app (within 15 minutes of `enrol`). Returns ten recovery
+-- codes: show them once.
+confirm : Totp -> String -> String -> Task Error (List Secret)
+confirm t userId c =
+    case t of
+
+        Totp f ->
+            confirmRaw f.db f.key userId c f.window
+
+
+verifyRaw : Db -> Secret -> String -> String -> Int -> Task Error ()
+verifyRaw =
+    Ffi.kernel "Totp_verify"
+
+
+-- | `verify factor userId code` — succeed when the code is right for now
+-- and was not used before. A wrong, used or unknown code, and a user with
+-- no confirmed authenticator, fail with `PermissionDenied`.
+verify : Totp -> String -> String -> Task Error ()
+verify t userId c =
+    case t of
+
+        Totp f ->
+            verifyRaw f.db f.key userId c f.window
+
+
+removeRaw : Db -> Secret -> String -> Task Error ()
+removeRaw =
+    Ffi.kernel "Totp_remove"
+
+
+-- | Turn the factor off: delete the authenticator and the recovery codes.
+remove : Totp -> String -> Task Error ()
+remove t userId =
+    case t of
+
+        Totp f ->
+            removeRaw f.db f.key userId
+
+
+isEnrolledRaw : Db -> Secret -> String -> Task Error Bool
+isEnrolledRaw =
+    Ffi.kernel "Totp_isEnrolled"
+
+
+-- | Does the user have a confirmed authenticator?
+isEnrolled : Totp -> String -> Task Error Bool
+isEnrolled t userId =
+    case t of
+
+        Totp f ->
+            isEnrolledRaw f.db f.key userId
+
+
+recoveryCodesRaw : Db -> Secret -> String -> Task Error (List Secret)
+recoveryCodesRaw =
+    Ffi.kernel "Totp_recoveryCodes"
+
+
+-- | A new set of ten recovery codes; the old set stops working. `NotFound`
+-- when the user has no confirmed authenticator.
+recoveryCodes : Totp -> String -> Task Error (List Secret)
+recoveryCodes t userId =
+    case t of
+
+        Totp f ->
+            recoveryCodesRaw f.db f.key userId
+
+
+useRecoveryCodeRaw : Db -> Secret -> String -> Secret -> Task Error ()
+useRecoveryCodeRaw =
+    Ffi.kernel "Totp_useRecoveryCode"
+
+
+-- | Use one recovery code in place of a code from the app. Each code works
+-- once; case, spaces and the dash do not matter.
+useRecoveryCode : Totp -> String -> Secret -> Task Error ()
+useRecoveryCode t userId c =
+    case t of
+
+        Totp f ->
+            useRecoveryCodeRaw f.db f.key userId c
+
+-- | The HMAC hash of a code.
+type Algorithm
+    = Sha1
+    | Sha256
+    | Sha512
+
+
+codeRaw : Int -> Int -> Int -> Secret -> Int -> Result Error String
+codeRaw =
+    Ffi.kernel "Totp_code"
+
+
+-- | `code algorithm digits stepSeconds key unixSeconds` — the RFC 6238
+-- code for a raw key at a time (6 to 8 digits). For tests and other
+-- systems; `verify` is what a sign-in calls.
+--
+--     Totp.code Totp.Sha1 8 30 (Secret.fromString "12345678901234567890") 59
+--         == Ok "94287082"
+code : Algorithm -> Int -> Int -> Secret -> Int -> Result Error String
+code algorithm digits step key time =
+    let
+        tag =
+            case algorithm of
+
+                Sha1 ->
+                    0
+
+                Sha256 ->
+                    1
+
+                Sha512 ->
+                    2
+    in
+        codeRaw tag digits step key time

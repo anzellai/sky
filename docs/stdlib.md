@@ -3546,6 +3546,19 @@ ahead without its event. `Audit.install log` sends the events of Std.Auth
 and the Sky Console to the same log. See
 [security/audit-log.md](security/audit-log.md) and `sky doc Std.Audit`.
 
+### `Std.Auth.Totp` and `Std.Auth.Passkey` — second factors (v0.34.0)
+
+`Std.Auth.Totp` is an authenticator-app factor (RFC 6238): `enrol` returns
+the secret and the `otpauth://` URI, `confirm` turns it on with the first
+code and returns ten recovery codes, `verify` checks a code once (one step
+of drift either side), and `useRecoveryCode` takes a recovery code.
+`Totp.code` is the pure RFC 6238 function. `Std.Auth.Passkey`
+(experimental) is WebAuthn: `beginRegistration` / `finishRegistration` and
+`beginSignIn` / `finishSignIn` on the server, and the island
+`Passkey.islandName` with the script `Passkey.scriptUrl` in the browser.
+Both limit failed tries (5 per user per 15 minutes) and write `Std.Audit`
+events. See [skyauth/overview.md](skyauth/overview.md#second-factors-totp-and-passkeys-v0340).
+
 ### `Std.Breaker` — a circuit breaker for calls to another service (v0.30.0)
 
 A breaker counts the failures of the calls it wraps. When `failures` of them

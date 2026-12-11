@@ -20,23 +20,23 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 
 | metric | value |
 |---|---|
-| surfaces | 214 |
-| covered by the new corpus (>= Asserted) | 201 |
-| verdict `stronger` | 197 |
-| verdict `equal` | 17 |
+| surfaces | 216 |
+| covered by the new corpus (>= Asserted) | 202 |
+| verdict `stronger` | 198 |
+| verdict `equal` | 18 |
 | verdict `weaker` | 0 |
 | corpus units | 176 |
-| stdlib modules (denominator) | 145 |
-| stdlib entries (denominator) | 3554 |
+| stdlib modules (denominator) | 147 |
+| stdlib entries (denominator) | 3583 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 10 | 6.9% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1135 | 31.9% |
-| symbols unreferenced under the generous rule | 1018 | 28.6% |
-| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 1 | — |
+| stdlib modules imported by nothing | 11 | 7.5% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1151 | 32.1% |
+| symbols unreferenced under the generous rule | 1031 | 28.8% |
+| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 2 | — |
 
 ### Surfaces with zero new cover
 
@@ -45,7 +45,8 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 - `cli.spa-partition`
 - `cli.upgrade-claude`
 - `stdlib.Sky.Core.Io`
-- `stdlib.Std.Audit`
+- `stdlib.Std.Auth.Passkey`
+- `stdlib.Std.Auth.Totp`
 - `stdlib.Std.Cli`
 - `stdlib.Std.Db.Table`
 - `stdlib.Std.Hsts`
@@ -59,7 +60,7 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 | table | entries |
 |---|---|
 | stdlib modules owned by exactly one `examples/*` | 28 |
-| stdlib modules owned by exactly one unit of any role | 19 |
+| stdlib modules owned by exactly one unit of any role | 20 |
 | sky.toml sections owned by exactly one unit | 3 |
 | **lost if `examples/` retired** — modules | **1** |
 | **lost if `examples/` retired** — config sections | **2** |
@@ -220,8 +221,10 @@ None.
 | `stdlib.Std.Ai.Train` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Analytics` | stdlib | Runs | Asserted | stronger |
 | `stdlib.Std.App` | stdlib | Asserted | Falsified | stronger |
-| `stdlib.Std.Audit` | stdlib | None | None | equal |
+| `stdlib.Std.Audit` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Auth` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Std.Auth.Passkey` | stdlib | None | None | equal |
+| `stdlib.Std.Auth.Totp` | stdlib | None | None | equal |
 | `stdlib.Std.Breaker` | stdlib | None | Falsified | stronger |
 | `stdlib.Std.Bundle` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Cache` | stdlib | Asserted | Falsified | stronger |

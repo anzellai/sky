@@ -54,8 +54,30 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   against a slow sink and a queue of 4 loses no event. See
   `docs/security/audit-log.md`.
 
+- **`Std.Auth.Totp` and `Std.Auth.Passkey`: second factors (#411).**
+  `Std.Auth.Totp` is an authenticator-app factor (RFC 6238, HMAC-SHA-1, 6
+  digits, 30 s): `enrol` gives the secret and the `otpauth://` URI, `confirm`
+  turns it on and returns ten single-use recovery codes (stored as SHA-256
+  hashes), `verify` checks a code with a window of one step either side and
+  refuses a code used before. The secret is sealed with XChaCha20-Poly1305.
+  `Std.Auth.Passkey` (experimental) is WebAuthn on go-webauthn
+  (BSD-3-Clause): registration and sign-in, with or without a user name; the
+  browser half is the widget island `"sky-passkey"` from `/_sky/passkey.js`,
+  on Sky.Live and Sky.Spa under the strict CSP. Five failed tries per user
+  in 15 minutes refuse with `"auth"` / `"TooManyAttempts"`, and every factor
+  change and use writes a `Std.Audit` event. Tests: the RFC 6238 and RFC 4226
+  vectors, a software authenticator in Go, and `scripts/mfa-e2e.sh`, which
+  signs in with each factor in Chromium (a virtual authenticator) on both
+  targets. The runtime now depends on `github.com/go-webauthn/webauthn`, so
+  the first build of an app after the upgrade downloads it and its
+  dependencies.
+
 ### Fixed
 
+- **A Sky.Spa client builds again (#415).** `runtime-go/rt/data_tls.go` had no
+  build constraint and called a server-only function, so every `web:app`
+  wasm client failed with `undefined: detectDriver`. It is now built for the
+  server only.
 - **`sky lsp` picks up a library's changed exports without a restart
   (#206).** The LSP read the project's modules, `.skydeps/` packages and local
   path dependencies once. It now compares them with the disk once a second

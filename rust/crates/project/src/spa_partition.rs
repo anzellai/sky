@@ -214,6 +214,10 @@ const EFFECT_KERNELS: &[&str] = &[
     // v0.34.0 Std.Audit (#410): an audit log writes to the server's database
     // or a file on the server, and its queue is per process. Server only.
     "Audit",
+    // v0.34.0 Std.Auth.Totp and Std.Auth.Passkey (#411): second factors kept
+    // in the server's database, sealed under a server key. Server only.
+    "Totp",
+    "Passkey",
 ];
 
 /// **KNOWN-PURE** kernel pseudo-modules — pure computation / pure TEA plumbing

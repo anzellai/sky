@@ -1040,6 +1040,12 @@
           "flow:ai_memory_pg_flow"
         ]
       },
+      "Std.Audit": {
+        "path": "tests/Std",
+        "units": [
+          "tests/Std"
+        ]
+      },
       "Std.Compression": {
         "path": "tests/conformance",
         "units": [
@@ -1152,13 +1158,13 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3554,
-    "stdlib_modules": 145,
-    "surfaces_covered": 201,
-    "surfaces_covered_pct": 93.9,
-    "surfaces_equal": 17,
-    "surfaces_stronger": 197,
-    "surfaces_total": 214,
+    "stdlib_entries": 3583,
+    "stdlib_modules": 147,
+    "surfaces_covered": 202,
+    "surfaces_covered_pct": 93.5,
+    "surfaces_equal": 18,
+    "surfaces_stronger": 198,
+    "surfaces_total": 216,
     "surfaces_weaker": 0,
     "units_by_role": {
       "Conformance": 1,
@@ -13200,18 +13206,30 @@
     {
       "category": "stdlib",
       "cover_new": {
-        "class": "None",
-        "evidence": [],
-        "strength": 0
+        "class": "Falsified",
+        "evidence": [
+          {
+            "by": "tests/Std (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          }
+        ],
+        "strength": 4
       },
       "cover_today": {
         "class": "None",
-        "evidence": [],
+        "evidence": [
+          {
+            "by": "tests/Std — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          }
+        ],
         "strength": 0
       },
       "description": "the Std.Audit public API",
       "id": "stdlib.Std.Audit",
-      "verdict": "equal"
+      "verdict": "stronger"
     },
     {
       "category": "stdlib",
@@ -13305,6 +13323,38 @@
       "description": "the Std.Auth public API",
       "id": "stdlib.Std.Auth",
       "verdict": "stronger"
+    },
+    {
+      "category": "stdlib",
+      "cover_new": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "cover_today": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "description": "the Std.Auth.Passkey public API",
+      "id": "stdlib.Std.Auth.Passkey",
+      "verdict": "equal"
+    },
+    {
+      "category": "stdlib",
+      "cover_new": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "cover_today": {
+        "class": "None",
+        "evidence": [],
+        "strength": 0
+      },
+      "description": "the Std.Auth.Totp public API",
+      "id": "stdlib.Std.Auth.Totp",
+      "verdict": "equal"
     },
     {
       "category": "stdlib",
@@ -21199,12 +21249,13 @@
   "surfaces_weaker": [],
   "uncovered": {
     "modules_imported_by_nothing": {
-      "count": 10,
+      "count": 11,
       "modules": [
         "Sky.Core.Basics",
         "Sky.Core.Io",
         "Sky.Core.Path",
-        "Std.Audit",
+        "Std.Auth.Passkey",
+        "Std.Auth.Totp",
         "Std.Cli",
         "Std.Db.Migrate",
         "Std.Db.Table",
@@ -21212,24 +21263,26 @@
         "Std.Tui",
         "Std.Webview"
       ],
-      "pct_of_denominator": 6.9
+      "pct_of_denominator": 7.5
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
-      "count": 1,
+      "count": 2,
       "modules": [
+        "Std.Audit",
         "Std.Crypto.Kx.Hybrid"
       ]
     },
     "surfaces_with_zero_new_cover": {
-      "count": 11,
+      "count": 12,
       "surfaces": [
         "cli.console",
         "cli.console-serve",
         "cli.spa-partition",
         "cli.upgrade-claude",
         "stdlib.Sky.Core.Io",
-        "stdlib.Std.Audit",
+        "stdlib.Std.Auth.Passkey",
+        "stdlib.Std.Auth.Totp",
         "stdlib.Std.Cli",
         "stdlib.Std.Db.Table",
         "stdlib.Std.Hsts",
@@ -21893,32 +21946,16 @@
           ]
         },
         "Std.Audit": {
-          "count": 24,
+          "count": 8,
           "symbols": [
             "Config",
-            "Event",
             "Log",
-            "Outcome",
-            "Pressure",
             "Sink",
-            "Verification",
-            "config",
-            "event",
             "install",
-            "isBackpressure",
-            "jsonLines",
-            "open",
-            "record",
-            "store",
-            "verify",
             "withDefaultPressure",
-            "withDetail",
             "withKey",
-            "withPressure",
             "withQueue",
-            "withRequestId",
-            "withSink",
-            "withSource"
+            "withRequestId"
           ]
         },
         "Std.Auth": {
@@ -21931,6 +21968,45 @@
             "loginWith",
             "signOut",
             "withAttemptLimit"
+          ]
+        },
+        "Std.Auth.Passkey": {
+          "count": 16,
+          "symbols": [
+            "Answer",
+            "Challenge",
+            "Passkey",
+            "RelyingParty",
+            "answerDecoder",
+            "beginRegistration",
+            "beginSignIn",
+            "create",
+            "finishRegistration",
+            "finishSignIn",
+            "get",
+            "islandName",
+            "list",
+            "relyingParty",
+            "remove",
+            "scriptUrl"
+          ]
+        },
+        "Std.Auth.Totp": {
+          "count": 13,
+          "symbols": [
+            "Algorithm",
+            "Enrolment",
+            "Totp",
+            "code",
+            "confirm",
+            "enrol",
+            "isEnrolled",
+            "recoveryCodes",
+            "remove",
+            "totp",
+            "useRecoveryCode",
+            "verify",
+            "withWindow"
           ]
         },
         "Std.Breaker": {
@@ -22848,8 +22924,8 @@
           ]
         }
       },
-      "count": 1018,
-      "pct_of_denominator": 28.6
+      "count": 1031,
+      "pct_of_denominator": 28.8
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23559,32 +23635,19 @@
           ]
         },
         "Std.Audit": {
-          "count": 24,
+          "count": 11,
           "symbols": [
             "Config",
-            "Event",
             "Log",
             "Outcome",
             "Pressure",
             "Sink",
             "Verification",
-            "config",
-            "event",
             "install",
-            "isBackpressure",
-            "jsonLines",
-            "open",
-            "record",
-            "store",
-            "verify",
             "withDefaultPressure",
-            "withDetail",
             "withKey",
-            "withPressure",
             "withQueue",
-            "withRequestId",
-            "withSink",
-            "withSource"
+            "withRequestId"
           ]
         },
         "Std.Auth": {
@@ -23597,6 +23660,45 @@
             "loginWith",
             "signOut",
             "withAttemptLimit"
+          ]
+        },
+        "Std.Auth.Passkey": {
+          "count": 16,
+          "symbols": [
+            "Answer",
+            "Challenge",
+            "Passkey",
+            "RelyingParty",
+            "answerDecoder",
+            "beginRegistration",
+            "beginSignIn",
+            "create",
+            "finishRegistration",
+            "finishSignIn",
+            "get",
+            "islandName",
+            "list",
+            "relyingParty",
+            "remove",
+            "scriptUrl"
+          ]
+        },
+        "Std.Auth.Totp": {
+          "count": 13,
+          "symbols": [
+            "Algorithm",
+            "Enrolment",
+            "Totp",
+            "code",
+            "confirm",
+            "enrol",
+            "isEnrolled",
+            "recoveryCodes",
+            "remove",
+            "totp",
+            "useRecoveryCode",
+            "verify",
+            "withWindow"
           ]
         },
         "Std.Breaker": {
@@ -24604,8 +24706,8 @@
           ]
         }
       },
-      "count": 1135,
-      "pct_of_denominator": 31.9
+      "count": 1151,
+      "pct_of_denominator": 32.1
     }
   },
   "units": [
@@ -26903,12 +27005,12 @@
       "db_drivers": [],
       "gate": "sky-suites",
       "id": "tests/Std",
-      "modules_imported": 58,
+      "modules_imported": 59,
       "path": "tests/Std",
-      "refs_generous": 798,
-      "refs_qualified": 767,
+      "refs_generous": 816,
+      "refs_qualified": 782,
       "role": "SkySuite",
-      "sky_files": 34,
+      "sky_files": 35,
       "sky_toml_sections": []
     },
     {

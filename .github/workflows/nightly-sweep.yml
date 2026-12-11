@@ -290,6 +290,11 @@ jobs:
       - name: Gate — widget islands e2e (Sky.Live + Sky.Spa, strict CSP)
         timeout-minutes: 5
         run: scripts/islands-e2e.sh
+      # Std.Auth second factors (#411): TOTP and a passkey (a virtual WebAuthn
+      # authenticator) sign in on Sky.Live and Sky.Spa, strict CSP.
+      - name: Gate — second factors e2e (TOTP + passkey)
+        timeout-minutes: 8
+        run: scripts/mfa-e2e.sh
       # Std.Ui.Canvas pointer events in scene units (Sky.Live and Sky.Spa; the
       # Sky.Spa client must build SVG in the SVG namespace), Ui.text wrapping,
       # and Std.Ui.Terminal on a PTY: canvas drawing, echo, copy, a redraw

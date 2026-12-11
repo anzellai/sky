@@ -359,6 +359,9 @@ func HandleBuildInfo(w http.ResponseWriter, r *http.Request) {
 // Handle panics on duplicate registration, so we use a probe path
 // to skip when conflicts exist.
 func MountObservabilityEndpoints(mux *http.ServeMux) {
+	// The browser half of Std.Auth.Passkey: not telemetry, so it is mounted
+	// whatever OBSERVABILITY_DISABLED says.
+	mountPasskeyClient(mux)
 	if skyGetenv("OBSERVABILITY_DISABLED") == "1" {
 		// Explicit opt-out. Set <PREFIX>_OBSERVABILITY_DISABLED=1 on
 		// the deployment.
