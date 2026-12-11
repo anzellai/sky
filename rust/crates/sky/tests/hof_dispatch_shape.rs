@@ -671,6 +671,15 @@ keepAll xs =
     List.filter yes xs
 
 
+keepAllU xs =
+    List.filter yes xs
+
+
+keepRow : { r | items : List a } -> List a
+keepRow r =
+    List.filter yes r.items
+
+
 echo : List a -> List a
 echo xs =
     List.map same xs
@@ -685,7 +694,8 @@ main =
     println
         (String.join ","
             (shout [ "a", "b" ])
-            ++ String.fromInt (List.length (keepAll (echo [ 1, 2, 3 ])))
+            ++ String.fromInt (List.length (keepAll (keepAllU (echo [ 1, 2, 3 ]))))
+            ++ String.fromInt (List.length (keepRow { items = [ 4 ] }))
         )
 "#;
 
@@ -912,18 +922,22 @@ fn unprovable_element_type_keeps_the_erased_helper() {
 
     for (def, erased, typed, why) in [
         (
-            "Main_keepAll",
+            "Main_keepRow",
             "rt.List_filterAny(",
             "rt.List_filterT[",
-            "its element type is a TYPE VARIABLE, which lowers to `any`, so \
-             nothing is proven — and specialising drops the `asList` widen that \
-             copes with a differently-typed slice. `provable()` rejects `GoTy::Any`",
+            "its list is read from an OPEN RECORD, so the list's own Go type is \
+             `any` (doc 14 R10 / R11), nothing is proven — and specialising drops \
+             the `asList` widen that copes with a differently-typed slice. \
+             `provable()` rejects `GoTy::Any`",
         ),
         (
             "Main_echo",
             "rt.List_mapAny(",
             "rt.List_mapT[",
-            "its element type is a TYPE VARIABLE, as above",
+            "it is annotated, but its generic body is refused by the B3 check \
+             (the callback `same` is a value reference, which names `Main_same[any]`, \
+             so the body would convert a type-parameter function), so it is \
+             lowered erased and its element type lowers to `any`, as above",
         ),
         (
             "Main_shout",
@@ -946,6 +960,38 @@ fn unprovable_element_type_keeps_the_erased_helper() {
             "{def} must NOT be specialised — {why}. Emitted:\n{body}"
         );
     }
+    // The ANNOTATED `keepAll : List a -> List a` is a Go generic since #229
+    // (doc 14 R12, lever §5.5): its element type is the type parameter `T1`,
+    // and its parameter is exactly `[]T1`. Doc 14 §1 holds: both the value's
+    // Go shape (`[]T1`) and the twin's slot (`[]T` at `T = T1`) are known at
+    // emit time, and every caller passes a `[]T1` (a proven instantiation,
+    // or `[]any` after the caller's own `rt.AsListT[any]` at `F[any]`), so
+    // there is no differently-typed slice for an `asList` widen to cope with.
+    // That is a proof, not the unproven `GoTy::Any` this leg guards.
+    let generic = src
+        .find("func Main_keepAll[T1 any](")
+        .map(|at| {
+            let rest = &src[at..];
+            &rest[..rest.find("\n}").map_or(rest.len(), |i| i + 2)]
+        })
+        .unwrap_or_else(|| panic!("keepAll must be a Go generic (#229):\n{src}"));
+    assert!(
+        generic.contains("rt.List_filterT[T1](") && !generic.contains("rt.List_filterAny("),
+        "the generic keepAll filters with the twin at its own type parameter:\n{generic}"
+    );
+    // The UNANNOTATED `keepAllU` is never a Go generic (doc 14 §7.0), so its
+    // element erases to `any` — but its list's Go type is the slice `[]any`,
+    // which IS a static shape: since #230 (lever §5.3, `slice_elem_exact`)
+    // the twin runs at `any` (`rt.List_filterT[any]`), checked against the
+    // erased kernel by `TestListTwinsAtAnyElementMatchErased`. Only a list
+    // whose own Go type is `any` (`keepRow` above) keeps the erased helper.
+    let unannotated = func_body(&src, "Main_keepAllU");
+    assert!(
+        unannotated.starts_with("func Main_keepAllU(")
+            && unannotated.contains("rt.List_filterT[any](")
+            && !unannotated.contains("rt.List_filterAny("),
+        "the unannotated keepAllU is erased and filters a []any with the twin at any:\n{unannotated}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -963,7 +1009,7 @@ fn typed_list_hof_computes_the_same_answer() {
     }
     for (tag, src, want) in [
         ("listhof-run", LIST_HOF, LIST_HOF_ANSWER),
-        ("listhof-erased-run", LIST_HOF_ERASED, "A,B3"),
+        ("listhof-erased-run", LIST_HOF_ERASED, "A,B31"),
     ] {
         let dir = project(tag, src);
         let log = build(&dir);
