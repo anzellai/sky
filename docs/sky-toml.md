@@ -1216,6 +1216,25 @@ hub, the OTLP collector, a `Std.Ai.Store` endpoint, a serving engine) keep
 private addresses open, and the managed local AI engine client connects only to
 loopback.
 
+### TLS to PostgreSQL and Redis — `Sky.Config.withDatabaseTls` / `withRedisTls` *(v0.34.0+)*
+
+Every network path to PostgreSQL (`Db.connect`, the session store, `Std.Jobs`,
+analytics, telemetry) and to Redis (the session store, the broker) can be held
+to verified TLS: encrypted, with the certificate and the host name checked.
+
+| Builder (first) | Environment | Default |
+|---|---|---|
+| `Sky.Config.withDatabaseTls` with `TlsInProduction`, `TlsAlways` or `TlsNotRequired` | `<PREFIX>_DB_TLS=verify-full` requires it for every TCP host. Any other value is ignored and logged once | `TlsInProduction`: required in production for a host that is not loopback |
+| `Sky.Config.withRedisTls` (same values) | `<PREFIX>_REDIS_TLS=verify-full`, as above | `TlsInProduction` |
+
+When it is required, a PostgreSQL string with no `sslmode` gets
+`sslmode=verify-full`, and a weaker `sslmode` is refused. A Redis address must
+be `rediss://` (`redis://`, a bare `host:port` and `skip_verify=true` are
+refused). `sslrootcert=/path/to/ca.pem` names a private CA for both. A server
+that does not offer TLS is refused. The app refuses to start when the
+configured database or session store is refused. A unix socket is never
+refused. See [TLS to PostgreSQL](skydb/overview.md#tls-to-postgresql).
+
 ### Bundle precompression — `SKY_PRECOMPRESS`
 
 `sky build` of a client target (`web:app`, `--target web`) writes `.br` and
@@ -1372,6 +1391,7 @@ There are no `sky.toml` keys for these settings.
 | Variable | Since v0.33.0 |
 |---|---|
 | `<PREFIX>_CSP` | `strict` is accepted. `off`, `none`, `false`, `0` are ignored. `App.withCsp Csp.off` is the code way. |
+| `<PREFIX>_DB_TLS`, `<PREFIX>_REDIS_TLS` *(v0.34.0)* | `verify-full` requires verified TLS for every TCP host. Any other value is ignored. `Sky.Config.withDatabaseTls Config.TlsNotRequired` (and `withRedisTls`) is the code way to allow plaintext. |
 | `<PREFIX>_CSRF` | `on` turns CSRF on. `off` is ignored, and so is `[security] csrf` (with a build warning). `Sky.Config.withCsrf False` is the code way. |
 | `<PREFIX>_LIVE_FRAME_ANCESTORS` | Ignored. Use `App.withFrameAncestors`. |
 | `<PREFIX>_LIVE_SESSION_TRANSPORT` | Ignored. Use `App.withSessionTransport`. |
@@ -1455,7 +1475,8 @@ compile error, `[E1017]` (see
 that uses only `Info` or `Warn` needs no change.
 
 The full surface — `default`, `withLog`, `withDatabase`, `withSessions`,
-`withJobs`, `withCsrf`, `withTelemetry`, `withLiveBroker`, and the strategy
+`withJobs`, `withCsrf`, `withTelemetry`, `withLiveBroker`, `withDatabaseTls`,
+`withRedisTls`, and the strategy
 ADTs — is the live API: **`sky doc Sky.Config`** (generated from source, never
 drifts). The design
 of record is [config-architecture.md](tooling/config-architecture.md).

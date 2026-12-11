@@ -95,6 +95,14 @@ import (
 // operator did not choose.
 func MaybeStartEmbeddedPostgres() {
 	if !embedRequested(os.Args, osEnv) {
+		// The configured database must meet the TLS policy before anything
+		// connects (#415): an app the policy refuses does not start. The
+		// embedded cluster is a unix socket, so it is checked only here, on
+		// the non-embedded path.
+		if err := checkDatabaseTlsAtStartup(); err != nil {
+			fmt.Fprintf(os.Stderr, "%s\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if err := startEmbeddedPostgres(); err != nil {

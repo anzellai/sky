@@ -196,6 +196,12 @@ prints a one-line note). An experimental module (today `Std.Crypto.Cpace`) can
 change in any release. A new stdlib module states its tier, or `cargo test`
 fails.
 
+**Upgrading a v0.33 project?** `docs/migration/v0.34.md` lists every change.
+In production a PostgreSQL or Redis host that is not loopback needs verified
+TLS (`sslmode=verify-full`, `rediss://`): a weaker connection string, or a
+server with no TLS, stops the start and names `Sky.Config.withDatabaseTls` /
+`withRedisTls` (`TlsNotRequired` allows plaintext in code).
+
 **Upgrading a v0.32 project?** `docs/migration/v0.33.md` lists every change.
 v0.33.0 is a security release with breaking changes. Among them: every
 password and token argument of `Std.Auth`, `Jwt.decode`,
@@ -617,6 +623,16 @@ values) of the deploy environment file.
   `__Host-sky_sid` over HTTPS, and its value changes at sign-in), and
   cross-instance pub/sub (`store=redis` or
   `SKY_LIVE_BROKER_URL`). `memory` and `sqlite` are single-instance only.
+- TLS to the database and the store: in production, a PostgreSQL or Redis
+  host that is not loopback needs verified TLS (v0.34.0,
+  `Sky.Config.withDatabaseTls` / `withRedisTls`, default `TlsInProduction`). A
+  PostgreSQL string with no `sslmode` gets `sslmode=verify-full`, and a weaker
+  `sslmode` is refused. Redis needs `rediss://`. A private CA goes in
+  `sslrootcert=/path/ca.pem`. The app refuses to start when the configured
+  database or store is refused or does not offer TLS, and the message names
+  the builder. `TlsNotRequired` (code only) allows plaintext on a private
+  network you trust. `SKY_DB_TLS=verify-full` / `SKY_REDIS_TLS=verify-full`
+  may only require TLS everywhere. See `docs/migration/v0.34.md`.
 - Bursts: by default a burst of `/_rpc/<Msg>` or `App.api` requests queues
   inside the process. Bound them with `App.withAdmission (Admission.policy |>
   Admission.withLimit Admission.Rpc 64)` (`Std.Admission`; a hook can also
@@ -1224,7 +1240,7 @@ before assuming a limitation still holds.
 | Internationalisation — `Std.I18n`, `Std.I18n.Format`, catalogues, CLDR data | `docs/i18n.md`, `docs/errors/i18n-catalogues.md` (`sky doc Std.I18n`); example `examples/78-i18n-booking` |
 | Observability / console | `docs/observability.md` |
 | Getting started | `docs/getting-started.md`, `README.md` |
-| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md` (loud / loud at run time / silent) |
+| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`, `v0.34.md` (loud / loud at run time / silent) |
 | Sizing: memory, CPU, sessions | `docs/perf/sizing.md` |
 
 ## The test corpus — two layers, and where `examples/` now sits

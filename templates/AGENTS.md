@@ -1053,7 +1053,13 @@ or more (`openssl rand -hex 32`), or a production app refuses to start; a SHARED
 (`redis`/`postgres`) **and** load-balancer sticky sessions (a proxy-issued affinity
 cookie: the session cookie is `__Host-sky_sid` over HTTPS and changes value at
 sign-in) if you run more than one replica. Key per-session data by
-`Live.sessionKey ()`, never by the session cookie.
+`Live.sessionKey ()`, never by the session cookie. A PostgreSQL or Redis host
+that is not loopback needs verified TLS in production: `sslmode=verify-full`
+(added when the string names no `sslmode`; a weaker one is refused) and
+`rediss://`, with `sslrootcert=/path/ca.pem` for a private CA. Set the policy
+in code with `Sky.Config.withDatabaseTls` / `withRedisTls` (`TlsAlways`, or
+`TlsNotRequired` for a private network you trust); `SKY_DB_TLS=verify-full` /
+`SKY_REDIS_TLS=verify-full` may only make it stricter.
 
 ## Non-negotiables
 
