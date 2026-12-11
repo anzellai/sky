@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3526,
+    "stdlib_entries": 3529,
     "stdlib_modules": 144,
     "surfaces_covered": 201,
     "surfaces_covered_pct": 94.4,
@@ -21222,7 +21222,7 @@
     "symbols_unreferenced_generous": {
       "by_module": {
         "Sky.Config": {
-          "count": 20,
+          "count": 23,
           "symbols": [
             "Capacity",
             "JobStore",
@@ -21231,10 +21231,13 @@
             "Telemetry",
             "TelemetryClientIp",
             "TelemetryUrl",
+            "Tls",
             "withCsrf",
+            "withDatabaseTls",
             "withJobs",
             "withLiveBroker",
             "withLog",
+            "withRedisTls",
             "withTelemetry",
             "withTelemetryAggregationWindow",
             "withTelemetryClientIp",
@@ -22797,13 +22800,13 @@
           ]
         }
       },
-      "count": 990,
+      "count": 993,
       "pct_of_denominator": 28.1
     },
     "symbols_unreferenced_strict": {
       "by_module": {
         "Sky.Config": {
-          "count": 22,
+          "count": 25,
           "symbols": [
             "Capacity",
             "Database",
@@ -22814,10 +22817,13 @@
             "Telemetry",
             "TelemetryClientIp",
             "TelemetryUrl",
+            "Tls",
             "withCsrf",
+            "withDatabaseTls",
             "withJobs",
             "withLiveBroker",
             "withLog",
+            "withRedisTls",
             "withTelemetry",
             "withTelemetryAggregationWindow",
             "withTelemetryClientIp",
@@ -24520,8 +24526,8 @@
           ]
         }
       },
-      "count": 1107,
-      "pct_of_denominator": 31.4
+      "count": 1110,
+      "pct_of_denominator": 31.5
     }
   },
   "units": [
