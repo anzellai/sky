@@ -437,7 +437,7 @@
       "tier": "T1"
     },
     "corpus-1": {
-      "expected_assertions": 208,
+      "expected_assertions": 211,
       "falsifier_mutation": "corpus-1.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 0 of 4: each case built + run; values compared against the generator's own",
@@ -475,7 +475,7 @@
       "tier": "T2"
     },
     "corpus-2": {
-      "expected_assertions": 208,
+      "expected_assertions": 210,
       "falsifier_mutation": "corpus-2.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 1 of 4: each case built + run; values compared against the generator's own",
@@ -513,7 +513,7 @@
       "tier": "T2"
     },
     "corpus-3": {
-      "expected_assertions": 208,
+      "expected_assertions": 210,
       "falsifier_mutation": "corpus-3.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 2 of 4: each case built + run; values compared against the generator's own",
@@ -551,7 +551,7 @@
       "tier": "T2"
     },
     "corpus-4": {
-      "expected_assertions": 208,
+      "expected_assertions": 210,
       "falsifier_mutation": "corpus-4.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 3 of 4: each case built + run; values compared against the generator's own",
@@ -611,7 +611,7 @@
       "tier": "T2"
     },
     "corpus-manifest": {
-      "expected_assertions": 1050,
+      "expected_assertions": 1059,
       "falsifier_mutation": "corpus-manifest.drift",
       "falsifier_proven": true,
       "summary": "the generator and corpus/manifest.toml declare the same membership",
@@ -22165,9 +22165,8 @@
           ]
         },
         "Std.Auth.Passkey": {
-          "count": 3,
+          "count": 2,
           "symbols": [
-            "Answer",
             "Passkey",
             "remove"
           ]
@@ -23099,7 +23098,7 @@
           ]
         }
       },
-      "count": 1016,
+      "count": 1015,
       "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
@@ -23842,9 +23841,8 @@
           ]
         },
         "Std.Auth.Passkey": {
-          "count": 3,
+          "count": 2,
           "symbols": [
-            "Answer",
             "Passkey",
             "remove"
           ]
@@ -24867,7 +24865,7 @@
           ]
         }
       },
-      "count": 1137,
+      "count": 1136,
       "pct_of_denominator": 31.7
     }
   },
@@ -25093,8 +25091,8 @@
       "id": "e2e:scripts/mfa-e2e.sh",
       "modules_imported": 16,
       "path": "scripts/mfa-e2e.sh",
-      "refs_generous": 52,
-      "refs_qualified": 50,
+      "refs_generous": 53,
+      "refs_qualified": 51,
       "role": "FlowTest",
       "sky_files": 1,
       "sky_toml_sections": []

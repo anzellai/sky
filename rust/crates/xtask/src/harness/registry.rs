@@ -759,9 +759,10 @@ pub static GATES: &[Gate] = &[
                 // and the v0.31.0 i18n surface (+2 cases, 896 → 898),
                 // and the v0.32.0 let_bind stratum and bind-line defects
                 // (+150 cases, 898 → 1048), and the v0.33.0 X-Wing hybrid KEM
-                // surface (+2 cases, 1048 → 1050).
-                from: "n_min = 1050",
-                to: "n_min = 1051",
+                // surface (+2 cases, 1048 → 1050), and the v0.34.0 audit, totp
+                // and passkey surfaces (+9 cases, 1050 → 1059).
+                from: "n_min = 1059",
+                to: "n_min = 1060",
             },
         }]),
         body: bodies::corpus_manifest,

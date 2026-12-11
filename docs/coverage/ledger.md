@@ -34,8 +34,8 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | metric | count | % of denominator |
 |---|---|---|
 | stdlib modules imported by nothing | 9 | 6.1% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1137 | 31.7% |
-| symbols unreferenced under the generous rule | 1016 | 28.3% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1136 | 31.7% |
+| symbols unreferenced under the generous rule | 1015 | 28.3% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 2 | — |
 
 ### Surfaces with zero new cover

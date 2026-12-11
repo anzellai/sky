@@ -419,6 +419,22 @@ pub const SURFACES: &[Surface] = &[
         "Std.Breaker",
         &["Sky.Core.Task as Task", "Sky.Core.Error as Error"],
     ),
+    // v0.34.0 Std.Audit (#410): the event builders and the back-pressure
+    // predicate are pure Sky. The expected values are the module's written
+    // promise (the fields an event carries, the last detail for a key wins
+    // on write, `isBackpressure` is `"audit"` / `"Backpressure"` only).
+    sf2("audit", "Std.Audit", &["Sky.Core.Error as Error"]),
+    // v0.34.0 Std.Auth.Totp (#411): `Totp.code` is pure, asserted against
+    // the published RFC 6238 (Appendix B) and RFC 4226 (Appendix D) vectors.
+    sf2("totp", "Std.Auth.Totp", &["Sky.Core.Secret as Secret"]),
+    // v0.34.0 Std.Auth.Passkey (#411): the relying party, the browser half's
+    // names and the island answer decoder are pure. The expected values are
+    // the module's written promise.
+    sf2(
+        "passkey",
+        "Std.Auth.Passkey",
+        &["Sky.Core.Json.Decode as Decode", "Sky.Core.Error as Error"],
+    ),
     // v0.31.0 Std.I18n / Std.I18n.Format: locales, CLDR plural rules,
     // overrides and CLDR formatting are pure. The program has no [i18n]
     // section, so its locale is en and it carries English CLDR data only. The
@@ -937,6 +953,10 @@ pub const ASSERTED_MODULES: &[&str] = &[
     "Sky.Core.Task",
     // v0.30.0: Std.Breaker lands covered (`breaker` surface).
     "Std.Breaker",
+    // v0.34.0: Std.Audit (#410), Std.Auth.Totp and Std.Auth.Passkey (#411).
+    "Std.Audit",
+    "Std.Auth.Totp",
+    "Std.Auth.Passkey",
     // v0.31.0: Std.I18n and Std.I18n.Format land covered (`i18n` surface).
     "Std.I18n",
     "Std.I18n.Format",
@@ -1138,20 +1158,7 @@ pub const ASSERTED_MODULES: &[&str] = &[
 /// `rust/crates/sky/tests/spa_session_state_flow.rs` and
 /// `spa_session_state_e2e_flow.rs` (served Sky.Spa and Sky.Live, wire canary,
 /// replicas), not here.
-///
-/// Raised 79 -> 82 (v0.34.0): `Std.Audit` (#410), `Std.Auth.Totp` and
-/// `Std.Auth.Passkey` (#411). All three keep their state in a database or a
-/// file (an audit chain, a sealed TOTP secret with its last used step, a
-/// WebAuthn credential and a one-use ceremony), so a plain Family S program
-/// has no value to assert without an effect. `Totp.code` is pure, and its
-/// published RFC 6238 vectors are asserted in `tests/Auth/TotpTest.sky` and
-/// `runtime-go/rt/auth_totp_test.go` (with the RFC 4226 HOTP vectors). They
-/// are covered where they happen: `runtime-go/rt/audit_test.go` (chain
-/// breaks on SQLite, PostgreSQL and a file; the back-pressure load test),
-/// `auth_audit_test.go`, `auth_totp_test.go`, `auth_passkey_test.go` (a
-/// software authenticator), `tests/Std/AuditTest.sky`, `tests/Auth/*.sky`,
-/// and `scripts/mfa-e2e.sh` (each factor signs in, Sky.Live and Sky.Spa).
-pub const DARK_MODULE_CEILING: usize = 82;
+pub const DARK_MODULE_CEILING: usize = 79;
 
 /// The five modules item 3 named, with the EXACT number of their public symbols
 /// Family S asserts. **Exact, never `>=`** (registry.rs: *"`ty/tests/reject.rs`
@@ -1653,6 +1660,9 @@ pub fn battery(slug: &str, edge: &str) -> Vec<Check> {
         "sync" => sync_battery(edge),
         "deadline" => deadline_battery(edge),
         "breaker" => breaker_battery(edge),
+        "audit" => audit_battery(edge),
+        "totp" => totp_battery(edge),
+        "passkey" => passkey_battery(edge),
         "i18n" => i18n_battery(edge),
         "ailocal" => ailocal_battery(edge),
         "aifailure" => aifailure_battery(edge),
@@ -4994,6 +5004,124 @@ fn breaker_battery(edge: &str) -> Vec<Check> {
             ),
             s(&["Breaker.new"], "breakerBadSettings", "E"),
         ],
+        _ => vec![],
+    }
+}
+
+// --- Std.Audit (#410) -------------------------------------------------------
+fn audit_battery(edge: &str) -> Vec<Check> {
+    match edge {
+        "nominal" => vec![
+            s(
+                &["Audit.event", "Audit.withSource", "Audit.withRequestId"],
+                "auditFields",
+                "ada;invoice.void;invoice:42;203.0.113.9;r1;",
+            ),
+            s(&["Audit.withDetail"], "auditDetail", "reason=dup,reason=late"),
+        ],
+        "empty" => vec![s(&["Audit.event"], "auditEmpty", ";;;0")],
+        "failure" => vec![
+            bo(
+                &["Audit.isBackpressure"],
+                "Audit.isBackpressure (Error.fromDomain Error.Unavailable \"full\" (Error.failure \"audit\" \"Backpressure\"))",
+                true,
+            ),
+            bo(
+                &["Audit.isBackpressure"],
+                "Audit.isBackpressure (Error.fromDomain Error.Unavailable \"down\" (Error.failure \"audit\" \"SinkFailed\"))",
+                false,
+            ),
+            bo(
+                &["Audit.isBackpressure"],
+                "Audit.isBackpressure (Error.unavailable \"full\")",
+                false,
+            ),
+        ],
+        _ => vec![],
+    }
+}
+
+// --- Std.Auth.Totp (#411) ---------------------------------------------------
+//
+// RFC 6238 Appendix B (8 digits, 30 s, the three seeds) and RFC 4226
+// Appendix D (counter 0, 6 digits, the 20-byte seed).
+fn totp_battery(edge: &str) -> Vec<Check> {
+    match edge {
+        "nominal" => vec![
+            rs(
+                &["Totp.code"],
+                "Totp.code Totp.Sha1 8 30 (Secret.fromString \"12345678901234567890\") 1111111109",
+                Some("07081804"),
+            ),
+            rs(
+                &["Totp.code"],
+                "Totp.code Totp.Sha256 8 30 (Secret.fromString \"12345678901234567890123456789012\") 1234567890",
+                Some("91819424"),
+            ),
+            rs(
+                &["Totp.code"],
+                "Totp.code Totp.Sha512 8 30 (Secret.fromString \"1234567890123456789012345678901234567890123456789012345678901234\") 2000000000",
+                Some("38618901"),
+            ),
+        ],
+        "boundary" => vec![
+            rs(
+                &["Totp.code"],
+                "Totp.code Totp.Sha1 6 30 (Secret.fromString \"12345678901234567890\") 0",
+                Some("755224"),
+            ),
+            rs(
+                &["Totp.code"],
+                "Totp.code Totp.Sha1 8 30 (Secret.fromString \"12345678901234567890\") 59",
+                Some("94287082"),
+            ),
+        ],
+        "empty" => vec![rs(
+            &["Totp.code"],
+            "Totp.code Totp.Sha1 6 30 (Secret.fromString \"\") 59",
+            None,
+        )],
+        "failure" => vec![
+            rs(
+                &["Totp.code"],
+                "Totp.code Totp.Sha1 9 30 (Secret.fromString \"12345678901234567890\") 59",
+                None,
+            ),
+            rs(
+                &["Totp.code"],
+                "Totp.code Totp.Sha1 6 0 (Secret.fromString \"12345678901234567890\") 59",
+                None,
+            ),
+        ],
+        _ => vec![],
+    }
+}
+
+// --- Std.Auth.Passkey (#411) ------------------------------------------------
+fn passkey_battery(edge: &str) -> Vec<Check> {
+    match edge {
+        "nominal" => vec![
+            s(
+                &["Passkey.relyingParty"],
+                "passkeyRp",
+                "app.example.com;Acme;https://app.example.com",
+            ),
+            s(
+                &["Passkey.scriptUrl", "Passkey.islandName"],
+                "Passkey.scriptUrl ++ \" \" ++ Passkey.islandName",
+                "/_sky/passkey.js sky-passkey",
+            ),
+            rs(
+                &["Passkey.answerDecoder"],
+                "Decode.decodeString Passkey.answerDecoder \"{\\\"challenge\\\":\\\"c1\\\",\\\"ok\\\":true,\\\"response\\\":\\\"r\\\"}\" |> Result.map (\\a -> a.challenge ++ \",\" ++ a.response ++ \",\" ++ a.error) |> Result.mapError (\\_ -> Error.invalidInput \"x\")",
+                Some("c1,r,"),
+            ),
+        ],
+        "failure" => vec![rs(
+            &["Passkey.answerDecoder"],
+            "Decode.decodeString Passkey.answerDecoder \"{\\\"challenge\\\":\\\"c1\\\"}\" |> Result.map .challenge |> Result.mapError (\\_ -> Error.invalidInput \"x\")",
+            None,
+        )],
         _ => vec![],
     }
 }
@@ -8673,6 +8801,48 @@ qrFinder =
     Qr.encode Qr.Medium "HELLO WORLD"
         |> Result.map (\c -> tf (Qr.isDark 0 0 c && Qr.isDark 6 6 c && not (Qr.isDark 1 1 c) && Qr.isDark 3 3 c))
         |> Result.withDefault "E"
+"#
+        }
+        "audit" => {
+            r#"auditFields : String
+auditFields =
+    let
+        e =
+            Audit.event "ada" "invoice.void" "invoice:42" Audit.Success
+                |> Audit.withSource "203.0.113.9"
+                |> Audit.withRequestId "r1"
+    in
+    String.join ";" [ e.actor, e.action, e.target, e.source, e.requestId, String.join "," (List.map (\( k, _ ) -> k) e.detail) ]
+
+
+auditDetail : String
+auditDetail =
+    let
+        e =
+            Audit.event "ada" "x" "t" Audit.Denied
+                |> Audit.withDetail "reason" "dup"
+                |> Audit.withDetail "reason" "late"
+    in
+    String.join "," (List.map (\( k, v ) -> k ++ "=" ++ v) e.detail)
+
+
+auditEmpty : String
+auditEmpty =
+    let
+        e =
+            Audit.event "" "" "" Audit.Failure
+    in
+    String.join ";" [ e.actor, e.source, e.requestId, String.fromInt (List.length e.detail) ]
+"#
+        }
+        "passkey" => {
+            r#"passkeyRp : String
+passkeyRp =
+    let
+        rp =
+            Passkey.relyingParty "app.example.com" "Acme" [ "https://app.example.com" ]
+    in
+    String.join ";" [ rp.id, rp.name, String.join "," rp.origins ]
 "#
         }
         _ => "",

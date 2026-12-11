@@ -85,9 +85,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   change and use writes a `Std.Audit` event. Tests: the RFC 6238 and RFC 4226
   vectors, a software authenticator in Go, and `scripts/mfa-e2e.sh`, which
   signs in with each factor in Chromium (a virtual authenticator) on both
-  targets. The runtime now depends on `github.com/go-webauthn/webauthn`, so
-  the first build of an app after the upgrade downloads it and its
-  dependencies.
+  targets. Only a program that calls a `Passkey` function links
+  `github.com/go-webauthn/webauthn` and its dependencies (the build sets the
+  Go tag `sky_passkey` for it); every other binary carries none of it.
 
 - **Sky Console: OpenID Connect sign-in, roles, an audit line per action,
   idle timeout (#412).** `App.withConsoleOidc { issuer, clientId }` (or
@@ -108,6 +108,14 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### Fixed
 
+- **A stdlib record alias crosses the Sky.Spa wire in a Msg.** A Msg that
+  carried a record declared in the stdlib (`Std.Auth.Passkey.Challenge`, a
+  server task's result; `Std.Auth.Passkey.Answer`, an island event) failed
+  the `web:app` build with "no codec for an anonymous record": the split's
+  shape table held only project and dependency records. It now holds the
+  records and unions of every stdlib module the project imports (a project
+  type of the same name or shape still wins), names them by their module in
+  `Shared` and derives their codecs.
 - **A Sky.Spa client builds again (#415).** `runtime-go/rt/data_tls.go` had no
   build constraint and called a server-only function, so every `web:app`
   wasm client failed with `undefined: detectDriver`. It is now built for the
