@@ -6,7 +6,7 @@
 project	reason	adapter	dispatch	narrow
 00-standard-libs	(no reason comment)	0	0	30
 00-standard-libs	FFI return	0	0	29
-00-standard-libs	generic erase	0	0	17
+00-standard-libs	generic erase	0	0	16
 00-standard-libs	kernel return	0	0	14
 00-standard-libs	primitive join	0	0	7
 01-hello-world	(no reason comment)	0	0	1
@@ -42,8 +42,8 @@ project	reason	adapter	dispatch	narrow
 12-skyvote	kernel return	0	0	1
 12-skyvote	primitive join	0	0	9
 13-skyshop	(no reason comment)	0	0	128
-13-skyshop	FFI return	0	0	470
-13-skyshop	generic erase	0	0	61
+13-skyshop	FFI return	0	0	469
+13-skyshop	generic erase	0	0	60
 13-skyshop	kernel return	0	0	22
 13-skyshop	primitive join	0	0	410
 14-task-demo	(no reason comment)	0	0	4
@@ -131,31 +131,30 @@ project	reason	adapter	dispatch	narrow
 34-multi-tier-console	FFI return	0	0	3
 34-multi-tier-console	generic erase	0	0	1
 34-multi-tier-console	primitive join	0	0	1
-35-composite-generics	(no reason comment)	0	0	17
-35-composite-generics	FFI return	0	0	42
-35-composite-generics	generic erase	0	0	10
-35-composite-generics	kernel return	0	0	10
-35-composite-generics	primitive join	0	0	14
+35-composite-generics	(no reason comment)	0	0	10
+35-composite-generics	FFI return	0	0	37
+35-composite-generics	generic erase	0	0	4
+35-composite-generics	kernel return	0	0	7
+35-composite-generics	primitive join	0	0	9
 36-composite-server	(no reason comment)	0	0	22
 36-composite-server	FFI return	0	0	52
 36-composite-server	generic erase	0	0	48
 36-composite-server	kernel return	0	0	10
 36-composite-server	primitive join	0	0	7
-37-composite-live-shop	(no reason comment)	0	0	79
-37-composite-live-shop	FFI return	0	0	50
-37-composite-live-shop	generic erase	0	0	86
+37-composite-live-shop	(no reason comment)	0	0	76
+37-composite-live-shop	FFI return	0	0	43
+37-composite-live-shop	generic erase	0	0	84
 37-composite-live-shop	kernel return	0	0	2
-37-composite-live-shop	primitive join	0	0	12
-38-composite-ui-multibackend	(no reason comment)	0	0	81
-38-composite-ui-multibackend	FFI return	0	0	20
-38-composite-ui-multibackend	generic erase	0	0	81
+37-composite-live-shop	primitive join	0	0	7
+38-composite-ui-multibackend	(no reason comment)	0	0	79
+38-composite-ui-multibackend	FFI return	0	0	17
+38-composite-ui-multibackend	generic erase	0	0	80
 38-composite-ui-multibackend	kernel return	0	0	3
-38-composite-ui-multibackend	primitive join	0	0	5
+38-composite-ui-multibackend	primitive join	0	0	4
 40-generic-adt-field	(no reason comment)	0	0	1
 40-generic-adt-field	FFI return	0	0	1
 41-nested-curry	(no reason comment)	0	0	1
 42-poly-record	(no reason comment)	0	0	1
-42-poly-record	FFI return	0	0	1
 43-composition	(no reason comment)	0	0	1
 44-record-update	(no reason comment)	0	0	1
 45-record-update-anon	(no reason comment)	0	0	1
@@ -177,7 +176,6 @@ project	reason	adapter	dispatch	narrow
 53-record-update-map	(no reason comment)	0	0	10
 53-record-update-map	FFI return	0	0	2
 53-record-update-map	kernel return	0	0	4
-53-record-update-map	primitive join	0	0	1
 54-record-fieldset-collision	(no reason comment)	0	0	1
 55-store-partial-update	(no reason comment)	0	0	5
 55-store-partial-update	FFI return	0	0	10
@@ -216,46 +214,46 @@ project	reason	adapter	dispatch	narrow
 67-durable-counter	generic erase	0	0	5
 67-durable-counter	kernel return	0	0	1
 67-durable-counter	primitive join	0	0	3
-68-ai-dataset	(no reason comment)	0	0	126
-68-ai-dataset	FFI return	0	0	80
-68-ai-dataset	generic erase	0	0	95
+68-ai-dataset	(no reason comment)	0	0	124
+68-ai-dataset	FFI return	0	0	79
+68-ai-dataset	generic erase	0	0	89
 68-ai-dataset	kernel return	0	0	12
-68-ai-dataset	primitive join	0	0	12
+68-ai-dataset	primitive join	0	0	10
 69-ai-scrub	(no reason comment)	0	0	14
 69-ai-scrub	FFI return	0	0	15
 69-ai-scrub	generic erase	0	0	6
 69-ai-scrub	kernel return	0	0	4
 69-ai-scrub	primitive join	0	0	7
-70-ai-synthetic	(no reason comment)	0	0	87
-70-ai-synthetic	FFI return	0	0	109
+70-ai-synthetic	(no reason comment)	0	0	85
+70-ai-synthetic	FFI return	0	0	107
 70-ai-synthetic	generic erase	0	0	107
 70-ai-synthetic	kernel return	0	0	8
-70-ai-synthetic	primitive join	0	0	13
+70-ai-synthetic	primitive join	0	0	11
 71-ai-registry	(no reason comment)	0	0	201
-71-ai-registry	FFI return	0	0	309
-71-ai-registry	generic erase	0	0	124
+71-ai-registry	FFI return	0	0	308
+71-ai-registry	generic erase	0	0	122
 71-ai-registry	kernel return	0	0	18
-71-ai-registry	primitive join	0	0	31
+71-ai-registry	primitive join	0	0	25
 72-ai-support-desk	(no reason comment)	0	0	156
 72-ai-support-desk	FFI return	0	0	180
 72-ai-support-desk	generic erase	0	0	144
 72-ai-support-desk	kernel return	0	0	10
 72-ai-support-desk	primitive join	0	0	20
-73-ai-train	(no reason comment)	0	0	297
-73-ai-train	FFI return	0	0	492
-73-ai-train	generic erase	0	0	195
+73-ai-train	(no reason comment)	0	0	293
+73-ai-train	FFI return	0	0	488
+73-ai-train	generic erase	0	0	191
 73-ai-train	kernel return	0	0	16
-73-ai-train	primitive join	0	0	35
-74-ai-cloud	(no reason comment)	0	0	307
-74-ai-cloud	FFI return	0	0	546
-74-ai-cloud	generic erase	0	0	206
+73-ai-train	primitive join	0	0	32
+74-ai-cloud	(no reason comment)	0	0	305
+74-ai-cloud	FFI return	0	0	545
+74-ai-cloud	generic erase	0	0	203
 74-ai-cloud	kernel return	0	0	20
-74-ai-cloud	primitive join	0	0	38
+74-ai-cloud	primitive join	0	0	36
 75-ai-everywhere	(no reason comment)	0	0	287
 75-ai-everywhere	FFI return	0	0	206
-75-ai-everywhere	generic erase	0	0	170
+75-ai-everywhere	generic erase	0	0	168
 75-ai-everywhere	kernel return	0	0	16
-75-ai-everywhere	primitive join	0	0	23
+75-ai-everywhere	primitive join	0	0	21
 77-demo-expenses	(no reason comment)	0	0	61
 77-demo-expenses	FFI return	0	0	34
 77-demo-expenses	generic erase	0	0	115
@@ -270,11 +268,11 @@ apps/dispatch	FFI return	0	0	17
 apps/dispatch	generic erase	0	0	53
 apps/dispatch	kernel return	0	0	3
 apps/dispatch	primitive join	0	0	10
-apps/fieldbook	(no reason comment)	0	0	104
-apps/fieldbook	FFI return	0	0	57
-apps/fieldbook	generic erase	0	0	166
+apps/fieldbook	(no reason comment)	0	0	103
+apps/fieldbook	FFI return	0	0	55
+apps/fieldbook	generic erase	0	0	165
 apps/fieldbook	kernel return	0	0	12
-apps/fieldbook	primitive join	0	0	14
+apps/fieldbook	primitive join	0	0	13
 apps/fieldbook/probe	(no reason comment)	0	0	1
 apps/fieldbook/probe	FFI return	0	0	1
 apps/ledger	(no reason comment)	0	0	100
@@ -305,45 +303,45 @@ examples/60-spa-todos/server	FFI return	0	0	26
 examples/60-spa-todos/server	generic erase	0	0	39
 examples/60-spa-todos/server	kernel return	0	0	3
 examples/60-spa-todos/server	primitive join	0	0	4
-sky-bundled/ai	(no reason comment)	0	0	90
-sky-bundled/ai	FFI return	0	0	307
-sky-bundled/ai	generic erase	0	0	95
+sky-bundled/ai	(no reason comment)	0	0	88
+sky-bundled/ai	FFI return	0	0	305
+sky-bundled/ai	generic erase	0	0	93
 sky-bundled/ai	kernel return	0	0	9
-sky-bundled/ai	primitive join	0	0	25
+sky-bundled/ai	primitive join	0	0	20
 sky-bundled/ai-cloud	(no reason comment)	0	0	30
 sky-bundled/ai-cloud	FFI return	0	0	276
-sky-bundled/ai-cloud	generic erase	0	0	75
+sky-bundled/ai-cloud	generic erase	0	0	73
 sky-bundled/ai-cloud	kernel return	0	0	8
 sky-bundled/ai-cloud	primitive join	0	0	27
 sky-bundled/ai-train	(no reason comment)	0	0	253
-sky-bundled/ai-train	FFI return	0	0	486
-sky-bundled/ai-train	generic erase	0	0	169
+sky-bundled/ai-train	FFI return	0	0	485
+sky-bundled/ai-train	generic erase	0	0	166
 sky-bundled/ai-train	kernel return	0	0	19
-sky-bundled/ai-train	primitive join	0	0	39
-sky-bundled/console	(no reason comment)	0	0	45
-sky-bundled/console	FFI return	0	0	61
+sky-bundled/ai-train	primitive join	0	0	37
+sky-bundled/console	(no reason comment)	0	0	39
+sky-bundled/console	FFI return	0	0	55
 sky-bundled/console	generic erase	0	0	5
 sky-bundled/console	kernel return	0	0	2
-sky-bundled/console	primitive join	0	0	14
+sky-bundled/console	primitive join	0	0	12
 sky-bundled/doc	(no reason comment)	0	0	32
 sky-bundled/doc	FFI return	0	0	3
 sky-bundled/doc	generic erase	0	0	2
 sky-bundled/doc	kernel return	0	0	3
 sky-bundled/doc	primitive join	0	0	1
-TOTAL	(no reason comment)	0	0	4207
-TOTAL	FFI return	0	0	4589
-TOTAL	generic erase	0	0	3673
-TOTAL	kernel return	0	0	339
-TOTAL	primitive join	0	0	940
+TOTAL	(no reason comment)	0	0	4176
+TOTAL	FFI return	0	0	4552
+TOTAL	generic erase	0	0	3637
+TOTAL	kernel return	0	0	336
+TOTAL	primitive join	0	0	901
 # kernel return tokens by kernel, all projects
 kernel	symbol	tokens
 KERNEL	rt.List_mapAny	44
 KERNEL	rt.List_concatMap	32
 KERNEL	rt.Codec_autoCols	24
 KERNEL	rt.List_concat	16
-KERNEL	rt.Math_max	14
 KERNEL	rt.List_sort	13
 KERNEL	rt.List_sortBy	13
+KERNEL	rt.Math_max	13
 KERNEL	rt.Server_html	12
 KERNEL	rt.Sign_sign	12
 KERNEL	rt.Dict_fromList	11
@@ -356,8 +354,8 @@ KERNEL	rt.List_filterMap	8
 KERNEL	rt.List_indexedMap	5
 KERNEL	rt.Server_method	5
 KERNEL	rt.Server_redirect	5
-KERNEL	rt.String_toLower	5
 KERNEL	rt.String_trim	5
+KERNEL	rt.String_toLower	4
 KERNEL	rt.Basics_fst	3
 KERNEL	rt.Basics_snd	3
 KERNEL	rt.Crypto_rsaSha256Verify	3
@@ -372,7 +370,6 @@ KERNEL	rt.String_contains	3
 KERNEL	rt.String_fromList	3
 KERNEL	rt.Dict_insert	2
 KERNEL	rt.List_filterAny	2
-KERNEL	rt.Math_min	2
 KERNEL	rt.Csv_encodeWithDelimiter	1
 KERNEL	rt.Debug_show	1
 KERNEL	rt.Dict_map	1
@@ -387,6 +384,7 @@ KERNEL	rt.List_length	1
 KERNEL	rt.List_reverseAny	1
 KERNEL	rt.List_zip	1
 KERNEL	rt.Math_log	1
+KERNEL	rt.Math_min	1
 KERNEL	rt.Math_sqrt	1
 KERNEL	rt.Server_addCookie	1
 KERNEL	rt.Server_body	1

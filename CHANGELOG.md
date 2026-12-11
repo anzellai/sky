@@ -150,6 +150,24 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `filterMap` / `indexedMap` with a callback over the same element type, run
   the typed runtime helpers on a list whose Go type is `[]any`. The census
   falls from 13839 to 13748.
+- **An annotated polymorphic def is a Go generic (#229).** A def such as
+  `count : List a -> Int` is emitted once as `func Main_count[T1 any](…)`,
+  and a direct call names its type arguments from the arguments' own Go
+  types (`Main_count[Main_Item_R](items)`), so the caller no longer rebuilds
+  a typed list as `[]any` and narrows the result back (doc 14 origin R12,
+  lever §5.5). One emit per definition, never one per instantiation. A
+  constrained (`number`, `comparable`, …), row-polymorphic or unannotated
+  def, and a def whose generic body would convert a type-parameter value
+  (`List.member`, `List.head`, `==`, a callback into an erased slot), stays
+  erased; a partial application or a value reference names `F[any, …]`. The
+  coerce-floor census falls from 13748 to 13602. Behaviour is unchanged.
+  Measured (darwin/arm64, the same tree with and without the
+  change): the app binary of `00-standard-libs` +768 bytes,
+  `35-composite-generics` -49,744 bytes (-0.13%), `37-composite-live-shop`
+  +2,432, `19-skyforum` +576, the Sky.Spa bench at 24 fields +2,816 (backend)
+  and +1,241 (wasm); the `go build` of the main package stays within 3% (3.05
+  to 3.15 s, 4.32 to 4.35 s, 4.94 to 5.01 s). The budget, 1% of binary size
+  and 5% of `go build` time, holds.
 
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 

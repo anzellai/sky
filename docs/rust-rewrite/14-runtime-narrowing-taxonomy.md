@@ -164,7 +164,7 @@ not appear in that grep:
 |---|---|---|---|
 | **R10** | `rust/crates/lower/src/goty.rs:226-228` | a genuinely OPEN record row (`ext = Some(ρ)`) that matched no nominal — lowered to `GoTy::Any` deliberately, so field reads route reflectively | `rt.Field` / `rt.RecordUpdate` |
 | **R11** | `lower.rs:2995-3005`, `:3085`, `:6345` | field read on a value whose Go type is `any` (the R10 consequence, plus the row-poly param→result erasure at `lower.rs:2057-2106`) | `rt.Field` |
-| **R12** | `lower.rs:2047` (`lower_def`) | **polymorphic-def signature erasure.** A top-level Sky def's type variables erase to `any` because `GoFuncDecl.type_params` is hard-coded empty at all three construction sites (`lower.rs:2252`, `:2263`, `:2422`). The def's own signature carries no narrowing — the cost lands on the CALLER, which widens a typed slice element-by-element at **R1**. | surfaces as R1: `rt.AsListT[any]` on the argument, `rt.Coerce` per element inside the `func_shape_eta` wrapper, `rt.Coerce` on the result |
+| **R12** | `lower.rs:3562` (`lower_def`) | **polymorphic-def signature erasure.** A top-level Sky def's type variables erase to `any`. Before #229 `GoFuncDecl.type_params` was empty at every construction site of `lower_def` (the CAF initialiser `lower.rs:3880`, the CAF accessor `:3930`, the function `:3948`). Since #229 (lever §5.5) a qualifying annotated def is a Go generic (`lower/generic_sig.rs:92`, `qualify`) and a direct call instantiates it (`lower.rs:6959`, `:7175`). The residual (§7) still erases: the def's own signature carries no narrowing, the cost lands on the CALLER, which widens a typed slice element-by-element at **R1**. Hidden numeric params are a separate case (`number_params`, `lower/numeric.rs:36`). | surfaces as R1: `rt.AsListT[any]` on the argument, `rt.Coerce` per element inside the `func_shape_eta` wrapper, `rt.Coerce` on the result |
 
 `rt.RecordUpdate` (`rt.go:3760`) is a reflective record rebuild and is **not** in
 `TRACKED` — see §8.
@@ -693,43 +693,78 @@ a runtime change; floor-touching under `CLAUDE.md` §0.3 rule 5.
 
 ### 5.5 Typed instantiation of a polymorphic Sky def
 
-The R12 lever. §5.3 generalised from kernels to **Sky-source defs**, with a Go
-generic supplying the typed entry point instead of a second hand-written runtime
-symbol — so unlike §5.3 it needs **no runtime change at all**.
+The R12 lever, **landed in #229 for the unconstrained, non-row-polymorphic
+defs whose generic body narrows nothing**. §5.3 generalised from kernels to
+**Sky-source defs**, with a Go generic supplying the typed entry point instead
+of a second hand-written runtime symbol, so unlike §5.3 it needs **no runtime
+change at all**.
 
-Emit a qualifying polymorphic def as `func F[T1 any, T2 any](…)` and instantiate
-it at each call site from the arguments' own lowered Go types. Every piece of
-machinery already exists: `GoFuncDecl.type_params` (`ir.rs:228`) is rendered by
-`codegen/src/lib.rs:145-154`; `GoExprKind::GenericCall` (`ir.rs:132`) is already
-emitted by `list_hof_typed` (`lower.rs:4644`); `sky_ty_to_go_params`
-(`goty.rs:108`) already maps a `Ty::Var` to a supplied `GoTy`, which is how
-parametric record aliases emit today.
+A qualifying polymorphic def is emitted as `func F[T1 any, T2 any](…)` and
+each direct call instantiates it from the arguments' own lowered Go types
+(`Main_count[Main_Item_R](items)`, no `rt.AsListT[any]` rebuild). The pieces:
+`GoFuncDecl.type_params` (`ir.rs:471`), rendered by `codegen/src/lib.rs:346`;
+`GoExprKind::GenericCall`, rendered by `codegen/src/lib.rs:618`;
+`sky_ty_to_go_params` (`goty.rs:372`), which maps a `Ty::Var` to a supplied
+`GoTy`. The #229 parts:
 
-Three properties decide whether it is sound at a given def:
+* **A separate generic-signature table** (`lower/generic_sig.rs:71`,
+  `build`). The erased caller-facing slots (`def_param_tys` /
+  `def_result_tys`, `GoMemo::def_slot`) stay the ABI form for every path that
+  names no type arguments: a partial application, a value reference, an
+  over-application, `func_shape_eta`. `qualify` admits a def only when the
+  instantiation `F[any, …]` has exactly those erased slots
+  (`generic_sig.rs:175`), so such a path names `F[any, …]` and the slot types
+  agree. A def qualifies when it is annotated, has value parameters (one per
+  arrow), has no constrained variable (`number`, `comparable`, `appendable`,
+  …), no open row, no numeric elaboration, and each signature variable pairs
+  with exactly one variable of the def's own body table (the solved body names
+  its variables `t<n>`, not as the annotation does).
+* **The body is lowered once with its own variables mapped to the type
+  parameters** (`Ctx::goty_own`, `lower.rs:2951`). The mapping has type
+  parameters, so it bypasses every shared memo (`GoMemo`'s record nodes, the
+  env's `goty_cache`); a `T1` never reaches another def. Inside the body the
+  def's own type parameters are provable type arguments (`Ctx::proven`,
+  `lower.rs:3115`), so a list twin takes them (`rt.List_reverseT[T1]`).
+* **The B3 check** (`Ctx::generic_body_refused`, `lower.rs:3164`) refuses a
+  generic body that narrows (`Coerce`) or widens (`Widen`) a value whose Go
+  type holds a type parameter, compares one, asserts one, or types a `nil` as
+  one. A refused def is lowered erased. The verdict is taken once per def
+  (`Ctx::generic_verdict`, `lower.rs:2982`) on a throwaway lowering whose
+  records are dropped; a def that meets another def still being decided (a
+  mutual recursion) is erased, so a verdict never rests on an undecided one.
+* **Type arguments** (`Ctx::generic_call_targs`, `lower.rs:3134`) come only
+  from an argument type that is proven (no `any`, no anonymous struct, #166
+  D2; a type parameter only of the enclosing generic def). A parameter no
+  argument proves takes `any`.
+* **No escape.** After lowering, every emitted function is checked to use
+  only the type parameters it declares (`lower.rs:1209`,
+  `generic_sig::escaped_tyvar`); a violation is a hard lowering error.
 
-* **The body must not re-narrow.** It does not, because `destructure_ops`
-  (`lower.rs:7159-7176`) keys on `GoTy::Slice(_)` — including `Slice(TyVar)` —
-  and selects `rt.SkyLenT` / `rt.SkyElemT` / `rt.SkyTailSliceT`
-  (`rt.go:8669`, `:8672`, `:8681`), which compile to `len(xs)` / `xs[i]` /
-  `xs[1:]`. This is what separates the Rust path from the legacy Haskell
-  generic emission, whose bodies still carried `rt.AsList` and `rt.Coerce[T2]`
-  (`Monomorphise.hs:542`).
+Properties that decide soundness:
+
+* **The body must not re-narrow.** `destructure_ops` (`lower.rs:12424`) keys
+  on `GoTy::Slice(_)`, including `Slice(TyVar)`, and selects `rt.SkyLenT` /
+  `rt.SkyElemT` / `rt.SkyTailSliceT`, which compile to `len(xs)` / `xs[i]` /
+  `xs[1:]`. Anything else that would narrow is refused by B3.
 * **A zero-param def cannot be generic.** The CAF path emits a package-level
-  `GoItem::Var` (`lower.rs:2178-2258`) and Go has no generic package-level
-  variable. The comment at `lower.rs:2175` already assumed this.
-* **A generic Go function has no bare value form.** Every non-call reference —
-  partial application, a value position, a cross-module reference — must emit
-  `F[any, …]`, whose stencil is character-for-character the erased function it
-  replaces. So an unproven site keeps today's behaviour, allocation, and token
-  count. Every failure mode of this lever is a `go build` error, never a silent
-  miscompile.
+  `GoItem::Var` and Go has no generic package-level variable.
+* **A generic Go function has no bare value form.** Every non-call reference
+  emits `F[any, …]`. Its SIGNATURE is the erased one (checked by `qualify`),
+  but it is **not byte-identical** to the erased function: its body is the
+  generic body (`rt.List_reverseT[T1]` where the erased body called
+  `rt.List_reverseAny`), and Go compiles `F[any]` as a GC-shape stencil with a
+  dictionary argument. Behaviour at `any` is the erased behaviour; the emitted
+  text and the machine code are not. Every failure mode of this lever is a
+  `go build` error or a B3 refusal, never a silent miscompile.
+* **A recursive generic def** has no depth twin (`rec_depth.rs:109` skips a
+  function with type parameters) and carries `rt.StackGuard()` instead.
 
-**On the no-monomorphisation policy (§5.6).** This is one emit per definition in
-the lowerer's output — which is what `lower.rs:2804` is about. Go's own
-stenciling then merges instantiations by GC shape, so the growth is bounded by
-distinct GC shapes rather than by instance count. Do not claim "no binary
-growth"; Stage 2 crossed the same line with `rt.List_mapT[A,B]` and left the
-size **UNMEASURED**.
+**On the no-monomorphisation policy (§5.6).** This is one emit per definition
+in the lowerer's output, never one wrapper per instantiation. Go's own
+stenciling merges instantiations by GC shape, so the growth is bounded by
+distinct GC shapes rather than by instance count. The binary size and `go
+build` time are MEASURED in the #229 commit (see the CHANGELOG entry); do not
+claim "no binary growth" from this section.
 
 ### 5.6 What is NOT a lever
 
@@ -808,6 +843,33 @@ Three things a reader must not conclude from that:
   element-by-element; `rt.Coerce[int]` is one assertion. The classes separate
   cost *orders*. Nothing in the census weights by execution frequency — that is
   what `docs/perf/runs/` is for (`coerce_floor_gate.rs:69-91`).
+
+### 7.0 The R12 residual after #229
+
+The #229 generic emit (§5.5) moved the census from **13,748** `narrow` to
+**13,602** (86 rows, `adapter=0`, `dispatch=0` before and after; 18 rows fell,
+none rose). By `/* reason */` (`docs/coverage/coerce-floor-reasons.tsv`,
+`TOTAL` rows): no comment 4,207 → 4,176, `FFI return` 4,589 → 4,552,
+`generic erase` 3,673 → 3,637, `kernel return` 339 → 336, `primitive join`
+940 → 901.
+
+What still erases, and so still surfaces as R1 at its callers:
+
+* **A constrained def** (`number`, `comparable`, `appendable`, `compappend`,
+  `encodable`, `govalue`): a Go `any` type parameter cannot express the
+  bound, and a `number` def has hidden numeric parameters (`number_params`).
+* **A row-polymorphic def or an open row in the signature** (R10 / R11).
+* **An unannotated def**: only an annotation names the variables to pair.
+* **A body the B3 check refuses**: it calls an erased kernel or def with a
+  type-parameter container (`List.member`, `List.head` through
+  `rt.MaybeCoerce`), compares type-parameter values (`==`), or narrows a
+  kernel result to a type parameter.
+* **A mutual recursion between generic candidates** (`generic_verdict` erases
+  the def that meets another undecided one).
+* **A call whose argument proves no type argument**: an anonymous record
+  argument (#166 D2), an `any` value, or a result-only type variable. The
+  call names `F[any, …]` (`Std.App.app` with a record literal is
+  `Std_App_app[any, any]`).
 
 ### 7.1 `examples/*/sky-out-rust/main.go` is not evidence
 
