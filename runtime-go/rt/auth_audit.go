@@ -16,6 +16,8 @@ import "strings"
 // authAudited runs an Auth action with its audit event. A value that is not
 // a Db runs without one: the action fails on it at once anyway.
 func authAudited(capDb any, action string, run func() any, describe func(res any) auditFields) any {
+	StackGuard()
+
 	d, ok := capDb.(*SkyDb)
 	if !ok || d == nil {
 		return run()
@@ -47,6 +49,8 @@ func authAccountChange(uid any, detail [][2]string) func(res any) auditFields {
 func AuthK_signOut(db any, userId any, clientIp any) any {
 	capDb, capUid, capIp := db, userId, clientIp
 	return func() any {
+		StackGuard()
+
 		d, ok := capDb.(*SkyDb)
 		if !ok || d == nil {
 			return Err[any, any](ErrInvalidInput("auth.signOut: not a Db"))

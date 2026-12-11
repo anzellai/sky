@@ -86,6 +86,8 @@ const consoleIdleDefault = 15 * time.Minute
 // consoleIdleTimeout is 15 minutes, or a shorter SKY_CONSOLE_IDLE_TIMEOUT
 // (whole minutes, 1 or more). A longer or bad value is ignored and logged.
 func consoleIdleTimeout() time.Duration {
+	StackGuard()
+
 	raw := strings.TrimSpace(os.Getenv("SKY_CONSOLE_IDLE_TIMEOUT"))
 	if raw == "" {
 		return consoleIdleDefault
@@ -110,6 +112,8 @@ func activityExpiry(at int64) int64 { return at + int64(consoleIdleDefault.Secon
 
 // consoleMarkActive records activity for a cookie.
 func consoleMarkActive(c consoleCookieClaims) {
+	StackGuard()
+
 	if c.id == "" {
 		return
 	}
@@ -304,6 +308,8 @@ func registerConsoleAction(a consoleAction) {
 }
 
 func consoleActionList() []consoleAction {
+	StackGuard()
+
 	consoleActionsMu.Lock()
 	defer consoleActionsMu.Unlock()
 	out := make([]consoleAction, 0, len(consoleActions))
@@ -320,6 +326,8 @@ func init() {
 		title: "End every console session",
 		help:  "Every console cookie issued before now stops working on this replica, yours too.",
 		run: func(*http.Request, string) error {
+			StackGuard()
+
 			consoleRevokedBefore.Store(consoleNow().Unix() + 1)
 			return nil
 		},
@@ -346,6 +354,8 @@ func init() {
 // the console cookie id, so a form from another page or another session
 // does not run.
 func consoleActionToken(r *http.Request) string {
+	StackGuard()
+
 	id := ""
 	if c, err := r.Cookie(consoleAuthCookieV2Name); err == nil {
 		if claims, ok := parseConsoleCookie(c.Value); ok {
@@ -414,6 +424,8 @@ func handleConsoleActions(w http.ResponseWriter, r *http.Request) {
 
 // handleConsoleAction serves POST /_sky/console/_action/<name>.
 func handleConsoleAction(w http.ResponseWriter, r *http.Request) {
+	StackGuard()
+
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -528,6 +540,8 @@ var (
 
 // consolePendingToken signs "the token was right" for the code form.
 func consolePendingToken(key []byte, redirect string) string {
+	StackGuard()
+
 	id := newConsoleCookieID()
 	exp := consoleNow().Add(consolePendingTTL).Unix()
 	payload := id + "." + strconv.FormatInt(exp, 10) + "." + base64.RawURLEncoding.EncodeToString([]byte(redirect))
@@ -538,6 +552,8 @@ func consolePendingToken(key []byte, redirect string) string {
 
 // consoleCheckPending verifies a pending token once.
 func consoleCheckPending(key []byte, tok string) (redirect string, ok bool) {
+	StackGuard()
+
 	parts := strings.Split(tok, ".")
 	if len(parts) != 4 {
 		return "", false
@@ -562,6 +578,8 @@ func consoleCheckPending(key []byte, tok string) (redirect string, ok bool) {
 // consoleTotpVerify checks a console TOTP code: one step of drift, a step
 // used once, 5 failures per 15 minutes per process.
 func consoleTotpVerify(key []byte, code string) (bool, string) {
+	StackGuard()
+
 	consoleTotpMu.Lock()
 	defer consoleTotpMu.Unlock()
 	now := consoleNow()

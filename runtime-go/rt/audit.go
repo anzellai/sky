@@ -173,6 +173,8 @@ func newAuditEvent(actor, action, target, outcome, source, requestID string, det
 
 // auditHash is the chain hash of a body.
 func auditHash(key []byte, body auditBody) (string, error) {
+	StackGuard()
+
 	b, err := json.Marshal(body)
 	if err != nil {
 		return "", err
@@ -212,6 +214,8 @@ type auditStoreSink struct {
 func (s *auditStoreSink) describe() string { return "store " + auditTable }
 
 func ensureAuditTable(d *SkyDb) error {
+	StackGuard()
+
 	return runDDLOnce(d.conn, auditTable, func() error {
 		_, err := d.conn.Exec(`CREATE TABLE IF NOT EXISTS ` + auditTable + ` (
 		seq BIGINT PRIMARY KEY,
@@ -750,7 +754,7 @@ func auditBuiltIn(db *SkyDb, actor, action, target, outcome, source string, deta
 // fails the Result is the audit Err (the action's effect, if any, stays, and
 // the error says so).
 func auditAround(db *SkyDb, action string, run func() any, describe func(res any) auditFields) any {
-	StackGuard()
+
 	l := auditLogFor(db)
 	t, e := l.reserve(action)
 	if e != nil {

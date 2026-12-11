@@ -3704,6 +3704,8 @@ func writeEventHTML(w http.ResponseWriter, seq int64, ackInputs map[string]int64
 // Failures are swallowed — a batch arrives on tab-unload so there's
 // no user-visible place to surface them.
 func (app *liveApp) dispatchBatched(sess *liveSession, ev batchedEvent) {
+	StackGuard()
+
 	sess.mu.Lock()
 	if len(sess.handlers) == 0 && sess.model != nil {
 		sess.handlers = map[string]any{}

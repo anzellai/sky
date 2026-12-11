@@ -78,6 +78,8 @@ var totpB32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // totpCode is RFC 6238 TOTP (RFC 4226 HOTP of the time step).
 func totpCode(newHash func() hash.Hash, key []byte, counter uint64, digits int) string {
+	StackGuard()
+
 	var msg [8]byte
 	binary.BigEndian.PutUint64(msg[:], counter)
 	m := hmac.New(newHash, key)
@@ -129,6 +131,8 @@ func Totp_code(algArg, digitsArg, stepArg, keyArg, timeArg any) any {
 // ── Storage ──────────────────────────────────────────────────────────
 
 func ensureTotpTables(d *SkyDb) error {
+	StackGuard()
+
 	if err := authEnsureSchema(d); err != nil {
 		return err
 	}
@@ -158,6 +162,8 @@ func ensureTotpTables(d *SkyDb) error {
 
 // totpAEAD derives the sealing key from the app's key.
 func totpAEAD(appKey []byte) (cipherAEAD, error) {
+	StackGuard()
+
 	if len(appKey) < 32 {
 		return nil, errors.New("the key must be 32 bytes or more")
 	}
@@ -212,6 +218,8 @@ func mfaTooMany() any {
 // mfaLimited runs check unless the user is over the limit; a check that
 // answers PermissionDenied counts one failure.
 func mfaLimited(d *SkyDb, uid string, check func() any) any {
+	StackGuard()
+
 	now := totpNow()
 	lim := authLimits{attempts: mfaAttempts, window: mfaWindow}
 	if over, err := authAttemptsExceeded(d, mfaKeys(uid), lim, now); err != nil {
@@ -251,6 +259,8 @@ func totpArgs(op string, dbArg, keyArg, uidArg any) (*SkyDb, []byte, string, any
 // mfaAudit wraps a factor operation with its audit event; the actor and the
 // target are the user.
 func mfaAudit(d *SkyDb, uid, action string, run func() any) any {
+	StackGuard()
+
 	return auditAround(d, action, run, func(res any) auditFields {
 		return auditFields{actor: "user:" + uid, target: "user:" + uid, outcome: auditOutcomeOf(res)}
 	})
@@ -295,6 +305,8 @@ func Totp_enrol(dbArg, keyArg, uidArg, issuerArg, accountArg any) any {
 			return Err[any, any](ErrInvalidInput("Totp.enrol: the issuer and the account name must not be empty, and the issuer has no ':'"))
 		}
 		return mfaAudit(d, uid, "auth.totp.enrolStart", func() any {
+			StackGuard()
+
 			var confirmed sql.NullInt64
 			err := d.conn.QueryRow(fmt.Sprintf("SELECT confirmed_at FROM sky_auth_totp WHERE user_id = %s", d.placeholder(1)), uid).Scan(&confirmed)
 			if err == nil && confirmed.Valid {
@@ -336,6 +348,8 @@ func Totp_enrol(dbArg, keyArg, uidArg, issuerArg, accountArg any) any {
 // totpCheck verifies a code for a factor and records the step.
 // pending=true checks an unconfirmed factor (confirm), else a confirmed one.
 func totpCheck(d *SkyDb, key []byte, uid, code string, window int, pending bool) any {
+	StackGuard()
+
 	var sealed string
 	var confirmed sql.NullInt64
 	var created, last int64
@@ -554,6 +568,8 @@ func Totp_useRecoveryCode(dbArg, keyArg, uidArg, codeArg any) any {
 		}
 		return mfaAudit(d, uid, "auth.recovery.use", func() any {
 			return mfaLimited(d, uid, func() any {
+				StackGuard()
+
 				h := recoveryHash(uid, secretReveal(codeArg))
 				res, err := d.conn.Exec(fmt.Sprintf("UPDATE sky_auth_recovery SET used_at = %s WHERE user_id = %s AND code_hash = %s AND used_at IS NULL", // #nosec G201 -- dialect placeholders only
 					d.placeholder(1), d.placeholder(2), d.placeholder(3)), totpNow().Unix(), uid, h)

@@ -2901,6 +2901,8 @@ func authVerifyTokenChecked(secret any, token any, checks jwtStrictChecks, site 
 func Auth_register(db any, email any, password any) any {
 	capDb, capEmail, capPw := db, email, password
 	return func() any {
+		StackGuard()
+
 		return authAudited(capDb, "auth.register", func() any {
 			return WithAuthSpan("register", func() any {
 				return authRegisterBody(capDb, capEmail, capPw)
@@ -3176,6 +3178,8 @@ func authClientKey(addr string) string { return clientBucketKey(addr) }
 func authLoginTask(db, email, password any, ip, rawIP string, attempts, windowSeconds int) any {
 	capDb, capEmail, capPw := db, email, password
 	return func() any {
+		StackGuard()
+
 		return authAudited(capDb, "auth.signIn", func() any {
 			return authLoginBody(capDb, capEmail, capPw, ip, attempts, windowSeconds)
 		}, func(res any) auditFields {
@@ -3268,6 +3272,8 @@ func Auth_setRole(db any, userId any, role any) any {
 	capDb, capUid, capRole := db, userId, role
 	roleText := fmt.Sprintf("%v", stackShallow(capRole))
 	return func() any {
+		StackGuard()
+
 		return authAudited(capDb, "auth.roleChange", func() any {
 			res := AnyTaskRun(Db_updateById(capDb, "users", capUid, map[string]any{"role": roleText}))
 			r, ok := res.(SkyResult[any, any])
