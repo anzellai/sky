@@ -394,7 +394,7 @@
       "tier": "T1"
     },
     "config-migration": {
-      "expected_assertions": 60,
+      "expected_assertions": 66,
       "falsifier_mutation": "config-migration.drop-a-builder-label",
       "falsifier_proven": true,
       "summary": "the legacy→withX migration table covers every Sky.Config env target and every legacy key it names is one the compiler accepts",
@@ -735,7 +735,7 @@
       "tier": "T1"
     },
     "kernel-shape": {
-      "expected_assertions": 400,
+      "expected_assertions": 415,
       "falsifier_mutation": "kernel-shape.flip-string-length",
       "falsifier_proven": true,
       "summary": "every stdlib kernel returns the shape its Sky annotation says, and each typed twin's Go result is the annotation's Go type",
