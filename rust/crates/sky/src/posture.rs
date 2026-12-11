@@ -6,9 +6,12 @@
 //! `Config.withCsrf False`, …) and by the operator's environment. This module
 //! reads both, at compile time, without running the app:
 //!
-//! * the app's builders, from the lexed source of the project (`src/`):
-//!   every `with…` builder that sets a security control, with its argument;
-//!   PostgreSQL and Redis URL literals give the TLS facts (their text is never
+//! * the app's builders, from the TYPE-CHECKED program
+//!   ([`project::posture_facts`]): every stdlib `with…` builder that sets a
+//!   security control and that `main` (or `config`) reaches, through helpers
+//!   included, with its argument. A builder in a def nothing reaches, in a
+//!   comment or in a string is not read. The PostgreSQL and Redis URL
+//!   literals of the reachable code give the TLS facts (their text is never
 //!   printed: a literal can hold a password);
 //! * `sky.toml` (`[database]` url, path and embedded, `[app] target`);
 //! * with `--env-file`, the NAMES in a deploy environment file. The value of
@@ -20,11 +23,10 @@
 //! (`[posture]`, `sky audit --policy`) can require a stricter state.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use serde_json::json;
-use syntax::SyntaxKind as K;
 
 // ── Inputs ──────────────────────────────────────────────────────────────────
 
@@ -184,164 +186,26 @@ fn is_local_host(h: &str) -> bool {
     matches!(h, "localhost" | "127.0.0.1" | "::1" | "") || h.starts_with("127.")
 }
 
-/// Read the builders, URL literals and app shape of one source file.
-pub fn scan_source(src: &str, inputs: &mut Inputs) {
-    let toks: Vec<(K, &str, usize)> = syntax::lex(src)
-        .into_iter()
-        .filter(|t| {
-            !matches!(
-                t.kind,
-                K::Whitespace | K::Newline | K::LineComment | K::BlockComment
-            )
-        })
-        .map(|t| {
-            (
-                t.kind,
-                &src[t.start as usize..t.end as usize],
-                t.start as usize,
-            )
-        })
-        .collect();
-    // Lines that import or declare a module list names, they apply nothing.
-    let line_start = |at: usize| src[..at].rfind('\n').map(|i| i + 1).unwrap_or(0);
-    let in_header = |at: usize| {
-        let l = &src[line_start(at)..];
-        l.starts_with("import ") || l.starts_with("module ")
-    };
-    // `import Std.App as A` / `import Std.App`: qualifier → module.
-    let mut aliases: Vec<(String, String)> = Vec::new();
-    for line in src.lines() {
-        let Some(rest) = line.strip_prefix("import ") else {
-            continue;
-        };
-        let mut words = rest.split_whitespace();
-        let Some(module) = words.next() else { continue };
-        let alias = match (words.next(), words.next()) {
-            (Some("as"), Some(a)) => a.to_string(),
-            _ => module.to_string(),
-        };
-        aliases.push((alias, module.to_string()));
-    }
-    let module_of = |q: &str| -> String {
-        aliases
-            .iter()
-            .find(|(a, _)| a == q)
-            .map(|(_, m)| m.clone())
-            .unwrap_or_else(|| q.to_string())
-    };
-    let n = toks.len();
-    let mut i = 0;
-    while i < n {
-        let (kind, text, at) = toks[i];
-        if kind == K::String || kind == K::MultilineString {
-            let lit = text.trim_matches('"');
-            if let Some((pg, f)) = url_facts(lit) {
-                if pg {
-                    inputs.postgres.push(f);
-                } else {
-                    inputs.redis.push(f);
-                }
+/// Add what the type-checked program says ([`project::posture_facts`]): the
+/// builders it reaches, the TLS facts of its PostgreSQL and Redis URL
+/// literals, and whether it serves HTTP.
+pub fn add_facts(facts: &project::posture_facts::ProgramFacts, inputs: &mut Inputs) {
+    for lit in &facts.strings {
+        if let Some((pg, f)) = url_facts(lit) {
+            if pg {
+                inputs.postgres.push(f);
+            } else {
+                inputs.redis.push(f);
             }
-        }
-        if kind == K::LowerIdent && !in_header(at) {
-            // The qualifier written before the name (`App.` in `App.app`).
-            let mut q: Vec<&str> = Vec::new();
-            let mut j = i;
-            while j >= 2 && toks[j - 1].0 == K::Dot && toks[j - 2].0 == K::UpperIdent {
-                q.insert(0, toks[j - 2].1);
-                j -= 2;
-            }
-            let qual = module_of(&q.join("."));
-            if matches!(
-                (qual.as_str(), text),
-                ("Std.App", "app" | "web" | "run" | "serve")
-                    | ("Std.Live", "app" | "run")
-                    | ("Std.Spa", "app")
-                    | ("Sky.Http.Server", "listen")
-            ) {
-                inputs.web = true;
-            }
-            if BUILDERS.contains(&text) {
-                let next = toks.get(i + 1).map(|t| t.0);
-                // A definition or signature of a name, not an application.
-                let defines = matches!(next, Some(K::Colon) | Some(K::Eq));
-                if !defines {
-                    inputs.builders.push(Builder {
-                        name: text.to_string(),
-                        arg: atom(&toks, i + 1),
-                    });
-                }
-            }
-        }
-        i += 1;
-    }
-}
-
-/// The text of the argument atom starting at token `k`.
-fn atom(toks: &[(K, &str, usize)], k: usize) -> String {
-    let Some(&(kind, text, _)) = toks.get(k) else {
-        return String::new();
-    };
-    match kind {
-        K::LParen | K::LBrack | K::LBrace => {
-            let (open, close) = match kind {
-                K::LParen => (K::LParen, K::RParen),
-                K::LBrack => (K::LBrack, K::RBrack),
-                _ => (K::LBrace, K::RBrace),
-            };
-            let mut depth = 0;
-            let mut out: Vec<&str> = Vec::new();
-            for &(kk, tt, _) in &toks[k..] {
-                if kk == open {
-                    depth += 1;
-                } else if kk == close {
-                    depth -= 1;
-                }
-                out.push(tt);
-                if depth == 0 {
-                    break;
-                }
-            }
-            out.join(" ")
-        }
-        K::UpperIdent | K::LowerIdent => {
-            let mut out = text.to_string();
-            let mut j = k + 1;
-            while j + 1 < toks.len()
-                && toks[j].0 == K::Dot
-                && matches!(toks[j + 1].0, K::UpperIdent | K::LowerIdent)
-                && toks[j].2 == toks[j - 1].2 + toks[j - 1].1.len()
-            {
-                out.push('.');
-                out.push_str(toks[j + 1].1);
-                j += 2;
-            }
-            out
-        }
-        K::String | K::Int | K::TrueKw | K::FalseKw => text.to_string(),
-        _ => String::new(),
-    }
-}
-
-fn sky_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    if depth > 12 {
-        return;
-    }
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in rd.flatten() {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || name == "sky-out" || name == "node_modules" {
-            continue;
-        }
-        if p.is_dir() {
-            sky_files(&p, depth + 1, out);
-        } else if name.ends_with(".sky") {
-            out.push(p);
         }
     }
+    for b in &facts.builders {
+        inputs.builders.push(Builder {
+            name: b.name.clone(),
+            arg: b.arg.clone(),
+        });
+    }
+    inputs.web |= facts.web;
 }
 
 /// Read the project at `root` (and the names of `env_file`).
@@ -352,20 +216,10 @@ pub fn read_inputs(root: &Path, env_file: Option<&str>) -> Result<Inputs, String
             .unwrap_or_else(|| "SKY".into()),
         ..Inputs::default()
     };
-    let src_root = project::configured_source_root(root);
-    let mut files = Vec::new();
-    sky_files(&root.join(&src_root), 0, &mut files);
-    files.sort();
-    if files.is_empty() {
-        return Err(format!(
-            "no Sky source under {}: run it in an app project",
-            root.join(&src_root).display()
-        ));
-    }
-    for f in &files {
-        let src = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
-        scan_source(&src, &mut inputs);
-    }
+    let repo_root = project::assets_root_for(root)
+        .ok_or_else(|| "the compiler's stdlib could not be found or unpacked".to_string())?;
+    let facts = project::posture_facts::program_facts(&repo_root, root, BUILDERS)?;
+    add_facts(&facts, &mut inputs);
     inputs.embedded_db = project::sky_toml_flag(root, "database", "embedded");
     let db_url = project::sky_toml_section_key(root, "database", "url");
     let db_path = project::sky_toml_section_key(root, "database", "path");
@@ -1323,20 +1177,38 @@ pub fn cmd_doc(root: &Path, args: &[String], out: Option<&str>) -> ExitCode {
 mod tests {
     use super::*;
 
-    const WEB: &str = "module Main exposing (main)\n\nimport Std.App as App\nimport Sky.Config as Config\n\n\nmain =\n    App.run app\n";
-
-    fn inputs(extra: &str, env: Option<&str>) -> Inputs {
+    /// The facts of a web app that applies `items`: a builder as its name
+    /// and argument (`"withCsp Csp.off"`), a string literal as written (one
+    /// word with `://`). Reading them from a program is tested in
+    /// tests/posture_flow.rs.
+    fn inputs(items: &[&str], env: Option<&str>) -> Inputs {
+        let mut facts = project::posture_facts::ProgramFacts {
+            web: true,
+            ..Default::default()
+        };
+        for it in items {
+            if it.contains("://") && !it.contains(' ') {
+                facts.strings.push(it.to_string());
+            } else {
+                let (name, arg) = it.split_once(' ').unwrap_or((it, ""));
+                facts.builders.push(project::posture_facts::BuilderUse {
+                    name: name.into(),
+                    module: "Std.App".into(),
+                    arg: arg.into(),
+                });
+            }
+        }
         let mut i = Inputs {
             prefix: "SKY".into(),
             ..Inputs::default()
         };
-        scan_source(&format!("{WEB}\n{extra}\n"), &mut i);
+        add_facts(&facts, &mut i);
         i.env = env.map(env_names);
         i
     }
 
-    fn report(extra: &str, env: Option<&str>) -> Report {
-        analyse(&inputs(extra, env), &[])
+    fn report(items: &[&str], env: Option<&str>) -> Report {
+        analyse(&inputs(items, env), &[])
     }
 
     fn state(r: &Report, id: &str) -> (String, Source) {
@@ -1357,9 +1229,9 @@ mod tests {
 
     #[test]
     fn a_default_app_has_no_finding() {
-        let r = report("", None);
+        let r = report(&[], None);
         assert!(r.findings.is_empty(), "{:?}", r.findings);
-        let r = report("", Some(PROD_ENV));
+        let r = report(&[], Some(PROD_ENV));
         assert!(r.findings.is_empty(), "{:?}", r.findings);
         assert_eq!(r.controls.len(), 18);
     }
@@ -1368,27 +1240,27 @@ mod tests {
 
     #[test]
     fn env_gate_flips() {
-        assert_eq!(state(&report("", None), "env").1, Source::NotKnown);
+        assert_eq!(state(&report(&[], None), "env").1, Source::NotKnown);
         assert_eq!(
-            state(&report("", Some("ENV=production\n")), "env").1,
+            state(&report(&[], Some("ENV=production\n")), "env").1,
             Source::Env
         );
         assert_eq!(
-            state(&report("", Some("SKY_ENV=production\n")), "env").1,
+            state(&report(&[], Some("SKY_ENV=production\n")), "env").1,
             Source::Env
         );
-        let r = report("", Some("PORT=8000\n"));
+        let r = report(&[], Some("PORT=8000\n"));
         assert!(has_finding(&r, "env"));
     }
 
     #[test]
     fn csp_flips() {
-        assert_eq!(state(&report("", None), "csp").1, Source::Default);
-        let r = report("x = app |> App.withCsp Csp.off", None);
+        assert_eq!(state(&report(&[], None), "csp").1, Source::Default);
+        let r = report(&["withCsp Csp.off"], None);
         assert!(state(&r, "csp").0.starts_with("off"));
         assert!(has_finding(&r, "csp"));
         let r = report(
-            "x = app |> App.withCsp (Csp.policy |> Csp.allowImages [ \"https://i.example\" ])",
+            &["withCsp (Csp.policy |> Csp.allowImages [ \"https://i.example\" ])"],
             None,
         );
         assert_eq!(state(&r, "csp").1, Source::Code);
@@ -1397,41 +1269,44 @@ mod tests {
 
     #[test]
     fn hsts_flips() {
-        assert_eq!(state(&report("", None), "hsts").1, Source::Default);
-        let r = report("x = app |> App.withHsts Hsts.off", None);
+        assert_eq!(state(&report(&[], None), "hsts").1, Source::Default);
+        let r = report(&["withHsts Hsts.off"], None);
         assert!(has_finding(&r, "hsts"));
     }
 
     #[test]
     fn frame_ancestors_and_cookies_flip() {
-        assert_eq!(state(&report("", None), "cookies").1, Source::Default);
+        assert_eq!(state(&report(&[], None), "cookies").1, Source::Default);
         let r = report(
-            "x = app |> App.withFrameAncestors [ \"'self'\", \"https://portal.example\" ]",
+            &["withFrameAncestors [ \"'self'\", \"https://portal.example\" ]"],
             None,
         );
         assert_eq!(state(&r, "frame_ancestors").1, Source::Code);
         assert!(state(&r, "cookies").0.contains("SameSite=None"));
-        let r = report("x = app |> App.withSessionTransport HeaderToken", None);
+        let r = report(&["withSessionTransport HeaderToken"], None);
         assert!(state(&r, "cookies").0.contains("X-Sky-Session"));
         assert!(state(&r, "csrf").0.contains("X-Sky-Session"));
     }
 
     #[test]
     fn csrf_flips() {
-        assert_eq!(state(&report("", None), "csrf").1, Source::Default);
-        let r = report("config = Config.default |> Config.withCsrf False", None);
+        assert_eq!(state(&report(&[], None), "csrf").1, Source::Default);
+        let r = report(&["withCsrf False"], None);
         assert_eq!(state(&r, "csrf").0, "off");
         assert!(has_finding(&r, "csrf"));
     }
 
     #[test]
     fn console_auth_flips() {
-        assert_eq!(state(&report("", None), "console_auth").1, Source::NotKnown);
-        let r = report("x = app |> App.withConsoleAuth admins", None);
+        assert_eq!(
+            state(&report(&[], None), "console_auth").1,
+            Source::NotKnown
+        );
+        let r = report(&["withConsoleAuth admins"], None);
         assert_eq!(state(&r, "console_auth").1, Source::Code);
-        let r = report("", Some("ENV=production\n"));
+        let r = report(&[], Some("ENV=production\n"));
         assert!(state(&r, "console_auth").0.starts_with("not mounted"));
-        let r = report("", Some("ENV=production\nSKY_CONSOLE_AUTH=token\n"));
+        let r = report(&[], Some("ENV=production\nSKY_CONSOLE_AUTH=token\n"));
         assert_eq!(state(&r, "console_auth").1, Source::Env);
         assert!(
             has_finding(&r, "console_auth"),
@@ -1442,16 +1317,16 @@ mod tests {
     #[test]
     fn metrics_token_flips() {
         assert_eq!(
-            state(&report("", None), "metrics_token").1,
+            state(&report(&[], None), "metrics_token").1,
             Source::NotKnown
         );
         assert_eq!(
-            state(&report("", Some("ENV=p\n")), "metrics_token").1,
+            state(&report(&[], Some("ENV=p\n")), "metrics_token").1,
             Source::Default
         );
         assert_eq!(
             state(
-                &report("", Some("ENV=p\nSKY_ADMIN_TOKEN=t\n")),
+                &report(&[], Some("ENV=p\nSKY_ADMIN_TOKEN=t\n")),
                 "metrics_token"
             )
             .1,
@@ -1461,169 +1336,133 @@ mod tests {
 
     #[test]
     fn admission_flips() {
-        assert_eq!(state(&report("", None), "admission").1, Source::Default);
-        let r = report("x = app |> App.withAdmission policy", None);
+        assert_eq!(state(&report(&[], None), "admission").1, Source::Default);
+        let r = report(&["withAdmission policy"], None);
         assert_eq!(state(&r, "admission").1, Source::Code);
-        let r = report("", Some("ENV=p\nSKY_ADMISSION_RPC_LIMIT=64\n"));
+        let r = report(&[], Some("ENV=p\nSKY_ADMISSION_RPC_LIMIT=64\n"));
         assert_eq!(state(&r, "admission").1, Source::Env);
     }
 
     #[test]
     fn request_limits_flip() {
         assert_eq!(
-            state(&report("", None), "request_limits").1,
+            state(&report(&[], None), "request_limits").1,
             Source::Default
         );
-        let r = report("x = app |> App.withMaxBody 2048", None);
+        let r = report(&["withMaxBody 2048"], None);
         assert!(state(&r, "request_limits").0.contains("withMaxBody 2048"));
     }
 
     #[test]
     fn session_store_flips() {
-        assert!(state(&report("", None), "session_store")
+        assert!(state(&report(&[], None), "session_store")
             .0
             .starts_with("memory"));
         assert!(
-            !has_finding(&report("", None), "session_store"),
+            !has_finding(&report(&[], None), "session_store"),
             "no env file: no finding"
         );
-        let r = report("", Some("ENV=p\n"));
+        let r = report(&[], Some("ENV=p\n"));
         assert!(
             has_finding(&r, "session_store"),
             "a deploy env with no store"
         );
-        let r = report(
-            "config = Config.default |> Config.withSessions SharedWithDatabase",
-            None,
-        );
+        let r = report(&["withSessions SharedWithDatabase"], None);
         assert!(state(&r, "session_store").0.starts_with("postgres: shared"));
-        let r = report(
-            "config = Config.default |> Config.withSessions Memory",
-            None,
-        );
+        let r = report(&["withSessions Memory"], None);
         assert!(has_finding(&r, "session_store"));
-        let r = report("", Some("ENV=p\nSKY_LIVE_STORE=redis\n"));
+        let r = report(&[], Some("ENV=p\nSKY_LIVE_STORE=redis\n"));
         assert_eq!(state(&r, "session_store").1, Source::Env);
     }
 
     #[test]
     fn database_tls_flips() {
-        assert_eq!(state(&report("", None), "database_tls").1, Source::Default);
+        assert_eq!(state(&report(&[], None), "database_tls").1, Source::Default);
         let r = report(
-            "db = Postgres \"postgres://u:pw@db.example.com/app?sslmode=verify-full\"",
+            &["postgres://u:pw@db.example.com/app?sslmode=verify-full"],
             None,
         );
         assert!(state(&r, "database_tls").0.contains("verified"));
         assert!(!has_finding(&r, "database_tls"));
-        let r = report("db = Postgres \"postgres://u:pw@db.example.com/app\"", None);
+        let r = report(&["postgres://u:pw@db.example.com/app"], None);
         assert!(has_finding(&r, "database_tls"));
         let r = report(
-            "db = Postgres \"postgres://u:pw@db.example.com/app?sslmode=disable\"",
+            &["postgres://u:pw@db.example.com/app?sslmode=disable"],
             None,
         );
         assert!(r
             .findings
             .iter()
             .any(|f| f.control == "database_tls" && f.severity == Severity::High));
-        let r = report(
-            "db = Postgres \"postgres://u:pw@localhost/app?sslmode=disable\"",
-            None,
-        );
+        let r = report(&["postgres://u:pw@localhost/app?sslmode=disable"], None);
         assert!(
             !has_finding(&r, "database_tls"),
             "a local server needs no TLS"
         );
         // The literal never reaches the report: it can hold a password.
         assert!(!render_text(&r).contains("pw@"));
-        let r = report("", Some("ENV=p\nDATABASE_URL=x\n"));
+        let r = report(&[], Some("ENV=p\nDATABASE_URL=x\n"));
         assert_eq!(state(&r, "database_tls").1, Source::Env);
     }
 
     #[test]
     fn redis_tls_flips() {
-        assert_eq!(state(&report("", None), "redis_tls").1, Source::Default);
-        let r = report("s = Redis \"redis://cache.example.com:6379\"", None);
+        assert_eq!(state(&report(&[], None), "redis_tls").1, Source::Default);
+        let r = report(&["redis://cache.example.com:6379"], None);
         assert!(has_finding(&r, "redis_tls"));
-        let r = report("s = Redis \"rediss://cache.example.com:6379\"", None);
+        let r = report(&["rediss://cache.example.com:6379"], None);
         assert!(!has_finding(&r, "redis_tls"));
         assert!(state(&r, "redis_tls").0.contains("TLS"));
     }
 
     #[test]
     fn egress_flips() {
-        assert_eq!(state(&report("", None), "egress").1, Source::Default);
-        let r = report("x = app |> App.withPublicEgress", None);
+        assert_eq!(state(&report(&[], None), "egress").1, Source::Default);
+        let r = report(&["withPublicEgress"], None);
         assert_eq!(state(&r, "egress").1, Source::Code);
-        let r = report("", Some("SKY_HTTP_EGRESS=public\n"));
+        let r = report(&[], Some("SKY_HTTP_EGRESS=public\n"));
         assert_eq!(state(&r, "egress").1, Source::Env);
     }
 
     #[test]
     fn telemetry_flips() {
-        assert_eq!(state(&report("", None), "telemetry").1, Source::Default);
-        let r = report(
-            "c = Config.default |> Config.withTelemetryUrl Config.UrlFull",
-            None,
-        );
+        assert_eq!(state(&report(&[], None), "telemetry").1, Source::Default);
+        let r = report(&["withTelemetryUrl Config.UrlFull"], None);
         assert!(has_finding(&r, "telemetry"));
-        let r = report(
-            "c = Config.default |> Config.withTelemetryClientIp Config.IpFull",
-            None,
-        );
+        let r = report(&["withTelemetryClientIp Config.IpFull"], None);
         assert!(state(&r, "telemetry").0.contains("full client IP"));
-        let r = report(
-            "c = Config.default |> Config.withTelemetryQueryKeys [ \"page\" ]",
-            None,
-        );
+        let r = report(&["withTelemetryQueryKeys [ \"page\" ]"], None);
         assert_eq!(state(&r, "telemetry").1, Source::Code);
     }
 
     #[test]
     fn error_detail_flips() {
-        assert_eq!(state(&report("", None), "error_detail").1, Source::Default);
-        let r = report("x = app |> App.withRpcErrorDetail", None);
+        assert_eq!(state(&report(&[], None), "error_detail").1, Source::Default);
+        let r = report(&["withRpcErrorDetail"], None);
         assert!(has_finding(&r, "error_detail"));
     }
 
     #[test]
     fn trusted_proxies_flip() {
         assert_eq!(
-            state(&report("", None), "trusted_proxies").1,
+            state(&report(&[], None), "trusted_proxies").1,
             Source::Default
         );
-        let r = report("x = app |> App.withTrustedProxyHops 1", None);
+        let r = report(&["withTrustedProxyHops 1"], None);
         assert_eq!(state(&r, "trusted_proxies").1, Source::Code);
     }
 
     #[test]
     fn health_flips_with_the_app_shape() {
-        assert_eq!(state(&report("", None), "health").1, Source::Default);
-        let mut i = Inputs {
+        assert_eq!(state(&report(&[], None), "health").1, Source::Default);
+        // A program that serves no HTTP (a CLI): no web facts.
+        let i = Inputs {
             prefix: "SKY".into(),
             ..Inputs::default()
         };
-        scan_source(
-            "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\nmain =\n    println \"hi\"\n",
-            &mut i,
-        );
         let r = analyse(&i, &[]);
         assert_eq!(state(&r, "health").1, Source::NotApplicable);
         assert_eq!(state(&r, "csp").1, Source::NotApplicable);
-    }
-
-    #[test]
-    fn a_comment_or_an_import_is_not_a_builder() {
-        let r = report(
-            "-- x = app |> App.withCsp Csp.off\n{- App.withRpcErrorDetail -}\ns = \"App.withCsrf False\"",
-            None,
-        );
-        assert!(r.findings.is_empty(), "{:?}", r.findings);
-        let mut i = Inputs::default();
-        scan_source(
-            "module Main exposing (main)\n\nimport Std.App exposing (withRpcErrorDetail)\n",
-            &mut i,
-        );
-        assert!(i.builders.is_empty(), "{:?}", i.builders);
     }
 
     /// A policy can require a stricter state; an unknown key or value is an
@@ -1632,12 +1471,17 @@ mod tests {
     fn the_policy_requires_a_stricter_state() {
         let t = crate::policy::parse("[posture]\nconsole_auth = \"app\"\nsession_store = \"shared\"\negress = \"public\"\nadmission = \"bounded\"\n").unwrap();
         let req = requirements(Some(&t)).unwrap();
-        let r = analyse(&inputs("", None), &req);
+        let r = analyse(&inputs(&[], None), &req);
         for c in ["console_auth", "session_store", "egress", "admission"] {
             assert!(has_finding(&r, c), "{c}: {:?}", r.findings);
         }
         let ok = inputs(
-            "x = app |> App.withConsoleAuth admins |> App.withPublicEgress |> App.withAdmission p\nc = Config.withSessions SharedWithDatabase",
+            &[
+                "withConsoleAuth admins",
+                "withPublicEgress",
+                "withAdmission p",
+                "withSessions SharedWithDatabase",
+            ],
             None,
         );
         assert!(
@@ -1661,7 +1505,7 @@ mod tests {
             names.iter().cloned().collect::<Vec<_>>(),
             vec!["DATABASE_URL", "ENV", "SKY_ADMIN_TOKEN", "SKY_CONSOLE_AUTH"]
         );
-        let r = report("", Some(planted));
+        let r = report(&[], Some(planted));
         for out in [render_text(&r), render_json(&r), render_md(&r, "app")] {
             assert!(!out.contains("planted"), "{out}");
             assert!(!out.contains("0x"), "{out}");

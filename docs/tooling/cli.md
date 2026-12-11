@@ -601,7 +601,8 @@ policy allows it). It exits 1 on a refused module. See
 [`audit.md`](audit.md#licences-sky-audit---licences).
 
 `sky audit --posture [--env-file <file>] [--policy <file>] [--check]` is the
-production posture gate: it reads the app's security builders in code and,
+production posture gate: it reads the security builders of the type-checked
+program (only the code `main` reaches) and,
 with `--env-file`, only the NAMES of a deploy environment file, and reports
 each control (CSP, cookies, CSRF, console auth, metrics token, admission and
 request limits, session store, TLS to PostgreSQL and Redis, outbound HTTP,

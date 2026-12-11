@@ -1783,7 +1783,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "sky-lsp",
- "syntax",
  "testrunner",
  "ty",
  "x509-cert",

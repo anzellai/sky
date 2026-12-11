@@ -14670,7 +14670,8 @@ fn cmd_doc(args: &[String]) -> ExitCode {
 
     // `sky doc --evidence <kind>` — compliance evidence files (#398): `sbom`
     // (#399) and `posture` (#401). The gates for the same facts are in
-    // `sky audit`. Reads the project and its last build; needs no stdlib.
+    // `sky audit`. `sbom` reads the last build. `posture` loads and type-checks
+    // the program itself (project::posture_facts).
     if let Some(kind) = flag_value(args, "--evidence") {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let project_dir = project::project_dir_for(&cwd.join("_"));

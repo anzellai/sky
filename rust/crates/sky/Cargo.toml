@@ -28,8 +28,6 @@ serde.workspace = true
 serde_json.workspace = true
 # `sky doc --evidence sbom` reads the embedded runtime `go.mod` (sbom.rs).
 ffi = { path = "../ffi" }
-# `sky audit --posture` lexes the project source for its builders (posture.rs).
-syntax = { path = "../syntax" }
 # `sky upgrade` checks the Sigstore signature of a release's checksums.txt
 # (release_sig.rs, #408): the Fulcio certificate chain (ECDSA P-384), the
 # signer's key and the Rekor log key (ECDSA P-256), and the X.509 fields of the

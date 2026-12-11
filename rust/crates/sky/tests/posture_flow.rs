@@ -9,6 +9,11 @@
 //! * No output contains a value of the environment file: values are planted
 //!   and searched for in the gate's output and in both report formats.
 //!
+//! * The builders are read from the type-checked program: a builder in a def
+//!   that `main` does not reach, in a comment or in a string sets nothing,
+//!   and a builder applied through a helper (its argument passed in as a
+//!   parameter, or named by a top-level value) counts.
+//!
 //! Each control's flip is a unit test in src/posture.rs.
 
 use std::path::{Path, PathBuf};
@@ -155,5 +160,102 @@ fn no_output_contains_an_environment_value() {
         "{}",
         text(&js)
     );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A `sky init --production` project whose `src/Main.sky` has `imports` added
+/// after the `Std.App` import, `pipe` added to the `app` builder chain and
+/// `defs` appended.
+fn project_with(tag: &str, imports: &str, pipe: &str, defs: &str) -> (PathBuf, PathBuf) {
+    let d = scratch(tag);
+    let o = sky(&d, &["init", "app", "--production"]);
+    assert!(o.status.success(), "{}", text(&o));
+    let p = d.join("app");
+    let main = std::fs::read_to_string(p.join("src/Main.sky")).unwrap();
+    assert!(
+        main.contains("import Std.App as App\n") && main.contains("|> App.withNotFound NotFound"),
+        "the scaffold moved: {main}"
+    );
+    let edited = main
+        .replace(
+            "import Std.App as App\n",
+            &format!("import Std.App as App\n{imports}"),
+        )
+        .replace(
+            "|> App.withNotFound NotFound",
+            &format!("|> App.withNotFound NotFound{pipe}"),
+        );
+    std::fs::write(p.join("src/Main.sky"), format!("{edited}\n{defs}")).unwrap();
+    (d, p)
+}
+
+/// A builder, a URL and a builder's name in code that `main` does not reach,
+/// in a comment or in a string set nothing. The old reader took them from the
+/// source text and reported three findings here.
+#[test]
+fn a_builder_the_program_does_not_reach_does_not_count() {
+    let (d, p) = project_with(
+        "dead",
+        "import Std.Csp as Csp\n",
+        "",
+        "\n-- app |> App.withCsp Csp.off\n\n\
+         unused a =\n    a |> App.withRpcErrorDetail |> App.withCsp Csp.off\n\n\n\
+         note =\n    \"App.withCsrf False postgres://u@db.example.com/app\"\n\n\n\
+         unusedDb =\n    \"postgres://u@db.example.com/app?sslmode=disable\"\n",
+    );
+    let o = sky(&p, &["check"]);
+    assert!(
+        o.status.success(),
+        "the edited app must type-check: {}",
+        text(&o)
+    );
+    let o = sky(&p, &["audit", "--posture", "--check"]);
+    let t = text(&o);
+    assert!(o.status.success(), "{t}");
+    assert!(t.contains("no finding"), "{t}");
+    assert!(t.contains("the strict Csp.policy"), "{t}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A builder applied in a helper the app calls counts: the helper's own
+/// builder, a builder whose argument is the helper's parameter (read from
+/// the call site) and one whose argument is a top-level value.
+#[test]
+fn a_builder_applied_through_a_helper_counts() {
+    let (d, p) = project_with(
+        "helper",
+        "import Std.Csp as Csp\nimport Std.Hsts as Hsts\n",
+        "\n        |> harden\n        |> withPolicy Csp.off\n        |> App.withHsts noHsts",
+        "\nharden a =\n    a |> App.withRpcErrorDetail\n\n\n\
+         withPolicy p a =\n    App.withCsp p a\n\n\n\
+         noHsts =\n    Hsts.off\n",
+    );
+    let o = sky(&p, &["check"]);
+    assert!(
+        o.status.success(),
+        "the edited app must type-check: {}",
+        text(&o)
+    );
+    let o = sky(&p, &["audit", "--posture"]);
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    assert!(t.contains("(error_detail)"), "{t}");
+    assert!(
+        t.contains("(csp)"),
+        "the parameter's argument is Csp.off: {t}"
+    );
+    assert!(t.contains("(hsts)"), "the value's body is Hsts.off: {t}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A program that does not type-check has no posture: the gate refuses it
+/// (exit 2) and points at `sky check`.
+#[test]
+fn a_program_that_does_not_type_check_is_refused() {
+    let (d, p) = project_with("ill", "", "", "\nbroken =\n    1 + \"x\"\n");
+    let o = sky(&p, &["audit", "--posture"]);
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(2), "{t}");
+    assert!(t.contains("sky check"), "{t}");
     let _ = std::fs::remove_dir_all(&d);
 }

@@ -164,13 +164,22 @@ sky audit --posture --policy policy.toml           # and stricter requirements
 sky doc --evidence posture --env-file deploy/prod.env --out posture.md
 ```
 
-- **Code.** The project's Sky source is lexed, and each `with…` builder that
-  sets a control is read with its argument: `withCsp`, `withHsts`,
-  `withFrameAncestors`, `withSessionTransport`, `Config.withCsrf`,
-  `withConsoleAuth`, `withAdmission`, the request limits, `Config.withSessions`,
-  `withPublicEgress`, the telemetry builders, `withRpcErrorDetail` and the
-  trusted proxies. A comment, a string or an `import` line is not a builder.
-  A PostgreSQL or Redis URL literal gives the TLS facts, and its text is never
+- **Code.** The program is type-checked first, as `sky check` does it (a
+  program with a type error is refused, exit 2). Then each `with…` builder
+  that sets a control is read with its argument from the checked program:
+  `withCsp`, `withHsts`, `withFrameAncestors`, `withSessionTransport`,
+  `Config.withCsrf`, `withConsoleAuth`, `withAdmission`, the request limits,
+  `Config.withSessions`, `withPublicEgress`, the telemetry builders,
+  `withRpcErrorDetail` and the trusted proxies. Only the code that the
+  program reaches from `main` (and from `config` of the entry module) counts,
+  because only that code is in the binary. A builder in a function that
+  nothing calls sets nothing and is not read. A builder in a helper that the
+  app calls is read. When its argument is a parameter of the helper
+  (`withPolicy p a = App.withCsp p a`), the argument at each call site is read
+  (`|> withPolicy Csp.off`). When its argument is a top-level value
+  (`App.withHsts noHsts`), the body of that value is read. A comment, a
+  string or an `import` line is not a builder. A PostgreSQL or Redis URL
+  literal in the reached code gives the TLS facts, and its text is never
   printed, because it can hold a password.
 - **`sky.toml`.** `[database]` `url`, `path` and `embedded`, and `[app] target` (a
   terminal app serves no HTTP, so the web controls are "not applicable").
